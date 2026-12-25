@@ -39,7 +39,7 @@ func TestImageRowsHandlerStates(t *testing.T) {
 		{"engine error", imageListEngine{err: errors.New("engine <offline>")}, "engine &lt;offline&gt;"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := &Handler{agent: agent.NewLocalAgent(tc.engine, nil)}
+			h := newHandler(t, Deps{Agent: agent.NewLocalAgent(tc.engine, nil)})
 			w := httptest.NewRecorder()
 			h.imageRows(w, httptest.NewRequest("GET", "/web/images", nil))
 			if w.Code != 200 || !strings.Contains(w.Body.String(), tc.want) {
@@ -104,7 +104,7 @@ func TestImageRowsUsedBy(t *testing.T) {
 		{"unreadable containers never mean unused", nil, errors.New("down"), []string{"Unavailable"}, []string{"unused"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := &Handler{agent: agent.NewLocalAgent(imageListEngine{images: images, containers: tc.containers, containerErr: tc.err}, nil)}
+			h := newHandler(t, Deps{Agent: agent.NewLocalAgent(imageListEngine{images: images, containers: tc.containers, containerErr: tc.err}, nil)})
 			w := httptest.NewRecorder()
 			h.imageRows(w, httptest.NewRequest("GET", "/web/images", nil))
 			body := w.Body.String()

@@ -9,10 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/dill"
 )
 
 func TestAllRegisteredRoutesAreGuarded(t *testing.T) {
@@ -20,7 +17,7 @@ func TestAllRegisteredRoutesAreGuarded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(config.Default(), agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, a)
+	s := newServer(t, Deps{Auth: a})
 	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=synthetic-password"))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response := httptest.NewRecorder()
@@ -31,7 +28,7 @@ func TestAllRegisteredRoutesAreGuarded(t *testing.T) {
 	}
 	params := regexp.MustCompile(`\{[^}]+\}`)
 	count := 0
-	err = chi.Walk(s.mux.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+	err = chi.Walk(s.mux, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if route == "/login" || route == "/login/factor" || route == "/api/health" || strings.HasPrefix(route, "/static/") {
 			return nil
 		}
@@ -70,7 +67,7 @@ func TestCookieMutationsRequireCSRF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(config.Default(), agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, a)
+	s := newServer(t, Deps{Auth: a})
 	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=synthetic-password"))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	response := httptest.NewRecorder()
@@ -95,7 +92,7 @@ func TestProtectedRoutesRejectUnauthenticated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(config.Default(), agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, a)
+	s := newServer(t, Deps{Auth: a})
 	for _, tc := range []struct{ method, path string }{
 		{"POST", "/api/stacks"}, {"DELETE", "/api/stacks/example"}, {"POST", "/web/stacks/example/up"},
 		{"GET", "/api/containers/example/logs"}, {"GET", "/web/containers/example/logs"}, {"POST", "/api/images/pull"},
@@ -118,7 +115,7 @@ func TestGitCreationRoutesRequireAuthAndCSRF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(config.Default(), agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, a)
+	s := newServer(t, Deps{Auth: a})
 	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=synthetic-password"))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	lw := httptest.NewRecorder()

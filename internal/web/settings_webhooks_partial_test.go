@@ -23,8 +23,8 @@ func TestHooksPartialDiscoveryRetainsValidOptions(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer s.Close()
-	h := &Handler{store: testutil.Stacks(t, "")}
-	h.EnableWebhooks(s, hooksPartialDispatcher{})
+	h := newHandler(t, Deps{Stacks: testutil.Stacks(t, "")})
+	h.Webhooks, h.Triggers = s, hooksPartialDispatcher{}
 	w := httptest.NewRecorder()
 	h.hooksInventory(w, httptest.NewRequest("GET", "/api/webhooks/", nil))
 	var got struct {
@@ -48,8 +48,8 @@ func TestHooksInventoryNamesTriggerStacks(t *testing.T) {
 	if _, _, e := s.SaveTrigger(context.Background(), webhooks.Trigger{Name: "Old", StackID: "stk_bound", TargetID: "local", Action: "plan"}); e != nil {
 		t.Fatal(e)
 	}
-	h := &Handler{store: testutil.Stacks(t, "")}
-	h.EnableWebhooks(s, hooksNamedDispatcher{})
+	h := newHandler(t, Deps{Stacks: testutil.Stacks(t, "")})
+	h.Webhooks, h.Triggers = s, hooksNamedDispatcher{}
 	w := httptest.NewRecorder()
 	h.hooksInventory(w, httptest.NewRequest("GET", "/api/webhooks/", nil))
 	var got struct {

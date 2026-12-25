@@ -20,11 +20,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/dill"
 )
 
 // The lowest role that reaches each route. Every route must be listed: a new
@@ -490,7 +488,7 @@ func newClassFixture(t *testing.T) *classFixture {
 		t.Fatal(err)
 	}
 	f := &classFixture{authn: authn, ownerToken: creds.APIToken, password: creds.Password}
-	f.s = New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, authn)
+	f.s = newServer(t, Deps{Config: cfg, Auth: authn})
 	f.owner = f.signIn(t, creds.User, creds.Password)
 
 	var result auth.CredentialResult
@@ -559,7 +557,7 @@ func withToken(token, method, path string) *http.Request {
 func walkRoutes(t *testing.T, s *Server) []string {
 	t.Helper()
 	var routes []string
-	err := chi.Walk(s.mux.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+	err := chi.Walk(s.mux, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if strings.HasPrefix(route, "/static/") {
 			return nil // public files, any method; see TestStaticFilesArePublicOnly
 		}
@@ -766,10 +764,12 @@ func TestWebhookIngressBypassesOnlyItsPath(t *testing.T) {
 func TestAgentLinkBypassesOnlyItsPath(t *testing.T) {
 	f := newClassFixture(t)
 	var reached atomic.Int32
-	f.s.AcceptAgents(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reached.Add(1)
-		w.WriteHeader(http.StatusTeapot)
-	}))
+	f.s = remake(t, f.s, func(d *Deps) {
+		d.Links = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			reached.Add(1)
+			w.WriteHeader(http.StatusTeapot)
+		})
+	})
 	for _, tc := range []struct {
 		method, path string
 		agent        bool

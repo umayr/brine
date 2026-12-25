@@ -239,7 +239,7 @@ func TestGoBackPausesAutoDeployBeforeSending(t *testing.T) {
 				}
 				apply(review, url.Values{"pause_auto_deploy": {"on"}})
 			} else {
-				out, err := r.handler.deploys.GoBack(context.Background(), "g", "api: admin", first.RequestID, true)
+				out, err := r.handler.Deploys.GoBack(context.Background(), "g", "api: admin", first.RequestID, true)
 				if err != nil || !out.Paused || !out.Sent || !out.Known || len(out.Changed) != 0 {
 					t.Fatalf("%+v %v", out, err)
 				}
@@ -269,7 +269,7 @@ func TestGoBackNamesChangedVariables(t *testing.T) {
 	}
 	d := dill.New()
 	d.Variables = vars
-	r.handler.agent = agent.NewLocalAgent(r.local, d)
+	r.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(r.local, d), r.handler.Stacks, t.TempDir())
 	r.remake(t)
 	if err := vars.SetContext(context.Background(), "web", "ADDED", "synthetic-value", false, nil); err != nil {
 		t.Fatal(err)

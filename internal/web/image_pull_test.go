@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
@@ -69,7 +70,7 @@ func TestWebImagePullOutcomes(t *testing.T) {
 				reader = io.MultiReader(reader, failedPullReader{})
 			}
 			eng := &webImagePullEngine{reader: reader, err: tc.err}
-			h := &Handler{agent: agent.NewLocalAgent(eng, nil)}
+			h := newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, nil)})
 			r := httptest.NewRequest(http.MethodPost, "/web/images/pull", strings.NewReader(url.Values{"ref": {" example:local "}}.Encode()))
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			w := httptest.NewRecorder()
@@ -91,7 +92,7 @@ func TestWebImagePullHasTheLongLimit(t *testing.T) {
 	}
 	eng := &webImagePullEngine{reader: strings.NewReader("")}
 	router := chi.NewRouter()
-	Mount(router, New(agent.NewLocalAgent(eng, nil), nil, nil, nil, "docker", false, authn, 0), httpx.Timeouts{Default: time.Minute, Lifecycle: time.Hour})
+	newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, nil), Engine: "docker", Auth: authn, Timeouts: httpx.Timeouts{Default: time.Minute, Lifecycle: time.Hour}}).Mount(router)
 	r := httptest.NewRequest(http.MethodPost, "/web/images/pull", strings.NewReader("ref=example"))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	router.ServeHTTP(httptest.NewRecorder(), r)
@@ -106,7 +107,7 @@ func TestWebImagePullValidation(t *testing.T) {
 		{"ref=++", "Image reference is required"},
 	} {
 		eng := &webImagePullEngine{}
-		h := &Handler{agent: agent.NewLocalAgent(eng, nil)}
+		h := newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, nil)})
 		r := httptest.NewRequest(http.MethodPost, "/web/images/pull", strings.NewReader(tc.form))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()

@@ -2,13 +2,15 @@ package web
 
 import (
 	"context"
-	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/configvars"
-	"github.com/umayr/brine/internal/dill"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/hosttest"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hosts"
@@ -94,7 +96,7 @@ func (r *deployRig) notDeployed(t *testing.T, stack string) (out string) {
 		t.Fatal(err)
 	}
 	r.host.Existing = []*agentapi.Container{{Id: "c1", Name: stack + "-app", Stack: stack, State: "running", Status: "Up 2 hours"}}
-	if r.handler.deploys.Undeployed(st) {
+	if r.handler.Deploys.Undeployed(st) {
 		out = "said"
 	}
 	for _, at := range []struct{ path, says string }{
@@ -148,14 +150,14 @@ func TestAGitChangeIsNotDeployed(t *testing.T) {
 		t.Fatal(err)
 	}
 	push := gitAutoDeployStack(t, r)
-	if _, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); err != nil {
+	if _, err := r.handler.Deploys.AutoDeployGit(context.Background(), "g"); err != nil {
 		t.Fatal(err)
 	}
 	repo, _ := r.store.RepoDir("g")
 	pull := func(body, want string) {
 		t.Helper()
 		push(body)
-		if _, err := r.handler.git.Pull(context.Background(), repo); err != nil {
+		if _, err := r.handler.Git.Pull(context.Background(), repo); err != nil {
 			t.Fatal(err)
 		}
 		r.remake(t) // which has not read the source
@@ -318,7 +320,7 @@ func TestDriftNotComparedSaysWhyBesideIt(t *testing.T) {
 	}
 	d := dill.New()
 	d.Variables = vars
-	r.handler.agent = agent.NewLocalAgent(r.local, d)
+	r.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(r.local, d), r.handler.Stacks, t.TempDir())
 	r.remake(t)
 	if err := r.store.SetHost("web", "h1"); err != nil {
 		t.Fatal(err)

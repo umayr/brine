@@ -21,9 +21,6 @@ import (
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-// EnableRuns is startup-only, before requests are served.
-func (h *Handler) EnableRuns(s *runs.Service) { h.runs = s }
-
 func (h *Handler) mountRuns(r chi.Router) {
 	r.Get("/runs", h.runList)
 	r.Get("/runs/{id}", h.runPage)
@@ -52,8 +49,6 @@ func (h *Handler) runsAccess(w http.ResponseWriter, r *http.Request, role auth.R
 		http.Error(w, "Authentication is required", http.StatusUnauthorized)
 	case !auth.IsAccount(r) || auth.RoleOf(r) < role:
 		http.Error(w, "Your account may not do this", http.StatusForbidden)
-	case h.runs == nil:
-		http.Error(w, "Runs are not available", http.StatusServiceUnavailable)
 	default:
 		return true
 	}
@@ -99,14 +94,14 @@ func (h *Handler) saveRun(r *http.Request, id string, in runInput) (runs.Run, er
 	var old runs.View
 	if id != "" {
 		var err error
-		if old, err = h.runs.Get(r.Context(), id); err != nil {
+		if old, err = h.Runs.Get(r.Context(), id); err != nil {
 			return run, err
 		}
 	}
 	if (run.Schedule != nil || old.Schedule != nil) && !auth.CookieAuthenticated(r) {
 		return run, errRunScheduleSession
 	}
-	if run.Schedule != nil && h.webhooks == nil {
+	if run.Schedule != nil && h.Webhooks == nil {
 		return run, runs.Invalid("A schedule needs webhooks to be enabled in the server configuration.")
 	}
 	if len(in.Stacks) > runs.MaxStacks {
@@ -114,9 +109,9 @@ func (h *Handler) saveRun(r *http.Request, id string, in runInput) (runs.Run, er
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	targets, _ := h.webhookDispatcher.(backupTargets)
+	targets, _ := h.Triggers.(backupTargets)
 	for _, name := range in.Stacks {
-		st, err := h.store.Get(name)
+		st, err := h.Stacks.Get(name)
 		if err != nil {
 			return run, runs.Invalid("There is no stack named " + strconv.Quote(name) + ".")
 		}
@@ -126,16 +121,16 @@ func (h *Handler) saveRun(r *http.Request, id string, in runInput) (runs.Run, er
 		}
 		if run.Schedule != nil {
 			if run.Action == runs.Backup {
-				if t, err := h.webhooks.BackupTrigger(ctx, m.StackID); err != nil || t == nil {
+				if t, err := h.Webhooks.BackupTrigger(ctx, m.StackID); err != nil || t == nil {
 					return run, runs.Invalid(st.Name + " has no backup job set up on its Backups tab.")
 				}
-			} else if h.webhookDispatcher == nil || h.webhookDispatcher.Validate(ctx, webhooks.Trigger{StackID: m.StackID, TargetID: m.TargetID, Action: run.Action}) != nil {
+			} else if h.Triggers == nil || h.Triggers.Validate(ctx, webhooks.Trigger{StackID: m.StackID, TargetID: m.TargetID, Action: run.Action}) != nil {
 				return run, runs.Invalid(st.Name + " does not take a scheduled " + run.Action + ".")
 			}
 		}
 		run.Stacks = append(run.Stacks, m)
 	}
-	return h.runs.Save(run)
+	return h.Runs.Save(run)
 }
 
 // person is who the audit log and records name for r.
@@ -152,10 +147,8 @@ func person(r *http.Request) runs.Person {
 
 func (h *Handler) startRun(r *http.Request, id, execution string) error {
 	allowed := func() bool { return true }
-	if h.auth != nil {
-		allowed = h.auth.Standing(r, auth.RoleDeployer)
-	}
-	return h.runs.Start(r.Context(), id, execution, person(r), allowed)
+	allowed = h.Auth.Standing(r, auth.RoleDeployer)
+	return h.Runs.Start(r.Context(), id, execution, person(r), allowed)
 }
 
 // ---------------------------------------------------------------- words
@@ -318,7 +311,7 @@ func (h *Handler) runForm(r *http.Request, run runs.Run) runForm {
 		names[i] = m.Stack
 	}
 	var others []string
-	if all, err := h.store.List(); err == nil {
+	if all, err := h.Stacks.List(); err == nil {
 		for _, st := range all {
 			others = append(others, st.Name)
 		}
@@ -353,7 +346,7 @@ func (f runForm) typed(in runInput) runForm {
 
 func (h *Handler) renderRunList(w http.ResponseWriter, r *http.Request, code int, problem string, typed *runInput) {
 	d := &runListData{pageData: pageData{Page: "runs"}, Error: problem}
-	all, err := h.runs.List()
+	all, err := h.Runs.List()
 	d.Unreadable = err != nil
 	for _, v := range all {
 		d.Runs = append(d.Runs, row(v))
@@ -394,7 +387,7 @@ func (h *Handler) panel(r *http.Request, v runs.View) runPanelData {
 }
 
 func (h *Handler) renderRun(w http.ResponseWriter, r *http.Request, id string, code int, problem string, typed *runInput) {
-	v, err := h.runs.Get(r.Context(), id)
+	v, err := h.Runs.Get(r.Context(), id)
 	if err != nil {
 		http.Error(w, sentence(err.Error())+".", runsStatus(err))
 		return
@@ -425,7 +418,7 @@ func (h *Handler) runPanel(w http.ResponseWriter, r *http.Request) {
 	if !h.runsAccess(w, r, auth.RoleViewer) {
 		return
 	}
-	v, err := h.runs.Get(r.Context(), chi.URLParam(r, "id"))
+	v, err := h.Runs.Get(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		http.Error(w, sentence(err.Error())+".", runsStatus(err))
 		return
@@ -486,14 +479,14 @@ func (h *Handler) runDeleteForm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) deleteRun(r *http.Request, id string, version int) error {
-	v, err := h.runs.Get(r.Context(), id)
+	v, err := h.Runs.Get(r.Context(), id)
 	if err != nil {
 		return err
 	}
 	if v.Schedule != nil && !auth.CookieAuthenticated(r) {
 		return errRunScheduleSession
 	}
-	return h.runs.Delete(id, version)
+	return h.Runs.Delete(id, version)
 }
 
 func (h *Handler) runPlanForm(w http.ResponseWriter, r *http.Request) {
@@ -502,7 +495,7 @@ func (h *Handler) runPlanForm(w http.ResponseWriter, r *http.Request) {
 	}
 	id := chi.URLParam(r, "id")
 	h.runAction(w, r, "/runs/"+id, func() error {
-		_, err := h.runs.Plan(r.Context(), id, person(r))
+		_, err := h.Runs.Plan(r.Context(), id, person(r))
 		return err
 	})
 }
@@ -542,7 +535,7 @@ func (h *Handler) runsAPI(w http.ResponseWriter, r *http.Request) {
 	if !h.runsAccess(w, r, auth.RoleViewer) {
 		return
 	}
-	all, err := h.runs.List()
+	all, err := h.Runs.List()
 	if err != nil {
 		runsError(w, err)
 		return
@@ -560,7 +553,7 @@ func (h *Handler) runAPI(w http.ResponseWriter, r *http.Request) {
 	if !h.runsAccess(w, r, auth.RoleViewer) {
 		return
 	}
-	v, err := h.runs.Get(r.Context(), chi.URLParam(r, "id"))
+	v, err := h.Runs.Get(r.Context(), chi.URLParam(r, "id"))
 	if err == nil {
 		var ok bool
 		if v, ok = runFor(r.Context(), v); !ok {
@@ -603,7 +596,7 @@ func (h *Handler) runPlanAPI(w http.ResponseWriter, r *http.Request) {
 	if !h.runsAccess(w, r, auth.RoleDeployer) {
 		return
 	}
-	e, err := h.runs.Plan(r.Context(), chi.URLParam(r, "id"), person(r))
+	e, err := h.Runs.Plan(r.Context(), chi.URLParam(r, "id"), person(r))
 	if err != nil {
 		runsError(w, err)
 		return

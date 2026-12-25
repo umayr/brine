@@ -16,6 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
@@ -42,14 +43,16 @@ type localConsole struct {
 	launches consoleLaunchGate
 }
 
-// EnableConsole is startup-only. It does nothing without sign-in.
-func (h *Handler) EnableConsole(local, secure bool) {
-	if h.auth == nil || !h.auth.Enabled() {
-		return
-	}
-	local = local && h.agent != nil && engine.Offers[engine.ContainerConsoleOpener](h.agent.Engine())
+// Console lets signed-in owners open a shell in a container of a host that
+// permits it.
+type Console struct {
+	Local  bool // also in the containers of Brine's own machine
+	Secure bool // Brine is served over HTTPS
+}
+
+func newLocalConsole(c Console, eng engine.Engine) *localConsole {
 	ctx, cancel := context.WithCancel(context.Background())
-	h.localConsole = &localConsole{local: local, secure: secure, idle: agentapi.ConsoleIdle, ctx: ctx, stop: cancel}
+	return &localConsole{local: c.Local && engine.Offers[engine.ContainerConsoleOpener](eng), secure: c.Secure, idle: agentapi.ConsoleIdle, ctx: ctx, stop: cancel}
 }
 
 // CloseLocalConsole cancels hijacked attachments, which HTTP shutdown does not manage.
@@ -129,7 +132,7 @@ func (h *Handler) launchConsole(w http.ResponseWriter, r *http.Request, id, subj
 		http.Error(w, "Console launch unavailable", http.StatusForbidden)
 		return
 	}
-	live, done, ok := h.auth.SessionContext(r)
+	live, done, ok := h.Auth.SessionContext(r)
 	if !ok {
 		http.Error(w, "Console requires a signed-in browser", http.StatusForbidden)
 		return
@@ -139,7 +142,7 @@ func (h *Handler) launchConsole(w http.ResponseWriter, r *http.Request, id, subj
 		http.Error(w, "Console launch unavailable", http.StatusForbidden)
 		return
 	}
-	ticket, ok := h.localConsole.launches.issueFor(h.auth.SessionLife(r), subject, h.auth.CSRFFor(r), time.Now())
+	ticket, ok := h.localConsole.launches.issueFor(h.Auth.SessionLife(r), subject, h.Auth.CSRFFor(r), time.Now())
 	if !ok {
 		http.Error(w, "Console busy; close the current attachment or let its launch expire", http.StatusConflict)
 		return
@@ -173,7 +176,7 @@ func (h *Handler) consoleAttach(w http.ResponseWriter, r *http.Request) {
 	}
 	id := chi.URLParam(r, "id")
 	h.attachConsole(w, r, id, id, "local console", func(ctx context.Context) (io.ReadWriteCloser, error) {
-		opener, ok := h.agent.Engine().(engine.ContainerConsoleOpener)
+		opener, ok := h.Agent.Engine().(engine.ContainerConsoleOpener)
 		if !ok {
 			return nil, errors.New("no console")
 		}
@@ -189,14 +192,14 @@ func (h *Handler) attachConsole(w http.ResponseWriter, r *http.Request, id, subj
 		http.Error(w, "Console attachment unavailable", http.StatusForbidden)
 		return
 	}
-	live, done, ok := h.auth.SessionContext(r)
+	live, done, ok := h.Auth.SessionContext(r)
 	if !ok {
 		http.Error(w, "Console requires a signed-in browser", http.StatusForbidden)
 		return
 	}
 	defer done()
 	ticket := requestConsoleTicket(r)
-	release, ok := h.localConsole.launches.claim(ticket, subject, h.auth.CSRFFor(r), time.Now())
+	release, ok := h.localConsole.launches.claim(ticket, subject, h.Auth.CSRFFor(r), time.Now())
 	if !ok {
 		http.Error(w, "Invalid or expired console launch", http.StatusForbidden)
 		return
@@ -213,7 +216,7 @@ func (h *Handler) attachConsole(w http.ResponseWriter, r *http.Request, id, subj
 	stop := context.AfterFunc(h.localConsole.ctx, cancel)
 	defer stop()
 
-	actor := h.auth.User(r)
+	actor := h.Auth.User(r)
 	log.Printf("%s launch actor=%q container=%s", what, actor, id)
 	if ctx.Err() != nil {
 		log.Printf("%s unavailable actor=%q container=%s", what, actor, id)

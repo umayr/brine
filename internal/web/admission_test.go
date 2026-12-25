@@ -2,17 +2,19 @@ package web
 
 import (
 	"context"
-	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/dill"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/hosttest"
 )
 
 func TestStackAdmissionCancellation(t *testing.T) {
 	runner := dill.New()
-	h := Handler{agent: agent.NewLocalAgent(nil, runner)}
+	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(nil, runner)})
 	unlock := runner.LockStack("demo")
 	defer unlock()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -49,7 +51,7 @@ func TestStackPageHoldsNothingUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	runner := dill.New()
-	r.handler.agent = agent.NewLocalAgent(r.local, runner)
+	r.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(r.local, runner), r.handler.Stacks, t.TempDir())
 	r.remake(t)
 	running, err := runner.RunStackContext(t.Context(), "web")
 	if err != nil {

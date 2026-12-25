@@ -28,7 +28,7 @@ const saveTimeout = 10 * time.Minute
 // stackLogSource is where a stack's logs are read: the host it runs on ("" for
 // this one), its engine, and its containers now, running ones first.
 func (h *Handler) stackLogSource(w http.ResponseWriter, name string) (host string, eng engine.Engine, find func(context.Context) ([]logTarget, error), ok bool) {
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	switch {
 	case errors.Is(err, store.ErrStackNotFound):
 		http.Error(w, "Stack not found", http.StatusNotFound)
@@ -38,8 +38,8 @@ func (h *Handler) stackLogSource(w http.ResponseWriter, name string) (host strin
 		return
 	}
 	switch {
-	case stack.Host == "" && h.agent != nil && h.agent.Engine() != nil:
-		eng = h.agent.Engine()
+	case stack.Host == "":
+		eng = h.Agent.Engine()
 	case stack.Host != "" && h.hosts != nil:
 		eng = h.hosts.engines.Engine(stack.Host)
 	default:

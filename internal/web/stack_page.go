@@ -92,7 +92,7 @@ func (h *Handler) stackReading(ctx context.Context, stack *store.Stack) (on host
 	switch {
 	case stack.Host != "":
 		// This machine's engine says nothing of a host stack.
-		if !h.deploys.PairedOn() {
+		if !h.Deploys.PairedOn() {
 			return hostReading{words: "not read"}, "Host deploys are off, so this stack's host cannot be read."
 		}
 		on = h.readHost(ctx, stack.Host, 0)
@@ -100,23 +100,20 @@ func (h *Handler) stackReading(ctx context.Context, stack *store.Stack) (on host
 			return on, "The host's containers could not be read. Nothing is known about them from here."
 		}
 		return on, ""
-	case h.deploys.LocalRuns():
+	case h.Deploys.LocalRuns():
 		// Brine's own agent lists them, as a host does, even when it cannot deploy.
-		all, err := h.deploys.Containers(ctx, hostdeploy.LocalHost)
+		all, err := h.Deploys.Containers(ctx, hostdeploy.LocalHost)
 		if err != nil {
 			return hostReading{words: "not read"}, "Brine's agent could not list the stack's containers on " + h.machineName(ctx) + ". Nothing is known about them from here."
 		}
 		return hostReading{known: true, by: all}, ""
 	}
-	if h.agent == nil || h.agent.Engine() == nil {
-		return hostReading{words: "not read"}, "The engine cannot be read on " + h.machineName(ctx) + ". Nothing is known about the stack's containers from here."
-	}
-	all, err := h.agent.Engine().ListContainers(ctx)
+	all, err := h.Agent.Engine().ListContainers(ctx)
 	if err != nil {
 		return hostReading{words: "not read"}, "The engine could not list the stack's containers on " + h.machineName(ctx) + ". Nothing is known about them from here."
 	}
 	mine := byStack(all)[name]
-	engine.AttachRestartCounts(ctx, h.agent.Engine(), mine)
+	engine.AttachRestartCounts(ctx, h.Agent.Engine(), mine)
 	return hostReading{known: true, by: map[string][]engine.ContainerInfo{name: mine}}, ""
 }
 
@@ -130,12 +127,12 @@ func (h *Handler) stackOverviewOf(r *http.Request, stack *store.Stack, on hostRe
 		containers, v.Stale, v.StaleAt = on.stale[name], on.stale != nil, on.staleAt
 		v.StaleText = on.words
 	}
-	containers = h.namedImages(h.deploys.MarkWaiting(stack, containers))
+	containers = h.namedImages(h.Deploys.MarkWaiting(stack, containers))
 	prefix := ""
 	if stack.Host != "" {
 		prefix = "/hosts/" + url.PathEscape(stack.Host)
 	}
-	stopped := h.deploys.StoppedByBrine(stack)
+	stopped := h.Deploys.StoppedByBrine(stack)
 	toRow := func(c engine.ContainerInfo) serviceRow {
 		cv := newContainerView(c, name)
 		id := url.PathEscape(c.ID)
@@ -301,7 +298,7 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 		}
 		hostPage := "/hosts/" + url.PathEscape(stack.Host)
 		switch {
-		case !h.deploys.PairedOn():
+		case !h.Deploys.PairedOn():
 			out = append(out, stackAlert{Level: levelUnknown, Subject: "Host deploys", Text: "are off, so this stack's host cannot be read"})
 		case h.hosts == nil:
 		case !paired:
@@ -336,13 +333,13 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 	}
 	if a := d.LastAttempt; a != nil {
 		r := a.record
-		if !r.Fenced && (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) && time.Since(a.started) <= h.deploys.PendingAfter() {
+		if !r.Fenced && (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) && time.Since(a.started) <= h.Deploys.PendingAfter() {
 			out = append(out, stackAlert{Level: levelWaiting, Text: capitalize(actionWord(a.Action)) + " running", At: a.started,
 				Links: []alertAction{{Label: "Watch", Href: history}}})
 		} else {
 			alert := stackAlert{Level: levelWrong, Text: outcomeWords(r), At: a.started,
 				Links: []alertAction{{Label: "History", Href: history}}}
-			item, _ := deployAttention(stackDeploy{Stack: stack.Name, HostName: d.HostName, Record: r}, time.Now(), h.deploys.PendingAfter())
+			item, _ := deployAttention(stackDeploy{Stack: stack.Name, HostName: d.HostName, Record: r}, time.Now(), h.Deploys.PendingAfter())
 			switch {
 			case r.Unresolved():
 				// It blocks the next deploy: one alert says both.
@@ -356,10 +353,7 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 			out = append(out, alert)
 		}
 	}
-	var held error
-	if h.hostDeploy != nil {
-		held = h.hostDeploy.AgentSourceHeld(stack.Name)
-	}
+	held := h.Deploys.Requests.AgentSourceHeld(stack.Name)
 	if held != nil {
 		a := stackAlert{Level: levelWaiting, ID: "stack-agent-source", Text: "An agent wrote its source. Nothing deploys it on its own until a person has applied its plan and that succeeded.",
 			Tip: "Triggers, schedules, auto-deploy, updates, jobs and tokens are refused until then, a scheduled stop too, so the app keeps running. A change of the files after Plan needs another one. Stop here still works.", Buttons: planButtons("plan", "Plan")}
@@ -427,7 +421,7 @@ func actionWord(action string) string {
 // pageRow is the stack's row as its page draws it.
 func (h *Handler) pageRow(r *http.Request, stack *store.Stack, on hostReading) stackRow {
 	id := cmp.Or(stack.Host, hostdeploy.LocalHost)
-	return h.stackRowOf(stack, on, id, h.hostName(id), auth.CookieAuthenticated(r) && h.hostDeploy != nil)
+	return h.stackRowOf(stack, on, id, h.hostName(id), auth.CookieAuthenticated(r))
 }
 
 // newsOfRecords is the page's news for a read of the containers alone, so that
@@ -438,7 +432,7 @@ func (h *Handler) newsOfRecords(r *http.Request, stack *store.Stack) []stackAler
 	d.Silent = h.silentHost(stack)
 	d.Waiting = h.waitingOf(stack.Name)
 	if auth.CookieAuthenticated(r) {
-		d.Undeployed = h.deploys.Undeployed(stack)
+		d.Undeployed = h.Deploys.Undeployed(stack)
 		d.LastAttempt = h.stackAttempt(stack)
 	}
 	return h.pageNews(d, stack)
@@ -446,8 +440,8 @@ func (h *Handler) newsOfRecords(r *http.Request, stack *store.Stack) []stackAler
 
 // stackAttempt is the newest request of the stack that did not end cleanly.
 func (h *Handler) stackAttempt(stack *store.Stack) *lastAttempt {
-	host, hosted := h.deploys.Host(stack)
-	if !hosted || h.hostDeploy == nil {
+	host, hosted := h.Deploys.Host(stack)
+	if !hosted {
 		return nil
 	}
 	return h.lastHostAttempt(stack.Name, host)
@@ -456,11 +450,11 @@ func (h *Handler) stackAttempt(stack *store.Stack) *lastAttempt {
 // sent is whether a request of the stack has ever been sent. Records that
 // cannot be read are not known to hold none.
 func (h *Handler) sent(stack *store.Stack) bool {
-	host, hosted := h.deploys.Host(stack)
-	if !hosted || h.hostDeploy == nil {
+	host, hosted := h.Deploys.Host(stack)
+	if !hosted {
 		return false
 	}
-	read, err := h.deploys.Facts(stack, host)
+	read, err := h.Deploys.Facts(stack, host)
 	return err != nil || read.Newest != nil
 }
 

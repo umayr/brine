@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/umayr/brine/internal/httpx"
+
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -24,7 +24,7 @@ func TestAPIListsAndDeletesAnUnreadableStack(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := chi.NewRouter()
-	Mount(r, nil, st, nil, nil, httpx.Timeouts{}, 0)
+	mount(t, r, Deps{Stacks: st})
 	do := func(method, path, body string) (int, string) {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))

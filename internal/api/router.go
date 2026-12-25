@@ -2,31 +2,82 @@ package api
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hostengine"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
 )
 
-// Startup installs optional recorders before serving requests.
-type Startup struct {
-	sh *stackHandler
-	ch *containerHandler
-	ih *imageHandler
+// Deps is what the API is made of. Everything but Paired and LocalOff must be
+// there.
+type Deps struct {
+	Agent         agent.Agent
+	Stacks        *store.FSStore
+	Recipes       store.RecipeStore
+	Git           *git.Runner
+	Timeouts      httpx.Timeouts
+	DeployTimeout time.Duration
+	// Engine is the engine of this machine, which a converted recipe names.
+	Engine string
+	// Deploys runs the stacks, and Disk removes the images they left.
+	Deploys HostStacks
+	Disk    DiskUsage
+	// LocalOff says why stacks on this machine cannot deploy, one sentence without
+	// its full stop; "" where they can.
+	LocalOff string
+	// Paired are the paired hosts, which the owner names with ?host=<id> on the
+	// container and image routes; nil where none can be paired.
+	Paired hosts.Directory
+	// Agents reaches each host's agent, to read a running app.
+	Agents dill.HostAgents
+	// Fetch brings a connected repository up to date, before a stack added from it
+	// is pulled.
+	Fetch func(ctx context.Context, repository string) error
+	// RemoveSecretFiles removes the secret files Brine wrote for a stack on its
+	// host, and OnDeleted a deleted stack's schedules and triggers.
+	RemoveSecretFiles func(context.Context, *store.Stack) error
+	OnDeleted         func(context.Context, *store.Stack) error
 }
 
-// Mount registers all /api/* routes on r. It returns what is installed before
-// requests are served.
-func Mount(r chi.Router, ag agent.Agent, st *store.FSStore, rs store.RecipeStore, gr *git.Runner, timeouts httpx.Timeouts, deployTimeout time.Duration) *Startup {
-	sh := &stackHandler{agent: ag, store: st, git: gr, deployTimeout: deployTimeout}
-	ch := &containerHandler{agent: ag, store: st, deployTimeout: deployTimeout, stacks: sh}
-	ih := &imageHandler{agent: ag}
-	rh := &recipeHandler{store: rs}
+// API answers the /api/* routes.
+type API struct {
+	Deps
+	paired *pairedHosts
+}
 
+// New returns an API, or an error that names what d must have and has not.
+func New(d Deps) (*API, error) {
+	for _, need := range []struct {
+		what    string
+		missing bool
+	}{
+		{"Agent", d.Agent == nil}, {"Stacks", d.Stacks == nil}, {"Recipes", d.Recipes == nil}, {"Git", d.Git == nil},
+		{"Deploys", d.Deploys == nil}, {"Disk", d.Disk == nil}, {"Agents", d.Agents == nil}, {"Fetch", d.Fetch == nil},
+		{"RemoveSecretFiles", d.RemoveSecretFiles == nil}, {"OnDeleted", d.OnDeleted == nil},
+	} {
+		if need.missing {
+			return nil, errors.New("the API needs " + need.what)
+		}
+	}
+	a := &API{Deps: d}
+	if d.Paired != nil {
+		a.paired = &pairedHosts{dir: d.Paired, open: func(id string) engine.Engine { return hostengine.New(d.Paired, id) }, timeout: hostReadTimeout}
+	}
+	return a, nil
+}
+
+// Mount registers all /api/* routes on r.
+func (a *API) Mount(r chi.Router) {
+	sh, ch, ih, rh, timeouts := &stackHandler{a}, &containerHandler{a}, &imageHandler{a}, &recipeHandler{a}, a.Timeouts
 	r.Route("/api", func(r chi.Router) {
 		r.Get("/health", health)
 		// Converts and stores nothing; not under /stacks, so no name is shadowed.
@@ -130,9 +181,4 @@ func Mount(r chi.Router, ag agent.Agent, st *store.FSStore, rs store.RecipeStore
 			})
 		})
 	})
-	return &Startup{sh: sh, ch: ch, ih: ih}
 }
-
-// UseRepositoryFetch is startup-only: how a connected repository is brought up
-// to date before a stack added from it is pulled.
-func (s *Startup) UseRepositoryFetch(fetch func(context.Context, string) error) { s.sh.fetch = fetch }

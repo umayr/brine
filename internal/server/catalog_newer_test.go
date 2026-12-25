@@ -294,7 +294,7 @@ func TestCatalogNewerRecipeGitAndDeleted(t *testing.T) {
 	c := newOwnCatalog(t)
 	c.make("notes")
 	c.publish(firstMeta, strings.Replace(firstPkl, "notes:1", "notes:2", 1))
-	kept := filepath.Join(c.s.cfg.DataDir, "catalog-stacks", "notes.json")
+	kept := filepath.Join(c.s.Config.DataDir, "catalog-stacks", "notes.json")
 	repo, err := c.st.RepoDir("notes")
 	if err != nil || os.MkdirAll(repo, 0o700) != nil || os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte(c.file("notes")), 0o600) != nil {
 		t.Fatal(err)
@@ -325,7 +325,7 @@ func TestCatalogNewerRecipeDenials(t *testing.T) {
 	_, page, _ := c.get("/stacks/notes/recipe")
 	form := c.form(page).Encode()
 	// The same server, as other people and a token reach it.
-	other := &classFixture{s: c.s, authn: c.s.authn}
+	other := &classFixture{s: c.s, authn: c.s.Auth}
 	pages := []string{"/stacks/notes/recipe", "/api/stacks/notes/recipe"}
 	posts := []string{"/stacks/notes/recipe", "/stacks/notes/recipe/accept", "/stacks/notes/recipe/skip"}
 	for _, role := range []auth.Role{auth.RoleViewer, auth.RoleDeployer} {

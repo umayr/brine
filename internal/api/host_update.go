@@ -53,7 +53,7 @@ func (h *stackHandler) updateTarget(w http.ResponseWriter, r *http.Request) (*st
 	if !admitted {
 		return nil, nil, false
 	}
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		writeStackLookupError(w, name, err)
 	} else if !h.refuseUnreachable(w, stack) {
@@ -100,9 +100,9 @@ func (h *stackHandler) updatePull(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	r = confirmTakeOver(r, body.TakeOverVolumes)
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	update, refused, words := h.hosts.UpdatePull(r.WithContext(ctx), stack.Name, auth.Identity(r), logins, body.Rollback, body.RemoveSnapshots)
+	update, refused, words := h.Deploys.UpdatePull(r.WithContext(ctx), stack.Name, auth.Identity(r), logins, body.Rollback, body.RemoveSnapshots)
 	if refused != "" {
 		writeError(w, hostRefusalStatus(refused), refusalText("update was refused", refused, words, "Nothing was recreated."))
 		return
@@ -126,7 +126,7 @@ func (h *stackHandler) updateApply(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	r = confirmTakeOver(r, body.TakeOverVolumes)
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	writeHostRun(w, "update", h.hosts.UpdateApply(r.WithContext(ctx), stack.Name, auth.Identity(r), body.Request))
+	writeHostRun(w, "update", h.Deploys.UpdateApply(r.WithContext(ctx), stack.Name, auth.Identity(r), body.Request))
 }

@@ -38,7 +38,7 @@ func recordAction(rec *hostdeploy.Record) string {
 // A request is named until something later succeeds, and one that is still
 // unresolved stays.
 func (h *Handler) lastHostAttempt(stack, host string) *lastAttempt {
-	recs, err := h.deploys.Records(stack)
+	recs, err := h.Deploys.Records(stack)
 	if err != nil {
 		return nil
 	}

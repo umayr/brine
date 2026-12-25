@@ -29,6 +29,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/drafts"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -143,7 +144,6 @@ func newProposeRigWith(t *testing.T, prepare func(*classFixture)) *proposeRig {
 	runner.InProcess = &host.ValidateOptions{PklPath: pkl, PklCacheDir: t.TempDir()}
 	cfg := config.Default()
 	cfg.DataDir = rig.dir
-	f.s = New(cfg, agent.NewLocalAgent(labelEngine{}, runner), rig.stacks, nil, nil, f.authn)
 	container := func(id, name, stack string) *agentapi.Container {
 		return &agentapi.Container{Id: id, Name: name, Stack: stack, Image: "image", State: "running", Labels: map[string]string{"dill.service": "web"}}
 	}
@@ -154,7 +154,7 @@ func newProposeRigWith(t *testing.T, prepare func(*classFixture)) *proposeRig {
 		Checks: &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{{Id: "ports", Status: "failed", Detail: "taken by other-stack-container"}}},
 	}}}}
 	rig.host.existing = []*agentapi.Container{container("id-app", "app-web", "app"), container("id-other", "other-web", "other"), container("id-none", "loose", "")}
-	f.s.EnableLocalAgent(rig.host)
+	f.s = newServer(t, Deps{Config: cfg, Agent: agent.NewLocalAgent(labelEngine{}, runner), Stacks: rig.stacks, Auth: f.authn, Hosts: &deploys.Hosts{Local: rig.host}})
 	return rig
 }
 

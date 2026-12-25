@@ -105,17 +105,6 @@ func (h *Handler) bringStartOf(r *http.Request) (*bringStart, string) {
 	return &s, ""
 }
 
-// bringAgents reaches the agents of hosts, or nil when this Brine has none.
-func (h *Handler) bringAgents() dill.HostAgents {
-	switch {
-	case h.hostDeploy != nil:
-		return h.hostDeploy.Dir
-	case h.hosts != nil:
-		return h.hosts.dir
-	}
-	return nil
-}
-
 // bringHost is whether id names this machine or a paired host.
 func (h *Handler) bringHost(id string) bool {
 	if id == hostdeploy.LocalHost {
@@ -185,7 +174,7 @@ func (h *Handler) bringRead(r *http.Request) (dill.App, dill.Running, string) {
 	if r.PostForm.Get("choose") != "" && len(app.Services) == 0 {
 		return app, dill.Running{}, "Choose at least one service, then read again."
 	}
-	running, err := dill.FromHost(r.Context(), h.bringAgents(), on, app)
+	running, err := dill.FromHost(r.Context(), h.Deploys.Requests.Dir, on, app)
 	if err != nil {
 		return app, running, err.Error()
 	}

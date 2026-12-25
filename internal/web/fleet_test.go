@@ -186,7 +186,7 @@ func TestPaletteKnowsPairedHosts(t *testing.T) {
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", engine.ContainerInfo{ID: "c1", Name: "shop-web", Stack: "shop", State: "running"})
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	rig.handler.store = testutil.Stacks(t, "", &store.Stack{Name: "shop", Host: id}, &store.Stack{Name: "here"})
+	useStacks(t, rig.handler, testutil.Stacks(t, "", &store.Stack{Name: "shop", Host: id}, &store.Stack{Name: "here"}))
 	read := func() (state string, out paletteResponse) {
 		out = decodePalette(t, rig.get("/web/palette"))
 		for _, s := range out.Stacks {
@@ -236,7 +236,7 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rig.handler.store = stacks
+	useStacks(t, rig.handler, stacks)
 	if _, err := stacks.Create("shop", "x = 1\n"); err != nil {
 		t.Fatal(err)
 	}

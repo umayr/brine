@@ -47,7 +47,7 @@ func deploysHarness(t *testing.T, recs ...*hostdeploy.Record) (*activityHarness,
 				t.Fatal(err)
 			}
 		}
-		h.hosts = &hostsAccess{dir: namedHosts{}}
+		h.hosts = h.newHostsAccess(namedHosts{}, nil)
 		enableDeploys(t, h, hosttest.Requests(nil, st), false)
 	})
 	return a, dir
@@ -67,17 +67,6 @@ func deployRecs(snap activitySnapshot) map[string]activityRecord {
 		}
 	}
 	return out
-}
-
-func TestActivityDeploysOffWithoutHostDeploy(t *testing.T) {
-	a := newActivityHarness(t, nil)
-	_, src := deploySource(t, a)
-	if src.State != "off" || src.Reason != "Deploys to hosts are off." || src.Label != "Deploys" {
-		t.Fatalf("source %+v", src)
-	}
-	if body := a.session("/activity").Body.String(); !strings.Contains(body, `data-activity-off="deploys"`) {
-		t.Error("off source is not stated on the page")
-	}
 }
 
 func TestActivityDeploysFromLocalAndPairedStacks(t *testing.T) {

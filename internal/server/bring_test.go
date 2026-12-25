@@ -20,10 +20,8 @@ import (
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/composeproject"
-	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosttest"
-	"github.com/umayr/brine/internal/store"
 )
 
 const appSentinel = "SENTINEL-environment-value"
@@ -82,14 +80,9 @@ func newBringFixture(t *testing.T, access agentapi.Access) *bringFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(local.Close)
-	cfg := config.Default()
-	cfg.DataDir = f.s.cfg.DataDir
-	recipes, err := store.NewFSRecipeStore(cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.s = New(cfg, agent.NewLocalAgent(shopList{}, f.s.agent.Dill()), f.s.store, recipes, nil, f.authn)
-	f.s.EnableLocalAgent(local.Client())
+	f.s = remake(t, f.s, func(d *Deps) {
+		d.Agent, d.Hosts.Local = agent.NewLocalAgent(shopList{}, d.Agent.Dill()), local.Client()
+	})
 	previous, previousSlog := log.Writer(), slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&f.logs, nil)))
 	log.SetOutput(&f.logs)
@@ -127,7 +120,7 @@ func TestBringingAnAppInShowsNamesAndSavesValues(t *testing.T) {
 	if preview.Code != http.StatusOK || strings.Contains(preview.Body.String(), appSentinel) || preview.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("%d: %s", preview.Code, preview.Body)
 	}
-	if _, err := f.s.store.Get("shop"); err == nil {
+	if _, err := f.s.Stacks.Get("shop"); err == nil {
 		t.Fatal("the preview stored a stack")
 	}
 
@@ -141,7 +134,7 @@ func TestBringingAnAppInShowsNamesAndSavesValues(t *testing.T) {
 	if got := created.Header().Get("HX-Redirect"); got != "/stacks/shop?brought=shop" || strings.Contains(created.Body.String(), appSentinel) {
 		t.Fatalf("%q: %s", got, created.Body)
 	}
-	values, err := f.s.agent.Dill().Variables.Values("shop")
+	values, err := f.s.Agent.Dill().Variables.Values("shop")
 	if err != nil || values["API_TOKEN"] != appSentinel {
 		t.Fatal(values, err)
 	}
@@ -184,7 +177,7 @@ func TestBringingAnAppInIsTheOwners(t *testing.T) {
 	}
 
 	// A stack that exists is never written over.
-	before, err := f.s.store.ReadFile("web", "compose.pkl")
+	before, err := f.s.Stacks.ReadFile("web", "compose.pkl")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +186,7 @@ func TestBringingAnAppInIsTheOwners(t *testing.T) {
 		t.Fatal("an existing stack was taken")
 	}
 	contains(t, refused.Body.String(), "Stack not created.")
-	if after, err := f.s.store.ReadFile("web", "compose.pkl"); err != nil || after != before {
+	if after, err := f.s.Stacks.ReadFile("web", "compose.pkl"); err != nil || after != before {
 		t.Fatal("the existing stack changed", err)
 	}
 	for _, change := range []url.Values{{"host": {"gone"}}, {"project": {"Not A Project"}}, {"project": {"other"}}, {"name": {"No Name"}}} {
@@ -205,10 +198,10 @@ func TestBringingAnAppInIsTheOwners(t *testing.T) {
 			t.Errorf("%v was created", change)
 		}
 	}
-	if _, err := f.s.store.Get("shop"); err == nil {
+	if _, err := f.s.Stacks.Get("shop"); err == nil {
 		t.Fatal("a refusal stored a stack")
 	}
-	if list, err := f.s.store.List(); err != nil || len(list) != 1 {
+	if list, err := f.s.Stacks.List(); err != nil || len(list) != 1 {
 		t.Fatal(list, err)
 	}
 	f.private(t)

@@ -1,15 +1,14 @@
 const { test, expect } = require('@playwright/test');
 
 const full = process.env.BRINE_ACTIVITY_FIXTURE_BASE_URL;
-const off = process.env.BRINE_ACTIVITY_OFF_BASE_URL;
 const unreadable = process.env.BRINE_ACTIVITY_UNREADABLE_BASE_URL;
 const password = process.env.BRINE_VISUAL_PASSWORD;
-test.skip(!full || !off || !unreadable, 'Activity fixtures required');
+test.skip(!full || !unreadable, 'Activity fixtures required');
 
 // One sign-in per fixture for the whole file: the fixtures throttle repeated logins.
 const states = {};
 test.beforeAll(async ({ browser }) => {
-  for (const [name, base] of Object.entries({ full, off, unreadable })) {
+  for (const [name, base] of Object.entries({ full, unreadable })) {
     if (!base) continue;
     const context = await browser.newContext();
     const page = await context.newPage();
@@ -24,7 +23,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 async function open(browser, name, path, { theme = 'dark', width = 1440 } = {}) {
-  const base = { full, off, unreadable }[name];
+  const base = { full, unreadable }[name];
   const context = await browser.newContext({ storageState: states[name], viewport: { width, height: 900 } });
   await context.addInitScript(value => localStorage.setItem('theme', value), theme);
   const page = await context.newPage();
@@ -148,17 +147,6 @@ test('invalid and unknown IDs are 404 and never reach a source', async ({ browse
     const response = await page.request.get(new URL('/activity/' + id, base).href);
     expect(response.status(), id).toBe(404);
   }
-  await context.close();
-});
-
-test('host deploys off is stated, not shown as no activity', async ({ browser }) => {
-  const { page, context } = await open(browser, 'off', '/activity');
-  const note = page.locator('[data-activity-off="deploys"]');
-  await expect(note).toContainText('Deploys off');
-  await expect(page.locator('[data-activity-unavailable]')).toHaveCount(0);
-  await expect(page.locator('[data-activity-empty]')).toHaveCount(0);
-  await expect(rows(page).first()).toBeVisible(); // other sources still render
-  await expect(page.locator('[data-activity-row]', { hasText: 'Stack action' })).toHaveCount(0);
   await context.close();
 });
 

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
@@ -177,7 +178,7 @@ func gitPushRouter(t *testing.T, st *store.FSStore, runner *git.Runner) *chi.Mux
 	}
 	router := chi.NewRouter()
 	router.Use(a.Middleware)
-	Mount(router, nil, st, nil, runner, httpx.Timeouts{Default: time.Minute, Lifecycle: time.Minute}, time.Minute)
+	mount(t, router, Deps{Stacks: st, Git: runner, Timeouts: httpx.Timeouts{Default: time.Minute, Lifecycle: time.Minute}, DeployTimeout: time.Minute})
 	return router
 }
 

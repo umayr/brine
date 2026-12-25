@@ -22,7 +22,7 @@ func TestWorkspaceStackFilesCarryABoundConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.handler.recipes = recipes
+	r.handler.Recipes = recipes
 	if w := r.post("/web/stacks/web/files", url.Values{"filename": {"nginx.conf"}}); w.Code != 200 || w.Header().Get("HX-Redirect") != "/stacks/web/edit?file=nginx.conf" {
 		t.Fatalf("create: %d %q %s", w.Code, w.Header().Get("HX-Redirect"), w.Body.String())
 	}
@@ -59,7 +59,7 @@ func TestWorkspaceStackFilesCarryABoundConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, err := r.handler.deploys.Source(context.Background(), stack, nil)
+	src, err := r.handler.Deploys.Source(context.Background(), stack, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestEditorSaysAFileThatIsNotTheStacksIsNotFound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.handler.recipes = recipes
+	r.handler.Recipes = recipes
 	stack, _ := r.store.Get("web")
 	if err := os.WriteFile(filepath.Join(filepath.Dir(stack.PklPath), "acme.json"), []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
@@ -135,7 +135,7 @@ func TestWorkspaceStackFilesCarryANestedConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.handler.recipes = recipes
+	r.handler.Recipes = recipes
 	if w := r.post("/web/stacks/web/files", url.Values{"filename": {"conf/nginx.conf"}}); w.Code != 200 || w.Header().Get("HX-Redirect") != "/stacks/web/edit?file=conf%2Fnginx.conf" {
 		t.Fatalf("create: %d %q %s", w.Code, w.Header().Get("HX-Redirect"), w.Body.String())
 	}
@@ -162,7 +162,7 @@ func TestWorkspaceStackFilesCarryANestedConfig(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(filepath.Dir(stack.PklPath), "conf", "cache.db"), []byte("data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	src, err := r.handler.deploys.Source(context.Background(), stack, nil)
+	src, err := r.handler.Deploys.Source(context.Background(), stack, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

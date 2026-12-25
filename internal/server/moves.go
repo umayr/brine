@@ -4,7 +4,6 @@ import (
 	"context"
 	"log"
 	"net/http"
-	"path/filepath"
 	"time"
 
 	"github.com/umayr/brine/internal/audit"
@@ -22,27 +21,6 @@ type moveWork struct {
 
 var _ moves.Work = moveWork{}
 
-// enableMoves opens the records of moves, which hold their stacks from here on.
-// It is startup-only.
-func (s *Server) enableMoves() {
-	if s.web == nil || s.store == nil || s.cfg.DataDir == "" {
-		return
-	}
-	s.moves = moves.Open(filepath.Join(s.cfg.DataDir, "moves"), moveWork{deploys.MoveWork{Deploys: s.deploys}, s})
-	s.web.EnableMoves(s.moves)
-}
-
-// startMoves goes on with the moves that have not ended, until ctx ends.
-func (s *Server) startMoves(ctx context.Context) (wait func()) {
-	done := make(chan struct{})
-	s.stopping = append(s.stopping, stoppingWorker{"a move", done})
-	go func() {
-		defer close(done)
-		s.moves.Run(ctx)
-	}()
-	return func() { <-done }
-}
-
 // Tell records how a step ended in the audit log, in the name of whoever started
 // the move, and alerts when the move needs a person.
 func (w moveWork) Tell(m moves.Move, step string, why *moves.Reason) {
@@ -56,9 +34,7 @@ func (w moveWork) Tell(m moves.Move, step string, why *moves.Reason) {
 	if why != nil {
 		e.Result, e.Status, e.Options = audit.ResultInvalid, http.StatusConflict, []string{why.Code}
 	}
-	if w.s.audit != nil {
-		w.s.audit.Record(e)
-	}
+	w.s.audit.Record(e)
 	if why == nil || w.s.webhooks == nil {
 		return
 	}

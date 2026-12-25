@@ -19,7 +19,7 @@ func TestGitAutoDeployReplacingABoundFileGoesWithoutRollback(t *testing.T) {
 	if err := r.store.SetHost("g", "h1"); err != nil {
 		t.Fatal(err)
 	}
-	out, err := r.handler.deploys.AutoDeployGit(context.Background(), "g")
+	out, err := r.handler.Deploys.AutoDeployGit(context.Background(), "g")
 	if err != nil || !out.Deploy.Sent || r.host.Applied.GetRequest().GetRollback() {
 		t.Fatalf("%+v %v", out, err)
 	}

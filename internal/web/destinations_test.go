@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/secretfiles"
 )
 
@@ -37,18 +38,18 @@ func TestBackupDestinations(t *testing.T) {
 	r := newDeployRig(t)
 	dir := t.TempDir()
 	places := destinations.Open(dir)
-	r.handler.EnableDestinations(places)
+	r.handler.Destinations = places
 	variables, err := configvars.New(t.TempDir(), r.store)
 	if err != nil {
 		t.Fatal(err)
 	}
 	runner := dill.New()
 	runner.Variables = variables
-	r.handler.agent = agent.NewLocalAgent(r.local, runner)
+	r.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(r.local, runner), r.handler.Stacks, t.TempDir())
 	r.remake(t)
 	manager := secretfiles.NewManager(secretfiles.NewStore(t.TempDir(), r.store))
 	manager.Providers = folderProviders{}
-	r.handler.EnableSecrets(manager)
+	r.handler.Secrets = manager
 
 	nas := destinationValues("nas", "restic", "rest:http://nas:8000/app", "inf", "AWS_SECRET_ACCESS_KEY")
 	const pick = "/web/stacks/web/backups/destination"

@@ -1,12 +1,14 @@
 package web
 
 import (
+	"errors"
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
@@ -26,7 +28,7 @@ func TestStackInventoryStates(t *testing.T) {
 			if tc.name == "error" {
 				testutil.Unlisted(t, st)
 			}
-			h := &Handler{store: st}
+			h := newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(containerListEngine{err: errors.New("engine down")}, nil)})
 			w := httptest.NewRecorder()
 			h.stackInventory(w, httptest.NewRequest("GET", "/web/stacks", nil))
 			if w.Code != 200 {
@@ -42,7 +44,7 @@ func TestStackInventoryStates(t *testing.T) {
 }
 
 func TestStackInventoryControlIDsAreUnique(t *testing.T) {
-	h := &Handler{store: testutil.Stacks(t, "", &store.Stack{Name: "foo"}, &store.Stack{Name: "edit-foo"}, &store.Stack{Name: "new"}, &store.Stack{Name: "a_b-9"})}
+	h := newHandler(t, Deps{Stacks: testutil.Stacks(t, "", &store.Stack{Name: "foo"}, &store.Stack{Name: "edit-foo"}, &store.Stack{Name: "new"}, &store.Stack{Name: "a_b-9"})})
 	w := httptest.NewRecorder()
 	h.stackInventory(w, httptest.NewRequest("GET", "/web/stacks", nil))
 	ids := regexp.MustCompile(`\bid="([^"]+)"`).FindAllStringSubmatch(w.Body.String(), -1)

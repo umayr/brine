@@ -68,7 +68,7 @@ func TestWebhookOptionsAskEachHostOnce(t *testing.T) {
 	}
 	t.Cleanup(lab.Close)
 	dir := countingDir{"slow": {slow: true}, "fast1": {}, "fast2": {}}
-	s.EnableHosts(dir, lab.Manager())
+	s = remake(t, s, pairedWith(dir, lab.Manager()))
 	// The slow host's stacks sort first, where they used to use up the budget.
 	const perHost = 10
 	for _, host := range []string{"slow", "fast1", "fast2"} {

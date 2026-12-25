@@ -29,7 +29,7 @@ func TestStackPagesFailClosedOnReadErrors(t *testing.T) {
 				t.Fatal(err)
 			}
 			testutil.Unreadable(t, st, "demo", tc.file)
-			h := &Handler{store: st, recipes: testRecipes(t), git: git.New()}
+			h := newHandler(t, Deps{Stacks: st, Recipes: testRecipes(t), Git: git.New()})
 			r := httptest.NewRequest(http.MethodGet, "/"+tc.query, nil)
 			route := chi.NewRouteContext()
 			route.URLParams.Add("name", "demo")

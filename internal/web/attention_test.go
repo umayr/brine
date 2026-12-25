@@ -220,7 +220,7 @@ func TestSummarizeAttention(t *testing.T) {
 }
 
 func attentionHandler(t *testing.T, containers []engine.ContainerInfo, stacks ...*store.Stack) *Handler {
-	return &Handler{store: testutil.Stacks(t, "", stacks...), agent: agent.NewLocalAgent(dashboardEngine{containers: containers}, nil)}
+	return newHandler(t, Deps{Stacks: testutil.Stacks(t, "", stacks...), Agent: agent.NewLocalAgent(dashboardEngine{containers: containers}, nil)})
 }
 
 func TestAttentionCountFragment(t *testing.T) {

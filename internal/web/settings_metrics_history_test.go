@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/metricshistory"
@@ -53,7 +54,7 @@ func TestMetricsHistoryClearIsOwnerOnlyCSRFCheckedAndExact(t *testing.T) {
 		r.Get("/test/csrf", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Test-CSRF", a.CSRFFor(r))
 		})
-		Mount(r, &Handler{auth: a, metricsHistory: history}, httpx.Timeouts{Default: 5 * time.Second})
+		newHandler(t, Deps{Auth: a, History: history, Timeouts: httpx.Timeouts{Default: 5 * time.Second}}).Mount(r)
 		return r
 	}
 	router := mount(authn, store)

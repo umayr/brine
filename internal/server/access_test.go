@@ -80,7 +80,7 @@ func withRealPkl(t *testing.T) *classFixture {
 	runner.InProcess = &host.ValidateOptions{PklPath: pkl, PklCacheDir: t.TempDir()}
 	cfg := config.Default()
 	cfg.DataDir = dataDir
-	f.s = New(cfg, agent.NewLocalAgent(labelEngine{}, runner), stacks, nil, nil, f.authn)
+	f.s = newServer(t, Deps{Config: cfg, Agent: agent.NewLocalAgent(labelEngine{}, runner), Stacks: stacks, Auth: f.authn})
 	return f
 }
 
@@ -256,8 +256,7 @@ EKTcWGekdmdDPsHloRNtsiCa697B2O9IFA==
 // that what they send cannot push the owner's out.
 func TestViewerCannotPushTheAuditHistoryOut(t *testing.T) {
 	f := withStack(t)
-	f.s.audit = audit.Open(t.TempDir(), audit.MinMaxBytes)
-	f.s.installAudit()
+	f.s = remake(t, f.s, func(d *Deps) { d.Config.AuditMaxBytes = audit.MinMaxBytes })
 	viewer := f.session(t, "sso:viewer", auth.RoleViewer)
 	// What the owner would later want to find.
 	r := fixtureRequest(http.MethodPost, "/settings/general", "_csrf="+f.owner.csrf)
@@ -345,8 +344,7 @@ func TestTheAuditLogNamesWhoATrustedProxySays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.s.cfg.TrustedProxies = []netip.Prefix{proxy}
-	f.s.installAudit()
+	f.s = remake(t, f.s, func(d *Deps) { d.Config.TrustedProxies = []netip.Prefix{proxy} })
 	for _, peer := range []string{"10.0.0.2", "10.0.0.3"} {
 		r := f.submit(f.owner, "/settings/general", url.Values{})
 		r.RemoteAddr = peer + ":1"

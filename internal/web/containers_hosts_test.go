@@ -51,7 +51,7 @@ func newGroupsRig(t *testing.T) *groupsRig {
 	t.Helper()
 	rig := newHostsRig(t, true)
 	local := hosttest.NewEngine("local-engine", running("local-web"))
-	rig.handler.agent = agent.NewLocalAgent(local, nil)
+	rig.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(local, nil), rig.handler.Stacks, t.TempDir())
 	return &groupsRig{hostsRig: rig, local: local, session: rig.session()}
 }
 
@@ -86,7 +86,7 @@ func (r *groupsRig) post(path string, form url.Values) *httptest.ResponseRecorde
 
 func TestContainersPageIsUnchangedWithoutPairedHosts(t *testing.T) {
 	// No hosts directory at all.
-	h := &Handler{agent: agent.NewLocalAgent(hosttest.NewEngine("e"), nil)}
+	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(hosttest.NewEngine("e"), nil)})
 	w := httptest.NewRecorder()
 	h.containerList(w, httptest.NewRequest("GET", "/containers", nil))
 	body := w.Body.String()
@@ -253,7 +253,7 @@ func TestGroupStatesWithoutAnEngineOrASighting(t *testing.T) {
 	if err := rig.lab.Restart(); err != nil {
 		t.Fatal(err)
 	}
-	rig.handler.EnableHosts(rig.lab.Manager(), rig.lab.Manager())
+	rig.handler.hosts = rig.handler.newHostsAccess(rig.lab.Manager(), rig.lab.Manager())
 	if g := rig.get("/web/host-groups/" + seen).Body.String(); !strings.Contains(g, "Not seen since Brine started") || !strings.Contains(g, ">—<") {
 		t.Errorf("never seen: %s", g)
 	}
@@ -299,7 +299,7 @@ func TestGroupDeniesWhoIsNotTheOwner(t *testing.T) {
 		}
 	}
 	// Without hosts the routes are not there.
-	rig.handler.EnableHosts(nil, nil)
+	rig.handler.hosts = nil
 	if w := rig.get("/web/host-groups/" + id); w.Code != http.StatusNotFound {
 		t.Errorf("hosts off: %d", w.Code)
 	}
@@ -339,7 +339,7 @@ func TestRemoteChangeDenials(t *testing.T) {
 	if len(eng.Changes()) != 0 {
 		t.Fatalf("a refused request changed something: %v", eng.Changes())
 	}
-	rig.handler.EnableHosts(nil, nil)
+	rig.handler.hosts = nil
 	if w := rig.post(action(id, web, "stop"), nil); w.Code != http.StatusNotFound {
 		t.Errorf("hosts off: %d", w.Code)
 	}
@@ -391,7 +391,7 @@ func TestRemoteChangeRefusedEarlyWhenReadOnlyOrUnknown(t *testing.T) {
 	}
 
 	// Access that was never reported is unknown, and unknown does not allow.
-	rig.handler.EnableHosts(unknownAccess{rig.lab.Manager()}, rig.lab.Manager())
+	rig.handler.hosts = rig.handler.newHostsAccess(unknownAccess{rig.lab.Manager()}, rig.lab.Manager())
 	w = rig.post(action(id, web, "stop"), nil)
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "Access unknown") || len(eng.Changes()) != 0 {
 		t.Errorf("unknown access: %d %s %v", w.Code, w.Body, eng.Changes())
@@ -431,7 +431,7 @@ func TestAgentDecidesWhenBrineThoughtDeploy(t *testing.T) {
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"))
 	id, _ := rig.pair("ro", agentapi.Access_ACCESS_READ_ONLY, eng)
-	rig.handler.EnableHosts(thinksDeploy{rig.lab.Manager()}, rig.lab.Manager())
+	rig.handler.hosts = rig.handler.newHostsAccess(thinksDeploy{rig.lab.Manager()}, rig.lab.Manager())
 	w := rig.post(action(id, hosttest.ContainerID("web"), "restart"), nil)
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "ro's agent is read-only. To allow changes") {
 		t.Fatalf("agent refusal: %d %s", w.Code, w.Body)

@@ -126,7 +126,7 @@ func (c *usageCache) read(ctx context.Context, key string, fn func(context.Conte
 func (h *Handler) stackUsage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		http.Error(w, "Stack not found", http.StatusNotFound)
 		return
@@ -148,7 +148,7 @@ func (h *Handler) stackUsage(w http.ResponseWriter, r *http.Request) {
 			eng, note, unreported = nil, "The agent or engine on "+h.hostName(host)+" does not report container readings.", true
 		}
 	} else if h.hasContainerMetrics() {
-		eng = h.agent.Engine()
+		eng = h.Agent.Engine()
 	} else {
 		note, unreported = "The engine on "+h.machineName(r.Context())+" does not report container readings.", true
 	}
@@ -174,10 +174,7 @@ func (h *Handler) hasNoContainers(ctx context.Context, stack *store.Stack) bool 
 		on := h.readHost(ctx, stack.Host, usageFor)
 		return on.known && len(on.by[stack.Name]) == 0
 	}
-	if h.agent == nil {
-		return false
-	}
-	list, err := h.agent.Engine().ListContainers(ctx)
+	list, err := h.Agent.Engine().ListContainers(ctx)
 	return err == nil && !slices.ContainsFunc(list, func(c engine.ContainerInfo) bool { return c.Stack == stack.Name })
 }
 

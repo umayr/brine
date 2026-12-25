@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/store"
@@ -23,7 +24,7 @@ func TestCancelledQueuedLifecycleDoesNotExecute(t *testing.T) {
 	}
 	runner := dill.New()
 	fake := &fakeHostStacks{run: HostRun{Outcome: "success"}}
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, runner), deployTimeout: time.Second, hosts: fake, localDeploys: true}
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner), DeployTimeout: time.Second, Deploys: fake})}
 	unlock := runner.LockStack("demo")
 	defer unlock()
 	ctx, cancel := context.WithCancel(context.Background())

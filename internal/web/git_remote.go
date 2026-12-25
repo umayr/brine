@@ -25,9 +25,9 @@ func (h *Handler) gitRemoteStack(w http.ResponseWriter, r *http.Request) (stack 
 	if !admitted {
 		return nil, "", nil, false
 	}
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err == nil && stack.Git != nil {
-		repo, err = h.store.RepoDir(name)
+		repo, err = h.Stacks.RepoDir(name)
 	}
 	if err != nil || stack.Git == nil {
 		unlock()
@@ -50,9 +50,9 @@ func (h *Handler) stackGitRemoteReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	review, err := h.git.ReviewRemote(ctx, repo, stack.Git.Branch)
+	review, err := h.Git.ReviewRemote(ctx, repo, stack.Git.Branch)
 	if err != nil {
 		h.renderAlert(w, "error", "The remote's version cannot be used: "+err.Error())
 		return
@@ -73,7 +73,7 @@ func (h *Handler) stackGitRemoteApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
 	// The checkout is replaced, by this person.
 	made, ok := h.changing(w, r, stack.Name)
@@ -82,11 +82,11 @@ func (h *Handler) stackGitRemoteApply(w http.ResponseWriter, r *http.Request) {
 	}
 	defer made()
 	paused := false
-	commit, err := h.git.UseRemote(gitpkg.SourceContext(ctx, stack.Git), repo, stack.Git.Branch, r.PostFormValue("token"), func() error {
+	commit, err := h.Git.UseRemote(gitpkg.SourceContext(ctx, stack.Git), repo, stack.Git.Branch, r.PostFormValue("token"), func() error {
 		if !stack.Git.AutoDeploy {
 			return nil
 		}
-		if err := h.deploys.PauseAutoDeploy(stack.Name); err != nil {
+		if err := h.Deploys.PauseAutoDeploy(stack.Name); err != nil {
 			return errors.New("Git auto-deploy could not be turned off. Nothing was changed")
 		}
 		paused = true
@@ -103,7 +103,7 @@ func (h *Handler) stackGitRemoteApply(w http.ResponseWriter, r *http.Request) {
 	if paused {
 		message += " Git auto-deploy is off."
 	}
-	if err := h.store.UpdateGitStatus(stack.Name, commit, "", time.Now()); err != nil {
+	if err := h.Stacks.UpdateGitStatus(stack.Name, commit, "", time.Now()); err != nil {
 		h.renderAlert(w, "warning", message+" The sync status could not be saved.")
 		return
 	}

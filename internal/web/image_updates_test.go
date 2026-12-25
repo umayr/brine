@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/updates"
 	"github.com/umayr/brine/internal/webhooks"
@@ -30,14 +29,14 @@ func deployOnce(t *testing.T, r *deployRig) *updates.Checker {
 func TestImageUpdatesAreShownAndCheckedNow(t *testing.T) {
 	for _, target := range []string{"paired", "local"} {
 		t.Run(target, func(t *testing.T) {
-			r, records := updateRig(t, target, hosttest.Unchanged())
+			r, _ := updateRig(t, target, hosttest.Unchanged())
 			page := func() string { return r.do("GET", "/stacks/web", r.session, nil).Body.String() }
 			r.checks(t, filepath.Join(t.TempDir(), "checks.json"))
 			if strings.Contains(page(), `id="stack-updates"`) {
 				t.Fatal("a stack never deployed has nothing to say")
 			}
 			deployOnce(t, r)
-			r.handler.EnableMetrics(hostdeploy.NewStore(records))
+			r.handler.Metrics = true
 			if out := page(); !strings.Contains(out, "Updates: not known, not checked since the last deploy") {
 				t.Fatalf("no reason: %s", out)
 			}
@@ -140,7 +139,7 @@ func TestAnUpdateIsAnEventOncePerDigest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.handler.EnableWebhooks(svc, nil)
+	r.handler.Webhooks, r.handler.Triggers = svc, nil
 	deployOnce(t, r)
 	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES}
 	r.post("/web/stacks/web/updates", nil)

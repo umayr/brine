@@ -158,7 +158,7 @@ func secretsServer(t *testing.T) secretsFixture {
 	t.Helper()
 	s, st, runner, synthetic := dispatcherServer(t)
 	host := &secretHost{syntheticHost: synthetic}
-	s.EnableLocalAgent(host)
+	s.Hosts.Local = host
 	p := &fakeProviders{}
 	s.secrets.Providers = p
 	return secretsFixture{s, st, runner, host, p}
@@ -444,7 +444,7 @@ func TestManagedSecretRoutes(t *testing.T) {
 	if err != nil || snapshot.Bindings["db-password"].Actor != "admin" || snapshot.Bindings["db-password"].UpdatedAt.IsZero() {
 		t.Fatalf("actor and time not recorded: %+v %v", snapshot, err)
 	}
-	raw, err := os.ReadFile(filepath.Join(f.s.cfg.DataDir, "managed-secrets", "bindings.json"))
+	raw, err := os.ReadFile(filepath.Join(f.s.Config.DataDir, "managed-secrets", "bindings.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

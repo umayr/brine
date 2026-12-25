@@ -8,10 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/dill"
 )
 
 // A body no page or API call needs is not read to its end, whoever sends it.
@@ -20,7 +17,7 @@ func TestRequestBodiesAreBounded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(config.Default(), agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, a)
+	s := newServer(t, Deps{Auth: a})
 	huge := strings.Repeat("a", maxRequestBody)
 	for name, tc := range map[string]struct{ path, kind, body string }{
 		"API JSON": {"/api/stacks", "application/json", `{"name":"` + huge + `"}`},

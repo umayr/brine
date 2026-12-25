@@ -49,10 +49,10 @@ func (h *Handler) machineName(ctx context.Context) string {
 	if host, ok := h.localHost(ctx); ok {
 		return host.Name
 	}
-	if h.agent == nil || h.agent.Engine() == nil || !engine.Offers[hostDetailsReader](h.agent.Engine()) {
+	if !engine.Offers[hostDetailsReader](h.Agent.Engine()) {
 		return thisHost
 	}
-	e := h.agent.Engine()
+	e := h.Agent.Engine()
 	if guard, ok := e.(*engine.LifecycleGuard); ok {
 		e = guard.Engine
 	}
@@ -73,10 +73,7 @@ func (h *Handler) machineName(ctx context.Context) string {
 // machineIsHere is whether the engine Brine reads is on the machine Brine runs
 // on, which the "here" tag says. An engine reached over the network is not.
 func (h *Handler) machineIsHere() bool {
-	if h.agent == nil || h.agent.Dill() == nil {
-		return true
-	}
-	return h.agent.Dill().TargetIdentity().Location() != "Network endpoint"
+	return h.Agent.Dill().TargetIdentity().Location() != "Network endpoint"
 }
 
 // pairedNames is what the pages call each paired host. Names need not be

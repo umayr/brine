@@ -23,7 +23,7 @@ func TestSecondPersonSetting(t *testing.T) {
 	f := withStack(t)
 	approval := func() (on bool, by string) {
 		t.Helper()
-		st, err := f.s.store.Get("web")
+		st, err := f.s.Stacks.Get("web")
 		if err != nil {
 			t.Fatal(err)
 		}

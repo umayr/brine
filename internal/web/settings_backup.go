@@ -28,10 +28,6 @@ type BackupControl interface {
 	Run(trigger string) (backup.Record, error)
 }
 
-// EnableBackup is startup-only, before HTTP serving begins. Without it the page
-// reports that backups are not configured.
-func (h *Handler) EnableBackup(c BackupControl) { h.backup = c }
-
 type backupRow struct {
 	At               time.Time
 	Tone, Label      string
@@ -115,19 +111,19 @@ func scheduleLabel(interval time.Duration) string {
 func (h *Handler) backupPage(r *http.Request) *backupPageData {
 	data := &backupPageData{pageData: pageData{Page: "settings"}}
 	switch {
-	case h.auth == nil || !h.auth.Enabled():
+	case !h.Auth.Enabled():
 		data.DisabledReason = "Sign-in is not enabled, so manual backups are unavailable here."
 	case !auth.CookieAuthenticated(r):
 		data.DisabledReason = "Sign in with a browser session to start a backup."
 	default:
 		data.CanRun = true
 	}
-	if h.backup == nil {
+	if h.Backup == nil {
 		return data
 	}
-	data.Configured, data.Settings = true, h.backup.Settings()
+	data.Configured, data.Settings = true, h.Backup.Settings()
 	data.Schedule = scheduleLabel(data.Settings.Interval)
-	records, err := h.backup.History()
+	records, err := h.Backup.History()
 	if err != nil {
 		data.Unavailable = true
 		return data
@@ -197,24 +193,24 @@ func (h *Handler) takeBackupOutcome(token string) *backupOutcome {
 // them in; every refusal keeps its real status.
 func (h *Handler) backupRun(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if h.auth == nil || !auth.CookieAuthenticated(r) {
+	if !auth.CookieAuthenticated(r) {
 		http.Error(w, "Sign in with a browser session to start a backup", http.StatusForbidden)
 		return
 	}
 	// The lease only proves the session is still the one that submitted this form.
 	// A snapshot can take long and is bound to the server, so it is released before
 	// Run: holding it would block logout and every other submission meanwhile.
-	_, release, ok := h.auth.SubmissionLease(r)
+	_, release, ok := h.Auth.SubmissionLease(r)
 	if !ok {
 		http.Error(w, "Browser session changed; sign in again", http.StatusForbidden)
 		return
 	}
 	release()
-	if h.backup == nil {
+	if h.Backup == nil {
 		http.Error(w, "Backups are not configured", http.StatusServiceUnavailable)
 		return
 	}
-	record, err := h.backup.Run("manual")
+	record, err := h.Backup.Run("manual")
 	out := &backupOutcome{}
 	switch {
 	case errors.Is(err, backup.ErrBusy):

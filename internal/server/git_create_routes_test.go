@@ -1,6 +1,6 @@
 //go:build linux || darwin
 
-package server_test
+package server
 
 import (
 	"context"
@@ -13,18 +13,28 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/api"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/git"
-	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
-	"github.com/umayr/brine/internal/web"
 )
+
+// gitServer answers every request as the owner's token.
+func gitServer(t *testing.T, d Deps) http.Handler {
+	t.Helper()
+	var err error
+	if d.Auth, err = auth.New(auth.Config{User: "admin", Password: "fixture-only-password", APIToken: "fixture-token"}); err != nil {
+		t.Fatal(err)
+	}
+	s := newServer(t, d)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("Authorization", "Bearer fixture-token")
+		s.router.ServeHTTP(w, r)
+	})
+}
 
 func TestGitCreateRoutes(t *testing.T) {
 	for _, route := range []string{"api", "web"} {
@@ -53,13 +63,9 @@ func TestGitCreateRoutes(t *testing.T) {
 				if scenario == "expiry" {
 					timeout = 50 * time.Millisecond
 				}
-				router := chi.NewRouter()
-				runner := &git.Runner{Binary: bin}
-				if route == "api" {
-					api.Mount(router, nil, st, nil, runner, httpx.Timeouts{Default: 20 * time.Millisecond}, timeout)
-				} else {
-					web.Mount(router, web.New(nil, st, nil, runner, "docker", false, nil, timeout), httpx.Timeouts{Default: 20 * time.Millisecond})
-				}
+				cfg := config.Default()
+				cfg.RequestTimeout, cfg.DeployTimeout = 20*time.Millisecond, timeout
+				router := gitServer(t, Deps{Config: cfg, Stacks: st, Git: &git.Runner{Binary: bin}})
 				var req *http.Request
 				if route == "api" {
 					req = httptest.NewRequest("POST", "/api/stacks/git", strings.NewReader(`{"name":"demo","git":{"url":"synthetic","folder":"nested"},"entrypoint":"custom.pkl"}`))
@@ -135,16 +141,9 @@ func TestGitCreateTakesBackAStackWithoutItsMaker(t *testing.T) {
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nfor last do :; done\nmkdir -p \"$last\"\necho ok > \"$last/compose.pkl\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	authn, err := auth.New(auth.Config{User: "admin", Password: "fixture-only-password", APIToken: "fixture-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	router := chi.NewRouter()
-	router.Use(authn.Middleware)
-	web.Mount(router, web.New(nil, st, nil, &git.Runner{Binary: bin}, "docker", false, nil, 10*time.Second), httpx.Timeouts{})
+	router := gitServer(t, Deps{Stacks: st, Git: &git.Runner{Binary: bin}})
 	req := httptest.NewRequest("POST", "/web/stacks/git", strings.NewReader("name=demo&git_url=fake"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Authorization", "Bearer fixture-token")
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 	if w.Header().Get("HX-Redirect") != "" || !strings.Contains(w.Body.String(), "Stack not created: who made it could not be saved") {
@@ -178,19 +177,14 @@ func TestGitCreateWaitsOnRegularStackLock(t *testing.T) {
 						unlock()
 					}
 				}()
-				ag := agent.NewLocalAgent(nil, dr)
-				gr := &git.Runner{Binary: bin}
 				// Generous, because a loaded machine runs the fake git slowly.
 				timeout := 10 * time.Second
 				if mode == "deadline" {
 					timeout = 80 * time.Millisecond
 				}
-				router := chi.NewRouter()
-				if route == "api" {
-					api.Mount(router, ag, st, nil, gr, httpx.Timeouts{}, timeout)
-				} else {
-					web.Mount(router, web.New(ag, st, nil, gr, "docker", false, nil, timeout), httpx.Timeouts{})
-				}
+				cfg := config.Default()
+				cfg.DeployTimeout = timeout
+				router := gitServer(t, Deps{Config: cfg, Agent: agent.NewLocalAgent(nil, dr), Stacks: st, Git: &git.Runner{Binary: bin}})
 				var req *http.Request
 				if route == "api" {
 					req = httptest.NewRequest("POST", "/api/stacks/git", strings.NewReader(`{"name":"demo","git":{"url":"fake"}}`))

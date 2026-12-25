@@ -11,7 +11,7 @@ import (
 )
 
 func TestHostWatcherNeedsPairedHosts(t *testing.T) {
-	if (&Handler{}).HostWatcher(nil) != nil {
+	if (newHandler(t, Deps{})).HostWatcher(nil) != nil {
 		t.Fatal("a watcher with paired hosts off")
 	}
 }

@@ -33,7 +33,7 @@ func TestTriggeredDeployRollsBackByTheStacksSetting(t *testing.T) {
 				t.Fatalf("records: %+v", recs)
 			}
 
-			if err := s.store.SetAutoRollback("example", false); err != nil {
+			if err := s.Stacks.SetAutoRollback("example", false); err != nil {
 				t.Fatal(err)
 			}
 			time.Sleep(time.Millisecond) // records are ordered by time
@@ -63,7 +63,7 @@ func TestAPISetsAutoRollbackForTheOwnerOnly(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		s.router.ServeHTTP(w, r)
-		stack, err := s.store.Get("example")
+		stack, err := s.Stacks.Get("example")
 		if err != nil || w.Code != c.code || stack.AutoRollback != c.want {
 			t.Fatalf("%s: %d %s %v", c.name, w.Code, w.Body.String(), err)
 		}

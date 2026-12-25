@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -143,6 +143,6 @@ func newStackActionTestRouter(t *testing.T) (*chi.Mux, *store.FSStore, *int) {
 		return errors.New("synthetic source guard prevents runtime execution")
 	}
 	router := chi.NewRouter()
-	Mount(router, agent.NewLocalAgent(stackInventoryEngine{}, runner), st, nil, nil, httpx.Timeouts{}, 0)
+	mount(t, router, Deps{LocalOff: "Brine's own agent did not start", Agent: agent.NewLocalAgent(stackInventoryEngine{}, runner), Stacks: st})
 	return router, st, &sourceChecks
 }

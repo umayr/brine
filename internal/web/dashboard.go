@@ -121,5 +121,5 @@ func (h *Handler) attentionHosts(w http.ResponseWriter, r *http.Request) {
 
 // liveAllowed is whether r may be sent hosts' metrics, as the stream decides.
 func (h *Handler) liveAllowed(r *http.Request) bool {
-	return h.auth != nil && h.auth.Enabled() && auth.IsAccount(r)
+	return h.Auth.Enabled() && auth.IsAccount(r)
 }

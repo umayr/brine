@@ -10,7 +10,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
@@ -34,7 +33,7 @@ func TestStackFileReadDiagnostic(t *testing.T) {
 			if tc.status != http.StatusOK {
 				testutil.Unreadable(t, st, "demo", "compose.pkl")
 			}
-			Mount(router, nil, st, nil, nil, httpx.Timeouts{}, 0)
+			mount(t, router, Deps{Stacks: st})
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/stacks/demo/files/compose.pkl", nil))
 			if w.Code != tc.status || w.Header().Get("Content-Type") != "application/json" {

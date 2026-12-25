@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
-	"github.com/umayr/brine/internal/hostdeploy"
-	"google.golang.org/protobuf/encoding/protojson"
 	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/umayr/brine/internal/hostdeploy"
 
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/timestamppb"

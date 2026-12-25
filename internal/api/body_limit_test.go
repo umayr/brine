@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/umayr/brine/internal/httpx"
+
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -31,7 +31,7 @@ func TestAPIRefusesAnEndlessBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := chi.NewRouter()
-	Mount(r, nil, st, nil, nil, httpx.Timeouts{}, 0)
+	mount(t, r, Deps{Stacks: st})
 	for method, path := range map[string]string{
 		http.MethodPost: "/api/stacks",
 		http.MethodPut:  "/api/stacks/demo/files/compose.pkl",

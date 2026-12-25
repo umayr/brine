@@ -24,16 +24,13 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/api"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/catalog"
+	"github.com/umayr/brine/internal/brinetest"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/deploys"
-	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
-	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -55,7 +52,7 @@ func main() {
 	syntheticDeployed := flag.Bool("synthetic-deployed", false, "serve synthetic deploy records and container restart counts; requires --auth; never deploys")
 	syntheticActivity := flag.Bool("synthetic-activity", false, "serve synthetic Activity records for every source; requires --auth; never contacts anything")
 	localDeploys := flag.Bool("synthetic-local-deploys", false, "this machine's stacks deploy through a synthetic in-process agent, as with Brine's own agent, and a Git stack \"repo\" is added; nothing is planned or run")
-	activityMode := flag.String("activity-mode", "full", "with --synthetic-activity: full, deploys-off (Brine's own agent is off, so host deploys are off) or unreadable (deploy records unreadable)")
+	activityMode := flag.String("activity-mode", "full", "with --synthetic-activity: full or unreadable (deploy records unreadable)")
 	syntheticNetworks := flag.Bool("synthetic-networks", false, "with --synthetic-local-deploys, shared networks can be made and removed, and a plan misses one until it is made")
 	syntheticRollback := flag.Bool("synthetic-rollback", false, "this machine's stacks deploy through a synthetic agent that can roll back and recover; requires --auth; an apply answers a fixed result and runs nothing")
 	syntheticRecipes := flag.Bool("synthetic-recipes", false, "a stack can be created from a ready-made recipe, a catalog app or a Compose file, in the fixture's own temporary data only")
@@ -70,7 +67,7 @@ func main() {
 	}
 	if *syntheticActivity {
 		*withAuth = true
-		if *activityMode != "full" && *activityMode != "deploys-off" && *activityMode != "unreadable" {
+		if *activityMode != "full" && *activityMode != "unreadable" {
 			log.Fatal("unknown --activity-mode")
 		}
 	}
@@ -259,61 +256,45 @@ func main() {
 		// long as the fixture serves, not turn stale deployTimeout+1m after start.
 		deployTimeout = 24 * time.Hour
 	}
-	webHandler := web.New(ag, st, rs, gr, "docker", *dev, authn, deployTimeout)
-	webHandler.EnableGitCredentials(gitcred.Open(dir))
-	webHandler.EnableFiles(dir)
-	if *syntheticNetworks {
-		webHandler.EnableNetworkRange(filepath.Join(dir, "network-range.json"))
-	}
 	gr.Settings = git.OpenSettings(dir)
-	if *syntheticRecipes {
-		webHandler.EnableCatalog(catalog.NewSources(dir, gr))
-	}
 	logins := registrylogin.Open(dir)
-	webHandler.EnableRegistryLogins(logins)
-	webHandler.EnableDestinations(destinations.Open(dir))
-	var manager *secretfiles.Manager
+	manager := secretfiles.NewManager(secretfiles.NewStore(dir, st))
 	if *syntheticManaged {
-		manager = secretfiles.NewManager(secretfiles.NewStore(dir, st))
 		manager.Providers = fixtureProviders{}
 		if err := manager.Store.Set("homepage", "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "apps/homepage", Key: "password"}); err != nil {
 			log.Fatal(err)
 		}
-		webHandler.EnableSecrets(manager)
 	}
 	// Every stack on this machine deploys through the synthetic agent, as it does
-	// through Brine's own. Activity's "deploys-off" mode leaves it out.
-	var service *deploys.Service
-	if *activityMode != "deploys-off" {
-		deps := deploys.Deps{Stacks: st, Dill: ag.Dill(), Git: gr, Timeout: deployTimeout}
-		closeLocal, made, err := enableFixtureLocalDeploys(webHandler, st, deps, dir, *localDeploys, *syntheticRollback, eng, manager, logins)
-		if err != nil {
-			log.Fatal(err)
-		}
-		defer closeLocal()
-		service = made
+	// through Brine's own.
+	deps := deploys.Deps{Stacks: st, Dill: ag.Dill(), Git: gr, Timeout: deployTimeout}
+	closeLocal, service, err := fixtureLocalDeploys(st, deps, dir, *localDeploys, *syntheticRollback, eng, manager, logins)
+	if err != nil {
+		log.Fatal(err)
 	}
-	webHandler.SetBringStart(filepath.Join(dir, "brought-in.json"))
+	defer closeLocal()
+	p := brinetest.Open(dir, st, gr, service)
+	pages := web.Deps{
+		Agent: ag, Stacks: st, Recipes: rs, Git: gr, Auth: authn, Audit: p.Audit, Deploys: service, Secrets: manager, RegistryLogins: logins,
+		Destinations: p.Destinations, Repos: p.Repos, Catalogs: p.Catalogs, Agents: p.Agents, Groups: p.Groups, Runs: p.Runs, Moves: p.Moves,
+		RepositoryMoved: func(string) {}, DataDir: dir, Engine: "docker", Timeouts: timeouts, DeployTimeout: deployTimeout, Dev: *dev,
+	}
 	if *syntheticWebhooks || *syntheticRollback || *scenario == "compose" && *withAuth {
-		svc, err := enableFixtureWebhooks(webHandler, st, dir)
-		if err != nil {
+		if pages.Webhooks, err = fixtureWebhooks(dir); err != nil {
 			log.Fatal(err)
 		}
-		defer svc.Close()
+		defer pages.Webhooks.Close()
+		pages.Triggers = fixtureHookDispatcher{st}
 	}
 	if *syntheticBackup != "" {
-		fb, err := newFixtureBackup(*syntheticBackup)
-		if err != nil {
+		if pages.Backup, err = newFixtureBackup(*syntheticBackup); err != nil {
 			log.Fatal(err)
 		}
-		webHandler.EnableBackup(fb)
 	}
 	if *withAuth {
-		auditLog, err := seedFixtureAudit(dir, *auditState)
-		if err != nil {
+		if pages.Audit, err = seedFixtureAudit(dir, *auditState); err != nil {
 			log.Fatal(err)
 		}
-		webHandler.EnableAudit(auditLog)
 	}
 	if *syntheticAgents {
 		if err := authn.EnablePeople(dir); err != nil {
@@ -322,7 +303,7 @@ func main() {
 		if err := authn.EnableLimitedTokens(dir); err != nil {
 			log.Fatal(err)
 		}
-		if err := enableFixtureAgents(webHandler, st, service, dir); err != nil {
+		if err := seedFixtureAgents(p.Agents.Service, dir); err != nil {
 			log.Fatal(err)
 		}
 	}
@@ -332,20 +313,20 @@ func main() {
 		}
 	}
 	if *syntheticActivity {
-		activity := newActivityFixture(*activityMode)
-		stop, err := activity.enableWebhooks(webHandler, dir)
+		stop, err := activityWebhooks(&pages, dir)
 		if err != nil {
 			log.Fatal(err)
 		}
 		defer stop()
-		if service != nil {
-			if err := activity.seedDeploys(service.Requests.Store, dir); err != nil {
-				log.Fatal(err)
-			}
+		if err := seedActivity(service.Requests.Store, dir, *activityMode); err != nil {
+			log.Fatal(err)
 		}
 	}
-	api.Mount(r, ag, st, rs, gr, timeouts, 30*time.Second)
-	web.Mount(r, webHandler, timeouts)
+	handler, err := web.New(pages)
+	if err != nil {
+		log.Fatal(err)
+	}
+	handler.Mount(r)
 	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", *port))
 	if err != nil {
 		log.Fatal(err)

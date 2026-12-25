@@ -149,7 +149,7 @@ func TestDriftOfASecretFile(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := deployedRig(t)
-			r.handler.EnableMetrics(r.svc.Store)
+			r.handler.Metrics = true
 			tc.setup(t, r)
 			r.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange { return changed }
 			body := r.drift(t, "")

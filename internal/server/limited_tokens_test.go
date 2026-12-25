@@ -65,7 +65,7 @@ func (rig *proposeRig) limited(name string, right auth.Right, stacks ...string) 
 func newLimitedRig(t *testing.T) *proposeRig {
 	t.Helper()
 	return newProposeRigWith(t, func(f *classFixture) {
-		if err := f.authn.EnableLimitedTokens(f.s.cfg.DataDir); err != nil {
+		if err := f.authn.EnableLimitedTokens(f.s.Config.DataDir); err != nil {
 			t.Fatal(err)
 		}
 	})

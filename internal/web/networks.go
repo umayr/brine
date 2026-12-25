@@ -60,13 +60,13 @@ func networksOff(h hosts.Host) string {
 // so its reading replaces the engine's own in inv.
 func (h *Handler) localNetworks(r *http.Request, inv *engine.ResourceInventory) *networkList {
 	local, ok := h.localHost(r.Context())
-	if !ok || h.hostDeploy == nil {
+	if !ok {
 		list := h.newNetworkList(r, hostdeploy.LocalHost, h.machineName(r.Context()), *inv)
 		list.Off = "Networks can be changed only through Brine's own agent, which is not running."
 		return list
 	}
 	if local.Connected && slices.Contains(local.Description.GetFeatures(), agentapi.Feature_FEATURE_NETWORKS) {
-		read := hostengine.New(h.hostDeploy.Dir, hostdeploy.LocalHost).ReadResourceInventory(r.Context())
+		read := hostengine.New(h.Deploys.Requests.Dir, hostdeploy.LocalHost).ReadResourceInventory(r.Context())
 		inv.Networks, inv.AttachmentsComplete = read.Networks, read.AttachmentsComplete && inv.AttachmentsComplete
 	}
 	return h.networkList(r, local, h.machineName(r.Context()), *inv)
@@ -88,10 +88,10 @@ func (h *Handler) networkList(r *http.Request, on hosts.Host, name string, inv e
 	list.Off = networksOff(on)
 	var named map[string][]string
 	engineID := on.Description.GetEngine().GetId()
-	if h.hostDeploy != nil && engineID != "" {
+	if engineID != "" {
 		stacks, err := h.stacksOn(on.ID)
 		if err == nil {
-			named, err = h.hostDeploy.ExternalNetworks(engineID, stacks)
+			named, err = h.Deploys.Requests.ExternalNetworks(engineID, stacks)
 		}
 		if err != nil {
 			log.Printf("networks named by stacks: %v", err)
@@ -109,13 +109,13 @@ func (h *Handler) networkList(r *http.Request, on hosts.Host, name string, inv e
 
 // stacksOn are the stacks whose target is the host, each with when it was made.
 func (h *Handler) stacksOn(id string) (map[string]time.Time, error) {
-	stacks, err := h.store.List()
+	stacks, err := h.Stacks.List()
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]time.Time{}
 	for _, stack := range stacks {
-		if target, ok := h.deploys.Host(stack); ok && target == id {
+		if target, ok := h.Deploys.Host(stack); ok && target == id {
 			out[stack.Name] = stack.CreatedAt
 		}
 	}
@@ -208,10 +208,6 @@ func (h *Handler) networkTarget(w http.ResponseWriter, r *http.Request) (string,
 	}
 	audit.NoteTarget(r.Context(), id, "", "")
 	audit.NoteObject(r.Context(), r.PostForm.Get("name"))
-	if h.hostDeploy == nil {
-		h.networkNotice(w, r, "wrong", "Networks can be changed only through Brine's own agent, which is not running.")
-		return "", false
-	}
 	return id, true
 }
 
@@ -242,7 +238,7 @@ func (h *Handler) networkCreate(w http.ResponseWriter, r *http.Request) {
 		h.networkNotice(w, r, "wrong", "Nothing was made: "+request.Name+" is a stack, whose own network has that name.")
 		return
 	}
-	change, err := h.hostDeploy.CreateNetwork(r.Context(), id, request)
+	change, err := h.Deploys.Requests.CreateNetwork(r.Context(), id, request)
 	if h.networkAnswer(w, r, change, err, "made") {
 		w.Header().Set("HX-Trigger", "brine-network-made")
 	}
@@ -258,7 +254,7 @@ func (h *Handler) networkRemove(w http.ResponseWriter, r *http.Request) {
 		h.networkNotice(w, r, "unknown", "Nothing was removed: the stacks could not be read, so which name it is not known.")
 		return
 	}
-	change, err := h.hostDeploy.RemoveNetwork(r.Context(), id, &agentapi.RemoveNetworkRequest{
+	change, err := h.Deploys.Requests.RemoveNetwork(r.Context(), id, &agentapi.RemoveNetworkRequest{
 		Id: r.PostForm.Get("id"), Name: r.PostForm.Get("name"), Confirm: r.PostForm.Get("confirm"),
 	}, stacks)
 	if h.networkAnswer(w, r, change, err, "removed") {
@@ -266,16 +262,9 @@ func (h *Handler) networkRemove(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// EnableNetworkRange is startup-only: keeps the range for new networks in the
-// file at path.
-func (h *Handler) EnableNetworkRange(path string) { h.networkRange = path }
-
 // readNetworkRange is the range new networks are taken from, or "" when none
 // is set.
 func (h *Handler) readNetworkRange() (string, error) {
-	if h.networkRange == "" {
-		return "", nil
-	}
 	saved, err := ownerfile.Read[string](h.networkRange)
 	if err != nil || len(saved) == 0 {
 		return "", err
@@ -289,19 +278,12 @@ type networkRangeSetting struct {
 }
 
 func (h *Handler) networkRangeSetting() *networkRangeSetting {
-	if h.networkRange == "" {
-		return nil
-	}
 	saved, err := h.readNetworkRange()
 	return &networkRangeSetting{Range: saved, Unreadable: err != nil}
 }
 
 func (h *Handler) settingsNetworkRange(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if h.networkRange == "" {
-		http.NotFound(w, r)
-		return
-	}
 	value := strings.TrimSpace(r.PostFormValue("range"))
 	entries := []string{}
 	if value != "" {

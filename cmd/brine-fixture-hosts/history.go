@@ -11,30 +11,25 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/metricshistory"
-	"github.com/umayr/brine/internal/moves"
-	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 )
 
-// enableDeploys lets handler deploy stacks to hosts, whose moves hold them.
-func enableDeploys(handler *web.Handler, stacks *store.FSStore, hosts *deploys.Hosts, root string, moving *moves.Service) error {
+// fixtureDeploys lets d deploy stacks to hosts, whose moves hold them.
+func fixtureDeploys(d *web.Deps, hosts *deploys.Hosts, root string) (err error) {
 	requests := hosttest.Requests(nil, hostdeploy.NewStore(filepath.Join(root, "host-deploys")))
-	if moving != nil {
-		requests.Moving, requests.Moved = moving.Held, moving.Arrived
+	if d.Moves != nil {
+		requests.Moving, requests.Moved = d.Moves.Held, d.Moves.Arrived
 	}
-	service, err := deploys.New(deploys.Deps{Stacks: stacks, Requests: requests, Hosts: hosts, Timeout: 30 * time.Second})
-	if err == nil {
-		handler.EnableDeploys(service)
-	}
+	d.Deploys, err = deploys.New(deploys.Deps{Stacks: d.Stacks, Requests: requests, Hosts: hosts, Dill: d.Agent.Dill(), Git: d.Git, Timeout: d.DeployTimeout})
 	return err
 }
 
-// enableFixtureHistory turns on This machine, served by an in-process
+// fixtureHistory adds This machine, served by an in-process
 // synthetic agent, and a metrics history seeded with synthetic samples for it
 // and for the paired host "media": the last 7 days at one a minute, with
 // nothing recorded from 20 to 35 minutes ago and from 30 to 36 hours ago.
 // Nothing is sampled for real.
-func enableFixtureHistory(handler *web.Handler, root string, lab *hosttest.Lab) (func(), error) {
+func fixtureHistory(d *web.Deps, root string, lab *hosttest.Lab) (func(), error) {
 	own, err := agentlink.ServeLocal(&hosttest.Service{
 		Description: describe("Debian 13", 6, 24*gib, engDocker, "28.0.1", "eng-own", true),
 		Sample:      steady(6.6, 0.35, 0.55, 0.47, 0.25, 24*gib, 250*gib, always("eng-own")), Backfill: 180, Step: 5 * time.Second, Every: time.Second,
@@ -42,11 +37,7 @@ func enableFixtureHistory(handler *web.Handler, root string, lab *hosttest.Lab) 
 	if err != nil {
 		return nil, err
 	}
-	stacks, err := store.NewFSStore(root)
-	if err == nil {
-		err = enableDeploys(handler, stacks, &deploys.Hosts{Local: own.Client(), Paired: lab.Manager()}, root, nil)
-	}
-	if err != nil {
+	if err := fixtureDeploys(d, &deploys.Hosts{Local: own.Client(), Paired: lab.Manager()}, root); err != nil {
 		own.Close()
 		return nil, err
 	}
@@ -95,6 +86,6 @@ func enableFixtureHistory(handler *web.Handler, root string, lab *hosttest.Lab) 
 	for host, samples := range week {
 		store.Record(host, samples...)
 	}
-	handler.SetMetricsHistory(store)
+	d.History = store
 	return func() { store.Close(); own.Close() }, nil
 }

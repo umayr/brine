@@ -55,7 +55,7 @@ func oneTimeCode(secret []byte) string {
 // happens to the factors is in the audit log without a secret.
 func TestASignInWithoutItsSecondFactorOpensNothing(t *testing.T) {
 	f := newClassFixture(t)
-	dir := f.s.cfg.DataDir
+	dir := f.s.Config.DataDir
 	if err := f.authn.EnableFactors(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestASignInWithoutItsSecondFactorOpensNothing(t *testing.T) {
 
 func TestSomeoneFromTheProviderIsToldWhereTheirFactorIs(t *testing.T) {
 	f := newSSOServer(t)
-	if err := f.authn.EnableFactors(f.s.cfg.DataDir); err != nil {
+	if err := f.authn.EnableFactors(f.s.Config.DataDir); err != nil {
 		t.Fatal(err)
 	}
 	alice, _ := f.sso(t, "alice", "alice", "owners")

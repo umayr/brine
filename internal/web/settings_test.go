@@ -7,16 +7,16 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/httpx"
 )
 
 func TestAppearanceSettingsRoute(t *testing.T) {
 	// Nil engine/store dependencies are deliberate: settings must be usable
 	// without contacting an engine, reading stacks, or evaluating source.
-	h := &Handler{engine: "podman"}
+	h := newHandler(t, Deps{Engine: "podman"})
 	router := chi.NewRouter()
-	Mount(router, h, httpx.Timeouts{})
+	h.Mount(router)
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/settings", nil))
 	if response.Code != http.StatusOK {
@@ -55,7 +55,7 @@ func TestAppearanceSettingsRequiresAuthentication(t *testing.T) {
 	}
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)
-	Mount(router, &Handler{auth: authn}, httpx.Timeouts{})
+	newHandler(t, Deps{Auth: authn}).Mount(router)
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/settings", nil))
 	if response.Code != http.StatusFound || !strings.HasPrefix(response.Header().Get("Location"), "/login?") {

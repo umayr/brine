@@ -59,7 +59,7 @@ func TestAForgottenStacksRequestDoesNotBlockItsName(t *testing.T) {
 		State: hostdeploy.StateSending, CreatedAt: time.Now().Add(-time.Hour).UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := r.handler.deploys.Unresolved("web"); err != nil || got {
+	if got, err := r.handler.Deploys.Unresolved("web"); err != nil || got {
 		t.Fatalf("unresolved=%v err=%v", got, err)
 	}
 }

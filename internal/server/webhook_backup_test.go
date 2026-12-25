@@ -20,7 +20,7 @@ func TestStackBackupRunsItsJobOnTheHost(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
 	ctx := context.Background()
 	tr.Action, tr.Job = webhooks.ActionBackup, "backup"
-	stack, err := s.store.Get("example")
+	stack, err := s.Stacks.Get("example")
 	if err != nil || d.BackupTargetID(stack) != tr.TargetID {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestStackBackupRunsItsJobOnTheHost(t *testing.T) {
 	}
 
 	// A stack that moved is never backed up through the old schedule.
-	if err := s.store.SetHost("example", "h2"); err != nil {
+	if err := s.Stacks.SetHost("example", "h2"); err != nil {
 		t.Fatal(err)
 	}
 	if got := execute("moved"); got.Status != "rejected" || got.Reason != HostStackAutomationReason || host.applies != 2 {

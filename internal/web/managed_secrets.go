@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -16,14 +17,6 @@ import (
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
 )
-
-// EnableSecrets is startup-only.
-func (h *Handler) EnableSecrets(manager *secretfiles.Manager) {
-	h.secrets = manager
-}
-
-// usesManagedSecrets is false when managed bindings are not configured.
-func (h *Handler) usesManagedSecrets(string) bool { return h.secrets != nil }
 
 type managedSecretRow struct {
 	Name, Connection, Reference, Status string
@@ -74,8 +67,8 @@ func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	stack, err := h.store.Get(name)
-	if err != nil || !h.usesManagedSecrets(name) {
+	stack, err := h.Stacks.Get(name)
+	if err != nil {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
 		return
 	}
@@ -87,28 +80,26 @@ func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) secretsPanel(r *http.Request, stack *store.Stack, read func()) managedSecretsData {
 	name := stack.Name
 	d := managedSecretsData{Name: name, Where: h.machineName(r.Context()), NameRefused: secretsNameRefused(name)}
-	if h.auth != nil {
-		d.CSRF = h.auth.CSRFFor(r)
+	d.CSRF = h.Auth.CSRFFor(r)
+	if h.Secrets.Providers != nil {
+		d.Connections = h.Secrets.Providers.ManagedConnections()
 	}
-	if h.secrets.Providers != nil {
-		d.Connections = h.secrets.Providers.ManagedConnections()
-	}
-	snapshot, err := h.secrets.Store.Load(name)
+	snapshot, err := h.Secrets.Store.Load(name)
 	if err != nil {
 		d.Unavailable = true
 		return d
 	}
 	d.Revision = snapshot.Revision
 	// The files are on the stack's host: a paired host, or this machine.
-	declared, err := h.deploys.DeclaredSecrets(r.Context(), stack)
+	declared, err := h.Deploys.DeclaredSecrets(r.Context(), stack)
 	d.DeclaredUnavailable = err != nil
 	read()
 	if stack.Host != "" {
 		d.Where = h.hostName(stack.Host)
 	}
-	host, deploys := h.deploys.Host(stack)
-	h.deploys.SecretStatus(r.Context(), stack, declared)
-	d.CanType = deploys && d.NameRefused == "" && h.auth != nil && auth.CookieAuthenticated(r)
+	host, deploys := h.Deploys.Host(stack)
+	h.Deploys.SecretStatus(r.Context(), stack, declared)
+	d.CanType = deploys && d.NameRefused == "" && auth.CookieAuthenticated(r)
 	rows := map[string]*managedSecretRow{}
 	for _, s := range declared {
 		rows[s.Name] = &managedSecretRow{Name: s.Name, Declared: true, Status: s.Status}
@@ -137,7 +128,7 @@ func (h *Handler) secretsPanel(r *http.Request, stack *store.Stack, read func())
 		}
 	}
 	if deploys {
-		written, err := h.secrets.Store.Written(name, hostdeploy.SecretTarget(host))
+		written, err := h.Secrets.Store.Written(name, hostdeploy.SecretTarget(host))
 		if err != nil {
 			d.Unavailable = true
 			return d
@@ -207,7 +198,7 @@ func bindingReference(b secretfiles.Binding) string {
 
 func (h *Handler) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if h.secrets == nil || h.auth == nil || !auth.CookieAuthenticated(r) {
+	if !auth.CookieAuthenticated(r) {
 		http.Error(w, "Browser authentication required", http.StatusForbidden)
 		return
 	}
@@ -217,12 +208,8 @@ func (h *Handler) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	if _, err := h.store.Get(name); err != nil {
+	if _, err := h.Stacks.Get(name); err != nil {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
-		return
-	}
-	if !h.usesManagedSecrets(name) {
-		http.Error(w, "Managed secrets are not available", http.StatusForbidden)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
@@ -249,8 +236,8 @@ func (h *Handler) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
 	case "save":
 		binding = &secretfiles.Binding{Connection: form.Get("connection")}
 		var connections []secretproviders.Connection
-		if h.secrets.Providers != nil {
-			connections = h.secrets.Providers.ManagedConnections()
+		if h.Secrets.Providers != nil {
+			connections = h.Secrets.Providers.ManagedConnections()
 		}
 		i := slices.IndexFunc(connections, func(c secretproviders.Connection) bool { return c.ID == binding.Connection })
 		if i < 0 {
@@ -272,7 +259,7 @@ func (h *Handler) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid action", http.StatusBadRequest)
 		return
 	}
-	ctx, release, ok := h.auth.SubmissionLease(r)
+	ctx, release, ok := h.Auth.SubmissionLease(r)
 	if !ok {
 		http.Error(w, "Session unavailable", http.StatusForbidden)
 		return
@@ -291,7 +278,7 @@ func (h *Handler) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	switch err := h.secrets.Store.Set(name, form.Get("name"), revision, h.auth.User(r), binding); {
+	switch err := h.Secrets.Store.Set(name, form.Get("name"), revision, h.Auth.User(r), binding); {
 	case errors.Is(err, secretfiles.ErrTyped):
 		http.Error(w, "That secret has a typed value. Remove it first.", http.StatusConflict)
 	case errors.Is(err, secretfiles.ErrBadBinding):

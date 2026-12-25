@@ -51,7 +51,7 @@ func TestLiveCheck(t *testing.T) {
 	runner := dill.New()
 	runner.ResolveStack = func(string) (string, error) { return "test", nil }
 	runner.InProcess = &host.ValidateOptions{PklPath: bin, PklCacheDir: t.TempDir()}
-	h := &Handler{store: st, agent: agent.NewLocalAgent(nil, runner)}
+	h := newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner)})
 	request := func(h *Handler, values url.Values) *httptest.ResponseRecorder {
 		values.Set("live", "1")
 		r := httptest.NewRequest("POST", "/", strings.NewReader(values.Encode()))
@@ -88,7 +88,7 @@ func TestLiveCheck(t *testing.T) {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body)
 		}
 	}
-	readOnly := &Handler{store: testutil.Stacks(t, "", &store.Stack{Name: "test", Git: &store.GitSource{ReadOnly: true}}), agent: h.agent}
+	readOnly := newHandler(t, Deps{Stacks: testutil.Stacks(t, "", &store.Stack{Name: "test", Git: &store.GitSource{ReadOnly: true}}), Agent: h.Agent})
 	if w := request(readOnly, url.Values{"pkl_content": {"x"}}); w.Code != http.StatusForbidden {
 		t.Errorf("a read-only stack: %d %s", w.Code, w.Body)
 	}
@@ -96,7 +96,7 @@ func TestLiveCheck(t *testing.T) {
 	// A check that could not run is not a clean one.
 	unavailable := dill.New()
 	unavailable.ResolveStack = runner.ResolveStack
-	broken := &Handler{store: st, agent: agent.NewLocalAgent(nil, unavailable)}
+	broken := newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, unavailable)})
 	if got := answer(request(broken, url.Values{"pkl_content": {"fine"}})); got.Verdict != dill.VerdictUnchecked || got.Message == "" {
 		t.Errorf("without Dill: %+v", got)
 	}

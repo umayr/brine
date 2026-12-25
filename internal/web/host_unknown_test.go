@@ -3,10 +3,11 @@ package web
 import (
 	"context"
 	"errors"
-	"github.com/umayr/brine/internal/deploys"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/umayr/brine/internal/deploys"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -117,7 +118,7 @@ func TestStartFreshOverTheAPI(t *testing.T) {
 		t.Fatalf("note: %s", note)
 	}
 	applies := r.host.Applies
-	if _, err := r.handler.deploys.Accept(context.Background(), "web", "api", []string{"web"}, "web", true, true); err != nil || r.host.Applies != applies+1 {
+	if _, err := r.handler.Deploys.Accept(context.Background(), "web", "api", []string{"web"}, "web", true, true); err != nil || r.host.Applies != applies+1 {
 		t.Fatalf("start fresh: %v", err)
 	}
 	if sent := r.host.Applied.GetRequest(); strings.Join(sent.GetSkipSnapshots(), ",") != "web" {
@@ -131,7 +132,7 @@ func TestStartFreshOverTheAPI(t *testing.T) {
 		t.Fatalf("page: %s", page)
 	}
 	applies = r.host.Applies
-	if _, err := r.handler.deploys.Accept(context.Background(), "web", "api", []string{"web"}, "web", true, true); !errors.Is(err, hostdeploy.ErrDataRequest) || r.host.Applies != applies {
+	if _, err := r.handler.Deploys.Accept(context.Background(), "web", "api", []string{"web"}, "web", true, true); !errors.Is(err, hostdeploy.ErrDataRequest) || r.host.Applies != applies {
 		t.Fatalf("with a container: %v", err)
 	}
 }
@@ -160,7 +161,7 @@ func TestTwoUnknownServicesAreBothGivenAWayOn(t *testing.T) {
 	if sent := r.lastPlanned(); sent.GetRestore()["web"] != savedID || len(sent.GetAcceptData()) != 1 {
 		t.Fatalf("sent: %v", sent)
 	}
-	if _, err := r.handler.deploys.Restore(context.Background(), "web", "api", "web", savedID, "web", false, true); !errors.Is(err, hostdeploy.ErrUnrecordedSnapshot) {
+	if _, err := r.handler.Deploys.Restore(context.Background(), "web", "api", "web", savedID, "web", false, true); !errors.Is(err, hostdeploy.ErrUnrecordedSnapshot) {
 		t.Fatal(err)
 	}
 }
@@ -192,7 +193,7 @@ func TestAcceptUnknownDataOverTheAPI(t *testing.T) {
 	r.plan(nil)
 	applies := r.host.Applies
 	accept := func(confirm string, writing bool) error {
-		_, err := r.handler.deploys.Accept(context.Background(), "web", "api", []string{"web"}, confirm, writing, false)
+		_, err := r.handler.Deploys.Accept(context.Background(), "web", "api", []string{"web"}, confirm, writing, false)
 		return err
 	}
 	if err := accept("web", false); !errors.Is(err, deploys.ErrMayBeWriting) || r.host.Applies != applies {

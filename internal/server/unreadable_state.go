@@ -27,10 +27,7 @@ func (s *Server) logUnreadableState() {
 }
 
 func (s *Server) unreadableState() []string {
-	dir := s.cfg.DataDir
-	if dir == "" || s.store == nil || s.git == nil {
-		return nil
-	}
+	dir := s.Config.DataDir
 	var bad []string
 	check := func(name string, err error) {
 		if err != nil {
@@ -41,7 +38,7 @@ func (s *Server) unreadableState() []string {
 	check(registrylogin.File, err)
 	_, err = gitcred.Open(dir).List()
 	check(gitcred.File, err)
-	_, err = s.git.Settings.Read()
+	_, err = s.Git.Settings.Read()
 	check(git.SettingsName, err)
 	_, err = destinations.Open(dir).List()
 	check(destinations.File, err)
@@ -53,38 +50,28 @@ func (s *Server) unreadableState() []string {
 	check(hostdeploy.FileSettingsFile, err)
 	_, err = s.secrets.Store.Stacks()
 	check("managed-secrets/bindings.json", err)
-	if groups := s.web.Groups(); groups != nil {
-		_, err = groups.List()
-		check("groups.json", err)
-	}
-	if s.runs != nil {
-		_, err = s.runs.List()
-		check("runs.json", err)
-	}
-	if s.agent != nil && s.agent.Dill() != nil && s.agent.Dill().Variables != nil {
-		_, err = s.agent.Dill().Variables.Values("")
-		check("config-variables/variables.json", err)
-	}
-	if s.repos != nil {
-		list, err := s.repos.List()
-		check("repositories", err)
-		for _, r := range list {
-			if r.URL == "" {
-				check(filepath.Join("repositories", r.ID, "repository.json"), errors.New(r.SyncError))
-			}
+	_, err = s.groups.List()
+	check("groups.json", err)
+	_, err = s.runs.List()
+	check("runs.json", err)
+	_, err = s.Agent.Dill().Variables.Values("")
+	check("config-variables/variables.json", err)
+	connected, err := s.repos.List()
+	check("repositories", err)
+	for _, r := range connected {
+		if r.URL == "" {
+			check(filepath.Join("repositories", r.ID, "repository.json"), errors.New(r.SyncError))
 		}
 	}
-	if s.moves != nil {
-		files, _ := filepath.Glob(filepath.Join(dir, "moves", "*.json"))
-		for _, file := range files {
-			if errors.Is(s.moves.Held(strings.TrimSuffix(filepath.Base(file), ".json")), hostdeploy.ErrMoveUnread) {
-				bad = append(bad, file)
-			}
+	files, _ := filepath.Glob(filepath.Join(dir, "moves", "*.json"))
+	for _, file := range files {
+		if errors.Is(s.moves.Held(strings.TrimSuffix(filepath.Base(file), ".json")), hostdeploy.ErrMoveUnread) {
+			bad = append(bad, file)
 		}
 	}
-	list, err := s.store.Unreadable()
+	stacks, err := s.Stacks.Unreadable()
 	check("stacks", err)
-	for _, one := range list {
+	for _, one := range stacks {
 		check(filepath.Join("stacks", one.Name, "meta.json"), store.ErrStackUnreadable)
 	}
 	return bad

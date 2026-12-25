@@ -29,10 +29,8 @@ func (h *Handler) resourceInventory(w http.ResponseWriter, r *http.Request) {
 		h.render(w, r, "resources/index.html", data)
 		return
 	}
-	if h.agent != nil {
-		if reader, ok := h.agent.Engine().(engine.ResourceInventoryReader); ok {
-			data.Inventory = reader.ReadResourceInventory(r.Context())
-		}
+	if reader, ok := h.Agent.Engine().(engine.ResourceInventoryReader); ok {
+		data.Inventory = reader.ReadResourceInventory(r.Context())
 	}
 	data.Net = h.localNetworks(r, &data.Inventory)
 	h.render(w, r, "resources/index.html", data)

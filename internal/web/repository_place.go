@@ -24,7 +24,7 @@ type placeView struct {
 }
 
 func (h *Handler) reviewPlace(r *http.Request, c repos.PlaceChange) (placeView, error) {
-	review, err := h.repos.ReviewPlace(r.Context(), chi.URLParam(r, "id"), c)
+	review, err := h.Repos.ReviewPlace(r.Context(), chi.URLParam(r, "id"), c)
 	if err != nil {
 		return placeView{}, err
 	}
@@ -72,7 +72,7 @@ func (h *Handler) repositoryPlaceReview(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) repositoryPlace(w http.ResponseWriter, r *http.Request) {
-	if err := h.repos.ChangePlace(r.Context(), chi.URLParam(r, "id"), placeForm(r), r.PostFormValue("token"), auth.By(r.Context())); err != nil {
+	if err := h.Repos.ChangePlace(r.Context(), chi.URLParam(r, "id"), placeForm(r), r.PostFormValue("token"), auth.By(r.Context())); err != nil {
 		h.repositoryAlert(w, err)
 		return
 	}
@@ -140,7 +140,7 @@ func (h *Handler) apiRepositoryPlace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
-	err := h.repos.ChangePlace(r.Context(), id, body.PlaceChange, body.Token, auth.By(r.Context()))
+	err := h.Repos.ChangePlace(r.Context(), id, body.PlaceChange, body.Token, auth.By(r.Context()))
 	if err == nil {
 		var view repositoryView
 		if view, err = h.repositoryView(id); err == nil {

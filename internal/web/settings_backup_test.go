@@ -11,9 +11,9 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
-	"github.com/umayr/brine/internal/httpx"
 )
 
 type fakeBackup struct {
@@ -42,15 +42,15 @@ func newBackupHarness(t *testing.T, control BackupControl) *backupHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{auth: authn}
+	h := newHandler(t, Deps{Auth: authn})
 	if control != nil {
-		h.EnableBackup(control)
+		h.Backup = control
 	}
 	r := chi.NewRouter()
 	r.Use(authn.Middleware)
 	r.Post("/login", authn.HandleLogin)
 	r.Post("/logout", authn.HandleLogout)
-	Mount(r, h, httpx.Timeouts{})
+	h.Mount(r)
 	hn := &backupHarness{t: t, router: r}
 	login := httptest.NewRequest("POST", "/login", strings.NewReader(url.Values{"user": {"admin"}, "password": {"fixture-only-password"}}.Encode()))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -379,11 +379,11 @@ func TestBackupNoAuthModeCannotRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := &fakeBackup{settings: BackupSettings{Destination: "/d", Keep: 1}}
-	h := &Handler{auth: authn}
-	h.EnableBackup(fake)
+	h := newHandler(t, Deps{Auth: authn})
+	h.Backup = fake
 	r := chi.NewRouter()
 	r.Use(authn.Middleware)
-	Mount(r, h, httpx.Timeouts{})
+	h.Mount(r)
 	req := httptest.NewRequest("POST", "/settings/backup/run", nil)
 	req.Host = "localhost"
 	w := httptest.NewRecorder()

@@ -525,11 +525,9 @@ func (h *Handler) dashboardRead(r *http.Request, scope hostScope) dashboardView 
 	ages := map[string]time.Duration{}
 	if h.fleetOn(r) {
 		bound := map[string]bool{}
-		if h.store != nil {
-			all, _ := h.store.List()
-			for _, s := range all {
-				bound[s.Host] = true
-			}
+		all, _ := h.Stacks.List()
+		for _, s := range all {
+			bound[s.Host] = true
 		}
 		for _, host := range h.hosts.dir.List() {
 			if !scope.Covers(host.ID) {
@@ -573,7 +571,7 @@ func (h *Handler) dashboardRead(r *http.Request, scope hostScope) dashboardView 
 	stacks := slices.DeleteFunc(slices.Clone(snap.Stacks), func(s *store.Stack) bool { return !scope.Covers(cmp.Or(s.Host, hostdeploy.LocalHost)) })
 	rows, _ := h.stackRows(r, stacks, live.hosts)
 	groups := h.groupsInView(r, scope)
-	v := dashboardView{may: role, Unread: in.StacksUnavailable, History: h.metricsHistory != nil, Hosts: h.hostRowViews(r, scope, h.liveAllowed(r), snap.Stacks, in.StacksUnavailable)}
+	v := dashboardView{may: role, Unread: in.StacksUnavailable, History: h.History != nil, Hosts: h.hostRowViews(r, scope, h.liveAllowed(r), snap.Stacks, in.StacksUnavailable)}
 	localReading := live.reading && scope.Covers(hostdeploy.LocalHost)
 	var readingNames []string
 	if localReading {

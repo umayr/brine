@@ -3,16 +3,17 @@ package api
 import (
 	"context"
 	"errors"
-	cerrdefs "github.com/containerd/errdefs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	cerrdefs "github.com/containerd/errdefs"
+
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/httpx"
 )
 
 type imageRemoveEngine struct {
@@ -35,7 +36,7 @@ func TestForcedImageRemovalKeepsSetAsideImages(t *testing.T) {
 		remove:     func(string, bool) error { t.Error("removal was sent"); return nil },
 	}
 	r := chi.NewRouter()
-	Mount(r, agent.NewLocalAgent(eng, nil), nil, nil, nil, httpx.Timeouts{}, 0)
+	mount(t, r, Deps{Agent: agent.NewLocalAgent(eng, nil)})
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/api/images/aaaaaaaaaaaa?force=true", nil))
 	if w.Code != http.StatusConflict {
@@ -70,7 +71,7 @@ func TestImageRemoveDiagnostic(t *testing.T) {
 				return tc.err
 			}}
 			r := chi.NewRouter()
-			Mount(r, agent.NewLocalAgent(eng, nil), nil, nil, nil, httpx.Timeouts{}, 0)
+			mount(t, r, Deps{Agent: agent.NewLocalAgent(eng, nil)})
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/api/images/synthetic"+tc.query, nil))
 			if calls != 1 || w.Code != tc.status {
@@ -117,7 +118,7 @@ func TestImageRemoveRefusesKeptImages(t *testing.T) {
 			}
 			eng := imageRemoveEngine{images: images, listErr: tc.list, remove: func(string, bool) error { removed = true; return nil }}
 			r := chi.NewRouter()
-			Mount(r, agent.NewLocalAgent(eng, nil), nil, nil, nil, httpx.Timeouts{}, 0)
+			mount(t, r, Deps{Agent: agent.NewLocalAgent(eng, nil)})
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/api/images/aaaaaaaaaaaa"+tc.query, nil))
 			if w.Code != tc.status || removed != tc.removed {
@@ -152,7 +153,7 @@ func TestImageRemoveConflictNamesUsers(t *testing.T) {
 		remove:     func(string, bool) error { return cerrdefs.ErrConflict },
 	}
 	r := chi.NewRouter()
-	Mount(r, agent.NewLocalAgent(eng, nil), nil, nil, nil, httpx.Timeouts{}, 0)
+	mount(t, r, Deps{Agent: agent.NewLocalAgent(eng, nil)})
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/api/images/aaaaaaaaaaaa", nil))
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "in use by stack web") {

@@ -15,7 +15,6 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
@@ -77,7 +76,7 @@ func TestDiagnosticSentinelAuthenticatedProducerToHTTP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(config.Default(), agent.NewLocalAgent(eng, runner), st, nil, nil, a)
+	s := newServer(t, Deps{Agent: agent.NewLocalAgent(eng, runner), Stacks: st, Auth: a})
 	var serviceLogs bytes.Buffer
 	old := log.Writer()
 	log.SetOutput(&serviceLogs)

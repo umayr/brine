@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/store"
@@ -44,7 +45,7 @@ func TestEditorDraftValidationAndFormat(t *testing.T) {
 	runner.Engine = "docker"
 	runner.Socket = "/synthetic/engine.sock"
 	runner.ResolveStack = func(string) (string, error) { return "test", nil }
-	h := &Handler{store: st, agent: agent.NewLocalAgent(nil, runner)}
+	h := newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner)})
 	request := func(values url.Values, format bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "/", strings.NewReader(values.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -86,7 +87,7 @@ func TestEditorDraftValidationAndFormat(t *testing.T) {
 // Diagnostics Dill reported are escaped; only entries for the file open in the
 // draft editor are buttons.
 func TestEditorValidationRendersDillDiagnostics(t *testing.T) {
-	h := &Handler{}
+	h := newHandler(t, Deps{})
 	failure := &dill.EvaluatorError{Message: "bad <b>x</b>", Diagnostics: []dill.Diagnostic{
 		{File: "other.pkl", Line: 3, Message: "oops <img src=x onerror=1>"},
 		{File: "modules/shared.pkl", Line: 7, Message: "referenced from here: y"},

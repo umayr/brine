@@ -21,18 +21,15 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-// EnableDestinations is startup-only.
-func (h *Handler) EnableDestinations(s *destinations.Store) { h.destinations = s }
-
 // credentialRows is how many further credentials a restic destination's form
 // takes.
 const credentialRows = 4
 
 func (h *Handler) secretConnections() []secretproviders.Connection {
-	if h.secrets == nil || h.secrets.Providers == nil {
+	if h.Secrets.Providers == nil {
 		return nil
 	}
-	return h.secrets.Providers.ManagedConnections()
+	return h.Secrets.Providers.ManagedConnections()
 }
 
 func connectionKind(c secretproviders.Connection) secrets.Kind {
@@ -94,18 +91,15 @@ type destinationsData struct {
 
 // stackVariablesOf is the stack's own variables, not the shared ones.
 func (h *Handler) stackVariablesOf(stack string) (map[string]string, error) {
-	if h.variableModeDisabled() || h.agent.Dill().Variables == nil {
-		return nil, errors.New("variables unavailable")
-	}
-	_, local, err := h.agent.Dill().Variables.Snapshot(stack)
+	_, local, err := h.Agent.Dill().Variables.Snapshot(stack)
 	return local, err
 }
 
 // destinationUses says which stacks chose each destination, and whether that
 // could not be read of some.
 func (h *Handler) destinationUses() (map[string][]string, bool) {
-	stacks, err := h.store.List()
-	broken, brokenErr := h.store.Unreadable()
+	stacks, err := h.Stacks.List()
+	broken, brokenErr := h.Stacks.Unreadable()
 	unknown := err != nil || brokenErr != nil || len(broken) > 0
 	uses := map[string][]string{}
 	for _, st := range stacks {
@@ -123,11 +117,8 @@ func (h *Handler) destinationUses() (map[string][]string, bool) {
 }
 
 func (h *Handler) destinationsPanel(r *http.Request) *destinationsData {
-	if h.destinations == nil {
-		return nil
-	}
 	d := &destinationsData{BrowserSession: auth.CookieAuthenticated(r), Add: h.destinationForm("new", destinations.Destination{Kind: destinations.Restic, Keep: 7, ReadDays: 7})}
-	list, err := h.destinations.List()
+	list, err := h.Destinations.List()
 	if err != nil {
 		d.Unavailable = true
 		return d
@@ -143,10 +134,6 @@ func (h *Handler) destinationsPanel(r *http.Request) *destinationsData {
 }
 
 func (h *Handler) destinationChange(w http.ResponseWriter, r *http.Request) (func(), bool) {
-	if h.destinations == nil {
-		http.Error(w, "Backup destinations are not available.", http.StatusForbidden)
-		return nil, false
-	}
 	return h.credentialForm(w, r, "Sign in with a browser session to manage backup destinations.")
 }
 
@@ -212,7 +199,7 @@ func (h *Handler) destinationSave(w http.ResponseWriter, r *http.Request) {
 	defer done()
 	d, err := h.destinationFromForm(r)
 	if err == nil {
-		err = h.destinations.Save(d)
+		err = h.Destinations.Save(d)
 	}
 	h.destinationChanged(w, err)
 }
@@ -223,7 +210,7 @@ func (h *Handler) destinationDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
-	h.destinationChanged(w, h.destinations.Delete(r.PostForm.Get("name")))
+	h.destinationChanged(w, h.Destinations.Delete(r.PostForm.Get("name")))
 }
 
 // ---------------------------------------------------------------- stack
@@ -239,11 +226,8 @@ type stackDestination struct {
 }
 
 func (h *Handler) stackDestination(stack string) *stackDestination {
-	if h.destinations == nil {
-		return nil
-	}
 	d := &stackDestination{Stack: stack}
-	list, err := h.destinations.List()
+	list, err := h.Destinations.List()
 	vars, varsErr := h.stackVariablesOf(stack)
 	if err != nil || varsErr != nil {
 		d.Unavailable = "The destinations or the stack's variables cannot be read, so nothing is known about what is chosen."
@@ -273,13 +257,11 @@ func (h *Handler) stackDestination(stack string) *stackDestination {
 // boundAs reports whether the stack's bindings are those the destination has.
 func (h *Handler) boundAs(stack string, d destinations.Destination) bool {
 	var bound map[string]secretfiles.Binding
-	if h.secrets != nil {
-		snapshot, err := h.secrets.Store.Load(stack)
-		if err != nil {
-			return false
-		}
-		bound = snapshot.Bindings
+	snapshot, err := h.Secrets.Store.Load(stack)
+	if err != nil {
+		return false
 	}
+	bound = snapshot.Bindings
 	for _, c := range d.Credentials {
 		if want := c.Binding(); want != nil {
 			have := bound[destinations.SecretName(d.Kind, c.Variable)]
@@ -315,13 +297,13 @@ func (h *Handler) chooseDestination(w http.ResponseWriter, r *http.Request) {
 	defer release()
 	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
 	refuse := func(code int, why string) { h.renderBackups(w, r, stack, code, "", why) }
-	if h.destinations == nil || r.ParseForm() != nil {
+	if r.ParseForm() != nil {
 		refuse(http.StatusBadRequest, "The request could not be read. Nothing was changed.")
 		return
 	}
 	var chosen *destinations.Destination
 	if name := r.PostForm.Get("destination"); name != "" {
-		d, err := h.destinations.Get(name)
+		d, err := h.Destinations.Get(name)
 		if err != nil || d == nil {
 			refuse(http.StatusConflict, "That destination cannot be read. Nothing was changed.")
 			return
@@ -379,8 +361,8 @@ func (h *Handler) applyDestination(r *http.Request, stack *store.Stack, chosen *
 		return http.StatusBadRequest, why + " Nothing was changed."
 	}
 	var snapshot secretfiles.Snapshot
-	if h.secrets != nil && len(wanted) > 0 {
-		if snapshot, err = h.secrets.Store.Load(name); err != nil {
+	if len(wanted) > 0 {
+		if snapshot, err = h.Secrets.Store.Load(name); err != nil {
 			return http.StatusServiceUnavailable, unread
 		}
 		for secret, b := range wanted {
@@ -395,12 +377,9 @@ func (h *Handler) applyDestination(r *http.Request, stack *store.Stack, chosen *
 		values = chosen.Values()
 	}
 	for _, variable := range destinations.Variables {
-		if err := h.agent.Dill().Variables.SetContext(r.Context(), name, variable, values[variable], chosen == nil, nil); err != nil {
+		if err := h.Agent.Dill().Variables.SetContext(r.Context(), name, variable, values[variable], chosen == nil, nil); err != nil {
 			return http.StatusServiceUnavailable, partly + " " + sentence(err.Error()) + "."
 		}
-	}
-	if h.secrets == nil {
-		return http.StatusOK, ""
 	}
 	revision := snapshot.Revision
 	for _, secret := range slices.Sorted(maps.Keys(wanted)) {
@@ -409,7 +388,7 @@ func (h *Handler) applyDestination(r *http.Request, stack *store.Stack, chosen *
 		if binding == nil && (!bound || have.Typed()) {
 			continue
 		}
-		if err := h.secrets.Store.Set(name, secret, revision, h.auth.User(r), binding); err != nil {
+		if err := h.Secrets.Store.Set(name, secret, revision, h.Auth.User(r), binding); err != nil {
 			return http.StatusConflict, partly
 		}
 		revision++

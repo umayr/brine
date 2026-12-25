@@ -3,7 +3,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -243,7 +242,7 @@ func TestAcceptLeadsToPlan(t *testing.T) {
 func TestAnAgentLearnsNoValueOfAVariable(t *testing.T) {
 	rig := newProposeRig(t)
 	for name, value := range map[string]string{"PORT": "84437", "FLAG": "false", "RATE": "2.75"} {
-		if err := rig.s.agent.Dill().Variables.Set("app", name, value, false); err != nil {
+		if err := rig.s.Agent.Dill().Variables.Set("app", name, value, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -372,20 +371,15 @@ func TestAnAgentsPlanLeavesOldValuesOut(t *testing.T) {
 
 // ---------------------------------------------------------------- who and when
 
-// withTriggers gives the rig real webhooks, whose dispatcher deploys to its host.
+// withTriggers gives the rig webhooks, whose dispatcher deploys to its host.
 func (rig *proposeRig) withTriggers() *webhookDispatcher {
 	rig.t.Helper()
-	svc, err := webhooks.Open(webhooks.Config{Directory: filepath.Join(rig.dir, "webhooks"), EncryptionKey: bytes.Repeat([]byte("k"), 32)})
-	if err != nil {
-		rig.t.Fatal(err)
-	}
-	rig.t.Cleanup(func() { _ = svc.Close() })
-	runner := rig.s.agent.Dill()
-	runner.Engine, runner.Socket = "docker", filepath.Join(rig.dir, "no.sock")
-	d := &webhookDispatcher{s: rig.s}
-	rig.s.webhooks, rig.s.webhookDispatcher = svc, d
-	rig.s.web.EnableWebhooks(svc, d)
-	return d
+	rig.s = remake(rig.t, rig.s, func(d *Deps) {
+		d.Config.WebhooksEnabled = true
+		runner := d.Agent.Dill()
+		runner.Engine, runner.Socket = "docker", filepath.Join(rig.dir, "no.sock")
+	})
+	return rig.s.webhookDispatcher.(*webhookDispatcher)
 }
 
 func (rig *proposeRig) trigger(d *webhookDispatcher, t webhooks.Trigger) webhooks.Trigger {

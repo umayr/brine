@@ -22,20 +22,20 @@ import (
 // a rule. Nothing is changed while the groups or the rules cannot be read, or
 // for a stack that cannot be. It reads Brine's own files and database only.
 func (h *Handler) SyncGroupRules(ctx context.Context) {
-	if h.groups == nil || h.webhooks == nil {
+	if h.Webhooks == nil {
 		return
 	}
-	targets, ok := h.webhookDispatcher.(backupTargets)
+	targets, ok := h.Triggers.(backupTargets)
 	if !ok {
 		return
 	}
 	h.groupRules.Lock()
 	defer h.groupRules.Unlock()
-	all, err := h.groups.List()
+	all, err := h.Groups.List()
 	if err != nil {
 		return
 	}
-	triggers, err := h.webhooks.Triggers(ctx)
+	triggers, err := h.Webhooks.Triggers(ctx)
 	if err != nil {
 		return
 	}
@@ -72,7 +72,7 @@ func (h *Handler) SyncGroupRules(ctx context.Context) {
 		if own[id] || m.Unreadable {
 			continue
 		}
-		st, err := h.store.Get(m.Stack)
+		st, err := h.Stacks.Get(m.Stack)
 		if err != nil || webhooks.StackID(st.Name, st.CreatedAt) != id {
 			continue
 		}
@@ -110,7 +110,7 @@ func (h *Handler) groupRuleProblem(stackID string) string {
 }
 
 func (h *Handler) dropRule(ctx context.Context, t webhooks.Trigger) {
-	if err := h.webhooks.DeleteTrigger(ctx, t.ID, t.Version); err != nil {
+	if err := h.Webhooks.DeleteTrigger(ctx, t.ID, t.Version); err != nil {
 		log.Printf("update rule from a group could not be removed: %v", err)
 	}
 }
@@ -118,10 +118,10 @@ func (h *Handler) dropRule(ctx context.Context, t webhooks.Trigger) {
 // ruleSources says which group the rule t of a stack is from, and which groups
 // it can have one from.
 func (h *Handler) ruleSources(v *updateRuleView, stackID string, t *webhooks.Trigger) {
-	if h.groups == nil || t != nil && t.Group == "" {
+	if t != nil && t.Group == "" {
 		return
 	}
-	all, err := h.groups.List()
+	all, err := h.Groups.List()
 	if err != nil {
 		v.GroupsUnread = true
 		return
@@ -162,13 +162,11 @@ func (h *Handler) stackRuleGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	defer release()
 	code, problem := http.StatusServiceUnavailable, "Groups are not available."
-	if h.groups != nil {
-		code, problem = http.StatusOK, ""
-		if err := h.groups.Choose(webhooks.StackID(st.Name, st.CreatedAt), id); err != nil {
-			code, problem = groupStatus(err), sentence(err.Error())+"."
-		} else {
-			h.SyncGroupRules(r.Context())
-		}
+	code, problem = http.StatusOK, ""
+	if err := h.Groups.Choose(webhooks.StackID(st.Name, st.CreatedAt), id); err != nil {
+		code, problem = groupStatus(err), sentence(err.Error())+"."
+	} else {
+		h.SyncGroupRules(r.Context())
 	}
 	if problem != "" {
 		problem += " Nothing was changed."

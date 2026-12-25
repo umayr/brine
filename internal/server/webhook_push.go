@@ -78,7 +78,7 @@ func repository(address string) string {
 
 // Deferred owes the stack a pass for a push that was not queued.
 func (d *webhookDispatcher) Deferred(ctx context.Context, t webhooks.Trigger) {
-	if st, err := d.pushStack(ctx, t); err == nil && d.s.gitDeployer != nil {
+	if st, err := d.pushStack(ctx, t); err == nil {
 		d.s.gitDeployer.Owe(st.Name)
 	}
 }
@@ -88,7 +88,7 @@ func (d *webhookDispatcher) Deferred(ctx context.Context, t webhooks.Trigger) {
 func (d *webhookDispatcher) executePush(ctx context.Context, t webhooks.Trigger, request webhooks.IncomingRequest) webhooks.TriggerResult {
 	result := webhooks.TriggerResult{Status: "rejected", Outcome: "unavailable", Reason: "admission_denied", OperationID: request.ID}
 	st, err := d.pushStack(ctx, t)
-	if err != nil || d.s.gitDeployer == nil {
+	if err != nil {
 		return result
 	}
 	if err := d.fetchRepository(ctx, st); err != nil {

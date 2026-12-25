@@ -21,7 +21,7 @@ func thisMachineRow(t *testing.T, h *Handler) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.auth = authn
+	h.Auth = authn
 	w := httptest.NewRecorder()
 	h.hostsList(w, httptest.NewRequest(http.MethodGet, "/hosts", nil))
 	if w.Code != http.StatusOK {
@@ -31,16 +31,16 @@ func thisMachineRow(t *testing.T, h *Handler) (string, string) {
 	return regexp.MustCompile(`(?s)<div class="ui-host" [^>]*data-host="local".*?\n  </div>`).FindString(body), body
 }
 
-func localEngineHandler(eng containerListEngine) *Handler {
+func localEngineHandler(t *testing.T, eng containerListEngine) *Handler {
 	runner := dill.New()
 	runner.Engine = "docker"
 	runner.Socket = "/synthetic/docker.sock"
-	return &Handler{agent: agent.NewLocalAgent(eng, runner), engine: "docker"}
+	return newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, runner), Engine: "docker"})
 }
 
 // Without Brine's own agent the row is what one container listing observed.
 func TestThisMachineRow(t *testing.T) {
-	row, body := thisMachineRow(t, localEngineHandler(containerListEngine{}))
+	row, body := thisMachineRow(t, localEngineHandler(t, containerListEngine{}))
 	for _, want := range []string{`data-href="/containers"`, ">this host<", "Docker", "unix:///synthetic/docker.sock", "ui-mark-ok", "Reachable", `href="/containers"`, "stacks on Brine&#39;s own host cannot deploy"} {
 		if !strings.Contains(row, want) {
 			t.Errorf("row lacks %q: %s", want, row)
@@ -54,12 +54,8 @@ func TestThisMachineRow(t *testing.T) {
 }
 
 func TestThisMachineIsNeverAssumedReachable(t *testing.T) {
-	row, _ := thisMachineRow(t, localEngineHandler(containerListEngine{err: errors.New("private engine detail")}))
+	row, _ := thisMachineRow(t, localEngineHandler(t, containerListEngine{err: errors.New("private engine detail")}))
 	if !strings.Contains(row, "ui-mark-wrong") || !strings.Contains(row, "Unavailable") || strings.Contains(row, "Reachable") || strings.Contains(row, "private engine detail") {
 		t.Fatalf("unavailable engine: %s", row)
-	}
-	row, _ = thisMachineRow(t, &Handler{})
-	if !strings.Contains(row, "ui-mark-unknown") || !strings.Contains(row, "Unknown") || strings.Contains(row, "Reachable") {
-		t.Fatalf("no engine: %s", row)
 	}
 }

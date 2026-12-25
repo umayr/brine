@@ -13,7 +13,7 @@ import (
 // are recorded. An accepted one is not, so that typing does not bury the log.
 func TestLiveCheckIsRefusedLikeValidateAndNotRecorded(t *testing.T) {
 	s := auditServer(t)
-	if _, err := s.store.Create("web", "saved"); err != nil {
+	if _, err := s.Stacks.Create("web", "saved"); err != nil {
 		t.Fatal(err)
 	}
 	const path = "/web/stacks/web/validate"
@@ -37,7 +37,6 @@ func TestLiveCheckIsRefusedLikeValidateAndNotRecorded(t *testing.T) {
 	if w := request(s, http.MethodPost, path, body, session); w.Code != http.StatusForbidden {
 		t.Fatalf("without the CSRF token: %d %s", w.Code, w.Body)
 	}
-	s.web.EnableBackup(stubBackup{})
 	page := httptest.NewRequest(http.MethodGet, "/settings/backup", nil)
 	page.Header.Set("Cookie", cookie)
 	pw := httptest.NewRecorder()

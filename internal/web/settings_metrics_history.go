@@ -78,7 +78,7 @@ func (h *Handler) settingsMetricsHistoryKeep(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "Only the owner can change how long metrics history is kept", http.StatusForbidden)
 		return
 	}
-	if h.metricsHistory == nil {
+	if h.History == nil {
 		http.Error(w, "Metrics history is off", http.StatusNotFound)
 		return
 	}
@@ -94,7 +94,7 @@ func (h *Handler) settingsMetricsHistoryKeep(w http.ResponseWriter, r *http.Requ
 			days = -1 // refused by Keep below
 		}
 	}
-	if err := h.metricsHistory.Keep(r.Context(), days); err != nil {
+	if err := h.History.Keep(r.Context(), days); err != nil {
 		w.WriteHeader(clearStatus(err))
 		h.metricsHistoryPage(w, r, &metricsHistorySettingsData{Error: sentence(strings.TrimSuffix(err.Error(), ".")) + "."})
 		return
@@ -102,7 +102,7 @@ func (h *Handler) settingsMetricsHistoryKeep(w http.ResponseWriter, r *http.Requ
 	audit.NoteOption(r.Context(), fmt.Sprintf("days=%d", days))
 	data := &metricsHistorySettingsData{Done: "Saved."}
 	if days > 0 {
-		n, err := h.metricsHistory.Clear(r.Context(), "", time.Now().AddDate(0, 0, -days))
+		n, err := h.History.Clear(r.Context(), "", time.Now().AddDate(0, 0, -days))
 		audit.NoteOption(r.Context(), fmt.Sprintf("deleted=%d", n))
 		data.Done = fmt.Sprintf("Saved. Deleted %d samples older than %d days.", n, days)
 		if err != nil {
@@ -114,8 +114,8 @@ func (h *Handler) settingsMetricsHistoryKeep(w http.ResponseWriter, r *http.Requ
 
 func (h *Handler) metricsHistoryPage(w http.ResponseWriter, r *http.Request, data *metricsHistorySettingsData) {
 	data.pageData = pageData{Page: "settings"}
-	if h.metricsHistory != nil {
-		st := h.metricsHistory.Status()
+	if h.History != nil {
+		st := h.History.Status()
 		data.On, data.Recording, data.Reason, data.Path = true, st.Recording, st.Reason, st.Path
 		data.KeepDays, data.MaxDays = st.KeepDays, metricshistory.MaxAgeDays
 		if st.Size >= 0 {
@@ -147,7 +147,7 @@ func clearAgeOptions() []clearOption {
 // clearHosts lists All hosts, then each host with history in the file. A host
 // that is no longer paired is listed by its ID.
 func (h *Handler) clearHosts(ctx context.Context) ([]clearOption, error) {
-	ids, err := h.metricsHistory.Hosts(ctx)
+	ids, err := h.History.Hosts(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +182,7 @@ func (h *Handler) settingsMetricsHistoryClear(w http.ResponseWriter, r *http.Req
 		http.Error(w, "Only the owner can clear metrics history", http.StatusForbidden)
 		return
 	}
-	if h.metricsHistory == nil {
+	if h.History == nil {
 		http.Error(w, "Metrics history is off", http.StatusNotFound)
 		return
 	}
@@ -191,18 +191,18 @@ func (h *Handler) settingsMetricsHistoryClear(w http.ResponseWriter, r *http.Req
 	if err != nil {
 		days = 0 // refused by Cutoff below
 	}
-	before, err := metricshistory.Cutoff(r.Context(), h.metricsHistory, host, days, time.Now())
+	before, err := metricshistory.Cutoff(r.Context(), h.History, host, days, time.Now())
 	if err != nil {
 		h.clearFailed(w, err)
 		return
 	}
-	p, err := h.metricsHistory.Preview(r.Context(), host, before)
+	p, err := h.History.Preview(r.Context(), host, before)
 	if err != nil {
 		h.clearFailed(w, err)
 		return
 	}
 	review := clearReview{Host: host, Scope: h.scopeName(r.Context(), host), Days: days, Before: before, Samples: p.Samples, From: p.From, To: p.To, Size: "unknown"}
-	if st := h.metricsHistory.Status(); st.Size >= 0 {
+	if st := h.History.Status(); st.Size >= 0 {
 		review.Size = formatBytes(st.Size)
 	}
 	h.render(w, r, "settings/metrics-history-clear.html", &metricsHistoryClearData{pageData: pageData{Page: "settings"}, Review: review})
@@ -217,7 +217,7 @@ func (h *Handler) settingsMetricsHistoryClearRun(w http.ResponseWriter, r *http.
 		http.Error(w, "Only the owner can clear metrics history", http.StatusForbidden)
 		return
 	}
-	if h.metricsHistory == nil {
+	if h.History == nil {
 		http.Error(w, "Metrics history is off", http.StatusNotFound)
 		return
 	}
@@ -233,7 +233,7 @@ func (h *Handler) settingsMetricsHistoryClearRun(w http.ResponseWriter, r *http.
 	}
 	// The host and age are checked again; the cutoff is the one reviewed, so
 	// exactly the rows the review counted are the rows deleted.
-	latest, err := metricshistory.Cutoff(r.Context(), h.metricsHistory, host, days, time.Now())
+	latest, err := metricshistory.Cutoff(r.Context(), h.History, host, days, time.Now())
 	if err != nil {
 		h.clearFailed(w, err)
 		return
@@ -257,7 +257,7 @@ func (h *Handler) settingsMetricsHistoryClearRun(w http.ResponseWriter, r *http.
 	audit.NoteObject(r.Context(), object)
 	scope := h.scopeName(r.Context(), host)
 	audit.NoteOption(r.Context(), fmt.Sprintf("older=%dd", days))
-	n, err := h.metricsHistory.Clear(r.Context(), host, before)
+	n, err := h.History.Clear(r.Context(), host, before)
 	audit.NoteOption(r.Context(), fmt.Sprintf("deleted=%d", n))
 	out := &clearOutcome{Tone: "ok", Title: "History cleared", Text: fmt.Sprintf("Deleted %d samples of %s older than %d days. The file does not shrink; freed space is reused by new samples.", n, scope, days)}
 	switch {

@@ -59,10 +59,7 @@ func (s stackRecipe) offered() bool { return s.State == recipeNewer || s.State =
 // recipeOf reads what is kept with the stack and what its catalog has now.
 func (h *Handler) recipeOf(stack *store.Stack) (out stackRecipe) {
 	out.State = recipeNone
-	if h.catalogSources == nil {
-		return out
-	}
-	tie, ok, err := h.catalogSources.Tie(stack.Name, stack.CreatedAt)
+	tie, ok, err := h.Catalogs.Tie(stack.Name, stack.CreatedAt)
 	if err != nil {
 		out.State = recipeUnknown
 		return out
@@ -149,7 +146,7 @@ func (h *Handler) mergeRecipe(ctx context.Context, stack *store.Stack, s stackRe
 	if stack.Git != nil {
 		return refuse("This stack is from Git now, so it takes no recipe from the catalog.")
 	}
-	held, err := h.store.AgentUnseen(stack.Name)
+	held, err := h.Stacks.AgentUnseen(stack.Name)
 	switch {
 	case err != nil:
 		return refuse("Whether an agent wrote this stack's source cannot be read.")
@@ -166,10 +163,7 @@ func (h *Handler) mergeRecipe(ctx context.Context, stack *store.Stack, s stackRe
 	case store.IsBinary([]byte(m.Mine)) || len(m.Mine) > maxReviewBytes:
 		return refuse("The stack's entrypoint " + m.File + " is not text that can be shown.")
 	}
-	if h.variableModeDisabled() || h.agent.Dill().Variables == nil {
-		return refuse("Variables are unavailable.")
-	}
-	global, own, err := h.agent.Dill().Variables.Snapshot(stack.Name)
+	global, own, err := h.Agent.Dill().Variables.Snapshot(stack.Name)
 	if err != nil {
 		return refuse("The stack's variables cannot be read.")
 	}
@@ -196,7 +190,7 @@ func (h *Handler) mergeRecipe(ctx context.Context, stack *store.Stack, s stackRe
 			m.Asked = append(m.Asked, in)
 		}
 	}
-	m.Parts, err = h.git.Merge(ctx, pkl.WithStackName(s.Tie.Recipe, stack.Name), m.Mine, pkl.WithStackName(s.App.Recipe, stack.Name))
+	m.Parts, err = h.Git.Merge(ctx, pkl.WithStackName(s.Tie.Recipe, stack.Name), m.Mine, pkl.WithStackName(s.App.Recipe, stack.Name))
 	if err != nil {
 		return refuse(err.Error() + ".")
 	}
@@ -208,10 +202,7 @@ func (h *Handler) mergeRecipe(ctx context.Context, stack *store.Stack, s stackRe
 // secretsWritten names the secrets the stack has a value for.
 func (h *Handler) secretsWritten(name string) (map[string]bool, error) {
 	out := map[string]bool{}
-	if h.secrets == nil {
-		return out, nil
-	}
-	snapshot, err := h.secrets.Store.Load(name)
+	snapshot, err := h.Secrets.Store.Load(name)
 	for secret := range snapshot.Bindings {
 		out[secret] = true
 	}
@@ -268,7 +259,7 @@ func (h *Handler) recipeRequest(w http.ResponseWriter, r *http.Request) (stack *
 	if !admitted {
 		return nil, s, nil, false
 	}
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		unlock()
 		if errors.Is(err, store.ErrStackNotFound) {
@@ -405,7 +396,7 @@ func (h *Handler) recipePreview(w http.ResponseWriter, r *http.Request) {
 // recipeAccept saves the reviewed file as an ordinary edit, with the new inputs'
 // values and secrets, and moves the kept recipe on. It deploys nothing.
 func (h *Handler) recipeAccept(w http.ResponseWriter, r *http.Request) {
-	if h.auth == nil || !auth.CookieAuthenticated(r) {
+	if !auth.CookieAuthenticated(r) {
 		http.Error(w, "Sign in with a browser session to accept a recipe.", http.StatusForbidden)
 		return
 	}
@@ -413,7 +404,7 @@ func (h *Handler) recipeAccept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The session's lease comes before the stack, as for every source save.
-	session, release, leased := h.auth.SubmissionLease(r)
+	session, release, leased := h.Auth.SubmissionLease(r)
 	if !leased {
 		http.Error(w, "Session unavailable. Nothing was changed.", http.StatusForbidden)
 		return
@@ -489,21 +480,21 @@ func (h *Handler) recipeAccept(w http.ResponseWriter, r *http.Request) {
 	}
 	defer made()
 	if file != git.Lines(m.Mine) {
-		if err := h.store.WriteEditorFile(name, m.File, file); err != nil {
+		if err := h.Stacks.WriteEditorFile(name, m.File, file); err != nil {
 			again("The recipe was not saved.", "The file could not be saved: "+err.Error())
 			return
 		}
 	}
 	authority := func(context.Context) (context.Context, func(), error) { return session, func() {}, nil }
 	for _, key := range slices.Sorted(maps.Keys(answers.Variables)) {
-		if err := h.agent.Dill().Variables.SetContext(r.Context(), name, key, answers.Variables[key], false, authority); err != nil {
+		if err := h.Agent.Dill().Variables.SetContext(r.Context(), name, key, answers.Variables[key], false, authority); err != nil {
 			again("The file is saved, but its variables are not.", key+" could not be saved: "+err.Error()+". Accept again to save them.")
 			return
 		}
 	}
 	tie := s.Tie
 	tie.Recipe, tie.Inputs, tie.Skipped = s.App.Recipe, s.App.Inputs, ""
-	if err := h.catalogSources.SaveTie(name, tie); err != nil {
+	if err := h.Catalogs.SaveTie(name, tie); err != nil {
 		log.Printf("recipe of %s: %v", name, err)
 		http.Error(w, "The stack was saved, but Brine could not record that it has the new recipe, so it is offered again. Type any new secrets on the Variables tab.", http.StatusInternalServerError)
 		return
@@ -537,7 +528,7 @@ func (h *Handler) recipeSkip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Tie.Skipped = s.App.Digest()
-	if err := h.catalogSources.SaveTie(stack.Name, s.Tie); err != nil {
+	if err := h.Catalogs.SaveTie(stack.Name, s.Tie); err != nil {
 		http.Error(w, sentence(err.Error())+".", http.StatusInternalServerError)
 		return
 	}

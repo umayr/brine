@@ -269,16 +269,14 @@ func writeTemplate(w http.ResponseWriter, t *template.Template, data any) {
 }
 
 func (h *Handler) withGlobalTemplateData(r *http.Request, data any) any {
-	runtimeEngine := h.engine
+	runtimeEngine := h.Engine
 	if runtimeEngine == "" {
 		runtimeEngine = "docker"
 	}
 	if page, ok := data.(runtimePageData); ok {
 		page.setRuntimeEngine(runtimeEngine)
 		page.setEngineState(h.ownEngineState(r.Context()))
-		if h.agent != nil && h.agent.Dill() != nil {
-			page.setTarget(h.agent.Dill().TargetIdentity())
-		}
+		page.setTarget(h.Agent.Dill().TargetIdentity())
 	}
 	if page, ok := data.(hostsPageData); ok {
 		page.setHosts()
@@ -291,11 +289,11 @@ func (h *Handler) withGlobalTemplateData(r *http.Request, data any) any {
 	if page, ok := data.(interface{ setMay(may) }); ok {
 		page.setMay(mayOf(r))
 	}
-	if page, ok := data.(authPageData); ok && h.auth != nil {
-		page.setAuth(h.auth.CSRFFor(r), h.auth.User(r), h.auth.Enabled())
+	if page, ok := data.(authPageData); ok {
+		page.setAuth(h.Auth.CSRFFor(r), h.Auth.User(r), h.Auth.Enabled())
 	}
-	if page, ok := data.(interface{ setProvider(on, person bool) }); ok && h.auth != nil {
-		page.setProvider(h.auth.OIDCEnabled(), h.auth.Person(r) != "")
+	if page, ok := data.(interface{ setProvider(on, person bool) }); ok {
+		page.setProvider(h.Auth.OIDCEnabled(), h.Auth.Person(r) != "")
 	}
 	return data
 }

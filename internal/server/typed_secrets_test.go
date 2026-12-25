@@ -380,7 +380,7 @@ func TestTypedSecretValueIsNowhere(t *testing.T) {
 	for _, path := range []string{"/api/stacks", "/api/stacks/example", "/api/stacks/example/files"} {
 		seen.WriteString(request(f.s, http.MethodGet, path, "", bearer).Body.String())
 	}
-	for where, text := range map[string]string{"answers": seen.String(), "logs": logs.String(), "audit": auditFile(t, f.s), "data folder": dataDirText(t, f.s.cfg.DataDir)} {
+	for where, text := range map[string]string{"answers": seen.String(), "logs": logs.String(), "audit": auditFile(t, f.s), "data folder": dataDirText(t, f.s.Config.DataDir)} {
 		if form := findEncoded(text, typedMarker); form != "" {
 			t.Errorf("%s holds the value as %s", where, form)
 		}

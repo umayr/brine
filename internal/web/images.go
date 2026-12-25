@@ -9,13 +9,14 @@ import (
 	"strings"
 
 	"github.com/distribution/reference"
+
 	"github.com/umayr/brine/internal/engine"
 )
 
 func (h *Handler) imageList(w http.ResponseWriter, r *http.Request) {
 	data := &imageListData{
 		pageData:            pageData{Page: "images"},
-		RegistryCredentials: h.agent != nil && engine.Offers[engine.RegistryCredentialPuller](h.agent.Engine()),
+		RegistryCredentials: engine.Offers[engine.RegistryCredentialPuller](h.Agent.Engine()),
 	}
 	if h.groupsOn(r) {
 		groups, choices, ok := h.groupsPage(w, r, kindImages)
@@ -98,12 +99,12 @@ func fullName(name string) string {
 }
 
 func (h *Handler) imageRows(w http.ResponseWriter, r *http.Request) {
-	images, err := h.agent.Engine().ListImages(r.Context())
+	images, err := h.Agent.Engine().ListImages(r.Context())
 	if err != nil {
 		h.renderPartial(w, r, "image-list-error", err.Error())
 		return
 	}
-	containers, containerErr := h.agent.Engine().ListContainers(r.Context())
+	containers, containerErr := h.Agent.Engine().ListContainers(r.Context())
 	rows, unsure := imageUsers(images, containers)
 	h.renderPartial(w, r, "image-rows", imageRowsData{may: mayOf(r), Images: rows, UsedByUnavailable: unsure || containerErr != nil})
 }
@@ -124,7 +125,7 @@ func (h *Handler) imagePull(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	pull := h.agent.Engine().PullImage
+	pull := h.Agent.Engine().PullImage
 	registry, username, password := r.PostForm.Get("registry"), r.PostForm.Get("registry_user"), r.PostForm.Get("registry_password")
 	for _, field := range []string{"registry", "registry_user", "registry_password"} {
 		if len(r.PostForm[field]) > 1 || r.URL.Query().Has(field) {
@@ -141,14 +142,14 @@ func (h *Handler) imagePull(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "A CSRF header is required for registry credentials", http.StatusForbidden)
 			return
 		}
-		live, release, ok := h.auth.SessionContext(r)
+		live, release, ok := h.Auth.SessionContext(r)
 		if !ok {
 			http.Error(w, "Sign in to use registry credentials", http.StatusForbidden)
 			return
 		}
 		defer release()
 		ctx = live
-		credentialPull, ok := h.agent.Engine().(engine.RegistryCredentialPuller)
+		credentialPull, ok := h.Agent.Engine().(engine.RegistryCredentialPuller)
 		if !ok {
 			h.renderAlert(w, "error", "This engine does not support per-pull registry credentials.")
 			return

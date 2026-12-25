@@ -33,7 +33,7 @@ func links(body, landmark string) []string {
 }
 
 func TestShellNavigation(t *testing.T) {
-	h := &Handler{}
+	h := newHandler(t, Deps{})
 	body := renderShellPage(t, h, "dashboard.html", &dashboardData{pageData: pageData{Page: "dashboard"}})
 	want := []string{"Dashboard /", "Stacks /stacks", "Containers /containers", "Images /images", "Hosts /hosts", "Settings /settings"}
 	if got := links(body, "Main navigation"); strings.Join(got, "|") != strings.Join(want, "|") {
@@ -65,7 +65,7 @@ func TestShellNavigation(t *testing.T) {
 }
 
 func TestShellCurrentSectionForSecondaryPages(t *testing.T) {
-	h := &Handler{}
+	h := newHandler(t, Deps{})
 	current := func(page string) string {
 		body := renderShellPage(t, h, "settings/appearance.html", &pageData{Page: page})
 		wide, phone, _ := strings.Cut(body, `class="ui-bar ui-bar-nav"`)
@@ -107,7 +107,7 @@ func TestSettingsSideNav(t *testing.T) {
 		"settings/metrics-history.html": {"metrics-history", "Metrics History", &metricsHistorySettingsData{pageData: pageData{Page: "settings"}}},
 	}
 	for name, tc := range pages {
-		body := renderShellPage(t, &Handler{}, name, tc.data)
+		body := renderShellPage(t, newHandler(t, Deps{}), name, tc.data)
 		if got := links(body, "Settings sections"); strings.Join(got, "|") != strings.Join(want, "|") {
 			t.Errorf("%s: side nav %v", name, got)
 		}

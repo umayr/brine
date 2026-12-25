@@ -21,7 +21,7 @@ import (
 func catalogServer(t *testing.T) typedFixture {
 	t.Helper()
 	f := typedServer(t)
-	variables, err := configvars.New(f.s.cfg.DataDir, f.st)
+	variables, err := configvars.New(f.s.Config.DataDir, f.st)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestCatalogAPIListsAndMakes(t *testing.T) {
 // A host whose agent takes no secret files offers no app that needs one.
 func TestCatalogNeedsAHostThatTakesSecrets(t *testing.T) {
 	s, st, runner, _ := dispatcherServer(t)
-	variables, err := configvars.New(s.cfg.DataDir, st)
+	variables, err := configvars.New(s.Config.DataDir, st)
 	if err != nil {
 		t.Fatal(err)
 	}

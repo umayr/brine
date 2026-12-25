@@ -55,7 +55,7 @@ func managedWebHandler(t *testing.T) (*Handler, *managedWebEngine) {
 		return "", dill.ErrStackUnresolved
 	}
 	eng := &managedWebEngine{info: engine.ContainerInfo{ID: "cid", State: "running", Stack: "demo", Labels: map[string]string{"dill.managed": "true", "dill.stack": "demo", "dill.service": "web"}}}
-	return &Handler{agent: agent.NewLocalAgent(eng, runner), store: st}, eng
+	return newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, runner), Stacks: st}), eng
 }
 
 // managedAgent turns local deploys on over a synthetic agent that lists every action.
@@ -100,7 +100,7 @@ func TestManagedContainerWebRefusals(t *testing.T) {
 	t.Run("stack identity cannot be confirmed", func(t *testing.T) {
 		h, eng := managedWebHandler(t)
 		host := managedAgent(t, h)
-		h.agent.Dill().ResolveStack = func(string) (string, error) { return "", dill.ErrStackUnresolved }
+		h.Agent.Dill().ResolveStack = func(string) (string, error) { return "", dill.ErrStackUnresolved }
 		if w := webPost(h.containerRestart, ""); w.Code != http.StatusConflict || eng.directs != 0 || host.Applies != 0 {
 			t.Fatalf("unconfirmed identity: %d %s", w.Code, w.Body)
 		}

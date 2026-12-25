@@ -44,12 +44,12 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	stacks, err := h.store.List()
+	stacks, err := h.Stacks.List()
 	if err != nil {
 		h.renderPartial(w, r, "stack-inventory-error", err.Error())
 		return
 	}
-	unreadable, err := h.store.Unreadable()
+	unreadable, err := h.Stacks.Unreadable()
 	if err != nil {
 		h.renderPartial(w, r, "stack-inventory-error", err.Error())
 		return
@@ -83,7 +83,7 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 // unreadableStackPage is the page of a stack whose data cannot be read: what is
 // wrong, and Delete where the store can remove its folder.
 func (h *Handler) unreadableStackPage(w http.ResponseWriter, r *http.Request, name string) {
-	broken, err := h.store.Unreadable()
+	broken, err := h.Stacks.Unreadable()
 	removable := err == nil && slices.ContainsFunc(broken, func(s store.UnreadableStack) bool {
 		return s.Name == name && s.Removable
 	})
@@ -97,15 +97,15 @@ func (h *Handler) stackNew(w http.ResponseWriter, r *http.Request) {
 		h.bringPage(w, r)
 		return
 	}
-	byCategory, _ := h.recipes.ListByCategory()
+	byCategory, _ := h.Recipes.ListByCategory()
 	h.render(w, r, "stacks/new.html", &stackNewData{
 		pageData:           pageData{Page: "stacks", ParentHref: "/stacks"},
-		DefaultPkl:         defaultStackPkl(h.engine),
+		DefaultPkl:         defaultStackPkl(h.Engine),
 		Source:             r.URL.Query().Get("source"), // "local" | "git" | "gitops"
 		Snippets:           byCategory,
 		SnippetCompletions: h.snippetCompletions(),
 		Recipes:            recipes.All(),
-		LocalDeploys:       h.deploys.LocalOn(),
+		LocalDeploys:       h.Deploys.LocalOn(),
 		Defaults:           h.gitDefaults(),
 	})
 }
@@ -141,7 +141,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		return
 	}
 	defer unlock()
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		if errors.Is(err, store.ErrStackNotFound) {
 			http.Error(w, "Stack not found", http.StatusNotFound)
@@ -153,7 +153,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	files, err := h.store.Files(name)
+	files, err := h.Stacks.Files(name)
 	if err != nil {
 		http.Error(w, "Unable to list stack files", http.StatusInternalServerError)
 		return
@@ -170,7 +170,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	}
 	fileContents := make(map[string]string, len(files))
 	for _, f := range files {
-		content, err := h.store.ReadFile(name, f)
+		content, err := h.Stacks.ReadFile(name, f)
 		if err != nil {
 			http.Error(w, "Unable to read stack file", http.StatusInternalServerError)
 			return
@@ -182,14 +182,14 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	var gitCanCommit bool
 	var gitModules submodulesView
 	if stack.Git != nil {
-		repoDir, err := h.store.RepoDir(name)
+		repoDir, err := h.Stacks.RepoDir(name)
 		if err == nil {
-			revision, err = h.git.ShortRef(r.Context(), repoDir)
-			gitModules.List, gitModules.Err = h.git.Submodules(repoDir, stack.Git.Folder)
+			revision, err = h.Git.ShortRef(r.Context(), repoDir)
+			gitModules.List, gitModules.Err = h.Git.Submodules(repoDir, stack.Git.Folder)
 		}
 		if err == nil {
 			var dirty bool
-			dirty, err = h.git.HasChanges(r.Context(), repoDir)
+			dirty, err = h.Git.HasChanges(r.Context(), repoDir)
 			if dirty {
 				gitState = "Uncommitted changes"
 			} else {
@@ -202,7 +202,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 				gitStateDetail = err.Error()
 			}
 		} else if role.CanOwn() && stack.Git.Repository == "" {
-			files, commits, err := h.git.Outgoing(r.Context(), repoDir, stack.Git.Branch, stack.EditorFiles())
+			files, commits, err := h.Git.Outgoing(r.Context(), repoDir, stack.Git.Branch, stack.EditorFiles())
 			gitCanCommit = err == nil && len(files)+commits > 0 && !stack.Git.ReadOnly
 			gitUnpushed = unpushed(len(files), commits, err)
 		}
@@ -227,7 +227,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	}
 	if role.CanOwn() {
 		detail.Variables = h.stackVariables(name, variableError)
-		detail.ManagedSecrets = h.usesManagedSecrets(name)
+		detail.ManagedSecrets = true
 		// A stack from Git can only be refused it, so it is not told.
 		detail.NewerRecipe = stack.Git == nil && h.recipeOf(stack).State == recipeNewer
 	}
@@ -251,8 +251,8 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	detail.DataFiles = h.dataFilesOpen(r, stack)
 	detail.Waiting = h.waitingOf(name)
 	detail.Drafts = h.waitingDrafts(r, name)
-	detail.ApprovalPassword = detail.AutoRollbackSetting && (h.auth.Person(r) == "" || !h.auth.FreshSignIn(r))
-	detail.OnePerson = !h.auth.OIDCEnabled()
+	detail.ApprovalPassword = detail.AutoRollbackSetting && (h.Auth.Person(r) == "" || !h.Auth.FreshSignIn(r))
+	detail.OnePerson = !h.Auth.OIDCEnabled()
 	// Drift is a plan on the stack's host, which needs a signed-in account.
 	detail.Drift = detail.HostDeploy && auth.IsAccount(r) && auth.CookieAuthenticated(r)
 	if !role.CanRun() {
@@ -297,7 +297,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		http.Error(w, "Stack not found", http.StatusNotFound)
 		return
@@ -333,7 +333,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 	var content string
 	if stack.Git != nil && !store.IsPklFile(path.Base(activeFile)) {
 		var raw []byte
-		raw, err = h.store.ReadGitFile(name, activeFile)
+		raw, err = h.Stacks.ReadGitFile(name, activeFile)
 		content, gitFile = string(raw), true
 	} else {
 		content, err = h.editorReadFile(name, activeFile)
@@ -346,13 +346,13 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unable to read stack file", http.StatusInternalServerError)
 		return
 	}
-	files, err := h.store.Files(name)
+	files, err := h.Stacks.Files(name)
 	if err != nil {
 		http.Error(w, "Unable to list stack files", http.StatusInternalServerError)
 		return
 	}
 	files = pendingList(files, change)
-	nested, err := h.store.LocalEditorFiles(name)
+	nested, err := h.Stacks.LocalEditorFiles(name)
 	nestedListWarning := err != nil
 	files = append(files, nested...)
 	entrypoint := stack.Entrypoint
@@ -369,14 +369,14 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		content, fileContents = "", map[string]string{}
 	}
 	if activeFile != entrypoint || changed { // what is deployed, not what is typed
-		entrypointContent, err := h.store.ReadFile(name, entrypoint)
+		entrypointContent, err := h.Stacks.ReadFile(name, entrypoint)
 		if err != nil {
 			http.Error(w, "Unable to read stack entrypoint", http.StatusInternalServerError)
 			return
 		}
 		fileContents[entrypoint] = entrypointContent
 	}
-	byCategory, _ := h.recipes.ListByCategory()
+	byCategory, _ := h.Recipes.ListByCategory()
 
 	h.render(w, r, "stacks/editor.html", &stackEditorData{
 		pageData:           pageData{Page: "stacks", ParentHref: "/stacks/" + url.PathEscape(name)},
@@ -406,10 +406,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 // variableNames are a stack's variable names, or none when they cannot be read.
 // Values stay on the Variables tab.
 func (h *Handler) variableNames(stack string) []string {
-	if h.agent == nil || h.agent.Dill() == nil || h.agent.Dill().Variables == nil {
-		return nil
-	}
-	variables, err := h.agent.Dill().Variables.Effective(stack)
+	variables, err := h.Agent.Dill().Variables.Effective(stack)
 	if err != nil {
 		return nil
 	}
@@ -417,13 +414,13 @@ func (h *Handler) variableNames(stack string) []string {
 }
 
 func (h *Handler) snippetCompletions() []map[string]string {
-	items, err := h.recipes.List()
+	items, err := h.Recipes.List()
 	if err != nil {
 		return nil
 	}
 	completions := make([]map[string]string, 0, len(items))
 	for _, item := range items {
-		full, err := h.recipes.Get(item.Slug)
+		full, err := h.Recipes.Get(item.Slug)
 		if err != nil {
 			continue
 		}
@@ -438,7 +435,7 @@ func (h *Handler) snippetCompletions() []map[string]string {
 }
 
 func (h *Handler) editorReadFile(name, filename string) (string, error) {
-	if stack, err := h.store.Get(name); err == nil {
+	if stack, err := h.Stacks.Get(name); err == nil {
 		change, _, err := h.pending(stack)
 		if err != nil {
 			return "", err
@@ -449,7 +446,7 @@ func (h *Handler) editorReadFile(name, filename string) (string, error) {
 			return f.Text, nil
 		}
 	}
-	return h.store.ReadEditorFile(name, filename)
+	return h.Stacks.ReadEditorFile(name, filename)
 }
 
 // fileHashHeader tells the editor what a save left in the file.
@@ -514,12 +511,12 @@ func (h *Handler) stackCreate(w http.ResponseWriter, r *http.Request) {
 	defer unlock()
 	entrypointContent = pkl.WithStackName(entrypointContent, name)
 
-	if _, err := h.store.Create(name, entrypointContent); err != nil {
+	if _, err := h.Stacks.Create(name, entrypointContent); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
 
-	if err := h.store.RecordMaker(name, auth.By(r.Context())); err != nil {
+	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
 		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}
@@ -529,10 +526,10 @@ func (h *Handler) stackCreate(w http.ResponseWriter, r *http.Request) {
 		if filenames[i] == "" {
 			continue
 		}
-		if err := h.store.WriteFile(name, filenames[i], filecontents[i]); err != nil {
+		if err := h.Stacks.WriteFile(name, filenames[i], filecontents[i]); err != nil {
 			// The stack was made just now, under the lock: take all of it back.
 			state := "Stack not created"
-			if h.store.Delete(name) != nil {
+			if h.Stacks.Delete(name) != nil {
 				state = "Stack created"
 			}
 			h.renderAlert(w, "error", fmt.Sprintf("%s: failed to write %s: %s", state, filenames[i], err.Error()))
@@ -567,7 +564,7 @@ func (h *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) {
 	filename := r.FormValue("active_file")
 	opened := filename
 	if opened == "" {
-		stack, err := h.store.Get(name)
+		stack, err := h.Stacks.Get(name)
 		if err != nil {
 			h.renderAlert(w, "error", err.Error())
 			return
@@ -579,7 +576,7 @@ func (h *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.pendingEdit(w, r, name, "/stacks/"+name, func(st *store.Stack, by string) error {
 		w.Header().Set(fileHashHeader, store.ContentHash([]byte(pkl)))
-		return h.repos.WriteFile(r.Context(), st, opened, pkl, by)
+		return h.Repos.WriteFile(r.Context(), st, opened, pkl, by)
 	}) {
 		return
 	}
@@ -589,12 +586,12 @@ func (h *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	defer made()
 	if filename != "" {
-		if err := h.store.WriteEditorFile(name, filename, pkl); err != nil {
+		if err := h.Stacks.WriteEditorFile(name, filename, pkl); err != nil {
 			h.renderAlert(w, "error", err.Error())
 			return
 		}
 	} else {
-		if _, err := h.store.Update(name, pkl); err != nil {
+		if _, err := h.Stacks.Update(name, pkl); err != nil {
 			h.renderAlert(w, "error", err.Error())
 			return
 		}
@@ -611,7 +608,7 @@ func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		h.renderAlert(w, "error", "Stack not found")
 		return
@@ -661,7 +658,7 @@ func (h *Handler) stackValidateSaved(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		h.renderAlert(w, "error", "Stack not found")
 		return
@@ -683,7 +680,7 @@ func (h *Handler) validateCopy(ctx context.Context, stack *store.Stack, file str
 	var copied *dill.Copy
 	var err error
 	if text == nil {
-		copied, err = h.agent.Dill().Copy(stack.PklPath)
+		copied, err = h.Agent.Dill().Copy(stack.PklPath)
 	} else {
 		copied, err = h.draftCopy(stack, file)
 	}
@@ -702,7 +699,7 @@ func (h *Handler) stackFmt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		http.Error(w, "Stack not found", http.StatusNotFound)
 		return
@@ -729,7 +726,7 @@ func (h *Handler) stackFmt(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	formatted, err := h.agent.Dill().Fmt(r.Context(), stack.PklPath, content)
+	formatted, err := h.Agent.Dill().Fmt(r.Context(), stack.PklPath, content)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
@@ -754,7 +751,7 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 			Message string
 		}{name, message})
 	}
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil || stack == nil {
 		unavailable("Stack metadata could not be loaded. The stack may have been removed or its workspace may be unavailable.")
 		return
@@ -792,7 +789,7 @@ func (h *Handler) stackFileCreate(w http.ResponseWriter, r *http.Request) {
 		if _, err := h.editorReadFile(name, filename); err == nil {
 			return fmt.Errorf("%s is already a file of the stack", filename)
 		}
-		return h.repos.WriteFile(r.Context(), st, filename, "", by)
+		return h.Repos.WriteFile(r.Context(), st, filename, "", by)
 	}) {
 		return
 	}
@@ -801,7 +798,7 @@ func (h *Handler) stackFileCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	if err := h.store.WriteFile(name, filename, ""); err != nil {
+	if err := h.Stacks.WriteFile(name, filename, ""); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
@@ -831,7 +828,7 @@ func (h *Handler) stackFileUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	if err := h.store.WriteFile(name, filename, content); err != nil {
+	if err := h.Stacks.WriteFile(name, filename, content); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
@@ -847,7 +844,7 @@ func (h *Handler) stackFileDelete(w http.ResponseWriter, r *http.Request) {
 	defer unlock()
 	filename := routeFilename(r)
 	if h.pendingEdit(w, r, name, "/stacks/"+name+"/edit", func(st *store.Stack, by string) error {
-		return h.repos.DeleteFile(r.Context(), st, filename, by)
+		return h.Repos.DeleteFile(r.Context(), st, filename, by)
 	}) {
 		return
 	}
@@ -856,7 +853,7 @@ func (h *Handler) stackFileDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	if err := h.store.DeleteFile(name, filename); err != nil {
+	if err := h.Stacks.DeleteFile(name, filename); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
@@ -881,7 +878,7 @@ func (h *Handler) stackSetEntrypoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	if err := h.store.SetEntrypoint(name, filename); err != nil {
+	if err := h.Stacks.SetEntrypoint(name, filename); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
@@ -929,21 +926,19 @@ func (h *Handler) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 		Submodules:   r.FormValue("git_submodules") == "on",
 	}
 
-	ctx, cancel := gitpkg.CreateContext(r.Context(), h.deployTimeout)
+	ctx, cancel := gitpkg.CreateContext(r.Context(), h.DeployTimeout)
 	defer cancel()
-	if h.agent != nil && h.agent.Dill() != nil {
-		unlock, err := h.agent.Dill().LockStackContext(ctx, name)
-		if err != nil {
-			h.renderAlert(w, "error", "Git stack creation failed; check the stack name before retrying")
-			return
-		}
-		defer unlock()
+	unlock, err := h.Agent.Dill().LockStackContext(ctx, name)
+	if err != nil {
+		h.renderAlert(w, "error", "Git stack creation failed; check the stack name before retrying")
+		return
 	}
-	if _, err := gitpkg.CreateStack(ctx, h.store, h.git, name, src, entrypoint); err != nil {
+	defer unlock()
+	if _, err := gitpkg.CreateStack(ctx, h.Stacks, h.Git, name, src, entrypoint); err != nil {
 		h.renderAlert(w, "error", gitpkg.CreateFailure(err))
 		return
 	}
-	if err := h.store.RecordMaker(name, auth.By(r.Context())); err != nil {
+	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
 		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}
@@ -963,23 +958,23 @@ func (h *Handler) stackGitPull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil || stack.Git == nil {
 		h.renderAlert(w, "error", "Stack not found or not git-backed")
 		return
 	}
-	repoDir, err := h.store.RepoDir(name)
+	repoDir, err := h.Stacks.RepoDir(name)
 	if err != nil {
 		h.renderAlert(w, "error", "Repository directory unavailable")
 		return
 	}
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
 	if err := h.fetchRepository(r.Context(), stack); err != nil {
 		h.renderAlert(w, "error", "The repository could not be fetched: "+store.RedactURLs(err.Error()))
 		return
 	}
-	changed, commit, err := gitpkg.PullAndRecord(gitpkg.KeepEdits(ctx), h.git, h.store, name, repoDir, stack.Git)
+	changed, commit, err := gitpkg.PullAndRecord(gitpkg.KeepEdits(ctx), h.Git, h.Stacks, name, repoDir, stack.Git)
 	if errors.Is(err, gitpkg.ErrDiverged) || errors.Is(err, gitpkg.ErrBranchChanged) || errors.Is(err, gitpkg.ErrEditsOverlap) {
 		h.renderPartial(w, r, "git-remote-offer", map[string]any{"Stack": name, "Message": "Git pull: " + err.Error() + "."})
 		return
@@ -1011,7 +1006,7 @@ func (h *Handler) stackGitUpdateSource(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", "Invalid form data")
 		return
 	}
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil || stack.Git == nil {
 		h.renderAlert(w, "error", "Stack not found or not git-backed")
 		return
@@ -1038,7 +1033,7 @@ func (h *Handler) stackGitUpdateSource(w http.ResponseWriter, r *http.Request) {
 		}
 		defer made()
 	}
-	if err := h.store.UpdateGitSource(name, &src); err != nil {
+	if err := h.Stacks.UpdateGitSource(name, &src); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
@@ -1063,7 +1058,7 @@ func (h *Handler) stackAutoRollback(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", "Invalid form data. Nothing was saved.")
 		return
 	}
-	if err := h.store.SetAutoRollback(name, r.PostFormValue("auto_rollback") == "on"); err != nil {
+	if err := h.Stacks.SetAutoRollback(name, r.PostFormValue("auto_rollback") == "on"); err != nil {
 		h.renderAlert(w, "error", "The setting could not be saved")
 		return
 	}
@@ -1196,7 +1191,7 @@ func (h *Handler) stackFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	if err := h.store.WriteFileBytes(name, filename, data); err != nil {
+	if err := h.Stacks.WriteFileBytes(name, filename, data); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
@@ -1208,11 +1203,11 @@ func (h *Handler) stackFileUpload(w http.ResponseWriter, r *http.Request) {
 // readOnly reports whether the stack's files are only shown: its repository is
 // read-only and takes no change from Brine.
 func (h *Handler) readOnly(st *store.Stack) bool {
-	return st.Git != nil && st.Git.ReadOnly && !h.repos.AllowsChanges(st)
+	return st.Git != nil && st.Git.ReadOnly && !h.Repos.AllowsChanges(st)
 }
 
 func (h *Handler) isGitStack(name string) bool {
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	return err == nil && stack.Git != nil
 }
 
@@ -1220,19 +1215,19 @@ func (h *Handler) isGitStack(name string) bool {
 // stack's store already says so; a Git stack's checkout also holds what a
 // container wrote through a bind, which is neither read nor downloaded.
 func (h *Handler) shippedFile(ctx context.Context, name, filename string) bool {
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		return false
 	}
 	if stack.Git == nil {
 		return true
 	}
-	repo, err := h.store.RepoDir(name)
+	repo, err := h.Stacks.RepoDir(name)
 	if err != nil {
 		return false
 	}
-	own, _ := h.store.GitSourceFiles(name)
-	return h.git.Shipped(ctx, repo, stack.Git.Folder, own, filename)
+	own, _ := h.Stacks.GitSourceFiles(name)
+	return h.Git.Shipped(ctx, repo, stack.Git.Folder, own, filename)
 }
 
 // stackFileDownload sends a kept file as the bytes it holds, never as a page.
@@ -1251,9 +1246,9 @@ func (h *Handler) stackFileDownload(w http.ResponseWriter, r *http.Request) {
 	var data []byte
 	var err error
 	if h.isGitStack(name) {
-		data, err = h.store.ReadGitFile(name, filename)
+		data, err = h.Stacks.ReadGitFile(name, filename)
 	} else {
-		data, err = h.store.ReadFileBytes(name, filename)
+		data, err = h.Stacks.ReadFileBytes(name, filename)
 	}
 	if err != nil {
 		http.Error(w, "File unavailable", http.StatusNotFound)
@@ -1270,9 +1265,9 @@ func (h *Handler) changing(w http.ResponseWriter, r *http.Request, name string) 
 	by := auth.By(r.Context())
 	record := func() error {
 		if name == "" {
-			return h.store.RecordGlobalChange(by)
+			return h.Stacks.RecordGlobalChange(by)
 		}
-		return h.store.RecordChange(name, by)
+		return h.Stacks.RecordChange(name, by)
 	}
 	if err := record(); err != nil {
 		h.renderAlert(w, "error", "Who is changing the stack could not be saved, so nothing was changed")

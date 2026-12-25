@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -38,7 +39,7 @@ func TestGitURLCredentialsAreNeverReturned(t *testing.T) {
 	if err := st.UpdateGitStatus("demo", "", "fatal: unable to access '"+stored+"'", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	h := &stackHandler{store: st}
+	h := &stackHandler{whole(t, Deps{Stacks: st})}
 	call := func(name string, handle http.HandlerFunc, method, body string) {
 		t.Helper()
 		route := chi.NewRouteContext()

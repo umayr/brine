@@ -5,28 +5,29 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/httpx"
 )
 
-// Mount registers all web routes on r.
-func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
+// Mount registers the routes of every page on r.
+func (h *Handler) Mount(r chi.Router) {
 	h.mountWebhooks(r)
-	h.mountHosts(r, timeouts)
+	h.mountHosts(r)
 	h.mountHostDeploys(r)
 	h.mountStackBackups(r)
 	h.mountUpdateRule(r)
 	h.mountReliability(r)
 	h.mountAgents(r)
 	h.mountFiles(r)
-	h.mountRepositories(r, timeouts)
-	h.mountChanges(r, timeouts)
+	h.mountRepositories(r)
+	h.mountChanges(r)
 	h.mountRuns(r)
 	h.mountGroups(r)
 	h.mountMoves(r)
 	// Static assets use the same source tree as templates in dev mode.
 	var source fs.FS = staticFS
-	if h.dev {
+	if h.Dev {
 		source = h.devFS
 	}
 	var staticHandler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -37,7 +38,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			staticHandler = http.StripPrefix("/static/", http.FileServer(http.FS(staticSub)))
 		}
 	}
-	if !h.dev {
+	if !h.Dev {
 		staticHandler = serveEmbedded(staticHandler)
 	}
 	// Require revalidation so a long-running browser session sees updated assets
@@ -60,7 +61,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 
 	// Git network operations get the lifecycle timeout.
 	r.Group(func(r chi.Router) {
-		r.Use(httpx.Timeout(timeouts.Lifecycle))
+		r.Use(httpx.Timeout(h.Timeouts.Lifecycle))
 		h.mountCatalogFetches(r)
 		r.Post("/web/stacks/{name}/git/pull", h.stackGitPull)
 		r.Post("/web/stacks/{name}/git/remote", h.stackGitRemoteReview)
@@ -93,7 +94,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 
 	// Everything else is short-lived.
 	r.Group(func(r chi.Router) {
-		r.Use(httpx.Timeout(timeouts.Default))
+		r.Use(httpx.Timeout(h.Timeouts.Default))
 
 		// Full-page routes
 		r.Get("/", h.dashboard)
@@ -128,7 +129,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Post("/settings/tokens", h.createToken)
 		r.Post("/settings/tokens/revoke", h.revokeToken)
 		r.Post("/settings/tokens/days", h.saveTokenDays)
-		if h.auth.OIDCEnabled() {
+		if h.Auth.OIDCEnabled() {
 			r.Get("/settings/people", h.settingsPeople)
 			// One route each, so that the audit log names what was done.
 			r.Post("/settings/people/role", h.changePerson(auth.GiveRole))

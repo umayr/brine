@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/store"
@@ -32,7 +33,7 @@ func TestClientDisconnectDoesNotCancelOrRepeatOperation(t *testing.T) {
 		<-release
 		finished <- r.Context().Err()
 	}
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Minute, hosts: fake, localDeploys: true}
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Minute, Deploys: fake})}
 	router := chi.NewRouter()
 	router.Post("/stacks/{name}/up", func(w http.ResponseWriter, r *http.Request) {
 		h.lifecycle(w, r, "up")

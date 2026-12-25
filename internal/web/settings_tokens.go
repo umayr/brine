@@ -47,8 +47,8 @@ func (h *Handler) tokenPage(w http.ResponseWriter, r *http.Request, status int, 
 	data.pageData = pageData{Page: "settings"}
 	data.BrowserSession = auth.CookieAuthenticated(r)
 	if data.BrowserSession {
-		tokens, err := h.auth.Tokens(r)
-		data.Unreadable, data.LimitedUnreadable, data.Days = err != nil, h.auth.LimitedUnreadable(), h.auth.TokenDays()
+		tokens, err := h.Auth.Tokens(r)
+		data.Unreadable, data.LimitedUnreadable, data.Days = err != nil, h.Auth.LimitedUnreadable(), h.Auth.TokenDays()
 		for _, t := range tokens {
 			whose := t.Person
 			if whose == "" {
@@ -65,7 +65,7 @@ func (h *Handler) tokenPage(w http.ResponseWriter, r *http.Request, status int, 
 			}
 			data.Tokens = append(data.Tokens, row)
 		}
-		person, fresh := h.auth.Person(r) != "", h.auth.FreshSignIn(r)
+		person, fresh := h.Auth.Person(r) != "", h.Auth.FreshSignIn(r)
 		// Someone without the owner password signs in again instead.
 		data.Password = !person || (!fresh && auth.RoleOf(r) == auth.RoleOwner)
 		data.CanMake = !person || fresh || data.Password
@@ -101,7 +101,7 @@ func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
 	case "limited":
 		secret, err = h.createLimitedToken(r, name, life)
 	default:
-		secret, err = h.auth.CreateToken(r, r.PostFormValue("password"), name, role, life)
+		secret, err = h.Auth.CreateToken(r, r.PostFormValue("password"), name, role, life)
 	}
 	if err != nil {
 		h.tokenPage(w, r, tokenStatus(err), &tokenSettingsData{Error: sentence(err.Error()) + "."})
@@ -119,13 +119,13 @@ func (h *Handler) createLimitedToken(r *http.Request, name string, life time.Dur
 			return "", auth.ErrLimit
 		}
 	}
-	return h.auth.CreateLimitedToken(r, r.PostFormValue("password"), name, limit, life)
+	return h.Auth.CreateLimitedToken(r, r.PostFormValue("password"), name, limit, life)
 }
 
 // boundStacks are the stacks of those names as they are now.
 func (h *Handler) boundStacks(names []string) (out []auth.BoundStack, ok bool) {
 	for _, name := range names {
-		st, err := h.store.Get(name)
+		st, err := h.Stacks.Get(name)
 		if err != nil {
 			return nil, false
 		}
@@ -136,7 +136,7 @@ func (h *Handler) boundStacks(names []string) (out []auth.BoundStack, ok bool) {
 
 func (h *Handler) saveTokenDays(w http.ResponseWriter, r *http.Request) {
 	days, _ := strconv.Atoi(r.PostFormValue("days"))
-	if err := h.auth.SetTokenDays(r, days); err != nil {
+	if err := h.Auth.SetTokenDays(r, days); err != nil {
 		h.tokenPage(w, r, tokenStatus(err), &tokenSettingsData{Error: sentence(err.Error()) + "."})
 		return
 	}
@@ -144,7 +144,7 @@ func (h *Handler) saveTokenDays(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) revokeToken(w http.ResponseWriter, r *http.Request) {
-	if err := h.auth.RevokeToken(r, r.PostFormValue("id")); err != nil {
+	if err := h.Auth.RevokeToken(r, r.PostFormValue("id")); err != nil {
 		h.tokenPage(w, r, tokenStatus(err), &tokenSettingsData{Error: sentence(err.Error()) + "."})
 		return
 	}

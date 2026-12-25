@@ -29,7 +29,7 @@ func TestNestedDiscoveryFailureKeepsRootEditor(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h := &Handler{store: st, recipes: testRecipes(t)}
+	h := newHandler(t, Deps{Stacks: st, Recipes: testRecipes(t)})
 	r := httptest.NewRequest("GET", "/", nil)
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "test")

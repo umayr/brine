@@ -3,7 +3,6 @@ package web
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"path/filepath"
 
@@ -41,13 +40,7 @@ func (h *Handler) stackLiveCheck(w http.ResponseWriter, r *http.Request, stack *
 		http.Error(w, "Only a draft of the stack's entrypoint is checked while typing", http.StatusUnprocessableEntity)
 		return
 	}
-	var copied *dill.Copy
-	var err error
-	if h.agent == nil || h.agent.Dill() == nil {
-		err = errors.New("Dill is unavailable")
-	} else {
-		copied, err = h.draftCopy(stack, entrypoint)
-	}
+	copied, err := h.draftCopy(stack, entrypoint)
 	release()
 	// One entry for every pause in typing would bury the log. A check changes
 	// nothing; refusals are still recorded, and so is the Validate button.

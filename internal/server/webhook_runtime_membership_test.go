@@ -13,7 +13,7 @@ func TestUnavailableMembershipInvalidatesHealth(t *testing.T) {
 	ctx := context.Background()
 	s, st, _, _ := dispatcherServer(t)
 	runtime := &observationEngine{state: "running", health: "healthy"}
-	s.agent = agent.NewLocalAgent(runtime, s.agent.Dill())
+	s.Agent = agent.NewLocalAgent(runtime, s.Agent.Dill())
 	ep, _, e := s.webhooks.SaveEndpoint(ctx, webhooks.Endpoint{Name: "health", URL: "https://hooks.example.test/health", Enabled: true, Events: []string{"stack.health_changed"}})
 	if e != nil {
 		t.Fatal(e)

@@ -43,8 +43,8 @@ func newRepoDeployRig(t *testing.T) *repoDeployRig {
 	if r.at, err = r.store.RepoDir("g"); err != nil { // <data>/stacks/g/repo
 		t.Fatal(err)
 	}
-	r.service = repos.New(filepath.Dir(filepath.Dir(filepath.Dir(r.at))), r.store, r.handler.git, r.handler.deploys.Lock)
-	r.handler.EnableRepositories(r.service)
+	r.service = repos.New(filepath.Dir(filepath.Dir(filepath.Dir(r.at))), r.store, r.handler.Git, r.handler.Deploys.Lock)
+	r.handler.Repos = r.service
 	r.remake(t)
 	repo, err := r.service.Connect(ctx, repos.Spec{URL: "file://" + r.origin})
 	if err != nil {
@@ -84,7 +84,7 @@ func (r *repoDeployRig) pass(sends int) {
 	if _, err := r.service.Sync(context.Background(), r.repo); err != nil {
 		r.t.Fatal(err)
 	}
-	if _, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); err != nil || r.host.Applies != sends {
+	if _, err := r.handler.Deploys.AutoDeployGit(context.Background(), "g"); err != nil || r.host.Applies != sends {
 		r.t.Fatalf("applies %d, want %d: %v", r.host.Applies, sends, err)
 	}
 }
@@ -127,7 +127,7 @@ func TestRepositoryStackAutoDeploy(t *testing.T) {
 	if _, err := service.Sync(ctx, r.repo); err == nil {
 		t.Fatal("a repository that is not there was synchronised")
 	}
-	if _, err := r.handler.deploys.AutoDeployGit(ctx, "g"); !errors.Is(err, deploys.ErrGitPull) || r.host.Applies != 3 {
+	if _, err := r.handler.Deploys.AutoDeployGit(ctx, "g"); !errors.Is(err, deploys.ErrGitPull) || r.host.Applies != 3 {
 		t.Fatal(err, r.host.Applies)
 	}
 }
@@ -163,7 +163,7 @@ func (r *repoDeployRig) approving() (backup func() error) {
 	r.svc.Approval = func(string) (*store.Approval, error) { return set, nil }
 	return func() error {
 		sent := r.host.Applies
-		out, err := r.handler.deploys.Backup(context.Background(), "g", "save", "id", nil)
+		out, err := r.handler.Deploys.Backup(context.Background(), "g", "save", "id", nil)
 		if out.Sent != (err == nil) || r.host.Applies != sent && err != nil {
 			r.t.Fatal(out.Sent, err)
 		}
@@ -189,10 +189,10 @@ func TestMovedRepositoryWaitsForAPerson(t *testing.T) {
 		if _, err := r.service.Sync(ctx, r.repo); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := r.handler.deploys.AutoDeployGit(ctx, "g"); !errors.Is(err, hostdeploy.ErrMovedSource) || r.host.Applies != 1 {
+		if _, err := r.handler.Deploys.AutoDeployGit(ctx, "g"); !errors.Is(err, hostdeploy.ErrMovedSource) || r.host.Applies != 1 {
 			t.Fatal(err, r.host.Applies)
 		}
-		if _, err := r.handler.deploys.Backup(ctx, "g", "save", "id", nil); !errors.Is(err, hostdeploy.ErrMovedSource) {
+		if _, err := r.handler.Deploys.Backup(ctx, "g", "save", "id", nil); !errors.Is(err, hostdeploy.ErrMovedSource) {
 			t.Fatal(err)
 		}
 	}

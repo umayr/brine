@@ -12,26 +12,20 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agents"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/drafts"
-	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/registrylogin"
-	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
 )
 
-// enableFixtureAgents mounts what agents may do over fixed checks, with drafts
-// waiting: two for "homepage", one for "status", and two of new stacks.
-func enableFixtureAgents(h *web.Handler, stacks *store.FSStore, on *deploys.Service, dir string) error {
+// seedFixtureAgents gives the service fixed checks, and drafts that
+// wait: two for "homepage", one for "status", and two of new stacks.
+func seedFixtureAgents(service *agents.Service, dir string) error {
 	checker := dill.New()
 	var err error
 	if checker.InProcess, err = fixtureDraftOptions(dir); err != nil {
 		return err
 	}
-	service := &agents.Service{Stacks: stacks, Drafts: drafts.Open(dir), Dill: checker,
-		Deploy: func() *hostdeploy.Service { return on.Requests }, Host: on.Host, Variables: on.Variables}
-	h.EnableAgents(&agents.Server{Service: service, Settings: agents.SettingsStore{Dir: dir}, Version: func() string { return "fixture" }})
+	service.Dill = checker
+	stacks := service.Stacks
 	if _, err := stacks.Create("status", fixturePkl("status")); err != nil {
 		return err
 	}

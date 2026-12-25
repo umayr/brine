@@ -17,7 +17,6 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
-	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -165,14 +164,14 @@ func newActivityHarness(t *testing.T, mutate func(*Handler, *store.FSStore)) *ac
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{auth: authn, store: fs}
+	h := newHandler(t, Deps{Auth: authn, Stacks: fs})
 	if mutate != nil {
 		mutate(h, fs)
 	}
 	r := chi.NewRouter()
 	r.Use(authn.Middleware)
 	r.Post("/login", authn.HandleLogin)
-	Mount(r, h, httpx.Timeouts{})
+	h.Mount(r)
 	login := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(url.Values{"user": {"admin"}, "password": {password}}.Encode()))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
@@ -221,14 +220,7 @@ func TestActivityPageListsSourcesAndDetail(t *testing.T) {
 	}
 }
 
-func TestActivityOffAndUnreadableSourcesAreNotEmpty(t *testing.T) {
-	t.Run("host deploys off", func(t *testing.T) {
-		a := newActivityHarness(t, nil)
-		body := a.session("/activity").Body.String()
-		if !strings.Contains(body, "Deploys to hosts are off.") || !strings.Contains(body, `data-activity-off="deploys"`) {
-			t.Error("host deploys off is not stated")
-		}
-	})
+func TestActivityUnreadableSourcesAreNotEmpty(t *testing.T) {
 	t.Run("unreadable deploy record", func(t *testing.T) {
 		deploys, dir := withDeploys(t, hosttest.Record(hostdeploy.LocalHost, "up", "succeeded", "workspace", hosttest.RevID(1), time.Hour, ""))
 		if err := os.WriteFile(filepath.Join(dir, "alpha", strings.Repeat("f", 32)+".json"), []byte("{"), 0o600); err != nil {
@@ -312,7 +304,7 @@ func TestActivityDenial(t *testing.T) {
 	}
 	local := chi.NewRouter()
 	local.Use(noAuth.Middleware)
-	Mount(local, &Handler{auth: noAuth, store: a.handler.store}, httpx.Timeouts{})
+	newHandler(t, Deps{Auth: noAuth, Stacks: a.handler.Stacks}).Mount(local)
 	for _, path := range []string{"/activity", valid} {
 		if w := a.get(path, nil); w.Code != http.StatusUnauthorized && w.Code != http.StatusFound && w.Code != http.StatusSeeOther {
 			t.Errorf("anonymous %s: %d", path, w.Code)
@@ -360,7 +352,7 @@ func TestActivityWebhookSourceStates(t *testing.T) {
 	t.Run("readable and empty", func(t *testing.T) {
 		svc := open(t)
 		defer svc.Close()
-		a := newActivityHarness(t, func(h *Handler, _ *store.FSStore) { h.webhooks = svc })
+		a := newActivityHarness(t, func(h *Handler, _ *store.FSStore) { h.Webhooks = svc })
 		body := a.session("/activity").Body.String()
 		if strings.Contains(body, `data-activity-off="webhooks"`) || strings.Contains(body, `data-activity-unavailable="webhooks"`) || !strings.Contains(body, `data-source="webhooks" data-state="ok"`) {
 			t.Error("an empty readable webhook store is neither off nor unavailable")
@@ -369,9 +361,9 @@ func TestActivityWebhookSourceStates(t *testing.T) {
 	t.Run("unreadable", func(t *testing.T) {
 		svc := open(t)
 		svc.Close()
-		a := newActivityHarness(t, func(h *Handler, _ *store.FSStore) { h.webhooks = svc })
+		a := newActivityHarness(t, func(h *Handler, _ *store.FSStore) { h.Webhooks = svc })
 		body := a.session("/activity").Body.String()
-		if !strings.Contains(body, `data-activity-unavailable="webhooks"`) || !strings.Contains(body, `data-activity-off="deploys"`) {
+		if !strings.Contains(body, `data-activity-unavailable="webhooks"`) {
 			t.Error("a closed webhook store must be flagged while other sources render")
 		}
 	})
@@ -414,8 +406,8 @@ func TestActivityNameFailureIsNoted(t *testing.T) {
 	}
 	defer svc.Close()
 	a := newActivityHarness(t, func(h *Handler, _ *store.FSStore) {
-		h.webhooks = svc
-		h.webhookDispatcher = failingNames{}
+		h.Webhooks = svc
+		h.Triggers = failingNames{}
 	})
 	if body := a.session("/activity").Body.String(); !strings.Contains(body, `data-activity-note="webhook-names"`) {
 		t.Error("failed name resolution is not noted")
@@ -424,7 +416,7 @@ func TestActivityNameFailureIsNoted(t *testing.T) {
 
 func TestActivityHiddenWithoutSignIn(t *testing.T) {
 	noAuth, _ := auth.New(auth.Config{NoAuth: true})
-	h := &Handler{auth: noAuth}
+	h := newHandler(t, Deps{Auth: noAuth})
 	for _, p := range h.palettePages() {
 		if p.Label == "Activity" {
 			t.Error("palette offers Activity without sign-in")

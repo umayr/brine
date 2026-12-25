@@ -47,7 +47,7 @@ func newWatchRig(t *testing.T) *watchRig {
 		t.Fatal(err)
 	}
 	t.Cleanup(lab.Close)
-	s.EnableHosts(lab.Manager(), lab.Manager())
+	s = remake(t, s, pairedWith(lab.Manager(), lab.Manager()))
 	r := &watchRig{t: t, s: s, st: st, lab: lab, seen: map[string]bool{},
 		engine: hosttest.NewEngine("e", checked("web", "example", "healthy"), checked("stray", "unknown-stack", "healthy"), checked("loose", "", "healthy"))}
 	r.agent, err = lab.Pair("media", agentapi.Access_ACCESS_DEPLOY, &hosttest.Service{Engine: r.engine, Description: &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER, Id: "eng"}}})
@@ -180,15 +180,9 @@ func TestRevokedHostIsNotReadOrReported(t *testing.T) {
 // with it stopped.
 func TestRunReadsPairedHostsAndStops(t *testing.T) {
 	r := newWatchRig(t)
-	r.s.cfg.Bind, r.s.cfg.Port = "127.0.0.1", "0"
-	// Run opens the webhook store itself.
-	if err := r.s.webhooks.Close(); err != nil {
-		t.Fatal(err)
-	}
-	r.s.webhooks = nil
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- r.s.Run(ctx) }()
+	go func() { done <- runServer(ctx, r.s) }()
 	for deadline := time.Now().Add(10 * time.Second); r.engine.Lists() == 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Error("no paired host was read")

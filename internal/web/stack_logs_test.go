@@ -56,7 +56,7 @@ func logRig(t *testing.T, eng *stackLogEngine) http.Handler {
 	if _, err := stacks.Create("web", "x = 1\n"); err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{agent: agent.NewLocalAgent(eng, nil), store: stacks}
+	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, nil), Stacks: stacks})
 	r := chi.NewRouter()
 	r.Get("/web/stacks/{name}/logs", h.stackLogs)
 	r.Post("/web/stacks/{name}/logs/save", h.stackLogsSave)
@@ -154,7 +154,7 @@ func TestStackLogsGoOnAfterALostStream(t *testing.T) {
 	}
 
 	// The one container of its own page has no name in the address.
-	page := &Handler{agent: agent.NewLocalAgent(eng, nil)}
+	page := newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, nil)})
 	r := chi.NewRouter()
 	r.Get("/web/containers/{id}/logs", page.containerLogsSSE)
 	w := httptest.NewRecorder()

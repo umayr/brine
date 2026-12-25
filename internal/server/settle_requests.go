@@ -18,7 +18,7 @@ func (s *Server) settleRequests(ctx context.Context, every time.Duration) {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	for {
-		if stacks, err := s.store.List(); err != nil {
+		if stacks, err := s.Stacks.List(); err != nil {
 			log.Print("open deploy requests were not checked: the stacks cannot be read")
 		} else {
 			// Side by side, so that a host that does not answer delays no other.

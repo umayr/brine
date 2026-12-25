@@ -78,8 +78,8 @@ func (h *Handler) editorSchema(w http.ResponseWriter, r *http.Request) {
 		Newest string          `json:"newest"`
 		Schema json.RawMessage `json:"schema,omitempty"`
 	}{Own: version == pkl.OwnSchemaVersion, Newest: pkl.NewSchemaVersion()}
-	if !answer.Own && h.agent != nil && h.agent.Dill() != nil && h.agent.Dill().InProcess != nil {
-		options := h.agent.Dill().InProcess
+	if !answer.Own && h.Agent.Dill().InProcess != nil {
+		options := h.Agent.Dill().InProcess
 		answer.Schema = h.schemas.get(version, func() ([]byte, error) {
 			// Not the request's context: others wait for the same answer.
 			ctx, cancel := context.WithTimeout(context.Background(), schemaReadLimit)

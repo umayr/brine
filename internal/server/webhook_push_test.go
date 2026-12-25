@@ -37,7 +37,7 @@ func TestRepositoryAddressesMatch(t *testing.T) {
 // delivery, and only for its repository and branch.
 func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
-	st := s.store
+	st := s.Stacks
 	ctx := context.Background()
 
 	// A Git stack with a local repository standing in for the forge.
@@ -75,7 +75,6 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 	if err := st.SetHost("example", "h1"); err != nil {
 		t.Fatal(err)
 	}
-	s.gitDeployer = deploys.NewAutoDeployer(s.deploys, nil)
 	tr.Action, tr.StackID = webhooks.ActionGitPush, webhookStackID(stack)
 	if d.Validate(ctx, tr) == nil {
 		t.Fatal("accepted while auto-deploy is off")
@@ -206,7 +205,7 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 // pass.
 func TestGitPushRefusedAsBusyIsOwed(t *testing.T) {
 	s, d, _, tr := hostAutomationRig(t)
-	st := s.store
+	st := s.Stacks
 	if err := st.Delete("example"); err != nil {
 		t.Fatal(err)
 	}

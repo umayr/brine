@@ -18,9 +18,8 @@ type variablesData struct {
 	pageData
 	Values map[string]string
 	// Losers says, per variable, which stacks a delete takes it from.
-	Losers   map[string]string
-	Error    string
-	Disabled bool
+	Losers map[string]string
+	Error  string
 }
 
 type stackVariableRow struct {
@@ -31,21 +30,12 @@ type stackVariableRow struct {
 type stackVariablesData struct {
 	Rows        []stackVariableRow
 	Unavailable bool
-	Disabled    bool
 	Error       string
 }
 
-func (h *Handler) variableModeDisabled() bool {
-	return h.agent == nil || h.agent.Dill() == nil
-}
-
 func (h *Handler) stackVariables(name, message string) stackVariablesData {
-	data := stackVariablesData{Error: message, Disabled: h.variableModeDisabled()}
-	if h.agent == nil || h.agent.Dill() == nil || h.agent.Dill().Variables == nil {
-		data.Unavailable = true
-		return data
-	}
-	shared, local, err := h.agent.Dill().Variables.Snapshot(name)
+	data := stackVariablesData{Error: message}
+	shared, local, err := h.Agent.Dill().Variables.Snapshot(name)
 	if err != nil {
 		data.Unavailable = true
 		return data
@@ -76,7 +66,7 @@ func (h *Handler) stackVariables(name, message string) stackVariablesData {
 
 func (h *Handler) variablesPage(w http.ResponseWriter, r *http.Request) {
 	if name := chi.URLParam(r, "name"); name != "" {
-		if _, err := h.store.Get(name); err != nil {
+		if _, err := h.Stacks.Get(name); err != nil {
 			http.Error(w, "Stack not found", http.StatusNotFound)
 			return
 		}
@@ -87,16 +77,12 @@ func (h *Handler) variablesPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) variablesRender(w http.ResponseWriter, r *http.Request, message string) {
-	if h.agent == nil || h.agent.Dill() == nil || h.agent.Dill().Variables == nil {
-		http.Error(w, "Configuration variables unavailable", http.StatusServiceUnavailable)
-		return
-	}
-	values, err := h.agent.Dill().Variables.Values("")
+	values, err := h.Agent.Dill().Variables.Values("")
 	if err != nil {
 		http.Error(w, "Configuration variables unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	h.render(w, r, "settings/variables.html", &variablesData{pageData: pageData{Page: "variables"}, Values: values, Losers: h.variableLosers(values), Error: message, Disabled: h.variableModeDisabled()})
+	h.render(w, r, "settings/variables.html", &variablesData{pageData: pageData{Page: "variables"}, Values: values, Losers: h.variableLosers(values), Error: message})
 }
 
 // variableLosers names, for each shared variable, the stacks that are given it:
@@ -104,8 +90,8 @@ func (h *Handler) variablesRender(w http.ResponseWriter, r *http.Request, messag
 // the answer unknown, never none.
 func (h *Handler) variableLosers(values map[string]string) map[string]string {
 	out := make(map[string]string, len(values))
-	stacks, err := h.store.List()
-	broken, brokenErr := h.store.Unreadable()
+	stacks, err := h.Stacks.List()
+	broken, brokenErr := h.Stacks.Unreadable()
 	names := make([]string, 0, len(stacks)+len(broken))
 	for _, s := range stacks {
 		names = append(names, s.Name)
@@ -116,7 +102,7 @@ func (h *Handler) variableLosers(values map[string]string) map[string]string {
 	sort.Strings(names)
 	local := make(map[string]map[string]string, len(names))
 	for _, stack := range names {
-		_, own, snapshotErr := h.agent.Dill().Variables.Snapshot(stack)
+		_, own, snapshotErr := h.Agent.Dill().Variables.Snapshot(stack)
 		err = errors.Join(err, snapshotErr)
 		local[stack] = own
 	}
@@ -148,10 +134,7 @@ func (h *Handler) variableAuthority(r *http.Request) func(context.Context) (cont
 		return nil
 	}
 	return func(context.Context) (context.Context, func(), error) {
-		if h.auth == nil {
-			return nil, nil, errVariableSession
-		}
-		ctx, release, ok := h.auth.SubmissionLease(r)
+		ctx, release, ok := h.Auth.SubmissionLease(r)
 		if !ok {
 			return nil, nil, errVariableSession
 		}
@@ -160,10 +143,6 @@ func (h *Handler) variableAuthority(r *http.Request) func(context.Context) (cont
 }
 
 func (h *Handler) variablesSave(w http.ResponseWriter, r *http.Request) {
-	if h.agent == nil || h.agent.Dill() == nil || h.agent.Dill().Variables == nil || h.variableModeDisabled() {
-		http.Error(w, "Configuration variables unavailable in this profile", http.StatusServiceUnavailable)
-		return
-	}
 	r.Body = http.MaxBytesReader(w, r.Body, 20000)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Invalid form", http.StatusBadRequest)
@@ -171,7 +150,7 @@ func (h *Handler) variablesSave(w http.ResponseWriter, r *http.Request) {
 	}
 	stack := chi.URLParam(r, "name")
 	if stack != "" {
-		if _, err := h.store.Get(stack); err != nil {
+		if _, err := h.Stacks.Get(stack); err != nil {
 			http.Error(w, "Stack not found", http.StatusNotFound)
 			return
 		}
@@ -189,7 +168,7 @@ func (h *Handler) variablesSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	if err := h.agent.Dill().Variables.SetContext(r.Context(), stack, name, r.PostForm.Get("value"), action == "delete", authority); err != nil {
+	if err := h.Agent.Dill().Variables.SetContext(r.Context(), stack, name, r.PostForm.Get("value"), action == "delete", authority); err != nil {
 		if r.Context().Err() != nil {
 			http.Error(w, "Save cancelled", http.StatusRequestTimeout)
 			return

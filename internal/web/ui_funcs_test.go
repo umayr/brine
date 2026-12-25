@@ -2,12 +2,13 @@ package web
 
 import (
 	"bytes"
-	"github.com/umayr/brine/internal/engine"
 	"html/template"
 	"io/fs"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/umayr/brine/internal/engine"
 )
 
 func TestDict(t *testing.T) {

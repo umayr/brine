@@ -122,7 +122,7 @@ func (h *Handler) hostImagePull(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	pull := h.hosts.engines.Engine(host.ID).PullImage
 	if withCredentials {
-		live, release, ok := h.auth.SessionContext(r)
+		live, release, ok := h.Auth.SessionContext(r)
 		if !ok {
 			http.Error(w, "Sign in to use registry credentials", http.StatusForbidden)
 			return

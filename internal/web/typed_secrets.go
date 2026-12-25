@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -25,7 +26,7 @@ const typedSecretTimeout = time.Minute
 // error here free of what the request held.
 func (h *Handler) typedSecret(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if h.secrets == nil || h.auth == nil || !auth.CookieAuthenticated(r) {
+	if !auth.CookieAuthenticated(r) {
 		http.Error(w, "Browser authentication required", http.StatusForbidden)
 		return
 	}
@@ -35,7 +36,7 @@ func (h *Handler) typedSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
 		return
@@ -72,7 +73,7 @@ func (h *Handler) typedSecret(w http.ResponseWriter, r *http.Request) {
 		h.answerTyped(w, r, name, http.StatusBadRequest, "error", "A value is 1 to 65536 bytes. Nothing was written.")
 		return
 	}
-	session, release, ok := h.auth.SubmissionLease(r)
+	session, release, ok := h.Auth.SubmissionLease(r)
 	if !ok {
 		http.Error(w, "Session unavailable", http.StatusForbidden)
 		return
@@ -82,7 +83,7 @@ func (h *Handler) typedSecret(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Session unavailable", http.StatusForbidden)
 		return
 	}
-	host, deploys := h.deploys.Host(stack)
+	host, deploys := h.Deploys.Host(stack)
 	if !deploys {
 		h.answerTyped(w, r, name, http.StatusConflict, "error", "Brine cannot write to this stack's host. Nothing was written.")
 		return
@@ -97,7 +98,7 @@ func (h *Handler) typedSecret(w http.ResponseWriter, r *http.Request) {
 
 	if action == "remove" {
 		audit.NoteOption(r.Context(), "remove")
-		if err := h.secrets.Store.RemoveTyped(name, secret, revision, h.auth.User(r)); err != nil {
+		if err := h.Secrets.Store.RemoveTyped(name, secret, revision, h.Auth.User(r)); err != nil {
 			h.answerTyped(w, r, name, http.StatusConflict, "error", "Not removed. Reload and try again.")
 			return
 		}
@@ -114,7 +115,7 @@ func (h *Handler) typedSecret(w http.ResponseWriter, r *http.Request) {
 	// Once admitted the write is seen to its answer, whatever the browser does.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), typedSecretTimeout)
 	defer cancel()
-	err = h.deploys.TypeSecret(ctx, stack, secret, revision, h.auth.User(r), value)
+	err = h.Deploys.TypeSecret(ctx, stack, secret, revision, h.Auth.User(r), value)
 	var refused *secretfiles.Error
 	switch {
 	case err == nil:
@@ -153,7 +154,7 @@ func (h *Handler) typedSecret(w http.ResponseWriter, r *http.Request) {
 
 // answerTyped answers with the panel as it now is, its field empty.
 func (h *Handler) answerTyped(w http.ResponseWriter, r *http.Request, name string, status int, tone, notice string) {
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		http.Error(w, notice, status)
 		return

@@ -30,7 +30,7 @@ func (h *Handler) hostConsoleHost(w http.ResponseWriter, r *http.Request) (hosts
 		http.NotFound(w, r)
 		return hosts.Host{}, false
 	}
-	if h.auth == nil || !auth.CookieAuthenticated(r) || !auth.IsOwner(r) {
+	if !auth.CookieAuthenticated(r) || !auth.IsOwner(r) {
 		http.Error(w, "A console needs the owner signed in with a browser session", http.StatusForbidden)
 		return hosts.Host{}, false
 	}

@@ -123,8 +123,8 @@ func (h *Handler) stackRows(r *http.Request, stacks []*store.Stack, read map[str
 	local := hostReading{words: "not read"}
 	if on, done := read[hostdeploy.LocalHost]; done {
 		local = on
-	} else if h.agent != nil && len(stacks) > 0 {
-		if observed, err := h.agent.Engine().ListContainers(ctx); err == nil {
+	} else if len(stacks) > 0 {
+		if observed, err := h.Agent.Engine().ListContainers(ctx); err == nil {
 			local = hostReading{known: true, by: byStack(observed)}
 		}
 	}
@@ -133,7 +133,7 @@ func (h *Handler) stackRows(r *http.Request, stacks []*store.Stack, read map[str
 		read = map[string]hostReading{}
 	}
 	// Deploy history is for a signed-in browser, as on the stack's page.
-	history := auth.CookieAuthenticated(r) && h.hostDeploy != nil
+	history := auth.CookieAuthenticated(r)
 	for _, stack := range stacks {
 		on, id := local, hostdeploy.LocalHost
 		if stack.Host != "" {
@@ -152,7 +152,7 @@ func (h *Handler) stackRows(r *http.Request, stacks []*store.Stack, read map[str
 
 // stackRowOf is one stack's row from one reading of the host it is on.
 func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName string, history bool) stackRow {
-	row := stackRow{Stack: stack, AutoDeploys: h.deploys.AutoDeploys(stack), AutoStatus: h.autoStatusOf(stack),
+	row := stackRow{Stack: stack, AutoDeploys: h.Deploys.AutoDeploys(stack), AutoStatus: h.autoStatusOf(stack),
 		StackSummary: summarizeStack(stack.Name, on.by[stack.Name], on.known)}
 	row.Updates, row.PinOutdated = h.updateCounts(stack)
 	row.HostID, row.HostName, row.Here = id, cmp.Or(hostName, "its removed host"), stack.Host == "" && h.machineIsHere()
@@ -169,8 +169,8 @@ func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName st
 	case !on.known:
 		said = append(said, saying{levelUnknown, on.words})
 	}
-	containers = h.namedImages(h.deploys.MarkWaiting(stack, deploys.ServiceContainers(stack.Name, containers)))
-	stopped := h.deploys.StoppedByBrine(stack)
+	containers = h.namedImages(h.Deploys.MarkWaiting(stack, deploys.ServiceContainers(stack.Name, containers)))
+	stopped := h.Deploys.StoppedByBrine(stack)
 	row.Pips, said = pipsOf(stack.Name, containers, stale, stopped, said)
 	var running []saying
 	if on.known {
@@ -182,7 +182,7 @@ func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName st
 	}
 	if history {
 		row.Deployed, row.Recorded, row.Running, said = h.deployFacts(stack, row.HostName, said)
-		if row.Undeployed = h.deploys.Undeployed(stack); row.Undeployed {
+		if row.Undeployed = h.Deploys.Undeployed(stack); row.Undeployed {
 			said = append(said, saying{levelWaiting, "not deployed"})
 		}
 	}
@@ -234,10 +234,10 @@ func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName st
 func (h *Handler) readHost(ctx context.Context, id string, age time.Duration) hostReading {
 	out := hostReading{words: "not read"}
 	if h.hosts == nil {
-		if !h.deploys.PairedOn() {
+		if !h.Deploys.PairedOn() {
 			return out
 		}
-		if by, err := h.deploys.Containers(ctx, id); err == nil {
+		if by, err := h.Deploys.Containers(ctx, id); err == nil {
 			return hostReading{known: true, by: by}
 		}
 		return out
@@ -374,12 +374,12 @@ func runningSayings(containers []engine.ContainerInfo, stopped bool) []saying {
 // changedStacks is the stacks whose last check found them changed outside Brine.
 func (h *Handler) changedStacks(stacks []*store.Stack) (out []string) {
 	for _, st := range stacks {
-		host, ok := h.deploys.Host(st)
+		host, ok := h.Deploys.Host(st)
 		if !ok {
 			continue
 		}
-		read, err := h.deploys.Facts(st, host)
-		if v, seen := h.deploys.LastDrift(st.Name, read.DriftKey); err == nil && seen && v.Running == "changed" {
+		read, err := h.Deploys.Facts(st, host)
+		if v, seen := h.Deploys.LastDrift(st.Name, read.DriftKey); err == nil && seen && v.Running == "changed" {
 			out = append(out, st.Name)
 		}
 	}
@@ -407,17 +407,17 @@ func verdict(said []saying) (level, words string, more int) {
 // deployFacts is the stack's last deploy, and what its records and last check
 // have to say. Records that cannot be read say the state is not known.
 func (h *Handler) deployFacts(st *store.Stack, hostName string, said []saying) (last *lastDeploy, recorded bool, running string, out []saying) {
-	host, hosted := h.deploys.Host(st)
+	host, hosted := h.Deploys.Host(st)
 	if !hosted {
 		return nil, false, "", said
 	}
-	read, err := h.deploys.Facts(st, host)
+	read, err := h.Deploys.Facts(st, host)
 	if err != nil {
 		return nil, false, "", append(said, saying{levelUnknown, "history not read"})
 	}
 	if r := read.Newest; r != nil {
 		now := time.Now()
-		if item, ok := deployAttention(stackDeploy{Stack: st.Name, HostName: hostName, Record: r}, now, h.deploys.PendingAfter()); ok {
+		if item, ok := deployAttention(stackDeploy{Stack: st.Name, HostName: hostName, Record: r}, now, h.Deploys.PendingAfter()); ok {
 			level := map[string]string{attentionErr: levelWrong, attentionUnknown: levelUnknown}[item.Sev]
 			said = append(said, saying{cmp.Or(level, levelWaiting), strings.ToLower(item.Kind[:1]) + item.Kind[1:]})
 		} else if !r.Fenced && (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) {
@@ -425,7 +425,7 @@ func (h *Handler) deployFacts(st *store.Stack, hostName string, said []saying) (
 			said = append(said, saying{levelWaiting, running + " running"})
 		}
 	}
-	if v, ok := h.deploys.LastDrift(st.Name, read.DriftKey); ok && v.Running == "changed" {
+	if v, ok := h.Deploys.LastDrift(st.Name, read.DriftKey); ok && v.Running == "changed" {
 		said = append(said, saying{levelWrong, "changed outside Brine"})
 	}
 	if r := read.Deploy; r != nil {

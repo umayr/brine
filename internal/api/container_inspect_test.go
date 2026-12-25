@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/httpx"
 )
 
 func TestContainerInspectionDistinguishesAbsenceFromEngineFailure(t *testing.T) {
@@ -46,7 +46,7 @@ func TestContainerInspectionDistinguishesAbsenceFromEngineFailure(t *testing.T) 
 			}
 			defer eng.Close()
 			router := chi.NewRouter()
-			Mount(router, agent.NewLocalAgent(eng, nil), nil, nil, nil, httpx.Timeouts{}, 0)
+			mount(t, router, Deps{Agent: agent.NewLocalAgent(eng, nil)})
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/containers/synthetic", nil))
 			if w.Code != tc.wantStatus {

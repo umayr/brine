@@ -149,7 +149,7 @@ func TestExistingLocalStackDeploysAndGoesDownWithoutHistory(t *testing.T) {
 		t.Fatalf("plan: %s", body)
 	}
 	for _, action := range []hostdeploy.Action{hostdeploy.ActionUp, hostdeploy.ActionDown} {
-		out, err := r.handler.deploys.Run(context.Background(), "web", "token", action, "", nil)
+		out, err := r.handler.Deploys.Run(context.Background(), "web", "token", action, "", nil)
 		if err != nil || out.Record == nil || out.Record.TakeOver || out.Record.NotDeployedByBrine {
 			t.Fatalf("%s: %+v %v", action, out.Record, err)
 		}
@@ -159,7 +159,7 @@ func TestExistingLocalStackDeploysAndGoesDownWithoutHistory(t *testing.T) {
 	}
 	// The broker and secret labels are still refused on a local stack.
 	r.host.Existing = []*agentapi.Container{{Stack: "web", Labels: map[string]string{"dill.broker-handle": "x"}}}
-	if _, err := r.handler.deploys.Run(context.Background(), "web", "token", hostdeploy.ActionUp, "", nil); !errors.Is(err, hostdeploy.ErrTakeOverLabel) {
+	if _, err := r.handler.Deploys.Run(context.Background(), "web", "token", hostdeploy.ActionUp, "", nil); !errors.Is(err, hostdeploy.ErrTakeOverLabel) {
 		t.Fatalf("broker label: %v", err)
 	}
 }
@@ -267,8 +267,8 @@ func TestLocalStackDeleteNamesTheDataFolderThatStays(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.handler.recipes = recipes
-	r.handler.SetLocalStackData("/srv/brine/local-agent/stacks")
+	r.handler.Recipes = recipes
+	r.handler.LocalData = "/srv/brine/local-agent/stacks"
 	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
 	if !strings.Contains(body, `The folder /srv/brine/local-agent/stacks/web, with its bound files and the data its containers wrote, stays on Brine's own host.`) {
 		i := strings.Index(body, "Delete stack")

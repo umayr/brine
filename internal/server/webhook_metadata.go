@@ -14,7 +14,7 @@ func (s *Server) configureWebhookMetadata(ctx context.Context, svc *webhooks.Ser
 		if ctx.Err() != nil {
 			return webhooks.MetadataObservation{}, ctx.Err()
 		}
-		st, exists, e := s.store.ObserveMetadata(name)
+		st, exists, e := s.Stacks.ObserveMetadata(name)
 		if e != nil {
 			return webhooks.MetadataObservation{}, webhooks.ErrInvalid
 		}
@@ -28,7 +28,7 @@ func (s *Server) configureWebhookMetadata(ctx context.Context, svc *webhooks.Ser
 	if e := svc.ReconcileMetadata(ctx); e != nil {
 		return e
 	}
-	s.store.SetMetadataObserver(func(change store.MetadataChange) (store.MetadataCommit, error) {
+	s.Stacks.SetMetadataObserver(func(change store.MetadataChange) (store.MetadataCommit, error) {
 		st := change.After
 		if st == nil {
 			st = change.Before

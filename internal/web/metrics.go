@@ -32,8 +32,6 @@ import (
 
 // metricsData is what the page keeps between scrapes.
 type metricsData struct {
-	records *hostdeploy.Store // nil while metrics are off
-
 	mu    sync.Mutex // one scrape at a time
 	cache map[string]cachedSummary
 
@@ -51,15 +49,9 @@ type localLook struct {
 // localHostLabel is the host label of Brine's own machine.
 const localHostLabel = hostdeploy.LocalHost
 
-// EnableMetrics is startup-only: serves the Prometheus page from records.
-func (h *Handler) EnableMetrics(records *hostdeploy.Store) { h.metrics.records = records }
-
 // WatchLocalContainers reads this machine's containers now and then every
 // interval until ctx ends, so that a scrape never has to.
 func (h *Handler) WatchLocalContainers(ctx context.Context, every time.Duration) {
-	if h.agent == nil || h.agent.Engine() == nil {
-		return
-	}
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
@@ -74,7 +66,7 @@ func (h *Handler) WatchLocalContainers(ctx context.Context, every time.Duration)
 func (h *Handler) lookLocal(ctx context.Context) {
 	read, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	rows, err := h.agent.Engine().ListContainers(read)
+	rows, err := h.Agent.Engine().ListContainers(read)
 	if ctx.Err() != nil {
 		return
 	}
@@ -117,7 +109,7 @@ type cachedSummary struct {
 
 // summarize is the stack's summary, read again only when its records changed.
 func (h *Handler) summarize(st *store.Stack, host string) (stackSummary, error) {
-	stamp, err := h.metrics.records.Stamp(st.Name)
+	stamp, err := h.Deploys.Requests.Store.Stamp(st.Name)
 	if errors.Is(err, fs.ErrNotExist) {
 		delete(h.metrics.cache, st.Name)
 		return stackSummary{}, nil
@@ -128,15 +120,15 @@ func (h *Handler) summarize(st *store.Stack, host string) (stackSummary, error) 
 	if c, ok := h.metrics.cache[st.Name]; ok && c.host == host && c.born.Equal(st.CreatedAt) && c.stamp.Equal(stamp) {
 		return c.summary, nil
 	}
-	recs, err := h.metrics.records.ListSince(st.Name, st.CreatedAt)
+	recs, err := h.Deploys.Requests.Store.ListSince(st.Name, st.CreatedAt)
 	if err != nil {
 		return stackSummary{}, err
 	}
-	noted, err := h.metrics.records.Noted(st.Name)
+	noted, err := h.Deploys.Requests.Store.Noted(st.Name)
 	if err != nil {
 		return stackSummary{}, err
 	}
-	s := summarizeRecords(recs, noted, host, st.CreatedAt, h.deploys.PendingAfter())
+	s := summarizeRecords(recs, noted, host, st.CreatedAt, h.Deploys.PendingAfter())
 	delete(h.metrics.cache, st.Name)
 	// A folder changed this recently may change again within the same tick of
 	// the file system's clock, so it is read again next time.
@@ -338,7 +330,7 @@ func hostLabels(paired []hosts.Host) map[string]string {
 // ServeMetrics answers a scrape. It is 404 while metrics are off; who may ask
 // is decided by the authentication middleware.
 func (h *Handler) ServeMetrics(w http.ResponseWriter, r *http.Request, version string) {
-	if h.metrics.records == nil {
+	if !h.Metrics {
 		http.NotFound(w, r)
 		return
 	}
@@ -392,7 +384,7 @@ func (h *Handler) collectMetrics(version string, now time.Time) []byte {
 		}
 	}
 
-	stacks, err := h.store.List()
+	stacks, err := h.Stacks.List()
 	e.flag("brine_stacks_readable", err == nil)
 	if err != nil {
 		return e.bytes()
@@ -428,7 +420,7 @@ func (h *Handler) stackMetrics(e exposition, st *store.Stack, hostID, host strin
 	s, err := h.summarize(st, hostID)
 	e.flag("brine_stack_records_readable", err == nil, labels...)
 
-	pendingAfter := h.deploys.PendingAfter()
+	pendingAfter := h.Deploys.PendingAfter()
 	// A request still within its time is the update at work, not one interrupted.
 	if rows, ok := containers[hostID]; ok && (s.newestOpen.IsZero() || now.Sub(s.newestOpen) > pendingAfter) {
 		e.flag("brine_stack_update_interrupted", slices.ContainsFunc(rows, func(c engine.ContainerInfo) bool {
@@ -447,7 +439,7 @@ func (h *Handler) stackMetrics(e exposition, st *store.Stack, hostID, host strin
 	e.add("brine_stack_data_unknown_services", int64(s.dataUnknown), labels...)
 	e.add("brine_stack_snapshot_removals_unfinished", int64(s.removalsFailed), with("result", "failed")...)
 	e.add("brine_stack_snapshot_removals_unfinished", int64(s.removalsUnknown), with("result", "unknown")...)
-	if v, ok := h.deploys.LastDrift(st.Name, s.driftKey); ok {
+	if v, ok := h.Deploys.LastDrift(st.Name, s.driftKey); ok {
 		e.add("brine_stack_drift_info", 1, with("state", v.Running)...)
 		e.add("brine_stack_drift_check_timestamp_seconds", v.At.Unix(), labels...)
 	}
@@ -462,7 +454,7 @@ func (h *Handler) stackMetrics(e exposition, st *store.Stack, hostID, host strin
 
 // updateMetrics has no series for what was not checked.
 func (h *Handler) updateMetrics(e exposition, st *store.Stack, labels ...string) {
-	r, ok := h.deploys.CheckedUpdates(st)
+	r, ok := h.Deploys.CheckedUpdates(st)
 	if !ok {
 		return
 	}

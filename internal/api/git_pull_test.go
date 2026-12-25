@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
 )
@@ -41,7 +42,7 @@ func TestGitPullFailurePreservesLastCommit(t *testing.T) {
 	route.URLParams.Add("name", "test")
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, route))
 	w := httptest.NewRecorder()
-	(&stackHandler{store: st, git: git.New(), deployTimeout: time.Second}).gitPull(w, req)
+	(&stackHandler{whole(t, Deps{Stacks: st, Git: git.New(), DeployTimeout: time.Second})}).gitPull(w, req)
 	if w.Code != http.StatusBadGateway {
 		t.Fatalf("status %d: %s", w.Code, w.Body.String())
 	}

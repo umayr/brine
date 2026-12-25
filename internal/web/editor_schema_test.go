@@ -31,7 +31,7 @@ echo '{"classes":{}}'
 	}
 	runner := dill.New()
 	runner.InProcess = &host.ValidateOptions{PklPath: bin, PklCacheDir: dir}
-	h := &Handler{agent: agent.NewLocalAgent(nil, runner)}
+	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(nil, runner)})
 	get := func(version string) (int, string) {
 		w := httptest.NewRecorder()
 		h.editorSchema(w, httptest.NewRequest("GET", "/web/editor/schema?version="+version, nil))

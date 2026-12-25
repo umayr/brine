@@ -9,11 +9,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -32,7 +30,7 @@ func auditServer(t *testing.T) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return New(cfg, agent.NewLocalAgent(nil, dill.New()), st, nil, nil, authn)
+	return newServer(t, Deps{Config: cfg, Stacks: st, Auth: authn})
 }
 
 // literalRoutes are audited by literal path because they are served before chi routing.
@@ -45,7 +43,7 @@ func literalRoute(key string) bool {
 func TestEveryMutatingRouteIsAudited(t *testing.T) {
 	s := auditServer(t)
 	seen := map[string]bool{}
-	err := chi.Walk(s.mux.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+	err := chi.Walk(s.mux, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		switch method {
 		case http.MethodGet:
 			if !strings.HasPrefix(route, "/api/agent/") {

@@ -68,19 +68,20 @@ func newHostConsoleRig(t *testing.T, access agentapi.Access, allow bool, feature
 	t.Helper()
 	rig := newHostsRig(t, true)
 	h := rig.handler
-	h.agent = agent.NewLocalAgent(hosttest.NewEngine("local-engine", running("local-web")), nil)
+	h.Agent = hosttest.Local(t, agent.NewLocalAgent(hosttest.NewEngine("local-engine", running("local-web")), nil), h.Stacks, t.TempDir())
 	router := chi.NewRouter()
-	router.Use(h.auth.Middleware)
-	router.Post("/login", h.auth.HandleLogin)
-	router.Get("/test/csrf", func(w http.ResponseWriter, r *http.Request) { w.Header().Set("X-Test-CSRF", h.auth.CSRFFor(r)) })
+	router.Use(h.Auth.Middleware)
+	router.Post("/login", h.Auth.HandleLogin)
+	router.Get("/test/csrf", func(w http.ResponseWriter, r *http.Request) { w.Header().Set("X-Test-CSRF", h.Auth.CSRFFor(r)) })
 	s := httptest.NewUnstartedServer(router)
 	origin := "http://" + s.Listener.Addr().String()
 	// Without the switch for Brine's own machine: a host needs only its own.
-	h.EnableConsole(false, false)
+	h.localConsole = newLocalConsole(Console{Local: false, Secure: false}, h.Agent.Engine())
 	if h.localConsole == nil {
 		t.Fatal("consoles are off")
 	}
-	Mount(router, h, httpx.Timeouts{Default: 5 * time.Second})
+	h.Timeouts = httpx.Timeouts{Default: 5 * time.Second}
+	h.Mount(router)
 	s.Start()
 	t.Cleanup(s.Close)
 	t.Cleanup(h.CloseLocalConsole)

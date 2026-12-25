@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/umayr/brine/internal/httpx"
+
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -37,7 +37,7 @@ func TestRecipeListDiagnostic(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			router := chi.NewRouter()
-			Mount(router, nil, nil, recipeListStore{err: tc.err}, nil, httpx.Timeouts{}, 0)
+			mount(t, router, Deps{Recipes: recipeListStore{err: tc.err}})
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/recipes", nil))
 			if w.Code != tc.status || w.Header().Get("Content-Type") != "application/json" {

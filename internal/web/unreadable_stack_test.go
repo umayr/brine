@@ -18,7 +18,7 @@ func TestUnreadableStackIsListed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.handler.store = st
+	useStacks(t, r.handler, st)
 	if err := os.Mkdir(filepath.Join(root, "stacks", "half"), 0o700); err != nil {
 		t.Fatal(err)
 	}

@@ -104,7 +104,7 @@ func changesOf(rec *hostdeploy.Record, records []*hostdeploy.Record) []string {
 func (h *Handler) namedImages(list []engine.ContainerInfo) []engine.ContainerInfo {
 	out := list
 	for i, c := range list {
-		if c.Stack == "" || h.hostDeploy == nil || !deploys.BareImage(c.Image) {
+		if c.Stack == "" || !deploys.BareImage(c.Image) {
 			continue
 		}
 		// Records that cannot be read leave the ID, which is true.
@@ -120,15 +120,15 @@ func (h *Handler) namedImages(list []engine.ContainerInfo) []engine.ContainerInf
 
 // refsOf is deploys.ImageRefs of a stack, read again only when its records changed.
 func (h *Handler) refsOf(stack string) map[[2]string]string {
-	st, err := h.store.Get(stack)
+	st, err := h.Stacks.Get(stack)
 	if err != nil {
 		return nil
 	}
-	host, ok := h.deploys.Host(st)
+	host, ok := h.Deploys.Host(st)
 	if !ok {
 		return nil
 	}
-	read, _ := h.deploys.Facts(st, host)
+	read, _ := h.Deploys.Facts(st, host)
 	return read.Refs
 }
 

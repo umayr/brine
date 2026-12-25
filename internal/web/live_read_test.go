@@ -21,7 +21,7 @@ func TestASlowHostHoldsNoPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rig.handler.store = stacks
+	useStacks(t, rig.handler, stacks)
 	if _, err := stacks.Create("shop", "x"); err != nil {
 		t.Fatal(err)
 	}

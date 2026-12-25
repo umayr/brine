@@ -79,7 +79,7 @@ func (h *Handler) bringSeveralRead(w http.ResponseWriter, r *http.Request) (apps
 		case seen[name]:
 			problem = "Another app here has this name."
 		default:
-			if _, err := h.store.Get(name); err == nil {
+			if _, err := h.Stacks.Get(name); err == nil {
 				problem = "A stack named " + name + " exists."
 			}
 		}
@@ -90,7 +90,7 @@ func (h *Handler) bringSeveralRead(w http.ResponseWriter, r *http.Request) (apps
 			ask[i].Name = "app"
 		}
 	}
-	read, err := dill.SeveralFromHost(r.Context(), h.bringAgents(), on, ask)
+	read, err := dill.SeveralFromHost(r.Context(), h.Deploys.Requests.Dir, on, ask)
 	if err != nil {
 		return nil, nil, nil, err.Error()
 	}

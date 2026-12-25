@@ -69,7 +69,7 @@ func TestMetricsAreOffUnlessEnabled(t *testing.T) {
 	if rec.Code != 404 {
 		t.Fatalf("off: %d", rec.Code)
 	}
-	r.handler.EnableMetrics(r.svc.Store)
+	r.handler.Metrics = true
 	rec = httptest.NewRecorder()
 	r.handler.ServeMetrics(rec, httptest.NewRequest("GET", "/metrics", nil), "v1.2.0")
 	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/plain; version=0.0.4") {
@@ -79,7 +79,7 @@ func TestMetricsAreOffUnlessEnabled(t *testing.T) {
 
 func TestMetricsReportADeployAndItsDriftAsLastChecked(t *testing.T) {
 	r := deployedRig(t)
-	r.handler.EnableMetrics(r.svc.Store)
+	r.handler.Metrics = true
 	body := r.scrape()
 	hasSamples(t, body,
 		`brine_build_info{version="v1.2.0"} 1`,
@@ -115,7 +115,7 @@ func TestMetricsReportADeployAndItsDriftAsLastChecked(t *testing.T) {
 func TestMetricsReportWaitingRequestsAndSaves(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
-	r.handler.EnableMetrics(r.svc.Store)
+	r.handler.Metrics = true
 	time.Sleep(time.Millisecond)
 
 	r.record(t, "a", 0, "h1", "up", "succeeded", map[string]string{"db": "done", "cache": "done"})
@@ -160,7 +160,7 @@ func TestMetricsReportWaitingRequestsAndSaves(t *testing.T) {
 func TestMetricsCountUnfinishedRemovals(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
-	r.handler.EnableMetrics(r.svc.Store)
+	r.handler.Metrics = true
 	expect := func(failed, unknown int) {
 		t.Helper()
 		body := r.scrape()
@@ -196,7 +196,7 @@ func TestMetricsOmitWhatCannotBeRead(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	dir := t.TempDir()
-	r.handler.EnableMetrics(hostdeploy.NewStore(dir))
+	r.handler.Metrics, r.svc.Store = true, hostdeploy.NewStore(dir)
 	if err := os.MkdirAll(filepath.Join(dir, "web"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestMetricsOmitWhatCannotBeRead(t *testing.T) {
 
 func TestMetricsInterruptedUpdateOnEitherMachine(t *testing.T) {
 	r := newDeployRig(t)
-	r.handler.EnableMetrics(r.svc.Store)
+	r.handler.Metrics = true
 	r.local.Add(engine.ContainerInfo{ID: "1", Name: "web-app-brine-old", Stack: "web"})
 	lacks(t, r.scrape(), "brine_stack_update_interrupted{")
 	r.handler.lookLocal(context.Background())
@@ -224,7 +224,7 @@ func TestMetricsInterruptedUpdateOnEitherMachine(t *testing.T) {
 
 func TestMetricsHostsAreNamedOnceAndGoWithTheirStacks(t *testing.T) {
 	r := newDeployRig(t)
-	r.handler.EnableMetrics(r.svc.Store)
+	r.handler.Metrics = true
 	describe := func(v string) *agentapi.DescribeResponse { return &agentapi.DescribeResponse{AgentVersion: v} }
 	now := time.Now()
 	r.dir.Listed = []hosts.Host{

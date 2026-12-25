@@ -81,7 +81,7 @@ func TestHostHistoryChartsRecordedStepsAndGaps(t *testing.T) {
 		t.Error("Settings does not say history is off")
 	}
 	history := &fakeHistory{status: metricshistory.Status{Recording: true, Path: "/synthetic/metrics-history.db", Size: 4096}}
-	rig.handler.SetMetricsHistory(history)
+	rig.handler.History = history
 	for r, want := range map[string]struct {
 		step   time.Duration
 		points int
@@ -168,7 +168,7 @@ func TestThisMachineIsAHost(t *testing.T) {
 	}
 	enableDeploys(t, rig.handler, hosttest.Requests(asLocal{rig.lab.Manager(), pairedID(t, rig.lab.Manager(), "own")}, hostdeploy.NewStore(t.TempDir())), true)
 	history := &fakeHistory{status: metricshistory.Status{Recording: true}}
-	rig.handler.SetMetricsHistory(history)
+	rig.handler.History = history
 
 	list := rig.do("GET", "/hosts", hostsBearer(), nil)
 	body := list.Body.String()
@@ -209,7 +209,7 @@ func TestThisMachineIsAHost(t *testing.T) {
 
 	// With pairing on too, local is still not a pairing: it cannot be revoked,
 	// and a paired host is unaffected.
-	rig.handler.EnableHosts(rig.lab.Manager(), rig.lab.Manager())
+	rig.handler.hosts = rig.handler.newHostsAccess(rig.lab.Manager(), rig.lab.Manager())
 	body = rig.do("GET", "/hosts", hostsBearer(), nil).Body.String()
 	if strings.Index(body, "<bdi>this host<") > strings.Index(body, "<bdi>own<") || !strings.Contains(body, "<bdi>own<") || !strings.Contains(body, "<bdi>this host<") {
 		t.Error("Brine's own host is not listed first")

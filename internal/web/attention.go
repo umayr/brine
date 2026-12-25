@@ -791,48 +791,44 @@ type attentionSnapshot struct {
 func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSnapshot {
 	snap := attentionSnapshot{}
 	in := attentionInput{Now: time.Now().UTC(), PendingAfter: 15 * time.Minute}
-	in.PendingAfter = h.deploys.PendingAfter()
+	in.PendingAfter = h.Deploys.PendingAfter()
 	in.Drafts = h.draftAttention(r, in.Now)
 	var err error
-	if h.store != nil {
-		snap.Stacks, err = h.store.List()
-		if err == nil {
-			in.Unreadable, err = h.store.Unreadable()
-		}
-		in.StacksUnavailable = err != nil
-		in.Waiting = h.waitingPlans(snap.Stacks, in.Now)
-		for _, st := range snap.Stacks {
-			if item, ok := h.moveAttention(st, in.Now); ok {
-				in.Moves = append(in.Moves, item)
-			}
+	snap.Stacks, err = h.Stacks.List()
+	if err == nil {
+		in.Unreadable, err = h.Stacks.Unreadable()
+	}
+	in.StacksUnavailable = err != nil
+	in.Waiting = h.waitingPlans(snap.Stacks, in.Now)
+	for _, st := range snap.Stacks {
+		if item, ok := h.moveAttention(st, in.Now); ok {
+			in.Moves = append(in.Moves, item)
 		}
 	}
-	if h.agent != nil {
-		live := liveOf(r.Context())
-		if live != nil {
-			// One that has not answered yet is not one that failed.
-			snap.Containers, err = live.containers, live.containersErr
-		} else {
-			snap.Containers, err = h.agent.Engine().ListContainers(r.Context())
+	live := liveOf(r.Context())
+	if live != nil {
+		// One that has not answered yet is not one that failed.
+		snap.Containers, err = live.containers, live.containersErr
+	} else {
+		snap.Containers, err = h.Agent.Engine().ListContainers(r.Context())
+	}
+	in.ContainersUnavailable = err != nil && (live == nil || !live.reading)
+	// A restart count costs one inspect per container, so read it only for the
+	// containers that are restarting right now (the cache cap bounds the rest).
+	var looping []int
+	for i, c := range snap.Containers {
+		if classifyContainer(c).Class == "restarting" {
+			looping = append(looping, i)
 		}
-		in.ContainersUnavailable = err != nil && (live == nil || !live.reading)
-		// A restart count costs one inspect per container, so read it only for the
-		// containers that are restarting right now (the cache cap bounds the rest).
-		var looping []int
-		for i, c := range snap.Containers {
-			if classifyContainer(c).Class == "restarting" {
-				looping = append(looping, i)
-			}
+	}
+	if len(looping) > 0 {
+		subset := make([]engine.ContainerInfo, len(looping))
+		for j, i := range looping {
+			subset[j] = snap.Containers[i]
 		}
-		if len(looping) > 0 {
-			subset := make([]engine.ContainerInfo, len(looping))
-			for j, i := range looping {
-				subset[j] = snap.Containers[i]
-			}
-			engine.AttachRestartCounts(r.Context(), h.agent.Engine(), subset)
-			for j, i := range looping {
-				snap.Containers[i].RestartCount = subset[j].RestartCount
-			}
+		engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), subset)
+		for j, i := range looping {
+			snap.Containers[i].RestartCount = subset[j].RestartCount
 		}
 	}
 	if in.StacksUnavailable {
@@ -844,7 +840,7 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 	in.Stacks, in.Containers = snap.Stacks, snap.Containers
 	in.Stopped, in.AutoFailed = map[string]bool{}, map[string]autoStatus{}
 	for _, s := range in.Stacks {
-		if h.deploys.StoppedByBrine(s) {
+		if h.Deploys.StoppedByBrine(s) {
 			in.Stopped[s.Name] = true
 		}
 		if st := h.autoStatusOf(s); st != nil && (st.State == "failed" || st.State == "unknown") && (s.Git == nil || s.Git.SyncError == "") {
@@ -870,57 +866,57 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 
 	for _, s := range in.Stacks {
 		if s.Host == "" {
-			in.Containers = h.deploys.MarkWaiting(s, in.Containers)
+			in.Containers = h.Deploys.MarkWaiting(s, in.Containers)
 		} else if on, ok := in.HostContainers[s.Host]; ok {
-			on.Rows = h.deploys.MarkWaiting(s, on.Rows)
+			on.Rows = h.Deploys.MarkWaiting(s, on.Rows)
 			in.HostContainers[s.Host] = on
 		}
 	}
 
-	if h.auth != nil && auth.CookieAuthenticated(r) {
-		if _, release, ok := h.auth.SessionContext(r); ok {
+	if auth.CookieAuthenticated(r) {
+		if _, release, ok := h.Auth.SessionContext(r); ok {
 			defer release()
-			if h.hostDeploy != nil && !in.StacksUnavailable {
+			if !in.StacksUnavailable {
 				in.Deploys, in.DeploysUnavailable = h.readDeploys(snap.Stacks)
 				in.Changed = h.changedStacks(snap.Stacks)
 				noted, unreadable := h.readNoted(snap.Stacks)
 				in.Noted, in.DeploysUnavailable = noted, in.DeploysUnavailable || unreadable
 			}
-			if h.webhooks != nil && auth.IsAccount(r) {
-				in.Triggers, err = h.webhooks.Triggers(r.Context())
+			if h.Webhooks != nil && auth.IsAccount(r) {
+				in.Triggers, err = h.Webhooks.Triggers(r.Context())
 				in.TriggersUnavailable = err != nil
 				in.StackBackupsUnavailable = err != nil && !in.StacksUnavailable
 				if err == nil {
 					in.StackBackups, in.StackBackupsUnavailable = h.readStackBackups(r.Context(), snap.Stacks, in.Triggers)
 				}
-				in.Automation = h.webhooks.Health()
-				in.Alerts, err = h.webhooks.AlertDestinations(r.Context())
+				in.Automation = h.Webhooks.Health()
+				in.Alerts, err = h.Webhooks.AlertDestinations(r.Context())
 				in.AlertsUnavailable = err != nil
-				in.AlertsLost = h.webhooks.AlertsLost()
+				in.AlertsLost = h.Webhooks.AlertsLost()
 				in.Observing = true
 			}
 		}
 	}
-	if h.backup != nil {
-		in.BackupInterval = h.backup.Settings().Interval
-		in.Backups, err = h.backup.History()
+	if h.Backup != nil {
+		in.BackupInterval = h.Backup.Settings().Interval
+		in.Backups, err = h.Backup.History()
 		in.BackupsUnavailable = err != nil
 		if err != nil {
 			in.Backups = nil
 		}
 	}
-	if h.auth != nil && auth.IsOwner(r) {
-		in.PeopleFree, in.PeopleLow = h.auth.ListRoom()
+	if auth.IsOwner(r) {
+		in.PeopleFree, in.PeopleLow = h.Auth.ListRoom()
 	}
-	if h.audit != nil && auth.IsAccount(r) {
-		st := h.audit.Status()
+	if auth.IsAccount(r) {
+		st := h.Audit.Status()
 		in.Audit = &st
 	}
-	if h.webhooks != nil {
-		endpoints, err := h.webhooks.Endpoints(r.Context())
+	if h.Webhooks != nil {
+		endpoints, err := h.Webhooks.Endpoints(r.Context())
 		var deliveries []webhooks.Delivery
 		if err == nil {
-			deliveries, err = h.webhooks.Deliveries(r.Context(), "")
+			deliveries, err = h.Webhooks.Deliveries(r.Context(), "")
 		}
 		if err != nil {
 			in.HooksUnavailable = true
@@ -1072,11 +1068,11 @@ func stackBackupAttention(in attentionInput) []attentionItem {
 func (h *Handler) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 	var out []stackDeploy
 	for _, st := range stacks {
-		host, hosted := h.deploys.Host(st)
+		host, hosted := h.Deploys.Host(st)
 		if !hosted {
 			continue
 		}
-		recs, err := h.hostDeploy.Store.ListSince(st.Name, st.CreatedAt)
+		recs, err := h.Deploys.Requests.Store.ListSince(st.Name, st.CreatedAt)
 		if err != nil {
 			return nil, true
 		}
@@ -1095,11 +1091,11 @@ func (h *Handler) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 func (h *Handler) readNoted(stacks []*store.Stack) ([]stackNoted, bool) {
 	var out []stackNoted
 	for _, st := range stacks {
-		host, hosted := h.deploys.Host(st)
+		host, hosted := h.Deploys.Host(st)
 		if !hosted {
 			continue
 		}
-		noted, err := h.hostDeploy.Store.Noted(st.Name)
+		noted, err := h.Deploys.Requests.Store.Noted(st.Name)
 		if err != nil {
 			return nil, true
 		}

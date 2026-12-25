@@ -15,10 +15,6 @@ import (
 	"github.com/umayr/brine/internal/metricshistory"
 )
 
-// SetMetricsHistory is startup-only: the host pages chart what it recorded.
-// Without it they say history is off.
-func (h *Handler) SetMetricsHistory(history metricshistory.History) { h.metricsHistory = history }
-
 // historyRanges are the ranges a host page charts, each with its step.
 var historyRanges = map[string]struct{ span, step time.Duration }{
 	"1h":  {time.Hour, time.Minute},
@@ -34,10 +30,10 @@ type historyView struct {
 }
 
 func (h *Handler) historyView() historyView {
-	if h.metricsHistory == nil {
+	if h.History == nil {
 		return historyView{}
 	}
-	st := h.metricsHistory.Status()
+	st := h.History.Status()
 	return historyView{On: true, Recording: st.Recording, Reason: st.Reason}
 }
 
@@ -48,7 +44,7 @@ func (h *Handler) hostMetricsHistory(w http.ResponseWriter, r *http.Request) {
 	if !h.hostPageAllowed(w, r, id) {
 		return
 	}
-	if h.metricsHistory == nil {
+	if h.History == nil {
 		http.Error(w, "Metrics history is off", http.StatusNotFound)
 		return
 	}
@@ -63,9 +59,9 @@ func (h *Handler) hostMetricsHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	to := time.Now().Truncate(span.step).Add(span.step)
 	from := to.Add(-span.span)
-	status := h.metricsHistory.Status()
+	status := h.History.Status()
 	body := map[string]any{"from": from.UTC(), "to": to.UTC(), "step_ms": span.step.Milliseconds(), "recording": status.Recording, "reason": status.Reason}
-	points, err := h.metricsHistory.Read(r.Context(), id, from, to, span.step)
+	points, err := h.History.Read(r.Context(), id, from, to, span.step)
 	if err != nil {
 		body["error"] = "The metrics history cannot be read."
 		points = []metricshistory.Point{}
@@ -89,7 +85,7 @@ type localHostCache struct {
 
 // localHost is Brine's own machine as a host, when its agent runs.
 func (h *Handler) localHost(ctx context.Context) (hosts.Host, bool) {
-	if !h.deploys.LocalOn() {
+	if !h.Deploys.LocalOn() {
 		return hosts.Host{}, false
 	}
 	h.localCache.mu.Lock()
@@ -101,7 +97,7 @@ func (h *Handler) localHost(ctx context.Context) (hosts.Host, bool) {
 	// down does not make every refresh wait for the timeout under the lock.
 	host := hosts.Host{ID: hostdeploy.LocalHost, Name: thisHost}
 	h.localCache.host, h.localCache.at = host, time.Now()
-	client, err := h.deploys.Client(hostdeploy.LocalHost)
+	client, err := h.Deploys.Client(hostdeploy.LocalHost)
 	if err != nil {
 		return host, true
 	}
@@ -156,10 +152,10 @@ func (d withLocalHost) Get(id string) (hosts.Host, bool) {
 
 func (d withLocalHost) Client(id string) (agentapi.HostServiceClient, error) {
 	if id == hostdeploy.LocalHost {
-		if !d.h.deploys.LocalOn() {
+		if !d.h.Deploys.LocalOn() {
 			return nil, hosts.ErrNotFound
 		}
-		return d.h.deploys.Client(id)
+		return d.h.Deploys.Client(id)
 	}
 	if d.paired == nil {
 		return nil, hosts.ErrNotFound
@@ -172,7 +168,7 @@ func (d withLocalHost) Client(id string) (agentapi.HostServiceClient, error) {
 func (h *Handler) hostPageAllowed(w http.ResponseWriter, r *http.Request, id string) bool {
 	if id == hostdeploy.LocalHost {
 		w.Header().Set("Cache-Control", "no-store")
-		if !h.deploys.LocalOn() {
+		if !h.Deploys.LocalOn() {
 			http.NotFound(w, r)
 			return false
 		}

@@ -67,9 +67,9 @@ func automatedDeploysRefuse(t *testing.T, target string) {
 		return []*agentapi.PlannedChange{hosttest.PullChange(webImage, "web")}
 	}
 	ctx := context.Background()
-	_, up := r.handler.deploys.Run(ctx, "web", "api: k", hostdeploy.ActionUp, "", nil)
-	_, job := r.handler.deploys.Job(ctx, "web", "api: k", "migrate", false)
-	_, update := r.handler.deploys.UpdatePull(ctx, "web", "api: k", nil, false, false)
+	_, up := r.handler.Deploys.Run(ctx, "web", "api: k", hostdeploy.ActionUp, "", nil)
+	_, job := r.handler.Deploys.Job(ctx, "web", "api: k", "migrate", false)
+	_, update := r.handler.Deploys.UpdatePull(ctx, "web", "api: k", nil, false, false)
 	for _, err := range []error{up, job, update} {
 		var takeOver *hostdeploy.TakeOverError
 		if !errors.As(err, &takeOver) || strings.Join(takeOver.Volumes, ",") != "web_data" {
@@ -108,7 +108,7 @@ func TestUpdateWithPlatformRefusesAnImageThatNeedsALogin(t *testing.T) {
 				}
 			}
 			var refused *deploys.PlatformLoginError
-			if _, err := r.handler.deploys.UpdatePull(context.Background(), "web", "api: k", nil, false, false); target == "local" && !errors.As(err, &refused) {
+			if _, err := r.handler.Deploys.UpdatePull(context.Background(), "web", "api: k", nil, false, false); target == "local" && !errors.As(err, &refused) {
 				t.Fatalf("api: %v", err)
 			}
 			if len(r.host.Pulled) != 0 || reviewed(t, r) != 0 || r.host.Applies != 0 {
@@ -130,7 +130,7 @@ func TestUpdateWithPlatformAndNoLoginNeededStillWorks(t *testing.T) {
 				if !strings.Contains(body, "data-host-apply-button") || len(r.host.Checked) != 2 || len(r.host.Pulled) != 0 {
 					t.Fatalf("checked %v: %s", r.host.Checked, body)
 				}
-				_, err := r.handler.deploys.PlanUpdate(context.Background(), &deploys.Update{
+				_, err := r.handler.Deploys.PlanUpdate(context.Background(), &deploys.Update{
 					In:    hostdeploy.PlanInput{Host: map[string]string{"paired": "h1", "local": hostdeploy.LocalHost}[target]},
 					Pulls: hostdeploy.UpdatePulls{Images: []hostdeploy.Pull{{Ref: webImage}}, Platform: []string{"db"}, Users: map[string][]string{webImage: {"web"}}},
 				}, credentials(), nil)

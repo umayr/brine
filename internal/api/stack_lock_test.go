@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/store"
@@ -22,7 +23,7 @@ func TestStackUpdateSharesDeploymentLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	runner := dill.New()
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, runner)}
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner)})}
 	unlock := runner.LockStack("demo")
 	done := make(chan struct{})
 	go func() {

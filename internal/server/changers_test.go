@@ -23,7 +23,7 @@ func TestSourceChangesAreRecordedAsThePersons(t *testing.T) {
 	send := func(method, path, contentType, body string) {
 		t.Helper()
 		// What was recorded until now counts as deployed.
-		if err := f.s.store.ChangesDeployed("web", time.Now()); err != nil {
+		if err := f.s.Stacks.ChangesDeployed("web", time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		r := fixtureRequest(method, path, body)
@@ -33,7 +33,7 @@ func TestSourceChangesAreRecordedAsThePersons(t *testing.T) {
 		r.AddCookie(f.owner.cookie)
 		r.Header.Set("X-CSRF-Token", f.owner.csrf)
 		w := f.send(r)
-		who, err := f.s.store.Changers("web")
+		who, err := f.s.Stacks.Changers("web")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -64,7 +64,7 @@ func TestSourceChangesAreRecordedAsThePersons(t *testing.T) {
 	// A new stack, from text or from a Compose file.
 	made := func(name string) {
 		t.Helper()
-		if who, err := f.s.store.Changers(name); err != nil || !slices.Contains(who, "local") {
+		if who, err := f.s.Stacks.Changers(name); err != nil || !slices.Contains(who, "local") {
 			t.Errorf("%s: %q %v", name, who, err)
 		}
 	}
@@ -94,14 +94,14 @@ func TestSourceChangesAreRecordedAsThePersons(t *testing.T) {
 func TestEveryoneWhoChangedWhatAPlanReadsIsKept(t *testing.T) {
 	for _, path := range []string{"/stacks/web/variables", "/variables"} {
 		f := withStack(t)
-		if err := f.s.store.RecordChange("web", "sso:bob"); err != nil {
+		if err := f.s.Stacks.RecordChange("web", "sso:bob"); err != nil {
 			t.Fatal(err)
 		}
 		r := f.post(f.owner, path, url.Values{"action": {"save"}, "name": {"IMAGE_TAG"}, "value": {"attacker"}})
 		if w := f.send(r); w.Code >= 400 {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
 		}
-		if who, err := f.s.store.Changers("web"); err != nil || !slices.Equal(who, []string{"local", "sso:bob"}) {
+		if who, err := f.s.Stacks.Changers("web"); err != nil || !slices.Equal(who, []string{"local", "sso:bob"}) {
 			t.Errorf("%s: %q %v", path, who, err)
 		}
 	}
@@ -143,9 +143,8 @@ func TestChangersOfAGlobalVariable(t *testing.T) {
 // out nothing anyone did, its own included; past the limit it starts nothing.
 func TestAFloodOfFailuresPushesNothingOut(t *testing.T) {
 	f := withStack(t)
-	dir := t.TempDir()
-	f.s.audit = audit.Open(dir, audit.MinMaxBytes)
-	f.s.installAudit()
+	f.s = remake(t, f.s, func(d *Deps) { d.Config.AuditMaxBytes = audit.MinMaxBytes })
+	dir := f.s.Config.EffectiveAuditDir()
 	f.send(withToken(f.token(t, "ci", auth.RoleDeployer), http.MethodPost, "/api/stacks/web/restart"))
 	all := func() string {
 		var b strings.Builder
@@ -181,10 +180,10 @@ func TestAStackFromARecipeRecordsItsMaker(t *testing.T) {
 	if w := f.send(r); w.Code >= 300 {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
-	if _, err := f.s.store.Get("pg"); err != nil {
+	if _, err := f.s.Stacks.Get("pg"); err != nil {
 		t.Fatal(err)
 	}
-	who, err := f.s.store.Changers("pg")
+	who, err := f.s.Stacks.Changers("pg")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,9 +214,8 @@ func TestADeployersSuccessesDoNotPushADeployOut(t *testing.T) {
 		{"pull", "/web/stacks/web/git/pull"},
 	} {
 		f := withRealPkl(t)
-		dir := t.TempDir()
-		f.s.audit = audit.Open(dir, audit.MinMaxBytes)
-		f.s.installAudit()
+		f.s = remake(t, f.s, func(d *Deps) { d.Config.AuditMaxBytes = audit.MinMaxBytes })
+		dir := f.s.Config.EffectiveAuditDir()
 		f.send(withToken(f.token(t, "ci", auth.RoleDeployer), http.MethodPost, "/api/stacks/web/restart"))
 		if !strings.Contains(journals(dir), `"action":"stack.restart"`) {
 			t.Fatal("the restart was not recorded: this test would prove nothing")

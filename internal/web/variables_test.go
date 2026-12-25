@@ -8,11 +8,11 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -32,9 +32,9 @@ func TestVariablesRoutes(t *testing.T) {
 	runner := dill.New()
 	runner.Variables = v
 	ag := agent.NewLocalAgent(nil, runner)
-	h := New(ag, st, nil, nil, "docker", false, nil, 0)
+	h := newHandler(t, Deps{Agent: ag, Stacks: st, Engine: "docker"})
 	router := chi.NewRouter()
-	Mount(router, h, httpx.Timeouts{})
+	h.Mount(router)
 	post := func(path string, values url.Values) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(values.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -106,7 +106,7 @@ func TestVariablesAuthAndCSRF(t *testing.T) {
 	}
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)
-	Mount(router, &Handler{auth: authn}, httpx.Timeouts{})
+	newHandler(t, Deps{Auth: authn}).Mount(router)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/variables", nil))
 	if w.Code != http.StatusFound {

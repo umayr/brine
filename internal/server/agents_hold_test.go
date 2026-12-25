@@ -17,11 +17,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -159,18 +156,8 @@ func (rig *holdRig) stackPage() string { return rig.page("GET", "/stacks/app", n
 // restart starts another Brine on what the first one left.
 func (rig *holdRig) restart() {
 	rig.t.Helper()
-	old := rig.s
-	_ = old.webhooks.Close()
-	stacks, err := store.NewFSStore(rig.dir)
-	if err != nil {
-		rig.t.Fatal(err)
-	}
-	cfg := config.Default()
-	cfg.DataDir = rig.dir
-	rig.stacks = stacks
-	rig.s = New(cfg, agent.NewLocalAgent(labelEngine{}, old.agent.Dill()), stacks, nil, nil, rig.authn)
-	rig.s.EnableLocalAgent(rig.host)
-	rig.d = rig.withTriggers()
+	rig.s = remake(rig.t, rig.s, func(d *Deps) { d.Stacks = nil })
+	rig.stacks, rig.d = rig.s.Stacks, rig.s.webhookDispatcher.(*webhookDispatcher)
 }
 
 const agentHeld = "agent_source_not_planned"
@@ -424,7 +411,7 @@ func TestMovingAnAgentsFileKeepsTheHold(t *testing.T) {
 // no variable anywhere.
 func TestBrineDoesNotEvaluateAHeldSource(t *testing.T) {
 	rig := newHoldRig(t)
-	runner := rig.s.agent.Dill()
+	runner := rig.s.Agent.Dill()
 	runner.ResolveStack = func(path string) (string, error) { return filepath.Base(filepath.Dir(path)), nil }
 	// Each start of Pkl leaves a line.
 	runs, real := filepath.Join(t.TempDir(), "runs"), runner.InProcess.PklPath

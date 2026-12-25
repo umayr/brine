@@ -19,7 +19,7 @@ type updatesSettingsData struct {
 func (h *Handler) settingsUpdates(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	data := &updatesSettingsData{pageData: pageData{Page: "settings"}}
-	if c := h.deploys.Updates(); c != nil {
+	if c := h.Deploys.Updates(); c != nil {
 		data.Available, data.On, data.Unreadable, data.Days = true, c.Enabled(), c.Err() != nil, c.DefaultWait()
 	}
 	h.render(w, r, "settings/updates.html", data)
@@ -28,7 +28,7 @@ func (h *Handler) settingsUpdates(w http.ResponseWriter, r *http.Request) {
 // updatesChange admits an owner's browser session to change these settings.
 func (h *Handler) updatesChange(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
-	if h.deploys.Updates() == nil {
+	if h.Deploys.Updates() == nil {
 		http.NotFound(w, r)
 		return false
 	}
@@ -52,7 +52,7 @@ func (h *Handler) saved(w http.ResponseWriter, err error) {
 func (h *Handler) settingsImageUpdates(w http.ResponseWriter, r *http.Request) {
 	if h.updatesChange(w, r) {
 		// A checkbox that is off sends nothing.
-		h.saved(w, h.deploys.Updates().SetEnabled(r.PostFormValue("enabled") == "on"))
+		h.saved(w, h.Deploys.Updates().SetEnabled(r.PostFormValue("enabled") == "on"))
 	}
 }
 
@@ -66,5 +66,5 @@ func (h *Handler) settingsUpdateWait(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Give a number of days from 0 to 30. Nothing was changed.", http.StatusBadRequest)
 		return
 	}
-	h.saved(w, h.deploys.Updates().SetDefaultWait(days))
+	h.saved(w, h.Deploys.Updates().SetDefaultWait(days))
 }

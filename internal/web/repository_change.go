@@ -27,9 +27,9 @@ import (
 // editor and the API type into it, its review and its push. Every route is the
 // owner's.
 
-func (h *Handler) mountChanges(r chi.Router, timeouts httpx.Timeouts) {
+func (h *Handler) mountChanges(r chi.Router) {
 	r.Group(func(r chi.Router) {
-		r.Use(httpx.Timeout(timeouts.Default))
+		r.Use(httpx.Timeout(h.Timeouts.Default))
 		r.Post("/web/repositories/{id}/changes", h.repositoryAllowChanges)
 		r.Put("/api/repositories/{id}/changes", h.apiRepositoryAllowChanges)
 		r.Post("/web/stacks/{name}/change/discard", h.changeAct("", h.discardChange))
@@ -39,7 +39,7 @@ func (h *Handler) mountChanges(r chi.Router, timeouts httpx.Timeouts) {
 	})
 	// These fetch the repository.
 	r.Group(func(r chi.Router) {
-		r.Use(httpx.Timeout(timeouts.Lifecycle))
+		r.Use(httpx.Timeout(h.Timeouts.Lifecycle))
 		r.Get("/stacks/{name}/change", h.changePage)
 		r.Post("/web/stacks/{name}/change/keep", h.changeAct("/change", h.keepChange))
 		r.Post("/web/stacks/{name}/change/push", h.changeAct("", h.pushChange))
@@ -90,11 +90,11 @@ func changeError(err error) (int, string) {
 
 // changedStack is a stack that was added from a repository.
 func (h *Handler) changedStack(name string) (*store.Stack, error) {
-	st, err := h.store.Get(name)
+	st, err := h.Stacks.Get(name)
 	if err != nil {
 		return nil, store.ErrStackNotFound
 	}
-	if h.repos == nil || st.Git == nil || st.Git.Repository == "" {
+	if st.Git == nil || st.Git.Repository == "" {
 		return nil, errNotOfRepository
 	}
 	return st, nil
@@ -114,17 +114,17 @@ func (h *Handler) editChange(w http.ResponseWriter, r *http.Request, in changeIn
 	if err != nil {
 		return err
 	}
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
 	return edit(ctx, r, st, in, release)
 }
 
 func (h *Handler) discardChange(_ context.Context, _ *http.Request, st *store.Stack, _ changeInput, _ func()) error {
-	return h.repos.Discard(st)
+	return h.Repos.Discard(st)
 }
 
 func (h *Handler) keepChange(ctx context.Context, _ *http.Request, st *store.Stack, in changeInput, _ func()) error {
-	return h.repos.Keep(ctx, st, in.Token)
+	return h.Repos.Keep(ctx, st, in.Token)
 }
 
 func (h *Handler) writeChange(ctx context.Context, r *http.Request, st *store.Stack, in changeInput, _ func()) error {
@@ -138,24 +138,24 @@ func (h *Handler) writeChange(ctx context.Context, r *http.Request, st *store.St
 			return errStaleFile
 		}
 	}
-	return h.repos.WriteFile(ctx, st, file, *in.Content, auth.By(r.Context()))
+	return h.Repos.WriteFile(ctx, st, file, *in.Content, auth.By(r.Context()))
 }
 
 func (h *Handler) deleteChange(ctx context.Context, r *http.Request, st *store.Stack, _ changeInput, _ func()) error {
-	return h.repos.DeleteFile(ctx, st, routeFilename(r), auth.By(r.Context()))
+	return h.Repos.DeleteFile(ctx, st, routeFilename(r), auth.By(r.Context()))
 }
 
 // pushChange pushes the change and brings the stack to the commit, as any fetch
 // would. Without an error the push arrived.
 func (h *Handler) pushChange(ctx context.Context, _ *http.Request, st *store.Stack, in changeInput, release func()) error {
-	err := h.repos.Push(ctx, st, in.Token, in.Message)
+	err := h.Repos.Push(ctx, st, in.Token, in.Message)
 	if err != nil && !errors.Is(err, gitpkg.ErrPushUnknown) {
 		return err
 	}
 	// The sync takes the locks of the repository's stacks, this one's too.
 	release()
 	_, _ = h.syncRepository(ctx, st.Git.Repository, false)
-	switch left, readErr := h.repos.Change(st); {
+	switch left, readErr := h.Repos.Change(st); {
 	case errors.Is(readErr, repos.ErrNoChange):
 		return nil
 	case readErr != nil:
@@ -224,7 +224,7 @@ func (h *Handler) changePage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
 	d := &changeData{pageData: pageData{Page: "stacks", ParentHref: "/stacks/" + url.PathEscape(name)},
 		Stack: st, Message: repos.DefaultMessage(st.Name), AutoDeploy: st.Git.AutoDeploy}
@@ -245,10 +245,10 @@ func (h *Handler) changePage(w http.ResponseWriter, r *http.Request) {
 
 // reviewChange reads the change into c, and what a push of it would commit.
 func (h *Handler) reviewChange(ctx context.Context, st *store.Stack, c *repos.Change) (review *gitpkg.FilesReview, err error) {
-	if *c, err = h.repos.Change(st); err != nil {
+	if *c, err = h.Repos.Change(st); err != nil {
 		return nil, err
 	}
-	return h.repos.Review(ctx, st)
+	return h.Repos.Review(ctx, st)
 }
 
 // changedFiles are the review's files as a draft's are shown.
@@ -282,10 +282,8 @@ func (h *Handler) allowChanges(r *http.Request, on bool) error {
 	switch {
 	case !auth.IsOwner(r) || !auth.CookieAuthenticated(r):
 		return errOwnerSession
-	case h.repos == nil:
-		return repos.ErrNotFound
 	}
-	return h.repos.SetAllowChanges(chi.URLParam(r, "id"), on)
+	return h.Repos.SetAllowChanges(chi.URLParam(r, "id"), on)
 }
 
 // The API.
@@ -389,7 +387,7 @@ func (h *Handler) apiChange(w http.ResponseWriter, r *http.Request) {
 
 // changeAlert is what the stack's page says of its pending change, or nil.
 func (h *Handler) changeAlert(st *store.Stack) *stackAlert {
-	c, err := h.repos.Change(st)
+	c, err := h.Repos.Change(st)
 	if errors.Is(err, repos.ErrNoChange) {
 		return nil
 	}
@@ -413,10 +411,10 @@ func (h *Handler) changeAlert(st *store.Stack) *stackAlert {
 // pending is what the editor shows in place of the repository's files. on is
 // false for a stack that has no such change to type into.
 func (h *Handler) pending(st *store.Stack) (c repos.Change, on bool, err error) {
-	if !h.repos.AllowsChanges(st) {
+	if !h.Repos.AllowsChanges(st) {
 		return c, false, nil
 	}
-	if c, err = h.repos.Change(st); errors.Is(err, repos.ErrNoChange) {
+	if c, err = h.Repos.Change(st); errors.Is(err, repos.ErrNoChange) {
 		err = nil
 	}
 	return c, true, err
@@ -441,8 +439,8 @@ func pendingList(files []string, c repos.Change) []string {
 // is where its edits go, and answers with a way to to. done is false where the
 // edit is the source's, as a workspace stack's is.
 func (h *Handler) pendingEdit(w http.ResponseWriter, r *http.Request, name, to string, edit func(st *store.Stack, by string) error) (done bool) {
-	st, err := h.store.Get(name)
-	if err != nil || !h.repos.AllowsChanges(st) {
+	st, err := h.Stacks.Get(name)
+	if err != nil || !h.Repos.AllowsChanges(st) {
 		return false
 	}
 	if err := edit(st, auth.By(r.Context())); err != nil {
@@ -461,9 +459,9 @@ func (h *Handler) draftCopy(st *store.Stack, file string) (*dill.Copy, error) {
 		return nil, err
 	}
 	if !on {
-		return h.agent.Dill().Copy(filepath.Join(filepath.Dir(st.PklPath), file))
+		return h.Agent.Dill().Copy(filepath.Join(filepath.Dir(st.PklPath), file))
 	}
-	copied, err := h.agent.Dill().Copy(st.PklPath)
+	copied, err := h.Agent.Dill().Copy(st.PklPath)
 	if err != nil {
 		return nil, err
 	}

@@ -46,20 +46,20 @@ func versionRig(t *testing.T, content func(string) string) (*deployRig, func() s
 	deployOnce(t, r)
 	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS}
 	r.host.Newer = []*agentapi.NewerTag{{Step: "minor", Tag: "9.9", Digest: "sha256:next"}}
-	stack, err := r.handler.store.Get("web")
+	stack, err := r.handler.Stacks.Get("web")
 	if err != nil {
 		t.Fatal(err)
 	}
 	read := func() string {
 		t.Helper()
-		out, err := r.handler.store.ReadFile("web", stack.EffectiveEntrypoint())
+		out, err := r.handler.Stacks.ReadFile("web", stack.EffectiveEntrypoint())
 		if err != nil {
 			t.Fatal(err)
 		}
 		return out
 	}
 	if content != nil {
-		if err := r.handler.store.WriteFile("web", stack.EffectiveEntrypoint(), content(read())); err != nil {
+		if err := r.handler.Stacks.WriteFile("web", stack.EffectiveEntrypoint(), content(read())); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -116,7 +116,7 @@ func TestChangeVersionSaysWhereWhenItWillNotWrite(t *testing.T) {
 // followGit makes web a stack of source, with recipe in the checkout it names.
 func followGit(t *testing.T, r *deployRig, recipe string, source map[string]any) (checkout string) {
 	t.Helper()
-	stack, err := r.handler.store.Get("web")
+	stack, err := r.handler.Stacks.Get("web")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,8 +165,8 @@ func TestChangeVersionOfARepositorysStackIsPending(t *testing.T) {
 		}
 	}
 	data := filepath.Dir(filepath.Dir(filepath.Dir(repo)))
-	service := repos.New(data, r.store, gitpkg.New(), r.handler.deploys.Lock)
-	r.handler.EnableRepositories(service)
+	service := repos.New(data, r.store, gitpkg.New(), r.handler.Deploys.Lock)
+	r.handler.Repos = service
 	r.remake(t)
 	at := filepath.Join(data, "repositories", "homelab")
 	if err := errors.Join(os.MkdirAll(at, 0o700), os.WriteFile(filepath.Join(at, "repository.json"), []byte(`{"id":"homelab","url":"example","branch":"main","allow_changes":true}`), 0o600)); err != nil {

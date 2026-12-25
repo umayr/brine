@@ -37,7 +37,7 @@ func TestReadOnlyGitStackIsNotEdited(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.handler.recipes = recipes
+	r.handler.Recipes = recipes
 	repo, err := r.store.RepoDir("g")
 	if err != nil {
 		t.Fatal(err)

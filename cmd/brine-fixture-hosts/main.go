@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -21,6 +20,10 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/brinetest"
+	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
@@ -47,53 +50,68 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	auditLog := audit.Open(filepath.Join(dir, "audit"), audit.DefaultMaxBytes)
 	r := chi.NewRouter()
 	r.Use(authn.Middleware)
 	r.Use(audit.Throttle)
 	r.Get("/login", authn.HandleLogin)
 	r.Post("/login", authn.HandleLogin)
 	r.Post("/logout", authn.HandleLogout)
-	var (
-		handler *web.Handler
-		control *fixtureControl
-		stacks  *store.FSStore
-	)
-	if *containers || *withMoves {
-		if stacks, err = store.NewFSStore(dir); err != nil {
-			log.Fatal(err)
-		}
-		local := hosttest.NewEngine("local-engine", localContainers()...)
-		addInventory("local", local)
-		handler = web.New(agent.NewLocalAgent(local, nil), stacks, nil, nil, "docker", false, authn, 30*time.Second)
-	} else {
-		handler = web.New(nil, nil, nil, nil, "docker", false, authn, 30*time.Second)
+	stacks, err := store.NewFSStore(dir)
+	if err != nil {
+		log.Fatal(err)
 	}
-	handler.EnableAudit(auditLog)
-	handler.EnableFiles(dir)
-	web.Mount(r, handler, httpx.Timeouts{Default: 30 * time.Second, Lifecycle: 30 * time.Second})
+	recipes, err := store.NewFSRecipeStore(dir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	local := hosttest.NewEngine("local-engine")
+	if *containers || *withMoves {
+		local = hosttest.NewEngine("local-engine", localContainers()...)
+		addInventory("local", local)
+	}
+	runner := dill.New()
+	if runner.Variables, err = configvars.New(dir, stacks); err != nil {
+		log.Fatal(err)
+	}
+	timeouts := httpx.Timeouts{Default: 30 * time.Second, Lifecycle: 30 * time.Second}
+	pages := web.Deps{Agent: agent.NewLocalAgent(local, runner), Stacks: stacks, Recipes: recipes, Git: git.New(), Auth: authn,
+		RepositoryMoved: func(string) {}, DataDir: dir, Engine: "docker", Timeouts: timeouts, DeployTimeout: 30 * time.Second}
+	var control *fixtureControl
 	var stop func()
 	if *containers {
-		stop, control, err = enableFixtureContainers(handler, stacks)
-		if err == nil && *withRuns {
-			err = enableFixtureRuns(handler, stacks, dir)
-		}
+		stop, control, err = fixtureContainers(&pages)
 	} else if *withMoves {
-		stop, err = enableFixtureMoves(handler, stacks, dir)
+		stop, err = fixtureMoves(&pages)
 	} else {
-		stop, err = enableFixtureHosts(handler, *history)
+		stop, err = fixtureHosts(&pages, *history)
 	}
 	if err != nil {
 		log.Fatal(err)
 	}
 	defer stop()
+	p := brinetest.Open(dir, stacks, pages.Git, pages.Deploys)
+	pages.Audit, pages.Secrets, pages.RegistryLogins, pages.Destinations, pages.Repos = p.Audit, p.Secrets, p.RegistryLogins, p.Destinations, p.Repos
+	pages.Catalogs, pages.Agents, pages.Groups, pages.Runs = p.Catalogs, p.Agents, p.Groups, p.Runs
+	if pages.Moves == nil {
+		pages.Moves = p.Moves
+	}
+	if *withRuns {
+		if pages.Runs, err = fixtureRuns(stacks, dir); err != nil {
+			log.Fatal(err)
+		}
+	}
+	handler, err := web.New(pages)
+	if err != nil {
+		log.Fatal(err)
+	}
+	handler.Mount(r)
 
 	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", *port))
 	if err != nil {
 		log.Fatal(err)
 	}
 	log.Printf("synthetic hosts at http://%s (temporary data: %s)", listener.Addr(), dir)
-	var root http.Handler = audit.Middleware(auditLog, r)(r)
+	var root http.Handler = audit.Middleware(pages.Audit, r)(r)
 	if control != nil {
 		root = control.wrap(root)
 	}

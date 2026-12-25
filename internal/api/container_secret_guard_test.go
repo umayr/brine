@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
 )
@@ -26,7 +27,7 @@ func (e *secretRouteEngine) RestartContainer(context.Context, string) error { e.
 func TestSecretContainerRoutesDenyStartAndPlainStopAllowEmergencyStop(t *testing.T) {
 	e := &secretRouteEngine{info: &engine.ContainerInfo{ID: "id", Stack: "demo", Labels: map[string]string{"dill.managed": "true", "dill.stack": "demo", "dill.service": "web", "dill.secret-enabled": "true"}}}
 	a := agent.NewLocalAgent(e, nil)
-	h := containerHandler{agent: a}
+	h := containerHandler{whole(t, Deps{Agent: a})}
 	request := func() *http.Request {
 		r := httptest.NewRequest("POST", "/", nil)
 		route := chi.NewRouteContext()

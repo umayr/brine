@@ -33,7 +33,7 @@ func TestRuntimeSamplingPreservesReportedStateAndUnavailable(t *testing.T) {
 	ctx := context.Background()
 	s, _, _, _ := dispatcherServer(t)
 	runtime := &observationEngine{state: "running", health: "healthy"}
-	s.agent = agent.NewLocalAgent(runtime, s.agent.Dill())
+	s.Agent = agent.NewLocalAgent(runtime, s.Agent.Dill())
 	ep, _, e := s.webhooks.SaveEndpoint(ctx, webhooks.Endpoint{Name: "runtime", URL: "https://hooks.example.test/runtime", Enabled: true, Events: []string{"container.state_changed", "container.health_changed", "stack.health_changed", "target.connectivity_changed"}})
 	if e != nil {
 		t.Fatal(e)
@@ -99,7 +99,7 @@ func TestLocalSamplerDoesNotAttachAContainerToAPairedHostsStack(t *testing.T) {
 	ctx := context.Background()
 	s, st, _, _ := dispatcherServer(t)
 	runtime := &observationEngine{state: "running", health: "healthy"}
-	s.agent = agent.NewLocalAgent(runtime, s.agent.Dill())
+	s.Agent = agent.NewLocalAgent(runtime, s.Agent.Dill())
 	if err := st.SetHost("example", "h1"); err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestManyContainersOfASlowEngineAreRead(t *testing.T) {
 		t.Fatalf("one by one: %s", took)
 	}
 	s, _, _, _ := dispatcherServer(t)
-	s.agent = agent.NewLocalAgent(slow, s.agent.Dill())
+	s.Agent = agent.NewLocalAgent(slow, s.Agent.Dill())
 	if err := s.sampleLocalRuntime(ctx); err != nil {
 		t.Fatal(err)
 	}

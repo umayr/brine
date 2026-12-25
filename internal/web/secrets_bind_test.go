@@ -25,10 +25,10 @@ func TestGrantedSecretsAreBoundWhereTheyAreNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.handler.recipes = recipes
+	r.handler.Recipes = recipes
 	m := secretfiles.NewManager(secretfiles.NewStore(t.TempDir(), r.store))
 	m.Providers = folderProviders{}
-	r.handler.EnableSecrets(m)
+	r.handler.Secrets = m
 	r.host.Grants = []*agentapi.SecretGrant{{Name: "db-password", Mode: 0o400}}
 	r.host.Secrets = &agentapi.SecretStatusResponse{}
 

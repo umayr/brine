@@ -11,10 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/git"
 )
 
@@ -31,7 +29,7 @@ func TestGitCredentialsAreWriteOnly(t *testing.T) {
 	}
 	cfg := config.Default()
 	cfg.DataDir = data
-	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, git.New(), authn)
+	s := newServer(t, Deps{Config: cfg, Auth: authn})
 	owner := (&classFixture{authn: authn}).signIn(t, creds.User, creds.Password)
 
 	const token = "synthetic-token-77c2"

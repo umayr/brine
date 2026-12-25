@@ -49,7 +49,7 @@ func (h *Handler) recipeStackCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	// The route names the recipe; the record names the stack too.
 	audit.NoteTarget(r.Context(), "", name, "")
-	files, secrets, problems := recipe.Build(name, h.engine, r.PostForm.Get)
+	files, secrets, problems := recipe.Build(name, h.Engine, r.PostForm.Get)
 	if len(problems) > 0 {
 		h.renderAlert(w, "error", "No stack was created.\n"+strings.Join(problems, "\n"))
 		return
@@ -59,11 +59,11 @@ func (h *Handler) recipeStackCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	if _, err := h.store.CreateFiles(name, recipes.MainFile, files); err != nil {
+	if _, err := h.Stacks.CreateFiles(name, recipes.MainFile, files); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
-	if err := h.store.RecordMaker(name, auth.By(r.Context())); err != nil {
+	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
 		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}
@@ -79,15 +79,15 @@ func (h *Handler) recipeStackCreate(w http.ResponseWriter, r *http.Request) {
 // stack just made grants that have no file on its host. It says nothing when
 // they cannot be asked about: a Plan says it then.
 func (h *Handler) lackedSecrets(ctx context.Context, name string) url.Values {
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		return nil
 	}
-	declared, err := h.deploys.DeclaredSecrets(ctx, stack)
+	declared, err := h.Deploys.DeclaredSecrets(ctx, stack)
 	if err != nil || len(declared) == 0 {
 		return nil
 	}
-	h.deploys.SecretStatus(ctx, stack, declared)
+	h.Deploys.SecretStatus(ctx, stack, declared)
 	values := url.Values{}
 	for _, s := range declared {
 		if s.Status != "present" {

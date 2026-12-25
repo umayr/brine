@@ -18,7 +18,7 @@ func TestContainerLogsRejectsInvalidTail(t *testing.T) {
 		t.Run(query, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			r := httptest.NewRequest("GET", "/logs?"+query, nil)
-			(&Handler{}).containerLogsSSE(w, r)
+			(newHandler(t, Deps{})).containerLogsSSE(w, r)
 			if w.Code != 400 {
 				t.Fatalf("status = %d, want 400", w.Code)
 			}
@@ -56,7 +56,7 @@ func TestContainerLogsSnapshotAndFollow(t *testing.T) {
 		{"?tail=1000&follow=0", false, 1000, 15 * time.Second},
 	} {
 		e := &localLogFixture{}
-		h := &Handler{agent: agent.NewLocalAgent(e, nil)}
+		h := newHandler(t, Deps{Agent: agent.NewLocalAgent(e, nil)})
 		w := httptest.NewRecorder()
 		h.containerLogsSSE(w, httptest.NewRequest("GET", "/logs"+tc.query, nil))
 		if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || e.follow != tc.follow || e.tail != tc.tail ||
@@ -65,7 +65,7 @@ func TestContainerLogsSnapshotAndFollow(t *testing.T) {
 		}
 	}
 	e := &localLogFixture{failure: true}
-	h := &Handler{agent: agent.NewLocalAgent(e, nil)}
+	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(e, nil)})
 	w := httptest.NewRecorder()
 	h.containerLogsSSE(w, httptest.NewRequest("GET", "/logs", nil))
 	if w.Code != 502 || w.Body.String() != "Container logs unavailable\n" {
@@ -101,7 +101,7 @@ func TestStreamContainerLogs(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			h := &Handler{agent: agent.NewLocalAgent(linesLog{reader: tc.reader}, nil)}
+			h := newHandler(t, Deps{Agent: agent.NewLocalAgent(linesLog{reader: tc.reader}, nil)})
 			h.containerLogsSSE(w, httptest.NewRequest("GET", "/logs", nil))
 			if body := w.Body.String(); !strings.Contains(body, tc.want) || strings.Contains(body, tc.unwanted) {
 				t.Fatalf("unexpected stream: %.400q", body)

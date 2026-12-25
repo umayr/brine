@@ -60,7 +60,7 @@ func TestTakeOverVolumesPerRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := &namedStacks{}
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second, hosts: fake}
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
 	for name, c := range map[string]struct {
 		handler http.HandlerFunc
 		fields  string

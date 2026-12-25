@@ -38,17 +38,7 @@ import (
 // its own record; no request can name another one. Brine keeps what it asked
 // for and Dill's answers; Dill owns the plan and the outcome.
 
-// EnableDeploys is startup-only. Without it no stack can be deployed or given a
-// host.
-func (h *Handler) EnableDeploys(s *deploys.Service) { h.deploys, h.hostDeploy = s, s.Requests }
-
-// SetLocalStackData is startup-only: the folder in which Brine's own agent keeps
-// each stack's bind-mounted files and the data its containers write there, so
-// that the stack page can name it. Deleting a stack never removes it.
-func (h *Handler) SetLocalStackData(dir string) { h.localStackData = dir }
-
-// mountHostDeploys registers the routes. They answer 404 while host deploys are
-// off, and are always registered so the audit table is the same either way.
+// mountHostDeploys registers the routes.
 func (h *Handler) mountHostDeploys(r chi.Router) {
 	// The output stream must not be cut by a request timeout.
 	r.Post("/web/stacks/{name}/host/apply", h.hostApply)
@@ -82,16 +72,16 @@ func (h *Handler) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "This stack needs a second person. Turn that off under Details before deleting it.", http.StatusConflict)
 		return
 	}
-	host, _ := h.deploys.Host(stack)
+	host, _ := h.Deploys.Host(stack)
 	on := h.hostName(host)
 	names, unknown := []string(nil), true
-	if host != "" && h.hostDeploy != nil {
-		names, unknown = h.hostDeploy.StackVolumes(r.Context(), host, stack.Name)
+	if host != "" {
+		names, unknown = h.Deploys.Requests.StackVolumes(r.Context(), host, stack.Name)
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	// The dialog offers to remove the files Brine wrote, when there are any.
-	if host != "" && h.hostDeploy != nil {
-		if n, err := h.hostDeploy.SecretFilesWritten(stack.Name, host); err == nil && n > 0 {
+	if host != "" {
+		if n, err := h.Deploys.Requests.SecretFilesWritten(stack.Name, host); err == nil && n > 0 {
 			w.Header().Set("X-Brine-Secret-Files", strconv.Itoa(n))
 		}
 	}
@@ -117,10 +107,10 @@ func (h *Handler) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 // triggerNote adds what deleting the stack does to its schedules and triggers,
 // when it has any or they cannot be read.
 func (h *Handler) triggerNote(ctx context.Context, w io.Writer, stack *store.Stack) {
-	if h.webhooks == nil {
+	if h.Webhooks == nil {
 		return
 	}
-	triggers, err := h.webhooks.Triggers(ctx)
+	triggers, err := h.Webhooks.Triggers(ctx)
 	id := webhooks.StackID(stack.Name, stack.CreatedAt)
 	if err != nil || slices.ContainsFunc(triggers, func(t webhooks.Trigger) bool { return t.StackID == id }) {
 		fmt.Fprint(w, "\nIts schedules and triggers are deleted too.")
@@ -144,11 +134,7 @@ func (h *Handler) stackJobs(w http.ResponseWriter, r *http.Request) {
 	}
 	var data stackJobsData
 	var err error
-	if h.agent == nil || h.agent.Dill() == nil {
-		err = errors.New("Brine cannot evaluate recipes")
-	} else {
-		data.Jobs, err = h.agent.Dill().Jobs(r.Context(), stack.PklPath)
-	}
+	data.Jobs, err = h.Agent.Dill().Jobs(r.Context(), stack.PklPath)
 	if err != nil {
 		_, held := hostdeploy.HeldReason(err)
 		data.Problem, data.Held = cmp.Or(held, err.Error()), held != ""
@@ -162,7 +148,7 @@ func (h *Handler) stackJobs(w http.ResponseWriter, r *http.Request) {
 // metrics key never reaches these pages.
 func (h *Handler) hostAccess(w http.ResponseWriter, r *http.Request, write bool) (*store.Stack, bool) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !h.deploys.PairedOn() && !h.deploys.LocalOn() {
+	if !h.Deploys.PairedOn() && !h.Deploys.LocalOn() {
 		http.NotFound(w, r)
 		return nil, false
 	}
@@ -174,7 +160,7 @@ func (h *Handler) hostAccess(w http.ResponseWriter, r *http.Request, write bool)
 		http.Error(w, "Only the owner, signed in with a browser session, can use host deploys", http.StatusForbidden)
 		return nil, false
 	}
-	stack, err := h.store.Get(chi.URLParam(r, "name"))
+	stack, err := h.Stacks.Get(chi.URLParam(r, "name"))
 	if err != nil {
 		if errors.Is(err, store.ErrStackNotFound) {
 			http.Error(w, "Stack not found", http.StatusNotFound)
@@ -487,7 +473,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	d.DeleteDataSupported, d.DeletesData, d.DeletedVolumes = rec.DeleteDataSupported, rec.DeletesData(), rec.DeletedVolumes()
 	if rec.ActionName() == hostdeploy.ActionDown {
 		// The teardown of an agent that deletes no volumes keeps networks too.
-		if c, err := h.hostDeploy.Dir.Client(rec.Host); err == nil {
+		if c, err := h.Deploys.Requests.Dir.Client(rec.Host); err == nil {
 			desc, err := c.Describe(ctx, &agentapi.DescribeRequest{})
 			d.TeardownRemovesNetworks = err == nil && desc.GetDeploy().GetDeleteVolumes()
 		}
@@ -507,12 +493,12 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	if d.GoBack, d.GoBackWhat = rec.GoBack, earlierWhat(rec); d.GoBack != "" {
 		d.GoBackAt = earlierAt(rec)
 		d.HasData = hasData(plan)
-		d.Changed, d.ChangedKnown = h.deploys.ChangedSince(rec)
+		d.Changed, d.ChangedKnown = h.Deploys.ChangedSince(rec)
 	}
 	d.Commands, d.CommandsLeftOut = commandsOf(plan), plan.GetCommands().GetLeftOut()
 	d.CommandsUnreported = plan.GetCommands() == nil && (d.Deploys || d.ActionName == hostdeploy.ActionJob)
 	// Records that cannot be read leave the IDs without their tags.
-	records, _ := h.deploys.Records(rec.Stack)
+	records, _ := h.Deploys.Records(rec.Stack)
 	refs, planned := deploys.ImageRefs(records), deploys.ImagesOf(rec)
 	// tagOf is what the service's image with this ID was deployed as.
 	tagOf := func(service, id string) string {
@@ -578,7 +564,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	// A plan never pulls, so an empty one says an update has nothing to do only
 	// when the images were pulled first.
 	d.Data = h.dataReview(ctx, rec, plan)
-	d.Unsettled = d.Deploys && len(d.Changes) == 0 && h.deploys.Unsettled(rec.Stack)
+	d.Unsettled = d.Deploys && len(d.Changes) == 0 && h.Deploys.Unsettled(rec.Stack)
 	d.AgentSource = rec.AgentSource && d.Deploys && len(d.Changes) == 0 && rec.GoBack == "" && rec.Base == ""
 	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && d.Failed == 0 && (!d.Update || d.Pulled) && len(d.Data.Accepting) == 0 && !d.Data.Removing && !d.Unsettled && !d.AgentSource
 	return d, nil
@@ -848,7 +834,7 @@ func tooNewFor(r *agentapi.Refusal) string {
 // and files and never a value.
 func (h *Handler) RefusalWords(stack string, err error) string {
 	n := h.hostMessage(err)
-	if st, getErr := h.store.Get(stack); getErr == nil {
+	if st, getErr := h.Stacks.Get(stack); getErr == nil {
 		n = h.stackMessage(st, err)
 	}
 	full := func(s string) string { return strings.TrimSuffix(sentence(s), ".") + "." }
@@ -1079,7 +1065,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	host, deployable := h.deploys.Host(stack)
+	host, deployable := h.Deploys.Host(stack)
 	if !deployable {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "This stack deploys locally", Text: "Choose a host as its target first."})
 		return
@@ -1094,7 +1080,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: "Only a deploy goes back to an earlier version. Nothing was sent."})
 		return
 	}
-	if action == hostdeploy.ActionUpdate && !h.deploys.EngineBlocked(stack) {
+	if action == hostdeploy.ActionUpdate && !h.Deploys.EngineBlocked(stack) {
 		h.hostUpdatePlan(w, r, stack)
 		return
 	}
@@ -1121,7 +1107,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	chooseServiceRemoval(&in, r.PostFormValue("prune"))
 	in.Recreate = r.PostFormValue("recreate") == "on"
 	var notes []string
-	rec, err := h.deploys.Review(r.Context(), stack, in, &notes)
+	rec, err := h.Deploys.Review(r.Context(), stack, in, &notes)
 	switch timeout := (*hostdeploy.TimeoutError)(nil); {
 	case errors.Is(err, deploys.ErrEngine):
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: h.hostEngineAlignment(stack).Warning + " Update config.engine before planning. Nothing was sent."})
@@ -1166,7 +1152,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	if rec.GoBack != "" || rec.Base != "" {
 		d.DeployTriggers = h.deployTriggers(r.Context(), stack)
 	}
-	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.deploys.AutoDeploys(stack)
+	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.Deploys.AutoDeploys(stack)
 	h.renderPartial(w, r, "host-review", d)
 }
 
@@ -1191,10 +1177,7 @@ func offerWithoutRollback(n *hostNoticeData, action hostdeploy.Action, err error
 }
 
 func (h *Handler) csrf(r *http.Request) string {
-	if h.auth == nil {
-		return ""
-	}
-	return h.auth.CSRFFor(r)
+	return h.Auth.CSRFFor(r)
 }
 
 func (h *Handler) hostNotice(w http.ResponseWriter, r *http.Request, n hostNoticeData) {
@@ -1202,7 +1185,7 @@ func (h *Handler) hostNotice(w http.ResponseWriter, r *http.Request, n hostNotic
 		audit.Failed(w)
 	}
 	// The panel is on the Variables tab, which only an owner has.
-	if !mayOf(r).CanOwn() || h.secrets == nil {
+	if !mayOf(r).CanOwn() {
 		n.SecretsOf = ""
 	}
 	h.renderPartial(w, r, "host-notice", n)
@@ -1222,11 +1205,11 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid request", http.StatusBadRequest)
 		return
 	}
-	if _, deployable := h.deploys.Host(stack); !deployable {
+	if _, deployable := h.Deploys.Host(stack); !deployable {
 		http.Error(w, "This stack deploys locally. Nothing was sent.", http.StatusConflict)
 		return
 	}
-	run, paused, err := h.deploys.Apply(r.Context(), stack, hostdeploy.ApplyInput{
+	run, paused, err := h.Deploys.Apply(r.Context(), stack, hostdeploy.ApplyInput{
 		RequestID: r.PostFormValue("request"), Actor: auth.Identity(r), TakeOver: r.PostFormValue("take_over") == "on",
 		SendOptions: hostdeploy.SendOptions{Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"]},
 	}, r.PostFormValue("pause_auto_deploy") == "on")
@@ -1257,7 +1240,7 @@ func (h *Handler) hostOutput(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	run := h.hostDeploy.Follow(chi.URLParam(r, "name"), r.URL.Query().Get("request"))
+	run := h.Deploys.Requests.Follow(chi.URLParam(r, "name"), r.URL.Query().Get("request"))
 	if run == nil {
 		fmt.Fprintln(w, "This request is no longer running.")
 		return
@@ -1323,8 +1306,8 @@ func (h *Handler) hostStatus(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("request")
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	host, _ := h.deploys.Host(stack)
-	rec, _, err := h.hostDeploy.Refresh(ctx, stack.Name, id, host)
+	host, _ := h.Deploys.Host(stack)
+	rec, _, err := h.Deploys.Requests.Refresh(ctx, stack.Name, id, host)
 	h.writeRecord(w, r, rec, err)
 }
 
@@ -1346,7 +1329,7 @@ func (h *Handler) writeRecord(w http.ResponseWriter, r *http.Request, rec *hostd
 		h.hostNotice(w, r, h.hostMessage(err))
 		return
 	}
-	records, _ := h.deploys.Records(rec.Stack)
+	records, _ := h.Deploys.Records(rec.Stack)
 	v := h.recordView(rec, records, h.csrf(r))
 	v.limit(mayOf(r))
 	if err != nil {
@@ -1354,7 +1337,7 @@ func (h *Handler) writeRecord(w http.ResponseWriter, r *http.Request, rec *hostd
 		v.Unavailable = n.Title + ". " + n.Text
 	}
 	if !rec.Unresolved() {
-		v.Output = h.hostDeploy.Output(r.Context(), rec)
+		v.Output = h.Deploys.Requests.Output(r.Context(), rec)
 	}
 	h.renderPartial(w, r, "host-record", v)
 }
@@ -1377,15 +1360,15 @@ func (h *Handler) hostRecordAction(action string) http.HandlerFunc {
 		var err error
 		switch action {
 		case "cancel":
-			rec, err = h.hostDeploy.Cancel(ctx, stack.Name, id)
+			rec, err = h.Deploys.Requests.Cancel(ctx, stack.Name, id)
 		case "acknowledge":
-			rec, err = h.hostDeploy.Acknowledge(ctx, stack.Name, id)
+			rec, err = h.Deploys.Requests.Acknowledge(ctx, stack.Name, id)
 		case "fence":
-			rec, err = h.hostDeploy.Fence(ctx, stack.Name, id)
+			rec, err = h.Deploys.Requests.Fence(ctx, stack.Name, id)
 		case "discard":
 			// Another person's waiting plan goes only from a page that showed
 			// whose it is.
-			if old, e := h.hostDeploy.Store.Load(stack.Name, id); e == nil && old.State == hostdeploy.StateReviewed && old.NeedsSecondPerson() &&
+			if old, e := h.Deploys.Requests.Store.Load(stack.Name, id); e == nil && old.State == hostdeploy.StateReviewed && old.NeedsSecondPerson() &&
 				stack.Approval != nil && stack.Approval.Required && old.PlannedBy != auth.By(r.Context()) {
 				if r.PostFormValue("planned_by") != old.PlannedBy {
 					h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not discarded", Text: "This plan is " + personName(old.PlannedBy) + "'s and waits for approval. Show it from the stack page to discard it."})
@@ -1393,7 +1376,7 @@ func (h *Handler) hostRecordAction(action string) http.HandlerFunc {
 				}
 				audit.NoteOption(r.Context(), "plan of "+old.PlannedBy)
 			}
-			if err = h.hostDeploy.Discard(stack.Name, id); err == nil {
+			if err = h.Deploys.Requests.Discard(stack.Name, id); err == nil {
 				h.hostNotice(w, r, hostNoticeData{Tone: "neutral", Title: "Review discarded", Text: "Nothing was sent."})
 				return
 			}
@@ -1407,13 +1390,13 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	all, err := h.hostDeploy.Store.ListSince(stack.Name, stack.CreatedAt)
+	all, err := h.Deploys.Requests.Store.ListSince(stack.Name, stack.CreatedAt)
 	var unreadable *hostdeploy.UnreadableError
 	if err != nil && !errors.As(err, &unreadable) {
 		h.hostNotice(w, r, h.hostMessage(err))
 		return
 	}
-	host, _ := h.deploys.Host(stack)
+	host, _ := h.Deploys.Host(stack)
 	whole := all
 	if unreadable != nil {
 		whole = nil
@@ -1443,7 +1426,7 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 			// Whoever opens the page first asks the host what became of it, so a
 			// request that is running is not shown as unanswered.
 			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-			fresh, _, err := h.hostDeploy.Refresh(ctx, stack.Name, rec.RequestID, host)
+			fresh, _, err := h.Deploys.Requests.Refresh(ctx, stack.Name, rec.RequestID, host)
 			cancel()
 			if fresh != nil {
 				rec = fresh
@@ -1492,7 +1475,7 @@ func (h *Handler) PairedHost(id string) (string, bool) {
 // suggests: the hooks and image users a plan named, and the jobs it has run.
 // This is never the whole list, and unreadable records give none.
 func (h *Handler) knownJobs(stack string) []string {
-	all, err := h.deploys.Records(stack)
+	all, err := h.Deploys.Records(stack)
 	if err != nil {
 		return nil
 	}
@@ -1517,14 +1500,14 @@ func (h *Handler) knownJobs(stack string) []string {
 }
 
 func (h *Handler) hostEngineAlignment(stack *store.Stack) engineAlignment {
-	content, _ := h.store.ReadPkl(stack.Name)
+	content, _ := h.Stacks.ReadPkl(stack.Name)
 	return h.engineAlignmentFor(stack, map[string]string{stack.EffectiveEntrypoint(): content})
 }
 
 // ---------------------------------------------------------------- target
 
 func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
-	if !h.deploys.PairedOn() {
+	if !h.Deploys.PairedOn() {
 		w.Header().Set("Cache-Control", "no-store")
 		http.NotFound(w, r)
 		return
@@ -1558,9 +1541,9 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 	defer made()
 	paused, err := false, error(nil)
 	if r.PostFormValue("move") != "" {
-		paused, err = h.deploys.LeaveLostHost(ctx, stack, to, r.PostFormValue("confirm"))
+		paused, err = h.Deploys.LeaveLostHost(ctx, stack, to, r.PostFormValue("confirm"))
 	} else {
-		err = h.deploys.SetTarget(ctx, stack, to)
+		err = h.Deploys.SetTarget(ctx, stack, to)
 	}
 	if err != nil {
 		d := hostNoticeData{Tone: "warn", Title: "The target was not changed", Text: h.targetRefusal(stack, err)}
@@ -1608,7 +1591,7 @@ func (h *Handler) targetRefusal(stack *store.Stack, err error) string {
 
 // addHostTarget fills the stack page's host fields.
 func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *store.Stack) {
-	if h.deploys.PairedOn() {
+	if h.Deploys.PairedOn() {
 		for _, host := range h.hosts.dir.List() {
 			name := host.Name
 			if name == "" {
@@ -1617,7 +1600,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 			d.HostChoices = append(d.HostChoices, targetChoice{ID: host.ID, Name: name, Selected: host.ID == stack.Host})
 		}
 	}
-	id, deploys := h.deploys.Host(stack)
+	id, deploys := h.Deploys.Host(stack)
 	if stack.Host != "" && deploys {
 		// Delete needs the host. Without it only Brine's record can go.
 		host, paired := h.hosts.dir.Get(stack.Host)
@@ -1626,16 +1609,16 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	}
 	if !deploys {
 		if stack.Host == "" {
-			d.LocalDeploy, d.LocalDeploysOff = true, h.deploys.LocalOff()
+			d.LocalDeploy, d.LocalDeploysOff = true, h.Deploys.LocalOff()
 		}
 		return
 	}
 	d.HostDeploy, d.LocalDeploy = true, id == hostdeploy.LocalHost
-	d.Movable = h.moves != nil && len(d.HostChoices) > 0 && !d.ForgetOffered
-	if d.LocalDeploy && h.localStackData != "" {
-		d.LocalDataPath = filepath.Join(h.localStackData, stack.Name)
+	d.Movable = len(d.HostChoices) > 0 && !d.ForgetOffered
+	if d.LocalDeploy && h.LocalData != "" {
+		d.LocalDataPath = filepath.Join(h.LocalData, stack.Name)
 	}
-	d.GitAutoDeploys = h.deploys.AutoDeploys(stack)
+	d.GitAutoDeploys = h.Deploys.AutoDeploys(stack)
 	d.DataUnknown = readOnly(h.unknownData(stack, nil, nil, nil), mayOfContext(ctx))
 	d.Earlier = h.earlierVersionOf(ctx, stack, id)
 	d.GitAutoStatus = h.autoStatusOf(stack)
@@ -1643,7 +1626,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	// Only what the host lists is offered. If it cannot be asked, nothing beyond
 	// Plan is offered and the page says why.
 	askCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	actions, aerr := h.hostDeploy.Actions(askCtx, id)
+	actions, aerr := h.Deploys.Requests.Actions(askCtx, id)
 	cancel()
 	if aerr != nil {
 		d.HostActionsUnknown = true
@@ -1670,20 +1653,20 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	if d.HostCanUpdate {
 		// An update pulls what the host's plan lists, so it needs the list.
 		askCtx, cancel = context.WithTimeout(ctx, 3*time.Second)
-		support, err := h.hostDeploy.Supports(askCtx, id)
+		support, err := h.Deploys.Requests.Supports(askCtx, id)
 		cancel()
 		if err != nil || !support.PlanImages {
 			d.HostCanUpdate, d.HostNoUpdate = false, "Update is not offered: this host's agent does not report the stack's images. Update the agent. "
 		}
 	}
-	if all, err := h.deploys.Containers(ctx, id); err == nil {
+	if all, err := h.Deploys.Containers(ctx, id); err == nil {
 		d.SetAside = setAsideNames(all[stack.Name])
 	}
-	rec, err := h.hostDeploy.Store.UnresolvedSince(stack.Name, stack.CreatedAt)
+	rec, err := h.Deploys.Requests.Store.UnresolvedSince(stack.Name, stack.CreatedAt)
 	// While Brine is running a request, set-aside containers are that update
 	// at work. After one that ended unknown, it is acknowledged first.
 	if rec != nil && len(d.SetAside) > 0 {
-		if h.deploys.Following(stack.Name, rec.RequestID) {
+		if h.Deploys.Following(stack.Name, rec.RequestID) {
 			d.SetAside = nil
 		} else {
 			d.RecoverBlocked = true

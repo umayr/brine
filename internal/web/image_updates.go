@@ -51,7 +51,7 @@ type updateView struct {
 }
 
 func (h *Handler) updateViewOf(st *store.Stack) *updateView {
-	c := h.deploys.Updates()
+	c := h.Deploys.Updates()
 	if c == nil {
 		return nil
 	}
@@ -60,7 +60,7 @@ func (h *Handler) updateViewOf(st *store.Stack) *updateView {
 		v.Note = sentence(err.Error()) + "."
 		return v
 	}
-	r, ok := h.deploys.CheckedUpdates(st)
+	r, ok := h.Deploys.CheckedUpdates(st)
 	if !ok {
 		return v
 	}
@@ -92,10 +92,10 @@ func (h *Handler) updateViewOf(st *store.Stack) *updateView {
 // shownUpdates is updateViewOf for a stack that has been deployed, else nil:
 // there is nothing to say of one that never was.
 func (h *Handler) shownUpdates(st *store.Stack) *updateView {
-	if h.deploys.Updates() == nil {
+	if h.Deploys.Updates() == nil {
 		return nil
 	}
-	if d, err := h.deploys.DeployedImages(st); err != nil || d.ID == "" {
+	if d, err := h.Deploys.DeployedImages(st); err != nil || d.ID == "" {
 		return nil
 	}
 	return h.updateViewOf(st)
@@ -104,7 +104,7 @@ func (h *Handler) shownUpdates(st *store.Stack) *updateView {
 // updateCounts are how many of the stack's services have an update, and a tag
 // past their pinned digest, for the list.
 func (h *Handler) updateCounts(st *store.Stack) (available, pinned int) {
-	r, _ := h.deploys.CheckedUpdates(st)
+	r, _ := h.Deploys.CheckedUpdates(st)
 	return r.Count(updates.Available), r.Count(updates.PinOutdated)
 }
 
@@ -112,7 +112,7 @@ func (h *Handler) updateCounts(st *store.Stack) (available, pinned int) {
 // which may read what was found and which may ask again.
 func (h *Handler) updateRequest(w http.ResponseWriter, r *http.Request) (*store.Stack, bool) {
 	w.Header().Set("Cache-Control", "no-store")
-	if h.deploys.Updates() == nil {
+	if h.Deploys.Updates() == nil {
 		http.NotFound(w, r)
 		return nil, false
 	}
@@ -120,7 +120,7 @@ func (h *Handler) updateRequest(w http.ResponseWriter, r *http.Request) (*store.
 		http.Error(w, "Sign in to see or check for updates", http.StatusForbidden)
 		return nil, false
 	}
-	st, err := h.store.Get(chi.URLParam(r, "name"))
+	st, err := h.Stacks.Get(chi.URLParam(r, "name"))
 	if errors.Is(err, store.ErrStackNotFound) {
 		http.Error(w, "Stack not found", http.StatusNotFound)
 		return nil, false
@@ -137,7 +137,7 @@ func (h *Handler) checkNow(r *http.Request, st *store.Stack) error {
 	audit.Repeats(r.Context())
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Minute)
 	defer cancel()
-	err := h.deploys.CheckUpdates(ctx, st)
+	err := h.Deploys.CheckUpdates(ctx, st)
 	if err != nil {
 		log.Printf("update check of %s: %v", st.Name, err)
 	}

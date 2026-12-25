@@ -23,7 +23,7 @@ func (a engineAlignment) HasWarning() bool {
 
 func (h *Handler) engineAlignmentFor(stack *store.Stack, files map[string]string) engineAlignment {
 	alignment := engineAlignment{
-		RuntimeEngine: h.engine,
+		RuntimeEngine: h.Engine,
 	}
 	alignment.RuntimeEngine = cmp.Or(alignment.RuntimeEngine, "docker")
 	where := "Brine is connected to "

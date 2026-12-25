@@ -13,8 +13,8 @@ import (
 	"testing/fstest"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/httpx"
 )
 
 func TestDevReloadsTemplatesAndStaticFiles(t *testing.T) {
@@ -35,9 +35,9 @@ func TestDevReloadsTemplatesAndStaticFiles(t *testing.T) {
 	write("templates/partials/example.html", "first partial")
 	write("static/example.txt", "first static")
 	t.Chdir(root)
-	h := New(nil, nil, nil, nil, "docker", true, nil, 0)
+	h := newHandler(t, Deps{Engine: "docker", Dev: true})
 	router := chi.NewRouter()
-	Mount(router, h, httpx.Timeouts{})
+	h.Mount(router)
 
 	check := func(page, partial, static string) {
 		t.Helper()
@@ -96,10 +96,11 @@ func TestDevReloadsTemplatesAndStaticFiles(t *testing.T) {
 }
 
 func TestProductionUsesEmbeddedAssets(t *testing.T) {
-	h := &Handler{devFS: fstest.MapFS{
+	h := newHandler(t, Deps{})
+	h.devFS = fstest.MapFS{
 		"templates/layout.html": {Data: []byte(`{{invalid`)},
 		"static/theme.js":       {Data: []byte("disk content must not be served")},
-	}}
+	}
 	ts, err := h.templates()
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +117,7 @@ func TestProductionUsesEmbeddedAssets(t *testing.T) {
 		t.Fatal(err)
 	}
 	router := chi.NewRouter()
-	Mount(router, h, httpx.Timeouts{})
+	h.Mount(router)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/static/theme.js", nil))
 	if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), want) {
@@ -150,7 +151,7 @@ func TestDevTemplateErrors(t *testing.T) {
 		}, "parse partial", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := &Handler{dev: true, devFS: tc.source}
+			h := devHandler(t, tc.source)
 			_, err := h.templates()
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("got %v, want error containing %q", err, tc.want)
@@ -168,13 +169,13 @@ func TestDevTemplateErrors(t *testing.T) {
 }
 
 func TestDevStaticPathsStayUnderStatic(t *testing.T) {
-	h := &Handler{dev: true, devFS: fstest.MapFS{
+	h := devHandler(t, fstest.MapFS{
 		"templates/private.html": {Data: []byte("private template sentinel")},
 		"private.txt":            {Data: []byte("private root sentinel")},
 		"static/example.txt":     {Data: []byte("public")},
-	}}
+	})
 	router := chi.NewRouter()
-	Mount(router, h, httpx.Timeouts{})
+	h.Mount(router)
 	for _, path := range []string{
 		"/static/missing.txt",
 		"/static/private.txt",
@@ -195,47 +196,36 @@ func TestDevStaticPathsStayUnderStatic(t *testing.T) {
 }
 
 func TestTemplateExecutionErrors(t *testing.T) {
-	for _, dev := range []bool{true, false} {
-		mode := "production"
-		if dev {
-			mode = "dev"
+	h := devHandler(t, fstest.MapFS{
+		"templates/layout.html":           {Data: []byte(`{{block "body" .}}{{end}}`)},
+		"templates/example.html":          {Data: []byte(`{{define "body"}}prefix{{.Missing}}{{end}}`)},
+		"templates/partials/example.html": {Data: []byte(`prefix{{.Missing}}`)},
+	})
+	for kind, render := range map[string]func(http.ResponseWriter, *http.Request){
+		"page":    func(w http.ResponseWriter, r *http.Request) { h.render(w, r, "example.html", struct{}{}) },
+		"partial": func(w http.ResponseWriter, r *http.Request) { h.renderPartial(w, r, "example", struct{}{}) },
+	} {
+		w := httptest.NewRecorder()
+		render(w, httptest.NewRequest(http.MethodGet, "/", nil))
+		body := w.Body.String()
+		if !strings.Contains(body, "Missing") {
+			t.Errorf("%s: missing useful execution error: %q", kind, body)
 		}
-		for _, partial := range []bool{false, true} {
-			kind := "page"
-			if partial {
-				kind = "partial"
-			}
-			t.Run(mode+"/"+kind, func(t *testing.T) {
-				source := fstest.MapFS{
-					"templates/layout.html":           {Data: []byte(`{{block "body" .}}{{end}}`)},
-					"templates/example.html":          {Data: []byte(`{{define "body"}}prefix{{.Missing}}{{end}}`)},
-					"templates/partials/example.html": {Data: []byte(`prefix{{.Missing}}`)},
-				}
-				ts, err := parseTemplatesFS(source)
-				if err != nil {
-					t.Fatalf("template must parse before execution: %v", err)
-				}
-				h := &Handler{dev: dev, devFS: source, ts: ts}
-				w := httptest.NewRecorder()
-				r := httptest.NewRequest(http.MethodGet, "/", nil)
-				if partial {
-					h.renderPartial(w, r, "example", struct{}{})
-				} else {
-					h.render(w, r, "example.html", struct{}{})
-				}
-				body := w.Body.String()
-				if !strings.Contains(body, "Missing") {
-					t.Fatalf("missing useful execution error: %q", body)
-				}
-				if w.Code != http.StatusInternalServerError || strings.HasPrefix(body, "prefix") {
-					t.Fatalf("half a template was sent: status %d, body %q", w.Code, body)
-				}
-				if got := w.Header().Get("Content-Type"); got != "text/plain; charset=utf-8" {
-					t.Fatalf("error content type %q, want plain text", got)
-				}
-			})
+		if w.Code != http.StatusInternalServerError || strings.HasPrefix(body, "prefix") {
+			t.Errorf("%s: half a template was sent: status %d, body %q", kind, w.Code, body)
+		}
+		if got := w.Header().Get("Content-Type"); got != "text/plain; charset=utf-8" {
+			t.Errorf("%s: error content type %q, want plain text", kind, got)
 		}
 	}
+}
+
+// devHandler reads its templates and static files from source.
+func devHandler(t *testing.T, source fs.FS) *Handler {
+	t.Helper()
+	h := newHandler(t, Deps{Dev: true})
+	h.devFS = source
+	return h
 }
 
 func TestDevRenderPreservesPageAndPartialData(t *testing.T) {
@@ -243,11 +233,12 @@ func TestDevRenderPreservesPageAndPartialData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{dev: true, engine: "podman", auth: authn, devFS: fstest.MapFS{
+	h := newHandler(t, Deps{Dev: true, Engine: "podman", Auth: authn})
+	h.devFS = fstest.MapFS{
 		"templates/layout.html":           {Data: []byte(`{{block "body" .}}{{end}}`)},
 		"templates/example.html":          {Data: []byte(`{{define "body"}}{{.Page}}/{{.RuntimeEngine}}/{{.User}}/{{.AuthEnabled}}/{{.CSRF}}{{end}}`)},
 		"templates/partials/example.html": {Data: []byte(`<span>{{.Message}}</span>`)},
-	}}
+	}
 	login := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("user=admin&password=test-password"))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	loginResponse := httptest.NewRecorder()
@@ -300,7 +291,7 @@ func TestDevStaticFilesystemErrors(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			router := chi.NewRouter()
-			Mount(router, &Handler{dev: true, devFS: tc.source}, httpx.Timeouts{})
+			devHandler(t, tc.source).Mount(router)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/static/example.txt", nil))
 			if w.Code != tc.want {

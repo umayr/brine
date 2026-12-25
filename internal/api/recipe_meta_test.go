@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/umayr/brine/internal/httpx"
+
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -47,7 +47,7 @@ func TestRecipeMetadataUpdateWithUnavailableBody(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			w := patchRecipeMetadata(rs, "audit-fixture")
+			w := patchRecipeMetadata(t, rs, "audit-fixture")
 			if w.Code != http.StatusInternalServerError || strings.TrimSpace(w.Body.String()) != `{"error":"Recipe metadata update unavailable; check local recipe storage"}` {
 				t.Errorf("response = %d %q, want safe 500", w.Code, w.Body.String())
 			}
@@ -65,7 +65,7 @@ func TestRecipeMetadataUpdatePreservesEmptyBody(t *testing.T) {
 	if err := os.WriteFile(bodyPath, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	w := patchRecipeMetadata(rs, "audit-fixture")
+	w := patchRecipeMetadata(t, rs, "audit-fixture")
 	if w.Code != http.StatusOK {
 		t.Fatalf("response = %d %q, want 200", w.Code, w.Body.String())
 	}
@@ -82,7 +82,7 @@ func TestRecipeMetadataUpdatePreservesEmptyBody(t *testing.T) {
 func TestRecipeMetadataUpdateNotFound(t *testing.T) {
 	rs, _ := newRecipeMetadataFixture(t)
 	for _, slug := range []string{"missing", "invalid.slug"} {
-		w := patchRecipeMetadata(rs, slug)
+		w := patchRecipeMetadata(t, rs, slug)
 		if w.Code != http.StatusNotFound || strings.TrimSpace(w.Body.String()) != `{"error":"Recipe not found"}` {
 			t.Errorf("%q: response = %d %q, want safe 404", slug, w.Code, w.Body.String())
 		}
@@ -102,9 +102,9 @@ func newRecipeMetadataFixture(t *testing.T) (*store.FSRecipeStore, string) {
 	return rs, filepath.Join(dir, "recipes", "audit-fixture")
 }
 
-func patchRecipeMetadata(rs store.RecipeStore, slug string) *httptest.ResponseRecorder {
+func patchRecipeMetadata(t *testing.T, rs store.RecipeStore, slug string) *httptest.ResponseRecorder {
 	router := chi.NewRouter()
-	Mount(router, nil, nil, rs, nil, httpx.Timeouts{}, 0)
+	mount(t, router, Deps{Recipes: rs})
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodPatch, "/api/recipes/"+slug, strings.NewReader(`{"name":"Renamed","category":"Other","description":"after"}`)))
 	return w

@@ -16,7 +16,7 @@ func recipeRig(t *testing.T) *deployRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.handler.recipes, r.handler.engine = blocks, "docker"
+	r.handler.Recipes, r.handler.Engine = blocks, "docker"
 	return r
 }
 
@@ -144,7 +144,7 @@ func TestRecipeStackAsksAboutLeftoverVolumes(t *testing.T) {
 func pairedRecipeRig(t *testing.T, r *deployRig) *deployRig {
 	t.Helper()
 	paired := newDeployRig(t)
-	paired.handler.store = r.store
+	useStacks(t, paired.handler, r.store)
 	paired.remake(t)
 	paired.store = r.store
 	if err := r.store.SetHost("pg", "h1"); err != nil {

@@ -58,7 +58,7 @@ func newServiceRig(t *testing.T, access agentapi.Access, actions []string) *serv
 	}
 	dh := &hosttest.DeployHost{Actions: actions}
 	dir := &hosttest.DeployDir{Host: dh, Listed: []hosts.Host{{ID: id, Name: "alpha", Connected: true}}}
-	rig.handler.store = st
+	useStacks(t, rig.handler, st)
 	enableDeploys(t, rig.handler, hosttest.Requests(dir, hostdeploy.NewStore(t.TempDir())), false)
 	return &serviceRig{groupsRig: rig, id: id, eng: eng, deploy: dh, store: st,
 		web: hosttest.ContainerID("app-web"), old: hosttest.ContainerID("app-old")}
@@ -192,7 +192,7 @@ func TestManagedContainerOnAHostWithNoFinalRecordIsUnknown(t *testing.T) {
 		t.Errorf("the notice reads as an outcome or as nothing: %q", notice)
 	}
 	// The stack's history keeps the request as not final, so a person can open it.
-	if recs, err := r.handler.hostDeploy.Store.List("app"); err != nil || len(recs) == 0 || recs[len(recs)-1].Final() {
+	if recs, err := r.handler.Deploys.Requests.Store.List("app"); err != nil || len(recs) == 0 || recs[len(recs)-1].Final() {
 		t.Errorf("the record is final or missing: %v %v", recs, err)
 	}
 }

@@ -29,7 +29,7 @@ func TestUpdateIsTwoSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), hosts: fake, deployTimeout: time.Second}
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), Deploys: fake, DeployTimeout: time.Second})}
 	call := func(handler http.HandlerFunc, body string) *httptest.ResponseRecorder {
 		route := chi.NewRouteContext()
 		route.URLParams.Add("name", "demo")

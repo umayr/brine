@@ -11,7 +11,7 @@ type autoStatus struct{ deploys.AutoDeployStatus }
 
 // autoStatusOf is nil while Git auto-deploy does not run for the stack.
 func (h *Handler) autoStatusOf(stack *store.Stack) *autoStatus {
-	if last := h.deploys.LastAutoDeploy(stack); last != nil {
+	if last := h.Deploys.LastAutoDeploy(stack); last != nil {
 		return &autoStatus{*last}
 	}
 	return nil

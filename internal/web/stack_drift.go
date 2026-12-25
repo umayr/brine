@@ -30,12 +30,12 @@ func (h *Handler) stackDrift(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	host, hosted := h.deploys.Host(stack)
+	host, hosted := h.Deploys.Host(stack)
 	if !hosted {
 		http.NotFound(w, r)
 		return
 	}
-	view := h.driftView(stack.Name, h.deploys.Drift(r.Context(), stack, host, r.URL.Query().Get("fresh") == "1"))
+	view := h.driftView(stack.Name, h.Deploys.Drift(r.Context(), stack, host, r.URL.Query().Get("fresh") == "1"))
 	if !mayOf(r).CanRun() {
 		// What a plan would change, and why it failed, can quote the source.
 		view.Changes, view.More, view.Why = nil, 0, ""

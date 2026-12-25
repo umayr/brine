@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/umayr/brine/internal/httpx"
+
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -22,7 +22,7 @@ func TestAPIRefusesAStaleSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := chi.NewRouter()
-	Mount(r, nil, st, nil, nil, httpx.Timeouts{}, 0)
+	mount(t, r, Deps{Stacks: st})
 	for _, c := range []struct{ path, body, kind string }{
 		{"/api/stacks/demo", `{"pkl_content":"b"}`, "application/json"},
 		{"/api/stacks/demo/files/compose.pkl", `{"content":"c"}`, "application/json"},

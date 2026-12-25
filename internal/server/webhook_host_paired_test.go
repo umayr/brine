@@ -112,8 +112,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, st, _, _ := dispatcherServer(t)
-	s.EnableHosts(manager, manager)
-	s.configureWebhookProducers()
+	s = remake(t, s, pairedWith(manager, manager))
 	runCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go s.webhooks.RunTriggers(runCtx, s.webhookDispatcher)
@@ -237,7 +236,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	}
 	recs := records(t, s)
 	_ = recs
-	plainRecs, _ := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")).List(plain)
+	plainRecs, _ := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys")).List(plain)
 	if len(plainRecs) != 1 || plainRecs[0].Outcome != "succeeded" || !strings.HasPrefix(plainRecs[0].Actor, "webhook: ") {
 		t.Fatalf("records: %+v", plainRecs)
 	}
@@ -267,7 +266,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 
 	// An unresolved request: left as a crash leaves it, saved as sending. The
 	// next run is refused, sends nothing and plans nothing.
-	hs := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys"))
+	hs := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys"))
 	before, _ := hs.List(plain)
 	id := hostdeploy.NewRequestID()
 	stuck := *before[0]

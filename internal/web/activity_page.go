@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
@@ -19,11 +20,11 @@ func (h *Handler) activitySession(w http.ResponseWriter, r *http.Request) (*http
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Frame-Options", "DENY")
-	if h.auth == nil || !auth.CookieAuthenticated(r) {
+	if !auth.CookieAuthenticated(r) {
 		http.Error(w, "An interactive admin session is required for activity.", http.StatusForbidden)
 		return r, nil, false
 	}
-	ctx, release, ok := h.auth.SessionContext(r)
+	ctx, release, ok := h.Auth.SessionContext(r)
 	if !ok {
 		http.Error(w, "Session expired", http.StatusForbidden)
 		return r, nil, false
@@ -50,7 +51,7 @@ func (s activitySnapshot) source(key string) activitySource {
 }
 
 func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnapshot {
-	pendingAfter := h.deploys.PendingAfter()
+	pendingAfter := h.Deploys.PendingAfter()
 	var snap activitySnapshot
 	add := func(key, label, state, reason string, recs []activityRecord) {
 		snap.Sources = append(snap.Sources, activitySource{key, label, state, reason})
@@ -58,14 +59,14 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 	}
 
 	// Incoming webhook requests (newest 200 as kept by the webhook store).
-	if h.webhooks == nil {
+	if h.Webhooks == nil {
 		add(srcWebhooks, "Webhook requests", "off", "Webhooks are not configured.", nil)
-	} else if reqs, err := h.webhooks.Requests(ctx, ""); err != nil {
+	} else if reqs, err := h.Webhooks.Requests(ctx, ""); err != nil {
 		add(srcWebhooks, "Webhook requests", "unavailable", "The webhook request store could not be read.", nil)
 	} else {
 		names := activityNames{HostNames: h.hostName}
 		resolved := false
-		if resolver, ok := h.webhookDispatcher.(ActivityNameResolver); ok {
+		if resolver, ok := h.Triggers.(ActivityNameResolver); ok {
 			if sn, local, err := resolver.ActivityNames(); err == nil {
 				names.Stacks, names.LocalTarget, resolved = sn, local, true
 			}
@@ -78,15 +79,13 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 	// Deploys through paired hosts and Brine's own agent, of removed stacks too.
 	// With records that cannot be read the source is unavailable and names their
 	// stacks: the others are shown, and never as a complete list.
-	if h.hostDeploy == nil {
-		add(srcDeploys, "Deploys", "off", "Deploys to hosts are off.", nil)
-	} else if stacks, err := h.hostDeploy.Store.Stacks(); err != nil {
+	if stacks, err := h.Deploys.Requests.Store.Stacks(); err != nil {
 		add(srcDeploys, "Deploys", "unavailable", "Deploy records could not be read.", nil)
 	} else {
 		var recs []*hostdeploy.Record
 		var unread []string
 		for _, stack := range stacks {
-			rows, err := h.hostDeploy.Store.List(stack)
+			rows, err := h.Deploys.Requests.Store.List(stack)
 			if err != nil {
 				unread = append(unread, stack)
 			}

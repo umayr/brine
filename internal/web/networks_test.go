@@ -2,7 +2,6 @@ package web
 
 import (
 	"net/url"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -20,7 +19,7 @@ func networksRig(t *testing.T) (*groupsRig, *hosttest.Engine, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rig.handler.store = stacks
+	useStacks(t, rig.handler, stacks)
 	eng := hosttest.NewEngine("ea")
 	eng.SetResources(engine.ResourceInventory{AttachmentsComplete: true, Networks: []engine.NetworkResource{
 		{ID: "n1", Name: "bridge", Driver: "bridge", Subnets: []string{"172.17.0.0/16"}, Fixed: "the engine's own"},
@@ -30,7 +29,6 @@ func networksRig(t *testing.T) (*groupsRig, *hosttest.Engine, string) {
 	}})
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng, func(s *hosttest.Service) { s.Networks = true })
 	enableDeploys(t, rig.handler, hosttest.Requests(rig.lab.Manager(), hostdeploy.NewStore(t.TempDir())), false)
-	rig.handler.EnableNetworkRange(filepath.Join(t.TempDir(), "network-range.json"))
 	return rig, eng, id
 }
 
@@ -121,7 +119,7 @@ func TestNetworksOfOlderAndReadOnlyAgents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rig.handler.store = stacks
+	useStacks(t, rig.handler, stacks)
 	enableDeploys(t, rig.handler, hosttest.Requests(rig.lab.Manager(), hostdeploy.NewStore(t.TempDir())), false)
 	older, _ := rig.pair("older", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("eo"))
 	reads, _ := rig.pair("reads", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("er"), func(s *hosttest.Service) { s.Networks = true })

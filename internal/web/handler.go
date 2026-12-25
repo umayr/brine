@@ -1,13 +1,17 @@
 package web
 
 import (
+	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/metricshistory"
 	"github.com/umayr/brine/internal/moves"
 	"github.com/umayr/brine/internal/runs"
@@ -20,7 +24,6 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/git"
-	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/repos"
@@ -29,52 +32,78 @@ import (
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-// Handler holds shared dependencies for all web handlers.
+// Deps is what the pages are made of. New refuses it without what the first part
+// names; the rest is off where it is not given.
+type Deps struct {
+	Agent          agent.Agent
+	Stacks         *store.FSStore
+	Recipes        store.RecipeStore
+	Git            *git.Runner
+	Auth           *auth.Authenticator
+	Audit          *audit.Store
+	Deploys        *deploys.Service
+	Secrets        *secretfiles.Manager
+	RegistryLogins *registrylogin.Store
+	Destinations   *destinations.Store
+	Repos          *repos.Service
+	Catalogs       *catalog.Sources
+	Agents         *agents.Server
+	Groups         *groups.Service
+	Runs           *runs.Service
+	Moves          *moves.Service
+	// RepositoryMoved is told of each stack a sync moved, so that its auto-deploy
+	// need not wait for its next pass.
+	RepositoryMoved func(stack string)
+	// DataDir has the settings that only the pages read and write.
+	DataDir string
+
+	Engine        string
+	Timeouts      httpx.Timeouts
+	DeployTimeout time.Duration
+	// Dev reads templates and static files from the source tree.
+	Dev bool
+	// LocalData is the folder in which Brine's own agent keeps each stack's
+	// bind-mounted files and the data its containers write there, so that the
+	// stack page can name it. Deleting a stack never removes it.
+	LocalData string
+
+	// Paired are the paired hosts, and Pairing adds and removes them.
+	Paired  hosts.Directory
+	Pairing hosts.Pairing
+	// PairingOff says why no host can be paired or edited, one sentence that the
+	// Hosts page shows. LoopbackOnly says Brine listens on this computer only.
+	PairingOff   string
+	LoopbackOnly bool
+	Console      *Console
+	Webhooks     *webhooks.Service
+	Triggers     webhooks.TriggerDispatcher // with Webhooks
+	Backup       BackupControl
+	// History is what the host pages chart over time.
+	History metricshistory.History
+	// Metrics serves the Prometheus page.
+	Metrics bool
+}
+
+// Handler answers the pages.
 type Handler struct {
-	logs           logBudget
-	agent          agent.Agent
-	store          *store.FSStore
-	recipes        store.RecipeStore
-	git            *git.Runner
-	auth           *auth.Authenticator
-	schemas        schemaCache
-	dev            bool // read templates and static files from the source tree
-	devFS          fs.FS
-	engine         string
-	deployTimeout  time.Duration
-	hosts          *hostsAccess
-	localConsole   *localConsole
-	metrics        metricsData
-	bringStartFile string // settings of stacks brought in; "" when there are none
-	gitCredentials *gitcred.Store
-	registryLogins *registrylogin.Store
-	destinations   *destinations.Store
-	// repos is nil where repositories cannot be connected.
-	repos             *repos.Service
-	repositoryMoved   func(string)
-	catalogSources    *catalog.Sources
-	agents            *agents.Server
-	files             *hostdeploy.FileSettingsStore
-	webhooks          *webhooks.Service
-	webhookDispatcher webhooks.TriggerDispatcher
-	runs              *runs.Service
-	groups            *groups.Service
+	Deps
+	logs         logBudget
+	schemas      schemaCache
+	devFS        fs.FS
+	hosts        *hostsAccess // nil without paired hosts
+	localConsole *localConsole
+	metrics      metricsData
+	// bringStartFile has the settings of stacks brought in, and networkRange the
+	// range for new networks.
+	bringStartFile, networkRange string
+	files                        *hostdeploy.FileSettingsStore
 	// groupRules serialises the writing of the rules that stacks have from
 	// their groups.
 	groupRules sync.Mutex
 	// groupRuleProblems says, by stack ID, why a group's rule was not saved.
 	groupRuleProblems atomic.Pointer[map[string]string]
-	moves             *moves.Service
-	backup            BackupControl
 	backupMu          sync.Mutex
 	backupOutcomes    map[string]stashedOutcome
-	secrets           *secretfiles.Manager
-	audit             *audit.Store
-	// deploys is what Brine does with stacks; hostDeploy is its Requests.
-	deploys    *deploys.Service
-	hostDeploy *hostdeploy.Service
-	// metricsHistory, when set, is what the host pages chart over time.
-	metricsHistory metricshistory.History
 	// localCache reuses a description of Brine's own machine for a moment.
 	localCache localHostCache
 	// machine is the engine's own name, when Brine's agent does not run.
@@ -83,79 +112,51 @@ type Handler struct {
 	lastSamples sampleCache
 	// usage shares one read of a stack's CPU and memory between pages.
 	usage usageCache
-	// localStackData is where Brine's own agent keeps the stacks' bound files.
-	localStackData string
-	// pairingOff, when set, says why no host can be paired. loopbackOnly says
-	// Brine listens on this computer only.
-	pairingOff   string
-	loopbackOnly bool
-
-	mu sync.RWMutex
-	ts *templateSet // cached template set (nil in dev mode)
-	// networkRange is the file of Settings → General's range for new networks.
-	networkRange string
 }
 
-// New creates a Handler.
-func New(ag agent.Agent, st *store.FSStore, rs store.RecipeStore, gr *git.Runner, engine string, dev bool, authn *auth.Authenticator, deployTimeout time.Duration) *Handler {
-	return &Handler{
-		agent:         ag,
-		store:         st,
-		recipes:       rs,
-		git:           gr,
-		auth:          authn,
-		engine:        engine,
-		dev:           dev,
-		devFS:         os.DirFS("internal/web"),
-		deployTimeout: deployTimeout,
+// New returns a Handler, or an error that names what d must have and has not, or
+// a page template that cannot be parsed.
+func New(d Deps) (*Handler, error) {
+	for _, need := range []struct {
+		what    string
+		missing bool
+	}{
+		{"Agent", d.Agent == nil}, {"Stacks", d.Stacks == nil}, {"Recipes", d.Recipes == nil}, {"Git", d.Git == nil}, {"Auth", d.Auth == nil},
+		{"Audit", d.Audit == nil}, {"Deploys", d.Deploys == nil}, {"Secrets", d.Secrets == nil}, {"RegistryLogins", d.RegistryLogins == nil},
+		{"Destinations", d.Destinations == nil}, {"Repos", d.Repos == nil}, {"Catalogs", d.Catalogs == nil}, {"Agents", d.Agents == nil},
+		{"Groups", d.Groups == nil}, {"Runs", d.Runs == nil}, {"Moves", d.Moves == nil}, {"RepositoryMoved", d.RepositoryMoved == nil}, {"DataDir", d.DataDir == ""},
+	} {
+		if need.missing {
+			return nil, errors.New("the pages need " + need.what)
+		}
 	}
-}
-
-// EnableAudit is startup-only, before requests are served.
-func (h *Handler) EnableAudit(store *audit.Store) { h.audit = store }
-
-// PrepareTemplates parses the page templates and caches them, so the first
-// request does not spend hundreds of milliseconds parsing them, which it would
-// otherwise do inside its own deadline or a shutdown's grace period. Call it at
-// startup. In dev mode templates are read again on every request, so it does
-// nothing.
-func (h *Handler) PrepareTemplates() error {
-	if h.dev {
-		return nil
+	h := &Handler{
+		Deps: d, devFS: os.DirFS("internal/web"),
+		bringStartFile: filepath.Join(d.DataDir, "brought-in.json"),
+		networkRange:   filepath.Join(d.DataDir, "network-range.json"),
+		files:          &hostdeploy.FileSettingsStore{Dir: d.DataDir},
 	}
-	_, err := h.templates()
-	return err
+	if d.Paired != nil && d.Pairing != nil {
+		h.hosts = h.newHostsAccess(d.Paired, d.Pairing)
+	}
+	if d.Console != nil && d.Auth.Enabled() {
+		h.localConsole = newLocalConsole(*d.Console, d.Agent.Engine())
+	}
+	if d.Dev {
+		return h, nil
+	}
+	// Now, so that no request waits for it.
+	_, err := embeddedTemplates()
+	return h, err
 }
 
-// TemplatesReady reports whether the page templates are parsed and cached. It
-// is for tests of startup order; it is not a health check.
-func (h *Handler) TemplatesReady() bool {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return h.ts != nil
-}
+// embeddedTemplates are the templates that Brine was built with.
+var embeddedTemplates = sync.OnceValues(parseTemplates)
 
-// templates returns the parsed template set, using the cache unless in dev mode.
+// templates returns the page templates, which dev mode reads again every time.
 func (h *Handler) templates() (*templateSet, error) {
-	if h.dev {
+	if h.Dev {
 		return parseTemplatesFS(h.devFS)
 	}
-	h.mu.RLock()
-	ts := h.ts
-	h.mu.RUnlock()
-	if ts != nil {
-		return ts, nil
-	}
-	// Parse once and cache.
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.ts != nil {
-		return h.ts, nil
-	}
-	ts, err := parseTemplates()
-	if err != nil {
-		return nil, err
-	}
-	h.ts = ts
-	return ts, nil
+	return embeddedTemplates()
 }

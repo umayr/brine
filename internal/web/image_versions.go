@@ -99,7 +99,7 @@ func (h *Handler) stackVersion(w http.ResponseWriter, r *http.Request) {
 		say(versionChange{Why: "The new digest is not known. Check again."})
 		return
 	}
-	files, err := deploys.Modules(h.store, st.Name, h.editorReadFile)
+	files, err := deploys.Modules(h.Stacks, st.Name, h.editorReadFile)
 	if err != nil {
 		log.Printf("change version of %s: %v", name, err)
 		say(versionChange{Why: "The stack's files could not be read, so nothing was changed."})
@@ -127,9 +127,9 @@ func (h *Handler) stackVersion(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		say(versionChange{Why: why, Old: ref, New: next, Places: inRepository(st, places)})
-	case h.repos.AllowsChanges(st):
+	case h.Repos.AllowsChanges(st):
 		file := places[0].File
-		if err := h.repos.WriteFile(r.Context(), st, file, strings.Replace(files[file], `"`+ref+`"`, `"`+next+`"`, 1), auth.By(r.Context())); err != nil {
+		if err := h.Repos.WriteFile(r.Context(), st, file, strings.Replace(files[file], `"`+ref+`"`, `"`+next+`"`, 1), auth.By(r.Context())); err != nil {
 			say(versionChange{Why: "The change could not be saved: " + err.Error()})
 			return
 		}
@@ -143,7 +143,7 @@ func (h *Handler) stackVersion(w http.ResponseWriter, r *http.Request) {
 		}
 		defer made()
 		file := places[0].File
-		if err := h.store.WriteEditorFile(name, file, strings.Replace(files[file], `"`+ref+`"`, `"`+next+`"`, 1)); err != nil {
+		if err := h.Stacks.WriteEditorFile(name, file, strings.Replace(files[file], `"`+ref+`"`, `"`+next+`"`, 1)); err != nil {
 			say(versionChange{Why: "The change could not be saved: " + err.Error()})
 			return
 		}

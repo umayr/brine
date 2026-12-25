@@ -63,13 +63,13 @@ func (h *Handler) palettePages() []palettePage {
 		palettePage{"Runs", "/runs", "Go to", nil},
 		palettePage{"Settings", "/settings", "Settings", []string{"g", ","}},
 	)
-	for _, group := range settingsMenu("", true, h.auth.OIDCEnabled(), false).Groups {
+	for _, group := range settingsMenu("", true, h.Auth.OIDCEnabled(), false).Groups {
 		for _, page := range group.Pages {
 			pages = append(pages, palettePage{page.Label, page.Href, "Settings", nil})
 		}
 	}
 	// Activity needs an interactive session, so it is offered only when sign-in is on.
-	if h.auth != nil && h.auth.Enabled() {
+	if h.Auth.Enabled() {
 		at := 0
 		for i, p := range pages {
 			if p.Label == hostsLabel {
@@ -119,11 +119,9 @@ func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	read := false
-	if h.agent != nil {
-		if rows, err := h.agent.Engine().ListContainers(r.Context()); err == nil {
-			add(localGroupID, "", "/containers/", rows)
-			read = true
-		}
+	if rows, err := h.Agent.Engine().ListContainers(r.Context()); err == nil {
+		add(localGroupID, "", "/containers/", rows)
+		read = true
 	}
 	if !read {
 		out.Unavailable = append(out.Unavailable, "containers")
@@ -140,9 +138,7 @@ func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if h.store == nil {
-		out.Unavailable = append(out.Unavailable, "stacks")
-	} else if stacks, err := h.store.List(); err != nil {
+	if stacks, err := h.Stacks.List(); err != nil {
 		out.Unavailable = append(out.Unavailable, "stacks")
 	} else {
 		sort.Slice(stacks, func(i, j int) bool { return stacks[i].Name < stacks[j].Name })

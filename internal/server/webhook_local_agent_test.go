@@ -18,12 +18,12 @@ import (
 func localAgentRig(t *testing.T) (s *Server, d *webhookDispatcher, host *syntheticHost, tr webhooks.Trigger, enable func()) {
 	t.Helper()
 	s, st, _, _ := dispatcherServer(t)
-	s.hosts.Local = nil
+	s.Hosts.Local = nil
 	d = s.webhookDispatcher.(*webhookDispatcher)
 	stack, _ := st.Get("example")
 	tr = webhooks.Trigger{Name: "nightly", StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: "deploy", Enabled: true}
 	host = &syntheticHost{outcome: "succeeded", actions: []string{"up", "stop", "down", "recover"}}
-	return s, d, host, tr, func() { s.EnableLocalAgent(host) }
+	return s, d, host, tr, func() { s.Hosts.Local = host }
 }
 
 // The target ID does not depend on Brine's own agent, so a trigger keeps firing
@@ -53,7 +53,7 @@ func TestLocalTriggerKeepsItsTargetWithoutTheAgent(t *testing.T) {
 	if len(recs) != 1 || recs[0].Host != hostdeploy.LocalHost || !strings.HasPrefix(recs[0].Actor, "webhook: ") {
 		t.Fatalf("records: %+v", recs)
 	}
-	s.hosts.Local = nil
+	s.Hosts.Local = nil
 	if d.localTargetID() != before {
 		t.Fatal("the target changed when the agent went away")
 	}
@@ -147,7 +147,7 @@ func TestLocalTriggerThroughTheAgentKeepsThePairedRefusals(t *testing.T) {
 		t.Fatalf("second: %+v applies=%d", got, host.applies)
 	}
 	// A stack that has moved to a host is not acted on by a trigger for this machine.
-	if err := s.store.SetHost("example", "h1"); err != nil {
+	if err := s.Stacks.SetHost("example", "h1"); err != nil {
 		t.Fatal(err)
 	}
 	got := run(d, tr, "three")
@@ -225,9 +225,7 @@ func TestStoppingWaitsForTheTriggerWorkerToRecordItsDeploy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	workerCtx, stopWorkers := context.WithCancel(context.Background())
-	defer stopWorkers()
-	s.startTriggerWorker(workerCtx, s.webhooks)
+	s.workWebhooks()
 	body := `{"id":"stopping"}`
 	ts := strconv.FormatInt(time.Now().Unix(), 10)
 	r := httptest.NewRequest("POST", "/hooks/"+saved.ID, strings.NewReader(body))
@@ -245,9 +243,9 @@ func TestStoppingWaitsForTheTriggerWorkerToRecordItsDeploy(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	stopWorkers() // Brine is stopping
+	s.workers.end() // Brine is stopping
 	waited := make(chan struct{})
-	go func() { defer close(waited); awaitStopping(s.stopping, 10*time.Second) }()
+	go func() { defer close(waited); s.workers.await(10 * time.Second) }()
 	select {
 	case <-waited:
 		t.Fatal("stopping did not wait for the trigger worker")
@@ -264,10 +262,11 @@ func TestStoppingWaitsForTheTriggerWorkerToRecordItsDeploy(t *testing.T) {
 	}
 }
 
-func TestAwaitStoppingIsBounded(t *testing.T) {
-	never := make(chan struct{})
+func TestAwaitingWorkersIsBounded(t *testing.T) {
+	w := newWorkers()
+	w.start("a stuck worker", func(context.Context) { select {} })
 	started := time.Now()
-	awaitStopping([]stoppingWorker{{"a stuck worker", never}}, 50*time.Millisecond)
+	w.await(50 * time.Millisecond)
 	if took := time.Since(started); took > 2*time.Second {
 		t.Fatalf("waited %s", took)
 	}

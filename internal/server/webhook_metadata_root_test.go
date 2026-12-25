@@ -12,16 +12,13 @@ import (
 func TestLostInventoryRootDoesNotFabricateStackDeletion(t *testing.T) {
 	ctx := context.Background()
 	s, st, _, _ := dispatcherServer(t)
-	if e := s.configureWebhookMetadata(ctx, s.webhooks); e != nil {
-		t.Fatal(e)
-	}
 	ep := metadataEndpoint(t, s)
 	stack, _ := st.Get("example")
 	sid := webhookStackID(stack)
 	if _, e := s.webhooks.BeginMetadataMutation(ctx, "example", sid, stack.EventHead, "delete", []webhooks.Event{{Type: "stack.deleted", Stack: webhooks.Resource{ID: sid, Name: "example"}}}); e != nil {
 		t.Fatal(e)
 	}
-	if e := os.RemoveAll(filepath.Join(s.cfg.DataDir, "stacks")); e != nil {
+	if e := os.RemoveAll(filepath.Join(s.Config.DataDir, "stacks")); e != nil {
 		t.Fatal(e)
 	}
 	if e := s.webhooks.ReconcileMetadata(ctx); e != nil {

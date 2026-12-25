@@ -264,7 +264,7 @@ func hostAutomationRig(t *testing.T) (*Server, *webhookDispatcher, *syntheticHos
 	}
 	t.Cleanup(lab.Close)
 	host := &syntheticHost{outcome: "succeeded"}
-	s.EnableHosts(syntheticDir{host}, lab.Manager())
+	s = remake(t, s, pairedWith(syntheticDir{host}, lab.Manager()))
 	if err := st.SetHost("example", "h1"); err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +281,7 @@ func exampleContainer(service, state, status string) *agentapi.Container {
 
 func records(t *testing.T, s *Server) []*hostdeploy.Record {
 	t.Helper()
-	recs, err := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")).List("example")
+	recs, err := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys")).List("example")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +354,7 @@ func TestHostTriggerPlanChangesNothing(t *testing.T) {
 // visibly, with nothing sent.
 func TestHostTriggerAndAReviewAPersonHasOpen(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
-	store := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys"))
+	store := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys"))
 	svc := hosttest.Requester(t, syntheticDir{host}, store)
 	open, err := svc.Plan(context.Background(), hostdeploy.PlanInput{Stack: "example", Host: "h1", Actor: "owner", Entrypoint: "compose.pkl",
 		Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("")), nil }}})
@@ -400,7 +400,7 @@ func TestHostTriggerUnknownBlocksTheNextRun(t *testing.T) {
 	}
 	// Acknowledging it is what unblocks the stack.
 	rec := records(t, s)[0]
-	svc := hosttest.Requester(t, syntheticDir{host}, hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")))
+	svc := hosttest.Requester(t, syntheticDir{host}, hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys")))
 	if _, err := svc.Acknowledge(context.Background(), "example", rec.RequestID); err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +414,7 @@ func TestHostTriggerUnknownBlocksTheNextRun(t *testing.T) {
 // someone replaced between the trigger's plan and its send was never sent.
 func TestHostTriggerBusyAndReplacedReviewsSendNothing(t *testing.T) {
 	s, d, host, _ := hostAutomationRig(t)
-	hs := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys"))
+	hs := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys"))
 	svc := hosttest.Requester(t, syntheticDir{host}, hs)
 	in := hostdeploy.PlanInput{Stack: "example", Host: "h1", Actor: "owner", Entrypoint: "compose.pkl",
 		Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("")), nil }}}
@@ -444,7 +444,7 @@ func TestHostTriggerBusyAndReplacedReviewsSendNothing(t *testing.T) {
 // refuses as unresolved. One this Brine is still driving is busy.
 func TestHostTriggerBusyOnlyWhileThisBrineDrivesTheRequest(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
-	hs := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys"))
+	hs := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys"))
 	id := hostdeploy.NewRequestID()
 	if err := hs.Save(&hostdeploy.Record{Version: 1, RequestID: id, Stack: "example", Host: "h1", CreatedAt: time.Now().UTC(), State: hostdeploy.StateSending, Source: "workspace"}); err != nil {
 		t.Fatal(err)
@@ -492,7 +492,7 @@ func TestHostTriggerNeverTakesOverAStack(t *testing.T) {
 func TestHostTriggerRefusesAnEngineMismatch(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
 	host.engine = agentapi.EngineKind_ENGINE_KIND_PODMAN
-	if _, err := s.store.Update("example", "amends \"x\"\nconfig {\n  engine = \"docker\"\n}\n"); err != nil {
+	if _, err := s.Stacks.Update("example", "amends \"x\"\nconfig {\n  engine = \"docker\"\n}\n"); err != nil {
 		t.Fatal(err)
 	}
 	got := run(d, tr, "one")

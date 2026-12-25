@@ -65,7 +65,7 @@ func withStack(t *testing.T) *classFixture {
 	runner.Variables = variables
 	cfg := config.Default()
 	cfg.DataDir = dataDir
-	f.s = New(cfg, agent.NewLocalAgent(quietEngine{}, runner), stacks, nil, nil, f.authn)
+	f.s = newServer(t, Deps{Config: cfg, Agent: agent.NewLocalAgent(quietEngine{}, runner), Stacks: stacks, Auth: f.authn})
 	return f
 }
 

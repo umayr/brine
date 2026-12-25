@@ -116,12 +116,12 @@ func TestRunStepThatMayNotBeSent(t *testing.T) {
 		state, reason string
 	}{
 		"files changed": {runs.Restart, func(s *Server) {
-			if err := s.store.WriteFile("example", "compose.pkl", "config { engine = \"docker\" }\n// edited\n"); err != nil {
+			if err := s.Stacks.WriteFile("example", "compose.pkl", "config { engine = \"docker\" }\n// edited\n"); err != nil {
 				panic(err)
 			}
 		}, runs.Refused, "files_changed"},
 		"second person": {runs.Update, func(s *Server) {
-			if err := s.store.SetApproval("example", true, "admin"); err != nil {
+			if err := s.Stacks.SetApproval("example", true, "admin"); err != nil {
 				panic(err)
 			}
 		}, runs.Waiting, "waiting_for_approval"},
@@ -161,7 +161,7 @@ func TestRunStepsThroughTheQueue(t *testing.T) {
 	defer cancel()
 	go s.webhooks.RunTriggers(ctx, d)
 
-	stack, err := s.store.Get("example")
+	stack, err := s.Stacks.Get("example")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func TestRunsRefuseAHeldStack(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			go s.webhooks.RunTriggers(ctx, d)
-			stack, err := s.store.Get("example")
+			stack, err := s.Stacks.Get("example")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -302,12 +302,12 @@ func TestRunsRefuseAHeldStack(t *testing.T) {
 				t.Fatalf("a person's own source: %+v", before)
 			}
 
-			agents := s.store
+			agents := s.Stacks
 			digest, err := agents.SourceDigest("example")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := errors.Join(agents.MarkAgentSource("example", digest), s.store.WriteFile("example", "compose.pkl", "config { engine = \"docker\" } // agent\n")); err != nil {
+			if err := errors.Join(agents.MarkAgentSource("example", digest), s.Stacks.WriteFile("example", "compose.pkl", "config { engine = \"docker\" } // agent\n")); err != nil {
 				t.Fatal(err)
 			}
 			asked := host.sent()
@@ -372,7 +372,7 @@ func TestARunSendsNoPlanOfAHeldStack(t *testing.T) {
 	run := hostRun(t, s, tr, runs.Restart)
 	e := planRun(t, s, run.ID)
 	// The same files, marked: what a draft accepted during the plan leaves.
-	if err := s.store.MarkAgentSource("example", ""); err != nil {
+	if err := s.Stacks.MarkAgentSource("example", ""); err != nil {
 		t.Fatal(err)
 	}
 	if step := startRun(t, s, run.ID, e.ID); step.State != runs.Refused || step.Reason != agentHeld || host.applies != 0 {
@@ -403,7 +403,7 @@ func TestRunUpdateLeavesAStoppedStack(t *testing.T) {
 			if local {
 				s, _, _, host = dispatcherServer(t)
 				d = s.webhookDispatcher.(*webhookDispatcher)
-				stack, err := s.store.Get("example")
+				stack, err := s.Stacks.Get("example")
 				if err != nil {
 					t.Fatal(err)
 				}

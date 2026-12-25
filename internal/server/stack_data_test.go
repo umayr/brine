@@ -21,7 +21,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -116,9 +116,8 @@ func newDataRig(t *testing.T) *dataRig {
 	}
 	cfg := config.Default()
 	cfg.DataDir = dir
-	f.s = New(cfg, agent.NewLocalAgent(labelEngine{}, dill.New()), stacks, nil, nil, f.authn)
 	host := &dataHost{syntheticHost: &syntheticHost{actions: []string{"up"}, features: []agentapi.Feature{agentapi.Feature_FEATURE_FILES}}, parts: map[string][]*agentapi.ReadFilesResponse{}}
-	f.s.EnableLocalAgent(host)
+	f.s = newServer(t, Deps{Config: cfg, Agent: agent.NewLocalAgent(labelEngine{}, nil), Stacks: stacks, Auth: f.authn, Hosts: &deploys.Hosts{Local: host}})
 	return &dataRig{classFixture: f, t: t, host: host, settings: hostdeploy.FileSettingsStore{Dir: dir}}
 }
 
@@ -366,7 +365,7 @@ func TestLookingIntoAStacksDataIsRecorded(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
-	log, err := os.ReadFile(filepath.Join(rig.s.cfg.EffectiveAuditDir(), audit.FileName))
+	log, err := os.ReadFile(filepath.Join(rig.s.Config.EffectiveAuditDir(), audit.FileName))
 	if err != nil || strings.Contains(string(log), content) {
 		t.Error("the content is in the log", err)
 	}

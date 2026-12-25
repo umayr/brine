@@ -16,12 +16,13 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/hosts"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // Service is a synthetic host behind an agent. The zero value describes nothing.

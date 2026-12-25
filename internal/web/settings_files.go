@@ -13,14 +13,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 )
 
-// EnableFiles is startup-only: dir is the data directory, which holds whether an
-// owner can look into stacks' data. Without it nobody can.
-func (h *Handler) EnableFiles(dir string) { h.files = &hostdeploy.FileSettingsStore{Dir: dir} }
-
 func (h *Handler) fileSettings() (hostdeploy.FileSettings, error) {
-	if h.files == nil {
-		return hostdeploy.FileSettings{MaxBytes: hostdeploy.DefaultFileLimit}, nil
-	}
 	return h.files.Load()
 }
 
@@ -56,7 +49,7 @@ func (h *Handler) showFileSettings(w http.ResponseWriter, r *http.Request, statu
 		}
 		data.On, data.LimitMiB = now.On, max(1, now.MaxBytes/mebibyte)
 		data.Hosts = h.fileHosts(r.Context(), now)
-		data.Password = h.auth.Person(r) == "" || !h.auth.FreshSignIn(r)
+		data.Password = h.Auth.Person(r) == "" || !h.Auth.FreshSignIn(r)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	if status != http.StatusOK {
@@ -72,7 +65,7 @@ func (h *Handler) fileHosts(ctx context.Context, now hostdeploy.FileSettings) (o
 	if local, ok := h.localHost(ctx); ok {
 		list = append(list, local)
 	}
-	if h.deploys.PairedOn() {
+	if h.Deploys.PairedOn() {
 		list = append(list, h.hosts.dir.List()...)
 	}
 	names := h.hostNames(ctx)
@@ -101,10 +94,6 @@ func (h *Handler) settingsFiles(w http.ResponseWriter, r *http.Request) {
 // saveFiles opens or closes stacks' data. Whatever opens more than before needs
 // the password; closing never does.
 func (h *Handler) saveFiles(w http.ResponseWriter, r *http.Request) {
-	if h.files == nil {
-		http.NotFound(w, r)
-		return
-	}
 	if !ownerHere(w, r) {
 		return
 	}
@@ -134,7 +123,7 @@ func (h *Handler) saveFiles(w http.ResponseWriter, r *http.Request) {
 		next.Hosts = append(next.Hosts, host.ID)
 	}
 	if more {
-		if err := h.auth.Confirm(r, r.PostForm.Get("password")); err != nil {
+		if err := h.Auth.Confirm(r, r.PostForm.Get("password")); err != nil {
 			h.showFileSettings(w, r, tokenStatus(err), &fileSettingsData{Error: sentence(err.Error()) + ". Nothing was changed."})
 			return
 		}

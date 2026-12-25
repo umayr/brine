@@ -371,15 +371,14 @@
     {{if .Variables.Unavailable}}
     <div class="variables-empty">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Variables could not be loaded. No empty configuration has been confirmed.</span>{{template "ui/alert-close"}}</div>
     {{else}}
-      {{if .Variables.Disabled}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>Variables are unavailable for Alpha and strict secret operations; the saved values below are not supplied to those operations.</span>{{template "ui/alert-close"}}{{end}}
       {{if .Variables.Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Variables.Error}}</span>{{template "ui/alert-close"}}{{end}}
       {{range .Variables.Rows}}
         {{if .Local}}
         <form method="post" action="/stacks/{{$.Stack.Name}}/variables" class="variables-row">
           <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}">
           <div class="variables-name"><span class="ui-field-caption">{{if .HasShared}}Stack override{{else}}Stack variable{{end}}</span><code>BRINE_VAR_{{.Name}}</code>{{if .HasShared}}<span class="stack-help">Shared value: {{if .SharedValue}}{{.SharedValue}}{{else}}(empty){{end}}</span>{{end}}</div>
-          <label class="ui-field"><span class="ui-field-caption">Value</span><input class="ui-input ui-input-sm ui-mono" aria-label="Value for {{.Name}}" name="value" value="{{.Value}}" {{if $.Variables.Disabled}}disabled{{end}}></label>
-          <div class="variables-actions"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save" {{if $.Variables.Disabled}}disabled{{end}}>Save</button><button class="ui-button ui-button-ghost ui-button-sm" name="action" value="delete" aria-label="Delete stack value for {{.Name}}" data-confirm-title="Delete stack variable" data-confirm="Delete the value of BRINE_VAR_{{.Name}} for {{$.Stack.Name}}? The value is not kept. {{if .HasShared}}{{$.Stack.Name}} then uses the shared value.{{else}}{{$.Stack.Name}} loses the variable.{{end}}" {{if .HasShared}}title="Delete this stack value and use the shared value"{{end}} {{if $.Variables.Disabled}}disabled{{end}}>Delete</button></div>
+          <label class="ui-field"><span class="ui-field-caption">Value</span><input class="ui-input ui-input-sm ui-mono" aria-label="Value for {{.Name}}" name="value" value="{{.Value}}"></label>
+          <div class="variables-actions"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save">Save</button><button class="ui-button ui-button-ghost ui-button-sm" name="action" value="delete" aria-label="Delete stack value for {{.Name}}" data-confirm-title="Delete stack variable" data-confirm="Delete the value of BRINE_VAR_{{.Name}} for {{$.Stack.Name}}? The value is not kept. {{if .HasShared}}{{$.Stack.Name}} then uses the shared value.{{else}}{{$.Stack.Name}} loses the variable.{{end}}" {{if .HasShared}}title="Delete this stack value and use the shared value"{{end}}>Delete</button></div>
         </form>
         {{else}}
         <div class="variables-row">
@@ -391,9 +390,9 @@
       {{else}}<div class="variables-empty"><p>No variables for this stack yet.</p><p class="stack-help">Add a stack value below or create a shared variable.</p></div>{{end}}
       <form method="post" action="/stacks/{{.Stack.Name}}/variables" class="variables-add-form">
         <input type="hidden" name="_csrf" value="{{.CSRF}}">
-        <label class="ui-field"><span class="ui-label-text">Name</span><input class="ui-input ui-mono" name="name" required pattern="[A-Z][A-Z0-9_]{0,63}" placeholder="APP_DOMAIN" {{if .Variables.Disabled}}disabled{{end}}><span class="ui-label-hint">Omit BRINE_VAR_; use a shared name to override it.</span></label>
-        <label class="ui-field"><span class="ui-label-text">Stack value</span><input class="ui-input ui-mono" name="value" placeholder="example.test" {{if .Variables.Disabled}}disabled{{end}}></label>
-        <button class="ui-button ui-button-primary" name="action" value="save" {{if .Variables.Disabled}}disabled{{end}}>Add stack variable</button>
+        <label class="ui-field"><span class="ui-label-text">Name</span><input class="ui-input ui-mono" name="name" required pattern="[A-Z][A-Z0-9_]{0,63}" placeholder="APP_DOMAIN"><span class="ui-label-hint">Omit BRINE_VAR_; use a shared name to override it.</span></label>
+        <label class="ui-field"><span class="ui-label-text">Stack value</span><input class="ui-input ui-mono" name="value" placeholder="example.test"></label>
+        <button class="ui-button ui-button-primary" name="action" value="save">Add stack variable</button>
       </form>
       <div class="variables-panel-footer stack-help"><strong>Non-secret values only.</strong> Use <code>read("env:BRINE_VAR_APP_DOMAIN")</code> in Pkl. Changes apply on the next operation; re-plan before deploying. Values may appear in plans, logs and container inspection.</div>
     {{end}}

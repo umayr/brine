@@ -14,7 +14,6 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
@@ -26,7 +25,7 @@ func TestAuthenticatedAppearanceAndPublicAssets(t *testing.T) {
 	}
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)
-	Mount(router, &Handler{auth: authn, engine: "podman"}, httpx.Timeouts{})
+	newHandler(t, Deps{Auth: authn, Engine: "podman"}).Mount(router)
 
 	// Login styling must work before a session exists. Exercise the embedded
 	// files through the real static route and auth middleware, not disk reads.
@@ -133,7 +132,7 @@ func TestDashboardAvailability(t *testing.T) {
 			if tc.stacksFail {
 				testutil.Unlisted(t, st)
 			}
-			h := &Handler{store: st, agent: agent.NewLocalAgent(eng, nil)}
+			h := newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(eng, nil)})
 			response := httptest.NewRecorder()
 			h.dashboardBody(response, httptest.NewRequest(http.MethodGet, "/web/dashboard", nil))
 			body := response.Body.String()
@@ -162,7 +161,7 @@ func TestRecipeRowsEscapeMetadata(t *testing.T) {
 	if _, err := rs.Create(`A "quoted" <img src=x onerror=alert(1)>`, `<script>alert(2)</script>`, `<svg onload=alert(3)>`, "// body"); err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{recipes: rs}
+	h := newHandler(t, Deps{Recipes: rs})
 	response := httptest.NewRecorder()
 	h.recipeRows(response, httptest.NewRequest(http.MethodGet, "/web/recipes", nil))
 	body := response.Body.String()

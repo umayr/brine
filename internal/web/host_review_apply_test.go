@@ -107,7 +107,7 @@ func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 // says whose it is before anyone discards it.
 func TestHostReviewWithNothingToChangeSaysWhoseItIs(t *testing.T) {
 	r := newDeployRig(t)
-	if err := r.handler.store.SetApproval("web", true, "local"); err != nil {
+	if err := r.handler.Stacks.SetApproval("web", true, "local"); err != nil {
 		t.Fatal(err)
 	}
 	quiet := &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("none", "container", "web-app")}}

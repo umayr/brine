@@ -16,7 +16,6 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/auth/oidctest"
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/dill"
 )
 
 var providerRoutes = []string{
@@ -58,7 +57,7 @@ func newSSOServer(t *testing.T, with ...func(*config.Config)) *ssoServer {
 		set(cfg)
 	}
 	f := &classFixture{authn: authn, ownerToken: creds.APIToken, password: creds.Password}
-	f.s = New(cfg, agent.NewLocalAgent(quietEngine{}, dill.New()), nil, nil, nil, authn)
+	f.s = newServer(t, Deps{Config: cfg, Agent: agent.NewLocalAgent(quietEngine{}, nil), Auth: authn})
 	f.owner = f.signIn(t, creds.User, creds.Password)
 	return &ssoServer{f, p}
 }

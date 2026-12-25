@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -28,7 +29,7 @@ func TestASavedRecipeTextIsNotReportedAsNothingSaved(t *testing.T) {
 	if _, err := recipes.Create("Box", "", "", "old"); err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{recipes: keepsNoDetails{recipes}}
+	h := newHandler(t, Deps{Recipes: keepsNoDetails{recipes}})
 	r := httptest.NewRequest("PUT", "/", strings.NewReader(url.Values{"name": {"Crate"}, "body": {"new"}}.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	route := chi.NewRouteContext()

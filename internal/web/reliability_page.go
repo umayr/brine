@@ -33,11 +33,11 @@ type reliabilitySettingsData struct {
 
 func (h *Handler) settingsReliability(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := &reliabilitySettingsData{pageData: pageData{Page: "settings"}, BrowserSession: auth.CookieAuthenticated(r), On: h.webhooks != nil,
+	d := &reliabilitySettingsData{pageData: pageData{Page: "settings"}, BrowserSession: auth.CookieAuthenticated(r), On: h.Webhooks != nil,
 		MaxMinutes: webhooks.MaxReliabilityMinutes, MaxTries: webhooks.MaxReliabilityTries}
 	if d.On {
 		var err error
-		d.Reliability, err = h.webhooks.Reliability(r.Context())
+		d.Reliability, err = h.Webhooks.Reliability(r.Context())
 		d.Available = err == nil
 	}
 	directory := h.hostDirectory(r.Context())
@@ -55,12 +55,12 @@ func (h *Handler) reliabilitySave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
-	if h.webhooks == nil {
+	if h.Webhooks == nil {
 		http.Error(w, "Webhooks are not enabled in the server configuration.", http.StatusForbidden)
 		return
 	}
 	number := func(name string) int { n, _ := strconv.Atoi(r.PostForm.Get(name)); return n }
-	err := h.webhooks.SetReliability(r.Context(), webhooks.Reliability{
+	err := h.Webhooks.SetReliability(r.Context(), webhooks.Reliability{
 		StartHeld: r.PostForm.Get("start_held") == "on", AlertMinutes: number("alert_minutes"),
 		Restart: r.PostForm.Get("restart") == "on", Minutes: number("minutes"), Tries: number("tries"),
 	})
@@ -116,13 +116,13 @@ func (v stackReliability) OnOff(on bool) string { return onOff(on) }
 
 func (h *Handler) stackReliabilityOf(ctx context.Context, st *store.Stack) stackReliability {
 	v := stackReliability{Stack: st.Name, may: mayOfContext(ctx)}
-	if h.webhooks == nil {
+	if h.Webhooks == nil {
 		v.Off = "Brine starts and restarts nothing by itself: it is not started with --webhooks-enabled."
 		return v
 	}
 	var err, ownErr error
-	v.All, err = h.webhooks.Reliability(ctx)
-	v.Own, ownErr = h.webhooks.StackReliability(ctx, webhooks.StackID(st.Name, st.CreatedAt))
+	v.All, err = h.Webhooks.Reliability(ctx)
+	v.Own, ownErr = h.Webhooks.StackReliability(ctx, webhooks.StackID(st.Name, st.CreatedAt))
 	if err != nil || ownErr != nil {
 		v.Off = "The setting cannot be read, so Brine starts and restarts nothing by itself."
 		return v
@@ -130,15 +130,15 @@ func (h *Handler) stackReliabilityOf(ctx context.Context, st *store.Stack) stack
 	if does, said := h.checksStorage(ctx, st); said && !does {
 		v.Off = "Not supported: the agent on this stack's host is older, or may not deploy."
 	}
-	v.Waits, v.Since = h.deploys.Waits(st)
+	v.Waits, v.Since = h.Deploys.Waits(st)
 	return v
 }
 
 // expectsStorage reports whether a stack's files name a storage marker.
 func (h *Handler) expectsStorage(st *store.Stack) bool {
-	files, err := h.store.Files(st.Name)
+	files, err := h.Stacks.Files(st.Name)
 	return err == nil && slices.ContainsFunc(files, func(name string) bool {
-		text, err := h.store.ReadFile(st.Name, name)
+		text, err := h.Stacks.ReadFile(st.Name, name)
 		return err == nil && strings.Contains(text, "StorageMarker")
 	})
 }
@@ -153,7 +153,7 @@ func (h *Handler) holdable(ctx context.Context, st *store.Stack, containers []en
 
 // checksStorage is whether the agent on the stack's host does, if it has said.
 func (h *Handler) checksStorage(ctx context.Context, st *store.Stack) (does, said bool) {
-	host, ok := h.deploys.Host(st)
+	host, ok := h.Deploys.Host(st)
 	if !ok {
 		return false, false
 	}
@@ -182,9 +182,9 @@ func (h *Handler) saveStackReliability(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case !valid:
 		problem = reliabilityProblem(webhooks.ErrInvalid)
-	case h.webhooks != nil:
+	case h.Webhooks != nil:
 		problem = ""
-		if err := h.webhooks.SetStackReliability(r.Context(), webhooks.StackID(st.Name, st.CreatedAt), own); err != nil {
+		if err := h.Webhooks.SetStackReliability(r.Context(), webhooks.StackID(st.Name, st.CreatedAt), own); err != nil {
 			problem = reliabilityProblem(err)
 		}
 	}

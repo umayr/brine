@@ -42,7 +42,7 @@ func TestContainerActionFailuresAreUnconfirmedAndRedacted(t *testing.T) {
 		if inspectFailure {
 			eng = containerActionEngine{inspectErr: private}
 		}
-		h := &Handler{agent: agent.NewLocalAgent(eng, nil)}
+		h := newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, nil)})
 		for _, handler := range []http.HandlerFunc{h.containerStart, h.containerStop, h.containerRestart} {
 			w := httptest.NewRecorder()
 			handler(w, httptest.NewRequest(http.MethodPost, "/", nil))
@@ -55,7 +55,7 @@ func TestContainerActionFailuresAreUnconfirmedAndRedacted(t *testing.T) {
 
 func TestContainerActionRendersRequestedView(t *testing.T) {
 	eng := containerActionEngine{container: &engine.ContainerInfo{ID: "abc", Name: "example", State: "running", Status: "Up <1 second"}}
-	h := &Handler{agent: agent.NewLocalAgent(eng, nil)}
+	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, nil)})
 	for _, tc := range []struct {
 		query, unwanted string
 		want            []string
@@ -89,7 +89,7 @@ func TestContainerRowsHandlerStates(t *testing.T) {
 		{"populated", containerListEngine{containers: []engine.ContainerInfo{{ID: "123", Name: "example", State: "running"}}}, []string{"example", "Running", `href="/containers/123"`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := &Handler{agent: agent.NewLocalAgent(tc.engine, nil)}
+			h := newHandler(t, Deps{Agent: agent.NewLocalAgent(tc.engine, nil)})
 			w := httptest.NewRecorder()
 			h.containerRows(w, httptest.NewRequest("GET", "/web/containers", nil))
 			if w.Code != 200 {

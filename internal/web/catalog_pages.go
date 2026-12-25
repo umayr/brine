@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/catalog"
@@ -64,7 +65,7 @@ func (h *Handler) catalogAppPage(w http.ResponseWriter, r *http.Request) {
 // catalogHostChoices reads what each host last said of itself; nothing is asked
 // of it until the form is sent.
 func (h *Handler) catalogHostChoices(secrets bool) []catalogHostChoice {
-	if !h.deploys.PairedOn() {
+	if !h.Deploys.PairedOn() {
 		return nil
 	}
 	var out []catalogHostChoice
@@ -148,7 +149,7 @@ func (h *Handler) settingsCatalogs(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) catalogChange(change func(context.Context, *catalog.Sources, *http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if h.auth == nil || h.catalogSources == nil || !auth.CookieAuthenticated(r) {
+		if !auth.CookieAuthenticated(r) {
 			http.Error(w, "Sign in with a browser session to manage catalogs.", http.StatusForbidden)
 			return
 		}
@@ -159,7 +160,7 @@ func (h *Handler) catalogChange(change func(context.Context, *catalog.Sources, *
 		}
 		ctx, cancel := git.CreateContext(r.Context(), 0)
 		defer cancel()
-		if err := change(ctx, h.catalogSources, r); err != nil {
+		if err := change(ctx, h.Catalogs, r); err != nil {
 			h.renderAlert(w, "error", catalogFailure(err))
 			return
 		}

@@ -23,11 +23,12 @@ func auditPageRouter(t *testing.T, store *audit.Store, noAuth bool) http.Handler
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{auth: authn}
-	h.EnableAudit(store)
+	h := newHandler(t, Deps{Auth: authn})
+	h.Audit = store
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)
-	Mount(router, h, httpx.Timeouts{Default: time.Second})
+	h.Timeouts = httpx.Timeouts{Default: time.Second}
+	h.Mount(router)
 	return router
 }
 
@@ -136,7 +137,7 @@ func TestAuditPageStates(t *testing.T) {
 }
 
 func TestAuditPageIsInThePalette(t *testing.T) {
-	for _, p := range (&Handler{}).palettePages() {
+	for _, p := range (newHandler(t, Deps{})).palettePages() {
 		if p.Href == "/settings/audit" && p.Label == "Audit log" && p.Group == "Settings" {
 			return
 		}

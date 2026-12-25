@@ -23,10 +23,7 @@ const (
 // brineStacks are the stacks Brine knows, on every host. Without them, every
 // container is listed as another tool's, which claims nothing for Brine.
 func (h *Handler) brineStacks() []*store.Stack {
-	if h.store == nil {
-		return nil
-	}
-	stacks, err := h.store.List()
+	stacks, err := h.Stacks.List()
 	if err != nil {
 		slog.Warn("containers: stacks not read", "error", err)
 	}

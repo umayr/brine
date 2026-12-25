@@ -17,7 +17,7 @@ func TestSaveFromAStaleEditorIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.handler.recipes = recipes
+	r.handler.Recipes = recipes
 	if err := r.store.WriteFile("web", "nginx.conf", "one\n"); err != nil {
 		t.Fatal(err)
 	}

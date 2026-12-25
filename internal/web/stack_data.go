@@ -53,7 +53,7 @@ func (h *Handler) dataFilesOpen(r *http.Request, stack *store.Stack) bool {
 		return false
 	}
 	settings, err := h.fileSettings()
-	id, deploys := h.deploys.Host(stack)
+	id, deploys := h.Deploys.Host(stack)
 	return err == nil && deploys && settings.Allows(id)
 }
 
@@ -108,12 +108,12 @@ func (h *Handler) dataRequest(w http.ResponseWriter, r *http.Request) (*dataAt, 
 		http.NotFound(w, r)
 		return nil, false
 	}
-	stack, err := h.store.Get(chi.URLParam(r, "name"))
+	stack, err := h.Stacks.Get(chi.URLParam(r, "name"))
 	if err != nil {
 		http.NotFound(w, r)
 		return nil, false
 	}
-	id, deploys := h.deploys.Host(stack)
+	id, deploys := h.Deploys.Host(stack)
 	if !deploys || !settings.Allows(id) {
 		http.NotFound(w, r)
 		return nil, false
@@ -133,7 +133,7 @@ func (h *Handler) dataRequest(w http.ResponseWriter, r *http.Request) (*dataAt, 
 	at := &dataAt{host: id, limit: settings.MaxBytes, ref: ref}
 	at.page = &dataPage{pageData: pageData{Page: "stacks", ParentHref: "/stacks"}, Stack: stack.Name, HostName: h.hostName(id), Limit: int64(settings.MaxBytes),
 		Kind: ref.Kind, Place: ref.Name, Path: dataPath(string(in)), Moved: r.PostForm.Has("kind")}
-	at.page.CSRF = h.auth.CSRFFor(r)
+	at.page.CSRF = h.Auth.CSRFFor(r)
 	if ref.Kind != "" {
 		at.page.Crumbs = []dataCrumb{{Name: placeName(ref.Kind, ref.Name)}}
 		so := ""
@@ -196,7 +196,7 @@ func (h *Handler) dataList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) dataPlaces(ctx context.Context, at *dataAt) error {
-	places, err := h.hostDeploy.FilePlaces(ctx, at.host, at.ref.Stack)
+	places, err := h.Deploys.Requests.FilePlaces(ctx, at.host, at.ref.Stack)
 	if err != nil {
 		return err
 	}
@@ -215,7 +215,7 @@ func (h *Handler) dataPlaces(ctx context.Context, at *dataAt) error {
 }
 
 func (h *Handler) dataFolder(ctx context.Context, at *dataAt) error {
-	entries, more, err := h.hostDeploy.ListFiles(ctx, at.host, at.ref)
+	entries, more, err := h.Deploys.Requests.ListFiles(ctx, at.host, at.ref)
 	if err != nil {
 		return err
 	}
@@ -240,7 +240,7 @@ func (h *Handler) dataView(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), dataListFor)
 	defer cancel()
 	var text bytes.Buffer
-	err := h.hostDeploy.ReadFiles(ctx, at.host, at.ref, min(at.limit, maxDataView), func(e *agentapi.FileEntry) error {
+	err := h.Deploys.Requests.ReadFiles(ctx, at.host, at.ref, min(at.limit, maxDataView), func(e *agentapi.FileEntry) error {
 		if e.GetKind() != host.FileKindFile {
 			return errNotShown
 		}
@@ -271,7 +271,7 @@ func (h *Handler) dataDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	at.note(r.Context())
 	out := &dataSender{w: w, control: http.NewResponseController(w)}
-	err := h.hostDeploy.ReadFiles(r.Context(), at.host, at.ref, at.limit, func(e *agentapi.FileEntry) error {
+	err := h.Deploys.Requests.ReadFiles(r.Context(), at.host, at.ref, at.limit, func(e *agentapi.FileEntry) error {
 		name := string(e.GetName())
 		if e.GetKind() == host.FileKindFolder {
 			name += ".tar"

@@ -10,10 +10,6 @@ import (
 	"github.com/umayr/brine/internal/gitcred"
 )
 
-// EnableGitCredentials gives the pages the credentials Git signs in with. They
-// only ever write them.
-func (h *Handler) EnableGitCredentials(s *gitcred.Store) { h.gitCredentials = s }
-
 type gitSettingsData struct {
 	pageData
 	BrowserSession, Available bool
@@ -24,18 +20,12 @@ type gitSettingsData struct {
 func (h *Handler) settingsGit(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	d := &gitSettingsData{pageData: pageData{Page: "settings"}, BrowserSession: auth.CookieAuthenticated(r), Defaults: h.gitDefaults()}
-	if h.gitCredentials != nil {
-		list, err := h.gitCredentials.List()
-		d.Available, d.Credentials = err == nil, list
-	}
+	list, err := h.Git.Credentials.List()
+	d.Available, d.Credentials = err == nil, list
 	h.render(w, r, "settings/git.html", d)
 }
 
 func (h *Handler) gitForm(w http.ResponseWriter, r *http.Request) (func(), bool) {
-	if h.gitCredentials == nil {
-		http.Error(w, "Git credentials are not available.", http.StatusForbidden)
-		return nil, false
-	}
 	return h.credentialForm(w, r, "Sign in with a browser session to manage Git credentials.")
 }
 
@@ -43,11 +33,11 @@ func (h *Handler) gitForm(w http.ResponseWriter, r *http.Request) (func(), bool)
 // browser session may make. The returned function ends the submission.
 func (h *Handler) credentialForm(w http.ResponseWriter, r *http.Request, signIn string) (func(), bool) {
 	w.Header().Set("Cache-Control", "no-store")
-	if h.auth == nil || !auth.CookieAuthenticated(r) {
+	if !auth.CookieAuthenticated(r) {
 		http.Error(w, signIn, http.StatusForbidden)
 		return nil, false
 	}
-	_, release, ok := h.auth.SubmissionLease(r)
+	_, release, ok := h.Auth.SubmissionLease(r)
 	if !ok {
 		http.Error(w, "Session expired", http.StatusForbidden)
 		return nil, false
@@ -96,7 +86,7 @@ func (h *Handler) gitSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err == nil {
-		err = h.gitCredentials.Save(entry)
+		err = h.Git.Credentials.Save(entry)
 	}
 	if err != nil {
 		// Every error here is a fixed sentence: none repeats what was typed.
@@ -112,7 +102,7 @@ func (h *Handler) gitDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer done()
-	if err := h.gitCredentials.Delete(r.PostForm.Get("host"), r.PostForm.Get("kind")); err != nil {
+	if err := h.Git.Credentials.Delete(r.PostForm.Get("host"), r.PostForm.Get("kind")); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
@@ -132,10 +122,7 @@ type gitDefaults struct {
 }
 
 func (h *Handler) gitDefaults() gitDefaults {
-	if h.git == nil {
-		return gitDefaults{Interval: defaultInterval}
-	}
-	s, err := h.git.Settings.Read()
+	s, err := h.Git.Settings.Read()
 	return gitDefaults{cmp.Or(s.PollInterval, defaultInterval), s.Submodules, s.SubmoduleHosts, err}
 }
 
@@ -146,7 +133,7 @@ func (h *Handler) gitDefaultsSave(w http.ResponseWriter, r *http.Request) {
 	}
 	defer done()
 	f := r.PostForm
-	if err := h.git.Settings.Save(git.Settings{
+	if err := h.Git.Settings.Save(git.Settings{
 		PollInterval: f.Get("poll_interval"), Submodules: f.Get("submodules") == "on", SubmoduleHosts: strings.Fields(f.Get("submodule_hosts")),
 	}); err != nil {
 		h.renderAlert(w, "error", err.Error())

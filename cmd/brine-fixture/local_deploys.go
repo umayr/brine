@@ -25,7 +25,6 @@ import (
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
 )
 
 // localDeployGitStack is the Git stack the local-deploys fixture adds, so that
@@ -279,7 +278,7 @@ func fixtureCheckout(st *store.FSStore, name, repo, origin string) error {
 	return os.WriteFile(filepath.Join(repo, "data.db"), []byte("a container's\n"), 0o600)
 }
 
-func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, deps deploys.Deps, dir string, gitStacks, rollback bool, eng *fixtureEngine, secrets *secretfiles.Manager, logins *registrylogin.Store) (func(), *deploys.Service, error) {
+func fixtureLocalDeploys(st *store.FSStore, deps deploys.Deps, dir string, gitStacks, rollback bool, eng *fixtureEngine, secrets *secretfiles.Manager, logins *registrylogin.Store) (func(), *deploys.Service, error) {
 	if rollback {
 		for _, name := range []string{rollbackRefusedStack, earlierStack, photosStack, musicStack} {
 			recipe := fixturePkl(name)
@@ -351,7 +350,6 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, deps deploys.D
 		local.Close()
 		return nil, nil, err
 	}
-	h.EnableDeploys(service)
 	service.NoteAutoDeploy(localAutoDeployStack, deploys.AutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
 	return local.Close, service, nil
 }

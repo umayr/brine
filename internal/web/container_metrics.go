@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/engine"
 )
 
@@ -21,7 +22,7 @@ type containerMetricsData struct {
 }
 
 func (h *Handler) hasContainerMetrics() bool {
-	return h.agent != nil && engine.Offers[engine.ContainerMetricsReader](h.agent.Engine())
+	return engine.Offers[engine.ContainerMetricsReader](h.Agent.Engine())
 }
 
 func (h *Handler) containerMetrics(w http.ResponseWriter, r *http.Request) {
@@ -31,7 +32,7 @@ func (h *Handler) containerMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := containerMetricsData{Unavailable: true}
-	reader := h.agent.Engine().(engine.ContainerMetricsReader)
+	reader := h.Agent.Engine().(engine.ContainerMetricsReader)
 	if m, err := reader.ReadContainerMetrics(r.Context(), chi.URLParam(r, "id")); err == nil {
 		data = projectContainerMetrics(m, time.Now())
 	}

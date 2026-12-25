@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
@@ -42,12 +43,12 @@ func shownLabels(r *http.Request, c *engine.ContainerInfo) *engine.ContainerInfo
 
 func (h *Handler) containerDetail(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	c, err := h.agent.Engine().InspectContainer(r.Context(), id)
+	c, err := h.Agent.Engine().InspectContainer(r.Context(), id)
 	if err != nil {
 		http.Error(w, "Container not found", http.StatusNotFound)
 		return
 	}
-	attachRestarts(r.Context(), h.agent.Engine(), c)
+	attachRestarts(r.Context(), h.Agent.Engine(), c)
 	h.render(w, r, "containers/detail.html", &containerDetailData{
 		pageData:         pageData{Page: "containers", ParentHref: "/containers"},
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: c.Name}},
@@ -60,7 +61,7 @@ func (h *Handler) containerDetail(w http.ResponseWriter, r *http.Request) {
 // --- HTMX partials ---
 
 func (h *Handler) containerRows(w http.ResponseWriter, r *http.Request) {
-	containers, err := h.agent.Engine().ListContainers(r.Context())
+	containers, err := h.Agent.Engine().ListContainers(r.Context())
 	if err != nil {
 		h.renderPartial(w, r, "container-list-error", err.Error())
 		return
@@ -80,21 +81,21 @@ func (h *Handler) managedContainerAction(w http.ResponseWriter, r *http.Request,
 			http.Error(w, "Only an owner may make an emergency stop", http.StatusForbidden)
 			return true
 		}
-		if c, err := h.agent.Engine().InspectContainer(r.Context(), id); err == nil && c != nil && engine.DillAssociated(c) {
+		if c, err := h.Agent.Engine().InspectContainer(r.Context(), id); err == nil && c != nil && engine.DillAssociated(c) {
 			slog.Warn("emergency stop of Dill-managed container bypasses Dill", "container", c.ID, "stack", c.Labels["dill.stack"], "service", c.Labels["dill.service"], "actor", auth.Identity(r))
 		}
 		return false
 	}
-	t, err := agent.ResolveManagedService(r.Context(), h.agent, h.store, id)
+	t, err := agent.ResolveManagedService(r.Context(), h.Agent, h.Stacks, id)
 	if err == nil && t == nil {
 		return false
 	}
 	var refusal *agent.ManagedRefusal
 	switch {
-	case err == nil && h.deploys.LocalOn():
+	case err == nil && h.Deploys.LocalOn():
 		h.agentServiceAction(w, r, id, t, action)
 	case err == nil:
-		http.Error(w, h.deploys.LocalOff()+". No action was taken.", http.StatusServiceUnavailable)
+		http.Error(w, h.Deploys.LocalOff()+". No action was taken.", http.StatusServiceUnavailable)
 	case errors.Is(err, agent.ErrInspectUnavailable):
 		http.Error(w, "Container action could not be confirmed", http.StatusBadGateway)
 	case errors.As(err, &refusal):
@@ -110,16 +111,16 @@ func (h *Handler) managedContainerAction(w http.ResponseWriter, r *http.Request,
 // then apply that plan, saved before it is sent and never resent. What a person
 // would have to review first is refused, as for the API, and nothing is sent.
 func (h *Handler) agentServiceAction(w http.ResponseWriter, r *http.Request, id string, t *agent.ManagedService, action string) {
-	stack, err := h.store.Get(t.Stack)
+	stack, err := h.Stacks.Get(t.Stack)
 	if err != nil {
 		http.Error(w, "Owning stack is not registered in Brine; no action was taken", http.StatusConflict)
 		return
 	}
-	if host, _ := h.deploys.Host(stack); host != hostdeploy.LocalHost {
+	if host, _ := h.Deploys.Host(stack); host != hostdeploy.LocalHost {
 		http.Error(w, "Owning stack deploys to a host, not Brine's own; no action was taken", http.StatusConflict)
 		return
 	}
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
 	rec, refusal := h.serviceRun(ctx, r, t.Stack, t.Service, hostdeploy.Action(action))
 	if refusal != "" {
@@ -141,7 +142,7 @@ func (h *Handler) containerStart(w http.ResponseWriter, r *http.Request) {
 	if h.managedContainerAction(w, r, id, "start") {
 		return
 	}
-	if err := h.agent.Engine().StartContainer(r.Context(), id); err != nil {
+	if err := h.Agent.Engine().StartContainer(r.Context(), id); err != nil {
 		http.Error(w, "Container action could not be confirmed", http.StatusBadGateway)
 		return
 	}
@@ -153,7 +154,7 @@ func (h *Handler) containerStop(w http.ResponseWriter, r *http.Request) {
 	if h.managedContainerAction(w, r, id, "stop") {
 		return
 	}
-	if err := h.agent.Engine().StopContainer(r.Context(), id); err != nil {
+	if err := h.Agent.Engine().StopContainer(r.Context(), id); err != nil {
 		http.Error(w, "Container action could not be confirmed", http.StatusBadGateway)
 		return
 	}
@@ -165,7 +166,7 @@ func (h *Handler) containerRestart(w http.ResponseWriter, r *http.Request) {
 	if h.managedContainerAction(w, r, id, "restart") {
 		return
 	}
-	if err := h.agent.Engine().RestartContainer(r.Context(), id); err != nil {
+	if err := h.Agent.Engine().RestartContainer(r.Context(), id); err != nil {
 		http.Error(w, "Container action could not be confirmed", http.StatusBadGateway)
 		return
 	}
@@ -173,7 +174,7 @@ func (h *Handler) containerRestart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) renderContainerRow(w http.ResponseWriter, r *http.Request, id string) {
-	c, err := h.agent.Engine().InspectContainer(r.Context(), id)
+	c, err := h.Agent.Engine().InspectContainer(r.Context(), id)
 	if err != nil {
 		http.Error(w, "Container action could not be confirmed", http.StatusBadGateway)
 		return
@@ -198,7 +199,7 @@ func attachRestarts(ctx context.Context, eng engine.Engine, c *engine.ContainerI
 
 // containerLogsSSE streams container logs as Server-Sent Events.
 func (h *Handler) containerLogsSSE(w http.ResponseWriter, r *http.Request) {
-	h.streamContainerLogs(w, r, "", func() engine.Engine { return h.agent.Engine() }, chi.URLParam(r, "id"))
+	h.streamContainerLogs(w, r, "", func() engine.Engine { return h.Agent.Engine() }, chi.URLParam(r, "id"))
 }
 
 // logOptions reads tail, 1 to 1000 (a paired host's agent refuses "all of
@@ -238,7 +239,7 @@ func logOptions(r *http.Request) (tail int, follow bool, marks map[string]logMar
 func (h *Handler) logContext(w http.ResponseWriter, r *http.Request, limit time.Duration) (context.Context, func(), bool) {
 	ctx, release := r.Context(), func() {}
 	if auth.CookieAuthenticated(r) {
-		live, done, ok := h.auth.SessionContext(r)
+		live, done, ok := h.Auth.SessionContext(r)
 		if !ok {
 			http.Error(w, "Log session unavailable", http.StatusForbidden)
 			return nil, nil, false

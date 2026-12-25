@@ -45,7 +45,7 @@ func TestUpdateRulePageAndAPI(t *testing.T) {
 		t.Fatalf("without webhooks: %s", w.Body.String())
 	}
 	d := &backupFixtureDispatcher{}
-	r.handler.EnableWebhooks(svc, d)
+	r.handler.Webhooks, r.handler.Triggers = svc, d
 	if body := page(); !strings.Contains(body, off) || !strings.Contains(body, `hx-post="`+at+`"`) || strings.Contains(body, "Turn off") {
 		t.Fatalf("unset: %s", body)
 	}
@@ -126,7 +126,7 @@ func TestUpdateRuleSaysWhyItCannotRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = svc.Close() })
-	r.handler.EnableWebhooks(svc, &backupFixtureDispatcher{})
+	r.handler.Webhooks, r.handler.Triggers = svc, &backupFixtureDispatcher{}
 	r.checks(t, t.TempDir()+"/checks.json")
 	ctx := context.Background()
 	rule := updateRuleForm{Steps: []string{"same"}, Days: webhooks.UpdateDays, From: "01:00", Until: "02:00", Zone: "UTC"}
@@ -163,7 +163,7 @@ func TestUpdateRuleSaysWhatTheTagsCanTake(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = svc.Close() })
-	r.handler.EnableWebhooks(svc, &backupFixtureDispatcher{})
+	r.handler.Webhooks, r.handler.Triggers = svc, &backupFixtureDispatcher{}
 	st := mustStack(t, r)
 	v := r.handler.updateRuleView(t.Context(), st)
 	if len(v.Tags) != 2 || v.Tags[0].Service != "db" || v.Tags[0].Tag != "17" || v.Tags[0].Text() != "same tag only; its next version is a major one" {
@@ -205,7 +205,7 @@ func TestTagStepsWithoutImageChecks(t *testing.T) {
 	if err := os.Chtimes(filepath.Join(dir, "web"), old, old); err != nil {
 		t.Fatal(err)
 	}
-	r.handler.hostDeploy.Store = hostdeploy.NewStore(dir)
+	r.handler.Deploys.Requests.Store = hostdeploy.NewStore(dir)
 	if tags := r.handler.tagSteps(&store.Stack{Name: "web"}); len(tags) != 0 {
 		t.Errorf("%+v", tags)
 	}
@@ -231,7 +231,7 @@ func TestUpdateRuleRefusalIsInHistory(t *testing.T) {
 	defer cancel()
 	d := &ruleOnceDispatcher{change: webhooks.UpdateChange{Step: webhooks.StepMinor, Service: "web", From: webImage, To: hosttest.LaterImage}}
 	d.result, d.ran = webhooks.TriggerResult{Status: "rejected", Reason: "plan_has_more"}, cancel
-	r.handler.EnableWebhooks(svc, d)
+	r.handler.Webhooks, r.handler.Triggers = svc, d
 	all := url.Values{"steps": {"minor"}, "days": webhooks.UpdateDays, "from": {"00:00"}, "until": {"00:00"}, "zone": {"UTC"}}
 	if w := r.post("/web/stacks/web/update-rule", all); !strings.Contains(w.Body.String(), "minor; every day") {
 		t.Fatal(w.Body.String())

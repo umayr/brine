@@ -15,7 +15,6 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
@@ -50,7 +49,7 @@ func TestStackReadDistinguishesMissingFromUnavailableMetadata(t *testing.T) {
 	}
 	r := chi.NewRouter()
 	r.Use(a.Middleware)
-	Mount(r, nil, st, nil, nil, httpx.Timeouts{}, 0)
+	mount(t, r, Deps{Stacks: st})
 	for _, tc := range []struct {
 		name, body string
 		status     int
@@ -102,7 +101,7 @@ func TestStackLifecycleRefusalRedactsConfigurationReadFailure(t *testing.T) {
 				return errors.New("synthetic source guard")
 			}
 			r := chi.NewRouter()
-			Mount(r, agent.NewLocalAgent(nil, runner), unreadableDemo(t, &store.Stack{Name: "demo"}), nil, nil, httpx.Timeouts{}, time.Second)
+			mount(t, r, Deps{LocalOff: "Brine's own agent did not start", Agent: agent.NewLocalAgent(nil, runner), Stacks: unreadableDemo(t, &store.Stack{Name: "demo"}), DeployTimeout: time.Second})
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest(route.method, "/api/stacks/demo"+route.suffix, nil))
 			if w.Code != http.StatusServiceUnavailable || w.Header().Get("Content-Type") != "application/json" || !strings.Contains(w.Body.String(), `"code":"local_deploys_off"`) || strings.Contains(w.Body.String(), "private diagnostic") {
@@ -128,7 +127,7 @@ func TestStackReadAndUpdateErrors(t *testing.T) {
 		if tc.stack.Name == "demo" {
 			st = unreadableDemo(t, &tc.stack)
 		}
-		Mount(r, nil, st, nil, nil, httpx.Timeouts{}, time.Second)
+		mount(t, r, Deps{Stacks: st, DeployTimeout: time.Second})
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest(tc.method, "/api/stacks/demo", strings.NewReader(tc.body)))
 		if w.Code != tc.status || strings.Contains(w.Body.String(), "private diagnostic") {

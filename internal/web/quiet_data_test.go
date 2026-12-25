@@ -119,7 +119,7 @@ func quietRig(t *testing.T) (*groupsRig, *store.FSStore) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rig.handler.store = st
+	useStacks(t, rig.handler, st)
 	return rig, st
 }
 
@@ -290,7 +290,7 @@ func TestUsageSumLacksNothingSilently(t *testing.T) {
 
 func TestStackUsageRoute(t *testing.T) {
 	rig, st := quietRig(t)
-	rig.handler.engine = "docker"
+	rig.handler.Engine = "docker"
 	rig.local.Add(stackContainer("app", "web", "running", "Up"))
 	addStack(t, st, "app", "")
 	id, agentHandle := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ea", stackContainer("far", "web", "running", "Up")))
@@ -315,13 +315,13 @@ func TestStackUsageRoute(t *testing.T) {
 		t.Errorf("old agent: %d %s", w.Code, w.Body)
 	}
 	// Podman's readings are shown as Docker's are.
-	rig.handler.engine = "podman"
+	rig.handler.Engine = "podman"
 	if w := rig.get("/web/stacks/app/usage"); !strings.Contains(w.Body.String(), "1.5%") {
 		t.Errorf("Podman: %s", w.Body)
 	}
 	// An engine that reports no readings is not why a stack with no containers
 	// shows none.
-	rig.handler.agent = agent.NewLocalAgent(struct{ engine.Engine }{rig.local}, nil)
+	rig.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(struct{ engine.Engine }{rig.local}, nil), rig.handler.Stacks, t.TempDir())
 	if w := rig.get("/web/stacks/bare/usage"); !strings.Contains(w.Body.String(), "has no containers") || strings.Contains(w.Body.String(), "does not report") {
 		t.Errorf("no containers: %s", w.Body)
 	}

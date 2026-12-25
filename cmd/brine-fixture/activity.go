@@ -21,19 +21,14 @@ import (
 // with a dispatcher that only returns scripted results.
 var activityStacks = []string{"edge-sync", "edge-docs", "edge-blog"}
 
-type activityFixture struct{ mode string }
-
-func newActivityFixture(mode string) *activityFixture { return &activityFixture{mode: mode} }
-
 func hexRun(c string, n int) string { return strings.Repeat(c, n) }
 
-// seedDeploys keeps the deploy records of Brine's own agent in the real record
+// seedActivity keeps the deploy records of Brine's own agent in the real record
 // store the stack pages read: two for edge-docs (a webhook's up that succeeded
 // and a down that failed) and the history of the three base stacks, enough of it
-// to need a second page. Nothing deploys them; the store is only read. Without a
-// store (the agent is off) there is nothing to seed. In unreadable mode a damaged
+// to need a second page. Nothing deploys them; the store is only read. In unreadable mode a damaged
 // record makes the whole source unavailable.
-func (a *activityFixture) seedDeploys(st *hostdeploy.Store, dir string) error {
+func seedActivity(st *hostdeploy.Store, dir, mode string) error {
 	now := time.Now().UTC()
 	n := 0
 	save := func(stack string, action hostdeploy.Action, outcome hostdeploy.Outcome, actor string, reason hostdeploy.Reason, ago time.Duration) error {
@@ -84,7 +79,7 @@ func (a *activityFixture) seedDeploys(st *hostdeploy.Store, dir string) error {
 			return err
 		}
 	}
-	if a.mode == "unreadable" {
+	if mode == "unreadable" {
 		if err := os.WriteFile(filepath.Join(dir, "host-deploys", "edge-docs", hexRun("f", 32)+".json"), []byte("{"), 0o600); err != nil {
 			return err
 		}
@@ -121,9 +116,9 @@ func (h scriptedHooks) ActivityNames() (map[string]string, string, error) {
 	return h.stacks, "hook_local", nil
 }
 
-// enableWebhooks opens a real webhook store, signs and accepts a few synthetic
+// activityWebhooks opens a real webhook store, signs and accepts a few synthetic
 // requests and runs the worker with the scripted dispatcher above.
-func (a *activityFixture) enableWebhooks(h *web.Handler, dir string) (func(), error) {
+func activityWebhooks(d *web.Deps, dir string) (func(), error) {
 	svc, err := webhooks.Open(webhooks.Config{Directory: filepath.Join(dir, "webhooks"), EncryptionKey: bytes.Repeat([]byte{7}, 32)})
 	if err != nil {
 		return nil, err
@@ -133,7 +128,7 @@ func (a *activityFixture) enableWebhooks(h *web.Handler, dir string) (func(), er
 		names["hook_"+n] = n
 	}
 	disp := scriptedHooks{stacks: names}
-	h.EnableWebhooks(svc, disp)
+	d.Webhooks, d.Triggers = svc, disp
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); _ = svc.RunTriggers(ctx, disp) }()

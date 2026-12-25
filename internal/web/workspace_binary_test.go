@@ -56,7 +56,7 @@ func TestWorkspaceBinaryFileEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.handler.recipes = recipes
+	r.handler.Recipes = recipes
 	data := allBytes()
 	if w := r.upload("/web/stacks/web/files/upload", "certs/server.p12", "any.p12", data, nil); w.Code == 200 {
 		t.Fatalf("an upload without a session was accepted: %d", w.Code)
@@ -112,7 +112,7 @@ func TestWorkspaceBinaryFileEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, err := r.handler.deploys.Source(context.Background(), stack, nil)
+	src, err := r.handler.Deploys.Source(context.Background(), stack, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +164,7 @@ func TestGitStackServesOnlyTheFilesItDeploys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.handler.recipes = recipes
+	r.handler.Recipes = recipes
 	repo, _ := r.store.RepoDir("g")
 	if err := os.MkdirAll(repo, 0o700); err != nil {
 		t.Fatal(err)

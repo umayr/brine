@@ -12,9 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -47,7 +44,7 @@ func TestRepositoryFromConnectToPull(t *testing.T) {
 	commit("web/compose.pkl", recipe)
 	commit("db/compose.pkl", recipe)
 
-	cfg := *f.s.cfg
+	cfg := *f.s.Config
 	stacks, err := store.NewFSStore(cfg.DataDir)
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +52,7 @@ func TestRepositoryFromConnectToPull(t *testing.T) {
 	if _, err := stacks.Create("db", recipe+"// workspace\n"); err != nil {
 		t.Fatal(err)
 	}
-	f.s = New(&cfg, agent.NewLocalAgent(nil, dill.New()), stacks, nil, git.New(), f.authn)
+	f.s = newServer(t, Deps{Config: &cfg, Stacks: stacks, Auth: f.authn})
 
 	call := func(method, path, body string, want int) string {
 		t.Helper()

@@ -200,7 +200,7 @@ func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *
 		d.Steps = append(d.Steps, step)
 	}
 	stopped := map[string]bool{}
-	if stack, err := h.store.Get(rec.Stack); err == nil {
+	if stack, err := h.Stacks.Get(rec.Stack); err == nil {
 		views := h.unknownData(stack, rec.Restores(), rec.Accepts(), rec.Skips())
 		for _, v := range views {
 			stopped[v.Service] = !v.MayBeWriting
@@ -236,17 +236,17 @@ func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *
 func (h *Handler) restoreOffers(ctx context.Context, rec *hostdeploy.Record) ([]restoreOffer, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	list, _, restores, err := h.hostDeploy.Snapshots(ctx, rec.Stack, rec.Host)
+	list, _, restores, err := h.Deploys.Requests.Snapshots(ctx, rec.Stack, rec.Host)
 	if err != nil || !restores {
 		return nil, err
 	}
-	records, err := h.deploys.Records(rec.Stack)
+	records, err := h.Deploys.Records(rec.Stack)
 	if err != nil {
 		return nil, err
 	}
 	req := rec.Images()
 	chosen := rec.Restores()
-	images := h.hostDeploy.HostImages(ctx, rec.Host)
+	images := h.Deploys.Requests.HostImages(ctx, rec.Host)
 	var out []restoreOffer
 	seen := map[string]bool{}
 	for _, x := range list {
@@ -292,14 +292,14 @@ func (h *Handler) redeploys(ctx context.Context, stack *store.Stack, rec *hostde
 	if stack.Git != nil {
 		v.Current = "Git"
 	}
-	if base, err := h.hostDeploy.Store.Load(rec.Stack, rec.Base); err == nil {
+	if base, err := h.Deploys.Requests.Store.Load(rec.Stack, rec.Base); err == nil {
 		v.At = base.CreatedAt
-		v.Changed, v.ChangedKnown = h.hostDeploy.Store.ChangedVariables(base, rec)
+		v.Changed, v.ChangedKnown = h.Deploys.Requests.Store.ChangedVariables(base, rec)
 		for i, name := range v.Changed {
 			v.Changed[i] = strings.TrimPrefix(name, configvars.Prefix)
 		}
 	}
-	v.Differs, v.CurrentRevision = h.deploys.SourceSince(ctx, stack, rec)
+	v.Differs, v.CurrentRevision = h.Deploys.SourceSince(ctx, stack, rec)
 	return v
 }
 
@@ -307,12 +307,12 @@ func (h *Handler) redeploys(ctx context.Context, stack *store.Stack, rec *hostde
 // over what a go back or a restore runs: "yes", "" for none, or "unknown" when
 // the triggers cannot be read.
 func (h *Handler) deployTriggers(ctx context.Context, stack *store.Stack) string {
-	if h.webhooks == nil {
+	if h.Webhooks == nil {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	triggers, err := h.webhooks.Triggers(ctx)
+	triggers, err := h.Webhooks.Triggers(ctx)
 	if err != nil {
 		return "unknown"
 	}
@@ -394,12 +394,12 @@ func wayOn(restores map[string]string, accepts, skips []string) string {
 // what its host last said. It asks no host. restores and accepts are what a
 // review already chose, which each way on keeps.
 func (h *Handler) unknownData(stack *store.Stack, restores map[string]string, accepts, skips []string) []unknownView {
-	unknown := h.deploys.DataUnknown(stack)
+	unknown := h.Deploys.DataUnknown(stack)
 	if len(unknown) == 0 {
 		return nil
 	}
-	host, _ := h.deploys.Host(stack)
-	blocking, _ := h.hostDeploy.Store.UnresolvedSince(stack.Name, stack.CreatedAt)
+	host, _ := h.Deploys.Host(stack)
+	blocking, _ := h.Deploys.Requests.Store.UnresolvedSince(stack.Name, stack.CreatedAt)
 	var out []unknownView
 	for _, u := range unknown {
 		v := unknownView{Unknown: u, Stack: stack.Name, HostName: h.hostName(host), Blocked: blocking != nil,
@@ -434,11 +434,11 @@ func (h *Handler) unknownData(stack *store.Stack, restores map[string]string, ac
 func (h *Handler) withoutGone(stack, host string, views []unknownView) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	list, _, _, err := h.hostDeploy.Snapshots(ctx, stack, host)
+	list, _, _, err := h.Deploys.Requests.Snapshots(ctx, stack, host)
 	if err != nil || len(list) == 0 {
 		return
 	}
-	images := h.hostDeploy.HostImages(ctx, host)
+	images := h.Deploys.Requests.HostImages(ctx, host)
 	gone := func(id string) bool {
 		return slices.ContainsFunc(list, func(x *agentapi.DataSnapshot) bool {
 			return x.GetId() == id && images.Gone(x.GetImageId())
@@ -494,14 +494,14 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	host, deploys := h.deploys.Host(stack)
+	host, deploys := h.Deploys.Host(stack)
 	if !deploys {
 		return
 	}
 	data := snapshotList{Stack: stack.Name, HostName: h.hostName(host)}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	list, supported, restores, err := h.hostDeploy.Snapshots(ctx, stack.Name, host)
+	list, supported, restores, err := h.Deploys.Requests.Snapshots(ctx, stack.Name, host)
 	used := h.usesSnapshots(stack.Name, host)
 	switch {
 	case err != nil:
@@ -519,12 +519,12 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Unreadable records vouch for none, and a restore of this stack needs them.
-	records, ownErr := h.deploys.Records(stack.Name)
-	all, allErr := h.hostDeploy.Store.List(stack.Name)
+	records, ownErr := h.Deploys.Records(stack.Name)
+	all, allErr := h.Deploys.Requests.Store.List(stack.Name)
 	readable := ownErr == nil && allErr == nil
 	var images hostdeploy.ImagePresence
 	if len(list) > 0 {
-		images = h.hostDeploy.HostImages(ctx, host)
+		images = h.Deploys.Requests.HostImages(ctx, host)
 	}
 	for _, x := range list {
 		row := snapshotRow{Service: x.GetService(), ID: x.GetId(), ImageID: x.GetImageId(), State: x.GetState(),
@@ -558,7 +558,7 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 // snapshot step.
 func (h *Handler) usesSnapshots(stack, host string) bool {
 	// Those that can be read are enough to say it did.
-	records, _ := h.hostDeploy.Store.List(stack)
+	records, _ := h.Deploys.Requests.Store.List(stack)
 	return slices.ContainsFunc(records, func(rec *hostdeploy.Record) bool {
 		if rec.Host != host {
 			return false
@@ -706,7 +706,7 @@ func snapshotFields(rec *hostdeploy.Record, add func(label, value string)) {
 // DataUnknownNote says, for the API, whose data is unknown and what names the
 // ways on.
 func (h *Handler) DataUnknownNote(name string) string {
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		return ""
 	}

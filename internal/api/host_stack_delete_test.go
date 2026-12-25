@@ -17,7 +17,6 @@ import (
 // fake host-stack runner so that an unresolved request can be set.
 type deleteRig struct {
 	*hostsAPIRig
-	fake *fakeHostStacks
 	host string
 	eng  *hosttest.Engine
 	agnt *hosttest.Agent
@@ -26,8 +25,6 @@ type deleteRig struct {
 func newDeleteRig(t *testing.T) *deleteRig {
 	t.Helper()
 	rig := newHostsAPIRigWithStore(t)
-	fake := &fakeHostStacks{}
-	rig.start.SetHostStacks(fake)
 	eng := hosttest.NewEngine("e1", apiRunning("web"))
 	id, agnt := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	if _, err := rig.stacks.Create("demo", "x"); err != nil {
@@ -36,7 +33,7 @@ func newDeleteRig(t *testing.T) *deleteRig {
 	if err := rig.stacks.SetHost("demo", id); err != nil {
 		t.Fatal(err)
 	}
-	return &deleteRig{hostsAPIRig: rig, fake: fake, host: id, eng: eng, agnt: agnt}
+	return &deleteRig{hostsAPIRig: rig, host: id, eng: eng, agnt: agnt}
 }
 
 // stillThere reports whether the stack record is kept, which every refusal must do.

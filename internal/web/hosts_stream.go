@@ -90,8 +90,8 @@ func (h *Handler) hostsStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	if auth.CookieAuthenticated(r) && h.auth != nil {
-		live, release, ok := h.auth.SessionContext(r)
+	if auth.CookieAuthenticated(r) {
+		live, release, ok := h.Auth.SessionContext(r)
 		if !ok {
 			http.Error(w, "Session unavailable", http.StatusForbidden)
 			return

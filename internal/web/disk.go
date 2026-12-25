@@ -68,11 +68,7 @@ func (h *Handler) diskPage(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) diskData(r *http.Request, id string) *diskUsageData {
 	data := &diskUsageData{may: mayOf(r), HostID: id, HostName: h.hostNames(r.Context())[id]}
-	if h.hostDeploy == nil {
-		data.Problem = "Disk usage needs Brine's own agent, which is not running."
-		return data
-	}
-	last, err := h.hostDeploy.Store.LastRemoval(id)
+	last, err := h.Deploys.Requests.Store.LastRemoval(id)
 	if err != nil {
 		data.Problem = "The record of earlier removals cannot be read."
 	}
@@ -94,7 +90,7 @@ func diskProblem(ctx context.Context, name string, err error) string {
 }
 
 func (h *Handler) diskRead(r *http.Request, data *diskUsageData) {
-	usage, err := h.hostDeploy.DiskUsage(r.Context(), data.HostID)
+	usage, err := h.Deploys.Requests.DiskUsage(r.Context(), data.HostID)
 	if err != nil {
 		data.Problem = diskProblem(r.Context(), data.HostName, err)
 		return
@@ -109,9 +105,7 @@ func (h *Handler) diskUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := h.diskData(r, id)
-	if h.hostDeploy != nil {
-		h.diskRead(r, data)
-	}
+	h.diskRead(r, data)
 	h.renderPartial(w, r, "disk-usage", data)
 }
 
@@ -128,11 +122,7 @@ func (h *Handler) diskRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := h.diskData(r, id)
-	if h.hostDeploy == nil {
-		h.renderPartial(w, r, "disk-usage", data)
-		return
-	}
-	removal, err := h.hostDeploy.RemoveImages(r.Context(), id, r.PostForm.Get("review"), r.PostForm["image"])
+	removal, err := h.Deploys.Requests.RemoveImages(r.Context(), id, r.PostForm.Get("review"), r.PostForm["image"])
 	data.Removal = removal
 	switch {
 	case errors.Is(err, hostdeploy.ErrReviewGone):

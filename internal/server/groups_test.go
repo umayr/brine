@@ -25,7 +25,7 @@ func jsonAs(f *classFixture, p principal, csrf bool, method, path, body string) 
 func TestGroupRequestsAreChecked(t *testing.T) {
 	f := withStack(t)
 	for _, name := range []string{"db", "alone"} {
-		if _, err := f.s.store.Create(name, "// "+sourceSentinel+"\n"); err != nil {
+		if _, err := f.s.Stacks.Create(name, "// "+sourceSentinel+"\n"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -86,7 +86,7 @@ func TestGroupRequestsAreChecked(t *testing.T) {
 	if w := f.send(f.post(owner, "/settings/groups/"+id+"/move", url.Values{"stack": {"web"}, "to": {"up"}, "version": {"1"}})); w.Code != http.StatusOK {
 		t.Fatalf("move: %d %s", w.Code, w.Body)
 	}
-	if names, err := f.s.web.Groups().Stacks(id); err != nil || strings.Join(names, " ") != "web db" {
+	if names, err := f.s.groups.Stacks(id); err != nil || strings.Join(names, " ") != "web db" {
 		t.Fatal(names, err)
 	}
 	get := func(path string) string {
@@ -124,7 +124,7 @@ type apiGroupAnswer struct {
 func TestGroupRulesReachEachStack(t *testing.T) {
 	s, _, _, tr := hostAutomationRig(t)
 	ctx := context.Background()
-	g := s.web.Groups()
+	g := s.groups
 	member := []groups.Member{{Stack: "example", StackID: tr.StackID}}
 	rule := func(from string) *groups.Rule {
 		return &groups.Rule{Steps: []string{"same"}, Days: webhooks.UpdateDays, From: from, Until: "23:00", Zone: "UTC"}

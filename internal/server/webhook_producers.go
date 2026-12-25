@@ -74,10 +74,10 @@ func (s *Server) newWebhookObservation(ctx context.Context, path, action string,
 	if ctx.Value(webhookObservedOperationKey{}) != nil {
 		return nil, nil
 	}
-	if s.store == nil || s.webhooks == nil {
+	if s.webhooks == nil {
 		return nil, webhooks.ErrInvalid
 	}
-	stacks, e := s.store.List()
+	stacks, e := s.Stacks.List()
 	if e != nil {
 		return nil, webhooks.ErrInvalid
 	}
@@ -92,7 +92,7 @@ func (s *Server) newWebhookObservation(ctx context.Context, path, action string,
 			if st.Git == nil {
 				continue
 			}
-			dir, e := s.store.RepoDir(st.Name)
+			dir, e := s.Stacks.RepoDir(st.Name)
 			if e != nil {
 				return nil, webhooks.ErrInvalid
 			}
@@ -109,7 +109,7 @@ func (s *Server) newWebhookObservation(ctx context.Context, path, action string,
 		if st.Git != nil {
 			source = "git"
 		}
-		target := webhooks.Resource{ID: targetID, Name: "Local / " + s.agent.Dill().Engine, Kind: "local"}
+		target := webhooks.Resource{ID: targetID, Name: "Local / " + s.Agent.Dill().Engine, Kind: "local"}
 		op, e := s.webhooks.BeginOperation(ctx, webhooks.Event{ID: webhooks.NewOperationID(), Stack: webhooks.Resource{ID: sid, Name: st.Name, Kind: "stack"}, Source: webhooks.Resource{Kind: source}, Target: target, Action: action})
 		if e != nil {
 			return nil, e
@@ -119,16 +119,14 @@ func (s *Server) newWebhookObservation(ctx context.Context, path, action string,
 	return nil, webhooks.ErrNotFound
 }
 
-// Hooks journal existing execution paths; they never substitute an executor,
-// identity or authorization gate. Configure once before HTTP/background work.
-func (s *Server) configureWebhookProducers() {
-	if s.git != nil {
-		s.git.ObservePull = func(ctx context.Context, repo string) (gitpkg.PullObserver, error) {
-			observer, e := s.newWebhookObservation(ctx, repo, "git-sync", true)
-			if observer == nil {
-				return nil, e
-			}
-			return &webhookPullObserver{observer}, nil
+// observePulls journals each Git pull. It never substitutes an executor, identity
+// or authorization gate.
+func (s *Server) observePulls() {
+	s.Git.ObservePull = func(ctx context.Context, repo string) (gitpkg.PullObserver, error) {
+		observer, e := s.newWebhookObservation(ctx, repo, "git-sync", true)
+		if observer == nil {
+			return nil, e
 		}
+		return &webhookPullObserver{observer}, nil
 	}
 }

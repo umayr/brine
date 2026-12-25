@@ -85,7 +85,7 @@ func (h *Handler) stackCompose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request := composeRequest(r, name)
-	result, err := dill.ConvertCompose(request, h.engine)
+	result, err := dill.ConvertCompose(request, h.Engine)
 	var problems host.ComposeProblems
 	if err != nil && !errors.As(err, &problems) {
 		show(composeResult{Error: err.Error()})
@@ -114,8 +114,8 @@ func (h *Handler) stackCompose(w http.ResponseWriter, r *http.Request) {
 				shown.Fill = append(shown.Fill, v)
 			}
 		}
-		if h.localStackData != "" {
-			shown.LocalFolder = filepath.Join(h.localStackData, name)
+		if h.LocalData != "" {
+			shown.LocalFolder = filepath.Join(h.LocalData, name)
 		}
 	}
 	show(shown)
@@ -142,13 +142,9 @@ func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
 		refuse("The stack file is empty.")
 		return
 	}
-	result, err := dill.ConvertCompose(composeRequest(r, name), h.engine)
+	result, err := dill.ConvertCompose(composeRequest(r, name), h.Engine)
 	if err != nil {
 		refuse("Convert again: what was given no longer converts.")
-		return
-	}
-	if h.variableModeDisabled() || h.agent.Dill().Variables == nil {
-		refuse("Variables are unavailable.")
 		return
 	}
 	unlock, admitted := h.admitStack(w, r, name)
@@ -156,13 +152,13 @@ func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	_, err = h.agent.Dill().Variables.CreateStack(r.Context(), name, "compose.pkl",
+	_, err = h.Agent.Dill().Variables.CreateStack(r.Context(), name, "compose.pkl",
 		map[string]string{"compose.pkl": pkl.WithStackName(recipe, name)}, result.Values, h.variableAuthority(r))
 	if err != nil {
 		refuse(err.Error())
 		return
 	}
-	if err := h.store.RecordMaker(name, auth.By(r.Context())); err != nil {
+	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
 		refuse(sentence(err.Error()) + ".")
 		return
 	}

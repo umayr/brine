@@ -7,11 +7,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"io/fs"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/umayr/brine/internal/ownerfile"
+	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // Bounds. Members of one group are as many as a run takes.
@@ -75,6 +78,20 @@ func (g Group) index(stackID string) int {
 // Lookup is the identity of the stack that has a name now. There is none with
 // "" and no error; an error is a stack that cannot be read.
 type Lookup func(name string) (stackID string, err error)
+
+// Stacks is a Lookup over the stacks.
+func Stacks(stacks *store.FSStore) Lookup {
+	return func(name string) (string, error) {
+		st, err := stacks.Get(name)
+		switch {
+		case errors.Is(err, store.ErrStackNotFound), errors.Is(err, fs.ErrNotExist):
+			return "", nil
+		case err != nil:
+			return "", err
+		}
+		return webhooks.StackID(st.Name, st.CreatedAt), nil
+	}
+}
 
 // Service keeps the groups in one private file.
 type Service struct {

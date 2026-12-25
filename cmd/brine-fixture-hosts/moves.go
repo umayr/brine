@@ -18,10 +18,11 @@ import (
 	"github.com/umayr/brine/internal/web"
 )
 
-// enableFixtureMoves pairs four hosts whose data is in memory. "notes" moves from
+// fixtureMoves pairs four hosts whose data is in memory. "notes" moves from
 // attic to barn, the first copy of "wiki" from cabin to dock arrives changed, and
 // "ledger" on dock cannot move to cabin.
-func enableFixtureMoves(handler *web.Handler, stacks *store.FSStore, dir string) (func(), error) {
+func fixtureMoves(d *web.Deps) (func(), error) {
+	stacks, dir := d.Stacks, d.DataDir
 	lab, err := hosttest.NewLab(filepath.Join(dir, "lab"))
 	if err != nil {
 		return nil, err
@@ -78,15 +79,14 @@ func enableFixtureMoves(handler *web.Handler, stacks *store.FSStore, dir string)
 			h.Stops = []*agentapi.MoveReason{{Code: "port_in_use", Detail: "port 8080 is in use by another program", Remedy: "free the port"}}
 		}
 	}
-	handler.EnableHosts(lab.Manager(), lab.Manager())
-	service := moves.Open(filepath.Join(dir, "moves"), work)
-	if err := enableDeploys(handler, stacks, &deploys.Hosts{Paired: lab.Manager()}, dir, service); err != nil {
+	d.Paired, d.Pairing = lab.Manager(), lab.Manager()
+	d.Moves = moves.Open(filepath.Join(dir, "moves"), work)
+	if err := fixtureDeploys(d, &deploys.Hosts{Paired: lab.Manager()}, dir); err != nil {
 		stop()
 		return nil, err
 	}
-	handler.EnableMoves(service)
 	ctx, cancel := context.WithCancel(context.Background())
-	go service.Run(ctx)
+	go d.Moves.Run(ctx)
 	stops = append(stops, cancel)
 	return stop, nil
 }

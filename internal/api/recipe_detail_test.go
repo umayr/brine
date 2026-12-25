@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/umayr/brine/internal/httpx"
+
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -43,7 +43,7 @@ func TestRecipeDetailDiagnostic(t *testing.T) {
 				}
 				return &recipe, nil
 			}}
-			Mount(router, nil, nil, rs, nil, httpx.Timeouts{}, 0)
+			mount(t, router, Deps{Recipes: rs})
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/recipes/"+slug, nil))
 			if w.Code != tc.status || w.Header().Get("Content-Type") != "application/json" {
