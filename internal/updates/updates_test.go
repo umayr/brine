@@ -2,6 +2,7 @@ package updates
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,6 +20,7 @@ type fake struct {
 	reason  agentapi.UpdateReason
 	digest  string
 	err     error
+	unread  error // of the deploy record
 	asked   []*agentapi.CheckImageUpdateRequest
 	during  func()
 	notSent string
@@ -40,7 +42,7 @@ func (f *fake) AskVersions(context.Context, string, *agentapi.CheckImageVersions
 }
 
 func (f *fake) Stacks() ([]Stack, error)       { return f.stacks, nil }
-func (f *fake) Deploy(s Stack) (Deploy, error) { return f.deploys[s.Name], nil }
+func (f *fake) Deploy(s Stack) (Deploy, error) { return f.deploys[s.Name], f.unread }
 func (f *fake) Ask(_ context.Context, _ string, r *agentapi.CheckImageUpdateRequest) (*agentapi.CheckImageUpdateResponse, error) {
 	f.asked = append(f.asked, r)
 	if f.during != nil {
@@ -323,6 +325,40 @@ func TestEachNewDigestIsPublishedOnce(t *testing.T) {
 	check()
 	if len(published) != 2 {
 		t.Fatal(published)
+	}
+}
+
+// Neither a deploy record that could not be read once nor a host that was away
+// makes what was found, and told, news again.
+func TestAFailedCheckForgetsNothing(t *testing.T) {
+	x := newFixture(t, 1)
+	published := 0
+	x.Publish = func(context.Context, Stack, string, bool) error { published++; return nil }
+	x.fake.state = available
+	check := func() {
+		t.Helper()
+		if err := x.Check(context.Background(), x.fake.stacks[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check()
+	found := x.service(t)
+	x.fake.unread = errors.New("unreadable")
+	check()
+	x.fake.unread = nil
+	if got := x.service(t); got.State != Available || !got.Checked.Equal(*found.Checked) {
+		t.Fatalf("after an unreadable record: %+v", got)
+	}
+	x.clock = x.clock.Add(time.Hour)
+	x.fake.err = ErrHost
+	check()
+	if r, _ := x.Result(x.fake.stacks[0]); r.Note == "" || x.service(t).State != Available || !x.service(t).Checked.Equal(*found.Checked) {
+		t.Fatalf("with the host away: %+v", r)
+	}
+	x.fake.err = nil
+	check()
+	if published != 1 || !x.service(t).Since.Equal(*found.Since) {
+		t.Fatalf("published %d times, %+v", published, x.service(t))
 	}
 }
 
