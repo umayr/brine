@@ -37,3 +37,16 @@ func TestConsoleNeedsSignIn(t *testing.T) {
 		}
 	}
 }
+
+func TestTheExamplePasswordIsRefused(t *testing.T) {
+	for _, set := range []func(*Config){func(c *Config) { c.AuthPassword = "CHANGE_ME" }, func(c *Config) { c.APIToken = "CHANGE_ME" }} {
+		c := Default()
+		c.AuthPassword, c.APIToken = "", ""
+		if err := c.Validate(); err != nil {
+			t.Fatal(err)
+		}
+		if set(c); c.Validate() == nil {
+			t.Error("a password everyone can read was accepted")
+		}
+	}
+}
