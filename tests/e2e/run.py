@@ -50,7 +50,7 @@ def parse(argv):
 
 
 def output(*argv):
-    return subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, check=True, timeout=600).stdout.strip()
+    return subprocess.run(argv, cwd=ROOT, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True, timeout=600).stdout.strip()
 
 
 def dill_pkl():

@@ -59,6 +59,8 @@ class OpenEngine(unittest.TestCase):
             harness.open_engine(podman_socket="unix:///run/podman/podman.sock", runner=runner).run("ps")
         self.assertEqual(runner.lines()[1:], ["docker --context ci ps", "podman --url unix:///run/podman/podman.sock ps"])
         self.assertNotIn("DOCKER_HOST", runner.calls[1][1]["env"])
+        # One that reads the terminal would suspend the whole run.
+        self.assertEqual({kw.get("stdin") for _, kw in runner.calls}, {subprocess.DEVNULL})
 
     def test_nothing_runs_without_an_engine(self):
         with mock.patch("sys.stderr"):
