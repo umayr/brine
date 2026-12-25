@@ -31,7 +31,10 @@ func runExternalCommand(args []string) (int, bool) {
 		fmt.Fprintf(os.Stderr, "dill: cannot locate external command %q: %v\n", args[0], err)
 		return 1, true
 	}
-	cmd := exec.Command(path, args[1:]...)
+	ctx, stop := interruptible()
+	defer stop()
+	cmd := exec.CommandContext(ctx, path, args[1:]...)
+	endWith(cmd)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
 		var exit *exec.ExitError

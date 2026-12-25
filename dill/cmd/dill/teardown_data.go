@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/dag"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
@@ -109,7 +110,11 @@ func removeOwned(ctx context.Context, opts commandOptions, engine orchestrator.E
 				record.Resources[i].State = string(host.ResourceNotAttempted)
 				return errors.Join(append(errs, fmt.Errorf("record the teardown: %w", err))...)
 			}
-			kept, err := o.Remove(ctx, engine, scope)
+			var kept string
+			err := dag.Whole(ctx, 0, func(ctx context.Context) (err error) {
+				kept, err = o.Remove(ctx, engine, scope)
+				return err
+			})
 			switch {
 			case err != nil:
 				state, detail, outcome = host.ResourceUnknown, err.Error(), coordination.OutcomeUnknown

@@ -75,7 +75,11 @@ func runLogs(ctx context.Context, opts commandOptions, args []string) error {
 
 	// Single container: stream directly with no prefix.
 	if len(names) == 1 {
-		return engine.Logs(ctx, names[0], logOpts, os.Stdout)
+		err := engine.Logs(ctx, names[0], logOpts, os.Stdout)
+		if ctx.Err() != nil {
+			return protocolExit{interruptedExit}
+		}
+		return err
 	}
 
 	// Multiple containers: stream concurrently, prefixing each line.
@@ -94,7 +98,7 @@ func runLogs(ctx context.Context, opts commandOptions, args []string) error {
 				pw = &prefixWriter{prefix: prefix, out: os.Stdout, mu: &mu}
 				w = pw
 			}
-			if err := engine.Logs(ctx, name, logOpts, w); err != nil {
+			if err := engine.Logs(ctx, name, logOpts, w); err != nil && ctx.Err() == nil {
 				logger.Warn("logs failed", "name", name, "err", err)
 			}
 			if pw != nil {
@@ -103,5 +107,8 @@ func runLogs(ctx context.Context, opts commandOptions, args []string) error {
 		}()
 	}
 	wg.Wait()
+	if ctx.Err() != nil {
+		return protocolExit{interruptedExit}
+	}
 	return nil
 }

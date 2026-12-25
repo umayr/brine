@@ -129,12 +129,12 @@ func addTimeoutFlag(fs *flag.FlagSet, opts *commandOptions) {
 	fs.DurationVar(&opts.Timeout, "timeout", opts.Timeout, "timeout for the entire stack to become ready")
 }
 
-func confirmDestructive(action string, opts commandOptions) (bool, error) {
+func confirmDestructive(ctx context.Context, action string, opts commandOptions) (bool, error) {
 	if opts.Yes {
 		return true, nil
 	}
 	fmt.Fprintf(os.Stderr, "%s. Continue? [y/N] ", action)
-	reader := bufio.NewReader(os.Stdin)
+	reader := bufio.NewReader(interruptibleReader{ctx, os.Stdin})
 	answer, err := reader.ReadString('\n')
 	if err != nil && len(answer) == 0 {
 		return false, err

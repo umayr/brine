@@ -132,5 +132,7 @@ func FindPrevious(ctx context.Context, engine DeployEngine, stack string) ([]Pre
 // has a replacement. Otherwise the replacements are removed and the previous
 // containers put back.
 func Recover(ctx context.Context, engine DeployEngine, stack string, found []Previous, current bool) error {
-	return dag.RecoverUpdate(ctx, engine, stack, found, current)
+	return dag.Whole(ctx, dag.StopGrace(nil, nil), func(ctx context.Context) error {
+		return dag.RecoverUpdate(ctx, engine, stack, found, current)
+	})
 }

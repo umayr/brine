@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -104,8 +103,10 @@ func exitCodeFor(err error) int {
 }
 
 func run(args []string) (retErr error) {
+	ctx, stop := interruptible()
+	defer stop()
 	if len(args) > 0 && args[0] == "coordination" {
-		return runCoordination(context.Background(), args[1:])
+		return runCoordination(ctx, args[1:])
 	}
 	diagnostics := &secretDiagnostics{}
 	defer diagnostics.close()
@@ -200,8 +201,6 @@ Flags:
 		commandArgs = commandArgs[1:]
 	}
 
-	ctx := context.Background()
-
 	switch cmd {
 	case cmdUp:
 		return runUp(ctx, opts, commandArgs)
@@ -278,7 +277,7 @@ Flags:
 	case cmdVersion:
 		return runVersion(commandArgs)
 	case cmdSecretFiles:
-		return runSecretFiles(ctx, opts, commandArgs, os.Stdin, os.Stdout)
+		return runSecretFiles(ctx, opts, commandArgs, interruptibleReader{ctx, os.Stdin}, os.Stdout)
 	default:
 		msg := fmt.Sprintf("unknown command %q", cmd)
 		if s := closestCommand(cmd); s != "" {

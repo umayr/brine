@@ -6,10 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"os/signal"
 	"strings"
 	"sync"
-	"syscall"
 
 	"golang.org/x/term"
 
@@ -53,10 +51,6 @@ func runUp(ctx context.Context, opts commandOptions, args []string) (retErr erro
 	if *pullPolicy != "" && *pullPolicy != "always" && *pullPolicy != "missing" && *pullPolicy != "never" {
 		return usageError{fmt.Sprintf("unknown pull policy %q (supported: always, missing, never)", *pullPolicy)}
 	}
-
-	// Cancel on SIGINT/SIGTERM so dag.Run performs bounded failure cleanup.
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	cfg, err := loadConfig(ctx, opts)
 	if err != nil {

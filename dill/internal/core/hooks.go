@@ -304,17 +304,23 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 	for attempt := 1; ; attempt++ {
 		if previous != "" {
 			// Not forced: the engine refuses if the container started meanwhile.
-			if err := e.RemoveJob(ctx, previous); err != nil {
+			remove := func(ctx context.Context) error { return e.RemoveJob(ctx, previous) }
+			if err := dag.Whole(ctx, 0, remove); err != nil {
 				return fmt.Errorf("job %q: cannot remove previous container %s: %w", n, name, err)
 			}
 		}
-		id, err := e.CreateJob(ctx, orchestrator.JobSpec{Name: name, Image: j.ImageRef(), Command: j.Command, Entrypoint: j.Entrypoint, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Labels: map[string]string{
+		spec := orchestrator.JobSpec{Name: name, Image: j.ImageRef(), Command: j.Command, Entrypoint: j.Entrypoint, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Labels: map[string]string{
 			orchestrator.JobStackLabel:    r.stack,
 			orchestrator.JobNameLabel:     n,
 			orchestrator.JobRevisionLabel: revision,
 			orchestrator.JobStartedLabel:  time.Now().UTC().Format(time.RFC3339Nano),
 			orchestrator.JobTimeoutLabel:  timeout,
-		}})
+		}}
+		var id string
+		err := dag.Whole(ctx, 0, func(ctx context.Context) (err error) {
+			id, err = e.CreateJob(ctx, spec)
+			return err
+		})
 		if err != nil {
 			return fmt.Errorf("create job %q: outcome unknown; inspect container name %s before retry: %w", n, name, err)
 		}
@@ -341,7 +347,11 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 // unless the engine shows a known success or failure.
 func (r *jobRun) attempt(ctx context.Context, e orchestrator.JobEngine, n string, j *config.Job, id, revision string) (jobRecord, error) {
 	unknown := fmt.Errorf("job %q outcome unknown; inspect container %s (%s)", n, jobContainerName(r.stack, n), id)
-	if err := e.StartJob(ctx, id); err != nil {
+	if err := ctx.Err(); err != nil {
+		return jobRecord{}, fmt.Errorf("job %q was not started; container %s retained: %w", n, jobContainerName(r.stack, n), err)
+	}
+	start := func(ctx context.Context) error { return e.StartJob(ctx, id) }
+	if err := dag.Whole(ctx, 0, start); err != nil {
 		return jobRecord{}, fmt.Errorf("%w: %w", unknown, err)
 	}
 	waitCtx := ctx

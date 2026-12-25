@@ -54,6 +54,11 @@ On Podman 4.x, `podman update` can change resource limits without `inspect` show
 |---|---|---|---|
 | `up` | `--timeout` | handled | exit 1; new containers [stay in place](lifecycle-failures.md#after-a-failed-up) (`--rollback` restores the old ones) |
 | `start`, `restart` | `--timeout` (not the stop before a restart) | handled | exit 1; containers stay, and what `restart` had stopped is started again |
-| `stop`, `down`, other removals | none | ends Dill | unknown: check `ps`, rerunning is safe |
+| `stop`, `down`, `rm`, `teardown` | none | handled | the container, network, volume or image in turn is finished and the rest stays; exit 1 if there is any; rerunning is safe |
+| `recover` | none | handled | every service is seen through |
+| `job` | `--timeout` | handled | exit 1; a job that has started [runs on](jobs.md), and its outcome is unknown |
 | `exec`, `top`, `cp` | none | passed to the engine CLI; exit 1 | process in the container may keep running; `cp` may be partial |
-| `logs` | none | ends Dill | nothing |
+| `logs` | none | exit 130 | nothing |
+| the others | | exit 1 | nothing |
+
+What is being finished gets its stop's grace period and up to two minutes. A second Ctrl-C ends Dill at once: treat what it did as [unknown](lifecycle-failures.md#unknown-outcomes).

@@ -121,7 +121,7 @@ func runValidate(ctx context.Context, opts commandOptions, args []string) (retEr
 		}
 		defer os.Remove(tmp.Name())
 
-		if _, err := io.Copy(tmp, os.Stdin); err != nil {
+		if _, err := io.Copy(tmp, interruptibleReader{ctx, os.Stdin}); err != nil {
 			tmp.Close()
 			return fmt.Errorf("reading stdin: %w", err)
 		}
@@ -211,7 +211,7 @@ func runFmt(ctx context.Context, opts commandOptions, args []string) error {
 		}
 		defer os.Remove(tmp.Name())
 
-		if _, err := io.Copy(tmp, os.Stdin); err != nil {
+		if _, err := io.Copy(tmp, interruptibleReader{ctx, os.Stdin}); err != nil {
 			tmp.Close()
 			return fmt.Errorf("reading stdin: %w", err)
 		}

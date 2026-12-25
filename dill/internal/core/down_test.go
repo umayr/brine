@@ -49,7 +49,7 @@ func TestDownCapturesBeforeMutationAndReportsPartial(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected joined failure")
 	}
-	want := []string{"list", "inspect:a", "inspect:b", "inspect:b", "stop:b-id", "inspect:b", "remove:b-id"}
+	want := []string{"list", "inspect:a", "inspect:b", "inspect:b-id", "inspect:b", "stop:b-id", "inspect:b", "remove:b-id"}
 	if !reflect.DeepEqual(f.calls, want) {
 		t.Fatalf("calls %v", f.calls)
 	}
@@ -83,10 +83,9 @@ func TestDownCancellationAndEmptyStack(t *testing.T) {
 	if !errors.Is(err, context.Canceled) || len(result.Events) == 0 {
 		t.Fatalf("result %#v err %v", result, err)
 	}
-	for _, call := range f.calls {
-		if call == "remove:a-id" || call == "stop:b-id" {
-			t.Fatalf("mutation after cancellation: %v", f.calls)
-		}
+	// The container it was at is not left stopped, and the next is not begun.
+	if !slices.Contains(f.calls, "remove:a-id") || slices.Contains(f.calls, "stop:b-id") {
+		t.Fatalf("calls after cancellation: %v", f.calls)
 	}
 	f = &downFake{}
 	if _, err := core.Down(context.Background(), f, "", nil); err == nil || len(f.calls) != 0 {

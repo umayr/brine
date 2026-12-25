@@ -142,6 +142,7 @@ dill coordination acknowledge --state-dir DIR --daemon-id ID --stack STACK \
 | 1 | Failure; `plan` found changes; `doctor` found problems; Pkl could not evaluate the recipe |
 | 2 | Usage error or invalid configuration |
 | 3 | `cutover` found actions to take |
+| 130 | `logs` was interrupted |
 
 ## Environment variables
 
