@@ -24,7 +24,7 @@ type fakeAutoDeployWeb struct {
 	started chan string
 }
 
-func (f *fakeAutoDeployWeb) GitAutoDeploys(st *store.Stack) bool {
+func (f *fakeAutoDeployWeb) AutoDeploys(st *store.Stack) bool {
 	return st.Git != nil && st.Git.AutoDeploy
 }
 

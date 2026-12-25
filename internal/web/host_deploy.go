@@ -507,7 +507,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	if d.GoBack, d.GoBackWhat = rec.GoBack, earlierWhat(rec); d.GoBack != "" {
 		d.GoBackAt = earlierAt(rec)
 		d.HasData = hasData(plan)
-		d.Changed, d.ChangedKnown = h.changedSince(rec)
+		d.Changed, d.ChangedKnown = h.deploys.ChangedSince(rec)
 	}
 	d.Commands, d.CommandsLeftOut = commandsOf(plan), plan.GetCommands().GetLeftOut()
 	d.CommandsUnreported = plan.GetCommands() == nil && (d.Deploys || d.ActionName == hostdeploy.ActionJob)
@@ -978,7 +978,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 			n.Text += ". Blocked by request " + refused.Refusal.GetBlockingRequestId() + " on the host."
 		}
 		n.Recover = refused.Reason() == hostdeploy.ReasonUpdateInterrupted
-	case errors.Is(err, ErrPauseAutoDeploy):
+	case errors.Is(err, deploys.ErrPauseAutoDeploy):
 		n.Title = "Nothing was sent"
 		n.Text = "Git auto-deploy could not be paused. Turn it off in the stack's Git settings, or untick Pause Git auto-deploy."
 	case errors.As(err, new(*hostdeploy.GoBackError)):
@@ -1188,7 +1188,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	if rec.GoBack != "" || rec.Base != "" {
 		d.DeployTriggers = h.deployTriggers(r.Context(), stack)
 	}
-	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.GitAutoDeploys(stack)
+	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.deploys.AutoDeploys(stack)
 	h.renderPartial(w, r, "host-review", d)
 }
 
@@ -1268,7 +1268,7 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 	paused := false
 	if reviewed, lerr := h.hostDeploy.Store.Load(stack.Name, in.RequestID); lerr == nil && (reviewed.GoBack != "" || len(reviewed.Restores()) > 0) && r.PostFormValue("pause_auto_deploy") == "on" {
 		in.BeforeSend = func() error {
-			err := h.pauseAutoDeploy(stack.Name)
+			err := h.deploys.PauseAutoDeploy(stack.Name)
 			paused = err == nil
 			return err
 		}
@@ -1394,7 +1394,7 @@ func (h *Handler) writeRecord(w http.ResponseWriter, r *http.Request, rec *hostd
 		v.Unavailable = n.Title + ". " + n.Text
 	}
 	if !rec.Unresolved() {
-		v.Output = h.FailedOutput(r.Context(), rec)
+		v.Output = h.hostDeploy.Output(r.Context(), rec)
 	}
 	h.renderPartial(w, r, "host-record", v)
 }
@@ -1526,47 +1526,6 @@ func (h *Handler) PairedHost(id string) (string, bool) {
 	}
 	host, ok := h.hosts.dir.Get(id)
 	return host.Name, ok
-}
-
-// AutomateHostRestore plans and applies the restore of one snapshot, for the
-// API's call, which carries the stack's name. Nothing else calls it: no trigger
-// or Git deploy restores.
-func (h *Handler) AutomateHostRestore(ctx context.Context, name, actor, service, snapshot, confirm string, unrecorded, pause bool) (hostdeploy.AutomateResult, error) {
-	in, _, err := h.deploys.Input(ctx, name, actor, hostdeploy.ActionUp, confirm, nil)
-	if err != nil {
-		return hostdeploy.AutomateResult{}, err
-	}
-	in.Restore = map[string]string{service: snapshot}
-	if unrecorded {
-		in.RestoreUnrecorded = []string{snapshot}
-	}
-	if stack, err := h.store.Get(name); err != nil {
-		return hostdeploy.AutomateResult{}, err
-	} else if pause && h.GitAutoDeploys(stack) {
-		in.BeforeSend = func() error { return h.pauseAutoDeploy(name) }
-	}
-	return h.hostDeploy.Automate(ctx, in, nil)
-}
-
-// HostSavedData lists what a stack's host has saved of its data, and which
-// images that host has, nil when they could not be read.
-func (h *Handler) HostSavedData(ctx context.Context, name string) ([]*agentapi.DataSnapshot, hostdeploy.ImagePresence, error) {
-	stack, err := h.store.Get(name)
-	if err != nil {
-		return nil, nil, err
-	}
-	host, deploys := h.deploys.Host(stack)
-	if !deploys {
-		return nil, nil, hostdeploy.ErrNotDeployable
-	}
-	items, supported, _, err := h.hostDeploy.Snapshots(ctx, name, host)
-	if err == nil && !supported {
-		err = hostdeploy.ErrSnapshotsUnsupported
-	}
-	if err != nil || len(items) == 0 {
-		return items, nil, err
-	}
-	return items, h.hostDeploy.HostImages(ctx, host), nil
 }
 
 // knownJobs are the job names Brine has seen for a stack, which the backup form
@@ -1733,7 +1692,7 @@ func (h *Handler) moveFromLostHost(ctx context.Context, stack *store.Stack, to, 
 	}
 	change := func() error {
 		if stack.Git != nil && stack.Git.AutoDeploy {
-			if err := h.pauseAutoDeploy(stack.Name); err != nil {
+			if err := h.deploys.PauseAutoDeploy(stack.Name); err != nil {
 				return err
 			}
 			paused = true
@@ -1777,7 +1736,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	if d.LocalDeploy && h.localStackData != "" {
 		d.LocalDataPath = filepath.Join(h.localStackData, stack.Name)
 	}
-	d.GitAutoDeploys = h.GitAutoDeploys(stack)
+	d.GitAutoDeploys = h.deploys.AutoDeploys(stack)
 	d.DataUnknown = readOnly(h.unknownData(stack, nil, nil, nil), mayOfContext(ctx))
 	d.Earlier = h.earlierVersionOf(ctx, stack, id)
 	d.GitAutoStatus = h.gitAutoStatusFor(stack)
@@ -1893,13 +1852,4 @@ func (h *Handler) hostContainers(ctx context.Context, host string) (map[string][
 func (d *hostReviewData) EngineKind() string {
 	kind, _, _ := strings.Cut(d.Engine, ":")
 	return kind
-}
-
-// FailedOutput reads the last lines of what failed in rec, for the owner who is
-// looking now.
-func (h *Handler) FailedOutput(ctx context.Context, rec *hostdeploy.Record) []hostdeploy.Output {
-	if h.hostDeploy == nil {
-		return nil
-	}
-	return h.hostDeploy.Output(ctx, rec)
 }

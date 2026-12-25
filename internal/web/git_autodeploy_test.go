@@ -123,7 +123,7 @@ func TestLocalGitAutoDeployIsPausedWithoutBrinesOwnAgent(t *testing.T) {
 	r := newDeployRig(t) // hosts on, local deploys off
 	gitAutoDeployStack(t, r)
 	st, _ := r.store.Get("g")
-	if r.handler.GitAutoDeploys(st) {
+	if r.handler.deploys.AutoDeploys(st) {
 		t.Fatal("a local stack auto-deploys on the dill program")
 	}
 	if _, err := r.handler.AutoDeployGit(context.Background(), "g"); !errors.Is(err, ErrGitAutoDeployOff) || r.host.applies != 0 || len(r.host.planReqs) != 0 {

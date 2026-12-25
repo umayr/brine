@@ -29,7 +29,7 @@ func (d *webhookDispatcher) pushStack(ctx context.Context, t webhooks.Trigger) (
 	if t.TargetID == "" || t.TargetID != d.BackupTargetID(st) {
 		return nil, webhooks.ErrHostStack
 	}
-	if d.s.web == nil || !d.s.web.GitAutoDeploys(st) {
+	if !d.s.deploys.AutoDeploys(st) {
 		return nil, webhooks.ErrUnsupported
 	}
 	return st, nil

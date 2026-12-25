@@ -163,7 +163,7 @@ func (h *Handler) SetMoveTarget(ctx context.Context, m moves.Move, host string) 
 			return err
 		}
 		if st.Git != nil && st.Git.AutoDeploy {
-			if err := h.pauseAutoDeploy(m.Stack); err != nil {
+			if err := h.deploys.PauseAutoDeploy(m.Stack); err != nil {
 				return err
 			}
 		}
@@ -378,7 +378,7 @@ func (h *Handler) moveUnmark(r *http.Request, stack *store.Stack) error {
 // ---------------------------------------------------------------- views
 
 func (h *Handler) movePanelOf(r *http.Request, stack *store.Stack) movePanelData {
-	d := movePanelData{Stack: stack.Name, CSRF: h.csrf(r), GitAuto: h.GitAutoDeploys(stack), may: mayOf(r)}
+	d := movePanelData{Stack: stack.Name, CSRF: h.csrf(r), GitAuto: h.deploys.AutoDeploys(stack), may: mayOf(r)}
 	from, _ := h.deploys.Host(stack)
 	d.FromName = h.hostName(from)
 	v, err := h.moves.Get(stack.Name, stackID(stack))

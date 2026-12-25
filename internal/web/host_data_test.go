@@ -79,7 +79,7 @@ func TestUnrecordedSnapshotOverTheAPI(t *testing.T) {
 	r.host.saved[0].RequestId = ""
 	applies := r.host.applies
 	restore := func(unrecorded bool) (hostdeploy.AutomateResult, error) {
-		return r.handler.AutomateHostRestore(context.Background(), "web", "api", "web", savedID, "web", unrecorded, true)
+		return r.handler.deploys.Restore(context.Background(), "web", "api", "web", savedID, "web", unrecorded, true)
 	}
 	if out, err := restore(false); !errors.Is(err, hostdeploy.ErrUnrecordedSnapshot) || out.Sent || r.host.applies != applies {
 		t.Fatalf("without the field: %+v %v", out, err)
@@ -268,7 +268,7 @@ func TestRestoreRefusals(t *testing.T) {
 	if out := r.plan(url.Values{"action": {"up"}, "restore": {"web:gone"}}); strings.Contains(out, "data-host-apply-button") || len(r.host.planReqs) != plans {
 		t.Fatalf("unknown snapshot: %s", out)
 	}
-	if _, err := r.handler.AutomateHostRestore(context.Background(), "web", "api", "web", savedID, "", false, true); !errors.Is(err, hostdeploy.ErrConfirmStack) {
+	if _, err := r.handler.deploys.Restore(context.Background(), "web", "api", "web", savedID, "", false, true); !errors.Is(err, hostdeploy.ErrConfirmStack) {
 		t.Fatalf("automated without the name: %v", err)
 	}
 

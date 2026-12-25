@@ -99,7 +99,7 @@ func apiRefusalReason(s *deploys.Service, err error) string {
 		return "image_unavailable: " + err.Error()
 	case errors.As(err, &missing):
 		return "cannot_go_back: " + missing.Missing
-	case errors.Is(err, web.ErrPauseAutoDeploy):
+	case errors.Is(err, deploys.ErrPauseAutoDeploy):
 		return "auto_deploy_not_paused"
 	case errors.Is(err, hostdeploy.ErrFilesChanged):
 		return "files_changed"
@@ -119,7 +119,7 @@ func apiRefusalReason(s *deploys.Service, err error) string {
 	if errors.As(err, &refusedHost) {
 		return "host_refused: " + refusedHost.Reason
 	}
-	if errors.Is(err, web.ErrMayBeWriting) {
+	if errors.Is(err, deploys.ErrMayBeWriting) {
 		return "restore_may_still_be_writing"
 	}
 	// The two of Dill's refusals that say what to ask for next.
@@ -148,10 +148,10 @@ func (h hostStacks) Run(r *http.Request, stack, actor, action, confirm string) a
 
 // GoBack is Run for a deploy of the earlier one with that request ID.
 func (h hostStacks) GoBack(r *http.Request, stack, actor, earlier string, pause bool) api.HostRun {
-	var back web.GoBackResult
+	var back deploys.GoBackResult
 	run := h.run(r, stack, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		var err error
-		back, err = h.s.web.AutomateHostGoBack(ctx, stack, name, earlier, pause)
+		back, err = h.s.deploys.GoBack(ctx, stack, name, earlier, pause)
 		return back.AutomateResult, err
 	})
 	if run.Refused != "" {
@@ -242,7 +242,7 @@ func (h hostStacks) told(ctx context.Context, out hostdeploy.AutomateResult) api
 	var run api.HostRun
 	if out.Record != nil {
 		run.RequestID = out.Record.RequestID
-		for _, o := range h.s.web.FailedOutput(ctx, out.Record) {
+		for _, o := range h.s.deploys.Requests.Output(ctx, out.Record) {
 			run.Output = append(run.Output, o.Of()+" failed: "+o.Detail)
 			if o.Unavailable {
 				run.Output = append(run.Output, o.Of()+": its output could not be read")
@@ -318,7 +318,7 @@ func (h hostStacks) RunUp(r *http.Request, stack, actor string, rollback, remove
 // RunRestore is Run for the restore of one snapshot.
 func (h hostStacks) RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string, unrecorded, pause bool) api.HostRun {
 	return h.run(r, stack, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
-		return h.s.web.AutomateHostRestore(ctx, stack, name, service, snapshot, confirm, unrecorded, pause)
+		return h.s.deploys.Restore(ctx, stack, name, service, snapshot, confirm, unrecorded, pause)
 	})
 }
 
@@ -327,7 +327,7 @@ func (h hostStacks) Snapshots(r *http.Request, stack string) ([]api.HostSnapshot
 	if !h.s.deploys.Ready() {
 		return nil, "host_not_deployable"
 	}
-	items, images, err := h.s.web.HostSavedData(r.Context(), stack)
+	items, images, err := h.s.deploys.SavedData(r.Context(), stack)
 	if err != nil {
 		return nil, apiRefusalReason(h.s.deploys, err)
 	}
@@ -474,7 +474,7 @@ func checkShown(ctx context.Context, c *agentapi.PlanCheck) {
 // RunAcceptData is Run for accepting data a restore left unknown.
 func (h hostStacks) RunAcceptData(r *http.Request, stack, actor string, services []string, confirm string, mayBeWriting, fresh bool) api.HostRun {
 	return h.run(r, stack, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
-		return h.s.web.AutomateHostAccept(ctx, stack, name, services, confirm, mayBeWriting, fresh)
+		return h.s.deploys.Accept(ctx, stack, name, services, confirm, mayBeWriting, fresh)
 	})
 }
 

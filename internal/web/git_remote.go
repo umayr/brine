@@ -86,7 +86,7 @@ func (h *Handler) stackGitRemoteApply(w http.ResponseWriter, r *http.Request) {
 		if !stack.Git.AutoDeploy {
 			return nil
 		}
-		if err := h.pauseAutoDeploy(stack.Name); err != nil {
+		if err := h.deploys.PauseAutoDeploy(stack.Name); err != nil {
 			return errors.New("Git auto-deploy could not be turned off. Nothing was changed")
 		}
 		paused = true

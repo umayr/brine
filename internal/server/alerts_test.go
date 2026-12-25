@@ -181,7 +181,7 @@ type answering struct {
 	err error
 }
 
-func (*answering) GitAutoDeploys(*store.Stack) bool                  { return true }
+func (*answering) AutoDeploys(*store.Stack) bool                     { return true }
 func (*answering) NoteGitAutoDeploy(string, web.GitAutoDeployStatus) {}
 func (a *answering) AutoDeployGit(context.Context, string) (web.GitAutoDeployResult, error) {
 	return a.out, a.err

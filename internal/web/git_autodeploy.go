@@ -119,24 +119,13 @@ func (h *Handler) GitAutoDeployStatusOf(name string) (GitAutoDeployStatus, bool)
 // gitAutoStatusFor is what the stack's pages show: the last pass while Git
 // auto-deploy runs for the stack, else nothing.
 func (h *Handler) gitAutoStatusFor(stack *store.Stack) *GitAutoDeployStatus {
-	if !h.GitAutoDeploys(stack) {
+	if !h.deploys.AutoDeploys(stack) {
 		return nil
 	}
 	if s, ok := h.GitAutoDeployStatusOf(stack.Name); ok {
 		return &s
 	}
 	return nil
-}
-
-// GitAutoDeploys reports whether a stack takes part in Git auto-deploy: a Git
-// stack with auto-deploy on that deploys through an agent, Brine's own or a
-// paired host's.
-func (h *Handler) GitAutoDeploys(stack *store.Stack) bool {
-	if stack == nil || stack.Git == nil || !stack.Git.AutoDeploy {
-		return false
-	}
-	_, deploys := h.deploys.Host(stack)
-	return deploys
 }
 
 // AutoDeployGit pulls a Git stack with auto-deploy on and, when the checkout is
@@ -152,7 +141,7 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 	if err != nil {
 		return out, err
 	}
-	if !h.GitAutoDeploys(stack) || h.git == nil {
+	if !h.deploys.AutoDeploys(stack) || h.git == nil {
 		return out, ErrGitAutoDeployOff
 	}
 	// Before anything is pulled. It is not a failure: the move turns it off.
@@ -231,7 +220,7 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 	out.Deploy, err = h.deploys.Unattended(deployCtx, name, GitAutoDeployActor+out.Commit, func() error {
 		unlock()
 		// A go back may have paused auto-deploy while this was being planned.
-		if now, err := h.store.Get(name); err != nil || !h.GitAutoDeploys(now) {
+		if now, err := h.store.Get(name); err != nil || !h.deploys.AutoDeploys(now) {
 			return ErrGitAutoDeployOff
 		}
 		return nil

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"github.com/umayr/brine/internal/deploys"
 	"context"
 	"errors"
 	"net/url"
@@ -43,15 +44,15 @@ func madeAgainOn(t *testing.T, target string) *deployRig {
 func TestTakeOverIsConfirmedByNamingTheVolumes(t *testing.T) {
 	calls := map[string]func(*deployRig, context.Context) error{
 		"restore": func(r *deployRig, ctx context.Context) error {
-			_, err := r.handler.AutomateHostRestore(ctx, "web", "api: k", "web", savedID, "web", true, false)
+			_, err := r.handler.deploys.Restore(ctx, "web", "api: k", "web", savedID, "web", true, false)
 			return err
 		},
 		"accept": func(r *deployRig, ctx context.Context) error {
-			_, err := r.handler.AutomateHostAccept(ctx, "web", "api: k", []string{"web"}, "web", true, false)
+			_, err := r.handler.deploys.Accept(ctx, "web", "api: k", []string{"web"}, "web", true, false)
 			return err
 		},
 		"start fresh": func(r *deployRig, ctx context.Context) error {
-			_, err := r.handler.AutomateHostAccept(ctx, "web", "api: k", []string{"web"}, "web", true, true)
+			_, err := r.handler.deploys.Accept(ctx, "web", "api: k", []string{"web"}, "web", true, true)
 			return err
 		},
 		"up": func(r *deployRig, ctx context.Context) error {
@@ -133,12 +134,12 @@ func TestAcceptDataIsTheFirstCallOfAStackMadeAgain(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			r := madeAgainOn(t, target)
 			accept := func(ctx context.Context, mayBeWriting bool) error {
-				_, err := r.handler.AutomateHostAccept(ctx, "web", "api: k", []string{"web"}, "web", mayBeWriting, false)
+				_, err := r.handler.deploys.Accept(ctx, "web", "api: k", []string{"web"}, "web", mayBeWriting, false)
 				return err
 			}
 			ctx := context.Background()
 			// Only the host names the restore, so nothing says its command ended.
-			if err := accept(ctx, false); !errors.Is(err, ErrMayBeWriting) {
+			if err := accept(ctx, false); !errors.Is(err, deploys.ErrMayBeWriting) {
 				t.Fatalf("may be writing: %v", err)
 			}
 			var takeOver *hostdeploy.TakeOverError
@@ -159,7 +160,7 @@ func TestAcceptDataIsTheFirstCallOfAStackMadeAgain(t *testing.T) {
 func TestAcceptDataWhereTheHostKnowsNothingUnknown(t *testing.T) {
 	r := madeAgain(t)
 	r.host.dataUnknown = nil
-	_, err := r.handler.AutomateHostAccept(context.Background(), "web", "api: k", []string{"web"}, "web", true, false)
+	_, err := r.handler.deploys.Accept(context.Background(), "web", "api: k", []string{"web"}, "web", true, false)
 	if !errors.Is(err, hostdeploy.ErrNotUnknown) || r.host.applies != 0 {
 		t.Fatalf("%v (applies %d)", err, r.host.applies)
 	}

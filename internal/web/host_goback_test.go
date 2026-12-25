@@ -1,6 +1,7 @@
 package web
 
 import (
+	"github.com/umayr/brine/internal/deploys"
 	"context"
 	"errors"
 	"net/url"
@@ -121,13 +122,13 @@ func TestPauseAutoDeploy(t *testing.T) {
 	if _, err := r.store.CreateFromGit("tracked", &store.GitSource{URL: "https://example.invalid/tracked.git", Branch: "main", AutoDeploy: true}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.handler.pauseAutoDeploy("tracked"); err != nil {
+	if err := r.handler.deploys.PauseAutoDeploy("tracked"); err != nil {
 		t.Fatal(err)
 	}
 	if stack, err := r.store.Get("tracked"); err != nil || stack.Git.AutoDeploy {
 		t.Fatalf("%+v %v", stack, err)
 	}
-	if err := r.handler.pauseAutoDeploy("web"); !errors.Is(err, ErrPauseAutoDeploy) {
+	if err := r.handler.deploys.PauseAutoDeploy("web"); !errors.Is(err, deploys.ErrPauseAutoDeploy) {
 		t.Fatal(err)
 	}
 }
@@ -268,7 +269,7 @@ func TestGoBackPausesAutoDeployBeforeSending(t *testing.T) {
 				}
 				apply(review, url.Values{"pause_auto_deploy": {"on"}})
 			} else {
-				out, err := r.handler.AutomateHostGoBack(context.Background(), "g", "api: admin", first.RequestID, true)
+				out, err := r.handler.deploys.GoBack(context.Background(), "g", "api: admin", first.RequestID, true)
 				if err != nil || !out.Paused || !out.Sent || !out.Known || len(out.Changed) != 0 {
 					t.Fatalf("%+v %v", out, err)
 				}
@@ -294,7 +295,7 @@ func TestAutoDeployPausedWhilePlanningSendsNothing(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	gitAutoDeployStack(t, r)
 	r.host.onPlan = func() {
-		if err := r.handler.pauseAutoDeploy("g"); err != nil {
+		if err := r.handler.deploys.PauseAutoDeploy("g"); err != nil {
 			t.Error(err)
 		}
 	}

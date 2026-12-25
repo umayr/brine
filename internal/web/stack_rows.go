@@ -154,7 +154,7 @@ func (h *Handler) stackRows(r *http.Request, stacks []*store.Stack, read map[str
 
 // stackRowOf is one stack's row from one reading of the host it is on.
 func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName string, history bool) stackRow {
-	row := stackRow{Stack: stack, AutoDeploys: h.GitAutoDeploys(stack), AutoStatus: h.gitAutoStatusFor(stack),
+	row := stackRow{Stack: stack, AutoDeploys: h.deploys.AutoDeploys(stack), AutoStatus: h.gitAutoStatusFor(stack),
 		StackSummary: summarizeStack(stack.Name, on.by[stack.Name], on.known)}
 	row.Updates, row.PinOutdated = h.updateCounts(stack)
 	row.HostID, row.HostName, row.Here = id, cmp.Or(hostName, "its removed host"), stack.Host == "" && h.machineIsHere()

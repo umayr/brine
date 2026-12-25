@@ -60,14 +60,17 @@ type gitAutoDeployer struct {
 }
 
 type gitAutoDeployWeb interface {
-	GitAutoDeploys(*store.Stack) bool
+	AutoDeploys(*store.Stack) bool
 	AutoDeployGit(ctx context.Context, name string) (web.GitAutoDeployResult, error)
 	NoteGitAutoDeploy(name string, s web.GitAutoDeployStatus)
 }
 
 func newGitAutoDeployer(w *web.Handler, s *deploys.Service, stacks store.StackStore) *gitAutoDeployer {
 	return &gitAutoDeployer{
-		web: w, stacks: stacks, now: time.Now, logf: log.Printf, reason: func(err error) string { return gitAutoDeployReason(s, err) },
+		web: struct {
+			*web.Handler
+			*deploys.Service
+		}{w, s}, stacks: stacks, now: time.Now, logf: log.Printf, reason: func(err error) string { return gitAutoDeployReason(s, err) },
 		due: map[string]time.Time{}, logged: map[string]string{}, running: map[string]chan struct{}{}, owed: map[string]bool{},
 	}
 }
@@ -121,7 +124,7 @@ func (g *gitAutoDeployer) poll(ctx context.Context) {
 	now := g.now()
 	on := map[string]bool{}
 	for _, st := range stacks {
-		if !g.web.GitAutoDeploys(st) {
+		if !g.web.AutoDeploys(st) {
 			continue
 		}
 		on[st.Name] = true
