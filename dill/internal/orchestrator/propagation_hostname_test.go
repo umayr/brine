@@ -103,7 +103,11 @@ func TestPropagationHostnameInspect(t *testing.T) {
 		for _, v := range live.Volumes {
 			got[v.Target] = v.Propagation + v.Relabel
 		}
-		if !reflect.DeepEqual(got, map[string]string{"/host": "rslave", "/srv": "rprivate", "/own": "rprivateprivate", "/v": ""}) {
+		own := "rprivate"
+		if live.RelabelKnown {
+			own += "private"
+		}
+		if live.RelabelKnown != (name == "docker") || !reflect.DeepEqual(got, map[string]string{"/host": "rslave", "/srv": "rprivate", "/own": own, "/v": ""}) {
 			t.Errorf("%s propagation = %v", name, got)
 		}
 	}

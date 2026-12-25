@@ -56,12 +56,18 @@ func TestRelabelDrift(t *testing.T) {
 	for _, live := range []string{"", "private"} {
 		for want, svc := range map[string]*config.Service{"": plain, "private": labelled} {
 			has := matchingPropagation(t, svc, "rprivate")
-			has.Volumes[0].Source, has.Volumes[0].Relabel = "/srv/a", live
+			has.Volumes[0].Source, has.Volumes[0].Relabel, has.RelabelKnown = "/srv/a", live, true
 			diffs, err := diffConfigs("app", svc, has, "", "stack")
 			if err != nil || (len(diffs) == 0) != (live == want) || len(diffs) > 0 && diffs[0].Field != "volume./data" {
 				t.Errorf("container %q, recipe %q: %+v, %v", live, want, diffs, err)
 			}
 		}
+	}
+	// Podman does not say, so a plan must not show a change that is always there.
+	has := matchingPropagation(t, labelled, "rprivate")
+	has.Volumes[0].Source = "/srv/a"
+	if diffs, err := diffConfigs("app", labelled, has, "", "stack"); err != nil || len(diffs) != 0 {
+		t.Errorf("not reported: %+v, %v", diffs, err)
 	}
 }
 

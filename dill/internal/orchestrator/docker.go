@@ -828,6 +828,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		Ulimits:      ulimits,
 		Sysctls:      maps.Clone(info.HostConfig.Sysctls),
 		SysctlsKnown: true,
+		RelabelKnown: true,
 		TTY:          info.Config.Tty,
 		StdinOpen:    info.Config.OpenStdin,
 		ShmSize:      info.HostConfig.ShmSize,

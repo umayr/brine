@@ -43,6 +43,7 @@ type LiveConfig struct {
 	Env            map[string]string // KEY → value; only user-set vars
 	Ports          []config.PortBinding
 	Volumes        []config.VolumeMount
+	RelabelKnown   bool `json:",omitempty"` // Docker only: Podman does not report Relabel of a container that ran
 	// Holds are the marker files the container has under config.StorageHoldDir,
 	// which are not among Volumes: each is the storage and the file in it.
 	Holds []config.VolumeMount `json:"-"`

@@ -33,6 +33,7 @@ Its API does not report these. A recipe change is still planned (as `configurati
 | `logging.maxSize` | rounded to four digits |
 | `capDrop` | effective sets only: dropping a non-default capability changes nothing; privileged containers and images labelled `io.containers.capabilities` cannot be compared |
 | `sysctls` | nothing |
+| `relabel` of a bind mount | nothing |
 | `devices`, `gpus` | rootless: nothing; rootful: the device nodes, without permissions |
 
 On Podman 4.x, `podman update` can change resource limits without `inspect` showing it.

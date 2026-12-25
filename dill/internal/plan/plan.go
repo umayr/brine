@@ -563,6 +563,11 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 		return nil, fmt.Errorf("normalizing volumes: %w", err)
 	}
 	desiredVols = config.ResolveVolumes(desiredVols, stackName)
+	if !live.RelabelKnown {
+		for i := range desiredVols {
+			desiredVols[i].Relabel = ""
+		}
+	}
 	liveVolumes := live.Volumes
 	_, marked := live.SystemLabels[orchestrator.SecretEnabledLabel]
 	if len(svc.Secrets) > 0 || marked || hadFiles {
