@@ -25,7 +25,8 @@ func TestMain(m *testing.M) {
 	if data == "" {
 		os.Exit(m.Run())
 	}
-	h, err := Open(context.Background(), data, git.New())
+	h := Open(context.Background(), data, nil, git.New())
+	var err error
 	for n := 1; err == nil; n++ {
 		var v Version
 		if v, err = h.Keep(context.Background(), web, Version{Entrypoint: "compose.pkl"}, text(fmt.Sprint(os.Getpid(), n))); err == nil {
@@ -108,12 +109,9 @@ func TestCutShort(t *testing.T) {
 		if err := os.WriteFile(cut, []byte(script), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		broken, err := Open(t.Context(), data, &git.Runner{Binary: cut})
-		if err != nil {
-			t.Fatal(err)
-		}
+		broken := Open(t.Context(), data, nil, &git.Runner{Binary: cut})
 		// What was kept has a digest, two files and "done": more than 500 bytes.
-		_, err = broken.Keep(t.Context(), web, Version{Entrypoint: "compose.pkl"}, text("two"))
+		_, err := broken.Keep(t.Context(), web, Version{Entrypoint: "compose.pkl"}, text("two"))
 		if err == nil {
 			if bytes < 400 {
 				t.Fatalf("kept from %d bytes", bytes)

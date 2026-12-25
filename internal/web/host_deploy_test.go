@@ -41,7 +41,7 @@ type deployRig struct {
 // and paired hosts, and Brine's own agent when local is set.
 func enableDeploys(t testing.TB, h *Handler, requests hostdeploy.Deps, local bool, with ...func(*deploys.Deps)) *hostdeploy.Service {
 	t.Helper()
-	d := deploys.Deps{Stacks: h.Stacks, Dill: h.Agent.Dill(), Requests: requests, Hosts: &deploys.Hosts{}, Git: h.Git, Repos: h.Repos, Engine: h.Engine, Timeout: h.DeployTimeout, Webhooks: func() *webhooks.Service { return h.Webhooks }}
+	d := deploys.Deps{Stacks: h.Stacks, Dill: h.Agent.Dill(), Requests: requests, Hosts: &deploys.Hosts{}, Git: h.Git, Repos: h.Repos, Versions: h.Versions, Engine: h.Engine, Timeout: h.DeployTimeout, Webhooks: func() *webhooks.Service { return h.Webhooks }}
 	d.Here = func(ctx context.Context) ([]engine.ContainerInfo, error) { return h.Agent.Engine().ListContainers(ctx) }
 	if h.fleet != nil {
 		d.Hosts.Paired = h.fleet.dir

@@ -1,0 +1,16 @@
+{{/* ui/version: a kept version of a stack's files in the History tab, as versionRow. */ -}}
+{{define "ui/version"}}<section class="stack-host-record ui-panel" data-version="{{.Number}}">
+  <div class="stack-plan-head">
+    <b>Version {{.Number}}</b>
+    {{if .Deployed}}<span data-version-deployed>{{template "ui/state" (dict "Tone" "ok" "Label" "Deployed")}}</span>{{end}}
+    {{if .Newest}}<span class="ui-cell-sub" data-version-newest>Newest</span>{{end}}
+    <span class="ui-cell-sub stack-break">{{.What}}</span>
+    {{with .Who}}<span class="ui-cell-sub stack-break">by {{.}}</span>{{end}}
+    <span class="ui-cell-sub">{{.Files}}</span>
+    <span class="ui-grow"></span>
+    <span class="ui-cell-sub"><span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
+    {{if .CanOwn}}<a class="ui-button ui-button-outline ui-button-sm" href="/stacks/{{.Stack}}/restore?version={{.Number}}" aria-label="Restore version {{.Number}}">{{icon "history"}}<span>Restore</span></a>{{end}}
+    <button type="button" class="ui-button ui-button-ghost ui-button-xs" data-details-toggle aria-expanded="false" aria-controls="version-{{.Number}}-changes" hx-get="/web/stacks/{{.Stack}}/versions/{{.Number}}" hx-trigger="click once" hx-target="#version-{{.Number}}-changes" hx-swap="innerHTML">Changes<span class="sr-only"> of version {{.Number}}</span></button>
+  </div>
+  <div class="stack-host-record-body" id="version-{{.Number}}-changes" hidden><p class="stack-help" role="status">Reading the files…</p></div>
+</section>{{end}}

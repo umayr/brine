@@ -15,7 +15,7 @@ import (
 // openDeploys makes what deploys stacks, and the repositories they come from. Its records are kept below the data
 // directory, so Brine's backup has them.
 func (s *Server) openDeploys() error {
-	s.repos = repos.New(s.Config.DataDir, s.Stacks, s.Git, func(ctx context.Context, name string) (func(), error) { return s.deploys.Lock(ctx, name) })
+	s.repos = repos.New(s.Config.DataDir, s.Stacks, s.Git, s.versions, func(ctx context.Context, name string) (func(), error) { return s.deploys.Lock(ctx, name) })
 	requests := hostdeploy.Deps{Store: hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys")), Secrets: s.secrets,
 		BrineVersion: s.Config.Version, Login: s.registryLogins.For, Journal: webhookDeployJournal{s}, OnWaiting: s.publishWaiting}
 	// The moves are opened after this, once there is a Service that they can ask.
@@ -35,7 +35,7 @@ func (s *Server) openDeploys() error {
 		}
 		return t.Job, nil
 	}
-	deps := deploys.Deps{Stacks: s.Stacks, Requests: requests, Hosts: s.Hosts, Git: s.Git, Repos: s.repos, Engine: s.Config.Engine, Timeout: s.Config.DeployTimeout,
+	deps := deploys.Deps{Stacks: s.Stacks, Requests: requests, Hosts: s.Hosts, Git: s.Git, Repos: s.repos, Versions: s.versions, Engine: s.Config.Engine, Timeout: s.Config.DeployTimeout,
 		Dill: s.Agent.Dill(), Here: s.Agent.Engine().ListContainers, Checks: filepath.Join(s.Config.DataDir, "update-checks.json")}
 	deps.Waits = func(st *store.Stack) ([]string, time.Time) {
 		if s.keeper == nil {

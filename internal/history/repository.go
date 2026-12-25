@@ -40,7 +40,8 @@ type repository struct {
 }
 
 type commit struct {
-	id string
+	id      string
+	changed int // files that differ from the commit before it
 	Version
 }
 
@@ -219,13 +220,22 @@ func (r *repository) repack(ctx context.Context) {
 
 // log lists versions, newest first.
 func (r *repository) log(ctx context.Context, skip, limit int) ([]commit, error) {
-	out, err := r.read(ctx, nil, "log", "-z", "--format=%H%n%B", "--skip="+strconv.Itoa(skip), "--max-count="+strconv.Itoa(limit), branch)
-	if err != nil || len(out) == 0 {
+	out, err := r.read(ctx, nil, "log", "--raw", "--no-renames", "--format=%H %B", "--skip="+strconv.Itoa(skip), "--max-count="+strconv.Itoa(limit), branch)
+	if err != nil {
 		return nil, err
 	}
+	// Of each version a line with its commit and what it is, which is JSON and so
+	// has no line ends, and one that starts with ":" for each file that changed.
 	var commits []commit
-	for entry := range bytes.SplitSeq(bytes.TrimSuffix(out, []byte{0}), []byte{0}) {
-		id, message, _ := bytes.Cut(entry, []byte("\n"))
+	for line := range bytes.Lines(out) {
+		if line = bytes.TrimSpace(line); len(line) == 0 {
+			continue
+		}
+		if line[0] == ':' && len(commits) > 0 {
+			commits[len(commits)-1].changed++
+			continue
+		}
+		id, message, _ := bytes.Cut(line, []byte(" "))
 		c := commit{id: string(id)}
 		if json.Unmarshal(message, &c.Version) != nil || c.Number < 1 {
 			return nil, fmt.Errorf("%w: a version is not described as Brine does", ErrUnreadable)

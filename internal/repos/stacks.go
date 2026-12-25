@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -291,6 +292,7 @@ func (s *Service) Switch(ctx context.Context, id, name, folder, token string) er
 	}
 	err = s.copyFolder(ctx, r, f, name, dest)
 	if err == nil {
+		s.versions.Saved(ctx, name, "", history.Outside)
 		err = s.stacks.SwitchToGit(name, r.source(f.Path), f.File)
 	}
 	if err != nil {

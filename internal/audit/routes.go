@@ -71,6 +71,8 @@ var Routes = map[string]Rule{
 	"POST /settings/general/brought-in":       {"settings.brought-in", nil},
 	"POST /web/stacks/{name}/updates":         {"stack.updates.check", []string{"name"}},
 	"POST /web/stacks/{name}/version":         {"stack.image.version", []string{"name"}},
+	"POST /stacks/{name}/restore":             {"stack.restore", []string{"name"}},
+	"POST /web/stacks/{name}/versions/clear":  {"stack.history.clear", []string{"name"}},
 	"POST /stacks/{name}/recipe":              {"stack.recipe.review", []string{"name"}},
 	"POST /stacks/{name}/recipe/accept":       {"stack.recipe.accept", []string{"name"}},
 	"POST /stacks/{name}/recipe/skip":         {"stack.recipe.skip", []string{"name"}},

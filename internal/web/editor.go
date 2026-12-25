@@ -308,7 +308,7 @@ func (h *editorPages) stackUpdate(w http.ResponseWriter, r *http.Request) {
 	}) {
 		return
 	}
-	made, ok := h.changing(w, r, name)
+	made, ok := h.saving(w, r, name)
 	if !ok {
 		return
 	}
@@ -531,7 +531,7 @@ func (h *editorPages) stackFileCreate(w http.ResponseWriter, r *http.Request) {
 	}) {
 		return
 	}
-	made, ok := h.changing(w, r, name)
+	made, ok := h.saving(w, r, name)
 	if !ok {
 		return
 	}
@@ -561,7 +561,7 @@ func (h *editorPages) stackFileUpdate(w http.ResponseWriter, r *http.Request) {
 	if h.refuseStaleSave(w, r, name, filename, content) {
 		return
 	}
-	made, ok := h.changing(w, r, name)
+	made, ok := h.saving(w, r, name)
 	if !ok {
 		return
 	}
@@ -586,7 +586,7 @@ func (h *editorPages) stackFileDelete(w http.ResponseWriter, r *http.Request) {
 	}) {
 		return
 	}
-	made, ok := h.changing(w, r, name)
+	made, ok := h.saving(w, r, name)
 	if !ok {
 		return
 	}
@@ -632,7 +632,7 @@ func (h *editorPages) stackFileUpload(w http.ResponseWriter, r *http.Request) {
 	if filename == "" {
 		filename = path.Base(strings.ReplaceAll(header.Filename, "\\", "/"))
 	}
-	made, ok := h.changing(w, r, name)
+	made, ok := h.saving(w, r, name)
 	if !ok {
 		return
 	}
@@ -704,7 +704,7 @@ func (h *editorPages) stackSetEntrypoint(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	filename := r.FormValue("filename")
-	made, ok := h.changing(w, r, name)
+	made, ok := h.saving(w, r, name)
 	if !ok {
 		return
 	}

@@ -412,7 +412,7 @@ func TestPlaceAfterACrash(t *testing.T) {
 			if r.stacks, err = store.NewFSStore(r.data); err != nil {
 				t.Fatal(err)
 			}
-			r.s = New(r.data, r.stacks, gitpkg.New(), func(context.Context, string) (func(), error) { return func() {}, nil })
+			r.s = New(r.data, r.stacks, gitpkg.New(), nil, func(context.Context, string) (func(), error) { return func() {}, nil })
 			r.s.finishAll(ctx)
 			r.atNew()
 		})

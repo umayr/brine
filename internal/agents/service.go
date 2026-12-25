@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/drafts"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
@@ -72,7 +73,9 @@ var (
 type Service struct {
 	Stacks *store.FSStore
 	Drafts *drafts.Store
-	Dill   *dill.Runner // nil without one; it holds the stacks' locks and checks drafts
+	// Versions keeps the versions of the stacks' files, or is nil.
+	Versions *history.History
+	Dill     *dill.Runner // nil without one; it holds the stacks' locks and checks drafts
 	// Deploy reaches the hosts, Brine's own agent included, or is nil.
 	Deploy func() *hostdeploy.Service
 	// Host is where a stack deploys, and whether that can be asked.

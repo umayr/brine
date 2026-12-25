@@ -162,7 +162,7 @@ func TestChangeVersionOfARepositorysStackIsPending(t *testing.T) {
 		}
 	}
 	data := filepath.Dir(filepath.Dir(filepath.Dir(repo)))
-	service := repos.New(data, r.store, gitpkg.New(), r.handler.Deploys.Lock)
+	service := repos.New(data, r.store, gitpkg.New(), nil, r.handler.Deploys.Lock)
 	r.handler.Repos = service
 	r.remake(t)
 	at := filepath.Join(data, "repositories", "homelab")

@@ -1,0 +1,94 @@
+package history
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/umayr/brine/internal/store"
+)
+
+// saveTime is the longest that a save waits for its history, before and after it.
+const saveTime = 3 * time.Second
+
+// Now is what a workspace stack holds, as the next Keep would take it: its
+// version has only a Digest and an Entrypoint. An error says why that cannot be
+// kept.
+func (h *History) Now(stack *store.Stack) (Version, map[string]File, error) {
+	source, err := h.stacks.Source(stack.Name)
+	if err != nil {
+		return Version{}, nil, err
+	}
+	files := make(map[string]File, len(source))
+	for name, text := range source {
+		files[name] = File{Content: []byte(text)}
+	}
+	entrypoint := stack.EffectiveEntrypoint()
+	return Version{Entrypoint: entrypoint, Digest: digest(entrypoint, files)}, files, check(entrypoint, files)
+}
+
+// KeepNow is Keep of what the stack holds.
+func (h *History) KeepNow(ctx context.Context, stack *store.Stack, v Version) (Version, error) {
+	now, files, err := h.Now(stack)
+	if err != nil {
+		return Version{}, err
+	}
+	v.Entrypoint = now.Entrypoint
+	return h.Keep(ctx, stack, v, files)
+}
+
+// Saved keeps what a save has left in a workspace stack. The save stands whether
+// or not that works; the next one keeps what this one could not. The caller holds
+// the stack, here and in Saving. A nil History keeps nothing.
+func (h *History) Saved(ctx context.Context, name, by string, how How) {
+	if h == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTime)
+	defer cancel()
+	stack, err := h.stacks.Get(name)
+	if err == nil && stack.Git == nil {
+		_, err = h.KeepNow(ctx, stack, Version{By: by, How: how})
+	}
+	if err != nil && !errors.Is(err, ErrOff) {
+		slog.Warn("a stack's files were not kept as a version", "stack", name, "error", err)
+	}
+}
+
+// Saving is called before a save. It keeps what was changed outside Brine, and
+// returns the call of Saved for after the save.
+func (h *History) Saving(ctx context.Context, name, by string, how How) (saved func()) {
+	h.Saved(ctx, name, "", Outside)
+	return func() { h.Saved(ctx, name, by, how) }
+}
+
+// stamp is when a stack was made, as its folder's name has it.
+const stamp = "20060102T150405.000000000Z"
+
+// Remove deletes the whole history of a stack that was deleted, and of any other
+// that had its name before. The caller holds the name.
+func (h *History) Remove(ctx context.Context, name string) error {
+	entries, err := os.ReadDir(h.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	for _, e := range entries {
+		made, ok := strings.CutPrefix(e.Name(), name+"-")
+		if _, bad := time.Parse(stamp, made); !ok || bad != nil {
+			continue
+		}
+		folder := filepath.Join(h.dir, e.Name())
+		// A Git that was left running still writes there. One that is damaged goes too.
+		if r, held := h.hold(ctx, folder, unix.LOCK_EX); held == nil {
+			defer r.release()
+		}
+		err = errors.Join(err, os.RemoveAll(folder))
+	}
+	return err
+}

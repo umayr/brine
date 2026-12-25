@@ -67,7 +67,7 @@ func newRig(t *testing.T, files map[string]string) *rig {
 	if r.stacks, err = store.NewFSStore(r.data); err != nil {
 		t.Fatal(err)
 	}
-	r.s = New(r.data, r.stacks, gitpkg.New(), func(context.Context, string) (func(), error) { return func() {}, nil })
+	r.s = New(r.data, r.stacks, gitpkg.New(), nil, func(context.Context, string) (func(), error) { return func() {}, nil })
 	return r
 }
 

@@ -28,11 +28,11 @@ var web = &store.Stack{Name: "web", CreatedAt: time.Date(2026, 12, 25, 15, 4, 5,
 
 func open(t testing.TB, data string) *History {
 	t.Helper()
-	h, err := Open(t.Context(), data, git.New())
+	stacks, err := store.NewFSStore(data)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return h
+	return Open(t.Context(), data, stacks, git.New())
 }
 
 // text is a version's files, with one that says which it is.
@@ -59,6 +59,12 @@ func numbers(t testing.TB, h *History, stack *store.Stack) (all []int) {
 		all = append(all, v.Number)
 	}
 	return all
+}
+
+// same is whether the list has a version as Keep returned it.
+func same(listed, kept Version) bool {
+	listed.Changed = 0
+	return listed == kept
 }
 
 // reads checks that a version holds exactly files.
@@ -120,10 +126,10 @@ func TestVersions(t *testing.T) {
 		t.Fatal(got)
 	}
 	page, err := h.List(t.Context(), web, 0, 1)
-	if err != nil || len(page) != 1 || page[0] != restored || page[0].From != 2 {
+	if err != nil || len(page) != 1 || !same(page[0], restored) || page[0].From != 2 {
 		t.Fatalf("%+v, %v", page, err)
 	}
-	if page, err = h.List(t.Context(), web, 2, 1); err != nil || len(page) != 1 || page[0] != other {
+	if page, err = h.List(t.Context(), web, 2, 1); err != nil || len(page) != 1 || !same(page[0], other) {
 		t.Fatalf("%+v, %v", page, err)
 	}
 	if page, err = h.List(t.Context(), web, 4, 10); err != nil || page != nil {
@@ -385,7 +391,7 @@ func TestClear(t *testing.T) {
 	onlyNewest := func(h *History) {
 		t.Helper()
 		list, err := h.List(t.Context(), web, 0, 10)
-		if err != nil || len(list) != 1 || list[0] != newest {
+		if err != nil || len(list) != 1 || !same(list[0], newest) || list[0].Changed != 2 {
 			t.Fatalf("%+v, %v", list, err)
 		}
 		reads(t, h, web, 3, text("three"))
@@ -521,10 +527,7 @@ func TestOff(t *testing.T) {
 		script("echo git version of today"): "unknown",
 	} {
 		data := t.TempDir()
-		h, err := Open(t.Context(), data, &git.Runner{Binary: binary})
-		if err != nil {
-			t.Fatal(err)
-		}
+		h := Open(t.Context(), data, nil, &git.Runner{Binary: binary})
 		_, kept := h.Keep(t.Context(), web, Version{}, text("one"))
 		_, listed := h.List(t.Context(), web, 0, 1)
 		for _, err := range []error{h.Available(t.Context()), kept, listed, h.Clear(t.Context(), web)} {
@@ -537,7 +540,7 @@ func TestOff(t *testing.T) {
 		}
 	}
 	for _, version := range []string{"2.36.0", "2.50.1 (Apple Git-155)", "3.0.0"} {
-		h, _ := Open(t.Context(), t.TempDir(), &git.Runner{Binary: script("echo 'git version " + version + "'")})
+		h := Open(t.Context(), t.TempDir(), nil, &git.Runner{Binary: script("echo 'git version " + version + "'")})
 		if err := h.Available(t.Context()); err != nil {
 			t.Error(err)
 		}

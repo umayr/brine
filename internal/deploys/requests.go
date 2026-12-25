@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"time"
 
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -61,6 +63,9 @@ func (s *Service) fill(ctx context.Context, stack *store.Stack, in *hostdeploy.P
 	if in.GoBack != "" {
 		return nil
 	}
+	if project {
+		s.keepPlanned(ctx, stack)
+	}
 	if in.Source, err = s.Source(ctx, stack, notes); err != nil {
 		if project || len(in.Services) > 0 {
 			return fmt.Errorf("%w: %v", ErrSource, err)
@@ -70,6 +75,21 @@ func (s *Service) fill(ctx context.Context, stack *store.Stack, in *hostdeploy.P
 		in.Source = hostdeploy.Source{}
 	}
 	return nil
+}
+
+// keepPlanned keeps what the plan reads as a version, where it was changed outside
+// Brine, so that the page can say later which version is deployed.
+func (s *Service) keepPlanned(ctx context.Context, stack *store.Stack) {
+	if s.versions == nil || stack.Git != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	// A stack that is busy goes on without: whoever has it keeps what they save.
+	if unlock, err := s.Lock(ctx, stack.Name); err == nil {
+		defer unlock()
+		s.versions.Saved(ctx, stack.Name, "", history.Outside)
+	}
 }
 
 // Plan is the plan of an action. Nothing is saved or sent.

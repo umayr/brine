@@ -32,6 +32,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/registrylogin"
@@ -269,7 +270,7 @@ func main() {
 	}
 	// Every stack on this machine deploys through the synthetic agent, as it does
 	// through Brine's own.
-	deps := deploys.Deps{Stacks: st, Dill: ag.Dill(), Git: gr, Timeout: deployTimeout}
+	deps := deploys.Deps{Stacks: st, Dill: ag.Dill(), Git: gr, Timeout: deployTimeout, Versions: history.Open(context.Background(), dir, st, gr)}
 	closeLocal, service, err := fixtureLocalDeploys(st, deps, dir, *localDeploys, *syntheticRollback, eng, manager, logins)
 	if err != nil {
 		log.Fatal(err)
@@ -278,7 +279,7 @@ func main() {
 	p := brinetest.Open(dir, st, gr, service)
 	pages := web.Deps{
 		Agent: ag, Stacks: st, Recipes: rs, Git: gr, Auth: authn, Audit: p.Audit, Deploys: service, Secrets: manager, RegistryLogins: logins,
-		Destinations: p.Destinations, Repos: p.Repos, Catalogs: p.Catalogs, Agents: p.Agents, Groups: p.Groups, Runs: p.Runs, Moves: p.Moves,
+		Destinations: p.Destinations, Repos: p.Repos, Catalogs: p.Catalogs, Agents: p.Agents, Groups: p.Groups, Runs: p.Runs, Moves: p.Moves, Versions: p.Versions,
 		RepositoryMoved: func(string) {}, DataDir: dir, Engine: "docker", Timeouts: timeouts, DeployTimeout: deployTimeout, Dev: *dev,
 	}
 	if *syntheticWebhooks || *syntheticRollback || *scenario == "compose" && *withAuth {
@@ -332,7 +333,7 @@ func main() {
 	// The API's deploys are out of reach: the guard above refuses them.
 	nothing := func(context.Context, *store.Stack) error { return nil }
 	answers, err := api.New(api.Deps{
-		Agent: ag, Stacks: st, Recipes: rs, Git: gr, Timeouts: timeouts, DeployTimeout: deployTimeout, Engine: "docker",
+		Agent: ag, Stacks: st, Recipes: rs, Git: gr, Versions: p.Versions, Timeouts: timeouts, DeployTimeout: deployTimeout, Engine: "docker",
 		Deploys: struct{ api.HostStacks }{}, Disk: service.Requests, Agents: &hosttest.DeployDir{},
 		Fetch: func(context.Context, string) error { return nil }, RemoveSecretFiles: nothing, OnDeleted: nothing,
 	})

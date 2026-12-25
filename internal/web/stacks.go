@@ -280,12 +280,6 @@ func unpushed(files, commits int, err error) string {
 	if err != nil {
 		return "Whether there are changes that are not pushed is unknown."
 	}
-	count := func(n int, what string) string {
-		if n == 1 {
-			return "1 " + what
-		}
-		return fmt.Sprintf("%d %ss", n, what)
-	}
 	var parts []string
 	if files > 0 {
 		parts = append(parts, count(files, "file"))
@@ -357,6 +351,7 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	h.created(r, name)
 	location := "/stacks/" + name
 	query := composeNotice(r.PostForm)
 	if lacked := h.catalog.lackedSecrets(r.Context(), name).Encode(); lacked != "" {

@@ -11,6 +11,7 @@ import (
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/drafts"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -162,9 +163,9 @@ func (s *Service) Accept(ctx context.Context, id, digest, by string, saved func(
 	return s.Drafts.Accept(id, digest, func(d drafts.Draft) error {
 		var err error
 		if d.New {
-			err = s.create(d, by)
+			err = s.create(ctx, d, by)
 		} else {
-			err = s.replace(d, by)
+			err = s.replace(ctx, d, by)
 		}
 		if err == nil {
 			saved(d.Stack)
@@ -182,7 +183,7 @@ func (s *Service) recordAuthors(d drafts.Draft, by string) error {
 	return errors.Join(s.Stacks.RecordChange(d.Stack, by), s.Stacks.RecordChange(d.Stack, d.Maker))
 }
 
-func (s *Service) create(d drafts.Draft, by string) error {
+func (s *Service) create(ctx context.Context, d drafts.Draft, by string) error {
 	if err := s.nameFree(d.Stack); err != nil {
 		return err
 	}
@@ -195,10 +196,11 @@ func (s *Service) create(d drafts.Draft, by string) error {
 		}
 		return errNotSaved
 	}
+	s.Versions.Saved(ctx, d.Stack, by, history.Agent)
 	return nil
 }
 
-func (s *Service) replace(d drafts.Draft, by string) error {
+func (s *Service) replace(ctx context.Context, d drafts.Draft, by string) error {
 	st, source, err := s.current(d.Stack, d.Made)
 	if err != nil {
 		return err
@@ -217,40 +219,16 @@ func (s *Service) replace(d drafts.Draft, by string) error {
 	if record() != nil {
 		return errNotSaved
 	}
-	// The entrypoint last, so that it never names a file that is not there yet.
-	names := slices.Sorted(maps.Keys(d.Files))
-	if i := slices.Index(names, entrypoint); i >= 0 {
-		names = append(slices.Delete(names, i, i+1), entrypoint)
-	}
-	for i, name := range names {
-		err := s.Stacks.WriteFile(d.Stack, name, d.Files[name])
-		if err == nil {
-			continue
-		}
-		for _, written := range slices.Backward(names[:i+1]) {
-			if s.restore(d.Stack, written, source) != nil {
-				return &Problem{500, "the draft was only partly saved: look at the stack's files before you plan them"}
-			}
-		}
-		return &Problem{409, name + " could not be saved, so nothing changed: " + err.Error()}
+	defer s.Versions.Saving(ctx, d.Stack, by, history.Agent)()
+	maps.Copy(source, d.Files)
+	switch err := s.Stacks.ReplaceFiles(d.Stack, entrypoint, source); {
+	case errors.Is(err, store.ErrPartlyReplaced):
+		return &Problem{500, "the draft was only partly saved: look at the stack's files before you plan them"}
+	case err != nil:
+		return &Problem{409, "the draft could not be saved, so nothing changed: " + err.Error()}
 	}
 	if record() != nil {
 		log.Print("Who changed a stack could not be saved again after a draft was accepted")
 	}
 	return nil
-}
-
-// restore puts one file back as it was in source.
-func (s *Service) restore(stack, name string, source map[string]string) error {
-	text, was := source[name]
-	now, err := s.Stacks.ReadSourceFile(stack, name)
-	switch {
-	case err == nil && was && now == text, err != nil && !was:
-		return nil // it was not written
-	case !was:
-		return s.Stacks.DeleteFile(stack, name)
-	case store.IsBinary([]byte(text)):
-		return s.Stacks.WriteFileBytes(stack, name, []byte(text))
-	}
-	return s.Stacks.WriteFile(stack, name, text)
 }

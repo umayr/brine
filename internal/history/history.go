@@ -12,6 +12,7 @@
 package history
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -84,6 +85,10 @@ type Version struct {
 	How        How       `json:"how"`
 	From       int       `json:"from,omitempty"` // the version a restore brought back
 	At         time.Time `json:"at"`
+
+	// Changed is how many files differ from the version before it, and of the first
+	// one how many it has. Only List sets it.
+	Changed int `json:"-"`
 }
 
 // Change is a file that differs between two versions, in content or in being
@@ -95,23 +100,24 @@ type Change struct {
 
 // History keeps the versions of every stack.
 type History struct {
-	dir   string
-	git   *git.Runner
-	ready atomic.Bool
+	dir    string
+	stacks *store.FSStore
+	git    *git.Runner
+	ready  atomic.Bool
 }
 
 // Open returns the history in dataDir, after removing what a crash left there: a
 // stack where that fails is logged, and its next Keep tries again. Nothing is
 // made before the first version is kept.
-func Open(ctx context.Context, dataDir string, run *git.Runner) (*History, error) {
+func Open(ctx context.Context, dataDir string, stacks *store.FSStore, run *git.Runner) *History {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	h := &History{dir: filepath.Join(dataDir, "history"), git: run}
-	stacks, err := os.ReadDir(h.dir)
+	h := &History{dir: filepath.Join(dataDir, "history"), stacks: stacks, git: run}
+	folders, err := os.ReadDir(h.dir)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil, err
+		slog.Warn("the history of the stacks cannot be read", "error", err)
 	}
-	for _, stack := range stacks {
+	for _, stack := range folders {
 		if !stack.IsDir() {
 			continue
 		}
@@ -122,7 +128,7 @@ func Open(ctx context.Context, dataDir string, run *git.Runner) (*History, error
 		}
 		r.release()
 	}
-	return h, nil
+	return h
 }
 
 // Available is nil, or an ErrOff that says why there is no history.
@@ -180,8 +186,8 @@ func (h *History) Keep(ctx context.Context, stack *store.Stack, v Version, files
 	return v, nil
 }
 
-// List returns at most limit versions, newest first, after the first skip. A
-// stack without a history has none.
+// List returns at most limit versions, newest first, after the first skip, or all
+// of them where limit is -1. A stack without a history has none.
 func (h *History) List(ctx context.Context, stack *store.Stack, skip, limit int) (list []Version, err error) {
 	err = h.locked(ctx, stack, unix.LOCK_SH, func(ctx context.Context, r *repository) error {
 		if r.dir == "" {
@@ -189,6 +195,7 @@ func (h *History) List(ctx context.Context, stack *store.Stack, skip, limit int)
 		}
 		commits, err := r.log(ctx, skip, limit)
 		for _, c := range commits {
+			c.Changed = c.changed
 			list = append(list, c.Version)
 		}
 		return err
@@ -266,7 +273,7 @@ func (h *History) locked(ctx context.Context, stack *store.Stack, how int, do fu
 		return fmt.Errorf("stack %q does not say when it was made, so its history cannot be told from another's", stack.Name)
 	}
 	// A stack made again under the name was made at another time.
-	folder := filepath.Join(h.dir, stack.Name+"-"+stack.CreatedAt.UTC().Format("20060102T150405.000000000Z"))
+	folder := filepath.Join(h.dir, stack.Name+"-"+stack.CreatedAt.UTC().Format(stamp))
 	if how == unix.LOCK_EX {
 		if err := os.MkdirAll(folder, 0o700); err != nil {
 			return err
@@ -307,13 +314,13 @@ func check(entrypoint string, files map[string]File) error {
 	return nil
 }
 
+// digest is hostdeploy's Digests.Files of the same files, so that a deploy's
+// record says which version it was of.
 func digest(entrypoint string, files map[string]File) string {
 	sum := sha256.New()
 	fmt.Fprintf(sum, "%q\n", entrypoint)
 	for _, name := range slices.Sorted(maps.Keys(files)) {
-		f := files[name]
-		fmt.Fprintf(sum, "%q %t %d\n", name, f.Executable, len(f.Content))
-		sum.Write(f.Content)
+		fmt.Fprintf(sum, "%q %q %t %q %x\n", name, tar.TypeReg, files[name].Executable, "", sha256.Sum256(files[name].Content))
 	}
 	return hex.EncodeToString(sum.Sum(nil))
 }
