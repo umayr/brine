@@ -71,7 +71,7 @@ type command struct {
 
 func waits(f *flag.FlagSet, c *call) {
 	f.BoolVar(&c.wait, "wait", true, "follow it to its end; --wait=false returns once it is sent")
-	f.DurationVar(&c.timeout, "timeout", 30*time.Minute, "how long to wait for the end")
+	limits(f, c)
 }
 
 func limits(f *flag.FlagSet, c *call) {
