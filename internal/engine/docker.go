@@ -71,16 +71,25 @@ func DefaultHost(kind string) string {
 		if socket := podmanMachineSocket(); socket != "" {
 			return normalizeHost(socket)
 		}
-		if runtimeDir := os.Getenv("XDG_RUNTIME_DIR"); runtimeDir != "" {
-			return "unix://" + runtimeDir + "/podman/podman.sock"
-		}
-		return fmt.Sprintf("unix:///run/user/%d/podman/podman.sock", os.Getuid())
+		return podmanSocket(os.Geteuid(), os.Getenv("XDG_RUNTIME_DIR"))
 	default:
 		if dockerHost := os.Getenv("DOCKER_HOST"); dockerHost != "" {
 			return dockerHost
 		}
 		return "unix:///var/run/docker.sock"
 	}
+}
+
+// podmanSocket is the system's socket for root, whose XDG_RUNTIME_DIR sudo may
+// have kept from another user, and else the one in the user's runtime folder.
+func podmanSocket(uid int, runtimeDir string) string {
+	switch {
+	case uid == 0:
+		return "unix:///run/podman/podman.sock"
+	case runtimeDir != "":
+		return "unix://" + runtimeDir + "/podman/podman.sock"
+	}
+	return fmt.Sprintf("unix:///run/user/%d/podman/podman.sock", uid)
 }
 
 func normalizeHost(socket string) string {

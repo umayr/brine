@@ -91,7 +91,7 @@ Engine type: `--engine`, then the recipe's `engine`, then Podman. Socket, first 
 
 With an explicit socket, `exec`, `top` and `cp` use it too and ignore `DOCKER_HOST`, `DOCKER_CONTEXT`, `CONTAINER_HOST` and their TLS settings. Dill never falls back to another socket. An empty or non-local value is an error. A socket path does not prove which daemon or host is behind it.
 
-Dill does not read Docker contexts (`docker context use`, `DOCKER_CONTEXT`): without an explicit socket or `DOCKER_HOST`, it talks to the default socket. Check which engine that is before a command that removes anything.
+Dill does not read Docker contexts (`docker context use`, `DOCKER_CONTEXT`): without an explicit socket or `DOCKER_HOST`, it talks to the default socket: on Linux with Podman, `/run/podman/podman.sock` as root and the user's own otherwise. Check which engine that is before a command that removes anything.
 
 ## Sharing a host with a deploy agent
 
