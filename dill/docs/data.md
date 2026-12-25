@@ -31,6 +31,7 @@ services {
 - Dill never creates, labels or removes an external volume, and a missing one stops `up` before it creates anything.
 - A managed volume is created with Dill's labels. One with a `name`, `driver`, `driverOptions` or `labels` is reused only if labels and settings match.
 - A plain managed volume that already exists without labels (for example from Compose) is used as it is, stays unlabelled and is never deleted by Dill.
+- Two declarations cannot end up with the same name on the engine; `dill validate` names both.
 - `dill volumes` lists the volumes the stack owns.
 - Do not remove volumes while a deploy runs.
 

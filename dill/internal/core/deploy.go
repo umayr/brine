@@ -212,7 +212,7 @@ func (d *deployment) validate() error {
 	if err := config.ValidateRuntime(d.cfg); err != nil {
 		return err
 	}
-	return config.ValidateContainerNames(d.cfg.Services, d.Stack)
+	return config.ValidateNames(d.cfg, d.Stack)
 }
 
 // selectServices settles which services this is about, and copies them all, so

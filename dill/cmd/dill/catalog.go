@@ -93,7 +93,7 @@ func runCatalog(ctx context.Context, opts commandOptions, args []string) error {
 		return err
 	}
 	stack := resolveStackNameWithOptions(cfg, opts)
-	if err := config.ValidateContainerNames(cfg.Services, stack); err != nil {
+	if err := config.ValidateNames(cfg, stack); err != nil {
 		return &config.InvalidError{Err: err}
 	}
 	doc, err := buildCatalog(cfg, stack)

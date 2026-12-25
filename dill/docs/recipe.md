@@ -225,7 +225,7 @@ See [data](data.md).
 |---|---|---|
 | `name` | required | Not `default` |
 | `ownership` | `"managed"` | `external` must already exist |
-| `engineName` | `name` (external), `<stack>_<name>` (managed) | Not `bridge`, `host`, `none`, `default` |
+| `engineName` | `name` (external), `<stack>_<name>` (managed) | Must be unique. Not `bridge`, `host`, `none`, `default` |
 | `driver` | bridge | `"bridge"`, `"macvlan"` or `"ipvlan"`, managed only |
 | `parent` | none | Host interface; required by `macvlan` and `ipvlan` |
 | `mode` | `bridge` (macvlan), `l2` (ipvlan) | macvlan: `bridge`, `private`, `vepa`, `passthru`; ipvlan: `l2`, `l3`, `l3s` |

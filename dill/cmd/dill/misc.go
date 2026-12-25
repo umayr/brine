@@ -138,7 +138,7 @@ func runValidate(ctx context.Context, opts commandOptions, args []string) (retEr
 		if opts.Engine != "" {
 			cfg.Engine = opts.Engine
 		}
-		if err := config.ValidateContainerNames(cfg.Services, resolveStackNameWithOptions(cfg, opts)); err != nil {
+		if err := config.ValidateNames(cfg, resolveStackNameWithOptions(cfg, opts)); err != nil {
 			validateErr = &config.InvalidError{Err: err}
 		}
 	}

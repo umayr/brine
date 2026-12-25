@@ -139,8 +139,7 @@ func validateNetworkDeclarations(nets []NetworkDeclaration) error {
 		if err := validateAddressing(&nets[i]); err != nil {
 			return err
 		}
-		// Only explicit engine names can collide with each other; the default
-		// managed name <stack>_<name> is unique per declaration.
+		// A default managed name holds the stack's: see ValidateNames.
 		if d.EngineName != "" || d.IsExternal() {
 			key := d.engineNameOrName()
 			if prior, ok := engine[key]; ok {
@@ -150,6 +149,14 @@ func validateNetworkDeclarations(nets []NetworkDeclaration) error {
 		}
 	}
 	return validateSubnetOverlap(nets)
+}
+
+// engineNameIn is the network's name on the engine, in the stack.
+func (d NetworkDeclaration) engineNameIn(stack string) string {
+	if d.IsExternal() || d.EngineName != "" {
+		return d.engineNameOrName()
+	}
+	return ManagedNetworkName(stack, d.Name)
 }
 
 func (d NetworkDeclaration) engineNameOrName() string {
@@ -243,13 +250,8 @@ func (s *Service) ResolveNetworks(stack, service string) ([]ResolvedNetwork, err
 		if a.Network == DefaultNetwork {
 			r.Implicit = true
 			r.EngineName = stack
-		} else if d.IsExternal() || d.EngineName != "" {
-			r.EngineName = d.EngineName
-			if r.EngineName == "" {
-				r.EngineName = d.Name
-			}
 		} else {
-			r.EngineName = ManagedNetworkName(stack, d.Name)
+			r.EngineName = d.engineNameIn(stack)
 		}
 		set := map[string]bool{}
 		for _, alias := range a.Aliases {

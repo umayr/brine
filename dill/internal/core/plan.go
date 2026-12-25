@@ -68,7 +68,7 @@ func ComputePlan(ctx context.Context, cfg *Config, source PlanSource, stack stri
 	if err := config.ValidateRuntime(cfg); err != nil {
 		return nil, fmt.Errorf("invalid config: %w", err)
 	}
-	if err := config.ValidateContainerNames(cfg.Services, stack); err != nil {
+	if err := config.ValidateNames(cfg, stack); err != nil {
 		return nil, fmt.Errorf("invalid config: %w", err)
 	}
 	p, err := plan.Compute(ctx, cfg, source, stack)

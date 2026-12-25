@@ -174,7 +174,6 @@ func Compute(ctx context.Context, cfg *config.DillConfig, engine Source, stackNa
 	if err != nil {
 		return nil, err
 	}
-	claims := map[string]string{}
 	actions := map[string]string{}
 	p.jobVolumes = map[string][]VolumeAction{}
 	// Services come first, so a volume is listed once for them.
@@ -196,20 +195,10 @@ func Compute(ctx context.Context, cfg *config.DillConfig, engine Source, stackNa
 			return nil, err
 		}
 		for _, m := range mounts {
-			if m.Type != "volume" {
+			if m.Type != "volume" || m.Declaration == nil {
 				continue
 			}
 			n := m.EngineName(stackName)
-			if n == "" {
-				continue
-			}
-			if prior, ok := claims[n]; ok && prior != m.Source && len(cfg.Volumes) > 0 {
-				return nil, fmt.Errorf("ambiguous volume identity %q", n)
-			}
-			claims[n] = m.Source
-			if m.Declaration == nil {
-				continue
-			}
 			if a, ok := actions[n]; ok {
 				list(w, VolumeAction{n, a})
 				continue

@@ -164,7 +164,7 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 		shown = append(shown, name, service.EffectiveContainerName(stack, name))
 	}
 	values := config.KnownValues(recipe.Variables, marshal(cfg), shown...)
-	if err := config.ValidateContainerNames(cfg.Services, stack); err != nil {
+	if err := config.ValidateNames(cfg, stack); err != nil {
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), values)}
 	}
 	ev := &evaluated{request: request, cfg: cfg, stack: stack, values: values, declaresFiles: declaresFiles,

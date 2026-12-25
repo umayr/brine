@@ -195,7 +195,7 @@ func loadConfig(ctx context.Context, opts commandOptions) (result *config.DillCo
 	if opts.Engine != "" {
 		cfg.Engine = opts.Engine
 	}
-	if err := config.ValidateContainerNames(cfg.Services, resolveStackNameWithOptions(cfg, opts)); err != nil {
+	if err := config.ValidateNames(cfg, resolveStackNameWithOptions(cfg, opts)); err != nil {
 		return nil, &config.InvalidError{Err: err}
 	}
 	if opts.acceptsSecretFiles() {

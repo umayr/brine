@@ -41,6 +41,12 @@ var exitInvalidCases = []struct{ name, services, cause string }{
 		["c"] { IMAGE; containerName = "same" }`, "duplicates service"},
 	{"derived-container-name", `["a"] { IMAGE }
 		["b"] { IMAGE; containerName = "s_a" }`, "conflicts with service"},
+	{"volumes-of-one-name", `["a"] { IMAGE } }
+		volumes { ["x"] { name = "data" }; ["y"] { ownership = "external"; name = "data" }`, `volume "y": engine name "data" duplicates volume "x"`},
+	{"derived-volume-name", `["a"] { IMAGE } }
+		volumes { ["x"] {}; ["y"] { name = "s_x" }`, `volume "y": engine name "s_x" duplicates volume "x"`},
+	{"derived-network-name", `["a"] { IMAGE } }
+		networks { new { name = "x" }; new { name = "y"; engineName = "s_x" }`, `network "y": engine name "s_x" duplicates network "x"`},
 	{"ports-on-host-network", `["a"] { IMAGE }
 		["b"] { IMAGE; networkMode = "host"; ports { new Port { target = 80; published = 80 } } }`, "ports cannot be published"},
 	{"published-port-conflict", `["a"] { IMAGE }
