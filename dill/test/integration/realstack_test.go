@@ -1303,7 +1303,7 @@ func realStackTakeover(t *testing.T, s *realStack) {
 // The upgrade case starts from the newest release. At each release, set
 // releasedDillVersion to it and releasedDillSums to the dill-* lines of its
 // SHA256SUMS (gh release download v<version> -R umayr/brine -p SHA256SUMS -O -).
-const releasedDillVersion = "0.38.0"
+const releasedDillVersion = "0.39.0"
 
 var releasedDillSums = map[string]string{
 	"darwin-amd64": "c86206251629127cace8150083317402e36f760c9d04b315075c84e5d2e0e7d8",

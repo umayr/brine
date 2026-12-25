@@ -54,7 +54,7 @@ Check it with `curl -fsS http://127.0.0.1:8080/api/health`. Then stop: the
 One folder per stack, holding `compose.pkl`:
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.38.0#/dill.pkl"
+amends "package://pkg.ushd.ca/dill@0.39.0#/dill.pkl"
 
 config {
   name = "notes"          // the stack's name in Brine
@@ -144,7 +144,7 @@ given (`docker --context …`).
 
 ```sh
 docker run --rm -v "$PWD":/w:ro -w /w --entrypoint dill \
-  ghcr.io/umayr/brine:v0.38.0 validate
+  ghcr.io/umayr/brine:v0.39.0 validate
 ```
 
 `compose.pkl is valid` and exit code 0 mean the recipe is well formed. They do not
