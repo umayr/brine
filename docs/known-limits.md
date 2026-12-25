@@ -55,6 +55,16 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - Git LFS files are not fetched, and a stack's folder cannot be inside a
   [submodule](git.md#submodules).
 
+## Secret files do not work on rootless Podman
+
+- **You see:** Plan, Deploy, Start and Restart are refused for a stack that
+  grants a secret, on rootless Podman, rootless Docker and engines with
+  user-namespace remapping.
+- **Why:** user IDs in such a container are other ones on the host, and Dill
+  writes each [secret file](secrets.md) for the ID the recipe names.
+- **Do:** use a rootful engine, or a stack variable, which anyone who can inspect
+  the container can read.
+
 ## An app stays down after a reboot
 
 - **You see:** an app with a [storage marker](stack-files.md#storage-markers) that
