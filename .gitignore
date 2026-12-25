@@ -6,3 +6,4 @@ playwright-report/
 .local/
 /brine-fixture
 /brine
+.shots/
