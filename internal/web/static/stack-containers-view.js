@@ -98,7 +98,25 @@
     if (inventory.querySelector('[role="alert"]') && !inventory.querySelector('[data-inventory]')) markUnknown();
   }).observe(inventory, { childList: true });
 
-  inventory.addEventListener('htmx:afterSwap', () => { syncPage(); applyGroups(); applyUsage(failed); });
+  // An action draws its row again with other buttons, so the keyboard would be at the top of the page. It goes back to
+  // the row. After a click nothing does: a list that holds the focus is not read again.
+  const acts = '[data-stack-container-action]';
+  let acted = null;
+  inventory.addEventListener('htmx:beforeRequest', event => {
+    const button = event.detail.elt;
+    if (button.matches(acts)) acted = button.matches(':focus-visible') ? { row: button.getAttribute('aria-describedby'), name: button.textContent } : null;
+  });
+  document.addEventListener('htmx:afterRequest', event => { if (acted && event.detail.elt.matches(acts)) acted.done = true; });
+  function refocus() {
+    if (!acted?.done) return;
+    const { row, name } = acted;
+    acted = null;
+    if (document.activeElement !== document.body) return;
+    const buttons = [...document.getElementById(row)?.closest('tr').querySelectorAll(acts) || []];
+    (buttons.find(button => button.textContent === name) || buttons[0])?.focus({ preventScroll: true });
+  }
+
+  inventory.addEventListener('htmx:afterSwap', () => { syncPage(); applyGroups(); applyUsage(failed); refocus(); });
 })();
 
 // The Logs tab streams the stack's containers together, or one of them, and only while it is on screen.
@@ -108,7 +126,7 @@
   if (!picker || !panel) return;
   const follow = document.getElementById('follow-toggle');
   // Following is a kind of live update: it starts as the browser's preference says.
-  try { if (JSON.parse(localStorage.getItem('brine-live-updates'))?.enabled === false) follow.checked = false; } catch (_) {}
+  if (!BrineUI.live.read().enabled) follow.checked = false;
   let paused = false;
 
   function show() {

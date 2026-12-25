@@ -43,7 +43,7 @@ func TestNumbersAndBooleansBecomeTheTextComposePasses(t *testing.T) {
 			t.Errorf("%s: note %v, want %v: %q", c.written, noted, changed, out.Notes)
 		}
 	}
-	for _, refused := range []string{".nan", ".inf", "2023-01-02", "", "null", "[1]"} {
+	for _, refused := range []string{".nan", ".inf", "2023-01-02", "[1]"} {
 		if _, err := report(t, "services:\n  a:\n    image: a\n    environment:\n      V: "+refused+"\n", Options{}); err == nil {
 			t.Errorf("%q accepted", refused)
 		}
@@ -73,7 +73,7 @@ func TestRelativeBinds(t *testing.T) {
 		{"..", "", "/srv"},
 		{"../shared", "", "/srv/shared"},
 		{"./a/../../b", "", "/srv/b"},
-		{"~/data", "", ""},
+		{"~root/data", "", ""},
 		{"data/x", "", ""},
 	} {
 		for _, side := range []struct {
@@ -355,10 +355,6 @@ func TestDeployResourceLimits(t *testing.T) {
 		"too little":      {"    deploy: {resources: {limits: {memory: 1m}}}\n", "6m"},
 		"no cpu":          {"    deploy: {resources: {limits: {cpus: \"0\"}}}\n", "at least"},
 		"variable":        {"    deploy: {resources: {limits: {memory: \"${M}\"}}}\n", "interpolation"},
-		"pids":            {"    deploy: {resources: {limits: {pids: 5}}}\n", "unsupported"},
-		"reservations":    {"    deploy: {resources: {reservations: {memory: 1g}}}\n", "unsupported"},
-		"replicas":        {"    deploy: {replicas: 2, resources: {limits: {memory: 1g}}}\n", "unsupported"},
-		"restart policy":  {"    deploy: {restart_policy: {condition: any}}\n", "unsupported"},
 		"empty":           {"    deploy: {}\n", "without resources"},
 	} {
 		_, err := report(t, service(c.body), Options{})

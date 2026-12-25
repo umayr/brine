@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/audit"
@@ -27,6 +28,10 @@ type metricsHistorySettingsData struct {
 	Path      string
 	Size      string
 	SizeKnown bool
+	KeepDays  int // 0 keeps all there is room for
+	MaxDays   int
+	Done      string
+	Error     string
 	// Hosts are the hosts with history in the file, and All hosts; Ages are
 	// the ages to clear. ClearError replaces the form when the file cannot be read.
 	Hosts      []clearOption
@@ -54,18 +59,65 @@ type metricsHistoryClearData struct {
 }
 
 // settingsMetricsHistory says whether metrics history records, where its file
-// is and how big it is, and offers to clear what is older than a chosen age.
-// Recording itself changes only at restart.
+// is and how big it is, and offers to set how many days are kept and to clear
+// what is older than a chosen age. Recording itself changes only at restart.
 func (h *Handler) settingsMetricsHistory(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !auth.IsOwner(r) {
 		http.Error(w, "Only the owner can open this page", http.StatusForbidden)
 		return
 	}
-	data := &metricsHistorySettingsData{pageData: pageData{Page: "settings"}}
+	h.metricsHistoryPage(w, r, &metricsHistorySettingsData{})
+}
+
+// settingsMetricsHistoryKeep saves how many days are kept, and deletes what is
+// older at once. It is CSRF checked by the middleware.
+func (h *Handler) settingsMetricsHistoryKeep(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !auth.IsOwner(r) {
+		http.Error(w, "Only the owner can change how long metrics history is kept", http.StatusForbidden)
+		return
+	}
+	if h.metricsHistory == nil {
+		http.Error(w, "Metrics history is off", http.StatusNotFound)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
+	if r.ParseForm() != nil || !r.PostForm.Has("days") {
+		http.Error(w, "Invalid form", http.StatusBadRequest)
+		return
+	}
+	days := 0
+	if typed := r.PostForm.Get("days"); typed != "" {
+		var err error
+		if days, err = strconv.Atoi(typed); err != nil || days == 0 {
+			days = -1 // refused by Keep below
+		}
+	}
+	if err := h.metricsHistory.Keep(r.Context(), days); err != nil {
+		w.WriteHeader(clearStatus(err))
+		h.metricsHistoryPage(w, r, &metricsHistorySettingsData{Error: sentence(strings.TrimSuffix(err.Error(), ".")) + "."})
+		return
+	}
+	audit.NoteOption(r.Context(), fmt.Sprintf("days=%d", days))
+	data := &metricsHistorySettingsData{Done: "Saved."}
+	if days > 0 {
+		n, err := h.metricsHistory.Clear(r.Context(), "", time.Now().AddDate(0, 0, -days))
+		audit.NoteOption(r.Context(), fmt.Sprintf("deleted=%d", n))
+		data.Done = fmt.Sprintf("Saved. Deleted %d samples older than %d days.", n, days)
+		if err != nil {
+			data.Done, data.Error = "", fmt.Sprintf("Saved, but %s. Brine tries again every hour.", err)
+		}
+	}
+	h.metricsHistoryPage(w, r, data)
+}
+
+func (h *Handler) metricsHistoryPage(w http.ResponseWriter, r *http.Request, data *metricsHistorySettingsData) {
+	data.pageData = pageData{Page: "settings"}
 	if h.metricsHistory != nil {
 		st := h.metricsHistory.Status()
 		data.On, data.Recording, data.Reason, data.Path = true, st.Recording, st.Reason, st.Path
+		data.KeepDays, data.MaxDays = st.KeepDays, metricshistory.MaxAgeDays
 		if st.Size >= 0 {
 			data.Size, data.SizeKnown = formatBytes(st.Size), true
 		}
@@ -220,10 +272,17 @@ func (h *Handler) settingsMetricsHistoryClearRun(w http.ResponseWriter, r *http.
 // clearFailed answers a refused clear with 400 and its reason, and a failed one
 // with 500 and no detail the page could not show.
 func (h *Handler) clearFailed(w http.ResponseWriter, err error) {
+	text := "The metrics history cannot be read or cleared."
+	if clearStatus(err) == http.StatusBadRequest {
+		text = err.Error()
+	}
+	http.Error(w, text, clearStatus(err))
+}
+
+func clearStatus(err error) int {
 	var bad metricshistory.BadScope
 	if errors.As(err, &bad) {
-		http.Error(w, bad.Error(), http.StatusBadRequest)
-		return
+		return http.StatusBadRequest
 	}
-	http.Error(w, "The metrics history cannot be read or cleared.", http.StatusInternalServerError)
+	return http.StatusInternalServerError
 }

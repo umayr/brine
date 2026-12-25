@@ -3,15 +3,22 @@ package webhooks
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 // settlingDispatcher sends a deploy that has no answer until release closes.
 type settlingDispatcher struct {
 	testDispatcher
 	release chan struct{}
+	settled *TriggerResult // what the record says by now, or nil
 }
 
+func (d *settlingDispatcher) Settled(IncomingRequest) bool { return d.settled != nil }
+
 func (d *settlingDispatcher) Settle(ctx context.Context, _ Trigger, r IncomingRequest) (TriggerResult, bool) {
+	if d.settled != nil {
+		return *d.settled, true
+	}
 	select {
 	case <-ctx.Done():
 		return TriggerResult{}, false
@@ -66,5 +73,51 @@ func TestSentDeployIsSettledAcrossARestart(t *testing.T) {
 	cancel()
 	if e := <-stopped; e != nil || d.calls != 1 {
 		t.Fatal(e, d.calls)
+	}
+}
+
+// An unknown request holds its stack's schedules until its deploy's record is
+// settled, however it is, and no longer.
+func TestSettledRecordReleasesTheStack(t *testing.T) {
+	unknown := TriggerResult{Status: "unknown", Outcome: "unknown", Deploy: &DeployRef{Stack: "a", ID: "abc"}}
+	for want, settled := range map[string]TriggerResult{
+		"completed": {Status: "completed", Outcome: "success"},
+		"resolved":  {Status: "unknown", Outcome: "unknown"}, // a person acknowledged it
+	} {
+		t.Run(want, func(t *testing.T) {
+			ctx, s := context.Background(), testService(t, 10)
+			now := time.Date(2030, 1, 1, 2, 0, 0, 0, time.UTC)
+			s.now = func() time.Time { return now }
+			tr := dailyTrigger(t, s, "a", "03:00")
+			d := &settlingDispatcher{}
+			d.execute = func(Trigger, IncomingRequest) TriggerResult { return unknown }
+			now = now.Add(time.Hour)
+			if e := s.queueSchedules(ctx, now); e != nil {
+				t.Fatal(e)
+			}
+			if ran, e := s.executeOne(ctx, d); !ran || e != nil {
+				t.Fatal(ran, e)
+			}
+			day := func(status string) {
+				t.Helper()
+				now = now.Add(24 * time.Hour)
+				if e := s.settleUnknown(ctx, d); e != nil {
+					t.Fatal(e)
+				}
+				if e := s.queueSchedules(ctx, now); e != nil {
+					t.Fatal(e)
+				}
+				if got := newest(t, s, tr.ID); got.Status != status {
+					t.Fatalf("%+v, want %s", got, status)
+				}
+			}
+			day("cancelled")
+			d.settled = &settled
+			day("accepted")
+			var first string
+			if e := s.db.QueryRow("SELECT status FROM incoming_requests ORDER BY created LIMIT 1").Scan(&first); e != nil || first != want {
+				t.Fatal(first, e)
+			}
+		})
 	}
 }

@@ -15,5 +15,5 @@ It never replaces anything and deploys nothing.
   `<stack>_<volume>`, such as one Compose left.
 
 The snippet library is seeded only when `<data-dir>/recipes` does not exist;
-deleted starters are not restored. A failed seed stops startup and leaves a
-`.recipes-attempt-*` folder to inspect.
+deleted starters are not restored. A failed seed stops startup, and the next start
+tries again.

@@ -1,12 +1,15 @@
 package web
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/umayr/brine/internal/engine"
 )
 
 // paletteLimit bounds each list so a very large inventory cannot bloat the payload.
@@ -28,14 +31,17 @@ type paletteStack struct {
 type paletteContainer struct {
 	Name  string `json:"name"`
 	Stack string `json:"stack"`
-	Href  string `json:"href"`
+	// Host names the paired host it runs on, and is empty for this machine.
+	Host string `json:"host,omitempty"`
+	Href string `json:"href"`
 }
 
 type paletteResponse struct {
 	Pages      []palettePage      `json:"pages"`
 	Stacks     []paletteStack     `json:"stacks"`
 	Containers []paletteContainer `json:"containers"`
-	// Unavailable names the lists that could not be read ("stacks", "containers").
+	// Unavailable names the lists that could not be read ("stacks",
+	// "containers", "containers on <host>").
 	// A list in it is empty because it is unknown, not because nothing exists.
 	Unavailable []string `json:"unavailable"`
 }
@@ -76,8 +82,9 @@ func (h *Handler) palettePages() []palettePage {
 }
 
 // palette serves the command palette's data. It reads only: stack names from the
-// store and container names from the engine listing. Either source failing marks
-// that list unavailable instead of failing the request.
+// store and container names from the engine listing and from what Brine read last
+// of each paired host. A source that fails marks its list unavailable instead of
+// failing the request.
 func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
 	out := paletteResponse{
 		Pages:       h.palettePages(),
@@ -94,33 +101,43 @@ func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	var containersErr error
+	// What runs, by host and then stack. A host that is not in it was not read.
 	type count struct{ running, total int }
-	counts := map[string]*count{}
-	if h.agent != nil {
-		containers, err := h.agent.Engine().ListContainers(r.Context())
-		containersErr = err
-		if err == nil {
-			for _, c := range containers {
-				if c.Stack != "" {
-					n := counts[c.Stack]
-					if n == nil {
-						n = &count{}
-						counts[c.Stack] = n
-					}
-					n.total++
-					if c.State == "running" {
-						n.running++
-					}
-				}
-				if len(out.Containers) < paletteLimit {
-					out.Containers = append(out.Containers, paletteContainer{Name: c.Name, Stack: c.Stack, Href: "/containers/" + url.PathEscape(c.ID)})
-				}
+	counts := map[string]map[string]count{}
+	add := func(host, name, href string, rows []engine.ContainerInfo) {
+		counts[host] = map[string]count{}
+		for _, c := range rows {
+			n := counts[host][c.Stack]
+			n.total++
+			if c.State == "running" {
+				n.running++
+			}
+			counts[host][c.Stack] = n
+			if len(out.Containers) < paletteLimit {
+				out.Containers = append(out.Containers, paletteContainer{Name: c.Name, Stack: c.Stack, Host: name, Href: href + url.PathEscape(c.ID)})
 			}
 		}
 	}
-	if h.agent == nil || containersErr != nil {
+	read := false
+	if h.agent != nil {
+		if rows, err := h.agent.Engine().ListContainers(r.Context()); err == nil {
+			add(localGroupID, "", "/containers/", rows)
+			read = true
+		}
+	}
+	if !read {
 		out.Unavailable = append(out.Unavailable, "containers")
+	}
+	if h.fleetOn(r) {
+		names := h.hostNames(r.Context())
+		for _, host := range h.hosts.dir.List() {
+			// What Brine read last; opening the palette asks no host.
+			if last := h.hosts.engines.lastContainers(host); host.Connected && host.Refused == "" && last.Read {
+				add(host.ID, names[host.ID], "/hosts/"+host.ID+"/containers/", last.Rows)
+			} else {
+				out.Unavailable = append(out.Unavailable, "containers on "+names[host.ID])
+			}
+		}
 	}
 
 	if h.store == nil {
@@ -129,14 +146,11 @@ func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
 		out.Unavailable = append(out.Unavailable, "stacks")
 	} else {
 		sort.Slice(stacks, func(i, j int) bool { return stacks[i].Name < stacks[j].Name })
-		for _, s := range stacks {
-			if len(out.Stacks) >= paletteLimit {
-				break
-			}
+		for _, s := range stacks[:min(len(stacks), paletteLimit)] {
 			state := "unavailable"
-			if h.agent != nil && containersErr == nil {
-				switch n := counts[s.Name]; {
-				case n == nil || n.total == 0:
+			if on, ok := counts[cmp.Or(s.Host, localGroupID)]; ok {
+				switch n := on[s.Name]; {
+				case n.total == 0:
 					state = "none observed"
 				case n.running == n.total:
 					state = "running"

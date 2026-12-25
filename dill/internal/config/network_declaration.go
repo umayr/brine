@@ -268,6 +268,15 @@ func (s *Service) ResolveNetworks(stack, service string) ([]ResolvedNetwork, err
 	return out, nil
 }
 
+// OnStackNetwork reports whether the workload joins the network named after the
+// stack.
+func (s *Service) OnStackNetwork() bool {
+	if len(s.Networks) == 0 {
+		return s.NetworkMode == "" && s.NetworkOwner == ""
+	}
+	return slices.ContainsFunc(s.Networks, func(a NetworkAttachment) bool { return a.Network == DefaultNetwork })
+}
+
 // ExplicitAliases returns the aliases a user must declare to be visible in the
 // plan, i.e. Aliases without the implicit service name on managed networks.
 func (r ResolvedNetwork) ExplicitAliases(service string) []string {

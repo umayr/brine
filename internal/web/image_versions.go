@@ -123,8 +123,6 @@ func (v *updateView) offered(service, tag string) (ref, digest string, ok bool) 
 // stackVersion writes an offered tag into the recipe. It writes only when the
 // image is one string of the stack's own files, and never for a stack from Git.
 func (h *Handler) stackVersion(w http.ResponseWriter, r *http.Request) {
-	checkpoint, release := h.BeginSourceSave(r)
-	defer release()
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -196,7 +194,7 @@ func (h *Handler) stackVersion(w http.ResponseWriter, r *http.Request) {
 			say(versionChange{Why: "The change could not be saved: " + err.Error()})
 			return
 		}
-		w.Header().Set("HX-Redirect", checkpointNotice(w, checkpoint(name), "/stacks/"+name))
+		w.Header().Set("HX-Redirect", "/stacks/"+name)
 	}
 }
 

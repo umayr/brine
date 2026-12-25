@@ -100,7 +100,7 @@ test('the setting is off until the owner turns it on, by keyboard', async () => 
   await page.keyboard.press('Space');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
-  await expect(page.getByText('Saved')).toBeVisible();
+  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
   await fits('setting');
 });
 

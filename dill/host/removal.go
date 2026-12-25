@@ -87,7 +87,7 @@ func (h *Host) evaluateRemoval(ctx context.Context, request Request) (*evaluated
 		return nil, err
 	}
 	if request.Recipe == nil {
-		return &evaluated{request: request, stack: request.Stack, values: knownValues(nil, nil)}, nil
+		return &evaluated{request: request, stack: request.Stack, values: config.KnownValues(nil, nil)}, nil
 	}
 	return h.evaluateRecipe(ctx, request)
 }

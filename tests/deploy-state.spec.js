@@ -1,0 +1,111 @@
+const { test, expect } = require('@playwright/test');
+
+const base = process.env.BRINE_DEPLOYED_FIXTURE_BASE_URL;
+const password = process.env.BRINE_VISUAL_PASSWORD;
+
+test.skip(!base, 'Deployed fixture required');
+
+// One sign-in for the whole file: the fixture throttles repeated logins.
+let state;
+test.beforeAll(async ({ browser }) => {
+  if (!base) return;
+  const context = await browser.newContext();
+  await signIn(await context.newPage());
+  state = await context.storageState();
+  await context.close();
+});
+test.beforeEach(async ({ context }) => { if (state) await context.addCookies(state.cookies); });
+
+async function signIn(page) {
+  await page.goto(new URL('/login', base).href);
+  await page.getByLabel('Username').fill('admin');
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: /sign in|log in/i }).click();
+  await expect(page).toHaveURL(new URL('/', base).href);
+}
+
+async function noOverflow(page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+}
+
+const ahead = page => page.locator('#stack-ahead');
+
+test.describe('what the last deploy left', () => {
+  test('source changed since the deploy links to Plan', async ({ page }) => {
+    await page.goto(base + '/stacks/homepage');
+    await expect(ahead(page)).toContainText('Not deployed: the saved source differs from the last deploy');
+    await ahead(page).getByRole('button', { name: 'Plan' }).click();
+    await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('#panel-Plan')).toBeVisible();
+  });
+
+  test('the ahead link works from the keyboard', async ({ page }) => {
+    await page.goto(base + '/stacks/homepage');
+    await ahead(page).getByRole('button', { name: 'Plan' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('never deployed says so', async ({ page }) => {
+    await page.goto(base + '/stacks/archive');
+    await expect(ahead(page)).toHaveCount(0);
+    await expect(page.locator('#stack-not-deployed')).toBeVisible();
+    await expect(page.locator('#host-update-button')).toHaveAttribute('data-tip', 'Nothing to update: this stack was never deployed. Plan it first.');
+  });
+
+  test('a failed deploy stays visible beside the earlier one', async ({ page }) => {
+    await page.goto(base + '/stacks/billing');
+    await expect(ahead(page)).toContainText('Not deployed: the saved source differs from the last deploy');
+    await expect(page.locator('#stack-news')).toContainText('Deploy failed');
+  });
+});
+
+test.describe('restart counts', () => {
+  test('a container\'s page shows its count, a real zero, and says when none is reported', async ({ page }) => {
+    for (const [name, count] of [['prometheus', '12'], ['grafana', '0'], ['sonarr', '41'], ['jellyfin', 'Not reported']]) {
+      await page.goto(base + '/containers/' + name);
+      await expect(page.locator('.ui-meta > span', { has: page.getByText('Restarts', { exact: true }) }).last()).toHaveText('Restarts' + count);
+    }
+  });
+
+  test('the stack Overview tells a count, a real zero, and not-reported apart', async ({ page }) => {
+    const name = (service) => page.locator('#stack-containers').getByRole('link', { name: service, exact: true });
+    await page.goto(base + '/stacks/observability');
+    await expect(name('prometheus')).toHaveAttribute('data-tip', /Restarts: 12$/);
+    await expect(name('grafana')).toHaveAttribute('data-tip', /Restarts: 0$/);
+    await page.goto(base + '/stacks/media');
+    await expect(name('jellyfin')).toHaveAttribute('data-tip', /Restart count not reported$/);
+  });
+
+  test('attention adds the restart count to a restarting container', async ({ page }) => {
+    await page.goto(base + '/attention');
+    // The alert says the problem in words; the reported status and count are its tooltip, reached by keyboard too.
+    const alert = page.locator('.other-containers .ui-alert', { hasText: 'Restarting (2) 9 seconds ago · restarted 7 times' });
+    await expect(alert.locator('.ui-alert-text > span:not(.sr-only)').first()).toBeVisible();
+    await alert.locator('.ui-alert-text > b a').focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('tooltip')).toContainText('Restarting (2) 9 seconds ago · restarted 7 times');
+  });
+});
+
+for (const [colorScheme, viewport] of [['dark', { width: 1440, height: 900 }], ['light', { width: 1440, height: 900 }], ['dark', { width: 390, height: 844 }], ['light', { width: 390, height: 844 }]]) {
+  test(`${colorScheme} ${viewport.width}px: status line, history and containers fit`, async ({ browser }) => {
+    const context = await browser.newContext({ colorScheme, viewport, storageState: state });
+    const page = await context.newPage();
+    for (const path of ['/stacks/homepage', '/stacks/mailer', '/stacks/homepage?tab=history', '/stacks/homepage?tab=compose', '/containers']) {
+      await page.goto(base + path);
+      await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
+      await expect(page.locator('#stack-head-name, #containers-body').first()).toBeVisible();
+      await noOverflow(page);
+    }
+    await page.goto(base + '/stacks/homepage');
+    await expect(ahead(page)).toBeVisible();
+    await page.locator('#stack-details > summary').click();
+    await expect(page.locator('#stack-deploy-facts')).toBeVisible();
+    await noOverflow(page);
+    // Stack actions stay visible on narrow screens.
+    await expect(page.getByRole('group', { name: 'Stack actions' }).getByRole('button', { name: 'Plan', exact: true })).toBeVisible();
+    await context.close();
+  });
+}

@@ -5,6 +5,7 @@
 
 import './bar.js';
 import './tip.js';
+import './highlight.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
@@ -91,6 +92,8 @@ const held = new WeakMap();
 const nameOf = el => el.getAttribute('aria-label') || el.getAttribute('name') || el.textContent.trim();
 document.addEventListener('htmx:beforeRequest', event => {
   const { elt, target, xhr } = event.detail;
+  // The list of containers is not read again while it holds the focus, and gives it back itself.
+  if (elt.matches('[data-stack-container-action]')) return;
   const active = document.activeElement;
   if (active && active !== document.body && (elt.contains(active) || target?.contains(active))) held.set(xhr, active);
 });
@@ -204,7 +207,7 @@ $$('[data-keys-close]').forEach(button => button.addEventListener('click', () =>
 const CHORD_HINT = [['d', 'dashboard'], ['s', 'stacks'], ['c', 'containers'], ['i', 'images'], ['h', 'hosts'], ['y', 'activity'], [',', 'settings']];
 // The navigation's own links keep the host filter; a shortcut goes where they go.
 const navHref = path => $(`.ui-shell-nav a[data-nav-to="${path}"]`)?.getAttribute('href') || path;
-const chordTargets = () => ({ d: navHref('/'), s: navHref('/stacks'), c: navHref('/containers'), i: '/images', h: hostsHref() || undefined,y: $('a[href="/activity"]') ? '/activity' : undefined, ',': '/settings' });
+const chordTargets = () => ({ d: navHref('/'), s: navHref('/stacks'), c: navHref('/containers'), i: navHref('/images'), h: hostsHref() || undefined,y: $('a[href="/activity"]') ? '/activity' : undefined, ',': '/settings' });
 let chordTimer = 0;
 let chordActive = false;
 
@@ -262,7 +265,7 @@ function buildItems(query) {
     all.push({ group: page.group, label: page.label, keys: page.keys || [], href: page.href });
   }
   for (const stack of data?.stacks || []) all.push({ group: 'Stacks', label: stack.name, sub: stack.state, href: stack.href });
-  for (const container of data?.containers || []) all.push({ group: 'Containers', label: container.name, sub: container.stack, href: container.href });
+  for (const container of data?.containers || []) all.push({ group: 'Containers', label: container.name, sub: [container.stack, container.host].filter(Boolean).join(' · '), href: container.href });
   // No key hints at phone width or on touch.
   const hints = !matchMedia('(max-width: 680px), (hover: none)').matches;
   if (hints) all.push({ group: 'Help', label: 'Keyboard shortcuts', keys: ['?'], run: openKeys });
@@ -468,7 +471,7 @@ document.addEventListener('keydown', event => {
     }
   }
 
-  if (/^[1-6]$/.test(key)) {
+  if (/^[1-8]$/.test(key)) {
     const tabs = $$('[role="tab"]', $('[role="tablist"]') || document.createElement('div')).filter(tab => !tab.hidden);
     const tab = tabs[Number(key) - 1];
     if (tab) { event.preventDefault(); tab.click(); }

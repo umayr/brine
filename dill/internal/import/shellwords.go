@@ -113,9 +113,6 @@ func splitShellCommand(s string) ([]string, error) {
 		return nil, errors.New("shell-form command has an unbalanced quote; use the list form")
 	}
 	flush()
-	if len(words) == 0 {
-		return nil, errors.New("command must not be empty")
-	}
 	return words, nil
 }
 

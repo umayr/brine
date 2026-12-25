@@ -11,7 +11,7 @@ Start Brine, with sign-in on, with:
 |---|---|
 | `--backup-dir` | Absolute folder outside every state folder. Created 0700; an existing one must be 0700 and Brine's. No group- or world-writable parent (not under `/tmp`), no extended ACL |
 | `--backup-keep` | Required, at least 1 |
-| `--backup-interval` | `0` (default) is manual only; else at least `1m`, such as `24h`. An overdue run starts at startup |
+| `--backup-interval` | `0` (default) is manual only; else at least `1m`, such as `24h`. An overdue run starts at startup; a failed one is tried again after 10 minutes, then after twice as long each time, up to the interval |
 
 **Back up now** is on **Settings → Backup** (browser session only), or:
 
@@ -20,13 +20,11 @@ curl -X POST -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/a
 curl -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/api/backup   # history
 ```
 
-**Brine does not copy snapshots off the host or encrypt them. Do both.** Also
-**copy the source history key** (if used) separately: it is not in a snapshot,
-and without it the archive cannot be opened.
+**Brine does not copy snapshots off the host or encrypt them. Do both.**
 
-There are no notifications for a failed backup. Check Attention (failed or
-overdue scheduled runs, unreadable history), **Settings → Backup**, the log, or
-`history.json` in the backup folder (newest 100).
+[Alerts](alerts.md) can say that a backup failed. Attention shows failed or
+overdue scheduled runs and an unreadable history; **Settings → Backup**, the log
+and `history.json` in the backup folder (newest 100) say why.
 
 ## Restore
 
@@ -34,8 +32,7 @@ overdue scheduled runs, unreadable history), **Settings → Backup**, the log, o
 2. On the target machine, as Brine's user, run the [drill](#restore-drill) into an
    empty folder. It must pass.
 3. Move each `<target>/<role>` folder back to **its original path** (`sources` in
-   `manifest.json`). The source history archive only opens at its own path. Put
-   keys back at their recorded paths. If webhooks lived in the data folder, move
+   `manifest.json`). If webhooks lived in the data folder, move
    `<target>/webhooks` back into it.
 4. Start the same Brine version. Check sign-in and that stacks and history read.
 5. **Before deploying, check on the engine what actually runs.** Containers are
@@ -54,12 +51,11 @@ Run the same Brine version:
 
 ```sh
 brine --restore-drill /backups/brine-20260101T000000.000000000Z \
-  --restore-drill-dir /srv/brine-drill \
-  --source-history-key /keys-history/source.key
+  --restore-drill-dir /srv/brine-drill
 ```
 
 It checks hashes, rebuilds each folder under the new, empty target, loads it and
-exits non-zero on any mismatch or missing key. It starts no server, so it cannot
+exits non-zero on any mismatch. It starts no server, so it cannot
 deploy, send webhooks or contact any target. **Delete the target afterwards: it
 holds your secrets.** It proves the files load, not that your off-host copy,
 mounts or external keys can be recovered.
@@ -81,7 +77,6 @@ Git tokens and SSH keys, registry logins, and the webhook database **with its ke
 | `files/data/people.json` | [Personal token](security.md#personal-tokens) hashes and [who signed in](sign-in.md). A restore brings revoked tokens and disabled people back |
 | `files/data/limited-tokens.json` | [Limited token](security.md#limited-tokens) hashes. A restore brings revoked ones back |
 | `files/data/factors.json` | [Second factors](sign-in.md#a-second-factor), with the secret of one-time codes. A restore brings back removed factors and used recovery codes |
-| `files/source-history` | Encrypted source archive |
 | `files/data/metrics-history.db` or `files/metrics-history` | Metrics history. A custom `--metrics-history-dir` is left out once history is off |
 
 `manifest.json` lists every file, mode, size and SHA-256.
@@ -104,7 +99,9 @@ It publishes nothing and leaves retention alone if a stack stays busy 30 seconds
 state keeps changing, a key or database cannot be copied, a file is unreadable or
 special, or the copy does not load. A `.partial-*` folder after a crash is removed
 by the next run. Retention keeps the newest `--backup-keep` that verify, never
-removes the newest, and leaves damaged ones. Do not edit state by hand while
+removes the newest, and leaves damaged ones. Each run looks at the names and sizes
+of all files in every kept snapshot, and reads their contents again once a week
+and after Brine starts. Do not edit state by hand while
 Brine runs: a multi-step change can escape the check.
 
 ## Without built-in snapshots

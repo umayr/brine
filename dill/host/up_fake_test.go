@@ -46,6 +46,8 @@ type upEngine struct {
 	log       []string
 	// refuse fails each matching request, as an engine that answers no.
 	refuse func(method, path string) bool
+	// arrives is told of each request before it is served.
+	arrives func(method, path string)
 	// restores is how long a restore command runs.
 	restores time.Duration
 	// missing are the images that are not there until pulled. A pull takes
@@ -120,6 +122,9 @@ func (e *upEngine) arm(at int, how fault) {
 func (e *upEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	r.Body = io.NopCloser(strings.NewReader(string(body)))
+	if e.arrives != nil {
+		e.arrives(r.Method, r.URL.Path)
+	}
 	e.mu.Lock()
 	e.calls++
 	what := r.Method + " " + r.URL.Path

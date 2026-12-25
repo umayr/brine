@@ -50,6 +50,7 @@ func containerMessage(c engine.ContainerInfo) *agentapi.Container {
 		Ports: c.Ports, Labels: c.Labels, Stack: c.Stack,
 		HealthStatus: c.HealthStatus, HealthConfigured: c.HealthConfigured,
 		RestartCount: c.RestartCount, CreatedAt: timestamp(c.Created), HoldsStorage: c.HoldsStorage,
+		ImageId: c.ImageID, ImageMounts: c.ImageMounts,
 	}
 }
 
@@ -197,12 +198,16 @@ func (s *Service) ChangeContainerState(ctx context.Context, request *agentapi.Ch
 	}
 	defer s.changing.Delete(id)
 	// Once asked for, a change is not abandoned because Brine went away.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), changeTimeout)
+	ctx = context.WithoutCancel(ctx)
+	inspecting, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	// Nothing has been sent yet, so this failure has a definite reason.
-	if _, err := s.Engine.InspectContainer(ctx, id); err != nil {
+	info, err := s.Engine.InspectContainer(inspecting, id)
+	if err != nil {
 		return nil, engineError(err)
 	}
+	ctx, cancel = context.WithTimeout(ctx, changeTimeout+info.StopGrace)
+	defer cancel()
 	switch err := change(ctx, id); {
 	case err == nil:
 		return &agentapi.ChangeContainerStateResponse{}, nil

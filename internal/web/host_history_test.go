@@ -41,6 +41,7 @@ func (f *fakeHistory) Preview(context.Context, string, time.Time) (metricshistor
 	return metricshistory.Clearing{}, nil
 }
 func (f *fakeHistory) Clear(context.Context, string, time.Time) (int64, error) { return 0, nil }
+func (f *fakeHistory) Keep(context.Context, int) error                         { return nil }
 
 func pairedID(t *testing.T, m *hosts.Manager, name string) string {
 	t.Helper()
@@ -126,12 +127,12 @@ func TestHostHistoryChartsRecordedStepsAndGaps(t *testing.T) {
 	if strings.Contains(page, "Metrics history is off") {
 		t.Error("history ranges are disabled while history is on")
 	}
-	history.status = metricshistory.Status{Path: "/synthetic/metrics-history.db", Reason: "Recording stopped at 2026-12-20T10:00:00Z: the disk or the history's size limit is full. Nothing was deleted; restart Brine once it is fixed."}
+	history.status = metricshistory.Status{Path: "/synthetic/metrics-history.db", Reason: "Not recording since 2026-12-20T10:00:00Z: the disk or the history's size limit is full. Brine tries again every minute."}
 	page = rig.do("GET", "/hosts/"+id, hostsBearer(), nil).Body.String()
 	if !strings.Contains(page, `id="history-stopped"`) || !strings.Contains(page, "the disk or the history&#39;s size limit is full") {
 		t.Error("a stopped history does not say why on the host page")
 	}
-	if settings := rig.do("GET", "/settings/metrics-history", hostsBearer(), nil).Body.String(); !strings.Contains(settings, `id="metrics-history-stopped"`) || !strings.Contains(settings, "Nothing was deleted") {
+	if settings := rig.do("GET", "/settings/metrics-history", hostsBearer(), nil).Body.String(); !strings.Contains(settings, `id="metrics-history-stopped"`) || !strings.Contains(settings, "Brine tries again every minute") {
 		t.Error("Settings does not say why recording stopped")
 	}
 }
@@ -252,5 +253,29 @@ func TestThisMachineCachesAFailedDescribe(t *testing.T) {
 	}
 	if n := calls.Load(); n != 1 {
 		t.Fatalf("Describe asked %d times", n)
+	}
+}
+
+type describesUntilCancelled struct{ agentapi.HostServiceClient }
+
+func (describesUntilCancelled) Describe(ctx context.Context, _ *agentapi.DescribeRequest, _ ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
+	return &agentapi.DescribeResponse{}, ctx.Err()
+}
+
+type localClient struct{ client agentapi.HostServiceClient }
+
+func (d localClient) Client(string) (agentapi.HostServiceClient, error) { return d.client, nil }
+
+// A page left while this machine is described does not leave it shown as not
+// connected to those that come after.
+func TestThisMachineIsDescribedForAReaderThatLeft(t *testing.T) {
+	rig := newHostsRig(t, false)
+	rig.handler.EnableHostDeploys(localService(localClient{describesUntilCancelled{}}, hostdeploy.NewStore(t.TempDir()), nil))
+	rig.handler.EnableLocalDeploys()
+	left, leave := context.WithCancel(t.Context())
+	leave()
+	rig.handler.localHost(left)
+	if host, _ := rig.handler.localHost(t.Context()); !host.Connected {
+		t.Error("the next reader is told that this machine is not connected")
 	}
 }

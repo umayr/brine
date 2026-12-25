@@ -12,6 +12,8 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+
+	"github.com/umayr/brine/internal/auth/rounds"
 )
 
 // storedCredentials is credentials.json. It holds hashes, never a password, a
@@ -35,7 +37,7 @@ func hashPassword(password string) (passwordHash, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return passwordHash{}, fmt.Errorf("generate salt: %w", err)
 	}
-	key, err := pbkdf2.Key(sha256.New, password, salt, passwordIterations, passwordKeyLength)
+	key, err := pbkdf2.Key(sha256.New, password, salt, rounds.Password, passwordKeyLength)
 	if err != nil {
 		return passwordHash{}, fmt.Errorf("derive password key: %w", err)
 	}
@@ -49,6 +51,9 @@ func hashToken(token string) []byte {
 	return h[:]
 }
 
+// ErrCredentialDocument means credentials.json is there and cannot be used.
+var ErrCredentialDocument = errors.New("credentials.json is damaged, or a newer Brine wrote it")
+
 // parseCredentials refuses a document it does not fully understand, so that a
 // damaged one is never read as missing values to fill in.
 func parseCredentials(data []byte) (storedCredentials, error) {
@@ -59,7 +64,7 @@ func parseCredentials(data []byte) (storedCredentials, error) {
 	if d.Decode(&c) != nil || d.Decode(new(any)) != io.EOF ||
 		!c.Password.empty() && (len(c.Password.Salt) != 16 || len(c.Password.Key) != passwordKeyLength) ||
 		!validHash(c.APIToken) || !validHash(c.MetricsKey) {
-		return storedCredentials{}, errors.New("invalid credential document")
+		return storedCredentials{}, ErrCredentialDocument
 	}
 	return c, nil
 }

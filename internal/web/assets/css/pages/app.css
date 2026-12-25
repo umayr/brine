@@ -33,8 +33,8 @@
   .ui-app .ui-app-main { padding: var(--space-5) var(--space-4) calc(var(--bar-height) + env(safe-area-inset-bottom) + var(--keyboard) + var(--space-8)); }
   .ui-app:has(.ui-shell-back) .ui-app-main .ui-crumbs { display: none; }
   /* No key hints: the list of shortcuts is the one place that is about keys. */
-  .ui-app .ui-kbd, .ui-palette-foot, #palette .ui-kbd, .ui-dialog-hint { display: none; }
+  .ui-app .ui-kbd, .ed-keys, .ui-palette-foot, #palette .ui-kbd, .ui-dialog-hint { display: none; }
 }
 @media (hover: none) {
-  .ui-app .ui-kbd, .ui-palette-foot, #palette .ui-kbd, .ui-dialog-hint { display: none; }
+  .ui-app .ui-kbd, .ed-keys, .ui-palette-foot, #palette .ui-kbd, .ui-dialog-hint { display: none; }
 }

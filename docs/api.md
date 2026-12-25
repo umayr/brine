@@ -120,7 +120,8 @@ none. `POST .../updates` checks now and answers the same.
 `GET .../update-rule` answers the stack's [rule](deploying.md#updates-by-themselves):
 `rule` (`null` when off, else `steps` of `same`, `patch`, `minor`, `days` of `mon`
 to `sun`, `from`, `until`, `zone`, and `wait_days`, `null` for as in Settings),
-`default_wait_days`, `waiting` ([versions too new](deploying.md#waiting-before-a-new-version):
+`default_wait_days`, `tags` (`service`, `tag` and the `steps` it can take, as last
+deployed), `waiting` ([versions too new](deploying.md#waiting-before-a-new-version):
 `service`, `step`, `image`, `since` (first seen), `until`), `idle` (why it does nothing now),
 `unavailable` (why none can be set) and `refusals` (`reason`, `why`, `step`,
 `service`, `from`, `to`, `at`). `PUT` with the fields of `rule` sets it and
@@ -145,9 +146,13 @@ POST /api/stacks/{name}/accept-data    {"services":["db"],"confirm":"<stack>"}
 
 ## Delete
 
-`DELETE /api/stacks/{name}`. On Brine's own host **containers keep running** unless
-you send `{"remove_containers": true}`; add `"confirm":"<stack name>"` to allow
-removal by label when the project cannot be used (answers `200`, not `204`).
+`DELETE /api/stacks/{name}`. On Brine's own host it answers `409` while a container
+of the stack remains, and an error when that cannot be read. Say what happens to them:
+
+- `{"remove_containers": true}` removes them first. Add `"confirm":"<stack name>"`
+  to allow removal by label when the project cannot be used (answers `200`, not `204`).
+- `{"keep_containers": true}` leaves them as they are, without a stack.
+
 `"remove_secret_files": true` also removes the secret files Brine wrote, or
 answers `502` and keeps the stack. On a
 paired host it deletes only Brine's record, or answers `409` with the reason. An

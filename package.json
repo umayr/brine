@@ -7,7 +7,7 @@
     "test:ui": "npm run test:components && node --test tests/playwright-config.test.cjs && playwright test",
     "build:css": "esbuild ./internal/web/assets/css/index.css --bundle --minify --target=chrome111 --outfile=./internal/web/static/vendor/brine.css",
     "build:js": "esbuild ./internal/web/assets/editor.js ./internal/web/assets/container-console.js --bundle --format=esm --target=es2020 --outdir=./internal/web/static/vendor --minify && esbuild ./internal/web/assets/js/app.js --bundle --format=esm --target=es2020 --outfile=./internal/web/static/vendor/app.js --minify",
-    "copy:vendor": "cp ./node_modules/htmx.org/dist/htmx.min.js ./internal/web/static/vendor/htmx.min.js && cp ./node_modules/htmx.org/dist/ext/sse.js ./internal/web/static/vendor/htmx-sse.js && cp ./node_modules/prismjs/prism.js ./internal/web/static/vendor/prism.js",
+    "copy:vendor": "cp ./node_modules/htmx.org/dist/htmx.min.js ./internal/web/static/vendor/htmx.min.js",
     "build:icons": "node scripts/build-icons.mjs"
   },
   "dependencies": {
@@ -19,8 +19,7 @@
     "@codemirror/view": "^6.38.8",
     "@lezer/highlight": "^1.2.5",
     "@xterm/xterm": "6.0.0",
-    "htmx.org": "^1.9.12",
-    "prismjs": "^1.30.0"
+    "htmx.org": "^1.9.12"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.0",

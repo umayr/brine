@@ -28,6 +28,7 @@ type Service struct {
 	lock              *os.File
 	crypt             cipher.AEAD
 	client            *http.Client
+	privateClient     *http.Client // for alert destinations on a private network
 	sink              sink
 	cfg               Config
 	now               func() time.Time
@@ -53,7 +54,12 @@ type Service struct {
 	apps              map[string]map[string]*appSight // by target and stack
 	alertsLost        atomic.Bool
 	groupStacks       func(group string) ([]string, error)
-	alertPause        time.Time // of the delivery worker alone
+	alertPause        atomic.Int64 // no alert is sent before this time
+	stranded          atomic.Bool  // a send's result was not saved
+	sendMu            sync.Mutex
+	sending           map[string]bool // endpoints and alert destinations being sent to
+	sends             sync.WaitGroup
+	sent              chan struct{} // told when a send ended
 	samplingStatus    atomic.Int32
 	closed            bool
 	closeOnce         sync.Once
@@ -107,6 +113,9 @@ func Open(cfg Config) (*Service, error) {
 	if cfg.Retention == 0 {
 		cfg.Retention = 7 * 24 * time.Hour
 	}
+	if cfg.RunTimeout == 0 {
+		cfg.RunTimeout = 30 * time.Minute
+	}
 	if cfg.Retention < 24*time.Hour || cfg.Retention > 90*24*time.Hour {
 		return nil, ErrInvalid
 	}
@@ -159,7 +168,8 @@ func Open(cfg Config) (*Service, error) {
 		return nil, errStorage
 	}
 	f.Close()
-	u := url.URL{Scheme: "file", Path: path}
+	pragmas := []string{"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(FULL)", "foreign_keys(ON)"}
+	u := url.URL{Scheme: "file", Path: path, RawQuery: url.Values{"_pragma": pragmas}.Encode()}
 	db, e := sql.Open("sqlite", u.String())
 	if e != nil {
 		fail()
@@ -169,7 +179,7 @@ func Open(cfg Config) (*Service, error) {
 	block, _ := aes.NewCipher(cfg.EncryptionKey)
 	crypt, _ := cipher.NewGCM(block)
 	cfg.EncryptionKey = nil // Do not retain an additional cleartext copy.
-	s := &Service{db: db, lock: lock, crypt: crypt, client: client, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, incomingAdmission: make(chan struct{}, 1), incomingWaiters: make(chan struct{}, 64), pushReads: make(chan struct{}, maxPushReads), retryPause: time.Second}
+	s := &Service{db: db, lock: lock, crypt: crypt, client: client, privateClient: (&deliveryNetwork{private: true}).client(), cfg: cfg, now: func() time.Time { return time.Now().UTC() }, incomingAdmission: make(chan struct{}, 1), incomingWaiters: make(chan struct{}, 64), pushReads: make(chan struct{}, maxPushReads), retryPause: time.Second, sending: map[string]bool{}, sent: make(chan struct{}, 1)}
 	if cfg.Now != nil {
 		s.now = cfg.Now
 	}
@@ -249,6 +259,7 @@ func (s *Service) Close() error {
 			<-incomingDone
 		}
 		s.client.CloseIdleConnections()
+		s.privateClient.CloseIdleConnections()
 		s.closeErr = s.db.Close()
 		syscall.Flock(int(s.lock.Fd()), syscall.LOCK_UN)
 		s.lock.Close()
@@ -257,10 +268,6 @@ func (s *Service) Close() error {
 }
 
 const schema = `
-PRAGMA journal_mode=WAL;
-PRAGMA synchronous=FULL;
-PRAGMA foreign_keys=ON;
-PRAGMA busy_timeout=5000;
 CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,value BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS endpoints(id TEXT PRIMARY KEY, config BLOB NOT NULL, secret BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY, payload BLOB NOT NULL, created INTEGER NOT NULL);
@@ -270,7 +277,9 @@ CREATE TABLE IF NOT EXISTS deliveries(
  http_status INTEGER NOT NULL DEFAULT 0, error_category TEXT NOT NULL DEFAULT '',
  next_at INTEGER NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL,
  UNIQUE(endpoint_id,event_id));
+CREATE TABLE IF NOT EXISTS waiting_events(id TEXT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS delivery_due ON deliveries(status,next_at);
+CREATE INDEX IF NOT EXISTS delivery_event ON deliveries(event_id);
 CREATE TABLE IF NOT EXISTS attempts(delivery_id TEXT NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,
  number INTEGER NOT NULL, at INTEGER NOT NULL, duration INTEGER NOT NULL, http_status INTEGER NOT NULL,
  error_category TEXT NOT NULL, PRIMARY KEY(delivery_id,number));
@@ -310,6 +319,8 @@ func (s *Service) endpoint(ctx context.Context, id string) (Endpoint, []byte, er
 	return ep, secret, nil
 }
 
+const pruneEvents = "DELETE FROM events WHERE created<? AND NOT EXISTS(SELECT 1 FROM deliveries WHERE event_id=events.id)"
+
 func (s *Service) prune(ctx context.Context) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
@@ -321,7 +332,7 @@ func (s *Service) prune(ctx context.Context) error {
 		return errStorage
 	}
 	// Dedupe is guaranteed for the configured journal retention window.
-	if _, e = tx.ExecContext(ctx, "DELETE FROM events WHERE created<? AND NOT EXISTS(SELECT 1 FROM deliveries WHERE event_id=events.id)", cutoff); e != nil {
+	if _, e = tx.ExecContext(ctx, pruneEvents, cutoff); e != nil {
 		return errStorage
 	}
 	if _, e = tx.ExecContext(ctx, "DELETE FROM incoming_damaged WHERE found<?", cutoff); e != nil {

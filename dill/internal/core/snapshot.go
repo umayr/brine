@@ -108,7 +108,8 @@ type snapshotNeed struct {
 	container   string // the service's own name
 	containerID string // "" when the service has none
 	running     bool
-	current     string // the image ID the data was run with
+	current     string        // the image ID the data was run with
+	grace       time.Duration // of its stop
 }
 
 type snapshotRun struct {
@@ -200,7 +201,7 @@ func (r *snapshotRun) find(ctx context.Context, selected map[string]*config.Serv
 			if err := orchestrator.CheckOwnership(need.container, r.stack, name, live); err != nil {
 				return err
 			}
-			need.containerID, need.current = live.ID, live.ImageID
+			need.containerID, need.current, need.grace = live.ID, live.ImageID, dag.StopGrace(nil, live)
 			status, err := r.engine.ServiceStatus(ctx, live.ID)
 			if err != nil {
 				return err
@@ -356,9 +357,15 @@ func (r *snapshotRun) stopService(ctx context.Context, need *snapshotNeed) error
 	return r.halt(ctx, need)
 }
 
-// halt stops a service's container and notes that the engine said so.
+// halt stops a service's container and notes that the engine said so. A stop
+// that began is seen through: restart must not find the container still running.
 func (r *snapshotRun) halt(ctx context.Context, need *snapshotNeed) error {
-	if err := r.engine.StopService(ctx, need.containerID); err != nil {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	stop, done := dag.Outlast(ctx, need.grace)
+	defer done()
+	if err := r.engine.StopService(stop, need.containerID); err != nil {
 		return err
 	}
 	r.mu.Lock()

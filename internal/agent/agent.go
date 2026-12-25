@@ -5,9 +5,8 @@ import (
 	"github.com/umayr/brine/internal/engine"
 )
 
-// Agent is the central abstraction for the manager/agent architecture.
-// Currently only LocalAgent is implemented; future remote agents will
-// implement this interface and communicate over HTTP.
+// Agent is what Brine uses of the engine on its own machine. LocalAgent is the
+// only implementation: paired hosts go through hostdeploy.
 type Agent interface {
 	// ID returns a unique identifier for this agent instance.
 	ID() string
@@ -34,11 +33,7 @@ type LocalAgent struct {
 // NewLocalAgent creates a LocalAgent with the given engine and dill runner.
 func NewLocalAgent(eng engine.Engine, runner *dill.Runner) *LocalAgent {
 	if eng != nil {
-		guard := &engine.LifecycleGuard{Engine: eng}
-		if runner != nil {
-			guard.LockStack = runner.LockStackContext
-		}
-		eng = guard
+		eng = &engine.LifecycleGuard{Engine: eng}
 	}
 	return &LocalAgent{
 		id:     "local",

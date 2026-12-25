@@ -720,6 +720,39 @@ func TestPlanStopsWaitingForTheStackAtItsDeadline(t *testing.T) {
 	}
 }
 
+// Whatever else waits for the stack gives up at its caller's limit as well, so
+// that one hung host does not hold up the round that settles every stack.
+func TestNothingWaitsForTheStackForEver(t *testing.T) {
+	s, in := setup(t, newFake())
+	rec, err := s.Plan(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.lock(in.Stack)()
+	for name, wait := range map[string]func(context.Context) error{
+		"apply": func(ctx context.Context) error {
+			_, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: rec.Host})
+			return err
+		},
+		"refresh": func(ctx context.Context) error {
+			_, _, err := s.Refresh(ctx, in.Stack, rec.RequestID, rec.Host)
+			return err
+		},
+		"cancel":      func(ctx context.Context) error { _, err := s.Cancel(ctx, in.Stack, rec.RequestID); return err },
+		"acknowledge": func(ctx context.Context) error { _, err := s.Acknowledge(ctx, in.Stack, rec.RequestID); return err },
+		"fence":       func(ctx context.Context) error { _, err := s.Fence(ctx, in.Stack, rec.RequestID); return err },
+		"leave": func(ctx context.Context) error {
+			return s.LeaveHost(ctx, in.Stack, rec.Host, func() error { return nil })
+		},
+	} {
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		if err := wait(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("%s: %v", name, err)
+		}
+		cancel()
+	}
+}
+
 // Running out of time with no answer is a timeout in its phase; a refusal that
 // arrives as the deadline passes is the host's answer and stays one.
 func TestBoundedTellsATimeoutFromAnAnswer(t *testing.T) {

@@ -76,7 +76,7 @@ func (h *Handler) stackCompose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name, running := r.PostFormValue("name"), r.PostFormValue("running")
-	if err := store.ValidateStackName(name); err != nil {
+	if err := store.ValidateNewStackName(name); err != nil {
 		show(composeResult{Error: err.Error()})
 		return
 	}
@@ -134,7 +134,7 @@ func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name, recipe := r.PostFormValue("name"), r.PostFormValue("filecontent")
-	if err := store.ValidateStackName(name); err != nil {
+	if err := store.ValidateNewStackName(name); err != nil {
 		refuse(err.Error())
 		return
 	}

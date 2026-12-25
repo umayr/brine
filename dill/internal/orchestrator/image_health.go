@@ -10,7 +10,7 @@ import (
 // ImageHealthTest returns the HEALTHCHECK test of a local image, or nil when it
 // defines none. It never pulls.
 func (d *DockerEngine) ImageHealthTest(ctx context.Context, image string) ([]string, error) {
-	data, _, err := d.cli.ImageInspectWithRaw(ctx, image)
+	data, err := d.cli.ImageInspect(ctx, image)
 	if err != nil {
 		return nil, fmt.Errorf("inspect image %q: %w", image, err)
 	}
@@ -39,7 +39,7 @@ func (p *PodmanEngine) ImageHealthTest(ctx context.Context, image string) ([]str
 // ImageUser returns the USER of a local image, or "" when it names none. It
 // never pulls.
 func (d *DockerEngine) ImageUser(ctx context.Context, image string) (string, error) {
-	data, _, err := d.cli.ImageInspectWithRaw(ctx, image)
+	data, err := d.cli.ImageInspect(ctx, image)
 	if err != nil {
 		return "", fmt.Errorf("inspect image %q: %w", image, err)
 	}

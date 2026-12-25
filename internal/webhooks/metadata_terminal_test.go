@@ -5,14 +5,14 @@ import (
 	"testing"
 )
 
-func TestMetadataRecoveryPreservesRestoreReasonAndReclaimsTerminalJournal(t *testing.T) {
+func TestMetadataRecoveryPreservesEventReasonAndReclaimsTerminalJournal(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
 	ep, _ := testEndpoint(t, s)
-	ep.Events = []string{"source.restored"}
+	ep.Events = []string{"stack.updated"}
 	s.SaveEndpoint(ctx, ep)
-	event := Event{Type: "source.restored", Stack: Resource{ID: "stack_example", Name: "example"}, Reason: "reviewed_source_only"}
-	id, e := s.BeginMetadataMutation(ctx, "example", "stack_example", "", "restore", []Event{event})
+	event := Event{Type: "stack.updated", Stack: Resource{ID: "stack_example", Name: "example"}, Reason: "its_own_reason"}
+	id, e := s.BeginMetadataMutation(ctx, "example", "stack_example", "", "write", []Event{event})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -23,8 +23,8 @@ func TestMetadataRecoveryPreservesRestoreReasonAndReclaimsTerminalJournal(t *tes
 		t.Fatal(e)
 	}
 	ds, _ := s.Deliveries(ctx, ep.ID)
-	if len(ds) != 1 || ds[0].Event.Reason != "reviewed_source_only" || !ds[0].Event.Reconciled {
-		t.Fatal("recovery overwrote source-only review evidence", ds)
+	if len(ds) != 1 || ds[0].Event.Reason != "its_own_reason" || !ds[0].Event.Reconciled {
+		t.Fatal("recovery overwrote the reason", ds)
 	}
 	if _, e = s.BeginMetadataMutation(ctx, "example", "stack_example", id, "write", []Event{event}); e != nil {
 		t.Fatal(e)

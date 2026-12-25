@@ -145,10 +145,10 @@ agent; they are sent marked as data.
   - **Secret files:** a typed value has to be on the host before you can plan, so Brine
     looks up which files the source asks for, without the network and with made-up
     variables. After a restart a host gets the files of the last deploy.
-  - If Brine cannot read whether a stack is held, it is (`agent_source_unknown`). Once
-    an agent has written source of a stack, a **Restore** from its History is held the
-    same way, and so is a stack that got other files with [another address of its
-    repository](git.md#another-address-branch-or-folder) (`repository_moved`).
+  - If Brine cannot read whether a stack is held, it is (`agent_source_unknown`). A
+    stack that got other files with [another address of its
+    repository](git.md#another-address-branch-or-folder) is held the same way
+    (`repository_moved`).
 - **Saved [registry logins](deploying.md#private-registries) stay out of it.** A draft's
   check and plan send none to a host, and an agent is not told of any. The draft's page tells
   you which new images would be pulled with one.
@@ -170,7 +170,7 @@ image removal (`DELETE /api/images/{id}?force=true`), also on a paired host with
 `?host=<id>`. These are audited with the option.
 
 These need a browser session and refuse the token: credentials and the metrics
-key, source history, [files of a stack](#files-of-a-stack), managed secret bindings and typed secret values, Git credentials, registry logins, pairing and
+key, [files of a stack](#files-of-a-stack), managed secret bindings and typed secret values, Git credentials, registry logins, pairing and
 revoking hosts, consoles, the stack page's deploy controls (plan, apply, cancel,
 acknowledge, fence, target), a stack's
 [update rule](deploying.md#updates-by-themselves), changes to People, and changes to webhooks. The token does deploy,
@@ -182,6 +182,14 @@ Browser changes (`POST`, `PUT`, `PATCH`, `DELETE`) need the CSRF token. No `GET`
 starts anything, except the console WebSocket, which needs a one-time ticket from
 a CSRF-checked `POST` and the right origin. Reading a host request's status saves
 the host's answer.
+
+## Pages
+
+- No other site can show Brine in a frame, and a page loads from and sends to
+  Brine only.
+- Only Brine's own script files run, and the scripts a page is sent with, marked
+  anew for each answer. A script in text Brine shows does not run. Styles are not
+  limited this way: the editor and the console write their own.
 
 ## Sign-in through a provider
 
@@ -228,10 +236,11 @@ provider.
   [removed](sign-in.md#a-second-factor); the provider and tokens still work.
   Brine v0.37.0 and older ignore it and ask for the password only.
 - `/login/oidc` does not follow a link from another site.
-- 20 sign-in attempts per client IP in 5 minutes, successes included; sign-ins
-  through a provider are counted apart. A password given to confirm something is
-  counted for the session or person giving it. With 10,000 tracked, new ones are
-  refused.
+- 20 sign-in attempts per client address in 5 minutes, successes included; an
+  IPv6 /64 counts as one address. Sign-ins through a provider are counted apart.
+  A password given to confirm something is counted for the session or person
+  giving it. Brine tracks 10,000 at once; past that, a new one takes the place of
+  the oldest, so that nobody can use the places up.
 - Brine ignores forwarded headers, so **behind a proxy all users share one
   address** and can lock each other out, unless you name the proxy with
   `--trusted-proxy` (an address or CIDR, repeatable). From those addresses alone
@@ -318,6 +327,8 @@ restore, regenerate the API token and revoke the metrics key.
 0700, with no ancestor that group or others can write (so not under `/tmp`) and
 no ACL that grants access. `credentials.json` must be a regular file with one
 link, mode 0600. Brine refuses anything else and does not repair it; fix or move
-the folder yourself. File-based credentials need Linux or macOS; elsewhere, set
-both the password and the token. One Brine uses a folder at a time. After editing
-`credentials.json` by hand, restart.
+the folder yourself. ZFS, Btrfs and ext4 with ACLs switched off are fine. NFS,
+SMB and FUSE are refused where they cannot say whether a file has an ACL.
+File-based credentials need Linux or macOS; elsewhere, set both the password and
+the token. One Brine uses a folder at a time. After editing `credentials.json` by
+hand, restart.

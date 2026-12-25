@@ -4,6 +4,7 @@ package server_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -119,6 +120,36 @@ func TestGitCreateRoutes(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+type forgetfulStore struct{ *store.FSStore }
+
+func (forgetfulStore) RecordChange(string, string) error { return errors.New("disk full") }
+
+// A Git stack whose maker cannot be saved is taken back, and the page says that
+// there is none.
+func TestGitCreateTakesBackAStackWithoutItsMaker(t *testing.T) {
+	root := t.TempDir()
+	st, err := store.NewFSStore(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(t.TempDir(), "fake-git")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nfor last do :; done\nmkdir -p \"$last\"\necho ok > \"$last/compose.pkl\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	router := chi.NewRouter()
+	web.Mount(router, web.New(nil, forgetfulStore{st}, nil, &git.Runner{Binary: bin}, "docker", false, nil, 10*time.Second), httpx.Timeouts{})
+	req := httptest.NewRequest("POST", "/web/stacks/git", strings.NewReader("name=demo&git_url=fake"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, req)
+	if w.Header().Get("HX-Redirect") != "" || !strings.Contains(w.Body.String(), "Stack not created: who made it could not be saved") {
+		t.Fatalf("%q %s", w.Header().Get("HX-Redirect"), w.Body.String())
+	}
+	if _, err := os.Lstat(filepath.Join(root, "stacks", "demo")); !os.IsNotExist(err) {
+		t.Fatalf("the stack is still there: %v", err)
 	}
 }
 

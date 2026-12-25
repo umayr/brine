@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/store"
 )
 
 // namedHosts is a directory that knows one paired host by name.
@@ -39,9 +40,9 @@ func deploysHarness(t *testing.T, recs ...*hostdeploy.Record) (*activityHarness,
 			t.Fatal(err)
 		}
 	}
-	a := newActivityHarness(t, func(h *Handler, s *activityTestStore) {
+	a := newActivityHarness(t, func(h *Handler, s store.StackStore) {
 		for _, n := range []string{"demo", "other"} {
-			if _, err := s.StackStore.Create(n, fmt.Sprintf("config {\n  name = %q\n}\n", n)); err != nil {
+			if _, err := s.Create(n, fmt.Sprintf("config {\n  name = %q\n}\n", n)); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -169,7 +170,8 @@ func TestActivityDeployOutcomeMapping(t *testing.T) {
 	}
 }
 
-func TestActivityDeploysUnavailableWhenARecordIsCorrupt(t *testing.T) {
+// One record that cannot be read names its stack and hides no other's deploys.
+func TestActivityShowsDeploysBesideACorruptRecord(t *testing.T) {
 	good := hostRecord("local", "up", "succeeded", "workspace", revID(1), time.Hour, "")
 	a, root := deploysHarness(t, good)
 	dir := filepath.Join(root, "other")
@@ -180,21 +182,30 @@ func TestActivityDeploysUnavailableWhenARecordIsCorrupt(t *testing.T) {
 		t.Fatal(err)
 	}
 	snap, src := deploySource(t, a)
-	if src.State != "unavailable" || src.Reason != "Deploy records could not be read." {
+	if src.State != "unavailable" || src.Reason != "Not every deploy record of other could be read." {
 		t.Fatalf("source %+v", src)
 	}
-	if len(deployRecs(snap)) != 0 {
-		t.Error("a partial list must not be shown")
+	if len(deployRecs(snap)) != 1 {
+		t.Errorf("the readable deploys: %+v", snap.Records)
 	}
-	if body := a.session("/activity").Body.String(); !strings.Contains(body, `data-activity-unavailable="deploys"`) {
-		t.Error("unavailable is not flagged on the page")
+	if body := a.session("/activity").Body.String(); !strings.Contains(body, `data-activity-unavailable="deploys"`) || !strings.Contains(body, "data-activity-row") {
+		t.Error("the page shows the readable deploys and says that some are missing")
 	}
 }
 
-func TestActivityDeploysUnavailableWhenStackListFails(t *testing.T) {
-	a, _ := deploysHarness(t)
-	a.handler.store.(*activityTestStore).listErr = fmt.Errorf("x")
-	if _, src := deploySource(t, a); src.State != "unavailable" || src.Reason != "The stack list could not be read." {
+func TestActivityKeepsTheDeploysOfARemovedStack(t *testing.T) {
+	gone := hostRecord("local", "up", "succeeded", "workspace", revID(1), time.Hour, "")
+	gone.Stack = "gone"
+	a, _ := deploysHarness(t, gone)
+	if snap, src := deploySource(t, a); src.State != "ok" || len(deployRecs(snap)) != 1 {
+		t.Fatalf("source %+v, records %+v", src, snap.Records)
+	}
+}
+
+func TestActivityDeploysUnavailableWhenTheirFolderCannotBeRead(t *testing.T) {
+	a, root := deploysHarness(t)
+	breakFolder(t, root)
+	if _, src := deploySource(t, a); src.State != "unavailable" || src.Reason != "Deploy records could not be read." {
 		t.Fatalf("source %+v", src)
 	}
 }

@@ -52,6 +52,9 @@ func runJobs(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 	if err := r.probe(ctx, names); err != nil {
 		return err
 	}
+	if err := orchestrator.CheckStackNetwork(ctx, engine, stack); err != nil {
+		return err
+	}
 	if err := engine.EnsureNetwork(ctx, stack); err != nil {
 		return err
 	}

@@ -320,7 +320,7 @@ func countSubjects(list []subject) string {
 
 // headlineInput is what the headline is made of.
 type headlineInput struct {
-	StacksUnavailable, ContainersUnavailable, ImagesUnavailable bool
+	StacksUnavailable, ContainersUnavailable bool
 	// NotRead names hosts whose containers are not known.
 	NotRead string
 	// Reading names hosts that have not answered yet.
@@ -335,7 +335,7 @@ type headlineInput struct {
 // unknown or stale.
 func headlineText(in headlineInput) string {
 	var text string
-	unknown := in.NotRead != "" || in.ImagesUnavailable || slices.ContainsFunc(in.Items, func(i stackItem) bool { return i.Level == levelUnknown || i.Stale })
+	unknown := in.NotRead != "" || slices.ContainsFunc(in.Items, func(i stackItem) bool { return i.Level == levelUnknown || i.Stale })
 	switch {
 	case in.StacksUnavailable:
 		return "Stacks could not be read."
@@ -418,9 +418,13 @@ type dashboardView struct {
 	// MoreAlerts counts the queue's items that are on the Needs attention page
 	// alone.
 	MoreAlerts int
-	Hosts      []hostRow
-	Stacks     stacksView
-	Others     int
+	// OtherAlerts are the containers with a problem that are in no stack of
+	// Brine's, and MoreOthers those on the Needs attention page alone.
+	OtherAlerts []attentionItem
+	MoreOthers  int
+	Hosts       []hostRow
+	Stacks      stacksView
+	Others      int
 	// History is whether metrics history is on, for the sparklines.
 	History bool
 	// Unread is set when the stacks could not be read, which is not the same as
@@ -539,7 +543,7 @@ func (h *Handler) dashboardRead(r *http.Request, scope hostScope) dashboardView 
 	}
 	wait, stop := liveContext(r)
 	defer stop()
-	live := h.readLive(wait, ages, true)
+	live := h.readLive(wait, ages)
 	r = withLive(r, live)
 
 	var count containerCount
@@ -599,6 +603,8 @@ func (h *Handler) dashboardRead(r *http.Request, scope hostScope) dashboardView 
 	var needs []subject
 	var waits int
 	v.Alerts, v.MoreAlerts, needs, waits = dashboardNews(queue.Items, rows, v.Stacks.Multi, role)
+	v.OtherAlerts = queue.Others[:min(len(queue.Others), attentionPanelLimit)]
+	v.MoreOthers = len(queue.Others) - len(v.OtherAlerts)
 
 	if scope.Covers(hostdeploy.LocalHost) && !in.ContainersUnavailable {
 		count.add(snap.Containers, false)
@@ -606,7 +612,7 @@ func (h *Handler) dashboardRead(r *http.Request, scope hostScope) dashboardView 
 	v.Others = count.others
 
 	input := headlineInput{StacksUnavailable: in.StacksUnavailable, ContainersUnavailable: in.ContainersUnavailable && scope.Covers(hostdeploy.LocalHost),
-		ImagesUnavailable: in.ImagesUnavailable && scope.Covers(hostdeploy.LocalHost), NotRead: queue.NotRead, Reading: readingNames, Items: v.Stacks.Items, Needs: needs, Waits: waits}
+		NotRead: queue.NotRead, Reading: readingNames, Items: v.Stacks.Items, Needs: needs, Waits: waits}
 	for _, row := range rows {
 		if row.Running != "" {
 			input.Running = append(input.Running, row.Name)
@@ -650,9 +656,6 @@ func behindText(in headlineInput, hostList []hostRow, c containerCount) string {
 	}
 	if c.running > 0 {
 		out = append(out, fmt.Sprintf("Health is reported by %d of the %d that run.", c.health, c.running))
-	}
-	if in.ImagesUnavailable {
-		out = append(out, "Images could not be read.")
 	}
 	if len(in.Reading) > 0 {
 		out = append(out, "The containers on "+strings.Join(in.Reading, ", ")+" are still being read.")

@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"sync"
 
 	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/pkl"
 )
 
@@ -137,6 +139,14 @@ var parseTemplates = sync.OnceValues(func() (*templateSet, error) {
 	return parseTemplatesFS(templateFS)
 })
 
+// scriptNonce stands in the scripts of the parsed templates for the nonce each
+// page is given. Only a script written in a template has it.
+var scriptNonce = rand.Text()
+
+func withNonce(src []byte) string {
+	return strings.NewReplacer("<script>", `<script nonce="`+scriptNonce+`">`, `<script type="module">`, `<script type="module" nonce="`+scriptNonce+`">`).Replace(string(src))
+}
+
 // parseTemplatesFS parses templates from the supplied source filesystem.
 func parseTemplatesFS(source fs.FS) (*templateSet, error) {
 	if source == nil {
@@ -174,7 +184,7 @@ func parseTemplatesFS(source fs.FS) (*templateSet, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read ui component %s: %w", p, err)
 		}
-		uiSrcs[p] = string(data)
+		uiSrcs[p] = withNonce(data)
 	}
 	addUI := func(t *template.Template) error {
 		for p, src := range uiSrcs {
@@ -212,14 +222,14 @@ func parseTemplatesFS(source fs.FS) (*templateSet, error) {
 		}
 		// Each page template is parsed together with the layout so that
 		// {{template "layout.html" .}} works.
-		t, err := template.New("layout.html").Funcs(funcMap).Parse(string(layoutBytes))
+		t, err := template.New("layout.html").Funcs(funcMap).Parse(withNonce(layoutBytes))
 		if err != nil {
 			return nil, fmt.Errorf("parse layout for %s: %w", p, err)
 		}
 		if err := addUI(t); err != nil {
 			return nil, err
 		}
-		if _, err := t.New(p).Parse(string(data)); err != nil {
+		if _, err := t.New(p).Parse(withNonce(data)); err != nil {
 			return nil, fmt.Errorf("parse page %s: %w", p, err)
 		}
 		key := strings.TrimPrefix(p, "templates/")
@@ -241,23 +251,21 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, page string, da
 		http.Error(w, "template not found: "+page, http.StatusInternalServerError)
 		return
 	}
-	if h.dev {
-		// A live edit can parse but fail during execution. Do not commit a
-		// successful response (or partial markup) until execution succeeds.
-		var body bytes.Buffer
-		if err := t.Execute(&body, h.withGlobalTemplateData(r, data)); err != nil {
-			http.Error(w, "template error: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = body.WriteTo(w)
+	writeTemplate(w, t, h.withGlobalTemplateData(r, data))
+}
+
+// writeTemplate answers with what t makes of data, once it is whole: a template
+// that fails half way is an error, never the first half of a page.
+func writeTemplate(w http.ResponseWriter, t *template.Template, data any) {
+	var body bytes.Buffer
+	if err := t.Execute(&body, data); err != nil {
+		http.Error(w, "template error: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
+	nonce := rand.Text()
+	w.Header().Set("Content-Security-Policy", httpx.ContentPolicy(nonce))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := t.Execute(w, h.withGlobalTemplateData(r, data)); err != nil {
-		// Response already started; log and return
-		fmt.Fprintf(w, "\n<!-- template error: %s -->", err)
-	}
+	_, _ = w.Write(bytes.ReplaceAll(body.Bytes(), []byte(scriptNonce), []byte(nonce)))
 }
 
 func (h *Handler) withGlobalTemplateData(r *http.Request, data any) any {
@@ -319,18 +327,5 @@ func (h *Handler) renderPartial(w http.ResponseWriter, r *http.Request, name str
 		http.Error(w, "partial not found: "+name, http.StatusInternalServerError)
 		return
 	}
-	if h.dev {
-		var body bytes.Buffer
-		if err := t.Execute(&body, data); err != nil {
-			http.Error(w, "partial error: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = body.WriteTo(w)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := t.Execute(w, data); err != nil {
-		fmt.Fprintf(w, "<!-- partial error: %s -->", err)
-	}
+	writeTemplate(w, t, data)
 }

@@ -106,6 +106,9 @@ const StatusSent = "sent"
 // false when ctx ends first.
 type Settler interface {
 	Settle(context.Context, Trigger, IncomingRequest) (TriggerResult, bool)
+	// Settled says whether that record holds its stack no longer: it has an
+	// outcome, or a person has dealt with it. It asks no host.
+	Settled(IncomingRequest) bool
 }
 
 // BusyChecker is a dispatcher that knows of other work on a trigger's stack.
@@ -136,11 +139,12 @@ CREATE TABLE IF NOT EXISTS incoming_requests(
  status TEXT NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL,
  UNIQUE(trigger_id,idempotency_key));
 CREATE INDEX IF NOT EXISTS incoming_queue ON incoming_requests(status,created);
+CREATE INDEX IF NOT EXISTS incoming_recent ON incoming_requests(trigger_id,created);
 CREATE TABLE IF NOT EXISTS trigger_validation(trigger_id TEXT PRIMARY KEY,window INTEGER NOT NULL,used INTEGER NOT NULL);
 `
 
 func (s *Service) Triggers(ctx context.Context) ([]Trigger, error) {
-	rows, e := s.db.QueryContext(ctx, "SELECT config FROM triggers ORDER BY id LIMIT 100")
+	rows, e := s.db.QueryContext(ctx, "SELECT config FROM triggers ORDER BY id")
 	if e != nil {
 		return nil, errStorage
 	}
@@ -159,6 +163,10 @@ func (s *Service) Triggers(ctx context.Context) ([]Trigger, error) {
 	}
 	return out, nil
 }
+
+// maxTriggers is the most signed webhooks and plain schedules.
+const maxTriggers = 100
+
 func validID(v string) bool {
 	if len(v) == 0 || len(v) > 128 {
 		return false
@@ -221,11 +229,12 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 		if t.Version != 0 {
 			return Trigger{}, "", ErrConflict
 		}
+		// Those a stack owns are one of a kind for each stack, below.
 		var count int
-		if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM triggers").Scan(&count) != nil {
+		if !t.stackOwn() && tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action') NOT IN (?,?)", ActionBackup, ActionAutoUpdate).Scan(&count) != nil {
 			return Trigger{}, "", errStorage
 		}
-		if count >= 100 {
+		if count >= maxTriggers {
 			return Trigger{}, "", ErrCapacity
 		}
 		t.ID = newID("trg_")

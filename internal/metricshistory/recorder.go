@@ -2,6 +2,7 @@ package metricshistory
 
 import (
 	"context"
+	"log"
 	"sync"
 	"time"
 
@@ -19,7 +20,8 @@ type Directory interface {
 }
 
 // Run holds one metrics stream for each host the directory lists, recording
-// every sample, until ctx ends or recording stops. It looks at the directory
+// every sample, until ctx ends or the store is closed. Once an hour it deletes
+// what is older than the days to keep, which reads the whole file. It looks at the directory
 // again every rescan: a new host gets a stream, and a host that is gone (revoked
 // or disconnected) has its stream cancelled. Run returns only after every
 // stream it opened has ended.
@@ -68,12 +70,19 @@ func (s *Store) Run(ctx context.Context, dir Directory, interval, rescan time.Du
 		}
 	}
 	scan()
+	var trimmed time.Time
 	for {
+		if now := time.Now(); now.Sub(trimmed) >= time.Hour {
+			trimmed = now
+			if err := s.trim(ctx); err != nil {
+				log.Printf("metrics history: %v", err)
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			if s.Stopped() {
+			if s.isClosed() {
 				return
 			}
 			scan()
@@ -98,7 +107,7 @@ func (s *Store) follow(ctx context.Context, id string, client agentapi.HostServi
 	}
 	for {
 		msg, err := stream.Recv()
-		if err != nil || s.Stopped() {
+		if err != nil || s.isClosed() {
 			return
 		}
 		// Brine's clock, not the host's, so that every host's samples line up.

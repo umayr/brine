@@ -26,11 +26,6 @@ func (s *Server) backupSource() backup.Source {
 			source.Dirs = append(source.Dirs, backup.Dir{Role: role, Path: path})
 		}
 	}
-	key := func(name, path string) {
-		if path != "" {
-			source.Keys = append(source.Keys, backup.Key{Name: name, Path: path})
-		}
-	}
 	dir("data", cfg.DataDir)
 	// The append-only audit log is copied under its own lock, never by the
 	// directory walk, so a concurrent append cannot make the snapshot inconsistent.
@@ -41,8 +36,6 @@ func (s *Server) backupSource() backup.Source {
 		}
 		maps.Copy(source.Databases, s.audit.Backups())
 	}
-	dir("source-history", cfg.SourceHistoryDir)
-	key("source history key", cfg.SourceHistoryKey)
 	// The webhook database and its key are in the data directory. The database
 	// is copied online, also when webhooks are off and it is left from a run
 	// with them on.
@@ -69,10 +62,7 @@ func (s *Server) backupSource() backup.Source {
 			}
 		}
 	}
-	keys := backup.Keys{SourceHistory: cfg.SourceHistoryKey}
-	source.Inventory = func(ctx context.Context, manifest backup.Manifest, target string) (backup.Inventory, error) {
-		return backup.Load(ctx, manifest, target, keys)
-	}
+	source.Inventory = backup.Load
 	return source
 }
 
@@ -101,7 +91,7 @@ func (s *Server) lockStacksForBackup(ctx context.Context) (func(), error) {
 	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	for _, name := range names {
-		unlock, err := runner.LockStackContext(wait, name)
+		unlock, err := runner.RunStackContext(wait, name)
 		if wait.Err() != nil {
 			release()
 			return nil, errors.New("stack " + name + " is busy; try again when its operation ends")

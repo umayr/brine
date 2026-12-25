@@ -1,11 +1,13 @@
 package web
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agent"
@@ -64,4 +66,28 @@ echo '{"classes":{}}'
 	if _, body := get("3.2.1"); !strings.Contains(body, `"own":true`) || !strings.Contains(body, `"newest":"3.2.1"`) {
 		t.Fatal(body)
 	}
+}
+
+// A version that was read answers while another one is being read.
+func TestASchemaThatWasReadWaitsForNone(t *testing.T) {
+	var c schemaCache
+	c.get("1.0.0", func() ([]byte, error) { return []byte(`{}`), nil })
+	reading, done, end := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		c.get("2.0.0", func() ([]byte, error) { close(reading); <-end; return []byte(`{}`), nil })
+	}()
+	<-reading
+	got := make(chan json.RawMessage, 1)
+	go func() { got <- c.get("1.0.0", nil) }()
+	select {
+	case data := <-got:
+		if string(data) != `{}` {
+			t.Errorf("got %s", data)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("a version that was read waited for another")
+	}
+	close(end)
+	<-done
 }

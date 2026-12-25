@@ -8,14 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/registrylogin"
-	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -24,13 +22,10 @@ import (
 // identifiers only.
 type Inventory map[string][]string
 
-// Keys are the externally provisioned key files the loaders need.
-type Keys struct{ SourceHistory string }
-
 // Load opens a restored copy (target/<role>) with Brine's own loaders. It starts
 // no server, worker, engine or remote connection. Loaders may run their normal
 // startup recovery, so never point it at live state.
-func Load(ctx context.Context, manifest Manifest, target string, keys Keys) (Inventory, error) {
+func Load(ctx context.Context, manifest Manifest, target string) (Inventory, error) {
 	target, err := filepath.EvalSymlinks(target)
 	if err != nil {
 		return nil, errors.New("restored copy is unavailable")
@@ -46,9 +41,6 @@ func Load(ctx context.Context, manifest Manifest, target string, keys Keys) (Inv
 			if hooks := filepath.Join(root, "webhooks"); err == nil && exists(hooks) {
 				err = loadWebhooks(ctx, inventory, hooks)
 			}
-		case "source-history":
-			// The archive is bound to its original path, not to this copy.
-			err = loadSourceHistory(ctx, inventory, root, source.Path, keys.SourceHistory, filepath.Join(target, "data"))
 		}
 		// Loader errors can quote file contents, so only the section is reported.
 		if err != nil {
@@ -91,9 +83,6 @@ func loadData(inventory Inventory, data string) error {
 			source += ", entrypoint unreadable"
 		}
 		inventory["stacks"] = append(inventory["stacks"], stack.Name+" ("+source+")")
-		if stack.SourceHistory != nil && len(stack.SourceHistory.Revisions) > 0 {
-			inventory["source history revisions"] = append(inventory["source history revisions"], stack.Name+"="+strconv.Itoa(len(stack.SourceHistory.Revisions)))
-		}
 	}
 	if exists(filepath.Join(data, "recipes")) {
 		recipes, err := store.NewFSRecipeStore(data)
@@ -200,20 +189,5 @@ func loadWebhooks(ctx context.Context, inventory Inventory, root string) error {
 	}
 	slices.Sort(inventory["webhook endpoints"])
 	slices.Sort(inventory["webhook triggers"])
-	return nil
-}
-
-func loadSourceHistory(ctx context.Context, inventory Inventory, root, original, key, data string) error {
-	limits := snapshothistory.SourceArchiveLimits{Objects: snapshothistory.MaxSourceArchiveObjects, Bytes: snapshothistory.MaxSourceArchiveBytes}
-	archive, err := snapshothistory.OpenSourceArchiveCopy(root, original, key, data, limits)
-	if err != nil {
-		return err
-	}
-	defer archive.Close()
-	usage, err := archive.Usage(ctx)
-	if err != nil {
-		return err
-	}
-	inventory["source history objects"] = []string{strconv.Itoa(usage.Objects)}
 	return nil
 }

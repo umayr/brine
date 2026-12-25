@@ -8,11 +8,8 @@
 let stacksReadAt = 0;
 function stackPollAllowed() {
   if (document.hidden || document.querySelector('dialog[open]')) return false;
-  let prefs = null;
-  try { prefs = JSON.parse(localStorage.getItem('brine-live-updates')); } catch (_) { /* defaults */ }
-  if (prefs?.enabled === false) return false;
-  const interval = [5, 10, 30, 60].includes(prefs?.interval) ? prefs.interval : 5;
-  return Date.now() - stacksReadAt >= interval * 1000 - 1000;
+  const { enabled, interval } = BrineUI.live.read();
+  return enabled && Date.now() - stacksReadAt >= interval * 1000 - 1000;
 }
 
 (() => {
@@ -136,6 +133,7 @@ function stackPollAllowed() {
     if (own(event) && !quick) event.detail.headers['X-Brine-Wait'] = 'all';
   });
   root.addEventListener('htmx:beforeRequest', event => { if (own(event)) stacksReadAt = Date.now(); });
+  setInterval(() => { if (stackPollAllowed()) htmx.trigger(root, 'refresh-stacks'); }, 5000);
   root.addEventListener('htmx:beforeSwap', event => {
     if (event.detail.target !== root) return;
     const url = event.detail.xhr.responseURL;

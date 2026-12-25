@@ -65,37 +65,9 @@ func (s *Server) configureWebhookMetadata(ctx context.Context, svc *webhooks.Ser
 		if change.After == nil {
 			event.Type = "stack.deleted"
 		}
-		events := []webhooks.Event{event}
-		if change.After != nil && change.After.SourceHistory != nil {
-			previous := map[string]bool{}
-			if change.Before != nil && change.Before.SourceHistory != nil {
-				for _, id := range change.Before.SourceHistory.Revisions {
-					previous[id] = true
-				}
-			}
-			for _, id := range change.After.SourceHistory.Revisions {
-				if !previous[id] {
-					event := base
-					event.Type = "source.revision_created"
-					event.Source.ID = id
-					events = append(events, event)
-				}
-			}
-			if change.Kind == "restore" {
-				event := base
-				event.Type = "source.restored"
-				event.Action = "restore-source"
-				event.Reason = "reviewed_source_only"
-				revisions := change.After.SourceHistory.Revisions
-				if len(revisions) > 0 {
-					event.Source.ID = revisions[len(revisions)-1]
-				}
-				events = append(events, event)
-			}
-		}
 		prepareCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		id, e := svc.BeginMetadataMutation(prepareCtx, st.Name, sid, beforeHead, change.Kind, events)
+		id, e := svc.BeginMetadataMutation(prepareCtx, st.Name, sid, beforeHead, change.Kind, []webhooks.Event{event})
 		if e != nil {
 			return store.MetadataCommit{}, e
 		}

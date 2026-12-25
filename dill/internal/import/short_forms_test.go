@@ -27,7 +27,7 @@ func TestListFormEnvironment(t *testing.T) {
 		t.Fatalf("unexpected output:\n%s", listed)
 	}
 	for name, body := range map[string]string{
-		"bare key":      "    environment:\n      - SECRET_KEY\n",
+		"bare bad name": "    environment:\n      - A:-x\n",
 		"non-string":    "    environment:\n      - 1\n",
 		"mapping item":  "    environment:\n      - {A: b}\n",
 		"duplicate":     "    environment:\n      - A=1\n      - A=2\n",
@@ -95,8 +95,7 @@ func TestShortFormBindMounts(t *testing.T) {
 		t.Fatalf("named and bind short forms do not combine: %v\n%s", err, mixed)
 	}
 	for name, v := range map[string]string{
-		"z":                   "/a:/b:z",
-		"Z":                   "/a:/b:Z",
+		"unknown volume mode": "data:/b:nocopy",
 		"unknown propagation": "/a:/b:rbogus",
 		"ro twice":            "/a:/b:ro,rw",
 		"two propagations":    "/a:/b:rslave,rshared",
@@ -108,8 +107,6 @@ func TestShortFormBindMounts(t *testing.T) {
 		"parent":              "../a:/b",
 		"whole folder":        ".:/b",
 		"hidden parent":       "./a/../../b:/c",
-		"home":                "~/a:/b",
-		"home variable":       "~/$A:/b",
 		"non-canonical":       "/a/../b:/c",
 		"relative target":     "/a:b",
 		"target clean":        "/a:/b/../c",
@@ -125,11 +122,10 @@ func TestShortFormBindMounts(t *testing.T) {
 
 func TestShortFormDiagnosticsDoNotIncludeInput(t *testing.T) {
 	for _, body := range []string{
-		"    environment:\n      - secret_value\n",
 		"    environment:\n      - $secret_value=x\n",
 		"    labels:\n      - secret_value\n",
 		"    volumes:\n      - /secret_value:/b:secret_value\n",
-		"    volumes:\n      - ~/secret_value:/b\n",
+		"    volumes:\n      - ~secret_value/x:/b\n",
 	} {
 		_, err := convertService(t, body)
 		if err == nil || strings.Contains(err.Error(), "secret_value") {

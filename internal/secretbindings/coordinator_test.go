@@ -30,3 +30,37 @@ func TestCoordinatorSerializesDeployment(t *testing.T) {
 		t.Fatal("lock not released")
 	}
 }
+
+// A read waits for what may change the source and for nothing else, and each
+// operation still waits for the one before it.
+func TestCoordinatorReadsBesideARun(t *testing.T) {
+	var c Coordinator
+	now := func(lock func(context.Context, string) (func(), error)) func() {
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		defer cancel()
+		unlock, err := lock(ctx, "a")
+		if err != nil {
+			return nil
+		}
+		return unlock
+	}
+	run := now(c.RunContext)
+	first, second := now(c.ReadContext), now(c.ReadContext)
+	if run == nil || first == nil || second == nil {
+		t.Fatal("a read waits for an operation that leaves the source alone")
+	}
+	if now(c.RunContext) != nil || now(c.LockContext) != nil {
+		t.Fatal("two operations at once")
+	}
+	run()
+	if now(c.LockContext) != nil {
+		t.Fatal("the source can change while it is read")
+	}
+	first()
+	second()
+	change := now(c.LockContext)
+	if change == nil || now(c.ReadContext) != nil {
+		t.Fatal("a read beside a change")
+	}
+	change()
+}

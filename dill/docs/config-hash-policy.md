@@ -37,7 +37,7 @@ An intended break needs the owner's decision, a release note, plan-before-apply,
 | user `labels` | your own values | in the hash |
 | `plan`, `diff` | env values are `[redacted]` | `--format json` has a `config_hash` diff with both hashes; the text leaves it out beside another difference and says `configuration` when it is the only one |
 | `dill config` | env `[redacted]` unless `--show-env`; other fields as written | no |
-| `validate` and CLI errors | a Pkl type error can quote the value and source line | no |
+| `validate` and CLI errors | no value of `environment` or of a variable the recipe reads, if it has 4 characters or more; a literal in a source line Pkl quotes is shown | no |
 | `-v` debug logs | only through error text | no |
 | `diagnostics` | only logs you include | no |
 

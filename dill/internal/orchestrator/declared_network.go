@@ -3,13 +3,14 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/containers/podman/v5/pkg/bindings"
 	podmannetwork "github.com/containers/podman/v5/pkg/bindings/network"
 	dockertypes "github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/client"
 	"github.com/umayr/brine/dill/internal/config"
 )
 
@@ -116,9 +117,45 @@ func declaredNetwork(ctx context.Context, e networkAPI, stack string, r config.R
 	return "reuse managed", nil
 }
 
+// reservedNetworks are names the engines keep for their own networks and modes.
+// Podman lists no network of the name for most of them.
+var reservedNetworks = []string{"bridge", "default", "host", "none"}
+
+// CheckStackNetwork is called before a container joins the network that has the
+// stack's name. It refuses one that is not the stack's, unless the stack has
+// containers already: those are on it, and go on as they are.
+func CheckStackNetwork(ctx context.Context, engine any, stack string) error {
+	e, ok := Unwrap(engine).(interface {
+		networkAPI
+		ListStack(context.Context, string) ([]string, error)
+	})
+	if !ok {
+		return nil
+	}
+	refusal := fmt.Errorf("a stack cannot be named %q: the engine keeps that name for a network of its own; choose another name", stack)
+	if !slices.Contains(reservedNetworks, stack) {
+		n, err := e.inspectDeclaredNetwork(ctx, stack)
+		if err != nil {
+			return fmt.Errorf("cannot inspect network %q: %w", stack, err)
+		}
+		if n == nil || n.labels["dill.managed"] == "true" && n.labels["dill.stack"] == stack {
+			return nil
+		}
+		refusal = fmt.Errorf("network %q exists but is not owned by stack %q, whose containers would join it; choose another name for the stack, or remove the network after verifying nothing else uses it", stack, stack)
+	}
+	containers, err := e.ListStack(ctx, stack)
+	if err != nil {
+		return fmt.Errorf("list stack: %w", err)
+	}
+	if len(containers) > 0 {
+		return nil
+	}
+	return refusal
+}
+
 func (d *DockerEngine) inspectDeclaredNetwork(ctx context.Context, name string) (*networkEvidence, error) {
 	n, err := d.cli.NetworkInspect(ctx, name, dockertypes.InspectOptions{})
-	if client.IsErrNotFound(err) {
+	if cerrdefs.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {

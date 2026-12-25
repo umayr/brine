@@ -261,6 +261,9 @@ func (e *DockerEngine) inspect(ctx context.Context, id string) (*ContainerInfo, 
 	if created, err := time.Parse(time.RFC3339Nano, resp.Created); err == nil {
 		info.Created = created
 	}
+	if grace := resp.Config.StopTimeout; grace != nil {
+		info.StopGrace = time.Duration(max(*grace, 0)) * time.Second
+	}
 	if networks := resp.NetworkSettings.Networks; networks != nil {
 		info.Networks = make([]NetworkAttachment, 0, len(networks))
 		for name, endpoint := range networks {
@@ -311,14 +314,18 @@ func (e *DockerEngine) StartContainer(ctx context.Context, id string) error {
 
 func (e *DockerEngine) StopContainer(ctx context.Context, id string) error {
 	defer Changing()()
-	timeout := 10
-	return e.cli.ContainerStop(ctx, id, container.StopOptions{Timeout: &timeout})
+	// No timeout: the engine gives a container the grace it was made with.
+	return e.cli.ContainerStop(ctx, id, container.StopOptions{})
 }
 
 func (e *DockerEngine) RestartContainer(ctx context.Context, id string) error {
 	defer Changing()()
-	timeout := 10
-	return e.cli.ContainerRestart(ctx, id, container.StopOptions{Timeout: &timeout})
+	// Podman restarts without any grace when it is told none.
+	made, err := e.cli.ContainerInspect(ctx, id)
+	if err != nil {
+		return err
+	}
+	return e.cli.ContainerRestart(ctx, id, container.StopOptions{Timeout: made.Config.StopTimeout})
 }
 
 func (e *DockerEngine) ContainerLogs(ctx context.Context, id string, follow bool, tail int) (io.ReadCloser, error) {

@@ -2,16 +2,26 @@
 {{define "ui/attention"}}<section class="attention-needs" aria-labelledby="attention-heading">
   <h2 id="attention-heading" class="ui-section-title">{{len .Items}} {{if eq (len .Items) 1}}needs{{else}}need{{end}} attention</h2>
   <p class="ui-note attention-sum">{{if .Summary.Err}}<span><b>{{.Summary.Err}}</b> failing</span> {{end}}{{if .Summary.Unknown}}<span><b>{{.Summary.Unknown}}</b> unknown</span> {{end}}{{if .Summary.Warn}}<span><b>{{.Summary.Warn}}</b> {{if eq .Summary.Warn 1}}warning{{else}}warnings{{end}}</span>{{end}}</p>
-  <div class="ui-alerts" role="list">
-    {{range $item := .Items}}{{template "ui/alert" (dict "Level" $item.Level "Subject" $item.Title "Href" $item.Href "On" $item.Meta "Text" $item.Kind "Since" $item.Since "At" $item.At "AtLabel" $item.AtLabel "Tip" $item.Reason "Role" "listitem" "Actions" $item.Actions "Attr" (attr "data-attention" $item.Sev "data-row" "" "data-href" $item.Href))}}{{end}}
-  </div>
+  {{template "ui/attention-items" (dict "Items" .Items "ID" "attention")}}
 </section>{{end}}
+{{define "ui/attention-items"}}{{$id := .ID}}<div class="ui-alerts" role="list">
+    {{range $i, $item := .Items}}{{template "ui/alert" (dict "Level" $item.Level "Subject" $item.Title "Href" $item.Href "On" $item.Meta "Text" $item.Kind "Since" $item.Since "At" $item.At "AtLabel" $item.AtLabel "Tip" $item.Reason "Role" "listitem" "Actions" $item.Actions "Attr" (attr "data-attention" $item.Sev "data-row" "" "data-href" $item.Href "id" (printf "%s-%d" $id $i)))}}{{end}}
+  </div>{{end}}
+{{/* ui/other-containers: containers with a problem that are in no stack of Brine's: Items and More, how many the Needs
+     attention page shows beyond them. They are not counted. */ -}}
+{{define "ui/other-containers"}}{{if .Items}}<section class="other-containers" aria-labelledby="other-heading">
+  <h2 id="other-heading" class="ui-section-title">Other containers</h2>
+  <p class="ui-note">In none of Brine's stacks, so not counted above.</p>
+  {{template "ui/attention-items" (dict "Items" .Items "ID" "other")}}
+  {{if .More}}<p class="ui-note">{{.More}} more · <a class="ui-button ui-button-link" id="others-all" href="/attention#other-heading">show all</a></p>{{end}}
+</section>{{end}}{{end}}
 {{/* ui/attention-clear: the calm line shown when the queue is empty. Text says what was checked. */ -}}
-{{define "ui/attention-clear"}}{{template "ui/okline" "All clear. Nothing is flagged by the current checks. This is not a health check."}}{{end}}
+{{define "ui/attention-clear"}}{{if .Others}}{{template "ui/okline" "All clear in Brine's stacks. This is not a health check."}}{{else}}{{template "ui/okline" "All clear. Nothing is flagged by the current checks. This is not a health check."}}{{end}}{{end}}
 {{/* ui/attention-queue: the queue with its paired hosts (web.attentionQueue). With Reread it reads the hosts' containers
      once, when the page opens, and replaces itself; the answer never asks again. A host whose containers were not
      read is named, so the list never reads as all of them being fine. */ -}}
 {{define "ui/attention-queue"}}<div class="attention-queue" id="attention-queue"{{if .Reread}} hx-get="/web/attention/hosts{{with .Host}}?host={{.}}{{end}}" hx-trigger="load" hx-swap="outerHTML" aria-busy="true"{{end}}>
-  {{if .Items}}{{template "ui/attention" (dict "Items" .Items "Summary" .Summary)}}{{else}}{{template "ui/attention-clear"}}{{end}}
+  {{if .Items}}{{template "ui/attention" (dict "Items" .Items "Summary" .Summary)}}{{else}}{{template "ui/attention-clear" .}}{{end}}
   {{if .NotRead}}{{if .Reread}}<p class="ui-note" role="status" data-unread>Reading the containers on {{.NotRead}}…</p>{{else}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "data-unread" ""))}}<span>The containers on {{.NotRead}} were not read in the last 10 minutes, so their problems are not listed here.</span>{{template "ui/alert-close"}}{{end}}{{end}}
+  {{template "ui/other-containers" (dict "Items" .Others)}}
 </div>{{end}}

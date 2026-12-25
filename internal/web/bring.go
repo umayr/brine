@@ -163,7 +163,7 @@ func (h *Handler) bringPage(w http.ResponseWriter, r *http.Request) {
 
 // stackNameFor is the project's name when a stack can have it, else "".
 func stackNameFor(project string) string {
-	if store.ValidateStackName(project) == nil {
+	if store.ValidateNewStackName(project) == nil {
 		return project
 	}
 	return ""
@@ -174,7 +174,7 @@ func stackNameFor(project string) string {
 func (h *Handler) bringRead(r *http.Request) (dill.App, dill.Running, string) {
 	app := dill.App{Project: r.PostFormValue("project"), Name: r.PostFormValue("name"), Services: r.PostForm["service"]}
 	on := r.PostFormValue("host")
-	if err := store.ValidateStackName(app.Name); err != nil {
+	if err := store.ValidateNewStackName(app.Name); err != nil {
 		return app, dill.Running{}, err.Error()
 	}
 	if !h.bringHost(on) {

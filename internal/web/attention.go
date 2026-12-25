@@ -41,6 +41,9 @@ type attentionItem struct {
 	Since   string
 	At      time.Time // zero when no event time was reported
 	AtLabel string    // prefix for At, e.g. "last sync"
+	// Other is set for a container that belongs to none of Brine's stacks. It is
+	// listed apart and not counted.
+	Other bool
 }
 
 func severityRank(sev string) int {
@@ -178,7 +181,7 @@ type hookOutcome struct {
 type attentionInput struct {
 	Now time.Time
 
-	StacksUnavailable, ContainersUnavailable, ImagesUnavailable bool
+	StacksUnavailable, ContainersUnavailable bool
 	// Stopped is the stacks Brine's records say were stopped, Changed those
 	// changed outside Brine, and AutoFailed a failed or unknown auto-deploy.
 	Stopped    map[string]bool
@@ -228,6 +231,8 @@ type attentionInput struct {
 	Alerts            []webhooks.AlertDestination
 	AlertsUnavailable bool
 	AlertsLost        bool
+	// Observing says alerts are made of the containers of each host.
+	Observing bool
 
 	// Backups is every recorded snapshot outcome; BackupInterval is the configured
 	// schedule (0: manual only, so nothing can be overdue).
@@ -240,8 +245,8 @@ type attentionInput struct {
 	PeopleFree int
 	// Audit is the audit log status; nil when it was not read (not the owner).
 	Audit *audit.Status
-	// toldJobs is set by buildAttention: see containerPlace.Told.
-	toldJobs map[string]bool
+	// toldJobs and ours are set by buildAttention: see containerPlace.
+	toldJobs, ours map[string]bool
 }
 
 func stackHref(name string) string { return "/stacks/" + url.PathEscape(name) }
@@ -254,7 +259,7 @@ func buildAttention(in attentionInput) []attentionItem {
 	for _, src := range []struct {
 		unavailable bool
 		name, route string
-	}{{in.StacksUnavailable, "Stacks", "/stacks"}, {in.ContainersUnavailable, "Containers", "/containers"}, {in.ImagesUnavailable, "Images", "/images"}} {
+	}{{in.StacksUnavailable, "Stacks", "/stacks"}, {in.ContainersUnavailable, "Containers", "/containers"}} {
 		if src.unavailable {
 			add(attentionItem{Sev: attentionErr, Title: src.name, Kind: kindUnavailable, Reason: "No current inventory was returned.",
 				Href: src.route, Action: "Open", At: in.Now})
@@ -305,6 +310,15 @@ func buildAttention(in attentionInput) []attentionItem {
 	for key := range covered {
 		in.toldJobs[key] = true
 	}
+	if !in.StacksUnavailable {
+		in.ours = map[string]bool{}
+		for _, s := range in.Stacks {
+			in.ours[s.Name] = true
+		}
+		for _, s := range in.Unreadable {
+			in.ours[s.Name] = true
+		}
+	}
 
 	if !in.ContainersUnavailable {
 		known := map[string]bool{}
@@ -313,8 +327,20 @@ func buildAttention(in attentionInput) []attentionItem {
 		}
 		items = append(items, containerAttention(in.Containers, known, containerPlace{
 			Href: func(c engine.ContainerInfo) string { return "/containers/" + url.PathEscape(c.ID) },
-			Told: in.toldJobs, Stopped: in.Stopped, Named: in.LocalName,
+			Told: in.toldJobs, Ours: in.ours, Stopped: in.Stopped, Named: in.LocalName,
 		})...)
+	}
+
+	unobserved := func(host, href string, containers int) {
+		if in.Observing && containers > webhooks.MaxObserved {
+			add(attentionItem{Sev: attentionUnknown, Title: host, Kind: "Containers are not observed",
+				Reason: fmt.Sprintf("It has %d containers, and Brine observes at most %d on a host. It tells of no broken app there and restarts none.", containers, webhooks.MaxObserved),
+				Href:   href, Action: "Open", At: in.Now})
+		}
+	}
+	unobserved(cmp.Or(in.LocalName, "Containers"), "/containers", len(in.Containers))
+	for _, h := range in.Hosts {
+		unobserved(h.Name, "/containers?host="+h.ID, len(in.HostContainers[h.ID].Rows))
 	}
 
 	for _, s := range in.Stacks {
@@ -485,7 +511,12 @@ type containerPlace struct {
 	// Told is each stack and job, joined by a NUL, that a request's own item
 	// already names.
 	Told map[string]bool
+	// Ours is every stack of Brine's, on any host; nil when they could not be
+	// read, and then no container is said to be another's.
+	Ours map[string]bool
 }
+
+func (p containerPlace) other(stack string) bool { return p.Ours != nil && !p.Ours[stack] }
 
 // containerAttention is an item for each stack with a container problem, in the
 // words of the stack's row, and for each other container with one. known names
@@ -519,7 +550,7 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 				if classifyContainer(c).Class == "failed" {
 					kind = "Job failed"
 				}
-				add(attentionItem{Sev: p.Sev, Title: stack, Kind: kind, Reason: p.Status, Since: p.Since, Href: place.Href(c), Action: "Inspect"}, "Job "+job)
+				add(attentionItem{Sev: p.Sev, Title: stack, Kind: kind, Reason: p.Status, Since: p.Since, Href: place.Href(c), Action: "Inspect", Other: place.other(stack)}, "Job "+job)
 			}
 			continue
 		}
@@ -549,7 +580,7 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 			of = []string{"in " + c.Stack}
 		}
 		add(attentionItem{Sev: p.Sev, Title: c.Name, Kind: p.Words, Reason: p.Status, Since: p.Since,
-			Href: place.Href(c), Action: "Inspect"}, of...)
+			Href: place.Href(c), Action: "Inspect", Other: place.other(c.Stack)}, of...)
 	}
 	for _, name := range stackOrder {
 		sp := byStack[name]
@@ -748,9 +779,10 @@ func restartNote(c engine.ContainerInfo) string {
 type attentionSnapshot struct {
 	Stacks     []*store.Stack
 	Containers []engine.ContainerInfo
-	Images     []engine.ImageInfo
 	Input      attentionInput
 	Items      []attentionItem
+	// Others are the containers with a problem that are in no stack of Brine's.
+	Others []attentionItem
 	// NotRead names the paired hosts whose containers Brine has no current
 	// read of; Reread is whether a page someone opens should read them.
 	NotRead []string
@@ -811,12 +843,6 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 				snap.Containers[i].RestartCount = subset[j].RestartCount
 			}
 		}
-		if live != nil {
-			snap.Images, err = live.images, live.imagesErr
-		} else {
-			snap.Images, err = h.agent.Engine().ListImages(r.Context())
-		}
-		in.ImagesUnavailable = err != nil && (live == nil || !live.reading)
 	}
 	if in.StacksUnavailable {
 		snap.Stacks = nil
@@ -869,16 +895,18 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 				noted, unreadable := h.readNoted(snap.Stacks)
 				in.Noted, in.DeploysUnavailable = noted, in.DeploysUnavailable || unreadable
 			}
-			if h.webhooks != nil && auth.IsAccount(r) && !in.StacksUnavailable {
-				in.StackBackups, in.StackBackupsUnavailable = h.readStackBackups(r.Context(), snap.Stacks)
-			}
 			if h.webhooks != nil && auth.IsAccount(r) {
 				in.Triggers, err = h.webhooks.Triggers(r.Context())
 				in.TriggersUnavailable = err != nil
+				in.StackBackupsUnavailable = err != nil && !in.StacksUnavailable
+				if err == nil {
+					in.StackBackups, in.StackBackupsUnavailable = h.readStackBackups(r.Context(), snap.Stacks, in.Triggers)
+				}
 				in.Automation = h.webhooks.Health()
 				in.Alerts, err = h.webhooks.AlertDestinations(r.Context())
 				in.AlertsUnavailable = err != nil
 				in.AlertsLost = h.webhooks.AlertsLost()
+				in.Observing = true
 			}
 		}
 	}
@@ -938,6 +966,12 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 			}
 		}
 	}
+	for _, item := range snap.Items {
+		if item.Other {
+			snap.Others = append(snap.Others, item)
+		}
+	}
+	snap.Items = slices.DeleteFunc(snap.Items, func(i attentionItem) bool { return i.Other })
 	snap.NotRead, snap.Reread = hostsNotRead(in, in.Now)
 	return snap
 }

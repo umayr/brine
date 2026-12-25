@@ -57,6 +57,41 @@ func TestPlanWarnsOfAFolderTheUserCannotWrite(t *testing.T) {
 	}
 }
 
+// An update leaves a delivered file to whom it was given on the host.
+func TestShipBindsFileOwner(t *testing.T) {
+	r := newShipRig(t, map[string]string{"app/conf/app.conf": "v1"})
+	if _, _, err := r.ship(true); err != nil {
+		t.Fatal(err)
+	}
+	// Root gives it to anyone; another user, to a group of theirs.
+	uid, gid := os.Getuid(), -1
+	if uid == 0 {
+		uid, gid = 12345, 12345
+	} else if groups, err := os.Getgroups(); err == nil {
+		gid = groups[len(groups)-1]
+	}
+	path := filepath.Join(r.bindRoot, "app", "conf", "app.conf")
+	if err := os.Chown(path, uid, gid); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.write(r.root, "app/conf/app.conf", "v2")
+	if _, _, err := r.ship(true); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	was, is := before.Sys().(*syscall.Stat_t), after.Sys().(*syscall.Stat_t)
+	if r.read("conf/app.conf") != "v2" || is.Uid != was.Uid || is.Gid != was.Gid {
+		t.Errorf("%q belongs to %d:%d, was %d:%d", r.read("conf/app.conf"), is.Uid, is.Gid, was.Uid, was.Gid)
+	}
+}
+
 // The owner is given to a folder Dill creates, never to one that is there.
 func TestShipBindsFolderOwner(t *testing.T) {
 	uid, gid := os.Getuid(), os.Getgid()

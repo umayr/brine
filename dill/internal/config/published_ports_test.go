@@ -56,12 +56,30 @@ func TestValidatePublishedPorts(t *testing.T) {
 	}
 }
 
-func TestValidatePublishedPortsSameServiceAndContainerOnly(t *testing.T) {
-	services := map[string]*Service{
-		"a": portSvc(t, port(8080, "tcp", ""), port(8080, "tcp", "127.0.0.1")),
-		"b": portSvc(t, `{"target":8080,"protocol":"tcp"}`),
-	}
-	if err := validatePublishedPorts(services); err != nil {
-		t.Fatal(err)
+func TestValidatePublishedPortsOfOneService(t *testing.T) {
+	const second = `{"target":81,"published":8080,"protocol":"tcp"}`
+	for name, c := range map[string]struct {
+		ports    []string
+		bindings int
+		conflict bool
+	}{
+		"the same twice":         {[]string{port(8080, "tcp", ""), port(8080, "tcp", "")}, 1, false},
+		"two dynamic ports":      {[]string{port(0, "tcp", ""), port(0, "tcp", "")}, 2, false},
+		"two container ports":    {[]string{port(8080, "tcp", ""), second}, 2, true},
+		"unset and an address":   {[]string{port(8080, "tcp", ""), port(8080, "tcp", "127.0.0.1")}, 2, true},
+		"unset and 0.0.0.0":      {[]string{port(8080, "tcp", ""), port(8080, "tcp", "0.0.0.0")}, 2, true},
+		"0.0.0.0 and an address": {[]string{port(8080, "tcp", "0.0.0.0"), port(8080, "tcp", "127.0.0.1")}, 2, true},
+		"IPv4 and IPv6":          {[]string{port(8080, "tcp", "0.0.0.0"), port(8080, "tcp", "::")}, 2, false},
+		"two addresses":          {[]string{port(8080, "tcp", "127.0.0.1"), port(8080, "tcp", "127.0.0.2")}, 2, false},
+		"container only":         {[]string{port(8080, "tcp", ""), `{"target":8080,"protocol":"tcp"}`}, 2, false},
+	} {
+		svc := portSvc(t, c.ports...)
+		err := validatePublishedPorts(map[string]*Service{"web": svc})
+		if (err != nil) != c.conflict || err != nil && !strings.Contains(err.Error(), `"web" publishes host port 8080/tcp twice`) {
+			t.Errorf("%s: %v", name, err)
+		}
+		if got, err := NormalizePorts(svc.Ports); err != nil || len(got) != c.bindings {
+			t.Errorf("%s: bindings %v, %v", name, got, err)
+		}
 	}
 }

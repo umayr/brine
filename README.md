@@ -145,6 +145,7 @@ docker logs brine   # the generated password and API token, printed once
   volume or two different paths, the review of such a stack fails.
 - The same goes for `/var/lib/dill/secrets`, which holds
   [secret files](docs/secrets.md).
+- The image does not start without a data folder on a mount.
 - `--bind 0.0.0.0` is needed inside the container. Publish only to loopback, or
   put a TLS proxy in front and add `--secure-cookies`.
 - `--webhooks-enabled` turns on schedules, stack backups and
@@ -205,9 +206,10 @@ sudo install -m 0755 bin/brine bin/dill /path/to/pkl /usr/local/bin/
 sudo install -m 0644 packaging/brine.service /etc/systemd/system/
 sudo install -d -m 0750 /etc/brine
 sudo install -m 0600 packaging/brine.env.example /etc/brine/brine.env
-sudo editor /etc/brine/brine.env   # set BRINE_AUTH_PASSWORD
+sudo editor /etc/brine/brine.env   # your own password, or leave it
 sudo systemctl daemon-reload
 sudo systemctl enable --now brine
+sudo journalctl -u brine   # the generated password and API token, printed once
 ```
 
 The unit runs Brine as an ordinary user with data in `/var/lib/brine`. It cannot
@@ -276,6 +278,9 @@ flag or environment is changed there instead. A
 Brine keeps everything in `--data-dir`, which must be private: see
 [data folder rules](docs/security.md#data-folder). [Back it up](docs/control-plane-recovery.md).
 
+**Before you upgrade**, copy it: an older Brine may refuse what a newer one
+wrote. See [upgrading and going back](docs/upgrading.md).
+
 ## Flags
 
 `brine --help` prints them. Paired hosts run `brine agent`, with
@@ -314,18 +319,22 @@ Brine keeps everything in `--data-dir`, which must be private: see
 | `--restore-drill`, `--restore-drill-dir` | | [Check a snapshot](docs/control-plane-recovery.md#restore-drill), then exit |
 | `--audit-dir` | `<data-dir>/audit` | [Audit log](docs/audit-log.md) folder |
 | `--audit-max-bytes` | 4 MiB | 64 KiB to 32 MiB |
-| `--source-history-dir`, `--source-history-key` | off | [Source history](docs/source-history.md) archive and key |
-| `--source-history-max-objects` | `100` | At most 512 |
-| `--source-history-max-bytes` | 256 MiB | At most 512 MiB |
-| `--init-source-history` | | Initialize an empty archive, then exit |
 | `--metrics` | off | `GET /metrics` for [Prometheus](docs/metrics.md) |
 | `--metrics-history-enabled` | off | [Host charts](docs/metrics.md#metrics-history) |
 | `--metrics-history-dir` | data folder | Existing folder for the database |
-| `--metrics-history-max-pages` | no limit | Stop recording at this many 4 KiB pages |
+| `--metrics-history-max-pages` | no limit | Stop recording while the file is at this many 4 KiB pages |
 | `--reset-owner-password` | | New password, then exit (with `--data-dir` only) |
 | `--reset-second-factor` | | Remove the [second factors](docs/sign-in.md#a-second-factor), then exit (with `--data-dir`, and `--audit-dir` if used) |
 | `--dev` | off | Serve templates and static files from the repository |
 | `--version`, `--print-schema` | | Print the version, or the schema new stacks amend |
+
+**Source history is out for now** (it was in v0.39 and before). Before you
+upgrade, take `--source-history-dir`, `--source-history-key`,
+`--source-history-max-objects`, `--source-history-max-bytes` and
+`--init-source-history` out of your command, or Brine does not start. Your archive
+folder and key are left as they are. If an interrupted restore left a
+`stacks/.source-restore-<name>` folder in the data folder, check that stack's files
+before you deploy it: Brine no longer holds it.
 
 ## Development
 

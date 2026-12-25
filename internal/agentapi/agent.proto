@@ -391,6 +391,10 @@ message Container {
   // holds_storage says that the container does not start while storage it needs
   // is missing. See CheckStorage. An older agent does not say.
   bool holds_storage = 14;
+  // image_id is the full ID of the image the container was made from, and
+  // image_mounts are the images mounted into it. An older agent says neither.
+  string image_id = 15;
+  repeated string image_mounts = 16;
 }
 
 message InspectContainerRequest {

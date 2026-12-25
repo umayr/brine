@@ -586,10 +586,36 @@ func TestLocalDeleteWithContainersThroughBrinesOwnAgent(t *testing.T) {
 		t.Fatalf("a busy stack points to the stack page: %s", w.Body.String())
 	}
 
-	// Without remove_containers nothing is asked of the agent.
-	h, fake, st = setup(HostRun{Outcome: "success"})
-	if w := del(h, ``); w.Code != 204 || exists(st) || len(fake.calls) != 0 {
-		t.Fatalf("delete alone: %d calls=%v", w.Code, fake.calls)
+	// Without remove_containers nothing is asked of the agent, and the stack is
+	// deleted only once none of its containers is left, or told to keep them.
+	ours := []engine.ContainerInfo{{Name: "web", Labels: map[string]string{"dill.stack": "demo"}}}
+	others := []engine.ContainerInfo{{Name: "demo-web", Stack: "other"}, {Name: "demo"}}
+	for _, tc := range []struct {
+		name, body string
+		eng        engine.Engine
+		unresolved bool
+		status     int
+		says       string
+	}{
+		{name: "none left", eng: stackInventoryEngine{containers: others}, status: 204},
+		{name: "one left", eng: stackInventoryEngine{containers: append(ours, others...)}, status: 409, says: "1 of this stack's containers remain"},
+		{name: "one left, false options", body: `{"remove_containers":false,"keep_containers":false}`, eng: stackInventoryEngine{containers: ours}, status: 409, says: "keep_containers"},
+		{name: "one left, kept", body: `{"keep_containers":true}`, eng: stackInventoryEngine{containers: ours}, status: 204},
+		{name: "unreadable", eng: stackInventoryEngine{err: errTest}, status: 502, says: "unknown"},
+		{name: "unreadable, kept", body: `{"keep_containers":true}`, eng: stackInventoryEngine{err: errTest}, status: 204},
+		{name: "no engine", status: 503, says: "no engine"},
+		{name: "a request with no answer", eng: stackInventoryEngine{}, unresolved: true, status: 409, says: "no final answer"},
+		{name: "both", body: `{"remove_containers":true,"keep_containers":true}`, eng: stackInventoryEngine{}, status: 400},
+	} {
+		h, fake, st = setup(HostRun{Outcome: "success"})
+		h.agent, fake.unresolved = agent.NewLocalAgent(tc.eng, dill.New()), tc.unresolved
+		w := del(h, tc.body)
+		if w.Code != tc.status || exists(st) != (tc.status != 204) || !strings.Contains(w.Body.String(), tc.says) {
+			t.Errorf("%s: %d %s, kept %v", tc.name, w.Code, w.Body, exists(st))
+		}
+		if calls := strings.Join(fake.calls, ","); strings.Contains(calls, "remove:") || strings.Contains(calls, "hold:") != strings.Contains(calls, "release:") {
+			t.Errorf("%s: calls %s", tc.name, calls)
+		}
 	}
 }
 

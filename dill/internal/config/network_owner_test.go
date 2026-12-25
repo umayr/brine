@@ -42,6 +42,10 @@ func TestManagedNamespaceHardEdges(t *testing.T) {
 	if err := BindNetworkOwners(c); err != nil {
 		t.Fatal(err)
 	}
+	c.Name, c.Secrets = "app", []SecretRequirement{{Name: "key"}}
+	for _, s := range c.Services {
+		s.Secrets = []SecretGrant{{Name: "key", Target: "/run/secrets/key", Mode: 0o400}}
+	}
 	if err := ValidateRuntime(c); err != nil {
 		t.Fatal(err)
 	}

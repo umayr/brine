@@ -18,7 +18,9 @@ import (
 )
 
 const Prefix = "BRINE_VAR_"
-const maxSize = 1 << 20
+
+// maxSize is for the variables of all stacks, which share one file.
+const maxSize = 8 << 20
 
 // MaxValueBytes is the largest value of a variable.
 const MaxValueBytes = 16384
@@ -115,8 +117,11 @@ func (s *Store) read() (document, error) {
 
 func (s *Store) save(ctx context.Context, d document) error {
 	b, err := json.Marshal(d)
-	if err != nil || len(b) > maxSize {
-		return errors.New("variable store too large")
+	if err != nil {
+		return errors.New("variable store unavailable")
+	}
+	if len(b) > maxSize {
+		return fmt.Errorf("the variables of all stacks together can take %d MiB; remove or shorten some first", maxSize>>20)
 	}
 	f, err := os.CreateTemp(s.dir, ".variables-*")
 	if err != nil {

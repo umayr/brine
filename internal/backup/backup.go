@@ -37,16 +37,10 @@ type Dir struct {
 
 // Key is a reference to externally provisioned secret material. Its bytes are
 // never read or copied by a snapshot.
-type Key struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
-}
-
 // Source describes what to capture.
 type Source struct {
 	Version string
 	Dirs    []Dir
-	Keys    []Key
 	// Databases maps a SQLite file below one of Dirs to its owner's online copy.
 	Databases map[string]func(ctx context.Context, destination string) error
 	// Lock holds Brine's own writer locks for the duration of the capture.
@@ -85,7 +79,6 @@ type Manifest struct {
 	Created   time.Time `json:"created"`
 	Version   string    `json:"brine_version"`
 	Sources   []Dir     `json:"sources"`
-	Keys      []Key     `json:"keys,omitempty"`
 	Entries   []Entry   `json:"entries"`
 	Inventory Inventory `json:"inventory"`
 }
@@ -129,12 +122,6 @@ func openDestination(path string, src Source) (string, *os.File, error) {
 		dir, err := resolve(item.Path)
 		if err != nil || within(resolved, dir) || within(dir, resolved) {
 			return "", nil, fmt.Errorf("backup directory overlaps the %s directory", item.Role)
-		}
-	}
-	for _, key := range src.Keys {
-		file, err := resolve(key.Path)
-		if err != nil || within(file, resolved) {
-			return "", nil, fmt.Errorf("the %s is inside the backup directory", key.Name)
 		}
 	}
 	if err := os.MkdirAll(resolved, 0700); err != nil {
@@ -184,7 +171,7 @@ func temporary(name string) bool {
 	if strings.HasPrefix(name, "data/") && store.IsSaveTemp(path.Base(name)) {
 		return true
 	}
-	for _, pattern := range []string{"data/brine.lock", drafted, agentSettings, "data/.agents-*", fileSettings, "data/.files-*", incomingCopies, "data/stacks/.git-attempt-*", "data/repositories/.new-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.global-changes-*", "data/.git-credentials-*", "data/.git-settings-*", "data/.registry-logins-*", "data/.backup-destinations-*", "data/.webhooks-new", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*", "data/.catalogs-*", "data/catalogs/.new-*", "data/catalog-stacks/.tie-*"} {
+	for _, pattern := range []string{"data/brine.lock", drafted, agentSettings, "data/.agents-*", fileSettings, "data/.files-*", incomingCopies, "data/stacks/.git-attempt-*", "data/.stack-new-*", "data/repositories/.new-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.global-changes-*", "data/.git-credentials-*", "data/.git-settings-*", "data/.registry-logins-*", "data/.backup-destinations-*", "data/.webhooks-new", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*", "data/.catalogs-*", "data/catalogs/.new-*", "data/catalog-stacks/.tie-*"} {
 		if ok, _ := path.Match(pattern, name); ok {
 			return true
 		}
@@ -211,14 +198,6 @@ func scan(ctx context.Context, src Source, destination string) ([]Entry, error) 
 		for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
 			databases[resolved+suffix] = true
 		}
-	}
-	keys := map[string]string{}
-	for _, key := range src.Keys {
-		resolved, err := resolve(key.Path)
-		if err != nil {
-			return nil, fmt.Errorf("the %s is unavailable", key.Name)
-		}
-		keys[resolved] = key.Name
 	}
 	var entries []Entry
 	for i, item := range src.Dirs {
@@ -254,9 +233,6 @@ func scan(ctx context.Context, src Source, destination string) ([]Entry, error) 
 					return fs.SkipDir
 				}
 				return nil
-			}
-			if keyName, ok := keys[path]; ok {
-				return fmt.Errorf("the %s is inside captured state (%s); keep keys outside it", keyName, name)
 			}
 			// Never open a live database here: closing it would drop SQLite's locks.
 			if databases[path] {
@@ -432,7 +408,7 @@ func take(ctx context.Context, destination string, src Source) (string, error) {
 		unlock = sync.OnceFunc(held)
 		defer unlock()
 	}
-	manifest := Manifest{Format: 1, Created: time.Now().UTC(), Version: src.Version, Sources: src.Dirs, Keys: src.Keys}
+	manifest := Manifest{Format: 1, Created: time.Now().UTC(), Version: src.Version, Sources: src.Dirs}
 	for attempt := 1; ; attempt++ {
 		if err := remove(staging); err != nil {
 			return "", errors.New("cannot write the snapshot")
@@ -533,7 +509,10 @@ func remove(root string) error {
 }
 
 // Verify checks that a snapshot holds exactly what its manifest lists.
-func Verify(snapshot string) (Manifest, error) {
+func Verify(snapshot string) (Manifest, error) { return verify(snapshot, true) }
+
+// verify without contents reads no file: it compares names, kinds and sizes.
+func verify(snapshot string, contents bool) (Manifest, error) {
 	var manifest Manifest
 	data, err := os.ReadFile(filepath.Join(snapshot, manifestName))
 	if err != nil || json.Unmarshal(data, &manifest) != nil || manifest.Format != 1 || len(manifest.Entries) == 0 {
@@ -574,8 +553,13 @@ func Verify(snapshot string) (Manifest, error) {
 			return fmt.Errorf("snapshot has an unlisted or changed entry: %s", name)
 		}
 		if e.Type == typeFile {
-			size, sum, err := copyFile(path, "")
-			if err != nil || size != e.Size || sum != e.SHA256 {
+			info, err := d.Info()
+			ok := err == nil && info.Size() == e.Size
+			if ok && contents {
+				size, sum, err := copyFile(path, "")
+				ok = err == nil && size == e.Size && sum == e.SHA256
+			}
+			if !ok {
 				return fmt.Errorf("snapshot file does not match its manifest: %s", name)
 			}
 		}
@@ -658,9 +642,11 @@ func snapshots(destination string) ([]string, error) {
 	return names, nil
 }
 
-// Prune keeps the newest keep verified snapshots and removes older verified
-// ones. A snapshot that fails verification is neither counted nor removed.
-func Prune(destination string, keep int) (removed, unverified []string, err error) {
+// prune keeps the newest keep verified snapshots and removes older verified
+// ones. A snapshot that fails verification is neither counted nor removed. read
+// says when the files of each were last read; those read within recheck are not
+// read again, only looked at.
+func prune(destination string, keep int, read map[string]time.Time) (removed, unverified []string, err error) {
 	if keep < 1 {
 		return nil, nil, errors.New("retention must keep at least one snapshot")
 	}
@@ -671,9 +657,14 @@ func Prune(destination string, keep int) (removed, unverified []string, err erro
 	kept := 0
 	for _, name := range names {
 		path := filepath.Join(destination, name)
-		if _, err := Verify(path); err != nil {
+		contents := time.Since(read[name]) >= recheck
+		if _, err := verify(path, contents); err != nil {
+			delete(read, name)
 			unverified = append(unverified, name)
 			continue
+		}
+		if contents {
+			read[name] = time.Now()
 		}
 		if kept < keep {
 			kept++
@@ -682,6 +673,7 @@ func Prune(destination string, keep int) (removed, unverified []string, err erro
 		if err := remove(path); err != nil {
 			return removed, unverified, fmt.Errorf("cannot remove expired snapshot %s", name)
 		}
+		delete(read, name)
 		removed = append(removed, name)
 	}
 	return removed, unverified, nil

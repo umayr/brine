@@ -3,9 +3,11 @@ package webhooks
 import (
 	"bytes"
 	"context"
+	"database/sql/driver"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -47,17 +49,59 @@ func TestAtomicPublishAndDedupe(t *testing.T) {
 	if e := s.Publish(ctx, changed); !errors.Is(e, ErrConflict) {
 		t.Fatalf("collision: %v", e)
 	}
-	if e := s.Publish(ctx, testEvent("evt_two")); !errors.Is(e, ErrCapacity) {
-		t.Fatalf("capacity: %v", e)
-	}
-	var n int
-	s.db.QueryRow("SELECT COUNT(*) FROM events WHERE id='evt_two'").Scan(&n)
-	if n != 0 {
-		t.Fatal("event persisted without fanout")
-	}
 	ds, e := s.Deliveries(ctx, ep.ID)
 	if e != nil || len(ds) != 1 || ds[0].Event.Outcome != "unknown" {
 		t.Fatalf("deliveries=%+v %v", ds, e)
+	}
+}
+
+// A dead endpoint's queue is full: what comes then waits for room, and is told
+// as an alert at once.
+func TestFullQueueHoldsNoAlertBack(t *testing.T) {
+	ctx := context.Background()
+	s, f, now := alertService(t)
+	s.cfg.MaxPending = 1
+	ep, _ := testEndpoint(t, s)
+	addDestination(t, s, AlertInput{Name: "Phone", Kind: AlertNtfy, Address: "https://ntfy.example.com/a"})
+	publish(t, s, testEvent("evt_fill"))
+	publish(t, s, deployEvent("evt_failed", "failure", ""))
+	drain(t, s, now)
+	if len(f.got) != 1 {
+		t.Fatalf("alerts while the queue is full: %+v", f.got)
+	}
+	delivered := func() int {
+		t.Helper()
+		if e := s.deliverWaiting(ctx); e != nil {
+			t.Fatal(e)
+		}
+		ds, e := s.Deliveries(ctx, ep.ID)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return len(ds)
+	}
+	if n := delivered(); n != 1 {
+		t.Fatalf("%d deliveries in a queue of one", n)
+	}
+	if _, e := s.db.Exec("UPDATE deliveries SET status='delivered'"); e != nil {
+		t.Fatal(e)
+	}
+	if n := delivered(); n != 2 {
+		t.Fatalf("%d deliveries after there was room", n)
+	}
+}
+
+func TestEventNobodyReadsIsNotStored(t *testing.T) {
+	s := testService(t, 10)
+	testEndpoint(t, s) // takes operation.completed only
+	up, down := "running", "exited"
+	event := testEvent("evt_state")
+	event.Type, event.Observation = "container.state_changed", &ObservationChange{Previous: Observation{Availability: "reported", Value: &up}, Current: Observation{Availability: "reported", Value: &down}}
+	publish(t, s, event)
+	publish(t, s, testEvent("evt_deploy"))
+	var ids string
+	if e := s.db.QueryRow("SELECT group_concat(id) FROM events").Scan(&ids); e != nil || ids != "evt_deploy" {
+		t.Fatal(ids, e)
 	}
 }
 func TestEndpointScopeAndVersions(t *testing.T) {
@@ -172,5 +216,55 @@ func TestStorageRejectsSymlinksAndPermissions(t *testing.T) {
 				t.Fatal("unsafe path accepted")
 			}
 		})
+	}
+}
+
+// database/sql opens another connection when it gives one up.
+func TestAnotherConnectionIsSetUpAlike(t *testing.T) {
+	s := testService(t, 10)
+	conn, e := s.db.Conn(context.Background())
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = conn.Raw(func(any) error { return driver.ErrBadConn }); !errors.Is(e, driver.ErrBadConn) {
+		t.Fatal(e)
+	}
+	conn.Close()
+	for pragma, want := range map[string]string{"foreign_keys": "1", "synchronous": "2", "busy_timeout": "5000", "journal_mode": "wal"} {
+		var got string
+		if e := s.db.QueryRow("PRAGMA " + pragma).Scan(&got); e != nil || got != want {
+			t.Errorf("%s is %q, want %q (%v)", pragma, got, want, e)
+		}
+	}
+}
+
+// Without them each reads all that is kept, for every request or removed event,
+// and everything else waits.
+func TestCountsAndPruneFindTheirRowsByIndex(t *testing.T) {
+	s := testService(t, 10)
+	for _, c := range []struct {
+		query, index string
+		args         []any
+	}{
+		{requestsSince, "incoming_recent (trigger_id=? AND created>?)", []any{"trg_a", 0}},
+		{pruneEvents, "delivery_event (event_id=?)", []any{0}},
+	} {
+		rows, e := s.db.Query("EXPLAIN QUERY PLAN "+c.query, c.args...)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var plan string
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			if e := rows.Scan(&id, &parent, &unused, &detail); e != nil {
+				t.Fatal(e)
+			}
+			plan += detail + "\n"
+		}
+		rows.Close()
+		if !strings.Contains(plan, c.index) {
+			t.Errorf("%s\nis read by\n%s", c.query, plan)
+		}
 	}
 }

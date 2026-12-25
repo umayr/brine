@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -27,7 +29,6 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/server"
-	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -61,6 +62,29 @@ func normalizeDataDir(cfg *config.Config) error {
 		return fmt.Errorf("invalid data directory")
 	}
 	cfg.DataDir = abs
+	return nil
+}
+
+// imageDataDir is the data folder the image names when its user does not.
+const imageDataDir = "/data"
+
+// checkInImage refuses to keep state in a container that nobody gave a place for
+// it, and says when no published port can reach Brine.
+func checkInImage(cfg *config.Config, mountinfo string, logf func(string, ...any)) error {
+	mounts, err := os.ReadFile(mountinfo)
+	if err != nil {
+		return nil // not known, so not refused
+	}
+	mounted := slices.ContainsFunc(strings.Split(string(mounts), "\n"), func(line string) bool {
+		fields := strings.Fields(line) // mount ID, parent ID, device, root, mount point, ...
+		return len(fields) > 4 && fields[4] == imageDataDir
+	})
+	if cfg.DataDir == imageDataDir && !mounted {
+		return errors.New(`no data folder was given, so all of Brine's state would be lost with this container. Mount a host folder and name it with --data-dir, as "Docker" in the README shows`)
+	}
+	if ip := net.ParseIP(cfg.Bind); ip.IsLoopback() {
+		logf("Brine listens on %s inside its container, where a published port does not reach it. Unless the container uses the host's network, add --bind 0.0.0.0", cfg.Bind)
+	}
 	return nil
 }
 
@@ -102,11 +126,6 @@ func run() error {
 	flag.BoolVar(&cfg.Dev, "dev", false, "dev mode: serve templates and static files from the repository (run from repo root)")
 	flag.BoolVar(&cfg.Metrics, "metrics", false, "serve GET /metrics for Prometheus, to the metrics key")
 	flag.StringVar(&cfg.AgentImage, "agent-image", "", "Brine image that other hosts run as their agent (default: this version's published image)")
-	flag.StringVar(&cfg.SourceHistoryDir, "source-history-dir", "", "pre-initialized private source-revision archive outside Brine data (opt-in)")
-	flag.StringVar(&cfg.SourceHistoryKey, "source-history-key", "", "separately provisioned private 32-byte source archive key file")
-	flag.IntVar(&cfg.SourceHistoryLimits.Objects, "source-history-max-objects", 0, fmt.Sprintf("maximum source archive objects across all stacks (0: %d, maximum %d)", snapshothistory.DefaultSourceArchiveObjects, snapshothistory.MaxSourceArchiveObjects))
-	flag.Int64Var(&cfg.SourceHistoryLimits.Bytes, "source-history-max-bytes", 0, fmt.Sprintf("maximum logical sealed source archive bytes (0: %d MiB, maximum %d MiB)", snapshothistory.DefaultSourceArchiveBytes>>20, snapshothistory.MaxSourceArchiveBytes>>20))
-	initSourceHistory := flag.Bool("init-source-history", false, "initialize an empty, externally provisioned source archive and exit; never generate keys")
 	registerMetricsHistoryFlags(flag.CommandLine, cfg)
 	flag.BoolVar(&cfg.WebhooksEnabled, "webhooks-enabled", false, "turn on webhooks; their state and key are kept in <data-dir>/webhooks")
 	flag.IntVar(&cfg.WebhooksMaxPending, "webhooks-max-pending", 0, "maximum pending webhook deliveries (0: 10000, maximum 100000)")
@@ -154,6 +173,10 @@ func run() error {
 	resetPassword := flag.Bool("reset-owner-password", false, "offline: give the owner a new password, print it once, then exit")
 	resetFactors := flag.Bool("reset-second-factor", false, "offline: remove the local login's second factors and recovery codes, then exit")
 	flag.Parse()
+	// Whatever stands behind a stray word is not read, and could be a flag.
+	if flag.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q; a flag that is only on or off takes its value as --flag=false", flag.Arg(0))
+	}
 
 	if keepImages < 0 {
 		return fmt.Errorf("--keep-images must be 0 or more")
@@ -181,32 +204,19 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("invalid restore drill directory")
 		}
-		keys := backup.Keys{SourceHistory: cfg.SourceHistoryKey}
-		return backup.Drill(context.Background(), *restoreDrill, target, keys, os.Stdout)
+		return backup.Drill(context.Background(), *restoreDrill, target, os.Stdout)
 	}
 
-	if *initSourceHistory {
-		if err := normalizeDataDir(cfg); err != nil {
-			return err
-		}
-		if cfg.SourceHistoryDir == "" || cfg.SourceHistoryKey == "" {
-			return fmt.Errorf("explicit source archive and key required")
-		}
-		if err := cfg.Validate(); err != nil {
-			return err
-		}
-		instance, err := lockInstance(cfg.DataDir, true)
-		if err != nil {
-			return err
-		}
-		defer instance.Close()
-		return snapshothistory.InitializeSourceArchive(cfg.SourceHistoryDir, cfg.SourceHistoryKey, cfg.DataDir)
-	}
 	if err := normalizeDataDir(cfg); err != nil {
 		return err
 	}
 	if err := cfg.Validate(); err != nil {
 		return err
+	}
+	if os.Getenv(server.HealthAddressFileEnv) != "" { // set in the image
+		if err := checkInImage(cfg, "/proc/self/mountinfo", log.Printf); err != nil {
+			return err
+		}
 	}
 	// Before anything reads or changes the data folder: one Brine per folder.
 	instance, err := lockInstance(cfg.DataDir, true)
@@ -226,6 +236,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("init store: %w", err)
 	}
+	st.RemoveAbandoned()
 
 	// Initialise recipe store.
 	rs, err := store.NewFSRecipeStore(cfg.DataDir)
@@ -347,7 +358,7 @@ func publishedImage() string {
 func openHosts(cfg *config.Config) (*hosts.Manager, error) {
 	paired, err := hosts.Open(filepath.Join(cfg.DataDir, "hosts"), agentImage(cfg), log.Printf)
 	if err != nil {
-		return nil, fmt.Errorf("open paired hosts: %w", err)
+		return nil, fmt.Errorf("open paired hosts: %w. %s", err, config.StateAdvice)
 	}
 	paired.SetBrineVersion(version)
 	return paired, nil
@@ -377,13 +388,13 @@ func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 		return nil, fmt.Errorf("resolve credentials in %s: %w%s", cfg.DataDir, err, dataDirRule(err))
 	}
 	if err := authn.EnablePeople(cfg.DataDir); err != nil {
-		log.Printf("personal API tokens are not accepted and nobody can sign in through a provider: %v", err)
+		log.Printf("personal API tokens are not accepted and nobody can sign in through a provider: %v. %s", err, config.StateAdvice)
 	}
 	if err := authn.EnableLimitedTokens(cfg.DataDir); err != nil {
-		log.Printf("tokens limited to stacks are not accepted: %v", err)
+		log.Printf("tokens limited to stacks are not accepted: %v. %s", err, config.StateAdvice)
 	}
 	if err := authn.EnableFactors(cfg.DataDir); err != nil {
-		log.Printf("nobody can sign in with the local password: %v: inspect the file, or stop Brine and remove the second factors with brine --reset-second-factor --data-dir %s", err, cfg.DataDir)
+		log.Printf("nobody can sign in with the local password: %v: inspect the file, or stop Brine and remove the second factors with brine --reset-second-factor --data-dir %s. %s", err, cfg.DataDir, config.StateAdvice)
 	}
 	switch {
 	case cfg.OIDC.Set():
@@ -414,9 +425,12 @@ func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 	return authn, nil
 }
 
-// dataDirRule says what the data folder has to be when its state was refused.
+// dataDirRule says what to do when the data folder or its state was refused.
 func dataDirRule(err error) string {
-	if !errors.Is(err, auth.ErrCredentialState) {
+	switch {
+	case errors.Is(err, auth.ErrCredentialDocument):
+		return ". " + config.StateAdvice
+	case !errors.Is(err, auth.ErrCredentialState):
 		return ""
 	}
 	return " (the folder must belong to the user Brine runs as, with mode 0700; its files 0600; nobody else may write to a folder above it, and none may be a symlink)"

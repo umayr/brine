@@ -78,7 +78,7 @@ func containerInfo(c *agentapi.Container) engine.ContainerInfo {
 		ID: c.GetId(), Name: c.GetName(), Image: c.GetImage(), State: c.GetState(), Status: c.GetStatus(),
 		Ports: c.GetPorts(), Labels: c.GetLabels(), Stack: c.GetStack(),
 		HealthStatus: c.HealthStatus, HealthConfigured: c.HealthConfigured, RestartCount: c.RestartCount,
-		Created: at(c.GetCreatedAt()), Self: c.GetSelf(), HoldsStorage: c.GetHoldsStorage(),
+		Created: at(c.GetCreatedAt()), Self: c.GetSelf(), HoldsStorage: c.GetHoldsStorage(), ImageID: c.GetImageId(), ImageMounts: c.GetImageMounts(),
 	}
 	// An older agent reports a container between restarts as running.
 	engine.SettleState(&info)

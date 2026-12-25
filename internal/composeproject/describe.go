@@ -281,7 +281,7 @@ func (d *describer) process(s object, cfg *container.Config, base imageSettings)
 		s["user"] = escape(cfg.User)
 	}
 	if cfg.WorkingDir != base.workingDir && cfg.WorkingDir != "" && cfg.WorkingDir != "/" {
-		s["working_dir"] = cfg.WorkingDir
+		s["working_dir"] = escape(cfg.WorkingDir)
 	}
 	// Podman writes its own default into every container.
 	if cfg.StopSignal != base.stopWith && cfg.StopSignal != "" && !(d.in.Podman && cfg.StopSignal == "SIGTERM") {
@@ -437,7 +437,7 @@ func (d *describer) mounts(s object, info container.InspectResponse, host *conta
 			if d.subpath(host, m.Destination) {
 				d.block("%s mounts only part of a volume, which a recipe cannot.", m.Destination)
 			}
-			out = append(out, object{"type": "volume", "source": d.declare(m.Name, wanted), "target": m.Destination, "read_only": !m.RW})
+			out = append(out, object{"type": "volume", "source": d.declare(m.Name, wanted), "target": escape(m.Destination), "read_only": !m.RW})
 		case mount.TypeBind:
 			// An engine in a virtual machine reports the machine's folders under /host_mnt.
 			source := path.Clean(strings.TrimPrefix(m.Source, "/host_mnt"))
@@ -445,10 +445,12 @@ func (d *describer) mounts(s object, info container.InspectResponse, host *conta
 			if p := string(m.Propagation); p != "" && p != "rprivate" {
 				bind["propagation"] = p
 			}
-			if strings.ContainsAny(m.Mode, "zZ") {
-				d.note("%s is relabelled for SELinux, which a recipe does not do.", m.Destination)
+			for _, option := range strings.Split(m.Mode, ",") {
+				if option == "z" || option == "Z" {
+					bind["selinux"] = option
+				}
 			}
-			out = append(out, object{"type": "bind", "source": escape(source), "target": m.Destination, "read_only": !m.RW, "bind": bind})
+			out = append(out, object{"type": "bind", "source": escape(source), "target": escape(m.Destination), "read_only": !m.RW, "bind": bind})
 		case mount.TypeTmpfs:
 		default:
 			d.block("%s is a %s mount, which Dill does not have.", m.Destination, m.Type)
@@ -504,7 +506,7 @@ func (d *describer) tmpfs(s object, host *container.HostConfig) {
 		}
 	}
 	if len(out) > 0 {
-		s["tmpfs"] = out
+		s["tmpfs"] = escapeAll(out)
 	}
 }
 
@@ -818,13 +820,13 @@ func (d *describer) settings(s object, info container.InspectResponse) {
 	}
 	own := !host.NetworkMode.IsHost() && !host.NetworkMode.IsContainer()
 	if own && cfg.Hostname != "" && !strings.HasPrefix(info.ID, cfg.Hostname) {
-		s["hostname"] = cfg.Hostname
+		s["hostname"] = escape(cfg.Hostname)
 	}
 	if cfg.Domainname != "" {
 		d.note("its domain name is left out.")
 	}
 	if len(host.ExtraHosts) > 0 {
-		s["extra_hosts"] = host.ExtraHosts
+		s["extra_hosts"] = escapeAll(host.ExtraHosts)
 	}
 	for key, values := range map[string][]string{"dns": host.DNS, "dns_search": host.DNSSearch, "dns_opt": host.DNSOptions} {
 		if len(values) > 0 {

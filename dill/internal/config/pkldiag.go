@@ -37,8 +37,9 @@ var (
 // ParsePklDiagnostics extracts source locations from the text report of the
 // pinned Pkl version (0.31.x). Frames are returned innermost first, limited to
 // files under dir. Text that does not match the expected layout yields nil;
-// nothing is guessed.
-func ParsePklDiagnostics(stderr []byte, dir string) []Diagnostic {
+// nothing is guessed. The values are left out of the messages, before those are
+// cut to length.
+func ParsePklDiagnostics(stderr []byte, dir string, values ...string) []Diagnostic {
 	text := strings.ReplaceAll(string(stderr), "\r\n", "\n")
 	lines := strings.Split(text, "\n")
 	start := -1
@@ -58,7 +59,7 @@ func ParsePklDiagnostics(stderr []byte, dir string) []Diagnostic {
 	body := lines[start+1:]
 	summary := ""
 	if strings.TrimSpace(body[0]) != "" {
-		summary = body[0]
+		summary = Redact(body[0], values)
 	}
 	summary = diagnosticMessage(summary, roots)
 	if summary == "" {
@@ -95,6 +96,81 @@ func ParsePklDiagnostics(stderr []byte, dir string) []Diagnostic {
 		}
 	}
 	return out
+}
+
+// withoutDrawing is a report without the picture Pkl draws of a constraint that
+// failed. It shows what each part of the expression came to, which can be a
+// value in another form.
+func withoutDrawing(report string) string {
+	lines := strings.Split(report, "\n")
+	var out []string
+	for i := 0; i < len(lines); {
+		end := i
+		drawn := false
+		for end < len(lines) && strings.HasPrefix(lines[end], "    ") {
+			drawn = drawn || strings.Contains(lines[end], "│")
+			end++
+		}
+		if !drawn {
+			end = max(end, i+1)
+			out = append(out, lines[i:end]...)
+		} else if end < len(lines) && lines[end] == "" {
+			end++ // the empty line after it
+		}
+		i = end
+	}
+	return strings.Join(out, "\n")
+}
+
+// constraints are Pkl's words for the commonest rules of the schema, and ours.
+var constraints = []struct {
+	source *regexp.Regexp
+	words  string
+}{
+	{regexp.MustCompile(`^isBetween\((\S+), (\S+)\)$`), "must be from $1 to $2"},
+	{regexp.MustCompile(`^this >= (\S+)$`), "must be at least $1"},
+	{regexp.MustCompile(`^!is(Empty|Blank)$`), "must not be empty"},
+	{regexp.MustCompile(`^isDistinct$`), "has the same entry twice"},
+	{regexp.MustCompile(`^isDistinctBy\(\(\w\) -> \w\.(\w+)\)$`), "has two entries with the same $1"},
+	{regexp.MustCompile(`^startsWith\("/"\)$`), "must be a full path, which starts with a slash"},
+	{regexp.MustCompile(`^this == "/" \|\| !endsWith\("/"\)$`), "must not end with a slash"},
+	{regexp.MustCompile(`^!contains\("//"\)$`), "must not have two slashes in a row"},
+	{regexp.MustCompile(`^!split\("/"\)\.contains\("(\.+)"\)$`), "must not have $1 as a part of the path"},
+	{regexp.MustCompile(`^matches\(Regex\(#"\[A-Za-z0-9\]\[A-Za-z0-9_\.-\][*+]"#\)\)$`), "may only have letters, digits, _, . and -, and starts with a letter or digit"},
+	{regexp.MustCompile(`^(\w+) == null$`), "cannot be used together with $1"},
+	{regexp.MustCompile(`^(\w+) != null$`), "needs $1 to be set"},
+	{regexp.MustCompile(`^(\w+) == ("[^"]+")$`), "needs $1 = $2"},
+	{regexp.MustCompile(`^networkMode != ("[^"]+")$`), "cannot be used with networkMode = $1"},
+}
+
+var (
+	violatedRE = regexp.MustCompile("(?m)^( *)Type constraint `(.*)` violated\\.$")
+	configRE   = regexp.MustCompile(`(?m)^at [\w.-]+#config\..* \(`)
+	propertyRE = regexp.MustCompile(`(?m)^at [\w.-]+#(?:.*\.)?(\w+)(?:\[[^\n]*\])? \(`)
+	ownFrameRE = regexp.MustCompile(`(?m)(^.+\n)*^at pkl\..*\n*`)
+)
+
+// plainReport is a report without what only somebody who works on Pkl can use,
+// and with the commonest constraints in words.
+func plainReport(report string) string {
+	report = ownFrameRE.ReplaceAllString(withoutDrawing(report), "")
+	property := propertyRE.FindStringSubmatch(report)
+	if property == nil {
+		return report
+	}
+	subject := property[1]
+	if strings.HasSuffix(configRE.FindString(report), "] (") {
+		subject = "an entry of " + subject
+	}
+	return violatedRE.ReplaceAllStringFunc(report, func(line string) string {
+		m := violatedRE.FindStringSubmatch(line)
+		for _, c := range constraints {
+			if c.source.MatchString(m[2]) {
+				return m[1] + subject + " " + c.source.ReplaceAllString(m[2], c.words) + "."
+			}
+		}
+		return line
+	})
 }
 
 func diagnosticRoots(dir string) []string {

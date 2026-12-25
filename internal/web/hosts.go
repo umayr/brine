@@ -52,8 +52,6 @@ func (h *Handler) EnableHosts(dir hosts.Directory, pairing hosts.Pairing) {
 	h.hosts.engines.serviceOK = h.hostServiceOK
 }
 
-func (h *Handler) hostsOn() bool { return h.hosts != nil }
-
 // SetPairingOff is startup-only: no host can be paired or edited, for reason, one
 // sentence that the Hosts page shows.
 func (h *Handler) SetPairingOff(reason string) { h.pairingOff = reason }
@@ -455,7 +453,7 @@ func (h *Handler) hostsList(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.localHost(r.Context()); !ok {
 		wait, stop := liveContext(r)
 		defer stop()
-		r = withLive(r, h.readLive(wait, nil, false))
+		r = withLive(r, h.readLive(wait, nil))
 	}
 	data := &hostsListData{pageData: pageData{Page: "hosts"}, PairingOff: h.pairingOffReason(), LoopbackOnly: h.loopbackOnly}
 	if h.hosts != nil {

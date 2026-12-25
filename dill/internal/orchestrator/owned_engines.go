@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	podmancontainers "github.com/containers/podman/v5/pkg/bindings/containers"
 	podmannetwork "github.com/containers/podman/v5/pkg/bindings/network"
 	podmanvolumes "github.com/containers/podman/v5/pkg/bindings/volumes"
@@ -17,8 +18,6 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/volume"
-	"github.com/docker/docker/client"
-	"github.com/docker/docker/errdefs"
 )
 
 var (
@@ -47,7 +46,7 @@ func (d *DockerEngine) users(ctx context.Context, uses func(container.Summary) b
 
 func (d *DockerEngine) VolumeState(ctx context.Context, name string) (*Stored, error) {
 	v, err := d.cli.VolumeInspect(ctx, name)
-	if client.IsErrNotFound(err) {
+	if cerrdefs.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -100,7 +99,7 @@ func (d *DockerEngine) volumeNames(ctx context.Context) ([]string, error) {
 
 func (d *DockerEngine) NetworkState(ctx context.Context, name string) (*Stored, error) {
 	n, err := d.cli.NetworkInspect(ctx, name, network.InspectOptions{})
-	if client.IsErrNotFound(err) {
+	if cerrdefs.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {
@@ -136,7 +135,7 @@ func (d *DockerEngine) DeleteVolume(ctx context.Context, name string) (string, e
 		return err.Error(), nil
 	}
 	return volumeRemoval{
-		podman: podman, list: d.volumeNames, notFound: client.IsErrNotFound, inUse: errdefs.IsConflict,
+		podman: podman, list: d.volumeNames, notFound: cerrdefs.IsNotFound, inUse: cerrdefs.IsConflict,
 		remove: func(ctx context.Context) error { return d.cli.VolumeRemove(ctx, name, false) },
 	}.run(ctx, name)
 }

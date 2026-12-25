@@ -7,11 +7,7 @@ import (
 	"io"
 	"maps"
 	"slices"
-	"strings"
-	"sync"
 	"time"
-
-	"golang.org/x/sync/errgroup"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/log"
@@ -32,6 +28,10 @@ const (
 // Progress is called to report user-visible status changes for a service.
 // Pass nil to suppress progress output (e.g. during failure cleanup).
 type Progress func(service, status string)
+
+// Unchecked is the status of a service that was started, and not waited for
+// because the run was over.
+const Unchecked = "started, health not checked"
 
 // PullSink receives streaming download progress for a single image pull.
 // Begin is called immediately before the pull starts so the sink can print
@@ -63,6 +63,12 @@ type node struct {
 
 	carried  []config.VolumeMount // anonymous volumes of the replaced container
 	unmoored bool                 // no container holds them now
+
+	begun  bool          // its container is stopped or gone, and is to run again
+	needed bool          // what has begun waits for it
+	slot   bool          // it holds one
+	old    *replaced     // with rollback: the container being replaced
+	ended  chan struct{} // closed once it has failed, softly or not
 }
 
 // Graph is a validated dependency graph of services.
@@ -98,7 +104,7 @@ func Build(services map[string]*config.Service) (*Graph, error) {
 			name: name,
 			svc:  svc,
 			done: make(chan struct{}), failed: make(chan struct{}), launched: make(chan struct{}), completed: make(chan struct{}),
-			healthy: make(chan struct{}),
+			healthy: make(chan struct{}), ended: make(chan struct{}),
 		}
 		g.nodes = append(g.nodes, n)
 		g.index[name] = n
@@ -182,408 +188,6 @@ type TeardownError struct{ Err error }
 
 func (e *TeardownError) Error() string { return e.Err.Error() }
 func (e *TeardownError) Unwrap() error { return e.Err }
-
-// maxConcurrentStarts bounds how many services Run acts on at once (inspect,
-// pull, create, start). It does not cover waiting for dependencies, readiness or
-// exit: a service can need a later one to start before it becomes healthy, so
-// holding a slot across those waits could deadlock.
-const maxConcurrentStarts = 4
-
-// Run starts all services according to the provided action map. Services with
-// no dependency between them start concurrently, up to maxConcurrentStarts;
-// each goroutine waits for its dependencies to be ready before acting.
-//
-// If any service fails to become ready within timeout, the entire deployment
-// is aborted. The containers created during this run stay as they are, except
-// with Rollback, which removes them and puts the previous ones back.
-func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName string, timeout time.Duration, actions map[string]Action, prog Progress, mkSink MakePullSink) error {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	for _, n := range g.nodes {
-		if n.waitCompletion {
-			if _, ok := engine.(exitWaiter); !ok {
-				return fmt.Errorf("engine cannot observe dependency completion")
-			}
-		}
-	}
-	if !g.preflighted {
-		if err := g.Preflight(ctx, engine, stackName, timeout, actions, mkSink); err != nil {
-			return err
-		}
-	}
-	if err := engine.EnsureNetwork(ctx, stackName); err != nil {
-		return fmt.Errorf("creating stack network: %w", err)
-	}
-
-	var mu sync.Mutex
-	var started []string    // immutable container IDs created during this run (for rollback)
-	var created []string    // the services they are of
-	var previous []replaced // with rollback: the containers being replaced, in that order
-	var failures []error
-	slots := make(chan struct{}, maxConcurrentStarts)
-
-	// A detached consumer is created anew; until then nothing holds its data.
-	for _, n := range g.nodes {
-		n.unmoored = actions[n.name] == ActionCreate && len(n.carried) > 0
-	}
-
-	eg, egCtx := errgroup.WithContext(ctx)
-	recordFailure := func(n *node, run func() error) func() error {
-		return func() error {
-			err := func() (err error) {
-				if g.recoverPanics {
-					defer Recover(&err)
-				}
-				return run()
-			}()
-			if err != nil {
-				mu.Lock()
-				failures = append(failures, err)
-				mu.Unlock()
-				if errors.Is(err, orchestrator.ErrConditionFailed) && (n.softTarget || errors.Is(err, errBlockedBySoftFailure)) {
-					close(n.failed)
-					return nil // reported below, but do not cancel successful independent work
-				}
-			}
-			return err
-		}
-	}
-
-	for _, n := range g.nodes {
-		n := n
-		eg.Go(recordFailure(n, func() error {
-			for _, dep := range n.missingOptional {
-				logger.Warn("optional dependency absent", "service", n.name, "dependency", dep)
-			}
-			// Wait for all dependencies to be UP.
-			for _, dep := range n.deps {
-				gate := dep.done
-				switch n.svc.Conditions[dep.name] {
-				case config.Started:
-					gate = dep.launched
-				case config.Healthy:
-					gate = dep.healthy
-				case config.Completed:
-					gate = dep.completed
-				}
-				select {
-				case <-dep.failed:
-					// A started edge remains satisfied even when the service later fails its health/exit gate.
-					select {
-					case <-gate:
-						break
-					default:
-						if !n.svc.Policies[dep.name].Optional {
-							return fmt.Errorf("%w: %w: %s blocked by %s", orchestrator.ErrConditionFailed, errBlockedBySoftFailure, n.name, dep.name)
-						}
-						logger.Warn("optional dependency condition failed", "service", n.name, "dependency", dep.name)
-					}
-				case <-gate:
-					logger.Debug("dependency ready", "service", n.name, "dep", dep.name)
-				case <-egCtx.Done():
-					return fmt.Errorf("service %q: waiting for dependency %q: %w", n.name, dep.name, egCtx.Err())
-				}
-			}
-
-			containerName := n.svc.EffectiveContainerName(stackName, n.name)
-			var noted *replaced
-			if g.rollback && actions[n.name] == ActionRecreate && g.observeFirst[n.name] {
-				live, err := engine.InspectConfig(egCtx, containerName)
-				if err != nil {
-					return fmt.Errorf("service %q: inspect before reconciliation: %w", n.name, err)
-				}
-				if err := orchestrator.CheckOwnership(containerName, stackName, n.name, live); err != nil {
-					return err
-				}
-				old, err := observeReplaced(egCtx, engine, n.name, containerName, live.ID)
-				if err != nil {
-					return err
-				}
-				noted = &old
-				mu.Lock()
-				previous = append(previous, old)
-				mu.Unlock()
-			}
-
-			if g.before != nil {
-				if err := g.before(egCtx, n.name, actions[n.name]); err != nil {
-					// What may still be written to is not put back.
-					if noted != nil && errors.Is(err, orchestrator.ErrStillWriting) {
-						mu.Lock()
-						previous = slices.DeleteFunc(previous, func(r replaced) bool { return r.service == n.name })
-						mu.Unlock()
-					}
-					return err
-				}
-			}
-
-			// Taken only now, so a waiting service never holds a slot. A failed
-			// action deliberately keeps it: the error cancels the run, and freeing
-			// the slot first would let a queued service start mutating.
-			select {
-			case slots <- struct{}{}:
-			case <-egCtx.Done():
-			}
-			if err := egCtx.Err(); err != nil {
-				return fmt.Errorf("service %q: waiting to start: %w", n.name, err)
-			}
-
-			emit := func(status string) {
-				if prog != nil {
-					prog(n.name, status)
-				}
-			}
-
-			// Recheck before acting and bind mutations to the inspected ID, so a
-			// replacement container cannot be targeted by reusing the same name.
-			containerID := containerName
-			if action := actions[n.name]; action == ActionNoop || action == ActionStart || action == ActionRestart || action == ActionRecreate {
-				live, err := engine.InspectConfig(egCtx, containerName)
-				if err != nil {
-					return fmt.Errorf("service %q: inspect before reconciliation: %w", n.name, err)
-				}
-				if err := orchestrator.CheckOwnership(containerName, stackName, n.name, live); err != nil {
-					return err
-				}
-				if live.ID == "" {
-					return fmt.Errorf("service %q: inspect returned an empty container ID", n.name)
-				}
-				containerID = live.ID
-				if bound := g.namespaceOwners[n.name]; bound != "" && bound != containerID {
-					return fmt.Errorf("network owner %q changed during replacement; retained", n.name)
-				}
-			}
-
-			desired := n.svc
-			if owner := n.svc.NetworkOwner; owner != "" {
-				parent := g.index[owner]
-				ownerID, err := orchestrator.OwnedID(egCtx, engine, parent.svc.EffectiveContainerName(stackName, owner), stackName, owner)
-				if err != nil {
-					return err
-				}
-				if ownerID == "" || parent.launchedID != ownerID {
-					return fmt.Errorf("network owner %s changed before consumer %s", owner, n.name)
-				}
-				if actions[n.name] != ActionCreate && actions[n.name] != ActionRecreate {
-					live, err := engine.InspectConfig(egCtx, containerID)
-					if err != nil {
-						return err
-					}
-					if live.NetworkMode != "container:"+ownerID {
-						return fmt.Errorf("service %q: stale network owner; reconcile with up", n.name)
-					}
-				}
-				if a := actions[n.name]; a == ActionCreate || a == ActionRecreate {
-					if err := waitOwner(egCtx, engine, ownerID, owner, parent.svc.Restart); err != nil {
-						return fmt.Errorf("service %q: %w", n.name, err)
-					}
-				}
-				cp := *n.svc
-				cp.NamespaceID = ownerID
-				desired = &cp
-			}
-			if len(n.carried) > 0 {
-				cp := *desired
-				cp.CarriedVolumes = n.carried
-				cp.CarriedHeld = g.rollback && actions[n.name] == ActionRecreate
-				desired = &cp
-			}
-
-			switch actions[n.name] {
-			case ActionNoop:
-				// Never replay a matching one-shot service just to observe its exit.
-				if n.waitCompletion {
-					st, err := engine.ServiceStatus(egCtx, containerID)
-					if err != nil || st == nil || st.State == "" {
-						return fmt.Errorf("unknown state for completion dependency %q", n.name)
-					}
-					failed := false
-					if st.State == "exited" || st.State == "stopped" {
-						job, err := engine.(exitWaiter).InspectJob(egCtx, containerID)
-						if err != nil || !job.Exited {
-							return fmt.Errorf("unknown state for completion dependency %q", n.name)
-						}
-						// One that failed is run again: its failure is all an
-						// earlier up left.
-						failed = job.ExitCode != 0
-					}
-					if !failed && (st.State == "exited" || st.State == "stopped") {
-						if n.waitReady {
-							return fmt.Errorf("dependency %q already exited before readiness", n.name)
-						}
-						n.launchedID = containerID
-						close(n.launched)
-						<-slots
-						return waitSuccessfulExit(egCtx, engine, containerID, n)
-					}
-				}
-				emit("unchanged")
-				if err := engine.StartExisting(egCtx, containerID); err != nil {
-					return &orchestrator.ResourceError{Operation: "start service " + n.name, Resource: containerName, ID: containerID, Err: err}
-				}
-
-			case ActionRestart:
-				emit("restarting")
-				if err := engine.StopService(egCtx, containerID); err != nil {
-					return fmt.Errorf("stop for restart %s: %w", n.name, err)
-				}
-				fallthrough
-			case ActionStart:
-				emit("starting")
-				if err := engine.StartExisting(egCtx, containerID); err != nil {
-					return &orchestrator.ResourceError{Operation: "start service " + n.name, Resource: containerName, ID: containerID, Err: err}
-				}
-
-			case ActionRecreate:
-				if g.rollback {
-					var old replaced
-					if noted != nil {
-						old = *noted
-					} else {
-						var err error
-						if old, err = observeReplaced(egCtx, engine, n.name, containerName, containerID); err != nil {
-							return err
-						}
-						// Before the stop: from here on, a failure puts it back.
-						mu.Lock()
-						previous = append(previous, old)
-						mu.Unlock()
-					}
-					emit("stopping")
-					if err := engine.StopService(egCtx, containerID); err != nil {
-						return &orchestrator.ResourceError{Operation: "stop before recreate", Resource: containerName, ID: containerID, Err: err}
-					}
-					if err := old.setAside(egCtx, engine); err != nil {
-						return fmt.Errorf("service %q: set the previous container aside: %w", n.name, err)
-					}
-					emit("recreating")
-					id, err := engine.StartService(egCtx, n.name, desired, stackName)
-					if err != nil {
-						return fmt.Errorf("service %q: %w", n.name, err)
-					}
-					mu.Lock()
-					started = append(started, id)
-					mu.Unlock()
-					containerID = id
-					break
-				}
-				emit("stopping")
-				if err := engine.StopService(egCtx, containerID); err != nil {
-					return &orchestrator.ResourceError{Operation: "stop before recreate", Resource: containerName, ID: containerID, Err: err}
-				}
-				if err := engine.RemoveService(egCtx, containerID); err != nil {
-					return fmt.Errorf("service %q: remove before recreate: %w", n.name, err)
-				}
-				n.unmoored = len(n.carried) > 0
-				emit("recreating")
-				id, err := engine.StartService(egCtx, n.name, desired, stackName)
-				if err != nil {
-					var kept *orchestrator.KeptError
-					n.unmoored = n.unmoored && !errors.As(err, &kept)
-					return fmt.Errorf("service %q: %w", n.name, err)
-				}
-				n.unmoored = false
-				mu.Lock()
-				created = append(created, n.name)
-				mu.Unlock()
-				containerID = id
-
-			default: // ActionCreate
-				emit("creating")
-				id, err := engine.StartService(egCtx, n.name, desired, stackName)
-				if err != nil {
-					var kept *orchestrator.KeptError
-					n.unmoored = n.unmoored && !errors.As(err, &kept)
-					return fmt.Errorf("service %q: %w", n.name, err)
-				}
-				n.unmoored = false
-				mu.Lock()
-				started, created = append(started, id), append(created, n.name)
-				mu.Unlock()
-				containerID = id
-			}
-
-			if a := actions[n.name]; g.after != nil && (a == ActionCreate || a == ActionRecreate) {
-				if err := g.after(egCtx, n.name); err != nil {
-					return err
-				}
-			}
-
-			n.launchedID = containerID
-			close(n.launched)
-			<-slots
-			if n.waitCompletion && !n.waitReady {
-				return waitSuccessfulExit(egCtx, engine, containerID, n)
-			}
-			// Poll until the container is ready. An image HEALTHCHECK gates only
-			// "healthy" edges; "ready" edges ignore it.
-			if err := waitReady(egCtx, engine, containerID, n.svc.HasHealthCheck(), n.name, emit); err != nil {
-				return err
-			}
-			close(n.done)
-			if n.imageHealth {
-				if err := waitReady(egCtx, engine, containerID, true, n.name, emit); err != nil {
-					return err
-				}
-			}
-			close(n.healthy)
-			emit("ready")
-			if n.waitCompletion {
-				return waitSuccessfulExit(egCtx, engine, containerID, n)
-			}
-			return nil
-		}))
-	}
-
-	err := eg.Wait()
-	// All workers can finish successfully while cancellation arrives after the
-	// final readiness check. Do not turn that cancellation into success.
-	if err == nil && ctx.Err() != nil {
-		err = fmt.Errorf("deployment canceled after readiness: %w", ctx.Err())
-		failures = append(failures, err)
-	}
-	if g.rollback && err == nil {
-		// A service that failed softly fails the update as a whole.
-		err = errors.Join(failures...)
-	}
-	for _, n := range g.nodes {
-		if err != nil && n.unmoored {
-			failures = append(failures, fmt.Errorf("service %q: %s is not attached to any container", n.name, orchestrator.DescribeVolumes(n.carried)))
-		}
-	}
-	if err != nil && !g.rollback {
-		// The old containers are gone, so the new ones are all the stack has.
-		if len(created) > 0 {
-			slices.Sort(created)
-			failures = append(failures, fmt.Errorf("the new containers were left in place: %s", strings.Join(created, ", ")))
-			for _, n := range g.nodes {
-				if len(n.carried) > 0 && slices.Contains(created, n.name) {
-					failures = append(failures, fmt.Errorf("service %q: %s", n.name, orchestrator.KeptMessage))
-				}
-			}
-		}
-		return errors.Join(failures...)
-	}
-	if err != nil {
-		logger.Warn("deployment failed, tearing down started services", "err", err)
-		teardownCtx, teardownCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
-		defer teardownCancel()
-		// Creation order is prerequisite-first; remove dependents first.
-		slices.Reverse(started)
-		if err := teardown(teardownCtx, engine, started, nil); err != nil {
-			failures = append(failures, &TeardownError{err})
-		}
-		return settle(ctx, engine, stackName, previous, errors.Join(failures...), g.undo)
-	}
-	if g.rollback {
-		return settle(ctx, engine, stackName, previous, nil, nil)
-	}
-	if err := errors.Join(failures...); err != nil {
-		return fmt.Errorf("partial deployment (successful services retained): %w", err)
-	}
-	return nil
-}
 
 // waitReady polls until the container is running, or healthy when hasHealthCheck.
 func waitReady(ctx context.Context, engine orchestrator.Engine, containerID string, hasHealthCheck bool, name string, emit func(string)) error {

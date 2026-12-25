@@ -112,7 +112,7 @@ func (h *Host) SecretRequirements(ctx context.Context, stack string, recipe Reci
 // a variable is not shown.
 func otherName(recipe, stack string, variables map[string]string) string {
 	return detail(fmt.Sprintf("the recipe's config.name is %q but the stack is named %q; with secrets the two must be the same", recipe, stack),
-		knownValues(variables, nil, stack))
+		config.KnownValues(variables, nil, stack))
 }
 
 // secretGrants are the files a configuration's services need, sorted by name.

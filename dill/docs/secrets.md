@@ -44,7 +44,7 @@ Every use requires: a regular file of 1 to 65536 bytes; no symlink anywhere on t
 
 ## Deploying
 
-`up`, `plan`, `diff`, `start`, `restart` and `job` check every granted file first and fail as a whole:
+`up`, `plan`, `diff`, `cutover`, `start`, `restart` and `job` check every granted file first and fail as a whole:
 
 ```
 SECRET_FILE_UNAVAILABLE: Secret files unavailable: db-password (missing), api-key (owner_mismatch).
@@ -55,6 +55,6 @@ A changed file recreates the services that grant it; `plan` shows `secret_files`
 ## Limits
 
 - The engine must be **rootful** without user-namespace remapping, else `SECRET_FILES_UNSUPPORTED`.
-- `diagnostics`, `lock` and `cutover` refuse recipes that declare secrets. `catalog` accepts them and lists no secret.
+- `catalog` lists no secret.
 - Stacks whose containers carry `dill.secret-enabled` or `dill.broker-*` labels are refused.
 - Containers with secret files carry the label `dill.secret-files=1`.

@@ -28,31 +28,64 @@ func (p infisicalProvider) acquire(ctx context.Context, s Selector) (Value, erro
 		}
 		folder = ref.Folder
 	}
-	clientID, err := readCredential(ctx, p.cfg.ClientIDFile)
+	kept, _ := ctx.Value(signInsKey{}).(signIns)
+	if token := kept[p.cfg]; token != "" {
+		// A token can end, or allow only so many reads: then sign in again.
+		if v, err := p.read(ctx, folder, ref, token); err != ErrDenied {
+			return v, err
+		}
+	}
+	token, err := p.signIn(ctx)
 	if err != nil {
 		return Value{}, err
 	}
+	if kept != nil {
+		kept[p.cfg] = token
+	}
+	return p.read(ctx, folder, ref, token)
+}
+
+type signInsKey struct{}
+
+// signIns are the access tokens of the connections already signed in to.
+type signIns map[InfisicalConfig]string
+
+// OneSignIn makes acquisitions with the returned context sign in to each
+// Infisical connection once, not for every secret. The tokens go with the
+// context. It is for one goroutine at a time.
+func OneSignIn(ctx context.Context) context.Context {
+	return context.WithValue(ctx, signInsKey{}, signIns{})
+}
+
+func (p infisicalProvider) signIn(ctx context.Context) (string, error) {
+	clientID, err := readCredential(ctx, p.cfg.ClientIDFile)
+	if err != nil {
+		return "", err
+	}
 	clientSecret, err := readCredential(ctx, p.cfg.ClientSecretFile)
 	if err != nil {
-		return Value{}, err
+		return "", err
 	}
 	payload, err := json.Marshal(struct {
 		ClientID     string `json:"clientId"`
 		ClientSecret string `json:"clientSecret"`
 	}{clientID, clientSecret})
 	if err != nil {
-		return Value{}, ErrUnavailable
+		return "", ErrUnavailable
 	}
 	var login struct {
 		AccessToken string `json:"accessToken"`
 	}
 	if err := requestJSON(ctx, p.client, http.MethodPost, p.origin, "/api/v1/auth/universal-auth/login", nil, "", "", payload, &login); err != nil {
-		return Value{}, err
+		return "", err
 	}
 	if !validCredential(login.AccessToken) {
-		return Value{}, ErrInvalidResponse
+		return "", ErrInvalidResponse
 	}
+	return login.AccessToken, nil
+}
 
+func (p infisicalProvider) read(ctx context.Context, folder string, ref *InfisicalSelector, token string) (Value, error) {
 	query := url.Values{
 		"projectId":              {p.cfg.ProjectID},
 		"environment":            {p.cfg.Environment},
@@ -72,7 +105,7 @@ func (p infisicalProvider) acquire(ctx context.Context, s Selector) (Value, erro
 			Hidden  bool    `json:"secretValueHidden"`
 		} `json:"secret"`
 	}
-	if err := requestJSON(ctx, p.client, http.MethodGet, p.origin, "/api/v4/secrets/"+ref.Key, query, "Authorization", "Bearer "+login.AccessToken, nil, &response); err != nil {
+	if err := requestJSON(ctx, p.client, http.MethodGet, p.origin, "/api/v4/secrets/"+ref.Key, query, "Authorization", "Bearer "+token, nil, &response); err != nil {
 		return Value{}, err
 	}
 	if response.Secret == nil || response.Secret.Key != ref.Key || response.Secret.Version == 0 || response.Secret.Value == nil || response.Secret.Hidden {

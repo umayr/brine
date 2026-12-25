@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,7 +85,7 @@ func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
 	}
 	// The page says it is reading, and shows no host counts of its own.
 	page := rig.get("/").Body.String()
-	if !strings.Contains(page, `hx-get="/web/dashboard" hx-trigger="load, every 5s`) || !strings.Contains(page, "Reading your stacks") || strings.Contains(page, "hosts answer") {
+	if !strings.Contains(page, `hx-get="/web/dashboard" hx-trigger="load, refresh-stacks`) || !strings.Contains(page, "Reading your stacks") || strings.Contains(page, "hosts answer") {
 		t.Errorf("dashboard: %s", page)
 	}
 	part := rig.get("/web/dashboard").Body.String()
@@ -178,6 +179,37 @@ func TestPaletteHasHostEntriesForTheOwnerOnly(t *testing.T) {
 	}
 }
 
+// The palette says of a paired host's stacks what Brine read last, and asks no
+// host itself.
+func TestPaletteKnowsPairedHosts(t *testing.T) {
+	rig := newGroupsRig(t)
+	eng := hosttest.NewEngine("e", engine.ContainerInfo{ID: "c1", Name: "shop-web", Stack: "shop", State: "running"})
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+	rig.handler.store = inventoryStore{stacks: []*store.Stack{{Name: "shop", Host: id}, {Name: "here"}}}
+	read := func() (state string, out paletteResponse) {
+		out = decodePalette(t, rig.get("/web/palette"))
+		for _, s := range out.Stacks {
+			if s.Name == "shop" {
+				state = s.State
+			}
+		}
+		return state, out
+	}
+	if state, out := read(); state != "unavailable" || !slices.Contains(out.Unavailable, "containers on alpha") {
+		t.Errorf("before a read: %q, unavailable %v", state, out.Unavailable)
+	}
+	rig.get("/web/attention/hosts")
+	before := eng.Lists()
+	state, out := read()
+	want := paletteContainer{Name: "shop-web", Stack: "shop", Host: "alpha", Href: "/hosts/" + id + "/containers/c1"}
+	if state != "running" || !slices.Contains(out.Containers, want) {
+		t.Errorf("after a read: %q, containers %+v", state, out.Containers)
+	}
+	if eng.Lists() != before {
+		t.Error("the palette asked the host")
+	}
+}
+
 func TestFleetReadsAHostOncePerRefresh(t *testing.T) {
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("x"))
@@ -195,8 +227,21 @@ func TestFleetReadsAHostOncePerRefresh(t *testing.T) {
 // read: the host is named as not read, never fine.
 func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 	rig := newGroupsRig(t)
-	eng := hosttest.NewEngine("e", running("ok"), unhealthy("sick"))
+	ours := unhealthy("shop-db")
+	ours.Stack = "shop"
+	eng := hosttest.NewEngine("e", running("ok"), unhealthy("sick"), ours)
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+	stacks, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rig.handler.store = stacks
+	if _, err := stacks.Create("shop", "x = 1\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := stacks.SetHost("shop", id); err != nil {
+		t.Fatal(err)
+	}
 
 	before := eng.Calls()
 	page := rig.get("/attention").Body.String()
@@ -208,7 +253,7 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 	}
 
 	part := rig.get("/web/attention/hosts").Body.String()
-	for _, want := range []string{"sick", "is unhealthy", "<i>on alpha</i>", `href="/hosts/` + id + `/containers/`, `id="attention-count" hx-swap-oob="true">1<`} {
+	for _, want := range []string{"sick", "is unhealthy", "<i>on alpha</i>", `href="/hosts/` + id + `/containers/`, "db is unhealthy", "Other containers", `id="attention-count" hx-swap-oob="true">1<`} {
 		if !strings.Contains(part, want) {
 			t.Errorf("read: missing %q in %s", want, part)
 		}
@@ -222,7 +267,7 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 
 	read := eng.Calls()
 	if pill := rig.get("/web/attention/count").Body.String(); !strings.Contains(pill, `data-count="1"`) {
-		t.Errorf("the pill does not count the problem read: %s", pill)
+		t.Errorf("the pill does not count the stack's problem alone: %s", pill)
 	}
 	if page := rig.get("/attention").Body.String(); !strings.Contains(page, "sick") || strings.Contains(page, `hx-get="/web/attention/hosts`) {
 		t.Errorf("a fresh read is read again on open: %s", page)

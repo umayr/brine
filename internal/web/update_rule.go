@@ -270,7 +270,7 @@ func (h *Handler) AutomateRuleUpdate(ctx context.Context, name, actor string, ru
 			return none, hostdeploy.ErrNothingToUpdate
 		}
 	}
-	edit := recipeEdit{h: h, stack: st, actor: actor, change: change}
+	edit := recipeEdit{h: h, stack: st, change: change}
 	defer edit.release()
 	send := before
 	if change.Step != webhooks.StepSame {
@@ -303,7 +303,7 @@ func (h *Handler) AutomateRuleUpdate(ctx context.Context, name, actor string, ru
 	}, send)
 	if edit.written && !out.Sent {
 		edit.release()
-		h.PutBackUpdate(ctx, name, actor, change)
+		h.PutBackUpdate(ctx, name, change)
 	}
 	return out, err
 }
@@ -385,7 +385,6 @@ func plansOnly(plan *agentapi.DeployPlan, service string) bool {
 type recipeEdit struct {
 	h       *Handler
 	stack   *store.Stack
-	actor   string
 	change  webhooks.UpdateChange
 	planned *hostdeploy.Record
 
@@ -466,34 +465,15 @@ func (e *recipeEdit) release() {
 	}
 }
 
-func (e *recipeEdit) write() (string, error) {
+func (e *recipeEdit) write() error {
 	defer e.release()
 	e.written = true
-	return e.h.saveRecipe(e.stack.Name, e.file, e.new, e.actor)
-}
-
-// saveRecipe writes one file of a stack for actor, and keeps the source as a
-// saved change of version does. It returns the revision that holds it, if any.
-// The caller holds the stack.
-func (h *Handler) saveRecipe(name, file, content, actor string) (string, error) {
-	if err := h.editorWriteFile(name, file, content); err != nil {
-		return "", err
-	}
-	st, err := h.store.Get(name)
-	if err != nil {
-		return "", err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if status := h.checkpointSaved(ctx, st, actor); status != "" {
-		log.Printf("update rule of %s: %s", name, checkpointWarning(status))
-	}
-	return h.RetainedRevisionOf(ctx, st), nil
+	return e.h.editorWriteFile(e.stack.Name, e.file, e.new)
 }
 
 // PutBackUpdate writes the image that a rule's change replaced into the recipe
 // again. A recipe that no longer holds the change is left as it is.
-func (h *Handler) PutBackUpdate(ctx context.Context, name, actor string, change webhooks.UpdateChange) {
+func (h *Handler) PutBackUpdate(ctx context.Context, name string, change webhooks.UpdateChange) {
 	if change.To == "" {
 		return
 	}
@@ -518,8 +498,7 @@ func (h *Handler) PutBackUpdate(ctx context.Context, name, actor string, change 
 			return errors.New("the recipe was changed since")
 		}
 		file := places[0].File
-		_, err = h.saveRecipe(name, file, strings.Replace(files[file], `"`+change.To+`"`, `"`+change.From+`"`, 1), actor)
-		return err
+		return h.editorWriteFile(name, file, strings.Replace(files[file], `"`+change.To+`"`, `"`+change.From+`"`, 1))
 	}()
 	// The stack then holds a change that is not deployed, which its rule stops at.
 	if err != nil {
@@ -529,8 +508,8 @@ func (h *Handler) PutBackUpdate(ctx context.Context, name, actor string, change 
 
 // SettleRuleUpdate puts the recipe back when a rule's deploy left the containers
 // as they were.
-func (h *Handler) SettleRuleUpdate(ctx context.Context, actor string, rec *hostdeploy.Record, change webhooks.UpdateChange) {
+func (h *Handler) SettleRuleUpdate(ctx context.Context, rec *hostdeploy.Record, change webhooks.UpdateChange) {
 	if rec != nil && rec.LeftNoChange() {
-		h.PutBackUpdate(ctx, rec.Stack, actor, change)
+		h.PutBackUpdate(ctx, rec.Stack, change)
 	}
 }

@@ -14,12 +14,14 @@ Filter by actor, action, object, host, stack or revision.
 `remote` and `op`.
 
 - `revision` is the Git commit, or `sha256:` of the uploaded archive.
-- `options` holds only fixed words, such as `emergency`, `force`, `kept` and
-  `delete data`;
+- `options` holds only fixed words, such as `emergency`, `force`, `kept`,
+  `private-network` (an [alert destination](alerts.md)) and `delete data`;
   `volumes` names what a data-deleting teardown was sent to delete (not whether
   it did; see History).
 - `remote` is the direct peer, or behind a
   [trusted proxy](security.md#sign-in) the address it gives.
+- A deploy is `stack.deploy`. Up to 0.39 one from the browser was
+  `stack.host_deploy`; a search for either name finds both.
 - Removing [unused images](containers.md#disk-usage) is `image.remove_unused`;
   `object` is how many were removed and their size. The names are on the disk
   usage view (and in `<data-dir>/host-deploys/.image-removals/`, the last 50).

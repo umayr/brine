@@ -618,6 +618,52 @@ func TestCopyThatDiffersWaitsForAPerson(t *testing.T) {
 	w.honest(v)
 }
 
+// A step that fails while the disk is full is tried again slowly, not in a loop.
+func TestAFailureThatCannotBeSavedIsNotRepeatedAtOnce(t *testing.T) {
+	w := newWorld(t)
+	tries := 0
+	w.fault = func(_ int, event string) error {
+		if event != "before "+newHost+" MarkMove" {
+			return nil
+		}
+		w.mu.Lock()
+		tries++
+		w.mu.Unlock()
+		w.svc.mu.Lock()
+		w.svc.dir = os.DevNull
+		w.svc.mu.Unlock()
+		return status.Error(codes.InvalidArgument, "refused")
+	}
+	w.begin()
+	saved := func() bool { v := w.now(); return v.Trouble == "Brine cannot save the record of the move" }
+	for end := time.Now().Add(patience); !saved() && time.Now().Before(end); time.Sleep(time.Millisecond) {
+	}
+	if !saved() {
+		t.Fatalf("the page does not say why the move stands still: %+v", w.now())
+	}
+	time.Sleep(300 * time.Millisecond)
+	w.mu.Lock()
+	n := tries
+	w.mu.Unlock()
+	if n > 12 { // 1, 2, 4 ... 128 ms between them
+		t.Errorf("tried %d times in 0.3 s", n)
+	}
+	w.svc.mu.Lock()
+	w.svc.dir = w.dir
+	w.svc.mu.Unlock()
+	w.mu.Lock()
+	w.fault = func(_ int, event string) error {
+		if event == "before "+newHost+" MarkMove" {
+			return status.Error(codes.InvalidArgument, "refused")
+		}
+		return nil
+	}
+	w.mu.Unlock()
+	if v := w.rest(); v.Why == nil {
+		t.Fatalf("%+v", v)
+	}
+}
+
 func TestCopyThatIsAlwaysCutShortWaits(t *testing.T) {
 	w := newWorld(t)
 	w.fault = func(_ int, event string) error {

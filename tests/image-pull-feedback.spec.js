@@ -101,7 +101,8 @@ test('a timed-out pull releases the dialog without resubmitting', async ({ page 
     await page.getByRole('button', { name: 'Pull image', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Pull image' });
     const form = dialog.locator('form[hx-post]');
-    await expect(form).toHaveAttribute('hx-request', '{"timeout":60000}');
+    // Brine ends a pull that takes too long, not the page.
+    await expect(form).not.toHaveAttribute('hx-request');
     await form.evaluate(el => el.setAttribute('hx-request', '{"timeout":500}'));
     const ref = dialog.getByRole('textbox', { name: 'Image reference' });
     const submit = dialog.getByRole('button', { name: 'Pull', exact: true });

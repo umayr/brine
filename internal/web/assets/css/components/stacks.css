@@ -23,7 +23,7 @@
 /* The table: no boxes, one hairline under the heads. */
 .ui-tv { width: 100%; border-collapse: collapse; }
 .ui-tv th { padding: 0 var(--space-6) var(--space-2) 0; border-bottom: var(--border-width) solid var(--line-default); text-align: left; font-weight: var(--font-weight-normal); white-space: nowrap; }
-.ui-tv th button { display: inline-flex; align-items: center; gap: var(--space-1); padding: 0; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: var(--font-size-sm); cursor: pointer; }
+.ui-tv th button { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 1.5rem; padding: 0; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: var(--font-size-sm); cursor: pointer; }
 .ui-tv th button:hover, .ui-tv th:not([aria-sort="none"]) button { color: var(--text-default); }
 .ui-tv th button::after { content: ""; width: 0; height: 0; border: 3.5px solid transparent; }
 .ui-tv th[aria-sort="ascending"] button::after { border-bottom-color: currentColor; margin-top: -3px; }

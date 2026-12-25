@@ -12,22 +12,21 @@ import (
 
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/snapshothistory"
 )
 
+// StateAdvice is what to do about a file of Brine's state that cannot be used.
+const StateAdvice = "After going back to an older Brine, start the newer one again, or put back the copy of the data folder made before the upgrade. Otherwise restore the file from a backup. See https://github.com/umayr/brine/blob/main/docs/upgrading.md"
+
 type Config struct {
-	Port                string
-	Bind                string // literal listen address
-	DataDir             string
-	Engine              string // "docker" | "podman"
-	EngineSocket        string // Docker-compatible engine host/socket, e.g. unix:///var/run/docker.sock
-	SecretProviders     string // optional private operator policy of secret provider connections
-	SecretsDir          string // where Dill reads secret files on this host
-	SourceHistoryDir    string // existing separately initialized private source-revision archive
-	SourceHistoryKey    string // pre-existing 32-byte key in a separate private directory
-	SourceHistoryLimits snapshothistory.SourceArchiveLimits
-	Dev                 bool // hot-reload templates in dev mode
-	Console             bool // consoles for this machine's containers
+	Port            string
+	Bind            string // literal listen address
+	DataDir         string
+	Engine          string // "docker" | "podman"
+	EngineSocket    string // Docker-compatible engine host/socket, e.g. unix:///var/run/docker.sock
+	SecretProviders string // optional private operator policy of secret provider connections
+	SecretsDir      string // where Dill reads secret files on this host
+	Dev             bool   // hot-reload templates in dev mode
+	Console         bool   // consoles for this machine's containers
 
 	// AgentImage is the image that paired hosts run their agent from; empty means
 	// the published image of this version.
@@ -98,6 +97,9 @@ func Default() *Config {
 // because the image becomes part of a command that the owner runs.
 var imageReference = regexp.MustCompile(`^([a-z0-9][A-Za-z0-9._:/@-]*)?$`)
 
+// examplePassword is what packaging/brine.env.example held, which anyone can read.
+const examplePassword = "CHANGE_ME"
+
 // Validate rejects ambiguous binds and prevents unauthenticated non-loopback serving.
 func (c *Config) Validate() error {
 	if !audit.ValidateMax(c.AuditMaxBytes) {
@@ -105,6 +107,9 @@ func (c *Config) Validate() error {
 	}
 	if c.AuditDir != "" && (!filepath.IsAbs(c.AuditDir) || filepath.Clean(c.AuditDir) != c.AuditDir || strings.ContainsAny(c.AuditDir, "\x00\r\n")) {
 		return fmt.Errorf("audit directory must be a clean absolute path")
+	}
+	if c.AuthPassword == examplePassword || c.APIToken == examplePassword {
+		return fmt.Errorf("the password or API token is still %s, from the example file: set your own, or remove the line and Brine makes one", examplePassword)
 	}
 	if c.Metrics && c.NoAuth {
 		return fmt.Errorf("--metrics requires authentication")
@@ -129,22 +134,6 @@ func (c *Config) Validate() error {
 	}
 	if c.SecretProviders != "" && (c.NoAuth || !filepath.IsAbs(c.SecretProviders) || filepath.Clean(c.SecretProviders) != c.SecretProviders) {
 		return fmt.Errorf("secret providers require authentication and an absolute private operator policy")
-	}
-	validAbsPath := func(p string) bool {
-		return filepath.IsAbs(p) && filepath.Clean(p) == p && p != "/" && !strings.ContainsAny(p, "\x00\r\n")
-	}
-	if c.SourceHistoryDir != "" || c.SourceHistoryKey != "" {
-		if !validAbsPath(c.SourceHistoryDir) || !validAbsPath(c.SourceHistoryKey) || c.NoAuth {
-			return fmt.Errorf("source history requires explicit archive and key paths and authentication")
-		}
-	}
-	if l := c.SourceHistoryLimits; l != (snapshothistory.SourceArchiveLimits{}) {
-		if c.SourceHistoryDir == "" {
-			return fmt.Errorf("source history limits require explicit archive and key paths")
-		}
-		if _, err := l.Resolve(); err != nil {
-			return fmt.Errorf("source history limits: objects must be 1–%d and bytes 1–%d (0 uses the default)", snapshothistory.MaxSourceArchiveObjects, snapshothistory.MaxSourceArchiveBytes)
-		}
 	}
 	ip := net.ParseIP(c.Bind)
 	if ip == nil {

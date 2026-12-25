@@ -38,9 +38,9 @@ and the containers' environment shows them. Where the app can read a password
 from a file, use [secrets](secrets.md).
 
 **Convert** stores and deploys nothing. It shows the recipe, ready to edit, with
-secrets written in plain text, the variables to set on the Variables tab and
-other notes. If it cannot convert, it lists each problem with its line and what
-to do ([what is not converted](../dill/docs/move-from-compose.md#not-converted)).
+secrets written in plain text, the variables to set on the Variables tab, what
+it [left out](../dill/docs/move-from-compose.md#left-out) and other notes. If it
+cannot convert, it lists each problem with its line and what to do ([what is not converted](../dill/docs/move-from-compose.md#not-converted)).
 **Create stack** saves the recipe and opens the stack's page, where **Plan** is
 next. So does every other way to make a stack.
 
@@ -174,7 +174,8 @@ remove one.
   **failed, partly done** that some of it was. Every page says it the same way
   and why, as the host put it; the reason code is in the stack's History.
 - A lost page connection does not stop a request. The page reads Dill's record.
-- **Cancel** asks Dill to stop; the request may keep running.
+- **Cancel** asks Dill to stop. A service it has stopped is still replaced or
+  started again; no other is touched. The request may keep running.
 - **Unknown** means Dill cannot tell what happened. The stack is blocked until
   you check the host and choose **I inspected the host** (or, after a snapshot
   command, **The command is no longer running**). The outcome stays unknown, and
@@ -377,7 +378,10 @@ day for each image on a host, or with **Check now**.
 Off for every stack. An owner turns it on for one stack under **Details →
 Updates → By itself**, in a browser session: which steps (**same tag**,
 **patch**, **minor**), which days, and from when until when in a named time zone.
-A major version is never made by itself. It needs `--webhooks-enabled`, and
+A major version is never made by itself. **Edit** lists what each service's tag
+can take, by the number of its parts: `1.4.2` patch and minor, `17.2` minor only,
+and `17` or `latest` only a newer image of the same tag. Below 1.0, a minor step
+may break the app. It needs `--webhooks-enabled`, and
 [background checks](#newer-images) on. A [group](groups.md#update-rule-of-a-group)
 can give its stacks a rule.
 

@@ -49,7 +49,7 @@ func updateBody(w http.ResponseWriter, r *http.Request, v any) bool {
 // updateTarget admits the stack and finds it, as every lifecycle route does.
 func (h *stackHandler) updateTarget(w http.ResponseWriter, r *http.Request) (*store.Stack, func(), bool) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitRun(w, r, name)
 	if !admitted {
 		return nil, nil, false
 	}

@@ -63,7 +63,7 @@ async function main() {
     assert.equal(hasRef(), false);
 
     brine = docker('run', '-d', '-p', '127.0.0.1::8080',
-      '-v', '/var/run/docker.sock:/var/run/docker.sock', 'brine:ci', '--bind', '0.0.0.0',
+      '-v', '/var/run/docker.sock:/var/run/docker.sock', '--tmpfs', '/data:mode=0700', 'brine:ci', '--bind', '0.0.0.0',
       '--auth-user', 'operator', '--auth-password', 'synthetic-browser-only', '--api-token', 'synthetic-api-only');
     const base = `http://${port(brine, 8080)}`;
     await waitStatus(`${base}/api/health`, 200);

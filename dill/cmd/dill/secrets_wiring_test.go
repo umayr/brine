@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -218,5 +219,72 @@ func TestOrdinaryRestartRetainsPrerequisiteOfFailedStop(t *testing.T) {
 	})
 	if got := s.mutations(); !reflect.DeepEqual(got, []string{"stop immutable-demo_app"}) {
 		t.Fatalf("mutations=%v", got)
+	}
+}
+
+// restartSpy fails a start, or cancels as something is stopped.
+type restartSpy struct {
+	*secretSpy
+	startErr map[string]error
+	stopping func()
+}
+
+func (s *restartSpy) StopService(ctx context.Context, id string) error {
+	s.stopping()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.secretSpy.StopService(ctx, id)
+}
+func (s *restartSpy) StartExisting(ctx context.Context, id string) error {
+	if err := errors.Join(ctx.Err(), s.startErr[id]); err != nil {
+		return err
+	}
+	return s.secretSpy.StartExisting(ctx, id)
+}
+
+// Whatever fails or cancels a restart, what it stopped is started again.
+func TestRestartStartsWhatItStopped(t *testing.T) {
+	for name, tc := range map[string]struct {
+		failStart, failStop string
+		cancel              bool
+		want                []string // the starts, in any order
+	}{
+		"a start fails": {failStart: "immutable-demo_a", want: []string{"b", "c"}},
+		"a stop fails":  {failStop: "immutable-demo_b", want: []string{"a", "b", "c"}},
+		"cancelled":     {cancel: true, want: []string{"a"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := &restartSpy{secretSpy: newSecretSpy(), startErr: map[string]error{}, stopping: func() {}}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if tc.cancel {
+				s.stopping = cancel
+			}
+			s.startErr[tc.failStart] = errors.New("port is taken")
+			s.stopErr = map[string]error{tc.failStop: errors.New("stop denied")}
+			cfg := &config.DillConfig{Name: "demo", Engine: "docker", Services: map[string]*config.Service{}}
+			for _, service := range []string{"a", "b", "c"} {
+				cfg.Services[service] = &config.Service{Image: "image"}
+				s.owned("demo_"+service, service)
+				s.statuses["demo_"+service] = &orchestrator.ContainerStatus{State: "running"}
+			}
+			withTestRuntime(t, s, cfg, func() {
+				_, _, err := captureCommand(t, "", func() error { return runRestart(ctx, commandOptions{Timeout: time.Minute}, nil) })
+				if err == nil {
+					t.Fatal("the restart succeeded")
+				}
+			})
+			var starts []string
+			for _, event := range s.events {
+				if service, ok := strings.CutPrefix(event, "start immutable-demo_"); ok {
+					starts = append(starts, service)
+				}
+			}
+			slices.Sort(starts)
+			if !slices.Equal(starts, tc.want) {
+				t.Fatalf("started %v, want %v: %v", starts, tc.want, s.events)
+			}
+		})
 	}
 }

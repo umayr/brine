@@ -32,7 +32,6 @@ import (
 	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/secretfiles"
-	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/updates"
 	"github.com/umayr/brine/internal/web"
@@ -136,7 +135,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 
 	// Web / HTMX routes and shared source-save policy for the API.
 	h := web.New(ag, st, rs, gr, cfg.Engine, cfg.Dev, authn, cfg.DeployTimeout)
-	mount := api.MountObservingSourceSaves(r, ag, st, rs, gr, timeouts, cfg.DeployTimeout, h.BeginSourceSave)
+	mount := api.Mount(r, ag, st, rs, gr, timeouts, cfg.DeployTimeout)
 	mount.UseEngine(cfg.Engine)
 	// Paired hosts give their own permission, so this is set up without --console.
 	if !cfg.Dev {
@@ -200,7 +199,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 // request is recorded whichever branch serves it. Call it again whenever base
 // is replaced.
 func (s *Server) installAudit() {
-	s.router = auth.TrustProxies(s.cfg.TrustedProxies, audit.Middleware(s.audit, s.mux)(s.base))
+	s.router = httpx.PageHeaders(auth.TrustProxies(s.cfg.TrustedProxies, audit.Middleware(s.audit, s.mux)(s.base)))
 }
 
 // hostWatchInterval is how often each paired host's containers are read in the
@@ -216,19 +215,17 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	if s.templatesErr != nil {
 		return fmt.Errorf("parse page templates: %w", s.templatesErr)
 	}
+	// Before anything works in the background: with the port taken, Brine ends
+	// here and cuts nothing off. Connections wait until it serves.
+	listener, err := listen(net.JoinHostPort(s.cfg.Bind, s.cfg.Port))
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
 	if err := s.openSecretSources(); err != nil {
 		return err
 	}
-	if s.cfg.SourceHistoryDir != "" {
-		archive, err := snapshothistory.OpenSourceArchive(s.cfg.SourceHistoryDir, s.cfg.SourceHistoryKey, s.cfg.DataDir, s.cfg.SourceHistoryLimits)
-		if err != nil {
-			return fmt.Errorf("open source history: %w", err)
-		}
-		defer archive.Close()
-		if err = s.web.EnableSourceHistory(archive); err != nil {
-			return err
-		}
-	}
+	s.logUnreadableState()
 	// Recording stops with the server: every stream ends before the file closes.
 	stopHistory := s.startMetricsHistory()
 	defer stopHistory()
@@ -330,19 +327,15 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		go func() { defer close(settled); s.settleRequests(workerCtx, settleRequestsInterval) }()
 		defer func() { stopWorkers(); <-settled }()
 	}
-	addr := net.JoinHostPort(s.cfg.Bind, s.cfg.Port)
+	reads, endReads := context.WithCancel(context.Background())
+	defer endReads()
 	srv := &http.Server{
-		Addr:         addr,
-		Handler:      s.router,
+		Handler:      endingReads(reads, s.router),
 		ReadTimeout:  15 * time.Second,
 		WriteTimeout: 0, // disabled for SSE streams
 		IdleTimeout:  60 * time.Second,
 	}
 
-	listener, err := listen(addr)
-	if err != nil {
-		return err
-	}
 	// The image's health check reads where Brine listens from here, since the
 	// port and address are flags it cannot see.
 	if err := writeHealthAddress(listener.Addr().String()); err != nil {
@@ -372,6 +365,8 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		stopHistory()
 		// Close hijacked sockets before HTTP shutdown.
 		s.web.CloseLocalConsole()
+		// A live page never ends by itself. A page being read gets a second.
+		time.AfterFunc(time.Second, endReads)
 		err := shutdownHTTP(srv, 10*time.Second)
 		s.audit.Flush()
 		return err
@@ -404,6 +399,20 @@ func awaitStopping(workers []stoppingWorker, grace time.Duration) {
 			return
 		}
 	}
+}
+
+// endingReads ends the requests that only read when done ends. The others change
+// something, so they go on until they have answered.
+func endingReads(done context.Context, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			ctx, cancel := context.WithCancel(r.Context())
+			defer cancel()
+			defer context.AfterFunc(done, cancel)()
+			r = r.WithContext(ctx)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func shutdownHTTP(srv *http.Server, grace time.Duration) error {

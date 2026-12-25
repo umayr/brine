@@ -3,6 +3,7 @@ package hosts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -522,6 +523,15 @@ func TestSilentConnectionsAreLimited(t *testing.T) {
 	}
 	if !m.beginHandshake("192.0.2.2") {
 		t.Error("one address blocks another")
+	}
+	for i := range maxAddressHandshakes {
+		m.beginHandshake(fmt.Sprintf("2001:db8::%x", i))
+	}
+	if m.beginHandshake("2001:db8::ffff") {
+		t.Error("no limit for one IPv6 /64")
+	}
+	for i := range maxAddressHandshakes {
+		m.endHandshake(fmt.Sprintf("2001:db8::%x", i), nil)
 	}
 	for range maxAddressHandshakes {
 		m.endHandshake("192.0.2.1", errors.New("silent"))

@@ -17,6 +17,8 @@ func checkReferences(c *collector, services map[string]service) {
 			for _, e := range s.deps {
 				target, ok := services[e.service]
 				switch {
+				case e.link && (!ok || e.service == name):
+					return "links", problem(e.node, "links must name another service of this file")
 				case e.service == name:
 					return "depends_on", problem(e.node, "depends_on names the service itself")
 				case !ok && !e.policy.Optional:

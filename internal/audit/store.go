@@ -653,8 +653,16 @@ type Page struct {
 // ErrUnavailable is returned when the log cannot be trusted.
 var ErrUnavailable = errors.New("audit log unavailable")
 
+// oldDeploy is what a deploy from the browser was called up to 0.39. A search for
+// either name finds both.
+const deploy, oldDeploy = "stack.deploy", "stack.host_deploy"
+
+func searchable(text string) string {
+	return strings.ReplaceAll(strings.ToLower(text), oldDeploy, oldDeploy+" "+deploy)
+}
+
 func (e Entry) matches(filter string) bool {
-	return strings.Contains(strings.ToLower(e.Actor+" "+e.Action+" "+e.Object+" "+e.Host+" "+e.Stack+" "+e.Revision+" "+e.Result+" "+e.Via), filter)
+	return strings.Contains(searchable(e.Actor+" "+e.Action+" "+e.Object+" "+e.Host+" "+e.Stack+" "+e.Revision+" "+e.Result+" "+e.Via), filter)
 }
 
 // Read returns entries newest first, skipping offset and returning at most
@@ -668,11 +676,13 @@ func (s *Store) Read(filter string, offset, limit int) (Page, error) {
 	}
 	defer closeParts(parts)
 	page := Page{Status: st}
-	filter = strings.ToLower(strings.TrimSpace(filter))
+	if filter = strings.ToLower(strings.TrimSpace(filter)); filter == oldDeploy {
+		filter = deploy
+	}
 	var failed error
 	var logs []iter.Seq[Entry]
 	for _, j := range s.journals() {
-		logs = append(logs, newest(of(parts, j), []byte(filter), &failed))
+		logs = append(logs, newest(of(parts, j), filter, &failed))
 	}
 	matched := 0
 	for e := range byTime(logs, func(a, b Entry) bool { return a.Time.After(b.Time) }) {

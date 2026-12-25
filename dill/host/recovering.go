@@ -8,6 +8,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/dag"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
@@ -207,7 +208,7 @@ func (a *applyRun) runRecover(ctx context.Context) (Result, error) {
 	if err := checkRecover(r); err != nil {
 		return a.finish(ctx, err)
 	}
-	a.ev = &evaluated{request: r, stack: a.stack, values: knownValues(nil, nil)}
+	a.ev = &evaluated{request: r, stack: a.stack, values: config.KnownValues(nil, nil)}
 	probe, err := h.connect(ctx)
 	if err != nil {
 		return a.finish(ctx, err)

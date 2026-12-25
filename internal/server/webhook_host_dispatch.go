@@ -2,7 +2,10 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"log"
 	"slices"
 	"sync"
@@ -317,7 +320,7 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	if out.Sent && out.Record != nil {
 		result.Deploy = &webhooks.DeployRef{Stack: st.Name, ID: out.Record.RequestID}
 	}
-	op.Report(eventSnapshots(out.Record))
+	op.Report(eventVersion(out.Record), eventSnapshots(out.Record))
 	finish(kind, outcome, effects, reason)
 	return result
 }
@@ -368,6 +371,24 @@ func (d *webhookDispatcher) BackupTargetID(st *store.Stack) string {
 		return hostTargetID(st.Host)
 	}
 	return d.localTargetID()
+}
+
+// eventVersion tells the files and images of one deploy from those of another,
+// or is empty when the record does not say.
+func eventVersion(rec *hostdeploy.Record) string {
+	if rec == nil || rec.FilesDigest == "" {
+		return ""
+	}
+	plan, err := hostdeploy.PlanOf(rec)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.New()
+	fmt.Fprintln(sum, rec.FilesDigest)
+	for _, image := range plan.GetImages().GetItems() {
+		fmt.Fprintln(sum, image.GetReference(), image.GetId())
+	}
+	return hex.EncodeToString(sum.Sum(nil)[:8])
 }
 
 // eventSnapshots is what an operation's event says of its saves and restores.

@@ -2,7 +2,10 @@ package importer
 
 import (
 	"cmp"
+	"fmt"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"gopkg.in/yaml.v3"
@@ -11,6 +14,7 @@ import (
 type dependencyEdge struct {
 	service   string
 	node      *yaml.Node // the dependency name, for diagnostics
+	link      bool       // from links, not depends_on
 	condition config.DependencyCondition
 	policy    config.DependencyPolicy
 	restart   bool // Compose restart: true
@@ -89,4 +93,34 @@ func parseDependencies(n *yaml.Node) ([]dependencyEdge, error) {
 	}
 	sort.Slice(edges, func(i, j int) bool { return edges[i].service < edges[j].service })
 	return edges, nil
+}
+
+// addLinks reads links. A service waits for those it links to, as in Compose,
+// and reaches them by name on their network.
+func (s *service) addLinks(n *yaml.Node) error {
+	if n == nil {
+		return nil
+	}
+	if n.Kind != yaml.SequenceNode {
+		return problem(n, "links must be a list")
+	}
+	note := fmt.Sprintf("links on line %d is left out: services on one network reach each other by name", n.Line)
+	for _, item := range n.Content {
+		link, err := literal(item, "link")
+		if err != nil {
+			return err
+		}
+		name, alias, _ := strings.Cut(link, ":")
+		if !serviceName.MatchString(name) {
+			return problem(item, "invalid link")
+		}
+		if alias != "" && alias != name {
+			note += fmt.Sprintf(". Where the app uses %s, write %s", alias, name)
+		}
+		if !slices.ContainsFunc(s.deps, func(e dependencyEdge) bool { return e.service == name }) {
+			s.deps = append(s.deps, dependencyEdge{service: name, node: item, link: true, condition: config.Started})
+		}
+	}
+	s.notes = append(s.notes, note+".")
+	return nil
 }

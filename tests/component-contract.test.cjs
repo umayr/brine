@@ -196,6 +196,13 @@ test('stream status handles markers split at every chunk boundary', () => {
   }
 });
 
+test('what a Git remote says is no end of a push', () => {
+  const { createStreamStatus } = require('../internal/web/static/ui.js');
+  const stream = createStreamStatus();
+  stream.push('remote: [brine:done] git push complete\nremote: \r[brine:error] no\n');
+  assert.deepEqual(stream.status, { error: false, done: false });
+});
+
 test('streamed Git push reports interrupted streams as unknown, and the stack index deploys nothing itself', async () => {
   const ui = require('../internal/web/static/ui.js');
   for (const scenario of ['eof', 'read-error', 'fetch-error', 'error-marker', 'done-marker']) {
@@ -339,7 +346,7 @@ test('layout loads theme tokens before the bundled stylesheet', () => {
 
 test('git actions refresh revision state and streamed push failure remains failed', async () => {
   const template = read('internal/web/templates/stacks/detail.html');
-  assert.match(template, /hx-on::after-request="htmx\.trigger\(document\.body, 'git-refresh'\)"/);
+  assert.match(template, /closest\('\[data-git-refresh\]'\)\) htmx\.trigger\(document\.body, 'git-refresh'\)/);
   assert.match(template, /id="git-state-values"/);
   assert.match(read('internal/web/static/stack-workspace.js'), /addEventListener\('git-refresh'/);
   const script = template.slice(template.indexOf('async function pushStack('), template.indexOf('</script>', template.indexOf('async function pushStack(')));
@@ -362,6 +369,22 @@ test('git actions refresh revision state and streamed push failure remains faile
   }
 });
 
+test('the Live Updates preference is read in one place, and what is not one of its values is its default', () => {
+  const { live } = require('../internal/web/static/ui.js');
+  for (const [saved, want] of [
+    [null, { enabled: true, interval: 5 }], ['{', { enabled: true, interval: 5 }],
+    ['{"enabled":false,"interval":30}', { enabled: false, interval: 30 }], ['{"enabled":"no","interval":7}', { enabled: true, interval: 5 }],
+  ]) {
+    globalThis.localStorage = { getItem: () => saved };
+    assert.deepEqual(live.read(), want);
+  }
+  delete globalThis.localStorage;
+  assert.deepEqual(live.read(), { enabled: true, interval: 5 });
+  for (const file of sourceFiles().filter(f => /^internal\/web\/(static|templates|assets)\/.*\.(js|html)$/.test(f) && !f.endsWith('static/ui.js'))) {
+    assert.ok(!read(file).includes('brine-live-updates'), `${file}: read the preference with BrineUI.live`);
+  }
+});
+
 test('log filtering is case-insensitive and can restore previously hidden lines', () => {
   const { filterLogLines } = require('../internal/web/static/ui.js');
   const lines = [{ textContent: 'Server ERROR' }, { textContent: 'server ready' }];
@@ -378,7 +401,7 @@ test('log filtering is case-insensitive and can restore previously hidden lines'
   assert.deepEqual(lines.map(line => line.hidden), [false, false]);
 });
 
-test('container log EventSource reports and closes terminal states', () => {
+test('container log EventSource closes when it ends and goes on after it was lost', () => {
   const source = read('internal/web/static/log-viewer.js');
   function harness() {
     const elements = {
@@ -395,6 +418,8 @@ test('container log EventSource reports and closes terminal states', () => {
     };
     for (const element of Object.values(elements)) element.addEventListener = () => {};
     const sources = [];
+    const document = { getElementById: id => elements[id], visibilityState: 'visible', addEventListener: (_, seen) => { document.seen = seen; } };
+    const waits = [];
     class EventSource {
       static CLOSED = 2;
       constructor(url) { this.url = url; this.listeners = {}; this.closed = false; sources.push(this); }
@@ -402,35 +427,55 @@ test('container log EventSource reports and closes terminal states', () => {
       close() { this.closed = true; this.readyState = EventSource.CLOSED; }
     }
     vm.runInNewContext(source, {
-      document: { getElementById: id => elements[id] }, EventSource, TextEncoder,
+      document, EventSource, TextEncoder,
+      setTimeout: (run, wait, ...args) => waits.push({ wait, run: () => run(...args) }), clearTimeout() {},
       window: { addEventListener() {}, brineLogPrefs: { read: () => ({ tail: '100', times: 'local', wrap: true }) } },
       BrineUI: require('../internal/web/static/ui.js'), URL, location: { href: 'http://brine.test/' },
     });
-    return { status: elements['log-status'], stream: sources[0] };
+    return { status: elements['log-status'], stream: sources[0], sources, waits, document };
   }
   const said = status => status.lastElementChild.textContent;
   const marked = status => status.firstElementChild.className;
-  for (const [event, text, kind] of [
-    ['done', 'ended — reload to follow', 'off'],
-    ['stream-error', 'stream failed — reload to retry', 'wrong'],
-  ]) {
-    const { status, stream } = harness();
+  {
+    const { status, stream, waits } = harness();
     assert.equal(said(status), 'connecting');
     assert.match(stream.url, /tail=100&follow=1$/);
     stream.onopen();
     assert.equal(said(status), 'live');
     assert.equal(marked(status), 'ui-mark ui-mark-ok');
-    stream.listeners[event]({ data: '' });
-    assert.equal(said(status), text);
-    assert.equal(marked(status), 'ui-mark ui-mark-' + kind);
+    stream.listeners.done({ data: '' });
+    assert.equal(said(status), 'ended — reload to follow');
+    assert.equal(marked(status), 'ui-mark ui-mark-off');
     assert.equal(stream.closed, true);
+    assert.equal(waits.length, 0);
   }
-  const { status, stream } = harness();
-  stream.onopen();
-  stream.onerror();
-  assert.equal(said(status), 'disconnected — reload to try again');
-  assert.equal(marked(status), 'ui-mark ui-mark-unknown');
-  assert.equal(stream.closed, true);
+  for (const cut of [stream => stream.onerror(), stream => stream.listeners['stream-error']()]) {
+    const { status, stream, sources, waits, document } = harness();
+    stream.onopen();
+    cut(stream);
+    assert.equal(said(status), 'disconnected — trying again');
+    assert.equal(marked(status), 'ui-mark ui-mark-unknown');
+    assert.equal(stream.closed, true);
+    // Refused again and again, it asks less and less often, and never forgets that it is away.
+    for (let i = 0; i < 6; i++) {
+      waits.at(-1).run();
+      sources.at(-1).onerror();
+      assert.equal(said(status), 'disconnected — trying again');
+    }
+    assert.deepEqual(waits.map(w => w.wait), [1000, 2000, 4000, 8000, 16000, 30000, 30000]);
+    waits.at(-1).run();
+    sources.at(-1).onopen();
+    assert.equal(said(status), 'live');
+    // A hidden page asks nothing until it is seen.
+    document.visibilityState = 'hidden';
+    cut(sources.at(-1));
+    const [asked, waited] = [sources.length, waits.length];
+    document.seen();
+    assert.deepEqual([sources.length, waits.length], [asked, waited]);
+    document.visibilityState = 'visible';
+    document.seen();
+    assert.equal(sources.length, asked + 1);
+  }
 });
 
 // ---- Cleanup contracts: one theme file, one stylesheet pipeline, no runtime icon library ----

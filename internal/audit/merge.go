@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"io"
 	"iter"
+	"strings"
 	"time"
 )
 
@@ -69,14 +70,14 @@ func byTime[T any](sequences []iter.Seq[T], first func(a, b T) bool) iter.Seq[T]
 	}
 }
 
-// newest is the entries of one journal's parts, newest first. lower, when given,
+// newest is the entries of one journal's parts, newest first. filter, when given,
 // is what a line must hold to be decoded at all.
-func newest(parts []part, lower []byte, failed *error) iter.Seq[Entry] {
+func newest(parts []part, filter string, failed *error) iter.Seq[Entry] {
 	return func(yield func(Entry) bool) {
 		for i := len(parts) - 1; i >= 0; i-- {
 			more := true
 			err := reverseLines(parts[i].f, parts[i].info.Size(), func(line []byte) bool {
-				if len(lower) > 0 && !bytes.Contains(bytes.ToLower(line), lower) {
+				if filter != "" && !strings.Contains(searchable(string(line)), filter) {
 					return true
 				}
 				if e, ok := decode(line); ok {

@@ -152,22 +152,27 @@ func (a *applyRun) buildStart() {
 func (a *applyRun) runStartSteps(ctx context.Context, timeout time.Duration) error {
 	r := a.req.Request
 	s := a.starting
+	var stopErr error
 	if r.Action == Restart {
-		if err := a.stopForRestart(ctx); err != nil {
-			return err
+		var stopped []string
+		stopped, stopErr = a.stopForRestart(ctx)
+		if stopErr != nil && len(stopped) == 0 {
+			return stopErr
 		}
+		// Whatever else fails or cancels the restart, these are started again.
+		s.graph.Begun(stopped...)
 	}
 	actions := map[string]dag.Action{}
 	for name := range s.selected {
 		actions[name] = dag.ActionStart
 	}
 	s.graph.RecoverPanics(true)
-	return s.graph.Run(ctx, a.wrap(a.engine), a.stack, timeout, actions, a.progress, discardSinks)
+	return errors.Join(stopErr, s.graph.Run(ctx, a.wrap(a.engine), a.stack, timeout, actions, a.progress, discardSinks))
 }
 
 // stopForRestart stops the requested containers by the IDs reviewed, dependents
-// first. A stop that failed ends the restart: nothing is started.
-func (a *applyRun) stopForRestart(ctx context.Context) error {
+// first, and returns the services it stopped.
+func (a *applyRun) stopForRestart(ctx context.Context) (stopped []string, err error) {
 	s := a.starting
 	var errs []error
 	resources := make([]struct{ name, service, id string }, 0, len(s.names))
@@ -190,11 +195,13 @@ func (a *applyRun) stopForRestart(ctx context.Context) error {
 		if err != nil {
 			s.order.KeepPrerequisites(resource.service)
 			errs = append(errs, err)
+		} else {
+			stopped = append(stopped, resource.service)
 		}
 		if a.halted() || ctx.Err() != nil {
 			errs = append(errs, a.cancelled(ctx))
 			break
 		}
 	}
-	return errors.Join(errs...)
+	return stopped, errors.Join(errs...)
 }

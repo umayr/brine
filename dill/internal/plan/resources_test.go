@@ -102,8 +102,8 @@ func TestDiffConfigsResourceRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(diffs) != 1 || diffs[0].Field != "config_hash" {
-		t.Fatalf("removing a limit must recreate: %+v", diffs)
+	if diffs = Readable(diffs); len(diffs) != 1 || diffs[0] != (FieldDiff{Field: "memLimit", Before: "536870912"}) {
+		t.Fatalf("a removed limit is not named: %+v", diffs)
 	}
 }
 

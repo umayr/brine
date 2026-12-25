@@ -116,7 +116,7 @@ func origin(id string) string { return "../../../repositories/" + id + "/checkou
 // The caller checks that the host is paired. Nothing is deployed, and
 // auto-deploy is off.
 func (s *Service) Add(ctx context.Context, id, folder, name, host string) (*store.Stack, error) {
-	if err := store.ValidateStackName(name); err != nil {
+	if err := store.ValidateNewStackName(name); err != nil {
 		return nil, &FieldError{"name", err.Error()}
 	}
 	unlock, err := s.lock(ctx, name)

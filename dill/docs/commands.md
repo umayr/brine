@@ -110,7 +110,7 @@ dill -f compose.pkl lock              # write dill.lock beside the recipe
 dill -f compose.pkl lock --update web # refresh one service or job
 ```
 
-`lock` pins services and jobs to registry digests; it deploys nothing. Review and commit `dill.lock`. A stale, missing or extra entry is an error, so keep the file with the recipe; without it, tags apply. If a pinned digest is gone from the registry and not local, deployment fails. A lock pins images, not data. It does not work with secrets. A leftover `dill.lock.reservation` means another run is active or died: check, then delete it.
+`lock` pins services and jobs to registry digests; it deploys nothing. Review and commit `dill.lock`. A stale, missing or extra entry is an error, so keep the file with the recipe; without it, tags apply. If a pinned digest is gone from the registry and not local, deployment fails. A lock pins images, not data. A leftover `dill.lock.reservation` means another run is active or died: check, then delete it.
 
 **Private registries.** Dill takes no registry credentials. Pull each locked `repository@sha256:…` with the engine's own CLI and login, on the same socket and account, then run `dill up --pull never`. A missing image fails before anything is removed.
 
@@ -120,7 +120,7 @@ dill -f compose.pkl lock --update web # refresh one service or job
 dill -f compose.pkl diagnostics --output report.tar.gz --include-logs web --since 15m
 ```
 
-Writes a new owner-only file with versions, service states, health and plan counts; no environment values, project files or credentials. Logs are off unless named: at most 8 services, 200 lines and 256 KiB each, `--since` up to 24 h. **Logs can contain secrets; review before sharing.** Recipes with secrets are refused.
+Writes a new owner-only file with versions, service states, health and plan counts; no environment values, project files or credentials. Logs are off unless named: at most 8 services, 200 lines and 256 KiB each, `--since` up to 24 h. **Logs can contain secrets; review before sharing.** If the plan needs a secret file that is missing or unsafe, the report names it and has no plan counts.
 
 ## Host deploy records
 

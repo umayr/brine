@@ -111,6 +111,11 @@ config {
 	if out, err := dill(t, "plan"); err != nil {
 		t.Fatalf("plan is not clean: %v\n%s", err, out)
 	}
+	for _, args := range [][]string{{"cutover"}, {"diagnostics", "--output", filepath.Join(t.TempDir(), "report.tar.gz")}} {
+		if out, err := dill(t, args...); err != nil || strings.Contains(out, secretFileValue) {
+			t.Fatalf("%s: %v\n%s", args[0], err, out)
+		}
+	}
 
 	hash := label("dill.config-hash")
 	store(t, "rotated")

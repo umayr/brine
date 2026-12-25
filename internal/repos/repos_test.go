@@ -255,6 +255,20 @@ func TestRewrittenHistoryWaits(t *testing.T) {
 	if repo, _ := r.s.Get(id); !repo.Rewritten || strings.Contains(r.read("web", "compose.pkl"), "rewritten") {
 		t.Fatalf("%+v", repo)
 	}
+	// While the remote does not answer nothing is taken, so the stack goes on
+	// deploying by itself.
+	if err := os.Rename(r.origin, r.origin+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.UseRemote(context.Background(), id); err == nil {
+		t.Fatal("a remote that is away was taken")
+	}
+	if st, _ := r.stacks.Get("web"); !st.Git.AutoDeploy {
+		t.Error("auto-deploy was turned off though nothing was taken")
+	}
+	if err := os.Rename(r.origin+".away", r.origin); err != nil {
+		t.Fatal(err)
+	}
 	if err := r.s.UseRemote(context.Background(), id); err != nil {
 		t.Fatal(err)
 	}
@@ -262,6 +276,31 @@ func TestRewrittenHistoryWaits(t *testing.T) {
 	st, _ = r.stacks.Get("web")
 	if st.Git.AutoDeploy || !strings.Contains(r.read("web", "compose.pkl"), "rewritten") {
 		t.Fatalf("%+v", st.Git)
+	}
+}
+
+// A repository whose sync hangs does not hold up the others.
+func TestAHungSyncDoesNotDelayTheOthers(t *testing.T) {
+	r := newRig(t, map[string]string{"web/compose.pkl": recipe})
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	for _, name := range []string{"first", "second"} { // of the same remote, in this order
+		if _, err := r.s.Add(ctx, r.connect().ID, "web", name, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.commit(map[string]string{"web/compose.pkl": recipe + "// changed\n"})
+	r.s.lock = func(ctx context.Context, name string) (func(), error) {
+		if name == "first" {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return func() {}, nil
+	}
+	var got string
+	r.s.Run(ctx, func(stack string) { got = stack; cancel() })
+	if got != "second" {
+		t.Errorf("moved %q while the first repository hung", got)
 	}
 }
 
@@ -290,6 +329,9 @@ func TestAddAndRemoveRefusals(t *testing.T) {
 		if _, err := r.s.Add(ctx, id, args[0], args[1], ""); !errors.As(err, &wrong) || wrong.Field != field {
 			t.Errorf("%s: %v", field, err)
 		}
+	}
+	if _, err := r.s.Add(ctx, id, "web", "bridge", ""); err == nil || !strings.Contains(err.Error(), "a network of their own") {
+		t.Error("an engine's name:", err)
 	}
 	st, err := r.s.Add(ctx, id, "web", "web", "host1")
 	if err != nil || st.Host != "host1" {

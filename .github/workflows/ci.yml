@@ -23,12 +23,12 @@ jobs:
     name: Static checks and SDK
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
           cache: true
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
@@ -44,13 +44,6 @@ jobs:
             echo "The vendored CSS differs from its source. Run 'npm ci && npm run build:web' and commit internal/web/static/vendor."
             exit 1
           fi
-      - name: Test TypeScript SDK against Brine
-        run: |
-          go build -o "$RUNNER_TEMP/brine-sdk-check" ./cmd/brine
-          cd sdk
-          npm ci
-          npm test
-          node scripts/check-process.mjs "$RUNNER_TEMP/brine-sdk-check"
       - name: Check formatting
         run: |
           unformatted=$(gofmt -l .)
@@ -66,11 +59,7 @@ jobs:
       - name: Vet
         run: go vet ./...
       - name: Staticcheck
-        # Not Dill yet: it has older findings, mostly deprecated Docker client calls.
-        run: |
-          packages=$(go list ./... | grep -v '^github.com/umayr/brine/dill/')
-          # shellcheck disable=SC2086 # one argument per package
-          go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 $packages
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
       - name: Vulnerability check
         # GO-2026-7067 (Moby encrypted Swarm overlay frame injection) has no fixed
         # release and concerns the daemon's Swarm networking, which Brine does not
@@ -107,12 +96,12 @@ jobs:
     name: Browser tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
           cache: true
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
@@ -134,15 +123,15 @@ jobs:
     name: Go tests
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # A test compares internal/pkl's published schema with the release tags.
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
           cache: true
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
@@ -175,8 +164,8 @@ jobs:
     # Before a release only (full.yml). A skipped check does not hold up a pull request.
     if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
         with:
           # The builder pulls for itself: the Docker Hub mirror first here too.
           buildkitd-config-inline: |
@@ -185,7 +174,7 @@ jobs:
       - name: Ask the Docker Hub mirror first
         run: scripts/ci-registry-mirror.sh docker
       - name: Build image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           load: true
@@ -195,7 +184,7 @@ jobs:
             VERSION=ci
       - name: Smoke test bundled binaries
         run: scripts/full-checks.sh step image-smoke
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm

@@ -39,7 +39,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "dill-import: --compose-project must be a Compose project name (lowercase letters, digits, '_' or '-', starting with a letter or digit)")
 		return 2
 	}
-	var reader io.Reader = stdin
+	reader := stdin
 	if fs.Arg(0) != "-" {
 		f, err := os.Open(fs.Arg(0))
 		if err != nil {

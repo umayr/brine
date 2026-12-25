@@ -3,18 +3,9 @@
 // live-update cadence. It pauses while the tab is hidden or a dialog is open. A failed
 // read leaves the previous count in place; it is never replaced by a zero.
 (function () {
-  const LIVE_KEY = 'brine-live-updates';
-  const INTERVALS = [5, 10, 30, 60];
   const prefix = /^\(\d+\) /;
   let timer = 0;
   let loading = false;
-
-  function prefs() {
-    try {
-      const v = JSON.parse(localStorage.getItem(LIVE_KEY));
-      return { enabled: typeof v?.enabled === 'boolean' ? v.enabled : true, interval: INTERVALS.includes(v?.interval) ? v.interval : 5 };
-    } catch (_) { return { enabled: true, interval: 5 }; }
-  }
 
   function show(count) {
     document.title = (count > 0 ? `(${count}) ` : '') + document.title.replace(prefix, '');
@@ -37,7 +28,7 @@
   function schedule() {
     clearTimeout(timer);
     timer = 0;
-    const p = prefs();
+    const p = BrineUI.live.read();
     if (!p.enabled) return;
     timer = setTimeout(() => {
       if (document.visibilityState === 'visible' && !document.querySelector('dialog[open]')) load();
@@ -50,7 +41,7 @@
     load();
     schedule();
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') load(); });
-    window.addEventListener('storage', event => { if (event.key === LIVE_KEY || event.key === null) schedule(); });
+    window.addEventListener('storage', event => { if (event.key === BrineUI.live.key || event.key === null) schedule(); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
   else start();

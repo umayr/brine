@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/dag"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
@@ -81,7 +82,7 @@ func (r *snapshotRun) findRestores(ctx context.Context, cfg *Config, selected ma
 		if err := orchestrator.CheckOwnership(need.container, r.stack, need.service, live); err != nil {
 			return err
 		}
-		need.containerID, need.current = live.ID, live.ImageID
+		need.containerID, need.current, need.grace = live.ID, live.ImageID, dag.StopGrace(nil, live)
 		status, err := r.engine.ServiceStatus(ctx, live.ID)
 		if err != nil {
 			return err

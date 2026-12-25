@@ -8,11 +8,11 @@ import (
 	"sort"
 	"strconv"
 
+	cerrdefs "github.com/containerd/errdefs"
 	podmanvolumes "github.com/containers/podman/v5/pkg/bindings/volumes"
 	entitiesTypes "github.com/containers/podman/v5/pkg/domain/entities/types"
 	"github.com/docker/docker/api/types/filters"
 	volumetypes "github.com/docker/docker/api/types/volume"
-	"github.com/docker/docker/client"
 )
 
 // A state marker is an empty volume that says which state folder deploys on
@@ -141,7 +141,7 @@ func (d *DockerEngine) EnsureStateMarker(ctx context.Context, m StateMarker) err
 	return ensureStateMarker(m, markerVolume{
 		inspect: func() (map[string]string, bool, error) {
 			live, err := d.cli.VolumeInspect(ctx, m.Name)
-			if client.IsErrNotFound(err) {
+			if cerrdefs.IsNotFound(err) {
 				return nil, false, nil
 			}
 			return live.Labels, err == nil, err

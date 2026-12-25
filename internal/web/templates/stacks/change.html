@@ -23,9 +23,7 @@
     <div class="ui-actions"><button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{$name}}/change/keep" hx-vals='{"token":"{{.Token}}"}' hx-target="#change-result" hx-disabled-elt="this">Keep mine</button></div>{{template "ui/alert-end"}}{{end}}
   {{if and .Files (not .Conflict)}}
   <form class="ui-form" id="change-push" hx-post="/web/stacks/{{$name}}/change/push" hx-target="#change-result" hx-sync="this:drop" hx-disabled-elt="find button[type=submit]" hx-request='{"timeout":1500000}'
-    hx-on::before-request="if (event.target === this) document.getElementById('change-result').textContent = 'Pushing…'"
-    hx-on::send-error="document.getElementById('change-result').textContent = 'What came of it is not known. Reload this page.'"
-    hx-on::response-error="document.getElementById('change-result').textContent = 'What came of it is not known. Reload this page.'">
+    data-tell="change-result" data-tell-busy="Pushing…" data-tell-lost="What came of it is not known. Reload this page.">
     <input type="hidden" name="token" value="{{.Token}}">
     <label for="change-message">Message</label>
     <input class="ui-input" id="change-message" name="message" value="{{.Message}}" maxlength="500" required aria-describedby="change-note">

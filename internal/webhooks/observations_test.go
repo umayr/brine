@@ -15,7 +15,7 @@ func TestObservationBaselineAndDurableTransitions(t *testing.T) {
 	running := "running"
 	exited := "exited"
 	for _, v := range []Observation{{Availability: "reported", Value: &running}, {Availability: "reported", Value: &running}, {Availability: "reported", Value: &exited}, {Availability: "unavailable"}} {
-		if e := s.Observe(ctx, "container-state", base, v); e != nil {
+		if e := s.observeOne(ctx, "container-state", base, v); e != nil {
 			t.Fatal(e)
 		}
 	}
@@ -39,9 +39,9 @@ func TestMissingObservationsInvalidateOnceWithoutInventingRemoval(t *testing.T) 
 	s := testService(t, 10)
 	v := "running"
 	base := Event{Type: "container.state_changed", Target: Resource{ID: "target"}, Container: &Resource{ID: "container"}}
-	s.Observe(ctx, "state", base, Observation{Availability: "reported", Value: &v})
+	s.observeOne(ctx, "state", base, Observation{Availability: "reported", Value: &v})
 	for i := 0; i < 2; i++ {
-		if e := s.MarkUnobserved(ctx, "target", nil); e != nil {
+		if e := s.Observe(ctx, "target", nil, true); e != nil {
 			t.Fatal(e)
 		}
 	}

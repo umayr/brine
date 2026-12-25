@@ -39,10 +39,9 @@ type liveRead struct {
 	// hosts has each host that was read; Brine's own is hostdeploy.LocalHost.
 	hosts map[string]hostReading
 	// What Brine's own engine answered, and whether it has yet.
-	containers               []engine.ContainerInfo
-	images                   []engine.ImageInfo
-	containersErr, imagesErr error
-	reading                  bool
+	containers    []engine.ContainerInfo
+	containersErr error
+	reading       bool
 }
 
 type liveKey struct{}
@@ -79,7 +78,7 @@ func within[T any](ctx context.Context, read func(context.Context) (T, error)) (
 
 // readLive asks Brine's own engine and the paired hosts in ages at once. A
 // host's read newer than its age is used as it is (0: always read).
-func (h *Handler) readLive(ctx context.Context, ages map[string]time.Duration, images bool) *liveRead {
+func (h *Handler) readLive(ctx context.Context, ages map[string]time.Duration) *liveRead {
 	out := &liveRead{hosts: map[string]hostReading{}}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -101,19 +100,8 @@ func (h *Handler) readLive(ctx context.Context, ages map[string]time.Duration, i
 		}()
 	}
 	if h.agent != nil && h.agent.Engine() != nil {
-		var imagesReading bool
-		if images {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				out.images, out.imagesErr = within(ctx, h.agent.Engine().ListImages)
-				imagesReading = overdue(ctx, out.imagesErr)
-			}()
-		}
 		out.containers, out.containersErr = within(ctx, h.agent.Engine().ListContainers)
 		out.reading = overdue(ctx, out.containersErr)
-		wg.Wait()
-		out.reading = out.reading || imagesReading
 		local := hostReading{words: "not read"}
 		switch {
 		case out.containersErr == nil:

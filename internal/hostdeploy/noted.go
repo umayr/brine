@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/ownerfile"
 )
 
 // The host keeps what a restore left unknown under the stack's name, so it can
@@ -62,26 +63,10 @@ func (s *Store) saveNoted(stack string, n Noted) error {
 		}
 		return nil
 	}
-	data, err := json.Marshal(n)
-	if err != nil {
-		return err
-	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".record-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(data)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return ownerfile.WriteDocument(path, n)
 }
 
 // With adds to unknown, which the records gave, what the host named and the

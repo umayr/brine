@@ -201,7 +201,7 @@ func TestOneNetworkCannotEndOthersSignIns(t *testing.T) {
 	victim := rig.browserAt("192.0.2.60")
 	answer := victim.begin("")
 	for i := range maxFlows {
-		rig.browserAt(fmt.Sprintf("2001:db8::%x", i+1)).get(ssoStartPath)
+		rig.browserAt(fmt.Sprintf("[2001:db8::%x]", i+1)).get(ssoStartPath)
 	}
 	if w := victim.finish(answer); w.Header().Get("Location") != "/" {
 		t.Errorf("after %d starts from other addresses the victim's sign-in ended at %q", maxFlows, w.Header().Get("Location"))
@@ -277,17 +277,45 @@ func passwordLogin(user, password string) *http.Request {
 	return r
 }
 
+// Every limit by address counts an IPv6 /64 as one, and IPv4 written as IPv6 as
+// IPv4: a home connection has a /64 to itself.
+func TestOneIPv6NetworkIsOneAddress(t *testing.T) {
+	rig := newSSORig(t)
+	login := func(ip string) int {
+		return rig.browserAt(ip).do(passwordLogin(rig.owner, "wrong")).Code
+	}
+	for i := range maxAttempts {
+		if code := login(fmt.Sprintf("[2001:db8:7::%x]", i+1)); code != http.StatusUnauthorized {
+			t.Fatal(i, code)
+		}
+		login("[::ffff:192.0.2.90]")
+		rig.browserAt(fmt.Sprintf("[2001:db8:7::%x]", i+1)).get(ssoStartPath)
+	}
+	if code := login("[2001:db8:7:0:ffff::1]"); code != http.StatusTooManyRequests {
+		t.Errorf("another address of the same /64: %d", code)
+	}
+	if code := login("192.0.2.90"); code != http.StatusTooManyRequests {
+		t.Errorf("the same IPv4 address, written plainly: %d", code)
+	}
+	if code := rig.browserAt("[2001:db8:7::ffff]").get(ssoStartPath).Code; code != http.StatusTooManyRequests {
+		t.Errorf("a provider sign-in from the same /64: %d", code)
+	}
+	if code := login("[2001:db8:7:1::1]"); code != http.StatusUnauthorized {
+		t.Errorf("the next /64 pays for its neighbour: %d", code)
+	}
+}
+
 // A start is a bodyless GET, so as many as the table holds cost nothing; they
 // refuse nobody the password.
 func TestSSOStartsCannotFillTheLimiterAgainstThePassword(t *testing.T) {
 	rig := newSSORig(t)
-	for i := range maxAttemptIPs {
-		rig.browserAt(fmt.Sprintf("2001:db8:1::%x", i+1)).get(ssoStartPath)
+	for i := range maxTracked {
+		rig.browserAt(fmt.Sprintf("[2001:db8:1:%x::1]", i)).get(ssoStartPath)
 	}
 	r := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(url.Values{"user": {rig.owner}, "password": {rig.password}}.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if w := rig.browserAt("192.0.2.70").do(r); w.Code != http.StatusSeeOther {
-		t.Errorf("after %d SSO starts from as many addresses, the owner's right password from a new address answers %d", maxAttemptIPs, w.Code)
+		t.Errorf("after %d SSO starts from as many addresses, the owner's right password from a new address answers %d", maxTracked, w.Code)
 	}
 }
 

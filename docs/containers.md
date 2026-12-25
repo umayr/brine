@@ -17,7 +17,9 @@ loop therefore reads the same on every load.
   unconfirmed result is **unknown**.
 - **Emergency stop** stops it directly in the engine, bypassing Dill. It is
   logged.
-- Other containers are controlled directly.
+- Other containers are controlled directly. Stop and Restart give the program the
+  time its container was made with (the engine's `--stop-timeout`, 10 seconds
+  unless set) before the engine kills it.
 - With Docker, a container page shows live CPU, memory, network, health and
   restarts. Nothing is stored.
 - **Bring into Brine**, on the group of an app that Compose or Portainer runs,
@@ -49,10 +51,14 @@ Limits:
 - A line waits 300 ms for an earlier one from another container. One that comes
   later is shown where it arrives.
 - A live stream lasts 5 minutes; reload for more.
+- A stream that is cut says **disconnected** and goes on by itself, from the
+  newest line of each container: after 1 second, then less often, up to every 30
+  seconds. A page in the background waits until you look at it. A quiet stream
+  sends a sign of life every 20 seconds, so that a proxy keeps it open.
 - Terminal colour codes and control characters are removed.
 
 A host whose agent is older than this shows lines as they arrive, without times,
-and cannot save a span of time.
+and cannot save a span of time. After a cut its newest lines are read again.
 
 ### Save to a file
 

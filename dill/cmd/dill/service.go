@@ -6,8 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"maps"
+	"os"
+	"os/signal"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
@@ -141,6 +144,9 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
+	// So that a restart starts again what it has stopped.
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	cfg, err := loadConfig(ctx, opts)
 	if err != nil {
 		return err
@@ -206,6 +212,7 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	if err := checkStartStorage(ctx, engine, stack, cfg, selected, fs.Args(), restart); err != nil {
 		return err
 	}
+	var failures []error
 	if restart {
 		if len(fs.Args()) > 0 {
 			// The dependency/stale-name census is a safety boundary, not the
@@ -225,24 +232,38 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 		names := slices.Sorted(maps.Keys(ids))
 		order.SortNames(names)
 		// Use immutable IDs from the pre-mutation ownership/classification pass.
-		// Any stop failure aborts rather than proceeding with an uncertain restart.
-		var failures []error
+		// Whatever fails or cancels the restart, what was stopped is started again.
+		services := map[string]string{}
+		for service, svc := range selected {
+			services[svc.EffectiveContainerName(stack, service)] = service
+		}
+		stopped := 0
 		for _, name := range names {
-			service := order.DeclaredService(name)
+			service := services[name]
+			if err := ctx.Err(); err != nil {
+				failures = append(failures, err)
+				break
+			}
 			if err := order.Check(service); err != nil {
 				failures = append(failures, err)
 				continue
 			}
-			if err := engine.StopService(ctx, ids[name]); err != nil {
+			whole, done := dag.Outlast(ctx, dag.StopGrace(selected[service], nil))
+			err := engine.StopService(whole, ids[name])
+			done()
+			if err != nil {
 				order.KeepPrerequisites(service)
 				failures = append(failures, err)
+				continue
 			}
+			g.Begun(service)
+			stopped++
 		}
-		if err := errors.Join(failures...); err != nil {
-			return err
+		if len(failures) > 0 && stopped == 0 {
+			return errors.Join(failures...)
 		}
 	}
-	return g.Run(ctx, engine, stack, opts.Timeout, actions, opts.progress(), mkSink)
+	return errors.Join(append(failures, g.Run(ctx, engine, stack, opts.Timeout, actions, opts.progress(), mkSink))...)
 }
 
 // checkStartStorage looks for the storage of what the command starts, before a

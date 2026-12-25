@@ -48,9 +48,6 @@ func ValidateRuntime(cfg *DillConfig) error {
 		if err := validateNetworkOwner(cfg, name, svc); err != nil {
 			return err
 		}
-		if len(svc.Policies) != 0 && HasSecretDeclarations(cfg) {
-			return ErrSecretUnavailable
-		}
 		for dep, cond := range svc.Conditions {
 			d := cfg.Services[dep]
 			if d == nil {

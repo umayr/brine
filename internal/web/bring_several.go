@@ -73,7 +73,7 @@ func (h *Handler) bringSeveralRead(w http.ResponseWriter, r *http.Request) (apps
 	seen := map[string]bool{}
 	for i, project := range projects {
 		name, problem := wanted[i], ""
-		switch err := store.ValidateStackName(name); {
+		switch err := store.ValidateNewStackName(name); {
 		case err != nil:
 			problem = err.Error()
 		case seen[name]:

@@ -165,8 +165,9 @@ test('host deploys off is stated, not shown as no activity', async ({ browser })
 test('an unreadable source is listed as unavailable while the others render', async ({ browser }) => {
   const { page, context } = await open(browser, 'unreadable', '/activity');
   await expect(page.locator('[data-activity-row]', { hasText: 'Webhook' }).first()).toBeVisible();
-  await expect(page.locator('[data-activity-unavailable="deploys"]')).toContainText('Deploys unavailable');
-  await expect(page.locator('[data-activity-row]', { hasText: 'Stack action' })).toHaveCount(0);
+  await expect(page.locator('[data-activity-unavailable="deploys"]')).toContainText('Some deploys unavailable');
+  await expect(page.locator('[data-activity-row]', { hasText: 'Stack action' }).first()).toBeVisible(); // the other stacks'
+
   // A record of an unreadable source is unavailable, not missing.
   const response = await page.request.get(new URL('/activity/d-' + '1'.repeat(32), unreadable).href);
   expect(response.status()).toBe(503);

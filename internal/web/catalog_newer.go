@@ -488,23 +488,17 @@ func (h *Handler) recipeAccept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	authority := func(context.Context) (context.Context, func(), error) { return session, func() {}, nil }
-	for _, key := range slices.Sorted(maps.Keys(answers.Variables)) {
-		if err := h.agent.Dill().Variables.SetContext(r.Context(), name, key, answers.Variables[key], false, authority); err != nil {
-			again("The recipe was not saved.", "A variable could not be saved. Check the stack's Variables.")
-			return
-		}
-	}
-	var checkpoint store.SourceCheckpointStatus
 	if file != git.Lines(m.Mine) {
 		if err := h.editorWriteFile(name, m.File, file); err != nil {
 			again("The recipe was not saved.", "The file could not be saved: "+err.Error())
 			return
 		}
-		if saved, err := h.store.Get(name); err == nil {
-			checkpoint = h.checkpointSaved(session, saved, auth.Identity(r))
-		} else if h.sourceHistory != nil {
-			checkpoint = store.CheckpointUnconfirmed
+	}
+	authority := func(context.Context) (context.Context, func(), error) { return session, func() {}, nil }
+	for _, key := range slices.Sorted(maps.Keys(answers.Variables)) {
+		if err := h.agent.Dill().Variables.SetContext(r.Context(), name, key, answers.Variables[key], false, authority); err != nil {
+			again("The file is saved, but its variables are not.", key+" could not be saved: "+err.Error()+". Accept again to save them.")
+			return
 		}
 	}
 	tie := s.Tie
@@ -519,7 +513,7 @@ func (h *Handler) recipeAccept(w http.ResponseWriter, r *http.Request) {
 	if unwritten := h.writeSecrets(r, session, name, answers.Secrets); len(unwritten) > 0 {
 		location += "?" + url.Values{"secret": unwritten}.Encode()
 	}
-	http.Redirect(w, r, checkpointNotice(w, checkpoint, location), http.StatusSeeOther)
+	http.Redirect(w, r, location, http.StatusSeeOther)
 }
 
 // recipeSkip hides the offer until the catalog's recipe changes again.

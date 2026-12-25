@@ -19,6 +19,13 @@ const (
 	historyName  = "history.json"
 	historyLimit = 100
 
+	// retryAfter is the wait after a scheduled snapshot failed. It doubles while
+	// they keep failing, up to the schedule's interval.
+	retryAfter = 10 * time.Minute
+	// recheck is how long a kept snapshot counts as good after all its files
+	// were read.
+	recheck = 7 * 24 * time.Hour
+
 	Succeeded = "succeeded"
 	Failed    = "failed"
 )
@@ -40,11 +47,14 @@ type Runner struct {
 	Source      Source
 	// Done, when set, hears how each snapshot that was tried ended.
 	Done func(Record)
+	// read says when all files of a snapshot last matched its manifest, by its
+	// name. Whoever holds the destination's lock may use it.
+	read map[string]time.Time
 }
 
 // Run takes one snapshot and applies retention only after it succeeded. The
 // error is ErrBusy when another run holds the destination; nothing is recorded.
-func (r Runner) Run(ctx context.Context, trigger string) (Record, error) {
+func (r *Runner) Run(ctx context.Context, trigger string) (Record, error) {
 	record := Record{Trigger: trigger, Result: Failed}
 	destination, lock, err := openDestination(r.Destination, r.Source)
 	if err != nil {
@@ -63,8 +73,12 @@ func (r Runner) Run(ctx context.Context, trigger string) (Record, error) {
 	} else {
 		record.Result = Succeeded
 		log.Printf("backup succeeded (%s): %s", trigger, record.Snapshot)
+		if r.read == nil {
+			r.read = map[string]time.Time{}
+		}
+		r.read[record.Snapshot] = time.Now() // take read it back
 		var unverified []string
-		record.Removed, unverified, err = Prune(destination, r.Keep)
+		record.Removed, unverified, err = prune(destination, r.Keep, r.read)
 		if err != nil {
 			record.Reason = err.Error()
 		} else if len(unverified) > 0 {
@@ -82,7 +96,7 @@ func (r Runner) Run(ctx context.Context, trigger string) (Record, error) {
 	return record, nil
 }
 
-func (r Runner) done(record Record) {
+func (r *Runner) done(record Record) {
 	if r.Done != nil {
 		r.Done(record)
 	}
@@ -139,33 +153,34 @@ func due(destination string, interval time.Duration) time.Duration {
 	return min(max(0, time.Until(newest.Add(interval))), interval)
 }
 
-// Schedule runs a snapshot every interval until ctx ends. A failed run is
-// retried after one interval.
-func (r Runner) Schedule(ctx context.Context, interval time.Duration) {
-	wait := due(r.Destination, interval)
+// Schedule runs a snapshot every interval until ctx ends, and one that failed
+// again after retryAfter.
+func (r *Runner) Schedule(ctx context.Context, interval time.Duration) {
+	wait, retry := due(r.Destination, interval), retryAfter
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
 		}
-		_, _ = r.Run(ctx, "schedule") // Run logs and records its outcome
-		wait = interval
+		// Run logs and records its outcome.
+		if record, _ := r.Run(ctx, "schedule"); record.Result == Succeeded {
+			wait, retry = interval, retryAfter
+		} else {
+			wait, retry = min(retry, interval), min(2*retry, interval)
+		}
 	}
 }
 
 // Drill restores a snapshot into a new isolated directory, loads it and reports
 // what matched the inventory recorded when the snapshot was taken.
-func Drill(ctx context.Context, snapshot, target string, keys Keys, report io.Writer) error {
+func Drill(ctx context.Context, snapshot, target string, report io.Writer) error {
 	manifest, err := Restore(snapshot, target)
 	if err != nil {
 		return err
 	}
 	fmt.Fprintf(report, "restored %d entries to %s; hashes match the manifest\n", len(manifest.Entries), target)
-	for _, key := range manifest.Keys {
-		fmt.Fprintf(report, "not in the snapshot, provision separately: %s (%s)\n", key.Name, key.Path)
-	}
-	restored, loadErr := Load(ctx, manifest, target, keys)
+	restored, loadErr := Load(ctx, manifest, target)
 	sections := []string{}
 	for section := range manifest.Inventory {
 		sections = append(sections, section)

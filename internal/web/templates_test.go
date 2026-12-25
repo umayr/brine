@@ -102,7 +102,7 @@ func TestImageRowsUntagged(t *testing.T) {
 	if !strings.Contains(out, "untagged") {
 		t.Errorf("expected untagged placeholder, got %q", out)
 	}
-	if !strings.Contains(out, "Remove abcdef123456?") {
-		t.Errorf("expected ID fallback in confirm text, got %q", out)
+	if !strings.Contains(out, `data-name="abcdef123456"`) {
+		t.Errorf("expected the ID where a tag would name the image, got %q", out)
 	}
 }

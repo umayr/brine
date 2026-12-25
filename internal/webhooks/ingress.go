@@ -271,7 +271,7 @@ func (s *Service) admit(ctx context.Context, trigger Trigger, config []byte, key
 		return zero, ErrUnauthorized
 	}
 	var count int
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM incoming_requests WHERE trigger_id=? AND created>=?", id, encodeTime(now.Add(-time.Minute))).Scan(&count) != nil {
+	if tx.QueryRowContext(ctx, requestsSince, id, encodeTime(now.Add(-time.Minute))).Scan(&count) != nil {
 		return zero, errStorage
 	}
 	if count >= trigger.RequestsPerMinute {

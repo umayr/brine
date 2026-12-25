@@ -40,8 +40,10 @@ func (s *Service) publish(ctx context.Context, event Event, only string) error {
 	return nil
 }
 
-// publishTx stores an event, its deliveries and its alerts in tx. Nothing is
-// written when it returns ErrCapacity, ErrConflict or ErrInvalid.
+// publishTx stores an event, its deliveries and its alerts in tx. An event that
+// no endpoint takes and no alert is made of is not stored. While there is no
+// room for its deliveries they wait, and its alerts do not. A test, for the
+// endpoint only, returns ErrCapacity instead.
 func (s *Service) publishTx(ctx context.Context, tx *sql.Tx, event Event, only string) error {
 	if !validEvent(event) {
 		return ErrInvalid
@@ -58,68 +60,137 @@ func (s *Service) publishTx(ctx context.Context, tx *sql.Tx, event Event, only s
 	if !errors.Is(e, sql.ErrNoRows) {
 		return errStorage
 	}
-	var total int
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM events").Scan(&total) != nil {
-		return errStorage
-	}
-	if total >= 100000 {
-		return ErrCapacity
-	}
-	rows, e := tx.QueryContext(ctx, "SELECT config,secret FROM endpoints")
+	to, e := receivers(ctx, tx, event, only)
 	if e != nil {
-		return errStorage
+		return e
 	}
-	type dest struct {
-		ep     Endpoint
-		secret []byte
-	}
-	destinations := []dest{}
-	for rows.Next() {
-		var b, secret []byte
-		var ep Endpoint
-		if rows.Scan(&b, &secret) != nil || json.Unmarshal(b, &ep) != nil {
-			rows.Close()
-			return errStorage
-		}
-		if (only == ep.ID || only == "") && ep.Enabled && (only != "" || contains(ep.Events, event.Type)) && (len(ep.Stacks) == 0 || only != "" || contains(ep.Stacks, event.Stack.ID)) {
-			destinations = append(destinations, dest{ep, secret})
-		}
-	}
-	e = rows.Err()
-	rows.Close()
-	if e != nil {
-		return errStorage
-	}
-	if only != "" && len(destinations) == 0 {
+	if only != "" && len(to) == 0 {
 		return ErrConflict
 	}
-	var pending int
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM deliveries WHERE status IN ('pending','sending')").Scan(&pending) != nil {
-		return errStorage
+	var alerts []alertChange
+	if only == "" {
+		alerts = alertChanges(event)
 	}
-	if pending+len(destinations) > s.cfg.MaxPending {
+	room := true
+	if len(to) > 0 {
+		if room, e = s.room(ctx, tx, len(to)); e != nil {
+			return e
+		}
+	}
+	if !room && only != "" {
 		return ErrCapacity
 	}
-	var retained int
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM deliveries").Scan(&retained) != nil {
+	if len(to)+len(alerts) == 0 {
+		return nil
+	}
+	if _, e = tx.ExecContext(ctx, "INSERT INTO events(id,payload,created) VALUES(?,?,?)", event.ID, payload, encodeTime(s.now())); e != nil {
 		return errStorage
 	}
-	if retained+len(destinations) > 100000 {
-		return ErrCapacity
+	if room {
+		e = s.deliver(ctx, tx, event.ID, to)
+	} else {
+		_, e = tx.ExecContext(ctx, "INSERT INTO waiting_events(id) SELECT ? WHERE (SELECT COUNT(*) FROM waiting_events)<?", event.ID, maxDeliveries)
 	}
+	if e != nil {
+		return errStorage
+	}
+	s.recordAlerts(ctx, tx, alerts)
+	return nil
+}
+
+// maxDeliveries is the most deliveries kept, and the most events that wait for
+// room among them.
+const maxDeliveries = 100000
+
+type receiver struct {
+	Endpoint
+	secret []byte
+}
+
+// receivers are the endpoints that take event, or the one with the ID only.
+func receivers(ctx context.Context, tx *sql.Tx, event Event, only string) ([]receiver, error) {
+	rows, e := tx.QueryContext(ctx, "SELECT config,secret FROM endpoints")
+	if e != nil {
+		return nil, errStorage
+	}
+	defer rows.Close()
+	var out []receiver
+	for rows.Next() {
+		var b []byte
+		var r receiver
+		if rows.Scan(&b, &r.secret) != nil || json.Unmarshal(b, &r.Endpoint) != nil {
+			return nil, errStorage
+		}
+		if r.Enabled && (only == r.ID || only == "" && contains(r.Events, event.Type) && (len(r.Stacks) == 0 || contains(r.Stacks, event.Stack.ID))) {
+			out = append(out, r)
+		}
+	}
+	if rows.Err() != nil {
+		return nil, errStorage
+	}
+	return out, nil
+}
+
+// room says whether n more deliveries can be stored.
+func (s *Service) room(ctx context.Context, tx *sql.Tx, n int) (bool, error) {
+	var pending, kept int
+	if tx.QueryRowContext(ctx, "SELECT (SELECT COUNT(*) FROM deliveries WHERE status IN ('pending','sending')),(SELECT COUNT(*) FROM deliveries)").Scan(&pending, &kept) != nil {
+		return false, errStorage
+	}
+	return pending+n <= s.cfg.MaxPending && kept+n <= maxDeliveries, nil
+}
+
+func (s *Service) deliver(ctx context.Context, tx *sql.Tx, event string, to []receiver) error {
 	now := encodeTime(s.now())
-	if _, e = tx.ExecContext(ctx, "INSERT INTO events(id,payload,created) VALUES(?,?,?)", event.ID, payload, now); e != nil {
-		return errStorage
-	}
-	for _, d := range destinations {
-		if _, e = tx.ExecContext(ctx, "INSERT INTO deliveries(id,endpoint_id,event_id,url,secret,status,next_at,created,updated) VALUES(?,?,?,?,?,'pending',?,?,?)", newID("del_"), d.ep.ID, event.ID, d.ep.URL, d.secret, now, now, now); e != nil {
+	for _, r := range to {
+		if _, e := tx.ExecContext(ctx, "INSERT INTO deliveries(id,endpoint_id,event_id,url,secret,status,next_at,created,updated) VALUES(?,?,?,?,?,'pending',?,?,?)", newID("del_"), r.ID, event, r.URL, r.secret, now, now, now); e != nil {
 			return errStorage
 		}
 	}
-	if only == "" {
-		s.recordAlerts(ctx, tx, alertChanges(event))
-	}
 	return nil
+}
+
+// deliverWaiting makes the deliveries of the events that waited for room, the
+// oldest first, for the endpoints that take them now.
+func (s *Service) deliverWaiting(ctx context.Context) error {
+	for {
+		more, e := s.deliverOldest(ctx)
+		if e != nil || !more {
+			return e
+		}
+	}
+}
+
+func (s *Service) deliverOldest(ctx context.Context) (bool, error) {
+	tx, e := s.db.BeginTx(ctx, nil)
+	if e != nil {
+		return false, errStorage
+	}
+	defer tx.Rollback()
+	var id string
+	var payload []byte
+	e = tx.QueryRowContext(ctx, "SELECT id,payload FROM waiting_events JOIN events USING(id) ORDER BY created LIMIT 1").Scan(&id, &payload)
+	if errors.Is(e, sql.ErrNoRows) {
+		return false, nil
+	}
+	var event Event
+	if e != nil || json.Unmarshal(payload, &event) != nil {
+		return false, errStorage
+	}
+	to, e := receivers(ctx, tx, event, "")
+	if e != nil {
+		return false, e
+	}
+	if room, e := s.room(ctx, tx, len(to)); e != nil || !room {
+		return false, e
+	}
+	if e = s.deliver(ctx, tx, id, to); e != nil {
+		return false, e
+	}
+	if _, e = tx.ExecContext(ctx, "DELETE FROM waiting_events WHERE id=?", id); e != nil || tx.Commit() != nil {
+		return false, errStorage
+	}
+	return true, nil
 }
 
 func (s *Service) Test(ctx context.Context, id string) (Delivery, error) {

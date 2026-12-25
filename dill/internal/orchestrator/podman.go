@@ -769,12 +769,15 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	}
 
 	// Env: split "KEY=VAL" pairs into a map.
-	env := make(map[string]string)
+	var env map[string]string
 	if data.Config != nil {
-		for _, e := range data.Config.Env {
-			if k, v, ok := strings.Cut(e, "="); ok {
-				env[k] = v
-			}
+		env = envMap(data.Config.Env)
+	}
+	// Podman gives every container these.
+	imageEnv := map[string]string{}
+	for _, k := range []string{"PATH", "container", "TERM", "HOME", "HOSTNAME"} {
+		if v, ok := env[k]; ok {
+			imageEnv[k] = v
 		}
 	}
 
@@ -967,6 +970,7 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	}
 	imageUser := ""
 	var imageHealthTest, imageVolumes []string
+	var imageLabels map[string]string
 	if data.Image != "" {
 		image, err := images.GetImage(p.operationContext(ctx), data.Image, nil)
 		switch {
@@ -975,6 +979,8 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 			imageUser = image.User
 			if image.Config != nil {
 				imageVolumes = slices.Sorted(maps.Keys(image.Config.Volumes))
+				maps.Copy(imageEnv, envMap(image.Config.Env))
+				imageLabels = image.Config.Labels
 			}
 			// An undeclared check is inherited from the image; the live container
 			// check is compared against it.
@@ -1032,6 +1038,8 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		ImageHealthTest:  imageHealthTest,
 		ImageUser:        imageUser,
 		ImageVolumes:     imageVolumes,
+		ImageEnv:         imageEnv,
+		ImageLabels:      imageLabels,
 		Entrypoint:       entrypoint,
 		Command:          command,
 		CapAdd:           capAdd,
@@ -1284,6 +1292,9 @@ func volumeOptions(vm config.VolumeMount) []string {
 	}
 	if vm.Type == "bind" && vm.Propagation != "" {
 		opts = append(opts, vm.Propagation)
+	}
+	if vm.Relabel != "" {
+		opts = append(opts, vm.RelabelOption())
 	}
 	return opts
 }

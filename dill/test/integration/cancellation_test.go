@@ -249,14 +249,11 @@ func TestDillCancelledCommands(t *testing.T) {
 	})
 
 	t.Run("restart deadline", func(t *testing.T) {
-		// The deadline covers starting, so the stop completes and nothing
-		// is started or removed.
+		// The deadline covers starting. What was stopped is started all the same.
 		out, err := exec.Command(bin, "-f", cfg, "restart", "--timeout", "1ns", "app").CombinedOutput()
 		if err == nil {
 			t.Fatalf("restart past its deadline succeeded\n%s", out)
 		}
-		unchanged(false)
-		runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "start")
 		unchanged(true)
 	})
 

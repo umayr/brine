@@ -25,6 +25,7 @@ Properties: [recipe reference](recipe.md#network). Example: [`examples/networks`
 ## Rules
 
 - **Managed** networks are created just before first use, and labelled. An existing one is reused only if the labels, `driver`, `internal`, `parent`, `mode`, `ipv4` and `ipv6` match; otherwise `plan` says what differs and refuses. Dill never recreates or relabels it.
+- The **stack network** must be the stack's own. `plan` and `up` refuse a new stack when a network of its name exists without the stack's labels, or when the name is `bridge`, `default`, `host` or `none`, which the engines use themselves. A stack that has containers goes on with the network it is on.
 - **External** networks are only inspected. A missing one fails `plan` and `up` before anything is created.
 - Managed networks resolve service names and aliases; external ones only the aliases you list. Container names always resolve.
 - Changing attachments, aliases, `engineName` or `internal` recreates the attached services. `plan` shows it per network. A container attached to another network by hand is recreated.
@@ -78,8 +79,8 @@ Know this first:
 
 Set `networkOwner = "vpn"` (a service name) on the consumer, and publish ports on the owner. Dill adds a required dependency and attaches the consumer to the owner's container.
 
-- The consumer cannot set ports, networks or `networkMode`. Neither side can be privileged, have secrets or have hooks. The owner cannot itself share a network.
-- Replacing the owner replaces every consumer, so expect downtime. A selection that leaves out a live consumer is refused.
+- The consumer cannot set ports, networks or `networkMode`. Neither side can be privileged or have hooks. The owner cannot itself share a network.
+- Replacing the owner, also for a changed [secret](secrets.md), replaces every consumer, so expect downtime. A selection that leaves out a live consumer is refused.
 - If the engine or process fails after consumers are removed, the stack stays incomplete: run `plan`, then `up`.
 - `start` and `restart` refuse the owner and its consumers; use `up`. `stop` and `down` take consumers first.
 - Do not restart, rename or attach containers to the owner by hand during a deploy.

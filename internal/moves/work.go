@@ -70,6 +70,14 @@ func (s *Service) run(stack string) {
 		err := s.step(ctx, m)
 		interrupted := ctx.Err() != nil
 		interrupt()
+		if err != nil && !interrupted && !errors.Is(err, errChanged) && !passing(err) {
+			why := m.reasonOf(err)
+			// Not saved is not stopped, and passes like any other trouble.
+			if err = s.advance(m, func(m *Move) { s.halt(m, why) }); err == nil {
+				s.tell(m, why)
+				continue
+			}
+		}
 		switch {
 		case err == nil:
 			pause, since, told = s.pause, time.Time{}, false
@@ -78,7 +86,7 @@ func (s *Service) run(stack string) {
 			continue
 		case interrupted, errors.Is(err, errChanged):
 			continue // the record says what is next
-		case passing(err):
+		default:
 			changed := s.trouble(stack, m.trouble(err))
 			if now := s.now(); since.IsZero() {
 				since = now
@@ -92,11 +100,6 @@ func (s *Service) run(stack string) {
 			case <-changed:
 			}
 			pause = min(2*pause, lastPause)
-			continue
-		}
-		why := m.reasonOf(err)
-		if s.advance(m, func(m *Move) { s.halt(m, why) }) == nil {
-			s.tell(m, why)
 		}
 	}
 }

@@ -64,7 +64,7 @@
       <textarea class="ui-textarea ui-mono" id="git-ssh-key" name="key" required autocomplete="off" spellcheck="false" maxlength="16384"></textarea>
       <p class="ui-form-hint">Without a passphrase. A read-only deploy key is enough unless you push from Brine.</p>
       <label for="git-ssh-hostkeys">Host key</label>
-      <textarea class="ui-textarea ui-mono" id="git-ssh-hostkeys" name="host_keys" required spellcheck="false" maxlength="16384" hx-on:input="document.getElementById('git-fingerprint').textContent = ''"></textarea>
+      <textarea class="ui-textarea ui-mono" id="git-ssh-hostkeys" name="host_keys" required spellcheck="false" maxlength="16384"></textarea>
       <p class="ui-form-hint">The output of <code>ssh-keyscan github.com</code>.</p>
       <div class="ui-form-actions"><button type="button" class="ui-button ui-button-outline" hx-post="/settings/git/fingerprint" hx-include="#git-ssh-hostkeys" hx-target="#git-fingerprint">Show fingerprint</button></div>
       <div id="git-fingerprint" class="ui-form-wide" aria-live="polite"></div>
@@ -74,4 +74,7 @@
   </section>
   {{end}}
 </div></div>
+<script>
+document.getElementById('git-ssh-hostkeys').addEventListener('input', () => { document.getElementById('git-fingerprint').textContent = ''; });
+</script>
 {{end}}

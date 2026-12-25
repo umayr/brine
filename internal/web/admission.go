@@ -3,12 +3,30 @@ package web
 import (
 	"context"
 	"net/http"
+	"sync"
 	"time"
+
+	"github.com/umayr/brine/internal/dill"
 )
 
 // Admission is cancellable; only admitted operations may detach execution.
 func (h *Handler) admitStack(w http.ResponseWriter, r *http.Request, name string) (func(), bool) {
 	unlock, err := h.lockStack(r.Context(), name)
+	return admitted(w, unlock, err)
+}
+
+// readStack is admitStack for a request that only reads the stack. The release
+// is called as soon as the source is read, before waiting for a host, and may be
+// called again.
+func (h *Handler) readStack(w http.ResponseWriter, r *http.Request, name string) (func(), bool) {
+	unlock, err := h.holdStack(r.Context(), name, (*dill.Runner).ReadStackContext)
+	if err == nil {
+		unlock = sync.OnceFunc(unlock)
+	}
+	return admitted(w, unlock, err)
+}
+
+func admitted(w http.ResponseWriter, unlock func(), err error) (func(), bool) {
 	if err != nil {
 		http.Error(w, "Stack busy or request cancelled; no operation started", http.StatusRequestTimeout)
 		return nil, false
@@ -18,10 +36,14 @@ func (h *Handler) admitStack(w http.ResponseWriter, r *http.Request, name string
 
 // lockStack is admitStack for a request that acts on several stacks.
 func (h *Handler) lockStack(ctx context.Context, name string) (func(), error) {
+	return h.holdStack(ctx, name, (*dill.Runner).LockStackContext)
+}
+
+func (h *Handler) holdStack(ctx context.Context, name string, hold func(*dill.Runner, context.Context, string) (func(), error)) (func(), error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if h.agent == nil || h.agent.Dill() == nil {
 		return func() {}, ctx.Err()
 	}
-	return h.agent.Dill().LockStackContext(ctx, name)
+	return hold(h.agent.Dill(), ctx, name)
 }

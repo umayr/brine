@@ -202,13 +202,11 @@ func TestSecretRequirements(t *testing.T) {
 	refusedWith(t, err, host.ReasonInvalidRequest)
 	_, err = requirements("app", "conflict.pkl")
 	refusedWith(t, err, host.ReasonInvalidConfig)
-	// A grant that no declaration backs is a secret configuration that is
-	// unavailable, with the fixed detail and a reason of its own.
+	// A grant that no declaration backs.
 	_, err = requirements("app", "undeclared.pkl")
-	refusedWith(t, err, host.ReasonSecretUnavailable)
-	var refusal *host.Error
-	if !errors.As(err, &refusal) || refusal.Detail != "Secret configuration or source unavailable." || refusal.Reason.Base() != host.ReasonInvalidConfig {
-		t.Fatal(err)
+	refusedWith(t, err, host.ReasonInvalidConfig)
+	if _, detail := reasonDetail(t, err); !strings.Contains(detail, "is not declared in the recipe's secrets") {
+		t.Fatal(detail)
 	}
 	_, err = requirements("app", "broken.pkl")
 	refusedWith(t, err, host.ReasonEvaluationFailed)

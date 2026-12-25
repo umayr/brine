@@ -89,9 +89,9 @@ services:
     build: .
     env_file: .env
     ports:
-      - "80"
+      - "80:"
       - "8080:80"
-      - "81"
+      - "70000"
     volumes:
       - ./data:/data
       - ${DATA}/x:/x
@@ -99,10 +99,10 @@ services:
     environment:
       HIDDEN_PASSWORD: 12345
       OTHER: true
-    deploy: {replicas: 2}
+    deploy: {resources: {limits: {memory: 1}}}
   db:
     image: db
-    profiles: [a]
+    configs: [a]
     depends_on:
       web: {}
 volumes:
@@ -126,7 +126,7 @@ volumes:
 		{10, "web", "ports", "HOST:CONTAINER"},
 		{14, "web", "volumes", "declare it under"},
 		{18, "web", "deploy", "mem_limit"},
-		{21, "db", "profiles", "Remove it"},
+		{21, "db", "configs", ""},
 		{23, "db", "depends_on", "condition"},
 		{25, "", "bad", "Change or remove"},
 	}
@@ -153,7 +153,7 @@ func TestConvertBadYAMLNamesTheLine(t *testing.T) {
 }
 
 func TestConvertBoundsProblems(t *testing.T) {
-	input := "services:\n  a:\n    image: a\n    ports:\n" + strings.Repeat("      - \"1\"\n", 5000)
+	input := "services:\n  a:\n    image: a\n    ports:\n" + strings.Repeat("      - \"0\"\n", 5000)
 	_, err := ConvertReport(strings.NewReader(input), "./dill.pkl", Options{})
 	var problems Problems
 	if !errors.As(err, &problems) || len(problems) != MaxProblems {

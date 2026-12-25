@@ -150,7 +150,9 @@ func findVariables(services map[string]service) []Variable {
 		for _, v := range s.env {
 			values = append(values, v)
 		}
-		values = append(values, s.ports...)
+		for _, p := range s.ports {
+			values = append(values, p.host, p.published, p.target)
+		}
 		for _, m := range s.mounts {
 			if m.variable {
 				values = append(values, m.source)

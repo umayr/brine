@@ -16,6 +16,7 @@ import (
 	"time"
 
 	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -100,16 +101,10 @@ func (s *Service) saveChange(st *store.Stack, c Change) error {
 	if len(c.Files) == 0 {
 		return s.dropChange(st.Git.Repository, st.Name)
 	}
-	data, err := json.Marshal(c)
 	at := s.changePath(st.Git.Repository, st.Name)
+	err := os.MkdirAll(filepath.Dir(at), 0o700)
 	if err == nil {
-		err = os.MkdirAll(filepath.Dir(at), 0o700)
-	}
-	if err == nil {
-		err = os.WriteFile(at+".tmp", data, 0o600)
-	}
-	if err == nil {
-		err = os.Rename(at+".tmp", at)
+		err = ownerfile.WriteDocument(at, c)
 	}
 	if err != nil {
 		return errors.New("the pending change could not be saved")

@@ -89,3 +89,20 @@ func TestSinceCannotTell(t *testing.T) {
 		}
 	}
 }
+
+// Steps says what Since can find.
+func TestSteps(t *testing.T) {
+	for tag, want := range map[string]string{
+		"17.2.1": "patch minor major", "v1.2.3-alpine": "patch minor major", "17.2": "minor major", "17.2-alpine": "minor major", "17": "major",
+		"17-r2": "patch major", "latest": "", "2024-01-31": "", "0.9.1": "patch minor major",
+	} {
+		if got := strings.Join(Steps(tag), " "); got != want {
+			t.Errorf("%s: %q, want %q", tag, got, want)
+		}
+	}
+	for tag, want := range map[string]bool{"0.9.1": true, "v0.9": true, "1.0": false, "0": false, "latest": false} {
+		if Early(tag) != want {
+			t.Errorf("%s: early is not %v", tag, want)
+		}
+	}
+}

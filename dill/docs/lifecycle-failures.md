@@ -21,11 +21,13 @@ Probes are named `dill-probe-<random>`, labelled `dill.probe=<stack>`, and invis
 
 ## After a failed `up`
 
-Without `--rollback`, `up` removes none of the containers it started, so you can read their logs; the error names them. Services it did not reach keep their old containers. A container the engine refused to start is removed, unless it holds [anonymous volumes](data.md#anonymous-volumes). Replaced containers and migrated data are not restored.
+Without `--rollback`, `up` removes none of the containers it started, so you can read their logs; the error names them. Services it did not reach keep their old containers, and one whose old container was being stopped at that moment is still replaced and started. A container the engine refused to start is removed, unless it holds [anonymous volumes](data.md#anonymous-volumes). Replaced containers and migrated data are not restored.
 
 Run `up` again. `plan` compares configuration only and may show no change for an unready container; `up` still starts stopped ones, reruns a failed `completed` dependency and waits for readiness. A service that never gets ready fails until you change the recipe or pass `--force-recreate`. `afterUp` jobs that were skipped are not run later: use `dill job`.
 
-Cancelling with Ctrl-C or SIGTERM leaves the same state: new containers stay, running or not.
+Cancelling with Ctrl-C or SIGTERM leaves the same state: new containers stay, running or not. It can take a stop's grace period and up to two minutes more, because what is stopped by then is started first. With `networkOwner`, that is the owner, its consumers and what they depend on.
+
+The error ends with "left without a running container" and the names if a service could not be started again.
 
 ## `up --rollback`
 

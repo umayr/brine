@@ -298,9 +298,23 @@ func serviceContainers(stack string, list []engine.ContainerInfo) []engine.Conta
 		return job && c.State == "exited" && ok && code == 0
 	})
 	slices.SortStableFunc(out, func(a, b engine.ContainerInfo) int {
-		return cmp.Or(strings.Compare(serviceOf(a, stack), serviceOf(b, stack)), strings.Compare(a.Name, b.Name))
+		return cmp.Or(strings.Compare(serviceOf(a, stack), serviceOf(b, stack)), compareNames(a.Name, b.Name))
 	})
 	return out
+}
+
+// compareNames orders names as text, but a number at their end by its value, so
+// that worker-2 comes before worker-10.
+func compareNames(a, b string) int {
+	const digits = "0123456789"
+	textA, textB := strings.TrimRight(a, digits), strings.TrimRight(b, digits)
+	if textA == textB {
+		x, y := strings.TrimLeft(a[len(textA):], "0"), strings.TrimLeft(b[len(textB):], "0")
+		if c := cmp.Or(len(x)-len(y), strings.Compare(x, y)); c != 0 {
+			return c
+		}
+	}
+	return strings.Compare(a, b)
 }
 
 type saying struct{ level, words string }

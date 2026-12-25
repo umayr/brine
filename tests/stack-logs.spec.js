@@ -43,6 +43,26 @@ test('one container is one choice away, links to it keep working, and the choice
   await expect(lines(page).first()).toHaveText('service started');
 });
 
+test('a log that lost its connection says so and goes on where it was, ', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.streams = [];
+    const Real = window.EventSource;
+    window.EventSource = class extends Real { constructor(url) { super(url); window.streams.push(this); } };
+  });
+  await page.goto(address('&service=prometheus'));
+  const status = page.locator('#log-status');
+  await expect(lines(page)).toHaveCount(2);
+  await expect(status).toHaveText('live');
+  const cut = () => page.evaluate(() => window.streams.at(-1).onerror());
+  await cut();
+  await expect(status).toHaveText('disconnected — trying again');
+  await expect(status).toHaveText('live');
+  expect(await page.evaluate(() => new URL(window.streams.at(-1).url).searchParams.getAll('after'))).toEqual([expect.stringMatching(/^2025-01-15T12:00:1\dZ~1~prometheus$/)]);
+  // The stream has answered: the two lines are neither repeated nor gone.
+  await page.waitForTimeout(1000);
+  await expect(lines(page)).toHaveCount(2);
+});
+
 async function saved(page) {
   const download = page.waitForEvent('download');
   await page.locator('#log-save button[type="submit"]').click();

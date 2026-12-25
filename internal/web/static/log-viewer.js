@@ -1,6 +1,6 @@
 // The one log viewer (ui/log-viewer): the log stream of one container or of a stack's containers together, followed
-// or read once. It keeps at most the newest lines, and never reconnects by itself, so nothing is shown twice or
-// passed off as gap-free. What a container printed is only ever set as text.
+// or read once. It keeps at most the newest lines. A followed stream that is lost is opened again while the page is
+// seen, from the newest line of each container. What a container printed is only ever set as text.
 (() => {
   const viewer = document.getElementById('container-logs');
   if (!viewer) return;
@@ -27,6 +27,10 @@
   let sources = [];
   let asked = []; // the services the open stream was asked not to read
   let pinned = true; // at the newest line, so it goes on being shown
+  const marks = new Map(); // by container: the newest line's time and how many lines have it
+  let lost = false; // the stream was cut and is not open again yet
+  let tries = 0;
+  let retry = 0;
 
   function setStatus(text, kind) {
     status.firstElementChild.className = 'ui-mark ui-mark-' + kind;
@@ -110,9 +114,18 @@
   }
   function received(data) {
     const rows = [];
+    for (const [from, at, , note] of data.lines) if (at && !note) mark(sources[from]?.name || '', at);
     if (data.skipped) rows.push(row(null, '', `${data.skipped.toLocaleString('en-US')} lines skipped`, true));
     for (const [from, at, text, note] of data.lines) rows.push(row(sources[from], at, text, note));
     append(rows);
+  }
+
+  // Go leaves out the zeros at the end of a time.
+  const nanos = at => at.slice(0, 19) + at.slice(20, -1).padEnd(9, '0');
+  function mark(name, at) {
+    const newest = marks.get(name);
+    if (!newest || nanos(at) > nanos(newest.at)) marks.set(name, { at, lines: 1 });
+    else if (at === newest.at) newest.lines++;
   }
 
   function services() {
@@ -147,25 +160,31 @@
   }
 
   function close() {
+    clearTimeout(retry);
+    lost = false;
     const open = source;
     source = null;
     open?.close();
   }
-  function address(follow) {
+  function address(follow, again) {
     const next = new URL(url, location.href);
     next.searchParams.set('tail', tailSelect.value || '100');
     next.searchParams.set('follow', follow ? '1' : '0');
     asked = single() ? [] : [...hidden];
     for (const name of asked) next.searchParams.append('hide', name);
+    if (again) for (const [name, at] of marks) next.searchParams.append('after', `${at.at}~${at.lines}~${name}`);
     return next.pathname + next.search;
   }
-  function connect() {
+  // again goes on after a stream that was lost.
+  function connect(again = false) {
     close();
     noLines('');
     if (!url) return;
     const follow = followToggle.checked;
-    setStatus(follow ? 'connecting' : 'loading snapshot', 'waiting');
-    const stream = new EventSource(address(follow));
+    if (again) lost = true;
+    else setStatus(follow ? 'connecting' : 'loading snapshot', 'waiting');
+    const stream = new EventSource(address(follow, again));
+    const began = Date.now();
     source = stream;
     const finish = (text, kind) => {
       if (source !== stream) return;
@@ -174,27 +193,51 @@
     };
     stream.onopen = () => {
       if (source !== stream || !follow) return;
+      lost = false;
       setStatus('live', 'ok');
       noLines('No log lines yet.');
     };
-    stream.addEventListener('sources', event => { if (source === stream) described(JSON.parse(event.data)); });
+    stream.addEventListener('sources', event => {
+      if (source !== stream) return;
+      const data = JSON.parse(event.data);
+      // Without times there is no telling which lines are here already.
+      if (again && (data.untimed || !marks.size)) clear();
+      again = false;
+      described(data);
+    });
     stream.onmessage = event => { if (source === stream) received(JSON.parse(event.data)); };
     stream.addEventListener('done', () => {
       if (source === stream) noLines('The engine sent no log lines.');
       finish(follow ? 'ended — reload to follow' : 'snapshot loaded', 'off');
     });
-    stream.addEventListener('stream-error', () => {
-      if (source === stream) noLines('');
-      finish('stream failed — reload to retry', 'wrong');
-    });
-    // Native EventSource retries from the beginning of the tail. Stop instead of
-    // duplicating old entries.
-    stream.onerror = () => {
-      if (source === stream) noLines('');
-      finish('disconnected — reload to try again', 'unknown');
+    // Native EventSource retries from the beginning of the tail, which would
+    // show lines twice.
+    const cut = (text, kind) => {
+      if (source !== stream) return;
+      noLines('');
+      if (!follow) return finish(text, kind);
+      close();
+      lost = true;
+      setStatus('disconnected — trying again', 'unknown');
+      if (Date.now() - began > 30000) tries = 0; // it held for a while
+      const wait = Math.min(1000 * 2 ** tries++, 30000);
+      if (document.visibilityState === 'visible') retry = setTimeout(connect, wait, true);
     };
+    stream.addEventListener('stream-error', () => cut('stream failed — reload to retry', 'wrong'));
+    stream.onerror = () => cut('disconnected — reload to try again', 'unknown');
   }
-  function restart() { clear(); connect(); }
+  function restart() {
+    marks.clear();
+    tries = 0;
+    clear();
+    connect();
+  }
+  // A hidden page asks nothing: it goes on once it is seen.
+  document.addEventListener('visibilitychange', () => {
+    if (!lost || source) return;
+    clearTimeout(retry);
+    if (document.visibilityState === 'visible') connect(true);
+  });
 
   function show() {
     const current = prefs.read();
@@ -334,6 +377,7 @@
 
   window.addEventListener('pagehide', () => {
     close();
+    marks.clear();
     clear();
     setStatus('closed — reload to view logs', 'off');
   });
@@ -344,6 +388,8 @@
     show(next) {
       if (next === url) return;
       url = next;
+      marks.clear();
+      tries = 0;
       clear();
       sources = [];
       if (chips) chips.hidden = true;
@@ -352,7 +398,7 @@
       if (!url) setStatus('closed', 'off');
     },
     stop() {
-      if (!source) return;
+      if (!source && !lost) return;
       close();
       setStatus('paused — reload for a snapshot', 'off');
     },

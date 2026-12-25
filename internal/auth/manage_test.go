@@ -3,13 +3,18 @@
 package auth
 
 import (
+	"bytes"
 	"context"
+	"crypto/pbkdf2"
+	"crypto/sha256"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/umayr/brine/internal/auth/rounds"
 )
 
 func useCredentialSession(t *testing.T, a *Authenticator) (*http.Request, string) {
@@ -178,5 +183,62 @@ func TestCredentialReauthenticationSharesLoginRateLimit(t *testing.T) {
 	ctx := withInfo(context.Background(), requestInfo{method: "bearer", user: "admin"})
 	if _, err := a.ManageCredentials(req.WithContext(ctx), CredentialChange{Action: RegenerateAPIToken, CurrentPassword: strings.Repeat("x", 20)}); !errors.Is(err, ErrCredentialSession) {
 		t.Fatal("bearer identity admitted to browser settings", err)
+	}
+}
+
+func TestAnOldHashIsRenewedAtSignIn(t *testing.T) {
+	dir := credentialTestDir(t)
+	a, creds, path, err := NewWithCredentials(Config{}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// As Brine 0.39 left it.
+	a.delay = 0
+	old := passwordHash{Salt: a.login.Salt}
+	if old.Key, err = pbkdf2.Key(sha256.New, creds.Password, old.Salt, rounds.OldPassword, passwordKeyLength); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.management.rewrite(func(stored *storedCredentials) error { stored.Password = old; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	a.login.passwordHash = old
+	stored := func() storedCredentials {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := parseCredentials(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	before := stored()
+
+	if got := doLogin(t, a, creds.User, "wrong", "").StatusCode; got != http.StatusUnauthorized || !bytes.Equal(stored().Password.Key, old.Key) {
+		t.Fatal("a wrong password was accepted or stored", got)
+	}
+	if got := doLogin(t, a, creds.User, creds.Password, "").StatusCode; got != http.StatusSeeOther {
+		t.Fatal("the old hash was refused", got)
+	}
+	after := stored()
+	renewed := loginCredential{user: creds.User, passwordHash: after.Password}
+	if renewed.iterations(creds.User, creds.Password) != rounds.Password || bytes.Equal(after.Password.Salt, old.Salt) {
+		t.Fatal("the hash was not renewed")
+	}
+	if after.User != before.User || !bytes.Equal(after.APIToken, before.APIToken) {
+		t.Fatal("another credential changed")
+	}
+	if got := doLogin(t, a, creds.User, creds.Password, "").StatusCode; got != http.StatusSeeOther || !bytes.Equal(stored().Password.Key, after.Password.Key) {
+		t.Fatal("the renewed hash was refused or renewed again", got)
+	}
+}
+
+func BenchmarkPasswordHash(b *testing.B) {
+	for b.Loop() {
+		if _, err := hashPassword("synthetic password"); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

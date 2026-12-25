@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/containers/podman/v5/pkg/bindings/containers"
 	podmanvolumes "github.com/containers/podman/v5/pkg/bindings/volumes"
-	"github.com/docker/docker/client"
 
 	"github.com/umayr/brine/dill/internal/config"
 )
@@ -154,7 +154,7 @@ func readMarker(ctx context.Context, v config.VolumeMount, open openArchive) (st
 func (d *DockerEngine) openProbe(probe string) openArchive {
 	return func(ctx context.Context, _ config.VolumeMount, path string) (io.ReadCloser, error) {
 		r, _, err := d.cli.CopyFromContainer(ctx, probe, path)
-		if client.IsErrNotFound(err) {
+		if cerrdefs.IsNotFound(err) {
 			return nil, errNoMarker
 		}
 		return r, err

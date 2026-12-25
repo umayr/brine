@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"regexp"
 	"testing"
 )
 
@@ -65,13 +64,6 @@ func (s *Set) Check(name string, got []byte) {
 	if !bytes.Equal(got, want) {
 		s.t.Errorf("golden %s differs (UPDATE_GOLDEN=1 rewrites it)\n got: %s\nwant: %s", name, got, want)
 	}
-}
-
-// Pin replaces the string value of every member called key, for the clock and
-// random values an encoder cannot be handed. Call it on real output only.
-func Pin(body []byte, key, value string) []byte {
-	member := regexp.MustCompile(`("` + regexp.QuoteMeta(key) + `": ?)"[^"]*"`)
-	return member.ReplaceAll(body, []byte(`${1}"`+value+`"`))
 }
 
 // Root is the directory of Dill, which holds the schema.

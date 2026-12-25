@@ -52,7 +52,7 @@ async function main() {
     input: `FROM docker.io/library/alpine:3.22\nLABEL io.brine.cleanup=${prefix}\n`,
   });
   owned.image = true;
-  const brine = run('docker', ['--context', 'default', 'run', '-d', '--name', `${prefix}-brine`, '-p', '127.0.0.1::8080', '-v', '/var/run/docker.sock:/var/run/docker.sock', '-e', 'BRINE_AUTH_PASSWORD', '-e', 'BRINE_API_TOKEN', 'brine:ci', '--bind', '0.0.0.0', '--engine-socket', 'unix:///var/run/docker.sock'],  { env: { ...process.env, BRINE_AUTH_PASSWORD: password, BRINE_API_TOKEN: token } });
+  const brine = run('docker', ['--context', 'default', 'run', '-d', '--name', `${prefix}-brine`, '-p', '127.0.0.1::8080', '-v', '/var/run/docker.sock:/var/run/docker.sock', '--tmpfs', '/data:mode=0700', '-e', 'BRINE_AUTH_PASSWORD', '-e', 'BRINE_API_TOKEN', 'brine:ci', '--bind', '0.0.0.0', '--engine-socket', 'unix:///var/run/docker.sock'],  { env: { ...process.env, BRINE_AUTH_PASSWORD: password, BRINE_API_TOKEN: token } });
   owned.containers.add(brine);
   const port = docker('port', brine, '8080/tcp');
   assert.match(port, /^127\.0\.0\.1:\d+$/);

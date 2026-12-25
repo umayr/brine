@@ -170,6 +170,13 @@ class BindMount {
   /// container (the cAdvisor and node-exporter `/:/host:ro,rslave` pattern).
   propagation: BindPropagation?
 
+  /// Give the source, and all in it, the SELinux label that lets containers use
+  /// it, as `:z` ("shared") and `:Z` ("private", for this container alone) do in
+  /// Compose. Only needed on a host with SELinux, and changes nothing without it.
+  /// Refused for folders of the system, such as `/etc` and `/home`: a new label
+  /// on those can stop the host from working.
+  relabel: MountRelabel?
+
   /// Refuse to create a container unless this marker file is at the root of the
   /// source, as proof that the right storage is mounted there. Needs an absolute
   /// `source`.
@@ -192,6 +199,9 @@ class StorageMarker {
   file: String(length <= 255, matches(Regex(#"[A-Za-z0-9_.-]+"#)), this != ".", this != "..") =
     ".dill-storage"
 }
+
+/// Who may use a relabelled mount: every container, or only the one it is of.
+typealias MountRelabel = "shared" | "private"
 
 /// Bind mount propagation modes. The `r` modes apply to the whole mount tree.
 typealias BindPropagation = "private" | "rprivate" | "shared" | "rshared" | "slave" | "rslave"

@@ -97,7 +97,7 @@ func TestIdentifierTypesActualPkl(t *testing.T) {
 			if !errors.As(err, &evaluator) {
 				t.Fatalf("error = %v; want a Pkl evaluation error", err)
 			}
-			if msg := err.Error(); !strings.Contains(msg, "constraint") && !strings.Contains(msg, "Expected value of type") {
+			if msg := err.Error(); !strings.Contains(msg, "\nat dill#") {
 				t.Fatalf("failed for another reason: %v", err)
 			}
 		})

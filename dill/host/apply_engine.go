@@ -353,8 +353,11 @@ func (a *applyRun) imageUnchanged(ctx context.Context, inner orchestrator.Engine
 	if service == nil {
 		return nil
 	}
-	id, err := inner.LocalImageID(orchestrator.WithPlatform(ctx, service.Platform), service.ImageRef())
-	if err != nil {
+	var id string
+	if err := a.bounded(ctx, func(ctx context.Context) (err error) {
+		id, err = inner.LocalImageID(orchestrator.WithPlatform(ctx, service.Platform), service.ImageRef())
+		return err
+	}); err != nil {
 		return err
 	}
 	var want string

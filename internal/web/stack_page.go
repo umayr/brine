@@ -385,9 +385,6 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 		}
 		out = append(out, *a)
 	}
-	if d.Deployed.State == "unknown" && d.Deployed.Show {
-		out = append(out, stackAlert{Level: levelUnknown, Text: capitalize(d.Deployed.Label), Tip: d.Deployed.Note})
-	}
 	// Held source has its own alert above, and a version gone back to has too.
 	if d.Undeployed && held == nil && d.Earlier == nil {
 		out = append(out, stackAlert{Level: levelWaiting, ID: "stack-ahead", Text: "Not deployed: the saved source differs from the last deploy", Buttons: planButtons("plan", "Plan")})
@@ -440,7 +437,6 @@ func (h *Handler) newsOfRecords(r *http.Request, stack *store.Stack) []stackAler
 	d.Silent = h.silentHost(stack)
 	d.Waiting = h.waitingOf(stack.Name)
 	if auth.CookieAuthenticated(r) {
-		d.Deployed = h.deployedRevision(r.Context(), stack)
 		d.Undeployed = h.undeployed(stack)
 		d.LastAttempt = h.stackAttempt(stack)
 	}

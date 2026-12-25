@@ -24,8 +24,6 @@ func composeText(n *yaml.Node, label string) (text string, rewritten bool, err e
 			}
 			text = fmt.Sprint(v)
 			return text, text != n.Value, nil
-		case "!!null":
-			return "", false, problem(n, label+" has no value: Compose takes it from the host's environment")
 		}
 	}
 	text, err = interpolated(n, label)

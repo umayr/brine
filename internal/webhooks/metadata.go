@@ -32,7 +32,7 @@ func (s *Service) ConfigureMetadataObservation(observe MetadataObservationFunc) 
 // The previous metadata head proves its predecessor committed, closing the
 // callback/crash window before another mutation can replace that evidence.
 func (s *Service) BeginMetadataMutation(ctx context.Context, name, stackID, beforeHead, kind string, events []Event) (string, error) {
-	if !validID(name) || !validID(stackID) || (beforeHead != "" && !validID(beforeHead)) || !contains([]string{"write", "delete", "restore", "registry"}, kind) || len(events) == 0 || len(events) > 8 {
+	if !validID(name) || !validID(stackID) || (beforeHead != "" && !validID(beforeHead)) || !contains([]string{"write", "delete", "registry"}, kind) || len(events) == 0 || len(events) > 8 {
 		return "", ErrInvalid
 	}
 	tx, e := s.db.BeginTx(ctx, nil)
@@ -222,9 +222,6 @@ func (s *Service) ReconcileMetadata(ctx context.Context) error {
 	for _, r := range out {
 		for _, event := range r.events {
 			if e = s.Publish(ctx, event); e != nil {
-				if errors.Is(e, ErrCapacity) {
-					return nil
-				}
 				return e
 			}
 		}

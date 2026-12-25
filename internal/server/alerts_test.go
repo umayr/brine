@@ -86,6 +86,21 @@ func TestAlertDestinationsAreWriteOnly(t *testing.T) {
 		}
 	}
 	answers := send(http.MethodGet, "/api/alerts", "", bearer).Body.String() + send(http.MethodGet, "/settings/alerts", "", session(false)).Body.String()
+	home := url.Values{"kind": {"ntfy"}, "address": {"http://192.168.77.1/topic"}, "private": {"on"}, "kinds": {"host"}}.Encode()
+	for name, change := range map[string]func(*http.Request){"nobody": nobody, "no CSRF": session(false), "API token": bearer} {
+		if w := send(http.MethodPost, "/settings/alerts", home, change); !refused(w.Code) || len(list()) != 2 {
+			t.Fatalf("%s allowed a private address: %d", name, w.Code)
+		}
+	}
+	if w := send(http.MethodPost, "/settings/alerts", home, session(true)); w.Header().Get("HX-Redirect") == "" || len(list()) != 3 || !list()[2].Private {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if log, err := os.ReadFile(s.audit.Path()); err != nil || !strings.Contains(string(log), `"options":["private-network"]`) {
+		t.Fatal(string(log), err)
+	}
+	if err := s.webhooks.DeleteAlertDestination(ctx, list()[2].ID); err != nil {
+		t.Fatal(err)
+	}
 	// A refusal repeats nothing that was typed.
 	bad := url.Values{"kind": {"slack"}, "address": {"http://slack.example.invalid/" + secret}, "kinds": {"host"}}.Encode()
 	answers += send(http.MethodPost, "/settings/alerts", bad, session(true)).Body.String()

@@ -20,18 +20,7 @@
 
   // ------------------------------------------------------------ preferences
 
-  // The Live updates preference is the browser's, shared with the inventory pages.
-  const PREF_KEY = 'brine-live-updates';
-  const INTERVALS = [5, 10, 30, 60];
-  function prefs() {
-    try {
-      const value = JSON.parse(localStorage.getItem(PREF_KEY));
-      return {
-        enabled: typeof value?.enabled === 'boolean' ? value.enabled : true,
-        interval: INTERVALS.includes(value?.interval) ? value.interval : 5,
-      };
-    } catch (_) { return { enabled: true, interval: 5 }; }
-  }
+  const prefs = () => BrineUI.live.read();
 
   // ------------------------------------------------------------ formatting
 
@@ -61,7 +50,7 @@
 
   const hosts = new Map(); // id -> state
   function host(id) {
-    if (!hosts.has(id)) hosts.set(id, { id, points: [], lastRecv: 0, notice: '', engineMissing: false, dead: '', stop: false });
+    if (!hosts.has(id)) hosts.set(id, { id, points: [], lastRecv: 0, notice: '', engineMissing: false, dead: '' });
     return hosts.get(id);
   }
 
@@ -162,9 +151,12 @@
     return svg;
   }
 
-  // The recorded hour of a host, asked once, for the sparklines of a list.
+  // The recorded hour of a host, for the sparklines of a list. It is asked again
+  // before the live samples kept no longer reach back to it.
+  const RECORD_MS = 10 * 60 * 1000;
   async function record(st) {
-    st.recorded = [];
+    st.recordedAt = Date.now();
+    st.recorded ||= [];
     try {
       const response = await fetch(`/web/hosts/${encodeURIComponent(st.id)}/history?range=1h`, { credentials: 'same-origin', cache: 'no-store' });
       if (!response.ok) return;
@@ -526,7 +518,7 @@
       const live = row.dataset.hostMetrics === 'live';
       if (!live && !$('[data-last]', row)) continue;
       const st = host(row.dataset.host);
-      if (!st.recorded && row.closest('[data-history]')) record(st);
+      if (!(now - st.recordedAt < RECORD_MS) && row.closest('[data-history]')) record(st);
       const note = $('[data-live-note]', row);
       if (!live) {
         // A silent host: what Brine recorded of it, drawn as old.
@@ -609,7 +601,7 @@
         case 'disconnected': st.dead = 'This host is not connected.'; break;
         case 'ended': st.dead = `The connection to this host ended${st.lastRecv ? ' after ' + clock(st.lastRecv) : ''}.`; break;
         case 'unavailable': st.dead = s.reason === 'ENGINE_UNAVAILABLE' ? 'Engine unavailable: the agent could not reach its engine.' : `The host did not start metrics${s.reason ? ' (' + s.reason.toLowerCase().replace(/_/g, ' ') + ')' : ''}.`; break;
-        case 'off': case 'unknown': case 'gone': st.dead = ''; st.stop = true; break;
+        case 'off': case 'unknown': case 'gone': st.dead = ''; break;
         case 'done': break;
       }
       render();
@@ -712,7 +704,7 @@
   // The detail page has no Refresh button of its own: the same hook lives in its header.
 
   for (const event of ['visibilitychange', 'focusin', 'focusout']) document.addEventListener(event, () => queueMicrotask(sync));
-  window.addEventListener('storage', event => { if (event.key === PREF_KEY || event.key === null) sync(); });
+  window.addEventListener('storage', event => { if (event.key === BrineUI.live.key || event.key === null) sync(); });
   window.addEventListener('pagehide', () => { paused = true; closeStream(); });
   window.addEventListener('pageshow', () => { paused = false; sync(); });
   new MutationObserver(sync).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });

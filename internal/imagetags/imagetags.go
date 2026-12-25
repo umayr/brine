@@ -126,6 +126,30 @@ func step(a, b version) string {
 	return Patch
 }
 
+// Steps are the steps that a later version of tag can be away from it: 17.2 has
+// no patch, and 17 only a major one. None means the tag is not a version.
+func Steps(tag string) []string {
+	v, err := parse(tag)
+	if err != nil {
+		return nil
+	}
+	var steps []string
+	if len(v.numbers) > 2 || len(v.counters) > 0 {
+		steps = append(steps, Patch)
+	}
+	if len(v.numbers) > 1 {
+		steps = append(steps, Minor)
+	}
+	return append(steps, Major)
+}
+
+// Early is whether tag is a version below 1.0, of which a minor step may break
+// what uses it as a major one does.
+func Early(tag string) bool {
+	v, err := parse(tag)
+	return err == nil && len(v.numbers) > 1 && v.numbers[0] == 0
+}
+
 // Since returns the newest patch, minor and major steps past deployed among
 // tags, in that order. None means no tag of its shape is later.
 func Since(deployed string, tags []string) ([]Newer, error) {

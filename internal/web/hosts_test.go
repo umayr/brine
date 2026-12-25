@@ -155,7 +155,7 @@ func TestHostsWithoutPairing(t *testing.T) {
 		t.Errorf("palette has no Hosts: %s", w.Body)
 	}
 	rig.handler.EnableHosts(rig.lab.Manager(), nil)
-	if rig.handler.hostsOn() {
+	if rig.handler.hosts != nil {
 		t.Error("hosts turned on without a pairing service")
 	}
 }
@@ -458,11 +458,11 @@ func TestHostStreamRefusesBadRequests(t *testing.T) {
 		}
 	}
 	many := url.Values{"interval": {"5"}}
-	for i := 0; i < 65; i++ {
+	for i := range maxStreamHosts + 1 {
 		many.Add("host", "h"+string(rune('a'+i%26))+string(rune('a'+i/26)))
 	}
 	if w := rig.do("GET", "/web/hosts/stream?"+many.Encode(), hostsBearer(), nil); w.Code != http.StatusBadRequest {
-		t.Errorf("65 hosts: %d", w.Code)
+		t.Errorf("%d hosts: %d", maxStreamHosts+1, w.Code)
 	}
 	if w := rig.do("GET", "/web/hosts/stream?host=a&interval=5", nil, nil); w.Code != http.StatusFound || !strings.HasPrefix(w.Header().Get("Location"), "/login") {
 		t.Errorf("anonymous: %d", w.Code)

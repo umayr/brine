@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/containers/podman/v5/pkg/bindings/containers"
 	"github.com/containers/podman/v5/pkg/specgen"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/client"
 
 	"github.com/umayr/brine/dill/internal/config"
 )
@@ -142,7 +142,7 @@ func (d *DockerEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 		return "", err
 	}
 	mounts = append(mounts, secretBinds(s.Secrets)...)
-	r, e := d.cli.ContainerCreate(ctx, &container.Config{Image: s.Image, User: s.User, Entrypoint: s.Entrypoint, Cmd: s.Command, Env: s.Env, Labels: s.Labels}, &container.HostConfig{NetworkMode: container.NetworkMode(s.Network), RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled}, CapDrop: s.CapDrop, SecurityOpt: securityOpt, Mounts: mounts, Tmpfs: tmpfs}, nil, nil, s.Name)
+	r, e := d.cli.ContainerCreate(ctx, &container.Config{Image: s.Image, User: s.User, Entrypoint: s.Entrypoint, Cmd: s.Command, Env: s.Env, Labels: s.Labels}, &container.HostConfig{NetworkMode: container.NetworkMode(s.Network), RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled}, CapDrop: s.CapDrop, SecurityOpt: securityOpt, Mounts: mounts, Binds: relabelledBinds(s.Mounts), Tmpfs: tmpfs}, nil, nil, s.Name)
 	if e != nil || !validJobID(r.ID) {
 		return "", errJob
 	}
@@ -188,7 +188,7 @@ func (d *DockerEngine) RemoveJob(ctx context.Context, id string) error {
 
 func (d *DockerEngine) InspectJob(ctx context.Context, name string) (JobState, error) {
 	info, err := d.cli.ContainerInspect(ctx, name)
-	if client.IsErrNotFound(err) {
+	if cerrdefs.IsNotFound(err) {
 		return JobState{}, ErrNotFound
 	}
 	if err != nil || info.ContainerJSONBase == nil || info.State == nil || info.Config == nil || !validJobID(info.ID) {

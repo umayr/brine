@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/containerd/errdefs"
@@ -286,7 +287,19 @@ func localLogs(w http.ResponseWriter, r *http.Request, eng engine.Engine, id str
 // streamLogs sends each line as an event, then a done event that says whether
 // the stream ended or broke.
 func streamLogs(w http.ResponseWriter, rc io.Reader, incomplete string) {
+	// The engine adapter has already demultiplexed stdout/stderr.
+	terminal := "stream ended"
+	if err := streamLines(w, rc, func([]byte) {}); err != nil {
+		terminal = incomplete
+	}
+	fmt.Fprintf(w, "event: done\ndata: %s\n\n", terminal)
+}
 
+// streamLines sends each line of rc as an event. A line may hold a carriage
+// return, which ends a line of an event too: what follows it is sent as more of
+// the same event, so that it cannot pass for one of Brine's. A line longer than
+// the scanner holds is sent in pieces. Each is given to seen as well.
+func streamLines(w http.ResponseWriter, rc io.Reader, seen func(line []byte)) error {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -294,22 +307,20 @@ func streamLogs(w http.ResponseWriter, rc io.Reader, incomplete string) {
 	w.WriteHeader(http.StatusOK)
 
 	flusher, canFlush := w.(http.Flusher)
-
-	// The engine adapter has already demultiplexed stdout/stderr.
 	scanner := bufio.NewScanner(rc)
+	scanner.Split(func(data []byte, atEOF bool) (int, []byte, error) {
+		n, line, err := bufio.ScanLines(data, atEOF)
+		if n == 0 && len(data) == bufio.MaxScanTokenSize {
+			return len(data), data, nil
+		}
+		return n, line, err
+	})
 	for scanner.Scan() {
-		line := scanner.Text()
-		fmt.Fprintf(w, "data: %s\n\n", line)
+		seen(scanner.Bytes())
+		fmt.Fprintf(w, "data: %s\n\n", strings.ReplaceAll(scanner.Text(), "\r", "\ndata: "))
 		if canFlush {
 			flusher.Flush()
 		}
 	}
-	terminal := "stream ended"
-	if scanner.Err() != nil {
-		terminal = incomplete
-	}
-	fmt.Fprintf(w, "event: done\ndata: %s\n\n", terminal)
-	if canFlush {
-		flusher.Flush()
-	}
+	return scanner.Err()
 }

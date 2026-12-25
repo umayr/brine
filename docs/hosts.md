@@ -107,8 +107,9 @@ until they expire. Stacks bound to it can only be moved or forgotten.
   command sets `--stop-timeout 200`. If you start the agent yourself, set it
   (Compose `stop_grace_period: 200s`, systemd `TimeoutStopSec=`); Docker's
   default kills after 10 seconds. On SIGTERM the agent takes no new work,
-  cancels running deploys, lets the step in flight finish and answers status. One
-  still running at the limit is **unknown**. A second signal exits at once.
+  cancels running deploys, lets the service being replaced finish and answers
+  status. One still running at the limit is **unknown**. A second signal exits at
+  once.
 
 ## What leaves the host
 

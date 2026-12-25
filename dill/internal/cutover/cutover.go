@@ -335,7 +335,7 @@ func (b *builder) networks(ctx context.Context, cfg *config.DillConfig, stack st
 		if err != nil {
 			return err
 		}
-		if len(svc.Networks) == 0 && svc.NetworkMode == "" && svc.NetworkOwner == "" {
+		if svc.OnStackNetwork() {
 			if err := check(config.ResolvedNetwork{Declared: config.DefaultNetwork, EngineName: stack, Implicit: true}); err != nil {
 				return err
 			}

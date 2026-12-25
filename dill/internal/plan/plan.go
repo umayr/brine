@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -221,10 +222,17 @@ func Compute(ctx context.Context, cfg *config.DillConfig, engine Source, stackNa
 
 // planNetworks verifies every attached network before any mutation: external
 // networks must exist, and an existing managed network must carry this stack's
-// ownership labels.
+// ownership labels, as must the one named after the stack when it is new.
 func planNetworks(ctx context.Context, cfg *config.DillConfig, engine Source, stackName string) ([]NetworkAction, error) {
 	seen := map[string]bool{}
 	var out []NetworkAction
+	if slices.ContainsFunc(cfg.StorageWorkloads(), func(w config.StorageWorkload) bool {
+		return w.Workload != nil && w.Workload.OnStackNetwork()
+	}) {
+		if err := orchestrator.CheckStackNetwork(ctx, engine, stackName); err != nil {
+			return nil, err
+		}
+	}
 	names := make([]string, 0, len(cfg.Services))
 	for name := range cfg.Services {
 		names = append(names, name)
@@ -521,7 +529,11 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 		diffs = append(diffs, FieldDiff{Field: "image_id", Before: shortImageID(got), After: shortImageID(want)})
 	}
 
-	// env — only keys defined in desired config
+	// What only the container has was taken out of the recipe if the recipe
+	// changed. Otherwise an engine or an image added it.
+	edited := gotHash != "" && gotHash != wantHash
+
+	// env
 	for k, want := range svc.Environment {
 		got, exists := live.Env[k]
 		if !exists || want != got {
@@ -532,6 +544,17 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 			}
 			diffs = append(diffs, FieldDiff{Field: "env." + k, Before: before, After: after})
 		}
+	}
+	for k, got := range live.Env {
+		inherited, exists := live.ImageEnv[k]
+		if _, wanted := svc.Environment[k]; !edited || wanted || exists && inherited == got {
+			continue
+		}
+		after := "[unset]"
+		if exists {
+			after = cmp.Or(RedactValue(inherited), "[empty]")
+		}
+		diffs = append(diffs, FieldDiff{Field: "env." + k, Before: cmp.Or(RedactValue(got), "[empty]"), After: after})
 	}
 
 	// ports
@@ -547,6 +570,11 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 		return nil, fmt.Errorf("normalizing volumes: %w", err)
 	}
 	desiredVols = config.ResolveVolumes(desiredVols, stackName)
+	if !live.RelabelKnown {
+		for i := range desiredVols {
+			desiredVols[i].Relabel = ""
+		}
+	}
 	liveVolumes := live.Volumes
 	_, marked := live.SystemLabels[orchestrator.SecretEnabledLabel]
 	if len(svc.Secrets) > 0 || marked || hadFiles {
@@ -577,6 +605,9 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 	// does not list them among the mounts at all.
 	volumeDiffs := diffVolumes(withoutTmpfs(desiredVols), withoutTmpfs(liveVolumes))
 	volumeDiffs = append(volumeDiffs, diffTmpfs(desiredVols, live)...)
+	if edited {
+		volumeDiffs = append(volumeDiffs, removedMounts(desiredVols, liveVolumes, live)...)
+	}
 	if len(svc.Secrets) > 0 || marked || hadFiles {
 		// A stale/moved secret bind can occupy an ordinary target. Never render
 		// any live mount source inventory from a secret-marked service.
@@ -684,8 +715,8 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 		return nil, fmt.Errorf("normalizing resources: %w", err)
 	}
 	// Unset/zero resources defer to engine defaults (notably Podman's PID
-	// limit). Compare only explicitly requested limits, as with environment
-	// keys. Removing a previously configured limit is detected by config_hash.
+	// limit). Compare only explicitly requested limits, and those an edited
+	// recipe no longer asks for.
 	for _, field := range []struct {
 		name string
 		want int64
@@ -698,6 +729,10 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 		{"pidsLimit", resources.PidsLimit, live.Resources.PidsLimit},
 	} {
 		if field.want == 0 {
+			// Podman sets a process limit of its own.
+			if edited && field.got > 0 && field.name != "pidsLimit" {
+				diffs = append(diffs, FieldDiff{Field: field.name, Before: formatResourceValue(field.name, field.got)})
+			}
 			continue
 		}
 		// Engines represent unlimited PIDs as either zero or -1.
@@ -716,11 +751,7 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 	diffs = append(diffs, diffProcessFields(svc, live)...)
 	diffs = append(diffs, diffRuntimeFields(svc, live, gotHash == wantHash)...)
 
-	// user_labels — only check keys present in desired config.
-	// Live-only labels are skipped: they may be image-level labels baked into
-	// the image (e.g. nginx's MAINTAINER label) that dill never set and cannot
-	// remove. Flagging them as "will be removed" is a false positive since they
-	// reappear on every recreate regardless.
+	// user_labels
 	for k, want := range svc.Labels {
 		got, exists := live.UserLabels[k]
 		if !exists {
@@ -728,6 +759,13 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 		} else if want != got {
 			diffs = append(diffs, FieldDiff{Field: "label." + k, Before: got, After: want})
 		}
+	}
+	for k, got := range live.UserLabels {
+		inherited, exists := live.ImageLabels[k]
+		if _, wanted := svc.Labels[k]; !edited || wanted || exists && inherited == got {
+			continue
+		}
+		diffs = append(diffs, FieldDiff{Field: "label." + k, Before: cmp.Or(got, "[empty]"), After: inherited})
 	}
 
 	if filesChanged && len(diffs) == 0 {
@@ -913,7 +951,8 @@ func shortImageID(id string) string {
 	return id
 }
 
-// diffVolumes returns FieldDiff entries for volume mount changes.
+// diffVolumes returns FieldDiff entries for the desired mounts that differ. For
+// those only the container has, see removedMounts.
 func diffVolumes(desired, live []config.VolumeMount) []FieldDiff {
 	key := func(v config.VolumeMount) string { return v.Target }
 
@@ -935,11 +974,25 @@ func diffVolumes(desired, live []config.VolumeMount) []FieldDiff {
 			diffs = append(diffs, FieldDiff{Field: "volume." + k, Before: volStr(lv), After: volStr(dv)})
 		}
 	}
-	for range liveSet {
-		// Live-only volumes are not flagged as diffs: the engine may inject
-		// anonymous volumes for targets declared in the image's VOLUME directive
-		// that the user never configured. We can't distinguish those from
-		// volumes the user intentionally removed without storing prior state.
+	return diffs
+}
+
+// removedMounts returns the mounts of the container that an edited recipe no
+// longer asks for. An anonymous volume is not one: the new container keeps it.
+func removedMounts(desired, live []config.VolumeMount, c *orchestrator.LiveConfig) []FieldDiff {
+	wanted := func(target string) bool {
+		return slices.ContainsFunc(desired, func(d config.VolumeMount) bool { return d.Target == target })
+	}
+	var diffs []FieldDiff
+	for _, v := range withoutTmpfs(live) {
+		if !wanted(v.Target) && !slices.ContainsFunc(c.AnonymousVolumes, func(a config.VolumeMount) bool { return a.Target == v.Target }) {
+			diffs = append(diffs, FieldDiff{Field: "volume." + v.Target, Before: volStr(v)})
+		}
+	}
+	for _, t := range c.Tmpfs {
+		if !wanted(t.Target) {
+			diffs = append(diffs, FieldDiff{Field: "tmpfs." + t.Target, Before: describeTmpfs(t.Options)})
+		}
 	}
 	return diffs
 }
@@ -959,6 +1012,9 @@ func volStr(v config.VolumeMount) string {
 	// is not written, so an unset propagation never reads as drift.
 	if p := v.EffectivePropagation(); p != "" && p != config.DefaultBindPropagation {
 		s += ":" + p
+	}
+	if v.Relabel != "" {
+		s += ":relabel " + v.Relabel
 	}
 	return s
 }
@@ -1039,10 +1095,9 @@ func secretMountDrift(desired []config.ResolvedSecret, configured, live []config
 				changed = true
 			}
 			seen[m.Target] = true
-		} else if m.Type == "bind" && !ordinaryTargets[m.Target] {
-			// Unknown host-file binds are not image-injected anonymous volumes.
-			changed = true
 		} else {
+			// Unknown host-file binds are not image-injected anonymous volumes.
+			changed = changed || m.Type == "bind" && !ordinaryTargets[m.Target]
 			ordinary = append(ordinary, m)
 		}
 	}

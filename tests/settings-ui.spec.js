@@ -90,7 +90,7 @@ test('Building blocks and Networks & volumes filter their rows', async ({ page }
   await expect(page.locator('#resources-tables [data-row]').filter({ visible: true })).toHaveCount(1);
 });
 
-for (const [name, route] of [['appearance', '/settings'], ['live updates', '/settings/live-updates'], ['general', '/settings/general'], ['secrets', '/settings/secrets'], ['source history', '/settings/source-history'], ['variables', '/variables'], ['new stack', '/stacks/new'], ['editor', '/stacks/homepage/edit'], ['snippets', '/recipes'], ['new snippet', '/recipes/new'], ['resources', '/resources']]) {
+for (const [name, route] of [['appearance', '/settings'], ['live updates', '/settings/live-updates'], ['general', '/settings/general'], ['secrets', '/settings/secrets'], ['variables', '/variables'], ['new stack', '/stacks/new'], ['editor', '/stacks/homepage/edit'], ['snippets', '/recipes'], ['new snippet', '/recipes/new'], ['resources', '/resources']]) {
   test(`${name} fits a 390px screen in both themes`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     for (const theme of ['light', 'dark']) {
@@ -117,7 +117,7 @@ test('settings rows keep label and control reachable on mobile', async ({ page }
   const toggle = page.getByRole('button', { name: 'Settings: Appearance' });
   await toggle.focus();
   await page.keyboard.press('Enter');
-  await expect(links).toHaveCount(21);
+  await expect(links).toHaveCount(20);
   await page.keyboard.press('Tab');
   await expect(links.first()).toBeFocused();
   await page.keyboard.press('Escape');
