@@ -123,7 +123,6 @@ type activityChip struct {
 
 type activityPageData struct {
 	pageData
-	Crumbs                   []Crumb
 	Rows                     []activityRecord
 	Filter                   activityFilter
 	Chips                    []activityChip
@@ -208,7 +207,6 @@ func (h *Handler) activityList(w http.ResponseWriter, r *http.Request) {
 	start, end, page, pages := pageOf(len(matching), page, activityPageSize)
 	data := &activityPageData{
 		pageData: pageData{Page: "activity"},
-		Crumbs:   []Crumb{{Label: "Activity"}},
 		Rows:     matching[start:end], Filter: f, Chips: chips,
 		Stacks:  distinct(snap.Records, func(a activityRecord) string { return a.Stack }),
 		Targets: distinct(snap.Records, func(a activityRecord) string { return a.Target }),

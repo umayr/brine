@@ -122,7 +122,7 @@ func TestOlderAgentIsNeverAskedToRemove(t *testing.T) {
 				`service "web": unknown property "gpus"`: "a service with GPUs",
 			} {
 				r.host.refusal = &agentapi.Refusal{Reason: "invalid_config", Detail: detail}
-				hasAll(t, "refusal", r.plan(nil), "Update this host", "The recipe has "+what)
+				hasAll(t, "refusal", r.plan(nil), "Update this host", "The stack file has "+what)
 			}
 		})
 	}
@@ -236,7 +236,7 @@ func TestUnattendedDeployAsksWhereItCan(t *testing.T) {
 
 func TestAutomaticDeploySettingSaysItDeletes(t *testing.T) {
 	r := removalRig(t, "paired")
-	hasAll(t, "stack page", r.page("/stacks/web"), "deletes expired snapshots, for good, where the recipe has a remove command")
+	hasAll(t, "stack page", r.page("/stacks/web"), "deletes expired snapshots, for good, where the stack file has a remove command")
 }
 
 // A removal that failed or has no known end leaves the deploy succeeded, is

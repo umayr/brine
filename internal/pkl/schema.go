@@ -32,6 +32,13 @@ func VersionURI(version string) string {
 	return "package://pkg.ushd.ca/dill@" + version + "#/dill.pkl"
 }
 
+var amendsPublished = regexp.MustCompile(`(?m)^amends "package://pkg\.ushd\.ca/dill@[0-9.]+#/dill\.pkl"`)
+
+// AmendingNewest is recipe amending the version that a new stack does.
+func AmendingNewest(recipe string) string {
+	return amendsPublished.ReplaceAllLiteralString(recipe, `amends "`+SchemaURI+`"`)
+}
+
 // UseVersion sets SchemaURI for this build of Brine. Call it once, at the start.
 func UseVersion(version string) {
 	SchemaURI = schemaURI(version)

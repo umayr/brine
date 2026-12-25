@@ -164,7 +164,7 @@ var runActionWords = map[string]string{runs.Deploy: "Deploy", runs.Update: "Upda
 // stepStates are a step's state as a tone and a word. Anything else is unknown.
 var stepStates = map[string][2]string{
 	runs.Pending: {"neutral", "Not started"}, runs.Planned: {"neutral", "Planned"}, runs.Running: {"run", "Running"},
-	runs.UpToDate: {"ok", "Up to date"}, runs.Succeeded: {"ok", "Succeeded"}, runs.Failed: {"err", "Failed"},
+	runs.UpToDate: {"ok", "Up to date"}, runs.Skipped: {"neutral", "Skipped: stopped"}, runs.Succeeded: {"ok", "Succeeded"}, runs.Failed: {"err", "Failed"},
 	runs.Refused: {"err", "Refused"}, runs.Waiting: {"warn", "Waits for a second person"}, runs.NotRun: {"neutral", "Not run"},
 }
 
@@ -193,6 +193,9 @@ var runReasons = map[string]string{
 	"bindings_changed":       "The stack's secret bindings changed since the plan.",
 	"review_replaced":        "The stack was planned again since.",
 	"waiting_for_approval":   "Another person has to approve it on the stack's page.",
+	"stopped":                "It keeps its version until you press Update on its page.",
+	"no_containers":          "It has no containers.",
+	"state_unknown":          "Whether it is stopped cannot be read, so nothing was sent.",
 	"not_recorded":           "The run could not be saved, so nothing more was sent.",
 	"rolled_back":            "The update failed and the previous containers are back.",
 	"execution_failed":       "It did not succeed. See the stack's History.",
@@ -235,6 +238,9 @@ func executionView(e runs.Execution) runExecutionView {
 	for _, s := range e.Steps {
 		row := runStepView{Step: s, Why: runReason(s.Reason, s.Words)}
 		row.Tone, row.Label = stateWords(stepStates, s.State)
+		if s.Reason == StackNoContainers {
+			row.Label = "Skipped: not running"
+		}
 		v.Rows = append(v.Rows, row)
 	}
 	return v
@@ -257,10 +263,15 @@ func row(v runs.View) runRow {
 
 // runForm is the values of the form that saves a run.
 type runForm struct {
-	Action, Name, Stacks, At, Zone, RunAction, CSRF string
-	Version                                         int
-	// Known are the stacks' names, for the person to copy.
-	Known []string
+	Action, Name, At, Zone, RunAction, CSRF string
+	Version                                 int
+	// Stacks are the run's, in its order, and then every other one.
+	Stacks []runPick
+}
+
+type runPick struct {
+	Name   string
+	Picked bool
 }
 
 type runListData struct {
@@ -298,26 +309,44 @@ func (h *Handler) runForm(r *http.Request, run runs.Run) runForm {
 	if run.ID != "" {
 		f.Action += "/" + run.ID
 	}
+	if run.Schedule != nil {
+		f.At, f.Zone = run.Schedule.At, run.Schedule.Zone
+	}
 	names := make([]string, len(run.Stacks))
 	for i, m := range run.Stacks {
 		names[i] = m.Stack
 	}
-	f.Stacks = strings.Join(names, "\n")
-	if run.Schedule != nil {
-		f.At, f.Zone = run.Schedule.At, run.Schedule.Zone
-	}
+	var others []string
 	if all, err := h.store.List(); err == nil {
 		for _, st := range all {
-			f.Known = append(f.Known, st.Name)
+			others = append(others, st.Name)
 		}
-		slices.Sort(f.Known)
+		slices.Sort(others)
 	}
+	f.Stacks = picks(names, others)
 	return f
+}
+
+// picks is the picked names in their order and then the others.
+func picks(picked, others []string) (out []runPick) {
+	for _, name := range picked {
+		out = append(out, runPick{name, true})
+	}
+	for _, name := range others {
+		if !slices.Contains(picked, name) {
+			out = append(out, runPick{Name: name})
+		}
+	}
+	return out
 }
 
 // typed keeps what a refused save had typed.
 func (f runForm) typed(in runInput) runForm {
-	f.Name, f.RunAction, f.Stacks, f.At, f.Zone = in.Name, in.Action, strings.Join(in.Stacks, "\n"), in.At, in.Zone
+	others := make([]string, len(f.Stacks))
+	for i, s := range f.Stacks {
+		others[i] = s.Name
+	}
+	f.Name, f.RunAction, f.Stacks, f.At, f.Zone = in.Name, in.Action, picks(in.Stacks, others), in.At, in.Zone
 	return f
 }
 
@@ -412,7 +441,7 @@ func readRunForm(w http.ResponseWriter, r *http.Request) (runInput, bool) {
 	version, _ := strconv.Atoi(r.PostFormValue("version"))
 	return runInput{
 		Version: version, Name: r.PostFormValue("name"), Action: r.PostFormValue("action"),
-		Stacks: strings.Fields(strings.ReplaceAll(r.PostFormValue("stacks"), ",", " ")),
+		Stacks: r.PostForm["stack"],
 		At:     r.PostFormValue("at"), Zone: r.PostFormValue("zone"),
 	}, true
 }

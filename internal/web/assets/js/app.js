@@ -138,6 +138,45 @@ document.addEventListener('click', event => {
   if (press) document.getElementById(press.dataset.press)?.click();
 });
 
+// A live region says only what changes, so what the page was loaded with is put there again.
+for (const result of $$('#main-content :is([role="alert"], .ui-okline, .ui-alert[role="status"]):not([hidden])')) {
+  const said = [...result.childNodes];
+  result.replaceChildren();
+  setTimeout(() => result.replaceChildren(...said), 100);
+}
+
+// ---------------------------------------------------------------- an ordered choice
+
+// The ticked rows of a [data-order] list are what is chosen, in their order, above the rest.
+const ticked = li => li.querySelector('input').checked;
+function markEnds(list) {
+  const chosen = [...list.children].filter(ticked);
+  chosen.forEach((li, i) => {
+    li.querySelector('[value="up"]').setAttribute('aria-disabled', String(i === 0));
+    li.querySelector('[value="down"]').setAttribute('aria-disabled', String(i === chosen.length - 1));
+  });
+}
+document.addEventListener('change', event => {
+  const li = event.target.closest?.('[data-order] > li');
+  if (!li) return;
+  const list = li.parentElement;
+  const last = [...list.children].filter(other => other !== li && ticked(other)).at(-1);
+  if (last) last.after(li);
+  else list.prepend(li);
+  event.target.focus();
+  markEnds(list);
+});
+document.addEventListener('click', event => {
+  const button = event.target.closest?.('[data-order] button');
+  if (!button || button.getAttribute('aria-disabled') === 'true') return;
+  const li = button.closest('li');
+  if (button.value === 'up') li.previousElementSibling?.before(li);
+  else li.nextElementSibling?.after(li);
+  button.focus();
+  markEnds(li.parentElement);
+});
+$$('[data-order]').forEach(markEnds);
+
 // ------------------------------------------------- the Settings menu on a narrow screen
 
 const settingsToggle = $('[data-settings-menu]');

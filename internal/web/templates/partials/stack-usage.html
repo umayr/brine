@@ -1,4 +1,5 @@
 <div data-stack-usage-result{{if .Note}} data-failed{{end}}>
+{{if .Empty}}<p class="stack-help">This stack has no containers.</p>{{end}}
 {{if .Note}}{{template "ui/alert-open" (dict "Level" "unknown" "Attr" (attr "data-usage-note" ""))}}<span>{{.Note}} CPU and memory are not available.</span>{{template "ui/alert-close"}}{{end}}
 {{range .Services}}<div data-usage-for="{{.Service}}" hidden>{{if .Running}}<span data-figure="cpu">{{with .CPUMeter}}{{template "ui/meter" .}}{{else}}{{template "ui/state" (dict "Tone" "unknown" "Label" "not available")}}{{end}}</span><span data-figure="memory">{{if .MemoryMeter}}<span title="{{.MemoryExact}}">{{template "ui/meter" .MemoryMeter}}</span>{{else if .Memory}}<span title="{{.MemoryExact}}">{{.Memory}}</span>{{else}}{{template "ui/state" (dict "Tone" "unknown" "Label" "not available")}}{{end}}</span>{{end}}</div>{{end}}
 </div>

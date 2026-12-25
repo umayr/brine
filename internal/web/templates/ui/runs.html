@@ -32,7 +32,7 @@
     <a class="runs-name" href="/stacks/{{.Stack}}{{if .RequestID}}?tab=history{{end}}">{{.Stack}}</a>
     <span class="runs-what">{{with .Host}}on {{.}}{{end}}</span>
     <span>{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}</span>
-    {{if or .Why .Changes}}<span class="runs-detail">{{with .Why}}<span>{{.}}</span>{{end}}{{range .Changes}}<span class="ui-mono">{{.}}</span>{{end}}</span>{{end}}
+    {{if or .Why .Changes .Crashed}}<span class="runs-detail">{{if .Crashed}}<span>It had crashed, so it is not passed over as stopped.</span>{{end}}{{with .Why}}<span>{{.}}</span>{{end}}{{range .Changes}}<span class="ui-mono">{{.}}</span>{{end}}</span>{{end}}
   </li>
   {{end}}
 </ol>
@@ -53,8 +53,16 @@
       <option value="backup"{{if eq .RunAction "backup"}} selected{{end}}>Back up</option>
     </select>
   </label>
-  <label class="ui-field runs-wide"><span class="ui-field-caption">Stacks, one per line, in order</span><textarea class="ui-textarea ui-mono" name="stacks" rows="5" spellcheck="false" required>{{.Stacks}}</textarea></label>
-  {{with .Known}}<p class="set-note runs-wide">Stacks here: {{range $i, $n := .}}{{if $i}}, {{end}}<span class="ui-mono">{{$n}}</span>{{end}}</p>{{end}}
+  <fieldset class="set-checks runs-wide runs-pick"><legend>Stacks, in the order they run</legend>
+    <ol class="group-members" data-order>
+      {{range .Stacks}}<li>
+        <span class="group-position"></span><label><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="stack" value="{{.Name}}"{{if .Picked}} checked{{end}}> {{.Name}}</label>
+        <button type="button" value="up" class="ui-button ui-button-ghost ui-button-xs" aria-label="Move {{.Name}} up">{{icon "arrow-up"}}</button>
+        <button type="button" value="down" class="ui-button ui-button-ghost ui-button-xs" aria-label="Move {{.Name}} down">{{icon "arrow-down"}}</button>
+      </li>{{end}}
+    </ol>
+    {{if not .Stacks}}<p class="set-empty">There are no stacks.</p>{{end}}
+  </fieldset>
   <label class="ui-field"><span class="ui-field-caption">Daily at (empty: by hand only)</span><input class="ui-input" type="time" name="at" value="{{.At}}"></label>
   <label class="ui-field"><span class="ui-field-caption">Time zone</span><input class="ui-input" name="zone" value="{{.Zone}}" spellcheck="false"></label>
   <div class="runs-wide"><button type="submit" class="ui-button ui-button-primary ui-button-sm">Save run</button></div>

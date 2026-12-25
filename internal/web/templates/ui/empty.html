@@ -1,2 +1,2 @@
 {{/* ui/empty: Title, optional Icon, Text, ActionLabel + ActionHref. Say why it is empty and what to do. */ -}}
-{{define "ui/empty"}}<div class="ui-empty">{{with .Icon}}{{icon .}}{{end}}<h3 class="ui-empty-title">{{.Title}}</h3>{{with .Text}}<p>{{.}}</p>{{end}}{{if .ActionHref}}<div class="ui-empty-actions"><a class="ui-button ui-button-primary" href="{{.ActionHref}}">{{.ActionLabel}}</a></div>{{end}}</div>{{end}}
+{{define "ui/empty"}}<div class="ui-empty">{{with .Icon}}{{icon .}}{{end}}<h2 class="ui-empty-title">{{.Title}}</h2>{{with .Text}}<p>{{.}}</p>{{end}}{{if .ActionHref}}<div class="ui-empty-actions"><a class="ui-button ui-button-primary" href="{{.ActionHref}}">{{.ActionLabel}}</a></div>{{end}}</div>{{end}}

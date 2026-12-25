@@ -212,8 +212,13 @@ func (h *Handler) makeFromApp(w http.ResponseWriter, r *http.Request, source str
 		return madeStack{}, nil, false
 	}
 	defer unlock()
+	recipe := app.Recipe
+	// Brine's own apps are tested with the newest schema; another's is as written.
+	if source == catalog.BuiltinSource {
+		recipe = pkl.AmendingNewest(recipe)
+	}
 	_, err = h.agent.Dill().Variables.CreateStack(r.Context(), name, catalog.RecipeFile,
-		map[string]string{catalog.RecipeFile: pkl.WithStackName(app.Recipe, name)}, answers.Variables, h.variableAuthority(r))
+		map[string]string{catalog.RecipeFile: pkl.WithStackName(recipe, name)}, answers.Variables, h.variableAuthority(r))
 	if err != nil {
 		return refuse(err.Error())
 	}

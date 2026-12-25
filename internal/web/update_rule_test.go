@@ -41,6 +41,7 @@ func ruleRig(t *testing.T) (r *deployRig, read func() string, base, after *[]*ag
 		return *base
 	}
 	r.host.actions = []string{"up", "recover"}
+	r.host.existing = []*agentapi.Container{{Id: "web", Name: "web-web", Stack: "web", State: "running", Status: "Up 1 hour"}}
 	recipe := strings.Replace(read(), "\n", "\n"+oldImage+"\n", 1)
 	if err := r.store.WriteFile("web", "compose.pkl", recipe); err != nil {
 		t.Fatal(err)
@@ -384,4 +385,24 @@ func mustStack(t *testing.T, r *deployRig) *store.Stack {
 		t.Fatal(err)
 	}
 	return st
+}
+
+// A rule leaves a stopped stack stopped, whatever the last check found.
+func TestRuleLeavesAStoppedStack(t *testing.T) {
+	r, read, _, _ := ruleRig(t)
+	due := r.due(t, "minor")
+	if len(due) != 1 {
+		t.Fatal(due)
+	}
+	old, applies := read(), r.host.applies
+	for _, status := range []string{"Exited (0) 1 hour ago", ""} {
+		r.host.existing = nil
+		if status != "" {
+			r.host.existing = []*agentapi.Container{{Id: "web", Name: "web-web", Stack: "web", State: "exited", Status: status}}
+		}
+		out, err := r.rule(t, due[0])
+		if stopReason(err) != webhooks.ReasonStackStopped || out.Sent || r.host.applies != applies || read() != old {
+			t.Errorf("status %q: %v %+v", status, err, out)
+		}
+	}
 }

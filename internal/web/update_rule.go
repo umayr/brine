@@ -29,25 +29,26 @@ func (e *RuleStop) Error() string { return ruleReason(e.Reason) }
 func ruleStop(reason string) error { return &RuleStop{reason} }
 
 var ruleReasons = map[string]string{
-	"approval_needed":          "The stack needs a second person, and a rule is not one.",
-	"from_git":                 "The stack is from Git, so the change belongs in the repository.",
-	"undeployed_changes":       "The stack holds changes that are not deployed, or its containers were changed outside Brine. Plan it to see them.",
-	"last_deploy_failed":       "The last deploy did not succeed. Deploy the stack once.",
-	"agent_source_not_planned": "An agent wrote the stack's source, and nobody has applied a plan of it yet. Press Plan.",
-	"repository_moved":         "The stack's repository has another address, branch or folder, and nobody has applied a plan of the stack since. Press Plan.",
-	"agent_source_unknown":     "Whether an agent wrote the stack's source cannot be read.",
-	"went_back":                "The stack was taken back to an earlier deploy. Deploy it once for updates to go on.",
-	"check_cannot_tell":        "The check cannot tell whether an image is newer.",
-	"registry_unavailable":     "The registry could not be asked again before the pull.",
-	"image_not_plain":          "The recipe does not write this image as one string of this service alone, so change it by hand.",
-	"plan_has_more":            "The plan would change more than this service's image and container.",
-	"image_not_pulled":         "The host's agent cannot pull this image beforehand, so what would change is not known.",
-	"rollback_unsupported":     "The host cannot roll this deploy back, and the stack asks for it.",
-	"unresolved_request":       "An earlier request on this stack has no confirmed outcome. Inspect it below.",
-	"plan_refused":             "Dill refused the plan. Press Update on the stack's page to see why.",
-	"deploy_refused":           "It was refused before anything was sent. Press Update on the stack's page to see why.",
-	"admission_denied":         "The stack or its target did not admit it. Save the rule again.",
-	"trigger_target_changed":   "The stack's target changed. Save the rule again.",
+	"approval_needed":           "The stack needs a second person, and a rule is not one.",
+	"from_git":                  "The stack is from Git, so the change belongs in the repository.",
+	"undeployed_changes":        "The stack holds changes that are not deployed, or its containers were changed outside Brine. Plan it to see them.",
+	"last_deploy_failed":        "The last deploy did not succeed. Deploy the stack once.",
+	"agent_source_not_planned":  "An agent wrote the stack's source, and nobody has applied a plan of it yet. Press Plan.",
+	"repository_moved":          "The stack's repository has another address, branch or folder, and nobody has applied a plan of the stack since. Press Plan.",
+	"agent_source_unknown":      "Whether an agent wrote the stack's source cannot be read.",
+	"went_back":                 "The stack was taken back to an earlier deploy. Deploy it once for updates to go on.",
+	webhooks.ReasonStackStopped: "The stack is stopped or has no containers, so it was left as it is. Press Update on the stack's page.",
+	"check_cannot_tell":         "The check cannot tell whether an image is newer.",
+	"registry_unavailable":      "The registry could not be asked again before the pull.",
+	"image_not_plain":           "The stack file does not write this image as one string of this service alone, so change it by hand.",
+	"plan_has_more":             "The plan would change more than this service's image and container.",
+	"image_not_pulled":          "The host's agent cannot pull this image beforehand, so what would change is not known.",
+	"rollback_unsupported":      "The host cannot roll this deploy back, and the stack asks for it.",
+	"unresolved_request":        "An earlier request on this stack has no confirmed outcome. Inspect it below.",
+	"plan_refused":              "Dill refused the plan. Press Update on the stack's page to see why.",
+	"deploy_refused":            "It was refused before anything was sent. Press Update on the stack's page to see why.",
+	"admission_denied":          "The stack or its target did not admit it. Save the rule again.",
+	"trigger_target_changed":    "The stack's target changed. Save the rule again.",
 }
 
 func ruleReason(reason string) string {
@@ -251,6 +252,12 @@ func (h *Handler) AutomateRuleUpdate(ctx context.Context, name, actor string, ru
 		return none, hostdeploy.ErrNothingToUpdate
 	case change.Step == webhooks.StepUnclear:
 		return none, ruleStop("check_cannot_tell")
+	}
+	switch why, _ := h.UpdateState(ctx, st); why {
+	case StackNotRead:
+		return none, ruleStop("host_unavailable")
+	case StackStopped, StackNoContainers:
+		return none, ruleStop(webhooks.ReasonStackStopped)
 	}
 	// A tag that moved since the check has not waited, so it is asked once more.
 	// A host or a registry that does not answer is tried again in the same

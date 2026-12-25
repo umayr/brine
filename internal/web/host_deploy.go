@@ -197,7 +197,7 @@ func (h *Handler) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 	if host != "" {
 		defer fmt.Fprintf(w, "\nSecret files and uploaded project files stay on %s."+
 			"\nImages left there stay; Teardown removes them."+
-			"\nSaved data stays where the recipe's save put it.", on)
+			"\nSaved data stays where the stack file's save command put it.", on)
 	}
 	switch {
 	case host == "":
@@ -782,7 +782,7 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 				row.Name, row.State = r.GetResource().GetService(), hostdeploy.SnapshotWord(row.Verb, row.State)
 				if row.Verb == "keep" && row.State == "kept" {
 					row.Verb, row.State = "expire", "expired"
-					row.Detail = fmt.Sprintf("Snapshot %.8s is older than the recipe keeps. Its data is still stored; it may no longer be restorable.", r.GetResource().GetName())
+					row.Detail = fmt.Sprintf("Snapshot %.8s is older than the stack file keeps. Its data is still stored; it may no longer be restorable.", r.GetResource().GetName())
 				} else if row.Verb == "remove" {
 					row.Detail = strings.TrimSuffix("Snapshot "+r.GetResource().GetName()+". "+row.Detail, " ")
 				}
@@ -948,7 +948,7 @@ func (h *Handler) stackMessage(stack *store.Stack, err error) hostNoticeData {
 	}
 	if what := tooNewFor(refused.Refusal); what != "" {
 		n.Title = "Update this host's agent"
-		n.Text = "The recipe has " + what + ", which the agent on this host is too old for. Update the agent, or take that out of the recipe. Nothing was sent. Reason reported: " + refused.Refusal.GetReason()
+		n.Text = "The stack file has " + what + ", which the agent on this host is too old for. Update the agent, or take that out of the stack file. Nothing was sent. Reason reported: " + refused.Refusal.GetReason()
 	}
 	raw := refused.Refusal.GetDetail()
 	for _, d := range refused.Refusal.GetDiagnostics() {
@@ -978,7 +978,7 @@ var refusalSentences = map[string]string{
 	"secret_files_unsupported": "Secret files need a rootful engine without user-namespace remapping; this engine is rootless or remapped.",
 	"secret_file_unavailable":  "A secret file this stack needs cannot be used on the host. Give each secret a source in the stack's Secrets panel, a provider binding or a typed value, or fix each file named on the host as its status says, then plan again.",
 	"secret_file_external":     "A secret file on the host was not written by Dill, so Dill will not replace it. Move or delete that file on the host, then plan again.",
-	"secret_unavailable":       "The recipe needs secret configuration or a secret source that is not available on the host.",
+	"secret_unavailable":       "The stack file needs secret configuration or a secret source that is not available on the host.",
 	"update_interrupted":       "An update of this stack was interrupted before it could put the previous containers back or remove them. Recover it by choosing which containers to keep.",
 	"data_unknown":             "A restore left the data of a service unknown, so it is not started. Choose a way on, here or at the top of the stack page.",
 	"snapshot_failed":          "A save did not succeed or an earlier one may still be running, so the service was not replaced. If there is nothing worth saving, as after its volume was deleted, the review can skip the save.",
@@ -1336,7 +1336,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		n.GoBack, n.Remove = goBack, r.PostFormValue("remove")
 		if name := missingExternalNetwork(err); name != "" {
 			n.Network = &missingNetwork{Host: host, Name: name, Action: action, Rollback: rollback}
-			n.Text = "The host has no network " + name + ", which the recipe names as external. Nothing was sent."
+			n.Text = "The host has no network " + name + ", which the stack file names as external. Nothing was sent."
 			n.Diagnostics = nil
 		}
 		h.hostNotice(w, r, n)

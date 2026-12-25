@@ -5,10 +5,17 @@
 
 {{define "content"}}
 <div class="runs">
-  <header>
-    <h1 class="ui-headline-text">Runs</h1>
-    <p class="runs-what">One action over several stacks, one after the other.</p>
+  <header class="ui-head">
+    <h1 class="ui-head-title">Runs</h1>
+    <span class="ui-head-spacer"></span>
+    {{if and .CanOwn (not .Unreadable)}}
+    <details class="runs-new"{{if or .Error .Open}} open{{end}}>
+      <summary class="ui-button ui-button-primary">{{icon "plus"}}<span>New run</span></summary>
+      {{template "run-form" .Form}}
+    </details>
+    {{end}}
   </header>
+  <p class="runs-what">One action over several stacks, one after the other.</p>
   {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
   {{if .Unreadable}}
   {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The saved runs cannot be read.</span>{{template "ui/alert-close"}}
@@ -24,12 +31,6 @@
     </li>
     {{end}}
   </ul>
-  {{end}}
-  {{if and .CanOwn (not .Unreadable)}}
-  <details class="runs-edit"{{if or .Error .Open}} open{{end}}>
-    <summary class="ui-button ui-button-outline ui-button-sm">{{icon "plus"}}<span>New run</span></summary>
-    {{template "run-form" .Form}}
-  </details>
   {{end}}
 </div>
 {{end}}

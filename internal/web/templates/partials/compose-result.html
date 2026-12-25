@@ -26,12 +26,12 @@
       {{else}}
         <li>Volumes are new and empty, except those the file marks external.</li>
       {{end}}
-      {{range .Result.Secrets}}<li>Looks like a secret, and is written in the recipe in plain text: <span class="ui-mono">{{.Service}}</span> · <span class="ui-mono">{{.Key}}</span>{{if .Line}} (line {{.Line}} of the Compose file){{end}}. To keep it out of the recipe, write <span class="ui-mono">read("env:BRINE_VAR_NAME")</span> in its place and set NAME on the Variables tab, which is not for passwords: see <span class="ui-mono">secrets</span> in the recipe reference.</li>{{end}}
+      {{range .Result.Secrets}}<li>Looks like a secret, and is written in the stack file in plain text: <span class="ui-mono">{{.Service}}</span> · <span class="ui-mono">{{.Key}}</span>{{if .Line}} (line {{.Line}} of the Compose file){{end}}. To keep it out of the stack file, write <span class="ui-mono">read("env:BRINE_VAR_NAME")</span> in its place and set NAME on the Variables tab, which is not for passwords: see <span class="ui-mono">secrets</span> in the stack file reference.</li>{{end}}
       {{if .Filled}}<li>Create also saves these variables of the stack, with the values from the env files: {{range $i, $v := .Filled}}{{if $i}}, {{end}}<span class="ui-mono">{{$v}}</span>{{end}}.</li>{{end}}
       {{if .Fill}}<li>Reads these variables. After you create the stack, fill them in on the Variables tab: {{range $i, $v := .Fill}}{{if $i}}, {{end}}<span class="ui-mono">{{$v.Name}}</span>{{if not $v.Required}} (has a default){{end}}{{end}}.</li>{{end}}
       {{if .Result.Folders}}<li>Keeps {{range $i, $f := .Result.Folders}}{{if $i}}, {{end}}<span class="ui-mono">{{$f}}</span>{{end}} in the stack's own folder on the target: {{if .LocalFolder}}<span class="ui-mono">{{.LocalFolder}}</span> on Brine's own host, {{end}}<span class="ui-mono">&lt;deploy-dir&gt;/stacks/{{.Stack}}</span> on a paired host. A missing folder is made empty. Add each file the app reads, such as a config file, to the stack's files before you deploy, or an empty folder takes its place.</li>{{end}}
       {{range .Result.Notes}}<li>{{.}}</li>{{end}}
-      <li>Plan shows what will change. A converted recipe can behave differently from Compose.</li>
+      <li>Plan shows what will change. A converted stack file can behave differently from Compose.</li>
     </ul>{{template "ui/alert-end"}}
 <form class="nf-editor" {{if .Filled}}hx-post="/web/compose/stacks" hx-include="#compose-source"{{else}}hx-post="/web/stacks"{{end}} hx-target="#compose-create-result" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find [data-create-submit]"
   hx-on::before-request="document.getElementById('compose-create-result').textContent = 'Creating stack…'"
@@ -42,7 +42,7 @@
   {{if .Running}}<input type="hidden" name="compose_project" value="{{.Result.Project}}">{{end}}
   {{range .Fill}}<input type="hidden" name="compose_var" value="{{.Name}}">{{end}}
   <div class="nf-panels nf-panel">
-    <p class="ui-filebar">Recipe for <b class="ui-mono">{{.Stack}}</b>: <b>compose.pkl</b></p>
+    <p class="ui-filebar">Stack file for <b class="ui-mono">{{.Stack}}</b>: <b>compose.pkl</b></p>
     <textarea aria-label="Contents of compose.pkl" name="filecontent" data-compose-recipe class="ui-textarea ui-mono nf-textarea" style="min-height: var(--editor-new-min-height);" required>{{.Recipe}}</textarea>
   </div>
   <div class="nf-actions">

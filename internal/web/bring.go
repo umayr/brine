@@ -220,7 +220,7 @@ func (h *Handler) bringCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	recipe := r.PostFormValue("filecontent")
 	if recipe == "" {
-		refuse("The recipe is empty.")
+		refuse("The stack file is empty.")
 		return
 	}
 	start, why := h.bringStartOf(r)
