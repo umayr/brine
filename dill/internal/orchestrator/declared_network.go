@@ -125,7 +125,7 @@ var reservedNetworks = []string{"bridge", "default", "host", "none"}
 // stack's name. It refuses one that is not the stack's, unless the stack has
 // containers already: those are on it, and go on as they are.
 func CheckStackNetwork(ctx context.Context, engine any, stack string) error {
-	e, ok := Unwrap(engine).(interface {
+	e, ok := engine.(interface {
 		networkAPI
 		ListStack(context.Context, string) ([]string, error)
 	})

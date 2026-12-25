@@ -176,7 +176,7 @@ type Engine interface {
 	JobEngine
 	StateMarkerEngine
 	SnapshotMarkerEngine
-	OwnedEngine
+	MoveEngine
 
 	// Identity is what tells engines apart: a daemon's ID, or where its storage
 	// is and, for a rootless one, the user it runs as.

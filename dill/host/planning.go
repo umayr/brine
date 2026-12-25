@@ -504,7 +504,7 @@ type observed struct {
 // only informs a warning, so an image that cannot be read is left unknown.
 func usersOf(ctx context.Context, engine orchestrator.Engine, ev *evaluated) runUsers {
 	out := runUsers{map[string]string{}, map[string]string{}}
-	images, ok := orchestrator.Unwrap(engine).(interface {
+	images, ok := engine.(interface {
 		ImageUser(context.Context, string) (string, error)
 	})
 	of := func(user, platform, image string) string {
@@ -667,7 +667,7 @@ func pulls(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConf
 // container lists none, and neither does one for what exists. What cannot be
 // read is an error, never taken as missing.
 func makes(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, stack string, p *plan.Plan) ([]Change, error) {
-	reader, ok := orchestrator.Unwrap(engine).(interface {
+	reader, ok := engine.(interface {
 		InspectVolume(context.Context, string) (*orchestrator.VolumeInfo, error)
 		InspectNetwork(context.Context, string) (*orchestrator.NetworkInfo, error)
 	})

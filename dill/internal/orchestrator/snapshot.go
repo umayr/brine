@@ -46,21 +46,6 @@ func DataUnknownRefusal(service, runID string) error {
 		ErrDataUnknown, service, runID)
 }
 
-// Unwrap returns the adapter under wrappers that hide what it can read.
-func Unwrap(engine any) any {
-	for {
-		w, ok := engine.(interface{ Unwrap() any })
-		if !ok {
-			return engine
-		}
-		next := w.Unwrap()
-		if next == nil {
-			return engine
-		}
-		engine = next
-	}
-}
-
 // SnapshotMarkerEngine keeps the markers of restores: an empty volume, named as
 // the service's snapshot container, that is there from before the restore may
 // touch the data until it succeeds or the data is accepted. It is how what
