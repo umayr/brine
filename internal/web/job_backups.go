@@ -110,6 +110,18 @@ func backupReason(r *webhooks.IncomingRequest) string {
 	return "Reason: " + r.Reason + "."
 }
 
+// backupSchedules is the backup schedule of each stack that has one, by the
+// stack's identity.
+func backupSchedules(all []webhooks.Trigger) map[string]webhooks.Trigger {
+	schedules := map[string]webhooks.Trigger{}
+	for _, t := range all {
+		if t.Action == webhooks.ActionBackup {
+			schedules[t.StackID] = t
+		}
+	}
+	return schedules
+}
+
 // backupMetrics reads the backup schedules once for a scrape and returns what
 // adds one stack's samples. A stack with no schedule has none.
 func (h *Handler) backupMetrics() func(e exposition, st *store.Stack, labels ...string) {
@@ -118,12 +130,7 @@ func (h *Handler) backupMetrics() func(e exposition, st *store.Stack, labels ...
 	}
 	ctx := context.Background()
 	all, listErr := h.webhooks.Triggers(ctx)
-	schedules := map[string]webhooks.Trigger{}
-	for _, t := range all {
-		if t.Action == webhooks.ActionBackup {
-			schedules[t.StackID] = t
-		}
-	}
+	schedules := backupSchedules(all)
 	return func(e exposition, st *store.Stack, labels ...string) {
 		if listErr != nil {
 			e.flag("brine_stack_backup_readable", false, labels...)
@@ -194,29 +201,36 @@ func (h *Handler) readStackBackup(ctx context.Context, stack *store.Stack) (*sta
 	if err != nil || t == nil {
 		return nil, err
 	}
+	return h.stackBackupOf(ctx, stack, *t)
+}
+
+func (h *Handler) stackBackupOf(ctx context.Context, stack *store.Stack, t webhooks.Trigger) (*stackBackup, error) {
 	last, err := h.webhooks.LastBackup(ctx, t.ID)
 	if err != nil {
 		return nil, err
 	}
-	b := &stackBackup{Stack: stack.Name, Schedule: *t, Last: last}
+	b := &stackBackup{Stack: stack.Name, Schedule: t, Last: last}
 	if targets, ok := h.webhookDispatcher.(backupTargets); ok {
 		b.Moved = targets.BackupTargetID(stack) != t.TargetID
 	}
 	return b, nil
 }
 
-// readStackBackups reads every stack's. One that cannot be read makes the whole
-// set unavailable rather than partial.
-func (h *Handler) readStackBackups(ctx context.Context, stacks []*store.Stack) ([]stackBackup, bool) {
+// readStackBackups reads every stack's, from the triggers already listed. One
+// that cannot be read makes the whole set unavailable rather than partial.
+func (h *Handler) readStackBackups(ctx context.Context, stacks []*store.Stack, triggers []webhooks.Trigger) ([]stackBackup, bool) {
+	schedules := backupSchedules(triggers)
 	var out []stackBackup
 	for _, st := range stacks {
-		b, err := h.readStackBackup(ctx, st)
+		t, ok := schedules[webhooks.StackID(st.Name, st.CreatedAt)]
+		if !ok {
+			continue
+		}
+		b, err := h.stackBackupOf(ctx, st, t)
 		if err != nil {
 			return nil, true
 		}
-		if b != nil {
-			out = append(out, *b)
-		}
+		out = append(out, *b)
 	}
 	return out, false
 }

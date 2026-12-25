@@ -881,12 +881,13 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 				noted, unreadable := h.readNoted(snap.Stacks)
 				in.Noted, in.DeploysUnavailable = noted, in.DeploysUnavailable || unreadable
 			}
-			if h.webhooks != nil && auth.IsAccount(r) && !in.StacksUnavailable {
-				in.StackBackups, in.StackBackupsUnavailable = h.readStackBackups(r.Context(), snap.Stacks)
-			}
 			if h.webhooks != nil && auth.IsAccount(r) {
 				in.Triggers, err = h.webhooks.Triggers(r.Context())
 				in.TriggersUnavailable = err != nil
+				in.StackBackupsUnavailable = err != nil && !in.StacksUnavailable
+				if err == nil {
+					in.StackBackups, in.StackBackupsUnavailable = h.readStackBackups(r.Context(), snap.Stacks, in.Triggers)
+				}
 				in.Automation = h.webhooks.Health()
 				in.Alerts, err = h.webhooks.AlertDestinations(r.Context())
 				in.AlertsUnavailable = err != nil
