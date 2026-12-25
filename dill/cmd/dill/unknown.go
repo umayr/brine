@@ -1,12 +1,5 @@
 package main
 
-var allCommands = []string{
-	cmdUp, cmdDown, cmdTeardown, cmdStop, cmdStart, cmdRestart,
-	cmdPs, cmdLogs, cmdPull, cmdImages, cmdVolumes, "job", cmdExec, cmdPlan, cmdConfig,
-	"diagnostics", "lock", cmdInit, cmdValidate, cmdFmt, cmdVersion, cmdStatus, cmdDoctor, cmdCaps, cmdCoordination,
-	cmdDiff, cmdStacks, cmdLs, cmdRm, cmdWait, cmdPort, cmdTop, cmdCp, cmdCutover, cmdRecover, cmdCatalog, cmdSecretFiles,
-}
-
 // closestCommand returns the command name most similar to s, or "" if no
 // command is close enough (edit distance > 2 or > half the input length).
 func closestCommand(s string) string {
@@ -15,9 +8,9 @@ func closestCommand(s string) string {
 		threshold = len(s) / 2
 	}
 	best, bestDist := "", threshold+1
-	for _, cmd := range allCommands {
-		if d := levenshtein(s, cmd); d < bestDist {
-			best, bestDist = cmd, d
+	for _, c := range commands {
+		if d := levenshtein(s, c.name); d < bestDist {
+			best, bestDist = c.name, d
 		}
 	}
 	return best

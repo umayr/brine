@@ -22,7 +22,7 @@ func runRecover(ctx context.Context, opts commandOptions, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
-	if err := ensureNoArgs(fs.Args(), cmdRecover); err != nil {
+	if err := ensureNoArgs(fs.Args(), "recover"); err != nil {
 		return err
 	}
 	if *previous && *current {

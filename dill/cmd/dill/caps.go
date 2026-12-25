@@ -10,7 +10,7 @@ import (
 )
 
 func runCaps(opts commandOptions, args []string) error {
-	fs := flag.NewFlagSet(cmdCaps, flag.ContinueOnError)
+	fs := flag.NewFlagSet("caps", flag.ContinueOnError)
 	if opts.secretMode() {
 		fs.SetOutput(io.Discard)
 	}
@@ -22,7 +22,7 @@ func runCaps(opts commandOptions, args []string) error {
 	if err := validateFormat(*format, "json"); err != nil {
 		return err
 	}
-	if err := ensureNoArgs(fs.Args(), cmdCaps); err != nil {
+	if err := ensureNoArgs(fs.Args(), "caps"); err != nil {
 		return err
 	}
 	caps, err := orchestrator.DiscoverCapabilities(opts.Engine)

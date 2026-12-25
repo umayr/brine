@@ -18,10 +18,8 @@ func runExternalCommand(args []string) (int, bool) {
 	if len(args) == 0 || !externalCommandName(args[0]) {
 		return 0, false
 	}
-	for _, builtin := range allCommands {
-		if args[0] == builtin {
-			return 0, false
-		}
+	if _, builtin := commandNamed(args[0]); builtin {
+		return 0, false
 	}
 	path, err := exec.LookPath("dill-" + args[0])
 	if errors.Is(err, exec.ErrNotFound) {
