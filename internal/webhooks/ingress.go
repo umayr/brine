@@ -306,10 +306,34 @@ func (s *ingress) accept(ctx context.Context, tx *sql.Tx, a admission) (Incoming
 	return r, write(ctx, tx, "UPDATE incoming_requests SET digest=?,binding=? WHERE id=?", a.digest, a.config, r.ID)
 }
 
-func (s *requests) Requests(ctx context.Context, triggerID string) ([]IncomingRequest, error) {
-	const newest = " ORDER BY created DESC,id LIMIT 200"
-	if triggerID == "" {
-		return records[IncomingRequest](ctx, s.db, "SELECT record FROM incoming_requests"+newest)
+// busyQuery counts what keeps a stack and target from taking t's next request. A
+// push may queue behind a running one, whose pull may be older than it; the
+// worker still runs a stack's requests one at a time.
+func busyQuery(t Trigger) string {
+	if t.Action == ActionGitPush {
+		return strings.Replace(busyRequests, "'running',", "", 1)
 	}
-	return records[IncomingRequest](ctx, s.db, "SELECT record FROM incoming_requests WHERE trigger_id=?"+newest, triggerID)
+	return busyRequests
+}
+
+func (s *ingress) reserveValidation(ctx context.Context, t Trigger) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if n, e := count(ctx, tx, busyQuery(t), t.StackID, t.TargetID); e != nil || n > 0 {
+			return cmp.Or(e, ErrBusy)
+		}
+		var window int64
+		var used int
+		nowWindow := s.now().Unix() / 60
+		e := one(ctx, tx, "SELECT window,used FROM trigger_validation WHERE trigger_id=?", t.ID).into(&window, &used)
+		if e != nil && !errors.Is(e, ErrNotFound) {
+			return e
+		}
+		if window != nowWindow {
+			used = 0
+		}
+		if used >= t.RequestsPerMinute {
+			return ErrRateLimited
+		}
+		return write(ctx, tx, "INSERT INTO trigger_validation(trigger_id,window,used) VALUES(?,?,?) ON CONFLICT(trigger_id) DO UPDATE SET window=excluded.window,used=excluded.used", t.ID, nowWindow, used+1)
+	})
 }

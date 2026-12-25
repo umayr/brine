@@ -10,11 +10,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"net/url"
 	"os"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -37,34 +35,10 @@ type Service struct {
 	closeErr  error
 }
 
-// database is what every subject has.
-type database struct {
-	db    *sql.DB
-	crypt cipher.AEAD
-	cfg   Config
-	now   func() time.Time
-}
-
 func newID(prefix string) string {
 	b := make([]byte, 16)
 	rand.Read(b) // never fails
 	return prefix + hex.EncodeToString(b)
-}
-func (s *database) seal(clear []byte) []byte {
-	n := make([]byte, s.crypt.NonceSize())
-	rand.Read(n)
-	return s.crypt.Seal(n, n, clear, []byte("brine-webhooks-v1"))
-}
-func (s *database) unseal(b []byte) ([]byte, error) {
-	n := s.crypt.NonceSize()
-	if len(b) < n {
-		return nil, storage(errDamaged)
-	}
-	out, e := s.crypt.Open(nil, b[:n], b[n:], []byte("brine-webhooks-v1"))
-	if e != nil {
-		return nil, storage(e)
-	}
-	return out, nil
 }
 func marshal(v any) []byte         { b, _ := json.Marshal(v); return b }
 func encodeTime(t time.Time) int64 { return t.UnixMilli() }
@@ -125,99 +99,6 @@ func Open(cfg Config) (*Service, error) {
 	return s, nil
 }
 
-// ours reports whether a file is this user's, and nobody else can open it.
-func ours(info os.FileInfo) bool {
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	return ok && info.Mode().Perm()&0077 == 0 && stat.Uid == uint32(os.Geteuid()) && (info.IsDir() || stat.Nlink == 1)
-}
-
-// lockDirectory makes dir, or checks what is in it, and holds its lock.
-func lockDirectory(dir string) (*os.File, error) {
-	if e := os.MkdirAll(dir, 0700); e != nil {
-		return nil, e
-	}
-	info, e := os.Lstat(dir)
-	if e != nil || !info.IsDir() || info.Mode().Perm() != 0700 || !ours(info) {
-		return nil, cmp.Or(e, errUnsafe)
-	}
-	// The owner-only directory prevents other users racing pathname checks.
-	there := map[string]os.FileInfo{}
-	for _, name := range []string{"webhooks.lock", "webhooks.db", "webhooks.db-wal", "webhooks.db-shm", "webhooks.db-journal"} {
-		info, e := os.Lstat(filepath.Join(dir, name))
-		if os.IsNotExist(e) {
-			continue
-		}
-		if e != nil || !info.Mode().IsRegular() || !ours(info) {
-			return nil, cmp.Or(e, errUnsafe)
-		}
-		there[name] = info
-	}
-	db := there["webhooks.db"]
-	if (there["webhooks.lock"] == nil) != (db == nil) || db != nil && db.Size() == 0 {
-		return nil, errUnsafe
-	}
-	lock, e := os.OpenFile(filepath.Join(dir, "webhooks.lock"), os.O_CREATE|os.O_RDWR, 0600)
-	if e != nil {
-		return nil, e
-	}
-	if e := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); e != nil {
-		lock.Close()
-		return nil, e
-	}
-	return lock, nil
-}
-
-func unlock(lock *os.File) {
-	syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
-	lock.Close()
-}
-
-func openDatabase(path string) (*sql.DB, error) {
-	f, e := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
-	if e != nil {
-		return nil, e
-	}
-	f.Close()
-	pragmas := []string{"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(FULL)", "foreign_keys(ON)"}
-	u := url.URL{Scheme: "file", Path: path, RawQuery: url.Values{"_pragma": pragmas}.Encode()}
-	db, e := sql.Open("sqlite", u.String())
-	if e != nil {
-		return nil, e
-	}
-	db.SetMaxOpenConns(1)
-	// In one transaction: each statement would be synced on its own.
-	if _, e = db.Exec("BEGIN;" + schema + triggerSchema + operationSchema + metadataSchema + observationSchema + damagedSchema + alertSchema + holdSchema + appSchema + reliabilitySchema + "COMMIT"); e != nil {
-		db.Close()
-		return nil, e
-	}
-	return db, nil
-}
-
-// checkKey refuses a key that is not the one the database was made with.
-func (s *database) checkKey(ctx context.Context) error {
-	const known = "brine-webhooks-key-v1"
-	var verifier []byte
-	e := one(ctx, s.db, "SELECT value FROM metadata WHERE key='key-check'").into(&verifier)
-	if errors.Is(e, ErrNotFound) {
-		populated, e := count(ctx, s.db, "SELECT (SELECT COUNT(*) FROM endpoints)+(SELECT COUNT(*) FROM events)+(SELECT COUNT(*) FROM triggers)+(SELECT COUNT(*) FROM incoming_requests)+(SELECT COUNT(*) FROM lifecycle_records)+(SELECT COUNT(*) FROM metadata_mutations)+(SELECT COUNT(*) FROM alert_destinations)")
-		if e == nil && populated != 0 {
-			e = storage(errKey)
-		}
-		if e != nil {
-			return e
-		}
-		return write(ctx, s.db, "INSERT INTO metadata(key,value) VALUES('key-check',?)", s.seal([]byte(known)))
-	}
-	if e != nil {
-		return e
-	}
-	clear, e := s.unseal(verifier)
-	if e == nil && string(clear) != known {
-		e = storage(errKey)
-	}
-	return e
-}
-
 // Run is the delivery worker: it prunes, reconciles, delivers and alerts, until
 // ctx ends.
 func (s *Service) Run(ctx context.Context) error {
@@ -273,14 +154,6 @@ func (s *Service) Run(ctx context.Context) error {
 	return nil
 }
 
-// recoverClaims charges abandoned sends against their already reserved attempt.
-func (s *outbox) recoverClaims(ctx context.Context) error {
-	return write(ctx, s.db, `UPDATE deliveries SET status=CASE
- WHEN NOT EXISTS(SELECT 1 FROM endpoints ep WHERE ep.id=deliveries.endpoint_id AND json_extract(CAST(ep.config AS TEXT),'$.url')=deliveries.url AND ep.secret=deliveries.secret) THEN 'cancelled'
- WHEN attempts>=8 OR created<? THEN 'exhausted' ELSE 'pending' END,
- error_category='delivery_unconfirmed',updated=? WHERE status='sending'`, encodeTime(s.now().Add(-24*time.Hour)), encodeTime(s.now()))
-}
-
 func (s *Service) Close() error {
 	s.closeOnce.Do(func() {
 		delivered, ran := s.delivery.stop(), s.incoming.stop()
@@ -312,10 +185,6 @@ CREATE TABLE IF NOT EXISTS attempts(delivery_id TEXT NOT NULL REFERENCES deliver
  error_category TEXT NOT NULL, PRIMARY KEY(delivery_id,number));
 `
 
-func (s *outbox) Endpoints(ctx context.Context) ([]Endpoint, error) {
-	return records[Endpoint](ctx, s.db, "SELECT config FROM endpoints ORDER BY id LIMIT 100")
-}
-
 const pruneEvents = "DELETE FROM events WHERE created<? AND NOT EXISTS(SELECT 1 FROM deliveries WHERE event_id=events.id)"
 
 func (s *Service) prune(ctx context.Context) error {
@@ -342,4 +211,25 @@ func (s *Service) prune(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+// DeleteStackTriggers deletes every schedule and trigger of a stack, and
+// cancels what they had queued, and forgets the updates its rule held back and
+// its reliability settings and tries.
+func (s *Service) DeleteStackTriggers(ctx context.Context, stackID string) error {
+	triggers, err := s.Triggers(ctx)
+	if err != nil {
+		return err
+	}
+	for _, t := range triggers {
+		if stackID != "" && t.StackID == stackID {
+			if err := s.DeleteTrigger(ctx, t.ID, t.Version); err != nil {
+				return err
+			}
+		}
+	}
+	if err := write(ctx, s.db, "DELETE FROM update_holds WHERE stack_id=?", stackID); err != nil {
+		return err
+	}
+	return s.forgetReliability(ctx, stackID)
 }

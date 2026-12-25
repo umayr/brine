@@ -140,3 +140,7 @@ func (s *outbox) RotateSecret(ctx context.Context, id string, version int64) (st
 	}
 	return secret, nil
 }
+
+func (s *outbox) Endpoints(ctx context.Context) ([]Endpoint, error) {
+	return records[Endpoint](ctx, s.db, "SELECT config FROM endpoints ORDER BY id LIMIT 100")
+}

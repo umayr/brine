@@ -128,19 +128,6 @@ type querier interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-// inTx keeps what do writes only when do succeeds.
-func (s *database) inTx(ctx context.Context, do func(*sql.Tx) error) error {
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return storage(e)
-	}
-	defer tx.Rollback()
-	if e := do(tx); e != nil {
-		return e
-	}
-	return storage(tx.Commit())
-}
-
 func write(ctx context.Context, q querier, query string, args ...any) error {
 	_, e := changed(ctx, q, query, args...)
 	return e

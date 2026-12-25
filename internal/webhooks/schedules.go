@@ -3,17 +3,71 @@ package webhooks
 import (
 	"context"
 	"database/sql"
+	"path"
+	"strings"
 	"time"
+	_ "time/tzdata" // Packaged Brine must not depend on the host's zoneinfo installation.
 )
 
-// busyRequests counts what holds a stack on a target.
-const busyRequests = `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?`
+// DailySchedule runs in a named IANA zone. A time may start up to LateLimit
+// late; one the clocks skip is the first minute after the gap. Both occurrences
+// of a repeated DST minute share one durable local-date key.
+type DailySchedule struct {
+	At   string `json:"at"`
+	Zone string `json:"zone"`
+}
 
-// unresolvedRequests counts the ones of them whose outcome nobody knows.
-const unresolvedRequests = busyRequests + " AND status='unknown'"
+// Valid reports whether the time and zone are ones a schedule can have.
+func (s DailySchedule) Valid() bool {
+	_, e := s.location()
+	return e == nil
+}
 
-// requestsSince counts what a trigger was asked for since a time.
-const requestsSince = `SELECT COUNT(*) FROM incoming_requests WHERE trigger_id=? AND created>=?`
+func (s DailySchedule) location() (*time.Location, error) {
+	at, e := time.Parse("15:04", s.At)
+	if e != nil || at.Format("15:04") != s.At || len(s.Zone) > 100 || s.Zone == "" || s.Zone == "Local" || path.Clean(s.Zone) != s.Zone || strings.HasPrefix(s.Zone, "/") || strings.Contains(s.Zone, "..") {
+		return nil, ErrInvalid
+	}
+	for _, c := range s.Zone {
+		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.ContainsRune("/_+-", c)) {
+			return nil, ErrInvalid
+		}
+	}
+	loc, e := time.LoadLocation(s.Zone)
+	if e != nil {
+		return nil, ErrInvalid
+	}
+	return loc, nil
+}
+
+// Latest is the newest of the daily times that is not after now.
+func (s DailySchedule) Latest(now time.Time) (time.Time, error) {
+	loc, e := s.location()
+	if e != nil {
+		return time.Time{}, e
+	}
+	at, e := time.Parse("15:04", s.At)
+	if e != nil {
+		return time.Time{}, ErrInvalid
+	}
+	local := now.In(loc)
+	for day := local.Day(); ; day-- {
+		slot := time.Date(local.Year(), local.Month(), day, at.Hour(), at.Minute(), 0, 0, loc)
+		// Where the day has no such minute, Date gives one before or after the
+		// change of the clocks.
+		if slot.Format("15:04") != s.At {
+			start, end := slot.ZoneBounds()
+			if slot.Sub(start) < 24*time.Hour {
+				slot = start
+			} else {
+				slot = end
+			}
+		}
+		if !slot.After(now) {
+			return slot, nil
+		}
+	}
+}
 
 // LateLimit is how long after its time a schedule may still be queued, and how
 // long any queued request waits for its stack before it is recorded as not run.
@@ -86,37 +140,6 @@ func (s *dispatching) queueDaily(ctx context.Context, tx *sql.Tx, t Trigger, now
 		return e
 	}
 	return s.publishSkipped(ctx, tx, r)
-}
-
-// maxRequests is the most requests kept, and maxQueued the most that wait or
-// run.
-const (
-	maxRequests = 100000
-	maxQueued   = 1000
-)
-
-func queueSize(ctx context.Context, tx *sql.Tx) (total, queued int, e error) {
-	e = one(ctx, tx, `SELECT COUNT(*),count(CASE WHEN status IN ('accepted','running') THEN 1 END) FROM incoming_requests`).into(&total, &queued)
-	return total, queued, e
-}
-
-// queueRoom is ErrCapacity when no other request can be queued.
-func queueRoom(ctx context.Context, tx *sql.Tx) error {
-	total, queued, e := queueSize(ctx, tx)
-	if e == nil && (total >= maxRequests || queued >= maxQueued) {
-		e = ErrCapacity
-	}
-	return e
-}
-
-// saveRequest is the only writer of a request's status, which is in a column and
-// in the record beside it. was is the status that the caller read, "" for a new
-// request; a request that has another by now is left alone.
-func saveRequest(ctx context.Context, tx *sql.Tx, r IncomingRequest, was string) error {
-	if was == "" {
-		return write(ctx, tx, `INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?)`, r.ID, r.TriggerID, r.IdempotencyKey, requestDigest([]byte(r.IdempotencyKey)), marshal(r.Binding), marshal(r), r.Status, encodeTime(r.CreatedAt), encodeTime(r.UpdatedAt))
-	}
-	return write(ctx, tx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=? AND status=?", r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID, was)
 }
 
 // publishSkipped says that a scheduled time passed without a run.

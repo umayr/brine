@@ -221,3 +221,11 @@ func parseRetryAfter(raw string, now time.Time) time.Duration {
 	}
 	return min(max(wait, 0), time.Hour)
 }
+
+// recoverClaims charges abandoned sends against their already reserved attempt.
+func (s *outbox) recoverClaims(ctx context.Context) error {
+	return write(ctx, s.db, `UPDATE deliveries SET status=CASE
+ WHEN NOT EXISTS(SELECT 1 FROM endpoints ep WHERE ep.id=deliveries.endpoint_id AND json_extract(CAST(ep.config AS TEXT),'$.url')=deliveries.url AND ep.secret=deliveries.secret) THEN 'cancelled'
+ WHEN attempts>=8 OR created<? THEN 'exhausted' ELSE 'pending' END,
+ error_category='delivery_unconfirmed',updated=? WHERE status='sending'`, encodeTime(s.now().Add(-24*time.Hour)), encodeTime(s.now()))
+}

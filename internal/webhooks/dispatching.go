@@ -3,21 +3,11 @@ package webhooks
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"log"
 	"slices"
 	"time"
 )
-
-// requests is the queue. A known-stopped worker cannot promise processing for new
-// work. Initial offline/component services remain usable; authenticated
-// duplicates are reads.
-type requests struct {
-	*database
-	journal  *journal
-	incoming worker
-}
 
 // dispatching is the queue at work, for as long as RunTriggers runs.
 type dispatching struct {
@@ -29,47 +19,6 @@ type dispatching struct {
 func (s *dispatching) busy(ctx context.Context, t Trigger) bool {
 	checker, ok := s.does.(BusyChecker)
 	return ok && checker.Busy(ctx, t)
-}
-
-// recoverIncoming ends what an earlier Brine was running: as its operation says,
-// or as unknown.
-func (s *requests) recoverIncoming(ctx context.Context) error {
-	return s.inTx(ctx, func(tx *sql.Tx) error {
-		running, e := records[IncomingRequest](ctx, tx, "SELECT record FROM incoming_requests WHERE status='running'")
-		if e != nil {
-			return e
-		}
-		for _, r := range running {
-			var stored []byte
-			e := one(ctx, tx, "SELECT terminal FROM lifecycle_records WHERE id=?", r.ID).into(&stored)
-			if e != nil && !errors.Is(e, ErrNotFound) {
-				return e
-			}
-			r.UpdatedAt = s.now()
-			if len(stored) > 0 {
-				var terminal Event
-				if json.Unmarshal(stored, &terminal) != nil || !validEvent(terminal) || terminal.OperationID != r.ID || endedAs[terminal.Type] == "" {
-					return storage(errDamaged)
-				}
-				r.Status, r.OperationID, r.Outcome, r.Reason = endedAs[terminal.Type], terminal.OperationID, terminal.Outcome, terminal.Reason
-			} else if r.Deploy != nil {
-				continue // settled from the deploy's record
-			} else {
-				r.Status, r.Outcome, r.Reason = "unknown", "unknown", "restart_requires_inspection"
-			}
-			if e := saveRequest(ctx, tx, r, "running"); e != nil {
-				return e
-			}
-		}
-		return nil
-	})
-}
-
-// endedAs is the status of a request whose operation ended so.
-var endedAs = map[string]string{
-	"operation.completed":       "completed",
-	"operation.rejected":        "rejected",
-	"operation.outcome_unknown": "unknown",
 }
 
 func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher) error {
@@ -302,6 +251,105 @@ func (s *requests) finishIncoming(r IncomingRequest, result TriggerResult) error
 	}
 	if r.Status == "rejected" {
 		_ = s.journal.recordRejectedRequest(ctx, r) // or later by reconcileRejectedRequests
+	}
+	return nil
+}
+
+// perTarget is how many requests run side by side on one target, backups not
+// counted. An agent takes only two uploads at once.
+const perTarget = 2
+
+// grantStands reports whether what t was queued under is still as it was. A run
+// step other than a backup has nothing stored to compare with.
+func grantStands(ctx context.Context, tx *sql.Tx, t Trigger, now time.Time) (bool, error) {
+	if !t.Enabled || t.Expired(now) {
+		return false, nil
+	}
+	if t.Step && t.Action != ActionBackup {
+		return true, nil
+	}
+	t.Step = false
+	return admission{trigger: t, config: marshal(t)}.stands(ctx, tx)
+}
+
+// admitIncoming is the dispatch linearization point, AFTER external validation.
+// Revocation/expiry before this transaction prevents execution. Once durably
+// admitted, an in-flight action may finish, but it is never replayed.
+func (s *requests) admitIncoming(ctx context.Context, r *IncomingRequest) (bool, error) {
+	var allowed bool
+	e := s.inTx(ctx, func(tx *sql.Tx) (e error) {
+		if allowed, e = grantStands(ctx, tx, r.Binding, s.now()); e != nil {
+			return e
+		}
+		r.UpdatedAt = s.now()
+		reason, late := r.Binding.late(r.CreatedAt, r.UpdatedAt)
+		switch {
+		case !allowed:
+			r.Status, r.Reason = "cancelled", "trigger_revoked"
+		case late:
+			allowed = false
+			r.Status, r.Reason = "cancelled", reason
+		default:
+			r.Reason = "dispatch_admitted"
+		}
+		return saveRequest(ctx, tx, *r, "running")
+	})
+	return allowed && e == nil, e
+}
+
+// follow records how a sent deploy ended, once its record says.
+func (s *dispatching) follow(ctx context.Context, r IncomingRequest) {
+	settler, ok := s.does.(Settler)
+	if !ok || r.Deploy == nil {
+		s.recordResult(ctx, r, unconfirmed)
+		return
+	}
+	if result, settled := settler.Settle(ctx, r.Binding, r); settled {
+		s.recordResult(ctx, r, result)
+	}
+}
+
+// resumeSettling follows the deploys an earlier Brine sent and did not see end.
+// It runs before anything is claimed.
+func (s *dispatching) resumeSettling(ctx context.Context) error {
+	sent, e := requestsWhere(ctx, s.db, "status='running'")
+	if e != nil {
+		return e
+	}
+	for _, r := range sent {
+		s.incoming.beside.Go(func() { s.follow(ctx, r) })
+	}
+	return nil
+}
+
+// settleUnknown ends the unknown requests whose deploy's record is settled by
+// now, so that a stack is not held for what its History already answers. It
+// runs once a minute and reads one record for each unknown request.
+func (s *dispatching) settleUnknown(ctx context.Context) error {
+	settler, ok := s.does.(Settler)
+	if !ok {
+		return nil
+	}
+	unknown, e := requestsWhere(ctx, s.db, "status='unknown'")
+	if e != nil {
+		return e
+	}
+	for _, r := range unknown {
+		if r.Deploy == nil || !settler.Settled(r) {
+			continue
+		}
+		result, ok := settler.Settle(ctx, r.Binding, r)
+		if !ok {
+			continue
+		}
+		if result.Status == "unknown" {
+			e = s.ResolveRequest(ctx, r.ID, r.UpdatedAt)
+		} else {
+			e = s.finishIncoming(r, result)
+		}
+		if e != nil && !errors.Is(e, ErrConflict) {
+			return e
+		}
 	}
 	return nil
 }

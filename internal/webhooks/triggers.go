@@ -318,3 +318,35 @@ func (s *triggers) retire(ctx context.Context, id string, version int64, change 
 }
 
 func requestDigest(body []byte) string { sum := sha256.Sum256(body); return hex.EncodeToString(sum[:]) }
+
+// BackupTrigger is the backup schedule of a stack, or nil.
+func (s *triggers) BackupTrigger(ctx context.Context, stackID string) (*Trigger, error) {
+	return s.stackTrigger(ctx, stackID, ActionBackup)
+}
+
+// stackTrigger is a stack's one trigger of an action, or nil.
+func (s *triggers) stackTrigger(ctx context.Context, stackID, action string) (*Trigger, error) {
+	return firstRecord[Trigger](ctx, s.db, "SELECT config FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action')=? AND json_extract(CAST(config AS TEXT),'$.stack_id')=?", action, stackID)
+}
+
+// firstRecord is the first record of a query, or nil when there is none.
+func firstRecord[T any](ctx context.Context, q querier, query string, args ...any) (*T, error) {
+	v := new(T)
+	switch e := one(ctx, q, query, args...).into(jsonColumn{v}); {
+	case errors.Is(e, ErrNotFound):
+		return nil, nil
+	case e != nil:
+		return nil, e
+	}
+	return v, nil
+}
+
+// StackID names a stack in a trigger: a stack of the same name made later has
+// another one. It is empty for a stack without a name or a creation time.
+func StackID(name string, created time.Time) string {
+	if name == "" || created.IsZero() {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(name + "\x00" + created.UTC().Format(time.RFC3339Nano)))
+	return "stack_" + hex.EncodeToString(sum[:])
+}
