@@ -26,15 +26,15 @@ func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
 	var f serviceFields
 	for key, dst := range map[string]*[]string{"command": &f.command, "entrypoint": &f.entrypoint} {
 		if n := m[key]; n != nil {
-			// Only command accepts the shell form, which Compose splits into words.
-			if key == "command" && n.Kind == yaml.ScalarNode && n.Tag == "!!str" {
+			// Compose splits the shell form into words.
+			if n.Kind == yaml.ScalarNode && n.Tag == "!!str" {
 				words, err := splitShellCommand(n.Value)
 				if err != nil {
 					return f, problem(n, err.Error())
 				}
 				for _, w := range words {
 					if err := checkTemplate(w); err != nil {
-						return f, problem(n, "command: "+strings.TrimPrefix(err.Error(), "invalid interpolation: "))
+						return f, problem(n, key+": "+strings.TrimPrefix(err.Error(), "invalid interpolation: "))
 					}
 				}
 				if words[0] == "" {
@@ -151,15 +151,14 @@ func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
 // splitPair splits a list-form `KEY=value` entry on the first `=`. The key
 // must be a literal (no `$`). The returned node is a copy of the entry holding
 // only the value, so it can go through interpolated() with the entry's line.
-// An entry without `=` is rejected: Compose would pass the host variable
-// through, which the importer does not support.
+// An entry without `=` is rejected.
 func splitPair(item *yaml.Node, label string) (string, *yaml.Node, error) {
 	if item == nil || item.Kind != yaml.ScalarNode || item.Tag != "!!str" {
 		return "", nil, problem(item, label+" must be an explicit string")
 	}
 	key, value, ok := strings.Cut(item.Value, "=")
 	if !ok {
-		return "", nil, problem(item, label+" must be KEY=value; entries without = (host passthrough) are not supported")
+		return "", nil, problem(item, label+" must be KEY=value")
 	}
 	if strings.Contains(key, "$") {
 		return "", nil, problem(item, label+" key does not support $ or interpolation")

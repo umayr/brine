@@ -127,7 +127,13 @@ Lines are read as `[export ]NAME=value`, unquoted, `'single'` or `"double"` quot
 | `healthcheck.disable: true`, `test: ["NONE"]` | `test = new NoTest {}` |
 | Relative bind, new stack | Kept relative to the recipe. A missing folder is made empty, so put a file the app reads there first |
 | Relative bind, running stack | An absolute path under `--project-dir` |
-| Shell-form `command` | Split into words without a shell. A quoted `${V}` stays one argument |
+| `~/data` as a bind source | `${HOME_FOLDER}/data`: set `HOME_FOLDER` to that folder's full path on the target |
+| `KEY` or `KEY:` without a value in `environment` | `${KEY}`, a variable of the stack |
+| A port without a host port | `published = 0`: the engine picks a free port |
+| Port ranges, up to 100 ports | One `Port` each |
+| Long-form ports | The same `Port`; `name`, `mode` and `app_protocol` do nothing here and are dropped |
+| `links` | `dependsOn`, with a comment. Services reach each other by name; an alias in `service:alias` is not made |
+| Shell-form `command` and `entrypoint` | Split into words without a shell. A quoted `${V}` stays one argument |
 | `deploy.resources.limits` `memory` and `cpus` | `memLimit` and `cpus` |
 | `gpus`, `deploy.resources.reservations.devices`, a CDI `nvidia.com/gpu=…` device | [`gpus`](recipe.md#gpus), for one request with the `nvidia` driver. Capabilities beyond `gpu` become `NVIDIA_DRIVER_CAPABILITIES` |
 | `runtime: nvidia` beside GPUs | Dropped: `gpus` does it |
@@ -135,33 +141,43 @@ Lines are read as `[export ]NAME=value`, unquoted, `'single'` or `"double"` quot
 
 Other supported fields, volumes and networks convert to their [Dill properties](recipe.md). [Engine limits](capabilities.md) still apply.
 
+## Left out
+
+These are left out, and a comment in the recipe names the service, the key and its line. Read each: some have a property in the [recipe](recipe.md) or a [job](jobs.md) that does it.
+
+- `profiles`: the service is always deployed with the others. Remove a service you only start by hand.
+- `expose`, `scale`, `develop`, `attach`, `annotations`, `domainname`, `external_links`, `mac_address` of a service, `pull_policy`, `storage_opt`, `x-` fields of a service
+- `deploy`, except its memory and CPU limits and GPUs
+- `blkio_config`, `cpu_count`, `cpu_percent`, `cpu_period`, `cpu_quota`, `cpu_rt_period`, `cpu_rt_runtime`, `mem_swappiness`, `memswap_limit`, `oom_kill_disable`, `oom_score_adj`
+- `healthcheck.start_interval`; `logging` with a driver other than `json-file`, `local`, `journald` and `none`
+- `priority` and `gw_priority` of a service's network; `labels` and `attachable` of a network
+
 ## Not converted
 
-The import fails on any of these; nothing is silently dropped.
+The import fails on any of these, because leaving them out could lose data or change what runs or who can reach it.
 
 | Compose | Instead |
 |---|---|
 | `build` | Build and push an image first |
 | `env_file` in `dill-import` (Brine [converts it](#env-files)) | `environment`, `--env-file`, or [secret files](secrets.md) |
 | `secrets`, `configs` | `environment`, `--env-file`, or [secret files](secrets.md) |
-| `extends`, `include`, `x-` fields below the top level | Flatten into one file by hand |
-| `profiles`, `scale`, `post_start`, `pre_stop`, `deploy` beyond its memory and CPU limits and GPUs, or limits that differ from `mem_limit` and `cpus` | Remove; use jobs for hooks |
-| `expose`, `links`, `volumes_from`, `mac_address`, other unknown keys | Remove |
-| `~` bind sources; for a new stack, ones leading outside its folder or `.` itself | Absolute paths, or a folder such as `./data` |
-| Volume options `z`, `Z`, `nocopy`; anonymous volumes; long-form binds without `create_host_path: false` | Declared volume or short-form bind |
-| Ports without a host port, ranges, IPv6 host, long form | `"HOST:CONTAINER[/udp]"`, optionally with an IPv4 address first |
-| Network `driver_opts`, `labels`, `attachable`, `priority`, `ipam` options and `aux_addresses`, non-bridge drivers, a configured `default` | Declare an external network made with the engine, or write a [macvlan or ipvlan network](networks.md#give-a-container-its-own-address-at-home) in the recipe |
-| A service-level `mac_address` | Set `macAddress` on its network in the recipe |
+| `extends`, `include`, `x-` fields inside a setting | Flatten into one file by hand |
+| `post_start`, `pre_stop` | Remove; use [jobs](jobs.md) |
+| `deploy` limits that differ from `mem_limit` and `cpus` | Keep one of them |
+| `volumes_from`, other unknown keys | Remove |
+| `~user` bind sources; for a new stack, ones leading outside its folder or `.` itself | Absolute paths, or a folder such as `./data` |
+| Volume options `z`, `Z`, `nocopy`; anonymous volumes | Declared volume or short-form bind |
+| Ports on an IPv6 address; a range of host ports for one container port | `"HOST:CONTAINER[/udp]"`, optionally with an IPv4 address first |
+| Network `driver_opts`, `ipam` options and `aux_addresses`, non-bridge drivers, a configured `default` | Declare an external network made with the engine, or write a [macvlan or ipvlan network](networks.md#give-a-container-its-own-address-at-home) in the recipe |
 | `network_mode: container:…` or other modes; a `service:` consumer with ports, networks, hostname or DNS settings, or privileged | Set ports on the owner |
-| Shell-string `entrypoint`; empty `entrypoint` or `command` | A list |
-| Unquoted `${VAR}` or `; & \| < > ( )` in a string `command` | A list, or quote the variable |
-| `healthcheck.start_interval`; `service_healthy` on a disabled check | Remove it |
-| `KEY` environment entries without a value; dates | `KEY=value`, in quotes |
+| Empty `entrypoint` or `command` | A list |
+| Unquoted `${VAR}` or `; & \| < > ( )` in a string `command` or `entrypoint` | A list, or quote the variable |
+| `service_healthy` on a disabled check | Remove it |
+| Dates in `environment` | In quotes |
 | `security_opt` other than `no-new-privileges` | Remove |
 | `cap_add: [ALL]`; other CDI `devices` | List capabilities; use `/dev/` paths |
 | Other `runtime`s; GPUs of another driver, with `options` or in more than one request; `runtime: nvidia` without GPUs | Remove; add [`gpus`](recipe.md#gpus) or `devices` to the recipe |
-| `$` in mount targets and options, long-form ports, limits, durations, `restart`, names or keys | Literal values |
-| Logging drivers other than `json-file`, `local`, `journald`, `none` | One of those |
+| `$` in mount targets and options, limits, durations, `restart`, names or keys | Literal values |
 | `depends_on` entries without `condition` (mapping form) | Add it |
 | `pid` other than `host` | Remove |
 

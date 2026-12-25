@@ -187,14 +187,16 @@ func advice(p *Problem, value *yaml.Node) string {
 		return "Remove it. Use environment values, or add secret files to the recipe afterwards."
 	case "extends", "include":
 		return "Copy the settings into this file."
+	case "links":
+		return "Name a service of this file, or remove it."
 	case "deploy":
-		return "Only resources.limits with memory and cpus, which must match mem_limit and cpus, and NVIDIA GPUs in resources.reservations.devices are converted. Remove the rest."
+		return "Make resources.limits match mem_limit and cpus, or remove one of them. Of resources.reservations.devices only NVIDIA GPUs are converted."
 	case "gpus":
 		return "Write all, or one entry with count or device_ids for NVIDIA GPUs. Give an AMD or Intel GPU with devices, such as /dev/dri."
 	case "runtime":
 		return "Remove it. For an NVIDIA GPU write gpus: all instead."
 	case "ports":
-		return `Write each port as "HOST:CONTAINER", such as "8080:80". A variable may stand for a whole number or address.`
+		return `Write it as "HOST:CONTAINER", such as "8080:80". A variable may stand for a whole number or address.`
 	case "volumes":
 		if unknown {
 			break

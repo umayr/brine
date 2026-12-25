@@ -117,8 +117,6 @@ func TestRejectUnsupportedNetworks(t *testing.T) {
 		"scalar":                 svc + "    networks: back\nnetworks:\n  back:\n",
 		"address with no subnet": svc + "    networks:\n      back:\n        ipv4_address: 10.0.0.5\nnetworks:\n  back:\n",
 		"address outside subnet": svc + "    networks:\n      back:\n        ipv4_address: 10.0.1.5\nnetworks:\n  back:\n    ipam: {config: [{subnet: 10.0.0.0/24}]}\n",
-		"service mac_address":    svc + "    mac_address: 02:42:ac:11:00:02\n",
-		"priority":               svc + "    networks:\n      back:\n        priority: 1\nnetworks:\n  back:\n",
 		"alias interpolation":    svc + "    networks:\n      back:\n        aliases: ['${X}']\nnetworks:\n  back:\n",
 		"duplicate alias":        svc + "    networks:\n      back:\n        aliases: [x, x]\nnetworks:\n  back:\n",
 		"aliases not a list":     svc + "    networks:\n      back:\n        aliases: x\nnetworks:\n  back:\n",
@@ -151,8 +149,6 @@ func TestRejectUnsupportedNetworks(t *testing.T) {
 		"external name invalid":  svc + "networks:\n  back:\n    external: true\n    name: 'a/b'\n",
 		"external name builtin":  svc + "networks:\n  back:\n    external: true\n    name: host\n",
 		"duplicate external":     svc + "networks:\n  a: {external: true, name: dupname}\n  b: {external: true, name: dupname}\n",
-		"labels":                 svc + "networks:\n  back:\n    labels: {a: b}\n",
-		"attachable":             svc + "networks:\n  back:\n    attachable: true\n",
 		"networks not a mapping": svc + "networks: [back]\n",
 		"interpolated name":      svc + "networks:\n  back:\n    external: true\n    name: ${NET}\n",
 	} {
