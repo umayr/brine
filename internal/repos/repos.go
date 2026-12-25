@@ -18,6 +18,7 @@ import (
 
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
+	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -169,15 +170,7 @@ func (s *Service) List() ([]Repository, error) {
 }
 
 func (s *Service) save(dir string, r Repository) error {
-	data, err := json.Marshal(r)
-	if err != nil {
-		return err
-	}
-	tmp := filepath.Join(dir, ".repository.json.tmp")
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, filepath.Join(dir, "repository.json"))
+	return ownerfile.WriteDocument(filepath.Join(dir, "repository.json"), r)
 }
 
 // Spec is a repository to connect. Without PollInterval or Submodules it gets

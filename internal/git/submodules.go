@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/gitcred"
+	"github.com/umayr/brine/internal/ownerfile"
 )
 
 // Submodules are fetched and checked out by Brine itself. `git submodule` is
@@ -134,15 +135,9 @@ func saveModules(repoDir string, modules []Submodule) error {
 	if len(modules) == 0 && missing(at) {
 		return nil
 	}
-	data, err := json.Marshal(modules)
+	err := os.MkdirAll(dir, 0o700)
 	if err == nil {
-		err = os.MkdirAll(dir, 0o700)
-	}
-	if err == nil {
-		err = os.WriteFile(at+".tmp", data, 0o600)
-	}
-	if err == nil {
-		err = os.Rename(at+".tmp", at)
+		err = ownerfile.WriteDocument(at, modules)
 	}
 	if err != nil {
 		return errors.New("which submodules the checkout has could not be saved")
