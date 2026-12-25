@@ -137,7 +137,9 @@ pending deliveries and issues a new key; rotating cancels old-key deliveries.
 `webhook.test` checks connectivity only. A failed delivery says nothing about the
 deploy.
 
-Events never carry source, environment values, secrets or logs.
+Events never carry source, environment values, secrets or logs. An event that no
+endpoint takes is not kept. While `--webhooks-max-pending` deliveries wait, new
+ones are made as soon as there is room; [alerts](alerts.md) do not wait for them.
 
 | Events | When |
 |---|---|

@@ -51,12 +51,13 @@ func (s *Service) Run(ctx context.Context) error {
 		}
 		metadata := s.ReconcileMetadata(ctx)
 		operations := s.reconcileOperations(ctx)
+		waiting := s.deliverWaiting(ctx)
 		var send error
 		sent, send = s.sendOne(ctx)
 		stranded = send != nil
 		told := s.runAlerts(ctx)
 		sent = sent || told
-		return errors.Join(pruned, metadata, operations, send)
+		return errors.Join(pruned, metadata, operations, waiting, send)
 	}
 	for {
 		if ctx.Err() != nil || s.untilStored(ctx, &s.deliveryFailing, pass) != nil {

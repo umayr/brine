@@ -45,13 +45,8 @@ func TestObservationSurvivesFullDeliveryQueue(t *testing.T) {
 	if e := s.ReconcileMetadata(ctx); e != nil {
 		t.Fatal(e)
 	}
-	var n int
-	s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata_mutations WHERE kind='observation' AND state='committed'").Scan(&n)
-	if n != 1 {
-		t.Fatal("full queue lost observation")
-	}
 	s.db.ExecContext(ctx, "UPDATE deliveries SET status='delivered'")
-	if e := s.ReconcileMetadata(ctx); e != nil {
+	if e := s.deliverWaiting(ctx); e != nil {
 		t.Fatal(e)
 	}
 	ds, _ := s.Deliveries(ctx, ep.ID)

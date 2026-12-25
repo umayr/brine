@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
 )
 
@@ -119,12 +118,7 @@ func insertRequest(ctx context.Context, tx *sql.Tx, r IncomingRequest) error {
 	return nil
 }
 
-// publishSkipped says that a scheduled time passed without a run. A full
-// outbox does not stop the schedules.
+// publishSkipped says that a scheduled time passed without a run.
 func (s *Service) publishSkipped(ctx context.Context, tx *sql.Tx, r IncomingRequest, t Trigger) error {
-	e := s.publishTx(ctx, tx, Event{ID: r.ID + ":skipped", SchemaVersion: 1, Type: "schedule.skipped", OccurredAt: s.now(), Stack: Resource{ID: t.StackID, Kind: "stack"}, Target: Resource{ID: t.TargetID}, Action: t.Action, Reason: r.Reason}, "")
-	if errors.Is(e, ErrCapacity) {
-		return nil
-	}
-	return e
+	return s.publishTx(ctx, tx, Event{ID: r.ID + ":skipped", SchemaVersion: 1, Type: "schedule.skipped", OccurredAt: s.now(), Stack: Resource{ID: t.StackID, Kind: "stack"}, Target: Resource{ID: t.TargetID}, Action: t.Action, Reason: r.Reason}, "")
 }

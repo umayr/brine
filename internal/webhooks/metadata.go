@@ -222,9 +222,6 @@ func (s *Service) ReconcileMetadata(ctx context.Context) error {
 	for _, r := range out {
 		for _, event := range r.events {
 			if e = s.Publish(ctx, event); e != nil {
-				if errors.Is(e, ErrCapacity) {
-					return nil
-				}
 				return e
 			}
 		}

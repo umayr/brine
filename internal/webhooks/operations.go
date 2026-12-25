@@ -247,9 +247,6 @@ func (s *Service) reconcileOperations(ctx context.Context) error {
 		}
 		for _, item := range events {
 			if e = s.Publish(ctx, item.event); e != nil {
-				if errors.Is(e, ErrCapacity) {
-					return nil
-				}
 				return e
 			}
 			if item.event.Action == "git-sync" && item.event.Type != "operation.accepted" {
@@ -266,9 +263,6 @@ func (s *Service) reconcileOperations(ctx context.Context) error {
 				}
 				derived.ID = item.event.ID + ":git"
 				if e = s.Publish(ctx, derived); e != nil {
-					if errors.Is(e, ErrCapacity) {
-						return nil
-					}
 					return e
 				}
 			}

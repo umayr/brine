@@ -47,17 +47,59 @@ func TestAtomicPublishAndDedupe(t *testing.T) {
 	if e := s.Publish(ctx, changed); !errors.Is(e, ErrConflict) {
 		t.Fatalf("collision: %v", e)
 	}
-	if e := s.Publish(ctx, testEvent("evt_two")); !errors.Is(e, ErrCapacity) {
-		t.Fatalf("capacity: %v", e)
-	}
-	var n int
-	s.db.QueryRow("SELECT COUNT(*) FROM events WHERE id='evt_two'").Scan(&n)
-	if n != 0 {
-		t.Fatal("event persisted without fanout")
-	}
 	ds, e := s.Deliveries(ctx, ep.ID)
 	if e != nil || len(ds) != 1 || ds[0].Event.Outcome != "unknown" {
 		t.Fatalf("deliveries=%+v %v", ds, e)
+	}
+}
+
+// A dead endpoint's queue is full: what comes then waits for room, and is told
+// as an alert at once.
+func TestFullQueueHoldsNoAlertBack(t *testing.T) {
+	ctx := context.Background()
+	s, f, now := alertService(t)
+	s.cfg.MaxPending = 1
+	ep, _ := testEndpoint(t, s)
+	addDestination(t, s, AlertInput{Name: "Phone", Kind: AlertNtfy, Address: "https://ntfy.example.com/a"})
+	publish(t, s, testEvent("evt_fill"))
+	publish(t, s, deployEvent("evt_failed", "failure", ""))
+	drain(t, s, now)
+	if len(f.got) != 1 {
+		t.Fatalf("alerts while the queue is full: %+v", f.got)
+	}
+	delivered := func() int {
+		t.Helper()
+		if e := s.deliverWaiting(ctx); e != nil {
+			t.Fatal(e)
+		}
+		ds, e := s.Deliveries(ctx, ep.ID)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return len(ds)
+	}
+	if n := delivered(); n != 1 {
+		t.Fatalf("%d deliveries in a queue of one", n)
+	}
+	if _, e := s.db.Exec("UPDATE deliveries SET status='delivered'"); e != nil {
+		t.Fatal(e)
+	}
+	if n := delivered(); n != 2 {
+		t.Fatalf("%d deliveries after there was room", n)
+	}
+}
+
+func TestEventNobodyReadsIsNotStored(t *testing.T) {
+	s := testService(t, 10)
+	testEndpoint(t, s) // takes operation.completed only
+	up, down := "running", "exited"
+	event := testEvent("evt_state")
+	event.Type, event.Observation = "container.state_changed", &ObservationChange{Previous: Observation{Availability: "reported", Value: &up}, Current: Observation{Availability: "reported", Value: &down}}
+	publish(t, s, event)
+	publish(t, s, testEvent("evt_deploy"))
+	var ids string
+	if e := s.db.QueryRow("SELECT group_concat(id) FROM events").Scan(&ids); e != nil || ids != "evt_deploy" {
+		t.Fatal(ids, e)
 	}
 }
 func TestEndpointScopeAndVersions(t *testing.T) {
