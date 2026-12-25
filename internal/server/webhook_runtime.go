@@ -147,7 +147,7 @@ func (s *Server) observeHost(ctx context.Context, read web.HostRead) {
 		// Unknown is neither broken nor fixed.
 		s.forgetApps(target.ID)
 		event := webhooks.Event{Type: "target.connectivity_changed", Target: target}
-		if err := s.webhooks.Observe(ctx, observationKey(event), event, unavailable()); err != nil {
+		if err := s.webhooks.Observe(ctx, target.ID, []webhooks.Reading{{Key: observationKey(event), Event: event, Observation: unavailable()}}, false); err != nil {
 			log.Printf("webhooks: host %s was not observed: %v", read.Host.ID, err)
 		}
 		return
@@ -175,43 +175,33 @@ const maxSampledContainers = 256
 
 func (s *Server) observeRuntime(ctx context.Context, sample runtimeSample) error {
 	target := sample.target
-	seen := map[string]bool{}
-	observe := func(e webhooks.Event, v webhooks.Observation) error {
+	var readings []webhooks.Reading
+	read := func(e webhooks.Event, v webhooks.Observation) {
 		e.Target = target
-		key := observationKey(e)
-		seen[key] = true
-		return s.webhooks.Observe(ctx, key, e, v)
+		readings = append(readings, webhooks.Reading{Key: observationKey(e), Event: e, Observation: v})
 	}
-	listed, e := sample.listed, sample.listErr
-	connection := reported("available")
-	if e != nil {
-		connection = unavailable()
-	}
-	if err := observe(webhooks.Event{Type: "target.connectivity_changed"}, connection); err != nil {
-		return err
-	}
-	if e != nil {
+	// failed records that nothing is known of the target's containers.
+	failed := func(connection webhooks.Observation, why error) error {
 		s.forgetApps(target.ID)
-		if err := s.webhooks.MarkUnobserved(ctx, target.ID, nil); err != nil {
+		readings = nil
+		read(webhooks.Event{Type: "target.connectivity_changed"}, connection)
+		if err := s.webhooks.Observe(ctx, target.ID, readings, true); err != nil {
 			return err
 		}
-		return webhooks.ErrInvalid
+		return why
+	}
+	listed := sample.listed
+	if sample.listErr != nil {
+		return failed(unavailable(), webhooks.ErrInvalid)
 	}
 	if len(listed) > maxSampledContainers {
-		s.forgetApps(target.ID)
-		if err := s.webhooks.MarkUnobserved(ctx, target.ID, nil); err != nil {
-			return err
-		}
-		return webhooks.ErrCapacity
+		return failed(reported("available"), webhooks.ErrCapacity)
 	}
 	stacks, e := s.store.List()
 	if e != nil {
-		s.forgetApps(target.ID)
-		if err := s.webhooks.MarkUnobserved(ctx, target.ID, nil); err != nil {
-			return err
-		}
-		return webhooks.ErrInvalid
+		return failed(reported("available"), webhooks.ErrInvalid)
 	}
+	read(webhooks.Event{Type: "target.connectivity_changed"}, reported("available"))
 	byName := map[string]*store.Stack{}
 	for _, st := range stacks {
 		if sample.deploys(st) {
@@ -238,35 +228,28 @@ func (s *Server) observeRuntime(ctx context.Context, sample runtimeSample) error
 			base.Source = webhooks.Resource{Kind: kind}
 		}
 		base.Type = "container.state_changed"
-		if e = observe(base, reported(c.State)); e != nil {
-			return e
-		}
+		read(base, reported(c.State))
 		inspected, err := sample.inspect(c.ID)
 		h := unavailable()
 		if err == nil && inspected != nil && inspected.ID == c.ID && inspected.State == c.State {
 			h = containerHealth(inspected)
 		}
 		base.Type = "container.health_changed"
-		if e = observe(base, h); e != nil {
-			return e
-		}
+		read(base, h)
 		if st != nil {
 			grouped[st.Name] = append(grouped[st.Name], c)
 			healths[st.Name] = append(healths[st.Name], h)
 		}
 	}
 	for name, st := range byName {
-		// A workspace alone does not attest an execution target. Missing
-		// prior membership is invalidated below, never invented as empty.
+		// A workspace alone does not attest an execution target. Missing prior
+		// membership is unavailable below, never invented as empty.
 		if len(grouped[name]) == 0 {
 			continue
 		}
-		base := webhooks.Event{Type: "stack.health_changed", Stack: webhooks.Resource{ID: webhookStackID(st), Name: name, Kind: "stack"}}
-		if e = observe(base, aggregateHealth(grouped[name], healths[name])); e != nil {
-			return e
-		}
+		read(webhooks.Event{Type: "stack.health_changed", Stack: webhooks.Resource{ID: webhookStackID(st), Name: name, Kind: "stack"}}, aggregateHealth(grouped[name], healths[name]))
 	}
-	if err := s.webhooks.MarkUnobserved(ctx, target.ID, seen); err != nil {
+	if err := s.webhooks.Observe(ctx, target.ID, readings, true); err != nil {
 		return err
 	}
 	if s.keeper != nil {

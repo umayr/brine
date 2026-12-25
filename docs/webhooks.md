@@ -159,7 +159,7 @@ operation, so read them on success too.
 
 **Observations** sample Brine's own host every 5 seconds (at most 256 containers) and
 paired hosts about once a minute, so a brief change can be missed. The first
-sight is a baseline, not an event. Unreadable is **unavailable**, never stopped or
+sight is a baseline, not an event. Only what changed is written to disk. Unreadable is **unavailable**, never stopped or
 healthy. Health comes from the engine's health check; a container without one is
 `not_configured`. An unreachable host sends one connectivity event and keeps the
 last values; none is sent in the two minutes after start.

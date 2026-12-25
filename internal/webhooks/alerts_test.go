@@ -218,7 +218,7 @@ func TestAlertsHostGoneAndBack(t *testing.T) {
 			value.Value = &up
 		}
 		base := Event{Type: "target.connectivity_changed", Target: Resource{ID: "host_1", Name: "nas", Kind: "host"}}
-		if err := s.Observe(ctx, "nas", base, value); err != nil {
+		if err := s.observeOne(ctx, "nas", base, value); err != nil {
 			t.Fatal(err)
 		}
 		if err := s.ReconcileMetadata(ctx); err != nil {

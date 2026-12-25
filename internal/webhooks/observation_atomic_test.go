@@ -11,13 +11,13 @@ func TestObservationJournalFailureCannotAdvanceBaseline(t *testing.T) {
 	s := testService(t, 10)
 	a, b := "running", "exited"
 	base := Event{Type: "container.state_changed", Target: Resource{ID: "target"}}
-	if e := s.Observe(ctx, "key", base, Observation{Availability: "reported", Value: &a}); e != nil {
+	if e := s.observeOne(ctx, "key", base, Observation{Availability: "reported", Value: &a}); e != nil {
 		t.Fatal(e)
 	}
 	if _, e := s.db.ExecContext(ctx, `CREATE TRIGGER fail_observation BEFORE INSERT ON metadata_mutations WHEN NEW.kind='observation' BEGIN SELECT RAISE(ABORT,'synthetic fault');END`); e != nil {
 		t.Fatal(e)
 	}
-	if e := s.Observe(ctx, "key", base, Observation{Availability: "reported", Value: &b}); e == nil {
+	if e := s.observeOne(ctx, "key", base, Observation{Availability: "reported", Value: &b}); e == nil {
 		t.Fatal("journal failure hidden")
 	}
 	var payload []byte
@@ -38,8 +38,8 @@ func TestObservationSurvivesFullDeliveryQueue(t *testing.T) {
 	}
 	a, b := "running", "exited"
 	base := Event{Type: "container.state_changed", Target: Resource{ID: "target"}}
-	s.Observe(ctx, "key", base, Observation{Availability: "reported", Value: &a})
-	if e := s.Observe(ctx, "key", base, Observation{Availability: "reported", Value: &b}); e != nil {
+	s.observeOne(ctx, "key", base, Observation{Availability: "reported", Value: &a})
+	if e := s.observeOne(ctx, "key", base, Observation{Availability: "reported", Value: &b}); e != nil {
 		t.Fatal(e)
 	}
 	if e := s.ReconcileMetadata(ctx); e != nil {
