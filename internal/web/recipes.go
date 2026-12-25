@@ -83,7 +83,7 @@ func (h *Handler) recipeUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if name != "" {
 		if _, err := h.recipes.UpdateMeta(slug, name, category, description); err != nil {
-			h.renderAlert(w, "error", "Recipe metadata update unavailable; check local recipe storage")
+			h.renderAlert(w, "error", "The text was saved, but the name, category and description were not. Check local recipe storage.")
 			return
 		}
 	}

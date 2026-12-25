@@ -30,7 +30,7 @@
         <a href="{{.At "/"}}" data-nav-to="/" title="Dashboard (g d)" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
         <a href="{{.At "/stacks"}}" data-nav-to="/stacks" title="Stacks (g s)" {{if eq .Page "stacks"}}aria-current="page"{{end}}>Stacks</a>
         <a href="{{.At "/containers"}}" data-nav-to="/containers" title="Containers (g c)" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>
-        <a href="/images" title="Images (g i)" {{if eq .Page "images"}}aria-current="page"{{end}}>Images</a>
+        <a href="{{.At "/images"}}" data-nav-to="/images" title="Images (g i)" {{if eq .Page "images"}}aria-current="page"{{end}}>Images</a>
         <a href="{{.At .HostsPath}}" data-nav-to="{{.HostsPath}}" data-nav="hosts" title="{{.HostsLabel}} (g h)" {{if eq .Page "hosts"}}aria-current="page"{{end}}>{{.HostsLabel}}</a>
         <a href="/settings" title="Settings (g ,)" {{if or (eq .Page "settings") (eq .Page "variables")}}aria-current="page"{{end}}>Settings</a>
       </nav>
@@ -152,7 +152,7 @@
       <div class="ui-keys-row"><span>Expand / collapse</span><span>{{template "ui/kbd" "space"}}</span></div>
       <div class="ui-keys-row"><span>Collapse, then back</span><span>{{template "ui/kbd" "esc"}}</span></div>
       <h4 class="ui-keys-group">Stack</h4>
-      <div class="ui-keys-row"><span>Switch tab</span><span>{{template "ui/kbd" "1"}}{{template "ui/kbd" "–"}}{{template "ui/kbd" "6"}}</span></div>
+      <div class="ui-keys-row"><span>Switch tab</span><span>{{template "ui/kbd" "1"}}{{template "ui/kbd" "–"}}{{template "ui/kbd" "8"}}</span></div>
     </div>
     <div class="ui-dialog-actions"><button type="button" class="ui-button ui-button-ghost ui-button-sm" data-keys-close>Close</button></div>
   </div>
