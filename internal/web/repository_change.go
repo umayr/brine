@@ -212,22 +212,25 @@ type changeData struct {
 
 func (h *Handler) changePage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := &changeData{pageData: pageData{Page: "stacks", ParentHref: "/stacks/" + url.PathEscape(chi.URLParam(r, "name"))}}
-	err := h.editChange(w, r, changeInput{}, func(ctx context.Context, _ *http.Request, st *store.Stack, _ changeInput, _ func()) error {
-		d.Stack, d.Message, d.AutoDeploy = st, repos.DefaultMessage(st.Name), st.Git.AutoDeploy
-		review, err := h.reviewChange(ctx, st, &d.Change)
-		if err != nil {
-			return err
-		}
-		d.Files, d.Token, d.Conflict = changedFiles(review), review.Token, review.Conflict()
-		return nil
-	})
-	if errors.Is(err, errResponded) {
+	name := chi.URLParam(r, "name")
+	release, admitted := h.readStack(w, r, name)
+	if !admitted {
 		return
 	}
-	if d.Stack == nil {
+	st, err := h.changedStack(name)
+	// The change and the repository are kept apart from the stack.
+	release()
+	if err != nil {
 		http.NotFound(w, r)
 		return
+	}
+	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	defer cancel()
+	d := &changeData{pageData: pageData{Page: "stacks", ParentHref: "/stacks/" + url.PathEscape(name)},
+		Stack: st, Message: repos.DefaultMessage(st.Name), AutoDeploy: st.Git.AutoDeploy}
+	review, err := h.reviewChange(ctx, st, &d.Change)
+	if err == nil {
+		d.Files, d.Token, d.Conflict = changedFiles(review), review.Token, review.Conflict()
 	}
 	var by []string
 	for _, who := range d.Change.By {
@@ -347,7 +350,8 @@ func (h *Handler) apiChange(w http.ResponseWriter, r *http.Request) {
 		Message string    `json:"message,omitempty"`
 		Files   []file    `json:"files,omitempty"`
 	}
-	err := h.editChange(w, r, changeInput{}, func(ctx context.Context, _ *http.Request, st *store.Stack, _ changeInput, _ func()) error {
+	err := h.editChange(w, r, changeInput{}, func(ctx context.Context, _ *http.Request, st *store.Stack, _ changeInput, release func()) error {
+		release()
 		var c repos.Change
 		review, err := h.reviewChange(ctx, st, &c)
 		out.State, out.By, out.At, out.Lost = "pending", append([]string{}, c.By...), c.At, c.Lost

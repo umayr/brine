@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -144,7 +143,7 @@ func (h *Handler) stackDetail(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Request, variableError string) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, name)
 	if !admitted {
 		return
 	}
@@ -217,6 +216,8 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 			gitUnpushed = unpushed(len(files), commits, err)
 		}
 	}
+	// The source is read. The rest waits for hosts.
+	unlock()
 	var deployed deployedRevision
 	// The deployed revision comes from the deploy records of the host that
 	// deploys the stack; the engine is never asked.
@@ -309,7 +310,7 @@ func unpushed(files, commits int, err error) string {
 
 func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, name)
 	if !admitted {
 		return
 	}
@@ -660,12 +661,10 @@ func (h *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	release, admitted := h.readStack(w, r, name)
 	if !admitted {
 		return
 	}
-	// The lock is held to read and copy the files, not while they are evaluated.
-	release := sync.OnceFunc(unlock)
 	defer release()
 	stack, err := h.store.Get(name)
 	if err != nil {
@@ -712,11 +711,10 @@ func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 // carries: it is the check of those who may not send text to be evaluated.
 func (h *Handler) stackValidateSaved(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	release, admitted := h.readStack(w, r, name)
 	if !admitted {
 		return
 	}
-	release := sync.OnceFunc(unlock)
 	defer release()
 	stack, err := h.store.Get(name)
 	if err != nil {
@@ -754,7 +752,7 @@ func (h *Handler) validateCopy(ctx context.Context, stack *store.Stack, file str
 
 func (h *Handler) stackFmt(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, name)
 	if !admitted {
 		return
 	}
@@ -798,7 +796,7 @@ func (h *Handler) stackFmt(w http.ResponseWriter, r *http.Request) {
 // stackContainers is the Overview's read of a stack's containers.
 func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, name)
 	if !admitted {
 		return
 	}
@@ -816,6 +814,7 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 		unavailable("Stack metadata could not be loaded. The stack may have been removed or its workspace may be unavailable.")
 		return
 	}
+	unlock()
 	on, failure := h.stackReading(r.Context(), stack)
 	if failure != "" {
 		unavailable(failure)
@@ -1316,7 +1315,7 @@ func (h *Handler) shippedFile(ctx context.Context, name, filename string) bool {
 // stackFileDownload sends a kept file as the bytes it holds, never as a page.
 func (h *Handler) stackFileDownload(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, name)
 	if !admitted {
 		return
 	}

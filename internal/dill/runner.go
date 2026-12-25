@@ -53,6 +53,18 @@ func (r *Runner) LockStackContext(ctx context.Context, name string) (func(), err
 	return r.Coordinator.LockContext(ctx, secretbindings.DeploymentID(name))
 }
 
+// RunStackContext is LockStackContext for an operation that leaves the stack's
+// source as it is, such as a deploy: the stack can be read meanwhile.
+func (r *Runner) RunStackContext(ctx context.Context, name string) (func(), error) {
+	return r.Coordinator.RunContext(ctx, secretbindings.DeploymentID(name))
+}
+
+// ReadStackContext waits until nothing can be changing the stack's source, so
+// that it is not read half written. Hold it for the reading only.
+func (r *Runner) ReadStackContext(ctx context.Context, name string) (func(), error) {
+	return r.Coordinator.ReadContext(ctx, secretbindings.DeploymentID(name))
+}
+
 // checkSource rejects unsafe recipe paths before source-consuming commands.
 func (r *Runner) checkSource(path string) error {
 	if r.CheckSource != nil {

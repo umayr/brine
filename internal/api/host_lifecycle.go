@@ -220,7 +220,7 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "A restore requires exact stack-name confirmation; no operation started")
 		return
 	}
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitRun(w, r, name)
 	if !admitted {
 		return
 	}
@@ -274,7 +274,7 @@ func (h *stackHandler) job(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitRun(w, r, name)
 	if !admitted {
 		return
 	}
@@ -442,7 +442,7 @@ func (h *stackHandler) acceptData(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "Accepting data requires exact stack-name confirmation; no operation started")
 		return
 	}
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitRun(w, r, name)
 	if !admitted {
 		return
 	}
