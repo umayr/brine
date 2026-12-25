@@ -44,8 +44,7 @@ func TestPullsHaveTheirOwnTimeLimit(t *testing.T) {
 			}
 			t.Run(name+"/"+how, func(t *testing.T) {
 				t.Parallel()
-				r, _ := c.rig(t)
-				r.timeout = time.Second
+				r, _ := c.rig(t, time.Second)
 				r.engine.missing = map[string]bool{c.image: true}
 				plan, err := r.plan()
 				if err != nil {

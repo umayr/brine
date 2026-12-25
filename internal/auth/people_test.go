@@ -139,7 +139,7 @@ func TestOpenStreamsEndWithTheirToken(t *testing.T) {
 		ended = make(chan error, 1)
 		refused := make(chan int, 1)
 		go func() {
-			refused <- rig.bearer(secret, func(r *http.Request) {
+			code := rig.bearer(secret, func(r *http.Request) {
 				close(started)
 				select {
 				case <-r.Context().Done():
@@ -148,6 +148,9 @@ func TestOpenStreamsEndWithTheirToken(t *testing.T) {
 					ended <- nil
 				}
 			})
+			if code != http.StatusOK {
+				refused <- code
+			}
 		}()
 		select {
 		case <-started:
