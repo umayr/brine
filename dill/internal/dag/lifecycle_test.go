@@ -18,15 +18,8 @@ type lifecycleEngine struct {
 	enginetest.Empty
 	removed, stopped   []string
 	stopErr, removeErr error
-	live               map[string]*orchestrator.LiveConfig
 }
 
-func (e *lifecycleEngine) ListStack(context.Context, string) ([]string, error) {
-	return []string{"a", "b", "foreign"}, nil
-}
-func (e *lifecycleEngine) InspectConfig(_ context.Context, n string) (*orchestrator.LiveConfig, error) {
-	return e.live[n], nil
-}
 func (e *lifecycleEngine) StopService(_ context.Context, id string) error {
 	e.stopped = append(e.stopped, id)
 	return e.stopErr
@@ -68,23 +61,6 @@ func TestRunRetainsConcurrentErrors(t *testing.T) {
 	}
 }
 
-func TestDownAggregatesAndUsesInspectedIDs(t *testing.T) {
-	failure := errors.New("injected")
-	labels := map[string]string{"dill.managed": "true", "dill.stack": "stack", "dill.service": "svc"}
-	e := &lifecycleEngine{stopErr: failure, removeErr: failure, live: map[string]*orchestrator.LiveConfig{"a": {ID: "id-a", SystemLabels: labels}, "b": {ID: "id-b", SystemLabels: labels}, "foreign": {ID: "foreign-id"}}}
-	err := Down(context.Background(), e, "stack", nil)
-	if !errors.Is(err, failure) || !errors.Is(err, orchestrator.ErrOwnershipConflict) {
-		t.Fatalf("errors lost: %v", err)
-	}
-	for _, s := range []string{"id-a", "id-b", "foreign"} {
-		if !strings.Contains(err.Error(), s) {
-			t.Errorf("missing %s: %v", s, err)
-		}
-	}
-	if strings.Join(e.removed, ",") != "id-a,id-b" {
-		t.Fatalf("unsafe targets %v", e.removed)
-	}
-}
 func TestRunReturnsOriginalAndCleanupErrors(t *testing.T) {
 	failure := errors.New("cleanup failure")
 	e := &lifecycleEngine{stopErr: failure, removeErr: failure}

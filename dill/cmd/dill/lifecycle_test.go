@@ -52,91 +52,53 @@ func (f *failingLifecycleEngine) RemoveImage(_ context.Context, id string, _ boo
 	return f.failure
 }
 
-type distinctLifecycleFailures struct {
-	*failingLifecycleEngine
-	stopErr, removeErr, imageErr error
-}
-
-func (f *distinctLifecycleFailures) StopService(_ context.Context, id string) error {
-	f.calls = append(f.calls, "stop "+id)
-	return f.stopErr
-}
-func (f *distinctLifecycleFailures) RemoveService(_ context.Context, id string) error {
-	f.calls = append(f.calls, "remove "+id)
-	return f.removeErr
-}
-func (f *distinctLifecycleFailures) RemoveImage(_ context.Context, id string, _ bool) error {
-	f.calls = append(f.calls, "image "+id)
-	return f.imageErr
-}
-
-func TestTeardownAggregatesDistinctFailuresAndContinues(t *testing.T) {
-	f := &distinctLifecycleFailures{
-		failingLifecycleEngine: &failingLifecycleEngine{fakeEngine: newFakeEngine()},
-		stopErr:                errors.New("stop denied"), removeErr: errors.New("remove denied"),
-		imageErr: errors.New("image denied"),
-	}
-	f.statuses["app_web"] = &orchestrator.ContainerStatus{Name: "app_web", State: "exited"}
-	withTestRuntime(t, f, testConfig(), func() {
-		err := runTeardown(context.Background(), commandOptions{ConfigFile: "compose.pkl", Yes: true, Quiet: true}, nil)
-		for _, cause := range []error{f.stopErr, f.removeErr, f.imageErr} {
-			if !errors.Is(err, cause) {
-				t.Errorf("missing %v: %v", cause, err)
-			}
-		}
-		for _, identity := range []string{"app_web", "busybox-id"} {
-			if err == nil || !strings.Contains(err.Error(), identity) {
-				t.Errorf("missing identity %q: %v", identity, err)
-			}
-		}
-	})
-}
-
-// An image something else still needs is kept, which is no failure.
+// An image something else still needs is kept, which is no failure. Any other
+// refusal is one, and names the image.
 func TestTeardownKeepsAnImageInUse(t *testing.T) {
-	f := &distinctLifecycleFailures{failingLifecycleEngine: &failingLifecycleEngine{fakeEngine: newFakeEngine()},
-		imageErr: fmt.Errorf("%w: a container uses it", orchestrator.ErrImageKept)}
-	withTestRuntime(t, f, testConfig(), func() {
-		stdout, _, err := captureCommand(t, "", func() error { return run([]string{"teardown", "--yes"}) })
-		if err != nil || !strings.Contains(stdout, "a container uses it") {
-			t.Fatalf("%v %q", err, stdout)
-		}
-	})
-}
-
-type teardownInventoryFailureEngine struct {
-	*failingLifecycleEngine
-	volumeListErr, containerListErr error
-}
-
-func (f *teardownInventoryFailureEngine) ListStackVolumes(context.Context, string) ([]string, error) {
-	return nil, f.volumeListErr
-}
-
-func (f *teardownInventoryFailureEngine) ListStack(context.Context, string) ([]string, error) {
-	return nil, f.containerListErr
-}
-
-func TestTeardownReportsBothInventoryFailures(t *testing.T) {
-	f := &teardownInventoryFailureEngine{
-		failingLifecycleEngine: &failingLifecycleEngine{fakeEngine: newFakeEngine()},
-		volumeListErr:          errors.New("volume inventory denied"),
-		containerListErr:       errors.New("container inventory unavailable"),
+	for _, cause := range []error{orchestrator.ErrImageKept, errors.New("image denied")} {
+		f := &teardownFailures{failingLifecycleEngine: &failingLifecycleEngine{fakeEngine: newFakeEngine()}, remove: cause}
+		withTestRuntime(t, f, testConfig(), func() {
+			stdout, _, err := captureCommand(t, "", func() error { return run([]string{"teardown", "--yes"}) })
+			if kept := cause == orchestrator.ErrImageKept; kept && (err != nil || !strings.Contains(stdout, "image kept: "+cause.Error())) ||
+				!kept && (!errors.Is(err, cause) || !strings.Contains(err.Error(), "busybox-id")) {
+				t.Errorf("%v: %v %q", cause, err, stdout)
+			}
+		})
 	}
-	withTestRuntime(t, f, testConfig(), func() {
-		for _, args := range [][]string{{"teardown", "--yes"}, {"teardown", "--dry-run"}} {
-			out, _, err := captureCommand(t, "", func() error { return run(args) })
-			if exitCodeFor(err) != 1 || !errors.Is(err, f.volumeListErr) || !errors.Is(err, f.containerListErr) {
-				t.Errorf("%v: expected both inventory failures and exit 1, got %v", args, err)
+}
+
+// teardownFailures fails a read of what a teardown would take, or the removal
+// of an image.
+type teardownFailures struct {
+	*failingLifecycleEngine
+	volumes, containers, image, remove error
+}
+
+func (f *teardownFailures) ListStackVolumes(context.Context, string) ([]string, error) {
+	return nil, f.volumes
+}
+func (f *teardownFailures) ListStack(context.Context, string) ([]string, error) {
+	return nil, f.containers
+}
+func (f *teardownFailures) LocalImageID(_ context.Context, id string, _ string) (string, error) {
+	return id + "-id", f.image
+}
+func (f *teardownFailures) RemoveImage(context.Context, string, bool) error { return f.remove }
+
+// A teardown that cannot read all it would take changes nothing.
+func TestTeardownRefusesWhatItCannotRead(t *testing.T) {
+	denied := errors.New("denied")
+	for want, f := range map[string]*teardownFailures{"list volumes": {volumes: denied}, "listing stack": {containers: denied}, "busybox": {image: denied}} {
+		f.failingLifecycleEngine = &failingLifecycleEngine{fakeEngine: newFakeEngine()}
+		withTestRuntime(t, f, testConfig(), func() {
+			for _, args := range [][]string{{"teardown", "--yes"}, {"teardown", "--dry-run"}} {
+				out, _, err := captureCommand(t, "", func() error { return run(args) })
+				if exitCodeFor(err) != 1 || !errors.Is(err, denied) || !strings.Contains(err.Error(), want) || out != "" || len(f.calls) != 0 {
+					t.Errorf("%v: %v, output %q, mutations %v", args, err, out, f.calls)
+				}
 			}
-			if err == nil || !strings.Contains(err.Error(), `list volumes for stack "app"`) || !strings.Contains(err.Error(), `listing stack "app" containers`) {
-				t.Errorf("%v: missing inventory scope: %v", args, err)
-			}
-			if out != "" || len(f.calls) != 0 {
-				t.Errorf("%v: unexpected output %q or mutations %v", args, out, f.calls)
-			}
-		}
-	})
+		})
+	}
 }
 
 func TestTeardownVolumePromptAndDryRun(t *testing.T) {
@@ -206,50 +168,10 @@ func TestLifecycleFailuresAreReturned(t *testing.T) {
 				if !strings.Contains(err.Error(), "app_web") {
 					t.Fatalf("missing identity: %v", err)
 				}
-				if name == "teardown" {
-					if strings.Contains(strings.Join(f.calls, ","), "volume") {
-						t.Fatalf("a volume was touched without --delete-volumes: %v", f.calls)
-					}
-					if !strings.Contains(err.Error(), "busybox") {
-						t.Errorf("missing busybox: %v", err)
-					}
+				if name == "teardown" && strings.Join(f.calls, ",") != "stop app_web" {
+					t.Fatalf("went on after a container that did not stop: %v", f.calls)
 				}
 			})
 		})
 	}
-}
-
-type failedImageInspectEngine struct {
-	*failingLifecycleEngine
-	inspectErr error
-}
-
-func (f *failedImageInspectEngine) LocalImageID(_ context.Context, image string, _ string) (string, error) {
-	f.calls = append(f.calls, "inspect image "+image)
-	return "", f.inspectErr
-}
-
-func TestTeardownReportsImageInspectFailureAndContinues(t *testing.T) {
-	f := &failedImageInspectEngine{
-		failingLifecycleEngine: &failingLifecycleEngine{fakeEngine: newFakeEngine()},
-		inspectErr:             errors.New("empty image ID; image may be retained"),
-	}
-	f.statuses["app_web"] = &orchestrator.ContainerStatus{Name: "app_web", State: "exited"}
-	withTestRuntime(t, f, testConfig(), func() {
-		err := runTeardown(context.Background(), commandOptions{ConfigFile: "compose.pkl", Yes: true, Quiet: true}, nil)
-		if !errors.Is(err, f.inspectErr) || !strings.Contains(err.Error(), "busybox") {
-			t.Fatalf("missing image inspect failure: %v", err)
-		}
-		calls := strings.Join(f.calls, ",")
-		for _, want := range []string{"remove app_web", "network app", "inspect image busybox"} {
-			if !strings.Contains(calls, want) {
-				t.Errorf("missing %q in %s", want, calls)
-			}
-		}
-		for _, call := range f.calls {
-			if strings.HasPrefix(call, "image ") {
-				t.Errorf("removed image without an ID: %s", calls)
-			}
-		}
-	})
 }

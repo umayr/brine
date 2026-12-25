@@ -3,11 +3,11 @@ package core_test
 import (
 	"context"
 	"errors"
-	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
@@ -45,18 +45,18 @@ func (f *downFake) RemoveService(ctx context.Context, id string) error {
 	f.calls = append(f.calls, "remove:"+id)
 	return f.fail
 }
-func TestDownCapturesBeforeMutationAndReportsPartial(t *testing.T) {
-	f := &downFake{bad: true, fail: errors.New("failed")}
-	result, err := core.Down(context.Background(), f, "stack", nil)
-	if err == nil {
-		t.Fatal("expected joined failure")
+
+// A container that is not the stack's own stops a down before it changes
+// anything; one that fails leaves the others to go.
+func TestDownRefusesAsAWholeAndReportsPartial(t *testing.T) {
+	f := &downFake{bad: true}
+	if _, err := core.Down(context.Background(), f, "stack", nil); !errors.Is(err, orchestrator.ErrOwnershipConflict) || !slices.Equal(f.calls, []string{"list", "inspect:a"}) {
+		t.Fatal(err, f.calls)
 	}
-	want := []string{"list", "inspect:a", "inspect:b", "inspect:b", "stop:b-id", "inspect:b", "remove:b-id"}
-	if !reflect.DeepEqual(f.calls, want) {
-		t.Fatalf("calls %v", f.calls)
-	}
-	if len(result.Events) != 3 || result.Events[0].Err == nil || result.Events[2].Err == nil {
-		t.Fatalf("events %#v", result.Events)
+	f = &downFake{fail: errors.New("failed")}
+	if _, err := core.Down(context.Background(), f, "stack", nil); !errors.Is(err, f.fail) ||
+		!slices.Equal(f.calls, []string{"list", "inspect:a", "inspect:b", "inspect:a", "stop:a-id", "inspect:b", "stop:b-id"}) {
+		t.Fatal(err, f.calls)
 	}
 }
 func TestConfiguredDownUsesDependentFirstOrder(t *testing.T) {
@@ -72,7 +72,7 @@ func TestConfiguredDownUsesDependentFirstOrder(t *testing.T) {
 		}
 		removedB := slices.Index(f.calls, "remove:b-id")
 		stoppedA := slices.Index(f.calls, "stop:a-id")
-		if removedB < 0 || (failure == nil && stoppedA <= removedB) || (failure != nil && stoppedA >= 0) {
+		if failure == nil && (removedB < 0 || stoppedA <= removedB) || failure != nil && (removedB >= 0 || stoppedA >= 0) {
 			t.Fatalf("failure=%v calls=%v", failure, f.calls)
 		}
 	}

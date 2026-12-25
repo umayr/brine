@@ -92,7 +92,7 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 				if !opts.Quiet {
 					printProgress(resource.Service, "stopping")
 				}
-				if err := intent.Remove(ctx, engine, resource); err != nil {
+				if err := intent.Take(ctx, engine, resource); err != nil {
 					order.KeepPrerequisites(resource.Service)
 					errs = append(errs, err)
 				}
@@ -186,16 +186,12 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 	}
 	defer held.release()
 
-	vols, listErr := engine.ListStackVolumes(ctx, sn)
-	if listErr != nil {
-		listErr = fmt.Errorf("list volumes for stack %q: %w", sn, listErr)
+	vols, err := engine.ListStackVolumes(ctx, sn)
+	if err != nil {
+		return fmt.Errorf("list volumes for stack %q: %w", sn, err)
 	}
-
 	names, err := engine.ListStack(ctx, sn)
 	if err != nil {
-		if listErr != nil {
-			return errors.Join(listErr, fmt.Errorf("listing stack %q containers: %w", sn, err))
-		}
 		return fmt.Errorf("listing stack: %w", err)
 	}
 	targets := make([]orchestrator.RemovalTarget, 0, len(names))
@@ -213,26 +209,15 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 	order.SortResources(intent.Resources)
 	jobs, err := engine.ListJobs(ctx, sn)
 	if err != nil {
-		return errors.Join(listErr, fmt.Errorf("listing job containers: %w", err))
+		return fmt.Errorf("listing job containers: %w", err)
 	}
 	imageIDs := map[string]string{}
-	var imageErrors []error
-	if !opts.DryRun {
-		for _, svc := range cfg.Services {
-			if svc.Image == "" {
-				continue
-			}
-			if _, seen := imageIDs[svc.Image]; seen {
-				continue
-			}
-			id, err := engine.LocalImageID(ctx, svc.Image, "")
-			if err != nil {
-				id = ""
-			}
-			imageIDs[svc.Image] = id
-			if err != nil {
-				imageErrors = append(imageErrors, &orchestrator.ResourceError{Operation: "inspect image", Resource: svc.Image, Err: err})
-			}
+	for _, svc := range cfg.Services {
+		if _, seen := imageIDs[svc.Image]; seen || svc.Image == "" {
+			continue
+		}
+		if imageIDs[svc.Image], err = engine.LocalImageID(ctx, svc.Image, ""); err != nil {
+			return &orchestrator.ResourceError{Operation: "inspect image", Resource: svc.Image, Err: err}
 		}
 	}
 	scope := orchestrator.OwnedScope{Stack: sn, Recipe: cfg, Leaving: map[string]bool{}, Data: *deleteVolumes}
@@ -261,13 +246,9 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 			return err
 		}
 	}
-	owned, ownedErr := orchestrator.ReviewOwned(ctx, engine, scope)
-	if ownedErr != nil {
-		// With data at stake nothing is changed on a partial review.
-		if *deleteVolumes {
-			return ownedErr
-		}
-		listErr = errors.Join(listErr, ownedErr)
+	owned, err := orchestrator.ReviewOwned(ctx, engine, scope)
+	if err != nil {
+		return err
 	}
 	if !opts.DryRun {
 		msg := fmt.Sprintf("This will remove containers and images of stack %s\nContainers: %s", sn, removalSummary(intent))
@@ -308,17 +289,19 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 		if len(vols) > 0 && !*deleteVolumes {
 			fmt.Fprintf(opts.output(), "would retain volumes: %s\n", strings.Join(vols, ", "))
 		}
-		return listErr
+		return nil
 	}
 
 	downErr := dag.DownIntent(ctx, engine, intent, order, opts.downProgress(sn))
-	errs := []error{listErr, downErr}
-	errs = append(errs, imageErrors...)
-	// Before images: job containers still reference theirs.
-	_, jobErr := orchestrator.RemoveJobs(ctx, engine, sn, true)
-	errs = append(errs, jobErr)
-
-	errs = append(errs, removeOwned(ctx, opts, engine, scope, owned, downErr == nil && jobErr == nil, held))
+	if downErr == nil {
+		// Before images: job containers still reference theirs.
+		_, downErr = orchestrator.RemoveJobs(ctx, engine, sn, true)
+	}
+	// The images go last, once all else has.
+	if err := errors.Join(downErr, removeOwned(ctx, opts, engine, scope, owned, downErr == nil, held)); err != nil {
+		return err
+	}
+	var errs []error
 
 	// First the tags a host agent made of replaced images: the engine removes
 	// none by ID while it has another name.

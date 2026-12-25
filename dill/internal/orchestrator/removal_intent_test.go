@@ -9,6 +9,14 @@ import (
 )
 
 func TestAdapterRemovalIntentPinsOwnershipAndIDs(t *testing.T) {
+	// An up tries to remove an orphan that did not stop; a down leaves it.
+	t.Run("up", func(t *testing.T) { testRemovalPins(t, (*RemovalIntent).Remove, 2) })
+	t.Run("down", func(t *testing.T) { testRemovalPins(t, (*RemovalIntent).Take, 1) })
+}
+
+// testRemovalPins tests a way to remove a container, with how many changes it
+// tries when the stop fails.
+func testRemovalPins(t *testing.T, remove func(*RemovalIntent, context.Context, RemovalEngine, OwnedResource) error, after int) {
 	for _, adapter := range []string{"docker", "podman"} {
 		for _, scenario := range []string{"owned", "same-stack-name-reuse", "foreign-name-reuse", "stop-failure", "reuse-after-stop", "cancelled"} {
 			t.Run(adapter+"/"+scenario, func(t *testing.T) {
@@ -47,7 +55,7 @@ func TestAdapterRemovalIntentPinsOwnershipAndIDs(t *testing.T) {
 				case "cancelled":
 					cancel()
 				}
-				err = intent.Remove(ctx, engine, intent.Resources[0])
+				err = remove(intent, ctx, engine, intent.Resources[0])
 				switch scenario {
 				case "same-stack-name-reuse", "foreign-name-reuse":
 					if !errors.Is(err, ErrOwnershipConflict) || len(mutations) != 0 {
@@ -61,8 +69,12 @@ func TestAdapterRemovalIntentPinsOwnershipAndIDs(t *testing.T) {
 					if !errors.Is(err, ErrOwnershipConflict) || len(mutations) != 1 {
 						t.Fatalf("error=%v writes=%v", err, mutations)
 					}
+				case "stop-failure":
+					if err == nil || len(mutations) != after {
+						t.Fatalf("error=%v writes=%v", err, mutations)
+					}
 				default:
-					if (err != nil) != (scenario == "stop-failure") || len(mutations) != 2 {
+					if err != nil || len(mutations) != 2 {
 						t.Fatalf("error=%v writes=%v", err, mutations)
 					}
 				}

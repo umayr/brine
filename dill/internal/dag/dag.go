@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"slices"
 	"time"
 
@@ -247,59 +246,21 @@ func DownWithHookEvents(ctx context.Context, engine orchestrator.Engine, stackNa
 	if err != nil {
 		return fmt.Errorf("listing stack %q: %w", stackName, err)
 	}
-	intent := &orchestrator.RemovalIntent{Stack: stackName}
-	var errs []error
-	for _, name := range names {
-		captured, err := orchestrator.CaptureRemovalIntent(ctx, engine, stackName, []orchestrator.RemovalTarget{{Name: name}})
-		if event != nil {
-			event("capture", name, err)
-		}
-		if err != nil {
-			// A failed capture of an unrecognized name could be a renamed
-			// dependent. Without its service label no removals are safe to order.
-			service := order.DeclaredService(name)
-			if order != nil && service == "" {
-				return errors.Join(errors.Join(errs...), err)
-			}
-			order.KeepPrerequisites(service)
-			errs = append(errs, err)
-			continue
-		}
-		if len(captured.DownHookDigests) > 0 {
-			if intent.DownHookDigests == nil {
-				intent.DownHookDigests = map[string]string{}
-			}
-			for id, d := range captured.DownHookDigests {
-				intent.DownHookDigests[id] = d
-			}
-		}
-		if len(captured.SharedNetworks) > 0 {
-			if intent.SharedNetworks == nil {
-				intent.SharedNetworks = map[string]string{}
-			}
-			maps.Copy(intent.SharedNetworks, captured.SharedNetworks)
-		}
-		intent.Resources = append(intent.Resources, captured.Resources...)
+	targets := make([]orchestrator.RemovalTarget, len(names))
+	for i, name := range names {
+		targets[i].Name = name
 	}
-	// Preserve legacy best-effort independent cleanup while never authorizing a
-	// failed ownership target. All identities are captured before any mutation.
+	// All or nothing: a container that cannot be read or is not the stack's own
+	// stops the down before it changes anything.
+	intent, err := orchestrator.CaptureRemovalIntent(ctx, engine, stackName, targets)
+	if err != nil {
+		return err
+	}
 	order.SortResources(intent.Resources)
-	if order == nil {
-		// Without a recipe's edges, the engine's record of who shares whose
-		// network decides. A recipe's order already has consumers first.
-		orchestrator.ConsumersFirst(intent.Resources, intent.SharedNetworks)
-	}
 	var after func() error
 	if prepare != nil {
-		if len(errs) > 0 && len(intent.DownHookDigests) > 0 {
-			return errors.Join(errs...)
-		}
-		after, err = prepare(intent)
-		if err != nil {
-			return errors.Join(errors.Join(errs...), err)
-		}
-		if len(errs) > 0 {
-			after = nil
+		if after, err = prepare(intent); err != nil {
+			return err
 		}
 	}
 	// Job records go only with a removal that fully succeeded, hooks included.
@@ -318,13 +279,9 @@ func DownWithHookEvents(ctx context.Context, engine orchestrator.Engine, stackNa
 				return err
 			}
 		}
-		if len(errs) > 0 {
-			return nil
-		}
 		return cleanup()
 	}
-	errs = append(errs, removeIntent(ctx, engine, intent, order, prog, event, finish))
-	return errors.Join(errs...)
+	return removeIntent(ctx, engine, intent, order, prog, event, finish)
 }
 
 // DownIntent applies only identities captured before the caller confirmed.
@@ -348,7 +305,7 @@ func removeIntent(ctx context.Context, engine orchestrator.Engine, intent *orche
 		if prog != nil {
 			prog(name, "removing")
 		}
-		err := intent.Remove(ctx, engine, resource)
+		err := intent.Take(ctx, engine, resource)
 		if event != nil {
 			event("remove", name, err)
 		}

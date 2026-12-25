@@ -1,6 +1,6 @@
 # Failures and what to do
 
-Partial cleanup is never success: `down`, `stop`, `rm`, `teardown` and pruning try every independent resource, report each failure and exit nonzero.
+Partial cleanup is never success: `down`, `stop`, `rm`, `teardown` and pruning try every independent container, report each failure and exit nonzero. `down` and `teardown` change nothing if they cannot read all they would take or a container is not the stack's own, and `teardown` goes on to networks, volumes and images only once every container is gone.
 
 | Situation | Do this |
 |---|---|

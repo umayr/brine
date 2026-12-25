@@ -56,7 +56,7 @@ func ownedSummary(owned []orchestrator.Owned) []string {
 }
 
 // removeOwned removes what was reviewed for removal and reports each by name.
-// Without gone a container of the stack is left, and no volume is touched. With
+// Without gone a container of the stack is left, and nothing is touched. With
 // a state folder the volumes are recorded in its journal, before and after.
 func removeOwned(ctx context.Context, opts commandOptions, engine orchestrator.Engine, scope orchestrator.OwnedScope, owned []orchestrator.Owned, gone bool, held hostStack) error {
 	record := coordination.RequestRecord{Stack: scope.Stack, Engine: held.engineID, Action: string(host.Teardown), Phase: coordination.PhaseRunning}
@@ -97,7 +97,7 @@ func removeOwned(ctx context.Context, opts commandOptions, engine orchestrator.E
 		}
 		switch {
 		case o.Keep != "":
-		case o.Kind == "volume" && !gone:
+		case !gone:
 			detail = "a container of the stack was not removed"
 		case outcome == coordination.OutcomeUnknown:
 			detail = "not attempted: an earlier result is unknown"
