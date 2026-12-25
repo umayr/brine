@@ -7,7 +7,7 @@ test('managed fixture servers receive bounded graceful shutdown', () => {
   delete process.env.BRINE_VISUAL_PASSWORD;
   process.env.BRINE_CREDENTIAL_FIXTURE_DIR = '/synthetic-browser-test-dir';
   const config = require('../playwright.config.js');
-  assert.equal(config.webServer.length, 34);
+  assert.equal(config.webServer.length, 33);
   assert.equal(config.webServer.filter(server => server.command.includes('--synthetic-big-stack')).length, 1);
   assert.equal(config.webServer.filter(server => server.command.includes('--scenario unavailable')).length, 1);
   assert.equal(config.webServer.filter(server => server.command.includes('--synthetic-webhooks')).length, 2);
