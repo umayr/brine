@@ -243,7 +243,7 @@ func TestRunRequestsAreChecked(t *testing.T) {
 		t.Errorf("a token set a schedule: %d %s", code, out)
 	}
 
-	if code, out := send(f.post(owner, "/web/runs", url.Values{"name": {"nightly"}, "action": {"restart"}, "stacks": {"web"}})); code != http.StatusSeeOther {
+	if code, out := send(f.post(owner, "/web/runs", url.Values{"name": {"nightly"}, "action": {"restart"}, "stack": {"web"}})); code != http.StatusSeeOther {
 		t.Fatalf("save: %d %s", code, out)
 	}
 	all, err := f.s.runs.List()
