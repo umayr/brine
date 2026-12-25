@@ -14,12 +14,6 @@ import (
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
-// diffConfigs compares desired service config against live container config
-// and returns a list of field-level diffs.
-func diffConfigs(name string, svc *config.Service, live *orchestrator.LiveConfig, localImageID, stackName string) ([]FieldDiff, error) {
-	return diffConfigsChecked(name, svc, live, localImageID, stackName, "", nil)
-}
-
 // comparison is a service as the recipe asks for it, beside its container.
 type comparison struct {
 	stack        string
@@ -44,6 +38,7 @@ func (c *comparison) add(field, before, after string) {
 	c.diffs = append(c.diffs, FieldDiff{Field: field, Before: before, After: after})
 }
 
+// diffConfigsChecked compares a service with its container, field by field.
 func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.LiveConfig, localImageID, stackName, target string, secrets []config.ResolvedSecret) ([]FieldDiff, error) {
 	if live.CapSets != nil {
 		restated := *live

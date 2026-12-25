@@ -6,50 +6,20 @@ import (
 	"fmt"
 
 	"github.com/umayr/brine/dill/internal/config"
-	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/plan"
 )
 
-// Config and Service describe evaluated Dill configuration. These types are
-// shared with the CLI; callers constructing them must provide normalized Pkl
-// equivalents, including BaseDir for relative mounts.
+// Config is an evaluated Dill configuration. A caller that constructs one must
+// provide normalized Pkl equivalents, including BaseDir for relative mounts.
 type Config = config.DillConfig
-type VolumeDeclaration = config.VolumeDeclaration
-type VolumeOwnership = config.VolumeOwnership
-
-const (
-	VolumeManaged  = config.VolumeManaged
-	VolumeExternal = config.VolumeExternal
-)
-
-type Service = config.Service
-type HealthCheck = config.HealthCheck
-type SecretRequirement = config.SecretRequirement
-type SecretGrant = config.SecretGrant
-
-// LiveConfig is the engine's observed container configuration.
-type LiveConfig = orchestrator.LiveConfig
-
-// ErrNotFound signals that an inspected container does not exist.
-var ErrNotFound = orchestrator.ErrNotFound
 
 // PlanSource is the read-only capability required to compute a plan.
 // InspectConfig must return current ownership labels for each existing container,
 // including orphan candidates: ListStack alone does not prove ownership.
 type PlanSource = plan.Source
 
-// Plan, Change, FieldDiff and ChangeKind describe the shared CLI plan.
+// Plan is the plan the CLI shows.
 type Plan = plan.Plan
-type Change = plan.Change
-type FieldDiff = plan.FieldDiff
-type ChangeKind = plan.ChangeKind
-
-const (
-	Create   = plan.KindCreate
-	Recreate = plan.KindRecreate
-	Remove   = plan.KindRemove
-	Noop     = plan.KindNoop
-)
 
 // ErrSecretPlanningUnsupported indicates that the public planning API cannot
 // authorize file-secret delivery. It never falls back to unchecked planning.

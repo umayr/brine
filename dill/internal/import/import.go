@@ -60,13 +60,6 @@ type mount struct {
 	note           string               // said above the mount in the recipe
 }
 
-// Convert reads a single Compose YAML document and generates a Pkl module.
-// Unsupported or ambiguous features fail rather than being silently omitted.
-// schema is the explicitly selected Pkl amends URI/path. No imports are fetched.
-func Convert(r io.Reader, schema string) ([]byte, error) {
-	return ConvertWithOptions(r, schema, Options{})
-}
-
 // Options tune the translation.
 type Options struct {
 	// Project is the Compose project name the stack was deployed under. It
@@ -111,8 +104,11 @@ var (
 	ErrDocuments       = errors.New("compose must contain exactly one YAML document")
 )
 
-// ConvertWithOptions is Convert with explicit options. Nothing here touches an
-// engine: pinned names are computed with Compose's naming rule, not inspected.
+// ConvertWithOptions reads a single Compose YAML document and generates a Pkl
+// module. Unsupported or ambiguous features fail rather than being silently
+// omitted. schema is the explicitly selected Pkl amends URI/path. No imports are
+// fetched, and no engine is asked: pinned names are computed with Compose's
+// naming rule, not inspected.
 func ConvertWithOptions(r io.Reader, schema string, opts Options) ([]byte, error) {
 	result, err := ConvertReport(r, schema, opts)
 	return result.Pkl, err

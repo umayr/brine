@@ -127,7 +127,7 @@ func TestJobOnlyVolumeIsLabelled(t *testing.T) {
 			cfg := &core.Config{Name: "stack", Engine: adapter, Volumes: declared,
 				Jobs: map[string]*config.Job{"backup": {Image: "app:1", Command: []string{"true"}, Trigger: "manual", DeclaredVolumes: declared,
 					Mounts: []json.RawMessage{json.RawMessage(`{"type":"volume","volume":"backups","target":"/backups"}`)}}},
-				Services: map[string]*core.Service{"web": {Image: "web"}},
+				Services: map[string]*config.Service{"web": {Image: "web"}},
 			}
 			if err := config.BindVolumes(&config.DillConfig{Volumes: declared, Jobs: cfg.Jobs, Services: cfg.Services}); err != nil {
 				t.Fatal(err)

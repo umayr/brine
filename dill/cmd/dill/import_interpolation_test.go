@@ -33,7 +33,7 @@ func TestPlanImportedComposeInterpolation(t *testing.T) {
       D_VAL: "$$X"
       DB_PASSWORD: "${DT_IMPORT_PW}"
 `
-	generated, err := importer.Convert(strings.NewReader(compose), schema)
+	generated, err := importer.ConvertWithOptions(strings.NewReader(compose), schema, importer.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

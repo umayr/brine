@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
@@ -22,12 +23,12 @@ type deployFake struct {
 }
 
 func (f *deployFake) record(s string) { f.mu.Lock(); defer f.mu.Unlock(); f.calls = append(f.calls, s) }
-func (f *deployFake) InspectConfig(ctx context.Context, n string) (*core.LiveConfig, error) {
+func (f *deployFake) InspectConfig(ctx context.Context, n string) (*orchestrator.LiveConfig, error) {
 	f.record("inspect:" + n)
 	if f.foreign {
-		return &core.LiveConfig{ID: "foreign"}, nil
+		return &orchestrator.LiveConfig{ID: "foreign"}, nil
 	}
-	return nil, core.ErrNotFound
+	return nil, orchestrator.ErrNotFound
 }
 func (f *deployFake) ListStack(context.Context, string) ([]string, error) {
 	f.record("list")
@@ -42,7 +43,7 @@ func (f *deployFake) PullImage(ctx context.Context, image string, _ orchestrator
 }
 func (f *deployFake) EnsureNetwork(context.Context, string) error               { f.record("network"); return nil }
 func (f *deployFake) ImageExists(context.Context, string, string) (bool, error) { return true, nil }
-func (f *deployFake) StartService(ctx context.Context, n string, _ *core.Service, _ string, _ orchestrator.StartOptions) (string, error) {
+func (f *deployFake) StartService(ctx context.Context, n string, _ *config.Service, _ string, _ orchestrator.StartOptions) (string, error) {
 	f.record("start:" + n)
 	if f.fail {
 		return "", errors.New("start failed")
@@ -52,7 +53,7 @@ func (f *deployFake) StartService(ctx context.Context, n string, _ *core.Service
 func (f *deployFake) IsReady(context.Context, string, bool) (bool, error) { return true, nil }
 func (f *deployFake) Close() error                                        { f.record("close"); return nil }
 func deployConfig() *core.Config {
-	return &core.Config{Name: "stack", Engine: "docker", Services: map[string]*core.Service{"web": {Image: "web", PullPolicy: "always"}}}
+	return &core.Config{Name: "stack", Engine: "docker", Services: map[string]*config.Service{"web": {Image: "web", PullPolicy: "always"}}}
 }
 func TestDeployExternalSuccessAndPreflight(t *testing.T) {
 	for _, engine := range []string{"docker", "podman"} {
@@ -77,8 +78,8 @@ func TestDeployExternalSuccessAndPreflight(t *testing.T) {
 		name   string
 		mutate func(*core.Config)
 	}{
-		{"secret", func(c *core.Config) { c.Services["web"].Secrets = []core.SecretGrant{{Name: "secret"}} }},
-		{"secret-requirement", func(c *core.Config) { c.Secrets = []core.SecretRequirement{{Name: "secret"}} }},
+		{"secret", func(c *core.Config) { c.Services["web"].Secrets = []config.SecretGrant{{Name: "secret"}} }},
+		{"secret-requirement", func(c *core.Config) { c.Secrets = []config.SecretRequirement{{Name: "secret"}} }},
 		{"cycle", func(c *core.Config) { c.Services["web"].DependsOn = []string{"web"} }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -142,7 +143,7 @@ func TestDeployOwnershipFailureAndPartialErrors(t *testing.T) {
 	}
 }
 
-func (*deployFake) ProbeService(context.Context, string, *core.Service, string, orchestrator.StartOptions) error {
+func (*deployFake) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
 	return nil
 }
 func (*deployFake) RemoveProbes(context.Context, string) error { return nil }

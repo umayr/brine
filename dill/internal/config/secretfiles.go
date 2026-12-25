@@ -1,10 +1,5 @@
 package config
 
-import (
-	"path/filepath"
-	"strings"
-)
-
 // SecretFileTarget is the hash target of secrets delivered from target files.
 const SecretFileTarget = "file"
 
@@ -43,10 +38,4 @@ func RejectUnresolvedSecretDelivery(cfg *DillConfig) error {
 		return nil
 	}
 	return RejectUncheckedSecretDelivery(cfg)
-}
-
-// Owns reports whether a live mount is a read-only secret file of this stack,
-// whether or not the current configuration still grants it.
-func (f *SecretFiles) Owns(mount VolumeMount) bool {
-	return f != nil && f.Dir != "" && mount.Type == "bind" && mount.ReadOnly && filepath.Dir(mount.Source) == f.Dir && strings.HasPrefix(mount.Target, "/run/secrets/")
 }

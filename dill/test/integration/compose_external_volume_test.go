@@ -22,7 +22,7 @@ func TestImportedExternalVolumeRealEngine(t *testing.T) {
 	logical, external := "dataset", stack+"-fixture"
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "compose.pkl")
-	converted, err := importer.Convert(strings.NewReader(fmt.Sprintf(`services:
+	converted, err := importer.ConvertWithOptions(strings.NewReader(fmt.Sprintf(`services:
   app:
     image: docker.io/library/busybox:1.36
     command: ["sh", "-c", "while true; do sleep 3600; done"]
@@ -32,7 +32,7 @@ volumes:
   %s:
     external: true
     name: %s
-`, logical, logical, external)), filepath.Join(root, "dill.pkl"))
+`, logical, logical, external)), filepath.Join(root, "dill.pkl"), importer.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

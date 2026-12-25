@@ -35,7 +35,7 @@ func TestStorageMarkerMounts(t *testing.T) {
 }
 
 func TestExpectedStorage(t *testing.T) {
-	marker := &StorageMarker{ID: "a", File: DefaultMarkerFile}
+	marker := &StorageMarker{ID: "a", File: ".dill-storage"}
 	service := func(expect bool) *Service {
 		s := &Service{Image: "app", Environment: map[string]string{"K": "v"}, Privileged: true,
 			DeclaredVolumes: map[string]VolumeDeclaration{"db": {Ownership: VolumeManaged}, "other": {Ownership: VolumeManaged}},

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -19,32 +18,16 @@ import (
 // Lock holds an advisory lock on a persistent file. It must not be copied.
 type Lock struct{ file *os.File }
 
-// Acquire waits for key in dir. dir must be an existing absolute, trusted,
-// shared local directory, inaccessible to untrusted writers. All participants
-// must derive exactly the same key and never unlink or replace lock files,
-// except as RemoveAt says.
+// AcquireAt waits for key in dir, an opened, trusted, shared local directory
+// that untrusted writers cannot reach. The caller owns dir and must keep it
+// open until AcquireAt returns. Opens relative to it keep coordination on the
+// same directory inode if its pathname is replaced. All participants must
+// derive exactly the same key and never unlink or replace lock files, except as
+// RemoveAt says.
 // A deadline is mandatory; while waiting for the lock, cancellation and
 // deadline expiry return ctx.Err(). The deadline does not bound filesystem
 // calls, which may block or fail independently of the context.
 // This primitive does not qualify filesystems, directories, or identities.
-func Acquire(ctx context.Context, dir string, key [32]byte) (*Lock, error) {
-	if _, ok := ctx.Deadline(); !ok {
-		return nil, errors.New("stack lock requires a deadline")
-	}
-	if !filepath.IsAbs(dir) {
-		return nil, errors.New("stack lock directory must be absolute")
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return acquire(ctx, func(name string) (int, error) {
-		return unix.Open(filepath.Join(dir, name), unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0600)
-	}, key, unix.LOCK_EX, true)
-}
-
-// AcquireAt is Acquire relative to an already opened, trusted directory. The
-// caller owns dir and must keep it open until AcquireAt returns. Relative opens
-// keep coordination on the same directory inode if its pathname is replaced.
 func AcquireAt(ctx context.Context, dir *os.File, key [32]byte) (*Lock, error) {
 	return acquireAt(ctx, dir, key, unix.LOCK_EX)
 }

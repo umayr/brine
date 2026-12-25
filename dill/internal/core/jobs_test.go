@@ -148,7 +148,7 @@ func jobConfig(j config.Job) *core.Config {
 		j.Image, j.Command = "img", []string{"true"}
 	}
 	j.Environment = map[string]string{"TOKEN": "synthetic-env-value"}
-	return &core.Config{Name: "stack", Engine: "docker", Jobs: map[string]*config.Job{"init": &j}, Services: map[string]*core.Service{
+	return &core.Config{Name: "stack", Engine: "docker", Jobs: map[string]*config.Job{"init": &j}, Services: map[string]*config.Service{
 		"web": {Image: "web", PullPolicy: "missing", Hooks: &config.LifecycleHooks{BeforeUp: []config.Hook{{Job: "init"}}}},
 	}}
 }
