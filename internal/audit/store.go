@@ -653,7 +653,7 @@ type Page struct {
 // ErrUnavailable is returned when the log cannot be trusted.
 var ErrUnavailable = errors.New("audit log unavailable")
 
-// oldDeploy is what a deploy from the browser was called up to 0.38. A search for
+// oldDeploy is what a deploy from the browser was called up to 0.39. A search for
 // either name finds both.
 const deploy, oldDeploy = "stack.deploy", "stack.host_deploy"
 
