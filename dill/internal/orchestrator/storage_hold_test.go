@@ -25,9 +25,9 @@ func created(t *testing.T, engine Engine, setTransport func(http.RoundTripper), 
 		return contextResponse(r, 404, `{"message":"no","cause":"no","response":404}`), nil
 	}))
 	if probe {
-		_ = engine.ProbeService(context.Background(), "web", svc, "app")
+		_ = engine.ProbeService(context.Background(), "web", svc, "app", StartOptions{})
 	} else {
-		_, _ = engine.StartService(context.Background(), "web", svc, "app")
+		_, _ = engine.StartService(context.Background(), "web", svc, "app", StartOptions{})
 	}
 	return body
 }

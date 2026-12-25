@@ -238,19 +238,19 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		return errors.New("initialising engine: nil engine")
 	}
 	defer engine.Close()
+	var start orchestrator.StartOptions
 	for _, svc := range selected {
 		if svc.RequiresPrivilege() {
 			if !o.AllowPrivileged {
 				return fmt.Errorf("%s requires privileged authorization: %w", svc.PrivilegeReason(), orchestrator.ErrPrivilegeDenied)
 			}
-			var err error
-			ctx, err = orchestrator.AuthorizePrivileged(ctx, engine)
-			if err != nil {
+			if start.Privilege, err = orchestrator.AuthorizePrivileged(ctx, engine); err != nil {
 				return err
 			}
 			break
 		}
 	}
+	graph.StartWith(start)
 	raw := engine
 	if o.Wrap != nil {
 		engine = o.Wrap(engine)

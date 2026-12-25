@@ -51,10 +51,10 @@ func (p *readOnlyProbe) mutated(call string) error {
 func (p *readOnlyProbe) PullImage(_ context.Context, image string, _ orchestrator.PullOptions, _ io.Writer) error {
 	return p.mutated("PullImage " + image)
 }
-func (p *readOnlyProbe) StartService(_ context.Context, name string, _ *config.Service, _ string) (string, error) {
+func (p *readOnlyProbe) StartService(_ context.Context, name string, _ *config.Service, _ string, _ orchestrator.StartOptions) (string, error) {
 	return "", p.mutated("StartService " + name)
 }
-func (p *readOnlyProbe) ProbeService(_ context.Context, name string, _ *config.Service, _ string) error {
+func (p *readOnlyProbe) ProbeService(_ context.Context, name string, _ *config.Service, _ string, _ orchestrator.StartOptions) error {
 	return p.mutated("ProbeService " + name)
 }
 func (p *readOnlyProbe) RemoveProbes(_ context.Context, stack string) error {

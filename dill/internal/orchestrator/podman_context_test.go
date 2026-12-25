@@ -117,11 +117,11 @@ func TestPodmanOperationsCancelInflightRequests(t *testing.T) {
 			return err
 		}},
 		{"create", "", func(ctx context.Context, e *PodmanEngine) error {
-			_, err := e.StartService(ctx, "web", &config.Service{Image: "busybox"}, "app")
+			_, err := e.StartService(ctx, "web", &config.Service{Image: "busybox"}, "app", StartOptions{})
 			return err
 		}},
 		{"start after create", "/containers/create", func(ctx context.Context, e *PodmanEngine) error {
-			_, err := e.StartService(ctx, "web", &config.Service{Image: "busybox"}, "app")
+			_, err := e.StartService(ctx, "web", &config.Service{Image: "busybox"}, "app", StartOptions{})
 			return err
 		}},
 		{"stop", "", func(ctx context.Context, e *PodmanEngine) error { return e.StopService(ctx, "container") }},

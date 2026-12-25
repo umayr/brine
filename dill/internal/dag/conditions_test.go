@@ -17,7 +17,7 @@ type gateEngine struct {
 	result                 orchestrator.JobResult
 }
 
-func (e *gateEngine) StartService(_ context.Context, n string, _ *config.Service, _ string) (string, error) {
+func (e *gateEngine) StartService(_ context.Context, n string, _ *config.Service, _ string, _ orchestrator.StartOptions) (string, error) {
 	if n == "app" {
 		close(e.app)
 	}

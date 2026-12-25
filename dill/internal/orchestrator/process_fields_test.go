@@ -45,7 +45,7 @@ func captureCreate(t *testing.T, adapter string, svc *config.Service) (body map[
 		}
 		return contextResponse(r, http.StatusNoContent, ""), nil
 	}))
-	if _, err := engine.StartService(context.Background(), "app", svc, "stack"); err != nil {
+	if _, err := engine.StartService(context.Background(), "app", svc, "stack", StartOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if body == nil {
@@ -173,7 +173,7 @@ func TestPodmanRejectsUnsupportedLoggingBeforeRequest(t *testing.T) {
 				return contextResponse(r, 500, ""), nil
 			}))
 			svc := &config.Service{Image: "busybox", Logging: tc.logging}
-			_, err := engine.StartService(context.Background(), "app", svc, "stack")
+			_, err := engine.StartService(context.Background(), "app", svc, "stack", StartOptions{})
 			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "podman adapter") || called {
 				t.Fatalf("err=%v request=%v", err, called)
 			}

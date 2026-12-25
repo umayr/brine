@@ -58,7 +58,7 @@ func TestSecretFilesNeedRootfulUnmappedDocker(t *testing.T) {
 			continue
 		}
 		calls = nil
-		if _, err := engine.StartService(resolvedContext(), "web", secretService(), "app"); !errors.Is(err, ErrSecretFilesUnsupported) {
+		if _, err := engine.StartService(resolvedContext(), "web", secretService(), "app", StartOptions{}); !errors.Is(err, ErrSecretFilesUnsupported) {
 			t.Fatal(err)
 		}
 		for _, call := range calls {
@@ -75,7 +75,7 @@ func TestSecretServiceNeedsResolvedFiles(t *testing.T) {
 		"other service": config.WithSecretFiles(context.Background(), config.SecretFiles{Dir: "/x"}),
 	} {
 		for _, engine := range []Engine{&DockerEngine{}, &PodmanEngine{}} {
-			if _, err := engine.StartService(ctx, "web", secretService(), "app"); !errors.Is(err, config.ErrSecretUnavailable) {
+			if _, err := engine.StartService(ctx, "web", secretService(), "app", StartOptions{}); !errors.Is(err, config.ErrSecretUnavailable) {
 				t.Fatal(name, err)
 			}
 		}

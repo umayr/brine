@@ -30,7 +30,7 @@ func (e *probeEngine) PullImage(_ context.Context, image string, _ orchestrator.
 	e.calls = append(e.calls, "pull "+image)
 	return e.pullErr
 }
-func (e *probeEngine) ProbeService(_ context.Context, name string, _ *config.Service, _ string) error {
+func (e *probeEngine) ProbeService(_ context.Context, name string, _ *config.Service, _ string, _ orchestrator.StartOptions) error {
 	e.calls = append(e.calls, "probe "+name)
 	return e.probeErr
 }

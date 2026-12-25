@@ -447,7 +447,7 @@ func (r *run) stopOld(ctx context.Context, n *node, id string) error {
 
 // create creates and starts the service's container.
 func (r *run) create(ctx context.Context, n *node, desired *config.Service) (string, error) {
-	id, err := r.engine.StartService(ctx, n.name, desired, r.stack)
+	id, err := r.engine.StartService(ctx, n.name, desired, r.stack, r.startOptions)
 	if err != nil {
 		var kept *orchestrator.KeptError
 		n.unmoored = n.unmoored && !errors.As(err, &kept)

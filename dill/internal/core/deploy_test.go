@@ -42,7 +42,7 @@ func (f *deployFake) PullImage(ctx context.Context, image string, _ orchestrator
 }
 func (f *deployFake) EnsureNetwork(context.Context, string) error               { f.record("network"); return nil }
 func (f *deployFake) ImageExists(context.Context, string, string) (bool, error) { return true, nil }
-func (f *deployFake) StartService(ctx context.Context, n string, _ *core.Service, _ string) (string, error) {
+func (f *deployFake) StartService(ctx context.Context, n string, _ *core.Service, _ string, _ orchestrator.StartOptions) (string, error) {
 	f.record("start:" + n)
 	if f.fail {
 		return "", errors.New("start failed")
@@ -142,5 +142,7 @@ func TestDeployOwnershipFailureAndPartialErrors(t *testing.T) {
 	}
 }
 
-func (*deployFake) ProbeService(context.Context, string, *core.Service, string) error { return nil }
-func (*deployFake) RemoveProbes(context.Context, string) error                        { return nil }
+func (*deployFake) ProbeService(context.Context, string, *core.Service, string, orchestrator.StartOptions) error {
+	return nil
+}
+func (*deployFake) RemoveProbes(context.Context, string) error { return nil }

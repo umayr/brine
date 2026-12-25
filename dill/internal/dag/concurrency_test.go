@@ -26,7 +26,7 @@ type startEngine struct {
 }
 
 func (e *startEngine) EnsureNetwork(context.Context, string) error { return nil }
-func (e *startEngine) StartService(ctx context.Context, name string, _ *config.Service, _ string) (string, error) {
+func (e *startEngine) StartService(ctx context.Context, name string, _ *config.Service, _ string, _ orchestrator.StartOptions) (string, error) {
 	e.mu.Lock()
 	e.starts = append(e.starts, name)
 	e.inFlight++
@@ -254,5 +254,7 @@ func TestRollbackRemovesDependentsFirst(t *testing.T) {
 	}
 }
 
-func (*startEngine) ProbeService(context.Context, string, *config.Service, string) error { return nil }
-func (*startEngine) RemoveProbes(context.Context, string) error                          { return nil }
+func (*startEngine) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
+	return nil
+}
+func (*startEngine) RemoveProbes(context.Context, string) error { return nil }

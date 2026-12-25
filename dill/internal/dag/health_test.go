@@ -54,7 +54,7 @@ func (e *healthEngine) EnsureNetwork(context.Context, string) error {
 	e.record("network")
 	return nil
 }
-func (e *healthEngine) StartService(_ context.Context, name string, _ *config.Service, _ string) (string, error) {
+func (e *healthEngine) StartService(_ context.Context, name string, _ *config.Service, _ string, _ orchestrator.StartOptions) (string, error) {
 	e.record("start " + name)
 	e.started <- name
 	return name, nil
@@ -202,5 +202,7 @@ func (e *healthEngine) snapshot() []string {
 	return slices.Clone(e.calls)
 }
 
-func (*healthEngine) ProbeService(context.Context, string, *config.Service, string) error { return nil }
-func (*healthEngine) RemoveProbes(context.Context, string) error                          { return nil }
+func (*healthEngine) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
+	return nil
+}
+func (*healthEngine) RemoveProbes(context.Context, string) error { return nil }

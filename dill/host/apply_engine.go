@@ -42,8 +42,8 @@ func (e recorded) RenameContainer(ctx context.Context, id, name string) error {
 func (e recorded) StartExisting(ctx context.Context, id string) error {
 	return e.a.step(ctx, e.Engine, id, "start", func(c context.Context) error { return e.Engine.StartExisting(c, id) })
 }
-func (e recorded) StartService(ctx context.Context, name string, svc *config.Service, stack string) (string, error) {
-	return e.a.create(ctx, e.Engine, name, svc, func(c context.Context) (string, error) { return e.Engine.StartService(c, name, svc, stack) })
+func (e recorded) StartService(ctx context.Context, name string, svc *config.Service, stack string, o orchestrator.StartOptions) (string, error) {
+	return e.a.create(ctx, e.Engine, name, svc, stack, o)
 }
 func (e recorded) CreateJob(ctx context.Context, spec orchestrator.JobSpec) (string, error) {
 	return e.a.createJob(ctx, e.Engine, spec, func(c context.Context) (string, error) { return e.Engine.CreateJob(c, spec) })
@@ -312,7 +312,7 @@ func (a *applyRun) imageUnchanged(ctx context.Context, inner orchestrator.Engine
 var errImageChanged = errors.New("the image changed during the deployment")
 
 // create creates and starts the container of a service.
-func (a *applyRun) create(ctx context.Context, inner orchestrator.Engine, service string, svc *config.Service, do func(context.Context) (string, error)) (string, error) {
+func (a *applyRun) create(ctx context.Context, inner orchestrator.Engine, service string, svc *config.Service, stack string, o orchestrator.StartOptions) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -327,7 +327,7 @@ func (a *applyRun) create(ctx context.Context, inner orchestrator.Engine, servic
 	}
 	// The image the container is created from must be the reviewed one before
 	// anything runs. The check is made between the create and the start.
-	check := func(c context.Context, id string) error {
+	o.BeforeStart = func(c context.Context, id string) error {
 		live, err := retried(a, c, func() (*orchestrator.LiveConfig, error) { return inner.InspectConfig(c, id) })
 		if err != nil {
 			return err
@@ -339,9 +339,9 @@ func (a *applyRun) create(ctx context.Context, inner orchestrator.Engine, servic
 		}
 		return nil
 	}
-	c, cancel := detached(orchestrator.WithBeforeStart(ctx, check), changeDeadline)
+	c, cancel := detached(ctx, changeDeadline)
 	defer cancel()
-	id, err := do(c)
+	id, err := inner.StartService(c, service, svc, stack, o)
 	var imageID string
 	var inspectErr error
 	if id != "" {

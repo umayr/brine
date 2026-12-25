@@ -26,12 +26,10 @@ func secretWireEngine(t *testing.T, name string, transport contextTransport) Eng
 	return p
 }
 func TestSecretAdapterRORequests(t *testing.T) {
-	// Wire construction only: private builders receive synthetic resolved
-	// metadata. Public checked entrypoints are tested separately and never accept
-	// this as runtime evidence or contact an unverified local engine.
 	svc := &config.Service{Image: "image", Secrets: []config.SecretGrant{{Name: "db", Target: "/run/secrets/db", UID: 1000, GID: 1000, Mode: 256}}}
 	refs := []config.ResolvedSecret{{Name: "db", Source: "db-prod", Revision: "r1", Target: "/run/secrets/db", UID: 1000, GID: 1000, Mode: 256, HostPath: "/synthetic-private/source", HostUID: 1000, HostGID: 1000, HostMode: 256}}
-	wantHash, _ := config.SecretServiceConfigHash("demo", "app", svc, "lab", refs)
+	ctx := config.WithSecretFiles(context.Background(), config.SecretFiles{Mounts: map[string][]config.ResolvedSecret{"app": refs}})
+	wantHash, _ := config.SecretServiceConfigHash("demo", "app", svc, config.SecretFileTarget, refs)
 	for _, name := range []string{"docker", "podman"} {
 		t.Run(name, func(t *testing.T) {
 			var body map[string]any
@@ -42,15 +40,12 @@ func TestSecretAdapterRORequests(t *testing.T) {
 					}
 					return contextResponse(r, 201, `{"Id":"synthetic-created-id"}`), nil
 				}
+				if strings.HasSuffix(r.URL.Path, "/info") {
+					return contextResponse(r, 200, `{"OSType":"linux","SecurityOptions":["name=seccomp"],"host":{"security":{"rootless":false}}}`), nil
+				}
 				return contextResponse(r, 204, ""), nil
 			}))
-			var err error
-			if d, ok := e.(*DockerEngine); ok {
-				_, err = d.startService(context.Background(), "app", svc, "demo", refs, "lab")
-			} else {
-				_, err = e.(*PodmanEngine).startService(context.Background(), "app", svc, "demo", refs, "lab")
-			}
-			if err != nil {
+			if _, err := e.StartService(ctx, "app", svc, "demo", StartOptions{}); err != nil {
 				t.Fatal(err)
 			}
 			if body == nil {
@@ -88,16 +83,14 @@ func TestSecretAdapterRORequests(t *testing.T) {
 				if len(options) != 1 || options[0] != "ro" {
 					t.Fatal("unexpected relabel/idmap/write mount options")
 				}
-				if ns, ok := body["userns"].(map[string]any); ok {
-					if mode := ns["nsmode"]; mode != nil && mode != "" && mode != "default" {
-						t.Fatal("normal user namespace overridden")
-					}
+				if ns, _ := body["userns"].(map[string]any); ns["nsmode"] != "host" {
+					t.Fatal("the user namespace may be remapped")
 				}
 				if body["idmappings"] != nil {
 					t.Fatal("per-container ID mapping overridden")
 				}
 			}
-			if labels[SecretEnabledLabel] != "true" || labels["dill.config-hash"] != wantHash {
+			if labels[SecretFilesLabel] != "1" || labels["dill.config-hash"] != wantHash {
 				t.Fatal("missing marker/reference hash")
 			}
 			encoded, _ := json.Marshal(labels)
@@ -116,12 +109,12 @@ func TestSecretAdapterUncheckedDeliveryFailsBeforeSDK(t *testing.T) {
 				return contextResponse(r, 500, `{"message":"synthetic-private-error"}`), nil
 			}))
 			svc := &config.Service{Image: "image", Secrets: []config.SecretGrant{{Name: "db", Target: "/run/secrets/db", Mode: 256}}}
-			if _, err := e.StartService(context.Background(), "app", svc, "demo"); err != config.ErrSecretUnavailable {
+			if _, err := e.StartService(context.Background(), "app", svc, "demo", StartOptions{}); err != config.ErrSecretUnavailable {
 				t.Fatal("unchecked delivery allowed")
 			}
 			svc.Secrets = nil
 			svc.Labels = map[string]string{SecretEnabledLabel: "true"}
-			if _, err := e.StartService(context.Background(), "app", svc, "demo"); err != config.ErrSecretUnavailable {
+			if _, err := e.StartService(context.Background(), "app", svc, "demo", StartOptions{}); err != config.ErrSecretUnavailable {
 				t.Fatal("reserved marker override allowed")
 			}
 			if calls != 0 {

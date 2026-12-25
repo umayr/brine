@@ -71,9 +71,12 @@ type node struct {
 	ended  chan struct{} // closed once it has failed, softly or not
 }
 
-// Graph is a validated dependency graph of services.
 func (g *Graph) PinNamespaceOwners(ids map[string]string) { g.namespaceOwners = ids }
 
+// StartWith is what every container is tried and started with.
+func (g *Graph) StartWith(o orchestrator.StartOptions) { g.startOptions = o }
+
+// Graph is a validated dependency graph of services.
 type Graph struct {
 	after           func(context.Context, string) error
 	preflighted     bool // Preflight passed
@@ -86,6 +89,7 @@ type Graph struct {
 	alsoProbe     func(context.Context) error
 	recoverPanics bool
 	rollback      bool
+	startOptions  orchestrator.StartOptions
 	undo          func(context.Context) error
 	before        func(context.Context, string, Action) error
 }

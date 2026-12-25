@@ -42,7 +42,7 @@ func TestResourceCreateRequests(t *testing.T) {
 				conn.Client.Transport = transport
 				e = p
 			}
-			if _, err := e.StartService(context.Background(), "app", svc, "stack"); err != nil {
+			if _, err := e.StartService(context.Background(), "app", svc, "stack", StartOptions{}); err != nil {
 				t.Fatal(err)
 			}
 			if body == nil {
@@ -101,7 +101,7 @@ func TestResourceInvalidBeforeAdapterRequest(t *testing.T) {
 				conn.Client.Transport = transport
 				e = p
 			}
-			_, err := e.StartService(context.Background(), "app", &config.Service{Image: "busybox", MemLimit: ptr(int64(1))}, "stack")
+			_, err := e.StartService(context.Background(), "app", &config.Service{Image: "busybox", MemLimit: ptr(int64(1))}, "stack", StartOptions{})
 			if err == nil || !strings.Contains(err.Error(), "memLimit") || called {
 				t.Fatalf("err=%v, request=%v", err, called)
 			}

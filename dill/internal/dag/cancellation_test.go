@@ -23,7 +23,7 @@ type cancellationEngine struct {
 }
 
 func (e *cancellationEngine) EnsureNetwork(context.Context, string) error { return nil }
-func (e *cancellationEngine) StartService(ctx context.Context, name string, _ *config.Service, _ string) (string, error) {
+func (e *cancellationEngine) StartService(ctx context.Context, name string, _ *config.Service, _ string, _ orchestrator.StartOptions) (string, error) {
 	switch name {
 	case "good":
 		return "good-id", nil
@@ -78,7 +78,7 @@ type cancelReadyEngine struct {
 }
 
 func (e *cancelReadyEngine) EnsureNetwork(context.Context, string) error { return nil }
-func (e *cancelReadyEngine) StartService(context.Context, string, *config.Service, string) (string, error) {
+func (e *cancelReadyEngine) StartService(context.Context, string, *config.Service, string, orchestrator.StartOptions) (string, error) {
 	return "created-immutable-id", nil
 }
 func (e *cancelReadyEngine) IsReady(context.Context, string, bool) (bool, error) {
@@ -156,9 +156,9 @@ func (e *cancelPullEngine) PullImage(ctx context.Context, _ string, _ orchestrat
 	e.cancel()
 	return ctx.Err()
 }
-func (e *cancelPullEngine) StartService(ctx context.Context, name string, svc *config.Service, stack string) (string, error) {
+func (e *cancelPullEngine) StartService(ctx context.Context, name string, svc *config.Service, stack string, o orchestrator.StartOptions) (string, error) {
 	e.starts = append(e.starts, name)
-	return e.cancellationEngine.StartService(ctx, name, svc, stack)
+	return e.cancellationEngine.StartService(ctx, name, svc, stack, o)
 }
 
 // Images are resolved before anything starts, so a canceled pull changes nothing.
@@ -229,12 +229,12 @@ func TestRunCancellationAndIndependentRollback(t *testing.T) {
 	}
 }
 
-func (*cancellationEngine) ProbeService(context.Context, string, *config.Service, string) error {
+func (*cancellationEngine) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
 	return nil
 }
 func (*cancellationEngine) RemoveProbes(context.Context, string) error { return nil }
 
-func (*cancelReadyEngine) ProbeService(context.Context, string, *config.Service, string) error {
+func (*cancelReadyEngine) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
 	return nil
 }
 func (*cancelReadyEngine) RemoveProbes(context.Context, string) error { return nil }

@@ -91,7 +91,7 @@ func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stack
 	if err := ensureAddressedNetworks(ctx, engine, stackName, changing); err != nil {
 		return err
 	}
-	if err := probeSpecs(ctx, engine, stackName, changing); err != nil {
+	if err := g.probeSpecs(ctx, engine, stackName, changing); err != nil {
 		return err
 	}
 	if g.alsoProbe != nil {
@@ -121,9 +121,9 @@ func resolveImages(ctx context.Context, engine orchestrator.Engine, changing []*
 	return pulls.Wait()
 }
 
-func probeSpecs(ctx context.Context, engine orchestrator.Engine, stackName string, changing []*node) error {
+func (g *Graph) probeSpecs(ctx context.Context, engine orchestrator.Engine, stackName string, changing []*node) error {
 	for _, n := range changing {
-		if err := engine.ProbeService(ctx, n.name, n.svc, stackName); err != nil {
+		if err := engine.ProbeService(ctx, n.name, n.svc, stackName, g.startOptions); err != nil {
 			var rejected *orchestrator.ProbeError
 			if errors.As(err, &rejected) {
 				return err // already names the service

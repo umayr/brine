@@ -202,7 +202,7 @@ type Engine interface {
 	// StartService creates and starts the container for svc.
 	// stackName is used as the dill.stack label value for later teardown scoping.
 	// Returns the container ID on success.
-	StartService(ctx context.Context, name string, svc *config.Service, stackName string) (string, error)
+	StartService(ctx context.Context, name string, svc *config.Service, stackName string, o StartOptions) (string, error)
 
 	// ProbeService creates, without starting, a throwaway container with svc's
 	// mounts, devices, image and options and no network, then removes it with its
@@ -210,7 +210,7 @@ type Engine interface {
 	// is stood in for by an anonymous volume. A rejected create returns a
 	// *ProbeError, and a mount without the storage marker it expects a
 	// *StorageError.
-	ProbeService(ctx context.Context, name string, svc *config.Service, stackName string) error
+	ProbeService(ctx context.Context, name string, svc *config.Service, stackName string, o StartOptions) error
 
 	// RemoveProbes removes probe containers an earlier run of the stack left.
 	RemoveProbes(ctx context.Context, stackName string) error

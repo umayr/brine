@@ -87,7 +87,7 @@ func (e *stackEngine) StartExisting(ctx context.Context, ref string) error {
 func (e *stackEngine) RemoveService(ctx context.Context, ref string) error {
 	return e.change(ctx, "remove", ref, func(name string, _ *stackBox) { delete(e.boxes, name) })
 }
-func (e *stackEngine) StartService(ctx context.Context, service string, svc *config.Service, stack string) (string, error) {
+func (e *stackEngine) StartService(ctx context.Context, service string, svc *config.Service, stack string, o orchestrator.StartOptions) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -144,7 +144,7 @@ func (e *stackEngine) ImageExists(context.Context, string, string) (bool, error)
 func (e *stackEngine) LocalImageID(_ context.Context, image string, _ string) (string, error) {
 	return "id-of-" + image, nil
 }
-func (e *stackEngine) ProbeService(context.Context, string, *config.Service, string) error {
+func (e *stackEngine) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
 	return nil
 }
 func (e *stackEngine) RemoveProbes(context.Context, string) error         { return nil }

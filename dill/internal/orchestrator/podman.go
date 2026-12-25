@@ -210,7 +210,13 @@ func addSecretBinds(s *specgen.SpecGenerator, secrets []config.ResolvedSecret) {
 	}
 }
 
-func (p *PodmanEngine) StartService(ctx context.Context, name string, svc *config.Service, stackName string) (string, error) {
+func (p *PodmanEngine) StartService(ctx context.Context, name string, svc *config.Service, stackName string, o StartOptions) (string, error) {
+	return p.startService(ctx, name, svc, stackName, o, "")
+}
+
+// startService only tries the service as the container named probe, if there is
+// one (ProbeService).
+func (p *PodmanEngine) startService(ctx context.Context, name string, svc *config.Service, stackName string, o StartOptions, probe string) (string, error) {
 	secrets, target, err := secretMounts(ctx, name, svc)
 	if err != nil {
 		return "", err
@@ -220,11 +226,7 @@ func (p *PodmanEngine) StartService(ctx context.Context, name string, svc *confi
 			return "", err
 		}
 	}
-	return p.startService(ctx, name, svc, stackName, secrets, target)
-}
-
-func (p *PodmanEngine) startService(ctx context.Context, name string, svc *config.Service, stackName string, secrets []config.ResolvedSecret, target string) (string, error) {
-	if svc.RequiresPrivilege() && !privilegeAuthorized(ctx, p) {
+	if svc.RequiresPrivilege() && o.Privilege.engine != Engine(p) {
 		return "", privilegeError(svc)
 	}
 	for key := range svc.Labels {
@@ -279,8 +281,6 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		s.Labels[SecretFilesLabel] = "1"
 		// containers.conf may default to a remapped namespace.
 		s.UserNS = specgen.Namespace{NSMode: specgen.Host}
-	} else if len(secrets) > 0 {
-		s.Labels[SecretEnabledLabel] = "true"
 	}
 	if len(svc.CarriedVolumes) > 0 {
 		s.Labels[CarriedVolumesLabel] = "1"
@@ -299,7 +299,6 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		s.PortMappings = append(s.PortMappings, pm)
 	}
 
-	probe := probing(ctx)
 	if err := p.addMounts(ctx, s, name, volumes, stackName, probe); err != nil {
 		return "", err
 	}
@@ -485,7 +484,7 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		removeFailed = nil
 	}
 	if err := startCreated(ctx, ctx, name, containerName, res.ID, func() error {
-		if err := beforeStart(ctx, res.ID); err != nil {
+		if err := o.beforeStart(ctx, res.ID); err != nil {
 			return err
 		}
 		return propagationRejected(name, volumes, containers.Start(p.operationContext(ctx), res.ID, nil))

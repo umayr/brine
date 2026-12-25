@@ -34,7 +34,7 @@ type removingEngine struct {
 	onStart func(id string)
 }
 
-func (e *removingEngine) ProbeService(_ context.Context, _ string, svc *config.Service, _ string) error {
+func (e *removingEngine) ProbeService(_ context.Context, _ string, svc *config.Service, _ string, _ orchestrator.StartOptions) error {
 	e.probed = append(e.probed, svc)
 	return e.probeErr
 }

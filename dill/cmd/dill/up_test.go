@@ -82,7 +82,7 @@ func (f *recordingUpEngine) RemoveService(_ context.Context, name string) error 
 	f.record("remove:" + name)
 	return nil
 }
-func (f *recordingUpEngine) StartService(_ context.Context, name string, _ *config.Service, _ string) (string, error) {
+func (f *recordingUpEngine) StartService(_ context.Context, name string, _ *config.Service, _ string, _ orchestrator.StartOptions) (string, error) {
 	f.record("start:" + name)
 	return "id", nil
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // cutEngine calls at when a change reaches it. Like a real engine it finishes
@@ -43,9 +44,9 @@ func (e *cutEngine) RemoveService(ctx context.Context, ref string) error {
 func (e *cutEngine) StartExisting(ctx context.Context, ref string) error {
 	return e.change(ctx, "start", ref, func() error { return e.renameEngine.StartExisting(ctx, ref) })
 }
-func (e *cutEngine) StartService(ctx context.Context, service string, svc *config.Service, stack string) (id string, err error) {
+func (e *cutEngine) StartService(ctx context.Context, service string, svc *config.Service, stack string, o orchestrator.StartOptions) (id string, err error) {
 	err = e.change(ctx, "create", service, func() (err error) {
-		id, err = e.renameEngine.StartService(ctx, service, svc, stack)
+		id, err = e.renameEngine.StartService(ctx, service, svc, stack, o)
 		return err
 	})
 	return id, err

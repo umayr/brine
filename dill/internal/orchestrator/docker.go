@@ -275,7 +275,13 @@ func secretBinds(secrets []config.ResolvedSecret) []mount.Mount {
 	return mounts
 }
 
-func (d *DockerEngine) StartService(ctx context.Context, name string, svc *config.Service, stackName string) (string, error) {
+func (d *DockerEngine) StartService(ctx context.Context, name string, svc *config.Service, stackName string, o StartOptions) (string, error) {
+	return d.startService(ctx, name, svc, stackName, o, "")
+}
+
+// startService only tries the service as the container named probe, if there is
+// one (ProbeService).
+func (d *DockerEngine) startService(ctx context.Context, name string, svc *config.Service, stackName string, o StartOptions, probe string) (string, error) {
 	secrets, target, err := secretMounts(ctx, name, svc)
 	if err != nil {
 		return "", err
@@ -285,11 +291,7 @@ func (d *DockerEngine) StartService(ctx context.Context, name string, svc *confi
 			return "", err
 		}
 	}
-	return d.startService(ctx, name, svc, stackName, secrets, target)
-}
-
-func (d *DockerEngine) startService(ctx context.Context, name string, svc *config.Service, stackName string, secrets []config.ResolvedSecret, target string) (string, error) {
-	if svc.RequiresPrivilege() && !privilegeAuthorized(ctx, d) {
+	if svc.RequiresPrivilege() && o.Privilege.engine != Engine(d) {
 		return "", privilegeError(svc)
 	}
 	for key := range svc.Labels {
@@ -330,7 +332,6 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		}
 	}
 
-	probe := probing(ctx)
 	mounts, tmpfsMap, err := d.volumeMounts(ctx, name, volumes, stackName, probe)
 	if err != nil {
 		return "", err
@@ -371,8 +372,6 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 	}
 	if target == config.SecretFileTarget {
 		labels[SecretFilesLabel] = "1"
-	} else if len(secrets) > 0 {
-		labels[SecretEnabledLabel] = "true"
 	}
 	if len(svc.CarriedVolumes) > 0 {
 		labels[CarriedVolumesLabel] = "1"
@@ -529,7 +528,7 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		removeFailed = nil
 	}
 	if err := startCreated(ctx, ctx, name, containerName, resp.ID, func() error {
-		if err := beforeStart(ctx, resp.ID); err != nil {
+		if err := o.beforeStart(ctx, resp.ID); err != nil {
 			return err
 		}
 		return propagationRejected(name, volumes, d.cli.ContainerStart(ctx, resp.ID, container.StartOptions{}))

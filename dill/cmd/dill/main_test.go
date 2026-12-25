@@ -560,7 +560,7 @@ func (f *fakeEngine) EnsureVolume(context.Context, string, string) error        
 func (f *fakeEngine) ListStackVolumes(context.Context, string) ([]string, error) {
 	return nil, nil
 }
-func (f *fakeEngine) StartService(context.Context, string, *config.Service, string) (string, error) {
+func (f *fakeEngine) StartService(context.Context, string, *config.Service, string, orchestrator.StartOptions) (string, error) {
 	return "id", nil
 }
 func (f *fakeEngine) StopService(context.Context, string) error { return nil }
@@ -603,5 +603,7 @@ func (f *fakeEngine) EnsureNetwork(context.Context, string) error     { return n
 func (f *fakeEngine) RemoveImage(context.Context, string, bool) error { return nil }
 func (f *fakeEngine) Close() error                                    { return nil }
 
-func (*fakeEngine) ProbeService(context.Context, string, *config.Service, string) error { return nil }
-func (*fakeEngine) RemoveProbes(context.Context, string) error                          { return nil }
+func (*fakeEngine) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
+	return nil
+}
+func (*fakeEngine) RemoveProbes(context.Context, string) error { return nil }

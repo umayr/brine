@@ -128,7 +128,7 @@ func (e *renameEngine) RenameContainer(ctx context.Context, id, name string) err
 	e.find(id).name = name
 	return nil
 }
-func (e *renameEngine) StartService(_ context.Context, service string, _ *config.Service, stack string) (string, error) {
+func (e *renameEngine) StartService(_ context.Context, service string, _ *config.Service, stack string, _ orchestrator.StartOptions) (string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	name := stack + "_" + service

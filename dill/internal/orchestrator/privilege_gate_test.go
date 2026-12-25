@@ -17,11 +17,11 @@ func TestDangerousCapabilityRequiresPrivilegeAuthorization(t *testing.T) {
 		svc := &config.Service{Image: "busybox", CapAdd: []string{"CHOWN", c}}
 		for name, start := range map[string]func() error{
 			"docker": func() error {
-				_, err := (&DockerEngine{}).startService(context.Background(), "app", svc, "stack", nil, "")
+				_, err := (&DockerEngine{}).startService(context.Background(), "app", svc, "stack", StartOptions{}, "")
 				return err
 			},
 			"podman": func() error {
-				_, err := (&PodmanEngine{}).startService(context.Background(), "app", svc, "stack", nil, "")
+				_, err := (&PodmanEngine{}).startService(context.Background(), "app", svc, "stack", StartOptions{}, "")
 				return err
 			},
 		} {
@@ -58,11 +58,11 @@ func TestHostPidModeRequiresPrivilegeAuthorization(t *testing.T) {
 	svc := &config.Service{Image: "busybox", PidMode: "host"}
 	for name, start := range map[string]func() error{
 		"docker": func() error {
-			_, err := (&DockerEngine{}).startService(context.Background(), "app", svc, "stack", nil, "")
+			_, err := (&DockerEngine{}).startService(context.Background(), "app", svc, "stack", StartOptions{}, "")
 			return err
 		},
 		"podman": func() error {
-			_, err := (&PodmanEngine{}).startService(context.Background(), "app", svc, "stack", nil, "")
+			_, err := (&PodmanEngine{}).startService(context.Background(), "app", svc, "stack", StartOptions{}, "")
 			return err
 		},
 	} {

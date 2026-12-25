@@ -47,7 +47,7 @@ func TestContainerCreateRejectsProvenanceServiceLabels(t *testing.T) {
 		for _, label := range []string{ProvenanceOperationIDLabel, ProvenanceSnapshotDigestLabel, provenanceLabelPrefix + "future"} {
 			t.Run(name+"/"+label, func(t *testing.T) {
 				svc := &config.Service{Image: "busybox", Labels: map[string]string{label: "override"}}
-				if id, err := engine.StartService(context.Background(), "app", svc, "stack"); id != "" || err == nil {
+				if id, err := engine.StartService(context.Background(), "app", svc, "stack", StartOptions{}); id != "" || err == nil {
 					t.Fatalf("StartService = %q, %v; want label rejection", id, err)
 				}
 			})

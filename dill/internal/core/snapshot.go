@@ -176,7 +176,7 @@ func (r *snapshotRun) probe(ctx context.Context, selected map[string]*config.Ser
 		if files, ok := config.SecretFilesFrom(ctx); ok {
 			probeCtx = config.WithSecretFiles(ctx, files.ForJob(workload))
 		}
-		if err := r.engine.ProbeService(probeCtx, workload, selected[name].Snapshot.Workload(), r.stack); err != nil {
+		if err := r.engine.ProbeService(probeCtx, workload, selected[name].Snapshot.Workload(), r.stack, orchestrator.StartOptions{}); err != nil {
 			if errors.As(err, new(*orchestrator.StorageError)) {
 				return storageAs(err, orchestrator.StorageOfSnapshot, name)
 			}

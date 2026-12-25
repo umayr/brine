@@ -87,7 +87,7 @@ func (r *jobRun) probeMounting(ctx context.Context, names []string) error {
 		if files, ok := config.SecretFilesFrom(ctx); ok {
 			probeCtx = config.WithSecretFiles(ctx, files.ForJob(n))
 		}
-		err := r.engine.ProbeService(probeCtx, n, j.Workload(), r.stack)
+		err := r.engine.ProbeService(probeCtx, n, j.Workload(), r.stack, orchestrator.StartOptions{})
 		var rejected *orchestrator.ProbeError
 		if errors.As(err, &rejected) {
 			rejected.Job = true

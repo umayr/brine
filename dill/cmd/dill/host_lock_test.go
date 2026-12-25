@@ -292,11 +292,11 @@ func (e *markedFake) PullImage(ctx context.Context, image string, _ orchestrator
 	e.change("pull " + image)
 	return nil
 }
-func (e *markedFake) StartService(ctx context.Context, name string, svc *config.Service, stack string) (string, error) {
+func (e *markedFake) StartService(ctx context.Context, name string, svc *config.Service, stack string, o orchestrator.StartOptions) (string, error) {
 	e.change("create " + name)
-	return e.fakeEngine.StartService(ctx, name, svc, stack)
+	return e.fakeEngine.StartService(ctx, name, svc, stack, o)
 }
-func (e *markedFake) ProbeService(context.Context, string, *config.Service, string) error {
+func (e *markedFake) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
 	e.change("probe")
 	return nil
 }

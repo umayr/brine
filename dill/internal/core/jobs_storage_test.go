@@ -24,7 +24,7 @@ type storageFake struct {
 	probeErr error
 }
 
-func (f *storageFake) ProbeService(ctx context.Context, name string, svc *config.Service, _ string) error {
+func (f *storageFake) ProbeService(ctx context.Context, name string, svc *config.Service, _ string, _ orchestrator.StartOptions) error {
 	files, _ := config.SecretFilesFrom(ctx)
 	if len(svc.Secrets) != len(files.Mounts[name]) {
 		return config.ErrSecretUnavailable

@@ -140,7 +140,7 @@ type startedMountsEngine struct {
 	mounts []json.RawMessage
 }
 
-func (e *startedMountsEngine) StartService(_ context.Context, _ string, svc *config.Service, _ string) (string, error) {
+func (e *startedMountsEngine) StartService(_ context.Context, _ string, svc *config.Service, _ string, _ orchestrator.StartOptions) (string, error) {
 	e.mounts = svc.Mounts
 	return "id", nil
 }

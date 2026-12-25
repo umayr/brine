@@ -24,7 +24,7 @@ func (f *seamFake) RemoveProbes(context.Context, string) error {
 	f.record("remove-probes")
 	return nil
 }
-func (f *seamFake) ProbeService(context.Context, string, *core.Service, string) error {
+func (f *seamFake) ProbeService(context.Context, string, *core.Service, string, orchestrator.StartOptions) error {
 	f.record("probe")
 	return nil
 }
@@ -34,11 +34,11 @@ func (f *seamFake) PullImage(ctx context.Context, image string, o orchestrator.P
 	}
 	return f.deployFake.PullImage(ctx, image, o, w)
 }
-func (f *seamFake) StartService(ctx context.Context, n string, s *core.Service, stack string) (string, error) {
+func (f *seamFake) StartService(ctx context.Context, n string, s *core.Service, stack string, o orchestrator.StartOptions) (string, error) {
 	if f.panicIn == "start" {
 		panic("planted")
 	}
-	id, err := f.deployFake.StartService(ctx, n, s, stack)
+	id, err := f.deployFake.StartService(ctx, n, s, stack, o)
 	if f.cancel != nil {
 		f.cancel()
 	}
@@ -126,8 +126,10 @@ func TestDeployCancelLeavesContainers(t *testing.T) {
 // notReady is an engine whose services never get ready.
 type notReady struct{ *jobFake }
 
-func (notReady) RemoveProbes(context.Context, string) error                        { return nil }
-func (notReady) ProbeService(context.Context, string, *core.Service, string) error { return nil }
+func (notReady) RemoveProbes(context.Context, string) error { return nil }
+func (notReady) ProbeService(context.Context, string, *core.Service, string, orchestrator.StartOptions) error {
+	return nil
+}
 func (notReady) IsReady(context.Context, string, bool) (bool, error) {
 	return false, errors.New("unhealthy")
 }

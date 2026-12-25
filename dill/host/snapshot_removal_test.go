@@ -43,11 +43,11 @@ func (e *removalStack) LocalImageID(context.Context, string, string) (string, er
 	return "sha256:" + strings.Repeat("1", 64), nil
 }
 func (e *removalStack) ImageHealthTest(context.Context, string) ([]string, error) { return nil, nil }
-func (e *removalStack) StartService(context.Context, string, *config.Service, string) (string, error) {
+func (e *removalStack) StartService(context.Context, string, *config.Service, string, orchestrator.StartOptions) (string, error) {
 	e.services++
 	return "service", nil
 }
-func (e *removalStack) ProbeService(context.Context, string, *config.Service, string) error {
+func (e *removalStack) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
 	return nil
 }
 func (e *removalStack) RemoveProbes(context.Context, string) error  { return nil }

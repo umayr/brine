@@ -315,7 +315,7 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 	// it would report the copy gone.
 	only, err := spec.Workload().ExpectedStorage()
 	if err == nil && only != nil {
-		err = storageAs(engine.ProbeService(ctx, workload, only, stack), orchestrator.StorageOfSnapshot, name)
+		err = storageAs(engine.ProbeService(ctx, workload, only, stack, orchestrator.StartOptions{}), orchestrator.StorageOfSnapshot, name)
 	}
 	if err != nil {
 		return not("%v", err)

@@ -36,7 +36,7 @@ func (e *lifecycleEngine) RemoveService(_ context.Context, id string) error {
 	return e.removeErr
 }
 func (e *lifecycleEngine) EnsureNetwork(context.Context, string) error { return nil }
-func (e *lifecycleEngine) StartService(context.Context, string, *config.Service, string) (string, error) {
+func (e *lifecycleEngine) StartService(context.Context, string, *config.Service, string, orchestrator.StartOptions) (string, error) {
 	return "created-id", nil
 }
 func (e *lifecycleEngine) IsReady(context.Context, string, bool) (bool, error) {
@@ -50,7 +50,7 @@ type concurrentFailures struct {
 }
 
 func (e *concurrentFailures) EnsureNetwork(context.Context, string) error { return nil }
-func (e *concurrentFailures) StartService(_ context.Context, name string, _ *config.Service, _ string) (string, error) {
+func (e *concurrentFailures) StartService(_ context.Context, name string, _ *config.Service, _ string, _ orchestrator.StartOptions) (string, error) {
 	e.ready.Done()
 	e.ready.Wait()
 	if name == "one" {
@@ -96,12 +96,12 @@ func TestRunReturnsOriginalAndCleanupErrors(t *testing.T) {
 	}
 }
 
-func (*lifecycleEngine) ProbeService(context.Context, string, *config.Service, string) error {
+func (*lifecycleEngine) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
 	return nil
 }
 func (*lifecycleEngine) RemoveProbes(context.Context, string) error { return nil }
 
-func (*concurrentFailures) ProbeService(context.Context, string, *config.Service, string) error {
+func (*concurrentFailures) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
 	return nil
 }
 func (*concurrentFailures) RemoveProbes(context.Context, string) error { return nil }

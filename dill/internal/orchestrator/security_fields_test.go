@@ -74,8 +74,7 @@ func TestHostPidModeCreateRequest(t *testing.T) {
 			}
 			return contextResponse(r, http.StatusNoContent, ""), nil
 		}))
-		ctx := context.WithValue(context.Background(), privilegedKey{}, engine)
-		if _, err := engine.StartService(ctx, "app", svc, "stack"); err != nil {
+		if _, err := engine.StartService(context.Background(), "app", svc, "stack", StartOptions{Privilege: Privilege{engine}}); err != nil {
 			t.Fatalf("%s: %v", adapter, err)
 		}
 		switch adapter {

@@ -37,7 +37,7 @@ func (s *secretSpy) PullImage(_ context.Context, image string, _ orchestrator.Pu
 	return nil
 }
 func (s *secretSpy) EnsureNetwork(context.Context, string) error { s.event("network"); return nil }
-func (s *secretSpy) StartService(_ context.Context, name string, _ *config.Service, _ string) (string, error) {
+func (s *secretSpy) StartService(_ context.Context, name string, _ *config.Service, _ string, _ orchestrator.StartOptions) (string, error) {
 	s.event("create " + name)
 	return "created-" + name, nil
 }
