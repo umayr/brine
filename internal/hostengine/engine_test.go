@@ -185,7 +185,6 @@ func containers(t *testing.T, e engine.Engine) []engine.ContainerInfo {
 	engine.AttachRestartCounts(t.Context(), e, list)
 	for i := range list {
 		list[i] = comparable(list[i])
-		list[i].ImageID = "" // the list does not carry it between hosts
 	}
 	slices.SortFunc(list, func(a, b engine.ContainerInfo) int { return strings.Compare(a.ID, b.ID) })
 	return list

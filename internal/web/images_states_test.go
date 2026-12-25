@@ -82,6 +82,9 @@ func TestImageRowsUsedBy(t *testing.T) {
 		{ID: "sha256:bbb", Tags: []string{"example/idle:1"}, Created: time.Unix(0, 0)},
 		{ID: "sha256:ccc", Created: time.Unix(0, 0)},
 	}
+	pinned := engine.ContainerInfo{Name: "pinned", Image: "example/idle@sha256:" + strings.Repeat("d", 64)}
+	byID := pinned
+	byID.ImageID = "sha256:bbb"
 	containers := []engine.ContainerInfo{
 		{ID: "1", Name: "web-1", Image: "example/app:1", Stack: "shop"},
 		{ID: "2", Name: "web-2", Image: "example/app:latest", Stack: "shop"},
@@ -95,6 +98,9 @@ func TestImageRowsUsedBy(t *testing.T) {
 		notWanted  []string
 	}{
 		{"matched by tag or ID, stacks deduplicated", containers, nil, []string{">shop<", "scratch", "unused"}, []string{"Unavailable"}},
+		{"an image Docker names in short", []engine.ContainerInfo{{Name: "long", Image: "docker.io/example/idle:1"}, {Name: "bare", Image: "example/app"}}, nil, []string{"long", "bare", "unused"}, []string{"Unavailable"}},
+		{"an image named by its digest", []engine.ContainerInfo{byID}, nil, []string{"pinned", "unused"}, []string{"Unavailable"}},
+		{"an older host's container of an unknown image", append(containers, pinned), nil, []string{">shop<", "Unavailable"}, []string{"unused"}},
 		{"unreadable containers never mean unused", nil, errors.New("down"), []string{"Unavailable"}, []string{"unused"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -112,7 +118,7 @@ func TestImageRowsUsedBy(t *testing.T) {
 					t.Errorf("unexpected %q in %s", unwanted, body)
 				}
 			}
-			if tc.err == nil && strings.Count(body, "shop") != 1 {
+			if len(tc.containers) >= len(containers) && strings.Count(body, "shop") != 1 {
 				t.Errorf("stack listed %d times, want once", strings.Count(body, "shop"))
 			}
 		})

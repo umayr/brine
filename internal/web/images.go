@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/distribution/reference"
 	"github.com/umayr/brine/internal/engine"
 )
 
@@ -48,37 +50,53 @@ type imageRowsData struct {
 	Why    string
 	Images []imageRow
 	may
-	// UsedByUnavailable is set when the container list could not be read. "Unused"
-	// would then be a guess, so it is shown as unavailable instead.
+	// UsedByUnavailable is set when the containers, or the images some of them
+	// use, could not be read. "Unused" would then be a guess, so an image with no
+	// known user is shown as unavailable instead.
 	UsedByUnavailable bool
 }
 
-// imageUsers maps containers onto images by tag or ID. Managed containers name their
-// stack; others name themselves.
-func imageUsers(images []engine.ImageInfo, containers []engine.ContainerInfo) []imageRow {
-	rows := make([]imageRow, len(images))
+// imageUsers names what uses each image. Managed containers name their stack;
+// others name themselves. A container of an older paired host names its image and
+// not the ID; unsure is set when no image has that name, as any may be the one.
+func imageUsers(images []engine.ImageInfo, containers []engine.ContainerInfo) (rows []imageRow, unsure bool) {
+	rows = make([]imageRow, len(images))
+	at := map[string]int{}
 	for i, img := range images {
 		rows[i].ImageInfo = img
-		seen := map[string]bool{}
-		for _, c := range containers {
-			matched := c.Image == img.ID
-			for _, tag := range img.Tags {
-				matched = matched || c.Image == tag
+		for _, name := range append([]string{img.ID, img.FullID}, img.Tags...) {
+			if name != "" {
+				at[fullName(name)] = i
 			}
-			if !matched {
-				continue
-			}
-			who := c.Stack
-			if who == "" {
-				who = c.Name
-			}
-			if !seen[who] {
-				seen[who] = true
+		}
+	}
+	for _, c := range containers {
+		who := cmp.Or(c.Stack, c.Name)
+		made := c.ImageID
+		if _, found := at[fullName(made)]; !found {
+			made = c.Image
+		}
+		for _, name := range append([]string{made}, c.ImageMounts...) {
+			i, found := at[fullName(name)]
+			if !found {
+				unsure = unsure || c.ImageID == ""
+			} else if !slices.Contains(rows[i].UsedBy, who) {
 				rows[i].UsedBy = append(rows[i].UsedBy, who)
 			}
 		}
 	}
-	return rows
+	return rows, unsure
+}
+
+// fullName is one spelling for an image's names: docker.io/library/nginx for
+// nginx:latest too, and an ID without its sha256.
+func fullName(name string) string {
+	name = strings.TrimPrefix(name, "sha256:")
+	named, err := reference.ParseNormalizedNamed(name)
+	if err != nil { // an ID
+		return name
+	}
+	return reference.TagNameOnly(named).String()
 }
 
 func (h *Handler) imageRows(w http.ResponseWriter, r *http.Request) {
@@ -88,7 +106,8 @@ func (h *Handler) imageRows(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	containers, containerErr := h.agent.Engine().ListContainers(r.Context())
-	h.renderPartial(w, r, "image-rows", imageRowsData{may: mayOf(r), Images: imageUsers(images, containers), UsedByUnavailable: containerErr != nil})
+	rows, unsure := imageUsers(images, containers)
+	h.renderPartial(w, r, "image-rows", imageRowsData{may: mayOf(r), Images: rows, UsedByUnavailable: unsure || containerErr != nil})
 }
 
 // imagePull sends one notice to the HTMX form after reading the engine response.
