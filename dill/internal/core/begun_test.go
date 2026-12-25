@@ -256,7 +256,7 @@ func TestConsumerIsSavedBeforeItIsRemoved(t *testing.T) {
 	e := newStackEngine("vpn", "web")
 	records := &failingSaves{}
 	err := deployCut(context.Background(), t, e, map[string]*config.Service{"vpn": {}, "web": {NetworkOwner: "vpn", Snapshot: dump()}},
-		DeployOptions{Snapshots: records})
+		DeployOptions{SavedData: SavedData{Snapshots: records}})
 	if !errors.As(err, new(*SnapshotError)) {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestCancelWhileStoppingForASave(t *testing.T) {
 			}
 			var log []string
 			err := deployCut(ctx, t, e, map[string]*config.Service{"db": {Snapshot: dump()}},
-				DeployOptions{Snapshots: &saveRecords{log: &log}, Rollback: rollback})
+				DeployOptions{SavedData: SavedData{Snapshots: &saveRecords{log: &log}}, Replacement: Replacement{Rollback: rollback}})
 			if !errors.Is(err, context.Canceled) && !errors.As(err, new(*SnapshotError)) {
 				t.Fatal(err)
 			}
@@ -361,8 +361,8 @@ func TestRestoredServiceComesBackWhateverElseFails(t *testing.T) {
 	spec := dump()
 	spec.Restore = []string{"load"}
 	var log []string
-	err := deployCut(context.Background(), t, e, map[string]*config.Service{"db": {Snapshot: spec}, "a": {}}, DeployOptions{
-		Snapshots: &saveRecords{log: &log}, Restores: &restoreRecords{log: &log}, Restore: map[string]Restore{"db": {SnapshotID: "snap", SkipSafety: true}}})
+	err := deployCut(context.Background(), t, e, map[string]*config.Service{"db": {Snapshot: spec}, "a": {}}, DeployOptions{SavedData: SavedData{
+		Snapshots: &saveRecords{log: &log}, Restores: &restoreRecords{log: &log}, Restore: map[string]Restore{"db": {SnapshotID: "snap", SkipSafety: true}}}})
 	if !errors.Is(err, e.fails["a"]) {
 		t.Fatal(err)
 	}

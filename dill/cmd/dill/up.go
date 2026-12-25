@@ -120,16 +120,16 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 		return engine, nil
 	}
 	err := core.Deploy(ctx, cfg, core.DeployOptions{
-		Stack: resolveStackNameWithOptions(cfg, opts), Services: names,
-		AllowPrivileged: opts.allowPrivileged, NoDeps: noDeps, NoPrune: opts.NoPrune, ForceRecreate: opts.ForceRecreate,
-		Rollback: opts.rollback, SkipSnapshots: opts.skipSnapshots,
-		DryRun: opts.DryRun, PullPolicy: pullPolicy, Timeout: opts.Timeout,
-		Open: open, Progress: opts.progress(), PullSink: newMakePullSink(isTTY, &pullMu),
-		Planned: func(p *core.Plan) {
+		Stack: resolveStackNameWithOptions(cfg, opts), Timeout: opts.Timeout, Open: open,
+		AllowPrivileged: opts.allowPrivileged, DryRun: opts.DryRun,
+		Selection:   core.Selection{Services: names, NoDeps: noDeps, NoPrune: opts.NoPrune},
+		Replacement: core.Replacement{PullPolicy: pullPolicy, ForceRecreate: opts.ForceRecreate, Rollback: opts.rollback},
+		SavedData:   core.SavedData{SkipSnapshots: opts.skipSnapshots},
+		Observer: core.Observer{Progress: opts.progress(), PullSink: newMakePullSink(isTTY, &pullMu), Planned: func(p *core.Plan) {
 			if opts.DryRun {
 				plan.Render(p, opts.output())
 			}
-		},
+		}},
 	})
 	if errors.Is(err, core.ErrSnapshotRequired) {
 		return fmt.Errorf("%w; dill up cannot save it: deploy through a host agent, or pass --skip-snapshots with the service names", err)

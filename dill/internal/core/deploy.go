@@ -27,40 +27,46 @@ type PullSink = dag.PullSink
 
 var ErrSecretDeployUnsupported = errors.New("file-secret deployment is unsupported by core")
 
-// DeployOptions supplies explicit operation settings and caller-owned callbacks.
-// Open returns an engine owned by Deploy, which closes it. Callbacks must be safe
-// for concurrent invocation; a nil PullSink discards pull progress.
+// DeployOptions is what a deployment is asked. Only Stack and Open are needed:
+// the zero value of the rest behaves as dill up does.
 type DeployOptions struct {
-	AllowPrivileged                        bool
-	Stack                                  string
-	Services                               []string
-	NoDeps, NoPrune, ForceRecreate, DryRun bool
+	Stack string
+	// Timeout is for reaching readiness, and for each step before the first
+	// change. Pulls and restores have limits of their own.
+	Timeout time.Duration
+	// Open returns an engine owned by Deploy, which closes it.
+	Open func(context.Context, *Config) (DeployEngine, error)
+	// Wrap replaces the engine the deployment acts through, after privilege has
+	// been authorized on the one Open returned, which Deploy still closes.
+	Wrap            func(DeployEngine) DeployEngine
+	AllowPrivileged bool
+	DryRun          bool // ends once Planned was called
+	// RecoverPanics returns a panic in a goroutine Deploy starts as a
+	// [PanicError].
+	RecoverPanics bool
+
+	Selection
+	Replacement
+	SavedData
+	Observer
+}
+
+// Selection is which services a deployment is about.
+type Selection struct {
+	Services []string // with what they need; none is the whole stack
+	NoDeps   bool     // without what they need
+	NoPrune  bool     // keeps the containers of services the recipe no longer has
+}
+
+// Replacement is how the containers of the services are replaced.
+type Replacement struct {
+	PullPolicy    string // in place of the recipe's
+	ForceRecreate bool
 	// Restart names services to restart for the reason given, when they exist and
 	// would otherwise be left as they are. A caller that changed a file a service
 	// binds uses it. A service that is created or replaced is not restarted too.
 	// With Rollback they are replaced instead, so that they can be put back.
-	Restart    map[string]string
-	PullPolicy string
-	Timeout    time.Duration
-	Open       func(context.Context, *Config) (DeployEngine, error)
-	Progress   func(string, string)
-	PullSink   func(string) PullSink
-	Planned    func(*Plan)
-
-	// The rest serve a caller that journals a deployment. Left at their zero
-	// values, Deploy behaves as dill up does.
-
-	// Gate sees the plan as it stands before any pull. An error ends the
-	// deployment with nothing pulled or changed. A dry run does not call it.
-	Gate func(context.Context, *Plan) error
-	// BeforeChange is called once, after every pull and check, immediately
-	// before the first change to the engine's stack, probes included. An error
-	// ends the deployment unchanged. With it set, images are pulled and checked
-	// before leftover probes are removed.
-	BeforeChange func(context.Context) error
-	// Wrap replaces the engine the deployment acts through, after privilege has
-	// been authorized on the one Open returned, which Deploy still closes.
-	Wrap func(DeployEngine) DeployEngine
+	Restart map[string]string
 	// Rollback keeps each container the deployment replaces until everything is
 	// ready, and puts them back if it is not, or if the caller's context ends.
 	// Without it, the containers a failed or cancelled deployment created stay
@@ -70,14 +76,13 @@ type DeployOptions struct {
 	// shared network namespace, or jobs. See [RolledBackError] and
 	// [RollbackError].
 	Rollback bool
-	// Undo is called when a deployment with Rollback has failed, before a
-	// previous container is started again. A caller that changed files for the
-	// new containers puts the previous ones back in it. An error leaves the
-	// previous containers set aside, as a [RollbackError].
-	Undo func(context.Context) error
+}
 
-	// Snapshots records the saves of services that declare a snapshot. Without
-	// it, an update that needs one is refused with [ErrSnapshotRequired].
+// SavedData is what a deployment does with the data of services that declare a
+// snapshot.
+type SavedData struct {
+	// Snapshots records the saves. Without it, an update that needs one is
+	// refused with [ErrSnapshotRequired].
 	Snapshots SnapshotRecorder
 	// SkipSnapshots names services that are replaced without their save.
 	SkipSnapshots []string
@@ -92,11 +97,30 @@ type DeployOptions struct {
 	// first run only. It stops a leftover snapshot container, and nothing else.
 	Restore  map[string]Restore
 	Restores RestoreRecorder
+}
+
+// Observer is what the caller is told on the way, and asked. Any of it can be
+// nil. The functions must be safe for concurrent use.
+type Observer struct {
+	Progress func(service, status string)
+	PullSink func(service string) PullSink // nil discards what pulls say
+	// Gate sees the plan as it stands before any pull. An error ends the
+	// deployment with nothing pulled or changed. A dry run does not call it.
+	Gate func(context.Context, *Plan) error
+	// Planned sees the plan that is carried out.
+	Planned func(*Plan)
+	// BeforeChange is called once, after every pull and check, immediately
+	// before the first change to the engine's stack, probes included. An error
+	// ends the deployment unchanged. With it set, images are pulled and checked
+	// before leftover probes are removed.
+	BeforeChange func(context.Context) error
+	// Undo is called when a deployment with Rollback has failed, before a
+	// previous container is started again. A caller that changed files for the
+	// new containers puts the previous ones back in it. An error leaves the
+	// previous containers set aside, as a [RollbackError].
+	Undo func(context.Context) error
 	// Step is called at each point of a restore, for tests.
 	Step func(string)
-	// RecoverPanics returns a panic in a goroutine Deploy starts as a
-	// [PanicError].
-	RecoverPanics bool
 }
 
 // PanicError is a panic recovered from a deployment goroutine. Its text does

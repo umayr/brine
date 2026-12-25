@@ -64,7 +64,8 @@ func (e *deployRegressionEngine) RemoveService(_ context.Context, id string) err
 
 func regressionRun(ctx context.Context, direct bool, cfg *config.DillConfig, e *deployRegressionEngine, names []string, noDeps, dry bool, pull string) error {
 	if direct {
-		return core.Deploy(ctx, cfg, core.DeployOptions{Stack: "test", Services: names, NoDeps: noDeps, DryRun: dry, PullPolicy: pull, Timeout: time.Second, Open: func(context.Context, *core.Config) (core.DeployEngine, error) { return e, nil }})
+		return core.Deploy(ctx, cfg, core.DeployOptions{Stack: "test", DryRun: dry, Timeout: time.Second,
+			Selection: core.Selection{Services: names, NoDeps: noDeps}, Replacement: core.Replacement{PullPolicy: pull}, Open: func(context.Context, *core.Config) (core.DeployEngine, error) { return e, nil }})
 	}
 	return runUpConfig(ctx, commandOptions{Quiet: true, DryRun: dry, Timeout: time.Second}, cfg, names, noDeps, pull, func(context.Context, *config.DillConfig) (orchestrator.Engine, error) { return e, nil })
 }

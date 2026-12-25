@@ -269,28 +269,23 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 	)
 	err = core.Deploy(ctx, cfg, core.DeployOptions{
 		Stack:           stack,
-		Services:        request.Services,
-		NoDeps:          request.NoDeps,
-		NoPrune:         !request.Prune,
-		ForceRecreate:   request.ForceRecreate,
-		Restart:         ev.ship.restarts(),
-		PullPolicy:      pullPolicy(request),
 		AllowPrivileged: request.AllowPrivileged,
-		Rollback:        request.Rollback,
 		DryRun:          true,
-		Restore:         restores(request),
+		Selection:       asked(request),
+		Replacement:     ev.replacement(),
+		SavedData:       core.SavedData{Restore: restores(request)},
 		// Deploy closes the engine it is given.
 		Open: h.opener(ev, &engine, &engineID),
 		Wrap: func(e core.DeployEngine) core.DeployEngine {
 			return orchestrator.Awaiting{Engine: e, Volumes: ev.arriving}
 		},
-		Planned: func(p *core.Plan) {
+		Observer: core.Observer{Planned: func(p *core.Plan) {
 			computed = p
 			found, foundErr = observe(ctx, engine, ev, p)
 			if foundErr == nil {
 				foundErr = h.observeSnapshots(ctx, engine, engineID, ev, p, &found)
 			}
-		},
+		}},
 	})
 	if err = cmp.Or(err, foundErr); err != nil {
 		if errors.Is(err, orchestrator.ErrPrivilegeDenied) && !request.AllowPrivileged {
@@ -307,6 +302,17 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 		return nil, err
 	}
 	return &preparedUp{plan: result, engineID: engineID}, nil
+}
+
+// asked and replacement are what a deployment is planned and carried out with
+// alike.
+func asked(r Request) core.Selection {
+	return core.Selection{Services: r.Services, NoDeps: r.NoDeps, NoPrune: !r.Prune}
+}
+
+func (ev *evaluated) replacement() core.Replacement {
+	r := ev.request
+	return core.Replacement{PullPolicy: pullPolicy(r), ForceRecreate: r.ForceRecreate, Restart: ev.ship.restarts(), Rollback: r.Rollback}
 }
 
 // review is the plan of what was found, with its digest.

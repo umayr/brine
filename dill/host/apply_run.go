@@ -301,33 +301,21 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 	}
 	err = core.Deploy(ctx, ev.cfg, core.DeployOptions{
 		Stack:           a.stack,
-		Services:        r.Services,
-		NoDeps:          r.NoDeps,
-		NoPrune:         !r.Prune,
-		ForceRecreate:   r.ForceRecreate,
-		Restart:         ev.ship.restarts(),
-		PullPolicy:      pullPolicy(r),
+		Timeout:         timeout,
+		Open:            h.opener(ev, &a.engine, &a.engineID),
+		Wrap:            a.wrap,
 		AllowPrivileged: r.AllowPrivileged,
-		Rollback:        r.Rollback,
-		Undo:            a.restoreFiles,
-		Snapshots:       recorder,
-		SkipSnapshots:   r.SkipSnapshots,
-		RequestID:       a.req.RequestID,
-		Restore:         restores(r),
-		Restores:        restoreNotes,
-		Step: func(point string) {
-			if applyHook != nil {
-				applyHook(point)
-			}
-		},
-		Timeout:       timeout,
-		Open:          h.opener(ev, &a.engine, &a.engineID),
-		Gate:          a.gate,
-		Planned:       func(p *core.Plan) { a.final = p },
-		BeforeChange:  a.beforeChange,
-		Wrap:          a.wrap,
-		Progress:      a.progress,
-		RecoverPanics: true,
+		RecoverPanics:   true,
+		Selection:       asked(r),
+		Replacement:     ev.replacement(),
+		SavedData: core.SavedData{Snapshots: recorder, SkipSnapshots: r.SkipSnapshots, RequestID: a.req.RequestID,
+			Restore: restores(r), Restores: restoreNotes},
+		Observer: core.Observer{Progress: a.progress, Gate: a.gate, Planned: func(p *core.Plan) { a.final = p },
+			BeforeChange: a.beforeChange, Undo: a.restoreFiles, Step: func(point string) {
+				if applyHook != nil {
+					applyHook(point)
+				}
+			}},
 	})
 	if errors.Is(err, orchestrator.ErrStillWriting) {
 		// Something may still be writing data: the stack is blocked until it

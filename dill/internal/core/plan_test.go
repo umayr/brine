@@ -84,9 +84,9 @@ func TestDeployRestartLeavesCreatedServicesAlone(t *testing.T) {
 	var got *core.Plan
 	err := core.Deploy(context.Background(), cfg, core.DeployOptions{
 		Stack: "stack", DryRun: true, Timeout: time.Second,
-		Restart: map[string]string{"web": "bound file changed", "absent": "bound file changed"},
-		Planned: func(p *core.Plan) { got = p },
-		Open:    func(context.Context, *core.Config) (core.DeployEngine, error) { return &deployFake{}, nil },
+		Replacement: core.Replacement{Restart: map[string]string{"web": "bound file changed", "absent": "bound file changed"}},
+		Observer:    core.Observer{Planned: func(p *core.Plan) { got = p }},
+		Open:        func(context.Context, *core.Config) (core.DeployEngine, error) { return &deployFake{}, nil },
 	})
 	if err != nil || got == nil {
 		t.Fatal(err, got)

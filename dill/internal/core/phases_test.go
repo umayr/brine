@@ -57,7 +57,7 @@ func TestRefusedDeploymentTouchesNothing(t *testing.T) {
 			services := map[string]*config.Service{"db": {Snapshot: dump()}, "vpn": {}, "web": {NetworkOwner: "vpn"}}
 			var log []string
 			asked := false
-			o := DeployOptions{Snapshots: &saveRecords{log: &log}}
+			o := DeployOptions{SavedData: SavedData{Snapshots: &saveRecords{log: &log}}}
 			o.BeforeChange = func(context.Context) error { asked = true; return nil }
 			tc.setup(e, services, &o)
 			err := deployCut(context.Background(), t, e, services, o)
@@ -102,7 +102,7 @@ func TestCancelAfterAConsumerIsSaved(t *testing.T) {
 	e := newStackEngine("vpn", "web")
 	var log []string
 	records := &cancelledSave{saveRecords{log: &log}, cancel}
-	err := deployCut(ctx, t, e, map[string]*config.Service{"vpn": {}, "web": {NetworkOwner: "vpn", Snapshot: dump()}}, DeployOptions{Snapshots: records})
+	err := deployCut(ctx, t, e, map[string]*config.Service{"vpn": {}, "web": {NetworkOwner: "vpn", Snapshot: dump()}}, DeployOptions{SavedData: SavedData{Snapshots: records}})
 	if !errors.Is(err, context.Canceled) || e.state("vpn") != "old:running" || e.state("web") != "old:running" ||
 		!slices.Equal(records.restarted, []string{"web"}) {
 		t.Errorf("vpn %s, web %s, reported back %v: %v", e.state("vpn"), e.state("web"), records.restarted, err)
@@ -116,7 +116,7 @@ func TestConsumerThatStaysIsStartedAgain(t *testing.T) {
 	e.fails["remove web"] = stays
 	var log []string
 	records := &saveRecords{log: &log}
-	err := deployCut(context.Background(), t, e, map[string]*config.Service{"vpn": {}, "web": {NetworkOwner: "vpn", Snapshot: dump()}}, DeployOptions{Snapshots: records})
+	err := deployCut(context.Background(), t, e, map[string]*config.Service{"vpn": {}, "web": {NetworkOwner: "vpn", Snapshot: dump()}}, DeployOptions{SavedData: SavedData{Snapshots: records}})
 	if !errors.Is(err, stays) || e.state("vpn") != "old:running" || e.state("web") != "old:running" ||
 		!slices.Equal(records.restarted, []string{"web"}) {
 		t.Errorf("vpn %s, web %s, reported back %v: %v", e.state("vpn"), e.state("web"), records.restarted, err)
@@ -127,8 +127,8 @@ func TestConsumerThatStaysIsStartedAgain(t *testing.T) {
 func restoring(ctx context.Context, t *testing.T, e *stackEngine) (log []string, err error) {
 	spec := dump()
 	spec.Restore = []string{"load"}
-	err = deployCut(ctx, t, e, map[string]*config.Service{"db": {Snapshot: spec}, "web": {DependsOn: []string{"db"}}}, DeployOptions{
-		Snapshots: &saveRecords{log: &log}, Restores: &restoreRecords{log: &log}, Restore: map[string]Restore{"db": {SnapshotID: "snap", SkipSafety: true}}})
+	err = deployCut(ctx, t, e, map[string]*config.Service{"db": {Snapshot: spec}, "web": {DependsOn: []string{"db"}}}, DeployOptions{SavedData: SavedData{
+		Snapshots: &saveRecords{log: &log}, Restores: &restoreRecords{log: &log}, Restore: map[string]Restore{"db": {SnapshotID: "snap", SkipSafety: true}}}})
 	return log, err
 }
 
