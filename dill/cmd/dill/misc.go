@@ -236,6 +236,9 @@ func runFmt(ctx context.Context, opts commandOptions, args []string) error {
 		return err
 	}
 
+	if err := checkRecipeExists(opts.ConfigFile); err != nil {
+		return err
+	}
 	cmd := exec.CommandContext(ctx, bin, "format", "-w", opts.ConfigFile)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
