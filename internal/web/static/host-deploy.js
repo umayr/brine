@@ -260,7 +260,7 @@
       }
       if (abort.signal.aborted) return;
       if (!answered) {
-        fail(rest + '\n' + 'The pull ended without an answer. Nothing was recreated.');
+        fail(rest + '\nThe pull ended without an answer. Nothing was recreated.');
         return;
       }
       result.innerHTML = rest;
