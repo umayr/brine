@@ -23,6 +23,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/ownerfile"
 	"google.golang.org/grpc"
 )
 
@@ -205,7 +206,7 @@ func (m *Manager) save(hosts []savedHost) error {
 	if err != nil {
 		return err
 	}
-	if err := agentlink.WriteFile(m.path(), data); err != nil {
+	if err := ownerfile.Replace(m.path(), data); err != nil {
 		return fmt.Errorf("save hosts: %w", err)
 	}
 	m.saved = hosts

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/store"
 	"golang.org/x/sys/unix"
 )
@@ -118,27 +119,11 @@ func (s *Store) save(ctx context.Context, d document) error {
 	if err != nil || len(b) > maxSize {
 		return errors.New("variable store too large")
 	}
-	f, err := os.CreateTemp(s.dir, ".variables-*")
-	if err != nil {
-		return errors.New("variable store unavailable")
-	}
-	name := f.Name()
-	defer os.Remove(name)
-	if _, err = f.Write(b); err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return errors.New("variable store unavailable")
-	}
-	// The rename is the mutation linearization point. Never publish a queued
-	// request after its context has already been cancelled.
+	// Never publish a queued request after its context has been cancelled.
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	if err = os.Rename(name, filepath.Join(s.dir, "variables.json")); err != nil {
+	if ownerfile.Replace(filepath.Join(s.dir, "variables.json"), b) != nil {
 		return errors.New("variable store unavailable")
 	}
 	return nil

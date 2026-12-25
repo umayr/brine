@@ -26,6 +26,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -624,24 +625,7 @@ func (s *Store) saveRemoval(path string, r *Removal) (string, error) {
 			}
 		}
 	}
-	tmp, err := os.CreateTemp(dir, ".removal-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err = tmp.Write(data); err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), path)
-	}
-	if err == nil {
-		err = syncDir(dir)
-	}
-	return path, err
+	return path, ownerfile.Replace(path, data)
 }
 
 // LastRemoval is the newest record of a removal on host, or nil.

@@ -25,6 +25,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/ownerfile"
 )
 
 // The states of a move. The first three hold the stack.
@@ -365,29 +366,9 @@ func (s *Service) write(m *Move) error {
 	if err != nil || os.MkdirAll(s.dir, 0o700) != nil {
 		return errStorage
 	}
-	tmp, err := os.CreateTemp(s.dir, ".move-*")
-	if err != nil {
-		return errStorage
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(data)
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err != nil || cerr != nil {
-		return errStorage
-	}
-	if os.Rename(tmp.Name(), filepath.Join(s.dir, m.Stack+".json")) != nil {
-		return errStorage
-	}
 	// The name has to last too: a mark must never be on a host that the record
 	// does not know.
-	folder, err := os.Open(s.dir)
-	if err != nil {
-		return errStorage
-	}
-	defer folder.Close()
-	if folder.Sync() != nil {
+	if ownerfile.Replace(filepath.Join(s.dir, m.Stack+".json"), data) != nil {
 		return errStorage
 	}
 	return nil
@@ -633,8 +614,6 @@ func (s *Service) Unmark(ctx context.Context, stack, host, confirm string) error
 
 func newID() string {
 	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		panic("secure randomness unavailable")
-	}
+	rand.Read(b)
 	return hex.EncodeToString(b)
 }

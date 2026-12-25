@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"github.com/umayr/brine/internal/ownerfile"
 )
 
 // Who changed what a plan of a stack reads is kept until a deploy that was
@@ -62,16 +64,7 @@ func (s *FSStore) RecordGlobalChange(by string) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(s.dataDir, ".global-changes-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), filepath.Join(s.dataDir, globalChanges))
+	return ownerfile.Replace(filepath.Join(s.dataDir, globalChanges), data)
 }
 
 func (s *FSStore) readGlobalChanges() (map[string]time.Time, error) {

@@ -26,6 +26,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -311,19 +312,10 @@ func (s *Store) write(d Draft) error {
 		Version int `json:"version"`
 		Draft
 	}{version, d})
-	if err != nil || len(data) > maxDocument {
+	if err != nil || len(data) > maxDocument || ownerfile.Replace(s.path(d.ID), data) != nil {
 		return ErrUnavailable
 	}
-	f, err := os.CreateTemp(s.dir, ".draft-*") // 0600
-	if err != nil {
-		return ErrUnavailable
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	if errors.Join(err, f.Sync(), f.Close()) != nil || os.Rename(f.Name(), s.path(d.ID)) != nil {
-		return ErrUnavailable
-	}
-	return s.sync()
+	return nil
 }
 
 func (s *Store) sync() error {
@@ -349,7 +341,7 @@ func (s *Store) all() (live []Draft, damaged []string, err error) {
 		return nil, nil, ErrUnavailable
 	}
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".draft-") {
+		if strings.HasPrefix(e.Name(), ".") {
 			_ = os.Remove(filepath.Join(s.dir, e.Name()))
 			continue
 		}

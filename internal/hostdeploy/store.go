@@ -27,6 +27,7 @@ import (
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -149,7 +150,7 @@ type Record struct {
 	AppliedByPerson bool `json:"applied_by_person,omitempty"`
 	// BackupJob is the stack's backup job when this deploy was planned.
 	BackupJob string `json:"backup_job,omitempty"`
-	// BindingsRevision is the revision of the stack\'s secret bindings at the
+	// BindingsRevision is the revision of the stack's secret bindings at the
 	// plan.
 	BindingsRevision int64 `json:"bindings_revision,omitempty"`
 
@@ -414,30 +415,11 @@ func (s *Store) digestKey() ([]byte, error) {
 		}
 	}
 	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		return nil, err
-	}
+	rand.Read(key)
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return nil, err
 	}
-	tmp, err := os.CreateTemp(s.dir, ".key-*")
-	if err != nil {
-		return nil, err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err = tmp.Write(key); err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), path)
-	}
-	if err == nil {
-		err = syncDir(s.dir)
-	}
-	return key, err
+	return key, ownerfile.Replace(path, key)
 }
 
 func (s *Store) stackDir(stack string) (string, error) {
@@ -479,36 +461,10 @@ func (s *Store) Save(r *Record) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".record-*")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	defer os.Remove(name)
-	if _, err = tmp.Write(data); err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
 	path := filepath.Join(dir, r.RequestID+".json")
-	if err = os.Rename(name, path); err != nil {
-		return err
-	}
+	err = ownerfile.Replace(path, data)
 	s.forget(path)
-	return syncDir(dir)
-}
-
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	return d.Sync()
+	return err
 }
 
 // Load reads one record.
