@@ -66,7 +66,7 @@ func (h *containerPages) containerDetail(w http.ResponseWriter, r *http.Request)
 	h.render(w, "containers/detail.html", &containerDetailData{
 		pageData:         h.head(r, "containers").under("/containers"),
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: c.Name}},
-		Container:        shownLabels(r, &h.marked(localGroupID, []engine.ContainerInfo{*c})[0]),
+		Container:        shownLabels(r, &h.marked(localGroupID, h.brineStacks(), []engine.ContainerInfo{*c})[0]),
 		MetricsAvailable: h.hasContainerMetrics(),
 		ConsoleAvailable: h.console.consoleShown(r, "") && engine.ConsoleCandidate(c),
 	})
@@ -80,7 +80,8 @@ func (h *containerPages) containerRows(w http.ResponseWriter, r *http.Request) {
 		h.render(w, "container-list-error", err.Error())
 		return
 	}
-	tree := containerTree(localGroupID, h.machineName(r.Context()), h.marked(localGroupID, containers), h.brineStacks(), false)
+	stacks := h.brineStacks()
+	tree := containerTree(localGroupID, h.machineName(r.Context()), h.marked(localGroupID, stacks, containers), stacks, false)
 	tree.offerBring(mayOf(r))
 	h.render(w, "container-tree", tree)
 }
@@ -200,7 +201,7 @@ func (h *containerPages) renderContainerRow(w http.ResponseWriter, r *http.Reque
 // own page, which asks for it, and nothing for a list, which reads itself again.
 func (h *containerPages) renderChanged(w http.ResponseWriter, r *http.Request, host string, c *engine.ContainerInfo) {
 	if r.URL.Query().Get("view") == "state" {
-		h.render(w, "container-state", &h.marked(host, []engine.ContainerInfo{*c})[0])
+		h.render(w, "container-state", &h.marked(host, h.brineStacks(), []engine.ContainerInfo{*c})[0])
 	}
 }
 

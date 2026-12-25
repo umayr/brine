@@ -79,7 +79,8 @@ service breaking is told too.
 
 A container that is in none of Brine's stacks is never told. On the Dashboard and
 in Needs attention it is listed under **Other containers**, and the count in the
-header leaves it out.
+header leaves it out. One that ended with an error leaves both pages a week after
+it ended, or stays if that time is not known. **Containers** goes on showing it.
 
 One more message says the stack is fine again, once those services run and
 nothing of the stack has been wrong for five minutes. So an app that keeps
@@ -89,7 +90,8 @@ The same choice tells of an app that
 [waits for its storage](reliability.md) too long, whose storage is gone while it
 runs, or that is still unhealthy after Brine restarted it.
 
-Not told: containers that you or Brine stopped, jobs, a one-off service that
+Not told: containers that you or Brine stopped
+([how Brine knows](containers.md#stopped-crashed-or-killed)), jobs, a one-off service that
 ended well, and anything while a request on the stack is open. A host that cannot
 be read says neither broken nor fine, and the two minutes start again, as they do
 when Brine starts.

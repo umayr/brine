@@ -25,7 +25,7 @@ test('attention counts the stacks, and lists containers of other tools apart, wr
   expect(await rows.evaluateAll(els => els.map(el => el.dataset.attention))).toEqual(['err', 'warn']);
   // Both are drawn as wrong: a restarting container is.
   await expect(panel.locator('.ui-alert-wrong')).toHaveCount(2);
-  await expect(item(page, 'observability')).toContainText('prometheus crashed, +1 18 minutes ago');
+  await expect(item(page, 'observability')).toContainText('prometheus was killed, +1 18 minutes ago');
   await expect(item(page, 'observability')).toContainText('prometheus: Exited (137) 18 minutes ago');
 
   // The others stand below the stacks, under their own heading.
@@ -66,7 +66,7 @@ test('attention rows open from the keyboard and by click, with one named action 
   await page.locator(others).filter({ hasText: 'scratch' }).locator('.ui-alert-text > i, .ui-alert-text > span:not(.sr-only)').first().click();
   await expect(page).toHaveURL(/\/containers\//);
   await page.goBack();
-  await expect(page.getByRole('link', { name: 'Open: observability prometheus crashed, +1' })).toHaveAttribute('href', '/stacks/observability');
+  await expect(page.getByRole('link', { name: 'Open: observability prometheus was killed, +1' })).toHaveAttribute('href', '/stacks/observability');
   await expect(page.getByRole('link', { name: 'Inspect: old-cron crashed' })).toBeVisible();
 });
 
@@ -233,11 +233,12 @@ test('containers: groups with a problem come first and open, each state has one 
   for (const group of groups) if (group.bad) expect(group.open).toBe(true);
   await openGroups(page);
   const expected = {
-    prometheus: ['Exited', 'Exited (137) 18 minutes ago'],
+    prometheus: ['Killed', 'Exited (137) 18 minutes ago'],
     loki: ['Unhealthy', 'Up 3 days (unhealthy)'],
     sonarr: ['Restarting', 'Restarting (1) 5 seconds ago'],
     scratch: ['Dead', 'Dead'],
-    jellyfin: ['Stopped', 'Exited (0) 2 hours ago'],
+    // Its stop ended in a kill, so it is no problem here nor on the dashboard.
+    jellyfin: ['Stopped', 'Exited (137) 2 hours ago'],
     'adhoc-job': ['Completed', 'Exited (0) 4 hours ago'],
     grafana: ['Running', 'Up 3 days'],
     mystery: ['Exited, code unknown', 'Exited'],
@@ -365,7 +366,7 @@ test('container detail: crumbs, status line, visible actions, meta strip and det
   const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
   await expect(crumbs.getByRole('link', { name: 'Containers' })).toHaveAttribute('href', '/containers');
   await expect(crumbs.locator('[aria-current="page"]')).toHaveText('prometheus');
-  await expect(page.locator('#container-state')).toContainText('Exited');
+  await expect(page.locator('#container-state')).toContainText('Killed');
   await expect(page.locator('#container-mark .ui-mark')).toHaveClass(/ui-mark-wrong/);
   await expect(page.locator('#container-status')).toHaveText('Exited (137) 18 minutes ago');
   const actions = page.getByRole('group', { name: 'Container actions' });

@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -46,20 +47,34 @@ func TestRealKilled(t *testing.T) {
 		_ = pull.Close()
 	}
 	policies := []container.RestartPolicyMode{"no", "on-failure", "unless-stopped", "always"}
+	// each does one thing for the four policies at the same time.
+	each := func(do func(policy container.RestartPolicyMode)) {
+		var all sync.WaitGroup
+		for _, policy := range policies {
+			all.Go(func() { do(policy) })
+		}
+		all.Wait()
+		if t.Failed() {
+			t.FailNow()
+		}
+	}
 	ids := map[string]string{}
+	var mu sync.Mutex
 	run := func(name string, policy container.RestartPolicyMode, script string, memory int64) {
-		t.Helper()
 		made, err := e.cli.ContainerCreate(t.Context(), &container.Config{Image: ref, Cmd: []string{"sh", "-c", script}},
 			&container.HostConfig{RestartPolicy: container.RestartPolicy{Name: policy}, Resources: container.Resources{Memory: memory, MemorySwap: memory}}, nil, nil, prefix+name)
 		if err != nil {
-			t.Fatal(name, err)
+			t.Error(name, err)
+			return
 		}
 		t.Cleanup(func() {
 			_ = e.cli.ContainerRemove(context.Background(), made.ID, container.RemoveOptions{Force: true})
 		})
 		if err := e.cli.ContainerStart(t.Context(), made.ID, container.StartOptions{}); err != nil {
-			t.Fatal(name, err)
+			t.Error(name, err)
 		}
+		mu.Lock()
+		defer mu.Unlock()
 		ids[name] = made.ID
 	}
 	outside := func(id string) error {
@@ -105,21 +120,19 @@ func TestRealKilled(t *testing.T) {
 		}},
 	}
 	for _, c := range cases {
-		for _, policy := range policies {
-			run(c.name+"."+string(policy), policy, c.script, c.memory)
-		}
+		each(func(policy container.RestartPolicyMode) { run(c.name+"."+string(policy), policy, c.script, c.memory) })
 	}
-	for _, policy := range policies {
-		run("runs."+string(policy), policy, ignores, 0)
-	}
+	each(func(policy container.RestartPolicyMode) { run("runs."+string(policy), policy, ignores, 0) })
 	for _, c := range cases {
-		for _, policy := range policies {
-			if name := c.name + "." + string(policy); c.act != nil {
-				if err := c.act(ids[name]); err != nil {
-					t.Fatal(name, err)
-				}
-			}
+		if c.act == nil {
+			continue
 		}
+		each(func(policy container.RestartPolicyMode) {
+			name := c.name + "." + string(policy)
+			if err := c.act(ids[name]); err != nil {
+				t.Error(name, err)
+			}
+		})
 	}
 	time.Sleep(6 * time.Second)
 

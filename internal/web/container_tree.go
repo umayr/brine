@@ -31,8 +31,8 @@ func (h *containerPages) brineStacks() []*store.Stack {
 }
 
 // marked is what one host's engine said, with what Brine knows in it.
-func (h *containerPages) marked(host string, list []engine.ContainerInfo) []engine.ContainerInfo {
-	return h.namedImages(h.Deploys.MarkedOn(host, h.brineStacks(), list))
+func (h *containerPages) marked(host string, stacks []*store.Stack, list []engine.ContainerInfo) []engine.ContainerInfo {
+	return h.namedImages(h.Deploys.MarkedOn(host, stacks, list))
 }
 
 type ctrTree struct {

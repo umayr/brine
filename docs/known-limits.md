@@ -38,10 +38,6 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   written with `docker.io/`. The host asks the registry before it hands a login to
   the engine, but the engine then asks again by itself, so a registry that answers
   the two differently could still lead the login elsewhere.
-- A container that ended with exit 137 counts as crashed unless Brine stopped the
-  stack: a kill cannot be told from a `docker stop` of a program that ignores it,
-  or from an emergency stop. [Alerts](alerts.md#an-app-broke) and Needs attention
-  both say so.
 - A version is judged by its number, not by when it was published. An old tag
   with a higher number is offered as newer: check the plan and release notes. An
   [update rule](deploying.md#updates-by-themselves) would take it.
@@ -55,6 +51,28 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   in a stack's folder.
 - Git LFS files are not fetched, and a stack's folder cannot be inside a
   [submodule](git.md#submodules).
+
+## Stopped or killed
+
+A container left at exit code 137 was killed. Brine tells a stop from a crash
+[by what the engine knows](containers.md#stopped-crashed-or-killed), and shows it
+as wrong when in doubt:
+
+- On Docker, one that you stopped by hand, that ignored the stop and has the restart
+  policy `no` or `on-failure`, says **was killed**: Docker does not say who did it.
+- Podman forgets at a reboot who stopped a container, so one that you stopped before
+  says **was killed** afterwards.
+- A program that ends with an error code when it is stopped, such as 1, says
+  **crashed**.
+
+One crash is missed. A signal sent through the engine, even `docker kill -s HUP` to
+reload a program, counts as a stop to the engine from then on, and it does not
+start that container again. If something outside the engine later kills it, it says
+**Stopped**. This holds on Docker for the policies `always` and `unless-stopped`,
+and on Podman for all.
+
+After a reboot, Podman can give code 0 for a container that ran until then and did
+not come back: it says **Stopped**.
 
 ## Secret files do not work on rootless Podman
 

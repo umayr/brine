@@ -211,7 +211,7 @@ func (h *hostPages) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 	}
 	snap := h.fleet.engines.snapshot(r.Context(), host, 0)
 	if snap.HasContainers {
-		s.Containers, s.ContainersKnown = containersSummary(h.containers.marked(host.ID, snap.Containers)), true
+		s.Containers, s.ContainersKnown = containersSummary(h.containers.marked(host.ID, h.containers.brineStacks(), snap.Containers)), true
 	}
 	if snap.HasImages {
 		s.Images, s.ImagesKnown = plural(snap.Images, "image", "images"), true
