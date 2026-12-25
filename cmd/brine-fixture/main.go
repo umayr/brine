@@ -24,6 +24,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/api"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/brinetest"
 	"github.com/umayr/brine/internal/configvars"
@@ -31,6 +32,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -327,6 +329,17 @@ func main() {
 		log.Fatal(err)
 	}
 	handler.Mount(r)
+	// The API's deploys are out of reach: the guard above refuses them.
+	nothing := func(context.Context, *store.Stack) error { return nil }
+	answers, err := api.New(api.Deps{
+		Agent: ag, Stacks: st, Recipes: rs, Git: gr, Timeouts: timeouts, DeployTimeout: deployTimeout, Engine: "docker",
+		Deploys: struct{ api.HostStacks }{}, Disk: service.Requests, Agents: &hosttest.DeployDir{},
+		Fetch: func(context.Context, string) error { return nil }, RemoveSecretFiles: nothing, OnDeleted: nothing,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	answers.Mount(r)
 	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", *port))
 	if err != nil {
 		log.Fatal(err)
