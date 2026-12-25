@@ -48,15 +48,13 @@ func runCutover(ctx context.Context, opts commandOptions, args []string) (retErr
 	if *project != "" && !composeProjectName.MatchString(*project) {
 		return usageError{"cutover: --compose-project must be a Compose project name (lowercase letters, digits, '_' or '-', starting with a letter or digit)"}
 	}
-	if opts.secretMode() {
-		return config.ErrSecretUnavailable
-	}
 	cfg, err := loadConfig(ctx, opts)
 	if err != nil {
 		return err
 	}
-	if hasSecretGrants(cfg) {
-		return config.ErrSecretUnavailable
+	// Up needs the files, so a stack without them is not ready.
+	if ctx, err = resolveSecretFiles(ctx, opts, cfg); err != nil {
+		return err
 	}
 	engine, err := openEngine(ctx, cfg, opts)
 	if err != nil {

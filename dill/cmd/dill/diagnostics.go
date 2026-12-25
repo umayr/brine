@@ -61,9 +61,6 @@ func runDiagnostics(ctx context.Context, opts commandOptions, args []string) err
 		}
 		return unavailable
 	}
-	if config.HasSecretDeclarations(cfg) {
-		return config.ErrSecretUnavailable
-	}
 	if len(cfg.Services) > 512 {
 		return errors.New("too many services")
 	}
@@ -106,6 +103,7 @@ func runDiagnostics(ctx context.Context, opts commandOptions, args []string) err
 		Engine        string         `json:"engine"`
 		EngineVersion string         `json:"engineVersion"`
 		Plan          map[string]int `json:"plannedChanges,omitempty"`
+		SecretFiles   string         `json:"secretFiles,omitempty"`
 		Operation     string         `json:"operation"`
 		Services      []row          `json:"services"`
 	}{Format: 1, Dill: version, Engine: "unavailable", EngineVersion: "unknown", Operation: "not collected"}
@@ -117,7 +115,10 @@ func runDiagnostics(ctx context.Context, opts commandOptions, args []string) err
 				report.EngineVersion = ver
 			}
 		}
-		if p, err := plan.Compute(ctx, cfg, e, stack); err == nil {
+		planned, err := resolveSecretFiles(ctx, opts, cfg)
+		if err != nil {
+			report.SecretFiles = err.Error() // names what is missing, never a value
+		} else if p, err := plan.Compute(planned, cfg, e, stack); err == nil {
 			report.Plan = map[string]int{}
 			for _, ch := range p.Changes {
 				key, _ := ch.Kind.MarshalJSON()

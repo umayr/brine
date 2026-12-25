@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -57,9 +59,26 @@ func TestFileSecretStackRefusesBrokerContainers(t *testing.T) {
 	}
 }
 
+// Pinning images reads no secret.
+func TestRecipesWithSecretsAreLocked(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "compose.pkl")
+	pinned := "alpine@sha256:" + strings.Repeat("a", 64)
+	source := strings.Replace(exitSource(t, `["a"] { image = "`+pinned+`"; secrets { new { name = "db"; target = "/run/secrets/db" } } }`),
+		"config {", `config { secrets { new { name = "db" } };`, 1)
+	if err := os.WriteFile(path, []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"-f", path, "lock"}); err != nil {
+		t.Fatal(err)
+	}
+	if lock, err := os.ReadFile(filepath.Join(filepath.Dir(path), "dill.lock")); err != nil || !strings.Contains(string(lock), pinned) {
+		t.Fatal(err, string(lock))
+	}
+}
+
 func TestStartingCommandsRequireSecretFiles(t *testing.T) {
 	t.Setenv("DILL_SECRETS_DIR", "/nonexistent/secrets")
-	for _, command := range []string{"up", "plan", "diff", "start", "restart"} {
+	for _, command := range []string{"up", "plan", "diff", "cutover", "start", "restart"} {
 		s := newSecretSpy()
 		s.owned("demo_app", "app")
 		err := runSecretStack(t, s, command)

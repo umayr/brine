@@ -39,9 +39,6 @@ func runLock(ctx context.Context, opts commandOptions, args []string) error {
 	if err != nil {
 		return err
 	}
-	if config.HasSecretDeclarations(cfg) {
-		return fmt.Errorf("image lock does not support secret configuration")
-	}
 	services, jobs := config.ImageReferences(cfg)
 	var selectedServices, selectedJobs map[string]bool
 	if *update != "" {
