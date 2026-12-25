@@ -98,10 +98,14 @@ local prelude: String =
     "set -eu",
     "PATH=\(toolsDir):$PATH",
     "[ -e /etc/ssl/certs/ca-certificates.crt ] || export SSL_CERT_FILE=\(toolsDir)/ca-certificates.crt",
-  ).join("\n") + "\n" +
-  secretEnvironment.toList()
-    .map((variable) -> "\(variable)=$(cat /run/secrets/\(secretName(variable))); export \(variable)\n")
-    .join("")
+  ).join("\n")
+    + "\n"
+    + secretEnvironment
+      .toList()
+      .map((variable) ->
+        "\(variable)=$(cat /run/secrets/\(secretName(variable))); export \(variable)\n"
+      )
+      .join("")
 
 local function shell(body: String): String = prelude + openScript + "\n" + body
 
@@ -155,14 +159,15 @@ initJob: dill.Job = job(prelude + initScript)
 toolsJob: dill.Job = new {
   image = module.image
   entrypoint = List("sh", "-c")
-  command = List(
-    """
-    set -eu
-    cp \(programPath) /tools/.\(program)
-    mv /tools/.\(program) /tools/\(program)
-    cp /etc/ssl/certs/ca-certificates.crt /tools/
-    """
-  )
+  command =
+    List(
+      """
+      set -eu
+      cp \(programPath) /tools/.\(program)
+      mv /tools/.\(program) /tools/\(program)
+      cp /etc/ssl/certs/ca-certificates.crt /tools/
+      """,
+    )
   mounts {
     new dill.VolumeMount {
       volume = module.tools

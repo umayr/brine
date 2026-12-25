@@ -21,21 +21,23 @@ image = "docker.io/rclone/rclone:1.71.2"
 local checked: String =
   if (
     !address.matches(Regex(#"[A-Za-z0-9_][A-Za-z0-9_.+ -]*:[^@'\n]*"#))
-    || address.contains("://")
+      || address.contains("://")
   )
     throw("The address must be remote:path, with a remote of the settings file and no password.")
   else
     address
 
 ownSecret = config
-ownEnvironment = Map(
-  "DESTINATION", checked,
-  "RCLONE_CONFIG", "/run/secrets/\(config)",
-)
+ownEnvironment =
+  Map(
+    "DESTINATION", checked,
+    "RCLONE_CONFIG", "/run/secrets/\(config)",
+  )
 program = "rclone"
 programPath = "/usr/local/bin/rclone"
 
-openScript = #"""
+openScript =
+  #"""
   d=${DESTINATION%/}
   found=$(rclone lsf --files-only "$d") && printf '%s\n' "$found" | grep -qxF .brine-backups || {
     echo "The destination cannot be read or was never made. If it is new, run the stack's init job once." >&2
@@ -51,13 +53,15 @@ openScript = #"""
   }
   """#
 
-saveScript = """
+saveScript =
+  """
   folder='\(folder)'
   \(before)
   send "$d/${DILL_SNAPSHOT_STACK:?}/${DILL_SNAPSHOT_ID:?}" --download
   """
 
-restoreScript = """
+restoreScript =
+  """
   rclone copy "$d/${DILL_SNAPSHOT_STACK:?}/${DILL_SNAPSHOT_ID:?}" "$work"
   # Nothing is deleted unless the whole archive is the one that was saved.
   (cd "$work" && sha256sum -c data.tar.sha256)
@@ -67,7 +71,8 @@ restoreScript = """
   \(after)
   """
 
-removeScript = #"""
+removeScript =
+  #"""
   stack="$d/${DILL_SNAPSHOT_STACK:?}"
   # A listing that fails says nothing about what is left.
   there() {
@@ -83,7 +88,8 @@ removeScript = #"""
   fi
   """#
 
-backupScript = """
+backupScript =
+  """
   folder='\(folder)'
   stack="$d/\(name)"
   bid=${BACKUP_ID:-$(date -u +%Y%m%dT%H%M%SZ)-manual}
@@ -113,7 +119,8 @@ backupScript = """
   done
   """
 
-initScript = #"""
+initScript =
+  #"""
   d=${DESTINATION%/}
   rclone mkdir "$d"
   found=$(rclone lsf --files-only "$d")

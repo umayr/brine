@@ -22,21 +22,25 @@ image = "docker.io/restic/restic:0.18.1"
 local checked: String =
   if (
     address.contains("?")
-    || (address.contains("@") && !address.matches(Regex(#"sftp:(//)?[^:/@]+@[^@]+"#)))
+      || (address.contains("@") && !address.matches(Regex(#"sftp:(//)?[^:/@]+@[^@]+"#)))
   )
-    throw("The repository address must hold no password, token or query. Give credentials as secrets.")
+    throw(
+      "The repository address must hold no password, token or query. Give credentials as secrets."
+    )
   else
     address
 
 ownSecret = password
-ownEnvironment = Map(
-  "RESTIC_REPOSITORY", checked,
-  "RESTIC_PASSWORD_FILE", "/run/secrets/\(password)",
-)
+ownEnvironment =
+  Map(
+    "RESTIC_REPOSITORY", checked,
+    "RESTIC_PASSWORD_FILE", "/run/secrets/\(password)",
+  )
 program = "restic"
 programPath = "/usr/bin/restic"
 
-openScript = #"""
+openScript =
+  #"""
   r() { restic --no-cache --retry-lock 10m "$@"; }
   ids() { json=$(r snapshots --json --tag "$1") || return; printf %s "$json" | grep -o '"id":"[0-9a-f]\{64\}"' | cut -d'"' -f4; }
   one() {
@@ -48,7 +52,8 @@ openScript = #"""
   [ $rc = 0 ] || exit $rc
   """#
 
-saveScript = """
+saveScript =
+  """
   \(before)
   r backup --host "$DILL_SNAPSHOT_STACK" --tag "dill-${DILL_SNAPSHOT_ID:?}" '\(folder)'
   # All of it is read back before the save counts.
@@ -56,7 +61,8 @@ saveScript = """
   r dump "$id" / >/dev/null
   """
 
-restoreScript = """
+restoreScript =
+  """
   one "dill-${DILL_SNAPSHOT_ID:?}"
   # Nothing is deleted unless all of the snapshot can be read.
   r dump "$id" / >/dev/null
@@ -66,7 +72,8 @@ restoreScript = """
   \(after)
   """
 
-removeScript = #"""
+removeScript =
+  #"""
   old=$(ids "dill-${DILL_SNAPSHOT_ID:?}")
   if [ -n "$old" ]; then
     r unlock
@@ -76,7 +83,8 @@ removeScript = #"""
   [ -z "$left" ]
   """#
 
-backupScript = """
+backupScript =
+  """
   bid=${BACKUP_ID:-$(date -u +%Y%m%dT%H%M%SZ)-manual}
   \(before)
   r backup --host '\(name)' --tag brine-backup --tag "backup-$bid" '\(folder)'
@@ -93,7 +101,8 @@ backupScript = """
   r forget --host '\(name)' --tag brine-backup --group-by '' --keep-last \(keep) --prune
   """
 
-initScript = #"""
+initScript =
+  #"""
   rc=0; restic --no-cache cat config >/dev/null 2>&1 || rc=$?
   case $rc in
     0) echo "A repository is there already." ;;
