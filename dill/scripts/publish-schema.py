@@ -27,7 +27,7 @@ def validate_schema_artifacts(version, paths):
             or data.get('packageZipChecksums', {}).get('sha256') != archive_digest):
         raise RuntimeError('schema metadata identity or checksum mismatch')
     with zipfile.ZipFile(archive) as z:
-        if z.namelist() != ['dill.pkl']:
+        if sorted(z.namelist()) != ['dill.pkl', 'offsite.pkl', 'rclone.pkl', 'restic.pkl']:
             raise RuntimeError('unexpected schema archive contents')
         if z.testzip() is not None:
             raise RuntimeError('corrupt schema archive')

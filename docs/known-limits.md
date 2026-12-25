@@ -61,6 +61,8 @@ after every reboot. Plan warns; use `"always"`
 ([the table](../dill/docs/recipe.md)). The catalog's apps keep `unless-stopped`:
 with `"always"`, Docker would start after a reboot what you stopped.
 
+- The [restic and rclone blocks](offsite-backups.md) need a rootful engine.
+
 ## Bringing a running app in misses some settings
 
 - **You see:** blockers or notes on New stack: more than one copy of a service,

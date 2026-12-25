@@ -171,6 +171,8 @@ type deployHost struct {
 	// that asks for it lists: without it they all wait, as Dill reports them.
 	removal  bool
 	removals []*agentapi.PlannedRemoval
+	// commands are a plan's; nil is an agent that does not report them.
+	commands *agentapi.PlanCommands
 	// deletes says the agent can delete a stack's volumes.
 	deletes bool
 	// reason, detail and resultChecks are what Apply's result says of its
@@ -288,7 +290,7 @@ func (d *deployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 			changes = set
 		}
 	}
-	plan := &agentapi.DeployPlan{Digest: "d", Changes: changes, Snapshots: d.steps, DataUnknown: d.dataUnknown, Removals: d.plannedRemovals(in.GetRequest().GetRemoveSnapshots())}
+	plan := &agentapi.DeployPlan{Digest: "d", Changes: changes, Snapshots: d.steps, DataUnknown: d.dataUnknown, Removals: d.plannedRemovals(in.GetRequest().GetRemoveSnapshots()), Commands: d.commands}
 	if action := in.GetRequest().GetAction(); action == agentapi.DeployAction_DEPLOY_ACTION_UP || action == agentapi.DeployAction_DEPLOY_ACTION_UNSPECIFIED {
 		plan.Checks = d.checks
 		if !d.noImages {
@@ -846,5 +848,38 @@ func TestReviewKeepsIDsOutOfTheFacts(t *testing.T) {
 	}
 	if ids, _, _ = strings.Cut(ids, "</details>"); !strings.Contains(ids, "docker:one") || !strings.Contains(ids, ">Upload<") {
 		t.Fatalf("ids: %s", ids)
+	}
+}
+
+// The review shows the commands a plan reports, folded and as text, and says of
+// an agent that reports none that it does not, never that there are none.
+func TestHostReviewShowsCommands(t *testing.T) {
+	r := newDeployRig(t)
+	r.post("/web/stacks/web/host", url.Values{"host": {"h1"}})
+	review := func() string {
+		t.Helper()
+		w := r.post("/web/stacks/web/host/plan", nil)
+		if w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	if body := review(); !strings.Contains(body, "data-host-commands-unreported") || strings.Contains(body, "data-host-commands>") {
+		t.Fatalf("an older agent: %s", body)
+	}
+	r.host.commands = &agentapi.PlanCommands{LeftOut: 3, Items: []*agentapi.PlannedCommand{
+		{Job: "backup", Name: "command", Before: "sh -c old", After: "sh -c echo one\necho <two>", Cut: true},
+		{Service: "db", Name: "save", After: "tar one"},
+		{Service: "db", Name: "remove", After: "rm one"},
+	}}
+	body := review()
+	for _, want := range []string{"job backup", "snapshot of service db", "save, remove", "sh -c old", "sh -c echo one\necho &lt;two&gt;",
+		"only the start of the command", "3 more commands are not shown", `<details class="ui-diff-commands">`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("review lacks %q: %s", want, body)
+		}
+	}
+	if strings.Contains(body, "data-host-commands-unreported") || strings.Count(body, "data-host-commands>") != 2 {
+		t.Fatal(body)
 	}
 }

@@ -1,0 +1,172 @@
+/// What the restic and rclone blocks share: the settings of a destination, the
+/// secrets, and the snapshot block and jobs made of each one's shell scripts.
+/// Use `restic.pkl` or `rclone.pkl`.
+abstract module offsite
+
+import "dill.pkl"
+
+local toolsDir = "/opt/brine-backup"
+
+/// Where the copies go. It must hold no password.
+address: String
+
+/// How many snapshots of a service, and backups of the stack, are kept.
+keep: Int(this >= 1) = read?("env:BRINE_VAR_BACKUP_KEEP")?.toInt() ?? 7
+
+/// A scheduled backup reads all of its data back when the last one that did is
+/// this many days old; 1 reads back every one. A snapshot is always read back.
+readDays: Int(this >= 1) = read?("env:BRINE_VAR_BACKUP_READ_DAYS")?.toInt() ?? 7
+
+/// What the backup job calls the stack in the destination. Needed for
+/// [backupJob]; use the stack's name.
+name: String(matches(Regex(#"[A-Za-z0-9][A-Za-z0-9_.-]*"#)))
+
+/// The folder in the container that is saved and restored.
+folder: dill.AbsolutePath(this != "/", !contains("'")) = "/data"
+
+/// What the commands mount: the data, at [folder], and whatever else they need.
+mounts: Listing<dill.Mount> = new {}
+
+/// Shell commands run before a save, such as a database dump into [folder].
+before: String = ""
+
+/// Shell commands run after a restore has filled [folder].
+after: String = ""
+
+/// Secrets that the commands are given as environment variables of these names:
+/// `AWS_SECRET_ACCESS_KEY` is the secret `backup-aws-secret-access-key`.
+secretEnvironment: Listing<dill.EnvName(matches(Regex("[A-Z][A-Z0-9_]*")))>(isDistinct) = new {
+  ...(read?("env:BRINE_VAR_BACKUP_SECRETS") ?? "").split(" ").filter((it) -> !it.isEmpty)
+}
+
+/// The image with the program, for the jobs.
+image: dill.ImageReference
+
+/// The image the snapshot commands run in: any with a shell and no entrypoint
+/// of its own that runs something else, such as a database's image.
+snapshotImage: dill.ImageReference = "docker.io/library/alpine:3.22"
+
+/// The volume [toolsJob] puts the program in, for images that lack it. Declare
+/// it in `volumes`.
+tools: dill.ResourceName = "backup-tools"
+
+/// [tools], as the snapshot block mounts it. A job whose image lacks the program
+/// mounts it too.
+toolsMount: dill.VolumeMount = new {
+  volume = module.tools
+  target = toolsDir
+}
+
+/// The secret of the program's own password or settings, and its environment.
+hidden ownSecret: dill.SecretName
+hidden ownEnvironment: Map<String, String>
+hidden program: String
+hidden programPath: String
+
+/// The commands of each thing, run after [prelude].
+hidden saveScript: String
+hidden restoreScript: String
+hidden removeScript: String
+hidden backupScript: String
+hidden initScript: String
+hidden openScript: String
+
+local function secretName(variable: String): String =
+  "backup-" + variable.toLowerCase().replaceAll("_", "-")
+
+local secretNames: List<String> =
+  List(ownSecret) + secretEnvironment.toList().map((variable) -> secretName(variable))
+
+/// The secrets the stack must declare: `secrets = offsite.secrets`.
+secrets: Listing<dill.SecretRequirement> = new {
+  for (secret in secretNames) {
+    new { name = secret }
+  }
+}
+
+local grants: Listing<dill.SecretGrant> = new {
+  for (secret in secretNames) {
+    new {
+      name = secret
+      target = "/run/secrets/\(secret)"
+    }
+  }
+}
+
+local prelude: String =
+  List(
+    "set -eu",
+    "PATH=\(toolsDir):$PATH",
+    "[ -e /etc/ssl/certs/ca-certificates.crt ] || export SSL_CERT_FILE=\(toolsDir)/ca-certificates.crt",
+  ).join("\n") + "\n" +
+  secretEnvironment.toList()
+    .map((variable) -> "\(variable)=$(cat /run/secrets/\(secretName(variable))); export \(variable)\n")
+    .join("")
+
+local function shell(body: String): String = prelude + openScript + "\n" + body
+
+local function script(body: String): List<String> = List("sh", "-c", shell(body))
+
+/// The `snapshot` block of a service.
+snapshot: dill.ContainerSnapshot = new {
+  image = module.snapshotImage
+  save = script(saveScript)
+  restore = script(restoreScript)
+  remove = script(removeScript)
+  environment {
+    ...ownEnvironment
+  }
+  secrets = grants
+  mounts {
+    ...module.mounts
+    toolsMount
+  }
+  keep {
+    count = module.keep
+  }
+}
+
+local function job(body: String): dill.Job = new {
+  image = module.image
+  entrypoint = List("sh", "-c")
+  command = List(body)
+  environment {
+    ...ownEnvironment
+    // Brine names each run; a run by hand gets a name of its own.
+    ["BACKUP_ID"] = read?("env:BRINE_BACKUP_ID") ?? ""
+  }
+  secrets = grants
+  trigger = "manual"
+  mounts {
+    ...module.mounts
+  }
+}
+
+/// A manual job that saves [folder]: the one to name on the stack's Backups tab.
+/// It keeps [keep] backups and deletes older ones.
+backupJob: dill.Job = job(shell(backupScript))
+
+/// A manual job that makes the destination. Run it once; nothing else ever
+/// makes one.
+initJob: dill.Job = job(prelude + initScript)
+
+/// Puts the program into [tools]. Hook it `beforeUp` of the service with the
+/// snapshot block, or run it once by hand.
+toolsJob: dill.Job = new {
+  image = module.image
+  entrypoint = List("sh", "-c")
+  command = List(
+    """
+    set -eu
+    cp \(programPath) /tools/.\(program)
+    mv /tools/.\(program) /tools/\(program)
+    cp /etc/ssl/certs/ca-certificates.crt /tools/
+    """
+  )
+  mounts {
+    new dill.VolumeMount {
+      volume = module.tools
+      target = "/tools"
+    }
+  }
+}

@@ -46,7 +46,8 @@ class SchemaArtifactFixture(unittest.TestCase):
         root = Path(self.tmp.name)
         self.paths = [root / ('dill@1.2.3' + suffix) for suffix in ('.zip', '.zip.sha256', '', '.sha256')]
         with zipfile.ZipFile(self.paths[0], 'w') as z:
-            z.writestr('dill.pkl', 'schema')
+            for module in ('dill.pkl', 'offsite.pkl', 'rclone.pkl', 'restic.pkl'):
+                z.writestr(module, 'schema')
         self.metadata = {
             'name': 'dill', 'version': '1.2.3',
             'packageUri': 'package://pkg.ushd.ca/dill@1.2.3',

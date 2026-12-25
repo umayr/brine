@@ -14,3 +14,7 @@ reuse external network edge
 
 Restart: 1.
 Plan: 1 to create, 1 to recreate, 0 to remove, 1 unchanged.
+
+Commands:
+  job migrate command: true
+  job seed command: true

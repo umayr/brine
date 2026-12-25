@@ -15,6 +15,7 @@
   {{if .Recreates}}<p class="ui-action-note" data-host-recreates>{{icon "info"}}<span>Recreates every container, so that after a reboot none starts before its storage is there. Data in volumes and folders stays.</span></p>{{end}}
   {{if .Update}}<p class="ui-action-note" data-host-update-note>{{icon "info"}}<span>{{if .Pulled}}Pulled images stay on the host even if you cancel.{{else}}Brine cannot pull for the platform set by {{range $i, $n := .PlatformServices}}{{if $i}}, {{end}}{{$n}}{{end}}, so images are pulled when you apply, for every service: the plan cannot show newer images, and a service shown as unchanged may still be recreated.{{end}}</span></p>{{end}}
   {{if and .Pulled .NeverPulled}}<p class="ui-action-note" data-host-never-pulled>{{icon "info"}}<span>Not pulled, pull policy never: {{range $i, $n := .NeverPulled}}{{if $i}}, {{end}}{{$n}}{{end}}.</span></p>{{end}}
+  {{with .Destination}}<p class="ui-action-note" data-host-destination>{{icon "info"}}<span class="stack-break">Backup destination {{.Chosen}}: {{range $name, $value := .Values}}{{if and $value (ne $name "BACKUP_DESTINATION")}}<span class="stack-mono">{{$name}}={{$value}}</span> {{end}}{{end}}{{with .Differs}}{{.}}{{end}}</span></p>{{end}}
   {{if .SavedLogins}}<p class="ui-action-note" data-host-saved-logins>{{icon "info"}}<span>Pulls with the saved login for {{range $i, $n := .SavedLogins}}{{if $i}}, {{end}}{{$n}}{{end}}.</span></p>{{end}}
   {{if and .Deploys .Gone}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" (or (and .RemovesGone "status") "alert") "Attr" (attr "data-host-gone" ""))}}<b>No longer in the recipe</b>{{template "ui/alert-more"}}<span class="stack-break">{{range $i, $g := .Gone}}{{if $i}}, {{end}}{{$g.Name}}{{end}}: {{if .RemovesGone}}this deploy removes the container{{if gt (len .Gone) 1}}s{{end}}. Volumes stay.{{else}}left on the host as {{if gt (len .Gone) 1}}they are{{else}}it is{{end}}.{{range .Gone}}{{if .Shares}} <strong>{{.Name}} shares data with {{range $i, $n := .Shares}}{{if $i}}, {{end}}{{$n}}{{end}}. Two services writing the same data can corrupt it.</strong>{{end}}{{end}}{{end}}</span>{{template "ui/alert-end"}}
   {{if not .Data.ConfirmByName}}<div class="stack-host-rollback"><label class="stack-check"><input type="checkbox" class="ui-checkbox ui-checkbox-warning ui-checkbox-sm" data-replan data-host-also-remove data-action="{{.ActionName}}"{{if .GoBack}} data-goback="{{.GoBack}}"{{end}}{{if .Pulled}} data-request="{{.RequestID}}"{{end}} data-skip="{{.Data.SkipList}}" data-remove="{{.Data.RemoveChoice}}" data-prune="{{if .RemovesGone}}off{{else}}on{{end}}"{{if .RemovesGone}} checked{{end}} aria-describedby="host-gone-hint-{{.RequestID}}"><span class="ui-label-text">Also remove {{range $i, $g := .Gone}}{{if $i}}, {{end}}{{$g.Name}}{{end}}</span></label>
@@ -114,7 +115,27 @@
       </div>
     </div>
     {{end}}
+    {{range .Commands}}
+    <div class="ui-diff-svc" data-host-commands>
+      <div class="ui-diff-head">
+        <span class="ui-status ui-status-info">commands</span>
+        <span class="ui-diff-name">{{.Title}}</span>
+      </div>
+      <div class="ui-diff-body">
+        <details class="ui-diff-commands"><summary class="stack-help">{{range $i, $c := .Items}}{{if $i}}, {{end}}{{$c.Name}}{{end}}</summary>
+        {{range .Items}}<div class="ui-diff-field"><span class="ui-diff-label">{{.Name}}</span>
+          <div class="ui-diff-lines">
+            {{if .Cut}}<div class="ui-diff-note">Cut: only the start of the command is shown.</div>{{end}}
+            {{if .Before}}<div class="ui-diff-line"><span class="ui-diff-sign" aria-hidden="true">−</span><span class="ui-diff-v ui-diff-del"><span class="sr-only">removed: </span>{{.Before}}</span></div>{{end}}
+            {{if .After}}<div class="ui-diff-line"><span class="ui-diff-sign" aria-hidden="true">+</span><span class="ui-diff-v ui-diff-add"><span class="sr-only">added: </span>{{.After}}</span></div>{{end}}
+          </div></div>{{end}}
+        </details>
+      </div>
+    </div>
+    {{end}}
   </div>
+  {{if .CommandsLeftOut}}<p class="ui-action-note" data-host-commands-left-out>{{icon "info"}}<span>{{.CommandsLeftOut}} more commands are not shown.</span></p>{{end}}
+  {{if .CommandsUnreported}}<p class="ui-action-note" data-host-commands-unreported>{{icon "info"}}<span>This host's agent does not report the commands of jobs and snapshot blocks.</span></p>{{end}}
   {{if .Hooks}}<h3 class="stack-strong">Hooks</h3><ul class="stack-help">{{range .Hooks}}<li>{{.Phase}} · {{.Job}}{{if .Manual}} · manual{{end}}</li>{{end}}</ul>{{end}}
   {{if or .Deploys .Checked}}<div class="stack-flow" data-host-checks>
     {{if not .Checked}}<p class="ui-action-note" data-host-not-checked>{{icon "info"}}<span>Preflight: not checked. This host's agent does not report checks.</span></p>

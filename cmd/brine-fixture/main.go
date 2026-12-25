@@ -26,6 +26,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/catalog"
 	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
@@ -198,8 +199,8 @@ func main() {
 				(strings.HasPrefix(r.URL.Path, "/web/stacks/homepage/backups") && r.Method == http.MethodPost))
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
 			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && (r.URL.Path == "/stacks/homepage/managed-secrets" || r.URL.Path == "/stacks/homepage/managed-secrets/typed")
-			// Git credentials, registry logins and alert destinations go to temporary folders of the fixture.
-			gitOnly := *syntheticWebhooks && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/settings/git") || strings.HasPrefix(r.URL.Path, "/settings/registries") || strings.HasPrefix(r.URL.Path, "/settings/alerts"))
+			// Git credentials, registry logins and alert and backup destinations go to temporary folders of the fixture.
+			gitOnly := *syntheticWebhooks && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/settings/git") || strings.HasPrefix(r.URL.Path, "/settings/registries") || strings.HasPrefix(r.URL.Path, "/settings/alerts") || strings.HasPrefix(r.URL.Path, "/settings/backup/destinations"))
 			// Validation changes nothing; the synthetic Dill stub reports diagnostics for homepage.
 			validateOnly := r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/validate" || r.URL.Path == "/web/stacks/homepage/validate/saved")
 			// Planning sends nothing: it only saves a review no one applies. An
@@ -263,6 +264,7 @@ func main() {
 	}
 	logins := registrylogin.Open(dir)
 	webHandler.EnableRegistryLogins(logins)
+	webHandler.EnableDestinations(destinations.Open(dir))
 	var manager *secretfiles.Manager
 	if *syntheticManaged {
 		manager = secretfiles.NewManager(secretfiles.NewStore(dir, fixtureStacks))

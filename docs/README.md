@@ -13,6 +13,7 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 - [Git stacks](git.md): credentials, pull, push, auto-deploy.
 - [Snapshots and restore](snapshots.md): save data before an update.
 - [Scheduled stack backups](stack-backups.md): a daily backup job.
+- [Off-machine backups](offsite-backups.md): restic and rclone blocks.
 - [Runs](runs.md): update, restart or back up several stacks in order.
 - [Secrets](secrets.md): Vault, Infisical and your own files.
 - [Containers, images and console](containers.md): inventory, logs, API.

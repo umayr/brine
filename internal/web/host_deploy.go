@@ -317,6 +317,30 @@ type hostContainer struct {
 	Created   time.Time
 }
 
+// hostCommands are the commands of one job or snapshot block that differ from
+// what the host last deployed or ran.
+type hostCommands struct {
+	Title string
+	Items []*agentapi.PlannedCommand
+}
+
+// commandsOf groups a plan's commands by whose they are.
+func commandsOf(plan *agentapi.DeployPlan) []hostCommands {
+	var out []hostCommands
+	for _, c := range plan.GetCommands().GetItems() {
+		title := "job " + c.GetJob()
+		if c.GetJob() == "" {
+			title = "snapshot of service " + c.GetService()
+		}
+		i := slices.IndexFunc(out, func(g hostCommands) bool { return g.Title == title })
+		if i < 0 {
+			i, out = len(out), append(out, hostCommands{Title: title})
+		}
+		out[i].Items = append(out[i].Items, c)
+	}
+	return out
+}
+
 type hostHook struct {
 	Phase, Job string
 	Manual     bool
@@ -340,9 +364,16 @@ type hostReviewData struct {
 	Changes                            []hostChange
 	// SavedLogins names the registries pulled from with a saved login.
 	SavedLogins []string
+	// Destination is where the stack's variables send its copies.
+	Destination *stackDestination
 	// Kept are resources the host leaves in place on purpose: those it plans
 	// as keep, and the networks of a down.
 	Kept []hostChange
+	// Commands are of jobs and snapshot blocks, and CommandsUnreported that
+	// the host of an up or a job run says nothing of them.
+	Commands           []hostCommands
+	CommandsLeftOut    uint32
+	CommandsUnreported bool
 	// TeardownRemovesNetworks lets a down's review say what would remove them.
 	TeardownRemovesNetworks bool
 	// Gone are the services a deploy's review names as no longer in the recipe,
@@ -578,6 +609,8 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		d.HasData = hasData(plan)
 		d.Changed, d.ChangedKnown = h.changedSince(rec)
 	}
+	d.Commands, d.CommandsLeftOut = commandsOf(plan), plan.GetCommands().GetLeftOut()
+	d.CommandsUnreported = plan.GetCommands() == nil && (d.Deploys || d.ActionName == hostdeploy.ActionJob)
 	for _, c := range plan.GetChanges() {
 		if c.GetVerb() == "none" {
 			d.Quiet++
@@ -1313,7 +1346,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It was stored but could not be read back."})
 		return
 	}
-	d.Notes = notes
+	d.Notes, d.Destination = notes, h.reviewDestination(stack.Name)
 	d.Redeploys = h.redeploys(r.Context(), stack, rec)
 	d.NoEarlierDeploy = rec.Base == "" && rec.ActionName() == hostdeploy.ActionUp && len(rec.Restores())+len(rec.Accepts()) > 0
 	if rec.GoBack != "" || rec.Base != "" {

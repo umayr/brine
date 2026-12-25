@@ -50,5 +50,61 @@
   <p class="set-note bak-foot">Restore drill: run <code>brine --restore-drill &lt;snapshot&gt; --restore-drill-dir &lt;empty-dir&gt;</code> from the command line; it is not available in the browser. See <code>docs/control-plane-recovery.md</code>.</p>
   {{end}}
 </div>
+{{with .Destinations}}
+<section class="set-section dest-list" aria-labelledby="dest-title">
+  <h2 id="dest-title" class="ui-section-title">Destinations for stacks</h2>
+  <p class="set-lead">Where the <code>restic</code> and <code>rclone</code> blocks of a recipe send snapshots and backups. Choose one on a stack's Backups tab. Changing a destination here changes no stack: choose it on the stack again.</p>
+  {{if .Unavailable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The destinations cannot be read.</span>{{template "ui/alert-close"}}
+  {{else}}
+    {{if .UsesUnknown}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>Some stacks' variables cannot be read, so which stacks use a destination is not fully known.</span>{{template "ui/alert-close"}}{{end}}
+    {{range $i, $d := .List}}<article class="set-provider" data-destination="{{$d.Name}}">
+      <h3>{{$d.Name}}</h3>
+      <p>{{$d.Kind}} · <code class="stack-break">{{$d.Address}}</code> · keeps {{$d.Keep}} · reads back every {{$d.ReadDays}} day{{if ne $d.ReadDays 1}}s{{end}}</p>
+      <ul class="set-note">{{range $d.Secrets}}<li>Secret <code>{{.Name}}</code>: {{.From}}</li>{{end}}</ul>
+      <p class="set-note" data-destination-uses>{{if $d.Stacks}}Used by {{range $n, $s := $d.Stacks}}{{if $n}}, {{end}}<a href="/stacks/{{$s}}#backups">{{$s}}</a>{{end}}.{{else if $.Destinations.UsesUnknown}}Stacks that use it: unknown.{{else}}No stack uses it.{{end}}</p>
+      {{if $.Destinations.BrowserSession}}<details class="dest-change"><summary class="ui-button ui-button-outline ui-button-sm" aria-label="Change {{$d.Name}}">Change</summary>{{template "destination-form" $d.Form}}</details>
+      <form class="set-actions-inline" hx-post="/settings/backup/destinations/delete" hx-target="#dest-result-{{$i}}" data-ask="Remove destination" hx-confirm="Remove the destination {{$d.Name}}? Stacks keep the variables and secrets it gave them, and nothing stored there is deleted.">
+        <input type="hidden" name="name" value="{{$d.Name}}">
+        <button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove {{$d.Name}}">Remove</button>
+      </form>
+      <div id="dest-result-{{$i}}" role="status" aria-live="polite"></div>{{end}}
+    </article>{{else}}<p class="set-empty">No destinations saved.</p>{{end}}
+    {{if .BrowserSession}}<h3 class="set-subhead">Add a destination</h3>{{template "destination-form" .Add}}
+    {{else}}<p class="ui-note">Sign in with a browser session to change destinations.</p>{{end}}
+  {{end}}
+</section>
+{{end}}
 </div></div>
+{{end}}
+{{define "destination-form"}}{{$f := .}}{{$d := .Destination}}
+<form class="ui-form" method="post" hx-post="/settings/backup/destinations" hx-target="#dest-{{.ID}}-result">
+  <label for="dest-{{.ID}}-name">Name</label>
+  <input class="ui-input ui-mono" id="dest-{{.ID}}-name" name="name" value="{{$d.Name}}"{{if $d.Name}} readonly{{end}} required maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <label for="dest-{{.ID}}-kind">Kind</label>
+  <select class="ui-select" id="dest-{{.ID}}-kind" name="kind"><option value="restic"{{if eq $d.Kind "restic"}} selected{{end}}>restic</option><option value="rclone"{{if eq $d.Kind "rclone"}} selected{{end}}>rclone</option></select>
+  <label for="dest-{{.ID}}-address">Address</label>
+  <input class="ui-input ui-mono" id="dest-{{.ID}}-address" name="address" value="{{$d.Address}}" required maxlength="1024" placeholder="rest:https://nas:8000/app or remote:path" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <p class="ui-form-hint">No password in it: restic takes it from a secret, and rclone's remote is in its settings file.</p>
+  <label for="dest-{{.ID}}-keep">Keep</label>
+  <input class="ui-input" type="number" id="dest-{{.ID}}-keep" name="keep" value="{{$d.Keep}}" min="1" max="1000" required>
+  <label for="dest-{{.ID}}-read">Read back every (days)</label>
+  <input class="ui-input" type="number" id="dest-{{.ID}}-read" name="read_days" value="{{$d.ReadDays}}" min="1" max="3650" required>
+  <fieldset class="ui-form-wide dest-secrets"><legend>Secret references</legend>
+    <p class="set-note">The restic password, or the <code>rclone.conf</code> file. Leave the connection empty to type the value on each stack. References only: Brine reads the value when it writes the stack's secret file.</p>
+    {{if not $f.Connections}}<p class="set-note">No secret providers are configured, so values are typed on each stack.</p>{{end}}
+    {{range $i, $c := $f.Rows}}
+      {{if eq $i 1}}<details class="dest-more"{{if $c.Variable}} open{{end}}><summary>Environment variables for restic, such as <code>AWS_SECRET_ACCESS_KEY</code></summary>{{end}}
+      <div class="dest-row" role="group" aria-label="{{if $i}}Environment variable {{$i}}{{else}}Password or settings file{{end}}">
+        {{if $i}}<label class="ui-field"><span class="ui-label-text">Variable</span><input class="ui-input ui-mono" name="variable" value="{{$c.Variable}}" maxlength="56" autocomplete="off" spellcheck="false"></label>{{else}}<input type="hidden" name="variable" value="">{{end}}
+        <label class="ui-field"><span class="ui-label-text">Connection</span><select class="ui-select" name="connection"><option value="">Typed on each stack</option>{{range $f.Connections}}<option value="{{.ID}}"{{if eq .ID $c.Connection}} selected{{end}}>{{.ID}} — {{.Kind}}</option>{{end}}</select></label>
+        <label class="ui-field"><span class="ui-label-text">Vault path or Infisical folder</span><input class="ui-input ui-mono" name="path" value="{{or $c.Path $c.Folder}}" autocomplete="off" spellcheck="false"></label>
+        <label class="ui-field"><span class="ui-label-text">Property or key</span><input class="ui-input ui-mono" name="key" value="{{$c.Key}}" autocomplete="off" spellcheck="false"></label>
+        <label class="ui-field"><span class="ui-label-text">Version</span><input class="ui-input ui-mono" name="version" value="{{if $c.Version}}{{$c.Version}}{{end}}" inputmode="numeric" placeholder="current"></label>
+      </div>
+    {{end}}
+    </details>
+  </fieldset>
+  <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Save destination</button></div>
+  <div id="dest-{{.ID}}-result" class="ui-form-wide" role="status" aria-live="polite"></div>
+</form>
 {{end}}

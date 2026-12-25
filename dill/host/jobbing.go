@@ -109,6 +109,9 @@ func (h *Host) observeJob(ctx context.Context, ev *evaluated, engine orchestrato
 		return nil, planError(ctx, err, ev.values)
 	}
 	out.plan = Plan{Stack: ev.stack, Action: Job, Changes: changes, Hooks: []Hook{}, Checks: ev.jobChecks(steps), Images: used}
+	// Unreadable records leave every command shown.
+	recorded, _ := h.readSnapshots(engineID, ev.stack)
+	out.plan.Commands, out.plan.CommandsLeftOut = h.planCommands(ev.cfg, recorded.Commands, func(job string) bool { return runs[job] != nil }, false)
 	review := marshal(struct {
 		Request Request
 		Stack   string
