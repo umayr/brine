@@ -5,6 +5,7 @@
 
 import './bar.js';
 import './tip.js';
+import './highlight.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));

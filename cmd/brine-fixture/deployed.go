@@ -3,39 +3,28 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
-// Synthetic stacks for the deployed-revision markers. None of them exists on disk
-// beyond a registration; the revisions and attempts below are served from memory.
+// Synthetic stacks for what was last deployed. None of them exists on disk
+// beyond a registration.
 var deployedStacks = []string{"mailer", "archive", "billing", "search", "rollout"}
-
-type fixtureDeployed struct {
-	revisions int
-	edited    bool // the workspace differs from the newest retained revision
-}
-
-func revisionID(n int) string { return strings.Repeat(fmt.Sprintf("%x", n), 64) }
 
 // deployRow is one deploy record of Brine's own agent for a synthetic stack.
 type deployRow struct {
 	stack, action, outcome, result string
-	rev                            int // the retained revision it deployed; 0 keeps none
 	ago                            time.Duration
 }
 
@@ -46,27 +35,27 @@ const (
 	resultPartial = `{"outcome":"failed","resources":[{"verb":"recreate","state":"failed"}]}`
 )
 
-// deployedRows is the history the deployed-revision markers are read from. The
-// records are real ones in the agent's store; Brine derives each marker from them.
+// deployedRows is the deploy history. The records are real ones in the agent's
+// store; Brine derives what each page says from them.
 var deployedRows = []deployRow{
-	// deployed r3 and nothing newer
-	{"observability", "up", "succeeded", "", 3, 3 * time.Hour},
-	{"observability", "restart", "succeeded", "", 0, 100 * time.Hour},
-	// deployed r2, source is at r4
-	{"homepage", "up", "succeeded", "", 2, 26 * time.Hour},
+	// deployed and nothing newer
+	{"observability", "up", "succeeded", "", 3 * time.Hour},
+	{"observability", "restart", "succeeded", "", 100 * time.Hour},
+	// deployed, and the source changed since
+	{"homepage", "up", "succeeded", "", 26 * time.Hour},
 	// the newest deploy has an unknown outcome, so nothing is claimed
-	{"mailer", "up", "unknown", "", 2, 40 * time.Minute},
-	{"mailer", "up", "succeeded", "", 1, 30 * time.Hour},
-	{"mailer", "stop", "unknown", "", 0, 100 * time.Hour},
-	// a deploy is running now; the older r2 record is history, not current
-	{"rollout", "up", "running", "", 3, 20 * time.Second},
-	{"rollout", "up", "succeeded", "", 2, 6 * time.Hour},
-	// the r2 deploy failed without touching anything, so r1 stays the deployed marker
-	{"billing", "up", "failed", resultUntouched, 2, 20 * time.Minute},
-	{"billing", "up", "succeeded", "", 1, 50 * time.Hour},
-	{"billing", "restart", "failed", resultPartial, 0, 100 * time.Hour},
-	// deployed r2 = newest retained revision, but the files were edited since
-	{"search", "up", "succeeded", "", 2, 5 * time.Hour},
+	{"mailer", "up", "unknown", "", 40 * time.Minute},
+	{"mailer", "up", "succeeded", "", 30 * time.Hour},
+	{"mailer", "stop", "unknown", "", 100 * time.Hour},
+	// a deploy is running now; the older record is history, not current
+	{"rollout", "up", "running", "", 20 * time.Second},
+	{"rollout", "up", "succeeded", "", 6 * time.Hour},
+	// the newest deploy failed without touching anything, so the earlier one stands
+	{"billing", "up", "failed", resultUntouched, 20 * time.Minute},
+	{"billing", "up", "succeeded", "", 50 * time.Hour},
+	{"billing", "restart", "failed", resultPartial, 100 * time.Hour},
+	// deployed, but the files were edited since
+	{"search", "up", "succeeded", "", 5 * time.Hour},
 	// archive was never deployed from Brine
 }
 
@@ -125,9 +114,6 @@ func seedDeployed(st *hostdeploy.Store, dir string, stacks *store.FSStore, varia
 		if r.outcome == "running" {
 			rec.State = hostdeploy.StateSending
 		}
-		if r.rev > 0 {
-			rec.Revision = revisionID(r.rev)
-		}
 		if r.result != "" {
 			rec.Result = json.RawMessage(r.result)
 		}
@@ -140,7 +126,7 @@ func seedDeployed(st *hostdeploy.Store, dir string, stacks *store.FSStore, varia
 			return err
 		}
 		// Save stamps the record with the time it is saved; a deploy that
-		// finished earlier says so, as the marker's time is when it ended.
+		// finished earlier says so, as the time shown is when it ended.
 		if err := stampUpdated(filepath.Join(dir, "host-deploys", r.stack, rec.RequestID+".json"), sent.Add(3*time.Second)); err != nil {
 			return err
 		}
@@ -166,66 +152,6 @@ func stampUpdated(path string, at time.Time) error {
 		return err
 	}
 	return os.WriteFile(path, raw, 0o600)
-}
-
-func newFixtureDeployed() map[string]fixtureDeployed {
-	return map[string]fixtureDeployed{
-		"observability": {3, false},
-		"homepage":      {4, false},
-		"mailer":        {2, false},
-		"archive":       {2, false},
-		"rollout":       {3, false},
-		"billing":       {2, false},
-		"search":        {2, true},
-	}
-}
-
-// fixtureSource implements the source history read side the UI uses.
-type fixtureSource struct{ stacks map[string]fixtureDeployed }
-
-func (s fixtureSource) ReviewSource(_ context.Context, name string) (store.SourceView, error) {
-	d, ok := s.stacks[name]
-	if !ok {
-		return store.SourceView{}, store.ErrSourceUnavailable
-	}
-	v := store.SourceView{Scope: name, Entrypoint: "compose.pkl", Files: map[string][]byte{"compose.pkl": []byte("head\n")}}
-	if d.edited {
-		v.Files = map[string][]byte{"compose.pkl": []byte("edited\n")}
-	}
-	for i := 1; i <= d.revisions; i++ {
-		v.Revisions = append(v.Revisions, revisionID(i))
-	}
-	return v, nil
-}
-func (fixtureSource) CommitSource(context.Context, string, string, store.SourceChange) error {
-	return store.ErrSourceUnavailable
-}
-func (fixtureSource) CommitAutomaticCheckpoint(context.Context, string, string, store.SourceChange) error {
-	return store.ErrSourceUnavailable
-}
-func (fixtureSource) SourceCheckpointDefault() (bool, error)                 { return false, nil }
-func (fixtureSource) SetSourceCheckpointDefault(context.Context, bool) error { return nil }
-func (fixtureSource) PutChain(context.Context, string, []string, []snapshothistory.SourceRevision) ([]string, error) {
-	return nil, store.ErrSourceUnavailable
-}
-func (s fixtureSource) Get(scope, id string) (snapshothistory.SourceRevision, error) {
-	d, ok := s.stacks[scope]
-	if !ok {
-		return snapshothistory.SourceRevision{}, store.ErrSourceUnavailable
-	}
-	for i := 1; i <= d.revisions; i++ {
-		if revisionID(i) == id {
-			parent := ""
-			if i > 1 {
-				parent = revisionID(i - 1)
-			}
-			return snapshothistory.SourceRevision{Parent: parent, Actor: "operator", Entrypoint: "compose.pkl", Created: time.Date(2026, 1, i, 9, 30, 0, 0, time.UTC), Files: map[string][]byte{"compose.pkl": []byte("head\n")}}, nil
-		}
-	}
-	return snapshothistory.SourceRevision{}, store.ErrSourceUnavailable
-}
-func (fixtureSource) Usage(context.Context) (snapshothistory.SourceArchiveUsage, error) {
-	return snapshothistory.SourceArchiveUsage{}, errors.New("synthetic archive usage unavailable")
 }
 
 // restartCounts are synthetic engine restart counters by container name.

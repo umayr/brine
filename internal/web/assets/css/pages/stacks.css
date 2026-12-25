@@ -211,13 +211,13 @@ details.stack-help .ui-raw { margin-top: var(--space-1-5); }
 .ui-filebar { flex-wrap: wrap; }
 .pk-panel { min-height: var(--space-16); white-space: pre; }
 .pk-panel code { font: inherit; color: var(--text-default); }
-.pk-panel .token.comment { color: var(--code-comment); }
-.pk-panel .token.string { color: var(--code-string); }
-.pk-panel .token.keyword, .pk-panel .token.operator { color: var(--code-keyword); }
-.pk-panel .token.number, .pk-panel .token.boolean { color: var(--code-number); }
-.pk-panel .token.class-name { color: var(--code-type); }
-.pk-panel .token.annotation { color: var(--code-annotation); }
-.pk-panel .token.punctuation { color: var(--code-punctuation); }
+.pk-panel .tok-comment { color: var(--code-comment); }
+.pk-panel .tok-string { color: var(--code-string); }
+.pk-panel .tok-keyword, .pk-panel .tok-operator { color: var(--code-keyword); }
+.pk-panel .tok-number, .pk-panel .tok-bool { color: var(--code-number); }
+.pk-panel .tok-typeName { color: var(--code-type); }
+.pk-panel .tok-meta { color: var(--code-annotation); }
+.pk-panel .tok-punctuation { color: var(--code-punctuation); }
 .stack-diagnostic:empty { display: none; }
 .stack-diagnostic pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 

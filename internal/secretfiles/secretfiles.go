@@ -88,10 +88,6 @@ const (
 	ReasonReviewChanged = "bindings changed since the review; review again"
 )
 
-// IdentityError refuses an operation whose stack cannot be identified, since
-// its bindings cannot be looked up.
-func IdentityError() *Error { return &Error{Reason: "stack identity unavailable"} }
-
 // Providers acquires values from operator-configured connections.
 type Providers interface {
 	Acquire(context.Context, secrets.Selector) (secrets.Value, error)

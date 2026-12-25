@@ -370,7 +370,7 @@ func TestTypedSecretValueIsNowhere(t *testing.T) {
 		_, body := operate(t, f.s, verb)
 		seen.WriteString(body)
 	}
-	for _, path := range []string{"/stacks/example", "/web/stacks/example/managed-secrets", "/web/stacks/example/history", "/activity", "/settings/audit", "/settings/audit/export"} {
+	for _, path := range []string{"/stacks/example", "/web/stacks/example/managed-secrets", "/activity", "/settings/audit", "/settings/audit/export"} {
 		w := request(f.s, http.MethodGet, path, "", map[string]string{"Cookie": f.cookie})
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s: %d", path, w.Code)

@@ -3,7 +3,6 @@ package api
 import (
 	"bytes"
 	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -24,9 +23,7 @@ func TestAPIKeepsAndServesBinaryFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := chi.NewRouter()
-	MountObservingSourceSaves(r, nil, st, nil, nil, httpx.Timeouts{}, 0, func(*http.Request) (func(string) store.SourceCheckpointStatus, func()) {
-		return func(string) store.SourceCheckpointStatus { return "" }, func() {}
-	})
+	Mount(r, nil, st, nil, nil, httpx.Timeouts{}, 0)
 	do := func(method, path, ct string, body []byte) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, bytes.NewReader(body))
 		if ct != "" {

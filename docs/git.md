@@ -43,7 +43,7 @@ auto-deploy is off. Then:
 **Switch a workspace stack** to one of the folders on the same page. Brine shows
 the difference first. Only the source changes: nothing is deployed, and the
 workspace's files stay, unused, in `<data-dir>/stacks/<name>/`. There is no
-switching back, and Source history does not show them.
+switching back.
 
 Stacks made with their own address are not affected.
 

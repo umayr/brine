@@ -47,9 +47,6 @@ func (s *FSStore) createFiles(name, entrypoint string, files map[string]string, 
 	if _, ok := files[entrypoint]; !ok {
 		return nil, fmt.Errorf("entrypoint %q is not among the files", entrypoint)
 	}
-	if err := s.sourceInterrupted(name); err != nil {
-		return nil, err
-	}
 	dir := s.stackDir(name)
 	exists := fmt.Errorf("stack %q already exists", name)
 	if _, err := os.Lstat(dir); err == nil {

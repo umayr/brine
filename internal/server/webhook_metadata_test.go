@@ -16,7 +16,7 @@ import (
 
 func metadataEndpoint(t *testing.T, s *Server) webhooks.Endpoint {
 	t.Helper()
-	ep, _, e := s.webhooks.SaveEndpoint(context.Background(), webhooks.Endpoint{Name: "metadata", URL: "https://hooks.example.test/source", Events: []string{"stack.created", "stack.updated", "stack.deleted", "source.revision_created", "source.restored"}, Enabled: true})
+	ep, _, e := s.webhooks.SaveEndpoint(context.Background(), webhooks.Endpoint{Name: "metadata", URL: "https://hooks.example.test/source", Events: []string{"stack.created", "stack.updated", "stack.deleted"}, Enabled: true})
 	if e != nil {
 		t.Fatal(e)
 	}

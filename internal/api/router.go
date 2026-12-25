@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"net/http"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -12,15 +11,6 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-// SourceSaveObserver is started before stack admission. On a successful
-// source save its callback reports whether an automatic checkpoint was missed.
-type SourceSaveObserver func(*http.Request) (func(string) store.SourceCheckpointStatus, func())
-
-// Mount registers all /api/* routes on r.
-func Mount(r chi.Router, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, timeouts httpx.Timeouts, deployTimeout time.Duration) {
-	MountObservingSourceSaves(r, ag, st, rs, gr, timeouts, deployTimeout, nil)
-}
-
 // Startup installs optional recorders before serving requests.
 type Startup struct {
 	sh *stackHandler
@@ -28,9 +18,10 @@ type Startup struct {
 	ih *imageHandler
 }
 
-// MountObservingSourceSaves returns a startup-only installer for local history.
-func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, timeouts httpx.Timeouts, deployTimeout time.Duration, observer SourceSaveObserver) *Startup {
-	sh := &stackHandler{agent: ag, store: st, git: gr, deployTimeout: deployTimeout, observeSourceSave: observer}
+// Mount registers all /api/* routes on r. It returns what is installed before
+// requests are served.
+func Mount(r chi.Router, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, timeouts httpx.Timeouts, deployTimeout time.Duration) *Startup {
+	sh := &stackHandler{agent: ag, store: st, git: gr, deployTimeout: deployTimeout}
 	ch := &containerHandler{agent: ag, store: st, deployTimeout: deployTimeout, stacks: sh}
 	ih := &imageHandler{agent: ag}
 	rh := &recipeHandler{store: rs}

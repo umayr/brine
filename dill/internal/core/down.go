@@ -30,20 +30,6 @@ type DownEvent struct {
 // transactional receipt or proof of the final engine state.
 type DownResult struct{ Events []DownEvent }
 
-// Down removes stack containers using label ownership and pinned identities.
-// It captures all identities before mutation, continues independent cleanup on
-// failure, and returns joined errors with partial attempts in the result. It
-// does not remove volumes or images, load configuration, or deliver secrets.
-// Callers are responsible for endpoint authorization and coordination with
-// other operations. This API has no access to Brine known-secret records or
-// proof and coordination policy. It must not be used to bypass external
-// known-secret downgrade guards, checked or qualified operations, or any
-// authorization requirement. Service integration is not yet authorized.
-// Progress, if non-nil, runs synchronously before removal.
-func Down(ctx context.Context, engine DownEngine, stack string, progress func(string, string)) (DownResult, error) {
-	return DownWithConfig(ctx, engine, stack, nil, progress)
-}
-
 func DownWithConfig(ctx context.Context, engine DownEngine, stack string, cfg *Config, progress func(string, string)) (DownResult, error) {
 	var result DownResult
 	if ctx == nil {
@@ -72,26 +58,4 @@ func DownWithConfig(ctx context.Context, engine DownEngine, stack string, cfg *C
 		result.Events = append(result.Events, DownEvent{Phase: phase, Name: name, Err: err})
 	})
 	return result, err
-}
-
-// DownConnection is an explicitly opened engine connection owned by its caller.
-type DownConnection interface {
-	DownEngine
-	Close() error
-}
-
-// OpenDownEngine opens a Docker or Podman endpoint explicitly selected and
-// authorized by the caller. No process environment is consulted for selection.
-func OpenDownEngine(ctx context.Context, engine, endpoint string) (DownConnection, error) {
-	if endpoint == "" {
-		return nil, fmt.Errorf("down engine endpoint is required")
-	}
-	switch engine {
-	case "docker":
-		return orchestrator.NewDockerEngineAt(endpoint)
-	case "podman":
-		return orchestrator.NewPodmanEngine(ctx, endpoint)
-	default:
-		return nil, fmt.Errorf("unknown engine %q", engine)
-	}
 }

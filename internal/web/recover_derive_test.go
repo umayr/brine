@@ -36,10 +36,11 @@ func containerChange(service, verb string) *agentapi.PlannedChange {
 // when every container it was to replace had been.
 func TestRecoverSettlesTheDeployedRevision(t *testing.T) {
 	at := func(n int) time.Time { return time.Date(2026, 1, 1, n, 0, 0, 0, time.UTC) }
-	good := deployAttempt{Action: "deploy", Revision: "one", State: attemptOK, StartedAt: at(1), FinishedAt: at(1)}
+	good := deployAttempt{Action: "deploy", State: attemptOK, StartedAt: at(1), FinishedAt: at(1), Record: &hostdeploy.Record{RequestID: "one"}}
 	update := func(changes ...*agentapi.PlannedChange) deployAttempt {
-		return deployAttempt{Action: "deploy", Revision: "two", State: attemptUnknown, StartedAt: at(2),
-			Record: recordOf(t, &agentapi.DeployRequest{Rollback: true}, changes...)}
+		record := recordOf(t, &agentapi.DeployRequest{Rollback: true}, changes...)
+		record.RequestID = "two"
+		return deployAttempt{Action: "deploy", State: attemptUnknown, StartedAt: at(2), Record: record}
 	}
 	recoverTo := func(choice agentapi.RecoverChoice, changes ...*agentapi.PlannedChange) deployAttempt {
 		return deployAttempt{Action: "recover", State: attemptOK, StartedAt: at(3), FinishedAt: at(3),
@@ -50,7 +51,7 @@ func TestRecoverSettlesTheDeployedRevision(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		attempts []deployAttempt
-		revision string // "" for unknown
+		last     string // the request that decided it, "" for unknown
 	}{
 		{"previous", []deployAttempt{good, both, recoverTo(previous, containerChange("a", "restore"))}, "one"},
 		{"current, all replaced", []deployAttempt{good, both, recoverTo(current, containerChange("a", "keep"), containerChange("b", "keep"))}, "two"},
@@ -62,11 +63,11 @@ func TestRecoverSettlesTheDeployedRevision(t *testing.T) {
 			attempts := settleRecovers(tc.attempts)
 			slices.SortStableFunc(attempts, func(a, b deployAttempt) int { return b.StartedAt.Compare(a.StartedAt) })
 			got := deriveDeployed(attempts, at(4), time.Hour)
-			if tc.revision == "" && got.State != deployedUnknown {
+			if tc.last == "" && got.State != deployedUnknown {
 				t.Fatalf("got %+v, want unknown", got)
 			}
-			if tc.revision != "" && (got.State != deployedAt || got.Revision != tc.revision) {
-				t.Fatalf("got %+v, want %s", got, tc.revision)
+			if tc.last != "" && (got.State != deployedAt || lastID(got) != tc.last) {
+				t.Fatalf("got %+v, want %s", got, tc.last)
 			}
 		})
 	}

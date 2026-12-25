@@ -6,7 +6,6 @@
 | To finish an update that was cut off | [Recover](#recover) | yes | no | no |
 | To run an earlier successful deploy again | [Go back to this version](#go-back-to-this-version) | yes | no (optional restore) | no |
 | A service's saved data back | [Restore data](snapshots.md#restore) | yes | **yes, later writes are lost** | no |
-| An earlier version of the files | [Source restore](source-history.md) | no | no | yes |
 
 None of these restores a database or volume except **Restore data**, which only
 covers what your snapshot command saved. None pushes to Git, or changes

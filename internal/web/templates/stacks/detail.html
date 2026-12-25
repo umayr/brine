@@ -35,7 +35,6 @@
     {{if .Address.URL}}<a class="stack-address" href="{{.Address.URL}}" target="_blank" rel="noopener noreferrer" data-key="o" data-tip="Open the app (o)">{{.Address.Text}} {{icon "external-link"}}</a>{{end}}
   </div>
   <div id="stack-news" class="stack-news">
-    {{if .CheckpointNotice}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "status")}}<span>{{.CheckpointNotice}}</span>{{template "ui/alert-close"}}{{end}}
     {{range .News}}{{template "ui/stack-alert" (dict "Alert" . "Stack" $name)}}{{end}}
     {{with .Drafts}}{{template "ui/stack-drafts" .}}{{end}}
     {{if .NeededSecrets}}{{template "ui/needed-secrets" .}}{{end}}
@@ -87,7 +86,6 @@
     {{if .HostCanRunJob}}<button type="button" id="host-job-button" class="ui-button ui-button-ghost" data-stack-action data-palette-action="Run job"
       {{- if $off}} aria-disabled="true" data-off data-idle="Run job is off: {{$off}}" data-tip="Run job is off: {{$off}}" aria-describedby="actions-off-reason"
       {{- else}} aria-expanded="false" aria-controls="host-job-form" data-tip="Run one of this stack's jobs on {{$where}}, reviewed before anything is sent"{{if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}{{end}}>{{icon "terminal"}}<span>Run job</span><span class="ui-action-does" aria-hidden="true">Run one of this stack&#39;s jobs, reviewed first</span></button>{{end}}
-    {{if and .CanOwn .SourceHistory}}<button type="button" class="ui-button ui-button-ghost" data-stack-action data-open-history data-tip="Review and restore a retained source revision. Source only; nothing is deployed.">{{icon "history"}}<span>Restore</span><span class="ui-action-does" aria-hidden="true">Bring back an earlier source revision. Nothing is deployed.</span></button>{{end}}
     <span class="ui-grow"></span>
     {{if .HostCanDown}}<button data-bar-danger type="button" id="host-down-button" class="ui-button ui-button-outline" data-stack-action data-host-plan-button data-palette-action="Down"
       {{- if $off}} aria-disabled="true" data-off data-idle="Down is off: {{$off}}" data-tip="Down is off: {{$off}}" aria-describedby="actions-off-reason"
@@ -209,8 +207,7 @@
         <div><dt>Entrypoint</dt><dd>{{.Stack.EffectiveEntrypoint}}</dd></div>
         {{if .NewerRecipe}}<div id="stack-recipe"><dt>Catalog</dt><dd>The catalog has a newer recipe for this app <a class="ui-button ui-button-outline ui-button-xs" href="/stacks/{{$name}}/recipe">Review</a></dd></div>{{end}}
         <div id="stack-deploy-facts"><dt>Last deploy</dt><dd>
-          {{with .Deployed}}{{if .Show}}<span class="ui-deployed ui-deployed-{{.State}}" id="stack-deployed" data-deployed="{{.State}}">{{if eq .State "unknown"}}{{template "ui/state" (dict "Tone" "unknown" "Label" .Label)}}{{else if eq .State "progress"}}{{template "ui/state" (dict "Tone" "run" "Label" .Label)}}{{else}}{{.Label}}{{end}}{{if and .Number (not .At.IsZero)}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}</span>{{with .Qualifier}} {{template "ui/state" (dict "Tone" "err" "Label" .)}}{{end}}{{with .Note}} <span class="stack-help" id="stack-deployed-note">{{.}}</span>{{end}}{{end}}{{end}}
-          {{with .LastDeploy}}<span data-last-deploy><span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{with .Who}} by <bdi>{{.}}</bdi>{{end}}</span>{{else}}{{if not $.Deployed.Show}}{{if $.Sent}}not known{{else}}none recorded{{end}}{{end}}{{end}}</dd></div>
+          {{with .LastDeploy}}<span data-last-deploy><span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{with .Who}} by <bdi>{{.}}</bdi>{{end}}</span>{{else}}{{if $.Sent}}not known{{else}}none recorded{{end}}{{end}}</dd></div>
         {{if .Drift}}<div><dt>Running</dt><dd>{{template "ui/stack-drift" (dict "Stack" $name "Pending" true "Source" "")}}</dd></div>{{end}}
         {{if or .Updates .UpdateRule.Rule}}<div><dt>Updates</dt><dd>{{with .Updates}}{{template "stack-updates" .}}{{template "stack-versions" .}}{{end}}{{template "stack-update-rule-line" .UpdateRule}}</dd></div>{{end}}
         {{with .Reliability}}<div><dt>Reliability</dt><dd>{{template "stack-reliability-line" .}}
@@ -427,16 +424,11 @@
     {{if and (or .Stack.Host .LocalDeploy) (not .Owner)}}
     <p class="ui-action-note" id="stack-history-owner">{{icon "info"}}<span>Deploy history and snapshots are read only for the signed-in owner, so they are not shown here.</span></p>
     {{else if or .Stack.Host .LocalDeploy}}
-    <div id="stack-host-history" hx-get="/web/stacks/{{$name}}/host/history" hx-trigger="load, load-history from:#stack-history-content" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'>
+    <div id="stack-host-history" hx-get="/web/stacks/{{$name}}/host/history" hx-trigger="load, load-history from:#panel-History" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'>
       <div class="stack-loading" role="status">Loading host deploys…</div>
     </div>
-    <div id="stack-snapshots" hx-get="/web/stacks/{{$name}}/host/snapshots" hx-trigger="load, load-history from:#stack-history-content" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'></div>
+    <div id="stack-snapshots" hx-get="/web/stacks/{{$name}}/host/snapshots" hx-trigger="load, load-history from:#panel-History" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'></div>
     {{end}}
-    {{if .CanOwn}}
-    <div id="stack-history-content" hx-get="/web/stacks/{{$name}}/history" hx-trigger="load-history" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":15000}'>
-      <div class="stack-loading" role="status"><span class="ui-spinner" aria-hidden="true"></span>Loading history…</div>
-    </div>
-    {{else}}<div id="stack-history-content"></div>{{end}}
   </section>
 
   <section id="panel-Backups" role="tabpanel" aria-labelledby="tab-Backups" tabindex="0" class="stack-section" hidden>
@@ -817,35 +809,6 @@ function setActionStatus(status, text, kind) {
 </script>
 <span id="stack-busy-reason" class="sr-only">Another stack action is running. Wait for it to finish.</span>
 
-<script>window.Prism = { manual: true };</script>
-<script src="/static/vendor/prism.js"></script>
-<script>
-Prism.languages.pkl = {
-  comment: [
-    { pattern: /\/\*[\s\S]*?\*\//, greedy: true },
-    { pattern: /\/\/.*/, greedy: true }
-  ],
-  string: [
-    { pattern: /"""[\s\S]*?"""/, greedy: true },
-    { pattern: /"(?:[^"\\]|\\.)*"/, greedy: true }
-  ],
-  annotation: { pattern: /@[a-zA-Z]\w*/ },
-  keyword: /\b(?:amends|module|class|extends|import|let|function|external|local|abstract|hidden|fixed|const|typealias|new|as|is|if|else|for|in|when|this|null|true|false|unknown|nothing|open|override)\b/,
-  'class-name': /\b[A-Z][a-zA-Z0-9_]*\b/,
-  boolean: /\b(?:true|false)\b/,
-  number: /\b0x[\da-fA-F]+\b|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b/,
-  punctuation: /[{}[\](),.:<>?!|&]/,
-  operator: /=|->|\.\.\./
-};
-// One span per line so the code block can number lines and mark a diagnostic line.
-function highlightSource() {
-  document.querySelectorAll('pre.pk-panel > code').forEach(code => {
-    const lines = code.textContent.replace(/\n$/, '').split('\n');
-    code.innerHTML = lines.map(line => '<span class="ui-code-line">' + (Prism.highlight(line, Prism.languages.pkl, 'pkl') || ' ') + '</span>').join('');
-  });
-}
-highlightSource();
-</script>
 <script>
 // CPU and memory are read only while the Overview is on screen. With Live
 // Updates off they are read once, and again on Refresh.

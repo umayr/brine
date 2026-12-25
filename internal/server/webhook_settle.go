@@ -30,7 +30,7 @@ func (d *webhookDispatcher) DueUpdates(ctx context.Context, t webhooks.Trigger) 
 // rec is. It may run twice.
 func (d *webhookDispatcher) settleRule(ctx context.Context, t webhooks.Trigger, r webhooks.IncomingRequest, rec *hostdeploy.Record) {
 	if t.Action == webhooks.ActionAutoUpdate && r.Change != nil {
-		d.s.web.SettleRuleUpdate(ctx, triggerActor(t), rec, *r.Change)
+		d.s.web.SettleRuleUpdate(ctx, rec, *r.Change)
 	}
 }
 

@@ -1197,12 +1197,7 @@ func (h *Handler) hostSource(ctx context.Context, stack *store.Stack) (hostdeplo
 // the plan is, so they are there once the plan is.
 func (h *Handler) hostSourceNoted(ctx context.Context, stack *store.Stack, notes *[]string) (hostdeploy.Source, error) {
 	if stack.Git == nil {
-		// The retained revision whose files are the workspace, as the runner's
-		// ledger records it. The plan holds no stack admission, so it is asked
-		// before the files are listed and again once the archive is read, and
-		// dropped if they differ.
-		rev := h.RetainedRevisionOf(ctx, stack)
-		return hostdeploy.Source{Kind: "workspace", Revision: rev, Archive: h.workspaceArchive(stack, notes, nil), Verify: func() bool { return h.RetainedRevisionOf(ctx, stack) == rev }}, nil
+		return hostdeploy.Source{Kind: "workspace", Archive: h.workspaceArchive(stack, notes, nil)}, nil
 	}
 	repo, err := h.store.RepoDir(stack.Name)
 	if err != nil {

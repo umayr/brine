@@ -51,14 +51,6 @@ func TestStatusEmptyAndListFailure(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
-func TestOpenStatusEngineRequiresExplicitEndpoint(t *testing.T) {
-	if _, err := core.OpenStatusEngine(context.Background(), "docker", ""); err == nil {
-		t.Fatal("accepted implicit endpoint")
-	}
-	if _, err := core.OpenStatusEngine(context.Background(), "unknown", "/tmp/socket"); err == nil {
-		t.Fatal("accepted unknown engine")
-	}
-}
 
 // callbackSource permits cancellation at precise engine boundaries.
 type callbackSource struct {

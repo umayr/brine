@@ -196,12 +196,6 @@ func TestRefusesUnsafeState(t *testing.T) {
 			must(t, os.WriteFile(filepath.Join(src.Dirs[0].Path, "other.db"), []byte("db"), 0600))
 			return filepath.Join(root, "backups")
 		},
-		"key inside captured state": func(src *Source, root string) string {
-			key := filepath.Join(src.Dirs[0].Path, "archive.key")
-			must(t, os.WriteFile(key, []byte("key"), 0600))
-			src.Keys = []Key{{Name: "source history key", Path: key}}
-			return filepath.Join(root, "backups")
-		},
 		"destination inside state": func(src *Source, root string) string {
 			return filepath.Join(src.Dirs[0].Path, "backups")
 		},

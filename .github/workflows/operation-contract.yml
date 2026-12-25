@@ -22,7 +22,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - name: Verify local endpoint routing, cleanup and secret-history downgrade gates
-        run: >-
-          go test ./cmd/brine -count=1
-          -run '^(TestTwoEndpointRoutes|TestCleanupRoutesWithUnavailableOrMismatchedRecipe|TestLegacySecretGateBlocksMutationButNotCleanup|TestSecretRecordDeniesDowngradeAfterConfigurationRemoval|TestUnknownContainerHistoryDeniesLegacyExecution)$'
+      - name: Verify that each stack goes to its own engine
+        # main requires this check by its name.
+        run: go test ./cmd/brine -count=1 -run '^TestTwoEndpointRoutes$'

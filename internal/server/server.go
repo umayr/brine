@@ -32,7 +32,6 @@ import (
 	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/secretfiles"
-	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/updates"
 	"github.com/umayr/brine/internal/web"
@@ -136,7 +135,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 
 	// Web / HTMX routes and shared source-save policy for the API.
 	h := web.New(ag, st, rs, gr, cfg.Engine, cfg.Dev, authn, cfg.DeployTimeout)
-	mount := api.MountObservingSourceSaves(r, ag, st, rs, gr, timeouts, cfg.DeployTimeout, h.BeginSourceSave)
+	mount := api.Mount(r, ag, st, rs, gr, timeouts, cfg.DeployTimeout)
 	mount.UseEngine(cfg.Engine)
 	// Paired hosts give their own permission, so this is set up without --console.
 	if !cfg.Dev {
@@ -227,16 +226,6 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		return err
 	}
 	s.logUnreadableState()
-	if s.cfg.SourceHistoryDir != "" {
-		archive, err := snapshothistory.OpenSourceArchive(s.cfg.SourceHistoryDir, s.cfg.SourceHistoryKey, s.cfg.DataDir, s.cfg.SourceHistoryLimits)
-		if err != nil {
-			return fmt.Errorf("open source history: %w", err)
-		}
-		defer archive.Close()
-		if err = s.web.EnableSourceHistory(archive); err != nil {
-			return err
-		}
-	}
 	// Recording stops with the server: every stream ends before the file closes.
 	stopHistory := s.startMetricsHistory()
 	defer stopHistory()

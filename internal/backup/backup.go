@@ -37,16 +37,10 @@ type Dir struct {
 
 // Key is a reference to externally provisioned secret material. Its bytes are
 // never read or copied by a snapshot.
-type Key struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
-}
-
 // Source describes what to capture.
 type Source struct {
 	Version string
 	Dirs    []Dir
-	Keys    []Key
 	// Databases maps a SQLite file below one of Dirs to its owner's online copy.
 	Databases map[string]func(ctx context.Context, destination string) error
 	// Lock holds Brine's own writer locks for the duration of the capture.
@@ -85,7 +79,6 @@ type Manifest struct {
 	Created   time.Time `json:"created"`
 	Version   string    `json:"brine_version"`
 	Sources   []Dir     `json:"sources"`
-	Keys      []Key     `json:"keys,omitempty"`
 	Entries   []Entry   `json:"entries"`
 	Inventory Inventory `json:"inventory"`
 }
@@ -129,12 +122,6 @@ func openDestination(path string, src Source) (string, *os.File, error) {
 		dir, err := resolve(item.Path)
 		if err != nil || within(resolved, dir) || within(dir, resolved) {
 			return "", nil, fmt.Errorf("backup directory overlaps the %s directory", item.Role)
-		}
-	}
-	for _, key := range src.Keys {
-		file, err := resolve(key.Path)
-		if err != nil || within(file, resolved) {
-			return "", nil, fmt.Errorf("the %s is inside the backup directory", key.Name)
 		}
 	}
 	if err := os.MkdirAll(resolved, 0700); err != nil {
@@ -212,14 +199,6 @@ func scan(ctx context.Context, src Source, destination string) ([]Entry, error) 
 			databases[resolved+suffix] = true
 		}
 	}
-	keys := map[string]string{}
-	for _, key := range src.Keys {
-		resolved, err := resolve(key.Path)
-		if err != nil {
-			return nil, fmt.Errorf("the %s is unavailable", key.Name)
-		}
-		keys[resolved] = key.Name
-	}
 	var entries []Entry
 	for i, item := range src.Dirs {
 		err := filepath.WalkDir(roots[i], func(path string, d fs.DirEntry, walkErr error) error {
@@ -254,9 +233,6 @@ func scan(ctx context.Context, src Source, destination string) ([]Entry, error) 
 					return fs.SkipDir
 				}
 				return nil
-			}
-			if keyName, ok := keys[path]; ok {
-				return fmt.Errorf("the %s is inside captured state (%s); keep keys outside it", keyName, name)
 			}
 			// Never open a live database here: closing it would drop SQLite's locks.
 			if databases[path] {
@@ -432,7 +408,7 @@ func take(ctx context.Context, destination string, src Source) (string, error) {
 		unlock = sync.OnceFunc(held)
 		defer unlock()
 	}
-	manifest := Manifest{Format: 1, Created: time.Now().UTC(), Version: src.Version, Sources: src.Dirs, Keys: src.Keys}
+	manifest := Manifest{Format: 1, Created: time.Now().UTC(), Version: src.Version, Sources: src.Dirs}
 	for attempt := 1; ; attempt++ {
 		if err := remove(staging); err != nil {
 			return "", errors.New("cannot write the snapshot")
