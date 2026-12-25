@@ -128,7 +128,7 @@ async function main() {
   const history = page.locator('#stack-host-history');
   await expect(history).toContainText('This request has no final answer', { timeout: 30000 });
   const blocking = history.locator('[data-host-record]').first();
-  await expect(blocking).toContainText('Unknown');
+  await expect(blocking).toContainText('Deploy outcome unknown');
   if (requestId) await expect(blocking).toContainText(requestId.slice(0, 8));
   await expect(history.getByRole('button', { name: 'I inspected the host' })).toBeVisible();
 
