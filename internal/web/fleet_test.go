@@ -231,10 +231,15 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 	ours.Stack = "shop"
 	eng := hosttest.NewEngine("e", running("ok"), unhealthy("sick"), ours)
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	if _, err := rig.handler.store.Create("shop", "x = 1\n"); err != nil {
+	stacks, err := store.NewFSStore(t.TempDir())
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := rig.handler.store.SetHost("shop", id); err != nil {
+	rig.handler.store = stacks
+	if _, err := stacks.Create("shop", "x = 1\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := stacks.SetHost("shop", id); err != nil {
 		t.Fatal(err)
 	}
 
