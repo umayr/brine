@@ -83,6 +83,9 @@ func (e *moveEngine) NetworkState(context.Context, string) (*orchestrator.Stored
 }
 func (e *moveEngine) DeleteNetwork(context.Context, string) error { return nil }
 func (e *moveEngine) DeleteVolume(_ context.Context, name string) (string, error) {
+	if len(e.helpers) > 0 {
+		return "volume is in use", nil
+	}
 	delete(e.volumes, name)
 	delete(e.data, name)
 	return "", nil
@@ -260,6 +263,20 @@ func send(t *testing.T, old, target *moveHost, item MoveItem, change func([]byte
 	}
 	_, err = target.WriteMoveData(t.Context(), refTo(item), bytes.NewReader(sent), func() MoveDataEnd { return end })
 	return err
+}
+
+func TestCopyAgainRemovesTheHelperThatWasLeft(t *testing.T) {
+	old, target, item := movePair(t)
+	if send(t, old, target, item, func(archive []byte) []byte { return archive[:len(archive)/2] }) == nil {
+		t.Fatal("half an archive was taken")
+	}
+	if err := send(t, old, target, item, nil); err != nil {
+		t.Fatal(reasonText(err))
+	}
+	target.engine.helpers = map[string]string{helperName("app"): "app"}
+	if err := send(t, old, target, item, nil); err != nil {
+		t.Fatal(reasonText(err))
+	}
 }
 
 func TestMoveCopiesAndFinishes(t *testing.T) {

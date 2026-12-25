@@ -270,6 +270,10 @@ func (h *Host) WriteMoveData(ctx context.Context, ref MoveRef, r io.Reader, end 
 	if item.State == MoveVerified {
 		return MoveState{}, moveError(ReasonMoveState, "%s %s is already copied and verified", item.Item.Kind, item.Item.Name)
 	}
+	// The helper of an earlier copy may still hold the volume.
+	if err := c.engine.RemoveHelper(ctx, helperName(c.stack)); err != nil {
+		return MoveState{}, planError(ctx, err, nil)
+	}
 	if err := c.discard(ctx, i); err != nil {
 		return MoveState{}, err
 	}
