@@ -93,8 +93,7 @@ type Record struct {
 	EngineID  string    `json:"engine_id"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
-	// SentAt is when Brine started sending the request, after its review.
-	// Records made before it was kept have none.
+	// SentAt is when Brine started sending the request; nil before that.
 	SentAt *time.Time `json:"sent_at,omitempty"`
 	Actor  string     `json:"actor,omitempty"`
 	// PlannedBy is who made the plan and ApprovedBy who sent it where a second
@@ -154,7 +153,7 @@ type Record struct {
 	// names of those that changed since can be said.
 	VariableDigests map[string]string `json:"variable_digests,omitempty"`
 	// Versions are the versions the plan's images say they are, by the first 12
-	// characters of their ID. Records made before it was kept have none.
+	// characters of their ID, for those that say one.
 	Versions map[string]string `json:"versions,omitempty"`
 	// Plan is Dill's DeployPlan as protojson, kept to show and to send back.
 	Plan json.RawMessage `json:"plan"`
@@ -375,15 +374,8 @@ func (s *Store) digestKey() ([]byte, error) {
 		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
 	}
 	// A request that was reviewed with an earlier key cannot be checked without
-	// it, so a missing key beside records means they are unreadable. The one
-	// shape that is safe is what a stop by labels used to leave: records that
-	// were never checked with a key, because none carries a digest. Any record
-	// that cannot be read, or that has a digest, keeps the store unreadable.
-	if entries, err := os.ReadDir(s.dir); err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
-			return nil, ErrUnreadable
-		}
-	} else if len(entries) > 0 && !s.recordsNeedNoKey(entries) {
+	// it, so a missing key beside records means they are unreadable.
+	if stacks, err := s.Stacks(); err != nil || len(stacks) > 0 {
 		return nil, ErrUnreadable
 	}
 	key := make([]byte, 32)
@@ -443,14 +435,12 @@ func (s *Store) Save(r *Record) error {
 	if err != nil {
 		return err
 	}
-	// The key that later requests are checked with comes first, so that a record
-	// without a recipe, such as a stop by labels, is never the only thing in a
-	// store that then has no key. It is created while the store is empty, and
-	// also for a store whose records all lack a digest, which a stop by labels
-	// used to leave without a key (the repair in digestKey). Any other store with
-	// records and no key is reported when a request needs it, not by saving the
-	// record that finishes an operation.
-	_, _ = s.digestKey()
+	// The key comes before the first record, also one that needs none, such as a
+	// stop by labels: it is not made beside records. A key that is lost or damaged
+	// is reported when a request needs it, not by the record that finishes one.
+	if _, err := s.digestKey(); err != nil && !errors.Is(err, ErrUnreadable) {
+		return err
+	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
@@ -739,38 +729,4 @@ func (s *Store) Summary() (map[string][2]int, error) {
 		out[e.Name()] = n
 	}
 	return out, nil
-}
-
-// recordsNeedNoKey reports whether every saved record can be read and none
-// carries a variables digest, so that none was reviewed with a key.
-func (s *Store) recordsNeedNoKey(entries []os.DirEntry) bool {
-	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".") {
-			continue // temporary files of an interrupted Save
-		}
-		if !e.IsDir() {
-			return false
-		}
-		files, err := os.ReadDir(filepath.Join(s.dir, e.Name()))
-		if err != nil {
-			return false
-		}
-		for _, f := range files {
-			if strings.HasPrefix(f.Name(), ".") {
-				continue
-			}
-			data, err := os.ReadFile(filepath.Join(s.dir, e.Name(), f.Name()))
-			if err != nil || filepath.Ext(f.Name()) != ".json" {
-				return false
-			}
-			var r struct {
-				Version         int    `json:"version"`
-				VariablesDigest string `json:"variables_digest"`
-			}
-			if json.Unmarshal(data, &r) != nil || r.Version != 1 || r.VariablesDigest != "" {
-				return false
-			}
-		}
-	}
-	return true
 }
