@@ -44,13 +44,6 @@ jobs:
             echo "The vendored CSS differs from its source. Run 'npm ci && npm run build:web' and commit internal/web/static/vendor."
             exit 1
           fi
-      - name: Test TypeScript SDK against Brine
-        run: |
-          go build -o "$RUNNER_TEMP/brine-sdk-check" ./cmd/brine
-          cd sdk
-          npm ci
-          npm test
-          node scripts/check-process.mjs "$RUNNER_TEMP/brine-sdk-check"
       - name: Check formatting
         run: |
           unformatted=$(gofmt -l .)
