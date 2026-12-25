@@ -25,8 +25,8 @@ Brine starts what waited, in the recipe's order. Between stacks it follows
   recreates its containers. An ordinary deploy that recreates them does it too.
 - **Alert:** when an app still waits after the time you set, or its storage is back
   but it did not start (it is tried 5 times).
-- **Storage that disappears while an app runs** gives an alert. Nothing is
-  stopped.
+- **Storage that disappears while an app runs** gives an alert, within about 15
+  minutes. Nothing is stopped.
 - Brine must run when the storage comes back, and on a paired host its agent. If
   not, the app stays down until Brine is back, or until you run `dill start`.
 - Not held back: a stack with a `privileged` service or a `networkOwner`, and
@@ -57,8 +57,9 @@ Each start and restart is an ordinary request. It is in the stack's History as
 
 Brine uses the samples it already takes for [alerts](alerts.md#an-app-broke). Only
 stacks that are held for storage cost more: a look makes and removes one small
-container for each storage, 0.2 to 0.4 seconds. An app that runs is looked at
-every 5 minutes, one that waits every 30 seconds (about a minute on a paired host),
-with longer pauses when the engine does not answer. A host has one look at a time,
-and at most 4 starts and restarts run at once. So 20 such stacks are 4 looks a
-minute; stacks without a marker cost nothing, however many containers they have.
+container for each storage, 0.2 to 0.4 seconds. An app that runs well is looked at
+every 15 minutes, one that is unhealthy or lost its storage every 5 minutes, and one
+that waits every 30 seconds (about a minute on a paired host), with longer pauses
+when the engine does not answer. A host has one look at a time, and at most 4 starts
+and restarts run at once. So 20 such stacks that run well are 80 looks an hour;
+stacks without a marker cost nothing, however many containers they have.

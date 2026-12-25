@@ -13,6 +13,11 @@ func TestOperationPublishesEachEventOnce(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			s := testService(t, 10)
 			ctx := context.Background()
+			ep, _ := testEndpoint(t, s)
+			ep.Events = []string{"operation.accepted", "operation.started", "operation.completed"}
+			if _, _, err := s.SaveEndpoint(ctx, ep); err != nil {
+				t.Fatal(err)
+			}
 			event := testEvent("op_" + action)
 			event.Action = action
 			op, err := s.BeginSentOperation(ctx, event)

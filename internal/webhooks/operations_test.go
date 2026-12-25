@@ -74,7 +74,7 @@ func TestOutcomePersistsWhenDeliveryQueueFull(t *testing.T) {
 	}
 	for i := 0; i < 3; i++ {
 		s.db.Exec("UPDATE deliveries SET status='delivered'")
-		if e = s.reconcileOperations(ctx); e != nil {
+		if e = s.deliverWaiting(ctx); e != nil {
 			t.Fatal(e)
 		}
 	}

@@ -46,6 +46,8 @@ type Event struct {
 	// Services are the broken services of stack.broken, or those that run again
 	// in stack.recovered.
 	Services []string `json:"services,omitempty"`
+	// Version is the same for two deploys of the same files and images.
+	Version string `json:"version,omitempty"`
 }
 
 // EventSnapshot is one save, restore, expiry or removal: operation is save,
@@ -104,6 +106,7 @@ type Config struct {
 	AllowPrivateCIDRs []string // Explicit operator egress allowlist, not browser-controlled.
 	MaxPending        int
 	Retention         time.Duration
+	RunTimeout        time.Duration    // how long a request's action may take; 0 is 30 minutes
 	Now               func() time.Time // for tests; nil is the clock
 }
 

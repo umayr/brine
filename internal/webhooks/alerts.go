@@ -104,7 +104,10 @@ type AlertDestination struct {
 	Name string `json:"name"`
 	Kind string `json:"kind"`
 	// Address is shown for ntfy and webhook. The others' addresses are keys.
-	Address string   `json:"address,omitempty"`
+	Address string `json:"address,omitempty"`
+	// Private says the owner allowed this address on this machine or a private
+	// network, also over plain HTTP. Nothing is then sent anywhere else.
+	Private bool     `json:"private,omitempty"`
 	Kinds   []string `json:"kinds"`
 	// Stacks, by identity, and Groups limit what is told to what is of one of
 	// them. With neither, everything chosen is told.
@@ -133,6 +136,7 @@ func AlertLabel(kind string) string { return alertLabels[kind] }
 // editing, an empty Address or Key keeps what is saved.
 type AlertInput struct {
 	ID, Name, Kind, Address, Key, Origin string
+	Private                              bool // ntfy and webhook only
 	Kinds                                []string
 	Stacks, Groups                       []string
 }
@@ -197,7 +201,11 @@ func (in AlertInput) apply(old AlertDestination, secret alertSecret) (AlertDesti
 		if key != "" && (d.Kind == AlertNtfy || d.Kind == AlertWebhook) {
 			secret.Key = key
 		}
-		if ValidateDestination(secret.URL) != nil {
+		d.Private = in.Private && (d.Kind == AlertNtfy || d.Kind == AlertWebhook)
+		if validateDestination(secret.URL, d.Private) != nil {
+			if d.Private {
+				return d, secret, AlertInvalid("Enter an http or https address on this machine or a private network, without a user name, query or fragment.")
+			}
 			return d, secret, AlertInvalid("Enter an https address without a user name, query or fragment.")
 		}
 	}
@@ -553,7 +561,8 @@ func alertChanges(e Event) []alertChange {
 				c.kinds = append(c.kinds, "rollback")
 			}
 			c.kinds = append(c.kinds, "deploy_failed")
-			c.state, item.State = state, state
+			// Another version that fails is news.
+			c.state, item.State = state+"|"+e.Version, state
 		case ActionBackup:
 			c.subject = "backup|" + where
 			if succeeded {

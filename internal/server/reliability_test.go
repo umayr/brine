@@ -38,14 +38,7 @@ func TestAnAppIsStartedOnceItsStorageIsBack(t *testing.T) {
 		t.Helper()
 		host.storage = &agentapi.CheckStorageResponse{Waiting: []string{"web"}, Storage: []*agentapi.HeldStorage{{Services: []string{"web"}, State: storage}}}
 		if err := s.observeRuntime(ctx, runtimeSample{target: webhooks.Resource{ID: hostTargetID("h1"), Name: "edge", Kind: "host"}, listed: list,
-			inspect: func(id string) (*engine.ContainerInfo, error) {
-				for _, c := range list {
-					if c.ID == id {
-						return &c, nil
-					}
-				}
-				return nil, webhooks.ErrInvalid
-			}, deploys: func(*store.Stack) bool { return true }}); err != nil {
+			inspected: map[string]*engine.ContainerInfo{"web": &list[0], "db": &list[1]}, deploys: func(*store.Stack) bool { return true }}); err != nil {
 			t.Fatal(err)
 		}
 		s.keeper.workers.Wait()

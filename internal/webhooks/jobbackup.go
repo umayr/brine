@@ -40,16 +40,16 @@ func (s *Service) BackupTrigger(ctx context.Context, stackID string) (*Trigger, 
 
 // stackTrigger is a stack's one trigger of an action, or nil.
 func (s *Service) stackTrigger(ctx context.Context, stackID, action string) (*Trigger, error) {
-	all, e := s.Triggers(ctx)
-	if e != nil {
-		return nil, e
+	var config []byte
+	var t Trigger
+	e := s.db.QueryRowContext(ctx, "SELECT config FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action')=? AND json_extract(CAST(config AS TEXT),'$.stack_id')=?", action, stackID).Scan(&config)
+	if errors.Is(e, sql.ErrNoRows) {
+		return nil, nil
 	}
-	for i := range all {
-		if all[i].Action == action && all[i].StackID == stackID {
-			return &all[i], nil
-		}
+	if e != nil || json.Unmarshal(config, &t) != nil {
+		return nil, errStorage
 	}
-	return nil, nil
+	return &t, nil
 }
 
 // LastBackup is the newest recorded run of a backup schedule, run or not, or

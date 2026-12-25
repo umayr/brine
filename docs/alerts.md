@@ -15,8 +15,18 @@ need `--webhooks-enabled`; changing destinations needs a browser session, and
 A webhook gets `{title, message, link, alerts: [{kind, stack, host, message, link}]}`.
 **Send a test** sends one message at once and says why it failed.
 
-Addresses follow the [webhook rules](webhooks.md#outgoing-events): HTTPS only,
-and a private address (ntfy at home) needs `--webhooks-allow-private-cidr`.
+Addresses follow the [webhook rules](webhooks.md#outgoing-events): HTTPS only, and
+public. For an ntfy or webhook receiver at home, tick **It is on this machine or a
+private network**. That one destination may then have a private or loopback
+address, also with `http://`; messages and the token are then not encrypted on
+the way. It is sent to such addresses only, redirects are not followed, and
+cloud metadata addresses stay refused. The [audit log](audit-log.md) records it as
+`private-network`. In a container, "this machine" is the container itself: use the
+host's address. Webhook endpoints have no such choice.
+
+[Gotify](https://gotify.net) takes the plain webhook: address
+`http://HOST:PORT/message`, and an application token as the access token. Give that
+application a default priority in Gotify: with 0, a phone shows nothing.
 
 ## What is told
 
@@ -37,7 +47,8 @@ already had keeps its choices: tick the new kinds to get them.
 A message has names and fixed words, never output, variables or secrets, and
 links to the page at the address you used when you saved the destination.
 
-- One failure is told once until it changes or something succeeds.
+- One failure is told once until it changes or something succeeds. A deploy of
+  other files or images that fails is another one.
 - A waiting automatic deploy is told once for each stack and reason, until a
   deploy succeeds. A reason that passes by itself (stack or host busy, host
   away or not ready, a failed pull) is told only when it is still there ten
@@ -80,7 +91,9 @@ be read says neither broken nor fine, and the two minutes start again, as they d
 when Brine starts.
 
 It reads the samples Brine already takes: every 5 seconds on its own machine,
-about once a minute on paired hosts. It asks an engine nothing more.
+about once a minute on paired hosts. It asks an engine nothing more. A host with
+more than 1024 containers is not observed at all: no app there is told of as
+broken or restarted, and **Needs attention** says so.
 
 ## Keys
 

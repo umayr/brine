@@ -61,7 +61,7 @@ func (s *Server) prepareWebhooks(ctx context.Context) error {
 		return fmt.Errorf("%s: %w. %s", filepath.Join(dir, webhooks.KeyFile), e, config.StateAdvice)
 	}
 	defer clear(key)
-	svc, e := webhooks.OpenExisting(webhooks.Config{Directory: dir, EncryptionKey: key, AllowPrivateCIDRs: s.cfg.WebhooksAllowPrivateCIDRs, MaxPending: s.cfg.WebhooksMaxPending, Retention: s.cfg.WebhooksRetention})
+	svc, e := webhooks.OpenExisting(webhooks.Config{Directory: dir, EncryptionKey: key, AllowPrivateCIDRs: s.cfg.WebhooksAllowPrivateCIDRs, MaxPending: s.cfg.WebhooksMaxPending, Retention: s.cfg.WebhooksRetention, RunTimeout: s.cfg.DeployTimeout})
 	if e != nil {
 		return fmt.Errorf("%s cannot be used: it is damaged, others may change it, or a newer Brine wrote it. %s", filepath.Join(dir, "webhooks.db"), config.StateAdvice)
 	}

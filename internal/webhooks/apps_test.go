@@ -45,7 +45,7 @@ func (r *appRig) sent() string {
 	*r.now = at.Add(alertWindow + time.Second)
 	defer func() { *r.now = at }()
 	before := len(r.f.got)
-	if _, err := r.s.sendAlerts(context.Background()); err != nil {
+	if _, err := r.s.sendDue(context.Background()); err != nil {
 		r.t.Fatal(err)
 	}
 	var out []string

@@ -4,12 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"time"
 )
 
 // busyRequests counts what holds a stack on a target.
 const busyRequests = `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?`
+
+// requestsSince counts what a trigger was asked for since a time.
+const requestsSince = `SELECT COUNT(*) FROM incoming_requests WHERE trigger_id=? AND created>=?`
 
 // LateLimit is how long after its time a schedule may still be queued, and how
 // long any queued request waits for its stack before it is recorded as not run.
@@ -25,7 +27,7 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 		return errStorage
 	}
 	defer tx.Rollback()
-	rows, e := tx.QueryContext(ctx, `SELECT config FROM triggers WHERE json_type(CAST(config AS TEXT),'$.schedule')='object' ORDER BY id LIMIT 100`)
+	rows, e := tx.QueryContext(ctx, `SELECT config FROM triggers WHERE json_type(CAST(config AS TEXT),'$.schedule')='object' ORDER BY id`)
 	if e != nil {
 		return errStorage
 	}
@@ -54,7 +56,7 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 			}
 			continue
 		}
-		slot, skipped, e := t.Schedule.Latest(now)
+		slot, e := t.Schedule.Latest(now)
 		if e != nil {
 			return errStorage
 		}
@@ -83,8 +85,6 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 		}
 		r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: key, Status: "cancelled", Binding: t, CreatedAt: slot.UTC(), UpdatedAt: now}
 		switch {
-		case skipped:
-			r.Reason = "schedule_clock_skipped"
 		case now.Sub(slot) > LateLimit:
 			r.Reason = "schedule_missed"
 		case unresolved > 0:
@@ -119,12 +119,7 @@ func insertRequest(ctx context.Context, tx *sql.Tx, r IncomingRequest) error {
 	return nil
 }
 
-// publishSkipped says that a scheduled time passed without a run. A full
-// outbox does not stop the schedules.
+// publishSkipped says that a scheduled time passed without a run.
 func (s *Service) publishSkipped(ctx context.Context, tx *sql.Tx, r IncomingRequest, t Trigger) error {
-	e := s.publishTx(ctx, tx, Event{ID: r.ID + ":skipped", SchemaVersion: 1, Type: "schedule.skipped", OccurredAt: s.now(), Stack: Resource{ID: t.StackID, Kind: "stack"}, Target: Resource{ID: t.TargetID}, Action: t.Action, Reason: r.Reason}, "")
-	if errors.Is(e, ErrCapacity) {
-		return nil
-	}
-	return e
+	return s.publishTx(ctx, tx, Event{ID: r.ID + ":skipped", SchemaVersion: 1, Type: "schedule.skipped", OccurredAt: s.now(), Stack: Resource{ID: t.StackID, Kind: "stack"}, Target: Resource{ID: t.TargetID}, Action: t.Action, Reason: r.Reason}, "")
 }

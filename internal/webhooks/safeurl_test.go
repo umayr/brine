@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"testing"
 )
@@ -73,5 +74,77 @@ func TestDeliveryClientPolicy(t *testing.T) {
 	tr := c.Transport.(*http.Transport)
 	if tr.Proxy != nil || tr.TLSClientConfig.InsecureSkipVerify || c.CheckRedirect(nil, nil) != http.ErrUseLastResponse {
 		t.Fatal("unsafe transport")
+	}
+}
+
+func TestPrivateDestinationsStayPrivate(t *testing.T) {
+	for _, raw := range []string{"http://192.168.1.5/topic", "https://10.0.0.1:8443/topic", "http://localhost:8080/topic", "http://127.0.0.1/a", "http://[::1]:80/a", "http://nas/topic", "http://nas.lan/topic"} {
+		if e := validateDestination(raw, true); e != nil {
+			t.Errorf("refused %q: %v", raw, e)
+		}
+		if raw != "https://10.0.0.1:8443/topic" && ValidateDestination(raw) == nil {
+			t.Errorf("a webhook may be at %q", raw)
+		}
+	}
+	for _, raw := range []string{"ftp://nas/a", "http://user:password@nas/a", "http://nas/a?token=b", "http://nas/#a", "http://1.1.1.1/a", "https://1.1.1.1/a", "http://169.254.169.254/latest", "http://[::ffff:169.254.169.254]/", "http://[fd00:ec2::254]/", "http://100.100.100.200/", "http://168.63.129.16/", "http://0.0.0.0/"} {
+		if validateDestination(raw, true) == nil {
+			t.Errorf("accepted %q", raw)
+		}
+	}
+	n := deliveryNetwork{private: true}
+	for _, ip := range []string{"127.0.0.1", "::1", "10.1.2.3", "::ffff:192.168.1.1", "fd12::1"} {
+		if !n.permits(netip.MustParseAddr(ip)) {
+			t.Errorf("refused %s", ip)
+		}
+	}
+	for _, ip := range []string{"1.1.1.1", "2606:4700::1111", "0.0.0.0", "169.254.169.254", "::ffff:169.254.169.254", "fd00:ec2::254", "fd00:ec2::23", "100.100.100.200", "168.63.129.16", "224.0.0.1"} {
+		if n.permits(netip.MustParseAddr(ip)) {
+			t.Errorf("sent to %s", ip)
+		}
+	}
+}
+
+func TestAlertOverPlainHTTPOnlyWhereAllowed(t *testing.T) {
+	ctx, s := context.Background(), testService(t, 10)
+	reached := false
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	defer elsewhere.Close()
+	var got []string
+	home := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.URL.Path+" "+r.Header.Get("Authorization"))
+		if r.URL.Path == "/moved" {
+			http.Redirect(w, r, elsewhere.URL, http.StatusTemporaryRedirect)
+		}
+	}))
+	defer home.Close()
+	in := AlertInput{Kind: AlertNtfy, Address: home.URL + "/topic", Key: "synthetic", Kinds: []string{"host"}}
+	if _, e := s.SaveAlertDestination(ctx, in); !errors.Is(e, ErrInvalid) {
+		t.Fatalf("saved without the tick: %v", e)
+	}
+	in.Private = true
+	d, e := s.SaveAlertDestination(ctx, in)
+	if e != nil || !d.Private {
+		t.Fatal(d, e)
+	}
+	if failure, e := s.TestAlert(ctx, d.ID); e != nil || failure != "" || len(got) != 1 || got[0] != "/topic Bearer synthetic" {
+		t.Fatalf("%q %v %q", failure, e, got)
+	}
+	in.ID, in.Address, in.Key = d.ID, home.URL+"/moved", ""
+	if _, e = s.SaveAlertDestination(ctx, in); e != nil {
+		t.Fatal(e)
+	}
+	if failure, e := s.TestAlert(ctx, d.ID); e != nil || failure == "" || reached || len(got) != 2 || got[1] != "/moved " {
+		t.Fatalf("%q %v, elsewhere %v, %q", failure, e, reached, got)
+	}
+	in.Private = false
+	if _, e = s.SaveAlertDestination(ctx, in); !errors.Is(e, ErrInvalid) {
+		t.Fatalf("unticked and still http: %v", e)
+	}
+	// The kinds that are services on the internet have no such choice.
+	if _, e = s.SaveAlertDestination(ctx, AlertInput{Kind: AlertSlack, Private: true, Address: home.URL, Kinds: []string{"host"}}); !errors.Is(e, ErrInvalid) {
+		t.Fatalf("Slack over http: %v", e)
+	}
+	if _, _, e = s.SaveEndpoint(ctx, Endpoint{Name: "x", URL: home.URL, Events: []string{"operation.completed"}, Enabled: true}); !errors.Is(e, ErrInvalid) {
+		t.Fatalf("a webhook over http: %v", e)
 	}
 }

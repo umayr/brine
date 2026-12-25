@@ -228,6 +228,8 @@ type attentionInput struct {
 	Alerts            []webhooks.AlertDestination
 	AlertsUnavailable bool
 	AlertsLost        bool
+	// Observing says alerts are made of the containers of each host.
+	Observing bool
 
 	// Backups is every recorded snapshot outcome; BackupInterval is the configured
 	// schedule (0: manual only, so nothing can be overdue).
@@ -315,6 +317,18 @@ func buildAttention(in attentionInput) []attentionItem {
 			Href: func(c engine.ContainerInfo) string { return "/containers/" + url.PathEscape(c.ID) },
 			Told: in.toldJobs, Stopped: in.Stopped, Named: in.LocalName,
 		})...)
+	}
+
+	unobserved := func(host, href string, containers int) {
+		if in.Observing && containers > webhooks.MaxObserved {
+			add(attentionItem{Sev: attentionUnknown, Title: host, Kind: "Containers are not observed",
+				Reason: fmt.Sprintf("It has %d containers, and Brine observes at most %d on a host. It tells of no broken app there and restarts none.", containers, webhooks.MaxObserved),
+				Href:   href, Action: "Open", At: in.Now})
+		}
+	}
+	unobserved(cmp.Or(in.LocalName, "Containers"), "/containers", len(in.Containers))
+	for _, h := range in.Hosts {
+		unobserved(h.Name, "/containers?host="+h.ID, len(in.HostContainers[h.ID].Rows))
 	}
 
 	for _, s := range in.Stacks {
@@ -872,6 +886,7 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 				in.Alerts, err = h.webhooks.AlertDestinations(r.Context())
 				in.AlertsUnavailable = err != nil
 				in.AlertsLost = h.webhooks.AlertsLost()
+				in.Observing = true
 			}
 		}
 	}

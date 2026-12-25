@@ -15,13 +15,19 @@ import (
 
 var errDestination = errors.New("webhook destination is not permitted")
 
-func ValidateDestination(raw string) error {
+// ValidateDestination checks the address of a webhook, or of an alert that does
+// not stay on a private network.
+func ValidateDestination(raw string) error { return validateDestination(raw, false) }
+
+// validateDestination also takes http and this machine where the owner allowed
+// an alert destination on a private network.
+func validateDestination(raw string, private bool) error {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" || strings.HasSuffix(u.Host, ":") {
+	if err != nil || u.Scheme != "https" && !(private && u.Scheme == "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" || strings.HasSuffix(u.Host, ":") {
 		return errDestination
 	}
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.ContainsAny(host, "% \\/") {
+	if host == "" || !private && (host == "localhost" || strings.HasSuffix(host, ".localhost")) || strings.ContainsAny(host, "% \\/") {
 		return errDestination
 	}
 	if p := u.Port(); p != "" {
@@ -30,10 +36,17 @@ func ValidateDestination(raw string) error {
 			return errDestination
 		}
 	}
-	if ip, e := netip.ParseAddr(host); e == nil && forbiddenIP(ip) {
+	if ip, e := netip.ParseAddr(host); e == nil && (private && !privateIP(ip) || !private && forbiddenIP(ip)) {
 		return errDestination
 	}
 	return nil
+}
+
+// privateIP says whether ip is this machine or an ordinary private address.
+// Metadata and credential addresses are neither.
+func privateIP(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsLoopback() || ip.IsPrivate() && !forbiddenIP(ip)
 }
 
 // These addresses cannot be enabled through the private-receiver allowlist.
@@ -70,6 +83,7 @@ var deniedPrefixes = []netip.Prefix{
 }
 
 type deliveryNetwork struct {
+	private bool // only what privateIP allows, whatever allowed says
 	allowed []netip.Prefix
 	lookup  func(context.Context, string) ([]netip.Addr, error)
 	dial    func(context.Context, string, string) (net.Conn, error)
@@ -77,6 +91,9 @@ type deliveryNetwork struct {
 
 func (n *deliveryNetwork) permits(ip netip.Addr) bool {
 	ip = ip.Unmap()
+	if n.private {
+		return privateIP(ip)
+	}
 	if forbiddenIP(ip) {
 		return false
 	}
@@ -141,11 +158,15 @@ func NewDeliveryClient(allowedCIDRs []string) (*http.Client, error) {
 		}
 		n.allowed = append(n.allowed, p)
 	}
+	return n.client(), nil
+}
+
+func (n *deliveryNetwork) client() *http.Client {
 	n.lookup = func(ctx context.Context, host string) ([]netip.Addr, error) {
 		return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	}
 	d := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
 	n.dial = d.DialContext
 	transport := &http.Transport{Proxy: nil, DialContext: n.dialContext, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12}, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: 8 * time.Second, MaxIdleConns: 8, MaxIdleConnsPerHost: 2, IdleConnTimeout: 30 * time.Second, DisableCompression: true, MaxResponseHeaderBytes: 32 << 10}
-	return &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, nil
+	return &http.Client{Transport: transport, Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }

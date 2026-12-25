@@ -389,7 +389,8 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 	}
 	d, err := c.source.Deploy(s)
 	if err != nil {
-		return c.keep(s, Result{Due: c.now().Add(Interval)}, turned)
+		old.Due = c.now().Add(Interval)
+		return c.keep(s, old, turned)
 	}
 	now := c.now()
 	r := Result{Created: s.Created, Host: s.Host, Deploy: d.ID, Checked: now, Due: now.Add(Interval + c.random(Spread)), Notified: old.Notified}
@@ -454,6 +455,9 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 			}
 			if err != nil {
 				r.Note, r.Services, r.Due = "The host could not be asked.", nil, now.Add(retrySoon)
+				if old.Deploy == d.ID {
+					r.Services = old.Services // as of when each was asked
+				}
 				return c.keep(s, r, turned)
 			}
 			refused[key] = c.noteRegistry(key, answer.GetReason(), logins) && answer.GetReason() == loginRefused

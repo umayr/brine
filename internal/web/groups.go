@@ -260,6 +260,8 @@ func (h *Handler) groupCards(ctx context.Context, all []groups.Group) []groupCar
 			default:
 				if st, err := h.store.Get(m.Stack); err == nil && ruleNever(st) != "" {
 					v.Note = "no rule: " + ruleNever(st)
+				} else if why := h.groupRuleProblem(m.StackID); why != "" {
+					v.Note = "does not have this rule as it is now: " + why + " Brine tries again every minute."
 				}
 			}
 			c.Members = append(c.Members, v)

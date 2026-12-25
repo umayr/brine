@@ -61,7 +61,6 @@ var backupReasons = map[string]string{
 	"schedule_busy":               "An earlier request for this stack has no confirmed outcome.",
 	"schedule_missed":             "Brine was not running, or not watching, within an hour of the scheduled time.",
 	"queued_too_long":             "It could not start within an hour, so it was not sent.",
-	"schedule_clock_skipped":      "The clocks went forward over the scheduled time.",
 	"schedule_queue_full":         "Too many requests were queued.",
 	"trigger_changed":             "The schedule changed before it ran.",
 	"trigger_revoked":             "The schedule changed before it ran.",
@@ -403,8 +402,6 @@ func (h *Handler) saveStackBackup(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusBadRequest, "Check the job name, the time, the IANA time zone and the limit.")
 	case errors.Is(err, webhooks.ErrConflict):
 		refuse(http.StatusConflict, "The schedule changed meanwhile.")
-	case errors.Is(err, webhooks.ErrCapacity):
-		refuse(http.StatusServiceUnavailable, "Brine has as many schedules and triggers as it allows.")
 	case err != nil:
 		refuse(http.StatusServiceUnavailable, "The schedule could not be stored.")
 	default:

@@ -1,10 +1,10 @@
 package webhooks
 
 import (
+	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
+	"time"
 )
 
 const observationSchema = `CREATE TABLE IF NOT EXISTS observations(id TEXT PRIMARY KEY,value BLOB NOT NULL,base BLOB NOT NULL,target TEXT NOT NULL,updated INTEGER NOT NULL);`
@@ -24,18 +24,30 @@ func validObservation(v Observation) bool {
 	return contains([]string{"reported", "unavailable", "not_configured", "empty"}, v.Availability) && ((v.Availability == "reported" && v.Value != nil && len(*v.Value) <= 1024) || (v.Availability != "reported" && v.Value == nil))
 }
 
-// Observe atomically advances a baseline and journals its transition. First
-// observation establishes a baseline, not a fabricated change. Delivery failure
-// cannot roll back runtime state or cause an execution retry.
-func (s *Service) Observe(ctx context.Context, key string, base Event, current Observation) error {
-	if !validID(key) || !validObservation(current) || !contains([]string{"container.state_changed", "container.health_changed", "stack.health_changed", "target.connectivity_changed", "target.capabilities_changed"}, base.Type) {
-		return ErrInvalid
-	}
-	check := base
-	check.ID = key
-	check.SchemaVersion = 1
-	check.OccurredAt = s.now()
-	if !validEvent(check) || !validID(base.Target.ID) {
+// Reading is one thing that was read of a target. Key names it, and Event says
+// what it is about.
+type Reading struct {
+	Key         string
+	Event       Event
+	Observation Observation
+}
+
+// MaxObserved is the most containers of one target that are observed; above it
+// none are, and Needs attention says so.
+const MaxObserved = 1024
+
+// observationRefresh is how often an unchanged reading is written all the same.
+// prune forgets one that was not written for the retention, a day at least.
+const observationRefresh = 6 * time.Hour
+
+// Observe takes one round of readings of a target. In one transaction it
+// advances the baseline of each that changed and journals the transition; a
+// round that changes nothing writes nothing. whole says that the target was read
+// completely, so that what else was known of it is unavailable now, which is
+// never stopped or removed. A first reading establishes a baseline, not a
+// fabricated change.
+func (s *Service) Observe(ctx context.Context, target string, readings []Reading, whole bool) error {
+	if !validID(target) {
 		return ErrInvalid
 	}
 	tx, e := s.db.BeginTx(ctx, nil)
@@ -43,55 +55,110 @@ func (s *Service) Observe(ctx context.Context, key string, base Event, current O
 		return errStorage
 	}
 	defer tx.Rollback()
-	var previous []byte
-	e = tx.QueryRowContext(ctx, "SELECT value FROM observations WHERE id=?", key).Scan(&previous)
-	first := errors.Is(e, sql.ErrNoRows)
-	if e != nil && !first {
+	type baseline struct {
+		value, base []byte
+		updated     int64
+	}
+	known := map[string]baseline{}
+	rows, e := tx.QueryContext(ctx, "SELECT id,value,base,updated FROM observations WHERE target=?", target)
+	if e != nil {
 		return errStorage
 	}
-	now := encodeTime(s.now())
-	payload := marshal(current)
-	if !first {
-		var old Observation
-		if json.Unmarshal(previous, &old) != nil || !validObservation(old) {
+	for rows.Next() {
+		var id string
+		var b baseline
+		if rows.Scan(&id, &b.value, &b.base, &b.updated) != nil {
+			rows.Close()
 			return errStorage
 		}
-		if string(previous) != string(payload) {
-			base.ID = newID("obs_")
-			base.SchemaVersion = 1
-			base.OccurredAt = s.now()
-			base.Observation = &ObservationChange{Previous: old, Current: current}
-			if !validEvent(base) {
-				return ErrInvalid
-			}
-			if _, e = tx.ExecContext(ctx, "DELETE FROM metadata_mutations WHERE state IN ('published','aborted')"); e != nil {
-				return errStorage
-			}
-			var count int
-			if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata_mutations").Scan(&count) != nil {
-				return errStorage
-			}
-			if count >= 100000 {
-				return ErrCapacity
-			}
-			if _, e = tx.ExecContext(ctx, "INSERT INTO metadata_mutations(id,name,stack_id,before_head,kind,events,state,created,updated) VALUES(?,?,?,'','observation',?,'committed',?,?)", base.ID, key, base.Target.ID, marshal([]Event{base}), now, now); e != nil {
-				return errStorage
-			}
+		known[id] = b
+	}
+	e = rows.Err()
+	rows.Close()
+	if e != nil {
+		return errStorage
+	}
+	seen := map[string]bool{}
+	for _, r := range readings {
+		seen[r.Key] = true
+	}
+	for id, b := range known {
+		if !whole || seen[id] {
+			continue
 		}
-	} else {
-		var count int
-		if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM observations").Scan(&count) != nil {
+		var base Event
+		var last Observation
+		if json.Unmarshal(b.base, &base) != nil || json.Unmarshal(b.value, &last) != nil || !validObservation(last) {
 			return errStorage
 		}
-		if count >= 100000 {
+		if last.Availability != "unavailable" && base.Type != "target.connectivity_changed" && base.Type != "target.capabilities_changed" {
+			readings = append(readings, Reading{id, base, Observation{Availability: "unavailable"}})
+		}
+	}
+	now := s.now()
+	var added, changed []Reading
+	var events []Event
+	for _, r := range readings {
+		if !validID(r.Key) || !validObservation(r.Observation) || r.Event.Target.ID != target || !contains(observedTypes, r.Event.Type) {
+			return ErrInvalid
+		}
+		event := r.Event
+		event.ID, event.SchemaVersion, event.OccurredAt = newID("obs_"), 1, now
+		b, ok := known[r.Key]
+		switch {
+		case !ok:
+			added = append(added, r)
+		case !bytes.Equal(b.value, marshal(r.Observation)):
+			var last Observation
+			if json.Unmarshal(b.value, &last) != nil || !validObservation(last) {
+				return errStorage
+			}
+			event.Observation = &ObservationChange{Previous: last, Current: r.Observation}
+			events = append(events, event)
+			changed = append(changed, r)
+		case !bytes.Equal(b.base, marshal(r.Event)) || now.Sub(time.UnixMilli(b.updated)) >= observationRefresh:
+			changed = append(changed, r)
+		}
+		if !validEvent(event) {
+			return ErrInvalid
+		}
+	}
+	if len(added)+len(changed) == 0 {
+		return nil
+	}
+	var count int
+	if len(added) > 0 && tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM observations").Scan(&count) != nil {
+		return errStorage
+	}
+	if count+len(added) > 100000 {
+		return ErrCapacity
+	}
+	if len(events) > 0 {
+		if _, e = tx.ExecContext(ctx, "DELETE FROM metadata_mutations WHERE state IN ('published','aborted')"); e != nil {
+			return errStorage
+		}
+		if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata_mutations").Scan(&count) != nil {
+			return errStorage
+		}
+		if count+len(events) > 100000 {
 			return ErrCapacity
 		}
 	}
-	if _, e = tx.ExecContext(ctx, "INSERT INTO observations(id,value,base,target,updated) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value,base=excluded.base,updated=excluded.updated", key, payload, marshal(base), base.Target.ID, now); e != nil {
-		return errStorage
+	at := encodeTime(now)
+	for _, event := range events {
+		if _, e = tx.ExecContext(ctx, "INSERT INTO metadata_mutations(id,name,stack_id,before_head,kind,events,state,created,updated) VALUES(?,?,?,'','observation',?,'committed',?,?)", event.ID, "observation", target, marshal([]Event{event}), at, at); e != nil {
+			return errStorage
+		}
+	}
+	for _, r := range append(added, changed...) {
+		if _, e = tx.ExecContext(ctx, "INSERT INTO observations(id,value,base,target,updated) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value,base=excluded.base,updated=excluded.updated", r.Key, marshal(r.Observation), marshal(r.Event), target, at); e != nil {
+			return errStorage
+		}
 	}
 	if tx.Commit() != nil {
 		return errStorage
 	}
 	return nil
 }
+
+var observedTypes = []string{"container.state_changed", "container.health_changed", "stack.health_changed", "target.connectivity_changed", "target.capabilities_changed"}

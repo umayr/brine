@@ -9,7 +9,6 @@ import (
 	"log"
 	"net/http"
 	"reflect"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -58,7 +57,10 @@ func (h *Handler) SyncGroupRules(ctx context.Context) {
 			}
 		}
 	}
-	// First what goes, which makes room for what comes.
+	problems, known := map[string]string{}, map[string]string{}
+	if last := h.groupRuleProblems.Load(); last != nil {
+		known = *last
+	}
 	for id, t := range derived {
 		if _, ok := members[id]; !ok {
 			h.dropRule(ctx, t)
@@ -89,16 +91,22 @@ func (h *Handler) SyncGroupRules(ctx context.Context) {
 			}
 			t.ID, t.Version = old.ID, old.Version
 		}
-		check, cancel := context.WithTimeout(ctx, 5*time.Second)
-		err = h.webhookDispatcher.Validate(check, t)
-		cancel()
-		if err == nil {
-			_, _, err = h.webhooks.SaveTrigger(ctx, t)
-		}
-		if err != nil {
-			log.Printf("update rule of %s from its group could not be saved: %v", st.Name, err)
+		if _, problem := h.storeRule(ctx, t); problem != "" {
+			problems[id] = problem
+			if known[id] != problem { // it is tried once a minute
+				log.Printf("update rule of %s from its group could not be saved: %s", st.Name, problem)
+			}
 		}
 	}
+	h.groupRuleProblems.Store(&problems)
+}
+
+// groupRuleProblem is why the stack does not have the rule of its group, or "".
+func (h *Handler) groupRuleProblem(stackID string) string {
+	if problems := h.groupRuleProblems.Load(); problems != nil {
+		return (*problems)[stackID]
+	}
+	return ""
 }
 
 func (h *Handler) dropRule(ctx context.Context, t webhooks.Trigger) {

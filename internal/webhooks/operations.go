@@ -17,11 +17,14 @@ func (o *Operation) ID() string { return o.id }
 type Operation struct {
 	s         *Service
 	id        string
+	version   string
 	snapshots []EventSnapshot
 }
 
-// Report adds what the operation saved or restored to the event Finish writes.
-func (o *Operation) Report(snapshots []EventSnapshot) {
+// Report adds what the operation deployed, and what it saved or restored, to
+// the event Finish writes.
+func (o *Operation) Report(version string, snapshots []EventSnapshot) {
+	o.version = version
 	o.snapshots = snapshots[:min(len(snapshots), maxEventSnapshots)]
 }
 
@@ -113,7 +116,7 @@ func (o *Operation) finish(ctx context.Context, kind, outcome, effects, reason s
 	event.Effects = effects
 	event.ChangesDetected = changed
 	event.Reason = reason
-	event.Snapshots = o.snapshots
+	event.Version, event.Snapshots = o.version, o.snapshots
 	event.OccurredAt = o.s.now()
 	// Many long service names could outgrow the limit; the outcome stays.
 	for len(event.Snapshots) > 0 && !validEvent(event) {
@@ -247,9 +250,6 @@ func (s *Service) reconcileOperations(ctx context.Context) error {
 		}
 		for _, item := range events {
 			if e = s.Publish(ctx, item.event); e != nil {
-				if errors.Is(e, ErrCapacity) {
-					return nil
-				}
 				return e
 			}
 			if item.event.Action == "git-sync" && item.event.Type != "operation.accepted" {
@@ -266,9 +266,6 @@ func (s *Service) reconcileOperations(ctx context.Context) error {
 				}
 				derived.ID = item.event.ID + ":git"
 				if e = s.Publish(ctx, derived); e != nil {
-					if errors.Is(e, ErrCapacity) {
-						return nil
-					}
 					return e
 				}
 			}
