@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium, expect } = require('@playwright/test');
+const stateMarker = require('./ci-state-marker.cjs');
 
 const run = (command, args, input) => execFileSync(command, args, { encoding: 'utf8', timeout: 90000, input }).trim();
 const docker = (...args) => run('docker', args);
@@ -27,6 +28,7 @@ async function main() {
   assert.equal(docker('context', 'show'), 'default');
   assert.equal(docker('context', 'inspect', 'default', '--format', '{{.Endpoints.docker.Host}}'), 'unix:///var/run/docker.sock');
   process.umask(0o077);
+  const removeMarker = stateMarker(docker);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brine-private-pull-ci-'));
   const local = name => path.join(root, name);
   const credential = randomBytes(24).toString('hex');
@@ -104,6 +106,7 @@ async function main() {
     const clean = async action => { try { await action(); } catch (err) { errors.push(err); } };
     if (browser) await clean(() => browser.close());
     if (brine) await clean(() => docker('rm', '-fv', brine));
+    await clean(removeMarker);
     if (ref) await clean(() => {
       if (docker('image', 'ls', '--quiet', '--filter', `reference=${ref}`)) docker('image', 'rm', ref);
     });

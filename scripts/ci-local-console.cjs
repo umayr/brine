@@ -4,6 +4,7 @@ const { execFileSync } = require('node:child_process');
 const assert = require('node:assert/strict');
 const net = require('node:net');
 const { chromium, expect } = require('@playwright/test');
+const stateMarker = require('./ci-state-marker.cjs');
 
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 45000 }).trim();
 
@@ -21,6 +22,7 @@ async function main() {
   assert.ok(!process.env.DOCKER_HOST && !process.env.DOCKER_CONTEXT);
   assert.equal(docker('context', 'show'), 'default');
   assert.equal(docker('context', 'inspect', 'default', '--format', '{{.Endpoints.docker.Host}}'), 'unix:///var/run/docker.sock');
+  const removeMarker = stateMarker(docker);
   let target, privileged, brine, browser;
   try {
     const base = `http://127.0.0.1:${await loopbackPort()}`;
@@ -105,6 +107,7 @@ async function main() {
     const clean = async action => { try { await action(); } catch (err) { errors.push(err); } };
     if (browser) await clean(() => browser.close());
     for (const cid of [brine, privileged, target]) if (cid) await clean(() => docker('rm', '-fv', cid));
+    await clean(removeMarker);
     if (errors.length) throw new AggregateError(errors, 'failed to clean up console fixtures');
   }
 }

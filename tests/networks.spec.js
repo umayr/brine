@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { testURL } = require('./helpers/ports.cjs');
+const { expectResources } = require('./helpers/resources.cjs');
 
 // Its own fixture: it makes and removes networks, and a plan misses one.
 const base = testURL(131, '');
@@ -21,6 +22,12 @@ async function open(page, path) {
   await page.waitForURL(`**${path}`);
   cookies = await page.context().cookies();
 }
+
+// Before the tests that make and remove networks.
+test('says what is used, what is not, and offers to remove only a network that nothing uses', async ({ page }) => {
+  await open(page, '/resources');
+  await expectResources(page, { container: 'grafana', network: 'fixture-net', volume: 'fixture-data', unusedNetwork: 'byhand', unusedVolume: 'fixture-unused' });
+});
 
 for (const theme of ['light', 'dark']) {
   for (const width of [1440, 390]) {

@@ -11,6 +11,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium, expect } = require('@playwright/test');
+const stateMarker = require('./ci-state-marker.cjs');
 
 assert.ok(process.env.BRINE_DISPOSABLE_ENGINE === 'yes' || (process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted'));
 assert.equal(process.platform, 'linux');
@@ -30,7 +31,7 @@ const token = randomBytes(24).toString('hex');
 console.log(`::add-mask::${password}\n::add-mask::${token}`);
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brine-interrupt-'));
 const local = n => path.join(root, n);
-const markersBefore = new Set((dockerMaybe('volume', 'ls', '-q', '--filter', 'label=dill.state-marker') || '').split(/\s+/).filter(Boolean));
+const removeMarker = stateMarker(docker);
 let browser, cid, proxy, held, holdCreate = false, mutations = [];
 const sockets = new Set();
 
@@ -182,8 +183,7 @@ main().catch(error => { console.error(error.stack || error); process.exitCode = 
   for (const id of (dockerMaybe('ps', '-aq', '--filter', `label=dill.stack=${name}`) || '').split(/\s+/).filter(Boolean)) ignore(() => docker('rm', '-fv', id));
   for (const id of (dockerMaybe('network', 'ls', '-q', '--no-trunc', '--filter', `label=dill.stack=${name}`) || '').split(/\s+/).filter(Boolean)) ignore(() => docker('network', 'rm', id));
   for (const id of (dockerMaybe('volume', 'ls', '-q', '--filter', `label=dill.stack=${name}`) || '').split(/\s+/).filter(Boolean)) ignore(() => docker('volume', 'rm', id));
-  // The state marker this run's Brine left, and no other.
-  for (const v of (dockerMaybe('volume', 'ls', '-q', '--filter', 'label=dill.state-marker') || '').split(/\s+/).filter(Boolean)) if (!markersBefore.has(v)) ignore(() => docker('volume', 'rm', v));
+  ignore(removeMarker);
   for (const s of sockets) s.destroy();
   if (proxy) { proxy.closeAllConnections(); await new Promise(resolve => proxy.close(resolve)); }
   fs.rmSync(root, { recursive: true, force: true });

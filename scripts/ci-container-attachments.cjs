@@ -6,6 +6,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { chromium, expect } = require('@playwright/test');
+const { expectResources } = require('../tests/helpers/resources.cjs');
+const stateMarker = require('./ci-state-marker.cjs');
 
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 30000 }).trim();
 
@@ -15,6 +17,7 @@ async function main() {
   assert.equal(docker('context', 'show'), 'default');
   assert.equal(docker('context', 'inspect', 'default', '--format', '{{.Endpoints.docker.Host}}'), 'unix:///var/run/docker.sock');
   assert.ok(!process.env.DOCKER_HOST && !process.env.DOCKER_CONTEXT, 'engine overrides are not allowed');
+  const removeMarker = stateMarker(docker);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brine-attachments-ci-'));
   const name = path.basename(root).toLowerCase();
   let network, volume, unusedNetwork, unusedVolume, target, brine, browser;
@@ -75,22 +78,7 @@ async function main() {
     await expect(value('Health')).toHaveText('Not configured');
     console.log('Packaged local live metrics: real Docker CPU, memory, network counters, restart count and health configuration rendered in Chromium.');
     await page.goto(`${base}/resources`);
-    const networkTable = page.getByRole('table', { name: 'Networks' });
-    const volumeTable = page.getByRole('table', { name: 'Volumes' });
-    for (const table of [networkTable, volumeTable]) {
-      // Select by resource identity, not the container name appearing under multiple mounts.
-      const header = table === networkTable
-        ? page.getByRole('rowheader').filter({ has: page.getByText(name, { exact: true }) })
-        : page.getByRole('rowheader', { name, exact: true });
-      const attached = table.getByRole('row').filter({ has: header });
-      await expect(attached.locator('td').nth(table === networkTable ? 2 : 1)).toHaveText(name);
-      await expect(attached).toContainText('Not flagged');
-      await expect(table.getByRole('row').filter({ hasText: unused })).toContainText('Unused candidate');
-    }
-    // Only a network that nothing uses can be removed.
-    const removes = page.getByRole('button', { name: /prune|remove|delete/i });
-    await expect(removes).toHaveCount(1);
-    await expect(removes).toHaveAccessibleName(`Remove network ${unused}`);
+    await expectResources(page, { container: name, network: name, volume: name, unusedNetwork: unused, unusedVolume: unused });
     console.log('Packaged resource inventory: real attached network and volume distinguished from separate engine-reported unused candidates.');
     assert.equal(docker('inspect', '--format', '{{.State.Status}}', target), 'running');
     console.log('Packaged Docker inspection: authenticated browser showed network/IP, mount details and live logs; host bind source was not shown and the fixture remained running.');
@@ -99,6 +87,7 @@ async function main() {
     const clean = async action => { try { await action(); } catch (err) { errors.push(err); } };
     if (browser) await clean(() => browser.close());
     if (brine) await clean(() => docker('rm', '-fv', brine));
+    await clean(removeMarker);
     if (target) await clean(() => docker('rm', '-fv', target));
     if (volume) await clean(() => docker('volume', 'rm', volume));
     if (unusedVolume) await clean(() => docker('volume', 'rm', unusedVolume));

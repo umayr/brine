@@ -150,7 +150,8 @@ func main() {
 	}
 	eng := &fixtureEngine{scenario: *scenario, extra: bigContainers, restarts: *syntheticDeployed}
 	if *syntheticNetworks {
-		eng.networks = &fixtureNetworks{made: []engine.NetworkResource{{ID: "b2222222222222222222222222222222", Name: "byhand", Driver: "bridge", Scope: "local", Containers: []string{}}}}
+		unused := true
+		eng.networks = &fixtureNetworks{made: []engine.NetworkResource{{ID: "b2222222222222222222222222222222", Name: "byhand", Driver: "bridge", Scope: "local", Containers: []string{}, UnusedCandidate: &unused}}}
 	}
 	if *syntheticRollback {
 		eng.extra = append(append(eng.extra, setAsideContainers()...), storageContainers()...)

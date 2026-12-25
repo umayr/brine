@@ -8,6 +8,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { chromium } = require('playwright');
+const stateMarker = require('./ci-state-marker.cjs');
 
 assert.ok(process.env.BRINE_DISPOSABLE_ENGINE === 'yes' || (process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted'));
 assert.equal(process.platform, 'linux');
@@ -28,6 +29,7 @@ const token = randomBytes(24).toString('hex');
 console.log(`::add-mask::${password}\n::add-mask::${token}`);
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'brine-recovery-'));
 const alias = `${prefix}:fixture`;
+const removeMarker = stateMarker(docker);
 const names = [`${prefix}-down`, `${prefix}-teardown`];
 const owned = { containers: new Set(), networks: new Set(), volumes: new Set(), image: false };
 let browser;
@@ -145,6 +147,7 @@ main().catch(error => { console.error(error); process.exitCode = 1; }).finally(a
     if (nets) nets.split(/\s+/).filter(Boolean).forEach(id => owned.networks.add(id));
   }
   for (const id of owned.containers) if (dockerMaybe('container', 'inspect', id)) ignore(() => docker('rm', '-fv', id));
+  ignore(removeMarker);
   for (const id of owned.networks) ignore(() => docker('network', 'rm', id));
   for (const volume of owned.volumes) if (dockerMaybe('volume', 'inspect', volume)) ignore(() => docker('volume', 'rm', volume));
   if (owned.image && dockerMaybe('image', 'inspect', alias)) ignore(() => docker('image', 'rm', alias));
