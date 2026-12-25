@@ -2,6 +2,8 @@
 """Put brine, dill and the pinned Pkl into one archive for each system.
 
 make dist calls this with what it built. The same input makes the same bytes.
+packaging/pkl holds Pkl's licence and notice texts, from the pinned version's
+tag: take them again when the version changes.
 """
 import gzip
 from pathlib import Path

@@ -235,6 +235,9 @@ For Podman, edit `User`, `Group`, `ExecStart` and the socket.
 `brine` uses the Pkl in `DILL_PKL_PATH`, else the one beside it, else the one in
 `PATH`. Its log names which.
 
+On macOS, unpack the archive anywhere and run `./brine`: a file downloaded with
+`curl` starts as it is.
+
 ## First login
 
 Open <http://localhost:8080>. On first start Brine prints a generated password
