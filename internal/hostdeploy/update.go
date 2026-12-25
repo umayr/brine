@@ -4,6 +4,8 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/distribution/reference"
+
 	"github.com/umayr/brine/internal/agentapi"
 )
 
@@ -39,6 +41,9 @@ func (p UpdatePulls) Refs() []string {
 // so what may be pulled is not known.
 var ErrNoImages = errors.New("this host's agent does not report the stack's images; update the agent")
 
+// ErrImageName refuses a plan that names an image by something no registry has.
+var ErrImageName = errors.New("the host's plan has an image with no valid image name")
+
 // PullsOf reads the images to pull from a plan made with the project's own pull
 // policies. A service's image is pulled unless its policy is never. A job keeps
 // its policy when it runs, so its image is pulled here when that is always, or
@@ -64,6 +69,9 @@ func PullsOf(plan *agentapi.DeployPlan, platforms bool) (UpdatePulls, error) {
 		job := !kept && len(image.GetJobs()) > 0 && (image.GetPull() == "always" || image.GetId() == "")
 		if !services && !job {
 			continue
+		}
+		if _, err := reference.ParseNormalizedNamed(pull.Ref); err != nil {
+			return UpdatePulls{}, ErrImageName
 		}
 		var users []string
 		for _, job := range image.GetJobs() {

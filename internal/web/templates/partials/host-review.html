@@ -153,7 +153,7 @@
   {{template "host-approval" .}}
   <div class="ui-actions ui-bar ui-bar-apply" role="group" aria-label="Plan">
     <span class="ui-cell-sub" data-host-nothing>{{if .Recover}}Nothing to settle: no containers are set aside.{{else if .Update}}The stack is already up to date.{{else}}Nothing to apply.{{end}}</span>
-    <button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/host/discard" hx-vals='{"request":"{{.RequestID}}"{{with .Approval}},"planned_by":"{{.By}}"{{end}}}' hx-target="closest [data-host-review]" hx-swap="outerHTML" title="Forget this review. Nothing was sent.">Discard</button>
+    <button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/host/discard" hx-vals="{{if .Approval}}{{toJSON (dict "request" .RequestID "planned_by" .Approval.By)}}{{else}}{{toJSON (dict "request" .RequestID)}}{{end}}" hx-target="closest [data-host-review]" hx-swap="outerHTML" title="Forget this review. Nothing was sent.">Discard</button>
   </div>
   {{else}}
   <form class="stack-host-apply" data-host-apply onsubmit="return hostApply(event, this)">
@@ -171,7 +171,7 @@
     {{template "host-approval" .}}
     <div class="ui-actions ui-bar ui-bar-apply" role="group" aria-label="Plan">
       <button type="submit"{{if .Approval}} aria-describedby="host-approval-{{.RequestID}}"{{end}} class="ui-button {{if or .Teardown .Data.ConfirmByName}}ui-button-outline ui-button-danger{{else}}ui-button-primary{{end}}" data-host-apply-button{{if not (or .Teardown .Data.ConfirmByName)}} data-palette-action="Apply" data-key="a" aria-keyshortcuts="a"{{end}}{{if and .TakeOver .OwnerOnly}} disabled title="Owner only"{{else if .Failed}} disabled title="A preflight check failed"{{else if .Data.Unknown}} disabled title="Data unknown"{{else if and .Approval .Approval.Why}} disabled title="{{.Approval.Why}}"{{end}}>{{icon "play"}}<span>{{if and .Approval (not (or .Data.Accepting .Data.Restoring .Data.Fresh .Job .Recover .GoBack .DeletesData .Removal .Update))}}Approve and deploy{{else}}{{if .Approval}}Approve: {{end}}{{if .Data.Restoring}}Restore data on {{.HostName}}{{else if .Data.Fresh}}Start fresh on {{.HostName}}{{else if .Data.Accepting}}Use the data as it is on {{.HostName}}{{else if .Job}}{{if .Retry}}Run again{{else}}Run job{{end}} on {{.HostName}}{{else if .Recover}}Recover {{.Recover}} on {{.HostName}}{{else if .GoBack}}Go back on {{.HostName}}{{else if .DeletesData}}Teardown and delete data on {{.HostName}}{{else if or .Removal .Update}}{{.Action}} on {{.HostName}}{{else}}Apply to {{.HostName}}{{end}}{{end}}</span>{{if not (or .Teardown .Data.ConfirmByName)}}{{template "ui/kbd-hint" "a"}}{{end}}</button>
-      <button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/host/discard" hx-vals='{"request":"{{.RequestID}}"{{with .Approval}},"planned_by":"{{.By}}"{{end}}}' hx-target="closest [data-host-review]" hx-swap="outerHTML" title="Forget this review. Nothing was sent.">Discard</button>
+      <button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/host/discard" hx-vals="{{if .Approval}}{{toJSON (dict "request" .RequestID "planned_by" .Approval.By)}}{{else}}{{toJSON (dict "request" .RequestID)}}{{end}}" hx-target="closest [data-host-review]" hx-swap="outerHTML" title="Forget this review. Nothing was sent.">Discard</button>
     </div>
   </form>
   {{end}}

@@ -293,10 +293,9 @@ func TestUpdateRollbackChoice(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			r, _ := updateRig(t, target, newImage())
 			r.host.actions = []string{"up", "recover"}
-			out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
-			_, review, _ := strings.Cut(out, htmlMarker+"\n")
+			_, review, _ := pullAnswer(r.post("/web/stacks/web/host/update-pull", url.Values{}))
 			if !strings.Contains(review, "Roll back if it fails") || !r.lastPlanned().GetRollback() {
-				t.Fatalf("review: %s", out)
+				t.Fatalf("review: %s", review)
 			}
 			pulled := len(r.host.pulled)
 			again := r.plan(url.Values{"action": {"update"}, "rollback": {"off"}, "request": {requestID(t, review)}})

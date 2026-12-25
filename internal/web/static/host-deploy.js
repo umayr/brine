@@ -197,9 +197,8 @@
   });
 
   // Pulling an update's images: the lines are progress, and what follows the
-  // marker is the review, or why there is none. Leaving or cancelling stops the
-  // pull; it is never sent again by itself.
-  const marker = '[brine] html\n';
+  // line this answer's header names is the review, or why there is none. Leaving
+  // or cancelling stops the pull; it is never sent again by itself.
   result.addEventListener('click', event => {
     if (!event.target.closest('[data-host-pull-cancel]')) return;
     const stopped = pulling;
@@ -225,7 +224,7 @@
       submit.disabled = false;
     };
     (async () => {
-      let text = '';
+      let text = '', marker;
       try {
         const res = await fetch(`/web/stacks/${encodeURIComponent(section.dataset.stack)}/host/update-pull`, {
           method: 'POST',
@@ -237,6 +236,7 @@
           fail((await res.text()).trim());
           return;
         }
+        marker = res.headers.get('X-Brine-Page-Part') + '\n';
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         for (;;) {

@@ -178,8 +178,7 @@ func TestUpdateRemovalChoice(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			r, _ := updateRig(t, target, newImage())
 			withRemovals(r)
-			out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
-			_, review, _ := strings.Cut(out, htmlMarker+"\n")
+			_, review, _ := pullAnswer(r.post("/web/stacks/web/host/update-pull", url.Values{}))
 			if hasAll(t, "review", review, `data-removal="`+expiredID+`"`); !r.lastPlanned().GetRemoveSnapshots() {
 				t.Fatal("not planned")
 			}

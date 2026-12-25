@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -99,6 +100,11 @@ func pullForm(registry, user, password string) url.Values {
 	return url.Values{"registry": {registry}, "registry_user": {user}, "registry_password": {password}}
 }
 
+// pullAnswer splits the answer to a pull into its progress and its page part.
+func pullAnswer(w *httptest.ResponseRecorder) (lines, page string, found bool) {
+	return strings.Cut(w.Body.String(), w.Header().Get(pagePartHeader)+"\n")
+}
+
 // reviewed reports whether a plan that can be applied was saved.
 func reviewed(t *testing.T, r *deployRig) int {
 	t.Helper()
@@ -138,10 +144,9 @@ func TestUpdatePullsThenReviewsTheExactChange(t *testing.T) {
 				t.Fatalf("before the pull is asked for: %d pulls, %d reviews", len(r.host.pulled), reviewed(t, r))
 			}
 
-			out := r.post("/web/stacks/web/host/update-pull", pullForm("registry.example.com", "", "")).Body.String()
-			lines, review, found := strings.Cut(out, htmlMarker+"\n")
+			lines, review, found := pullAnswer(r.post("/web/stacks/web/host/update-pull", pullForm("registry.example.com", "", "")))
 			if !found || !strings.Contains(lines, "Pulling 1 of 2: "+webImage) || !strings.Contains(lines, "Pull complete 0123456789ab") || !strings.Contains(lines, "Pulled 2 of 2: "+dbImage) {
-				t.Fatalf("progress: %s", out)
+				t.Fatalf("progress: %s", lines)
 			}
 			for _, want := range []string{">Update</h2>", "111111111111", "222222222222", "image_id", "Pulled images stay on the host", "data-host-apply-button"} {
 				if !strings.Contains(review, want) {
@@ -441,5 +446,24 @@ func TestNoChangeAfterAFailedDeployCanBeApplied(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// What a host says is progress, whatever it says: it neither starts the page's
+// part of the answer nor ends its own line, and an image name that is none is
+// not pulled.
+func TestAHostsWordsStayProgress(t *testing.T) {
+	const said = "\n[brine] html\n<img src=x>"
+	r, _ := updateRig(t, "paired", newImage())
+	r.host.images = []*agentapi.PlannedImage{planImage("registry.example.com/web:1"+said, "web")}
+	if out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String(); strings.Contains(out, "<img") || !strings.Contains(out, "no valid image name") || len(r.host.pulled) != 0 {
+		t.Fatalf("%d pulls: %s", len(r.host.pulled), out)
+	}
+	r.host.features = []agentapi.Feature{agentapi.Feature_FEATURE_PULL_PLATFORM}
+	r.host.images = []*agentapi.PlannedImage{{Reference: webImage, Platform: "linux/amd64\r\x1b[2K" + said, Pull: "missing", Services: []string{"web"}}}
+	w := r.post("/web/stacks/web/host/update-pull", url.Values{})
+	lines, page, found := pullAnswer(w)
+	if !found || !strings.Contains(lines, "Pulling 1 of 1: "+webImage+" (linux/amd64") || strings.Contains(page, "<img") || strings.ContainsAny(lines, "\r\x1b") || strings.Contains(lines, "\n<img") {
+		t.Fatalf("progress %q page %q", lines, page)
 	}
 }

@@ -1539,7 +1539,7 @@ func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from
 		p := run.Wait(r.Context(), from)
 		for i, e := range p.Events {
 			if line := shown.line(e); line != "" && p.Next-len(p.Events)+i >= skip {
-				fmt.Fprintln(w, line)
+				fmt.Fprintln(w, cleanLogText(line))
 			}
 		}
 		from = p.Next
@@ -1551,12 +1551,12 @@ func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from
 			continue
 		}
 		for _, line := range shown.unsaid(p.Result) {
-			fmt.Fprintln(w, line)
+			fmt.Fprintln(w, cleanLogText(line))
 		}
 		switch {
 		case p.Result != nil:
 		case p.Refusal != nil:
-			fmt.Fprintf(w, "The host refused the request. Reason reported: %s\n", p.Refusal.GetReason())
+			fmt.Fprintf(w, "The host refused the request. Reason reported: %s\n", cleanLogText(p.Refusal.GetReason()))
 		default:
 			fmt.Fprintln(w, "The host sent no result.")
 		}

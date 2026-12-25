@@ -17,15 +17,17 @@
 })(typeof window === 'undefined' ? globalThis : window);
 (function (root) {
   function createStreamStatus() {
-    let tail = '';
+    // Only at the start of a line: what Git passes on of a remote's words never
+    // is, so a remote cannot say how a push ended.
+    let tail = '\n';
     const status = { error: false, done: false };
     return {
       status,
       push(chunk) {
         const text = tail + chunk;
-        if (text.includes('[brine:error]')) status.error = true;
-        if (text.includes('[brine:done]')) status.done = true;
-        tail = text.slice(-12);
+        if (text.includes('\n[brine:error]')) status.error = true;
+        if (text.includes('\n[brine:done]')) status.done = true;
+        tail = text.slice(-13);
       },
     };
   }

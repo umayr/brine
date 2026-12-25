@@ -43,7 +43,7 @@ for (const theme of ['dark', 'light']) {
 }
 
 test('a failed pull shows why and offers nothing to apply', async ({ page }) => {
-  await page.route('**/host/update-pull', route => route.fulfill({ contentType: 'text/plain', body: `Pulling 1 of 1: ${image}\n[brine] html\n<div role="alert">Update stopped</div>` }));
+  await page.route('**/host/update-pull', route => route.fulfill({ headers: { 'Content-Type': 'text/plain', 'X-Brine-Page-Part': 'synthetic' }, body: `Pulling 1 of 1: ${image}\n[brine] html\n<i>said by the host</i>\nsynthetic\n<div role="alert">Update stopped</div>` }));
   await open(page);
   await page.getByRole('button', { name: 'Update', exact: true }).click();
   await page.getByRole('button', { name: 'Pull images' }).click();

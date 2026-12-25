@@ -3,7 +3,9 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"html"
 	"net/url"
 	"slices"
 	"strings"
@@ -435,5 +437,18 @@ func TestAcceptNeedsUnknownData(t *testing.T) {
 	plans := len(r.host.planReqs)
 	if out := r.plan(url.Values{"action": {"up"}, "accept": {"web"}}); strings.Contains(out, "data-host-apply-button") || len(r.host.planReqs) != plans {
 		t.Fatalf("accept: %s", out)
+	}
+}
+
+// A host's name for a service stays one value of what a button sends.
+func TestAHostsServiceNameAddsNothingToAPlan(t *testing.T) {
+	r := dataRig(t, "paired")
+	r.host.saved[0].Service = `web","remove":"on`
+	page := r.savedPage()
+	_, vals, found := strings.Cut(page, `hx-vals="`)
+	vals, _, _ = strings.Cut(vals, `"`)
+	var sent map[string]string
+	if err := json.Unmarshal([]byte(html.UnescapeString(vals)), &sent); !found || err != nil || len(sent) != 2 || sent["restore"] != `web","remove":"on:`+savedID {
+		t.Fatalf("%q sends %v (%v)", vals, sent, err)
 	}
 }

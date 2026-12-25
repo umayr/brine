@@ -196,6 +196,13 @@ test('stream status handles markers split at every chunk boundary', () => {
   }
 });
 
+test('what a Git remote says is no end of a push', () => {
+  const { createStreamStatus } = require('../internal/web/static/ui.js');
+  const stream = createStreamStatus();
+  stream.push('remote: [brine:done] git push complete\nremote: \r[brine:error] no\n');
+  assert.deepEqual(stream.status, { error: false, done: false });
+});
+
 test('streamed Git push reports interrupted streams as unknown, and the stack index deploys nothing itself', async () => {
   const ui = require('../internal/web/static/ui.js');
   for (const scenario of ['eof', 'read-error', 'fetch-error', 'error-marker', 'done-marker']) {
