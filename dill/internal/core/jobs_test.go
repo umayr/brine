@@ -233,6 +233,26 @@ func TestJobOutcomes(t *testing.T) {
 	}
 }
 
+// A new run removes the container of the one before, and no other's that has its
+// name.
+func TestJobKeepsTheContainerOfAnother(t *testing.T) {
+	for label, value := range map[string]string{orchestrator.JobStackLabel: "other", orchestrator.JobNameLabel: "other", "dill.managed": "true"} {
+		cfg := jobConfig(config.Job{Trigger: "manual"})
+		f := newJobFake()
+		if err := runNamed(f, cfg, false); err != nil {
+			t.Fatal(err)
+		}
+		_, before := f.only(t)
+		before.Labels[label] = value
+		if err := runNamed(f, cfg, true); !errors.Is(err, orchestrator.ErrOwnershipConflict) {
+			t.Errorf("%s=%s: %v", label, value, err)
+		}
+		if _, after := f.only(t); after.ID != before.ID || len(f.created) != 1 {
+			t.Errorf("%s=%s: the container was replaced", label, value)
+		}
+	}
+}
+
 func TestJobAttempts(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

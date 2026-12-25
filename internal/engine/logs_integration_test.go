@@ -8,6 +8,7 @@ package engine
 //	BRINE_TEST_LOGS=1 DOCKER_HOST=unix://... go test -tags "$BUILD_TAGS,integration" -run RealTimedLogs ./internal/engine
 
 import (
+	"context"
 	"io"
 	"os"
 	"strings"
@@ -39,7 +40,7 @@ func TestRealTimedLogs(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		_ = e.cli.ContainerRemove(t.Context(), made.ID, container.RemoveOptions{Force: true})
+		_ = e.cli.ContainerRemove(context.Background(), made.ID, container.RemoveOptions{Force: true})
 	})
 	if err := e.cli.ContainerStart(t.Context(), made.ID, container.StartOptions{}); err != nil {
 		t.Fatal(err)

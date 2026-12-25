@@ -40,3 +40,40 @@ func TestRemovalPlanNamesKeptNetworks(t *testing.T) {
 		}
 	}
 }
+
+// A down of the whole stack leaves no container of a job, also not of those its
+// hooks run. A down of one service keeps them, as the stack's records.
+func TestDownLeavesNoJobContainers(t *testing.T) {
+	for name, services := range map[string][]string{"stack": nil, "service": {"web"}} {
+		t.Run(name, func(t *testing.T) {
+			r := newUpRig(t, `amends "../dill.pkl"
+config { engine = "docker"
+  jobs { ["before"] { image = "busybox"; command = List("true") }; ["after"] { image = "busybox"; command = List("true") } }
+  services {
+    ["db"] { image = "busybox" }
+    ["web"] { image = "busybox"; hooks = new { beforeDown { new { job = "before" } }; afterDown { new { job = "after" } } } }
+  }
+}
+`, nil)
+			r.up()
+			down := r.request()
+			down.Action, down.Services, down.Recipe.ShipBinds, down.Recipe.BindRoot = host.Down, services, false, ""
+			down.Timeout = 0 // it has none
+			if err := r.run(down); err != nil {
+				t.Fatal(err, detailOf(err))
+			}
+			r.engine.mu.Lock()
+			defer r.engine.mu.Unlock()
+			var jobs []string
+			for _, c := range r.engine.sorted() {
+				if job := c.labels["dill.job-name"]; job != "" {
+					jobs = append(jobs, job)
+				}
+			}
+			slices.Sort(jobs)
+			if want := map[string][]string{"service": {"after", "before"}}[name]; !slices.Equal(jobs, want) {
+				t.Errorf("job containers: %v, want %v", jobs, want)
+			}
+		})
+	}
+}

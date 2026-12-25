@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -121,9 +122,35 @@ func (a *applyRun) removeWithHooks(ctx context.Context) error {
 		return err
 	}
 	if after != nil {
-		return after()
+		if err := after(); err != nil {
+			return err
+		}
+	}
+	if len(a.req.Request.Services) == 0 {
+		a.forgetJobs(ctx)
 	}
 	return nil
+}
+
+// forgetJobs removes the containers of the jobs that the down hooks ran: they
+// were made after the review listed the stack's, and as with dill down no record
+// stays once a whole stack is gone. It goes by the IDs this request made, and
+// takes only one that the engine says has ended. One that stays fails nothing:
+// the next Down lists it.
+func (a *applyRun) forgetJobs(ctx context.Context) {
+	jobs, ok := a.engine.(orchestrator.JobEngine)
+	if !ok {
+		return
+	}
+	var ids []string
+	a.with(func() { ids = slices.Collect(maps.Keys(a.jobIDs)) })
+	c, cancel := detached(ctx, changeDeadline)
+	defer cancel()
+	for _, id := range ids {
+		if state, err := jobs.InspectJob(c, id); err == nil && state.Exited {
+			_ = jobs.RemoveJob(c, id)
+		}
+	}
 }
 
 // buildRemoval lists what the request does. a.mu is held.

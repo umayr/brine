@@ -650,7 +650,8 @@
 // else is changed and the outcome is unknown.
 //
 // Down of a whole stack also removes the job containers, and with them the
-// outcomes they record. It removes no network, volume or image, as dill down
+// outcomes they record; those of its own down hooks too, once all of it went
+// well. It removes no network, volume or image, as dill down
 // does not: the stack's networks are listed with [VerbKeep].
 //
 // Down runs the down hooks the stack's containers declare, as dill down does.

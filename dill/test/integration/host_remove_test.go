@@ -674,6 +674,9 @@ func TestHostApplyDownHooks(t *testing.T) {
 	if names := stackContainerNames(t, f.env, f.stack); names != "" {
 		t.Fatal("left:", names)
 	}
+	if jobs := runEngine(t, f.env, "ps", "-a", "--filter", "label=dill.job-stack="+f.stack, "--format", "{{.Names}}"); strings.TrimSpace(jobs) != "" {
+		t.Fatal("job containers left:", jobs)
+	}
 }
 
 func TestHostApplyDownHookFails(t *testing.T) {
