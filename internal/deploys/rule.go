@@ -268,7 +268,7 @@ func (s *Service) RuleUpdate(ctx context.Context, name, by string, rule webhooks
 	}, send)
 	if edit.written && !out.Sent {
 		edit.release()
-		s.PutBackUpdate(ctx, name, change)
+		s.putBackUpdate(ctx, name, change)
 	}
 	return out, err
 }
@@ -349,6 +349,6 @@ func plansOnly(plan *agentapi.DeployPlan, service string) bool {
 // as they were.
 func (s *Service) SettleRuleUpdate(ctx context.Context, rec *hostdeploy.Record, change webhooks.UpdateChange) {
 	if rec != nil && rec.LeftNoChange() {
-		s.PutBackUpdate(ctx, rec.Stack, change)
+		s.putBackUpdate(ctx, rec.Stack, change)
 	}
 }

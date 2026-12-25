@@ -179,9 +179,9 @@ func (e *recipeEdit) write() error {
 	return store.WriteEditorFile(e.s.stacks, e.stack.Name, e.file, e.new)
 }
 
-// PutBackUpdate writes the image that a rule's change replaced into the recipe
+// putBackUpdate writes the image that a rule's change replaced into the recipe
 // again. A recipe that no longer holds the change is left as it is.
-func (s *Service) PutBackUpdate(ctx context.Context, name string, change webhooks.UpdateChange) {
+func (s *Service) putBackUpdate(ctx context.Context, name string, change webhooks.UpdateChange) {
 	if change.To == "" {
 		return
 	}

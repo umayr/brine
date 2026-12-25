@@ -317,7 +317,7 @@ func TestRulePutsTheRecipeBack(t *testing.T) {
 		if err := r.stacks.WriteFile("web", "compose.pkl", by); err != nil {
 			t.Fatal(err)
 		}
-		r.PutBackUpdate(t.Context(), "web", change)
+		r.putBackUpdate(t.Context(), "web", change)
 		if r.recipe(t) != by {
 			t.Fatal("a person's change was undone")
 		}
@@ -331,7 +331,7 @@ func TestRulePutsBackWhatWasNotSent(t *testing.T) {
 	if err := edit.write(); err != nil || !edit.written || r.recipe(t) == old {
 		t.Fatal(err)
 	}
-	r.PutBackUpdate(t.Context(), "web", change)
+	r.putBackUpdate(t.Context(), "web", change)
 	if r.recipe(t) != old {
 		t.Fatal(r.recipe(t))
 	}
