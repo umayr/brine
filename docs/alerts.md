@@ -37,7 +37,8 @@ already had keeps its choices: tick the new kinds to get them.
 A message has names and fixed words, never output, variables or secrets, and
 links to the page at the address you used when you saved the destination.
 
-- One failure is told once until it changes or something succeeds.
+- One failure is told once until it changes or something succeeds. A deploy of
+  other files or images that fails is another one.
 - A waiting automatic deploy is told once for each stack and reason, until a
   deploy succeeds. A reason that passes by itself (stack or host busy, host
   away or not ready, a failed pull) is told only when it is still there ten

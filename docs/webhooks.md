@@ -145,7 +145,7 @@ ones are made as soon as there is room; [alerts](alerts.md) do not wait for them
 
 | Events | When |
 |---|---|
-| `operation.accepted`, `.started`, then `.completed`, `.rejected` or `.outcome_unknown` | Any deploy, start, stop, restart, down, teardown, recover or backup sent to an agent, from any caller. Carries Dill's outcome. `rolled_back` is a failure. An unknown stays unknown |
+| `operation.accepted`, `.started`, then `.completed`, `.rejected` or `.outcome_unknown` | Any deploy, start, stop, restart, down, teardown, recover or backup sent to an agent, from any caller. Carries Dill's outcome, and a `version` that is the same for the same files and images. `rolled_back` is a failure. An unknown stays unknown |
 | `deploy.waiting_for_approval` | A deploy by a trigger, Git, a token or the API was planned on a stack that [needs a second person](deploying.md#needs-a-second-person) |
 | `git.sync.started`, `.completed`, `.failed`, `.outcome_unknown` | Git sync; `completed` has `changes_detected` |
 | `stack.created`, `.updated`, `.deleted` | Stack records changed; `reconciled: true` if recovered after a crash |

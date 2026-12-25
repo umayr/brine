@@ -182,6 +182,20 @@ func TestAlertRequestFormats(t *testing.T) {
 	}
 }
 
+func TestAnotherVersionThatFailsIsToldToo(t *testing.T) {
+	s, f, now := alertService(t)
+	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{"deploy_failed"}})
+	for i, version := range []string{"a", "a", "b", "b", "a"} {
+		e := deployEvent(fmt.Sprint("evt_", i), "failure", "execution_failed")
+		e.Version = version
+		publish(t, s, e)
+		drain(t, s, now)
+	}
+	if len(f.got) != 3 {
+		t.Fatalf("%d messages for the versions a, a, b, b, a", len(f.got))
+	}
+}
+
 func TestAlertsSayOnceAndGatherBursts(t *testing.T) {
 	s, f, now := alertService(t)
 	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{"deploy_failed", "rollback", "snapshot_failed"}})

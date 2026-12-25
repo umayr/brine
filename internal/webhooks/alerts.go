@@ -553,7 +553,8 @@ func alertChanges(e Event) []alertChange {
 				c.kinds = append(c.kinds, "rollback")
 			}
 			c.kinds = append(c.kinds, "deploy_failed")
-			c.state, item.State = state, state
+			// Another version that fails is news.
+			c.state, item.State = state+"|"+e.Version, state
 		case ActionBackup:
 			c.subject = "backup|" + where
 			if succeeded {

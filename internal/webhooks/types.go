@@ -46,6 +46,8 @@ type Event struct {
 	// Services are the broken services of stack.broken, or those that run again
 	// in stack.recovered.
 	Services []string `json:"services,omitempty"`
+	// Version is the same for two deploys of the same files and images.
+	Version string `json:"version,omitempty"`
 }
 
 // EventSnapshot is one save, restore, expiry or removal: operation is save,

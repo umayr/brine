@@ -642,3 +642,19 @@ func TestHostTriggerAndAPIRefuseLeftoverVolumes(t *testing.T) {
 		}
 	}
 }
+
+func TestEventVersionIsOfFilesAndImages(t *testing.T) {
+	rec := func(files, image string) *hostdeploy.Record {
+		return &hostdeploy.Record{FilesDigest: files, Plan: []byte(`{"images":{"items":[{"reference":"nginx:1","id":"` + image + `"}]}}`)}
+	}
+	one := eventVersion(rec("f1", "i1"))
+	if one == "" || one != eventVersion(rec("f1", "i1")) {
+		t.Fatalf("the same deploy: %q", one)
+	}
+	if one == eventVersion(rec("f1", "i2")) || one == eventVersion(rec("f2", "i1")) {
+		t.Fatal("another image or file is the same version")
+	}
+	if got := eventVersion(&hostdeploy.Record{}); got != "" {
+		t.Fatalf("a record without files: %q", got)
+	}
+}

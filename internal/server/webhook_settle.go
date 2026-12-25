@@ -90,7 +90,7 @@ func (d *webhookDispatcher) Settle(ctx context.Context, t webhooks.Trigger, r we
 		return result, true
 	}
 	op := d.s.webhooks.ResumeOperation(r.ID)
-	op.Report(eventSnapshots(rec))
+	op.Report(eventVersion(rec), eventSnapshots(rec))
 	for {
 		save, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		err = op.Finish(save, kind, outcome, effects, reason)
