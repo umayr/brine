@@ -183,6 +183,7 @@ func NewWithCredentials(cfg Config, dataDir string) (*Authenticator, Generated, 
 	a.login = loginCredential{user: stored.User, passwordHash: password}
 	a.tokenHash, a.metricsHash = token, stored.MetricsKey
 	a.management = &credentialManagement{dir: abs, fields: managed, digest: sha256.Sum256(data)}
+	a.unused.Store(generated.Password != "")
 	return a, generated, CredentialsPath(abs), nil
 }
 

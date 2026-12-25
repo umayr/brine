@@ -21,6 +21,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -65,6 +66,7 @@ type Authenticator struct {
 
 	noAuth bool
 	secure bool
+	unused atomic.Bool // the password was made by this process, and nobody has signed in with it
 	ttl    time.Duration
 
 	delay time.Duration // failed-login delay (tests set this to 0)
@@ -502,9 +504,10 @@ func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) 
 		if a.delay > 0 {
 			time.Sleep(a.delay)
 		}
-		a.renderLogin(w, r, "Invalid username or password.", http.StatusUnauthorized)
+		a.renderLogin(w, r, wrongPassword, http.StatusUnauthorized)
 		return
 	}
+	a.unused.Store(false)
 
 	// Only a verified sign-in is attributed; a failed one never records the submitted name.
 	noteIdentity(r.Context(), "login", login.user)
@@ -676,6 +679,10 @@ func (a *Authenticator) ClearSessionCookie(w http.ResponseWriter) {
 	})
 }
 
+const wrongPassword = "Invalid username or password."
+
+// renderLogin shows the sign-in page. It has the way to sign in and nothing else,
+// but for what helps now: why it did not work, and where a password is found.
 func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errMsg string, status int) {
 	// A refused sign-in posts where it was going; keep it for the next try.
 	next := r.URL.Query().Get("next")
@@ -688,10 +695,16 @@ func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errM
 		SignedOut bool
 		SSO       string // where the provider button leads; "" for none
 		Notice    string
+		First     bool // nobody has used the password that this process made
+		Wrong     bool // the password was not right
+		Given     bool // the password comes from how Brine is started
 	}{
 		Error:     errMsg,
 		Next:      safeNext(next),
 		SignedOut: r.URL.Query().Get("signedout") == "1",
+		First:     a.unused.Load(),
+		Wrong:     errMsg == wrongPassword,
+		Given:     !a.CredentialFields().Password,
 	}
 	if a.oidc != nil {
 		data.SSO = ssoStartPath
@@ -1096,19 +1109,20 @@ func signInPage(title, body string) string {
 `
 }
 
-var loginTemplate = template.Must(template.New("login").Parse(signInPage("Sign in", `    <h1>Welcome back.</h1>
-    {{if .Notice}}<p class="login-intro" role="status">{{.Notice}}</p>{{else if .SignedOut}}<p class="login-intro" role="status">You were signed out. Sign in to go back; anything you had typed there was not saved.</p>{{else}}<p class="login-intro">Sign in to manage your self-hosted services.</p>{{end}}
-    {{if .SSO}}{{if .Error}}<div class="ui-alert ui-alert-wrong" role="alert"><span class="ui-mark ui-mark-wrong" role="img" aria-label="Wrong"></span><p class="ui-alert-text">{{.Error}}</p></div>{{end}}
-    <a class="login-sso" href="{{.SSO}}">Sign in with SSO</a>
-    <p class="login-or">Or with the owner password</p>
-    {{end}}<form method="post" action="/login">
-    {{if and .Error (not .SSO)}}<div class="ui-alert ui-alert-wrong" role="alert"><span class="ui-mark ui-mark-wrong" role="img" aria-label="Wrong"></span><p class="ui-alert-text">{{.Error}}</p></div>{{end}}
+var loginTemplate = template.Must(template.New("login").Parse(signInPage("Sign in", `    <h1 class="sr-only">Sign in</h1>
+    {{if .Notice}}<p class="login-note" role="status">{{.Notice}}</p>{{else if .SignedOut}}<p class="login-note" role="status">You were signed out. What you had typed was not saved.</p>{{end}}
+    {{if .Error}}<div class="ui-alert ui-alert-wrong" role="alert"><span class="ui-mark ui-mark-wrong" role="img" aria-label="Wrong"></span><p class="ui-alert-text">{{.Error}}</p></div>{{end}}
+    {{if .SSO}}<a class="login-sso" href="{{.SSO}}">Sign in with SSO</a>
+    <details class="login-more"{{if or .Error .First}} open{{end}}><summary>Use the owner password</summary>{{end}}
+    <form method="post" action="/login">
     <input type="hidden" name="next" value="{{.Next}}">
     <label for="user">Username</label>
-    <input id="user" name="user" autocomplete="username"{{if not .SSO}} autofocus{{end}} required>
+    <input id="user" name="user" autocomplete="username"{{if or .Wrong (not .SSO)}} autofocus{{end}} required>
     <label for="password">Password</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required>
-    <button type="submit">Sign in</button>
+    <button type="submit"{{if .SSO}} class="login-quiet"{{end}}>Sign in</button>
     </form>
-    <p class="login-hint">First run? Brine printed the password when it first started. Lost it? Stop Brine and run <span class="mono">brine --reset-owner-password</span> <span class="mono">--data-dir &lt;dir&gt;</span> on its machine.</p>
+    {{if .Wrong}}<p class="login-hint">{{if .Given}}Lost it? It is set where Brine is started: <span class="mono">BRINE_AUTH_PASSWORD</span> or <span class="mono">--auth-password</span>.{{else}}Lost it? Stop Brine and run <span class="mono">brine --reset-owner-password</span> <span class="mono">--data-dir &lt;dir&gt;</span> on its machine.{{end}}</p>
+    {{else if .First}}<p class="login-hint">First time here? Brine printed the username and password when it started.</p>
+    {{end}}{{if .SSO}}</details>{{end}}
 `)))

@@ -26,6 +26,8 @@
 .login-note { margin: 0 0 var(--space-3); font-size: var(--font-size-sm); color: var(--text-muted); overflow-wrap: anywhere; }
 .login-card button.login-quiet { border-color: var(--line-strong); background: transparent; color: var(--text-default); }
 .login-card form ~ form[action="/logout"], .login-more { margin-top: var(--space-4); }
+.login-more[open] summary { margin-bottom: var(--space-4); }
+.login-card .ui-alert { margin-bottom: var(--space-4); }
 #factor-code-field:not([hidden]) { display: grid; gap: var(--space-1-5); }
 .login-more summary { font-size: var(--font-size-sm); color: var(--text-muted); cursor: pointer; }
 .login-more form { margin-top: var(--space-3); }
