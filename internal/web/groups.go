@@ -592,18 +592,18 @@ func (l listGroups) apply(v *stacksView) {
 		})
 		v.Reading = slices.ContainsFunc(v.Items, func(i stackItem) bool { return i.Reading })
 	}
-	for n := range v.Items {
-		v.Items[n].InGroups = strings.Join(names[v.Items[n].Name], ", ")
-		v.Items[n].Filter += " " + v.Items[n].InGroups
+	name := func(items []stackItem) {
+		for n := range items {
+			items[n].InGroups = strings.Join(names[items[n].Name], ", ")
+			items[n].Filter += " " + items[n].InGroups
+		}
 	}
+	name(v.Items)
 	for n := range v.Groups {
 		v.Groups[n].Items = slices.DeleteFunc(v.Groups[n].Items, func(i stackItem) bool {
 			return !slices.ContainsFunc(v.Items, func(o stackItem) bool { return o.Name == i.Name })
 		})
-		for m, i := range v.Groups[n].Items {
-			v.Groups[n].Items[m].InGroups = strings.Join(names[i.Name], ", ")
-			v.Groups[n].Items[m].Filter += " " + strings.Join(names[i.Name], ", ")
-		}
+		name(v.Groups[n].Items)
 	}
 	v.Groups = slices.DeleteFunc(v.Groups, func(g stackGroup) bool { return len(g.Items) == 0 })
 	v.TableGroups = []stackGroup{{Items: v.Items}}

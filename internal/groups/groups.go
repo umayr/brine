@@ -219,16 +219,13 @@ func RuleFor(all []Group, stackID string) (from *Group, choices []Group) {
 		}
 		choices = append(choices, g)
 	}
-	switch {
-	case len(choices) < 2:
-		if len(choices) == 1 {
-			return &choices[0], nil
-		}
+	switch len(choices) {
+	case 0:
 		return nil, nil
-	case from != nil:
-		return from, choices
+	case 1:
+		return &choices[0], nil
 	}
-	return nil, choices
+	return from, choices
 }
 
 // Save adds a group, or changes the one with in.ID if it is still in.Version.
