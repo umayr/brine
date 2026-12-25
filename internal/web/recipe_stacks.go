@@ -67,6 +67,7 @@ func (h *catalogPages) recipeStackCreate(w http.ResponseWriter, r *http.Request)
 		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}
+	h.created(r, name)
 	location := "/stacks/" + url.PathEscape(name)
 	if len(secrets) > 0 {
 		location += "?" + url.Values{"secret": secrets}.Encode()

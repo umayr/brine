@@ -24,6 +24,9 @@ type AgentSource struct {
 	// Moved says that it is held for the new address, branch or folder of its
 	// repository, and not for an agent. See MoveGitSource.
 	Moved bool `json:"moved,omitempty"`
+	// Restored says that it is held because an earlier version of the files was
+	// restored, and not for an agent's draft.
+	Restored bool `json:"restored,omitempty"`
 }
 
 // agentWrote marks the stack, whose SourceDigest was before until then. What an
@@ -32,7 +35,7 @@ func (s *Stack) agentWrote(before string) {
 	if s.Agent == nil {
 		s.Agent = &AgentSource{}
 	}
-	s.Agent.At, s.Agent.Moved = time.Now().UTC(), false
+	s.Agent.At, s.Agent.Moved, s.Agent.Restored = time.Now().UTC(), false, false
 	if !s.Agent.Held {
 		s.Agent.Held, s.Agent.Before = true, before
 	}
@@ -73,6 +76,20 @@ func (s *FSStore) SourceDigest(name string) (string, error) {
 // they have, so that a plan which read them in between is not taken for one of
 // the new text.
 func (s *FSStore) MarkAgentSource(name, before string) error {
+	return s.mark(name, func(stack *Stack) { stack.agentWrote(before) })
+}
+
+// MarkRestored is MarkAgentSource for an earlier version of the stack's files. It
+// may hold an agent's text, and nobody has seen its plan since.
+func (s *FSStore) MarkRestored(name, before string) error {
+	return s.mark(name, func(stack *Stack) {
+		agents := stack.Agent != nil && stack.Agent.Held && !stack.Agent.Restored
+		stack.agentWrote(before)
+		stack.Agent.Restored = !agents
+	})
+}
+
+func (s *FSStore) mark(name string, how func(*Stack)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ValidateStackName(name); err != nil {
@@ -82,8 +99,14 @@ func (s *FSStore) MarkAgentSource(name, before string) error {
 	if err != nil {
 		return err
 	}
-	stack.agentWrote(before)
+	how(stack)
 	return s.writeMetaRaw(stack)
+}
+
+// SourceRestored is whether what AgentUnseen reports is AgentSource.Restored.
+func (s *FSStore) SourceRestored(name string) (bool, error) {
+	stack, err := s.Get(name)
+	return err == nil && stack.Agent != nil && stack.Agent.Held && stack.Agent.Restored, err
 }
 
 // AgentUnseen reports whether the stack's source holds what an agent wrote and
@@ -120,6 +143,6 @@ func (s *FSStore) AgentSourceSeen(name string, through time.Time) error {
 	if stack.Agent == nil || !stack.Agent.Held || !through.After(stack.Agent.At) {
 		return nil
 	}
-	stack.Agent.Held, stack.Agent.Before, stack.Agent.Moved = false, "", false
+	stack.Agent.Held, stack.Agent.Before, stack.Agent.Moved, stack.Agent.Restored = false, "", false, false
 	return s.writeMetaRaw(stack)
 }

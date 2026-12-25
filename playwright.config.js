@@ -33,6 +33,7 @@ process.env.BRINE_DOWN_FIXTURE_BASE_URL ||= testURL(88);
 process.env.BRINE_LOCAL_DEPLOY_BASE_URL ||= testURL(94);
 process.env.BRINE_UPDATE_BASE_URL ||= testURL(95);
 process.env.BRINE_ROLLBACK_BASE_URL ||= testURL(96);
+process.env.BRINE_VERSIONS_BASE_URL ||= testURL(133);
 process.env.BRINE_RECIPES_BASE_URL ||= testURL(97);
 process.env.BRINE_AGENTS_BASE_URL ||= testURL(99);
 process.env.BRINE_BRING_BASE_URL ||= testURL(100);
@@ -66,6 +67,8 @@ module.exports = defineConfig({
     fixture('--auth --synthetic-local-deploys', 116),
     // Its own: it makes and removes networks.
     fixture('--auth --synthetic-local-deploys --synthetic-networks', 131),
+    // Its own: it saves and restores a stack's files.
+    fixture('--synthetic-rollback --synthetic-versions', 133),
     fixture('--synthetic-factors', 130),
     fixture('--scenario unavailable', 88, ''),
     fixture('--auth --audit-state unavailable', 90),

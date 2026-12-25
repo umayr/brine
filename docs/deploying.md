@@ -518,7 +518,8 @@ so set the [stop timeout](../README.md#docker).
 
 ## History
 
-**History** lists the stack's requests with Dill's outcome. Brine keeps the 20
+**History** lists the stack's requests with Dill's outcome, among the [versions of
+its files](source-history.md). Brine keeps the 20
 newest finished ones, plus open ones and those still needed for what runs or for
 saved data. An unreadable record blocks deploys until fixed or removed.
 **Activity** and **Attention** show failures and unknown results across stacks;

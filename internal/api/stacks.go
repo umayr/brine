@@ -25,6 +25,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/pkl"
@@ -172,6 +173,7 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	h.Versions.Saved(r.Context(), stack.Name, auth.By(r.Context()), history.API)
 	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))
 }
 
@@ -194,7 +196,7 @@ func (h *stackHandler) update(w http.ResponseWriter, r *http.Request) {
 	if refuseStaleSave(w, r, func() (string, error) { return h.Stacks.ReadPkl(name) }) {
 		return
 	}
-	made, ok := h.changing(w, r, name)
+	made, ok := h.saving(w, r, name)
 	if !ok {
 		return
 	}
@@ -267,7 +269,7 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 	defer unlock()
 	stack, err := h.Stacks.Get(name)
 	if errors.Is(err, store.ErrStackUnreadable) {
-		h.deleteUnreadable(w, name, opts)
+		h.deleteUnreadable(r.Context(), w, name, opts)
 		return
 	}
 	if err != nil {
@@ -353,7 +355,7 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 // deleteUnreadable removes the folder of a stack whose data is missing or
 // damaged, after its name was typed. Where it deployed is not known, so nothing
 // is sent anywhere.
-func (h *stackHandler) deleteUnreadable(w http.ResponseWriter, name string, opts deleteOptions) {
+func (h *stackHandler) deleteUnreadable(ctx context.Context, w http.ResponseWriter, name string, opts deleteOptions) {
 	refuse := func(status int, msg string) {
 		writeJSON(w, status, map[string]string{"error": msg + " Nothing was deleted.", "code": "not_deleted"})
 	}
@@ -371,6 +373,7 @@ func (h *stackHandler) deleteUnreadable(w http.ResponseWriter, name string, opts
 			refuse(http.StatusInternalServerError, "The stack's folder could not be deleted.")
 			return
 		}
+		h.dropVersions(ctx, name)
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
@@ -994,7 +997,7 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusRequestEntityTooLarge, "The file is larger than the stack's files may be")
 			return
 		}
-		made, ok := h.changing(w, r, name)
+		made, ok := h.saving(w, r, name)
 		if !ok {
 			return
 		}
@@ -1013,7 +1016,7 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	made, ok := h.changing(w, r, name)
+	made, ok := h.saving(w, r, name)
 	if !ok {
 		return
 	}
@@ -1033,7 +1036,7 @@ func (h *stackHandler) deleteFile(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	filename := routeFilename(r)
-	made, ok := h.changing(w, r, name)
+	made, ok := h.saving(w, r, name)
 	if !ok {
 		return
 	}
@@ -1059,7 +1062,7 @@ func (h *stackHandler) setEntrypoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	made, ok := h.changing(w, r, name)
+	made, ok := h.saving(w, r, name)
 	if !ok {
 		return
 	}
@@ -1532,4 +1535,15 @@ func (h *stackHandler) changing(w http.ResponseWriter, r *http.Request, name str
 			log.Print("Who changed a stack could not be saved again after the change")
 		}
 	}, true
+}
+
+// saving is changing for a save of the stack's files, of which it keeps the
+// versions before and after.
+func (h *stackHandler) saving(w http.ResponseWriter, r *http.Request, name string) (made func(), ok bool) {
+	changed, ok := h.changing(w, r, name)
+	if !ok {
+		return nil, false
+	}
+	saved := h.Versions.Saving(r.Context(), name, auth.By(r.Context()), history.API)
+	return func() { changed(); saved() }, true
 }

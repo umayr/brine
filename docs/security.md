@@ -11,7 +11,7 @@ route it does not list is the owner's.
 | An agent | `GET /agent/connect`, proving its key inside the connection |
 | A webhook sender | `POST /hooks/trg_<id>`, with a valid signature ([webhooks](webhooks.md)) |
 | The metrics key | `GET /metrics` only, no query string ([metrics](metrics.md)) |
-| A viewer | What is running, logs, deploy history, saved-data lists, [runs](runs.md) and update notices. No source, variables, secrets or label values |
+| A viewer | What is running, logs, deploy history, saved-data lists, [runs](runs.md) and update notices. No source or its versions, variables, secrets or label values |
 | A deployer | Also: source, plan, deploy, update, start, stop, restart, down, jobs, backups now, planning and starting a run, Git pull, checking for newer images, making a [shared network](containers.md#shared-networks). A go back can also pause Git auto-deploy |
 | A limited token | The API routes [below](#limited-tokens), for the stacks it was made for. Nothing else |
 | An agent's token | `/api/agent/*` and, when switched on, `/mcp`, for the stacks it was made for ([below](#agents)). Nothing else |
@@ -148,7 +148,8 @@ agent; they are sent marked as data.
   - If Brine cannot read whether a stack is held, it is (`agent_source_unknown`). A
     stack that got other files with [another address of its
     repository](git.md#another-address-branch-or-folder) is held the same way
-    (`repository_moved`).
+    (`repository_moved`), and so is one whose files were
+    [restored](source-history.md#restore) (`source_restored`).
 - **Saved [registry logins](deploying.md#private-registries) stay out of it.** A draft's
   check and plan send none to a host, and an agent is not told of any. The draft's page tells
   you which new images would be pulled with one.

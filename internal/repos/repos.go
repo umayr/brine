@@ -18,6 +18,7 @@ import (
 
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/store"
 )
@@ -81,6 +82,9 @@ type Service struct {
 	root   string
 	stacks *store.FSStore
 	git    *gitpkg.Runner
+	// versions keeps a workspace stack's files before it takes them from Git, or
+	// is nil.
+	versions *history.History
 	// lock takes a stack's operation lock. A caller that needs both takes it
 	// before the repository's.
 	lock     func(context.Context, string) (func(), error)
@@ -92,8 +96,8 @@ type Service struct {
 	locks map[string]*sync.Mutex
 }
 
-func New(dataDir string, stacks *store.FSStore, git *gitpkg.Runner, lock func(context.Context, string) (func(), error)) *Service {
-	return &Service{root: filepath.Join(dataDir, "repositories"), stacks: stacks, git: git, lock: lock, locks: map[string]*sync.Mutex{}}
+func New(dataDir string, stacks *store.FSStore, git *gitpkg.Runner, versions *history.History, lock func(context.Context, string) (func(), error)) *Service {
+	return &Service{root: filepath.Join(dataDir, "repositories"), stacks: stacks, git: git, versions: versions, lock: lock, locks: map[string]*sync.Mutex{}}
 }
 
 func (s *Service) hold(id string) func() {

@@ -137,7 +137,7 @@ func (h *updatePages) stackVersion(w http.ResponseWriter, r *http.Request) {
 	case st.Git != nil:
 		say(versionChange{Why: "This stack is from Git, so nothing was written. Commit the change in the repository.", Old: ref, New: next, Places: inRepository(st, places)})
 	default:
-		made, ok := h.changing(w, r, name)
+		made, ok := h.saving(w, r, name)
 		if !ok {
 			return
 		}

@@ -44,7 +44,7 @@ func newRepoDeployRig(t *testing.T) *repoDeployRig {
 	if r.at, err = r.store.RepoDir("g"); err != nil { // <data>/stacks/g/repo
 		t.Fatal(err)
 	}
-	r.service = repos.New(filepath.Dir(filepath.Dir(filepath.Dir(r.at))), r.store, r.handler.Git, r.handler.Deploys.Lock)
+	r.service = repos.New(filepath.Dir(filepath.Dir(filepath.Dir(r.at))), r.store, r.handler.Git, nil, r.handler.Deploys.Lock)
 	r.handler.Repos = r.service
 	r.remake(t)
 	repo, err := r.service.Connect(ctx, repos.Spec{URL: "file://" + r.origin})

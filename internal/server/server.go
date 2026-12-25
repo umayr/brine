@@ -27,6 +27,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/groups"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/metricshistory"
@@ -75,6 +76,7 @@ type Server struct {
 	secrets        *secretfiles.Manager
 	registryLogins *registrylogin.Store
 	catalogs       *catalog.Sources
+	versions       *history.History
 	repos          *repos.Service
 	deploys        *deploys.Service
 	gitDeployer    *deploys.AutoDeployer
@@ -122,6 +124,7 @@ func New(d Deps) (_ *Server, err error) {
 		}
 	}()
 	d.Git.Credentials, d.Git.Settings = gitcred.Open(cfg.DataDir), git.OpenSettings(cfg.DataDir)
+	s.versions = history.Open(context.Background(), cfg.DataDir, d.Stacks, d.Git)
 	if err := s.openSecretSources(); err != nil {
 		return nil, err
 	}
@@ -162,7 +165,7 @@ func (s *Server) route() error {
 		Groups: s.groups, Runs: s.runs, Moves: s.moves, RepositoryMoved: s.gitDeployer.Owe, DataDir: cfg.DataDir,
 		Engine: cfg.Engine, Timeouts: timeouts, DeployTimeout: cfg.DeployTimeout, Dev: cfg.Dev,
 		Paired: s.Hosts.Paired, Pairing: s.Pairing, PairingOff: s.PairingOff, LoopbackOnly: s.Hosts.Paired != nil && net.ParseIP(cfg.Bind).IsLoopback(),
-		Webhooks: s.webhooks, Triggers: s.webhookDispatcher, History: s.history, Metrics: cfg.Metrics,
+		Webhooks: s.webhooks, Triggers: s.webhookDispatcher, History: s.history, Versions: s.versions, Metrics: cfg.Metrics,
 	}
 	if s.Hosts.Local != nil {
 		if abs, err := filepath.Abs(cfg.DataDir); err == nil {
@@ -187,7 +190,7 @@ func (s *Server) route() error {
 		}
 	}
 	answers, err := api.New(api.Deps{
-		Agent: s.Agent, Stacks: s.Stacks, Recipes: s.Recipes, Git: s.Git, Timeouts: timeouts, DeployTimeout: cfg.DeployTimeout, Engine: cfg.Engine,
+		Agent: s.Agent, Stacks: s.Stacks, Recipes: s.Recipes, Git: s.Git, Versions: s.versions, Timeouts: timeouts, DeployTimeout: cfg.DeployTimeout, Engine: cfg.Engine,
 		Deploys: hostStacks{s}, Disk: s.deploys.Requests, LocalOff: s.deploys.LocalOff(), Paired: s.Hosts.Paired, Agents: s.Hosts,
 		Fetch:             func(ctx context.Context, id string) error { _, err := s.repos.Fetch(ctx, id); return err },
 		RemoveSecretFiles: s.deploys.RemoveSecretFiles, OnDeleted: s.forgetStack,

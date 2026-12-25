@@ -8,6 +8,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
@@ -223,5 +224,6 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	h.Versions.Saved(r.Context(), name, auth.By(r.Context()), history.API)
 	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))
 }

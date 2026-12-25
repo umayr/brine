@@ -32,8 +32,8 @@ them from the repository.
   dots; no `meta.json` at the top. 128 files and 4 MiB per stack, including
   Pkl.
 - Only files made in the editor are source. What a container writes beside them
-  is never uploaded, edited or restored, and a source restore refuses while such
-  a file is in the folder it would replace.
+  is never uploaded, edited or restored, and a [restore](source-history.md#restore)
+  is refused where it would write over such a file.
 - **Uploaded files are mode 0644 in 0755 folders**, so scripts lose the
   executable bit (run them through their interpreter), and keys belong in
   [secrets](secrets.md), not here. Links must be relative and stay inside the

@@ -31,6 +31,17 @@ func ruleRig(t *testing.T) (r *rig, base, after *[]*agentapi.PlannedChange) {
 
 const oldImage = `image = "` + hosttest.WebImage + `"`
 
+// saves are what made the versions of the stack's files, oldest first.
+func (r *rig) saves(t *testing.T) (all []string) {
+	t.Helper()
+	versions, err := r.versions.List(t.Context(), r.stack(t), 0, -1)
+	testutil.OK(t, err)
+	for _, v := range slices.Backward(versions) {
+		all = append(all, strings.TrimSpace(string(v.How)+" "+v.By))
+	}
+	return all
+}
+
 func (r *rig) due(t *testing.T, steps ...string) []webhooks.UpdateChange {
 	t.Helper()
 	return r.Offers(r.stack(t), webhooks.Trigger{Steps: steps}).Due
@@ -104,6 +115,9 @@ func TestRuleChangesTheRecipeOnlyWithItsDeploy(t *testing.T) {
 	}
 	if rec := out.Record; !rec.Succeeded() || rec.Actor != ruleActor || rec.ActionName() != hostdeploy.ActionUpdate || !rec.Rollback() {
 		t.Fatalf("%+v", rec)
+	}
+	if got := r.saves(t); !slices.Equal(got, []string{"outside", "outside", "update-rule"}) {
+		t.Fatal(got)
 	}
 	if len(r.host.Pulled) != 1 || r.host.Pulled[0].GetReference() != hosttest.LaterImage {
 		t.Fatal("pulled", r.host.Pulled)
@@ -295,11 +309,15 @@ func TestRulePutsTheRecipeBack(t *testing.T) {
 			if err != nil || !out.Sent {
 				t.Fatal(out, err)
 			}
+			saves := len(r.saves(t))
 			for range 2 { // a restart may settle it again
 				r.SettleRuleUpdate(context.Background(), out.Record, change)
 				if back := r.recipe(t) == old; back != c.back {
 					t.Fatalf("back %t: %s", back, r.recipe(t))
 				}
+			}
+			if back := len(r.saves(t)) == saves+1; back != c.back {
+				t.Fatal(r.saves(t))
 			}
 		})
 	}

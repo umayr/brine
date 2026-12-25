@@ -359,6 +359,8 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 			Tip: "Triggers, schedules, auto-deploy, updates, jobs and tokens are refused until then, a scheduled stop too, so the app keeps running. A change of the files after Plan needs another one. Stop here still works.", Buttons: planButtons("plan", "Plan")}
 		if errors.Is(held, hostdeploy.ErrMovedSource) {
 			a.ID, a.Text = "stack-moved-source", "Its repository has another address, branch or folder. Nothing deploys it on its own until a person has applied its plan and that succeeded."
+		} else if errors.Is(held, hostdeploy.ErrRestoredSource) {
+			a.ID, a.Text = "stack-restored-source", "An earlier version of its files was restored. Nothing deploys it on its own until a person has applied its plan and that succeeded."
 		} else if !errors.Is(held, hostdeploy.ErrAgentSource) {
 			a.Level, a.Text = levelUnknown, "Whether an agent wrote its source cannot be read, so nothing deploys it on its own."
 		}

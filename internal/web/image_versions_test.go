@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/testutil"
@@ -96,6 +97,10 @@ func TestChangeVersionWritesOnlyTheImageString(t *testing.T) {
 	if r.host.Applies != applies {
 		t.Fatal("a change of version deployed")
 	}
+	stack, _ := r.store.Get("web")
+	if v, err := r.handler.Versions.List(t.Context(), stack, 0, 1); err != nil || len(v) != 1 || v[0].How != history.Browser || v[0].Changed != 1 {
+		t.Fatalf("%+v %v", v, err)
+	}
 	// The deploy it was offered for no longer matches the file.
 	if _, location, body = askVersion(r, r.session, "web", "9.9"); location != "" || !strings.Contains(body, "change it by hand") || read() != want {
 		t.Fatal(location, body)
@@ -162,7 +167,7 @@ func TestChangeVersionOfARepositorysStackIsPending(t *testing.T) {
 		}
 	}
 	data := filepath.Dir(filepath.Dir(filepath.Dir(repo)))
-	service := repos.New(data, r.store, gitpkg.New(), r.handler.Deploys.Lock)
+	service := repos.New(data, r.store, gitpkg.New(), nil, r.handler.Deploys.Lock)
 	r.handler.Repos = service
 	r.remake(t)
 	at := filepath.Join(data, "repositories", "homelab")

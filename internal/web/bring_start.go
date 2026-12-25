@@ -135,6 +135,7 @@ func (h *bringPages) makeBrought(r *http.Request, on, name, recipe string, runni
 	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
 		return false, sentence(err.Error()) + "."
 	}
+	h.created(r, name)
 	return true, h.startBrought(r, on, stack, start)
 }
 

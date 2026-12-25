@@ -11,6 +11,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostengine"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/httpx"
@@ -20,10 +21,12 @@ import (
 // Deps is what the API is made of. Everything but Paired and LocalOff must be
 // there.
 type Deps struct {
-	Agent         agent.Agent
-	Stacks        *store.FSStore
-	Recipes       store.RecipeStore
-	Git           *git.Runner
+	Agent   agent.Agent
+	Stacks  *store.FSStore
+	Recipes store.RecipeStore
+	Git     *git.Runner
+	// Versions keeps the versions of workspace stacks' files.
+	Versions      *history.History
 	Timeouts      httpx.Timeouts
 	DeployTimeout time.Duration
 	// Engine is the engine of this machine, which a converted recipe names.
@@ -60,7 +63,7 @@ func New(d Deps) (*API, error) {
 		what    string
 		missing bool
 	}{
-		{"Agent", d.Agent == nil}, {"Stacks", d.Stacks == nil}, {"Recipes", d.Recipes == nil}, {"Git", d.Git == nil},
+		{"Agent", d.Agent == nil}, {"Stacks", d.Stacks == nil}, {"Recipes", d.Recipes == nil}, {"Git", d.Git == nil}, {"Versions", d.Versions == nil},
 		{"Deploys", d.Deploys == nil}, {"Disk", d.Disk == nil}, {"Agents", d.Agents == nil}, {"Fetch", d.Fetch == nil},
 		{"RemoveSecretFiles", d.RemoveSecretFiles == nil}, {"OnDeleted", d.OnDeleted == nil},
 	} {
@@ -140,6 +143,8 @@ func (a *API) Mount(r chi.Router) {
 
 					// Multi-file management
 					r.Get("/files", sh.listFiles)
+					r.Get("/versions", sh.listVersions)
+					r.Get("/versions/{number}", sh.getVersion)
 					r.Post("/entrypoint", sh.setEntrypoint)
 					r.Route("/files/{filename}", func(r chi.Router) {
 						r.Get("/", sh.getFile)

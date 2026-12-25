@@ -91,7 +91,7 @@ func main() {
 	defer stop()
 	p := brinetest.Open(dir, stacks, pages.Git, pages.Deploys)
 	pages.Audit, pages.Secrets, pages.RegistryLogins, pages.Destinations, pages.Repos = p.Audit, p.Secrets, p.RegistryLogins, p.Destinations, p.Repos
-	pages.Catalogs, pages.Agents, pages.Groups, pages.Runs = p.Catalogs, p.Agents, p.Groups, p.Runs
+	pages.Catalogs, pages.Agents, pages.Groups, pages.Runs, pages.Versions = p.Catalogs, p.Agents, p.Groups, p.Runs, p.Versions
 	if pages.Moves == nil {
 		pages.Moves = p.Moves
 	}

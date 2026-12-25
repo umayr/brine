@@ -467,7 +467,7 @@ func (h *catalogPages) recipeAccept(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	made, ok := h.changing(w, r, name)
+	made, ok := h.saving(w, r, name)
 	if !ok {
 		return
 	}

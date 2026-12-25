@@ -162,6 +162,7 @@ func (h *bringPages) composeCreate(w http.ResponseWriter, r *http.Request) {
 		refuse(sentence(err.Error()) + ".")
 		return
 	}
+	h.created(r, name)
 	location := "/stacks/" + name
 	query := composeNotice(r.PostForm)
 	if lacked := h.catalog.lackedSecrets(r.Context(), name).Encode(); lacked != "" {

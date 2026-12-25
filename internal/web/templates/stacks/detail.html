@@ -86,6 +86,7 @@
     {{if .HostCanRunJob}}<button type="button" id="host-job-button" class="ui-button ui-button-ghost" data-stack-action data-palette-action="Run job"
       {{- if $off}} aria-disabled="true" data-off data-idle="Run job is off: {{$off}}" data-tip="Run job is off: {{$off}}" aria-describedby="actions-off-reason"
       {{- else}} aria-expanded="false" aria-controls="host-job-form" data-tip="Run one of this stack's jobs on {{$where}}, reviewed before anything is sent"{{if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}{{end}}>{{icon "terminal"}}<span>Run job</span><span class="ui-action-does" aria-hidden="true">Run one of this stack&#39;s jobs, reviewed first</span></button>{{end}}
+    {{if and .CanOwn .Owner (not .Stack.Git)}}<button type="button" id="stack-restore-button" class="ui-button ui-button-ghost" data-palette-action="Restore" data-tip="Choose an earlier version of the files in History, and review it first. Nothing is deployed.">{{icon "history"}}<span>Restore</span><span class="ui-action-does" aria-hidden="true">Choose an earlier version of the files, reviewed first</span></button>{{end}}
     <span class="ui-grow"></span>
     {{if .HostCanDown}}<button data-bar-danger type="button" id="host-down-button" class="ui-button ui-button-outline" data-stack-action data-host-plan-button data-palette-action="Down"
       {{- if $off}} aria-disabled="true" data-off data-idle="Down is off: {{$off}}" data-tip="Down is off: {{$off}}" aria-describedby="actions-off-reason"
@@ -97,12 +98,12 @@
       {{if .CanOwn}}{{if .Stack.Host}}
       {{if .ForgetOffered}}{{$lost := .HostName}}<button type="button" id="stack-move-button" class="ui-button ui-button-outline" data-bar-danger data-stack-action data-tip="Keep the stack file and other files and deploy to another target instead. Asks you to type the stack name." data-dialog-open="move-host-dialog">{{icon "arrow-right"}}<span>Move to another host</span><span class="ui-action-does" aria-hidden="true">Keep the files and deploy to another target. Asks you to type the name.</span></button>
       <button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-bar-danger data-stack-action data-tip="Delete only Brine's record of this stack, as its host cannot be reached. Asks you to type the stack name."
-        data-removes="forget" data-question="Forget {{$name}}? This deletes only the record Brine keeps. Containers, volumes and files on {{$lost}} stay, and Brine cannot tell what is running there.{{if .ForgetUnresolved}} A request for this stack has no final answer: it may have changed the host.{{end}}">{{icon "x"}}<span>Forget this stack</span><span class="ui-action-does" aria-hidden="true">Delete only Brine&#39;s record of it. Asks you to type its name.</span></button>
+        data-removes="forget" data-question="Forget {{$name}}? This deletes only the record Brine keeps. Containers, volumes and files on {{$lost}} stay, and Brine cannot tell what is running there.{{if .ForgetUnresolved}} A request for this stack has no final answer: it may have changed the host.{{end}}{{if not .Stack.Git}} The history of its files is deleted too.{{end}}">{{icon "x"}}<span>Forget this stack</span><span class="ui-action-does" aria-hidden="true">Delete only Brine&#39;s record of it. Asks you to type its name.</span></button>
       {{else}}<button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-bar-danger data-stack-action data-tip="Remove this stack from Brine only when {{.HostName}} shows none of its containers. Nothing on the host is changed. Asks you to type the stack name."
-        data-removes="record" data-question="Remove {{$name}} from Brine? Brine deletes it only if {{.HostName}} shows none of its containers. Nothing on the host is changed.">{{icon "x"}}<span>Delete</span><span class="ui-action-does" aria-hidden="true">Remove the stack from Brine. Asks you to type its name.</span></button>{{end}}
+        data-removes="record" data-question="Remove {{$name}} from Brine? Brine deletes it only if {{.HostName}} shows none of its containers. Nothing on the host is changed.{{if not .Stack.Git}} The history of its files is deleted too.{{end}}">{{icon "x"}}<span>Delete</span><span class="ui-action-does" aria-hidden="true">Remove the stack from Brine. Asks you to type its name.</span></button>{{end}}
       {{else}}
       <button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-bar-danger data-stack-action data-tip="Remove this stack from Brine and stop its containers. Asks you to type the stack name."
-        data-removes="containers" data-question="Remove {{$name}} from Brine? Its containers will be stopped and removed.{{if .LocalDataPath}} The folder {{.LocalDataPath}}, with its bound files and the data its containers wrote, stays on Brine's own host.{{end}}"{{if .LocalDeploysOff}} disabled aria-describedby="local-deploys-off-reason"{{end}}>{{icon "x"}}<span>Delete</span><span class="ui-action-does" aria-hidden="true">Take the stack down and remove it from Brine. Asks you to type its name.</span></button>
+        data-removes="containers" data-question="Remove {{$name}} from Brine? Its containers will be stopped and removed.{{if .LocalDataPath}} The folder {{.LocalDataPath}}, with its bound files and the data its containers wrote, stays on Brine's own host.{{end}}{{if not .Stack.Git}} The history of its files is deleted too.{{end}}"{{if .LocalDeploysOff}} disabled aria-describedby="local-deploys-off-reason"{{end}}>{{icon "x"}}<span>Delete</span><span class="ui-action-does" aria-hidden="true">Take the stack down and remove it from Brine. Asks you to type its name.</span></button>
       {{end}}{{end}}
     </div>{{end}}
     <button type="button" class="ui-bar-more" data-sheet="actions-sheet" aria-haspopup="dialog">More</button>
@@ -421,11 +422,12 @@
   {{end}}
   <section id="panel-History" role="tabpanel" aria-labelledby="tab-History" tabindex="0" class="stack-section" hidden>
     {{if and (or .Stack.Host .LocalDeploy) (not .Owner)}}
-    <p class="ui-action-note" id="stack-history-owner">{{icon "info"}}<span>Deploy history and snapshots are read only for the signed-in owner, so they are not shown here.</span></p>
+    <p class="ui-action-note" id="stack-history-owner">{{icon "info"}}<span>Versions, deploy history and snapshots are read only for the signed-in owner, so they are not shown here.</span></p>
     {{else if or .Stack.Host .LocalDeploy}}
     <div id="stack-host-history" hx-get="/web/stacks/{{$name}}/host/history" hx-trigger="load, load-history from:#panel-History" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'>
-      <div class="stack-loading" role="status">Loading host deploys…</div>
+      <div class="stack-loading" role="status">Loading history…</div>
     </div>
+    <div id="versions-result" role="status"></div>
     <div id="stack-snapshots" hx-get="/web/stacks/{{$name}}/host/snapshots" hx-trigger="load, load-history from:#panel-History" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'></div>
     {{end}}
   </section>
@@ -510,6 +512,11 @@
     if (pressed('[data-review-push]')) reviewPush('{{.Stack.Name}}');
     if (pressed('#push-confirm')) doPush('{{.Stack.Name}}');
     if (pressed('[data-close-output]')) document.getElementById('action-output').hidden = true;
+    if (pressed('#stack-restore-button')) {
+      const tab = document.getElementById('tab-History');
+      tab.click();
+      tab.focus();
+    }
     if (pressed('#stack-delete-button')) askToDelete(pressed('#stack-delete-button').dataset);
   });
   // Forgetting deletes only Brine's record, where the host cannot be reached.
