@@ -87,9 +87,9 @@ var evaluators = map[string]string{
 	// A stack whose source is held is not moved.
 	"hostdeploy.Service.SurveyMove":      refused + ": planUpload asks",
 	"hostdeploy.Service.CheckMoveTarget": refused + ": planUpload asks",
-	"server.moveWork.Survey":             refused + ": planUpload asks",
-	"server.moveWork.Check":              refused + ": planUpload asks",
-	"server.moveWork.Down":               "evaluates it; a person typed the stack's name, and the down goes by its labels while the source is held",
+	"deploys.MoveWork.Survey":            refused + ": planUpload asks",
+	"deploys.MoveWork.Check":             refused + ": planUpload asks",
+	"deploys.MoveWork.Down":              "evaluates it; a person typed the stack's name, and the down goes by its labels while the source is held",
 
 	// What runs, by the files it was deployed from.
 	"web.Handler.checkDrift": "plans the files of the last deploy that succeeded",

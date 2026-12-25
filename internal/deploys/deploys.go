@@ -20,6 +20,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
@@ -45,6 +46,9 @@ type Deps struct {
 	Engine string
 	// Waits names the services of a stack that wait for storage, and since when.
 	Waits func(*store.Stack) ([]string, time.Time)
+	// Here lists the containers on Brine's own machine, whether or not its own
+	// agent runs. They cannot be read without it.
+	Here func(context.Context) ([]engine.ContainerInfo, error)
 	// Checks is the file the checks for newer images are kept in. Nothing is
 	// checked without one.
 	Checks string
@@ -67,6 +71,7 @@ type Service struct {
 	engine   string
 	timeout  time.Duration
 	waits    func(*store.Stack) ([]string, time.Time)
+	here     func(context.Context) ([]engine.ContainerInfo, error)
 
 	webhooks func() *webhooks.Service
 	updates  *updates.Checker
@@ -88,7 +93,7 @@ func New(d Deps) (*Service, error) {
 	case d.Hosts == nil:
 		return nil, errors.New("deploys need the hosts")
 	}
-	s := &Service{Requests: d.Requests, hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, engine: d.Engine, timeout: d.Timeout, waits: d.Waits, webhooks: d.Webhooks, last: map[string]AutoDeployStatus{}}
+	s := &Service{Requests: d.Requests, hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, engine: d.Engine, timeout: d.Timeout, waits: d.Waits, here: d.Here, webhooks: d.Webhooks, last: map[string]AutoDeployStatus{}}
 	if d.Checks != "" {
 		s.startChecks(d.Checks)
 	}

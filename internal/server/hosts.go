@@ -123,6 +123,9 @@ func (s *Server) openDeploys() error {
 	}
 	if s.agent != nil {
 		deps.Dill = s.agent.Dill()
+		if e := s.agent.Engine(); e != nil {
+			deps.Here = e.ListContainers
+		}
 	}
 	var err error
 	if s.deploys, err = deploys.New(deps); err != nil {

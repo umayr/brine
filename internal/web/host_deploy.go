@@ -1563,44 +1563,6 @@ func (h *Handler) hostEngineAlignment(stack *store.Stack) engineAlignment {
 
 // ---------------------------------------------------------------- target
 
-// hostTargetRefusal explains why a stack cannot move between targets, or "".
-func (h *Handler) hostTargetRefusal(ctx context.Context, stack *store.Stack, to string) string {
-	if blocking, err := h.hostDeploy.Store.UnresolvedSince(stack.Name, stack.CreatedAt); err != nil || blocking != nil {
-		return "An earlier host deploy request is not resolved."
-	}
-	// Moving never removes anything, so a stack with containers on its current
-	// target is not moved: they would be left behind unmanaged.
-	if stack.Host == "" {
-		if h.agent == nil || h.agent.Engine() == nil {
-			return "The containers on " + h.hostName(hostdeploy.LocalHost) + " cannot be read, so Brine cannot tell the stack has none."
-		}
-		all, err := h.agent.Engine().ListContainers(ctx)
-		if err != nil {
-			return "The containers on " + h.hostName(hostdeploy.LocalHost) + " cannot be read, so Brine cannot tell the stack has none."
-		}
-		for _, c := range all {
-			if c.Stack == stack.Name {
-				return "The stack has containers on " + h.hostName(hostdeploy.LocalHost) + ". Take them down first: moving a stack never removes anything."
-			}
-		}
-		return ""
-	}
-	c, err := h.hosts.dir.Client(stack.Host)
-	if err != nil {
-		return "The current host is not connected, so Brine cannot tell the stack has no containers there."
-	}
-	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
-	if err != nil {
-		return "The current host's containers cannot be read, so Brine cannot tell the stack has none."
-	}
-	for _, ct := range list.GetContainers() {
-		if ct.GetStack() == stack.Name {
-			return "The stack has containers on its host. Take them down first: moving a stack never removes anything."
-		}
-	}
-	return ""
-}
-
 func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 	if !h.deploys.PairedOn() {
 		w.Header().Set("Cache-Control", "no-store")
@@ -1634,30 +1596,18 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	// The checks and the change happen while no request can start on the stack.
-	why, paused := "", false
-	var err error
+	paused, err := false, error(nil)
 	if r.PostFormValue("move") != "" {
-		why, paused, err = h.moveFromLostHost(ctx, stack, to, r.PostFormValue("confirm"))
+		paused, err = h.deploys.LeaveLostHost(ctx, stack, to, r.PostFormValue("confirm"))
 	} else {
-		err = h.hostDeploy.SetTarget(ctx, stack.Name, func() error {
-			if why = h.hostTargetRefusal(ctx, stack, to); why != "" {
-				return nil
-			}
-			return h.store.SetHost(stack.Name, to)
-		})
-	}
-	if why != "" {
-		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "The target was not changed", Text: why})
-		return
+		err = h.deploys.SetTarget(ctx, stack, to)
 	}
 	if err != nil {
-		var blocked *hostdeploy.BlockedError
-		if errors.As(err, &blocked) {
-			h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "The target was not changed", Text: "An earlier deploy request on this stack is not resolved."})
-			return
+		d := hostNoticeData{Tone: "warn", Title: "The target was not changed", Text: h.targetRefusal(stack, err)}
+		if d.Text == "" {
+			d.Tone, d.Text = "err", safeError(err)
 		}
-		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The target was not changed", Text: safeError(err)})
+		h.hostNotice(w, r, d)
 		return
 	}
 	w.Header().Set("HX-Refresh", "true")
@@ -1668,43 +1618,32 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 	h.hostNotice(w, r, hostNoticeData{Tone: "ok", Title: "Target changed", Text: text})
 }
 
-// lostHost reports whether the host cannot be asked anything about its stacks,
-// and whether it is still paired.
-func (h *Handler) lostHost(id string) (lost, paired bool) {
-	host, paired := h.hosts.dir.Get(id)
-	return !paired || !host.Connected || host.Refused != "", paired
-}
-
-// moveFromLostHost binds a stack whose host cannot be reached to another
-// target, keeping its recipe and files, once its name was typed. What runs on
-// the old host stays unknown and nothing is sent anywhere. Git auto-deploy is
-// turned off first, so that the next deploy is one a person reviews.
-func (h *Handler) moveFromLostHost(ctx context.Context, stack *store.Stack, to, confirm string) (why string, paused bool, err error) {
+// targetRefusal is why a stack keeps its target, in words, or "" for an error
+// that is no refusal.
+func (h *Handler) targetRefusal(stack *store.Stack, err error) string {
+	var blocked *hostdeploy.BlockedError
+	has, unread := "The stack has containers on its host", "The current host's containers cannot be read"
 	if stack.Host == "" {
-		return "Only a stack on a paired host that cannot be reached is moved this way.", false, nil
+		here := h.hostName(hostdeploy.LocalHost)
+		has, unread = "The stack has containers on "+here, "The containers on "+here+" cannot be read"
 	}
-	lost, paired := h.lostHost(stack.Host)
-	if !lost {
-		return "The current host is connected. Take the stack down there, then set the target.", false, nil
+	switch {
+	case errors.As(err, &blocked):
+		return "An earlier deploy request on this stack is not resolved."
+	case errors.Is(err, deploys.ErrHasContainers):
+		return has + ". Take them down first: moving a stack never removes anything."
+	case errors.Is(err, deploys.ErrContainersUnread):
+		return unread + ", so Brine cannot tell the stack has none."
+	case errors.Is(err, deploys.ErrHostUnreached):
+		return "The current host is not connected, so Brine cannot tell the stack has no containers there."
+	case errors.Is(err, deploys.ErrNoHost):
+		return "Only a stack on a paired host that cannot be reached is moved this way."
+	case errors.Is(err, deploys.ErrHostConnected):
+		return "The current host is connected. Take the stack down there, then set the target."
+	case errors.Is(err, deploys.ErrConfirmName):
+		return "Type the stack's name exactly to move it."
 	}
-	if confirm != stack.Name {
-		return "Type the stack's name exactly to move it.", false, nil
-	}
-	change := func() error {
-		if stack.Git != nil && stack.Git.AutoDeploy {
-			if err := h.deploys.PauseAutoDeploy(stack.Name); err != nil {
-				return err
-			}
-			paused = true
-		}
-		return h.store.SetHost(stack.Name, to)
-	}
-	if paired {
-		// It may come back and answer.
-		return "", paused, h.hostDeploy.SetTarget(ctx, stack.Name, change)
-	}
-	err = h.hostDeploy.LeaveHost(ctx, stack.Name, stack.Host, change)
-	return "", paused, err
+	return ""
 }
 
 // addHostTarget fills the stack page's host fields.

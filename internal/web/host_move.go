@@ -1,7 +1,7 @@
 package web
 
-// Moving a stack to another host with its data. Package moves leads it; here is
-// what it needs of the stack, its pages and its API.
+// Moving a stack to another host with its data. Package moves leads it; here
+// are its pages and its API.
 
 import (
 	"cmp"
@@ -16,9 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/moves"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/store"
@@ -41,142 +39,6 @@ func (h *Handler) mountMoves(r chi.Router) {
 }
 
 func stackID(st *store.Stack) string { return webhooks.StackID(st.Name, st.CreatedAt) }
-
-// ---------------------------------------------------------------- the work
-
-// movedStack is the stack of m, and not a later one of its name.
-func (h *Handler) movedStack(m moves.Move) (*store.Stack, error) {
-	st, err := h.store.Get(m.Stack)
-	if errors.Is(err, store.ErrStackNotFound) || err == nil && stackID(st) != m.StackID {
-		return nil, hostdeploy.ErrStackGone
-	}
-	return st, err
-}
-
-// MoveInput is what a move plans of its stack on host, which is one of its two.
-// The person typed the stack's name.
-func (h *Handler) MoveInput(ctx context.Context, m moves.Move, host string, action hostdeploy.Action) (hostdeploy.PlanInput, error) {
-	if _, err := h.movedStack(m); err != nil {
-		return hostdeploy.PlanInput{}, err
-	}
-	in, _, err := h.deploys.Input(ctx, m.Stack, m.By.Name, action, m.Stack, nil)
-	in.Host = host
-	return in, err
-}
-
-// MoveAgainst is what in Brine stands against a move, all of it at once, and whether
-// both hosts can be asked too.
-func (h *Handler) MoveAgainst(ctx context.Context, m moves.Move) (out []moves.Reason, asked bool) {
-	add := func(code, detail, remedy string) {
-		out = append(out, moves.Reason{Code: code, Detail: detail, Remedy: remedy})
-	}
-	st, err := h.movedStack(m)
-	if err != nil {
-		add("stack_gone", "the stack is no longer in Brine, or cannot be read", "")
-		return out, false
-	}
-	if at, _ := h.deploys.Host(st); at != m.From.ID {
-		add("target_changed", "the stack's target has changed", "review the move again")
-	}
-	if m.From.ID == m.To.ID {
-		add("same_host", "the stack is on that host already", "choose another one")
-		return out, false
-	}
-	if st.Approval != nil && st.Approval.Required {
-		add("approval_needed", "the stack needs a second person, whom a move does not ask", "turn that off in Details for the move, or move the stack by hand")
-	}
-	if blocking, err := h.hostDeploy.Store.UnresolvedSince(st.Name, st.CreatedAt); err != nil || blocking != nil {
-		add("request_unresolved", "a request of the stack has no final answer", "settle it in the stack's History")
-	}
-	held := h.hostDeploy.AgentSourceHeld(st.Name)
-	if code, words := hostdeploy.HeldReason(held); code != "" {
-		add(code, words, "")
-	} else if held != nil {
-		add("agent_source_unknown", "whether an agent wrote the stack's source cannot be read", "")
-	}
-	asked = held == nil
-	for _, host := range []moves.Host{m.From, m.To} {
-		if why := moveHostReason(h.hostDeploy.MayMove(ctx, host.ID)); why != nil {
-			why.Host = host.Name
-			out, asked = append(out, *why), false
-		}
-	}
-	if never, err := h.hostDeploy.NeverDeployed(st.Name, m.From.ID); err != nil || never {
-		add("not_deployed_by_brine", "Brine has not deployed the stack on "+m.From.Name+", so it does not take it down there by itself", "deploy it there first, or, if it has no data, change its target")
-	}
-	if own, err := h.runsItself(ctx, st.Name, m.From.ID); err != nil {
-		if asked {
-			add("containers_unknown", "the stack's containers on "+m.From.Name+" cannot be read", "")
-		}
-	} else if own {
-		add("brine_itself", "the stack runs Brine or this host's agent, which the move needs", "move it by hand")
-	}
-	return out, asked
-}
-
-func moveHostReason(err error) *moves.Reason {
-	switch {
-	case err == nil:
-		return nil
-	case errors.Is(err, hostdeploy.ErrMoveUnsupported):
-		return &moves.Reason{Code: "agent_too_old", Detail: "its agent cannot move stacks", Remedy: "update this host's agent"}
-	case errors.Is(err, hostdeploy.ErrNotDeployable), errors.Is(err, hostdeploy.ErrActionUnavailable):
-		return &moves.Reason{Code: "no_deploy_access", Detail: "its agent has no deploy access", Remedy: "allow it on the host"}
-	case errors.Is(err, hosts.ErrNotFound):
-		return &moves.Reason{Code: "host_gone", Detail: "it is no longer paired"}
-	}
-	return &moves.Reason{Code: "host_unavailable", Detail: "it is not connected, or its engine does not answer", Remedy: "review the move again once it does"}
-}
-
-// runsItself reports whether a container of the stack is Brine or the agent.
-func (h *Handler) runsItself(ctx context.Context, stack, host string) (bool, error) {
-	c, err := h.deploys.Client(host)
-	if err != nil {
-		return false, err
-	}
-	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
-	return slices.ContainsFunc(list.GetContainers(), func(c *agentapi.Container) bool { return c.GetStack() == stack && c.GetSelf() }), err
-}
-
-// MoveTarget is the deploy ID of the stack's host.
-func (h *Handler) MoveTarget(stack string) (string, error) {
-	st, err := h.store.Get(stack)
-	if err != nil {
-		return "", err
-	}
-	id, ok := h.deploys.Host(st)
-	if !ok {
-		return "", hostdeploy.ErrNotDeployable
-	}
-	return id, nil
-}
-
-// SetMoveTarget gives the stack its new target. Git auto-deploy goes off first, so
-// that a person applies the first plan there.
-func (h *Handler) SetMoveTarget(ctx context.Context, m moves.Move, host string) error {
-	if host == hostdeploy.LocalHost {
-		host = ""
-	}
-	return h.hostDeploy.SetTarget(hostdeploy.ForMove(ctx), m.Stack, func() error {
-		st, err := h.movedStack(m)
-		if err != nil {
-			return err
-		}
-		if st.Git != nil && st.Git.AutoDeploy {
-			if err := h.deploys.PauseAutoDeploy(m.Stack); err != nil {
-				return err
-			}
-		}
-		// As a change of the target by hand is: before and after.
-		if err := h.store.RecordChange(m.Stack, m.By.By); err != nil {
-			return err
-		}
-		if err := h.store.SetHost(m.Stack, host); err != nil {
-			return err
-		}
-		return h.store.RecordChange(m.Stack, m.By.By)
-	})
-}
 
 // ---------------------------------------------------------------- the pages
 

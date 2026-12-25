@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -44,6 +45,7 @@ func enableDeploys(t testing.TB, h *Handler, svc *hostdeploy.Service, local bool
 	if h.agent != nil {
 		d.Dill = h.agent.Dill()
 	}
+	d.Here = func(ctx context.Context) ([]engine.ContainerInfo, error) { return h.agent.Engine().ListContainers(ctx) }
 	if h.hosts != nil {
 		d.Hosts.Paired = h.hosts.dir
 	}
