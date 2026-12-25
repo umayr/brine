@@ -37,7 +37,7 @@ func (f *downCoreEngine) RemoveService(_ context.Context, id string) error {
 func TestDownCoreCLIParity(t *testing.T) {
 	oldLoader, oldFactory := configLoader, engineFactory
 	defer func() { configLoader, engineFactory = oldLoader, oldFactory }()
-	configLoader = func(context.Context, string) (*config.DillConfig, error) { return testConfig(), nil }
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) { return testConfig(), nil }
 	cli := &downCoreEngine{}
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) { return cli, nil }
 	cliErr := runDown(context.Background(), commandOptions{StackName: "test-stack", Quiet: true}, nil)

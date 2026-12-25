@@ -33,7 +33,7 @@ func TestConfinedMemoryLimit(t *testing.T) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		_, err := Load(WithConfinedEvaluation(ctx, &Confined{Pkl: pkl, CacheDir: dir, Root: dir, MemoryLimit: 512 << 20}), path)
+		_, err := (&Confined{Pkl: pkl, CacheDir: dir, Root: dir, MemoryLimit: 512 << 20}).Load(ctx, path)
 		return err
 	}
 	recipe := func(image string) string {

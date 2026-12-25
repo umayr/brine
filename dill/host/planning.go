@@ -132,7 +132,7 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := config.Load(config.WithConfinedEvaluation(ctx, evaluator), path)
+	cfg, err := evaluator.Load(ctx, path)
 	if err != nil {
 		found, err := invalidity(ctx, err, recipe, evaluator)
 		if err != nil {

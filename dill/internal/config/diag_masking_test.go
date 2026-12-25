@@ -50,7 +50,7 @@ func TestDiagnosticsAbsentOnMaskedEvaluation(t *testing.T) {
 	}
 
 	t.Run("secret private", func(t *testing.T) {
-		_, err := Load(WithPrivateEvaluation(context.Background()), path)
+		_, err := LoadPrivate(context.Background(), path)
 		var evaluator *EvaluatorError
 		if !errors.Is(err, ErrSecretUnavailable) || errors.As(err, &evaluator) {
 			t.Fatalf("want only ErrSecretUnavailable, got %#v", err)
@@ -80,15 +80,6 @@ func TestDiagnosticsAbsentOnMaskedEvaluation(t *testing.T) {
 		cancel()
 		if _, err := LoadForImageLock(ctx, path); err != context.Canceled {
 			t.Fatalf("canceled: %v", err)
-		}
-	})
-
-	t.Run("secret private and machine", func(t *testing.T) {
-		ctx := WithMachineEvaluation(WithPrivateEvaluation(context.Background()))
-		_, err := Load(ctx, path)
-		var evaluator *EvaluatorError
-		if !errors.Is(err, ErrSecretUnavailable) || errors.As(err, &evaluator) {
-			t.Fatalf("want only ErrSecretUnavailable, got %#v", err)
 		}
 	})
 }

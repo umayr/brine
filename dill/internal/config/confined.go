@@ -54,12 +54,10 @@ var noNetworkArgs = []string{
 	"--http-proxy", "http://127.0.0.1:1",
 }
 
-type confinedKey struct{}
-
-// WithConfinedEvaluation makes Load evaluate as c says. The path loaded must be
-// inside c.Root.
-func WithConfinedEvaluation(ctx context.Context, c *Confined) context.Context {
-	return context.WithValue(ctx, confinedKey{}, c)
+// Load is the package's Load, evaluating as c says. The path must be inside
+// c.Root.
+func (c *Confined) Load(ctx context.Context, path string) (*DillConfig, error) {
+	return load(ctx, path, evaluation{confined: c, lock: true})
 }
 
 // limitedBuffer keeps the first limit bytes and notes that there were more.

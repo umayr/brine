@@ -104,7 +104,7 @@ func Validate(ctx context.Context, options ValidateOptions, recipe Recipe, entry
 		evaluator.Name = recipe.Entrypoint
 		path = file.Name()
 	}
-	cfg, err := config.Load(config.WithConfinedEvaluation(ctx, evaluator), path)
+	cfg, err := evaluator.Load(ctx, path)
 	if err == nil {
 		// The stack name Plan or dill validate would check container names against.
 		stack := options.Stack

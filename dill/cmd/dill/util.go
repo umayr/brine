@@ -187,10 +187,7 @@ func loadConfig(ctx context.Context, opts commandOptions) (result *config.DillCo
 			return nil, fmt.Errorf("loading env file: %w", err)
 		}
 	}
-	if opts.secretMode() {
-		ctx = config.WithPrivateEvaluation(ctx)
-	}
-	cfg, err := configLoader(ctx, opts.ConfigFile)
+	cfg, err := configLoader(ctx, opts.ConfigFile, opts.secretMode())
 	result = cfg
 	discovered = !opts.acceptsSecretFiles() && hasSecretGrants(cfg)
 	if discovered {
@@ -217,7 +214,13 @@ func loadConfig(ctx context.Context, opts commandOptions) (result *config.DillCo
 	return cfg, nil
 }
 
-var configLoader = config.Load
+// configLoader evaluates a recipe; private says that it uses secrets.
+var configLoader = func(ctx context.Context, path string, private bool) (*config.DillConfig, error) {
+	if private {
+		return config.LoadPrivate(ctx, path)
+	}
+	return config.Load(ctx, path)
+}
 
 func openEngine(ctx context.Context, cfg *config.DillConfig, opts commandOptions) (orchestrator.Engine, error) {
 	engine, err := newEngine(ctx, cfg.Engine, opts)

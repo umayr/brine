@@ -87,7 +87,7 @@ func TestValidateOperationEarlyFailures(t *testing.T) {
 func TestPlanJSONOperationalFailure(t *testing.T) {
 	unsetEngineSocket(t)
 	oldLoader, oldEngine := configLoader, engineFactory
-	configLoader = func(context.Context, string) (*config.DillConfig, error) { return testConfig(), nil }
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) { return testConfig(), nil }
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) {
 		return nil, errors.New("engine unavailable")
 	}
@@ -104,7 +104,7 @@ func TestPlanJSONOperationalFailure(t *testing.T) {
 func TestDoctorJSONReportsFailure(t *testing.T) {
 	unsetEngineSocket(t)
 	oldLoader, oldEngine := configLoader, engineFactory
-	configLoader = func(context.Context, string) (*config.DillConfig, error) { return nil, errors.New("bad config") }
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) { return nil, errors.New("bad config") }
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) { return newFakeEngine(), nil }
 	defer func() { configLoader, engineFactory = oldLoader, oldEngine }()
 	out, _, err := captureCommand(t, "", func() error {
@@ -450,7 +450,7 @@ func TestLogsFIsConfigFileNotFollow(t *testing.T) {
 	oldEngineFactory := engineFactory
 	oldConfigLoader := configLoader
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) { return fake, nil }
-	configLoader = func(_ context.Context, path string) (*config.DillConfig, error) {
+	configLoader = func(_ context.Context, path string, _ bool) (*config.DillConfig, error) {
 		loaded = path
 		return testConfig(), nil
 	}
@@ -494,7 +494,7 @@ func withTestRuntime(t *testing.T, engine orchestrator.Engine, cfg *config.DillC
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) {
 		return engine, nil
 	}
-	configLoader = func(context.Context, string) (*config.DillConfig, error) {
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
 		return cfg, nil
 	}
 	t.Cleanup(func() {

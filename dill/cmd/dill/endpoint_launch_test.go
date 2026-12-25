@@ -53,7 +53,7 @@ func TestCommandsUseAdapterEndpoint(t *testing.T) {
 	t.Setenv("TEST_ARGS", log)
 	oldLoader, oldFactory := configLoader, engineFactory
 	defer func() { configLoader = oldLoader; engineFactory = oldFactory }()
-	configLoader = func(context.Context, string) (*config.DillConfig, error) {
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
 		return &config.DillConfig{Name: "stack", Engine: "podman", Services: map[string]*config.Service{"app": {Image: "image", ContainerName: "custom-app"}}}, nil
 	}
 	fake := &endpointFake{fakeEngine: newFakeEngine()}
@@ -100,7 +100,7 @@ func TestCommandsUseAdapterEndpoint(t *testing.T) {
 		}
 	}
 	fake.foreign = false
-	configLoader = func(context.Context, string) (*config.DillConfig, error) {
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
 		return &config.DillConfig{Name: "stack", Engine: "podman", Services: map[string]*config.Service{"app": {Image: "image"}}}, nil
 	}
 	if err := runExec(context.Background(), commandOptions{}, []string{"app", "true"}); err != nil {
@@ -152,7 +152,7 @@ func TestDockerCommandsLaunchWithSDKEndpointAndID(t *testing.T) {
 	t.Setenv("DOCKER_CONTEXT", "conflicting-context")
 	old := configLoader
 	defer func() { configLoader = old }()
-	configLoader = func(context.Context, string) (*config.DillConfig, error) {
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
 		return &config.DillConfig{Name: "stack", Engine: "docker", Services: map[string]*config.Service{"app": {Image: "image", ContainerName: "custom"}}}, nil
 	}
 	for _, tc := range []struct {
@@ -226,7 +226,7 @@ func TestPodmanCommandsLaunchWithSelectedSocket(t *testing.T) {
 	t.Setenv("CONTAINER_CONNECTION", "not-selected")
 	old := configLoader
 	defer func() { configLoader = old }()
-	configLoader = func(context.Context, string) (*config.DillConfig, error) {
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
 		return &config.DillConfig{Name: "stack", Engine: "podman", Services: map[string]*config.Service{"app": {Image: "image", ContainerName: "custom"}}}, nil
 	}
 	for _, tc := range []struct {
@@ -263,7 +263,7 @@ func TestDataPlaneSubprocessCancellation(t *testing.T) {
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 	oldLoader, oldFactory := configLoader, engineFactory
 	defer func() { configLoader = oldLoader; engineFactory = oldFactory }()
-	configLoader = func(context.Context, string) (*config.DillConfig, error) {
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
 		return &config.DillConfig{Name: "stack", Engine: "podman", Services: map[string]*config.Service{"app": {Image: "image"}}}, nil
 	}
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) {

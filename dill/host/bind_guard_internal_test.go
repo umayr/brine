@@ -140,7 +140,7 @@ config { services { ["web"] { image = "busybox"
 		if err != nil {
 			t.Fatal(err)
 		}
-		cfg, err := config.Load(config.WithConfinedEvaluation(t.Context(), confined), path)
+		cfg, err := confined.Load(t.Context(), path)
 		if err != nil {
 			t.Fatal(err)
 		}

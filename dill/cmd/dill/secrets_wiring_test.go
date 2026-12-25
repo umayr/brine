@@ -123,7 +123,7 @@ func TestSecretCleanupDoesNotRequireAvailabilityOrDeleteSources(t *testing.T) {
 	s.live["demo_app"].SystemLabels[orchestrator.SecretEnabledLabel] = "true"
 	oldLoader, oldEngine := configLoader, engineFactory
 	defer func() { configLoader, engineFactory = oldLoader, oldEngine }()
-	configLoader = func(context.Context, string) (*config.DillConfig, error) {
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
 		return nil, errors.New("missing synthetic recipe")
 	}
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) { return s, nil }

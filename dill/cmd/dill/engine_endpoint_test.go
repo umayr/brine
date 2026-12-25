@@ -80,7 +80,7 @@ func TestLocalEngineSocketRejectsWithoutEchoOrFallback(t *testing.T) {
 func TestEngineEntrypointsShareSocketSelection(t *testing.T) {
 	oldLoader, oldFactory := configLoader, engineFactory
 	defer func() { configLoader, engineFactory = oldLoader, oldFactory }()
-	configLoader = func(context.Context, string) (*config.DillConfig, error) { return testConfig(), nil }
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) { return testConfig(), nil }
 	stopped := errors.New("factory sentinel")
 	var endpoints []string
 	engineFactory = func(_ context.Context, _ string, endpoint string) (orchestrator.Engine, error) {
@@ -118,7 +118,9 @@ func TestEngineEntrypointsShareSocketSelection(t *testing.T) {
 			}
 		}
 	}
-	configLoader = func(context.Context, string) (*config.DillConfig, error) { return nil, errors.New("invalid config") }
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
+		return nil, errors.New("invalid config")
+	}
 	endpoints = nil
 	_, _, err := captureCommand(t, "", func() error { return run([]string{"doctor", "--engine-socket", "/fallback.sock", "--format", "json"}) })
 	if !errors.Is(err, errDoctorFoundIssues) || !reflect.DeepEqual(endpoints, []string{"unix:///fallback.sock"}) {
@@ -129,7 +131,7 @@ func TestEngineEntrypointsShareSocketSelection(t *testing.T) {
 func TestInvalidSocketPreservesPlanDiffJSONFailure(t *testing.T) {
 	oldLoader, oldFactory := configLoader, engineFactory
 	defer func() { configLoader, engineFactory = oldLoader, oldFactory }()
-	configLoader = func(context.Context, string) (*config.DillConfig, error) { return testConfig(), nil }
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) { return testConfig(), nil }
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) {
 		t.Fatal("invalid endpoint opened engine")
 		return nil, nil
@@ -148,7 +150,7 @@ func TestInvalidSocketPreservesPlanDiffJSONFailure(t *testing.T) {
 func TestEngineSocketCommandFlagOverridesGlobalAndEnvironment(t *testing.T) {
 	oldLoader, oldFactory := configLoader, engineFactory
 	defer func() { configLoader, engineFactory = oldLoader, oldFactory }()
-	configLoader = func(context.Context, string) (*config.DillConfig, error) { return testConfig(), nil }
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) { return testConfig(), nil }
 	var got string
 	engineFactory = func(_ context.Context, _ string, endpoint string) (orchestrator.Engine, error) {
 		got = endpoint

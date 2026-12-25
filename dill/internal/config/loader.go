@@ -30,47 +30,61 @@ type EvaluatorError struct {
 func (e *EvaluatorError) Error() string { return e.Err.Error() }
 func (e *EvaluatorError) Unwrap() error { return e.Err }
 
+// evaluation is how a recipe is evaluated and what of a failure is told. At most
+// one of confined, private and masked is set.
+type evaluation struct {
+	confined *Confined
+	private  bool // bounded, and every failure is ErrSecretUnavailable
+	masked   bool // bounded, and a failure says no more than its kind
+	lock     bool // apply dill.lock
+}
+
 // Load evaluates a .pkl config file and returns the parsed DillConfig.
 // The pkl binary is located automatically (see internal/pklbin).
-func Load(ctx context.Context, path string) (*DillConfig, error) { return load(ctx, path, true) }
+func Load(ctx context.Context, path string) (*DillConfig, error) {
+	return load(ctx, path, evaluation{lock: true})
+}
+
+// LoadPrivate is Load for a recipe known to use secrets: a failure says nothing
+// of its cause. It is no sandbox.
+func LoadPrivate(ctx context.Context, path string) (*DillConfig, error) {
+	return load(ctx, path, evaluation{private: true, lock: true})
+}
 
 // LoadAsWritten is Load without applying dill.lock, so image references are the
 // ones the configuration declares.
 func LoadAsWritten(ctx context.Context, path string) (*DillConfig, error) {
-	return load(ctx, path, false)
+	return load(ctx, path, evaluation{})
 }
 
 // LoadForImageLock evaluates original references only for explicit lock generation.
 func LoadForImageLock(ctx context.Context, path string) (*DillConfig, error) {
-	return load(WithMachineEvaluation(ctx), path, false)
+	return load(ctx, path, evaluation{masked: true})
 }
 
-func load(ctx context.Context, path string, applyLock bool) (result *DillConfig, retErr error) {
-	secretPrivate, _ := ctx.Value(privateEvaluationKey{}).(bool)
-	machine, _ := ctx.Value(machineEvaluationKey{}).(bool)
-	private := secretPrivate || machine
-	if private {
+func load(ctx context.Context, path string, how evaluation) (result *DillConfig, retErr error) {
+	confined, bounded := how.confined, how.private || how.masked
+	if bounded {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 	}
 	var cfg DillConfig
 	var out []byte
-	confined, _ := ctx.Value(confinedKey{}).(*Confined)
 	defer func() {
-		if secretPrivate && retErr != nil {
+		if how.private && retErr != nil {
 			retErr = ErrSecretUnavailable
 			return
 		}
 		// A confined evaluation's caller knows the variables, and does this itself.
 		var invalid *InvalidError
-		if !private && confined == nil && errors.As(retErr, &invalid) {
+		if !bounded && confined == nil && errors.As(retErr, &invalid) {
 			said := invalid.Error()
 			if text := Redact(said, KnownValues(readVariables(path, nil), out)); text != said {
 				retErr = &InvalidError{Err: errors.New(text)}
 			}
 		}
-		if machine && retErr != nil {
+		if how.masked && retErr != nil {
 			// Replace, do not wrap: no parser/evaluator/path diagnostics or raw
 			// causes remain reachable via Error, Unwrap, errors.As or logs.
 			var invalid *InvalidError
@@ -102,16 +116,13 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 		if out, err = confined.eval(ctx, path); err != nil {
 			return nil, err
 		}
-	} else if private {
+	} else if bounded {
 		out, err = privatePklOutput(ctx, pkl, path)
 		if err != nil {
-			if machine && !secretPrivate {
-				if ctx.Err() != nil {
-					return nil, ctx.Err()
-				}
-				return nil, &EvaluatorError{Err: errors.New("Configuration evaluator failed.")}
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
 			}
-			return nil, ErrSecretUnavailable
+			return nil, &EvaluatorError{Err: err}
 		}
 	} else {
 		cmd := exec.CommandContext(ctx, pkl, "eval", path)
@@ -195,7 +206,7 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 	if err := ValidateRuntime(&cfg); err != nil {
 		return nil, &InvalidError{Err: err}
 	}
-	if applyLock {
+	if how.lock {
 		l, err := ReadImageLock(filepath.Join(baseDir, "dill.lock"))
 		if err != nil {
 			return nil, &InvalidError{Err: err}

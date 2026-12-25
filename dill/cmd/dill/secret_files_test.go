@@ -43,7 +43,7 @@ func TestSecretFilesCLI(t *testing.T) {
 		"web": {Secrets: []config.SecretGrant{{Name: "db", Target: "/run/secrets/db", UID: int64(uid), GID: int64(gid), Mode: 0400}}},
 	}}
 	old := configLoader
-	configLoader = func(context.Context, string) (*config.DillConfig, error) { return cfg, nil }
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) { return cfg, nil }
 	defer func() { configLoader = old }()
 
 	owner := `"uid":` + strconv.Itoa(uid) + `,"gid":` + strconv.Itoa(gid)
@@ -100,7 +100,7 @@ func TestSecretFilesCLI(t *testing.T) {
 		t.Fatal(code, out)
 	}
 
-	configLoader = func(context.Context, string) (*config.DillConfig, error) {
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
 		return nil, errors.New(secretFileSentinel)
 	}
 	if out, code := runSecretFilesTest(t, "", status...); code != 1 || out != ok(`"error":"unavailable"`) {
