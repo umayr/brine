@@ -295,3 +295,17 @@ func TestWarnsOfAnUnmountedDataFolder(t *testing.T) {
 		})
 	}
 }
+
+// Without a Pkl that runs, the pages say so and not only that the agent cannot.
+func TestBrinesOwnAgentWithoutPklSaysSo(t *testing.T) {
+	t.Setenv("DILL_PKL_PATH", "")
+	t.Setenv("PATH", t.TempDir())
+	a, err := startLocalAgent(t.TempDir(), "", "docker", "unix:///synthetic/engine.sock", hosttest.NewEngine("OWN"), t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(a.Close)
+	if a.deployOff != localDeploysNeedPkl {
+		t.Fatalf("says %q", a.deployOff)
+	}
+}

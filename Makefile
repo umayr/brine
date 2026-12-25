@@ -25,13 +25,15 @@ dill:
 	@mkdir -p $(BIN_DIR)
 	go build $(LDFLAGS) -o $(BIN_DIR)/ ./dill/cmd/...
 
-## dist: build the released dill programs into bin/dist/
-dist:
+## dist: build the released dill programs into bin/dist/ and brine's archives into bin/archives/
+dist: web
 	@set -e; for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do \
 		os=$${target%/*} arch=$${target#*/}; \
 		echo "$(BIN_DIR)/dist/dill-$$os-$$arch"; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath $(LDFLAGS) -o $(BIN_DIR)/dist/dill-$$os-$$arch ./dill/cmd/dill; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath $(LDFLAGS) -o $(BIN_DIR)/pack/$$os-$$arch/brine $(CMD); \
 	done
+	python3 scripts/package-brine.py $(BIN_DIR)/pack $(BIN_DIR)/dist $(BIN_DIR)/archives
 
 ## web: install frontend dependencies and build embedded web assets
 web:

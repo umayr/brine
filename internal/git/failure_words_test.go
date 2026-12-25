@@ -62,3 +62,15 @@ func TestDeletedBranchAndEmptyRepositoryAreNamed(t *testing.T) {
 		t.Fatalf("empty repository: %v / %q", err, CreateFailure(err))
 	}
 }
+
+// A host without Git is told that, not to check the URL.
+func TestMissingGitIsNamed(t *testing.T) {
+	r := &Runner{Binary: "git-that-is-not-installed"}
+	err := r.Clone(context.Background(), "https://git.example.com/a.git", "main", filepath.Join(t.TempDir(), "c"))
+	if !errors.Is(err, ErrNoGit) || CreateFailure(errors.Join(ErrClone, err)) != ErrNoGit.Error() {
+		t.Fatalf("clone: %v", err)
+	}
+	if _, err := r.Pull(context.Background(), t.TempDir()); !errors.Is(err, ErrNoGit) {
+		t.Fatalf("pull: %v", err)
+	}
+}

@@ -36,7 +36,7 @@ is restored as that page says.
 | Docker or Podman | `docker rm brine`, then your `run` command with the new tag. Same flags and mounts |
 | Compose | Change the tag, then `docker compose up -d` |
 | Unraid | Change the tag in the template and apply |
-| systemd | Build the new version, install `bin/brine` and `bin/dill` over the old ones, and the Pkl version the [Dockerfile](../Dockerfile) names, then `sudo systemctl start brine` |
+| systemd | Download the new archive and [check its sum](../README.md#systemd), unpack it over the old programs with the same `tar` command, then `sudo systemctl start brine` |
 
 Then look at Brine's log: a file it cannot read is named there with what is off.
 Sign in, and check that stacks and history are there.

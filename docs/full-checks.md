@@ -48,7 +48,8 @@ passed, 1 a failure, 2 something skipped. Logs stay in the folder it prints.
 
 ## What only GitHub runs
 
-- The checks that need no engine (`make build test vet`, `ci.yml`).
+- The checks that need no engine (`make build test vet`, `ci.yml`), and building
+  the files a release attaches (`scripts/full-checks.sh step release-files`).
 - arm64, and Dill's offline tests on macOS.
 - Ubuntu's Podman 4.9. The script adds rootful Podman integration tests, which
   the workflow does not run.

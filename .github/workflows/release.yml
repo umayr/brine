@@ -27,7 +27,7 @@ jobs:
     uses: ./.github/workflows/full.yml
 
   dill:
-    name: Build Dill's programs and schema
+    name: Build the programs and Dill's schema
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -48,6 +48,10 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
       - name: Install verified pinned Pkl
         run: |
           python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
@@ -56,8 +60,9 @@ jobs:
         run: |
           make validate
           python3 dill/scripts/package-schema.py --version "${VERSION#v}" --output release/schema
-          make dist
+          scripts/full-checks.sh step release-files
           mv bin/dist release/programs
+          mv bin/archives release/archives
       - name: Check the programs' version and toolchain
         run: |
           test "$(release/programs/dill-linux-amd64 version)" = "$VERSION"
@@ -188,7 +193,7 @@ jobs:
           fi
 
   publish-dill:
-    name: Publish Dill's programs and schema
+    name: Publish the programs and Dill's schema
     needs: [dill, image]
     runs-on: ubuntu-24.04
     permissions:
@@ -226,7 +231,9 @@ jobs:
         run: |
           python3 dill/scripts/publish-schema.py --tag "$VERSION" --artifacts release/schema --registry .registry \
             --binary release/programs/dill-darwin-arm64 --binary release/programs/dill-darwin-amd64 \
-            --binary release/programs/dill-linux-arm64 --binary release/programs/dill-linux-amd64
+            --binary release/programs/dill-linux-arm64 --binary release/programs/dill-linux-amd64 \
+            --binary release/archives/brine-darwin-arm64.tar.gz --binary release/archives/brine-darwin-amd64.tar.gz \
+            --binary release/archives/brine-linux-arm64.tar.gz --binary release/archives/brine-linux-amd64.tar.gz
       - name: Verify real HTTPS publication from empty cache
         run: |
           for attempt in $(seq 1 12); do

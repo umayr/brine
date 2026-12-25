@@ -10,6 +10,8 @@ var (
 	ErrSignIn = errors.New("signing in to the Git server failed; check the token or key for this host in Settings → Git")
 	// ErrNoBranch means the remote has no such branch.
 	ErrNoBranch = errors.New("the remote has no such branch: it was deleted or renamed, or the repository is empty")
+	// ErrNoGit means there is no git program to run.
+	ErrNoGit = errors.New("git is not installed where Brine runs; install it, then retry")
 )
 
 // failureKind names what Git's words mean, where they mean something the owner

@@ -51,6 +51,7 @@ step() {
     grep -c -- '--- PASS: TestBrinesOwnAgent' "$log"
     rm -f "$log"
     ;;
+  release-files) release_files ;; # no engine; VERSION names them
   e2e-harness) python3 -m unittest discover -s tests/e2e -v ;;
   e2e-docker)
     python3 tests/e2e/run.py --docker-context "$E2E_CONTEXT" --logs "$E2E_LOGS" \
@@ -76,6 +77,25 @@ step() {
   *) echo "no step $1" >&2 && return 2 ;;
   esac
 }
+
+# What a release attaches, and that this machine's archive runs: its version,
+# the pinned Pkl beside it, and a brine that finds that Pkl and no other.
+release_files() (
+  make dist
+  dir=$(mktemp -d)
+  trap 'kill "${pid:-}" 2>/dev/null || :; rm -rf -- "$dir"' EXIT
+  tar -xzf "bin/archives/brine-linux-$(go env GOARCH).tar.gz" -C "$dir"
+  version=$("$dir/brine" --version)
+  test "$version" != dev
+  test "$version" = "${VERSION:-$version}"
+  test "$("$dir/dill" version)" = "$version"
+  [[ $("$dir/pkl" --version) == "Pkl $(python3 dill/scripts/install-pkl.py --version) "* ]]
+  env -u DILL_PKL_PATH "$dir/brine" --data-dir "$dir/data" --port 18090 --engine-socket "$dir/no-engine.sock" >"$dir/log" 2>&1 &
+  pid=$!
+  for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:18090/api/health >/dev/null 2>&1 && break || sleep 1; done
+  grep -F "using Pkl $(python3 dill/scripts/install-pkl.py --version) " "$dir/log" | grep -qF "at $dir/pkl"
+  curl -fsS http://127.0.0.1:18090/api/health >/dev/null
+)
 
 # The image's own health check follows --port, not 8080.
 health_follows_port() (

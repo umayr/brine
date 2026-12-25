@@ -96,7 +96,7 @@ until they expire. Stacks bound to it can only be moved or forgotten.
 | `--engine` | `docker` | `docker` or `podman` |
 | `--engine-socket` | `/var/run/docker.sock` or `/run/podman/podman.sock` | Absolute socket path |
 | `--deploy-dir` | `<state-dir>/deploy` | Dill's state, secret files, uploaded projects |
-| `--pkl` | `pkl` | Pkl program |
+| `--pkl` | `DILL_PKL_PATH`, beside `brine`, `PATH` | Pkl program |
 | `--allow-console` | off | Allow consoles |
 | `--keep-images` | `2` | Replaced images kept per service |
 | `--shutdown-wait` | `3m` | Wait for running deploys on SIGTERM |
@@ -110,6 +110,11 @@ until they expire. Stacks bound to it can only be moved or forgotten.
   cancels running deploys, lets the service being replaced finish and answers
   status. One still running at the limit is **unknown**. A second signal exits at
   once.
+
+To run the agent without a container, use `brine` from a
+[release archive](../README.md#systemd) with the join command's `BRINE_JOIN=…`
+and `brine agent`, `--engine` and, rootless, `--engine-socket` and
+`--state-dir`. Moving data between hosts still pulls the Brine image there.
 
 ## What leaves the host
 

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -40,7 +39,7 @@ func runAgent(args []string) error {
 	socket := flags.String("engine-socket", "", "absolute path of the engine's API socket (default: the engine's usual path)")
 	deployDir := flags.String("deploy-dir", "", "absolute directory for deploying: Dill's state, secret files and uploaded projects. Mount it at the same path inside the agent's container and on the host (default: deploy inside --state-dir)")
 	allowConsole := flags.Bool("allow-console", false, "let Brine open a shell in this host's containers (needs deploy access). Off by default")
-	pklName := flags.String("pkl", "pkl", "the Pkl program Dill evaluates projects with")
+	pklName := flags.String("pkl", "", "the Pkl program Dill evaluates projects with (default: DILL_PKL_PATH, then pkl beside brine, then in PATH)")
 	shutdownWait := flags.Duration("shutdown-wait", 3*time.Minute, "how long to wait for running deploys after SIGTERM before exiting. The engine's stop timeout must be longer")
 	flags.IntVar(&keepImages, "keep-images", keepImages, keepImagesUsage)
 	if err := flags.Parse(args); err != nil {
@@ -186,13 +185,11 @@ func deployOpener(dir, secrets, pkl, engineName, socket string, bindRoot func(st
 	if secrets != "" && (!filepath.IsAbs(secrets) || filepath.Clean(secrets) != secrets) {
 		return nil, nil, errors.New("the secret files folder must be a clean absolute path")
 	}
-	pklPath, err := exec.LookPath(pkl)
+	pklPath, pklVersion, err := host.FindPkl(context.Background(), pkl)
 	if err != nil {
-		return nil, nil, fmt.Errorf("--pkl: %w", err)
+		return nil, nil, fmt.Errorf("%w: %w", errNoPkl, err)
 	}
-	if pklPath, err = filepath.Abs(pklPath); err != nil {
-		return nil, nil, err
-	}
+	log.Printf("using %s at %s", pklVersion, pklPath)
 	folders := map[string]string{"secrets": secrets}
 	for _, name := range []string{"state", "secrets", "pkl-cache", "snapshots"} {
 		if folders[name] != "" {

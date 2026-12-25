@@ -2,9 +2,10 @@
 //
 // pkl binary resolution order:
 //  1. DILL_PKL_PATH env var (explicit override)
-//  2. pkl in PATH (user's existing installation)
-//  3. ~/.local/share/dill/pkl (previously downloaded copy)
-//  4. Download from GitHub releases and cache in #3
+//  2. pkl beside the running program (as in a release archive)
+//  3. pkl in PATH (user's existing installation)
+//  4. ~/.local/share/dill/pkl (previously downloaded copy)
+//  5. Download from GitHub releases and cache in #4
 package loader
 
 import (
@@ -81,17 +82,11 @@ func resolve(ctx context.Context) (string, error) {
 			return "", fmt.Errorf("%s is no longer supported; managed downloads use pinned checksums; use DILL_PKL_PATH for an explicitly installed binary", key)
 		}
 	}
-	// 1. Explicit env override.
-	if p := os.Getenv("DILL_PKL_PATH"); p != "" {
+	if p := Installed(); p != "" {
 		return p, nil
 	}
 
-	// 2. pkl already in PATH.
-	if p, err := exec.LookPath("pkl"); err == nil {
-		return p, nil
-	}
-
-	// 3. Previously downloaded copy.
+	// Previously downloaded copy.
 	dst := cachePath()
 	if _, err := os.Stat(dst); err == nil {
 		if err := verifyDownloadedPkl(dst); err != nil {
@@ -100,8 +95,25 @@ func resolve(ctx context.Context) (string, error) {
 		return dst, nil
 	}
 
-	// 4. Download.
+	// Download.
 	return downloadPkl(ctx, dst)
+}
+
+// Installed is the pkl that is already here: DILL_PKL_PATH, then pkl beside the
+// running program, then in PATH. It is "" when there is none.
+func Installed() string {
+	if p := os.Getenv("DILL_PKL_PATH"); p != "" {
+		return p
+	}
+	if self, err := os.Executable(); err == nil {
+		if self, err = filepath.EvalSymlinks(self); err == nil {
+			if p, err := exec.LookPath(filepath.Join(filepath.Dir(self), "pkl")); err == nil {
+				return p
+			}
+		}
+	}
+	p, _ := exec.LookPath("pkl")
+	return p
 }
 
 func cachePath() string {

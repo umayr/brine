@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -111,9 +110,13 @@ func warnUnmountedData(service *agenthost.Service, dataDir string, logf func(for
 // address that is not a local Unix socket.
 var errNotUnixSocket = errors.New("the engine is not reached through a local Unix socket")
 
+// errNoPkl is why an agent cannot deploy without a Pkl that runs.
+var errNoPkl = errors.New("no Pkl")
+
 // Why local stacks cannot deploy, in the pages' words. The log has the detail.
 const (
 	localDeploysNeedUnixSocket = "Local deploys need a unix:// engine socket. With this engine address, Brine only reads the stacks on its own host"
+	localDeploysNeedPkl        = "No Pkl runs on this host, so nothing here can be planned or deployed (on Alpine and other systems without glibc, use the Brine image). Brine's log says why"
 	localDeploysCannotOpen     = "Brine's own agent cannot deploy. Brine's log says why"
 	localAgentDidNotStart      = "Brine's own agent did not start, so stacks on Brine's own host cannot deploy. Brine's log says why"
 )
@@ -122,6 +125,9 @@ const (
 func localDeploysOffReason(err error) string {
 	if errors.Is(err, errNotUnixSocket) {
 		return localDeploysNeedUnixSocket
+	}
+	if errors.Is(err, errNoPkl) {
+		return localDeploysNeedPkl
 	}
 	return localDeploysCannotOpen
 }
@@ -153,7 +159,7 @@ func localDeployOpener(dataDir, secretsDir, engineName, engineHost string, image
 		secretsDir = secretfiles.DefaultDir
 	}
 	dir := filepath.Join(data, "local-agent")
-	return deployOpener(dir, secretsDir, "pkl", engineName, socket, pairedBindRoot(dir), true, image)
+	return deployOpener(dir, secretsDir, "", engineName, socket, pairedBindRoot(dir), true, image)
 }
 
 // localValidateOptions locates Pkl and the Pkl cache for validating and
@@ -164,11 +170,8 @@ func localValidateOptions(dataDir string) (*host.ValidateOptions, error) {
 	if err != nil {
 		return nil, err
 	}
-	pkl, err := exec.LookPath("pkl")
+	pkl, _, err := host.FindPkl(context.Background(), "")
 	if err != nil {
-		return nil, fmt.Errorf("pkl: %w", err)
-	}
-	if pkl, err = filepath.Abs(pkl); err != nil {
 		return nil, err
 	}
 	cache := filepath.Join(data, "local-agent", "pkl-cache")

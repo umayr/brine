@@ -248,7 +248,7 @@ func (s *Service) clone(ctx context.Context, r *Repository) (stage string, err e
 	}()
 	checkout := filepath.Join(stage, "checkout")
 	if err := s.git.Clone(fetching(ctx, r, true), r.URL, r.Branch, checkout); err != nil {
-		for _, known := range []error{gitpkg.ErrSignIn, gitpkg.ErrNoBranch} {
+		for _, known := range []error{gitpkg.ErrSignIn, gitpkg.ErrNoBranch, gitpkg.ErrNoGit} {
 			if errors.Is(err, known) {
 				return "", errors.Join(gitpkg.ErrClone, known)
 			}
