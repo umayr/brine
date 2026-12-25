@@ -44,8 +44,8 @@ func (h *History) KeepNow(ctx context.Context, stack *store.Stack, v Version) (V
 }
 
 // Saved keeps what a save has left in a workspace stack. The save stands whether
-// or not that works; the next one keeps what this one could not. The caller holds
-// the stack, here and in Saving. A nil History keeps nothing.
+// or not that works; the next one keeps what this one could not. The caller keeps
+// others from changing the stack, here and in Saving. A nil History keeps nothing.
 func (h *History) Saved(ctx context.Context, name, by string, how How) {
 	if h == nil {
 		return
