@@ -40,11 +40,11 @@ func TestApprovedDeployNamesBothPeople(t *testing.T) {
 	}
 	h := &Handler{store: stacks, hostDeploy: &hostdeploy.Service{}}
 	rec := &hostdeploy.Record{Stack: "web", RequestID: "r1", Actor: "sso:alice", PlannedBy: "sso:bob", ApprovedBy: "sso:alice"}
-	if v := h.recordView(rec, ""); v.PlannedBy != "bob" || v.Actor != "sso:alice" {
+	if v := h.recordView(rec, nil, ""); v.PlannedBy != "bob" || v.Actor != "sso:alice" {
 		t.Errorf("%+v", v)
 	}
 	rec.ApprovedBy = ""
-	if v := h.recordView(rec, ""); v.PlannedBy != "" {
+	if v := h.recordView(rec, nil, ""); v.PlannedBy != "" {
 		t.Errorf("without a second person it says %q", v.PlannedBy)
 	}
 }

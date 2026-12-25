@@ -7,7 +7,7 @@ test.skip(!baseURL, 'Set BRINE_FIXTURE_BASE_URL to run populated fixture checks'
 // own agent. The server's answers are scripted here; the page script is real.
 const planRoute = '**/web/stacks/observability/host/plan';
 const review = `<section class="stack-plan ui-panel stack-host-review" data-host-review data-stack="observability" data-request="${'a'.repeat(32)}">
-  <form class="stack-host-apply" data-host-apply onsubmit="return hostApply(event, this)"><input type="hidden" name="request" value="${'a'.repeat(32)}"><button type="submit" data-host-apply-button>Apply to this host</button></form>
+  <form class="stack-host-apply" data-host-apply><input type="hidden" name="request" value="${'a'.repeat(32)}"><button type="submit" data-host-apply-button>Apply to this host</button></form>
   <p data-host-refusal role="status" hidden></p><pre data-host-log hidden></pre><div data-host-final></div></section>`;
 
 test('a new plan request shows progress instead of an earlier plan', async ({ page }) => {

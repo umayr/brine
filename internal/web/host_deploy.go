@@ -770,7 +770,9 @@ func fallbackText(f string) string {
 	return ""
 }
 
-func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordView {
+// recordView is what a page says of rec. records are those of its stack, or nil
+// when they cannot be read, which leaves what changed unsaid.
+func (h *Handler) recordView(rec *hostdeploy.Record, records []*hostdeploy.Record, csrf string) *hostRecordView {
 	v := &hostRecordView{
 		Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, CSRF: csrf,
 		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback),
@@ -783,8 +785,7 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		v.PlannedBy = plannerName(rec)
 	}
 	v.Job, v.Retry = rec.Job()
-	// Records that cannot be read leave the change unsaid.
-	if records, err := h.ownRecords(rec.Stack); err == nil {
+	if records != nil {
 		v.Changes = changesOf(rec, records)
 		v.GoBackName = goBackName(rec, records)
 	}
@@ -1539,7 +1540,7 @@ func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from
 		p := run.Wait(r.Context(), from)
 		for i, e := range p.Events {
 			if line := shown.line(e); line != "" && p.Next-len(p.Events)+i >= skip {
-				fmt.Fprintln(w, line)
+				fmt.Fprintln(w, cleanLogText(line))
 			}
 		}
 		from = p.Next
@@ -1551,12 +1552,12 @@ func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from
 			continue
 		}
 		for _, line := range shown.unsaid(p.Result) {
-			fmt.Fprintln(w, line)
+			fmt.Fprintln(w, cleanLogText(line))
 		}
 		switch {
 		case p.Result != nil:
 		case p.Refusal != nil:
-			fmt.Fprintf(w, "The host refused the request. Reason reported: %s\n", p.Refusal.GetReason())
+			fmt.Fprintf(w, "The host refused the request. Reason reported: %s\n", cleanLogText(p.Refusal.GetReason()))
 		default:
 			fmt.Fprintln(w, "The host sent no result.")
 		}
@@ -1598,7 +1599,8 @@ func (h *Handler) writeRecord(w http.ResponseWriter, r *http.Request, rec *hostd
 		h.hostNotice(w, r, h.hostMessage(err))
 		return
 	}
-	v := h.recordView(rec, h.csrf(r))
+	records, _ := h.ownRecords(rec.Stack)
+	v := h.recordView(rec, records, h.csrf(r))
 	v.limit(mayOf(r))
 	if err != nil {
 		n := h.hostMessage(err)
@@ -1665,6 +1667,10 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	host, _ := h.deployHost(stack)
+	whole := all
+	if unreadable != nil {
+		whole = nil
+	}
 	data := struct {
 		Stack, HostName string
 		Rows            []*hostRecordView
@@ -1695,7 +1701,7 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 			if fresh != nil {
 				rec = fresh
 			}
-			v := h.recordView(rec, h.csrf(r))
+			v := h.recordView(rec, whole, h.csrf(r))
 			if err != nil {
 				n := h.hostMessage(err)
 				v.Unavailable = n.Title + ". " + n.Text
@@ -1707,7 +1713,7 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
-		v := h.recordView(rec, h.csrf(r))
+		v := h.recordView(rec, whole, h.csrf(r))
 		data.Rows = append(data.Rows, v)
 	}
 	refusals, err := h.ruleRefusals(r.Context(), stack)
@@ -2116,7 +2122,7 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 	why, paused := "", false
 	var err error
 	if r.PostFormValue("move") != "" {
-		why, paused, err = h.moveFromLostHost(stack, to, r.PostFormValue("confirm"))
+		why, paused, err = h.moveFromLostHost(ctx, stack, to, r.PostFormValue("confirm"))
 	} else {
 		err = h.hostDeploy.SetTarget(ctx, stack.Name, func() error {
 			if why = h.hostTargetRefusal(ctx, stack, to); why != "" {
@@ -2157,7 +2163,7 @@ func (h *Handler) lostHost(id string) (lost, paired bool) {
 // target, keeping its recipe and files, once its name was typed. What runs on
 // the old host stays unknown and nothing is sent anywhere. Git auto-deploy is
 // turned off first, so that the next deploy is one a person reviews.
-func (h *Handler) moveFromLostHost(stack *store.Stack, to, confirm string) (why string, paused bool, err error) {
+func (h *Handler) moveFromLostHost(ctx context.Context, stack *store.Stack, to, confirm string) (why string, paused bool, err error) {
 	if stack.Host == "" {
 		return "Only a stack on a paired host that cannot be reached is moved this way.", false, nil
 	}
@@ -2179,9 +2185,9 @@ func (h *Handler) moveFromLostHost(stack *store.Stack, to, confirm string) (why 
 	}
 	if paired {
 		// It may come back and answer.
-		return "", paused, h.hostDeploy.SetTarget(context.Background(), stack.Name, change)
+		return "", paused, h.hostDeploy.SetTarget(ctx, stack.Name, change)
 	}
-	err = h.hostDeploy.LeaveHost(stack.Name, stack.Host, change)
+	err = h.hostDeploy.LeaveHost(ctx, stack.Name, stack.Host, change)
 	return "", paused, err
 }
 

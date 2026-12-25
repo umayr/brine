@@ -34,8 +34,7 @@
       <td class="ui-cell-muted" data-l="Updated"><span class="relative-time"><time data-relative datetime="{{.UpdatedAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></td>
       <td class="ui-cell-right ui-cell-act">
         <a href="/recipes/{{.Slug}}/edit" aria-label="Edit {{.Name}}" class="ui-button ui-button-ghost ui-button-xs">{{icon "pencil"}}<span>Edit</span></a>
-        <button type="button" class="ui-button ui-button-ghost ui-button-xs lib-danger" aria-label="Delete {{.Name}}"
-          onclick="confirmAction('Delete building block', 'Remove {{.Name}} from your library?', () => deleteRecipe('{{.Slug}}'))">{{icon "trash-2"}}<span>Delete</span></button>
+        <button type="button" class="ui-button ui-button-ghost ui-button-xs lib-danger" aria-label="Delete {{.Name}}" data-delete-recipe="{{.Slug}}" data-name="{{.Name}}">{{icon "trash-2"}}<span>Delete</span></button>
       </td>
     </tr>
     {{end}}
@@ -49,6 +48,8 @@
 
 <script>
 document.getElementById('recipes-body')?.addEventListener('click', event => {
+  const remove = event.target.closest('[data-delete-recipe]');
+  if (remove) confirmAction('Delete building block', `Remove ${remove.dataset.name} from your library?`, () => deleteRecipe(remove.dataset.deleteRecipe));
   const row = event.target.closest('tr[data-href]');
   if (row && !event.target.closest('a, button')) window.location = row.dataset.href;
 });

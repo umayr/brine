@@ -197,9 +197,8 @@
   });
 
   // Pulling an update's images: the lines are progress, and what follows the
-  // marker is the review, or why there is none. Leaving or cancelling stops the
-  // pull; it is never sent again by itself.
-  const marker = '[brine] html\n';
+  // line this answer's header names is the review, or why there is none. Leaving
+  // or cancelling stops the pull; it is never sent again by itself.
   result.addEventListener('click', event => {
     if (!event.target.closest('[data-host-pull-cancel]')) return;
     const stopped = pulling;
@@ -208,8 +207,7 @@
     note.textContent = stopped ? 'Update cancelled. Nothing was recreated. Images already pulled stay on the host.' : 'Update cancelled. Nothing was pulled or recreated.';
     result.replaceChildren(box);
   });
-  window.hostPull = (event, form) => {
-    event.preventDefault();
+  function hostPull(form) {
     const section = form.closest('[data-host-update]');
     const log = section.querySelector('[data-host-log]');
     const submit = form.querySelector('[data-host-pull-button]');
@@ -225,7 +223,9 @@
       submit.disabled = false;
     };
     (async () => {
-      let text = '';
+      // rest is a line that is not whole yet, which may be the start of the
+      // marker, and after the marker the page part.
+      let answered = false, rest = '';
       try {
         const res = await fetch(`/web/stacks/${encodeURIComponent(section.dataset.stack)}/host/update-pull`, {
           method: 'POST',
@@ -237,14 +237,20 @@
           fail((await res.text()).trim());
           return;
         }
+        const marker = res.headers.get('X-Brine-Page-Part') + '\n';
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
-          text += decoder.decode(value, { stream: true });
-          log.textContent = text.split(marker)[0];
+          rest += decoder.decode(value, { stream: true });
+          if (answered) continue;
+          const at = rest.indexOf(marker);
+          answered = at >= 0;
+          const lines = answered ? at : rest.lastIndexOf('\n') + 1;
+          log.append(rest.slice(0, lines));
           log.scrollTop = log.scrollHeight;
+          rest = rest.slice(answered ? at + marker.length : lines);
         }
       } catch {
         if (!abort.signal.aborted) fail('The connection to Brine was lost. Whether the images were pulled is unknown; nothing was recreated.');
@@ -253,17 +259,15 @@
         if (pulling === abort) pulling = undefined;
       }
       if (abort.signal.aborted) return;
-      const at = text.indexOf(marker);
-      if (at < 0) {
-        fail('The pull ended without an answer. Nothing was recreated.');
+      if (!answered) {
+        fail(rest + '\nThe pull ended without an answer. Nothing was recreated.');
         return;
       }
-      result.innerHTML = text.slice(at + marker.length);
+      result.innerHTML = rest;
       htmx.process(result);
       focusResult();
     })();
-    return false;
-  };
+  }
 
   // What was applied folds away above its result: there to read, with nothing
   // left in it that plans or applies.
@@ -288,8 +292,7 @@
     section.scrollIntoView({ block: 'nearest' });
   }
 
-  window.hostApply = (event, form) => {
-    event.preventDefault();
+  function hostApply(form) {
     const section = form.closest('[data-host-review]');
     const { stack, request: id } = section.dataset;
     const log = section.querySelector('[data-host-log]');
@@ -323,7 +326,7 @@
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
-          log.textContent += decoder.decode(value, { stream: true });
+          log.append(decoder.decode(value, { stream: true }));
           log.scrollTop = log.scrollHeight;
         }
       } catch {
@@ -334,7 +337,12 @@
       if (form.isConnected) foldPlan(section, form);
       readStatus(section, stack, id);
     })();
-    return false;
-  };
+  }
 
+  result.addEventListener('submit', event => {
+    const act = event.target.matches('[data-host-apply]') ? hostApply : event.target.matches('[data-host-pull]') ? hostPull : null;
+    if (!act) return;
+    event.preventDefault();
+    act(event.target);
+  });
 })();

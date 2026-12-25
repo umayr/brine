@@ -39,11 +39,11 @@ func StartsOperation(action string) bool {
 	switch action {
 	case "stack.deploy", "stack.down", "stack.stop", "stack.start", "stack.restart", "stack.teardown", "stack.data_restore", "stack.data_accept", "stack.job", "stack.delete",
 		"stack.restore.confirm", "stack.git.pull", "stack.git.push", "stack.git.source",
-		"stack.secrets.confirm", "stack.secrets.migrate", "stack.secrets.remove", "container.start", "container.stop", "container.restart", "backup.run",
-		"webhook.delivery.redeliver", "target.archive.metadata":
+		"container.start", "container.stop", "container.restart", "backup.run",
+		"webhook.delivery.redeliver":
 		return true
 	}
-	return strings.HasPrefix(action, "target.deploy.")
+	return false
 }
 
 // ingressAction is the action for signed webhook trigger deliveries.

@@ -34,7 +34,7 @@ async function signIn(page, at = signedIn) {
 const review = `<section class="stack-plan stack-host-review" data-host-review data-stack="observability" data-request="${'a'.repeat(32)}">
   <div class="stack-plan-head"><h2 class="ui-section-title" tabindex="-1" data-plan-heading>Plan</h2></div>
   <div style="height:1200px">changes</div>
-  <form class="stack-host-apply" data-host-apply onsubmit="return hostApply(event, this)"><input type="hidden" name="request" value="${'a'.repeat(32)}">
+  <form class="stack-host-apply" data-host-apply><input type="hidden" name="request" value="${'a'.repeat(32)}">
     <label>Type observability to confirm <input type="text" name="confirm"></label>
     <div class="ui-actions ui-bar ui-bar-apply" role="group" aria-label="Plan"><button type="submit" class="ui-button ui-button-primary" data-host-apply-button data-palette-action="Apply" data-key="a"><span>Apply to this machine</span></button><button type="button" class="ui-button ui-button-ghost">Discard</button></div>
   </form>

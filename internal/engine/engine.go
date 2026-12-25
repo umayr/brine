@@ -32,6 +32,9 @@ type ContainerInfo struct {
 	// ImageMounts are the images mounted into it, each as the engine names it:
 	// an ID, or the name it was given.
 	ImageMounts []string `json:"-"`
+	// StopGrace is how long it may take to stop, zero when it does not say: the
+	// engine then gives it 10 seconds.
+	StopGrace time.Duration `json:"-"`
 	// Self is set for a paired host's own agent, which cannot stop or restart
 	// itself.
 	Self bool `json:"-"`

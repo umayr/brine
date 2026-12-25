@@ -40,3 +40,46 @@ func TestStackAdmissionCancellation(t *testing.T) {
 		t.Fatalf("status %d", w.Code)
 	}
 }
+
+// The stack's page is shown while a deploy runs, and lets go of the stack before
+// it waits for the host.
+func TestStackPageHoldsNothingUp(t *testing.T) {
+	r := newDeployRig(t)
+	if err := r.store.SetHost("web", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	runner := dill.New()
+	r.handler.agent = agent.NewLocalAgent(r.local, runner)
+	running, err := runner.RunStackContext(t.Context(), "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	release, err := r.handler.holdStack(ctx, "web", (*dill.Runner).ReadStackContext)
+	if err != nil {
+		t.Fatal("the stack cannot be read while it is deployed")
+	}
+	release()
+	running()
+
+	r.host.hangDescribe = true
+	shown := make(chan int, 1)
+	go func() { shown <- r.do(http.MethodGet, "/stacks/web", r.session, nil).Code }()
+	time.Sleep(500 * time.Millisecond) // the page now waits for the host
+	select {
+	case code := <-shown:
+		t.Fatalf("the host was not waited for: %d", code)
+	default:
+	}
+	ctx, cancel = context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	unlock, err := runner.LockStackContext(ctx, "web")
+	if err != nil {
+		t.Fatal("an open page keeps the stack while its host does not answer")
+	}
+	unlock()
+	if code := <-shown; code != http.StatusOK {
+		t.Fatalf("page = %d", code)
+	}
+}

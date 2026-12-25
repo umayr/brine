@@ -1,6 +1,6 @@
 {{/* The stack's move, its review and the forms. While something goes on it asks Brine again, which asks no host for it, but
      not while a form is open. */ -}}
-{{define "move-panel"}}<div id="move-panel" class="move-panel"{{if .Polls}} hx-get="/web/stacks/{{.Stack}}/move" hx-swap="outerHTML" hx-trigger="every 2s [!document.hidden && !document.querySelector('#move-panel details[open]')]"{{end}}>
+{{define "move-panel"}}<div id="move-panel" class="move-panel"{{if .Polls}} hx-get="/web/stacks/{{.Stack}}/move" hx-swap="outerHTML" hx-trigger="every 2s" data-poll-seen{{end}}>
 {{- $stack := .Stack}}{{$csrf := .CSRF}}{{$own := .CanOwn}}
 {{with .Problem}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
 {{with .Move}}

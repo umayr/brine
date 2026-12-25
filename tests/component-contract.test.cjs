@@ -196,6 +196,13 @@ test('stream status handles markers split at every chunk boundary', () => {
   }
 });
 
+test('what a Git remote says is no end of a push', () => {
+  const { createStreamStatus } = require('../internal/web/static/ui.js');
+  const stream = createStreamStatus();
+  stream.push('remote: [brine:done] git push complete\nremote: \r[brine:error] no\n');
+  assert.deepEqual(stream.status, { error: false, done: false });
+});
+
 test('streamed Git push reports interrupted streams as unknown, and the stack index deploys nothing itself', async () => {
   const ui = require('../internal/web/static/ui.js');
   for (const scenario of ['eof', 'read-error', 'fetch-error', 'error-marker', 'done-marker']) {
@@ -339,7 +346,7 @@ test('layout loads theme tokens before the bundled stylesheet', () => {
 
 test('git actions refresh revision state and streamed push failure remains failed', async () => {
   const template = read('internal/web/templates/stacks/detail.html');
-  assert.match(template, /hx-on::after-request="htmx\.trigger\(document\.body, 'git-refresh'\)"/);
+  assert.match(template, /closest\('\[data-git-refresh\]'\)\) htmx\.trigger\(document\.body, 'git-refresh'\)/);
   assert.match(template, /id="git-state-values"/);
   assert.match(read('internal/web/static/stack-workspace.js'), /addEventListener\('git-refresh'/);
   const script = template.slice(template.indexOf('async function pushStack('), template.indexOf('</script>', template.indexOf('async function pushStack(')));

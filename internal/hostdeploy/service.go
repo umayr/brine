@@ -1605,7 +1605,10 @@ type ApplyInput struct {
 // before the call and never sends the same ID again. The returned Run follows the
 // output; the outcome is saved when Dill answers.
 func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
-	unlock := s.lock(in.Stack)
+	unlock, err := s.lockCtx(ctx, in.Stack)
+	if err != nil {
+		return nil, err
+	}
 	defer unlock()
 	born, err := s.known(in.Stack)
 	if err != nil {
@@ -1848,7 +1851,10 @@ type Journal interface {
 // Refresh reads Dill's record of the request and saves it. found is false when
 // Dill has no record of the ID, which does not prove it never will.
 func (s *Service) Refresh(ctx context.Context, stack, id, host string) (rec *Record, found bool, err error) {
-	unlock := s.lock(stack)
+	unlock, err := s.lockCtx(ctx, stack)
+	if err != nil {
+		return nil, false, err
+	}
 	defer unlock()
 	rec, err = s.Store.Load(stack, id)
 	if err != nil {
@@ -1882,7 +1888,10 @@ func (s *Service) answer(rec *Record, a *agentapi.RecordAnswer) (*Record, bool, 
 // Cancel asks the host to cancel the request and saves the record it answers,
 // which may still be running.
 func (s *Service) Cancel(ctx context.Context, stack, id string) (*Record, error) {
-	unlock := s.lock(stack)
+	unlock, err := s.lockCtx(ctx, stack)
+	if err != nil {
+		return nil, err
+	}
 	defer unlock()
 	rec, err := s.loadSent(ctx, stack, id)
 	if err != nil {
@@ -1908,7 +1917,10 @@ func (s *Service) Cancel(ctx context.Context, stack, id string) (*Record, error)
 // Acknowledge records that an operator inspected the host after an unknown
 // outcome. The outcome stays unknown.
 func (s *Service) Acknowledge(ctx context.Context, stack, id string) (*Record, error) {
-	unlock := s.lock(stack)
+	unlock, err := s.lockCtx(ctx, stack)
+	if err != nil {
+		return nil, err
+	}
 	defer unlock()
 	rec, err := s.loadSent(ctx, stack, id)
 	if err != nil {
@@ -1932,7 +1944,10 @@ func (s *Service) Acknowledge(ctx context.Context, stack, id string) (*Record, e
 // Fence makes Dill refuse the ID forever, for a request whose send was lost and
 // that Dill has no record of. It cannot be used on a request Dill is running.
 func (s *Service) Fence(ctx context.Context, stack, id string) (*Record, error) {
-	unlock := s.lock(stack)
+	unlock, err := s.lockCtx(ctx, stack)
+	if err != nil {
+		return nil, err
+	}
 	defer unlock()
 	rec, err := s.loadSent(ctx, stack, id)
 	if err != nil {
@@ -2028,8 +2043,8 @@ func (s *Service) SetTarget(ctx context.Context, stack string, change func() err
 // longer paired. A request sent there can never be answered, so it is marked as
 // such, with its outcome as it was, and no longer blocks the stack. Any other
 // unresolved request still does.
-func (s *Service) LeaveHost(stack, removed string, change func() error) error {
-	unlock, err := s.Hold(context.Background(), stack)
+func (s *Service) LeaveHost(ctx context.Context, stack, removed string, change func() error) error {
+	unlock, err := s.Hold(ctx, stack)
 	if err != nil {
 		return err
 	}

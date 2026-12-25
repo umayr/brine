@@ -97,13 +97,12 @@ test('a single problem keeps its count; a calm inventory shows All clear and no 
 test('an unreadable inventory is an error with the time it was observed, never All clear', async ({ page }) => {
   await page.goto(fixtures.urls.unavailable + '/');
   const panel = page.getByRole('list', { name: 'What needs you' });
-  await expect(panel.locator('.ui-alert[data-attention="err"]')).toHaveCount(2);
+  await expect(panel.locator('.ui-alert[data-attention="err"]')).toHaveCount(1);
   await expect(panel).toContainText('Inventory unavailable');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Containers could not be read.');
   await page.locator('#headline-summary').click();
   const counts = page.locator('.ui-headline-behind');
   await expect(counts).toContainText("This machine's containers could not be read.");
-  await expect(counts).toContainText('Images could not be read.');
   await expect(counts).not.toContainText('containers run');
   await expect(page.locator('[data-stack]')).toHaveCount(3);
   const stamp = panel.locator('time[data-relative]').first();

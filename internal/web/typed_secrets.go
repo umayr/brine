@@ -165,7 +165,7 @@ func (h *Handler) answerTyped(w http.ResponseWriter, r *http.Request, name strin
 		http.Error(w, notice, status)
 		return
 	}
-	d := h.secretsPanel(r, stack)
+	d := h.secretsPanel(r, stack, func() {})
 	d.Notice, d.Tone = notice, tone
 	// Tells the page that this is the panel, to be shown whatever the status.
 	w.Header().Set("X-Brine-Panel", "secrets")

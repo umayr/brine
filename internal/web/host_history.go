@@ -105,7 +105,8 @@ func (h *Handler) localHost(ctx context.Context) (hosts.Host, bool) {
 	if err != nil {
 		return host, true
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	// Kept for others too, so a reader that leaves does not make it a failure.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	d, err := client.Describe(ctx, &agentapi.DescribeRequest{})
 	if err != nil {

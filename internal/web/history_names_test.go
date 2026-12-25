@@ -54,7 +54,7 @@ func TestStartFreshHasItsOwnName(t *testing.T) {
 			t.Fatal(err)
 		}
 		rec := &hostdeploy.Record{Stack: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "succeeded", Request: raw}
-		if got := newDeployRig(t).handler.recordView(rec, "").Action; got != want {
+		if got := newDeployRig(t).handler.recordView(rec, nil, "").Action; got != want {
 			t.Errorf("history: %q, want %q", got, want)
 		}
 		rows := deployRecords([]*hostdeploy.Record{rec}, func(string) string { return "edge" }, time.Now(), time.Hour)

@@ -9,9 +9,13 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/httpx"
 )
 
 type webImagePullEngine struct {
@@ -19,10 +23,12 @@ type webImagePullEngine struct {
 	reader io.Reader
 	err    error
 	ref    string
+	until  time.Time
 }
 
-func (e *webImagePullEngine) PullImage(_ context.Context, ref string) (io.ReadCloser, error) {
+func (e *webImagePullEngine) PullImage(ctx context.Context, ref string) (io.ReadCloser, error) {
 	e.ref = ref
+	e.until, _ = ctx.Deadline()
 	if e.err != nil {
 		return nil, e.err
 	}
@@ -74,6 +80,23 @@ func TestWebImagePullOutcomes(t *testing.T) {
 				t.Fatalf("status %d headers %v ref %q body %q", w.Code, w.Header(), eng.ref, body)
 			}
 		})
+	}
+}
+
+// A pull takes as long as the image needs, not as long as a page may.
+func TestWebImagePullHasTheLongLimit(t *testing.T) {
+	authn, err := auth.New(auth.Config{NoAuth: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := &webImagePullEngine{reader: strings.NewReader("")}
+	router := chi.NewRouter()
+	Mount(router, New(agent.NewLocalAgent(eng, nil), nil, nil, nil, "docker", false, authn, 0), httpx.Timeouts{Default: time.Minute, Lifecycle: time.Hour})
+	r := httptest.NewRequest(http.MethodPost, "/web/images/pull", strings.NewReader("ref=example"))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	router.ServeHTTP(httptest.NewRecorder(), r)
+	if time.Until(eng.until) < 30*time.Minute {
+		t.Fatalf("a pull is ended after %s", time.Until(eng.until).Round(time.Second))
 	}
 }
 

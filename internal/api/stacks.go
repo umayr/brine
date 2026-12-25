@@ -16,7 +16,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -147,7 +146,7 @@ func writeStackLookupError(w http.ResponseWriter, name string, err error) {
 
 func (h *stackHandler) get(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, name)
 	if !admitted {
 		return
 	}
@@ -685,7 +684,7 @@ func decodeDeleteOptions(w http.ResponseWriter, r *http.Request) (deleteOptions,
 func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action string) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitRun(w, r, name)
 	if !admitted {
 		return
 	}
@@ -806,7 +805,7 @@ func (h *stackHandler) recover(w http.ResponseWriter, r *http.Request) {
 func (h *stackHandler) withStack(w http.ResponseWriter, r *http.Request, do func(*store.Stack)) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitRun(w, r, name)
 	if !admitted {
 		return
 	}
@@ -837,7 +836,7 @@ func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "Teardown requires exact stack-name confirmation; no operation started")
 		return
 	}
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitRun(w, r, name)
 	if !admitted {
 		return
 	}
@@ -853,7 +852,7 @@ func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 func (h *stackHandler) plan(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.admitRun(w, r, name)
 	if !admitted {
 		return
 	}
@@ -869,12 +868,10 @@ func (h *stackHandler) plan(w http.ResponseWriter, r *http.Request) {
 func (h *stackHandler) validate(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	release, admitted := h.readStack(w, r, name)
 	if !admitted {
 		return
 	}
-	// The lock is held to read and copy the files, not while they are evaluated.
-	release := sync.OnceFunc(unlock)
 	defer release()
 	stack, err := h.store.Get(name)
 	if err != nil {
@@ -909,7 +906,7 @@ func (h *stackHandler) containers(w http.ResponseWriter, r *http.Request) {
 // request was answered.
 func (h *stackHandler) stackContainers(w http.ResponseWriter, r *http.Request) (list []engine.ContainerInfo, rm *remote, ok bool) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, name)
 	if !admitted {
 		return nil, nil, false
 	}
@@ -929,6 +926,7 @@ func (h *stackHandler) stackContainers(w http.ResponseWriter, r *http.Request) (
 			return nil, nil, false
 		}
 	}
+	unlock()
 	if host != "" {
 		if all, rm, ok = h.hostContainers(w, r, host); !ok {
 			return nil, nil, false
@@ -975,7 +973,7 @@ func (h *stackHandler) containerLogs(w http.ResponseWriter, r *http.Request) {
 
 func (h *stackHandler) listFiles(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, name)
 	if !admitted {
 		return
 	}
@@ -990,7 +988,7 @@ func (h *stackHandler) listFiles(w http.ResponseWriter, r *http.Request) {
 
 func (h *stackHandler) getFile(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, name)
 	if !admitted {
 		return
 	}
@@ -1234,7 +1232,7 @@ func (h *stackHandler) gitCreateRequest(w http.ResponseWriter, r *http.Request) 
 // gitInfo returns the git source configuration and sync status.
 func (h *stackHandler) gitInfo(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
+	unlock, admitted := h.readStack(w, r, name)
 	if !admitted {
 		return
 	}

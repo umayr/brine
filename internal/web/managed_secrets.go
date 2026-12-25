@@ -70,7 +70,7 @@ func secretsNameRefused(stack string) string {
 func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
-	unlock, ok := h.admitStack(w, r, name)
+	unlock, ok := h.readStack(w, r, name)
 	if !ok {
 		return
 	}
@@ -80,11 +80,12 @@ func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
 		return
 	}
-	h.renderPartial(w, r, "managed-secrets", h.secretsPanel(r, stack))
+	h.renderPartial(w, r, "managed-secrets", h.secretsPanel(r, stack, unlock))
 }
 
-// secretsPanel is the stack's Secrets panel. The caller holds the stack.
-func (h *Handler) secretsPanel(r *http.Request, stack *store.Stack) managedSecretsData {
+// secretsPanel is the stack's Secrets panel. The caller holds the stack, and may
+// let go of it in read, called once the source is read.
+func (h *Handler) secretsPanel(r *http.Request, stack *store.Stack, read func()) managedSecretsData {
 	name := stack.Name
 	d := managedSecretsData{Name: name, Where: h.machineName(r.Context()), NameRefused: secretsNameRefused(name)}
 	if h.auth != nil {
@@ -102,6 +103,7 @@ func (h *Handler) secretsPanel(r *http.Request, stack *store.Stack) managedSecre
 	// The files are on the stack's host: a paired host, or this machine.
 	declared, err := h.declaredSecrets(r.Context(), stack)
 	d.DeclaredUnavailable = err != nil
+	read()
 	if stack.Host != "" {
 		d.Where = h.hostName(stack.Host)
 	}

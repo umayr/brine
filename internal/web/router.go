@@ -78,6 +78,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Post("/web/hosts/{host}/containers/{id}/start", h.hostContainerChange("start"))
 		r.Post("/web/hosts/{host}/containers/{id}/stop", h.hostContainerChange("stop"))
 		r.Post("/web/hosts/{host}/containers/{id}/restart", h.hostContainerChange("restart"))
+		r.Post("/web/images/pull", h.imagePull)
 		r.Post("/web/hosts/{host}/images/pull", h.hostImagePull)
 		r.Post("/web/hosts/{host}/images/{id}/remove", h.hostImageRemove)
 		// The engine's disk usage call is slow on a big engine.
@@ -226,7 +227,6 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 
 			// Image partials
 			r.Get("/images", h.imageRows)
-			r.Post("/images/pull", h.imagePull)
 
 			// Recipe partials
 			r.Post("/recipes", h.recipeCreate)

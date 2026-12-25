@@ -101,7 +101,7 @@ func (s *Server) lockStacksForBackup(ctx context.Context) (func(), error) {
 	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	for _, name := range names {
-		unlock, err := runner.LockStackContext(wait, name)
+		unlock, err := runner.RunStackContext(wait, name)
 		if wait.Err() != nil {
 			release()
 			return nil, errors.New("stack " + name + " is busy; try again when its operation ends")

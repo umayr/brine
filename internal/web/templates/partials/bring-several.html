@@ -3,9 +3,7 @@
 <div class="nf-actions"><a href="/containers" class="ui-button ui-button-outline">Back to containers</a></div>
 {{else}}
 <form id="bring-apps" class="bring-apps" hx-post="/web/compose/several/stacks" hx-target="#bring-several" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find [data-create-submit], find [data-read-again]"
-  hx-on::before-request="document.getElementById('bring-several-result').textContent = event.detail.elt === this ? 'Making the stacks…' : 'Reading the containers…'"
-  hx-on::send-error="document.getElementById('bring-several-result').textContent = 'This could not be confirmed. Look at the stacks before you try again.'"
-  hx-on::response-error="document.getElementById('bring-several-result').textContent = 'This could not be confirmed. Look at the stacks before you try again.'">
+  data-tell="bring-several-result" data-tell-busy="Making the stacks…" data-tell-lost="This could not be confirmed. Look at the stacks before you try again.">
   <input type="hidden" name="host" value="{{.Host}}">
   {{range $i, $app := .Apps}}<section class="bring-app" aria-labelledby="bring-app-{{$i}}">
     <h2 id="bring-app-{{$i}}" class="ui-section-title">{{.Project}}{{if .Blocked}} {{template "ui/state" (dict "Tone" "err" "Label" "Blocked")}}{{end}}</h2>
@@ -23,7 +21,7 @@
   {{if .Ready}}{{with .Start}}<section class="bring-app"><h2 class="ui-section-title">These stacks start with</h2>{{template "ui/bring-start" .}}</section>{{end}}{{end}}
   <div class="nf-actions">
     {{if .Ready}}<button type="submit" data-create-submit class="ui-button ui-button-primary">{{icon "layers"}}<span>Make {{.Ready}} {{if eq .Ready 1}}stack{{else}}stacks{{end}}</span></button>{{end}}
-    <button type="button" data-read-again class="ui-button ui-button-outline" hx-post="/web/compose/several" hx-target="#bring-several" hx-swap="innerHTML">{{icon "refresh-cw"}}<span>Read again</span></button>
+    <button type="button" data-read-again data-tell="bring-several-result" data-tell-busy="Reading the containers…" data-tell-lost="This could not be confirmed. Look at the stacks before you try again." class="ui-button ui-button-outline" hx-post="/web/compose/several" hx-target="#bring-several" hx-swap="innerHTML">{{icon "refresh-cw"}}<span>Read again</span></button>
     <a href="/containers" class="ui-button ui-button-ghost">Cancel</a>
     <div id="bring-several-result" class="nf-result" role="status" aria-live="polite"></div>
   </div>

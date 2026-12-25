@@ -10,7 +10,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/store"
 )
 
 // activitySession allows only an interactive browser session. The ledger and the
@@ -55,19 +54,11 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 	if h.deployTimeout > 0 {
 		pendingAfter = h.deployTimeout + time.Minute
 	}
-	var stacks []*store.Stack
-	stacksErr := h.store == nil
-	if h.store != nil {
-		var err error
-		stacks, err = h.store.List()
-		stacksErr = err != nil
-	}
 	var snap activitySnapshot
 	add := func(key, label, state, reason string, recs []activityRecord) {
 		snap.Sources = append(snap.Sources, activitySource{key, label, state, reason})
 		snap.Records = append(snap.Records, recs...)
 	}
-	const stackReason = "The stack list could not be read."
 
 	// Incoming webhook requests (newest 200 as kept by the webhook store).
 	if h.webhooks == nil {
@@ -87,28 +78,28 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 		}
 		add(srcWebhooks, "Webhook requests", "ok", "", webhookRecords(reqs, names))
 	}
-	// Deploys through paired hosts and Brine's own agent. One unreadable record
-	// makes the source unavailable; a partial list is never shown as complete.
-	switch {
-	case h.hostDeploy == nil:
+	// Deploys through paired hosts and Brine's own agent, of removed stacks too.
+	// With records that cannot be read the source is unavailable and names their
+	// stacks: the others are shown, and never as a complete list.
+	if h.hostDeploy == nil {
 		add(srcDeploys, "Deploys", "off", "Deploys to hosts are off.", nil)
-	case stacksErr:
-		add(srcDeploys, "Deploys", "unavailable", stackReason, nil)
-	default:
+	} else if stacks, err := h.hostDeploy.Store.Stacks(); err != nil {
+		add(srcDeploys, "Deploys", "unavailable", "Deploy records could not be read.", nil)
+	} else {
 		var recs []*hostdeploy.Record
-		failed := false
-		for _, st := range stacks {
-			rows, err := h.hostDeploy.Store.List(st.Name)
+		var unread []string
+		for _, stack := range stacks {
+			rows, err := h.hostDeploy.Store.List(stack)
 			if err != nil {
-				failed = true
-				break
+				unread = append(unread, stack)
 			}
 			recs = append(recs, rows...)
 		}
-		if failed {
-			add(srcDeploys, "Deploys", "unavailable", "Deploy records could not be read.", nil)
+		rows := deployRecords(recs, h.hostName, now, pendingAfter)
+		if len(unread) > 0 {
+			add(srcDeploys, "Some deploys", "unavailable", "Not every deploy record of "+andWords(unread)+" could be read.", rows)
 		} else {
-			add(srcDeploys, "Deploys", "ok", "", deployRecords(recs, h.hostName, now, pendingAfter))
+			add(srcDeploys, "Deploys", "ok", "", rows)
 		}
 	}
 	snap.Records = mergeActivity(oncePerRun(snap.Records))

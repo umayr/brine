@@ -18,14 +18,14 @@ func TestGitStackPageShowsWhatIsNotPushed(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	if body := page(); strings.Contains(body, `onclick="reviewPush(`) || strings.Contains(body, "data-git-unpushed") {
+	if body := page(); strings.Contains(body, " data-review-push>") || strings.Contains(body, "data-git-unpushed") {
 		t.Fatal("a clean checkout offers a commit")
 	}
 	if err := r.store.WriteFile("g", "extra.pkl", "// extra\n"); err != nil {
 		t.Fatal(err)
 	}
 	body := page()
-	if !strings.Contains(body, `onclick="reviewPush(`) || !strings.Contains(body, "Not pushed: 1 file.") {
+	if !strings.Contains(body, " data-review-push>") || !strings.Contains(body, "Not pushed: 1 file.") {
 		t.Fatal("an editor's new file is not offered")
 	}
 }

@@ -276,8 +276,7 @@ func TestLocalStackDeleteNamesTheDataFolderThatStays(t *testing.T) {
 	r.handler.recipes = recipes
 	r.handler.SetLocalStackData("/srv/brine/local-agent/stacks")
 	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	// The text is in a JavaScript string, where the slashes are escaped.
-	if !strings.Contains(body, `The folder \/srv\/brine\/local-agent\/stacks\/web, with its bound files and the data its containers wrote, stays on Brine\'s own host.`) {
+	if !strings.Contains(body, `The folder /srv/brine/local-agent/stacks/web, with its bound files and the data its containers wrote, stays on Brine's own host.`) {
 		i := strings.Index(body, "Delete stack")
 		t.Fatalf("no mention of the data folder in: %s", body[max(0, i-40):min(len(body), i+500)])
 	}

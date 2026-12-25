@@ -13,7 +13,7 @@
   </header>
   <ol class="runs-order">{{range .Run.Order}}<li><a href="/stacks/{{.Stack}}">{{.Stack}}</a></li>{{end}}</ol>
   {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
-  <div id="run-panel" hx-get="/web/runs/{{.Run.ID}}" hx-swap="innerHTML"{{if .Panel.Active}} hx-trigger="every 3s [!document.hidden]"{{end}}>{{template "run-latest" .Panel}}</div>
+  <div id="run-panel" hx-get="/web/runs/{{.Run.ID}}" hx-swap="innerHTML"{{if .Panel.Active}} hx-trigger="every 3s" data-poll-seen{{end}}>{{template "run-latest" .Panel}}</div>
   {{if .History}}
   <h2 class="ui-section-title">History</h2>
   {{range .History}}

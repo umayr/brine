@@ -23,9 +23,8 @@ document.addEventListener('DOMContentLoaded', () => {
   hx-swap="innerHTML"
   hx-sync="#recipe-form:drop"
   hx-disabled-elt="#recipe-submit{{if .Recipe}}, #recipe-delete{{end}}"
-  hx-on::before-request="if (event.detail.elt === this) document.getElementById('recipe-result').textContent = 'Saving building block…'"
-  hx-on::send-error="if (event.detail.elt === this) reportSnippetSaveUnconfirmed()"
-  hx-on::response-error="if (event.detail.elt === this) reportSnippetSaveUnconfirmed()">
+  data-tell="recipe-result" data-tell-busy="Saving building block…"
+  data-tell-lost="Building block save could not be confirmed. Check the list or reopen the saved building block in another tab before retrying.">
   <div class="ui-form">
     <label for="recipe-name">Name</label>
     <input id="recipe-name" type="text" name="name" class="ui-input" value="{{if .Recipe}}{{.Recipe.Name}}{{end}}" placeholder="Simple Web Service" required>
@@ -54,6 +53,7 @@ document.addEventListener('DOMContentLoaded', () => {
     {{if .Recipe}}
     <button id="recipe-delete" type="button" class="ui-button ui-button-ghost ui-button-sm lib-danger"
       hx-delete="/web/recipes/{{.Recipe.Slug}}" hx-target="body"
+      data-tell="recipe-result" data-tell-lost="The deletion could not be confirmed. Check the list before retrying."
       data-ask="Delete building block" hx-confirm="Delete building block {{.Recipe.Name}}?">{{icon "trash-2"}}<span>Delete</span></button>
     {{end}}
     <div class="nf-actions-end"><a href="/recipes" class="ui-button ui-button-ghost">Cancel</a></div>
@@ -61,9 +61,4 @@ document.addEventListener('DOMContentLoaded', () => {
 
   <div id="recipe-result" role="status"></div>
 </form>
-<script>
-function reportSnippetSaveUnconfirmed() {
-  document.getElementById('recipe-result').textContent = 'Building block save could not be confirmed. Check the list or reopen the saved building block in another tab before retrying.';
-}
-</script>
 {{end}}

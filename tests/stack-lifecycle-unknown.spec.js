@@ -5,7 +5,7 @@ const stack = 'observability';
 const request = 'b'.repeat(32);
 
 const review = action => `<section class="stack-plan ui-panel stack-host-review" data-host-review data-stack="${stack}" data-request="${request}">
-  <form class="stack-host-apply" data-host-apply onsubmit="return hostApply(event, this)"><input type="hidden" name="request" value="${request}">
+  <form class="stack-host-apply" data-host-apply><input type="hidden" name="request" value="${request}">
   ${action === 'teardown' ? '<input type="text" name="confirm" aria-label="Confirm">' : ''}
   <button type="submit" data-host-apply-button>Apply</button></form>
   <p data-host-refusal role="status" hidden></p><pre data-host-log hidden></pre><div data-host-final></div></section>`;

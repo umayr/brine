@@ -28,6 +28,7 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   table of its own, as Tailscale does, are not seen.
 - That a stack names a network as external is known from its plans and deploys.
   A recipe never planned on the host does not stop its network being removed.
+- Live host figures work with up to 128 hosts on a page.
 - No container stats where the engine reports none (Podman without cgroups).
 - [Saved registry logins](deploying.md#private-registries) are for deploys,
   updates and update checks. A pull from the **Images** page and the `dill`

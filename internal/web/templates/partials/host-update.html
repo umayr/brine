@@ -8,7 +8,7 @@
   {{if .Kept}}<p class="ui-action-note" data-host-never-pulled>{{icon "info"}}<span>Not pulled, pull policy never: {{range $i, $n := .Kept}}{{if $i}}, {{end}}{{$n}}{{end}}.</span></p>{{end}}
   <p class="ui-action-note">{{icon "info"}}<span>Pulling recreates nothing: you review the changes first. Pulled images stay on the host even if you cancel.</span></p>
   {{if .SavedLogins}}<p class="ui-action-note" data-host-saved-logins>{{icon "info"}}<span>Pulls with the saved login for {{range $i, $n := .SavedLogins}}{{if $i}}, {{end}}{{$n}}{{end}}.</span></p>{{end}}
-  <form class="stack-host-apply" data-host-pull onsubmit="return hostPull(event, this)">
+  <form class="stack-host-apply" data-host-pull>
     {{if .Rollback}}<input type="hidden" name="rollback" value="{{.Rollback}}">{{end}}
     {{if .Remove}}<input type="hidden" name="remove" value="{{.Remove}}">{{end}}
     {{if .Prune}}<input type="hidden" name="prune" value="{{.Prune}}">{{end}}

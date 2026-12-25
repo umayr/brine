@@ -498,7 +498,8 @@ func (e *hostEngines) fill(g *hostGroup, host hosts.Host, val any, why string) {
 		g.Containers = v
 		g.Count = fmt.Sprint(len(v))
 	case imagesRead:
-		g.Images = imageRowsData{Images: imageUsers(v.images, v.containers), UsedByUnavailable: v.usedByDown, Host: host.ID, HostName: host.Name, Remote: true, Why: why}
+		rows, unsure := imageUsers(v.images, v.containers)
+		g.Images = imageRowsData{Images: rows, UsedByUnavailable: unsure || v.usedByDown, Host: host.ID, HostName: host.Name, Remote: true, Why: why}
 		g.Count = fmt.Sprint(len(v.images))
 	case engine.ResourceInventory:
 		g.Resources = v
@@ -531,7 +532,8 @@ func (h *Handler) localGroupOf(ctx context.Context, kind string) hostGroup {
 			return g
 		}
 		containers, cerr := eng.ListContainers(ctx)
-		g.Images = imageRowsData{Images: imageUsers(images, containers), UsedByUnavailable: cerr != nil}
+		rows, unsure := imageUsers(images, containers)
+		g.Images = imageRowsData{Images: rows, UsedByUnavailable: unsure || cerr != nil}
 		g.Count = fmt.Sprint(len(images))
 	case kindResources:
 		if !engine.Offers[engine.ResourceInventoryReader](eng) {

@@ -92,7 +92,7 @@ func apiRefusalReason(w *web.Handler, err error) string {
 		return "restore_unsupported"
 	case errors.Is(err, hostdeploy.ErrRemovalUnsupported):
 		return "snapshot_removal_unsupported"
-	case errors.Is(err, hostdeploy.ErrNoImages):
+	case errors.Is(err, hostdeploy.ErrNoImages), errors.Is(err, hostdeploy.ErrImageName):
 		return "project_images_unavailable"
 	case errors.Is(err, hostdeploy.ErrImageMissing):
 		return "image_unavailable: " + err.Error()

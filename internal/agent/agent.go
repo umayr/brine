@@ -34,11 +34,7 @@ type LocalAgent struct {
 // NewLocalAgent creates a LocalAgent with the given engine and dill runner.
 func NewLocalAgent(eng engine.Engine, runner *dill.Runner) *LocalAgent {
 	if eng != nil {
-		guard := &engine.LifecycleGuard{Engine: eng}
-		if runner != nil {
-			guard.LockStack = runner.LockStackContext
-		}
-		eng = guard
+		eng = &engine.LifecycleGuard{Engine: eng}
 	}
 	return &LocalAgent{
 		id:     "local",

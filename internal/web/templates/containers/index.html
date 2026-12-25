@@ -26,8 +26,7 @@
     hx-get="/web/containers"
     hx-trigger="load, inventory-refresh"
     hx-swap="innerHTML"
-    hx-on::send-error="if (event.detail.target === this) { this.innerHTML = document.getElementById('containers-request-error').innerHTML; htmx.process(this.querySelector('button')); }"
-    hx-on::response-error="if (event.detail.target === this) { this.innerHTML = document.getElementById('containers-request-error').innerHTML; htmx.process(this.querySelector('button')); }"
+    data-failed-template="containers-request-error"
   >
     <p class="ctr-empty"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Loading containers…</span></p>
   </div>

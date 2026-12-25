@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -84,7 +85,7 @@ func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
 	}
 	// The page says it is reading, and shows no host counts of its own.
 	page := rig.get("/").Body.String()
-	if !strings.Contains(page, `hx-get="/web/dashboard" hx-trigger="load, every 5s`) || !strings.Contains(page, "Reading your stacks") || strings.Contains(page, "hosts answer") {
+	if !strings.Contains(page, `hx-get="/web/dashboard" hx-trigger="load, refresh-stacks`) || !strings.Contains(page, "Reading your stacks") || strings.Contains(page, "hosts answer") {
 		t.Errorf("dashboard: %s", page)
 	}
 	part := rig.get("/web/dashboard").Body.String()
@@ -175,6 +176,37 @@ func TestPaletteHasHostEntriesForTheOwnerOnly(t *testing.T) {
 		if strings.Contains(p.Label, " on alpha") {
 			t.Error("a signed-out palette lists hosts")
 		}
+	}
+}
+
+// The palette says of a paired host's stacks what Brine read last, and asks no
+// host itself.
+func TestPaletteKnowsPairedHosts(t *testing.T) {
+	rig := newGroupsRig(t)
+	eng := hosttest.NewEngine("e", engine.ContainerInfo{ID: "c1", Name: "shop-web", Stack: "shop", State: "running"})
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+	rig.handler.store = inventoryStore{stacks: []*store.Stack{{Name: "shop", Host: id}, {Name: "here"}}}
+	read := func() (state string, out paletteResponse) {
+		out = decodePalette(t, rig.get("/web/palette"))
+		for _, s := range out.Stacks {
+			if s.Name == "shop" {
+				state = s.State
+			}
+		}
+		return state, out
+	}
+	if state, out := read(); state != "unavailable" || !slices.Contains(out.Unavailable, "containers on alpha") {
+		t.Errorf("before a read: %q, unavailable %v", state, out.Unavailable)
+	}
+	rig.get("/web/attention/hosts")
+	before := eng.Lists()
+	state, out := read()
+	want := paletteContainer{Name: "shop-web", Stack: "shop", Host: "alpha", Href: "/hosts/" + id + "/containers/c1"}
+	if state != "running" || !slices.Contains(out.Containers, want) {
+		t.Errorf("after a read: %q, containers %+v", state, out.Containers)
+	}
+	if eng.Lists() != before {
+		t.Error("the palette asked the host")
 	}
 }
 

@@ -9,8 +9,8 @@
 <p class="bring-lead">From the running containers of {{len .Projects}} apps on {{.HostName}}. Nothing there is stopped or changed.</p>
 <div id="bring-several" class="nf-compose-result" aria-live="polite">
   <form hx-post="/web/compose/several" hx-target="#bring-several" hx-swap="innerHTML" hx-trigger="load, submit"
-    hx-on::send-error="document.getElementById('bring-several-state').textContent = 'Brine could not be reached. Nothing was stored.'"
-    hx-on::response-error="document.getElementById('bring-several-state').textContent = 'The apps could not be read. Nothing was stored.'">
+    data-tell="bring-several-state" data-tell-lost="Brine could not be reached. Nothing was stored."
+    data-tell-failed="The apps could not be read. Nothing was stored.">
     <input type="hidden" name="host" value="{{.Host}}">
     {{range .Projects}}<input type="hidden" name="project" value="{{.}}"><input type="hidden" name="name" value="{{.}}">{{end}}
     <p id="bring-several-state" class="ui-form-hint">Reading the containers…</p>

@@ -117,19 +117,6 @@ func TestActivityIDValidation(t *testing.T) {
 	}
 }
 
-// activityTestStore wraps a real store so the stack list can be made unreadable.
-type activityTestStore struct {
-	store.StackStore
-	listErr error
-}
-
-func (s activityTestStore) List() ([]*store.Stack, error) {
-	if s.listErr != nil {
-		return nil, s.listErr
-	}
-	return s.StackStore.List()
-}
-
 type activityHarness struct {
 	router  *chi.Mux
 	cookie  *http.Cookie
@@ -139,7 +126,7 @@ type activityHarness struct {
 
 // withDeploys turns host deploys on over a store holding recs, all of them for
 // the stack alpha. The directory is the record store's, for corrupting it.
-func withDeploys(t *testing.T, recs ...*hostdeploy.Record) (func(*Handler, *activityTestStore), string) {
+func withDeploys(t *testing.T, recs ...*hostdeploy.Record) (func(*Handler, store.StackStore), string) {
 	t.Helper()
 	dir := t.TempDir()
 	st := hostdeploy.NewStore(dir)
@@ -149,10 +136,18 @@ func withDeploys(t *testing.T, recs ...*hostdeploy.Record) (func(*Handler, *acti
 			t.Fatal(err)
 		}
 	}
-	return func(h *Handler, _ *activityTestStore) { h.EnableHostDeploys(hostdeploy.New(nil, st, nil)) }, dir
+	return func(h *Handler, _ store.StackStore) { h.EnableHostDeploys(hostdeploy.New(nil, st, nil)) }, dir
 }
 
-func newActivityHarness(t *testing.T, mutate func(*Handler, *activityTestStore)) *activityHarness {
+// breakFolder makes the folder of the records unreadable.
+func breakFolder(t *testing.T, dir string) {
+	t.Helper()
+	if err := errors.Join(os.RemoveAll(dir), os.WriteFile(dir, nil, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func newActivityHarness(t *testing.T, mutate func(*Handler, store.StackStore)) *activityHarness {
 	t.Helper()
 	fs, err := store.NewFSStore(t.TempDir())
 	if err != nil {
@@ -168,10 +163,9 @@ func newActivityHarness(t *testing.T, mutate func(*Handler, *activityTestStore))
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := &activityTestStore{StackStore: fs}
-	h := &Handler{auth: authn, store: st}
+	h := &Handler{auth: authn, store: fs}
 	if mutate != nil {
-		mutate(h, st)
+		mutate(h, fs)
 	}
 	r := chi.NewRouter()
 	r.Use(authn.Middleware)
@@ -240,27 +234,23 @@ func TestActivityOffAndUnreadableSourcesAreNotEmpty(t *testing.T) {
 		}
 		a := newActivityHarness(t, deploys)
 		body := a.session("/activity").Body.String()
-		if !strings.Contains(body, `data-activity-unavailable="deploys"`) || !strings.Contains(body, "Deploy records could not be read.") {
+		if !strings.Contains(body, `data-activity-unavailable="deploys"`) || !strings.Contains(body, "Not every deploy record of alpha could be read.") {
 			t.Error("unreadable deploy records are not flagged")
 		}
 	})
-	t.Run("an unreadable stack list is not an empty list", func(t *testing.T) {
-		deploys, _ := withDeploys(t)
-		a := newActivityHarness(t, func(h *Handler, s *activityTestStore) {
-			deploys(h, s)
-			s.listErr = errors.New("x")
-		})
+	t.Run("records that cannot be read are not an empty list", func(t *testing.T) {
+		deploys, dir := withDeploys(t)
+		breakFolder(t, dir)
+		a := newActivityHarness(t, deploys)
 		body := a.session("/activity").Body.String()
 		if !strings.Contains(body, `data-activity-unavailable="deploys"`) || strings.Contains(body, "No recorded activity") || !strings.Contains(body, "could not be read") {
 			t.Error("unreadable sources must not render as empty")
 		}
 	})
 	t.Run("detail of an unreadable source is unavailable, not missing", func(t *testing.T) {
-		deploys, _ := withDeploys(t)
-		a := newActivityHarness(t, func(h *Handler, s *activityTestStore) {
-			deploys(h, s)
-			s.listErr = errors.New("x")
-		})
+		deploys, dir := withDeploys(t)
+		breakFolder(t, dir)
+		a := newActivityHarness(t, deploys)
 		w := a.session("/activity/d-" + hexOf("0", 32))
 		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "not reported as missing") {
 			t.Errorf("status %d", w.Code)
@@ -368,7 +358,7 @@ func TestActivityWebhookSourceStates(t *testing.T) {
 	t.Run("readable and empty", func(t *testing.T) {
 		svc := open(t)
 		defer svc.Close()
-		a := newActivityHarness(t, func(h *Handler, _ *activityTestStore) { h.webhooks = svc })
+		a := newActivityHarness(t, func(h *Handler, _ store.StackStore) { h.webhooks = svc })
 		body := a.session("/activity").Body.String()
 		if strings.Contains(body, `data-activity-off="webhooks"`) || strings.Contains(body, `data-activity-unavailable="webhooks"`) || !strings.Contains(body, `data-source="webhooks" data-state="ok"`) {
 			t.Error("an empty readable webhook store is neither off nor unavailable")
@@ -377,7 +367,7 @@ func TestActivityWebhookSourceStates(t *testing.T) {
 	t.Run("unreadable", func(t *testing.T) {
 		svc := open(t)
 		svc.Close()
-		a := newActivityHarness(t, func(h *Handler, _ *activityTestStore) { h.webhooks = svc })
+		a := newActivityHarness(t, func(h *Handler, _ store.StackStore) { h.webhooks = svc })
 		body := a.session("/activity").Body.String()
 		if !strings.Contains(body, `data-activity-unavailable="webhooks"`) || !strings.Contains(body, `data-activity-off="deploys"`) {
 			t.Error("a closed webhook store must be flagged while other sources render")
@@ -421,7 +411,7 @@ func TestActivityNameFailureIsNoted(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer svc.Close()
-	a := newActivityHarness(t, func(h *Handler, _ *activityTestStore) {
+	a := newActivityHarness(t, func(h *Handler, _ store.StackStore) {
 		h.webhooks = svc
 		h.webhookDispatcher = failingNames{}
 	})

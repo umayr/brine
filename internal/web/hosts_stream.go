@@ -28,7 +28,7 @@ const (
 	// hostStreamOnce is how long a one-off refresh waits for its two samples.
 	hostStreamOnce  = 15 * time.Second
 	hostStreamPing  = 10 * time.Second
-	maxStreamHosts  = 64
+	maxStreamHosts  = 128 // as many as fit in the address through a proxy
 	hostStreamQueue = 128
 )
 
@@ -69,7 +69,7 @@ func (h *Handler) hostsStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(ids) == 0 || len(ids) > maxStreamHosts {
-		http.Error(w, "Name between 1 and 64 hosts", http.StatusBadRequest)
+		http.Error(w, fmt.Sprintf("Name between 1 and %d hosts", maxStreamHosts), http.StatusBadRequest)
 		return
 	}
 	once := query.Get("once") == "1"

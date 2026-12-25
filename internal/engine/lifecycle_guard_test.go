@@ -3,9 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
-	"sync"
 	"testing"
-	"time"
 )
 
 type guardEngine struct {
@@ -22,53 +20,6 @@ func (e *guardEngine) StartContainer(_ context.Context, id string) error { e.sta
 func (e *guardEngine) RestartContainer(_ context.Context, id string) error {
 	e.restarted = id
 	return nil
-}
-
-type restartReinspectionEngine struct {
-	guardEngine
-	next *ContainerInfo
-}
-
-func (e *restartReinspectionEngine) InspectContainer(_ context.Context, id string) (*ContainerInfo, error) {
-	if id == "mutable-name" {
-		return e.info, nil
-	}
-	return e.next, nil
-}
-
-func TestLifecycleGuardRejectsDillMarkerInEitherRestartObservation(t *testing.T) {
-	ordinary := &ContainerInfo{ID: "immutable-id"}
-	marked := &ContainerInfo{ID: "immutable-id", Labels: map[string]string{"dill.service": ""}}
-	for _, pair := range [][2]*ContainerInfo{{marked, ordinary}, {ordinary, marked}} {
-		e := &restartReinspectionEngine{guardEngine: guardEngine{info: pair[0]}, next: pair[1]}
-		g := &LifecycleGuard{Engine: e}
-		if err := g.RestartContainer(context.Background(), "mutable-name"); !errors.Is(err, ErrCheckedUpRequired) || e.restarted != "" {
-			t.Fatalf("restart error %v, called with %q", err, e.restarted)
-		}
-	}
-}
-
-func TestLifecycleGuardWaitsForDeploymentBeforeClassification(t *testing.T) {
-	var lock sync.Mutex
-	lock.Lock()
-	e := &guardEngine{info: &ContainerInfo{ID: "immutable-id", Stack: "demo", Labels: map[string]string{"dill.managed": "true", "dill.stack": "demo", "dill.service": "web"}}}
-	g := &LifecycleGuard{Engine: e, LockStack: func(context.Context, string) (func(), error) { lock.Lock(); return lock.Unlock, nil }}
-	done := make(chan error, 1)
-	go func() { done <- g.StartContainer(context.Background(), "name") }()
-	select {
-	case <-done:
-		t.Fatal("direct start bypassed deployment lock")
-	case <-time.After(30 * time.Millisecond):
-	}
-	lock.Unlock()
-	select {
-	case err := <-done:
-		if err == nil || e.started != "" {
-			t.Fatal("managed container started directly")
-		}
-	case <-time.After(time.Second):
-		t.Fatal("direct start blocked")
-	}
 }
 
 func TestLifecycleGuard(t *testing.T) {

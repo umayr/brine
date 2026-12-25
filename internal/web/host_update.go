@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -528,7 +529,7 @@ func (h *Handler) updateFailure(stack *store.Stack, err error) hostNoticeData {
 		return hostNoticeData{Tone: "err", Title: "Update stopped", Text: text + " Nothing was planned or recreated. Images pulled before this stay on the host."}
 	case errors.Is(err, ErrRegistryLogin):
 		return hostNoticeData{Tone: "warn", Title: "Nothing was pulled", Text: sentence(err.Error()) + "."}
-	case errors.Is(err, hostdeploy.ErrNoImages):
+	case errors.Is(err, hostdeploy.ErrNoImages), errors.Is(err, hostdeploy.ErrImageName):
 		return hostNoticeData{Tone: "err", Title: "Not updated", Text: sentence(err.Error()) + ". Nothing was pulled."}
 	case errors.Is(err, ErrHostSource):
 		return hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: safeError(err)}
@@ -630,8 +631,10 @@ func (h *Handler) updateRefused(w http.ResponseWriter, r *http.Request, stack *s
 	h.hostNotice(w, r, n)
 }
 
-// htmlMarker ends the progress lines of a pull; the review or notice follows.
-const htmlMarker = "[brine] html"
+// pagePartHeader names the line that ends the progress of a pull; the review or
+// notice follows as HTML. The line is another for each answer, so that nothing a
+// host says can stand for it.
+const pagePartHeader = "X-Brine-Page-Part"
 
 // hostUpdatePull pulls the images of an update, streaming progress, and ends
 // with the review or with why there is none. The image list is read again from
@@ -671,8 +674,10 @@ func (h *Handler) hostUpdatePull(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	pagePart := rand.Text()
+	w.Header().Set(pagePartHeader, pagePart)
 	progress := func(line string) {
-		fmt.Fprintln(w, line)
+		fmt.Fprintln(w, cleanLogText(line))
 		if f, ok := w.(http.Flusher); ok {
 			f.Flush()
 		}
@@ -687,7 +692,7 @@ func (h *Handler) hostUpdatePull(w http.ResponseWriter, r *http.Request) {
 		chooseServiceRemoval(&in, r.PostFormValue("prune"))
 		rec, err = h.updatePlan(ctx, in, pulls, logins, progress)
 	}
-	progress(htmlMarker)
+	progress(pagePart)
 	if err != nil {
 		h.updateRefused(w, r, stack, rollback, err)
 		return
