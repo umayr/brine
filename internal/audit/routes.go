@@ -68,6 +68,7 @@ var Routes = map[string]Rule{
 	// Checks for newer images.
 	"POST /settings/updates/checks":           {"settings.image-updates", nil},
 	"POST /settings/updates/wait":             {"settings.update-wait", nil},
+	"POST /settings/general/brought-in":       {"settings.brought-in", nil},
 	"POST /web/stacks/{name}/updates":         {"stack.updates.check", []string{"name"}},
 	"POST /web/stacks/{name}/version":         {"stack.image.version", []string{"name"}},
 	"POST /stacks/{name}/recipe":              {"stack.recipe.review", []string{"name"}},
@@ -188,6 +189,8 @@ var Routes = map[string]Rule{
 	"POST /web/compose/stacks":                        {"stack.create", nil},
 	"POST /web/compose/running":                       {"compose.convert", nil},
 	"POST /web/compose/running/stacks":                {"stack.create", nil},
+	"POST /web/compose/several":                       {"compose.convert", nil},
+	"POST /web/compose/several/stacks":                {"stack.create", nil},
 	"POST /web/stacks":                                {"stack.create", nil},
 	"POST /web/stacks/git":                            {"stack.create.git", nil},
 	"POST /web/stacks/{name}/host":                    {"stack.host_target", []string{"name"}},

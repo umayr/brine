@@ -37,14 +37,7 @@
     <p class="set-note">Each stack in the group has this rule unless it has its own, also one added later. A stack that two groups with a rule hold has none until you choose on its page.</p>
     <form class="group-rule" hx-post="/settings/groups/{{.ID}}/rule" hx-target="#group-{{.ID}}" hx-swap="outerHTML">
       <input type="hidden" name="version" value="{{.Version}}">
-      <fieldset><legend>Update</legend>{{range .RuleForm.StepChoices}}{{template "stack-update-rule-choice" .}}{{end}}</fieldset>
-      <fieldset><legend>Days</legend>{{range .RuleForm.DayChoices}}{{template "stack-update-rule-choice" .}}{{end}}</fieldset>
-      <div class="stack-update-rule-hours">
-        <label class="ui-field"><span class="ui-label-text">From</span><input class="ui-input" type="time" name="from" value="{{.RuleForm.Form.From}}" required></label>
-        <label class="ui-field"><span class="ui-label-text">Until</span><input class="ui-input" type="time" name="until" value="{{.RuleForm.Form.Until}}" required></label>
-        <label class="ui-field"><span class="ui-label-text">Time zone</span><input class="ui-input" name="zone" value="{{.RuleForm.Form.Zone}}" required spellcheck="false"></label>
-      </div>
-      <label class="ui-field stack-update-rule-wait"><span class="ui-label-text">Wait, in days</span><input class="ui-input" type="number" name="wait" min="0" max="30" inputmode="numeric" value="{{with .RuleForm.Form.WaitDays}}{{.}}{{end}}" placeholder="as in Settings ({{.RuleForm.DefaultWait}})"></label>
+      {{template "ui/update-rule-fields" .RuleForm}}
       <div class="set-actions-inline">
         <button type="submit" class="ui-button ui-button-outline ui-button-sm">Save rule</button>
         {{if .Rule}}<button type="submit" name="off" value="1" class="ui-button ui-button-ghost ui-button-sm" formnovalidate>Remove rule</button>{{end}}

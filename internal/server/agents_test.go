@@ -53,13 +53,18 @@ func openPaired(t *testing.T, dir string) *hosts.Manager {
 	return paired
 }
 
-// pair runs an agent against the Brine at url until the test ends.
+// pair runs an agent that can only read against the Brine at url until the test ends.
 func pair(t *testing.T, paired *hosts.Manager, url, dir string) {
+	t.Helper()
+	pairAs(t, paired, url, dir, agentapi.Access_ACCESS_READ_ONLY, &agenthost.Service{Version: "test"})
+}
+
+func pairAs(t *testing.T, paired *hosts.Manager, url, dir string, access agentapi.Access, service *agenthost.Service) {
 	t.Helper()
 	code := ""
 	if len(paired.List()) == 0 {
 		join, err := paired.CreateJoin(t.Context(), hosts.JoinRequest{
-			Name: "nas", Access: agentapi.Access_ACCESS_READ_ONLY, Engine: agentapi.EngineKind_ENGINE_KIND_DOCKER, BrineURL: url,
+			Name: "nas", Access: access, Engine: agentapi.EngineKind_ENGINE_KIND_DOCKER, BrineURL: url,
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -70,9 +75,10 @@ func pair(t *testing.T, paired *hosts.Manager, url, dir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	service.Access = a.Access
 	ctx, cancel := context.WithCancel(context.Background())
 	ended := make(chan struct{})
-	go func() { defer close(ended); _ = a.Run(ctx, &agenthost.Service{Version: "test", Access: a.Access}) }()
+	go func() { defer close(ended); _ = a.Run(ctx, service) }()
 	t.Cleanup(func() { cancel(); <-ended })
 }
 

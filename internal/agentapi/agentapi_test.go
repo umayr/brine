@@ -76,8 +76,9 @@ func TestReadOnlyAgentRefusesEveryChange(t *testing.T) {
 		HostService_ListFiles_FullMethodName:      true,
 		HostService_ReadFiles_FullMethodName:      true,
 		HostService_CheckStorage_FullMethodName:   true,
-		// It changes nothing, but its answer holds environment values.
-		HostService_DescribeProject_FullMethodName: true,
+		// They change nothing, but their answers hold environment values.
+		HostService_DescribeProject_FullMethodName:  true,
+		HostService_DescribeProjects_FullMethodName: true,
 	}
 	for _, m := range fullMethods() {
 		if got := Allowed(Access_ACCESS_READ_ONLY, m); got == changes[m] {

@@ -3,8 +3,12 @@ package web
 import (
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
@@ -17,22 +21,88 @@ import (
 // Bringing an app into Brine: New stack, with the recipe written from the
 // containers that run on a host. Environment values are read for each request
 // and sent to no page; creating reads them again and saves them as variables.
+// Several apps have a page of their own, in bring_several.go.
 
 type bringPageData struct {
 	pageData
-	Project, Host, HostName, Name string
+	Host, HostName string
+	// Project and Name are for one app, Projects for several.
+	Project, Name string
+	Projects      []string
 }
 
-// bringResult is what reading a project shows: why it cannot be brought in, or
+// bringApp is what a review shows of one app: why it cannot be brought in, or
 // the recipe and what to know of it.
+type bringApp struct {
+	Error, Project, Stack string
+	Recipe                string
+	Blockers              []string
+	Volumes, Folders      []string
+	Variables             []host.ComposeVariable
+	Secrets               []host.ComposeSecret
+	Notes                 []string
+	// Services are all of the app's, and none from an agent that cannot bring in
+	// a part.
+	Services []bringService
+	Shared   []*agentapi.SharedPart
+	// Together says that the chosen services cannot be split from the rest.
+	Together bool
+	Version  string
+}
+
+type bringService struct {
+	Name            string
+	Running, Chosen bool
+}
+
+func newBringApp(app dill.App, running dill.Running) bringApp {
+	out := bringApp{Project: app.Project, Stack: app.Name, Recipe: string(running.Result.Pkl), Blockers: running.Blockers,
+		Volumes: running.Volumes, Folders: running.Folders, Variables: running.Result.Variables, Secrets: running.Result.Secrets,
+		Notes: running.Result.Notes, Shared: running.Shared, Together: !running.Apart(), Version: running.Version}
+	for _, s := range running.Services {
+		out.Services = append(out.Services, bringService{s.GetName(), s.GetRunning(), len(app.Services) == 0 || slices.Contains(app.Services, s.GetName())})
+	}
+	return out
+}
+
+// Made are the shared networks and volumes that Compose made for the project.
+func (a bringApp) Made() string {
+	var names []string
+	for _, p := range a.Shared {
+		if p.GetByCompose() {
+			names = append(names, p.GetName())
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
+// bringResult is the review of one app.
 type bringResult struct {
-	Error, Stack     string
-	Recipe           string
-	Blockers         []string
-	Volumes, Folders []string
-	Variables        []host.ComposeVariable
-	Secrets          []host.ComposeSecret
-	Notes            []string
+	bringApp
+	// Start is nil without a browser session, which its settings need.
+	Start *bringStartView
+}
+
+// bringStartFor is what the review offers of the settings.
+func (h *Handler) bringStartFor(r *http.Request) *bringStartView {
+	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
+		return nil
+	}
+	v := h.bringStartView()
+	return &v
+}
+
+// bringStartOf reads the settings from a review's form, or gives nil when it
+// had none.
+func (h *Handler) bringStartOf(r *http.Request) (*bringStart, string) {
+	if h.bringStartFor(r) == nil || r.PostForm.Get("start") == "" {
+		return nil, ""
+	}
+	s := bringStartForm(r)
+	if !s.valid() {
+		return nil, badRule
+	}
+	return &s, ""
 }
 
 // bringAgents reaches the agents of hosts, or nil when this Brine has none.
@@ -58,54 +128,87 @@ func (h *Handler) bringHost(id string) bool {
 	return paired
 }
 
+// bringTarget is the host as a stack's target.
+func bringTarget(on string) string {
+	if on == hostdeploy.LocalHost {
+		return ""
+	}
+	return on
+}
+
 func (h *Handler) bringPage(w http.ResponseWriter, r *http.Request) {
-	project, on := r.URL.Query().Get("project"), r.URL.Query().Get("host")
-	if !host.ValidComposeProject(project) || len(project) > 128 || !h.bringHost(on) {
+	var projects []string
+	on := r.URL.Query().Get("host")
+	for _, project := range r.URL.Query()["project"] {
+		if !host.ValidComposeProject(project) || len(project) > 128 {
+			http.Error(w, "No such Compose project or host", http.StatusNotFound)
+			return
+		}
+		if !slices.Contains(projects, project) {
+			projects = append(projects, project)
+		}
+	}
+	if len(projects) == 0 || !h.bringHost(on) {
 		http.Error(w, "No such Compose project or host", http.StatusNotFound)
 		return
 	}
-	data := &bringPageData{pageData: pageData{Page: "stacks", ParentHref: "/containers"}, Project: project, Host: on, HostName: h.hostName(on)}
-	if store.ValidateStackName(project) == nil {
-		data.Name = project
+	data := &bringPageData{pageData: pageData{Page: "stacks", ParentHref: "/containers"}, Host: on, HostName: h.hostName(on), Projects: projects}
+	if len(projects) > 1 {
+		h.render(w, r, "stacks/bring-several.html", data)
+		return
 	}
+	data.Project, data.Name = projects[0], stackNameFor(projects[0])
 	h.render(w, r, "stacks/bring.html", data)
 }
 
-// bringRead reads the project the form names. It stores nothing.
-func (h *Handler) bringRead(w http.ResponseWriter, r *http.Request) (dill.Running, string) {
-	name, on := r.PostFormValue("name"), r.PostFormValue("host")
-	if err := store.ValidateStackName(name); err != nil {
-		return dill.Running{}, err.Error()
+// stackNameFor is the project's name when a stack can have it, else "".
+func stackNameFor(project string) string {
+	if store.ValidateStackName(project) == nil {
+		return project
+	}
+	return ""
+}
+
+// bringRead reads the app the form names. It stores nothing. What it returns
+// beside a refusal is what is known of the app all the same.
+func (h *Handler) bringRead(r *http.Request) (dill.App, dill.Running, string) {
+	app := dill.App{Project: r.PostFormValue("project"), Name: r.PostFormValue("name"), Services: r.PostForm["service"]}
+	on := r.PostFormValue("host")
+	if err := store.ValidateStackName(app.Name); err != nil {
+		return app, dill.Running{}, err.Error()
 	}
 	if !h.bringHost(on) {
-		return dill.Running{}, "That host is not paired."
+		return app, dill.Running{}, "That host is not paired."
 	}
-	audit.NoteObject(r.Context(), name)
-	running, err := dill.FromHost(r.Context(), h.bringAgents(), on, r.PostFormValue("project"), name)
+	audit.NoteObject(r.Context(), app.Name)
+	// The form lists the services, and none of them is ticked.
+	if r.PostForm.Get("choose") != "" && len(app.Services) == 0 {
+		return app, dill.Running{}, "Choose at least one service, then read again."
+	}
+	running, err := dill.FromHost(r.Context(), h.bringAgents(), on, app)
 	if err != nil {
-		return running, err.Error()
+		return app, running, err.Error()
 	}
-	return running, ""
+	return app, running, ""
 }
 
 func (h *Handler) bringPreview(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
 	if err := r.ParseForm(); err != nil {
-		h.renderPartial(w, r, "bring-result", bringResult{Error: "Invalid form data"})
+		h.renderPartial(w, r, "bring-result", bringResult{bringApp: bringApp{Error: "Invalid form data"}})
 		return
 	}
-	running, why := h.bringRead(w, r)
-	if why != "" {
-		h.renderPartial(w, r, "bring-result", bringResult{Error: why})
-		return
-	}
-	h.renderPartial(w, r, "bring-result", bringResult{Stack: r.PostFormValue("name"), Recipe: string(running.Result.Pkl),
-		Blockers: running.Blockers, Volumes: running.Volumes, Folders: running.Folders,
-		Variables: running.Result.Variables, Secrets: running.Result.Secrets, Notes: running.Result.Notes})
+	app, running, why := h.bringRead(r)
+	result := bringResult{bringApp: newBringApp(app, running), Start: h.bringStartFor(r)}
+	result.Error = why
+	h.renderPartial(w, r, "bring-result", result)
 }
 
-// bringCreate reads the project again for its values, then saves the recipe as
+// bringChanged is what is said when the app is no longer what was reviewed.
+const bringChanged = "The app or your choice changed since it was read. Read it again."
+
+// bringCreate reads the app again for its values, then saves the recipe as
 // edited with all of its variables, or nothing.
 func (h *Handler) bringCreate(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -115,60 +218,81 @@ func (h *Handler) bringCreate(w http.ResponseWriter, r *http.Request) {
 		refuse("Invalid or oversized form data.")
 		return
 	}
-	name, on, project, recipe := r.PostFormValue("name"), r.PostFormValue("host"), r.PostFormValue("project"), r.PostFormValue("filecontent")
+	recipe := r.PostFormValue("filecontent")
 	if recipe == "" {
 		refuse("The recipe is empty.")
 		return
 	}
-	running, why := h.bringRead(w, r)
+	start, why := h.bringStartOf(r)
 	if why != "" {
 		refuse(why)
 		return
 	}
-	if h.variableModeDisabled() || h.agent.Dill().Variables == nil {
-		refuse("Variables are unavailable.")
+	app, running, why := h.bringRead(r)
+	switch {
+	case why != "":
+	case !running.Apart():
+		why = running.Shared[0].GetText()
+	case r.PostForm.Get("version") != running.Version:
+		why = bringChanged
+	}
+	if why != "" {
+		refuse(why)
 		return
 	}
-	unlock, admitted := h.admitStack(w, r, name)
-	if !admitted {
-		return
+	made, problem := h.makeBrought(r, bringTarget(r.PostFormValue("host")), app.Name, pkl.WithStackName(recipe, app.Name), running, start)
+	switch {
+	case !made:
+		refuse(problem)
+	case problem != "":
+		h.renderAlert(w, "error", "The stack was created. "+problem)
+	default:
+		w.Header().Set("HX-Redirect", broughtLink(app, running))
+		w.WriteHeader(http.StatusOK)
 	}
-	defer unlock()
-	if _, err := h.agent.Dill().Variables.CreateStack(r.Context(), name, "compose.pkl",
-		map[string]string{"compose.pkl": pkl.WithStackName(recipe, name)}, running.Result.Values, h.variableAuthority(r)); err != nil {
-		refuse(err.Error())
-		return
-	}
-	if on != hostdeploy.LocalHost {
-		if err := h.store.SetHost(name, on); err != nil {
-			refuse("The stack was created, but its target could not be set. Set it under Details before you plan.")
-			return
-		}
-	}
-	if err := h.store.RecordChange(name, auth.By(r.Context())); err != nil {
-		refuse("The stack was created, but who made it could not be saved.")
-		return
-	}
-	w.Header().Set("HX-Redirect", "/stacks/"+name+"/edit?brought="+project)
-	w.WriteHeader(http.StatusOK)
 }
 
-// broughtProject is the project a stack just made was read from, for the
-// editor's next steps.
-func broughtProject(r *http.Request) string {
-	if project := r.URL.Query().Get("brought"); len(project) <= 128 && host.ValidComposeProject(project) {
-		return project
+// broughtLink is the editor of a stack just made, with what is left to do.
+func broughtLink(app dill.App, running dill.Running) string {
+	query := url.Values{"brought": {app.Project}}
+	if len(app.Services) < len(running.Services) {
+		query["service"] = app.Services
 	}
-	return ""
+	return "/stacks/" + app.Name + "/edit?" + query.Encode()
+}
+
+var composeService = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,128}$`)
+
+// broughtFrom is the project a stack just made was read from, and the services
+// when it was a part of it, for the editor's next steps.
+func broughtFrom(r *http.Request) (project, services string) {
+	query := r.URL.Query()
+	project = query.Get("brought")
+	if len(project) > 128 || !host.ValidComposeProject(project) {
+		return "", ""
+	}
+	names := query["service"]
+	if slices.ContainsFunc(names, func(name string) bool { return !composeService.MatchString(name) }) {
+		return "", ""
+	}
+	return project, strings.Join(names, " ")
 }
 
 // offerBring puts Bring into Brine on the groups of other tools that are a
 // Compose project, for an owner.
 func (t *ctrTree) offerBring(m may) {
-	if !m.CanOwn() {
-		for i := range t.Others {
+	several := 0
+	for i := range t.Others {
+		if !m.CanOwn() {
 			t.Others[i].Bring = ""
 		}
+		if t.Others[i].Bring != "" {
+			several++
+		}
+	}
+	t.Several = several > 1
+	for i, g := range t.Others {
+		t.Others[i].Tick, t.Others[i].HostID = t.Several && g.Bring != "", t.Host
 	}
 }
 
@@ -184,5 +308,5 @@ func bringLink(on, name string, list []engine.ContainerInfo, stale bool) string 
 			return ""
 		}
 	}
-	return "/stacks/new?" + url.Values{"host": {on}, "project": {name}}.Encode()
+	return bringPageLink(on, name)
 }

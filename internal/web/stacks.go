@@ -398,6 +398,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		fileContents[entrypoint] = entrypointContent
 	}
 	byCategory, _ := h.recipes.ListByCategory()
+	brought, broughtServices := broughtFrom(r)
 
 	h.render(w, r, "stacks/editor.html", &stackEditorData{
 		pageData:           pageData{Page: "stacks", ParentHref: "/stacks/" + url.PathEscape(name)},
@@ -424,7 +425,8 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		NeededSecrets:      neededSecrets(r),
 		ComposeProject:     composeProject(r),
 		ComposeVariables:   composeVariables(r),
-		BroughtProject:     broughtProject(r),
+		BroughtProject:     brought,
+		BroughtServices:    broughtServices,
 		ManagedSecrets:     h.usesManagedSecrets(name),
 		VariableNames:      h.variableNames(name),
 	})

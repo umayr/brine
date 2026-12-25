@@ -18,13 +18,21 @@ type generalSettingsData struct {
 	MetricsOn      bool // /metrics is served
 	// NetworkRange is nil when the setting is not kept.
 	NetworkRange *networkRangeSetting
-	Factors      auth.FactorState
+	// Start is nil without a browser session, and when nothing keeps it.
+	Start   *bringStartView
+	Factors auth.FactorState
 }
 
 func (h *Handler) settingsGeneral(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	var start *bringStartView
+	if h.bringStartFile != "" && auth.CookieAuthenticated(r) {
+		v := h.bringStartView()
+		start = &v
+	}
 	h.render(w, r, "settings/general.html", &generalSettingsData{
 		NetworkRange:   h.networkRangeSetting(),
+		Start:          start,
 		pageData:       pageData{Page: "settings"},
 		BrowserSession: auth.CookieAuthenticated(r),
 		Managed:        h.auth.CredentialFields(),

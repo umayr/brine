@@ -153,36 +153,15 @@ func TestBrinesOwnAgentKeepsRelativeBinds(t *testing.T) {
 	deploy := func(files map[string]string) *agentapi.DeployPlan {
 		t.Helper()
 		names := slices.Sorted(maps.Keys(files))
-		rec, err := svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: stack, Host: hostdeploy.LocalHost, Actor: "owner", Entrypoint: "main.pkl",
+		rec := applyOwn(t, svc, hostdeploy.PlanInput{Stack: stack, Host: hostdeploy.LocalHost, Actor: "owner", Entrypoint: "main.pkl",
 			Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {
 				return hostdeploy.ArchiveFiles(names, func(n string) (string, error) { return files[n], nil })
-			}}})
-		if err != nil {
-			t.Fatalf("plan: %v", err)
-		}
+			}}}, false)
 		plan, err := hostdeploy.PlanOf(rec)
 		if err != nil {
 			t.Fatal(err)
 		}
-		run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: stack, RequestID: rec.RequestID, Host: hostdeploy.LocalHost, Actor: "owner"})
-		if err != nil {
-			t.Fatalf("apply: %v", err)
-		}
-		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
-		defer cancel()
-		for from := 0; ; {
-			p := run.Wait(ctx, from)
-			if p.Done {
-				if p.Result.GetOutcome() != "succeeded" {
-					t.Fatalf("apply: %v", p.Result)
-				}
-				return plan
-			}
-			if ctx.Err() != nil {
-				t.Fatal("the deploy did not finish")
-			}
-			from = p.Next
-		}
+		return plan
 	}
 
 	deploy(map[string]string{"dill.pkl": rig.schema, "main.pkl": main, "app.conf": "one\n"})

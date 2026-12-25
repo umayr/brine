@@ -253,8 +253,9 @@ type stackEditorData struct {
 	// a Compose file: the project it still runs under, and what it reads.
 	ComposeProject   string
 	ComposeVariables []string
-	// BroughtProject is set for a stack just made from a running project.
-	BroughtProject string
+	// BroughtProject is set for a stack just made from a running project, and
+	// BroughtServices names the services when it was a part of it.
+	BroughtProject, BroughtServices string
 	// VariableNames are the stack's configuration variables, offered inside
 	// read("env:…"). Names only.
 	VariableNames []string

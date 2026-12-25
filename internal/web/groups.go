@@ -229,7 +229,7 @@ func (h *Handler) groupCards(ctx context.Context, all []groups.Group) []groupCar
 	cards := make([]groupCard, len(all))
 	for i, g := range all {
 		c := groupCard{Group: g, RulesOff: off, Others: slices.Clone(stacks)}
-		c.RuleForm = updateRuleView{DefaultWait: h.waitDays(nil), Form: updateRuleForm{Steps: []string{webhooks.StepSame}, Days: webhooks.UpdateDays, From: "03:00", Until: "05:00", Zone: "UTC"}}
+		c.RuleForm = updateRuleView{DefaultWait: h.waitDays(nil), Form: firstRule()}
 		if g.Rule != nil {
 			c.RuleForm.Form = updateRuleForm(*g.Rule)
 			c.Named = append(c.Named, "its update rule, which goes with it")

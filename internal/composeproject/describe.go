@@ -8,6 +8,7 @@ package composeproject
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"maps"
 	"net"
@@ -38,6 +39,9 @@ const (
 // ownLabels are prefixes of the labels tools put on containers for themselves.
 var ownLabels = []string{"com.docker.compose.", "io.portainer.", "io.podman.compose.", "desktop.docker.io/", "PODMAN_SYSTEMD_UNIT"}
 
+// ErrServiceGone is a chosen service that has no container.
+var ErrServiceGone = errors.New("a chosen service has no container")
+
 // Container is one container of the project.
 type Container struct {
 	Inspect container.InspectResponse
@@ -54,8 +58,16 @@ type Input struct {
 	Stack            string
 	Podman, Rootless bool
 	Containers       []Container
+	// Services are those to describe; empty means all.
+	Services []string
 	// Networks are those the containers are on, by engine name.
 	Networks map[string]network.Inspect
+	// Volumes gives the Compose project a volume was made for, by engine name.
+	Volumes map[string]string
+	// Others are the host's containers outside the project.
+	Others []Neighbour
+	// TooLarge is a project of more containers than are read: it has none here.
+	TooLarge bool
 }
 
 // Description is the project as Compose data.
@@ -65,6 +77,13 @@ type Description struct {
 	// Environment holds them, by service and name.
 	Environment     map[string]map[string]string
 	Notes, Blockers []string
+	// Services are all of the project's, and Shared is what the described ones
+	// have in common with others.
+	Services []Service
+	Shared   []Shared
+	// Version changes when what is described changes, but not with the stack's
+	// name. It is made from no environment value.
+	Version string
 }
 
 type object = map[string]any
@@ -77,7 +96,9 @@ type describer struct {
 	networks      object
 	containerByID map[string]string // full container ID to service
 	serviceExists map[string]bool
-	service       string // the one being described
+	chosen        map[string]bool
+	shared        map[string]bool // networks that others use too, by engine name
+	service       string          // the one being described
 }
 
 func (d *describer) note(format string, args ...any) {
@@ -99,10 +120,25 @@ func escapeAll(in []string) []string {
 	return out
 }
 
-// Describe writes the project's services. It fails when it has none.
+// Describe writes the project's services, or the chosen ones. It fails when it
+// has none, and with ErrServiceGone when a chosen one is not there.
 func Describe(in Input) (Description, error) {
+	out, err := describe(in)
+	if err != nil {
+		return Description{}, err
+	}
+	in.Stack = ""
+	unnamed, err := describe(in)
+	if err != nil {
+		return Description{}, err
+	}
+	out.Version = unnamed.version(in)
+	return out, nil
+}
+
+func describe(in Input) (Description, error) {
 	d := &describer{in: in, volumes: object{}, volumeKeys: map[string]string{}, networks: object{},
-		containerByID: map[string]string{}, serviceExists: map[string]bool{}}
+		containerByID: map[string]string{}, serviceExists: map[string]bool{}, chosen: map[string]bool{}, shared: map[string]bool{}}
 	d.out.Environment = map[string]map[string]string{}
 	byService := map[string][]Container{}
 	for _, c := range in.Containers {
@@ -123,9 +159,24 @@ func Describe(in Input) (Description, error) {
 	if len(byService) == 0 {
 		return Description{}, fmt.Errorf("the project has no service")
 	}
+	for _, name := range in.Services {
+		if !d.serviceExists[name] {
+			return Description{}, ErrServiceGone
+		}
+		d.chosen[name] = true
+	}
+	if len(in.Services) == 0 {
+		d.chosen = d.serviceExists
+	}
+	d.share(byService)
 	services := object{}
+	recorded := false
 	for _, name := range slices.Sorted(maps.Keys(byService)) {
 		containers := byService[name]
+		d.out.Services = append(d.out.Services, Service{name, slices.ContainsFunc(containers, running)})
+		if !d.chosen[name] {
+			continue
+		}
 		slices.SortFunc(containers, func(a, b Container) int {
 			number := func(c Container) int { n, _ := strconv.Atoi(c.Inspect.Config.Labels[numberLabel]); return n }
 			return cmp.Or(number(a)-number(b), strings.Compare(a.Inspect.Name, b.Inspect.Name))
@@ -135,6 +186,12 @@ func Describe(in Input) (Description, error) {
 			d.block("it runs %d copies, and Dill runs one.", len(containers))
 		}
 		services[name] = d.describe(containers[0])
+		_, said := containers[0].Inspect.Config.Labels[dependsLabel]
+		recorded = recorded || said
+	}
+	// podman-compose writes no such label.
+	if !recorded && len(byService) > 1 {
+		d.out.Notes = append(d.out.Notes, "The containers do not say which services depend on which: add that to the recipe.")
 	}
 	// It reports none, even for a container that has some.
 	if in.Podman && in.Rootless {
@@ -543,9 +600,9 @@ func (d *describer) network(engineName string) (key string, external bool) {
 		d.block("its network %s uses the %s driver, which is not brought in: write it in the recipe.", engineName, info.Driver)
 		return "", false
 	}
-	own := info.Labels[ProjectLabel] == d.in.Project
+	own, shared := info.Labels[ProjectLabel] == d.in.Project, d.shared[engineName]
 	key = info.Labels[networkLabel]
-	if own && key != "" && engineName == d.in.Project+"_"+key {
+	if own && !shared && key != "" && engineName == d.in.Project+"_"+key {
 		if key == "default" {
 			return "default", false
 		}
@@ -567,7 +624,7 @@ func (d *describer) network(engineName string) (key string, external bool) {
 	if key == "" || key == "default" {
 		key = "network-" + key
 	}
-	if own && d.networks[key] == nil {
+	if own && !shared && d.networks[key] == nil {
 		d.note("the network %s has a fixed name and is used as it is. Removing the old app (docker compose down) would remove it too.", engineName)
 	}
 	d.networks[key] = object{"external": true, "name": engineName}
@@ -789,7 +846,7 @@ func (d *describer) settings(s object, info container.InspectResponse) {
 	if host.ReadonlyRootfs {
 		s["read_only"] = true
 	}
-	if len(host.Links) > 0 {
+	if len(links(info)) > 0 {
 		d.note("its links are left out; services reach each other by name.")
 	}
 	d.logging(s, host.LogConfig)
@@ -822,14 +879,19 @@ func (d *describer) logging(s object, log container.LogConfig) {
 	}
 }
 
-// dependencies reads Compose's label: service:condition:restart, comma separated.
+// dependsOn reads Compose's label: service:condition:restart, comma separated.
+func dependsOn(label string) (out [][]string) {
+	for _, entry := range strings.Split(label, ",") {
+		if entry != "" {
+			out = append(out, strings.Split(entry, ":"))
+		}
+	}
+	return out
+}
+
 func (d *describer) dependencies(s object, label string) {
 	out := object{}
-	for _, entry := range strings.Split(label, ",") {
-		if entry == "" {
-			continue
-		}
-		parts := strings.Split(entry, ":")
+	for _, parts := range dependsOn(label) {
 		name, condition := parts[0], "service_started"
 		if len(parts) > 1 && parts[1] != "" {
 			condition = parts[1]
@@ -837,6 +899,9 @@ func (d *describer) dependencies(s object, label string) {
 		if !d.serviceExists[name] {
 			d.note("it depended on %s, which has no container, so that is left out.", name)
 			continue
+		}
+		if !d.chosen[name] {
+			continue // said in what is shared
 		}
 		options := object{"condition": condition}
 		if len(parts) > 2 && parts[2] == "true" {

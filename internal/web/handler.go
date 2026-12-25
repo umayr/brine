@@ -46,6 +46,7 @@ type Handler struct {
 	driftCache     driftCache
 	metrics        metricsData
 	imageUpdates   imageUpdates
+	bringStartFile string // settings of stacks brought in; "" when there are none
 	gitCredentials *gitcred.Store
 	registryLogins *registrylogin.Store
 	destinations   *destinations.Store

@@ -409,6 +409,9 @@ var routeClasses = map[string]string{
 	"GET /api/stacks/{name}/requests":                    "viewer",
 	"GET /api/stacks/{name}/requests/{id}":               "viewer",
 	"GET /api/stacks/{name}/containers/{container}/logs": "viewer",
+	"POST /web/compose/several":                          "owner",
+	"POST /web/compose/several/stacks":                   "owner",
+	"POST /settings/general/brought-in":                  "owner",
 
 	"GET /stacks/{name}/change":                         "owner",
 	"POST /web/stacks/{name}/change/push":               "owner",

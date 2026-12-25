@@ -130,27 +130,32 @@ type ruleChoice struct {
 	On                 bool
 }
 
-func (v updateRuleView) StepChoices() []ruleChoice {
+func (f updateRuleForm) StepChoices() []ruleChoice {
 	var out []ruleChoice
 	for i, label := range []string{"Same tag", "Patch", "Minor"} {
 		step := webhooks.UpdateSteps[i]
-		out = append(out, ruleChoice{"steps", step, label, slices.Contains(v.Form.Steps, step)})
+		out = append(out, ruleChoice{"steps", step, label, slices.Contains(f.Steps, step)})
 	}
 	return out
 }
 
-func (v updateRuleView) DayChoices() []ruleChoice {
+func (f updateRuleForm) DayChoices() []ruleChoice {
 	var out []ruleChoice
 	for _, day := range webhooks.UpdateDays {
-		out = append(out, ruleChoice{"days", day, dayName(day), slices.Contains(v.Form.Days, day)})
+		out = append(out, ruleChoice{"days", day, dayName(day), slices.Contains(f.Days, day)})
 	}
 	return out
+}
+
+// firstRule is what the form of a stack without a rule offers.
+func firstRule() updateRuleForm {
+	return updateRuleForm{Steps: []string{webhooks.StepSame}, Days: webhooks.UpdateDays, From: "03:00", Until: "05:00", Zone: "UTC"}
 }
 
 // updateRuleView reads the stack's rule and what came of it.
 func (h *Handler) updateRuleView(ctx context.Context, st *store.Stack) updateRuleView {
 	v := updateRuleView{Stack: st.Name, may: mayOfContext(ctx), Refusals: []ruleRefusal{}, Waiting: []waitingUpdate{}, DefaultWait: h.waitDays(nil),
-		Form: updateRuleForm{Steps: []string{webhooks.StepSame}, Days: webhooks.UpdateDays, From: "03:00", Until: "05:00", Zone: "UTC"}}
+		Form: firstRule()}
 	if h.webhooks == nil {
 		v.Off = "Updates by themselves use Brine's schedules, which need webhooks to be enabled in the server configuration."
 		return v

@@ -15,8 +15,9 @@ syntax = "proto3";
 //   - engine_id says which engine installation answered. If it differs from the
 //     last one Brine saw, earlier records do not describe this engine.
 //   - Environment values go only two ways: variables to the host for a deploy,
-//     and DescribeProject from a host that allows deploys, for an owner who is
-//     bringing an app into Brine. Brine neither logs nor stores that answer.
+//     and DescribeProject and DescribeProjects from a host that allows deploys,
+//     for an owner who is bringing an app into Brine. Brine neither logs nor
+//     stores that answer.
 //   - The agent decides what Brine may do. Brine cannot raise its own access
 //     over this connection. See access.go for what each call needs.
 //   - Raise hosts.MinAgentVersion when a change breaks older agents: an agent
@@ -88,6 +89,11 @@ service HostService {
   // not, and describes them as Compose data for Brine's converter. It changes
   // nothing. Needs deploy. Served when FEATURE_DESCRIBE_PROJECT is listed.
   rpc DescribeProject(DescribeProjectRequest) returns (DescribeProjectResponse);
+  // DescribeProjects does that for up to 20 projects, or for some services of
+  // one, from one list of the host's containers. A project that cannot be
+  // described says why and does not fail the others. It changes nothing. Needs
+  // deploy. Served when FEATURE_DESCRIBE_PROJECTS is listed.
+  rpc DescribeProjects(DescribeProjectsRequest) returns (DescribeProjectsResponse);
 
   // StreamHostMetrics samples the host only while the call is open.
   rpc StreamHostMetrics(StreamHostMetricsRequest) returns (stream StreamHostMetricsResponse);
@@ -272,6 +278,9 @@ enum Feature {
   // FEATURE_LOG_TIMES is listed when StreamContainerLogs takes timestamps,
   // since and until.
   FEATURE_LOG_TIMES = 19;
+  // FEATURE_DESCRIBE_PROJECTS is listed, with deploy access, when the agent
+  // serves DescribeProjects.
+  FEATURE_DESCRIBE_PROJECTS = 20;
 }
 
 message DescribeRequest {}
@@ -736,6 +745,67 @@ message DescribeProjectResponse {
   // without. Neither holds an environment value.
   repeated string notes = 3;
   repeated string blockers = 4;
+}
+
+message DescribeProjectsRequest {
+  repeated ProjectChoice projects = 1;
+}
+
+// ProjectChoice is a project as in DescribeProjectRequest.
+message ProjectChoice {
+  string project = 1;
+  string stack = 2;
+  // services are those to describe; empty means all.
+  repeated string services = 3;
+}
+
+message DescribeProjectsResponse {
+  // projects has one for each asked, in that order.
+  repeated DescribedProject projects = 1;
+}
+
+enum ProjectRefusal {
+  PROJECT_REFUSAL_UNSPECIFIED = 0;
+  // It has no container on this host, or no service.
+  PROJECT_REFUSAL_NOT_FOUND = 1;
+  // A chosen service has no container.
+  PROJECT_REFUSAL_SERVICE_GONE = 2;
+  // It runs Brine or this agent.
+  PROJECT_REFUSAL_OWN = 3;
+  PROJECT_REFUSAL_TOO_LARGE = 4;
+}
+
+message DescribedProject {
+  // refusal is set, alone, when the project was not described.
+  ProjectRefusal refusal = 1;
+  DescribeProjectResponse description = 2;
+  // services are all of the project's.
+  repeated ProjectService services = 3;
+  // shared is what the described services have in common with other containers
+  // of the host.
+  repeated SharedPart shared = 4;
+  // version changes when what is described changes, but not with the stack's
+  // name. It is made from no environment value.
+  string version = 5;
+}
+
+message ProjectService {
+  string name = 1;
+  bool running = 2;
+}
+
+message SharedPart {
+  // kind is network, volume, depends_on, network_mode, volumes_from, links, pid
+  // or ipc.
+  string kind = 1;
+  // name is the network's or volume's on the engine, else empty.
+  string name = 2;
+  // text says who shares it, by the names of services and containers.
+  string text = 3;
+  // by_compose says that Compose made the network or volume for this project.
+  bool by_compose = 4;
+  // blocks says that the choice cannot be split there.
+  bool blocks = 5;
 }
 
 message ServiceEnvironment {

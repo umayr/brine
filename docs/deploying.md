@@ -55,7 +55,9 @@ for the checks and the way back.
 For an app already running under Compose or Portainer, you do not need its file.
 On **Containers**, **Bring into Brine** on the app's group opens New stack with
 the recipe written from its containers. It needs the owner, a host that allows
-deploys and an up-to-date agent.
+deploys and an up-to-date agent. For [several apps](#several-apps-at-once), tick
+them and press **Review**; for [part of one](#part-of-an-app), choose its
+services on New stack.
 
 - It writes what differs from each image's own settings. Existing volumes and
   folders are used by name and path, as they are.
@@ -80,6 +82,46 @@ To go back, **Stop** the stack, then start the old app in Portainer or with
 `docker compose -p NAME start`. Once you are sure, remove the old containers and
 **keep the volumes**: a container with restart `always` starts again after a
 reboot.
+
+### Several apps at once
+
+The review lists up to 20 apps of one host: the stack's name, which you can
+change, what blocks it, what to know, and its recipe. **Make N stacks** makes
+those that are not blocked, each on its own, and says what became of each. One
+that fails does not undo the others, and one whose containers changed since the
+review is not made. Open each new stack for the steps above.
+
+To change a recipe before the stack is made, or to choose services, open the app
+on its own from the review.
+
+### Part of an app
+
+Untick the services that are not for this stack. The page then lists what the
+chosen ones share with containers outside the stack:
+
+- **A network or volume** is used under its existing name, as external. Nothing is
+  copied or renamed. Compose made it, so Brine never deletes it, and neither
+  should `docker compose down` while something uses it.
+- **`depends_on`** a service left behind is dropped.
+- **`network_mode: service:`, `volumes_from`, links**, or a shared `pid` or `ipc`
+  cannot be split: choose both services or neither.
+
+Services left behind keep running, and no plan, deploy or removal of the new stack
+touches them. Stop only the services that moved,
+`docker compose -p NAME stop SERVICE…`, and take them out of the Compose file, or
+the next `docker compose up` starts them again. Bring in the rest later the same
+way, as another stack.
+
+If the stack has the app's name, its first Apply also asks about
+[volumes](#existing-volumes-and-containers) that only a service left behind uses,
+since they are named for the app. Confirming does nothing to them.
+
+### What these stacks start with
+
+**Settings → General → Apps brought in** holds whether an automatic deploy that
+fails is [rolled back](going-back.md#rollback) (on) and an
+[update rule](#updates-by-themselves) (off: nothing changes by itself). The review
+shows the same choice, and changes there are for those stacks only.
 
 ## Plan and apply
 

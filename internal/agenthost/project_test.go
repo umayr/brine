@@ -15,8 +15,8 @@ type projectEngine struct {
 	containers []composeproject.Container
 }
 
-func (e projectEngine) ReadComposeProject(_ context.Context, project string) (composeproject.Input, error) {
-	return composeproject.Input{Project: project, Containers: e.containers}, nil
+func (e projectEngine) ReadComposeProjects(_ context.Context, projects []string) ([]composeproject.Input, error) {
+	return []composeproject.Input{{Project: projects[0], Containers: e.containers}}, nil
 }
 
 func TestDescribeProjectRefuses(t *testing.T) {

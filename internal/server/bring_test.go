@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -22,6 +23,7 @@ import (
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 )
 
 const appSentinel = "SENTINEL-environment-value"
@@ -34,18 +36,32 @@ func (shopList) ListContainers(context.Context) ([]engine.ContainerInfo, error) 
 		Labels: map[string]string{composeproject.ProjectLabel: "shop", "com.docker.compose.service": "web"}}}, nil
 }
 
-func shopInput() composeproject.Input {
-	id := strings.Repeat("a", 64)
-	return composeproject.Input{Project: "shop",
-		Containers: []composeproject.Container{{Inspect: container.InspectResponse{
-			ContainerJSONBase: &container.ContainerJSONBase{ID: id, Name: "/shop-web-1", Image: "sha256:1", HostConfig: &container.HostConfig{NetworkMode: "shop_default"}},
+func shopInput() composeproject.Input { return projectInput("shop", "web") }
+
+// projectInput is a project whose services are all on its default network.
+func projectInput(project string, services ...string) composeproject.Input {
+	on := project + "_default"
+	in := composeproject.Input{Project: project, Networks: map[string]network.Inspect{on: {Driver: "bridge",
+		Labels: map[string]string{composeproject.ProjectLabel: project, "com.docker.compose.network": "default"}}}}
+	for _, service := range services {
+		in.Containers = append(in.Containers, composeproject.Container{Inspect: container.InspectResponse{
+			ContainerJSONBase: &container.ContainerJSONBase{ID: project + service, Name: "/" + project + "-" + service + "-1", Image: "sha256:1", HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode(on)}},
 			Config: &container.Config{Image: "example/web:1", Env: []string{"API_TOKEN=" + appSentinel},
-				Labels: map[string]string{composeproject.ProjectLabel: "shop", "com.docker.compose.service": "web"}},
-			NetworkSettings: &container.NetworkSettings{Networks: map[string]*network.EndpointSettings{"shop_default": {}}},
-		}}},
-		Networks: map[string]network.Inspect{"shop_default": {Driver: "bridge",
-			Labels: map[string]string{composeproject.ProjectLabel: "shop", "com.docker.compose.network": "default"}}},
+				Labels: map[string]string{composeproject.ProjectLabel: project, "com.docker.compose.service": service, "com.docker.compose.depends_on": ""}},
+			NetworkSettings: &container.NetworkSettings{Networks: map[string]*network.EndpointSettings{on: {}}},
+		}})
 	}
+	return in
+}
+
+// versionIn is the version a review sent with the app it shows.
+func versionIn(t *testing.T, body string) string {
+	t.Helper()
+	found := regexp.MustCompile(`name="version" value="([0-9a-f]{32})"`).FindStringSubmatch(body)
+	if found == nil {
+		t.Fatalf("no version in %s", body)
+	}
+	return found[1]
 }
 
 type bringFixture struct {
@@ -68,7 +84,11 @@ func newBringFixture(t *testing.T, access agentapi.Access) *bringFixture {
 	t.Cleanup(local.Close)
 	cfg := config.Default()
 	cfg.DataDir = f.s.cfg.DataDir
-	f.s = New(cfg, agent.NewLocalAgent(shopList{}, f.s.agent.Dill()), f.s.store, nil, nil, f.authn)
+	recipes, err := store.NewFSRecipeStore(cfg.DataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s = New(cfg, agent.NewLocalAgent(shopList{}, f.s.agent.Dill()), f.s.store, recipes, nil, f.authn)
 	f.s.EnableLocalAgent(local.Client())
 	previous, previousSlog := log.Writer(), slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&f.logs, nil)))
@@ -111,7 +131,13 @@ func TestBringingAnAppInShowsNamesAndSavesValues(t *testing.T) {
 		t.Fatal("the preview stored a stack")
 	}
 
-	created := f.send(f.submit(owner, "/web/compose/running/stacks", bringForm("shop")))
+	// What was not reviewed is not made.
+	if w := f.send(f.submit(owner, "/web/compose/running/stacks", bringForm("shop"))); w.Header().Get("HX-Redirect") != "" || !strings.Contains(w.Body.String(), "Read it again") {
+		t.Fatal("an app that was not reviewed was made", w.Body)
+	}
+	form := bringForm("shop")
+	form.Set("version", versionIn(t, preview.Body.String()))
+	created := f.send(f.submit(owner, "/web/compose/running/stacks", form))
 	if got := created.Header().Get("HX-Redirect"); got != "/stacks/shop/edit?brought=shop" || strings.Contains(created.Body.String(), appSentinel) {
 		t.Fatalf("%q: %s", got, created.Body)
 	}
@@ -128,7 +154,7 @@ func TestBringingAnAppInIsTheOwners(t *testing.T) {
 	viewer, deployer := f.session(t, "sso:viewer", auth.RoleViewer), f.session(t, "sso:deployer", auth.RoleDeployer)
 	noToken := owner
 	noToken.csrf = "wrong"
-	posts := []string{"/web/compose/running", "/web/compose/running/stacks"}
+	posts := []string{"/web/compose/running", "/web/compose/running/stacks", "/web/compose/several", "/web/compose/several/stacks", "/settings/general/brought-in"}
 
 	for _, p := range []principal{viewer, deployer} {
 		if body := f.send(f.as(p, false, http.MethodGet, "/web/containers")).Body.String(); strings.Contains(body, "Bring into Brine") {
