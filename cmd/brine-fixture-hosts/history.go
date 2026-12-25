@@ -7,21 +7,26 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agentlink"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/metricshistory"
+	"github.com/umayr/brine/internal/moves"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 )
 
-// localOnly reaches Brine's own agent and nothing else.
-type localOnly struct{ client agentapi.HostServiceClient }
-
-func (d localOnly) Client(id string) (agentapi.HostServiceClient, error) {
-	if id != hostdeploy.LocalHost {
-		return nil, hosts.ErrNotConnected
+// enableDeploys lets handler deploy stacks to hosts, whose moves hold them.
+func enableDeploys(handler *web.Handler, stacks store.StackStore, hosts *deploys.Hosts, root string, moving *moves.Service) error {
+	requests := hostdeploy.New(hosts, hostdeploy.NewStore(filepath.Join(root, "host-deploys")), nil)
+	if moving != nil {
+		requests.Moving, requests.Moved = moving.Held, moving.Arrived
 	}
-	return d.client, nil
+	service, err := deploys.New(deploys.Deps{Stacks: stacks, Requests: requests, Hosts: hosts})
+	if err == nil {
+		handler.EnableDeploys(service)
+	}
+	return err
 }
 
 // enableFixtureHistory turns on This machine, served by an in-process
@@ -37,9 +42,14 @@ func enableFixtureHistory(handler *web.Handler, root string, lab *hosttest.Lab) 
 	if err != nil {
 		return nil, err
 	}
-	svc := hostdeploy.New(localOnly{own.Client()}, hostdeploy.NewStore(filepath.Join(root, "host-deploys")), nil)
-	handler.EnableHostDeploys(svc)
-	handler.EnableLocalDeploys()
+	stacks, err := store.NewFSStore(root)
+	if err == nil {
+		err = enableDeploys(handler, stacks, &deploys.Hosts{Local: own.Client(), Paired: lab.Manager()}, root, nil)
+	}
+	if err != nil {
+		own.Close()
+		return nil, err
+	}
 
 	store, err := metricshistory.Open(filepath.Join(root, metricshistory.FileName), 0)
 	if err != nil {

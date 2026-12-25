@@ -59,7 +59,7 @@ func TestWorkspaceStackFilesCarryABoundConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, err := r.handler.hostSource(context.Background(), stack)
+	src, err := r.handler.deploys.Source(context.Background(), stack, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestWorkspaceArchiveCarriesNestedModules(t *testing.T) {
 		}
 	}
 	archive := func() (map[string]string, error) {
-		src, err := r.handler.hostSource(context.Background(), stack)
+		src, err := r.handler.deploys.Source(context.Background(), stack, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -219,7 +219,7 @@ func TestWorkspaceStackFilesCarryANestedConfig(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(filepath.Dir(stack.PklPath), "conf", "cache.db"), []byte("data"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	src, err := r.handler.hostSource(context.Background(), stack)
+	src, err := r.handler.deploys.Source(context.Background(), stack, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

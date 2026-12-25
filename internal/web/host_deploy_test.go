@@ -19,6 +19,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -371,6 +372,30 @@ type deployRig struct {
 	svc     *hostdeploy.Service
 }
 
+// enableDeploys has h deploy through svc, with what h has now: its stacks, Git,
+// agent and paired hosts, and Brine's own agent when local is set.
+func enableDeploys(t testing.TB, h *Handler, svc *hostdeploy.Service, local bool) {
+	t.Helper()
+	d := deploys.Deps{Stacks: h.store, Requests: svc, Hosts: &deploys.Hosts{}, Git: h.git, Repos: h.repos, Engine: h.engine, Timeout: h.deployTimeout}
+	if h.agent != nil {
+		d.Dill = h.agent.Dill()
+	}
+	if h.hosts != nil {
+		d.Hosts.Paired = h.hosts.dir
+	}
+	if local {
+		d.Hosts.Local = struct{ agentapi.HostServiceClient }{}
+	}
+	if d.Stacks == nil {
+		d.Stacks, _ = store.NewFSStore(t.TempDir())
+	}
+	s, err := deploys.New(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.EnableDeploys(s)
+}
+
 func newDeployRig(t *testing.T) *deployRig {
 	t.Helper()
 	rig := newHostsRig(t, false)
@@ -385,11 +410,19 @@ func newDeployRig(t *testing.T) *deployRig {
 	dir := &deployDir{host: host, listed: []hosts.Host{{ID: "h1", Name: "edge", Connected: true}, {ID: "h2", Name: "spare", Connected: true}}}
 	local := hosttest.NewEngine("local-engine")
 	rig.handler.store = st
+	rig.handler.git = gitpkg.New()
 	rig.handler.agent = agent.NewLocalAgent(local, nil)
 	rig.handler.EnableHosts(dir, rig.lab.Manager())
 	svc := hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil)
-	rig.handler.EnableHostDeploys(svc)
+	enableDeploys(t, rig.handler, svc, false)
 	return &deployRig{hostsRig: rig, store: st, dir: dir, host: host, local: local, session: rig.session(), svc: svc}
+}
+
+// remake makes the rig's deploys again, once the test changed what the handler
+// has.
+func (r *deployRig) remake(t *testing.T) {
+	t.Helper()
+	enableDeploys(t, r.handler, r.svc, r.handler.deploys.LocalRuns())
 }
 
 func (r *deployRig) post(path string, form url.Values) *httptest.ResponseRecorder {
@@ -583,7 +616,6 @@ func TestHostApplyOfAReplacedReviewSaysSo(t *testing.T) {
 // is on once it is.
 func TestHostGitStackOffersAutoDeploy(t *testing.T) {
 	r := newDeployRig(t)
-	r.handler.git = gitpkg.New()
 	repo, _ := r.store.RepoDir("g")
 	if err := os.MkdirAll(repo, 0o700); err != nil {
 		t.Fatal(err)
@@ -617,7 +649,6 @@ func TestHostGitStackOffersAutoDeploy(t *testing.T) {
 // paused and says so.
 func TestLocalGitStackShowsAutoDeployPausedWithoutBrinesOwnAgent(t *testing.T) {
 	r := newDeployRig(t)
-	r.handler.git = gitpkg.New()
 	repo, _ := r.store.RepoDir("g")
 	if err := os.MkdirAll(repo, 0o700); err != nil {
 		t.Fatal(err)

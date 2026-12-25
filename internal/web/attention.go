@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
@@ -295,7 +296,7 @@ func buildAttention(in attentionInput) []attentionItem {
 	}
 	in.toldJobs = map[string]bool{}
 	for key, d := range latestDeploy {
-		if covered[key] && d.Record.Actor == backupActor {
+		if covered[key] && d.Record.Actor == deploys.BackupActor {
 			continue
 		}
 		if item, ok := deployAttention(d, in.Now, in.PendingAfter); ok {
@@ -1081,7 +1082,7 @@ func stackBackupAttention(in attentionInput) []attentionItem {
 func (h *Handler) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 	var out []stackDeploy
 	for _, st := range stacks {
-		host, hosted := h.deployHost(st)
+		host, hosted := h.deploys.Host(st)
 		if !hosted {
 			continue
 		}
@@ -1104,7 +1105,7 @@ func (h *Handler) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 func (h *Handler) readNoted(stacks []*store.Stack) ([]stackNoted, bool) {
 	var out []stackNoted
 	for _, st := range stacks {
-		host, hosted := h.deployHost(st)
+		host, hosted := h.deploys.Host(st)
 		if !hosted {
 			continue
 		}

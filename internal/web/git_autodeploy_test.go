@@ -13,7 +13,6 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/dill"
-	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -28,7 +27,6 @@ func gitAutoDeployStack(t *testing.T, r *deployRig) (push func(body string)) {
 	}
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	r.handler.git = gitpkg.New()
 	git := func(dir string, args ...string) {
 		t.Helper()
 		c := exec.Command("git", append([]string{"-c", "user.email=t@example.invalid", "-c", "user.name=t", "-c", "init.defaultBranch=main"}, args...)...)
@@ -205,6 +203,7 @@ func TestGitAutoDeployHoldsTheStackUntilThePlanIsMade(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	gitAutoDeployStack(t, r)
 	r.handler.agent = agent.NewLocalAgent(r.local, dill.New())
+	r.remake(t)
 	runner := r.handler.agent.Dill()
 	tryLock := func() bool {
 		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
@@ -233,6 +232,7 @@ func TestGitAutoDeployPullsNothingOfAMovingStack(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	gitAutoDeployStack(t, r)
 	r.handler.agent = agent.NewLocalAgent(r.local, dill.New())
+	r.remake(t)
 	r.handler.hostDeploy.Moving = func(string) error { return hostdeploy.ErrStackMoving }
 	out, err := r.handler.AutoDeployGit(context.Background(), "g")
 	if !errors.Is(err, hostdeploy.ErrStackMoving) || out.Deploy.Sent || r.host.applies != 0 {

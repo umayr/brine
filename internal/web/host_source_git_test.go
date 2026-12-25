@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -22,7 +21,6 @@ func TestGitStackSendsItsSourceNotItsBindData(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	r := newDeployRig(t)
-	r.handler.git = gitpkg.New()
 	repo, _ := r.store.RepoDir("g")
 	app := filepath.Join(repo, "apps", "db")
 	if err := os.MkdirAll(filepath.Join(app, "conf"), 0o700); err != nil {
@@ -66,7 +64,7 @@ func TestGitStackSendsItsSourceNotItsBindData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, err := r.handler.hostSource(context.Background(), st)
+	src, err := r.handler.deploys.Source(context.Background(), st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +97,6 @@ func TestGitStackWithNoTrackedFilesIsRefused(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	r := newDeployRig(t)
-	r.handler.git = gitpkg.New()
 	repo, _ := r.store.RepoDir("g")
 	if err := os.MkdirAll(filepath.Join(repo, "apps", "db"), 0o700); err != nil {
 		t.Fatal(err)
@@ -124,7 +121,7 @@ func TestGitStackWithNoTrackedFilesIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, err := r.handler.hostSource(context.Background(), st)
+	src, err := r.handler.deploys.Source(context.Background(), st, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

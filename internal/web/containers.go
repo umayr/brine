@@ -91,10 +91,10 @@ func (h *Handler) managedContainerAction(w http.ResponseWriter, r *http.Request,
 	}
 	var refusal *agent.ManagedRefusal
 	switch {
-	case err == nil && h.localDeployOn():
+	case err == nil && h.deploys.LocalOn():
 		h.agentServiceAction(w, r, id, t, action)
 	case err == nil:
-		http.Error(w, h.localDeploysOffReason()+". No action was taken.", http.StatusServiceUnavailable)
+		http.Error(w, h.deploys.LocalOff()+". No action was taken.", http.StatusServiceUnavailable)
 	case errors.Is(err, agent.ErrInspectUnavailable):
 		http.Error(w, "Container action could not be confirmed", http.StatusBadGateway)
 	case errors.As(err, &refusal):
@@ -115,7 +115,7 @@ func (h *Handler) agentServiceAction(w http.ResponseWriter, r *http.Request, id 
 		http.Error(w, "Owning stack is not registered in Brine; no action was taken", http.StatusConflict)
 		return
 	}
-	if host, _ := h.deployHost(stack); host != hostdeploy.LocalHost {
+	if host, _ := h.deploys.Host(stack); host != hostdeploy.LocalHost {
 		http.Error(w, "Owning stack deploys to a host, not Brine's own; no action was taken", http.StatusConflict)
 		return
 	}

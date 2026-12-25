@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
-	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -26,7 +25,6 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 	for _, kind := range []string{"missing", "symlink"} {
 		t.Run(kind, func(t *testing.T) {
 			r, _ := newLocalDeployRig(t)
-			r.handler.git = gitpkg.New()
 			r.host.actions = []string{"up", "stop", "down"}
 			r.host.existing = []*agentapi.Container{{Stack: "g"}}
 			// Neither a missing entrypoint nor a link out of the folder is a project
@@ -120,7 +118,7 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 			// Nobody is there to review it, so an unattended trigger sends nothing.
 			sent := r.host.applies
 			for _, action := range []hostdeploy.Action{hostdeploy.ActionUp, hostdeploy.ActionStop, hostdeploy.ActionDown} {
-				if out, err := r.handler.AutomateHostDeploy(context.Background(), "g", "token", action, "", true, nil); err == nil {
+				if out, err := r.handler.deploys.Run(context.Background(), "g", "token", action, "", nil); err == nil {
 					t.Fatalf("unattended %s: %+v", action, out)
 				}
 			}
@@ -160,7 +158,6 @@ func TestUnreadablePairedStackIsRefusedAndStoppedByLabels(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	r := newDeployRig(t)
-	r.handler.git = gitpkg.New()
 	r.host.actions = []string{"up", "stop", "down"}
 	repo, err := r.store.RepoDir("g")
 	if err != nil {

@@ -65,8 +65,8 @@ func automatedDeploysRefuse(t *testing.T, target string) {
 		return []*agentapi.PlannedChange{pullChange(webImage, "web")}
 	}
 	ctx := context.Background()
-	_, up := r.handler.AutomateHostDeploy(ctx, "web", "api: k", hostdeploy.ActionUp, "", true, nil)
-	_, job := r.handler.AutomateHostJob(ctx, "web", "api: k", "migrate", false)
+	_, up := r.handler.deploys.Run(ctx, "web", "api: k", hostdeploy.ActionUp, "", nil)
+	_, job := r.handler.deploys.Job(ctx, "web", "api: k", "migrate", false)
 	_, update := r.handler.UpdatePull(ctx, "web", "api: k", nil, false, false)
 	for _, err := range []error{up, job, update} {
 		var takeOver *hostdeploy.TakeOverError

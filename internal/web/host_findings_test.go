@@ -99,7 +99,7 @@ func TestHostRefusalNamesTheSecretFiles(t *testing.T) {
 		t.Fatalf("refusal: %s", body)
 	}
 	// The API says the same words.
-	_, err := r.handler.AutomateHostDeploy(context.Background(), "web", "api: admin", "up", "", false, nil)
+	_, err := r.handler.deploys.Plan(context.Background(), "web", "api: admin", "up")
 	if words := r.handler.RefusalWords("web", err); err == nil ||
 		!strings.Contains(words, "Secret files the host cannot use: api-token (owner_mismatch), db-password (missing).") {
 		t.Fatalf("API words: %q %v", words, err)

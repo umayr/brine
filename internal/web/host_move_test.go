@@ -60,7 +60,7 @@ func TestMoveAStackOffALostHost(t *testing.T) {
 	if got, err := r.svc.Store.Load("web", unresolved.RequestID); err != nil || !got.HostGone || got.State != hostdeploy.StateSending || got.Outcome != "" {
 		t.Fatalf("the old request: %+v %v", got, err)
 	}
-	if got, err := r.handler.HostUnresolved("web"); err != nil || got {
+	if got, err := r.handler.deploys.Unresolved("web"); err != nil || got {
 		t.Fatalf("still blocked: %v %v", got, err)
 	}
 	// The history still lists what went to the old host, so it names none.

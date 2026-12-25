@@ -4,14 +4,13 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
@@ -162,7 +161,9 @@ func enableFixtureContainers(handler *web.Handler, stacks *store.FSStore) (func(
 			}
 		}
 	}
-	handler.EnableHostDeploys(hostdeploy.New(lab.Manager(), hostdeploy.NewStore(filepath.Join(root, "host-deploys")), nil))
+	if err := enableDeploys(handler, stacks, &deploys.Hosts{Paired: lab.Manager()}, root, nil); err != nil {
+		return fail(err)
+	}
 	return cleanup, control, nil
 }
 

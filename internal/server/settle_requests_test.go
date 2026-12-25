@@ -13,7 +13,7 @@ import (
 func TestOpenRequestsAreSettledByAsking(t *testing.T) {
 	s, _, host, _ := hostAutomationRig(t)
 	host.outcome = ""
-	out, err := s.web.AutomateHostDeploy(t.Context(), "example", "ui: test", "up", "", true, nil)
+	out, err := s.deploys.Run(t.Context(), "example", "ui: test", "up", "", nil)
 	if err != nil || !out.Sent || out.Record.Final() {
 		t.Fatal(out, err)
 	}

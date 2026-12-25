@@ -348,6 +348,7 @@ func TestDriftNotComparedSaysWhyBesideIt(t *testing.T) {
 	d := dill.New()
 	d.Variables = vars
 	r.handler.agent = agent.NewLocalAgent(r.local, d)
+	r.remake(t)
 	if err := r.store.SetHost("web", "h1"); err != nil {
 		t.Fatal(err)
 	}

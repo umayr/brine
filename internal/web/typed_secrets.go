@@ -83,7 +83,7 @@ func (h *Handler) typedSecret(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Session unavailable", http.StatusForbidden)
 		return
 	}
-	host, deploys := h.deployHost(stack)
+	host, deploys := h.deploys.Host(stack)
 	if !deploys || h.hostDeploy == nil {
 		h.answerTyped(w, r, name, http.StatusConflict, "error", "Brine cannot write to this stack's host. Nothing was written.")
 		return
@@ -115,10 +115,10 @@ func (h *Handler) typedSecret(w http.ResponseWriter, r *http.Request) {
 	// Once admitted the write is seen to its answer, whatever the browser does.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), typedSecretTimeout)
 	defer cancel()
-	vars, err := h.hostVariables(name)
+	vars, err := h.deploys.Variables(name)
 	if err == nil {
 		var src hostdeploy.Source
-		if src, err = h.hostSource(ctx, stack); err == nil {
+		if src, err = h.deploys.Source(ctx, stack, nil); err == nil {
 			err = h.hostDeploy.TypeSecret(ctx, hostdeploy.PlanInput{Stack: name, Host: host, Entrypoint: stack.EffectiveEntrypoint(), Variables: vars, Source: src}, secret, revision, h.auth.User(r), value)
 		}
 	}

@@ -43,11 +43,11 @@ func TestStackBackupRunsItsJobOnTheHost(t *testing.T) {
 	}
 
 	// The data of a stack that is being moved is left alone.
-	s.hostDeploys().Moving = func(string) error { return hostdeploy.ErrStackMoving }
+	s.deploys.Requests.Moving = func(string) error { return hostdeploy.ErrStackMoving }
 	if got := execute("moving"); got.Status != "rejected" || got.Reason != "stack_moving" || host.applies != 1 {
 		t.Fatalf("%+v applies=%d", got, host.applies)
 	}
-	s.hostDeploys().Moving = nil
+	s.deploys.Requests.Moving = nil
 
 	// No answer is unknown, and that unresolved request is not sent again.
 	host.outcome = ""

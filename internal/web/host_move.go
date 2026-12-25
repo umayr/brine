@@ -59,7 +59,7 @@ func (h *Handler) MoveInput(ctx context.Context, m moves.Move, host string, acti
 	if _, err := h.movedStack(m); err != nil {
 		return hostdeploy.PlanInput{}, err
 	}
-	in, err := h.automateInput(ctx, m.Stack, m.By.Name, action, m.Stack, nil)
+	in, _, err := h.deploys.Input(ctx, m.Stack, m.By.Name, action, m.Stack, nil)
 	in.Host = host
 	return in, err
 }
@@ -75,7 +75,7 @@ func (h *Handler) MoveAgainst(ctx context.Context, m moves.Move) (out []moves.Re
 		add("stack_gone", "the stack is no longer in Brine, or cannot be read", "")
 		return out, false
 	}
-	if at, _ := h.deployHost(st); at != m.From.ID {
+	if at, _ := h.deploys.Host(st); at != m.From.ID {
 		add("target_changed", "the stack's target has changed", "review the move again")
 	}
 	if m.From.ID == m.To.ID {
@@ -130,7 +130,7 @@ func moveHostReason(err error) *moves.Reason {
 
 // runsItself reports whether a container of the stack is Brine or the agent.
 func (h *Handler) runsItself(ctx context.Context, stack, host string) (bool, error) {
-	c, err := h.deployClient(host)
+	c, err := h.deploys.Client(host)
 	if err != nil {
 		return false, err
 	}
@@ -144,7 +144,7 @@ func (h *Handler) MoveTarget(stack string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	id, ok := h.deployHost(st)
+	id, ok := h.deploys.Host(st)
 	if !ok {
 		return "", hostdeploy.ErrNotDeployable
 	}
@@ -334,7 +334,7 @@ func (h *Handler) moveProblem(err error) string {
 var errMoveHost = errors.New("choose a paired host to move the stack to")
 
 func (h *Handler) moveReview(r *http.Request, stack *store.Stack) error {
-	from, ok := h.deployHost(stack)
+	from, ok := h.deploys.Host(stack)
 	if !ok {
 		return hostdeploy.ErrNotDeployable
 	}
@@ -379,7 +379,7 @@ func (h *Handler) moveUnmark(r *http.Request, stack *store.Stack) error {
 
 func (h *Handler) movePanelOf(r *http.Request, stack *store.Stack) movePanelData {
 	d := movePanelData{Stack: stack.Name, CSRF: h.csrf(r), GitAuto: h.GitAutoDeploys(stack), may: mayOf(r)}
-	from, _ := h.deployHost(stack)
+	from, _ := h.deploys.Host(stack)
 	d.FromName = h.hostName(from)
 	v, err := h.moves.Get(stack.Name, stackID(stack))
 	switch {
@@ -411,7 +411,7 @@ func (h *Handler) movePanelOf(r *http.Request, stack *store.Stack) movePanelData
 
 // moveChoices are the hosts a stack on from can move to.
 func (h *Handler) moveChoices(from string) (out []targetChoice) {
-	if from != hostdeploy.LocalHost && h.localDeployOn() {
+	if from != hostdeploy.LocalHost && h.deploys.LocalOn() {
 		out = append(out, targetChoice{ID: hostdeploy.LocalHost, Name: h.hostName(hostdeploy.LocalHost)})
 	}
 	if h.hosts != nil {

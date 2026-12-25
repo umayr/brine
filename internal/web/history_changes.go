@@ -169,7 +169,7 @@ func (h *Handler) refsOf(stack string) map[[2]string]string {
 	if err != nil {
 		return nil
 	}
-	host, ok := h.deployHost(st)
+	host, ok := h.deploys.Host(st)
 	if !ok {
 		return nil
 	}

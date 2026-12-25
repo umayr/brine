@@ -220,7 +220,7 @@ func (u updateSource) agent(ctx context.Context, host string) (agentapi.HostServ
 	if err != nil {
 		return nil, support, updates.ErrHost
 	}
-	client, err := u.h.deployClient(host)
+	client, err := u.h.deploys.Client(host)
 	if err != nil {
 		return nil, support, updates.ErrHost
 	}

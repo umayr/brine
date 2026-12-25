@@ -72,7 +72,7 @@ func (h *Handler) fileHosts(ctx context.Context, now hostdeploy.FileSettings) (o
 	if local, ok := h.localHost(ctx); ok {
 		list = append(list, local)
 	}
-	if h.hostDeployOn() {
+	if h.deploys.PairedOn() {
 		list = append(list, h.hosts.dir.List()...)
 	}
 	names := h.hostNames(ctx)

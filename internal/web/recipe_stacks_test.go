@@ -145,6 +145,7 @@ func pairedRecipeRig(t *testing.T, r *deployRig) *deployRig {
 	t.Helper()
 	paired := newDeployRig(t)
 	paired.handler.store = r.store
+	paired.remake(t)
 	paired.store = r.store
 	if err := r.store.SetHost("pg", "h1"); err != nil {
 		t.Fatal(err)

@@ -111,7 +111,7 @@ func TestOlderAgentIsNeverAskedToRemove(t *testing.T) {
 				t.Fatalf("asked for: %s", out)
 			}
 			ctx := context.Background()
-			if _, err := r.handler.AutomateHostUp(ctx, "web", "api: k", false, true); !errors.Is(err, hostdeploy.ErrRemovalUnsupported) || r.host.applies != 0 {
+			if _, err := r.handler.deploys.Up(ctx, "web", "api: k", false, true); !errors.Is(err, hostdeploy.ErrRemovalUnsupported) || r.host.applies != 0 {
 				t.Fatalf("API up: %v", err)
 			}
 			if _, err := r.handler.UpdatePull(ctx, "web", "api: k", nil, false, true); !errors.Is(err, hostdeploy.ErrRemovalUnsupported) || len(r.host.pulled) != 0 {
@@ -201,14 +201,14 @@ func TestAPIDeletesOnlyWhenAsked(t *testing.T) {
 	r := removalRig(t, "local")
 	ctx := context.Background()
 	for _, remove := range []bool{false, true} {
-		if _, err := r.handler.AutomateHostUp(ctx, "web", "api: k", false, remove); err != nil || r.host.applied.GetRequest().GetRemoveSnapshots() != remove {
+		if _, err := r.handler.deploys.Up(ctx, "web", "api: k", false, remove); err != nil || r.host.applied.GetRequest().GetRemoveSnapshots() != remove {
 			t.Fatalf("up %v: %v", remove, err)
 		}
 		if _, err := r.handler.UpdatePull(ctx, "web", "api: k", nil, false, remove); err != nil || r.lastPlanned().GetRemoveSnapshots() != remove {
 			t.Fatalf("update %v: %v", remove, err)
 		}
 	}
-	if _, err := r.handler.AutomateHostDeploy(ctx, "web", "api: k", "up", "", true, nil); err != nil || r.host.applied.GetRequest().GetRemoveSnapshots() {
+	if _, err := r.handler.deploys.Run(ctx, "web", "api: k", "up", "", nil); err != nil || r.host.applied.GetRequest().GetRemoveSnapshots() {
 		t.Fatalf("plain up: %v", err)
 	}
 }
@@ -221,7 +221,7 @@ func TestUnattendedDeployAsksWhereItCan(t *testing.T) {
 			t.Run(target+"/"+name, func(t *testing.T) {
 				r := removalRig(t, target)
 				r.host.removal, r.host.removals = can, nil
-				out, err := r.handler.AutomateUnattendedDeploy(context.Background(), "web", "webhook: nightly", nil)
+				out, err := r.handler.deploys.Unattended(context.Background(), "web", "webhook: nightly", nil)
 				if err != nil || !out.Sent || r.host.applied.GetRequest().GetRemoveSnapshots() != can {
 					t.Fatalf("%+v %v", out, err)
 				}
@@ -365,7 +365,7 @@ func TestAutomaticRollbackDeletesNothing(t *testing.T) {
 				r := removalRig(t, target)
 				r.handler.EnableMetrics(r.svc.Store)
 				r.host.outcome, r.host.resources = tc.outcome, []*agentapi.ResourceResult{result("container", "web-app", tc.container)}
-				out, err := r.handler.AutomateUnattendedDeploy(context.Background(), "web", "webhook: nightly", nil)
+				out, err := r.handler.deploys.Unattended(context.Background(), "web", "webhook: nightly", nil)
 				if in := r.host.applied.GetRequest(); err != nil || !out.Sent || !in.GetRollback() || !in.GetRemoveSnapshots() {
 					t.Fatalf("%+v %v %v", out, err, in)
 				}
@@ -433,7 +433,7 @@ func TestSettledRemovalIsNoLongerUnknown(t *testing.T) {
 				r.apply(t, review)
 				hasAll(t, "attention", r.page("/attention"), unknown)
 				r.host.resources, r.host.saved[0].State = nil, settled
-				if _, err := r.handler.AutomateHostDeploy(context.Background(), "web", "api: k", "up", "", true, nil); err != nil || r.host.applied.GetRequest().GetRemoveSnapshots() {
+				if _, err := r.handler.deploys.Run(context.Background(), "web", "api: k", "up", "", nil); err != nil || r.host.applied.GetRequest().GetRemoveSnapshots() {
 					t.Fatal(err)
 				}
 				page := r.page("/attention")

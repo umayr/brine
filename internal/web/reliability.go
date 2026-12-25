@@ -28,7 +28,7 @@ var (
 // MayKeep says why Brine may not start or restart a stack by itself now, or nil,
 // and when the stack was last deployed. What cannot be read is a reason.
 func (h *Handler) MayKeep(ctx context.Context, st *store.Stack) (deployed time.Time, err error) {
-	host, ok := h.deployHost(st)
+	host, ok := h.deploys.Host(st)
 	if !ok {
 		return deployed, hostdeploy.ErrNotDeployable
 	}
@@ -43,7 +43,7 @@ func (h *Handler) MayKeep(ctx context.Context, st *store.Stack) (deployed time.T
 	if read.stopped {
 		return deployed, ErrStoppedByPerson
 	}
-	if unresolved, err := h.HostUnresolved(st.Name); err != nil || unresolved {
+	if unresolved, err := h.deploys.Unresolved(st.Name); err != nil || unresolved {
 		return deployed, errors.Join(err, errUnresolved)
 	}
 	if err := h.hostDeploy.NotMoving(ctx, st.Name); err != nil {
@@ -61,11 +61,11 @@ func (h *Handler) MayKeep(ctx context.Context, st *store.Stack) (deployed time.T
 
 // CheckStorage has a stack's host look at the storage its containers need.
 func (h *Handler) CheckStorage(ctx context.Context, st *store.Stack) (*agentapi.CheckStorageResponse, error) {
-	host, ok := h.deployHost(st)
+	host, ok := h.deploys.Host(st)
 	if !ok {
 		return nil, hostdeploy.ErrNotDeployable
 	}
-	client, err := h.deployClient(host)
+	client, err := h.deploys.Client(host)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +75,7 @@ func (h *Handler) CheckStorage(ctx context.Context, st *store.Stack) (*agentapi.
 // Keep starts or restarts services of a stack as a person would, and waits for
 // it. An error is anything but a success.
 func (h *Handler) Keep(ctx context.Context, name string, action hostdeploy.Action, services []string) error {
-	out, err := h.automate(ctx, name, keeperActor, action, "", services, true, nil)
+	out, err := h.deploys.RunServices(ctx, name, keeperActor, action, services)
 	if err == nil && (out.Record == nil || out.Record.Outcome != hostdeploy.OutcomeSucceeded) {
 		err = fmt.Errorf("%s did not succeed", action)
 	}

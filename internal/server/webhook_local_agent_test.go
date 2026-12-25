@@ -18,7 +18,7 @@ import (
 func localAgentRig(t *testing.T) (s *Server, d *webhookDispatcher, host *syntheticHost, tr webhooks.Trigger, enable func()) {
 	t.Helper()
 	s, st, _, _ := dispatcherServer(t)
-	s.deployDirectory().local = nil
+	s.hosts.Local = nil
 	d = s.webhookDispatcher.(*webhookDispatcher)
 	stack, _ := st.Get("example")
 	tr = webhooks.Trigger{Name: "nightly", StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: "deploy", Enabled: true}
@@ -53,7 +53,7 @@ func TestLocalTriggerKeepsItsTargetWithoutTheAgent(t *testing.T) {
 	if len(recs) != 1 || recs[0].Host != hostdeploy.LocalHost || !strings.HasPrefix(recs[0].Actor, "webhook: ") {
 		t.Fatalf("records: %+v", recs)
 	}
-	s.deployDirectory().local = nil
+	s.hosts.Local = nil
 	if d.localTargetID() != before {
 		t.Fatal("the target changed when the agent went away")
 	}

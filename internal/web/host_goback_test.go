@@ -313,6 +313,7 @@ func TestGoBackNamesChangedVariables(t *testing.T) {
 	d := dill.New()
 	d.Variables = vars
 	r.handler.agent = agent.NewLocalAgent(r.local, d)
+	r.remake(t)
 	if err := vars.SetContext(context.Background(), "web", "ADDED", "synthetic-value", false, nil); err != nil {
 		t.Fatal(err)
 	}

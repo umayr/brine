@@ -55,15 +55,15 @@ func TestTakeOverIsConfirmedByNamingTheVolumes(t *testing.T) {
 			return err
 		},
 		"up": func(r *deployRig, ctx context.Context) error {
-			_, err := r.handler.AutomateHostDeploy(ctx, "web", "api: k", hostdeploy.ActionUp, "", true, nil)
+			_, err := r.handler.deploys.Run(ctx, "web", "api: k", hostdeploy.ActionUp, "", nil)
 			return err
 		},
 		"rollback": func(r *deployRig, ctx context.Context) error {
-			_, err := r.handler.AutomateHostUp(ctx, "web", "api: k", true, false)
+			_, err := r.handler.deploys.Up(ctx, "web", "api: k", true, false)
 			return err
 		},
 		"job": func(r *deployRig, ctx context.Context) error {
-			_, err := r.handler.AutomateHostJob(ctx, "web", "api: k", "migrate", false)
+			_, err := r.handler.deploys.Job(ctx, "web", "api: k", "migrate", false)
 			return err
 		},
 		"update": func(r *deployRig, ctx context.Context) error {
@@ -120,7 +120,7 @@ func TestNamingVolumesWithNoTakeOverIsRefused(t *testing.T) {
 	r := madeAgain(t)
 	r.host.volumes, r.host.dataUnknown = nil, nil
 	ctx := hostdeploy.WithTakeOverVolumes(context.Background(), []string{"web_data"})
-	_, err := r.handler.AutomateHostDeploy(ctx, "web", "api: k", hostdeploy.ActionUp, "", true, nil)
+	_, err := r.handler.deploys.Run(ctx, "web", "api: k", hostdeploy.ActionUp, "", nil)
 	if !errors.Is(err, hostdeploy.ErrNoTakeOver) && !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || r.host.applies != 0 {
 		t.Fatalf("%v (applies %d)", err, r.host.applies)
 	}

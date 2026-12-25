@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/umayr/brine/internal/deploys"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
@@ -64,9 +65,9 @@ type gitAutoDeployWeb interface {
 	NoteGitAutoDeploy(name string, s web.GitAutoDeployStatus)
 }
 
-func newGitAutoDeployer(w *web.Handler, stacks store.StackStore) *gitAutoDeployer {
+func newGitAutoDeployer(w *web.Handler, s *deploys.Service, stacks store.StackStore) *gitAutoDeployer {
 	return &gitAutoDeployer{
-		web: w, stacks: stacks, now: time.Now, logf: log.Printf, reason: func(err error) string { return gitAutoDeployReason(w, err) },
+		web: w, stacks: stacks, now: time.Now, logf: log.Printf, reason: func(err error) string { return gitAutoDeployReason(s, err) },
 		due: map[string]time.Time{}, logged: map[string]string{}, running: map[string]chan struct{}{}, owed: map[string]bool{},
 	}
 }
@@ -264,7 +265,7 @@ func recordStatus(r *hostdeploy.Record) web.GitAutoDeployStatus {
 // gitAutoDeployReason names why a pass deployed nothing, in a fixed word as the
 // webhook journal does: the pull's, Dill's and the host's own words stay out of
 // the log.
-func gitAutoDeployReason(w *web.Handler, err error) string {
+func gitAutoDeployReason(s *deploys.Service, err error) string {
 	held, _ := hostdeploy.HeldReason(err)
 	switch {
 	case held != "":
@@ -286,5 +287,5 @@ func gitAutoDeployReason(w *web.Handler, err error) string {
 	case errors.Is(err, web.ErrGitAutoDeployOff):
 		return "auto_deploy_off"
 	}
-	return hostRefusalReason(w, err)
+	return hostRefusalReason(s, err)
 }

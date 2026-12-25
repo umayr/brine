@@ -22,12 +22,12 @@ type openRequests struct {
 	held             []string
 }
 
-func (o *openRequests) HoldHostStack(_ context.Context, stack string) (func(), error) {
+func (o *openRequests) Hold(_ context.Context, stack string) (func(), error) {
 	o.held = append(o.held, stack)
 	return func() {}, nil
 }
 
-func (o *openRequests) HostUnresolved(string) (bool, error) {
+func (o *openRequests) Unresolved(string) (bool, error) {
 	if o.unreadable {
 		return false, errors.New("synthetic")
 	}

@@ -125,7 +125,7 @@ func TestUnreadableSourceIsRefusedAsSourceUnavailable(t *testing.T) {
 		Stack: "example", Host: "h1", Actor: "owner", Entrypoint: "compose.pkl",
 		Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) { return nil, errors.New("synthetic unreadable file") }},
 	})
-	if got := hostRefusalReason(s.web, err); got != "source_unavailable" || host.plans != 0 {
+	if got := hostRefusalReason(s.deploys, err); got != "source_unavailable" || host.plans != 0 {
 		t.Fatalf("%v: %s plans=%d", err, got, host.plans)
 	}
 }

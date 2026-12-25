@@ -20,6 +20,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hostengine"
@@ -134,7 +135,7 @@ func (h *Handler) updateDiscover(ctx context.Context, name, actor string, notes 
 	if err := cmp.Or(h.hostDeploy.NotMoving(ctx, name), h.hostDeploy.AgentSourceHeld(name)); err != nil {
 		return in, none, nil, err
 	}
-	in, err = h.automateInput(ctx, name, actor, hostdeploy.ActionUpdate, "", nil)
+	in, _, err = h.deploys.Input(ctx, name, actor, hostdeploy.ActionUpdate, "", nil)
 	if err != nil {
 		return in, none, nil, err
 	}
@@ -143,8 +144,8 @@ func (h *Handler) updateDiscover(ctx context.Context, name, actor string, notes 
 		return in, none, nil, err
 	}
 	if notes != nil {
-		if in.Source, err = h.hostSourceNoted(ctx, stack, notes); err != nil {
-			return in, none, nil, fmt.Errorf("%w: %v", ErrHostSource, err)
+		if in.Source, err = h.deploys.Source(ctx, stack, notes); err != nil {
+			return in, none, nil, fmt.Errorf("%w: %v", deploys.ErrSource, err)
 		}
 	}
 	// A plain up, so that the plan reports each image's own pull policy.
@@ -405,7 +406,7 @@ func (h *Handler) UpdatePull(ctx context.Context, name, actor string, logins []e
 		_ = h.hostDeploy.Discard(name, rec.RequestID)
 		return UpdateReview{}, err
 	}
-	return UpdateReview{Record: rec, Pulls: pulls, Unsettled: h.unsettled(name)}, nil
+	return UpdateReview{Record: rec, Pulls: pulls, Unsettled: h.deploys.Unsettled(name)}, nil
 }
 
 // AutomateUnattendedUpdate is Update for triggers and schedules: it pulls on
@@ -467,7 +468,7 @@ func (h *Handler) automateUpdate(ctx context.Context, name, actor string, adjust
 
 // ApplyUpdate is the second step: it applies the update UpdatePull planned.
 func (h *Handler) ApplyUpdate(ctx context.Context, name, actor, requestID string) (hostdeploy.AutomateResult, error) {
-	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUpdate, "", nil)
+	in, _, err := h.deploys.Input(ctx, name, actor, hostdeploy.ActionUpdate, "", nil)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -535,11 +536,11 @@ func (h *Handler) updateFailure(stack *store.Stack, err error) hostNoticeData {
 		return hostNoticeData{Tone: "warn", Title: "Nothing was pulled", Text: sentence(err.Error()) + "."}
 	case errors.Is(err, hostdeploy.ErrNoImages), errors.Is(err, hostdeploy.ErrImageName):
 		return hostNoticeData{Tone: "err", Title: "Not updated", Text: sentence(err.Error()) + ". Nothing was pulled."}
-	case errors.Is(err, ErrHostSource):
+	case errors.Is(err, deploys.ErrSource):
 		return hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: safeError(err)}
-	case errors.Is(err, ErrHostVariables):
+	case errors.Is(err, deploys.ErrVariables):
 		return hostNoticeData{Tone: "err", Title: "Variables unavailable", Text: "Nothing was sent."}
-	case errors.Is(err, ErrHostEngine):
+	case errors.Is(err, deploys.ErrEngine):
 		return hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: sentence(err.Error()) + ". Nothing was sent."}
 	}
 	if timeout := (*hostdeploy.TimeoutError)(nil); errors.As(err, &timeout) {
@@ -658,7 +659,7 @@ func (h *Handler) hostUpdatePull(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Enter both a username and a password or token for a registry, or neither.", http.StatusBadRequest)
 		return
 	}
-	if _, deploys := h.deployHost(stack); !deploys {
+	if _, deploys := h.deploys.Host(stack); !deploys {
 		http.Error(w, "This stack cannot deploy. Nothing was pulled.", http.StatusConflict)
 		return
 	}

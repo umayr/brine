@@ -42,7 +42,7 @@ func (d *webhookDispatcher) Busy(ctx context.Context, t webhooks.Trigger) bool {
 		return false
 	}
 	st, err := d.findStack(ctx, t.StackID)
-	return err == nil && d.s.deploys.Occupied(st.Name, st.CreatedAt)
+	return err == nil && d.s.deploys.Requests.Occupied(st.Name, st.CreatedAt)
 }
 
 // webhookRequestKey carries the incoming request's ID to the deploy it sends,
@@ -77,7 +77,7 @@ func (d *webhookDispatcher) Settled(r webhooks.IncomingRequest) bool {
 	if d.s.deploys == nil {
 		return false
 	}
-	rec, err := d.s.deploys.Store.Load(r.Deploy.Stack, r.Deploy.ID)
+	rec, err := d.s.deploys.Requests.Store.Load(r.Deploy.Stack, r.Deploy.ID)
 	return err == nil && !rec.Unresolved()
 }
 
@@ -88,7 +88,7 @@ func (d *webhookDispatcher) Settle(ctx context.Context, t webhooks.Trigger, r we
 	if d.s.deploys == nil {
 		return webhooks.TriggerResult{}, false
 	}
-	rec, err := d.s.deploys.Await(ctx, r.Deploy.Stack, r.Deploy.ID)
+	rec, err := d.s.deploys.Requests.Await(ctx, r.Deploy.Stack, r.Deploy.ID)
 	if err != nil {
 		return webhooks.TriggerResult{}, false
 	}

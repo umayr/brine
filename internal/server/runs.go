@@ -82,7 +82,7 @@ func (r runSteps) refusedBy(step runs.Step, err error) runs.Step {
 	case errors.Is(err, hostdeploy.ErrNotFound):
 		return refusedStep(step, "review_replaced", "")
 	}
-	reason := apiRefusalReason(r.s.web, err)
+	reason := apiRefusalReason(r.s.deploys, err)
 	return refusedStep(step, reason, apiRefusalWords(r.s.web, step.Stack, err))
 }
 
@@ -92,7 +92,7 @@ func (r runSteps) backup(ctx context.Context, st *store.Stack) (*webhooks.Trigge
 		return nil, "schedules_off"
 	}
 	// The job would be refused when it is sent; the plan says so already.
-	if held, _ := hostdeploy.HeldReason(r.s.hostDeploys().AgentSourceHeld(st.Name)); held != "" {
+	if held, _ := hostdeploy.HeldReason(r.s.deploys.Requests.AgentSourceHeld(st.Name)); held != "" {
 		return nil, held
 	}
 	t, err := r.s.webhooks.BackupTrigger(ctx, webhookStackID(st))
@@ -148,7 +148,7 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 		step.Job, step.Grant, step.Changes = t.Job, t.Version, []string{"run job " + t.Job}
 		return step
 	}
-	if !r.s.web.HostDeployReady() {
+	if !r.s.deploys.Ready() {
 		return refusedStep(step, "host_not_deployable", "")
 	}
 	if r.stopped(ctx, action, st, &step) {
@@ -224,7 +224,7 @@ func (r runSteps) apply(ctx context.Context, who runs.Person, action string, st 
 	rec := out.Record
 	if !rec.Final() {
 		// The connection was lost: ask until there is an answer or Brine stops.
-		if rec, err = r.s.deploys.Await(r.s.runLife, st.Name, rec.RequestID); err != nil {
+		if rec, err = r.s.deploys.Requests.Await(r.s.runLife, st.Name, rec.RequestID); err != nil {
 			step.State = runs.Running
 			return step
 		}
@@ -361,7 +361,7 @@ func (r runSteps) Outcome(ctx context.Context, step runs.Step) runs.Step {
 		if r.s.deploys == nil {
 			return step
 		}
-		rec, err := r.s.deploys.Store.Load(step.Stack, step.RequestID)
+		rec, err := r.s.deploys.Requests.Store.Load(step.Stack, step.RequestID)
 		switch {
 		case errors.Is(err, hostdeploy.ErrNotFound):
 			step.State, step.Reason = runs.Unknown, "execution_unconfirmed"

@@ -444,7 +444,7 @@ func TestAnAgentIsNoSecondPerson(t *testing.T) {
 		t.Fatal("authors:", by, err)
 	}
 	d.Execute(t.Context(), trigger, webhooks.IncomingRequest{ID: "one", TriggerID: trigger.ID, IdempotencyKey: "one"})
-	waiting, err := rig.s.hostDeploys().Waiting("app")
+	waiting, err := rig.s.deploys.Requests.Waiting("app")
 	if err != nil || waiting == nil || rig.host.appliesNow() != applied {
 		t.Fatal("the trigger's plan does not wait", waiting, err)
 	}

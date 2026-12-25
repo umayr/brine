@@ -6,13 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
 )
 
 func TestStackPageNamesTheSSHUser(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
-	r.handler.git = gitpkg.New()
 	repo, err := r.store.RepoDir("g")
 	if err != nil {
 		t.Fatal(err)

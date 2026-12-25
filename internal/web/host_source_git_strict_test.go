@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -52,7 +51,6 @@ func TestGitStackEditorFilesAreSentStrictly(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			r := newDeployRig(t)
-			r.handler.git = gitpkg.New()
 			repo, err := r.store.RepoDir("g")
 			if err != nil {
 				t.Fatal(err)
@@ -87,7 +85,7 @@ func TestGitStackEditorFilesAreSentStrictly(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			src, err := r.handler.hostSource(context.Background(), stack)
+			src, err := r.handler.deploys.Source(context.Background(), stack, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

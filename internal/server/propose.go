@@ -9,6 +9,7 @@ import (
 
 	"github.com/umayr/brine/internal/agents"
 	"github.com/umayr/brine/internal/drafts"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -18,6 +19,9 @@ func (s *Server) mountAgents(r chi.Router) {
 	service := &agents.Service{Stacks: s.store, Drafts: drafts.Open(s.cfg.DataDir)}
 	if s.agent != nil {
 		service.Dill = s.agent.Dill()
+	}
+	if s.deploys != nil {
+		service.Deploy, service.Host, service.Variables = func() *hostdeploy.Service { return s.deploys.Requests }, s.deploys.Host, s.deploys.Variables
 	}
 	s.agents = &agents.Server{Service: service, Settings: agents.SettingsStore{Dir: s.cfg.DataDir}, Address: publicOrigin(s.cfg.OIDC.PublicURL), Version: func() string { return s.Version }}
 	s.web.EnableAgents(s.agents)

@@ -396,7 +396,7 @@ func TestTypingASecretCountsForTheSecondPerson(t *testing.T) {
 			f.save(t, "first")
 			// The synthetic host answers a fixed digest of every upload, which the
 			// check of the files would never match; bindings are still compared.
-			f.s.deploys.Current = nil
+			f.s.deploys.Requests.Current = nil
 			if err := f.st.ChangesDeployed("example", time.Now()); err != nil {
 				t.Fatal(err)
 			}
@@ -407,7 +407,7 @@ func TestTypingASecretCountsForTheSecondPerson(t *testing.T) {
 				f.save(t, "second")
 			}
 			f.webhook(t, "deploy", "req_approval")
-			rec, err := f.s.deploys.Waiting("example")
+			rec, err := f.s.deploys.Requests.Waiting("example")
 			if err != nil || rec == nil {
 				t.Fatalf("no plan waits: %v", err)
 			}

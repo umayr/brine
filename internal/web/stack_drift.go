@@ -112,7 +112,7 @@ func (h *Handler) stackDrift(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	host, hosted := h.deployHost(stack)
+	host, hosted := h.deploys.Host(stack)
 	if !hosted {
 		http.NotFound(w, r)
 		return
@@ -169,13 +169,13 @@ func (h *Handler) drift(ctx context.Context, st *store.Stack, host string, fresh
 
 func (h *Handler) checkDrift(ctx context.Context, st *store.Stack, rec *hostdeploy.Record, stopped bool) driftView {
 	v := driftView{Stack: st.Name, Source: "same", At: time.Now()}
-	vars, varsErr := h.hostVariables(st.Name)
+	vars, varsErr := h.deploys.Variables(st.Name)
 
 	// The source: the files, entrypoint and variables a deploy would send now,
 	// against those of the last deploy.
 	var what []string
 	unknown := false
-	if src, err := h.hostSource(ctx, st); err != nil {
+	if src, err := h.deploys.Source(ctx, st, nil); err != nil {
 		unknown = true
 	} else if digest, err := hostdeploy.ArchiveDigest(src); err != nil || rec.ArchiveDigest == "" {
 		unknown = true
@@ -251,7 +251,7 @@ func (h *Handler) outsideBrine(stack string, last *hostdeploy.Record, changes []
 		return nil, explained
 	}
 	var later []*hostdeploy.Record
-	recs, err := h.ownRecords(stack)
+	recs, err := h.deploys.Records(stack)
 	if err == nil {
 		for _, rec := range recs {
 			if rec.Host == last.Host && rec.RequestID != last.RequestID && rec.CreatedAt.After(last.CreatedAt) {

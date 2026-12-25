@@ -18,7 +18,7 @@ func TestScheduledRunSeesOtherWorkOnItsStack(t *testing.T) {
 	host.gate = make(chan struct{})
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	out, err := s.web.AutomateHostDeploy(ctx, "example", "ui: test", "up", "", true, nil)
+	out, err := s.deploys.Run(ctx, "example", "ui: test", "up", "", nil)
 	if err != nil || !out.Sent {
 		t.Fatal(out, err)
 	}
@@ -26,7 +26,7 @@ func TestScheduledRunSeesOtherWorkOnItsStack(t *testing.T) {
 		t.Fatal("a running deploy does not hold the backup")
 	}
 	close(host.gate)
-	if _, err := s.hostDeploys().Await(t.Context(), "example", out.Record.RequestID); err != nil {
+	if _, err := s.deploys.Requests.Await(t.Context(), "example", out.Record.RequestID); err != nil {
 		t.Fatal(err)
 	}
 	if d.Busy(t.Context(), tr) {

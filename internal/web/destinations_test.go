@@ -45,6 +45,7 @@ func TestBackupDestinations(t *testing.T) {
 	runner := dill.New()
 	runner.Variables = variables
 	r.handler.agent = agent.NewLocalAgent(r.local, runner)
+	r.remake(t)
 	manager := secretfiles.NewManager(secretfiles.NewStore(t.TempDir(), r.store))
 	manager.Providers = folderProviders{}
 	r.handler.EnableSecrets(manager)

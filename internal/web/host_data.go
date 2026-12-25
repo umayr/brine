@@ -240,7 +240,7 @@ func (h *Handler) restoreOffers(ctx context.Context, rec *hostdeploy.Record) ([]
 	if err != nil || !restores {
 		return nil, err
 	}
-	records, err := h.ownRecords(rec.Stack)
+	records, err := h.deploys.Records(rec.Stack)
 	if err != nil {
 		return nil, err
 	}
@@ -299,7 +299,7 @@ func (h *Handler) redeploys(ctx context.Context, stack *store.Stack, rec *hostde
 			v.Changed[i] = strings.TrimPrefix(name, configvars.Prefix)
 		}
 	}
-	src, err := h.hostSource(ctx, stack)
+	src, err := h.deploys.Source(ctx, stack, nil)
 	if err != nil {
 		return v
 	}
@@ -405,11 +405,11 @@ func wayOn(restores map[string]string, accepts, skips []string) string {
 // what its host last said. It asks no host. restores and accepts are what a
 // review already chose, which each way on keeps.
 func (h *Handler) unknownData(stack *store.Stack, restores map[string]string, accepts, skips []string) []unknownView {
-	host, deploys := h.deployHost(stack)
+	host, deploys := h.deploys.Host(stack)
 	if !deploys {
 		return nil
 	}
-	records, err := h.ownRecords(stack.Name)
+	records, err := h.deploys.Records(stack.Name)
 	if err != nil {
 		return nil
 	}
@@ -514,7 +514,7 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	host, deploys := h.deployHost(stack)
+	host, deploys := h.deploys.Host(stack)
 	if !deploys {
 		return
 	}
@@ -539,7 +539,7 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Unreadable records vouch for none, and a restore of this stack needs them.
-	records, ownErr := h.ownRecords(stack.Name)
+	records, ownErr := h.deploys.Records(stack.Name)
 	all, allErr := h.hostDeploy.Store.List(stack.Name)
 	readable := ownErr == nil && allErr == nil
 	var images hostdeploy.ImagePresence
@@ -731,7 +731,7 @@ var ErrMayBeWriting = errors.New("the restore command may still be writing; chec
 // unknown, for the API's call, which carries the stack's name. Nothing else
 // calls it.
 func (h *Handler) AutomateHostAccept(ctx context.Context, name, actor string, services []string, confirm string, mayBeWriting, fresh bool) (hostdeploy.AutomateResult, error) {
-	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, confirm, nil)
+	in, _, err := h.deploys.Input(ctx, name, actor, hostdeploy.ActionUp, confirm, nil)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}

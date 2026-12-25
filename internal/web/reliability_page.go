@@ -179,7 +179,7 @@ func (h *Handler) holdable(ctx context.Context, st *store.Stack, containers []en
 
 // checksStorage is whether the agent on the stack's host does, if it has said.
 func (h *Handler) checksStorage(ctx context.Context, st *store.Stack) (does, said bool) {
-	host, ok := h.deployHost(st)
+	host, ok := h.deploys.Host(st)
 	if !ok {
 		return false, false
 	}

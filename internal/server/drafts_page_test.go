@@ -126,14 +126,14 @@ func TestNoDraftIsAcceptedForAMovingStack(t *testing.T) {
 	changed := proposeRecipe(`"example.test/web:2"`)
 	id := rig.saveDraft(token, draftOf("app", map[string]string{"compose.pkl": changed}))
 	rig.page("POST", "/drafts/"+id+"/review", url.Values{"digest": {rig.digest(id)}})
-	rig.s.hostDeploys().Moving = func(string) error { return hostdeploy.ErrStackMoving }
+	rig.s.deploys.Requests.Moving = func(string) error { return hostdeploy.ErrStackMoving }
 	if w := rig.page("POST", "/drafts/"+id+"/accept", rig.accepting(id)); w.Code == 303 || !strings.Contains(w.Body.String(), "being moved") {
 		t.Fatal(w.Code, w.Body)
 	}
 	if rig.source("app", "compose.pkl") == changed {
 		t.Fatal("the draft was applied to the source")
 	}
-	rig.s.hostDeploys().Moving = nil
+	rig.s.deploys.Requests.Moving = nil
 	if w := rig.page("POST", "/drafts/"+id+"/accept", rig.accepting(id)); w.Code != 303 {
 		t.Fatal("the draft was lost:", w.Code, w.Body)
 	}

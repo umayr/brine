@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -389,7 +390,7 @@ func TestUpdateWithoutThePagePullsThenApplies(t *testing.T) {
 // A stop for Brine's own reasons is not reported as a failed call to the host.
 func TestUpdateFailureNamesWhatBrineRefused(t *testing.T) {
 	h := &Handler{}
-	for _, err := range []error{ErrHostVariables, ErrHostEngine} {
+	for _, err := range []error{deploys.ErrVariables, deploys.ErrEngine} {
 		if n := h.updateFailure(&store.Stack{Name: "web"}, err); strings.Contains(n.Text, "call to the host") || !strings.Contains(n.Text, "Nothing was sent.") {
 			t.Errorf("%v: %q", err, n.Text)
 		}

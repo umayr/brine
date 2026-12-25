@@ -177,7 +177,7 @@ func (h *Handler) tryRegistryLogin(ctx context.Context, registry, host string) (
 	if !support.SavedLogins {
 		return "warning", "Could not ask: the agent on " + name + " takes no saved logins. It is older, or may not deploy."
 	}
-	client, err := h.deployClient(host)
+	client, err := h.deploys.Client(host)
 	if err != nil {
 		return "warning", unasked
 	}

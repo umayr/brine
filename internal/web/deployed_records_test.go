@@ -117,7 +117,7 @@ func TestDeployStateReadsTheDeployRecords(t *testing.T) {
 		}
 	}
 	h := &Handler{}
-	h.EnableHostDeploys(hostdeploy.New(nil, records, nil))
+	enableDeploys(t, h, hostdeploy.New(nil, records, nil), false)
 	if d, err := h.deployState(stack, "local"); err != nil || d.State != deployedAt || d.Last.RequestID != mine.RequestID {
 		t.Fatalf("got %+v %v", d, err)
 	}

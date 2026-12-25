@@ -123,8 +123,7 @@ func TestStackContainersInventoryAgentStates(t *testing.T) {
 	host := &deployHost{}
 	dir := &localDir{host: host}
 	h := &Handler{store: st, agent: agent.NewLocalAgent(nil, nil)}
-	h.EnableHostDeploys(hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil))
-	h.EnableLocalDeploys()
+	enableDeploys(t, h, hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil), true)
 	route := chi.NewRouter()
 	Mount(route, h, httpx.Timeouts{Default: 3 * time.Second})
 	if body := requestStackInventory(t, route); !strings.Contains(body, "No containers in this stack.") || strings.Contains(body, "unavailable") {

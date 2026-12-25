@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/registrylogin"
@@ -48,7 +49,7 @@ func anyAction(hostdeploy.Action) bool { return true }
 // localViaAgent is whether stacks on this machine deploy through Brine's own
 // agent, which is the host-stack path with hostdeploy.LocalHost as the host.
 func (d *webhookDispatcher) localViaAgent() bool {
-	return d.s.deployDir != nil && d.s.deployDir.local != nil && d.s.web != nil && d.s.web.HostDeployReady()
+	return d.s.deploys.LocalRuns() && d.s.deploys.Ready()
 }
 
 // agentActions are what a trigger for this machine runs through its own agent
@@ -67,7 +68,7 @@ func (d *webhookDispatcher) localAgentTrigger(t webhooks.Trigger) bool {
 // host the stack deploys to. For a trigger of this machine's own target, that
 // is a stack that has no host.
 func (d *webhookDispatcher) hostStack(ctx context.Context, t webhooks.Trigger) (*store.Stack, error) {
-	if d.s.web == nil || !d.s.web.HostDeployReady() {
+	if !d.s.deploys.Ready() {
 		return nil, webhooks.ErrUnsupported
 	}
 	st, err := d.findStack(ctx, t.StackID)
@@ -106,7 +107,7 @@ func (d *webhookDispatcher) validateHost(ctx context.Context, t webhooks.Trigger
 // machine, so a trigger it refuses is not saved. A stop uses no project, so it
 // does not apply to it, as on the stack page.
 func (d *webhookDispatcher) localAdmits(st *store.Stack, action string) error {
-	if action != "stop" && d.s.web.HostEngineBlocked(st) {
+	if action != "stop" && d.s.deploys.EngineBlocked(st) {
 		return webhooks.ErrUnsupported
 	}
 	return nil
@@ -139,7 +140,7 @@ type hostAnswer struct {
 // marked partial.
 func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Stack) (map[string]web.WebhookOption, bool) {
 	out := map[string]web.WebhookOption{}
-	if d.s.web == nil || !d.s.web.HostDeployReady() {
+	if !d.s.deploys.Ready() {
 		return out, false
 	}
 	eligible := []*store.Stack{}
@@ -156,7 +157,7 @@ func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Sta
 	for host := range ask {
 		wg.Go(func() {
 			askCtx, cancel := context.WithTimeout(ctx, hostAskTimeout)
-			listed, err := d.s.web.HostActions(askCtx, host)
+			listed, err := d.s.deploys.Actions(askCtx, host)
 			cancel()
 			mu.Lock()
 			answers[host] = hostAnswer{listed, err}
@@ -275,9 +276,9 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		switch t.Action {
 		case webhooks.ActionBackup:
 			// A backup is a job run: it has no update to roll back.
-			return d.s.web.AutomateHostBackup(runCtx, st.Name, t.Job, request.BackupID, before)
+			return d.s.deploys.Backup(runCtx, st.Name, t.Job, request.BackupID, before)
 		case "deploy":
-			return d.s.web.AutomateUnattendedDeploy(runCtx, st.Name, actor, before)
+			return d.s.deploys.Unattended(runCtx, st.Name, actor, before)
 		case webhooks.ActionUpdate:
 			return d.s.web.AutomateUnattendedUpdate(runCtx, st.Name, actor, before)
 		case webhooks.ActionAutoUpdate:
@@ -285,8 +286,10 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 				return hostdeploy.AutomateResult{}, hostdeploy.ErrNothingToUpdate
 			}
 			return d.s.web.AutomateRuleUpdate(runCtx, st.Name, actor, t, *request.Change, before)
+		case "plan":
+			return d.s.deploys.Plan(runCtx, st.Name, actor, action)
 		}
-		return d.s.web.AutomateHostDeploy(runCtx, st.Name, actor, action, "", t.Action != "plan", before)
+		return d.s.deploys.Run(runCtx, st.Name, actor, action, "", before)
 	})
 	if errors.Is(err, hostdeploy.ErrNothingToUpdate) {
 		result.Status, result.Outcome, result.Reason = "completed", "success", ""
@@ -413,9 +416,9 @@ var errHostHistory = errors.New("operation history unavailable")
 
 // hostRefusal names why nothing was sent. Every reason is a fixed word: Dill's
 // own text and the host's details never go into the journal.
-func (d *webhookDispatcher) hostRefusal(err error) string { return hostRefusalReason(d.s.web, err) }
+func (d *webhookDispatcher) hostRefusal(err error) string { return hostRefusalReason(d.s.deploys, err) }
 
-func hostRefusalReason(w *web.Handler, err error) string {
+func hostRefusalReason(s *deploys.Service, err error) string {
 	var blocked *hostdeploy.BlockedError
 	var refused *hostdeploy.Refused
 	var secret *secretfiles.Error
@@ -429,7 +432,7 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		// A request this process is still driving is busy, as a local stack is when
 		// its lock is held. One left by an earlier process, like an unknown
 		// outcome, needs someone to read its status.
-		if w != nil && w.HostRunActive(blocked.Record.Stack, blocked.Record.RequestID) {
+		if s.Following(blocked.Record.Stack, blocked.Record.RequestID) {
 			return "stack_busy"
 		}
 		return "unresolved_request"
@@ -445,7 +448,7 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "review_replaced"
 	case errors.Is(err, hostdeploy.ErrHostBusy):
 		return "host_busy"
-	case errors.Is(err, web.ErrHostSource), errors.As(err, new(*hostdeploy.SourceError)):
+	case errors.Is(err, deploys.ErrSource), errors.As(err, new(*hostdeploy.SourceError)):
 		return "source_unavailable"
 	case errors.As(err, &fallback):
 		if fallback.Fallback != hostdeploy.FallbackSource {
@@ -466,9 +469,9 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "secrets_unavailable"
 	case errors.Is(err, registrylogin.ErrUnreadable):
 		return "registry_logins_unreadable"
-	case errors.Is(err, web.ErrHostVariables):
+	case errors.Is(err, deploys.ErrVariables):
 		return "variables_unavailable"
-	case errors.Is(err, web.ErrHostEngine):
+	case errors.Is(err, deploys.ErrEngine):
 		return "engine_mismatch"
 	case errors.Is(err, hosts.ErrNotConnected):
 		return "host_unavailable"

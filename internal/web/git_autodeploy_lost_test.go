@@ -19,9 +19,8 @@ func lostRig(t *testing.T) (r *deployRig, push func(string), restart func()) {
 	r.handler.hosts = nil
 	dir := t.TempDir()
 	restart = func() {
-		r.svc = localService(&localDir{host: r.host}, hostdeploy.NewStore(dir), nil)
-		r.handler.EnableHostDeploys(r.svc)
-		r.handler.EnableLocalDeploys()
+		r.svc = hostdeploy.New(&localDir{host: r.host}, hostdeploy.NewStore(dir), nil)
+		enableDeploys(t, r.handler, r.svc, true)
 		r.handler.NoteGitAutoDeploy("g", GitAutoDeployStatus{})
 	}
 	restart()

@@ -50,6 +50,7 @@ func TestStackPageHoldsNothingUp(t *testing.T) {
 	}
 	runner := dill.New()
 	r.handler.agent = agent.NewLocalAgent(r.local, runner)
+	r.remake(t)
 	running, err := runner.RunStackContext(t.Context(), "web")
 	if err != nil {
 		t.Fatal(err)

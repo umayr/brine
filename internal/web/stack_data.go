@@ -53,7 +53,7 @@ func (h *Handler) dataFilesOpen(r *http.Request, stack *store.Stack) bool {
 		return false
 	}
 	settings, err := h.fileSettings()
-	id, deploys := h.deployHost(stack)
+	id, deploys := h.deploys.Host(stack)
 	return err == nil && deploys && settings.Allows(id)
 }
 
@@ -113,7 +113,7 @@ func (h *Handler) dataRequest(w http.ResponseWriter, r *http.Request) (*dataAt, 
 		http.NotFound(w, r)
 		return nil, false
 	}
-	id, deploys := h.deployHost(stack)
+	id, deploys := h.deploys.Host(stack)
 	if !deploys || !settings.Allows(id) {
 		http.NotFound(w, r)
 		return nil, false

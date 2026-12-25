@@ -96,7 +96,7 @@ func (h *Handler) connectRepository(r *http.Request, spec repos.Spec) (repos.Rep
 // repositoryHosts are the targets a new stack can be given, Brine's own first.
 func (h *Handler) repositoryHosts() []targetChoice {
 	choices := []targetChoice{{Name: h.hostName(hostdeploy.LocalHost)}}
-	if h.hostDeployOn() {
+	if h.deploys.PairedOn() {
 		for _, host := range h.hosts.dir.List() {
 			name := host.Name
 			if name == "" {

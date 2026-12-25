@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -63,7 +64,7 @@ func hasData(plan *agentapi.DeployPlan) bool {
 // candidate.
 func (h *Handler) offerGoBack(ctx context.Context, stack, host string, rows []*hostRecordView) {
 	// Not a deploy of a deleted stack of this name.
-	records, err := h.ownRecords(stack)
+	records, err := h.deploys.Records(stack)
 	if err != nil {
 		return
 	}
@@ -109,7 +110,7 @@ type earlierVersion struct {
 }
 
 func (h *Handler) earlierVersionOf(ctx context.Context, stack *store.Stack, host string) *earlierVersion {
-	records, err := h.ownRecords(stack.Name)
+	records, err := h.deploys.Records(stack.Name)
 	if err != nil {
 		return nil
 	}
@@ -130,7 +131,7 @@ func (h *Handler) earlierVersionOf(ctx context.Context, stack *store.Stack, host
 	if stack.Git != nil {
 		v.Source = "Git"
 	}
-	src, err := h.hostSource(ctx, stack)
+	src, err := h.deploys.Source(ctx, stack, nil)
 	if err != nil {
 		return v
 	}
@@ -164,13 +165,13 @@ func (h *Handler) AutomateHostGoBack(ctx context.Context, name, actor, earlier s
 	if err != nil {
 		return out, err
 	}
-	host, deploys := h.deployHost(stack)
-	if !deploys {
+	host, ok := h.deploys.Host(stack)
+	if !ok {
 		return out, hostdeploy.ErrNotDeployable
 	}
-	vars, err := h.hostVariables(name)
+	vars, err := h.deploys.Variables(name)
 	if err != nil {
-		return out, ErrHostVariables
+		return out, deploys.ErrVariables
 	}
 	in := hostdeploy.PlanInput{Stack: name, Host: host, Actor: actor, Variables: vars, DeployOptions: hostdeploy.DeployOptions{GoBack: earlier, Rollback: hostdeploy.IfSupported}}
 	if pause && h.GitAutoDeploys(stack) {

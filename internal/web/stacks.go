@@ -112,7 +112,7 @@ func (h *Handler) stackNew(w http.ResponseWriter, r *http.Request) {
 		Snippets:           byCategory,
 		SnippetCompletions: h.snippetCompletions(),
 		Recipes:            recipes.All(),
-		LocalDeploys:       h.localDeployOn(),
+		LocalDeploys:       h.deploys.LocalOn(),
 		Defaults:           h.gitDefaults(),
 	})
 }

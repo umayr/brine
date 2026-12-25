@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
@@ -134,7 +135,7 @@ func (h *Handler) GitAutoDeploys(stack *store.Stack) bool {
 	if stack == nil || stack.Git == nil || !stack.Git.AutoDeploy {
 		return false
 	}
-	_, deploys := h.deployHost(stack)
+	_, deploys := h.deploys.Host(stack)
 	return deploys
 }
 
@@ -158,17 +159,17 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 	if err := h.hostDeploy.NotMoving(ctx, name); err != nil {
 		return out, fmt.Errorf("%w: %w", ErrGitAutoDeployOff, err)
 	}
-	host, _ := h.deployHost(stack)
+	host, _ := h.deploys.Host(stack)
 	repo, err := h.store.RepoDir(name)
 	if err != nil {
-		return out, fmt.Errorf("%w: %v", ErrHostSource, err)
+		return out, fmt.Errorf("%w: %v", deploys.ErrSource, err)
 	}
 	// Bounded as the pages' pull is: 30s to take the lock, the deploy timeout to
 	// pull. The lock is held until the deploy's plan has read the source, so the
 	// commit the record names is the one sent: a person's pull or push waits.
 	lockCtx, cancelLock := context.WithTimeout(ctx, 30*time.Second)
 	defer cancelLock()
-	lock, err := h.LockStack(lockCtx, name)
+	lock, err := h.deploys.Lock(lockCtx, name)
 	if err != nil {
 		return out, fmt.Errorf("%w: %v", ErrGitStackBusy, err)
 	}
@@ -227,7 +228,7 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 		defer cancel()
 	}
 	// before runs once the plan is made and before anything is applied.
-	out.Deploy, err = h.AutomateUnattendedDeploy(deployCtx, name, GitAutoDeployActor+out.Commit, func() error {
+	out.Deploy, err = h.deploys.Unattended(deployCtx, name, GitAutoDeployActor+out.Commit, func() error {
 		unlock()
 		// A go back may have paused auto-deploy while this was being planned.
 		if now, err := h.store.Get(name); err != nil || !h.GitAutoDeploys(now) {
@@ -248,7 +249,7 @@ const gitCommitTries = 3
 // auto-deploy sent itself that the host declined, so changed nothing, for a
 // passing reason every time, fewer than gitCommitTries times.
 func (h *Handler) gitCommitSent(stack *store.Stack, host, commit string) (*hostdeploy.Record, error) {
-	records, err := h.ownRecords(stack.Name)
+	records, err := h.deploys.Records(stack.Name)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", hostdeploy.ErrUnreadable, err)
 	}
@@ -307,13 +308,4 @@ func pullTimedOut(res *agentapi.DeployResult) bool {
 		}
 	}
 	return false
-}
-
-// LockStack takes the stack's local lock, as the pages' pull does, where this
-// process has one.
-func (h *Handler) LockStack(ctx context.Context, name string) (func(), error) {
-	if h.agent == nil || h.agent.Dill() == nil {
-		return func() {}, ctx.Err()
-	}
-	return h.agent.Dill().LockStackContext(ctx, name)
 }

@@ -91,7 +91,7 @@ func (h *Handler) stackReading(ctx context.Context, stack *store.Stack) (on host
 	switch {
 	case stack.Host != "":
 		// This machine's engine says nothing of a host stack.
-		if !h.hostDeployOn() {
+		if !h.deploys.PairedOn() {
 			return hostReading{words: "not read"}, "Host deploys are off, so this stack's host cannot be read."
 		}
 		on = h.readHost(ctx, stack.Host, 0)
@@ -99,7 +99,7 @@ func (h *Handler) stackReading(ctx context.Context, stack *store.Stack) (on host
 			return on, "The host's containers could not be read. Nothing is known about them from here."
 		}
 		return on, ""
-	case h.localDeploys && h.hostDeploy != nil:
+	case h.deploys.LocalRuns():
 		// Brine's own agent lists them, as a host does, even when it cannot deploy.
 		all, err := h.hostContainers(ctx, hostdeploy.LocalHost)
 		if err != nil {
@@ -300,7 +300,7 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 		}
 		hostPage := "/hosts/" + url.PathEscape(stack.Host)
 		switch {
-		case !h.hostDeployOn():
+		case !h.deploys.PairedOn():
 			out = append(out, stackAlert{Level: levelUnknown, Subject: "Host deploys", Text: "are off, so this stack's host cannot be read"})
 		case h.hosts == nil:
 		case !paired:
@@ -445,7 +445,7 @@ func (h *Handler) newsOfRecords(r *http.Request, stack *store.Stack) []stackAler
 
 // stackAttempt is the newest request of the stack that did not end cleanly.
 func (h *Handler) stackAttempt(stack *store.Stack) *lastAttempt {
-	host, hosted := h.deployHost(stack)
+	host, hosted := h.deploys.Host(stack)
 	if !hosted || h.hostDeploy == nil {
 		return nil
 	}
@@ -455,7 +455,7 @@ func (h *Handler) stackAttempt(stack *store.Stack) *lastAttempt {
 // sent is whether a request of the stack has ever been sent. Records that
 // cannot be read are not known to hold none.
 func (h *Handler) sent(stack *store.Stack) bool {
-	host, hosted := h.deployHost(stack)
+	host, hosted := h.deploys.Host(stack)
 	if !hosted || h.hostDeploy == nil {
 		return false
 	}

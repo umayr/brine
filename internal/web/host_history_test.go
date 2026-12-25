@@ -164,8 +164,7 @@ func TestThisMachineIsAHost(t *testing.T) {
 	if w := rig.do("GET", "/web/hosts/stream?host=local&interval=5", hostsBearer(), nil); w.Code != http.StatusNotFound {
 		t.Fatalf("stream without Brine's own agent: %d", w.Code)
 	}
-	rig.handler.EnableHostDeploys(localService(asLocal{rig.lab.Manager(), pairedID(t, rig.lab.Manager(), "own")}, hostdeploy.NewStore(t.TempDir()), nil))
-	rig.handler.EnableLocalDeploys()
+	enableDeploys(t, rig.handler, hostdeploy.New(asLocal{rig.lab.Manager(), pairedID(t, rig.lab.Manager(), "own")}, hostdeploy.NewStore(t.TempDir()), nil), true)
 	history := &fakeHistory{status: metricshistory.Status{Recording: true}}
 	rig.handler.SetMetricsHistory(history)
 
@@ -243,8 +242,7 @@ func (d failingLocal) Client(string) (agentapi.HostServiceClient, error) {
 func TestThisMachineCachesAFailedDescribe(t *testing.T) {
 	rig := newHostsRig(t, false)
 	calls := &atomic.Int32{}
-	rig.handler.EnableHostDeploys(localService(failingLocal{calls}, hostdeploy.NewStore(t.TempDir()), nil))
-	rig.handler.EnableLocalDeploys()
+	enableDeploys(t, rig.handler, hostdeploy.New(failingLocal{calls}, hostdeploy.NewStore(t.TempDir()), nil), true)
 	for range 3 {
 		host, ok := rig.handler.localHost(context.Background())
 		if !ok || host.Connected {
@@ -270,8 +268,7 @@ func (d localClient) Client(string) (agentapi.HostServiceClient, error) { return
 // connected to those that come after.
 func TestThisMachineIsDescribedForAReaderThatLeft(t *testing.T) {
 	rig := newHostsRig(t, false)
-	rig.handler.EnableHostDeploys(localService(localClient{describesUntilCancelled{}}, hostdeploy.NewStore(t.TempDir()), nil))
-	rig.handler.EnableLocalDeploys()
+	enableDeploys(t, rig.handler, hostdeploy.New(localClient{describesUntilCancelled{}}, hostdeploy.NewStore(t.TempDir()), nil), true)
 	left, leave := context.WithCancel(t.Context())
 	leave()
 	rig.handler.localHost(left)

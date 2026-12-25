@@ -95,7 +95,7 @@ func (h *Handler) lackedSecrets(ctx context.Context, name string) url.Values {
 	if err != nil || len(declared) == 0 {
 		return nil
 	}
-	host, _ := h.deployHost(stack)
+	host, _ := h.deploys.Host(stack)
 	h.hostSecretStatus(ctx, host, name, declared)
 	values := url.Values{}
 	for _, s := range declared {

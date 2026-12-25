@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -113,7 +112,7 @@ func TestWorkspaceBinaryFileEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, err := r.handler.hostSource(context.Background(), stack)
+	src, err := r.handler.deploys.Source(context.Background(), stack, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +165,6 @@ func TestGitStackServesOnlyTheFilesItDeploys(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.handler.recipes = recipes
-	r.handler.git = gitpkg.New()
 	repo, _ := r.store.RepoDir("g")
 	if err := os.MkdirAll(repo, 0o700); err != nil {
 		t.Fatal(err)

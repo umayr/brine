@@ -107,7 +107,7 @@ func (h *Handler) secretsPanel(r *http.Request, stack *store.Stack, read func())
 	if stack.Host != "" {
 		d.Where = h.hostName(stack.Host)
 	}
-	host, deploys := h.deployHost(stack)
+	host, deploys := h.deploys.Host(stack)
 	if err == nil && deploys {
 		h.hostSecretStatus(r.Context(), host, name, declared)
 	}
@@ -195,15 +195,15 @@ func (h *Handler) RewriteSecrets(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	host, deploys := h.deployHost(stack)
+	host, deploys := h.deploys.Host(stack)
 	if !deploys || host != hostdeploy.LocalHost {
 		return hostdeploy.ErrNotDeployable
 	}
-	vars, err := h.hostVariables(name)
+	vars, err := h.deploys.Variables(name)
 	if err != nil {
 		return err
 	}
-	src, err := h.hostSource(ctx, stack)
+	src, err := h.deploys.Source(ctx, stack, nil)
 	if err != nil {
 		return err
 	}
@@ -214,15 +214,15 @@ func (h *Handler) RewriteSecrets(ctx context.Context, name string) error {
 // machine, which secret files the current source needs. A status is reported
 // only when Dill reports one there; otherwise it stays empty (unknown).
 func (h *Handler) declaredSecrets(ctx context.Context, stack *store.Stack) ([]secretfiles.Status, error) {
-	host, deploys := h.deployHost(stack)
+	host, deploys := h.deploys.Host(stack)
 	if !deploys {
 		return nil, secretfiles.ErrUnavailable
 	}
-	vars, err := h.hostVariables(stack.Name)
+	vars, err := h.deploys.Variables(stack.Name)
 	if err != nil {
 		return nil, err
 	}
-	src, err := h.hostSource(ctx, stack)
+	src, err := h.deploys.Source(ctx, stack, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -74,7 +74,7 @@ func (s *Server) keptSamples(target webhooks.Resource, stacks map[string]*store.
 		slices.Sort(sample.down)
 		slices.Sort(sample.up)
 		sample.held = func() bool {
-			return s.deploys.Occupied(st.Name, st.CreatedAt) || s.deploys.NotMoving(context.Background(), st.Name) != nil
+			return s.deploys.Requests.Occupied(st.Name, st.CreatedAt) || s.deploys.Requests.NotMoving(context.Background(), st.Name) != nil
 		}
 		out = append(out, sample)
 	}

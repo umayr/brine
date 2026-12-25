@@ -207,8 +207,9 @@ func TestChangeVersionOfARepositorysStackIsPending(t *testing.T) {
 		}
 	}
 	data := filepath.Dir(filepath.Dir(filepath.Dir(repo)))
-	service := repos.New(data, r.store, gitpkg.New(), r.handler.LockStack)
+	service := repos.New(data, r.store, gitpkg.New(), r.handler.deploys.Lock)
 	r.handler.EnableRepositories(service)
+	r.remake(t)
 	at := filepath.Join(data, "repositories", "homelab")
 	if err := errors.Join(os.MkdirAll(at, 0o700), os.WriteFile(filepath.Join(at, "repository.json"), []byte(`{"id":"homelab","url":"example","branch":"main","allow_changes":true}`), 0o600)); err != nil {
 		t.Fatal(err)

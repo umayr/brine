@@ -30,7 +30,7 @@ func (h *Handler) PlanRunStep(ctx context.Context, name, actor string, action ho
 		}
 		out.Pulls = pulls
 	} else {
-		in, err := h.automateInput(ctx, name, actor, action, "", nil)
+		in, _, err := h.deploys.Input(ctx, name, actor, action, "", nil)
 		if err != nil {
 			return out, err
 		}
@@ -49,7 +49,7 @@ func (h *Handler) PlanRunStep(ctx context.Context, name, actor string, action ho
 		_ = h.hostDeploy.Discard(name, rec.RequestID)
 		return out, err
 	}
-	out.Record, out.Unsettled = rec, h.unsettled(name)
+	out.Record, out.Unsettled = rec, h.deploys.Unsettled(name)
 	return out, nil
 }
 
@@ -78,7 +78,7 @@ func (h *Handler) SendPlanned(ctx context.Context, name, actor, requestID string
 }
 
 func (h *Handler) applyPlanned(ctx context.Context, rec *hostdeploy.Record, actor string, action hostdeploy.Action, sentOnly bool) (hostdeploy.AutomateResult, error) {
-	in, err := h.automateInput(ctx, rec.Stack, actor, action, "", nil)
+	in, _, err := h.deploys.Input(ctx, rec.Stack, actor, action, "", nil)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}

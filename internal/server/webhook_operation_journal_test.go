@@ -73,7 +73,7 @@ func assertOneOperation(t *testing.T, s *Server, action, source, target, outcome
 // journals its start and its outcome as a triggered one does.
 func TestAPIDeployOnPairedHostIsJournaled(t *testing.T) {
 	s, _, _, _ := hostAutomationRig(t)
-	out, err := s.web.AutomateHostDeploy(context.Background(), "example", "api: test", "up", "", true, nil)
+	out, err := s.deploys.Run(context.Background(), "example", "api: test", "up", "", nil)
 	if err != nil || !out.Sent {
 		t.Fatalf("deploy: sent=%v err=%v", out.Sent, err)
 	}
@@ -84,7 +84,7 @@ func TestAPIDeployOnPairedHostIsJournaled(t *testing.T) {
 func TestAPIDeployOnThisMachineIsJournaled(t *testing.T) {
 	s, _, _, _, enable := localAgentRig(t)
 	enable()
-	out, err := s.web.AutomateHostDeploy(context.Background(), "example", "api: test", "up", "", true, nil)
+	out, err := s.deploys.Run(context.Background(), "example", "api: test", "up", "", nil)
 	if err != nil || !out.Sent {
 		t.Fatalf("deploy: sent=%v err=%v", out.Sent, err)
 	}
@@ -132,7 +132,7 @@ func TestJournalFailureDoesNotChangeTheDeploy(t *testing.T) {
 	if e := s.webhooks.Close(); e != nil {
 		t.Fatal(e)
 	}
-	out, err := s.web.AutomateHostDeploy(context.Background(), "example", "api: test", "up", "", true, nil)
+	out, err := s.deploys.Run(context.Background(), "example", "api: test", "up", "", nil)
 	if err != nil || !out.Sent || out.Record == nil || out.Record.Outcome != hostdeploy.OutcomeSucceeded || host.appliesNow() != 1 {
 		t.Fatalf("deploy: %+v sent=%v err=%v applies=%d", out.Record, out.Sent, err, host.appliesNow())
 	}
@@ -143,7 +143,7 @@ func TestJournalFailureDoesNotChangeTheDeploy(t *testing.T) {
 func TestUnansweredDeployIsJournaledUnknown(t *testing.T) {
 	s, _, host, _ := hostAutomationRig(t)
 	host.outcome = ""
-	out, err := s.web.AutomateHostDeploy(context.Background(), "example", "api: test", "up", "", true, nil)
+	out, err := s.deploys.Run(context.Background(), "example", "api: test", "up", "", nil)
 	if err != nil || !out.Sent || host.appliesNow() != 1 {
 		t.Fatalf("deploy: sent=%v err=%v applies=%d", out.Sent, err, host.appliesNow())
 	}
@@ -197,9 +197,9 @@ func TestUpdateAndJobAreJournaledOnce(t *testing.T) {
 			var out hostdeploy.AutomateResult
 			var err error
 			if action == hostdeploy.ActionJob {
-				out, err = s.web.AutomateHostJob(context.Background(), "example", "api: test", "seed", false)
+				out, err = s.deploys.Job(context.Background(), "example", "api: test", "seed", false)
 			} else {
-				out, err = s.web.AutomateHostDeploy(context.Background(), "example", "api: test", action, "", true, nil)
+				out, err = s.deploys.Run(context.Background(), "example", "api: test", action, "", nil)
 			}
 			if err != nil || !out.Sent || host.appliesNow() != 1 {
 				t.Fatalf("%s: sent=%v err=%v applies=%d", action, out.Sent, err, host.appliesNow())

@@ -59,7 +59,7 @@ func newServiceRig(t *testing.T, access agentapi.Access, actions []string) *serv
 	dh := &deployHost{actions: actions}
 	dir := &deployDir{host: dh, listed: []hosts.Host{{ID: id, Name: "alpha", Connected: true}}}
 	rig.handler.store = st
-	rig.handler.EnableHostDeploys(hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil))
+	enableDeploys(t, rig.handler, hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil), false)
 	return &serviceRig{groupsRig: rig, id: id, eng: eng, deploy: dh, store: st,
 		web: hosttest.ContainerID("app-web"), old: hosttest.ContainerID("app-old")}
 }

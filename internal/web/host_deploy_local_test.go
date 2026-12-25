@@ -13,7 +13,6 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
-	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -34,19 +33,13 @@ func (d *localDir) Client(id string) (agentapi.HostServiceClient, error) {
 
 // newLocalDeployRig is a Brine whose local stacks deploy through its own agent,
 // with hosts not enabled at all.
-// localService is the deploy service of a local rig.
-func localService(dir hostdeploy.Directory, st *hostdeploy.Store, secrets *secretfiles.Manager) *hostdeploy.Service {
-	return hostdeploy.New(dir, st, secrets)
-}
-
 func newLocalDeployRig(t *testing.T) (*deployRig, *localDir) {
 	t.Helper()
 	r := newDeployRig(t)
 	r.handler.hosts = nil // no paired hosts, as without sign-in
 	dir := &localDir{host: r.host}
-	r.svc = localService(dir, hostdeploy.NewStore(t.TempDir()), nil)
-	r.handler.EnableHostDeploys(r.svc)
-	r.handler.EnableLocalDeploys()
+	r.svc = hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil)
+	enableDeploys(t, r.handler, r.svc, true)
 	return r, dir
 }
 
@@ -135,6 +128,7 @@ func TestLocalStackWithoutLocalDeploysCannotDeploy(t *testing.T) {
 		t.Fatalf("plan: %d %s", w.Code, w.Body.String())
 	}
 	r.handler.hosts = nil
+	r.remake(t)
 	if w := r.post("/web/stacks/web/host/plan", nil); w.Code != 404 {
 		t.Fatalf("plan with hosts and local deploys off: %d", w.Code)
 	}
@@ -155,7 +149,7 @@ func TestExistingLocalStackDeploysAndGoesDownWithoutHistory(t *testing.T) {
 		t.Fatalf("plan: %s", body)
 	}
 	for _, action := range []hostdeploy.Action{hostdeploy.ActionUp, hostdeploy.ActionDown} {
-		out, err := r.handler.AutomateHostDeploy(context.Background(), "web", "token", action, "", true, nil)
+		out, err := r.handler.deploys.Run(context.Background(), "web", "token", action, "", nil)
 		if err != nil || out.Record == nil || out.Record.TakeOver || out.Record.NotDeployedByBrine {
 			t.Fatalf("%s: %+v %v", action, out.Record, err)
 		}
@@ -165,7 +159,7 @@ func TestExistingLocalStackDeploysAndGoesDownWithoutHistory(t *testing.T) {
 	}
 	// The broker and secret labels are still refused on a local stack.
 	r.host.existing = []*agentapi.Container{{Stack: "web", Labels: map[string]string{"dill.broker-handle": "x"}}}
-	if _, err := r.handler.AutomateHostDeploy(context.Background(), "web", "token", hostdeploy.ActionUp, "", true, nil); !errors.Is(err, hostdeploy.ErrTakeOverLabel) {
+	if _, err := r.handler.deploys.Run(context.Background(), "web", "token", hostdeploy.ActionUp, "", nil); !errors.Is(err, hostdeploy.ErrTakeOverLabel) {
 		t.Fatalf("broker label: %v", err)
 	}
 }

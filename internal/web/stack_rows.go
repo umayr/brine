@@ -236,7 +236,7 @@ func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName st
 func (h *Handler) readHost(ctx context.Context, id string, age time.Duration) hostReading {
 	out := hostReading{words: "not read"}
 	if h.hosts == nil {
-		if !h.hostDeployOn() {
+		if !h.deploys.PairedOn() {
 			return out
 		}
 		if by, err := h.hostContainers(ctx, id); err == nil {
@@ -439,7 +439,7 @@ func (h *Handler) StoppedByBrine(st *store.Stack) bool {
 // stoppedByBrine is set when the newest request on the stack's last deploy was
 // a stop. Records that cannot be read say nothing.
 func (h *Handler) stoppedByBrine(st *store.Stack) bool {
-	host, ok := h.deployHost(st)
+	host, ok := h.deploys.Host(st)
 	if !ok {
 		return false
 	}
@@ -450,7 +450,7 @@ func (h *Handler) stoppedByBrine(st *store.Stack) bool {
 // changedStacks is the stacks whose last check found them changed outside Brine.
 func (h *Handler) changedStacks(stacks []*store.Stack) (out []string) {
 	for _, st := range stacks {
-		host, ok := h.deployHost(st)
+		host, ok := h.deploys.Host(st)
 		if !ok {
 			continue
 		}
@@ -548,7 +548,7 @@ func (h *Handler) readDeployFacts(st *store.Stack, host string) (deployRead, err
 // deployFacts is the stack's last deploy, and what its records and last check
 // have to say. Records that cannot be read say the state is not known.
 func (h *Handler) deployFacts(st *store.Stack, hostName string, said []saying) (last *lastDeploy, recorded bool, running string, out []saying) {
-	host, hosted := h.deployHost(st)
+	host, hosted := h.deploys.Host(st)
 	if !hosted {
 		return nil, false, "", said
 	}
@@ -608,7 +608,7 @@ func (h *Handler) sourceDigests(st *store.Stack) hostdeploy.Digests {
 	// Not the page's own time: a page that was left says nothing of the source.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if src, err := h.hostSource(ctx, st); err == nil {
+	if src, err := h.deploys.Source(ctx, st, nil); err == nil {
 		read.digests, _ = hostdeploy.DigestSource(src, st.EffectiveEntrypoint())
 	}
 	h.sources.mu.Lock()
@@ -624,7 +624,7 @@ func (h *Handler) sourceDigests(st *store.Stack) hostdeploy.Digests {
 // deploy that succeeded ran. It is false while a request runs, and whenever the
 // records or the source cannot tell.
 func (h *Handler) undeployed(st *store.Stack) bool {
-	host, hosted := h.deployHost(st)
+	host, hosted := h.deploys.Host(st)
 	if !hosted {
 		return false
 	}

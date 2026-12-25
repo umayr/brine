@@ -16,17 +16,10 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/drafts"
-	"github.com/umayr/brine/internal/hostdeploy"
 )
 
-// EnableAgents is startup-only: it gives what agents may do the stacks' hosts
-// and variables, and the pages here what they show.
-func (h *Handler) EnableAgents(server *agents.Server) {
-	server.Deploy = func() *hostdeploy.Service { return h.hostDeploy }
-	server.Host = h.deployHost
-	server.Variables = h.hostVariables
-	h.agents = server
-}
+// EnableAgents is startup-only.
+func (h *Handler) EnableAgents(server *agents.Server) { h.agents = server }
 
 // mountAgents registers the pages. A draft's are the owner's, signed in with a
 // browser session: accepting one is a person's act.

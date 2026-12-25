@@ -28,7 +28,7 @@ func (s *Server) enableMoves() {
 		return
 	}
 	s.moves = moves.Open(filepath.Join(s.cfg.DataDir, "moves"), moveWork{s})
-	s.hostDeploys().Moving, s.hostDeploys().Moved = s.moves.Held, s.moves.Arrived
+	s.deploys.Requests.Moving, s.deploys.Requests.Moved = s.moves.Held, s.moves.Arrived
 	s.web.EnableMoves(s.moves)
 }
 
@@ -44,7 +44,7 @@ func (s *Server) startMoves(ctx context.Context) (wait func()) {
 }
 
 func (w moveWork) Client(host string) (agentapi.HostServiceClient, error) {
-	return w.s.deployDirectory().Client(host)
+	return w.s.hosts.Client(host)
 }
 
 func (w moveWork) Against(ctx context.Context, m moves.Move) ([]moves.Reason, bool) {
@@ -62,7 +62,7 @@ func (w moveWork) Survey(ctx context.Context, m moves.Move, measuring func(*agen
 	if err != nil {
 		return nil, err
 	}
-	return w.s.deploys.SurveyMove(hostdeploy.ForMove(ctx), in, measuring)
+	return w.s.deploys.Requests.SurveyMove(hostdeploy.ForMove(ctx), in, measuring)
 }
 
 func (w moveWork) Check(ctx context.Context, m moves.Move, survey *agentapi.MoveSurvey) (*agentapi.MoveTarget, error) {
@@ -70,7 +70,7 @@ func (w moveWork) Check(ctx context.Context, m moves.Move, survey *agentapi.Move
 	if err != nil {
 		return nil, err
 	}
-	return w.s.deploys.CheckMoveTarget(hostdeploy.ForMove(ctx), in, survey)
+	return w.s.deploys.Requests.CheckMoveTarget(hostdeploy.ForMove(ctx), in, survey)
 }
 
 func (w moveWork) Down(ctx context.Context, m moves.Move, host string, planned func(string) error) error {
@@ -79,16 +79,16 @@ func (w moveWork) Down(ctx context.Context, m moves.Move, host string, planned f
 		return err
 	}
 	in.Check = func(rec *hostdeploy.Record) error { return planned(rec.RequestID) }
-	_, err = w.s.deploys.Automate(hostdeploy.ForMove(ctx), in, nil)
+	_, err = w.s.deploys.Requests.Automate(hostdeploy.ForMove(ctx), in, nil)
 	return err
 }
 
 func (w moveWork) Record(stack, request string) (*hostdeploy.Record, error) {
-	return w.s.deploys.Store.Load(stack, request)
+	return w.s.deploys.Requests.Store.Load(stack, request)
 }
 
 func (w moveWork) Settled(ctx context.Context, stack, request string) (*hostdeploy.Record, error) {
-	rec, err := w.s.deploys.Await(ctx, stack, request)
+	rec, err := w.s.deploys.Requests.Await(ctx, stack, request)
 	if err == nil && rec == nil {
 		return nil, hostdeploy.ErrNotFound
 	}

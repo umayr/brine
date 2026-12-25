@@ -22,7 +22,7 @@ const (
 // a stack that is to be updated, and crashed says that one of those has a
 // container that ended with an error.
 func (h *Handler) UpdateState(ctx context.Context, st *store.Stack) (why string, crashed bool) {
-	host, ok := h.deployHost(st)
+	host, ok := h.deploys.Host(st)
 	if !ok {
 		return StackNotRead, false
 	}

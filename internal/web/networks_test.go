@@ -29,7 +29,7 @@ func networksRig(t *testing.T) (*groupsRig, *hosttest.Engine, string) {
 		{ID: "n4", Name: "ours", Driver: "bridge", Containers: []string{}, MadeByBrine: true},
 	}})
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng, func(s *hosttest.Service) { s.Networks = true })
-	rig.handler.EnableHostDeploys(hostdeploy.New(rig.lab.Manager(), hostdeploy.NewStore(t.TempDir()), nil))
+	enableDeploys(t, rig.handler, hostdeploy.New(rig.lab.Manager(), hostdeploy.NewStore(t.TempDir()), nil), false)
 	rig.handler.EnableNetworkRange(filepath.Join(t.TempDir(), "network-range.json"))
 	return rig, eng, id
 }
@@ -122,7 +122,7 @@ func TestNetworksOfOlderAndReadOnlyAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	rig.handler.store = stacks
-	rig.handler.EnableHostDeploys(hostdeploy.New(rig.lab.Manager(), hostdeploy.NewStore(t.TempDir()), nil))
+	enableDeploys(t, rig.handler, hostdeploy.New(rig.lab.Manager(), hostdeploy.NewStore(t.TempDir()), nil), false)
 	older, _ := rig.pair("older", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("eo"))
 	reads, _ := rig.pair("reads", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("er"), func(s *hosttest.Service) { s.Networks = true })
 	for id, want := range map[string]string{older: "update this host&#39;s agent", reads: "read-only"} {

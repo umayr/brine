@@ -278,7 +278,7 @@ func main() {
 	// through Brine's own. Activity's "deploys-off" mode leaves it out.
 	var deploys *hostdeploy.Store
 	if *activityMode != "deploys-off" {
-		closeLocal, records, err := enableFixtureLocalDeploys(webHandler, st, dir, *localDeploys, *syntheticRollback, eng, manager, logins)
+		closeLocal, records, err := enableFixtureLocalDeploys(webHandler, st, ag, gr, dir, *localDeploys, *syntheticRollback, eng, manager, logins)
 		if err != nil {
 			log.Fatal(err)
 		}

@@ -24,7 +24,7 @@ func (s *Server) settleRequests(ctx context.Context, every time.Duration) {
 			// Side by side, so that a host that does not answer delays no other.
 			var wg sync.WaitGroup
 			for _, st := range stacks {
-				wg.Go(func() { s.deploys.SettleOpen(ctx, st.Name, st.CreatedAt) })
+				wg.Go(func() { s.deploys.Requests.SettleOpen(ctx, st.Name, st.CreatedAt) })
 			}
 			wg.Wait()
 		}

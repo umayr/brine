@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/updates"
@@ -414,7 +415,7 @@ func (e *recipeEdit) plan(probe *hostdeploy.Record, in *hostdeploy.PlanInput, pu
 	at := slices.IndexFunc(pulls.Images, func(p hostdeploy.Pull) bool { return p.Ref == e.change.From })
 	files, err := e.h.pklFiles(e.stack)
 	if err != nil {
-		return ErrHostSource
+		return deploys.ErrSource
 	}
 	places, one := imageString(files, e.change.From)
 	// Written twice, it could not be told apart to be put back.
@@ -432,7 +433,7 @@ func (e *recipeEdit) plan(probe *hostdeploy.Record, in *hostdeploy.PlanInput, pu
 }
 
 func (e *recipeEdit) source() hostdeploy.Source {
-	return hostdeploy.Source{Kind: "workspace", Archive: e.h.workspaceArchive(e.stack, nil, map[string]string{e.file: e.new})}
+	return hostdeploy.Source{Kind: "workspace", Archive: e.h.deploys.WorkspaceArchive(e.stack, nil, map[string]string{e.file: e.new})}
 }
 
 // hold takes the stack from other changes until the recipe is written, and
@@ -440,14 +441,14 @@ func (e *recipeEdit) source() hostdeploy.Source {
 func (e *recipeEdit) hold(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	unlock, err := e.h.LockStack(ctx, e.stack.Name)
+	unlock, err := e.h.deploys.Lock(ctx, e.stack.Name)
 	if err != nil {
 		return err
 	}
 	e.unlock = sync.OnceFunc(unlock)
 	now, err := e.h.editorReadFile(e.stack.Name, e.file)
 	if err != nil {
-		return ErrHostSource
+		return deploys.ErrSource
 	}
 	digest, err := hostdeploy.ArchiveDigest(e.source())
 	if err != nil {
@@ -480,7 +481,7 @@ func (h *Handler) PutBackUpdate(ctx context.Context, name string, change webhook
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	err := func() error {
-		unlock, err := h.LockStack(ctx, name)
+		unlock, err := h.deploys.Lock(ctx, name)
 		if err != nil {
 			return err
 		}

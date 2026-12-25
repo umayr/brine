@@ -19,8 +19,8 @@ func TestTemplatesAreReadyBeforeTheFirstRequest(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
 	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, nil)
-	if s.templatesErr != nil || !s.web.TemplatesReady() {
-		t.Fatalf("templates not ready: err=%v ready=%v", s.templatesErr, s.web.TemplatesReady())
+	if s.startErr != nil || !s.web.TemplatesReady() {
+		t.Fatalf("templates not ready: err=%v ready=%v", s.startErr, s.web.TemplatesReady())
 	}
 }
 
@@ -30,8 +30,8 @@ func TestDevModeDoesNotCacheTemplates(t *testing.T) {
 	cfg.DataDir = t.TempDir()
 	cfg.Dev = true
 	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, nil)
-	if s.templatesErr != nil || s.web.TemplatesReady() {
-		t.Fatalf("dev mode: err=%v ready=%v", s.templatesErr, s.web.TemplatesReady())
+	if s.startErr != nil || s.web.TemplatesReady() {
+		t.Fatalf("dev mode: err=%v ready=%v", s.startErr, s.web.TemplatesReady())
 	}
 }
 
@@ -40,7 +40,7 @@ func TestRunRefusesTemplatesThatDidNotParse(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
 	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, nil)
-	s.templatesErr = errors.New("template: page.html:1: unexpected EOF")
+	s.startErr = errors.New("parse page templates: template: page.html:1: unexpected EOF")
 	err := s.Run(context.Background())
 	if err == nil || !strings.Contains(err.Error(), "parse page templates") {
 		t.Fatalf("run: %v", err)

@@ -134,7 +134,7 @@ func TestRuleChangesTheRecipeOnlyWithItsDeploy(t *testing.T) {
 		t.Fatal("pulled", r.host.pulled)
 	}
 	// What was sent is the recipe as it now is.
-	src, _ := r.handler.hostSource(t.Context(), mustStack(t, r))
+	src, _ := r.handler.deploys.Source(t.Context(), mustStack(t, r), nil)
 	if digest, err := hostdeploy.ArchiveDigest(src); err != nil || digest != out.Record.ArchiveDigest {
 		t.Fatal("the files are not those that were sent", err)
 	}
