@@ -22,6 +22,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -418,7 +419,7 @@ func TestNoChangeAfterAFailedDeployCanBeApplied(t *testing.T) {
 					return r.plan(nil)
 				}
 				ran := func(outcome hostdeploy.Outcome, state string, ago time.Duration) {
-					rec := hostRecord(host, "up", outcome, "workspace", "", ago, `{"resources":[{"state":"`+state+`"}]}`)
+					rec := hosttest.Record(host, "up", outcome, "workspace", "", ago, `{"resources":[{"state":"`+state+`"}]}`)
 					rec.Stack = "web"
 					if err := r.svc.Store.Save(rec); err != nil {
 						t.Fatal(err)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -198,7 +199,9 @@ func TestStackPageSaysWhatWaits(t *testing.T) {
 	r.host.existing = []*agentapi.Container{{Id: "c1", Name: "web_web", Stack: "web", State: "exited", HoldsStorage: true, Labels: map[string]string{"dill.managed": "true", "dill.stack": "web", "dill.service": "web"}}}
 	since := time.Now().Add(-3 * time.Minute)
 	waits := []string{"web"}
-	r.handler.EnableReliability(func(*store.Stack) ([]string, time.Time) { return waits, since })
+	r.remake(t, func(d *deploys.Deps) {
+		d.Waits = func(*store.Stack) ([]string, time.Time) { return waits, since }
+	})
 	page := func() string { return r.do("GET", "/stacks/web", r.session, nil).Body.String() }
 	hasAll(t, "waiting", page(), "waits for its storage", "Waiting for storage: web")
 	waits = nil

@@ -374,7 +374,7 @@ type deployRig struct {
 
 // enableDeploys has h deploy through svc, with what h has now: its stacks, Git,
 // agent and paired hosts, and Brine's own agent when local is set.
-func enableDeploys(t testing.TB, h *Handler, svc *hostdeploy.Service, local bool) {
+func enableDeploys(t testing.TB, h *Handler, svc *hostdeploy.Service, local bool, with ...func(*deploys.Deps)) {
 	t.Helper()
 	d := deploys.Deps{Stacks: h.store, Requests: svc, Hosts: &deploys.Hosts{}, Git: h.git, Repos: h.repos, Engine: h.engine, Timeout: h.deployTimeout}
 	if h.agent != nil {
@@ -388,6 +388,9 @@ func enableDeploys(t testing.TB, h *Handler, svc *hostdeploy.Service, local bool
 	}
 	if d.Stacks == nil {
 		d.Stacks, _ = store.NewFSStore(t.TempDir())
+	}
+	for _, set := range with {
+		set(&d)
 	}
 	s, err := deploys.New(d)
 	if err != nil {
@@ -420,9 +423,9 @@ func newDeployRig(t *testing.T) *deployRig {
 
 // remake makes the rig's deploys again, once the test changed what the handler
 // has.
-func (r *deployRig) remake(t *testing.T) {
+func (r *deployRig) remake(t *testing.T, with ...func(*deploys.Deps)) {
 	t.Helper()
-	enableDeploys(t, r.handler, r.svc, r.handler.deploys.LocalRuns())
+	enableDeploys(t, r.handler, r.svc, r.handler.deploys.LocalRuns(), with...)
 }
 
 func (r *deployRig) post(path string, form url.Values) *httptest.ResponseRecorder {

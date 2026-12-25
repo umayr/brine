@@ -8,10 +8,10 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -23,9 +23,6 @@ func (s *Server) startKeeper(ctx context.Context) {
 	}
 	k := newKeeper(ctx, keeperOf{s})
 	s.keeper = k
-	s.web.EnableReliability(func(st *store.Stack) ([]string, time.Time) {
-		return k.waiting(s.keptTarget(st), webhookStackID(st))
-	})
 	done := make(chan struct{})
 	s.stopping = append(s.stopping, stoppingWorker{"a start or restart by Brine itself", done})
 	go func() {
@@ -50,7 +47,7 @@ func (s *Server) keptSamples(target webhooks.Resource, stacks map[string]*store.
 		sample := keptSample{stack: st, res: webhooks.Resource{ID: webhookStackID(st), Name: name, Kind: "stack"}, target: target}
 		sample.ready = true
 		for i, c := range list {
-			service, _, _, running, ok := web.AppContainer(c, name, false)
+			service, _, _, running, ok := deploys.AppContainer(c, name, false)
 			if !ok {
 				continue
 			}

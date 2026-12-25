@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
 )
@@ -59,7 +60,7 @@ func TestContainerTreeNeverShowsALastReportAsFine(t *testing.T) {
 
 func TestReplicasSortByNumber(t *testing.T) {
 	names := []string{"web-worker-10", "web-worker-2", "web-db", "web-worker-1", "web-worker-019", "web-worker", "2", "10"}
-	slices.SortFunc(names, compareNames)
+	slices.SortFunc(names, deploys.CompareNames)
 	if got := strings.Join(names, " "); got != "2 10 web-db web-worker web-worker-1 web-worker-2 web-worker-10 web-worker-019" {
 		t.Error(got)
 	}

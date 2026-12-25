@@ -32,15 +32,15 @@ func (h *Handler) MayKeep(ctx context.Context, st *store.Stack) (deployed time.T
 	if !ok {
 		return deployed, hostdeploy.ErrNotDeployable
 	}
-	read, err := h.readDeployFacts(st, host)
+	read, err := h.deploys.Facts(st, host)
 	if err != nil {
 		return deployed, err
 	}
-	if read.deploy == nil {
+	if read.Deploy == nil {
 		return deployed, errNeverDeployed
 	}
-	deployed = sentAt(read.deploy)
-	if read.stopped {
+	deployed = read.Deploy.Sent()
+	if read.Stopped {
 		return deployed, ErrStoppedByPerson
 	}
 	if unresolved, err := h.deploys.Unresolved(st.Name); err != nil || unresolved {

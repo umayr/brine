@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/store"
 )
 
 // EnableHosts adds the paired hosts to the Hosts page, and ?host=<id> to the
@@ -107,6 +108,12 @@ func (s *Server) openDeploys() error {
 	requests.Journal = webhookDeployJournal{s}
 	requests.OnWaiting = s.publishWaiting
 	deps := deploys.Deps{Stacks: s.store, Requests: requests, Hosts: s.hosts, Git: s.git, Repos: s.repos, Engine: s.cfg.Engine, Timeout: s.cfg.DeployTimeout}
+	deps.Waits = func(st *store.Stack) ([]string, time.Time) {
+		if s.keeper == nil {
+			return nil, time.Time{}
+		}
+		return s.keeper.waiting(s.keptTarget(st), webhookStackID(st))
+	}
 	if s.agent != nil {
 		deps.Dill = s.agent.Dill()
 	}

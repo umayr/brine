@@ -41,6 +41,8 @@ type Deps struct {
 	Repos *repos.Service
 	// Engine is the kind of this machine's engine, docker when empty.
 	Engine string
+	// Waits names the services of a stack that wait for storage, and since when.
+	Waits func(*store.Stack) ([]string, time.Time)
 	// Timeout bounds one deploy, and a pull of a checkout. Zero is no bound.
 	Timeout time.Duration
 }
@@ -56,7 +58,9 @@ type Service struct {
 	repos    *repos.Service
 	engine   string
 	timeout  time.Duration
+	waits    func(*store.Stack) ([]string, time.Time)
 
+	facts factsCache
 	// last is what the last Git auto-deploy pass of each stack came to.
 	lastMu sync.Mutex
 	last   map[string]AutoDeployStatus
@@ -73,7 +77,7 @@ func New(d Deps) (*Service, error) {
 	case d.Hosts == nil:
 		return nil, errors.New("deploys need the hosts")
 	}
-	s := &Service{Requests: d.Requests, hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, engine: d.Engine, timeout: d.Timeout, last: map[string]AutoDeployStatus{}}
+	s := &Service{Requests: d.Requests, hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, engine: d.Engine, timeout: d.Timeout, waits: d.Waits, last: map[string]AutoDeployStatus{}}
 	r := d.Requests
 	r.Approval = func(stack string) (*store.Approval, error) {
 		st, err := s.stacks.Get(stack)

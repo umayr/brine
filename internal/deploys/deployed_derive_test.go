@@ -1,4 +1,4 @@
-package web
+package deploys
 
 import (
 	"testing"
@@ -19,7 +19,7 @@ func derivedAttempt(action string, state attemptState, id string, age time.Durat
 	return a
 }
 
-func lastID(d deployed) string {
+func lastID(d Deployed) string {
 	if d.Last == nil {
 		return ""
 	}
@@ -31,21 +31,21 @@ func TestDeriveDeployed(t *testing.T) {
 	tests := []struct {
 		name     string
 		attempts []deployAttempt // newest first
-		state    deployedState
+		state    DeployedState
 		last     string // the request that decided it
 	}{
-		{"no records", nil, deployedNever, ""},
-		{"success advances", []deployAttempt{derivedAttempt("deploy", attemptOK, "b", time.Hour), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, deployedAt, "b"},
-		{"failure keeps previous", []deployAttempt{derivedAttempt("deploy", attemptError, "b", time.Hour), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, deployedAt, "a"},
-		{"failure only is never", []deployAttempt{derivedAttempt("deploy", attemptError, "b", time.Hour)}, deployedNever, ""},
-		{"unknown does not advance", []deployAttempt{derivedAttempt("deploy", attemptUnknown, "b", time.Hour), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, deployedUnknown, ""},
-		{"stale pending is unknown", []deployAttempt{derivedAttempt("deploy", attemptPending, "b", time.Hour), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, deployedUnknown, ""},
-		{"recent pending keeps the old revision as history", []deployAttempt{derivedAttempt("deploy", attemptPending, "b", time.Minute), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, deployedAt, "a"},
-		{"later success resolves unknown", []deployAttempt{derivedAttempt("deploy", attemptOK, "b", time.Hour), derivedAttempt("deploy", attemptUnknown, "a", 2*time.Hour)}, deployedAt, "b"},
-		{"other actions are ignored", []deployAttempt{derivedAttempt("restart", attemptUnknown, "", time.Minute), derivedAttempt("stop", attemptOK, "", time.Minute), derivedAttempt("deploy", attemptOK, "a", time.Hour)}, deployedAt, "a"},
-		{"teardown removes", []deployAttempt{derivedAttempt("teardown", attemptOK, "", time.Hour), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, deployedRemoved, ""},
-		{"down unknown is unknown", []deployAttempt{derivedAttempt("down", attemptUnknown, "", time.Hour), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, deployedUnknown, ""},
-		{"failed teardown keeps marker", []deployAttempt{derivedAttempt("teardown", attemptError, "", time.Hour), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, deployedAt, "a"},
+		{"no records", nil, StateNever, ""},
+		{"success advances", []deployAttempt{derivedAttempt("deploy", attemptOK, "b", time.Hour), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, StateDeployed, "b"},
+		{"failure keeps previous", []deployAttempt{derivedAttempt("deploy", attemptError, "b", time.Hour), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, StateDeployed, "a"},
+		{"failure only is never", []deployAttempt{derivedAttempt("deploy", attemptError, "b", time.Hour)}, StateNever, ""},
+		{"unknown does not advance", []deployAttempt{derivedAttempt("deploy", attemptUnknown, "b", time.Hour), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, StateUnknown, ""},
+		{"stale pending is unknown", []deployAttempt{derivedAttempt("deploy", attemptPending, "b", time.Hour), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, StateUnknown, ""},
+		{"recent pending keeps the old revision as history", []deployAttempt{derivedAttempt("deploy", attemptPending, "b", time.Minute), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, StateDeployed, "a"},
+		{"later success resolves unknown", []deployAttempt{derivedAttempt("deploy", attemptOK, "b", time.Hour), derivedAttempt("deploy", attemptUnknown, "a", 2*time.Hour)}, StateDeployed, "b"},
+		{"other actions are ignored", []deployAttempt{derivedAttempt("restart", attemptUnknown, "", time.Minute), derivedAttempt("stop", attemptOK, "", time.Minute), derivedAttempt("deploy", attemptOK, "a", time.Hour)}, StateDeployed, "a"},
+		{"teardown removes", []deployAttempt{derivedAttempt("teardown", attemptOK, "", time.Hour), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, StateRemoved, ""},
+		{"down unknown is unknown", []deployAttempt{derivedAttempt("down", attemptUnknown, "", time.Hour), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, StateUnknown, ""},
+		{"failed teardown keeps marker", []deployAttempt{derivedAttempt("teardown", attemptError, "", time.Hour), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, StateDeployed, "a"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -53,7 +53,7 @@ func TestDeriveDeployed(t *testing.T) {
 			if got.State != tc.state || lastID(got) != tc.last {
 				t.Fatalf("got %+v, want state %s request %q", got, tc.state, tc.last)
 			}
-			if got.State == deployedUnknown && got.Reason == "" {
+			if got.State == StateUnknown && got.Reason == "" {
 				t.Fatal("unknown must explain itself")
 			}
 		})
@@ -67,7 +67,7 @@ func TestDeriveDeployedFlags(t *testing.T) {
 		t.Fatalf("in progress: %+v", got)
 	}
 	got = deriveDeployed([]deployAttempt{derivedAttempt("deploy", attemptPending, "b", time.Hour), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, derivedAt, pending)
-	if got.InProgress || got.State != deployedUnknown {
+	if got.InProgress || got.State != StateUnknown {
 		t.Fatalf("a stale pending is unknown, not in progress: %+v", got)
 	}
 	got = deriveDeployed([]deployAttempt{derivedAttempt("deploy", attemptError, "b", time.Minute), derivedAttempt("deploy", attemptOK, "a", 2*time.Hour)}, derivedAt, pending)
@@ -89,11 +89,11 @@ func TestDeriveDeployedUsesReportedEffects(t *testing.T) {
 		a.Effects = effects
 		return a
 	}
-	if got := deriveDeployed([]deployAttempt{failed("none"), prior}, derivedAt, time.Minute); got.State != deployedAt || lastID(got) != "b" || !got.LastFailed {
+	if got := deriveDeployed([]deployAttempt{failed("none"), prior}, derivedAt, time.Minute); got.State != StateDeployed || lastID(got) != "b" || !got.LastFailed {
 		t.Fatalf("failed before changes: %+v", got)
 	}
 	for _, effects := range []string{"partial", "complete"} {
-		if got := deriveDeployed([]deployAttempt{failed(effects), prior}, derivedAt, time.Minute); got.State != deployedUnknown {
+		if got := deriveDeployed([]deployAttempt{failed(effects), prior}, derivedAt, time.Minute); got.State != StateUnknown {
 			t.Fatalf("failed with effects %s kept the marker: %+v", effects, got)
 		}
 	}

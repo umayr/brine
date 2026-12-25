@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
@@ -189,7 +190,7 @@ func readStackUsage(ctx context.Context, name string, eng engine.Engine) stackUs
 		view.Note = "The stack's containers could not be read."
 		return view
 	}
-	mine := serviceContainers(name, slices.DeleteFunc(slices.Clone(all), func(c engine.ContainerInfo) bool { return c.Stack != name }))
+	mine := deploys.ServiceContainers(name, slices.DeleteFunc(slices.Clone(all), func(c engine.ContainerInfo) bool { return c.Stack != name }))
 	samples := make([]*engine.ContainerMetrics, len(mine))
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, usageParallel)
@@ -223,7 +224,7 @@ func sumUsage(stack string, containers []engine.ContainerInfo, samples []*engine
 	var out []serviceUsage
 	var cpuMissing, memoryMissing, limitMissing []bool
 	for i, c := range containers {
-		service := serviceOf(c, stack)
+		service := deploys.ServiceOf(c, stack)
 		if len(out) == 0 || out[len(out)-1].Service != service {
 			out = append(out, serviceUsage{Service: service})
 			cpuMissing, memoryMissing = append(cpuMissing, false), append(memoryMissing, false)

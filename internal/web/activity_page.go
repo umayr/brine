@@ -50,10 +50,7 @@ func (s activitySnapshot) source(key string) activitySource {
 }
 
 func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnapshot {
-	pendingAfter := 15 * time.Minute
-	if h.deployTimeout > 0 {
-		pendingAfter = h.deployTimeout + time.Minute
-	}
+	pendingAfter := h.deploys.PendingAfter()
 	var snap activitySnapshot
 	add := func(key, label, state, reason string, recs []activityRecord) {
 		snap.Sources = append(snap.Sources, activitySource{key, label, state, reason})

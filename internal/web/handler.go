@@ -67,14 +67,11 @@ type Handler struct {
 	// groupRuleProblems says, by stack ID, why a group's rule was not saved.
 	groupRuleProblems atomic.Pointer[map[string]string]
 	moves             *moves.Service
-	// storageWaits names the services of a stack that wait for storage, and
-	// since when; nil without webhooks.
-	storageWaits   func(*store.Stack) ([]string, time.Time)
-	backup         BackupControl
-	backupMu       sync.Mutex
-	backupOutcomes map[string]stashedOutcome
-	secrets        *secretfiles.Manager
-	audit          *audit.Store
+	backup            BackupControl
+	backupMu          sync.Mutex
+	backupOutcomes    map[string]stashedOutcome
+	secrets           *secretfiles.Manager
+	audit             *audit.Store
 	// deploys is what Brine does with stacks; hostDeploy is its Requests.
 	deploys    *deploys.Service
 	hostDeploy *hostdeploy.Service
@@ -84,10 +81,8 @@ type Handler struct {
 	localCache localHostCache
 	// machine is the engine's own name, when Brine's agent does not run.
 	machine machineCache
-	// lastSamples are each host's newest live metrics, and lastDeploys what
-	// the deploy records last said of each stack.
+	// lastSamples are each host's newest live metrics.
 	lastSamples sampleCache
-	lastDeploys deployCache
 	sources     sourceCache
 	// usage shares one read of a stack's CPU and memory between pages.
 	usage usageCache

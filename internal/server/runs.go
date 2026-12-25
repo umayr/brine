@@ -14,10 +14,10 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -116,12 +116,12 @@ func (r runSteps) stopped(ctx context.Context, action string, st *store.Stack, s
 	if action != runs.Update {
 		return false
 	}
-	why, crashed := r.s.web.UpdateState(ctx, st)
+	why, crashed := r.s.deploys.UpdateState(ctx, st)
 	switch why {
 	case "":
 		step.Crashed = crashed
 		return false
-	case web.StackNotRead:
+	case deploys.StackNotRead:
 		*step = refusedStep(*step, why, "")
 	default:
 		step.State, step.Reason = runs.Skipped, why
@@ -188,7 +188,7 @@ func (r runSteps) Apply(ctx context.Context, who runs.Person, action string, m r
 	defer cancel()
 	// Skipped at the review, so there is no plan to send, whatever it is now.
 	if step.State == runs.Skipped {
-		if why, _ := r.s.web.UpdateState(ctx, st); why == "" {
+		if why, _ := r.s.deploys.UpdateState(ctx, st); why == "" {
 			step.Words = "It was stopped at the plan and has been started since. Plan the run again to update it."
 		}
 		return step

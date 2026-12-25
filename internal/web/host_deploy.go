@@ -513,12 +513,12 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	d.CommandsUnreported = plan.GetCommands() == nil && (d.Deploys || d.ActionName == hostdeploy.ActionJob)
 	// Records that cannot be read leave the IDs without their tags.
 	records, _ := h.deploys.Records(rec.Stack)
-	refs, planned := imageRefs(records), imagesOf(rec)
+	refs, planned := deploys.ImageRefs(records), deploys.ImagesOf(rec)
 	// tagOf is what the service's image with this ID was deployed as.
 	tagOf := func(service, id string) string {
 		short := hostdeploy.ShortImageID(id)
-		if image := planned[service]; short != "" && image.id == short && !bareImage(image.ref) {
-			return image.ref
+		if image := planned[service]; short != "" && image.ID == short && !deploys.BareImage(image.Ref) {
+			return image.Ref
 		}
 		return refs[[2]string{service, short}]
 	}
@@ -535,7 +535,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 				before = taggedImage(rec, tagOf(ch.Service, before), before)
 				after = taggedImage(rec, tagOf(ch.Service, after), after)
 			case "image":
-				if ref := tagOf(ch.Service, before); bareImage(before) && ref != "" {
+				if ref := tagOf(ch.Service, before); deploys.BareImage(before) && ref != "" {
 					before = taggedImage(rec, ref, hostdeploy.ShortImageID(before))
 				}
 			}
@@ -543,7 +543,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		}
 		if info := c.GetContainer(); info != nil {
 			ch.Container = &hostContainer{Image: info.GetImage(), ID: info.GetId()}
-			if ref := tagOf(ch.Service, info.GetImage()); bareImage(info.GetImage()) && ref != "" {
+			if ref := tagOf(ch.Service, info.GetImage()); deploys.BareImage(info.GetImage()) && ref != "" {
 				ch.Container.Image = ref
 			}
 			if info.GetCreated() != nil {
@@ -1777,7 +1777,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 			d.HostCanUpdate, d.HostNoUpdate = false, "Update is not offered: this host's agent does not report the stack's images. Update the agent. "
 		}
 	}
-	if all, err := h.hostContainers(ctx, id); err == nil {
+	if all, err := h.deploys.Containers(ctx, id); err == nil {
 		d.SetAside = setAsideNames(all[stack.Name])
 	}
 	rec, err := h.hostDeploy.Store.UnresolvedSince(stack.Name, stack.CreatedAt)
@@ -1814,38 +1814,6 @@ func setAsideNames(containers []engine.ContainerInfo) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-// hostContainers reads the containers a host's engine has, by stack. An error
-// means they were not read, which is not the same as having none.
-func (h *Handler) hostContainers(ctx context.Context, host string) (map[string][]engine.ContainerInfo, error) {
-	c, err := h.deploys.Client(host)
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
-	if err != nil {
-		return nil, err
-	}
-	out := map[string][]engine.ContainerInfo{}
-	for _, ct := range list.GetContainers() {
-		if ct.GetStack() == "" {
-			continue
-		}
-		info := engine.ContainerInfo{
-			ID: ct.GetId(), Name: ct.GetName(), Image: ct.GetImage(), State: ct.GetState(), Status: ct.GetStatus(),
-			Ports: ct.GetPorts(), Labels: ct.GetLabels(), Stack: ct.GetStack(),
-			HealthStatus: ct.HealthStatus, HealthConfigured: ct.HealthConfigured, RestartCount: ct.RestartCount,
-			HoldsStorage: ct.GetHoldsStorage(),
-		}
-		if ct.GetCreatedAt() != nil {
-			info.Created = ct.GetCreatedAt().AsTime()
-		}
-		out[info.Stack] = append(out[info.Stack], info)
-	}
-	return out, nil
 }
 
 // EngineKind is "docker" of the engine ID "docker:…".

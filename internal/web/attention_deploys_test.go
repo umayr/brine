@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -82,7 +84,7 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 	dir := t.TempDir()
 	st := hostdeploy.NewStore(dir)
 	save := func(stack, host string, outcome hostdeploy.Outcome) {
-		rec := hostRecord(host, "up", outcome, "workspace", "", time.Hour, "")
+		rec := hosttest.Record(host, "up", outcome, "workspace", "", time.Hour, "")
 		rec.Stack = stack
 		if err := st.Save(rec); err != nil {
 			t.Fatal(err)
@@ -91,7 +93,7 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 	save("local", hostdeploy.LocalHost, "failed")
 	save("local", "h1", "failed") // from before the stack moved here
 	save("paired", "h1", "succeeded")
-	reviewed := hostRecord("h1", "up", "", "workspace", "", time.Minute, "")
+	reviewed := hosttest.Record("h1", "up", "", "workspace", "", time.Minute, "")
 	reviewed.Stack, reviewed.State = "paired", hostdeploy.StateReviewed
 	if err := st.Save(reviewed); err != nil {
 		t.Fatal(err)
@@ -126,5 +128,20 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 	}
 	if got, bad := h.readDeploys(stacks); !bad || got != nil {
 		t.Fatalf("unreadable: %v %v", got, bad)
+	}
+}
+
+func TestInterruptedUpdateAttention(t *testing.T) {
+	now := time.Now()
+	in := attentionInput{Now: now, PendingAfter: time.Minute, Stacks: []*store.Stack{{Name: "web"}},
+		Containers: []engine.ContainerInfo{{Name: "web-app.dill-previous", Stack: "web"}}}
+	items := interruptedAttention(in, nil)
+	if len(items) != 1 || items[0].Action != "Recover" {
+		t.Fatalf("%+v", items)
+	}
+	sent := now.Add(-time.Second)
+	running := map[string]stackDeploy{"web": {Record: &hostdeploy.Record{Outcome: hostdeploy.OutcomeRunning, SentAt: &sent}}}
+	if items := interruptedAttention(in, running); len(items) != 0 {
+		t.Fatalf("a running update is not interrupted: %+v", items)
 	}
 }

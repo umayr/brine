@@ -13,6 +13,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -126,7 +127,7 @@ func (h *Handler) stackDrift(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) drift(ctx context.Context, st *store.Stack, host string, fresh bool) driftView {
-	d, err := h.deployState(st, host)
+	d, err := h.deploys.DeployState(st, host)
 	if err != nil {
 		return driftView{Stack: st.Name, Running: "unknown", Why: "Deploy records could not be read.", At: time.Now()}
 	}
@@ -139,7 +140,7 @@ func (h *Handler) drift(ctx context.Context, st *store.Stack, host string, fresh
 		return driftView{Stack: st.Name, Running: "unchecked", Short: "a deploy is running", At: time.Now()}
 	case d.Unanswered:
 		return driftView{Stack: st.Name, Running: "unchecked", Short: "the last deploy has no final answer", At: time.Now()}
-	case d.State == deployedUnknown && d.Last == nil:
+	case d.State == deploys.StateUnknown && d.Last == nil:
 		return driftView{Stack: st.Name, Running: "unchecked", Short: "the target changed without a deploy that succeeded", At: time.Now()}
 	case d.Last == nil:
 		return driftView{Stack: st.Name}

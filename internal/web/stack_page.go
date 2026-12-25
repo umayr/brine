@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
@@ -101,7 +102,7 @@ func (h *Handler) stackReading(ctx context.Context, stack *store.Stack) (on host
 		return on, ""
 	case h.deploys.LocalRuns():
 		// Brine's own agent lists them, as a host does, even when it cannot deploy.
-		all, err := h.hostContainers(ctx, hostdeploy.LocalHost)
+		all, err := h.deploys.Containers(ctx, hostdeploy.LocalHost)
 		if err != nil {
 			return hostReading{words: "not read"}, "Brine's agent could not list the stack's containers on " + h.machineName(ctx) + ". Nothing is known about them from here."
 		}
@@ -129,12 +130,12 @@ func (h *Handler) stackOverviewOf(r *http.Request, stack *store.Stack, on hostRe
 		containers, v.Stale, v.StaleAt = on.stale[name], on.stale != nil, on.staleAt
 		v.StaleText = on.words
 	}
-	containers = h.namedImages(h.markWaiting(stack, containers))
+	containers = h.namedImages(h.deploys.MarkWaiting(stack, containers))
 	prefix := ""
 	if stack.Host != "" {
 		prefix = "/hosts/" + url.PathEscape(stack.Host)
 	}
-	stopped := h.stoppedByBrine(stack)
+	stopped := h.deploys.StoppedByBrine(stack)
 	toRow := func(c engine.ContainerInfo) serviceRow {
 		cv := newContainerView(c, name)
 		id := url.PathEscape(c.ID)
@@ -157,7 +158,7 @@ func (h *Handler) stackOverviewOf(r *http.Request, stack *store.Stack, on hostRe
 		return out
 	}
 
-	shown := serviceContainers(name, containers)
+	shown := deploys.ServiceContainers(name, containers)
 	index := map[string]int{}
 	var pipList []pip
 	for _, c := range shown {
@@ -335,13 +336,13 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 	}
 	if a := d.LastAttempt; a != nil {
 		r := a.record
-		if !r.Fenced && (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) && time.Since(a.started) <= h.pendingAfter() {
+		if !r.Fenced && (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) && time.Since(a.started) <= h.deploys.PendingAfter() {
 			out = append(out, stackAlert{Level: levelWaiting, Text: capitalize(actionWord(a.Action)) + " running", At: a.started,
 				Links: []alertAction{{Label: "Watch", Href: history}}})
 		} else {
 			alert := stackAlert{Level: levelWrong, Text: outcomeWords(r), At: a.started,
 				Links: []alertAction{{Label: "History", Href: history}}}
-			item, _ := deployAttention(stackDeploy{Stack: stack.Name, HostName: d.HostName, Record: r}, time.Now(), h.pendingAfter())
+			item, _ := deployAttention(stackDeploy{Stack: stack.Name, HostName: d.HostName, Record: r}, time.Now(), h.deploys.PendingAfter())
 			switch {
 			case r.Unresolved():
 				// It blocks the next deploy: one alert says both.
@@ -459,8 +460,8 @@ func (h *Handler) sent(stack *store.Stack) bool {
 	if !hosted || h.hostDeploy == nil {
 		return false
 	}
-	read, err := h.readDeployFacts(stack, host)
-	return err != nil || read.newest != nil
+	read, err := h.deploys.Facts(stack, host)
+	return err != nil || read.Newest != nil
 }
 
 // silentHost says why the stack's host cannot be asked to do anything now, or
@@ -487,7 +488,7 @@ func (h *Handler) fillStackPage(r *http.Request, d *stackDetailData) {
 	d.Overview = h.stackOverviewOf(r, stack, on, row)
 	d.Address, d.Version = row.Address, row.Version
 	if d.Reliability != nil && on.known && mayOf(r).CanRun() {
-		d.Reliability.CanHold = h.holdable(r.Context(), stack, serviceContainers(stack.Name, on.by[stack.Name]))
+		d.Reliability.CanHold = h.holdable(r.Context(), stack, deploys.ServiceContainers(stack.Name, on.by[stack.Name]))
 	}
 	if auth.CookieAuthenticated(r) {
 		d.Sent = h.sent(stack)

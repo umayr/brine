@@ -124,7 +124,7 @@ func TestStackPageTellsAnUnresolvedRequestOnce(t *testing.T) {
 		{hostdeploy.OutcomeRunning, "Deploy running</span>", "has no final answer</span>", time.Minute},
 	} {
 		r, _ := newLocalDeployRig(t)
-		rec := hostRecord(hostdeploy.LocalHost, "up", tc.outcome, "workspace", "", -tc.age, "")
+		rec := hosttest.Record(hostdeploy.LocalHost, "up", tc.outcome, "workspace", "", -tc.age, "")
 		rec.Stack = "web"
 		if err := r.svc.Store.Save(rec); err != nil {
 			t.Fatal(err)

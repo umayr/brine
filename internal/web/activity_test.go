@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -197,7 +198,7 @@ func (a *activityHarness) session(path string) *httptest.ResponseRecorder {
 }
 
 func TestActivityPageListsSourcesAndDetail(t *testing.T) {
-	rec := hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", revID(1), time.Hour, "")
+	rec := hosttest.Record(hostdeploy.LocalHost, "up", "failed", "workspace", hosttest.RevID(1), time.Hour, "")
 	deploys, _ := withDeploys(t, rec)
 	a := newActivityHarness(t, deploys)
 	w := a.session("/activity")
@@ -228,7 +229,7 @@ func TestActivityOffAndUnreadableSourcesAreNotEmpty(t *testing.T) {
 		}
 	})
 	t.Run("unreadable deploy record", func(t *testing.T) {
-		deploys, dir := withDeploys(t, hostRecord(hostdeploy.LocalHost, "up", "succeeded", "workspace", revID(1), time.Hour, ""))
+		deploys, dir := withDeploys(t, hosttest.Record(hostdeploy.LocalHost, "up", "succeeded", "workspace", hosttest.RevID(1), time.Hour, ""))
 		if err := os.WriteFile(filepath.Join(dir, "alpha", strings.Repeat("f", 32)+".json"), []byte("{"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -268,7 +269,7 @@ func TestActivityFiltersAndPagingOverHTTP(t *testing.T) {
 		if i >= 118 {
 			outcome = hostdeploy.OutcomeUnknown
 		}
-		rows = append(rows, hostRecord(hostdeploy.LocalHost, "restart", outcome, "workspace", "", time.Duration(i+1)*time.Minute, ""))
+		rows = append(rows, hosttest.Record(hostdeploy.LocalHost, "restart", outcome, "workspace", "", time.Duration(i+1)*time.Minute, ""))
 	}
 	deploys, _ := withDeploys(t, rows...)
 	a := newActivityHarness(t, deploys)
@@ -376,7 +377,7 @@ func TestActivityWebhookSourceStates(t *testing.T) {
 }
 
 func TestActivityWordingDoesNotOverclaim(t *testing.T) {
-	d := deployRecords([]*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "up", "succeeded", "workspace", "", time.Hour, "")}, func(string) string { return "x" }, time.Now().UTC(), time.Hour)[0]
+	d := deployRecords([]*hostdeploy.Record{hosttest.Record(hostdeploy.LocalHost, "up", "succeeded", "workspace", "", time.Hour, "")}, func(string) string { return "x" }, time.Now().UTC(), time.Hour)[0]
 	if d.Label != "Succeeded" || !strings.Contains(d.Note, "Brine did not check the target afterwards") {
 		t.Errorf("deploy label %q note %q", d.Label, d.Note)
 	}

@@ -342,22 +342,23 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, ag agent.Agent
 			return nil, nil, err
 		}
 	}
-	service, err := deploys.New(deploys.Deps{Stacks: st, Requests: svc, Hosts: hosts, Dill: ag.Dill(), Git: gr})
+	seeded := rollback || eng.scenario == "compose"
+	since := time.Now().Add(-12 * time.Minute)
+	waits := func(s *store.Stack) ([]string, time.Time) {
+		if !seeded || s.Name != photosStack {
+			return nil, time.Time{}
+		}
+		return []string{"web"}, since
+	}
+	service, err := deploys.New(deploys.Deps{Stacks: st, Requests: svc, Hosts: hosts, Dill: ag.Dill(), Git: gr, Waits: waits})
 	if err != nil {
 		local.Close()
 		return nil, nil, err
 	}
 	h.EnableDeploys(service)
 	service.NoteAutoDeploy(localAutoDeployStack, deploys.AutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
-	if rollback || eng.scenario == "compose" {
+	if seeded {
 		h.EnableImageUpdates(filepath.Join(dir, "update-checks.json"))
-		since := time.Now().Add(-12 * time.Minute)
-		h.EnableReliability(func(s *store.Stack) ([]string, time.Time) {
-			if s.Name != photosStack {
-				return nil, time.Time{}
-			}
-			return []string{"web"}, since
-		})
 	}
 	return local.Close, records, nil
 }

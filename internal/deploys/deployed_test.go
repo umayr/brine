@@ -1,8 +1,7 @@
-package web
+package deploys
 
 import (
-	"encoding/json"
-	"fmt"
+	"github.com/umayr/brine/internal/hosttest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,34 +12,11 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-var hostRecordSeq int
-
-// revID is a made-up revision of a deploy record.
-func revID(n int) string { return strings.Repeat(fmt.Sprintf("%x", n), 64) }
-
-// hostRecord is a deploy record sent ago before now, as the service saves it.
-func hostRecord(host string, action hostdeploy.Action, outcome hostdeploy.Outcome, source, rev string, ago time.Duration, result string) *hostdeploy.Record {
-	hostRecordSeq++
-	sent := time.Now().UTC().Add(-ago)
-	rec := &hostdeploy.Record{
-		Version: 1, RequestID: fmt.Sprintf("%032x", hostRecordSeq), Stack: "demo", Host: host, Action: action,
-		CreatedAt: sent.Add(-time.Minute), SentAt: &sent, Source: source, Revision: rev,
-		State: hostdeploy.StateRecorded, Outcome: outcome,
-	}
-	if outcome == "" {
-		rec.State = hostdeploy.StateSending
-	}
-	if result != "" {
-		rec.Result = json.RawMessage(result)
-	}
-	return rec
-}
-
-// Declined, fenced, reviewed, stop, start and restart records changed nothing
+// Declined, fenced, reviewed, stop, start, restart and job records changed nothing
 // that counts, and records for another host are not this stack's.
 func TestHostAttemptsInLedgerTerms(t *testing.T) {
 	ws := func(action hostdeploy.Action, outcome hostdeploy.Outcome, ago time.Duration, result string) *hostdeploy.Record {
-		return hostRecord("local", action, outcome, "workspace", "", ago, result)
+		return hosttest.Record("local", action, outcome, "workspace", "", ago, result)
 	}
 	reviewed := ws("up", "", time.Minute, "")
 	reviewed.State = hostdeploy.StateReviewed
@@ -52,10 +28,10 @@ func TestHostAttemptsInLedgerTerms(t *testing.T) {
 		reviewed, fenced, old,
 		ws("up", "declined", time.Minute, ""),
 		ws("stop", "succeeded", time.Minute, ""),
-		hostRecord("h1", "up", "succeeded", "workspace", "", time.Minute, ""),
+		hosttest.Record("h1", "up", "succeeded", "workspace", "", time.Minute, ""),
 		ws("up", "running", time.Minute, ""),
 		ws("up", "succeeded", time.Hour, ""),
-		hostRecord("local", "up", "succeeded", "git", "abc1234", time.Hour, ""),
+		hosttest.Record("local", "up", "succeeded", "git", "abc1234", time.Hour, ""),
 		ws("up", "failed", time.Hour, `{"outcome":"failed","resources":[{"verb":"create","state":"not_attempted"},{"verb":"network","state":"kept"}]}`),
 		ws("up", "failed", time.Hour, `{"outcome":"failed","resources":[{"verb":"create","state":"done"},{"verb":"create","state":"not_attempted"}]}`),
 		ws("up", "failed", time.Hour, `{"outcome":"failed","resources":[{"verb":"recreate","state":"failed"}]}`),
@@ -66,6 +42,7 @@ func TestHostAttemptsInLedgerTerms(t *testing.T) {
 		ws("teardown", "succeeded", time.Hour, ""),
 		ws("teardown", "unknown", time.Hour, ""),
 		ws("restart", "succeeded", time.Hour, ""),
+		ws(hostdeploy.ActionJob, "succeeded", time.Hour, ""),
 		// Steps Dill names as left out or with nothing to do changed nothing.
 		ws("up", "failed", time.Hour, `{"outcome":"failed","resources":[{"verb":"create","state":"not_attempted"},{"verb":"save","state":"not_needed"},{"verb":"save","state":"skipped"}]}`),
 	}
@@ -110,25 +87,31 @@ func TestDeployStateReadsTheDeployRecords(t *testing.T) {
 	stack := &store.Stack{Name: "demo", CreatedAt: time.Now().Add(-24 * time.Hour)}
 	dir := t.TempDir()
 	records := hostdeploy.NewStore(dir)
-	mine := hostRecord("local", "up", "succeeded", "workspace", "", time.Hour, "")
-	for _, rec := range []*hostdeploy.Record{mine, hostRecord("h1", "up", "unknown", "workspace", "", time.Minute, "")} {
+	mine := hosttest.Record("local", "up", "succeeded", "workspace", "", time.Hour, "")
+	for _, rec := range []*hostdeploy.Record{mine, hosttest.Record("h1", "up", "unknown", "workspace", "", time.Minute, "")} {
 		if err := records.Save(rec); err != nil {
 			t.Fatal(err)
 		}
 	}
-	h := &Handler{}
-	enableDeploys(t, h, hostdeploy.New(nil, records, nil), false)
-	if d, err := h.deployState(stack, "local"); err != nil || d.State != deployedAt || d.Last.RequestID != mine.RequestID {
+	stacks, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(Deps{Stacks: stacks, Requests: hostdeploy.New(nil, records, nil), Hosts: &Hosts{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, err := s.DeployState(stack, "local"); err != nil || d.State != StateDeployed || d.Last.RequestID != mine.RequestID {
 		t.Fatalf("got %+v %v", d, err)
 	}
 	recreated := &store.Stack{Name: "demo", CreatedAt: time.Now()}
-	if d, err := h.deployState(recreated, "local"); err != nil || d.State != deployedNever {
+	if d, err := s.DeployState(recreated, "local"); err != nil || d.State != StateNever {
 		t.Fatalf("records of an earlier stack of the same name: %+v %v", d, err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "demo", strings.Repeat("f", 32)+".json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.deployState(stack, "local"); err == nil {
+	if _, err := s.DeployState(stack, "local"); err == nil {
 		t.Fatal("unreadable deploy records were read")
 	}
 }

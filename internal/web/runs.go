@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -238,7 +239,7 @@ func executionView(e runs.Execution) runExecutionView {
 	for _, s := range e.Steps {
 		row := runStepView{Step: s, Why: runReason(s.Reason, s.Words)}
 		row.Tone, row.Label = stateWords(stepStates, s.State)
-		if s.Reason == StackNoContainers {
+		if s.Reason == deploys.StackNoContainers {
 			row.Label = "Skipped: not running"
 		}
 		v.Rows = append(v.Rows, row)

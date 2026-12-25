@@ -8,6 +8,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 )
 
 // The stack page offers a job only where the host runs jobs, and a job is
@@ -91,14 +92,11 @@ func TestStackPageRunsAJob(t *testing.T) {
 // it does not undo a stop, or hide a deploy that failed.
 func TestAJobIsNotADeploy(t *testing.T) {
 	job := func(outcome hostdeploy.Outcome, ago time.Duration) *hostdeploy.Record {
-		rec := hostRecord(hostdeploy.LocalHost, hostdeploy.ActionJob, outcome, "workspace", revID(9), ago, "")
+		rec := hosttest.Record(hostdeploy.LocalHost, hostdeploy.ActionJob, outcome, "workspace", hosttest.RevID(9), ago, "")
 		rec.Request = []byte(`{"action":"DEPLOY_ACTION_JOB","jobName":"seed"}`)
 		return rec
 	}
 	failedJob := job("failed", time.Hour)
-	if got := hostAttempts([]*hostdeploy.Record{failedJob, job("succeeded", time.Minute)}, hostdeploy.LocalHost); len(got) != 0 {
-		t.Fatalf("a job counts as a deploy: %+v", got)
-	}
 	if got := recordAction(failedJob); got != "job seed" {
 		t.Fatalf("name: %q", got)
 	}
@@ -108,7 +106,7 @@ func TestAJobIsNotADeploy(t *testing.T) {
 		t.Fatalf("activity: %+v", rows)
 	}
 
-	failedUp := hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", revID(1), 2*time.Hour, "")
+	failedUp := hosttest.Record(hostdeploy.LocalHost, "up", "failed", "workspace", hosttest.RevID(1), 2*time.Hour, "")
 	var kinds []string
 	for _, item := range buildAttention(attentionInput{Now: time.Now(), PendingAfter: time.Hour, Deploys: []stackDeploy{
 		{Stack: "demo", Record: failedUp}, {Stack: "demo", Record: job("succeeded", time.Minute)},

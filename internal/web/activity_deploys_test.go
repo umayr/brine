@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -80,11 +81,11 @@ func TestActivityDeploysOffWithoutHostDeploy(t *testing.T) {
 }
 
 func TestActivityDeploysFromLocalAndPairedStacks(t *testing.T) {
-	local := hostRecord(hostdeploy.LocalHost, "up", "succeeded", "workspace", revID(1), time.Hour, "")
-	paired := hostRecord("h1", "down", "failed", "git", revID(2), 2*time.Hour, "")
+	local := hosttest.Record(hostdeploy.LocalHost, "up", "succeeded", "workspace", hosttest.RevID(1), time.Hour, "")
+	paired := hosttest.Record("h1", "down", "failed", "git", hosttest.RevID(2), 2*time.Hour, "")
 	paired.Stack = "other"
 	paired.Reason = "boom: raw reason"
-	reviewed := hostRecord("h1", "up", "", "workspace", revID(3), time.Minute, "")
+	reviewed := hosttest.Record("h1", "up", "", "workspace", hosttest.RevID(3), time.Minute, "")
 	reviewed.State = hostdeploy.StateReviewed
 	a, _ := deploysHarness(t, local, paired, reviewed)
 	snap, src := deploySource(t, a)
@@ -110,7 +111,7 @@ func TestActivityDeploysFromLocalAndPairedStacks(t *testing.T) {
 		}
 		return false
 	}
-	if !has(p, "Dill outcome", "failed") || !has(p, "Dill reason", "boom: raw reason") || !has(p, "Source revision", revID(2)) || !has(p, "Stack source", "git") {
+	if !has(p, "Dill outcome", "failed") || !has(p, "Dill reason", "boom: raw reason") || !has(p, "Source revision", hosttest.RevID(2)) || !has(p, "Stack source", "git") {
 		t.Errorf("raw values missing: %+v", p.Fields)
 	}
 	if p.Links[0].Href != "/stacks/other?tab=history" {
@@ -126,7 +127,7 @@ func TestActivityDeploysFromLocalAndPairedStacks(t *testing.T) {
 
 func TestActivityDeployOutcomeMapping(t *testing.T) {
 	mk := func(outcome hostdeploy.Outcome, ago time.Duration, edit func(*hostdeploy.Record)) *hostdeploy.Record {
-		r := hostRecord("local", "up", outcome, "workspace", revID(1), ago, "")
+		r := hosttest.Record("local", "up", outcome, "workspace", hosttest.RevID(1), ago, "")
 		if edit != nil {
 			edit(r)
 		}
@@ -172,7 +173,7 @@ func TestActivityDeployOutcomeMapping(t *testing.T) {
 
 // One record that cannot be read names its stack and hides no other's deploys.
 func TestActivityShowsDeploysBesideACorruptRecord(t *testing.T) {
-	good := hostRecord("local", "up", "succeeded", "workspace", revID(1), time.Hour, "")
+	good := hosttest.Record("local", "up", "succeeded", "workspace", hosttest.RevID(1), time.Hour, "")
 	a, root := deploysHarness(t, good)
 	dir := filepath.Join(root, "other")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -194,7 +195,7 @@ func TestActivityShowsDeploysBesideACorruptRecord(t *testing.T) {
 }
 
 func TestActivityKeepsTheDeploysOfARemovedStack(t *testing.T) {
-	gone := hostRecord("local", "up", "succeeded", "workspace", revID(1), time.Hour, "")
+	gone := hosttest.Record("local", "up", "succeeded", "workspace", hosttest.RevID(1), time.Hour, "")
 	gone.Stack = "gone"
 	a, _ := deploysHarness(t, gone)
 	if snap, src := deploySource(t, a); src.State != "ok" || len(deployRecs(snap)) != 1 {
@@ -211,7 +212,7 @@ func TestActivityDeploysUnavailableWhenTheirFolderCannotBeRead(t *testing.T) {
 }
 
 func TestActivityDeployDetailRenders(t *testing.T) {
-	rec := hostRecord("h1", "up", "unknown", "workspace", revID(4), time.Hour, "")
+	rec := hosttest.Record("h1", "up", "unknown", "workspace", hosttest.RevID(4), time.Hour, "")
 	rec.Reason = "agent went away"
 	rec.Acknowledged = true
 	a, _ := deploysHarness(t, rec)
@@ -239,7 +240,7 @@ func TestActivityDeployDetailRenders(t *testing.T) {
 func TestActivityDeploySourceFollowsTheActor(t *testing.T) {
 	var recs []*hostdeploy.Record
 	for _, actor := range []string{"admin", "api: ci", "webhook: nightly", "git: abc1234"} {
-		rec := hostRecord("local", "up", "succeeded", "workspace", "", time.Hour, "")
+		rec := hosttest.Record("local", "up", "succeeded", "workspace", "", time.Hour, "")
 		rec.Actor = actor
 		recs = append(recs, rec)
 	}
@@ -255,13 +256,13 @@ func TestActivityDeploySourceFollowsTheActor(t *testing.T) {
 // A start, stop or restart limited to services names them in its row and its
 // fields; one for the whole stack does not.
 func TestActivityNamesTheServicesOfAPerServiceAction(t *testing.T) {
-	scoped := hostRecord("local", "restart", "succeeded", "workspace", "", time.Hour, "")
+	scoped := hosttest.Record("local", "restart", "succeeded", "workspace", "", time.Hour, "")
 	req, err := protojson.Marshal(&agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_RESTART, Stack: "demo", Services: []string{"web", "db"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	scoped.Request = req
-	whole := hostRecord("local", "restart", "succeeded", "workspace", "", time.Hour, "")
+	whole := hosttest.Record("local", "restart", "succeeded", "workspace", "", time.Hour, "")
 	got := deployRecords([]*hostdeploy.Record{scoped, whole}, func(string) string { return "this machine" }, time.Now(), time.Minute)
 	if len(got) != 2 {
 		t.Fatalf("%d records", len(got))

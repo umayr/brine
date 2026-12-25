@@ -147,7 +147,7 @@ func deployedImages(records []*hostdeploy.Record, host string) updates.Deploy {
 		if r.Host != host || r.State == hostdeploy.StateReviewed || r.ActionName() == hostdeploy.ActionJob {
 			continue
 		}
-		if newest == nil || sentAt(r).After(sentAt(newest)) {
+		if newest == nil || r.Sent().After(newest.Sent()) {
 			newest = r
 		}
 		if !r.Succeeded() {
@@ -157,12 +157,12 @@ func deployedImages(records []*hostdeploy.Record, host string) updates.Deploy {
 		if protojson.Unmarshal(r.Plan, &plan) != nil || plan.GetImages() == nil {
 			continue
 		}
-		if deployed == nil || sentAt(r).After(sentAt(deployed)) {
+		if deployed == nil || r.Sent().After(deployed.Sent()) {
 			deployed, images = r, plan.GetImages().GetItems()
 		}
 		// An update applies with pull policy never, whatever the recipe says,
 		// so the recipe's own is read from a deploy that pulled by it.
-		if !r.PulledFirst() && (own == nil || sentAt(r).After(sentAt(own))) {
+		if !r.PulledFirst() && (own == nil || r.Sent().After(own.Sent())) {
 			own, policies = r, plan.GetImages().GetItems()
 		}
 	}

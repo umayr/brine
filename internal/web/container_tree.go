@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
 )
@@ -138,11 +139,11 @@ func ctrGroupOf(host, name string, other bool, list []engine.ContainerInfo, stal
 	g := ctrGroup{Key: host + "/" + kind + "/" + name, Name: name, Level: levelOK}
 	list = slices.Clone(list)
 	slices.SortStableFunc(list, func(a, b engine.ContainerInfo) int {
-		return cmp.Or(levelRank[classifyContainer(a).Mark()]-levelRank[classifyContainer(b).Mark()], compareNames(a.Name, b.Name))
+		return cmp.Or(levelRank[classifyContainer(a).Mark()]-levelRank[classifyContainer(b).Mark()], deploys.CompareNames(a.Name, b.Name))
 	})
 	// A finished job says nothing of its stack, as in the lists of stacks.
 	counted := map[string]bool{}
-	for _, c := range serviceContainers(name, list) {
+	for _, c := range deploys.ServiceContainers(name, list) {
 		counted[c.ID] = true
 	}
 	var dots []pip

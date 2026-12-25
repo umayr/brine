@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -170,7 +171,7 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	// Both are later than the stack was made; earlier ones would be another
 	// stack's.
-	rec := hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", "", -2*time.Minute, "")
+	rec := hosttest.Record(hostdeploy.LocalHost, "up", "failed", "workspace", "", -2*time.Minute, "")
 	rec.Stack = "web"
 	if err := r.svc.Store.Save(rec); err != nil {
 		t.Fatal(err)
@@ -179,7 +180,7 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	if !strings.Contains(page, "<span>Deploy failed. The host did not say why") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) || !strings.Contains(page, "failed") {
 		t.Fatalf("the agent's failed deploy is not in an alert: %s", page)
 	}
-	older := hostRecord(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -time.Minute, "")
+	older := hosttest.Record(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -time.Minute, "")
 	older.Stack = "web"
 	if err := r.svc.Store.Save(older); err != nil {
 		t.Fatal(err)
@@ -187,7 +188,7 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	if page = r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, "<span>Deploy failed. The host did not say why") {
 		t.Fatal("an older failed request hid the agent's newer failure")
 	}
-	newer := hostRecord(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -3*time.Minute, "")
+	newer := hosttest.Record(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -3*time.Minute, "")
 	newer.Stack = "web"
 	if err := r.svc.Store.Save(newer); err != nil {
 		t.Fatal(err)
@@ -197,7 +198,7 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 		t.Fatalf("the newer failed request is not in an alert: %s", page)
 	}
 	// Once something later succeeds, no earlier failure is news any more.
-	later := hostRecord(hostdeploy.LocalHost, "down", "succeeded", "workspace", "", -4*time.Minute, "")
+	later := hosttest.Record(hostdeploy.LocalHost, "down", "succeeded", "workspace", "", -4*time.Minute, "")
 	later.Stack = "web"
 	if err := r.svc.Store.Save(later); err != nil {
 		t.Fatal(err)
