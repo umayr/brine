@@ -1079,8 +1079,8 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	host, deploys := h.deploys.Host(stack)
-	if !deploys {
+	host, deployable := h.deploys.Host(stack)
+	if !deployable {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "This stack deploys locally", Text: "Choose a host as its target first."})
 		return
 	}
@@ -1089,56 +1089,23 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: "That action is not available for host stacks."})
 		return
 	}
-	// The engine gate is for the actions that use the project, as locally. Stop
-	// and down stay available on a mismatched stack, so a wrong recipe can still
-	// be taken down (by labels when the project does not evaluate).
-	// Going back takes the files the host kept, not the workspace or checkout,
-	// so what those say of the engine does not gate it.
 	goBack := r.PostFormValue("goback")
 	if goBack != "" && action != "" && action != hostdeploy.ActionUp {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: "Only a deploy goes back to an earlier version. Nothing was sent."})
 		return
 	}
-	if alignment := h.hostEngineAlignment(stack); alignment.Blocked && goBack == "" && hostdeploy.NeedsProject(action) {
-		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: alignment.Warning + " Update config.engine before planning. Nothing was sent."})
-		return
-	}
-	if action == hostdeploy.ActionUpdate {
+	if action == hostdeploy.ActionUpdate && !h.deploys.EngineBlocked(stack) {
 		h.hostUpdatePlan(w, r, stack)
 		return
-	}
-	// A recover takes neither the project nor variables, so it works when the
-	// stack's files are missing or broken.
-	var vars map[string]string
-	var notes []string
-	var src hostdeploy.Source
-	if action != hostdeploy.ActionRecover {
-		var err error
-		if vars, err = h.deploys.Variables(stack.Name); err != nil {
-			h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Variables unavailable", Text: "Nothing was sent."})
-			return
-		}
-		if goBack != "" {
-		} else if src, err = h.deploys.Source(r.Context(), stack, &notes); err != nil {
-			if hostdeploy.NeedsProject(action) {
-				h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: safeError(err)})
-				return
-			}
-			// Stop and down can go on without the project; the review says so.
-			src = hostdeploy.Source{}
-		}
 	}
 	// Each phase of the Plan has its own bound (hostdeploy.PlanAnswerTimeout,
 	// PlanUploadTimeout); the page's request is not bounded again here.
 	in := hostdeploy.PlanInput{
-		Stack: stack.Name, Host: host, Actor: auth.Identity(r), Entrypoint: stack.EffectiveEntrypoint(),
-		Variables: vars, Source: src, Action: action,
+		Actor: auth.Identity(r), Action: action,
 		Job: strings.TrimSpace(r.PostFormValue("job")), RetryJob: r.PostFormValue("retry_job") == "on",
 		Recover: hostdeploy.RecoverChoice(r.PostFormValue("recover")),
 		// Only this review asks to delete data, and only a teardown can.
 		DeleteData: r.PostFormValue("volumes") == "delete",
-		// A stop or down does without source that is held.
-		Seen: hostdeploy.NeedsProject(action),
 	}
 	if err := dataChoices(r, &in); err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: sentence(err.Error()) + ". Nothing was sent."})
@@ -1153,8 +1120,19 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	in.RemoveSnapshots = chosen(r.PostFormValue("remove"))
 	chooseServiceRemoval(&in, r.PostFormValue("prune"))
 	in.Recreate = r.PostFormValue("recreate") == "on"
-	rec, err := h.hostDeploy.Plan(r.Context(), in)
-	if timeout := (*hostdeploy.TimeoutError)(nil); errors.As(err, &timeout) {
+	var notes []string
+	rec, err := h.deploys.Review(r.Context(), stack, in, &notes)
+	switch timeout := (*hostdeploy.TimeoutError)(nil); {
+	case errors.Is(err, deploys.ErrEngine):
+		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: h.hostEngineAlignment(stack).Warning + " Update config.engine before planning. Nothing was sent."})
+		return
+	case errors.Is(err, deploys.ErrVariables):
+		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Variables unavailable", Text: "Nothing was sent."})
+		return
+	case errors.Is(err, deploys.ErrSource):
+		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: strings.TrimPrefix(safeError(err), deploys.ErrSource.Error()+": ")})
+		return
+	case errors.As(err, &timeout):
 		// Whatever was under way, no review was stored.
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: planTimeoutTitles[timeout.Phase], Text: "Nothing was planned; try again."})
 		return
@@ -1244,36 +1222,18 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid request", http.StatusBadRequest)
 		return
 	}
-	host, deploys := h.deploys.Host(stack)
-	if !deploys {
+	if _, deployable := h.deploys.Host(stack); !deployable {
 		http.Error(w, "This stack deploys locally. Nothing was sent.", http.StatusConflict)
 		return
 	}
-	vars, err := h.deploys.Variables(stack.Name)
-	if err != nil {
-		// A recover takes none.
-		rec, lerr := h.hostDeploy.Store.Load(stack.Name, r.PostFormValue("request"))
-		if lerr != nil || rec.ActionName() != hostdeploy.ActionRecover {
-			http.Error(w, "Variables unavailable. Nothing was sent.", http.StatusServiceUnavailable)
-			return
-		}
+	run, paused, err := h.deploys.Apply(r.Context(), stack, hostdeploy.ApplyInput{
+		RequestID: r.PostFormValue("request"), Actor: auth.Identity(r), TakeOver: r.PostFormValue("take_over") == "on",
+		SendOptions: hostdeploy.SendOptions{Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"]},
+	}, r.PostFormValue("pause_auto_deploy") == "on")
+	if errors.Is(err, deploys.ErrVariables) {
+		http.Error(w, "Variables unavailable. Nothing was sent.", http.StatusServiceUnavailable)
+		return
 	}
-	in := hostdeploy.ApplyInput{
-		Stack: stack.Name, RequestID: r.PostFormValue("request"), Host: host,
-		Actor: auth.Identity(r), Variables: vars, TakeOver: r.PostFormValue("take_over") == "on",
-		Seen: true, SendOptions: hostdeploy.SendOptions{Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"]},
-	}
-	// Auto-deploy is turned off before a go back or a restore is sent, so that
-	// it cannot deploy the new version over it.
-	paused := false
-	if reviewed, lerr := h.hostDeploy.Store.Load(stack.Name, in.RequestID); lerr == nil && (reviewed.GoBack != "" || len(reviewed.Restores()) > 0) && r.PostFormValue("pause_auto_deploy") == "on" {
-		in.BeforeSend = func() error {
-			err := h.deploys.PauseAutoDeploy(stack.Name)
-			paused = err == nil
-			return err
-		}
-	}
-	run, err := h.hostDeploy.Apply(r.Context(), in)
 	if err != nil {
 		n := h.stackMessage(stack, err)
 		w.Header().Set("X-Brine-Host-Apply", "not-sent")

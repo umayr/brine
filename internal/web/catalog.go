@@ -294,24 +294,11 @@ func (h *Handler) writeSecret(ctx context.Context, r *http.Request, name string,
 	if err != nil {
 		return err
 	}
-	host, deploys := h.deploys.Host(stack)
-	if !deploys {
-		return hostdeploy.ErrNotDeployable
-	}
 	snapshot, err := h.secrets.Store.Load(name)
 	if err != nil {
 		return err
 	}
-	vars, err := h.deploys.Variables(name)
-	if err != nil {
-		return err
-	}
-	src, err := h.deploys.Source(ctx, stack, nil)
-	if err != nil {
-		return err
-	}
-	return h.hostDeploy.TypeSecret(ctx, hostdeploy.PlanInput{Stack: name, Host: host, Entrypoint: stack.EffectiveEntrypoint(), Variables: vars, Source: src},
-		s.Name, snapshot.Revision, h.auth.User(r), s.Value)
+	return h.deploys.TypeSecret(ctx, stack, s.Name, snapshot.Revision, h.auth.User(r), s.Value)
 }
 
 // ---------------------------------------------------------------- API

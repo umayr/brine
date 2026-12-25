@@ -32,8 +32,9 @@ var evaluating = strings.Fields(`Validate ValidateContent Copy copy Jobs CheckLi
 // be written here, so that whoever adds it chooses.
 var evaluators = map[string]string{
 	// A person's own Plan and Apply, the only ones that set Seen.
-	"web.Handler.hostPlan":  "evaluates it; a stop or down of all of the stack goes by its labels",
-	"web.Handler.hostApply": "evaluates it",
+	"deploys.Service.Review": "evaluates it; a stop or down of all of the stack goes by its labels",
+	"deploys.Service.Apply":  "evaluates it",
+	"web.Handler.hostApply":  "calls it",
 
 	// Automation, tokens and the buttons without a review.
 	"hostdeploy.Service.Automate":          refused + ", but for a recover and a deletion by typed name, which take nothing of the source",
@@ -75,13 +76,14 @@ var evaluators = map[string]string{
 	// Secret files, which a stack needs before a person can plan it.
 	"web.Handler.typedSecret":             confined,
 	"web.Handler.writeSecret":             confined + "; it is for a catalog app's new stack, or its newer recipe, which is refused while an agent's source is held",
-	"web.Handler.declaredSecrets":         confined,
+	"deploys.Service.DeclaredSecrets":     confined,
+	"deploys.Service.TypeSecret":          confined,
 	"hostdeploy.Service.requirements":     confined,
 	"hostdeploy.Service.heldRequirements": confined,
 	"deploys.Service.confined":            confined,
 	"deploys.New":                         "gives the service confined",
 	"hostdeploy.Service.RewriteSecrets":   lastDeploy,
-	"web.Handler.RewriteSecrets":          lastDeploy,
+	"deploys.Service.RewriteSecrets":      lastDeploy,
 	"server.Server.rewriteSecrets":        lastDeploy,
 
 	// A stack whose source is held is not moved.

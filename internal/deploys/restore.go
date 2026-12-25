@@ -131,15 +131,10 @@ func (s *Service) GoBack(ctx context.Context, name, by, earlier string, pause bo
 	if err != nil {
 		return out, err
 	}
-	host, ok := s.Host(stack)
-	if !ok {
-		return out, hostdeploy.ErrNotDeployable
+	in := hostdeploy.PlanInput{Actor: by, DeployOptions: hostdeploy.DeployOptions{GoBack: earlier, Rollback: hostdeploy.IfSupported}}
+	if err := s.fill(ctx, stack, &in, nil); err != nil {
+		return out, err
 	}
-	vars, err := s.Variables(name)
-	if err != nil {
-		return out, ErrVariables
-	}
-	in := hostdeploy.PlanInput{Stack: name, Host: host, Actor: by, Variables: vars, DeployOptions: hostdeploy.DeployOptions{GoBack: earlier, Rollback: hostdeploy.IfSupported}}
 	if pause && s.AutoDeploys(stack) {
 		in.BeforeSend = func() error {
 			err := s.PauseAutoDeploy(name)

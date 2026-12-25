@@ -19,35 +19,52 @@ import (
 // Input is what such a request plans: the stack's host, variables and project,
 // as the page would send them. confirm is the stack's name as a person typed it.
 func (s *Service) Input(ctx context.Context, name, by string, action hostdeploy.Action, confirm string, services []string) (hostdeploy.PlanInput, *store.Stack, error) {
-	var none hostdeploy.PlanInput
 	stack, err := s.stacks.Get(name)
 	if err != nil {
-		return none, nil, err
+		return hostdeploy.PlanInput{}, nil, err
 	}
+	in := hostdeploy.PlanInput{Actor: by, Action: action, Services: services, SendOptions: hostdeploy.SendOptions{Confirm: confirm}}
+	if err := s.fill(ctx, stack, &in, nil); err != nil {
+		return hostdeploy.PlanInput{}, nil, err
+	}
+	return in, stack, nil
+}
+
+// fill completes in, which says what is asked of the stack and by whom, with the
+// stack's host and what the action takes of its variables and project. notes is
+// as for Source.
+func (s *Service) fill(ctx context.Context, stack *store.Stack, in *hostdeploy.PlanInput, notes *[]string) error {
 	host, deploys := s.Host(stack)
 	if !deploys {
-		return none, nil, hostdeploy.ErrNotDeployable
+		return hostdeploy.ErrNotDeployable
 	}
-	if hostdeploy.NeedsProject(action) && s.EngineBlocked(stack) {
-		return none, nil, ErrEngine // stop and down are not gated, as on the page
+	in.Stack, in.Host, in.Entrypoint = stack.Name, host, stack.EffectiveEntrypoint()
+	if in.Action == hostdeploy.ActionRecover {
+		return nil // so it works when the stack's files are missing or broken
 	}
-	vars, err := s.Variables(name)
-	if err != nil {
-		return none, nil, ErrVariables
+	// Going back takes the files the host kept, so what the stack's own say of the
+	// engine does not gate it. Stop and down are not gated either, so that a wrong
+	// recipe can still be taken down.
+	project := hostdeploy.NeedsProject(in.Action) && in.GoBack == ""
+	if project && s.EngineBlocked(stack) {
+		return ErrEngine
 	}
-	src, err := s.Source(ctx, stack, nil)
-	if err != nil {
-		if hostdeploy.NeedsProject(action) || len(services) > 0 {
-			return none, nil, fmt.Errorf("%w: %v", ErrSource, err)
+	var err error
+	if in.Variables, err = s.Variables(stack.Name); err != nil {
+		return ErrVariables
+	}
+	if in.GoBack != "" {
+		return nil
+	}
+	if in.Source, err = s.Source(ctx, stack, notes); err != nil {
+		if project || len(in.Services) > 0 {
+			return fmt.Errorf("%w: %v", ErrSource, err)
 		}
-		// A stop or down goes on without the project, as on the page; Automate
-		// then refuses to run it by labels unless a person typed the name.
-		src = hostdeploy.Source{}
+		// A stop or down goes on without the project: the review says so, and
+		// Automate runs it by labels only once a person typed the stack's name.
+		in.Source = hostdeploy.Source{}
 	}
-	return hostdeploy.PlanInput{
-		Stack: name, Host: host, Actor: by, Entrypoint: stack.EffectiveEntrypoint(),
-		Variables: vars, Source: src, Action: action, Services: services, SendOptions: hostdeploy.SendOptions{Confirm: confirm},
-	}, stack, nil
+	return nil
 }
 
 // Plan is the plan of an action. Nothing is saved or sent.
@@ -170,11 +187,11 @@ func (s *Service) Recover(ctx context.Context, name, by string, choice hostdeplo
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
-	host, deploys := s.Host(stack)
-	if !deploys {
-		return hostdeploy.AutomateResult{}, hostdeploy.ErrNotDeployable
+	in := hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionRecover, Recover: choice}
+	if err := s.fill(ctx, stack, &in, nil); err != nil {
+		return hostdeploy.AutomateResult{}, err
 	}
-	return s.Requests.Automate(ctx, hostdeploy.PlanInput{Stack: name, Host: host, Actor: by, Action: hostdeploy.ActionRecover, Recover: choice}, nil)
+	return s.Requests.Automate(ctx, in, nil)
 }
 
 // RemoveSecretFiles removes the secret files Brine wrote for stack on its host,
@@ -185,4 +202,41 @@ func (s *Service) RemoveSecretFiles(ctx context.Context, stack *store.Stack) err
 		return errors.New("the stack's host cannot be asked")
 	}
 	return s.Requests.RemoveSecretFiles(ctx, stack.Name, host)
+}
+
+// ---------------------------------------------------------------- reviewed
+
+// Review plans what a person asks on the stack's page, where in says what and by
+// whom, and saves the plan for Apply. Only such a press of Plan evaluates source
+// that is held; a stop or down does without it. notes is as for Source.
+func (s *Service) Review(ctx context.Context, stack *store.Stack, in hostdeploy.PlanInput, notes *[]string) (*hostdeploy.Record, error) {
+	if err := s.fill(ctx, stack, &in, notes); err != nil {
+		return nil, err
+	}
+	in.Seen = hostdeploy.NeedsProject(in.Action)
+	return s.Requests.Plan(ctx, in)
+}
+
+// Apply sends the plan a person reviewed on the stack's page. pause turns Git
+// auto-deploy off before a go back or a restore is sent, so that it cannot
+// deploy the new version over it; paused says that it did.
+func (s *Service) Apply(ctx context.Context, stack *store.Stack, in hostdeploy.ApplyInput, pause bool) (run *hostdeploy.Run, paused bool, err error) {
+	host, deploys := s.Host(stack)
+	if !deploys {
+		return nil, false, hostdeploy.ErrNotDeployable
+	}
+	in.Stack, in.Host, in.Seen = stack.Name, host, true
+	rec, unread := s.Requests.Store.Load(stack.Name, in.RequestID)
+	if in.Variables, err = s.Variables(stack.Name); err != nil && (unread != nil || rec.ActionName() != hostdeploy.ActionRecover) {
+		return nil, false, ErrVariables // a recover takes none
+	}
+	if pause && unread == nil && (rec.GoBack != "" || len(rec.Restores()) > 0) {
+		in.BeforeSend = func() error {
+			err := s.PauseAutoDeploy(stack.Name)
+			paused = err == nil
+			return err
+		}
+	}
+	run, err = s.Requests.Apply(ctx, in)
+	return run, paused, err
 }

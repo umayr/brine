@@ -2,15 +2,12 @@ package web
 
 import (
 	"context"
-	"errors"
 	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/hosts"
-	"github.com/umayr/brine/internal/secretfiles"
 )
 
 func describedAs(kind agentapi.EngineKind) *agentapi.DescribeResponse {
@@ -126,31 +123,6 @@ func TestSecretRefusalsSayWhatToFix(t *testing.T) {
 				t.Errorf("%s lacks %q: %s", tc.refusal.GetReason(), want, body)
 			}
 		}
-	}
-}
-
-// The Secrets panel of a host stack shows what the host reports, and unknown
-// when the host cannot be asked.
-func TestHostSecretStatusComesFromTheHost(t *testing.T) {
-	r := newDeployRig(t)
-	r.host.Secrets = &agentapi.SecretStatusResponse{Answer: &agentapi.SecretStatusResponse_States{States: &agentapi.SecretStates{Items: []*agentapi.SecretState{
-		{Grant: &agentapi.SecretGrant{Name: "api-token"}, Status: "present", Managed: true},
-	}}}}
-	declared := []secretfiles.Status{{Requirement: secretfiles.Requirement{Name: "api-token", Mode: "0400"}, Status: "missing"}, {Requirement: secretfiles.Requirement{Name: "other", Mode: "0400"}}}
-	r.handler.hostSecretStatus(context.Background(), "h1", "web", declared)
-	if declared[0].Status != "present" || declared[1].Status != "" {
-		t.Fatalf("statuses: %+v", declared)
-	}
-
-	// A refusal (for example a read-only host) leaves every status unknown.
-	r.host.Secrets = &agentapi.SecretStatusResponse{Answer: &agentapi.SecretStatusResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "permission_denied"}}}
-	declared = []secretfiles.Status{{Requirement: secretfiles.Requirement{Name: "api-token", Mode: "0400"}}}
-	r.handler.hostSecretStatus(context.Background(), "h1", "web", declared)
-	if declared[0].Status != "" {
-		t.Fatalf("status after a refusal: %+v", declared)
-	}
-	if _, err := r.svc.SecretStatus(context.Background(), "nowhere", "web", nil); !errors.Is(err, hosts.ErrNotFound) {
-		t.Fatalf("unknown host: %v", err)
 	}
 }
 

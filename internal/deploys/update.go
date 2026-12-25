@@ -3,7 +3,6 @@ package deploys
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/umayr/brine/internal/engine"
@@ -45,14 +44,13 @@ func (s *Service) Discover(ctx context.Context, name, by string, notes *[]string
 	if err := held(); err != nil {
 		return nil, err
 	}
-	in, stack, err := s.Input(ctx, name, by, hostdeploy.ActionUpdate, "", nil)
+	stack, err := s.stacks.Get(name)
 	if err != nil {
 		return nil, err
 	}
-	if notes != nil {
-		if in.Source, err = s.Source(ctx, stack, notes); err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrSource, err)
-		}
+	in := hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUpdate}
+	if err := s.fill(ctx, stack, &in, notes); err != nil {
+		return nil, err
 	}
 	// A plain up, so that the plan reports each image's own pull policy.
 	probe := in
