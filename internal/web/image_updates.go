@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
@@ -355,6 +356,7 @@ func (h *Handler) updateRequest(w http.ResponseWriter, r *http.Request) (*store.
 
 // checkNow checks one stack while the request waits.
 func (h *Handler) checkNow(r *http.Request, st *store.Stack) error {
+	audit.Repeats(r.Context())
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Minute)
 	defer cancel()
 	err := h.imageUpdates.checker.Check(ctx, updateStack(st))
