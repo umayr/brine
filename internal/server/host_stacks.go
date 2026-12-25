@@ -20,6 +20,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/web"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // hostStacks lets the API run a host stack's up, stop and down. It is the
@@ -132,11 +133,11 @@ func apiActor(name string) string { return "api: " + cmp.Or(name, "api") }
 
 // outcomeTold is success, failure or unknown, and why.
 func outcomeTold(out hostdeploy.AutomateResult) (outcome, reason string) {
-	_, outcome, _, reason = hostOutcome(out)
-	if outcome == "unavailable" { // declined by the host: nothing ran
-		outcome = "failure"
+	_, told, _, reason := hostOutcome(out)
+	if told == webhooks.OutcomeUnavailable { // declined by the host: nothing ran
+		told = webhooks.OutcomeFailure
 	}
-	return outcome, reason
+	return string(told), reason
 }
 
 // told is what is known of a request that was sent.

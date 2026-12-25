@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"log"
 	"time"
 
@@ -10,15 +9,14 @@ import (
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-func (s *Server) configureWebhookMetadata(ctx context.Context, svc *webhooks.Service) error {
-	observed, ok := s.store.(interface {
-		SetMetadataObserver(store.MetadataObserver)
-		ObserveMetadata(string) (*store.Stack, bool, error)
-	})
-	if !ok {
-		return errors.New("webhook source observation requires an authoritative metadata store")
-	}
-	if e := svc.ConfigureMetadataObservation(func(ctx context.Context, name string) (webhooks.MetadataObservation, error) {
+// metadataStore is a stack store that tells of its changes.
+type metadataStore interface {
+	SetMetadataObserver(store.MetadataObserver)
+	ObserveMetadata(string) (*store.Stack, bool, error)
+}
+
+func observeMetadata(observed metadataStore) webhooks.MetadataObservationFunc {
+	return func(ctx context.Context, name string) (webhooks.MetadataObservation, error) {
 		if ctx.Err() != nil {
 			return webhooks.MetadataObservation{}, ctx.Err()
 		}
@@ -30,9 +28,10 @@ func (s *Server) configureWebhookMetadata(ctx context.Context, svc *webhooks.Ser
 			return webhooks.MetadataObservation{Exists: false}, nil
 		}
 		return webhooks.MetadataObservation{Exists: true, StackID: webhookStackID(st), Head: st.EventHead}, nil
-	}); e != nil {
-		return e
 	}
+}
+
+func journalMetadata(ctx context.Context, observed metadataStore, svc *webhooks.Service) error {
 	if e := svc.ReconcileMetadata(ctx); e != nil {
 		return e
 	}

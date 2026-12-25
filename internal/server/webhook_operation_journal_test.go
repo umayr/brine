@@ -53,7 +53,7 @@ func lifecycleRows(t *testing.T, s *Server) []lifecycleRow {
 
 // assertOneOperation checks that exactly one operation was journaled for the
 // stack: started, and finished with outcome on target, for source kind source.
-func assertOneOperation(t *testing.T, s *Server, action, source, target, outcome string) {
+func assertOneOperation(t *testing.T, s *Server, action, source, target string, outcome webhooks.Outcome) {
 	t.Helper()
 	rows := lifecycleRows(t, s)
 	if len(rows) != 1 {
@@ -98,7 +98,7 @@ func restartWebhooks(t *testing.T, s *Server) {
 	if e := s.webhooks.Close(); e != nil {
 		t.Fatal(e)
 	}
-	svc, e := openWebhooks(s.cfg)
+	svc, e := openWebhooks(s.cfg, nil)
 	if e != nil {
 		t.Fatal(e)
 	}

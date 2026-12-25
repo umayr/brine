@@ -95,7 +95,7 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	must(webhooks.Provision(cfg.WebhooksDir()))
 
 	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), st, nil, nil, authn)
-	s.webhooks, err = openWebhooks(cfg)
+	s.webhooks, err = openWebhooks(cfg, nil)
 	must(err)
 	defer s.webhooks.Close()
 	ctx := context.Background()

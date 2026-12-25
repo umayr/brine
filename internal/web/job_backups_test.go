@@ -104,7 +104,7 @@ func TestStackBackupsPageAndAPI(t *testing.T) {
 
 func TestStackBackupAttention(t *testing.T) {
 	now := time.Date(2030, 1, 10, 0, 0, 0, 0, time.UTC)
-	run := func(status, outcome string, age time.Duration) *webhooks.IncomingRequest {
+	run := func(status webhooks.RequestStatus, outcome webhooks.Outcome, age time.Duration) *webhooks.IncomingRequest {
 		return &webhooks.IncomingRequest{Status: status, Outcome: outcome, CreatedAt: now.Add(-age)}
 	}
 	for name, tc := range map[string]struct {

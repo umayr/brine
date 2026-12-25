@@ -1,10 +1,13 @@
 package webhooks
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -18,209 +21,150 @@ type MetadataObservation struct {
 }
 type MetadataObservationFunc func(context.Context, string) (MetadataObservation, error)
 
-func (s *Service) ConfigureMetadataObservation(observe MetadataObservationFunc) error {
-	s.lifecycle.Lock()
-	defer s.lifecycle.Unlock()
-	if s.running.Load() || s.closed {
-		return ErrConflict
-	}
-	s.metadataObserve = observe
-	return nil
-}
-
 // BeginMetadataMutation journals sanitized intent before the metadata commit.
 // The previous metadata head proves its predecessor committed, closing the
 // callback/crash window before another mutation can replace that evidence.
-func (s *Service) BeginMetadataMutation(ctx context.Context, name, stackID, beforeHead, kind string, events []Event) (string, error) {
-	if !validID(name) || !validID(stackID) || (beforeHead != "" && !validID(beforeHead)) || !contains([]string{"write", "delete", "registry"}, kind) || len(events) == 0 || len(events) > 8 {
+func (s *journal) BeginMetadataMutation(ctx context.Context, name, stackID, beforeHead, kind string, events []Event) (string, error) {
+	if !validID(name) || !validID(stackID) || (beforeHead != "" && !validID(beforeHead)) || !slices.Contains([]string{"write", "delete", "registry"}, kind) || len(events) == 0 || len(events) > 8 {
 		return "", ErrInvalid
 	}
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return "", storage(e)
-	}
-	defer tx.Rollback()
-	if beforeHead != "" {
-		if e = s.confirmMetadataTx(ctx, tx, beforeHead, stackID, true); e != nil && !errors.Is(e, ErrNotFound) {
-			return "", e
-		}
-	}
-	// Terminal journal rows no longer carry recovery evidence: their immutable
-	// events are already in the outbox/seen ledger. Do not let them block source
-	// mutations while waiting for the delivery-history retention deadline.
-	if _, e = tx.ExecContext(ctx, "DELETE FROM metadata_mutations WHERE state IN ('published','aborted')"); e != nil {
-		return "", storage(e)
-	}
-	var count int
-	if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata_mutations WHERE name=? AND state='prepared'", name).Scan(&count); e != nil {
-		return "", storage(e)
-	}
-	if count > 0 {
-		return "", ErrConflict
-	}
-	if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata_mutations").Scan(&count); e != nil {
-		return "", storage(e)
-	}
-	if count >= 100000 {
-		return "", ErrCapacity
-	}
-	id := newID("meta_")
-	now := s.now()
-	for i := range events {
-		if kind == "registry" {
-			if !strings.HasPrefix(name, TargetRegistryScope) || len(name) != len(TargetRegistryScope)+64 || stackID != name || events[i].Stack.ID != "" || !validID(events[i].Target.ID) || !contains([]string{"target.enrolled", "target.updated", "target.removed"}, events[i].Type) {
-				return "", ErrInvalid
+	id, now := newID("meta_"), s.now()
+	e := s.inTx(ctx, func(tx *sql.Tx) error {
+		if beforeHead != "" {
+			if e := s.confirmMetadata(ctx, tx, beforeHead, stackID, true); e != nil && !errors.Is(e, ErrNotFound) {
+				return e
 			}
-		} else if events[i].Stack.ID != stackID || (events[i].Stack.Name != "" && events[i].Stack.Name != name) {
-			return "", ErrInvalid
 		}
-		events[i].ID = id + ":" + string(rune('0'+i))
-		events[i].SchemaVersion = 1
-		events[i].OccurredAt = now
-		if !validEvent(events[i]) {
-			return "", ErrInvalid
+		if n, e := count(ctx, tx, "SELECT COUNT(*) FROM metadata_mutations WHERE name=? AND state='prepared'", name); e != nil || n > 0 {
+			return cmp.Or(e, ErrConflict)
 		}
-	}
-	if _, e = tx.ExecContext(ctx, "INSERT INTO metadata_mutations(id,name,stack_id,before_head,kind,events,state,created,updated) VALUES(?,?,?,?,?,?,'prepared',?,?)", id, name, stackID, beforeHead, kind, marshal(events), encodeTime(now), encodeTime(now)); e != nil {
-		return "", storage(e)
-	}
-	if e := tx.Commit(); e != nil {
-		return "", storage(e)
+		if e := metadataRoom(ctx, tx, 1); e != nil {
+			return e
+		}
+		for i := range events {
+			events[i].ID, events[i].SchemaVersion, events[i].OccurredAt = fmt.Sprintf("%s:%d", id, i), 1, now
+			if !mutationEvent(events[i], name, stackID, kind) || !validEvent(events[i]) {
+				return ErrInvalid
+			}
+		}
+		return write(ctx, tx, "INSERT INTO metadata_mutations(id,name,stack_id,before_head,kind,events,state,created,updated) VALUES(?,?,?,?,?,?,'prepared',?,?)", id, name, stackID, beforeHead, kind, marshal(events), encodeTime(now), encodeTime(now))
+	})
+	if e != nil {
+		return "", e
 	}
 	return id, nil
 }
-func (s *Service) confirmMetadataTx(ctx context.Context, tx *sql.Tx, id, stackID string, recovered bool) error {
-	var b []byte
+
+// mutationEvent reports whether event is about what the mutation changes.
+func mutationEvent(event Event, name, stackID, kind string) bool {
+	if kind == "registry" {
+		return strings.HasPrefix(name, TargetRegistryScope) && len(name) == len(TargetRegistryScope)+64 && stackID == name && event.Stack.ID == "" && validID(event.Target.ID) && slices.Contains([]string{"target.enrolled", "target.updated", "target.removed"}, event.Type)
+	}
+	return event.Stack.ID == stackID && (event.Stack.Name == "" || event.Stack.Name == name)
+}
+
+// metadataRoom removes what is published or aborted, whose events are in the
+// outbox and which proves nothing any more, and says whether n more fit.
+func metadataRoom(ctx context.Context, tx *sql.Tx, n int) error {
+	if e := write(ctx, tx, "DELETE FROM metadata_mutations WHERE state IN ('published','aborted')"); e != nil {
+		return e
+	}
+	if kept, e := count(ctx, tx, "SELECT COUNT(*) FROM metadata_mutations"); e != nil || kept+n > 100000 {
+		return cmp.Or(e, ErrCapacity)
+	}
+	return nil
+}
+
+func (s *journal) confirmMetadata(ctx context.Context, tx *sql.Tx, id, stackID string, recovered bool) error {
+	var stored []byte
 	var state string
-	e := tx.QueryRowContext(ctx, "SELECT events,state FROM metadata_mutations WHERE id=? AND stack_id=?", id, stackID).Scan(&b, &state)
-	if errors.Is(e, sql.ErrNoRows) {
-		return ErrNotFound
+	if e := one(ctx, tx, "SELECT events,state FROM metadata_mutations WHERE id=? AND stack_id=?", id, stackID).into(&stored, &state); e != nil {
+		return e
 	}
-	if e != nil {
-		return storage(e)
-	}
-	if state == "committed" || state == "published" {
+	switch state {
+	case "committed", "published":
 		return nil
-	}
-	if state != "prepared" {
+	case "prepared":
+	default:
 		return ErrConflict
 	}
 	var events []Event
-	if e := json.Unmarshal(b, &events); e != nil {
-		return storage(e)
+	if json.Unmarshal(stored, &events) != nil {
+		return storage(errDamaged)
 	}
 	now := s.now()
 	for i := range events {
 		events[i].OccurredAt = now
 		if recovered {
 			events[i].Reconciled = true
-			if events[i].Reason == "" {
-				events[i].Reason = "reconciled_metadata_commit"
-			}
+			events[i].Reason = cmp.Or(events[i].Reason, "reconciled_metadata_commit")
 		}
 	}
-	_, e = tx.ExecContext(ctx, "UPDATE metadata_mutations SET state='committed',events=?,updated=? WHERE id=? AND state='prepared'", marshal(events), encodeTime(now), id)
-	return storage(e)
+	return write(ctx, tx, "UPDATE metadata_mutations SET state='committed',events=?,updated=? WHERE id=?", marshal(events), encodeTime(now), id)
 }
-func (s *Service) ConfirmMetadataMutation(ctx context.Context, id, stackID string) error {
-	return s.confirmMetadata(ctx, id, stackID, false)
-}
-func (s *Service) confirmMetadata(ctx context.Context, id, stackID string, recovered bool) error {
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return storage(e)
-	}
-	defer tx.Rollback()
-	if e = s.confirmMetadataTx(ctx, tx, id, stackID, recovered); e != nil {
-		return e
-	}
-	return storage(tx.Commit())
+
+func (s *journal) ConfirmMetadataMutation(ctx context.Context, id, stackID string) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error { return s.confirmMetadata(ctx, tx, id, stackID, false) })
 }
 
 // ReconcileMetadata never treats unreadable metadata as deletion or success.
-// Read callbacks execute without any DB transaction, avoiding store/DB inversion.
-func (s *Service) ReconcileMetadata(ctx context.Context) error {
-	if s.metadataObserve != nil {
-		rows, e := s.db.QueryContext(ctx, "SELECT id,name,stack_id,before_head,kind FROM metadata_mutations WHERE state='prepared' ORDER BY updated,id LIMIT 100")
-		if e != nil {
-			return storage(e)
+func (s *journal) ReconcileMetadata(ctx context.Context) error {
+	if s.cfg.ObserveMetadata != nil {
+		if e := s.reconcilePrepared(ctx); e != nil {
+			return e
 		}
-		type record struct{ id, name, stackID, before, kind string }
-		batch := []record{}
-		for rows.Next() {
-			var r record
-			if e := rows.Scan(&r.id, &r.name, &r.stackID, &r.before, &r.kind); e != nil {
-				rows.Close()
-				return storage(e)
-			}
-			batch = append(batch, r)
-		}
-		e = rows.Err()
-		rows.Close()
-		if e != nil {
-			return storage(e)
-		}
-		for _, r := range batch {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			seen, e := s.metadataObserve(ctx, r.name)
-			if e != nil {
-				if _, err := s.db.ExecContext(ctx, "UPDATE metadata_mutations SET updated=? WHERE id=? AND state='prepared'", encodeTime(s.now()), r.id); err != nil {
-					return storage(err)
-				}
-				continue
-			}
-			committed := r.kind == "delete" && !seen.Exists || r.kind != "delete" && seen.Exists && seen.StackID == r.stackID && seen.Head == r.id
-			if committed {
-				if e = s.confirmMetadata(ctx, r.id, r.stackID, true); e != nil && !errors.Is(e, ErrConflict) {
-					return e
-				}
-				continue
-			}
-			aborted := r.kind == "delete" && seen.Exists && seen.StackID == r.stackID && seen.Head == r.before || r.kind != "delete" && (!seen.Exists || seen.StackID == r.stackID && seen.Head == r.before)
-			if aborted {
-				if _, e = s.db.ExecContext(ctx, "UPDATE metadata_mutations SET state='aborted',updated=? WHERE id=? AND state='prepared'", encodeTime(s.now()), r.id); e != nil {
-					return storage(e)
-				}
-			} else {
-				if _, e = s.db.ExecContext(ctx, "UPDATE metadata_mutations SET updated=? WHERE id=? AND state='prepared'", encodeTime(s.now()), r.id); e != nil {
-					return storage(e)
-				}
-			}
-		}
-	}
-	rows, e := s.db.QueryContext(ctx, "SELECT id,events FROM metadata_mutations WHERE state='committed' ORDER BY created LIMIT 100")
-	if e != nil {
-		return storage(e)
 	}
 	type committed struct {
 		id     string
 		events []Event
 	}
-	out := []committed{}
-	for rows.Next() {
-		var id string
-		var events []Event
-		if e := rows.Scan(&id, jsonColumn{&events}); e != nil {
-			rows.Close()
-			return storage(e)
-		}
-		out = append(out, committed{id, events})
-	}
-	e = rows.Err()
-	rows.Close()
+	ready, e := all(ctx, s.db, func(r *committed) []any { return []any{&r.id, jsonColumn{&r.events}} }, "SELECT id,events FROM metadata_mutations WHERE state='committed' ORDER BY created LIMIT 100")
 	if e != nil {
-		return storage(e)
+		return e
 	}
-	for _, r := range out {
+	for _, r := range ready {
 		for _, event := range r.events {
-			if e = s.Publish(ctx, event); e != nil {
+			if e := s.outbox.Publish(ctx, event); e != nil {
 				return e
 			}
 		}
-		if _, e = s.db.ExecContext(ctx, "UPDATE metadata_mutations SET state='published' WHERE id=? AND state='committed'", r.id); e != nil {
-			return storage(e)
+		if e := write(ctx, s.db, "UPDATE metadata_mutations SET state='published' WHERE id=? AND state='committed'", r.id); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
+// reconcilePrepared asks the metadata what became of the mutations nobody
+// confirmed. It asks outside any transaction, avoiding store/DB inversion.
+func (s *journal) reconcilePrepared(ctx context.Context) error {
+	type record struct{ id, name, stackID, before, kind string }
+	batch, e := all(ctx, s.db, func(r *record) []any { return []any{&r.id, &r.name, &r.stackID, &r.before, &r.kind} }, "SELECT id,name,stack_id,before_head,kind FROM metadata_mutations WHERE state='prepared' ORDER BY updated,id LIMIT 100")
+	if e != nil {
+		return e
+	}
+	for _, r := range batch {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		seen, unread := s.cfg.ObserveMetadata(ctx, r.name)
+		at := func(head string) bool { return seen.Exists && seen.StackID == r.stackID && seen.Head == head }
+		committed, aborted := at(r.id), !seen.Exists || at(r.before)
+		if r.kind == "delete" {
+			committed, aborted = !seen.Exists, at(r.before)
+		}
+		if unread == nil && committed {
+			if e := s.inTx(ctx, func(tx *sql.Tx) error { return s.confirmMetadata(ctx, tx, r.id, r.stackID, true) }); e != nil && !errors.Is(e, ErrConflict) {
+				return e
+			}
+			continue
+		}
+		state := "prepared" // asked again after the others
+		if unread == nil && aborted {
+			state = "aborted"
+		}
+		if e := write(ctx, s.db, "UPDATE metadata_mutations SET state=?,updated=? WHERE id=? AND state='prepared'", state, encodeTime(s.now()), r.id); e != nil {
+			return e
 		}
 	}
 	return nil

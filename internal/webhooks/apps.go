@@ -1,10 +1,13 @@
 package webhooks
 
 import (
+	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -37,6 +40,14 @@ type AppSample struct {
 	Held func() bool
 }
 
+// apps are the apps in trouble, and what Brine may do for them.
+type apps struct {
+	*database
+	outbox *outbox
+	mu     sync.Mutex
+	seen   map[string]map[string]*appSight // by target and stack
+}
+
 type appSight struct {
 	since map[string]time.Time // by broken service
 	calm  time.Time
@@ -50,10 +61,10 @@ type brokenApp struct {
 
 // ForgetApps starts the times of a target's apps again: it could not be read,
 // so nothing is known to have lasted.
-func (s *Service) ForgetApps(targetID string) {
-	s.appsMu.Lock()
-	defer s.appsMu.Unlock()
-	delete(s.apps, targetID)
+func (s *apps) ForgetApps(targetID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.seen, targetID)
 }
 
 // WatchApps takes one read of every stack of a target. It publishes
@@ -61,9 +72,9 @@ func (s *Service) ForgetApps(targetID string) {
 // of, and stack.recovered when the services that were told of run again and
 // nothing has been wrong for calmAfter. An app that is stopped or gone instead
 // is forgotten and nothing is said.
-func (s *Service) WatchApps(ctx context.Context, target Resource, samples []AppSample) error {
-	s.appsMu.Lock()
-	defer s.appsMu.Unlock()
+func (s *apps) WatchApps(ctx context.Context, target Resource, samples []AppSample) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	told, e := s.brokenApps(ctx, target.ID)
 	if e != nil {
 		return e
@@ -78,12 +89,12 @@ func (s *Service) WatchApps(ctx context.Context, target Resource, samples []AppS
 			samples = append(samples, AppSample{Stack: was.Stack})
 		}
 	}
-	if s.apps == nil {
-		s.apps = map[string]map[string]*appSight{}
+	if s.seen == nil {
+		s.seen = map[string]map[string]*appSight{}
 	}
-	before, now := s.apps[target.ID], s.now()
+	before, now := s.seen[target.ID], s.now()
 	sights := map[string]*appSight{}
-	s.apps[target.ID] = sights
+	s.seen[target.ID] = sights
 	for _, a := range samples {
 		was, known := told[a.Stack.ID]
 		if !known && len(a.Broken) == 0 || a.Held != nil && a.Held() {
@@ -137,66 +148,47 @@ func (s *Service) WatchApps(ctx context.Context, target Resource, samples []AppS
 	return nil
 }
 
-func (s *Service) brokenApps(ctx context.Context, targetID string) (map[string]brokenApp, error) {
-	rows, e := s.db.QueryContext(ctx, "SELECT stack,value FROM broken_apps WHERE target=?", targetID)
-	if e != nil {
-		return nil, storage(e)
+func (s *apps) brokenApps(ctx context.Context, targetID string) (map[string]brokenApp, error) {
+	type row struct {
+		id    string
+		value []byte
 	}
-	defer rows.Close()
+	rows, e := all(ctx, s.db, func(r *row) []any { return []any{&r.id, &r.value} }, "SELECT stack,value FROM broken_apps WHERE target=?", targetID)
 	out := map[string]brokenApp{}
-	for rows.Next() {
-		var id string
-		var value []byte
+	for _, r := range rows {
 		var app brokenApp
 		// A damaged row may be told again, never taken as fine.
-		if e := rows.Scan(&id, &value); e != nil {
-			return nil, storage(e)
-		}
-		if json.Unmarshal(value, &app) == nil && app.Stack.ID == id {
-			out[id] = app
+		if json.Unmarshal(r.value, &app) == nil && app.Stack.ID == r.id {
+			out[r.id] = app
 		}
 	}
-	if e := rows.Err(); e != nil {
-		return nil, storage(e)
-	}
-	return out, nil
+	return out, e
 }
 
 // tellApp publishes what became of an app and remembers it in one step. keep
 // are the services that are told of now; none forgets the app. An empty event
 // says nothing and only forgets.
-func (s *Service) tellApp(ctx context.Context, event string, stack, target Resource, services, keep []string) error {
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return storage(e)
-	}
-	defer tx.Rollback()
-	if event == "" {
-		s.recordAlerts(ctx, tx, []alertChange{{clears: []string{appSubject(stack.ID, target.ID)}}})
-	} else {
-		out := Event{ID: newID("evt_app_"), SchemaVersion: 1, Type: event, OccurredAt: s.now(), Stack: stack, Target: target,
-			Services: services[:min(len(services), maxEventServices)]}
-		if e = s.publishTx(ctx, tx, out, ""); e != nil {
+func (s *apps) tellApp(ctx context.Context, event string, stack, target Resource, services, keep []string) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if event == "" {
+			s.outbox.alerts.recordAlerts(ctx, tx, []alertChange{{clears: []string{appSubject(stack.ID, target.ID)}}})
+		} else if e := s.publishApp(ctx, tx, event, stack, target, "", services); e != nil {
 			return e
 		}
-	}
-	if len(keep) == 0 {
-		_, e = tx.ExecContext(ctx, "DELETE FROM broken_apps WHERE stack=? AND target=?", stack.ID, target.ID)
-	} else {
-		var count int
-		if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM broken_apps").Scan(&count); e != nil {
-			return storage(e)
+		if len(keep) == 0 {
+			return write(ctx, tx, "DELETE FROM broken_apps WHERE stack=? AND target=?", stack.ID, target.ID)
 		}
-		if count >= maxBrokenApps {
-			return ErrCapacity
+		if n, e := count(ctx, tx, "SELECT COUNT(*) FROM broken_apps"); e != nil || n >= maxBrokenApps {
+			return cmp.Or(e, ErrCapacity)
 		}
-		_, e = tx.ExecContext(ctx, "INSERT INTO broken_apps(stack,target,value) VALUES(?,?,?) ON CONFLICT(stack,target) DO UPDATE SET value=excluded.value",
+		return write(ctx, tx, "INSERT INTO broken_apps(stack,target,value) VALUES(?,?,?) ON CONFLICT(stack,target) DO UPDATE SET value=excluded.value",
 			stack.ID, target.ID, marshal(brokenApp{Stack: stack, Services: keep[:min(len(keep), maxEventServices*4)]}))
-	}
-	if e == nil {
-		e = tx.Commit()
-	}
-	return storage(e)
+	})
+}
+
+func (s *apps) publishApp(ctx context.Context, tx *sql.Tx, event string, stack, target Resource, reason string, services []string) error {
+	return s.outbox.publishTx(ctx, tx, Event{ID: newID("evt_app_"), SchemaVersion: 1, Type: event, OccurredAt: s.now(), Stack: stack, Target: target, Reason: reason,
+		Services: services[:min(len(services), maxEventServices)]}, "")
 }
 
 func appSubject(stackID, targetID string) string {

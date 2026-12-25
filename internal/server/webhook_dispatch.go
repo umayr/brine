@@ -202,7 +202,7 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 		}
 		return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
 	}
-	finish := func(kind, outcome, effects, reason string) {
+	finish := func(kind string, outcome webhooks.Outcome, effects, reason string) {
 		saveCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		if op.Finish(saveCtx, kind, outcome, effects, reason) != nil {
@@ -289,7 +289,7 @@ func (d *webhookDispatcher) ActivityNames() (map[string]string, string, error) {
 
 // gitSync pulls a stack's checkout. It is the same for a stack on this machine
 // and one that deploys to a host: the source lives in Brine either way.
-func (d *webhookDispatcher) gitSync(ctx context.Context, st *store.Stack, op *webhooks.Operation, request webhooks.IncomingRequest, finish func(kind, outcome, effects, reason string), result *webhooks.TriggerResult) webhooks.TriggerResult {
+func (d *webhookDispatcher) gitSync(ctx context.Context, st *store.Stack, op *webhooks.Operation, request webhooks.IncomingRequest, finish func(kind string, outcome webhooks.Outcome, effects, reason string), result *webhooks.TriggerResult) webhooks.TriggerResult {
 	repo, repoErr := d.s.store.RepoDir(st.Name)
 	if repoErr != nil {
 		result.Reason = "source_unavailable"

@@ -2,7 +2,6 @@ package moves
 
 import (
 	"context"
-	"slices"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -121,21 +120,18 @@ func itemsOf(survey *agentapi.MoveSurvey) []Item {
 	return out
 }
 
-func reasons(in []*agentapi.MoveReason, h Host) []Reason {
-	var out []Reason
+// reasons are a host's, with the warnings last.
+func reasons(in []*agentapi.MoveReason, h Host) (out []Reason) {
+	var warnings []Reason
 	for _, r := range in {
-		out = append(out, Reason{Code: r.GetCode(), Warning: r.GetWarning(), Host: h.Name, Kind: r.GetResource().GetKind(), Name: r.GetResource().GetName(), Detail: r.GetDetail(), Remedy: r.GetRemedy()})
-	}
-	slices.SortStableFunc(out, func(a, b Reason) int {
-		switch {
-		case a.Warning == b.Warning:
-			return 0
-		case a.Warning:
-			return 1
+		why := Reason{Code: r.GetCode(), Warning: r.GetWarning(), Host: h.Name, Kind: r.GetResource().GetKind(), Name: r.GetResource().GetName(), Detail: r.GetDetail(), Remedy: r.GetRemedy()}
+		if why.Warning {
+			warnings = append(warnings, why)
+		} else {
+			out = append(out, why)
 		}
-		return -1
-	})
-	return out
+	}
+	return append(out, warnings...)
 }
 
 // estimate is how long the copies take: at best at the speed of a gigabit link,

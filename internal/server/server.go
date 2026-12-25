@@ -266,7 +266,6 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		defer func() { stopWorkers(); s.keeper.wait() }()
 	}
 	if s.webhooks != nil && s.web.Groups() != nil {
-		s.webhooks.SetGroups(s.web.Groups().Identities)
 		wait := s.startGroupRules(workerCtx)
 		defer func() { stopWorkers(); wait() }()
 	}

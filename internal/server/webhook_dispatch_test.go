@@ -52,7 +52,7 @@ func dispatcherServerOn(t *testing.T, engine string) (*Server, *store.FSStore, *
 	}
 	runner.CheckSource = func(path string) error { _, e := st.ReadFile("example", filepath.Base(path)); return e }
 	s := New(cfg, agent.NewLocalAgent(labelEngine{}, runner), st, nil, git.New(), original.authn)
-	svc, e := openWebhooks(cfg)
+	svc, e := openWebhooks(cfg, observeMetadata(st))
 	if e != nil {
 		t.Fatal(e)
 	}

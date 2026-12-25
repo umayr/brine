@@ -934,7 +934,7 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 				if !ok {
 					continue
 				}
-				in.Hooks = append(in.Hooks, hookOutcome{Endpoint: name, Status: d.Status, Attempts: d.Attempts, HTTPStatus: d.HTTPStatus, ErrorCategory: d.ErrorCategory, At: d.UpdatedAt})
+				in.Hooks = append(in.Hooks, hookOutcome{Endpoint: name, Status: string(d.Status), Attempts: d.Attempts, HTTPStatus: d.HTTPStatus, ErrorCategory: d.ErrorCategory, At: d.UpdatedAt})
 			}
 		}
 	}

@@ -12,7 +12,7 @@ import (
 func TestLostInventoryRootDoesNotFabricateStackDeletion(t *testing.T) {
 	ctx := context.Background()
 	s, st, _, _ := dispatcherServer(t)
-	if e := s.configureWebhookMetadata(ctx, s.webhooks); e != nil {
+	if e := journalMetadata(ctx, st, s.webhooks); e != nil {
 		t.Fatal(e)
 	}
 	ep := metadataEndpoint(t, s)

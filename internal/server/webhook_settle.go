@@ -59,7 +59,7 @@ func sentResult(stack string, out hostdeploy.AutomateResult) (webhooks.TriggerRe
 }
 
 // recordResult is a sent deploy's end in a request's words.
-func recordResult(rec *hostdeploy.Record) (result webhooks.TriggerResult, kind, outcome, effects, reason string) {
+func recordResult(rec *hostdeploy.Record) (result webhooks.TriggerResult, kind string, outcome webhooks.Outcome, effects, reason string) {
 	kind, outcome, effects, reason = hostOutcome(hostdeploy.AutomateResult{Record: rec})
 	result = webhooks.TriggerResult{Status: "completed", Outcome: outcome, Reason: reason}
 	switch kind {

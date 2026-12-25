@@ -62,9 +62,7 @@ func TestIncomingWorkerHardCrashDoesNotReplay(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 		defer cancel()
 		d := &crashMarkerDispatcher{marker: filepath.Join(root, "entered"), block: true}
-		if e = s.RunTriggers(ctx, d); e != nil {
-			t.Fatal(e)
-		}
+		must(t, s.RunTriggers(ctx, d))
 		return
 	}
 	root := t.TempDir()
@@ -82,17 +80,13 @@ func TestIncomingWorkerHardCrashDoesNotReplay(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = s.Close(); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.Close())
 	child := exec.Command(os.Args[0], "-test.run=^TestIncomingWorkerHardCrashDoesNotReplay$", "-test.timeout=40s")
 	child.Env = append(os.Environ(), "BRINE_TEST_QUEUE_CRASH_ROOT="+root)
 	var output bytes.Buffer
 	child.Stdout = &output
 	child.Stderr = &output
-	if e = child.Start(); e != nil {
-		t.Fatal(e)
-	}
+	must(t, child.Start())
 	t.Cleanup(func() {
 		if child.ProcessState == nil {
 			child.Process.Kill()
@@ -123,9 +117,7 @@ func TestIncomingWorkerHardCrashDoesNotReplay(t *testing.T) {
 	if e != nil || state != "running" {
 		t.Fatal("kill boundary was not durable running", state, e)
 	}
-	if e = child.Process.Kill(); e != nil {
-		t.Fatal(e)
-	}
+	must(t, child.Process.Kill())
 	if e = child.Wait(); e == nil {
 		t.Fatal("worker exited normally rather than being hard-killed")
 	}

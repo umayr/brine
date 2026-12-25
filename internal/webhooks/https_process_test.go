@@ -123,9 +123,7 @@ func TestRealHTTPSDeliveryPreservesUnknownAndHistory(t *testing.T) {
 		}
 		return response, err
 	})
-	if e = s.Publish(ctx, testEvent("evt_real_https")); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.Publish(ctx, testEvent("evt_real_https")))
 	if sent, e := s.sendOne(ctx); e != nil || !sent {
 		t.Fatal("untrusted attempt not recorded", e)
 	}
@@ -176,9 +174,7 @@ func TestRealHTTPSDeliveryPreservesUnknownAndHistory(t *testing.T) {
 		t.Fatal("real sender did not deliver", attempts, e)
 	}
 	wait(2)
-	if e = s.Redeliver(ctx, deliveryID); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.Redeliver(ctx, deliveryID))
 	wait(3)
 	if calls.Load() != 2 || len(receipts) != 2 {
 		t.Fatal("receiver count differs", calls.Load())

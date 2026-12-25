@@ -161,4 +161,4 @@ func (f *fixtureMove) SetTarget(_ context.Context, m moves.Move, host string) er
 }
 
 func (f *fixtureMove) Hold(context.Context, string) (func(), error) { return func() {}, nil }
-func (f *fixtureMove) Tell(moves.Move, string, *moves.Reason)       {}
+func (f *fixtureMove) Tell(moves.Move, moves.Step, *moves.Reason)   {}

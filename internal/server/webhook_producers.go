@@ -30,7 +30,7 @@ func (o *webhookLifecycleObserver) Started() error {
 }
 func (o *webhookLifecycleObserver) Finished(err error) { o.finish(err, nil) }
 func (o *webhookLifecycleObserver) finish(err error, changed *bool) {
-	kind, outcome, effects, reason := "operation.completed", "success", "unknown", ""
+	kind, outcome, effects, reason := "operation.completed", webhooks.OutcomeSuccess, "unknown", ""
 	if err != nil {
 		if o.started {
 			kind, outcome, reason = "operation.outcome_unknown", "unknown", "execution_unconfirmed"
@@ -47,12 +47,12 @@ func (o *webhookLifecycleObserver) finish(err error, changed *bool) {
 		e = o.op.Finish(ctx, kind, outcome, effects, reason)
 	}
 	o.finished = true
-	status := "completed"
+	status := webhooks.StatusCompleted
 	if kind == "operation.rejected" {
-		status = "rejected"
+		status = webhooks.StatusRejected
 	}
 	if kind == "operation.outcome_unknown" {
-		status = "unknown"
+		status = webhooks.StatusUnknown
 	}
 	o.result = webhooks.TriggerResult{Status: status, Outcome: outcome, Reason: reason, OperationID: o.op.ID()}
 	if e != nil {

@@ -2,6 +2,7 @@ package webhooks
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -15,10 +16,16 @@ import (
 // Saturation is retryable admission pressure, not evidence of a stack action.
 var errAdmissionSaturated = errors.Join(ErrBusy, errors.New("webhook admission saturated"))
 
+// ingress takes deliveries into the queue.
+type ingress struct {
+	*requests
+	admission, waiters, pushReads chan struct{}
+}
+
 // Ingress is mounted outside cookie authentication on an exact /hooks/{id}
 // POST route. It performs its own mandatory HMAC authentication. No cookie,
 // bearer token, query argument or submitted action can expand the grant.
-func (s *Service) Ingress(dispatcher TriggerDispatcher) http.Handler {
+func (s *ingress) Ingress(dispatcher TriggerDispatcher) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
@@ -63,11 +70,11 @@ func (s *Service) Ingress(dispatcher TriggerDispatcher) http.Handler {
 
 // isPush reports whether the trigger takes a forge's push events, whose bodies
 // are larger. Anything else, readable or not, is held to the small signed format.
-func (s *Service) isPush(ctx context.Context, id string) bool {
+func (s *ingress) isPush(ctx context.Context, id string) bool {
 	// Saturated: Accept says so without waiting for the database.
 	select {
-	case s.incomingWaiters <- struct{}{}:
-		defer func() { <-s.incomingWaiters }()
+	case s.waiters <- struct{}{}:
+		defer func() { <-s.waiters }()
 	default:
 		return false
 	}
@@ -113,7 +120,7 @@ func refuse(w http.ResponseWriter, e error) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
 }
 
-func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, body []byte, dispatcher TriggerDispatcher) (IncomingRequest, error) {
+func (s *ingress) Accept(ctx context.Context, id, timestamp, signature string, body []byte, dispatcher TriggerDispatcher) (IncomingRequest, error) {
 	var zero IncomingRequest
 	if len(body) > 4096 || len(timestamp) > 20 || len(signature) > 80 {
 		return zero, ErrUnauthorized
@@ -123,8 +130,8 @@ func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, b
 	// Bound database lookup waiters before authentication too. This is a
 	// resource limit, not action admission; no work is queued by this permit.
 	select {
-	case s.incomingWaiters <- struct{}{}:
-		defer func() { <-s.incomingWaiters }()
+	case s.waiters <- struct{}{}:
+		defer func() { <-s.waiters }()
 	default:
 		return zero, errAdmissionSaturated
 	}
@@ -154,183 +161,179 @@ func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, b
 	if closeErr != nil || close != json.Delim('}') || decoder.Decode(new(any)) != io.EOF || !validID(input.ID) {
 		return zero, ErrInvalid
 	}
-	return s.admit(ctx, trigger, config, input.ID, requestDigest(body), dispatcher)
+	return s.admit(ctx, admission{trigger, config, input.ID, requestDigest(body)}, dispatcher)
 }
 
 // triggerKey reads a trigger, its stored form and its signing secret. An unknown
 // trigger is unauthorized.
-func (s *Service) triggerKey(ctx context.Context, id string) (trigger Trigger, config, key []byte, err error) {
+func (s *ingress) triggerKey(ctx context.Context, id string) (trigger Trigger, config, key []byte, err error) {
 	lookupCtx, stopLookup := context.WithTimeout(ctx, 5*time.Second)
 	defer stopLookup()
 	var sealed []byte
-	e := s.db.QueryRowContext(lookupCtx, "SELECT config,secret FROM triggers WHERE id=?", id).Scan(&config, &sealed)
-	if errors.Is(e, sql.ErrNoRows) {
+	e := one(lookupCtx, s.db, "SELECT config,secret FROM triggers WHERE id=?", id).into(&config, &sealed)
+	if errors.Is(e, ErrNotFound) {
 		return trigger, nil, nil, ErrUnauthorized
 	}
+	if e == nil && json.Unmarshal(config, &trigger) != nil {
+		e = storage(errDamaged)
+	}
 	if e == nil {
-		e = json.Unmarshal(config, &trigger)
+		key, e = s.unseal(sealed)
 	}
-	if e != nil {
-		return trigger, nil, nil, storage(e)
-	}
-	if key, e = s.unseal(sealed); e != nil {
-		return trigger, nil, nil, storage(e)
-	}
-	return trigger, config, key, nil
+	return trigger, config, key, e
+}
+
+// admission is one authenticated delivery on its way into the queue. config is
+// the trigger as it was stored when the delivery was authenticated.
+type admission struct {
+	trigger     Trigger
+	config      []byte
+	key, digest string
 }
 
 // admit queues an authenticated delivery, once for each of its IDs.
-func (s *Service) admit(ctx context.Context, trigger Trigger, config []byte, key, digest string, dispatcher TriggerDispatcher) (IncomingRequest, error) {
+func (s *ingress) admit(ctx context.Context, a admission, dispatcher TriggerDispatcher) (IncomingRequest, error) {
 	var zero IncomingRequest
-	id := trigger.ID
 	waitCtx, stopWaiting := context.WithTimeout(ctx, 5*time.Second)
 	defer stopWaiting()
 	select {
-	case s.incomingAdmission <- struct{}{}:
-		defer func() { <-s.incomingAdmission }()
+	case s.admission <- struct{}{}:
+		defer func() { <-s.admission }()
 	case <-waitCtx.Done():
 		return zero, errAdmissionSaturated
 	}
-	var refreshed []byte
-	e := s.db.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", id).Scan(&refreshed)
-	if e != nil && !errors.Is(e, sql.ErrNoRows) {
-		return zero, storage(e)
-	}
-	if errors.Is(e, sql.ErrNoRows) || !bytes.Equal(refreshed, config) || trigger.Expired(s.now()) {
-		return zero, ErrUnauthorized
+	if stands, e := a.stands(ctx, s.db); e != nil || !stands || a.trigger.Expired(s.now()) {
+		return zero, cmp.Or(e, ErrUnauthorized)
 	}
 	// Authenticated duplicate delivery returns the same durable request, even
 	// while the dispatcher is unavailable. It never queues another execution.
-	var existing, digestBefore string
-	var priorBinding []byte
-	e = s.db.QueryRowContext(ctx, "SELECT record,digest,binding FROM incoming_requests WHERE trigger_id=? AND idempotency_key=?", id, key).Scan(&existing, &digestBefore, &priorBinding)
-	if e == nil {
-		if digest != digestBefore || !bytes.Equal(priorBinding, config) {
-			return zero, ErrConflict
-		}
-		if e := json.Unmarshal([]byte(existing), &zero); e != nil {
-			return zero, storage(e)
-		}
-		return zero, nil
+	if before, e := a.earlier(ctx, s.db); !errors.Is(e, ErrNotFound) {
+		return before, e
 	}
-	if !errors.Is(e, sql.ErrNoRows) {
-		return zero, storage(e)
-	}
-	if !s.incomingAdmissionAvailable() {
+	if s.incoming.stopped() {
 		return zero, errStorage
 	}
 	if dispatcher == nil {
 		return zero, ErrUnsupported
 	}
-	if e = s.reserveValidation(ctx, trigger); e != nil {
+	if e := s.reserveValidation(ctx, a.trigger); e != nil {
 		return zero, e
 	}
 	validateCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	validationErr := dispatcher.Validate(validateCtx, trigger)
+	validationErr := dispatcher.Validate(validateCtx, a.trigger)
 	timedOut := validateCtx.Err() != nil
 	cancel()
-	if timedOut || errors.Is(validationErr, context.DeadlineExceeded) || errors.Is(validationErr, context.Canceled) {
+	switch {
+	case timedOut || errors.Is(validationErr, context.DeadlineExceeded) || errors.Is(validationErr, context.Canceled):
 		return zero, errStorage
-	}
-	if errors.Is(validationErr, ErrHostStack) {
+	case errors.Is(validationErr, ErrHostStack):
 		return zero, ErrHostStack
-	}
-	if validationErr != nil {
+	case validationErr != nil:
 		return zero, ErrUnsupported
 	}
-	tx, e := s.db.BeginTx(ctx, nil)
+	var accepted IncomingRequest
+	e := s.inTx(ctx, func(tx *sql.Tx) (e error) {
+		accepted, e = s.accept(ctx, tx, a)
+		return e
+	})
 	if e != nil {
-		return zero, storage(e)
-	}
-	defer tx.Rollback()
-	// Re-read after validation: concurrent changes or revocation must invalidate
-	// the authenticated snapshot, not turn it into a newly expanded grant.
-	var current []byte
-	e = tx.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", id).Scan(&current)
-	if e != nil && !errors.Is(e, sql.ErrNoRows) {
-		return zero, storage(e)
-	}
-	if errors.Is(e, sql.ErrNoRows) || !bytes.Equal(current, config) {
-		return zero, ErrConflict
-	}
-	e = tx.QueryRowContext(ctx, "SELECT record,digest,binding FROM incoming_requests WHERE trigger_id=? AND idempotency_key=?", id, key).Scan(&existing, &digestBefore, &priorBinding)
-	if e == nil {
-		if digest != digestBefore || !bytes.Equal(priorBinding, config) {
-			return zero, ErrConflict
-		}
-		if e := json.Unmarshal([]byte(existing), &zero); e != nil {
-			return zero, storage(e)
-		}
-		return zero, nil
-	}
-	if !errors.Is(e, sql.ErrNoRows) {
-		return zero, storage(e)
-	}
-	if !s.incomingAdmissionAvailable() {
-		return zero, errStorage
-	}
-	now := s.now()
-	if trigger.Expired(now) {
-		return zero, ErrUnauthorized
-	}
-	var count int
-	if e := tx.QueryRowContext(ctx, requestsSince, id, encodeTime(now.Add(-time.Minute))).Scan(&count); e != nil {
-		return zero, storage(e)
-	}
-	if count >= trigger.RequestsPerMinute {
-		return zero, ErrRateLimited
-	}
-	if e := tx.QueryRowContext(ctx, busyQuery(trigger), trigger.StackID, trigger.TargetID).Scan(&count); e != nil {
-		return zero, storage(e)
-	}
-	if count > 0 {
-		return zero, ErrBusy
-	}
-	if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running')").Scan(&count); e != nil {
-		return zero, storage(e)
-	}
-	if count >= 1000 {
-		return zero, ErrCapacity
-	}
-	if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM incoming_requests").Scan(&count); e != nil {
-		return zero, storage(e)
-	}
-	if count >= 100000 {
-		return zero, ErrCapacity
-	}
-	accepted := IncomingRequest{ID: newID("req_"), TriggerID: id, IdempotencyKey: key, Status: "accepted", Binding: trigger, CreatedAt: now, UpdatedAt: now}
-	if _, e = tx.ExecContext(ctx, "INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,'accepted',?,?)", accepted.ID, id, key, digest, config, marshal(accepted), encodeTime(now), encodeTime(now)); e != nil {
-		return zero, storage(e)
-	}
-	if e := tx.Commit(); e != nil {
-		return zero, storage(e)
+		return zero, e
 	}
 	return accepted, nil
 }
 
-func (s *Service) Requests(ctx context.Context, triggerID string) ([]IncomingRequest, error) {
-	query := "SELECT record FROM incoming_requests"
-	args := []any{}
-	if triggerID != "" {
-		query += " WHERE trigger_id=?"
-		args = append(args, triggerID)
+// stands reports whether the trigger is still stored as it was.
+func (a admission) stands(ctx context.Context, q querier) (bool, error) {
+	var now []byte
+	e := one(ctx, q, "SELECT config FROM triggers WHERE id=?", a.trigger.ID).into(&now)
+	if errors.Is(e, ErrNotFound) {
+		return false, nil
 	}
-	query += " ORDER BY created DESC,id LIMIT 200"
-	rows, e := s.db.QueryContext(ctx, query, args...)
-	if e != nil {
-		return nil, storage(e)
+	return bytes.Equal(now, a.config), e
+}
+
+// earlier is the request that the same delivery made before, or ErrNotFound.
+func (a admission) earlier(ctx context.Context, q querier) (IncomingRequest, error) {
+	var r IncomingRequest
+	var record, binding []byte
+	var digest string
+	if e := one(ctx, q, "SELECT record,digest,binding FROM incoming_requests WHERE trigger_id=? AND idempotency_key=?", a.trigger.ID, a.key).into(&record, &digest, &binding); e != nil {
+		return r, e
 	}
-	defer rows.Close()
-	out := []IncomingRequest{}
-	for rows.Next() {
-		var r IncomingRequest
-		if e := rows.Scan(jsonColumn{&r}); e != nil {
-			return nil, storage(e)
+	if digest != a.digest || !bytes.Equal(binding, a.config) {
+		return r, ErrConflict
+	}
+	if json.Unmarshal(record, &r) != nil {
+		return IncomingRequest{}, storage(errDamaged)
+	}
+	return r, nil
+}
+
+// accept decides after the dispatcher's validation, and queues. Everything is
+// read again: concurrent changes or revocation must invalidate the authenticated
+// snapshot, not turn it into a newly expanded grant.
+func (s *ingress) accept(ctx context.Context, tx *sql.Tx, a admission) (IncomingRequest, error) {
+	var zero IncomingRequest
+	t := a.trigger
+	if stands, e := a.stands(ctx, tx); e != nil || !stands {
+		return zero, cmp.Or(e, ErrConflict)
+	}
+	if before, e := a.earlier(ctx, tx); !errors.Is(e, ErrNotFound) {
+		return before, e
+	}
+	if s.incoming.stopped() {
+		return zero, errStorage
+	}
+	now := s.now()
+	if t.Expired(now) {
+		return zero, ErrUnauthorized
+	}
+	if n, e := count(ctx, tx, requestsSince, t.ID, encodeTime(now.Add(-time.Minute))); e != nil || n >= t.RequestsPerMinute {
+		return zero, cmp.Or(e, ErrRateLimited)
+	}
+	if n, e := count(ctx, tx, busyQuery(t), t.StackID, t.TargetID); e != nil || n > 0 {
+		return zero, cmp.Or(e, ErrBusy)
+	}
+	if e := queueRoom(ctx, tx); e != nil {
+		return zero, e
+	}
+	r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: a.key, Status: StatusAccepted, Binding: t, CreatedAt: now, UpdatedAt: now}
+	if e := saveRequest(ctx, tx, r, ""); e != nil {
+		return zero, e
+	}
+	// What earlier compares the same delivery with: its body, and the trigger as
+	// it is stored.
+	return r, write(ctx, tx, "UPDATE incoming_requests SET digest=?,binding=? WHERE id=?", a.digest, a.config, r.ID)
+}
+
+// busyQuery counts what keeps a stack and target from taking t's next request. A
+// push may queue behind a running one, whose pull may be older than it; the
+// worker still runs a stack's requests one at a time.
+func busyQuery(t Trigger) string {
+	if t.Action == ActionGitPush {
+		return strings.Replace(busyRequests, "'running',", "", 1)
+	}
+	return busyRequests
+}
+
+func (s *ingress) reserveValidation(ctx context.Context, t Trigger) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if n, e := count(ctx, tx, busyQuery(t), t.StackID, t.TargetID); e != nil || n > 0 {
+			return cmp.Or(e, ErrBusy)
 		}
-		out = append(out, r)
-	}
-	if e := rows.Err(); e != nil {
-		return nil, storage(e)
-	}
-	return out, nil
+		var window int64
+		var used int
+		nowWindow := s.now().Unix() / 60
+		e := one(ctx, tx, "SELECT window,used FROM trigger_validation WHERE trigger_id=?", t.ID).into(&window, &used)
+		if e != nil && !errors.Is(e, ErrNotFound) {
+			return e
+		}
+		if window != nowWindow {
+			used = 0
+		}
+		if used >= t.RequestsPerMinute {
+			return ErrRateLimited
+		}
+		return write(ctx, tx, "INSERT INTO trigger_validation(trigger_id,window,used) VALUES(?,?,?) ON CONFLICT(trigger_id) DO UPDATE SET window=excluded.window,used=excluded.used", t.ID, nowWindow, used+1)
+	})
 }

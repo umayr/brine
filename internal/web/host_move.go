@@ -16,6 +16,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/moves"
 	"github.com/umayr/brine/internal/runs"
@@ -287,9 +288,9 @@ func (h *Handler) moveChoices(from string) (out []targetChoice) {
 }
 
 func moveCopies(items []moves.Item, working bool) (out []moveCopy) {
-	words := map[string]string{"": "", "waiting": "not copied yet", "writing": "being copied", "written": "copied, being compared", "verified": "copied and compared"}
+	words := map[string]string{"": "", host.MoveWaiting: "not copied yet", host.MoveWriting: "being copied", host.MoveWritten: "copied, being compared", host.MoveVerified: "copied and compared"}
 	if !working {
-		words["writing"], words["written"] = "not finished", "copied, not compared"
+		words[host.MoveWriting], words[host.MoveWritten] = "not finished", "copied, not compared"
 	}
 	for _, i := range items {
 		c := moveCopy{Kind: i.Kind, Name: i.Name, Size: "size not known", State: words[i.State]}
@@ -382,13 +383,13 @@ func (h *Handler) tiedToTarget(ctx context.Context, stack *store.Stack, left boo
 	return out
 }
 
-var moveStepLabels = map[string]string{
+var moveStepLabels = map[moves.Step]string{
 	moves.Survey: "Look at the data", moves.Check: "Check the new host", moves.Down: "Take the app down", moves.Mark: "Lock the stack on both hosts",
 	moves.Copy: "Copy and compare", moves.Switch: "Change the target", moves.Finish: "Unlock the new host",
 }
 
 // moveStateWords are a move's tone and word.
-var moveStateWords = map[string][2]string{
+var moveStateWords = map[moves.State][2]string{
 	moves.Moving: {"run", "Moving"}, moves.Cancelling: {"run", "Being cancelled"}, moves.Returning: {"run", "Going back to the old copy"},
 	moves.Done: {"ok", "Moved"}, moves.Cancelled: {"neutral", "Cancelled"}, moves.Refused: {"err", "Not started"}, moves.Returned: {"neutral", "Back on the old copy"},
 }
@@ -549,8 +550,8 @@ type moveAPIItem struct {
 
 type moveAPIAnswer struct {
 	ID               string        `json:"id"`
-	State            string        `json:"state"`
-	Step             string        `json:"step"`
+	State            moves.State   `json:"state"`
+	Step             moves.Step    `json:"step"`
 	WaitsForPerson   bool          `json:"waits_for_person"`
 	From             moves.Host    `json:"from"`
 	To               moves.Host    `json:"to"`

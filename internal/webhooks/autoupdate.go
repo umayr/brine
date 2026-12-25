@@ -1,10 +1,8 @@
 package webhooks
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -30,10 +28,6 @@ const (
 	// StepUnclear is no step: the check cannot tell of these images, which a
 	// run refuses, so that a person is told.
 	StepUnclear = "unclear"
-
-	// ReasonStackStopped is a rule leaving a stopped stack stopped, which is
-	// somebody's choice and no alert.
-	ReasonStackStopped = "stack_stopped"
 )
 
 var (
@@ -130,9 +124,9 @@ func (t Trigger) window(now time.Time) (start time.Time, open bool) {
 func (t Trigger) late(created, now time.Time) (reason string, late bool) {
 	if t.Action == ActionAutoUpdate {
 		_, open := t.window(now)
-		return "window_ended", !open
+		return ReasonWindowEnded, !open
 	}
-	return "queued_too_long", now.Sub(created) > LateLimit
+	return ReasonQueuedTooLong, now.Sub(created) > LateLimit
 }
 
 // queueUpdate queues the next change of a rule whose window is open, when it can
@@ -140,48 +134,44 @@ func (t Trigger) late(created, now time.Time) (reason string, late bool) {
 // its target. Each change is tried once in a window, and none after a refusal
 // that would meet them all. A refusal that passes counts as no try, but the
 // next one waits longer each time.
-func (s *Service) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, now time.Time) error {
+func (s *dispatching) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, now time.Time) error {
 	start, open := t.window(now)
-	if !open || s.updates == nil {
+	chooser, ok := s.does.(UpdateChooser)
+	if !open || !ok {
 		return nil
 	}
-	var total, held int
-	e := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM incoming_requests`).Scan(&total)
-	if e == nil {
-		e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.target_id')=?
- AND (json_extract(CAST(binding AS TEXT),'$.stack_id')=? OR status<>'unknown' AND json_extract(CAST(binding AS TEXT),'$.action')=?)`, t.TargetID, t.StackID, ActionAutoUpdate).Scan(&held)
+	held, e := count(ctx, tx, `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.target_id')=?
+ AND (json_extract(CAST(binding AS TEXT),'$.stack_id')=? OR status<>'unknown' AND json_extract(CAST(binding AS TEXT),'$.action')=?)`, t.TargetID, t.StackID, ActionAutoUpdate)
+	if e != nil || held > 0 {
+		return e
 	}
-	if e != nil {
-		return storage(e)
+	if total, _, e := queueSize(ctx, tx); e != nil || total >= maxRequests {
+		return e
 	}
-	if total >= 100000 || held > 0 {
-		return nil
-	}
-	if checker, ok := s.updates.(BusyChecker); ok && checker.Busy(ctx, t) {
+	if s.busy(ctx, t) {
 		return nil
 	}
 	prefix := fmt.Sprintf("window:%d:%s:", t.Version, start.Format("2006-01-02"))
-	skip, e := column(ctx, tx, `SELECT image FROM update_holds WHERE stack_id=?`, t.StackID)
+	skip, e := all(ctx, tx, func(image *string) []any { return []any{image} }, `SELECT image FROM update_holds WHERE stack_id=?`, t.StackID)
 	if e != nil {
 		return e
 	}
-	records, e := column(ctx, tx, `SELECT CAST(record AS TEXT) FROM incoming_requests WHERE trigger_id=? AND substr(idempotency_key,1,?)=? ORDER BY created,rowid`, t.ID, len(prefix), prefix)
+	earlier, e := records[IncomingRequest](ctx, tx, `SELECT record FROM incoming_requests WHERE trigger_id=? AND substr(idempotency_key,1,?)=? ORDER BY created,rowid`, t.ID, len(prefix), prefix)
 	if e != nil {
 		return e
 	}
 	var tried []string
 	passing := 0
 	var last time.Time
-	for _, record := range records {
-		var r IncomingRequest
-		if json.Unmarshal([]byte(record), &r) != nil || r.Change == nil {
+	for _, r := range earlier {
+		if r.Change == nil {
 			return storage(errDamaged)
 		}
 		switch {
-		case r.Status == "rejected" && slices.Contains(passingReasons, r.Reason):
+		case r.Status == StatusRejected && slices.Contains(passingReasons, r.Reason):
 			passing, last = passing+1, r.UpdatedAt
 			continue
-		case r.Status == "rejected" && !slices.Contains(changeRefusals, r.Reason):
+		case r.Status == StatusRejected && !slices.Contains(changeRefusals, r.Reason):
 			return nil
 		}
 		tried = append(tried, r.Change.Key())
@@ -189,7 +179,7 @@ func (s *Service) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, now ti
 	if passing > maxPassing || passing > 0 && now.Before(last.Add(time.Minute<<(passing-1))) {
 		return nil
 	}
-	for _, c := range s.updates.DueUpdates(ctx, t) {
+	for _, c := range chooser.DueUpdates(ctx, t) {
 		if slices.Contains(tried, c.Key()) || slices.ContainsFunc(c.Images, func(image string) bool { return slices.Contains(skip, image) }) {
 			continue
 		}
@@ -197,75 +187,49 @@ func (s *Service) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, now ti
 		if passing > 0 {
 			key = fmt.Sprintf("%s:%d", key, passing)
 		}
-		r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: key, Status: "accepted", Reason: "schedule_due", Binding: t, Change: &c, CreatedAt: now, UpdatedAt: now}
-		return insertRequest(ctx, tx, r)
+		return saveRequest(ctx, tx, IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: key, Status: StatusAccepted, Reason: ReasonScheduleDue, Binding: t, Change: &c, CreatedAt: now, UpdatedAt: now}, "")
 	}
 	return nil
 }
 
-func column(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]string, error) {
-	rows, e := tx.QueryContext(ctx, query, args...)
-	if e != nil {
-		return nil, storage(e)
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var v string
-		if e := rows.Scan(&v); e != nil {
-			return nil, storage(e)
-		}
-		out = append(out, v)
-	}
-	if e := rows.Err(); e != nil {
-		return nil, storage(e)
-	}
-	return out, nil
-}
-
 // holdFailed keeps a rule from trying again what a request of its own failed to
 // update to.
-func holdFailed(ctx context.Context, tx *sql.Tx, r IncomingRequest, t Trigger) error {
-	if r.Change == nil || r.Status != "completed" || r.Outcome != "failure" {
+func holdFailed(ctx context.Context, tx *sql.Tx, r IncomingRequest) error {
+	if r.Change == nil || r.Status != StatusCompleted || r.Outcome != OutcomeFailure {
 		return nil
 	}
 	for _, image := range r.Change.Images {
-		if _, e := tx.ExecContext(ctx, `INSERT OR IGNORE INTO update_holds(stack_id,image,created) VALUES(?,?,?)`, t.StackID, image, encodeTime(r.UpdatedAt)); e != nil {
-			return storage(e)
+		if e := write(ctx, tx, `INSERT OR IGNORE INTO update_holds(stack_id,image,created) VALUES(?,?,?)`, r.Binding.StackID, image, encodeTime(r.UpdatedAt)); e != nil {
+			return e
 		}
 	}
 	return nil
 }
 
 // UpdateRule is the rule of a stack, or nil.
-func (s *Service) UpdateRule(ctx context.Context, stackID string) (*Trigger, error) {
+func (s *triggers) UpdateRule(ctx context.Context, stackID string) (*Trigger, error) {
 	return s.stackTrigger(ctx, stackID, ActionAutoUpdate)
 }
 
 // UpdateRefusals are the updates of a stack's rules that were refused before
 // anything was sent, newest first. Of the same refusal again and again, only
 // the newest is listed.
-func (s *Service) UpdateRefusals(ctx context.Context, stackID string) ([]IncomingRequest, error) {
-	rows, e := s.db.QueryContext(ctx, `SELECT record FROM incoming_requests WHERE status='rejected' AND json_extract(CAST(binding AS TEXT),'$.action')=? AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? ORDER BY created DESC,rowid DESC LIMIT 200`, ActionAutoUpdate, stackID)
+func (s *requests) UpdateRefusals(ctx context.Context, stackID string) ([]IncomingRequest, error) {
+	refused, e := records[IncomingRequest](ctx, s.db, `SELECT record FROM incoming_requests WHERE status='rejected' AND json_extract(CAST(binding AS TEXT),'$.action')=? AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? ORDER BY created DESC,rowid DESC LIMIT 200`, ActionAutoUpdate, stackID)
 	if e != nil {
-		return nil, storage(e)
+		return nil, e
 	}
-	defer rows.Close()
 	var out []IncomingRequest
 	seen := map[string]bool{}
-	for rows.Next() {
-		var r IncomingRequest
-		if e := rows.Scan(jsonColumn{&r}); e != nil || r.Change == nil {
-			return nil, storage(cmp.Or(e, errDamaged))
+	for _, r := range refused {
+		if r.Change == nil {
+			return nil, storage(errDamaged)
 		}
 		// One the host declined has a deploy record of its own.
 		if key := r.Reason + r.Change.Key(); r.Deploy == nil && !seen[key] {
 			seen[key] = true
 			out = append(out, r)
 		}
-	}
-	if e := rows.Err(); e != nil {
-		return nil, storage(e)
 	}
 	return out, nil
 }
