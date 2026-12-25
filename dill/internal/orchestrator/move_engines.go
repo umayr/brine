@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/containers/podman/v5/pkg/bindings/containers"
 	podmanvolumes "github.com/containers/podman/v5/pkg/bindings/volumes"
 	"github.com/containers/podman/v5/pkg/domain/entities/reports"
@@ -18,8 +19,6 @@ import (
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/mount"
 	volumetypes "github.com/docker/docker/api/types/volume"
-	"github.com/docker/docker/client"
-	"github.com/docker/docker/errdefs"
 	"github.com/docker/docker/pkg/stdcopy"
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 )
@@ -292,7 +291,7 @@ func cleanHelper(ctx context.Context, e MoveEngine, name string, err *error) {
 // ended. That removal is waited for: until then the helper holds its volume.
 func (d *DockerEngine) RemoveHelper(ctx context.Context, name string) error {
 	err := d.removeProbe(ctx, name)
-	if !errdefs.IsConflict(err) {
+	if !cerrdefs.IsConflict(err) {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, helperCleanup)
@@ -302,7 +301,7 @@ func (d *DockerEngine) RemoveHelper(ctx context.Context, name string) error {
 	case <-gone:
 		return nil
 	case waited := <-errs:
-		if client.IsErrNotFound(waited) {
+		if cerrdefs.IsNotFound(waited) {
 			return nil
 		}
 		return errors.Join(err, waited)
@@ -345,7 +344,7 @@ func (d *DockerEngine) CreateMoveVolume(ctx context.Context, name string, labels
 	if err == nil {
 		return ErrVolumeTaken
 	}
-	if !client.IsErrNotFound(err) {
+	if !cerrdefs.IsNotFound(err) {
 		return err
 	}
 	made, err = d.cli.VolumeCreate(ctx, volumetypes.CreateOptions{Name: name, Driver: "local", Labels: labels})

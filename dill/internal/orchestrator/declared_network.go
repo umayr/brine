@@ -7,10 +7,10 @@ import (
 	"sort"
 	"strings"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/containers/podman/v5/pkg/bindings"
 	podmannetwork "github.com/containers/podman/v5/pkg/bindings/network"
 	dockertypes "github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/client"
 	"github.com/umayr/brine/dill/internal/config"
 )
 
@@ -155,7 +155,7 @@ func CheckStackNetwork(ctx context.Context, engine any, stack string) error {
 
 func (d *DockerEngine) inspectDeclaredNetwork(ctx context.Context, name string) (*networkEvidence, error) {
 	n, err := d.cli.NetworkInspect(ctx, name, dockertypes.InspectOptions{})
-	if client.IsErrNotFound(err) {
+	if cerrdefs.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {

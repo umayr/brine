@@ -3,10 +3,10 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	cerrdefs "github.com/containerd/errdefs"
 	pv "github.com/containers/podman/v5/pkg/bindings/volumes"
 	pt "github.com/containers/podman/v5/pkg/domain/entities/types"
 	volume "github.com/docker/docker/api/types/volume"
-	"github.com/docker/docker/client"
 	"github.com/umayr/brine/dill/internal/config"
 	"maps"
 	"slices"
@@ -108,7 +108,7 @@ func checkManagedVolume(name, stack string, d config.VolumeDeclaration, v *volum
 
 func (d *DockerEngine) inspectDeclaration(ctx context.Context, name string) (*volumeEvidence, error) {
 	v, err := d.cli.VolumeInspect(ctx, name)
-	if client.IsErrNotFound(err) {
+	if cerrdefs.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {

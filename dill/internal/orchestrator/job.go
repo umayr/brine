@@ -8,11 +8,11 @@ import (
 	"strings"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/containers/podman/v5/pkg/bindings/containers"
 	"github.com/containers/podman/v5/pkg/specgen"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/client"
 
 	"github.com/umayr/brine/dill/internal/config"
 )
@@ -188,7 +188,7 @@ func (d *DockerEngine) RemoveJob(ctx context.Context, id string) error {
 
 func (d *DockerEngine) InspectJob(ctx context.Context, name string) (JobState, error) {
 	info, err := d.cli.ContainerInspect(ctx, name)
-	if client.IsErrNotFound(err) {
+	if cerrdefs.IsNotFound(err) {
 		return JobState{}, ErrNotFound
 	}
 	if err != nil || info.ContainerJSONBase == nil || info.State == nil || info.Config == nil || !validJobID(info.ID) {

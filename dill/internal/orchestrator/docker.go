@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	imagetypes "github.com/docker/docker/api/types/image"
@@ -26,7 +27,6 @@ import (
 	"github.com/docker/docker/api/types/strslice"
 	volumetypes "github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
-	"github.com/docker/docker/errdefs"
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/docker/go-connections/nat"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
@@ -148,9 +148,9 @@ func formatBytes(b int64) string {
 }
 
 func (d *DockerEngine) ImageExists(ctx context.Context, img string) (bool, error) {
-	inspect, _, err := d.cli.ImageInspectWithRaw(ctx, img)
+	inspect, err := d.cli.ImageInspect(ctx, img)
 	if err != nil {
-		if client.IsErrNotFound(err) {
+		if cerrdefs.IsNotFound(err) {
 			return false, nil
 		}
 		return false, err
@@ -161,9 +161,9 @@ func (d *DockerEngine) ImageExists(ctx context.Context, img string) (bool, error
 
 // LocalImageID returns the local image ID, or "" when the image is absent.
 func (d *DockerEngine) LocalImageID(ctx context.Context, img string) (string, error) {
-	inspect, _, err := d.cli.ImageInspectWithRaw(ctx, img)
+	inspect, err := d.cli.ImageInspect(ctx, img)
 	if err != nil {
-		if client.IsErrNotFound(err) {
+		if cerrdefs.IsNotFound(err) {
 			return "", nil
 		}
 		return "", err
@@ -530,7 +530,7 @@ func (d *DockerEngine) StopService(ctx context.Context, name string) error {
 	// No timeout: the engine waits for the container's own stop grace period
 	// (10 seconds when none was set).
 	err := d.cli.ContainerStop(ctx, name, container.StopOptions{})
-	if client.IsErrNotFound(err) || errdefs.IsNotModified(err) {
+	if cerrdefs.IsNotFound(err) || cerrdefs.IsNotModified(err) {
 		return nil
 	}
 	return err
@@ -539,7 +539,7 @@ func (d *DockerEngine) StopService(ctx context.Context, name string) error {
 func (d *DockerEngine) RemoveService(ctx context.Context, name string) error {
 	logger.Debug("removing container", "name", name)
 	err := d.cli.ContainerRemove(ctx, name, container.RemoveOptions{})
-	if client.IsErrNotFound(err) {
+	if cerrdefs.IsNotFound(err) {
 		return nil
 	}
 	return err
@@ -632,7 +632,7 @@ func (d *DockerEngine) ListStacks(ctx context.Context) ([]StackStatus, error) {
 func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveConfig, error) {
 	info, err := d.cli.ContainerInspect(ctx, name)
 	if err != nil {
-		if client.IsErrNotFound(err) {
+		if cerrdefs.IsNotFound(err) {
 			return nil, fmt.Errorf("%w: %s", ErrNotFound, name)
 		}
 		return nil, err
@@ -745,7 +745,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	platform, imageUser := "", ""
 	var imageHealthTest, imageVolumes []string
 	if info.Image != "" {
-		image, _, err := d.cli.ImageInspectWithRaw(ctx, info.Image)
+		image, err := d.cli.ImageInspect(ctx, info.Image)
 		switch {
 		case err == nil:
 			platform = livePlatform(image.Os, image.Architecture, image.Variant, true)
@@ -756,7 +756,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 					imageHealthTest = c.Healthcheck.Test
 				}
 			}
-		case !client.IsErrNotFound(err):
+		case !cerrdefs.IsNotFound(err):
 			return nil, err
 		}
 	}
@@ -859,7 +859,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 
 func (d *DockerEngine) StartExisting(ctx context.Context, name string) error {
 	err := d.cli.ContainerStart(ctx, name, container.StartOptions{})
-	if err != nil && client.IsErrNotFound(err) {
+	if err != nil && cerrdefs.IsNotFound(err) {
 		return fmt.Errorf("%w: %s", ErrNotFound, name)
 	}
 	return err
@@ -867,7 +867,7 @@ func (d *DockerEngine) StartExisting(ctx context.Context, name string) error {
 
 func (d *DockerEngine) ServiceStatus(ctx context.Context, name string) (*ContainerStatus, error) {
 	inspected, err := d.cli.ContainerInspect(ctx, name)
-	if client.IsErrNotFound(err) {
+	if cerrdefs.IsNotFound(err) {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, name)
 	}
 	if err != nil {
@@ -980,9 +980,9 @@ func (d *DockerEngine) RemoveImage(ctx context.Context, image string, force bool
 		// to take, so a forced removal is refused while any container uses
 		// the image and callers name the tag they own, which Docker untags
 		// alone.
-		inspect, _, err := d.cli.ImageInspectWithRaw(ctx, image)
+		inspect, err := d.cli.ImageInspect(ctx, image)
 		if err != nil {
-			if client.IsErrNotFound(err) {
+			if cerrdefs.IsNotFound(err) {
 				return nil
 			}
 			return fmt.Errorf("removing image %s: %w", image, err)
@@ -997,10 +997,10 @@ func (d *DockerEngine) RemoveImage(ctx context.Context, image string, force bool
 	}
 	_, err := d.cli.ImageRemove(ctx, image, imagetypes.RemoveOptions{Force: force})
 	if err != nil {
-		if client.IsErrNotFound(err) {
+		if cerrdefs.IsNotFound(err) {
 			return nil
 		}
-		if errdefs.IsConflict(err) {
+		if cerrdefs.IsConflict(err) {
 			return fmt.Errorf("removing image %s: %w: %w", image, ErrImageKept, err)
 		}
 		return fmt.Errorf("removing image %s: %w", image, err)
@@ -1016,7 +1016,7 @@ func (d *DockerEngine) EnsureVolume(ctx context.Context, name, stackName string)
 	if err == nil {
 		return nil
 	}
-	if !client.IsErrNotFound(err) {
+	if !cerrdefs.IsNotFound(err) {
 		return err
 	}
 	_, err = d.cli.VolumeCreate(ctx, volumetypes.CreateOptions{

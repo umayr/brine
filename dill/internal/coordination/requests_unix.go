@@ -426,8 +426,9 @@ func (s *State) trim(engine, stack string) {
 	}
 	var all []old
 	for _, name := range entries {
-		id, ok := strings.CutPrefix(name, "request-")
-		if id, ok = strings.CutSuffix(id, ".json"); !ok || !hexID(id, 32) {
+		id, isRequest := strings.CutPrefix(name, "request-")
+		id, isJSON := strings.CutSuffix(id, ".json")
+		if !isRequest || !isJSON || !hexID(id, 32) {
 			continue
 		}
 		var st unix.Stat_t

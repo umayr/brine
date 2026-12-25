@@ -146,15 +146,6 @@ func (r *moveRecord) mark() orchestrator.MoveMark {
 	return orchestrator.MoveMark{Stack: r.Stack, ID: r.ID, Role: string(r.Role), OtherHost: r.OtherHost}
 }
 
-func (r *moveRecord) item(kind ResourceKind, name string) *MoveItemState {
-	for i := range r.Items {
-		if r.Items[i].Item.Kind == kind && r.Items[i].Item.Name == name {
-			return &r.Items[i]
-		}
-	}
-	return nil
-}
-
 func moveError(reason Reason, format string, args ...any) error {
 	return &Error{Reason: reason, Detail: detail(fmt.Sprintf(format, args...), nil)}
 }

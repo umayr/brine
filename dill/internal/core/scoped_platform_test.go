@@ -6,7 +6,8 @@ import (
 )
 
 func TestScopedPlatformValidation(t *testing.T) {
-	if err := validateScopedPlatform(nil, "linux"); err == nil {
+	var none context.Context
+	if err := validateScopedPlatform(none, "linux"); err == nil {
 		t.Fatal("nil context accepted")
 	}
 	if err := validateScopedPlatform(context.Background(), "windows"); err == nil {
@@ -18,7 +19,7 @@ func TestScopedPlatformValidation(t *testing.T) {
 	if err := validateScopedPlatform(context.Background(), "darwin"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadConfigWithVars(nil, "unused", nil); err == nil {
+	if _, err := LoadConfigWithVars(none, "unused", nil); err == nil {
 		t.Fatal("nil context accepted by API")
 	}
 }
