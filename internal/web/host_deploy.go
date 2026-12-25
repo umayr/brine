@@ -2116,7 +2116,7 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 	why, paused := "", false
 	var err error
 	if r.PostFormValue("move") != "" {
-		why, paused, err = h.moveFromLostHost(stack, to, r.PostFormValue("confirm"))
+		why, paused, err = h.moveFromLostHost(ctx, stack, to, r.PostFormValue("confirm"))
 	} else {
 		err = h.hostDeploy.SetTarget(ctx, stack.Name, func() error {
 			if why = h.hostTargetRefusal(ctx, stack, to); why != "" {
@@ -2157,7 +2157,7 @@ func (h *Handler) lostHost(id string) (lost, paired bool) {
 // target, keeping its recipe and files, once its name was typed. What runs on
 // the old host stays unknown and nothing is sent anywhere. Git auto-deploy is
 // turned off first, so that the next deploy is one a person reviews.
-func (h *Handler) moveFromLostHost(stack *store.Stack, to, confirm string) (why string, paused bool, err error) {
+func (h *Handler) moveFromLostHost(ctx context.Context, stack *store.Stack, to, confirm string) (why string, paused bool, err error) {
 	if stack.Host == "" {
 		return "Only a stack on a paired host that cannot be reached is moved this way.", false, nil
 	}
@@ -2179,9 +2179,9 @@ func (h *Handler) moveFromLostHost(stack *store.Stack, to, confirm string) (why 
 	}
 	if paired {
 		// It may come back and answer.
-		return "", paused, h.hostDeploy.SetTarget(context.Background(), stack.Name, change)
+		return "", paused, h.hostDeploy.SetTarget(ctx, stack.Name, change)
 	}
-	err = h.hostDeploy.LeaveHost(stack.Name, stack.Host, change)
+	err = h.hostDeploy.LeaveHost(ctx, stack.Name, stack.Host, change)
 	return "", paused, err
 }
 
