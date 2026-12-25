@@ -36,7 +36,11 @@ func validatePublishedPorts(services map[string]*Service) error {
 			key := p.Protocol + "/" + p.Published
 			for _, prior := range seen[key] {
 				if prior.service != name && (ip == "" || prior.ip == "" || ip == prior.ip) {
-					return fmt.Errorf("services %q and %q both publish host port %s/%s (%s and %s)", prior.service, name, p.Published, p.Protocol, hostIPLabel(prior.ip), hostIPLabel(ip))
+					where := "on " + hostIPLabel(ip)
+					if prior.ip != ip {
+						where = fmt.Sprintf("on %s and %s", hostIPLabel(prior.ip), hostIPLabel(ip))
+					}
+					return fmt.Errorf("services %q and %q both publish host port %s/%s %s", prior.service, name, p.Published, p.Protocol, where)
 				}
 			}
 			seen[key] = append(seen[key], binding{name, ip})

@@ -142,7 +142,8 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 					return nil, &EvaluatorError{Err: errors.New(plain)}
 				}
 				values := KnownValues(readVariables(path, exitErr.Stderr), nil)
-				return nil, &EvaluatorError{Err: fmt.Errorf("pkl eval failed:\n%s", Redact(withoutDrawing(string(exitErr.Stderr)), values)), Diagnostics: ParsePklDiagnostics(exitErr.Stderr, filepath.Dir(path), values...)}
+				report := plainReport(string(exitErr.Stderr))
+				return nil, &EvaluatorError{Err: fmt.Errorf("pkl eval failed:\n%s", Redact(report, values)), Diagnostics: ParsePklDiagnostics([]byte(report), filepath.Dir(path), values...)}
 			}
 			return nil, fmt.Errorf("pkl eval: %w", err)
 		}

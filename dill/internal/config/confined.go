@@ -154,8 +154,9 @@ func (c *Confined) eval(ctx context.Context, path string) ([]byte, error) {
 			return nil, &EvaluatorError{Err: errors.New(plain)}
 		}
 		values := KnownValues(c.Variables, nil)
-		diagnostics := ParsePklDiagnostics(stderr.Bytes(), c.Root, values...)
-		message := Redact(withoutDrawing(stderr.String()), values)
+		message := plainReport(stderr.String())
+		diagnostics := ParsePklDiagnostics([]byte(message), c.Root, values...)
+		message = Redact(message, values)
 		if c.Name != "" {
 			loaded, relErr := filepath.Rel(c.Root, path)
 			for i := range diagnostics {
