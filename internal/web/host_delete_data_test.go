@@ -17,12 +17,11 @@ import (
 	"github.com/umayr/brine/internal/testutil"
 )
 
-// teardownRig is a stack on the target whose host lists teardown, and plans the
+// teardownRig is a stack on the target whose host plans the
 // removal of one volume and the keeping of another when asked to delete data.
 func teardownRig(t *testing.T, target string) *deployRig {
 	t.Helper()
 	r := rollbackRig(t, target)
-	r.host.Actions, r.host.Deletes = []string{"up", "teardown"}, true
 	r.host.Answer = func(req *agentapi.DeployRequest) []*agentapi.PlannedChange {
 		volume := func(verb, name, detail string) *agentapi.PlannedChange {
 			return &agentapi.PlannedChange{Verb: verb, Detail: detail, Resource: &agentapi.DeployResource{Kind: "volume", Name: name}}
@@ -87,7 +86,6 @@ func TestTeardownDeletesDataOnlyWhenTheReviewAsks(t *testing.T) {
 func TestTeardownDataDeletionIsRefused(t *testing.T) {
 	r := teardownRig(t, "paired")
 	// Only a teardown takes it.
-	r.host.Actions = []string{"up", "down", "teardown"}
 	for _, action := range []string{"up", "down"} {
 		plans := len(r.host.PlanReqs)
 		out := r.plan(url.Values{"action": {action}, "volumes": {"delete"}})
@@ -95,26 +93,8 @@ func TestTeardownDataDeletionIsRefused(t *testing.T) {
 			t.Errorf("%s planned with data deletion: %s", action, out)
 		}
 	}
-	// An agent that cannot is neither offered it nor sent it.
-	r.host.Deletes = false
-	out := r.plan(url.Values{"action": {"teardown"}})
-	hasAll(t, "old agent", out, "data-host-no-delete-data")
-	hasNone(t, "old agent", out, "data-volumes")
-	plans := len(r.host.PlanReqs)
-	out = r.plan(url.Values{"action": {"teardown"}, "volumes": {"delete"}})
-	if hasAll(t, "old agent", out, "cannot delete a stack&#39;s data"); len(r.host.PlanReqs) != plans {
-		t.Error("an old agent was asked to delete data")
-	}
-	// Nor one that was replaced by an older one after the review.
-	r.host.Deletes = true
-	review := r.plan(url.Values{"action": {"teardown"}, "volumes": {"delete"}})
-	r.host.Deletes = false
-	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "confirm": {"web"}}); w.Code == 200 || r.host.Applies != 0 {
-		t.Fatalf("apply on an old agent: %d applies=%d", w.Code, r.host.Applies)
-	}
 	// Nothing automatic can ask, even naming the stack.
-	r.host.Deletes = true
-	plans = len(r.host.PlanReqs)
+	plans := len(r.host.PlanReqs)
 	_, err := r.svc.Automate(t.Context(), hostdeploy.PlanInput{Stack: "web", Host: "h1", Action: hostdeploy.ActionTeardown, DeleteData: true, SendOptions: hostdeploy.SendOptions{Confirm: "web"}}, nil)
 	if !errors.Is(err, hostdeploy.ErrDeleteDataRequest) || len(r.host.PlanReqs) != plans || r.host.Applies != 0 {
 		t.Fatalf("automate: %v", err)
@@ -162,8 +142,7 @@ func TestDeletingAStackSaysWhichVolumesStay(t *testing.T) {
 }
 
 // The review says what it cannot know, puts a warning beside the volume it is
-// about, promises nothing it then does not keep, and words an older agent's
-// teardown as that agent does it.
+// about, and promises nothing it then does not keep.
 func TestTeardownReviewWarnings(t *testing.T) {
 	r := teardownRig(t, "paired")
 	answer := r.host.Answer
@@ -178,8 +157,4 @@ func TestTeardownReviewWarnings(t *testing.T) {
 	hasAll(t, "review", review, "A stack that is down but shares one of these volumes is not detected.",
 		`data-host-change-note>may hold this stack&#39;s stored snapshots<`, "Not deployed by Brine", "Teardown acts on what is listed below.", "images and networks of web")
 	hasNone(t, "review", review, "Nothing else changes.")
-	r.host.Deletes = false
-	review = r.plan(url.Values{"action": {"teardown"}})
-	hasAll(t, "old agent", review, "Removes the containers and images of web", "Keeps networks, files")
-	hasNone(t, "old agent", review, "images and networks")
 }

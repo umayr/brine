@@ -25,7 +25,7 @@ func (s Support) Registry(image string) string {
 }
 
 // PullLogin is the saved login the host may use to pull the image, or nil when
-// there is none or its agent does not take one.
+// there is none or the host does not take one.
 func (s *Service) PullLogin(host string, support Support, image string) (*agentapi.RegistryCredentials, error) {
 	registry := support.Registry(image)
 	if registry == dockerHub && !support.SavedHubLogin {
@@ -47,7 +47,7 @@ func (s *Service) LoginRegistries(ctx context.Context, host string, images []str
 	defer cancel()
 	support, err := s.Supports(ctx, host)
 	if err != nil {
-		support = Support{SavedLogins: true, SavedHubLogin: true}
+		support = Support{Deploy: true, SavedHubLogin: true}
 	}
 	out := map[string]string{}
 	for _, image := range images {
@@ -63,7 +63,7 @@ func (s *Service) LoginRegistries(ctx context.Context, host string, images []str
 }
 
 func (s *Service) savedLogin(host string, support Support, registry string) (*agentapi.RegistryCredentials, error) {
-	if s.Login == nil || !support.SavedLogins || registry == "" {
+	if s.Login == nil || !support.Deploy || registry == "" {
 		return nil, nil
 	}
 	return s.Login(host, registry)
@@ -105,7 +105,7 @@ func pulledBy(plan *agentapi.DeployPlan) []string {
 }
 
 // LoginNotSent is why a host did not send a saved login, by the word its agent
-// gave. A word only a newer agent has is not repeated.
+// gave.
 func LoginNotSent(why string) error {
 	return cmp.Or(dill.LoginBlock(why), errors.New("the host found it unsafe"))
 }

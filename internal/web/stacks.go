@@ -598,13 +598,11 @@ type stackDetailData struct {
 	// HostGone means it is no longer paired, and ForgetUnresolved that a request
 	// sent to it has no final answer.
 	ForgetOffered, HostGone, ForgetUnresolved bool
-	// HostActions are the actions the host offers beyond deploying, in the words
-	// it uses. HostActionsUnknown is set when the host could not be asked.
+	// HostCan are the actions the page offers beyond deploying.
+	// HostActionsUnknown is set when the host could not be asked.
 	HostCanUpdate, HostCanStart, HostCanStop, HostCanRestart, HostCanDown, HostCanTeardown bool
-	// HostCanRunJob is set when the host runs jobs.
-	HostCanRunJob      bool
-	HostActionsUnknown bool
-	// HostNoUpdate says why Update is not offered by a host that lists it.
+	HostCanRunJob, HostActionsUnknown                                                      bool
+	// HostNoUpdate says why Update is not offered.
 	HostNoUpdate string
 	// Earlier is set while the host runs a version the operator went back to.
 	Earlier *earlierVersion

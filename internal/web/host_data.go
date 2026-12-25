@@ -146,7 +146,7 @@ func chooseServiceRemoval(in *hostdeploy.PlanInput, choice string) {
 func (d *hostDataReview) removalReview(rec *hostdeploy.Record, plan *agentapi.DeployPlan) {
 	if d.RemoveAsked = rec.RemovesSnapshots(); d.RemoveAsked {
 		d.RemoveChoice = "on"
-	} else if rec.RemovalSupported {
+	} else if hostdeploy.IsDeploy(rec.ActionName()) && !rec.ConfirmedByName() && rec.GoBack == "" {
 		d.RemoveChoice = "off"
 	}
 	for _, r := range plan.GetRemovals() {
@@ -236,8 +236,8 @@ func (h *deployPages) dataReview(ctx context.Context, rec *hostdeploy.Record, pl
 func (h *deployPages) restoreOffers(ctx context.Context, rec *hostdeploy.Record) ([]restoreOffer, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	list, _, restores, err := h.Deploys.Requests.Snapshots(ctx, rec.Stack, rec.Host)
-	if err != nil || !restores {
+	list, err := h.Deploys.Requests.Snapshots(ctx, rec.Stack, rec.Host)
+	if err != nil {
 		return nil, err
 	}
 	records, err := h.Deploys.Records(rec.Stack)
@@ -426,7 +426,7 @@ func (h *deployPages) unknownData(stack *store.Stack, restores map[string]string
 func (h *deployPages) withoutGone(stack, host string, views []unknownView) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	list, _, _, err := h.Deploys.Requests.Snapshots(ctx, stack, host)
+	list, err := h.Deploys.Requests.Snapshots(ctx, stack, host)
 	if err != nil || len(list) == 0 {
 		return
 	}
@@ -493,7 +493,7 @@ func (h *deployPages) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 	data := snapshotList{Stack: stack.Name, HostName: h.hostName(host)}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	list, supported, restores, err := h.Deploys.Requests.Snapshots(ctx, stack.Name, host)
+	list, err := h.Deploys.Requests.Snapshots(ctx, stack.Name, host)
 	used := h.usesSnapshots(stack.Name, host)
 	switch {
 	case err != nil:
@@ -502,11 +502,6 @@ func (h *deployPages) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 		}
 		n := h.hostMessage(err)
 		data.Unavailable = n.Title + ". " + n.Text
-	case !supported:
-		if !used {
-			return
-		}
-		data.Unavailable = hostdeploy.ErrSnapshotsUnsupported.Error()
 	case len(list) == 0 && !used:
 		return
 	}
@@ -531,7 +526,7 @@ func (h *deployPages) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 			// offered only when the image was read as there.
 			row.Unchecked = row.Expired && images == nil
 		}
-		row.CanRestore = mayOf(r).CanOwn() && restores && readable && hostdeploy.Restorable(x) && !row.Gone && !row.Unchecked
+		row.CanRestore = mayOf(r).CanOwn() && readable && hostdeploy.Restorable(x) && !row.Gone && !row.Unchecked
 		if x.GetCreated() != nil {
 			row.Created = x.GetCreated().AsTime()
 		}

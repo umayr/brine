@@ -74,7 +74,7 @@ func (f *fakeDeployer) HoldApplies() (func(), error) {
 
 func newFakeDeployer() *fakeDeployer {
 	return &fakeDeployer{
-		info:    host.Info{API: host.APIVersion, Engine: host.Docker, EngineID: "docker:ENGINE-ONE", Actions: []host.Action{host.Up}},
+		info:    host.Info{Engine: host.Docker, EngineID: "docker:ENGINE-ONE"},
 		results: map[string]host.Result{}, started: make(chan string, 8), release: make(chan host.Result, 1),
 	}
 }
@@ -246,7 +246,7 @@ func TestDescribeSaysDeployOnlyOnceDillIsOpen(t *testing.T) {
 	fake := newFakeDeployer()
 	service.EnableDeploy(&Deploying{Deployer: fake, Snapshots: t.TempDir()})
 	described, err = c.Describe(t.Context(), &agentapi.DescribeRequest{})
-	if err != nil || described.GetDeploy().GetApi() != host.APIVersion || len(described.GetDeploy().GetActions()) != 1 || described.GetEngine().GetId() != "docker:ENGINE-ONE" {
+	if err != nil || described.GetDeploy() == nil || described.GetEngine().GetId() != "docker:ENGINE-ONE" {
 		t.Fatalf("after: %v %v", described, err)
 	}
 	listed := false

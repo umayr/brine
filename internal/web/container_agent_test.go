@@ -43,11 +43,8 @@ func TestManagedContainerActionsGoThroughTheAgent(t *testing.T) {
 // What the agent refuses is said as such, and nothing was sent.
 func TestManagedContainerThroughTheAgentSaysWhatWasRefused(t *testing.T) {
 	h, _ := managedWebHandler(t)
-	host := &hosttest.DeployHost{Actions: []string{"up", "stop"}}
+	host := &hosttest.DeployHost{}
 	enableDeploys(t, h, hosttest.Requests(&localDir{host: host}, hostdeploy.NewStore(t.TempDir())), true)
-	if w := webPost(h.containers.containerStart, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Nothing was sent") || host.Applies != 0 {
-		t.Fatalf("an action the agent does not list: %d %s", w.Code, w.Body)
-	}
 	host.Refusal = &agentapi.Refusal{Reason: "stack_busy"}
 	if w := webPost(h.containers.containerStop, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "stack_busy") || host.Applies != 0 {
 		t.Fatalf("a refused plan: %d %s", w.Code, w.Body)

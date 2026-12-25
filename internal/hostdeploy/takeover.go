@@ -203,7 +203,7 @@ func listStackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack s
 	ctx, cancel := context.WithTimeout(ctx, volumesTimeout)
 	defer cancel()
 	list, err := c.ListResources(ctx, &agentapi.ListResourcesRequest{})
-	if err != nil || list.GetVolumes() == nil || !list.GetVolumes().GetStacksReported() {
+	if err != nil || list.GetVolumes() == nil {
 		return nil, nil, true
 	}
 	containers, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})

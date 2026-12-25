@@ -18,10 +18,6 @@ type GoBackError struct{ Missing string }
 
 func (e *GoBackError) Error() string { return "cannot go back to this version: " + e.Missing }
 
-// ErrPinnedUnsupported means the host's agent cannot run recorded images, so a
-// request that names them is not sent to it.
-var ErrPinnedUnsupported = &GoBackError{"this host's agent cannot run recorded images; update the agent"}
-
 // Succeeded reports whether the record is a deploy that succeeded, which is what
 // can be gone back to.
 func (r *Record) Succeeded() bool {
@@ -105,7 +101,6 @@ func (s *Store) ChangedVariables(then, now *Record) (names []string, known bool)
 // GoBacks is what a stack's host has now to go back with.
 type GoBacks struct {
 	host, engine string
-	support      Support
 	snapshots    map[string]string // ID to digest
 	images       ImagePresence
 }
@@ -113,7 +108,7 @@ type GoBacks struct {
 // GoBacks asks the host what it can run and which uploads and images it still
 // has. It changes nothing.
 func (s *Service) GoBacks(ctx context.Context, stack, host string) (*GoBacks, error) {
-	client, desc, err := s.describe(ctx, host, ActionUp)
+	client, desc, err := s.describe(ctx, host)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +117,7 @@ func (s *Service) GoBacks(ctx context.Context, stack, host string) (*GoBacks, er
 		return nil, err
 	}
 	// Images that could not be read rule nothing out: the plan asks Dill.
-	g := &GoBacks{host: host, engine: desc.GetEngine().GetId(), support: supportOf(desc), snapshots: map[string]string{}, images: s.HostImages(ctx, host)}
+	g := &GoBacks{host: host, engine: desc.GetEngine().GetId(), snapshots: map[string]string{}, images: s.HostImages(ctx, host)}
 	for _, snapshot := range list.GetSnapshots() {
 		if snapshot.GetStack() == stack {
 			g.snapshots[snapshot.GetSnapshotId()] = snapshot.GetDigest()
@@ -141,8 +136,6 @@ func (g *GoBacks) Images(r *Record) (services, jobs map[string]string, err error
 		return nil, nil, &GoBackError{"it was deployed to another host"}
 	case r.EngineID != g.engine:
 		return nil, nil, &GoBackError{"the host's engine changed since then"}
-	case !g.support.PinnedImages:
-		return nil, nil, ErrPinnedUnsupported
 	case r.SnapshotID == "" || r.ArchiveDigest == "" || g.snapshots[r.SnapshotID] != r.ArchiveDigest:
 		return nil, nil, &GoBackError{"the host no longer has the files of that deploy"}
 	}

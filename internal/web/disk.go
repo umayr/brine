@@ -79,8 +79,6 @@ func (h *objectPages) diskData(r *http.Request, id string) *diskUsageData {
 // diskProblem words why a host gave no answer. The error itself is not shown.
 func diskProblem(ctx context.Context, name string, err error) string {
 	switch {
-	case errors.Is(err, hostdeploy.ErrDiskUnsupported):
-		return name + "'s agent is older and cannot report disk usage. Update the agent."
 	case errors.Is(err, hosts.ErrNotConnected):
 		return name + " is not connected, so its disk usage is unknown."
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):

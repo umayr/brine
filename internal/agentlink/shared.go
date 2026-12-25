@@ -14,7 +14,7 @@ import (
 // A read that pages may share is marked as such on its way to an agent, with
 // how many changes Brine has seen: an agent shares it only with reads that
 // carry the same count, so none is answered from before a change Brine knows
-// of. An older agent ignores the mark and reads each time.
+// of.
 
 const sharedReadKey = "brine-shared-read"
 

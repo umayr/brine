@@ -25,7 +25,7 @@ const agentRegistry = "example.test"
 // host's agent takes.
 func (rig *proposeRig) savesLogin(hosts ...string) {
 	rig.t.Helper()
-	rig.host.features = []agentapi.Feature{agentapi.Feature_FEATURE_SAVED_LOGINS, agentapi.Feature_FEATURE_SAVED_HUB_LOGIN}
+	rig.host.features = []agentapi.Feature{agentapi.Feature_FEATURE_SAVED_HUB_LOGIN}
 	login, err := registrylogin.New(agentRegistry, loginUser, loginPassword, len(hosts) == 0, hosts)
 	if err != nil || rig.s.registryLogins.Save(login) != nil {
 		rig.t.Fatal(err)
@@ -45,7 +45,7 @@ func (rig *proposeRig) spoilLogins() {
 // for the agent or for a person, sends the host no login.
 func TestAnAgentLearnsOfNoSavedLogin(t *testing.T) {
 	rig := newProposeRig(t)
-	rig.host.features = []agentapi.Feature{agentapi.Feature_FEATURE_SAVED_LOGINS, agentapi.Feature_FEATURE_SAVED_HUB_LOGIN}
+	rig.host.features = []agentapi.Feature{agentapi.Feature_FEATURE_SAVED_HUB_LOGIN}
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), Logs: true, New: true})
 	draft := draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`"` + agentRegistry + `/web:2"`)})
 	id := rig.saveDraft(token, draft)
@@ -120,8 +120,8 @@ func TestTheReviewNamesTheSavedLogin(t *testing.T) {
 		{"none", func() {}, false, false},
 		{"for another host", func() { rig.savesLogin("h2") }, false, false},
 		{"saved", func() { rig.savesLogin() }, true, false},
-		{"an agent that takes none", func() { rig.host.features = nil }, false, false},
-		{"unreadable", func() { rig.savesLogin(); rig.spoilLogins() }, false, true},
+		{"a read-only host", func() { rig.host.readOnly = true }, false, false},
+		{"unreadable", func() { rig.host.readOnly = false; rig.spoilLogins() }, false, true},
 	} {
 		c.change()
 		page := rig.findings(id, rig.digest(id))

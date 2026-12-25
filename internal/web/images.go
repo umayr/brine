@@ -80,8 +80,7 @@ type imageRowsData struct {
 }
 
 // imageUsers names what uses each image. Managed containers name their stack;
-// others name themselves. A container of an older paired host names its image and
-// not the ID; unsure is set when no image has that name, as any may be the one.
+// others name themselves. A container may name its image and not the ID; unsure is set when no image has that name, as any may be the one.
 func imageUsers(images []engine.ImageInfo, containers []engine.ContainerInfo) (rows []imageRow, unsure bool) {
 	rows = make([]imageRow, len(images))
 	at := map[string]int{}

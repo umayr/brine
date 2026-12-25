@@ -7,7 +7,7 @@ folders](#with-brine). What it refuses, you can move [by hand](#by-hand).
 ## With Brine
 
 **Details → Move to another host**, beside the target, in an owner's browser
-session. Both hosts need deploy access and a [current agent](hosts.md#change-upgrade-move-remove).
+session. Both hosts need deploy access.
 
 1. Choose the host and press **Review**. Brine lists what would be copied, with
    sizes, what stays behind, roughly how long the app is down, and everything that
@@ -50,7 +50,7 @@ the new host.
 Brine refuses, before anything is changed:
 
 - hosts of another engine kind (Docker and Podman) or CPU type, one that is not
-  connected, has no deploy access or an older agent;
+  connected or has no deploy access;
 - a stack that [needs a second person](deploying.md#needs-a-second-person), has a
   request without a final answer, or has an [agent's source](security.md#agents)
   nobody applied;

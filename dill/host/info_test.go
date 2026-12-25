@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"slices"
 	"testing"
 
 	"github.com/umayr/brine/dill/host"
@@ -49,7 +48,7 @@ func TestInfoIdentifiesTheEngine(t *testing.T) {
 				}
 			}
 			first := info()
-			if first.EngineID != want || first.API != host.APIVersion || first.Engine != kind || !first.SecretFiles || !slices.Equal(first.Actions, []host.Action{host.Up, host.Stop, host.Down, host.Remove, host.Teardown, host.Start, host.Restart, host.Job, host.Recover}) {
+			if first.EngineID != want || first.Engine != kind || !first.SecretFiles {
 				t.Fatal(first)
 			}
 			// A renamed host is the same engine.

@@ -16,7 +16,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
@@ -125,8 +124,7 @@ func (h *logPages) stackLogs(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Container not found", http.StatusNotFound)
 		return
 	}
-	open, timed := logOpener(eng, h.timedLogs(host, eng))
-	(&logFeed{open: open, timed: timed, host: host, budget: &h.budget, find: find, follow: follow, tail: tail, marks: marks}).serve(ctx, w, targets)
+	(&logFeed{open: timedLogs(eng), host: host, budget: &h.budget, find: find, follow: follow, tail: tail, marks: marks}).serve(ctx, w, targets)
 }
 
 // stackLogsSave records that logs are saved, and for a span of time sends them
@@ -152,11 +150,6 @@ func (h *logPages) stackLogsSave(w http.ResponseWriter, r *http.Request) {
 	since, until, problem := logSpan(r, time.Now())
 	if problem != "" {
 		http.Error(w, problem, http.StatusBadRequest)
-		return
-	}
-	timed := h.timedLogs(host, eng)
-	if timed == nil {
-		http.Error(w, "This host runs an older version of Brine's agent, so a span of time cannot be saved. Update the agent, or save the lines shown.", http.StatusConflict)
 		return
 	}
 	ctx, done, ok := h.logContext(w, r, saveTimeout)
@@ -189,7 +182,7 @@ func (h *logPages) stackLogsSave(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name+"-logs-"+since.UTC().Format("20060102T150405Z")+".log"))
 	out := &dataSender{w: w, control: http.NewResponseController(w)}
-	writeSavedLogs(ctx, out, timed, targets, since, until)
+	writeSavedLogs(ctx, out, timedLogs(eng), targets, since, until)
 	_ = out.control.SetWriteDeadline(time.Time{}) // the connection is used again
 }
 
@@ -233,7 +226,7 @@ func logSpan(r *http.Request, now time.Time) (since, until time.Time, problem st
 
 // writeSavedLogs merges the containers' logs by time into w, one line of each
 // held at once. The last line says whether the file is whole.
-func writeSavedLogs(ctx context.Context, w io.Writer, timed engine.TimedLogReader, targets []logTarget, since, until time.Time) {
+func writeSavedLogs(ctx context.Context, w io.Writer, open openLog, targets []logTarget, since, until time.Time) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	perService := map[string]int{}
@@ -255,7 +248,7 @@ func writeSavedLogs(ctx context.Context, w io.Writer, timed engine.TimedLogReade
 		sources[i] = s
 		go func() {
 			defer close(s.lines)
-			rc, err := timed.ReadTimedLogs(ctx, t.ID, engine.LogOptions{Since: since, Until: until})
+			rc, err := open(ctx, t.ID, engine.LogOptions{Since: since, Until: until})
 			if err != nil {
 				s.err = err
 				return
@@ -264,7 +257,7 @@ func writeSavedLogs(ctx context.Context, w io.Writer, timed engine.TimedLogReade
 			r := bufio.NewReaderSize(rc, maxLogLine+64)
 			var previous time.Time
 			for {
-				at, text, err := readLogLine(r, true)
+				at, text, err := readLogLine(r)
 				if err != nil {
 					if !errors.Is(err, io.EOF) {
 						s.err = err
@@ -375,15 +368,13 @@ func (h *logPages) streamContainerLogs(w http.ResponseWriter, r *http.Request, h
 		return
 	}
 	defer done()
-	e := eng()
-	open, timed := logOpener(e, h.timedLogs(host, e))
 	// Opened here, so that a container that cannot be read is an error answer.
-	feed := &logFeed{timed: timed, host: host, budget: &logBudget{}, follow: follow, tail: tail, marks: marks}
+	feed := &logFeed{host: host, budget: &logBudget{}, follow: follow, tail: tail, marks: marks}
 	options := engine.LogOptions{Follow: follow, Tail: tail}
 	if mark, ok := feed.lost(""); ok {
 		options = mark.goOn(follow)
 	}
-	rc, err := open(ctx, id, options)
+	rc, err := timedLogs(eng())(ctx, id, options)
 	if err != nil {
 		http.Error(w, "Container logs unavailable", http.StatusBadGateway)
 		return
@@ -394,29 +385,14 @@ func (h *logPages) streamContainerLogs(w http.ResponseWriter, r *http.Request, h
 
 type openLog func(ctx context.Context, id string, o engine.LogOptions) (io.ReadCloser, error)
 
-// logOpener reads e's logs, with times where reader can give them.
-func logOpener(e engine.Engine, reader engine.TimedLogReader) (open openLog, timed bool) {
-	if reader != nil {
-		return reader.ReadTimedLogs, true
+// timedLogs reads e's logs, with the engine's time before every line.
+func timedLogs(e engine.Engine) openLog {
+	if reader, ok := engine.As[engine.TimedLogReader](e); ok {
+		return reader.ReadTimedLogs
 	}
-	return func(ctx context.Context, id string, o engine.LogOptions) (io.ReadCloser, error) {
-		return e.ContainerLogs(ctx, id, o.Follow, o.Tail)
-	}, false
-}
-
-// timedLogs is how to read a log with times on the engine of host, or nil where
-// there is none: an older agent ignores what is asked of it.
-func (h *logPages) timedLogs(host string, e engine.Engine) engine.TimedLogReader {
-	if host != "" {
-		if h.fleet == nil {
-			return nil
-		}
-		if of, ok := h.fleet.dir.Get(host); !ok || !hasFeature(of.Description, agentapi.Feature_FEATURE_LOG_TIMES) {
-			return nil
-		}
+	return func(context.Context, string, engine.LogOptions) (io.ReadCloser, error) {
+		return nil, errors.New("this engine gives no times with its logs")
 	}
-	reader, _ := engine.As[engine.TimedLogReader](e)
-	return reader
 }
 
 // logOptions reads tail, 1 to 1000 (a paired host's agent refuses "all of

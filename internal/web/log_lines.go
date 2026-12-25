@@ -34,7 +34,7 @@ type logLine struct {
 
 // readLogLine reads the next line, at most maxLogLine of it; the rest of a
 // longer one is read and dropped. The buffer of r holds a line and its time.
-func readLogLine(r *bufio.Reader, timed bool) (at time.Time, text string, err error) {
+func readLogLine(r *bufio.Reader) (at time.Time, text string, err error) {
 	raw, err := r.ReadSlice('\n')
 	if len(raw) == 0 && err != nil {
 		return at, "", err
@@ -45,11 +45,9 @@ func readLogLine(r *bufio.Reader, timed bool) (at time.Time, text string, err er
 		cut = true
 		_, err = r.ReadSlice('\n')
 	}
-	if timed {
-		if stamp, rest, _ := strings.Cut(line, " "); stamp != "" {
-			if t, perr := time.Parse(time.RFC3339Nano, stamp); perr == nil {
-				at, line = t.UTC(), rest
-			}
+	if stamp, rest, _ := strings.Cut(line, " "); stamp != "" {
+		if t, perr := time.Parse(time.RFC3339Nano, stamp); perr == nil {
+			at, line = t.UTC(), rest
 		}
 	}
 	if len(line) > maxLogLine {

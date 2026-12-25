@@ -222,7 +222,7 @@ func (h *updatePages) updateRuleView(ctx context.Context, st *store.Stack) updat
 	v.Wait = h.Deploys.WaitDays(t.WaitDays)
 	rule := v.Form
 	v.Rule = &rule
-	if v.Idle = h.ruleIdle(st, *t, never, v.Tags); v.Idle == "" || v.Idle == olderAgent {
+	if v.Idle = h.ruleIdle(st, *t, never, v.Tags); v.Idle == "" {
 		v.Waiting = h.Deploys.Offers(st, *t).Waiting
 	}
 	last, err := h.Webhooks.LastBackup(ctx, t.ID)
@@ -255,8 +255,6 @@ func (h *updatePages) ruleRefusals(ctx context.Context, st *store.Stack) ([]rule
 	return out, err
 }
 
-const olderAgent = "The host's agent is older and cannot look for later versions, so only the same tag is updated."
-
 // ruleNever is why a rule can do nothing for such a stack, or "".
 func ruleNever(st *store.Stack) string {
 	switch {
@@ -283,8 +281,6 @@ func (h *updatePages) ruleIdle(st *store.Stack, t webhooks.Trigger, never string
 		return "Checks for newer images are off in Settings, so nothing is updated."
 	case view.Note != "":
 		return "Nothing is updated until the check works. " + view.Note
-	case view.NoVersions && !slices.Equal(t.Steps, []string{webhooks.StepSame}):
-		return olderAgent
 	case len(tags) > 0 && !slices.ContainsFunc(tags, func(tag tagSteps) bool {
 		return slices.ContainsFunc(tag.Steps, func(step string) bool { return slices.Contains(t.Steps, step) })
 	}):
@@ -448,7 +444,6 @@ var ruleReasons = map[string]string{
 	"registry_unavailable":      "The registry could not be asked again before the pull.",
 	"image_not_plain":           "The stack file does not write this image as one string of this service alone, so change it by hand.",
 	"plan_has_more":             "The plan would change more than this service's image and container.",
-	"image_not_pulled":          "The host's agent cannot pull this image beforehand, so what would change is not known.",
 	"rollback_unsupported":      "The host cannot roll this deploy back, and the stack asks for it.",
 	"unresolved_request":        "An earlier request on this stack has no confirmed outcome. Inspect it below.",
 	"plan_refused":              "Dill refused the plan. Press Update on the stack's page to see why.",

@@ -304,10 +304,6 @@ func TestStackUsageRoute(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "1.5%") || w.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("local: %d %s", w.Code, w.Body)
 	}
-	// The paired host does not say it reports readings, as an old agent does not.
-	if w := rig.get("/web/stacks/far/usage"); !strings.Contains(w.Body.String(), "data-usage-note") || !strings.Contains(w.Body.String(), "does not report") || strings.Contains(w.Body.String(), "data-usage-for") {
-		t.Errorf("old agent: %d %s", w.Code, w.Body)
-	}
 	// Podman's readings are shown as Docker's are.
 	rig.handler.Engine = "podman"
 	if w := rig.get("/web/stacks/app/usage"); !strings.Contains(w.Body.String(), "1.5%") {
@@ -382,9 +378,7 @@ func TestStackRowLastDeploy(t *testing.T) {
 func TestStackUsageOfAPairedHost(t *testing.T) {
 	rig, st := quietRig(t)
 	far := hosttest.NewEngine("far", stackContainer("far", "web", "running", "Up 2 hours"), stackContainer("other", "db", "running", "Up"))
-	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_READ_ONLY, far, func(s *hosttest.Service) {
-		s.Description.Features = append(s.Description.Features, agentapi.Feature_FEATURE_CONTAINER_STATS)
-	})
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_READ_ONLY, far)
 	addStack(t, st, "far", id)
 	body := rig.get("/web/stacks/far/usage").Body.String()
 	for _, want := range []string{`data-usage-for="web"`, `aria-label="web CPU 1.5% of one core"`, `aria-label="web memory `} {
@@ -394,29 +388,6 @@ func TestStackUsageOfAPairedHost(t *testing.T) {
 	}
 	if strings.Contains(body, "data-usage-note") || strings.Contains(body, `data-usage-for="db"`) {
 		t.Errorf("paired usage: %s", body)
-	}
-}
-
-// An older agent on Podman says it has readings, and has none of the CPU: its
-// pages show none, as before. A newer one says so.
-func TestStackUsageOfAPodmanHost(t *testing.T) {
-	for _, newer := range []bool{false, true} {
-		rig, st := quietRig(t)
-		web := stackContainer("far", "web", "running", "Up 2 hours")
-		far := hosttest.NewEngine("far", web)
-		id, _ := rig.pair("alpha", agentapi.Access_ACCESS_READ_ONLY, far, func(s *hosttest.Service) {
-			s.Description.Engine.Kind = agentapi.EngineKind_ENGINE_KIND_PODMAN
-			s.Description.Features = append(s.Description.Features, agentapi.Feature_FEATURE_CONTAINER_STATS)
-			if newer {
-				s.Description.Features = append(s.Description.Features, agentapi.Feature_FEATURE_PODMAN_STATS)
-			}
-		})
-		addStack(t, st, "far", id)
-		usage := rig.get("/web/stacks/far/usage").Body.String()
-		page := rig.get("/hosts/" + id + "/containers/" + hosttest.ContainerID(web.Name)).Body.String()
-		if strings.Contains(usage, "1.5%") != newer || strings.Contains(usage, "does not report") == newer || strings.Contains(page, "container-metrics-panel") != newer {
-			t.Errorf("newer agent %v: %s", newer, usage)
-		}
 	}
 }
 

@@ -31,8 +31,6 @@ import (
 )
 
 var (
-	// ErrDiskUnsupported is a host whose agent predates disk usage.
-	ErrDiskUnsupported = errors.New("this host's agent cannot report disk usage; update the agent")
 	// ErrReadOnlyHost is a change asked of a host that only lets Brine read.
 	ErrReadOnlyHost = errors.New("this host's agent is read-only; nothing was sent")
 	// ErrImageSelection is a removal that names nothing or too much.
@@ -131,17 +129,6 @@ func (d *DiskUsage) Kept() []UnusedImage {
 	return slices.DeleteFunc(slices.Clone(d.UnusedImages), func(i UnusedImage) bool { return i.Kept == "" })
 }
 
-func (s *Service) diskClient(ctx context.Context, host string) (agentapi.HostServiceClient, *agentapi.DescribeResponse, error) {
-	c, d, err := s.connect(ctx, host)
-	if err != nil {
-		return nil, nil, err
-	}
-	if !slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_DISK_USAGE) {
-		return nil, nil, ErrDiskUnsupported
-	}
-	return c, d, nil
-}
-
 // review is a list of images as it was shown, and what Brine knew then.
 type review struct {
 	host     string
@@ -156,7 +143,7 @@ type review struct {
 func (s *Service) DiskUsage(ctx context.Context, host string) (*DiskUsage, error) {
 	ctx, cancel := context.WithTimeout(ctx, diskDeadline)
 	defer cancel()
-	c, _, err := s.diskClient(ctx, host)
+	c, _, err := s.connect(ctx, host)
 	if err != nil {
 		return nil, err
 	}
@@ -512,7 +499,7 @@ func (s *Service) RemoveImages(ctx context.Context, host, reviewID string, chose
 	ctx = context.WithoutCancel(ctx)
 	read, cancel := context.WithTimeout(ctx, diskDeadline)
 	defer cancel()
-	c, d, err := s.diskClient(read, host)
+	c, d, err := s.connect(read, host)
 	if err != nil {
 		return nil, err
 	}

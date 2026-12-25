@@ -96,9 +96,5 @@ func (r *rig) pair(t *testing.T) {
 // gitRepo gives the rig the Git stack "g" of hosttest.GitStack.
 func (r *rig) gitRepo(t *testing.T) (push func(body string)) {
 	t.Helper()
-	// A new stack rolls back, so the agent must be able to.
-	if r.host.Actions == nil {
-		r.host.Actions = []string{"up", "recover"}
-	}
 	return hosttest.GitStack(t, r.stacks)
 }

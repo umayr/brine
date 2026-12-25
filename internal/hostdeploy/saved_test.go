@@ -110,8 +110,7 @@ func TestPlansAsSaved(t *testing.T) {
 		{"accept of a service that ran", func(in *PlanInput) { in.AcceptData = []string{"web"} }},
 	} {
 		f := newFake()
-		f.deploy = &agentapi.DeployInfo{Api: DeployAPI, Actions: []string{"up", "start", "stop", "restart", "down", "teardown", "job", "recover"},
-			PinnedImages: true, Snapshots: true, Restore: true, SnapshotRemoval: true, DeleteVolumes: true}
+		f.deploy = &agentapi.DeployInfo{}
 		f.copies = []*agentapi.Snapshot{{SnapshotId: "copy", Stack: "web", Digest: "files"}}
 		f.saved = []*agentapi.DataSnapshot{{Id: "s1", Service: "db", State: "saved", ImageId: "sha256:then"},
 			{Id: "s2", Service: "db", State: "expired", ImageId: "sha256:then", RequestId: earlier}}

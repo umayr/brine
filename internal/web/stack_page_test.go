@@ -57,7 +57,6 @@ func TestStackPageOfASilentHost(t *testing.T) {
 // is deployed. A host that was not read says neither.
 func TestStackPageBeforeTheFirstDeploy(t *testing.T) {
 	r := deployedRig(t)
-	r.host.Actions = []string{"up", "update"}
 	testutil.Create(t, r.store, "fresh", "amends \"x\"\n")
 	const line, off = `id="stack-not-deployed"`, "Nothing to update: this stack was never deployed."
 	if page := r.page("/stacks/fresh"); strings.Contains(page, line) || strings.Contains(page, off) {

@@ -156,19 +156,19 @@ func (e mirrorEngine) ReadHostDetails(context.Context) (engine.HostDetails, erro
 }
 
 // An engine with mirrors would send them the Docker Hub login.
-func TestDescribeOffersSavedLogins(t *testing.T) {
+func TestDescribeSaysWhereTheHubLoginGoes(t *testing.T) {
 	for _, c := range []struct {
-		access     agentapi.Access
-		mirrors    bool
-		saved, hub bool
+		access  agentapi.Access
+		mirrors bool
+		hub     bool
 	}{
-		{agentapi.Access_ACCESS_DEPLOY, false, true, true},
-		{agentapi.Access_ACCESS_DEPLOY, true, true, false},
-		{agentapi.Access_ACCESS_READ_ONLY, false, false, false},
+		{agentapi.Access_ACCESS_DEPLOY, false, true},
+		{agentapi.Access_ACCESS_DEPLOY, true, false},
+		{agentapi.Access_ACCESS_READ_ONLY, false, false},
 	} {
 		service := &agenthost.Service{Engine: mirrorEngine{hosttest.NewEngine("one"), c.mirrors}, Access: func() agentapi.Access { return c.access }, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}
 		d, err := service.Describe(context.Background(), nil)
-		if err != nil || slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_SAVED_LOGINS) != c.saved || slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_SAVED_HUB_LOGIN) != c.hub {
+		if err != nil || slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_SAVED_HUB_LOGIN) != c.hub {
 			t.Error(c, d.GetFeatures(), err)
 		}
 	}

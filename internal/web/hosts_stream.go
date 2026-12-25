@@ -174,12 +174,8 @@ func relayHost(ctx context.Context, dir hosts.Directory, id string, interval uin
 		state("gone", nil)
 		return
 	}
-	if !hasFeature(host.Description, agentapi.Feature_FEATURE_HOST_METRICS) {
-		if host.Description == nil {
-			state("unknown", nil)
-		} else {
-			state("off", nil)
-		}
+	if host.Description == nil {
+		state("unknown", nil)
 		return
 	}
 	client, err := dir.Client(id)

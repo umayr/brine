@@ -598,9 +598,7 @@ func TestChangeFailureTexts(t *testing.T) {
 func TestRemoteContainerDetail(t *testing.T) {
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"), managedContainer("db"))
-	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng, func(s *hosttest.Service) {
-		s.Description.Features = append(s.Description.Features, agentapi.Feature_FEATURE_CONTAINER_STATS)
-	})
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	web, db := hosttest.ContainerID("web"), hosttest.ContainerID("db")
 
 	w := rig.get("/hosts/" + id + "/containers/" + web)
@@ -650,9 +648,7 @@ func TestRemoteDetailOfAReadOnlyHost(t *testing.T) {
 func TestRemoteLogsAndMetrics(t *testing.T) {
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"))
-	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng, func(s *hosttest.Service) {
-		s.Description.Features = append(s.Description.Features, agentapi.Feature_FEATURE_CONTAINER_STATS)
-	})
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	web := hosttest.ContainerID("web")
 	logs := "/web/hosts/" + id + "/containers/" + web + "/logs"
 	w := rig.get(logs + "?tail=500&follow=0")
@@ -680,14 +676,6 @@ func TestRemoteLogsAndMetrics(t *testing.T) {
 	m := rig.get("/web/hosts/" + id + "/containers/" + web + "/metrics")
 	if m.Code != http.StatusOK || !strings.Contains(m.Body.String(), "Unavailable") && !strings.Contains(m.Body.String(), "%") {
 		t.Errorf("metrics: %d %s", m.Code, m.Body)
-	}
-	// A host whose agent does not report them has none.
-	plain, _ := rig.pair("plain", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e2", running("web")))
-	if w := rig.get("/web/hosts/" + plain + "/containers/" + web + "/metrics"); w.Code != http.StatusNotFound {
-		t.Errorf("metrics without the feature: %d", w.Code)
-	}
-	if body := rig.get("/hosts/" + plain + "/containers/" + web).Body.String(); strings.Contains(body, "container-metrics-panel") {
-		t.Error("the page offers metrics the host does not report")
 	}
 }
 

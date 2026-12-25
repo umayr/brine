@@ -110,18 +110,15 @@ func TestRemoveNetworkUnknownAttachments(t *testing.T) {
 	}
 }
 
-func TestNetworksOfOlderAndReadOnlyAgents(t *testing.T) {
+func TestNetworksOfAReadOnlyAgent(t *testing.T) {
 	rig := newGroupsRig(t)
 	stacks := testutil.Stacks(t, "")
 	useStacks(t, rig.handler, stacks)
 	enableDeploys(t, rig.handler, hosttest.Requests(rig.lab.Manager(), hostdeploy.NewStore(t.TempDir())), false)
-	older, _ := rig.pair("older", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("eo"))
 	reads, _ := rig.pair("reads", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("er"), func(s *hosttest.Service) { s.Networks = true })
-	for id, want := range map[string]string{older: "update this host&#39;s agent", reads: "read-only"} {
-		w := rig.post("/web/networks", url.Values{"host": {id}, "name": {"x"}})
-		if !strings.Contains(w.Body.String(), want) || w.Header().Get("HX-Trigger") != "" {
-			t.Errorf("%s: %s", want, w.Body.String())
-		}
+	w := rig.post("/web/networks", url.Values{"host": {reads}, "name": {"x"}})
+	if !strings.Contains(w.Body.String(), "read-only") || w.Header().Get("HX-Trigger") != "" {
+		t.Error(w.Body.String())
 	}
 }
 

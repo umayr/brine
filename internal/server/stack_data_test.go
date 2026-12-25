@@ -107,7 +107,7 @@ func newDataRig(t *testing.T) *dataRig {
 	testutil.OK(t, stacks.SetHost("away", strings.Repeat("a", 32)))
 	cfg := config.Default()
 	cfg.DataDir = dir
-	host := &dataHost{syntheticHost: &syntheticHost{actions: []string{"up"}, features: []agentapi.Feature{agentapi.Feature_FEATURE_FILES}}, parts: map[string][]*agentapi.ReadFilesResponse{}}
+	host := &dataHost{syntheticHost: &syntheticHost{}, parts: map[string][]*agentapi.ReadFilesResponse{}}
 	f.s = newServer(t, Deps{Config: cfg, Agent: agent.NewLocalAgent(labelEngine{}, nil), Stacks: stacks, Auth: f.authn, Hosts: &deploys.Hosts{Local: host}})
 	return &dataRig{classFixture: f, t: t, host: host, settings: hostdeploy.FileSettingsStore{Dir: dir}}
 }
@@ -233,10 +233,6 @@ func TestStackDataIsListed(t *testing.T) {
 	}
 	if w := rig.post("/data", url.Values{"kind": {"volume"}, "path": {"%%%"}}); w.Code != 400 {
 		t.Error(w.Code)
-	}
-	rig.host.features = nil
-	if body := rig.post("/data", url.Values{}).Body.String(); !strings.Contains(body, "Update it first") {
-		t.Error("an older agent:", body)
 	}
 }
 

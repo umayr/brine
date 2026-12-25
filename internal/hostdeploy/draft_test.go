@@ -51,11 +51,6 @@ func TestPlanDraft(t *testing.T) {
 	s.Dir = dir{h}
 	draft := DraftInput{Stack: in.Stack, Host: in.Host, Entrypoint: in.Entrypoint, Variables: in.Variables, Source: in.Source}
 
-	// An agent that does not say it can is sent nothing of the draft.
-	if _, err := s.PlanDraft(t.Context(), draft); !errors.Is(err, ErrDraftsUnsupported) || len(h.sent) != 0 {
-		t.Fatal(err, h.sent)
-	}
-	h.deploy.PlanDrafts = true
 	plan, err := s.PlanDraft(t.Context(), draft)
 	if err != nil || !slices.Equal(plan.GetUncheckedSecrets(), []string{"db"}) {
 		t.Fatal(plan, err)
@@ -92,7 +87,7 @@ func TestPlanDraft(t *testing.T) {
 	if _, err := s.PlanDraft(t.Context(), draft); err == nil {
 		t.Fatal("an answer with no plan passed")
 	}
-	for reason, want := range map[agentapi.Reason]error{agentapi.ReasonUnsupported: ErrDraftsUnsupported, agentapi.ReasonBusy: ErrHostBusy} {
+	for reason, want := range map[agentapi.Reason]error{agentapi.ReasonBusy: ErrHostBusy} {
 		h.err = agentapi.NewError(reason, "x")
 		if _, err := s.PlanDraft(t.Context(), draft); !errors.Is(err, want) {
 			t.Error(reason, err)

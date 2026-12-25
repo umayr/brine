@@ -32,8 +32,7 @@
 // # Running recorded images
 //
 // An Up with [Request.Images] goes back to, or on to, images recorded from an
-// earlier one; [Info.PinnedImages] says a host takes it. Each value is a whole
-// image ID, as [ResourceResult.ImageID] gave it for a service or a job. Every
+// earlier one. Each value is a whole image ID, as [ResourceResult.ImageID] gave it for a service or a job. Every
 // service the Up deploys
 // needs one, and every hook job it runs one in [Request.JobImages]. Nothing is
 // pulled, and Plan and Apply refuse with [ReasonImageUnavailable], before any
@@ -67,8 +66,7 @@
 // # Saving data before an update
 //
 // A service may declare a snapshot block: a command, run in a container, that
-// saves its data. [Info.Snapshots] says a host runs it. An Up runs it when it is
-// about to replace the service's container on another image, or creates it
+// saves its data. An Up runs it when it is about to replace the service's container on another image, or creates it
 // again on an image other than the one the data was last run with. It saves
 // only: what was saved goes back when a request asks for it, see "Restoring a
 // snapshot".
@@ -169,9 +167,7 @@
 //
 // # Removing stored snapshots
 //
-// A snapshot block may have a remove command; [Info.SnapshotRemoval] says a
-// host runs them. An Up with
-// Request.RemoveSnapshots that succeeds deletes the
+// A snapshot block may have a remove command. An Up with Request.RemoveSnapshots that succeeds deletes the
 // stored copies of expired snapshots, and nothing deletes one outside such a
 // request. It cannot be undone. [Plan.Removals] has an entry for each service
 // that can remove, with what this request removes and, when nothing can be,
@@ -244,15 +240,10 @@
 // A killed process leaves the whole request unknown, as at any step, and the
 // stack blocked until it is acknowledged.
 //
-// A host of v0.31.0 keeps the new states and refuses to restore such a
-// snapshot. It takes a running remove container for a save's: it does not start
-// the service beside it.
-//
 // # Restoring a snapshot
 //
 // An Up with Request.Restore, naming a service and a [SnapshotRecord.ID], puts a
-// saved or expired snapshot back; [Info.Restore] says a host does that. Nothing
-// else restores, and a run is never repeated. The block needs a restore command.
+// saved or expired snapshot back. Nothing else restores, and a run is never repeated. The block needs a restore command.
 // Images must give the service the record's ImageID. Rollback, NoDeps and
 // shared network namespaces are refused, and so is a service with anonymous
 // volumes, or whose volumes a container that keeps running mounts.
@@ -295,16 +286,10 @@
 // volumes by hand, leaves it, and a stack made again under the name has it: a
 // restore or AcceptData works in its first Up.
 //
-// A host of v0.30.0 or older does not know snapshots or the mark. It cannot read
-// the record of a request that saved or restored one, and while that is the
-// stack's last request it refuses to change the stack. Go forward again; do not
-// remove the record, since the older version could start a service on data that
-// a restore left half done.
-//
 // # Checks
 //
 // The [Plan] of an Up holds what Dill looked at besides the changes, in
-// [Plan.Checks]; [Info.Checks] says a host does that. A check that fails is not
+// [Plan.Checks]. A check that fails is not
 // an error of Plan. Apply runs them again under the locks, before it pulls or
 // changes anything, and declines a [CheckFail] with [ReasonCheckFailed].
 // [CheckUnknown] and [CheckDeferred] never decline. Checks are not part of the
@@ -726,8 +711,7 @@
 // # Drafts
 //
 // A recipe nobody has accepted, such as one a program proposed, is planned with
-// [Request.Draft]; [Info.Drafts] says a host takes it, and one that does not
-// would plan it as any other, so ask first. It is evaluated without the
+// [Request.Draft]. It is evaluated without the
 // network and, on Linux, with [DraftMemoryLimit], which one large allocation can
 // pass for a moment ([ValidateOptions.MemoryLimit]), so plan one at a time.
 // Secret files that are missing are named and not refused, and the plan has no
@@ -737,8 +721,7 @@
 //
 // # Moving a stack
 //
-// A stack moves to another host with its data in calls to both hosts, where
-// [Info.Moves] is set. [Host.SurveyMove] on the old one and
+// A stack moves to another host with its data in calls to both hosts. [Host.SurveyMove] on the old one and
 // [Host.CheckMoveTarget] on the new one change nothing and give every
 // [MoveReason] not to. After a [Down], [Host.MarkMove] on both keeps the stack
 // from starting: requests are refused with [ReasonStackMoving]. For each item,
@@ -750,7 +733,7 @@
 //
 // # Looking into a stack's data
 //
-// Where [Info.Files] is set, [Host.FilePlaces] lists the volumes and folders that
+// [Host.FilePlaces] lists the volumes and folders that
 // a stack's containers have mounted, [Host.ListFiles] a folder in one and
 // [Host.ReadFile] reads a file, or a folder as an archive. Nothing is changed and
 // no link is followed. Files can hold secrets, and one that is written meanwhile

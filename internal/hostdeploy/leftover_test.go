@@ -14,7 +14,7 @@ import (
 )
 
 func hostVolumes(volumes ...*agentapi.Volume) *agentapi.ListResourcesResponse {
-	return &agentapi.ListResourcesResponse{Volumes: &agentapi.Volumes{Items: volumes, StacksReported: true}}
+	return &agentapi.ListResourcesResponse{Volumes: &agentapi.Volumes{Items: volumes}}
 }
 
 // A stack Brine has not deployed to the host, or deleted since, is asked to
@@ -40,7 +40,6 @@ func TestLeftoverVolumesNeedTakeOver(t *testing.T) {
 		{name: "external on purpose", resources: hostVolumes(&agentapi.Volume{Name: "web_data", Stack: "web"}), external: "web_data"},
 		{name: "not answered", err: errors.New("no answer"), unknown: true},
 		{name: "list not read", resources: &agentapi.ListResourcesResponse{}, unknown: true},
-		{name: "older agent", resources: &agentapi.ListResourcesResponse{Volumes: &agentapi.Volumes{Items: []*agentapi.Volume{{Name: "web_data"}}}}, unknown: true},
 	} {
 		for _, host := range []string{"h1", LocalHost} {
 			t.Run(tc.name+"/"+host, func(t *testing.T) {
@@ -182,7 +181,6 @@ func mustPlan(t *testing.T, s *Service, in PlanInput) *Record {
 // so neither containers nor volumes Brine did not deploy are asked about.
 func TestRecoverIsNotAskedToTakeOver(t *testing.T) {
 	f := newFake()
-	f.deploy.Actions = []string{"up", "recover"}
 	f.containers = []*agentapi.Container{{Name: "web-1", Stack: "web"}, {Name: "web-1.dill-previous", Stack: "web"}}
 	f.resources = hostVolumes(&agentapi.Volume{Name: "web_data", Stack: "web"})
 	s, in := setup(t, f)
@@ -272,7 +270,6 @@ func TestLocalStackFromAnOlderBrineIsNotAsked(t *testing.T) {
 	for _, action := range []Action{ActionUp, ActionDown, ActionTeardown, ActionStop, ActionRestart} {
 		t.Run("after "+string(action), func(t *testing.T) {
 			f, s, in := local(t)
-			f.deploy.Actions = []string{"up", "down", "teardown", "stop", "restart"}
 			f.containers = running
 			sent := in
 			sent.Action = action
@@ -284,7 +281,6 @@ func TestLocalStackFromAnOlderBrineIsNotAsked(t *testing.T) {
 	// A Teardown of a stack that had no containers says nothing about it.
 	t.Run("teardown of nothing", func(t *testing.T) {
 		f, s, in := local(t)
-		f.deploy.Actions = []string{"up", "teardown"}
 		sent := in
 		sent.Action = ActionTeardown
 		send(t, f, s, sent, OutcomeSucceeded)

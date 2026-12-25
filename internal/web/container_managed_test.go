@@ -58,7 +58,7 @@ func managedWebHandler(t *testing.T) (*Handler, *managedWebEngine) {
 // managedAgent turns local deploys on over a synthetic agent that lists every action.
 func managedAgent(t *testing.T, h *Handler) *hosttest.DeployHost {
 	t.Helper()
-	host := &hosttest.DeployHost{Actions: allActions}
+	host := &hosttest.DeployHost{}
 	enableDeploys(t, h, hosttest.Requests(&localDir{host: host}, hostdeploy.NewStore(t.TempDir())), true)
 	return host
 }

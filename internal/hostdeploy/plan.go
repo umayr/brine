@@ -108,15 +108,15 @@ type DeployOptions struct {
 	AcceptData []string
 }
 
-// Choice is whether a deploy asks for what an older agent cannot do.
+// Choice is whether a deploy asks for something that not every request can carry.
 type Choice int
 
 const (
 	Never Choice = iota
-	// IfSupported asks where the host supports it and the request can carry it:
-	// the default of a review, which shows what it got before anything is sent.
+	// IfSupported asks where the request can carry it: the default of a review,
+	// which shows what it got before anything is sent.
 	IfSupported
-	// Must is refused by a host that does not support it, never sent without.
+	// Must is never sent without.
 	Must
 )
 
@@ -205,6 +205,10 @@ func (in *PlanInput) check(ctx context.Context) error {
 	return nil
 }
 
+// canRollBack reports whether the request can put containers back. One that
+// restores or accepts data cannot: a rollback restores containers, not data.
+func (in *PlanInput) canRollBack() bool { return IsDeploy(in.Action) && !in.data() }
+
 // canRemove reports whether the request can delete expired snapshots. Going back
 // may need what is stored, as a restore does, so neither deletes anything.
 func (in *PlanInput) canRemove() bool { return IsDeploy(in.Action) && !in.data() && in.GoBack == "" }
@@ -254,9 +258,8 @@ type planning struct {
 	chosen    dataChoice
 
 	// describeHost
-	client            agentapi.HostServiceClient
-	desc              *agentapi.DescribeResponse
-	rollbackSupported bool
+	client agentapi.HostServiceClient
+	desc   *agentapi.DescribeResponse
 
 	// ask
 	req      *agentapi.DeployRequest // without the variables' values
@@ -304,31 +307,19 @@ func (p *planning) admit(ctx context.Context) (err error) {
 	return nil
 }
 
-// describeHost asks what the host can do and settles what the request asks of it.
+// describeHost asks the host whether it can deploy and settles what the request
+// asks of it.
 func (p *planning) describeHost(ctx context.Context) (err error) {
-	if p.client, p.desc, err = p.describeInTime(ctx, p.in.Host, p.in.Action); err != nil {
+	if p.client, p.desc, err = p.describeInTime(ctx, p.in.Host); err != nil {
 		return err
 	}
-	in, can := &p.in, p.desc.GetDeploy()
-	if in.Rollback == Must && !recovers(can) {
-		return ErrRollbackUnsupported
+	if p.in.Rollback == IfSupported {
+		p.in.Rollback = MustIf(p.in.canRollBack() && !p.in.RemoveServices)
 	}
-	if err := snapshotPlanError(can, &agentapi.DeployRequest{SkipSnapshots: in.SkipSnapshots, Restore: in.Restore, AcceptData: in.AcceptData, RemoveSnapshots: in.RemoveSnapshots == Must, DeleteVolumes: in.DeleteData}); err != nil {
-		return err
-	}
-	// Nothing that restores or accepts has rollback: it restores containers.
-	p.rollbackSupported = IsDeploy(in.Action) && !in.data() && recovers(can)
-	if in.Rollback == IfSupported {
-		in.Rollback = MustIf(p.rollbackSupported && !in.RemoveServices)
-	}
-	if in.RemoveSnapshots == IfSupported {
-		in.RemoveSnapshots = MustIf(p.removalSupported())
+	if p.in.RemoveSnapshots == IfSupported {
+		p.in.RemoveSnapshots = MustIf(p.in.canRemove())
 	}
 	return nil
-}
-
-func (p *planning) removalSupported() bool {
-	return p.in.canRemove() && p.desc.GetDeploy().GetSnapshotRemoval()
 }
 
 // judge finds out whose the stack on the host is.
@@ -360,11 +351,9 @@ func (p *planning) record(ctx context.Context) (rec *Record, err error) {
 		ReadAt: p.readAt, Actor: in.Actor, PlannedBy: AutomaticPlanner, Action: in.Action, Fallback: p.fallback, State: StateReviewed,
 		StackOnHost: p.found.containers, TakeOver: p.found.needsTakeOver(), TakeOverResources: p.found.resources, TakeOverContainers: p.found.others && p.found.needsTakeOver(),
 		TakeOverVolumes: p.found.volumes, OtherVolumes: p.found.other, VolumesUnknown: p.found.volumesUnknown, NotDeployedByBrine: p.foreign,
-		RollbackSupported: p.rollbackSupported, RemovalSupported: p.removalSupported(),
-		RootlessPodman:      engine.GetKind() == agentapi.EngineKind_ENGINE_KIND_PODMAN && engine.GetRootless(),
-		DeleteDataSupported: in.Action == ActionTeardown && p.desc.GetDeploy().GetDeleteVolumes(),
-		Unrecorded:          p.chosen.unrecorded,
-		NoRollback:          in.noRollback,
+		RootlessPodman: engine.GetKind() == agentapi.EngineKind_ENGINE_KIND_PODMAN && engine.GetRootless(),
+		Unrecorded:     p.chosen.unrecorded,
+		NoRollback:     in.noRollback,
 	}
 	if planner, byToken, person := auth.Who(ctx); person {
 		rec.PlannedBy, rec.ByToken = planner, byToken
@@ -492,7 +481,6 @@ func (p *planning) ask(ctx context.Context) (err error) {
 		if refused.Reason() == ReasonDataUnknown {
 			p.note(ctx, p.client, p.in.Stack, p.in.Host, unknownOf(refused.Refusal.GetDataUnknown()), false)
 		}
-		refused.Upgrade = upgradeHint(refused.Reason(), p.desc.GetAgentVersion(), p.BrineVersion)
 	}
 	if err != nil {
 		return err
@@ -534,9 +522,6 @@ func (p *planning) askProject(ctx context.Context) (err error) {
 	}
 	p.req = request(&p.in, p.upload.GetSnapshotId())
 	if len(p.in.Restore) > 0 { // no earlier deploy gives the images
-		if !supportOf(p.desc).PinnedImages {
-			return ErrPinnedUnsupported
-		}
 		if p.req.Images, p.req.JobImages, err = p.currentImages(ctx); err != nil {
 			return err
 		}
@@ -684,9 +669,9 @@ func (s *Service) plan(ctx context.Context, c agentapi.HostServiceClient, req *a
 }
 
 // NeedsRetry reports whether err is Dill refusing job because its last attempt
-// has no known exit, the one thing RetryJob is for. Dill v0.29.0 gives that no
-// reason of its own, so its wording is what says it; any other wording is not a
-// reason to offer a retry. The refusal of a job that runs before this one names
+// has no known exit, the one thing RetryJob is for. Dill gives that no reason of
+// its own, so its wording is what says it; any other wording is not a reason to
+// offer a retry. The refusal of a job that runs before this one names
 // that job, so it does not match.
 func NeedsRetry(err error, job string) bool {
 	var refused *Refused

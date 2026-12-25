@@ -49,7 +49,7 @@ type loginDeployer struct {
 }
 
 func (d *loginDeployer) Info(context.Context) (host.Info, error) {
-	return host.Info{API: host.APIVersion, Engine: host.Docker, EngineID: "docker:one", Actions: []host.Action{host.Up}}, nil
+	return host.Info{Engine: host.Docker, EngineID: "docker:one"}, nil
 }
 
 func (d *loginDeployer) Plan(_ context.Context, r host.Request) (host.Plan, error) {

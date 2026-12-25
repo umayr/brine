@@ -43,9 +43,7 @@ func (s *Service) PlanDraft(stream agentapi.HostService_PlanDraftServer) error {
 	}
 	ctx, cancel := context.WithTimeout(stream.Context(), draftTimeout)
 	defer cancel()
-	// Dill says whether it takes a draft. One that does not would plan it as any
-	// other request.
-	if info, err := d.Deployer.Info(ctx); err != nil || !info.Drafts || !d.canPlanDrafts() {
+	if !d.canPlanDrafts() {
 		return agentapi.NewError(agentapi.ReasonUnsupported, "this agent cannot plan drafts")
 	}
 	release, ok := s.deploying.drafts.take(maxDraftPlans)

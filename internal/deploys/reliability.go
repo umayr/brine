@@ -22,7 +22,6 @@ var (
 	ErrStoppedByPerson = errors.New("the stack was stopped")
 	errUnresolved      = errors.New("the outcome of an earlier request is not known or not settled")
 	errNeverDeployed   = errors.New("Brine has no record of deploying the stack")
-	errNoStorageCheck  = errors.New("the host's agent does not check storage; update it")
 )
 
 // MayKeep says why Brine may not start or restart a stack by itself now, or nil,
@@ -52,11 +51,7 @@ func (s *Service) MayKeep(ctx context.Context, st *store.Stack) (deployed time.T
 	if err := s.Requests.AgentSourceHeld(st.Name); err != nil {
 		return deployed, err
 	}
-	support, err := s.Requests.Supports(ctx, host)
-	if err == nil && !support.Storage {
-		err = errNoStorageCheck
-	}
-	return deployed, err
+	return deployed, s.Requests.Deployable(ctx, host)
 }
 
 // CheckStorage has a stack's host look at the storage its containers need.

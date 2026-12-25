@@ -22,7 +22,6 @@ func TestTriggeredDeployRollsBackByTheStacksSetting(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			s, d, host, tr := hostAutomationRig(t)
 			tr.Schedule = schedule
-			host.actions = []string{"up", "recover"}
 			host.outcome = "failed"
 			host.resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "recreate", State: "restored"}}
 
@@ -66,15 +65,5 @@ func TestAPISetsAutoRollbackForTheOwnerOnly(t *testing.T) {
 		if err != nil || w.Code != c.code || stack.AutoRollback != c.want {
 			t.Fatalf("%s: %d %s %v", c.name, w.Code, w.Body.String(), err)
 		}
-	}
-}
-
-// With the setting on, a host that cannot roll back is sent nothing.
-func TestTriggeredDeployIsNotSentWithoutItsRollback(t *testing.T) {
-	s, d, host, tr := hostAutomationRig(t)
-	host.actions = []string{"up"}
-	got := run(d, tr, "one")
-	if got.Status != "rejected" || got.Reason != "rollback_unsupported" || host.applies != 0 || host.plans != 0 || len(records(t, s)) != 0 {
-		t.Fatalf("%+v: %d plans, %d applies", got, host.plans, host.applies)
 	}
 }

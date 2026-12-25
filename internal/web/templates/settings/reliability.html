@@ -35,6 +35,6 @@
     <div class="set-actions"><button type="submit" class="ui-button ui-button-primary">Save</button></div>
     <div id="reliability-result" role="status" aria-live="polite"></div>
   </fieldset></form>{{end}}
-  {{if .Without}}<p class="set-note" data-reliability-without>Not supported on {{range $i, $n := .Without}}{{if $i}}, {{end}}{{$n}}{{end}}: the agent there is older, or may not deploy.</p>{{end}}
+  {{if .Without}}<p class="set-note" data-reliability-without>Not done on {{range $i, $n := .Without}}{{if $i}}, {{end}}{{$n}}{{end}}: the agent there has no deploy access.</p>{{end}}
 </div></div>
 {{end}}

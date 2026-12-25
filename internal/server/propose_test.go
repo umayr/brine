@@ -32,7 +32,6 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/drafts"
-	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
@@ -58,7 +57,6 @@ func proposeRecipe(image string) string {
 type proposeHost struct {
 	*syntheticHost
 	mu     sync.Mutex
-	drafts bool
 	sent   []*agentapi.PlanDraftBegin
 	wire   [][]byte // every message of a draft
 	logs   []*agentapi.StreamContainerLogsRequest
@@ -67,7 +65,6 @@ type proposeHost struct {
 
 func (h *proposeHost) Describe(ctx context.Context, in *agentapi.DescribeRequest, o ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
 	d, err := h.syntheticHost.Describe(ctx, in, o...)
-	d.Deploy.PlanDrafts = h.drafts
 	return d, err
 }
 
@@ -146,7 +143,7 @@ func newProposeRigWith(t *testing.T, prepare func(*classFixture)) *proposeRig {
 	container := func(id, name, stack string) *agentapi.Container {
 		return &agentapi.Container{Id: id, Name: name, Stack: stack, Image: "image", State: "running", Labels: map[string]string{"dill.service": "web"}}
 	}
-	rig.host = &proposeHost{syntheticHost: &syntheticHost{actions: []string{"up"}}, drafts: true, answer: &agentapi.PlanDraftResponse{Answer: &agentapi.PlanDraftResponse_Plan{Plan: &agentapi.DeployPlan{
+	rig.host = &proposeHost{syntheticHost: &syntheticHost{}, answer: &agentapi.PlanDraftResponse{Answer: &agentapi.PlanDraftResponse_Plan{Plan: &agentapi.DeployPlan{
 		UncheckedSecrets: []string{"db"},
 		Changes: []*agentapi.PlannedChange{{Verb: "recreate", Resource: &agentapi.DeployResource{Kind: "container", Name: "app-web", Service: "web"},
 			Fields: []*agentapi.PlannedField{{Name: "image", Before: "old", After: "new"}, {Name: "env.KEY", Before: "secret-before", After: "secret-after", Redacted: true}}}},
@@ -553,18 +550,6 @@ func TestADraftReachesNothing(t *testing.T) {
 		if w := rig.do(token, "POST", "/api/agent/drafts", draftOf("app", map[string]string{name: "x"})); w.Code != 400 {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body)
 		}
-	}
-}
-
-// A host whose agent cannot promise to change nothing is sent nothing.
-func TestAnOlderHostPlansNoDraft(t *testing.T) {
-	rig := newProposeRig(t)
-	rig.host.drafts = false
-	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
-	id := rig.ok(token, "POST", "/api/agent/drafts", draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`"x"`)}))["id"].(string)
-	got := rig.ok(token, "POST", "/api/agent/drafts/"+id+"/plan", nil)
-	if got["planned"] != false || got["refused"] != hostdeploy.ErrDraftsUnsupported.Error() || len(rig.host.sent) != 0 || rig.host.syntheticHost.sent() != 0 {
-		t.Fatal(got)
 	}
 }
 

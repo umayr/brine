@@ -26,10 +26,6 @@ func TestStackPageRunsAJob(t *testing.T) {
 			}
 		}
 		page := func() string { return r.do("GET", "/stacks/web", r.session, nil).Body.String() }
-		if body := page(); strings.Contains(body, "host-job-button") {
-			t.Fatalf("local=%v: a host without the job action offers it", local)
-		}
-		r.host.Actions = []string{"up", "job"}
 		if body := page(); !strings.Contains(body, "host-job-button") || !strings.Contains(body, `hx-get="/web/stacks/web/jobs"`) || strings.Contains(body, `<input class="ui-input ui-input-sm ui-mono" name="job"`) {
 			t.Fatalf("local=%v: no job form: %s", local, body)
 		}

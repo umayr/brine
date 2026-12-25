@@ -24,7 +24,7 @@ import (
 type infoOnly struct{ agenthost.Deployer }
 
 func (infoOnly) Info(context.Context) (host.Info, error) {
-	return host.Info{API: host.APIVersion, Engine: host.Docker, EngineID: "docker:OWN", Actions: []host.Action{host.Up}}, nil
+	return host.Info{Engine: host.Docker, EngineID: "docker:OWN"}, nil
 }
 
 func ownAgent(t *testing.T, open func(context.Context) (*agenthost.Deploying, error)) (*localAgent, *hosttest.Engine) {
@@ -71,7 +71,7 @@ func TestBrinesOwnAgentDeploysWithoutSetup(t *testing.T) {
 	if d.GetAccess() != agentapi.Access_ACCESS_DEPLOY || !slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_DEPLOY) {
 		t.Fatalf("access %v, features %v", d.GetAccess(), d.GetFeatures())
 	}
-	if d.GetDeploy().GetApi() != host.APIVersion || d.GetEngine().GetId() != "docker:OWN" {
+	if d.GetDeploy() == nil || d.GetEngine().GetId() != "docker:OWN" {
 		t.Fatalf("deploy %v, engine %v", d.GetDeploy(), d.GetEngine())
 	}
 	// A call that needs deploy access reaches the service, which answers for

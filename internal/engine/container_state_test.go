@@ -82,7 +82,7 @@ func TestPodmansStoppedIsExitedOrRestarting(t *testing.T) {
 		{"Exited (1) 2 seconds ago", nil, "exited"},
 	} {
 		got := ContainerInfo{State: "stopped", Status: c.status, RestartCount: c.count}
-		SettleState(&got)
+		settleState(&got)
 		if got.State != c.want {
 			t.Errorf("%q: %s, want %s", c.status, got.State, c.want)
 		}

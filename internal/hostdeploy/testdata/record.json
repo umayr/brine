@@ -48,10 +48,7 @@
   ],
   "take_over": true,
   "stack_on_host": true,
-  "rollback_supported": true,
   "rootless_podman": true,
-  "removal_supported": true,
-  "delete_data_supported": true,
   "take_over_resources": true,
   "take_over_containers": true,
   "take_over_volumes": [

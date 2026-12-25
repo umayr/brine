@@ -124,29 +124,13 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 		AgentVersion: s.Version,
 		DillVersion:  s.DillVersion,
 		Access:       s.Access(),
-		Features: []agentapi.Feature{
-			agentapi.Feature_FEATURE_HOST_METRICS,
-			agentapi.Feature_FEATURE_CONTAINER_STATS,
-			agentapi.Feature_FEATURE_RESOURCES,
-			agentapi.Feature_FEATURE_REGISTRY_CREDENTIALS,
-		},
-		Host: &agentapi.HostInfo{},
+		Host:         &agentapi.HostInfo{},
 	}
 	if _, ok := s.consoleOffered(); ok && out.Access == agentapi.Access_ACCESS_DEPLOY {
-		// Its consoles are engine execs, which can be resized.
-		out.Features = append(out.Features, agentapi.Feature_FEATURE_CONSOLE, agentapi.Feature_FEATURE_CONSOLE_RESIZE)
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_CONSOLE)
 	}
 	if s.Engine == nil {
 		return out, nil
-	}
-	if s.Kind == agentapi.EngineKind_ENGINE_KIND_PODMAN {
-		out.Features = append(out.Features, agentapi.Feature_FEATURE_PODMAN_STATS)
-	}
-	if engine.Offers[engine.TimedLogReader](s.Engine) {
-		out.Features = append(out.Features, agentapi.Feature_FEATURE_LOG_TIMES)
-	}
-	if engine.Offers[engine.PlatformPuller](s.Engine) {
-		out.Features = append(out.Features, agentapi.Feature_FEATURE_PULL_PLATFORM)
 	}
 	details, err := s.hostDetails(ctx)
 	if err != nil {
@@ -165,21 +149,8 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 	if id, err := s.engineID(ctx, details); err == nil && id != "" {
 		out.Engine = &agentapi.EngineInfo{Kind: s.Kind, Version: details.Version, Id: id, Rootless: details.Rootless}
 	}
-	if out.Access == agentapi.Access_ACCESS_DEPLOY && engine.Offers[engine.ImageOriginReader](s.Engine) {
-		out.Features = append(out.Features, agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS)
-	}
-	if _, ok := s.Engine.(engine.NetworkManager); ok {
-		out.Features = append(out.Features, agentapi.Feature_FEATURE_NETWORKS)
-	}
-	if engine.Offers[engine.DiskUsageReader](s.Engine) {
-		out.Features = append(out.Features, agentapi.Feature_FEATURE_DISK_USAGE)
-	}
-	if out.Access == agentapi.Access_ACCESS_DEPLOY {
-		out.Features = append(out.Features, agentapi.Feature_FEATURE_SAVED_LOGINS)
-		if !details.RegistryMirrors {
-			out.Features = append(out.Features, agentapi.Feature_FEATURE_SAVED_HUB_LOGIN)
-		}
-		out.Features = append(out.Features, agentapi.Feature_FEATURE_DESCRIBE_PROJECT, agentapi.Feature_FEATURE_DESCRIBE_PROJECTS)
+	if out.Access == agentapi.Access_ACCESS_DEPLOY && !details.RegistryMirrors {
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_SAVED_HUB_LOGIN)
 	}
 	s.describeDeploy(ctx, out)
 	return out, nil

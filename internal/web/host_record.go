@@ -259,25 +259,6 @@ func refusedSecretFiles(r *agentapi.Refusal) string {
 	return strings.Join(names, ", ")
 }
 
-// tooNewFor says what of the recipe an older agent refuses, or "": its Dill
-// answers a property from after it as an unknown one, in these words.
-func tooNewFor(r *agentapi.Refusal) string {
-	if hostdeploy.Reason(r.GetReason()).Base() != "invalid_config" {
-		return ""
-	}
-	for property, what := range map[string]string{
-		"remove": "a remove command for expired snapshots",
-		"gpus":   "a service with GPUs",
-	} {
-		words := fmt.Sprintf("unknown property %q", property)
-		if strings.Contains(r.GetDetail(), words) ||
-			slices.ContainsFunc(r.GetDiagnostics(), func(d *agentapi.Diagnostic) bool { return strings.Contains(d.GetMessage(), words) }) {
-			return what
-		}
-	}
-	return ""
-}
-
 func (h *deployPages) hostStatus(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, false)
 	if !ok {

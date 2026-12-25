@@ -49,7 +49,7 @@ func engineError(ctx context.Context, reason Reason, err error, values []string)
 	return &Error{Reason: reason, Detail: detail(err.Error(), values)}
 }
 
-// Info reports what the Host can do and which engine it is on.
+// Info reports which engine the Host is on.
 func (h *Host) Info(ctx context.Context) (Info, error) {
 	engine, err := h.connect(ctx)
 	if err != nil {
@@ -60,7 +60,7 @@ func (h *Host) Info(ctx context.Context) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	info := Info{API: APIVersion, Engine: h.kind, EngineID: id, Checks: true, PinnedImages: true, Snapshots: true, Restore: true, SnapshotRemoval: true, DeleteVolumes: true, Drafts: true, Moves: h.moveImage != nil, Storage: true, Files: h.moveImage != nil, Actions: []Action{Up, Stop, Down, Remove, Teardown, Start, Restart, Job, Recover}}
+	info := Info{Engine: h.kind, EngineID: id}
 	switch err := engine.SecretFilesSupported(ctx); {
 	case err == nil:
 		info.SecretFiles = true

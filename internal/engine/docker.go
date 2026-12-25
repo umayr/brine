@@ -147,7 +147,7 @@ func (e *DockerEngine) settleStates(ctx context.Context, out []ContainerInfo) {
 		if n, ok := counts[out[i].ID]; ok {
 			out[i].RestartCount = &n
 		}
-		SettleState(&out[i])
+		settleState(&out[i])
 	}
 }
 
@@ -295,7 +295,7 @@ func (e *DockerEngine) inspect(ctx context.Context, id string) (*ContainerInfo, 
 		}
 		sort.SliceStable(info.Mounts, func(i, j int) bool { return info.Mounts[i].Destination < info.Mounts[j].Destination })
 	}
-	// As SettleState does for a listed one.
+	// As settleState does for a listed one.
 	since := resp.State.StartedAt
 	if info.State == "stopped" {
 		since = resp.State.FinishedAt

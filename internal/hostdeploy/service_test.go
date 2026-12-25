@@ -124,7 +124,7 @@ func (f *fakeHost) ListResources(context.Context, *agentapi.ListResourcesRequest
 	if f.resources != nil {
 		return f.resources, nil
 	}
-	return &agentapi.ListResourcesResponse{Volumes: &agentapi.Volumes{StacksReported: true}}, nil
+	return &agentapi.ListResourcesResponse{Volumes: &agentapi.Volumes{}}, nil
 }
 
 func (f *fakeHost) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
@@ -184,7 +184,7 @@ func result(outcome Outcome, reason string) *agentapi.RecordAnswer {
 func newFake() *fakeHost {
 	return &fakeHost{
 		engine: "docker:one",
-		deploy: &agentapi.DeployInfo{Api: DeployAPI, Actions: []string{"up"}},
+		deploy: &agentapi.DeployInfo{},
 		plan: &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: &agentapi.DeployPlan{
 			Digest:  "d1",
 			Changes: []*agentapi.PlannedChange{{Verb: "create", Resource: &agentapi.DeployResource{Kind: "container", Name: "web"}}},
@@ -394,14 +394,6 @@ func TestApplyRefusals(t *testing.T) {
 	if _, err := s.Apply(context.Background(), ap); !errors.Is(err, ErrNotDeployable) {
 		t.Fatalf("not deployable: %v", err)
 	}
-	f.deploy = &agentapi.DeployInfo{Api: DeployAPI, Actions: []string{"stop"}}
-	if _, err := s.Apply(context.Background(), ap); !errors.Is(err, ErrNotDeployable) {
-		t.Fatalf("a list without up: %v", err)
-	}
-	f.deploy = &agentapi.DeployInfo{Api: "dill.host/2", Actions: []string{"up"}}
-	if _, err := s.Apply(context.Background(), ap); !errors.Is(err, ErrNotDeployable) {
-		t.Fatalf("another api: %v", err)
-	}
 	if f.applies != 0 {
 		t.Fatalf("applies = %d", f.applies)
 	}
@@ -410,10 +402,10 @@ func TestApplyRefusals(t *testing.T) {
 	}
 }
 
-// An agent that may deploy and has not said what it can is asked again; one that
-// may not, or speaks another version, is not.
+// An agent that may deploy and has not described that yet is asked again; one
+// that may not is not.
 func TestNotReadyToDeploy(t *testing.T) {
-	ready := &agentapi.DeployInfo{Api: DeployAPI, Actions: []string{"up"}}
+	ready := &agentapi.DeployInfo{}
 	for _, c := range []struct {
 		name     string
 		access   agentapi.Access
@@ -424,19 +416,13 @@ func TestNotReadyToDeploy(t *testing.T) {
 		{"still starting", agentapi.Access_ACCESS_DEPLOY, "docker:one", nil, true},
 		{"engine did not answer", agentapi.Access_ACCESS_DEPLOY, "", ready, true},
 		{"read-only", agentapi.Access_ACCESS_READ_ONLY, "docker:one", nil, false},
-		{"another api", agentapi.Access_ACCESS_DEPLOY, "docker:one", &agentapi.DeployInfo{Api: "dill.host/2"}, false},
 	} {
 		f := newFake()
 		f.access, f.engine, f.deploy = c.access, c.engine, c.deploy
 		s, in := setup(t, f)
 		_, planned := s.Plan(context.Background(), in)
-		_, listed := s.Actions(context.Background(), in.Host)
-		answers := []error{planned, listed}
-		if c.deploy == nil { // the list of snapshots says the same
-			_, _, _, snapshots := s.Snapshots(context.Background(), in.Stack, in.Host)
-			answers = append(answers, snapshots)
-		}
-		for _, err := range answers {
+		_, snapshots := s.Snapshots(context.Background(), in.Stack, in.Host)
+		for _, err := range []error{planned, snapshots, s.Deployable(context.Background(), in.Host)} {
 			if !errors.Is(err, ErrNotDeployable) || errors.Is(err, ErrNotReady) != c.notReady {
 				t.Errorf("%s: %v", c.name, err)
 			}

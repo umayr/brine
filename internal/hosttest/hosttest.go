@@ -261,7 +261,7 @@ func (a *Agent) start() {
 func waitConnected(m *hosts.Manager, name string) error {
 	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		for _, h := range m.List() {
-			if h.Name == name && h.Connected && h.Description != nil {
+			if h.Name == name && (h.Connected && h.Description != nil || h.Refused != "") {
 				return nil
 			}
 		}
@@ -272,7 +272,7 @@ func waitConnected(m *hosts.Manager, name string) error {
 var joinArg = regexp.MustCompile(`^BRINE_JOIN=(\S+) `)
 
 // Pair pairs a new synthetic host through a join command, as an owner would, and
-// waits until Brine has its description.
+// waits until Brine has its description or refuses it.
 func (l *Lab) Pair(name string, access agentapi.Access, service *Service) (*Agent, error) {
 	m := l.Manager()
 	join, err := m.CreateJoin(context.Background(), hosts.JoinRequest{Name: name, Access: access, Engine: agentapi.EngineKind_ENGINE_KIND_DOCKER, BrineURL: l.server.URL})
@@ -302,7 +302,6 @@ func (l *Lab) Pair(name string, access agentapi.Access, service *Service) (*Agen
 		if service.Networks {
 			// A removal waits for no deploy, which needs a deployer to ask.
 			real.EnableDeploy(&agenthost.Deploying{Deployer: idleDeployer{}, Snapshots: agentDir})
-			service.Description.Features = append(service.Description.Features, agentapi.Feature_FEATURE_NETWORKS)
 		}
 		server = &withContainers{Service: real, described: service}
 	}

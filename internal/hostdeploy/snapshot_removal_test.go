@@ -18,12 +18,10 @@ func planOf(removals ...*agentapi.PlannedRemoval) *agentapi.PlanResponse {
 	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: &agentapi.DeployPlan{Digest: "d1", Removals: removals}}}
 }
 
-// What is asked for depends on the agent and on what the request is; an
-// explicit wish that cannot be met is refused, never dropped.
+// What is asked for depends on what the request is; an explicit wish that cannot be met is refused, never dropped.
 func TestRemovalIsAskedOnlyWhereItCanBe(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change  func(*PlanInput)
-		old     bool // the agent does not report removal
 		asked   bool
 		refused error
 	}{
@@ -32,8 +30,6 @@ func TestRemovalIsAskedOnlyWhereItCanBe(t *testing.T) {
 		"update":                            {change: func(in *PlanInput) { in.RemoveSnapshots, in.Action = Must, ActionUpdate }, asked: true},
 		"with rollback":                     {change: func(in *PlanInput) { in.RemoveSnapshots, in.Rollback = Must, Must }, asked: true},
 		"the default":                       {change: func(in *PlanInput) { in.RemoveSnapshots = IfSupported }, asked: true},
-		"the default on an older agent":     {change: func(in *PlanInput) { in.RemoveSnapshots = IfSupported }, old: true},
-		"asked of an older agent":           {change: func(in *PlanInput) { in.RemoveSnapshots = Must }, old: true, refused: ErrRemovalUnsupported},
 		"the default of a stop":             {change: func(in *PlanInput) { in.RemoveSnapshots, in.Action = IfSupported, ActionStop }},
 		"a stop":                            {change: func(in *PlanInput) { in.RemoveSnapshots, in.Action = Must, ActionStop }, refused: ErrRemovalRequest},
 		"a start":                           {change: func(in *PlanInput) { in.RemoveSnapshots, in.Action = Must, ActionStart }, refused: ErrRemovalRequest},
@@ -44,8 +40,6 @@ func TestRemovalIsAskedOnlyWhereItCanBe(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFake()
-			f.deploy.Actions = []string{"up", "stop", "start", "teardown", "recover"}
-			f.deploy.Snapshots, f.deploy.Restore, f.deploy.SnapshotRemoval = true, true, !tc.old
 			s, in := setup(t, f)
 			tc.change(&in)
 			rec, err := s.Plan(t.Context(), in)
@@ -61,32 +55,20 @@ func TestRemovalIsAskedOnlyWhereItCanBe(t *testing.T) {
 			if rec.RemovesSnapshots() != tc.asked || f.planReqs[len(f.planReqs)-1].GetRequest().GetRemoveSnapshots() != tc.asked {
 				t.Fatalf("asked: %s", rec.Request)
 			}
-			if rec.RemovalSupported != (!tc.old && IsDeploy(in.Action)) {
-				t.Fatalf("supported: %v", rec.RemovalSupported)
-			}
 		})
 	}
 }
 
-// What was reviewed is what is sent, with the digest that binds it, and an
-// agent replaced by an older one since is sent nothing.
+// What was reviewed is what is sent, with the digest that binds it.
 func TestReviewedRemovalIsWhatIsSent(t *testing.T) {
 	for _, asked := range []bool{true, false} {
 		f := newFake()
-		f.deploy.SnapshotRemoval = true
 		f.plan = planOf(&agentapi.PlannedRemoval{Service: "db", Snapshots: []*agentapi.RemovableSnapshot{{Id: "a1"}}})
 		s, in := setup(t, f)
 		in.RemoveSnapshots = MustIf(asked)
 		rec, err := s.Plan(t.Context(), in)
 		if err != nil {
 			t.Fatal(err)
-		}
-		if asked {
-			f.deploy.SnapshotRemoval = false
-			if _, err := s.Apply(t.Context(), applyIn(rec, in)); !errors.Is(err, ErrRemovalUnsupported) || f.applies != 0 {
-				t.Fatal(err, f.applies)
-			}
-			f.deploy.SnapshotRemoval = true
 		}
 		// What the caller says now changes nothing.
 		in.RemoveSnapshots = MustIf(!asked)
@@ -106,7 +88,6 @@ func TestReviewedRemovalIsWhatIsSent(t *testing.T) {
 // names no snapshot itself: the request carries only the wish.
 func TestAutomaticRemovalNamesNoSnapshot(t *testing.T) {
 	f := newFake()
-	f.deploy.SnapshotRemoval = true
 	f.plan, f.apply = planOf(), succeeded()
 	s, in := setup(t, f)
 	in.RemoveSnapshots = IfSupported

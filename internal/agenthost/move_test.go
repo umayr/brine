@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"slices"
 	"testing"
 	"time"
 
@@ -166,34 +165,11 @@ func endCopy() *agentapi.WriteMoveDataRequest {
 	return &agentapi.WriteMoveDataRequest{Part: &agentapi.WriteMoveDataRequest_End{End: &agentapi.ReadMoveDataEnd{Sha256: []byte("sum"), StreamBytes: 5}}}
 }
 
-func TestMoveIsOfferedOnlyWithDill(t *testing.T) {
+func TestMoveNeedsDill(t *testing.T) {
 	c, _, service := moving(t)
-	offered := func() bool {
-		described, err := c.Describe(t.Context(), &agentapi.DescribeRequest{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return slices.Contains(described.GetFeatures(), agentapi.Feature_FEATURE_MOVE)
-	}
-	fake := newFakeDeployer()
-	if offered() {
-		t.Error("offered where Dill cannot move")
-	}
-	fake.info.Moves = true
-	service.EnableDeploy(&Deploying{Deployer: fake, Snapshots: t.TempDir()})
-	if offered() {
-		t.Error("offered without a mover")
-	}
+	service.EnableDeploy(&Deploying{Deployer: newFakeDeployer(), Snapshots: t.TempDir()})
 	_, err := c.MoveStatus(t.Context(), &agentapi.MoveStatusRequest{Stack: "app"})
 	wantReason(t, err, agentapi.ReasonUnsupported)
-	service.EnableDeploy(&Deploying{Deployer: fake, Mover: &fakeMover{}, Snapshots: t.TempDir()})
-	if !offered() {
-		t.Error("not offered")
-	}
-	service.Access = func() agentapi.Access { return agentapi.Access_ACCESS_READ_ONLY }
-	if offered() {
-		t.Error("offered by a read-only agent")
-	}
 }
 
 func TestReadMoveDataSendsChunksAndTheHash(t *testing.T) {

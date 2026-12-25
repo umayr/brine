@@ -324,8 +324,6 @@ func dataProblem(ctx context.Context, name string, err error) string {
 		return "This cannot be opened: " + cmp.Or(refused.Refusal.GetDetail(), refused.Refusal.GetReason()) + "."
 	case agentapi.ReasonOf(err) == agentapi.ReasonBusy:
 		return "Another listing or download is running on " + name + ", and only one runs at a time. Try again when it has ended."
-	case errors.Is(err, hostdeploy.ErrFilesUnsupported):
-		return "The agent on " + name + " cannot open a stack's data. Update it first."
 	case errors.Is(err, hosts.ErrNotConnected):
 		return name + " is not connected."
 	case errors.Is(err, hostdeploy.ErrNotDeployable):

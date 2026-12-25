@@ -165,15 +165,9 @@ func (h *containerPages) hostContainerDetail(w http.ResponseWriter, r *http.Requ
 	h.render(w, "containers/detail.html", data)
 }
 
-// remoteMetrics is whether a host reports a container's readings. An older agent
-// says that it does on Podman too, but has no CPU there.
+// remoteMetrics is whether a host can be asked for a container's readings.
 func remoteMetrics(host hosts.Host, e engine.Engine) bool {
-	d := host.Description
-	feature := agentapi.Feature_FEATURE_CONTAINER_STATS
-	if d.GetEngine().GetKind() != agentapi.EngineKind_ENGINE_KIND_DOCKER {
-		feature = agentapi.Feature_FEATURE_PODMAN_STATS
-	}
-	return host.Connected && d != nil && hasFeature(d, feature) && engine.Offers[engine.ContainerMetricsReader](e)
+	return host.Connected && host.Description != nil && engine.Offers[engine.ContainerMetricsReader](e)
 }
 
 func (h *containerPages) hostContainerMetrics(w http.ResponseWriter, r *http.Request) {

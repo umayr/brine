@@ -96,9 +96,8 @@ func diskRecords(t *testing.T, s *Service) {
 func diskRig(t *testing.T) (*Service, *diskAgent, string) {
 	t.Helper()
 	agent := &diskAgent{
-		describe: &agentapi.DescribeResponse{Access: agentapi.Access_ACCESS_DEPLOY, Engine: &agentapi.EngineInfo{Id: "e1"},
-			Features: []agentapi.Feature{agentapi.Feature_FEATURE_DISK_USAGE}},
-		images: []string{"1", "2", "3", "4", "5", "6", "7"},
+		describe: &agentapi.DescribeResponse{Access: agentapi.Access_ACCESS_DEPLOY, Engine: &agentapi.EngineInfo{Id: "e1"}},
+		images:   []string{"1", "2", "3", "4", "5", "6", "7"},
 	}
 	dir := filepath.Join(t.TempDir(), "records")
 	s := Bare(t, agent, NewStore(dir), nil)
@@ -249,7 +248,6 @@ func TestDiskRemovalRefuses(t *testing.T) {
 		set  func(*diskAgent)
 		want error
 	}{
-		"an older agent":    {func(a *diskAgent) { a.describe.Features = nil }, ErrDiskUnsupported},
 		"a read-only agent": {func(a *diskAgent) { a.describe.Access = agentapi.Access_ACCESS_READ_ONLY }, ErrReadOnlyHost},
 	} {
 		t.Run(name, func(t *testing.T) {

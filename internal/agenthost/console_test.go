@@ -184,10 +184,6 @@ func TestConsoleResizes(t *testing.T) {
 	var logs []string
 	shell := newFakeConsole()
 	c, _, _ := connect(t, withConsole(&consoleEngine{console: shell}, &logs))
-	d, err := c.Describe(t.Context(), &agentapi.DescribeRequest{})
-	if err != nil || !slices.Contains(d.Features, agentapi.Feature_FEATURE_CONSOLE_RESIZE) {
-		t.Fatalf("an agent that offers a console does not offer resizing it: %v %v", d.GetFeatures(), err)
-	}
 	stream := openConsole(t, c, t.Context(), consoleID)
 	ready(t, stream)
 	if err := size(stream, 120, 40); err != nil {

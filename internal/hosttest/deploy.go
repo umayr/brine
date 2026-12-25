@@ -67,11 +67,9 @@ func (a *fakeApply) Recv() (*agentapi.ApplyResponse, error) {
 // DeployHost is a host agent as far as deploying goes.
 type DeployHost struct {
 	agentapi.HostServiceClient
-	AgentVersion  string
 	UploadRefusal error
 	// rootless is a rootless Podman engine.
 	Rootless bool
-	Actions  []string // what Describe lists; "up" only when empty
 	PlanReqs []*agentapi.PlanRequest
 	Existing []*agentapi.Container
 	Answered *agentapi.RecordAnswer
@@ -115,23 +113,22 @@ type DeployHost struct {
 	// rollbackRefusal, when set, refuses a plan with rollback as unsupported,
 	// with this detail.
 	RollbackRefusal string
-	// images and checks are what an up plan reports. NoImages is an agent that
-	// reports no image list; features are those it lists.
+	// images and checks are what an up plan reports, and features what Describe
+	// lists.
 	Images   []*agentapi.PlannedImage
 	Checks   *agentapi.PlanChecks
-	NoImages bool
-	// pinned says the agent runs recorded images; snapshots are what it kept.
-	Pinned    bool
+	Features []agentapi.Feature
+	// readOnly is an agent without deploy access.
+	ReadOnly bool
+	// snapshots are the projects it kept.
 	Snapshots []*agentapi.Snapshot
-	Features  []agentapi.Feature
 	// resources are Apply's per-resource results; ApplyRefusal refuses Apply.
 	Resources    []*agentapi.ResourceResult
 	ApplyRefusal *agentapi.Refusal
 	// volumes are the host's volumes; VolumesErr, when set, is the listing's error.
 	Volumes    []*agentapi.Volume
 	VolumesErr error
-	// access answers CheckImageAccess by reference; an image not named is open.
-	Access  map[string]agentapi.ImageAccess
+	// checked are the references asked about for a newer image.
 	Checked []string
 	// updateState, when set, answers every check for a newer image.
 	UpdateState agentapi.UpdateState
@@ -145,24 +142,20 @@ type DeployHost struct {
 	CheckErr error
 	// asked are the requests for later versions.
 	Asked []*agentapi.CheckImageVersionsRequest
-	// saves and restoring say the agent reports snapshots and restore; saved is
-	// its list of them, SavedErr the listing's error, steps a plan's saved data
-	// and DataUnknown the services it reports as unknown.
-	Saves, Restoring bool
-	Saved            []*agentapi.DataSnapshot
-	SavedErr         error
-	Steps            []*agentapi.PlannedSnapshot
-	DataUnknown      []*agentapi.UnknownData
+	// saved is the host's list of data snapshots, SavedErr the listing's error,
+	// steps a plan's saved data and DataUnknown the services it reports as
+	// unknown.
+	Saved       []*agentapi.DataSnapshot
+	SavedErr    error
+	Steps       []*agentapi.PlannedSnapshot
+	DataUnknown []*agentapi.UnknownData
 	// engineImages are the image IDs the host lists; nil is a listing that fails.
 	EngineImages []string
-	// removal says the agent deletes expired snapshots, and removals what a plan
-	// that asks for it lists: without it they all wait, as Dill reports them.
-	Removal  bool
+	// removals are the expired snapshots a plan that asks for it deletes. In any
+	// other they all wait, as Dill reports them.
 	Removals []*agentapi.PlannedRemoval
-	// commands are a plan's; nil is an agent that does not report them.
+	// commands are a plan's.
 	Commands *agentapi.PlanCommands
-	// deletes says the agent can delete a stack's volumes.
-	Deletes bool
 	// reason, detail and ResultChecks are what Apply's result says of its
 	// outcome.
 	Reason, Detail string
@@ -170,7 +163,7 @@ type DeployHost struct {
 }
 
 func (d *DeployHost) plannedRemovals(asked bool) []*agentapi.PlannedRemoval {
-	if asked || !d.Removal {
+	if asked {
 		return d.Removals
 	}
 	var out []*agentapi.PlannedRemoval
@@ -202,23 +195,7 @@ func (d *DeployHost) ListResources(context.Context, *agentapi.ListResourcesReque
 	if d.VolumesErr != nil {
 		return nil, d.VolumesErr
 	}
-	return &agentapi.ListResourcesResponse{Volumes: &agentapi.Volumes{Items: d.Volumes, StacksReported: true}}, nil
-}
-
-func (d *DeployHost) CheckImageAccess(_ context.Context, r *agentapi.CheckImageAccessRequest, _ ...grpc.CallOption) (*agentapi.CheckImageAccessResponse, error) {
-	d.Checked = append(d.Checked, r.GetReference())
-	access, ok := d.Access[r.GetReference()]
-	if !ok {
-		access = agentapi.ImageAccess_IMAGE_ACCESS_OPEN
-	}
-	return &agentapi.CheckImageAccessResponse{Access: access}, nil
-}
-
-func (d *DeployHost) listed() []string {
-	if len(d.Actions) == 0 {
-		return []string{"up"}
-	}
-	return d.Actions
+	return &agentapi.ListResourcesResponse{Volumes: &agentapi.Volumes{Items: d.Volumes}}, nil
 }
 
 func (d *DeployHost) Describe(ctx context.Context, _ *agentapi.DescribeRequest, _ ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
@@ -230,8 +207,10 @@ func (d *DeployHost) Describe(ctx context.Context, _ *agentapi.DescribeRequest, 
 	if d.Rootless {
 		engine.Kind, engine.Rootless = agentapi.EngineKind_ENGINE_KIND_PODMAN, true
 	}
-	return &agentapi.DescribeResponse{Engine: engine, Features: d.Features, AgentVersion: d.AgentVersion,
-		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: d.listed(), PlanImages: !d.NoImages, PinnedImages: d.Pinned, Snapshots: d.Saves, Restore: d.Restoring, SnapshotRemoval: d.Removal, DeleteVolumes: d.Deletes}}, nil
+	if d.ReadOnly {
+		return &agentapi.DescribeResponse{Engine: engine, Access: agentapi.Access_ACCESS_READ_ONLY}, nil
+	}
+	return &agentapi.DescribeResponse{Engine: engine, Access: agentapi.Access_ACCESS_DEPLOY, Features: d.Features, Deploy: &agentapi.DeployInfo{}}, nil
 }
 
 func (d *DeployHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
@@ -284,9 +263,7 @@ func (d *DeployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 	plan := &agentapi.DeployPlan{Digest: "d", Changes: changes, Snapshots: d.Steps, DataUnknown: d.DataUnknown, Removals: d.plannedRemovals(in.GetRequest().GetRemoveSnapshots()), Commands: d.Commands}
 	if action := in.GetRequest().GetAction(); action == agentapi.DeployAction_DEPLOY_ACTION_UP || action == agentapi.DeployAction_DEPLOY_ACTION_UNSPECIFIED {
 		plan.Checks = d.Checks
-		if !d.NoImages {
-			plan.Images = &agentapi.PlanImages{Items: d.Images}
-		}
+		plan.Images = &agentapi.PlanImages{Items: d.Images}
 	}
 	if in.GetRequest().GetAction() == agentapi.DeployAction_DEPLOY_ACTION_JOB {
 		plan.Checks = d.Checks
@@ -462,7 +439,6 @@ func (d *DeployHost) RunsTwoImages(after *agentapi.PlannedChange) {
 // base until an image is pulled, and then as after.
 func (d *DeployHost) OffersLater() (base, after *[]*agentapi.PlannedChange) {
 	d.RunsTwoImages(Unchanged())
-	d.Features = []agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS}
 	d.Newer = []*agentapi.NewerTag{{Step: "minor", Tag: "9.9", Digest: "sha256:next"}}
 	base, after = &[]*agentapi.PlannedChange{Unchanged()}, &[]*agentapi.PlannedChange{Unchanged(), Retagged("web")}
 	d.Answer = func(req *agentapi.DeployRequest) []*agentapi.PlannedChange {
@@ -471,7 +447,6 @@ func (d *DeployHost) OffersLater() (base, after *[]*agentapi.PlannedChange) {
 		}
 		return *base
 	}
-	d.Actions = []string{"up", "recover"}
 	d.Existing = []*agentapi.Container{{Id: "web", Name: "web-web", Stack: "web", State: "running", Status: "Up 1 hour"}}
 	return base, after
 }

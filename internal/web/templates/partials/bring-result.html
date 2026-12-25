@@ -8,8 +8,6 @@
   {{range .Services}}<label class="stack-check"><input type="checkbox" class="ui-checkbox ui-checkbox-sm" id="bring-service-{{.Name}}" name="service" value="{{.Name}}" form="bring"{{if .Chosen}} checked{{end}}><span>{{.Name}}{{if not .Running}} <small>stopped</small>{{end}}</span></label>{{end}}
 </fieldset>
 <p class="ui-form-hint">Services you leave out keep running under Compose, and you can bring them in later as another stack.</p>
-{{else if not .Error}}
-<p class="ui-form-hint">This host’s Brine agent is too old to bring in part of an app. Update it to choose services.</p>
 {{end}}
 {{template "ui/bring-facts" .}}
 {{if .Recipe}}

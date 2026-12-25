@@ -13,7 +13,7 @@ type ContainerInfo struct {
 	ID               string            `json:"id"`
 	Name             string            `json:"name"`
 	Image            string            `json:"image"`
-	State            string            `json:"state"`  // running, restarting, exited, paused, created; see SettleState
+	State            string            `json:"state"`  // running, restarting, exited, paused, created; see settleState
 	Status           string            `json:"status"` // "Up 2 hours", "Exited (0) 3 minutes ago"
 	Ports            []string          `json:"ports"`
 	Labels           map[string]string `json:"labels"`
@@ -39,7 +39,6 @@ type ContainerInfo struct {
 	// itself.
 	Self bool `json:"-"`
 	// HoldsStorage says that it does not start while storage it needs is missing.
-	// An older paired host does not say.
 	HoldsStorage bool `json:"-"`
 	// WaitsForStorage is set by Brine for one that is down because of it.
 	WaitsForStorage bool `json:"-"`

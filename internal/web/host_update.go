@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
@@ -38,16 +37,7 @@ func chosen(choice string) hostdeploy.Choice {
 // updateFailure is the notice for an update that stopped before its review.
 func (h *deployPages) updateFailure(stack *store.Stack, err error) hostNoticeData {
 	var pull *deploys.PullError
-	var mixed *deploys.PlatformNeverError
-	var login *deploys.PlatformLoginError
 	switch {
-	case errors.As(err, &login):
-		return hostNoticeData{Tone: "warn", Title: "Not updated", Text: "Registry login needed by " + strings.Join(login.Login, ", ") +
-			", and platform set by " + strings.Join(login.Platform, ", ") + ". Brine cannot pull for a platform, so these images could only be pulled while applying, which has no login. Nothing was pulled or recreated. Pull the images on the host first (docker login, then docker pull, with --platform where the service sets one), then Deploy."}
-	case errors.As(err, &mixed):
-		return hostNoticeData{Tone: "warn", Title: "Not updated", Text: "Brine cannot pull for the platform set by " + strings.Join(mixed.Platform, ", ") +
-			", so those images could only be pulled while applying, which would also pull " + strings.Join(mixed.Never, ", ") +
-			", set to pull policy never. Nothing was pulled or recreated."}
 	case errors.As(err, &pull):
 		text := "The pull of " + pull.Image + " failed. Check the image reference and, for a private registry, the credentials."
 		if pull.Login || pull.NotSent != nil {
@@ -79,7 +69,7 @@ func (h *deployPages) renderUpdateReview(w http.ResponseWriter, r *http.Request,
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It was stored but could not be read back."})
 		return
 	}
-	d.Notes, d.NeverPulled, d.PlatformServices = notes, pulls.NotPulled, pulls.Platform
+	d.Notes, d.NeverPulled = notes, pulls.NotPulled
 	h.render(w, "host-review", d)
 }
 
@@ -98,7 +88,7 @@ func (h *deployPages) hostUpdatePlan(w http.ResponseWriter, r *http.Request, sta
 		return
 	}
 	h.Deploys.KeepPulled(u, r.PostFormValue("request"))
-	if u.In.Pulled || len(u.Pulls.Images) == 0 || len(u.Pulls.Platform) > 0 {
+	if u.In.Pulled || len(u.Pulls.Images) == 0 {
 		rec, err := h.Deploys.PlanUpdate(r.Context(), u, nil, nil)
 		if err != nil {
 			h.updateRefused(w, r, stack, rollback, err)

@@ -22,10 +22,10 @@ func recent(status string) bool {
 	return strings.Contains(status, "second") || strings.Contains(status, "About a minute")
 }
 
-// SettleState marks a listed container that is between restarts, and says
+// settleState marks a listed container that is between restarts, and says
 // exited for Podman's stopped: the process has ended and the engine has not
 // cleaned up yet, which is how a crash loop looks on it most of the time.
-func SettleState(c *ContainerInfo) {
+func settleState(c *ContainerInfo) {
 	again := c.RestartCount != nil && *c.RestartCount > 0
 	switch {
 	case c.State == "running" && again && startedRecently(c.Status),

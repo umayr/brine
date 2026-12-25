@@ -31,7 +31,7 @@ func fixtureDeploys(d *web.Deps, hosts *deploys.Hosts, root string) (err error) 
 // Nothing is sampled for real.
 func fixtureHistory(d *web.Deps, root string, lab *hosttest.Lab) (func(), error) {
 	own, err := agentlink.ServeLocal(&hosttest.Service{
-		Description: describe("Debian 13", 6, 24*gib, engDocker, "28.0.1", "eng-own", true),
+		Description: describe("Debian 13", 6, 24*gib, engDocker, "28.0.1", "eng-own"),
 		Sample:      steady(6.6, 0.35, 0.55, 0.47, 0.25, 24*gib, 250*gib, always("eng-own")), Backfill: 180, Step: 5 * time.Second, Every: time.Second,
 	}, func() agentapi.Access { return deploy }, log.Printf)
 	if err != nil {

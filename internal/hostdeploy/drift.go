@@ -58,15 +58,12 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	} else if digest != rec.VariablesDigest {
 		return nil, &NotCheckedError{"variables changed, and the earlier values are not kept"}
 	}
-	client, desc, err := s.describeInTime(ctx, rec.Host, ActionUp)
+	client, desc, err := s.describeInTime(ctx, rec.Host)
 	if err != nil {
 		return nil, err
 	}
 	if engine := desc.GetEngine().GetId(); engine != rec.EngineID {
 		return nil, &NotCheckedError{"the host's engine changed since the last deploy"}
-	}
-	if pinned(req) && !supportOf(desc).PinnedImages {
-		return nil, &NotCheckedError{"this host's agent cannot plan with the recorded images"}
 	}
 	req.Recipe.Variables = variables
 	// An update's pull is not replayed: a plan that pulls says what an update

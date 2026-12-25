@@ -4,7 +4,6 @@ import (
 	"context"
 	"log"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -50,7 +49,7 @@ func (s *Server) recordMetricsHistory() (stop func()) {
 }
 
 // historyDirectory lists Brine's own agent and the paired hosts that are
-// connected and offer metrics.
+// connected.
 type historyDirectory struct{ d *deploys.Hosts }
 
 func (h historyDirectory) Hosts() []string {
@@ -60,7 +59,7 @@ func (h historyDirectory) Hosts() []string {
 	}
 	if h.d.Paired != nil {
 		for _, host := range h.d.Paired.List() {
-			if host.Connected && host.ID != hostdeploy.LocalHost && slices.Contains(host.Description.GetFeatures(), agentapi.Feature_FEATURE_HOST_METRICS) {
+			if host.Connected && host.Description != nil && host.ID != hostdeploy.LocalHost {
 				ids = append(ids, host.ID)
 			}
 		}

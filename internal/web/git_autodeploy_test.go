@@ -55,9 +55,5 @@ func TestGitAutoDeployStatusShowsOnTheStackPages(t *testing.T) {
 
 func gitAutoDeployStack(t *testing.T, r *deployRig) (push func(body string)) {
 	t.Helper()
-	// A new stack rolls back, so the agent must be able to.
-	if r.host.Actions == nil {
-		r.host.Actions = []string{"up", "recover"}
-	}
 	return hosttest.GitStack(t, r.store)
 }

@@ -9,9 +9,6 @@ import (
 	"github.com/umayr/brine/internal/testutil"
 )
 
-// allActions is what Dill's host package lists from v0.27.0 on.
-var allActions = []string{"up", "start", "stop", "restart", "down", "teardown"}
-
 func button(t *testing.T, body, id string) string {
 	t.Helper()
 	i := strings.Index(body, `id="`+id+`"`)
@@ -28,15 +25,7 @@ func button(t *testing.T, body, id string) string {
 func TestHostStackStartRestartAndTeardownAreReviewed(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
-	r.host.Actions = []string{"up", "stop", "down"}
 	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	for _, id := range []string{"host-start-button", "host-restart-button", "host-teardown-button"} {
-		if strings.Contains(body, `id="`+id+`"`) {
-			t.Fatalf("%s offered although the host does not list it", id)
-		}
-	}
-	r.host.Actions = allActions
-	body = r.do("GET", "/stacks/web", r.session, nil).Body.String()
 	for id, action := range map[string]string{"host-start-button": "start", "host-restart-button": "restart", "host-teardown-button": "teardown"} {
 		if b := button(t, body, id); !strings.Contains(b, `"action":"`+action+`"`) || !strings.Contains(b, "data-host-plan-button") {
 			t.Fatalf("%s: %s", id, b)
@@ -64,7 +53,6 @@ func TestHostStackStartRestartAndTeardownAreReviewed(t *testing.T) {
 func TestHostDownSaysWhatItKeeps(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
-	r.host.Actions = allActions
 	review := r.post("/web/stacks/web/host/plan", url.Values{"action": {"down"}}).Body.String()
 	if !strings.Contains(review, "Removes the containers of web. Keeps its images, volumes, networks and files.") {
 		t.Fatalf("review: %s", review)
@@ -76,7 +64,6 @@ func TestHostDownSaysWhatItKeeps(t *testing.T) {
 func TestHostTeardownNeedsTheExactStackName(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
-	r.host.Actions, r.host.Deletes = allActions, true
 	w := r.post("/web/stacks/web/host/plan", url.Values{"action": {"teardown"}})
 	review := w.Body.String()
 	if w.Code != 200 || !strings.Contains(review, ">Teardown</h2>") || !strings.Contains(review, `name="confirm"`) || !strings.Contains(review, "Removes the containers, images and networks of web") || !strings.Contains(review, "Keeps files, anything something else uses and all volumes") || !strings.Contains(review, "Down jobs do not run.") {
@@ -105,7 +92,6 @@ func TestHostStartRestartAndTeardownFollowTheEngineGate(t *testing.T) {
 	r.dir.Listed[0].Description = describedAs(agentapi.EngineKind_ENGINE_KIND_PODMAN)
 	testutil.Create(t, r.store, "dock", "amends \"x\"\nconfig {\n  engine = \"docker\"\n}\n")
 	testutil.OK(t, r.store.SetHost("dock", "h1"))
-	r.host.Actions = allActions
 	body := r.do("GET", "/stacks/dock", r.session, nil).Body.String()
 	for _, id := range []string{"host-start-button", "host-restart-button", "host-teardown-button"} {
 		if b := button(t, body, id); !strings.Contains(b, " disabled") {
@@ -123,7 +109,6 @@ func TestHostStartRestartAndTeardownFollowTheEngineGate(t *testing.T) {
 // through Brine's own agent and runs none of them on the dill program.
 func TestLocalStackStartRestartAndTeardownGoThroughTheAgent(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
-	r.host.Actions = allActions
 	r.host.Existing = []*agentapi.Container{{Id: "c1", Name: "web-app", Stack: "web", State: "running"}}
 	body := r.page("/stacks/web")
 	r.host.Existing = nil

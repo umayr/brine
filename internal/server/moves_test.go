@@ -33,7 +33,6 @@ type movingHost struct {
 
 func newMovingHost(t *testing.T, host *syntheticHost) *movingHost {
 	t.Helper()
-	host.features = append(host.features, agentapi.Feature_FEATURE_MOVE)
 	m := &movingHost{syntheticHost: host, move: &hosttest.MoveHost{Data: map[string][]byte{}}}
 	calls, stop, err := m.move.Dial()
 	if err != nil {
@@ -104,7 +103,7 @@ func newMoveRig(t *testing.T) *moveRig {
 		t.Fatal(err)
 	}
 	t.Cleanup(lab.Close)
-	r := &moveRig{t: t, old: newMovingHost(t, local), new: newMovingHost(t, &syntheticHost{outcome: "succeeded", actions: []string{"up", "stop", "start", "down", "recover"}})}
+	r := &moveRig{t: t, old: newMovingHost(t, local), new: newMovingHost(t, &syntheticHost{outcome: "succeeded"})}
 	size, files := uint64(4096), uint64(2)
 	r.old.move.Data["example_db"] = []byte(strings.Repeat("row ", 1024))
 	r.old.move.Survey = &agentapi.MoveSurvey{Items: []*agentapi.MoveItem{{Kind: "volume", Name: "example_db", SizeBytes: &size, FileCount: &files}},
@@ -321,8 +320,7 @@ func TestMoveRefusals(t *testing.T) {
 		want string
 	}{
 		"second person": {func(r *moveRig) { _ = r.s.Stacks.SetApproval("example", true, "ada") }, "second person"},
-		"old agent":     {func(r *moveRig) { r.new.features = nil }, "update this host&#39;s agent"},
-		"no access":     {func(r *moveRig) { r.new.actions = []string{"up"} }, "no deploy access"},
+		"no access":     {func(r *moveRig) { r.new.readOnly = true }, "no deploy access"},
 		"brine itself": {func(r *moveRig) {
 			r.old.existing = []*agentapi.Container{{Name: "brine", Stack: "example", Self: true}}
 		}, "runs Brine"},

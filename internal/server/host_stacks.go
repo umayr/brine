@@ -271,7 +271,7 @@ func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []en
 	if err != nil {
 		return none, "plan_refused", ""
 	}
-	out := api.HostUpdate{RequestID: rec.RequestID, Pulled: rec.PulledFirst(), NotPulled: review.Pulls.NotPulled, Platform: review.Pulls.Platform, Plan: planShown(r.Context(), rec.Plan, plan)}
+	out := api.HostUpdate{RequestID: rec.RequestID, Pulled: rec.PulledFirst(), NotPulled: review.Pulls.NotPulled, Plan: planShown(r.Context(), rec.Plan, plan)}
 	if out.Pulled {
 		out.Images = review.Pulls.Refs()
 		out.UpToDate = nothingToDo(plan) && !review.Unsettled

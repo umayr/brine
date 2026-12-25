@@ -160,7 +160,7 @@ check records `check_failed` and is not retried.
 **Commands** of jobs and `snapshot` blocks are listed, folded, when they are not
 what the host last deployed or ran, with the earlier one if it recorded it.
 They show as written, like a service's `command`, so a variable used in one is
-visible. A long one is cut. An older agent reports none, and the review says so.
+visible. A long one is cut.
 `dill plan` prints them all, one line each.
 
 A service that left the recipe (or was renamed) **keeps its container**. Tick
@@ -186,7 +186,7 @@ remove one.
   the last 20 lines (4 KB at most) it wrote. Brine reads them from the host when
   you open the request and stores them nowhere: not in history, the audit log or
   alerts. There are none once the container is removed, as after a rollback or
-  the job's next run, or for a job on an older agent.
+  the job's next run.
 - After a restart or lost link, Brine asks the host every 30 seconds what became
   of open requests. It never sends one again.
 
@@ -201,8 +201,7 @@ A recipe can give a container an address in your home network, with a
 [macvlan or ipvlan network](../dill/docs/networks.md#give-a-container-its-own-address-at-home),
 or fix its address on a bridge network. Read the notes there first: the host
 cannot reach a macvlan container, and nothing can tell whether another machine
-already uses an address. A host whose agent is older than this refuses such a
-recipe before changing anything, and Brine says to upgrade the agent.
+already uses an address.
 
 ## Needs a second person
 
@@ -289,7 +288,6 @@ token, and the hosts that may use it. Only an owner can. It is never shown again
 - **Test** tries it from a host you choose: it works, is refused, or the
   registry could not be asked.
 - A refused pull names the registry and says whether a saved login was used.
-- An older agent takes no saved logins. The page names those hosts.
 - Logins are in `<data-dir>/registry-logins.json`, owner only. **Backups contain
   them.**
 
@@ -342,7 +340,7 @@ that runs: on the stack list and stack page, in
 - **Cannot tell**, with the reason: a digest without a tag or a locally built
   image, pull policy `never`, a registry that needs a login (Docker Hub says that of a repository it does not
   have, too) or does not answer. **Not
-  known**: not checked yet, or the host's agent is too old or read-only. Neither
+  known**: not checked yet, or the host's agent is read-only. Neither
   means up to date.
 
 ## Later versions
@@ -368,10 +366,9 @@ day for each image on a host, or with **Check now**.
   the stack's Pkl files; otherwise, and for a stack from Git, it shows what to
   change and where. A repository that allows [changes from
   Brine](git.md#changes-from-brine) gets it as a pending change instead.
-- An agent that is older or read-only cannot list tags, and the page says so.
+- A read-only agent cannot list tags, and the page says so.
 - Tags are listed with the [saved login](#private-registries) of the image's
-  registry, as the update check reads it. An agent too old to take one lists
-  public images only, and says a login is needed for others.
+  registry, as the update check reads it.
 - An [alert](alerts.md) can tell you of each later version once. It is off until
   you tick **A later version exists**.
 
@@ -408,8 +405,6 @@ overrides it; empty means as in Settings.
 - Just before a waited update, the registry is asked once more whether the tag
   still has that image. If it has moved, the update is left. With no answer it is
   tried again, like an update of a busy host.
-- On a host with an older agent no earlier version is taken while a newer one
-  waits.
 
 Only a rule that waits asks more of a registry, and only `HEAD` requests: up to
 three earlier tags when tags are listed, once a day, and one per image for an
@@ -451,8 +446,7 @@ It stops for a person, and says why in **History** and in one
   tag and pull policy `never` are left out instead;
 - the stack file does not write the image as one string used by that service alone;
 - the plan holds more than the update;
-- the host cannot do it: its agent is too old, or it cannot roll back and the
-  stack asks for it.
+- the stack asks for rollback, and the update cannot be rolled back.
 
 A rule that does not wait asks no registry anything. In its hours it reads Brine's own records once
 a minute, for 20 stacks too; an update costs what pressing **Update** does.
