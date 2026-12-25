@@ -32,7 +32,7 @@ func (s *Service) startSampling(ctx context.Context) func() {
 				return
 			}
 			s.samplingStatus.Store(1)
-			bounded, c := context.WithTimeout(ctx, 10*time.Second)
+			bounded, c := context.WithTimeout(ctx, 30*time.Second)
 			e := s.sample(bounded)
 			c()
 			if e != nil {

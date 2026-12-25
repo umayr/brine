@@ -32,6 +32,10 @@ type Reading struct {
 	Observation Observation
 }
 
+// MaxObserved is the most containers of one target that are observed; above it
+// none are, and Needs attention says so.
+const MaxObserved = 1024
+
 // observationRefresh is how often an unchanged reading is written all the same.
 // prune forgets one that was not written for the retention, a day at least.
 const observationRefresh = 6 * time.Hour

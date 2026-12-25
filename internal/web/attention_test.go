@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,10 @@ func summarize(items []attentionItem) []string {
 	return out
 }
 
+func runningRows(n int) []engine.ContainerInfo {
+	return slices.Repeat([]engine.ContainerInfo{{ID: "1", Name: "web", State: "running", Status: "Up"}}, n)
+}
+
 func TestBuildAttention(t *testing.T) {
 	stack := func(name string) *store.Stack { return &store.Stack{Name: name} }
 	unhealthy := "unhealthy"
@@ -35,6 +40,13 @@ func TestBuildAttention(t *testing.T) {
 		want []string
 	}{
 		{name: "nothing observed is calm", in: attentionInput{Now: attentionNow}},
+		{
+			name: "a host with more containers than are observed",
+			in: attentionInput{Now: attentionNow, Observing: true, LocalName: "This machine", Containers: runningRows(webhooks.MaxObserved),
+				Hosts:          []hosts.Host{{ID: "h1", Name: "nas", Connected: true}},
+				HostContainers: map[string]hostContainers{"h1": {Rows: runningRows(webhooks.MaxObserved + 1), Read: true}}},
+			want: []string{"unknown:nas:Containers are not observed"},
+		},
 		{
 			name: "healthy running containers are not flagged",
 			in: attentionInput{Now: attentionNow, Stacks: []*store.Stack{stack("a")},

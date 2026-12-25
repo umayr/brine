@@ -80,7 +80,9 @@ be read says neither broken nor fine, and the two minutes start again, as they d
 when Brine starts.
 
 It reads the samples Brine already takes: every 5 seconds on its own machine,
-about once a minute on paired hosts. It asks an engine nothing more.
+about once a minute on paired hosts. It asks an engine nothing more. A host with
+more than 1024 containers is not observed at all: no app there is told of as
+broken or restarted, and **Needs attention** says so.
 
 ## Keys
 
