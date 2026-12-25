@@ -34,10 +34,15 @@ const (
 	csrfHeader    = "X-CSRF-Token"
 	csrfField     = "_csrf"
 
-	passwordIterations = 600_000
-	passwordKeyLength  = 32
-	// oldPasswordIterations is what Brine up to 0.39 used. credentials.json does
-	// not say which made its hash: such a Brine refuses a field it does not know.
+	passwordKeyLength = 32
+)
+
+// passwordIterations and oldPasswordIterations are variables so that this
+// package's tests can lower them; nothing else changes them. The old number is
+// what Brine up to 0.39 used. credentials.json does not say which made its hash:
+// such a Brine refuses a field it does not know.
+var (
+	passwordIterations    = 600_000
 	oldPasswordIterations = 210_000
 )
 
