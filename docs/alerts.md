@@ -91,14 +91,14 @@ The same choice tells of an app that
 runs, or that is still unhealthy after Brine restarted it.
 
 Not told: containers that you or Brine stopped
-([how Brine knows](containers.md#stopped-crashed-or-killed)), jobs, a one-off service that
-ended well, and anything while a request on the stack is open. A host that cannot
-be read says neither broken nor fine, and the two minutes start again, as they do
-when Brine starts.
+([how Brine knows](containers.md#stopped-crashed-or-killed)), jobs, a one-off
+service that ended well, and anything while a request on the stack is open. A host
+that cannot be read says neither broken nor fine, and the two minutes start again,
+as they do when Brine starts.
 
 It reads the samples Brine already takes: every 5 seconds on its own machine,
-about once a minute on paired hosts. It asks an engine nothing more. A host with
-more than 1024 containers is not observed at all: no app there is told of as
+about once a minute on paired hosts. Alerts ask an engine nothing more. A host
+with more than 1024 containers is not observed at all: no app there is told of as
 broken or restarted, and **Needs attention** says so.
 
 ## Keys
