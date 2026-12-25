@@ -860,17 +860,23 @@ func TestHighestID(t *testing.T) {
 	}
 }
 
-// Opening removes what a process that ended left, and not what runs.
+// Opening removes what a process that ended left, and not what runs or what
+// another Dill on the same engine started.
 func TestSweepHelpers(t *testing.T) {
 	h := newMoveHost(t, "old")
-	h.engine.helpers = map[string]string{"left": "gone", "running": "busy"}
+	h.engine.helpers = map[string]string{"left": "gone", "running": "busy", "other": "elsewhere"}
+	ended, err := h.state.LockMove(engineIDOf(t, h), "gone")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended.Release()
 	lock, err := h.state.LockMove(engineIDOf(t, h), "busy")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lock.Release()
 	h.sweepHelpers(t.Context())
-	if !maps.Equal(h.engine.helpers, map[string]string{"running": "busy"}) {
+	if !maps.Equal(h.engine.helpers, map[string]string{"running": "busy", "other": "elsewhere"}) {
 		t.Fatal(h.engine.helpers)
 	}
 }

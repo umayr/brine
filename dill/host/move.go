@@ -764,6 +764,8 @@ func (c *moveCall) place(i int) error {
 // sweepHelpers removes the helper containers of copies whose process has ended.
 // It is one request when there are none, as almost always. A helper that stays
 // is removed by name before the stack's next copy, so a failure is not reported.
+// Another Dill with a state of its own can use the same engine: its helpers are
+// for stacks this one never copied, and are left alone.
 func (h *Host) sweepHelpers(ctx context.Context) {
 	engine, err := h.connect(ctx)
 	if err != nil {
@@ -783,6 +785,9 @@ func (h *Host) sweepHelpers(ctx context.Context) {
 		return
 	}
 	for name, stack := range helpers {
+		if !h.state.LockedMove(engineID, stack) {
+			continue
+		}
 		if lock, err := h.state.LockMove(engineID, stack); err == nil {
 			_ = movable.RemoveHelper(ctx, name)
 			_ = lock.Release()
