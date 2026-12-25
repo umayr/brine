@@ -65,9 +65,9 @@ const (
 	ReasonDataUnknown = host.ReasonDataUnknown
 )
 
-// State is where a Record is with its host. A record is reviewed until Brine is about to send it,
-// then sending. Once Dill has answered, State is recorded and Outcome is Dill's
-// own word.
+// State is where a Record is with its host. A record is reviewed until Brine is
+// about to send it, then sending. Once Dill has answered, State is recorded and
+// Outcome is Dill's own word.
 type State string
 
 const (

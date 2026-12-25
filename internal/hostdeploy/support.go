@@ -7,15 +7,24 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 )
 
-// describe reports what the host can do, or why it cannot. Dill at an older
-// version does not list its actions and applies up only; a list, once Dill gives
-// one, is what the host offers.
-func (s *Service) describe(ctx context.Context, host string, action Action) (agentapi.HostServiceClient, *agentapi.DescribeResponse, error) {
+// connect reaches the host and has it say what it can do.
+func (s *Service) connect(ctx context.Context, host string) (agentapi.HostServiceClient, *agentapi.DescribeResponse, error) {
 	c, err := s.Dir.Client(host)
 	if err != nil {
 		return nil, nil, err
 	}
 	d, err := c.Describe(ctx, &agentapi.DescribeRequest{})
+	if err != nil {
+		return nil, nil, err
+	}
+	return c, d, nil
+}
+
+// describe reports what the host can do, or why it cannot. Dill at an older
+// version does not list its actions and applies up only; a list, once Dill gives
+// one, is what the host offers.
+func (s *Service) describe(ctx context.Context, host string, action Action) (agentapi.HostServiceClient, *agentapi.DescribeResponse, error) {
+	c, d, err := s.connect(ctx, host)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -62,11 +71,7 @@ func offers(info *agentapi.DeployInfo, action Action) bool {
 // Actions returns the actions the host offers, or an error when it cannot be
 // asked or cannot deploy. Only these are offered to a person or a trigger.
 func (s *Service) Actions(ctx context.Context, host string) ([]Action, error) {
-	c, err := s.Dir.Client(host)
-	if err != nil {
-		return nil, err
-	}
-	d, err := c.Describe(ctx, &agentapi.DescribeRequest{})
+	_, d, err := s.connect(ctx, host)
 	if err != nil {
 		return nil, err
 	}
@@ -109,15 +114,8 @@ type Support struct {
 
 // Supports asks the host what its agent supports.
 func (s *Service) Supports(ctx context.Context, host string) (Support, error) {
-	c, err := s.Dir.Client(host)
-	if err != nil {
-		return Support{}, err
-	}
-	d, err := c.Describe(ctx, &agentapi.DescribeRequest{})
-	if err != nil {
-		return Support{}, err
-	}
-	return supportOf(d), nil
+	_, d, err := s.connect(ctx, host)
+	return supportOf(d), err
 }
 
 func supportOf(d *agentapi.DescribeResponse) Support {

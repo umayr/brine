@@ -54,8 +54,8 @@ type SendOptions struct {
 	WriteSource func() error
 }
 
-// reviewed is the record in asks to send, with nothing left to confirm or approve. The host is not asked and nothing is written to it. The
-// caller holds the stack's lock.
+// reviewed is the record in asks to send, with nothing left to confirm or
+// approve. The host is not asked. The caller holds the stack's lock.
 func (s *Service) reviewed(ctx context.Context, in ApplyInput) (*Record, error) {
 	born, err := s.mayAct(ctx, in.Stack)
 	if err != nil {

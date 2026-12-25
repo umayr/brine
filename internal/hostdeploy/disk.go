@@ -132,11 +132,7 @@ func (d *DiskUsage) Kept() []UnusedImage {
 }
 
 func (s *Service) diskClient(ctx context.Context, host string) (agentapi.HostServiceClient, *agentapi.DescribeResponse, error) {
-	c, err := s.Dir.Client(host)
-	if err != nil {
-		return nil, nil, err
-	}
-	d, err := c.Describe(ctx, &agentapi.DescribeRequest{})
+	c, d, err := s.connect(ctx, host)
 	if err != nil {
 		return nil, nil, err
 	}

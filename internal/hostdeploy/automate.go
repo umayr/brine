@@ -26,8 +26,9 @@ var ErrReviewReplaced = errors.New("the review was replaced before it was sent")
 // it plans, applies the plan it just made and waits for the answer. It goes
 // no further than a person could without a further word. A plan that needs the
 // operator's take-over confirmation is discarded and ErrNeedsTakeOver is
-// returned, unless ctx names the volumes (WithTakeOverVolumes), and a stack with an unresolved request is refused with a
-// BlockedError. Nothing is queued or retried.
+// returned, unless ctx names the volumes (WithTakeOverVolumes), and a stack with
+// an unresolved request is refused with a BlockedError. Nothing is queued or
+// retried.
 //
 // before is called once, after the plan is accepted and before anything is
 // sent; if it fails, nothing is sent.

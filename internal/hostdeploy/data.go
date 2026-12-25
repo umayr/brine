@@ -455,11 +455,7 @@ func (s *Service) askUnknown(ctx context.Context, c agentapi.HostServiceClient, 
 // first. supported is false for an agent that does not report snapshots, which
 // is asked nothing. An error is never an empty list.
 func (s *Service) Snapshots(ctx context.Context, stack, host string) (items []*agentapi.DataSnapshot, supported, restores bool, err error) {
-	c, err := s.Dir.Client(host)
-	if err != nil {
-		return nil, false, false, err
-	}
-	d, err := c.Describe(ctx, &agentapi.DescribeRequest{})
+	c, d, err := s.connect(ctx, host)
 	if err != nil {
 		return nil, false, false, err
 	}
