@@ -22,10 +22,11 @@ const (
 var schemaVersion = regexp.MustCompile(`^(0|[1-9][0-9]{0,3})(\.(0|[1-9][0-9]{0,3})){2}$`)
 
 // schemaCache keeps what was read of each published version. One is read at a
-// time.
+// time, and a version that was read waits for none.
 type schemaCache struct {
-	mu   sync.Mutex
-	read map[string]schemaEntry
+	reading sync.Mutex // held for a run of Pkl
+	mu      sync.Mutex // guards read
+	read    map[string]schemaEntry
 }
 
 type schemaEntry struct {
@@ -33,16 +34,28 @@ type schemaEntry struct {
 	at   time.Time
 }
 
-func (c *schemaCache) get(version string, read func() ([]byte, error)) json.RawMessage {
+func (c *schemaCache) known(version string) (json.RawMessage, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if entry, ok := c.read[version]; ok && (entry.data != nil || time.Since(entry.at) < schemaRetry) {
-		return entry.data
+	entry, ok := c.read[version]
+	return entry.data, ok && (entry.data != nil || time.Since(entry.at) < schemaRetry)
+}
+
+func (c *schemaCache) get(version string, read func() ([]byte, error)) json.RawMessage {
+	if data, ok := c.known(version); ok {
+		return data
+	}
+	c.reading.Lock()
+	defer c.reading.Unlock()
+	if data, ok := c.known(version); ok { // read while this one waited
+		return data
 	}
 	data, err := read()
 	if err != nil || !json.Valid(data) {
 		data = nil
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.read == nil || len(c.read) >= schemaKept {
 		c.read = map[string]schemaEntry{}
 	}
