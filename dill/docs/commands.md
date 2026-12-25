@@ -13,7 +13,7 @@ Most commands also accept the first five after the command name.
 | Flag | Default | Meaning |
 |---|---|---|
 | `-f PATH` | `compose.pkl` | Recipe file. `-` is refused |
-| `-p`, `--stack-name`, `--project-name` | recipe's `name` | Stack name |
+| `-p NAME` | recipe's `name` | Stack name |
 | `--engine podman\|docker` | recipe's `engine` | |
 | `--engine-socket PATH` | [see below](#which-engine-dill-talks-to) | Absolute path or `unix:///path` |
 | `--env-file PATH` | none | Load `KEY=value` lines; the process environment wins |

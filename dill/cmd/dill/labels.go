@@ -22,7 +22,7 @@ type labelStack struct {
 }
 
 // resolveLabelStack loads the config when possible and falls back to
-// -p/--stack-name + --engine when it cannot be parsed. Without an explicit
+// -p + --engine when it cannot be parsed. Without an explicit
 // stack name there is no way to identify the stack, so the load error is
 // returned with a hint.
 func resolveLabelStack(ctx context.Context, opts commandOptions) (*labelStack, error) {
@@ -56,7 +56,7 @@ func resolveLabelStack(ctx context.Context, opts commandOptions) (*labelStack, e
 		return nil, config.ErrSecretUnavailable
 	}
 	if opts.StackName == "" {
-		return nil, fmt.Errorf("%w\nhint: pass -p/--stack-name (and --engine if needed) to operate from container labels", err)
+		return nil, fmt.Errorf("%w\nhint: pass -p (and --engine if needed) to operate from container labels", err)
 	}
 	if opts.Engine == "" {
 		logger.Warn("config unavailable; assuming podman", "hint", "pass --engine docker if the stack uses docker")
