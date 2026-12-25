@@ -116,6 +116,9 @@ type Mount struct {
 	// Bind mounts only; empty is the engine default (rprivate).
 	Propagation string `json:"propagation,omitempty"`
 
+	// Bind mounts only: "shared" or "private", or empty to leave the label.
+	Relabel string `json:"relabel,omitempty"`
+
 	// Bind mounts only; a volume declares it in DillConfig.volumes.
 	Expect *StorageMarker `json:"expect,omitempty"`
 

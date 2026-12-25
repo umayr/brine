@@ -445,8 +445,10 @@ func (d *describer) mounts(s object, info container.InspectResponse, host *conta
 			if p := string(m.Propagation); p != "" && p != "rprivate" {
 				bind["propagation"] = p
 			}
-			if strings.ContainsAny(m.Mode, "zZ") {
-				d.note("%s is relabelled for SELinux, which a recipe does not do.", m.Destination)
+			for _, option := range strings.Split(m.Mode, ",") {
+				if option == "z" || option == "Z" {
+					bind["selinux"] = option
+				}
 			}
 			out = append(out, object{"type": "bind", "source": escape(source), "target": escape(m.Destination), "read_only": !m.RW, "bind": bind})
 		case mount.TypeTmpfs:

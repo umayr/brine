@@ -48,6 +48,23 @@ func TestPropagationAndHostnameDrift(t *testing.T) {
 	}
 }
 
+func TestRelabelDrift(t *testing.T) {
+	plain := propagationFixture("")
+	labelled := propagationFixture("")
+	labelled.Mounts = []json.RawMessage{json.RawMessage(`{"type":"bind","source":"/srv/a","target":"/data","readOnly":true,"relabel":"private"}`)}
+	plain.Mounts = []json.RawMessage{json.RawMessage(`{"type":"bind","source":"/srv/a","target":"/data","readOnly":true}`)}
+	for _, live := range []string{"", "private"} {
+		for want, svc := range map[string]*config.Service{"": plain, "private": labelled} {
+			has := matchingPropagation(t, svc, "rprivate")
+			has.Volumes[0].Source, has.Volumes[0].Relabel = "/srv/a", live
+			diffs, err := diffConfigs("app", svc, has, "", "stack")
+			if err != nil || (len(diffs) == 0) != (live == want) || len(diffs) > 0 && diffs[0].Field != "volume./data" {
+				t.Errorf("container %q, recipe %q: %+v, %v", live, want, diffs, err)
+			}
+		}
+	}
+}
+
 // An unset propagation is the engine default, however an engine spells it.
 func TestUnsetPropagationAndHostnameAreNotDrift(t *testing.T) {
 	svc := propagationFixture("")

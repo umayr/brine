@@ -161,7 +161,7 @@ func labelMap(n *yaml.Node) (map[string]string, error) {
 // false indicates a non-volume mount that should be handled by the bind parser.
 func parseVolumeMount(n *yaml.Node, declarations map[string]config.VolumeDeclaration) (mount, bool, error) {
 	bad := func() (mount, bool, error) { return mount{}, false, problem(n, "invalid volume mount") }
-	var source, target, mode string
+	var source, target, mode, note string
 	readOnly := false
 	if n == nil {
 		return bad()
@@ -239,16 +239,23 @@ func parseVolumeMount(n *yaml.Node, declarations map[string]config.VolumeDeclara
 		return mount{}, false, problem(n, "volume mount source is not declared in top-level volumes")
 	}
 	if mode != "" {
-		if mode != "ro" && mode != "rw" {
+		access, label, labelled := strings.Cut(mode, ",")
+		if config.RelabelOf(mode) != "" && !labelled {
+			access, label = "rw", mode
+		}
+		if access != "ro" && access != "rw" || label != "" && config.RelabelOf(label) == "" {
 			return bad()
 		}
-		readOnly = mode == "ro"
+		readOnly = access == "ro"
+		if label != "" {
+			note = "the SELinux option of " + source + " is left out: the engine labels its own volumes."
+		}
 	}
 	target = trimTrailingSlashes(target)
 	if !path.IsAbs(target) || path.Clean(target) != target || strings.Contains(target, "\\") {
 		return bad()
 	}
-	return mount{source: source, target: target, readOnly: readOnly}, true, nil
+	return mount{source: source, target: target, readOnly: readOnly, note: note}, true, nil
 }
 
 // trimTrailingSlashes drops trailing slashes, which Compose ignores, except
@@ -264,7 +271,7 @@ func trimTrailingSlashes(p string) string {
 // Compose's long form defaults create_host_path to true; Dill's engine bind
 // mounts never create the source, so a missing host path fails `dill up`.
 // The target must be canonical and absolute; see bindPlace for the source. The mode is ro, rw, a propagation
-// mode or a comma list of one of each; SELinux labels and nocopy are rejected.
+// mode, z or Z for SELinux, or a comma list of one of each; nocopy is rejected.
 func parseShortBind(n *yaml.Node, place bindPlace) (mount, error) {
 	if n.Tag != "!!str" {
 		return mount{}, problem(n, "invalid volume mount")
@@ -301,8 +308,10 @@ func parseShortBind(n *yaml.Node, place bindPlace) (mount, error) {
 					return mount{}, problem(n, "bind mount sets propagation more than once")
 				}
 				propagation = opt
+			case opt == "z" || opt == "Z":
+				m.setRelabel(config.RelabelOf(opt))
 			default:
-				return mount{}, problem(n, "unsupported mount option; only ro, rw and a propagation mode ("+strings.Join(config.BindPropagations, ", ")+") are accepted")
+				return mount{}, problem(n, "unsupported mount option; only ro, rw, z, Z and a propagation mode ("+strings.Join(config.BindPropagations, ", ")+") are accepted")
 			}
 		}
 	}
@@ -322,12 +331,22 @@ func parsePropagation(n *yaml.Node) (string, error) {
 	return v, nil
 }
 
-// propagationPkl renders the optional propagation of a BindMount.
-func propagationPkl(p string) string {
+// setRelabel keeps the SELinux label Compose gives the source, but not where Dill
+// refuses to: the rest of the recipe is still right.
+func (m *mount) setRelabel(label string) {
+	if !config.SystemFolder(m.source) {
+		m.relabel = label
+		return
+	}
+	m.note = strings.TrimSpace(m.note + " " + m.source + " belongs to the system, so it gets no new SELinux label: that can stop the host from working. On a host with SELinux, the app may not be able to read it.")
+}
+
+// optionPkl renders an optional text property of a BindMount.
+func optionPkl(name, p string) string {
 	if p == "" {
 		return ""
 	}
-	return "; propagation = " + pklString(p)
+	return "; " + name + " = " + pklString(p)
 }
 
 // pinNote records how a managed Compose volume was turned into an external

@@ -142,7 +142,7 @@ func (d *DockerEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 		return "", err
 	}
 	mounts = append(mounts, secretBinds(s.Secrets)...)
-	r, e := d.cli.ContainerCreate(ctx, &container.Config{Image: s.Image, User: s.User, Entrypoint: s.Entrypoint, Cmd: s.Command, Env: s.Env, Labels: s.Labels}, &container.HostConfig{NetworkMode: container.NetworkMode(s.Network), RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled}, CapDrop: s.CapDrop, SecurityOpt: securityOpt, Mounts: mounts, Tmpfs: tmpfs}, nil, nil, s.Name)
+	r, e := d.cli.ContainerCreate(ctx, &container.Config{Image: s.Image, User: s.User, Entrypoint: s.Entrypoint, Cmd: s.Command, Env: s.Env, Labels: s.Labels}, &container.HostConfig{NetworkMode: container.NetworkMode(s.Network), RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled}, CapDrop: s.CapDrop, SecurityOpt: securityOpt, Mounts: mounts, Binds: relabelledBinds(s.Mounts), Tmpfs: tmpfs}, nil, nil, s.Name)
 	if e != nil || !validJobID(r.ID) {
 		return "", errJob
 	}

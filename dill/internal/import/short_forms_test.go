@@ -95,8 +95,7 @@ func TestShortFormBindMounts(t *testing.T) {
 		t.Fatalf("named and bind short forms do not combine: %v\n%s", err, mixed)
 	}
 	for name, v := range map[string]string{
-		"z":                   "/a:/b:z",
-		"Z":                   "/a:/b:Z",
+		"unknown volume mode": "data:/b:nocopy",
 		"unknown propagation": "/a:/b:rbogus",
 		"ro twice":            "/a:/b:ro,rw",
 		"two propagations":    "/a:/b:rslave,rshared",

@@ -185,6 +185,9 @@ func (d *DockerEngine) volumeMounts(ctx context.Context, name string, volumes []
 	var tmpfsMap map[string]string
 	var err error
 	for _, v := range volumes {
+		if v.Relabel != "" && probe == "" {
+			continue // one of relabelledBinds
+		}
 		source := v.Source
 		if v.Type == "volume" {
 			source = v.EngineName(stackName)
@@ -248,6 +251,19 @@ func (d *DockerEngine) volumeMounts(ctx context.Context, name string, volumes []
 		mounts = append(mounts, m)
 	}
 	return mounts, tmpfsMap, nil
+}
+
+// relabelledBinds are the binds to relabel, which Docker takes only in this
+// form. It makes a missing source of these, so a probe, which goes first and
+// changes no label, mounts them the other way: that refuses a missing source.
+func relabelledBinds(volumes []config.VolumeMount) []string {
+	var binds []string
+	for _, v := range volumes {
+		if v.Relabel != "" {
+			binds = append(binds, v.Source+":"+v.Target+":"+strings.Join(volumeOptions(v), ","))
+		}
+	}
+	return binds
 }
 
 // secretBinds mounts secret files read-only.
@@ -320,7 +336,9 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		return "", err
 	}
 
+	var binds []string
 	if probe == "" {
+		binds = relabelledBinds(volumes)
 		for _, v := range svc.CarriedVolumes {
 			mounts = append(mounts, mount.Mount{Type: mount.TypeVolume, Source: v.Source, Target: v.Target, ReadOnly: v.ReadOnly})
 		}
@@ -408,6 +426,7 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		Privileged:    svc.Privileged,
 		PortBindings:  portBindings,
 		Mounts:        mounts,
+		Binds:         binds,
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyMode(svc.Restart), MaximumRetryCount: svc.RetryLimit()},
 		CapAdd:        strslice.StrSlice(svc.CapAdd),
 		CapDrop:       strslice.StrSlice(svc.CapDrop),
@@ -701,7 +720,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 			ReadOnly: !m.RW,
 		}
 		if m.Type == mount.TypeBind {
-			vm.Propagation = string(m.Propagation)
+			vm.Propagation, vm.Relabel = string(m.Propagation), config.RelabelOf(m.Mode)
 		}
 		volumes = append(volumes, vm)
 		if m.Type == mount.TypeVolume && m.Name != "" {

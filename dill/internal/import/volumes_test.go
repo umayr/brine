@@ -69,7 +69,7 @@ func TestParseVolumeMount(t *testing.T) {
 	if err != nil || !yes || !m.readOnly || m.target != "/data" {
 		t.Fatalf("long form: %#v %v %v", m, yes, err)
 	}
-	for _, text := range []string{"unknown:/data", "data:relative", "data:/a/../b", "data:/data:z", "data:/data:ro:extra", `"data:/data:"`, "{type: volume, source: data, target: /data, volume: {nocopy: true}}", "{type: volume, source: data, target: /data, read_only: 'true'}", "data:/data:$MODE"} {
+	for _, text := range []string{"unknown:/data", "data:relative", "data:/a/../b", "data:/data:nocopy", "data:/data:ro,rw", "data:/data:ro:extra", `"data:/data:"`, "{type: volume, source: data, target: /data, volume: {nocopy: true}}", "{type: volume, source: data, target: /data, read_only: 'true'}", "data:/data:$MODE"} {
 		out, handled, err := parseVolumeMount(node(text), d)
 		if err == nil || handled || out != (mount{}) {
 			t.Fatalf("accepted invalid mount %q", text)

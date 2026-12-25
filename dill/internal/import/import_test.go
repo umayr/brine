@@ -193,7 +193,7 @@ func TestRejectUnsupportedAndAmbiguous(t *testing.T) {
 		"missing condition":       "services: {a: {image: nginx, depends_on: {b: {}}}, b: {image: redis}}",
 		"malformed optional":      "services: {a: {image: nginx, depends_on: {b: {condition: service_started, required: 'false'}}}, b: {image: redis}}",
 		"malformed restart":       "services: {a: {image: nginx, depends_on: {b: {condition: service_started, restart: 'true'}}}, b: {image: redis}}",
-		"unknown nested bind":     "services: {a: {image: nginx, volumes: [{type: bind, source: /tmp/a, target: /data, bind: {create_host_path: false, selinux: z}}]}}",
+		"unknown nested bind":     "services: {a: {image: nginx, volumes: [{type: bind, source: /tmp/a, target: /data, bind: {create_host_path: false, recursive: disabled}}]}}",
 		"multiple documents":      "services: {a: {image: nginx}}\n---\nservices: {b: {image: redis}}\n",
 	} {
 		t.Run(name, func(t *testing.T) {

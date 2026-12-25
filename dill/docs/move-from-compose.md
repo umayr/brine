@@ -132,6 +132,7 @@ Lines are read as `[export ]NAME=value`, unquoted, `'single'` or `"double"` quot
 | A port without a host port | `published = 0`: the engine picks a free port |
 | Port ranges, up to 100 ports | One `Port` each |
 | Long-form ports | The same `Port`; `name`, `mode` and `app_protocol` do nothing here and are dropped |
+| `z` and `Z` of a bind mount, `bind.selinux` | [`relabel`](recipe.md); dropped with a comment for a system folder such as `/etc` and for a volume |
 | `links` | `dependsOn`, with a comment. Services reach each other by name; an alias in `service:alias` is not made |
 | Shell-form `command` and `entrypoint` | Split into words without a shell. A quoted `${V}` stays one argument |
 | `deploy.resources.limits` `memory` and `cpus` | `memLimit` and `cpus` |
@@ -166,7 +167,7 @@ The import fails on any of these, because leaving them out could lose data or ch
 | `deploy` limits that differ from `mem_limit` and `cpus` | Keep one of them |
 | `volumes_from`, other unknown keys | Remove |
 | `~user` bind sources; for a new stack, ones leading outside its folder or `.` itself | Absolute paths, or a folder such as `./data` |
-| Volume options `z`, `Z`, `nocopy`; anonymous volumes | Declared volume or short-form bind |
+| Volume option `nocopy`; anonymous volumes | Declared volume or short-form bind |
 | Ports on an IPv6 address; a range of host ports for one container port | `"HOST:CONTAINER[/udp]"`, optionally with an IPv4 address first |
 | Network `driver_opts`, `ipam` options and `aux_addresses`, non-bridge drivers, a configured `default` | Declare an external network made with the engine, or write a [macvlan or ipvlan network](networks.md#give-a-container-its-own-address-at-home) in the recipe |
 | `network_mode: container:…` or other modes; a `service:` consumer with ports, networks, hostname or DNS settings, or privileged | Set ports on the owner |

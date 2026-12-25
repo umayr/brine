@@ -1001,6 +1001,9 @@ func volStr(v config.VolumeMount) string {
 	if p := v.EffectivePropagation(); p != "" && p != config.DefaultBindPropagation {
 		s += ":" + p
 	}
+	if v.Relabel != "" {
+		s += ":relabel " + v.Relabel
+	}
 	return s
 }
 

@@ -839,7 +839,7 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 			ReadOnly: !m.RW,
 		}
 		if m.Type == "bind" {
-			vm.Propagation = m.Propagation
+			vm.Propagation, vm.Relabel = m.Propagation, config.RelabelOf(m.Mode)
 		}
 		volumes = append(volumes, vm)
 		if m.Type == "volume" && m.Name != "" {
@@ -1292,6 +1292,9 @@ func volumeOptions(vm config.VolumeMount) []string {
 	}
 	if vm.Type == "bind" && vm.Propagation != "" {
 		opts = append(opts, vm.Propagation)
+	}
+	if vm.Relabel != "" {
+		opts = append(opts, vm.RelabelOption())
 	}
 	return opts
 }

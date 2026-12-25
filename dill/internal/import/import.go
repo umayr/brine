@@ -53,6 +53,7 @@ type mount struct {
 	source, target string
 	readOnly       bool
 	propagation    string               // bind mounts only; empty is the engine default
+	relabel        string               // bind mounts only: shared, private or none
 	tmpfs          *config.TmpfsOptions // set for tmpfs mounts, which have no source
 	variable       bool                 // the source reads variables
 	relative       bool                 // the source is written relative to the recipe
@@ -359,7 +360,7 @@ func validateConverted(stack string, services map[string]service, declarations m
 			if m.relative || m.variable {
 				source = "/checked-when-evaluated"
 			}
-			cm := config.Mount{Type: "bind", Source: &source, Target: m.target, ReadOnly: m.readOnly, Propagation: m.propagation}
+			cm := config.Mount{Type: "bind", Source: &source, Target: m.target, ReadOnly: m.readOnly, Propagation: m.propagation, Relabel: m.relabel}
 			if _, ok := declarations[source]; ok {
 				cm = config.Mount{Type: "volume", Volume: &source, Target: m.target, ReadOnly: m.readOnly}
 			}
@@ -458,7 +459,6 @@ func literal(n *yaml.Node, label string) (string, error) {
 	return n.Value, nil
 }
 
-// interpolated is literal for fields emitted as Pkl string expressions: Compose
 // containerPath reads a path of the container, in which $$ stands for a $. It is
 // false for one that reads a variable.
 func containerPath(s string) (string, bool) {
@@ -475,6 +475,7 @@ func unescaped(n *yaml.Node, label string) (string, error) {
 	return literal(n, label)
 }
 
+// interpolated is literal for fields emitted as Pkl string expressions: Compose
 // $$ escapes and ${VAR} forms are accepted (see interpolate.go) and the raw
 // Compose text is kept for rendering.
 func interpolated(n *yaml.Node, label string) (string, error) {
@@ -692,7 +693,7 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 			// is accepted, as the short form is.
 			var bind map[string]*yaml.Node
 			if fields["bind"] != nil {
-				if bind, err = mapping(fields["bind"], "bind options", "create_host_path", "propagation"); err != nil {
+				if bind, err = mapping(fields["bind"], "bind options", "create_host_path", "propagation", "selinux"); err != nil {
 					return s, err
 				}
 				if create := bind["create_host_path"]; create != nil && create.Tag != "!!bool" {
@@ -732,6 +733,13 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 				}
 			}
 			bind_.target, bind_.readOnly, bind_.propagation = dst, ro, propagation
+			if node := bind["selinux"]; node != nil {
+				label := config.RelabelOf(node.Value)
+				if label == "" {
+					return s, problem(node, "bind.selinux must be z or Z")
+				}
+				bind_.setRelabel(label)
+			}
 			s.mounts = append(s.mounts, bind_)
 		}
 	}
@@ -867,13 +875,16 @@ func render(head recipeHead, place bindPlace, services map[string]service, decla
 			for _, m := range s.mounts {
 				if m.tmpfs != nil {
 					renderTmpfsMount(&b, m.target, *m.tmpfs)
-				} else if _, ok := declarations[m.source]; ok {
+					continue
+				}
+				if m.note != "" {
+					writeComment(&b, "        ", "%s: %s", name, m.note)
+				}
+				if _, ok := declarations[m.source]; ok {
 					fmt.Fprintf(&b, "        new VolumeMount { volume = %s; target = %s; readOnly = %t }\n", pklString(m.source), pklString(m.target), m.readOnly)
 				} else {
-					if m.note != "" {
-						writeComment(&b, "        ", "%s: %s", name, m.note)
-					}
-					fmt.Fprintf(&b, "        new BindMount { source = %s; target = %s; readOnly = %t%s }\n", place.sourcePkl(m), pklString(m.target), m.readOnly, propagationPkl(m.propagation))
+					fmt.Fprintf(&b, "        new BindMount { source = %s; target = %s; readOnly = %t%s%s }\n", place.sourcePkl(m), pklString(m.target), m.readOnly,
+						optionPkl("propagation", m.propagation), optionPkl("relabel", m.relabel))
 				}
 			}
 			b.WriteString("      }\n")
