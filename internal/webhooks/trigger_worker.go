@@ -20,33 +20,32 @@ func (s *Service) incomingAdmissionAvailable() bool {
 func (s *Service) recoverIncoming(ctx context.Context) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	defer tx.Rollback()
 	rows, e := tx.QueryContext(ctx, "SELECT record FROM incoming_requests WHERE status='running'")
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	out := []IncomingRequest{}
 	for rows.Next() {
-		var b []byte
 		var r IncomingRequest
-		if rows.Scan(&b) != nil || json.Unmarshal(b, &r) != nil {
+		if e := rows.Scan(jsonColumn{&r}); e != nil {
 			rows.Close()
-			return errStorage
+			return storage(e)
 		}
 		out = append(out, r)
 	}
 	e = rows.Err()
 	rows.Close()
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	for _, r := range out {
 		var terminalBytes []byte
 		e = tx.QueryRowContext(ctx, "SELECT terminal FROM lifecycle_records WHERE id=?", r.ID).Scan(&terminalBytes)
 		if e != nil && !errors.Is(e, sql.ErrNoRows) {
-			return errStorage
+			return storage(e)
 		}
 		// One that noted its deploy is settled from the deploy's record.
 		if len(terminalBytes) == 0 && r.Deploy != nil {
@@ -59,7 +58,7 @@ func (s *Service) recoverIncoming(ctx context.Context) error {
 		if len(terminalBytes) > 0 {
 			var terminal Event
 			if json.Unmarshal(terminalBytes, &terminal) != nil || !validEvent(terminal) || terminal.OperationID != r.ID {
-				return errStorage
+				return storage(errDamaged)
 			}
 			r.OperationID = terminal.OperationID
 			r.Outcome = terminal.Outcome
@@ -72,17 +71,14 @@ func (s *Service) recoverIncoming(ctx context.Context) error {
 			case "operation.outcome_unknown":
 				r.Status = "unknown"
 			default:
-				return errStorage
+				return storage(errDamaged)
 			}
 		}
-		if _, e = tx.ExecContext(ctx, "UPDATE incoming_requests SET record=?,status=?,updated=? WHERE id=?", marshal(r), r.Status, encodeTime(r.UpdatedAt), r.ID); e != nil {
-			return errStorage
+		if e = saveRequest(ctx, tx, r, ""); e != nil {
+			return e
 		}
 	}
-	if tx.Commit() != nil {
-		return errStorage
-	}
-	return nil
+	return storage(tx.Commit())
 }
 
 func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher) error {
@@ -165,7 +161,7 @@ func (s *Service) claimIncoming(ctx context.Context, busy func(Trigger) bool) (I
 	var t Trigger
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return r, t, errStorage
+		return r, t, storage(e)
 	}
 	defer tx.Rollback()
 	r, t, late, e := s.nextIncoming(ctx, tx, busy)
@@ -185,16 +181,16 @@ func (s *Service) claimIncoming(ctx context.Context, busy func(Trigger) bool) (I
 		r.Status = "cancelled"
 		r.Reason, _ = t.late(r.CreatedAt, s.now())
 	}
-	if _, e = tx.ExecContext(ctx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=?", r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID); e != nil {
-		return r, t, errStorage
+	if e = saveRequest(ctx, tx, r, ""); e != nil {
+		return r, t, e
 	}
 	if r.Reason == "queued_too_long" && t.Schedule != nil {
 		if e = s.publishSkipped(ctx, tx, r, t); e != nil {
 			return r, t, e
 		}
 	}
-	if tx.Commit() != nil {
-		return r, t, errStorage
+	if e := tx.Commit(); e != nil {
+		return r, t, storage(e)
 	}
 	return r, t, nil
 }
@@ -210,16 +206,15 @@ func (s *Service) nextIncoming(ctx context.Context, tx *sql.Tx, busy func(Trigge
  (SELECT COUNT(*) FROM incoming_requests o WHERE o.status='running' AND `+sameTarget+` AND json_extract(CAST(o.binding AS TEXT),'$.action')<>'backup')
  FROM incoming_requests q WHERE status='accepted' ORDER BY created,id`)
 	if e != nil {
-		return r, t, false, errStorage
+		return r, t, false, storage(e)
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var record, binding []byte
 		var held bool
 		var running int
 		r, t = IncomingRequest{}, Trigger{}
-		if rows.Scan(&record, &binding, &held, &running) != nil || json.Unmarshal(record, &r) != nil || json.Unmarshal(binding, &t) != nil {
-			return r, t, false, errStorage
+		if e := rows.Scan(jsonColumn{&r}, jsonColumn{&t}, &held, &running); e != nil {
+			return r, t, false, storage(e)
 		}
 		_, late = t.late(r.CreatedAt, s.now())
 		if !late && (held || t.Action != ActionBackup && running >= perTarget || t.Schedule != nil && busy != nil && busy(t)) {
@@ -227,8 +222,8 @@ func (s *Service) nextIncoming(ctx context.Context, tx *sql.Tx, busy func(Trigge
 		}
 		return r, t, late, nil
 	}
-	if rows.Err() != nil {
-		return r, t, false, errStorage
+	if e := rows.Err(); e != nil {
+		return r, t, false, storage(e)
 	}
 	return r, t, false, sql.ErrNoRows
 }
@@ -336,17 +331,17 @@ func (s *Service) finishIncoming(r IncomingRequest, t Trigger, result TriggerRes
 	defer stop()
 	tx, e := s.db.BeginTx(saveCtx, nil)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	defer tx.Rollback()
-	if _, e = tx.ExecContext(saveCtx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=? AND status=?", r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID, was); e != nil {
-		return errStorage
+	if e = saveRequest(saveCtx, tx, r, was); e != nil {
+		return e
 	}
 	if e = holdFailed(saveCtx, tx, r, t); e != nil {
 		return e
 	}
-	if tx.Commit() != nil {
-		return errStorage
+	if e := tx.Commit(); e != nil {
+		return storage(e)
 	}
 	if r.Status == "rejected" {
 		_ = s.recordRejectedRequest(saveCtx, r, t)

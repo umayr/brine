@@ -177,8 +177,8 @@ type dir struct{ c agentapi.HostServiceClient }
 
 func (d dir) Client(string) (agentapi.HostServiceClient, error) { return d.c, nil }
 
-func result(outcome, reason string) *agentapi.RecordAnswer {
-	return &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: outcome, Reason: reason}}}
+func result(outcome Outcome, reason string) *agentapi.RecordAnswer {
+	return &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: string(outcome), Reason: reason}}}
 }
 
 func newFake() *fakeHost {
@@ -334,12 +334,11 @@ func TestRunningStepIsNotShownInterrupted(t *testing.T) {
 	wait(t, run)
 	step := &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "job", Name: "migrate"}, State: "unknown", Reason: "interrupted", Detail: "the process ended while this step was running"}
 	// In this order: a final outcome is never put back to running.
-	for _, c := range [][2]string{{OutcomeRunning, "running"}, {OutcomeUnknown, "unknown"}} {
-		outcome, want := c[0], c[1]
+	for _, outcome := range []Outcome{OutcomeRunning, OutcomeUnknown} {
 		f.status = result(outcome, "")
 		f.status.GetResult().Resources = []*agentapi.ResourceResult{{Resource: step.Resource, State: step.State, Reason: step.Reason, Detail: step.Detail}}
 		got, _, err := s.Refresh(context.Background(), "web", rec.RequestID, "h1")
-		if err != nil || ResultOf(got).GetResources()[0].GetState() != want {
+		if err != nil || ResultOf(got).GetResources()[0].GetState() != string(outcome) {
 			t.Fatalf("%s: %v %v", outcome, ResultOf(got), err)
 		}
 	}
@@ -359,7 +358,7 @@ func TestUnknownBlocksUntilAcknowledged(t *testing.T) {
 	if _, err := s.Plan(context.Background(), in); err == nil {
 		t.Fatal("planned over an unknown outcome")
 	}
-	f.ack = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: OutcomeUnknown, Acknowledged: true}}}
+	f.ack = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: string(OutcomeUnknown), Acknowledged: true}}}
 	got, err := s.Acknowledge(context.Background(), "web", rec.RequestID)
 	if err != nil || got.Outcome != OutcomeUnknown || !got.Acknowledged || got.Unresolved() {
 		t.Fatalf("ack: %+v %v", got, err)

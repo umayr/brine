@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/umayr/brine/internal/ownerfile"
 )
 
 // BuiltinSource names the catalog built into Brine.
@@ -77,13 +79,7 @@ func (s *Sources) write(list []Source) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(s.file), ".catalogs-*") // mode 0600
-	if err != nil {
-		return errors.New("the catalog could not be saved")
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	if errors.Join(err, f.Sync(), f.Close()) != nil || os.Rename(f.Name(), s.file) != nil {
+	if ownerfile.Replace(s.file, data) != nil {
 		return errors.New("the catalog could not be saved")
 	}
 	return nil

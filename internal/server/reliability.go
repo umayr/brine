@@ -117,12 +117,12 @@ func (w keeperOf) May(ctx context.Context, st *store.Stack) (time.Time, error) {
 
 // Request records what Brine sends by itself in the audit log, as a person's
 // own start or restart would be.
-func (w keeperOf) Request(ctx context.Context, st *store.Stack, action string, services []string) error {
+func (w keeperOf) Request(ctx context.Context, st *store.Stack, action hostdeploy.Action, services []string) error {
 	host := st.Host
 	if host == "" {
 		host = audit.LocalHost
 	}
-	name := map[string]string{hostdeploy.ActionStart: "stack.start", hostdeploy.ActionRestart: "stack.restart"}[action]
+	name := map[hostdeploy.Action]string{hostdeploy.ActionStart: "stack.start", hostdeploy.ActionRestart: "stack.restart"}[action]
 	e := audit.Entry{Time: time.Now(), Actor: "brine", Action: name, Object: st.Name, Stack: st.Name, Host: host, Result: audit.ResultStarted, Op: audit.NewOp()}
 	record := func() {
 		if w.s.audit != nil {

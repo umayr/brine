@@ -16,7 +16,7 @@ func TestUnattendedUpdatePullsThenApplies(t *testing.T) {
 	// deployed is a stack Brine has deployed, which needs no take-over.
 	deployed := func(t *testing.T, target string, after *agentapi.PlannedChange) *deployRig {
 		r, _ := updateRig(t, target, after)
-		r.host.actions = []string{"up", hostdeploy.ActionRecover}
+		r.host.actions = []string{"up", "recover"}
 		if _, err := r.handler.AutomateUnattendedDeploy(context.Background(), "web", "admin", nil); err != nil && target == "local" {
 			t.Fatal(err)
 		}

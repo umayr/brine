@@ -128,11 +128,11 @@ func oncePerRun(records []activityRecord) []activityRecord {
 
 // plainAction is an action in words: Dill calls a deploy "up". Records keep
 // Dill's name.
-func plainAction(action string) string {
+func plainAction(action hostdeploy.Action) string {
 	if action == hostdeploy.ActionUp {
 		return "deploy"
 	}
-	return action
+	return string(action)
 }
 
 // deployRecords adapts deploy records kept for paired hosts and Brine's own
@@ -153,7 +153,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 			ID: hashID("d", r.Host+"\x00"+r.Stack+"\x00"+r.RequestID), Kind: srcDeploys, RecordKind: "Stack action",
 			When: when, Action: plainAction(r.ActionName()), Stack: r.Stack, Target: hostName(r.Host), Source: "Browser", Actor: r.Actor,
 		}
-		if rec.Action == hostdeploy.ActionJob {
+		if r.ActionName() == hostdeploy.ActionJob {
 			rec.RecordKind = "Job run"
 		}
 		rec.run = r.Stack + "\x00" + r.RequestID
@@ -206,7 +206,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		}
 		if choice := r.Recover(); choice != "" {
 			rec.Action = recordAction(r)
-			addField(&rec.Fields, "Containers kept", choice)
+			addField(&rec.Fields, "Containers kept", string(choice))
 		}
 		if what := earlierWhat(r); what != "" {
 			rec.Action = recordAction(r)
@@ -236,9 +236,9 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 			rec.Action = plainAction(r.ActionName()) + " (" + strings.Join(services, ", ") + ")"
 			addField(&rec.Fields, "Services", strings.Join(services, ", "))
 		}
-		addField(&rec.Fields, "Recorded state", r.State)
-		addField(&rec.Fields, "Dill outcome", r.Outcome)
-		addField(&rec.Fields, "Dill reason", r.Reason)
+		addField(&rec.Fields, "Recorded state", string(r.State))
+		addField(&rec.Fields, "Dill outcome", string(r.Outcome))
+		addField(&rec.Fields, "Dill reason", string(r.Reason))
 		if r.Fenced {
 			addField(&rec.Fields, "Fenced", "yes")
 		}
@@ -304,7 +304,7 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 		}
 		rec := activityRecord{
 			ID: hashID("w", r.ID), Kind: srcWebhooks, RecordKind: "Webhook request",
-			When: r.CreatedAt, Finished: r.UpdatedAt, Action: plainAction(b.Action), Stack: stack,
+			When: r.CreatedAt, Finished: r.UpdatedAt, Action: plainAction(hostdeploy.Action(b.Action)), Stack: stack,
 			Target: target, Source: "Webhook", Actor: "webhook: " + b.Name,
 		}
 		if b.Schedule != nil {

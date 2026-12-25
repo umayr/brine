@@ -307,10 +307,11 @@ func TestRulePutsTheRecipeBack(t *testing.T) {
 	restored := []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}, State: "restored"}}
 	broken := []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}, State: "failed"}}
 	for _, c := range []struct {
-		name, outcome string
-		resources     []*agentapi.ResourceResult
-		noResult      bool
-		back          bool
+		name      string
+		outcome   hostdeploy.Outcome
+		resources []*agentapi.ResourceResult
+		noResult  bool
+		back      bool
 	}{
 		{"rolled back", "failed", restored, false, true},
 		{"declined", "declined", nil, false, true},

@@ -65,7 +65,7 @@ func (a *diskAgent) RemoveUnusedImage(_ context.Context, r *agentapi.RemoveUnuse
 // of another engine.
 func diskRecords(t *testing.T, s *Service) {
 	t.Helper()
-	save := func(n int, stack, engine, state, outcome, image string, age time.Duration) {
+	save := func(n int, stack, engine string, state State, outcome Outcome, image string, age time.Duration) {
 		t.Helper()
 		plan, err := protojson.Marshal(&agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Id: diskImage(image), Services: []string{"web"}}}}})
 		if err != nil {

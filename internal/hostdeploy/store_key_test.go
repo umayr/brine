@@ -12,10 +12,7 @@ import (
 // with was made before that record, not left to the first deploy.
 func TestFirstRecordWithoutARecipeLeavesTheStoreUsable(t *testing.T) {
 	s := NewStore(t.TempDir())
-	id, err := NewRequestID()
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := NewRequestID()
 	if err := s.Save(&Record{RequestID: id, Stack: "g", Host: LocalHost, Action: ActionStop, Fallback: FallbackSource}); err != nil {
 		t.Fatal(err)
 	}
@@ -29,10 +26,7 @@ func TestFirstRecordWithoutARecipeLeavesTheStoreUsable(t *testing.T) {
 func TestNoKeyIsMadeBesideRecords(t *testing.T) {
 	dir := t.TempDir()
 	s := NewStore(dir)
-	id, err := NewRequestID()
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := NewRequestID()
 	if err := s.Save(&Record{RequestID: id, Stack: "g", Host: LocalHost, Action: ActionStop}); err != nil {
 		t.Fatal(err)
 	}

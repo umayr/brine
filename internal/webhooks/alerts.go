@@ -1,10 +1,5 @@
 package webhooks
 
-// Alerts tell a person when something needs them. They are made from the
-// events of the outbox, in the transaction that stores each one, and sent by
-// the delivery worker. A destination's address and key are sealed like signing
-// keys and never read back.
-
 import (
 	"context"
 	"database/sql"
@@ -17,6 +12,11 @@ import (
 	"strings"
 	"time"
 )
+
+// Alerts tell a person when something needs them. They are made from the
+// events of the outbox, in the transaction that stores each one, and sent by
+// the delivery worker. A destination's address and key are sealed like signing
+// keys and never read back.
 
 const alertSchema = `CREATE TABLE IF NOT EXISTS alert_destinations(id TEXT PRIMARY KEY,config BLOB NOT NULL,secret BLOB NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,next_at INTEGER NOT NULL DEFAULT 0,error TEXT NOT NULL DEFAULT '',failed INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS alert_items(id INTEGER PRIMARY KEY AUTOINCREMENT,destination TEXT NOT NULL,subject TEXT NOT NULL,body BLOB NOT NULL,due INTEGER NOT NULL,claimed INTEGER NOT NULL DEFAULT 0);
@@ -301,7 +301,7 @@ func (s *Service) destinations(ctx context.Context, q querier) ([]savedDestinati
  CAST(error AS TEXT),CASE WHEN typeof(failed)='integer' THEN failed ELSE -1 END,
  (SELECT COUNT(*) FROM alert_items i WHERE i.destination=d.id) FROM alert_destinations d ORDER BY rowid`)
 	if e != nil {
-		return nil, errStorage
+		return nil, storage(e)
 	}
 	defer rows.Close()
 	var out []savedDestination
@@ -311,8 +311,8 @@ func (s *Service) destinations(ctx context.Context, q querier) ([]savedDestinati
 		var config []byte
 		var d savedDestination
 		var waiting int
-		if rows.Scan(&row, &id, &config, &d.sealed, &d.attempts, &d.nextAt, &reason, &failed, &waiting) != nil {
-			return nil, errStorage
+		if e := rows.Scan(&row, &id, &config, &d.sealed, &d.attempts, &d.nextAt, &reason, &failed, &waiting); e != nil {
+			return nil, storage(e)
 		}
 		var c alertConfig
 		parsed := json.Unmarshal(config, &c) == nil
@@ -340,8 +340,8 @@ func (s *Service) destinations(ctx context.Context, q querier) ([]savedDestinati
 		d.Waiting = waiting
 		out = append(out, d)
 	}
-	if rows.Err() != nil {
-		return nil, errStorage
+	if e := rows.Err(); e != nil {
+		return nil, storage(e)
 	}
 	return out, nil
 }
@@ -393,19 +393,16 @@ func (s *Service) SaveAlertDestination(ctx context.Context, in AlertInput) (Aler
 	if e != nil {
 		return d, e
 	}
-	sealed, e := s.seal(marshal(secret))
-	if e != nil {
-		return d, e
-	}
+	sealed := s.seal(marshal(secret))
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return d, errStorage
+		return d, storage(e)
 	}
 	defer tx.Rollback()
 	if d.ID == "" {
 		var count int
-		if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM alert_destinations").Scan(&count) != nil {
-			return d, errStorage
+		if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM alert_destinations").Scan(&count); e != nil {
+			return d, storage(e)
 		}
 		if count >= maxDestinations {
 			return d, ErrCapacity
@@ -415,10 +412,10 @@ func (s *Service) SaveAlertDestination(ctx context.Context, in AlertInput) (Aler
 	config := marshal(alertConfig{AlertDestination: d, Origin: d.Origin})
 	// A change gives what waits a fresh set of attempts.
 	if _, e = tx.ExecContext(ctx, `INSERT INTO alert_destinations(id,config,secret) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config,secret=excluded.secret,attempts=0,next_at=0`, d.ID, config, sealed); e != nil {
-		return d, errStorage
+		return d, storage(e)
 	}
-	if tx.Commit() != nil {
-		return d, errStorage
+	if e := tx.Commit(); e != nil {
+		return d, storage(e)
 	}
 	return d, nil
 }
@@ -427,7 +424,7 @@ func (s *Service) SaveAlertDestination(ctx context.Context, in AlertInput) (Aler
 func (s *Service) DeleteAlertDestination(ctx context.Context, id string) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	defer tx.Rollback()
 	// A damaged row may have no readable ID; it is named by its place.
@@ -437,20 +434,17 @@ func (s *Service) DeleteAlertDestination(ctx context.Context, id string) error {
 	}
 	res, e := tx.ExecContext(ctx, "DELETE FROM alert_destinations WHERE "+column+"=?", id)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
 	for _, q := range []string{"DELETE FROM alert_items WHERE destination=?", "DELETE FROM alert_state WHERE destination=?"} {
 		if _, e = tx.ExecContext(ctx, q, id); e != nil {
-			return errStorage
+			return storage(e)
 		}
 	}
-	if tx.Commit() != nil {
-		return errStorage
-	}
-	return nil
+	return storage(tx.Commit())
 }
 
 // alertItem is one line of a message. It holds names and fixed words only.
@@ -670,32 +664,25 @@ func (s *Service) alertsTx(ctx context.Context, tx *sql.Tx, changes []alertChang
 func (s *Service) AutoDeployRefused(ctx context.Context, stack, target Resource, reason string) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	defer tx.Rollback()
 	s.recordAlerts(ctx, tx, []alertChange{waitingChange(stack, target, reason)})
-	if tx.Commit() != nil {
-		return errStorage
-	}
-	return nil
+	return storage(tx.Commit())
 }
 
 // AutoDeployPassed forgets the passing reasons of a stack whose pass was not
 // refused, so their time starts again.
 func (s *Service) AutoDeployPassed(ctx context.Context, stackID string) error {
 	prefix := waitingPrefix(stackID)
-	if _, e := s.db.ExecContext(ctx, "DELETE FROM alert_state WHERE substr(subject,1,?)=? AND state LIKE 'since:%'", len(prefix), prefix); e != nil {
-		return errStorage
-	}
-	return nil
+	_, e := s.db.ExecContext(ctx, "DELETE FROM alert_state WHERE substr(subject,1,?)=? AND state LIKE 'since:%'", len(prefix), prefix)
+	return storage(e)
 }
 
 func (s *Service) alertOne(ctx context.Context, tx *sql.Tx, d AlertDestination, c alertChange) error {
 	exec := func(query string, args ...any) error {
-		if _, e := tx.ExecContext(ctx, query, args...); e != nil {
-			return errStorage
-		}
-		return nil
+		_, e := tx.ExecContext(ctx, query, args...)
+		return storage(e)
 	}
 	for _, subject := range c.clears {
 		if e := exec("DELETE FROM alert_state WHERE destination=? AND subject=?", d.ID, subject); e != nil {
@@ -728,7 +715,7 @@ func (s *Service) alertOne(ctx context.Context, tx *sql.Tx, d AlertDestination, 
 	if c.subject != "" {
 		e := tx.QueryRowContext(ctx, "SELECT state FROM alert_state WHERE destination=? AND subject=?", d.ID, c.subject).Scan(&was)
 		if e != nil && !errors.Is(e, sql.ErrNoRows) {
-			return errStorage
+			return storage(e)
 		}
 	}
 	if kind == "auto_deploy_waiting" {
@@ -759,7 +746,7 @@ func (s *Service) alertOne(ctx context.Context, tx *sql.Tx, d AlertDestination, 
 		// Back before it was told to be gone: neither is said.
 		res, e := tx.ExecContext(ctx, "DELETE FROM alert_items WHERE destination=? AND subject=? AND claimed=0 AND due>?", d.ID, c.subject, encodeTime(s.now()))
 		if e != nil {
-			return errStorage
+			return storage(e)
 		}
 		if n, _ := res.RowsAffected(); n > 0 {
 			return nil
@@ -773,8 +760,8 @@ func (s *Service) alertOne(ctx context.Context, tx *sql.Tx, d AlertDestination, 
 		}
 	}
 	var waiting int
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM alert_items WHERE destination=?", d.ID).Scan(&waiting) != nil {
-		return errStorage
+	if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM alert_items WHERE destination=?", d.ID).Scan(&waiting); e != nil {
+		return storage(e)
 	}
 	if waiting >= maxAlertItems {
 		return nil

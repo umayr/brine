@@ -30,19 +30,19 @@ type damagedRow struct {
 func (s *Service) setAsideDamaged(ctx context.Context) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	defer tx.Rollback()
 	rows, e := tx.QueryContext(ctx, "SELECT id,trigger_id,status,record,binding,created FROM incoming_requests")
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	var damaged []damagedRow
 	for rows.Next() {
 		var d damagedRow
-		if rows.Scan(&d.id, &d.trigger, &d.status, &d.record, &d.binding, &d.created) != nil {
+		if e := rows.Scan(&d.id, &d.trigger, &d.status, &d.record, &d.binding, &d.created); e != nil {
 			rows.Close()
-			return errStorage
+			return storage(e)
 		}
 		d.readR = json.Unmarshal(d.record, &d.r) == nil && d.r.ID == d.id
 		d.readT = json.Unmarshal(d.binding, &d.t) == nil && d.t.StackID != ""
@@ -53,12 +53,12 @@ func (s *Service) setAsideDamaged(ctx context.Context) error {
 	e = rows.Err()
 	rows.Close()
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	now := s.now()
 	for _, d := range damaged {
 		if _, e = tx.ExecContext(ctx, "INSERT INTO incoming_damaged(id,record,binding,status,found) VALUES(?,?,?,?,?)", d.id, d.record, d.binding, d.status, encodeTime(now)); e != nil {
-			return errStorage
+			return storage(e)
 		}
 		t, known := d.t, d.readT
 		if !known && d.readR && d.r.Binding.StackID != "" {
@@ -75,11 +75,11 @@ func (s *Service) setAsideDamaged(ctx context.Context) error {
 			_, e = tx.ExecContext(ctx, "DELETE FROM incoming_requests WHERE id=?", d.id)
 		}
 		if e != nil {
-			return errStorage
+			return storage(e)
 		}
 	}
-	if tx.Commit() != nil {
-		return errStorage
+	if e := tx.Commit(); e != nil {
+		return storage(e)
 	}
 	for _, d := range damaged {
 		log.Printf("webhooks: a damaged request record was set aside (id %q, was %q)", d.id, d.status)
@@ -89,8 +89,8 @@ func (s *Service) setAsideDamaged(ctx context.Context) error {
 
 // DamagedRequests is how many records were set aside within the retention time.
 func (s *Service) DamagedRequests(ctx context.Context) (n int, e error) {
-	if s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM incoming_damaged").Scan(&n) != nil {
-		return 0, errStorage
+	if e := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM incoming_damaged").Scan(&n); e != nil {
+		return 0, storage(e)
 	}
 	return n, nil
 }

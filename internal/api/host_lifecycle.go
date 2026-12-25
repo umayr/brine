@@ -31,7 +31,7 @@ type HostStacks interface {
 	// snapshots it lists, or both. A host that cannot is refused.
 	RunUp(r *http.Request, stack, actor string, rollback, removeSnapshots bool) HostRun
 	// RunRecover plans and applies a recover with the caller's choice.
-	RunRecover(r *http.Request, stack, actor, choice string) HostRun
+	RunRecover(r *http.Request, stack, actor string, choice hostdeploy.RecoverChoice) HostRun
 	// RunRestore plans and applies the restore of one snapshot. confirm is the
 	// stack name the caller typed, and pause turns Git auto-deploy off first.
 	// Snapshots lists what the stack's host has saved; refused is as for

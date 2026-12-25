@@ -781,7 +781,7 @@ func (s *FSStore) CreateFromGit(name string, src *GitSource, entrypoint string) 
 	// Check meta.json rather than the directory — the repo clone may have
 	// already created the parent stack dir via MkdirAll.
 	if _, err := os.Stat(s.metaPath(name)); err == nil {
-		return nil, fmt.Errorf("stack %q already exists", name)
+		return nil, &ExistsError{name}
 	}
 	stackFD, err := s.stackFD(name)
 	if err != nil {

@@ -90,7 +90,7 @@ func (h *Handler) lookLocal(ctx context.Context) {
 // a request is still running are kept, and judged at each scrape.
 type stackSummary struct {
 	lastSent    time.Time // of the newest deploy or update; zero when none
-	lastOutcome string
+	lastOutcome hostdeploy.Outcome
 	// unanswered is when the oldest request without an answer was sent, and
 	// newestOpen when the newest request was, if it has no answer yet.
 	unanswered, newestOpen time.Time
@@ -230,10 +230,10 @@ func planServices(r *hostdeploy.Record) map[string]bool {
 }
 
 // deployResult is the bounded word for a deploy's outcome.
-func deployResult(outcome string, sent, now time.Time, pendingAfter time.Duration) string {
+func deployResult(outcome hostdeploy.Outcome, sent, now time.Time, pendingAfter time.Duration) string {
 	switch outcome {
 	case hostdeploy.OutcomeSucceeded, hostdeploy.OutcomeFailed, hostdeploy.OutcomeDeclined, hostdeploy.OutcomeCancelled:
-		return outcome
+		return string(outcome)
 	case "", hostdeploy.OutcomeRunning:
 		if now.Sub(sent) <= pendingAfter {
 			return "running"

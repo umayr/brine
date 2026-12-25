@@ -44,7 +44,7 @@ func TestPairedStopAndDown(t *testing.T) {
 	// other is a Brine that never saw these stacks: what it brings up was not
 	// deployed by svc, as if it had been started with the Dill CLI.
 	other := hostdeploy.New(rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
-	runOn := func(svc *hostdeploy.Service, stack, action string, src hostdeploy.Source) *hostdeploy.Record {
+	runOn := func(svc *hostdeploy.Service, stack string, action hostdeploy.Action, src hostdeploy.Source) *hostdeploy.Record {
 		t.Helper()
 		// As a person does: plan, read the review, confirm, wait.
 		in := hostdeploy.PlanInput{Stack: stack, Host: rig.hostID, Actor: "owner", Entrypoint: "main.pkl", Action: action, Source: src}
@@ -69,7 +69,7 @@ func TestPairedStopAndDown(t *testing.T) {
 		}
 		return done
 	}
-	run := func(stack, action string, src hostdeploy.Source) *hostdeploy.Record {
+	run := func(stack string, action hostdeploy.Action, src hostdeploy.Source) *hostdeploy.Record {
 		t.Helper()
 		return runOn(svc, stack, action, src)
 	}
@@ -144,7 +144,7 @@ func TestPairedStopAndDown(t *testing.T) {
 	}
 	// Down with the project, down without it, and down with a project the host
 	// cannot evaluate.
-	check := func(stack string, rec *hostdeploy.Record, fallback string) {
+	check := func(stack string, rec *hostdeploy.Record, fallback hostdeploy.Fallback) {
 		t.Helper()
 		if rec.Outcome != "succeeded" || rec.Fallback != fallback {
 			t.Fatalf("%s down: %+v", stack, rec)

@@ -95,7 +95,7 @@ func pulledBy(plan *agentapi.DeployPlan) []string {
 	}
 	for _, image := range plan.GetImages().GetItems() {
 		pulls := image.GetPull() == "always" || (image.GetPull() == "missing" && image.GetId() == "")
-		if pulls && (len(image.GetSnapshots()) > 0 || plan.GetAction() == ActionJob) {
+		if pulls && (len(image.GetSnapshots()) > 0 || Action(plan.GetAction()) == ActionJob) {
 			out = append(out, image.GetReference())
 		}
 	}

@@ -284,7 +284,7 @@ func (s *Service) TestAlert(ctx context.Context, id string) (string, error) {
 	result := s.sendAlertRequest(ctx, d, m)
 	if result.category == "" {
 		if _, e = s.db.ExecContext(ctx, "UPDATE alert_destinations SET attempts=0,next_at=0,error='',failed=0 WHERE id=? AND secret=?", id, d.sealed); e != nil {
-			return "", errStorage
+			return "", storage(e)
 		}
 		s.alertsLost.Store(false)
 	}
@@ -330,14 +330,14 @@ func (s *Service) dueDestination(ctx context.Context) (savedDestination, error) 
 		// A line whose times are damaged is dropped, so it holds up no other.
 		res, e := s.db.ExecContext(ctx, "DELETE FROM alert_items WHERE destination=? AND (typeof(due)<>'integer' OR typeof(claimed)<>'integer')", next.ID)
 		if e != nil {
-			return savedDestination{}, errStorage
+			return savedDestination{}, storage(e)
 		}
 		if n, _ := res.RowsAffected(); n > 0 {
 			s.alertLost()
 		}
 		var due int
-		if s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM alert_items WHERE destination=? AND (claimed=1 OR due<=?)", next.ID, encodeTime(now.Add(-alertWindow))).Scan(&due) != nil {
-			return savedDestination{}, errStorage
+		if e := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM alert_items WHERE destination=? AND (claimed=1 OR due<=?)", next.ID, encodeTime(now.Add(-alertWindow))).Scan(&due); e != nil {
+			return savedDestination{}, storage(e)
 		}
 		if due > 0 {
 			return next, nil
@@ -351,11 +351,11 @@ func (s *Service) sendAlerts(ctx context.Context, d savedDestination) error {
 	id, sealed, attempts := d.ID, d.sealed, d.attempts
 	// A message being retried keeps its lines; newer ones make the next.
 	if _, e := s.db.ExecContext(ctx, "UPDATE alert_items SET claimed=1 WHERE destination=? AND due<=? AND NOT EXISTS(SELECT 1 FROM alert_items WHERE destination=? AND claimed=1)", id, encodeTime(s.now()), id); e != nil {
-		return errStorage
+		return storage(e)
 	}
 	rows, e := s.db.QueryContext(ctx, "SELECT id,body FROM alert_items WHERE destination=? AND claimed=1 ORDER BY id", id)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	var ids []int64
 	var items []alertItem
@@ -363,9 +363,9 @@ func (s *Service) sendAlerts(ctx context.Context, d savedDestination) error {
 		var row int64
 		var body []byte
 		var item alertItem
-		if rows.Scan(&row, &body) != nil {
+		if e := rows.Scan(&row, &body); e != nil {
 			rows.Close()
-			return errStorage
+			return storage(e)
 		}
 		ids = append(ids, row)
 		// A damaged line is dropped with the message.
@@ -378,7 +378,7 @@ func (s *Service) sendAlerts(ctx context.Context, d savedDestination) error {
 	e = rows.Err()
 	rows.Close()
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	var lines []alertLine
 	for _, item := range items {
@@ -398,7 +398,7 @@ func (s *Service) sendAlerts(ctx context.Context, d savedDestination) error {
 	defer cancel()
 	tx, e := s.db.BeginTx(saveCtx, nil)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	defer tx.Rollback()
 	attempts++
@@ -413,7 +413,7 @@ func (s *Service) sendAlerts(ctx context.Context, d savedDestination) error {
 		attempts = 0
 		for _, row := range ids {
 			if _, e = tx.ExecContext(saveCtx, "DELETE FROM alert_items WHERE id=?", row); e != nil {
-				return errStorage
+				return storage(e)
 			}
 		}
 	}
@@ -421,11 +421,11 @@ func (s *Service) sendAlerts(ctx context.Context, d savedDestination) error {
 	// keeps its fresh state.
 	if len(lines) > 0 {
 		if _, e = tx.ExecContext(saveCtx, "UPDATE alert_destinations SET attempts=?,next_at=?,error=?,failed=? WHERE id=? AND secret=?", attempts, next, result.category, failed, id, sealed); e != nil {
-			return errStorage
+			return storage(e)
 		}
 	}
-	if tx.Commit() != nil {
-		return errStorage
+	if e := tx.Commit(); e != nil {
+		return storage(e)
 	}
 	if len(lines) > 0 && result.category == "" {
 		s.alertsLost.Store(false)

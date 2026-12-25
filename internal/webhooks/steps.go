@@ -1,16 +1,15 @@
 package webhooks
 
-// A step of a run is one queued request that no schedule of its own queued: it
-// is claimed, admitted, dispatched and settled like any scheduled one, so the
-// same waiting, holding and unknown rules apply.
-
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 )
+
+// A step of a run is one queued request that no schedule of its own queued: it
+// is claimed, admitted, dispatched and settled like any scheduled one, so the
+// same waiting, holding and unknown rules apply.
 
 // QueueStep queues t as one step of a scheduled run. A backup step's t is the
 // stack's backup schedule. Any other names the run, stack, target and action,
@@ -29,18 +28,18 @@ func (s *Service) queueNow(ctx context.Context, t Trigger, reason, busy string) 
 	}
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return none, errStorage
+		return none, storage(e)
 	}
 	defer tx.Rollback()
 	var total, queued, held int
-	if tx.QueryRowContext(ctx, `SELECT COUNT(*),count(CASE WHEN status IN ('accepted','running') THEN 1 END) FROM incoming_requests`).Scan(&total, &queued) != nil {
-		return none, errStorage
+	if e := tx.QueryRowContext(ctx, `SELECT COUNT(*),count(CASE WHEN status IN ('accepted','running') THEN 1 END) FROM incoming_requests`).Scan(&total, &queued); e != nil {
+		return none, storage(e)
 	}
 	if total >= 100000 || queued >= 1000 {
 		return none, ErrCapacity
 	}
-	if tx.QueryRowContext(ctx, busy, t.StackID, t.TargetID).Scan(&held) != nil {
-		return none, errStorage
+	if e := tx.QueryRowContext(ctx, busy, t.StackID, t.TargetID).Scan(&held); e != nil {
+		return none, storage(e)
 	}
 	if held > 0 {
 		return none, ErrBusy
@@ -54,8 +53,8 @@ func (s *Service) queueNow(ctx context.Context, t Trigger, reason, busy string) 
 	if e = insertRequest(ctx, tx, r); e != nil {
 		return none, e
 	}
-	if tx.Commit() != nil {
-		return none, errStorage
+	if e := tx.Commit(); e != nil {
+		return none, storage(e)
 	}
 	return r, nil
 }
@@ -63,13 +62,12 @@ func (s *Service) queueNow(ctx context.Context, t Trigger, reason, busy string) 
 // Request is one queued request by its ID.
 func (s *Service) Request(ctx context.Context, id string) (IncomingRequest, error) {
 	var r IncomingRequest
-	var b []byte
-	e := s.db.QueryRowContext(ctx, "SELECT record FROM incoming_requests WHERE id=?", id).Scan(&b)
+	e := s.db.QueryRowContext(ctx, "SELECT record FROM incoming_requests WHERE id=?", id).Scan(jsonColumn{&r})
 	if errors.Is(e, sql.ErrNoRows) {
 		return r, ErrNotFound
 	}
-	if e != nil || json.Unmarshal(b, &r) != nil {
-		return r, errStorage
+	if e != nil {
+		return r, storage(e)
 	}
 	return r, nil
 }
@@ -90,7 +88,7 @@ func grantStands(ctx context.Context, tx *sql.Tx, t Trigger, now time.Time) (boo
 		return false, nil
 	}
 	if e != nil {
-		return false, errStorage
+		return false, storage(e)
 	}
 	return string(current) == string(marshal(t)), nil
 }

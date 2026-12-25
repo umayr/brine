@@ -121,7 +121,7 @@ func (h *Handler) agentServiceAction(w http.ResponseWriter, r *http.Request, id 
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	rec, refusal := h.serviceRun(ctx, r, t.Stack, t.Service, action)
+	rec, refusal := h.serviceRun(ctx, r, t.Stack, t.Service, hostdeploy.Action(action))
 	if refusal != "" {
 		http.Error(w, refusal, http.StatusConflict)
 		return
@@ -130,7 +130,7 @@ func (h *Handler) agentServiceAction(w http.ResponseWriter, r *http.Request, id 
 	case rec != nil && rec.Final() && rec.Outcome == hostdeploy.OutcomeSucceeded:
 		h.renderContainerRow(w, r, id)
 	case rec != nil && rec.Final():
-		http.Error(w, "Dill "+action+" of "+t.Service+" ended "+rec.Outcome+"; open the stack's History for the reason", http.StatusBadGateway)
+		http.Error(w, "Dill "+action+" of "+t.Service+" ended "+string(rec.Outcome)+"; open the stack's History for the reason", http.StatusBadGateway)
 	default:
 		http.Error(w, "Dill "+action+" outcome could not be confirmed; the displayed state may be stale. Open the stack's History before retrying", http.StatusBadGateway)
 	}

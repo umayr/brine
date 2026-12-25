@@ -154,7 +154,7 @@ func TestExistingLocalStackDeploysAndGoesDownWithoutHistory(t *testing.T) {
 	if body := w.Body.String(); strings.Contains(body, `name="take_over"`) || strings.Contains(body, "Not deployed by Brine") {
 		t.Fatalf("plan: %s", body)
 	}
-	for _, action := range []string{hostdeploy.ActionUp, hostdeploy.ActionDown} {
+	for _, action := range []hostdeploy.Action{hostdeploy.ActionUp, hostdeploy.ActionDown} {
 		out, err := r.handler.AutomateHostDeploy(context.Background(), "web", "token", action, "", true, nil)
 		if err != nil || out.Record == nil || out.Record.TakeOver || out.Record.NotDeployedByBrine {
 			t.Fatalf("%s: %+v %v", action, out.Record, err)

@@ -415,7 +415,7 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 // actionWord is a recorded action in plain words.
 func actionWord(action string) string {
 	switch {
-	case action == hostdeploy.ActionUp:
+	case action == string(hostdeploy.ActionUp):
 		return "deploy"
 	case strings.HasPrefix(action, "recover "):
 		return "recovery"

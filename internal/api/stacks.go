@@ -181,7 +181,7 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 	stack, err := h.store.Create(req.Name, pkl.WithStackName(req.PklContent, req.Name))
 	if err != nil {
 		status := http.StatusBadRequest
-		if strings.Contains(err.Error(), "already exists") {
+		if exists := (*store.ExistsError)(nil); errors.As(err, &exists) {
 			status = http.StatusConflict
 		}
 		writeError(w, status, err.Error())
@@ -771,7 +771,8 @@ func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) {
 // recover settles an interrupted update with rollback, keeping the previous or
 // the current containers. There is no default. It needs no project.
 func (h *stackHandler) recover(w http.ResponseWriter, r *http.Request) {
-	choice, ok := decodeStackActionOption[string](w, r, "choice", maxStackActionOptionsBytes)
+	option, ok := decodeStackActionOption[string](w, r, "choice", maxStackActionOptionsBytes)
+	choice := hostdeploy.RecoverChoice(option)
 	if !ok || (choice != hostdeploy.RecoverPrevious && choice != hostdeploy.RecoverCurrent) {
 		privateResponse(w)
 		writeError(w, http.StatusBadRequest, `choice must be "previous" or "current"`)

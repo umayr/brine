@@ -616,7 +616,7 @@ func (h *Handler) hostsJoin(w http.ResponseWriter, r *http.Request) {
 	audit.NoteObject(r.Context(), req.Name)
 	join, err := h.hosts.pairing.CreateJoin(r.Context(), req)
 	if err != nil {
-		var invalid hosts.ErrInvalidJoin
+		var invalid hosts.InvalidJoinError
 		if errors.As(err, &invalid) {
 			writeHostJSON(w, http.StatusBadRequest, map[string]any{"error": invalid.Error()})
 			return

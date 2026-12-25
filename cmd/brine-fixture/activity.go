@@ -39,7 +39,7 @@ func (a *activityFixture) seedDeploys(st *hostdeploy.Store, dir string) error {
 	}
 	now := time.Now().UTC()
 	n := 0
-	save := func(stack, action, outcome, actor, reason string, ago time.Duration) error {
+	save := func(stack string, action hostdeploy.Action, outcome hostdeploy.Outcome, actor string, reason hostdeploy.Reason, ago time.Duration) error {
 		n++
 		sent := now.Add(-ago)
 		rec := &hostdeploy.Record{
@@ -59,8 +59,12 @@ func (a *activityFixture) seedDeploys(st *hostdeploy.Store, dir string) error {
 		return st.Save(rec)
 	}
 	type row struct {
-		stack, action, outcome, actor, reason string
-		ago                                   time.Duration
+		stack   string
+		action  hostdeploy.Action
+		outcome hostdeploy.Outcome
+		actor   string
+		reason  hostdeploy.Reason
+		ago     time.Duration
 	}
 	rows := []row{
 		{"edge-docs", hostdeploy.ActionUp, hostdeploy.OutcomeSucceeded, "webhook: nightly", "", 10 * time.Minute},

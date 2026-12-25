@@ -3,7 +3,6 @@ package api
 import (
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/audit"
@@ -217,7 +216,7 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 		map[string]string{"compose.pkl": pkl.WithStackName(content, name)}, result.Values, nil)
 	if err != nil {
 		status := http.StatusBadRequest
-		if strings.Contains(err.Error(), "already exists") {
+		if exists := (*store.ExistsError)(nil); errors.As(err, &exists) {
 			status = http.StatusConflict
 		}
 		writeError(w, status, err.Error())

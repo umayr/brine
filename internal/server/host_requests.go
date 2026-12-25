@@ -90,7 +90,7 @@ func (h hostStacks) sentRequests(r *http.Request, stack string) ([]*hostdeploy.R
 }
 
 func (h hostStacks) requestShown(rec *hostdeploy.Record) api.HostRequest {
-	out := api.HostRequest{ID: rec.RequestID, Action: rec.ActionName(), Actor: rec.Actor, PlannedAt: rec.CreatedAt, SentAt: rec.SentAt}
+	out := api.HostRequest{ID: rec.RequestID, Action: string(rec.ActionName()), Actor: rec.Actor, PlannedAt: rec.CreatedAt, SentAt: rec.SentAt}
 	switch {
 	case rec.State == hostdeploy.StateReviewed:
 		out.State = api.RequestPlanned

@@ -570,7 +570,7 @@ func (h *Handler) deployFacts(st *store.Stack, hostName string, said []saying) (
 		said = append(said, saying{levelWrong, "changed outside Brine"})
 	}
 	if r := read.deploy; r != nil {
-		last = &lastDeploy{Who: r.Actor, At: sentAt(r), Outcome: r.Outcome}
+		last = &lastDeploy{Who: r.Actor, At: sentAt(r), Outcome: string(r.Outcome)}
 	}
 	return last, true, running, said
 }

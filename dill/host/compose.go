@@ -21,6 +21,14 @@ type (
 	ComposeEnvFile  = importer.EnvFile
 )
 
+// What [ConvertCompose] refuses before it reads the services.
+var (
+	ErrComposeProject         = importer.ErrProject
+	ErrComposeProjectRequired = importer.ErrProjectRequired
+	ErrComposeFolder          = importer.ErrFolder
+	ErrComposeDocuments       = importer.ErrDocuments
+)
+
 // ValidComposeProject reports whether Compose takes name for a project.
 func ValidComposeProject(name string) bool { return importer.ComposeProjectName.MatchString(name) }
 

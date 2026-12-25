@@ -46,7 +46,7 @@ func (s *Store) Noted(stack string) (Noted, error) {
 		err = json.Unmarshal(data, &out)
 	}
 	if err != nil {
-		return Noted{}, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		return Noted{}, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	return out, nil
 }

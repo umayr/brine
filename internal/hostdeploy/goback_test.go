@@ -55,7 +55,7 @@ func TestRecordedImagesOfJobs(t *testing.T) {
 }
 
 func TestRunningNow(t *testing.T) {
-	at := func(id, outcome, action string, minute int) *Record {
+	at := func(id string, outcome Outcome, action Action, minute int) *Record {
 		return &Record{RequestID: id, State: StateRecorded, Outcome: outcome, Action: action, CreatedAt: time.Unix(int64(minute)*60, 0)}
 	}
 	got := RunningNow([]*Record{at("a", OutcomeSucceeded, "up", 1), at("b", OutcomeFailed, "up", 2), at("c", OutcomeDeclined, "up", 3), at("d", OutcomeSucceeded, ActionJob, 4)})

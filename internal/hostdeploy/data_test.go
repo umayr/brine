@@ -9,13 +9,13 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 )
 
-func restoreRecord(t *testing.T, outcome, state string, host *[]Unknown) *Record {
+func restoreRecord(t *testing.T, outcome Outcome, state string, host *[]Unknown) *Record {
 	t.Helper()
 	req, err := protojson.Marshal(&agentapi.DeployRequest{Restore: map[string]string{"web": "snap"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	result := &agentapi.DeployResult{Outcome: outcome}
+	result := &agentapi.DeployResult{Outcome: string(outcome)}
 	if state != "" {
 		result.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: "snap", Service: "web"}, Verb: "restore", State: state}}
 	}
@@ -29,7 +29,7 @@ func restoreRecord(t *testing.T, outcome, state string, host *[]Unknown) *Record
 // The command may still be writing unless Dill says it stopped, whatever the
 // restore's state and the request's outcome.
 func TestMayBeWritingUnlessStoppedIsReported(t *testing.T) {
-	for _, outcome := range []string{OutcomeFailed, OutcomeUnknown, OutcomeCancelled} {
+	for _, outcome := range []Outcome{OutcomeFailed, OutcomeUnknown, OutcomeCancelled} {
 		for _, state := range []string{"failed", "done", "unknown", ""} {
 			for _, stopped := range []bool{false, true} {
 				if state == "" && stopped {

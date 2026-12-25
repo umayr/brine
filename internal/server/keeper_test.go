@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
@@ -66,11 +67,12 @@ func (f *fakeKeeping) Storage(context.Context, *store.Stack) (*agentapi.CheckSto
 }
 func (f *fakeKeeping) May(context.Context, *store.Stack) (time.Time, error) { return f.deployed, f.may }
 func (f *fakeKeeping) Before(stackID string) ([]string, error)              { return f.before[stackID], nil }
-func (f *fakeKeeping) Request(_ context.Context, st *store.Stack, action string, services []string) error {
+func (f *fakeKeeping) Request(_ context.Context, st *store.Stack, action hostdeploy.Action, services []string) error {
 	if len(f.before) > 0 {
-		action += " " + st.Name
+		f.log = append(f.log, string(action)+" "+st.Name+" "+strings.Join(services, ","))
+		return f.fails
 	}
-	f.log = append(f.log, action+" "+strings.Join(services, ","))
+	f.log = append(f.log, string(action)+" "+strings.Join(services, ","))
 	return f.fails
 }
 

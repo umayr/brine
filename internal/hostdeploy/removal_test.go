@@ -21,7 +21,7 @@ func removalHost(actions ...string) *fakeHost {
 			{Verb: "remove", Resource: &agentapi.DeployResource{Kind: "network", Name: "web"}},
 		},
 	}}}
-	f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: OutcomeSucceeded}}}}}
+	f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: string(OutcomeSucceeded)}}}}}
 	return f
 }
 
@@ -252,7 +252,7 @@ func TestAutomatedRemovalByLabelsIsRefused(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		prepare  func(*fakeHost, *PlanInput)
-		fallback string
+		fallback Fallback
 	}{
 		{"unreadable", func(_ *fakeHost, in *PlanInput) {
 			in.Source.Archive = func() (io.ReadCloser, error) { return nil, errors.New("gone") }

@@ -267,10 +267,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	// next run is refused, sends nothing and plans nothing.
 	hs := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys"))
 	before, _ := hs.List(plain)
-	id, err := hostdeploy.NewRequestID()
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := hostdeploy.NewRequestID()
 	stuck := *before[0]
 	stuck.RequestID, stuck.State, stuck.Outcome, stuck.Result, stuck.Reason, stuck.CreatedAt = id, hostdeploy.StateSending, "", nil, "", time.Now().UTC()
 	if err := hs.Save(&stuck); err != nil {

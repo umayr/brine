@@ -41,7 +41,7 @@ func lacks(t *testing.T, body string, parts ...string) {
 }
 
 // record saves a request of stack "web" on host, sent age ago.
-func (r *deployRig) record(t *testing.T, id string, age time.Duration, host, action, outcome string, saves map[string]string) {
+func (r *deployRig) record(t *testing.T, id string, age time.Duration, host string, action hostdeploy.Action, outcome hostdeploy.Outcome, saves map[string]string) {
 	t.Helper()
 	at := time.Now().Add(-age).UTC()
 	rec := &hostdeploy.Record{RequestID: strings.Repeat(id, 32), Stack: "web", Host: host, Action: action,
@@ -49,7 +49,7 @@ func (r *deployRig) record(t *testing.T, id string, age time.Duration, host, act
 	if outcome == "" {
 		rec.State = hostdeploy.StateSending
 	}
-	result := &agentapi.DeployResult{Outcome: outcome}
+	result := &agentapi.DeployResult{Outcome: string(outcome)}
 	for service, state := range saves {
 		result.Resources = append(result.Resources, &agentapi.ResourceResult{Verb: "save", State: state,
 			Detail:   "secret detail",

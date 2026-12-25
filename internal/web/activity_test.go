@@ -264,9 +264,9 @@ func TestActivityOffAndUnreadableSourcesAreNotEmpty(t *testing.T) {
 func TestActivityFiltersAndPagingOverHTTP(t *testing.T) {
 	var rows []*hostdeploy.Record
 	for i := 0; i < 120; i++ {
-		outcome := "succeeded"
+		outcome := hostdeploy.OutcomeSucceeded
 		if i >= 118 {
-			outcome = "unknown"
+			outcome = hostdeploy.OutcomeUnknown
 		}
 		rows = append(rows, hostRecord(hostdeploy.LocalHost, "restart", outcome, "workspace", "", time.Duration(i+1)*time.Minute, ""))
 	}

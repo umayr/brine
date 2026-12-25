@@ -24,12 +24,12 @@ func recordAction(rec *hostdeploy.Record) string {
 		return "deploy of " + what
 	}
 	if choice := rec.Recover(); choice != "" {
-		return "recover " + choice
+		return "recover " + string(choice)
 	}
 	if job, _ := rec.Job(); job != "" {
 		return "job " + job
 	}
-	return rec.ActionName()
+	return string(rec.ActionName())
 }
 
 // lastHostAttempt is the newest deploy record of host for the stack that did not
@@ -62,7 +62,7 @@ func (h *Handler) lastHostAttempt(stack, host string) *lastAttempt {
 			continue
 		}
 		row := &lastAttempt{Action: recordAction(rec), Tone: "err", started: started, record: rec}
-		if !rec.Fenced && slices.Contains([]string{"", hostdeploy.OutcomeRunning, hostdeploy.OutcomeUnknown}, rec.Outcome) {
+		if !rec.Fenced && slices.Contains([]hostdeploy.Outcome{"", hostdeploy.OutcomeRunning, hostdeploy.OutcomeUnknown}, rec.Outcome) {
 			row.Tone = "unknown"
 		}
 		if newest == nil || row.started.After(newest.started) {
@@ -84,13 +84,13 @@ func outcomeWords(rec *hostdeploy.Record) string {
 	case rec.Outcome == hostdeploy.OutcomeUnknown:
 		return action + " outcome unknown"
 	case rec.RollbackState() == hostdeploy.RolledBack:
-		return action + " " + rec.Outcome + ", previous containers restored"
+		return action + " " + string(rec.Outcome) + ", previous containers restored"
 	case rec.Outcome == hostdeploy.OutcomeFailed && slices.ContainsFunc(hostdeploy.ResultOf(rec).GetResources(), func(r *agentapi.ResourceResult) bool {
 		return r.GetState() == "done" && r.GetVerb() != "pull"
 	}):
 		return action + " failed, partly done"
 	}
-	return action + " " + rec.Outcome // failed, declined, cancelled: Dill's word
+	return action + " " + string(rec.Outcome) // failed, declined, cancelled: Dill's word
 }
 
 // outcomeReason is why a request ended without success: what the host said of
@@ -124,8 +124,8 @@ func outcomeReason(rec *hostdeploy.Record) string {
 	switch {
 	case said != "":
 		return strings.TrimSuffix(sentence(said), ".") + "."
-	case refusalSentences[rec.Reason] != "":
-		return refusalSentences[rec.Reason]
+	case refusalSentences[string(rec.Reason)] != "":
+		return refusalSentences[string(rec.Reason)]
 	case rec.Outcome == hostdeploy.OutcomeDeclined:
 		return "The host refused the request before changing anything."
 	}

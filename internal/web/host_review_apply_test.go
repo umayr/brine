@@ -11,7 +11,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
-func renderReview(t *testing.T, r *deployRig, action string, takeOver bool, plan *agentapi.DeployPlan) string {
+func renderReview(t *testing.T, r *deployRig, action hostdeploy.Action, takeOver bool, plan *agentapi.DeployPlan) string {
 	t.Helper()
 	raw, err := protojson.Marshal(plan)
 	if err != nil {
@@ -36,7 +36,7 @@ func change(verb, kind, name string) *agentapi.PlannedChange {
 func TestHostReviewWithNothingToChangeOffersNoApply(t *testing.T) {
 	r := newDeployRig(t)
 	quiet := []*agentapi.PlannedChange{change("none", "container", "web-app")}
-	for _, action := range []string{"", hostdeploy.ActionStop, hostdeploy.ActionDown} {
+	for _, action := range []hostdeploy.Action{"", hostdeploy.ActionStop, hostdeploy.ActionDown} {
 		body := renderReview(t, r, action, false, &agentapi.DeployPlan{Changes: quiet})
 		if strings.Contains(body, "data-host-apply-button") || !strings.Contains(body, "Nothing to apply.") || !strings.Contains(body, "/host/discard") || !strings.Contains(body, "nothing to change") {
 			t.Errorf("action %q with nothing to change:\n%s", action, body)

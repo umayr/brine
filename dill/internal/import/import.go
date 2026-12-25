@@ -103,8 +103,13 @@ type Options struct {
 // ComposeProjectName matches the names Compose accepts for a project.
 var ComposeProjectName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
-// ErrProjectRequired reports --pin-volumes without a project name.
-var ErrProjectRequired = errors.New("pinning volumes requires the Compose project name: pass --compose-project or set a top-level name")
+var (
+	// ErrProjectRequired reports --pin-volumes without a project name.
+	ErrProjectRequired = errors.New("pinning volumes requires the Compose project name: pass --compose-project or set a top-level name")
+	ErrProject         = errors.New("invalid Compose project name")
+	ErrFolder          = errors.New("the Compose folder must be a plain absolute path")
+	ErrDocuments       = errors.New("compose must contain exactly one YAML document")
+)
 
 // ConvertWithOptions is Convert with explicit options. Nothing here touches an
 // engine: pinned names are computed with Compose's naming rule, not inspected.
@@ -121,7 +126,7 @@ var yamlLine = regexp.MustCompile(`^yaml: line ([0-9]+):`)
 func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 	var none Result
 	if opts.Project != "" && !ComposeProjectName.MatchString(opts.Project) {
-		return none, fmt.Errorf("invalid Compose project name")
+		return none, ErrProject
 	}
 	if opts.Name != "" && !serviceName.MatchString(opts.Name) {
 		return none, fmt.Errorf("invalid stack name")
@@ -130,7 +135,7 @@ func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 		return none, fmt.Errorf("engine must be docker or podman")
 	}
 	if opts.ProjectDir != "" && (!path.IsAbs(opts.ProjectDir) || path.Clean(opts.ProjectDir) != opts.ProjectDir || strings.ContainsAny(opts.ProjectDir, "$\\:\r\n\x00")) {
-		return none, fmt.Errorf("the Compose folder must be a plain absolute path")
+		return none, ErrFolder
 	}
 	place := bindPlace{running: opts.PinVolumes, projectDir: opts.ProjectDir}
 	if schema == "" || !utf8.ValidString(schema) || strings.ContainsAny(schema, "\r\n\x00") {
@@ -158,7 +163,7 @@ func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 	}
 	var extra yaml.Node
 	if err := dec.Decode(&extra); err != io.EOF {
-		return none, fmt.Errorf("compose must contain exactly one YAML document")
+		return none, ErrDocuments
 	}
 	if len(doc.Content) != 1 {
 		return none, fmt.Errorf("compose document must be a mapping")
@@ -218,7 +223,7 @@ func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 			return none, ErrProjectRequired
 		}
 		if !ComposeProjectName.MatchString(project) {
-			return none, fmt.Errorf("invalid Compose project name")
+			return none, ErrProject
 		}
 		if pinned, err = pinVolumes(declarations, project); err != nil {
 			c.add(err, "", "volumes", nil)

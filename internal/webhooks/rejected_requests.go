@@ -2,7 +2,6 @@ package webhooks
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 )
 
@@ -19,7 +18,7 @@ func (s *Service) recordRejectedRequest(ctx context.Context, r IncomingRequest, 
 func (s *Service) reconcileRejectedRequests(ctx context.Context) error {
 	rows, e := s.db.QueryContext(ctx, "SELECT record,binding FROM incoming_requests r WHERE r.status='rejected' AND NOT EXISTS(SELECT 1 FROM lifecycle_records o WHERE o.id=r.id) ORDER BY created LIMIT 100")
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	type item struct {
 		r IncomingRequest
@@ -27,18 +26,17 @@ func (s *Service) reconcileRejectedRequests(ctx context.Context) error {
 	}
 	batch := []item{}
 	for rows.Next() {
-		var b, binding []byte
 		var i item
-		if rows.Scan(&b, &binding) != nil || json.Unmarshal(b, &i.r) != nil || json.Unmarshal(binding, &i.t) != nil {
+		if e := rows.Scan(jsonColumn{&i.r}, jsonColumn{&i.t}); e != nil {
 			rows.Close()
-			return errStorage
+			return storage(e)
 		}
 		batch = append(batch, i)
 	}
 	e = rows.Err()
 	rows.Close()
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	for _, i := range batch {
 		if e = s.recordRejectedRequest(ctx, i.r, i.t); e != nil {

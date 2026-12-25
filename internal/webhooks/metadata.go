@@ -37,7 +37,7 @@ func (s *Service) BeginMetadataMutation(ctx context.Context, name, stackID, befo
 	}
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return "", errStorage
+		return "", storage(e)
 	}
 	defer tx.Rollback()
 	if beforeHead != "" {
@@ -49,17 +49,17 @@ func (s *Service) BeginMetadataMutation(ctx context.Context, name, stackID, befo
 	// events are already in the outbox/seen ledger. Do not let them block source
 	// mutations while waiting for the delivery-history retention deadline.
 	if _, e = tx.ExecContext(ctx, "DELETE FROM metadata_mutations WHERE state IN ('published','aborted')"); e != nil {
-		return "", errStorage
+		return "", storage(e)
 	}
 	var count int
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata_mutations WHERE name=? AND state='prepared'", name).Scan(&count) != nil {
-		return "", errStorage
+	if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata_mutations WHERE name=? AND state='prepared'", name).Scan(&count); e != nil {
+		return "", storage(e)
 	}
 	if count > 0 {
 		return "", ErrConflict
 	}
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata_mutations").Scan(&count) != nil {
-		return "", errStorage
+	if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata_mutations").Scan(&count); e != nil {
+		return "", storage(e)
 	}
 	if count >= 100000 {
 		return "", ErrCapacity
@@ -82,10 +82,10 @@ func (s *Service) BeginMetadataMutation(ctx context.Context, name, stackID, befo
 		}
 	}
 	if _, e = tx.ExecContext(ctx, "INSERT INTO metadata_mutations(id,name,stack_id,before_head,kind,events,state,created,updated) VALUES(?,?,?,?,?,?,'prepared',?,?)", id, name, stackID, beforeHead, kind, marshal(events), encodeTime(now), encodeTime(now)); e != nil {
-		return "", errStorage
+		return "", storage(e)
 	}
-	if tx.Commit() != nil {
-		return "", errStorage
+	if e := tx.Commit(); e != nil {
+		return "", storage(e)
 	}
 	return id, nil
 }
@@ -97,7 +97,7 @@ func (s *Service) confirmMetadataTx(ctx context.Context, tx *sql.Tx, id, stackID
 		return ErrNotFound
 	}
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	if state == "committed" || state == "published" {
 		return nil
@@ -106,8 +106,8 @@ func (s *Service) confirmMetadataTx(ctx context.Context, tx *sql.Tx, id, stackID
 		return ErrConflict
 	}
 	var events []Event
-	if json.Unmarshal(b, &events) != nil {
-		return errStorage
+	if e := json.Unmarshal(b, &events); e != nil {
+		return storage(e)
 	}
 	now := s.now()
 	for i := range events {
@@ -119,10 +119,8 @@ func (s *Service) confirmMetadataTx(ctx context.Context, tx *sql.Tx, id, stackID
 			}
 		}
 	}
-	if _, e = tx.ExecContext(ctx, "UPDATE metadata_mutations SET state='committed',events=?,updated=? WHERE id=? AND state='prepared'", marshal(events), encodeTime(now), id); e != nil {
-		return errStorage
-	}
-	return nil
+	_, e = tx.ExecContext(ctx, "UPDATE metadata_mutations SET state='committed',events=?,updated=? WHERE id=? AND state='prepared'", marshal(events), encodeTime(now), id)
+	return storage(e)
 }
 func (s *Service) ConfirmMetadataMutation(ctx context.Context, id, stackID string) error {
 	return s.confirmMetadata(ctx, id, stackID, false)
@@ -130,16 +128,13 @@ func (s *Service) ConfirmMetadataMutation(ctx context.Context, id, stackID strin
 func (s *Service) confirmMetadata(ctx context.Context, id, stackID string, recovered bool) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	defer tx.Rollback()
 	if e = s.confirmMetadataTx(ctx, tx, id, stackID, recovered); e != nil {
 		return e
 	}
-	if tx.Commit() != nil {
-		return errStorage
-	}
-	return nil
+	return storage(tx.Commit())
 }
 
 // ReconcileMetadata never treats unreadable metadata as deletion or success.
@@ -148,22 +143,22 @@ func (s *Service) ReconcileMetadata(ctx context.Context) error {
 	if s.metadataObserve != nil {
 		rows, e := s.db.QueryContext(ctx, "SELECT id,name,stack_id,before_head,kind FROM metadata_mutations WHERE state='prepared' ORDER BY updated,id LIMIT 100")
 		if e != nil {
-			return errStorage
+			return storage(e)
 		}
 		type record struct{ id, name, stackID, before, kind string }
 		batch := []record{}
 		for rows.Next() {
 			var r record
-			if rows.Scan(&r.id, &r.name, &r.stackID, &r.before, &r.kind) != nil {
+			if e := rows.Scan(&r.id, &r.name, &r.stackID, &r.before, &r.kind); e != nil {
 				rows.Close()
-				return errStorage
+				return storage(e)
 			}
 			batch = append(batch, r)
 		}
 		e = rows.Err()
 		rows.Close()
 		if e != nil {
-			return errStorage
+			return storage(e)
 		}
 		for _, r := range batch {
 			if ctx.Err() != nil {
@@ -172,7 +167,7 @@ func (s *Service) ReconcileMetadata(ctx context.Context) error {
 			seen, e := s.metadataObserve(ctx, r.name)
 			if e != nil {
 				if _, err := s.db.ExecContext(ctx, "UPDATE metadata_mutations SET updated=? WHERE id=? AND state='prepared'", encodeTime(s.now()), r.id); err != nil {
-					return errStorage
+					return storage(err)
 				}
 				continue
 			}
@@ -186,18 +181,18 @@ func (s *Service) ReconcileMetadata(ctx context.Context) error {
 			aborted := r.kind == "delete" && seen.Exists && seen.StackID == r.stackID && seen.Head == r.before || r.kind != "delete" && (!seen.Exists || seen.StackID == r.stackID && seen.Head == r.before)
 			if aborted {
 				if _, e = s.db.ExecContext(ctx, "UPDATE metadata_mutations SET state='aborted',updated=? WHERE id=? AND state='prepared'", encodeTime(s.now()), r.id); e != nil {
-					return errStorage
+					return storage(e)
 				}
 			} else {
 				if _, e = s.db.ExecContext(ctx, "UPDATE metadata_mutations SET updated=? WHERE id=? AND state='prepared'", encodeTime(s.now()), r.id); e != nil {
-					return errStorage
+					return storage(e)
 				}
 			}
 		}
 	}
 	rows, e := s.db.QueryContext(ctx, "SELECT id,events FROM metadata_mutations WHERE state='committed' ORDER BY created LIMIT 100")
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	type committed struct {
 		id     string
@@ -206,18 +201,17 @@ func (s *Service) ReconcileMetadata(ctx context.Context) error {
 	out := []committed{}
 	for rows.Next() {
 		var id string
-		var b []byte
 		var events []Event
-		if rows.Scan(&id, &b) != nil || json.Unmarshal(b, &events) != nil {
+		if e := rows.Scan(&id, jsonColumn{&events}); e != nil {
 			rows.Close()
-			return errStorage
+			return storage(e)
 		}
 		out = append(out, committed{id, events})
 	}
 	e = rows.Err()
 	rows.Close()
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	for _, r := range out {
 		for _, event := range r.events {
@@ -226,7 +220,7 @@ func (s *Service) ReconcileMetadata(ctx context.Context) error {
 			}
 		}
 		if _, e = s.db.ExecContext(ctx, "UPDATE metadata_mutations SET state='published' WHERE id=? AND state='committed'", r.id); e != nil {
-			return errStorage
+			return storage(e)
 		}
 	}
 	return nil

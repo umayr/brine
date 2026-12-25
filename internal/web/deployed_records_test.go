@@ -19,7 +19,7 @@ var hostRecordSeq int
 func revID(n int) string { return strings.Repeat(fmt.Sprintf("%x", n), 64) }
 
 // hostRecord is a deploy record sent ago before now, as the service saves it.
-func hostRecord(host, action, outcome, source, rev string, ago time.Duration, result string) *hostdeploy.Record {
+func hostRecord(host string, action hostdeploy.Action, outcome hostdeploy.Outcome, source, rev string, ago time.Duration, result string) *hostdeploy.Record {
 	hostRecordSeq++
 	sent := time.Now().UTC().Add(-ago)
 	rec := &hostdeploy.Record{
@@ -39,7 +39,7 @@ func hostRecord(host, action, outcome, source, rev string, ago time.Duration, re
 // Declined, fenced, reviewed, stop, start and restart records changed nothing
 // that counts, and records for another host are not this stack's.
 func TestHostAttemptsInLedgerTerms(t *testing.T) {
-	ws := func(action, outcome string, ago time.Duration, result string) *hostdeploy.Record {
+	ws := func(action hostdeploy.Action, outcome hostdeploy.Outcome, ago time.Duration, result string) *hostdeploy.Record {
 		return hostRecord("local", action, outcome, "workspace", "", ago, result)
 	}
 	reviewed := ws("up", "", time.Minute, "")

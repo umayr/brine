@@ -101,7 +101,7 @@ type deployHost struct {
 	// folders are the folders a plan makes for the project's bind sources.
 	folders []string
 	// outcome is what Apply reports, "succeeded" when empty.
-	outcome string
+	outcome hostdeploy.Outcome
 	// noResult ends Apply's stream without a result, as a host that is lost
 	// part way does: the record is not final.
 	noResult bool
@@ -317,7 +317,7 @@ func (d *deployHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...gr
 	}
 	msgs := []*agentapi.ApplyResponse{
 		{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started", Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "create"}}},
-		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: outcome, Reason: d.reason, Detail: d.detail, Checks: d.resultChecks, Resources: d.resources}}},
+		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: string(outcome), Reason: d.reason, Detail: d.detail, Checks: d.resultChecks, Resources: d.resources}}},
 	}
 	if d.noResult {
 		msgs = msgs[:1]

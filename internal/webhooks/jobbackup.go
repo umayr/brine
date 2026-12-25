@@ -1,17 +1,16 @@
 package webhooks
 
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"time"
+)
+
 // A scheduled backup job is a daily trigger that runs one job of a stack. It is
 // queued, recorded and dispatched like any schedule. It has no credential and
 // no end date. (Brine's
 // backup of its own state is internal/backup and Service.BackupTo.)
-
-import (
-	"context"
-	"database/sql"
-	"encoding/json"
-	"errors"
-	"time"
-)
 
 const (
 	// ActionBackup runs a stack's backup job. It is only ever scheduled, or
@@ -40,14 +39,13 @@ func (s *Service) BackupTrigger(ctx context.Context, stackID string) (*Trigger, 
 
 // stackTrigger is a stack's one trigger of an action, or nil.
 func (s *Service) stackTrigger(ctx context.Context, stackID, action string) (*Trigger, error) {
-	var config []byte
 	var t Trigger
-	e := s.db.QueryRowContext(ctx, "SELECT config FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action')=? AND json_extract(CAST(config AS TEXT),'$.stack_id')=?", action, stackID).Scan(&config)
+	e := s.db.QueryRowContext(ctx, "SELECT config FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action')=? AND json_extract(CAST(config AS TEXT),'$.stack_id')=?", action, stackID).Scan(jsonColumn{&t})
 	if errors.Is(e, sql.ErrNoRows) {
 		return nil, nil
 	}
-	if e != nil || json.Unmarshal(config, &t) != nil {
-		return nil, errStorage
+	if e != nil {
+		return nil, storage(e)
 	}
 	return &t, nil
 }
@@ -67,14 +65,13 @@ func (s *Service) LastBackupSuccess(ctx context.Context, triggerID string) (*Inc
 const succeededRun = "status='completed' AND json_extract(CAST(record AS TEXT),'$.outcome')='success'"
 
 func (s *Service) newestRun(ctx context.Context, where, triggerID string) (*IncomingRequest, error) {
-	var b []byte
 	var r IncomingRequest
-	e := s.db.QueryRowContext(ctx, "SELECT record FROM incoming_requests WHERE "+where+" ORDER BY created DESC,rowid DESC LIMIT 1", triggerID).Scan(&b)
+	e := s.db.QueryRowContext(ctx, "SELECT record FROM incoming_requests WHERE "+where+" ORDER BY created DESC,rowid DESC LIMIT 1", triggerID).Scan(jsonColumn{&r})
 	if errors.Is(e, sql.ErrNoRows) {
 		return nil, nil
 	}
-	if e != nil || json.Unmarshal(b, &r) != nil {
-		return nil, errStorage
+	if e != nil {
+		return nil, storage(e)
 	}
 	return &r, nil
 }
@@ -84,14 +81,13 @@ func (s *Service) newestRun(ctx context.Context, where, triggerID string) (*Inco
 // for later.
 func (s *Service) BackUpNow(ctx context.Context, triggerID string) (IncomingRequest, error) {
 	var none IncomingRequest
-	var config []byte
 	var t Trigger
-	e := s.db.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", triggerID).Scan(&config)
+	e := s.db.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", triggerID).Scan(jsonColumn{&t})
 	if errors.Is(e, sql.ErrNoRows) {
 		return none, ErrNotFound
 	}
-	if e != nil || json.Unmarshal(config, &t) != nil {
-		return none, errStorage
+	if e != nil {
+		return none, storage(e)
 	}
 	if t.Action != ActionBackup || !t.Enabled {
 		return none, ErrConflict

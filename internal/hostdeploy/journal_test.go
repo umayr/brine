@@ -10,7 +10,7 @@ import (
 // recordingJournal keeps what Apply told it: the state the request had when it
 // was begun, and the record each drive ended with.
 type recordingJournal struct {
-	begun  []string
+	begun  []State
 	finals []*Record
 }
 
@@ -25,9 +25,9 @@ func TestApplyTellsTheJournalWhenItSendsAndHowItEnds(t *testing.T) {
 	cases := []struct {
 		name string
 		msgs []*agentapi.ApplyResponse
-		want string // the final outcome, or "" for no final answer
+		want Outcome // the final outcome, or "" for no final answer
 	}{
-		{"succeeded", []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: OutcomeSucceeded}}}}, OutcomeSucceeded},
+		{"succeeded", []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: string(OutcomeSucceeded)}}}}, OutcomeSucceeded},
 		{"declined", []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "admission_denied"}}}}, OutcomeDeclined},
 		{"no answer", nil, ""},
 	}

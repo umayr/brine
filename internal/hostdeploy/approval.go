@@ -9,9 +9,6 @@ import (
 	"slices"
 	"time"
 
-	"google.golang.org/protobuf/encoding/protojson"
-
-	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/store"
 )
@@ -152,8 +149,8 @@ func (s *Service) StillOfStack(ctx context.Context, rec *Record) error {
 // stillItsFiles is ErrFilesChanged when the stack has other files or another
 // entrypoint than rec was planned with.
 func (s *Service) stillItsFiles(ctx context.Context, rec *Record) error {
-	var request agentapi.DeployRequest
-	if err := protojson.Unmarshal(rec.Request, &request); err != nil {
+	request := rec.request()
+	if request == nil {
 		return ErrUnreadable
 	}
 	source, entrypoint, err := s.Current(ctx, rec.Stack)
@@ -209,7 +206,7 @@ func (s *Service) backupCurrent(rec *Record, set *store.Approval, perRun string)
 	}
 	if last == nil || last.Outcome != OutcomeSucceeded || (last.ApprovedBy == "" && !last.SentAt.Before(set.At)) ||
 		last.EngineID != rec.EngineID || rec.ArchiveDigest == "" || last.ArchiveDigest != rec.ArchiveDigest ||
-		last.BindingsRevision != rec.BindingsRevision || entrypointOf(last) != entrypointOf(rec) ||
+		last.BindingsRevision != rec.BindingsRevision || last.request().GetRecipe().GetEntrypoint() != rec.request().GetRecipe().GetEntrypoint() ||
 		// Only the job that was the backup when that deploy was sent.
 		jobName(rec) == "" || last.BackupJob != jobName(rec) {
 		return ErrBackupWaits
@@ -234,8 +231,8 @@ func deployedAll(r *Record) bool {
 	if r.Outcome != OutcomeSucceeded || !IsDeploy(r.ActionName()) || r.GoBack != "" || r.Base != "" || r.ReadAt.IsZero() {
 		return false
 	}
-	var request agentapi.DeployRequest
-	return protojson.Unmarshal(r.Request, &request) == nil && len(request.GetServices()) == 0
+	request := r.request()
+	return request != nil && len(request.GetServices()) == 0
 }
 
 // settleChanges ends the record of who changed what, once a deploy that a second
@@ -247,15 +244,6 @@ func (s *Service) settleChanges(r *Record) {
 	if err := s.ChangesDeployed(r.Stack, r.ReadAt); err != nil {
 		log.Print("Who changed a stack could not be cleared after its deploy; they stay unable to approve its automatic plans")
 	}
-}
-
-// entrypointOf is the file the request's recipe was read from.
-func entrypointOf(r *Record) string {
-	var request agentapi.DeployRequest
-	if protojson.Unmarshal(r.Request, &request) != nil {
-		return ""
-	}
-	return request.GetRecipe().GetEntrypoint()
 }
 
 // Waiting is the newest plan of the stack that waits for a second person, or

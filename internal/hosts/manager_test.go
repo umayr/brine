@@ -742,7 +742,7 @@ func TestCreateJoinChecksItsInput(t *testing.T) {
 	} {
 		request := good
 		change(&request)
-		var invalid ErrInvalidJoin
+		var invalid InvalidJoinError
 		if _, err := m.CreateJoin(t.Context(), request); !errors.As(err, &invalid) {
 			t.Errorf("%s: %v", name, err)
 		}
