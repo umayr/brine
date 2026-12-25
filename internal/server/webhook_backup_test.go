@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -47,7 +48,7 @@ func TestStackBackupRunsItsJobOnTheHost(t *testing.T) {
 	if got := execute("moving"); got.Status != "rejected" || got.Reason != "stack_moving" || host.applies != 1 {
 		t.Fatalf("%+v applies=%d", got, host.applies)
 	}
-	s.deploys.Requests.Moving = nil
+	s.deploys.Requests.Moving = hosttest.NotMoving
 
 	// No answer is unknown, and that unresolved request is not sent again.
 	host.outcome = ""

@@ -39,8 +39,7 @@ func newLocalDeployRig(t *testing.T) (*deployRig, *localDir) {
 	r := newDeployRig(t)
 	r.handler.hosts = nil // no paired hosts, as without sign-in
 	dir := &localDir{host: r.host}
-	r.svc = hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil)
-	enableDeploys(t, r.handler, r.svc, true)
+	r.svc = enableDeploys(t, r.handler, hosttest.Requests(dir, hostdeploy.NewStore(t.TempDir())), true)
 	return r, dir
 }
 

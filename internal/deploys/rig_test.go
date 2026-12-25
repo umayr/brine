@@ -36,7 +36,7 @@ func newRig(t *testing.T, with ...func(*Deps)) *rig {
 	}
 	r := &rig{stacks: stacks, host: &hosttest.DeployHost{}, checks: filepath.Join(t.TempDir(), "checks.json"), records: t.TempDir()}
 	where := &Hosts{Local: r.host, Paired: &hosttest.DeployDir{Host: r.host, Listed: []hosts.Host{{ID: "h1", Name: "edge", Connected: true}}}}
-	d := Deps{Stacks: stacks, Requests: hostdeploy.New(where, hostdeploy.NewStore(r.records), nil), Hosts: where, Git: git.New(), Checks: r.checks}
+	d := Deps{Stacks: stacks, Requests: hosttest.Requests(nil, hostdeploy.NewStore(r.records)), Hosts: where, Git: git.New(), Checks: r.checks}
 	for _, set := range with {
 		set(&d)
 	}

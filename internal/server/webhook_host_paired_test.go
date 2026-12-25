@@ -19,6 +19,7 @@ import (
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
+
 	"github.com/umayr/brine/dill/host"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -27,6 +28,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -298,7 +300,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 		t.Fatalf("journal: %d syncs, %d refusals", syncs, refused)
 	}
 	// Dill has never heard of it, so it can be fenced; then the stack runs again.
-	svc := hostdeploy.New(manager, hs, nil)
+	svc := hosttest.Requester(t, manager, hs)
 	if _, err := svc.Fence(t.Context(), plain, id); err != nil {
 		t.Fatal(err)
 	}

@@ -29,7 +29,7 @@ func ForMove(ctx context.Context) context.Context { return context.WithValue(ctx
 // NotMoving refuses a call for a stack that is being moved. It is asked under
 // the stack's lock, so that a move that has begun is always seen.
 func (s *Service) NotMoving(ctx context.Context, stack string) error {
-	if s.Moving == nil || ctx.Value(moveKey{}) != nil {
+	if ctx.Value(moveKey{}) != nil {
 		return nil
 	}
 	return s.Moving(stack)

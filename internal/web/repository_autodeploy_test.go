@@ -271,7 +271,7 @@ func TestMovedRepositoryWithTheSameFilesGoesOn(t *testing.T) {
 		t.Fatal("it is held")
 	}
 
-	r.svc.Approval = nil
+	r.svc.Approval = func(string) (*store.Approval, error) { return nil, nil }
 	r.commit(r.origin, "g/compose.pkl", repoRecipe+"// next\n")
 	r.pass(last + 1)
 }

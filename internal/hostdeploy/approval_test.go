@@ -2,8 +2,6 @@ package hostdeploy
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
@@ -277,8 +275,6 @@ func TestChangedFilesRefuseAnApproval(t *testing.T) {
 	f.apply = done()
 	s, in, _ := protect(t, f)
 	files := "tar bytes"
-	sum := sha256.Sum256([]byte(files))
-	f.uploaded = hex.EncodeToString(sum[:])
 	current := func(context.Context, string) (Source, string, error) {
 		return Source{Archive: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(files)), nil }}, in.Entrypoint, nil
 	}

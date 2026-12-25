@@ -1,8 +1,8 @@
 package hostdeploy
 
 import (
-	"cmp"
 	"context"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -21,21 +21,22 @@ import (
 )
 
 type upStream struct {
-	digest string
 	grpc.ClientStream
-	got int
-	err error
+	digest string
+	err    error
 }
 
 func (u *upStream) Send(m *agentapi.UploadProjectRequest) error {
-	u.got += len(m.GetChunk())
+	if end := m.GetEnd(); end != nil {
+		u.digest = hex.EncodeToString(end.GetSha256())
+	}
 	return nil
 }
 func (u *upStream) CloseAndRecv() (*agentapi.UploadProjectResponse, error) {
 	if u.err != nil {
 		return nil, u.err
 	}
-	return &agentapi.UploadProjectResponse{SnapshotId: "snap1", Digest: cmp.Or(u.digest, "abc")}, nil
+	return &agentapi.UploadProjectResponse{SnapshotId: "snap1", Digest: u.digest}, nil
 }
 
 type applyStream struct {
@@ -76,8 +77,7 @@ type fakeHost struct {
 	lastReq    *agentapi.ApplyRequest
 	planReqs   []*agentapi.PlanRequest
 	planFor    func(*agentapi.PlanRequest) *agentapi.PlanResponse
-	uploadErr  error  // the host's answer to an upload
-	uploaded   string // the digest it answers, when set
+	uploadErr  error // the host's answer to an upload
 	// resources is the host's listing; nil is a host with no volumes.
 	resources    *agentapi.ListResourcesResponse
 	resourcesErr error
@@ -134,7 +134,7 @@ func (f *fakeHost) ListContainers(context.Context, *agentapi.ListContainersReque
 	return &agentapi.ListContainersResponse{Containers: f.containers}, nil
 }
 func (f *fakeHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.ClientStreamingClient[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse], error) {
-	return &upStream{err: f.uploadErr, digest: f.uploaded}, nil
+	return &upStream{err: f.uploadErr}, nil
 }
 func (f *fakeHost) Plan(_ context.Context, r *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
 	f.planReqs = append(f.planReqs, r)
@@ -194,7 +194,7 @@ func newFake() *fakeHost {
 
 func setup(t *testing.T, f *fakeHost) (*Service, PlanInput) {
 	t.Helper()
-	s := New(dir{f}, NewStore(t.TempDir()), nil)
+	s := Bare(t, dir{f}, NewStore(t.TempDir()), nil)
 	in := PlanInput{
 		Stack: "web", Host: "h1", Entrypoint: "compose.pkl", Actor: "owner",
 		Variables: map[string]string{"BRINE_VAR_A": "1"},
@@ -202,6 +202,7 @@ func setup(t *testing.T, f *fakeHost) (*Service, PlanInput) {
 			return io.NopCloser(strings.NewReader("tar bytes")), nil
 		}},
 	}
+	s.Current = func(context.Context, string) (Source, string, error) { return in.Source, in.Entrypoint, nil }
 	return s, in
 }
 
@@ -621,7 +622,7 @@ func TestSecretsArePromotedWhenSuccessComesFromStatus(t *testing.T) {
 }
 
 func TestFollowChecksTheStack(t *testing.T) {
-	s := New(dir{newFake()}, NewStore(t.TempDir()), nil)
+	s := Bare(t, dir{newFake()}, NewStore(t.TempDir()), nil)
 	s.runs["r1"] = newRun("web", "r1")
 	if s.Follow("web", "r1") == nil || s.Follow("other", "r1") != nil {
 		t.Fatal("a run was followed through another stack")

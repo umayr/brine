@@ -20,6 +20,7 @@ import (
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
+
 	"github.com/umayr/brine/dill/host"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -140,7 +141,7 @@ func TestPairedHostFlow(t *testing.T) {
 			return hostdeploy.ArchiveFiles([]string{"dill.pkl", "main.pkl"}, func(n string) (string, error) { return files[n], nil })
 		}}
 	}
-	svc := hostdeploy.New(manager, hostdeploy.NewStore(t.TempDir()), nil)
+	svc := hostdeploy.Bare(t, manager, hostdeploy.NewStore(t.TempDir()), nil)
 	plan := func(stack, secs, extra string) (*hostdeploy.Record, error) {
 		return svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: stack, Host: hostID, Actor: "owner", Entrypoint: "main.pkl",
 			Variables: map[string]string{"BRINE_VAR_SECS": secs}, Source: source(extra)})

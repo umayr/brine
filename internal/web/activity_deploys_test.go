@@ -48,7 +48,7 @@ func deploysHarness(t *testing.T, recs ...*hostdeploy.Record) (*activityHarness,
 			}
 		}
 		h.hosts = &hostsAccess{dir: namedHosts{}}
-		enableDeploys(t, h, hostdeploy.New(nil, st, nil), false)
+		enableDeploys(t, h, hosttest.Requests(nil, st), false)
 	})
 	return a, dir
 }

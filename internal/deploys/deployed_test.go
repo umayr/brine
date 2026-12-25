@@ -1,12 +1,13 @@
 package deploys
 
 import (
-	"github.com/umayr/brine/internal/hosttest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/hosttest"
 
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
@@ -97,7 +98,7 @@ func TestDeployStateReadsTheDeployRecords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Deps{Stacks: stacks, Requests: hostdeploy.New(nil, records, nil), Hosts: &Hosts{}})
+	s, err := New(Deps{Stacks: stacks, Requests: hosttest.Requests(nil, records), Hosts: &Hosts{}})
 	if err != nil {
 		t.Fatal(err)
 	}

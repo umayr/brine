@@ -44,7 +44,7 @@ func TestManagedContainerActionsGoThroughTheAgent(t *testing.T) {
 func TestManagedContainerThroughTheAgentSaysWhatWasRefused(t *testing.T) {
 	h, _ := managedWebHandler(t)
 	host := &hosttest.DeployHost{Actions: []string{"up", "stop"}}
-	enableDeploys(t, h, hostdeploy.New(&localDir{host: host}, hostdeploy.NewStore(t.TempDir()), nil), true)
+	enableDeploys(t, h, hosttest.Requests(&localDir{host: host}, hostdeploy.NewStore(t.TempDir())), true)
 	if w := webPost(h.containerStart, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Nothing was sent") || host.Applies != 0 {
 		t.Fatalf("an action the agent does not list: %d %s", w.Code, w.Body)
 	}

@@ -20,6 +20,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/drafts"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 )
 
 // saveDraft leaves a draft with the token and answers its id.
@@ -133,7 +134,7 @@ func TestNoDraftIsAcceptedForAMovingStack(t *testing.T) {
 	if rig.source("app", "compose.pkl") == changed {
 		t.Fatal("the draft was applied to the source")
 	}
-	rig.s.deploys.Requests.Moving = nil
+	rig.s.deploys.Requests.Moving = hosttest.NotMoving
 	if w := rig.page("POST", "/drafts/"+id+"/accept", rig.accepting(id)); w.Code != 303 {
 		t.Fatal("the draft was lost:", w.Code, w.Body)
 	}

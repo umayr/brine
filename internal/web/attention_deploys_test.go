@@ -99,7 +99,7 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := &Handler{hosts: &hostsAccess{dir: alphaHost{}}}
-	enableDeploys(t, h, hostdeploy.New(alphaHost{}, st, nil), false)
+	enableDeploys(t, h, hosttest.Requests(alphaHost{}, st), false)
 	stacks := []*store.Stack{{Name: "local"}, {Name: "paired", Host: "h1"}}
 
 	names := func(ds []stackDeploy) []string {
@@ -113,7 +113,7 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 	if got, bad := h.readDeploys(stacks); bad || !reflect.DeepEqual(names(got), []string{"paired@h1"}) {
 		t.Fatalf("local deploys off: %v %v", names(got), bad)
 	}
-	enableDeploys(t, h, h.hostDeploy, true)
+	enableDeploys(t, h, h.hostDeploy.Deps, true)
 	got, bad := h.readDeploys(stacks)
 	if bad || !reflect.DeepEqual(names(got), []string{"local@local", "paired@h1"}) {
 		t.Fatalf("local deploys on: %v %v", names(got), bad)

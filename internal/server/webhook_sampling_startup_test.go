@@ -2,12 +2,13 @@ package server
 
 import (
 	"context"
-	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/engine"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/engine"
 )
 
 type startupObservationEngine struct {

@@ -3,9 +3,10 @@ package server
 import (
 	"context"
 	"database/sql"
-	"github.com/umayr/brine/internal/webhooks"
 	"path/filepath"
 	"testing"
+
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 func TestIncomingLocalSuccessSurvivesTerminalStorageFailure(t *testing.T) {

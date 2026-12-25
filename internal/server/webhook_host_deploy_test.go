@@ -355,7 +355,7 @@ func TestHostTriggerPlanChangesNothing(t *testing.T) {
 func TestHostTriggerAndAReviewAPersonHasOpen(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
 	store := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys"))
-	svc := hostdeploy.New(syntheticDir{host}, store, nil)
+	svc := hosttest.Requester(t, syntheticDir{host}, store)
 	open, err := svc.Plan(context.Background(), hostdeploy.PlanInput{Stack: "example", Host: "h1", Actor: "owner", Entrypoint: "compose.pkl",
 		Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("")), nil }}})
 	if err != nil {
@@ -400,7 +400,7 @@ func TestHostTriggerUnknownBlocksTheNextRun(t *testing.T) {
 	}
 	// Acknowledging it is what unblocks the stack.
 	rec := records(t, s)[0]
-	svc := hostdeploy.New(syntheticDir{host}, hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")), nil)
+	svc := hosttest.Requester(t, syntheticDir{host}, hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")))
 	if _, err := svc.Acknowledge(context.Background(), "example", rec.RequestID); err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +415,7 @@ func TestHostTriggerUnknownBlocksTheNextRun(t *testing.T) {
 func TestHostTriggerBusyAndReplacedReviewsSendNothing(t *testing.T) {
 	s, d, host, _ := hostAutomationRig(t)
 	hs := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys"))
-	svc := hostdeploy.New(syntheticDir{host}, hs, nil)
+	svc := hosttest.Requester(t, syntheticDir{host}, hs)
 	in := hostdeploy.PlanInput{Stack: "example", Host: "h1", Actor: "owner", Entrypoint: "compose.pkl",
 		Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("")), nil }}}
 

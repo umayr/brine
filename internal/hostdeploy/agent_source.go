@@ -48,9 +48,6 @@ type AgentSources interface {
 // nobody has applied a plan of, and ErrAgentSourceUnknown when that cannot be
 // told.
 func (s *Service) AgentSourceHeld(stack string) error {
-	if s.Agents == nil {
-		return nil
-	}
 	unseen, err := s.Agents.AgentUnseen(stack)
 	switch {
 	case err != nil:
@@ -141,7 +138,7 @@ func personHere(ctx context.Context) bool {
 // own source has succeeded, however late that was learned, if the stack still has
 // that source. Whatever was changed since, nobody has planned.
 func (s *Service) settleAgentSource(r *Record) {
-	if s.Agents == nil || s.Current == nil || r.ArchiveDigest == "" || !r.AppliedByPerson || !deployedAll(r) {
+	if r.ArchiveDigest == "" || !r.AppliedByPerson || !deployedAll(r) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), PlanAnswerTimeout)

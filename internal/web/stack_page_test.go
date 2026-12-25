@@ -17,7 +17,7 @@ func TestStackPageOfASilentHost(t *testing.T) {
 	far := hosttest.NewEngine("far", stackContainer("far", "web", "running", "Up 2 hours"))
 	id, agentHandle := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, far)
 	addStack(t, st, "far", id)
-	enableDeploys(t, rig.handler, hostdeploy.New(alphaHost{}, hostdeploy.NewStore(t.TempDir()), nil), false)
+	enableDeploys(t, rig.handler, hosttest.Requests(alphaHost{}, hostdeploy.NewStore(t.TempDir())), false)
 	// Read while it answers, so there is a last report to keep.
 	if body := rig.get("/web/stacks/far/containers").Body.String(); !strings.Contains(body, "ui-mark-ok") {
 		t.Fatalf("a host that answers: %s", body)

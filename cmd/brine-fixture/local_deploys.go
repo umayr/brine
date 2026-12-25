@@ -21,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
@@ -321,8 +322,6 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, deps deploys.D
 	}
 	records := hostdeploy.NewStore(filepath.Join(dir, "host-deploys"))
 	hosts := &deploys.Hosts{Local: local.Client()}
-	svc := hostdeploy.New(hosts, records, secrets)
-	svc.Login = logins.For
 	if rollback {
 		if err := seedUnknownData(records); err != nil {
 			local.Close()
@@ -341,7 +340,9 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, deps deploys.D
 		}
 		return []string{"web"}, since
 	}
-	deps.Requests, deps.Hosts, deps.Waits = svc, hosts, waits
+	requests := hosttest.Requests(nil, records)
+	requests.Secrets, requests.Login = secrets, logins.For
+	deps.Requests, deps.Hosts, deps.Waits = requests, hosts, waits
 	if seeded {
 		deps.Checks = filepath.Join(dir, "update-checks.json")
 	}

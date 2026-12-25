@@ -16,8 +16,8 @@ import (
 // A network is named as external by a stack's last deploy that succeeded and by
 // what was planned since, on that engine only.
 func TestExternalNetworks(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "records")
-	s := New(nil, NewStore(dir), nil)
+	records := filepath.Join(t.TempDir(), "records")
+	s := Bare(t, dir{}, NewStore(records), nil)
 	n := 0
 	save := func(stack, engine string, state State, outcome Outcome, age time.Duration, networks ...string) {
 		t.Helper()
@@ -48,7 +48,7 @@ func TestExternalNetworks(t *testing.T) {
 		t.Fatalf("%v, %v", got, err)
 	}
 	// What cannot be read is not taken to name nothing.
-	if err := os.WriteFile(filepath.Join(dir, "web", strings.Repeat("f", 32)+".json"), []byte("{"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(records, "web", strings.Repeat("f", 32)+".json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.ExternalNetworks("e1", stacks); err == nil {

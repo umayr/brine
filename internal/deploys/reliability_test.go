@@ -6,6 +6,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 )
 
 // storageRig is a stack on a paired host whose agent checks storage.
@@ -55,7 +56,7 @@ func TestMayKeep(t *testing.T) {
 	if err := may(); !errors.Is(err, hostdeploy.ErrStackMoving) {
 		t.Error("moving:", err)
 	}
-	r.Requests.Moving = nil
+	r.Requests.Moving = hosttest.NotMoving
 
 	ask(hostdeploy.ActionStop)
 	if err := may(); !errors.Is(err, ErrStoppedByPerson) {

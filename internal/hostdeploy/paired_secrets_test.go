@@ -120,7 +120,7 @@ func TestPairedSecretFiles(t *testing.T) {
 	manager := secretfiles.NewManager(records)
 	provider := newPairedProvider(value)
 	manager.Providers = provider
-	svc := hostdeploy.New(rig.manager, hostdeploy.NewStore(t.TempDir()), manager)
+	svc := hostdeploy.Bare(t, rig.manager, hostdeploy.NewStore(t.TempDir()), manager)
 
 	main := fmt.Sprintf(`amends "dill.pkl"
 config {

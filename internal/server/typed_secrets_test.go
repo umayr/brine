@@ -394,9 +394,6 @@ func TestTypingASecretCountsForTheSecondPerson(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := typedServer(t)
 			f.save(t, "first")
-			// The synthetic host answers a fixed digest of every upload, which the
-			// check of the files would never match; bindings are still compared.
-			f.s.deploys.Requests.Current = nil
 			if err := f.st.ChangesDeployed("example", time.Now()); err != nil {
 				t.Fatal(err)
 			}

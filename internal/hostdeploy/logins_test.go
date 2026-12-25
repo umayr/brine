@@ -8,9 +8,9 @@ import (
 )
 
 func TestPlanLoginsAreForWhatThePlanPulls(t *testing.T) {
-	s := &Service{Login: func(_, registry string) (*agentapi.RegistryCredentials, error) {
+	s := &Service{Deps: Deps{Login: func(_, registry string) (*agentapi.RegistryCredentials, error) {
 		return &agentapi.RegistryCredentials{Registry: registry}, nil
-	}}
+	}}}
 	image := func(ref, pull, id string, snapshots ...string) *agentapi.PlannedImage {
 		return &agentapi.PlannedImage{Reference: ref, Pull: pull, Id: id, Snapshots: snapshots}
 	}

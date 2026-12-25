@@ -4,8 +4,6 @@ import (
 	"context"
 	"net"
 	"path/filepath"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -70,28 +68,11 @@ func (s *Server) SetShutdownDrain(drain func() time.Time) { s.drain = drain }
 // openDeploys makes what deploys stacks. Its records are kept below the data
 // directory, so Brine's backup has them.
 func (s *Server) openDeploys() error {
-	requests := hostdeploy.New(s.hosts, hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")), s.secrets)
-	requests.BrineVersion = s.cfg.Version
-	requests.Known = func(stack string) (time.Time, error) {
-		st, err := s.store.Get(stack)
-		if err != nil {
-			return time.Time{}, err
-		}
-		return st.CreatedAt, nil
-	}
-	requests.StackState = func() (string, error) {
-		stacks, err := s.store.List()
-		if err != nil {
-			return "", err
-		}
-		var out []string
-		for _, st := range stacks {
-			out = append(out, st.Name+" "+st.UpdatedAt.UTC().Format(time.RFC3339Nano))
-		}
-		slices.Sort(out)
-		return strings.Join(out, "\n"), nil
-	}
-	requests.Login = s.registryLogins.For
+	requests := hostdeploy.Deps{Store: hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")), Secrets: s.secrets,
+		BrineVersion: s.cfg.Version, Login: s.registryLogins.For, Journal: webhookDeployJournal{s}, OnWaiting: s.publishWaiting}
+	// The moves are opened below, once there is a Service that they can ask.
+	requests.Moving = func(stack string) error { return s.moves.Held(stack) }
+	requests.Moved = func(stack, host string) string { return s.moves.Arrived(stack, host) }
 	requests.BackupJob = func(ctx context.Context, stack string) (string, error) {
 		if s.webhooks == nil {
 			return "", nil
@@ -106,8 +87,6 @@ func (s *Server) openDeploys() error {
 		}
 		return t.Job, nil
 	}
-	requests.Journal = webhookDeployJournal{s}
-	requests.OnWaiting = s.publishWaiting
 	deps := deploys.Deps{Stacks: s.store, Requests: requests, Hosts: s.hosts, Git: s.git, Repos: s.repos, Engine: s.cfg.Engine, Timeout: s.cfg.DeployTimeout}
 	deps.Waits = func(st *store.Stack) ([]string, time.Time) {
 		if s.keeper == nil {

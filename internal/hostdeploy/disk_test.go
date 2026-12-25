@@ -103,7 +103,7 @@ func diskRig(t *testing.T) (*Service, *diskAgent, string) {
 		images: []string{"1", "2", "3", "4", "5", "6", "7"},
 	}
 	dir := filepath.Join(t.TempDir(), "records")
-	s := New(agent, NewStore(dir), nil)
+	s := Bare(t, agent, NewStore(dir), nil)
 	s.Known = func(stack string) (time.Time, error) {
 		if stack == "gone" {
 			return time.Time{}, store.ErrStackNotFound

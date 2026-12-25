@@ -38,12 +38,12 @@ func TestPairedStopAndDown(t *testing.T) {
 		}}
 	}
 	good := fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = %q\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", \"3600\")\n    }\n  }\n}\n", rig.kindName)
-	svc := hostdeploy.New(rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
+	svc := hostdeploy.Bare(t, rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
 	ctx := t.Context()
 
 	// other is a Brine that never saw these stacks: what it brings up was not
 	// deployed by svc, as if it had been started with the Dill CLI.
-	other := hostdeploy.New(rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
+	other := hostdeploy.Bare(t, rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
 	runOn := func(svc *hostdeploy.Service, stack string, action hostdeploy.Action, src hostdeploy.Source) *hostdeploy.Record {
 		t.Helper()
 		// As a person does: plan, read the review, confirm, wait.

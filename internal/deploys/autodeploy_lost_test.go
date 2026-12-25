@@ -17,10 +17,8 @@ func lostRig(t *testing.T) (r *rig, push func(string), restart func()) {
 	t.Helper()
 	r = newRig(t)
 	restart = func() {
-		d := r.deps
-		d.Requests = hostdeploy.New(d.Hosts, hostdeploy.NewStore(r.records), nil)
 		var err error
-		if r.Service, err = New(d); err != nil {
+		if r.Service, err = New(r.deps); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -138,7 +138,7 @@ func withDeploys(t *testing.T, recs ...*hostdeploy.Record) (func(*Handler, *stor
 			t.Fatal(err)
 		}
 	}
-	return func(h *Handler, _ *store.FSStore) { enableDeploys(t, h, hostdeploy.New(nil, st, nil), false) }, dir
+	return func(h *Handler, _ *store.FSStore) { enableDeploys(t, h, hosttest.Requests(nil, st), false) }, dir
 }
 
 // breakFolder makes the folder of the records unreadable.

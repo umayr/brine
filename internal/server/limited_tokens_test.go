@@ -13,11 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/webhooks"
-	"google.golang.org/protobuf/encoding/protojson"
 )
 
 // limitedTokenRoutes are all that a limited token reaches, with the right each

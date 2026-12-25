@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -20,7 +21,8 @@ func TestAutomaticPlanSaysWhoChangedTheFiles(t *testing.T) {
 	if err := stacks.SetApproval("web", true, "local"); err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{store: stacks, hostDeploy: &hostdeploy.Service{}}
+	h := &Handler{store: stacks}
+	enableDeploys(t, h, hosttest.Requests(nil, hostdeploy.NewStore(t.TempDir())), false)
 	for want, by := range map[string][]string{"not recorded": nil, "bob": {"sso:bob"}, "the local owner, bob": {"local", "sso:bob"}} {
 		v := h.approvalOf(context.Background(), &hostdeploy.Record{Stack: "web", PlannedBy: hostdeploy.AutomaticPlanner, ChangedBy: by})
 		if v == nil || v.ChangedBy != want || v.Git {
@@ -38,7 +40,8 @@ func TestApprovedDeployNamesBothPeople(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{store: stacks, hostDeploy: &hostdeploy.Service{}}
+	h := &Handler{store: stacks}
+	enableDeploys(t, h, hosttest.Requests(nil, hostdeploy.NewStore(t.TempDir())), false)
 	rec := &hostdeploy.Record{Stack: "web", RequestID: "r1", Actor: "sso:alice", PlannedBy: "sso:bob", ApprovedBy: "sso:alice"}
 	if v := h.recordView(rec, nil, ""); v.PlannedBy != "bob" || v.Actor != "sso:alice" {
 		t.Errorf("%+v", v)

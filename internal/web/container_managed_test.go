@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
@@ -61,7 +62,7 @@ func managedWebHandler(t *testing.T) (*Handler, *managedWebEngine) {
 func managedAgent(t *testing.T, h *Handler) *hosttest.DeployHost {
 	t.Helper()
 	host := &hosttest.DeployHost{Actions: allActions}
-	enableDeploys(t, h, hostdeploy.New(&localDir{host: host}, hostdeploy.NewStore(t.TempDir()), nil), true)
+	enableDeploys(t, h, hosttest.Requests(&localDir{host: host}, hostdeploy.NewStore(t.TempDir())), true)
 	return host
 }
 

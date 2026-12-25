@@ -29,7 +29,6 @@ func (s *Server) enableMoves() {
 		return
 	}
 	s.moves = moves.Open(filepath.Join(s.cfg.DataDir, "moves"), moveWork{deploys.MoveWork{Deploys: s.deploys}, s})
-	s.deploys.Requests.Moving, s.deploys.Requests.Moved = s.moves.Held, s.moves.Arrived
 	s.web.EnableMoves(s.moves)
 }
 

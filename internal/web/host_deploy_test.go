@@ -37,11 +37,11 @@ type deployRig struct {
 	checksAt string
 }
 
-// enableDeploys has h deploy through svc, with what h has now: its stacks, Git,
-// agent and paired hosts, and Brine's own agent when local is set.
-func enableDeploys(t testing.TB, h *Handler, svc *hostdeploy.Service, local bool, with ...func(*deploys.Deps)) {
+// enableDeploys has h send requests, with what h has now: its stacks, Git, agent
+// and paired hosts, and Brine's own agent when local is set.
+func enableDeploys(t testing.TB, h *Handler, requests hostdeploy.Deps, local bool, with ...func(*deploys.Deps)) *hostdeploy.Service {
 	t.Helper()
-	d := deploys.Deps{Stacks: h.store, Requests: svc, Hosts: &deploys.Hosts{}, Git: h.git, Repos: h.repos, Engine: h.engine, Timeout: h.deployTimeout, Webhooks: func() *webhooks.Service { return h.webhooks }}
+	d := deploys.Deps{Stacks: h.store, Requests: requests, Hosts: &deploys.Hosts{}, Git: h.git, Repos: h.repos, Engine: h.engine, Timeout: h.deployTimeout, Webhooks: func() *webhooks.Service { return h.webhooks }}
 	if h.agent != nil {
 		d.Dill = h.agent.Dill()
 	}
@@ -63,6 +63,7 @@ func enableDeploys(t testing.TB, h *Handler, svc *hostdeploy.Service, local bool
 		t.Fatal(err)
 	}
 	h.EnableDeploys(s)
+	return s.Requests
 }
 
 func newDeployRig(t *testing.T) *deployRig {
@@ -82,8 +83,7 @@ func newDeployRig(t *testing.T) *deployRig {
 	rig.handler.git = gitpkg.New()
 	rig.handler.agent = agent.NewLocalAgent(local, nil)
 	rig.handler.EnableHosts(dir, rig.lab.Manager())
-	svc := hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil)
-	enableDeploys(t, rig.handler, svc, false)
+	svc := enableDeploys(t, rig.handler, hosttest.Requests(dir, hostdeploy.NewStore(t.TempDir())), false)
 	return &deployRig{hostsRig: rig, store: st, dir: dir, host: host, local: local, session: rig.session(), svc: svc}
 }
 
@@ -91,7 +91,7 @@ func newDeployRig(t *testing.T) *deployRig {
 // has.
 func (r *deployRig) remake(t *testing.T, with ...func(*deploys.Deps)) {
 	t.Helper()
-	enableDeploys(t, r.handler, r.svc, r.handler.deploys.LocalRuns(), append(with, func(d *deploys.Deps) { d.Checks = r.checksAt })...)
+	r.svc = enableDeploys(t, r.handler, r.svc.Deps, r.handler.deploys.LocalRuns(), append(with, func(d *deploys.Deps) { d.Checks = r.checksAt })...)
 }
 
 // checks has newer images looked for, with the results kept in the file at path.

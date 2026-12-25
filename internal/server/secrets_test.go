@@ -15,6 +15,8 @@ import (
 	"sync"
 	"testing"
 
+	"google.golang.org/grpc"
+
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
@@ -23,7 +25,6 @@ import (
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
-	"google.golang.org/grpc"
 )
 
 const sentinel = "SENTINEL-managed-value-7f3a"

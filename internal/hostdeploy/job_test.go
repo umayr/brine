@@ -274,7 +274,7 @@ func jobRig(t *testing.T, paired bool) (*jobEngine, *hostdeploy.Service, string)
 		}
 		dir = manager
 	}
-	svc := hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil)
+	svc := hostdeploy.Bare(t, dir, hostdeploy.NewStore(t.TempDir()), nil)
 	return fake, svc, hostID
 }
 
@@ -468,7 +468,7 @@ func testJob(t *testing.T, paired bool) {
 // A job name or a retry means nothing on another action, and the job action
 // needs a name: nothing is asked of the host.
 func TestJobFieldsAreRefusedElsewhere(t *testing.T) {
-	svc := hostdeploy.New(oneHost{}, hostdeploy.NewStore(t.TempDir()), nil)
+	svc := hostdeploy.Bare(t, oneHost{}, hostdeploy.NewStore(t.TempDir()), nil)
 	for _, in := range []hostdeploy.PlanInput{
 		{Stack: "web", Action: hostdeploy.ActionJob},
 		{Stack: "web", Action: hostdeploy.ActionUp, Job: "seed"},
