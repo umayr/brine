@@ -40,7 +40,17 @@ test('Alert destinations are added, tested, edited and removed; keys are never s
   expect(await page.content()).not.toContain(token);
 
   await home.getByRole('button', { name: 'Send a test to Home ntfy' }).click();
-  await expect(home).toContainText('--webhooks-allow-private-cidr');
+  await expect(home).toContainText('If it is on a private network, say so under Edit.');
+
+  // Plain http needs the tick, on this destination alone.
+  await home.getByText('Edit', { exact: true }).click();
+  await home.getByLabel('Topic address').fill('http://192.168.77.1/alerts');
+  await home.getByRole('button', { name: 'Save' }).click();
+  await expect(home).toContainText('Enter an https address');
+  await home.getByRole('checkbox', { name: 'It is on this machine or a private network' }).focus();
+  await page.keyboard.press('Space');
+  await Promise.all([page.waitForEvent('load'), home.getByRole('button', { name: 'Save' }).click()]);
+  await expect(home).toContainText('http://192.168.77.1/alerts · private network');
 
   await home.getByText('Edit', { exact: true }).click();
   await home.getByRole('checkbox', { name: 'A deploy succeeded' }).check();

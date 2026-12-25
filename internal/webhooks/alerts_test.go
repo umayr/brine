@@ -374,7 +374,7 @@ func TestAlertsUseTheGuardedClient(t *testing.T) {
 	s := testService(t, 10)
 	d := addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://192.168.1.10/a"})
 	failure, err := s.TestAlert(context.Background(), d.ID)
-	if err != nil || !strings.Contains(failure, "--webhooks-allow-private-cidr") || strings.Contains(failure, "192.168") {
+	if err != nil || !strings.Contains(failure, "private network") || strings.Contains(failure, "192.168") {
 		t.Fatal(failure, err)
 	}
 }

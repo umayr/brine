@@ -28,6 +28,7 @@ type Service struct {
 	lock              *os.File
 	crypt             cipher.AEAD
 	client            *http.Client
+	privateClient     *http.Client // for alert destinations on a private network
 	sink              sink
 	cfg               Config
 	now               func() time.Time
@@ -177,7 +178,7 @@ func Open(cfg Config) (*Service, error) {
 	block, _ := aes.NewCipher(cfg.EncryptionKey)
 	crypt, _ := cipher.NewGCM(block)
 	cfg.EncryptionKey = nil // Do not retain an additional cleartext copy.
-	s := &Service{db: db, lock: lock, crypt: crypt, client: client, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, incomingAdmission: make(chan struct{}, 1), incomingWaiters: make(chan struct{}, 64), pushReads: make(chan struct{}, maxPushReads), retryPause: time.Second, sending: map[string]bool{}, sent: make(chan struct{}, 1)}
+	s := &Service{db: db, lock: lock, crypt: crypt, client: client, privateClient: (&deliveryNetwork{private: true}).client(), cfg: cfg, now: func() time.Time { return time.Now().UTC() }, incomingAdmission: make(chan struct{}, 1), incomingWaiters: make(chan struct{}, 64), pushReads: make(chan struct{}, maxPushReads), retryPause: time.Second, sending: map[string]bool{}, sent: make(chan struct{}, 1)}
 	if cfg.Now != nil {
 		s.now = cfg.Now
 	}
@@ -257,6 +258,7 @@ func (s *Service) Close() error {
 			<-incomingDone
 		}
 		s.client.CloseIdleConnections()
+		s.privateClient.CloseIdleConnections()
 		s.closeErr = s.db.Close()
 		syscall.Flock(int(s.lock.Fd()), syscall.LOCK_UN)
 		s.lock.Close()

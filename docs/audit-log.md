@@ -14,8 +14,8 @@ Filter by actor, action, object, host, stack or revision.
 `remote` and `op`.
 
 - `revision` is the Git commit, or `sha256:` of the uploaded archive.
-- `options` holds only fixed words, such as `emergency`, `force`, `kept` and
-  `delete data`;
+- `options` holds only fixed words, such as `emergency`, `force`, `kept`,
+  `private-network` (an [alert destination](alerts.md)) and `delete data`;
   `volumes` names what a data-deleting teardown was sent to delete (not whether
   it did; see History).
 - `remote` is the direct peer, or behind a

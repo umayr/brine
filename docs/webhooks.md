@@ -125,7 +125,7 @@ so a replay can only start a pass Brine would run anyway.
 Endpoints are limited by stack. **HTTPS only**: no credentials, query, fragment,
 redirects or proxies. Private receivers need
 `--webhooks-allow-private-cidr`; loopback, link-local, metadata and multicast are
-never allowed. DNS is checked and the connection pinned to a permitted address.
+never allowed (an [alert destination](alerts.md) has its own choice). DNS is checked and the connection pinned to a permitted address.
 
 Each POST carries `Brine-Event-ID`, `Brine-Delivery-ID`, `Brine-Timestamp` and
 `Brine-Signature` (as above). **Verify the raw bytes, check a five-minute window,
