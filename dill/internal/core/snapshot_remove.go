@@ -63,10 +63,6 @@ func RemovalRunID(requestID, service, snapshotID string) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-type volumeInspector interface {
-	InspectVolume(context.Context, string) (*orchestrator.VolumeInfo, error)
-}
-
 // storage is what Dill knows of where a mount's data is.
 type storage struct {
 	volume string   // the engine's name of a volume
@@ -282,10 +278,6 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 	not := func(format string, args ...any) RemovalResult {
 		return RemovalResult{State: RemovalNotStarted, Detail: fmt.Sprintf(format, args...)}
 	}
-	volumes, ok := engine.(volumeInspector)
-	if !ok {
-		return not("the engine cannot run the command")
-	}
 	if ctx.Err() != nil {
 		return not("there was no time left to run it")
 	}
@@ -300,7 +292,7 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 		return not("%v", err)
 	}
 	mounts = slices.Clone(mounts)
-	inspect := func(volume string) (*orchestrator.VolumeInfo, error) { return volumes.InspectVolume(ctx, volume) }
+	inspect := func(volume string) (*orchestrator.VolumeInfo, error) { return engine.InspectVolume(ctx, volume) }
 	held, err := protect(mounts, live, stack, inspect)
 	if err != nil {
 		return not("cannot tell which of its mounts are the service's data: %v", err)

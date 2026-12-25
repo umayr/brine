@@ -169,10 +169,6 @@ func (r *snapshotRun) restore(ctx context.Context, name string) error {
 		e.Restore = true
 		return e
 	}
-	markers, ok := r.engine.(orchestrator.SnapshotMarkerEngine)
-	if !ok {
-		return refuse(SnapshotFailed, "nothing here can run it")
-	}
 	runID, err := r.notes.Restoring(name, need.restore.SnapshotID, need.current)
 	if err != nil {
 		return refuse(SnapshotFailed, "cannot record it: %v", err)
@@ -203,7 +199,7 @@ func (r *snapshotRun) restore(ctx context.Context, name string) error {
 		return abandon("%v", err)
 	}
 	if marker == nil {
-		if err := markers.CreateSnapshotMarker(ctx, orchestrator.SnapshotContainerName(r.stack, name), map[string]string{
+		if err := r.engine.CreateSnapshotMarker(ctx, orchestrator.SnapshotContainerName(r.stack, name), map[string]string{
 			orchestrator.JobStackLabel:          r.stack,
 			orchestrator.JobNameLabel:           config.SnapshotWorkload(name),
 			orchestrator.SnapshotOperationLabel: string(SnapshotOperationRestore),

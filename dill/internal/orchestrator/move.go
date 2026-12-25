@@ -59,12 +59,8 @@ func (m MoveMark) labels() map[string]string {
 }
 
 // ReadMoveMark returns the mark of a stack, or nil when there is none.
-func ReadMoveMark(ctx context.Context, engine any, stack string) (*MoveMark, error) {
-	markers, ok := Unwrap(engine).(SnapshotMarkerEngine)
-	if !ok {
-		return nil, nil
-	}
-	v, err := markers.InspectVolume(ctx, MoveMarkName(stack))
+func ReadMoveMark(ctx context.Context, engine SnapshotMarkerEngine, stack string) (*MoveMark, error) {
+	v, err := engine.InspectVolume(ctx, MoveMarkName(stack))
 	if err != nil {
 		return nil, fmt.Errorf("look for the mark of a move: %w", err)
 	}
@@ -75,7 +71,7 @@ func ReadMoveMark(ctx context.Context, engine any, stack string) (*MoveMark, err
 }
 
 // CheckNotMoving is called before anything of a stack is started.
-func CheckNotMoving(ctx context.Context, engine any, stack string) error {
+func CheckNotMoving(ctx context.Context, engine SnapshotMarkerEngine, stack string) error {
 	mark, err := ReadMoveMark(ctx, engine, stack)
 	if err == nil && mark != nil {
 		err = &MovingError{*mark}
@@ -85,22 +81,18 @@ func CheckNotMoving(ctx context.Context, engine any, stack string) error {
 
 // LeaveMoveMark leaves the mark. The same one may be there already; that of
 // another move is a [MovingError]. The caller holds the stack's lock.
-func LeaveMoveMark(ctx context.Context, engine any, mark MoveMark) error {
-	markers, ok := Unwrap(engine).(SnapshotMarkerEngine)
-	if !ok {
-		return errors.New("this engine cannot hold the mark of a move")
-	}
+func LeaveMoveMark(ctx context.Context, engine SnapshotMarkerEngine, mark MoveMark) error {
 	name := MoveMarkName(mark.Stack)
-	live, err := markers.InspectVolume(ctx, name)
+	live, err := engine.InspectVolume(ctx, name)
 	if err != nil {
 		return err
 	}
 	if live == nil {
-		if err := markers.CreateSnapshotMarker(ctx, name, mark.labels()); err != nil {
+		if err := engine.CreateSnapshotMarker(ctx, name, mark.labels()); err != nil {
 			return err
 		}
 		// Docker answers a create of a name that is taken with what has it.
-		if live, err = markers.InspectVolume(ctx, name); err != nil {
+		if live, err = engine.InspectVolume(ctx, name); err != nil {
 			return err
 		}
 	}
@@ -117,7 +109,7 @@ func LeaveMoveMark(ctx context.Context, engine any, mark MoveMark) error {
 
 // RemoveMoveMark removes the mark of this move, and no other. An absent one is
 // no error.
-func RemoveMoveMark(ctx context.Context, engine any, stack, id string) error {
+func RemoveMoveMark(ctx context.Context, engine SnapshotMarkerEngine, stack, id string) error {
 	mark, err := ReadMoveMark(ctx, engine, stack)
 	if err != nil || mark == nil {
 		return err
@@ -125,7 +117,7 @@ func RemoveMoveMark(ctx context.Context, engine any, stack, id string) error {
 	if mark.ID != id {
 		return &MovingError{*mark}
 	}
-	return Unwrap(engine).(SnapshotMarkerEngine).RemoveSnapshotMarker(ctx, MoveMarkName(stack))
+	return engine.RemoveSnapshotMarker(ctx, MoveMarkName(stack))
 }
 
 // HelperMount is what a helper container has of the host: a named volume, a

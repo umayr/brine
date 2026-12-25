@@ -392,14 +392,12 @@ func (c *moveCall) idle(ctx context.Context, m MoveMark) error {
 	if len(own) > 0 {
 		return moveError(ReasonMoveState, "the stack still has containers here: %s", strings.Join(own, ", "))
 	}
-	if markers, ok := c.engine.(orchestrator.SnapshotMarkerEngine); ok {
-		left, err := markers.ListSnapshotMarkers(ctx, m.Stack)
-		if err != nil {
-			return err
-		}
-		if len(left) > 0 {
-			return &Error{Reason: ReasonDataUnknown, Detail: "a restore left the data of the stack unknown"}
-		}
+	left, err := c.all.ListSnapshotMarkers(ctx, m.Stack)
+	if err != nil {
+		return err
+	}
+	if len(left) > 0 {
+		return &Error{Reason: ReasonDataUnknown, Detail: "a restore left the data of the stack unknown"}
 	}
 	if m.Role == MoveTarget {
 		// Made by a move that ended here, they are the stack's data by now. With

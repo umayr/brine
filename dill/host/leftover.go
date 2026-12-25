@@ -231,17 +231,13 @@ func (a *applyRun) clearRestore(ctx context.Context, engine orchestrator.Engine,
 	return nil
 }
 
-func (a *applyRun) removeMark(ctx context.Context, engine any, l *leftover) error {
+func (a *applyRun) removeMark(ctx context.Context, engine orchestrator.Engine, l *leftover) error {
 	if !l.marker {
 		return nil
 	}
-	markers, ok := orchestrator.Unwrap(engine).(orchestrator.SnapshotMarkerEngine)
-	if !ok {
-		return l.refusal(a.stack)
-	}
 	ctx, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
-	return markers.RemoveSnapshotMarker(ctx, orchestrator.SnapshotContainerName(a.stack, l.service))
+	return engine.RemoveSnapshotMarker(ctx, orchestrator.SnapshotContainerName(a.stack, l.service))
 }
 
 // stopLeftover stops the snapshot container of an acknowledged request, and

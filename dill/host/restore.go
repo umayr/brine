@@ -333,7 +333,7 @@ func (r *snapshotRecords) Failed(service string, state core.SnapshotState, detai
 }
 
 // accept takes a service's data as it is: its mark and note go.
-func (a *applyRun) accept(ctx context.Context, engine any, l *leftover) error {
+func (a *applyRun) accept(ctx context.Context, engine core.DeployEngine, l *leftover) error {
 	if err := a.removeMark(ctx, engine, l); err != nil {
 		return err
 	}

@@ -313,13 +313,9 @@ func (r *snapshotRun) clearEarlier(ctx context.Context, name string, restoring b
 }
 
 func (r *snapshotRun) removeMarker(ctx context.Context, name string) error {
-	markers, ok := r.engine.(orchestrator.SnapshotMarkerEngine)
-	if !ok {
-		return nil
-	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), snapshotStopTimeout)
 	defer cancel()
-	return markers.RemoveSnapshotMarker(ctx, orchestrator.SnapshotContainerName(r.stack, name))
+	return r.engine.RemoveSnapshotMarker(ctx, orchestrator.SnapshotContainerName(r.stack, name))
 }
 
 // record notes how a save ended and returns its failure, or that it could not

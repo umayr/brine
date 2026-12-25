@@ -14,7 +14,6 @@ import (
 // markedEngine has the mark a move of the stack leaves.
 type markedEngine struct {
 	*failingLifecycleEngine
-	orchestrator.SnapshotMarkerEngine // nil: no marker is made or removed
 }
 
 func (e markedEngine) InspectVolume(_ context.Context, name string) (*orchestrator.VolumeInfo, error) {
@@ -22,10 +21,6 @@ func (e markedEngine) InspectVolume(_ context.Context, name string) (*orchestrat
 		return nil, nil
 	}
 	return &orchestrator.VolumeInfo{Name: name, Labels: map[string]string{orchestrator.MoveMarkLabel: "app", orchestrator.MoveRoleLabel: "source", orchestrator.MoveHostLabel: "nas"}}, nil
-}
-
-func (markedEngine) ListSnapshotMarkers(context.Context, string) ([]orchestrator.VolumeInfo, error) {
-	return nil, nil
 }
 
 // A stack that moves is not started from the terminal, nor its data deleted.
@@ -39,7 +34,7 @@ func TestMovingStackIsLeftAlone(t *testing.T) {
 			if args[0] == "teardown" {
 				cfg.Volumes = map[string]config.VolumeDeclaration{"vol": {Ownership: config.VolumeManaged, Name: "vol"}}
 			}
-			withTestRuntime(t, markedEngine{f, nil}, cfg, func() {
+			withTestRuntime(t, markedEngine{f}, cfg, func() {
 				_, _, err := captureCommand(t, "", func() error { return run(args) })
 				if args[0] == "down" {
 					if err != nil {
