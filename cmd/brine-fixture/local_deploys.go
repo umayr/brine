@@ -12,13 +12,11 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/host"
-	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -279,7 +277,7 @@ func fixtureCheckout(st *store.FSStore, name, repo, origin string) error {
 	return os.WriteFile(filepath.Join(repo, "data.db"), []byte("a container's\n"), 0o600)
 }
 
-func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, ag agent.Agent, gr *git.Runner, dir string, gitStacks, rollback bool, eng *fixtureEngine, secrets *secretfiles.Manager, logins *registrylogin.Store) (func(), *hostdeploy.Store, error) {
+func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, deps deploys.Deps, dir string, gitStacks, rollback bool, eng *fixtureEngine, secrets *secretfiles.Manager, logins *registrylogin.Store) (func(), *deploys.Service, error) {
 	if rollback {
 		for _, name := range []string{rollbackRefusedStack, earlierStack, photosStack, musicStack} {
 			recipe := fixturePkl(name)
@@ -350,7 +348,7 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, ag agent.Agent
 		}
 		return []string{"web"}, since
 	}
-	deps := deploys.Deps{Stacks: st, Requests: svc, Hosts: hosts, Dill: ag.Dill(), Git: gr, Waits: waits}
+	deps.Requests, deps.Hosts, deps.Waits = svc, hosts, waits
 	if seeded {
 		deps.Checks = filepath.Join(dir, "update-checks.json")
 	}
@@ -361,7 +359,7 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, ag agent.Agent
 	}
 	h.EnableDeploys(service)
 	service.NoteAutoDeploy(localAutoDeployStack, deploys.AutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
-	return local.Close, records, nil
+	return local.Close, service, nil
 }
 
 // agentEngine gives the agent the engine reads it asks for beyond what the

@@ -34,9 +34,6 @@ func hexRun(c string, n int) string { return strings.Repeat(c, n) }
 // store (the agent is off) there is nothing to seed. In unreadable mode a damaged
 // record makes the whole source unavailable.
 func (a *activityFixture) seedDeploys(st *hostdeploy.Store, dir string) error {
-	if st == nil {
-		return nil
-	}
 	now := time.Now().UTC()
 	n := 0
 	save := func(stack string, action hostdeploy.Action, outcome hostdeploy.Outcome, actor string, reason hostdeploy.Reason, ago time.Duration) error {

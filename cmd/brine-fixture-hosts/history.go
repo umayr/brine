@@ -22,7 +22,7 @@ func enableDeploys(handler *web.Handler, stacks store.StackStore, hosts *deploys
 	if moving != nil {
 		requests.Moving, requests.Moved = moving.Held, moving.Arrived
 	}
-	service, err := deploys.New(deploys.Deps{Stacks: stacks, Requests: requests, Hosts: hosts})
+	service, err := deploys.New(deploys.Deps{Stacks: stacks, Requests: requests, Hosts: hosts, Timeout: 30 * time.Second})
 	if err == nil {
 		handler.EnableDeploys(service)
 	}
