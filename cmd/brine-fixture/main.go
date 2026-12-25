@@ -58,6 +58,7 @@ func main() {
 	activityMode := flag.String("activity-mode", "full", "with --synthetic-activity: full or unreadable (deploy records unreadable)")
 	syntheticNetworks := flag.Bool("synthetic-networks", false, "with --synthetic-local-deploys, shared networks can be made and removed, and a plan misses one until it is made")
 	syntheticRollback := flag.Bool("synthetic-rollback", false, "this machine's stacks deploy through a synthetic agent that can roll back and recover; requires --auth; an apply answers a fixed result and runs nothing")
+	syntheticVersions := flag.Bool("synthetic-versions", false, "with --synthetic-rollback, a stack \"wiki\" whose files can be saved, deployed and restored and their history cleared, in the fixture's own temporary data")
 	syntheticRecipes := flag.Bool("synthetic-recipes", false, "a stack can be created from a ready-made recipe, a catalog app or a Compose file, in the fixture's own temporary data only")
 	syntheticAgents := flag.Bool("synthetic-agents", false, "drafts of agents wait for a review, with fixed checks and plans; requires --auth; accepting one writes the fixture's own temporary stacks")
 	syntheticFactors := flag.Bool("synthetic-factors", false, "the login can be given second factors, kept in the fixture's own temporary data; requires --auth")
@@ -106,6 +107,11 @@ func main() {
 			_, err = st.Create(name, pkl)
 		}
 		if err != nil {
+			log.Fatal(err)
+		}
+	}
+	if *syntheticVersions {
+		if _, err := st.Create(versionsStack, fmt.Sprintf("amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nconfig {\n  name = %q\n  engine = \"docker\"\n}\n", versionsStack)); err != nil {
 			log.Fatal(err)
 		}
 	}
@@ -224,6 +230,8 @@ func main() {
 				strings.HasPrefix(r.URL.Path, "/stacks/newer-") || strings.HasPrefix(r.URL.Path, "/web/stacks/newer-") && r.Method == http.MethodPut)
 			// A check reaches the synthetic agent; the settings and the rule are the fixture's own.
 			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/library/updates" || r.URL.Path == "/web/stacks/library/version" || strings.HasPrefix(r.URL.Path, "/web/stacks/library/update-rule") || strings.HasPrefix(r.URL.Path, "/settings/updates/") || r.URL.Path == "/settings/reliability" || r.URL.Path == "/web/stacks/"+photosStack+"/reliability")
+			// The files and their versions are the fixture's own.
+			versionsOnly := *syntheticVersions && slices.Contains([]string{"PUT /web/stacks/" + versionsStack, "POST /web/stacks/" + versionsStack + "/host/apply", "POST /stacks/" + versionsStack + "/restore", "POST /web/stacks/" + versionsStack + "/versions/clear"}, r.Method+" "+r.URL.Path)
 			// Drafts and tokens are the fixture's own.
 			agentsOnly := *syntheticAgents && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/drafts/") || strings.HasPrefix(r.URL.Path, "/settings/agents") || strings.HasPrefix(r.URL.Path, "/settings/tokens"))
 			// A save from content that was never there is refused, and writes nothing.
@@ -237,7 +245,7 @@ func main() {
 			// Networks are only kept in the fixture's memory.
 			networksOnly := *syntheticNetworks && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/networks")
 			factorsOnly := *syntheticFactors && (r.URL.Path == "/login/factor" || r.URL.Path == "/settings/second-factor")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly && !versionsOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}

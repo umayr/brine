@@ -24,6 +24,7 @@ All `{name}` routes start with `/api/stacks/{name}`.
 | `GET .../containers/{container}/logs` | A container of the stack, by name or ID: its logs as [events](containers.md), `?tail=100&follow=true` |
 | `GET .../requests`, `/{id}` | [Requests to the host](#plan-then-apply) |
 | `GET .../files`, `GET/PUT/DELETE .../files/{file}` (a `PUT` of `{"content":"…"}` also makes a new file), `POST .../entrypoint` | Stack files. A `PUT` of a file or stack accepts `If-Match` with the SHA-256 of the old content and answers `412` if it changed |
+| `GET .../versions?skip=&limit=`, `GET .../versions/{number}` | The kept [versions](source-history.md) of the files, newest first, and one with its files. `"more"` says there are older ones; `limit` is 50, at most 200. `503` with `history_off` when none are kept, `500` with `history_unreadable`, `409` for a Git stack |
 | `GET/PATCH .../git`, `POST .../git/pull` | [Git](git.md). `submodule_commits` lists each submodule's `path`, `commit` and `error` |
 | `GET/POST /api/repositories` | [Repositories](git.md#a-repository-with-many-stacks). Connect with `{"url":"…","branch":"…","folder":"…","poll_interval":"5m","submodules":false}`; only `url` is required. Owner |
 | `GET/DELETE /api/repositories/{id}` | Its folders, each `added`, `not added`, `gone` or `unknown`; or remove it |
@@ -58,7 +59,8 @@ and `/down` included, and so are `GET .../plan` and `GET .../validate`:
 `agent_source_not_planned` until a person's apply of it on the stack's page has
 succeeded, and `agent_source_unknown` when that cannot be read. After a repository's
 [address changed](git.md#another-address-branch-or-folder), a stack that has other files
-there is refused the same way, with `repository_moved`. Only `/recover` and
+there is refused the same way, with `repository_moved`, and one whose files were
+[restored](source-history.md#restore) with `source_restored`. Only `/recover` and
 deleting the stack by its typed name still work.
 On a paired host `up`, `down` and `teardown` are refused for a stack Brine did not
 deploy. While a stack is [being moved](moving-a-stack.md#with-brine), everything

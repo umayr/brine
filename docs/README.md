@@ -9,6 +9,7 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 - [Going back](going-back.md): rollback, recover, earlier versions, restores.
 - [The stack editor](editor.md): suggestions, help and checks as you type.
 - [Stack files and variables](stack-files.md): variables, bound files, storage markers.
+- [Versions of a stack's files](source-history.md): what changed, restore, clear.
 - [Look into a stack's data](stack-data.md): volumes and folders, view, download.
 - [Git stacks](git.md): credentials, pull, push, auto-deploy.
 - [Snapshots and restore](snapshots.md): save data before an update.

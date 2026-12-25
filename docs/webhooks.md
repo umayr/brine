@@ -54,7 +54,8 @@ Nothing is retried after a refusal. Refusals appear in Activity and the log. Sou
 that [an agent wrote](agents.md) is refused (`agent_source_not_planned`) until a
 person's apply of it on the stack's page has succeeded, for every action, a plan and a
 stop too. So is a stack that got other files with [another address of its
-repository](git.md#another-address-branch-or-folder) (`repository_moved`). **A scheduled stop that is refused leaves the app running**; the
+repository](git.md#another-address-branch-or-folder) (`repository_moved`), or whose files were [restored](source-history.md#restore)
+(`source_restored`). **A scheduled stop that is refused leaves the app running**; the
 [alert](alerts.md) says so. The page's own **Stop** still works.
 
 ## Schedules

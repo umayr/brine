@@ -5,6 +5,7 @@
 | A failing deploy to undo itself | [Rollback](#rollback) | yes | no | no |
 | To finish an update that was cut off | [Recover](#recover) | yes | no | no |
 | To run an earlier successful deploy again | [Go back to this version](#go-back-to-this-version) | yes | no (optional restore) | no |
+| The stack's files as they were | [Restore](source-history.md#restore) | no | no | yes |
 | A service's saved data back | [Restore data](snapshots.md#restore) | yes | **yes, later writes are lost** | no |
 
 None of these restores a database or volume except **Restore data**, which only

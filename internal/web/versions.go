@@ -38,19 +38,13 @@ type versionRow struct {
 	history.Version
 	may
 	Stack            string
+	Who              string // as the requests beside it name them
 	Newest, Deployed bool
 	First            bool // no version before it is kept
 }
 
 // What says what made the version.
 func (v versionRow) What() string { return versionWords(v.Version) }
-
-func (v versionRow) Who() string {
-	if v.By == "" {
-		return ""
-	}
-	return personName(v.By)
-}
 
 func (v versionRow) Files() string {
 	files := count(v.Changed, "file")
@@ -103,7 +97,14 @@ func (h *versionPages) versionsOf(r *http.Request, stack *store.Stack, running *
 	}
 	out.Clearable = len(versions) > 1
 	for i, v := range versions {
-		out.Rows = append(out.Rows, versionRow{Version: v, may: mayOf(r), Stack: stack.Name, Newest: i == 0, First: i == len(versions)-1})
+		who := v.By
+		if who == auth.LocalOwner {
+			who = h.Auth.OwnerName()
+		}
+		if who != "" {
+			who = personName(who)
+		}
+		out.Rows = append(out.Rows, versionRow{Version: v, may: mayOf(r), Stack: stack.Name, Who: who, Newest: i == 0, First: i == len(versions)-1})
 	}
 	now, _, err := h.Versions.Now(stack)
 	switch {

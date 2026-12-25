@@ -71,5 +71,6 @@ stay, and the stack is not deleted if the removal fails.
   Through the [API](api.md#delete) you say whether its containers are removed or
   kept.
 
-Secret files otherwise stay (see [secrets](secrets.md#removing-files)). Deploy
+The [versions of its files](source-history.md) are deleted with the stack. Secret
+files otherwise stay (see [secrets](secrets.md#removing-files)). Deploy
 records stay in History, but a new stack of the same name starts without them.

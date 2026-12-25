@@ -114,7 +114,8 @@ propose changes with a token or over MCP; only a person deploys them.
 
 - Docker or Podman. Deploying needs a local `unix://` engine socket; with any
   other address Brine only reads, and logs why.
-- Pkl and `git`, both in the container image. The image also holds the `dill`
+- Pkl and `git` (2.36 or later for the [versions of a stack's
+  files](docs/source-history.md)), both in the container image. The image also holds the `dill`
   program.
 - To build from source: Go 1.26+, Node.js 22+ and npm.
 
@@ -328,8 +329,9 @@ wrote. See [upgrading and going back](docs/upgrading.md).
 | `--dev` | off | Serve templates and static files from the repository |
 | `--version`, `--print-schema` | | Print the version, or the schema new stacks amend |
 
-**Source history is out for now** (it was in v0.39 and before). Before you
-upgrade, take `--source-history-dir`, `--source-history-key`,
+**The source history of v0.39 and before is gone.** The
+[versions](docs/source-history.md) that replace it need no flags and start empty.
+Before you upgrade, take `--source-history-dir`, `--source-history-key`,
 `--source-history-max-objects`, `--source-history-max-bytes` and
 `--init-source-history` out of your command, or Brine does not start. Your archive
 folder and key are left as they are. If an interrupted restore left a

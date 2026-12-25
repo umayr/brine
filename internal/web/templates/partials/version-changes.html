@@ -1,6 +1,6 @@
 <div class="ui-actions" role="group" aria-label="Compare version {{.Number}}">
-  <button type="button" id="version-{{.Number}}-before" class="ui-button ui-button-ghost ui-button-xs" aria-pressed="{{not .Now}}" hx-get="/web/stacks/{{.Stack}}/versions/{{.Number}}" hx-target="#version-{{.Number}}-changes" hx-swap="innerHTML">With the one before</button>
-  <button type="button" id="version-{{.Number}}-now" class="ui-button ui-button-ghost ui-button-xs" aria-pressed="{{.Now}}" hx-get="/web/stacks/{{.Stack}}/versions/{{.Number}}?against=now" hx-target="#version-{{.Number}}-changes" hx-swap="innerHTML">With the files now</button>
+  <button type="button" id="version-{{.Number}}-before" class="ui-chip" aria-pressed="{{not .Now}}" hx-get="/web/stacks/{{.Stack}}/versions/{{.Number}}" hx-target="#version-{{.Number}}-changes" hx-swap="innerHTML settle:0ms" hx-sync="#version-{{.Number}}-changes:replace">With the one before</button>
+  <button type="button" id="version-{{.Number}}-now" class="ui-chip" aria-pressed="{{.Now}}" hx-get="/web/stacks/{{.Stack}}/versions/{{.Number}}?against=now" hx-target="#version-{{.Number}}-changes" hx-swap="innerHTML settle:0ms" hx-sync="#version-{{.Number}}-changes:replace">With the files now</button>
 </div>
 {{if .Problem}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span class="stack-break">{{.Problem}}</span>{{template "ui/alert-close"}}{{else}}
 <p class="stack-help" role="status">{{.Title}}</p>
