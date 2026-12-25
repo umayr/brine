@@ -34,10 +34,17 @@ func (f *fakeReceiver) last(t *testing.T) received {
 	return f.got[len(f.got)-1]
 }
 
-// alertService sends everything to a local TLS server, whatever the address,
-// and keeps its own clock.
+// alertService sends everything to a local TLS server and keeps its own clock.
 func alertService(t *testing.T) (*Service, *fakeReceiver, *time.Time) {
 	t.Helper()
+	s := testService(t, 10)
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	return s, receive(t, s), &now
+}
+
+// receive takes all that s sends, whatever the address.
+func receive(t *testing.T, s *Service) *fakeReceiver {
 	f := &fakeReceiver{status: 204}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -45,16 +52,13 @@ func alertService(t *testing.T) (*Service, *fakeReceiver, *time.Time) {
 		w.WriteHeader(f.status)
 	}))
 	t.Cleanup(server.Close)
-	s := testService(t, 10)
 	transport := server.Client().Transport.(*http.Transport).Clone()
 	transport.TLSClientConfig.InsecureSkipVerify = true // the fake server stands in for every host
 	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
 	}
 	s.client = &http.Client{Transport: transport}
-	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
-	return s, f, &now
+	return f
 }
 
 func allKinds() (out []string) {

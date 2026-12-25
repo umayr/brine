@@ -14,12 +14,25 @@ import (
 
 func testService(t testing.TB, max int) *Service {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "private")
-	s, e := Open(Config{Directory: dir, EncryptionKey: bytes.Repeat([]byte{1}, 32), MaxPending: max})
+	return openService(t, Config{Directory: filepath.Join(t.TempDir(), "private"), MaxPending: max})
+}
+
+// openService opens cfg with the tests' key. At the end every request must have
+// one status, in its column and in its record.
+func openService(t testing.TB, cfg Config) *Service {
+	t.Helper()
+	cfg.EncryptionKey = bytes.Repeat([]byte{1}, 32)
+	s, e := Open(cfg)
 	if e != nil {
 		t.Fatal(e)
 	}
-	t.Cleanup(func() { s.Close() })
+	t.Cleanup(func() {
+		var differ int
+		if e := s.db.QueryRow("SELECT COUNT(*) FROM incoming_requests WHERE json_valid(CAST(record AS TEXT)) AND json_extract(CAST(record AS TEXT),'$.status')<>status").Scan(&differ); e == nil && differ != 0 {
+			t.Errorf("%d requests have another status in their record", differ)
+		}
+		s.Close()
+	})
 	return s
 }
 func testEndpoint(t *testing.T, s *Service) (Endpoint, string) {

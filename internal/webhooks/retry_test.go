@@ -108,3 +108,27 @@ func TestDeliveryWorkerOutlivesStorageErrors(t *testing.T) {
 		return e == nil && len(all) == 1 && all[0].Status == "delivered"
 	})
 }
+
+// Whether the receiver took it is not known: the attempt stays unconfirmed, and
+// counts, and the next one is not at once.
+func TestResultOfADeliveryThatCannotBeSaved(t *testing.T) {
+	ctx, s := context.Background(), testService(t, 10)
+	ep, _ := testEndpoint(t, s)
+	s.sink = sinkFunc(func(context.Context, sinkRequest) sinkResult { refuseWrites(t, s, true); return sinkResult{status: 204} })
+	publish(t, s, testEvent("evt_unsaved"))
+	if sent, e := s.sendOne(ctx); !sent || e == nil {
+		t.Fatal(sent, e)
+	}
+	refuseWrites(t, s, false)
+	if e := s.recoverClaims(ctx); e != nil {
+		t.Fatal(e)
+	}
+	ds, e := s.Deliveries(ctx, ep.ID)
+	if e != nil || len(ds) != 1 || ds[0].Status != "pending" || ds[0].Attempts != 1 || ds[0].ErrorCategory != "delivery_unconfirmed" {
+		t.Fatalf("%+v %v", ds, e)
+	}
+	tried, e := s.Attempts(ctx, ds[0].ID)
+	if e != nil || len(tried) != 1 || tried[0].HTTPStatus != 0 || tried[0].ErrorCategory != "delivery_unconfirmed" {
+		t.Fatalf("%+v %v", tried, e)
+	}
+}
