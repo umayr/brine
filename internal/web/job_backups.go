@@ -100,6 +100,7 @@ var backupReasons = map[string]string{
 	"registry_logins_unreadable":  "The saved registry logins could not be read.",
 	"backup_source_not_approved":  "Skipped: the stack's files or variables are not those last approved and deployed.",
 	"agent_source_not_planned":    "Skipped: an agent wrote the stack's source, and nobody has applied a plan of it yet. Press Plan on the stack's page.",
+	"source_restored":             "Skipped: an earlier version of the stack's files was restored, and nobody has applied a plan of it yet. Press Plan on the stack's page.",
 	"repository_moved":            "Skipped: the stack's repository has another address, branch or folder, and nobody has applied a plan of the stack since. Press Plan on the stack's page.",
 	"agent_source_unknown":        "Skipped: whether an agent wrote the stack's source could not be read.",
 	"deploy_state_unreadable":     "What was last deployed could not be read.",

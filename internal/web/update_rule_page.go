@@ -440,6 +440,7 @@ var ruleReasons = map[string]string{
 	"undeployed_changes":        "The stack holds changes that are not deployed, or its containers were changed outside Brine. Plan it to see them.",
 	"last_deploy_failed":        "The last deploy did not succeed. Deploy the stack once.",
 	"agent_source_not_planned":  "An agent wrote the stack's source, and nobody has applied a plan of it yet. Press Plan.",
+	"source_restored":           "An earlier version of the stack's files was restored, and nobody has applied a plan of it yet. Press Plan.",
 	"repository_moved":          "The stack's repository has another address, branch or folder, and nobody has applied a plan of the stack since. Press Plan.",
 	"agent_source_unknown":      "Whether an agent wrote the stack's source cannot be read.",
 	"went_back":                 "The stack was taken back to an earlier deploy. Deploy it once for updates to go on.",

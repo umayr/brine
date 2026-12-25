@@ -17,7 +17,8 @@ import (
 // the hold.
 //
 // A stack whose repository was given another address, branch or folder is held in
-// the same way: ErrMovedSource is an ErrAgentSource.
+// the same way, and so is one whose files were restored: ErrMovedSource and
+// ErrRestoredSource are ErrAgentSource.
 
 type movedSource struct{}
 
@@ -27,8 +28,20 @@ func (movedSource) Error() string {
 
 func (movedSource) Is(target error) bool { return target == ErrAgentSource }
 
-// ErrMovedSource is ErrAgentSource for a stack that no agent wrote.
-var ErrMovedSource error = movedSource{}
+type restoredSource struct{}
+
+func (restoredSource) Error() string {
+	return "an earlier version of this stack's files was restored, and nobody has applied a plan of it yet; open the stack and press Plan"
+}
+
+func (restoredSource) Is(target error) bool { return target == ErrAgentSource }
+
+// ErrMovedSource and ErrRestoredSource are ErrAgentSource for a stack that is not
+// held for an agent's draft.
+var (
+	ErrMovedSource    error = movedSource{}
+	ErrRestoredSource error = restoredSource{}
+)
 
 var (
 	// ErrAgentSource refuses automation, runs and tokens. Nothing was sent.
@@ -41,6 +54,7 @@ var (
 type AgentSources interface {
 	AgentUnseen(stack string) (bool, error)
 	SourceMoved(stack string) (bool, error)
+	SourceRestored(stack string) (bool, error)
 	AgentSourceSeen(stack string, through time.Time) error
 }
 
@@ -56,6 +70,9 @@ func (s *Service) AgentSourceHeld(stack string) error {
 		if moved, _ := s.Agents.SourceMoved(stack); moved {
 			return ErrMovedSource
 		}
+		if restored, _ := s.Agents.SourceRestored(stack); restored {
+			return ErrRestoredSource
+		}
 		return ErrAgentSource
 	}
 	return nil
@@ -67,6 +84,8 @@ func HeldReason(err error) (code, words string) {
 	switch {
 	case errors.Is(err, ErrMovedSource):
 		return "repository_moved", ErrMovedSource.Error()
+	case errors.Is(err, ErrRestoredSource):
+		return "source_restored", ErrRestoredSource.Error()
 	case errors.Is(err, ErrAgentSource):
 		return "agent_source_not_planned", ErrAgentSource.Error()
 	case errors.Is(err, ErrAgentSourceUnknown):
