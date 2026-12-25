@@ -104,6 +104,16 @@ func (h *Host) HoldImages(ctx context.Context) (kept map[string]ImageUse, releas
 	return kept, release, nil
 }
 
+// HoldApplies keeps every Apply on this host from starting until release is
+// called, so that what one could use can be looked at and removed. Like
+// [Host.HoldImages] it does not wait: [ReasonStackBusy] means that one runs.
+func (h *Host) HoldApplies() (release func(), err error) {
+	if release, err = h.state.HoldImages(); err != nil {
+		return nil, journalError(err)
+	}
+	return release, nil
+}
+
 // keepNamed keeps what every stack's note names, and errors for a stack that
 // has containers and no note: its recipe may name images nobody has listed.
 func (h *Host) keepNamed(ctx context.Context, engine orchestrator.Engine, keep func(string, ImageUse)) error {

@@ -31,9 +31,9 @@ type diskUsageData struct {
 	Removal, Last *hostdeploy.Removal
 }
 
-// diskHost is the host a disk request names, this machine when it names none.
-// It reports false once it has answered.
-func (h *Handler) diskHost(w http.ResponseWriter, r *http.Request, id string) (string, bool) {
+// namedHost is the host a request names, this machine when it names none. It
+// reports false once it has answered.
+func (h *Handler) namedHost(w http.ResponseWriter, r *http.Request, id string) (string, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	if id == "" || id == hostdeploy.LocalHost {
 		return hostdeploy.LocalHost, true
@@ -49,7 +49,7 @@ func (h *Handler) diskHost(w http.ResponseWriter, r *http.Request, id string) (s
 }
 
 func (h *Handler) diskPage(w http.ResponseWriter, r *http.Request) {
-	id, ok := h.diskHost(w, r, r.URL.Query().Get("host"))
+	id, ok := h.namedHost(w, r, r.URL.Query().Get("host"))
 	if !ok {
 		return
 	}
@@ -104,7 +104,7 @@ func (h *Handler) diskRead(r *http.Request, data *diskUsageData) {
 }
 
 func (h *Handler) diskUsage(w http.ResponseWriter, r *http.Request) {
-	id, ok := h.diskHost(w, r, r.URL.Query().Get("host"))
+	id, ok := h.namedHost(w, r, r.URL.Query().Get("host"))
 	if !ok {
 		return
 	}
@@ -123,7 +123,7 @@ func (h *Handler) diskRemove(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid form", http.StatusBadRequest)
 		return
 	}
-	id, ok := h.diskHost(w, r, r.PostForm.Get("host"))
+	id, ok := h.namedHost(w, r, r.PostForm.Get("host"))
 	if !ok {
 		return
 	}

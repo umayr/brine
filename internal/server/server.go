@@ -233,6 +233,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	var checker *updates.Checker
 	if s.store != nil && s.cfg.DataDir != "" {
 		checker = s.web.EnableImageUpdates(filepath.Join(s.cfg.DataDir, "update-checks.json"))
+		s.web.EnableNetworkRange(filepath.Join(s.cfg.DataDir, "network-range.json"))
 	}
 	if err := s.prepareWebhooks(workerCtx); err != nil {
 		return err

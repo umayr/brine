@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -471,7 +473,36 @@ func (e *Engine) ReadResourceInventory(context.Context) engine.ResourceInventory
 	if e.Down {
 		return engine.ResourceInventory{}
 	}
-	return e.resources
+	out := e.resources
+	out.Networks = slices.Clone(out.Networks)
+	return out
+}
+
+// Routes are the host routes the engine reports, besides its networks.
+func (e *Engine) HostRoutes(context.Context, string) ([]engine.Route, error) {
+	return []engine.Route{{Prefix: netip.MustParsePrefix("192.168.1.0/24"), Interface: "eth0"}}, nil
+}
+
+func (e *Engine) CreateNetwork(_ context.Context, spec engine.NetworkSpec) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	made := engine.NetworkResource{ID: ContainerID(spec.Name), Name: spec.Name, Driver: "bridge", Scope: "local", Containers: []string{}, MadeByBrine: true}
+	if spec.Subnet != "" {
+		made.Subnets = []string{spec.Subnet}
+	}
+	e.resources.Networks = append(slices.Clone(e.resources.Networks), made)
+	return nil
+}
+
+func (e *Engine) RemoveNetwork(_ context.Context, id string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	before := len(e.resources.Networks)
+	e.resources.Networks = slices.DeleteFunc(slices.Clone(e.resources.Networks), func(n engine.NetworkResource) bool { return n.ID == id })
+	if len(e.resources.Networks) == before {
+		return cerrdefs.ErrNotFound
+	}
+	return nil
 }
 
 // ConsoleOpens is the ID of every container the engine opened a console in. The

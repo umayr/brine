@@ -242,10 +242,11 @@ type Service struct {
 	OnWaiting func(*Record)
 	// Variables are read again at Apply, never stored.
 
-	mu      sync.Mutex
-	reviews map[string]review // of disk usage, by ID
-	locks   map[string]chan struct{}
-	runs    map[string]*Run
+	mu       sync.Mutex
+	reviews  map[string]review // of disk usage, by ID
+	external externalNames
+	locks    map[string]chan struct{}
+	runs     map[string]*Run
 }
 
 // New returns a Service.

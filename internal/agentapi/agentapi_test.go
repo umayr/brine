@@ -60,6 +60,8 @@ func TestReadOnlyAgentRefusesEveryChange(t *testing.T) {
 		HostService_CheckRegistryLogin_FullMethodName:   true,
 		HostService_CheckImageVersions_FullMethodName:   true,
 		HostService_Console_FullMethodName:              true,
+		HostService_CreateNetwork_FullMethodName:        true,
+		HostService_RemoveNetwork_FullMethodName:        true,
 		HostService_SurveyMove_FullMethodName:           true,
 		HostService_CheckMoveTarget_FullMethodName:      true,
 		HostService_MarkMove_FullMethodName:             true,

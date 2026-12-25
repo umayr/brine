@@ -521,6 +521,7 @@
 {{if .Drift}}<script src="/static/stack-drift.js" defer></script>{{end}}
 <script src="/static/stack-workspace.js" defer></script>
 {{if or .Stack.Host .LocalDeploy}}<script src="/static/host-deploy.js" defer></script>{{end}}
+{{if and .HostDeploy .CanRun}}{{template "network-slot"}}{{end}}
 <script src="/static/stack-containers-view.js" defer></script>
 <script src="/static/log-viewer.js" defer></script>
 <script>

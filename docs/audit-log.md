@@ -23,6 +23,8 @@ Filter by actor, action, object, host, stack or revision.
 - Removing [unused images](containers.md#disk-usage) is `image.remove_unused`;
   `object` is how many were removed and their size. The names are on the disk
   usage view (and in `<data-dir>/host-deploys/.image-removals/`, the last 50).
+- [Shared networks](containers.md#shared-networks) are `network.create` and
+  `network.remove`; `object` is the name.
 - A [move](moving-a-stack.md#with-brine) has an entry for each request of a person
   (`stack.move.start`, `.cancel`, `.continue`, `.return`, `.unmark`) and one for how
   each step ended, such as `stack.move.copy`, in the name of whoever started it.

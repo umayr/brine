@@ -449,7 +449,7 @@ func (e *Engine) ReadResourceInventory(ctx context.Context) engine.ResourceInven
 	if networks := response.GetNetworks(); networks != nil {
 		out.Networks = make([]engine.NetworkResource, 0, len(networks.GetItems()))
 		for _, n := range networks.GetItems() {
-			out.Networks = append(out.Networks, engine.NetworkResource{ID: n.GetId(), Name: n.GetName(), Driver: n.GetDriver(), Scope: n.GetScope(), Subnets: list(n.GetSubnets()), Containers: list(n.GetContainers()), UnusedCandidate: n.UnusedCandidate})
+			out.Networks = append(out.Networks, engine.NetworkResource{ID: n.GetId(), Name: n.GetName(), Driver: n.GetDriver(), Scope: n.GetScope(), Subnets: list(n.GetSubnets()), Containers: list(n.GetContainers()), UnusedCandidate: n.UnusedCandidate, MadeByBrine: n.GetMadeByBrine(), Stacks: n.GetStacks(), Fixed: n.GetFixed()})
 		}
 	}
 	if volumes := response.GetVolumes(); volumes != nil {
