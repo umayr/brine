@@ -279,6 +279,7 @@ CREATE TABLE IF NOT EXISTS deliveries(
  UNIQUE(endpoint_id,event_id));
 CREATE TABLE IF NOT EXISTS waiting_events(id TEXT PRIMARY KEY REFERENCES events(id) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS delivery_due ON deliveries(status,next_at);
+CREATE INDEX IF NOT EXISTS delivery_event ON deliveries(event_id);
 CREATE TABLE IF NOT EXISTS attempts(delivery_id TEXT NOT NULL REFERENCES deliveries(id) ON DELETE CASCADE,
  number INTEGER NOT NULL, at INTEGER NOT NULL, duration INTEGER NOT NULL, http_status INTEGER NOT NULL,
  error_category TEXT NOT NULL, PRIMARY KEY(delivery_id,number));
@@ -318,6 +319,8 @@ func (s *Service) endpoint(ctx context.Context, id string) (Endpoint, []byte, er
 	return ep, secret, nil
 }
 
+const pruneEvents = "DELETE FROM events WHERE created<? AND NOT EXISTS(SELECT 1 FROM deliveries WHERE event_id=events.id)"
+
 func (s *Service) prune(ctx context.Context) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
@@ -329,7 +332,7 @@ func (s *Service) prune(ctx context.Context) error {
 		return errStorage
 	}
 	// Dedupe is guaranteed for the configured journal retention window.
-	if _, e = tx.ExecContext(ctx, "DELETE FROM events WHERE created<? AND NOT EXISTS(SELECT 1 FROM deliveries WHERE event_id=events.id)", cutoff); e != nil {
+	if _, e = tx.ExecContext(ctx, pruneEvents, cutoff); e != nil {
 		return errStorage
 	}
 	if _, e = tx.ExecContext(ctx, "DELETE FROM incoming_damaged WHERE found<?", cutoff); e != nil {

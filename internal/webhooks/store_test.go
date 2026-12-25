@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -233,6 +234,37 @@ func TestAnotherConnectionIsSetUpAlike(t *testing.T) {
 		var got string
 		if e := s.db.QueryRow("PRAGMA " + pragma).Scan(&got); e != nil || got != want {
 			t.Errorf("%s is %q, want %q (%v)", pragma, got, want, e)
+		}
+	}
+}
+
+// Without them each reads all that is kept, for every request or removed event,
+// and everything else waits.
+func TestCountsAndPruneFindTheirRowsByIndex(t *testing.T) {
+	s := testService(t, 10)
+	for _, c := range []struct {
+		query, index string
+		args         []any
+	}{
+		{requestsSince, "incoming_recent (trigger_id=? AND created>?)", []any{"trg_a", 0}},
+		{pruneEvents, "delivery_event (event_id=?)", []any{0}},
+	} {
+		rows, e := s.db.Query("EXPLAIN QUERY PLAN "+c.query, c.args...)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var plan string
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			if e := rows.Scan(&id, &parent, &unused, &detail); e != nil {
+				t.Fatal(e)
+			}
+			plan += detail + "\n"
+		}
+		rows.Close()
+		if !strings.Contains(plan, c.index) {
+			t.Errorf("%s\nis read by\n%s", c.query, plan)
 		}
 	}
 }

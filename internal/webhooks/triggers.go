@@ -139,6 +139,7 @@ CREATE TABLE IF NOT EXISTS incoming_requests(
  status TEXT NOT NULL,created INTEGER NOT NULL,updated INTEGER NOT NULL,
  UNIQUE(trigger_id,idempotency_key));
 CREATE INDEX IF NOT EXISTS incoming_queue ON incoming_requests(status,created);
+CREATE INDEX IF NOT EXISTS incoming_recent ON incoming_requests(trigger_id,created);
 CREATE TABLE IF NOT EXISTS trigger_validation(trigger_id TEXT PRIMARY KEY,window INTEGER NOT NULL,used INTEGER NOT NULL);
 `
 

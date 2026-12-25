@@ -10,6 +10,9 @@ import (
 // busyRequests counts what holds a stack on a target.
 const busyRequests = `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?`
 
+// requestsSince counts what a trigger was asked for since a time.
+const requestsSince = `SELECT COUNT(*) FROM incoming_requests WHERE trigger_id=? AND created>=?`
+
 // LateLimit is how long after its time a schedule may still be queued, and how
 // long any queued request waits for its stack before it is recorded as not run.
 const LateLimit = time.Hour
