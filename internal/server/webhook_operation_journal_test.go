@@ -208,3 +208,23 @@ func TestUpdateAndJobAreJournaledOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestSettledIsWhatTheRecordSays(t *testing.T) {
+	s, d, host, tr := hostAutomationRig(t)
+	settled := func() bool {
+		rec := records(t, s)[0]
+		return d.Settled(webhooks.IncomingRequest{Deploy: &webhooks.DeployRef{Stack: rec.Stack, ID: rec.RequestID}})
+	}
+	run(d, tr, "one")
+	if !settled() {
+		t.Fatal("a deploy that succeeded")
+	}
+	host.outcome = "unknown"
+	run(d, tr, "two")
+	if settled() {
+		t.Fatal("an unknown outcome nobody looked at")
+	}
+	if d.Settled(webhooks.IncomingRequest{Deploy: &webhooks.DeployRef{Stack: "example", ID: "missing"}}) {
+		t.Fatal("a record that is gone")
+	}
+}

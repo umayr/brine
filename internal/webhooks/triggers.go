@@ -106,6 +106,9 @@ const StatusSent = "sent"
 // false when ctx ends first.
 type Settler interface {
 	Settle(context.Context, Trigger, IncomingRequest) (TriggerResult, bool)
+	// Settled says whether that record holds its stack no longer: it has an
+	// outcome, or a person has dealt with it. It asks no host.
+	Settled(IncomingRequest) bool
 }
 
 // BusyChecker is a dispatcher that knows of other work on a trigger's stack.

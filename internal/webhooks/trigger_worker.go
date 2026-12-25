@@ -129,7 +129,9 @@ func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher)
 			}
 			return e
 		}
-		if advanceScheduleMinute(&lastMinute, s.now()) && !retry(func() error { return checked(s.queueSchedules(ctx, s.now())) }) {
+		if advanceScheduleMinute(&lastMinute, s.now()) && !retry(func() error {
+			return checked(errors.Join(s.settleUnknown(ctx, dispatcher), s.queueSchedules(ctx, s.now())))
+		}) {
 			return nil
 		}
 		// Only claiming returns an error here: nothing was sent, so trying
@@ -321,6 +323,7 @@ func (s *Service) finishIncoming(r IncomingRequest, t Trigger, result TriggerRes
 	if result.Status == "unknown" && result.Outcome == "" {
 		result.Outcome = "unknown"
 	}
+	was := r.Status
 	r.Status = result.Status
 	r.OperationID = result.OperationID
 	r.Outcome = result.Outcome
@@ -336,7 +339,7 @@ func (s *Service) finishIncoming(r IncomingRequest, t Trigger, result TriggerRes
 		return errStorage
 	}
 	defer tx.Rollback()
-	if _, e = tx.ExecContext(saveCtx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=? AND status='running'", r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID); e != nil {
+	if _, e = tx.ExecContext(saveCtx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=? AND status=?", r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID, was); e != nil {
 		return errStorage
 	}
 	if e = holdFailed(saveCtx, tx, r, t); e != nil {

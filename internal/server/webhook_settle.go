@@ -71,6 +71,16 @@ func recordResult(rec *hostdeploy.Record) (result webhooks.TriggerResult, kind, 
 	return result, kind, outcome, effects, reason
 }
 
+// Settled reads the record of the deploy a request sent. One that is missing or
+// cannot be read settles nothing.
+func (d *webhookDispatcher) Settled(r webhooks.IncomingRequest) bool {
+	if d.s.deploys == nil {
+		return false
+	}
+	rec, err := d.s.deploys.Store.Load(r.Deploy.Stack, r.Deploy.ID)
+	return err == nil && !rec.Unresolved()
+}
+
 // Settle waits for the deploy a request sent and says what its record says of
 // it. It sends nothing.
 func (d *webhookDispatcher) Settle(ctx context.Context, t webhooks.Trigger, r webhooks.IncomingRequest) (webhooks.TriggerResult, bool) {
