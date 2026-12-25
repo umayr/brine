@@ -55,7 +55,7 @@ func parseProcessFields(m map[string]*yaml.Node) (processFields, error) {
 		f.platform = v
 	}
 	if n := m["working_dir"]; n != nil {
-		v, err := literal(n, "working_dir")
+		v, err := unescaped(n, "working_dir")
 		if err != nil {
 			return f, err
 		}
@@ -397,7 +397,7 @@ func parseTmpfs(n *yaml.Node) ([]tmpfsEntry, error) {
 	}
 	var out []tmpfsEntry
 	for _, item := range items {
-		text, err := literal(item, "tmpfs entry")
+		text, err := unescaped(item, "tmpfs entry")
 		if err != nil {
 			return nil, err
 		}

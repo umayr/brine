@@ -130,12 +130,13 @@ Mounts (every `target` is an absolute container path other than `/`):
 | Mount | Properties |
 |---|---|
 | `VolumeMount` | `volume` (declared name), `target`, `readOnly` (false) |
-| `BindMount` | `source` (absolute, or `./` and `../` relative to the recipe), `target`, `readOnly` (false), `propagation`, `expect`, `owner` |
+| `BindMount` | `source` (absolute, or `./` and `../` relative to the recipe), `target`, `readOnly` (false), `propagation`, `relabel`, `expect`, `owner` |
 | `TmpfsMount` | `target`, `size`, `mode` (0 to `0o7777`), `noexec`, `nosuid`, `nodev` (all true) |
 
 - A bind never creates a missing host path; `up` fails. The exception is a paired host, or Brine, shipping the project: it makes the missing folder of a relative `source`, owned by root.
 - `owner { uid = 999; gid = 999 }` gives such a new folder to that user, for an image that does not run as root. Only for a relative `source`; a folder that is already there is never changed. The plan warns when a container's user is known not to be able to write the folder.
 - `propagation` is `private`, `rprivate` (default), `shared`, `rshared`, `slave` or `rslave`. The `shared` and `slave` modes need a shared host mount; rootless Podman may refuse them.
+- `relabel = "shared"` or `"private"` gives the source, and all in it, the SELinux label containers may use, as `:z` and `:Z` do in Compose; a private one is for this container alone. Without SELinux it changes nothing. It is refused for folders of the system, such as `/etc`, `/usr`, `/home/NAME` and `/var/lib`, where a new label can stop the host from working. On Docker, a source that is missing when the engine starts the container again by itself is made empty.
 - `expect = new StorageMarker { id = "…"; file = ".dill-storage" }` refuses to use the wrong storage. Needs an absolute `source`. See [storage markers](data.md#storage-markers).
 
 `Port`: `target` (1 to 65535), `published` (0 to 65535; 0 picks a free port; omitted publishes nothing), `protocol` (`tcp` default, `udp`, `sctp`), `hostIp` (needs `published`). Two services cannot publish the same port and protocol on overlapping addresses; an unset, `0.0.0.0` or `::` address overlaps everything. Nor can one service, except on `0.0.0.0` and `::` together.

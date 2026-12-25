@@ -22,10 +22,11 @@ const compose = `services:
       - dbdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD", "pg_isready"]
+    profiles: [data]
 volumes:
   dbdata:
 `;
-const refused = compose.replace('/srv/shop/uploads', '~/uploads');
+const refused = compose.replace('/srv/shop/uploads', '~shop/uploads');
 
 for (const [label, width, running] of [['a new stack', 1280, false], ['a stack Compose runs', 320, true]]) {
   test(`a stack is created from a Compose file: ${label}`, async ({ page }) => {
@@ -68,7 +69,7 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     await convert.press('Enter');
     await expect(result.getByRole('alert')).toContainText('1 problem in the Compose file');
     await expect(result.getByRole('alert')).toContainText('Line 8 · service web · volumes');
-    await expect(result.getByRole('alert')).toContainText('cannot start with ~');
+    await expect(result.getByRole('alert')).toContainText('home folder of a named user');
     await expect(file).toHaveValue(refused);
     expect(await fits()).toBe(true);
 
@@ -79,6 +80,7 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     await expect(notes).toContainText('db · POSTGRES_PASSWORD (line 15 of the Compose file)');
     await expect(notes).toContainText('API_TOKEN, SHOP_VERSION (has a default)');
     await expect(notes).not.toContainText('synthetic-password');
+    await expect(notes).toContainText('db: profiles on line 20 is left out');
     if (running) {
       await expect(notes).toContainText('with the data as it is: oldshop_dbdata');
       await expect(notes).toContainText('written as /srv/oldshop/config');

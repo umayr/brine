@@ -153,8 +153,10 @@ func (c *Confined) eval(ctx context.Context, path string) ([]byte, error) {
 		if plain, ok := missingImage(stderr.Bytes()); ok {
 			return nil, &EvaluatorError{Err: errors.New(plain)}
 		}
-		diagnostics := ParsePklDiagnostics(stderr.Bytes(), c.Root)
-		message := stderr.String()
+		values := KnownValues(c.Variables, nil)
+		message := plainReport(stderr.String())
+		diagnostics := ParsePklDiagnostics([]byte(message), c.Root, values...)
+		message = Redact(message, values)
 		if c.Name != "" {
 			loaded, relErr := filepath.Rel(c.Root, path)
 			for i := range diagnostics {

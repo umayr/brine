@@ -81,6 +81,10 @@
           "type": "BindPropagation?",
           "doc": "How mounts under the source propagate between host and container.\nOmit for the engine default, which is \"rprivate\" (no propagation).\n\"shared\", \"rshared\", \"slave\" and \"rslave\" need the host source to be on a\nshared mount; an engine that cannot provide that rejects the request\nbefore the container is created. \"rslave\" lets host mounts appear in the\ncontainer (the cAdvisor and node-exporter `/:/host:ro,rslave` pattern)."
         },
+        "relabel": {
+          "type": "MountRelabel?",
+          "doc": "Give the source, and all in it, the SELinux label that lets containers use\nit, as `:z` (\"shared\") and `:Z` (\"private\", for this container alone) do in\nCompose. Only needed on a host with SELinux, and changes nothing without it.\nRefused for folders of the system, such as `/etc` and `/home`: a new label\non those can stop the host from working."
+        },
         "expect": {
           "type": "StorageMarker?",
           "doc": "Refuse to create a container unless this marker file is at the root of the\nsource, as proof that the right storage is mounted there. Needs an absolute\n`source`."
@@ -928,6 +932,7 @@
     "GroupId": "UInt32|GroupName",
     "Platform": "\"linux/amd64\"|\"linux/arm64\"|\"linux/arm/v7\"|\"linux/arm/v6\"|\"linux/386\"|\"linux/ppc64le\"|\"linux/s390x\"|\"linux/riscv64\"",
     "Hostname": "String",
+    "MountRelabel": "\"shared\"|\"private\"",
     "BindPropagation": "\"private\"|\"rprivate\"|\"shared\"|\"rshared\"|\"slave\"|\"rslave\"",
     "Mount": "VolumeMount|BindMount|TmpfsMount",
     "UpChange": "\"create\"|\"replace\"|\"createOrReplace\"",

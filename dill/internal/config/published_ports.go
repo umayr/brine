@@ -40,7 +40,11 @@ func validatePublishedPorts(services map[string]*Service) error {
 					continue
 				}
 				if prior.service != name {
-					return fmt.Errorf("services %q and %q both publish host port %s/%s (%s and %s)", prior.service, name, p.Published, p.Protocol, hostIPLabel(prior.ip), hostIPLabel(ip))
+					where := "on " + hostIPLabel(ip)
+					if prior.ip != ip {
+						where = fmt.Sprintf("on %s and %s", hostIPLabel(prior.ip), hostIPLabel(ip))
+					}
+					return fmt.Errorf("services %q and %q both publish host port %s/%s %s", prior.service, name, p.Published, p.Protocol, where)
 				}
 				if !otherFamily(prior.declared, p.HostIP) {
 					return fmt.Errorf("service %q publishes host port %s/%s twice (container port %s on %s, %s on %s)", name, p.Published, p.Protocol, prior.target, hostIPLabel(prior.ip), p.Target, hostIPLabel(ip))

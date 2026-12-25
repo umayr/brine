@@ -7,10 +7,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -148,6 +151,62 @@ func TestUpdateRuleSaysWhyItCannotRun(t *testing.T) {
 	st.Git = &store.GitSource{}
 	if v := r.handler.updateRuleView(ctx, &st); v.Rule == nil || v.Idle != ruleReason("from_git") {
 		t.Errorf("rule of a stack now from Git: %+v", v)
+	}
+}
+
+// The form says what each tag can take, and a rule that none can take says so.
+func TestUpdateRuleSaysWhatTheTagsCanTake(t *testing.T) {
+	r, _, _, _ := ruleRig(t)
+	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	r.handler.EnableWebhooks(svc, &backupFixtureDispatcher{})
+	st := mustStack(t, r)
+	v := r.handler.updateRuleView(t.Context(), st)
+	if len(v.Tags) != 2 || v.Tags[0].Service != "db" || v.Tags[0].Tag != "17" || v.Tags[0].Text() != "same tag only; its next version is a major one" {
+		t.Fatalf("%+v", v.Tags)
+	}
+	if body := r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(body, "What each tag can take:") || !strings.Contains(body, v.Tags[0].Text()) {
+		t.Error("the form does not say what the tags can take")
+	}
+	idle := func(tags ...tagSteps) string {
+		return r.handler.ruleIdle(st, webhooks.Trigger{Steps: []string{webhooks.StepPatch}, TargetID: (&backupFixtureDispatcher{}).BackupTargetID(st)}, "", tags)
+	}
+	two := tagSteps{"db", "17.2", []string{"same", "minor"}}
+	if why := idle(two); !strings.Contains(why, "No tag of this stack can take the chosen steps") {
+		t.Errorf("patch of 17.2: %q", why)
+	}
+	if why := idle(two, tagSteps{"web", "1.2.3", []string{"same", "patch", "minor"}}); why != "" {
+		t.Errorf("patch of 1.2.3: %q", why)
+	}
+	for want, s := range map[string]tagSteps{
+		"same tag, minor; it has no patch step":                             two,
+		"same tag, patch, minor":                                            {"a", "1.2.3", []string{"same", "patch", "minor"}},
+		"same tag, patch, minor; below 1.0, a minor step may break the app": {"a", "0.2.3", []string{"same", "patch", "minor"}},
+		"same tag only; its next version is a major one":                    {"a", "17", []string{"same"}},
+		"same tag only; it is not a version":                                {"a", "latest", []string{"same"}},
+	} {
+		if s.Text() != want {
+			t.Errorf("%s: %q, want %q", s.Tag, s.Text(), want)
+		}
+	}
+}
+
+// Without checks for newer images, and with a deploy old enough to be kept.
+func TestTagStepsWithoutImageChecks(t *testing.T) {
+	r := newDeployRig(t)
+	dir, old := t.TempDir(), time.Now().Add(-time.Hour)
+	if err := os.Mkdir(filepath.Join(dir, "web"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(dir, "web"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	r.handler.hostDeploy.Store = hostdeploy.NewStore(dir)
+	if tags := r.handler.tagSteps(&store.Stack{Name: "web"}); len(tags) != 0 {
+		t.Errorf("%+v", tags)
 	}
 }
 

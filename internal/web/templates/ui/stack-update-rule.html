@@ -16,6 +16,8 @@
     <form hx-post="/web/stacks/{{.Stack}}/update-rule" hx-target="#stack-update-rule" hx-swap="outerHTML" hx-disabled-elt="find button">
       {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}{{end}}
       {{if .Group}}<p class="stack-help">Saving gives this stack its own rule, in place of the group's.</p>{{end}}
+      {{if .Tags}}<p class="stack-help">What each tag can take: {{range $i, $t := .Tags}}{{if $i}} {{end}}<span data-rule-tag><bdi>{{$t.Service}}</bdi> <span class="stack-mono">{{$t.Tag}}</span>: {{$t.Text}}.</span>{{end}}</p>
+      {{else}}<p class="stack-help">Which steps its tags can take is not known until Brine has deployed the stack.</p>{{end}}
       {{template "ui/update-rule-fields" .}}
       <p class="stack-help">An update starts in these hours, saves data first when the stack file says how, and one under way is not cut off. Patch and minor also change the stack file. A major version is always yours to make.</p>
       <div class="ui-actions"><button type="submit" class="ui-button ui-button-primary ui-button-sm">Save</button>{{if and .Rule (not .Group)}}<button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-post="/web/stacks/{{.Stack}}/update-rule/off" hx-target="#stack-update-rule" hx-swap="outerHTML" hx-disabled-elt="this">Turn off</button>{{end}}</div>

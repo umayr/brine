@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -31,8 +32,10 @@ type VolumeMount struct {
 	ReadOnly    bool
 	// Propagation is the declared bind propagation; empty is the engine default.
 	Propagation string `json:",omitempty"`
-	External    bool   // existing volume: never created, labelled, or removed
-	Name        string // explicit engine volume name
+	// Relabel is the SELinux label a bind source gets: "shared", "private" or none.
+	Relabel  string `json:",omitempty"`
+	External bool   // existing volume: never created, labelled, or removed
+	Name     string // explicit engine volume name
 	// Tmpfs holds the normalized options of a tmpfs mount; nil for other types.
 	Tmpfs *TmpfsOptions `json:"-"`
 	// Expect is the marker the storage must hold before a container is created
@@ -254,7 +257,7 @@ func normalizeVolume(raw json.RawMessage, baseDir string) (VolumeMount, error) {
 	vm := VolumeMount{Type: m.Type, Target: m.Target, ReadOnly: m.ReadOnly}
 	switch m.Type {
 	case "volume":
-		if err := forbid("source", "size", "mode", "noexec", "nosuid", "nodev", "propagation", "expect", "owner"); err != nil {
+		if err := forbid("source", "size", "mode", "noexec", "nosuid", "nodev", "propagation", "relabel", "expect", "owner"); err != nil {
 			return VolumeMount{}, err
 		}
 		if m.Volume == nil || len(*m.Volume) > 255 || !resourceName.MatchString(*m.Volume) {
@@ -289,8 +292,21 @@ func normalizeVolume(raw json.RawMessage, baseDir string) (VolumeMount, error) {
 			}
 		}
 		vm.Source, vm.Expect, vm.Owner = resolveBindSource(*m.Source, baseDir), m.Expect, m.Owner
+		if m.Relabel != "" {
+			if m.Relabel != "shared" && m.Relabel != "private" {
+				return VolumeMount{}, fmt.Errorf("relabel must be shared or private")
+			}
+			if SystemFolder(vm.Source) {
+				return VolumeMount{}, fmt.Errorf("relabel is refused for %s: it belongs to the system, and a new label on it can stop the host from working", vm.Source)
+			}
+			// Docker relabels only what it is given as source:target.
+			if strings.Contains(vm.Source+vm.Target, ":") {
+				return VolumeMount{}, fmt.Errorf("relabel does not support a path with a colon")
+			}
+			vm.Relabel = m.Relabel
+		}
 	case "tmpfs":
-		if err := forbid("volume", "source", "readOnly", "propagation", "expect", "owner"); err != nil {
+		if err := forbid("volume", "source", "readOnly", "propagation", "relabel", "expect", "owner"); err != nil {
 			return VolumeMount{}, err
 		}
 		opts := TmpfsOptions{NoExec: true, NoSuid: true, NoDev: true}
@@ -324,6 +340,35 @@ func normalizeVolume(raw json.RawMessage, baseDir string) (VolumeMount, error) {
 
 // BindPropagations lists the bind propagation modes, mirroring the Pkl BindPropagation type.
 var BindPropagations = []string{"private", "rprivate", "shared", "rshared", "slave", "rslave"}
+
+// SystemFolder is whether a path of the host is the system's own: the folders
+// named here, a user's home, and all in those that hold nothing else.
+func SystemFolder(p string) bool {
+	if slices.Contains([]string{"/", "/home", "/media", "/mnt", "/opt", "/root", "/srv", "/tmp", "/var", "/var/cache", "/var/home", "/var/lib", "/var/log", "/var/tmp"}, p) ||
+		path.Dir(p) == "/home" || path.Dir(p) == "/var/home" {
+		return true
+	}
+	return slices.ContainsFunc([]string{"/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/run", "/sbin", "/sys", "/usr",
+		"/var/lib/containers", "/var/lib/docker", "/var/run"}, func(dir string) bool { return p == dir || strings.HasPrefix(p, dir+"/") })
+}
+
+// RelabelOption is Relabel as engines and Compose write it.
+func (v VolumeMount) RelabelOption() string {
+	return map[string]string{"shared": "z", "private": "Z"}[v.Relabel]
+}
+
+// RelabelOf is the relabelling among an engine's options of a mount.
+func RelabelOf(options string) string {
+	for _, o := range strings.Split(options, ",") {
+		switch o {
+		case "z":
+			return "shared"
+		case "Z":
+			return "private"
+		}
+	}
+	return ""
+}
 
 // DefaultBindPropagation is what both engines apply to a bind mount that does not set one.
 const DefaultBindPropagation = "rprivate"

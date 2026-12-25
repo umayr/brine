@@ -34,13 +34,14 @@ type HashedMount struct {
 	Tmpfs    *TmpfsOptions `json:",omitempty"`
 	// Omitted when unset or the engine default so existing hashes stay stable.
 	Propagation string `json:",omitempty"`
+	Relabel     string `json:",omitempty"`
 }
 
 // HashedMounts is what a digest covers of mounts already resolved for a stack.
 func HashedMounts(resolved []VolumeMount) []HashedMount {
 	out := make([]HashedMount, len(resolved))
 	for i, v := range resolved {
-		out[i] = HashedMount{Type: v.Type, Source: v.Source, Target: v.Target, ReadOnly: v.ReadOnly}
+		out[i] = HashedMount{Type: v.Type, Source: v.Source, Target: v.Target, ReadOnly: v.ReadOnly, Relabel: v.Relabel}
 		if p := v.EffectivePropagation(); p != "" && p != DefaultBindPropagation {
 			out[i].Propagation = p
 		}

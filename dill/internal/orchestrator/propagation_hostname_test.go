@@ -16,6 +16,8 @@ func propagationService() *config.Service {
 	return &config.Service{Image: "busybox", Hostname: "Web-1.lan", BaseDir: "/b", Mounts: []json.RawMessage{
 		json.RawMessage(`{"type":"bind","source":"/","target":"/host","readOnly":true,"propagation":"rslave"}`),
 		json.RawMessage(`{"type":"bind","source":"/srv","target":"/srv"}`),
+		json.RawMessage(`{"type":"bind","source":"/srv/app","target":"/app","readOnly":true,"propagation":"rslave","relabel":"shared"}`),
+		json.RawMessage(`{"type":"bind","source":"/srv/own","target":"/own","relabel":"private"}`),
 	}}
 }
 
@@ -31,6 +33,9 @@ func TestDockerPropagationHostnameCreateRequest(t *testing.T) {
 	}
 	if _, ok := second["BindOptions"]; ok {
 		t.Errorf("unset propagation sent BindOptions: %v", second)
+	}
+	if binds := body["HostConfig"].(map[string]any)["Binds"]; len(mounts) != 2 || !reflect.DeepEqual(binds, []any{"/srv/app:/app:ro,rslave,z", "/srv/own:/own:Z"}) {
+		t.Errorf("relabelled binds = %v, mounts = %v", binds, mounts)
 	}
 }
 
@@ -48,6 +53,9 @@ func TestPodmanPropagationHostnameCreateRequest(t *testing.T) {
 	}
 	if got := byDest["/host"]; !reflect.DeepEqual(got, []any{"ro", "rslave"}) {
 		t.Errorf("/host options = %v", got)
+	}
+	if !reflect.DeepEqual(byDest["/app"], []any{"ro", "rslave", "z"}) || !reflect.DeepEqual(byDest["/own"], []any{"Z"}) {
+		t.Errorf("relabelled mounts = %v", byDest)
 	}
 	for _, o := range byDest["/srv"] {
 		if strings.Contains(o.(string), "private") || strings.Contains(o.(string), "slave") || strings.Contains(o.(string), "shared") {
@@ -69,6 +77,7 @@ func TestUnsetHostnameSendsNothing(t *testing.T) {
 func TestPropagationHostnameInspect(t *testing.T) {
 	mounts := `"Mounts":[{"Type":"bind","Source":"/","Destination":"/host","Mode":"ro","RW":false,"Propagation":"rslave"},
 	  {"Type":"bind","Source":"/srv","Destination":"/srv","RW":true,"Propagation":"rprivate"},
+	  {"Type":"bind","Source":"/srv/own","Destination":"/own","Mode":"Z","RW":true,"Propagation":"rprivate"},
 	  {"Type":"volume","Name":"v","Source":"/var/lib/x","Destination":"/v","RW":true,"Propagation":""}]`
 	docker := guardrailAdapterRaw(t, "docker", contextTransport(func(r *http.Request) (*http.Response, error) {
 		if strings.Contains(r.URL.Path, "/images/") {
@@ -92,9 +101,13 @@ func TestPropagationHostnameInspect(t *testing.T) {
 		}
 		got := map[string]string{}
 		for _, v := range live.Volumes {
-			got[v.Target] = v.Propagation
+			got[v.Target] = v.Propagation + v.Relabel
 		}
-		if !reflect.DeepEqual(got, map[string]string{"/host": "rslave", "/srv": "rprivate", "/v": ""}) {
+		own := "rprivate"
+		if live.RelabelKnown {
+			own += "private"
+		}
+		if live.RelabelKnown != (name == "docker") || !reflect.DeepEqual(got, map[string]string{"/host": "rslave", "/srv": "rprivate", "/own": own, "/v": ""}) {
 			t.Errorf("%s propagation = %v", name, got)
 		}
 	}

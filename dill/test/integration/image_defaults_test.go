@@ -3,10 +3,13 @@
 package integration
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -65,5 +68,56 @@ config { name = %q; engine = %q; services { ["app"] { image = %q } } }
 	if second := up(); second != first {
 		t.Fatalf("an unchanged stack was replaced: %s -> %s\n%s", first, second,
 			runDill(t, true, bin, "-f", file, "--timeout", testTimeout(), "plan"))
+	}
+}
+
+// A plan names what left the recipe, and nothing the image or engine added.
+func TestPlanNamesWhatLeftTheRecipe(t *testing.T) {
+	env := integrationEnv(t)
+	root := repoRoot(t)
+	bin := dillBinary(t, root)
+	stack := fmt.Sprintf("dillremoved%d", time.Now().UnixNano())
+	image := "localhost/" + stack + ":latest"
+	buildImage(t, env.engine, image, `FROM docker.io/library/busybox:1.36
+ENV APP_HOME=/srv/app
+LABEL title=app
+VOLUME /cache
+CMD ["sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"]
+`)
+	file := filepath.Join(t.TempDir(), "compose.pkl")
+	cleanupStack(t, bin, file, stack)
+	write := func(settings string) {
+		body := fmt.Sprintf(`amends %q
+config { name = %q; engine = %q; volumes { ["data"] {} }; services { ["app"] { image = %q; stopGracePeriod = 1.s
+%s
+} } }
+`, filepath.Join(root, "dill.pkl"), stack, env.engine, image, settings)
+		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`environment { ["TOKEN"] = "old-value" }
+labels { ["team"] = "home" }
+mounts { new VolumeMount { volume = "data"; target = "/data" } new TmpfsMount { target = "/scratch" } }`)
+	runDill(t, true, bin, "-f", file, "--timeout", testTimeout(), "up")
+	write("")
+	out := runDill(t, false, bin, "-f", file, "plan", "--format", "json") // exits 1: something changes
+	var planned struct {
+		Changes []struct {
+			Diffs []struct{ Field string }
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &planned); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	var fields []string
+	for _, c := range planned.Changes {
+		for _, d := range c.Diffs {
+			fields = append(fields, d.Field)
+		}
+	}
+	want := []string{"config_hash", "env.TOKEN", "label.team", "tmpfs./scratch", "volume./data"}
+	if !slices.Equal(fields, want) || strings.Contains(out, "old-value") {
+		t.Fatalf("differs in %v, want %v\n%s", fields, want, out)
 	}
 }

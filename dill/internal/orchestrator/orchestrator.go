@@ -43,6 +43,7 @@ type LiveConfig struct {
 	Env            map[string]string // KEY → value; only user-set vars
 	Ports          []config.PortBinding
 	Volumes        []config.VolumeMount
+	RelabelKnown   bool `json:",omitempty"` // Docker only: Podman does not report Relabel of a container that ran
 	// Holds are the marker files the container has under config.StorageHoldDir,
 	// which are not among Volumes: each is the storage and the file in it.
 	Holds []config.VolumeMount `json:"-"`
@@ -70,10 +71,14 @@ type LiveConfig struct {
 	// empty when unknown or none.
 	ImageUser    string   `json:"-"`
 	ImageVolumes []string `json:"-"`
-	CapAdd       []string
-	Init         bool
-	Cpuset       string
-	Resources    config.ResourceLimits
+	// ImageEnv and ImageLabels are the variables and labels the container has
+	// without a recipe asking: from its image, or from the engine itself.
+	ImageEnv    map[string]string `json:"-"`
+	ImageLabels map[string]string `json:"-"`
+	CapAdd      []string
+	Init        bool
+	Cpuset      string
+	Resources   config.ResourceLimits
 
 	// Process fields, as inspected. Zero values mean unset or unknown; the plan
 	// compares only the fields the desired service sets.

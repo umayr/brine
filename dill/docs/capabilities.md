@@ -33,6 +33,7 @@ Its API does not report these. A recipe change is still planned (as `configurati
 | `logging.maxSize` | rounded to four digits |
 | `capDrop` | effective sets only: dropping a non-default capability changes nothing; privileged containers and images labelled `io.containers.capabilities` cannot be compared |
 | `sysctls` | nothing |
+| `relabel` of a bind mount | nothing |
 | `devices`, `gpus` | rootless: nothing; rootful: the device nodes, without permissions |
 
 On Podman 4.x, `podman update` can change resource limits without `inspect` showing it.
@@ -40,6 +41,7 @@ On Podman 4.x, `podman update` can change resource limits without `inspect` show
 ## Other differences
 
 - On `macvlan` and `ipvlan`, Docker resolves service names and Podman does not.
+- On Podman, a variable that `containers.conf` gives every container is listed as removed when a recipe changes.
 - A plan sees a fixed address changed outside Dill on Docker, and on Podman only while the container runs.
 
 - `restart` delay and backoff are the engine's.

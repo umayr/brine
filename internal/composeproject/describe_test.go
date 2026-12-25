@@ -3,6 +3,7 @@ package composeproject
 import (
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -123,6 +124,31 @@ func TestProjectConvertsWithoutItsValuesInTheCompose(t *testing.T) {
 	}
 	if strings.Contains(string(result.Pkl), "hidden") || result.Values["POSTGRES_PASSWORD"] != "hidden$value" {
 		t.Fatal(string(result.Pkl))
+	}
+}
+
+// A $ in a path is the path's own, not a variable.
+func TestDollarSignsInPathsAreKept(t *testing.T) {
+	web := member("web", base(), container.Config{User: "app", WorkingDir: "/srv/$app"}, container.HostConfig{Tmpfs: map[string]string{"/tmp/$t": ""}})
+	web.Inspect.Mounts = []container.MountPoint{
+		{Type: mount.TypeBind, Source: "/srv/$www", Destination: "/www/$HOME", RW: true},
+		{Type: mount.TypeVolume, Name: "app_pg", Destination: "/data/${x}", RW: true},
+	}
+	out, err := Describe(input(web))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := host.ConvertCompose(out.Compose, "", host.ComposeOptions{Name: "app", Engine: "docker"})
+	if err != nil {
+		t.Fatal(err, out.Compose)
+	}
+	for _, want := range []string{"/srv/$app", "/tmp/$t", "/srv/$www", "/www/$HOME", "/data/${x}"} {
+		if !strings.Contains(string(result.Pkl), strconv.Quote(want)) {
+			t.Errorf("missing %q in\n%s", want, result.Pkl)
+		}
+	}
+	if len(result.Variables) != 0 {
+		t.Errorf("%+v", result.Variables)
 	}
 }
 

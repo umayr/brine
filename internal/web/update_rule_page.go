@@ -14,7 +14,9 @@ import (
 
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/groups"
+	"github.com/umayr/brine/internal/imagetags"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/updates"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -71,6 +73,8 @@ type updateRuleView struct {
 	// Off says why no rule can be set, and Idle why the one set does nothing.
 	Off  string `json:"unavailable,omitempty"`
 	Idle string `json:"idle,omitempty"`
+	// Tags are the steps each service's tag can take, as last deployed.
+	Tags []tagSteps `json:"tags"`
 	// Group names the group the rule is from, and Choices the groups with a
 	// rule where the stack is in more than one.
 	Group   string       `json:"from_group,omitempty"`
@@ -96,6 +100,53 @@ type updateRuleView struct {
 	may
 }
 
+// tagSteps is which steps a rule can make from the tag a service runs.
+type tagSteps struct {
+	Service string   `json:"service"`
+	Tag     string   `json:"tag"`
+	Steps   []string `json:"steps"`
+}
+
+func (s tagSteps) Text() string {
+	has := func(step string) bool { return slices.Contains(s.Steps, step) }
+	text := stepWords(s.Steps)
+	switch {
+	case len(s.Steps) == 1 && imagetags.Parse(s.Tag) == nil:
+		text += " only; its next version is a major one"
+	case len(s.Steps) == 1:
+		text += " only; it is not a version"
+	case !has(webhooks.StepPatch):
+		text += "; it has no patch step"
+	}
+	if has(webhooks.StepMinor) && imagetags.Early(s.Tag) {
+		text += "; below 1.0, a minor step may break the app"
+	}
+	return text
+}
+
+// tagSteps leaves out services whose image a rule never changes.
+func (h *Handler) tagSteps(st *store.Stack) []tagSteps {
+	out := []tagSteps{}
+	deployed, err := updateSource{h}.Deploy(updateStack(st))
+	if err != nil {
+		return out
+	}
+	for _, image := range deployed.Images {
+		_, tag, ok := updates.Tagged(image.Reference)
+		if !ok || image.Never {
+			continue
+		}
+		steps := slices.DeleteFunc(imagetags.Steps(tag), func(s string) bool { return s == imagetags.Major })
+		out = append(out, tagSteps{image.Service, tag, append([]string{webhooks.StepSame}, steps...)})
+	}
+	return out
+}
+
+// stepWords are the steps as people read them.
+func stepWords(steps []string) string {
+	return strings.Replace(strings.Join(steps, ", "), webhooks.StepSame, "same tag", 1)
+}
+
 // ruleSource is a group whose rule a stack can have.
 type ruleSource struct {
 	ID     string `json:"id"`
@@ -105,13 +156,7 @@ type ruleSource struct {
 
 // Text is the rule in words.
 func (f updateRuleForm) Text() string {
-	var steps, days []string
-	for _, s := range f.Steps {
-		if s == webhooks.StepSame {
-			s = "same tag"
-		}
-		steps = append(steps, s)
-	}
+	var days []string
 	when := "every day"
 	if len(f.Days) < len(webhooks.UpdateDays) {
 		for _, d := range f.Days {
@@ -119,7 +164,7 @@ func (f updateRuleForm) Text() string {
 		}
 		when = strings.Join(days, ", ")
 	}
-	return strings.Join(steps, ", ") + "; " + when + " " + f.From + " to " + f.Until + " (" + f.Zone + ")"
+	return stepWords(f.Steps) + "; " + when + " " + f.From + " to " + f.Until + " (" + f.Zone + ")"
 }
 
 func dayName(day string) string { return strings.ToUpper(day[:1]) + day[1:] }
@@ -155,7 +200,7 @@ func firstRule() updateRuleForm {
 // updateRuleView reads the stack's rule and what came of it.
 func (h *Handler) updateRuleView(ctx context.Context, st *store.Stack) updateRuleView {
 	v := updateRuleView{Stack: st.Name, may: mayOfContext(ctx), Refusals: []ruleRefusal{}, Waiting: []waitingUpdate{}, DefaultWait: h.waitDays(nil),
-		Form: firstRule()}
+		Form: firstRule(), Tags: h.tagSteps(st)}
 	if h.webhooks == nil {
 		v.Off = "Updates by themselves use Brine's schedules, which need webhooks to be enabled in the server configuration."
 		return v
@@ -178,7 +223,7 @@ func (h *Handler) updateRuleView(ctx context.Context, st *store.Stack) updateRul
 	v.Wait = h.waitDays(t.WaitDays)
 	rule := v.Form
 	v.Rule = &rule
-	if v.Idle = h.ruleIdle(st, *t, never); v.Idle == "" || v.Idle == olderAgent {
+	if v.Idle = h.ruleIdle(st, *t, never, v.Tags); v.Idle == "" || v.Idle == olderAgent {
 		v.Waiting = h.ruleOffers(st, *t).waiting
 	}
 	last, err := h.webhooks.LastBackup(ctx, t.ID)
@@ -224,7 +269,7 @@ func ruleNever(st *store.Stack) string {
 	return ""
 }
 
-func (h *Handler) ruleIdle(st *store.Stack, t webhooks.Trigger, never string) string {
+func (h *Handler) ruleIdle(st *store.Stack, t webhooks.Trigger, never string, tags []tagSteps) string {
 	if never != "" {
 		return never
 	}
@@ -241,6 +286,10 @@ func (h *Handler) ruleIdle(st *store.Stack, t webhooks.Trigger, never string) st
 		return "Nothing is updated until the check works. " + view.Note
 	case view.NoVersions && !slices.Equal(t.Steps, []string{webhooks.StepSame}):
 		return olderAgent
+	case len(tags) > 0 && !slices.ContainsFunc(tags, func(tag tagSteps) bool {
+		return slices.ContainsFunc(tag.Steps, func(step string) bool { return slices.Contains(t.Steps, step) })
+	}):
+		return "No tag of this stack can take the chosen steps, so nothing is updated. Edit shows what each can."
 	}
 	return ""
 }

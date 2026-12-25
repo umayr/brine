@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"path"
 	"regexp"
 	"strings"
@@ -28,8 +29,11 @@ func ValidateSecrets(cfg *DillConfig) error {
 	}
 	declared := map[string]bool{}
 	for _, req := range cfg.Secrets {
-		if !secretIdentifier.MatchString(req.Name) || declared[req.Name] {
-			return ErrSecretUnavailable
+		if !secretIdentifier.MatchString(req.Name) {
+			return fmt.Errorf("secret %q: a name is lower-case letters, digits and hyphens, starting with a letter, at most 63", req.Name)
+		}
+		if declared[req.Name] {
+			return fmt.Errorf("secret %q is declared twice", req.Name)
 		}
 		declared[req.Name] = true
 	}
@@ -45,21 +49,37 @@ func ValidateSecrets(cfg *DillConfig) error {
 			return err
 		}
 		if len(svc.Secrets) > 0 && ValidateSecretStackName(cfg.Name) != nil {
-			return ErrSecretUnavailable
+			return errors.New("a recipe with secrets must name its stack, in lower-case letters, digits and hyphens, starting with a letter, at most 63")
 		}
 		for _, grant := range svc.Secrets {
-			if !declared[grant.Name] || names[grant.Name] || !validSecretTarget(grant.Target) || grant.UID < 0 || grant.UID > 2147483647 || grant.GID < 0 || grant.GID > 2147483647 || (grant.Mode != 256 && grant.Mode != 288) {
-				return ErrSecretUnavailable
+			refuse := func(why string, args ...any) error {
+				kind := "service"
+				if w.Job {
+					kind = "job"
+				}
+				return fmt.Errorf("%s %q: secret %q %s", kind, w.Name, grant.Name, fmt.Sprintf(why, args...))
+			}
+			switch {
+			case !declared[grant.Name]:
+				return refuse("is not declared in the recipe's secrets")
+			case names[grant.Name]:
+				return refuse("is listed twice")
+			case !validSecretTarget(grant.Target):
+				return refuse("needs a target below /run/secrets/, not %q", grant.Target)
+			case grant.UID < 0 || grant.UID > 2147483647 || grant.GID < 0 || grant.GID > 2147483647:
+				return refuse("has a uid or gid out of range")
+			case grant.Mode != 256 && grant.Mode != 288:
+				return refuse("needs mode 256 (0400) or 288 (0440), not %d", grant.Mode)
 			}
 			names[grant.Name] = true
 			for _, t := range targets {
 				if pathsOverlap(t, grant.Target) {
-					return ErrSecretUnavailable
+					return refuse("and another secret overlap at %s", grant.Target)
 				}
 			}
 			for _, m := range mounts {
 				if pathsOverlap(path.Clean(m.Target), grant.Target) {
-					return ErrSecretUnavailable
+					return refuse("and another mount overlap at %s", grant.Target)
 				}
 			}
 			targets = append(targets, grant.Target)

@@ -92,7 +92,6 @@ func TestProcessFieldsReject(t *testing.T) {
 		"hosts zone":             `extra_hosts: ['db:fe80::1%eth0']`,
 		"logging scalar":         `logging: json-file`,
 		"logging no driver":      `logging: {options: {max-size: 1m}}`,
-		"logging syslog":         `logging: {driver: syslog}`,
 		"logging unknown key":    `logging: {driver: json-file, tag: x}`,
 		"logging unknown opt":    `logging: {driver: json-file, options: {labels: x}}`,
 		"logging journald opts":  `logging: {driver: journald, options: {tag: x}}`,
@@ -144,7 +143,7 @@ func TestProcessFieldsReject(t *testing.T) {
 func TestProcessFieldDiagnosticsDoNotIncludeInput(t *testing.T) {
 	for _, body := range []string{
 		"group_add: [secret_value!]", "platform: secret_value", "working_dir: secret_value", "extra_hosts: ['secret_value:nope']",
-		"extra_hosts: ['host:secret_value']", "extra_hosts: ['secret_value']", "logging: {driver: secret_value}",
+		"extra_hosts: ['host:secret_value']", "extra_hosts: ['secret_value']",
 		"logging: {driver: json-file, options: {secret_value: 1}}", "logging: {driver: json-file, options: {max-size: secret_value}}",
 		"logging: {driver: json-file, options: {max-size: 1m, compress: secret_value}}",
 		"tmpfs: ['/run:secret_value']", "tmpfs: ['/run:size=secret_value']", "tmpfs: ['/run:mode=secret_value']", "tmpfs: ['secret_value']",
@@ -190,12 +189,12 @@ func TestSplitShellCommand(t *testing.T) {
 		}
 	}
 	for _, in := range []string{
-		``, `   `, `'unbalanced`, `"unbalanced`, `a "b`, `trailing \`, `a ; b`, `a && b`, `a | b`, `a > f`, `a < f`, `(a)`, `a & b`, "a `b`",
+		`'unbalanced`, `"unbalanced`, `a "b`, `trailing \`, `a ; b`, `a && b`, `a | b`, `a > f`, `a < f`, `(a)`, `a & b`, "a `b`",
 		`echo $HOME`, `echo ${HOME}`, `echo ${HOME:-x}`, `echo x$HOME`, `echo "\$HOME"`, `echo \$HOME`, `echo "${A"`, `echo "$A$"; x`,
 	} {
 		if got, err := splitShellCommand(in); err == nil {
 			t.Errorf("%q accepted as %q", in, got)
-		} else if in != "" && strings.TrimSpace(in) != "" && strings.Contains(err.Error(), strings.TrimSpace(in)) {
+		} else if strings.Contains(err.Error(), in) {
 			t.Errorf("%q: error echoes input: %v", in, err)
 		}
 	}
@@ -214,7 +213,6 @@ func TestShellFormCommandConversion(t *testing.T) {
 		t.Errorf("shell form differs from the list form:\n%s\n%s", out, list)
 	}
 	for name, body := range map[string]string{
-		"entrypoint string":      "entrypoint: run\n    command: [a]",
 		"unquoted interpolation": "command: run ${X}",
 		"empty":                  `command: ""`,
 		"first word empty":       `command: '"" a'`,

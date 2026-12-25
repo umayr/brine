@@ -162,15 +162,9 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 	for name, service := range cfg.Services {
 		shown = append(shown, name, service.EffectiveContainerName(stack, name))
 	}
-	values := knownValues(recipe.Variables, marshal(cfg), shown...)
+	values := config.KnownValues(recipe.Variables, marshal(cfg), shown...)
 	if err := config.ValidateContainerNames(cfg.Services, stack); err != nil {
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), values)}
-	}
-	if granted && cfg.Name == "" {
-		return nil, &Error{Reason: ReasonInvalidConfig, Detail: "config.name is missing: a recipe with secrets must name its stack"}
-	}
-	if err := config.ValidateSecrets(cfg); err != nil {
-		return nil, &Error{Reason: ReasonSecretUnavailable, Detail: config.ErrSecretUnavailable.Error()}
 	}
 	ev := &evaluated{request: request, cfg: cfg, stack: stack, values: values, declaresFiles: declaresFiles,
 		root: evaluator.Root, bindRoot: recipe.BindRoot}

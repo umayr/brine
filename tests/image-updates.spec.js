@@ -85,6 +85,7 @@ test('an owner sets when a stack updates by itself, by keyboard', async ({ page 
       await expect(line.getByRole('alert')).toContainText('Choose at least one step');
       await expect(line.getByRole('checkbox', { name: 'Same tag' })).not.toBeChecked();
       await expect(line.getByRole('checkbox', { name: 'Major' })).toHaveCount(0);
+      await expect(line.locator('[data-rule-tag]').filter({ hasText: 'db' })).toContainText('it has no patch step');
       await line.getByRole('checkbox', { name: 'Patch' }).focus();
       await page.keyboard.press('Space');
       await line.getByRole('checkbox', { name: 'Sun' }).focus();
@@ -92,7 +93,7 @@ test('an owner sets when a stack updates by itself, by keyboard', async ({ page 
       await line.getByLabel('Time zone').fill('Europe/London');
       expect(await overflow(page)).toBeLessThanOrEqual(0);
       await line.scrollIntoViewIfNeeded();
-      await info.attach(`rule form ${theme} ${width}`, { body: await page.screenshot(), contentType: 'image/png' });
+      await info.attach(`rule form ${theme} ${width}`, { body: await page.screenshot({ path: `.shots/rule-form-${theme}-${width}.png` }), contentType: 'image/png' });
       await line.getByLabel('Time zone').press('Enter');
       await expect(line).toContainText('By itself: patch; Mon, Tue, Wed, Thu, Fri, Sat 03:00 to 05:00 (Europe/London)');
       await expect(edit).toBeFocused();

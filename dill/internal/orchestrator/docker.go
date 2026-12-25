@@ -185,6 +185,9 @@ func (d *DockerEngine) volumeMounts(ctx context.Context, name string, volumes []
 	var tmpfsMap map[string]string
 	var err error
 	for _, v := range volumes {
+		if v.Relabel != "" && probe == "" {
+			continue // one of relabelledBinds
+		}
 		source := v.Source
 		if v.Type == "volume" {
 			source = v.EngineName(stackName)
@@ -248,6 +251,19 @@ func (d *DockerEngine) volumeMounts(ctx context.Context, name string, volumes []
 		mounts = append(mounts, m)
 	}
 	return mounts, tmpfsMap, nil
+}
+
+// relabelledBinds are the binds to relabel, which Docker takes only in this
+// form. It makes a missing source of these, so a probe, which goes first and
+// changes no label, mounts them the other way: that refuses a missing source.
+func relabelledBinds(volumes []config.VolumeMount) []string {
+	var binds []string
+	for _, v := range volumes {
+		if v.Relabel != "" {
+			binds = append(binds, v.Source+":"+v.Target+":"+strings.Join(volumeOptions(v), ","))
+		}
+	}
+	return binds
 }
 
 // secretBinds mounts secret files read-only.
@@ -320,7 +336,9 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		return "", err
 	}
 
+	var binds []string
 	if probe == "" {
+		binds = relabelledBinds(volumes)
 		for _, v := range svc.CarriedVolumes {
 			mounts = append(mounts, mount.Mount{Type: mount.TypeVolume, Source: v.Source, Target: v.Target, ReadOnly: v.ReadOnly})
 		}
@@ -408,6 +426,7 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		Privileged:    svc.Privileged,
 		PortBindings:  portBindings,
 		Mounts:        mounts,
+		Binds:         binds,
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyMode(svc.Restart), MaximumRetryCount: svc.RetryLimit()},
 		CapAdd:        strslice.StrSlice(svc.CapAdd),
 		CapDrop:       strslice.StrSlice(svc.CapDrop),
@@ -629,6 +648,17 @@ func (d *DockerEngine) ListStacks(ctx context.Context) ([]StackStatus, error) {
 	return out, nil
 }
 
+// envMap is the KEY=VALUE pairs of an engine's answer.
+func envMap(pairs []string) map[string]string {
+	env := make(map[string]string, len(pairs))
+	for _, e := range pairs {
+		if k, v, ok := strings.Cut(e, "="); ok {
+			env[k] = v
+		}
+	}
+	return env
+}
+
 func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveConfig, error) {
 	info, err := d.cli.ContainerInspect(ctx, name)
 	if err != nil {
@@ -649,12 +679,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	}
 
 	// Env: split "KEY=VAL" pairs into a map.
-	env := make(map[string]string, len(info.Config.Env))
-	for _, e := range info.Config.Env {
-		if k, v, ok := strings.Cut(e, "="); ok {
-			env[k] = v
-		}
-	}
+	env := envMap(info.Config.Env)
 
 	ports := dockerPorts(info.HostConfig.NetworkMode, info.HostConfig.PortBindings, info.Config.ExposedPorts)
 
@@ -695,7 +720,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 			ReadOnly: !m.RW,
 		}
 		if m.Type == mount.TypeBind {
-			vm.Propagation = string(m.Propagation)
+			vm.Propagation, vm.Relabel = string(m.Propagation), config.RelabelOf(m.Mode)
 		}
 		volumes = append(volumes, vm)
 		if m.Type == mount.TypeVolume && m.Name != "" {
@@ -744,6 +769,14 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	// image is gone these stay unknown, so the caller sees a difference.
 	platform, imageUser := "", ""
 	var imageHealthTest, imageVolumes []string
+	var imageEnv map[string]string
+	imageLabels := map[string]string{}
+	// Docker Desktop labels a container with the folders it shares with it.
+	for k, v := range userLabels {
+		if strings.HasPrefix(k, "desktop.docker.io/") {
+			imageLabels[k] = v
+		}
+	}
 	if info.Image != "" {
 		image, err := d.cli.ImageInspect(ctx, info.Image)
 		switch {
@@ -752,6 +785,8 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 			if c := image.Config; c != nil {
 				imageUser = c.User
 				imageVolumes = slices.Sorted(maps.Keys(c.Volumes))
+				imageEnv = envMap(c.Env)
+				maps.Copy(imageLabels, c.Labels)
 				if healthTest != nil && c.Healthcheck != nil {
 					imageHealthTest = c.Healthcheck.Test
 				}
@@ -793,6 +828,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		Ulimits:      ulimits,
 		Sysctls:      maps.Clone(info.HostConfig.Sysctls),
 		SysctlsKnown: true,
+		RelabelKnown: true,
 		TTY:          info.Config.Tty,
 		StdinOpen:    info.Config.OpenStdin,
 		ShmSize:      info.HostConfig.ShmSize,
@@ -848,6 +884,8 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		ImageHealthTest:  imageHealthTest,
 		ImageUser:        imageUser,
 		ImageVolumes:     imageVolumes,
+		ImageEnv:         imageEnv,
+		ImageLabels:      imageLabels,
 		Entrypoint:       []string(info.Config.Entrypoint),
 		Command:          []string(info.Config.Cmd),
 		CapAdd:           normalizeCaps(info.HostConfig.CapAdd),

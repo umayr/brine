@@ -3,8 +3,6 @@ package importer
 import (
 	"fmt"
 	"path"
-	"regexp"
-	"slices"
 	"strings"
 	"unicode"
 
@@ -73,6 +71,10 @@ func isBindSource(source string) bool {
 	return path.IsAbs(source) || strings.HasPrefix(source, ".") || strings.HasPrefix(source, "~") || strings.Contains(source, "$")
 }
 
+// homeVariable is what the recipe reads for ~. It is not HOME, which the dill
+// program has already, perhaps of another user.
+const homeVariable = "HOME_FOLDER"
+
 // bindSource translates the source of a bind mount. It returns the path or
 // template to write, and whether it is a variable path, which the recipe checks
 // when it is evaluated.
@@ -84,8 +86,13 @@ func (p bindPlace) bindSource(at *yaml.Node, source string) (mount, error) {
 	if strings.ContainsFunc(source, unicode.IsControl) {
 		return bad("bind paths cannot hold control characters")
 	}
-	if strings.HasPrefix(source, "~") {
-		return bad("bind paths cannot start with ~")
+	if rest, home := strings.CutPrefix(source, "~"); home {
+		if rest != "" && rest[0] != '/' {
+			return bad("the home folder of a named user is not known")
+		}
+		m, err := p.bindSource(at, "${"+homeVariable+"}"+rest)
+		m.note = fmt.Sprintf("%s is in the home folder of whoever ran Compose. Set the variable %s to that folder's full path on the target.", source, homeVariable)
+		return m, err
 	}
 	parts, _ := parseTemplate(source)
 	if hasVariable(source) {
@@ -167,71 +174,4 @@ func (p bindPlace) sourcePkl(m mount) string {
 func mustParse(s string) []tmplPart {
 	parts, _ := parseTemplate(s)
 	return parts
-}
-
-var digits = regexp.MustCompile(`^[0-9]{1,5}$`)
-
-// portSpec is a Compose short port, [host_ip:]published:target[/protocol],
-// whose numbers and address may read variables.
-type portSpec struct{ host, published, target, protocol string }
-
-func parsePort(value string) (portSpec, bool) {
-	var p portSpec
-	parts := splitOutsideBraces(value, '/')
-	if len(parts) > 2 {
-		return p, false
-	}
-	p.protocol = "tcp"
-	if len(parts) == 2 {
-		p.protocol = parts[1]
-	}
-	parts = splitOutsideBraces(parts[0], ':')
-	if len(parts) == 3 {
-		p.host, parts = parts[0], parts[1:]
-	}
-	if len(parts) != 2 || checkTemplate(value) != nil {
-		return p, false
-	}
-	p.published, p.target = parts[0], parts[1]
-	// A default that holds a separator would change how Compose splits the port.
-	if _, splits := variablesOf(value, "/"); splits || p.protocol != "tcp" && p.protocol != "udp" {
-		return p, false
-	}
-	for _, number := range []string{p.published, p.target} {
-		if _, splits := variablesOf(number, ":"); splits || !hasVariable(number) && !digits.MatchString(number) {
-			return p, false
-		}
-	}
-	if _, splits := variablesOf(p.host, ":"); splits {
-		return p, false
-	}
-	return p, true
-}
-
-func (p portSpec) variable() bool {
-	return slices.ContainsFunc([]string{p.host, p.published, p.target}, hasVariable)
-}
-
-func portNumberPkl(s string) string {
-	names, _ := variablesOf(s, "")
-	if len(names) == 0 {
-		return strings.TrimLeft(s, "0")
-	}
-	return `(let (p0 = ` + templateExpr(mustParse(s), 0) + `) if (p0.matches(Regex(#"[0-9]{1,5}"#))) p0.toInt() ` +
-		`else throw(` + pklString("the port from "+names[0]+" must be a number") + `))`
-}
-
-func (p portSpec) render(b *strings.Builder) {
-	fmt.Fprintf(b, "        new Port { target = %s; published = %s", portNumberPkl(p.target), portNumberPkl(p.published))
-	switch {
-	case hasVariable(p.host):
-		// Compose takes an empty address as every address.
-		fmt.Fprintf(b, `; hostIp = (let (h0 = %s) if (h0.isEmpty) null else h0)`, templateExpr(mustParse(p.host), 0))
-	case p.host != "":
-		fmt.Fprintf(b, "; hostIp = %s", pklString(p.host))
-	}
-	if p.protocol != "tcp" {
-		fmt.Fprintf(b, "; protocol = %s", pklString(p.protocol))
-	}
-	b.WriteString(" }\n")
 }

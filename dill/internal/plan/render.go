@@ -33,7 +33,7 @@ func Readable(diffs []FieldDiff) []FieldDiff {
 	if len(diffs) > 1 {
 		return slices.Delete(slices.Clone(diffs), at, at+1)
 	}
-	return []FieldDiff{{Field: "configuration", Before: "as deployed", After: "changed in a setting the engine does not report"}}
+	return []FieldDiff{{Field: "configuration", Before: "as deployed", After: "changed in a setting this plan cannot name"}}
 }
 
 // Render writes the text plan and returns the first write error, if any.

@@ -2,7 +2,6 @@ package host
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -84,10 +83,6 @@ type Validation struct {
 // the text to a temporary dill-validate-*.pkl beside it and removes that before
 // returning, so the directory must be writable.
 //
-// For a recipe that evaluates and declares secrets, an invalid result has a
-// fixed Detail and no diagnostics. One that does not evaluate cannot be known to
-// declare any, and is reported like any other, as dill validate does.
-//
 // An invalid recipe is not an error: the error is an [*Error] for a check that
 // could not run.
 func Validate(ctx context.Context, options ValidateOptions, recipe Recipe, entrypointText *string) (Validation, error) {
@@ -134,15 +129,13 @@ func Validate(ctx context.Context, options ValidateOptions, recipe Recipe, entry
 // invalidity says why loading a recipe failed: an invalid recipe is a
 // Validation, and a check that could not run is an error.
 func invalidity(ctx context.Context, err error, recipe Recipe, evaluator *config.Confined) (Validation, error) {
-	values := knownValues(recipe.Variables, evaluator.Output)
+	values := config.KnownValues(recipe.Variables, evaluator.Output)
 	var evaluation *config.EvaluatorError
 	var invalid *config.InvalidError
 	switch {
 	case ctx.Err() != nil:
 		return Validation{}, contextError(ctx)
-	// Once a recipe is known to declare secrets, why it is invalid is not
-	// repeated, as config.Load does for the command.
-	case errors.Is(err, config.ErrSecretUnavailable) || declaresSecrets(evaluator.Output):
+	case errors.Is(err, config.ErrSecretUnavailable):
 		return Validation{Reason: ReasonSecretUnavailable, Detail: config.ErrSecretUnavailable.Error()}, nil
 	case errors.As(err, &evaluation) && evaluator.NoNetwork && refusedNetwork(evaluation.Error()):
 		return Validation{Reason: ReasonEvaluationFailed, Detail: "needs the network", NeedsNetwork: true}, nil
@@ -163,31 +156,6 @@ func invalidity(ctx context.Context, err error, recipe Recipe, evaluator *config
 var refusedNetworkPattern = regexp.MustCompile("Refusing to (?:load module|read resource) `https:")
 
 func refusedNetwork(message string) bool { return refusedNetworkPattern.MatchString(message) }
-
-// declaresSecrets reports whether an evaluated configuration declares or grants
-// a secret.
-func declaresSecrets(evaluated []byte) bool {
-	var out struct {
-		Config struct {
-			Secrets  []json.RawMessage
-			Services map[string]struct{ Secrets []json.RawMessage }
-			Jobs     map[string]struct{ Secrets []json.RawMessage }
-		}
-	}
-	// A shape that does not decode still fills what it can.
-	_ = json.Unmarshal(evaluated, &out)
-	for _, service := range out.Config.Services {
-		if len(service.Secrets) > 0 {
-			return true
-		}
-	}
-	for _, job := range out.Config.Jobs {
-		if len(job.Secrets) > 0 {
-			return true
-		}
-	}
-	return len(out.Config.Secrets) > 0
-}
 
 // Format returns text formatted as Pkl source. It reads no file.
 func Format(ctx context.Context, options ValidateOptions, text string) (string, error) {

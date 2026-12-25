@@ -5,6 +5,7 @@ package host_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -290,42 +291,78 @@ func TestValidateProjectStaysInsideRoot(t *testing.T) {
 	}
 }
 
-// The command says only that a configuration with secrets is unavailable.
-// Validate reports it invalid with the same fixed text and nothing else.
-func TestValidateSecretRecipeIsMasked(t *testing.T) {
+// A recipe with secrets says what is wrong with it, like any other. The values
+// it holds are left out.
+func TestValidateSecretRecipeSaysWhy(t *testing.T) {
 	schema, err := filepath.Abs("../dill.pkl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	amends := "amends \"" + schema + "\"\n"
-	const declared = `  secrets { new { name = "db" } }
-`
+	const declared = `secrets { new { name = "db" } }; `
 	const granted = `secrets { new { name = "db"; target = "/run/secrets/db" } }`
-	for name, body := range map[string]string{
-		// Rejected by the loader, after decoding.
-		"dependency": `config {
-  name = "x"
-  engine = "docker"
-` + declared + `  services { ["planted-service"] { image = "planted-image"; environment { ["K"] = "planted-value" }; dependsOn { new { service = "planted-missing" } }; ` + granted + ` } }
-}`,
-		// Only granted, never declared.
-		"undeclared": `config {
-  name = "x"
-  engine = "docker"
-  services { ["planted-service"] { image = "planted-image"; dependsOn { new { service = "planted-missing" } }; ` + granted + ` } }
-}`,
+	const env = `environment { ["K"] = "planted-value"; ["V"] = read("env:TOKEN") }; `
+	for name, tc := range map[string]struct {
+		body, want string
+		reason     host.Reason
+	}{
+		"dependency": {declared + `services { ["app"] { image = "nginx"; ` + env + `dependsOn { new { service = "missing" } }; ` + granted + ` } }`,
+			`service "app" dependsOn[0]: "missing" is not defined`, host.ReasonInvalidConfig},
+		"volume": {declared + `services { ["app"] { image = "nginx"; ` + env + `mounts { new VolumeMount { volume = "data"; target = "/data" } }; ` + granted + ` } }`,
+			"volume is not declared in volumes", host.ReasonInvalidConfig},
+		"undeclared secret": {`services { ["app"] { image = "nginx"; ` + env + granted + ` } }`,
+			`service "app": secret "db" is not declared`, host.ReasonInvalidConfig},
+		"mount over a secret": {declared + `services { ["app"] { image = "nginx"; ` + env + `mounts { new TmpfsMount { target = "/run/secrets" } }; ` + granted + ` } }`,
+			`service "app": secret "db" and another mount overlap at /run/secrets/db`, host.ReasonInvalidConfig},
+		"value in the message": {declared + `services { ["app"] { image = "nginx"; ` + env + `dependsOn { new { service = read("env:TOKEN") } }; ` + granted + ` } }`,
+			`[redacted]`, host.ReasonInvalidConfig},
+		"type": {declared + `services { ["app"] { image = "nginx"; restart = read("env:TOKEN"); ` + granted + ` } }`,
+			"restart", host.ReasonEvaluationFailed},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root := project(t, map[string]string{"main.pkl": amends + body})
+			root := project(t, map[string]string{"main.pkl": "amends \"" + schema + "\"\nconfig {\n name = \"x\"; engine = \"docker\"; " + tc.body + "\n}"})
 			entrypoint, err := filepath.Rel("/", filepath.Join(root, "main.pkl"))
 			if err != nil {
 				t.Fatal(err)
 			}
 			got := validate(t, "/", entrypoint, map[string]string{"TOKEN": "planted-variable"}, nil)
-			if got.Valid || got.Reason != host.ReasonSecretUnavailable || got.Detail != "Secret configuration or source unavailable." || len(got.Diagnostics) != 0 {
-				t.Fatal(got)
+			if got.Valid || got.Reason != tc.reason || !strings.Contains(got.Detail, tc.want) {
+				t.Fatalf("%+v", got)
+			}
+			if said := fmt.Sprintf("%+v", got); tc.reason == host.ReasonInvalidConfig && strings.Contains(said, "planted-") || strings.Contains(said, "planted-variable") {
+				t.Fatalf("a value is shown: %s", said)
 			}
 		})
+	}
+}
+
+// Pkl quotes a value it refuses, escaped, and cut when it is long. None of
+// these forms may leave in the detail or the diagnostics.
+func TestValidateHidesQuotedValues(t *testing.T) {
+	long := strings.Repeat("s3cret-Part/", 40)
+	for name, value := range map[string]string{
+		"plain":      "s3cret-value",
+		"escaped":    "s3cret\"with\\escapes\tand tab",
+		"many lines": "-----BEGIN KEY-----\ns3cret-line\nab\n-----END KEY-----",
+		"cut":        long,
+		"cut quote":  "s3cret\"" + long,
+	} {
+		for form, body := range map[string]string{
+			"constraint": `a: String(length < 3) = read("env:TOKEN")`,
+			"derived":    `a: String(this.toUpperCase().reverse().length < 3) = read("env:TOKEN")`,
+			"number":     `a: Int = read("env:TOKEN").toInt()`,
+			"thrown":     `a = throw("refused " + read("env:TOKEN"))`,
+		} {
+			t.Run(name+"/"+form, func(t *testing.T) {
+				root := project(t, map[string]string{"main.pkl": body})
+				got := validate(t, root, "main.pkl", map[string]string{"TOKEN": value}, nil)
+				if got.Valid || got.Reason != host.ReasonEvaluationFailed || !strings.Contains(got.Detail, "env:TOKEN") {
+					t.Fatalf("%+v", got)
+				}
+				if said := strings.ToLower(fmt.Sprintf("%+v", got)); strings.Contains(said, "s3cret") || strings.Contains(said, "terc3s") || strings.Contains(said, "begin key") {
+					t.Fatalf("a value is shown: %s", said)
+				}
+			})
+		}
 	}
 }
 
