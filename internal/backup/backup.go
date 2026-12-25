@@ -533,7 +533,10 @@ func remove(root string) error {
 }
 
 // Verify checks that a snapshot holds exactly what its manifest lists.
-func Verify(snapshot string) (Manifest, error) {
+func Verify(snapshot string) (Manifest, error) { return verify(snapshot, true) }
+
+// verify without contents reads no file: it compares names, kinds and sizes.
+func verify(snapshot string, contents bool) (Manifest, error) {
 	var manifest Manifest
 	data, err := os.ReadFile(filepath.Join(snapshot, manifestName))
 	if err != nil || json.Unmarshal(data, &manifest) != nil || manifest.Format != 1 || len(manifest.Entries) == 0 {
@@ -574,8 +577,13 @@ func Verify(snapshot string) (Manifest, error) {
 			return fmt.Errorf("snapshot has an unlisted or changed entry: %s", name)
 		}
 		if e.Type == typeFile {
-			size, sum, err := copyFile(path, "")
-			if err != nil || size != e.Size || sum != e.SHA256 {
+			info, err := d.Info()
+			ok := err == nil && info.Size() == e.Size
+			if ok && contents {
+				size, sum, err := copyFile(path, "")
+				ok = err == nil && size == e.Size && sum == e.SHA256
+			}
+			if !ok {
 				return fmt.Errorf("snapshot file does not match its manifest: %s", name)
 			}
 		}
@@ -658,9 +666,11 @@ func snapshots(destination string) ([]string, error) {
 	return names, nil
 }
 
-// Prune keeps the newest keep verified snapshots and removes older verified
-// ones. A snapshot that fails verification is neither counted nor removed.
-func Prune(destination string, keep int) (removed, unverified []string, err error) {
+// prune keeps the newest keep verified snapshots and removes older verified
+// ones. A snapshot that fails verification is neither counted nor removed. read
+// says when the files of each were last read; those read within recheck are not
+// read again, only looked at.
+func prune(destination string, keep int, read map[string]time.Time) (removed, unverified []string, err error) {
 	if keep < 1 {
 		return nil, nil, errors.New("retention must keep at least one snapshot")
 	}
@@ -671,9 +681,14 @@ func Prune(destination string, keep int) (removed, unverified []string, err erro
 	kept := 0
 	for _, name := range names {
 		path := filepath.Join(destination, name)
-		if _, err := Verify(path); err != nil {
+		contents := time.Since(read[name]) >= recheck
+		if _, err := verify(path, contents); err != nil {
+			delete(read, name)
 			unverified = append(unverified, name)
 			continue
+		}
+		if contents {
+			read[name] = time.Now()
 		}
 		if kept < keep {
 			kept++
@@ -682,6 +697,7 @@ func Prune(destination string, keep int) (removed, unverified []string, err erro
 		if err := remove(path); err != nil {
 			return removed, unverified, fmt.Errorf("cannot remove expired snapshot %s", name)
 		}
+		delete(read, name)
 		removed = append(removed, name)
 	}
 	return removed, unverified, nil

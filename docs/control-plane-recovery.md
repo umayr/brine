@@ -11,7 +11,7 @@ Start Brine, with sign-in on, with:
 |---|---|
 | `--backup-dir` | Absolute folder outside every state folder. Created 0700; an existing one must be 0700 and Brine's. No group- or world-writable parent (not under `/tmp`), no extended ACL |
 | `--backup-keep` | Required, at least 1 |
-| `--backup-interval` | `0` (default) is manual only; else at least `1m`, such as `24h`. An overdue run starts at startup |
+| `--backup-interval` | `0` (default) is manual only; else at least `1m`, such as `24h`. An overdue run starts at startup; a failed one is tried again after 10 minutes, then after twice as long each time, up to the interval |
 
 **Back up now** is on **Settings → Backup** (browser session only), or:
 
@@ -24,9 +24,9 @@ curl -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/api/backu
 **copy the source history key** (if used) separately: it is not in a snapshot,
 and without it the archive cannot be opened.
 
-There are no notifications for a failed backup. Check Attention (failed or
-overdue scheduled runs, unreadable history), **Settings → Backup**, the log, or
-`history.json` in the backup folder (newest 100).
+[Alerts](alerts.md) can say that a backup failed. Attention shows failed or
+overdue scheduled runs and an unreadable history; **Settings → Backup**, the log
+and `history.json` in the backup folder (newest 100) say why.
 
 ## Restore
 
@@ -104,7 +104,9 @@ It publishes nothing and leaves retention alone if a stack stays busy 30 seconds
 state keeps changing, a key or database cannot be copied, a file is unreadable or
 special, or the copy does not load. A `.partial-*` folder after a crash is removed
 by the next run. Retention keeps the newest `--backup-keep` that verify, never
-removes the newest, and leaves damaged ones. Do not edit state by hand while
+removes the newest, and leaves damaged ones. Each run looks at the names and sizes
+of all files in every kept snapshot, and reads their contents again once a week
+and after Brine starts. Do not edit state by hand while
 Brine runs: a multi-step change can escape the check.
 
 ## Without built-in snapshots

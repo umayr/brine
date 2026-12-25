@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -101,7 +102,7 @@ func TestInterruptedSnapshotIsFailedAndNeverCounted(t *testing.T) {
 	// What a crash leaves behind: a staging directory, never a published name.
 	stale := filepath.Join(runner.Destination, ".partial-crashed")
 	must(t, os.MkdirAll(filepath.Join(stale, "files"), 0700))
-	_, _, err = Prune(runner.Destination, 1)
+	_, _, err = prune(runner.Destination, 1, map[string]time.Time{})
 	must(t, err)
 	if _, err := Verify(filepath.Join(runner.Destination, first.Snapshot)); err != nil {
 		t.Fatal("verified snapshot lost", err)
@@ -162,22 +163,22 @@ func TestRetention(t *testing.T) {
 		must(t, err)
 		names = append(names, name)
 	}
-	if _, _, err := Prune(destination, 0); err == nil {
+	if _, _, err := prune(destination, 0, map[string]time.Time{}); err == nil {
 		t.Fatal("retention of zero accepted")
 	}
-	removed, _, err := Prune(destination, 9)
+	removed, _, err := prune(destination, 9, map[string]time.Time{})
 	must(t, err)
 	if len(removed) != 0 {
 		t.Fatal(removed)
 	}
 	// The newest is damaged: it must not count, and the newest verified stays.
 	must(t, os.Remove(filepath.Join(destination, names[3], manifestName)))
-	removed, unverified, err := Prune(destination, 2)
+	removed, unverified, err := prune(destination, 2, map[string]time.Time{})
 	must(t, err)
 	if !slices.Equal(removed, names[:1]) || !slices.Equal(unverified, names[3:]) {
 		t.Fatal(removed, unverified)
 	}
-	_, _, err = Prune(destination, 1)
+	_, _, err = prune(destination, 1, map[string]time.Time{})
 	must(t, err)
 	if got := published(t, destination); !slices.Equal(got, []string{names[3], names[2]}) {
 		t.Fatal(got)
@@ -238,7 +239,7 @@ func TestScheduleFollowsNewestSnapshot(t *testing.T) {
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		Runner{Destination: destination, Keep: 9, Source: src}.Schedule(ctx, 100*time.Millisecond)
+		(&Runner{Destination: destination, Keep: 9, Source: src}).Schedule(ctx, 100*time.Millisecond)
 	}()
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
@@ -256,6 +257,69 @@ func TestScheduleFollowsNewestSnapshot(t *testing.T) {
 	// A run the end cuts short may be recorded after it, so any success will do.
 	if !slices.ContainsFunc(records, func(r Record) bool { return r.Trigger == "schedule" && r.Result == Succeeded }) {
 		t.Fatalf("no scheduled run was recorded as a success: %+v", records)
+	}
+}
+
+// A stack that is busy at the backup hour must not cost the day's backup.
+func TestAFailedScheduledSnapshotIsTriedAgainSoon(t *testing.T) {
+	src, root := fixture(t)
+	destination := filepath.Join(root, "backups")
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		start, failures := time.Now(), 4
+		var tries []time.Duration
+		src.Lock = func(context.Context) (func(), error) {
+			tries = append(tries, time.Since(start).Round(time.Minute))
+			if len(tries) <= failures {
+				return nil, errors.New("stack demo is busy")
+			}
+			if len(tries) == failures+2 {
+				cancel()
+			}
+			return func() {}, nil
+		}
+		(&Runner{Destination: destination, Keep: 9, Source: src}).Schedule(ctx, time.Hour)
+		want := []time.Duration{0, 10 * time.Minute, 30 * time.Minute, 70 * time.Minute, 130 * time.Minute, 190 * time.Minute}
+		if !slices.Equal(tries, want) {
+			t.Errorf("tried after %v, want %v", tries, want)
+		}
+	})
+}
+
+// Retention reads the kept snapshots again only once in a while, but looks at
+// each of them every time.
+func TestRetentionReadsAKeptSnapshotOnceInAWhile(t *testing.T) {
+	src, root := fixture(t)
+	runner := Runner{Destination: filepath.Join(root, "backups"), Keep: 2, Source: src}
+	run := func() Record {
+		t.Helper()
+		record, err := runner.Run(t.Context(), "schedule")
+		must(t, err)
+		return record
+	}
+	first, second := run(), run()
+	file := filepath.Join(runner.Destination, second.Snapshot, "files", "data", "stacks", "demo", "compose.pkl")
+	content, err := os.ReadFile(file)
+	must(t, err)
+	content[0]++
+	must(t, os.WriteFile(file, content, 0600))
+	runner.read[first.Snapshot] = time.Now().Add(-recheck)
+	runner.read[second.Snapshot] = time.Now().Add(-recheck)
+	third := run()
+	if len(third.Removed) != 0 || !strings.Contains(third.Reason, second.Snapshot) {
+		t.Fatal("a damaged snapshot counted as kept", third)
+	}
+	if time.Since(runner.read[first.Snapshot]) > time.Minute {
+		t.Error("the snapshot that was read is not remembered")
+	}
+	// Read a moment ago, so only looked at: a missing or cut file still shows.
+	must(t, os.Truncate(filepath.Join(runner.Destination, third.Snapshot, "files", "data", "stacks", "demo", "compose.pkl"), 1))
+	fourth := run()
+	if len(fourth.Removed) != 0 || !strings.Contains(fourth.Reason, third.Snapshot) {
+		t.Fatal("a cut snapshot counted as kept", fourth)
+	}
+	if fifth := run(); !slices.Equal(fifth.Removed, []string{first.Snapshot}) {
+		t.Fatal("the oldest is not removed once two newer ones are good", fifth)
 	}
 }
 
