@@ -105,11 +105,11 @@ func (w keeperOf) Keep(ctx context.Context, stack, target webhooks.Resource, k w
 }
 
 func (w keeperOf) Storage(ctx context.Context, st *store.Stack) (*agentapi.CheckStorageResponse, error) {
-	return w.s.web.CheckStorage(ctx, st)
+	return w.s.deploys.CheckStorage(ctx, st)
 }
 
 func (w keeperOf) May(ctx context.Context, st *store.Stack) (time.Time, error) {
-	return w.s.web.MayKeep(ctx, st)
+	return w.s.deploys.MayKeep(ctx, st)
 }
 
 // Request records what Brine sends by itself in the audit log, as a person's
@@ -127,7 +127,7 @@ func (w keeperOf) Request(ctx context.Context, st *store.Stack, action hostdeplo
 		}
 	}
 	record()
-	err := w.s.web.Keep(ctx, st.Name, action, services)
+	err := w.s.deploys.Keep(ctx, st.Name, action, services)
 	e.Time, e.Result, e.Status = time.Now(), audit.ResultAccepted, http.StatusOK
 	if err != nil {
 		e.Result, e.Status = audit.ResultInvalid, http.StatusConflict
