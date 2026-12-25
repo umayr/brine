@@ -15,8 +15,8 @@ func TestRemoveAbandonedTakesOnlyItsOwn(t *testing.T) {
 	if _, err := s.Create("web", "x"); err != nil {
 		t.Fatal(err)
 	}
-	gone := []string{"stacks/.git-attempt-123", ".stack-new-45", ".recipes-attempt-6"}
-	kept := []string{"stacks/web", "stacks/.git-attempt-mine", "stacks/web/.stack-new-45", ".stack-new-", ".stack-new-45.bak", "recipes", "elsewhere"}
+	gone := []string{"stacks/.git-attempt-123", ".stack-new-45", ".recipes-attempt-6", "catalogs/.new-8"}
+	kept := []string{"stacks/web", "stacks/.git-attempt-mine", ".new-8", "stacks/.new-8", "stacks/web/.stack-new-45", ".stack-new-", ".stack-new-45.bak", "recipes", "elsewhere"}
 	for _, name := range append(gone, kept...) {
 		if err := os.MkdirAll(filepath.Join(dir, name, "stacks", "demo"), 0o700); err != nil {
 			t.Fatal(err)
