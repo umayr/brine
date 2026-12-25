@@ -15,6 +15,9 @@ import (
 	"github.com/umayr/brine/internal/snapshothistory"
 )
 
+// StateAdvice is what to do about a file of Brine's state that cannot be used.
+const StateAdvice = "After going back to an older Brine, start the newer one again, or put back the copy of the data folder made before the upgrade. Otherwise restore the file from a backup. See https://github.com/umayr/brine/blob/main/docs/upgrading.md"
+
 type Config struct {
 	Port                string
 	Bind                string // literal listen address

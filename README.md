@@ -276,6 +276,9 @@ flag or environment is changed there instead. A
 Brine keeps everything in `--data-dir`, which must be private: see
 [data folder rules](docs/security.md#data-folder). [Back it up](docs/control-plane-recovery.md).
 
+**Before you upgrade**, copy it: an older Brine may refuse what a newer one
+wrote. See [upgrading and going back](docs/upgrading.md).
+
 ## Flags
 
 `brine --help` prints them. Paired hosts run `brine agent`, with

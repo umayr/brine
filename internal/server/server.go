@@ -219,6 +219,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	if err := s.openSecretSources(); err != nil {
 		return err
 	}
+	s.logUnreadableState()
 	if s.cfg.SourceHistoryDir != "" {
 		archive, err := snapshothistory.OpenSourceArchive(s.cfg.SourceHistoryDir, s.cfg.SourceHistoryKey, s.cfg.DataDir, s.cfg.SourceHistoryLimits)
 		if err != nil {

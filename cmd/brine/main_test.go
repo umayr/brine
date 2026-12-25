@@ -97,4 +97,12 @@ func TestGeneratedCredentialsShownOnceAndNotLoggedOrStored(t *testing.T) {
 	if _, err := buildAuth(cfg, &shown); err != nil || shown.Len() != 0 {
 		t.Fatal("secrets offered again", err)
 	}
+	// A file this Brine does not know is named, with what to do.
+	if err := os.WriteFile(cfg.DataDir+"/credentials.json", append([]byte(`{"from_a_newer_brine":1,`), raw[1:]...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = buildAuth(cfg, &shown)
+	if err == nil || !strings.Contains(err.Error(), "credentials.json is damaged, or a newer Brine wrote it") || !strings.Contains(err.Error(), "docs/upgrading.md") || shown.Len() != 0 {
+		t.Fatalf("a newer credentials.json: %v", err)
+	}
 }

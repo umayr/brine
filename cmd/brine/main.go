@@ -347,7 +347,7 @@ func publishedImage() string {
 func openHosts(cfg *config.Config) (*hosts.Manager, error) {
 	paired, err := hosts.Open(filepath.Join(cfg.DataDir, "hosts"), agentImage(cfg), log.Printf)
 	if err != nil {
-		return nil, fmt.Errorf("open paired hosts: %w", err)
+		return nil, fmt.Errorf("open paired hosts: %w. %s", err, config.StateAdvice)
 	}
 	paired.SetBrineVersion(version)
 	return paired, nil
@@ -377,13 +377,13 @@ func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 		return nil, fmt.Errorf("resolve credentials in %s: %w%s", cfg.DataDir, err, dataDirRule(err))
 	}
 	if err := authn.EnablePeople(cfg.DataDir); err != nil {
-		log.Printf("personal API tokens are not accepted and nobody can sign in through a provider: %v", err)
+		log.Printf("personal API tokens are not accepted and nobody can sign in through a provider: %v. %s", err, config.StateAdvice)
 	}
 	if err := authn.EnableLimitedTokens(cfg.DataDir); err != nil {
-		log.Printf("tokens limited to stacks are not accepted: %v", err)
+		log.Printf("tokens limited to stacks are not accepted: %v. %s", err, config.StateAdvice)
 	}
 	if err := authn.EnableFactors(cfg.DataDir); err != nil {
-		log.Printf("nobody can sign in with the local password: %v: inspect the file, or stop Brine and remove the second factors with brine --reset-second-factor --data-dir %s", err, cfg.DataDir)
+		log.Printf("nobody can sign in with the local password: %v: inspect the file, or stop Brine and remove the second factors with brine --reset-second-factor --data-dir %s. %s", err, cfg.DataDir, config.StateAdvice)
 	}
 	switch {
 	case cfg.OIDC.Set():
@@ -414,9 +414,12 @@ func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 	return authn, nil
 }
 
-// dataDirRule says what the data folder has to be when its state was refused.
+// dataDirRule says what to do when the data folder or its state was refused.
 func dataDirRule(err error) string {
-	if !errors.Is(err, auth.ErrCredentialState) {
+	switch {
+	case errors.Is(err, auth.ErrCredentialDocument):
+		return ". " + config.StateAdvice
+	case !errors.Is(err, auth.ErrCredentialState):
 		return ""
 	}
 	return " (the folder must belong to the user Brine runs as, with mode 0700; its files 0600; nobody else may write to a folder above it, and none may be a symlink)"

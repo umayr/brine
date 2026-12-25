@@ -32,6 +32,7 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 - [Webhooks and schedules](webhooks.md): triggers, events, signatures.
 - [Apps that come back by themselves](reliability.md): late storage, unhealthy apps.
 - [Alerts](alerts.md): ntfy, Pushover, Discord, Slack.
+- [Upgrading Brine](upgrading.md): what to copy first, and how to go back.
 - [Backing up Brine](control-plane-recovery.md): snapshots and restore.
 - [Security](security.md): who reaches what, credentials, data folder.
 - [Signing in](sign-in.md): a second factor, or a provider (OpenID Connect) and People.
