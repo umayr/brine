@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/metricshistory"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type listedHosts struct {
@@ -75,9 +76,7 @@ func TestMetricsHistoryRunsAndIsBackedUp(t *testing.T) {
 		t.Fatal("a history left from an earlier run is not in backups")
 	}
 	dest := filepath.Join(t.TempDir(), "copy.db")
-	if err := copyTo(context.Background(), dest); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, copyTo(context.Background(), dest))
 	if h, err := metricshistory.Open(dest, 0); err != nil {
 		t.Fatalf("the copy does not open: %v", err)
 	} else {
@@ -104,9 +103,7 @@ func TestMetricsHistoryRunsAndIsBackedUp(t *testing.T) {
 func TestAHistoryThatCannotOpenDoesNotStopBrine(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir, cfg.MetricsHistoryEnabled = t.TempDir(), true
-	if err := os.Mkdir(filepath.Join(cfg.DataDir, metricshistory.FileName), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Mkdir(filepath.Join(cfg.DataDir, metricshistory.FileName), 0o700))
 	s := newServer(t, Deps{Config: cfg})
 	s.recordMetricsHistory()()
 	if s.history.Status().Reason == "" {

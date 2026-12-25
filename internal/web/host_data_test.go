@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -165,9 +166,7 @@ func TestRestoreReviewSaysWhatItRedeploys(t *testing.T) {
 			t.Fatalf("review lacks %q: %s", want, out)
 		}
 	}
-	if err := r.store.WriteFile("web", "compose.pkl", "amends \"x\"\n// newer\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.WriteFile("web", "compose.pkl", "amends \"x\"\n// newer\n"))
 	if out = r.plan(restorePlan()); !strings.Contains(out, "differs from these files and is not deployed") {
 		t.Fatalf("review: %s", out)
 	}

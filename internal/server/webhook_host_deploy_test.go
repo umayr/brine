@@ -21,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -265,9 +266,7 @@ func hostAutomationRig(t *testing.T) (*Server, *webhookDispatcher, *syntheticHos
 	t.Cleanup(lab.Close)
 	host := &syntheticHost{outcome: "succeeded"}
 	s = remake(t, s, pairedWith(syntheticDir{host}, lab.Manager()))
-	if err := st.SetHost("example", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, st.SetHost("example", "h1"))
 	stack, _ := st.Get("example")
 	d := s.webhookDispatcher.(*webhookDispatcher)
 	return s, d, host, webhooks.Trigger{Name: "nightly", StackID: webhookStackID(stack), TargetID: hostTargetID("h1"), Action: "deploy", Enabled: true}
@@ -295,9 +294,7 @@ func run(d *webhookDispatcher, tr webhooks.Trigger, id string) webhooks.TriggerR
 func TestHostTriggerDeploysThroughTheReviewedPath(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
 	ctx := context.Background()
-	if err := d.Validate(ctx, tr); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, d.Validate(ctx, tr))
 	opts, err := d.WebhookOptions(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -446,9 +443,7 @@ func TestHostTriggerBusyOnlyWhileThisBrineDrivesTheRequest(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
 	hs := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys"))
 	id := hostdeploy.NewRequestID()
-	if err := hs.Save(&hostdeploy.Record{Version: 1, RequestID: id, Stack: "example", Host: "h1", CreatedAt: time.Now().UTC(), State: hostdeploy.StateSending, Source: "workspace"}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, hs.Save(&hostdeploy.Record{Version: 1, RequestID: id, Stack: "example", Host: "h1", CreatedAt: time.Now().UTC(), State: hostdeploy.StateSending, Source: "workspace"}))
 	if got := run(d, tr, "after-restart"); got.Status != "rejected" || got.Reason != "unresolved_request" || host.applies != 0 {
 		t.Fatalf("left by a restart: %+v applies=%d", got, host.applies)
 	}

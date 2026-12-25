@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // newHandler is a Handler of d, with an empty one of whatever d leaves out. It
@@ -30,7 +31,7 @@ func newHandler(t testing.TB, d Deps) *Handler {
 		fail(err)
 	}
 	if d.Recipes == nil {
-		d.Recipes = testRecipes(t)
+		d.Recipes = testutil.Recipes(t, "")
 	}
 	if d.Auth == nil {
 		d.Auth, err = auth.New(auth.Config{NoAuth: true})
@@ -63,13 +64,4 @@ func newHandler(t testing.TB, d Deps) *Handler {
 func useStacks(t testing.TB, h *Handler, st *store.FSStore) {
 	t.Helper()
 	h.Stacks, h.Agent = st, hosttest.Local(t, agent.NewLocalAgent(h.Agent.Engine(), nil), st, t.TempDir())
-}
-
-func testRecipes(t testing.TB) *store.FSRecipeStore {
-	t.Helper()
-	rs, err := store.NewFSRecipeStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return rs
 }

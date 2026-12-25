@@ -12,7 +12,7 @@ import (
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // lifecycleHost lists every action Dill's host package offers from v0.27.0 on.
@@ -169,17 +169,10 @@ func TestStartAndRestartWriteSecretFilesWithoutRecordingADeploy(t *testing.T) {
 	f := lifecycleHost()
 	s, in := setup(t, f)
 	dataDir := t.TempDir()
-	stacks, err := store.NewFSStore(dataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stacks.Create("web", "value = 1\n"); err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, dataDir)
+	testutil.Create(t, stacks, "web", "value = 1\n")
 	records := secretfiles.NewStore(dataDir, stacks)
-	if err := records.Set("web", "db", 0, "owner", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, records.Set("web", "db", 0, "owner", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}))
 	s.Secrets = secretfiles.NewManager(records)
 	s.Secrets.Providers = oneValue{}
 	s.Dir = dir{secretHost{f}}

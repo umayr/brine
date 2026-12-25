@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // passes stands in for the passes of an AutoDeployer.
@@ -50,13 +51,8 @@ func (f *passes) count(name string) int {
 // gitStack makes a Git stack, whose checkout has no history.
 func (r *rig) gitStack(t *testing.T, name, interval string, on bool) {
 	t.Helper()
-	repo, err := r.stacks.RepoDir(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := errors.Join(os.MkdirAll(repo, 0o700), os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("x\n"), 0o600)); err != nil {
-		t.Fatal(err)
-	}
+	repo := testutil.Repo(t, r.stacks, name)
+	testutil.OK(t, errors.Join(os.MkdirAll(repo, 0o700), os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("x\n"), 0o600)))
 	src := &store.GitSource{URL: "https://example.invalid/x.git", Branch: "main", AutoDeploy: on, PollInterval: interval}
 	if _, err := r.stacks.CreateFromGit(name, src, "compose.pkl"); err != nil {
 		t.Fatal(err)
@@ -84,9 +80,7 @@ func TestGitAutoDeployPollsEachStackOnItsInterval(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	var logs []string
 	g := newDeployer(t, f, map[string]string{"a": "2m", "b": "", "off": "1m"}, &now, &logs)
-	if err := g.deploys.PauseAutoDeploy("off"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, g.deploys.PauseAutoDeploy("off"))
 	ctx := context.Background()
 	step := func(d time.Duration) {
 		now = now.Add(d)
@@ -228,9 +222,7 @@ func TestGitAutoDeployNotesEachPassAndForgetsAStackTurnedOff(t *testing.T) {
 	if s := g.deploys.last["a"]; s.State != "refused" || s.Reason != "deploy_refused" || s.Commit != "abc1234" {
 		t.Fatalf("noted %+v", g.deploys.last)
 	}
-	if err := g.deploys.PauseAutoDeploy("a"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, g.deploys.PauseAutoDeploy("a"))
 	g.Poll(context.Background())
 	if _, ok := g.deploys.last["a"]; ok {
 		t.Fatalf("still noted: %+v", g.deploys.last)

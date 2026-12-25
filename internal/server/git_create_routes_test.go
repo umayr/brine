@@ -18,7 +18,6 @@ import (
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/git"
-	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -41,22 +40,13 @@ func TestGitCreateRoutes(t *testing.T) {
 		for _, scenario := range []string{"slow-success", "cancel", "expiry", "conflict"} {
 			t.Run(route+"/"+scenario, func(t *testing.T) {
 				root := t.TempDir()
-				st, err := store.NewFSStore(root)
-				if err != nil {
-					t.Fatal(err)
-				}
+				st := testutil.Stacks(t, root)
 				bin := filepath.Join(t.TempDir(), "fake-git")
 				script := "#!/bin/sh\nfor last do :; done\nmkdir -p \"$last/nested\"\nprintf ok > \"$last/nested/custom.pkl\"\nsleep 0.2\n"
-				if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
-					t.Fatal(err)
-				}
+				testutil.OK(t, os.WriteFile(bin, []byte(script), 0700))
 				if scenario == "conflict" {
-					if err := os.Mkdir(filepath.Join(root, "stacks", "demo"), 0700); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.WriteFile(filepath.Join(root, "stacks", "demo", "keep"), []byte("safe"), 0600); err != nil {
-						t.Fatal(err)
-					}
+					testutil.OK(t, os.Mkdir(filepath.Join(root, "stacks", "demo"), 0700))
+					testutil.Write(t, filepath.Join(root, "stacks", "demo", "keep"), "safe")
 				}
 				// Generous, because a loaded machine runs the fake git slowly.
 				timeout := 10 * time.Second
@@ -138,9 +128,7 @@ func TestGitCreateTakesBackAStackWithoutItsMaker(t *testing.T) {
 	st := testutil.Stacks(t, root)
 	testutil.Forgetful(st)
 	bin := filepath.Join(t.TempDir(), "fake-git")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nfor last do :; done\nmkdir -p \"$last\"\necho ok > \"$last/compose.pkl\"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(bin, []byte("#!/bin/sh\nfor last do :; done\nmkdir -p \"$last\"\necho ok > \"$last/compose.pkl\"\n"), 0700))
 	router := gitServer(t, Deps{Stacks: st, Git: &git.Runner{Binary: bin}})
 	req := httptest.NewRequest("POST", "/web/stacks/git", strings.NewReader("name=demo&git_url=fake"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -159,16 +147,11 @@ func TestGitCreateWaitsOnRegularStackLock(t *testing.T) {
 		for _, mode := range []string{"release", "cancel", "deadline"} {
 			t.Run(route+"/"+mode, func(t *testing.T) {
 				root := t.TempDir()
-				st, err := store.NewFSStore(root)
-				if err != nil {
-					t.Fatal(err)
-				}
+				st := testutil.Stacks(t, root)
 				marker := filepath.Join(t.TempDir(), "started")
 				bin := filepath.Join(t.TempDir(), "git")
 				script := "#!/bin/sh\necho started > '" + marker + "'\nfor last do :; done\nmkdir -p \"$last\"\necho ok > \"$last/compose.pkl\"\n"
-				if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
-					t.Fatal(err)
-				}
+				testutil.OK(t, os.WriteFile(bin, []byte(script), 0700))
 				dr := dill.New()
 				unlock := dr.LockStack("demo")
 				held := true

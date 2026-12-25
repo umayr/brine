@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/backup"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -88,9 +89,7 @@ func TestAlertDestinationsAreWriteOnly(t *testing.T) {
 	if log, err := os.ReadFile(s.audit.Path()); err != nil || !strings.Contains(string(log), `"options":["private-network"]`) {
 		t.Fatal(string(log), err)
 	}
-	if err := s.webhooks.DeleteAlertDestination(ctx, list()[2].ID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.webhooks.DeleteAlertDestination(ctx, list()[2].ID))
 	// A refusal repeats nothing that was typed.
 	bad := url.Values{"kind": {"slack"}, "address": {"http://slack.example.invalid/" + secret}, "kinds": {"host"}}.Encode()
 	answers += send(http.MethodPost, "/settings/alerts", bad, session(true)).Body.String()
@@ -132,9 +131,7 @@ func TestGitAutoDeployRefusalIsAnAlert(t *testing.T) {
 	if _, err := s.webhooks.SaveAlertDestination(ctx, webhooks.AlertInput{Kind: webhooks.AlertNtfy, Address: "https://ntfy.example.invalid/a", Kinds: []string{"auto_deploy_waiting"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Stacks.Create("blog", "x = 1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Create(t, s.Stacks, "blog", "x = 1")
 	s.alertAutoDeploy(ctx, "blog", "revision_unavailable")
 	s.alertAutoDeploy(ctx, "blog", "")
 	list, err := s.webhooks.AlertDestinations(ctx)

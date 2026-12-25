@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestRecipeMetadataUpdateWithUnavailableBody(t *testing.T) {
@@ -22,9 +23,7 @@ func TestRecipeMetadataUpdateWithUnavailableBody(t *testing.T) {
 			rs, dir := newRecipeMetadataFixture(t)
 			bodyPath := filepath.Join(dir, "body.pkl")
 			if damage == "permission denied" {
-				if err := os.Chmod(bodyPath, 0000); err != nil {
-					t.Fatal(err)
-				}
+				testutil.OK(t, os.Chmod(bodyPath, 0000))
 				t.Cleanup(func() { _ = os.Chmod(bodyPath, 0600) })
 				if _, err := os.ReadFile(bodyPath); err == nil {
 					t.Skip("test user can read owner-inaccessible files")
@@ -32,13 +31,9 @@ func TestRecipeMetadataUpdateWithUnavailableBody(t *testing.T) {
 					t.Fatalf("expected permission error reading fixture: %v", err)
 				}
 			} else {
-				if err := os.Remove(bodyPath); err != nil {
-					t.Fatal(err)
-				}
+				testutil.OK(t, os.Remove(bodyPath))
 				if damage == "directory" {
-					if err := os.Mkdir(bodyPath, 0700); err != nil {
-						t.Fatal(err)
-					}
+					testutil.OK(t, os.Mkdir(bodyPath, 0700))
 				}
 			}
 
@@ -62,9 +57,7 @@ func TestRecipeMetadataUpdateWithUnavailableBody(t *testing.T) {
 func TestRecipeMetadataUpdatePreservesEmptyBody(t *testing.T) {
 	rs, dir := newRecipeMetadataFixture(t)
 	bodyPath := filepath.Join(dir, "body.pkl")
-	if err := os.WriteFile(bodyPath, nil, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(bodyPath, nil, 0600))
 	w := patchRecipeMetadata(t, rs, "audit-fixture")
 	if w.Code != http.StatusOK {
 		t.Fatalf("response = %d %q, want 200", w.Code, w.Body.String())
@@ -92,10 +85,7 @@ func TestRecipeMetadataUpdateNotFound(t *testing.T) {
 func newRecipeMetadataFixture(t *testing.T) (*store.FSRecipeStore, string) {
 	t.Helper()
 	dir := t.TempDir()
-	rs, err := store.NewFSRecipeStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rs := testutil.Recipes(t, dir)
 	if _, err := rs.Create("Audit Fixture", "Tests", "before", "value = 1"); err != nil {
 		t.Fatal(err)
 	}

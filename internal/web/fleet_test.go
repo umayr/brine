@@ -232,17 +232,10 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 	ours.Stack = "shop"
 	eng := hosttest.NewEngine("e", running("ok"), unhealthy("sick"), ours)
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	stacks, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, "")
 	useStacks(t, rig.handler, stacks)
-	if _, err := stacks.Create("shop", "x = 1\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := stacks.SetHost("shop", id); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Create(t, stacks, "shop", "x = 1\n")
+	testutil.OK(t, stacks.SetHost("shop", id))
 
 	before := eng.Calls()
 	page := rig.get("/attention").Body.String()

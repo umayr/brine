@@ -20,6 +20,7 @@ import (
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const hostsAPIToken = "synthetic-hosts-api-token"
@@ -42,20 +43,14 @@ func newHostsAPIRig(t *testing.T, enable bool) *hostsAPIRig {
 // newHostsAPIRigWithStore is the rig with a stack store, hosts on.
 func newHostsAPIRigWithStore(t *testing.T) *hostsAPIRig {
 	t.Helper()
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
 	return newHostsAPIRigWith(t, true, st)
 }
 
 func newHostsAPIRigWith(t *testing.T, enable bool, stacks *store.FSStore) *hostsAPIRig {
 	t.Helper()
 	fake := &fakeHostStacks{}
-	authn, err := auth.New(auth.Config{User: "admin", Password: "synthetic-password", APIToken: hostsAPIToken})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password", APIToken: hostsAPIToken})
 	lab, err := hosttest.NewLab(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

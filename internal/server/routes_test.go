@@ -16,6 +16,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 var writeRoutes = flag.Bool("write-routes", false, "write testdata/routes.txt from what the server does now")
@@ -69,9 +70,7 @@ func TestTheRoutesStayAsTheyAre(t *testing.T) {
 
 	const file = "testdata/routes.txt"
 	if *writeRoutes {
-		if err := os.WriteFile(file, []byte(got.String()), 0644); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.WriteFile(file, []byte(got.String()), 0644))
 	}
 	want, err := os.ReadFile(file)
 	if err != nil {

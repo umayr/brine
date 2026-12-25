@@ -7,24 +7,21 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestMetricsHistoryFlags(t *testing.T) {
 	root := t.TempDir()
 	data, history := filepath.Join(root, "data"), filepath.Join(root, "history")
 	for _, d := range []string{data, history} {
-		if err := os.Mkdir(d, 0o700); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.Mkdir(d, 0o700))
 	}
 	parse := func(args ...string) *config.Config {
 		t.Helper()
 		cfg := &config.Config{DataDir: data}
 		flags := flag.NewFlagSet("brine", flag.ContinueOnError)
 		registerMetricsHistoryFlags(flags, cfg)
-		if err := flags.Parse(args); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, flags.Parse(args))
 		return cfg
 	}
 	if dir, err := parse().MetricsHistoryFolder(); err != nil || dir != "" {

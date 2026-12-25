@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type managedEngine struct {
@@ -46,10 +47,7 @@ type managedFixture struct {
 
 func newManagedFixture(t *testing.T, run HostRun) *managedFixture {
 	t.Helper()
-	st, err := store.NewFSStore(filepath.Join(t.TempDir(), "stacks"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, filepath.Join(t.TempDir(), "stacks"))
 	stack, err := st.Create("demo", `config { engine = "docker" }`)
 	if err != nil {
 		t.Fatal(err)

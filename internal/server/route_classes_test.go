@@ -23,6 +23,7 @@ import (
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // The lowest role that reaches each route. Every route must be listed: a new
@@ -473,9 +474,7 @@ func newClassFixture(t *testing.T) *classFixture {
 	t.Helper()
 	root := backupTestRoot(t)
 	dataDir := filepath.Join(root, "data")
-	if err := os.Mkdir(dataDir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Mkdir(dataDir, 0700))
 	authn, creds, _, err := auth.NewWithCredentials(auth.Config{}, dataDir)
 	if err != nil {
 		t.Fatal(err)
@@ -484,9 +483,7 @@ func newClassFixture(t *testing.T) *classFixture {
 	cfg.DataDir = dataDir
 	cfg.BackupDir = filepath.Join(root, "backups")
 	cfg.Console = true
-	if err := authn.EnablePeople(dataDir); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, authn.EnablePeople(dataDir))
 	f := &classFixture{authn: authn, ownerToken: creds.APIToken, password: creds.Password}
 	f.s = newServer(t, Deps{Config: cfg, Auth: authn})
 	f.owner = f.signIn(t, creds.User, creds.Password)

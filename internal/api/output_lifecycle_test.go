@@ -13,7 +13,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type stalledObserver struct {
@@ -33,13 +33,8 @@ func (w *stalledObserver) Write(p []byte) (int, error) {
 	return 0, os.ErrDeadlineExceeded
 }
 func TestLifecycleCompletesDespiteStalledOutput(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = st.Create("demo", "old"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "old")
 	runner := dill.New()
 	ran := make(chan struct{})
 	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}

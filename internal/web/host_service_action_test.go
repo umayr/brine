@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // serviceRig is a paired host with a managed stack "app" that Brine deploys to
@@ -46,16 +47,9 @@ func newServiceRig(t *testing.T, access agentapi.Access, actions []string) *serv
 	stopped.State, stopped.Status = "exited", "Exited (0) 1 hour ago"
 	eng.Add(stopped)
 	id, _ := rig.pair("alpha", access, eng)
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("app", "amends \"x\"\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetHost("app", id); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "app", "amends \"x\"\n")
+	testutil.OK(t, st.SetHost("app", id))
 	dh := &hosttest.DeployHost{Actions: actions}
 	dir := &hosttest.DeployDir{Host: dh, Listed: []hosts.Host{{ID: id, Name: "alpha", Connected: true}}}
 	useStacks(t, rig.handler, st)

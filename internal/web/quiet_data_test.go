@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestMachineNameIsNeverAWrongOne(t *testing.T) {
@@ -115,23 +116,16 @@ func TestVerdictPutsTheWorstFirst(t *testing.T) {
 func quietRig(t *testing.T) (*groupsRig, *store.FSStore) {
 	t.Helper()
 	rig := newGroupsRig(t)
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
 	useStacks(t, rig.handler, st)
 	return rig, st
 }
 
 func addStack(t *testing.T, st *store.FSStore, name, host string) {
 	t.Helper()
-	if _, err := st.Create(name, "amends \"x\"\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Create(t, st, name, "amends \"x\"\n")
 	if host != "" {
-		if err := st.SetHost(name, host); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, st.SetHost(name, host))
 	}
 }
 

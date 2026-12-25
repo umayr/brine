@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestStackActionsRejectInvalidOptionsWithoutMutation(t *testing.T) {
@@ -123,13 +124,8 @@ const stackActionTestRecipe = "config { engine = \"docker\" }\n"
 
 func newStackActionTestStore(t *testing.T) *store.FSStore {
 	t.Helper()
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", stackActionTestRecipe); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", stackActionTestRecipe)
 	return st
 }
 

@@ -17,9 +17,7 @@ func renderDetail(t *testing.T, data *stackDetailData) string {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := templates["stacks/detail.html"].Execute(&out, data); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, templates["stacks/detail.html"].Execute(&out, data))
 	return out.String()
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/runs"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -61,9 +62,7 @@ func planRun(t *testing.T, s *Server, id string) runs.Execution {
 
 func startRun(t *testing.T, s *Server, id, plan string) runs.Step {
 	t.Helper()
-	if err := s.runs.Start(context.Background(), id, plan, runner, func() bool { return true }); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.runs.Start(context.Background(), id, plan, runner, func() bool { return true }))
 	return execution(t, s, id).Steps[0]
 }
 
@@ -184,9 +183,7 @@ func TestRunStepsThroughTheQueue(t *testing.T) {
 	steps := runSteps{s}
 	for i, action := range []string{runs.Backup, runs.Restart} {
 		if i == 0 {
-			if err := s.runs.Delete(run.ID, run.Version); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, s.runs.Delete(run.ID, run.Version))
 		}
 		run := hostRun(t, s, tr, action)
 		var sent string
@@ -307,9 +304,7 @@ func TestRunsRefuseAHeldStack(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := errors.Join(agents.MarkAgentSource("example", digest), s.Stacks.WriteFile("example", "compose.pkl", "config { engine = \"docker\" } // agent\n")); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, errors.Join(agents.MarkAgentSource("example", digest), s.Stacks.WriteFile("example", "compose.pkl", "config { engine = \"docker\" } // agent\n")))
 			asked := host.sent()
 			refused := func(when string, step runs.Step, reason string) {
 				t.Helper()
@@ -372,9 +367,7 @@ func TestARunSendsNoPlanOfAHeldStack(t *testing.T) {
 	run := hostRun(t, s, tr, runs.Restart)
 	e := planRun(t, s, run.ID)
 	// The same files, marked: what a draft accepted during the plan leaves.
-	if err := s.Stacks.MarkAgentSource("example", ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Stacks.MarkAgentSource("example", ""))
 	if step := startRun(t, s, run.ID, e.ID); step.State != runs.Refused || step.Reason != agentHeld || host.applies != 0 {
 		t.Errorf("%+v applies=%d", step, host.applies)
 	}

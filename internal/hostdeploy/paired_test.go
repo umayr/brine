@@ -29,6 +29,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // pairedRig is a real agent and Dill host package on a throwaway engine, paired
@@ -66,9 +67,7 @@ func startPairedOn(t *testing.T, address, kindName string) *pairedRig {
 	folders := map[string]string{}
 	for _, name := range []string{"state", "secrets", "pkl", "snapshots"} {
 		folders[name] = filepath.Join(short, name)
-		if err := os.Mkdir(folders[name], 0o700); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.Mkdir(folders[name], 0o700))
 	}
 	opened, err := host.Open(t.Context(), host.Options{
 		Engine: hostKind, Socket: "unix://" + socket, StateDir: folders["state"], SecretsDir: folders["secrets"],
@@ -211,9 +210,7 @@ func TestPairedHostFlow(t *testing.T) {
 			break
 		}
 	}
-	if err := svc.Discard(outside, outsideRec.RequestID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, svc.Discard(outside, outsideRec.RequestID))
 	taken, err := plan(outside, "1800", "")
 	if err != nil || !taken.TakeOver {
 		t.Fatalf("plan of a stack outside Brine: %+v %v", taken, err)

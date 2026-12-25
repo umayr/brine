@@ -21,10 +21,7 @@ import (
 
 func paletteRouter(t *testing.T, h *Handler) http.Handler {
 	t.Helper()
-	authn, err := auth.New(auth.Config{User: "admin", Password: "test-only-password", APIToken: "synthetic-palette-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "test-only-password", APIToken: "synthetic-palette-token"})
 	h.Auth = authn
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)
@@ -106,9 +103,7 @@ func TestPaletteShape(t *testing.T) {
 	router := paletteRouter(t, newPaletteHandler(t, eng, st))
 	w := getPalette(t, router, bearer)
 	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, json.Unmarshal(w.Body.Bytes(), &raw))
 	for _, key := range []string{"pages", "stacks", "containers", "unavailable"} {
 		if _, ok := raw[key]; !ok {
 			t.Fatalf("missing %q in %s", key, w.Body.String())

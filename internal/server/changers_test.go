@@ -13,7 +13,7 @@ import (
 
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // Every change a person makes to a stack's source, from a page or the API, is
@@ -23,9 +23,7 @@ func TestSourceChangesAreRecordedAsThePersons(t *testing.T) {
 	send := func(method, path, contentType, body string) {
 		t.Helper()
 		// What was recorded until now counts as deployed.
-		if err := f.s.Stacks.ChangesDeployed("web", time.Now()); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, f.s.Stacks.ChangesDeployed("web", time.Now()))
 		r := fixtureRequest(method, path, body)
 		r.Body = io.NopCloser(strings.NewReader(body))
 		r.ContentLength = int64(len(body))
@@ -94,9 +92,7 @@ func TestSourceChangesAreRecordedAsThePersons(t *testing.T) {
 func TestEveryoneWhoChangedWhatAPlanReadsIsKept(t *testing.T) {
 	for _, path := range []string{"/stacks/web/variables", "/variables"} {
 		f := withStack(t)
-		if err := f.s.Stacks.RecordChange("web", "sso:bob"); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, f.s.Stacks.RecordChange("web", "sso:bob"))
 		r := f.post(f.owner, path, url.Values{"action": {"save"}, "name": {"IMAGE_TAG"}, "value": {"attacker"}})
 		if w := f.send(r); w.Code >= 400 {
 			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
@@ -111,29 +107,18 @@ func TestEveryoneWhoChangedWhatAPlanReadsIsKept(t *testing.T) {
 // stack is approved; and a set that cannot be read is an error, not nobody.
 func TestChangersOfAGlobalVariable(t *testing.T) {
 	dir := t.TempDir()
-	stacks, err := store.NewFSStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := stacks.RecordGlobalChange("sso:alice"); err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, dir)
+	testutil.OK(t, stacks.RecordGlobalChange("sso:alice"))
 	for _, name := range []string{"one", "two"} {
-		if _, err := stacks.Create(name, "// x\n"); err != nil {
-			t.Fatal(err)
-		}
+		testutil.Create(t, stacks, name, "// x\n")
 	}
-	if err := stacks.ChangesDeployed("one", time.Now()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, stacks.ChangesDeployed("one", time.Now()))
 	one, err1 := stacks.Changers("one")
 	two, err2 := stacks.Changers("two")
 	if err1 != nil || err2 != nil || len(one) != 0 || !slices.Equal(two, []string{"sso:alice"}) {
 		t.Fatalf("%q %v %q %v", one, err1, two, err2)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "global-changes.json"), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(dir, "global-changes.json"), "{")
 	if who, err := stacks.Changers("two"); err == nil {
 		t.Fatalf("a set that cannot be read answered %q", who)
 	}

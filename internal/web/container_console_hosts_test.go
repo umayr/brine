@@ -25,6 +25,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func consoleBox(name string) engine.ContainerInfo {
@@ -174,9 +175,7 @@ func TestHostConsoleRelaysAndIsAudited(t *testing.T) {
 	if _, ready, err := ws.Read(ctx); err != nil || string(ready) != "ready" {
 		t.Fatalf("not ready: %q %v", ready, err)
 	}
-	if err := ws.Write(ctx, websocket.MessageBinary, []byte("typed-secret-text")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, ws.Write(ctx, websocket.MessageBinary, []byte("typed-secret-text")))
 	_, data, err := ws.Read(ctx)
 	if err != nil || string(data) != "TYPED-SECRET-TEXT" {
 		t.Fatalf("answer %q %v", data, err)
@@ -231,9 +230,7 @@ func TestHostConsoleResizes(t *testing.T) {
 	}
 	echoes := func(ws *websocket.Conn, ctx context.Context) {
 		t.Helper()
-		if err := ws.Write(ctx, websocket.MessageBinary, []byte("ls")); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, ws.Write(ctx, websocket.MessageBinary, []byte("ls")))
 		if _, data, err := ws.Read(ctx); err != nil || string(data) != "LS" {
 			t.Fatalf("answer %q %v", data, err)
 		}
@@ -245,9 +242,7 @@ func TestHostConsoleResizes(t *testing.T) {
 	ws, ctx := attach(r, box.ID, "ready resizable")
 	// The same size twice is relayed once.
 	for _, frame := range []string{`{"columns":120,"rows":40}`, `{"columns":120,"rows":40}`, `{"columns":100,"rows":30}`} {
-		if err := ws.Write(ctx, websocket.MessageText, []byte(frame)); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, ws.Write(ctx, websocket.MessageText, []byte(frame)))
 	}
 	// Input after the sizes is answered only once they have been relayed in order.
 	echoes(ws, ctx)
@@ -257,9 +252,7 @@ func TestHostConsoleResizes(t *testing.T) {
 
 	old := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, consoleOffered, box)
 	ws, ctx = attach(old, box.ID, "ready")
-	if err := ws.Write(ctx, websocket.MessageText, []byte(`{"columns":120,"rows":40}`)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, ws.Write(ctx, websocket.MessageText, []byte(`{"columns":120,"rows":40}`)))
 	echoes(ws, ctx)
 	if got := old.engine.ConsoleSizes(); len(got) != 0 {
 		t.Fatalf("an agent without resizing was sent sizes %v", got)
@@ -269,9 +262,7 @@ func TestHostConsoleResizes(t *testing.T) {
 	for _, frame := range []string{`{"columns":0,"rows":40}`, `{"columns":501,"rows":40}`, `not json`, padded, `{"Columns":120,"ROWS":40}`} {
 		r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, resizing, box)
 		ws, ctx := attach(r, box.ID, "ready resizable")
-		if err := ws.Write(ctx, websocket.MessageText, []byte(frame)); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, ws.Write(ctx, websocket.MessageText, []byte(frame)))
 		if _, _, err := ws.Read(ctx); err == nil {
 			t.Fatalf("%.40s: the console did not end", frame)
 		}
@@ -410,9 +401,7 @@ func TestHostConsoleNeedsTheHostToOfferIt(t *testing.T) {
 		if _, m, err := ws.Read(ctx); err != nil || string(m) != "ready" {
 			t.Fatalf("not ready %q %v", m, err)
 		}
-		if err := r.rig.lab.Manager().Revoke(t.Context(), r.host); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, r.rig.lab.Manager().Revoke(t.Context(), r.host))
 		if _, _, err := ws.Read(ctx); err == nil || ctx.Err() != nil {
 			t.Fatal("the console outlived the host")
 		}

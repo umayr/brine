@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // infoOnly is Dill's host package as far as Describe needs it.
@@ -145,9 +146,7 @@ func TestBrinesOwnAgentCloses(t *testing.T) {
 // secret files folder of local operations, which it leaves as it is.
 func TestBrinesOwnAgentFolders(t *testing.T) {
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "pkl"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(filepath.Join(bin, "pkl"), []byte("#!/bin/sh\nexit 0\n"), 0o700))
 	t.Setenv("PATH", bin)
 	data, secrets := t.TempDir(), filepath.Join(t.TempDir(), "secrets")
 	open, closeDeploy, err := localDeployOpener(data, secrets, "docker", "unix:///synthetic/engine.sock", nil)
@@ -190,9 +189,7 @@ func TestBrinesOwnAgentWithoutAUnixSocketOnlyReads(t *testing.T) {
 // of Brine's own agent, which is private.
 func TestLocalValidateOptions(t *testing.T) {
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "pkl"), []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(filepath.Join(bin, "pkl"), []byte("#!/bin/sh\nexit 0\n"), 0o700))
 	t.Setenv("PATH", bin)
 	data := t.TempDir()
 	options, err := localValidateOptions(data)

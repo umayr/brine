@@ -3,6 +3,8 @@ package web
 import (
 	"strings"
 	"testing"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A stack that deploys to a paired host can be deleted from both pages. Its
@@ -10,9 +12,7 @@ import (
 // the target must be set back first.
 func TestHostStackDeleteDialogsSayWhatStaysOnTheHost(t *testing.T) {
 	r := newDeployRig(t)
-	if err := r.store.SetHost("web", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("web", "h1"))
 	detail := r.do("GET", "/stacks/web", r.session, nil).Body.String()
 	for _, want := range []string{
 		"Brine deletes it only if",

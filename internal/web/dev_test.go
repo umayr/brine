@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestDevReloadsTemplatesAndStaticFiles(t *testing.T) {
@@ -22,12 +23,8 @@ func TestDevReloadsTemplatesAndStaticFiles(t *testing.T) {
 	write := func(name, content string) {
 		t.Helper()
 		path := filepath.Join(root, "internal", "web", filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		testutil.Write(t, path, content)
 	}
 	write("templates/layout.html", `layout:{{block "body" .}}{{end}}`)
 	write("templates/example.html", `{{define "body"}}first{{end}}`)
@@ -56,17 +53,13 @@ func TestDevReloadsTemplatesAndStaticFiles(t *testing.T) {
 			if ts[tc.name] == nil {
 				t.Fatalf("missing page %s", tc.name)
 			}
-			if err := ts[tc.name].Execute(&out, nil); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, ts[tc.name].Execute(&out, nil))
 			if out.String() != tc.want {
 				t.Fatalf("%s: got %q, want %q", tc.name, out.String(), tc.want)
 			}
 		}
 		var out bytes.Buffer
-		if err := ts["example"].Execute(&out, nil); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, ts["example"].Execute(&out, nil))
 		if out.String() != partial {
 			t.Fatalf("partial: got %q, want %q", out.String(), partial)
 		}
@@ -229,10 +222,7 @@ func devHandler(t *testing.T, source fs.FS) *Handler {
 }
 
 func TestDevRenderPreservesPageAndPartialData(t *testing.T) {
-	authn, err := auth.New(auth.Config{User: "admin", Password: "test-password"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "test-password"})
 	h := newHandler(t, Deps{Dev: true, Engine: "podman", Auth: authn})
 	h.devFS = fstest.MapFS{
 		"templates/layout.html":           {Data: []byte(`{{block "body" .}}{{end}}`)},

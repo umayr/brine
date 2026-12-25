@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type webImagePullEngine struct {
@@ -86,10 +87,7 @@ func TestWebImagePullOutcomes(t *testing.T) {
 
 // A pull takes as long as the image needs, not as long as a page may.
 func TestWebImagePullHasTheLongLimit(t *testing.T) {
-	authn, err := auth.New(auth.Config{NoAuth: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authn := testutil.Auth(t, auth.Config{NoAuth: true})
 	eng := &webImagePullEngine{reader: strings.NewReader("")}
 	router := chi.NewRouter()
 	newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, nil), Engine: "docker", Auth: authn, Timeouts: httpx.Timeouts{Default: time.Minute, Lifecycle: time.Hour}}).Mount(router)

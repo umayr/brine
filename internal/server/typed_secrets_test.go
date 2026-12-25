@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const (
@@ -394,12 +395,8 @@ func TestTypingASecretCountsForTheSecondPerson(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := typedServer(t)
 			f.save(t, "first")
-			if err := f.st.ChangesDeployed("example", time.Now()); err != nil {
-				t.Fatal(err)
-			}
-			if err := f.st.SetApproval("example", true, "admin"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, f.st.ChangesDeployed("example", time.Now()))
+			testutil.OK(t, f.st.SetApproval("example", true, "admin"))
 			if name == "typed before the plan" {
 				f.save(t, "second")
 			}
@@ -455,9 +452,7 @@ config {
   services { ["web"] { image = "busybox"; secrets { new { name = "db-password"; target = "/run/secrets/db"; uid = 7; gid = 8; mode = 288 } } } }
 }
 `
-	if err := errors.Join(f.st.MarkAgentSource("example", before), f.st.WriteFile("example", "dill.pkl", string(schema)), f.st.WriteFile("example", st.EffectiveEntrypoint(), recipe)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, errors.Join(f.st.MarkAgentSource("example", before), f.st.WriteFile("example", "dill.pkl", string(schema)), f.st.WriteFile("example", st.EffectiveEntrypoint(), recipe)))
 	f.runner.InProcess = &host.ValidateOptions{PklPath: pkl, PklCacheDir: t.TempDir()}
 	f.log(t)
 

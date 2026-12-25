@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -133,9 +134,7 @@ func withDeploys(t *testing.T, recs ...*hostdeploy.Record) (func(*Handler, *stor
 	st := hostdeploy.NewStore(dir)
 	for _, r := range recs {
 		r.Stack = "alpha"
-		if err := st.Save(r); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, st.Save(r))
 	}
 	return func(h *Handler, _ *store.FSStore) { enableDeploys(t, h, hosttest.Requests(nil, st), false) }, dir
 }
@@ -143,27 +142,19 @@ func withDeploys(t *testing.T, recs ...*hostdeploy.Record) (func(*Handler, *stor
 // breakFolder makes the folder of the records unreadable.
 func breakFolder(t *testing.T, dir string) {
 	t.Helper()
-	if err := errors.Join(os.RemoveAll(dir), os.WriteFile(dir, nil, 0o600)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, errors.Join(os.RemoveAll(dir), os.WriteFile(dir, nil, 0o600)))
 }
 
 func newActivityHarness(t *testing.T, mutate func(*Handler, *store.FSStore)) *activityHarness {
 	t.Helper()
-	fs, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	fs := testutil.Stacks(t, "")
 	for _, name := range []string{"alpha", "beta"} {
 		if _, err := fs.Create(name, fmt.Sprintf("config {\n  name = %q\n}\n", name)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	const password, token = "test-only-password", "test-only-token"
-	authn, err := auth.New(auth.Config{User: "admin", Password: password, APIToken: token})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: password, APIToken: token})
 	h := newHandler(t, Deps{Auth: authn, Stacks: fs})
 	if mutate != nil {
 		mutate(h, fs)
@@ -223,9 +214,7 @@ func TestActivityPageListsSourcesAndDetail(t *testing.T) {
 func TestActivityUnreadableSourcesAreNotEmpty(t *testing.T) {
 	t.Run("unreadable deploy record", func(t *testing.T) {
 		deploys, dir := withDeploys(t, hosttest.Record(hostdeploy.LocalHost, "up", "succeeded", "workspace", hosttest.RevID(1), time.Hour, ""))
-		if err := os.WriteFile(filepath.Join(dir, "alpha", strings.Repeat("f", 32)+".json"), []byte("{"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.Write(t, filepath.Join(dir, "alpha", strings.Repeat("f", 32)+".json"), "{")
 		a := newActivityHarness(t, deploys)
 		body := a.session("/activity").Body.String()
 		if !strings.Contains(body, `data-activity-unavailable="deploys"`) || !strings.Contains(body, "Not every deploy record of alpha could be read.") {
@@ -298,10 +287,7 @@ func TestActivityFiltersAndPagingOverHTTP(t *testing.T) {
 func TestActivityDenial(t *testing.T) {
 	a := newActivityHarness(t, nil)
 	valid := "/activity/" + hashID("d", hexOf("9", 32))
-	noAuth, err := auth.New(auth.Config{NoAuth: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noAuth := testutil.Auth(t, auth.Config{NoAuth: true})
 	local := chi.NewRouter()
 	local.Use(noAuth.Middleware)
 	newHandler(t, Deps{Auth: noAuth, Stacks: a.handler.Stacks}).Mount(local)

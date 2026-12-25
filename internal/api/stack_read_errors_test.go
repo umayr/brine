@@ -29,24 +29,16 @@ func unreadableDemo(t *testing.T, stack *store.Stack) *store.FSStore {
 }
 
 func TestStackReadDistinguishesMissingFromUnavailableMetadata(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
 	stack, err := st.Create("unavailable", "// synthetic\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 	// An unusable stored Git folder produces a private diagnostic in the store.
 	meta := []byte(`{"git":{"folder":"/SYNTHETIC_PRIVATE_WORKSPACE"}}`)
-	if err := os.WriteFile(filepath.Join(filepath.Dir(stack.PklPath), "meta.json"), meta, 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(filepath.Join(filepath.Dir(stack.PklPath), "meta.json"), meta, 0600))
 	const token = "synthetic-api-token"
-	a, err := auth.New(auth.Config{User: "test", Password: "synthetic-password", APIToken: token})
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testutil.Auth(t, auth.Config{User: "test", Password: "synthetic-password", APIToken: token})
 	r := chi.NewRouter()
 	r.Use(a.Middleware)
 	mount(t, r, Deps{Stacks: st})

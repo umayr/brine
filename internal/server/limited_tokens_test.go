@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/runs"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -65,9 +66,7 @@ func (rig *proposeRig) limited(name string, right auth.Right, stacks ...string) 
 func newLimitedRig(t *testing.T) *proposeRig {
 	t.Helper()
 	return newProposeRigWith(t, func(f *classFixture) {
-		if err := f.authn.EnableLimitedTokens(f.s.Config.DataDir); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, f.authn.EnableLimitedTokens(f.s.Config.DataDir))
 	})
 }
 
@@ -166,12 +165,8 @@ func TestListsLeaveOutWhatIsNotTheTokens(t *testing.T) {
 	}
 
 	// A token stays with the stack it was made for, not with the name.
-	if err := rig.stacks.Delete("app"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := rig.stacks.Create("app", "// another one\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, rig.stacks.Delete("app"))
+	testutil.Create(t, rig.stacks, "app", "// another one\n")
 	if w := rig.do(token, "GET", "/api/stacks/app/containers", nil); w.Code != http.StatusNotFound {
 		t.Errorf("a later stack of the name: %d %s", w.Code, w.Body)
 	}
@@ -212,16 +207,12 @@ func TestALimitedTokenApprovesNothing(t *testing.T) {
 	rig := newLimitedRig(t)
 	rig.host.actions, rig.host.outcome, rig.host.images = []string{"up", "pull", "recover"}, "succeeded", &agentapi.PlanImages{}
 	token := rig.limited("ci", auth.RightDeploy, "app")
-	if err := rig.stacks.SetApproval("app", true, "carol"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, rig.stacks.SetApproval("app", true, "carol"))
 	id := rig.ok(token, "POST", "/api/stacks/app/update/pull", nil)["request_id"]
 	if w := rig.do(token, "POST", "/api/stacks/app/update", map[string]any{"request": id}); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "waiting_for_approval") || rig.host.appliesNow() != 0 {
 		t.Errorf("%d %s, applied %d", w.Code, w.Body, rig.host.appliesNow())
 	}
-	if err := rig.stacks.SetApproval("app", false, "carol"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, rig.stacks.SetApproval("app", false, "carol"))
 	id = rig.ok(token, "POST", "/api/stacks/app/update/pull", nil)["request_id"]
 	if w := rig.do(token, "POST", "/api/stacks/app/update", map[string]any{"request": id}); w.Code != 200 || rig.host.appliesNow() != 1 {
 		t.Errorf("without a second person: %d %s", w.Code, w.Body)

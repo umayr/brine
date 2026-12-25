@@ -11,6 +11,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // followed reads a request until it has the state.
@@ -64,9 +65,7 @@ func TestAPlanIsAppliedOnceByItsIDAndFollowed(t *testing.T) {
 	}
 	second := plan()
 	rig.refusedWith("review_replaced", deploys, apply, first)
-	if err := rig.stacks.WriteFile("app", "extra.pkl", "x = 1\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, rig.stacks.WriteFile("app", "extra.pkl", "x = 1\n"))
 	rig.refusedWith("files_changed", deploys, apply, second)
 
 	// It answers while the request runs, and never sends one twice.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestContainerInspectionDistinguishesAbsenceFromEngineFailure(t *testing.T) {
@@ -53,9 +54,7 @@ func TestContainerInspectionDistinguishesAbsenceFromEngineFailure(t *testing.T) 
 				t.Errorf("inspect status = %d, want %d", w.Code, tc.wantStatus)
 			}
 			var body map[string]string
-			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, json.Unmarshal(w.Body.Bytes(), &body))
 			if body["error"] != tc.wantError || strings.Contains(w.Body.String(), upstreamDiagnostic) {
 				t.Error("inspect response did not return only the safe diagnostic")
 			}

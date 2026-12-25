@@ -30,6 +30,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -59,9 +60,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	folders := map[string]string{}
 	for _, name := range []string{"state", "secrets", "pkl", "snapshots"} {
 		folders[name] = filepath.Join(short, name)
-		if err := os.Mkdir(folders[name], 0o700); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.Mkdir(folders[name], 0o700))
 	}
 	opened, err := host.Open(t.Context(), host.Options{Engine: host.Docker, Socket: "unix://" + socket, StateDir: folders["state"], SecretsDir: folders["secrets"], PklPath: pkl, PklCacheDir: folders["pkl"]})
 	if err != nil {
@@ -125,15 +124,9 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	}
 
 	// A workspace stack.
-	if _, err := st.Create(plain, project("3600")); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.WriteFile(plain, "dill.pkl", string(schema)); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetHost(plain, hostID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Create(t, st, plain, project("3600"))
+	testutil.OK(t, st.WriteFile(plain, "dill.pkl", string(schema)))
+	testutil.OK(t, st.SetHost(plain, hostID))
 	// A Git stack, with an origin on this machine.
 	home := t.TempDir()
 	origin := filepath.Join(t.TempDir(), "origin")
@@ -147,29 +140,20 @@ func TestPairedWebhookDeploys(t *testing.T) {
 		}
 	}
 	commit := func(secs, message string) {
-		if err := os.WriteFile(filepath.Join(origin, "compose.pkl"), []byte(project(secs)), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.Write(t, filepath.Join(origin, "compose.pkl"), project(secs))
 		runGit("-C", origin, "add", ".")
 		runGit("-C", origin, "commit", "-m", message)
 	}
 	runGit("init", "-b", "main", origin)
-	if err := os.WriteFile(filepath.Join(origin, "dill.pkl"), schema, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(filepath.Join(origin, "dill.pkl"), schema, 0o600))
 	commit("3600", "first")
-	repo, err := st.RepoDir(gitName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := testutil.Repo(t, st, gitName)
 	_ = os.MkdirAll(filepath.Dir(repo), 0o700)
 	runGit("clone", origin, repo)
 	if _, err := st.CreateFromGit(gitName, &store.GitSource{URL: origin, Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetHost(gitName, hostID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, st.SetHost(gitName, hostID))
 
 	hookFor := func(stackName, action string) (id, key string) {
 		stack, _ := st.Get(stackName)
@@ -271,9 +255,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	id := hostdeploy.NewRequestID()
 	stuck := *before[0]
 	stuck.RequestID, stuck.State, stuck.Outcome, stuck.Result, stuck.Reason, stuck.CreatedAt = id, hostdeploy.StateSending, "", nil, "", time.Now().UTC()
-	if err := hs.Save(&stuck); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, hs.Save(&stuck))
 	if row := fire(deployID, deployKey); row.Status != "rejected" || row.Reason != "unresolved_request" {
 		t.Fatalf("while unresolved: %+v", row)
 	}

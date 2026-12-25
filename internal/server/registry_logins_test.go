@@ -30,6 +30,7 @@ import (
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/registrycheck"
 	"github.com/umayr/brine/internal/registrylogin"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const (
@@ -143,9 +144,7 @@ func TestASavedRegistryLoginIsNowhereElse(t *testing.T) {
 
 	s, _, _, _ := dispatcherServer(t)
 	agentDir := filepath.Join(s.Config.DataDir, "local-agent", "snapshots")
-	if err := os.MkdirAll(agentDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.MkdirAll(agentDir, 0o700))
 	eng := loginEngine{hosttest.NewEngine("one", engine.ContainerInfo{Name: "example-web", Stack: "example", ImageID: "sha256:run", Labels: map[string]string{"dill.service": "web"}}),
 		registrycheck.Local{RepoDigests: []string{registry + "/app@" + digest}, OS: "linux", Architecture: "amd64"}}
 	dill := &loginDeployer{image: image}

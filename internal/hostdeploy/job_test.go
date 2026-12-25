@@ -26,6 +26,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // jobEngine is just enough of Docker's API for Dill to run jobs: no daemon is
@@ -210,9 +211,7 @@ func jobRig(t *testing.T, paired bool) (*jobEngine, *hostdeploy.Service, string)
 	folders := map[string]string{}
 	for _, name := range []string{"state", "secrets", "pkl", "snapshots"} {
 		folders[name] = filepath.Join(short, name)
-		if err := os.Mkdir(folders[name], 0o700); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.Mkdir(folders[name], 0o700))
 	}
 	opened, err := host.Open(t.Context(), host.Options{Engine: host.Docker, Socket: "unix://" + socket, StateDir: folders["state"], SecretsDir: folders["secrets"], PklPath: pkl, PklCacheDir: folders["pkl"]})
 	if err != nil {

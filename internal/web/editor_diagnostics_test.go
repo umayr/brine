@@ -13,34 +13,23 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // Validation and format run in process; a runner without Dill's host package
 // answers with an error, which is shown as a failure, never as a valid draft or
 // formatted text. Drafts that cannot be checked are refused before any runner.
 func TestEditorDraftValidationAndFormat(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = st.Create("test", "saved"); err != nil {
-		t.Fatal(err)
-	}
-	if err = st.WriteFile("test", "other.pkl", "other"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "test", "saved")
+	testutil.OK(t, st.WriteFile("test", "other.pkl", "other"))
 	stack, err := st.Get("test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	moduleDir := filepath.Join(filepath.Dir(stack.PklPath), "modules")
-	if err := os.Mkdir(moduleDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(moduleDir, "nested.pkl"), []byte("saved"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Mkdir(moduleDir, 0700))
+	testutil.Write(t, filepath.Join(moduleDir, "nested.pkl"), "saved")
 	runner := dill.New()
 	runner.Engine = "docker"
 	runner.Socket = "/synthetic/engine.sock"

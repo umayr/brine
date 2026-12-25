@@ -25,7 +25,7 @@ import (
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const (
@@ -56,24 +56,15 @@ func withRealPkl(t *testing.T) *classFixture {
 	}
 	f := newClassFixture(t)
 	dataDir := t.TempDir()
-	stacks, err := store.NewFSStore(dataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stacks.Create("web", "// "+sourceSentinel+"\n"); err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, dataDir)
+	testutil.Create(t, stacks, "web", "// "+sourceSentinel+"\n")
 	variables, err := configvars.New(dataDir, stacks)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := variables.Set("web", "APP_DOMAIN", valueSentinel, false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, variables.Set("web", "APP_DOMAIN", valueSentinel, false))
 	// A global variable that web's recipe never names.
-	if err := variables.Set("", "OTHER_STACKS_DB_PASSWORD", globalSentinel, false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, variables.Set("", "OTHER_STACKS_DB_PASSWORD", globalSentinel, false))
 	runner := dill.New()
 	runner.Variables = variables
 	runner.ResolveStack = func(string) (string, error) { return "web", nil }

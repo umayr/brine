@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,6 +20,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/updates"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -63,13 +63,8 @@ func enableDeploys(t testing.TB, h *Handler, requests hostdeploy.Deps, local boo
 func newDeployRig(t *testing.T) *deployRig {
 	t.Helper()
 	rig := newHostsRig(t, false)
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("web", "amends \"x\"\n"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "web", "amends \"x\"\n")
 	host := &hosttest.DeployHost{}
 	dir := &hosttest.DeployDir{Host: host, Listed: []hosts.Host{{ID: "h1", Name: "edge", Connected: true}, {ID: "h2", Name: "spare", Connected: true}}}
 	local := hosttest.NewEngine("local-engine")
@@ -209,12 +204,7 @@ func TestHostTargetIsRefusedWhileContainersAreThere(t *testing.T) {
 func TestHostTargetKeepsAutoDeployAndRefusesAnUnresolvedRequest(t *testing.T) {
 	r := newDeployRig(t)
 	repo, _ := r.store.RepoDir("gitstack")
-	if err := os.MkdirAll(repo, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x\n")
 	if _, err := r.store.CreateFromGit("gitstack", &store.GitSource{URL: "https://example.invalid/x.git", Branch: "main", AutoDeploy: true}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
@@ -224,9 +214,7 @@ func TestHostTargetKeepsAutoDeployAndRefusesAnUnresolvedRequest(t *testing.T) {
 	if st, _ := r.store.Get("gitstack"); st.Host != "h1" || !st.Git.AutoDeploy {
 		t.Fatalf("moved: %+v", st)
 	}
-	if err := r.store.SetHost("web", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("web", "h1"))
 	w := r.post("/web/stacks/web/host/plan", nil)
 	id := requestID(t, w.Body.String())
 	r.post("/web/stacks/web/host/apply", url.Values{"request": {id}})
@@ -288,18 +276,11 @@ func TestHostApplyOfAReplacedReviewSaysSo(t *testing.T) {
 func TestHostGitStackOffersAutoDeploy(t *testing.T) {
 	r := newDeployRig(t)
 	repo, _ := r.store.RepoDir("g")
-	if err := os.MkdirAll(repo, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x\n")
 	if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.store.SetHost("g", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("g", "h1"))
 	w := r.do("GET", "/stacks/g", r.session, nil)
 	body := w.Body.String()
 	if w.Code != 200 || !strings.Contains(body, `name="git_auto_deploy"`) || strings.Contains(body, "git-auto-deploy-host-reason") || !strings.Contains(body, "Auto-deploy new commits") || !strings.Contains(body, "deploys each new commit once to") || strings.Contains(body, "auto-deploy on") {
@@ -308,9 +289,7 @@ func TestHostGitStackOffersAutoDeploy(t *testing.T) {
 	st, _ := r.store.Get("g")
 	src := *st.Git
 	src.AutoDeploy = true
-	if err := r.store.UpdateGitSource("g", &src); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.UpdateGitSource("g", &src))
 	if body = r.do("GET", "/stacks/g", r.session, nil).Body.String(); !strings.Contains(body, "auto-deploy on") || strings.Contains(body, "auto-deploy paused") || !strings.Contains(body, ">Poll interval<") {
 		t.Fatalf("on: %s", body)
 	}
@@ -321,12 +300,7 @@ func TestHostGitStackOffersAutoDeploy(t *testing.T) {
 func TestLocalGitStackShowsAutoDeployPausedWithoutBrinesOwnAgent(t *testing.T) {
 	r := newDeployRig(t)
 	repo, _ := r.store.RepoDir("g")
-	if err := os.MkdirAll(repo, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x\n")
 	if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main", AutoDeploy: true}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
@@ -503,9 +477,7 @@ func TestHostHistoryNamesAnUnreadableRecord(t *testing.T) {
 	r.svc.Store = hostdeploy.NewStore(dir)
 	r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())}})
 	bad := strings.Repeat("f", 32) + ".json"
-	if err := os.WriteFile(filepath.Join(dir, "web", bad), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(dir, "web", bad), "{")
 	body := r.do("GET", "/web/stacks/web/host/history", r.session, nil).Body.String()
 	if !strings.Contains(body, filepath.Join("web", bad)) || !strings.Contains(body, "Succeeded") || strings.Contains(body, "No request has been sent") {
 		t.Fatal(body)
@@ -519,9 +491,7 @@ func TestHostHistoryNamesAnUnreadableRecord(t *testing.T) {
 func TestStackOfARemovedHostDoesNotShowItsID(t *testing.T) {
 	r := deployedRig(t)
 	const gone = "6907e24abab09f84"
-	if err := r.store.SetHost("web", gone); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("web", gone))
 	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
 	for _, want := range []string{`<span>Target</span> <b>its removed host</b>`, "<span>has been removed</span>", "Nothing is sent to its removed host"} {
 		if !strings.Contains(page, want) {
@@ -540,9 +510,7 @@ func TestStackOfARemovedHostDoesNotShowItsID(t *testing.T) {
 // digest are kept as reported, under IDs.
 func TestReviewKeepsIDsOutOfTheFacts(t *testing.T) {
 	r := newDeployRig(t)
-	if err := r.store.SetHost("web", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("web", "h1"))
 	body := r.post("/web/stacks/web/host/plan", nil).Body.String()
 	facts, ids, ok := strings.Cut(body, "data-host-ids")
 	if !ok || !strings.Contains(facts, `<span class="ui-meta-l">Engine</span>docker<`) || strings.Contains(facts, "docker:one") || strings.Contains(facts, ">Upload<") {

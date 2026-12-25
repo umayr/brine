@@ -15,6 +15,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A web app with a database, a health check, variables, a bind and a named
@@ -400,9 +401,7 @@ func TestComposeEnvFilesRefusalsStoreNothing(t *testing.T) {
 	for i := range 509 {
 		full = append(full, fmt.Sprintf(`"other-%d":{"created_at":"2026-12-01T00:00:00Z","values":{"NOTE":"%s"}}`, i, strings.Repeat("x", 16384)))
 	}
-	if err := os.WriteFile(filepath.Join(f.s.Config.DataDir, "config-variables", "variables.json"), []byte(`{"global":{},"stacks":{`+strings.Join(full, ",")+`}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(f.s.Config.DataDir, "config-variables", "variables.json"), `{"global":{},"stacks":{`+strings.Join(full, ",")+`}}`)
 	_, body := f.post("/web/compose/stacks", createForm(with("worker.env", "BIG="+strings.Repeat("sentinel", 2000))))
 	contains(t, body, "Stack not created", "all stacks together can take 8 MiB")
 	if strings.Contains(body, "sentinel") {

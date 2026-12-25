@@ -18,6 +18,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -52,9 +53,7 @@ func TestRealBrokenApp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.webhooks.Close(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.webhooks.Close())
 	s.webhooks, err = webhooks.OpenExisting(webhooks.Config{Directory: s.Config.WebhooksDir(), EncryptionKey: key, MaxPending: s.Config.WebhooksMaxPending, Retention: s.Config.WebhooksRetention,
 		Now: func() time.Time { return time.Now().UTC().Add(ahead) }})
 	if err != nil {

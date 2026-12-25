@@ -9,6 +9,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // An unknown outcome that was acknowledged is named until something later
@@ -29,9 +30,7 @@ func TestLastAttemptUnknownOutcome(t *testing.T) {
 				t.Fatal(recs, err)
 			}
 			recs[0].Acknowledged = c.acknowledged
-			if err := r.svc.Store.Save(recs[0]); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, r.svc.Store.Save(recs[0]))
 			if c.later {
 				r.record(t, "b", -time.Minute, "h1", "up", "succeeded", nil)
 			}

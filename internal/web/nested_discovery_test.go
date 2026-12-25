@@ -11,25 +11,18 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestNestedDiscoveryFailureKeepsRootEditor(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.NewFSStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("test", "root content"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, dir)
+	testutil.Create(t, st, "test", "root content")
 	// More files than the search looks at.
 	for i := range 4097 {
-		if err := os.WriteFile(filepath.Join(dir, "stacks", "test", fmt.Sprint("private-", i)), nil, 0600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.WriteFile(filepath.Join(dir, "stacks", "test", fmt.Sprint("private-", i)), nil, 0600))
 	}
-	h := newHandler(t, Deps{Stacks: st, Recipes: testRecipes(t)})
+	h := newHandler(t, Deps{Stacks: st, Recipes: testutil.Recipes(t, "")})
 	r := httptest.NewRequest("GET", "/", nil)
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "test")

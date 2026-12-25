@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -199,12 +200,8 @@ func TestUpdateRuleSaysWhatTheTagsCanTake(t *testing.T) {
 func TestTagStepsWithoutImageChecks(t *testing.T) {
 	r := newDeployRig(t)
 	dir, old := t.TempDir(), time.Now().Add(-time.Hour)
-	if err := os.Mkdir(filepath.Join(dir, "web"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(filepath.Join(dir, "web"), old, old); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Mkdir(filepath.Join(dir, "web"), 0o700))
+	testutil.OK(t, os.Chtimes(filepath.Join(dir, "web"), old, old))
 	r.handler.Deploys.Requests.Store = hostdeploy.NewStore(dir)
 	if tags := r.handler.updates.tagSteps(&store.Stack{Name: "web"}); len(tags) != 0 {
 		t.Errorf("%+v", tags)
@@ -236,9 +233,7 @@ func TestUpdateRuleRefusalIsInHistory(t *testing.T) {
 	if w := r.post("/web/stacks/web/update-rule", all); !strings.Contains(w.Body.String(), "minor; every day") {
 		t.Fatal(w.Body.String())
 	}
-	if err := svc.RunTriggers(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, svc.RunTriggers(ctx, d))
 	const why = "The plan would change more than this service&#39;s image and container."
 	if page := r.historyPage(); !strings.Contains(page, "update of web to 9.9") || !strings.Contains(page, why) {
 		t.Errorf("History: %s", page)

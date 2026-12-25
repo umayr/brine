@@ -27,9 +27,7 @@ func TestStackFileReadDiagnostic(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			router := chi.NewRouter()
 			st := testutil.Stacks(t, filepath.Join(t.TempDir(), sentinel), &store.Stack{Name: "demo"})
-			if err := st.WriteFile("demo", "compose.pkl", tc.content); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, st.WriteFile("demo", "compose.pkl", tc.content))
 			if tc.status != http.StatusOK {
 				testutil.Unreadable(t, st, "demo", "compose.pkl")
 			}
@@ -43,9 +41,7 @@ func TestStackFileReadDiagnostic(t *testing.T) {
 				t.Fatal("stack file response exposed the synthetic private store error")
 			}
 			var body map[string]string
-			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, json.Unmarshal(w.Body.Bytes(), &body))
 			if tc.status != http.StatusOK {
 				if len(body) != 1 || body["error"] != "Stack file unavailable; check the file name and local workspace storage" {
 					t.Error("stack file response did not match the expected safe diagnostic")

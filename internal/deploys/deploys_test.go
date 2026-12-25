@@ -9,7 +9,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type namedClient struct {
@@ -50,10 +50,7 @@ func TestHostsRoutesLocalAndPairedHosts(t *testing.T) {
 
 // A Service without what it must have is refused, by name, when it is made.
 func TestNewRefusesWhatMustNotBeMissing(t *testing.T) {
-	stacks, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, "")
 	requests := hosttest.Requests(nil, hostdeploy.NewStore(t.TempDir()))
 	for missing, d := range map[string]Deps{
 		"stacks": {Requests: requests, Hosts: &Hosts{}},

@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func renderShellPage(t *testing.T, page string, data any) string {
@@ -14,9 +16,7 @@ func renderShellPage(t *testing.T, page string, data any) string {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	if err := set[page].Execute(w, data); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, set[page].Execute(w, data))
 	return w.Body.String()
 }
 

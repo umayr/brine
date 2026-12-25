@@ -14,40 +14,24 @@ import (
 
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestGitActionsRejectUnavailableRepository(t *testing.T) {
 	base := t.TempDir()
-	st, err := store.NewFSStore(filepath.Join(base, "data"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	repo, err := st.RepoDir("demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = os.MkdirAll(repo, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err = os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("config {}"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = st.CreateFromGit("demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
+	st := testutil.Stacks(t, filepath.Join(base, "data"))
+	repo := testutil.Repo(t, st, "demo")
+	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "config {}")
+	if _, err := st.CreateFromGit("demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	// The checkout is a link to another place.
-	if err = os.Rename(repo, filepath.Join(base, "elsewhere")); err == nil {
-		err = os.Symlink(filepath.Join(base, "elsewhere"), repo)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Rename(repo, filepath.Join(base, "elsewhere")))
+	testutil.OK(t, os.Symlink(filepath.Join(base, "elsewhere"), repo))
 	marker := filepath.Join(base, "git-called")
 	git := gitpkg.New()
 	git.Binary = filepath.Join(base, "git")
-	if err = os.WriteFile(git.Binary, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(git.Binary, []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0700))
 	r := chi.NewRouter()
 	mount(t, r, Deps{Stacks: st, Git: git, DeployTimeout: time.Second})
 	for _, action := range []string{"pull", "push"} {
@@ -57,38 +41,24 @@ func TestGitActionsRejectUnavailableRepository(t *testing.T) {
 			t.Fatalf("%s: %d", action, w.Code)
 		}
 	}
-	if _, err = os.Stat(marker); !os.IsNotExist(err) {
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
 		t.Fatal("git ran with an unsafe directory")
 	}
 }
 
 func TestGitWorkspaceSymlinksCannotExposeOrOverwriteExternalFiles(t *testing.T) {
 	base := t.TempDir()
-	st, err := store.NewFSStore(filepath.Join(base, "data"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	repo, err := st.RepoDir("demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = os.MkdirAll(repo, 0700); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, filepath.Join(base, "data"))
+	repo := testutil.Repo(t, st, "demo")
+	testutil.OK(t, os.MkdirAll(repo, 0700))
 	compose := filepath.Join(repo, "compose.pkl")
-	if err = os.WriteFile(compose, []byte("config {}"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, compose, "config {}")
 	for _, item := range []struct{ name, content string }{{"preview.json", "synthetic-private-proof"}, {"proof-key", "synthetic-private-key"}, {"policy.json", "synthetic-private-policy"}} {
 		target := filepath.Join(base, item.name)
-		if err = os.WriteFile(target, []byte(item.content), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err = os.Symlink(target, filepath.Join(repo, item.name+".pkl")); err != nil {
-			t.Fatal(err)
-		}
+		testutil.Write(t, target, item.content)
+		testutil.OK(t, os.Symlink(target, filepath.Join(repo, item.name+".pkl")))
 	}
-	if _, err = st.CreateFromGit("demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
+	if _, err := st.CreateFromGit("demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	r := chi.NewRouter()
@@ -116,28 +86,18 @@ func TestGitWorkspaceSymlinksCannotExposeOrOverwriteExternalFiles(t *testing.T) 
 		}
 	}
 	outside := filepath.Join(base, "external")
-	if err = os.Mkdir(outside, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err = os.WriteFile(filepath.Join(outside, "compose.pkl"), []byte("outside"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err = os.Symlink(outside, filepath.Join(repo, "linked")); err != nil {
-		t.Fatal(err)
-	}
-	if err = st.UpdateGitSource("demo", &store.GitSource{URL: "synthetic", Folder: "linked"}); err == nil {
+	testutil.OK(t, os.Mkdir(outside, 0700))
+	testutil.Write(t, filepath.Join(outside, "compose.pkl"), "outside")
+	testutil.OK(t, os.Symlink(outside, filepath.Join(repo, "linked")))
+	if err := st.UpdateGitSource("demo", &store.GitSource{URL: "synthetic", Folder: "linked"}); err == nil {
 		t.Fatal("symlink folder accepted")
 	}
-	if err = os.Remove(compose); err != nil {
-		t.Fatal(err)
-	}
-	if err = os.Symlink(filepath.Join(base, "proof-key"), compose); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = st.ReadPkl("demo"); err == nil {
+	testutil.OK(t, os.Remove(compose))
+	testutil.OK(t, os.Symlink(filepath.Join(base, "proof-key"), compose))
+	if _, err := st.ReadPkl("demo"); err == nil {
 		t.Fatal("symlink entrypoint read")
 	}
-	if _, err = st.Update("demo", "overwrite"); err == nil {
+	if _, err := st.Update("demo", "overwrite"); err == nil {
 		t.Fatal("symlink entrypoint write")
 	}
 }
@@ -146,42 +106,24 @@ func TestGitPullCanRepairMissingOrSymlinkedEntrypoint(t *testing.T) {
 	for _, kind := range []string{"missing", "symlink"} {
 		t.Run(kind, func(t *testing.T) {
 			base := t.TempDir()
-			st, err := store.NewFSStore(filepath.Join(base, "data"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			repo, err := st.RepoDir("demo")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err = os.MkdirAll(repo, 0700); err != nil {
-				t.Fatal(err)
-			}
+			st := testutil.Stacks(t, filepath.Join(base, "data"))
+			repo := testutil.Repo(t, st, "demo")
+			testutil.OK(t, os.MkdirAll(repo, 0700))
 			entry := filepath.Join(repo, "compose.pkl")
-			if err = os.WriteFile(entry, []byte("original"), 0600); err != nil {
+			testutil.Write(t, entry, "original")
+			if _, err := st.CreateFromGit("demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
 				t.Fatal(err)
 			}
-			if _, err = st.CreateFromGit("demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
-				t.Fatal(err)
-			}
-			if err = os.Remove(entry); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, os.Remove(entry))
 			outside := filepath.Join(base, "outside")
-			if err = os.WriteFile(outside, []byte("protected"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.Write(t, outside, "protected")
 			if kind == "symlink" {
-				if err = os.Symlink(outside, entry); err != nil {
-					t.Fatal(err)
-				}
+				testutil.OK(t, os.Symlink(outside, entry))
 			}
 			git := gitpkg.New()
 			git.Binary = filepath.Join(base, "git")
 			script := "#!/bin/sh\ncase \" $* \" in *\" merge --ff-only \"*) rm -f '" + entry + "'; printf repaired > '" + entry + "';; *\" rev-parse \"*) echo synthetic;; *\" rev-list \"*) echo 0;; esac\nexit 0\n"
-			if err = os.WriteFile(git.Binary, []byte(script), 0700); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, os.WriteFile(git.Binary, []byte(script), 0700))
 			r := chi.NewRouter()
 			// This fixture verifies safe source repair, not process-start
 			// latency. Concurrent normal/race suites exhausted the old 1s

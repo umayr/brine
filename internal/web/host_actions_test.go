@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // allActions is what Dill's host package lists from v0.27.0 on.
@@ -102,12 +103,8 @@ func TestHostTeardownNeedsTheExactStackName(t *testing.T) {
 func TestHostStartRestartAndTeardownFollowTheEngineGate(t *testing.T) {
 	r := newDeployRig(t)
 	r.dir.Listed[0].Description = describedAs(agentapi.EngineKind_ENGINE_KIND_PODMAN)
-	if _, err := r.store.Create("dock", "amends \"x\"\nconfig {\n  engine = \"docker\"\n}\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.store.SetHost("dock", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Create(t, r.store, "dock", "amends \"x\"\nconfig {\n  engine = \"docker\"\n}\n")
+	testutil.OK(t, r.store.SetHost("dock", "h1"))
 	r.host.Actions = allActions
 	body := r.do("GET", "/stacks/dock", r.session, nil).Body.String()
 	for _, id := range []string{"host-start-button", "host-restart-button", "host-teardown-button"} {

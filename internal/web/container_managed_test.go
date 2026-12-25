@@ -18,7 +18,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type managedWebEngine struct {
@@ -38,10 +38,7 @@ func (e *managedWebEngine) RestartContainer(context.Context, string) error { e.d
 func managedWebHandler(t *testing.T) (*Handler, *managedWebEngine) {
 	t.Helper()
 	dir := t.TempDir()
-	st, err := store.NewFSStore(filepath.Join(dir, "stacks"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, filepath.Join(dir, "stacks"))
 	stack, err := st.Create("demo", `config { engine = "docker" }`)
 	if err != nil {
 		t.Fatal(err)

@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // namedHosts is a directory that knows one paired host by name.
@@ -37,9 +38,7 @@ func deploysHarness(t *testing.T, recs ...*hostdeploy.Record) (*activityHarness,
 	dir := t.TempDir()
 	st := hostdeploy.NewStore(dir)
 	for _, r := range recs {
-		if err := st.Save(r); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, st.Save(r))
 	}
 	a := newActivityHarness(t, func(h *Handler, s *store.FSStore) {
 		for _, n := range []string{"demo", "other"} {
@@ -165,12 +164,8 @@ func TestActivityShowsDeploysBesideACorruptRecord(t *testing.T) {
 	good := hosttest.Record("local", "up", "succeeded", "workspace", hosttest.RevID(1), time.Hour, "")
 	a, root := deploysHarness(t, good)
 	dir := filepath.Join(root, "other")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, strings.Repeat("a", 32)+".json"), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.MkdirAll(dir, 0o755))
+	testutil.Write(t, filepath.Join(dir, strings.Repeat("a", 32)+".json"), "{")
 	snap, src := deploySource(t, a)
 	if src.State != "unavailable" || src.Reason != "Not every deploy record of other could be read." {
 		t.Fatalf("source %+v", src)

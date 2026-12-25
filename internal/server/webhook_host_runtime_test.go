@@ -11,6 +11,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -55,9 +56,7 @@ func newWatchRig(t *testing.T) *watchRig {
 		t.Fatal(err)
 	}
 	r.id = lab.Manager().List()[0].ID
-	if err := st.SetHost("example", r.id); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, st.SetHost("example", r.id))
 	r.ep, _, err = s.webhooks.SaveEndpoint(context.Background(), webhooks.Endpoint{Name: "runtime", URL: "https://hooks.example.test/runtime", Enabled: true, Events: []string{"container.state_changed", "container.health_changed", "stack.health_changed", "target.connectivity_changed"}})
 	if err != nil {
 		t.Fatal(err)
@@ -129,9 +128,7 @@ func TestPairedHostHealthChangeSendsOneEvent(t *testing.T) {
 func TestPairedHostStackRules(t *testing.T) {
 	r := newWatchRig(t)
 	// A stack that is not deployed to this host does not own its containers.
-	if err := r.st.SetHost("example", "0000000000000000"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.st.SetHost("example", "0000000000000000"))
 	r.want("first sight")
 	r.engine.Set(checked("web", "example", "unhealthy"))
 	r.want("another host's stack", "container.health_changed web/ unhealthy")
@@ -143,9 +140,7 @@ func TestPairedHostDisconnectAndReconnect(t *testing.T) {
 	r.agent.Stop()
 	r.want("offline", "target.connectivity_changed  unavailable")
 	r.want("still offline")
-	if err := r.agent.Reconnect(r.lab.Manager(), "media"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.agent.Reconnect(r.lab.Manager(), "media"))
 	r.want("back, unchanged", "target.connectivity_changed  available")
 	// What changed while it was away is reported once it is back.
 	r.agent.Stop()
@@ -153,9 +148,7 @@ func TestPairedHostDisconnectAndReconnect(t *testing.T) {
 	exited := checked("web", "example", "healthy")
 	exited.State = "exited"
 	r.engine.Set(exited)
-	if err := r.agent.Reconnect(r.lab.Manager(), "media"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.agent.Reconnect(r.lab.Manager(), "media"))
 	r.want("back, changed", "container.state_changed web/example exited", "stack.health_changed example unavailable", "target.connectivity_changed  available")
 	// An engine that stops answering is the host not being readable too.
 	r.engine.SetDown(true)
@@ -166,9 +159,7 @@ func TestRevokedHostIsNotReadOrReported(t *testing.T) {
 	r := newWatchRig(t)
 	r.want("first sight")
 	lists := r.engine.Lists()
-	if err := r.lab.Manager().Revoke(context.Background(), r.id); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.lab.Manager().Revoke(context.Background(), r.id))
 	r.engine.Set(checked("web", "example", "unhealthy"))
 	r.want("revoked")
 	if r.engine.Lists() != lists {

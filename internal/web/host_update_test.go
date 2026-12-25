@@ -21,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const (
@@ -367,9 +368,7 @@ func TestNoChangeAfterAFailedDeployCanBeApplied(t *testing.T) {
 				ran := func(outcome hostdeploy.Outcome, state string, ago time.Duration) {
 					rec := hosttest.Record(host, "up", outcome, "workspace", "", ago, `{"resources":[{"state":"`+state+`"}]}`)
 					rec.Stack = "web"
-					if err := r.svc.Store.Save(rec); err != nil {
-						t.Fatal(err)
-					}
+					testutil.OK(t, r.svc.Store.Save(rec))
 				}
 				// Later than the stack was made.
 				ran("succeeded", "done", -2*time.Minute)

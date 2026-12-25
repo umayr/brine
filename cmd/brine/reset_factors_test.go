@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestResetSecondFactor(t *testing.T) {
@@ -30,9 +31,7 @@ func TestResetSecondFactor(t *testing.T) {
 		fs.StringVar(&cfg.AuditDir, "audit-dir", "", "")
 		fs.String("port", "", "")
 		fs.Bool("reset-second-factor", false, "")
-		if err := fs.Parse(append([]string{"--reset-second-factor"}, args...)); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, fs.Parse(append([]string{"--reset-second-factor"}, args...)))
 		var out bytes.Buffer
 		err := resetSecondFactor(fs, cfg, &out)
 		return out.String(), err
@@ -46,9 +45,7 @@ func TestResetSecondFactor(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	// A damaged file is what may have locked the owner out.
-	if err := os.WriteFile(file, []byte("{"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, file, "{")
 	held, err := lockInstance(dir, false)
 	if err != nil {
 		t.Fatal(err)

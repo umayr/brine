@@ -34,20 +34,11 @@ echo '{"config":{"name":"test","engine":"docker","services":{"web":{"image":"bus
 `
 
 func TestLiveCheck(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = st.Create("test", "saved"); err != nil {
-		t.Fatal(err)
-	}
-	if err = st.WriteFile("test", "other.pkl", "other"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "test", "saved")
+	testutil.OK(t, st.WriteFile("test", "other.pkl", "other"))
 	bin := filepath.Join(t.TempDir(), "pkl")
-	if err := os.WriteFile(bin, []byte(liveFakePkl), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(bin, []byte(liveFakePkl), 0o700))
 	runner := dill.New()
 	runner.ResolveStack = func(string) (string, error) { return "test", nil }
 	runner.InProcess = &host.ValidateOptions{PklPath: bin, PklCacheDir: t.TempDir()}

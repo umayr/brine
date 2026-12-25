@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/cli"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // The command line against a real Brine, with a limited token.
@@ -55,14 +56,10 @@ func TestTheCommandLineWithALimitedToken(t *testing.T) {
 	var plan struct {
 		RequestID string `json:"request_id"`
 	}
-	if err := json.Unmarshal([]byte(brine(deploys, 0, "plan", "app", "--json")), &plan); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, json.Unmarshal([]byte(brine(deploys, 0, "plan", "app", "--json")), &plan))
 	brine(deploys, 0, "plan", "app")
 	has(brine(deploys, 3, "apply", "app", plan.RequestID), "review_replaced")
-	if err := json.Unmarshal([]byte(brine(deploys, 0, "plan", "app", "--json")), &plan); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, json.Unmarshal([]byte(brine(deploys, 0, "plan", "app", "--json")), &plan))
 	has(brine(deploys, 0, "apply", "app", plan.RequestID), "app: apply done")
 	brine(deploys, 3, "apply", "app", plan.RequestID)
 	has(brine(deploys, 0, "update", "app"), "app: update done")

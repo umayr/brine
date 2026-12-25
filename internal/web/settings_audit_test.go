@@ -3,7 +3,6 @@ package web
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,16 +12,14 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const auditTestToken = "synthetic-audit-page-token"
 
 func auditPageRouter(t *testing.T, store *audit.Store, noAuth bool) http.Handler {
 	t.Helper()
-	authn, err := auth.New(auth.Config{User: "admin", Password: "test-only-password", APIToken: auditTestToken, NoAuth: noAuth})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "test-only-password", APIToken: auditTestToken, NoAuth: noAuth})
 	h := newHandler(t, Deps{Auth: authn})
 	h.Audit = store
 	router := chi.NewRouter()
@@ -117,9 +114,7 @@ func TestAuditPagePaginates(t *testing.T) {
 func TestAuditPageStates(t *testing.T) {
 	// Unavailable is never shown as an empty log, and export refuses.
 	broken := audit.Open(t.TempDir(), 0)
-	if err := os.WriteFile(broken.Path(), []byte("garbage\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, broken.Path(), "garbage\n")
 	router := auditPageRouter(t, broken, false)
 	w := auditGet(router, "/settings/audit", true)
 	body := w.Body.String()

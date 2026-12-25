@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // destinationForm is the Settings form of one destination, with a reference for
@@ -139,9 +140,7 @@ func TestBackupDestinations(t *testing.T) {
 	}
 
 	// An unreadable file is never taken as none.
-	if err := os.WriteFile(filepath.Join(dir, destinations.File), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(dir, destinations.File), "{")
 	if body := r.do("GET", "/settings/backup", r.session, nil).Body.String(); !strings.Contains(body, "The destinations cannot be read.") {
 		t.Fatal(body)
 	}

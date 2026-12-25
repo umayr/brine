@@ -11,7 +11,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestAdmissionHonorsEarlierRequestDeadline(t *testing.T) {
@@ -40,13 +40,8 @@ func TestAdmissionHonorsEarlierRequestDeadline(t *testing.T) {
 }
 
 func TestAdmittedLifecycleSurvivesRequestCancellation(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", "old"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "old")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	called := false

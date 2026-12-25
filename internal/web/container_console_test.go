@@ -21,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type consoleFixtureEngine struct {
@@ -41,10 +42,7 @@ const consolePassword = "synthetic-console-login"
 // set, replaces the normal idle limit before the server starts.
 func consoleServer(t *testing.T, idle time.Duration) (*httptest.Server, string, *consoleFixtureEngine) {
 	t.Helper()
-	a, err := auth.New(auth.Config{User: "admin", Password: consolePassword, APIToken: "synthetic-console-api"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testutil.Auth(t, auth.Config{User: "admin", Password: consolePassword, APIToken: "synthetic-console-api"})
 	e := &consoleFixtureEngine{}
 	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(e, nil), Engine: "docker", Auth: a, DeployTimeout: time.Second})
 	r := chi.NewRouter()
@@ -164,9 +162,7 @@ func TestConsoleBrowserSessionBoundary(t *testing.T) {
 	if resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("launch status = %d", resp.StatusCode)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&launch); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, json.NewDecoder(resp.Body).Decode(&launch))
 	resp.Body.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()

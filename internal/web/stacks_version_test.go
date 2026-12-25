@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/pkl"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestDefaultStackPklUsesTheBundledDill(t *testing.T) {
@@ -43,9 +44,7 @@ func TestNewStackPageUsesCurrentDill(t *testing.T) {
 		pageData:   pageData{Page: "stacks"},
 		DefaultPkl: defaultStackPkl("docker"),
 	}
-	if err := ts["stacks/new.html"].Execute(&body, data); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, ts["stacks/new.html"].Execute(&body, data))
 	if got := strings.Count(body.String(), pkl.SchemaURI); got != 2 {
 		t.Fatalf("want current schema in starter and placeholder, got %d references", got)
 	}

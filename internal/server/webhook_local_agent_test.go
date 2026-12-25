@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -42,9 +43,7 @@ func TestLocalTriggerKeepsItsTargetWithoutTheAgent(t *testing.T) {
 	if d.localTargetID() != before {
 		t.Fatalf("the target changed: %q -> %q", before, d.localTargetID())
 	}
-	if err := d.Validate(ctx, tr); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, d.Validate(ctx, tr))
 	got := run(d, tr, "on")
 	if got.Status != "completed" || got.Outcome != "success" || host.applies != 1 {
 		t.Fatalf("on: %+v applies=%d", got, host.applies)
@@ -147,9 +146,7 @@ func TestLocalTriggerThroughTheAgentKeepsThePairedRefusals(t *testing.T) {
 		t.Fatalf("second: %+v applies=%d", got, host.applies)
 	}
 	// A stack that has moved to a host is not acted on by a trigger for this machine.
-	if err := s.Stacks.SetHost("example", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Stacks.SetHost("example", "h1"))
 	got := run(d, tr, "three")
 	if got.Status != "rejected" || got.Reason != HostStackAutomationReason || host.applies != 1 {
 		t.Fatalf("moved stack: %+v applies=%d", got, host.applies)

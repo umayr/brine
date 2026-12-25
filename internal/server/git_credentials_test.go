@@ -14,15 +14,14 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // Only the owner's browser session, with a CSRF token, changes Git credentials,
 // and no answer or audit entry repeats one.
 func TestGitCredentialsAreWriteOnly(t *testing.T) {
 	data := filepath.Join(backupTestRoot(t), "data")
-	if err := os.Mkdir(data, 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Mkdir(data, 0700))
 	authn, creds, _, err := auth.NewWithCredentials(auth.Config{}, data)
 	if err != nil {
 		t.Fatal(err)

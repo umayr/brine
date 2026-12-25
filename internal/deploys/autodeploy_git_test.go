@@ -11,6 +11,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func shortRef(t *testing.T, r *rig) string {
@@ -88,9 +89,7 @@ func TestGitAutoDeployRunsOnlyWhenItIsOn(t *testing.T) {
 	st, _ := r.stacks.Get("g")
 	src := *st.Git
 	src.AutoDeploy = false
-	if err := r.stacks.UpdateGitSource("g", &src); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.stacks.UpdateGitSource("g", &src))
 	if _, err := r.AutoDeployGit(t.Context(), "g"); !errors.Is(err, ErrAutoDeployOff) || r.host.Applies != 0 {
 		t.Fatalf("off: %v", err)
 	}
@@ -249,9 +248,7 @@ func TestGitAutoDeployRollsBackAndDoesNotResend(t *testing.T) {
 			r := newRig(t)
 			r.gitRepo(t)
 			if target == "paired" {
-				if err := r.stacks.SetHost("g", "h1"); err != nil {
-					t.Fatal(err)
-				}
+				testutil.OK(t, r.stacks.SetHost("g", "h1"))
 			}
 			r.host.Outcome, r.host.Resources = "failed", []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "g-app"}, Verb: "recreate", State: "restored"}}
 			ctx := t.Context()
@@ -284,17 +281,13 @@ func TestGitAutoDeployNeverDropsRollback(t *testing.T) {
 			r := newRig(t)
 			r.host.Actions, r.host.RollbackRefusal = tc.actions, tc.refusal
 			r.gitRepo(t)
-			if err := r.stacks.SetHost("g", "h1"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, r.stacks.SetHost("g", "h1"))
 			ctx := t.Context()
 			out, err := r.AutoDeployGit(ctx, "g")
 			if !errors.Is(err, tc.want) || out.Deploy.Sent || r.host.Applies != 0 {
 				t.Fatalf("%+v %v (applies %d)", out, err, r.host.Applies)
 			}
-			if err := r.stacks.SetAutoRollback("g", false); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, r.stacks.SetAutoRollback("g", false))
 			if out, err = r.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.Applied.GetRequest().GetRollback() {
 				t.Fatalf("off: %+v %v", out, err)
 			}
@@ -305,9 +298,7 @@ func TestGitAutoDeployNeverDropsRollback(t *testing.T) {
 func TestPauseAutoDeploy(t *testing.T) {
 	r := newRig(t)
 	r.gitRepo(t)
-	if err := r.PauseAutoDeploy("g"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.PauseAutoDeploy("g"))
 	if stack, err := r.stacks.Get("g"); err != nil || stack.Git.AutoDeploy {
 		t.Fatalf("%+v %v", stack, err)
 	}

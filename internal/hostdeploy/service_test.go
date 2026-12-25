@@ -17,7 +17,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/secretfiles"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type upStream struct {
@@ -502,9 +502,7 @@ func TestUnreadableStateBlocks(t *testing.T) {
 	f := newFake()
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
-	if err := writeFile(s.Store.dir+"/web/"+rec.RequestID+".json", "{broken"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, writeFile(s.Store.dir+"/web/"+rec.RequestID+".json", "{broken"))
 	if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrUnreadable) {
 		t.Fatalf("err = %v", err)
 	}
@@ -522,9 +520,7 @@ func TestSummaryCountsAndFailsOnDamage(t *testing.T) {
 		t.Fatalf("summary %v %v", got, err)
 	}
 	rec.State = StateSending
-	if err := s.Store.Save(rec); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Store.Save(rec))
 	if got, _ := s.Store.Summary(); got["web"] != [2]int{1, 1} {
 		t.Fatalf("summary %v", got)
 	}
@@ -596,19 +592,12 @@ func TestSecretsArePromotedWhenSuccessComesFromStatus(t *testing.T) {
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
 	dataDir := t.TempDir()
-	stacks, err := store.NewFSStore(dataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stacks.Create("web", "value = 1\n"); err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, dataDir)
+	testutil.Create(t, stacks, "web", "value = 1\n")
 	records := secretfiles.NewStore(dataDir, stacks)
 	s.Secrets = secretfiles.NewManager(records)
 	target := secretfiles.RemoteTarget("h1")
-	if err := records.Submitted("web", target, rec.RequestID, []secretfiles.Requirement{{Name: "db", Mode: "0400"}}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, records.Submitted("web", target, rec.RequestID, []secretfiles.Requirement{{Name: "db", Mode: "0400"}}))
 	rec.State = StateSending
 	s.Store.Save(rec)
 	f.status = result(OutcomeSucceeded, "")
@@ -670,9 +659,7 @@ func TestAPlanThatCannotBeReadSendsNothing(t *testing.T) {
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
 	rec.Plan = []byte(`{"changes":"x"}`)
-	if err := s.Store.Save(rec); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Store.Save(rec))
 	if _, err := s.Apply(context.Background(), applyIn(rec, in)); !errors.Is(err, ErrUnreadable) {
 		t.Fatalf("apply: %v", err)
 	}

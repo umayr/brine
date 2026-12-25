@@ -8,7 +8,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secretproviders"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type folderProviders struct{ oneValue }
@@ -21,10 +21,7 @@ func (folderProviders) ManagedConnections() []secretproviders.Connection {
 // says so after it is made and when a plan is refused for it.
 func TestGrantedSecretsAreBoundWhereTheyAreNamed(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
-	recipes, err := store.NewFSRecipeStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	recipes := testutil.Recipes(t, "")
 	r.handler.Recipes = recipes
 	m := secretfiles.NewManager(secretfiles.NewStore(t.TempDir(), r.store))
 	m.Providers = folderProviders{}

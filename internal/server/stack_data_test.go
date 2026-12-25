@@ -23,7 +23,7 @@ import (
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // dataHost has one volume whose files are what parts says of each path.
@@ -101,19 +101,10 @@ func newDataRig(t *testing.T) *dataRig {
 	t.Helper()
 	f := newClassFixture(t)
 	dir := t.TempDir()
-	stacks, err := store.NewFSStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stacks.Create("app", "// synthetic\n"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stacks.Create("away", "// synthetic\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := stacks.SetHost("away", strings.Repeat("a", 32)); err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, dir)
+	testutil.Create(t, stacks, "app", "// synthetic\n")
+	testutil.Create(t, stacks, "away", "// synthetic\n")
+	testutil.OK(t, stacks.SetHost("away", strings.Repeat("a", 32)))
 	cfg := config.Default()
 	cfg.DataDir = dir
 	host := &dataHost{syntheticHost: &syntheticHost{actions: []string{"up"}, features: []agentapi.Feature{agentapi.Feature_FEATURE_FILES}}, parts: map[string][]*agentapi.ReadFilesResponse{}}
@@ -200,18 +191,14 @@ func TestStackDataIsClosedUntilItIsAllowed(t *testing.T) {
 		"off":      {MaxBytes: 1 << 20, Hosts: []string{"local"}},
 		"any host": {On: true, MaxBytes: 1 << 20, Hosts: []string{""}},
 	} {
-		if err := rig.settings.Save(s); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, rig.settings.Save(s))
 		closed(what, "app")
 	}
 	rig.open()
 	closed("a stack on another host", "away")
 	closed("no such stack", "missing")
 	for _, text := range []string{`{"version":1,"on":true,"max_bytes":9,"hosts":["local"]`, `{"version":2,"on":true,"max_bytes":9,"hosts":["local"]}`, `{"version":1,"on":true,"max_bytes":9,"hosts":["local"],"else":1}`} {
-		if err := os.WriteFile(filepath.Join(rig.settings.Dir, "files.json"), []byte(text), 0600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.Write(t, filepath.Join(rig.settings.Dir, "files.json"), text)
 		closed("damaged settings", "app")
 	}
 	if rig.host.lists != 0 || len(rig.host.asked) != 0 {
@@ -409,9 +396,7 @@ func TestOpeningMoreOfStacksDataNeedsThePassword(t *testing.T) {
 	state(true, 10<<20, 1)
 	post(200, false, "10", "")
 	state(false, 10<<20, 0)
-	if err := os.WriteFile(filepath.Join(rig.settings.Dir, "files.json"), []byte("{"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(rig.settings.Dir, "files.json"), "{")
 	post(403, false, "10", "")
 	post(200, false, "10", rig.password)
 	state(false, 10<<20, 0)

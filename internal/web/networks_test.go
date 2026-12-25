@@ -9,16 +9,13 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func networksRig(t *testing.T) (*groupsRig, *hosttest.Engine, string) {
 	t.Helper()
 	rig := newGroupsRig(t)
-	stacks, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, "")
 	useStacks(t, rig.handler, stacks)
 	eng := hosttest.NewEngine("ea")
 	eng.SetResources(engine.ResourceInventory{AttachmentsComplete: true, Networks: []engine.NetworkResource{
@@ -115,10 +112,7 @@ func TestRemoveNetworkUnknownAttachments(t *testing.T) {
 
 func TestNetworksOfOlderAndReadOnlyAgents(t *testing.T) {
 	rig := newGroupsRig(t)
-	stacks, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, "")
 	useStacks(t, rig.handler, stacks)
 	enableDeploys(t, rig.handler, hosttest.Requests(rig.lab.Manager(), hostdeploy.NewStore(t.TempDir())), false)
 	older, _ := rig.pair("older", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("eo"))

@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // teardownRig is a stack on the target whose host lists teardown, and plans the
@@ -123,9 +124,7 @@ func TestTeardownDataDeletionIsRefused(t *testing.T) {
 func TestDeletingAProtectedStackIsRefusedBeforeTheDialog(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
-	if err := r.store.SetApproval("web", true, "local"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetApproval("web", true, "local"))
 	w := r.do("GET", "/web/stacks/web/volumes", r.session, nil)
 	if w.Code != 409 || !strings.Contains(w.Body.String(), "needs a second person") {
 		t.Fatalf("%d %s", w.Code, w.Body.String())

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -18,9 +19,7 @@ func TestUpdateRuleRunsOnlyWhatTheCheckFound(t *testing.T) {
 	ctx := context.Background()
 	tr.Action, tr.Steps, tr.Days, tr.Until = webhooks.ActionAutoUpdate, []string{webhooks.StepPatch}, webhooks.UpdateDays, "02:00"
 	tr.Schedule = &webhooks.DailySchedule{At: "01:00", Zone: "UTC"}
-	if err := d.Validate(ctx, tr); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, d.Validate(ctx, tr))
 	if due := d.DueUpdates(ctx, tr); len(due) != 0 {
 		t.Fatal(due)
 	}
@@ -40,9 +39,7 @@ func TestUpdateRuleRunsOnlyWhatTheCheckFound(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 
-	if err := s.Stacks.SetHost("example", "h2"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Stacks.SetHost("example", "h2"))
 	if got := execute("moved"); got.Status != "rejected" || got.Reason != HostStackAutomationReason || host.applies != 0 {
 		t.Fatalf("%+v applies=%d", got, host.applies)
 	}

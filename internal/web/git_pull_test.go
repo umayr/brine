@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,29 +13,17 @@ import (
 
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestGitPullFailurePreservesLastCommit(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir, err := st.RepoDir("test")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "compose.pkl"), []byte("x"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	dir := testutil.Repo(t, st, "test")
+	testutil.Write(t, filepath.Join(dir, "compose.pkl"), "x")
 	if _, err := st.CreateFromGit("test", &store.GitSource{URL: "example"}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.UpdateGitStatus("test", "previous", "", time.Now()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, st.UpdateGitStatus("test", "previous", "", time.Now()))
 	req := httptest.NewRequest("POST", "/", nil)
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "test")

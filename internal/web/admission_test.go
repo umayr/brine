@@ -10,6 +10,7 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestStackAdmissionCancellation(t *testing.T) {
@@ -47,9 +48,7 @@ func TestStackAdmissionCancellation(t *testing.T) {
 // it waits for the host.
 func TestStackPageHoldsNothingUp(t *testing.T) {
 	r := newDeployRig(t)
-	if err := r.store.SetHost("web", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("web", "h1"))
 	runner := dill.New()
 	r.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(r.local, runner), r.handler.Stacks, t.TempDir())
 	r.remake(t)

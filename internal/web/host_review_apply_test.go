@@ -9,6 +9,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func renderReview(t *testing.T, r *deployRig, action hostdeploy.Action, takeOver bool, plan *agentapi.DeployPlan) string {
@@ -107,9 +108,7 @@ func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 // says whose it is before anyone discards it.
 func TestHostReviewWithNothingToChangeSaysWhoseItIs(t *testing.T) {
 	r := newDeployRig(t)
-	if err := r.handler.Stacks.SetApproval("web", true, "local"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.handler.Stacks.SetApproval("web", true, "local"))
 	quiet := &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("none", "container", "web-app")}}
 	raw, err := protojson.Marshal(quiet)
 	if err != nil {

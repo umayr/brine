@@ -9,6 +9,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // madeAgain is a stack on the host given that Brine never deployed, over the
@@ -17,9 +18,7 @@ import (
 func madeAgain(t *testing.T, host string) *rig {
 	t.Helper()
 	r := newRig(t)
-	if err := r.stacks.SetHost("web", host); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.stacks.SetHost("web", host))
 	r.host.Actions = []string{"up", "start", "recover", "job"}
 	r.host.Pinned, r.host.Saves, r.host.Restoring = true, true, true
 	r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(hosttest.WebImage, "web")}

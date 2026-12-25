@@ -9,8 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/brine/dill/host"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/umayr/brine/dill/host"
 
 	"github.com/umayr/brine/internal/agentapi"
 )

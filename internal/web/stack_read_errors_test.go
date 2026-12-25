@@ -25,11 +25,9 @@ func TestStackPagesFailClosedOnReadErrors(t *testing.T) {
 				stack.Git = &store.GitSource{}
 			}
 			st := testutil.Stacks(t, filepath.Join(t.TempDir(), "private diagnostic"), stack)
-			if err := st.WriteFile("demo", "other.pkl", "content"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, st.WriteFile("demo", "other.pkl", "content"))
 			testutil.Unreadable(t, st, "demo", tc.file)
-			h := newHandler(t, Deps{Stacks: st, Recipes: testRecipes(t), Git: git.New()})
+			h := newHandler(t, Deps{Stacks: st, Recipes: testutil.Recipes(t, ""), Git: git.New()})
 			r := httptest.NewRequest(http.MethodGet, "/"+tc.query, nil)
 			route := chi.NewRouteContext()
 			route.URLParams.Add("name", "demo")

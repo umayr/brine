@@ -14,6 +14,7 @@ import (
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/repos"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestReleaseNotesLink(t *testing.T) {
@@ -59,9 +60,7 @@ func versionRig(t *testing.T, content func(string) string) (*deployRig, func() s
 		return out
 	}
 	if content != nil {
-		if err := r.handler.Stacks.WriteFile("web", stack.EffectiveEntrypoint(), content(read())); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, r.handler.Stacks.WriteFile("web", stack.EffectiveEntrypoint(), content(read())))
 	}
 	return r, read
 }
@@ -133,9 +132,7 @@ func followGit(t *testing.T, r *deployRig, recipe string, source map[string]any)
 	meta["git"] = source
 	data, _ = json.Marshal(meta)
 	checkout = filepath.Join(dir, "repo", "apps", "compose.pkl")
-	if err := errors.Join(os.WriteFile(metas[0], data, 0o600), os.MkdirAll(filepath.Dir(checkout), 0o700), os.WriteFile(checkout, []byte(recipe), 0o600)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, errors.Join(os.WriteFile(metas[0], data, 0o600), os.MkdirAll(filepath.Dir(checkout), 0o700), os.WriteFile(checkout, []byte(recipe), 0o600)))
 	return checkout
 }
 
@@ -169,9 +166,7 @@ func TestChangeVersionOfARepositorysStackIsPending(t *testing.T) {
 	r.handler.Repos = service
 	r.remake(t)
 	at := filepath.Join(data, "repositories", "homelab")
-	if err := errors.Join(os.MkdirAll(at, 0o700), os.WriteFile(filepath.Join(at, "repository.json"), []byte(`{"id":"homelab","url":"example","branch":"main","allow_changes":true}`), 0o600)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, errors.Join(os.MkdirAll(at, 0o700), os.WriteFile(filepath.Join(at, "repository.json"), []byte(`{"id":"homelab","url":"example","branch":"main","allow_changes":true}`), 0o600)))
 	_, location, body := askVersion(r, r.session, "web", "9.9")
 	after, err := os.ReadFile(checkout)
 	if location != "/stacks/web/change" || err != nil || string(after) != recipe || read() != recipe {

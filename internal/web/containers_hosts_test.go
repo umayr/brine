@@ -28,6 +28,7 @@ import (
 	"github.com/umayr/brine/internal/hostengine"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func running(name string) engine.ContainerInfo {
@@ -250,9 +251,7 @@ func TestGroupStatesWithoutAnEngineOrASighting(t *testing.T) {
 	// Never seen since Brine restarted.
 	seen, agentHandle := rig.pair("seen", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e5"))
 	agentHandle.Stop()
-	if err := rig.lab.Restart(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, rig.lab.Restart())
 	rig.handler.fleet = rig.handler.hosts.newHostsAccess(rig.lab.Manager(), rig.lab.Manager())
 	if g := rig.get("/web/host-groups/" + seen).Body.String(); !strings.Contains(g, "Not seen since Brine started") || !strings.Contains(g, ">—<") {
 		t.Errorf("never seen: %s", g)
@@ -736,9 +735,7 @@ func TestNoticeHeaderIsASCIIAndRoundTrips(t *testing.T) {
 			}
 		}
 		var got map[string]hostNotice
-		if err := json.Unmarshal([]byte(raw), &got); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, json.Unmarshal([]byte(raw), &got))
 		if n := got["brine-host-notice"]; n.Title != text || n.Text != text || n.Tone != "warn" {
 			t.Errorf("round trip of %q: %+v", text, n)
 		}

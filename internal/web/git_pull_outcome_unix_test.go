@@ -16,25 +16,15 @@ import (
 
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestGitPullCompletedWithoutRevision(t *testing.T) {
 	for _, mode := range []string{"changed", "unchanged"} {
 		t.Run(mode, func(t *testing.T) {
-			st, err := store.NewFSStore(t.TempDir())
-			if err != nil {
-				t.Fatal(err)
-			}
-			dir, err := st.RepoDir("synthetic")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := os.MkdirAll(dir, 0700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "compose.pkl"), []byte("x"), 0600); err != nil {
-				t.Fatal(err)
-			}
+			st := testutil.Stacks(t, "")
+			dir := testutil.Repo(t, st, "synthetic")
+			testutil.Write(t, filepath.Join(dir, "compose.pkl"), "x")
 			if _, err := st.CreateFromGit("synthetic", &store.GitSource{URL: "example"}, ""); err != nil {
 				t.Fatal(err)
 			}
@@ -57,9 +47,7 @@ case "$*" in
   *) exit 2;;
 esac
 `
-			if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, os.WriteFile(binary, []byte(script), 0700))
 			req := httptest.NewRequest(http.MethodPost, "/web/stacks/synthetic/git/pull", nil)
 			route := chi.NewRouteContext()
 			route.URLParams.Add("name", "synthetic")

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -27,16 +26,9 @@ import (
 
 // A stack of a host is kept while hosts are off: its containers are not here.
 func TestHostStackIsNotDeletedWithoutHosts(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", "x"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetHost("demo", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "x")
+	testutil.OK(t, st.SetHost("demo", "h1"))
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second})}
 	for _, body := range []string{`{"remove_containers":true}`, `{"remove_containers":false}`} {
 		route := chi.NewRouteContext()
@@ -54,23 +46,13 @@ func TestHostStackIsNotDeletedWithoutHosts(t *testing.T) {
 
 // Git auto-deploy runs for host stacks, so the API turns it on for one.
 func TestHostStackTurnsOnGitAutoDeploy(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
 	repo, _ := st.RepoDir("g")
-	if err := os.MkdirAll(repo, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("x\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x\n")
 	if _, err := st.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetHost("g", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, st.SetHost("g", "h1"))
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second})}
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "g")
@@ -200,16 +182,9 @@ func (f *fakeHostStacks) RunRecover(r *http.Request, stack, actor string, choice
 // choice. Without them nothing changes. Expired snapshots are deleted only when
 // the call says so.
 func TestAPIRollbackAndRecover(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", "x"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetHost("demo", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "x")
+	testutil.OK(t, st.SetHost("demo", "h1"))
 	fake := &fakeHostStacks{run: HostRun{Outcome: "failure", Reason: "rolled_back", Note: "the previous containers are back"}}
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
 	do := func(handler http.HandlerFunc, body string) *httptest.ResponseRecorder {
@@ -264,16 +239,9 @@ func TestAPIRollbackAndRecover(t *testing.T) {
 
 // Up, down and stop of a host stack go to the host, and nothing else does.
 func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", "x"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetHost("demo", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "x")
+	testutil.OK(t, st.SetHost("demo", "h1"))
 	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
 	do := func(action string, header map[string]string) *httptest.ResponseRecorder {
@@ -325,16 +293,9 @@ func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
 // A host stack's plan is the host's, returned as it came and saving nothing; its
 // refusals are the same words as an action's.
 func TestHostStackPlanIsTheHostsPlan(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", "x"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetHost("demo", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "x")
+	testutil.OK(t, st.SetHost("demo", "h1"))
 	fake := &fakeHostStacks{}
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
 	route := chi.NewRouteContext()
@@ -371,20 +332,14 @@ func TestHostStackContainersAreReadFromItsHost(t *testing.T) {
 	remoteWeb := engine.ContainerInfo{Name: "remote-web", Stack: "demo", Image: "nginx:1", State: "running", Labels: map[string]string{"dill.service": "web"}}
 	id, _ := rig.pair("edge", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("e1", remoteWeb, engine.ContainerInfo{Name: "remote-other", Stack: "other", State: "running"}))
 	rig.local.Add(engine.ContainerInfo{Name: "local-demo", Stack: "demo", State: "running"})
-	if _, err := rig.stacks.Create("demo", "x"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := rig.stacks.Create("plain", "x"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Create(t, rig.stacks, "demo", "x")
+	testutil.Create(t, rig.stacks, "plain", "x")
 	rig.local.Add(engine.ContainerInfo{Name: "local-plain", Stack: "plain", State: "running"})
 	// A local stack still answers from this machine.
 	if got := names(t, rig.do("GET", "/api/stacks/plain/containers", "", true)); strings.Join(got, ",") != "local-plain" {
 		t.Fatalf("local stack: %v", got)
 	}
-	if err := rig.stacks.SetHost("demo", id); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, rig.stacks.SetHost("demo", id))
 	if got := names(t, rig.do("GET", "/api/stacks/demo/containers", "", true)); strings.Join(got, ",") != "remote-web" {
 		t.Fatalf("host stack: %v", got)
 	}
@@ -421,13 +376,8 @@ func TestContainersNeverFallBackToTheLocalEngineOnAStoreError(t *testing.T) {
 // With local deploys on, a local stack's lifecycle, teardown and plan go
 // through Brine's own agent. With them off, every action is refused.
 func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", "x"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "x")
 	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
 	route := chi.NewRouteContext()
@@ -509,13 +459,8 @@ func teardown(t *testing.T, h *stackHandler, confirm string) *httptest.ResponseR
 // removal leaves the stack in place; a removal by labels is said in the answer.
 func TestLocalDeleteWithContainersThroughBrinesOwnAgent(t *testing.T) {
 	setup := func(run HostRun) (*stackHandler, *fakeHostStacks, *store.FSStore) {
-		st, err := store.NewFSStore(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := st.Create("demo", "x"); err != nil {
-			t.Fatal(err)
-		}
+		st := testutil.Stacks(t, "")
+		testutil.Create(t, st, "demo", "x")
 		fake := &fakeHostStacks{run: run}
 		return &stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}, fake, st
 	}
@@ -594,13 +539,8 @@ func TestLocalDeleteWithContainersThroughBrinesOwnAgent(t *testing.T) {
 // The job route takes a job name and the caller's explicit retry, and nothing
 // else; per job it reports what Dill did.
 func TestHostStackJobRoute(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", "x"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "x")
 	fake := &fakeHostStacks{run: HostRun{Outcome: "unknown", Reason: "execution_unconfirmed", RequestID: "abc", Jobs: []string{"seed: unknown"}}}
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
 	do := func(body string) *httptest.ResponseRecorder {
@@ -648,16 +588,9 @@ func (f *fakeHostStacks) GoBack(_ *http.Request, stack, _, earlier string, pause
 // Going back takes the earlier request's ID, pauses auto-deploy unless told
 // not to, and the checks a host declined it over are in the answer.
 func TestAPIGoBack(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", "x"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetHost("demo", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "x")
+	testutil.OK(t, st.SetHost("demo", "h1"))
 	fake := &fakeHostStacks{run: HostRun{Outcome: "failure", Reason: "check_failed", RequestID: "abc", Checks: []HostCheck{
 		{ID: "port.available", Status: "fail", Kind: "port", Name: "0.0.0.0:80/tcp", Service: "web", Detail: "in use", Remedy: "free it"},
 	}}}
@@ -692,13 +625,8 @@ func TestAPIGoBack(t *testing.T) {
 // A restore carries the confirmation of an unrecorded snapshot only when the
 // body says so in its own field.
 func TestRestoreDataPassesTheUnrecordedConfirmation(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", "x"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "x")
 	fake := &fakeHostStacks{}
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
 	for _, extra := range []string{``, `,"restore_unrecorded":false`, `,"restore_unrecorded":true`} {
@@ -720,13 +648,8 @@ func (f *fakeHostStacks) RunAcceptData(r *http.Request, stack, actor string, ser
 // Accepting data takes the stack's name, the services and, to pass on, the
 // caller's word that the restore command may still be writing.
 func TestAcceptDataRoute(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", "x"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "x")
 	fake := &fakeHostStacks{}
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
 	do := func(body string) int {

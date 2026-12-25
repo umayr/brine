@@ -19,10 +19,7 @@ import (
 )
 
 func TestAuthenticatedAppearanceAndPublicAssets(t *testing.T) {
-	authn, err := auth.New(auth.Config{User: "admin", Password: "test-only-password"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "test-only-password"})
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)
 	newHandler(t, Deps{Auth: authn, Engine: "podman"}).Mount(router)
@@ -154,10 +151,7 @@ func TestDashboardAvailability(t *testing.T) {
 }
 
 func TestRecipeRowsEscapeMetadata(t *testing.T) {
-	rs, err := store.NewFSRecipeStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	rs := testutil.Recipes(t, "")
 	if _, err := rs.Create(`A "quoted" <img src=x onerror=alert(1)>`, `<script>alert(2)</script>`, `<svg onload=alert(3)>`, "// body"); err != nil {
 		t.Fatal(err)
 	}

@@ -11,16 +11,14 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // thisMachineRow renders the Hosts list without sign-in and returns this
 // machine's row and the whole page.
 func thisMachineRow(t *testing.T, h *Handler) (string, string) {
 	t.Helper()
-	authn, err := auth.New(auth.Config{NoAuth: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authn := testutil.Auth(t, auth.Config{NoAuth: true})
 	h.Auth = authn
 	w := httptest.NewRecorder()
 	h.hosts.hostsList(w, httptest.NewRequest(http.MethodGet, "/hosts", nil))

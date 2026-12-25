@@ -11,6 +11,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type imageListEngine struct {
@@ -64,9 +65,7 @@ func TestImageInventoryStates(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
-			if err := ts[tc.name].Execute(&out, tc.data); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, ts[tc.name].Execute(&out, tc.data))
 			for _, want := range tc.want {
 				if !strings.Contains(out.String(), want) {
 					t.Errorf("missing %q in %s", want, out.String())

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // The health check asks the address Brine wrote, whatever port it was given,
@@ -33,9 +35,7 @@ func TestHealthcheckAsksWhereBrineListens(t *testing.T) {
 		t.Error("healthy before Brine wrote where it listens")
 	}
 	for _, addr := range []string{server.Listener.Addr().String(), net.JoinHostPort("0.0.0.0", port)} {
-		if err := writeHealthAddress(addr); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, writeHealthAddress(addr))
 		if err := Healthcheck(ctx, time.Second); err != nil {
 			t.Errorf("%s: %v", addr, err)
 		}
@@ -52,9 +52,7 @@ func TestHealthcheckAsksWhereBrineListens(t *testing.T) {
 // Outside the image nothing is written.
 func TestHealthAddressNeedsTheEnvironment(t *testing.T) {
 	t.Setenv(HealthAddressFileEnv, "")
-	if err := writeHealthAddress("127.0.0.1:1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, writeHealthAddress("127.0.0.1:1"))
 	if err := Healthcheck(context.Background(), time.Second); err == nil {
 		t.Error("a health check without the address file passed")
 	}
@@ -71,17 +69,13 @@ func TestHealthcheckTakesOnlyBrinesOwnAnswer(t *testing.T) {
 	defer redirect.Close()
 	file := filepath.Join(t.TempDir(), "address")
 	t.Setenv(HealthAddressFileEnv, file)
-	if err := writeHealthAddress(redirect.Listener.Addr().String()); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, writeHealthAddress(redirect.Listener.Addr().String()))
 	if err := Healthcheck(context.Background(), time.Second); err == nil {
 		t.Error("a redirect counted as healthy")
 	}
 	_, port, _ := net.SplitHostPort(healthy.Listener.Addr().String())
 	for _, host := range []string{"localhost", "brine.invalid"} {
-		if err := writeHealthAddress(net.JoinHostPort(host, port)); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, writeHealthAddress(net.JoinHostPort(host, port)))
 		if err := Healthcheck(context.Background(), time.Second); err == nil || !strings.Contains(err.Error(), "not an IP address") {
 			t.Errorf("%s: %v", host, err)
 		}
@@ -104,9 +98,7 @@ func TestHealthcheckOnAWildcardTriesBothLoopbacks(t *testing.T) {
 		server.Start()
 		_, port, _ := net.SplitHostPort(listener.Addr().String())
 		for _, wildcard := range []string{"::", "0.0.0.0"} {
-			if err := writeHealthAddress(net.JoinHostPort(wildcard, port)); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, writeHealthAddress(net.JoinHostPort(wildcard, port)))
 			if err := Healthcheck(context.Background(), time.Second); err != nil {
 				t.Errorf("Brine on %s, address %s: %v", network, wildcard, err)
 			}

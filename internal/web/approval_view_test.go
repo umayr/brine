@@ -6,21 +6,14 @@ import (
 
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // The review of an automatic plan says who changed what it reads.
 func TestAutomaticPlanSaysWhoChangedTheFiles(t *testing.T) {
-	stacks, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stacks.Create("web", "// web\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := stacks.SetApproval("web", true, "local"); err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, "")
+	testutil.Create(t, stacks, "web", "// web\n")
+	testutil.OK(t, stacks.SetApproval("web", true, "local"))
 	h := newHandler(t, Deps{Stacks: stacks})
 	enableDeploys(t, h, hosttest.Requests(nil, hostdeploy.NewStore(t.TempDir())), false)
 	for want, by := range map[string][]string{"not recorded": nil, "bob": {"sso:bob"}, "the local owner, bob": {"local", "sso:bob"}} {
@@ -36,10 +29,7 @@ func TestAutomaticPlanSaysWhoChangedTheFiles(t *testing.T) {
 
 // What was approved keeps both names: who planned it and who sent it.
 func TestApprovedDeployNamesBothPeople(t *testing.T) {
-	stacks, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, "")
 	h := newHandler(t, Deps{Stacks: stacks})
 	enableDeploys(t, h, hosttest.Requests(nil, hostdeploy.NewStore(t.TempDir())), false)
 	rec := &hostdeploy.Record{Stack: "web", RequestID: "r1", Actor: "sso:alice", PlannedBy: "sso:bob", ApprovedBy: "sso:alice"}

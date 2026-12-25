@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // place is another repository, with web changed, no db, and new.
@@ -75,9 +76,7 @@ func TestRepositoryPlaceByAPI(t *testing.T) {
 		New []struct{ Path string }
 	}
 	body := f.api(http.MethodPost, review, "{"+place+"}", 200, `"submodule_commits":[]`)
-	if err := json.Unmarshal([]byte(body), &got); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, json.Unmarshal([]byte(body), &got))
 	if len(got.Stacks) != 2 || got.Stacks[0].Stack != "db" || !got.Stacks[0].Gone || !got.Stacks[0].Held || got.Stacks[1].Gone || !got.Stacks[1].Held || len(got.Stacks[1].Files) != 1 || got.Stacks[1].Files[0].Path != "compose.pkl" ||
 		len(got.New) != 1 || got.New[0].Path != "new" || got.Commit == "" {
 		t.Fatalf("%+v", got)

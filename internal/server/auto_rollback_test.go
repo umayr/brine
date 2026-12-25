@@ -11,6 +11,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -33,9 +34,7 @@ func TestTriggeredDeployRollsBackByTheStacksSetting(t *testing.T) {
 				t.Fatalf("records: %+v", recs)
 			}
 
-			if err := s.Stacks.SetAutoRollback("example", false); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, s.Stacks.SetAutoRollback("example", false))
 			time.Sleep(time.Millisecond) // records are ordered by time
 			host.outcome, host.resources = "succeeded", nil
 			if got = run(d, tr, "two"); got.Outcome != "success" || host.last.GetRollback() {

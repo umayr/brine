@@ -8,6 +8,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func describedAs(kind agentapi.EngineKind) *agentapi.DescribeResponse {
@@ -19,24 +20,16 @@ func describedAs(kind agentapi.EngineKind) *agentapi.DescribeResponse {
 func TestHostStackOverviewShowsTheHostsEngine(t *testing.T) {
 	r := newDeployRig(t)
 	r.dir.Listed[0].Description = describedAs(agentapi.EngineKind_ENGINE_KIND_PODMAN)
-	if _, err := r.store.Create("pod", "amends \"x\"\nconfig {\n  engine = \"podman\"\n}\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.store.SetHost("pod", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Create(t, r.store, "pod", "amends \"x\"\nconfig {\n  engine = \"podman\"\n}\n")
+	testutil.OK(t, r.store.SetHost("pod", "h1"))
 	body := r.do("GET", "/stacks/pod", r.session, nil).Body.String()
 	if !strings.Contains(body, `<dt>Engine</dt><dd>podman</dd>`) || strings.Contains(body, "Engine mismatch") || strings.Contains(body, "Deploy unavailable") {
 		t.Fatalf("podman stack on a podman host: %s", body)
 	}
 
 	// The file says docker, the host runs podman: Plan is off, with the host named.
-	if _, err := r.store.Create("dock", "amends \"x\"\nconfig {\n  engine = \"docker\"\n}\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.store.SetHost("dock", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Create(t, r.store, "dock", "amends \"x\"\nconfig {\n  engine = \"docker\"\n}\n")
+	testutil.OK(t, r.store.SetHost("dock", "h1"))
 	body = r.do("GET", "/stacks/dock", r.session, nil).Body.String()
 	if !strings.Contains(body, "This Pkl declares docker, but edge runs podman.") || !strings.Contains(body, "Plan is disabled until the file matches the host's engine.") {
 		t.Fatalf("docker stack on a podman host: %s", body)
@@ -83,9 +76,7 @@ func TestHostStackOverviewShowsTheHostsEngine(t *testing.T) {
 // Dill names the files behind secret_file_unavailable; the page shows them.
 func TestHostRefusalNamesTheSecretFiles(t *testing.T) {
 	r := newDeployRig(t)
-	if err := r.store.SetHost("web", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("web", "h1"))
 	r.host.Refusal = &agentapi.Refusal{Reason: "secret_file_unavailable", Secrets: []*agentapi.SecretState{
 		{Grant: &agentapi.SecretGrant{Name: "api-token", Mode: 0o400}, Status: "owner_mismatch"},
 		{Grant: &agentapi.SecretGrant{Name: "db-password", Mode: 0o400}, Status: "missing"},
@@ -107,9 +98,7 @@ func TestHostRefusalNamesTheSecretFiles(t *testing.T) {
 // reported.
 func TestSecretRefusalsSayWhatToFix(t *testing.T) {
 	r := newDeployRig(t)
-	if err := r.store.SetHost("web", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("web", "h1"))
 	for _, tc := range []struct {
 		refusal *agentapi.Refusal
 		want    []string

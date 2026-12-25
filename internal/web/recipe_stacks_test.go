@@ -6,16 +6,13 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func recipeRig(t *testing.T) *deployRig {
 	t.Helper()
 	r, _ := newLocalDeployRig(t)
-	blocks, err := store.NewFSRecipeStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	blocks := testutil.Recipes(t, "")
 	r.handler.Recipes, r.handler.Engine = blocks, "docker"
 	return r
 }
@@ -147,8 +144,6 @@ func pairedRecipeRig(t *testing.T, r *deployRig) *deployRig {
 	useStacks(t, paired.handler, r.store)
 	paired.remake(t)
 	paired.store = r.store
-	if err := r.store.SetHost("pg", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("pg", "h1"))
 	return paired
 }

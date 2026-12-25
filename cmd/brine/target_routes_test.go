@@ -19,7 +19,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/server"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestTwoEndpointRoutes(t *testing.T) {
@@ -82,21 +82,11 @@ func testTargetRoutes(t *testing.T, kind string) {
 	cfg.Engine = kind
 	cfg.EngineSocket = sockets[1]
 	cfg.DataDir = filepath.Join(root, "data")
-	if err = cfg.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.NewFSStore(cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, cfg.Validate())
+	st := testutil.Stacks(t, cfg.DataDir)
 	// Recipe name must never replace the store's demo alias as deployment identity.
-	if _, err = st.Create("demo", `config { engine = "`+kind+`"; name = "wrong-recipe-target" }`); err != nil {
-		t.Fatal(err)
-	}
-	recipes, err := store.NewFSRecipeStore(cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	testutil.Create(t, st, "demo", `config { engine = "`+kind+`"; name = "wrong-recipe-target" }`)
+	recipes := testutil.Recipes(t, cfg.DataDir)
 	runner, err := localRunner(cfg, effectiveEngineHost(cfg), st)
 	if err != nil {
 		t.Fatal(err)
@@ -106,10 +96,7 @@ func testTargetRoutes(t *testing.T, kind string) {
 		t.Fatal(err)
 	}
 	defer eng.Close()
-	authn, err := auth.New(auth.Config{User: "admin", Password: "synthetic-target-password", APIToken: "synthetic-target-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-target-password", APIToken: "synthetic-target-token"})
 	srv, err := server.New(server.Deps{Config: cfg, Agent: agent.NewLocalAgent(eng, runner), Stacks: st, Recipes: recipes, Git: git.New(), Auth: authn, Hosts: &deploys.Hosts{}})
 	if err != nil {
 		t.Fatal(err)

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -21,6 +22,14 @@ func Eventually(t testing.TB, what string, ok func() bool) {
 	}
 }
 
+// OK ends the test when err is one.
+func OK(t testing.TB, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Stacks returns a store in dir, a temporary folder when that is "", that holds
 // the stacks as they are given, each with a stack file.
 func Stacks(t testing.TB, dir string, stacks ...*store.Stack) *store.FSStore {
@@ -29,23 +38,16 @@ func Stacks(t testing.TB, dir string, stacks ...*store.Stack) *store.FSStore {
 		dir = t.TempDir()
 	}
 	st, err := store.NewFSStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	OK(t, err)
 	for _, s := range stacks {
 		files := folder(st, s.Name)
 		if s.Git != nil {
 			files = filepath.Join(files, "repo", s.Git.Folder)
 		}
-		if err := os.MkdirAll(files, 0700); err != nil {
-			t.Fatal(err)
-		}
-		write(t, filepath.Join(files, s.EffectiveEntrypoint()), []byte("config { name = \""+s.Name+"\" }\n"))
+		Write(t, filepath.Join(files, s.EffectiveEntrypoint()), "config { name = \""+s.Name+"\" }\n")
 		meta, err := json.Marshal(s)
-		if err != nil {
-			t.Fatal(err)
-		}
-		write(t, filepath.Join(folder(st, s.Name), "meta.json"), meta)
+		OK(t, err)
+		Write(t, filepath.Join(folder(st, s.Name), "meta.json"), string(meta))
 	}
 	return st
 }
@@ -80,15 +82,48 @@ func deny(t testing.TB, path string) {
 	if err == nil {
 		err = os.Chmod(path, 0)
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	OK(t, err)
 	t.Cleanup(func() { _ = os.Chmod(path, info.Mode()) })
 }
 
-func write(t testing.TB, path string, data []byte) {
+// Create makes a stack in st.
+func Create(t testing.TB, st *store.FSStore, name, recipe string) *store.Stack {
 	t.Helper()
-	if err := os.WriteFile(path, data, 0600); err != nil {
-		t.Fatal(err)
+	stack, err := st.Create(name, recipe)
+	OK(t, err)
+	return stack
+}
+
+// Write writes a private file, and the private folders it is in.
+func Write(t testing.TB, path, text string) {
+	t.Helper()
+	OK(t, os.MkdirAll(filepath.Dir(path), 0700))
+	OK(t, os.WriteFile(path, []byte(text), 0600))
+}
+
+// Repo is the folder of a stack's checkout.
+func Repo(t testing.TB, st *store.FSStore, name string) string {
+	t.Helper()
+	dir, err := st.RepoDir(name)
+	OK(t, err)
+	return dir
+}
+
+// Recipes returns a store of recipes in dir, a temporary folder when that is "".
+func Recipes(t testing.TB, dir string) *store.FSRecipeStore {
+	t.Helper()
+	if dir == "" {
+		dir = t.TempDir()
 	}
+	rs, err := store.NewFSRecipeStore(dir)
+	OK(t, err)
+	return rs
+}
+
+// Auth returns the sign-in that c describes.
+func Auth(t testing.TB, c auth.Config) *auth.Authenticator {
+	t.Helper()
+	a, err := auth.New(c)
+	OK(t, err)
+	return a
 }

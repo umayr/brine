@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func planOf(removals ...*agentapi.PlannedRemoval) *agentapi.PlanResponse {
@@ -212,9 +213,7 @@ func TestTheHostSaysWhatAnUnknownRemovalCameTo(t *testing.T) {
 			s, in := setup(t, f)
 			earlier := removalRecord(t, "0123456789abcdef0123456789abcdef", 0, OutcomeSucceeded, nil, map[string]string{"a1": "unknown"})
 			earlier.Stack, earlier.Host = in.Stack, in.Host
-			if err := s.Store.Save(earlier); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, s.Store.Save(earlier))
 			switch tc.listed {
 			case "":
 				f.saved = []*agentapi.DataSnapshot{{Id: "b2", Service: "db", State: "removed"}}

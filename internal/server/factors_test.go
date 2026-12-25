@@ -20,6 +20,7 @@ import (
 
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func (f *classFixture) factor(t *testing.T, change auth.FactorChange) (auth.FactorResult, int) {
@@ -36,9 +37,7 @@ func (f *classFixture) factor(t *testing.T, change auth.FactorChange) (auth.Fact
 	f.s.router.ServeHTTP(w, r)
 	var out auth.FactorResult
 	if w.Code == http.StatusOK {
-		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, json.Unmarshal(w.Body.Bytes(), &out))
 	}
 	return out, w.Code
 }
@@ -56,9 +55,7 @@ func oneTimeCode(secret []byte) string {
 func TestASignInWithoutItsSecondFactorOpensNothing(t *testing.T) {
 	f := newClassFixture(t)
 	dir := f.s.Config.DataDir
-	if err := f.authn.EnableFactors(dir); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, f.authn.EnableFactors(dir))
 	begun, status := f.factor(t, auth.FactorChange{Action: auth.AddCodes, Password: f.password})
 	if status != http.StatusOK {
 		t.Fatal("begin:", status)
@@ -176,9 +173,7 @@ func TestASignInWithoutItsSecondFactorOpensNothing(t *testing.T) {
 
 func TestSomeoneFromTheProviderIsToldWhereTheirFactorIs(t *testing.T) {
 	f := newSSOServer(t)
-	if err := f.authn.EnableFactors(f.s.Config.DataDir); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, f.authn.EnableFactors(f.s.Config.DataDir))
 	alice, _ := f.sso(t, "alice", "alice", "owners")
 	page := f.get("/settings/general", &alice).Body.String()
 	if !strings.Contains(page, "You signed in through your provider, which is where your second factor is.") || strings.Contains(page, "data-factor-action") {

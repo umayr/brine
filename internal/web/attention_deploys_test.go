@@ -2,7 +2,6 @@ package web
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -16,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // alphaHost is a directory with one paired host, h1, named alpha.
@@ -86,18 +86,14 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 	save := func(stack, host string, outcome hostdeploy.Outcome) {
 		rec := hosttest.Record(host, "up", outcome, "workspace", "", time.Hour, "")
 		rec.Stack = stack
-		if err := st.Save(rec); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, st.Save(rec))
 	}
 	save("local", hostdeploy.LocalHost, "failed")
 	save("local", "h1", "failed") // from before the stack moved here
 	save("paired", "h1", "succeeded")
 	reviewed := hosttest.Record("h1", "up", "", "workspace", "", time.Minute, "")
 	reviewed.Stack, reviewed.State = "paired", hostdeploy.StateReviewed
-	if err := st.Save(reviewed); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, st.Save(reviewed))
 	h := newHandler(t, Deps{})
 	h.fleet = h.hosts.newHostsAccess(alphaHost{}, nil)
 	enableDeploys(t, h, hosttest.Requests(alphaHost{}, st), false)
@@ -124,9 +120,7 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 			t.Errorf("host name %q", d.HostName)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(dir, "paired", strings.Repeat("f", 32)+".json"), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(dir, "paired", strings.Repeat("f", 32)+".json"), "{")
 	if got, bad := h.home.readDeploys(stacks); !bad || got != nil {
 		t.Fatalf("unreadable: %v %v", got, bad)
 	}

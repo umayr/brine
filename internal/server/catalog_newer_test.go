@@ -14,6 +14,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // ownCatalog is a catalog of one app in a Git repository a test can change.
@@ -73,9 +74,7 @@ func newOwnCatalog(t *testing.T) *ownCatalog {
 		t.Fatal(body)
 	}
 	var list struct{ Apps []struct{ Source, ID string } }
-	if err := json.Unmarshal(request(c.s, http.MethodGet, "/api/catalog", "", bearer).Body.Bytes(), &list); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, json.Unmarshal(request(c.s, http.MethodGet, "/api/catalog", "", bearer).Body.Bytes(), &list))
 	for _, a := range list.Apps {
 		if a.ID == "notes" {
 			c.id = a.Source
@@ -266,9 +265,7 @@ func TestCatalogNewerRecipeRefused(t *testing.T) {
 		c.make(name)
 	}
 	c.publish(firstMeta, strings.Replace(firstPkl, "notes:1", "notes:2", 1))
-	if err := c.st.MarkAgentSource("agent", ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, c.st.MarkAgentSource("agent", ""))
 	if err := c.st.SetEntrypoint("gone", "missing.pkl"); err != nil {
 		// The store keeps the entrypoint among the files, so take it away.
 		stack, getErr := c.st.Get("gone")
@@ -299,9 +296,7 @@ func TestCatalogNewerRecipeGitAndDeleted(t *testing.T) {
 	if err != nil || os.MkdirAll(repo, 0o700) != nil || os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte(c.file("notes")), 0o600) != nil {
 		t.Fatal(err)
 	}
-	if err := c.st.SwitchToGit("notes", &store.GitSource{URL: "https://example.invalid/apps.git", Branch: "main"}, "compose.pkl"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, c.st.SwitchToGit("notes", &store.GitSource{URL: "https://example.invalid/apps.git", Branch: "main"}, "compose.pkl"))
 	_, page, _ := c.get("/stacks/notes")
 	_, review, _ := c.get("/stacks/notes/recipe")
 	if strings.Contains(page, "newer recipe for this app") || !strings.Contains(review, "from Git now") || strings.Contains(review, ">Accept<") {

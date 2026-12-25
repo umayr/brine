@@ -7,6 +7,7 @@ import (
 
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // The stack page and the stack list show the last auto-deploy pass: what it came
@@ -46,9 +47,7 @@ func TestGitAutoDeployStatusShowsOnTheStackPages(t *testing.T) {
 	st, _ := r.store.Get("g")
 	src := *st.Git
 	src.AutoDeploy = false
-	if err := r.store.UpdateGitSource("g", &src); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.UpdateGitSource("g", &src))
 	if body = page(); strings.Contains(body, "git-auto-deploy-last") || strings.Contains(body, "def5678") {
 		t.Fatalf("off: %s", body)
 	}

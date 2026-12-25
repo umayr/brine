@@ -24,6 +24,7 @@ import (
 	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -170,9 +171,7 @@ func (f secretsFixture) bind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.s.secrets.Store.Set("example", "db-password", snapshot.Revision, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "app/db", Key: "password"}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, f.s.secrets.Store.Set("example", "db-password", snapshot.Revision, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "app/db", Key: "password"}))
 }
 
 func (f secretsFixture) log(t *testing.T) string { t.Helper(); return f.host.take() }
@@ -295,9 +294,7 @@ func TestDeletedBindingRemovesManagedFileBeforeNextOperation(t *testing.T) {
 	f.bind(t)
 	f.webhook(t, "deploy", "req_before")
 	f.log(t)
-	if err := f.s.secrets.Store.Set("example", "db-password", 1, "admin", nil); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, f.s.secrets.Store.Set("example", "db-password", 1, "admin", nil))
 	if result := f.webhook(t, "deploy", "req_after"); result.Status != "completed" {
 		t.Fatalf("%+v", result)
 	}
@@ -482,9 +479,7 @@ func TestStackNameThatCannotUseSecrets(t *testing.T) {
 func TestRecreatedStackDoesNotInheritBindings(t *testing.T) {
 	f := secretsServer(t)
 	f.bind(t)
-	if err := f.st.Delete("example"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, f.st.Delete("example"))
 	if _, err := f.st.Create("example", "config { engine = \"docker\" }\n"); err != nil {
 		t.Fatal(err)
 	}

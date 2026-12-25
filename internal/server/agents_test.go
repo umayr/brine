@@ -17,19 +17,13 @@ import (
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/hosts"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func agentsServer(t *testing.T, cfg *config.Config) (*Server, *hosts.Manager) {
 	t.Helper()
-	authn, err := auth.New(auth.Config{User: "owner", Password: "synthetic-password", APIToken: "synthetic-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.NewFSStore(cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	authn := testutil.Auth(t, auth.Config{User: "owner", Password: "synthetic-password", APIToken: "synthetic-token"})
+	st := testutil.Stacks(t, cfg.DataDir)
 	paired := openPaired(t, filepath.Join(cfg.DataDir, "hosts"))
 	return newServer(t, Deps{Config: cfg, Stacks: st, Auth: authn, Links: paired}), paired
 }

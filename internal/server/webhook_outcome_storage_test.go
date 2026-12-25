@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"testing"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestReceivedOutcomeSurvivesTerminalJournalFailure(t *testing.T) {
@@ -15,9 +17,7 @@ func TestReceivedOutcomeSurvivesTerminalJournalFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = observer.Started(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, observer.Started())
 	s.webhooks.Close()
 	observer.Finished(nil)
 	if observer.result.Status != "unknown" || observer.result.Outcome != "success" || observer.result.Reason != "operation_history_unavailable" {

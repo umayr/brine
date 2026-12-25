@@ -12,7 +12,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const auditToken = "synthetic-audit-token"
@@ -22,14 +22,8 @@ func auditServer(t *testing.T) *Server {
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
 	cfg.BackupDir = t.TempDir()
-	st, err := store.NewFSStore(cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	authn, err := auth.New(auth.Config{User: "admin", Password: "synthetic-password", APIToken: auditToken})
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, cfg.DataDir)
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password", APIToken: auditToken})
 	return newServer(t, Deps{Config: cfg, Stacks: st, Auth: authn})
 }
 
@@ -88,9 +82,7 @@ func request(s *Server, method, path, body string, headers map[string]string) *h
 func auditFile(t *testing.T, s *Server) string {
 	t.Helper()
 	var b strings.Builder
-	if err := s.audit.Export(&b); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.audit.Export(&b))
 	return b.String()
 }
 
@@ -186,9 +178,7 @@ func TestAuditBackupCapturesTheLog(t *testing.T) {
 	s := auditServer(t)
 	request(s, http.MethodPost, "/api/stacks/web/stop", "", map[string]string{"Authorization": "Bearer " + auditToken})
 	dst := t.TempDir() + "/copy.jsonl"
-	if err := s.audit.BackupTo(t.Context(), dst); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.audit.BackupTo(t.Context(), dst))
 	b, _ := os.ReadFile(dst)
 	if string(b) != auditFile(t, s) {
 		t.Fatal("backup copy differs from the log")

@@ -13,18 +13,13 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestVariablesRoutes(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.NewFSStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = st.Create("app", "config {}"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, dir)
+	testutil.Create(t, st, "app", "config {}")
 	v, err := configvars.New(dir, st)
 	if err != nil {
 		t.Fatal(err)
@@ -100,10 +95,7 @@ func TestVariablesRoutes(t *testing.T) {
 }
 
 func TestVariablesAuthAndCSRF(t *testing.T) {
-	authn, err := auth.New(auth.Config{User: "admin", Password: "test-only-password"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "test-only-password"})
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)
 	newHandler(t, Deps{Auth: authn}).Mount(router)

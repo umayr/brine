@@ -11,15 +11,13 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // signedIn is the context of a request from an account of that role.
 func signedIn(t *testing.T, role auth.Role) context.Context {
 	t.Helper()
-	a, err := auth.New(auth.Config{User: "owner", Password: "a password that is long enough", APIToken: "0123456789012345678901234567890123456789"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testutil.Auth(t, auth.Config{User: "owner", Password: "a password that is long enough", APIToken: "0123456789012345678901234567890123456789"})
 	routes := chi.NewRouter()
 	routes.Get("/", func(http.ResponseWriter, *http.Request) {})
 	a.SetRoutes(routes)
@@ -92,9 +90,7 @@ func TestDeployerCannotAskForOwnerActs(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec.TakeOver = true
-	if err := s.Store.Save(rec); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Store.Save(rec))
 	if _, err := s.Apply(deployer, applyIn(rec, in)); !errors.Is(err, ErrOwnerOnly) {
 		t.Errorf("an owner's review: %v", err)
 	}

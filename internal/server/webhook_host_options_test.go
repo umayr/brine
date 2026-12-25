@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -74,12 +75,8 @@ func TestWebhookOptionsAskEachHostOnce(t *testing.T) {
 	for _, host := range []string{"slow", "fast1", "fast2"} {
 		for i := range perHost {
 			name := fmt.Sprintf("%s-%02d", host, i)
-			if _, err := st.Create(name, "config { engine = \"docker\" }\n"); err != nil {
-				t.Fatal(err)
-			}
-			if err := st.SetHost(name, host); err != nil {
-				t.Fatal(err)
-			}
+			testutil.Create(t, st, name, "config { engine = \"docker\" }\n")
+			testutil.OK(t, st.SetHost(name, host))
 		}
 	}
 	var logs bytes.Buffer

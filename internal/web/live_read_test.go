@@ -8,7 +8,7 @@ import (
 
 	agentapi "github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hosttest"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A host that takes 5 s holds no page: what Brine knows is shown at once, the
@@ -17,17 +17,10 @@ func TestASlowHostHoldsNoPage(t *testing.T) {
 	rig := newGroupsRig(t)
 	slow := hosttest.NewEngine("es", stackContainer("shop", "web", "running", "Up"))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, slow)
-	stacks, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, "")
 	useStacks(t, rig.handler, stacks)
-	if _, err := stacks.Create("shop", "x"); err != nil {
-		t.Fatal(err)
-	}
-	if err := stacks.SetHost("shop", id); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Create(t, stacks, "shop", "x")
+	testutil.OK(t, stacks.SetHost("shop", id))
 	rig.handler.fleet.engines.timeout = 10 * time.Second
 	slow.SetListDelay(5 * time.Second)
 

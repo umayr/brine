@@ -20,6 +20,7 @@ import (
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const inventoryDiagnostic = "synthetic-sensitive-diagnostic"
@@ -38,13 +39,8 @@ func (e *inventoryEngine) ListContainers(context.Context) ([]engine.ContainerInf
 
 func stackInventoryFixture(t *testing.T) *store.FSStore {
 	t.Helper()
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", "config { name = \"demo\" }"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "config { name = \"demo\" }")
 	return st
 }
 
@@ -168,12 +164,8 @@ func TestStackContainersInventoryWorkspaceFailuresAndRecovery(t *testing.T) {
 				restore = func() error { return os.WriteFile(meta, original, 0600) }
 			case "unsafe workspace":
 				path := filepath.Dir(stack.PklPath)
-				if err := os.Rename(path, path+".saved"); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(path+".saved", path); err != nil {
-					t.Fatal(err)
-				}
+				testutil.OK(t, os.Rename(path, path+".saved"))
+				testutil.OK(t, os.Symlink(path+".saved", path))
 				// A directory cannot replace a symlink atomically; retain the
 				// unsafe fixture and put the safe workspace back.
 				restore = func() error {
@@ -185,9 +177,7 @@ func TestStackContainersInventoryWorkspaceFailuresAndRecovery(t *testing.T) {
 			}
 			route := stackInventoryRoute(t, st, eng)
 			assertInventoryUnavailable(t, requestStackInventory(t, route))
-			if err := restore(); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, restore())
 			body := requestStackInventory(t, route)
 			if !strings.Contains(body, "No containers in this stack.") || strings.Contains(body, "unavailable") {
 				t.Fatalf("inventory did not recover: %s", body)

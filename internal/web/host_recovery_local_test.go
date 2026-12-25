@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A local Git stack whose entrypoint is missing or leads outside its folder
@@ -30,17 +31,10 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 			// Neither a missing entrypoint nor a link out of the folder is a project
 			// Brine can read, so neither is uploaded.
 			wantFallback, wantText := hostdeploy.FallbackSource, "could not read"
-			repo, err := r.store.RepoDir("g")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err = os.MkdirAll(repo, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			repo := testutil.Repo(t, r.store, "g")
+			testutil.OK(t, os.MkdirAll(repo, 0o700))
 			entry := filepath.Join(repo, "compose.pkl")
-			if err = os.WriteFile(entry, []byte("amends \"dill.pkl\"\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.Write(t, entry, "amends \"dill.pkl\"\n")
 			git := func(args ...string) {
 				t.Helper()
 				c := exec.Command("git", append([]string{"-c", "user.email=t@example.invalid", "-c", "user.name=t"}, args...)...)
@@ -52,20 +46,14 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 			git("init", "-q")
 			git("add", ".")
 			git("commit", "-q", "-m", "source")
-			if _, err = r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, ""); err != nil {
+			if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, ""); err != nil {
 				t.Fatal(err)
 			}
 			outside := filepath.Join(t.TempDir(), "outside")
-			if err = os.WriteFile(outside, []byte("sensitive-synthetic"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			if err = os.Remove(entry); err != nil {
-				t.Fatal(err)
-			}
+			testutil.Write(t, outside, "sensitive-synthetic")
+			testutil.OK(t, os.Remove(entry))
 			if kind == "symlink" {
-				if err = os.Symlink(outside, entry); err != nil {
-					t.Fatal(err)
-				}
+				testutil.OK(t, os.Symlink(outside, entry))
 			}
 			if list, err := r.store.List(); err != nil || len(list) < 1 {
 				t.Fatalf("inventory: %v %v", list, err)
@@ -138,12 +126,10 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 
 			// Repairing the recipe lets it deploy again.
 			r.host.Unevaluable = false
-			if err = os.Remove(entry); err != nil && !os.IsNotExist(err) {
+			if err := os.Remove(entry); err != nil && !os.IsNotExist(err) {
 				t.Fatal(err)
 			}
-			if err = os.WriteFile(entry, []byte("amends \"dill.pkl\"\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.Write(t, entry, "amends \"dill.pkl\"\n")
 			if w = r.post("/web/stacks/g/host/plan", nil); !strings.Contains(w.Body.String(), "Apply to this host") {
 				t.Fatalf("repaired: %d %s", w.Code, w.Body.String())
 			}
@@ -159,21 +145,12 @@ func TestUnreadablePairedStackIsRefusedAndStoppedByLabels(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	r := newDeployRig(t)
 	r.host.Actions = []string{"up", "stop", "down"}
-	repo, err := r.store.RepoDir("g")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = os.MkdirAll(repo, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	repo := testutil.Repo(t, r.store, "g")
+	testutil.OK(t, os.MkdirAll(repo, 0o700))
 	outside := filepath.Join(t.TempDir(), "outside")
-	if err = os.WriteFile(outside, []byte("sensitive-synthetic"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, outside, "sensitive-synthetic")
 	entry := filepath.Join(repo, "compose.pkl")
-	if err = os.WriteFile(entry, []byte("amends \"dill.pkl\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, entry, "amends \"dill.pkl\"\n")
 	git := func(args ...string) {
 		t.Helper()
 		c := exec.Command("git", append([]string{"-c", "user.email=t@example.invalid", "-c", "user.name=t"}, args...)...)
@@ -185,15 +162,11 @@ func TestUnreadablePairedStackIsRefusedAndStoppedByLabels(t *testing.T) {
 	git("init", "-q")
 	git("add", ".")
 	git("commit", "-q", "-m", "source")
-	if _, err = r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, ""); err != nil {
+	if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.Remove(entry); err != nil {
-		t.Fatal(err)
-	}
-	if err = os.Symlink(outside, entry); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Remove(entry))
+	testutil.OK(t, os.Symlink(outside, entry))
 	r.store.SetHost("g", "h1")
 	w := r.post("/web/stacks/g/host/plan", nil)
 	body := w.Body.String()
@@ -218,12 +191,8 @@ func TestWorkspaceStackWithAnUnreadableFileIsNotSentWithoutIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	outside := filepath.Join(t.TempDir(), "outside-synthetic")
-	if err = os.WriteFile(outside, []byte("sensitive-synthetic"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err = os.Symlink(outside, filepath.Join(filepath.Dir(stack.PklPath), "shared.pkl")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, outside, "sensitive-synthetic")
+	testutil.OK(t, os.Symlink(outside, filepath.Join(filepath.Dir(stack.PklPath), "shared.pkl")))
 	w := r.post("/web/stacks/web/host/plan", nil)
 	body := w.Body.String()
 	if strings.Contains(body, "Apply to this host") || !strings.Contains(body, "shared.pkl cannot be read") || len(r.host.PlanReqs) != 0 || strings.Contains(body, "synthetic") {

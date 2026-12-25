@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func diskImage(c string) string { return "sha256:" + strings.Repeat(c, 64) }
@@ -82,9 +82,7 @@ func diskRecords(t *testing.T, s *Service) {
 		if state == StateReviewed {
 			r.Result = nil
 		}
-		if err := s.Store.Save(r); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, s.Store.Save(r))
 	}
 	save(1, "app", "e1", StateRecorded, OutcomeSucceeded, "1", time.Hour)
 	save(2, "app", "e1", StateSending, "", "2", time.Hour)
@@ -111,9 +109,7 @@ func diskRig(t *testing.T) (*Service, *diskAgent, string) {
 		return time.Time{}, nil
 	}
 	diskRecords(t, s)
-	if err := s.StackDeleted("gone"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.StackDeleted("gone"))
 	return s, agent, dir
 }
 
@@ -247,9 +243,7 @@ func TestDiskReview(t *testing.T) {
 
 func TestDiskRemovalRefuses(t *testing.T) {
 	broken := func(dir string) {
-		if err := os.WriteFile(filepath.Join(dir, "app", strings.Repeat("f", 32)+".json"), []byte("{"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.Write(t, filepath.Join(dir, "app", strings.Repeat("f", 32)+".json"), "{")
 	}
 	for name, test := range map[string]struct {
 		set  func(*diskAgent)

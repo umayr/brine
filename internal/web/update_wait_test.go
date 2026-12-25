@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -25,9 +26,7 @@ func ruleRig(t *testing.T) (r *deployRig, after *[]*agentapi.PlannedChange) {
 	t.Helper()
 	r, read := versionRig(t, nil)
 	_, after = r.host.OffersLater()
-	if err := r.store.WriteFile("web", "compose.pkl", strings.Replace(read(), "\n", "\n"+oldImage+"\n", 1)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.WriteFile("web", "compose.pkl", strings.Replace(read(), "\n", "\n"+oldImage+"\n", 1)))
 	r.post("/web/stacks/web/updates", nil)
 	return r, after
 }
@@ -85,9 +84,7 @@ func (r *deployRig) age(t *testing.T, days int) {
 		t.Fatal(err)
 	}
 	var state map[string]any
-	if err := json.Unmarshal(data, &state); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, json.Unmarshal(data, &state))
 	for _, seen := range state["seen"].(map[string]any) {
 		entry := seen.(map[string]any)
 		first, err := time.Parse(time.RFC3339Nano, entry["first"].(string))
@@ -118,9 +115,7 @@ func TestARuleWaitsForAVersionToBeOut(t *testing.T) {
 	r.post("/web/stacks/web/updates", nil)
 	setDefault := func(days int) {
 		t.Helper()
-		if err := r.handler.Deploys.Updates().SetDefaultWait(days); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, r.handler.Deploys.Updates().SetDefaultWait(days))
 	}
 	setDefault(3)
 	if w := r.post("/web/stacks/web/update-rule", waitForm); !strings.Contains(w.Body.String(), "waits 3 days, as in Settings") {
@@ -188,9 +183,7 @@ func TestARuleWaitsForAVersionToBeOut(t *testing.T) {
 // again, while the newest is too new.
 func TestARuleTakesTheNewestThatHasWaited(t *testing.T) {
 	r, _ := waitRig(t)
-	if err := r.handler.Deploys.Updates().SetDefaultWait(3); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.handler.Deploys.Updates().SetDefaultWait(3))
 	r.post("/web/stacks/web/update-rule", waitForm)
 	rule := webhooks.Trigger{Steps: []string{"minor"}}
 	tag := func(tag string) *agentapi.NewerTag {
@@ -226,9 +219,7 @@ func TestARuleTakesTheNewestThatHasWaited(t *testing.T) {
 // the check is left.
 func TestAWaitedUpdateOfTheSameTag(t *testing.T) {
 	r, _ := waitRig(t)
-	if err := r.handler.Deploys.Updates().SetDefaultWait(3); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.handler.Deploys.Updates().SetDefaultWait(3))
 	r.post("/web/stacks/web/update-rule", waitForm)
 	r.host.UpdateState = agentapi.UpdateState_UPDATE_STATE_AVAILABLE
 	r.host.Moved = map[string]bool{}

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -32,9 +33,7 @@ func TestWebhookOnHostStackRefusesAndRunsNothingLocally(t *testing.T) {
 		}
 		triggers[action] = struct{ id, key string }{tr.ID, key}
 	}
-	if err := st.SetHost("example", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, st.SetHost("example", "h1"))
 	// A trigger for a host stack does not pass admission, so none can be made.
 	if err := d.Validate(ctx, webhooks.Trigger{Name: "again", StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: "deploy", Enabled: true}); err == nil {
 		t.Fatal("a deploy trigger was admitted for a host stack")

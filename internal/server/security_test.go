@@ -10,13 +10,11 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestAllRegisteredRoutesAreGuarded(t *testing.T) {
-	a, err := auth.New(auth.Config{User: "admin", Password: "synthetic-password"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password"})
 	s := newServer(t, Deps{Auth: a})
 	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=synthetic-password"))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -28,7 +26,7 @@ func TestAllRegisteredRoutesAreGuarded(t *testing.T) {
 	}
 	params := regexp.MustCompile(`\{[^}]+\}`)
 	count := 0
-	err = chi.Walk(s.mux, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+	err := chi.Walk(s.mux, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		if route == "/login" || route == "/login/factor" || route == "/api/health" || strings.HasPrefix(route, "/static/") {
 			return nil
 		}
@@ -63,10 +61,7 @@ func TestAllRegisteredRoutesAreGuarded(t *testing.T) {
 }
 
 func TestCookieMutationsRequireCSRF(t *testing.T) {
-	a, err := auth.New(auth.Config{User: "admin", Password: "synthetic-password"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password"})
 	s := newServer(t, Deps{Auth: a})
 	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=synthetic-password"))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -88,10 +83,7 @@ func TestCookieMutationsRequireCSRF(t *testing.T) {
 }
 
 func TestProtectedRoutesRejectUnauthenticated(t *testing.T) {
-	a, err := auth.New(auth.Config{User: "admin", Password: "synthetic-password", APIToken: "synthetic-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password", APIToken: "synthetic-token"})
 	s := newServer(t, Deps{Auth: a})
 	for _, tc := range []struct{ method, path string }{
 		{"POST", "/api/stacks"}, {"DELETE", "/api/stacks/example"}, {"POST", "/web/stacks/example/up"},
@@ -111,10 +103,7 @@ func TestProtectedRoutesRejectUnauthenticated(t *testing.T) {
 }
 
 func TestGitCreationRoutesRequireAuthAndCSRF(t *testing.T) {
-	a, err := auth.New(auth.Config{User: "admin", Password: "synthetic-password"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password"})
 	s := newServer(t, Deps{Auth: a})
 	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=synthetic-password"))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")

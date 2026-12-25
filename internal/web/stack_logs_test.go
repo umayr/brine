@@ -17,7 +17,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // stackLogEngine answers with the lines set for each container, at once, and
@@ -49,13 +49,8 @@ func (e *stackLogEngine) ReadTimedLogs(_ context.Context, id string, o engine.Lo
 
 func logRig(t *testing.T, eng *stackLogEngine) http.Handler {
 	t.Helper()
-	stacks, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stacks.Create("web", "x = 1\n"); err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, "")
+	testutil.Create(t, stacks, "web", "x = 1\n")
 	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, nil), Stacks: stacks})
 	r := chi.NewRouter()
 	r.Get("/web/stacks/{name}/logs", h.logs.stackLogs)

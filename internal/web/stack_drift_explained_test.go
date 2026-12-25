@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +10,7 @@ import (
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A Restore data is done once: the check plans the deploy it left without it,
@@ -91,9 +91,7 @@ func (r *deployRig) managedSecrets(t *testing.T, external string, names ...strin
 	for _, name := range names {
 		required = append(required, secretfiles.Requirement{Name: name, Mode: "0400"})
 		binding := &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}
-		if err := m.Store.Set("web", name, revision, "test", binding); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, m.Store.Set("web", name, revision, "test", binding))
 		revision++
 	}
 	target := secretfiles.RemoteTarget("h1")
@@ -104,12 +102,8 @@ func (r *deployRig) managedSecrets(t *testing.T, external string, names ...strin
 		t.Fatalf("write: %v", err)
 	}
 	// The deploy that succeeded is the one that needed these.
-	if err := m.Store.Submitted("web", target, "deploy", required); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Store.Succeeded("web", target, "deploy"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, m.Store.Submitted("web", target, "deploy", required))
+	testutil.OK(t, m.Store.Succeeded("web", target, "deploy"))
 	r.svc.Secrets = m
 	return dir
 }
@@ -130,21 +124,15 @@ func TestDriftOfASecretFile(t *testing.T) {
 			// The deploy also needed a file that Brine has no binding for.
 			target := secretfiles.RemoteTarget("h1")
 			required := []secretfiles.Requirement{{Name: "other", Mode: "0400"}, {Name: "token", Mode: "0400"}}
-			if err := r.svc.Secrets.Store.Submitted("web", target, "mixed", required); err != nil {
-				t.Fatal(err)
-			}
-			if err := r.svc.Secrets.Store.Succeeded("web", target, "mixed"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, r.svc.Secrets.Store.Submitted("web", target, "mixed", required))
+			testutil.OK(t, r.svc.Secrets.Store.Succeeded("web", target, "mixed"))
 		}, "secret_files"},
 		"all from elsewhere": {func(t *testing.T, r *deployRig) {
 			r.managedSecrets(t, "token", "token")
 		}, "changed"},
 		"unreadable": {func(t *testing.T, r *deployRig) {
 			dir := r.managedSecrets(t, "", "token")
-			if err := os.WriteFile(filepath.Join(dir, "managed-secrets", "bindings.json"), []byte("{"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.Write(t, filepath.Join(dir, "managed-secrets", "bindings.json"), "{")
 		}, "changed"},
 	} {
 		t.Run(name, func(t *testing.T) {

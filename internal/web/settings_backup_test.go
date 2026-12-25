@@ -14,6 +14,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type fakeBackup struct {
@@ -38,10 +39,7 @@ type backupHarness struct {
 
 func newBackupHarness(t *testing.T, control BackupControl) *backupHarness {
 	t.Helper()
-	authn, err := auth.New(auth.Config{User: "admin", Password: "fixture-only-password", APIToken: "fixture-only-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "fixture-only-password", APIToken: "fixture-only-token"})
 	h := newHandler(t, Deps{Auth: authn})
 	if control != nil {
 		h.Backup = control
@@ -374,10 +372,7 @@ func TestBackupRunMoreDenials(t *testing.T) {
 }
 
 func TestBackupNoAuthModeCannotRun(t *testing.T) {
-	authn, err := auth.New(auth.Config{NoAuth: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authn := testutil.Auth(t, auth.Config{NoAuth: true})
 	fake := &fakeBackup{settings: BackupSettings{Destination: "/d", Keep: 1}}
 	h := newHandler(t, Deps{Auth: authn})
 	h.Backup = fake

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A drift plan is the deployed request again, with its snapshot and the
@@ -89,9 +90,7 @@ func TestDriftPlanStandsAsideForADeploy(t *testing.T) {
 
 	running := *rec
 	running.RequestID, running.State = strings.Repeat("b", 32), StateSending
-	if err := s.Store.Save(&running); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Store.Save(&running))
 	if _, err := s.DriftPlan(context.Background(), rec, in.Variables); !errors.As(err, &unchecked) || !strings.Contains(err.Error(), "no final answer") {
 		t.Errorf("while a request is running: %v", err)
 	}

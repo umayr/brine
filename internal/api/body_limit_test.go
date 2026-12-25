@@ -9,7 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type endless struct{}
@@ -23,13 +23,8 @@ func (endless) Read(p []byte) (int, error) {
 
 // A body is not read without end into memory.
 func TestAPIRefusesAnEndlessBody(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", "a"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "a")
 	r := chi.NewRouter()
 	mount(t, r, Deps{Stacks: st})
 	for method, path := range map[string]string{

@@ -37,10 +37,7 @@ type hostsRig struct {
 
 func newHostsRig(t *testing.T, enable bool) *hostsRig {
 	t.Helper()
-	authn, err := auth.New(auth.Config{User: "admin", Password: "synthetic-password", APIToken: hostsToken})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password", APIToken: hostsToken})
 	h := newHandler(t, Deps{Auth: authn})
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)
@@ -195,9 +192,7 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		t.Fatal(err)
 	}
 	unseen.Stop()
-	if err := rig.lab.Restart(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, rig.lab.Restart())
 	rig.handler.fleet = rig.handler.hosts.newHostsAccess(rig.lab.Manager(), rig.lab.Manager())
 
 	live, err := rig.lab.Pair("live", agentapi.Access_ACCESS_DEPLOY, service(engineID("eng-1"), true))
@@ -330,9 +325,7 @@ func readEvents(t *testing.T, resp *http.Response, stop func(sseEvent) bool) []s
 			kind = strings.TrimPrefix(line, "event: ")
 		case strings.HasPrefix(line, "data: "):
 			ev := sseEvent{Kind: kind, Data: map[string]any{}}
-			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &ev.Data); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &ev.Data))
 			out = append(out, ev)
 			if stop(ev) {
 				return out
@@ -700,9 +693,7 @@ func TestRevokeDialogNamesBoundStacks(t *testing.T) {
 	if strings.Contains(page(), "data-revoke-stacks") {
 		t.Fatal("a host with no stacks names some")
 	}
-	if err := r.store.SetHost("web", id); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("web", id))
 	if body := page(); !strings.Contains(body, "still bound to edge") || !strings.Contains(body, "<bdi>web</bdi>") {
 		t.Fatalf("the bound stack is not named: %s", body)
 	}

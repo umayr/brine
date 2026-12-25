@@ -11,6 +11,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // deleteRig is a hosts rig with a stack that deploys to a paired host, and a
@@ -27,12 +28,8 @@ func newDeleteRig(t *testing.T) *deleteRig {
 	rig := newHostsAPIRigWithStore(t)
 	eng := hosttest.NewEngine("e1", apiRunning("web"))
 	id, agnt := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	if _, err := rig.stacks.Create("demo", "x"); err != nil {
-		t.Fatal(err)
-	}
-	if err := rig.stacks.SetHost("demo", id); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Create(t, rig.stacks, "demo", "x")
+	testutil.OK(t, rig.stacks.SetHost("demo", id))
 	return &deleteRig{hostsAPIRig: rig, host: id, eng: eng, agnt: agnt}
 }
 
@@ -98,9 +95,7 @@ func TestDeleteHostStackRefusesWhatItCannotConfirm(t *testing.T) {
 			waitDisconnected(t, d.hostsAPIRig, d.host)
 		}},
 		{"revoked", "no longer paired", http.StatusConflict, func(t *testing.T, d *deleteRig) {
-			if err := d.lab.Manager().Revoke(context.Background(), d.host); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, d.lab.Manager().Revoke(context.Background(), d.host))
 		}},
 		{"read fails", "could not be read", http.StatusBadGateway, func(t *testing.T, d *deleteRig) { d.eng.SetDown(true) }},
 	} {
@@ -178,9 +173,7 @@ func TestForgetStack(t *testing.T) {
 		waitDisconnected(t, d.hostsAPIRig, d.host)
 	}
 	revoke := func(t *testing.T, d *deleteRig) {
-		if err := d.lab.Manager().Revoke(context.Background(), d.host); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, d.lab.Manager().Revoke(context.Background(), d.host))
 	}
 	for _, tc := range []struct {
 		name, body, says string
@@ -210,9 +203,7 @@ func TestForgetStack(t *testing.T) {
 		{"wrong name", `{"forget":true,"confirm":"Demo"}`, "name exactly", http.StatusBadRequest, revoke},
 		{"with removal", `{"forget":true,"confirm":"demo","remove_containers":true}`, "removes no containers", http.StatusBadRequest, revoke},
 		{"local stack", body, "Only a stack on a paired host", http.StatusConflict, func(t *testing.T, d *deleteRig) {
-			if err := d.stacks.SetHost("demo", ""); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, d.stacks.SetHost("demo", ""))
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -239,9 +230,7 @@ func TestForgetStack(t *testing.T) {
 // Forget keeps the delete route's authentication and CSRF checks.
 func TestForgetStackNeedsAuthenticationAndCSRF(t *testing.T) {
 	d := newDeleteRig(t)
-	if err := d.lab.Manager().Revoke(context.Background(), d.host); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, d.lab.Manager().Revoke(context.Background(), d.host))
 	const body = `{"forget":true,"confirm":"demo"}`
 	if w := d.do("DELETE", "/api/stacks/demo", body, false); w.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous: %d", w.Code)
