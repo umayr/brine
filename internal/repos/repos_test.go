@@ -265,6 +265,31 @@ func TestRewrittenHistoryWaits(t *testing.T) {
 	}
 }
 
+// A repository whose sync hangs does not hold up the others.
+func TestAHungSyncDoesNotDelayTheOthers(t *testing.T) {
+	r := newRig(t, map[string]string{"web/compose.pkl": recipe})
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	for _, name := range []string{"first", "second"} { // of the same remote, in this order
+		if _, err := r.s.Add(ctx, r.connect().ID, "web", name, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.commit(map[string]string{"web/compose.pkl": recipe + "// changed\n"})
+	r.s.lock = func(ctx context.Context, name string) (func(), error) {
+		if name == "first" {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		return func() {}, nil
+	}
+	var got string
+	r.s.Run(ctx, func(stack string) { got = stack; cancel() })
+	if got != "second" {
+		t.Errorf("moved %q while the first repository hung", got)
+	}
+}
+
 func TestLookInFolderGoesAway(t *testing.T) {
 	r := newRig(t, map[string]string{"apps/web/compose.pkl": recipe, "README.md": "x"})
 	repo, err := r.s.Connect(context.Background(), Spec{URL: "file://" + r.origin, Folder: "apps"})
