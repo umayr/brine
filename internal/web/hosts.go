@@ -455,7 +455,7 @@ func (h *Handler) hostsList(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.localHost(r.Context()); !ok {
 		wait, stop := liveContext(r)
 		defer stop()
-		r = withLive(r, h.readLive(wait, nil, false))
+		r = withLive(r, h.readLive(wait, nil))
 	}
 	data := &hostsListData{pageData: pageData{Page: "hosts"}, PairingOff: h.pairingOffReason(), LoopbackOnly: h.loopbackOnly}
 	if h.hosts != nil {

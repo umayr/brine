@@ -89,8 +89,8 @@ func TestBuildAttention(t *testing.T) {
 		},
 		{
 			name: "every inventory failure is its own error",
-			in:   attentionInput{Now: attentionNow, StacksUnavailable: true, ContainersUnavailable: true, ImagesUnavailable: true},
-			want: []string{"err:Containers:Inventory unavailable", "err:Images:Inventory unavailable", "err:Stacks:Inventory unavailable"},
+			in:   attentionInput{Now: attentionNow, StacksUnavailable: true, ContainersUnavailable: true},
+			want: []string{"err:Containers:Inventory unavailable", "err:Stacks:Inventory unavailable"},
 		},
 		{
 			name: "git sync errors are warnings carrying the reported text",

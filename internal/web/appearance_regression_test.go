@@ -85,19 +85,15 @@ type dashboardStore struct {
 
 func (s dashboardStore) List() ([]*store.Stack, error) { return s.stacks, s.err }
 
+// dashboardEngine has no images to list: the Dashboard asks for none.
 type dashboardEngine struct {
 	engine.Engine
 	containers   []engine.ContainerInfo
-	images       []engine.ImageInfo
 	containerErr error
-	imageErr     error
 }
 
 func (e dashboardEngine) ListContainers(context.Context) ([]engine.ContainerInfo, error) {
 	return e.containers, e.containerErr
-}
-func (e dashboardEngine) ListImages(context.Context) ([]engine.ImageInfo, error) {
-	return e.images, e.imageErr
 }
 
 func TestDashboardAvailability(t *testing.T) {
@@ -106,7 +102,6 @@ func TestDashboardAvailability(t *testing.T) {
 		name            string
 		stackErr        error
 		containerErr    error
-		imageErr        error
 		populated       bool
 		want, notWanted []string
 	}{
@@ -123,27 +118,22 @@ func TestDashboardAvailability(t *testing.T) {
 		{
 			name: "stack failure is independent", stackErr: unavailable,
 			want:      []string{"Stacks could not be read.", `aria-label="Open: Stacks Inventory unavailable"`, "0 of 0 containers run."},
-			notWanted: []string{" fine.", "No stacks yet", "data-stack-empty", "containers could not be read", "Images could not be read"},
+			notWanted: []string{" fine.", "No stacks yet", "data-stack-empty", "containers could not be read"},
 		},
 		{
 			name: "container failure is independent", containerErr: unavailable,
 			want:      []string{"Containers could not be read.", `aria-label="Open: Containers Inventory unavailable"`, "engine unavailable"},
-			notWanted: []string{" fine.", "containers run.", "Stacks could not be read", "Images could not be read", "ui-mark-ok"},
+			notWanted: []string{" fine.", "containers run.", "Stacks could not be read", "ui-mark-ok"},
 		},
 		{
-			name: "image failure is independent", imageErr: unavailable,
-			want:      []string{"Not everything is known.", "Images could not be read.", `aria-label="Open: Images Inventory unavailable"`, "0 of 0 containers run."},
-			notWanted: []string{" fine.", "Stacks could not be read", "ontainers could not be read"},
-		},
-		{
-			name: "all unavailable", stackErr: unavailable, containerErr: unavailable, imageErr: unavailable,
-			want:      []string{"Stacks could not be read.", "containers could not be read.", "Images could not be read.", `aria-label="Open: Stacks Inventory unavailable"`, `aria-label="Open: Containers Inventory unavailable"`, `aria-label="Open: Images Inventory unavailable"`},
+			name: "all unavailable", stackErr: unavailable, containerErr: unavailable,
+			want:      []string{"Stacks could not be read.", "containers could not be read.", `aria-label="Open: Stacks Inventory unavailable"`, `aria-label="Open: Containers Inventory unavailable"`},
 			notWanted: []string{" fine.", "No stacks yet", "data-stack-empty", "0 of 0"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := dashboardStore{err: tc.stackErr}
-			eng := dashboardEngine{containerErr: tc.containerErr, imageErr: tc.imageErr}
+			eng := dashboardEngine{containerErr: tc.containerErr}
 			if tc.populated {
 				st.stacks = []*store.Stack{{Name: "example-stack"}}
 				eng.containers = []engine.ContainerInfo{{ID: "stopped-id", Name: "stopped-container", State: "exited", Status: "Exited (0) 2 hours ago", Stack: "example-stack"}}

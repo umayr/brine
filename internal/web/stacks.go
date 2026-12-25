@@ -62,7 +62,7 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 	}
 	wait, stop := liveContext(r)
 	defer stop()
-	live := h.readLive(wait, ages, false)
+	live := h.readLive(wait, ages)
 	r = withLive(r, live)
 	rows, _ := h.stackRows(r, stacks, live.hosts)
 	view := buildStacks(rows, unreadable, h.groupsInView(r, scope), viewOf(r, "stacks"), mayOf(r))

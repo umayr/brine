@@ -178,7 +178,7 @@ type hookOutcome struct {
 type attentionInput struct {
 	Now time.Time
 
-	StacksUnavailable, ContainersUnavailable, ImagesUnavailable bool
+	StacksUnavailable, ContainersUnavailable bool
 	// Stopped is the stacks Brine's records say were stopped, Changed those
 	// changed outside Brine, and AutoFailed a failed or unknown auto-deploy.
 	Stopped    map[string]bool
@@ -254,7 +254,7 @@ func buildAttention(in attentionInput) []attentionItem {
 	for _, src := range []struct {
 		unavailable bool
 		name, route string
-	}{{in.StacksUnavailable, "Stacks", "/stacks"}, {in.ContainersUnavailable, "Containers", "/containers"}, {in.ImagesUnavailable, "Images", "/images"}} {
+	}{{in.StacksUnavailable, "Stacks", "/stacks"}, {in.ContainersUnavailable, "Containers", "/containers"}} {
 		if src.unavailable {
 			add(attentionItem{Sev: attentionErr, Title: src.name, Kind: kindUnavailable, Reason: "No current inventory was returned.",
 				Href: src.route, Action: "Open", At: in.Now})
@@ -748,7 +748,6 @@ func restartNote(c engine.ContainerInfo) string {
 type attentionSnapshot struct {
 	Stacks     []*store.Stack
 	Containers []engine.ContainerInfo
-	Images     []engine.ImageInfo
 	Input      attentionInput
 	Items      []attentionItem
 	// NotRead names the paired hosts whose containers Brine has no current
@@ -811,12 +810,6 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 				snap.Containers[i].RestartCount = subset[j].RestartCount
 			}
 		}
-		if live != nil {
-			snap.Images, err = live.images, live.imagesErr
-		} else {
-			snap.Images, err = h.agent.Engine().ListImages(r.Context())
-		}
-		in.ImagesUnavailable = err != nil && (live == nil || !live.reading)
 	}
 	if in.StacksUnavailable {
 		snap.Stacks = nil
