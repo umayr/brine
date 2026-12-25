@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -234,7 +235,7 @@ func (h *Handler) hooksInventory(w http.ResponseWriter, r *http.Request) {
 	deleted := []string{}
 	if resolver, ok := h.webhookDispatcher.(ActivityNameResolver); ok {
 		names, _, err := resolver.ActivityNames()
-		if broken, brokenErr := h.unreadableStacks(); err == nil && brokenErr == nil && len(broken) == 0 {
+		if broken, brokenErr := h.store.Unreadable(); err == nil && brokenErr == nil && len(broken) == 0 {
 			for _, t := range triggers {
 				if names[t.StackID] == "" {
 					deleted = append(deleted, t.ID)

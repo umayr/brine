@@ -18,13 +18,6 @@ type UnreadableStack struct {
 	Removable bool
 }
 
-// UnreadableStacks is a store that names the stacks List leaves out, and
-// deletes one of them.
-type UnreadableStacks interface {
-	Unreadable() ([]UnreadableStack, error)
-	DeleteUnreadable(name string) error
-}
-
 // Unreadable lists the stacks whose data cannot be read.
 func (s *FSStore) Unreadable() ([]UnreadableStack, error) {
 	s.mu.RLock()

@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
@@ -34,7 +35,7 @@ import (
 
 type stackHandler struct {
 	agent         agent.Agent
-	store         store.StackStore
+	store         *store.FSStore
 	git           *gitpkg.Runner
 	deployTimeout time.Duration
 	hosts         HostStacks
@@ -102,12 +103,11 @@ func (h *stackHandler) list(w http.ResponseWriter, r *http.Request) {
 	// Which stack an unreadable one is, is not known, so a token for chosen
 	// stacks is not told of any.
 	_, bound := auth.Bounds(r.Context())
-	unreadable, ok := h.store.(store.UnreadableStacks)
-	if !ok || bound {
+	if bound {
 		writeJSON(w, http.StatusOK, metadata)
 		return
 	}
-	broken, err := unreadable.Unreadable()
+	broken, err := h.store.Unreadable()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Stack list unavailable; check local stack storage")
 		return
@@ -187,7 +187,7 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, err.Error())
 		return
 	}
-	if err := store.RecordMaker(h.store, stack.Name, auth.By(r.Context())); err != nil {
+	if err := h.store.RecordMaker(stack.Name, auth.By(r.Context())); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -382,16 +382,13 @@ func (h *stackHandler) deleteUnreadable(w http.ResponseWriter, name string, opts
 		refuse(http.StatusBadRequest, "Where this stack deployed is unknown, so nothing is removed from a host.")
 		return
 	}
-	unreadable, ok := h.store.(store.UnreadableStacks)
 	switch {
-	case !ok:
-		refuse(http.StatusInternalServerError, "The stack's data cannot be read.")
 	case opts.RemoveContainers || opts.Forget:
 		refuse(http.StatusConflict, "The stack's data cannot be read, so only its folder can be deleted.")
 	case opts.Confirm != name:
 		refuse(http.StatusBadRequest, "The stack's data cannot be read. Type its name exactly to delete it.")
 	default:
-		if err := unreadable.DeleteUnreadable(name); err != nil {
+		if err := h.store.DeleteUnreadable(name); err != nil {
 			refuse(http.StatusInternalServerError, "The stack's folder could not be deleted.")
 			return
 		}
@@ -981,9 +978,9 @@ func (h *stackHandler) getFile(w http.ResponseWriter, r *http.Request) {
 	filename := routeFilename(r)
 	var content string
 	var err error
-	if gf, ok := h.store.(store.GitFiles); ok && h.isGitStack(name) {
+	if h.isGitStack(name) {
 		var raw []byte
-		raw, err = gf.ReadGitFile(name, filename)
+		raw, err = h.store.ReadGitFile(name, filename)
 		content = string(raw)
 	} else {
 		content, err = h.store.ReadFile(name, filename)
@@ -1022,11 +1019,6 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 	}
 	// A body of application/octet-stream is the file's bytes themselves.
 	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "application/octet-stream" {
-		files, ok := h.store.(store.BinaryFiles)
-		if !ok {
-			writeError(w, http.StatusBadRequest, "This storage cannot keep binary files")
-			return
-		}
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, store.MaxFileBytes+1))
 		if err != nil {
 			writeError(w, http.StatusRequestEntityTooLarge, "The file is larger than the stack's files may be")
@@ -1037,7 +1029,7 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer made()
-		if err := files.WriteFileBytes(name, filename, data); err != nil {
+		if err := h.store.WriteFileBytes(name, filename, data); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
@@ -1138,7 +1130,7 @@ func (h *stackHandler) createFromGit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, gitpkg.CreateFailure(err))
 		return
 	}
-	if err := store.RecordMaker(h.store, stack.Name, auth.By(r.Context())); err != nil {
+	if err := h.store.RecordMaker(stack.Name, auth.By(r.Context())); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

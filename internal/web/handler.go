@@ -33,7 +33,7 @@ import (
 type Handler struct {
 	logs           logBudget
 	agent          agent.Agent
-	store          store.StackStore
+	store          *store.FSStore
 	recipes        store.RecipeStore
 	git            *git.Runner
 	auth           *auth.Authenticator
@@ -97,7 +97,7 @@ type Handler struct {
 }
 
 // New creates a Handler.
-func New(ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, engine string, dev bool, authn *auth.Authenticator, deployTimeout time.Duration) *Handler {
+func New(ag agent.Agent, st *store.FSStore, rs store.RecipeStore, gr *git.Runner, engine string, dev bool, authn *auth.Authenticator, deployTimeout time.Duration) *Handler {
 	return &Handler{
 		agent:         ag,
 		store:         st,

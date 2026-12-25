@@ -7,7 +7,7 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-func stackPathResolver(st store.StackStore) func(string) (string, error) {
+func stackPathResolver(st *store.FSStore) func(string) (string, error) {
 	return func(path string) (string, error) {
 		stacks, err := st.List()
 		if err != nil {
@@ -38,7 +38,7 @@ func stackPathResolver(st store.StackStore) func(string) (string, error) {
 }
 
 // stackSourceCheck verifies content readiness independently of metadata lookup.
-func stackSourceCheck(st store.StackStore) func(string) error {
+func stackSourceCheck(st *store.FSStore) func(string) error {
 	resolve := stackPathResolver(st)
 	return func(path string) error {
 		name, err := resolve(path)

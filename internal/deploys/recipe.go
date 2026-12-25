@@ -67,7 +67,7 @@ func Retag(ref, tag, digest string) (string, bool) {
 }
 
 // Modules are the contents of the stack's own Pkl files, each read by read.
-func Modules(stacks store.StackStore, stack string, read func(stack, file string) (string, error)) (map[string]string, error) {
+func Modules(stacks *store.FSStore, stack string, read func(stack, file string) (string, error)) (map[string]string, error) {
 	names, err := stacks.SourceFiles(stack)
 	if err != nil {
 		return nil, err
@@ -85,7 +85,7 @@ func Modules(stacks store.StackStore, stack string, read func(stack, file string
 }
 
 func (s *Service) modules(stack string) (map[string]string, error) {
-	return Modules(s.stacks, stack, func(stack, file string) (string, error) { return store.ReadEditorFile(s.stacks, stack, file) })
+	return Modules(s.stacks, stack, func(stack, file string) (string, error) { return s.stacks.ReadEditorFile(stack, file) })
 }
 
 // recipeEdit is the change of one image in a stack's recipe that is planned
@@ -153,7 +153,7 @@ func (e *recipeEdit) hold(ctx context.Context) error {
 		return err
 	}
 	e.unlock = sync.OnceFunc(unlock)
-	now, err := store.ReadEditorFile(e.s.stacks, e.stack.Name, e.file)
+	now, err := e.s.stacks.ReadEditorFile(e.stack.Name, e.file)
 	if err != nil {
 		return ErrSource
 	}
@@ -176,7 +176,7 @@ func (e *recipeEdit) release() {
 func (e *recipeEdit) write() error {
 	defer e.release()
 	e.written = true
-	return store.WriteEditorFile(e.s.stacks, e.stack.Name, e.file, e.new)
+	return e.s.stacks.WriteEditorFile(e.stack.Name, e.file, e.new)
 }
 
 // putBackUpdate writes the image that a rule's change replaced into the recipe
@@ -206,7 +206,7 @@ func (s *Service) putBackUpdate(ctx context.Context, name string, change webhook
 			return errors.New("the recipe was changed since")
 		}
 		file := places[0].File
-		return store.WriteEditorFile(s.stacks, name, file, strings.Replace(files[file], `"`+change.To+`"`, `"`+change.From+`"`, 1))
+		return s.stacks.WriteEditorFile(name, file, strings.Replace(files[file], `"`+change.To+`"`, `"`+change.From+`"`, 1))
 	}()
 	// The stack then holds a change that is not deployed, which its rule stops at.
 	if err != nil {

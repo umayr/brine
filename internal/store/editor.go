@@ -1,7 +1,6 @@
 package store
 
 import (
-	"errors"
 	"path"
 	"strings"
 )
@@ -15,26 +14,18 @@ func IsNestedModule(filename string) bool {
 	return strings.Contains(filename, "/") && IsPklFile(path.Base(filename))
 }
 
-var errNoNestedEditor = errors.New("nested editor unavailable")
-
 // ReadEditorFile reads one of a stack's files as Brine's editor does.
-func ReadEditorFile(s StackStore, stack, filename string) (string, error) {
+func (s *FSStore) ReadEditorFile(stack, filename string) (string, error) {
 	if !IsNestedModule(filename) {
 		return s.ReadFile(stack, filename)
 	}
-	if local, ok := s.(LocalEditorWorkspace); ok {
-		return local.ReadLocalEditorFile(stack, filename)
-	}
-	return "", errNoNestedEditor
+	return s.ReadLocalEditorFile(stack, filename)
 }
 
 // WriteEditorFile writes one of a stack's files as Brine's editor does.
-func WriteEditorFile(s StackStore, stack, filename, content string) error {
+func (s *FSStore) WriteEditorFile(stack, filename, content string) error {
 	if !IsNestedModule(filename) {
 		return s.WriteFile(stack, filename, content)
 	}
-	if local, ok := s.(LocalEditorWorkspace); ok {
-		return local.WriteLocalEditorFile(stack, filename, content)
-	}
-	return errNoNestedEditor
+	return s.WriteLocalEditorFile(stack, filename, content)
 }

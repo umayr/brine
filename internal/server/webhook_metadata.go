@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"errors"
 	"log"
 	"time"
 
@@ -11,18 +10,11 @@ import (
 )
 
 func (s *Server) configureWebhookMetadata(ctx context.Context, svc *webhooks.Service) error {
-	observed, ok := s.store.(interface {
-		SetMetadataObserver(store.MetadataObserver)
-		ObserveMetadata(string) (*store.Stack, bool, error)
-	})
-	if !ok {
-		return errors.New("webhook source observation requires an authoritative metadata store")
-	}
 	if e := svc.ConfigureMetadataObservation(func(ctx context.Context, name string) (webhooks.MetadataObservation, error) {
 		if ctx.Err() != nil {
 			return webhooks.MetadataObservation{}, ctx.Err()
 		}
-		st, exists, e := observed.ObserveMetadata(name)
+		st, exists, e := s.store.ObserveMetadata(name)
 		if e != nil {
 			return webhooks.MetadataObservation{}, webhooks.ErrInvalid
 		}
@@ -36,7 +28,7 @@ func (s *Server) configureWebhookMetadata(ctx context.Context, svc *webhooks.Ser
 	if e := svc.ReconcileMetadata(ctx); e != nil {
 		return e
 	}
-	observed.SetMetadataObserver(func(change store.MetadataChange) (store.MetadataCommit, error) {
+	s.store.SetMetadataObserver(func(change store.MetadataChange) (store.MetadataCommit, error) {
 		st := change.After
 		if st == nil {
 			st = change.Before

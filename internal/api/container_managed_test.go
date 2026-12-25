@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
@@ -68,7 +69,7 @@ func newManagedFixture(t *testing.T, run HostRun) *managedFixture {
 	return f
 }
 
-func (f *managedFixture) mount(st store.StackStore) {
+func (f *managedFixture) mount(st *store.FSStore) {
 	f.router = chi.NewRouter()
 	f.startup = Mount(f.router, f.ag, st, nil, nil, httpx.Timeouts{}, time.Second)
 }

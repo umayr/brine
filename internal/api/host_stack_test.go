@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -23,6 +22,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A stack that deploys to a host is never operated on this machine instead.
@@ -427,14 +427,12 @@ func TestHostStackContainersAreReadFromItsHost(t *testing.T) {
 	}
 }
 
-type brokenStore struct{ store.StackStore }
-
-func (brokenStore) Get(string) (*store.Stack, error) { return nil, errors.New("disk unreadable") }
-
 // With unreadable stack metadata the containers route answers an error, never
 // this machine's containers for what may be a host stack.
 func TestContainersNeverFallBackToTheLocalEngineOnAStoreError(t *testing.T) {
-	h := stackHandler{store: brokenStore{}, agent: agent.NewLocalAgent(hosttest.NewEngine("local", engine.ContainerInfo{Name: "local-demo", Stack: "demo"}), dill.New()), deployTimeout: time.Second}
+	st := testutil.Stacks(t, "", &store.Stack{Name: "demo"})
+	testutil.Unreadable(t, st, "demo", "meta.json")
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(hosttest.NewEngine("local", engine.ContainerInfo{Name: "local-demo", Stack: "demo"}), dill.New()), deployTimeout: time.Second}
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "demo")
 	r := httptest.NewRequest("GET", "/", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
@@ -509,7 +507,7 @@ func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
 	}
 }
 
-func mustGet(t *testing.T, st store.StackStore, name string) *store.Stack {
+func mustGet(t *testing.T, st *store.FSStore, name string) *store.Stack {
 	t.Helper()
 	s, err := st.Get(name)
 	if err != nil {
@@ -535,7 +533,7 @@ func teardown(t *testing.T, h *stackHandler, confirm string) *httptest.ResponseR
 // through Brine's own agent with the typed name. A refusal or an unconfirmed
 // removal leaves the stack in place; a removal by labels is said in the answer.
 func TestLocalDeleteWithContainersThroughBrinesOwnAgent(t *testing.T) {
-	setup := func(run HostRun) (*stackHandler, *fakeHostStacks, store.StackStore) {
+	setup := func(run HostRun) (*stackHandler, *fakeHostStacks, *store.FSStore) {
 		st, err := store.NewFSStore(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
@@ -554,7 +552,7 @@ func TestLocalDeleteWithContainersThroughBrinesOwnAgent(t *testing.T) {
 		h.delete(&deadlineRecorder{w}, r)
 		return w
 	}
-	exists := func(st store.StackStore) bool { _, err := st.Get("demo"); return err == nil }
+	exists := func(st *store.FSStore) bool { _, err := st.Get("demo"); return err == nil }
 
 	h, fake, st := setup(HostRun{Outcome: "success"})
 	if w := del(h, `{"remove_containers":true,"confirm":"demo"}`); w.Code != 204 || exists(st) || strings.Join(fake.calls, ",") != "remove:demo:demo" {

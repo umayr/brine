@@ -10,11 +10,13 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func paletteRouter(t *testing.T, h *Handler) http.Handler {
@@ -59,12 +61,12 @@ func decodePalette(t *testing.T, w *httptest.ResponseRecorder) paletteResponse {
 	return out
 }
 
-func newPaletteHandler(eng containerListEngine, st inventoryStore) *Handler {
+func newPaletteHandler(eng containerListEngine, st *store.FSStore) *Handler {
 	return &Handler{agent: agent.NewLocalAgent(eng, nil), store: st}
 }
 
 func TestPaletteRequiresAuthentication(t *testing.T) {
-	router := paletteRouter(t, newPaletteHandler(containerListEngine{}, inventoryStore{}))
+	router := paletteRouter(t, newPaletteHandler(containerListEngine{}, testutil.Stacks(t, "")))
 	if w := getPalette(t, router, nil); w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated JSON request: %d, want 401", w.Code)
 	}
@@ -79,7 +81,7 @@ func TestPaletteRequiresAuthentication(t *testing.T) {
 }
 
 func TestPaletteIsGETOnlyAndNeedsNoCSRF(t *testing.T) {
-	router := paletteRouter(t, newPaletteHandler(containerListEngine{}, inventoryStore{}))
+	router := paletteRouter(t, newPaletteHandler(containerListEngine{}, testutil.Stacks(t, "")))
 	// No CSRF header on a GET: still allowed.
 	if w := getPalette(t, router, bearer); w.Code != http.StatusOK {
 		t.Fatalf("GET with credentials: %d", w.Code)
@@ -99,7 +101,7 @@ func TestPaletteShape(t *testing.T) {
 		{ID: "id2", Name: "db-1", Stack: "alpha", State: "exited"},
 		{ID: "id3", Name: "standalone", State: "running"},
 	}}
-	st := inventoryStore{stacks: []*store.Stack{{Name: "beta"}, {Name: "alpha"}, {Name: "gamma"}}}
+	st := testutil.Stacks(t, "", &store.Stack{Name: "beta"}, &store.Stack{Name: "alpha"}, &store.Stack{Name: "gamma"})
 	router := paletteRouter(t, newPaletteHandler(eng, st))
 	w := getPalette(t, router, bearer)
 	var raw map[string]json.RawMessage
@@ -147,7 +149,7 @@ func TestPaletteShape(t *testing.T) {
 
 func TestPaletteSurvivesUnavailableEngine(t *testing.T) {
 	private := errors.New("private engine detail")
-	router := paletteRouter(t, newPaletteHandler(containerListEngine{err: private}, inventoryStore{stacks: []*store.Stack{{Name: "alpha"}}}))
+	router := paletteRouter(t, newPaletteHandler(containerListEngine{err: private}, testutil.Stacks(t, "", &store.Stack{Name: "alpha"})))
 	w := getPalette(t, router, bearer)
 	out := decodePalette(t, w)
 	if strings.Contains(w.Body.String(), private.Error()) {
@@ -167,7 +169,9 @@ func TestPaletteSurvivesUnavailableEngine(t *testing.T) {
 
 func TestPaletteSurvivesUnavailableStore(t *testing.T) {
 	eng := containerListEngine{containers: []engine.ContainerInfo{{ID: "id1", Name: "web-1"}}}
-	router := paletteRouter(t, newPaletteHandler(eng, inventoryStore{err: errors.New("store offline")}))
+	st := testutil.Stacks(t, "")
+	testutil.Unlisted(t, st)
+	router := paletteRouter(t, newPaletteHandler(eng, st))
 	out := decodePalette(t, getPalette(t, router, bearer))
 	if len(out.Unavailable) != 1 || out.Unavailable[0] != "stacks" || len(out.Stacks) != 0 || len(out.Containers) != 1 {
 		t.Fatalf("%+v", out)

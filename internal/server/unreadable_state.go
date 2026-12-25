@@ -82,12 +82,10 @@ func (s *Server) unreadableState() []string {
 			}
 		}
 	}
-	if stacks, ok := s.store.(store.UnreadableStacks); ok {
-		list, err := stacks.Unreadable()
-		check("stacks", err)
-		for _, one := range list {
-			check(filepath.Join("stacks", one.Name, "meta.json"), store.ErrStackUnreadable)
-		}
+	list, err := s.store.Unreadable()
+	check("stacks", err)
+	for _, one := range list {
+		check(filepath.Join("stacks", one.Name, "meta.json"), store.ErrStackUnreadable)
 	}
 	return bad
 }

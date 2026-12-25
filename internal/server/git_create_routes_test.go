@@ -4,7 +4,6 @@ package server_test
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -15,12 +14,15 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/api"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/web"
 )
 
@@ -123,26 +125,26 @@ func TestGitCreateRoutes(t *testing.T) {
 	}
 }
 
-type forgetfulStore struct{ *store.FSStore }
-
-func (forgetfulStore) RecordChange(string, string) error { return errors.New("disk full") }
-
 // A Git stack whose maker cannot be saved is taken back, and the page says that
 // there is none.
 func TestGitCreateTakesBackAStackWithoutItsMaker(t *testing.T) {
 	root := t.TempDir()
-	st, err := store.NewFSStore(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, root)
+	testutil.Forgetful(st)
 	bin := filepath.Join(t.TempDir(), "fake-git")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nfor last do :; done\nmkdir -p \"$last\"\necho ok > \"$last/compose.pkl\"\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	authn, err := auth.New(auth.Config{User: "admin", Password: "fixture-only-password", APIToken: "fixture-token"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	router := chi.NewRouter()
-	web.Mount(router, web.New(nil, forgetfulStore{st}, nil, &git.Runner{Binary: bin}, "docker", false, nil, 10*time.Second), httpx.Timeouts{})
+	router.Use(authn.Middleware)
+	web.Mount(router, web.New(nil, st, nil, &git.Runner{Binary: bin}, "docker", false, nil, 10*time.Second), httpx.Timeouts{})
 	req := httptest.NewRequest("POST", "/web/stacks/git", strings.NewReader("name=demo&git_url=fake"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Authorization", "Bearer fixture-token")
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, req)
 	if w.Header().Get("HX-Redirect") != "" || !strings.Contains(w.Body.String(), "Stack not created: who made it could not be saved") {

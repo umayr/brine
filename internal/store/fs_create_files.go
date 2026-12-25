@@ -10,28 +10,15 @@ import (
 	"time"
 )
 
-// FilesCreator registers a new stack with several files at once.
-type FilesCreator interface {
-	// CreateFiles writes every file or no stack, and never touches a stack that
-	// exists. entrypoint is one of the files.
-	CreateFiles(name, entrypoint string, files map[string]string) (*Stack, error)
-}
-
-// PreparedCreator creates a stack after something else it needs is in place.
-type PreparedCreator interface {
-	// CreateFilesPrepared is CreateFiles that calls prepare when the stack is
-	// ready and not yet published. An error from it leaves no stack. prepare
-	// must not call the stack store.
-	CreateFilesPrepared(name, entrypoint string, files map[string]string, prepare func(*Stack) error) (*Stack, error)
-}
-
 // CreateFiles builds the stack's folder aside and moves it into place without
 // replacing anything, so a stack is never seen with only some of its files.
 func (s *FSStore) CreateFiles(name, entrypoint string, files map[string]string) (*Stack, error) {
 	return s.CreateFilesPrepared(name, entrypoint, files, nil)
 }
 
-// CreateFilesPrepared implements [PreparedCreator].
+// CreateFilesPrepared is CreateFiles that calls prepare when the stack is ready
+// and not yet published. An error from it leaves no stack. prepare must not call
+// the stack store.
 func (s *FSStore) CreateFilesPrepared(name, entrypoint string, files map[string]string, prepare func(*Stack) error) (*Stack, error) {
 	return s.createFiles(name, entrypoint, files, false, prepare)
 }

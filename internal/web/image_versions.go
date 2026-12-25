@@ -143,7 +143,7 @@ func (h *Handler) stackVersion(w http.ResponseWriter, r *http.Request) {
 		}
 		defer made()
 		file := places[0].File
-		if err := store.WriteEditorFile(h.store, name, file, strings.Replace(files[file], `"`+ref+`"`, `"`+next+`"`, 1)); err != nil {
+		if err := h.store.WriteEditorFile(name, file, strings.Replace(files[file], `"`+ref+`"`, `"`+next+`"`, 1)); err != nil {
 			say(versionChange{Why: "The change could not be saved: " + err.Error()})
 			return
 		}

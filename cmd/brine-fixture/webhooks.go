@@ -12,7 +12,7 @@ import (
 
 // Only the explicit synthetic fixture creates a known non-secret key. Production
 // startup must require an independently provisioned encryption key instead.
-func enableFixtureWebhooks(h *web.Handler, st store.StackStore, dir string) (*webhooks.Service, error) {
+func enableFixtureWebhooks(h *web.Handler, st *store.FSStore, dir string) (*webhooks.Service, error) {
 	s, e := webhooks.Open(webhooks.Config{Directory: filepath.Join(dir, "webhooks"), EncryptionKey: bytes.Repeat([]byte{7}, 32)})
 	if e != nil {
 		return nil, e
@@ -21,7 +21,7 @@ func enableFixtureWebhooks(h *web.Handler, st store.StackStore, dir string) (*we
 	return s, nil
 }
 
-type fixtureHookDispatcher struct{ stacks store.StackStore }
+type fixtureHookDispatcher struct{ stacks *store.FSStore }
 
 // ActivityNames names the stacks that records and schedules are about.
 func (d fixtureHookDispatcher) ActivityNames() (map[string]string, string, error) {

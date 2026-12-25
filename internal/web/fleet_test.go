@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func unhealthy(name string) engine.ContainerInfo {
@@ -185,7 +186,7 @@ func TestPaletteKnowsPairedHosts(t *testing.T) {
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", engine.ContainerInfo{ID: "c1", Name: "shop-web", Stack: "shop", State: "running"})
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	rig.handler.store = inventoryStore{stacks: []*store.Stack{{Name: "shop", Host: id}, {Name: "here"}}}
+	rig.handler.store = testutil.Stacks(t, "", &store.Stack{Name: "shop", Host: id}, &store.Stack{Name: "here"})
 	read := func() (state string, out paletteResponse) {
 		out = decodePalette(t, rig.get("/web/palette"))
 		for _, s := range out.Stacks {

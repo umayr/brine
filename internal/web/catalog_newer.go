@@ -489,7 +489,7 @@ func (h *Handler) recipeAccept(w http.ResponseWriter, r *http.Request) {
 	}
 	defer made()
 	if file != git.Lines(m.Mine) {
-		if err := store.WriteEditorFile(h.store, name, m.File, file); err != nil {
+		if err := h.store.WriteEditorFile(name, m.File, file); err != nil {
 			again("The recipe was not saved.", "The file could not be saved: "+err.Error())
 			return
 		}

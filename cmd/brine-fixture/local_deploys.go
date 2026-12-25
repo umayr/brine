@@ -11,6 +11,9 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
@@ -22,8 +25,6 @@ import (
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
-	"google.golang.org/grpc"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // localDeployGitStack is the Git stack the local-deploys fixture adds, so that
@@ -294,19 +295,8 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, deps deploys.D
 	}
 	if gitStacks {
 		for _, name := range []string{localDeployGitStack, localAutoDeployStack} {
-			repo, err := st.RepoDir(name)
+			repo, err := createGitStack(st, name, fixturePkl(name), &store.GitSource{URL: "https://example.invalid/fixture/" + name + ".git", Branch: "main", AutoDeploy: name == localAutoDeployStack})
 			if err != nil {
-				return nil, nil, err
-			}
-			if err = os.MkdirAll(repo, 0o700); err != nil {
-				return nil, nil, err
-			}
-			pkl := fixturePkl(name)
-			if err = os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte(pkl), 0o600); err != nil {
-				return nil, nil, err
-			}
-			src := &store.GitSource{URL: "https://example.invalid/fixture/" + name + ".git", Branch: "main", AutoDeploy: name == localAutoDeployStack}
-			if _, err = st.CreateFromGit(name, src, "compose.pkl"); err != nil {
 				return nil, nil, err
 			}
 			if name == localDeployGitStack {
@@ -315,6 +305,9 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, deps deploys.D
 				}
 			}
 		}
+	}
+	if err := backdate(dir); err != nil {
+		return nil, nil, err
 	}
 	access := func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
 	host := fixtureAgent{rollback: rollback, written: &sync.Map{}, Service: &agenthost.Service{Version: "fixture", Access: access, Engine: agentEngine{eng}, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}, access: access}

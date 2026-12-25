@@ -17,7 +17,7 @@ import (
 )
 
 // enableDeploys lets handler deploy stacks to hosts, whose moves hold them.
-func enableDeploys(handler *web.Handler, stacks store.StackStore, hosts *deploys.Hosts, root string, moving *moves.Service) error {
+func enableDeploys(handler *web.Handler, stacks *store.FSStore, hosts *deploys.Hosts, root string, moving *moves.Service) error {
 	requests := hostdeploy.New(hosts, hostdeploy.NewStore(filepath.Join(root, "host-deploys")), nil)
 	if moving != nil {
 		requests.Moving, requests.Moved = moving.Held, moving.Arrived

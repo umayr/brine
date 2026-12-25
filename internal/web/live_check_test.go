@@ -13,10 +13,12 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A stand-in for Pkl: a draft that says BAD does not evaluate, and one that says
@@ -30,16 +32,6 @@ if grep -q BAD "$last"; then
 fi
 echo '{"config":{"name":"test","engine":"docker","services":{"web":{"image":"busybox"}}}}'
 `
-
-type readOnlyGitStore struct{ *store.FSStore }
-
-func (s readOnlyGitStore) Get(name string) (*store.Stack, error) {
-	stack, err := s.FSStore.Get(name)
-	if err == nil {
-		stack.Git = &store.GitSource{ReadOnly: true}
-	}
-	return stack, err
-}
 
 func TestLiveCheck(t *testing.T) {
 	st, err := store.NewFSStore(t.TempDir())
@@ -96,7 +88,7 @@ func TestLiveCheck(t *testing.T) {
 			t.Errorf("%s: %d %s", name, w.Code, w.Body)
 		}
 	}
-	readOnly := &Handler{store: readOnlyGitStore{st}, agent: h.agent}
+	readOnly := &Handler{store: testutil.Stacks(t, "", &store.Stack{Name: "test", Git: &store.GitSource{ReadOnly: true}}), agent: h.agent}
 	if w := request(readOnly, url.Values{"pkl_content": {"x"}}); w.Code != http.StatusForbidden {
 		t.Errorf("a read-only stack: %d %s", w.Code, w.Body)
 	}

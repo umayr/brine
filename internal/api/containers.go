@@ -13,6 +13,7 @@ import (
 
 	"github.com/containerd/errdefs"
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
@@ -23,7 +24,7 @@ import (
 
 type containerHandler struct {
 	agent         agent.Agent
-	store         store.StackStore
+	store         *store.FSStore
 	deployTimeout time.Duration
 	hosts         *pairedHosts
 	// stacks reaches the owning stack's host for a Dill-managed container.

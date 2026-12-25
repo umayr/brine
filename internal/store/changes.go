@@ -51,11 +51,11 @@ func (s *FSStore) RecordChange(name, by string) error {
 // RecordMaker records who made the stack that was made just now, under its lock.
 // A second person approves only what somebody is known to have written, so when
 // that fails the stack is taken back. The error says whether it is gone.
-func RecordMaker(stacks StackStore, name, by string) error {
-	if stacks.RecordChange(name, by) == nil {
+func (s *FSStore) RecordMaker(name, by string) error {
+	if s.RecordChange(name, by) == nil {
 		return nil
 	}
-	if stacks.Delete(name) != nil {
+	if s.Delete(name) != nil {
 		return errors.New("stack created, but who made it could not be saved")
 	}
 	return errors.New("stack not created: who made it could not be saved")

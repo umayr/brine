@@ -32,7 +32,7 @@ func (h *Handler) EnableGroups(s *groups.Service) { h.groups = s }
 func (h *Handler) Groups() *groups.Service { return h.groups }
 
 // StackIdentity is a groups.Lookup over the stacks.
-func StackIdentity(stacks store.StackStore) groups.Lookup {
+func StackIdentity(stacks *store.FSStore) groups.Lookup {
 	return func(name string) (string, error) {
 		st, err := stacks.Get(name)
 		switch {

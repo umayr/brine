@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
@@ -127,7 +128,7 @@ type activityHarness struct {
 
 // withDeploys turns host deploys on over a store holding recs, all of them for
 // the stack alpha. The directory is the record store's, for corrupting it.
-func withDeploys(t *testing.T, recs ...*hostdeploy.Record) (func(*Handler, store.StackStore), string) {
+func withDeploys(t *testing.T, recs ...*hostdeploy.Record) (func(*Handler, *store.FSStore), string) {
 	t.Helper()
 	dir := t.TempDir()
 	st := hostdeploy.NewStore(dir)
@@ -137,7 +138,7 @@ func withDeploys(t *testing.T, recs ...*hostdeploy.Record) (func(*Handler, store
 			t.Fatal(err)
 		}
 	}
-	return func(h *Handler, _ store.StackStore) { enableDeploys(t, h, hostdeploy.New(nil, st, nil), false) }, dir
+	return func(h *Handler, _ *store.FSStore) { enableDeploys(t, h, hostdeploy.New(nil, st, nil), false) }, dir
 }
 
 // breakFolder makes the folder of the records unreadable.
@@ -148,7 +149,7 @@ func breakFolder(t *testing.T, dir string) {
 	}
 }
 
-func newActivityHarness(t *testing.T, mutate func(*Handler, store.StackStore)) *activityHarness {
+func newActivityHarness(t *testing.T, mutate func(*Handler, *store.FSStore)) *activityHarness {
 	t.Helper()
 	fs, err := store.NewFSStore(t.TempDir())
 	if err != nil {
@@ -359,7 +360,7 @@ func TestActivityWebhookSourceStates(t *testing.T) {
 	t.Run("readable and empty", func(t *testing.T) {
 		svc := open(t)
 		defer svc.Close()
-		a := newActivityHarness(t, func(h *Handler, _ store.StackStore) { h.webhooks = svc })
+		a := newActivityHarness(t, func(h *Handler, _ *store.FSStore) { h.webhooks = svc })
 		body := a.session("/activity").Body.String()
 		if strings.Contains(body, `data-activity-off="webhooks"`) || strings.Contains(body, `data-activity-unavailable="webhooks"`) || !strings.Contains(body, `data-source="webhooks" data-state="ok"`) {
 			t.Error("an empty readable webhook store is neither off nor unavailable")
@@ -368,7 +369,7 @@ func TestActivityWebhookSourceStates(t *testing.T) {
 	t.Run("unreadable", func(t *testing.T) {
 		svc := open(t)
 		svc.Close()
-		a := newActivityHarness(t, func(h *Handler, _ store.StackStore) { h.webhooks = svc })
+		a := newActivityHarness(t, func(h *Handler, _ *store.FSStore) { h.webhooks = svc })
 		body := a.session("/activity").Body.String()
 		if !strings.Contains(body, `data-activity-unavailable="webhooks"`) || !strings.Contains(body, `data-activity-off="deploys"`) {
 			t.Error("a closed webhook store must be flagged while other sources render")
@@ -412,7 +413,7 @@ func TestActivityNameFailureIsNoted(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer svc.Close()
-	a := newActivityHarness(t, func(h *Handler, _ store.StackStore) {
+	a := newActivityHarness(t, func(h *Handler, _ *store.FSStore) {
 		h.webhooks = svc
 		h.webhookDispatcher = failingNames{}
 	})

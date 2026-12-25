@@ -162,7 +162,7 @@ func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
 		refuse(err.Error())
 		return
 	}
-	if err := store.RecordMaker(h.store, name, auth.By(r.Context())); err != nil {
+	if err := h.store.RecordMaker(name, auth.By(r.Context())); err != nil {
 		refuse(sentence(err.Error()) + ".")
 		return
 	}

@@ -50,7 +50,7 @@ type Server struct {
 	// deploys is what Brine does with stacks, on hosts; nil without a store.
 	deploys  *deploys.Service
 	hosts    *deploys.Hosts
-	store    store.StackStore
+	store    *store.FSStore
 	recipes  store.RecipeStore
 	git      *git.Runner
 	repos    *repos.Service
@@ -85,7 +85,7 @@ type Server struct {
 }
 
 // New wires up all dependencies and returns a ready-to-run server.
-func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, authn *auth.Authenticator) *Server {
+func New(cfg *config.Config, ag agent.Agent, st *store.FSStore, rs store.RecipeStore, gr *git.Runner, authn *auth.Authenticator) *Server {
 	r := chi.NewRouter()
 	// Forwarding headers are read only from --trusted-proxy; see installAudit.
 	// Do not log request URLs: query strings may contain sensitive data.
@@ -155,8 +155,8 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 		h.EnableCatalog(catalogs)
 	}
 	s := &Server{hosts: &deploys.Hosts{}, catalogs: catalogs, registryLogins: logins, audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}
-	if stacks, ok := st.(repos.Stacks); ok && gr != nil {
-		s.repos = repos.New(cfg.DataDir, stacks, gr, func(ctx context.Context, name string) (func(), error) { return s.deploys.Lock(ctx, name) })
+	if st != nil && gr != nil {
+		s.repos = repos.New(cfg.DataDir, st, gr, func(ctx context.Context, name string) (func(), error) { return s.deploys.Lock(ctx, name) })
 		h.EnableRepositories(s.repos)
 		mount.UseRepositoryFetch(func(ctx context.Context, id string) error {
 			_, err := s.repos.Fetch(ctx, id)

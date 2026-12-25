@@ -105,7 +105,7 @@ func (h *Handler) stackVariablesOf(stack string) (map[string]string, error) {
 // could not be read of some.
 func (h *Handler) destinationUses() (map[string][]string, bool) {
 	stacks, err := h.store.List()
-	broken, brokenErr := h.unreadableStacks()
+	broken, brokenErr := h.store.Unreadable()
 	unknown := err != nil || brokenErr != nil || len(broken) > 0
 	uses := map[string][]string{}
 	for _, st := range stacks {

@@ -14,7 +14,6 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/runs"
-	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -303,7 +302,7 @@ func TestRunsRefuseAHeldStack(t *testing.T) {
 				t.Fatalf("a person's own source: %+v", before)
 			}
 
-			agents := s.store.(store.AgentSources)
+			agents := s.store
 			digest, err := agents.SourceDigest("example")
 			if err != nil {
 				t.Fatal(err)
@@ -373,7 +372,7 @@ func TestARunSendsNoPlanOfAHeldStack(t *testing.T) {
 	run := hostRun(t, s, tr, runs.Restart)
 	e := planRun(t, s, run.ID)
 	// The same files, marked: what a draft accepted during the plan leaves.
-	if err := s.store.(store.AgentSources).MarkAgentSource("example", ""); err != nil {
+	if err := s.store.MarkAgentSource("example", ""); err != nil {
 		t.Fatal(err)
 	}
 	if step := startRun(t, s, run.ID, e.ID); step.State != runs.Refused || step.Reason != agentHeld || host.applies != 0 {

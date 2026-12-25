@@ -23,7 +23,7 @@ import (
 
 // enableFixtureAgents mounts what agents may do over fixed checks, with drafts
 // waiting: two for "homepage", one for "status", and two of new stacks.
-func enableFixtureAgents(h *web.Handler, stacks store.StackStore, on *deploys.Service, dir string) error {
+func enableFixtureAgents(h *web.Handler, stacks *store.FSStore, on *deploys.Service, dir string) error {
 	checker := dill.New()
 	var err error
 	if checker.InProcess, err = fixtureDraftOptions(dir); err != nil {

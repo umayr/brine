@@ -26,18 +26,6 @@ type AgentSource struct {
 	Moved bool `json:"moved,omitempty"`
 }
 
-// AgentSources keeps AgentSource.
-type AgentSources interface {
-	// CreateAgentFiles is CreateFiles of files an agent wrote.
-	CreateAgentFiles(name, entrypoint string, files map[string]string) (*Stack, error)
-	SourceDigest(name string) (string, error)
-	MarkAgentSource(name, before string) error
-	AgentUnseen(name string) (bool, error)
-	// SourceMoved is whether what AgentUnseen reports is AgentSource.Moved.
-	SourceMoved(name string) (bool, error)
-	AgentSourceSeen(name string, through time.Time) error
-}
-
 // agentWrote marks the stack, whose SourceDigest was before until then. What an
 // earlier mark holds stays: that is what a person last deployed.
 func (s *Stack) agentWrote(before string) {
@@ -50,7 +38,8 @@ func (s *Stack) agentWrote(before string) {
 	}
 }
 
-// CreateAgentFiles implements [AgentSources]. The stack is never there unmarked.
+// CreateAgentFiles is CreateFiles of files an agent wrote. The stack is never
+// there unmarked.
 func (s *FSStore) CreateAgentFiles(name, entrypoint string, files map[string]string) (*Stack, error) {
 	return s.createFiles(name, entrypoint, files, true, nil)
 }

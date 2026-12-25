@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
@@ -49,7 +50,7 @@ func stackInventoryFixture(t *testing.T) *store.FSStore {
 
 // stackInventoryRoute reads this machine's engine directly, as a Brine without
 // its own agent does.
-func stackInventoryRoute(st store.StackStore, eng engine.Engine) http.Handler {
+func stackInventoryRoute(st *store.FSStore, eng engine.Engine) http.Handler {
 	r := chi.NewRouter()
 	Mount(r, &Handler{store: st, agent: agent.NewLocalAgent(eng, nil)}, httpx.Timeouts{Default: 3 * time.Second})
 	return r

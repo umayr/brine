@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/recipes"
@@ -53,21 +54,16 @@ func (h *Handler) recipeStackCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", "No stack was created.\n"+strings.Join(problems, "\n"))
 		return
 	}
-	creator, ok := h.store.(store.FilesCreator)
-	if !ok {
-		h.renderAlert(w, "error", "This stack store cannot create a stack from a recipe")
-		return
-	}
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
 		return
 	}
 	defer unlock()
-	if _, err := creator.CreateFiles(name, recipes.MainFile, files); err != nil {
+	if _, err := h.store.CreateFiles(name, recipes.MainFile, files); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
-	if err := store.RecordMaker(h.store, name, auth.By(r.Context())); err != nil {
+	if err := h.store.RecordMaker(name, auth.By(r.Context())); err != nil {
 		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}

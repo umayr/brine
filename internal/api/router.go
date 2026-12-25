@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
@@ -20,7 +21,7 @@ type Startup struct {
 
 // Mount registers all /api/* routes on r. It returns what is installed before
 // requests are served.
-func Mount(r chi.Router, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, timeouts httpx.Timeouts, deployTimeout time.Duration) *Startup {
+func Mount(r chi.Router, ag agent.Agent, st *store.FSStore, rs store.RecipeStore, gr *git.Runner, timeouts httpx.Timeouts, deployTimeout time.Duration) *Startup {
 	sh := &stackHandler{agent: ag, store: st, git: gr, deployTimeout: deployTimeout}
 	ch := &containerHandler{agent: ag, store: st, deployTimeout: deployTimeout, stacks: sh}
 	ih := &imageHandler{agent: ag}

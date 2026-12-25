@@ -138,7 +138,7 @@ func (h *Handler) makeBrought(r *http.Request, on, name, recipe string, running 
 	if err != nil {
 		return false, err.Error()
 	}
-	if err := store.RecordMaker(h.store, name, auth.By(r.Context())); err != nil {
+	if err := h.store.RecordMaker(name, auth.By(r.Context())); err != nil {
 		return false, sentence(err.Error()) + "."
 	}
 	return true, h.startBrought(r, on, stack, start)

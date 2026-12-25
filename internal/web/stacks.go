@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
@@ -48,7 +49,7 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		h.renderPartial(w, r, "stack-inventory-error", err.Error())
 		return
 	}
-	unreadable, err := h.unreadableStacks()
+	unreadable, err := h.store.Unreadable()
 	if err != nil {
 		h.renderPartial(w, r, "stack-inventory-error", err.Error())
 		return
@@ -82,21 +83,13 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 // unreadableStackPage is the page of a stack whose data cannot be read: what is
 // wrong, and Delete where the store can remove its folder.
 func (h *Handler) unreadableStackPage(w http.ResponseWriter, r *http.Request, name string) {
-	broken, err := h.unreadableStacks()
+	broken, err := h.store.Unreadable()
 	removable := err == nil && slices.ContainsFunc(broken, func(s store.UnreadableStack) bool {
 		return s.Name == name && s.Removable
 	})
 	h.render(w, r, "stacks/unreadable.html", &unreadableStackData{
 		pageData: pageData{Page: "stacks", ParentHref: "/stacks"}, Name: name, Removable: removable,
 	})
-}
-
-// unreadableStacks names the stacks List leaves out.
-func (h *Handler) unreadableStacks() ([]store.UnreadableStack, error) {
-	if s, ok := h.store.(store.UnreadableStacks); ok {
-		return s.Unreadable()
-	}
-	return nil, nil
 }
 
 func (h *Handler) stackNew(w http.ResponseWriter, r *http.Request) {
@@ -338,9 +331,9 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 	// from the checkout and only shown, never saved.
 	gitFile := false
 	var content string
-	if gf, ok := h.store.(store.GitFiles); ok && stack.Git != nil && !store.IsPklFile(path.Base(activeFile)) {
+	if stack.Git != nil && !store.IsPklFile(path.Base(activeFile)) {
 		var raw []byte
-		raw, err = gf.ReadGitFile(name, activeFile)
+		raw, err = h.store.ReadGitFile(name, activeFile)
 		content, gitFile = string(raw), true
 	} else {
 		content, err = h.editorReadFile(name, activeFile)
@@ -359,15 +352,9 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	files = pendingList(files, change)
-	nestedListWarning := false
-	if local, ok := h.store.(store.LocalEditorWorkspace); ok {
-		nested, err := local.LocalEditorFiles(name)
-		if err != nil {
-			nestedListWarning = true
-		} else {
-			files = append(files, nested...)
-		}
-	}
+	nested, err := h.store.LocalEditorFiles(name)
+	nestedListWarning := err != nil
+	files = append(files, nested...)
 	entrypoint := stack.Entrypoint
 	if entrypoint == "" {
 		entrypoint = "compose.pkl"
@@ -462,7 +449,7 @@ func (h *Handler) editorReadFile(name, filename string) (string, error) {
 			return f.Text, nil
 		}
 	}
-	return store.ReadEditorFile(h.store, name, filename)
+	return h.store.ReadEditorFile(name, filename)
 }
 
 // fileHashHeader tells the editor what a save left in the file.
@@ -532,7 +519,7 @@ func (h *Handler) stackCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := store.RecordMaker(h.store, name, auth.By(r.Context())); err != nil {
+	if err := h.store.RecordMaker(name, auth.By(r.Context())); err != nil {
 		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}
@@ -602,7 +589,7 @@ func (h *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	defer made()
 	if filename != "" {
-		if err := store.WriteEditorFile(h.store, name, filename, pkl); err != nil {
+		if err := h.store.WriteEditorFile(name, filename, pkl); err != nil {
 			h.renderAlert(w, "error", err.Error())
 			return
 		}
@@ -956,7 +943,7 @@ func (h *Handler) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", gitpkg.CreateFailure(err))
 		return
 	}
-	if err := store.RecordMaker(h.store, name, auth.By(r.Context())); err != nil {
+	if err := h.store.RecordMaker(name, auth.By(r.Context())); err != nil {
 		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}
@@ -1181,11 +1168,6 @@ func (h *Handler) stackFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	files, ok := h.store.(store.BinaryFiles)
-	if !ok {
-		h.renderAlert(w, "error", "This storage cannot keep uploaded files")
-		return
-	}
 	// A little more than the limit, so a file one byte over is refused by the
 	// store with its reason, not cut short here.
 	r.Body = http.MaxBytesReader(w, r.Body, store.MaxFileBytes+1<<20)
@@ -1214,7 +1196,7 @@ func (h *Handler) stackFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	if err := files.WriteFileBytes(name, filename, data); err != nil {
+	if err := h.store.WriteFileBytes(name, filename, data); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
@@ -1261,11 +1243,6 @@ func (h *Handler) stackFileDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	files, ok := h.store.(store.BinaryFiles)
-	if !ok {
-		http.Error(w, "File unavailable", http.StatusNotFound)
-		return
-	}
 	filename := r.URL.Query().Get("file")
 	if !h.shippedFile(r.Context(), name, filename) {
 		http.Error(w, "File unavailable", http.StatusNotFound)
@@ -1273,10 +1250,10 @@ func (h *Handler) stackFileDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	var data []byte
 	var err error
-	if gf, ok := h.store.(store.GitFiles); ok && h.isGitStack(name) {
-		data, err = gf.ReadGitFile(name, filename)
+	if h.isGitStack(name) {
+		data, err = h.store.ReadGitFile(name, filename)
 	} else {
-		data, err = files.ReadFileBytes(name, filename)
+		data, err = h.store.ReadFileBytes(name, filename)
 	}
 	if err != nil {
 		http.Error(w, "File unavailable", http.StatusNotFound)

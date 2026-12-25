@@ -229,7 +229,7 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 		}
 		stack.Host = paired
 	}
-	if err := store.RecordMaker(h.store, name, auth.By(r.Context())); err != nil {
+	if err := h.store.RecordMaker(name, auth.By(r.Context())); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

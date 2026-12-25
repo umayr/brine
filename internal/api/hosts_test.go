@@ -25,7 +25,7 @@ import (
 const hostsAPIToken = "synthetic-hosts-api-token"
 
 type hostsAPIRig struct {
-	stacks store.StackStore
+	stacks *store.FSStore
 	t      *testing.T
 	router http.Handler
 	lab    *hosttest.Lab
@@ -48,7 +48,7 @@ func newHostsAPIRigWithStore(t *testing.T) *hostsAPIRig {
 	return newHostsAPIRigWith(t, true, st)
 }
 
-func newHostsAPIRigWith(t *testing.T, enable bool, stacks store.StackStore) *hostsAPIRig {
+func newHostsAPIRigWith(t *testing.T, enable bool, stacks *store.FSStore) *hostsAPIRig {
 	t.Helper()
 	authn, err := auth.New(auth.Config{User: "admin", Password: "synthetic-password", APIToken: hostsAPIToken})
 	if err != nil {

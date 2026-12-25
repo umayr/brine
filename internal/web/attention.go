@@ -797,7 +797,7 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 	if h.store != nil {
 		snap.Stacks, err = h.store.List()
 		if err == nil {
-			in.Unreadable, err = h.unreadableStacks()
+			in.Unreadable, err = h.store.Unreadable()
 		}
 		in.StacksUnavailable = err != nil
 		in.Waiting = h.waitingPlans(snap.Stacks, in.Now)

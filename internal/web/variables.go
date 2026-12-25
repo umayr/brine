@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/auth"
 )
 
@@ -104,7 +105,7 @@ func (h *Handler) variablesRender(w http.ResponseWriter, r *http.Request, messag
 func (h *Handler) variableLosers(values map[string]string) map[string]string {
 	out := make(map[string]string, len(values))
 	stacks, err := h.store.List()
-	broken, brokenErr := h.unreadableStacks()
+	broken, brokenErr := h.store.Unreadable()
 	names := make([]string, 0, len(stacks)+len(broken))
 	for _, s := range stacks {
 		names = append(names, s.Name)

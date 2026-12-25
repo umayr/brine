@@ -41,7 +41,7 @@ func deploysHarness(t *testing.T, recs ...*hostdeploy.Record) (*activityHarness,
 			t.Fatal(err)
 		}
 	}
-	a := newActivityHarness(t, func(h *Handler, s store.StackStore) {
+	a := newActivityHarness(t, func(h *Handler, s *store.FSStore) {
 		for _, n := range []string{"demo", "other"} {
 			if _, err := s.Create(n, fmt.Sprintf("config {\n  name = %q\n}\n", n)); err != nil {
 				t.Fatal(err)

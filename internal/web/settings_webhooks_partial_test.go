@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/umayr/brine/internal/webhooks"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+
+	"github.com/umayr/brine/internal/testutil"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 type hooksPartialDispatcher struct{ hooksFixtureDispatcher }
@@ -21,7 +23,7 @@ func TestHooksPartialDiscoveryRetainsValidOptions(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer s.Close()
-	h := &Handler{}
+	h := &Handler{store: testutil.Stacks(t, "")}
 	h.EnableWebhooks(s, hooksPartialDispatcher{})
 	w := httptest.NewRecorder()
 	h.hooksInventory(w, httptest.NewRequest("GET", "/api/webhooks/", nil))
@@ -46,7 +48,7 @@ func TestHooksInventoryNamesTriggerStacks(t *testing.T) {
 	if _, _, e := s.SaveTrigger(context.Background(), webhooks.Trigger{Name: "Old", StackID: "stk_bound", TargetID: "local", Action: "plan"}); e != nil {
 		t.Fatal(e)
 	}
-	h := &Handler{}
+	h := &Handler{store: testutil.Stacks(t, "")}
 	h.EnableWebhooks(s, hooksNamedDispatcher{})
 	w := httptest.NewRecorder()
 	h.hooksInventory(w, httptest.NewRequest("GET", "/api/webhooks/", nil))

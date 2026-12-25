@@ -250,10 +250,7 @@ func (s *Service) restore(stack, name string, source map[string]string) error {
 	case !was:
 		return s.Stacks.DeleteFile(stack, name)
 	case store.IsBinary([]byte(text)):
-		if files, ok := s.Stacks.(store.BinaryFiles); ok {
-			return files.WriteFileBytes(stack, name, []byte(text))
-		}
-		return errNotSaved
+		return s.Stacks.WriteFileBytes(stack, name, []byte(text))
 	}
 	return s.Stacks.WriteFile(stack, name, text)
 }

@@ -10,11 +10,13 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestAuthenticatedAppearanceAndPublicAssets(t *testing.T) {
@@ -75,16 +77,6 @@ func TestAuthenticatedAppearanceAndPublicAssets(t *testing.T) {
 	}
 }
 
-// Embed interfaces so unexpected calls fail rather than silently emulating
-// unrelated engine/store behavior. These doubles perform no infrastructure IO.
-type dashboardStore struct {
-	store.StackStore
-	stacks []*store.Stack
-	err    error
-}
-
-func (s dashboardStore) List() ([]*store.Stack, error) { return s.stacks, s.err }
-
 // dashboardEngine has no images to list: the Dashboard asks for none.
 type dashboardEngine struct {
 	engine.Engine
@@ -100,7 +92,7 @@ func TestDashboardAvailability(t *testing.T) {
 	unavailable := errors.New("private backend connection detail")
 	for _, tc := range []struct {
 		name            string
-		stackErr        error
+		stacksFail      bool
 		containerErr    error
 		populated       bool
 		want, notWanted []string
@@ -116,7 +108,7 @@ func TestDashboardAvailability(t *testing.T) {
 			notWanted: []string{"Inventory unavailable", "needs you", "data-attention=\"err", "data-attention=\"warn", "No stacks yet"},
 		},
 		{
-			name: "stack failure is independent", stackErr: unavailable,
+			name: "stack failure is independent", stacksFail: true,
 			want:      []string{"Stacks could not be read.", `aria-label="Open: Stacks Inventory unavailable"`, "0 of 0 containers run."},
 			notWanted: []string{" fine.", "No stacks yet", "data-stack-empty", "containers could not be read"},
 		},
@@ -126,17 +118,20 @@ func TestDashboardAvailability(t *testing.T) {
 			notWanted: []string{" fine.", "containers run.", "Stacks could not be read", "ui-mark-ok"},
 		},
 		{
-			name: "all unavailable", stackErr: unavailable, containerErr: unavailable,
+			name: "all unavailable", stacksFail: true, containerErr: unavailable,
 			want:      []string{"Stacks could not be read.", "containers could not be read.", `aria-label="Open: Stacks Inventory unavailable"`, `aria-label="Open: Containers Inventory unavailable"`},
 			notWanted: []string{" fine.", "No stacks yet", "data-stack-empty", "0 of 0"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			st := dashboardStore{err: tc.stackErr}
+			st := testutil.Stacks(t, "")
 			eng := dashboardEngine{containerErr: tc.containerErr}
 			if tc.populated {
-				st.stacks = []*store.Stack{{Name: "example-stack"}}
+				st = testutil.Stacks(t, "", &store.Stack{Name: "example-stack"})
 				eng.containers = []engine.ContainerInfo{{ID: "stopped-id", Name: "stopped-container", State: "exited", Status: "Exited (0) 2 hours ago", Stack: "example-stack"}}
+			}
+			if tc.stacksFail {
+				testutil.Unlisted(t, st)
 			}
 			h := &Handler{store: st, agent: agent.NewLocalAgent(eng, nil)}
 			response := httptest.NewRecorder()

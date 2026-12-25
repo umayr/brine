@@ -11,10 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
-	"golang.org/x/sys/unix"
 )
 
 const maxStoreSize = 4 << 20
@@ -100,10 +101,10 @@ type document struct {
 type Store struct {
 	mu     sync.Mutex
 	dir    string
-	stacks store.StackStore
+	stacks *store.FSStore
 }
 
-func NewStore(dataDir string, stacks store.StackStore) *Store {
+func NewStore(dataDir string, stacks *store.FSStore) *Store {
 	return &Store{dir: filepath.Join(dataDir, "managed-secrets"), stacks: stacks}
 }
 

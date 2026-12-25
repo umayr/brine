@@ -59,7 +59,7 @@ func (s *FSStore) updateRepositoryStack(name string, change func(*Stack) error) 
 	return s.writeMeta(stack)
 }
 
-// SourceMoved implements [AgentSources].
+// SourceMoved is whether what AgentUnseen reports is AgentSource.Moved.
 func (s *FSStore) SourceMoved(name string) (bool, error) {
 	stack, err := s.Get(name)
 	return err == nil && stack.Agent != nil && stack.Agent.Held && stack.Agent.Moved, err

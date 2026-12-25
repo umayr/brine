@@ -4,7 +4,6 @@ package api
 
 import (
 	"bytes"
-	"errors"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -12,14 +11,11 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
 )
-
-type failingRepoStore struct{ store.StackStore }
-
-func (f failingRepoStore) RepoDir(string) (string, error) { return "", errors.New("unsafe repository") }
 
 func TestGitActionsRejectUnavailableRepository(t *testing.T) {
 	base := t.TempDir()
@@ -40,6 +36,13 @@ func TestGitActionsRejectUnavailableRepository(t *testing.T) {
 	if _, err = st.CreateFromGit("demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
 		t.Fatal(err)
 	}
+	// The checkout is a link to another place.
+	if err = os.Rename(repo, filepath.Join(base, "elsewhere")); err == nil {
+		err = os.Symlink(filepath.Join(base, "elsewhere"), repo)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
 	marker := filepath.Join(base, "git-called")
 	git := gitpkg.New()
 	git.Binary = filepath.Join(base, "git")
@@ -47,7 +50,7 @@ func TestGitActionsRejectUnavailableRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := chi.NewRouter()
-	Mount(r, nil, failingRepoStore{st}, nil, git, httpx.Timeouts{}, time.Second)
+	Mount(r, nil, st, nil, git, httpx.Timeouts{}, time.Second)
 	for _, action := range []string{"pull", "push"} {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest("POST", "/api/stacks/demo/git/"+action, bytes.NewBufferString(`{}`)))

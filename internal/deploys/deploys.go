@@ -34,7 +34,7 @@ import (
 
 // Deps is what a Service is made of. Stacks, Requests and Hosts must be there.
 type Deps struct {
-	Stacks   store.StackStore
+	Stacks   *store.FSStore
 	Requests *hostdeploy.Service
 	Hosts    *Hosts
 	// Dill evaluates recipes in Brine and holds the stacks' locks.
@@ -64,7 +64,7 @@ type Deps struct {
 type Service struct {
 	Requests *hostdeploy.Service
 	hosts    *Hosts
-	stacks   store.StackStore
+	stacks   *store.FSStore
 	dill     *dill.Runner
 	git      *git.Runner
 	repos    *repos.Service

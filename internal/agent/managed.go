@@ -29,7 +29,7 @@ type ManagedService struct {
 // association. For an associated container it returns the owning local stack and
 // service, or a *ManagedRefusal. Any inconsistency fails closed; callers must
 // never fall back to a direct engine mutation.
-func ResolveManagedService(ctx context.Context, ag Agent, st store.StackStore, id string) (*ManagedService, error) {
+func ResolveManagedService(ctx context.Context, ag Agent, st *store.FSStore, id string) (*ManagedService, error) {
 	c, err := ag.Engine().InspectContainer(ctx, id)
 	if err != nil || c == nil || c.ID == "" {
 		return nil, ErrInspectUnavailable

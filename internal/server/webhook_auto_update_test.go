@@ -40,7 +40,7 @@ func TestUpdateRuleRunsOnlyWhatTheCheckFound(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 
-	if err := s.store.(interface{ SetHost(string, string) error }).SetHost("example", "h2"); err != nil {
+	if err := s.store.SetHost("example", "h2"); err != nil {
 		t.Fatal(err)
 	}
 	if got := execute("moved"); got.Status != "rejected" || got.Reason != HostStackAutomationReason || host.applies != 0 {

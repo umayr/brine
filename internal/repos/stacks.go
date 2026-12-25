@@ -138,7 +138,7 @@ func (s *Service) Add(ctx context.Context, id, folder, name, host, by string) (*
 	if err != nil {
 		return nil, errors.New("the stack could not be created; check the name and try again")
 	}
-	if err := store.RecordMaker(s.stacks, name, by); err != nil {
+	if err := s.stacks.RecordMaker(name, by); err != nil {
 		return nil, err
 	}
 	if host != "" {

@@ -2,7 +2,6 @@ package api
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,24 +11,23 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
-type brokenStackStore struct {
-	store.StackStore
-	updateErr error
+// unreadableDemo is a store whose stack "demo" has a file that cannot be read.
+func unreadableDemo(t *testing.T, stack *store.Stack) *store.FSStore {
+	st := testutil.Stacks(t, filepath.Join(t.TempDir(), "private diagnostic"), stack)
+	if stack.Git == nil {
+		testutil.Unreadable(t, st, "demo", "compose.pkl")
+	}
+	return st
 }
-
-func (s brokenStackStore) Get(string) (*store.Stack, error) { return &store.Stack{Name: "demo"}, nil }
-func (s brokenStackStore) ReadPkl(string) (string, error) {
-	return "", errors.New("private diagnostic")
-}
-func (s brokenStackStore) Update(string, string) (*store.Stack, error) { return nil, s.updateErr }
-func (s brokenStackStore) RecordChange(string, string) error           { return nil }
 
 func TestStackReadDistinguishesMissingFromUnavailableMetadata(t *testing.T) {
 	st, err := store.NewFSStore(t.TempDir())
@@ -104,7 +102,7 @@ func TestStackLifecycleRefusalRedactsConfigurationReadFailure(t *testing.T) {
 				return errors.New("synthetic source guard")
 			}
 			r := chi.NewRouter()
-			Mount(r, agent.NewLocalAgent(nil, runner), brokenStackStore{}, nil, nil, httpx.Timeouts{}, time.Second)
+			Mount(r, agent.NewLocalAgent(nil, runner), unreadableDemo(t, &store.Stack{Name: "demo"}), nil, nil, httpx.Timeouts{}, time.Second)
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest(route.method, "/api/stacks/demo"+route.suffix, nil))
 			if w.Code != http.StatusServiceUnavailable || w.Header().Get("Content-Type") != "application/json" || !strings.Contains(w.Body.String(), `"code":"local_deploys_off"`) || strings.Contains(w.Body.String(), "private diagnostic") {
@@ -117,16 +115,20 @@ func TestStackLifecycleRefusalRedactsConfigurationReadFailure(t *testing.T) {
 func TestStackReadAndUpdateErrors(t *testing.T) {
 	for _, tc := range []struct {
 		method, body string
-		err          error
+		stack        store.Stack
 		status       int
 	}{
-		{"GET", "", nil, http.StatusInternalServerError},
-		{"PUT", `{"pkl_content":"x"}`, fmt.Errorf("metadata: %w", os.ErrNotExist), http.StatusNotFound},
-		{"PUT", `{"pkl_content":"x"}`, store.ErrReadOnly, http.StatusForbidden},
-		{"PUT", `{"pkl_content":"x"}`, errors.New("private diagnostic"), http.StatusInternalServerError},
+		{"GET", "", store.Stack{Name: "demo"}, http.StatusInternalServerError},
+		{"PUT", `{"pkl_content":"x"}`, store.Stack{Name: "other"}, http.StatusNotFound},
+		{"PUT", `{"pkl_content":"x"}`, store.Stack{Name: "demo", Git: &store.GitSource{ReadOnly: true}}, http.StatusForbidden},
+		{"PUT", `{"pkl_content":"x"}`, store.Stack{Name: "demo"}, http.StatusInternalServerError},
 	} {
 		r := chi.NewRouter()
-		Mount(r, nil, brokenStackStore{updateErr: tc.err}, nil, nil, httpx.Timeouts{}, time.Second)
+		st := testutil.Stacks(t, "", &tc.stack)
+		if tc.stack.Name == "demo" {
+			st = unreadableDemo(t, &tc.stack)
+		}
+		Mount(r, nil, st, nil, nil, httpx.Timeouts{}, time.Second)
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest(tc.method, "/api/stacks/demo", strings.NewReader(tc.body)))
 		if w.Code != tc.status || strings.Contains(w.Body.String(), "private diagnostic") {

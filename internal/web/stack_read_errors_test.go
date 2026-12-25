@@ -2,44 +2,34 @@ package web
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
-type brokenStackReads struct {
-	store.StackStore
-	fail string
-}
-
-func (s brokenStackReads) Get(string) (*store.Stack, error) {
-	return &store.Stack{Name: "demo", Entrypoint: "compose.pkl"}, nil
-}
-func (s brokenStackReads) Files(string) ([]string, error) {
-	if s.fail == "files" {
-		return nil, errors.New("private diagnostic")
-	}
-	return []string{"compose.pkl"}, nil
-}
-func (s brokenStackReads) ReadFile(_, name string) (string, error) {
-	if s.fail == "read" || (s.fail == "entrypoint" && name == "compose.pkl") {
-		return "", errors.New("private diagnostic")
-	}
-	return "content", nil
-}
-
 func TestStackPagesFailClosedOnReadErrors(t *testing.T) {
-	for _, tc := range []struct{ page, failure, query string }{
-		{"detail", "files", ""}, {"detail", "read", ""},
-		{"editor", "files", ""}, {"editor", "read", ""}, {"editor", "entrypoint", "?file=other.pkl"},
+	for _, tc := range []struct{ page, file, query string }{
+		{"detail", "repo", ""}, {"editor", "compose.pkl", ""}, {"editor", "compose.pkl", "?file=other.pkl"}, {"editor", "other.pkl", "?file=other.pkl"},
 	} {
-		t.Run(tc.page+"/"+tc.failure, func(t *testing.T) {
-			h := &Handler{store: brokenStackReads{fail: tc.failure}}
+		t.Run(tc.page+tc.query+"/"+tc.file, func(t *testing.T) {
+			stack := &store.Stack{Name: "demo"}
+			if tc.file == "repo" {
+				stack.Git = &store.GitSource{}
+			}
+			st := testutil.Stacks(t, filepath.Join(t.TempDir(), "private diagnostic"), stack)
+			if err := st.WriteFile("demo", "other.pkl", "content"); err != nil {
+				t.Fatal(err)
+			}
+			testutil.Unreadable(t, st, "demo", tc.file)
+			h := &Handler{store: st, recipes: testRecipes(t), git: git.New()}
 			r := httptest.NewRequest(http.MethodGet, "/"+tc.query, nil)
 			route := chi.NewRouteContext()
 			route.URLParams.Add("name", "demo")
