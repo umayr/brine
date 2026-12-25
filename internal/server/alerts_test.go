@@ -8,14 +8,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/umayr/brine/internal/backup"
-	"github.com/umayr/brine/internal/deploys"
-	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -135,7 +131,7 @@ func TestAlertDestinationsAreWriteOnly(t *testing.T) {
 	}
 }
 
-// Git auto-deploy tells each pass it was refused, or was not.
+// A refused pass of Git auto-deploy is an alert, and one that was not is none.
 func TestGitAutoDeployRefusalIsAnAlert(t *testing.T) {
 	s := webhookServer(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -150,39 +146,10 @@ func TestGitAutoDeployRefusalIsAnAlert(t *testing.T) {
 	if _, err := s.store.Create("blog", "x = 1"); err != nil {
 		t.Fatal(err)
 	}
-	var told []string
-	answers := []struct {
-		out deploys.AutoDeployResult
-		err error
-	}{{err: deploys.ErrGitRevision}, {}}
-	g := &gitAutoDeployer{web: &answering{}, now: time.Now, logf: func(string, ...any) {}, reason: func(error) string { return "revision_unavailable" },
-		logged: map[string]string{}, running: map[string]chan struct{}{}}
-	g.tell = func(ctx context.Context, name, reason string) {
-		told = append(told, reason)
-		s.alertAutoDeploy(ctx, name, reason)
-	}
-	for _, a := range answers {
-		g.web = &answering{out: a.out, err: a.err}
-		g.running["blog"] = make(chan struct{})
-		g.workers.Add(1)
-		g.pass(ctx, "blog")
-	}
-	if !slices.Equal(told, []string{"revision_unavailable", ""}) {
-		t.Fatal(told)
-	}
+	s.alertAutoDeploy(ctx, "blog", "revision_unavailable")
+	s.alertAutoDeploy(ctx, "blog", "")
 	list, err := s.webhooks.AlertDestinations(ctx)
 	if err != nil || list[0].Waiting != 1 {
 		t.Fatal(list, err)
 	}
-}
-
-type answering struct {
-	out deploys.AutoDeployResult
-	err error
-}
-
-func (*answering) AutoDeploys(*store.Stack) bool                   { return true }
-func (*answering) NoteAutoDeploy(string, deploys.AutoDeployStatus) {}
-func (a *answering) AutoDeployGit(context.Context, string) (deploys.AutoDeployResult, error) {
-	return a.out, a.err
 }

@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -73,7 +75,7 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 	if err := st.SetHost("example", "h1"); err != nil {
 		t.Fatal(err)
 	}
-	s.gitDeployer = newGitAutoDeployer(s.deploys, st)
+	s.gitDeployer = deploys.NewAutoDeployer(s.deploys, nil)
 	tr.Action, tr.StackID = webhooks.ActionGitPush, webhookStackID(stack)
 	if d.Validate(ctx, tr) == nil {
 		t.Fatal("accepted while auto-deploy is off")
@@ -225,10 +227,24 @@ func TestGitPushRefusedAsBusyIsOwed(t *testing.T) {
 	if err := st.SetHost("example", "h1"); err != nil {
 		t.Fatal(err)
 	}
-	s.gitDeployer = newGitAutoDeployer(s.deploys, st)
+	passes := make(chan string, 4)
+	s.gitDeployer = deploys.NewAutoDeployer(s.deploys, func(_ context.Context, name, _ string) { passes <- name })
+	poll := func() bool {
+		s.gitDeployer.Poll(t.Context())
+		select {
+		case <-passes:
+			return true
+		case <-time.After(5 * time.Second):
+			return false
+		}
+	}
 	tr.Action, tr.StackID = webhooks.ActionGitPush, webhookStackID(stack)
-	d.Deferred(context.Background(), tr)
-	if !s.gitDeployer.owed["example"] {
+	if !poll() {
+		t.Fatal("no first pass")
+	}
+	// The next one is due in minutes, but for the push.
+	d.Deferred(t.Context(), tr)
+	if !poll() {
 		t.Fatal("not owed")
 	}
 }

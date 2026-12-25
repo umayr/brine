@@ -65,7 +65,7 @@ type Server struct {
 	// stopping are the workers a stopping Brine waits for after the drain, so
 	// each records how what it started ended.
 	stopping          []stoppingWorker
-	gitDeployer       *gitAutoDeployer
+	gitDeployer       *deploys.AutoDeployer
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	agents            *agents.Server // what agents may do; see propose.go
@@ -243,8 +243,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	defer stopWorkers()
 	// Made before the webhook worker, which runs passes for push triggers.
 	if s.web != nil && s.git != nil {
-		s.gitDeployer = newGitAutoDeployer(s.deploys, s.store)
-		s.gitDeployer.tell = s.alertAutoDeploy
+		s.gitDeployer = deploys.NewAutoDeployer(s.deploys, s.alertAutoDeploy)
 	}
 	// Also before it, as an update rule acts on what the checks found.
 	var checker *updates.Checker
@@ -314,14 +313,14 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	if deployer := s.gitDeployer; deployer != nil {
 		autoDeployed := make(chan struct{})
 		s.stopping = append(s.stopping, stoppingWorker{"Git auto-deploy", autoDeployed})
-		go func() { defer close(autoDeployed); deployer.run(workerCtx) }()
+		go func() { defer close(autoDeployed); deployer.Run(workerCtx) }()
 		defer func() { stopWorkers(); <-autoDeployed }()
 	}
 	// Connected repositories are fetched on their intervals.
 	if s.repos != nil {
 		moved := func(string) {}
 		if s.gitDeployer != nil {
-			moved = s.gitDeployer.owe
+			moved = s.gitDeployer.Owe
 		}
 		s.web.SetRepositoryMoved(moved)
 		synced := make(chan struct{})

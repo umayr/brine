@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -80,7 +79,7 @@ func repository(address string) string {
 // Deferred owes the stack a pass for a push that was not queued.
 func (d *webhookDispatcher) Deferred(ctx context.Context, t webhooks.Trigger) {
 	if st, err := d.pushStack(ctx, t); err == nil && d.s.gitDeployer != nil {
-		d.s.gitDeployer.owe(st.Name)
+		d.s.gitDeployer.Owe(st.Name)
 	}
 }
 
@@ -96,7 +95,7 @@ func (d *webhookDispatcher) executePush(ctx context.Context, t webhooks.Trigger,
 		result.Reason = "git_pull_failed"
 		return result
 	}
-	out, err := d.s.gitDeployer.runNow(ctx, st.Name)
+	out, err := d.s.gitDeployer.Now(ctx, st.Name)
 	if sent, ok := sentResult(st.Name, out.Deploy); ok {
 		return sent
 	}
@@ -117,46 +116,15 @@ func (d *webhookDispatcher) executePush(ctx context.Context, t webhooks.Trigger,
 			result.Status = "unknown"
 		}
 	case err != nil:
-		result.Reason = d.s.gitDeployer.reason(err)
+		result.Reason = d.s.deploys.Reason(err)
 	case out.AlreadySent:
 		result.Reason = "commit_already_sent"
 		// An earlier request with no final answer stays unknown here too.
-		if s := recordStatus(out.Sent); s.State == "unknown" {
+		if !out.Sent.Final() {
 			result.Status, result.Outcome, result.Reason = "unknown", "unknown", "execution_unconfirmed"
 		}
 	default:
 		result.Status, result.Outcome, result.Reason = "completed", "success", "nothing_to_deploy"
 	}
 	return result
-}
-
-// runNow is a pass outside the schedule. It waits for one already running for
-// the stack, whose pull may be older than what was pushed.
-func (g *gitAutoDeployer) runNow(ctx context.Context, name string) (deploys.AutoDeployResult, error) {
-	for {
-		g.mu.Lock()
-		if g.stopped {
-			g.mu.Unlock()
-			return deploys.AutoDeployResult{}, deploys.ErrGitBusy
-		}
-		busy := g.running[name]
-		if busy == nil {
-			g.running[name] = make(chan struct{})
-			g.workers.Add(1)
-			delete(g.owed, name)
-			g.mu.Unlock()
-			out, err := g.pass(ctx, name)
-			if g.foundBusy(out, err) {
-				g.owe(name)
-			}
-			return out, err
-		}
-		g.mu.Unlock()
-		select {
-		case <-busy:
-		case <-ctx.Done():
-			g.owe(name)
-			return deploys.AutoDeployResult{}, deploys.ErrGitBusy
-		}
-	}
 }

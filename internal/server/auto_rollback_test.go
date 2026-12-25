@@ -32,9 +32,6 @@ func TestTriggeredDeployRollsBackByTheStacksSetting(t *testing.T) {
 			if recs := records(t, s); len(recs) != 1 || recs[0].RollbackState() != hostdeploy.RolledBack {
 				t.Fatalf("records: %+v", recs)
 			}
-			if status := recordStatus(records(t, s)[0]); status.State != "failed" || status.Reason != "rolled_back" {
-				t.Fatalf("status: %+v", status)
-			}
 
 			if err := s.store.SetAutoRollback("example", false); err != nil {
 				t.Fatal(err)

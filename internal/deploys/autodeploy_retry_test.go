@@ -1,4 +1,4 @@
-package web
+package deploys
 
 import (
 	"context"
@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
@@ -18,16 +17,16 @@ func TestGitAutoDeploySendsADeclinedCommitAgain(t *testing.T) {
 		"engine": {Reason: "engine_unavailable"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r, _ := newLocalDeployRig(t)
-			gitAutoDeployStack(t, r)
+			r := newRig(t)
+			r.gitRepo(t)
 			r.host.ApplyRefusal = refusal
 			for try := 1; try <= 3; try++ {
-				out, err := r.handler.deploys.AutoDeployGit(context.Background(), "g")
+				out, err := r.AutoDeployGit(t.Context(), "g")
 				if err != nil || !out.Deploy.Sent || r.host.Applies != try || out.Deploy.Record.Outcome != hostdeploy.OutcomeDeclined {
 					t.Fatalf("try %d: %+v %v (applies %d)", try, out, err, r.host.Applies)
 				}
 			}
-			out, err := r.handler.deploys.AutoDeployGit(context.Background(), "g")
+			out, err := r.AutoDeployGit(t.Context(), "g")
 			if err != nil || !out.AlreadySent || string(out.Sent.Reason) != refusal.Reason || r.host.Applies != 3 {
 				t.Fatalf("after the limit: %+v %v (applies %d)", out, err, r.host.Applies)
 			}
@@ -39,13 +38,13 @@ func TestGitAutoDeploySendsADeclinedCommitAgain(t *testing.T) {
 func TestGitAutoDeployDoesNotSendTheRestAgain(t *testing.T) {
 	for _, reason := range []string{"data_unknown", "check_failed", "snapshot_failed", "image_unavailable", "ownership_conflict"} {
 		t.Run(reason, func(t *testing.T) {
-			r, _ := newLocalDeployRig(t)
-			gitAutoDeployStack(t, r)
+			r := newRig(t)
+			r.gitRepo(t)
 			r.host.ApplyRefusal = &agentapi.Refusal{Reason: reason}
-			if out, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); err != nil || !out.Deploy.Sent {
+			if out, err := r.AutoDeployGit(t.Context(), "g"); err != nil || !out.Deploy.Sent {
 				t.Fatalf("%+v %v", out, err)
 			}
-			if out, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); err != nil || !out.AlreadySent || r.host.Applies != 1 {
+			if out, err := r.AutoDeployGit(t.Context(), "g"); err != nil || !out.AlreadySent || r.host.Applies != 1 {
 				t.Fatalf("again: %+v %v (applies %d)", out, err, r.host.Applies)
 			}
 		})
@@ -54,12 +53,12 @@ func TestGitAutoDeployDoesNotSendTheRestAgain(t *testing.T) {
 
 // Waiting for the stack's lock in vain is not a failed pull.
 func TestGitAutoDeploySaysTheStackIsBusy(t *testing.T) {
-	r, _ := newLocalDeployRig(t)
-	gitAutoDeployStack(t, r)
-	ctx, cancel := context.WithCancel(context.Background())
+	r := newRig(t)
+	r.gitRepo(t)
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err := r.handler.deploys.AutoDeployGit(ctx, "g")
-	if !errors.Is(err, deploys.ErrGitBusy) || errors.Is(err, deploys.ErrGitPull) || r.host.Applies != 0 {
+	_, err := r.AutoDeployGit(ctx, "g")
+	if !errors.Is(err, ErrGitBusy) || errors.Is(err, ErrGitPull) || r.host.Applies != 0 {
 		t.Fatalf("%v (applies %d)", err, r.host.Applies)
 	}
 }

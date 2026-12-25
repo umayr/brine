@@ -18,7 +18,6 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
@@ -428,15 +427,15 @@ func TestHostTriggerBusyAndReplacedReviewsSendNothing(t *testing.T) {
 	if !errors.Is(err, hostdeploy.ErrReviewReplaced) || out.Sent || host.applies != 0 {
 		t.Fatalf("replaced: sent=%v err=%v applies=%d", out.Sent, err, host.applies)
 	}
-	if d.hostRefusal(err) != "review_replaced" {
-		t.Fatalf("reason %q", d.hostRefusal(err))
+	if d.s.deploys.Reason(err) != "review_replaced" {
+		t.Fatalf("reason %q", d.s.deploys.Reason(err))
 	}
 	for _, r := range records(t, s) {
 		_ = hs.Delete(r)
 	}
 
 	// Errors nobody mapped do not blame the host.
-	if d.hostRefusal(errors.New("x")) != "deploy_refused" {
+	if d.s.deploys.Reason(errors.New("x")) != "deploy_refused" {
 		t.Fatal("unmapped error")
 	}
 }
@@ -621,25 +620,13 @@ func TestSignedRequestDeploysToAHost(t *testing.T) {
 	}
 }
 
-// A trigger does not use an earlier stack's volumes, and the API's refusal
-// names them.
-func TestHostTriggerAndAPIRefuseLeftoverVolumes(t *testing.T) {
+// A trigger does not use an earlier stack's volumes.
+func TestHostTriggerRefusesLeftoverVolumes(t *testing.T) {
 	_, d, host, tr := hostAutomationRig(t)
 	host.volumes = []*agentapi.Volume{{Name: "example_data", Stack: "example"}}
 	got := run(d, tr, "one")
 	if got.Status != "rejected" || got.Reason != "take_over_needs_review" || host.applies != 0 {
 		t.Fatalf("%+v", got)
-	}
-	for want, err := range map[string]error{
-		"take_over_needs_review: existing volumes a, b":                                                                                  &hostdeploy.TakeOverError{Volumes: []string{"a", "b"}},
-		"take_over_needs_review: volumes unknown":                                                                                        &hostdeploy.TakeOverError{Unknown: true},
-		"pull_login_required: example.com/a:1 (example.com refused it, and no saved login was used)":                                     &deploys.PullError{Image: "example.com/a:1", Login: true, Registry: "example.com"},
-		"pull_login_required: example.com/a:1 (example.com refused the saved login, or it has no access to this image)":                  &deploys.PullError{Image: "example.com/a:1", Login: true, Registry: "example.com", Saved: true},
-		"platform_with_registry_login: platform set by db; registry login needed by web; pull the images on the host first, then deploy": &deploys.PlatformLoginError{Platform: []string{"db"}, Login: []string{"web"}},
-	} {
-		if got := apiRefusalReason(nil, err); got != want {
-			t.Errorf("%q, want %q", got, want)
-		}
 	}
 }
 

@@ -18,7 +18,6 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/web"
 )
@@ -41,103 +40,6 @@ func apiRefusalWords(w *web.Handler, stack string, err error) string {
 		return ""
 	}
 	return w.RefusalWords(stack, err)
-}
-
-// apiRefusalReason is hostRefusalReason for the API. A refusal over secret
-// files names the secret and the fixed reason after the word, never a value.
-func apiRefusalReason(s *deploys.Service, err error) string {
-	if errors.Is(err, hostdeploy.ErrNotReady) || errors.Is(err, hosts.ErrChecking) {
-		return "host_not_ready: try again"
-	}
-	if errors.Is(err, hostdeploy.ErrNeedsApproval) {
-		return "waiting_for_approval"
-	}
-	if errors.Is(err, hostdeploy.ErrOwnerOnly) {
-		return "owner_only"
-	}
-	var pull *deploys.PullError
-	var mixed *deploys.PlatformNeverError
-	var login *deploys.PlatformLoginError
-	var takeOver *hostdeploy.TakeOverError
-	var missing *hostdeploy.GoBackError
-	switch {
-	case errors.Is(err, hostdeploy.ErrHostBusy):
-		return "host_busy: " + hostdeploy.ErrHostBusy.Error()
-	case errors.Is(err, hostdeploy.ErrNoTakeOver):
-		return "take_over_not_needed"
-	case errors.As(err, &takeOver) && len(takeOver.Volumes) > 0:
-		reason := "take_over_needs_review: existing volumes " + strings.Join(takeOver.Volumes, ", ")
-		if takeOver.Containers {
-			reason += "; the host also has containers of this stack, which confirming takes over"
-		}
-		return reason
-	case errors.As(err, &takeOver) && takeOver.Unknown:
-		return "take_over_needs_review: volumes unknown"
-	case errors.As(err, &login):
-		return "platform_with_registry_login: " + login.Error()
-	case errors.As(err, &pull) && pull.Login:
-		return "pull_login_required: " + pull.Image + " (" + pull.Refusal() + ")"
-	case errors.As(err, &mixed):
-		return "platform_with_pull_never: " + mixed.Error()
-	case errors.As(err, &pull) && pull.Unknown:
-		return "pull_unknown: " + pull.Image
-	case errors.As(err, &pull):
-		return "pull_failed: " + pull.Image
-	case errors.Is(err, deploys.ErrRegistryLogin):
-		return "registry_credentials_unused"
-	case errors.Is(err, hostdeploy.ErrSnapshotGone):
-		return "no_such_snapshot"
-	case errors.Is(err, hostdeploy.ErrUnrecordedSnapshot):
-		return "unrecorded_snapshot_not_confirmed"
-	case errors.Is(err, hostdeploy.ErrRestoreUnsupported), errors.Is(err, hostdeploy.ErrSnapshotsUnsupported):
-		return "restore_unsupported"
-	case errors.Is(err, hostdeploy.ErrRemovalUnsupported):
-		return "snapshot_removal_unsupported"
-	case errors.Is(err, hostdeploy.ErrNoImages), errors.Is(err, hostdeploy.ErrImageName):
-		return "project_images_unavailable"
-	case errors.Is(err, hostdeploy.ErrImageMissing):
-		return "image_unavailable: " + err.Error()
-	case errors.As(err, &missing):
-		return "cannot_go_back: " + missing.Missing
-	case errors.Is(err, deploys.ErrPauseAutoDeploy):
-		return "auto_deploy_not_paused"
-	case errors.Is(err, hostdeploy.ErrFilesChanged):
-		return "files_changed"
-	case errors.Is(err, hostdeploy.ErrBindingsChanged):
-		return "bindings_changed"
-	case errors.Is(err, hostdeploy.ErrNotFound), errors.Is(err, hostdeploy.ErrNotReviewed):
-		return "review_replaced"
-	}
-	var secret *secretfiles.Error
-	if errors.As(err, &secret) {
-		if secret.Name == "" {
-			return "secrets_unavailable: " + secret.Reason
-		}
-		return "secrets_unavailable: " + secret.Name + " (" + secret.Reason + ")"
-	}
-	var refusedHost *hosts.RefusedError
-	if errors.As(err, &refusedHost) {
-		return "host_refused: " + refusedHost.Reason
-	}
-	if errors.Is(err, deploys.ErrMayBeWriting) {
-		return "restore_may_still_be_writing"
-	}
-	// The two of Dill's refusals that say what to ask for next.
-	var refused *hostdeploy.Refused
-	if errors.As(err, &refused) {
-		switch refused.Reason() {
-		case hostdeploy.ReasonDataUnknown:
-			return refused.Refusal.GetReason() + dataUnknownWords(refused.Refusal.GetDataUnknown())
-		case hostdeploy.ReasonUpdateInterrupted, hostdeploy.ReasonUnsupported:
-			return refused.Refusal.GetReason()
-		case "image_unavailable": // which of a go back's images are gone
-			return refused.Refusal.GetReason() + ": " + refused.Refusal.GetDetail()
-		}
-		if refused.Upgrade != "" {
-			return "plan_refused: " + refused.Upgrade
-		}
-	}
-	return hostRefusalReason(s, err)
 }
 
 func (h hostStacks) Run(r *http.Request, stack, actor, action, confirm string) api.HostRun {
@@ -219,7 +121,7 @@ func (h hostStacks) run(r *http.Request, stack, actor string, automate func(ctx 
 	}
 	out, err := automate(r.Context(), apiActor(actor))
 	if err != nil && !out.Sent {
-		run.Refused, run.Words = apiRefusalReason(h.s.deploys, err), apiRefusalWords(h.s.web, stack, err)
+		run.Refused, run.Words = h.s.deploys.ReasonInFull(err), apiRefusalWords(h.s.web, stack, err)
 		return run
 	}
 	return h.told(r.Context(), out)
@@ -329,7 +231,7 @@ func (h hostStacks) Snapshots(r *http.Request, stack string) ([]api.HostSnapshot
 	}
 	items, images, err := h.s.deploys.SavedData(r.Context(), stack)
 	if err != nil {
-		return nil, apiRefusalReason(h.s.deploys, err)
+		return nil, h.s.deploys.ReasonInFull(err)
 	}
 	out := []api.HostSnapshot{}
 	for _, x := range items {
@@ -361,7 +263,7 @@ func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []en
 	}
 	review, err := h.s.deploys.UpdatePull(r.Context(), stack, apiActor(actor), logins, rollback, removeSnapshots)
 	if err != nil {
-		return none, apiRefusalReason(h.s.deploys, err), apiRefusalWords(h.s.web, stack, err)
+		return none, h.s.deploys.ReasonInFull(err), apiRefusalWords(h.s.web, stack, err)
 	}
 	rec := review.Record
 	plan, err := hostdeploy.PlanOf(rec)
@@ -404,7 +306,7 @@ func (h hostStacks) Remove(r *http.Request, stack, actor, confirm string) api.Ho
 	}
 	out, err := h.s.deploys.TakeDown(r.Context(), stack, apiActor(actor), confirm)
 	if err != nil && !out.Sent {
-		run.Refused, run.Words = apiRefusalReason(h.s.deploys, err), apiRefusalWords(h.s.web, stack, err)
+		run.Refused, run.Words = h.s.deploys.ReasonInFull(err), apiRefusalWords(h.s.web, stack, err)
 		return run
 	}
 	if out.Record != nil {
@@ -436,7 +338,7 @@ func (h hostStacks) Plan(r *http.Request, stack, actor string) (json.RawMessage,
 	}
 	out, err := h.s.deploys.Plan(r.Context(), stack, apiActor(actor), hostdeploy.ActionUp)
 	if err != nil {
-		return nil, apiRefusalReason(h.s.deploys, err), apiRefusalWords(h.s.web, stack, err)
+		return nil, h.s.deploys.ReasonInFull(err), apiRefusalWords(h.s.web, stack, err)
 	}
 	if out.Record == nil || len(out.Record.Plan) == 0 {
 		return nil, "plan_refused", ""
@@ -476,23 +378,4 @@ func (h hostStacks) RunAcceptData(r *http.Request, stack, actor string, services
 	return h.run(r, stack, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		return h.s.deploys.Accept(ctx, stack, name, services, confirm, mayBeWriting, fresh)
 	})
-}
-
-// dataUnknownWords names what a data_unknown refusal is over.
-func dataUnknownWords(items []*agentapi.UnknownData) string {
-	var out []string
-	for _, u := range items {
-		words := u.GetService()
-		if u.GetRequestId() != "" {
-			words += " restore request " + u.GetRequestId()
-		}
-		if u.GetSnapshotId() != "" {
-			words += " snapshot " + u.GetSnapshotId()
-		}
-		out = append(out, words)
-	}
-	if len(out) == 0 {
-		return ""
-	}
-	return ": " + strings.Join(out, "; ")
 }

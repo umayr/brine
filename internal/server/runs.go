@@ -82,7 +82,7 @@ func (r runSteps) refusedBy(step runs.Step, err error) runs.Step {
 	case errors.Is(err, hostdeploy.ErrNotFound):
 		return refusedStep(step, "review_replaced", "")
 	}
-	reason := apiRefusalReason(r.s.deploys, err)
+	reason := r.s.deploys.ReasonInFull(err)
 	return refusedStep(step, reason, apiRefusalWords(r.s.web, step.Stack, err))
 }
 

@@ -18,7 +18,7 @@ func (h hostStacks) PlanUp(r *http.Request, stack, actor string) (api.HostPlan, 
 	}
 	review, err := h.s.deploys.PlanStep(r.Context(), stack, apiActor(actor), hostdeploy.ActionUp)
 	if err != nil {
-		return none, apiRefusalReason(h.s.deploys, err), apiRefusalWords(h.s.web, stack, err)
+		return none, h.s.deploys.ReasonInFull(err), apiRefusalWords(h.s.web, stack, err)
 	}
 	rec := review.Record
 	plan, err := hostdeploy.PlanOf(rec)
@@ -39,7 +39,7 @@ func (h hostStacks) SendPlan(r *http.Request, stack, actor, request string) (*ap
 	}
 	out, err := h.s.deploys.SendPlanned(r.Context(), stack, apiActor(actor), request)
 	if err != nil && !out.Sent {
-		return nil, apiRefusalReason(h.s.deploys, err), apiRefusalWords(h.s.web, stack, err)
+		return nil, h.s.deploys.ReasonInFull(err), apiRefusalWords(h.s.web, stack, err)
 	}
 	sent := h.requestShown(out.Record)
 	return &sent, "", ""

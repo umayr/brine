@@ -20,6 +20,9 @@ type rig struct {
 	stacks *store.FSStore
 	host   *hosttest.DeployHost
 	checks string
+	// deps is what the Service was made of, and records its records' folder.
+	deps    Deps
+	records string
 }
 
 func newRig(t *testing.T, with ...func(*Deps)) *rig {
@@ -31,12 +34,13 @@ func newRig(t *testing.T, with ...func(*Deps)) *rig {
 	if _, err := stacks.Create("web", "amends \"x\"\n"); err != nil {
 		t.Fatal(err)
 	}
-	r := &rig{stacks: stacks, host: &hosttest.DeployHost{}, checks: filepath.Join(t.TempDir(), "checks.json")}
+	r := &rig{stacks: stacks, host: &hosttest.DeployHost{}, checks: filepath.Join(t.TempDir(), "checks.json"), records: t.TempDir()}
 	where := &Hosts{Local: r.host, Paired: &hosttest.DeployDir{Host: r.host, Listed: []hosts.Host{{ID: "h1", Name: "edge", Connected: true}}}}
-	d := Deps{Stacks: stacks, Requests: hostdeploy.New(where, hostdeploy.NewStore(t.TempDir()), nil), Hosts: where, Git: git.New(), Checks: r.checks}
+	d := Deps{Stacks: stacks, Requests: hostdeploy.New(where, hostdeploy.NewStore(r.records), nil), Hosts: where, Git: git.New(), Checks: r.checks}
 	for _, set := range with {
 		set(&d)
 	}
+	r.deps = d
 	if r.Service, err = New(d); err != nil {
 		t.Fatal(err)
 	}
@@ -95,4 +99,14 @@ func (r *rig) pair(t *testing.T) {
 	if err := errors.Join(r.stacks.SetHost("web", "h1"), r.Requests.Store.Save(ran)); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// gitRepo gives the rig the Git stack "g" of hosttest.GitStack.
+func (r *rig) gitRepo(t *testing.T) (push func(body string)) {
+	t.Helper()
+	// A new stack rolls back, so the agent must be able to.
+	if r.host.Actions == nil {
+		r.host.Actions = []string{"up", "recover"}
+	}
+	return hosttest.GitStack(t, r.stacks)
 }
