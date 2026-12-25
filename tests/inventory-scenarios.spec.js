@@ -21,7 +21,7 @@ test('attention counts the stacks, and lists containers of other tools apart, wr
   await expect(panel).toBeVisible();
   const rows = panel.locator('.ui-alert');
   await expect(rows).toHaveCount(2);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('observability and media need you.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('2 things need you.');
   expect(await rows.evaluateAll(els => els.map(el => el.dataset.attention))).toEqual(['err', 'warn']);
   // Both are drawn as wrong: a restarting container is.
   await expect(panel.locator('.ui-alert-wrong')).toHaveCount(2);

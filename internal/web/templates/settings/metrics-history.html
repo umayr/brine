@@ -26,11 +26,11 @@
     <h3 id="metrics-history-keep-heading" class="set-subhead">How long it is kept</h3>
     {{if .Done}}{{template "ui/okline" .Done}}{{end}}
     {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
+    <p class="set-lead" id="keep-days-hint">Older samples are deleted every hour. Empty keeps everything while there is room; then the oldest samples make room for new ones.</p>
     <form class="ui-form" method="post" action="/settings/metrics-history/keep">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       <label for="keep-days">Keep history for</label>
       <span class="token-days"><input class="ui-input set-days" id="keep-days" name="days" type="number" min="1" max="{{.MaxDays}}" value="{{with .KeepDays}}{{.}}{{end}}" aria-describedby="keep-days-unit keep-days-hint"> <span id="keep-days-unit">days</span></span>
-      <p class="ui-note" id="keep-days-hint">Empty keeps everything while there is room; then the oldest samples make room for new ones.</p>
       <div class="ui-form-actions"><button class="ui-button ui-button-outline" type="submit" data-confirm-title="Save how long history is kept" data-confirm="Samples older than the days you set are deleted now, and every hour from then on. This cannot be undone.">Save</button></div>
     </form>
   </section>

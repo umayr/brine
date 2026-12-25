@@ -73,7 +73,7 @@ test('the owner sets how many days are kept, by keyboard', async ({ browser }) =
   const save = async value => {
     await days.fill(value);
     await days.press('Enter');
-    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).press('Enter');
+    await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).press('Enter');
     await expect(section).toContainText('Saved.');
   };
   await expect(days).toHaveValue('');

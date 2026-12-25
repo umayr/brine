@@ -63,6 +63,5 @@ test('after an action by keyboard the focus is on the row that was drawn again',
   await expect(row.getByRole('button', { name: 'Start' })).toBeFocused();
   // By mouse the row does not take the focus, which would hold back the next reads.
   await page.locator('#stack-containers [data-ct-row]').nth(1).getByRole('button', { name: 'Restart' }).click();
-  await expect(page.locator('#stack-containers')).toBeVisible();
-  expect(await page.evaluate(() => document.getElementById('stack-containers').contains(document.activeElement))).toBe(false);
+  await expect.poll(() => page.evaluate(() => document.getElementById('stack-containers').contains(document.activeElement))).toBe(false);
 });
