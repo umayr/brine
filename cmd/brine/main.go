@@ -260,6 +260,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("init store: %w", err)
 	}
+	st.RemoveAbandoned()
 
 	// Initialise recipe store.
 	rs, err := store.NewFSRecipeStore(cfg.DataDir)
