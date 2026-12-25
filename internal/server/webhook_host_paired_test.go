@@ -3,8 +3,6 @@ package server
 import (
 	"context"
 	"fmt"
-	"io"
-	"net"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -17,7 +15,6 @@ import (
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
 
 	"github.com/umayr/brine/dill/host"
@@ -56,7 +53,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(short) })
-	socket := pairedProxy(t, filepath.Join(short, "e.sock"), strings.TrimPrefix(address, "tcp://"))
+	socket := hosttest.UnixProxy(t, filepath.Join(short, "e.sock"), strings.TrimPrefix(address, "tcp://"))
 	folders := map[string]string{}
 	for _, name := range []string{"state", "secrets", "pkl", "snapshots"} {
 		folders[name] = filepath.Join(short, name)
@@ -118,7 +115,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000)
 	plain, gitName := "b4d-plain-"+suffix, "b4d-git-"+suffix
-	t.Cleanup(func() { removeStackResources(t, address, plain, gitName) })
+	t.Cleanup(func() { hosttest.RemoveStacks(t, address, plain, gitName) })
 	project := func(secs string) string {
 		return fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = \"docker\"\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", %q)\n    }\n  }\n}\n", secs)
 	}
@@ -329,50 +326,6 @@ func TestPairedWebhookDeploys(t *testing.T) {
 		got := states()
 		if (want == "" && len(got) != 0) || (want != "" && (len(got) != 1 || got[0] != want)) {
 			t.Fatalf("after API %s: %v", action, got)
-		}
-	}
-}
-
-func pairedProxy(t *testing.T, socket, to string) string {
-	t.Helper()
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { listener.Close() })
-	go func() {
-		for {
-			in, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			out, err := net.Dial("tcp", to)
-			if err != nil {
-				in.Close()
-				continue
-			}
-			go func() { _, _ = io.Copy(out, in); out.Close() }()
-			go func() { _, _ = io.Copy(in, out); in.Close() }()
-		}
-	}()
-	return socket
-}
-
-func removeStackResources(t *testing.T, address string, stacks ...string) {
-	docker, err := client.NewClientWithOpts(client.WithHost(address), client.WithAPIVersionNegotiation())
-	if err != nil {
-		return
-	}
-	defer docker.Close()
-	for _, stack := range stacks {
-		match := filters.NewArgs(filters.Arg("label", "dill.stack="+stack))
-		list, _ := docker.ContainerList(context.Background(), container.ListOptions{All: true, Filters: match})
-		for _, c := range list {
-			_ = docker.ContainerRemove(context.Background(), c.ID, container.RemoveOptions{Force: true, RemoveVolumes: true})
-		}
-		nets, _ := docker.NetworkList(context.Background(), network.ListOptions{Filters: match})
-		for _, n := range nets {
-			_ = docker.NetworkRemove(context.Background(), n.ID)
 		}
 	}
 }

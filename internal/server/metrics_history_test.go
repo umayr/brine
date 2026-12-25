@@ -38,7 +38,7 @@ func TestHistoryRecordsLocalAndConnectedHostsWithMetrics(t *testing.T) {
 	if got := (historyDirectory{d}).Hosts(); !slices.Equal(got, []string{"00000000000000a1"}) {
 		t.Fatalf("without Brine's own agent: %v", got)
 	}
-	d.Local = namedClient{name: "own"}
+	d.Local = struct{ agentapi.HostServiceClient }{}
 	if got := (historyDirectory{d}).Hosts(); !slices.Equal(got, []string{hostdeploy.LocalHost, "00000000000000a1"}) {
 		t.Fatalf("with it: %v", got)
 	}

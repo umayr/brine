@@ -14,6 +14,7 @@ import (
 	"github.com/docker/docker/client"
 
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 )
 
 // TestPairedStopAndDown drives stop and down through a real agent and Dill's
@@ -26,7 +27,9 @@ func TestPairedStopAndDown(t *testing.T) {
 	rig := startPaired(t)
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000)
 	names := map[string]string{"a": "b4c-a-" + suffix, "b": "b4c-b-" + suffix, "c": "b4c-c-" + suffix, "d": "b4c-d-" + suffix, "e": "b4c-e-" + suffix}
-	t.Cleanup(func() { removeStacks(t, rig.address, names["a"], names["b"], names["c"], names["d"], names["e"]) })
+	t.Cleanup(func() {
+		hosttest.RemoveStacks(t, rig.address, names["a"], names["b"], names["c"], names["d"], names["e"])
+	})
 	schema, err := os.ReadFile(filepath.Join(dillDir(t), "dill.pkl"))
 	if err != nil {
 		t.Fatal(err)

@@ -20,6 +20,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
@@ -96,7 +97,7 @@ func TestPairedSecretFiles(t *testing.T) {
 	rig := startPaired(t)
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000)
 	stack, busy := "b4b-sec-"+suffix, "b4b-busy-"+suffix
-	t.Cleanup(func() { removeStacks(t, rig.address, stack, busy) })
+	t.Cleanup(func() { hosttest.RemoveStacks(t, rig.address, stack, busy) })
 	schema, err := os.ReadFile(filepath.Join(dillDir(t), "dill.pkl"))
 	if err != nil {
 		t.Fatal(err)
