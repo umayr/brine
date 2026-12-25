@@ -229,8 +229,8 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 		}
 		stack.Host = paired
 	}
-	if err := h.store.RecordChange(name, auth.By(r.Context())); err != nil {
-		writeError(w, http.StatusInternalServerError, "The stack was created, but who made it could not be saved")
+	if err := store.RecordMaker(h.store, name, auth.By(r.Context())); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))

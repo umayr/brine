@@ -55,7 +55,7 @@ func newPlaceRig(t *testing.T) *placeRig {
 	})
 	id := r.connect().ID
 	for _, name := range []string{"web", "db", "old"} {
-		if _, err := r.s.Add(context.Background(), id, "apps/"+name, name, "host-1"); err != nil {
+		if _, err := r.s.Add(context.Background(), id, "apps/"+name, name, "host-1", ""); err != nil {
 			t.Fatal(err)
 		}
 	}

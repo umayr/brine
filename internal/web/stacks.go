@@ -532,7 +532,8 @@ func (h *Handler) stackCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.recordMaker(w, r, name) {
+	if err := store.RecordMaker(h.store, name, auth.By(r.Context())); err != nil {
+		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}
 
@@ -955,7 +956,8 @@ func (h *Handler) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", gitpkg.CreateFailure(err))
 		return
 	}
-	if !h.recordMaker(w, r, name) {
+	if err := store.RecordMaker(h.store, name, auth.By(r.Context())); err != nil {
+		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}
 	location := "/stacks/" + name
@@ -1281,20 +1283,6 @@ func (h *Handler) stackFileDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.ServeAttachment(w, path.Base(filename), data)
-}
-
-// recordMaker records who made the stack that was made just now, under its lock.
-// When that fails it takes the stack back and says whether it is gone.
-func (h *Handler) recordMaker(w http.ResponseWriter, r *http.Request, name string) bool {
-	if h.store.RecordChange(name, auth.By(r.Context())) == nil {
-		return true
-	}
-	state := "Stack not created"
-	if h.store.Delete(name) != nil {
-		state = "Stack created"
-	}
-	h.renderAlert(w, "error", state+": who made it could not be saved")
-	return false
 }
 
 // changing records the person as one who changed what a plan of the stack reads,

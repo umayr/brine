@@ -67,12 +67,8 @@ func (h *Handler) recipeStackCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
-	if err := h.store.RecordChange(name, auth.By(r.Context())); err != nil {
-		state := "No stack was created"
-		if h.store.Delete(name) != nil {
-			state = "The stack was created"
-		}
-		h.renderAlert(w, "error", state+": who made it could not be saved")
+	if err := store.RecordMaker(h.store, name, auth.By(r.Context())); err != nil {
+		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}
 	location := "/stacks/" + url.PathEscape(name)

@@ -187,8 +187,8 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, err.Error())
 		return
 	}
-	if err := h.store.RecordChange(stack.Name, auth.By(r.Context())); err != nil {
-		writeError(w, http.StatusInternalServerError, "The stack was created, but who made it could not be saved")
+	if err := store.RecordMaker(h.store, stack.Name, auth.By(r.Context())); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))
@@ -1138,8 +1138,8 @@ func (h *stackHandler) createFromGit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, gitpkg.CreateFailure(err))
 		return
 	}
-	if err := h.store.RecordChange(stack.Name, auth.By(r.Context())); err != nil {
-		writeError(w, http.StatusInternalServerError, "The stack was created, but who made it could not be saved")
+	if err := store.RecordMaker(h.store, stack.Name, auth.By(r.Context())); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))

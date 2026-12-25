@@ -51,7 +51,7 @@ func newRepoDeployRig(t *testing.T) *repoDeployRig {
 		t.Fatal(err)
 	}
 	r.repo = repo.ID
-	st, err := r.service.Add(ctx, repo.ID, "g", "g", "")
+	st, err := r.service.Add(ctx, repo.ID, "g", "g", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

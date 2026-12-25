@@ -19,7 +19,7 @@ func TestSubmoduleThatFailsHoldsBackItsStack(t *testing.T) {
 	ctx := context.Background()
 	id := r.connect().ID
 	for _, name := range []string{"web", "db"} {
-		if _, err := r.s.Add(ctx, id, name, name, ""); err != nil {
+		if _, err := r.s.Add(ctx, id, name, name, "", ""); err != nil {
 			t.Fatal(err)
 		}
 	}

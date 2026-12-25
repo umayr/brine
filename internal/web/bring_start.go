@@ -138,19 +138,19 @@ func (h *Handler) makeBrought(r *http.Request, on, name, recipe string, running 
 	if err != nil {
 		return false, err.Error()
 	}
+	if err := store.RecordMaker(h.store, name, auth.By(r.Context())); err != nil {
+		return false, sentence(err.Error()) + "."
+	}
 	return true, h.startBrought(r, on, stack, start)
 }
 
-// startBrought gives a stack just made its target, its maker and its settings,
+// startBrought gives a stack just made its target and its settings,
 // and returns what it could not.
 func (h *Handler) startBrought(r *http.Request, on string, stack *store.Stack, start *bringStart) string {
 	if on != "" {
 		if err := h.store.SetHost(stack.Name, on); err != nil {
 			return "Its target could not be set. Set it under Details before you plan."
 		}
-	}
-	if err := h.store.RecordChange(stack.Name, auth.By(r.Context())); err != nil {
-		return "Who made it could not be saved."
 	}
 	if start == nil {
 		return ""
