@@ -174,7 +174,8 @@ remove one.
   **failed, partly done** that some of it was. Every page says it the same way
   and why, as the host put it; the reason code is in the stack's History.
 - A lost page connection does not stop a request. The page reads Dill's record.
-- **Cancel** asks Dill to stop; the request may keep running.
+- **Cancel** asks Dill to stop. A service it has stopped is still replaced or
+  started again; no other is touched. The request may keep running.
 - **Unknown** means Dill cannot tell what happened. The stack is blocked until
   you check the host and choose **I inspected the host** (or, after a snapshot
   command, **The command is no longer running**). The outcome stays unknown, and

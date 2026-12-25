@@ -33,6 +33,10 @@ const (
 // Pass nil to suppress progress output (e.g. during failure cleanup).
 type Progress func(service, status string)
 
+// Unchecked is the status of a service that was started, and not waited for
+// because the run was over.
+const Unchecked = "started, health not checked"
+
 // PullSink receives streaming download progress for a single image pull.
 // Begin is called immediately before the pull starts so the sink can print
 // an initial status line. Done is called when the pull completes (success
@@ -63,6 +67,11 @@ type node struct {
 
 	carried  []config.VolumeMount // anonymous volumes of the replaced container
 	unmoored bool                 // no container holds them now
+
+	begun  bool          // its container is stopped or gone, and is to run again
+	needed bool          // what has begun waits for it
+	slot   bool          // it holds one
+	ended  chan struct{} // closed once it has failed, softly or not
 }
 
 // Graph is a validated dependency graph of services.
@@ -98,7 +107,7 @@ func Build(services map[string]*config.Service) (*Graph, error) {
 			name: name,
 			svc:  svc,
 			done: make(chan struct{}), failed: make(chan struct{}), launched: make(chan struct{}), completed: make(chan struct{}),
-			healthy: make(chan struct{}),
+			healthy: make(chan struct{}), ended: make(chan struct{}),
 		}
 		g.nodes = append(g.nodes, n)
 		g.index[name] = n
@@ -194,8 +203,10 @@ const maxConcurrentStarts = 4
 // each goroutine waits for its dependencies to be ready before acting.
 //
 // If any service fails to become ready within timeout, the entire deployment
-// is aborted. The containers created during this run stay as they are, except
-// with Rollback, which removes them and puts the previous ones back.
+// is aborted. A service that is being replaced then, its container stopped, is
+// still created and started (Outlast); no other is touched any more. The
+// containers created during this run stay as they are, except with Rollback,
+// which removes them and puts the previous ones back.
 func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName string, timeout time.Duration, actions map[string]Action, prog Progress, mkSink MakePullSink) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -212,7 +223,15 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 			return err
 		}
 	}
-	if err := engine.EnsureNetwork(ctx, stackName); err != nil {
+	runCtx, stopRun := context.WithCancel(ctx)
+	defer stopRun()
+	through, done := Outlast(runCtx, 0)
+	defer done()
+	first := ctx
+	if g.need() {
+		first = through
+	}
+	if err := engine.EnsureNetwork(first, stackName); err != nil {
 		return fmt.Errorf("creating stack network: %w", err)
 	}
 
@@ -228,7 +247,7 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 		n.unmoored = actions[n.name] == ActionCreate && len(n.carried) > 0
 	}
 
-	eg, egCtx := errgroup.WithContext(ctx)
+	var eg errgroup.Group
 	recordFailure := func(n *node, run func() error) func() error {
 		return func() error {
 			err := func() (err error) {
@@ -241,9 +260,19 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 				mu.Lock()
 				failures = append(failures, err)
 				mu.Unlock()
+				if prog != nil && n.launchedID != "" && errors.Is(err, context.Canceled) && runCtx.Err() == context.Canceled {
+					prog(n.name, Unchecked)
+				}
 				if errors.Is(err, orchestrator.ErrConditionFailed) && (n.softTarget || errors.Is(err, errBlockedBySoftFailure)) {
 					close(n.failed)
-					return nil // reported below, but do not cancel successful independent work
+					err = nil // reported below, but do not cancel successful independent work
+				} else {
+					// Before its slot is free, or a queued service would start mutating.
+					stopRun()
+				}
+				close(n.ended)
+				if n.slot {
+					<-slots
 				}
 			}
 			return err
@@ -253,6 +282,10 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 	for _, n := range g.nodes {
 		n := n
 		eg.Go(recordFailure(n, func() error {
+			ctx := runCtx
+			if n.begun || n.needed {
+				ctx = through
+			}
 			for _, dep := range n.missingOptional {
 				logger.Warn("optional dependency absent", "service", n.name, "dependency", dep)
 			}
@@ -267,13 +300,21 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 				case config.Completed:
 					gate = dep.completed
 				}
+				failed := dep.failed
+				if n.begun || n.needed {
+					failed = dep.ended // the run being over does not end this wait
+				}
 				select {
-				case <-dep.failed:
+				case <-failed:
 					// A started edge remains satisfied even when the service later fails its health/exit gate.
 					select {
 					case <-gate:
 						break
 					default:
+						if n.begun && dep.name == n.svc.NetworkOwner && dep.launchedID == "" {
+							// The owner was not replaced: back onto the one that is there.
+							break
+						}
 						if !n.svc.Policies[dep.name].Optional {
 							return fmt.Errorf("%w: %w: %s blocked by %s", orchestrator.ErrConditionFailed, errBlockedBySoftFailure, n.name, dep.name)
 						}
@@ -281,22 +322,22 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 					}
 				case <-gate:
 					logger.Debug("dependency ready", "service", n.name, "dep", dep.name)
-				case <-egCtx.Done():
-					return fmt.Errorf("service %q: waiting for dependency %q: %w", n.name, dep.name, egCtx.Err())
+				case <-ctx.Done():
+					return fmt.Errorf("service %q: waiting for dependency %q: %w", n.name, dep.name, ctx.Err())
 				}
 			}
 
 			containerName := n.svc.EffectiveContainerName(stackName, n.name)
 			var noted *replaced
 			if g.rollback && actions[n.name] == ActionRecreate && g.observeFirst[n.name] {
-				live, err := engine.InspectConfig(egCtx, containerName)
+				live, err := engine.InspectConfig(ctx, containerName)
 				if err != nil {
 					return fmt.Errorf("service %q: inspect before reconciliation: %w", n.name, err)
 				}
 				if err := orchestrator.CheckOwnership(containerName, stackName, n.name, live); err != nil {
 					return err
 				}
-				old, err := observeReplaced(egCtx, engine, n.name, containerName, live.ID)
+				old, err := observeReplaced(ctx, engine, n.name, containerName, live.ID)
 				if err != nil {
 					return err
 				}
@@ -307,7 +348,7 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 			}
 
 			if g.before != nil {
-				if err := g.before(egCtx, n.name, actions[n.name]); err != nil {
+				if err := g.before(ctx, n.name, actions[n.name]); err != nil {
 					// What may still be written to is not put back.
 					if noted != nil && errors.Is(err, orchestrator.ErrStillWriting) {
 						mu.Lock()
@@ -318,14 +359,17 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 				}
 			}
 
-			// Taken only now, so a waiting service never holds a slot. A failed
-			// action deliberately keeps it: the error cancels the run, and freeing
-			// the slot first would let a queued service start mutating.
+			if n.begun {
+				ctx = through // from its BeforeAction function on
+			}
+
+			// Taken only now, so a waiting service never holds a slot.
 			select {
 			case slots <- struct{}{}:
-			case <-egCtx.Done():
+				n.slot = true
+			case <-ctx.Done():
 			}
-			if err := egCtx.Err(); err != nil {
+			if err := ctx.Err(); err != nil {
 				return fmt.Errorf("service %q: waiting to start: %w", n.name, err)
 			}
 
@@ -338,8 +382,9 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 			// Recheck before acting and bind mutations to the inspected ID, so a
 			// replacement container cannot be targeted by reusing the same name.
 			containerID := containerName
+			grace := StopGrace(n.svc, nil)
 			if action := actions[n.name]; action == ActionNoop || action == ActionStart || action == ActionRestart || action == ActionRecreate {
-				live, err := engine.InspectConfig(egCtx, containerName)
+				live, err := engine.InspectConfig(ctx, containerName)
 				if err != nil {
 					return fmt.Errorf("service %q: inspect before reconciliation: %w", n.name, err)
 				}
@@ -350,6 +395,7 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 					return fmt.Errorf("service %q: inspect returned an empty container ID", n.name)
 				}
 				containerID = live.ID
+				grace = StopGrace(n.svc, live)
 				if bound := g.namespaceOwners[n.name]; bound != "" && bound != containerID {
 					return fmt.Errorf("network owner %q changed during replacement; retained", n.name)
 				}
@@ -358,15 +404,15 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 			desired := n.svc
 			if owner := n.svc.NetworkOwner; owner != "" {
 				parent := g.index[owner]
-				ownerID, err := orchestrator.OwnedID(egCtx, engine, parent.svc.EffectiveContainerName(stackName, owner), stackName, owner)
+				ownerID, err := orchestrator.OwnedID(ctx, engine, parent.svc.EffectiveContainerName(stackName, owner), stackName, owner)
 				if err != nil {
 					return err
 				}
-				if ownerID == "" || parent.launchedID != ownerID {
+				if ownerID == "" || parent.launchedID != "" && parent.launchedID != ownerID {
 					return fmt.Errorf("network owner %s changed before consumer %s", owner, n.name)
 				}
 				if actions[n.name] != ActionCreate && actions[n.name] != ActionRecreate {
-					live, err := engine.InspectConfig(egCtx, containerID)
+					live, err := engine.InspectConfig(ctx, containerID)
 					if err != nil {
 						return err
 					}
@@ -375,7 +421,7 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 					}
 				}
 				if a := actions[n.name]; a == ActionCreate || a == ActionRecreate {
-					if err := waitOwner(egCtx, engine, ownerID, owner, parent.svc.Restart); err != nil {
+					if err := waitOwner(ctx, engine, ownerID, owner, parent.svc.Restart); err != nil {
 						return fmt.Errorf("service %q: %w", n.name, err)
 					}
 				}
@@ -390,17 +436,24 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 				desired = &cp
 			}
 
+			// From a stop on, the service is seen through to its start.
+			if err := ctx.Err(); err != nil {
+				return fmt.Errorf("service %q: waiting to start: %w", n.name, err)
+			}
+			swap, swapped := Outlast(ctx, grace)
+			defer swapped()
+
 			switch actions[n.name] {
 			case ActionNoop:
 				// Never replay a matching one-shot service just to observe its exit.
 				if n.waitCompletion {
-					st, err := engine.ServiceStatus(egCtx, containerID)
+					st, err := engine.ServiceStatus(ctx, containerID)
 					if err != nil || st == nil || st.State == "" {
 						return fmt.Errorf("unknown state for completion dependency %q", n.name)
 					}
 					failed := false
 					if st.State == "exited" || st.State == "stopped" {
-						job, err := engine.(exitWaiter).InspectJob(egCtx, containerID)
+						job, err := engine.(exitWaiter).InspectJob(ctx, containerID)
 						if err != nil || !job.Exited {
 							return fmt.Errorf("unknown state for completion dependency %q", n.name)
 						}
@@ -414,24 +467,30 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 						}
 						n.launchedID = containerID
 						close(n.launched)
+						n.slot = false
 						<-slots
-						return waitSuccessfulExit(egCtx, engine, containerID, n)
+						return waitSuccessfulExit(ctx, engine, containerID, n)
 					}
 				}
 				emit("unchanged")
-				if err := engine.StartExisting(egCtx, containerID); err != nil {
+				if err := engine.StartExisting(ctx, containerID); err != nil {
 					return &orchestrator.ResourceError{Operation: "start service " + n.name, Resource: containerName, ID: containerID, Err: err}
 				}
 
 			case ActionRestart:
 				emit("restarting")
-				if err := engine.StopService(egCtx, containerID); err != nil {
+				if err := engine.StopService(swap, containerID); err != nil {
 					return fmt.Errorf("stop for restart %s: %w", n.name, err)
 				}
+				n.begun = true
 				fallthrough
 			case ActionStart:
 				emit("starting")
-				if err := engine.StartExisting(egCtx, containerID); err != nil {
+				start := ctx
+				if n.begun {
+					start = swap
+				}
+				if err := engine.StartExisting(start, containerID); err != nil {
 					return &orchestrator.ResourceError{Operation: "start service " + n.name, Resource: containerName, ID: containerID, Err: err}
 				}
 
@@ -442,7 +501,7 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 						old = *noted
 					} else {
 						var err error
-						if old, err = observeReplaced(egCtx, engine, n.name, containerName, containerID); err != nil {
+						if old, err = observeReplaced(ctx, engine, n.name, containerName, containerID); err != nil {
 							return err
 						}
 						// Before the stop: from here on, a failure puts it back.
@@ -451,14 +510,16 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 						mu.Unlock()
 					}
 					emit("stopping")
-					if err := engine.StopService(egCtx, containerID); err != nil {
+					// Seen through, so that the engine is not still stopping the
+					// container when it is put back.
+					if err := engine.StopService(swap, containerID); err != nil {
 						return &orchestrator.ResourceError{Operation: "stop before recreate", Resource: containerName, ID: containerID, Err: err}
 					}
-					if err := old.setAside(egCtx, engine); err != nil {
+					if err := old.setAside(ctx, engine); err != nil {
 						return fmt.Errorf("service %q: set the previous container aside: %w", n.name, err)
 					}
 					emit("recreating")
-					id, err := engine.StartService(egCtx, n.name, desired, stackName)
+					id, err := engine.StartService(ctx, n.name, desired, stackName)
 					if err != nil {
 						return fmt.Errorf("service %q: %w", n.name, err)
 					}
@@ -469,15 +530,16 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 					break
 				}
 				emit("stopping")
-				if err := engine.StopService(egCtx, containerID); err != nil {
+				if err := engine.StopService(swap, containerID); err != nil {
 					return &orchestrator.ResourceError{Operation: "stop before recreate", Resource: containerName, ID: containerID, Err: err}
 				}
-				if err := engine.RemoveService(egCtx, containerID); err != nil {
+				n.begun = true
+				if err := engine.RemoveService(swap, containerID); err != nil {
 					return fmt.Errorf("service %q: remove before recreate: %w", n.name, err)
 				}
 				n.unmoored = len(n.carried) > 0
 				emit("recreating")
-				id, err := engine.StartService(egCtx, n.name, desired, stackName)
+				id, err := engine.StartService(swap, n.name, desired, stackName)
 				if err != nil {
 					var kept *orchestrator.KeptError
 					n.unmoored = n.unmoored && !errors.As(err, &kept)
@@ -491,7 +553,7 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 
 			default: // ActionCreate
 				emit("creating")
-				id, err := engine.StartService(egCtx, n.name, desired, stackName)
+				id, err := engine.StartService(ctx, n.name, desired, stackName)
 				if err != nil {
 					var kept *orchestrator.KeptError
 					n.unmoored = n.unmoored && !errors.As(err, &kept)
@@ -505,32 +567,40 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 			}
 
 			if a := actions[n.name]; g.after != nil && (a == ActionCreate || a == ActionRecreate) {
-				if err := g.after(egCtx, n.name); err != nil {
+				after := ctx
+				if n.begun {
+					after = swap
+				}
+				if err := g.after(after, n.name); err != nil {
 					return err
 				}
 			}
 
 			n.launchedID = containerID
 			close(n.launched)
+			n.slot = false
 			<-slots
+			if !n.needed {
+				ctx = runCtx // it runs, and nothing that has begun waits for more
+			}
 			if n.waitCompletion && !n.waitReady {
-				return waitSuccessfulExit(egCtx, engine, containerID, n)
+				return waitSuccessfulExit(ctx, engine, containerID, n)
 			}
 			// Poll until the container is ready. An image HEALTHCHECK gates only
 			// "healthy" edges; "ready" edges ignore it.
-			if err := waitReady(egCtx, engine, containerID, n.svc.HasHealthCheck(), n.name, emit); err != nil {
+			if err := waitReady(ctx, engine, containerID, n.svc.HasHealthCheck(), n.name, emit); err != nil {
 				return err
 			}
 			close(n.done)
 			if n.imageHealth {
-				if err := waitReady(egCtx, engine, containerID, true, n.name, emit); err != nil {
+				if err := waitReady(ctx, engine, containerID, true, n.name, emit); err != nil {
 					return err
 				}
 			}
 			close(n.healthy)
 			emit("ready")
 			if n.waitCompletion {
-				return waitSuccessfulExit(egCtx, engine, containerID, n)
+				return waitSuccessfulExit(ctx, engine, containerID, n)
 			}
 			return nil
 		}))
@@ -551,6 +621,9 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 		if err != nil && n.unmoored {
 			failures = append(failures, fmt.Errorf("service %q: %s is not attached to any container", n.name, orchestrator.DescribeVolumes(n.carried)))
 		}
+	}
+	if down := g.down(); len(down) > 0 && !g.rollback {
+		failures = append(failures, fmt.Errorf("left without a running container: %s", strings.Join(down, ", ")))
 	}
 	if err != nil && !g.rollback {
 		// The old containers are gone, so the new ones are all the stack has.

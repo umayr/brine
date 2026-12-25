@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
@@ -242,7 +243,7 @@ func TestSnapshotSaveCancelled(t *testing.T) {
 	run, engine, records := saveSetup(config.Snapshot{Image: "tool", Save: []string{"dump"}})
 	engine.block = true
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
+	time.AfterFunc(20*time.Millisecond, cancel) // while the command runs
 	err := run.save(ctx, "db")
 	var failure *SnapshotError
 	if !errors.As(err, &failure) || failure.State != SnapshotUnknown || failure.Writing ||

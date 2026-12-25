@@ -350,8 +350,8 @@ func TestRestartStoppedByACancelHasNotSucceeded(t *testing.T) {
 		byKey: map[string]*item{key(Container, "app_web"): it}, known: map[string]string{"one": "app_web"}, created: map[string]bool{"one": true},
 		starting: &starting{names: []string{"web"}, selected: map[string]*config.Service{"web": {ContainerName: "app_web"}}, ids: map[string]string{"app_web": "one"}}}
 	t.Cleanup(a.out.close)
-	if err := a.stopForRestart(ctx); !errors.Is(err, context.Canceled) {
-		t.Error(err)
+	if stopped, err := a.stopForRestart(ctx); !errors.Is(err, context.Canceled) || !slices.Equal(stopped, []string{"web"}) {
+		t.Error(stopped, err)
 	}
 }
 

@@ -16,6 +16,7 @@ type item struct {
 	res     ResourceResult
 	begun   bool   // a step on it was started
 	started bool   // its container was created and started
+	cut     bool   // and not waited for, because the run was over
 	seen    string // a job container the cancel left, as the engine said it was
 }
 
@@ -226,12 +227,14 @@ func (a *applyRun) records() []coordination.RequestResource {
 // progress is called by Deploy as a service moves. "ready" is the end of its
 // work: a started container that never gets there did not succeed.
 func (a *applyRun) progress(service, status string) {
-	if status != "ready" {
-		return
-	}
 	a.with(func() {
-		if it := a.byService[service]; it != nil {
+		it := a.byService[service]
+		switch {
+		case it == nil:
+		case status == "ready":
 			a.done(it)
+		case status == dag.Unchecked:
+			it.cut = true
 		}
 	})
 }
@@ -400,11 +403,14 @@ func (a *applyRun) settle(err error, outcome Outcome, reason Reason, text string
 			case it.begun && outcome == OutcomeCancelled:
 				it.res.State, it.res.Reason, it.res.Detail = ResourceFailed, reason, "cancelled before it finished"
 				if it.started {
-					it.res.Detail = "started, health not checked"
+					it.res.Detail = dag.Unchecked
 				}
 				if it.seen != "" {
 					it.res.Detail = "started, not waited for; the container is " + it.seen
 				}
+			case it.begun && it.cut:
+				// It is not why the request failed.
+				it.res.State, it.res.Detail = ResourceFailed, dag.Unchecked
 			case it.begun:
 				it.res.State, it.res.Reason, it.res.Detail = ResourceFailed, reason, text
 			}

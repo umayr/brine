@@ -537,18 +537,34 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		if o.Progress != nil {
 			o.Progress(strings.TrimPrefix(r.Name, o.Stack+"_"), "removing orphan")
 		}
-		if err := intent.Remove(ctx, engine, r); err != nil {
+		if err := removeWhole(ctx, engine, intent, r); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
+	// Before any of them goes: one that cannot be saved keeps its container.
 	for _, r := range detach.Resources {
-		if err := detach.Remove(ctx, engine, r); err != nil {
+		if saves.needs[r.Service] == nil {
+			continue
+		}
+		if err := reading(func(ctx context.Context) error { return saves.save(ctx, r.Service) }); err != nil {
+			return errors.Join(err, saves.restart(ctx))
+		}
+		delete(saves.needs, r.Service)
+	}
+	if err := ctx.Err(); err != nil {
+		return errors.Join(err, saves.restart(ctx))
+	}
+	detaching, detached := dag.Outlast(ctx, 0)
+	defer detached()
+	for _, r := range detach.Resources {
+		if err := removeWhole(detaching, engine, detach, r); err != nil {
 			return fmt.Errorf("namespace detach incomplete; inspect retained services: %w", err)
 		}
 		actions[r.Service] = dag.ActionCreate
+		graph.Begun(r.Service)
 	}
 	before := jobRun{cfg: cfg, engine: engine, stack: o.Stack}
 	var post []string
@@ -596,6 +612,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 			if err != nil {
 				return err
 			}
+			graph.Begun(n)
 			c = runCtx
 		} else if err := saves.save(c, n); err != nil {
 			return err
@@ -632,6 +649,21 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		return fmt.Errorf("applied; verification failed (a no-op up does not rerun checks; inspect the target and use dill job for reviewed verification): %w", err)
 	}
 	return nil
+}
+
+// removeWhole removes a container of intent, and once it began does not leave
+// it half done when ctx ends.
+func removeWhole(ctx context.Context, engine DeployEngine, intent *orchestrator.RemovalIntent, r orchestrator.OwnedResource) error {
+	live, err := engine.InspectConfig(ctx, r.ID)
+	if err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	whole, done := dag.Outlast(ctx, dag.StopGrace(nil, live))
+	defer done()
+	return intent.Remove(whole, engine, r)
 }
 
 // OpenDeployEngine opens an explicitly selected endpoint. Caller owns the result.
