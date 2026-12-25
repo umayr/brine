@@ -85,14 +85,8 @@ func (e *removalStack) ListStackVolumes(context.Context, string) ([]string, erro
 	return nil, nil
 }
 func (e *removalStack) Close() error { return nil }
-func (e *removalStack) StateMarkers(context.Context) ([]orchestrator.StateMarker, error) {
-	return nil, nil
-}
 func (e *removalStack) EnsureStateMarker(context.Context, orchestrator.StateMarker) error {
 	return nil
-}
-func (e *removalStack) ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error) {
-	return nil, nil
 }
 
 // The stack's network is there already.
@@ -106,9 +100,6 @@ func (e *removalStack) InspectVolume(_ context.Context, name string) (*orchestra
 	if labels := e.markers[name]; labels != nil {
 		return &orchestrator.VolumeInfo{Name: name, Labels: labels}, nil
 	}
-	return nil, nil
-}
-func (e *removalStack) ListSnapshotMarkers(context.Context, string) ([]orchestrator.VolumeInfo, error) {
 	return nil, nil
 }
 func (e *removalStack) CreateSnapshotMarker(_ context.Context, name string, labels map[string]string) error {
