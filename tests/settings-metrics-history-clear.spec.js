@@ -66,6 +66,25 @@ test('a year of history is reviewed, then cleared after confirmation', async ({ 
   await context.close();
 });
 
+test('the owner sets how many days are kept, by keyboard', async ({ browser }) => {
+  const { page, context } = await open(browser, '/settings/metrics-history');
+  const section = page.locator('#metrics-history-keep');
+  const days = section.getByLabel('Keep history for');
+  const save = async value => {
+    await days.fill(value);
+    await days.press('Enter');
+    await page.getByRole('dialog').getByRole('button', { name: 'Save' }).press('Enter');
+    await expect(section).toContainText('Saved.');
+  };
+  await expect(days).toHaveValue('');
+  await save('3650');
+  await page.goto(new URL('/settings/metrics-history', base).href);
+  await expect(days).toHaveValue('3650');
+  await save('');
+  await expect(days).toHaveValue('');
+  await context.close();
+});
+
 test('the clear form fits a phone, in light and dark themes', async ({ browser }) => {
   for (const theme of ['light', 'dark']) {
     const { page, context } = await open(browser, '/settings/metrics-history', { theme, width: 390 });

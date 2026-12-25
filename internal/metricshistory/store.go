@@ -1,8 +1,9 @@
 // Package metricshistory records the CPU, memory and disk samples hosts report
 // into an SQLite file, so that a host page can chart them over time. Recording
-// is opt-in and fixed for a run. Nothing is deleted on its own: an owner can
-// clear samples older than an age, by hand. When a write fails or the disk is
-// full, recording stops for the rest of the run and says why.
+// is opt-in and fixed for a run. An owner can clear samples older than an age,
+// or set how many days are kept. Without that everything is kept while there is
+// room, and then the oldest samples make room for new ones. While samples cannot
+// be written, Status says why, and each new one is tried.
 package metricshistory
 
 import (
@@ -58,10 +59,12 @@ type Point struct {
 type Status struct {
 	Path      string
 	Recording bool
-	// Reason is set when recording was asked for but stopped or never began.
+	// Reason is set when recording was asked for but does not work.
 	Reason string
 	// Size is the file's size in bytes, or -1 if it cannot be read.
 	Size int64
+	// KeepDays is how many days are kept, or 0 for as many as there is room for.
+	KeepDays int
 }
 
 // History is what the pages read: a Store, or Failed.
@@ -71,6 +74,7 @@ type History interface {
 	Hosts(ctx context.Context) ([]string, error)
 	Preview(ctx context.Context, host string, before time.Time) (Clearing, error)
 	Clear(ctx context.Context, host string, before time.Time) (int64, error)
+	Keep(ctx context.Context, days int) error
 }
 
 // Clearing is what a clear of history would delete: the samples before a time,
@@ -105,19 +109,23 @@ func (f Failed) Clear(context.Context, string, time.Time) (int64, error) {
 	return 0, errors.New(f.Reason)
 }
 
+func (f Failed) Keep(context.Context, int) error { return errors.New(f.Reason) }
+
 // Store is an open history file. One Brine process owns it.
 type Store struct {
 	path string
 	db   *sql.DB
 
-	mu     sync.Mutex
-	reason string // set once recording stops; never cleared in a run
-	closed bool
+	mu       sync.Mutex
+	reason   string // why the last sample was not recorded, or ""
+	closed   bool
+	keep     int       // days, or 0
+	makeRoom time.Time // when the oldest may be dropped again
 }
 
 // Open opens or creates the history file at path. maxPages, when positive,
-// caps the file at that many SQLite pages: a write past it fails, which stops
-// recording like a full disk does.
+// caps the file at that many SQLite pages: a write past it fails as on a full
+// disk.
 func Open(path string, maxPages int) (*Store, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0o600)
 	if err != nil {
@@ -128,7 +136,7 @@ func Open(path string, maxPages int) (*Store, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("the metrics history file is not a regular file")
 	}
-	pragmas := []string{"busy_timeout(5000)", "synchronous(FULL)", "trusted_schema(OFF)"}
+	pragmas := []string{"busy_timeout(5000)", "synchronous(FULL)", "trusted_schema(OFF)", "temp_store(MEMORY)"}
 	if maxPages > 0 {
 		pragmas = append(pragmas, fmt.Sprintf("max_page_count(%d)", maxPages))
 	}
@@ -142,28 +150,75 @@ func Open(path string, maxPages int) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("the metrics history file cannot be read: %w", reason(err))
 	}
-	return &Store{path: path, db: db}, nil
+	s := &Store{path: path, db: db}
+	// The days to keep are in the file's user_version, which SQLite leaves to
+	// the application and an older Brine does not read.
+	if err := db.QueryRow("PRAGMA user_version").Scan(&s.keep); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("the metrics history file cannot be read: %w", reason(err))
+	}
+	return s, nil
 }
 
-// Record stores samples for host, in one transaction. After the first failure
-// it records nothing more in this run.
+// Keep sets how many days are kept from now on, or 0 for as many as there is
+// room for. Run deletes what is older.
+func (s *Store) Keep(ctx context.Context, days int) error {
+	if days < 0 || days > MaxAgeDays {
+		return BadScope(fmt.Sprintf("The days to keep must be 1 to %d, or empty.", MaxAgeDays))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := s.db.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", days)); err != nil {
+		return errors.New("the days to keep could not be saved: " + reason(err).Error())
+	}
+	s.keep = days
+	return nil
+}
+
+// trim deletes what is older than the days to keep.
+func (s *Store) trim(ctx context.Context) error {
+	keep := s.Status().KeepDays
+	if keep == 0 {
+		return nil
+	}
+	_, err := s.Clear(ctx, "", time.Now().AddDate(0, 0, -keep))
+	return err
+}
+
+// Record stores samples for host, in one transaction. When there is no room, the
+// oldest samples make some.
 func (s *Store) Record(host string, samples ...Sample) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.reason != "" || s.closed {
+	if s.closed {
 		return
 	}
-	if err := s.insert(host, samples); err != nil {
-		s.reason = "Recording stopped at " + time.Now().UTC().Format(time.RFC3339) + ": " + reason(err).Error() + ". Nothing was deleted; restart Brine once it is fixed."
+	err := s.insert(host, samples, false)
+	if now := time.Now(); errors.Is(reason(err), errFull) && now.After(s.makeRoom) {
+		// It reads the whole file, so not for every sample while it does not help.
+		s.makeRoom = now.Add(time.Hour)
+		err = s.insert(host, samples, true)
+	}
+	if err == nil {
+		s.reason = ""
+	} else if s.reason == "" {
+		s.reason = "Not recording since " + time.Now().UTC().Format(time.RFC3339) + ": " + reason(err).Error() + ". Brine tries again every minute."
 	}
 }
 
-func (s *Store) insert(host string, samples []Sample) error {
+// insert stores the samples. With drop it first deletes the oldest twentieth of
+// all samples; if the new ones still do not fit, nothing was deleted.
+func (s *Store) insert(host string, samples []Sample, drop bool) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	if drop {
+		if _, err := tx.Exec(`DELETE FROM samples WHERE at <= (SELECT at FROM samples ORDER BY at LIMIT 1 OFFSET (SELECT count(*) / 20 FROM samples))`); err != nil {
+			return err
+		}
+	}
 	for _, sample := range samples {
 		if _, err := tx.Exec(`INSERT OR IGNORE INTO samples (host, at, cpu, load, memory_total, memory_available, disk_total, disk_available)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, host, sample.At.Unix(), sample.CPU, sample.Load,
@@ -174,17 +229,16 @@ func (s *Store) insert(host string, samples []Sample) error {
 	return tx.Commit()
 }
 
-// Stopped reports whether recording has stopped in this run.
-func (s *Store) Stopped() bool {
+func (s *Store) isClosed() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.reason != "" || s.closed
+	return s.closed
 }
 
 // Status reports the file's state and size.
 func (s *Store) Status() Status {
 	s.mu.Lock()
-	st := Status{Path: s.path, Recording: s.reason == "" && !s.closed, Reason: s.reason}
+	st := Status{Path: s.path, Recording: s.reason == "" && !s.closed, Reason: s.reason, KeepDays: s.keep}
 	s.mu.Unlock()
 	st.Size = FileSize(s.path)
 	return st
@@ -426,12 +480,17 @@ func fraction(v sql.NullFloat64) *float64 {
 	return &f
 }
 
+var errFull = errors.New("the disk or the history's size limit is full")
+
 // reason turns a database error into words for the operator, without paths.
 func reason(err error) error {
+	if err == nil {
+		return nil
+	}
 	text := strings.ToLower(err.Error())
 	switch {
 	case strings.Contains(text, "full"):
-		return errors.New("the disk or the history's size limit is full")
+		return errFull
 	case strings.Contains(text, "readonly"), strings.Contains(text, "read-only"), strings.Contains(text, "permission"):
 		return errors.New("the history file cannot be written")
 	case strings.Contains(text, "corrupt"), strings.Contains(text, "not a database"):

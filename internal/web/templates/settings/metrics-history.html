@@ -18,10 +18,22 @@
         <div class="ui-field-row"><div><dt class="ui-field-row-label">Size</dt><dd class="ui-field-row-desc" id="metrics-history-size">{{if .SizeKnown}}{{.Size}}{{else}}<span title="The file could not be read">—</span>{{end}}, about 1 MB a week for each host</dd></div></div>
         <div class="ui-field-row"><div><dt class="ui-field-row-label">Backups</dt><dd class="ui-field-row-desc">Included, copied consistently while Brine records</dd></div></div>
       </dl>
-      <p class="set-lead">Brine never deletes history on its own. If the disk fills or a write fails, recording stops for the rest of the run and this page says why. A host that is revoked and paired again starts a new history; its old samples are kept but not shown until cleared below.</p>
+      <p class="set-lead">While the disk is full or a write fails, nothing is recorded, and this page says why. A host that is revoked and paired again starts a new history; its old samples are kept but not shown until cleared below.</p>
     {{end}}
   </section>
   {{if .On}}
+  <section class="set-section" aria-labelledby="metrics-history-keep-heading" id="metrics-history-keep">
+    <h3 id="metrics-history-keep-heading" class="set-subhead">How long it is kept</h3>
+    {{if .Done}}{{template "ui/okline" .Done}}{{end}}
+    {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
+    <form class="ui-form" method="post" action="/settings/metrics-history/keep">
+      <input type="hidden" name="_csrf" value="{{.CSRF}}">
+      <label for="keep-days">Keep history for</label>
+      <span class="token-days"><input class="ui-input set-days" id="keep-days" name="days" type="number" min="1" max="{{.MaxDays}}" value="{{with .KeepDays}}{{.}}{{end}}" aria-describedby="keep-days-unit keep-days-hint"> <span id="keep-days-unit">days</span></span>
+      <p class="ui-note" id="keep-days-hint">Empty keeps everything while there is room; then the oldest samples make room for new ones.</p>
+      <div class="ui-form-actions"><button class="ui-button ui-button-outline" type="submit" data-confirm-title="Save how long history is kept" data-confirm="Samples older than the days you set are deleted now, and every hour from then on. This cannot be undone.">Save</button></div>
+    </form>
+  </section>
   <section class="set-section" aria-labelledby="metrics-history-clear-heading" id="metrics-history-clear-section">
     <h3 id="metrics-history-clear-heading" class="set-subhead">Clear History</h3>
     <p class="set-lead">Delete the samples older than an age you choose, for one host or all hosts, including hosts that are no longer paired. Nothing is deleted until you confirm the review, which shows the time range, the number of samples and the file's size first.</p>
