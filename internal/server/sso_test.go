@@ -29,7 +29,7 @@ type ssoServer struct {
 	p *oidctest.Provider
 }
 
-func newSSOServer(t *testing.T) *ssoServer {
+func newSSOServer(t *testing.T, with ...func(*config.Config)) *ssoServer {
 	t.Helper()
 	root := backupTestRoot(t)
 	dataDir := filepath.Join(root, "data")
@@ -54,6 +54,9 @@ func newSSOServer(t *testing.T) *ssoServer {
 	}
 	cfg := config.Default()
 	cfg.DataDir, cfg.BackupDir = dataDir, filepath.Join(root, "backups")
+	for _, set := range with {
+		set(cfg)
+	}
 	f := &classFixture{authn: authn, ownerToken: creds.APIToken, password: creds.Password}
 	f.s = New(cfg, agent.NewLocalAgent(quietEngine{}, dill.New()), nil, nil, nil, authn)
 	f.owner = f.signIn(t, creds.User, creds.Password)
