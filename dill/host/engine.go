@@ -33,13 +33,7 @@ func (h *Host) identify(ctx context.Context, engine orchestrator.Engine) (string
 
 // identifyDaemon also returns the engine's own ID of itself.
 func (h *Host) identifyDaemon(ctx context.Context, engine orchestrator.Engine) (id, daemonID string, err error) {
-	source, ok := engine.(interface {
-		Identity(context.Context) (string, string, uint32, error)
-	})
-	if !ok {
-		return "", "", &Error{Reason: ReasonInternal}
-	}
-	daemonID, graphRoot, uid, err := source.Identity(ctx)
+	daemonID, graphRoot, uid, err := engine.Identity(ctx)
 	if err != nil {
 		return "", "", engineError(ctx, ReasonEngineUnavailable, err, nil)
 	}

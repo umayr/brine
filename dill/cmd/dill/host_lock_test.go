@@ -106,12 +106,6 @@ func TestHostLockWithoutMarkerChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	release()
-	// An engine adapter without markers, such as a test double, is the same.
-	release, err = lockHostStack(ctx, commandOptions{}, struct{ orchestrator.Engine }{}, "docker", "app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	release()
 	// A failed look is not taken as "no marker".
 	if _, err := lockHostStack(ctx, commandOptions{}, &markerEngine{listErr: errors.New("down")}, "docker", "app"); err == nil {
 		t.Fatal("went ahead without knowing whether a marker exists")

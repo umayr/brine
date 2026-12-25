@@ -174,6 +174,11 @@ type LogOptions struct {
 type Engine interface {
 	ImageKeeper
 	JobEngine
+	StateMarkerEngine
+
+	// Identity is what tells engines apart: a daemon's ID, or where its storage
+	// is and, for a rootless one, the user it runs as.
+	Identity(context.Context) (daemonID, graphRoot string, rootlessUID uint32, err error)
 
 	// PullImage pulls the named image from its registry, writing download
 	// progress to w. Implementations write one line per progress update.

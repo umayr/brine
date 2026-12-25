@@ -3,6 +3,7 @@ package enginetest
 
 import (
 	"context"
+	"errors"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
@@ -18,6 +19,9 @@ func (Empty) InspectJob(context.Context, string) (orchestrator.JobState, error) 
 }
 func (Empty) TaggedImages(context.Context) ([]orchestrator.TaggedImage, error) { return nil, nil }
 func (Empty) StateMarkers(context.Context) ([]orchestrator.StateMarker, error) { return nil, nil }
+func (Empty) Identity(context.Context) (string, string, uint32, error) {
+	return "", "", 0, errors.New("a test's engine says not which it is")
+}
 func (Empty) ListSnapshotMarkers(context.Context, string) ([]orchestrator.VolumeInfo, error) {
 	return nil, nil
 }

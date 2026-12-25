@@ -23,12 +23,8 @@ func (h *Host) ensureMarker(ctx context.Context) error {
 
 // markOn leaves the state marker through an engine connection the caller owns.
 func (h *Host) markOn(ctx context.Context, engine orchestrator.Engine) error {
-	markers, ok := engine.(orchestrator.StateMarkerEngine)
-	if !ok {
-		return &Error{Reason: ReasonInternal}
-	}
 	marker := orchestrator.NewStateMarker(h.stateDir, os.Geteuid(), h.state.MarkerToken())
-	if err := markers.EnsureStateMarker(ctx, marker); err != nil {
+	if err := engine.EnsureStateMarker(ctx, marker); err != nil {
 		return engineError(ctx, ReasonEngineUnavailable, err, nil)
 	}
 	return nil
