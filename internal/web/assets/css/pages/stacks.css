@@ -171,6 +171,7 @@
 .stack-panel-lead { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .stack-panel-title { margin: 0; font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }
 .stack-panel-toggle { display: inline-flex; align-items: center; gap: var(--space-2); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+@media (max-width: 680px) { .stack-panel-toggle { min-height: 2rem; } }
 .stack-panel-toggle:hover { color: var(--accent); }
 .stack-panel-toggle svg { flex: none; color: var(--text-muted); transition: transform var(--motion-fast); }
 .stack-panel-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }

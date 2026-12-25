@@ -65,7 +65,7 @@ func (h *Handler) stackLogSource(w http.ResponseWriter, name string) (host strin
 			return 1
 		}
 		slices.SortStableFunc(out, func(a, b logTarget) int {
-			return cmp.Or(stopped(a)-stopped(b), strings.Compare(a.Service, b.Service), strings.Compare(a.Name, b.Name))
+			return cmp.Or(stopped(a)-stopped(b), strings.Compare(a.Service, b.Service), compareNames(a.Name, b.Name))
 		})
 		return out, nil
 	}
