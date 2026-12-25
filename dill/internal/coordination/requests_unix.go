@@ -410,11 +410,13 @@ func (p *PendingRequest) Finish(outcome, reason string, resources []RequestResou
 }
 
 // trim drops the resources of a stack's old resolved requests, which are what
-// makes the journal grow. Their ID, fingerprint and outcome stay, so a repeated
-// ID is still seen. A request that is live or has an unaccepted unknown outcome
-// is left whole, as is a record that cannot be read. It is best effort: what
-// fails is tried again after the next request. The caller holds the stack's
-// lock.
+// makes the journal grow, and the lock files of all such requests: whoever
+// takes the lock of a finished request finds its record and does nothing. Their
+// ID, fingerprint and outcome stay for good, so that a repeated ID is still
+// seen however late it comes, and Lookup never denies what ran. A request that
+// is live or has an unaccepted unknown outcome is left whole, as is a record
+// that cannot be read. It is best effort: what fails is tried again after the
+// next request. The caller holds the stack's lock.
 func (s *State) trim(engine, stack string) {
 	entries, err := s.names()
 	if err != nil {
@@ -432,9 +434,12 @@ func (s *State) trim(engine, stack string) {
 			continue
 		}
 		var st unix.Stat_t
+		if unix.Fstatat(int(s.dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil {
+			continue
+		}
 		// A record with nothing left to drop is only looked at, not read, so
 		// that old requests do not make each new one slower.
-		if unix.Fstatat(int(s.dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil || st.Mtim.Nano() == 0 {
+		if st.Mtim.Nano() == 0 && !stacklock.ExistsAt(s.dir, s.requestKey(id)) {
 			continue
 		}
 		r, err := s.readRequest(id)
@@ -442,7 +447,7 @@ func (s *State) trim(engine, stack string) {
 			continue
 		}
 		if len(r.Resources) == 0 {
-			s.spent(name)
+			s.spent(id)
 			continue
 		}
 		if r.Engine == engine && r.Stack == stack {
@@ -456,14 +461,16 @@ func (s *State) trim(engine, stack string) {
 		if s.writeRequest(r) != nil {
 			return
 		}
-		s.spent(recordName(r.ID))
+		s.spent(r.ID)
 	}
 }
 
 // spent marks a record that trim has no more use for, by a time no write gives
-// a file. A later write of the record removes the mark. Best effort.
-func (s *State) spent(name string) {
-	_ = unix.UtimesNanoAt(int(s.dir.Fd()), name, []unix.Timespec{{}, {}}, unix.AT_SYMLINK_NOFOLLOW)
+// a file, and removes its lock. A later write of the record removes the mark.
+// Best effort.
+func (s *State) spent(id string) {
+	_ = unix.UtimesNanoAt(int(s.dir.Fd()), recordName(id), []unix.Timespec{{}, {}}, unix.AT_SYMLINK_NOFOLLOW)
+	_ = stacklock.RemoveAt(s.dir, s.requestKey(id))
 }
 
 // names lists the state directory through a descriptor of its own: btrfs lists
