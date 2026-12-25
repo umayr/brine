@@ -83,6 +83,6 @@ func (s *Service) ResolveRequest(ctx context.Context, id string, expectedUpdated
 			return ErrConflict
 		}
 		r.Status, r.Reason, r.UpdatedAt = "resolved", "operator_inspected", s.now()
-		return saveRequest(ctx, tx, r, "")
+		return saveRequest(ctx, tx, r, "unknown")
 	})
 }

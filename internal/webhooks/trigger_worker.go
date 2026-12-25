@@ -44,7 +44,7 @@ func (s *Service) recoverIncoming(ctx context.Context) error {
 			} else {
 				r.Status, r.Outcome, r.Reason = "unknown", "unknown", "restart_requires_inspection"
 			}
-			if e := saveRequest(ctx, tx, r, ""); e != nil {
+			if e := saveRequest(ctx, tx, r, "running"); e != nil {
 				return e
 			}
 		}
@@ -154,7 +154,7 @@ func (s *Service) claimIncoming(ctx context.Context, busy func(Trigger) bool) (I
 		default:
 			r.Status = "running"
 		}
-		if e := saveRequest(ctx, tx, r, ""); e != nil {
+		if e := saveRequest(ctx, tx, r, "accepted"); e != nil {
 			return e
 		}
 		if r.Reason == "queued_too_long" && r.Binding.Schedule != nil {

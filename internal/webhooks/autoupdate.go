@@ -190,7 +190,7 @@ func (s *Service) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, now ti
 		if passing > 0 {
 			key = fmt.Sprintf("%s:%d", key, passing)
 		}
-		return insertRequest(ctx, tx, IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: key, Status: "accepted", Reason: "schedule_due", Binding: t, Change: &c, CreatedAt: now, UpdatedAt: now})
+		return saveRequest(ctx, tx, IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: key, Status: "accepted", Reason: "schedule_due", Binding: t, Change: &c, CreatedAt: now, UpdatedAt: now}, "")
 	}
 	return nil
 }

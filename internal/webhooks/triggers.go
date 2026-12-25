@@ -265,7 +265,7 @@ func cancelQueued(ctx context.Context, tx *sql.Tx, id string, now time.Time, rea
 	}
 	for _, r := range queued {
 		r.Status, r.Reason, r.UpdatedAt = "cancelled", reason, now
-		if e := saveRequest(ctx, tx, r, ""); e != nil {
+		if e := saveRequest(ctx, tx, r, "accepted"); e != nil {
 			return e
 		}
 	}

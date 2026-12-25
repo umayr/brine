@@ -292,7 +292,12 @@ func (s *Service) accept(ctx context.Context, tx *sql.Tx, a admission) (Incoming
 		return zero, e
 	}
 	r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: a.key, Status: "accepted", Binding: t, CreatedAt: now, UpdatedAt: now}
-	return r, write(ctx, tx, "INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,'accepted',?,?)", r.ID, t.ID, a.key, a.digest, a.config, marshal(r), encodeTime(now), encodeTime(now))
+	if e := saveRequest(ctx, tx, r, ""); e != nil {
+		return zero, e
+	}
+	// What earlier compares the same delivery with: its body, and the trigger as
+	// it is stored.
+	return r, write(ctx, tx, "UPDATE incoming_requests SET digest=?,binding=? WHERE id=?", a.digest, a.config, r.ID)
 }
 
 func (s *Service) Requests(ctx context.Context, triggerID string) ([]IncomingRequest, error) {

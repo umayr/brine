@@ -82,7 +82,7 @@ func (s *Service) queueDaily(ctx context.Context, tx *sql.Tx, t Trigger, now tim
 			r.BackupID = backupID(now, r.ID)
 		}
 	}
-	if e := insertRequest(ctx, tx, r); e != nil || r.Status == "accepted" {
+	if e := saveRequest(ctx, tx, r, ""); e != nil || r.Status == "accepted" {
 		return e
 	}
 	return s.publishSkipped(ctx, tx, r)
@@ -109,14 +109,14 @@ func queueRoom(ctx context.Context, tx *sql.Tx) error {
 	return e
 }
 
-func insertRequest(ctx context.Context, tx *sql.Tx, r IncomingRequest) error {
-	return write(ctx, tx, `INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?)`, r.ID, r.TriggerID, r.IdempotencyKey, requestDigest([]byte(r.IdempotencyKey)), marshal(r.Binding), marshal(r), r.Status, encodeTime(r.CreatedAt), encodeTime(r.UpdatedAt))
-}
-
-// saveRequest saves what became of a request, its status beside the record that
-// holds it too. A was other than "" leaves alone one whose status it is not.
+// saveRequest is the only writer of a request's status, which is in a column and
+// in the record beside it. was is the status that the caller read, "" for a new
+// request; a request that has another by now is left alone.
 func saveRequest(ctx context.Context, tx *sql.Tx, r IncomingRequest, was string) error {
-	return write(ctx, tx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=? AND ? IN ('',status)", r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID, was)
+	if was == "" {
+		return write(ctx, tx, `INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?)`, r.ID, r.TriggerID, r.IdempotencyKey, requestDigest([]byte(r.IdempotencyKey)), marshal(r.Binding), marshal(r), r.Status, encodeTime(r.CreatedAt), encodeTime(r.UpdatedAt))
+	}
+	return write(ctx, tx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=? AND status=?", r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID, was)
 }
 
 // publishSkipped says that a scheduled time passed without a run.

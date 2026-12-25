@@ -77,7 +77,10 @@ func setAside(ctx context.Context, tx *sql.Tx, d damagedRow, now time.Time) erro
 		r = IncomingRequest{ID: d.id, TriggerID: d.trigger, Binding: t, CreatedAt: d.created}
 	}
 	r.Status, r.Outcome, r.Reason, r.UpdatedAt = "unknown", "unknown", reasonDamaged, now
-	return write(ctx, tx, "UPDATE incoming_requests SET binding=?,record=?,status='unknown',updated=? WHERE id=?", marshal(t), marshal(r), encodeTime(now), d.id)
+	if e := write(ctx, tx, "UPDATE incoming_requests SET binding=? WHERE id=?", marshal(t), d.id); e != nil {
+		return e
+	}
+	return saveRequest(ctx, tx, r, d.status)
 }
 
 // DamagedRequests is how many records were set aside within the retention time.

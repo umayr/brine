@@ -39,7 +39,7 @@ func (s *Service) queueNow(ctx context.Context, t Trigger, reason, busy string) 
 		if n, e := count(ctx, tx, busy, t.StackID, t.TargetID); e != nil || n > 0 {
 			return cmp.Or(e, ErrBusy)
 		}
-		return insertRequest(ctx, tx, r)
+		return saveRequest(ctx, tx, r, "")
 	})
 	if e != nil {
 		return none, e
