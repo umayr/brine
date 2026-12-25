@@ -11,6 +11,10 @@ import (
 	"strings"
 )
 
+// engineNetworks are names Docker and Podman keep for networks of their own.
+// A stack's network has its name.
+var engineNetworks = []string{"bridge", "default", "host", "none"}
+
 var (
 	stackNameRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 	recipeSlugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
@@ -34,6 +38,15 @@ func ValidateStackName(name string) error {
 		return fmt.Errorf("invalid stack name %q: must be a local path component", name)
 	}
 	return nil
+}
+
+// ValidateNewStackName is ValidateStackName for a stack that is being made. One
+// that has an engine's name already is still read, changed and removed.
+func ValidateNewStackName(name string) error {
+	if slices.Contains(engineNetworks, name) {
+		return fmt.Errorf("invalid stack name %q: Docker and Podman use it for a network of their own", name)
+	}
+	return ValidateStackName(name)
 }
 
 // validateFilename ensures a filename is a safe .pkl filename with no path

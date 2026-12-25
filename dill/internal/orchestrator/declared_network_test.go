@@ -12,6 +12,7 @@ import (
 )
 
 type fakeNetworks struct {
+	stack   []string // the containers
 	nets    map[string]*networkEvidence
 	created []string
 	failGet bool
@@ -24,6 +25,8 @@ func (f *fakeNetworks) inspectDeclaredNetwork(_ context.Context, name string) (*
 	}
 	return f.nets[name], nil
 }
+
+func (f *fakeNetworks) ListStack(context.Context, string) ([]string, error) { return f.stack, nil }
 
 func (f *fakeNetworks) networkSubnets(context.Context) (map[bool][]string, error) {
 	return f.used, nil
@@ -70,6 +73,32 @@ func TestDeclaredNetworkExternalIsNeverCreated(t *testing.T) {
 	f.nets = map[string]*networkEvidence{"lab-shared": {id: "x", name: "lab-shared", driver: "bridge"}}
 	if a, err := declaredNetwork(context.Background(), f, "lab", externalNet, true); err != nil || a != "reuse external" || len(f.created) != 0 {
 		t.Fatalf("existing external: %q %v %v", a, err, f.created)
+	}
+}
+
+func TestCheckStackNetwork(t *testing.T) {
+	own := map[string]string{"dill.managed": "true", "dill.stack": "lab"}
+	of := func(name string, labels map[string]string) map[string]*networkEvidence {
+		return map[string]*networkEvidence{name: {name: name, labels: labels}}
+	}
+	for name, tc := range map[string]struct {
+		stack string
+		e     fakeNetworks
+		want  string
+	}{
+		"new":                    {"lab", fakeNetworks{}, ""},
+		"its own":                {"lab", fakeNetworks{nets: of("lab", own)}, ""},
+		"somebody's":             {"lab", fakeNetworks{nets: of("lab", nil)}, "not owned by stack"},
+		"another stack's":        {"lab", fakeNetworks{nets: of("lab", map[string]string{"dill.managed": "true", "dill.stack": "other"})}, "not owned by stack"},
+		"somebody's, runs on it": {"lab", fakeNetworks{nets: of("lab", nil), stack: []string{"lab_web"}}, ""},
+		"unread":                 {"lab", fakeNetworks{failGet: true, stack: []string{"lab_web"}}, "cannot inspect"},
+		"an engine's":            {"host", fakeNetworks{}, "choose another name"},
+		"an engine's, runs":      {"host", fakeNetworks{stack: []string{"host_web"}}, ""},
+	} {
+		err := CheckStackNetwork(context.Background(), &tc.e, tc.stack)
+		if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }
 

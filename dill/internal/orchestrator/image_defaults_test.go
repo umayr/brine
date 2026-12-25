@@ -79,6 +79,8 @@ func engineFor(t *testing.T, adapter string, image imageConfig, c fakeContainer)
 		case strings.Contains(path, "/volumes/"):
 			// An anonymous volume, as each engine marks one.
 			reply(w, map[string]any{"Name": "anon", "Anonymous": true, "Labels": map[string]string{"com.docker.volume.anonymous": ""}})
+		case strings.Contains(path, "/networks/"):
+			reply(w, map[string]any{"Name": "stack", "Id": "n1", "Labels": map[string]string{"dill.managed": "true", "dill.stack": "stack"}})
 		case strings.Contains(path, "/images/"):
 			health := map[string]any(nil)
 			if image.Health != nil {

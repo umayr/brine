@@ -172,6 +172,7 @@ func TestComposePageRefusals(t *testing.T) {
 		"nothing":           {composeForm("  \n", "no"), []string{"Paste or choose a Compose file."}},
 		"no choice":         {with("running", ""), []string{"Say whether the stack is running now."}},
 		"stack name":        {with("name", "Not A Name"), []string{"invalid stack name"}},
+		"an engine's name":  {with("name", "host"), []string{"a network of their own"}},
 		"project name":      {with("project", "Not A Project"), []string{"A Compose project name has lowercase letters"}},
 		"port clash":        {composeForm("services:\n  a: {image: a, ports: ['80:80']}\n  b: {image: b, ports: ['80:80']}\n", "no"), []string{"This file cannot be converted."}},
 		"over 1 MiB":        {composeForm("#"+strings.Repeat("x", 1<<20), "no"), []string{"larger than 1 MiB"}},

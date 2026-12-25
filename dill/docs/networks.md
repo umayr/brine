@@ -25,6 +25,7 @@ Properties: [recipe reference](recipe.md#network). Example: [`examples/networks`
 ## Rules
 
 - **Managed** networks are created just before first use, and labelled. An existing one is reused only if the labels, `driver`, `internal`, `parent`, `mode`, `ipv4` and `ipv6` match; otherwise `plan` says what differs and refuses. Dill never recreates or relabels it.
+- The **stack network** must be the stack's own. `plan` and `up` refuse a new stack when a network of its name exists without the stack's labels, or when the name is `bridge`, `default`, `host` or `none`, which the engines use themselves. A stack that has containers goes on with the network it is on.
 - **External** networks are only inspected. A missing one fails `plan` and `up` before anything is created.
 - Managed networks resolve service names and aliases; external ones only the aliases you list. Container names always resolve.
 - Changing attachments, aliases, `engineName` or `internal` recreates the attached services. `plan` shows it per network. A container attached to another network by hand is recreated.

@@ -34,7 +34,7 @@ Unknown properties and duplicate keys are errors. Your module may have extra top
 
 | Property | Type | Default | Meaning |
 |---|---|---|---|
-| `name` | Name | adjective-animal derived from the file path | Stack name. Set it: moving the file changes a derived name |
+| `name` | Name | adjective-animal derived from the file path | Stack name. Set it: moving the file changes a derived name. Not `bridge`, `default`, `host` or `none` ([why](networks.md#rules)) |
 | `engine` | `"podman"`, `"docker"` | `"podman"` | |
 | `services` | Mapping of `Service` | required | |
 | `volumes` | Mapping of `Volume` | empty | Every mounted named volume must be declared |

@@ -41,7 +41,7 @@ func (s *FSStore) CreateFilesPrepared(name, entrypoint string, files map[string]
 func (s *FSStore) createFiles(name, entrypoint string, files map[string]string, agent bool, prepare func(*Stack) error) (result *Stack, resultErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ValidateStackName(name); err != nil {
+	if err := ValidateNewStackName(name); err != nil {
 		return nil, err
 	}
 	if _, ok := files[entrypoint]; !ok {

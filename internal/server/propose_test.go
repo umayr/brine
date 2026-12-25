@@ -609,6 +609,10 @@ func TestAWaitingDraftIsNoSource(t *testing.T) {
 	fresh := draftOf("fresh", map[string]string{"compose.pkl": "// " + draftText})
 	fresh["new"] = true
 	rig.ok(token, "POST", "/api/agent/drafts", fresh)
+	fresh["stack"] = "host"
+	if w := rig.do(token, "POST", "/api/agent/drafts", fresh); w.Code != 400 || !strings.Contains(w.Body.String(), "a network of their own") {
+		t.Errorf("a stack with an engine's name: %d %s", w.Code, w.Body)
+	}
 	if after := read(); after != before || strings.Contains(after, draftText) {
 		t.Fatal("a deploy would send the draft")
 	}

@@ -1152,7 +1152,7 @@ func (h *stackHandler) gitCreateRequest(w http.ResponseWriter, r *http.Request) 
 	if src.URL == "" {
 		return req, errors.New("git.url: is required")
 	}
-	if err := store.ValidateStackName(body.Name); err != nil {
+	if err := store.ValidateNewStackName(body.Name); err != nil {
 		return req, fmt.Errorf("name: %w", err)
 	}
 	if _, err := h.store.Get(body.Name); err == nil {

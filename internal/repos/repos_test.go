@@ -291,6 +291,9 @@ func TestAddAndRemoveRefusals(t *testing.T) {
 			t.Errorf("%s: %v", field, err)
 		}
 	}
+	if _, err := r.s.Add(ctx, id, "web", "bridge", ""); err == nil || !strings.Contains(err.Error(), "a network of their own") {
+		t.Error("an engine's name:", err)
+	}
 	st, err := r.s.Add(ctx, id, "web", "web", "host1")
 	if err != nil || st.Host != "host1" {
 		t.Fatal(st, err)

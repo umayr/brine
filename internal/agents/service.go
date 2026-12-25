@@ -480,6 +480,9 @@ func (s *Service) propose(ctx context.Context, p auth.Proposer, in Input) (propo
 		if err := d.Check(); err != nil {
 			return out, inputProblem(err)
 		}
+		if err := store.ValidateNewStackName(in.Stack); err != nil {
+			return out, &Problem{400, err.Error()}
+		}
 		if err := s.nameFree(in.Stack); err != nil {
 			return out, err
 		}

@@ -103,7 +103,7 @@ func (h *stackHandler) compose(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if err := store.ValidateStackName(req.Name); err != nil {
+	if err := store.ValidateNewStackName(req.Name); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -190,7 +190,7 @@ func (h *stackHandler) convertCompose(w http.ResponseWriter, r *http.Request, re
 // converted recipe.
 func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request, name, pklContent string, req composeRequest) {
 	privateResponse(w)
-	if err := store.ValidateStackName(name); err != nil {
+	if err := store.ValidateNewStackName(name); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}

@@ -1,6 +1,7 @@
 package store_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +27,40 @@ func TestValidateStackName(t *testing.T) {
 		if err := store.ValidateStackName(name); err == nil {
 			t.Errorf("ValidateStackName(%q) = nil, want error", name)
 		}
+	}
+}
+
+// A stack is not made with a name the engines use, and one that has it is still
+// there to read and remove.
+func TestEngineNetworkNames(t *testing.T) {
+	dir := t.TempDir()
+	st, err := store.NewFSStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"bridge", "default", "host", "none"} {
+		if _, err := st.Create(name, "x = 1\n"); err == nil || !strings.Contains(err.Error(), "a network of their own") {
+			t.Errorf("create %s: %v", name, err)
+		}
+		cloned := false
+		if _, err := st.CreateGitAttempt(t.Context(), name, &store.GitSource{}, "", func(context.Context, string) error { cloned = true; return nil }); err == nil || cloned {
+			t.Errorf("create %s from Git: %v, cloned %v", name, err, cloned)
+		}
+	}
+	if _, err := st.Create("web", "x = 1\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(filepath.Join(dir, "stacks", "web"), filepath.Join(dir, "stacks", "host")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Update("host", "x = 2\n"); err != nil {
+		t.Error("update:", err)
+	}
+	if list, err := st.List(); err != nil || len(list) != 1 {
+		t.Error("list:", list, err)
+	}
+	if err := st.Delete("host"); err != nil {
+		t.Error("delete:", err)
 	}
 }
 

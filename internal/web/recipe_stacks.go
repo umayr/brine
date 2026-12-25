@@ -42,7 +42,7 @@ func (h *Handler) recipeStackCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PostForm.Get("stack")
-	if err := store.ValidateStackName(name); err != nil {
+	if err := store.ValidateNewStackName(name); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}

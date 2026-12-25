@@ -985,6 +985,10 @@ func (h *Handler) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", "Name and Git URL are required")
 		return
 	}
+	if err := store.ValidateNewStackName(name); err != nil {
+		h.renderAlert(w, "error", err.Error())
+		return
+	}
 	if branch == "" {
 		branch = "main"
 	}

@@ -177,7 +177,7 @@ type madeStack struct {
 // type one; without typed none is taken. No problem repeats a value.
 func (h *Handler) makeFromApp(w http.ResponseWriter, r *http.Request, source string, app catalog.App, name, host string, value func(string) string, typed bool) (made madeStack, problems []string, ok bool) {
 	refuse := func(why ...string) (madeStack, []string, bool) { return madeStack{}, why, true }
-	if err := store.ValidateStackName(name); err != nil {
+	if err := store.ValidateNewStackName(name); err != nil {
 		return refuse(err.Error())
 	}
 	// The route names the app; the record names the stack too.

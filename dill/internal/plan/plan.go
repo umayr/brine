@@ -221,10 +221,17 @@ func Compute(ctx context.Context, cfg *config.DillConfig, engine Source, stackNa
 
 // planNetworks verifies every attached network before any mutation: external
 // networks must exist, and an existing managed network must carry this stack's
-// ownership labels.
+// ownership labels, as must the one named after the stack when it is new.
 func planNetworks(ctx context.Context, cfg *config.DillConfig, engine Source, stackName string) ([]NetworkAction, error) {
 	seen := map[string]bool{}
 	var out []NetworkAction
+	if slices.ContainsFunc(cfg.StorageWorkloads(), func(w config.StorageWorkload) bool {
+		return w.Workload != nil && w.Workload.OnStackNetwork()
+	}) {
+		if err := orchestrator.CheckStackNetwork(ctx, engine, stackName); err != nil {
+			return nil, err
+		}
+	}
 	names := make([]string, 0, len(cfg.Services))
 	for name := range cfg.Services {
 		names = append(names, name)
