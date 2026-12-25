@@ -171,7 +171,7 @@ func parseVolumeMount(n *yaml.Node, declarations map[string]config.VolumeDeclara
 		if len(parts) < 2 || len(parts) > 3 {
 			return bad()
 		}
-		source, target = parts[0], parts[1]
+		source = parts[0]
 		if len(parts) == 3 {
 			mode = parts[2]
 			if mode == "" {
@@ -180,6 +180,10 @@ func parseVolumeMount(n *yaml.Node, declarations map[string]config.VolumeDeclara
 		}
 		if isBindSource(source) {
 			return mount{}, false, nil
+		}
+		var ok bool
+		if target, ok = containerPath(parts[1]); !ok {
+			return mount{}, false, problem(n, "variables are only read in the source of a bind mount")
 		}
 	} else if n.Kind == yaml.MappingNode {
 		if len(n.Content)%2 != 0 {
@@ -214,7 +218,7 @@ func parseVolumeMount(n *yaml.Node, declarations map[string]config.VolumeDeclara
 		if err != nil {
 			return bad()
 		}
-		target, err = literal(fields["target"], "mount target")
+		target, err = unescaped(fields["target"], "mount target")
 		if err != nil {
 			return bad()
 		}
@@ -269,14 +273,14 @@ func parseShortBind(n *yaml.Node, place bindPlace) (mount, error) {
 	if len(parts) < 2 || len(parts) > 3 {
 		return mount{}, problem(n, "bind mount must be /host:/container[:ro|rw[,propagation]]")
 	}
-	src, dst := parts[0], trimTrailingSlashes(parts[1])
-	if strings.Contains(strings.Join(parts[1:], ""), "$") {
+	dst, ok := containerPath(trimTrailingSlashes(parts[1]))
+	if !ok {
 		return mount{}, problem(n, "variables are only read in the source of a mount")
 	}
 	if !path.IsAbs(dst) || path.Clean(dst) != dst {
 		return mount{}, problem(n, "bind paths must be canonical absolute paths")
 	}
-	m, err := place.bindSource(n, src)
+	m, err := place.bindSource(n, parts[0])
 	if err != nil {
 		return mount{}, err
 	}

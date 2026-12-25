@@ -459,6 +459,22 @@ func literal(n *yaml.Node, label string) (string, error) {
 }
 
 // interpolated is literal for fields emitted as Pkl string expressions: Compose
+// containerPath reads a path of the container, in which $$ stands for a $. It is
+// false for one that reads a variable.
+func containerPath(s string) (string, bool) {
+	return strings.ReplaceAll(s, "$$", "$"), !strings.Contains(strings.ReplaceAll(s, "$$", ""), "$")
+}
+
+// unescaped is literal for such a path.
+func unescaped(n *yaml.Node, label string) (string, error) {
+	if n != nil && strings.Contains(n.Value, "$$") {
+		if s, ok := containerPath(n.Value); ok {
+			return s, nil
+		}
+	}
+	return literal(n, label)
+}
+
 // $$ escapes and ${VAR} forms are accepted (see interpolate.go) and the raw
 // Compose text is kept for rendering.
 func interpolated(n *yaml.Node, label string) (string, error) {
@@ -691,7 +707,7 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 			if err != nil {
 				return s, err
 			}
-			dst, err := literal(cmp.Or(fields["target"], v), "mount target")
+			dst, err := unescaped(cmp.Or(fields["target"], v), "mount target")
 			if err != nil {
 				return s, err
 			}

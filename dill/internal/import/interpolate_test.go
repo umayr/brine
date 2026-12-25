@@ -201,6 +201,7 @@ func TestInterpolationRejections(t *testing.T) {
 		"port split":          "services:\n  a:\n    image: nginx\n    ports: [\"${P:-1.2.3.4:80}:80\"]\n",
 		"port range":          "services:\n  a:\n    image: nginx\n    ports: [\"${P}-90:80-90\"]\n",
 		"mount target":        "services:\n  a:\n    image: nginx\n    volumes: [\"/a:/${D}\"]\n",
+		"volume target":       "services:\n  a:\n    image: nginx\n    volumes: [\"data:/${D}\"]\nvolumes: {data: }\n",
 		"mount prefix":        "services:\n  a:\n    image: nginx\n    volumes: [\"data-${D}:/d\"]\n",
 		"duration":            "services:\n  a:\n    image: nginx\n    healthcheck: {test: [CMD, x], interval: \"${I}\"}\n",
 		"restart":             "services:\n  a:\n    image: nginx\n    restart: \"${R}\"\n",
