@@ -73,7 +73,7 @@ func Version(ctx context.Context, path string) (string, error) {
 	// no such file.
 	why := "Pkl needs glibc, which Alpine and other musl systems lack: use the Brine image there, or set DILL_PKL_PATH to a pkl that runs"
 	if errors.Is(err, fs.ErrPermission) {
-		why = "the folder " + filepath.Dir(path) + " may not allow programs to run (noexec): set DILL_PKL_PATH to a pkl somewhere else"
+		why = "The folder " + filepath.Dir(path) + " may not allow programs to run (noexec): set DILL_PKL_PATH to a pkl somewhere else"
 	}
 	return "", fmt.Errorf("%s does not run (%w). %s", path, err, why)
 }

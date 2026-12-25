@@ -87,7 +87,8 @@ func write(ctx context.Context, path string, packed []byte, sum string) (err err
 		return fmt.Errorf("the Pkl inside this program is not the pinned one: got %s, want %s", got, sum)
 	}
 	if _, err := Version(ctx, f.Name()); err != nil {
-		return err
+		// Named as the copy it would have been, not the passing file.
+		return errors.New(strings.ReplaceAll(err.Error(), f.Name(), path))
 	}
 	return os.Rename(f.Name(), path)
 }
