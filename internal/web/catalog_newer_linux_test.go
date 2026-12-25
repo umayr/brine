@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -30,8 +32,9 @@ func TestAcceptingARecipeKeepsItInSourceHistory(t *testing.T) {
 	app := catalog.Builtin()[i]
 	old := app.Recipe + "// as it was\n"
 	want := git.Lines(pkl.WithStackName(app.Recipe, "demo"))
-	for _, full := range []bool{false, true} {
-		t.Run(map[bool]string{false: "kept", true: "archive full"}[full], func(t *testing.T) {
+	for _, scenario := range []string{"kept", "archive full", "file refused", "variables refused"} {
+		t.Run(scenario, func(t *testing.T) {
+			full := scenario == "archive full"
 			limits := snapshothistory.SourceArchiveLimits{}
 			if full {
 				limits.Objects = 1
@@ -44,7 +47,8 @@ func TestAcceptingARecipeKeepsItInSourceHistory(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			variables, err := configvars.New(t.TempDir(), st)
+			varsData := t.TempDir()
+			variables, err := configvars.New(varsData, st)
 			check(err)
 			h.agent.Dill().Variables = variables
 			h.git = git.New()
@@ -94,7 +98,30 @@ func TestAcceptingARecipeKeepsItInSourceHistory(t *testing.T) {
 			if m := regexp.MustCompile(`(?s)<textarea[^>]*name="file"[^>]*>\n(.*?)</textarea>`).FindStringSubmatch(page); m != nil {
 				form.Set("file", html.UnescapeString(m[1]))
 			}
+			blocked := map[string]string{"file refused": filepath.Dir(stack.PklPath), "variables refused": filepath.Join(varsData, "config-variables")}[scenario]
+			if blocked != "" {
+				if os.Geteuid() == 0 {
+					t.Skip("root writes in any folder")
+				}
+				check(os.Chmod(blocked, 0o500))
+				t.Cleanup(func() { _ = os.Chmod(blocked, 0o700) })
+			}
 			w := req("POST", "/stacks/demo/recipe/accept", form)
+			if blocked != "" {
+				check(os.Chmod(blocked, 0o700))
+				said, saved := "The recipe was not saved.", pkl.WithStackName(old, "demo")
+				if scenario == "variables refused" {
+					said, saved = "The file is saved, but its variables are not.", want
+				}
+				got, err := st.ReadFile("demo", "compose.pkl")
+				if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), said) || err != nil || got != saved {
+					t.Fatal(w.Code, w.Body, got, err)
+				}
+				if values, err := variables.Values("demo"); err != nil || len(values) != 0 {
+					t.Fatal("a variable was saved:", values, err)
+				}
+				return
+			}
 			location := "/stacks/demo"
 			if full {
 				location += "?checkpoint=not-retained"

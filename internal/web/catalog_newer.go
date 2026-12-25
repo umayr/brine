@@ -488,13 +488,6 @@ func (h *Handler) recipeAccept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	authority := func(context.Context) (context.Context, func(), error) { return session, func() {}, nil }
-	for _, key := range slices.Sorted(maps.Keys(answers.Variables)) {
-		if err := h.agent.Dill().Variables.SetContext(r.Context(), name, key, answers.Variables[key], false, authority); err != nil {
-			again("The recipe was not saved.", "A variable could not be saved. Check the stack's Variables.")
-			return
-		}
-	}
 	var checkpoint store.SourceCheckpointStatus
 	if file != git.Lines(m.Mine) {
 		if err := h.editorWriteFile(name, m.File, file); err != nil {
@@ -505,6 +498,13 @@ func (h *Handler) recipeAccept(w http.ResponseWriter, r *http.Request) {
 			checkpoint = h.checkpointSaved(session, saved, auth.Identity(r))
 		} else if h.sourceHistory != nil {
 			checkpoint = store.CheckpointUnconfirmed
+		}
+	}
+	authority := func(context.Context) (context.Context, func(), error) { return session, func() {}, nil }
+	for _, key := range slices.Sorted(maps.Keys(answers.Variables)) {
+		if err := h.agent.Dill().Variables.SetContext(r.Context(), name, key, answers.Variables[key], false, authority); err != nil {
+			again("The file is saved, but its variables are not.", key+" could not be saved: "+err.Error()+". Accept again to save them.")
+			return
 		}
 	}
 	tie := s.Tie
