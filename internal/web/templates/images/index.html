@@ -106,7 +106,6 @@ function imageNotRemoved(title, text) {
         hx-target="#pull-output"
         hx-swap="innerHTML"
         hx-sync="this:drop"
-        hx-request='{"timeout":60000}'
         hx-disabled-elt="#pull-submit, #pull-ref, #pull-registry, #pull-registry-user, #pull-registry-password"
         data-tell="pull-output" data-tell-busy="Pulling image…" data-tell-lost="Image pull could not be confirmed. Refresh image inventory and check the local engine before retrying."
       >
