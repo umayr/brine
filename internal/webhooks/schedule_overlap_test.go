@@ -26,7 +26,7 @@ func TestScheduleNeverOverlapsAnUnresolvedBinding(t *testing.T) {
 		t.Fatal(e)
 	}
 	now = now.Add(time.Minute)
-	if e = s.queueSchedules(ctx, now); e != nil {
+	if e = s.with(nil).queueSchedules(ctx, now); e != nil {
 		t.Fatal(e)
 	}
 	r, e := s.Requests(ctx, scheduled.ID)

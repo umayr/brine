@@ -56,7 +56,7 @@ type alertMessage struct {
 }
 
 // line is one alert in words, or false when there is nothing left to say.
-func (s *Service) line(ctx context.Context, item alertItem) (alertLine, bool) {
+func (s *alerts) line(ctx context.Context, item alertItem) (alertLine, bool) {
 	name := AlertName{Stack: item.Stack.Name, Host: item.Target.Name}
 	if s.cfg.NameAlert != nil {
 		name = s.cfg.NameAlert(ctx, item.Stack, item.Target)
@@ -236,7 +236,7 @@ func alertRequest(ctx context.Context, d savedDestination, m alertMessage) (*htt
 
 // sendAlertRequest reports only the transport result. The error of the client
 // names the address, which may be a key, so it is never kept.
-func (s *Service) sendAlertRequest(ctx context.Context, d savedDestination, m alertMessage) sinkResult {
+func (s *alerts) sendAlertRequest(ctx context.Context, d savedDestination, m alertMessage) sinkResult {
 	req, e := alertRequest(ctx, d, m)
 	if e != nil {
 		return sinkResult{category: "The address is not allowed."}
@@ -269,7 +269,7 @@ func (s *Service) sendAlertRequest(ctx context.Context, d savedDestination, m al
 }
 
 // TestAlert sends one message now and says why it was not delivered, or "".
-func (s *Service) TestAlert(ctx context.Context, id string) (string, error) {
+func (s *alerts) TestAlert(ctx context.Context, id string) (string, error) {
 	d, e := s.alertDestination(ctx, id)
 	if e != nil {
 		return "", e
@@ -280,7 +280,7 @@ func (s *Service) TestAlert(ctx context.Context, id string) (string, error) {
 		if e := write(ctx, s.db, "UPDATE alert_destinations SET attempts=0,next_at=0,error='',failed=0 WHERE id=? AND secret=?", id, d.sealed); e != nil {
 			return "", e
 		}
-		s.alertsLost.Store(false)
+		s.lost.Store(false)
 	}
 	return result.category, nil
 }
@@ -288,14 +288,14 @@ func (s *Service) TestAlert(ctx context.Context, id string) (string, error) {
 // startAlert sends the next message beside the worker and says whether there was
 // one. A failure of the alert tables waits a minute and never holds up the
 // worker's other steps.
-func (s *Service) startAlert(ctx context.Context) bool {
-	if encodeTime(s.now()) < s.alertPause.Load() {
+func (s *alerts) startAlert(ctx context.Context) bool {
+	if encodeTime(s.now()) < s.pause.Load() {
 		return false
 	}
 	failed := func(e error) {
 		if e != nil && ctx.Err() == nil {
 			s.alertLost()
-			s.alertPause.Store(encodeTime(s.now().Add(time.Minute)))
+			s.pause.Store(encodeTime(s.now().Add(time.Minute)))
 		}
 	}
 	d, e := s.dueDestination(ctx)
@@ -309,7 +309,7 @@ func (s *Service) startAlert(ctx context.Context) bool {
 
 // dueDestination is the destination something has been due for longest, of
 // those nothing is being sent to, or an empty one.
-func (s *Service) dueDestination(ctx context.Context) (savedDestination, error) {
+func (s *alerts) dueDestination(ctx context.Context) (savedDestination, error) {
 	now := s.now()
 	all, e := s.destinations(ctx, s.db)
 	if e != nil {
@@ -339,7 +339,7 @@ func (s *Service) dueDestination(ctx context.Context) (savedDestination, error) 
 }
 
 // sendAlerts sends what waits for d in one message and records how it went.
-func (s *Service) sendAlerts(ctx context.Context, d savedDestination) error {
+func (s *alerts) sendAlerts(ctx context.Context, d savedDestination) error {
 	// A message being retried keeps its lines; newer ones make the next.
 	if e := write(ctx, s.db, "UPDATE alert_items SET claimed=1 WHERE destination=? AND due<=? AND NOT EXISTS(SELECT 1 FROM alert_items WHERE destination=? AND claimed=1)", d.ID, encodeTime(s.now()), d.ID); e != nil {
 		return e
@@ -392,7 +392,7 @@ func (s *Service) sendAlerts(ctx context.Context, d savedDestination) error {
 		return write(ctx, tx, "UPDATE alert_destinations SET attempts=?,next_at=?,error=?,failed=? WHERE id=? AND secret=?", attempts, next, result.category, failed, d.ID, d.sealed)
 	})
 	if e == nil && len(lines) > 0 && result.category == "" {
-		s.alertsLost.Store(false)
+		s.lost.Store(false)
 	}
 	return e
 }

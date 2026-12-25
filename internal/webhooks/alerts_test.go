@@ -103,7 +103,7 @@ func publish(t *testing.T, s *Service, e Event) {
 func (s *Service) sendDue(ctx context.Context) (bool, error) {
 	started := s.startAlert(ctx)
 	s.sends.Wait()
-	if encodeTime(s.now()) < s.alertPause.Load() {
+	if encodeTime(s.now()) < s.pause.Load() {
 		return started, errStorage
 	}
 	return started, nil

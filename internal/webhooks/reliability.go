@@ -73,20 +73,20 @@ func (r Reliability) Over(o StackReliability) Reliability {
 }
 
 // Reliability is the setting for all stacks.
-func (s *Service) Reliability(ctx context.Context) (Reliability, error) {
+func (s *apps) Reliability(ctx context.Context) (Reliability, error) {
 	out := reliabilityDefaults()
 	return out, s.readReliability(ctx, "", &out)
 }
 
 // StackReliability is the stack's own part of it.
-func (s *Service) StackReliability(ctx context.Context, stackID string) (StackReliability, error) {
+func (s *apps) StackReliability(ctx context.Context, stackID string) (StackReliability, error) {
 	var out StackReliability
 	return out, s.readReliability(ctx, stackID, &out)
 }
 
 // readReliability reads one row into out and leaves it as it is without one. A
 // damaged row is an error: what was turned off is not taken as on.
-func (s *Service) readReliability(ctx context.Context, stackID string, out any) error {
+func (s *apps) readReliability(ctx context.Context, stackID string, out any) error {
 	return ifAny(one(ctx, s.db, "SELECT value FROM reliability WHERE stack=?", stackID).into(jsonColumn{out}))
 }
 
@@ -98,21 +98,21 @@ func ifAny(e error) error {
 	return e
 }
 
-func (s *Service) SetReliability(ctx context.Context, r Reliability) error {
+func (s *apps) SetReliability(ctx context.Context, r Reliability) error {
 	if !between(r.AlertMinutes, 1, MaxReliabilityMinutes) || !between(r.Minutes, 1, MaxReliabilityMinutes) || !between(r.Tries, 1, MaxReliabilityTries) {
 		return ErrInvalid
 	}
 	return s.writeReliability(ctx, "", r)
 }
 
-func (s *Service) SetStackReliability(ctx context.Context, stackID string, r StackReliability) error {
+func (s *apps) SetStackReliability(ctx context.Context, stackID string, r StackReliability) error {
 	if stackID == "" || !between(r.Minutes, 0, MaxReliabilityMinutes) || !between(r.Tries, 0, MaxReliabilityTries) {
 		return ErrInvalid
 	}
 	return s.writeReliability(ctx, stackID, r)
 }
 
-func (s *Service) writeReliability(ctx context.Context, stackID string, value any) error {
+func (s *apps) writeReliability(ctx context.Context, stackID string, value any) error {
 	return write(ctx, s.db, "INSERT INTO reliability(stack,value) VALUES(?,?) ON CONFLICT(stack) DO UPDATE SET value=excluded.value", stackID, marshal(value))
 }
 
@@ -128,14 +128,14 @@ type KeptApp struct {
 	Spent   string `json:"spent,omitempty"`
 }
 
-func (s *Service) KeptApp(ctx context.Context, stackID, targetID string) (KeptApp, error) {
+func (s *apps) KeptApp(ctx context.Context, stackID, targetID string) (KeptApp, error) {
 	var out KeptApp
 	e := ifAny(one(ctx, s.db, "SELECT value FROM kept_apps WHERE stack=? AND target=?", stackID, targetID).into(jsonColumn{&out}))
 	return out, e
 }
 
 // KeepApp remembers k and publishes told, if it is not empty, in one step.
-func (s *Service) KeepApp(ctx context.Context, stack, target Resource, k KeptApp, told, reason string, services []string) error {
+func (s *apps) KeepApp(ctx context.Context, stack, target Resource, k KeptApp, told, reason string, services []string) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		if told != "" {
 			if e := s.publishApp(ctx, tx, told, stack, target, reason, services); e != nil {
@@ -150,7 +150,7 @@ func (s *Service) KeepApp(ctx context.Context, stack, target Resource, k KeptApp
 }
 
 // forgetReliability deletes what is kept of a deleted stack.
-func (s *Service) forgetReliability(ctx context.Context, stackID string) error {
+func (s *apps) forgetReliability(ctx context.Context, stackID string) error {
 	for _, table := range []string{"reliability", "kept_apps"} {
 		if e := write(ctx, s.db, "DELETE FROM "+table+" WHERE stack=?", stackID); e != nil {
 			return e

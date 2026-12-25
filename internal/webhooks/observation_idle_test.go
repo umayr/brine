@@ -76,7 +76,7 @@ func TestIdleRoundsWriteNothing(t *testing.T) {
 		if _, e := s.sendDue(ctx); e != nil {
 			t.Fatal(e)
 		}
-		if e := s.queueSchedules(ctx, now); e != nil {
+		if e := s.with(nil).queueSchedules(ctx, now); e != nil {
 			t.Fatal(e)
 		}
 	}

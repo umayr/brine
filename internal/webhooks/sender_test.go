@@ -114,13 +114,7 @@ func TestRunCloseDrain(t *testing.T) {
 	s := testService(t, 10)
 	done := make(chan error, 1)
 	go func() { done <- s.Run(context.Background()) }()
-	deadline := time.Now().Add(time.Second)
-	for !s.running.Load() {
-		if time.Now().After(deadline) {
-			t.Fatal("worker not running")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	await(t, "the worker", func() bool { return s.Health().Delivery == "running" })
 	if e := s.Close(); e != nil {
 		t.Fatal(e)
 	}

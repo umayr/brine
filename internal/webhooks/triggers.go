@@ -144,7 +144,10 @@ CREATE INDEX IF NOT EXISTS incoming_recent ON incoming_requests(trigger_id,creat
 CREATE TABLE IF NOT EXISTS trigger_validation(trigger_id TEXT PRIMARY KEY,window INTEGER NOT NULL,used INTEGER NOT NULL);
 `
 
-func (s *Service) Triggers(ctx context.Context) ([]Trigger, error) {
+// triggers are the grants: signed webhooks, schedules, backups and update rules.
+type triggers struct{ *database }
+
+func (s *triggers) Triggers(ctx context.Context) ([]Trigger, error) {
 	return records[Trigger](ctx, s.db, "SELECT config FROM triggers ORDER BY id")
 }
 
@@ -163,7 +166,7 @@ func validID(v string) bool {
 	return true
 }
 
-func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, error) {
+func (s *triggers) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, error) {
 	if !validID(t.StackID) || !validID(t.TargetID) || !(slices.Contains(Actions, t.Action) || (t.Schedule != nil && t.stackOwn())) || len(t.Name) == 0 || len(t.Name) > 100 {
 		return Trigger{}, "", ErrInvalid
 	}
@@ -272,7 +275,7 @@ func cancelQueued(ctx context.Context, tx *sql.Tx, id string, now time.Time, rea
 	return nil
 }
 
-func (s *Service) DeleteTrigger(ctx context.Context, id string, version int64) error {
+func (s *triggers) DeleteTrigger(ctx context.Context, id string, version int64) error {
 	return s.retire(ctx, id, version, func(tx *sql.Tx, _ Trigger) error {
 		if e := write(ctx, tx, "DELETE FROM trigger_validation WHERE trigger_id=?", id); e != nil {
 			return e
@@ -281,7 +284,7 @@ func (s *Service) DeleteTrigger(ctx context.Context, id string, version int64) e
 	})
 }
 
-func (s *Service) RotateTriggerSecret(ctx context.Context, id string, version int64) (string, error) {
+func (s *triggers) RotateTriggerSecret(ctx context.Context, id string, version int64) (string, error) {
 	secret := newSecret()
 	e := s.retire(ctx, id, version, func(tx *sql.Tx, t Trigger) error {
 		if t.Schedule != nil {
@@ -298,7 +301,7 @@ func (s *Service) RotateTriggerSecret(ctx context.Context, id string, version in
 }
 
 // retire makes a change that ends what a trigger was allowed to do so far.
-func (s *Service) retire(ctx context.Context, id string, version int64, change func(*sql.Tx, Trigger) error) error {
+func (s *triggers) retire(ctx context.Context, id string, version int64, change func(*sql.Tx, Trigger) error) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		var t Trigger
 		if e := one(ctx, tx, "SELECT config FROM triggers WHERE id=?", id).into(jsonColumn{&t}); e != nil {

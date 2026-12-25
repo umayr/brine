@@ -23,7 +23,7 @@ const LateLimit = time.Hour
 // trigger worker. Each schedule's latest time gets one record: queued, or not
 // run and why. It inserts the grant snapshot and local-date key atomically; the
 // unique constraint keeps a day from running twice.
-func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
+func (s *dispatching) queueSchedules(ctx context.Context, now time.Time) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		grants, e := records[Trigger](ctx, tx, `SELECT config FROM triggers WHERE json_type(CAST(config AS TEXT),'$.schedule')='object' ORDER BY id`)
 		if e != nil {
@@ -45,7 +45,7 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 	})
 }
 
-func (s *Service) queueDaily(ctx context.Context, tx *sql.Tx, t Trigger, now time.Time) error {
+func (s *dispatching) queueDaily(ctx context.Context, tx *sql.Tx, t Trigger, now time.Time) error {
 	slot, e := t.Schedule.Latest(now)
 	if e != nil {
 		return storage(e)
@@ -120,7 +120,7 @@ func saveRequest(ctx context.Context, tx *sql.Tx, r IncomingRequest, was string)
 }
 
 // publishSkipped says that a scheduled time passed without a run.
-func (s *Service) publishSkipped(ctx context.Context, tx *sql.Tx, r IncomingRequest) error {
+func (s *requests) publishSkipped(ctx context.Context, tx *sql.Tx, r IncomingRequest) error {
 	t := r.Binding
-	return s.publishTx(ctx, tx, Event{ID: r.ID + ":skipped", SchemaVersion: 1, Type: "schedule.skipped", OccurredAt: s.now(), Stack: Resource{ID: t.StackID, Kind: "stack"}, Target: Resource{ID: t.TargetID}, Action: t.Action, Reason: r.Reason}, "")
+	return s.journal.outbox.publishTx(ctx, tx, Event{ID: r.ID + ":skipped", SchemaVersion: 1, Type: "schedule.skipped", OccurredAt: s.now(), Stack: Resource{ID: t.StackID, Kind: "stack"}, Target: Resource{ID: t.TargetID}, Action: t.Action, Reason: r.Reason}, "")
 }

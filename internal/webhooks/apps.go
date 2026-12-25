@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -39,6 +40,14 @@ type AppSample struct {
 	Held func() bool
 }
 
+// apps are the apps in trouble, and what Brine may do for them.
+type apps struct {
+	*database
+	outbox *outbox
+	mu     sync.Mutex
+	seen   map[string]map[string]*appSight // by target and stack
+}
+
 type appSight struct {
 	since map[string]time.Time // by broken service
 	calm  time.Time
@@ -52,10 +61,10 @@ type brokenApp struct {
 
 // ForgetApps starts the times of a target's apps again: it could not be read,
 // so nothing is known to have lasted.
-func (s *Service) ForgetApps(targetID string) {
-	s.appsMu.Lock()
-	defer s.appsMu.Unlock()
-	delete(s.apps, targetID)
+func (s *apps) ForgetApps(targetID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.seen, targetID)
 }
 
 // WatchApps takes one read of every stack of a target. It publishes
@@ -63,9 +72,9 @@ func (s *Service) ForgetApps(targetID string) {
 // of, and stack.recovered when the services that were told of run again and
 // nothing has been wrong for calmAfter. An app that is stopped or gone instead
 // is forgotten and nothing is said.
-func (s *Service) WatchApps(ctx context.Context, target Resource, samples []AppSample) error {
-	s.appsMu.Lock()
-	defer s.appsMu.Unlock()
+func (s *apps) WatchApps(ctx context.Context, target Resource, samples []AppSample) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	told, e := s.brokenApps(ctx, target.ID)
 	if e != nil {
 		return e
@@ -80,12 +89,12 @@ func (s *Service) WatchApps(ctx context.Context, target Resource, samples []AppS
 			samples = append(samples, AppSample{Stack: was.Stack})
 		}
 	}
-	if s.apps == nil {
-		s.apps = map[string]map[string]*appSight{}
+	if s.seen == nil {
+		s.seen = map[string]map[string]*appSight{}
 	}
-	before, now := s.apps[target.ID], s.now()
+	before, now := s.seen[target.ID], s.now()
 	sights := map[string]*appSight{}
-	s.apps[target.ID] = sights
+	s.seen[target.ID] = sights
 	for _, a := range samples {
 		was, known := told[a.Stack.ID]
 		if !known && len(a.Broken) == 0 || a.Held != nil && a.Held() {
@@ -139,7 +148,7 @@ func (s *Service) WatchApps(ctx context.Context, target Resource, samples []AppS
 	return nil
 }
 
-func (s *Service) brokenApps(ctx context.Context, targetID string) (map[string]brokenApp, error) {
+func (s *apps) brokenApps(ctx context.Context, targetID string) (map[string]brokenApp, error) {
 	type row struct {
 		id    string
 		value []byte
@@ -159,10 +168,10 @@ func (s *Service) brokenApps(ctx context.Context, targetID string) (map[string]b
 // tellApp publishes what became of an app and remembers it in one step. keep
 // are the services that are told of now; none forgets the app. An empty event
 // says nothing and only forgets.
-func (s *Service) tellApp(ctx context.Context, event string, stack, target Resource, services, keep []string) error {
+func (s *apps) tellApp(ctx context.Context, event string, stack, target Resource, services, keep []string) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		if event == "" {
-			s.recordAlerts(ctx, tx, []alertChange{{clears: []string{appSubject(stack.ID, target.ID)}}})
+			s.outbox.alerts.recordAlerts(ctx, tx, []alertChange{{clears: []string{appSubject(stack.ID, target.ID)}}})
 		} else if e := s.publishApp(ctx, tx, event, stack, target, "", services); e != nil {
 			return e
 		}
@@ -177,8 +186,8 @@ func (s *Service) tellApp(ctx context.Context, event string, stack, target Resou
 	})
 }
 
-func (s *Service) publishApp(ctx context.Context, tx *sql.Tx, event string, stack, target Resource, reason string, services []string) error {
-	return s.publishTx(ctx, tx, Event{ID: newID("evt_app_"), SchemaVersion: 1, Type: event, OccurredAt: s.now(), Stack: stack, Target: target, Reason: reason,
+func (s *apps) publishApp(ctx context.Context, tx *sql.Tx, event string, stack, target Resource, reason string, services []string) error {
+	return s.outbox.publishTx(ctx, tx, Event{ID: newID("evt_app_"), SchemaVersion: 1, Type: event, OccurredAt: s.now(), Stack: stack, Target: target, Reason: reason,
 		Services: services[:min(len(services), maxEventServices)]}, "")
 }
 

@@ -14,8 +14,8 @@ func validEvent(e Event) bool {
 	return e.ID != "" && len(e.ID) <= 256 && e.SchemaVersion == 1 && knownEvent(e.Type) && !e.OccurredAt.IsZero() && len(e.OperationID) <= 256 && len(e.Action) <= 64 && len(e.Outcome) <= 128 && len(e.Reason) <= 128 && len(marshal(e)) <= 4096
 }
 
-func (s *Service) Publish(ctx context.Context, event Event) error { return s.publish(ctx, event, "") }
-func (s *Service) publish(ctx context.Context, event Event, only string) error {
+func (s *outbox) Publish(ctx context.Context, event Event) error { return s.publish(ctx, event, "") }
+func (s *outbox) publish(ctx context.Context, event Event, only string) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error { return s.publishTx(ctx, tx, event, only) })
 }
 
@@ -23,7 +23,7 @@ func (s *Service) publish(ctx context.Context, event Event, only string) error {
 // no endpoint takes and no alert is made of is not stored. While there is no
 // room for its deliveries they wait, and its alerts do not. A test, for the
 // endpoint only, returns ErrCapacity instead.
-func (s *Service) publishTx(ctx context.Context, tx *sql.Tx, event Event, only string) error {
+func (s *outbox) publishTx(ctx context.Context, tx *sql.Tx, event Event, only string) error {
 	if !validEvent(event) {
 		return ErrInvalid
 	}
@@ -65,14 +65,14 @@ func (s *Service) publishTx(ctx context.Context, tx *sql.Tx, event Event, only s
 		return e
 	}
 	if room {
-		e = s.deliver(ctx, tx, event.ID, to)
+		e = s.addDeliveries(ctx, tx, event.ID, to)
 	} else {
 		e = write(ctx, tx, "INSERT INTO waiting_events(id) SELECT ? WHERE (SELECT COUNT(*) FROM waiting_events)<?", event.ID, maxDeliveries)
 	}
 	if e != nil {
 		return e
 	}
-	s.recordAlerts(ctx, tx, alerts)
+	s.alerts.recordAlerts(ctx, tx, alerts)
 	return nil
 }
 
@@ -95,13 +95,13 @@ func receivers(ctx context.Context, tx *sql.Tx, event Event, only string) ([]rec
 }
 
 // room says whether n more deliveries can be stored.
-func (s *Service) room(ctx context.Context, tx *sql.Tx, n int) (bool, error) {
+func (s *outbox) room(ctx context.Context, tx *sql.Tx, n int) (bool, error) {
 	var pending, kept int
 	e := one(ctx, tx, "SELECT (SELECT COUNT(*) FROM deliveries WHERE status IN ('pending','sending')),(SELECT COUNT(*) FROM deliveries)").into(&pending, &kept)
 	return e == nil && pending+n <= s.cfg.MaxPending && kept+n <= maxDeliveries, e
 }
 
-func (s *Service) deliver(ctx context.Context, tx *sql.Tx, event string, to []receiver) error {
+func (s *outbox) addDeliveries(ctx context.Context, tx *sql.Tx, event string, to []receiver) error {
 	now := encodeTime(s.now())
 	for _, r := range to {
 		if e := write(ctx, tx, "INSERT INTO deliveries(id,endpoint_id,event_id,url,secret,status,next_at,created,updated) VALUES(?,?,?,?,?,'pending',?,?,?)", newID("del_"), r.ID, event, r.URL, r.secret, now, now, now); e != nil {
@@ -113,7 +113,7 @@ func (s *Service) deliver(ctx context.Context, tx *sql.Tx, event string, to []re
 
 // deliverWaiting makes the deliveries of the events that waited for room, the
 // oldest first, for the endpoints that take them now.
-func (s *Service) deliverWaiting(ctx context.Context) error {
+func (s *outbox) deliverWaiting(ctx context.Context) error {
 	for more := true; more; {
 		e := s.inTx(ctx, func(tx *sql.Tx) (e error) {
 			more, e = s.deliverOldest(ctx, tx)
@@ -126,7 +126,7 @@ func (s *Service) deliverWaiting(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) deliverOldest(ctx context.Context, tx *sql.Tx) (bool, error) {
+func (s *outbox) deliverOldest(ctx context.Context, tx *sql.Tx) (bool, error) {
 	var event Event
 	e := one(ctx, tx, "SELECT payload FROM waiting_events JOIN events USING(id) ORDER BY created LIMIT 1").into(jsonColumn{&event})
 	if errors.Is(e, ErrNotFound) {
@@ -142,13 +142,13 @@ func (s *Service) deliverOldest(ctx context.Context, tx *sql.Tx) (bool, error) {
 	if room, e := s.room(ctx, tx, len(to)); e != nil || !room {
 		return false, e
 	}
-	if e := s.deliver(ctx, tx, event.ID, to); e != nil {
+	if e := s.addDeliveries(ctx, tx, event.ID, to); e != nil {
 		return false, e
 	}
 	return true, write(ctx, tx, "DELETE FROM waiting_events WHERE id=?", event.ID)
 }
 
-func (s *Service) Test(ctx context.Context, id string) (Delivery, error) {
+func (s *outbox) Test(ctx context.Context, id string) (Delivery, error) {
 	ep, _, e := endpoint(ctx, s.db, id)
 	if e != nil {
 		return Delivery{}, e
@@ -167,7 +167,7 @@ func (s *Service) Test(ctx context.Context, id string) (Delivery, error) {
 	return made[0], nil
 }
 
-func (s *Service) Deliveries(ctx context.Context, endpointID string) ([]Delivery, error) {
+func (s *outbox) Deliveries(ctx context.Context, endpointID string) ([]Delivery, error) {
 	const newest = " ORDER BY d.created DESC,d.id LIMIT 200"
 	if endpointID == "" {
 		return s.deliveries(ctx, newest)
@@ -175,7 +175,7 @@ func (s *Service) Deliveries(ctx context.Context, endpointID string) ([]Delivery
 	return s.deliveries(ctx, "WHERE d.endpoint_id=?"+newest, endpointID)
 }
 
-func (s *Service) deliveries(ctx context.Context, where string, args ...any) ([]Delivery, error) {
+func (s *outbox) deliveries(ctx context.Context, where string, args ...any) ([]Delivery, error) {
 	out, e := all(ctx, s.db, func(d *Delivery) []any {
 		return []any{&d.ID, &d.EndpointID, jsonColumn{&d.Event}, &d.Status, &d.Attempts, &d.HTTPStatus, &d.ErrorCategory, timeColumn{&d.NextAttemptAt}, timeColumn{&d.CreatedAt}, timeColumn{&d.UpdatedAt}}
 	}, "SELECT d.id,d.endpoint_id,e.payload,d.status,d.attempts,d.http_status,d.error_category,d.next_at,d.created,d.updated FROM deliveries d JOIN events e ON e.id=d.event_id "+where, args...)
@@ -187,7 +187,7 @@ func (s *Service) deliveries(ctx context.Context, where string, args ...any) ([]
 	return out, e
 }
 
-func (s *Service) Attempts(ctx context.Context, id string) ([]Attempt, error) {
+func (s *outbox) Attempts(ctx context.Context, id string) ([]Attempt, error) {
 	if n, e := count(ctx, s.db, "SELECT COUNT(*) FROM deliveries WHERE id=?", id); e != nil || n == 0 {
 		return nil, cmp.Or(e, ErrNotFound)
 	}
@@ -198,7 +198,7 @@ func (s *Service) Attempts(ctx context.Context, id string) ([]Attempt, error) {
 
 // Redeliver preserves immutable event identity but never reuses a retired URL
 // or signing credential. Attempt history is retained; the total stays bounded.
-func (s *Service) Redeliver(ctx context.Context, id string) error {
+func (s *outbox) Redeliver(ctx context.Context, id string) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		var to, url, status string
 		var secret []byte

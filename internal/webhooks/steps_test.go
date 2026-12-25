@@ -21,7 +21,7 @@ func TestQueueStep(t *testing.T) {
 	if ran, err := s.executeOne(ctx, d); !ran || err != nil {
 		t.Fatal(ran, err)
 	}
-	s.runs.Wait()
+	s.incoming.beside.Wait()
 	if got, err := s.Request(ctx, q.ID); err != nil || got.Status != "unknown" {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -41,7 +41,7 @@ func TestQueueStep(t *testing.T) {
 	if _, err := s.executeOne(ctx, d); err != nil {
 		t.Fatal(err)
 	}
-	s.runs.Wait()
+	s.incoming.beside.Wait()
 	if got, err := s.Request(ctx, q.ID); err != nil || got.Status == "completed" || d.calls != 0 {
 		t.Fatalf("ran a removed backup schedule: %+v %v", got, err)
 	}

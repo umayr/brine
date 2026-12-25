@@ -31,14 +31,14 @@ func TestReleaseBoundaryExactIncomingID(t *testing.T) {
 func TestReleaseBoundarySaturatedAdmissionDoesNotWait(t *testing.T) {
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
-	for i := 0; i < cap(s.incomingWaiters); i++ {
-		s.incomingWaiters <- struct{}{}
+	for i := 0; i < cap(s.waiters); i++ {
+		s.waiters <- struct{}{}
 	}
 	held := true
 	defer func() {
 		if held {
-			for len(s.incomingWaiters) > 0 {
-				<-s.incomingWaiters
+			for len(s.waiters) > 0 {
+				<-s.waiters
 			}
 		}
 	}()
@@ -69,8 +69,8 @@ func TestReleaseBoundarySaturatedAdmissionDoesNotWait(t *testing.T) {
 	if e != nil || len(rows) != 0 {
 		t.Fatal("saturation queued work", e)
 	}
-	for len(s.incomingWaiters) > 0 {
-		<-s.incomingWaiters
+	for len(s.waiters) > 0 {
+		<-s.waiters
 	}
 	held = false
 	accepted, e := s.Accept(ctx, tr.ID, ts, Sign([]byte(key), ts, body), body, &testDispatcher{})
@@ -85,11 +85,11 @@ func TestReleaseBoundarySaturatedAdmissionDoesNotWait(t *testing.T) {
 func TestReleaseBoundarySerialWaitCleanup(t *testing.T) {
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
-	s.incomingAdmission <- struct{}{}
+	s.admission <- struct{}{}
 	held := true
 	defer func() {
 		if held {
-			<-s.incomingAdmission
+			<-s.admission
 		}
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
@@ -97,14 +97,14 @@ func TestReleaseBoundarySerialWaitCleanup(t *testing.T) {
 	body := []byte(`{"id":"serial-wait"}`)
 	ts := strconv.FormatInt(s.now().Unix(), 10)
 	_, e := s.Accept(ctx, tr.ID, ts, Sign([]byte(key), ts, body), body, &testDispatcher{})
-	if !errors.Is(e, errAdmissionSaturated) || len(s.incomingWaiters) != 0 {
+	if !errors.Is(e, errAdmissionSaturated) || len(s.waiters) != 0 {
 		t.Fatal("serial wait leaked a burst permit", e)
 	}
 	rows, e := s.Requests(context.Background(), tr.ID)
 	if e != nil || len(rows) != 0 {
 		t.Fatal("timed out wait queued work", e)
 	}
-	<-s.incomingAdmission
+	<-s.admission
 	held = false
 	if _, e = s.Accept(context.Background(), tr.ID, ts, Sign([]byte(key), ts, body), body, &testDispatcher{}); e != nil {
 		t.Fatal("retry failed", e)

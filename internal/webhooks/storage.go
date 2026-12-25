@@ -129,7 +129,7 @@ type querier interface {
 }
 
 // inTx keeps what do writes only when do succeeds.
-func (s *Service) inTx(ctx context.Context, do func(*sql.Tx) error) error {
+func (s *database) inTx(ctx context.Context, do func(*sql.Tx) error) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
 		return storage(e)

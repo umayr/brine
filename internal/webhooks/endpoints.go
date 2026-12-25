@@ -39,7 +39,7 @@ func newSecret() string {
 
 // SaveEndpoint returns a signing key only on creation. URL changes cancel old
 // queued deliveries; they can never leak historical payloads to a new receiver.
-func (s *Service) SaveEndpoint(ctx context.Context, ep Endpoint) (Endpoint, string, error) {
+func (s *outbox) SaveEndpoint(ctx context.Context, ep Endpoint) (Endpoint, string, error) {
 	if ep.Stacks == nil {
 		ep.Stacks = []string{}
 	}
@@ -96,11 +96,11 @@ func endpoint(ctx context.Context, q querier, id string) (ep Endpoint, sealed []
 
 // cancelDeliveries ends what is queued for an endpoint. What is being sent may
 // finish.
-func (s *Service) cancelDeliveries(ctx context.Context, tx *sql.Tx, endpoint, why string) error {
+func (s *outbox) cancelDeliveries(ctx context.Context, tx *sql.Tx, endpoint, why string) error {
 	return write(ctx, tx, "UPDATE deliveries SET status='cancelled',error_category=?,updated=? WHERE endpoint_id=? AND status='pending'", why, encodeTime(s.now()), endpoint)
 }
 
-func (s *Service) DeleteEndpoint(ctx context.Context, id string, version int64) error {
+func (s *outbox) DeleteEndpoint(ctx context.Context, id string, version int64) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		ep, _, e := endpoint(ctx, tx, id)
 		if e != nil {
@@ -118,7 +118,7 @@ func (s *Service) DeleteEndpoint(ctx context.Context, id string, version int64) 
 
 // RotateSecret retires what is queued with the old key too, so that no old key
 // has to be kept.
-func (s *Service) RotateSecret(ctx context.Context, id string, version int64) (string, error) {
+func (s *outbox) RotateSecret(ctx context.Context, id string, version int64) (string, error) {
 	secret := newSecret()
 	e := s.inTx(ctx, func(tx *sql.Tx) error {
 		ep, _, e := endpoint(ctx, tx, id)

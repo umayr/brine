@@ -49,7 +49,7 @@ const observationRefresh = 6 * time.Hour
 // completely, so that what else was known of it is unavailable now, which is
 // never stopped or removed. A first reading establishes a baseline, not a
 // fabricated change.
-func (s *Service) Observe(ctx context.Context, target string, readings []Reading, whole bool) error {
+func (s *journal) Observe(ctx context.Context, target string, readings []Reading, whole bool) error {
 	if !validID(target) {
 		return ErrInvalid
 	}

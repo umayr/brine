@@ -16,7 +16,7 @@ func TestDamagedRecordIsSetAside(t *testing.T) {
 			s.now = func() time.Time { return now }
 			a, b := dailyTrigger(t, s, "a", "03:00"), dailyTrigger(t, s, "b", "03:00")
 			now = time.Date(2030, 1, 1, 3, 0, 0, 0, time.UTC)
-			if e := s.queueSchedules(ctx, now); e != nil {
+			if e := s.with(nil).queueSchedules(ctx, now); e != nil {
 				t.Fatal(e)
 			}
 			if _, e := s.db.Exec("UPDATE incoming_requests SET "+column+"=CAST('{cut' AS BLOB),created=created-1 WHERE trigger_id=?", a.ID); e != nil {
@@ -56,7 +56,7 @@ func TestDamagedRunningRecordStaysUnknown(t *testing.T) {
 			s.now = func() time.Time { return now }
 			a := dailyTrigger(t, s, "a", "03:00")
 			now = time.Date(2030, 1, 1, 3, 0, 0, 0, time.UTC)
-			if e := s.queueSchedules(ctx, now); e != nil {
+			if e := s.with(nil).queueSchedules(ctx, now); e != nil {
 				t.Fatal(e)
 			}
 			if _, e := s.db.Exec("UPDATE incoming_requests SET status='running'," + column + "=CAST('{cut' AS BLOB)"); e != nil {

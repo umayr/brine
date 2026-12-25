@@ -27,12 +27,18 @@ func change(image string) UpdateChange {
 	return UpdateChange{Step: StepMinor, Service: "db", From: "db:1.0", To: image, Images: []string{"db " + image}}
 }
 
-func ruleService(t *testing.T, d *ruleDispatcher) (*Service, *time.Time) {
+// ruled is a service whose queue works for d.
+type ruled struct {
+	*Service
+	d *ruleDispatcher
+}
+
+func ruleService(t *testing.T, d *ruleDispatcher) (ruled, *time.Time) {
 	t.Helper()
 	s := testService(t, 10)
 	now := time.Date(2030, 1, 1, 1, 0, 0, 0, time.UTC) // a Tuesday
-	s.now, s.updates = func() time.Time { return now }, d
-	return s, &now
+	s.now = func() time.Time { return now }
+	return ruled{s, d}, &now
 }
 
 func saveRule(t *testing.T, s *Service, r Trigger) Trigger {
@@ -45,9 +51,9 @@ func saveRule(t *testing.T, s *Service, r Trigger) Trigger {
 }
 
 // queued are the requests of a rule, newest first.
-func queued(t *testing.T, s *Service, id string) []IncomingRequest {
+func queued(t *testing.T, s ruled, id string) []IncomingRequest {
 	t.Helper()
-	if err := s.queueSchedules(context.Background(), s.now()); err != nil {
+	if err := s.with(s.d).queueSchedules(context.Background(), s.now()); err != nil {
 		t.Fatal(err)
 	}
 	all, err := s.Requests(context.Background(), id)
@@ -57,9 +63,9 @@ func queued(t *testing.T, s *Service, id string) []IncomingRequest {
 	return all
 }
 
-func finish(t *testing.T, s *Service, result TriggerResult) IncomingRequest {
+func finish(t *testing.T, s ruled, result TriggerResult) IncomingRequest {
 	t.Helper()
-	r, err := s.claimIncoming(context.Background(), nil)
+	r, err := s.with(s.d).claimIncoming(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +99,7 @@ func TestRuleIsValidated(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	saved := saveRule(t, s, rule("p"))
+	saved := saveRule(t, s.Service, rule("p"))
 	if !slices.Equal(saved.Steps, []string{StepSame, StepMinor}) || !saved.NoEndDate {
 		t.Fatalf("%+v", saved)
 	}
@@ -138,7 +144,7 @@ func TestRuleWindow(t *testing.T) {
 func TestRuleQueuesOnlyInItsWindow(t *testing.T) {
 	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1")}}
 	s, now := ruleService(t, d)
-	saved := saveRule(t, s, rule("p"))
+	saved := saveRule(t, s.Service, rule("p"))
 	if got := queued(t, s, saved.ID); len(got) != 0 {
 		t.Fatal("queued before its window", got)
 	}
@@ -155,7 +161,7 @@ func TestRuleQueuesOnlyInItsWindow(t *testing.T) {
 	// Not started when the window ends: it waits for the next one, and nothing
 	// is said to have been skipped.
 	*now = now.Add(3 * time.Hour)
-	r, err := s.claimIncoming(context.Background(), nil)
+	r, err := s.with(s.d).claimIncoming(context.Background())
 	if err != nil || r.Status != "cancelled" || r.Reason != "window_ended" {
 		t.Fatal(r, err)
 	}
@@ -175,10 +181,10 @@ func TestRuleQueuesOnlyInItsWindow(t *testing.T) {
 func TestRuleUpdatesOneStackOfAHostAtATime(t *testing.T) {
 	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1")}}
 	s, now := ruleService(t, d)
-	first, second := saveRule(t, s, rule("p")), saveRule(t, s, rule("q"))
+	first, second := saveRule(t, s.Service, rule("p")), saveRule(t, s.Service, rule("q"))
 	elsewhere := rule("r")
 	elsewhere.TargetID = "host_b"
-	other := saveRule(t, s, elsewhere)
+	other := saveRule(t, s.Service, elsewhere)
 	*now = now.Add(2 * time.Hour)
 	if n := len(queued(t, s, first.ID)) + len(queued(t, s, second.ID)); n != 1 {
 		t.Fatal("queued on one host:", n)
@@ -196,7 +202,7 @@ func TestRuleUpdatesOneStackOfAHostAtATime(t *testing.T) {
 func TestRuleTriesAChangeOnceInAWindow(t *testing.T) {
 	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1"), change("db:1.0.1")}}
 	s, now := ruleService(t, d)
-	saved := saveRule(t, s, rule("p"))
+	saved := saveRule(t, s.Service, rule("p"))
 	*now = now.Add(2 * time.Hour)
 	queued(t, s, saved.ID)
 	finish(t, s, TriggerResult{Status: "rejected", Reason: "image_not_plain"})
@@ -226,7 +232,7 @@ func TestRuleTriesAChangeOnceInAWindow(t *testing.T) {
 func TestRuleTriesAgainAfterARefusalThatPasses(t *testing.T) {
 	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1")}}
 	s, now := ruleService(t, d)
-	saved := saveRule(t, s, rule("p"))
+	saved := saveRule(t, s.Service, rule("p"))
 	*now = now.Add(time.Hour)
 	for n := range maxPassing + 1 {
 		if got := queued(t, s, saved.ID); len(got) != n+1 || got[0].Status != "accepted" || got[0].Change.To != "db:1.1" {
@@ -260,7 +266,7 @@ func TestRuleDoesNotRepeatAFailedVersion(t *testing.T) {
 	ctx := context.Background()
 	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1")}}
 	s, now := ruleService(t, d)
-	saved := saveRule(t, s, rule("p"))
+	saved := saveRule(t, s.Service, rule("p"))
 	*now = now.Add(2 * time.Hour)
 	queued(t, s, saved.ID)
 	finish(t, s, TriggerResult{Status: "completed", Outcome: "failure", Reason: "rolled_back"})
@@ -297,7 +303,7 @@ func TestRuleDoesNotRepeatAFailedVersion(t *testing.T) {
 func TestChangedRuleCancelsWhatItQueued(t *testing.T) {
 	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1")}}
 	s, now := ruleService(t, d)
-	saved := saveRule(t, s, rule("p"))
+	saved := saveRule(t, s.Service, rule("p"))
 	*now = now.Add(2 * time.Hour)
 	queued(t, s, saved.ID)
 	if err := s.DeleteTrigger(context.Background(), saved.ID, saved.Version); err != nil {

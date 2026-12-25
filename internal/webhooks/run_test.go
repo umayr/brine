@@ -6,10 +6,13 @@ import (
 	"time"
 )
 
+// with is the queue at work for d.
+func (s *Service) with(d TriggerDispatcher) *dispatching { return &dispatching{s.requests, d} }
+
 // executeOne is startOne and then the wait for what it started.
 func (s *Service) executeOne(ctx context.Context, d TriggerDispatcher) (bool, error) {
-	ran, e := s.startOne(ctx, d)
-	s.runs.Wait()
+	ran, e := s.with(d).startOne(ctx)
+	s.incoming.beside.Wait()
 	return ran, e
 }
 
@@ -38,13 +41,13 @@ func TestSchedulesOfOneMinuteRunSideBySide(t *testing.T) {
 	s.now = func() time.Time { return now }
 	a, b, c := dailyTrigger(t, s, "a", "03:00"), dailyTrigger(t, s, "b", "03:00"), dailyTrigger(t, s, "c", "03:00")
 	now = time.Date(2030, 1, 1, 3, 0, 0, 0, time.UTC)
-	if e := s.queueSchedules(ctx, now); e != nil {
+	if e := s.with(nil).queueSchedules(ctx, now); e != nil {
 		t.Fatal(e)
 	}
 	started, release := make(chan string, 3), make(chan struct{})
 	d := blockingDispatcher{started: started, release: release}
 	for range 2 {
-		if ran, e := s.startOne(ctx, d); !ran || e != nil {
+		if ran, e := s.with(d).startOne(ctx); !ran || e != nil {
 			t.Fatal(ran, e)
 		}
 	}
@@ -52,11 +55,11 @@ func TestSchedulesOfOneMinuteRunSideBySide(t *testing.T) {
 	<-started
 	// An agent takes two uploads at once, so the third waits, past its minute.
 	now = now.Add(20 * time.Minute)
-	if ran, e := s.startOne(ctx, d); ran || e != nil {
+	if ran, e := s.with(d).startOne(ctx); ran || e != nil {
 		t.Fatal("a third ran on the target", ran, e)
 	}
 	close(release)
-	s.runs.Wait()
+	s.incoming.beside.Wait()
 	if ran, e := s.executeOne(ctx, d); !ran || e != nil {
 		t.Fatal("the late one did not run", ran, e)
 	}
@@ -76,31 +79,31 @@ func TestScheduleWaitsForItsStackAtMostAnHour(t *testing.T) {
 		first, second := dailyTrigger(t, s, "a", "03:00"), dailyTrigger(t, s, "a", "03:00")
 		slot := time.Date(2030, 1, 1, 3, 0, 0, 0, time.UTC)
 		now = slot
-		if e := s.queueSchedules(ctx, now); e != nil {
+		if e := s.with(nil).queueSchedules(ctx, now); e != nil {
 			t.Fatal(e)
 		}
 		started, release := make(chan string, 2), make(chan struct{})
 		d := blockingDispatcher{started: started, release: release}
-		if ran, e := s.startOne(ctx, d); !ran || e != nil {
+		if ran, e := s.with(d).startOne(ctx); !ran || e != nil {
 			t.Fatal(ran, e)
 		}
 		<-started
-		if ran, e := s.startOne(ctx, d); ran || e != nil {
+		if ran, e := s.with(d).startOne(ctx); ran || e != nil {
 			t.Fatal("two requests of one stack ran at once", ran, e)
 		}
 		now = slot.Add(wait)
 		if want == "completed" { // the first ends in time
 			close(release)
-			s.runs.Wait()
+			s.incoming.beside.Wait()
 		}
 		// One that has waited too long is recorded even while its stack is busy.
-		if ran, e := s.startOne(ctx, instantDispatcher{}); !ran || e != nil {
+		if ran, e := s.with(instantDispatcher{}).startOne(ctx); !ran || e != nil {
 			t.Fatal(ran, e)
 		}
 		if want == "cancelled" {
 			close(release)
 		}
-		s.runs.Wait()
+		s.incoming.beside.Wait()
 		a, b := newest(t, s, first.ID), newest(t, s, second.ID)
 		if a.Status != "completed" {
 			a, b = b, a
@@ -126,7 +129,7 @@ func TestScheduleWaitsForOthersWorkOnItsStack(t *testing.T) {
 	s.now = func() time.Time { return now }
 	tr := saveBackup(t, s, backupSchedule("demo", "10:00"))
 	now = now.Add(time.Hour)
-	if e := s.queueSchedules(ctx, now); e != nil {
+	if e := s.with(nil).queueSchedules(ctx, now); e != nil {
 		t.Fatal(e)
 	}
 	busy := true
@@ -163,7 +166,7 @@ func TestScheduleTimeThatPassedUnseen(t *testing.T) {
 		tr := dailyTrigger(t, s, "a", "03:00")
 		now = time.Date(2030, 1, 1, 3, 0, 0, 0, time.UTC).Add(late)
 		for range 2 {
-			if e := s.queueSchedules(ctx, now); e != nil {
+			if e := s.with(nil).queueSchedules(ctx, now); e != nil {
 				t.Fatal(e)
 			}
 		}
@@ -184,7 +187,7 @@ func TestScheduleTheClocksSkippedRunsAfterTheGap(t *testing.T) {
 		t.Fatal(e)
 	}
 	now = time.Date(2030, 3, 10, 7, 30, 0, 0, time.UTC)
-	if e := s.queueSchedules(ctx, now); e != nil {
+	if e := s.with(nil).queueSchedules(ctx, now); e != nil {
 		t.Fatal(e)
 	}
 	if got := newest(t, s, tr.ID); got.Status != "accepted" || got.Reason != "schedule_due" {
@@ -212,7 +215,7 @@ func TestRequestsGetTheDeployLimit(t *testing.T) {
 	saveBackup(t, s, backupSchedule("a", "03:00"))
 	dailyTrigger(t, s, "b", "03:00")
 	now = now.Add(time.Hour)
-	if e := s.queueSchedules(ctx, now); e != nil {
+	if e := s.with(nil).queueSchedules(ctx, now); e != nil {
 		t.Fatal(e)
 	}
 	d := &limitDispatcher{given: map[string]time.Duration{}}

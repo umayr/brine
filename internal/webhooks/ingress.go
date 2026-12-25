@@ -16,10 +16,16 @@ import (
 // Saturation is retryable admission pressure, not evidence of a stack action.
 var errAdmissionSaturated = errors.Join(ErrBusy, errors.New("webhook admission saturated"))
 
+// ingress takes deliveries into the queue.
+type ingress struct {
+	*requests
+	admission, waiters, pushReads chan struct{}
+}
+
 // Ingress is mounted outside cookie authentication on an exact /hooks/{id}
 // POST route. It performs its own mandatory HMAC authentication. No cookie,
 // bearer token, query argument or submitted action can expand the grant.
-func (s *Service) Ingress(dispatcher TriggerDispatcher) http.Handler {
+func (s *ingress) Ingress(dispatcher TriggerDispatcher) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
@@ -64,11 +70,11 @@ func (s *Service) Ingress(dispatcher TriggerDispatcher) http.Handler {
 
 // isPush reports whether the trigger takes a forge's push events, whose bodies
 // are larger. Anything else, readable or not, is held to the small signed format.
-func (s *Service) isPush(ctx context.Context, id string) bool {
+func (s *ingress) isPush(ctx context.Context, id string) bool {
 	// Saturated: Accept says so without waiting for the database.
 	select {
-	case s.incomingWaiters <- struct{}{}:
-		defer func() { <-s.incomingWaiters }()
+	case s.waiters <- struct{}{}:
+		defer func() { <-s.waiters }()
 	default:
 		return false
 	}
@@ -114,7 +120,7 @@ func refuse(w http.ResponseWriter, e error) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
 }
 
-func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, body []byte, dispatcher TriggerDispatcher) (IncomingRequest, error) {
+func (s *ingress) Accept(ctx context.Context, id, timestamp, signature string, body []byte, dispatcher TriggerDispatcher) (IncomingRequest, error) {
 	var zero IncomingRequest
 	if len(body) > 4096 || len(timestamp) > 20 || len(signature) > 80 {
 		return zero, ErrUnauthorized
@@ -124,8 +130,8 @@ func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, b
 	// Bound database lookup waiters before authentication too. This is a
 	// resource limit, not action admission; no work is queued by this permit.
 	select {
-	case s.incomingWaiters <- struct{}{}:
-		defer func() { <-s.incomingWaiters }()
+	case s.waiters <- struct{}{}:
+		defer func() { <-s.waiters }()
 	default:
 		return zero, errAdmissionSaturated
 	}
@@ -160,7 +166,7 @@ func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, b
 
 // triggerKey reads a trigger, its stored form and its signing secret. An unknown
 // trigger is unauthorized.
-func (s *Service) triggerKey(ctx context.Context, id string) (trigger Trigger, config, key []byte, err error) {
+func (s *ingress) triggerKey(ctx context.Context, id string) (trigger Trigger, config, key []byte, err error) {
 	lookupCtx, stopLookup := context.WithTimeout(ctx, 5*time.Second)
 	defer stopLookup()
 	var sealed []byte
@@ -186,13 +192,13 @@ type admission struct {
 }
 
 // admit queues an authenticated delivery, once for each of its IDs.
-func (s *Service) admit(ctx context.Context, a admission, dispatcher TriggerDispatcher) (IncomingRequest, error) {
+func (s *ingress) admit(ctx context.Context, a admission, dispatcher TriggerDispatcher) (IncomingRequest, error) {
 	var zero IncomingRequest
 	waitCtx, stopWaiting := context.WithTimeout(ctx, 5*time.Second)
 	defer stopWaiting()
 	select {
-	case s.incomingAdmission <- struct{}{}:
-		defer func() { <-s.incomingAdmission }()
+	case s.admission <- struct{}{}:
+		defer func() { <-s.admission }()
 	case <-waitCtx.Done():
 		return zero, errAdmissionSaturated
 	}
@@ -204,7 +210,7 @@ func (s *Service) admit(ctx context.Context, a admission, dispatcher TriggerDisp
 	if before, e := a.earlier(ctx, s.db); !errors.Is(e, ErrNotFound) {
 		return before, e
 	}
-	if !s.incomingAdmissionAvailable() {
+	if s.incoming.stopped() {
 		return zero, errStorage
 	}
 	if dispatcher == nil {
@@ -266,7 +272,7 @@ func (a admission) earlier(ctx context.Context, q querier) (IncomingRequest, err
 // accept decides after the dispatcher's validation, and queues. Everything is
 // read again: concurrent changes or revocation must invalidate the authenticated
 // snapshot, not turn it into a newly expanded grant.
-func (s *Service) accept(ctx context.Context, tx *sql.Tx, a admission) (IncomingRequest, error) {
+func (s *ingress) accept(ctx context.Context, tx *sql.Tx, a admission) (IncomingRequest, error) {
 	var zero IncomingRequest
 	t := a.trigger
 	if stands, e := a.stands(ctx, tx); e != nil || !stands {
@@ -275,7 +281,7 @@ func (s *Service) accept(ctx context.Context, tx *sql.Tx, a admission) (Incoming
 	if before, e := a.earlier(ctx, tx); !errors.Is(e, ErrNotFound) {
 		return before, e
 	}
-	if !s.incomingAdmissionAvailable() {
+	if s.incoming.stopped() {
 		return zero, errStorage
 	}
 	now := s.now()
@@ -300,7 +306,7 @@ func (s *Service) accept(ctx context.Context, tx *sql.Tx, a admission) (Incoming
 	return r, write(ctx, tx, "UPDATE incoming_requests SET digest=?,binding=? WHERE id=?", a.digest, a.config, r.ID)
 }
 
-func (s *Service) Requests(ctx context.Context, triggerID string) ([]IncomingRequest, error) {
+func (s *requests) Requests(ctx context.Context, triggerID string) ([]IncomingRequest, error) {
 	const newest = " ORDER BY created DESC,id LIMIT 200"
 	if triggerID == "" {
 		return records[IncomingRequest](ctx, s.db, "SELECT record FROM incoming_requests"+newest)

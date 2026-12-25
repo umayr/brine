@@ -134,7 +134,7 @@ func TestExecutionRevalidationAndUnknownRecovery(t *testing.T) {
 	tr, key := testTrigger(t, s)
 	d := &testDispatcher{}
 	acceptRequest(s, tr, key, `{"id":"restart-crash"}`, d)
-	claimed, e := s.claimIncoming(ctx, nil)
+	claimed, e := s.with(nil).claimIncoming(ctx)
 	if e != nil || claimed.Status != "running" {
 		t.Fatal("claim failed", e)
 	}
@@ -274,7 +274,7 @@ func TestStacksOwnSchedulesAreNotLimitedTogether(t *testing.T) {
 		t.Fatalf("%d triggers listed, %v", len(all), e)
 	}
 	now = now.Add(2 * time.Hour)
-	if e := s.queueSchedules(ctx, now); e != nil {
+	if e := s.with(nil).queueSchedules(ctx, now); e != nil {
 		t.Fatal(e)
 	}
 	var backups int

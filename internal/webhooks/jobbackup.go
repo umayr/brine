@@ -32,12 +32,12 @@ func backupID(now time.Time, requestID string) string {
 }
 
 // BackupTrigger is the backup schedule of a stack, or nil.
-func (s *Service) BackupTrigger(ctx context.Context, stackID string) (*Trigger, error) {
+func (s *triggers) BackupTrigger(ctx context.Context, stackID string) (*Trigger, error) {
 	return s.stackTrigger(ctx, stackID, ActionBackup)
 }
 
 // stackTrigger is a stack's one trigger of an action, or nil.
-func (s *Service) stackTrigger(ctx context.Context, stackID, action string) (*Trigger, error) {
+func (s *triggers) stackTrigger(ctx context.Context, stackID, action string) (*Trigger, error) {
 	return firstRecord[Trigger](ctx, s.db, "SELECT config FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action')=? AND json_extract(CAST(config AS TEXT),'$.stack_id')=?", action, stackID)
 }
 
@@ -62,19 +62,19 @@ const (
 
 // LastBackup is the newest recorded run of a backup schedule, run or not, or
 // nil when none is recorded.
-func (s *Service) LastBackup(ctx context.Context, triggerID string) (*IncomingRequest, error) {
+func (s *requests) LastBackup(ctx context.Context, triggerID string) (*IncomingRequest, error) {
 	return firstRecord[IncomingRequest](ctx, s.db, "SELECT record FROM incoming_requests WHERE trigger_id=?"+newestFirst, triggerID)
 }
 
 // LastBackupSuccess is the newest run that reported success, or nil.
-func (s *Service) LastBackupSuccess(ctx context.Context, triggerID string) (*IncomingRequest, error) {
+func (s *requests) LastBackupSuccess(ctx context.Context, triggerID string) (*IncomingRequest, error) {
 	return firstRecord[IncomingRequest](ctx, s.db, "SELECT record FROM incoming_requests WHERE trigger_id=? AND "+succeededRun+newestFirst, triggerID)
 }
 
 // BackUpNow queues one run of a backup schedule. It refuses with ErrBusy while
 // anything for the stack is queued, running or unresolved; nothing is queued
 // for later.
-func (s *Service) BackUpNow(ctx context.Context, triggerID string) (IncomingRequest, error) {
+func (s *requests) BackUpNow(ctx context.Context, triggerID string) (IncomingRequest, error) {
 	var t Trigger
 	if e := one(ctx, s.db, "SELECT config FROM triggers WHERE id=?", triggerID).into(jsonColumn{&t}); e != nil {
 		return IncomingRequest{}, e

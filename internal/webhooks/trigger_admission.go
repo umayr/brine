@@ -23,7 +23,7 @@ func busyQuery(t Trigger) string {
 	return busyRequests
 }
 
-func (s *Service) reserveValidation(ctx context.Context, t Trigger) error {
+func (s *ingress) reserveValidation(ctx context.Context, t Trigger) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		if n, e := count(ctx, tx, busyQuery(t), t.StackID, t.TargetID); e != nil || n > 0 {
 			return cmp.Or(e, ErrBusy)
@@ -48,7 +48,7 @@ func (s *Service) reserveValidation(ctx context.Context, t Trigger) error {
 // admitIncoming is the dispatch linearization point, AFTER external validation.
 // Revocation/expiry before this transaction prevents execution. Once durably
 // admitted, an in-flight action may finish, but it is never replayed.
-func (s *Service) admitIncoming(ctx context.Context, r *IncomingRequest) (bool, error) {
+func (s *requests) admitIncoming(ctx context.Context, r *IncomingRequest) (bool, error) {
 	var allowed bool
 	e := s.inTx(ctx, func(tx *sql.Tx) (e error) {
 		if allowed, e = grantStands(ctx, tx, r.Binding, s.now()); e != nil {
@@ -73,7 +73,7 @@ func (s *Service) admitIncoming(ctx context.Context, r *IncomingRequest) (bool, 
 // ResolveRequest releases an uncertain binding only after an authenticated
 // operator has independently inspected the target. It does not change the
 // reported outcome or cause an execution. The caller must require review/CSRF.
-func (s *Service) ResolveRequest(ctx context.Context, id string, expectedUpdated time.Time) error {
+func (s *requests) ResolveRequest(ctx context.Context, id string, expectedUpdated time.Time) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		r, e := request(ctx, tx, id)
 		if e != nil {

@@ -10,53 +10,39 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"time"
 )
 
+// Service is one database and what works with it, a type for each subject. Their
+// exported methods are the Service's.
 type Service struct {
-	db                *sql.DB
-	lock              *os.File
-	crypt             cipher.AEAD
-	client            *http.Client
-	privateClient     *http.Client // for alert destinations on a private network
-	sink              sink
-	cfg               Config
-	now               func() time.Time
-	running           atomic.Bool
-	lifecycle         sync.Mutex
-	cancel            context.CancelFunc
-	done              chan struct{}
-	incomingRunning   bool
-	updates           UpdateChooser // set when the triggers run
-	incomingCancel    context.CancelFunc
-	incomingDone      chan struct{}
-	runs              sync.WaitGroup // requests running beside the queue
-	retryPause        time.Duration  // first pause after a storage failure
-	deliveryFailing   atomic.Int32
-	incomingFailing   atomic.Int32
-	incomingAdmission chan struct{}
-	incomingWaiters   chan struct{}
-	pushReads         chan struct{}
-	appsMu            sync.Mutex
-	apps              map[string]map[string]*appSight // by target and stack
-	alertsLost        atomic.Bool
-	alertPause        atomic.Int64 // no alert is sent before this time
-	stranded          atomic.Bool  // a send's result was not saved
-	sendMu            sync.Mutex
-	sending           map[string]bool // endpoints and alert destinations being sent to
-	sends             sync.WaitGroup
-	sent              chan struct{} // told when a send ended
-	samplingStatus    atomic.Int32
-	closed            bool
-	closeOnce         sync.Once
-	closeErr          error
+	*database
+	*senders
+	*alerts
+	*outbox
+	*journal
+	*triggers
+	*requests
+	*ingress
+	*apps
+	sampler   sampler
+	delivery  worker
+	lock      *os.File
+	closeOnce sync.Once
+	closeErr  error
+}
+
+// database is what every subject has.
+type database struct {
+	db    *sql.DB
+	crypt cipher.AEAD
+	cfg   Config
+	now   func() time.Time
 }
 
 func newID(prefix string) string {
@@ -64,12 +50,12 @@ func newID(prefix string) string {
 	rand.Read(b) // never fails
 	return prefix + hex.EncodeToString(b)
 }
-func (s *Service) seal(clear []byte) []byte {
+func (s *database) seal(clear []byte) []byte {
 	n := make([]byte, s.crypt.NonceSize())
 	rand.Read(n)
 	return s.crypt.Seal(n, n, clear, []byte("brine-webhooks-v1"))
 }
-func (s *Service) unseal(b []byte) ([]byte, error) {
+func (s *database) unseal(b []byte) ([]byte, error) {
 	n := s.crypt.NonceSize()
 	if len(b) < n {
 		return nil, storage(errDamaged)
@@ -112,11 +98,22 @@ func Open(cfg Config) (*Service, error) {
 	block, _ := aes.NewCipher(cfg.EncryptionKey)
 	crypt, _ := cipher.NewGCM(block)
 	cfg.EncryptionKey = nil // Do not retain an additional cleartext copy.
-	s := &Service{db: db, lock: lock, crypt: crypt, client: client, privateClient: (&deliveryNetwork{private: true}).client(), cfg: cfg, now: func() time.Time { return time.Now().UTC() }, incomingAdmission: make(chan struct{}, 1), incomingWaiters: make(chan struct{}, 64), pushReads: make(chan struct{}, maxPushReads), retryPause: time.Second, sending: map[string]bool{}, sent: make(chan struct{}, 1)}
+	d := &database{db, crypt, cfg, func() time.Time { return time.Now().UTC() }}
 	if cfg.Now != nil {
-		s.now = cfg.Now
+		d.now = cfg.Now
 	}
-	s.sink = httpSink{s}
+	out := &senders{client: client, privateClient: (&deliveryNetwork{private: true}).client(), sending: map[string]bool{}, sent: make(chan struct{}, 1)}
+	s := &Service{database: d, senders: out, lock: lock}
+	s.alerts = &alerts{database: d, senders: out}
+	s.outbox = &outbox{database: d, senders: out, alerts: s.alerts}
+	s.sink = s.outbox
+	s.journal = &journal{database: d, outbox: s.outbox}
+	s.triggers = &triggers{d}
+	s.requests = &requests{database: d, journal: s.journal}
+	s.ingress = &ingress{requests: s.requests, admission: make(chan struct{}, 1), waiters: make(chan struct{}, 64), pushReads: make(chan struct{}, maxPushReads)}
+	s.apps = &apps{database: d, outbox: s.outbox}
+	s.sampler.sample = cfg.Sample
+	s.delivery.pause, s.incoming.pause = time.Second, time.Second
 	ctx := context.Background()
 	// The exclusive process lock proves a previous delivery lease is abandoned.
 	for _, step := range []func(context.Context) error{s.checkKey, s.recoverClaims, s.recoverOperations, s.recoverIncoming} {
@@ -197,7 +194,7 @@ func openDatabase(path string) (*sql.DB, error) {
 }
 
 // checkKey refuses a key that is not the one the database was made with.
-func (s *Service) checkKey(ctx context.Context) error {
+func (s *database) checkKey(ctx context.Context) error {
 	const known = "brine-webhooks-key-v1"
 	var verifier []byte
 	e := one(ctx, s.db, "SELECT value FROM metadata WHERE key='key-check'").into(&verifier)
@@ -221,8 +218,63 @@ func (s *Service) checkKey(ctx context.Context) error {
 	return e
 }
 
+// Run is the delivery worker: it prunes, reconciles, delivers and alerts, until
+// ctx ends.
+func (s *Service) Run(ctx context.Context) error {
+	ctx, end, e := s.delivery.begin(ctx)
+	if e != nil {
+		return e
+	}
+	defer end()
+	s.delivery.beside.Go(func() { s.sampler.run(ctx) })
+	defer s.sends.Wait()
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	lastPrune := time.Time{}
+	// A send whose result was not saved, by this process or an earlier one,
+	// is read as unconfirmed before anything else is sent.
+	s.stranded.Store(true)
+	started := false
+	pass := func() error {
+		started = false
+		// One step that fails does not keep the others from running.
+		var pruned error
+		if s.now().Sub(lastPrune) >= 10*time.Minute {
+			if pruned = s.prune(ctx); pruned == nil {
+				lastPrune = s.now()
+			}
+		}
+		metadata := s.ReconcileMetadata(ctx)
+		operations := s.reconcileOperations(ctx)
+		waiting := s.deliverWaiting(ctx)
+		var send error
+		if s.stranded.Load() && len(s.sendingTo()) == 0 {
+			if send = s.recoverClaims(ctx); send == nil {
+				s.stranded.Store(false)
+			}
+		}
+		if !s.stranded.Load() {
+			started, send = s.startDelivery(ctx)
+		}
+		told := s.startAlert(ctx)
+		started = started || told
+		return errors.Join(pruned, metadata, operations, waiting, send)
+	}
+	for ctx.Err() == nil && s.delivery.untilStored(ctx, pass) == nil {
+		if started {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+		case <-s.sent:
+		case <-ticker.C:
+		}
+	}
+	return nil
+}
+
 // recoverClaims charges abandoned sends against their already reserved attempt.
-func (s *Service) recoverClaims(ctx context.Context) error {
+func (s *outbox) recoverClaims(ctx context.Context) error {
 	return write(ctx, s.db, `UPDATE deliveries SET status=CASE
  WHEN NOT EXISTS(SELECT 1 FROM endpoints ep WHERE ep.id=deliveries.endpoint_id AND json_extract(CAST(ep.config AS TEXT),'$.url')=deliveries.url AND ep.secret=deliveries.secret) THEN 'cancelled'
  WHEN attempts>=8 OR created<? THEN 'exhausted' ELSE 'pending' END,
@@ -231,23 +283,9 @@ func (s *Service) recoverClaims(ctx context.Context) error {
 
 func (s *Service) Close() error {
 	s.closeOnce.Do(func() {
-		s.lifecycle.Lock()
-		s.closed = true
-		if s.cancel != nil {
-			s.cancel()
-		}
-		done := s.done
-		if s.incomingCancel != nil {
-			s.incomingCancel()
-		}
-		incomingDone := s.incomingDone
-		s.lifecycle.Unlock()
-		if done != nil {
-			<-done
-		}
-		if incomingDone != nil {
-			<-incomingDone
-		}
+		delivered, ran := s.delivery.stop(), s.incoming.stop()
+		delivered()
+		ran()
 		s.client.CloseIdleConnections()
 		s.privateClient.CloseIdleConnections()
 		s.closeErr = s.db.Close()
@@ -274,7 +312,7 @@ CREATE TABLE IF NOT EXISTS attempts(delivery_id TEXT NOT NULL REFERENCES deliver
  error_category TEXT NOT NULL, PRIMARY KEY(delivery_id,number));
 `
 
-func (s *Service) Endpoints(ctx context.Context) ([]Endpoint, error) {
+func (s *outbox) Endpoints(ctx context.Context) ([]Endpoint, error) {
 	return records[Endpoint](ctx, s.db, "SELECT config FROM endpoints ORDER BY id LIMIT 100")
 }
 

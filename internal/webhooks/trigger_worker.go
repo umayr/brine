@@ -10,17 +10,30 @@ import (
 	"time"
 )
 
-// A known-stopped worker cannot promise processing for new work. Initial
-// offline/component services remain usable; authenticated duplicates are reads.
-func (s *Service) incomingAdmissionAvailable() bool {
-	s.lifecycle.Lock()
-	defer s.lifecycle.Unlock()
-	return !s.closed && (s.incomingDone == nil || s.incomingRunning)
+// requests is the queue. A known-stopped worker cannot promise processing for new
+// work. Initial offline/component services remain usable; authenticated
+// duplicates are reads.
+type requests struct {
+	*database
+	journal  *journal
+	incoming worker
+}
+
+// dispatching is the queue at work, for as long as RunTriggers runs.
+type dispatching struct {
+	*requests
+	does TriggerDispatcher
+}
+
+// busy says others work on the stack of t.
+func (s *dispatching) busy(ctx context.Context, t Trigger) bool {
+	checker, ok := s.does.(BusyChecker)
+	return ok && checker.Busy(ctx, t)
 }
 
 // recoverIncoming ends what an earlier Brine was running: as its operation says,
 // or as unknown.
-func (s *Service) recoverIncoming(ctx context.Context) error {
+func (s *requests) recoverIncoming(ctx context.Context) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		running, e := records[IncomingRequest](ctx, tx, "SELECT record FROM incoming_requests WHERE status='running'")
 		if e != nil {
@@ -63,63 +76,55 @@ func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher)
 	if dispatcher == nil {
 		return ErrUnsupported
 	}
-	s.lifecycle.Lock()
-	if s.closed || s.incomingRunning {
-		s.lifecycle.Unlock()
-		return ErrConflict
+	ctx, end, e := s.incoming.begin(ctx)
+	if e != nil {
+		return e
 	}
-	s.incomingRunning = true
-	s.updates, _ = dispatcher.(UpdateChooser)
-	ctx, s.incomingCancel = context.WithCancel(ctx)
-	s.incomingDone = make(chan struct{})
-	done := s.incomingDone
-	s.lifecycle.Unlock()
-	defer func() { s.lifecycle.Lock(); close(done); s.incomingRunning = false; s.lifecycle.Unlock() }()
-	// Runs before the above: a stopping worker waits for what it runs to record
-	// how it ended.
-	defer func() { s.incomingCancel(); s.runs.Wait() }()
+	// A stopping worker waits for what it runs to record how it ended.
+	defer end()
+	(&dispatching{s.requests, dispatcher}).loop(ctx)
+	return nil
+}
+
+func (s *dispatching) loop(ctx context.Context) {
 	if ctx.Err() != nil {
-		return nil
+		return
 	}
 	// Each step is tried until storage takes it, so an error here means only
 	// that the worker is stopping.
-	retry := func(step func() error) bool { return s.untilStored(ctx, &s.incomingFailing, step) == nil }
-	if !retry(func() error { return errors.Join(s.setAsideDamaged(ctx), s.recoverIncoming(ctx)) }) || !retry(func() error { return s.resumeSettling(ctx, dispatcher) }) {
-		return nil
+	retry := func(step func() error) bool { return s.incoming.untilStored(ctx, step) == nil }
+	if !retry(func() error { return errors.Join(s.setAsideDamaged(ctx), s.recoverIncoming(ctx)) }) || !retry(func() error { return s.resumeSettling(ctx) }) {
+		return
+	}
+	// A record that stops reading is set aside, so that it does not stop the
+	// queue.
+	checked := func(e error) error {
+		if e != nil {
+			_ = s.setAsideDamaged(ctx)
+		}
+		return e
 	}
 	// The first pass queues what came due while Brine was away, within the limit.
 	var lastMinute time.Time
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
-	for {
-		if ctx.Err() != nil {
-			return nil
-		}
-		// A record that stops reading is set aside, so that it does not stop
-		// the queue.
-		checked := func(e error) error {
-			if e != nil {
-				_ = s.setAsideDamaged(ctx)
-			}
-			return e
-		}
+	for ctx.Err() == nil {
 		if advanceScheduleMinute(&lastMinute, s.now()) && !retry(func() error {
-			return checked(errors.Join(s.settleUnknown(ctx, dispatcher), s.queueSchedules(ctx, s.now())))
+			return checked(errors.Join(s.settleUnknown(ctx), s.queueSchedules(ctx, s.now())))
 		}) {
-			return nil
+			return
 		}
 		// Only claiming returns an error here: nothing was sent, so trying
 		// again sends nothing twice.
 		started := false
-		if !retry(func() (e error) { started, e = s.startOne(ctx, dispatcher); return checked(e) }) {
-			return nil
+		if !retry(func() (e error) { started, e = s.startOne(ctx); return checked(e) }) {
+			return
 		}
 		if started {
 			continue
 		}
 		select {
 		case <-ctx.Done():
-			return nil
 		case <-ticker.C:
 		}
 	}
@@ -134,10 +139,10 @@ func advanceScheduleMinute(last *time.Time, now time.Time) bool {
 	return forward
 }
 
-func (s *Service) claimIncoming(ctx context.Context, busy func(Trigger) bool) (IncomingRequest, error) {
+func (s *dispatching) claimIncoming(ctx context.Context) (IncomingRequest, error) {
 	var r IncomingRequest
 	e := s.inTx(ctx, func(tx *sql.Tx) (e error) {
-		if r, e = s.nextIncoming(ctx, tx, busy); e != nil {
+		if r, e = s.nextIncoming(ctx, tx); e != nil {
 			return e
 		}
 		stands, e := grantStands(ctx, tx, r.Binding, s.now())
@@ -168,8 +173,8 @@ func (s *Service) claimIncoming(ctx context.Context, busy func(Trigger) bool) (I
 // nextIncoming is the oldest queued request that can be claimed now, or one
 // that has waited too long to be, or ErrNotFound. A stack runs one request at a
 // time, none after an unknown outcome, and a target perTarget besides backups. A
-// scheduled one also waits while busy says others work on its stack.
-func (s *Service) nextIncoming(ctx context.Context, tx *sql.Tx, busy func(Trigger) bool) (IncomingRequest, error) {
+// scheduled one also waits while others work on its stack.
+func (s *dispatching) nextIncoming(ctx context.Context, tx *sql.Tx) (IncomingRequest, error) {
 	const sameTarget = `json_extract(CAST(o.binding AS TEXT),'$.target_id')=json_extract(CAST(q.binding AS TEXT),'$.target_id')`
 	type waiting struct {
 		IncomingRequest
@@ -187,7 +192,7 @@ func (s *Service) nextIncoming(ctx context.Context, tx *sql.Tx, busy func(Trigge
 		}
 		t := w.Binding
 		_, late := t.late(w.CreatedAt, s.now())
-		if late || !w.held && (t.Action == ActionBackup || w.running < perTarget) && !(t.Schedule != nil && busy != nil && busy(t)) {
+		if late || !w.held && (t.Action == ActionBackup || w.running < perTarget) && !(t.Schedule != nil && s.busy(ctx, t)) {
 			return w.IncomingRequest, nil
 		}
 	}
@@ -212,12 +217,8 @@ const backupRunTimeout = 2 * time.Hour
 
 // startOne claims the next queued request and runs it beside the queue, so one
 // stack's long deploy or backup does not make another stack's wait.
-func (s *Service) startOne(ctx context.Context, d TriggerDispatcher) (bool, error) {
-	var busy func(Trigger) bool
-	if checker, ok := d.(BusyChecker); ok {
-		busy = func(t Trigger) bool { return checker.Busy(ctx, t) }
-	}
-	r, e := s.claimIncoming(ctx, busy)
+func (s *dispatching) startOne(ctx context.Context) (bool, error) {
+	r, e := s.claimIncoming(ctx)
 	if errors.Is(e, ErrNotFound) {
 		return false, nil
 	}
@@ -225,13 +226,13 @@ func (s *Service) startOne(ctx context.Context, d TriggerDispatcher) (bool, erro
 		return false, e
 	}
 	if r.Status != "cancelled" {
-		s.runs.Go(func() { s.run(ctx, d, r) })
+		s.incoming.beside.Go(func() { s.run(ctx, r) })
 	}
 	return true, nil
 }
 
 // run dispatches one claimed request and records how it ended.
-func (s *Service) run(ctx context.Context, d TriggerDispatcher, claimed IncomingRequest) {
+func (s *dispatching) run(ctx context.Context, claimed IncomingRequest) {
 	r, t := claimed, claimed.Binding
 	result := TriggerResult{Status: "rejected", Reason: "admission_denied"}
 	timeout := s.cfg.RunTimeout
@@ -240,24 +241,24 @@ func (s *Service) run(ctx context.Context, d TriggerDispatcher, claimed Incoming
 	}
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	if d.Validate(runCtx, t) == nil {
+	if s.does.Validate(runCtx, t) == nil {
 		var admitted bool
-		if s.untilStored(ctx, &s.incomingFailing, func() (e error) {
+		if s.incoming.untilStored(ctx, func() (e error) {
 			r = claimed
 			admitted, e = s.admitIncoming(ctx, &r)
 			return e
 		}) != nil || !admitted {
 			return
 		}
-		result = safeExecute(runCtx, d, t, r)
+		result = safeExecute(runCtx, s.does, t, r)
 	}
 	if result.Status == StatusSent {
 		// The deploy goes on past this request's time limit.
 		r.Deploy = result.Deploy
-		if ref := r.Deploy; ref != nil && s.untilStored(ctx, &s.incomingFailing, func() error { return s.NoteDeploy(ctx, r.ID, *ref) }) != nil {
+		if ref := r.Deploy; ref != nil && s.incoming.untilStored(ctx, func() error { return s.NoteDeploy(ctx, r.ID, *ref) }) != nil {
 			return
 		}
-		s.follow(ctx, d, r)
+		s.follow(ctx, r)
 		return
 	}
 	s.recordResult(ctx, r, result)
@@ -266,14 +267,14 @@ func (s *Service) run(ctx context.Context, d TriggerDispatcher, claimed Incoming
 // recordResult saves how a claimed request ended, however long storage takes to
 // accept it. One Brine stops before saving stays running, and the next start
 // reads it as unknown.
-func (s *Service) recordResult(ctx context.Context, r IncomingRequest, result TriggerResult) {
-	if s.untilStored(ctx, &s.incomingFailing, func() error { return s.finishIncoming(r, result) }) != nil {
+func (s *requests) recordResult(ctx context.Context, r IncomingRequest, result TriggerResult) {
+	if s.incoming.untilStored(ctx, func() error { return s.finishIncoming(r, result) }) != nil {
 		log.Print("webhooks: a request's result could not be recorded; inspect the request and the stack's history")
 	}
 }
 
 // finishIncoming records how a claimed request ended.
-func (s *Service) finishIncoming(r IncomingRequest, result TriggerResult) error {
+func (s *requests) finishIncoming(r IncomingRequest, result TriggerResult) error {
 	if !slices.Contains([]string{"completed", "rejected", "unknown"}, result.Status) {
 		result = unconfirmed
 	}
@@ -300,7 +301,7 @@ func (s *Service) finishIncoming(r IncomingRequest, result TriggerResult) error 
 		return e
 	}
 	if r.Status == "rejected" {
-		_ = s.recordRejectedRequest(ctx, r) // or by reconcileRejectedRequests
+		_ = s.journal.recordRejectedRequest(ctx, r) // or later by reconcileRejectedRequests
 	}
 	return nil
 }

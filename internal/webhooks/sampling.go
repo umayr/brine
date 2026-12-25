@@ -1,40 +1,44 @@
 package webhooks
 
 import (
+	"cmp"
 	"context"
+	"sync/atomic"
 	"time"
 )
 
-// startSampling samples beside the delivery worker, until the returned function
-// has waited for the last sample.
-func (s *Service) startSampling(ctx context.Context) func() {
-	if s.cfg.Sample == nil {
-		return func() {}
+// sampler takes Config.Sample again and again beside the delivery worker.
+type sampler struct {
+	sample func(context.Context) error
+	state  atomic.Value // what health says, once it ran
+}
+
+func (s *sampler) health() string {
+	if s.sample == nil {
+		return "disabled"
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		defer s.samplingStatus.Store(3)
-		ticker := time.NewTicker(5 * time.Second)
-		defer ticker.Stop()
-		for {
-			if ctx.Err() != nil {
-				return
-			}
-			s.samplingStatus.Store(1)
-			bounded, c := context.WithTimeout(ctx, 30*time.Second)
-			e := s.cfg.Sample(bounded)
-			c()
-			if e != nil {
-				s.samplingStatus.Store(2)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
+	state, _ := s.state.Load().(string)
+	return cmp.Or(state, "stopped")
+}
+
+func (s *sampler) run(ctx context.Context) {
+	if s.sample == nil {
+		return
+	}
+	defer s.state.Store("stopped")
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		s.state.Store("running")
+		bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
+		e := s.sample(bounded)
+		cancel()
+		if e != nil {
+			s.state.Store("unavailable")
 		}
-	}()
-	return func() { cancel(); <-done }
+		select {
+		case <-ctx.Done():
+		case <-ticker.C:
+		}
+	}
 }

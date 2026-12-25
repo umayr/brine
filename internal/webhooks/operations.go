@@ -10,12 +10,18 @@ import (
 
 const operationSchema = `CREATE TABLE IF NOT EXISTS lifecycle_records(id TEXT PRIMARY KEY,base BLOB NOT NULL,started INTEGER NOT NULL DEFAULT 0,terminal BLOB,accepted_sent INTEGER NOT NULL DEFAULT 0,started_sent INTEGER NOT NULL DEFAULT 0,terminal_sent INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL);`
 
+// journal is what Brine and its operations did, kept until it is published.
+type journal struct {
+	*database
+	outbox *outbox
+}
+
 func NewOperationID() string { return newID("op_") }
 
 func (o *Operation) ID() string { return o.id }
 
 type Operation struct {
-	s         *Service
+	journal   *journal
 	id        string
 	version   string
 	snapshots []EventSnapshot
@@ -31,18 +37,18 @@ func (o *Operation) Report(version string, snapshots []EventSnapshot) {
 // BeginOperation durably records intent before admission or any operation child.
 // Stable request IDs prevent accidental replay by an adapter. Fanout is retried
 // independently from execution; a receiver outage cannot change the outcome.
-func (s *Service) BeginOperation(ctx context.Context, event Event) (*Operation, error) {
+func (s *journal) BeginOperation(ctx context.Context, event Event) (*Operation, error) {
 	return s.begin(ctx, event, false)
 }
 
 // BeginSentOperation records an operation as started in the same write, for a
 // request that is about to be sent whether or not the journal can be written.
 // One that restarts unfinished then recovers as unknown, never as rejected.
-func (s *Service) BeginSentOperation(ctx context.Context, event Event) (*Operation, error) {
+func (s *journal) BeginSentOperation(ctx context.Context, event Event) (*Operation, error) {
 	return s.begin(ctx, event, true)
 }
 
-func (s *Service) begin(ctx context.Context, event Event, sent bool) (*Operation, error) {
+func (s *journal) begin(ctx context.Context, event Event, sent bool) (*Operation, error) {
 	event.Type = "operation.accepted"
 	event.SchemaVersion = 1
 	event.OperationID = event.ID
@@ -75,7 +81,7 @@ func (s *Service) begin(ctx context.Context, event Event, sent bool) (*Operation
 }
 
 // ResumeOperation is an operation begun earlier and not yet finished.
-func (s *Service) ResumeOperation(id string) *Operation { return &Operation{s: s, id: id} }
+func (s *journal) ResumeOperation(id string) *Operation { return &Operation{journal: s, id: id} }
 
 // onlyOnce is ErrConflict for a step of an operation that was already made.
 func onlyOnce(changed int64, e error) error {
@@ -86,8 +92,8 @@ func onlyOnce(changed int64, e error) error {
 }
 
 func (o *Operation) Started(ctx context.Context) error {
-	now := encodeTime(o.s.now())
-	return onlyOnce(changed(ctx, o.s.db, "UPDATE lifecycle_records SET started=?,updated=? WHERE id=? AND started=0 AND terminal IS NULL", now, now, o.id))
+	now := encodeTime(o.journal.now())
+	return onlyOnce(changed(ctx, o.journal.db, "UPDATE lifecycle_records SET started=?,updated=? WHERE id=? AND started=0 AND terminal IS NULL", now, now, o.id))
 }
 func (o *Operation) Finish(ctx context.Context, kind, outcome, effects, reason string) error {
 	return o.finish(ctx, kind, outcome, effects, reason, nil)
@@ -100,7 +106,7 @@ func (o *Operation) finish(ctx context.Context, kind, outcome, effects, reason s
 		return ErrInvalid
 	}
 	var event Event
-	if e := one(ctx, o.s.db, "SELECT base FROM lifecycle_records WHERE id=?", o.id).into(jsonColumn{&event}); e != nil {
+	if e := one(ctx, o.journal.db, "SELECT base FROM lifecycle_records WHERE id=?", o.id).into(jsonColumn{&event}); e != nil {
 		return e
 	}
 	event.ID = o.id + ":terminal"
@@ -110,7 +116,7 @@ func (o *Operation) finish(ctx context.Context, kind, outcome, effects, reason s
 	event.ChangesDetected = detected
 	event.Reason = reason
 	event.Version, event.Snapshots = o.version, o.snapshots
-	event.OccurredAt = o.s.now()
+	event.OccurredAt = o.journal.now()
 	// Many long service names could outgrow the limit; the outcome stays.
 	for len(event.Snapshots) > 0 && !validEvent(event) {
 		event.Snapshots = event.Snapshots[:len(event.Snapshots)-1]
@@ -118,7 +124,7 @@ func (o *Operation) finish(ctx context.Context, kind, outcome, effects, reason s
 	if !validEvent(event) {
 		return ErrInvalid
 	}
-	return onlyOnce(changed(ctx, o.s.db, "UPDATE lifecycle_records SET terminal=?,updated=? WHERE id=? AND terminal IS NULL", marshal(event), encodeTime(o.s.now()), o.id))
+	return onlyOnce(changed(ctx, o.journal.db, "UPDATE lifecycle_records SET terminal=?,updated=? WHERE id=? AND terminal IS NULL", marshal(event), encodeTime(o.journal.now()), o.id))
 }
 
 // lifecycleRecord is what the journal has of an operation.
@@ -130,13 +136,13 @@ type lifecycleRecord struct {
 	acceptedSent, startedSent, terminalSent bool
 }
 
-func (s *Service) lifecycleRecords(ctx context.Context, where string) ([]lifecycleRecord, error) {
+func (s *journal) lifecycleRecords(ctx context.Context, where string) ([]lifecycleRecord, error) {
 	return all(ctx, s.db, func(r *lifecycleRecord) []any {
 		return []any{&r.id, &r.base, &r.started, &r.terminal, &r.acceptedSent, &r.startedSent, &r.terminalSent}
 	}, "SELECT id,base,started,terminal,accepted_sent,started_sent,terminal_sent FROM lifecycle_records WHERE "+where)
 }
 
-func (s *Service) recoverOperations(ctx context.Context) error {
+func (s *journal) recoverOperations(ctx context.Context) error {
 	pending, e := s.lifecycleRecords(ctx, `terminal IS NULL AND id NOT IN
  (SELECT id FROM incoming_requests WHERE status='running' AND json_extract(CAST(record AS TEXT),'$.deploy') IS NOT NULL)`)
 	if e != nil {
@@ -171,7 +177,7 @@ var gitEvents = map[string]string{
 
 // reconcileOperations closes the commit-to-fanout crash window without replaying
 // the underlying action. Each transition has an immutable deterministic ID.
-func (s *Service) reconcileOperations(ctx context.Context) error {
+func (s *journal) reconcileOperations(ctx context.Context) error {
 	if e := s.reconcileRejectedRequests(ctx); e != nil {
 		return e
 	}
@@ -185,12 +191,12 @@ func (s *Service) reconcileOperations(ctx context.Context) error {
 			return storage(errDamaged)
 		}
 		tell := func(event Event, column string) error {
-			if e := s.Publish(ctx, event); e != nil {
+			if e := s.outbox.Publish(ctx, event); e != nil {
 				return e
 			}
 			if git := gitEvents[event.Type]; git != "" && event.Action == "git-sync" {
 				event.ID, event.Type = event.ID+":git", git
-				if e := s.Publish(ctx, event); e != nil {
+				if e := s.outbox.Publish(ctx, event); e != nil {
 					return e
 				}
 			}

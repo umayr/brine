@@ -7,7 +7,7 @@ import (
 // UnresolvedRequests pages every blocking record, including retired triggers.
 // Stable identity ordering avoids offset skips when a prior page is inspected.
 // New records behind the cursor appear on refresh; this is not a frozen snapshot.
-func (s *Service) UnresolvedRequests(ctx context.Context, cursor string) ([]IncomingRequest, string, error) {
+func (s *requests) UnresolvedRequests(ctx context.Context, cursor string) ([]IncomingRequest, string, error) {
 	if cursor != "" && !validID(cursor) {
 		return nil, "", ErrInvalid
 	}

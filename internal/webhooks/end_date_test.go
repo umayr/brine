@@ -64,7 +64,7 @@ func TestTriggerEndDate(t *testing.T) {
 					t.Fatal(kind, w.Code)
 				}
 			case "schedule":
-				if e := s.queueSchedules(ctx, now); e != nil {
+				if e := s.with(nil).queueSchedules(ctx, now); e != nil {
 					t.Fatal(e)
 				}
 				rows, e := s.Requests(ctx, tr.ID)

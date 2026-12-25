@@ -38,10 +38,10 @@ func TestInterruptedScheduledRunStaysUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 	now = now.Add(time.Minute)
-	if err = s.queueSchedules(ctx, now); err != nil {
+	if err = s.with(nil).queueSchedules(ctx, now); err != nil {
 		t.Fatal(err)
 	}
-	r, err := s.claimIncoming(ctx, nil)
+	r, err := s.with(nil).claimIncoming(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestUnconfirmedScheduledRunStaysUnknown(t *testing.T) {
 				t.Fatal(err)
 			}
 			now = now.Add(time.Minute)
-			if err := s.queueSchedules(ctx, now); err != nil {
+			if err := s.with(nil).queueSchedules(ctx, now); err != nil {
 				t.Fatal(err)
 			}
 			if ran, err := s.executeOne(ctx, &testDispatcher{execute: execute}); !ran || err != nil {
@@ -115,14 +115,14 @@ func TestDailyQueueAdmission(t *testing.T) {
 		t.Fatal("allowed external admission")
 	}
 	now = now.Add(time.Hour)
-	if e := s.queueSchedules(ctx, now); e != nil {
+	if e := s.with(nil).queueSchedules(ctx, now); e != nil {
 		t.Fatal(e)
 	}
 	if ran, e := s.executeOne(ctx, d); e != nil || !ran || d.calls != 1 {
 		t.Fatal(ran, e, d.calls)
 	}
 	now = now.Add(time.Hour)
-	if e := s.queueSchedules(ctx, now); e != nil {
+	if e := s.with(nil).queueSchedules(ctx, now); e != nil {
 		t.Fatal(e)
 	}
 	if ran, e := s.executeOne(ctx, d); e != nil || ran || d.calls != 1 {
@@ -134,7 +134,7 @@ func TestDailyQueueAdmission(t *testing.T) {
 	}
 	// The next day's time, by the zone's new offset, waits too long to run.
 	now = now.Add(24 * time.Hour)
-	if e := s.queueSchedules(ctx, now); e != nil {
+	if e := s.with(nil).queueSchedules(ctx, now); e != nil {
 		t.Fatal(e)
 	}
 	now = now.Add(LateLimit + time.Minute)

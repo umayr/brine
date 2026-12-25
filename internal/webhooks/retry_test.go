@@ -33,7 +33,7 @@ func refuseWrites(t *testing.T, s *Service, refuse bool) {
 
 func TestTriggerWorkerOutlivesStorageErrors(t *testing.T) {
 	s := testService(t, 10)
-	s.retryPause = time.Millisecond
+	s.incoming.pause, s.delivery.pause = time.Millisecond, time.Millisecond
 	tr, key := testTrigger(t, s)
 	d := &testDispatcher{}
 	r, e := acceptRequest(s, tr, key, `{"id":"full-disk"}`, d)
@@ -61,7 +61,7 @@ func TestTriggerWorkerOutlivesStorageErrors(t *testing.T) {
 
 func TestResultIsSavedOnceStorageReturns(t *testing.T) {
 	s := testService(t, 10)
-	s.retryPause = time.Millisecond
+	s.incoming.pause, s.delivery.pause = time.Millisecond, time.Millisecond
 	tr, key := testTrigger(t, s)
 	d := &testDispatcher{execute: func(Trigger, IncomingRequest) TriggerResult {
 		refuseWrites(t, s, true)
@@ -72,7 +72,7 @@ func TestResultIsSavedOnceStorageReturns(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() { _, e := s.executeOne(context.Background(), d); done <- e }()
-	await(t, "the failing save", func() bool { return s.incomingFailing.Load() > 0 })
+	await(t, "the failing save", func() bool { return s.incoming.failing.Load() > 0 })
 	refuseWrites(t, s, false)
 	if e := <-done; e != nil {
 		t.Fatal(e)
@@ -85,7 +85,7 @@ func TestResultIsSavedOnceStorageReturns(t *testing.T) {
 
 func TestDeliveryWorkerOutlivesStorageErrors(t *testing.T) {
 	s := testService(t, 10)
-	s.retryPause = time.Millisecond
+	s.incoming.pause, s.delivery.pause = time.Millisecond, time.Millisecond
 	testEndpoint(t, s)
 	s.sink = sinkFunc(func(context.Context, sinkRequest) sinkResult { return sinkResult{status: 204} })
 	if e := s.Publish(context.Background(), testEvent("evt_full_disk")); e != nil {

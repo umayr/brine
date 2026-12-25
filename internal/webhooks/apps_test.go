@@ -154,7 +154,7 @@ func TestBrokenAppTimesStartAgain(t *testing.T) {
 	// A restart of Brine: the first sight is not told, and what was told is
 	// not told again.
 	r.want(r.sample(2*minute, broken), "broken: db, web.")
-	r.s.apps = nil
+	r.s.seen = nil
 	r.want(r.sample(minute, broken), "")
 	r.want(r.sample(10*minute, broken), "")
 }

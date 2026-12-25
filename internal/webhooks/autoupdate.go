@@ -138,9 +138,10 @@ func (t Trigger) late(created, now time.Time) (reason string, late bool) {
 // its target. Each change is tried once in a window, and none after a refusal
 // that would meet them all. A refusal that passes counts as no try, but the
 // next one waits longer each time.
-func (s *Service) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, now time.Time) error {
+func (s *dispatching) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, now time.Time) error {
 	start, open := t.window(now)
-	if !open || s.updates == nil {
+	chooser, ok := s.does.(UpdateChooser)
+	if !open || !ok {
 		return nil
 	}
 	held, e := count(ctx, tx, `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.target_id')=?
@@ -151,7 +152,7 @@ func (s *Service) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, now ti
 	if total, _, e := queueSize(ctx, tx); e != nil || total >= maxRequests {
 		return e
 	}
-	if checker, ok := s.updates.(BusyChecker); ok && checker.Busy(ctx, t) {
+	if s.busy(ctx, t) {
 		return nil
 	}
 	prefix := fmt.Sprintf("window:%d:%s:", t.Version, start.Format("2006-01-02"))
@@ -182,7 +183,7 @@ func (s *Service) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, now ti
 	if passing > maxPassing || passing > 0 && now.Before(last.Add(time.Minute<<(passing-1))) {
 		return nil
 	}
-	for _, c := range s.updates.DueUpdates(ctx, t) {
+	for _, c := range chooser.DueUpdates(ctx, t) {
 		if slices.Contains(tried, c.Key()) || slices.ContainsFunc(c.Images, func(image string) bool { return slices.Contains(skip, image) }) {
 			continue
 		}
@@ -210,14 +211,14 @@ func holdFailed(ctx context.Context, tx *sql.Tx, r IncomingRequest) error {
 }
 
 // UpdateRule is the rule of a stack, or nil.
-func (s *Service) UpdateRule(ctx context.Context, stackID string) (*Trigger, error) {
+func (s *triggers) UpdateRule(ctx context.Context, stackID string) (*Trigger, error) {
 	return s.stackTrigger(ctx, stackID, ActionAutoUpdate)
 }
 
 // UpdateRefusals are the updates of a stack's rules that were refused before
 // anything was sent, newest first. Of the same refusal again and again, only
 // the newest is listed.
-func (s *Service) UpdateRefusals(ctx context.Context, stackID string) ([]IncomingRequest, error) {
+func (s *requests) UpdateRefusals(ctx context.Context, stackID string) ([]IncomingRequest, error) {
 	refused, e := records[IncomingRequest](ctx, s.db, `SELECT record FROM incoming_requests WHERE status='rejected' AND json_extract(CAST(binding AS TEXT),'$.action')=? AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? ORDER BY created DESC,rowid DESC LIMIT 200`, ActionAutoUpdate, stackID)
 	if e != nil {
 		return nil, e

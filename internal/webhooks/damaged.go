@@ -28,7 +28,7 @@ type damagedRow struct {
 }
 
 // setAsideDamaged looks through the queue for records that do not read.
-func (s *Service) setAsideDamaged(ctx context.Context) error {
+func (s *requests) setAsideDamaged(ctx context.Context) error {
 	var damaged []damagedRow
 	e := s.inTx(ctx, func(tx *sql.Tx) error {
 		for d, e := range each(ctx, tx, func(d *damagedRow) []any {
@@ -84,6 +84,6 @@ func setAside(ctx context.Context, tx *sql.Tx, d damagedRow, now time.Time) erro
 }
 
 // DamagedRequests is how many records were set aside within the retention time.
-func (s *Service) DamagedRequests(ctx context.Context) (int, error) {
+func (s *requests) DamagedRequests(ctx context.Context) (int, error) {
 	return count(ctx, s.db, "SELECT COUNT(*) FROM incoming_damaged")
 }

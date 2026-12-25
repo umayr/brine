@@ -12,82 +12,33 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
-func (s *Service) Run(ctx context.Context) error {
-	s.lifecycle.Lock()
-	if s.closed || !s.running.CompareAndSwap(false, true) {
-		s.lifecycle.Unlock()
-		return ErrConflict
-	}
-	ctx, s.cancel = context.WithCancel(ctx)
-	s.done = make(chan struct{})
-	done := s.done
-	s.lifecycle.Unlock()
-	defer func() {
-		s.sends.Wait()
-		s.lifecycle.Lock()
-		close(done)
-		s.running.Store(false)
-		s.lifecycle.Unlock()
-	}()
-	if ctx.Err() != nil {
-		return nil
-	}
-	stopSampling := s.startSampling(ctx)
-	defer stopSampling()
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	lastPrune := time.Time{}
-	// A send whose result was not saved, by this process or an earlier one,
-	// is read as unconfirmed before anything else is sent.
-	s.stranded.Store(true)
-	started := false
-	pass := func() error {
-		started = false
-		// One step that fails does not keep the others from running.
-		var pruned error
-		if s.now().Sub(lastPrune) >= 10*time.Minute {
-			if pruned = s.prune(ctx); pruned == nil {
-				lastPrune = s.now()
-			}
-		}
-		metadata := s.ReconcileMetadata(ctx)
-		operations := s.reconcileOperations(ctx)
-		waiting := s.deliverWaiting(ctx)
-		var send error
-		if s.stranded.Load() && len(s.sendingTo()) == 0 {
-			if send = s.recoverClaims(ctx); send == nil {
-				s.stranded.Store(false)
-			}
-		}
-		if !s.stranded.Load() {
-			started, send = s.startDelivery(ctx)
-		}
-		told := s.startAlert(ctx)
-		started = started || told
-		return errors.Join(pruned, metadata, operations, waiting, send)
-	}
-	for {
-		if ctx.Err() != nil || s.untilStored(ctx, &s.deliveryFailing, pass) != nil {
-			return nil
-		}
-		if started {
-			continue
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-s.sent:
-		case <-ticker.C:
-		}
-	}
+// outbox is the endpoints, and the events that are delivered to them.
+type outbox struct {
+	*database
+	*senders
+	alerts   *alerts
+	sink     sink
+	stranded atomic.Bool // a send's result was not saved
+}
+
+// senders send deliveries and alerts beside the worker.
+type senders struct {
+	client        *http.Client
+	privateClient *http.Client // for alert destinations on a private network
+	sendMu        sync.Mutex
+	sending       map[string]bool // endpoints and alert destinations being sent to
+	sends         sync.WaitGroup
+	sent          chan struct{} // told when a send ended
 }
 
 // beside runs send for the endpoint or alert destination to, beside the worker
 // and one at a time for each, so one that does not answer delays no other.
-func (s *Service) beside(to string, send func()) {
+func (s *senders) beside(to string, send func()) {
 	s.sendMu.Lock()
 	s.sending[to] = true
 	s.sendMu.Unlock()
@@ -104,7 +55,7 @@ func (s *Service) beside(to string, send func()) {
 }
 
 // sendingTo is never nil: SQL would match nothing against a JSON null.
-func (s *Service) sendingTo() []string {
+func (s *senders) sendingTo() []string {
 	s.sendMu.Lock()
 	defer s.sendMu.Unlock()
 	return slices.AppendSeq([]string{}, maps.Keys(s.sending))
@@ -119,7 +70,7 @@ type claimedDelivery struct {
 
 // claim takes the delivery that is due longest, of an endpoint that nothing is
 // being sent to, or answers ErrNotFound.
-func (s *Service) claim(ctx context.Context) (claimedDelivery, error) {
+func (s *outbox) claim(ctx context.Context) (claimedDelivery, error) {
 	var c claimedDelivery
 	busy := marshal(s.sendingTo())
 	e := s.inTx(ctx, func(tx *sql.Tx) error {
@@ -163,10 +114,7 @@ type sinkResult struct {
 	retryAfter time.Duration
 }
 
-// httpSink reads the service's client and clock at delivery time.
-type httpSink struct{ service *Service }
-
-func (h httpSink) deliver(ctx context.Context, r sinkRequest) sinkResult {
+func (s *outbox) deliver(ctx context.Context, r sinkRequest) sinkResult {
 	if ValidateDestination(r.url) != nil {
 		return sinkResult{category: "destination_denied"}
 	}
@@ -174,14 +122,14 @@ func (h httpSink) deliver(ctx context.Context, r sinkRequest) sinkResult {
 	if e != nil {
 		return sinkResult{category: "destination_denied"}
 	}
-	timestamp := strconv.FormatInt(h.service.now().Unix(), 10)
+	timestamp := strconv.FormatInt(s.now().Unix(), 10)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "Brine-Webhooks/1")
 	req.Header.Set("Brine-Event-ID", extractEventID(r.payload))
 	req.Header.Set("Brine-Delivery-ID", r.deliveryID)
 	req.Header.Set("Brine-Timestamp", timestamp)
 	req.Header.Set("Brine-Signature", Sign(r.key, timestamp, r.payload))
-	resp, err := h.service.client.Do(req)
+	resp, err := s.client.Do(req)
 	if err != nil {
 		return sinkResult{category: "network_unavailable", retry: true}
 	}
@@ -193,12 +141,12 @@ func (h httpSink) deliver(ctx context.Context, r sinkRequest) sinkResult {
 	if result.status < 200 || result.status >= 300 {
 		result.category = "receiver_rejected"
 	}
-	result.retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), h.service.now())
+	result.retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), s.now())
 	return result
 }
 
 // startDelivery claims the next delivery and sends it beside the worker.
-func (s *Service) startDelivery(ctx context.Context) (bool, error) {
+func (s *outbox) startDelivery(ctx context.Context) (bool, error) {
 	c, e := s.claim(ctx)
 	if errors.Is(e, ErrNotFound) {
 		return false, nil
@@ -214,7 +162,7 @@ func (s *Service) startDelivery(ctx context.Context) (bool, error) {
 }
 
 // send makes one attempt of a delivery and records how it went.
-func (s *Service) send(ctx context.Context, c claimedDelivery) error {
+func (s *outbox) send(ctx context.Context, c claimedDelivery) error {
 	started := s.now()
 	result := sinkResult{category: "signing_unavailable"}
 	if key, e := s.unseal(c.secret); e == nil {

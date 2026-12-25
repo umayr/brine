@@ -15,15 +15,15 @@ import (
 // stack's backup schedule. Any other names the run, stack, target and action,
 // and stands for no stored trigger. It refuses with ErrBusy while the stack has
 // an outcome nobody knows; other work is waited for.
-func (s *Service) QueueStep(ctx context.Context, t Trigger) (IncomingRequest, error) {
+func (s *requests) QueueStep(ctx context.Context, t Trigger) (IncomingRequest, error) {
 	t.Step = true
 	return s.queueNow(ctx, t, "run_step", unresolvedRequests)
 }
 
 // queueNow queues one request for t unless busy counts anything.
-func (s *Service) queueNow(ctx context.Context, t Trigger, reason, busy string) (IncomingRequest, error) {
+func (s *requests) queueNow(ctx context.Context, t Trigger, reason, busy string) (IncomingRequest, error) {
 	var none IncomingRequest
-	if !s.incomingAdmissionAvailable() {
+	if s.incoming.stopped() {
 		return none, errStorage
 	}
 	now := s.now()
@@ -48,7 +48,7 @@ func (s *Service) queueNow(ctx context.Context, t Trigger, reason, busy string) 
 }
 
 // Request is one queued request by its ID.
-func (s *Service) Request(ctx context.Context, id string) (IncomingRequest, error) {
+func (s *requests) Request(ctx context.Context, id string) (IncomingRequest, error) {
 	return request(ctx, s.db, id)
 }
 

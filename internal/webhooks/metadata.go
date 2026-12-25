@@ -24,7 +24,7 @@ type MetadataObservationFunc func(context.Context, string) (MetadataObservation,
 // BeginMetadataMutation journals sanitized intent before the metadata commit.
 // The previous metadata head proves its predecessor committed, closing the
 // callback/crash window before another mutation can replace that evidence.
-func (s *Service) BeginMetadataMutation(ctx context.Context, name, stackID, beforeHead, kind string, events []Event) (string, error) {
+func (s *journal) BeginMetadataMutation(ctx context.Context, name, stackID, beforeHead, kind string, events []Event) (string, error) {
 	if !validID(name) || !validID(stackID) || (beforeHead != "" && !validID(beforeHead)) || !slices.Contains([]string{"write", "delete", "registry"}, kind) || len(events) == 0 || len(events) > 8 {
 		return "", ErrInvalid
 	}
@@ -75,7 +75,7 @@ func metadataRoom(ctx context.Context, tx *sql.Tx, n int) error {
 	return nil
 }
 
-func (s *Service) confirmMetadata(ctx context.Context, tx *sql.Tx, id, stackID string, recovered bool) error {
+func (s *journal) confirmMetadata(ctx context.Context, tx *sql.Tx, id, stackID string, recovered bool) error {
 	var stored []byte
 	var state string
 	if e := one(ctx, tx, "SELECT events,state FROM metadata_mutations WHERE id=? AND stack_id=?", id, stackID).into(&stored, &state); e != nil {
@@ -103,12 +103,12 @@ func (s *Service) confirmMetadata(ctx context.Context, tx *sql.Tx, id, stackID s
 	return write(ctx, tx, "UPDATE metadata_mutations SET state='committed',events=?,updated=? WHERE id=?", marshal(events), encodeTime(now), id)
 }
 
-func (s *Service) ConfirmMetadataMutation(ctx context.Context, id, stackID string) error {
+func (s *journal) ConfirmMetadataMutation(ctx context.Context, id, stackID string) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error { return s.confirmMetadata(ctx, tx, id, stackID, false) })
 }
 
 // ReconcileMetadata never treats unreadable metadata as deletion or success.
-func (s *Service) ReconcileMetadata(ctx context.Context) error {
+func (s *journal) ReconcileMetadata(ctx context.Context) error {
 	if s.cfg.ObserveMetadata != nil {
 		if e := s.reconcilePrepared(ctx); e != nil {
 			return e
@@ -124,7 +124,7 @@ func (s *Service) ReconcileMetadata(ctx context.Context) error {
 	}
 	for _, r := range ready {
 		for _, event := range r.events {
-			if e := s.Publish(ctx, event); e != nil {
+			if e := s.outbox.Publish(ctx, event); e != nil {
 				return e
 			}
 		}
@@ -137,7 +137,7 @@ func (s *Service) ReconcileMetadata(ctx context.Context) error {
 
 // reconcilePrepared asks the metadata what became of the mutations nobody
 // confirmed. It asks outside any transaction, avoiding store/DB inversion.
-func (s *Service) reconcilePrepared(ctx context.Context) error {
+func (s *journal) reconcilePrepared(ctx context.Context) error {
 	type record struct{ id, name, stackID, before, kind string }
 	batch, e := all(ctx, s.db, func(r *record) []any { return []any{&r.id, &r.name, &r.stackID, &r.before, &r.kind} }, "SELECT id,name,stack_id,before_head,kind FROM metadata_mutations WHERE state='prepared' ORDER BY updated,id LIMIT 100")
 	if e != nil {

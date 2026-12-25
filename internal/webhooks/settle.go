@@ -7,13 +7,13 @@ import (
 
 // NoteDeploy saves which deploy a running request sent, before it is sent, so
 // that a restart settles the request from the deploy's record.
-func (s *Service) NoteDeploy(ctx context.Context, requestID string, ref DeployRef) error {
+func (s *requests) NoteDeploy(ctx context.Context, requestID string, ref DeployRef) error {
 	return write(ctx, s.db, "UPDATE incoming_requests SET record=CAST(json_set(CAST(record AS TEXT),'$.deploy',json(?)) AS BLOB) WHERE id=? AND status='running'", string(marshal(ref)), requestID)
 }
 
 // follow records how a sent deploy ended, once its record says.
-func (s *Service) follow(ctx context.Context, d TriggerDispatcher, r IncomingRequest) {
-	settler, ok := d.(Settler)
+func (s *dispatching) follow(ctx context.Context, r IncomingRequest) {
+	settler, ok := s.does.(Settler)
 	if !ok || r.Deploy == nil {
 		s.recordResult(ctx, r, unconfirmed)
 		return
@@ -25,13 +25,13 @@ func (s *Service) follow(ctx context.Context, d TriggerDispatcher, r IncomingReq
 
 // resumeSettling follows the deploys an earlier Brine sent and did not see end.
 // It runs before anything is claimed.
-func (s *Service) resumeSettling(ctx context.Context, d TriggerDispatcher) error {
+func (s *dispatching) resumeSettling(ctx context.Context) error {
 	sent, e := requestsWhere(ctx, s.db, "status='running'")
 	if e != nil {
 		return e
 	}
 	for _, r := range sent {
-		s.runs.Go(func() { s.follow(ctx, d, r) })
+		s.incoming.beside.Go(func() { s.follow(ctx, r) })
 	}
 	return nil
 }
@@ -39,8 +39,8 @@ func (s *Service) resumeSettling(ctx context.Context, d TriggerDispatcher) error
 // settleUnknown ends the unknown requests whose deploy's record is settled by
 // now, so that a stack is not held for what its History already answers. It
 // runs once a minute and reads one record for each unknown request.
-func (s *Service) settleUnknown(ctx context.Context, d TriggerDispatcher) error {
-	settler, ok := d.(Settler)
+func (s *dispatching) settleUnknown(ctx context.Context) error {
+	settler, ok := s.does.(Settler)
 	if !ok {
 		return nil
 	}

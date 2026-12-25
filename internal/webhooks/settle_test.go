@@ -92,7 +92,7 @@ func TestSettledRecordReleasesTheStack(t *testing.T) {
 			d := &settlingDispatcher{}
 			d.execute = func(Trigger, IncomingRequest) TriggerResult { return unknown }
 			now = now.Add(time.Hour)
-			if e := s.queueSchedules(ctx, now); e != nil {
+			if e := s.with(nil).queueSchedules(ctx, now); e != nil {
 				t.Fatal(e)
 			}
 			if ran, e := s.executeOne(ctx, d); !ran || e != nil {
@@ -101,10 +101,10 @@ func TestSettledRecordReleasesTheStack(t *testing.T) {
 			day := func(status string) {
 				t.Helper()
 				now = now.Add(24 * time.Hour)
-				if e := s.settleUnknown(ctx, d); e != nil {
+				if e := s.with(d).settleUnknown(ctx); e != nil {
 					t.Fatal(e)
 				}
-				if e := s.queueSchedules(ctx, now); e != nil {
+				if e := s.with(nil).queueSchedules(ctx, now); e != nil {
 					t.Fatal(e)
 				}
 				if got := newest(t, s, tr.ID); got.Status != status {

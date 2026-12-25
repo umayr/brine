@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -21,6 +22,14 @@ import (
 const alertSchema = `CREATE TABLE IF NOT EXISTS alert_destinations(id TEXT PRIMARY KEY,config BLOB NOT NULL,secret BLOB NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,next_at INTEGER NOT NULL DEFAULT 0,error TEXT NOT NULL DEFAULT '',failed INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS alert_items(id INTEGER PRIMARY KEY AUTOINCREMENT,destination TEXT NOT NULL,subject TEXT NOT NULL,body BLOB NOT NULL,due INTEGER NOT NULL,claimed INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS alert_state(destination TEXT NOT NULL,subject TEXT NOT NULL,state TEXT NOT NULL,PRIMARY KEY(destination,subject));`
+
+// alerts are the destinations, and what waits for each.
+type alerts struct {
+	*database
+	*senders
+	lost  atomic.Bool
+	pause atomic.Int64 // no alert is sent before this time
+}
 
 // The kinds of destination.
 const (
@@ -245,7 +254,7 @@ func compact(values []string) []string {
 
 // about reports whether d is told of something of the stack, "" for what is of
 // none. Where a group cannot be read, more is told rather than less.
-func (s *Service) about(d AlertDestination, stackID string) bool {
+func (s *alerts) about(d AlertDestination, stackID string) bool {
 	if len(d.Stacks)+len(d.Groups) == 0 {
 		return true
 	}
@@ -288,7 +297,7 @@ var destinationID = regexp.MustCompile(`^al_[0-9a-f]{32}$`)
 
 // destinations reads every destination, oldest first. A damaged row does not
 // keep the others from being read.
-func (s *Service) destinations(ctx context.Context, q querier) ([]savedDestination, error) {
+func (s *alerts) destinations(ctx context.Context, q querier) ([]savedDestination, error) {
 	type stored struct {
 		savedDestination
 		row, failed int64
@@ -333,7 +342,7 @@ func (s *Service) destinations(ctx context.Context, q querier) ([]savedDestinati
 	return out, e
 }
 
-func (s *Service) alertDestination(ctx context.Context, id string) (savedDestination, error) {
+func (s *alerts) alertDestination(ctx context.Context, id string) (savedDestination, error) {
 	all, e := s.destinations(ctx, s.db)
 	if e != nil {
 		return savedDestination{}, e
@@ -351,7 +360,7 @@ func (s *Service) alertDestination(ctx context.Context, id string) (savedDestina
 }
 
 // AlertDestinations lists the destinations, oldest first.
-func (s *Service) AlertDestinations(ctx context.Context) ([]AlertDestination, error) {
+func (s *alerts) AlertDestinations(ctx context.Context) ([]AlertDestination, error) {
 	all, e := s.destinations(ctx, s.db)
 	if e != nil {
 		return nil, e
@@ -366,7 +375,7 @@ func (s *Service) AlertDestinations(ctx context.Context) ([]AlertDestination, er
 }
 
 // SaveAlertDestination adds a destination, or changes the one with in.ID.
-func (s *Service) SaveAlertDestination(ctx context.Context, in AlertInput) (AlertDestination, error) {
+func (s *alerts) SaveAlertDestination(ctx context.Context, in AlertInput) (AlertDestination, error) {
 	var old AlertDestination
 	var secret alertSecret
 	if in.ID != "" {
@@ -395,7 +404,7 @@ func (s *Service) SaveAlertDestination(ctx context.Context, in AlertInput) (Aler
 }
 
 // DeleteAlertDestination forgets a destination, its keys and what waits for it.
-func (s *Service) DeleteAlertDestination(ctx context.Context, id string) error {
+func (s *alerts) DeleteAlertDestination(ctx context.Context, id string) error {
 	// A damaged row may have no readable ID; it is named by its place.
 	column := "id"
 	if row, ok := strings.CutPrefix(id, "row-"); ok {
@@ -582,7 +591,7 @@ func alertChanges(e Event) []alertChange {
 // recordAlerts records what changes mean for each destination inside tx. A
 // failure of the alert tables is undone, logged and shown, and leaves the rest
 // of tx as it was.
-func (s *Service) recordAlerts(ctx context.Context, tx *sql.Tx, changes []alertChange) {
+func (s *alerts) recordAlerts(ctx context.Context, tx *sql.Tx, changes []alertChange) {
 	if len(changes) == 0 {
 		return
 	}
@@ -597,16 +606,16 @@ func (s *Service) recordAlerts(ctx context.Context, tx *sql.Tx, changes []alertC
 	_ = write(ctx, tx, "RELEASE alerts")
 }
 
-func (s *Service) alertLost() {
-	if !s.alertsLost.Swap(true) {
+func (s *alerts) alertLost() {
+	if !s.lost.Swap(true) {
 		log.Print("alerts: an alert could not be recorded or sent; check the webhook storage")
 	}
 }
 
 // AlertsLost says an alert was lost since the last one that was delivered.
-func (s *Service) AlertsLost() bool { return s.alertsLost.Load() }
+func (s *alerts) AlertsLost() bool { return s.lost.Load() }
 
-func (s *Service) alertsTx(ctx context.Context, tx *sql.Tx, changes []alertChange) error {
+func (s *alerts) alertsTx(ctx context.Context, tx *sql.Tx, changes []alertChange) error {
 	all, e := s.destinations(ctx, tx)
 	if e != nil {
 		return e
@@ -626,7 +635,7 @@ func (s *Service) alertsTx(ctx context.Context, tx *sql.Tx, changes []alertChang
 
 // AutoDeployRefused records that an automatic deploy of stack was refused,
 // for a fixed reason, before anything was sent.
-func (s *Service) AutoDeployRefused(ctx context.Context, stack, target Resource, reason string) error {
+func (s *alerts) AutoDeployRefused(ctx context.Context, stack, target Resource, reason string) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		s.recordAlerts(ctx, tx, []alertChange{waitingChange(stack, target, reason)})
 		return nil
@@ -635,13 +644,13 @@ func (s *Service) AutoDeployRefused(ctx context.Context, stack, target Resource,
 
 // AutoDeployPassed forgets the passing reasons of a stack whose pass was not
 // refused, so their time starts again.
-func (s *Service) AutoDeployPassed(ctx context.Context, stackID string) error {
+func (s *alerts) AutoDeployPassed(ctx context.Context, stackID string) error {
 	prefix := waitingPrefix(stackID)
 	return write(ctx, s.db, "DELETE FROM alert_state WHERE substr(subject,1,?)=? AND state LIKE 'since:%'", len(prefix), prefix)
 }
 
 // alertOne records what one change means for one destination.
-func (s *Service) alertOne(ctx context.Context, tx *sql.Tx, d AlertDestination, c alertChange) error {
+func (s *alerts) alertOne(ctx context.Context, tx *sql.Tx, d AlertDestination, c alertChange) error {
 	if e := settleAlerts(ctx, tx, d.ID, c); e != nil {
 		return e
 	}
@@ -689,7 +698,7 @@ const (
 
 // isNews says whether a destination has still to be told of c, and keeps the
 // state it is told of.
-func (s *Service) isNews(ctx context.Context, tx *sql.Tx, destination, kind string, c alertChange) (bool, error) {
+func (s *alerts) isNews(ctx context.Context, tx *sql.Tx, destination, kind string, c alertChange) (bool, error) {
 	var was string
 	if c.subject != "" {
 		if e := ifAny(one(ctx, tx, "SELECT state FROM alert_state WHERE destination=? AND subject=?", destination, c.subject).into(&was)); e != nil {
