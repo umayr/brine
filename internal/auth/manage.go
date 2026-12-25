@@ -146,7 +146,7 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 		default:
 			return ErrCredentialBusy
 		}
-		if !a.allowAttempt(clientIP(r)) {
+		if !a.allowAttempt(clientNetwork(r)) {
 			return ErrCredentialRate
 		}
 		// The local owner's password, whichever owner gives it.

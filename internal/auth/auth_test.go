@@ -315,28 +315,34 @@ func TestConcurrentAttemptAdmissionAndReset(t *testing.T) {
 	}
 }
 
-func TestAttemptCapacityDoesNotClearLiveLimits(t *testing.T) {
+// More addresses than the table holds neither refuse a newcomer nor clear the
+// other limits: only the oldest gives up its place.
+func TestAFullAttemptTableRefusesNobodyNew(t *testing.T) {
 	a := newTestAuth(t, Config{})
 	now := time.Unix(1000, 0)
 	a.now = func() time.Time { return now }
-	for i := 0; i < maxAttemptIPs; i++ {
+	for i := 1; i < maxTracked; i++ {
 		if !a.allowAttempt(fmt.Sprint(i)) {
 			t.Fatalf("address %d rejected before capacity", i)
 		}
 	}
-	for i := 1; i < maxAttempts; i++ {
+	now = now.Add(time.Second)
+	for i := 0; i < maxAttempts; i++ {
 		if !a.allowAttempt("0") {
 			t.Fatal("existing address rejected before its budget was used")
 		}
 	}
-	if a.allowAttempt("new") || a.allowAttempt("0") {
-		t.Fatal("capacity cleared or bypassed live limits")
+	if !a.allowAttempt("newcomer") {
+		t.Fatal("a full table refused a newcomer")
+	}
+	if a.allowAttempt("0") {
+		t.Fatal("a full table cleared a live limit")
 	}
 	now = now.Add(attemptWindow)
 	if !a.allowAttempt("new") {
 		t.Fatal("expired entries not reclaimed")
 	}
-	if len(a.attempts) != maxAttemptIPs || len(a.expirations) != maxAttemptIPs {
+	if len(a.attempts) != maxTracked || len(a.expirations) != maxTracked {
 		t.Fatalf("entries after one-slot reclamation: map=%d heap=%d", len(a.attempts), len(a.expirations))
 	}
 }

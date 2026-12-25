@@ -16,7 +16,6 @@ import (
 	"log"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"os"
 	"slices"
@@ -97,20 +96,6 @@ type flow struct {
 	state, nonce, verifier, next string
 	from                         string // network
 	expires                      time.Time
-}
-
-// network is what one sender can be taken to have: an IPv4 address, or an IPv6
-// /64.
-func network(ip string) string {
-	addr, err := netip.ParseAddr(ip)
-	if err != nil || addr.Unmap().Is4() {
-		return ip
-	}
-	prefix, err := addr.WithZone("").Prefix(64)
-	if err != nil {
-		return ip
-	}
-	return prefix.String()
 }
 
 func (p *provider) groups() bool {
@@ -376,7 +361,7 @@ func (a *Authenticator) HandleSSOStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Its own budget, so that it cannot use up the password's.
-	if !a.allowStart(clientIP(r)) {
+	if !a.allowStart(clientNetwork(r)) {
 		http.Error(w, "too many login attempts, try again later", http.StatusTooManyRequests)
 		return
 	}
@@ -397,7 +382,7 @@ func (a *Authenticator) HandleSSOStart(w http.ResponseWriter, r *http.Request) {
 	if len(next) > maxNext {
 		next = "/"
 	}
-	cookie, f := random[0], &flow{state: random[1], nonce: random[2], verifier: oauth2.GenerateVerifier(), next: next, from: network(clientIP(r)), expires: a.now().Add(flowLife)}
+	cookie, f := random[0], &flow{state: random[1], nonce: random[2], verifier: oauth2.GenerateVerifier(), next: next, from: clientNetwork(r), expires: a.now().Add(flowLife)}
 	p.keep(cookie, f)
 	http.SetCookie(w, p.flowCookie(cookie, a.secureCookies(), int(flowLife/time.Second)))
 	options := []oauth2.AuthCodeOption{oidc.Nonce(f.nonce), oauth2.S256ChallengeOption(f.verifier)}
@@ -443,7 +428,7 @@ func (a *Authenticator) HandleSSOCallback(w http.ResponseWriter, r *http.Request
 		pending = p.take(cookie.Value)
 	}
 	// Anyone can send a callback that no sign-in waits for, so those are counted.
-	if pending == nil && !a.allowStart(clientIP(r)) {
+	if pending == nil && !a.allowStart(clientNetwork(r)) {
 		http.Error(w, "too many login attempts, try again later", http.StatusTooManyRequests)
 		return
 	}

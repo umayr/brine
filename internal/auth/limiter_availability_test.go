@@ -34,11 +34,13 @@ func TestCapacityConcurrentChurnAndExpiry(t *testing.T) {
 	a := newTestAuth(t, Config{})
 	now := time.Unix(1000, 0)
 	a.now = func() time.Time { return now }
-	for i := 0; i < maxAttemptIPs; i++ {
+	for i := 1; i < maxTracked; i++ {
 		if !a.allowAttempt(fmt.Sprint(i)) {
 			t.Fatal("unexpected capacity rejection", i)
 		}
 	}
+	now = now.Add(time.Second)
+	a.allowAttempt("0")
 	var existing, newcomers atomic.Int32
 	var wg sync.WaitGroup
 	start := make(chan struct{})
@@ -58,7 +60,8 @@ func TestCapacityConcurrentChurnAndExpiry(t *testing.T) {
 	}
 	close(start)
 	wg.Wait()
-	if existing.Load() != maxAttempts-1 || newcomers.Load() != 0 {
+	// A full table refuses no newcomer, and still holds a recent sender to its limit.
+	if existing.Load() != maxAttempts-1 || newcomers.Load() != 200 {
 		t.Fatalf("existing admitted=%d new admitted=%d", existing.Load(), newcomers.Load())
 	}
 	// Resetting an existing entry must move its heap node, not let it be
@@ -70,11 +73,11 @@ func TestCapacityConcurrentChurnAndExpiry(t *testing.T) {
 	if a.attempts["0"] == nil || a.attempts["0"].count != 1 {
 		t.Fatal("live reset entry was evicted")
 	}
-	if len(a.attempts) != maxAttemptIPs || len(a.expirations) != maxAttemptIPs {
+	if len(a.attempts) != maxTracked || len(a.expirations) != maxTracked {
 		t.Fatal("capacity invariant violated")
 	}
 	for i, att := range a.expirations {
-		if att.index != i || a.attempts[att.ip] != att || (i > 0 && att.reset.Before(a.expirations[(i-1)/2].reset)) {
+		if att.index != i || a.attempts[att.key] != att || (i > 0 && att.reset.Before(a.expirations[(i-1)/2].reset)) {
 			t.Fatalf("heap invariant violated at %d", i)
 		}
 	}
@@ -84,12 +87,13 @@ func TestFullCapacityOverConcurrentHTTP(t *testing.T) {
 	a := newTestAuth(t, Config{})
 	now := time.Unix(1000, 0)
 	a.now = func() time.Time { return now }
-	for i := 0; i < maxAttemptIPs; i++ {
+	for i := 1; i < maxTracked; i++ {
 		if !a.allowAttempt(fmt.Sprintf("peer-%d", i)) {
 			t.Fatal("fill failed", i)
 		}
 	}
-	for i := 1; i < maxAttempts; i++ {
+	now = now.Add(time.Second)
+	for i := 0; i < maxAttempts; i++ {
 		if !a.allowAttempt("peer-0") {
 			t.Fatal("fill budget failed")
 		}
@@ -101,7 +105,7 @@ func TestFullCapacityOverConcurrentHTTP(t *testing.T) {
 		a.HandleLogin(w, r)
 	}))
 	defer server.Close()
-	var limited, busy, other atomic.Int32
+	var limited, busy, wrong, other atomic.Int32
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	for i := 0; i < 100; i++ {
@@ -126,6 +130,8 @@ func TestFullCapacityOverConcurrentHTTP(t *testing.T) {
 				limited.Add(1)
 			case http.StatusServiceUnavailable:
 				busy.Add(1)
+			case http.StatusUnauthorized:
+				wrong.Add(1)
 			default:
 				other.Add(1)
 			}
@@ -133,18 +139,18 @@ func TestFullCapacityOverConcurrentHTTP(t *testing.T) {
 	}
 	close(start)
 	wg.Wait()
-	if other.Load() != 0 || limited.Load() == 0 {
-		t.Fatalf("limited=%d busy=%d other=%d", limited.Load(), busy.Load(), other.Load())
+	if other.Load() != 0 || limited.Load() == 0 || wrong.Load() > 50 {
+		t.Fatalf("limited=%d busy=%d wrong=%d other=%d", limited.Load(), busy.Load(), wrong.Load(), other.Load())
 	}
-	for _, peer := range []string{"peer-0", "new-at-capacity"} {
+	for peer, want := range map[string]int{"peer-0": http.StatusTooManyRequests, "new-at-capacity": http.StatusUnauthorized} {
 		r, err := server.Client().PostForm(server.URL+"/login?peer="+url.QueryEscape(peer), url.Values{"user": {"admin"}, "password": {"wrong"}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		io.Copy(io.Discard, r.Body)
 		r.Body.Close()
-		if r.StatusCode != http.StatusTooManyRequests {
-			t.Fatalf("peer %s: got %d", peer, r.StatusCode)
+		if r.StatusCode != want {
+			t.Fatalf("peer %s: got %d, want %d", peer, r.StatusCode, want)
 		}
 	}
 	now = now.Add(attemptWindow)

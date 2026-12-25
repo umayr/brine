@@ -22,6 +22,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agentlink"
+	"github.com/umayr/brine/internal/httpx"
 	"google.golang.org/grpc"
 )
 
@@ -457,6 +458,7 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (m *Manager) beginHandshake(address string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	address = httpx.Network(address)
 	if m.handshaking >= maxHandshakes || m.handshakes[address] >= maxAddressHandshakes {
 		return false
 	}
@@ -470,8 +472,9 @@ func (m *Manager) endHandshake(address string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.handshaking--
-	if m.handshakes[address]--; m.handshakes[address] == 0 {
-		delete(m.handshakes, address)
+	network := httpx.Network(address)
+	if m.handshakes[network]--; m.handshakes[network] == 0 {
+		delete(m.handshakes, network)
 	}
 	if err == nil {
 		return

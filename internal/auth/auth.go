@@ -25,6 +25,7 @@ import (
 	"unicode"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/umayr/brine/internal/httpx"
 )
 
 const (
@@ -478,8 +479,7 @@ func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "login temporarily busy, try again later", http.StatusServiceUnavailable)
 		return
 	}
-	ip := clientIP(r)
-	if !a.allowAttempt(ip) {
+	if !a.allowAttempt(clientNetwork(r)) {
 		<-a.derivations
 		http.Error(w, "too many login attempts, try again later", http.StatusTooManyRequests)
 		return
@@ -899,6 +899,9 @@ func clientIP(r *http.Request) string {
 	}
 	return host
 }
+
+// clientNetwork is what limits count a request for.
+func clientNetwork(r *http.Request) string { return httpx.Network(clientIP(r)) }
 
 func withInfo(ctx context.Context, info requestInfo) context.Context {
 	if sink, ok := ctx.Value(sinkKey{}).(*IdentitySink); ok {
