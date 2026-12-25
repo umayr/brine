@@ -223,11 +223,7 @@ var configLoader = func(ctx context.Context, path string, private bool) (*config
 }
 
 func openEngine(ctx context.Context, cfg *config.DillConfig, opts commandOptions) (orchestrator.Engine, error) {
-	engine, err := newEngine(ctx, cfg.Engine, opts)
-	if err != nil {
-		return nil, err
-	}
-	return engine, nil
+	return newEngine(ctx, cfg.Engine, opts, cfg.Files)
 }
 
 func ensureNoArgs(args []string, usage string) error {

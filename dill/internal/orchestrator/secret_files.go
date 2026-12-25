@@ -48,17 +48,15 @@ func RejectBrokerStack(ctx context.Context, engine Engine, stack string) error {
 	return nil
 }
 
-// secretMounts returns the mounts an entry point authorized for a
-// service that declares secrets.
-func secretMounts(ctx context.Context, name string, svc *config.Service) ([]config.ResolvedSecret, string, error) {
+// secretMounts returns the mounts of a service that declares secrets.
+func secretMounts(files *config.SecretFiles, name string, svc *config.Service) ([]config.ResolvedSecret, string, error) {
 	if svc == nil {
 		return nil, "", config.ErrSecretUnavailable
 	}
 	if len(svc.Secrets) == 0 {
 		return nil, "", nil
 	}
-	files, ok := config.SecretFilesFrom(ctx)
-	if !ok || files.Unread || len(files.Mounts[name]) != len(svc.Secrets) {
+	if files == nil || files.Unread || len(files.Mounts[name]) != len(svc.Secrets) {
 		return nil, "", config.ErrSecretUnavailable
 	}
 	return files.Mounts[name], config.SecretFileTarget, nil

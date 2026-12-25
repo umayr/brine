@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/dag"
 	"github.com/umayr/brine/dill/internal/orchestrator"
@@ -54,10 +53,9 @@ func (a *applyRun) runStart(ctx context.Context) (Result, error) {
 	if applyHook != nil {
 		applyHook("locked")
 	}
-	if a.files, err = h.secretFiles(ctx, ev); err != nil {
+	if err := h.secretFiles(ctx, ev); err != nil {
 		return a.finish(ctx, err)
 	}
-	ctx = config.WithSecretFiles(ctx, a.files)
 
 	ctx, a.stop = context.WithCancel(ctx)
 	defer a.stop()

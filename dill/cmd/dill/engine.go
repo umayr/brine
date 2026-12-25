@@ -10,7 +10,8 @@ import (
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
-func newEngine(ctx context.Context, engineName string, opts commandOptions) (orchestrator.Engine, error) {
+// newEngine opens an engine that can mount files, if there are any.
+func newEngine(ctx context.Context, engineName string, opts commandOptions, files *config.SecretFiles) (orchestrator.Engine, error) {
 	endpoint, err := localEngineSocket(opts)
 	if err != nil {
 		return nil, err
@@ -19,7 +20,7 @@ func newEngine(ctx context.Context, engineName string, opts commandOptions) (orc
 	if err != nil {
 		return nil, err
 	}
-	if files, ok := config.SecretFilesFrom(ctx); ok && !files.Unread && files.Any() {
+	if files.Any() && !files.Unread {
 		if err := engine.SecretFilesSupported(ctx); err != nil {
 			_ = engine.Close()
 			return nil, err

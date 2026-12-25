@@ -39,14 +39,14 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 	// Only a down hook's job reads secret files here, so only then are they
 	// needed.
 	if !opts.DryRun && opts.acceptsSecretFiles() && downHooksReadSecrets(st.Config, args) {
-		if ctx, err = resolveSecretFiles(ctx, opts, st.Config); err != nil {
+		if err := resolveSecretFiles(opts, st.Config); err != nil {
 			return err
 		}
 	} else {
-		ctx = opts.filelessContext(ctx, st.Config)
+		opts.nameSecretFiles(st.Config)
 	}
 	sn := st.Name
-	engine, err := newEngine(ctx, st.Engine, opts)
+	engine, err := st.open(ctx, opts)
 	if err != nil {
 		return err
 	}

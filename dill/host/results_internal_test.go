@@ -130,11 +130,12 @@ func TestPlanImagesOfSnapshots(t *testing.T) {
 	}
 
 	a, _ := leftoverRun(t)
+	cfg.Files = &config.SecretFiles{}
 	ev := &evaluated{cfg: cfg, stack: "app", request: Request{Action: Up, Stack: "app"}}
 	var digests []string
 	for _, image := range []string{"tool", "tool:2"} {
 		cfg.Services["db"].Snapshot.Image = image
-		p, err := a.h.review(ev, config.SecretFiles{}, "DAEMON", &plan.Plan{}, observed{})
+		p, err := a.h.review(ev, "DAEMON", &plan.Plan{}, observed{})
 		if err != nil {
 			t.Fatal(err)
 		}

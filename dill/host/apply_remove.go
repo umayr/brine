@@ -8,7 +8,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
@@ -83,10 +82,9 @@ func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 	if len(found.before)+len(found.after) > 0 {
 		// Only the hooks' jobs read the secret files, so only they need them: a
 		// stack whose files are gone can still be taken down.
-		if a.files, err = h.secretFiles(ctx, ev); err != nil {
+		if err := h.secretFiles(ctx, ev); err != nil {
 			return a.finish(ctx, err)
 		}
-		ctx = config.WithSecretFiles(ctx, a.files)
 	}
 	if applyHook != nil {
 		applyHook("gated")

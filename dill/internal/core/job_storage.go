@@ -12,14 +12,13 @@ import (
 )
 
 // jobStorage is what a job's container mounts: its volumes, and the files of
-// its grants that an entry point authorized on ctx.
-func jobStorage(ctx context.Context, name string, j *config.Job) ([]config.VolumeMount, []config.ResolvedSecret, error) {
+// its grants.
+func jobStorage(files *config.SecretFiles, name string, j *config.Job) ([]config.VolumeMount, []config.ResolvedSecret, error) {
 	mounts, err := j.Workload().NormalizedVolumes()
 	if err != nil || len(j.Secrets) == 0 {
 		return mounts, nil, err
 	}
-	files, ok := config.SecretFilesFrom(ctx)
-	if !ok || files.Unread || len(files.JobMounts[name]) != len(j.Secrets) {
+	if files == nil || files.Unread || len(files.JobMounts[name]) != len(j.Secrets) {
 		return nil, nil, config.ErrSecretUnavailable
 	}
 	return mounts, files.JobMounts[name], nil
@@ -83,11 +82,7 @@ func (r *jobRun) pullMounting(ctx context.Context, names []string) error {
 // change.
 func (r *jobRun) probeMounting(ctx context.Context, names []string) error {
 	return r.mounting(names, func(n string, j *config.Job) error {
-		probeCtx := ctx
-		if files, ok := config.SecretFilesFrom(ctx); ok {
-			probeCtx = config.WithSecretFiles(ctx, files.ForJob(n))
-		}
-		err := r.engine.ProbeService(probeCtx, n, j.Workload(), r.stack, orchestrator.StartOptions{})
+		err := r.engine.ProbeService(ctx, n, j.Workload(), r.stack, orchestrator.StartOptions{Files: r.cfg.Files.ForJob(n)})
 		var rejected *orchestrator.ProbeError
 		if errors.As(err, &rejected) {
 			rejected.Job = true

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"maps"
 	"os"
 	"slices"
@@ -33,17 +32,16 @@ func (o commandOptions) secretFilesLoaded(cfg *config.DillConfig) {
 	}
 }
 
-// filelessContext serves operations that create and start no service: stopping
+// nameSecretFiles serves operations that create and start no service: stopping
 // and removing a stack must work after its secret files are gone.
-func (o commandOptions) filelessContext(ctx context.Context, cfg *config.DillConfig) context.Context {
+func (o commandOptions) nameSecretFiles(cfg *config.DillConfig) {
 	if cfg == nil || !o.acceptsSecretFiles() || !config.HasSecretDeclarations(cfg) {
-		return ctx
+		return
 	}
-	files := config.SecretFiles{Unread: true}
+	cfg.Files = &config.SecretFiles{Unread: true}
 	if root, err := secretfiles.NewRoot(o.secretsRoot()); err == nil {
-		files = root.Unread(resolveStackNameWithOptions(cfg, o), cfg)
+		*cfg.Files = root.Unread(resolveStackNameWithOptions(cfg, o), cfg)
 	}
-	return config.WithSecretFiles(ctx, files)
 }
 
 func (o commandOptions) secretsRoot() string {
@@ -89,25 +87,26 @@ func downHooksReadSecrets(cfg *config.DillConfig, services []string) bool {
 	return false
 }
 
-// resolveSecretFiles validates the file of every granted secret and returns a
-// context that lets the engine adapters mount them. Only commands that create
-// or start containers, or plan doing so, need it.
-func resolveSecretFiles(ctx context.Context, opts commandOptions, cfg *config.DillConfig) (context.Context, error) {
+// resolveSecretFiles validates the file of every granted secret and gives cfg
+// the files, which lets the engine adapters mount them. Only commands that
+// create or start containers, or plan doing so, need it.
+func resolveSecretFiles(opts commandOptions, cfg *config.DillConfig) error {
 	root, err := secretfiles.NewRoot(opts.secretsRoot())
 	if err != nil {
 		if config.HasSecretDeclarations(cfg) {
-			return ctx, usageError{"the secrets directory must be an absolute, clean path"}
+			return usageError{"the secrets directory must be an absolute, clean path"}
 		}
-		return ctx, nil
+		return nil
 	}
 	if err := config.ValidateSecrets(cfg); err != nil {
-		return ctx, config.ErrSecretUnavailable
+		return config.ErrSecretUnavailable
 	}
 	// Without declarations this only names the stack's directory, so that
 	// mounts left by removed grants are still recognised.
 	files, err := root.Resolve(resolveStackNameWithOptions(cfg, opts), cfg)
 	if err != nil {
-		return ctx, err
+		return err
 	}
-	return config.WithSecretFiles(ctx, files), nil
+	cfg.Files = &files
+	return nil
 }

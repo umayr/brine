@@ -282,7 +282,7 @@ func (d *DockerEngine) StartService(ctx context.Context, name string, svc *confi
 // startService only tries the service as the container named probe, if there is
 // one (ProbeService).
 func (d *DockerEngine) startService(ctx context.Context, name string, svc *config.Service, stackName string, o StartOptions, probe string) (string, error) {
-	secrets, target, err := secretMounts(ctx, name, svc)
+	secrets, target, err := secretMounts(o.Files, name, svc)
 	if err != nil {
 		return "", err
 	}

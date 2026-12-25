@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 const failedStartCleanupTimeout = 60 * time.Second
@@ -47,6 +49,7 @@ func startCreated(ctx, cleanupBase context.Context, name, containerName, id stri
 // StartOptions is what a container is started with that its service's settings
 // do not say.
 type StartOptions struct {
+	Files     *config.SecretFiles // those of a service that declares secrets
 	Privilege Privilege
 	// BeforeStart is called with the ID of the created container before it is
 	// started. An error from it is a failed start: the container is removed as

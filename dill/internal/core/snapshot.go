@@ -115,6 +115,7 @@ type snapshotNeed struct {
 type snapshotRun struct {
 	engine   orchestrator.Engine // not wrapped: these are not the deployment's changes
 	stack    string
+	files    *config.SecretFiles
 	request  string // the ID of the request, when it has one
 	recorder SnapshotRecorder
 	needs    map[string]*snapshotNeed
@@ -172,11 +173,7 @@ func snapshotJob(s *config.Snapshot) *config.Job {
 func (r *snapshotRun) probe(ctx context.Context, selected map[string]*config.Service, names []string) error {
 	for _, name := range names {
 		workload := config.SnapshotWorkload(name)
-		probeCtx := ctx
-		if files, ok := config.SecretFilesFrom(ctx); ok {
-			probeCtx = config.WithSecretFiles(ctx, files.ForJob(workload))
-		}
-		if err := r.engine.ProbeService(probeCtx, workload, selected[name].Snapshot.Workload(), r.stack, orchestrator.StartOptions{}); err != nil {
+		if err := r.engine.ProbeService(ctx, workload, selected[name].Snapshot.Workload(), r.stack, orchestrator.StartOptions{Files: r.files.ForJob(workload)}); err != nil {
 			if errors.As(err, new(*orchestrator.StorageError)) {
 				return storageAs(err, orchestrator.StorageOfSnapshot, name)
 			}
@@ -397,7 +394,7 @@ func (r *snapshotRun) saveContainer(ctx context.Context, need *snapshotNeed) err
 	}
 	container := orchestrator.SnapshotContainerName(r.stack, name)
 	workload := config.SnapshotWorkload(name)
-	mounts, secrets, err := jobStorage(ctx, workload, &config.Job{Mounts: need.spec.Mounts, Secrets: need.spec.Secrets,
+	mounts, secrets, err := jobStorage(r.files, workload, &config.Job{Mounts: need.spec.Mounts, Secrets: need.spec.Secrets,
 		DeclaredVolumes: need.spec.DeclaredVolumes, BaseDir: need.spec.BaseDir})
 	if err != nil {
 		return refuse(SnapshotFailed, "%v", err)

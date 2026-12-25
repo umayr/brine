@@ -128,7 +128,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if ctx == nil || cfg == nil {
 		return errors.New("context and config are required")
 	}
-	if config.RejectUnresolvedSecretDelivery(ctx, cfg) != nil {
+	if config.RejectUnresolvedSecretDelivery(cfg) != nil {
 		return ErrSecretDeployUnsupported
 	}
 	if o.Stack == "" || o.Open == nil {
@@ -238,7 +238,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		return errors.New("initialising engine: nil engine")
 	}
 	defer engine.Close()
-	var start orchestrator.StartOptions
+	start := orchestrator.StartOptions{Files: cfg.Files}
 	for _, svc := range selected {
 		if svc.RequiresPrivilege() {
 			if !o.AllowPrivileged {
@@ -457,7 +457,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	}); err != nil {
 		return err
 	}
-	saves := &snapshotRun{engine: raw, stack: o.Stack, recorder: o.Snapshots, request: o.RequestID,
+	saves := &snapshotRun{engine: raw, stack: o.Stack, files: cfg.Files, recorder: o.Snapshots, request: o.RequestID,
 		restores: o.Restore, notes: o.Restores, step: o.Step}
 	restored := slices.Sorted(maps.Keys(o.Restore))
 	candidates := slices.DeleteFunc(snapshotCandidates(selected, actions, o.SkipSnapshots), func(n string) bool {

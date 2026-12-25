@@ -34,7 +34,7 @@ func TestDangerousCapabilityRequiresPrivilegeAuthorization(t *testing.T) {
 }
 
 func TestDirectStartRefusesDangerousCapability(t *testing.T) {
-	_, err := DirectStartIDs(context.Background(), nil, "stack", map[string]*config.Service{"app": {CapAdd: []string{"BPF"}}}, true)
+	_, err := DirectStartIDs(context.Background(), nil, "stack", map[string]*config.Service{"app": {CapAdd: []string{"BPF"}}}, nil, true)
 	if !errors.Is(err, ErrPrivilegeDenied) {
 		t.Fatalf("got %v", err)
 	}
@@ -74,7 +74,7 @@ func TestHostPidModeRequiresPrivilegeAuthorization(t *testing.T) {
 }
 
 func TestDirectStartRefusesHostPidMode(t *testing.T) {
-	_, err := DirectStartIDs(context.Background(), nil, "stack", map[string]*config.Service{"app": {PidMode: "host"}}, true)
+	_, err := DirectStartIDs(context.Background(), nil, "stack", map[string]*config.Service{"app": {PidMode: "host"}}, nil, true)
 	if !errors.Is(err, ErrPrivilegeDenied) {
 		t.Fatalf("got %v", err)
 	}

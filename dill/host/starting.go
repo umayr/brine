@@ -63,8 +63,7 @@ func (h *Host) prepareStart(ctx context.Context, request Request) (*starting, er
 	if err != nil {
 		return nil, err
 	}
-	files, err := h.secretFiles(ctx, ev)
-	if err != nil {
+	if err := h.secretFiles(ctx, ev); err != nil {
 		return nil, err
 	}
 	engine, err := h.connect(ctx)
@@ -76,7 +75,7 @@ func (h *Host) prepareStart(ctx context.Context, request Request) (*starting, er
 	if err != nil {
 		return nil, err
 	}
-	return h.observeStart(config.WithSecretFiles(ctx, files), ev, engine, engineID)
+	return h.observeStart(ctx, ev, engine, engineID)
 }
 
 // selection is the services a start or restart is about: those named and what
@@ -153,7 +152,7 @@ func (h *Host) observeStart(ctx context.Context, ev *evaluated, engine orchestra
 		}
 		states[name] = status.State
 	}
-	ids, err := orchestrator.DirectStartIDs(ctx, engine, stack, selected, len(request.Services) == 0)
+	ids, err := orchestrator.DirectStartIDs(ctx, engine, stack, selected, cfg.Files, len(request.Services) == 0)
 	switch {
 	case errors.Is(err, orchestrator.ErrPrivilegeDenied):
 		return nil, &Error{Reason: ReasonPrivilegeRequired, Detail: "start and restart do not run privileged services"}

@@ -37,7 +37,7 @@ func runJob(ctx context.Context, o commandOptions, args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.Timeout)
 	defer cancel()
-	if ctx, err = resolveSecretFiles(ctx, o, cfg); err != nil {
+	if err := resolveSecretFiles(o, cfg); err != nil {
 		return err
 	}
 	engine, err := openEngine(ctx, cfg, o)

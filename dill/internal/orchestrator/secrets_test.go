@@ -28,7 +28,7 @@ func secretWireEngine(t *testing.T, name string, transport contextTransport) Eng
 func TestSecretAdapterRORequests(t *testing.T) {
 	svc := &config.Service{Image: "image", Secrets: []config.SecretGrant{{Name: "db", Target: "/run/secrets/db", UID: 1000, GID: 1000, Mode: 256}}}
 	refs := []config.ResolvedSecret{{Name: "db", Source: "db-prod", Revision: "r1", Target: "/run/secrets/db", UID: 1000, GID: 1000, Mode: 256, HostPath: "/synthetic-private/source", HostUID: 1000, HostGID: 1000, HostMode: 256}}
-	ctx := config.WithSecretFiles(context.Background(), config.SecretFiles{Mounts: map[string][]config.ResolvedSecret{"app": refs}})
+	files := &config.SecretFiles{Mounts: map[string][]config.ResolvedSecret{"app": refs}}
 	wantHash, _ := config.SecretServiceConfigHash("demo", "app", svc, config.SecretFileTarget, refs)
 	for _, name := range []string{"docker", "podman"} {
 		t.Run(name, func(t *testing.T) {
@@ -45,7 +45,7 @@ func TestSecretAdapterRORequests(t *testing.T) {
 				}
 				return contextResponse(r, 204, ""), nil
 			}))
-			if _, err := e.StartService(ctx, "app", svc, "demo", StartOptions{}); err != nil {
+			if _, err := e.StartService(context.Background(), "app", svc, "demo", StartOptions{Files: files}); err != nil {
 				t.Fatal(err)
 			}
 			if body == nil {

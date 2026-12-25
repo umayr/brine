@@ -53,7 +53,7 @@ func runCutover(ctx context.Context, opts commandOptions, args []string) (retErr
 		return err
 	}
 	// Up needs the files, so a stack without them is not ready.
-	if ctx, err = resolveSecretFiles(ctx, opts, cfg); err != nil {
+	if err := resolveSecretFiles(opts, cfg); err != nil {
 		return err
 	}
 	engine, err := openEngine(ctx, cfg, opts)

@@ -42,7 +42,7 @@ func runJobs(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 	if err := config.ValidateRuntime(cfg); err != nil {
 		return err
 	}
-	if config.RejectUnresolvedSecretDelivery(ctx, cfg) != nil {
+	if config.RejectUnresolvedSecretDelivery(cfg) != nil {
 		return ErrSecretDeployUnsupported
 	}
 	if err := orchestrator.CheckNotMoving(ctx, engine, stack); err != nil {
@@ -266,7 +266,7 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 	if err != nil {
 		return err
 	}
-	mounts, secrets, err := jobStorage(ctx, n, j)
+	mounts, secrets, err := jobStorage(r.cfg.Files, n, j)
 	if err != nil {
 		return fmt.Errorf("job %q: %w", n, err)
 	}

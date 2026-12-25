@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/coordination"
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/dag"
@@ -155,7 +154,6 @@ type applyRun struct {
 	out     *emitter
 
 	ev       *evaluated
-	files    config.SecretFiles
 	engine   orchestrator.Engine // as Deploy opened it, not recorded
 	engineID string
 	removal  *removing // a stop or down
@@ -278,10 +276,9 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 	}
 
 	// Step 4 on: the second plan, under the locks.
-	if a.files, err = h.secretFiles(ctx, ev); err != nil {
+	if err := h.secretFiles(ctx, ev); err != nil {
 		return a.finish(ctx, err)
 	}
-	ctx = config.WithSecretFiles(ctx, a.files)
 	// What would be shipped is read again under the locks, and is part of what
 	// the gate compares with the review.
 	if err := h.checkKept(a.stack); err != nil {
@@ -324,7 +321,7 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 			}
 		},
 		Timeout:       timeout,
-		Open:          h.opener(ev, a.files, &a.engine, &a.engineID),
+		Open:          h.opener(ev, &a.engine, &a.engineID),
 		Gate:          a.gate,
 		Planned:       func(p *core.Plan) { a.final = p },
 		BeforeChange:  a.beforeChange,
@@ -383,7 +380,7 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 		if err = a.h.observeSnapshots(ctx, a.engine, a.engineID, a.ev, p, &found); err != nil {
 			return err
 		}
-		reviewed, err = a.h.review(a.ev, a.files, a.engineID, p, found)
+		reviewed, err = a.h.review(a.ev, a.engineID, p, found)
 		return err
 	})
 	if err != nil {

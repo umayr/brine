@@ -282,7 +282,7 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 		return not("there was no time left to run it")
 	}
 	workload := config.SnapshotWorkload(name)
-	mounts, secrets, err := jobStorage(ctx, workload, &config.Job{Mounts: spec.Mounts, Secrets: spec.Secrets,
+	mounts, secrets, err := jobStorage(cfg.Files, workload, &config.Job{Mounts: spec.Mounts, Secrets: spec.Secrets,
 		DeclaredVolumes: spec.DeclaredVolumes, BaseDir: spec.BaseDir})
 	if err != nil {
 		return not("%v", err)

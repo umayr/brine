@@ -143,7 +143,7 @@ func runDoctor(ctx context.Context, opts commandOptions, args []string) error {
 		if engineName == "" {
 			engineName = "podman"
 		}
-		engine, err := newEngine(ctx, engineName, opts)
+		engine, err := newEngine(ctx, engineName, opts, nil)
 		add("engine", err, engineName)
 		if err == nil {
 			engine.Close()
@@ -214,7 +214,7 @@ func runStacks(ctx context.Context, opts commandOptions, args []string) error {
 	if engineName == "" {
 		engineName = "podman"
 	}
-	engine, err := newEngine(ctx, engineName, opts)
+	engine, err := newEngine(ctx, engineName, opts, nil)
 	if err != nil {
 		return err
 	}
@@ -264,7 +264,7 @@ func runRm(ctx context.Context, opts commandOptions, args []string) error {
 		}
 	}
 	sn := st.Name
-	engine, err := newEngine(ctx, st.Engine, opts)
+	engine, err := st.open(ctx, opts)
 	if err != nil {
 		return err
 	}

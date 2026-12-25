@@ -154,13 +154,13 @@ type Source interface {
 }
 
 func Compute(ctx context.Context, cfg *config.DillConfig, engine Source, stackName string) (*Plan, error) {
-	if config.RejectUnresolvedSecretDelivery(ctx, cfg) != nil {
+	if config.RejectUnresolvedSecretDelivery(cfg) != nil {
 		return nil, config.ErrSecretUnavailable
 	}
 	var mounts map[string][]config.ResolvedSecret
 	target := ""
-	if files, ok := config.SecretFilesFrom(ctx); ok {
-		mounts, target = files.Mounts, config.SecretFileTarget
+	if cfg.Files != nil {
+		mounts, target = cfg.Files.Mounts, config.SecretFileTarget
 	}
 	p, err := compute(ctx, cfg, engine, stackName, nil, mounts, target)
 	if err != nil {

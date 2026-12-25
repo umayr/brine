@@ -293,7 +293,7 @@ func (r *snapshotRun) restoreContainer(ctx context.Context, need *restoreNeed, r
 	remove func() error, abandon func(string, ...any) error, refuse restoreRefusal) error {
 	name := need.service
 	workload := config.SnapshotWorkload(name)
-	mounts, secrets, err := jobStorage(ctx, workload, &config.Job{Mounts: need.spec.Mounts, Secrets: need.spec.Secrets,
+	mounts, secrets, err := jobStorage(r.files, workload, &config.Job{Mounts: need.spec.Mounts, Secrets: need.spec.Secrets,
 		DeclaredVolumes: need.spec.DeclaredVolumes, BaseDir: need.spec.BaseDir})
 	if err != nil {
 		return abandon("%v", err)

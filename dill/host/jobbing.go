@@ -58,8 +58,7 @@ func (h *Host) prepareJob(ctx context.Context, request Request) (*jobbing, error
 	if err != nil {
 		return nil, err
 	}
-	files, err := h.secretFiles(ctx, ev)
-	if err != nil {
+	if err := h.secretFiles(ctx, ev); err != nil {
 		return nil, err
 	}
 	engine, err := h.connect(ctx)
@@ -71,7 +70,7 @@ func (h *Host) prepareJob(ctx context.Context, request Request) (*jobbing, error
 	if err != nil {
 		return nil, err
 	}
-	return h.observeJob(config.WithSecretFiles(ctx, files), ev, engine, engineID)
+	return h.observeJob(ctx, ev, engine, engineID)
 }
 
 // observeJob reads what the job would run. Apply reads it again under the

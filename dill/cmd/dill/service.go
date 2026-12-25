@@ -40,7 +40,7 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 		return err
 	}
 	sn := st.Name
-	engine, err := newEngine(ctx, st.Engine, opts)
+	engine, err := st.open(ctx, opts)
 	if err != nil {
 		return err
 	}
@@ -154,7 +154,7 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	if hasSecretGrants(cfg) && !opts.acceptsSecretFiles() {
 		return config.ErrSecretUnavailable
 	}
-	if ctx, err = resolveSecretFiles(ctx, opts, cfg); err != nil {
+	if err := resolveSecretFiles(opts, cfg); err != nil {
 		return err
 	}
 	selected, err := selectServices(cfg.Services, fs.Args(), !*noDeps)
@@ -187,7 +187,7 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	if err := orchestrator.CheckNotMoving(ctx, engine, stack); err != nil {
 		return err
 	}
-	ids, err := orchestrator.DirectStartIDs(ctx, engine, stack, selected, len(fs.Args()) == 0)
+	ids, err := orchestrator.DirectStartIDs(ctx, engine, stack, selected, cfg.Files, len(fs.Args()) == 0)
 	if err != nil {
 		return config.ErrSecretUnavailable
 	}

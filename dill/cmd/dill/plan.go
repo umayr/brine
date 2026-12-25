@@ -61,7 +61,7 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 	if hasSecretGrants(cfg) && !opts.acceptsSecretFiles() {
 		return config.ErrSecretUnavailable
 	}
-	if ctx, err = resolveSecretFiles(ctx, opts, cfg); err != nil {
+	if err := resolveSecretFiles(opts, cfg); err != nil {
 		return err
 	}
 	engine, err := openEngine(ctx, cfg, opts)

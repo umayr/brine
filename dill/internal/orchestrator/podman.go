@@ -217,7 +217,7 @@ func (p *PodmanEngine) StartService(ctx context.Context, name string, svc *confi
 // startService only tries the service as the container named probe, if there is
 // one (ProbeService).
 func (p *PodmanEngine) startService(ctx context.Context, name string, svc *config.Service, stackName string, o StartOptions, probe string) (string, error) {
-	secrets, target, err := secretMounts(ctx, name, svc)
+	secrets, target, err := secretMounts(o.Files, name, svc)
 	if err != nil {
 		return "", err
 	}
