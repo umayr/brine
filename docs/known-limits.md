@@ -14,6 +14,10 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   that stack's own, and limited alert destinations are told everything.
 - No prune: only [unused images](containers.md#disk-usage) are removed, after a
   review. Volumes, containers and build cache are not.
+- The last container of each job stays, as its log and result are read from it,
+  until the job runs again or its stack is taken down, also when the job has left
+  the recipe. An image pulled for a job or a snapshot command stays too: nothing
+  records who pulled it.
 - [Logs](containers.md#logs) can be read only of containers that exist, so a
   replaced or removed one takes its lines with it. A host with an older agent
   gives no times: its stacks' lines are in the order they arrive, and no span of
