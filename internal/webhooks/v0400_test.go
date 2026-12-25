@@ -27,7 +27,7 @@ func TestDatabaseOfV0400IsReadAndWrittenAlike(t *testing.T) {
 	}
 	db, e := sql.Open("sqlite", filepath.Join(dir, "webhooks.db"))
 	if e == nil {
-		_, e = db.Exec(v0400)
+		_, e = db.Exec("BEGIN;" + v0400 + "COMMIT")
 	}
 	if e != nil {
 		t.Fatal(e)

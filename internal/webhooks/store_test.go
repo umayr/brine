@@ -17,13 +17,17 @@ func testService(t testing.TB, max int) *Service {
 	return openService(t, Config{Directory: filepath.Join(t.TempDir(), "private"), MaxPending: max})
 }
 
-// openService opens cfg with the tests' key. At the end every request must have
+// openService opens cfg with the tests' key, and does not wait for the disk, since
+// no test cuts the power. At the end every request must have
 // one status, in its column and in its record.
 func openService(t testing.TB, cfg Config) *Service {
 	t.Helper()
 	cfg.EncryptionKey = bytes.Repeat([]byte{1}, 32)
 	s, e := Open(cfg)
 	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e := s.db.Exec("PRAGMA synchronous=OFF"); e != nil {
 		t.Fatal(e)
 	}
 	t.Cleanup(func() {
