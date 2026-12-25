@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -24,7 +26,13 @@ func (s *Service) Run(ctx context.Context) error {
 	s.done = make(chan struct{})
 	done := s.done
 	s.lifecycle.Unlock()
-	defer func() { s.lifecycle.Lock(); close(done); s.running.Store(false); s.lifecycle.Unlock() }()
+	defer func() {
+		s.sends.Wait()
+		s.lifecycle.Lock()
+		close(done)
+		s.running.Store(false)
+		s.lifecycle.Unlock()
+	}()
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -35,13 +43,10 @@ func (s *Service) Run(ctx context.Context) error {
 	lastPrune := time.Time{}
 	// A send whose result was not saved, by this process or an earlier one,
 	// is read as unconfirmed before anything else is sent.
-	stranded, sent := true, false
+	s.stranded.Store(true)
+	started := false
 	pass := func() error {
-		if stranded {
-			if e := s.recoverClaims(ctx); e != nil {
-				return e
-			}
-		}
+		started = false
 		// One step that fails does not keep the others from running.
 		var pruned error
 		if s.now().Sub(lastPrune) >= 10*time.Minute {
@@ -53,25 +58,57 @@ func (s *Service) Run(ctx context.Context) error {
 		operations := s.reconcileOperations(ctx)
 		waiting := s.deliverWaiting(ctx)
 		var send error
-		sent, send = s.sendOne(ctx)
-		stranded = send != nil
-		told := s.runAlerts(ctx)
-		sent = sent || told
+		if s.stranded.Load() && len(s.sendingTo()) == 0 {
+			if send = s.recoverClaims(ctx); send == nil {
+				s.stranded.Store(false)
+			}
+		}
+		if !s.stranded.Load() {
+			started, send = s.startDelivery(ctx)
+		}
+		told := s.startAlert(ctx)
+		started = started || told
 		return errors.Join(pruned, metadata, operations, waiting, send)
 	}
 	for {
 		if ctx.Err() != nil || s.untilStored(ctx, &s.deliveryFailing, pass) != nil {
 			return nil
 		}
-		if sent {
+		if started {
 			continue
 		}
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-s.sent:
 		case <-ticker.C:
 		}
 	}
+}
+
+// beside runs send for the endpoint or alert destination to, beside the worker
+// and one at a time for each, so one that does not answer delays no other.
+func (s *Service) beside(to string, send func()) {
+	s.sendMu.Lock()
+	s.sending[to] = true
+	s.sendMu.Unlock()
+	s.sends.Go(func() {
+		send()
+		s.sendMu.Lock()
+		delete(s.sending, to)
+		s.sendMu.Unlock()
+		select {
+		case s.sent <- struct{}{}:
+		default:
+		}
+	})
+}
+
+// sendingTo is never nil: SQL would match nothing against a JSON null.
+func (s *Service) sendingTo() []string {
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
+	return slices.AppendSeq([]string{}, maps.Keys(s.sending))
 }
 
 var errDeliveryExpired = errors.New("delivery expired without send")
@@ -82,18 +119,21 @@ type claimedDelivery struct {
 	secret, payload []byte
 }
 
+// claim takes the delivery that is due longest, of an endpoint that nothing is
+// being sent to.
 func (s *Service) claim(ctx context.Context) (claimedDelivery, error) {
 	var c claimedDelivery
+	busy := marshal(s.sendingTo())
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
 		return c, errStorage
 	}
 	defer tx.Rollback()
 	// Paused endpoints retain their backlog without blocking other receivers.
-	query := "SELECT " + deliveryColumns + ",d.url,d.secret FROM deliveries d JOIN events e ON e.id=d.event_id JOIN endpoints ep ON ep.id=d.endpoint_id WHERE d.status='pending' AND d.attempts<100 AND d.next_at<=? AND json_extract(CAST(ep.config AS TEXT),'$.enabled')=1 AND d.url=json_extract(CAST(ep.config AS TEXT),'$.url') AND d.secret=ep.secret ORDER BY d.next_at,d.id LIMIT 1"
+	query := "SELECT " + deliveryColumns + ",d.url,d.secret FROM deliveries d JOIN events e ON e.id=d.event_id JOIN endpoints ep ON ep.id=d.endpoint_id WHERE d.status='pending' AND d.attempts<100 AND d.next_at<=? AND json_extract(CAST(ep.config AS TEXT),'$.enabled')=1 AND d.url=json_extract(CAST(ep.config AS TEXT),'$.url') AND d.secret=ep.secret AND d.endpoint_id NOT IN (SELECT value FROM json_each(?)) ORDER BY d.next_at,d.id LIMIT 1"
 	var status, category string
 	var next, created, updated int64
-	e = tx.QueryRowContext(ctx, query, encodeTime(s.now())).Scan(&c.ID, &c.EndpointID, &c.payload, &status, &c.Attempts, &c.HTTPStatus, &category, &next, &created, &updated, &c.url, &c.secret)
+	e = tx.QueryRowContext(ctx, query, encodeTime(s.now()), string(busy)).Scan(&c.ID, &c.EndpointID, &c.payload, &status, &c.Attempts, &c.HTTPStatus, &category, &next, &created, &updated, &c.url, &c.secret)
 	if errors.Is(e, sql.ErrNoRows) {
 		return c, sql.ErrNoRows
 	}
@@ -124,7 +164,7 @@ func (s *Service) claim(ctx context.Context) (claimedDelivery, error) {
 }
 
 // sink is the EventSink contract: it reports only the transport result.
-// Claiming, signing-key custody, retry policy and storage stay in sendOne.
+// Claiming, signing-key custody, retry policy and storage stay in send.
 // deliver must not retain the key, which is cleared when it returns. Only
 // package tests may replace the built-in sink.
 type sink interface {
@@ -178,7 +218,8 @@ func (h httpSink) deliver(ctx context.Context, r sinkRequest) sinkResult {
 	return result
 }
 
-func (s *Service) sendOne(ctx context.Context) (bool, error) {
+// startDelivery claims the next delivery and sends it beside the worker.
+func (s *Service) startDelivery(ctx context.Context) (bool, error) {
 	c, e := s.claim(ctx)
 	if errors.Is(e, errDeliveryExpired) {
 		return true, nil
@@ -189,6 +230,16 @@ func (s *Service) sendOne(ctx context.Context) (bool, error) {
 	if e != nil {
 		return false, e
 	}
+	s.beside(c.EndpointID, func() {
+		if s.send(ctx, c) != nil {
+			s.stranded.Store(true)
+		}
+	})
+	return true, nil
+}
+
+// send makes one attempt of a delivery and records how it went.
+func (s *Service) send(ctx context.Context, c claimedDelivery) error {
 	started := s.now()
 	var result sinkResult
 	key, e := s.unseal(c.secret)
@@ -222,27 +273,27 @@ func (s *Service) sendOne(ctx context.Context) (bool, error) {
 	defer cancel()
 	tx, e := s.db.BeginTx(saveCtx, nil)
 	if e != nil {
-		return true, errStorage
+		return errStorage
 	}
 	defer tx.Rollback()
 	if _, e = tx.ExecContext(saveCtx, "UPDATE attempts SET at=?,duration=?,http_status=?,error_category=? WHERE delivery_id=? AND number=?", encodeTime(at), at.Sub(started).Milliseconds(), status, category, c.ID, attempt); e != nil {
-		return true, errStorage
+		return errStorage
 	}
 	var current int
 	if tx.QueryRowContext(saveCtx, "SELECT COUNT(*) FROM endpoints WHERE id=? AND json_extract(CAST(config AS TEXT),'$.url')=? AND secret=?", c.EndpointID, c.url, c.secret).Scan(&current) != nil {
-		return true, errStorage
+		return errStorage
 	}
 	if current == 0 {
 		state = "cancelled"
 		category = "endpoint_retired"
 	}
 	if _, e = tx.ExecContext(saveCtx, "UPDATE deliveries SET status=?,attempts=?,http_status=?,error_category=?,next_at=?,updated=? WHERE id=?", state, attempt, status, category, encodeTime(next), encodeTime(at), c.ID); e != nil {
-		return true, errStorage
+		return errStorage
 	}
 	if tx.Commit() != nil {
-		return true, errStorage
+		return errStorage
 	}
-	return true, nil
+	return nil
 }
 
 func extractEventID(body []byte) string {

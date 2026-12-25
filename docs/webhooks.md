@@ -132,6 +132,8 @@ Each POST carries `Brine-Event-ID`, `Brine-Delivery-ID`, `Brine-Timestamp` and
 and deduplicate by event ID**: delivery is at least once and unordered. Only 2xx
 counts. Network errors, `408`, `429` and `5xx` are retried with backoff (honouring
 a bounded `Retry-After`), up to 8 attempts or 24 hours; other answers need you.
+Endpoints
+and alert destinations are sent to side by side, so a dead one delays no other.
 Redeliver by hand; it never repeats a deploy. Changing a destination cancels
 pending deliveries and issues a new key; rotating cancels old-key deliveries.
 `webhook.test` checks connectivity only. A failed delivery says nothing about the
@@ -163,9 +165,9 @@ A terminal operation event that saved, restored or removed saved data has
 `restore`, `expire` or `remove`. A failed or unknown removal does not fail the
 operation, so read them on success too.
 
-**Observations** sample Brine's own host every 5 seconds and
-paired hosts about once a minute, at most 1024 containers on each, so a brief change can be missed. The first
-sight is a baseline, not an event. Only what changed is written to disk. Unreadable is **unavailable**, never stopped or
-healthy. Health comes from the engine's health check; a container without one is
+**Observations** sample Brine's own host every 5 seconds and paired hosts about
+once a minute, at most 1024 containers on each, so a brief change can be missed.
+The first sight is a baseline, not an event. Only what changed is written to
+disk. Unreadable is **unavailable**, never stopped or healthy. Health comes from the engine's health check; a container without one is
 `not_configured`. An unreachable host sends one connectivity event and keeps the
 last values; none is sent in the two minutes after start.

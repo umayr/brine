@@ -53,7 +53,12 @@ type Service struct {
 	apps              map[string]map[string]*appSight // by target and stack
 	alertsLost        atomic.Bool
 	groupStacks       func(group string) ([]string, error)
-	alertPause        time.Time // of the delivery worker alone
+	alertPause        atomic.Int64 // no alert is sent before this time
+	stranded          atomic.Bool  // a send's result was not saved
+	sendMu            sync.Mutex
+	sending           map[string]bool // endpoints and alert destinations being sent to
+	sends             sync.WaitGroup
+	sent              chan struct{} // told when a send ended
 	samplingStatus    atomic.Int32
 	closed            bool
 	closeOnce         sync.Once
@@ -172,7 +177,7 @@ func Open(cfg Config) (*Service, error) {
 	block, _ := aes.NewCipher(cfg.EncryptionKey)
 	crypt, _ := cipher.NewGCM(block)
 	cfg.EncryptionKey = nil // Do not retain an additional cleartext copy.
-	s := &Service{db: db, lock: lock, crypt: crypt, client: client, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, incomingAdmission: make(chan struct{}, 1), incomingWaiters: make(chan struct{}, 64), pushReads: make(chan struct{}, maxPushReads), retryPause: time.Second}
+	s := &Service{db: db, lock: lock, crypt: crypt, client: client, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, incomingAdmission: make(chan struct{}, 1), incomingWaiters: make(chan struct{}, 64), pushReads: make(chan struct{}, maxPushReads), retryPause: time.Second, sending: map[string]bool{}, sent: make(chan struct{}, 1)}
 	if cfg.Now != nil {
 		s.now = cfg.Now
 	}

@@ -101,7 +101,7 @@ func TestFailingAlertTablesKeepTheEvent(t *testing.T) {
 				t.Fatal(deliveries, err, s.AlertsLost())
 			}
 			// The delivery worker goes on: nothing is returned to it.
-			if s.runAlerts(ctx) {
+			if s.startAlert(ctx) {
 				t.Fatal("sent")
 			}
 		})

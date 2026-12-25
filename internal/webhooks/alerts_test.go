@@ -94,12 +94,22 @@ func publish(t *testing.T, s *Service, e Event) {
 	}
 }
 
+// sendDue is startAlert and then the wait for what it started.
+func (s *Service) sendDue(ctx context.Context) (bool, error) {
+	started := s.startAlert(ctx)
+	s.sends.Wait()
+	if encodeTime(s.now()) < s.alertPause.Load() {
+		return started, errStorage
+	}
+	return started, nil
+}
+
 // drain lets the batch window pass and sends everything that is due.
 func drain(t *testing.T, s *Service, now *time.Time) {
 	t.Helper()
 	*now = now.Add(alertWindow)
 	for i := 0; i < 10; i++ {
-		sent, err := s.sendAlerts(context.Background())
+		sent, err := s.sendDue(context.Background())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -193,7 +203,7 @@ func TestAlertsSayOnceAndGatherBursts(t *testing.T) {
 	other.Stack = Resource{ID: "stack-2", Name: "mail", Kind: "stack"}
 	other.Snapshots = []EventSnapshot{{Service: "db", Operation: "save", State: "failed"}}
 	publish(t, s, other)
-	if sent, _ := s.sendAlerts(context.Background()); sent {
+	if sent, _ := s.sendDue(context.Background()); sent {
 		t.Fatal("sent before the burst could gather")
 	}
 	drain(t, s, now)
