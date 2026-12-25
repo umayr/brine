@@ -60,8 +60,8 @@ as wrong when in doubt:
 
 - On Docker, one that you stopped by hand, that ignored the stop and has the restart
   policy `no` or `on-failure`, says **was killed**: Docker does not say who did it.
-- Podman forgets at a reboot who stopped a container, so one that you stopped before
-  says **was killed** afterwards.
+- Podman 5 forgets at a reboot who stopped a container, so one that you stopped
+  before it says **was killed** afterwards. Podman 6 remembers.
 - A program that ends with an error code when it is stopped, such as 1, says
   **crashed**.
 

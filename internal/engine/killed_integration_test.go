@@ -167,7 +167,7 @@ func TestRealKilled(t *testing.T) {
 		}
 		return seen
 	}
-	judge := func(seen map[string]ContainerInfo, forgot bool) {
+	judge := func(seen map[string]ContainerInfo, mayForget bool) {
 		t.Helper()
 		for _, c := range cases {
 			for _, policy := range policies {
@@ -179,10 +179,10 @@ func TestRealKilled(t *testing.T) {
 					t.Errorf("%s: a crash reads as a stop", name)
 				case c.name == "stop-killed" || c.name == "kill":
 					want := KilledByStop
-					if forgot || kind == "docker" && (policy == "no" || policy == "on-failure") {
+					if kind == "docker" && (policy == "no" || policy == "on-failure") {
 						want = ""
 					}
-					if got.State == "exited" && code == 137 && got.Killed != want {
+					if got.State == "exited" && code == 137 && got.Killed != want && !(mayForget && got.Killed == "") {
 						t.Errorf("%s: %q, want %q", name, got.Killed, want)
 					}
 				}
@@ -209,7 +209,7 @@ func TestRealKilled(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 	time.Sleep(8 * time.Second)
-	// Podman forgets with the machine's start who stopped what.
+	// Podman 5 forgets with the machine's start who stopped what.
 	judge(look("after the engine's restart, read before", e), false)
 	fresh := look("after the engine's restart, read anew", open())
 	judge(fresh, kind == "podman")
