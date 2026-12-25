@@ -370,3 +370,20 @@ func TestRestoredServiceComesBackWhateverElseFails(t *testing.T) {
 		t.Errorf("db is %s: %v", got, err)
 	}
 }
+
+// The save of a consumer joins the stack's network, which may not be there yet.
+func TestConsumersSaveHasItsNetwork(t *testing.T) {
+	e := newStackEngine("vpn", "web")
+	var order []string
+	e.at = func(op, _ string) {
+		if op == "network" || op == "save" {
+			order = append(order, op)
+		}
+	}
+	var log []string
+	err := deployCut(context.Background(), t, e, map[string]*config.Service{"vpn": {}, "web": {NetworkOwner: "vpn", Snapshot: dump()}},
+		DeployOptions{SavedData: SavedData{Snapshots: &saveRecords{log: &log}}})
+	if err != nil || len(order) < 2 || order[0] != "network" || order[1] != "save" {
+		t.Fatal(order, err)
+	}
+}

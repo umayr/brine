@@ -223,9 +223,7 @@ func (p *Plan) planVolumes(ctx context.Context, cfg *config.DillConfig, engine S
 func planNetworks(ctx context.Context, cfg *config.DillConfig, engine Source, stackName string) ([]NetworkAction, error) {
 	seen := map[string]bool{}
 	var out []NetworkAction
-	if slices.ContainsFunc(cfg.StorageWorkloads(), func(w config.StorageWorkload) bool {
-		return w.Workload != nil && w.Workload.OnStackNetwork()
-	}) {
+	if cfg.UsesStackNetwork() {
 		if err := orchestrator.CheckStackNetwork(ctx, engine, stackName); err != nil {
 			return nil, err
 		}

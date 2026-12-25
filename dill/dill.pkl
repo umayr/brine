@@ -1060,7 +1060,7 @@ class Volume {
 class DillConfig {
   /// Volumes the services and jobs mount, by name.
   volumes: Mapping<ResourceName, Volume> = new {}
-  /// Extra networks, besides the one every stack has.
+  /// Networks to attach services to, besides the implicit per-stack one.
   networks: Listing<Network> = new {}
   /// Stack name used for container labels and network naming.
   /// When omitted, a deterministic adjective-animal name is derived from the config file path.

@@ -952,14 +952,17 @@ func realStackTiers(t *testing.T, s *realStack) {
 			}
 		},
 	})
-	// down keeps the stack network and the declared ones.
+	// down keeps the declared networks. No service joins the stack's own, so
+	// there is none.
 	s.up()
 	out, err := s.runner.Do(s.vars, stackRequest{action: "down"})
-	for _, network := range []string{s.name, s.name + "_front", s.name + "_back"} {
+	for _, network := range []string{s.name + "_front", s.name + "_back"} {
 		s.engineRun("network", "inspect", network)
 	}
-	// Every network kept is named, the stack's own too.
-	if err != nil || !regexp.MustCompile(`network kept +`+regexp.QuoteMeta(s.name)+`\s`).MatchString(out) || !strings.Contains(out, s.name+"_front") || !strings.Contains(out, s.name+"_back") {
+	if _, err := runEngineRaw(t, s.engine.name, "network", "inspect", s.name); err == nil {
+		t.Fatal("the stack has a network that nothing joins")
+	}
+	if err != nil || !strings.Contains(out, s.name+"_front") || !strings.Contains(out, s.name+"_back") {
 		t.Fatalf("down does not report the kept networks: %v\n%s", err, out)
 	}
 }

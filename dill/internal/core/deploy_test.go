@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -147,3 +148,38 @@ func (*deployFake) ProbeService(context.Context, string, *config.Service, string
 	return nil
 }
 func (*deployFake) RemoveProbes(context.Context, string) error { return nil }
+
+// The network named after the stack is made only for what joins it, and for a
+// job only when the deployment can run one.
+func TestDeployMakesTheStackNetworkWhenUsed(t *testing.T) {
+	host := func() *config.Service { return &config.Service{Image: "web", PullPolicy: "never", NetworkMode: "none"} }
+	for name, tc := range map[string]struct {
+		change func(*core.Config)
+		want   bool
+	}{
+		"unused":    {func(*core.Config) {}, false},
+		"service":   {func(c *core.Config) { c.Services["web"].NetworkMode = "" }, true},
+		"another's": {func(c *core.Config) { c.Services["db"] = host(); c.Services["db"].NetworkMode = "" }, true},
+		"job": {func(c *core.Config) {
+			c.Jobs = map[string]*config.Job{"check": {Image: "web", Command: []string{"true"}, Attempts: 1}}
+		}, true},
+		"nothing to create": {func(c *core.Config) {
+			c.Services = nil
+			c.Jobs = map[string]*config.Job{"check": {Image: "web", Command: []string{"true"}, Attempts: 1}}
+		}, false},
+	} {
+		f := &deployFake{}
+		cfg := &core.Config{Name: "stack", Engine: "docker", Services: map[string]*config.Service{"web": host()}}
+		tc.change(cfg)
+		o := core.DeployOptions{Stack: "stack", Timeout: time.Second, Open: func(context.Context, *core.Config) (core.DeployEngine, error) { return f, nil }}
+		if len(cfg.Services) > 0 {
+			o.Services, o.NoPrune = []string{"web"}, true
+		}
+		if err := core.Deploy(context.Background(), cfg, o); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if got := slices.Contains(f.calls, "network"); got != tc.want {
+			t.Errorf("%s: %v", name, f.calls)
+		}
+	}
+}

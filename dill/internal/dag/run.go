@@ -69,8 +69,10 @@ func (g *Graph) Run(ctx context.Context, o Options) error {
 	if g.need() {
 		first = r.through
 	}
-	if err := o.Engine.EnsureNetwork(first, o.Stack); err != nil {
-		return fmt.Errorf("creating stack network: %w", err)
+	if o.StackNetwork || slices.ContainsFunc(g.nodes, func(n *node) bool { return n.svc.OnStackNetwork() }) {
+		if err := o.Engine.EnsureNetwork(first, o.Stack); err != nil {
+			return fmt.Errorf("creating stack network: %w", err)
+		}
 	}
 	// A detached consumer is created anew; until then nothing holds its data.
 	for _, n := range g.nodes {
