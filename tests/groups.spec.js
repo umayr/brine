@@ -56,10 +56,12 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
     await snap(page, `groups-${theme}-${width}`);
 
     await open(page, '/stacks');
+    await expect(page.locator('[data-stack-groups]')).toHaveText([name, name]);
     await page.getByRole('combobox', { name: 'Group' }).selectOption({ label: name });
     await expect(page).toHaveURL(/group=grp_/);
     await expect(page.locator('[data-stack]')).toHaveCount(2);
-    await expect(page.locator('[data-stack-groups]').first()).toContainText(name);
+    // Not said again on each row of the group.
+    await expect(page.locator('[data-stack-groups]')).toHaveCount(0);
     await page.getByRole('button', { name: 'By group' }).press('Enter');
     await expect(page).toHaveURL(/gather=1/);
     await expect(page.locator('.ui-tv-group, .ui-stacks-group')).toHaveText([name]);

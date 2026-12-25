@@ -576,7 +576,7 @@ func (l listGroups) Group() *groups.Group {
 }
 
 // apply leaves in the view the stacks of the chosen group, names each stack's
-// groups and, when gathering, heads the list by group. A stack of two groups is
+// other groups and, when gathering, heads the list by group. A stack of two groups is
 // under both, and those of none come last.
 func (l listGroups) apply(v *stacksView) {
 	names := map[string][]string{}
@@ -592,10 +592,17 @@ func (l listGroups) apply(v *stacksView) {
 		})
 		v.Reading = slices.ContainsFunc(v.Items, func(i stackItem) bool { return i.Reading })
 	}
+	// The filter knows every group of a stack; the row names those that nothing
+	// above it does.
+	other := func(stack, head string) string {
+		return strings.Join(slices.DeleteFunc(slices.Clone(names[stack]), func(name string) bool {
+			return name == head || chosen != nil && name == chosen.Name
+		}), ", ")
+	}
 	name := func(items []stackItem) {
 		for n := range items {
-			items[n].InGroups = strings.Join(names[items[n].Name], ", ")
-			items[n].Filter += " " + items[n].InGroups
+			items[n].InGroups = other(items[n].Name, "")
+			items[n].Filter += " " + strings.Join(names[items[n].Name], ", ")
 		}
 	}
 	name(v.Items)
@@ -619,7 +626,9 @@ func (l listGroups) apply(v *stacksView) {
 		head := stackGroup{ID: g.ID, Name: g.Name, Key: "-" + g.ID}
 		for _, m := range g.Stacks {
 			if i := slices.IndexFunc(v.Items, func(i stackItem) bool { return i.Name == m.Stack }); i >= 0 {
-				head.Items = append(head.Items, v.Items[i])
+				item := v.Items[i]
+				item.InGroups = other(item.Name, g.Name)
+				head.Items = append(head.Items, item)
 			}
 		}
 		if len(head.Items) > 0 {
