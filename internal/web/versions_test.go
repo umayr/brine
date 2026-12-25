@@ -70,17 +70,26 @@ func TestHistoryTabListsVersionsAndRequests(t *testing.T) {
 	see("request v2 deployed newest v1")
 	r.saves(t, "// three\n")
 	body := see("v3 newest request v2 deployed v1")
-	for _, want := range []string{"Saved", "Changed outside Brine", "1 file changed", `/stacks/web/restore?version=2`, "Clear history", "Backups of Brine made before now"} {
+	for _, want := range []string{"Saved", "As Brine first kept it", "1 file changed", `/stacks/web/restore?version=2`, "Clear history", "Backups of Brine made before now"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the tab lacks %q", want)
 		}
+	}
+	if strings.Contains(body, "/stacks/web/restore?version=3") {
+		t.Error("Restore is offered for the files as they are")
+	}
+	_, err := r.store.Update("web", "// four\n")
+	testutil.OK(t, err)
+	r.post("/web/stacks/web/host/plan", nil)
+	if body := see("v4 newest v3 request v2 deployed v1"); !strings.Contains(body, "Changed outside Brine") {
+		t.Error("the tab does not say that the files were changed outside Brine")
 	}
 	// What is deployed is only said of a deploy that is known to have worked.
 	rec, err := r.svc.Store.Load("web", id)
 	testutil.OK(t, err)
 	rec.Outcome = "partial"
 	testutil.OK(t, r.svc.Store.Save(rec))
-	see("v3 newest request v2 v1", "Which version is deployed is unknown.")
+	see("v4 newest v3 request v2 v1", "Which version is deployed is unknown.")
 }
 
 func TestHistoryTabShowsOlderOnesWhenAsked(t *testing.T) {

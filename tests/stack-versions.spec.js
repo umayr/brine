@@ -53,7 +53,8 @@ test('saves and a deploy are one list, with the newest and the deployed marked',
   await expect(version(page, 3)).toContainText('Saved by admin');
   await expect(version(page, 3)).toContainText('1 file changed');
   await expect(version(page, 2).locator('[data-version-deployed]')).toBeVisible();
-  await expect(version(page, 1)).toContainText('Changed outside Brine');
+  await expect(version(page, 1)).toContainText('As Brine first kept it');
+  await expect(version(page, 3).getByRole('link', { name: 'Restore version 3' })).toHaveCount(0);
   await expect(page.locator('[data-versions-note]')).toHaveCount(0);
   const order = await page.locator('#stack-host-history section').evaluateAll(all => all.map(s => s.dataset.version || 'request'));
   expect(order).toEqual(['3', 'request', '2', '1']);

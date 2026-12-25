@@ -41,10 +41,16 @@ type versionRow struct {
 	Who              string // as the requests beside it name them
 	Newest, Deployed bool
 	First            bool // no version before it is kept
+	Same             bool // the files are as in it now, so there is nothing to restore
 }
 
 // What says what made the version.
-func (v versionRow) What() string { return versionWords(v.Version) }
+func (v versionRow) What() string {
+	if v.First && v.How == history.Outside {
+		return "As Brine first kept it"
+	}
+	return versionWords(v.Version)
+}
 
 func (v versionRow) Files() string {
 	files := count(v.Changed, "file")
@@ -112,6 +118,9 @@ func (h *versionPages) versionsOf(r *http.Request, stack *store.Stack, running *
 		out.Notes = append(out.Notes, "The files as they are now cannot be kept as a version: "+err.Error()+".")
 	case len(versions) == 0 || versions[0].Digest != now.Digest:
 		out.Notes = append(out.Notes, "The files as they are now are not a version yet. The next save, plan or restore keeps them.")
+	}
+	for i := range out.Rows {
+		out.Rows[i].Same = err == nil && out.Rows[i].Digest == now.Digest
 	}
 	if len(versions) == 0 || known && (running == nil || !hostdeploy.IsDeploy(running.ActionName())) {
 		return out

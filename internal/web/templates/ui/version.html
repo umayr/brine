@@ -9,7 +9,7 @@
     <span class="ui-cell-sub">{{.Files}}</span>
     <span class="ui-grow"></span>
     <span class="ui-cell-sub"><span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
-    {{if .CanOwn}}<a class="ui-button ui-button-outline ui-button-sm" href="/stacks/{{.Stack}}/restore?version={{.Number}}" aria-label="Restore version {{.Number}}">{{icon "history"}}<span>Restore</span></a>{{end}}
+    {{if and .CanOwn (not .Same)}}<a class="ui-button ui-button-outline ui-button-sm" href="/stacks/{{.Stack}}/restore?version={{.Number}}" aria-label="Restore version {{.Number}}">{{icon "history"}}<span>Restore</span></a>{{end}}
     <button type="button" class="ui-button ui-button-ghost ui-button-xs" data-details-toggle aria-expanded="false" aria-controls="version-{{.Number}}-changes" hx-get="/web/stacks/{{.Stack}}/versions/{{.Number}}" hx-trigger="click once" hx-sync="this" hx-target="#version-{{.Number}}-changes" hx-swap="innerHTML settle:0ms">Changes<span class="sr-only"> of version {{.Number}}</span></button>
   </div>
   <div class="stack-host-record-body" id="version-{{.Number}}-changes" hidden><p class="stack-help" role="status">Reading the files…</p></div>
