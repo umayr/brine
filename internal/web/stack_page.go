@@ -438,7 +438,7 @@ func (h *Handler) newsOfRecords(r *http.Request, stack *store.Stack) []stackAler
 	d.Silent = h.silentHost(stack)
 	d.Waiting = h.waitingOf(stack.Name)
 	if auth.CookieAuthenticated(r) {
-		d.Undeployed = h.undeployed(stack)
+		d.Undeployed = h.deploys.Undeployed(stack)
 		d.LastAttempt = h.stackAttempt(stack)
 	}
 	return h.pageNews(d, stack)

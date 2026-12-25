@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hosts"
@@ -95,7 +94,7 @@ func (r *deployRig) notDeployed(t *testing.T, stack string) (out string) {
 		t.Fatal(err)
 	}
 	r.host.Existing = []*agentapi.Container{{Id: "c1", Name: stack + "-app", Stack: stack, State: "running", Status: "Up 2 hours"}}
-	if r.handler.undeployed(st) {
+	if r.handler.deploys.Undeployed(st) {
 		out = "said"
 	}
 	for _, at := range []struct{ path, says string }{
@@ -108,8 +107,7 @@ func (r *deployRig) notDeployed(t *testing.T, stack string) (out string) {
 	return out
 }
 
-// A saved change shows on every page until it is deployed or put back, and the
-// lists read the source once per change.
+// A saved change shows on every page until it is deployed or put back.
 func TestASavedChangeIsNotDeployed(t *testing.T) {
 	r := deployedRig(t)
 	was, err := r.store.ReadFile("web", "compose.pkl")
@@ -126,11 +124,6 @@ func TestASavedChangeIsNotDeployed(t *testing.T) {
 		if got := r.notDeployed(t, "web"); got != step.want {
 			t.Fatalf("%q: %q, want %q", step.source, got, step.want)
 		}
-	}
-	read := r.handler.sources.by["web"].at
-	r.page("/stacks")
-	if !r.handler.sources.by["web"].at.Equal(read) {
-		t.Error("a list read the source again")
 	}
 
 	// An agent's change has its own notice on the stack page, and only that.
@@ -165,7 +158,7 @@ func TestAGitChangeIsNotDeployed(t *testing.T) {
 		if _, err := r.handler.git.Pull(context.Background(), repo); err != nil {
 			t.Fatal(err)
 		}
-		r.handler.sources.by = nil // as after sourceReread
+		r.remake(t) // which has not read the source
 		if got := r.notDeployed(t, "g"); got != want {
 			t.Fatalf("%q: %q, want %q", body, got, want)
 		}
@@ -285,28 +278,6 @@ func TestDriftAfterABrineStop(t *testing.T) {
 	body := r.drift(t, "") // not fresh: the cached match is stale now
 	if !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "not compared · stopped through Brine") || len(r.host.PlanReqs) != 0 {
 		t.Fatalf("after a stop: %d plans, %s", len(r.host.PlanReqs), body)
-	}
-}
-
-// A request that ends while another check of the stack runs gives up rather
-// than wait for it.
-func TestDriftWaitGivesUpWithTheRequest(t *testing.T) {
-	r := deployedRig(t)
-	st, err := r.store.Get("web")
-	if err != nil {
-		t.Fatal(err)
-	}
-	slot := r.handler.driftCache.slot("web")
-	slot.turn <- struct{}{}
-	defer func() { <-slot.turn }()
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	start := time.Now()
-	if v := r.handler.drift(ctx, st, "h1", false); !v.Pending || time.Since(start) > 2*time.Second {
-		t.Fatalf("waited %v: %+v", time.Since(start), v)
-	}
-	if len(r.host.PlanReqs) != 0 {
-		t.Fatal("planned while another check ran")
 	}
 }
 

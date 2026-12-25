@@ -94,7 +94,7 @@ var evaluators = map[string]string{
 	"deploys.MoveWork.Down":              "evaluates it; a person typed the stack's name, and the down goes by its labels while the source is held",
 
 	// What runs, by the files it was deployed from.
-	"web.Handler.checkDrift": "plans the files of the last deploy that succeeded",
+	"deploys.Service.checkDrift": "plans the files of the last deploy that succeeded",
 
 	// A draft, before it is anybody's source.
 	"agents.(declarations)":       draft,

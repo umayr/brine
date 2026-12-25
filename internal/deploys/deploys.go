@@ -76,7 +76,9 @@ type Service struct {
 	webhooks func() *webhooks.Service
 	updates  *updates.Checker
 
-	facts factsCache
+	facts   factsCache
+	drifts  driftCache
+	sources sourceCache
 	// last is what the last Git auto-deploy pass of each stack came to.
 	lastMu sync.Mutex
 	last   map[string]AutoDeployStatus

@@ -44,7 +44,6 @@ type Handler struct {
 	deployTimeout  time.Duration
 	hosts          *hostsAccess
 	localConsole   *localConsole
-	driftCache     driftCache
 	metrics        metricsData
 	bringStartFile string // settings of stacks brought in; "" when there are none
 	gitCredentials *gitcred.Store
@@ -82,7 +81,6 @@ type Handler struct {
 	machine machineCache
 	// lastSamples are each host's newest live metrics.
 	lastSamples sampleCache
-	sources     sourceCache
 	// usage shares one read of a stack's CPU and memory between pages.
 	usage usageCache
 	// localStackData is where Brine's own agent keeps the stacks' bound files.

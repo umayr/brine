@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/umayr/brine/internal/auth"
@@ -183,7 +182,7 @@ func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName st
 	}
 	if history {
 		row.Deployed, row.Recorded, row.Running, said = h.deployFacts(stack, row.HostName, said)
-		if row.Undeployed = h.undeployed(stack); row.Undeployed {
+		if row.Undeployed = h.deploys.Undeployed(stack); row.Undeployed {
 			said = append(said, saying{levelWaiting, "not deployed"})
 		}
 	}
@@ -380,7 +379,7 @@ func (h *Handler) changedStacks(stacks []*store.Stack) (out []string) {
 			continue
 		}
 		read, err := h.deploys.Facts(st, host)
-		if v, seen := h.driftCache.seen(st.Name, read.DriftKey); err == nil && seen && v.Running == "changed" {
+		if v, seen := h.deploys.LastDrift(st.Name, read.DriftKey); err == nil && seen && v.Running == "changed" {
 			out = append(out, st.Name)
 		}
 	}
@@ -426,81 +425,11 @@ func (h *Handler) deployFacts(st *store.Stack, hostName string, said []saying) (
 			said = append(said, saying{levelWaiting, running + " running"})
 		}
 	}
-	if v, ok := h.driftCache.seen(st.Name, read.DriftKey); ok && v.Running == "changed" {
+	if v, ok := h.deploys.LastDrift(st.Name, read.DriftKey); ok && v.Running == "changed" {
 		said = append(said, saying{levelWrong, "changed outside Brine"})
 	}
 	if r := read.Deploy; r != nil {
 		last = &lastDeploy{Who: r.Actor, At: r.Sent(), Outcome: string(r.Outcome)}
 	}
 	return last, true, running, said
-}
-
-// sourceReread is how long a stack's source is taken to be as it was read while
-// Brine changed nothing of it. A file changed on disk by something else shows
-// after that long at most.
-const sourceReread = 5 * time.Minute
-
-// sourceCache keeps the digests of each stack's source, so that a list that is
-// read every few seconds reads no files and starts no Git.
-type sourceCache struct {
-	mu sync.Mutex
-	by map[string]sourceRead
-}
-
-type sourceRead struct {
-	key     string
-	at      time.Time
-	digests hostdeploy.Digests // empty when the source could not be read
-}
-
-func (h *Handler) sourceDigests(st *store.Stack) hostdeploy.Digests {
-	key := st.CreatedAt.String() + st.UpdatedAt.String()
-	if st.Git != nil {
-		key += st.Git.LastCommit
-	}
-	h.sources.mu.Lock()
-	read, ok := h.sources.by[st.Name]
-	h.sources.mu.Unlock()
-	if ok && read.key == key && time.Since(read.at) < sourceReread {
-		return read.digests
-	}
-	read = sourceRead{key: key, at: time.Now()}
-	// Not the page's own time: a page that was left says nothing of the source.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if src, err := h.deploys.Source(ctx, st, nil); err == nil {
-		read.digests, _ = hostdeploy.DigestSource(src, st.EffectiveEntrypoint())
-	}
-	h.sources.mu.Lock()
-	defer h.sources.mu.Unlock()
-	if h.sources.by == nil {
-		h.sources.by = map[string]sourceRead{}
-	}
-	h.sources.by[st.Name] = read
-	return read.digests
-}
-
-// undeployed is whether the stack's saved source differs from what its last
-// deploy that succeeded ran. It is false while a request runs, and whenever the
-// records or the source cannot tell.
-func (h *Handler) undeployed(st *store.Stack) bool {
-	host, hosted := h.deploys.Host(st)
-	if !hosted {
-		return false
-	}
-	read, err := h.deploys.Facts(st, host)
-	if err != nil || read.Last == nil || read.Newest.Unresolved() {
-		return false
-	}
-	if was := read.Last.FilesDigest; was != "" {
-		now := h.sourceDigests(st).Files
-		return now != "" && now != was
-	}
-	// A record from before FilesDigest: only a workspace's archive is the same
-	// for the same files.
-	if was := read.Last.ArchiveDigest; was != "" && read.Last.Source == "workspace" && st.Git == nil {
-		now := h.sourceDigests(st).Archive
-		return now != "" && now != was
-	}
-	return false
 }

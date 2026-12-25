@@ -123,22 +123,11 @@ func (h *Handler) earlierVersionOf(ctx context.Context, stack *store.Stack, host
 	if rec == nil || rec.GoBack == "" || rec.Host != host || !rec.Succeeded() {
 		return nil
 	}
-	v := &earlierVersion{What: earlierWhat(rec), WhatAt: earlierAt(rec), At: rec.CreatedAt, Source: "workspace", Differs: "unknown"}
+	v := &earlierVersion{What: earlierWhat(rec), WhatAt: earlierAt(rec), At: rec.CreatedAt, Source: "workspace"}
 	if stack.Git != nil {
 		v.Source = "Git"
 	}
-	src, err := h.deploys.Source(ctx, stack, nil)
-	if err != nil {
-		return v
-	}
-	digest, err := hostdeploy.ArchiveDigest(src)
-	switch {
-	case err != nil:
-	case digest == rec.ArchiveDigest:
-		v.Differs = "same"
-	default:
-		v.Differs = "differs"
-	}
+	v.Differs, _ = h.deploys.SourceSince(ctx, stack, rec)
 	return v
 }
 

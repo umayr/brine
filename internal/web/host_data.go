@@ -288,7 +288,7 @@ func (h *Handler) redeploys(ctx context.Context, stack *store.Stack, rec *hostde
 	if rec.Base == "" {
 		return nil
 	}
-	v := &redeployView{Source: sourceName(rec.Source), Revision: rec.Revision, Current: "workspace", Differs: "unknown"}
+	v := &redeployView{Source: sourceName(rec.Source), Revision: rec.Revision, Current: "workspace"}
 	if stack.Git != nil {
 		v.Current = "Git"
 	}
@@ -299,18 +299,7 @@ func (h *Handler) redeploys(ctx context.Context, stack *store.Stack, rec *hostde
 			v.Changed[i] = strings.TrimPrefix(name, configvars.Prefix)
 		}
 	}
-	src, err := h.deploys.Source(ctx, stack, nil)
-	if err != nil {
-		return v
-	}
-	v.CurrentRevision = src.Revision
-	switch digest, err := hostdeploy.ArchiveDigest(src); {
-	case err != nil:
-	case digest == rec.ArchiveDigest:
-		v.Differs = "same"
-	default:
-		v.Differs = "differs"
-	}
+	v.Differs, v.CurrentRevision = h.deploys.SourceSince(ctx, stack, rec)
 	return v
 }
 
