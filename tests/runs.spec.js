@@ -31,7 +31,15 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
     await page.locator('summary', { hasText: 'New run' }).press('Enter');
     await page.getByLabel('Name').fill(name);
     await page.getByLabel('Action').selectOption('restart');
-    await page.getByLabel('Stacks, one per line, in order').fill('shop\nreports\nmedia');
+    // Ticked in this order, then one is moved by its arrow.
+    const pick = page.getByRole('group', { name: 'Stacks, in the order they run' });
+    for (const stack of ['reports', 'shop', 'media']) await pick.getByRole('checkbox', { name: stack, exact: true }).press('Space');
+    const up = pick.getByRole('button', { name: 'Move shop up', exact: true });
+    await up.press('Enter');
+    await expect(up).toBeFocused();
+    await expect(up).toHaveAttribute('aria-disabled', 'true');
+    await noSideScroll(page);
+    await snap(page, `runs-new-${theme}-${width}`);
     await page.getByRole('button', { name: 'Save run' }).press('Enter');
     await expect(page.getByRole('heading', { name })).toBeVisible();
 

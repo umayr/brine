@@ -15,8 +15,8 @@ Stacks go one after the other. There is no way to run some side by side.
 
 ## Set up
 
-**New run**: a name, an action, the stacks one per line in order, and optionally
-a daily time with its IANA time zone. Only an owner saves, edits or deletes a
+**New run**: a name, an action, the stacks you tick, ordered with the arrows, and
+optionally a daily time with its IANA time zone. Only an owner saves, edits or deletes a
 run, and only signed in with a browser session if it has, or had, a schedule.
 
 Brine keeps 20 runs of up to 50 stacks, and the last 10 times each was planned
@@ -37,6 +37,22 @@ the run: apply that stack on its own page.
 
 An update rolls back a failed step where the host can. It deletes no expired
 snapshot and removes no service; do those on the stack's page.
+
+## Stopped stacks
+
+An **update** run leaves a stopped stack stopped. A stack whose containers are all
+stopped, or that has none, is **Skipped** in the plan and in the finished run,
+whether started by hand or on a schedule. It keeps its old version until you press
+**Update** on its page.
+
+The containers are read at the plan and again right before the stack's turn. A
+stack skipped in the plan stays skipped: plan again to update it. One whose
+containers cannot be read is refused, which stops the run. A crashed stack is not
+a stopped one: it is updated, and the run says that it had crashed.
+
+The same holds for a [group](groups.md#run-a-group)'s run and for
+[updates by themselves](deploying.md#updates-by-themselves). Other actions are not
+affected.
 
 ## On a schedule
 

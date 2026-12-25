@@ -417,6 +417,9 @@ under the rule's name.
   offline or not ready, it is tried again after 1, 2, 4 minutes and so on, for
   about two hours.
 
+A stack that is stopped, or has no containers, is left as it is. **History** says
+so, with no alert.
+
 It stops for a person, and says why in **History** and in one
 [alert](alerts.md), when:
 
@@ -427,7 +430,7 @@ It stops for a person, and says why in **History** and in one
   one;
 - the check cannot tell whether one of its images is newer. A digest without a
   tag and pull policy `never` are left out instead;
-- the recipe does not write the image as one string used by that service alone;
+- the stack file does not write the image as one string used by that service alone;
 - the plan holds more than the update;
 - the host cannot do it: its agent is too old, or it cannot roll back and the
   stack asks for it.
