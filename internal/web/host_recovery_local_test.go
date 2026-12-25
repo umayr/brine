@@ -93,9 +93,9 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 			}
 
 			// A reviewed stop and down name the labels and send no project.
-			for _, action := range []string{hostdeploy.ActionStop, hostdeploy.ActionDown} {
+			for _, action := range []hostdeploy.Action{hostdeploy.ActionStop, hostdeploy.ActionDown} {
 				before := r.host.applies
-				w = r.post("/web/stacks/g/host/plan", url.Values{"action": {action}})
+				w = r.post("/web/stacks/g/host/plan", url.Values{"action": {string(action)}})
 				body := w.Body.String()
 				if w.Code != 200 || !strings.Contains(body, "without the project") || !strings.Contains(body, wantText) || strings.Contains(body, "Not deployed by Brine") {
 					t.Fatalf("%s plan: %d %s", action, w.Code, body)
@@ -119,7 +119,7 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 
 			// Nobody is there to review it, so an unattended trigger sends nothing.
 			sent := r.host.applies
-			for _, action := range []string{hostdeploy.ActionUp, hostdeploy.ActionStop, hostdeploy.ActionDown} {
+			for _, action := range []hostdeploy.Action{hostdeploy.ActionUp, hostdeploy.ActionStop, hostdeploy.ActionDown} {
 				if out, err := r.handler.AutomateHostDeploy(context.Background(), "g", "token", action, "", true, nil); err == nil {
 					t.Fatalf("unattended %s: %+v", action, out)
 				}
@@ -203,7 +203,7 @@ func TestUnreadablePairedStackIsRefusedAndStoppedByLabels(t *testing.T) {
 	if !strings.Contains(body, "compose.pkl is a link that is absolute") || strings.Contains(body, outside) || len(r.host.planReqs) != 0 {
 		t.Fatalf("up: %d %s", w.Code, body)
 	}
-	w = r.post("/web/stacks/g/host/plan", url.Values{"action": {hostdeploy.ActionStop}})
+	w = r.post("/web/stacks/g/host/plan", url.Values{"action": {"stop"}})
 	if body = w.Body.String(); w.Code != 200 || !strings.Contains(body, "without the project") {
 		t.Fatalf("stop: %d %s", w.Code, body)
 	}
@@ -232,8 +232,8 @@ func TestWorkspaceStackWithAnUnreadableFileIsNotSentWithoutIt(t *testing.T) {
 	if strings.Contains(body, "Apply to this host") || !strings.Contains(body, "shared.pkl cannot be read") || len(r.host.planReqs) != 0 || strings.Contains(body, "synthetic") {
 		t.Fatalf("up: %d %s (host asked %d times)", w.Code, body, len(r.host.planReqs))
 	}
-	for _, action := range []string{hostdeploy.ActionStop, hostdeploy.ActionDown} {
-		w = r.post("/web/stacks/web/host/plan", url.Values{"action": {action}})
+	for _, action := range []hostdeploy.Action{hostdeploy.ActionStop, hostdeploy.ActionDown} {
+		w = r.post("/web/stacks/web/host/plan", url.Values{"action": {string(action)}})
 		body = w.Body.String()
 		if w.Code != 200 || !strings.Contains(body, "without the project") {
 			t.Fatalf("%s: %d %s", action, w.Code, body)

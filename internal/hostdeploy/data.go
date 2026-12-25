@@ -11,6 +11,7 @@ import (
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 )
 
@@ -47,10 +48,6 @@ func (r *Record) RemovesServices() bool { return r.request().GetPrune() }
 
 // Recreates reports whether the request recreates every container.
 func (r *Record) Recreates() bool { return r.request().GetForceRecreate() }
-
-// ReasonDataUnknown is Dill's refusal over a service whose data a restore left
-// unknown.
-const ReasonDataUnknown = "data_unknown"
 
 // defaultWait is Dill's limit on a request that names none, which bounds a save.
 const defaultWait = 5 * time.Minute
@@ -183,7 +180,7 @@ func SaveFailed(r *Record) []SnapshotResult {
 // earlier removal of the service's snapshots may still be running. Dill has the
 // one reason for this and for an earlier save, so its words tell them apart.
 func HeldByRemoval(r *Record) bool {
-	return r.Outcome == OutcomeDeclined && r.Reason == "snapshot_failed" &&
+	return r.Outcome == OutcomeDeclined && r.Reason == host.ReasonSnapshotFailed &&
 		strings.Contains(ResultOf(r).GetDetail(), "an earlier removal of its stored snapshots is not settled")
 }
 
@@ -445,7 +442,7 @@ func (s *Service) askUnknown(ctx context.Context, c agentapi.HostServiceClient, 
 	switch {
 	case resp.GetPlan() != nil:
 		items = resp.GetPlan().GetDataUnknown()
-	case resp.GetRefusal().GetReason() == ReasonDataUnknown:
+	case Reason(resp.GetRefusal().GetReason()) == ReasonDataUnknown:
 		items = resp.GetRefusal().GetDataUnknown()
 	default:
 		return nil
@@ -564,7 +561,7 @@ func SnapshotOrigin(own, all []*Record, host string, x *agentapi.DataSnapshot) s
 // action, which earlier deploy gives the files and images, and which image each
 // restored or accepted service runs. With no earlier deploy recorded, the
 // current source is deployed. The caller holds the stack's lock.
-func (s *Service) prepareData(ctx context.Context, in *PlanInput, action string) (string, map[string]string, error) {
+func (s *Service) prepareData(ctx context.Context, in *PlanInput, action Action) (Action, map[string]string, error) {
 	// Nothing of a deleted stack of this name is restored or run again.
 	born, err := s.known(in.Stack)
 	if err != nil {

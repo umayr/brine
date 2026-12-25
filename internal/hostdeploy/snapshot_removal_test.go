@@ -121,7 +121,7 @@ func TestAutomaticRemovalNamesNoSnapshot(t *testing.T) {
 	}
 }
 
-func removalRecord(t *testing.T, id string, minute int, outcome string, plan []*agentapi.PlannedRemoval, states map[string]string) *Record {
+func removalRecord(t *testing.T, id string, minute int, outcome Outcome, plan []*agentapi.PlannedRemoval, states map[string]string) *Record {
 	t.Helper()
 	encode := func(m proto.Message) []byte {
 		data, err := protojson.Marshal(m)
@@ -130,7 +130,7 @@ func removalRecord(t *testing.T, id string, minute int, outcome string, plan []*
 		}
 		return data
 	}
-	res := &agentapi.DeployResult{Outcome: outcome}
+	res := &agentapi.DeployResult{Outcome: string(outcome)}
 	for snapshot, state := range states {
 		res.Resources = append(res.Resources, &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: snapshot, Service: "db"}, Verb: "remove", State: state})
 	}
@@ -195,7 +195,9 @@ func TestStuckRemovals(t *testing.T) {
 // on, whatever the deploy came to; without that answer it stays unknown.
 func TestTheHostSaysWhatAnUnknownRemovalCameTo(t *testing.T) {
 	for name, tc := range map[string]struct {
-		listed, outcome, want string
+		listed  string
+		outcome Outcome
+		want    string
 	}{
 		"removed":                {"removed", OutcomeSucceeded, ""},
 		"failed":                 {"remove_failed", OutcomeSucceeded, "remove_failed"},

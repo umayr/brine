@@ -19,7 +19,7 @@ func TestExternalNetworks(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "records")
 	s := New(nil, NewStore(dir), nil)
 	n := 0
-	save := func(stack, engine, state, outcome string, age time.Duration, networks ...string) {
+	save := func(stack, engine string, state State, outcome Outcome, age time.Duration, networks ...string) {
 		t.Helper()
 		var changes []*agentapi.PlannedChange
 		for _, name := range networks {

@@ -363,7 +363,7 @@ func TestUnknownRestoreOffersThreeWaysOn(t *testing.T) {
 // Acknowledge answers that the unknown request has been inspected.
 func (d *deployHost) Acknowledge(context.Context, *agentapi.AcknowledgeRequest, ...grpc.CallOption) (*agentapi.AcknowledgeResponse, error) {
 	return &agentapi.AcknowledgeResponse{Answer: &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{
-		Outcome: hostdeploy.OutcomeUnknown, Acknowledged: true, Resources: d.resources}}}}, nil
+		Outcome: string(hostdeploy.OutcomeUnknown), Acknowledged: true, Resources: d.resources}}}}, nil
 }
 
 // The choice to skip a save on an Update's review plans again without pulling.

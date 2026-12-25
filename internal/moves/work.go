@@ -283,7 +283,7 @@ func (s *Service) down(ctx context.Context, m Move, host Host, next func(*Move))
 			return &Reason{Code: "down_unknown", Host: host.Name, Detail: "whether the stack is down there is not known",
 				Remedy: "open the stack's History, see what became of the down and acknowledge it, then go on here: Brine takes the stack down again"}
 		default:
-			return &Reason{Code: "down_failed", Host: host.Name, Detail: "the down did not succeed: " + rec.Outcome + ", " + rec.Reason,
+			return &Reason{Code: "down_failed", Host: host.Name, Detail: "the down did not succeed: " + string(rec.Outcome) + ", " + string(rec.Reason),
 				Remedy: "see the stack's History for why"}
 		}
 	}

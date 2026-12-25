@@ -85,7 +85,7 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	// containers, and an older Dill that of any changed one. A setting that asks
 	// for a rollback is not to hold the deploy back.
 	var refused *Refused
-	if in.RollbackBySetting && in.Rollback && errors.As(err, &refused) && refused.Refusal.GetReason() == ReasonUnsupported &&
+	if in.RollbackBySetting && in.Rollback && errors.As(err, &refused) && refused.Reason() == ReasonUnsupported &&
 		strings.HasPrefix(refused.Refusal.GetDetail(), host.RollbackChangesFile) {
 		in.Rollback, in.noRollback = false, "Deployed without rollback: "+refused.Refusal.GetDetail()+"."
 		rec, err = s.Plan(ctx, in)
@@ -149,8 +149,7 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 func (s *Service) AskUnknown(ctx context.Context, in PlanInput) error {
 	in.Restore, in.AcceptData, in.SkipSnapshots, in.Confirm, in.Transient = nil, nil, nil, "", true
 	_, err := s.Plan(ctx, in)
-	var refused *Refused
-	if errors.As(err, &refused) && refused.Refusal.GetReason() == ReasonDataUnknown {
+	if ReasonOf(err) == ReasonDataUnknown {
 		return nil
 	}
 	return err

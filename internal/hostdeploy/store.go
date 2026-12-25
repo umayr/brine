@@ -26,29 +26,66 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
 )
 
-// States of a Record. A record is reviewed until Brine is about to send it,
+// The words Dill has are its types, so that what a host answers is the word Brine
+// compares and saves.
+type (
+	Action        = host.Action
+	RecoverChoice = host.RecoverChoice
+	Outcome       = host.Outcome
+	Reason        = host.Reason
+)
+
+// Actions Brine can ask a host to run. Up is the default.
+const (
+	ActionUp              = host.Up
+	ActionUpdate   Action = "update" // an up of freshly pulled images
+	ActionStart           = host.Start
+	ActionStop            = host.Stop
+	ActionRestart         = host.Restart
+	ActionDown            = host.Down
+	ActionTeardown        = host.Teardown
+	// ActionJob runs one job of the stack, and the jobs it says run before it.
+	ActionJob = host.Job
+	// ActionRecover keeps the previous or the current containers of an update
+	// that was interrupted. It needs no project.
+	ActionRecover = host.Recover
+)
+
+// Dill's reasons that the pages act on.
+const (
+	ReasonUpdateInterrupted = host.ReasonUpdateInterrupted
+	ReasonUnsupported       = host.ReasonUnsupported
+	// ReasonDataUnknown is the refusal over a service whose data a restore left
+	// unknown.
+	ReasonDataUnknown = host.ReasonDataUnknown
+)
+
+// State is where a Record is with its host. A record is reviewed until Brine is about to send it,
 // then sending. Once Dill has answered, State is recorded and Outcome is Dill's
 // own word.
+type State string
+
 const (
-	StateReviewed = "reviewed"
-	StateSending  = "sending"
-	StateRecorded = "recorded"
+	StateReviewed State = "reviewed"
+	StateSending  State = "sending"
+	StateRecorded State = "recorded"
 )
 
 // Outcomes are Dill's words, copied as reported. An empty Outcome means Dill has
 // not answered yet.
 const (
-	OutcomeRunning   = "running"
-	OutcomeSucceeded = "succeeded"
-	OutcomeDeclined  = "declined"
-	OutcomeCancelled = "cancelled"
-	OutcomeFailed    = "failed"
-	OutcomeUnknown   = "unknown"
+	OutcomeRunning   = host.OutcomeRunning
+	OutcomeSucceeded = host.OutcomeSucceeded
+	OutcomeDeclined  = host.OutcomeDeclined
+	OutcomeCancelled = host.OutcomeCancelled
+	OutcomeFailed    = host.OutcomeFailed
+	OutcomeUnknown   = host.OutcomeUnknown
 )
 
 // ErrNotFound means there is no such record.
@@ -123,8 +160,8 @@ type Record struct {
 	// Action is what the request does: up (also when empty, as older records),
 	// stop or down. Fallback says why a stop or down was planned without the
 	// project, and is empty when the project was used.
-	Action   string `json:"action,omitempty"`
-	Fallback string `json:"fallback,omitempty"`
+	Action   Action   `json:"action,omitempty"`
+	Fallback Fallback `json:"fallback,omitempty"`
 	// NoRollback says why an automatic deploy that was to roll back does not.
 	NoRollback string `json:"no_rollback,omitempty"`
 	// NotDeployedByBrine marks a stop or down of a stack Brine never deployed. The
@@ -191,9 +228,9 @@ type Record struct {
 	// with the Compose project that labelled it, or empty.
 	OtherVolumes map[string]string `json:"other_volumes,omitempty"`
 
-	State   string `json:"state"`
-	Outcome string `json:"outcome,omitempty"`
-	Reason  string `json:"reason,omitempty"`
+	State   State   `json:"state"`
+	Outcome Outcome `json:"outcome,omitempty"`
+	Reason  Reason  `json:"reason,omitempty"`
 	// Result is Dill's last DeployResult as protojson.
 	Result       json.RawMessage `json:"result,omitempty"`
 	Acknowledged bool            `json:"acknowledged,omitempty"`
@@ -261,7 +298,7 @@ func (r *Record) PulledFirst() bool {
 }
 
 // ActionName is the record's action, up for records made before there were others.
-func (r *Record) ActionName() string {
+func (r *Record) ActionName() Action {
 	if r.Action == "" {
 		return ActionUp
 	}

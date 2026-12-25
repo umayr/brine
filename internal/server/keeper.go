@@ -76,7 +76,7 @@ type keeperWork interface {
 	// Before is the identities of the stacks a group puts before this one.
 	Before(stackID string) ([]string, error)
 	// Request sends an ordinary start or restart and waits for it.
-	Request(ctx context.Context, st *store.Stack, action string, services []string) error
+	Request(ctx context.Context, st *store.Stack, action hostdeploy.Action, services []string) error
 }
 
 // keptApp is what a keeper has seen of one stack on one target.
@@ -240,7 +240,7 @@ func (k *keeper) start(a *keptApp, do func()) {
 }
 
 // request sends a start or restart, unless as many run as may.
-func (k *keeper) request(s keptSample, action string, services []string) (sent bool, err error) {
+func (k *keeper) request(s keptSample, action hostdeploy.Action, services []string) (sent bool, err error) {
 	k.mu.Lock()
 	if k.requests >= keepRequests || s.held() {
 		k.mu.Unlock()

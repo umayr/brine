@@ -13,7 +13,7 @@ import (
 // saves it to be applied by ApplyRunStep. An update pulls the images first. It
 // rolls back where the host can, deletes no snapshot and removes no service.
 // What would need a person's word on the stack's page is refused.
-func (h *Handler) PlanRunStep(ctx context.Context, name, actor, action string) (UpdateReview, error) {
+func (h *Handler) PlanRunStep(ctx context.Context, name, actor string, action hostdeploy.Action) (UpdateReview, error) {
 	var out UpdateReview
 	var rec *hostdeploy.Record
 	if action == hostdeploy.ActionUpdate {
@@ -55,7 +55,7 @@ func (h *Handler) PlanRunStep(ctx context.Context, name, actor, action string) (
 
 // ApplyRunStep sends what PlanRunStep saved, unless the stack's files or secret
 // bindings changed since, and waits for the answer.
-func (h *Handler) ApplyRunStep(ctx context.Context, name, actor, action, requestID string) (hostdeploy.AutomateResult, error) {
+func (h *Handler) ApplyRunStep(ctx context.Context, name, actor string, action hostdeploy.Action, requestID string) (hostdeploy.AutomateResult, error) {
 	rec, err := h.hostDeploy.Store.Load(name, requestID)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
@@ -77,7 +77,7 @@ func (h *Handler) SendPlanned(ctx context.Context, name, actor, requestID string
 	return h.applyPlanned(ctx, rec, actor, action, true)
 }
 
-func (h *Handler) applyPlanned(ctx context.Context, rec *hostdeploy.Record, actor, action string, sentOnly bool) (hostdeploy.AutomateResult, error) {
+func (h *Handler) applyPlanned(ctx context.Context, rec *hostdeploy.Record, actor string, action hostdeploy.Action, sentOnly bool) (hostdeploy.AutomateResult, error) {
 	in, err := h.automateInput(ctx, rec.Stack, actor, action, "", nil)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err

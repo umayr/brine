@@ -459,7 +459,7 @@ func (h *Handler) automateUpdate(ctx context.Context, name, actor string, adjust
 		return out, err
 	}
 	out, err = h.hostDeploy.Automate(ctx, in, before)
-	if refused := (*hostdeploy.Refused)(nil); in.Rollback && !out.Sent && errors.As(err, &refused) && refused.Refusal.GetReason() == hostdeploy.ReasonUnsupported {
+	if in.Rollback && !out.Sent && hostdeploy.ReasonOf(err) == hostdeploy.ReasonUnsupported {
 		err = fmt.Errorf("%w: %w", hostdeploy.ErrRollbackRefused, err)
 	}
 	return out, err

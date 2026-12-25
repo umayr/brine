@@ -124,7 +124,7 @@ func apiRefusalReason(w *web.Handler, err error) string {
 	// The two of Dill's refusals that say what to ask for next.
 	var refused *hostdeploy.Refused
 	if errors.As(err, &refused) {
-		switch refused.Refusal.GetReason() {
+		switch refused.Reason() {
 		case hostdeploy.ReasonDataUnknown:
 			return refused.Refusal.GetReason() + dataUnknownWords(refused.Refusal.GetDataUnknown())
 		case hostdeploy.ReasonUpdateInterrupted, hostdeploy.ReasonUnsupported:
@@ -141,7 +141,7 @@ func apiRefusalReason(w *web.Handler, err error) string {
 
 func (h hostStacks) Run(r *http.Request, stack, actor, action, confirm string) api.HostRun {
 	return h.run(r, stack, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
-		return h.s.web.AutomateHostDeploy(ctx, stack, name, action, confirm, true, nil)
+		return h.s.web.AutomateHostDeploy(ctx, stack, name, hostdeploy.Action(action), confirm, true, nil)
 	})
 }
 
@@ -207,7 +207,7 @@ func jobsRun(rec *hostdeploy.Record) (out []string) {
 // RunService is Run for start, stop or restart of one service.
 func (h hostStacks) RunService(r *http.Request, stack, actor, action, service string) api.HostRun {
 	return h.run(r, stack, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
-		return h.s.web.AutomateHostDeployService(ctx, stack, name, action, service)
+		return h.s.web.AutomateHostDeployService(ctx, stack, name, hostdeploy.Action(action), service)
 	})
 }
 
@@ -294,12 +294,12 @@ func (h hostStacks) told(ctx context.Context, out hostdeploy.AutomateResult) api
 			run.Note = web.HeldByRemovalNote + " The host said: " + hostdeploy.ResultOf(out.Record).GetDetail()
 		}
 		// A declined deploy names nothing; what the host said as it planned does.
-		if run.Reason == hostdeploy.ReasonDataUnknown {
+		if run.Reason == string(hostdeploy.ReasonDataUnknown) {
 			run.Note = h.s.web.DataUnknownNote(out.Record.Stack)
 		}
 		// Otherwise a decline says what the host did: its reason and its words.
 		if out.Record.Outcome == hostdeploy.OutcomeDeclined && run.Note == "" && len(run.Checks) == 0 && out.Record.Reason != "" {
-			run.Note = "Nothing was changed. The host said: " + out.Record.Reason
+			run.Note = "Nothing was changed. The host said: " + string(out.Record.Reason)
 			if detail := strings.Join(strings.Fields(hostdeploy.ResultOf(out.Record).GetDetail()), " "); detail != "" {
 				run.Note += ": " + detail
 			}
@@ -348,7 +348,7 @@ func (h hostStacks) Snapshots(r *http.Request, stack string) ([]api.HostSnapshot
 }
 
 // RunRecover is Run for a recover.
-func (h hostStacks) RunRecover(r *http.Request, stack, actor, choice string) api.HostRun {
+func (h hostStacks) RunRecover(r *http.Request, stack, actor string, choice hostdeploy.RecoverChoice) api.HostRun {
 	return h.run(r, stack, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		return h.s.web.AutomateHostRecover(ctx, stack, name, choice)
 	})

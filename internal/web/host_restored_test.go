@@ -26,7 +26,7 @@ func TestRestoredNote(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := RestoredNote(&hostdeploy.Record{Outcome: c.outcome, Result: result})
+		got := RestoredNote(&hostdeploy.Record{Outcome: hostdeploy.Outcome(c.outcome), Result: result})
 		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
 			t.Errorf("%s: %q", name, got)
 		}

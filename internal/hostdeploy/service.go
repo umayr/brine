@@ -21,6 +21,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
@@ -73,20 +74,7 @@ var (
 	ErrJobName = errors.New("running a job needs the job's name, which no other action takes")
 )
 
-// Actions Brine can ask a host to run. Up is the default.
-const (
-	ActionUp       = "up"
-	ActionUpdate   = "update" // an up of freshly pulled images
-	ActionStart    = "start"
-	ActionStop     = "stop"
-	ActionRestart  = "restart"
-	ActionDown     = "down"
-	ActionTeardown = "teardown"
-	// ActionJob runs one job of the stack, and the jobs it says run before it.
-	ActionJob = "job"
-)
-
-var protoActions = map[string]agentapi.DeployAction{
+var protoActions = map[Action]agentapi.DeployAction{
 	ActionUp:       agentapi.DeployAction_DEPLOY_ACTION_UP,
 	ActionUpdate:   agentapi.DeployAction_DEPLOY_ACTION_UP,
 	ActionStart:    agentapi.DeployAction_DEPLOY_ACTION_START,
@@ -99,19 +87,19 @@ var protoActions = map[string]agentapi.DeployAction{
 }
 
 // offeredActions is the order the actions are offered in.
-var offeredActions = []string{ActionUp, ActionUpdate, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown, ActionJob, ActionRecover}
+var offeredActions = []Action{ActionUp, ActionUpdate, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown, ActionJob, ActionRecover}
 
 // IsDeploy reports whether the action deploys the project: up, or an update.
 // Both are Dill's up, so they need the same files, checks and review, and a
 // success of either is a deploy. Empty is up.
-func IsDeploy(action string) bool {
+func IsDeploy(action Action) bool {
 	return action == "" || action == ActionUp || action == ActionUpdate
 }
 
 // pullPolicy is the policy a request for the action carries. Only an update
 // overrides the project's own: never once Brine has pulled the images, so that
 // what is applied is what was reviewed, else always, which pulls as it applies.
-func pullPolicy(action string, pulled bool) agentapi.PullPolicy {
+func pullPolicy(action Action, pulled bool) agentapi.PullPolicy {
 	switch {
 	case action != ActionUpdate:
 		return agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED
@@ -125,7 +113,7 @@ func pullPolicy(action string, pulled bool) agentapi.PullPolicy {
 // only a stop or down without one, by the stack's labels, so these are refused
 // when the project cannot be read, and they are the actions the engine check
 // holds back.
-func NeedsProject(action string) bool {
+func NeedsProject(action Action) bool {
 	switch action {
 	case "", ActionUp, ActionUpdate, ActionStart, ActionRestart, ActionTeardown, ActionJob:
 		return true
@@ -136,17 +124,17 @@ func NeedsProject(action string) bool {
 // writesSecrets reports whether the stack's secret files are written before
 // the action, as the dill program prepares them before up, start and restart. A
 // job's containers read them too.
-func writesSecrets(action string) bool {
+func writesSecrets(action Action) bool {
 	return IsDeploy(action) || action == ActionStart || action == ActionRestart || action == ActionJob
 }
 
 // KnownAction reports whether Brine can ask a host for the action. Empty is up.
-func KnownAction(a string) bool {
+func KnownAction(a Action) bool {
 	_, err := normalAction(a)
 	return err == nil
 }
 
-func normalAction(a string) (string, error) {
+func normalAction(a Action) (Action, error) {
 	if a == "" {
 		return ActionUp, nil
 	}
@@ -172,18 +160,29 @@ type Refused struct {
 }
 
 // upgradeHint is Refused.Upgrade for a refusal to read the recipe.
-func upgradeHint(reason, agent, brine string) string {
-	if reason != "invalid_config" && reason != "evaluation_failed" || !hosts.OlderRelease(agent, brine) {
+func upgradeHint(reason Reason, agent, brine string) string {
+	if reason != host.ReasonInvalidConfig && reason != host.ReasonEvaluationFailed || !hosts.OlderRelease(agent, brine) {
 		return ""
 	}
 	return "This host's agent runs Brine " + agent + ", older than this Brine (" + brine + "), and may not know everything in the stack file: upgrade the agent"
 }
 
+// Reason is Dill's code for the refusal.
+func (e *Refused) Reason() Reason { return Reason(e.Refusal.GetReason()) }
+
 func (e *Refused) Error() string {
-	if e.Refusal.GetReason() == "" {
+	if e.Reason() == "" {
 		return "the host refused the request"
 	}
-	return "the host refused the request: " + e.Refusal.GetReason()
+	return "the host refused the request: " + string(e.Reason())
+}
+
+// ReasonOf is Dill's code for the refusal err is, or "".
+func ReasonOf(err error) Reason {
+	if refused := (*Refused)(nil); errors.As(err, &refused) {
+		return refused.Reason()
+	}
+	return ""
 }
 
 // LocalHost is the host ID of Brine's own agent, which deploys the stacks that
@@ -338,7 +337,7 @@ type PlanInput struct {
 	Source     Source
 	Timeout    time.Duration
 	// Action is up (the default), update, start, stop, restart, down or teardown.
-	Action string
+	Action Action
 	// Pulled says that every image of an update has been pulled on the host, so
 	// the plan and the apply pull nothing.
 	Pulled bool
@@ -378,7 +377,7 @@ type PlanInput struct {
 	// got before anything is sent.
 	RollbackIfSupported bool
 	// Recover is RecoverPrevious or RecoverCurrent for the recover action.
-	Recover string
+	Recover RecoverChoice
 	// GoBack is the request ID of an earlier successful deploy to deploy again:
 	// an up of the files the host kept of it and the images it ran. Source and
 	// Entrypoint are not read. Only a person's review, or their call of the API,
@@ -439,7 +438,7 @@ func (in PlanInput) scoped() bool { return len(in.Services) > 0 }
 // describe reports what the host can do, or why it cannot. Dill at an older
 // version does not list its actions and applies up only; a list, once Dill gives
 // one, is what the host offers.
-func (s *Service) describe(ctx context.Context, host, action string) (agentapi.HostServiceClient, *agentapi.DescribeResponse, error) {
+func (s *Service) describe(ctx context.Context, host string, action Action) (agentapi.HostServiceClient, *agentapi.DescribeResponse, error) {
 	c, err := s.Dir.Client(host)
 	if err != nil {
 		return nil, nil, err
@@ -469,24 +468,19 @@ func notDeployable(d *agentapi.DescribeResponse) error {
 	return ErrNotDeployable
 }
 
-func offers(info *agentapi.DeployInfo, action string) bool {
+func offers(info *agentapi.DeployInfo, action Action) bool {
 	if action == ActionUpdate {
 		action = ActionUp // the host lists Dill's actions
 	}
 	if len(info.GetActions()) == 0 {
 		return action == ActionUp
 	}
-	for _, a := range info.GetActions() {
-		if a == action {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(info.GetActions(), string(action))
 }
 
 // Actions returns the actions the host offers, or an error when it cannot be
 // asked or cannot deploy. Only these are offered to a person or a trigger.
-func (s *Service) Actions(ctx context.Context, host string) ([]string, error) {
+func (s *Service) Actions(ctx context.Context, host string) ([]Action, error) {
 	c, err := s.Dir.Client(host)
 	if err != nil {
 		return nil, err
@@ -499,7 +493,7 @@ func (s *Service) Actions(ctx context.Context, host string) ([]string, error) {
 	if info == nil || info.GetApi() != DeployAPI || d.GetEngine().GetId() == "" {
 		return nil, notDeployable(d)
 	}
-	var out []string
+	var out []Action
 	for _, a := range offeredActions {
 		if offers(info, a) {
 			out = append(out, a)
@@ -567,7 +561,7 @@ func pinned(req *agentapi.DeployRequest) bool {
 
 // request builds what is sent. A stop or down may have no recipe: Dill then finds
 // the stack's containers by their labels.
-func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
+func request(in *PlanInput, action Action, snapshot string) *agentapi.DeployRequest {
 	req := &agentapi.DeployRequest{Action: protoActions[action], Stack: in.Stack, Services: in.Services}
 	req.Pull = pullPolicy(action, in.Pulled)
 	req.Rollback = in.Rollback && IsDeploy(action)
@@ -719,10 +713,10 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	defer func() {
 		var refused *Refused
 		if errors.As(err, &refused) {
-			if refused.Refusal.GetReason() == ReasonDataUnknown {
+			if refused.Reason() == ReasonDataUnknown {
 				s.note(ctx, client, in.Stack, in.Host, unknownOf(refused.Refusal.GetDataUnknown()), false)
 			}
-			refused.Upgrade = upgradeHint(refused.Refusal.GetReason(), desc.GetAgentVersion(), s.BrineVersion)
+			refused.Upgrade = upgradeHint(refused.Reason(), desc.GetAgentVersion(), s.BrineVersion)
 		}
 	}()
 	if in.Rollback && !recovers(desc.GetDeploy()) {
@@ -741,7 +735,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		upload   *agentapi.UploadProjectResponse
 		plan     *agentapi.DeployPlan
 		req      *agentapi.DeployRequest
-		fallback string
+		fallback Fallback
 		earlier  *Record
 		files    string
 	)
@@ -957,7 +951,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 // restored service its snapshot's, and of every other service and job the one
 // the host has for the current project now. A plan of req without the restore
 // names them. A service whose image is not on the host is named, not pulled.
-func (s *Service) currentImages(ctx context.Context, client agentapi.HostServiceClient, desc *agentapi.DescribeResponse, in PlanInput, action string, req *agentapi.DeployRequest, restored map[string]string) (services, jobs map[string]string, err error) {
+func (s *Service) currentImages(ctx context.Context, client agentapi.HostServiceClient, desc *agentapi.DescribeResponse, in PlanInput, action Action, req *agentapi.DeployRequest, restored map[string]string) (services, jobs map[string]string, err error) {
 	probe := proto.Clone(req).(*agentapi.DeployRequest)
 	probe.Restore = nil
 	plan, err := s.planProject(ctx, client, desc, in, action, probe)
@@ -991,7 +985,7 @@ func (s *Service) currentImages(ctx context.Context, client agentapi.HostService
 
 // planProject asks for the plan of req, which names an uploaded project, with
 // the variables' values.
-func (s *Service) planProject(ctx context.Context, client agentapi.HostServiceClient, desc *agentapi.DescribeResponse, in PlanInput, action string, req *agentapi.DeployRequest) (*agentapi.DeployPlan, error) {
+func (s *Service) planProject(ctx context.Context, client agentapi.HostServiceClient, desc *agentapi.DescribeResponse, in PlanInput, action Action, req *agentapi.DeployRequest) (*agentapi.DeployPlan, error) {
 	withVars := proto.Clone(req).(*agentapi.DeployRequest)
 	withVars.Recipe.Variables = in.Variables
 	// Dill reads the secret files while it plans, so they are written first, as
@@ -1053,21 +1047,23 @@ const MaxJobName = 256
 // that job, so it does not match.
 func NeedsRetry(err error, job string) bool {
 	var refused *Refused
-	return errors.As(err, &refused) && refused.Refusal.GetReason() == "invalid_request" && job != "" &&
+	return errors.As(err, &refused) && refused.Reason() == host.ReasonInvalidRequest && job != "" &&
 		strings.Contains(refused.Refusal.GetDetail(), "`dill job "+job+" --retry`")
 }
 
-// Why a stop or down was planned without the project.
+// Fallback is why a stop or down was planned without the project.
+type Fallback string
+
 const (
-	FallbackSource   = "source_unreadable"
-	FallbackEvaluate = "project_does_not_evaluate"
-	FallbackHeld     = "agent_source_not_planned"
+	FallbackSource   Fallback = "source_unreadable"
+	FallbackEvaluate Fallback = "project_does_not_evaluate"
+	FallbackHeld     Fallback = "agent_source_not_planned"
 )
 
 // planRemoval plans a stop or down with the project, falling back to the stack's
 // labels when the files are held or cannot be read, or the host cannot evaluate
 // them. Any other refusal is the host's answer and is returned as it is.
-func (s *Service) planRemoval(ctx context.Context, c agentapi.HostServiceClient, in PlanInput, action string) (*agentapi.UploadProjectResponse, *agentapi.DeployRequest, *agentapi.DeployPlan, string, error) {
+func (s *Service) planRemoval(ctx context.Context, c agentapi.HostServiceClient, in PlanInput, action Action) (*agentapi.UploadProjectResponse, *agentapi.DeployRequest, *agentapi.DeployPlan, Fallback, error) {
 	bare := request(&in, action, "")
 	fallback := FallbackSource
 	if in.Source.Archive != nil {
@@ -1079,8 +1075,7 @@ func (s *Service) planRemoval(ctx context.Context, c agentapi.HostServiceClient,
 			if err == nil {
 				return upload, req, plan, "", nil
 			}
-			var refused *Refused
-			if !errors.As(err, &refused) || (BaseReason(refused.Refusal.GetReason()) != "invalid_config" && refused.Refusal.GetReason() != "evaluation_failed") {
+			if why := ReasonOf(err).Base(); why != host.ReasonInvalidConfig && why != host.ReasonEvaluationFailed {
 				return nil, nil, nil, "", err
 			}
 			fallback = FallbackEvaluate
@@ -1112,21 +1107,23 @@ var (
 	PlanUploadTimeout = 10 * time.Minute
 )
 
-// The phases of a Plan that can run out of time.
+// Phase is a part of a Plan that can run out of time.
+type Phase string
+
 const (
-	PhaseStack  = "stack"  // waiting for another request on the stack
-	PhaseAnswer = "answer" // waiting for the host or the local engine
-	PhaseUpload = "upload" // sending the project to the host
+	PhaseStack  Phase = "stack"  // waiting for another request on the stack
+	PhaseAnswer Phase = "answer" // waiting for the host or the local engine
+	PhaseUpload Phase = "upload" // sending the project to the host
 )
 
 // TimeoutError is a Plan that ran out of time in one phase with no answer.
 type TimeoutError struct {
-	Phase string
+	Phase Phase
 	Err   error
 }
 
 func (e *TimeoutError) Error() string {
-	return "the plan's " + e.Phase + " did not finish in time: " + e.Err.Error()
+	return "the plan's " + string(e.Phase) + " did not finish in time: " + e.Err.Error()
 }
 func (e *TimeoutError) Unwrap() error { return e.Err }
 
@@ -1135,7 +1132,7 @@ func (e *TimeoutError) Unwrap() error { return e.Err }
 // a local check whose engine read hit the deadline may say only that it could
 // not read. The error stays wrapped, so a refusal stays one. A refusal from the
 // host is its answer and is returned as it is.
-func bounded[T any](ctx context.Context, d time.Duration, phase string, fn func(context.Context) (T, error)) (T, error) {
+func bounded[T any](ctx context.Context, d time.Duration, phase Phase, fn func(context.Context) (T, error)) (T, error) {
 	ctx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
 	v, err := fn(ctx)
@@ -1166,10 +1163,10 @@ func (s *Service) planAsk(ctx context.Context, c agentapi.HostServiceClient, req
 
 // FallbackError means a stop or down would have run by labels, without the
 // project, and nobody was there to review that.
-type FallbackError struct{ Fallback string }
+type FallbackError struct{ Fallback Fallback }
 
 func (e *FallbackError) Error() string {
-	return "the project could not be used (" + e.Fallback + "), so the request would run by labels; it needs a person to review it"
+	return "the project could not be used (" + string(e.Fallback) + "), so the request would run by labels; it needs a person to review it"
 }
 
 // SourceError is a failure to read the stack's own files, as opposed to the
@@ -1518,24 +1515,25 @@ func ResultOf(r *Record) *agentapi.DeployResult {
 // the request needed, however Brine learned of it.
 func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 	wasFinal := r.Final()
-	if wasFinal && (res.GetOutcome() == OutcomeRunning || res.GetOutcome() == "") {
+	outcome := Outcome(res.GetOutcome())
+	if wasFinal && (outcome == OutcomeRunning || outcome == "") {
 		return nil
 	}
 	// Dill drops the resources of old requests from its journal, so an answer
 	// without them does not replace those kept here.
-	if wasFinal && res.GetOutcome() == r.Outcome && len(res.GetResources()) == 0 {
+	if wasFinal && outcome == r.Outcome && len(res.GetResources()) == 0 {
 		res.Resources = ResultOf(r).GetResources()
 	}
 	// Dill does not keep why it declined: only the answer of the Apply has it,
 	// and a later Status must not lose it.
-	if before := ResultOf(r); res.GetOutcome() == OutcomeDeclined && len(res.GetChecks()) == 0 && res.GetDetail() == "" {
+	if before := ResultOf(r); outcome == OutcomeDeclined && len(res.GetChecks()) == 0 && res.GetDetail() == "" {
 		res.Checks, res.Detail = before.GetChecks(), before.GetDetail()
 	}
 	// While a request runs, Dill's record holds a step that has begun as it
 	// would read if the process ended in it: unknown, interrupted. It has not.
-	if res.GetOutcome() == OutcomeRunning {
+	if outcome == OutcomeRunning {
 		for _, step := range res.GetResources() {
-			if step.GetState() == "unknown" && step.GetReason() == "interrupted" {
+			if step.GetState() == string(host.ResourceUnknown) && step.GetReason() == string(host.ReasonInterrupted) {
 				step.State, step.Reason, step.Detail = "running", "", ""
 			}
 		}
@@ -1545,8 +1543,8 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 		return err
 	}
 	r.Result = data
-	r.Outcome = res.GetOutcome()
-	r.Reason = res.GetReason()
+	r.Outcome = outcome
+	r.Reason = Reason(res.GetReason())
 	r.Acknowledged = res.GetAcknowledged()
 	if r.Outcome != "" {
 		r.State = StateRecorded
@@ -1792,10 +1790,10 @@ func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack
 			run.add(m.GetEvent())
 		case m.GetResult() != nil:
 			var unknown *[]Unknown
-			touched := len(req.GetRestore())+len(req.GetAcceptData()) > 0 && m.GetResult().GetOutcome() != OutcomeSucceeded &&
-				m.GetResult().GetOutcome() != OutcomeDeclined
+			outcome := Outcome(m.GetResult().GetOutcome())
+			touched := len(req.GetRestore())+len(req.GetAcceptData()) > 0 && outcome != OutcomeSucceeded && outcome != OutcomeDeclined
 			// A declined result has the reason alone; the plan says whose.
-			declined := m.GetResult().GetReason() == ReasonDataUnknown
+			declined := Reason(m.GetResult().GetReason()) == ReasonDataUnknown
 			if (touched || declined) && req.GetRecipe() != nil {
 				unknown = s.askUnknown(ctx, c, req)
 			}
@@ -1812,18 +1810,19 @@ func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack
 			return
 		case m.GetRefusal() != nil:
 			ref := m.GetRefusal()
+			reason := Reason(ref.GetReason())
 			run.setRefusal(ref)
-			if ref.GetReason() == "request_id_reused" {
+			if reason == host.ReasonRequestIDReused {
 				return // an earlier call with this ID exists; Status tells which
 			}
 			save(func(rec *Record) error {
 				if rec.Final() {
 					return nil
 				}
-				rec.State, rec.Outcome, rec.Reason = StateRecorded, OutcomeDeclined, ref.GetReason()
+				rec.State, rec.Outcome, rec.Reason = StateRecorded, OutcomeDeclined, reason
 				return s.Store.Save(rec)
 			})
-			if ref.GetReason() == ReasonDataUnknown && final != nil {
+			if reason == ReasonDataUnknown && final != nil {
 				s.note(ctx, c, stack, final.Host, unknownOf(ref.GetDataUnknown()), false)
 			}
 			return
@@ -1871,7 +1870,7 @@ func (s *Service) answer(rec *Record, a *agentapi.RecordAnswer) (*Record, bool, 
 		return rec, true, s.keep(rec, res)
 	}
 	ref := a.GetRefusal()
-	if ref.GetReason() == "not_found" {
+	if Reason(ref.GetReason()) == host.ReasonNotFound {
 		return rec, false, nil
 	}
 	return rec, false, &Refused{Refusal: ref}
@@ -1960,7 +1959,7 @@ func (s *Service) Fence(ctx context.Context, stack, id string) (*Record, error) 
 	if res == nil {
 		return rec, &Refused{Refusal: resp.GetAnswer().GetRefusal()}
 	}
-	rec.Fenced = res.GetReason() == "fenced"
+	rec.Fenced = Reason(res.GetReason()) == host.ReasonFenced
 	return rec, s.keep(rec, res)
 }
 

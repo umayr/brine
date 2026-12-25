@@ -187,7 +187,7 @@ func bringInParts(t *testing.T, podmanCompose bool) {
 		}
 		return out
 	}
-	run := func(stack, action string, from dill.Running, takeOver ...string) {
+	run := func(stack string, action hostdeploy.Action, from dill.Running, takeOver ...string) {
 		t.Helper()
 		t.Cleanup(func() { removeEngineStack(t, rig.address, stack) })
 		files := map[string]string{"dill.pkl": rig.schema, "compose.pkl": strings.Replace(string(from.Result.Pkl), pkl.SchemaURI, "dill.pkl", 1)}

@@ -107,7 +107,7 @@ func TestImageUpdatesAreShownAndCheckedNow(t *testing.T) {
 // one, only what the recipe itself keeps is left unchecked.
 func TestAnUpdateDoesNotSwitchTheChecksOff(t *testing.T) {
 	at := time.Now()
-	record := func(action string, pull agentapi.PullPolicy, age time.Duration, images ...*agentapi.PlannedImage) *hostdeploy.Record {
+	record := func(action hostdeploy.Action, pull agentapi.PullPolicy, age time.Duration, images ...*agentapi.PlannedImage) *hostdeploy.Record {
 		request, err := protojson.Marshal(&agentapi.DeployRequest{Pull: pull})
 		if err != nil {
 			t.Fatal(err)
@@ -117,7 +117,7 @@ func TestAnUpdateDoesNotSwitchTheChecksOff(t *testing.T) {
 			t.Fatal(err)
 		}
 		sent := at.Add(-age)
-		return &hostdeploy.Record{Action: action, Host: "local", RequestID: action, State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeSucceeded, SentAt: &sent, Request: request, Plan: plan}
+		return &hostdeploy.Record{Action: action, Host: "local", RequestID: string(action), State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeSucceeded, SentAt: &sent, Request: request, Plan: plan}
 	}
 	kept := planImage(dbImage, "db")
 	kept.Pull = "never"

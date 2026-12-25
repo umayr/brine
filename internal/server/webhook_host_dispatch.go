@@ -28,22 +28,22 @@ func hostTargetID(host string) string { return hostTargetPrefix + host }
 
 // hostActions are what automation can do on a host. Start, stop and restart
 // are offered when listed says the host lists them.
-func hostActions(st *store.Stack, git bool, listed func(action string) bool) []string {
+func hostActions(st *store.Stack, git bool, listed func(hostdeploy.Action) bool) []string {
 	out := []string{"plan"}
 	if st.Git != nil && git {
 		out = append(out, "git-sync")
 	}
 	out = append(out, "deploy", webhooks.ActionUpdate)
-	for _, a := range []string{hostdeploy.ActionStart, hostdeploy.ActionStop, hostdeploy.ActionRestart} {
+	for _, a := range []hostdeploy.Action{hostdeploy.ActionStart, hostdeploy.ActionStop, hostdeploy.ActionRestart} {
 		if listed(a) {
-			out = append(out, a)
+			out = append(out, string(a))
 		}
 	}
 	return out
 }
 
 // anyAction admits every action a host may list; the run finds out what it does.
-func anyAction(string) bool { return true }
+func anyAction(hostdeploy.Action) bool { return true }
 
 // localViaAgent is whether stacks on this machine deploy through Brine's own
 // agent, which is the host-stack path with hostdeploy.LocalHost as the host.
@@ -128,7 +128,7 @@ func (d *webhookDispatcher) hostAdmits(st *store.Stack, action string) error {
 const hostAskTimeout = 2 * time.Second
 
 type hostAnswer struct {
-	listed []string
+	listed []hostdeploy.Action
 	err    error
 }
 
@@ -171,7 +171,7 @@ func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Sta
 		if a.err != nil && !errors.Is(a.err, hostdeploy.ErrNotDeployable) {
 			partial = true
 		}
-		listed := func(action string) bool { return a.err == nil && slices.Contains(a.listed, action) }
+		listed := func(action hostdeploy.Action) bool { return a.err == nil && slices.Contains(a.listed, action) }
 		id := webhookStackID(st)
 		actions := hostActions(st, d.s.git != nil, listed)
 		if d.Validate(ctx, webhooks.Trigger{StackID: id, TargetID: hostTargetID(st.Host), Action: webhooks.ActionGitPush}) == nil {
@@ -247,7 +247,7 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	action := hostdeploy.ActionUp
 	switch t.Action {
 	case "start", "stop", "restart":
-		action = t.Action // the same words as hostdeploy's
+		action = hostdeploy.Action(t.Action) // the same words as hostdeploy's
 	}
 	// A deploy on this machine is not cancelled when Brine stops: Brine waits
 	// for it (see Server.SetShutdownDrain), so the request waits for it too and
@@ -450,7 +450,7 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "source_unavailable"
 	case errors.As(err, &fallback):
 		if fallback.Fallback != hostdeploy.FallbackSource {
-			return fallback.Fallback
+			return string(fallback.Fallback)
 		}
 		return "source_unavailable"
 	case errors.Is(err, hostdeploy.ErrNotDeployedByBrine):
@@ -523,7 +523,7 @@ func hostOutcome(out hostdeploy.AutomateResult) (kind, outcome, effects, reason 
 		// A failed preflight check is one Dill word worth keeping: it says what
 		// to fix. It is not retried.
 		if rec.Reason == "check_failed" {
-			return "operation.rejected", "unavailable", "none", rec.Reason
+			return "operation.rejected", "unavailable", "none", string(rec.Reason)
 		}
 		return "operation.rejected", "unavailable", "none", "target_declined"
 	}

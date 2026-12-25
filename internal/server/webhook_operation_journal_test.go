@@ -179,7 +179,7 @@ func TestUnknownActionNamesDoNotBreakAnOperation(t *testing.T) {
 		t.Fatal("an unknown action was not journaled")
 	}
 	done(&hostdeploy.Record{State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeSucceeded})
-	if j.Begin(ctx, &hostdeploy.Record{Stack: "example", Host: hostdeploy.LocalHost, Source: "workspace", Action: strings.Repeat("u", 65)}) != nil {
+	if j.Begin(ctx, &hostdeploy.Record{Stack: "example", Host: hostdeploy.LocalHost, Source: "workspace", Action: hostdeploy.Action(strings.Repeat("u", 65))}) != nil {
 		t.Fatal("an action longer than the journal allows was journaled")
 	}
 	rows := lifecycleRows(t, s)
@@ -190,8 +190,8 @@ func TestUnknownActionNamesDoNotBreakAnOperation(t *testing.T) {
 
 // An update and a job run are each one operation under their own names.
 func TestUpdateAndJobAreJournaledOnce(t *testing.T) {
-	for _, action := range []string{hostdeploy.ActionUpdate, hostdeploy.ActionJob} {
-		t.Run(action, func(t *testing.T) {
+	for _, action := range []hostdeploy.Action{hostdeploy.ActionUpdate, hostdeploy.ActionJob} {
+		t.Run(string(action), func(t *testing.T) {
 			s, _, host, _ := hostAutomationRig(t)
 			host.actions = []string{"up", "job"}
 			var out hostdeploy.AutomateResult
@@ -204,7 +204,7 @@ func TestUpdateAndJobAreJournaledOnce(t *testing.T) {
 			if err != nil || !out.Sent || host.appliesNow() != 1 {
 				t.Fatalf("%s: sent=%v err=%v applies=%d", action, out.Sent, err, host.appliesNow())
 			}
-			assertOneOperation(t, s, action, "workspace", "host", "success")
+			assertOneOperation(t, s, string(action), "workspace", "host", "success")
 		})
 	}
 }

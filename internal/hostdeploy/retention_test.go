@@ -24,7 +24,7 @@ type history struct {
 	n int
 }
 
-func (h *history) add(action, outcome string, edit ...func(*Record)) *Record {
+func (h *history) add(action Action, outcome Outcome, edit ...func(*Record)) *Record {
 	h.t.Helper()
 	h.n++
 	r := &Record{
@@ -230,9 +230,9 @@ func TestDeployRemovesUnusedProjectCopies(t *testing.T) {
 		{SnapshotId: "theirs", Stack: "other"},
 	}
 	(&history{t: t, s: s}).add(ActionUp, OutcomeSucceeded)
-	deploy := func(outcome string) *Record {
+	deploy := func(outcome Outcome) *Record {
 		t.Helper()
-		f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: outcome}}}}}
+		f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: string(outcome)}}}}}
 		rec, err := s.Plan(context.Background(), in)
 		if err != nil {
 			t.Fatal(err)

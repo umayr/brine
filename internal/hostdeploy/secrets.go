@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/secretfiles"
 )
@@ -50,8 +51,8 @@ func (w hostWriter) Write(ctx context.Context, stack string, r secretfiles.Requi
 		if ref == nil {
 			return nil
 		}
-		switch ref.GetReason() {
-		case "stack_busy":
+		switch Reason(ref.GetReason()) {
+		case host.ReasonStackBusy:
 			if attempt >= busyRetries {
 				return secretfiles.ErrBusy
 			}
@@ -60,9 +61,9 @@ func (w hostWriter) Write(ctx context.Context, stack string, r secretfiles.Requi
 			case <-ctx.Done():
 				return secretfiles.ErrBusy
 			}
-		case "secret_file_external":
+		case host.ReasonSecretFileExternal:
 			return secretfiles.ErrExternal
-		case "invalid_request":
+		case host.ReasonInvalidRequest:
 			return secretfiles.ErrInvalid
 		default:
 			return secretfiles.ErrUnavailable
@@ -92,10 +93,10 @@ func (w hostWriter) Remove(ctx context.Context, stack, name string) error {
 	if err != nil {
 		return secretfiles.ErrUnavailable
 	}
-	switch resp.GetRefusal().GetReason() {
+	switch Reason(resp.GetRefusal().GetReason()) {
 	case "":
 		return nil
-	case "secret_file_external":
+	case host.ReasonSecretFileExternal:
 		return secretfiles.ErrExternal
 	}
 	return secretfiles.ErrUnavailable

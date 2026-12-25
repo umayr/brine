@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -192,7 +193,7 @@ func (g *gitAutoDeployer) pass(ctx context.Context, name string) (out web.GitAut
 	case out.Deploy.Sent:
 		msg = "deployed"
 		if r := out.Deploy.Record; r != nil && r.Outcome != "" {
-			msg = "deployed: " + r.Outcome
+			msg = "deployed: " + string(r.Outcome)
 		}
 	default:
 		return
@@ -253,10 +254,7 @@ func recordStatus(r *hostdeploy.Record) web.GitAutoDeployStatus {
 	case r.Outcome == hostdeploy.OutcomeSucceeded:
 		return web.GitAutoDeployStatus{State: "succeeded"}
 	}
-	reason := r.Reason
-	if reason == "" {
-		reason = r.Outcome
-	}
+	reason := cmp.Or(string(r.Reason), string(r.Outcome))
 	if r.RollbackState() == hostdeploy.RolledBack {
 		reason = "rolled_back"
 	}

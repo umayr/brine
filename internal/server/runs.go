@@ -233,11 +233,11 @@ func (r runSteps) apply(ctx context.Context, who runs.Person, action string, st 
 }
 
 // deployAction is a run's action as a stack's deploy request names it.
-func deployAction(action string) string {
+func deployAction(action string) hostdeploy.Action {
 	if action == runs.Deploy {
 		return hostdeploy.ActionUp
 	}
-	return action
+	return hostdeploy.Action(action)
 }
 
 // recordStep is a sent step as its deploy record has it.

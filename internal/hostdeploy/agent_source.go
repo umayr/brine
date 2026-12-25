@@ -101,14 +101,14 @@ func (s *Service) mayEvaluate(ctx context.Context, in PlanInput) error {
 
 // deletes reports a down of all of the stack whose name a person typed to
 // delete it.
-func (in *PlanInput) deletes(action string) bool {
+func (in *PlanInput) deletes(action Action) bool {
 	return action == ActionDown && !in.scoped() && in.Confirm != "" && in.Confirm == in.Stack
 }
 
 // byLabels reports a request that may go by the stack's labels while its source
 // is held, which evaluates nothing: a person's stop or removal of all of it, and
 // its deletion.
-func (in *PlanInput) byLabels(ctx context.Context, action string) bool {
+func (in *PlanInput) byLabels(ctx context.Context, action Action) bool {
 	return !NeedsProject(action) && action != ActionRecover && !in.scoped() && (personHere(ctx) || in.deletes(action))
 }
 

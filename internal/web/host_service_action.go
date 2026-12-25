@@ -50,7 +50,7 @@ func (h *Handler) hostServiceOK(host hosts.Host, c *engine.ContainerInfo) bool {
 // as the stack's own actions do. What a person would have to review first is
 // refused with its reason, and nothing is sent. The record is the request as it
 // was left, which may not be final.
-func (h *Handler) serviceRun(ctx context.Context, r *http.Request, stack, service, action string) (rec *hostdeploy.Record, refusal string) {
+func (h *Handler) serviceRun(ctx context.Context, r *http.Request, stack, service string, action hostdeploy.Action) (rec *hostdeploy.Record, refusal string) {
 	out, err := h.automate(ctx, stack, auth.Identity(r), action, "", []string{service}, true, nil)
 	if err != nil && !out.Sent {
 		n := h.hostMessage(err)
@@ -72,7 +72,7 @@ func (h *Handler) serviceRun(ctx context.Context, r *http.Request, stack, servic
 func (h *Handler) hostServiceChange(w http.ResponseWriter, r *http.Request, host hosts.Host, c *engine.ContainerInfo, stack, service, verb string) {
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	rec, refusal := h.serviceRun(ctx, r, stack, service, verb)
+	rec, refusal := h.serviceRun(ctx, r, stack, service, hostdeploy.Action(verb))
 	switch {
 	case refusal != "":
 		refuse(w, http.StatusConflict, "Not sent", refusal)
@@ -80,7 +80,7 @@ func (h *Handler) hostServiceChange(w http.ResponseWriter, r *http.Request, host
 		h.hostChanged(w, r, host, c.ID, hostNotice{}, false)
 	case rec != nil && rec.Final():
 		h.hostChanged(w, r, host, c.ID, hostNotice{
-			Title: "Dill " + verb + " of " + service + " ended " + rec.Outcome,
+			Title: "Dill " + verb + " of " + service + " ended " + string(rec.Outcome),
 			Text:  "Open the stack's History for the reason.", Tone: "warn",
 		}, false)
 	default:

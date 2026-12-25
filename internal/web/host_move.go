@@ -55,7 +55,7 @@ func (h *Handler) movedStack(m moves.Move) (*store.Stack, error) {
 
 // MoveInput is what a move plans of its stack on host, which is one of its two.
 // The person typed the stack's name.
-func (h *Handler) MoveInput(ctx context.Context, m moves.Move, host, action string) (hostdeploy.PlanInput, error) {
+func (h *Handler) MoveInput(ctx context.Context, m moves.Move, host string, action hostdeploy.Action) (hostdeploy.PlanInput, error) {
 	if _, err := h.movedStack(m); err != nil {
 		return hostdeploy.PlanInput{}, err
 	}

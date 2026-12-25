@@ -217,8 +217,8 @@ func (f *fakeHostStacks) RunUp(r *http.Request, stack, actor string, rollback, r
 	return f.Run(r, stack, actor, map[bool]string{true: "rollback "}[rollback]+map[bool]string{true: "remove "}[removeSnapshots]+"up", "")
 }
 
-func (f *fakeHostStacks) RunRecover(r *http.Request, stack, actor, choice string) HostRun {
-	return f.Run(r, stack, actor, "recover "+choice, "")
+func (f *fakeHostStacks) RunRecover(r *http.Request, stack, actor string, choice hostdeploy.RecoverChoice) HostRun {
+	return f.Run(r, stack, actor, "recover "+string(choice), "")
 }
 
 // Rollback is asked for in the body of up and update/pull, and recover needs a

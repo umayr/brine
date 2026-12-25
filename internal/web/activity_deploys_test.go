@@ -125,7 +125,7 @@ func TestActivityDeploysFromLocalAndPairedStacks(t *testing.T) {
 }
 
 func TestActivityDeployOutcomeMapping(t *testing.T) {
-	mk := func(outcome string, ago time.Duration, edit func(*hostdeploy.Record)) *hostdeploy.Record {
+	mk := func(outcome hostdeploy.Outcome, ago time.Duration, edit func(*hostdeploy.Record)) *hostdeploy.Record {
 		r := hostRecord("local", "up", outcome, "workspace", revID(1), ago, "")
 		if edit != nil {
 			edit(r)

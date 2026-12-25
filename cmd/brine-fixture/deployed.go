@@ -24,8 +24,11 @@ var deployedStacks = []string{"mailer", "archive", "billing", "search", "rollout
 
 // deployRow is one deploy record of Brine's own agent for a synthetic stack.
 type deployRow struct {
-	stack, action, outcome, result string
-	ago                            time.Duration
+	stack   string
+	action  hostdeploy.Action
+	outcome hostdeploy.Outcome
+	result  string
+	ago     time.Duration
 }
 
 const (
