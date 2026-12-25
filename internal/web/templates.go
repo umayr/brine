@@ -241,23 +241,19 @@ func (h *Handler) render(w http.ResponseWriter, r *http.Request, page string, da
 		http.Error(w, "template not found: "+page, http.StatusInternalServerError)
 		return
 	}
-	if h.dev {
-		// A live edit can parse but fail during execution. Do not commit a
-		// successful response (or partial markup) until execution succeeds.
-		var body bytes.Buffer
-		if err := t.Execute(&body, h.withGlobalTemplateData(r, data)); err != nil {
-			http.Error(w, "template error: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = body.WriteTo(w)
+	writeTemplate(w, t, h.withGlobalTemplateData(r, data))
+}
+
+// writeTemplate answers with what t makes of data, once it is whole: a template
+// that fails half way is an error, never the first half of a page.
+func writeTemplate(w http.ResponseWriter, t *template.Template, data any) {
+	var body bytes.Buffer
+	if err := t.Execute(&body, data); err != nil {
+		http.Error(w, "template error: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := t.Execute(w, h.withGlobalTemplateData(r, data)); err != nil {
-		// Response already started; log and return
-		fmt.Fprintf(w, "\n<!-- template error: %s -->", err)
-	}
+	_, _ = body.WriteTo(w)
 }
 
 func (h *Handler) withGlobalTemplateData(r *http.Request, data any) any {
@@ -319,18 +315,5 @@ func (h *Handler) renderPartial(w http.ResponseWriter, r *http.Request, name str
 		http.Error(w, "partial not found: "+name, http.StatusInternalServerError)
 		return
 	}
-	if h.dev {
-		var body bytes.Buffer
-		if err := t.Execute(&body, data); err != nil {
-			http.Error(w, "partial error: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = body.WriteTo(w)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	if err := t.Execute(w, data); err != nil {
-		fmt.Fprintf(w, "<!-- partial error: %s -->", err)
-	}
+	writeTemplate(w, t, data)
 }

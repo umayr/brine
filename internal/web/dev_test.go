@@ -227,15 +227,11 @@ func TestTemplateExecutionErrors(t *testing.T) {
 				if !strings.Contains(body, "Missing") {
 					t.Fatalf("missing useful execution error: %q", body)
 				}
-				if dev {
-					if w.Code != http.StatusInternalServerError || strings.HasPrefix(body, "prefix") || strings.Contains(body, "<!--") {
-						t.Fatalf("dev execution failure leaked partial output: status %d, body %q", w.Code, body)
-					}
-					if got := w.Header().Get("Content-Type"); got != "text/plain; charset=utf-8" {
-						t.Fatalf("error content type %q, want plain text", got)
-					}
-				} else if w.Code != http.StatusOK || !strings.HasPrefix(body, "prefix") || !strings.Contains(body, "<!--") {
-					t.Fatalf("production execution semantics changed: status %d, body %q", w.Code, body)
+				if w.Code != http.StatusInternalServerError || strings.HasPrefix(body, "prefix") {
+					t.Fatalf("half a template was sent: status %d, body %q", w.Code, body)
+				}
+				if got := w.Header().Get("Content-Type"); got != "text/plain; charset=utf-8" {
+					t.Fatalf("error content type %q, want plain text", got)
 				}
 			})
 		}
