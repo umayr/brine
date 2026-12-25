@@ -19,8 +19,8 @@ func (s *Service) DeleteStackTriggers(ctx context.Context, stackID string) error
 			}
 		}
 	}
-	if _, err := s.db.ExecContext(ctx, "DELETE FROM update_holds WHERE stack_id=?", stackID); err != nil {
-		return storage(err)
+	if err := write(ctx, s.db, "DELETE FROM update_holds WHERE stack_id=?", stackID); err != nil {
+		return err
 	}
 	return s.forgetReliability(ctx, stackID)
 }

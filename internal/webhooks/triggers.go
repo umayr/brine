@@ -1,12 +1,14 @@
 package webhooks
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -143,23 +145,7 @@ CREATE TABLE IF NOT EXISTS trigger_validation(trigger_id TEXT PRIMARY KEY,window
 `
 
 func (s *Service) Triggers(ctx context.Context) ([]Trigger, error) {
-	rows, e := s.db.QueryContext(ctx, "SELECT config FROM triggers ORDER BY id")
-	if e != nil {
-		return nil, storage(e)
-	}
-	defer rows.Close()
-	out := []Trigger{}
-	for rows.Next() {
-		var t Trigger
-		if e := rows.Scan(jsonColumn{&t}); e != nil {
-			return nil, storage(e)
-		}
-		out = append(out, t)
-	}
-	if e := rows.Err(); e != nil {
-		return nil, storage(e)
-	}
-	return out, nil
+	return records[Trigger](ctx, s.db, "SELECT config FROM triggers ORDER BY id")
 }
 
 // maxTriggers is the most signed webhooks and plain schedules.
@@ -178,7 +164,7 @@ func validID(v string) bool {
 }
 
 func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, error) {
-	if !validID(t.StackID) || !validID(t.TargetID) || !(contains(Actions, t.Action) || (t.Schedule != nil && t.stackOwn())) || len(t.Name) == 0 || len(t.Name) > 100 {
+	if !validID(t.StackID) || !validID(t.TargetID) || !(slices.Contains(Actions, t.Action) || (t.Schedule != nil && t.stackOwn())) || len(t.Name) == 0 || len(t.Name) > 100 {
 		return Trigger{}, "", ErrInvalid
 	}
 	if t.Action == ActionBackup {
@@ -216,149 +202,116 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 	if t.RequestsPerMinute < 1 || t.RequestsPerMinute > 60 {
 		return Trigger{}, "", ErrInvalid
 	}
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return Trigger{}, "", storage(e)
-	}
-	defer tx.Rollback()
-	var sealed []byte
 	secret := ""
-	if t.ID == "" {
-		if t.Version != 0 {
-			return Trigger{}, "", ErrConflict
-		}
-		// Those a stack owns are one of a kind for each stack, below.
-		var count int
-		if !t.stackOwn() {
-			if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action') NOT IN (?,?)", ActionBackup, ActionAutoUpdate).Scan(&count); e != nil {
-				return Trigger{}, "", storage(e)
-			}
-		}
-		if count >= maxTriggers {
-			return Trigger{}, "", ErrCapacity
-		}
-		t.ID = newID("trg_")
-		t.Version = 1
-		t.CreatedAt = now
-		secret = newSecret()
-		sealed = s.seal([]byte(secret))
-	} else {
-		var old Trigger
-		e = tx.QueryRowContext(ctx, "SELECT config,secret FROM triggers WHERE id=?", t.ID).Scan(jsonColumn{&old}, &sealed)
-		if errors.Is(e, sql.ErrNoRows) {
-			return Trigger{}, "", ErrNotFound
-		}
-		if e != nil {
-			return Trigger{}, "", storage(e)
-		}
-		if (old.Schedule == nil) != (t.Schedule == nil) || old.Version != t.Version {
-			return Trigger{}, "", ErrConflict
-		}
-		// A credential may not silently gain a different action, stack, or target.
-		// Rebinding rotates the key and invalidates the earlier queued grant.
-		if old.StackID != t.StackID || old.TargetID != t.TargetID || old.Action != t.Action {
+	e := s.inTx(ctx, func(tx *sql.Tx) error {
+		var sealed []byte
+		renew := func() {
 			secret = newSecret()
 			sealed = s.seal([]byte(secret))
 		}
-		t.Version++
-		t.CreatedAt = old.CreatedAt
-	}
-	if t.stackOwn() { // one for each stack
-		var others int
-		if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM triggers WHERE id<>? AND json_extract(CAST(config AS TEXT),'$.action')=? AND json_extract(CAST(config AS TEXT),'$.stack_id')=?", t.ID, t.Action, t.StackID).Scan(&others); e != nil {
-			return Trigger{}, "", storage(e)
+		if t.ID == "" {
+			if t.Version != 0 {
+				return ErrConflict
+			}
+			// Those a stack owns are one of a kind for each stack, below.
+			if !t.stackOwn() {
+				if n, e := count(ctx, tx, "SELECT COUNT(*) FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action') NOT IN (?,?)", ActionBackup, ActionAutoUpdate); e != nil || n >= maxTriggers {
+					return cmp.Or(e, ErrCapacity)
+				}
+			}
+			t.ID, t.Version, t.CreatedAt = newID("trg_"), 1, now
+			renew()
+		} else {
+			var old Trigger
+			if e := one(ctx, tx, "SELECT config,secret FROM triggers WHERE id=?", t.ID).into(jsonColumn{&old}, &sealed); e != nil {
+				return e
+			}
+			if (old.Schedule == nil) != (t.Schedule == nil) || old.Version != t.Version {
+				return ErrConflict
+			}
+			// A credential may not silently gain a different action, stack, or target.
+			// Rebinding rotates the key and invalidates the earlier queued grant.
+			if old.StackID != t.StackID || old.TargetID != t.TargetID || old.Action != t.Action {
+				renew()
+			}
+			t.Version++
+			t.CreatedAt = old.CreatedAt
 		}
-		if others > 0 {
-			return Trigger{}, "", ErrConflict
+		if t.stackOwn() { // one for each stack
+			if n, e := count(ctx, tx, "SELECT COUNT(*) FROM triggers WHERE id<>? AND json_extract(CAST(config AS TEXT),'$.action')=? AND json_extract(CAST(config AS TEXT),'$.stack_id')=?", t.ID, t.Action, t.StackID); e != nil || n > 0 {
+				return cmp.Or(e, ErrConflict)
+			}
 		}
-	}
-	t.UpdatedAt = now
-	if _, e = tx.ExecContext(ctx, "INSERT INTO triggers(id,config,secret) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config,secret=excluded.secret", t.ID, marshal(t), sealed); e != nil {
-		return Trigger{}, "", storage(e)
-	}
-	if e = cancelQueuedTrigger(ctx, tx, t.ID, now, "trigger_changed"); e != nil {
+		t.UpdatedAt = now
+		if e := write(ctx, tx, "INSERT INTO triggers(id,config,secret) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config,secret=excluded.secret", t.ID, marshal(t), sealed); e != nil {
+			return e
+		}
+		return cancelQueued(ctx, tx, t.ID, now, "trigger_changed")
+	})
+	if e != nil {
 		return Trigger{}, "", e
 	}
-	if e := tx.Commit(); e != nil {
-		return Trigger{}, "", storage(e)
-	}
-	if t.Schedule != nil {
+	if t.Schedule != nil { // A scheduled grant has no externally usable signing credential.
 		secret = ""
-	} // A scheduled grant has no externally usable signing credential.
+	}
 	return t, secret, nil
 }
-func cancelQueuedTrigger(ctx context.Context, tx *sql.Tx, id string, now time.Time, reason string) error {
-	rows, e := tx.QueryContext(ctx, "SELECT record FROM incoming_requests WHERE trigger_id=? AND status='accepted'", id)
+
+// cancelQueued ends what a trigger has queued and nobody has claimed.
+func cancelQueued(ctx context.Context, tx *sql.Tx, id string, now time.Time, reason string) error {
+	queued, e := records[IncomingRequest](ctx, tx, "SELECT record FROM incoming_requests WHERE trigger_id=? AND status='accepted'", id)
 	if e != nil {
-		return storage(e)
+		return e
 	}
-	out := []IncomingRequest{}
-	for rows.Next() {
-		var r IncomingRequest
-		if e := rows.Scan(jsonColumn{&r}); e != nil {
-			rows.Close()
-			return storage(e)
-		}
-		r.Status = "cancelled"
-		r.Reason = reason
-		r.UpdatedAt = now
-		out = append(out, r)
-	}
-	e = rows.Err()
-	rows.Close()
-	if e != nil {
-		return storage(e)
-	}
-	for _, r := range out {
-		if e = saveRequest(ctx, tx, r, ""); e != nil {
+	for _, r := range queued {
+		r.Status, r.Reason, r.UpdatedAt = "cancelled", reason, now
+		if e := saveRequest(ctx, tx, r, ""); e != nil {
 			return e
 		}
 	}
 	return nil
 }
+
 func (s *Service) DeleteTrigger(ctx context.Context, id string, version int64) error {
-	return s.changeTriggerKey(ctx, id, version, true, nil)
+	return s.retire(ctx, id, version, func(tx *sql.Tx, _ Trigger) error {
+		if e := write(ctx, tx, "DELETE FROM trigger_validation WHERE trigger_id=?", id); e != nil {
+			return e
+		}
+		return write(ctx, tx, "DELETE FROM triggers WHERE id=?", id)
+	})
 }
+
 func (s *Service) RotateTriggerSecret(ctx context.Context, id string, version int64) (string, error) {
 	secret := newSecret()
-	if e := s.changeTriggerKey(ctx, id, version, false, []byte(secret)); e != nil {
+	e := s.retire(ctx, id, version, func(tx *sql.Tx, t Trigger) error {
+		if t.Schedule != nil {
+			return ErrConflict
+		}
+		t.Version++
+		t.UpdatedAt = s.now()
+		return write(ctx, tx, "UPDATE triggers SET config=?,secret=? WHERE id=?", marshal(t), s.seal([]byte(secret)), id)
+	})
+	if e != nil {
 		return "", e
 	}
 	return secret, nil
 }
-func (s *Service) changeTriggerKey(ctx context.Context, id string, version int64, remove bool, key []byte) error {
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return storage(e)
-	}
-	defer tx.Rollback()
-	var t Trigger
-	e = tx.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", id).Scan(jsonColumn{&t})
-	if errors.Is(e, sql.ErrNoRows) {
-		return ErrNotFound
-	}
-	if e != nil {
-		return storage(e)
-	}
-	if t.Version != version || (!remove && t.Schedule != nil) {
-		return ErrConflict
-	}
-	if remove {
-		if _, e = tx.ExecContext(ctx, "DELETE FROM trigger_validation WHERE trigger_id=?", id); e != nil {
-			return storage(e)
+
+// retire makes a change that ends what a trigger was allowed to do so far.
+func (s *Service) retire(ctx context.Context, id string, version int64, change func(*sql.Tx, Trigger) error) error {
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		var t Trigger
+		if e := one(ctx, tx, "SELECT config FROM triggers WHERE id=?", id).into(jsonColumn{&t}); e != nil {
+			return e
 		}
-		_, e = tx.ExecContext(ctx, "DELETE FROM triggers WHERE id=?", id)
-	} else {
-		t.Version++
-		t.UpdatedAt = s.now()
-		_, e = tx.ExecContext(ctx, "UPDATE triggers SET config=?,secret=? WHERE id=?", marshal(t), s.seal(key), id)
-	}
-	if e != nil {
-		return storage(e)
-	}
-	if e = cancelQueuedTrigger(ctx, tx, id, s.now(), "trigger_revoked"); e != nil {
-		return e
-	}
-	return storage(tx.Commit())
+		if t.Version != version {
+			return ErrConflict
+		}
+		if e := change(tx, t); e != nil {
+			return e
+		}
+		return cancelQueued(ctx, tx, id, s.now(), "trigger_revoked")
+	})
 }
+
 func requestDigest(body []byte) string { sum := sha256.Sum256(body); return hex.EncodeToString(sum[:]) }

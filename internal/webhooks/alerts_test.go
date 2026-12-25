@@ -2,6 +2,7 @@ package webhooks
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -414,16 +415,10 @@ func TestAlertsSkippedSchedules(t *testing.T) {
 	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{"schedule_skipped"}})
 	skip := func(id string) {
 		t.Helper()
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
+		if err := s.inTx(ctx, func(tx *sql.Tx) error {
+			return s.publishSkipped(ctx, tx, IncomingRequest{ID: id, Reason: "schedule_missed", Binding: Trigger{StackID: "stack-1", TargetID: "host_1", Action: "deploy"}})
+		}); err != nil {
 			t.Fatal(err)
-		}
-		defer tx.Rollback()
-		if err = s.publishSkipped(ctx, tx, IncomingRequest{ID: id, Reason: "schedule_missed"}, Trigger{StackID: "stack-1", TargetID: "host_1", Action: "deploy"}); err != nil {
-			t.Fatal(err)
-		}
-		if tx.Commit() != nil {
-			t.Fatal("commit")
 		}
 	}
 	skip("req_1")

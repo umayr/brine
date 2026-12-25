@@ -2,7 +2,6 @@ package webhooks
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"time"
 )
@@ -39,58 +38,49 @@ func (s *Service) BackupTrigger(ctx context.Context, stackID string) (*Trigger, 
 
 // stackTrigger is a stack's one trigger of an action, or nil.
 func (s *Service) stackTrigger(ctx context.Context, stackID, action string) (*Trigger, error) {
-	var t Trigger
-	e := s.db.QueryRowContext(ctx, "SELECT config FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action')=? AND json_extract(CAST(config AS TEXT),'$.stack_id')=?", action, stackID).Scan(jsonColumn{&t})
-	if errors.Is(e, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if e != nil {
-		return nil, storage(e)
-	}
-	return &t, nil
+	return firstRecord[Trigger](ctx, s.db, "SELECT config FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action')=? AND json_extract(CAST(config AS TEXT),'$.stack_id')=?", action, stackID)
 }
+
+// firstRecord is the first record of a query, or nil when there is none.
+func firstRecord[T any](ctx context.Context, q querier, query string, args ...any) (*T, error) {
+	v := new(T)
+	switch e := one(ctx, q, query, args...).into(jsonColumn{v}); {
+	case errors.Is(e, ErrNotFound):
+		return nil, nil
+	case e != nil:
+		return nil, e
+	}
+	return v, nil
+}
+
+// succeededRun is the SQL test for a request that reported success, and
+// newestFirst their order.
+const (
+	succeededRun = "status='completed' AND json_extract(CAST(record AS TEXT),'$.outcome')='success'"
+	newestFirst  = " ORDER BY created DESC,rowid DESC LIMIT 1"
+)
 
 // LastBackup is the newest recorded run of a backup schedule, run or not, or
 // nil when none is recorded.
 func (s *Service) LastBackup(ctx context.Context, triggerID string) (*IncomingRequest, error) {
-	return s.newestRun(ctx, "trigger_id=?", triggerID)
+	return firstRecord[IncomingRequest](ctx, s.db, "SELECT record FROM incoming_requests WHERE trigger_id=?"+newestFirst, triggerID)
 }
 
 // LastBackupSuccess is the newest run that reported success, or nil.
 func (s *Service) LastBackupSuccess(ctx context.Context, triggerID string) (*IncomingRequest, error) {
-	return s.newestRun(ctx, "trigger_id=? AND "+succeededRun, triggerID)
-}
-
-// succeededRun is the SQL test for a request that reported success.
-const succeededRun = "status='completed' AND json_extract(CAST(record AS TEXT),'$.outcome')='success'"
-
-func (s *Service) newestRun(ctx context.Context, where, triggerID string) (*IncomingRequest, error) {
-	var r IncomingRequest
-	e := s.db.QueryRowContext(ctx, "SELECT record FROM incoming_requests WHERE "+where+" ORDER BY created DESC,rowid DESC LIMIT 1", triggerID).Scan(jsonColumn{&r})
-	if errors.Is(e, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if e != nil {
-		return nil, storage(e)
-	}
-	return &r, nil
+	return firstRecord[IncomingRequest](ctx, s.db, "SELECT record FROM incoming_requests WHERE trigger_id=? AND "+succeededRun+newestFirst, triggerID)
 }
 
 // BackUpNow queues one run of a backup schedule. It refuses with ErrBusy while
 // anything for the stack is queued, running or unresolved; nothing is queued
 // for later.
 func (s *Service) BackUpNow(ctx context.Context, triggerID string) (IncomingRequest, error) {
-	var none IncomingRequest
 	var t Trigger
-	e := s.db.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", triggerID).Scan(jsonColumn{&t})
-	if errors.Is(e, sql.ErrNoRows) {
-		return none, ErrNotFound
-	}
-	if e != nil {
-		return none, storage(e)
+	if e := one(ctx, s.db, "SELECT config FROM triggers WHERE id=?", triggerID).into(jsonColumn{&t}); e != nil {
+		return IncomingRequest{}, e
 	}
 	if t.Action != ActionBackup || !t.Enabled {
-		return none, ErrConflict
+		return IncomingRequest{}, ErrConflict
 	}
 	// A schedule that changes meanwhile cancels this at its claim.
 	return s.queueNow(ctx, t, "backup_requested", busyRequests)

@@ -1,9 +1,9 @@
 package webhooks
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
-	"errors"
 	"time"
 )
 
@@ -17,7 +17,7 @@ import (
 // an outcome nobody knows; other work is waited for.
 func (s *Service) QueueStep(ctx context.Context, t Trigger) (IncomingRequest, error) {
 	t.Step = true
-	return s.queueNow(ctx, t, "run_step", busyRequests+" AND status='unknown'")
+	return s.queueNow(ctx, t, "run_step", unresolvedRequests)
 }
 
 // queueNow queues one request for t unless busy counts anything.
@@ -26,50 +26,35 @@ func (s *Service) queueNow(ctx context.Context, t Trigger, reason, busy string) 
 	if !s.incomingAdmissionAvailable() {
 		return none, errStorage
 	}
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return none, storage(e)
-	}
-	defer tx.Rollback()
-	var total, queued, held int
-	if e := tx.QueryRowContext(ctx, `SELECT COUNT(*),count(CASE WHEN status IN ('accepted','running') THEN 1 END) FROM incoming_requests`).Scan(&total, &queued); e != nil {
-		return none, storage(e)
-	}
-	if total >= 100000 || queued >= 1000 {
-		return none, ErrCapacity
-	}
-	if e := tx.QueryRowContext(ctx, busy, t.StackID, t.TargetID).Scan(&held); e != nil {
-		return none, storage(e)
-	}
-	if held > 0 {
-		return none, ErrBusy
-	}
 	now := s.now()
 	r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, Status: "accepted", Reason: reason, Binding: t, CreatedAt: now, UpdatedAt: now}
 	r.IdempotencyKey = backupNowPrefix + r.ID
 	if t.Action == ActionBackup {
 		r.BackupID = backupID(now, r.ID)
 	}
-	if e = insertRequest(ctx, tx, r); e != nil {
+	e := s.inTx(ctx, func(tx *sql.Tx) error {
+		if e := queueRoom(ctx, tx); e != nil {
+			return e
+		}
+		if n, e := count(ctx, tx, busy, t.StackID, t.TargetID); e != nil || n > 0 {
+			return cmp.Or(e, ErrBusy)
+		}
+		return insertRequest(ctx, tx, r)
+	})
+	if e != nil {
 		return none, e
-	}
-	if e := tx.Commit(); e != nil {
-		return none, storage(e)
 	}
 	return r, nil
 }
 
 // Request is one queued request by its ID.
 func (s *Service) Request(ctx context.Context, id string) (IncomingRequest, error) {
-	var r IncomingRequest
-	e := s.db.QueryRowContext(ctx, "SELECT record FROM incoming_requests WHERE id=?", id).Scan(jsonColumn{&r})
-	if errors.Is(e, sql.ErrNoRows) {
-		return r, ErrNotFound
-	}
-	if e != nil {
-		return r, storage(e)
-	}
-	return r, nil
+	return request(ctx, s.db, id)
+}
+
+func request(ctx context.Context, q querier, id string) (r IncomingRequest, e error) {
+	e = one(ctx, q, "SELECT record FROM incoming_requests WHERE id=?", id).into(jsonColumn{&r})
+	return r, e
 }
 
 // grantStands reports whether what t was queued under is still as it was. A run
@@ -82,13 +67,5 @@ func grantStands(ctx context.Context, tx *sql.Tx, t Trigger, now time.Time) (boo
 		return true, nil
 	}
 	t.Step = false
-	var current []byte
-	e := tx.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", t.ID).Scan(&current)
-	if errors.Is(e, sql.ErrNoRows) {
-		return false, nil
-	}
-	if e != nil {
-		return false, storage(e)
-	}
-	return string(current) == string(marshal(t)), nil
+	return admission{trigger: t, config: marshal(t)}.stands(ctx, tx)
 }

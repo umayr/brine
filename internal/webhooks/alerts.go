@@ -1,10 +1,10 @@
 package webhooks
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"log"
 	"regexp"
 	"slices"
@@ -289,34 +289,27 @@ type savedDestination struct {
 
 var destinationID = regexp.MustCompile(`^al_[0-9a-f]{32}$`)
 
-type querier interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}
-
 // destinations reads every destination, oldest first. A damaged row does not
 // keep the others from being read.
 func (s *Service) destinations(ctx context.Context, q querier) ([]savedDestination, error) {
-	rows, e := q.QueryContext(ctx, `SELECT rowid,CASE WHEN typeof(id)='text' THEN id ELSE '' END,config,secret,
+	type stored struct {
+		savedDestination
+		row, failed int64
+		waiting     int
+		id, reason  string
+		config      []byte
+	}
+	rows, e := all(ctx, q, func(d *stored) []any {
+		return []any{&d.row, &d.id, &d.config, &d.sealed, &d.attempts, &d.nextAt, &d.reason, &d.failed, &d.waiting}
+	}, `SELECT rowid,CASE WHEN typeof(id)='text' THEN id ELSE '' END,config,secret,
  CASE WHEN typeof(attempts)='integer' THEN attempts ELSE -1 END,CASE WHEN typeof(next_at)='integer' THEN next_at ELSE -1 END,
  CAST(error AS TEXT),CASE WHEN typeof(failed)='integer' THEN failed ELSE -1 END,
  (SELECT COUNT(*) FROM alert_items i WHERE i.destination=d.id) FROM alert_destinations d ORDER BY rowid`)
-	if e != nil {
-		return nil, storage(e)
-	}
-	defer rows.Close()
 	var out []savedDestination
-	for rows.Next() {
-		var row, failed int64
-		var id, reason string
-		var config []byte
-		var d savedDestination
-		var waiting int
-		if e := rows.Scan(&row, &id, &config, &d.sealed, &d.attempts, &d.nextAt, &reason, &failed, &waiting); e != nil {
-			return nil, storage(e)
-		}
+	for _, d := range rows {
 		var c alertConfig
-		parsed := json.Unmarshal(config, &c) == nil
-		sound := parsed && destinationID.MatchString(id) && c.ID == id && alertLabels[c.Kind] != "" && d.attempts >= 0 && d.nextAt >= 0 && failed >= 0
+		parsed := json.Unmarshal(d.config, &c) == nil
+		sound := parsed && destinationID.MatchString(d.id) && c.ID == d.id && alertLabels[c.Kind] != "" && d.attempts >= 0 && d.nextAt >= 0 && d.failed >= 0
 		if sound {
 			plain, e := s.unseal(d.sealed)
 			sound = e == nil && json.Unmarshal(plain, &d.secret) == nil
@@ -324,26 +317,23 @@ func (s *Service) destinations(ctx context.Context, q querier) ([]savedDestinati
 		}
 		if sound {
 			d.AlertDestination = c.AlertDestination
-			d.Origin, d.Error = c.Origin, reason
-			if failed > 0 {
-				d.FailedAt = time.UnixMilli(failed).UTC()
+			d.Origin, d.Error = c.Origin, d.reason
+			if d.failed > 0 {
+				d.FailedAt = time.UnixMilli(d.failed).UTC()
 			}
 		} else {
-			d.AlertDestination = AlertDestination{ID: id, Name: "A destination", Broken: true, Error: unreadableDestination}
+			d.AlertDestination = AlertDestination{ID: d.id, Name: "A destination", Broken: true, Error: unreadableDestination}
 			if parsed && c.Name != "" {
 				d.Name = c.Name
 			}
-			if !destinationID.MatchString(id) {
-				d.ID = "row-" + strconv.FormatInt(row, 10)
+			if !destinationID.MatchString(d.id) {
+				d.ID = "row-" + strconv.FormatInt(d.row, 10)
 			}
 		}
-		d.Waiting = waiting
-		out = append(out, d)
+		d.Waiting = d.waiting
+		out = append(out, d.savedDestination)
 	}
-	if e := rows.Err(); e != nil {
-		return nil, storage(e)
-	}
-	return out, nil
+	return out, e
 }
 
 func (s *Service) alertDestination(ctx context.Context, id string) (savedDestination, error) {
@@ -394,57 +384,35 @@ func (s *Service) SaveAlertDestination(ctx context.Context, in AlertInput) (Aler
 		return d, e
 	}
 	sealed := s.seal(marshal(secret))
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return d, storage(e)
-	}
-	defer tx.Rollback()
-	if d.ID == "" {
-		var count int
-		if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM alert_destinations").Scan(&count); e != nil {
-			return d, storage(e)
+	e = s.inTx(ctx, func(tx *sql.Tx) error {
+		if d.ID == "" {
+			if n, e := count(ctx, tx, "SELECT COUNT(*) FROM alert_destinations"); e != nil || n >= maxDestinations {
+				return cmp.Or(e, ErrCapacity)
+			}
+			d.ID = newID("al_")
 		}
-		if count >= maxDestinations {
-			return d, ErrCapacity
-		}
-		d.ID = newID("al_")
-	}
-	config := marshal(alertConfig{AlertDestination: d, Origin: d.Origin})
-	// A change gives what waits a fresh set of attempts.
-	if _, e = tx.ExecContext(ctx, `INSERT INTO alert_destinations(id,config,secret) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config,secret=excluded.secret,attempts=0,next_at=0`, d.ID, config, sealed); e != nil {
-		return d, storage(e)
-	}
-	if e := tx.Commit(); e != nil {
-		return d, storage(e)
-	}
-	return d, nil
+		// A change gives what waits a fresh set of attempts.
+		return write(ctx, tx, `INSERT INTO alert_destinations(id,config,secret) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config,secret=excluded.secret,attempts=0,next_at=0`, d.ID, marshal(alertConfig{AlertDestination: d, Origin: d.Origin}), sealed)
+	})
+	return d, e
 }
 
 // DeleteAlertDestination forgets a destination, its keys and what waits for it.
 func (s *Service) DeleteAlertDestination(ctx context.Context, id string) error {
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return storage(e)
-	}
-	defer tx.Rollback()
 	// A damaged row may have no readable ID; it is named by its place.
 	column := "id"
-	if _, ok := strings.CutPrefix(id, "row-"); ok {
-		column, id = "rowid", id[len("row-"):]
+	if row, ok := strings.CutPrefix(id, "row-"); ok {
+		column, id = "rowid", row
 	}
-	res, e := tx.ExecContext(ctx, "DELETE FROM alert_destinations WHERE "+column+"=?", id)
-	if e != nil {
-		return storage(e)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	for _, q := range []string{"DELETE FROM alert_items WHERE destination=?", "DELETE FROM alert_state WHERE destination=?"} {
-		if _, e = tx.ExecContext(ctx, q, id); e != nil {
-			return storage(e)
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if n, e := changed(ctx, tx, "DELETE FROM alert_destinations WHERE "+column+"=?", id); e != nil || n == 0 {
+			return cmp.Or(e, ErrNotFound)
 		}
-	}
-	return storage(tx.Commit())
+		if e := write(ctx, tx, "DELETE FROM alert_items WHERE destination=?", id); e != nil {
+			return e
+		}
+		return write(ctx, tx, "DELETE FROM alert_state WHERE destination=?", id)
+	})
 }
 
 // alertItem is one line of a message. It holds names and fixed words only.
@@ -621,15 +589,15 @@ func (s *Service) recordAlerts(ctx context.Context, tx *sql.Tx, changes []alertC
 	if len(changes) == 0 {
 		return
 	}
-	if _, e := tx.ExecContext(ctx, "SAVEPOINT alerts"); e != nil {
+	if write(ctx, tx, "SAVEPOINT alerts") != nil {
 		s.alertLost()
 		return
 	}
 	if s.alertsTx(ctx, tx, changes) != nil {
 		s.alertLost()
-		_, _ = tx.ExecContext(ctx, "ROLLBACK TO alerts")
+		_ = write(ctx, tx, "ROLLBACK TO alerts")
 	}
-	_, _ = tx.ExecContext(ctx, "RELEASE alerts")
+	_ = write(ctx, tx, "RELEASE alerts")
 }
 
 func (s *Service) alertLost() {
@@ -662,111 +630,108 @@ func (s *Service) alertsTx(ctx context.Context, tx *sql.Tx, changes []alertChang
 // AutoDeployRefused records that an automatic deploy of stack was refused,
 // for a fixed reason, before anything was sent.
 func (s *Service) AutoDeployRefused(ctx context.Context, stack, target Resource, reason string) error {
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return storage(e)
-	}
-	defer tx.Rollback()
-	s.recordAlerts(ctx, tx, []alertChange{waitingChange(stack, target, reason)})
-	return storage(tx.Commit())
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		s.recordAlerts(ctx, tx, []alertChange{waitingChange(stack, target, reason)})
+		return nil
+	})
 }
 
 // AutoDeployPassed forgets the passing reasons of a stack whose pass was not
 // refused, so their time starts again.
 func (s *Service) AutoDeployPassed(ctx context.Context, stackID string) error {
 	prefix := waitingPrefix(stackID)
-	_, e := s.db.ExecContext(ctx, "DELETE FROM alert_state WHERE substr(subject,1,?)=? AND state LIKE 'since:%'", len(prefix), prefix)
-	return storage(e)
+	return write(ctx, s.db, "DELETE FROM alert_state WHERE substr(subject,1,?)=? AND state LIKE 'since:%'", len(prefix), prefix)
 }
 
+// alertOne records what one change means for one destination.
 func (s *Service) alertOne(ctx context.Context, tx *sql.Tx, d AlertDestination, c alertChange) error {
-	exec := func(query string, args ...any) error {
-		_, e := tx.ExecContext(ctx, query, args...)
-		return storage(e)
-	}
-	for _, subject := range c.clears {
-		if e := exec("DELETE FROM alert_state WHERE destination=? AND subject=?", d.ID, subject); e != nil {
-			return e
-		}
-	}
-	if c.resolved != "" {
-		for _, q := range []string{"DELETE FROM alert_state WHERE destination=? AND substr(subject,1,?)=?", "DELETE FROM alert_items WHERE destination=? AND substr(subject,1,?)=? AND claimed=0"} {
-			if e := exec(q, d.ID, len(c.resolved), c.resolved); e != nil {
-				return e
-			}
-		}
+	if e := settleAlerts(ctx, tx, d.ID, c); e != nil {
+		return e
 	}
 	// Said once: a destination told of every waiting plan hears of an automatic
 	// one from that.
 	if c.item.Type == "auto_deploy" && c.item.State == "waiting_for_approval" && slices.Contains(d.Kinds, approvalWaiting) {
 		return nil
 	}
-	kind := ""
-	for _, k := range c.kinds {
-		if slices.Contains(d.Kinds, k) {
-			kind = k
-			break
-		}
-	}
-	if kind == "" || !s.about(d, c.item.Stack.ID) {
+	chosen := slices.IndexFunc(c.kinds, func(kind string) bool { return slices.Contains(d.Kinds, kind) })
+	if chosen < 0 || !s.about(d, c.item.Stack.ID) {
 		return nil
 	}
+	item := c.item
+	item.Kind = c.kinds[chosen]
+	if news, e := s.isNews(ctx, tx, d.ID, item.Kind, c); e != nil || !news {
+		return e
+	}
+	if n, e := count(ctx, tx, "SELECT COUNT(*) FROM alert_items WHERE destination=?", d.ID); e != nil || n >= maxAlertItems {
+		return e
+	}
+	return write(ctx, tx, "INSERT INTO alert_items(destination,subject,body,due) VALUES(?,?,?,?)", d.ID, c.subject, marshal(item), encodeTime(s.now().Add(c.hold)))
+}
+
+// settleAlerts forgets the subjects that c says are over, whether or not the
+// destination hears of c.
+func settleAlerts(ctx context.Context, tx *sql.Tx, destination string, c alertChange) error {
+	for _, subject := range c.clears {
+		if e := write(ctx, tx, forgetState, destination, subject); e != nil {
+			return e
+		}
+	}
+	if c.resolved == "" {
+		return nil
+	}
+	if e := write(ctx, tx, "DELETE FROM alert_state WHERE destination=? AND substr(subject,1,?)=?", destination, len(c.resolved), c.resolved); e != nil {
+		return e
+	}
+	return write(ctx, tx, "DELETE FROM alert_items WHERE destination=? AND substr(subject,1,?)=? AND claimed=0", destination, len(c.resolved), c.resolved)
+}
+
+const (
+	forgetState = "DELETE FROM alert_state WHERE destination=? AND subject=?"
+	keepState   = "INSERT INTO alert_state(destination,subject,state) VALUES(?,?,?) ON CONFLICT(destination,subject) DO UPDATE SET state=excluded.state"
+)
+
+// isNews says whether a destination has still to be told of c, and keeps the
+// state it is told of.
+func (s *Service) isNews(ctx context.Context, tx *sql.Tx, destination, kind string, c alertChange) (bool, error) {
 	var was string
 	if c.subject != "" {
-		e := tx.QueryRowContext(ctx, "SELECT state FROM alert_state WHERE destination=? AND subject=?", d.ID, c.subject).Scan(&was)
-		if e != nil && !errors.Is(e, sql.ErrNoRows) {
-			return storage(e)
+		if e := ifAny(one(ctx, tx, "SELECT state FROM alert_state WHERE destination=? AND subject=?", destination, c.subject).into(&was)); e != nil {
+			return false, e
 		}
 	}
 	if kind == "auto_deploy_waiting" {
 		// A passing reason that another has replaced did not last.
 		prefix := waitingPrefix(c.item.Stack.ID)
-		if e := exec("DELETE FROM alert_state WHERE destination=? AND substr(subject,1,?)=? AND subject<>? AND state LIKE 'since:%'", d.ID, len(prefix), prefix, c.subject); e != nil {
-			return e
+		if e := write(ctx, tx, "DELETE FROM alert_state WHERE destination=? AND substr(subject,1,?)=? AND subject<>? AND state LIKE 'since:%'", destination, len(prefix), prefix, c.subject); e != nil {
+			return false, e
 		}
 	}
 	if c.passes && was != c.state {
 		since, pending := strings.CutPrefix(was, "since:")
 		first, err := strconv.ParseInt(since, 10, 64)
 		if !pending || err != nil {
-			return exec("INSERT INTO alert_state(destination,subject,state) VALUES(?,?,?) ON CONFLICT(destination,subject) DO UPDATE SET state=excluded.state", d.ID, c.subject, "since:"+strconv.FormatInt(encodeTime(s.now()), 10))
+			return false, write(ctx, tx, keepState, destination, c.subject, "since:"+strconv.FormatInt(encodeTime(s.now()), 10))
 		}
 		if s.now().Sub(time.UnixMilli(first)) < waitingGrace {
-			return nil
+			return false, nil
 		}
 	}
 	switch {
 	case c.back:
 		if was == "" {
-			return nil
+			return false, nil
 		}
-		if e := exec("DELETE FROM alert_state WHERE destination=? AND subject=?", d.ID, c.subject); e != nil {
-			return e
+		if e := write(ctx, tx, forgetState, destination, c.subject); e != nil {
+			return false, e
 		}
 		// Back before it was told to be gone: neither is said.
-		res, e := tx.ExecContext(ctx, "DELETE FROM alert_items WHERE destination=? AND subject=? AND claimed=0 AND due>?", d.ID, c.subject, encodeTime(s.now()))
-		if e != nil {
-			return storage(e)
-		}
-		if n, _ := res.RowsAffected(); n > 0 {
-			return nil
-		}
+		n, e := changed(ctx, tx, "DELETE FROM alert_items WHERE destination=? AND subject=? AND claimed=0 AND due>?", destination, c.subject, encodeTime(s.now()))
+		return n == 0, e
 	case c.state != "":
 		if was == c.state {
-			return nil
+			return false, nil
 		}
-		if e := exec("INSERT INTO alert_state(destination,subject,state) VALUES(?,?,?) ON CONFLICT(destination,subject) DO UPDATE SET state=excluded.state", d.ID, c.subject, c.state); e != nil {
-			return e
-		}
+		return true, write(ctx, tx, keepState, destination, c.subject, c.state)
 	}
-	var waiting int
-	if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM alert_items WHERE destination=?", d.ID).Scan(&waiting); e != nil {
-		return storage(e)
-	}
-	if waiting >= maxAlertItems {
-		return nil
-	}
-	item := c.item
-	item.Kind = kind
-	return exec("INSERT INTO alert_items(destination,subject,body,due) VALUES(?,?,?,?)", d.ID, c.subject, marshal(item), encodeTime(s.now().Add(c.hold)))
+	return true, nil
 }

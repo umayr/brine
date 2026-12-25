@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
+	"slices"
 	"time"
 )
 
@@ -50,46 +50,44 @@ func (s *Service) begin(ctx context.Context, event Event, sent bool) (*Operation
 	if !validEvent(event) {
 		return nil, ErrInvalid
 	}
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return nil, storage(e)
-	}
-	defer tx.Rollback()
-	var count int
-	if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM lifecycle_records WHERE id=?", event.ID).Scan(&count); e != nil {
-		return nil, storage(e)
-	}
-	if count > 0 {
-		return nil, ErrConflict
-	}
-	if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM lifecycle_records").Scan(&count); e != nil {
-		return nil, storage(e)
-	}
-	if count >= 100000 {
-		return nil, ErrCapacity
-	}
+	now := encodeTime(s.now())
 	started := int64(0)
 	if sent {
-		started = encodeTime(s.now())
+		started = now
 	}
-	if _, e = tx.ExecContext(ctx, "INSERT INTO lifecycle_records(id,base,started,updated) VALUES(?,?,?,?)", event.ID, marshal(event), started, encodeTime(s.now())); e != nil {
-		return nil, storage(e)
-	}
-	if e := tx.Commit(); e != nil {
-		return nil, storage(e)
-	}
-	return &Operation{s: s, id: event.ID}, nil
-}
-func (o *Operation) Started(ctx context.Context) error {
-	res, e := o.s.db.ExecContext(ctx, "UPDATE lifecycle_records SET started=?,updated=? WHERE id=? AND started=0 AND terminal IS NULL", encodeTime(o.s.now()), encodeTime(o.s.now()), o.id)
+	e := s.inTx(ctx, func(tx *sql.Tx) error {
+		var same, kept int
+		if e := one(ctx, tx, "SELECT (SELECT COUNT(*) FROM lifecycle_records WHERE id=?),(SELECT COUNT(*) FROM lifecycle_records)", event.ID).into(&same, &kept); e != nil {
+			return e
+		}
+		if same > 0 {
+			return ErrConflict
+		}
+		if kept >= 100000 {
+			return ErrCapacity
+		}
+		return write(ctx, tx, "INSERT INTO lifecycle_records(id,base,started,updated) VALUES(?,?,?,?)", event.ID, marshal(event), started, now)
+	})
 	if e != nil {
-		return storage(e)
+		return nil, e
 	}
-	n, _ := res.RowsAffected()
-	if n != 1 {
-		return ErrConflict
+	return s.ResumeOperation(event.ID), nil
+}
+
+// ResumeOperation is an operation begun earlier and not yet finished.
+func (s *Service) ResumeOperation(id string) *Operation { return &Operation{s: s, id: id} }
+
+// onlyOnce is ErrConflict for a step of an operation that was already made.
+func onlyOnce(changed int64, e error) error {
+	if e == nil && changed != 1 {
+		e = ErrConflict
 	}
-	return nil
+	return e
+}
+
+func (o *Operation) Started(ctx context.Context) error {
+	now := encodeTime(o.s.now())
+	return onlyOnce(changed(ctx, o.s.db, "UPDATE lifecycle_records SET started=?,updated=? WHERE id=? AND started=0 AND terminal IS NULL", now, now, o.id))
 }
 func (o *Operation) Finish(ctx context.Context, kind, outcome, effects, reason string) error {
 	return o.finish(ctx, kind, outcome, effects, reason, nil)
@@ -97,23 +95,19 @@ func (o *Operation) Finish(ctx context.Context, kind, outcome, effects, reason s
 func (o *Operation) FinishWithChanges(ctx context.Context, kind, outcome, effects, reason string, changed bool) error {
 	return o.finish(ctx, kind, outcome, effects, reason, &changed)
 }
-func (o *Operation) finish(ctx context.Context, kind, outcome, effects, reason string, changed *bool) error {
-	if !contains([]string{"operation.completed", "operation.outcome_unknown", "operation.rejected"}, kind) {
+func (o *Operation) finish(ctx context.Context, kind, outcome, effects, reason string, detected *bool) error {
+	if !slices.Contains([]string{"operation.completed", "operation.outcome_unknown", "operation.rejected"}, kind) {
 		return ErrInvalid
 	}
 	var event Event
-	e := o.s.db.QueryRowContext(ctx, "SELECT base FROM lifecycle_records WHERE id=?", o.id).Scan(jsonColumn{&event})
-	if errors.Is(e, sql.ErrNoRows) {
-		return ErrNotFound
-	}
-	if e != nil {
-		return storage(e)
+	if e := one(ctx, o.s.db, "SELECT base FROM lifecycle_records WHERE id=?", o.id).into(jsonColumn{&event}); e != nil {
+		return e
 	}
 	event.ID = o.id + ":terminal"
 	event.Type = kind
 	event.Outcome = outcome
 	event.Effects = effects
-	event.ChangesDetected = changed
+	event.ChangesDetected = detected
 	event.Reason = reason
 	event.Version, event.Snapshots = o.version, o.snapshots
 	event.OccurredAt = o.s.now()
@@ -124,44 +118,31 @@ func (o *Operation) finish(ctx context.Context, kind, outcome, effects, reason s
 	if !validEvent(event) {
 		return ErrInvalid
 	}
-	res, e := o.s.db.ExecContext(ctx, "UPDATE lifecycle_records SET terminal=?,updated=? WHERE id=? AND terminal IS NULL", marshal(event), encodeTime(o.s.now()), o.id)
-	if e != nil {
-		return storage(e)
-	}
-	n, _ := res.RowsAffected()
-	if n != 1 {
-		return ErrConflict
-	}
-	return nil
+	return onlyOnce(changed(ctx, o.s.db, "UPDATE lifecycle_records SET terminal=?,updated=? WHERE id=? AND terminal IS NULL", marshal(event), encodeTime(o.s.now()), o.id))
+}
+
+// lifecycleRecord is what the journal has of an operation.
+type lifecycleRecord struct {
+	id             string
+	base, terminal []byte
+	started        int64
+	// what was published of it
+	acceptedSent, startedSent, terminalSent bool
+}
+
+func (s *Service) lifecycleRecords(ctx context.Context, where string) ([]lifecycleRecord, error) {
+	return all(ctx, s.db, func(r *lifecycleRecord) []any {
+		return []any{&r.id, &r.base, &r.started, &r.terminal, &r.acceptedSent, &r.startedSent, &r.terminalSent}
+	}, "SELECT id,base,started,terminal,accepted_sent,started_sent,terminal_sent FROM lifecycle_records WHERE "+where)
 }
 
 func (s *Service) recoverOperations(ctx context.Context) error {
-	rows, e := s.db.QueryContext(ctx, `SELECT id,base,started FROM lifecycle_records WHERE terminal IS NULL AND id NOT IN
+	pending, e := s.lifecycleRecords(ctx, `terminal IS NULL AND id NOT IN
  (SELECT id FROM incoming_requests WHERE status='running' AND json_extract(CAST(record AS TEXT),'$.deploy') IS NOT NULL)`)
 	if e != nil {
-		return storage(e)
-	}
-	type row struct {
-		id      string
-		base    []byte
-		started int64
-	}
-	pending := []row{}
-	for rows.Next() {
-		var r row
-		if e := rows.Scan(&r.id, &r.base, &r.started); e != nil {
-			rows.Close()
-			return storage(e)
-		}
-		pending = append(pending, r)
-	}
-	e = rows.Err()
-	rows.Close()
-	if e != nil {
-		return storage(e)
+		return e
 	}
 	for _, r := range pending {
-		op := &Operation{s: s, id: r.id}
 		kind, outcome, effects, reason := "operation.rejected", "unavailable", "none", "restart_before_execution"
 		if r.started != 0 {
 			kind, outcome, effects, reason = "operation.outcome_unknown", "unknown", "unknown", "restart_requires_inspection"
@@ -173,11 +154,19 @@ func (s *Service) recoverOperations(ctx context.Context) error {
 				effects = "none"
 			}
 		}
-		if e = op.Finish(ctx, kind, outcome, effects, reason); e != nil {
+		if e := s.ResumeOperation(r.id).Finish(ctx, kind, outcome, effects, reason); e != nil {
 			return e
 		}
 	}
 	return nil
+}
+
+// gitEvents are the events a Git pull is told as besides an operation's.
+var gitEvents = map[string]string{
+	"operation.started":         "git.sync.started",
+	"operation.completed":       "git.sync.completed",
+	"operation.outcome_unknown": "git.sync.outcome_unknown",
+	"operation.rejected":        "git.sync.failed",
 }
 
 // reconcileOperations closes the commit-to-fanout crash window without replaying
@@ -186,90 +175,44 @@ func (s *Service) reconcileOperations(ctx context.Context) error {
 	if e := s.reconcileRejectedRequests(ctx); e != nil {
 		return e
 	}
-	rows, e := s.db.QueryContext(ctx, "SELECT id,base,started,terminal,accepted_sent,started_sent,terminal_sent FROM lifecycle_records WHERE accepted_sent=0 OR (started>0 AND started_sent=0) OR (terminal IS NOT NULL AND terminal_sent=0) ORDER BY updated LIMIT 100")
+	batch, e := s.lifecycleRecords(ctx, "accepted_sent=0 OR (started>0 AND started_sent=0) OR (terminal IS NOT NULL AND terminal_sent=0) ORDER BY updated LIMIT 100")
 	if e != nil {
-		return storage(e)
-	}
-	type row struct {
-		id                                      string
-		base, terminal                          []byte
-		started                                 int64
-		acceptedSent, startedSent, terminalSent bool
-	}
-	batch := []row{}
-	for rows.Next() {
-		var r row
-		if e := rows.Scan(&r.id, &r.base, &r.started, &r.terminal, &r.acceptedSent, &r.startedSent, &r.terminalSent); e != nil {
-			rows.Close()
-			return storage(e)
-		}
-		batch = append(batch, r)
-	}
-	e = rows.Err()
-	rows.Close()
-	if e != nil {
-		return storage(e)
+		return e
 	}
 	for _, r := range batch {
-		var base Event
-		if e := json.Unmarshal(r.base, &base); e != nil {
-			return storage(e)
+		var base, terminal Event
+		if json.Unmarshal(r.base, &base) != nil || len(r.terminal) > 0 && json.Unmarshal(r.terminal, &terminal) != nil {
+			return storage(errDamaged)
 		}
-		events := []struct {
-			event  Event
-			column string
-		}{}
-		if !r.acceptedSent {
-			accepted := base
-			accepted.ID = r.id + ":accepted"
-			events = append(events, struct {
-				event  Event
-				column string
-			}{accepted, "accepted_sent"})
-		}
-		if r.started > 0 && !r.startedSent {
-			started := base
-			started.ID = r.id + ":started"
-			started.Type = "operation.started"
-			started.OccurredAt = time.UnixMilli(r.started).UTC()
-			events = append(events, struct {
-				event  Event
-				column string
-			}{started, "started_sent"})
-		}
-		if len(r.terminal) > 0 && !r.terminalSent {
-			var terminal Event
-			if e := json.Unmarshal(r.terminal, &terminal); e != nil {
-				return storage(e)
-			}
-			events = append(events, struct {
-				event  Event
-				column string
-			}{terminal, "terminal_sent"})
-		}
-		for _, item := range events {
-			if e = s.Publish(ctx, item.event); e != nil {
+		tell := func(event Event, column string) error {
+			if e := s.Publish(ctx, event); e != nil {
 				return e
 			}
-			if item.event.Action == "git-sync" && item.event.Type != "operation.accepted" {
-				derived := item.event
-				switch item.event.Type {
-				case "operation.started":
-					derived.Type = "git.sync.started"
-				case "operation.completed":
-					derived.Type = "git.sync.completed"
-				case "operation.outcome_unknown":
-					derived.Type = "git.sync.outcome_unknown"
-				case "operation.rejected":
-					derived.Type = "git.sync.failed"
-				}
-				derived.ID = item.event.ID + ":git"
-				if e = s.Publish(ctx, derived); e != nil {
+			if git := gitEvents[event.Type]; git != "" && event.Action == "git-sync" {
+				event.ID, event.Type = event.ID+":git", git
+				if e := s.Publish(ctx, event); e != nil {
 					return e
 				}
 			}
-			if _, e = s.db.ExecContext(ctx, "UPDATE lifecycle_records SET "+item.column+"=1 WHERE id=?", r.id); e != nil {
-				return storage(e)
+			return write(ctx, s.db, "UPDATE lifecycle_records SET "+column+"=1 WHERE id=?", r.id)
+		}
+		if !r.acceptedSent {
+			accepted := base
+			accepted.ID = r.id + ":accepted"
+			if e := tell(accepted, "accepted_sent"); e != nil {
+				return e
+			}
+		}
+		if r.started > 0 && !r.startedSent {
+			started := base
+			started.ID, started.Type, started.OccurredAt = r.id+":started", "operation.started", time.UnixMilli(r.started).UTC()
+			if e := tell(started, "started_sent"); e != nil {
+				return e
+			}
+		}
+		if len(r.terminal) > 0 && !r.terminalSent {
+			if e := tell(terminal, "terminal_sent"); e != nil {
+				return e
 			}
 		}
 	}

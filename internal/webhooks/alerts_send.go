@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -283,8 +284,8 @@ func (s *Service) TestAlert(ctx context.Context, id string) (string, error) {
 	m := message(d.Origin, []alertLine{{Kind: "test", Text: "Test from Brine. Alerts reach this destination.", Link: "/settings/alerts"}})
 	result := s.sendAlertRequest(ctx, d, m)
 	if result.category == "" {
-		if _, e = s.db.ExecContext(ctx, "UPDATE alert_destinations SET attempts=0,next_at=0,error='',failed=0 WHERE id=? AND secret=?", id, d.sealed); e != nil {
-			return "", storage(e)
+		if e := write(ctx, s.db, "UPDATE alert_destinations SET attempts=0,next_at=0,error='',failed=0 WHERE id=? AND secret=?", id, d.sealed); e != nil {
+			return "", e
 		}
 		s.alertsLost.Store(false)
 	}
@@ -328,18 +329,16 @@ func (s *Service) dueDestination(ctx context.Context) (savedDestination, error) 
 			continue
 		}
 		// A line whose times are damaged is dropped, so it holds up no other.
-		res, e := s.db.ExecContext(ctx, "DELETE FROM alert_items WHERE destination=? AND (typeof(due)<>'integer' OR typeof(claimed)<>'integer')", next.ID)
+		n, e := changed(ctx, s.db, "DELETE FROM alert_items WHERE destination=? AND (typeof(due)<>'integer' OR typeof(claimed)<>'integer')", next.ID)
 		if e != nil {
-			return savedDestination{}, storage(e)
+			return savedDestination{}, e
 		}
-		if n, _ := res.RowsAffected(); n > 0 {
+		if n > 0 {
 			s.alertLost()
 		}
-		var due int
-		if e := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM alert_items WHERE destination=? AND (claimed=1 OR due<=?)", next.ID, encodeTime(now.Add(-alertWindow))).Scan(&due); e != nil {
-			return savedDestination{}, storage(e)
-		}
-		if due > 0 {
+		if n, e := count(ctx, s.db, "SELECT COUNT(*) FROM alert_items WHERE destination=? AND (claimed=1 OR due<=?)", next.ID, encodeTime(now.Add(-alertWindow))); e != nil {
+			return savedDestination{}, e
+		} else if n > 0 {
 			return next, nil
 		}
 	}
@@ -348,41 +347,21 @@ func (s *Service) dueDestination(ctx context.Context) (savedDestination, error) 
 
 // sendAlerts sends what waits for d in one message and records how it went.
 func (s *Service) sendAlerts(ctx context.Context, d savedDestination) error {
-	id, sealed, attempts := d.ID, d.sealed, d.attempts
 	// A message being retried keeps its lines; newer ones make the next.
-	if _, e := s.db.ExecContext(ctx, "UPDATE alert_items SET claimed=1 WHERE destination=? AND due<=? AND NOT EXISTS(SELECT 1 FROM alert_items WHERE destination=? AND claimed=1)", id, encodeTime(s.now()), id); e != nil {
-		return storage(e)
+	if e := write(ctx, s.db, "UPDATE alert_items SET claimed=1 WHERE destination=? AND due<=? AND NOT EXISTS(SELECT 1 FROM alert_items WHERE destination=? AND claimed=1)", d.ID, encodeTime(s.now()), d.ID); e != nil {
+		return e
 	}
-	rows, e := s.db.QueryContext(ctx, "SELECT id,body FROM alert_items WHERE destination=? AND claimed=1 ORDER BY id", id)
+	bodies, e := all(ctx, s.db, func(body *[]byte) []any { return []any{body} }, "SELECT body FROM alert_items WHERE destination=? AND claimed=1 ORDER BY id", d.ID)
 	if e != nil {
-		return storage(e)
+		return e
 	}
-	var ids []int64
-	var items []alertItem
-	for rows.Next() {
-		var row int64
-		var body []byte
+	var lines []alertLine
+	for _, body := range bodies {
 		var item alertItem
-		if e := rows.Scan(&row, &body); e != nil {
-			rows.Close()
-			return storage(e)
-		}
-		ids = append(ids, row)
 		// A damaged line is dropped with the message.
 		if json.Unmarshal(body, &item) != nil {
 			s.alertLost()
-			continue
-		}
-		items = append(items, item)
-	}
-	e = rows.Err()
-	rows.Close()
-	if e != nil {
-		return storage(e)
-	}
-	var lines []alertLine
-	for _, item := range items {
-		if line, ok := s.line(ctx, item); ok && slices.Contains(d.Kinds, item.Kind) {
+		} else if line, ok := s.line(ctx, item); ok && slices.Contains(d.Kinds, item.Kind) {
 			lines = append(lines, line)
 		}
 	}
@@ -394,41 +373,33 @@ func (s *Service) sendAlerts(ctx context.Context, d savedDestination) error {
 	if ctx.Err() != nil && result.category != "" {
 		return nil
 	}
-	saveCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	tx, e := s.db.BeginTx(saveCtx, nil)
-	if e != nil {
-		return storage(e)
-	}
-	defer tx.Rollback()
-	attempts++
-	done := result.category == "" || !result.retry || attempts >= maxAttempts
-	next, failed := int64(0), int64(0)
+	attempts, next, failed := d.attempts+1, int64(0), int64(0)
 	if result.category != "" {
 		failed = encodeTime(s.now())
 	}
-	if !done {
-		next = encodeTime(s.now().Add(max(retryDelay(attempts), result.retryAfter)))
-	} else {
+	done := result.category == "" || !result.retry || attempts >= maxAttempts
+	if done {
 		attempts = 0
-		for _, row := range ids {
-			if _, e = tx.ExecContext(saveCtx, "DELETE FROM alert_items WHERE id=?", row); e != nil {
-				return storage(e)
+	} else {
+		next = encodeTime(s.now().Add(max(retryDelay(attempts), result.retryAfter)))
+	}
+	e = s.inTx(ctx, func(tx *sql.Tx) error {
+		if done {
+			if e := write(ctx, tx, "DELETE FROM alert_items WHERE destination=? AND claimed=1", d.ID); e != nil {
+				return e
 			}
 		}
-	}
-	// Nothing sent says nothing of the destination, and one changed meanwhile
-	// keeps its fresh state.
-	if len(lines) > 0 {
-		if _, e = tx.ExecContext(saveCtx, "UPDATE alert_destinations SET attempts=?,next_at=?,error=?,failed=? WHERE id=? AND secret=?", attempts, next, result.category, failed, id, sealed); e != nil {
-			return storage(e)
+		// Nothing sent says nothing of the destination, and one changed meanwhile
+		// keeps its fresh state.
+		if len(lines) == 0 {
+			return nil
 		}
-	}
-	if e := tx.Commit(); e != nil {
-		return storage(e)
-	}
-	if len(lines) > 0 && result.category == "" {
+		return write(ctx, tx, "UPDATE alert_destinations SET attempts=?,next_at=?,error=?,failed=? WHERE id=? AND secret=?", attempts, next, result.category, failed, d.ID, d.sealed)
+	})
+	if e == nil && len(lines) > 0 && result.category == "" {
 		s.alertsLost.Store(false)
 	}
-	return nil
+	return e
 }

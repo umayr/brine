@@ -3,13 +3,12 @@ package webhooks
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"database/sql"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
 	"maps"
+	"math/rand/v2"
 	"net/http"
 	"slices"
 	"strconv"
@@ -111,56 +110,36 @@ func (s *Service) sendingTo() []string {
 	return slices.AppendSeq([]string{}, maps.Keys(s.sending))
 }
 
-var errDeliveryExpired = errors.New("delivery expired without send")
-
 type claimedDelivery struct {
 	Delivery
 	url             string
 	secret, payload []byte
+	expired         bool // not sent any more
 }
 
 // claim takes the delivery that is due longest, of an endpoint that nothing is
-// being sent to.
+// being sent to, or answers ErrNotFound.
 func (s *Service) claim(ctx context.Context) (claimedDelivery, error) {
 	var c claimedDelivery
 	busy := marshal(s.sendingTo())
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return c, errStorage
-	}
-	defer tx.Rollback()
-	// Paused endpoints retain their backlog without blocking other receivers.
-	query := "SELECT " + deliveryColumns + ",d.url,d.secret FROM deliveries d JOIN events e ON e.id=d.event_id JOIN endpoints ep ON ep.id=d.endpoint_id WHERE d.status='pending' AND d.attempts<100 AND d.next_at<=? AND json_extract(CAST(ep.config AS TEXT),'$.enabled')=1 AND d.url=json_extract(CAST(ep.config AS TEXT),'$.url') AND d.secret=ep.secret AND d.endpoint_id NOT IN (SELECT value FROM json_each(?)) ORDER BY d.next_at,d.id LIMIT 1"
-	var status, category string
-	var next, created, updated int64
-	e = tx.QueryRowContext(ctx, query, encodeTime(s.now()), string(busy)).Scan(&c.ID, &c.EndpointID, &c.payload, &status, &c.Attempts, &c.HTTPStatus, &category, &next, &created, &updated, &c.url, &c.secret)
-	if errors.Is(e, sql.ErrNoRows) {
-		return c, sql.ErrNoRows
-	}
-	if e != nil {
-		return c, errStorage
-	}
-	c.CreatedAt = time.UnixMilli(created)
-	if category != "operator_redelivery" && !s.now().Before(c.CreatedAt.Add(24*time.Hour)) {
-		if _, e = tx.ExecContext(ctx, "UPDATE deliveries SET status='exhausted',error_category='retry_window_elapsed',updated=? WHERE id=?", encodeTime(s.now()), c.ID); e != nil {
-			return c, errStorage
+	e := s.inTx(ctx, func(tx *sql.Tx) error {
+		// Paused endpoints retain their backlog without blocking other receivers.
+		if e := one(ctx, tx, "SELECT d.id,d.endpoint_id,e.payload,d.attempts,d.error_category,d.created,d.url,d.secret FROM deliveries d JOIN events e ON e.id=d.event_id JOIN endpoints ep ON ep.id=d.endpoint_id WHERE d.status='pending' AND d.attempts<100 AND d.next_at<=? AND json_extract(CAST(ep.config AS TEXT),'$.enabled')=1 AND d.url=json_extract(CAST(ep.config AS TEXT),'$.url') AND d.secret=ep.secret AND d.endpoint_id NOT IN (SELECT value FROM json_each(?)) ORDER BY d.next_at,d.id LIMIT 1", encodeTime(s.now()), string(busy)).
+			into(&c.ID, &c.EndpointID, &c.payload, &c.Attempts, &c.ErrorCategory, timeColumn{&c.CreatedAt}, &c.url, &c.secret); e != nil {
+			return e
 		}
-		if tx.Commit() != nil {
-			return c, errStorage
+		now := encodeTime(s.now())
+		if c.ErrorCategory != "operator_redelivery" && !s.now().Before(c.CreatedAt.Add(24*time.Hour)) {
+			c.expired = true
+			return write(ctx, tx, "UPDATE deliveries SET status='exhausted',error_category='retry_window_elapsed',updated=? WHERE id=?", now, c.ID)
 		}
-		return c, errDeliveryExpired
-	}
-	c.Attempts++
-	if _, e = tx.ExecContext(ctx, "UPDATE deliveries SET status='sending',attempts=?,updated=? WHERE id=?", c.Attempts, encodeTime(s.now()), c.ID); e != nil {
-		return c, errStorage
-	}
-	if _, e = tx.ExecContext(ctx, "INSERT INTO attempts(delivery_id,number,at,duration,http_status,error_category) VALUES(?,?,?,0,0,'delivery_unconfirmed')", c.ID, c.Attempts, encodeTime(s.now())); e != nil {
-		return c, errStorage
-	}
-	if tx.Commit() != nil {
-		return c, errStorage
-	}
-	return c, nil
+		c.Attempts++
+		if e := write(ctx, tx, "UPDATE deliveries SET status='sending',attempts=?,updated=? WHERE id=?", c.Attempts, now, c.ID); e != nil {
+			return e
+		}
+		return write(ctx, tx, "INSERT INTO attempts(delivery_id,number,at,duration,http_status,error_category) VALUES(?,?,?,0,0,'delivery_unconfirmed')", c.ID, c.Attempts, now)
+	})
+	return c, e
 }
 
 // sink is the EventSink contract: it reports only the transport result.
@@ -221,79 +200,54 @@ func (h httpSink) deliver(ctx context.Context, r sinkRequest) sinkResult {
 // startDelivery claims the next delivery and sends it beside the worker.
 func (s *Service) startDelivery(ctx context.Context) (bool, error) {
 	c, e := s.claim(ctx)
-	if errors.Is(e, errDeliveryExpired) {
-		return true, nil
-	}
-	if errors.Is(e, sql.ErrNoRows) {
+	if errors.Is(e, ErrNotFound) {
 		return false, nil
 	}
-	if e != nil {
-		return false, e
+	if e == nil && !c.expired {
+		s.beside(c.EndpointID, func() {
+			if s.send(ctx, c) != nil {
+				s.stranded.Store(true)
+			}
+		})
 	}
-	s.beside(c.EndpointID, func() {
-		if s.send(ctx, c) != nil {
-			s.stranded.Store(true)
-		}
-	})
-	return true, nil
+	return e == nil, e
 }
 
 // send makes one attempt of a delivery and records how it went.
 func (s *Service) send(ctx context.Context, c claimedDelivery) error {
 	started := s.now()
-	var result sinkResult
-	key, e := s.unseal(c.secret)
-	if e != nil {
-		result.category = "signing_unavailable"
-	} else {
+	result := sinkResult{category: "signing_unavailable"}
+	if key, e := s.unseal(c.secret); e == nil {
 		result = s.sink.deliver(ctx, sinkRequest{url: c.url, deliveryID: c.ID, payload: c.payload, key: key})
+		clear(key)
 	}
-	clear(key)
-	status, category, retry, retryAfter := result.status, result.category, result.retry, result.retryAfter
-	attempt := c.Attempts
 	at := s.now()
-	state := "exhausted"
-	next := at
-	if status >= 200 && status < 300 {
+	state, next := "exhausted", at
+	if result.status >= 200 && result.status < 300 {
 		state = "delivered"
-	} else if retry && attempt < 8 && at.Sub(c.CreatedAt) < 24*time.Hour {
-		state = "pending"
-		delay := retryDelay(attempt)
-		if retryAfter > delay {
-			delay = retryAfter
-		}
-		next = at.Add(delay)
-		if next.Sub(c.CreatedAt) > 24*time.Hour {
-			state = "exhausted"
+	} else if result.retry && c.Attempts < 8 && at.Sub(c.CreatedAt) < 24*time.Hour {
+		next = at.Add(max(retryDelay(c.Attempts), result.retryAfter))
+		if next.Sub(c.CreatedAt) <= 24*time.Hour {
+			state = "pending"
 		}
 	}
 	// Commit even when the request context was cancelled: preserve the observed
 	// transport result, but never use it as an execution result. Bound the write.
-	saveCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	tx, e := s.db.BeginTx(saveCtx, nil)
-	if e != nil {
-		return errStorage
-	}
-	defer tx.Rollback()
-	if _, e = tx.ExecContext(saveCtx, "UPDATE attempts SET at=?,duration=?,http_status=?,error_category=? WHERE delivery_id=? AND number=?", encodeTime(at), at.Sub(started).Milliseconds(), status, category, c.ID, attempt); e != nil {
-		return errStorage
-	}
-	var current int
-	if tx.QueryRowContext(saveCtx, "SELECT COUNT(*) FROM endpoints WHERE id=? AND json_extract(CAST(config AS TEXT),'$.url')=? AND secret=?", c.EndpointID, c.url, c.secret).Scan(&current) != nil {
-		return errStorage
-	}
-	if current == 0 {
-		state = "cancelled"
-		category = "endpoint_retired"
-	}
-	if _, e = tx.ExecContext(saveCtx, "UPDATE deliveries SET status=?,attempts=?,http_status=?,error_category=?,next_at=?,updated=? WHERE id=?", state, attempt, status, category, encodeTime(next), encodeTime(at), c.ID); e != nil {
-		return errStorage
-	}
-	if tx.Commit() != nil {
-		return errStorage
-	}
-	return nil
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if e := write(ctx, tx, "UPDATE attempts SET at=?,duration=?,http_status=?,error_category=? WHERE delivery_id=? AND number=?", encodeTime(at), at.Sub(started).Milliseconds(), result.status, result.category, c.ID, c.Attempts); e != nil {
+			return e
+		}
+		current, e := count(ctx, tx, "SELECT COUNT(*) FROM endpoints WHERE id=? AND json_extract(CAST(config AS TEXT),'$.url')=? AND secret=?", c.EndpointID, c.url, c.secret)
+		if e != nil {
+			return e
+		}
+		if current == 0 {
+			state, result.category = "cancelled", "endpoint_retired"
+		}
+		return write(ctx, tx, "UPDATE deliveries SET status=?,attempts=?,http_status=?,error_category=?,next_at=?,updated=? WHERE id=?", state, c.Attempts, result.status, result.category, encodeTime(next), encodeTime(at), c.ID)
+	})
 }
 
 func extractEventID(body []byte) string {
@@ -304,37 +258,18 @@ func extractEventID(body []byte) string {
 	return e.ID
 }
 
+// retryDelay doubles from half a minute, and adds up to a quarter by chance.
 func retryDelay(attempt int) time.Duration {
-	if attempt > 7 {
-		attempt = 7
-	}
-	base := time.Duration(1<<uint(attempt-1)) * 30 * time.Second
-	var b [8]byte
-	if _, e := rand.Read(b[:]); e != nil {
-		return base
-	}
-	return base + time.Duration(binary.BigEndian.Uint64(b[:])%uint64(base/4+1))
+	base := 30 * time.Second << (min(attempt, 7) - 1)
+	return base + rand.N(base/4+1)
 }
+
 func parseRetryAfter(raw string, now time.Time) time.Duration {
-	const capDelay = time.Hour
+	wait := time.Duration(0)
 	if seconds, e := strconv.ParseInt(raw, 10, 64); e == nil {
-		if seconds <= 0 {
-			return 0
-		}
-		if seconds > 3600 {
-			return capDelay
-		}
-		return time.Duration(seconds) * time.Second
+		wait = time.Duration(min(max(seconds, 0), 3600)) * time.Second
+	} else if at, e := http.ParseTime(raw); e == nil {
+		wait = at.Sub(now)
 	}
-	if at, e := http.ParseTime(raw); e == nil {
-		d := at.Sub(now)
-		if d < 0 {
-			return 0
-		}
-		if d > capDelay {
-			return capDelay
-		}
-		return d
-	}
-	return 0
+	return min(max(wait, 0), time.Hour)
 }

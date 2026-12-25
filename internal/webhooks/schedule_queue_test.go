@@ -41,11 +41,11 @@ func TestInterruptedScheduledRunStaysUnknown(t *testing.T) {
 	if err = s.queueSchedules(ctx, now); err != nil {
 		t.Fatal(err)
 	}
-	r, tg, err := s.claimIncoming(ctx, nil)
+	r, err := s.claimIncoming(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := s.admitIncoming(ctx, &r, tg); err != nil || !ok {
+	if ok, err := s.admitIncoming(ctx, &r); err != nil || !ok {
 		t.Fatal(ok, err)
 	}
 	// Simulate manager interruption after durable admission but before a result is saved.

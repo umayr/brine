@@ -2,6 +2,7 @@ package webhooks
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"log"
 	"time"
@@ -20,7 +21,7 @@ const reasonDamaged = "record_unreadable"
 type damagedRow struct {
 	id, trigger, status string
 	record, binding     []byte
-	created             int64
+	created             time.Time
 	r                   IncomingRequest
 	t                   Trigger
 	readR, readT        bool
@@ -28,58 +29,29 @@ type damagedRow struct {
 
 // setAsideDamaged looks through the queue for records that do not read.
 func (s *Service) setAsideDamaged(ctx context.Context) error {
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return storage(e)
-	}
-	defer tx.Rollback()
-	rows, e := tx.QueryContext(ctx, "SELECT id,trigger_id,status,record,binding,created FROM incoming_requests")
-	if e != nil {
-		return storage(e)
-	}
 	var damaged []damagedRow
-	for rows.Next() {
-		var d damagedRow
-		if e := rows.Scan(&d.id, &d.trigger, &d.status, &d.record, &d.binding, &d.created); e != nil {
-			rows.Close()
-			return storage(e)
-		}
-		d.readR = json.Unmarshal(d.record, &d.r) == nil && d.r.ID == d.id
-		d.readT = json.Unmarshal(d.binding, &d.t) == nil && d.t.StackID != ""
-		if !d.readR || !d.readT {
-			damaged = append(damaged, d)
-		}
-	}
-	e = rows.Err()
-	rows.Close()
-	if e != nil {
-		return storage(e)
-	}
-	now := s.now()
-	for _, d := range damaged {
-		if _, e = tx.ExecContext(ctx, "INSERT INTO incoming_damaged(id,record,binding,status,found) VALUES(?,?,?,?,?)", d.id, d.record, d.binding, d.status, encodeTime(now)); e != nil {
-			return storage(e)
-		}
-		t, known := d.t, d.readT
-		if !known && d.readR && d.r.Binding.StackID != "" {
-			t, known = d.r.Binding, true
-		}
-		if known && (d.status == "running" || d.status == "unknown") {
-			r := d.r
-			if !d.readR {
-				r = IncomingRequest{ID: d.id, TriggerID: d.trigger, Binding: t, CreatedAt: time.UnixMilli(d.created).UTC()}
+	e := s.inTx(ctx, func(tx *sql.Tx) error {
+		for d, e := range each(ctx, tx, func(d *damagedRow) []any {
+			return []any{&d.id, &d.trigger, &d.status, &d.record, &d.binding, timeColumn{&d.created}}
+		}, "SELECT id,trigger_id,status,record,binding,created FROM incoming_requests") {
+			if e != nil {
+				return e
 			}
-			r.Status, r.Outcome, r.Reason, r.UpdatedAt = "unknown", "unknown", reasonDamaged, now
-			_, e = tx.ExecContext(ctx, "UPDATE incoming_requests SET binding=?,record=?,status='unknown',updated=? WHERE id=?", marshal(t), marshal(r), encodeTime(now), d.id)
-		} else {
-			_, e = tx.ExecContext(ctx, "DELETE FROM incoming_requests WHERE id=?", d.id)
+			d.readR = json.Unmarshal(d.record, &d.r) == nil && d.r.ID == d.id
+			d.readT = json.Unmarshal(d.binding, &d.t) == nil && d.t.StackID != ""
+			if !d.readR || !d.readT {
+				damaged = append(damaged, d)
+			}
 		}
-		if e != nil {
-			return storage(e)
+		for _, d := range damaged {
+			if e := setAside(ctx, tx, d, s.now()); e != nil {
+				return e
+			}
 		}
-	}
-	if e := tx.Commit(); e != nil {
-		return storage(e)
+		return nil
+	})
+	if e != nil {
+		return e
 	}
 	for _, d := range damaged {
 		log.Printf("webhooks: a damaged request record was set aside (id %q, was %q)", d.id, d.status)
@@ -87,10 +59,28 @@ func (s *Service) setAsideDamaged(ctx context.Context) error {
 	return nil
 }
 
-// DamagedRequests is how many records were set aside within the retention time.
-func (s *Service) DamagedRequests(ctx context.Context) (n int, e error) {
-	if e := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM incoming_damaged").Scan(&n); e != nil {
-		return 0, storage(e)
+func setAside(ctx context.Context, tx *sql.Tx, d damagedRow, now time.Time) error {
+	if e := write(ctx, tx, "INSERT INTO incoming_damaged(id,record,binding,status,found) VALUES(?,?,?,?,?)", d.id, d.record, d.binding, d.status, encodeTime(now)); e != nil {
+		return e
 	}
-	return n, nil
+	var t Trigger
+	if d.readT {
+		t = d.t
+	} else if d.readR {
+		t = d.r.Binding
+	}
+	if t.StackID == "" || d.status != "running" && d.status != "unknown" {
+		return write(ctx, tx, "DELETE FROM incoming_requests WHERE id=?", d.id)
+	}
+	r := d.r
+	if !d.readR {
+		r = IncomingRequest{ID: d.id, TriggerID: d.trigger, Binding: t, CreatedAt: d.created}
+	}
+	r.Status, r.Outcome, r.Reason, r.UpdatedAt = "unknown", "unknown", reasonDamaged, now
+	return write(ctx, tx, "UPDATE incoming_requests SET binding=?,record=?,status='unknown',updated=? WHERE id=?", marshal(t), marshal(r), encodeTime(now), d.id)
+}
+
+// DamagedRequests is how many records were set aside within the retention time.
+func (s *Service) DamagedRequests(ctx context.Context) (int, error) {
+	return count(ctx, s.db, "SELECT COUNT(*) FROM incoming_damaged")
 }

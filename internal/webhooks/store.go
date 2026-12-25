@@ -90,85 +90,29 @@ func encodeTime(t time.Time) int64 { return t.UnixMilli() }
 // Open requires an exclusively controlled private directory and an externally
 // provisioned encryption key. Wrong keys fail closed before workers can run.
 func Open(cfg Config) (*Service, error) {
-	if len(cfg.EncryptionKey) != 32 || cfg.Directory == "" {
+	cfg.MaxPending = cmp.Or(cfg.MaxPending, 10000)
+	cfg.Retention = cmp.Or(cfg.Retention, 7*24*time.Hour)
+	cfg.RunTimeout = cmp.Or(cfg.RunTimeout, 30*time.Minute)
+	if len(cfg.EncryptionKey) != 32 || cfg.Directory == "" || !between(cfg.MaxPending, 1, 100000) || cfg.Retention < 24*time.Hour || cfg.Retention > 90*24*time.Hour {
 		return nil, ErrInvalid
 	}
 	client, e := NewDeliveryClient(cfg.AllowPrivateCIDRs)
 	if e != nil {
 		return nil, e
 	}
-	if cfg.MaxPending == 0 {
-		cfg.MaxPending = 10000
-	}
-	if cfg.MaxPending < 1 || cfg.MaxPending > 100000 {
-		return nil, ErrInvalid
-	}
-	if cfg.Retention == 0 {
-		cfg.Retention = 7 * 24 * time.Hour
-	}
-	if cfg.RunTimeout == 0 {
-		cfg.RunTimeout = 30 * time.Minute
-	}
-	if cfg.Retention < 24*time.Hour || cfg.Retention > 90*24*time.Hour {
-		return nil, ErrInvalid
-	}
 	dir, e := filepath.Abs(cfg.Directory)
 	if e != nil {
 		return nil, ErrInvalid
 	}
-	if e = os.MkdirAll(dir, 0700); e != nil {
-		return nil, storage(e)
-	}
-	info, e := os.Lstat(dir)
-	if e != nil || !info.IsDir() || info.Mode().Perm() != 0700 {
-		return nil, storage(cmp.Or(e, errUnsafe))
-	}
-	if stat, ok := info.Sys().(*syscall.Stat_t); !ok || stat.Uid != uint32(os.Geteuid()) {
-		return nil, storage(errUnsafe)
-	}
-	// The owner-only directory prevents other users racing pathname checks.
-	for _, name := range []string{"webhooks.lock", "webhooks.db", "webhooks.db-wal", "webhooks.db-shm", "webhooks.db-journal"} {
-		p := filepath.Join(dir, name)
-		st, err := os.Lstat(p)
-		if err == nil {
-			stat, ok := st.Sys().(*syscall.Stat_t)
-			if !st.Mode().IsRegular() || st.Mode().Perm()&0077 != 0 || !ok || stat.Uid != uint32(os.Geteuid()) || stat.Nlink != 1 {
-				return nil, storage(errUnsafe)
-			}
-		}
-		if err != nil && !os.IsNotExist(err) {
-			return nil, storage(err)
-		}
-	}
-	_, lockErr := os.Lstat(filepath.Join(dir, "webhooks.lock"))
-	dbInfo, dbErr := os.Lstat(filepath.Join(dir, "webhooks.db"))
-	if os.IsNotExist(lockErr) != os.IsNotExist(dbErr) || (dbErr == nil && dbInfo.Size() == 0) {
-		return nil, storage(errUnsafe)
-	}
-	lock, e := os.OpenFile(filepath.Join(dir, "webhooks.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	lock, e := lockDirectory(dir)
 	if e != nil {
 		return nil, storage(e)
 	}
-	if e = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); e != nil {
-		lock.Close()
-		return nil, storage(e)
-	}
-	fail := func() { syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); lock.Close() }
-	path := filepath.Join(dir, "webhooks.db")
-	f, e := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	db, e := openDatabase(filepath.Join(dir, "webhooks.db"))
 	if e != nil {
-		fail()
+		unlock(lock)
 		return nil, storage(e)
 	}
-	f.Close()
-	pragmas := []string{"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(FULL)", "foreign_keys(ON)"}
-	u := url.URL{Scheme: "file", Path: path, RawQuery: url.Values{"_pragma": pragmas}.Encode()}
-	db, e := sql.Open("sqlite", u.String())
-	if e != nil {
-		fail()
-		return nil, storage(e)
-	}
-	db.SetMaxOpenConns(1)
 	block, _ := aes.NewCipher(cfg.EncryptionKey)
 	crypt, _ := cipher.NewGCM(block)
 	cfg.EncryptionKey = nil // Do not retain an additional cleartext copy.
@@ -177,53 +121,116 @@ func Open(cfg Config) (*Service, error) {
 		s.now = cfg.Now
 	}
 	s.sink = httpSink{s}
-	if _, e = db.Exec(schema + triggerSchema + operationSchema + metadataSchema + observationSchema + damagedSchema + alertSchema + holdSchema + appSchema + reliabilitySchema); e != nil {
-		s.Close()
-		return nil, storage(e)
-	}
-	var verifier []byte
-	e = db.QueryRow("SELECT value FROM metadata WHERE key='key-check'").Scan(&verifier)
-	if errors.Is(e, sql.ErrNoRows) {
-		var populated int
-		if e = db.QueryRow("SELECT (SELECT COUNT(*) FROM endpoints)+(SELECT COUNT(*) FROM events)+(SELECT COUNT(*) FROM triggers)+(SELECT COUNT(*) FROM incoming_requests)+(SELECT COUNT(*) FROM lifecycle_records)+(SELECT COUNT(*) FROM metadata_mutations)+(SELECT COUNT(*) FROM alert_destinations)").Scan(&populated); e != nil || populated != 0 {
-			s.Close()
-			return nil, storage(cmp.Or(e, errKey))
-		}
-		_, e = db.Exec("INSERT INTO metadata(key,value) VALUES('key-check',?)", s.seal([]byte("brine-webhooks-key-v1")))
-	} else if e == nil {
-		var clear []byte
-		clear, e = s.unseal(verifier)
-		if e == nil && string(clear) != "brine-webhooks-key-v1" {
-			e = errKey
-		}
-	}
-	if e != nil {
-		s.Close()
-		return nil, storage(e)
-	}
+	ctx := context.Background()
 	// The exclusive process lock proves a previous delivery lease is abandoned.
-	if e = s.recoverClaims(context.Background()); e != nil {
-		s.Close()
-		return nil, storage(e)
-	}
-	if e = s.recoverOperations(context.Background()); e != nil {
-		s.Close()
-		return nil, e
-	}
-	if e = s.recoverIncoming(context.Background()); e != nil {
-		s.Close()
-		return nil, e
+	for _, step := range []func(context.Context) error{s.checkKey, s.recoverClaims, s.recoverOperations, s.recoverIncoming} {
+		if e := step(ctx); e != nil {
+			s.Close()
+			return nil, e
+		}
 	}
 	return s, nil
 }
 
+// ours reports whether a file is this user's, and nobody else can open it.
+func ours(info os.FileInfo) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && info.Mode().Perm()&0077 == 0 && stat.Uid == uint32(os.Geteuid()) && (info.IsDir() || stat.Nlink == 1)
+}
+
+// lockDirectory makes dir, or checks what is in it, and holds its lock.
+func lockDirectory(dir string) (*os.File, error) {
+	if e := os.MkdirAll(dir, 0700); e != nil {
+		return nil, e
+	}
+	info, e := os.Lstat(dir)
+	if e != nil || !info.IsDir() || info.Mode().Perm() != 0700 || !ours(info) {
+		return nil, cmp.Or(e, errUnsafe)
+	}
+	// The owner-only directory prevents other users racing pathname checks.
+	there := map[string]os.FileInfo{}
+	for _, name := range []string{"webhooks.lock", "webhooks.db", "webhooks.db-wal", "webhooks.db-shm", "webhooks.db-journal"} {
+		info, e := os.Lstat(filepath.Join(dir, name))
+		if os.IsNotExist(e) {
+			continue
+		}
+		if e != nil || !info.Mode().IsRegular() || !ours(info) {
+			return nil, cmp.Or(e, errUnsafe)
+		}
+		there[name] = info
+	}
+	db := there["webhooks.db"]
+	if (there["webhooks.lock"] == nil) != (db == nil) || db != nil && db.Size() == 0 {
+		return nil, errUnsafe
+	}
+	lock, e := os.OpenFile(filepath.Join(dir, "webhooks.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if e != nil {
+		return nil, e
+	}
+	if e := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); e != nil {
+		lock.Close()
+		return nil, e
+	}
+	return lock, nil
+}
+
+func unlock(lock *os.File) {
+	syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+	lock.Close()
+}
+
+func openDatabase(path string) (*sql.DB, error) {
+	f, e := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if e != nil {
+		return nil, e
+	}
+	f.Close()
+	pragmas := []string{"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(FULL)", "foreign_keys(ON)"}
+	u := url.URL{Scheme: "file", Path: path, RawQuery: url.Values{"_pragma": pragmas}.Encode()}
+	db, e := sql.Open("sqlite", u.String())
+	if e != nil {
+		return nil, e
+	}
+	db.SetMaxOpenConns(1)
+	// In one transaction: each statement would be synced on its own.
+	if _, e = db.Exec("BEGIN;" + schema + triggerSchema + operationSchema + metadataSchema + observationSchema + damagedSchema + alertSchema + holdSchema + appSchema + reliabilitySchema + "COMMIT"); e != nil {
+		db.Close()
+		return nil, e
+	}
+	return db, nil
+}
+
+// checkKey refuses a key that is not the one the database was made with.
+func (s *Service) checkKey(ctx context.Context) error {
+	const known = "brine-webhooks-key-v1"
+	var verifier []byte
+	e := one(ctx, s.db, "SELECT value FROM metadata WHERE key='key-check'").into(&verifier)
+	if errors.Is(e, ErrNotFound) {
+		populated, e := count(ctx, s.db, "SELECT (SELECT COUNT(*) FROM endpoints)+(SELECT COUNT(*) FROM events)+(SELECT COUNT(*) FROM triggers)+(SELECT COUNT(*) FROM incoming_requests)+(SELECT COUNT(*) FROM lifecycle_records)+(SELECT COUNT(*) FROM metadata_mutations)+(SELECT COUNT(*) FROM alert_destinations)")
+		if e == nil && populated != 0 {
+			e = storage(errKey)
+		}
+		if e != nil {
+			return e
+		}
+		return write(ctx, s.db, "INSERT INTO metadata(key,value) VALUES('key-check',?)", s.seal([]byte(known)))
+	}
+	if e != nil {
+		return e
+	}
+	clear, e := s.unseal(verifier)
+	if e == nil && string(clear) != known {
+		e = storage(errKey)
+	}
+	return e
+}
+
 // recoverClaims charges abandoned sends against their already reserved attempt.
 func (s *Service) recoverClaims(ctx context.Context) error {
-	_, e := s.db.ExecContext(ctx, `UPDATE deliveries SET status=CASE
+	return write(ctx, s.db, `UPDATE deliveries SET status=CASE
  WHEN NOT EXISTS(SELECT 1 FROM endpoints ep WHERE ep.id=deliveries.endpoint_id AND json_extract(CAST(ep.config AS TEXT),'$.url')=deliveries.url AND ep.secret=deliveries.secret) THEN 'cancelled'
  WHEN attempts>=8 OR created<? THEN 'exhausted' ELSE 'pending' END,
  error_category='delivery_unconfirmed',updated=? WHERE status='sending'`, encodeTime(s.now().Add(-24*time.Hour)), encodeTime(s.now()))
-	return storage(e)
 }
 
 func (s *Service) Close() error {
@@ -248,8 +255,7 @@ func (s *Service) Close() error {
 		s.client.CloseIdleConnections()
 		s.privateClient.CloseIdleConnections()
 		s.closeErr = s.db.Close()
-		syscall.Flock(int(s.lock.Fd()), syscall.LOCK_UN)
-		s.lock.Close()
+		unlock(s.lock)
 	})
 	return s.closeErr
 }
@@ -273,49 +279,15 @@ CREATE TABLE IF NOT EXISTS attempts(delivery_id TEXT NOT NULL REFERENCES deliver
 `
 
 func (s *Service) Endpoints(ctx context.Context) ([]Endpoint, error) {
-	rows, e := s.db.QueryContext(ctx, "SELECT config FROM endpoints ORDER BY id LIMIT 100")
-	if e != nil {
-		return nil, storage(e)
-	}
-	defer rows.Close()
-	out := []Endpoint{}
-	for rows.Next() {
-		var ep Endpoint
-		if e := rows.Scan(jsonColumn{&ep}); e != nil {
-			return nil, storage(e)
-		}
-		out = append(out, ep)
-	}
-	if e := rows.Err(); e != nil {
-		return nil, storage(e)
-	}
-	return out, nil
-}
-
-func (s *Service) endpoint(ctx context.Context, id string) (Endpoint, []byte, error) {
-	var ep Endpoint
-	var secret []byte
-	e := s.db.QueryRowContext(ctx, "SELECT config,secret FROM endpoints WHERE id=?", id).Scan(jsonColumn{&ep}, &secret)
-	if errors.Is(e, sql.ErrNoRows) {
-		return ep, nil, ErrNotFound
-	}
-	if e != nil {
-		return ep, nil, storage(e)
-	}
-	return ep, secret, nil
+	return records[Endpoint](ctx, s.db, "SELECT config FROM endpoints ORDER BY id LIMIT 100")
 }
 
 const pruneEvents = "DELETE FROM events WHERE created<? AND NOT EXISTS(SELECT 1 FROM deliveries WHERE event_id=events.id)"
 
 func (s *Service) prune(ctx context.Context) error {
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return storage(e)
-	}
-	defer tx.Rollback()
 	cutoff := encodeTime(s.now().Add(-s.cfg.Retention))
 	// Dedupe is guaranteed for the configured journal retention window.
-	for _, old := range []string{
+	olds := []string{
 		"DELETE FROM deliveries WHERE updated<? AND status IN ('delivered','exhausted','cancelled')",
 		pruneEvents,
 		"DELETE FROM incoming_damaged WHERE found<?",
@@ -327,10 +299,13 @@ func (s *Service) prune(ctx context.Context) error {
 		AND rowid IN (
 			(SELECT x.rowid FROM incoming_requests x WHERE x.trigger_id=incoming_requests.trigger_id ORDER BY x.created DESC,x.rowid DESC LIMIT 1),
 			(SELECT x.rowid FROM incoming_requests x WHERE x.trigger_id=incoming_requests.trigger_id AND ` + succeededRun + ` ORDER BY x.created DESC,x.rowid DESC LIMIT 1)))`,
-	} {
-		if _, e = tx.ExecContext(ctx, old, cutoff); e != nil {
-			return storage(e)
-		}
 	}
-	return storage(tx.Commit())
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		for _, old := range olds {
+			if e := write(ctx, tx, old, cutoff); e != nil {
+				return e
+			}
+		}
+		return nil
+	})
 }

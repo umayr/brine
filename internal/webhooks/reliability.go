@@ -87,13 +87,15 @@ func (s *Service) StackReliability(ctx context.Context, stackID string) (StackRe
 // readReliability reads one row into out and leaves it as it is without one. A
 // damaged row is an error: what was turned off is not taken as on.
 func (s *Service) readReliability(ctx context.Context, stackID string, out any) error {
-	switch e := s.db.QueryRowContext(ctx, "SELECT value FROM reliability WHERE stack=?", stackID).Scan(jsonColumn{out}); {
-	case errors.Is(e, sql.ErrNoRows):
+	return ifAny(one(ctx, s.db, "SELECT value FROM reliability WHERE stack=?", stackID).into(jsonColumn{out}))
+}
+
+// ifAny is no error where nothing is stored.
+func ifAny(e error) error {
+	if errors.Is(e, ErrNotFound) {
 		return nil
-	case e != nil:
-		return storage(e)
 	}
-	return nil
+	return e
 }
 
 func (s *Service) SetReliability(ctx context.Context, r Reliability) error {
@@ -111,8 +113,7 @@ func (s *Service) SetStackReliability(ctx context.Context, stackID string, r Sta
 }
 
 func (s *Service) writeReliability(ctx context.Context, stackID string, value any) error {
-	_, e := s.db.ExecContext(ctx, "INSERT INTO reliability(stack,value) VALUES(?,?) ON CONFLICT(stack) DO UPDATE SET value=excluded.value", stackID, marshal(value))
-	return storage(e)
+	return write(ctx, s.db, "INSERT INTO reliability(stack,value) VALUES(?,?) ON CONFLICT(stack) DO UPDATE SET value=excluded.value", stackID, marshal(value))
 }
 
 // KeptApp is what Brine tried for an app, and told of it. It outlasts a restart
@@ -129,45 +130,30 @@ type KeptApp struct {
 
 func (s *Service) KeptApp(ctx context.Context, stackID, targetID string) (KeptApp, error) {
 	var out KeptApp
-	switch e := s.db.QueryRowContext(ctx, "SELECT value FROM kept_apps WHERE stack=? AND target=?", stackID, targetID).Scan(jsonColumn{&out}); {
-	case errors.Is(e, sql.ErrNoRows):
-		return out, nil
-	case e != nil:
-		return out, storage(e)
-	}
-	return out, nil
+	e := ifAny(one(ctx, s.db, "SELECT value FROM kept_apps WHERE stack=? AND target=?", stackID, targetID).into(jsonColumn{&out}))
+	return out, e
 }
 
 // KeepApp remembers k and publishes told, if it is not empty, in one step.
 func (s *Service) KeepApp(ctx context.Context, stack, target Resource, k KeptApp, told, reason string, services []string) error {
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return storage(e)
-	}
-	defer tx.Rollback()
-	if told != "" {
-		out := Event{ID: newID("evt_app_"), SchemaVersion: 1, Type: told, OccurredAt: s.now(), Stack: stack, Target: target, Reason: reason,
-			Services: services[:min(len(services), maxEventServices)]}
-		if e = s.publishTx(ctx, tx, out, ""); e != nil {
-			return e
+	return s.inTx(ctx, func(tx *sql.Tx) error {
+		if told != "" {
+			if e := s.publishApp(ctx, tx, told, stack, target, reason, services); e != nil {
+				return e
+			}
 		}
-	}
-	if k == (KeptApp{}) {
-		_, e = tx.ExecContext(ctx, "DELETE FROM kept_apps WHERE stack=? AND target=?", stack.ID, target.ID)
-	} else {
-		_, e = tx.ExecContext(ctx, "INSERT INTO kept_apps(stack,target,value) VALUES(?,?,?) ON CONFLICT(stack,target) DO UPDATE SET value=excluded.value", stack.ID, target.ID, marshal(k))
-	}
-	if e == nil {
-		e = tx.Commit()
-	}
-	return storage(e)
+		if k == (KeptApp{}) {
+			return write(ctx, tx, "DELETE FROM kept_apps WHERE stack=? AND target=?", stack.ID, target.ID)
+		}
+		return write(ctx, tx, "INSERT INTO kept_apps(stack,target,value) VALUES(?,?,?) ON CONFLICT(stack,target) DO UPDATE SET value=excluded.value", stack.ID, target.ID, marshal(k))
+	})
 }
 
 // forgetReliability deletes what is kept of a deleted stack.
 func (s *Service) forgetReliability(ctx context.Context, stackID string) error {
 	for _, table := range []string{"reliability", "kept_apps"} {
-		if _, e := s.db.ExecContext(ctx, "DELETE FROM "+table+" WHERE stack=?", stackID); e != nil {
-			return storage(e)
+		if e := write(ctx, s.db, "DELETE FROM "+table+" WHERE stack=?", stackID); e != nil {
+			return e
 		}
 	}
 	return nil

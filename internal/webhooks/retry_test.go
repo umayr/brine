@@ -114,7 +114,10 @@ func TestDeliveryWorkerOutlivesStorageErrors(t *testing.T) {
 func TestResultOfADeliveryThatCannotBeSaved(t *testing.T) {
 	ctx, s := context.Background(), testService(t, 10)
 	ep, _ := testEndpoint(t, s)
-	s.sink = sinkFunc(func(context.Context, sinkRequest) sinkResult { refuseWrites(t, s, true); return sinkResult{status: 204} })
+	s.sink = sinkFunc(func(context.Context, sinkRequest) sinkResult {
+		refuseWrites(t, s, true)
+		return sinkResult{status: 204}
+	})
 	publish(t, s, testEvent("evt_unsaved"))
 	if sent, e := s.sendOne(ctx); !sent || e == nil {
 		t.Fatal(sent, e)

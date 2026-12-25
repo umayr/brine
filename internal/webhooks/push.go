@@ -174,7 +174,7 @@ func (s *Service) acceptPush(ctx context.Context, id, event, delivery, signature
 	if !matches {
 		return accepted, "ignored: another repository or branch", nil
 	}
-	accepted, err = s.admit(ctx, trigger, config, delivery, requestDigest(body), dispatcher)
+	accepted, err = s.admit(ctx, admission{trigger, config, delivery, requestDigest(body)}, dispatcher)
 	// Forges do not send again, and what is queued may have pulled already.
 	if d, ok := dispatcher.(PushDeferrer); ok && errors.Is(err, ErrBusy) {
 		d.Deferred(ctx, trigger)

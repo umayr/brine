@@ -11,21 +11,9 @@ func (s *Service) UnresolvedRequests(ctx context.Context, cursor string) ([]Inco
 	if cursor != "" && !validID(cursor) {
 		return nil, "", ErrInvalid
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT record FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND id>? ORDER BY id LIMIT 201", cursor)
+	out, err := records[IncomingRequest](ctx, s.db, "SELECT record FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND id>? ORDER BY id LIMIT 201", cursor)
 	if err != nil {
-		return nil, "", storage(err)
-	}
-	defer rows.Close()
-	out := []IncomingRequest{}
-	for rows.Next() {
-		var r IncomingRequest
-		if e := rows.Scan(jsonColumn{&r}); e != nil {
-			return nil, "", storage(e)
-		}
-		out = append(out, r)
-	}
-	if e := rows.Err(); e != nil {
-		return nil, "", storage(e)
+		return nil, "", err
 	}
 	next := ""
 	if len(out) > 200 {

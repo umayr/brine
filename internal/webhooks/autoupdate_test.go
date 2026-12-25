@@ -59,11 +59,11 @@ func queued(t *testing.T, s *Service, id string) []IncomingRequest {
 
 func finish(t *testing.T, s *Service, result TriggerResult) IncomingRequest {
 	t.Helper()
-	r, tr, err := s.claimIncoming(context.Background(), nil)
+	r, err := s.claimIncoming(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.finishIncoming(r, tr, result); err != nil {
+	if err := s.finishIncoming(r, result); err != nil {
 		t.Fatal(err)
 	}
 	return r
@@ -155,7 +155,7 @@ func TestRuleQueuesOnlyInItsWindow(t *testing.T) {
 	// Not started when the window ends: it waits for the next one, and nothing
 	// is said to have been skipped.
 	*now = now.Add(3 * time.Hour)
-	r, _, err := s.claimIncoming(context.Background(), nil)
+	r, err := s.claimIncoming(context.Background(), nil)
 	if err != nil || r.Status != "cancelled" || r.Reason != "window_ended" {
 		t.Fatal(r, err)
 	}
