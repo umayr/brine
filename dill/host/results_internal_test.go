@@ -99,7 +99,7 @@ func TestDeclinedKeepsChecks(t *testing.T) {
 
 type localImages struct{ orchestrator.Engine }
 
-func (localImages) LocalImageID(_ context.Context, reference string) (string, error) {
+func (localImages) LocalImageID(_ context.Context, reference string, _ string) (string, error) {
 	return "id of " + reference, nil
 }
 

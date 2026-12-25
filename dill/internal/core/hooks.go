@@ -189,7 +189,7 @@ func (r *jobRun) preflight(ctx context.Context, names []string) error {
 func (r *jobRun) requireSuccess(ctx context.Context, n string, j *config.Job) error {
 	// Without the image there is no current revision to compare, and an older
 	// success must not count.
-	exists, err := r.engine.ImageExists(ctx, j.ImageRef())
+	exists, err := r.engine.ImageExists(ctx, j.ImageRef(), "")
 	if err != nil {
 		return err
 	}
@@ -253,12 +253,12 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 			return fmt.Errorf("job prerequisite %q not ready", d)
 		}
 	}
-	exists, err := r.engine.ImageExists(ctx, j.ImageRef())
+	exists, err := r.engine.ImageExists(ctx, j.ImageRef(), "")
 	if err != nil {
 		return err
 	}
 	if pullsJob(j, exists) {
-		if err = dag.Pull(ctx, r.engine, j.Image, io.Discard); err != nil {
+		if err = dag.Pull(ctx, r.engine, j.Image, "", io.Discard); err != nil {
 			return fmt.Errorf("pull job %q image failed", n)
 		}
 	}
@@ -404,7 +404,7 @@ type jobExecution struct {
 // revision identifies what a run executed. Unkeyed like the dill.config-hash
 // label, which the same readers can see.
 func (r *jobRun) revision(ctx context.Context, j *config.Job) (string, error) {
-	image, err := r.engine.LocalImageID(ctx, j.ImageRef())
+	image, err := r.engine.LocalImageID(ctx, j.ImageRef(), "")
 	if err != nil || image == "" {
 		return "", fmt.Errorf("resolve job image %s: %w", j.Image, errors.Join(err, orchestrator.ErrNotFound))
 	}

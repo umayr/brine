@@ -148,8 +148,10 @@ type cancelPullEngine struct {
 	starts []string
 }
 
-func (e *cancelPullEngine) ImageExists(context.Context, string) (bool, error) { return false, nil }
-func (e *cancelPullEngine) PullImage(ctx context.Context, _ string, _ io.Writer) error {
+func (e *cancelPullEngine) ImageExists(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+func (e *cancelPullEngine) PullImage(ctx context.Context, _ string, _ orchestrator.PullOptions, _ io.Writer) error {
 	e.pulls++
 	e.cancel()
 	return ctx.Err()

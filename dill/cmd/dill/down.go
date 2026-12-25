@@ -225,7 +225,7 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 			if _, seen := imageIDs[svc.Image]; seen {
 				continue
 			}
-			id, err := engine.LocalImageID(ctx, svc.Image)
+			id, err := engine.LocalImageID(ctx, svc.Image, "")
 			if err != nil {
 				id = ""
 			}
@@ -345,7 +345,7 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 		if id == "" {
 			continue
 		}
-		currentID, err := engine.LocalImageID(ctx, svc.Image)
+		currentID, err := engine.LocalImageID(ctx, svc.Image, "")
 		if err != nil {
 			errs = append(errs, &orchestrator.ResourceError{Operation: "inspect image", Resource: svc.Image, Err: err})
 			continue

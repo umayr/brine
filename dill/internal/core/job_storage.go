@@ -65,12 +65,12 @@ func (r *jobRun) mounting(names []string, visit func(string, *config.Job) error)
 // run does.
 func (r *jobRun) pullMounting(ctx context.Context, names []string) error {
 	return r.mounting(names, func(n string, j *config.Job) error {
-		exists, err := r.engine.ImageExists(ctx, j.ImageRef())
+		exists, err := r.engine.ImageExists(ctx, j.ImageRef(), "")
 		if err != nil {
 			return err
 		}
 		if pullsJob(j, exists) {
-			if err := dag.Pull(ctx, r.engine, j.Image, io.Discard); err != nil {
+			if err := dag.Pull(ctx, r.engine, j.Image, "", io.Discard); err != nil {
 				return fmt.Errorf("pull job %q image failed", n)
 			}
 		}

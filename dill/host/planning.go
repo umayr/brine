@@ -506,7 +506,7 @@ func usersOf(ctx context.Context, engine orchestrator.Engine, ev *evaluated) run
 	out := runUsers{map[string]string{}, map[string]string{}}
 	of := func(user, platform, image string) string {
 		if user == "" && ev.ship != nil && len(ev.ship.folders) > 0 {
-			user, _ = engine.ImageUser(orchestrator.WithPlatform(ctx, platform), image)
+			user, _ = engine.ImageUser(ctx, image)
 		}
 		return user
 	}
@@ -598,7 +598,7 @@ func pulls(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConf
 			if !creates {
 				return nil
 			}
-			exists, err := engine.ImageExists(orchestrator.WithPlatform(ctx, platform), image)
+			exists, err := engine.ImageExists(ctx, image, platform)
 			if err != nil {
 				return err
 			}

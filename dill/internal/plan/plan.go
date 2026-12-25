@@ -142,7 +142,7 @@ type Plan struct {
 // Source is the read-only engine capability required for planning.
 type Source interface {
 	InspectConfig(context.Context, string) (*orchestrator.LiveConfig, error)
-	LocalImageID(context.Context, string) (string, error)
+	LocalImageID(context.Context, string, string) (string, error)
 	ListStack(context.Context, string) ([]string, error)
 	ServiceStatus(context.Context, string) (*orchestrator.ContainerStatus, error)
 	InspectNetwork(context.Context, string) (*orchestrator.NetworkInfo, error)
@@ -298,7 +298,7 @@ func computeMode(ctx context.Context, cfg *config.DillConfig, engine Source, sta
 		if _, marked := live.SystemLabels[orchestrator.SecretEnabledLabel]; marked && len(svc.Secrets) == 0 && !broker {
 			return nil, config.ErrSecretUnavailable
 		}
-		localImageID, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, svc.Platform), svc.ImageRef())
+		localImageID, err := engine.LocalImageID(ctx, svc.ImageRef(), svc.Platform)
 		if err != nil {
 			return nil, fmt.Errorf("resolving local image for %s: %w", name, err)
 		}

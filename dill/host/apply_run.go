@@ -537,7 +537,7 @@ func (a *applyRun) resolveImages(ctx context.Context) (map[string]string, error)
 		if _, done := out[k]; done {
 			continue
 		}
-		id, err := a.engine.LocalImageID(orchestrator.WithPlatform(ctx, service.Platform), service.ImageRef())
+		id, err := a.engine.LocalImageID(ctx, service.ImageRef(), service.Platform)
 		if err != nil {
 			return nil, err
 		}

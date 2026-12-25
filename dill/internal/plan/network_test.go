@@ -26,8 +26,8 @@ func (e *networkEngine) InspectConfig(context.Context, string) (*orchestrator.Li
 	}
 	return e.live, nil
 }
-func (e *networkEngine) LocalImageID(context.Context, string) (string, error) { return "", nil }
-func (e *networkEngine) ListStack(context.Context, string) ([]string, error)  { return nil, nil }
+func (e *networkEngine) LocalImageID(context.Context, string, string) (string, error) { return "", nil }
+func (e *networkEngine) ListStack(context.Context, string) ([]string, error)          { return nil, nil }
 func (e *networkEngine) PlanNetwork(_ context.Context, _ string, r config.ResolvedNetwork) (string, error) {
 	e.planCalls = append(e.planCalls, r.EngineName)
 	if r.External {

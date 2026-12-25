@@ -549,14 +549,14 @@ func newFakeEngine() *fakeEngine {
 	return &fakeEngine{statuses: make(map[string]*orchestrator.ContainerStatus)}
 }
 
-func (f *fakeEngine) PullImage(_ context.Context, image string, _ io.Writer) error {
+func (f *fakeEngine) PullImage(_ context.Context, image string, _ orchestrator.PullOptions, _ io.Writer) error {
 	f.pulled = append(f.pulled, image)
 	return nil
 }
-func (f *fakeEngine) ImageExists(context.Context, string) (bool, error)         { return false, nil }
-func (f *fakeEngine) ImageHealthTest(context.Context, string) ([]string, error) { return nil, nil }
-func (f *fakeEngine) LocalImageID(context.Context, string) (string, error)      { return "", nil }
-func (f *fakeEngine) EnsureVolume(context.Context, string, string) error        { return nil }
+func (f *fakeEngine) ImageExists(context.Context, string, string) (bool, error)    { return false, nil }
+func (f *fakeEngine) ImageHealthTest(context.Context, string) ([]string, error)    { return nil, nil }
+func (f *fakeEngine) LocalImageID(context.Context, string, string) (string, error) { return "", nil }
+func (f *fakeEngine) EnsureVolume(context.Context, string, string) error           { return nil }
 func (f *fakeEngine) ListStackVolumes(context.Context, string) ([]string, error) {
 	return nil, nil
 }

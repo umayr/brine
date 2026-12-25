@@ -11,6 +11,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 type seamFake struct {
@@ -27,11 +28,11 @@ func (f *seamFake) ProbeService(context.Context, string, *core.Service, string) 
 	f.record("probe")
 	return nil
 }
-func (f *seamFake) PullImage(ctx context.Context, image string, w io.Writer) error {
+func (f *seamFake) PullImage(ctx context.Context, image string, o orchestrator.PullOptions, w io.Writer) error {
 	if f.panicIn == "pull" {
 		panic("planted")
 	}
-	return f.deployFake.PullImage(ctx, image, w)
+	return f.deployFake.PullImage(ctx, image, o, w)
 }
 func (f *seamFake) StartService(ctx context.Context, n string, s *core.Service, stack string) (string, error) {
 	if f.panicIn == "start" {

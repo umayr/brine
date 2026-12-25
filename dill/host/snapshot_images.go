@@ -18,7 +18,7 @@ func (r *snapshotRecords) holdImage(service, id, imageID string) (gone bool, err
 	}
 	c, cancel := detached(context.Background(), changeDeadline)
 	defer cancel()
-	here, err := r.a.engine.LocalImageID(c, imageID)
+	here, err := r.a.engine.LocalImageID(c, imageID, "")
 	if err != nil || here == "" {
 		return err == nil, err
 	}

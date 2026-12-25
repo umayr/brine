@@ -29,13 +29,13 @@ type jobFake struct {
 	noImage  bool
 }
 
-func (f *jobFake) ImageExists(context.Context, string) (bool, error) { return !f.noImage, nil }
+func (f *jobFake) ImageExists(context.Context, string, string) (bool, error) { return !f.noImage, nil }
 
 func newJobFake() *jobFake {
 	return &jobFake{jobs: map[string]orchestrator.JobState{}, image: "sha256:one"}
 }
 
-func (f *jobFake) LocalImageID(context.Context, string) (string, error) { return f.image, nil }
+func (f *jobFake) LocalImageID(context.Context, string, string) (string, error) { return f.image, nil }
 func (f *jobFake) CreateJob(_ context.Context, s orchestrator.JobSpec) (string, error) {
 	f.jmu.Lock()
 	defer f.jmu.Unlock()

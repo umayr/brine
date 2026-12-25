@@ -106,7 +106,7 @@ func (c *moveCall) helperImage(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", &Error{Reason: ReasonUnsupported, Detail: detail(err.Error(), nil)}
 	}
-	there, err := c.engine.ImageExists(ctx, image)
+	there, err := c.engine.ImageExists(ctx, image, "")
 	if err != nil {
 		return "", planError(ctx, err, nil)
 	}

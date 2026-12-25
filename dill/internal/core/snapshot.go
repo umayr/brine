@@ -150,12 +150,12 @@ func snapshotCandidates(selected map[string]*config.Service, actions map[string]
 func (r *snapshotRun) pull(ctx context.Context, selected map[string]*config.Service, names []string) error {
 	for _, name := range names {
 		j := snapshotJob(selected[name].Snapshot)
-		exists, err := r.engine.ImageExists(ctx, j.Image)
+		exists, err := r.engine.ImageExists(ctx, j.Image, "")
 		if err != nil {
 			return err
 		}
 		if pullsJob(j, exists) {
-			if err := dag.Pull(ctx, r.engine, j.Image, io.Discard); err != nil {
+			if err := dag.Pull(ctx, r.engine, j.Image, "", io.Discard); err != nil {
 				return fmt.Errorf("pull snapshot image of service %q failed", name)
 			}
 		}
@@ -217,7 +217,7 @@ func (r *snapshotRun) find(ctx context.Context, selected map[string]*config.Serv
 		if need.current == "" {
 			continue
 		}
-		next, err := r.engine.LocalImageID(orchestrator.WithPlatform(ctx, svc.Platform), svc.ImageRef())
+		next, err := r.engine.LocalImageID(ctx, svc.ImageRef(), svc.Platform)
 		if err != nil {
 			return err
 		}

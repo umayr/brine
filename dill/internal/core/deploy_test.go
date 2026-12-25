@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
@@ -32,15 +33,15 @@ func (f *deployFake) ListStack(context.Context, string) ([]string, error) {
 	f.record("list")
 	return nil, nil
 }
-func (f *deployFake) PullImage(ctx context.Context, image string, _ io.Writer) error {
+func (f *deployFake) PullImage(ctx context.Context, image string, _ orchestrator.PullOptions, _ io.Writer) error {
 	f.record("pull:" + image)
 	if f.cancel {
 		return context.Canceled
 	}
 	return nil
 }
-func (f *deployFake) EnsureNetwork(context.Context, string) error       { f.record("network"); return nil }
-func (f *deployFake) ImageExists(context.Context, string) (bool, error) { return true, nil }
+func (f *deployFake) EnsureNetwork(context.Context, string) error               { f.record("network"); return nil }
+func (f *deployFake) ImageExists(context.Context, string, string) (bool, error) { return true, nil }
 func (f *deployFake) StartService(ctx context.Context, n string, _ *core.Service, _ string) (string, error) {
 	f.record("start:" + n)
 	if f.fail {

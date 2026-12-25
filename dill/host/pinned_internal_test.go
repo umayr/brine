@@ -95,7 +95,7 @@ type presentImages struct {
 	ids map[string]bool
 }
 
-func (e presentImages) LocalImageID(_ context.Context, image string) (string, error) {
+func (e presentImages) LocalImageID(_ context.Context, image string, _ string) (string, error) {
 	if e.ids[image] {
 		return image, nil
 	}
@@ -143,7 +143,7 @@ type keeperEngine struct {
 func (e *keeperEngine) RunState(_ context.Context, id string) (orchestrator.RunState, error) {
 	return e.states[id], nil
 }
-func (e *keeperEngine) LocalImageID(_ context.Context, image string) (string, error) {
+func (e *keeperEngine) LocalImageID(_ context.Context, image string, _ string) (string, error) {
 	if e.gone[image] {
 		return "", nil
 	}

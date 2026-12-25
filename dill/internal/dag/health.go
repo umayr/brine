@@ -56,7 +56,7 @@ func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stack
 		switch actions[n.name] {
 		case ActionCreate, ActionRecreate:
 			var err error
-			test, err = engine.ImageHealthTest(orchestrator.WithPlatform(ctx, n.svc.Platform), n.svc.ImageRef())
+			test, err = engine.ImageHealthTest(ctx, n.svc.ImageRef())
 			if err != nil {
 				return fmt.Errorf("service %q: %w", n.name, err)
 			}

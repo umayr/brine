@@ -48,7 +48,7 @@ func (p *readOnlyProbe) mutated(call string) error {
 	return errMutation
 }
 
-func (p *readOnlyProbe) PullImage(_ context.Context, image string, _ io.Writer) error {
+func (p *readOnlyProbe) PullImage(_ context.Context, image string, _ orchestrator.PullOptions, _ io.Writer) error {
 	return p.mutated("PullImage " + image)
 }
 func (p *readOnlyProbe) StartService(_ context.Context, name string, _ *config.Service, _ string) (string, error) {

@@ -35,9 +35,11 @@ type removalStack struct {
 func (e *removalStack) Identity(context.Context) (string, string, uint32, error) {
 	return "DAEMON:ONE", "/var/lib/docker", 0, nil
 }
-func (e *removalStack) PullImage(context.Context, string, io.Writer) error { return nil }
-func (e *removalStack) ImageExists(context.Context, string) (bool, error)  { return true, nil }
-func (e *removalStack) LocalImageID(context.Context, string) (string, error) {
+func (e *removalStack) PullImage(context.Context, string, orchestrator.PullOptions, io.Writer) error {
+	return nil
+}
+func (e *removalStack) ImageExists(context.Context, string, string) (bool, error) { return true, nil }
+func (e *removalStack) LocalImageID(context.Context, string, string) (string, error) {
 	return "sha256:" + strings.Repeat("1", 64), nil
 }
 func (e *removalStack) ImageHealthTest(context.Context, string) ([]string, error) { return nil, nil }

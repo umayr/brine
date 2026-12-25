@@ -304,9 +304,9 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 		return not("%s is mounted below a read-only mount and Podman would leave it writable", below)
 	}
 	j := snapshotJob(spec)
-	exists, err := engine.ImageExists(ctx, j.Image)
+	exists, err := engine.ImageExists(ctx, j.Image, "")
 	if err == nil && pullsJob(j, exists) {
-		err = engine.PullImage(ctx, j.Image, io.Discard)
+		err = engine.PullImage(ctx, j.Image, orchestrator.PullOptions{}, io.Discard)
 	}
 	if err != nil {
 		return not("its image could not be pulled")

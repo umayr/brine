@@ -72,11 +72,11 @@ func checkLogins(logins []Login) error {
 }
 
 // signedPull pulls image with the request's login for its registry, if any.
-func (a *applyRun) signedPull(ctx context.Context, image string, pull func(ctx context.Context, image string) error) error {
+func (a *applyRun) signedPull(ctx context.Context, image string, pull func(image string, login *orchestrator.Login) error) error {
 	registry, full := LoginReference(a.h.kind, image)
 	i := slices.IndexFunc(a.req.Logins, func(l Login) bool { return l.Registry == registry })
 	if i < 0 {
-		err := pull(ctx, image)
+		err := pull(image, nil)
 		if err != nil && pullCause(err.Error()) == ErrLoginRefused.Error() {
 			return fmt.Errorf("%s refused it, and no saved login was used: %w", cmp.Or(registry, "the registry"), err)
 		}
@@ -89,7 +89,7 @@ func (a *applyRun) signedPull(ctx context.Context, image string, pull func(ctx c
 	cause := ErrLoginRefused.Error()
 	switch err {
 	case nil:
-		if err = pull(orchestrator.WithLogin(ctx, registry, l.Username, l.Password), full); err == nil {
+		if err = pull(full, &orchestrator.Login{Registry: registry, Username: l.Username, Password: l.Password}); err == nil {
 			return nil
 		}
 		cause = pullCause(err.Error())

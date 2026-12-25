@@ -21,8 +21,8 @@ type recorded struct {
 
 func (a *applyRun) wrap(engine core.DeployEngine) core.DeployEngine { return recorded{engine, a} }
 
-func (e recorded) PullImage(ctx context.Context, image string, w io.Writer) error {
-	return e.a.pull(ctx, e.Engine, image, w)
+func (e recorded) PullImage(ctx context.Context, image string, o orchestrator.PullOptions, w io.Writer) error {
+	return e.a.pull(ctx, e.Engine, image, o, w)
 }
 func (e recorded) EnsureNetwork(ctx context.Context, name string) error {
 	return e.a.ensure(ctx, Network, name, func(c context.Context) error { return e.Engine.EnsureNetwork(c, name) })
@@ -64,11 +64,14 @@ func (e recorded) InspectConfig(ctx context.Context, name string) (*orchestrator
 	return retried(e.a, ctx, func() (*orchestrator.LiveConfig, error) { return e.Engine.InspectConfig(ctx, name) })
 }
 
-func (a *applyRun) pull(ctx context.Context, inner orchestrator.Engine, image string, w io.Writer) error {
+func (a *applyRun) pull(ctx context.Context, inner orchestrator.Engine, image string, o orchestrator.PullOptions, w io.Writer) error {
 	res := &Resource{Kind: Image, Name: image}
 	a.out.emit(EventResourceStarted, res, VerbPull, "", "")
 	began := time.Now()
-	err := a.signedPull(ctx, image, func(ctx context.Context, image string) error { return inner.PullImage(ctx, image, w) })
+	err := a.signedPull(ctx, image, func(image string, login *orchestrator.Login) error {
+		o.Login = login
+		return inner.PullImage(ctx, image, o, w)
+	})
 	a.with(func() {
 		// As the deployment's time limit does not count a pull, neither does
 		// the time in which its reads are repeated.
@@ -291,7 +294,7 @@ func (a *applyRun) imageUnchanged(ctx context.Context, inner orchestrator.Engine
 	}
 	var id string
 	if err := a.bounded(ctx, func(ctx context.Context) (err error) {
-		id, err = inner.LocalImageID(orchestrator.WithPlatform(ctx, service.Platform), service.ImageRef())
+		id, err = inner.LocalImageID(ctx, service.ImageRef(), service.Platform)
 		return err
 	}); err != nil {
 		return err

@@ -20,8 +20,10 @@ type provenancePlanSource struct {
 func (s provenancePlanSource) InspectConfig(context.Context, string) (*orchestrator.LiveConfig, error) {
 	return s.live, nil
 }
-func (provenancePlanSource) LocalImageID(context.Context, string) (string, error) { return "", nil }
-func (provenancePlanSource) ListStack(context.Context, string) ([]string, error)  { return nil, nil }
+func (provenancePlanSource) LocalImageID(context.Context, string, string) (string, error) {
+	return "", nil
+}
+func (provenancePlanSource) ListStack(context.Context, string) ([]string, error) { return nil, nil }
 
 func TestProvenanceDoesNotChangeContainerPlanOrOwnership(t *testing.T) {
 	ctx := context.Background()

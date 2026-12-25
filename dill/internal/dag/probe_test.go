@@ -25,8 +25,8 @@ func (e *probeEngine) RemoveProbes(context.Context, string) error {
 	e.calls = append(e.calls, "cleanup")
 	return nil
 }
-func (e *probeEngine) ImageExists(context.Context, string) (bool, error) { return false, nil }
-func (e *probeEngine) PullImage(_ context.Context, image string, _ io.Writer) error {
+func (e *probeEngine) ImageExists(context.Context, string, string) (bool, error) { return false, nil }
+func (e *probeEngine) PullImage(_ context.Context, image string, _ orchestrator.PullOptions, _ io.Writer) error {
 	e.calls = append(e.calls, "pull "+image)
 	return e.pullErr
 }

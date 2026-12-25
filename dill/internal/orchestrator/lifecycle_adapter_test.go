@@ -159,7 +159,7 @@ func TestLocalImageIDRejectsEmptyInspectID(t *testing.T) {
 					conn.Client.Transport = transport
 					engine = p
 				}
-				id, err := engine.LocalImageID(context.Background(), "example:tag")
+				id, err := engine.LocalImageID(context.Background(), "example:tag", "")
 				if tc.wantErr {
 					if err == nil || !strings.Contains(err.Error(), "example:tag") || !strings.Contains(err.Error(), "retained") {
 						t.Fatalf("id=%q error=%v", id, err)
@@ -192,7 +192,7 @@ func TestLocalImageIDAbsentAndInspectFailure(t *testing.T) {
 					conn.Client.Transport = transport
 					engine = p
 				}
-				id, err := engine.LocalImageID(context.Background(), "example:tag")
+				id, err := engine.LocalImageID(context.Background(), "example:tag", "")
 				if id != "" || (err != nil) != (status != http.StatusNotFound) {
 					t.Fatalf("id=%q error=%v", id, err)
 				}

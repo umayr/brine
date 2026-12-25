@@ -46,9 +46,11 @@ func (e *markEngine) InspectVolume(_ context.Context, name string) (*orchestrato
 	}
 	return &orchestrator.VolumeInfo{Name: name, Labels: e.marker}, nil
 }
-func (e *markEngine) LocalImageID(_ context.Context, image string) (string, error) { return image, nil }
-func (e *markEngine) TagImage(context.Context, string, string, string) error       { return nil }
-func (e *markEngine) RemoveImage(context.Context, string, bool) error              { return nil }
+func (e *markEngine) LocalImageID(_ context.Context, image, _ string) (string, error) {
+	return image, nil
+}
+func (e *markEngine) TagImage(context.Context, string, string, string) error { return nil }
+func (e *markEngine) RemoveImage(context.Context, string, bool) error        { return nil }
 func (e *markEngine) CreateSnapshotMarker(context.Context, string, map[string]string) error {
 	return nil
 }

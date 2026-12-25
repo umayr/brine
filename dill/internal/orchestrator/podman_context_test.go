@@ -105,9 +105,17 @@ func TestPodmanOperationsCancelInflightRequests(t *testing.T) {
 		allow string // optional successful first step of a multi-request operation
 		call  func(context.Context, *PodmanEngine) error
 	}{
-		{"pull", "", func(ctx context.Context, e *PodmanEngine) error { return e.PullImage(ctx, "busybox", io.Discard) }},
-		{"image exists", "", func(ctx context.Context, e *PodmanEngine) error { _, err := e.ImageExists(ctx, "image"); return err }},
-		{"local image inspect", "", func(ctx context.Context, e *PodmanEngine) error { _, err := e.LocalImageID(ctx, "image"); return err }},
+		{"pull", "", func(ctx context.Context, e *PodmanEngine) error {
+			return e.PullImage(ctx, "busybox", PullOptions{}, io.Discard)
+		}},
+		{"image exists", "", func(ctx context.Context, e *PodmanEngine) error {
+			_, err := e.ImageExists(ctx, "image", "")
+			return err
+		}},
+		{"local image inspect", "", func(ctx context.Context, e *PodmanEngine) error {
+			_, err := e.LocalImageID(ctx, "image", "")
+			return err
+		}},
 		{"create", "", func(ctx context.Context, e *PodmanEngine) error {
 			_, err := e.StartService(ctx, "web", &config.Service{Image: "busybox"}, "app")
 			return err
@@ -224,7 +232,7 @@ func TestPodmanRequestDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { _, err := engine.ImageExists(ctx, "image"); done <- err }()
+	go func() { _, err := engine.ImageExists(ctx, "image", ""); done <- err }()
 	select {
 	case err := <-done:
 		if !errors.Is(err, context.DeadlineExceeded) {
@@ -268,7 +276,7 @@ func TestPodmanStreamingCancellation(t *testing.T) {
 			done := make(chan error, 1)
 			go func() {
 				if name == "pull" {
-					done <- engine.PullImage(ctx, "image", io.Discard)
+					done <- engine.PullImage(ctx, "image", PullOptions{}, io.Discard)
 				} else {
 					done <- engine.Logs(ctx, "container", LogOptions{Follow: true}, io.Discard)
 				}

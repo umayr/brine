@@ -326,7 +326,7 @@ func (a *applyRun) dropImages(ctx context.Context) error {
 			return started
 		}
 		c, cancel := detached(ctx, changeDeadline)
-		current, err := a.engine.LocalImageID(c, image.Name)
+		current, err := a.engine.LocalImageID(c, image.Name, "")
 		// A tag that is gone is as changed as one that moved: the image may
 		// be known by a name nobody reviewed.
 		changed := err == nil && current != image.ID

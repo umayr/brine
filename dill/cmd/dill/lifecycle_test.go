@@ -44,7 +44,7 @@ func (f *failingLifecycleEngine) DeleteNetwork(_ context.Context, id string) err
 	f.calls = append(f.calls, "network "+strings.TrimPrefix(id, "net-"))
 	return f.failure
 }
-func (f *failingLifecycleEngine) LocalImageID(_ context.Context, id string) (string, error) {
+func (f *failingLifecycleEngine) LocalImageID(_ context.Context, id string, _ string) (string, error) {
 	return id + "-id", nil
 }
 func (f *failingLifecycleEngine) RemoveImage(_ context.Context, id string, _ bool) error {
@@ -212,7 +212,7 @@ type failedImageInspectEngine struct {
 	inspectErr error
 }
 
-func (f *failedImageInspectEngine) LocalImageID(_ context.Context, image string) (string, error) {
+func (f *failedImageInspectEngine) LocalImageID(_ context.Context, image string, _ string) (string, error) {
 	f.calls = append(f.calls, "inspect image "+image)
 	return "", f.inspectErr
 }

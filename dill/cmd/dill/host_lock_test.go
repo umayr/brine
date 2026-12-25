@@ -288,7 +288,7 @@ func (e *markedFake) Identity(context.Context) (string, string, uint32, error) {
 	return "D1", "", 0, nil
 }
 func (e *markedFake) change(what string) { e.changes = append(e.changes, what) }
-func (e *markedFake) PullImage(ctx context.Context, image string, w io.Writer) error {
+func (e *markedFake) PullImage(ctx context.Context, image string, _ orchestrator.PullOptions, w io.Writer) error {
 	e.change("pull " + image)
 	return nil
 }

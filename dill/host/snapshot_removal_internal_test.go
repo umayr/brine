@@ -44,8 +44,10 @@ func (e *removingEngine) RemoveJob(ctx context.Context, id string) error {
 	}
 	return e.markEngine.RemoveJob(ctx, id)
 }
-func (e *removingEngine) ImageExists(context.Context, string) (bool, error) { return !e.noImage, nil }
-func (e *removingEngine) PullImage(context.Context, string, io.Writer) error {
+func (e *removingEngine) ImageExists(context.Context, string, string) (bool, error) {
+	return !e.noImage, nil
+}
+func (e *removingEngine) PullImage(context.Context, string, orchestrator.PullOptions, io.Writer) error {
 	return e.pullErr
 }
 func (e *removingEngine) InspectVolume(ctx context.Context, name string) (*orchestrator.VolumeInfo, error) {

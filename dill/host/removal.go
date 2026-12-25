@@ -273,7 +273,7 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 				continue
 			}
 			seen[image] = true
-			id, err := engine.LocalImageID(ctx, image)
+			id, err := engine.LocalImageID(ctx, image, "")
 			if err != nil {
 				return fail(err)
 			}

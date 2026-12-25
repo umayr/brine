@@ -383,7 +383,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 						out := sink(n)
 						out.Begin()
 						defer out.Done()
-						if err := dag.Pull(orchestrator.WithPlatform(gctx, s.Platform), engine, s.Image, out); err != nil {
+						if err := dag.Pull(gctx, engine, s.Image, s.Platform, out); err != nil {
 							return fmt.Errorf("service %q: pulling %s: %w", n, s.Image, err)
 						}
 						return nil

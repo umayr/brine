@@ -24,7 +24,7 @@ func (e *ownershipEngine) InspectConfig(_ context.Context, name string) (*orches
 	return e.live, e.inspectErr
 }
 
-func (e *ownershipEngine) LocalImageID(context.Context, string) (string, error) {
+func (e *ownershipEngine) LocalImageID(context.Context, string, string) (string, error) {
 	e.imageLookups++
 	return "", nil
 }

@@ -47,7 +47,7 @@ func testDockerPullCanceledStream(t *testing.T, partial bool) {
 		t.Fatal(err)
 	}
 	defer cli.Close()
-	err = (&DockerEngine{cli: cli}).PullImage(ctx, "synthetic", io.Discard)
+	err = (&DockerEngine{cli: cli}).PullImage(ctx, "synthetic", PullOptions{}, io.Discard)
 	if !errors.Is(err, context.Canceled) || calls != 1 || !body.closed {
 		t.Fatalf("err=%v calls=%d closed=%v", err, calls, body.closed)
 	}

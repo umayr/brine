@@ -150,7 +150,7 @@ func checkPinned(ctx context.Context, engine orchestrator.Engine, ev *evaluated,
 	}
 	var gone []string
 	here := func(what, image, platform string) error {
-		id, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, platform), image)
+		id, err := engine.LocalImageID(ctx, image, platform)
 		if err == nil && id == "" {
 			if platform != "" {
 				image += " for " + platform

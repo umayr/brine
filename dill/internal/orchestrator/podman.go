@@ -96,18 +96,18 @@ func (p *PodmanEngine) operationContext(ctx context.Context) context.Context {
 	return podmanOperationContext{Context: ctx, connection: p.conn}
 }
 
-func (p *PodmanEngine) PullImage(ctx context.Context, img string, w io.Writer) error {
+func (p *PodmanEngine) PullImage(ctx context.Context, img string, o PullOptions, w io.Writer) error {
 	if err := pullSlots.Acquire(ctx, 1); err != nil {
 		return err
 	}
 	defer pullSlots.Release(1)
 	logger.Debug("pulling image", "image", img)
 	pullOptions := &images.PullOptions{}
-	if l, ok := loginFrom(ctx); ok {
-		pullOptions = pullOptions.WithUsername(l.username).WithPassword(l.password)
+	if l := o.Login; l != nil {
+		pullOptions = pullOptions.WithUsername(l.Username).WithPassword(l.Password)
 	}
-	if platform := PlatformFrom(ctx); platform != "" {
-		os, arch, variant := config.SplitPlatform(platform)
+	if o.Platform != "" {
+		os, arch, variant := config.SplitPlatform(o.Platform)
 		pullOptions = pullOptions.WithOS(os).WithArch(arch)
 		if variant != "" {
 			pullOptions = pullOptions.WithVariant(variant)
@@ -124,18 +124,18 @@ func (p *PodmanEngine) PullImage(ctx context.Context, img string, w io.Writer) e
 	return nil
 }
 
-func (p *PodmanEngine) ImageExists(ctx context.Context, img string) (bool, error) {
+func (p *PodmanEngine) ImageExists(ctx context.Context, img, platform string) (bool, error) {
 	exists, err := images.Exists(p.operationContext(ctx), img, nil)
-	if err != nil || !exists || PlatformFrom(ctx) == "" {
+	if err != nil || !exists || platform == "" {
 		return exists, err
 	}
 	// A local image of another platform does not satisfy the requested one.
-	id, err := p.LocalImageID(ctx, img)
+	id, err := p.LocalImageID(ctx, img, platform)
 	return id != "", err
 }
 
 // LocalImageID returns the local image ID, or "" when the image is absent.
-func (p *PodmanEngine) LocalImageID(ctx context.Context, img string) (string, error) {
+func (p *PodmanEngine) LocalImageID(ctx context.Context, img, platform string) (string, error) {
 	data, err := images.GetImage(p.operationContext(ctx), img, nil)
 	if podmanNotFound(err) {
 		return "", nil
@@ -146,7 +146,7 @@ func (p *PodmanEngine) LocalImageID(ctx context.Context, img string) (string, er
 	if data == nil || data.ImageData == nil || data.ID == "" {
 		return "", fmt.Errorf("inspect image %q returned an empty ID; image may be retained", img)
 	}
-	if !platformMatches(ctx, data.Os, data.Architecture, "", false) {
+	if !platformMatches(platform, data.Os, data.Architecture, "", false) {
 		return "", nil
 	}
 	return data.ID, nil

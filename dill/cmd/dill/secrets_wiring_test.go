@@ -31,7 +31,7 @@ func newSecretSpy() *secretSpy {
 	return &secretSpy{fakeEngine: newFakeEngine(), live: map[string]*orchestrator.LiveConfig{}}
 }
 func (s *secretSpy) event(e string) { s.mu.Lock(); defer s.mu.Unlock(); s.events = append(s.events, e) }
-func (s *secretSpy) PullImage(_ context.Context, image string, w io.Writer) error {
+func (s *secretSpy) PullImage(_ context.Context, image string, _ orchestrator.PullOptions, w io.Writer) error {
 	s.event("pull " + image)
 	fmt.Fprintln(w, "synthetic-private-sdk-progress")
 	return nil

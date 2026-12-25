@@ -262,8 +262,10 @@ type imageEngine struct {
 	removeErr error
 }
 
-func (imageEngine) LocalImageID(context.Context, string) (string, error) { return "sha256:one", nil }
-func (e imageEngine) RemoveImage(context.Context, string, bool) error    { return e.removeErr }
+func (imageEngine) LocalImageID(context.Context, string, string) (string, error) {
+	return "sha256:one", nil
+}
+func (e imageEngine) RemoveImage(context.Context, string, bool) error { return e.removeErr }
 
 // A teardown whose image another stack's container still uses keeps it, as a
 // network the engine keeps is kept: the request has not failed. Any other

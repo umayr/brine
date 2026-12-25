@@ -32,7 +32,7 @@ func (s *evidenceSource) InspectConfig(context.Context, string) (*orchestrator.L
 	c := *s.live
 	return &c, nil
 }
-func (s *evidenceSource) LocalImageID(context.Context, string) (string, error) {
+func (s *evidenceSource) LocalImageID(context.Context, string, string) (string, error) {
 	return s.imageID, nil
 }
 func (s *evidenceSource) ListStack(context.Context, string) ([]string, error) {

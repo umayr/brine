@@ -37,8 +37,8 @@ func (e *healthEngine) record(call string) {
 	defer e.mu.Unlock()
 	e.calls = append(e.calls, call)
 }
-func (e *healthEngine) ImageExists(context.Context, string) (bool, error) { return false, nil }
-func (e *healthEngine) PullImage(_ context.Context, image string, _ io.Writer) error {
+func (e *healthEngine) ImageExists(context.Context, string, string) (bool, error) { return false, nil }
+func (e *healthEngine) PullImage(_ context.Context, image string, _ orchestrator.PullOptions, _ io.Writer) error {
 	e.record("pull " + image)
 	return nil
 }

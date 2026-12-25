@@ -29,7 +29,10 @@ func (s *planSource) InspectConfig(_ context.Context, name string) (*core.LiveCo
 	}
 	return s.live, nil
 }
-func (s *planSource) LocalImageID(context.Context, string) (string, error) { s.calls++; return "", nil }
+func (s *planSource) LocalImageID(context.Context, string, string) (string, error) {
+	s.calls++
+	return "", nil
+}
 func (s *planSource) ListStack(context.Context, string) ([]string, error) {
 	s.calls++
 	return s.list, nil

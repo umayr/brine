@@ -63,11 +63,13 @@ func (f *recordingUpEngine) record(s string) {
 	defer f.mu.Unlock()
 	f.events = append(f.events, s)
 }
-func (f *recordingUpEngine) PullImage(_ context.Context, image string, _ io.Writer) error {
+func (f *recordingUpEngine) PullImage(_ context.Context, image string, _ orchestrator.PullOptions, _ io.Writer) error {
 	f.record("pull:" + image)
 	return nil
 }
-func (f *recordingUpEngine) ImageExists(context.Context, string) (bool, error) { return true, nil }
+func (f *recordingUpEngine) ImageExists(context.Context, string, string) (bool, error) {
+	return true, nil
+}
 func (f *recordingUpEngine) EnsureNetwork(context.Context, string) error {
 	f.record("network")
 	return nil

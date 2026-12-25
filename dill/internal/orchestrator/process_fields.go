@@ -1,7 +1,6 @@
 package orchestrator
 
 import (
-	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -9,22 +8,15 @@ import (
 	"github.com/umayr/brine/dill/internal/config"
 )
 
-type platformKey struct{}
-
-// WithPlatform returns a context that makes image pulls and lookups use the
-// platform ("linux/arm64"). The empty platform leaves them at the engine default.
-func WithPlatform(ctx context.Context, platform string) context.Context {
-	if platform == "" {
-		return ctx
-	}
-	return context.WithValue(ctx, platformKey{}, platform)
+// PullOptions is what an image pull has beside the image.
+type PullOptions struct {
+	Platform string // "linux/arm64"; empty leaves it to the engine
+	Login    *Login
 }
 
-// PlatformFrom returns the platform set by WithPlatform, or "".
-func PlatformFrom(ctx context.Context) string {
-	p, _ := ctx.Value(platformKey{}).(string)
-	return p
-}
+// Login signs a pull in to Registry, which must be the one of the image pulled:
+// the engine sends the login where the image's name leads it.
+type Login struct{ Registry, Username, Password string }
 
 // tmpfsOptions returns the normalized options of a tmpfs mount.
 func tmpfsOptions(v config.VolumeMount) config.TmpfsOptions {
@@ -35,10 +27,9 @@ func tmpfsOptions(v config.VolumeMount) config.TmpfsOptions {
 }
 
 // platformMatches reports whether an image of the given OS, architecture and
-// variant satisfies the context's platform. Podman does not report an image
-// variant, so it passes checkVariant = false.
-func platformMatches(ctx context.Context, os, arch, variant string, checkVariant bool) bool {
-	want := PlatformFrom(ctx)
+// variant satisfies the wanted platform, if there is one. Podman does not report
+// an image variant, so it passes checkVariant = false.
+func platformMatches(want, os, arch, variant string, checkVariant bool) bool {
 	if want == "" {
 		return true
 	}

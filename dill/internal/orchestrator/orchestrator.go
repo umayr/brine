@@ -184,14 +184,16 @@ type Engine interface {
 
 	// PullImage pulls the named image from its registry, writing download
 	// progress to w. Implementations write one line per progress update.
-	PullImage(ctx context.Context, image string, w io.Writer) error
+	PullImage(ctx context.Context, image string, o PullOptions, w io.Writer) error
 
-	// ImageExists reports whether the image is already present locally.
-	ImageExists(ctx context.Context, image string) (bool, error)
+	// ImageExists reports whether the image is already present locally, and is of
+	// the platform ("linux/arm64") if one is named.
+	ImageExists(ctx context.Context, image, platform string) (bool, error)
 
 	// LocalImageID returns the ID of the locally available image, or "" when
-	// the image is not present locally. It never pulls.
-	LocalImageID(ctx context.Context, image string) (string, error)
+	// the image is not present locally or is of another platform than the one
+	// named. It never pulls.
+	LocalImageID(ctx context.Context, image, platform string) (string, error)
 
 	// ImageHealthTest returns the HEALTHCHECK test of a local image, or nil when
 	// the image defines none. It never pulls.

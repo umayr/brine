@@ -253,7 +253,7 @@ func (p *PodmanEngine) ListJobs(ctx context.Context, stack string) ([]string, er
 }
 
 func (p *PodmanEngine) CreateJob(ctx context.Context, s JobSpec) (string, error) {
-	image, err := p.LocalImageID(ctx, s.Image)
+	image, err := p.LocalImageID(ctx, s.Image, "")
 	if err != nil || image == "" {
 		return "", errors.New("job image not available locally")
 	}

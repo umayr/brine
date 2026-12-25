@@ -66,7 +66,7 @@ func (a *applyRun) keepReplaced(ctx context.Context) error {
 			if state, err = a.engine.RunState(ctx, live.ID); err != nil {
 				return err
 			}
-			here, err = a.engine.LocalImageID(ctx, live.ImageID)
+			here, err = a.engine.LocalImageID(ctx, live.ImageID, "")
 			return err
 		})
 		if err != nil {
