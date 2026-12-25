@@ -47,7 +47,6 @@ type cachedDeploy struct {
 
 // EnableImageUpdates is startup-only: keeps the results in the file at path.
 func (h *Handler) EnableImageUpdates(path string) *updates.Checker {
-	h.imageUpdates.cache = map[string]cachedDeploy{}
 	h.imageUpdates.checker = updates.Open(path, updateSource{h})
 	h.imageUpdates.checker.Wait = h.stackWait
 	return h.imageUpdates.checker
@@ -129,6 +128,9 @@ func (u updateSource) Deploy(s updates.Stack) (updates.Deploy, error) {
 	delete(h.imageUpdates.cache, s.Name)
 	// As in summarize: a folder changed this recently is read again.
 	if time.Since(stamp) > 2*time.Second {
+		if h.imageUpdates.cache == nil {
+			h.imageUpdates.cache = map[string]cachedDeploy{}
+		}
 		h.imageUpdates.cache[s.Name] = cachedDeploy{born: s.Created, stamp: stamp, host: host, deploy: d}
 	}
 	return d, nil

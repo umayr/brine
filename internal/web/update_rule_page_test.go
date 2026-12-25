@@ -7,10 +7,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -188,6 +191,22 @@ func TestUpdateRuleSaysWhatTheTagsCanTake(t *testing.T) {
 		if s.Text() != want {
 			t.Errorf("%s: %q, want %q", s.Tag, s.Text(), want)
 		}
+	}
+}
+
+// Without checks for newer images, and with a deploy old enough to be kept.
+func TestTagStepsWithoutImageChecks(t *testing.T) {
+	r := newDeployRig(t)
+	dir, old := t.TempDir(), time.Now().Add(-time.Hour)
+	if err := os.Mkdir(filepath.Join(dir, "web"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(dir, "web"), old, old); err != nil {
+		t.Fatal(err)
+	}
+	r.handler.hostDeploy.Store = hostdeploy.NewStore(dir)
+	if tags := r.handler.tagSteps(&store.Stack{Name: "web"}); len(tags) != 0 {
+		t.Errorf("%+v", tags)
 	}
 }
 
