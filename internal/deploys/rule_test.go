@@ -3,13 +3,14 @@ package deploys
 import (
 	"context"
 	"errors"
-	"github.com/umayr/brine/internal/hosttest"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -23,9 +24,7 @@ func ruleRig(t *testing.T) (r *rig, base, after *[]*agentapi.PlannedChange) {
 	base, after = r.host.OffersLater()
 	r.deploy(t)
 	recipe := strings.Replace(r.recipe(t), "\n", "\n"+oldImage+"\n", 1)
-	if err := r.stacks.WriteFile("web", "compose.pkl", recipe); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.stacks.WriteFile("web", "compose.pkl", recipe))
 	r.check(t)
 	return r, base, after
 }
@@ -76,9 +75,7 @@ func TestDueUpdatesFollowTheRule(t *testing.T) {
 	if got := r.due(t, "same"); len(got) != 1 || got[0].Step != "same" || len(got[0].Images) != 2 {
 		t.Fatal(got)
 	}
-	if err := r.Updates().SetEnabled(false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.Updates().SetEnabled(false))
 	if got := steps("same", "patch", "minor"); got != nil {
 		t.Fatal("due while checks are off", got)
 	}
@@ -211,9 +208,7 @@ func TestRuleStopsAfterAFailureOrAGoBack(t *testing.T) {
 	} {
 		rec := probe
 		alter(&rec)
-		if err := r.Requests.Store.Save(&rec); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, r.Requests.Store.Save(&rec))
 		if got := stopReason(r.ruleMayStart(r.stack(t), hostdeploy.LocalHost, &probe)); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
@@ -221,9 +216,7 @@ func TestRuleStopsAfterAFailureOrAGoBack(t *testing.T) {
 	// An outcome nobody knows holds the stack for everyone.
 	rec := probe
 	rec.Outcome = hostdeploy.OutcomeUnknown
-	if err := r.Requests.Store.Save(&rec); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.Requests.Store.Save(&rec))
 	if out, err := r.rule(t, change); err == nil && out.Record != nil {
 		t.Fatal("went on after an unknown outcome")
 	}
@@ -314,9 +307,7 @@ func TestRulePutsTheRecipeBack(t *testing.T) {
 		r, _, _ := ruleRig(t)
 		change := r.due(t, "minor")[0]
 		by := strings.Replace(r.recipe(t), hosttest.WebImage, "registry.example.com/team/web:2", 1)
-		if err := r.stacks.WriteFile("web", "compose.pkl", by); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, r.stacks.WriteFile("web", "compose.pkl", by))
 		r.putBackUpdate(t.Context(), "web", change)
 		if r.recipe(t) != by {
 			t.Fatal("a person's change was undone")

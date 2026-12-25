@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -45,7 +46,7 @@ func TestUpdateRulePageAndAPI(t *testing.T) {
 		t.Fatalf("without webhooks: %s", w.Body.String())
 	}
 	d := &backupFixtureDispatcher{}
-	r.handler.EnableWebhooks(svc, d)
+	r.handler.Webhooks, r.handler.Triggers = svc, d
 	if body := page(); !strings.Contains(body, off) || !strings.Contains(body, `hx-post="`+at+`"`) || strings.Contains(body, "Turn off") {
 		t.Fatalf("unset: %s", body)
 	}
@@ -126,7 +127,7 @@ func TestUpdateRuleSaysWhyItCannotRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = svc.Close() })
-	r.handler.EnableWebhooks(svc, &backupFixtureDispatcher{})
+	r.handler.Webhooks, r.handler.Triggers = svc, &backupFixtureDispatcher{}
 	r.checks(t, t.TempDir()+"/checks.json")
 	ctx := context.Background()
 	rule := updateRuleForm{Steps: []string{"same"}, Days: webhooks.UpdateDays, From: "01:00", Until: "02:00", Zone: "UTC"}
@@ -137,20 +138,20 @@ func TestUpdateRuleSaysWhyItCannotRun(t *testing.T) {
 	} {
 		st := *mustStack(t, r)
 		set(&st)
-		if v := r.handler.updateRuleView(ctx, &st); v.Rule != nil || v.Off != ruleReason(reason) {
+		if v := r.handler.updates.updateRuleView(ctx, &st); v.Rule != nil || v.Off != ruleReason(reason) {
 			t.Errorf("%s: %+v", reason, v)
 		}
-		if code, why := r.handler.saveUpdateRule(ctx, &st, rule); code != http.StatusConflict || why != ruleReason(reason) {
+		if code, why := r.handler.updates.saveUpdateRule(ctx, &st, rule); code != http.StatusConflict || why != ruleReason(reason) {
 			t.Errorf("%s: saved %d %q", reason, code, why)
 		}
 	}
 
-	if code, why := r.handler.saveUpdateRule(ctx, mustStack(t, r), rule); code != http.StatusOK {
+	if code, why := r.handler.updates.saveUpdateRule(ctx, mustStack(t, r), rule); code != http.StatusOK {
 		t.Fatal(code, why)
 	}
 	st := *mustStack(t, r)
 	st.Git = &store.GitSource{}
-	if v := r.handler.updateRuleView(ctx, &st); v.Rule == nil || v.Idle != ruleReason("from_git") {
+	if v := r.handler.updates.updateRuleView(ctx, &st); v.Rule == nil || v.Idle != ruleReason("from_git") {
 		t.Errorf("rule of a stack now from Git: %+v", v)
 	}
 }
@@ -163,9 +164,9 @@ func TestUpdateRuleSaysWhatTheTagsCanTake(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = svc.Close() })
-	r.handler.EnableWebhooks(svc, &backupFixtureDispatcher{})
+	r.handler.Webhooks, r.handler.Triggers = svc, &backupFixtureDispatcher{}
 	st := mustStack(t, r)
-	v := r.handler.updateRuleView(t.Context(), st)
+	v := r.handler.updates.updateRuleView(t.Context(), st)
 	if len(v.Tags) != 2 || v.Tags[0].Service != "db" || v.Tags[0].Tag != "17" || v.Tags[0].Text() != "same tag only; its next version is a major one" {
 		t.Fatalf("%+v", v.Tags)
 	}
@@ -173,7 +174,7 @@ func TestUpdateRuleSaysWhatTheTagsCanTake(t *testing.T) {
 		t.Error("the form does not say what the tags can take")
 	}
 	idle := func(tags ...tagSteps) string {
-		return r.handler.ruleIdle(st, webhooks.Trigger{Steps: []string{webhooks.StepPatch}, TargetID: (&backupFixtureDispatcher{}).BackupTargetID(st)}, "", tags)
+		return r.handler.updates.ruleIdle(st, webhooks.Trigger{Steps: []string{webhooks.StepPatch}, TargetID: (&backupFixtureDispatcher{}).BackupTargetID(st)}, "", tags)
 	}
 	two := tagSteps{"db", "17.2", []string{"same", "minor"}}
 	if why := idle(two); !strings.Contains(why, "No tag of this stack can take the chosen steps") {
@@ -199,14 +200,10 @@ func TestUpdateRuleSaysWhatTheTagsCanTake(t *testing.T) {
 func TestTagStepsWithoutImageChecks(t *testing.T) {
 	r := newDeployRig(t)
 	dir, old := t.TempDir(), time.Now().Add(-time.Hour)
-	if err := os.Mkdir(filepath.Join(dir, "web"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(filepath.Join(dir, "web"), old, old); err != nil {
-		t.Fatal(err)
-	}
-	r.handler.hostDeploy.Store = hostdeploy.NewStore(dir)
-	if tags := r.handler.tagSteps(&store.Stack{Name: "web"}); len(tags) != 0 {
+	testutil.OK(t, os.Mkdir(filepath.Join(dir, "web"), 0o700))
+	testutil.OK(t, os.Chtimes(filepath.Join(dir, "web"), old, old))
+	r.handler.Deploys.Requests.Store = hostdeploy.NewStore(dir)
+	if tags := r.handler.updates.tagSteps(&store.Stack{Name: "web"}); len(tags) != 0 {
 		t.Errorf("%+v", tags)
 	}
 }
@@ -231,14 +228,12 @@ func TestUpdateRuleRefusalIsInHistory(t *testing.T) {
 	defer cancel()
 	d := &ruleOnceDispatcher{change: webhooks.UpdateChange{Step: webhooks.StepMinor, Service: "web", From: webImage, To: hosttest.LaterImage}}
 	d.result, d.ran = webhooks.TriggerResult{Status: "rejected", Reason: "plan_has_more"}, cancel
-	r.handler.EnableWebhooks(svc, d)
+	r.handler.Webhooks, r.handler.Triggers = svc, d
 	all := url.Values{"steps": {"minor"}, "days": webhooks.UpdateDays, "from": {"00:00"}, "until": {"00:00"}, "zone": {"UTC"}}
 	if w := r.post("/web/stacks/web/update-rule", all); !strings.Contains(w.Body.String(), "minor; every day") {
 		t.Fatal(w.Body.String())
 	}
-	if err := svc.RunTriggers(ctx, d); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, svc.RunTriggers(ctx, d))
 	const why = "The plan would change more than this service&#39;s image and container."
 	if page := r.historyPage(); !strings.Contains(page, "update of web to 9.9") || !strings.Contains(page, why) {
 		t.Errorf("History: %s", page)

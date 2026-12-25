@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -10,18 +11,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/api"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/httpx"
-	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
+	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/server"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestTwoEndpointRoutes(t *testing.T) {
@@ -83,50 +81,67 @@ func testTargetRoutes(t *testing.T, kind string) {
 	cfg := config.Default()
 	cfg.Engine = kind
 	cfg.EngineSocket = sockets[1]
-	if err = cfg.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.NewFSStore(filepath.Join(root, "data"))
+	cfg.DataDir = filepath.Join(root, "data")
+	testutil.OK(t, cfg.Validate())
+	st := testutil.Stacks(t, cfg.DataDir)
+	// Recipe name must never replace the store's demo alias as deployment identity.
+	testutil.Create(t, st, "demo", `config { engine = "`+kind+`"; name = "wrong-recipe-target" }`)
+	recipes := testutil.Recipes(t, cfg.DataDir)
+	runner, err := localRunner(cfg, effectiveEngineHost(cfg), st)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Recipe name must never replace the store's demo alias as deployment identity.
-	if _, err = st.Create("demo", `config { engine = "`+kind+`"; name = "wrong-recipe-target" }`); err != nil {
-		t.Fatal(err)
-	}
-	runner := dill.New()
-	runner.Engine = kind
-	runner.Socket = strings.TrimPrefix(effectiveEngineHost(cfg), "unix://")
-	runner.ResolveStack = stackPathResolver(st)
-	runner.CheckSource = stackSourceCheck(st)
 	eng, err := engine.NewDockerEngineWithHost(effectiveEngineHost(cfg))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer eng.Close()
-	ag := agent.NewLocalAgent(eng, runner)
-	authn, err := auth.New(auth.Config{User: "admin", Password: "synthetic-target-password", APIToken: "synthetic-target-token"})
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-target-password", APIToken: "synthetic-target-token"})
+	srv, err := server.New(server.Deps{Config: cfg, Agent: agent.NewLocalAgent(eng, runner), Stacks: st, Recipes: recipes, Git: git.New(), Auth: authn, Hosts: &deploys.Hosts{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	router := chi.NewRouter()
-	router.Use(authn.Middleware)
-	api.Mount(router, ag, st, nil, nil, httpx.Timeouts{}, 10*time.Second)
-	web.Mount(router, web.New(ag, st, nil, nil, kind, false, authn, 10*time.Second), httpx.Timeouts{})
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(context.Background())
+	ended := make(chan error, 1)
+	go func() { ended <- srv.Run(ctx, listener) }()
+	defer func() {
+		stop()
+		if err := <-ended; err != nil {
+			t.Error(err)
+		}
+	}()
+	send := func(method, path, body, token string) *httptest.ResponseRecorder {
+		t.Helper()
+		req, err := http.NewRequest(method, "http://"+listener.Addr().String()+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Authorization", token)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		w := httptest.NewRecorder()
+		w.Code = resp.StatusCode
+		if _, err := w.Body.ReadFrom(resp.Body); err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
 	call := func(method, path, body string) *httptest.ResponseRecorder {
 		t.Helper()
-		w := httptest.NewRecorder()
-		req := httptest.NewRequest(method, path, strings.NewReader(body))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("Authorization", "Bearer synthetic-target-token")
-		router.ServeHTTP(&deadlineRecorder{w}, req)
-		return w
+		return send(method, path, body, "Bearer synthetic-target-token")
 	}
 	// Cleanup is still a mutation and must not be accessible without
 	// authentication merely because it needs no recipe.
 	for _, action := range []string{"stop", "down", "up"} {
-		w := httptest.NewRecorder()
-		router.ServeHTTP(&deadlineRecorder{w}, httptest.NewRequest("POST", "/api/stacks/demo/"+action, nil))
+		w := send("POST", "/api/stacks/demo/"+action, "", "")
 		if w.Code != http.StatusUnauthorized {
 			t.Fatalf("unauthenticated %s: %d %s", action, w.Code, w.Body.String())
 		}

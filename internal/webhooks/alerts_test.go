@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type received struct {
@@ -93,7 +95,7 @@ func deployEvent(id string, outcome Outcome, reason string) Event {
 
 func publish(t *testing.T, s *Service, e Event) {
 	t.Helper()
-	must(t, s.Publish(context.Background(), e))
+	testutil.OK(t, s.Publish(context.Background(), e))
 }
 
 // sendDue is startAlert and then the wait for what it started.
@@ -244,8 +246,8 @@ func TestAlertsHostGoneAndBack(t *testing.T) {
 			value.Value = &up
 		}
 		base := Event{Type: "target.connectivity_changed", Target: Resource{ID: "host_1", Name: "nas", Kind: "host"}}
-		must(t, s.observeOne(ctx, "nas", base, value))
-		must(t, s.ReconcileMetadata(ctx))
+		testutil.OK(t, s.observeOne(ctx, "nas", base, value))
+		testutil.OK(t, s.ReconcileMetadata(ctx))
 		*now = now.Add(time.Second)
 	}
 	observe("reported")

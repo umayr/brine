@@ -9,9 +9,11 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agentlink"
-	"google.golang.org/protobuf/proto"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const (
@@ -141,7 +143,7 @@ func TestAHostOnBrinesOwnEngineIsRefused(t *testing.T) {
 	agentDir := t.TempDir()
 	service := &engineHost{describe: describing(docker, ownID, ownHostname)}
 	stop := startEngineAgent(t, agentDir, join(t, m, url, "mirror", deploy), service)
-	eventually(t, "the host is refused", func() bool { h, _ := hostNamed(m, "mirror"); return h.Refused != "" })
+	testutil.Eventually(t, "the host is refused", func() bool { h, _ := hostNamed(m, "mirror"); return h.Refused != "" })
 	h, ok := hostNamed(m, "mirror")
 	if !ok || h.Refused != refusedOwnEngine || h.PairedAt.IsZero() {
 		t.Fatalf("host %+v", h)
@@ -153,7 +155,7 @@ func TestAHostOnBrinesOwnEngineIsRefused(t *testing.T) {
 	stop()
 	service2 := &engineHost{describe: describing(docker, ownID, ownHostname)}
 	startEngineAgent(t, agentDir, "", service2)
-	eventually(t, "the host connects again", func() bool {
+	testutil.Eventually(t, "the host connects again", func() bool {
 		h, _ := hostNamed(m, "mirror")
 		return service2.described.Load() > 0 && h.Refused != "" && !h.Connected
 	})
@@ -183,7 +185,7 @@ func TestAHostOnAnotherEngineIsUsed(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m, log, url := ownManager(t, c.own)
 			startEngineAgent(t, t.TempDir(), join(t, m, url, "edge", deploy), c.service)
-			eventually(t, "the host can be used", func() bool {
+			testutil.Eventually(t, "the host can be used", func() bool {
 				h, _ := hostNamed(m, "edge")
 				_, err := m.Client(h.ID)
 				return err == nil
@@ -210,7 +212,7 @@ func TestAPodmanHostAlikeIsCheckedForBrinesContainer(t *testing.T) {
 			return nil
 		}}
 		startEngineAgent(t, t.TempDir(), join(t, m, url, "twin", deploy), service)
-		eventually(t, "the host is refused", func() bool { h, _ := hostNamed(m, "twin"); return h.Refused != "" })
+		testutil.Eventually(t, "the host is refused", func() bool { h, _ := hostNamed(m, "twin"); return h.Refused != "" })
 	})
 	t.Run("cannot look", func(t *testing.T) {
 		m, _, url := ownManager(t, OwnEngine{ID: podmanID, Container: ownBrine})
@@ -218,7 +220,7 @@ func TestAPodmanHostAlikeIsCheckedForBrinesContainer(t *testing.T) {
 			return agentapi.NewError(agentapi.ReasonEngineUnavailable, "the container engine is not answering")
 		}}
 		startEngineAgent(t, t.TempDir(), join(t, m, url, "twin", deploy), service)
-		eventually(t, "the host is being checked", func() bool { h, _ := hostNamed(m, "twin"); return h.Checking })
+		testutil.Eventually(t, "the host is being checked", func() bool { h, _ := hostNamed(m, "twin"); return h.Checking })
 		h, _ := hostNamed(m, "twin")
 		if _, err := m.Client(h.ID); !errors.Is(err, ErrChecking) || !errors.Is(err, ErrNotConnected) || h.Refused != "" || !h.Connected {
 			t.Fatalf("host %+v, client %v", h, err)
@@ -237,7 +239,7 @@ func TestACheckThatCannotDecideKeepsAHostInUse(t *testing.T) {
 		return agentapi.NewError(agentapi.ReasonNotFound, "not found on this host")
 	}}
 	startEngineAgent(t, t.TempDir(), join(t, m, url, "edge", deploy), service)
-	eventually(t, "the host can be used", func() bool { h, _ := hostNamed(m, "edge"); _, err := m.Client(h.ID); return err == nil })
+	testutil.Eventually(t, "the host can be used", func() bool { h, _ := hostNamed(m, "edge"); _, err := m.Client(h.ID); return err == nil })
 	failing.Store(true)
 	h, _ := hostNamed(m, "edge")
 	m.mu.Lock()
@@ -263,20 +265,20 @@ func TestAReconnectedHostIsCheckingUntilItsFirstCheck(t *testing.T) {
 	nowhere := func(string) error { return agentapi.NewError(agentapi.ReasonNotFound, "not found on this host") }
 	dir := t.TempDir()
 	stop := startEngineAgent(t, dir, join(t, m, url, "edge", deploy), &engineHost{describe: describing(podman, podmanID, "elsewhere"), inspect: nowhere})
-	eventually(t, "the host can be used", func() bool { h, _ := hostNamed(m, "edge"); _, err := m.Client(h.ID); return err == nil })
+	testutil.Eventually(t, "the host can be used", func() bool { h, _ := hostNamed(m, "edge"); _, err := m.Client(h.ID); return err == nil })
 	stop()
-	eventually(t, "the host is gone", func() bool { h, _ := hostNamed(m, "edge"); return !h.Connected })
+	testutil.Eventually(t, "the host is gone", func() bool { h, _ := hostNamed(m, "edge"); return !h.Connected })
 	service := &engineHost{describe: describing(podman, podmanID, "elsewhere"), inspect: nowhere, hold: make(chan struct{})}
 	release := sync.OnceFunc(func() { close(service.hold) })
 	startEngineAgent(t, dir, "", service)
 	t.Cleanup(release) // before the agent is stopped
-	eventually(t, "the host reconnects", func() bool { h, _ := hostNamed(m, "edge"); return h.Connected && service.described.Load() > 0 })
+	testutil.Eventually(t, "the host reconnects", func() bool { h, _ := hostNamed(m, "edge"); return h.Connected && service.described.Load() > 0 })
 	h, _ := hostNamed(m, "edge")
 	if _, err := m.Client(h.ID); !errors.Is(err, ErrChecking) || !h.Checking || h.Description == nil {
 		t.Fatalf("host %+v, client %v", h, err)
 	}
 	release()
-	eventually(t, "the host can be used again", func() bool { h, _ := hostNamed(m, "edge"); _, err := m.Client(h.ID); return err == nil && !h.Checking })
+	testutil.Eventually(t, "the host can be used again", func() bool { h, _ := hostNamed(m, "edge"); _, err := m.Client(h.ID); return err == nil && !h.Checking })
 }
 
 // A first check that decides nothing is made again soon, not after describeEvery.
@@ -290,7 +292,7 @@ func TestAnUndecidedHostIsAskedAgainSoon(t *testing.T) {
 		return agentapi.NewError(agentapi.ReasonNotFound, "not found on this host")
 	}}
 	startEngineAgent(t, t.TempDir(), join(t, m, url, "edge", deploy), service)
-	eventually(t, "the host can be used", func() bool { h, _ := hostNamed(m, "edge"); _, err := m.Client(h.ID); return err == nil })
+	testutil.Eventually(t, "the host can be used", func() bool { h, _ := hostNamed(m, "edge"); _, err := m.Client(h.ID); return err == nil })
 }
 
 // When Brine cannot read its own engine, a new host is not used until it can:
@@ -309,7 +311,7 @@ func TestAHostIsNotUsedWhileBrinesOwnEngineCannotBeRead(t *testing.T) {
 	t.Cleanup(ts.Close)
 	service := &engineHost{describe: describing(docker, "docker:OTHER", "elsewhere"), inspect: func(string) error { panic("inspected") }}
 	startEngineAgent(t, t.TempDir(), join(t, m, ts.URL, "edge", deploy), service)
-	eventually(t, "the host is being checked", func() bool { h, _ := hostNamed(m, "edge"); return h.Checking })
+	testutil.Eventually(t, "the host is being checked", func() bool { h, _ := hostNamed(m, "edge"); return h.Checking })
 	h, _ := hostNamed(m, "edge")
 	if _, err := m.Client(h.ID); !errors.Is(err, ErrNotConnected) || h.Refused != "" {
 		t.Fatalf("host %+v, client %v", h, err)

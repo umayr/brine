@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 var savedAt = time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
@@ -57,9 +58,7 @@ func TestRecordFile(t *testing.T) {
 	rec.RequestID, rec.Stack = strings.Repeat("a", 32), "web"
 	s := NewStore(t.TempDir())
 	s.now = func() time.Time { return savedAt }
-	if err := s.Save(&rec); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Save(&rec))
 	got, err := os.ReadFile(filepath.Join(s.dir, "web", rec.RequestID+".json"))
 	if err != nil {
 		t.Fatal(err)
@@ -117,9 +116,7 @@ func TestPlansAsSaved(t *testing.T) {
 		f.saved = []*agentapi.DataSnapshot{{Id: "s1", Service: "db", State: "saved", ImageId: "sha256:then"},
 			{Id: "s2", Service: "db", State: "expired", ImageId: "sha256:then", RequestId: earlier}}
 		s, in := setup(t, f)
-		if err := os.WriteFile(filepath.Join(s.Store.dir, ".digest-key"), make([]byte, 32), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.WriteFile(filepath.Join(s.Store.dir, ".digest-key"), make([]byte, 32), 0o600))
 		if err := s.Store.Save(&Record{RequestID: earlier, Stack: "web", Host: "h1", EngineID: "docker:one", CreatedAt: savedAt, SentAt: &savedAt,
 			State: StateRecorded, Outcome: OutcomeSucceeded, Source: "git", Revision: "c0ffee", SnapshotID: "copy", ArchiveDigest: "files",
 			Request: encode(&agentapi.DeployRequest{Recipe: &agentapi.DeployRecipe{SnapshotId: "copy", Entrypoint: "old.pkl"}}),
@@ -129,9 +126,7 @@ func TestPlansAsSaved(t *testing.T) {
 				{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-db", Service: "db"}, State: "done", ImageId: "sha256:ran"}}})}); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.Store.saveNoted("web", Noted{At: savedAt, Host: "h1", Items: []Unknown{{Service: "db"}, {Service: "web", ServiceCreated: true}}}); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, s.Store.saveNoted("web", Noted{At: savedAt, Host: "h1", Items: []Unknown{{Service: "db"}, {Service: "web", ServiceCreated: true}}}))
 		tc.ask(&in)
 		rec, err := s.Plan(t.Context(), in)
 		if err != nil {

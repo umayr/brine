@@ -9,6 +9,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -33,7 +34,7 @@ func TestRuntimeSamplingPreservesReportedStateAndUnavailable(t *testing.T) {
 	ctx := context.Background()
 	s, _, _, _ := dispatcherServer(t)
 	runtime := &observationEngine{state: "running", health: "healthy"}
-	s.agent = agent.NewLocalAgent(runtime, s.agent.Dill())
+	s.Agent = agent.NewLocalAgent(runtime, s.Agent.Dill())
 	ep, _, e := s.webhooks.SaveEndpoint(ctx, webhooks.Endpoint{Name: "runtime", URL: "https://hooks.example.test/runtime", Enabled: true, Events: []string{"container.state_changed", "container.health_changed", "stack.health_changed", "target.connectivity_changed"}})
 	if e != nil {
 		t.Fatal(e)
@@ -99,23 +100,17 @@ func TestLocalSamplerDoesNotAttachAContainerToAPairedHostsStack(t *testing.T) {
 	ctx := context.Background()
 	s, st, _, _ := dispatcherServer(t)
 	runtime := &observationEngine{state: "running", health: "healthy"}
-	s.agent = agent.NewLocalAgent(runtime, s.agent.Dill())
-	if err := st.SetHost("example", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	s.Agent = agent.NewLocalAgent(runtime, s.Agent.Dill())
+	testutil.OK(t, st.SetHost("example", "h1"))
 	ep, _, err := s.webhooks.SaveEndpoint(ctx, webhooks.Endpoint{Name: "runtime", URL: "https://hooks.example.test/runtime", Enabled: true, Events: []string{"container.state_changed", "stack.health_changed"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, state := range []string{"running", "exited"} {
 		runtime.state = state
-		if err := s.sampleLocalRuntime(ctx); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, s.sampleLocalRuntime(ctx))
 	}
-	if err := s.webhooks.ReconcileMetadata(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.webhooks.ReconcileMetadata(ctx))
 	ds, err := s.webhooks.Deliveries(ctx, ep.ID)
 	if err != nil || len(ds) != 1 || ds[0].Event.Type != "container.state_changed" || ds[0].Event.Stack.Name != "" {
 		t.Fatalf("deliveries: %+v %v", ds, err)
@@ -158,10 +153,8 @@ func TestManyContainersOfASlowEngineAreRead(t *testing.T) {
 		t.Fatalf("one by one: %s", took)
 	}
 	s, _, _, _ := dispatcherServer(t)
-	s.agent = agent.NewLocalAgent(slow, s.agent.Dill())
-	if err := s.sampleLocalRuntime(ctx); err != nil {
-		t.Fatal(err)
-	}
+	s.Agent = agent.NewLocalAgent(slow, s.Agent.Dill())
+	testutil.OK(t, s.sampleLocalRuntime(ctx))
 	slow.containers = webhooks.MaxObserved + 1
 	if err := s.sampleLocalRuntime(ctx); !errors.Is(err, webhooks.ErrCapacity) {
 		t.Fatalf("past the limit: %v", err)

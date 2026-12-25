@@ -11,6 +11,7 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/groups"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -25,9 +26,7 @@ func jsonAs(f *classFixture, p principal, csrf bool, method, path, body string) 
 func TestGroupRequestsAreChecked(t *testing.T) {
 	f := withStack(t)
 	for _, name := range []string{"db", "alone"} {
-		if _, err := f.s.store.Create(name, "// "+sourceSentinel+"\n"); err != nil {
-			t.Fatal(err)
-		}
+		testutil.Create(t, f.s.Stacks, name, "// "+sourceSentinel+"\n")
 	}
 	owner := f.owner
 	deployer := f.session(t, "sso:deployer", auth.RoleDeployer)
@@ -86,7 +85,7 @@ func TestGroupRequestsAreChecked(t *testing.T) {
 	if w := f.send(f.post(owner, "/settings/groups/"+id+"/move", url.Values{"stack": {"web"}, "to": {"up"}, "version": {"1"}})); w.Code != http.StatusOK {
 		t.Fatalf("move: %d %s", w.Code, w.Body)
 	}
-	if names, err := f.s.web.Groups().Stacks(id); err != nil || strings.Join(names, " ") != "web db" {
+	if names, err := f.s.groups.Stacks(id); err != nil || strings.Join(names, " ") != "web db" {
 		t.Fatal(names, err)
 	}
 	get := func(path string) string {
@@ -124,7 +123,7 @@ type apiGroupAnswer struct {
 func TestGroupRulesReachEachStack(t *testing.T) {
 	s, _, _, tr := hostAutomationRig(t)
 	ctx := context.Background()
-	g := s.web.Groups()
+	g := s.groups
 	member := []groups.Member{{Stack: "example", StackID: tr.StackID}}
 	rule := func(from string) *groups.Rule {
 		return &groups.Rule{Steps: []string{"same"}, Days: webhooks.UpdateDays, From: from, Until: "23:00", Zone: "UTC"}
@@ -157,9 +156,7 @@ func TestGroupRulesReachEachStack(t *testing.T) {
 	has(a.ID, "02:00")
 	b := save(groups.Group{Name: "b", Stacks: member, Rule: rule("03:00")})
 	has("", "")
-	if err := g.Choose(tr.StackID, b.ID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, g.Choose(tr.StackID, b.ID))
 	s.web.SyncGroupRules(ctx)
 	has(b.ID, "03:00")
 
@@ -177,14 +174,10 @@ func TestGroupRulesReachEachStack(t *testing.T) {
 	if err != nil || got.Group != "" || got.Schedule.At != "04:00" {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if err := s.webhooks.DeleteTrigger(ctx, got.ID, got.Version); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.webhooks.DeleteTrigger(ctx, got.ID, got.Version))
 	s.web.SyncGroupRules(ctx)
 	has(b.ID, "03:00")
-	if err := g.Delete(b.ID, b.Version); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, g.Delete(b.ID, b.Version))
 	s.web.SyncGroupRules(ctx)
 	has(a.ID, "02:00")
 }

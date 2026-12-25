@@ -25,25 +25,25 @@ const maxDriftChanges = 12
 
 // stackDrift answers the stack page's drift line. Only the owner may ask, as
 // for a plan; nothing is changed, uploaded or saved.
-func (h *Handler) stackDrift(w http.ResponseWriter, r *http.Request) {
+func (h *deployPages) stackDrift(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, false)
 	if !ok {
 		return
 	}
-	host, hosted := h.deploys.Host(stack)
+	host, hosted := h.Deploys.Host(stack)
 	if !hosted {
 		http.NotFound(w, r)
 		return
 	}
-	view := h.driftView(stack.Name, h.deploys.Drift(r.Context(), stack, host, r.URL.Query().Get("fresh") == "1"))
+	view := h.driftView(stack.Name, h.Deploys.Drift(r.Context(), stack, host, r.URL.Query().Get("fresh") == "1"))
 	if !mayOf(r).CanRun() {
 		// What a plan would change, and why it failed, can quote the source.
 		view.Changes, view.More, view.Why = nil, 0, ""
 	}
-	h.renderPartial(w, r, "stack-drift", view)
+	h.render(w, "stack-drift", view)
 }
 
-func (h *Handler) driftView(stack string, d deploys.Drift) driftView {
+func (h *deployPages) driftView(stack string, d deploys.Drift) driftView {
 	v := driftView{Stack: stack, Drift: d, What: joinWords(d.What), More: max(0, len(d.Changes)-maxDriftChanges)}
 	for _, c := range d.Changes[:len(d.Changes)-v.More] {
 		v.Changes = append(v.Changes, driftChange(c))

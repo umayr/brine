@@ -11,6 +11,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // rig is a Service with a stack named web, one fake agent for this machine and
@@ -27,23 +28,18 @@ type rig struct {
 
 func newRig(t *testing.T, with ...func(*Deps)) *rig {
 	t.Helper()
-	stacks, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stacks.Create("web", "amends \"x\"\n"); err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, "")
+	testutil.Create(t, stacks, "web", "amends \"x\"\n")
 	r := &rig{stacks: stacks, host: &hosttest.DeployHost{}, checks: filepath.Join(t.TempDir(), "checks.json"), records: t.TempDir()}
 	where := &Hosts{Local: r.host, Paired: &hosttest.DeployDir{Host: r.host, Listed: []hosts.Host{{ID: "h1", Name: "edge", Connected: true}}}}
-	d := Deps{Stacks: stacks, Requests: hostdeploy.New(where, hostdeploy.NewStore(r.records), nil), Hosts: where, Git: git.New(), Checks: r.checks}
+	d := Deps{Stacks: stacks, Requests: hosttest.Requests(nil, hostdeploy.NewStore(r.records)), Hosts: where, Git: git.New(), Checks: r.checks}
 	for _, set := range with {
 		set(&d)
 	}
 	r.deps = d
-	if r.Service, err = New(d); err != nil {
-		t.Fatal(err)
-	}
+	s, err := New(d)
+	testutil.OK(t, err)
+	r.Service = s
 	return r
 }
 
@@ -76,9 +72,7 @@ func (r *rig) deploy(t *testing.T) {
 
 func (r *rig) check(t *testing.T) {
 	t.Helper()
-	if err := r.CheckUpdates(t.Context(), r.stack(t)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.CheckUpdates(t.Context(), r.stack(t)))
 }
 
 // saved is how many requests the stack has.
@@ -96,9 +90,7 @@ func (r *rig) pair(t *testing.T) {
 	t.Helper()
 	ran := hosttest.Record("h1", "up", "succeeded", "workspace", "", 0, "")
 	ran.Stack, ran.CreatedAt = "web", time.Now()
-	if err := errors.Join(r.stacks.SetHost("web", "h1"), r.Requests.Store.Save(ran)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, errors.Join(r.stacks.SetHost("web", "h1"), r.Requests.Store.Save(ran)))
 }
 
 // gitRepo gives the rig the Git stack "g" of hosttest.GitStack.

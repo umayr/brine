@@ -14,7 +14,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
@@ -29,10 +28,6 @@ const (
 	maxCatalogBody     = 256 << 10
 	catalogHostTimeout = 5 * time.Second
 )
-
-// EnableCatalog is startup-only: the catalogs an owner adds. Without it only
-// the built-in one is offered.
-func (h *Handler) EnableCatalog(s *catalog.Sources) { h.catalogSources = s }
 
 // catalogShelf is one catalog as it is read now.
 type catalogShelf struct {
@@ -57,18 +52,15 @@ func catalogAddress(s catalog.Source) string {
 }
 
 // catalogShelves reads every catalog from disk; nothing is fetched or evaluated.
-func (h *Handler) catalogShelves() (shelves []catalogShelf, unreadable bool) {
+func (h *catalogPages) catalogShelves() (shelves []catalogShelf, unreadable bool) {
 	shelves = []catalogShelf{{ID: catalog.BuiltinSource, Apps: catalog.Builtin()}}
-	if h.catalogSources == nil {
-		return shelves, false
-	}
-	list, err := h.catalogSources.List()
+	list, err := h.Catalogs.List()
 	if err != nil {
 		return shelves, true
 	}
 	for _, source := range list {
 		shelf := catalogShelf{ID: source.ID, Source: &source}
-		if shelf.Apps, shelf.Broken, err = h.catalogSources.Read(source.ID); err != nil {
+		if shelf.Apps, shelf.Broken, err = h.Catalogs.Read(source.ID); err != nil {
 			shelf.Problem = err.Error()
 		}
 		shelves = append(shelves, shelf)
@@ -78,16 +70,13 @@ func (h *Handler) catalogShelves() (shelves []catalogShelf, unreadable bool) {
 
 // catalogShelfOf reads one catalog. ErrSourceNotFound says there is no such
 // one; another error says that it cannot be told.
-func (h *Handler) catalogShelfOf(id string) (catalogShelf, error) {
+func (h *catalogPages) catalogShelfOf(id string) (catalogShelf, error) {
 	shelf := catalogShelf{ID: id}
 	if id == catalog.BuiltinSource {
 		shelf.Apps = catalog.Builtin()
 		return shelf, nil
 	}
-	if h.catalogSources == nil {
-		return shelf, catalog.ErrSourceNotFound
-	}
-	list, err := h.catalogSources.List()
+	list, err := h.Catalogs.List()
 	if err != nil {
 		return shelf, err
 	}
@@ -96,12 +85,12 @@ func (h *Handler) catalogShelfOf(id string) (catalogShelf, error) {
 		return shelf, catalog.ErrSourceNotFound
 	}
 	shelf.Source = &list[i]
-	shelf.Apps, shelf.Broken, err = h.catalogSources.Read(id)
+	shelf.Apps, shelf.Broken, err = h.Catalogs.Read(id)
 	return shelf, err
 }
 
 // catalogApp finds one app, and the catalog it is from.
-func (h *Handler) catalogApp(sourceID, appID string) (catalog.App, catalogShelf, error) {
+func (h *catalogPages) catalogApp(sourceID, appID string) (catalog.App, catalogShelf, error) {
 	shelf, err := h.catalogShelfOf(sourceID)
 	if err == nil {
 		if i := slices.IndexFunc(shelf.Apps, func(a catalog.App) bool { return a.ID == appID }); i >= 0 {
@@ -120,28 +109,28 @@ type catalogTarget struct {
 
 // catalogHost asks the chosen host, "" for Brine's own. A paired host that does
 // not answer is refused: its engine would be a guess.
-func (h *Handler) catalogHost(ctx context.Context, id string) (catalogTarget, error) {
-	target := catalogTarget{Engine: h.engine}
+func (h *catalogPages) catalogHost(ctx context.Context, id string) (catalogTarget, error) {
+	target := catalogTarget{Engine: h.Engine}
 	if target.Engine == "" {
 		target.Engine = "docker"
 	}
 	ask := hostdeploy.LocalHost
 	if id != "" {
-		if !h.deploys.PairedOn() {
+		if !h.Deploys.PairedOn() {
 			return target, errors.New("Paired hosts are off.")
 		}
-		if _, paired := h.hosts.dir.Get(id); !paired {
+		if _, paired := h.fleet.dir.Get(id); !paired {
 			return target, errors.New("That host is not paired.")
 		}
 		ask = id
-	} else if !h.deploys.LocalOn() {
+	} else if !h.Deploys.LocalOn() {
 		target.NoSecrets = "Brine cannot write secrets on this machine."
 		return target, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, catalogHostTimeout)
 	defer cancel()
 	var d *agentapi.DescribeResponse
-	client, err := h.deploys.Client(ask)
+	client, err := h.Deploys.Client(ask)
 	if err == nil {
 		d, err = client.Describe(ctx, &agentapi.DescribeRequest{})
 	}
@@ -175,7 +164,7 @@ type madeStack struct {
 // makeFromApp makes a stack from an app and a form's answers, or nothing and
 // says why. Secrets are written only for a browser session, which is who may
 // type one; without typed none is taken. No problem repeats a value.
-func (h *Handler) makeFromApp(w http.ResponseWriter, r *http.Request, source string, app catalog.App, name, host string, value func(string) string, typed bool) (made madeStack, problems []string, ok bool) {
+func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, source string, app catalog.App, name, host string, value func(string) string, typed bool) (made madeStack, problems []string, ok bool) {
 	refuse := func(why ...string) (madeStack, []string, bool) { return madeStack{}, why, true }
 	if err := store.ValidateNewStackName(name); err != nil {
 		return refuse(err.Error())
@@ -204,9 +193,6 @@ func (h *Handler) makeFromApp(w http.ResponseWriter, r *http.Request, source str
 			clear(s.Value)
 		}
 	}()
-	if h.variableModeDisabled() || h.agent.Dill().Variables == nil {
-		return refuse("Variables are unavailable.")
-	}
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
 		return madeStack{}, nil, false
@@ -217,19 +203,19 @@ func (h *Handler) makeFromApp(w http.ResponseWriter, r *http.Request, source str
 	if source == catalog.BuiltinSource {
 		recipe = pkl.AmendingNewest(recipe)
 	}
-	_, err = h.agent.Dill().Variables.CreateStack(r.Context(), name, catalog.RecipeFile,
+	_, err = h.Agent.Dill().Variables.CreateStack(r.Context(), name, catalog.RecipeFile,
 		map[string]string{catalog.RecipeFile: pkl.WithStackName(recipe, name)}, answers.Variables, h.variableAuthority(r))
 	if err != nil {
 		return refuse(err.Error())
 	}
 	if host != "" {
-		err = h.store.SetHost(name, host)
+		err = h.Stacks.SetHost(name, host)
 	}
 	if err == nil {
-		err = h.store.RecordChange(name, auth.By(r.Context()))
+		err = h.Stacks.RecordChange(name, auth.By(r.Context()))
 	}
 	if err != nil {
-		if h.store.Delete(name) != nil {
+		if h.Stacks.Delete(name) != nil {
 			return refuse("The stack was made, but its host or author could not be saved. Check it before deploying.")
 		}
 		return refuse("The stack's host or author could not be saved, so no stack was made.")
@@ -238,7 +224,7 @@ func (h *Handler) makeFromApp(w http.ResponseWriter, r *http.Request, source str
 	h.keepTie(name, source, app)
 	var session context.Context
 	if len(answers.Secrets) > 0 && auth.CookieAuthenticated(r) {
-		if leased, release, ok := h.auth.SubmissionLease(r); ok {
+		if leased, release, ok := h.Auth.SubmissionLease(r); ok {
 			defer release()
 			session = leased
 		}
@@ -248,25 +234,20 @@ func (h *Handler) makeFromApp(w http.ResponseWriter, r *http.Request, source str
 
 // noSecrets says why no secret can be written for a stack on target, to follow
 // "needs secrets", or is empty.
-func (h *Handler) noSecrets(target catalogTarget) string {
+func (h *catalogPages) noSecrets(target catalogTarget) string {
 	switch {
 	case target.NoSecrets != "":
 		return ". " + target.NoSecrets
-	case h.secrets == nil || h.hostDeploy == nil || h.auth == nil:
-		return ", which need sign-in."
 	}
 	return ""
 }
 
 // keepTie keeps with a stack just made which app it is of. Without it the stack
 // is as good, and is only never told of a newer recipe.
-func (h *Handler) keepTie(name, source string, app catalog.App) {
-	if h.catalogSources == nil {
-		return
-	}
-	stack, err := h.store.Get(name)
+func (h *catalogPages) keepTie(name, source string, app catalog.App) {
+	stack, err := h.Stacks.Get(name)
 	if err == nil {
-		err = h.catalogSources.SaveTie(name, catalog.Tie{Stack: stack.CreatedAt, Source: source, App: app.ID, Recipe: app.Recipe, Inputs: app.Inputs})
+		err = h.Catalogs.SaveTie(name, catalog.Tie{Stack: stack.CreatedAt, Source: source, App: app.ID, Recipe: app.Recipe, Inputs: app.Inputs})
 	}
 	if err != nil {
 		log.Printf("keep the app %s was made from: %v", name, err)
@@ -276,7 +257,7 @@ func (h *Handler) keepTie(name, source string, app catalog.App) {
 // writeSecrets writes the secrets a catalog's app asked for, the way a typed
 // one is, and names those it did not. The caller holds the stack, and session is
 // the browser's submission lease, nil for any other request.
-func (h *Handler) writeSecrets(r *http.Request, session context.Context, name string, secrets []catalog.Secret) []string {
+func (h *catalogPages) writeSecrets(r *http.Request, session context.Context, name string, secrets []catalog.Secret) []string {
 	unwritten := []string{}
 	// Once admitted a write is seen to its answer, whatever the browser does.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), typedSecretTimeout)
@@ -289,16 +270,16 @@ func (h *Handler) writeSecrets(r *http.Request, session context.Context, name st
 	return unwritten
 }
 
-func (h *Handler) writeSecret(ctx context.Context, r *http.Request, name string, s catalog.Secret) error {
-	stack, err := h.store.Get(name)
+func (h *catalogPages) writeSecret(ctx context.Context, r *http.Request, name string, s catalog.Secret) error {
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		return err
 	}
-	snapshot, err := h.secrets.Store.Load(name)
+	snapshot, err := h.Secrets.Store.Load(name)
 	if err != nil {
 		return err
 	}
-	return h.deploys.TypeSecret(ctx, stack, s.Name, snapshot.Revision, h.auth.User(r), s.Value)
+	return h.Deploys.TypeSecret(ctx, stack, s.Name, snapshot.Revision, h.Auth.User(r), s.Value)
 }
 
 // ---------------------------------------------------------------- API
@@ -340,7 +321,7 @@ func listedApps(shelves []catalogShelf) (apps []apiApp, problems []apiCatalogPro
 	return apps, problems
 }
 
-func (h *Handler) apiCatalog(w http.ResponseWriter, _ *http.Request) {
+func (h *catalogPages) apiCatalog(w http.ResponseWriter, _ *http.Request) {
 	shelves, unreadable := h.catalogShelves()
 	apps, problems := listedApps(shelves)
 	if unreadable {
@@ -351,7 +332,7 @@ func (h *Handler) apiCatalog(w http.ResponseWriter, _ *http.Request) {
 
 // apiCatalogCreate makes a stack from an app. It takes no secret: the answer
 // names those to type on the stack's Variables tab.
-func (h *Handler) apiCatalogCreate(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) apiCatalogCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Source string            `json:"source"`
 		App    string            `json:"app"`
@@ -402,12 +383,4 @@ func (h *Handler) apiCatalogCreate(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeCatalogJSON(w, http.StatusCreated, made)
 	}
-}
-
-// mountCatalog registers the catalog's routes. All are the owner's: a route
-// that is not named in auth is.
-func (h *Handler) mountCatalog(r chi.Router) {
-	r.Get("/api/catalog", h.apiCatalog)
-	r.Post("/api/catalog/stacks", h.apiCatalogCreate)
-	r.Get("/api/stacks/{name}/recipe", h.apiStackRecipe)
 }

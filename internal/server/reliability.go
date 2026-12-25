@@ -15,22 +15,6 @@ import (
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-// startKeeper has the samples of containers looked after. A stopping Brine
-// waits for what it started.
-func (s *Server) startKeeper(ctx context.Context) {
-	if s.deploys == nil {
-		return
-	}
-	k := newKeeper(ctx, keeperOf{s})
-	s.keeper = k
-	done := make(chan struct{})
-	s.stopping = append(s.stopping, stoppingWorker{"a start or restart by Brine itself", done})
-	go func() {
-		defer close(done)
-		k.wait()
-	}()
-}
-
 // keptTarget is the target ID a stack's samples have.
 func (s *Server) keptTarget(st *store.Stack) string {
 	if st.Host == "" {
@@ -81,10 +65,7 @@ func (s *Server) keptSamples(target webhooks.Resource, stacks map[string]*store.
 type keeperOf struct{ s *Server }
 
 func (w keeperOf) Before(stackID string) ([]string, error) {
-	if w.s.web.Groups() == nil {
-		return nil, nil
-	}
-	return w.s.web.Groups().Before(stackID)
+	return w.s.groups.Before(stackID)
 }
 
 func (w keeperOf) Settings(ctx context.Context, stackID string) (webhooks.Reliability, error) {
@@ -121,17 +102,12 @@ func (w keeperOf) Request(ctx context.Context, st *store.Stack, action hostdeplo
 	}
 	name := map[hostdeploy.Action]string{hostdeploy.ActionStart: "stack.start", hostdeploy.ActionRestart: "stack.restart"}[action]
 	e := audit.Entry{Time: time.Now(), Actor: "brine", Action: name, Object: st.Name, Stack: st.Name, Host: host, Result: audit.ResultStarted, Op: audit.NewOp()}
-	record := func() {
-		if w.s.audit != nil {
-			w.s.audit.Record(e)
-		}
-	}
-	record()
+	w.s.audit.Record(e)
 	err := w.s.deploys.Keep(ctx, st.Name, action, services)
 	e.Time, e.Result, e.Status = time.Now(), audit.ResultAccepted, http.StatusOK
 	if err != nil {
 		e.Result, e.Status = audit.ResultInvalid, http.StatusConflict
 	}
-	record()
+	w.s.audit.Record(e)
 	return err
 }

@@ -143,7 +143,7 @@ func TestPlantedSecretValueReachesOnlyTheHost(t *testing.T) {
 	seen.WriteString(fmt.Sprint(last))
 	seen.WriteString(logs.String())
 	seen.WriteString(auditFile(t, f.s))
-	seen.WriteString(dataDirText(t, f.s.cfg.DataDir))
+	seen.WriteString(dataDirText(t, f.s.Config.DataDir))
 
 	if form := findEncoded(seen.String(), sentinel); form != "" {
 		t.Fatalf("the planted value reached something other than the host, as %s", form)

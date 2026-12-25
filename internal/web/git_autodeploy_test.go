@@ -7,6 +7,7 @@ import (
 
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // The stack page and the stack list show the last auto-deploy pass: what it came
@@ -20,7 +21,7 @@ func TestGitAutoDeployStatusShowsOnTheStackPages(t *testing.T) {
 		t.Fatalf("before a pass: %s", body)
 	}
 	at := time.Date(2026, 12, 19, 10, 0, 0, 0, time.UTC)
-	r.handler.deploys.NoteAutoDeploy("g", deploys.AutoDeployStatus{Commit: "abc1234", State: "refused", Reason: "plan_refused", At: at})
+	r.handler.Deploys.NoteAutoDeploy("g", deploys.AutoDeployStatus{Commit: "abc1234", State: "refused", Reason: "plan_refused", At: at})
 	body := page()
 	for _, want := range []string{">Refused<", "abc1234", `data-git-auto-reason>plan_refused<`, `<time data-relative datetime="2026-12-19T10:00:00Z"`} {
 		if !strings.Contains(body, want) {
@@ -34,11 +35,11 @@ func TestGitAutoDeployStatusShowsOnTheStackPages(t *testing.T) {
 		t.Fatalf("refused tone: %s", body)
 	}
 	// A failure has the error tone, as on the stack page.
-	r.handler.deploys.NoteAutoDeploy("g", deploys.AutoDeployStatus{Commit: "abc1234", State: "failed", Reason: "engine_error", At: at})
+	r.handler.Deploys.NoteAutoDeploy("g", deploys.AutoDeployStatus{Commit: "abc1234", State: "failed", Reason: "engine_error", At: at})
 	if body = list(); !strings.Contains(body, "Last auto-deploy: abc1234 Failed (engine_error), 2026-12-19 10:00:00 UTC") || !strings.Contains(body, `data-level="wrong"`) || !strings.Contains(body, ">auto-deploy failed<") {
 		t.Fatalf("failed: %s", body)
 	}
-	r.handler.deploys.NoteAutoDeploy("g", deploys.AutoDeployStatus{Commit: "def5678", State: "succeeded", At: at})
+	r.handler.Deploys.NoteAutoDeploy("g", deploys.AutoDeployStatus{Commit: "def5678", State: "succeeded", At: at})
 	if body = list(); !strings.Contains(body, "Last auto-deploy: def5678 Succeeded") || strings.Contains(body, "auto-deploy refused") || strings.Contains(body, "auto-deploy failed") {
 		t.Fatalf("succeeded: %s", body)
 	}
@@ -46,9 +47,7 @@ func TestGitAutoDeployStatusShowsOnTheStackPages(t *testing.T) {
 	st, _ := r.store.Get("g")
 	src := *st.Git
 	src.AutoDeploy = false
-	if err := r.store.UpdateGitSource("g", &src); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.UpdateGitSource("g", &src))
 	if body = page(); strings.Contains(body, "git-auto-deploy-last") || strings.Contains(body, "def5678") {
 		t.Fatalf("off: %s", body)
 	}

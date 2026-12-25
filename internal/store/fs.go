@@ -17,7 +17,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// FSStore is a filesystem-backed StackStore.
+// FSStore manages the stacks: their metadata and their files, on disk.
 // Layout: {dataDir}/stacks/{name}/compose.pkl  (default entrypoint)
 //
 //	{dataDir}/stacks/{name}/meta.json

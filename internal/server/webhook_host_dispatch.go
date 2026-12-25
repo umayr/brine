@@ -25,9 +25,9 @@ func hostTargetID(host string) string { return hostTargetPrefix + host }
 
 // hostActions are what automation can do on a host. Start, stop and restart
 // are offered when listed says the host lists them.
-func hostActions(st *store.Stack, git bool, listed func(hostdeploy.Action) bool) []string {
+func hostActions(st *store.Stack, listed func(hostdeploy.Action) bool) []string {
 	out := []string{"plan"}
-	if st.Git != nil && git {
+	if st.Git != nil {
 		out = append(out, "git-sync")
 	}
 	out = append(out, "deploy", webhooks.ActionUpdate)
@@ -115,7 +115,7 @@ func (d *webhookDispatcher) localAdmits(st *store.Stack, action string) error {
 func (d *webhookDispatcher) hostAdmits(st *store.Stack, action string) error {
 	// A backup and an update rule are offered on the stack's page, not among a
 	// trigger's actions.
-	if action != webhooks.ActionBackup && action != webhooks.ActionAutoUpdate && !slices.Contains(hostActions(st, d.s.git != nil, anyAction), action) {
+	if action != webhooks.ActionBackup && action != webhooks.ActionAutoUpdate && !slices.Contains(hostActions(st, anyAction), action) {
 		return webhooks.ErrUnsupported
 	}
 	return nil
@@ -170,7 +170,7 @@ func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Sta
 		}
 		listed := func(action hostdeploy.Action) bool { return a.err == nil && slices.Contains(a.listed, action) }
 		id := webhookStackID(st)
-		actions := hostActions(st, d.s.git != nil, listed)
+		actions := hostActions(st, listed)
 		if d.Validate(ctx, webhooks.Trigger{StackID: id, TargetID: hostTargetID(st.Host), Action: webhooks.ActionGitPush}) == nil {
 			actions = append(actions, webhooks.ActionGitPush)
 		}
@@ -447,7 +447,7 @@ func hostOutcome(out hostdeploy.AutomateResult) (kind string, outcome webhooks.O
 // that runs through Brine's own agent. It is the host rules, plus what a stack
 // here needs to be a stack of this target: the runner can resolve it.
 func (d *webhookDispatcher) validateLocalAgent(ctx context.Context, t webhooks.Trigger) error {
-	runner := d.s.agent.Dill()
+	runner := d.s.Agent.Dill()
 	if runner == nil || runner.ResolveStack == nil {
 		return webhooks.ErrUnsupported
 	}

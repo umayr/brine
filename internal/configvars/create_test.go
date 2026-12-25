@@ -2,27 +2,12 @@ package configvars
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/umayr/brine/internal/store"
 )
-
-// unpublished stages a stack, lets the variables be saved, and then fails as a
-// publish that did not happen would.
-type unpublished struct{ *store.FSStore }
-
-func (u unpublished) CreateFilesPrepared(name, entrypoint string, files map[string]string, prepare func(*store.Stack) error) (*store.Stack, error) {
-	return u.FSStore.CreateFilesPrepared(name, entrypoint, files, func(s *store.Stack) error {
-		if err := prepare(s); err != nil {
-			return err
-		}
-		return errors.New("publish failed")
-	})
-}
 
 func TestCreateStackIsAllOrNothing(t *testing.T) {
 	s, stacks := fixture(t)
@@ -51,12 +36,20 @@ func TestCreateStackIsAllOrNothing(t *testing.T) {
 		t.Fatal("cancelled create succeeded")
 	}
 	gone("cancelled", "cancelled")
-	s.stacks = unpublished{stacks}
+	// The variables are saved before the stack is published, which a folder that
+	// takes nothing new refuses.
+	repo, _ := stacks.RepoDir("half")
+	published := filepath.Dir(filepath.Dir(repo))
+	if err := os.Chmod(published, 0o500); err != nil {
+		t.Fatal(err)
+	}
 	if err := create("half", map[string]string{"A": "1"}); err == nil {
 		t.Fatal("no error")
 	}
+	if err := os.Chmod(published, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	gone("half", "a failed publish")
-	s.stacks = stacks
 	// A directory that takes no file fails the save.
 	if err := os.Chmod(s.dir, 0o500); err != nil {
 		t.Fatal(err)

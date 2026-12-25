@@ -4,6 +4,13 @@ For contributors. The UI is Go templates, HTMX and Brine's own CSS; no Tailwind,
 DaisyUI or runtime icon library. Token tiers, themes and adding components are in
 [the CSS guide](../internal/web/assets/css/README.md).
 
+- `internal/web` has a type for each area of pages, such as `runPages` in
+  `runs.go`: its `routes` lists the addresses, and its methods, data and template
+  names stand below. What several areas need is on `Handler`, in `handler.go` and
+  `shared.go`. A new page is a line in `routes` (`r.short` and `r.long` have a
+  request timeout, `r` has none), a method that calls `h.render` with data that
+  embeds `pageData` from `h.head`, a template, and its line in
+  `internal/server/testdata/routes.txt`.
 - Edit design tokens in `internal/web/static/theme.css`; it needs no CSS build,
   but it is embedded, so shipping it needs a new binary. Rebuild web assets
   (`npm run build:web`) after changing `internal/web/assets/`.

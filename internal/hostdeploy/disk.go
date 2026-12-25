@@ -294,13 +294,11 @@ func (r recorded) of(engine string) (kept map[string]string, ran map[string]bool
 func (s *Service) recordedUse() (recorded, error) {
 	out := recorded{engines: map[string]*engineUse{}}
 	digest := sha256.New()
-	if s.StackState != nil {
-		state, err := s.StackState()
-		if err != nil {
-			return out, err
-		}
-		fmt.Fprintln(digest, state)
+	state, err := s.StackState()
+	if err != nil {
+		return out, err
 	}
+	fmt.Fprintln(digest, state)
 	stacks, err := s.Store.Stacks()
 	if err != nil {
 		return out, err
@@ -313,7 +311,7 @@ func (s *Service) recordedUse() (recorded, error) {
 		// The records of a stack deleted here say what ran, and keep nothing.
 		var born time.Time
 		gone := false
-		if s.Known != nil && len(records) > 0 {
+		if len(records) > 0 {
 			switch born, err = s.Known(stack); {
 			case errors.Is(err, store.ErrStackNotFound):
 				if !s.Store.deleted(stack) {
@@ -383,13 +381,11 @@ func (s *Service) useStamp() string {
 		return ""
 	}
 	var out strings.Builder
-	if s.StackState != nil {
-		state, err := s.StackState()
-		if err != nil {
-			return ""
-		}
-		fmt.Fprintln(&out, state)
+	state, err := s.StackState()
+	if err != nil {
+		return ""
 	}
+	fmt.Fprintln(&out, state)
 	for _, stack := range stacks {
 		at, err := s.Store.Stamp(stack)
 		if err != nil || time.Since(at) < 2*time.Second {

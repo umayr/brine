@@ -8,22 +8,17 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/umayr/brine/internal/httpx"
-	"github.com/umayr/brine/internal/store"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // The API puts, lists, describes and downloads a file that is not text without
 // ever showing its bytes as JSON or as a page.
 func TestAPIKeepsAndServesBinaryFiles(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = st.Create("demo", "value = 1"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "value = 1")
 	r := chi.NewRouter()
-	Mount(r, nil, st, nil, nil, httpx.Timeouts{}, 0)
+	mount(t, r, Deps{Stacks: st})
 	do := func(method, path, ct string, body []byte) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, bytes.NewReader(body))
 		if ct != "" {

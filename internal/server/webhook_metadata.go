@@ -9,18 +9,12 @@ import (
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-// metadataStore is a stack store that tells of its changes.
-type metadataStore interface {
-	SetMetadataObserver(store.MetadataObserver)
-	ObserveMetadata(string) (*store.Stack, bool, error)
-}
-
-func observeMetadata(observed metadataStore) webhooks.MetadataObservationFunc {
+func observeMetadata(stacks *store.FSStore) webhooks.MetadataObservationFunc {
 	return func(ctx context.Context, name string) (webhooks.MetadataObservation, error) {
 		if ctx.Err() != nil {
 			return webhooks.MetadataObservation{}, ctx.Err()
 		}
-		st, exists, e := observed.ObserveMetadata(name)
+		st, exists, e := stacks.ObserveMetadata(name)
 		if e != nil {
 			return webhooks.MetadataObservation{}, webhooks.ErrInvalid
 		}
@@ -31,11 +25,11 @@ func observeMetadata(observed metadataStore) webhooks.MetadataObservationFunc {
 	}
 }
 
-func journalMetadata(ctx context.Context, observed metadataStore, svc *webhooks.Service) error {
+func journalMetadata(ctx context.Context, stacks *store.FSStore, svc *webhooks.Service) error {
 	if e := svc.ReconcileMetadata(ctx); e != nil {
 		return e
 	}
-	observed.SetMetadataObserver(func(change store.MetadataChange) (store.MetadataCommit, error) {
+	stacks.SetMetadataObserver(func(change store.MetadataChange) (store.MetadataCommit, error) {
 		st := change.After
 		if st == nil {
 			st = change.Before

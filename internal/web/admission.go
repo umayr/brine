@@ -42,8 +42,5 @@ func (h *Handler) lockStack(ctx context.Context, name string) (func(), error) {
 func (h *Handler) holdStack(ctx context.Context, name string, hold func(*dill.Runner, context.Context, string) (func(), error)) (func(), error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	if h.agent == nil || h.agent.Dill() == nil {
-		return func() {}, ctx.Err()
-	}
-	return hold(h.agent.Dill(), ctx, name)
+	return hold(h.Agent.Dill(), ctx, name)
 }

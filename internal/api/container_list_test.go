@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/httpx"
 )
 
 type containerListEngine struct {
@@ -39,7 +39,7 @@ func TestContainerListUnavailableDiagnostic(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			router := chi.NewRouter()
 			ag := agent.NewLocalAgent(containerListEngine{err: tc.err}, nil)
-			Mount(router, ag, nil, nil, nil, httpx.Timeouts{}, 0)
+			mount(t, router, Deps{Agent: ag})
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/containers", nil))
 			if w.Code != tc.status {

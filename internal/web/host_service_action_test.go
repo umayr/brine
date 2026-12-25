@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // serviceRig is a paired host with a managed stack "app" that Brine deploys to
@@ -46,20 +47,13 @@ func newServiceRig(t *testing.T, access agentapi.Access, actions []string) *serv
 	stopped.State, stopped.Status = "exited", "Exited (0) 1 hour ago"
 	eng.Add(stopped)
 	id, _ := rig.pair("alpha", access, eng)
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("app", "amends \"x\"\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetHost("app", id); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "app", "amends \"x\"\n")
+	testutil.OK(t, st.SetHost("app", id))
 	dh := &hosttest.DeployHost{Actions: actions}
 	dir := &hosttest.DeployDir{Host: dh, Listed: []hosts.Host{{ID: id, Name: "alpha", Connected: true}}}
-	rig.handler.store = st
-	enableDeploys(t, rig.handler, hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil), false)
+	useStacks(t, rig.handler, st)
+	enableDeploys(t, rig.handler, hosttest.Requests(dir, hostdeploy.NewStore(t.TempDir())), false)
 	return &serviceRig{groupsRig: rig, id: id, eng: eng, deploy: dh, store: st,
 		web: hosttest.ContainerID("app-web"), old: hosttest.ContainerID("app-old")}
 }
@@ -192,7 +186,7 @@ func TestManagedContainerOnAHostWithNoFinalRecordIsUnknown(t *testing.T) {
 		t.Errorf("the notice reads as an outcome or as nothing: %q", notice)
 	}
 	// The stack's history keeps the request as not final, so a person can open it.
-	if recs, err := r.handler.hostDeploy.Store.List("app"); err != nil || len(recs) == 0 || recs[len(recs)-1].Final() {
+	if recs, err := r.handler.Deploys.Requests.Store.List("app"); err != nil || len(recs) == 0 || recs[len(recs)-1].Final() {
 		t.Errorf("the record is final or missing: %v %v", recs, err)
 	}
 }

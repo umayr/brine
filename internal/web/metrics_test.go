@@ -16,10 +16,11 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func (r *deployRig) scrape() string {
-	return string(r.handler.collectMetrics("v1.2.0", time.Now()))
+	return string(r.handler.metrics.collectMetrics("v1.2.0", time.Now()))
 }
 
 func hasSamples(t *testing.T, body string, lines ...string) {
@@ -57,9 +58,7 @@ func (r *deployRig) record(t *testing.T, id string, age time.Duration, host stri
 	}
 	rec.Result, _ = protojson.Marshal(result)
 	// The stack was made before every request of these tests.
-	if err := r.svc.Store.Save(rec); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.svc.Store.Save(rec))
 }
 
 func TestMetricsAreOffUnlessEnabled(t *testing.T) {
@@ -69,7 +68,7 @@ func TestMetricsAreOffUnlessEnabled(t *testing.T) {
 	if rec.Code != 404 {
 		t.Fatalf("off: %d", rec.Code)
 	}
-	r.handler.EnableMetrics(r.svc.Store)
+	r.handler.Metrics = true
 	rec = httptest.NewRecorder()
 	r.handler.ServeMetrics(rec, httptest.NewRequest("GET", "/metrics", nil), "v1.2.0")
 	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/plain; version=0.0.4") {
@@ -79,7 +78,7 @@ func TestMetricsAreOffUnlessEnabled(t *testing.T) {
 
 func TestMetricsReportADeployAndItsDriftAsLastChecked(t *testing.T) {
 	r := deployedRig(t)
-	r.handler.EnableMetrics(r.svc.Store)
+	r.handler.Metrics = true
 	body := r.scrape()
 	hasSamples(t, body,
 		`brine_build_info{version="v1.2.0"} 1`,
@@ -115,7 +114,7 @@ func TestMetricsReportADeployAndItsDriftAsLastChecked(t *testing.T) {
 func TestMetricsReportWaitingRequestsAndSaves(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
-	r.handler.EnableMetrics(r.svc.Store)
+	r.handler.Metrics = true
 	time.Sleep(time.Millisecond)
 
 	r.record(t, "a", 0, "h1", "up", "succeeded", map[string]string{"db": "done", "cache": "done"})
@@ -136,9 +135,7 @@ func TestMetricsReportWaitingRequestsAndSaves(t *testing.T) {
 	}
 	rec.Plan, _ = protojson.Marshal(&agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{
 		{Verb: "none", Resource: &agentapi.DeployResource{Kind: "container", Name: "web-db", Service: "db"}}}})
-	if err := r.svc.Store.Save(rec); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.svc.Store.Save(rec))
 	body = r.scrape()
 	hasSamples(t, body, `brine_service_last_save_info{host="edge",stack="web",service="db",`)
 	lacks(t, body, `service="cache"`)
@@ -149,7 +146,7 @@ func TestMetricsReportWaitingRequestsAndSaves(t *testing.T) {
 		`brine_stack_last_deploy_info{host="edge",stack="web",result="running"} 1`,
 		`brine_stack_operation_unanswered{host="edge",stack="web"} 0`,
 		`brine_stack_operation_outcome_unknown{host="edge",stack="web"} 1`)
-	later := string(r.handler.collectMetrics("v1.2.0", time.Now().Add(time.Hour)))
+	later := string(r.handler.metrics.collectMetrics("v1.2.0", time.Now().Add(time.Hour)))
 	hasSamples(t, later,
 		`brine_stack_last_deploy_info{host="edge",stack="web",result="no_answer"} 1`,
 		`brine_stack_operation_unanswered{host="edge",stack="web"} 1`)
@@ -160,7 +157,7 @@ func TestMetricsReportWaitingRequestsAndSaves(t *testing.T) {
 func TestMetricsCountUnfinishedRemovals(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
-	r.handler.EnableMetrics(r.svc.Store)
+	r.handler.Metrics = true
 	expect := func(failed, unknown int) {
 		t.Helper()
 		body := r.scrape()
@@ -179,9 +176,7 @@ func TestMetricsCountUnfinishedRemovals(t *testing.T) {
 		}
 		rec.Request, _ = protojson.Marshal(&agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_UP, RemoveSnapshots: true})
 		rec.Result, _ = protojson.Marshal(&agentapi.DeployResult{Outcome: "succeeded", Resources: results})
-		if err := r.svc.Store.Save(rec); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, r.svc.Store.Save(rec))
 	}
 	expect(0, 0)
 	deploy("a", removalResult(expiredID, "failed"), removalResult(retriedID, "unknown"))
@@ -196,13 +191,9 @@ func TestMetricsOmitWhatCannotBeRead(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	dir := t.TempDir()
-	r.handler.EnableMetrics(hostdeploy.NewStore(dir))
-	if err := os.MkdirAll(filepath.Join(dir, "web"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "web", "damaged"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	r.handler.Metrics, r.svc.Store = true, hostdeploy.NewStore(dir)
+	testutil.OK(t, os.MkdirAll(filepath.Join(dir, "web"), 0o700))
+	testutil.Write(t, filepath.Join(dir, "web", "damaged"), "x")
 	body := r.scrape()
 	hasSamples(t, body, `brine_stack_records_readable{host="edge",stack="web"} 0`)
 	lacks(t, body, "brine_stack_last_deploy", "brine_stack_operation", "brine_stack_data_unknown_services{", "brine_stack_snapshot_removals_unfinished{")
@@ -210,21 +201,21 @@ func TestMetricsOmitWhatCannotBeRead(t *testing.T) {
 
 func TestMetricsInterruptedUpdateOnEitherMachine(t *testing.T) {
 	r := newDeployRig(t)
-	r.handler.EnableMetrics(r.svc.Store)
+	r.handler.Metrics = true
 	r.local.Add(engine.ContainerInfo{ID: "1", Name: "web-app-brine-old", Stack: "web"})
 	lacks(t, r.scrape(), "brine_stack_update_interrupted{")
-	r.handler.lookLocal(context.Background())
+	r.handler.metrics.lookLocal(context.Background())
 	body := r.scrape()
 	hasSamples(t, body, `brine_host_containers_timestamp_seconds{host="local"} `,
 		`brine_stack_update_interrupted{host="local",stack="web"} `)
 
 	// An old look says nothing.
-	lacks(t, string(r.handler.collectMetrics("v1.2.0", time.Now().Add(time.Hour))), "brine_stack_update_interrupted{")
+	lacks(t, string(r.handler.metrics.collectMetrics("v1.2.0", time.Now().Add(time.Hour))), "brine_stack_update_interrupted{")
 }
 
 func TestMetricsHostsAreNamedOnceAndGoWithTheirStacks(t *testing.T) {
 	r := newDeployRig(t)
-	r.handler.EnableMetrics(r.svc.Store)
+	r.handler.Metrics = true
 	describe := func(v string) *agentapi.DescribeResponse { return &agentapi.DescribeResponse{AgentVersion: v} }
 	now := time.Now()
 	r.dir.Listed = []hosts.Host{
@@ -248,8 +239,6 @@ func TestMetricsHostsAreNamedOnceAndGoWithTheirStacks(t *testing.T) {
 	lacks(t, r.scrape(), `stack="web"`)
 	r.store.SetHost("web", "")
 	hasSamples(t, r.scrape(), `brine_stack_info{host="local",stack="web"} 1`)
-	if err := r.store.Delete("web"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.Delete("web"))
 	lacks(t, r.scrape(), `stack="web"`)
 }

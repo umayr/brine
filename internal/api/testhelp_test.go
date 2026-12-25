@@ -1,0 +1,63 @@
+package api
+
+import (
+	"context"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
+)
+
+// whole is an API of d, with a harmless one of whatever d leaves out.
+func whole(t testing.TB, d Deps) *API {
+	t.Helper()
+	var err error
+	if d.Stacks == nil {
+		if d.Stacks, err = store.NewFSStore(t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.Agent = hosttest.Local(t, d.Agent, d.Stacks, t.TempDir())
+	if d.Recipes == nil {
+		if d.Recipes, err = store.NewFSRecipeStore(t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d.Git == nil {
+		d.Git = git.New()
+	}
+	if d.Deploys == nil {
+		d.Deploys = &fakeHostStacks{}
+	}
+	if d.Disk == nil {
+		d.Disk = noDisk{}
+	}
+	if d.Agents == nil {
+		d.Agents = &hosttest.DeployDir{}
+	}
+	nothing := func(context.Context, *store.Stack) error { return nil }
+	d.Fetch, d.RemoveSecretFiles, d.OnDeleted = func(context.Context, string) error { return nil }, nothing, nothing
+	a, err := New(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
+
+// noDisk has no image to remove.
+type noDisk struct{ diskUsage }
+
+type diskUsage = DiskUsage
+
+func (noDisk) StackDeleted(string) error { return nil }
+
+// mount serves whole on r.
+func mount(t testing.TB, r chi.Router, d Deps) *API {
+	t.Helper()
+	a := whole(t, d)
+	a.Mount(r)
+	return a
+}

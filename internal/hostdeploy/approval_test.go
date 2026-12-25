@@ -2,8 +2,6 @@ package hostdeploy
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io"
 	"net/http"
@@ -15,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // protect is a service whose stacks need a second person, and the setting it
@@ -44,9 +43,7 @@ func planAs(t *testing.T, s *Service, ctx context.Context, in PlanInput) *Record
 func plannedBy(t *testing.T, s *Service, rec *Record, who string) {
 	t.Helper()
 	rec.PlannedBy = who
-	if err := s.Store.Save(rec); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Store.Save(rec))
 }
 
 func TestApplyAsksForASecondPerson(t *testing.T) {
@@ -240,9 +237,7 @@ func TestBackupRunsOnlyOnWhatWasApproved(t *testing.T) {
 	// Protection turned on after an unapproved deploy lets that one be backed up.
 	last, _ := s.Store.Load(in.Stack, rec.RequestID)
 	last.ApprovedBy = ""
-	if err := s.Store.Save(last); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Store.Save(last))
 	f.apply = done()
 	if _, err := s.Automate(ctx, backup, nil); !errors.Is(err, ErrBackupWaits) {
 		t.Fatalf("unapproved since it was protected: %v", err)
@@ -258,10 +253,7 @@ func TestBackupRunsOnlyOnWhatWasApproved(t *testing.T) {
 func tokenContext(t *testing.T) context.Context {
 	t.Helper()
 	const secret = "0123456789012345678901234567890123456789"
-	a, err := auth.New(auth.Config{User: "owner", Password: "a password that is long enough", APIToken: secret})
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testutil.Auth(t, auth.Config{User: "owner", Password: "a password that is long enough", APIToken: secret})
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
 	r.Header.Set("Authorization", "Bearer "+secret)
 	var ctx context.Context
@@ -277,8 +269,6 @@ func TestChangedFilesRefuseAnApproval(t *testing.T) {
 	f.apply = done()
 	s, in, _ := protect(t, f)
 	files := "tar bytes"
-	sum := sha256.Sum256([]byte(files))
-	f.uploaded = hex.EncodeToString(sum[:])
 	current := func(context.Context, string) (Source, string, error) {
 		return Source{Archive: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader(files)), nil }}, in.Entrypoint, nil
 	}

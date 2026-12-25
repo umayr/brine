@@ -9,9 +9,10 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestContainerInspectionDistinguishesAbsenceFromEngineFailure(t *testing.T) {
@@ -46,16 +47,14 @@ func TestContainerInspectionDistinguishesAbsenceFromEngineFailure(t *testing.T) 
 			}
 			defer eng.Close()
 			router := chi.NewRouter()
-			Mount(router, agent.NewLocalAgent(eng, nil), nil, nil, nil, httpx.Timeouts{}, 0)
+			mount(t, router, Deps{Agent: agent.NewLocalAgent(eng, nil)})
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/containers/synthetic", nil))
 			if w.Code != tc.wantStatus {
 				t.Errorf("inspect status = %d, want %d", w.Code, tc.wantStatus)
 			}
 			var body map[string]string
-			if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, json.Unmarshal(w.Body.Bytes(), &body))
 			if body["error"] != tc.wantError || strings.Contains(w.Body.String(), upstreamDiagnostic) {
 				t.Error("inspect response did not return only the safe diagnostic")
 			}

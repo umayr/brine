@@ -20,6 +20,8 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/drafts"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // saveDraft leaves a draft with the token and answers its id.
@@ -133,7 +135,7 @@ func TestNoDraftIsAcceptedForAMovingStack(t *testing.T) {
 	if rig.source("app", "compose.pkl") == changed {
 		t.Fatal("the draft was applied to the source")
 	}
-	rig.s.deploys.Requests.Moving = nil
+	rig.s.deploys.Requests.Moving = hosttest.NotMoving
 	if w := rig.page("POST", "/drafts/"+id+"/accept", rig.accepting(id)); w.Code != 303 {
 		t.Fatal("the draft was lost:", w.Code, w.Body)
 	}
@@ -163,9 +165,7 @@ func TestADraftIsAcceptedOnlyAsReviewed(t *testing.T) {
 		t.Fatal("a refused draft was saved")
 	}
 	// A person changed the source.
-	if err := rig.stacks.WriteFile("app", "compose.pkl", "// typed\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, rig.stacks.WriteFile("app", "compose.pkl", "// typed\n"))
 	if body := rig.page("GET", "/drafts/"+id, nil).Body.String(); !strings.Contains(body, "Cannot be accepted") || strings.Contains(body, "/accept") {
 		t.Fatal("the page offers it")
 	}
@@ -176,9 +176,7 @@ func TestADraftIsAcceptedOnlyAsReviewed(t *testing.T) {
 
 	// A name taken since.
 	id = rig.saveDraft(token, newDraftOf("fresh", map[string]string{"compose.pkl": "// draft\n"}))
-	if _, err := rig.stacks.Create("fresh", "// typed\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Create(t, rig.stacks, "fresh", "// typed\n")
 	refused(rig.digest(id), 409, "Not accepted")
 	if rig.source("fresh", "compose.pkl") != "// typed\n" {
 		t.Fatal("the other stack was changed")
@@ -392,9 +390,7 @@ func TestSwitchingAgentsOnNeedsThePassword(t *testing.T) {
 	state(false)
 
 	// A file that cannot be read is off, and replacing it needs the password.
-	if err := os.WriteFile(filepath.Join(rig.dir, "agents.json"), []byte(`{"on":true`), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(rig.dir, "agents.json"), `{"on":true`)
 	post(403, false, "")
 	post(200, false, rig.password)
 	state(false)

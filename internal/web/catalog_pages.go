@@ -9,12 +9,42 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/catalog"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
 )
+
+// catalogPages are the ready-made apps, the snippets, and the stacks made of them.
+type catalogPages struct{ *Handler }
+
+func (h *catalogPages) routes(r router) {
+	r.short.Get("/api/catalog", h.apiCatalog)
+	r.short.Post("/api/catalog/stacks", h.apiCatalogCreate)
+	r.short.Get("/api/stacks/{name}/recipe", h.apiStackRecipe)
+	r.short.Get("/catalog", h.catalogPage)
+	r.short.Get("/catalog/{source}/{app}", h.catalogAppPage)
+	r.short.Post("/web/catalog/{source}/{app}", h.catalogCreate)
+	r.short.Get("/settings/catalogs", h.settingsCatalogs)
+	r.short.Get("/stacks/{name}/recipe", h.recipePage)
+	r.short.Post("/stacks/{name}/recipe", h.recipePreview)
+	r.short.Post("/stacks/{name}/recipe/accept", h.recipeAccept)
+	r.short.Post("/stacks/{name}/recipe/skip", h.recipeSkip)
+	r.short.Post("/settings/catalogs/{id}/remove", h.catalogChange(removeCatalog))
+	r.long.Post("/settings/catalogs", h.catalogChange(addCatalog))
+	r.long.Post("/settings/catalogs/{id}/refresh", h.catalogChange(refreshCatalog))
+	r.short.Get("/recipes", h.recipeList)
+	r.short.Get("/web/recipes", h.recipeRows)
+	r.short.Get("/recipes/new", h.recipeNew)
+	r.short.Post("/web/recipes", h.recipeCreate)
+	r.short.Get("/recipes/{slug}/edit", h.recipeEditor)
+	r.short.Put("/web/recipes/{slug}", h.recipeUpdate)
+	r.short.Delete("/web/recipes/{slug}", h.recipeDelete)
+	r.short.Get("/recipe-stacks/{id}", h.recipeStackForm)
+	r.short.Post("/web/recipe-stacks/{id}", h.recipeStackCreate)
+}
 
 type catalogListData struct {
 	pageData
@@ -23,14 +53,14 @@ type catalogListData struct {
 	Unreadable bool
 }
 
-func (h *Handler) catalogPage(w http.ResponseWriter, r *http.Request) {
-	d := &catalogListData{pageData: pageData{Page: "stacks", ParentHref: "/stacks/new"}}
+func (h *catalogPages) catalogPage(w http.ResponseWriter, r *http.Request) {
+	d := &catalogListData{pageData: h.head(r, "stacks").under("/stacks/new")}
 	shelves, unreadable := h.catalogShelves()
 	d.Unreadable = unreadable
 	d.Apps, d.Problems = listedApps(shelves)
 	// Apps of one name stay beside each other, each with whose it is.
 	slices.SortStableFunc(d.Apps, func(a, b apiApp) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
-	h.render(w, r, "catalog/index.html", d)
+	h.render(w, "catalog/index.html", d)
 }
 
 // catalogHostChoice is a paired host as the form offers it. Why says it cannot
@@ -47,28 +77,28 @@ type catalogAppData struct {
 	Hosts        []catalogHostChoice
 }
 
-func (h *Handler) catalogAppPage(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) catalogAppPage(w http.ResponseWriter, r *http.Request) {
 	app, shelf, err := h.catalogApp(chi.URLParam(r, "source"), chi.URLParam(r, "app"))
 	if err != nil {
 		http.Error(w, "App not found", http.StatusNotFound)
 		return
 	}
-	d := &catalogAppData{pageData: pageData{Page: "stacks", ParentHref: "/catalog"}, Source: shelf.ID, App: app, NeedsSecrets: len(app.SecretNames()) > 0}
+	d := &catalogAppData{pageData: h.head(r, "stacks").under("/catalog"), Source: shelf.ID, App: app, NeedsSecrets: len(app.SecretNames()) > 0}
 	if shelf.Source != nil {
 		d.From = shelf.Where()
 	}
 	d.Hosts = h.catalogHostChoices(d.NeedsSecrets)
-	h.render(w, r, "catalog/app.html", d)
+	h.render(w, "catalog/app.html", d)
 }
 
 // catalogHostChoices reads what each host last said of itself; nothing is asked
 // of it until the form is sent.
-func (h *Handler) catalogHostChoices(secrets bool) []catalogHostChoice {
-	if !h.deploys.PairedOn() {
+func (h *catalogPages) catalogHostChoices(secrets bool) []catalogHostChoice {
+	if !h.Deploys.PairedOn() {
 		return nil
 	}
 	var out []catalogHostChoice
-	for _, host := range h.hosts.dir.List() {
+	for _, host := range h.fleet.dir.List() {
 		c := catalogHostChoice{ID: host.ID, Name: host.Name}
 		if c.Name == "" {
 			c.Name = host.ID
@@ -85,7 +115,7 @@ func (h *Handler) catalogHostChoices(secrets bool) []catalogHostChoice {
 }
 
 // catalogCreate makes a stack from the submitted form, or nothing.
-func (h *Handler) catalogCreate(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) catalogCreate(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	app, shelf, err := h.catalogApp(chi.URLParam(r, "source"), chi.URLParam(r, "app"))
 	if err != nil {
@@ -129,9 +159,9 @@ type catalogSettingsData struct {
 	Catalogs                   []catalogRow
 }
 
-func (h *Handler) settingsCatalogs(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) settingsCatalogs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := &catalogSettingsData{pageData: pageData{Page: "settings"}, BrowserSession: auth.CookieAuthenticated(r)}
+	d := &catalogSettingsData{pageData: h.head(r, "settings"), BrowserSession: auth.CookieAuthenticated(r)}
 	shelves, unreadable := h.catalogShelves()
 	d.Unreadable = unreadable
 	for _, s := range shelves {
@@ -140,15 +170,15 @@ func (h *Handler) settingsCatalogs(w http.ResponseWriter, r *http.Request) {
 				Fetched: s.Source.Fetched.Format("2006-01-02 15:04 UTC"), Problem: s.Problem, Apps: len(s.Apps), Broken: s.Broken})
 		}
 	}
-	h.render(w, r, "settings/catalogs.html", d)
+	h.render(w, "settings/catalogs.html", d)
 }
 
 // catalogChange runs one change to the added catalogs, which only the owner's
 // browser session may make: a clone uses the saved Git credentials.
-func (h *Handler) catalogChange(change func(context.Context, *catalog.Sources, *http.Request) error) http.HandlerFunc {
+func (h *catalogPages) catalogChange(change func(context.Context, *catalog.Sources, *http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if h.auth == nil || h.catalogSources == nil || !auth.CookieAuthenticated(r) {
+		if !auth.CookieAuthenticated(r) {
 			http.Error(w, "Sign in with a browser session to manage catalogs.", http.StatusForbidden)
 			return
 		}
@@ -159,7 +189,7 @@ func (h *Handler) catalogChange(change func(context.Context, *catalog.Sources, *
 		}
 		ctx, cancel := git.CreateContext(r.Context(), 0)
 		defer cancel()
-		if err := change(ctx, h.catalogSources, r); err != nil {
+		if err := change(ctx, h.Catalogs, r); err != nil {
 			h.renderAlert(w, "error", catalogFailure(err))
 			return
 		}
@@ -196,20 +226,4 @@ func refreshCatalog(ctx context.Context, s *catalog.Sources, r *http.Request) er
 
 func removeCatalog(_ context.Context, s *catalog.Sources, r *http.Request) error {
 	return s.Remove(chi.URLParam(r, "id"))
-}
-
-func (h *Handler) mountCatalogPages(r chi.Router) {
-	r.Get("/catalog", h.catalogPage)
-	r.Get("/catalog/{source}/{app}", h.catalogAppPage)
-	r.Post("/web/catalog/{source}/{app}", h.catalogCreate)
-	r.Get("/settings/catalogs", h.settingsCatalogs)
-	h.mountNewerRecipes(r)
-	r.Post("/settings/catalogs/{id}/remove", h.catalogChange(removeCatalog))
-}
-
-// mountCatalogFetches registers the routes that clone, which take as long as a
-// Git stack's creation.
-func (h *Handler) mountCatalogFetches(r chi.Router) {
-	r.Post("/settings/catalogs", h.catalogChange(addCatalog))
-	r.Post("/settings/catalogs/{id}/refresh", h.catalogChange(refreshCatalog))
 }

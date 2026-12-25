@@ -1,7 +1,6 @@
 package hostdeploy
 
 import (
-	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -11,13 +10,14 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A network is named as external by a stack's last deploy that succeeded and by
 // what was planned since, on that engine only.
 func TestExternalNetworks(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "records")
-	s := New(nil, NewStore(dir), nil)
+	records := filepath.Join(t.TempDir(), "records")
+	s := Bare(t, dir{}, NewStore(records), nil)
 	n := 0
 	save := func(stack, engine string, state State, outcome Outcome, age time.Duration, networks ...string) {
 		t.Helper()
@@ -48,9 +48,7 @@ func TestExternalNetworks(t *testing.T) {
 		t.Fatalf("%v, %v", got, err)
 	}
 	// What cannot be read is not taken to name nothing.
-	if err := os.WriteFile(filepath.Join(dir, "web", strings.Repeat("f", 32)+".json"), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(records, "web", strings.Repeat("f", 32)+".json"), "{")
 	if _, err := s.ExternalNetworks("e1", stacks); err == nil {
 		t.Fatal("an unreadable record was passed over")
 	}

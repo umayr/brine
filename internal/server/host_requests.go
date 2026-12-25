@@ -58,7 +58,7 @@ func (h hostStacks) Request(r *http.Request, stack, id string) (*api.HostRequest
 	}
 	rec := records[at]
 	out := h.requestShown(rec)
-	if out.State == api.RequestEnded && h.s.web != nil {
+	if out.State == api.RequestEnded {
 		told := h.told(r.Context(), hostdeploy.AutomateResult{Record: rec})
 		out.Note, out.Jobs, out.Snapshots, out.Checks, out.Output = told.Note, jobsRun(rec), told.Snapshots, told.Checks, told.Output
 	}
@@ -80,7 +80,7 @@ func (h hostStacks) Requests(r *http.Request, stack string) ([]api.HostRequest, 
 // sentRequests are the requests of the stack as it is now, newest first, and not
 // those of an earlier one of its name.
 func (h hostStacks) sentRequests(r *http.Request, stack string) ([]*hostdeploy.Record, error) {
-	st, err := h.s.store.Get(stack)
+	st, err := h.s.Stacks.Get(stack)
 	if err != nil {
 		return nil, err
 	}

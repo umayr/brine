@@ -66,19 +66,19 @@ func plannerName(rec *hostdeploy.Record) string {
 }
 
 // approvalOf is nil where rec needs no second person.
-func (h *Handler) approvalOf(ctx context.Context, rec *hostdeploy.Record) *approvalView {
-	stack, err := h.store.Get(rec.Stack)
+func (h *deployPages) approvalOf(ctx context.Context, rec *hostdeploy.Record) *approvalView {
+	stack, err := h.Stacks.Get(rec.Stack)
 	if err != nil || stack.Approval == nil || !rec.NeedsSecondPerson() {
 		return nil
 	}
-	_, err = h.hostDeploy.MayApply(ctx, rec)
+	_, err = h.Deploys.Requests.MayApply(ctx, rec)
 	// With the setting off, only a plan from before has anything to say.
 	if !stack.Approval.Required && err == nil {
 		return nil
 	}
 	v := &approvalView{PlannedBy: plannerName(rec), By: rec.PlannedBy, Planned: rec.CreatedAt}
 	// Unread, none is named; the stack page says its records cannot be read.
-	others, _ := h.hostDeploy.WaitingPlans(rec.Stack)
+	others, _ := h.Deploys.Requests.WaitingPlans(rec.Stack)
 	for _, o := range others {
 		if o.RequestID != rec.RequestID && !o.Expired(time.Now()) {
 			v.Others = append(v.Others, otherPlan{ID: o.RequestID, PlannedBy: plannerName(o), Planned: o.CreatedAt})
@@ -108,11 +108,8 @@ type waitingView struct {
 	Expired bool
 }
 
-func (h *Handler) waitingOf(stack string) *waitingView {
-	if h.hostDeploy == nil {
-		return nil
-	}
-	rec, err := h.hostDeploy.Waiting(stack)
+func (h *deployPages) waitingOf(stack string) *waitingView {
+	rec, err := h.Deploys.Requests.Waiting(stack)
 	if err != nil || rec == nil {
 		return nil
 	}
@@ -129,15 +126,12 @@ type waitingPlan struct {
 // waitingPlans are the waiting plans of stacks. A person's expired plan is
 // left to its stack's page; an automatic one stays, as nothing else would say
 // that its commit was never deployed.
-func (h *Handler) waitingPlans(stacks []*store.Stack, now time.Time) (out []waitingPlan) {
-	if h.hostDeploy == nil {
-		return nil
-	}
+func (h *deployPages) waitingPlans(stacks []*store.Stack, now time.Time) (out []waitingPlan) {
 	for _, s := range stacks {
 		if s.Approval == nil || !s.Approval.Required {
 			continue
 		}
-		rec, err := h.hostDeploy.Waiting(s.Name)
+		rec, err := h.Deploys.Requests.Waiting(s.Name)
 		if err != nil {
 			continue // the records' own item says they cannot be read
 		}
@@ -151,12 +145,12 @@ func (h *Handler) waitingPlans(stacks []*store.Stack, now time.Time) (out []wait
 
 // hostWaiting shows the review of a plan that waits, to whoever may apply: the
 // newest, or the one the request names.
-func (h *Handler) hostWaiting(w http.ResponseWriter, r *http.Request) {
+func (h *deployPages) hostWaiting(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, false)
 	if !ok {
 		return
 	}
-	all, err := h.hostDeploy.WaitingPlans(stack.Name)
+	all, err := h.Deploys.Requests.WaitingPlans(stack.Name)
 	if err != nil {
 		h.hostNotice(w, r, h.stackMessage(stack, err))
 		return
@@ -173,18 +167,18 @@ func (h *Handler) hostWaiting(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "No plan is waiting", Text: "It was applied, discarded or replaced. Reload to see the stack as it is."})
 		return
 	}
-	d, err := reviewView(r.Context(), h, rec, h.csrf(r))
+	d, err := reviewView(r.Context(), h.Handler, rec, h.csrf(r))
 	if err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It is stored but cannot be read back."})
 		return
 	}
-	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.deploys.AutoDeploys(stack)
-	h.renderPartial(w, r, "host-review", d)
+	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.Deploys.AutoDeploys(stack)
+	h.render(w, "host-review", d)
 }
 
 // stackApproval turns Needs a second person on or off. Turning it off asks what
 // making a token asks.
-func (h *Handler) stackApproval(required bool) http.HandlerFunc {
+func (h *deployPages) stackApproval(required bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
 			http.Error(w, "Only an owner, signed in with a browser session, can change this.", http.StatusForbidden)
@@ -202,12 +196,12 @@ func (h *Handler) stackApproval(required bool) http.HandlerFunc {
 			return
 		}
 		if !required {
-			if err := h.auth.Confirm(r, r.PostFormValue("password")); err != nil {
+			if err := h.Auth.Confirm(r, r.PostFormValue("password")); err != nil {
 				http.Error(w, sentence(err.Error())+". Nothing was changed.", tokenStatus(err))
 				return
 			}
 		}
-		if err := h.store.SetApproval(name, required, auth.Identity(r)); err != nil {
+		if err := h.Stacks.SetApproval(name, required, auth.Identity(r)); err != nil {
 			status := http.StatusInternalServerError
 			if errors.Is(err, store.ErrStackNotFound) {
 				status = http.StatusNotFound

@@ -10,41 +10,31 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // Validation and format run in process; a runner without Dill's host package
 // answers with an error, which is shown as a failure, never as a valid draft or
 // formatted text. Drafts that cannot be checked are refused before any runner.
 func TestEditorDraftValidationAndFormat(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = st.Create("test", "saved"); err != nil {
-		t.Fatal(err)
-	}
-	if err = st.WriteFile("test", "other.pkl", "other"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "test", "saved")
+	testutil.OK(t, st.WriteFile("test", "other.pkl", "other"))
 	stack, err := st.Get("test")
 	if err != nil {
 		t.Fatal(err)
 	}
 	moduleDir := filepath.Join(filepath.Dir(stack.PklPath), "modules")
-	if err := os.Mkdir(moduleDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(moduleDir, "nested.pkl"), []byte("saved"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Mkdir(moduleDir, 0700))
+	testutil.Write(t, filepath.Join(moduleDir, "nested.pkl"), "saved")
 	runner := dill.New()
 	runner.Engine = "docker"
 	runner.Socket = "/synthetic/engine.sock"
 	runner.ResolveStack = func(string) (string, error) { return "test", nil }
-	h := &Handler{store: st, agent: agent.NewLocalAgent(nil, runner)}
+	h := newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner)})
 	request := func(values url.Values, format bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", "/", strings.NewReader(values.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -53,9 +43,9 @@ func TestEditorDraftValidationAndFormat(t *testing.T) {
 		r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route))
 		w := httptest.NewRecorder()
 		if format {
-			h.stackFmt(w, r)
+			h.editor.stackFmt(w, r)
 		} else {
-			h.stackValidate(w, r)
+			h.editor.stackValidate(w, r)
 		}
 		return w
 	}
@@ -86,14 +76,14 @@ func TestEditorDraftValidationAndFormat(t *testing.T) {
 // Diagnostics Dill reported are escaped; only entries for the file open in the
 // draft editor are buttons.
 func TestEditorValidationRendersDillDiagnostics(t *testing.T) {
-	h := &Handler{}
+	h := newHandler(t, Deps{})
 	failure := &dill.EvaluatorError{Message: "bad <b>x</b>", Diagnostics: []dill.Diagnostic{
 		{File: "other.pkl", Line: 3, Message: "oops <img src=x onerror=1>"},
 		{File: "modules/shared.pkl", Line: 7, Message: "referenced from here: y"},
 	}}
 	render := func(prefix, editorFile string, draft bool) string {
 		w := httptest.NewRecorder()
-		h.renderValidationFailure(w, prefix, failure, editorFile, draft)
+		h.editor.renderValidationFailure(w, prefix, failure, editorFile, draft)
 		return w.Body.String()
 	}
 	draft := render("Draft validation failed:\n", "other.pkl", true)

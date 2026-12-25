@@ -6,15 +6,15 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // storageRig is a stack on a paired host whose agent checks storage.
 func storageRig(t *testing.T) *rig {
 	t.Helper()
 	r := newRig(t)
-	if err := r.stacks.SetHost("web", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.stacks.SetHost("web", "h1"))
 	r.host.Actions = []string{"up", "start", "stop", "restart", "recover"}
 	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_STORAGE}
 	return r
@@ -55,7 +55,7 @@ func TestMayKeep(t *testing.T) {
 	if err := may(); !errors.Is(err, hostdeploy.ErrStackMoving) {
 		t.Error("moving:", err)
 	}
-	r.Requests.Moving = nil
+	r.Requests.Moving = hosttest.NotMoving
 
 	ask(hostdeploy.ActionStop)
 	if err := may(); !errors.Is(err, ErrStoppedByPerson) {
@@ -72,9 +72,7 @@ func TestMayKeep(t *testing.T) {
 func TestAgentSourceIsNotKept(t *testing.T) {
 	r := storageRig(t)
 	r.deploy(t)
-	if err := r.stacks.MarkAgentSource("web", ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.stacks.MarkAgentSource("web", ""))
 	if _, err := r.MayKeep(t.Context(), r.stack(t)); err == nil {
 		t.Error("an unreviewed source may be started")
 	}

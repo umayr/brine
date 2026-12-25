@@ -14,7 +14,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // localDir is Brine's own agent and nothing else: no host is paired.
@@ -37,10 +37,9 @@ func (d *localDir) Client(id string) (agentapi.HostServiceClient, error) {
 func newLocalDeployRig(t *testing.T) (*deployRig, *localDir) {
 	t.Helper()
 	r := newDeployRig(t)
-	r.handler.hosts = nil // no paired hosts, as without sign-in
+	r.handler.fleet = nil // no paired hosts, as without sign-in
 	dir := &localDir{host: r.host}
-	r.svc = hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil)
-	enableDeploys(t, r.handler, r.svc, true)
+	r.svc = enableDeploys(t, r.handler, hosttest.Requests(dir, hostdeploy.NewStore(t.TempDir())), true)
 	return r, dir
 }
 
@@ -128,7 +127,7 @@ func TestLocalStackWithoutLocalDeploysCannotDeploy(t *testing.T) {
 	if w := r.post("/web/stacks/web/host/plan", nil); !strings.Contains(w.Body.String(), "This stack deploys locally") || len(r.host.PlanReqs) != 0 {
 		t.Fatalf("plan: %d %s", w.Code, w.Body.String())
 	}
-	r.handler.hosts = nil
+	r.handler.fleet = nil
 	r.remake(t)
 	if w := r.post("/web/stacks/web/host/plan", nil); w.Code != 404 {
 		t.Fatalf("plan with hosts and local deploys off: %d", w.Code)
@@ -150,7 +149,7 @@ func TestExistingLocalStackDeploysAndGoesDownWithoutHistory(t *testing.T) {
 		t.Fatalf("plan: %s", body)
 	}
 	for _, action := range []hostdeploy.Action{hostdeploy.ActionUp, hostdeploy.ActionDown} {
-		out, err := r.handler.deploys.Run(context.Background(), "web", "token", action, "", nil)
+		out, err := r.handler.Deploys.Run(context.Background(), "web", "token", action, "", nil)
 		if err != nil || out.Record == nil || out.Record.TakeOver || out.Record.NotDeployedByBrine {
 			t.Fatalf("%s: %+v %v", action, out.Record, err)
 		}
@@ -160,7 +159,7 @@ func TestExistingLocalStackDeploysAndGoesDownWithoutHistory(t *testing.T) {
 	}
 	// The broker and secret labels are still refused on a local stack.
 	r.host.Existing = []*agentapi.Container{{Stack: "web", Labels: map[string]string{"dill.broker-handle": "x"}}}
-	if _, err := r.handler.deploys.Run(context.Background(), "web", "token", hostdeploy.ActionUp, "", nil); !errors.Is(err, hostdeploy.ErrTakeOverLabel) {
+	if _, err := r.handler.Deploys.Run(context.Background(), "web", "token", hostdeploy.ActionUp, "", nil); !errors.Is(err, hostdeploy.ErrTakeOverLabel) {
 		t.Fatalf("broker label: %v", err)
 	}
 }
@@ -173,26 +172,20 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	// stack's.
 	rec := hosttest.Record(hostdeploy.LocalHost, "up", "failed", "workspace", "", -2*time.Minute, "")
 	rec.Stack = "web"
-	if err := r.svc.Store.Save(rec); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.svc.Store.Save(rec))
 	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
 	if !strings.Contains(page, "<span>Deploy failed. The host did not say why") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) || !strings.Contains(page, "failed") {
 		t.Fatalf("the agent's failed deploy is not in an alert: %s", page)
 	}
 	older := hosttest.Record(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -time.Minute, "")
 	older.Stack = "web"
-	if err := r.svc.Store.Save(older); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.svc.Store.Save(older))
 	if page = r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, "<span>Deploy failed. The host did not say why") {
 		t.Fatal("an older failed request hid the agent's newer failure")
 	}
 	newer := hosttest.Record(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -3*time.Minute, "")
 	newer.Stack = "web"
-	if err := r.svc.Store.Save(newer); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.svc.Store.Save(newer))
 	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
 	if !strings.Contains(page, "<span>Restart failed. The host did not say why") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) {
 		t.Fatalf("the newer failed request is not in an alert: %s", page)
@@ -200,9 +193,7 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	// Once something later succeeds, no earlier failure is news any more.
 	later := hosttest.Record(hostdeploy.LocalHost, "down", "succeeded", "workspace", "", -4*time.Minute, "")
 	later.Stack = "web"
-	if err := r.svc.Store.Save(later); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.svc.Store.Save(later))
 	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
 	if strings.Contains(page, "<span>Restart failed. The host did not say why") || strings.Contains(page, "<span>Deploy failed. The host did not say why") {
 		t.Fatalf("a failure from before a success is still in an alert: %s", page)
@@ -217,9 +208,7 @@ func TestPlanWithoutTheEntrypointSendsNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(stack.PklPath); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Remove(stack.PklPath))
 	w := r.post("/web/stacks/web/host/plan", nil)
 	body := w.Body.String()
 	if !strings.Contains(body, "The source cannot be read") || !strings.Contains(body, "its entrypoint "+stack.EffectiveEntrypoint()+" is not among the stack&#39;s files. Nothing was sent.") {
@@ -264,12 +253,9 @@ func TestContainerPageStartIsOffWhileItRuns(t *testing.T) {
 // confirmation names it.
 func TestLocalStackDeleteNamesTheDataFolderThatStays(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
-	recipes, err := store.NewFSRecipeStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.handler.recipes = recipes
-	r.handler.SetLocalStackData("/srv/brine/local-agent/stacks")
+	recipes := testutil.Recipes(t, "")
+	r.handler.Recipes = recipes
+	r.handler.LocalData = "/srv/brine/local-agent/stacks"
 	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
 	if !strings.Contains(body, `The folder /srv/brine/local-agent/stacks/web, with its bound files and the data its containers wrote, stays on Brine's own host.`) {
 		i := strings.Index(body, "Delete stack")

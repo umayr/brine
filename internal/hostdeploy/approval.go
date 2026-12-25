@@ -60,9 +60,6 @@ func (r *Record) Expired(now time.Time) bool { return now.Sub(r.CreatedAt) > App
 // approval is the stack's setting, nil when it was never set. One that cannot
 // be read refuses.
 func (s *Service) approval(stack string) (*store.Approval, error) {
-	if s.Approval == nil {
-		return nil, nil
-	}
 	a, err := s.Approval(stack)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errApprovalUnread, err)
@@ -102,11 +99,9 @@ func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (str
 	}
 	if rec.PlannedBy == AutomaticPlanner || rec.ByToken {
 		// Who had changed it at the plan, and who has since.
-		var now []string
-		if s.Changers != nil {
-			if now, err = s.Changers(rec.Stack); err != nil {
-				return "", fmt.Errorf("%w: %w", errApprovalUnread, err)
-			}
+		now, err := s.Changers(rec.Stack)
+		if err != nil {
+			return "", fmt.Errorf("%w: %w", errApprovalUnread, err)
 		}
 		if slices.Contains(rec.ChangedBy, who) || slices.Contains(now, who) {
 			return "", ErrOwnSource
@@ -140,7 +135,7 @@ func (s *Service) StillOfStack(ctx context.Context, rec *Record) error {
 	if revision != rec.BindingsRevision {
 		return ErrBindingsChanged
 	}
-	if s.Current == nil || rec.ArchiveDigest == "" || rec.GoBack != "" || rec.Base != "" {
+	if rec.ArchiveDigest == "" || rec.GoBack != "" || rec.Base != "" {
 		return nil
 	}
 	return s.stillItsFiles(ctx, rec)
@@ -238,7 +233,7 @@ func deployedAll(r *Record) bool {
 // settleChanges ends the record of who changed what, once a deploy that a second
 // person approved has succeeded.
 func (s *Service) settleChanges(r *Record) {
-	if s.ChangesDeployed == nil || r.ApprovedBy == "" || !deployedAll(r) {
+	if r.ApprovedBy == "" || !deployedAll(r) {
 		return
 	}
 	if err := s.ChangesDeployed(r.Stack, r.ReadAt); err != nil {

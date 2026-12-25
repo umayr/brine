@@ -15,18 +15,11 @@ type DiskUsage interface {
 	StackDeleted(stack string) error
 }
 
-// SetDiskUsage is startup-only.
-func (s *Startup) SetDiskUsage(d DiskUsage) { s.ih.disk, s.sh.disk = d, d }
-
 // diskHost is the host a request names with ?host=, this machine without one.
 func (h *imageHandler) diskHost(w http.ResponseWriter, r *http.Request) (string, bool) {
 	w.Header().Set("Cache-Control", "no-store")
-	rm, ok := h.hosts.pairedHost(w, r)
+	rm, ok := h.paired.pairedHost(w, r)
 	if !ok {
-		return "", false
-	}
-	if h.disk == nil {
-		writeError(w, http.StatusServiceUnavailable, "Disk usage needs Brine's own agent, which is not running")
 		return "", false
 	}
 	if rm != nil {
@@ -55,7 +48,7 @@ func (h *imageHandler) diskUsage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	usage, err := h.disk.DiskUsage(r.Context(), host)
+	usage, err := h.Disk.DiskUsage(r.Context(), host)
 	if err != nil {
 		diskFailure(w, err)
 		return
@@ -77,7 +70,7 @@ func (h *imageHandler) removeUnused(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	removal, err := h.disk.RemoveImages(r.Context(), host, req.Review, req.Images)
+	removal, err := h.Disk.RemoveImages(r.Context(), host, req.Review, req.Images)
 	switch {
 	case removal != nil:
 		writeJSON(w, http.StatusOK, removal)

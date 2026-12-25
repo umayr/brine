@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A module below the top level is part of what a workspace stack deploys, on
@@ -22,12 +23,8 @@ func TestWorkspaceArchiveCarriesNestedModules(t *testing.T) {
 	stack, _ := r.stacks.Get("web")
 	folder := filepath.Dir(stack.PklPath)
 	for p, c := range map[string]string{"lib/x.pkl": "x = 1\n", "lib/deep/PklProject": "p\n", "data/db/blob.bin": "binary", "data/notes.txt": "n", ".git/config.pkl": "no"} {
-		if err := os.MkdirAll(filepath.Join(folder, filepath.Dir(p)), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(folder, p), []byte(c), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.MkdirAll(filepath.Join(folder, filepath.Dir(p)), 0o700))
+		testutil.Write(t, filepath.Join(folder, p), c)
 	}
 	archive := func() (map[string]string, error) {
 		src, err := r.Source(context.Background(), stack, nil)
@@ -63,9 +60,7 @@ func TestWorkspaceArchiveCarriesNestedModules(t *testing.T) {
 	// A module that is a link is a source that cannot be read.
 	outside := filepath.Join(t.TempDir(), "o.pkl")
 	os.WriteFile(outside, []byte("o"), 0o600)
-	if err := os.Symlink(outside, filepath.Join(folder, "lib", "link.pkl")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Symlink(outside, filepath.Join(folder, "lib", "link.pkl")))
 	if _, err := archive(); err == nil || !strings.Contains(err.Error(), "lib/link.pkl") {
 		t.Fatalf("link: %v", err)
 	}
@@ -109,17 +104,9 @@ func TestGitStackEditorFilesAreSentStrictly(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRig(t)
-			repo, err := r.stacks.RepoDir("g")
-			if err != nil {
-				t.Fatal(err)
-			}
+			repo := testutil.Repo(t, r.stacks, "g")
 			app := filepath.Join(repo, "apps", "db")
-			if err = os.MkdirAll(app, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err = os.WriteFile(filepath.Join(app, "compose.pkl"), []byte("amends \"dill.pkl\"\n"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.Write(t, filepath.Join(app, "compose.pkl"), "amends \"dill.pkl\"\n")
 			git := func(args ...string) {
 				t.Helper()
 				cmd := exec.Command("git", append([]string{"-c", "user.email=t@example.invalid", "-c", "user.name=t"}, args...)...)
@@ -131,13 +118,11 @@ func TestGitStackEditorFilesAreSentStrictly(t *testing.T) {
 			git("init", "-q")
 			git("add", ".")
 			git("commit", "-q", "-m", "source")
-			if _, err = r.stacks.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main", Folder: "apps/db"}, "compose.pkl"); err != nil {
+			if _, err := r.stacks.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main", Folder: "apps/db"}, "compose.pkl"); err != nil {
 				t.Fatal(err)
 			}
 			// An editor file nobody committed.
-			if err = c.make(t, app); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, c.make(t, app))
 			t.Cleanup(func() { os.Chmod(filepath.Join(app, "extra.pkl"), 0o600) })
 			stack, err := r.stacks.Get("g")
 			if err != nil {
@@ -192,13 +177,9 @@ func TestGitStackSendsItsSourceNotItsBindData(t *testing.T) {
 	r := newRig(t)
 	repo, _ := r.stacks.RepoDir("g")
 	app := filepath.Join(repo, "apps", "db")
-	if err := os.MkdirAll(filepath.Join(app, "conf"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.MkdirAll(filepath.Join(app, "conf"), 0o700))
 	for name, body := range map[string]string{"compose.pkl": "amends \"dill.pkl\"\n", "conf/db.env": "A=1\n"} {
-		if err := os.WriteFile(filepath.Join(app, filepath.FromSlash(name)), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.Write(t, filepath.Join(app, filepath.FromSlash(name)), body)
 	}
 	git := func(args ...string) {
 		t.Helper()
@@ -216,19 +197,10 @@ func TestGitStackSendsItsSourceNotItsBindData(t *testing.T) {
 	}
 	// What the container wrote, and a file the editor added and nobody pushed.
 	data := filepath.Join(app, "data")
-	if err := os.MkdirAll(data, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(data, "rows"), []byte("ROWS"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(data, 0); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(data, "rows"), "ROWS")
+	testutil.OK(t, os.Chmod(data, 0))
 	t.Cleanup(func() { os.Chmod(data, 0o700) })
-	if err := r.stacks.WriteFile("g", "extra.pkl", "x = 1\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.stacks.WriteFile("g", "extra.pkl", "x = 1\n"))
 	st, err := r.stacks.Get("g")
 	if err != nil {
 		t.Fatal(err)
@@ -267,15 +239,9 @@ func TestGitStackWithNoTrackedFilesIsRefused(t *testing.T) {
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	r := newRig(t)
 	repo, _ := r.stacks.RepoDir("g")
-	if err := os.MkdirAll(filepath.Join(repo, "apps", "db"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "README"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "apps", "db", "compose.pkl"), []byte("x = 1\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.MkdirAll(filepath.Join(repo, "apps", "db"), 0o700))
+	testutil.Write(t, filepath.Join(repo, "README"), "x")
+	testutil.Write(t, filepath.Join(repo, "apps", "db", "compose.pkl"), "x = 1\n")
 	for _, args := range [][]string{{"init", "-q"}, {"add", "README"}, {"-c", "user.email=t@example.invalid", "-c", "user.name=t", "commit", "-q", "-m", "readme"}} {
 		c := exec.Command("git", args...)
 		c.Dir = repo

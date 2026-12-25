@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const repoRecipe = "amends \"dill.pkl\"\n"
@@ -43,8 +44,8 @@ func newRepoDeployRig(t *testing.T) *repoDeployRig {
 	if r.at, err = r.store.RepoDir("g"); err != nil { // <data>/stacks/g/repo
 		t.Fatal(err)
 	}
-	r.service = repos.New(filepath.Dir(filepath.Dir(filepath.Dir(r.at))), r.store, r.handler.git, r.handler.deploys.Lock)
-	r.handler.EnableRepositories(r.service)
+	r.service = repos.New(filepath.Dir(filepath.Dir(filepath.Dir(r.at))), r.store, r.handler.Git, r.handler.Deploys.Lock)
+	r.handler.Repos = r.service
 	r.remake(t)
 	repo, err := r.service.Connect(ctx, repos.Spec{URL: "file://" + r.origin})
 	if err != nil {
@@ -57,9 +58,7 @@ func newRepoDeployRig(t *testing.T) *repoDeployRig {
 	}
 	src := *st.Git
 	src.AutoDeploy = true
-	if err := r.store.UpdateGitSource("g", &src); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.UpdateGitSource("g", &src))
 	return r
 }
 
@@ -84,7 +83,7 @@ func (r *repoDeployRig) pass(sends int) {
 	if _, err := r.service.Sync(context.Background(), r.repo); err != nil {
 		r.t.Fatal(err)
 	}
-	if _, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); err != nil || r.host.Applies != sends {
+	if _, err := r.handler.Deploys.AutoDeployGit(context.Background(), "g"); err != nil || r.host.Applies != sends {
 		r.t.Fatalf("applies %d, want %d: %v", r.host.Applies, sends, err)
 	}
 }
@@ -108,26 +107,20 @@ func TestRepositoryStackAutoDeploy(t *testing.T) {
 	if out, err := exec.Command("git", "-C", origin, "config", "receive.denyCurrentBranch", "ignore").CombinedOutput(); err != nil {
 		t.Fatal(err, out)
 	}
-	if err := errors.Join(service.SetAllowChanges(r.repo, true), service.WriteFile(ctx, st, "compose.pkl", repoRecipe+"// three\n", "alice")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, errors.Join(service.SetAllowChanges(r.repo, true), service.WriteFile(ctx, st, "compose.pkl", repoRecipe+"// three\n", "alice")))
 	r.pass(2)
 	review, err := service.Review(ctx, st)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := service.Push(ctx, st, review.Token, ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, service.Push(ctx, st, review.Token, ""))
 	r.pass(3)
 
-	if err := os.Rename(origin, origin+".away"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Rename(origin, origin+".away"))
 	if _, err := service.Sync(ctx, r.repo); err == nil {
 		t.Fatal("a repository that is not there was synchronised")
 	}
-	if _, err := r.handler.deploys.AutoDeployGit(ctx, "g"); !errors.Is(err, deploys.ErrGitPull) || r.host.Applies != 3 {
+	if _, err := r.handler.Deploys.AutoDeployGit(ctx, "g"); !errors.Is(err, deploys.ErrGitPull) || r.host.Applies != 3 {
 		t.Fatal(err, r.host.Applies)
 	}
 }
@@ -163,7 +156,7 @@ func (r *repoDeployRig) approving() (backup func() error) {
 	r.svc.Approval = func(string) (*store.Approval, error) { return set, nil }
 	return func() error {
 		sent := r.host.Applies
-		out, err := r.handler.deploys.Backup(context.Background(), "g", "save", "id", nil)
+		out, err := r.handler.Deploys.Backup(context.Background(), "g", "save", "id", nil)
 		if out.Sent != (err == nil) || r.host.Applies != sent && err != nil {
 			r.t.Fatal(out.Sent, err)
 		}
@@ -189,10 +182,10 @@ func TestMovedRepositoryWaitsForAPerson(t *testing.T) {
 		if _, err := r.service.Sync(ctx, r.repo); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := r.handler.deploys.AutoDeployGit(ctx, "g"); !errors.Is(err, hostdeploy.ErrMovedSource) || r.host.Applies != 1 {
+		if _, err := r.handler.Deploys.AutoDeployGit(ctx, "g"); !errors.Is(err, hostdeploy.ErrMovedSource) || r.host.Applies != 1 {
 			t.Fatal(err, r.host.Applies)
 		}
-		if _, err := r.handler.deploys.Backup(ctx, "g", "save", "id", nil); !errors.Is(err, hostdeploy.ErrMovedSource) {
+		if _, err := r.handler.Deploys.Backup(ctx, "g", "save", "id", nil); !errors.Is(err, hostdeploy.ErrMovedSource) {
 			t.Fatal(err)
 		}
 	}
@@ -205,15 +198,11 @@ func TestMovedRepositoryWaitsForAPerson(t *testing.T) {
 
 	// Nor is there a plan while the new place is only half there.
 	unfinished := filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(r.at))), "repositories", r.repo, "next")
-	if err := os.Mkdir(unfinished, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Mkdir(unfinished, 0o700))
 	if w := r.post("/web/stacks/g/host/plan", nil); strings.Contains(w.Body.String(), "data-request=") {
 		t.Fatal("planned", w.Body)
 	}
-	if err := os.Remove(unfinished); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Remove(unfinished))
 	r.apply(2)
 	r.commit(other, "g/compose.pkl", text+"// last\n")
 	r.pass(3)
@@ -226,24 +215,18 @@ func TestMovedRepositoryWithTheSameFilesGoesOn(t *testing.T) {
 	for name, text := range map[string]string{"g/conf/site.conf": "a", "g/run.sh": "#!/bin/sh\n"} {
 		r.commit(r.origin, name, text)
 	}
-	if err := errors.Join(os.Chmod(filepath.Join(r.origin, "g/run.sh"), 0o700), os.Symlink("conf/site.conf", filepath.Join(r.origin, "g/link"))); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, errors.Join(os.Chmod(filepath.Join(r.origin, "g/run.sh"), 0o700), os.Symlink("conf/site.conf", filepath.Join(r.origin, "g/link"))))
 	r.commit(r.origin, "g/more", "x")
 	r.svc.BackupJob = func(context.Context, string) (string, error) { return "save", nil }
 	r.pass(1)
 	// Its files are older than the new copy will be.
 	old := time.Now().Add(-48 * time.Hour)
 	for _, name := range []string{"g/compose.pkl", "g/conf/site.conf", "g/conf"} {
-		if err := os.Chtimes(filepath.Join(r.at, name), old, old); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.Chtimes(filepath.Join(r.at, name), old, old))
 	}
 	r.apply(2)
 	backup := r.approving()
-	if err := backup(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, backup())
 
 	last := r.host.Applies
 	for _, name := range []string{"second", "third"} { // and once more from there
@@ -271,7 +254,7 @@ func TestMovedRepositoryWithTheSameFilesGoesOn(t *testing.T) {
 		t.Fatal("it is held")
 	}
 
-	r.svc.Approval = nil
+	r.svc.Approval = func(string) (*store.Approval, error) { return nil, nil }
 	r.commit(r.origin, "g/compose.pkl", repoRecipe+"// next\n")
 	r.pass(last + 1)
 }
@@ -282,9 +265,7 @@ func TestMovedRepositoryWithAnotherModeIsHeld(t *testing.T) {
 	r.pass(1)
 	other := filepath.Join(t.TempDir(), "other")
 	r.commit(other, "g/compose.pkl", repoRecipe)
-	if err := os.Chmod(filepath.Join(other, "g/compose.pkl"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Chmod(filepath.Join(other, "g/compose.pkl"), 0o700))
 	r.commit(other, "README", "x")
 	if m := r.move(other); m.Same || !m.Held || m.Note == "" {
 		t.Fatal(m)

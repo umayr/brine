@@ -4,31 +4,30 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	cerrdefs "github.com/containerd/errdefs"
 	"io"
 	"net/http"
 
+	cerrdefs "github.com/containerd/errdefs"
+
 	"github.com/go-chi/chi/v5"
-	"github.com/umayr/brine/internal/agent"
+
 	"github.com/umayr/brine/internal/engine"
 )
 
 type imageHandler struct {
-	agent agent.Agent
-	hosts *pairedHosts
-	disk  DiskUsage
+	*API
 }
 
 func (h *imageHandler) list(w http.ResponseWriter, r *http.Request) {
-	rm, ok := h.hosts.pairedHost(w, r)
+	rm, ok := h.paired.pairedHost(w, r)
 	if !ok {
 		return
 	}
 	if rm != nil {
-		h.hosts.listImages(w, r, rm)
+		h.paired.listImages(w, r, rm)
 		return
 	}
-	images, err := h.agent.Engine().ListImages(r.Context())
+	images, err := h.Agent.Engine().ListImages(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Image inventory unavailable; check the local container engine and retry")
 		return
@@ -70,7 +69,7 @@ func (h *imageHandler) pull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rm, ok := h.hosts.pairedHost(w, r)
+	rm, ok := h.paired.pairedHost(w, r)
 	if !ok {
 		return
 	}
@@ -80,14 +79,14 @@ func (h *imageHandler) pull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if rm != nil {
-		h.hosts.pullImage(w, r, rm, req.Ref, creds)
+		h.paired.pullImage(w, r, rm, req.Ref, creds)
 		return
 	}
 	if creds != nil {
 		writeError(w, http.StatusBadRequest, "Registry credentials are sent only with a paired host (?host=); a pull on Brine's own host takes none. Nothing was pulled.")
 		return
 	}
-	rc, err := h.agent.Engine().PullImage(r.Context(), req.Ref)
+	rc, err := h.Agent.Engine().PullImage(r.Context(), req.Ref)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Image pull unavailable; check the image reference and local container engine")
 		return
@@ -121,7 +120,7 @@ func streamPull(w http.ResponseWriter, rc io.Reader, broken string) {
 func (h *imageHandler) remove(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	force := r.URL.Query().Get("force") == "true"
-	rm, ok := h.hosts.pairedHost(w, r)
+	rm, ok := h.paired.pairedHost(w, r)
 	if !ok {
 		return
 	}
@@ -134,7 +133,7 @@ func (h *imageHandler) remove(w http.ResponseWriter, r *http.Request) {
 			}
 			list = rm.engine.ListImages
 		} else {
-			list = h.agent.Engine().ListImages
+			list = h.Agent.Engine().ListImages
 		}
 		images, err := list(r.Context())
 		if err != nil {
@@ -147,13 +146,13 @@ func (h *imageHandler) remove(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if rm != nil {
-		h.hosts.removeImage(w, r, rm, id, force)
+		h.paired.removeImage(w, r, rm, id, force)
 		return
 	}
 	// A forced removal also takes an image from under a stopped container, which
 	// must not happen to one an update set aside for a recovery.
 	if force {
-		containers, err := h.agent.Engine().ListContainers(r.Context())
+		containers, err := h.Agent.Engine().ListContainers(r.Context())
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "The containers could not be read, so the image was not removed")
 			return
@@ -163,10 +162,10 @@ func (h *imageHandler) remove(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := h.agent.Engine().RemoveImage(r.Context(), id, force); err != nil {
+	if err := h.Agent.Engine().RemoveImage(r.Context(), id, force); err != nil {
 		// A conflict is the engine's refusal: the image is still there.
 		if cerrdefs.IsConflict(err) {
-			why := engine.ImageInUse(r.Context(), h.agent.Engine().ListContainers, id)
+			why := engine.ImageInUse(r.Context(), h.Agent.Engine().ListContainers, id)
 			if why == "" {
 				why = "The engine refused to remove the image: something still depends on it, such as another name or an image built on it. Nothing was removed"
 			}

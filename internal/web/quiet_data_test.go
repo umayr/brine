@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestMachineNameIsNeverAWrongOne(t *testing.T) {
@@ -115,23 +116,16 @@ func TestVerdictPutsTheWorstFirst(t *testing.T) {
 func quietRig(t *testing.T) (*groupsRig, *store.FSStore) {
 	t.Helper()
 	rig := newGroupsRig(t)
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	rig.handler.store = st
+	st := testutil.Stacks(t, "")
+	useStacks(t, rig.handler, st)
 	return rig, st
 }
 
 func addStack(t *testing.T, st *store.FSStore, name, host string) {
 	t.Helper()
-	if _, err := st.Create(name, "amends \"x\"\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Create(t, st, name, "amends \"x\"\n")
 	if host != "" {
-		if err := st.SetHost(name, host); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, st.SetHost(name, host))
 	}
 }
 
@@ -227,7 +221,7 @@ func TestHostFilter(t *testing.T) {
 	if w := rig.do("GET", "/web/stacks?host="+id, nil, nil); w.Code == http.StatusOK {
 		t.Errorf("anonymous: %d", w.Code)
 	}
-	if w := unsigned(rig.handler.stackList, "/web/stacks?host="+id); w.Code != http.StatusNotFound {
+	if w := unsigned(rig.handler.stacks.stackList, "/web/stacks?host="+id); w.Code != http.StatusNotFound {
 		t.Errorf("no account, filtering by a paired host: %d", w.Code)
 	}
 }
@@ -290,7 +284,7 @@ func TestUsageSumLacksNothingSilently(t *testing.T) {
 
 func TestStackUsageRoute(t *testing.T) {
 	rig, st := quietRig(t)
-	rig.handler.engine = "docker"
+	rig.handler.Engine = "docker"
 	rig.local.Add(stackContainer("app", "web", "running", "Up"))
 	addStack(t, st, "app", "")
 	id, agentHandle := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ea", stackContainer("far", "web", "running", "Up")))
@@ -300,7 +294,7 @@ func TestStackUsageRoute(t *testing.T) {
 	if w := rig.do("GET", "/web/stacks/app/usage", nil, nil); w.Code == http.StatusOK {
 		t.Errorf("anonymous: %d", w.Code)
 	}
-	if w := unsigned(rig.handler.stackUsage, "/web/stacks/far/usage"); w.Code != http.StatusUnauthorized {
+	if w := unsigned(rig.handler.stacks.stackUsage, "/web/stacks/far/usage"); w.Code != http.StatusUnauthorized {
 		t.Errorf("no account on a paired host's stack: %d", w.Code)
 	}
 	if w := rig.get("/web/stacks/nope/usage"); w.Code != http.StatusNotFound {
@@ -315,13 +309,13 @@ func TestStackUsageRoute(t *testing.T) {
 		t.Errorf("old agent: %d %s", w.Code, w.Body)
 	}
 	// Podman's readings are shown as Docker's are.
-	rig.handler.engine = "podman"
+	rig.handler.Engine = "podman"
 	if w := rig.get("/web/stacks/app/usage"); !strings.Contains(w.Body.String(), "1.5%") {
 		t.Errorf("Podman: %s", w.Body)
 	}
 	// An engine that reports no readings is not why a stack with no containers
 	// shows none.
-	rig.handler.agent = agent.NewLocalAgent(struct{ engine.Engine }{rig.local}, nil)
+	rig.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(struct{ engine.Engine }{rig.local}, nil), rig.handler.Stacks, t.TempDir())
 	if w := rig.get("/web/stacks/bare/usage"); !strings.Contains(w.Body.String(), "has no containers") || strings.Contains(w.Body.String(), "does not report") {
 		t.Errorf("no containers: %s", w.Body)
 	}
@@ -347,11 +341,11 @@ func TestDashboardBodyHostLoad(t *testing.T) {
 	if w := rig.do("GET", "/web/dashboard", nil, nil); w.Code == http.StatusOK {
 		t.Errorf("anonymous: %d", w.Code)
 	}
-	if body := unsigned(rig.handler.dashboardBody, "/web/dashboard").Body.String(); strings.Contains(body, `data-host-metrics="live"`) || strings.Contains(body, "alpha") {
+	if body := unsigned(rig.handler.home.dashboardBody, "/web/dashboard").Body.String(); strings.Contains(body, `data-host-metrics="live"`) || strings.Contains(body, "alpha") {
 		t.Errorf("no account got live metrics or a paired host: %s", body)
 	}
 	half, total, free := 0.5, uint64(100), uint64(25)
-	rig.handler.noteSample(hostEvent{Host: id, CPU: &half, DiskTotal: &total, DiskAvailable: &free, ServerReceivedMS: time.Now().Add(-time.Minute).UnixMilli()})
+	rig.handler.hosts.noteSample(hostEvent{Host: id, CPU: &half, DiskTotal: &total, DiskAvailable: &free, ServerReceivedMS: time.Now().Add(-time.Minute).UnixMilli()})
 	agentHandle.Stop()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -432,7 +426,7 @@ func TestPairedReadsAreSharedUntilAChange(t *testing.T) {
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	engines := rig.handler.hosts.engines
+	engines := rig.handler.fleet.engines
 	read := func(ctx context.Context) {
 		t.Helper()
 		if _, err := engines.read(ctx, id, kindContainers); err != nil {

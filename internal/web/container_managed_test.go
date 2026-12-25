@@ -12,12 +12,13 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type managedWebEngine struct {
@@ -37,10 +38,7 @@ func (e *managedWebEngine) RestartContainer(context.Context, string) error { e.d
 func managedWebHandler(t *testing.T) (*Handler, *managedWebEngine) {
 	t.Helper()
 	dir := t.TempDir()
-	st, err := store.NewFSStore(filepath.Join(dir, "stacks"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, filepath.Join(dir, "stacks"))
 	stack, err := st.Create("demo", `config { engine = "docker" }`)
 	if err != nil {
 		t.Fatal(err)
@@ -54,14 +52,14 @@ func managedWebHandler(t *testing.T) (*Handler, *managedWebEngine) {
 		return "", dill.ErrStackUnresolved
 	}
 	eng := &managedWebEngine{info: engine.ContainerInfo{ID: "cid", State: "running", Stack: "demo", Labels: map[string]string{"dill.managed": "true", "dill.stack": "demo", "dill.service": "web"}}}
-	return &Handler{agent: agent.NewLocalAgent(eng, runner), store: st}, eng
+	return newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, runner), Stacks: st}), eng
 }
 
 // managedAgent turns local deploys on over a synthetic agent that lists every action.
 func managedAgent(t *testing.T, h *Handler) *hosttest.DeployHost {
 	t.Helper()
 	host := &hosttest.DeployHost{Actions: allActions}
-	enableDeploys(t, h, hostdeploy.New(&localDir{host: host}, hostdeploy.NewStore(t.TempDir()), nil), true)
+	enableDeploys(t, h, hosttest.Requests(&localDir{host: host}, hostdeploy.NewStore(t.TempDir())), true)
 	return host
 }
 
@@ -84,13 +82,13 @@ func TestManagedContainerWebRefusals(t *testing.T) {
 		h, eng := managedWebHandler(t)
 		host := managedAgent(t, h)
 		eng.info.Labels["dill.secret-enabled"] = "true"
-		if w := webPost(h.containerRestart, ""); w.Code == http.StatusOK || eng.directs != 0 || host.Applies != 0 || len(host.PlanReqs) != 0 {
+		if w := webPost(h.containers.containerRestart, ""); w.Code == http.StatusOK || eng.directs != 0 || host.Applies != 0 || len(host.PlanReqs) != 0 {
 			t.Fatalf("secret-enabled restart: %d direct=%d applies=%d", w.Code, eng.directs, host.Applies)
 		}
 	})
 	t.Run("local deploys off", func(t *testing.T) {
 		h, eng := managedWebHandler(t)
-		for _, handler := range []http.HandlerFunc{h.containerStart, h.containerStop, h.containerRestart} {
+		for _, handler := range []http.HandlerFunc{h.containers.containerStart, h.containers.containerStop, h.containers.containerRestart} {
 			if w := webPost(handler, ""); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "No action was taken") || eng.directs != 0 {
 				t.Fatalf("with local deploys off: %d %s direct=%d", w.Code, w.Body, eng.directs)
 			}
@@ -99,8 +97,8 @@ func TestManagedContainerWebRefusals(t *testing.T) {
 	t.Run("stack identity cannot be confirmed", func(t *testing.T) {
 		h, eng := managedWebHandler(t)
 		host := managedAgent(t, h)
-		h.agent.Dill().ResolveStack = func(string) (string, error) { return "", dill.ErrStackUnresolved }
-		if w := webPost(h.containerRestart, ""); w.Code != http.StatusConflict || eng.directs != 0 || host.Applies != 0 {
+		h.Agent.Dill().ResolveStack = func(string) (string, error) { return "", dill.ErrStackUnresolved }
+		if w := webPost(h.containers.containerRestart, ""); w.Code != http.StatusConflict || eng.directs != 0 || host.Applies != 0 {
 			t.Fatalf("unconfirmed identity: %d %s", w.Code, w.Body)
 		}
 	})
@@ -113,7 +111,7 @@ func TestManagedContainerThroughTheAgentFailureAndUnknown(t *testing.T) {
 		h, eng := managedWebHandler(t)
 		host := managedAgent(t, h)
 		host.Outcome = outcome
-		w := webPost(h.containerRestart, "")
+		w := webPost(h.containers.containerRestart, "")
 		if w.Code != http.StatusBadGateway || eng.directs != 0 || host.Applies != 1 {
 			t.Fatalf("%s: %d %s applies=%d", outcome, w.Code, w.Body, host.Applies)
 		}

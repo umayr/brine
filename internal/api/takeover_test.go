@@ -14,7 +14,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // namedStacks keeps the take-over volumes each call's request carried.
@@ -49,18 +49,11 @@ func (f *namedStacks) UpdatePull(r *http.Request, _, _ string, _ []engine.Regist
 // Every owner route that can be refused for a take-over takes the volumes the
 // caller saw in take_over_volumes, and carries none without it.
 func TestTakeOverVolumesPerRoute(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", "x"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetHost("demo", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "x")
+	testutil.OK(t, st.SetHost("demo", "h1"))
 	fake := &namedStacks{}
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second, hosts: fake}
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
 	for name, c := range map[string]struct {
 		handler http.HandlerFunc
 		fields  string

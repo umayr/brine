@@ -10,20 +10,16 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/umayr/brine/internal/httpx"
+
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestStackReadPreservesEmptyEntrypointContent(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("empty", ""); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "empty", "")
 	router := chi.NewRouter()
-	Mount(router, nil, st, nil, nil, httpx.Timeouts{}, 0)
+	mount(t, router, Deps{Stacks: st})
 	for _, tc := range []struct{ path, field string }{
 		{"/api/stacks/empty/files/compose.pkl", "content"},
 		{"/api/stacks/empty", "pkl_content"},
@@ -34,9 +30,7 @@ func TestStackReadPreservesEmptyEntrypointContent(t *testing.T) {
 			t.Fatalf("GET %s returned %d, want 200", tc.path, w.Code)
 		}
 		var body map[string]json.RawMessage
-		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, json.Unmarshal(w.Body.Bytes(), &body))
 		if got := string(body[tc.field]); got != `""` {
 			t.Errorf("GET %s field %s = %q, want an explicit empty string", tc.path, tc.field, got)
 		}
@@ -45,10 +39,7 @@ func TestStackReadPreservesEmptyEntrypointContent(t *testing.T) {
 
 func TestStackReadEndpointsReportEffectiveEntrypoint(t *testing.T) {
 	root := t.TempDir()
-	st, err := store.NewFSStore(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, root)
 	const legacyPkl = "// synthetic legacy entrypoint\n"
 	legacy, err := st.Create("legacy", legacyPkl)
 	if err != nil {
@@ -57,20 +48,12 @@ func TestStackReadEndpointsReportEffectiveEntrypoint(t *testing.T) {
 	legacyMetadataPath := filepath.Join(filepath.Dir(legacy.PklPath), "meta.json")
 	// Older local stack metadata can omit the entrypoint; compose.pkl is still readable.
 	legacyMetadata := []byte(`{"name":"legacy","pkl_path":"/old/workspace/compose.pkl"}`)
-	if err := os.WriteFile(legacyMetadataPath, legacyMetadata, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("explicit", "// default\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.WriteFile("explicit", "chosen.pkl", "// chosen\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetEntrypoint("explicit", "chosen.pkl"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(legacyMetadataPath, legacyMetadata, 0600))
+	testutil.Create(t, st, "explicit", "// default\n")
+	testutil.OK(t, st.WriteFile("explicit", "chosen.pkl", "// chosen\n"))
+	testutil.OK(t, st.SetEntrypoint("explicit", "chosen.pkl"))
 	router := chi.NewRouter()
-	Mount(router, nil, st, nil, nil, httpx.Timeouts{}, 0)
+	mount(t, router, Deps{Stacks: st})
 	get := func(path string, dst any) {
 		t.Helper()
 		w := httptest.NewRecorder()
@@ -78,9 +61,7 @@ func TestStackReadEndpointsReportEffectiveEntrypoint(t *testing.T) {
 		if w.Code != http.StatusOK {
 			t.Fatalf("GET %s returned %d, want 200", path, w.Code)
 		}
-		if err := json.Unmarshal(w.Body.Bytes(), dst); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, json.Unmarshal(w.Body.Bytes(), dst))
 	}
 	var detail stackResponse
 	get("/api/stacks/legacy", &detail)

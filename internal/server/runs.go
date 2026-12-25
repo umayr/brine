@@ -10,7 +10,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"path/filepath"
 	"time"
 
 	"github.com/umayr/brine/internal/audit"
@@ -25,36 +24,9 @@ type runSteps struct{ s *Server }
 
 var _ runs.Steps = runSteps{}
 
-// enableRuns opens the saved runs. It is startup-only, after hosts and Brine's
-// own agent are set up.
-func (s *Server) enableRuns() {
-	if s.web == nil || s.store == nil || s.cfg.DataDir == "" {
-		return
-	}
-	s.runLife, s.endRunLife = context.WithCancel(context.Background())
-	s.runs = runs.Open(filepath.Join(s.cfg.DataDir, "runs.json"), runSteps{s})
-	s.web.EnableRuns(s.runs)
-}
-
-// startRuns runs the scheduled runs until ctx ends. A stopping Brine waits for
-// the step in flight to be written down.
-func (s *Server) startRuns(ctx context.Context) {
-	if s.runs == nil {
-		return
-	}
-	done := make(chan struct{})
-	s.stopping = append(s.stopping, stoppingWorker{"a run", done})
-	go func() {
-		defer close(done)
-		s.runs.Schedule(ctx)
-		s.endRunLife()
-		s.runs.Wait()
-	}()
-}
-
 // member finds the stack a run listed, and not a later one of its name.
 func (r runSteps) member(m runs.Member) (*store.Stack, string, bool) {
-	st, err := r.s.store.Get(m.Stack)
+	st, err := r.s.Stacks.Get(m.Stack)
 	if err != nil || webhookStackID(st) != m.StackID {
 		return nil, "", false
 	}
@@ -138,7 +110,7 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 	}
 	step.Host = host
 	// Bounded as the stack's own update is: a pull that hangs refuses the step.
-	ctx, cancel := context.WithTimeout(ctx, r.s.cfg.DeployTimeout)
+	ctx, cancel := context.WithTimeout(ctx, r.s.Config.DeployTimeout)
 	defer cancel()
 	if action == runs.Backup {
 		t, why := r.backup(ctx, st)
@@ -183,7 +155,7 @@ func (r runSteps) Apply(ctx context.Context, who runs.Person, action string, m r
 	if !ok {
 		return refusedStep(step, "stack_gone")
 	}
-	ctx, cancel := context.WithTimeout(ctx, r.s.cfg.DeployTimeout)
+	ctx, cancel := context.WithTimeout(ctx, r.s.Config.DeployTimeout)
 	defer cancel()
 	// Skipped at the review, so there is no plan to send, whatever it is now.
 	if step.State == runs.Skipped {
@@ -222,7 +194,7 @@ func (r runSteps) apply(ctx context.Context, who runs.Person, action string, st 
 	rec := out.Record
 	if !rec.Final() {
 		// The connection was lost: ask until there is an answer or Brine stops.
-		if rec, err = r.s.deploys.Requests.Await(r.s.runLife, st.Name, rec.RequestID); err != nil {
+		if rec, err = r.s.deploys.Requests.Await(r.s.workers.ctx, st.Name, rec.RequestID); err != nil {
 			return step.As(runs.Running, "")
 		}
 	}
@@ -275,7 +247,7 @@ func (r runSteps) backUp(ctx context.Context, st *store.Stack, step runs.Step, s
 	if err != nil {
 		return refusedStep(step, queueRefusal(err))
 	}
-	return r.await(r.s.runLife, step, q.ID, sent)
+	return r.await(r.s.workers.ctx, step, q.ID, sent)
 }
 
 func queueRefusal(err error) string {
@@ -350,9 +322,6 @@ func (r runSteps) Outcome(ctx context.Context, step runs.Step) runs.Step {
 		return step
 	}
 	if hostdeploy.ValidRequestID(step.RequestID) {
-		if r.s.deploys == nil {
-			return step
-		}
 		rec, err := r.s.deploys.Requests.Store.Load(step.Stack, step.RequestID)
 		switch {
 		case errors.Is(err, hostdeploy.ErrNotFound):
@@ -375,7 +344,7 @@ func (r runSteps) Outcome(ctx context.Context, step runs.Step) runs.Step {
 	return requestStep(step, q)
 }
 
-func (r runSteps) CanSchedule() bool { return r.s.webhooks != nil && r.s.webhookDispatcher != nil }
+func (r runSteps) CanSchedule() bool { return r.s.webhooks != nil }
 
 // Missed publishes what a missed schedule of each stack would.
 func (r runSteps) Missed(ctx context.Context, run runs.Run, reason string) {
@@ -394,9 +363,6 @@ func (r runSteps) Missed(ctx context.Context, run runs.Run, reason string) {
 // audit records a step sent by hand as the stack's own request would be. A
 // scheduled one is recorded as schedules are, in Activity and History.
 func (r runSteps) audit(who runs.Person, action string, st *store.Stack) func(sent bool) {
-	if r.s.audit == nil {
-		return func(bool) {}
-	}
 	name := map[string]string{runs.Deploy: "stack.deploy", runs.Update: "stack.deploy", runs.Restart: "stack.restart",
 		runs.Stop: "stack.stop", runs.Start: "stack.start", runs.Backup: "stack.backup.run"}[action]
 	host := st.Host

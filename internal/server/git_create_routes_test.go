@@ -1,10 +1,9 @@
 //go:build linux || darwin
 
-package server_test
+package server
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -14,50 +13,49 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/api"
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/git"
-	"github.com/umayr/brine/internal/httpx"
-	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
+	"github.com/umayr/brine/internal/testutil"
 )
+
+// gitServer answers every request as the owner's token.
+func gitServer(t *testing.T, d Deps) http.Handler {
+	t.Helper()
+	var err error
+	if d.Auth, err = auth.New(auth.Config{User: "admin", Password: "fixture-only-password", APIToken: "fixture-token"}); err != nil {
+		t.Fatal(err)
+	}
+	s := newServer(t, d)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("Authorization", "Bearer fixture-token")
+		s.router.ServeHTTP(w, r)
+	})
+}
 
 func TestGitCreateRoutes(t *testing.T) {
 	for _, route := range []string{"api", "web"} {
 		for _, scenario := range []string{"slow-success", "cancel", "expiry", "conflict"} {
 			t.Run(route+"/"+scenario, func(t *testing.T) {
 				root := t.TempDir()
-				st, err := store.NewFSStore(root)
-				if err != nil {
-					t.Fatal(err)
-				}
+				st := testutil.Stacks(t, root)
 				bin := filepath.Join(t.TempDir(), "fake-git")
 				script := "#!/bin/sh\nfor last do :; done\nmkdir -p \"$last/nested\"\nprintf ok > \"$last/nested/custom.pkl\"\nsleep 0.2\n"
-				if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
-					t.Fatal(err)
-				}
+				testutil.OK(t, os.WriteFile(bin, []byte(script), 0700))
 				if scenario == "conflict" {
-					if err := os.Mkdir(filepath.Join(root, "stacks", "demo"), 0700); err != nil {
-						t.Fatal(err)
-					}
-					if err := os.WriteFile(filepath.Join(root, "stacks", "demo", "keep"), []byte("safe"), 0600); err != nil {
-						t.Fatal(err)
-					}
+					testutil.OK(t, os.Mkdir(filepath.Join(root, "stacks", "demo"), 0700))
+					testutil.Write(t, filepath.Join(root, "stacks", "demo", "keep"), "safe")
 				}
 				// Generous, because a loaded machine runs the fake git slowly.
 				timeout := 10 * time.Second
 				if scenario == "expiry" {
 					timeout = 50 * time.Millisecond
 				}
-				router := chi.NewRouter()
-				runner := &git.Runner{Binary: bin}
-				if route == "api" {
-					api.Mount(router, nil, st, nil, runner, httpx.Timeouts{Default: 20 * time.Millisecond}, timeout)
-				} else {
-					web.Mount(router, web.New(nil, st, nil, runner, "docker", false, nil, timeout), httpx.Timeouts{Default: 20 * time.Millisecond})
-				}
+				cfg := config.Default()
+				cfg.RequestTimeout, cfg.DeployTimeout = 20*time.Millisecond, timeout
+				router := gitServer(t, Deps{Config: cfg, Stacks: st, Git: &git.Runner{Binary: bin}})
 				var req *http.Request
 				if route == "api" {
 					req = httptest.NewRequest("POST", "/api/stacks/git", strings.NewReader(`{"name":"demo","git":{"url":"synthetic","folder":"nested"},"entrypoint":"custom.pkl"}`))
@@ -123,24 +121,15 @@ func TestGitCreateRoutes(t *testing.T) {
 	}
 }
 
-type forgetfulStore struct{ *store.FSStore }
-
-func (forgetfulStore) RecordChange(string, string) error { return errors.New("disk full") }
-
 // A Git stack whose maker cannot be saved is taken back, and the page says that
 // there is none.
 func TestGitCreateTakesBackAStackWithoutItsMaker(t *testing.T) {
 	root := t.TempDir()
-	st, err := store.NewFSStore(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, root)
+	testutil.Forgetful(st)
 	bin := filepath.Join(t.TempDir(), "fake-git")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nfor last do :; done\nmkdir -p \"$last\"\necho ok > \"$last/compose.pkl\"\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	router := chi.NewRouter()
-	web.Mount(router, web.New(nil, forgetfulStore{st}, nil, &git.Runner{Binary: bin}, "docker", false, nil, 10*time.Second), httpx.Timeouts{})
+	testutil.OK(t, os.WriteFile(bin, []byte("#!/bin/sh\nfor last do :; done\nmkdir -p \"$last\"\necho ok > \"$last/compose.pkl\"\n"), 0700))
+	router := gitServer(t, Deps{Stacks: st, Git: &git.Runner{Binary: bin}})
 	req := httptest.NewRequest("POST", "/web/stacks/git", strings.NewReader("name=demo&git_url=fake"))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
@@ -158,16 +147,11 @@ func TestGitCreateWaitsOnRegularStackLock(t *testing.T) {
 		for _, mode := range []string{"release", "cancel", "deadline"} {
 			t.Run(route+"/"+mode, func(t *testing.T) {
 				root := t.TempDir()
-				st, err := store.NewFSStore(root)
-				if err != nil {
-					t.Fatal(err)
-				}
+				st := testutil.Stacks(t, root)
 				marker := filepath.Join(t.TempDir(), "started")
 				bin := filepath.Join(t.TempDir(), "git")
 				script := "#!/bin/sh\necho started > '" + marker + "'\nfor last do :; done\nmkdir -p \"$last\"\necho ok > \"$last/compose.pkl\"\n"
-				if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
-					t.Fatal(err)
-				}
+				testutil.OK(t, os.WriteFile(bin, []byte(script), 0700))
 				dr := dill.New()
 				unlock := dr.LockStack("demo")
 				held := true
@@ -176,19 +160,14 @@ func TestGitCreateWaitsOnRegularStackLock(t *testing.T) {
 						unlock()
 					}
 				}()
-				ag := agent.NewLocalAgent(nil, dr)
-				gr := &git.Runner{Binary: bin}
 				// Generous, because a loaded machine runs the fake git slowly.
 				timeout := 10 * time.Second
 				if mode == "deadline" {
 					timeout = 80 * time.Millisecond
 				}
-				router := chi.NewRouter()
-				if route == "api" {
-					api.Mount(router, ag, st, nil, gr, httpx.Timeouts{}, timeout)
-				} else {
-					web.Mount(router, web.New(ag, st, nil, gr, "docker", false, nil, timeout), httpx.Timeouts{})
-				}
+				cfg := config.Default()
+				cfg.DeployTimeout = timeout
+				router := gitServer(t, Deps{Config: cfg, Agent: agent.NewLocalAgent(nil, dr), Stacks: st, Git: &git.Runner{Binary: bin}})
 				var req *http.Request
 				if route == "api" {
 					req = httptest.NewRequest("POST", "/api/stacks/git", strings.NewReader(`{"name":"demo","git":{"url":"fake"}}`))

@@ -21,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const (
@@ -248,7 +249,7 @@ func TestUpdateWithAPlatformOrNeverPolicy(t *testing.T) {
 		}
 	}
 	var mixed *deploys.PlatformNeverError
-	if _, err := r.handler.deploys.UpdatePull(context.Background(), "web", "api: k", nil, false, false); !errors.As(err, &mixed) {
+	if _, err := r.handler.Deploys.UpdatePull(context.Background(), "web", "api: k", nil, false, false); !errors.As(err, &mixed) {
 		t.Fatalf("mixed over the API: %v", err)
 	}
 	if len(r.host.Pulled) != 0 || reviewed(t, r) != 0 {
@@ -303,7 +304,7 @@ func TestUpdateWithoutThePagePullsThenApplies(t *testing.T) {
 			ctx := context.Background()
 			if target == "paired" { // a stack Brine did not deploy needs a person
 				r.host.Existing = []*agentapi.Container{{Stack: "web"}}
-				if _, err := r.handler.deploys.UpdatePull(ctx, "web", "api: k", nil, false, false); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || reviewed(t, r) != 0 || len(r.host.Pulled) != 0 {
+				if _, err := r.handler.Deploys.UpdatePull(ctx, "web", "api: k", nil, false, false); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || reviewed(t, r) != 0 || len(r.host.Pulled) != 0 {
 					t.Fatalf("take-over: %v", err)
 				}
 				r.host.Existing = nil
@@ -314,20 +315,20 @@ func TestUpdateWithoutThePagePullsThenApplies(t *testing.T) {
 					return []*agentapi.PlannedChange{{Verb: "create", Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}}}
 				}
 			}
-			update, err := r.handler.deploys.UpdatePull(ctx, "web", "api: k", nil, false, false)
+			update, err := r.handler.Deploys.UpdatePull(ctx, "web", "api: k", nil, false, false)
 			if err != nil || !update.Record.PulledFirst() || r.host.Applies != 0 || len(r.host.Pulled) == 0 {
 				t.Fatalf("pull: %+v %v", update, err)
 			}
-			out, err := r.handler.deploys.ApplyUpdate(ctx, "web", "api: k", update.Record.RequestID)
+			out, err := r.handler.Deploys.ApplyUpdate(ctx, "web", "api: k", update.Record.RequestID)
 			if err != nil || !out.Sent || r.host.Applies != 1 || r.host.Applied.GetRequest().GetPull() != agentapi.PullPolicy_PULL_POLICY_NEVER {
 				t.Fatalf("apply: %+v %v", out, err)
 			}
-			if _, err := r.handler.deploys.ApplyUpdate(ctx, "web", "api: k", update.Record.RequestID); !errors.Is(err, hostdeploy.ErrNotReviewed) || r.host.Applies != 1 {
+			if _, err := r.handler.Deploys.ApplyUpdate(ctx, "web", "api: k", update.Record.RequestID); !errors.Is(err, hostdeploy.ErrNotReviewed) || r.host.Applies != 1 {
 				t.Fatalf("applied twice: %v", err)
 			}
 			// A review of another action is not applied as an update.
 			review := r.post("/web/stacks/web/host/plan", url.Values{}).Body.String()
-			if _, err := r.handler.deploys.ApplyUpdate(ctx, "web", "api: k", requestID(t, review)); !errors.Is(err, hostdeploy.ErrNotReviewed) || r.host.Applies != 1 {
+			if _, err := r.handler.Deploys.ApplyUpdate(ctx, "web", "api: k", requestID(t, review)); !errors.Is(err, hostdeploy.ErrNotReviewed) || r.host.Applies != 1 {
 				t.Fatalf("a deploy applied as an update: %v", err)
 			}
 		})
@@ -336,9 +337,9 @@ func TestUpdateWithoutThePagePullsThenApplies(t *testing.T) {
 
 // A stop for Brine's own reasons is not reported as a failed call to the host.
 func TestUpdateFailureNamesWhatBrineRefused(t *testing.T) {
-	h := &Handler{}
+	h := newHandler(t, Deps{})
 	for _, err := range []error{deploys.ErrVariables, deploys.ErrEngine} {
-		if n := h.updateFailure(&store.Stack{Name: "web"}, err); strings.Contains(n.Text, "call to the host") || !strings.Contains(n.Text, "Nothing was sent.") {
+		if n := h.deploys.updateFailure(&store.Stack{Name: "web"}, err); strings.Contains(n.Text, "call to the host") || !strings.Contains(n.Text, "Nothing was sent.") {
 			t.Errorf("%v: %q", err, n.Text)
 		}
 	}
@@ -367,9 +368,7 @@ func TestNoChangeAfterAFailedDeployCanBeApplied(t *testing.T) {
 				ran := func(outcome hostdeploy.Outcome, state string, ago time.Duration) {
 					rec := hosttest.Record(host, "up", outcome, "workspace", "", ago, `{"resources":[{"state":"`+state+`"}]}`)
 					rec.Stack = "web"
-					if err := r.svc.Store.Save(rec); err != nil {
-						t.Fatal(err)
-					}
+					testutil.OK(t, r.svc.Store.Save(rec))
 				}
 				// Later than the stack was made.
 				ran("succeeded", "done", -2*time.Minute)
@@ -389,7 +388,7 @@ func TestNoChangeAfterAFailedDeployCanBeApplied(t *testing.T) {
 				if r.apply(t, out); r.host.Applies != applies+1 {
 					t.Fatal("not sent")
 				}
-				if update, err := r.handler.deploys.UpdatePull(context.Background(), "web", "api: k", nil, false, false); err != nil || !update.Unsettled {
+				if update, err := r.handler.Deploys.UpdatePull(context.Background(), "web", "api: k", nil, false, false); err != nil || !update.Unsettled {
 					t.Fatal(update.Unsettled, err)
 				}
 			})

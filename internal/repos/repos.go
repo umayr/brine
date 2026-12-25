@@ -76,20 +76,10 @@ var (
 	ErrStale = errors.New("the source changed since it was shown; look again")
 )
 
-// Stacks is what the service needs of the stack store.
-type Stacks interface {
-	store.StackStore
-	CreateGitAttempt(context.Context, string, *store.GitSource, string, func(context.Context, string) error) (*store.Stack, error)
-	SwitchToGit(string, *store.GitSource, string) error
-	MoveGitSource(string, store.GitSource, *store.SameFiles) error
-	SetPollInterval(string, string) error
-	Unreadable() ([]store.UnreadableStack, error)
-}
-
 // Service holds the repositories under <data-dir>/repositories.
 type Service struct {
 	root   string
-	stacks Stacks
+	stacks *store.FSStore
 	git    *gitpkg.Runner
 	// lock takes a stack's operation lock. A caller that needs both takes it
 	// before the repository's.
@@ -102,7 +92,7 @@ type Service struct {
 	locks map[string]*sync.Mutex
 }
 
-func New(dataDir string, stacks Stacks, git *gitpkg.Runner, lock func(context.Context, string) (func(), error)) *Service {
+func New(dataDir string, stacks *store.FSStore, git *gitpkg.Runner, lock func(context.Context, string) (func(), error)) *Service {
 	return &Service{root: filepath.Join(dataDir, "repositories"), stacks: stacks, git: git, lock: lock, locks: map[string]*sync.Mutex{}}
 }
 

@@ -17,7 +17,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // stackLogEngine answers with the lines set for each container, at once, and
@@ -49,17 +49,12 @@ func (e *stackLogEngine) ReadTimedLogs(_ context.Context, id string, o engine.Lo
 
 func logRig(t *testing.T, eng *stackLogEngine) http.Handler {
 	t.Helper()
-	stacks, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stacks.Create("web", "x = 1\n"); err != nil {
-		t.Fatal(err)
-	}
-	h := &Handler{agent: agent.NewLocalAgent(eng, nil), store: stacks}
+	stacks := testutil.Stacks(t, "")
+	testutil.Create(t, stacks, "web", "x = 1\n")
+	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, nil), Stacks: stacks})
 	r := chi.NewRouter()
-	r.Get("/web/stacks/{name}/logs", h.stackLogs)
-	r.Post("/web/stacks/{name}/logs/save", h.stackLogsSave)
+	r.Get("/web/stacks/{name}/logs", h.logs.stackLogs)
+	r.Post("/web/stacks/{name}/logs/save", h.logs.stackLogsSave)
 	return r
 }
 
@@ -154,9 +149,9 @@ func TestStackLogsGoOnAfterALostStream(t *testing.T) {
 	}
 
 	// The one container of its own page has no name in the address.
-	page := &Handler{agent: agent.NewLocalAgent(eng, nil)}
+	page := newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, nil)})
 	r := chi.NewRouter()
-	r.Get("/web/containers/{id}/logs", page.containerLogsSSE)
+	r.Get("/web/containers/{id}/logs", page.logs.containerLogsSSE)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, httptest.NewRequest("GET", "/web/containers/web-app-id/logs?after="+url.QueryEscape("2026-01-02T00:00:01Z~2~"), nil))
 	if body := w.Body.String(); strings.Contains(body, "app one") || strings.Contains(body, "same moment") || !strings.Contains(body, "app two") {

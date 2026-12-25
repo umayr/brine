@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -21,17 +22,17 @@ import (
 
 	"github.com/docker/docker/errdefs"
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/api"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/catalog"
+	"github.com/umayr/brine/internal/brinetest"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/deploys"
-	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
-	"github.com/umayr/brine/internal/gitcred"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -53,7 +54,7 @@ func main() {
 	syntheticDeployed := flag.Bool("synthetic-deployed", false, "serve synthetic deploy records and container restart counts; requires --auth; never deploys")
 	syntheticActivity := flag.Bool("synthetic-activity", false, "serve synthetic Activity records for every source; requires --auth; never contacts anything")
 	localDeploys := flag.Bool("synthetic-local-deploys", false, "this machine's stacks deploy through a synthetic in-process agent, as with Brine's own agent, and a Git stack \"repo\" is added; nothing is planned or run")
-	activityMode := flag.String("activity-mode", "full", "with --synthetic-activity: full, deploys-off (Brine's own agent is off, so host deploys are off) or unreadable (deploy records unreadable)")
+	activityMode := flag.String("activity-mode", "full", "with --synthetic-activity: full or unreadable (deploy records unreadable)")
 	syntheticNetworks := flag.Bool("synthetic-networks", false, "with --synthetic-local-deploys, shared networks can be made and removed, and a plan misses one until it is made")
 	syntheticRollback := flag.Bool("synthetic-rollback", false, "this machine's stacks deploy through a synthetic agent that can roll back and recover; requires --auth; an apply answers a fixed result and runs nothing")
 	syntheticRecipes := flag.Bool("synthetic-recipes", false, "a stack can be created from a ready-made recipe, a catalog app or a Compose file, in the fixture's own temporary data only")
@@ -68,7 +69,7 @@ func main() {
 	}
 	if *syntheticActivity {
 		*withAuth = true
-		if *activityMode != "full" && *activityMode != "deploys-off" && *activityMode != "unreadable" {
+		if *activityMode != "full" && *activityMode != "unreadable" {
 			log.Fatal("unknown --activity-mode")
 		}
 	}
@@ -97,7 +98,13 @@ func main() {
 	}
 	for _, name := range []string{"observability", "media", "homepage"} {
 		pkl := fmt.Sprintf("amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nconfig {\n  name = %q\n  engine = \"docker\"\n}\n", name)
-		if _, err := st.Create(name, pkl); err != nil {
+		// Its Git panel has no remote behind it.
+		if name == "media" {
+			_, err = createGitStack(st, name, pkl, &store.GitSource{URL: "https://example.invalid/fixture.git", Branch: "main"})
+		} else {
+			_, err = st.Create(name, pkl)
+		}
+		if err != nil {
 			log.Fatal(err)
 		}
 	}
@@ -140,12 +147,11 @@ func main() {
 	for i := range binary {
 		binary[i] = byte(i)
 	}
-	if err := st.WriteFileBytes("media", "certs/server.p12", binary); err != nil {
+	if err := st.WriteFileBytes("observability", "certs/server.p12", binary); err != nil {
 		log.Fatal(err)
 	}
-	fixtureStacks := &fixtureStore{StackStore: st, LocalEditorWorkspace: st}
-	if *syntheticActivity {
-		fixtureStacks.activity = newActivityFixture(*activityMode)
+	if err := backdate(dir); err != nil {
+		log.Fatal(err)
 	}
 	eng := &fixtureEngine{scenario: *scenario, extra: bigContainers, restarts: *syntheticDeployed}
 	if *syntheticNetworks {
@@ -162,7 +168,7 @@ func main() {
 	if runner.InProcess, err = fixtureValidateOptions(dir, *withAuth); err != nil {
 		log.Fatal(err)
 	}
-	variables, err := configvars.New(dir, fixtureStacks)
+	variables, err := configvars.New(dir, st)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -252,61 +258,45 @@ func main() {
 		// long as the fixture serves, not turn stale deployTimeout+1m after start.
 		deployTimeout = 24 * time.Hour
 	}
-	webHandler := web.New(ag, fixtureStacks, rs, gr, "docker", *dev, authn, deployTimeout)
-	webHandler.EnableGitCredentials(gitcred.Open(dir))
-	webHandler.EnableFiles(dir)
-	if *syntheticNetworks {
-		webHandler.EnableNetworkRange(filepath.Join(dir, "network-range.json"))
-	}
 	gr.Settings = git.OpenSettings(dir)
-	if *syntheticRecipes {
-		webHandler.EnableCatalog(catalog.NewSources(dir, gr))
-	}
 	logins := registrylogin.Open(dir)
-	webHandler.EnableRegistryLogins(logins)
-	webHandler.EnableDestinations(destinations.Open(dir))
-	var manager *secretfiles.Manager
+	manager := secretfiles.NewManager(secretfiles.NewStore(dir, st))
 	if *syntheticManaged {
-		manager = secretfiles.NewManager(secretfiles.NewStore(dir, fixtureStacks))
 		manager.Providers = fixtureProviders{}
 		if err := manager.Store.Set("homepage", "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "apps/homepage", Key: "password"}); err != nil {
 			log.Fatal(err)
 		}
-		webHandler.EnableSecrets(manager)
 	}
 	// Every stack on this machine deploys through the synthetic agent, as it does
-	// through Brine's own. Activity's "deploys-off" mode leaves it out.
-	var service *deploys.Service
-	if *activityMode != "deploys-off" {
-		deps := deploys.Deps{Stacks: fixtureStacks, Dill: ag.Dill(), Git: gr, Timeout: deployTimeout}
-		closeLocal, made, err := enableFixtureLocalDeploys(webHandler, st, deps, dir, *localDeploys, *syntheticRollback, eng, manager, logins)
-		if err != nil {
-			log.Fatal(err)
-		}
-		defer closeLocal()
-		service = made
+	// through Brine's own.
+	deps := deploys.Deps{Stacks: st, Dill: ag.Dill(), Git: gr, Timeout: deployTimeout}
+	closeLocal, service, err := fixtureLocalDeploys(st, deps, dir, *localDeploys, *syntheticRollback, eng, manager, logins)
+	if err != nil {
+		log.Fatal(err)
 	}
-	webHandler.SetBringStart(filepath.Join(dir, "brought-in.json"))
+	defer closeLocal()
+	p := brinetest.Open(dir, st, gr, service)
+	pages := web.Deps{
+		Agent: ag, Stacks: st, Recipes: rs, Git: gr, Auth: authn, Audit: p.Audit, Deploys: service, Secrets: manager, RegistryLogins: logins,
+		Destinations: p.Destinations, Repos: p.Repos, Catalogs: p.Catalogs, Agents: p.Agents, Groups: p.Groups, Runs: p.Runs, Moves: p.Moves,
+		RepositoryMoved: func(string) {}, DataDir: dir, Engine: "docker", Timeouts: timeouts, DeployTimeout: deployTimeout, Dev: *dev,
+	}
 	if *syntheticWebhooks || *syntheticRollback || *scenario == "compose" && *withAuth {
-		svc, err := enableFixtureWebhooks(webHandler, fixtureStacks, dir)
-		if err != nil {
+		if pages.Webhooks, err = fixtureWebhooks(dir); err != nil {
 			log.Fatal(err)
 		}
-		defer svc.Close()
+		defer pages.Webhooks.Close()
+		pages.Triggers = fixtureHookDispatcher{st}
 	}
 	if *syntheticBackup != "" {
-		fb, err := newFixtureBackup(*syntheticBackup)
-		if err != nil {
+		if pages.Backup, err = newFixtureBackup(*syntheticBackup); err != nil {
 			log.Fatal(err)
 		}
-		webHandler.EnableBackup(fb)
 	}
 	if *withAuth {
-		auditLog, err := seedFixtureAudit(dir, *auditState)
-		if err != nil {
+		if pages.Audit, err = seedFixtureAudit(dir, *auditState); err != nil {
 			log.Fatal(err)
 		}
-		webHandler.EnableAudit(auditLog)
 	}
 	if *syntheticAgents {
 		if err := authn.EnablePeople(dir); err != nil {
@@ -315,7 +305,7 @@ func main() {
 		if err := authn.EnableLimitedTokens(dir); err != nil {
 			log.Fatal(err)
 		}
-		if err := enableFixtureAgents(webHandler, fixtureStacks, service, dir); err != nil {
+		if err := seedFixtureAgents(p.Agents.Service, dir); err != nil {
 			log.Fatal(err)
 		}
 	}
@@ -325,19 +315,31 @@ func main() {
 		}
 	}
 	if *syntheticActivity {
-		stop, err := fixtureStacks.activity.enableWebhooks(webHandler, dir)
+		stop, err := activityWebhooks(&pages, dir)
 		if err != nil {
 			log.Fatal(err)
 		}
 		defer stop()
-		if service != nil {
-			if err := fixtureStacks.activity.seedDeploys(service.Requests.Store, dir); err != nil {
-				log.Fatal(err)
-			}
+		if err := seedActivity(service.Requests.Store, dir, *activityMode); err != nil {
+			log.Fatal(err)
 		}
 	}
-	api.Mount(r, ag, fixtureStacks, rs, gr, timeouts, 30*time.Second)
-	web.Mount(r, webHandler, timeouts)
+	handler, err := web.New(pages)
+	if err != nil {
+		log.Fatal(err)
+	}
+	handler.Mount(r)
+	// The API's deploys are out of reach: the guard above refuses them.
+	nothing := func(context.Context, *store.Stack) error { return nil }
+	answers, err := api.New(api.Deps{
+		Agent: ag, Stacks: st, Recipes: rs, Git: gr, Timeouts: timeouts, DeployTimeout: deployTimeout, Engine: "docker",
+		Deploys: struct{ api.HostStacks }{}, Disk: service.Requests, Agents: &hosttest.DeployDir{},
+		Fetch: func(context.Context, string) error { return nil }, RemoveSecretFiles: nothing, OnDeleted: nothing,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	answers.Mount(r)
 	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", *port))
 	if err != nil {
 		log.Fatal(err)
@@ -352,57 +354,47 @@ func main() {
 	}
 }
 
-// A fixture reads the bytes of a file and keeps no upload.
-func (s *fixtureStore) ReadFileBytes(name, filename string) ([]byte, error) {
-	return s.StackStore.(store.BinaryFiles).ReadFileBytes(name, filename)
-}
-
-func (*fixtureStore) WriteFileBytes(string, string, []byte) error {
-	return fmt.Errorf("fixture is read-only")
-}
-
-// CreateFiles is reached only with --synthetic-recipes.
-func (s *fixtureStore) CreateFiles(name, entrypoint string, files map[string]string) (*store.Stack, error) {
-	return s.StackStore.(store.FilesCreator).CreateFiles(name, entrypoint, files)
-}
-
-// CreateFilesPrepared is reached only with --synthetic-recipes. Variables are
-// kept for the time Get says the stack was made.
-func (s *fixtureStore) CreateFilesPrepared(name, entrypoint string, files map[string]string, prepare func(*store.Stack) error) (*store.Stack, error) {
-	return s.StackStore.(store.PreparedCreator).CreateFilesPrepared(name, entrypoint, files, func(staged *store.Stack) error {
-		seen := *staged
-		return prepare(s.timestamp(&seen))
-	})
-}
-
-type fixtureStore struct {
-	store.StackStore
-	store.LocalEditorWorkspace
-	activity *activityFixture
-}
-
-func (*fixtureStore) timestamp(stack *store.Stack) *store.Stack {
-	stack.CreatedAt = time.Date(2025, 1, 15, 12, 0, 0, 0, time.UTC)
-	stack.UpdatedAt = stack.CreatedAt
-	return stack
-}
-func (s *fixtureStore) Get(name string) (*store.Stack, error) {
-	stack, err := s.StackStore.Get(name)
+// backdate says that every stack there is was made long ago, before the records
+// that the fixtures seed.
+func backdate(dir string) error {
+	files, err := filepath.Glob(filepath.Join(dir, "stacks", "*", "meta.json"))
 	if err != nil {
-		return nil, err
+		return err
 	}
-	// A synthetic Git-backed view exercises Git panel controls without a remote.
-	if name == "media" {
-		stack.Git = &store.GitSource{URL: "https://example.invalid/fixture.git", Branch: "main"}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		var meta map[string]any
+		if err := json.Unmarshal(data, &meta); err != nil {
+			return err
+		}
+		meta["created_at"], meta["updated_at"] = "2025-01-15T12:00:00Z", "2025-01-15T12:00:00Z"
+		if data, err = json.Marshal(meta); err != nil {
+			return err
+		}
+		if err := os.WriteFile(file, data, 0600); err != nil {
+			return err
+		}
 	}
-	return s.timestamp(stack), nil
+	return nil
 }
-func (s *fixtureStore) List() ([]*store.Stack, error) {
-	stacks, err := s.StackStore.List()
-	for _, stack := range stacks {
-		s.timestamp(stack)
+
+// createGitStack adds a stack from Git without its remote: only the checkout's
+// folder is there.
+func createGitStack(st *store.FSStore, name, pkl string, src *store.GitSource) (repo string, err error) {
+	if repo, err = st.RepoDir(name); err != nil {
+		return "", err
 	}
-	return stacks, err
+	if err = os.MkdirAll(repo, 0o700); err != nil {
+		return "", err
+	}
+	if err = os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte(pkl), 0o600); err != nil {
+		return "", err
+	}
+	_, err = st.CreateFromGit(name, src, "compose.pkl")
+	return repo, err
 }
 
 type fixtureEngine struct {

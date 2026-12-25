@@ -1,15 +1,15 @@
 package deploys
 
 import (
-	"github.com/umayr/brine/internal/hosttest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // Declined, fenced, reviewed, stop, start, restart and job records changed nothing
@@ -89,15 +89,10 @@ func TestDeployStateReadsTheDeployRecords(t *testing.T) {
 	records := hostdeploy.NewStore(dir)
 	mine := hosttest.Record("local", "up", "succeeded", "workspace", "", time.Hour, "")
 	for _, rec := range []*hostdeploy.Record{mine, hosttest.Record("h1", "up", "unknown", "workspace", "", time.Minute, "")} {
-		if err := records.Save(rec); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, records.Save(rec))
 	}
-	stacks, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := New(Deps{Stacks: stacks, Requests: hostdeploy.New(nil, records, nil), Hosts: &Hosts{}})
+	stacks := testutil.Stacks(t, "")
+	s, err := New(Deps{Stacks: stacks, Requests: hosttest.Requests(nil, records), Hosts: &Hosts{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,9 +103,7 @@ func TestDeployStateReadsTheDeployRecords(t *testing.T) {
 	if d, err := s.DeployState(recreated, "local"); err != nil || d.State != StateNever {
 		t.Fatalf("records of an earlier stack of the same name: %+v %v", d, err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "demo", strings.Repeat("f", 32)+".json"), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(dir, "demo", strings.Repeat("f", 32)+".json"), "{")
 	if _, err := s.DeployState(stack, "local"); err == nil {
 		t.Fatal("unreadable deploy records were read")
 	}

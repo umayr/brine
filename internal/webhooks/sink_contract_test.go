@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // The EventSink contract: a sink reports only the transport result, and
@@ -30,8 +32,8 @@ func newSinkFixture(t *testing.T) *sinkFixture {
 	f.now = f.created
 	f.s.now = func() time.Time { return f.now }
 	f.ep, f.secret = testEndpoint(t, f.s)
-	must(t, f.s.Publish(context.Background(), testEvent("evt_sink")))
-	must(t, f.s.db.QueryRow("SELECT id FROM deliveries").Scan(&f.id))
+	testutil.OK(t, f.s.Publish(context.Background(), testEvent("evt_sink")))
+	testutil.OK(t, f.s.db.QueryRow("SELECT id FROM deliveries").Scan(&f.id))
 	return f
 }
 
@@ -55,14 +57,14 @@ func (f *sinkFixture) assertStored(t *testing.T, want storedDelivery, attemptCat
 	t.Helper()
 	var got storedDelivery
 	var nextAt, updated int64
-	must(t, f.s.db.QueryRow("SELECT status,attempts,http_status,error_category,next_at,updated FROM deliveries WHERE id=?", f.id).Scan(&got.status, &got.attempts, &got.httpStatus, &got.category, &nextAt, &updated))
+	testutil.OK(t, f.s.db.QueryRow("SELECT status,attempts,http_status,error_category,next_at,updated FROM deliveries WHERE id=?", f.id).Scan(&got.status, &got.attempts, &got.httpStatus, &got.category, &nextAt, &updated))
 	if got != want || updated != encodeTime(f.now) {
 		t.Fatalf("delivery %+v updated %d, want %+v updated %d", got, updated, want, encodeTime(f.now))
 	}
 	var at, duration int64
 	var status int
 	var category string
-	must(t, f.s.db.QueryRow("SELECT at,duration,http_status,error_category FROM attempts WHERE delivery_id=? AND number=?", f.id, want.attempts).Scan(&at, &duration, &status, &category))
+	testutil.OK(t, f.s.db.QueryRow("SELECT at,duration,http_status,error_category FROM attempts WHERE delivery_id=? AND number=?", f.id, want.attempts).Scan(&at, &duration, &status, &category))
 	if at != encodeTime(f.now) || duration != took.Milliseconds() || status != want.httpStatus || category != attemptCategory {
 		t.Fatalf("attempt at=%d duration=%d status=%d category=%q", at, duration, status, category)
 	}
@@ -94,7 +96,7 @@ func TestSinkResultMapping(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newSinkFixture(t)
 			var payload []byte
-			must(t, f.s.db.QueryRow("SELECT payload FROM events WHERE id='evt_sink'").Scan(&payload))
+			testutil.OK(t, f.s.db.QueryRow("SELECT payload FROM events WHERE id='evt_sink'").Scan(&payload))
 			var key []byte
 			f.s.sink = sinkFunc(func(_ context.Context, r sinkRequest) sinkResult {
 				if r.url != f.ep.URL || r.deliveryID != f.id || !bytes.Equal(r.payload, payload) || string(r.key) != f.secret {

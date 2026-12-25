@@ -29,10 +29,12 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/drafts"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const (
@@ -134,16 +136,13 @@ func newProposeRigWith(t *testing.T, prepare func(*classFixture)) *proposeRig {
 		t.Fatal(err)
 	}
 	for _, v := range [][3]string{{"app", "IMAGE", givenValue}, {"app", "UNREAD", otherValue}, {"other", "IMAGE", otherValue}, {"", "GLOBAL", otherValue}} {
-		if err := variables.Set(v[0], v[1], v[2], false); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, variables.Set(v[0], v[1], v[2], false))
 	}
 	runner := dill.New()
 	runner.Variables = variables
 	runner.InProcess = &host.ValidateOptions{PklPath: pkl, PklCacheDir: t.TempDir()}
 	cfg := config.Default()
 	cfg.DataDir = rig.dir
-	f.s = New(cfg, agent.NewLocalAgent(labelEngine{}, runner), rig.stacks, nil, nil, f.authn)
 	container := func(id, name, stack string) *agentapi.Container {
 		return &agentapi.Container{Id: id, Name: name, Stack: stack, Image: "image", State: "running", Labels: map[string]string{"dill.service": "web"}}
 	}
@@ -154,7 +153,7 @@ func newProposeRigWith(t *testing.T, prepare func(*classFixture)) *proposeRig {
 		Checks: &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{{Id: "ports", Status: "failed", Detail: "taken by other-stack-container"}}},
 	}}}}
 	rig.host.existing = []*agentapi.Container{container("id-app", "app-web", "app"), container("id-other", "other-web", "other"), container("id-none", "loose", "")}
-	f.s.EnableLocalAgent(rig.host)
+	f.s = newServer(t, Deps{Config: cfg, Agent: agent.NewLocalAgent(labelEngine{}, runner), Stacks: rig.stacks, Auth: f.authn, Hosts: &deploys.Hosts{Local: rig.host}})
 	return rig
 }
 
@@ -466,12 +465,8 @@ func TestAnAgentReachesNoOtherStack(t *testing.T) {
 	}
 
 	// A token stays with the stack it was made for, not with the name.
-	if err := rig.stacks.Delete("app"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := rig.stacks.Create("app", "// another one\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, rig.stacks.Delete("app"))
+	testutil.Create(t, rig.stacks, "app", "// another one\n")
 	if w := rig.do(token, "GET", "/api/agent/stacks/app", nil); w.Code != 404 {
 		t.Errorf("a later stack of the name: %d %s", w.Code, w.Body)
 	}
@@ -508,9 +503,7 @@ func TestADraftReachesNothing(t *testing.T) {
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
 	outside := filepath.Join(t.TempDir(), "secret")
-	if err := os.WriteFile(outside, []byte(otherValue), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, outside, otherValue)
 	asked := make(chan struct{}, 100)
 	web := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked <- struct{}{} }))
 	defer web.Close()
@@ -621,9 +614,7 @@ func TestAWaitingDraftIsNoSource(t *testing.T) {
 	}
 
 	// A change of the source ends what can be done with a draft made before it.
-	if err := rig.stacks.WriteFile("app", "compose.pkl", "// changed\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, rig.stacks.WriteFile("app", "compose.pkl", "// changed\n"))
 	var id string
 	for _, d := range rig.ok(token, "GET", "/api/agent/drafts", nil)["drafts"].([]any) {
 		if m := d.(map[string]any); m["stack"] == "app" {

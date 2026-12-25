@@ -9,6 +9,33 @@ import (
 	"github.com/umayr/brine/internal/auth"
 )
 
+// accountPages are the people, tokens and agents that may use Brine, and what
+// agents proposed.
+type accountPages struct{ *Handler }
+
+func (h *accountPages) routes(r router) {
+	r.short.Get("/settings/tokens", h.settingsTokens)
+	r.short.Post("/settings/tokens", h.createToken)
+	r.short.Post("/settings/tokens/revoke", h.revokeToken)
+	r.short.Post("/settings/tokens/days", h.saveTokenDays)
+	r.Get("/settings/agents", h.settingsAgents)
+	r.Post("/settings/agents", h.saveAgents)
+	r.Get("/drafts/{id}", h.draftPage)
+	r.Post("/drafts/{id}/review", h.draftFindings)
+	r.Post("/drafts/{id}/accept", h.draftAccept)
+	r.Post("/drafts/{id}/discard", h.draftDiscard)
+	if !h.Auth.OIDCEnabled() {
+		return
+	}
+	r.short.Get("/settings/people", h.settingsPeople)
+	// One route each, so that the audit log names what was done.
+	r.short.Post("/settings/people/role", h.changePerson(auth.GiveRole))
+	r.short.Post("/settings/people/disable", h.changePerson(auth.DisablePerson))
+	r.short.Post("/settings/people/enable", h.changePerson(auth.EnablePerson))
+	r.short.Post("/settings/people/remove", h.changePerson(auth.RemoveWaiting))
+	r.short.Post("/settings/people/remove-waiting", h.changePerson(auth.RemoveAllWaiting))
+}
+
 type tokenSettingsData struct {
 	pageData
 	BrowserSession bool
@@ -43,12 +70,12 @@ type tokenRow struct {
 	Expired bool
 }
 
-func (h *Handler) tokenPage(w http.ResponseWriter, r *http.Request, status int, data *tokenSettingsData) {
-	data.pageData = pageData{Page: "settings"}
+func (h *accountPages) tokenPage(w http.ResponseWriter, r *http.Request, status int, data *tokenSettingsData) {
+	data.pageData = h.head(r, "settings")
 	data.BrowserSession = auth.CookieAuthenticated(r)
 	if data.BrowserSession {
-		tokens, err := h.auth.Tokens(r)
-		data.Unreadable, data.LimitedUnreadable, data.Days = err != nil, h.auth.LimitedUnreadable(), h.auth.TokenDays()
+		tokens, err := h.Auth.Tokens(r)
+		data.Unreadable, data.LimitedUnreadable, data.Days = err != nil, h.Auth.LimitedUnreadable(), h.Auth.TokenDays()
 		for _, t := range tokens {
 			whose := t.Person
 			if whose == "" {
@@ -65,7 +92,7 @@ func (h *Handler) tokenPage(w http.ResponseWriter, r *http.Request, status int, 
 			}
 			data.Tokens = append(data.Tokens, row)
 		}
-		person, fresh := h.auth.Person(r) != "", h.auth.FreshSignIn(r)
+		person, fresh := h.Auth.Person(r) != "", h.Auth.FreshSignIn(r)
 		// Someone without the owner password signs in again instead.
 		data.Password = !person || (!fresh && auth.RoleOf(r) == auth.RoleOwner)
 		data.CanMake = !person || fresh || data.Password
@@ -78,14 +105,14 @@ func (h *Handler) tokenPage(w http.ResponseWriter, r *http.Request, status int, 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
 	}
-	h.render(w, r, "settings/tokens.html", data)
+	h.render(w, "settings/tokens.html", data)
 }
 
-func (h *Handler) settingsTokens(w http.ResponseWriter, r *http.Request) {
+func (h *accountPages) settingsTokens(w http.ResponseWriter, r *http.Request) {
 	h.tokenPage(w, r, http.StatusOK, &tokenSettingsData{})
 }
 
-func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
+func (h *accountPages) createToken(w http.ResponseWriter, r *http.Request) {
 	name := r.PostFormValue("name")
 	role, _ := auth.ParseRole(r.PostFormValue("role"))
 	days, _ := strconv.Atoi(r.PostFormValue("days"))
@@ -101,7 +128,7 @@ func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
 	case "limited":
 		secret, err = h.createLimitedToken(r, name, life)
 	default:
-		secret, err = h.auth.CreateToken(r, r.PostFormValue("password"), name, role, life)
+		secret, err = h.Auth.CreateToken(r, r.PostFormValue("password"), name, role, life)
 	}
 	if err != nil {
 		h.tokenPage(w, r, tokenStatus(err), &tokenSettingsData{Error: sentence(err.Error()) + "."})
@@ -110,7 +137,7 @@ func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
 	h.tokenPage(w, r, http.StatusOK, &tokenSettingsData{Secret: secret, SecretName: name})
 }
 
-func (h *Handler) createLimitedToken(r *http.Request, name string, life time.Duration) (string, error) {
+func (h *accountPages) createLimitedToken(r *http.Request, name string, life time.Duration) (string, error) {
 	right, _ := auth.ParseRight(r.PostFormValue("right"))
 	limit := auth.Limit{Right: right, All: r.PostFormValue("all_stacks") == "on"}
 	if !limit.All {
@@ -119,13 +146,13 @@ func (h *Handler) createLimitedToken(r *http.Request, name string, life time.Dur
 			return "", auth.ErrLimit
 		}
 	}
-	return h.auth.CreateLimitedToken(r, r.PostFormValue("password"), name, limit, life)
+	return h.Auth.CreateLimitedToken(r, r.PostFormValue("password"), name, limit, life)
 }
 
 // boundStacks are the stacks of those names as they are now.
-func (h *Handler) boundStacks(names []string) (out []auth.BoundStack, ok bool) {
+func (h *accountPages) boundStacks(names []string) (out []auth.BoundStack, ok bool) {
 	for _, name := range names {
-		st, err := h.store.Get(name)
+		st, err := h.Stacks.Get(name)
 		if err != nil {
 			return nil, false
 		}
@@ -134,17 +161,17 @@ func (h *Handler) boundStacks(names []string) (out []auth.BoundStack, ok bool) {
 	return out, true
 }
 
-func (h *Handler) saveTokenDays(w http.ResponseWriter, r *http.Request) {
+func (h *accountPages) saveTokenDays(w http.ResponseWriter, r *http.Request) {
 	days, _ := strconv.Atoi(r.PostFormValue("days"))
-	if err := h.auth.SetTokenDays(r, days); err != nil {
+	if err := h.Auth.SetTokenDays(r, days); err != nil {
 		h.tokenPage(w, r, tokenStatus(err), &tokenSettingsData{Error: sentence(err.Error()) + "."})
 		return
 	}
 	h.tokenPage(w, r, http.StatusOK, &tokenSettingsData{Done: "Saved."})
 }
 
-func (h *Handler) revokeToken(w http.ResponseWriter, r *http.Request) {
-	if err := h.auth.RevokeToken(r, r.PostFormValue("id")); err != nil {
+func (h *accountPages) revokeToken(w http.ResponseWriter, r *http.Request) {
+	if err := h.Auth.RevokeToken(r, r.PostFormValue("id")); err != nil {
 		h.tokenPage(w, r, tokenStatus(err), &tokenSettingsData{Error: sentence(err.Error()) + "."})
 		return
 	}

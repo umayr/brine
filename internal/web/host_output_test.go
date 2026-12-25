@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type outputStream struct {
@@ -59,9 +60,7 @@ func TestRecordShowsTheOutputOfWhatFailed(t *testing.T) {
 		{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-db"}, Verb: "create", State: "done", ContainerId: strings.Repeat("c", 64)},
 	}})
 	rec.Result = res
-	if err := r.svc.Store.Save(rec); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.svc.Store.Save(rec))
 	path := "/web/stacks/web/host/status?request=" + rec.RequestID
 	w := r.do("GET", path, r.session, nil)
 	body := w.Body.String()

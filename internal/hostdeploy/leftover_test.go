@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func hostVolumes(volumes ...*agentapi.Volume) *agentapi.ListResourcesResponse {
@@ -352,9 +353,7 @@ func TestDeclinedDeployStillAsksOnAPairedHost(t *testing.T) {
 	}
 	wait(t, run)
 	ctx := WithTakeOverVolumes(context.Background(), []string{"web_data"})
-	if err := mustPlan(t, s, in).ConfirmTakeOver(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, mustPlan(t, s, in).ConfirmTakeOver(ctx))
 }
 
 // The volumes and files that a stack's own move wrote are not an earlier

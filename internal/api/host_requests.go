@@ -58,9 +58,9 @@ func (h *stackHandler) planUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	plan, refused, words := h.hosts.PlanUp(r.WithContext(ctx), stack.Name, auth.Identity(r))
+	plan, refused, words := h.Deploys.PlanUp(r.WithContext(ctx), stack.Name, auth.Identity(r))
 	if refused != "" {
 		writeError(w, hostRefusalStatus(refused), refusalText("plan was refused", refused, words, "No operation was started."))
 		return
@@ -84,9 +84,9 @@ func (h *stackHandler) sendPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	sent, refused, words := h.hosts.SendPlan(r.WithContext(ctx), stack.Name, auth.Identity(r), body.Request)
+	sent, refused, words := h.Deploys.SendPlan(r.WithContext(ctx), stack.Name, auth.Identity(r), body.Request)
 	if refused != "" {
 		writeError(w, hostRefusalStatus(refused), refusalText("apply was refused", refused, words, "No operation was started."))
 		return
@@ -95,12 +95,12 @@ func (h *stackHandler) sendPlan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *stackHandler) requests(w http.ResponseWriter, r *http.Request) {
-	h.readRequests(w, r, func(stack string) (any, error) { return h.hosts.Requests(r, stack) })
+	h.readRequests(w, r, func(stack string) (any, error) { return h.Deploys.Requests(r, stack) })
 }
 
 func (h *stackHandler) request(w http.ResponseWriter, r *http.Request) {
 	h.readRequests(w, r, func(stack string) (any, error) {
-		one, err := h.hosts.Request(r, stack, chi.URLParam(r, "id"))
+		one, err := h.Deploys.Request(r, stack, chi.URLParam(r, "id"))
 		if one == nil {
 			return nil, err
 		}
@@ -112,7 +112,7 @@ func (h *stackHandler) request(w http.ResponseWriter, r *http.Request) {
 // holds the stack's.
 func (h *stackHandler) readRequests(w http.ResponseWriter, r *http.Request, read func(stack string) (any, error)) {
 	privateResponse(w)
-	stack, err := h.store.Get(chi.URLParam(r, "name"))
+	stack, err := h.Stacks.Get(chi.URLParam(r, "name"))
 	if err != nil {
 		writeStackLookupError(w, chi.URLParam(r, "name"), err)
 		return

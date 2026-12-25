@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // goBackRig is a stack deployed twice, first with the image "sha256:old", by a
@@ -114,9 +115,7 @@ func TestGoBackRefusals(t *testing.T) {
 		"old agent":  {func(r *deployRig, _ *hostdeploy.Record) { r.host.Pinned = false }, "cannot run recorded images"},
 		"no image": {func(r *deployRig, first *hostdeploy.Record) {
 			first.Result = []byte(`{"outcome":"succeeded"}`)
-			if err := r.svc.Store.Save(first); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, r.svc.Store.Save(first))
 		}, "was not recorded"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -157,15 +156,9 @@ func TestGoBackNeverCrossesADeletedStack(t *testing.T) {
 		}
 		return stack.CreatedAt, nil
 	}
-	if err := r.store.Delete("web"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.store.Create("web", "amends \"x\"\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.store.SetHost("web", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.Delete("web"))
+	testutil.Create(t, r.store, "web", "amends \"x\"\n")
+	testutil.OK(t, r.store.SetHost("web", "h1"))
 	if history := r.historyPage(); strings.Contains(history, `"goback"`) {
 		t.Fatalf("history: %s", history)
 	}
@@ -183,9 +176,7 @@ func TestGoBackStaysOnItsHostAndEngine(t *testing.T) {
 	} {
 		r, first, _ := goBackRig(t, "paired")
 		change(first)
-		if err := r.svc.Store.Save(first); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, r.svc.Store.Save(first))
 		if history := r.historyPage(); strings.Contains(history, `"goback":"`+first.RequestID+`"`) {
 			t.Fatalf("%s: offered: %s", want, history)
 		}
@@ -239,7 +230,7 @@ func TestGoBackPausesAutoDeployBeforeSending(t *testing.T) {
 				}
 				apply(review, url.Values{"pause_auto_deploy": {"on"}})
 			} else {
-				out, err := r.handler.deploys.GoBack(context.Background(), "g", "api: admin", first.RequestID, true)
+				out, err := r.handler.Deploys.GoBack(context.Background(), "g", "api: admin", first.RequestID, true)
 				if err != nil || !out.Paused || !out.Sent || !out.Known || len(out.Changed) != 0 {
 					t.Fatalf("%+v %v", out, err)
 				}
@@ -269,11 +260,9 @@ func TestGoBackNamesChangedVariables(t *testing.T) {
 	}
 	d := dill.New()
 	d.Variables = vars
-	r.handler.agent = agent.NewLocalAgent(r.local, d)
+	r.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(r.local, d), r.handler.Stacks, t.TempDir())
 	r.remake(t)
-	if err := vars.SetContext(context.Background(), "web", "ADDED", "synthetic-value", false, nil); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, vars.SetContext(context.Background(), "web", "ADDED", "synthetic-value", false, nil))
 	review := r.plan(goBackForm(first))
 	if !strings.Contains(review, "data-host-changed-variables>ADDED</span>") || strings.Contains(review, "synthetic-value") {
 		t.Fatalf("review: %s", review)

@@ -9,37 +9,31 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/containerd/errdefs"
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/httpx"
-	"github.com/umayr/brine/internal/store"
 )
 
 type containerHandler struct {
-	agent         agent.Agent
-	store         store.StackStore
-	deployTimeout time.Duration
-	hosts         *pairedHosts
-	// stacks reaches the owning stack's host for a Dill-managed container.
-	stacks *stackHandler
+	*API
 }
 
 func (h *containerHandler) list(w http.ResponseWriter, r *http.Request) {
-	rm, ok := h.hosts.pairedHost(w, r)
+	rm, ok := h.paired.pairedHost(w, r)
 	if !ok {
 		return
 	}
 	if rm != nil {
-		h.hosts.listContainers(w, r, rm)
+		h.paired.listContainers(w, r, rm)
 		return
 	}
-	containers, err := h.agent.Engine().ListContainers(r.Context())
+	containers, err := h.Agent.Engine().ListContainers(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Container inventory unavailable; check the local container engine and retry")
 		return
@@ -48,16 +42,16 @@ func (h *containerHandler) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *containerHandler) get(w http.ResponseWriter, r *http.Request) {
-	rm, ok := h.hosts.pairedHost(w, r)
+	rm, ok := h.paired.pairedHost(w, r)
 	if !ok {
 		return
 	}
 	if rm != nil {
-		h.hosts.inspectContainer(w, r, rm, chi.URLParam(r, "id"))
+		h.paired.inspectContainer(w, r, rm, chi.URLParam(r, "id"))
 		return
 	}
 	id := chi.URLParam(r, "id")
-	c, err := h.agent.Engine().InspectContainer(r.Context(), id)
+	c, err := h.Agent.Engine().InspectContainer(r.Context(), id)
 	if err != nil {
 		if errdefs.IsNotFound(err) {
 			writeError(w, http.StatusNotFound, "Container not found")
@@ -78,12 +72,12 @@ func (h *containerHandler) managed(w http.ResponseWriter, r *http.Request, id, a
 			writeError(w, http.StatusForbidden, "only an owner may make an emergency stop")
 			return true
 		}
-		if c, err := h.agent.Engine().InspectContainer(r.Context(), id); err == nil && c != nil && engine.DillAssociated(c) {
+		if c, err := h.Agent.Engine().InspectContainer(r.Context(), id); err == nil && c != nil && engine.DillAssociated(c) {
 			slog.Warn("emergency stop of Dill-managed container bypasses Dill", "container", c.ID, "stack", c.Labels["dill.stack"], "service", c.Labels["dill.service"], "actor", auth.Identity(r))
 		}
 		return false
 	}
-	t, err := agent.ResolveManagedService(r.Context(), h.agent, h.store, id)
+	t, err := agent.ResolveManagedService(r.Context(), h.Agent, h.Stacks, id)
 	if err == nil && t == nil {
 		return false
 	}
@@ -101,7 +95,7 @@ func (h *containerHandler) managed(w http.ResponseWriter, r *http.Request, id, a
 	}
 	// Brine's own agent plans and applies the action for this one service, as the
 	// stack's actions run; what a person would have to review is refused.
-	stack, err := h.store.Get(t.Stack)
+	stack, err := h.Stacks.Get(t.Stack)
 	if err != nil {
 		writeError(w, http.StatusConflict, "Owning stack is not registered in Brine; no action was taken")
 		return true
@@ -110,15 +104,12 @@ func (h *containerHandler) managed(w http.ResponseWriter, r *http.Request, id, a
 		writeError(w, http.StatusConflict, "Owning stack deploys to a host, not Brine's own; no action was taken")
 		return true
 	}
-	if h.stacks == nil || h.stacks.refuseUnreachable(w, stack) {
-		if h.stacks == nil {
-			writeError(w, http.StatusServiceUnavailable, "Brine's own agent is not running; no action was taken")
-		}
+	if h.refuseUnreachable(w, stack) {
 		return true
 	}
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	run := h.stacks.hosts.RunService(r.WithContext(ctx), t.Stack, auth.Identity(r), action, t.Service)
+	run := h.Deploys.RunService(r.WithContext(ctx), t.Stack, auth.Identity(r), action, t.Service)
 	serviceRunResponse(w, run, action, t.Service, done)
 	return true
 }
@@ -144,20 +135,20 @@ func serviceRunResponse(w http.ResponseWriter, run HostRun, action, service, don
 // deploys to this very host; otherwise it reports false and the container stays
 // Dill's. The host's read and the agent's answer decide the rest.
 func (h *containerHandler) hostServiceRun(w http.ResponseWriter, r *http.Request, rm *remote, c *engine.ContainerInfo, verb, done string) bool {
-	if (verb != "start" && verb != "restart") || h.stacks == nil || h.stacks.hosts == nil {
+	if verb != "start" && verb != "restart" {
 		return false
 	}
 	stackName, service, ok := dillServiceLabels(c)
 	if !ok {
 		return false
 	}
-	st, err := h.store.Get(stackName)
+	st, err := h.Stacks.Get(stackName)
 	if err != nil || st == nil || st.Name != stackName || st.Host != rm.host.ID {
 		return false
 	}
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	run := h.stacks.hosts.RunService(r.WithContext(ctx), stackName, auth.Identity(r), verb, service)
+	run := h.Deploys.RunService(r.WithContext(ctx), stackName, auth.Identity(r), verb, service)
 	serviceRunResponse(w, run, verb, service, done)
 	return true
 }
@@ -178,19 +169,19 @@ func dillServiceLabels(c *engine.ContainerInfo) (stack, service string, ok bool)
 }
 
 func (h *containerHandler) start(w http.ResponseWriter, r *http.Request) {
-	rm, ok := h.hosts.pairedHost(w, r)
+	rm, ok := h.paired.pairedHost(w, r)
 	if !ok {
 		return
 	}
 	if rm != nil {
-		h.hosts.changeContainer(w, r, rm, chi.URLParam(r, "id"), "start", "started", h.hostServiceRun)
+		h.paired.changeContainer(w, r, rm, chi.URLParam(r, "id"), "start", "started", h.hostServiceRun)
 		return
 	}
 	id := chi.URLParam(r, "id")
 	if h.managed(w, r, id, "start", "started") {
 		return
 	}
-	if err := h.agent.Engine().StartContainer(r.Context(), id); err != nil {
+	if err := h.Agent.Engine().StartContainer(r.Context(), id); err != nil {
 		msg := "Container start failed; check the container state before retrying"
 		switch {
 		case errors.Is(err, engine.ErrCheckedUpRequired):
@@ -203,19 +194,19 @@ func (h *containerHandler) start(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *containerHandler) stop(w http.ResponseWriter, r *http.Request) {
-	rm, ok := h.hosts.pairedHost(w, r)
+	rm, ok := h.paired.pairedHost(w, r)
 	if !ok {
 		return
 	}
 	if rm != nil {
-		h.hosts.changeContainer(w, r, rm, chi.URLParam(r, "id"), "stop", "stopped", nil)
+		h.paired.changeContainer(w, r, rm, chi.URLParam(r, "id"), "stop", "stopped", nil)
 		return
 	}
 	id := chi.URLParam(r, "id")
 	if h.managed(w, r, id, "stop", "stopped") {
 		return
 	}
-	if err := h.agent.Engine().StopContainer(r.Context(), id); err != nil {
+	if err := h.Agent.Engine().StopContainer(r.Context(), id); err != nil {
 		msg := "Container stop failed; check the container state before retrying"
 		writeError(w, http.StatusInternalServerError, msg)
 		return
@@ -224,19 +215,19 @@ func (h *containerHandler) stop(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *containerHandler) restart(w http.ResponseWriter, r *http.Request) {
-	rm, ok := h.hosts.pairedHost(w, r)
+	rm, ok := h.paired.pairedHost(w, r)
 	if !ok {
 		return
 	}
 	if rm != nil {
-		h.hosts.changeContainer(w, r, rm, chi.URLParam(r, "id"), "restart", "restarted", h.hostServiceRun)
+		h.paired.changeContainer(w, r, rm, chi.URLParam(r, "id"), "restart", "restarted", h.hostServiceRun)
 		return
 	}
 	id := chi.URLParam(r, "id")
 	if h.managed(w, r, id, "restart", "restarted") {
 		return
 	}
-	if err := h.agent.Engine().RestartContainer(r.Context(), id); err != nil {
+	if err := h.Agent.Engine().RestartContainer(r.Context(), id); err != nil {
 		msg := "Container restart failed; check the container state before retrying"
 		if errors.Is(err, engine.ErrCheckedUpRequired) {
 			msg = engine.ErrCheckedUpRequired.Error()
@@ -253,15 +244,15 @@ func (h *containerHandler) logs(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
 	follow, tail := logOptions(r)
-	rm, ok := h.hosts.pairedHost(w, r)
+	rm, ok := h.paired.pairedHost(w, r)
 	if !ok {
 		return
 	}
 	if rm != nil {
-		h.hosts.containerLogs(w, r, rm, id, follow, tail)
+		h.paired.containerLogs(w, r, rm, id, follow, tail)
 		return
 	}
-	localLogs(w, r, h.agent.Engine(), id, follow, tail)
+	localLogs(w, r, h.Agent.Engine(), id, follow, tail)
 }
 
 // logOptions are the follow and tail of a request for logs.

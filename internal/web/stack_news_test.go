@@ -7,6 +7,7 @@ import (
 
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func renderDetail(t *testing.T, data *stackDetailData) string {
@@ -16,16 +17,14 @@ func renderDetail(t *testing.T, data *stackDetailData) string {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := templates.pages["stacks/detail.html"].Execute(&out, data); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, templates["stacks/detail.html"].Execute(&out, data))
 	return out.String()
 }
 
 func TestUndeployedAlert(t *testing.T) {
 	// The alert that says the source is ahead, and no other part of the page.
 	ahead := func(data *stackDetailData) string {
-		data.News = (&Handler{}).pageNews(data, data.Stack)
+		data.News = newHandler(t, Deps{Stacks: testutil.Stacks(t, "", data.Stack)}).stacks.pageNews(data, data.Stack)
 		_, rest, _ := strings.Cut(renderDetail(t, data), `id="stack-ahead"`)
 		alert, _, _ := strings.Cut(rest, `id="stack-service-news"`)
 		return alert

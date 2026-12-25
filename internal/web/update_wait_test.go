@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -25,9 +26,7 @@ func ruleRig(t *testing.T) (r *deployRig, after *[]*agentapi.PlannedChange) {
 	t.Helper()
 	r, read := versionRig(t, nil)
 	_, after = r.host.OffersLater()
-	if err := r.store.WriteFile("web", "compose.pkl", strings.Replace(read(), "\n", "\n"+oldImage+"\n", 1)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.WriteFile("web", "compose.pkl", strings.Replace(read(), "\n", "\n"+oldImage+"\n", 1)))
 	r.post("/web/stacks/web/updates", nil)
 	return r, after
 }
@@ -61,7 +60,7 @@ func waitRig(t *testing.T) (*deployRig, *webhooks.Service) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = svc.Close() })
-	r.handler.EnableWebhooks(svc, &backupFixtureDispatcher{})
+	r.handler.Webhooks, r.handler.Triggers = svc, &backupFixtureDispatcher{}
 	return r, svc
 }
 
@@ -85,9 +84,7 @@ func (r *deployRig) age(t *testing.T, days int) {
 		t.Fatal(err)
 	}
 	var state map[string]any
-	if err := json.Unmarshal(data, &state); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, json.Unmarshal(data, &state))
 	for _, seen := range state["seen"].(map[string]any) {
 		entry := seen.(map[string]any)
 		first, err := time.Parse(time.RFC3339Nano, entry["first"].(string))
@@ -118,9 +115,7 @@ func TestARuleWaitsForAVersionToBeOut(t *testing.T) {
 	r.post("/web/stacks/web/updates", nil)
 	setDefault := func(days int) {
 		t.Helper()
-		if err := r.handler.deploys.Updates().SetDefaultWait(days); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, r.handler.Deploys.Updates().SetDefaultWait(days))
 	}
 	setDefault(3)
 	if w := r.post("/web/stacks/web/update-rule", waitForm); !strings.Contains(w.Body.String(), "waits 3 days, as in Settings") {
@@ -133,7 +128,7 @@ func TestARuleWaitsForAVersionToBeOut(t *testing.T) {
 	}
 	due := func() []string {
 		t.Helper()
-		return offered(r.handler.deploys.Offers(mustStack(t, r), rule).Due)
+		return offered(r.handler.Deploys.Offers(mustStack(t, r), rule).Due)
 	}
 	if got := due(); got != nil {
 		t.Fatal("taken at once", got)
@@ -188,9 +183,7 @@ func TestARuleWaitsForAVersionToBeOut(t *testing.T) {
 // again, while the newest is too new.
 func TestARuleTakesTheNewestThatHasWaited(t *testing.T) {
 	r, _ := waitRig(t)
-	if err := r.handler.deploys.Updates().SetDefaultWait(3); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.handler.Deploys.Updates().SetDefaultWait(3))
 	r.post("/web/stacks/web/update-rule", waitForm)
 	rule := webhooks.Trigger{Steps: []string{"minor"}}
 	tag := func(tag string) *agentapi.NewerTag {
@@ -200,7 +193,7 @@ func TestARuleTakesTheNewestThatHasWaited(t *testing.T) {
 	r.host.Newer = []*agentapi.NewerTag{tag("9.9")}
 	r.post("/web/stacks/web/updates", nil)
 	r.age(t, 10)
-	if got := offered(r.handler.deploys.Offers(mustStack(t, r), rule).Due); !slices.Equal(got, []string{"minor 9.9"}) {
+	if got := offered(r.handler.Deploys.Offers(mustStack(t, r), rule).Due); !slices.Equal(got, []string{"minor 9.9"}) {
 		t.Fatal(got)
 	}
 	r.host.Newer, r.host.Also = []*agentapi.NewerTag{tag("9.10")}, []*agentapi.NewerTag{{Tag: "9.9", Digest: "sha256:9.9"}}
@@ -208,7 +201,7 @@ func TestARuleTakesTheNewestThatHasWaited(t *testing.T) {
 	if last := r.host.Asked[len(r.host.Asked)-1]; !slices.Equal(last.GetAlsoTags(), []string{"9.9"}) {
 		t.Fatal(last.GetAlsoTags())
 	}
-	if got := offered(r.handler.deploys.Offers(mustStack(t, r), rule).Due); !slices.Equal(got, []string{"minor 9.9"}) {
+	if got := offered(r.handler.Deploys.Offers(mustStack(t, r), rule).Due); !slices.Equal(got, []string{"minor 9.9"}) {
 		t.Fatal(got)
 	}
 	if w := r.waiting(t); len(w) != 1 || imageTag(w[0].Image) != "9.10" {
@@ -217,7 +210,7 @@ func TestARuleTakesTheNewestThatHasWaited(t *testing.T) {
 	// Withdrawn, it is offered no more.
 	r.host.Also = nil
 	r.post("/web/stacks/web/updates", nil)
-	if got := r.handler.deploys.Offers(mustStack(t, r), rule).Due; got != nil {
+	if got := r.handler.Deploys.Offers(mustStack(t, r), rule).Due; got != nil {
 		t.Fatal("a withdrawn version is taken", got)
 	}
 }
@@ -226,21 +219,19 @@ func TestARuleTakesTheNewestThatHasWaited(t *testing.T) {
 // the check is left.
 func TestAWaitedUpdateOfTheSameTag(t *testing.T) {
 	r, _ := waitRig(t)
-	if err := r.handler.deploys.Updates().SetDefaultWait(3); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.handler.Deploys.Updates().SetDefaultWait(3))
 	r.post("/web/stacks/web/update-rule", waitForm)
 	r.host.UpdateState = agentapi.UpdateState_UPDATE_STATE_AVAILABLE
 	r.host.Moved = map[string]bool{}
 	r.post("/web/stacks/web/updates", nil)
 	r.age(t, 4)
 	rule := webhooks.Trigger{Steps: []string{"same"}}
-	due := r.handler.deploys.Offers(mustStack(t, r), rule).Due
+	due := r.handler.Deploys.Offers(mustStack(t, r), rule).Due
 	if len(due) != 1 || due[0].Step != webhooks.StepSame || len(due[0].Images) != 2 {
 		t.Fatal(due)
 	}
 	run := func() (hostdeploy.AutomateResult, error) {
-		return r.handler.deploys.RuleUpdate(t.Context(), "web", ruleActor, rule, due[0], func() error { return nil })
+		return r.handler.Deploys.RuleUpdate(t.Context(), "web", ruleActor, rule, due[0], func() error { return nil })
 	}
 	r.host.CheckErr = errors.New("gone")
 	if out, err := run(); stopReason(err) != "host_unavailable" || out.Sent {
@@ -272,7 +263,7 @@ func TestAWaitedUpdateOfTheSameTag(t *testing.T) {
 
 func TestTheDefaultWaitIsTheOwnersToSet(t *testing.T) {
 	r, _ := waitRig(t)
-	checker := r.handler.deploys.Updates()
+	checker := r.handler.Deploys.Updates()
 	const at = "/settings/updates/wait"
 	form := url.Values{"days": {"3"}}
 	for who, headers := range map[string]map[string]string{"nobody": nil, "no CSRF": {"Cookie": r.session["Cookie"]}, "token": hostsBearer()} {

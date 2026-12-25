@@ -53,7 +53,7 @@ func usedRatio(total, available *uint64) *float64 {
 }
 
 // noteSample keeps the newest sample a page's live feed relayed.
-func (h *Handler) noteSample(ev hostEvent) {
+func (h *hostPages) noteSample(ev hostEvent) {
 	s := loadSample{cpu: ev.CPU, memory: usedRatio(ev.MemoryTotal, ev.MemoryAvailable), disk: usedRatio(ev.DiskTotal, ev.DiskAvailable), at: time.UnixMilli(ev.ServerReceivedMS)}
 	h.lastSamples.mu.Lock()
 	defer h.lastSamples.mu.Unlock()
@@ -68,8 +68,8 @@ func (h *Handler) noteSample(ev hostEvent) {
 }
 
 // recordedLast is the newest step of the history that has a value.
-func (h *Handler) recordedLast(ctx context.Context, id string) loadSample {
-	if h.metricsHistory == nil {
+func (h *hostPages) recordedLast(ctx context.Context, id string) loadSample {
+	if h.History == nil {
 		return loadSample{}
 	}
 	h.lastSamples.mu.Lock()
@@ -79,7 +79,7 @@ func (h *Handler) recordedLast(ctx context.Context, id string) loadSample {
 	}
 	var out loadSample
 	to := time.Now().Truncate(metricshistory.Interval).Add(metricshistory.Interval)
-	points, err := h.metricsHistory.Read(ctx, id, to.Add(-lastLoadSpan), to, metricshistory.Interval)
+	points, err := h.History.Read(ctx, id, to.Add(-lastLoadSpan), to, metricshistory.Interval)
 	if err != nil {
 		return out
 	}
@@ -111,7 +111,7 @@ func lastMeter(what string, v *float64) *meterView {
 }
 
 // lastLoad is the newer of the two, or nil when nothing was ever seen.
-func (h *Handler) lastLoad(ctx context.Context, id string) *hostLast {
+func (h *hostPages) lastLoad(ctx context.Context, id string) *hostLast {
 	recorded := h.recordedLast(ctx, id)
 	h.lastSamples.mu.Lock()
 	s := h.lastSamples.live[id]

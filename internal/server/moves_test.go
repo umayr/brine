@@ -109,9 +109,10 @@ func newMoveRig(t *testing.T) *moveRig {
 	r.old.move.Data["example_db"] = []byte(strings.Repeat("row ", 1024))
 	r.old.move.Survey = &agentapi.MoveSurvey{Items: []*agentapi.MoveItem{{Kind: "volume", Name: "example_db", SizeBytes: &size, FileCount: &files}},
 		Reasons: []*agentapi.MoveReason{{Code: "snapshots_stay", Warning: true, Detail: "saved snapshots stay here"}}}
-	s.EnableLocalAgent(r.old)
-	s.EnableHosts(movingDir{syntheticDir{r.new.syntheticHost}, r.new}, lab.Manager())
-	r.classFixture = &classFixture{s: s, authn: s.authn}
+	s = remake(t, s, func(d *Deps) {
+		d.Hosts.Local, d.Hosts.Paired, d.Pairing = r.old, movingDir{syntheticDir{r.new.syntheticHost}, r.new}, lab.Manager()
+	})
+	r.classFixture = &classFixture{s: s, authn: s.Auth}
 	r.owner = r.signIn(t, "admin", "fixture-only-password")
 	t.Cleanup(s.moves.Stop)
 	return r
@@ -140,7 +141,7 @@ func (r *moveRig) page(path string) string {
 
 func (r *moveRig) last() moves.View {
 	r.t.Helper()
-	st, err := r.s.store.Get("example")
+	st, err := r.s.Stacks.Get("example")
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -169,7 +170,7 @@ func (r *moveRig) review() string {
 	if w := r.form(r.owner, moveAt+"/review", url.Values{"host": {"h1"}}); w.Code != http.StatusSeeOther {
 		r.t.Fatalf("review: %d %s", w.Code, w.Body)
 	}
-	st, _ := r.s.store.Get("example")
+	st, _ := r.s.Stacks.Get("example")
 	var review moves.Review
 	r.until("reviewed", func() bool {
 		review, _ = r.s.moves.ReviewOf("example", webhookStackID(st))
@@ -185,20 +186,11 @@ func (r *moveRig) start() {
 	}
 }
 
-func has(t *testing.T, page string, want ...string) {
-	t.Helper()
-	for _, s := range want {
-		if !strings.Contains(page, s) {
-			t.Errorf("the page lacks %q", s)
-		}
-	}
-}
-
 // While the move waits, everything else that would act on the stack is refused,
 // and its pages say so. Then it goes on, and back.
 func TestMoveOfAStackThroughItsPages(t *testing.T) {
 	r := newMoveRig(t)
-	st, _ := r.s.store.Get("example")
+	st, _ := r.s.Stacks.Get("example")
 	d := r.s.webhookDispatcher.(*webhookDispatcher)
 	trigger, _, err := r.s.webhooks.SaveTrigger(t.Context(), webhooks.Trigger{Name: "nightly", StackID: webhookStackID(st), TargetID: d.localTargetID(), Action: "deploy", Enabled: true})
 	if err != nil {
@@ -208,10 +200,10 @@ func TestMoveOfAStackThroughItsPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	has(t, r.page("/stacks/example"), `href="/stacks/example/move"`)
+	contains(t, r.page("/stacks/example"), `href="/stacks/example/move"`)
 	r.new.move.Spoil = 1
 	r.review()
-	has(t, r.page("/stacks/example/move"), "example_db", "saved snapshots stay here", "The trigger nightly", "Take down and move")
+	contains(t, r.page("/stacks/example/move"), "example_db", "saved snapshots stay here", "The trigger nightly", "Take down and move")
 	r.start()
 	r.until("waiting", func() bool { return r.last().Waits() })
 	if v := r.last(); v.Step != moves.Copy || v.Why.Code != "copy_differs" || r.old.appliesNow() != 1 {
@@ -240,7 +232,7 @@ func TestMoveOfAStackThroughItsPages(t *testing.T) {
 		t.Errorf("the hold: %v", err)
 	}
 	// The record on disk holds it too.
-	if err := moves.Open(r.s.cfg.DataDir+"/moves", nil).Held("example"); !errors.Is(err, hostdeploy.ErrStackMoving) {
+	if err := moves.Open(r.s.Config.DataDir+"/moves", nil).Held("example"); !errors.Is(err, hostdeploy.ErrStackMoving) {
 		t.Errorf("the hold after a restart: %v", err)
 	}
 	if w := r.form(r.owner, moveAt+"/review", url.Values{"host": {"h1"}}); w.Code != http.StatusConflict {
@@ -249,20 +241,20 @@ func TestMoveOfAStackThroughItsPages(t *testing.T) {
 	if r.old.appliesNow() != 1 || r.new.appliesNow() != 0 {
 		t.Error("something was sent")
 	}
-	has(t, r.page("/stacks/example/move"), "Waits for you", "neither host starts it", `id="move-continue"`, `id="move-cancel"`)
-	has(t, r.page("/stacks/example"), "waits for you", "Open move")
-	has(t, r.page("/web/stacks"), "move waits for you", `href="/stacks/example/move"`)
-	has(t, r.page("/attention"), "Move waits for you", `href="/stacks/example/move"`)
+	contains(t, r.page("/stacks/example/move"), "Waits for you", "neither host starts it", `id="move-continue"`, `id="move-cancel"`)
+	contains(t, r.page("/stacks/example"), "waits for you", "Open move")
+	contains(t, r.page("/web/stacks"), "move waits for you", `href="/stacks/example/move"`)
+	contains(t, r.page("/attention"), "Move waits for you", `href="/stacks/example/move"`)
 
 	id := r.last().ID
 	if w := r.form(r.owner, moveAt+"/continue", url.Values{"move": {id}}); w.Code != http.StatusSeeOther {
 		t.Fatalf("continue: %d %s", w.Code, w.Body)
 	}
 	r.until("done", func() bool { return r.last().State == moves.Done })
-	if st, _ = r.s.store.Get("example"); st.Host != "h1" || r.new.appliesNow() != 0 {
+	if st, _ = r.s.Stacks.Get("example"); st.Host != "h1" || r.new.appliesNow() != 0 {
 		t.Fatalf("target %q, %d applied on the new host", st.Host, r.new.appliesNow())
 	}
-	has(t, r.page("/stacks/example/move"), "The trigger nightly", "is still for", "docker volume rm example_db", "Return to the old copy", "is lost to it")
+	contains(t, r.page("/stacks/example/move"), "The trigger nightly", "is still for", "docker volume rm example_db", "Return to the old copy", "is lost to it")
 	if got := run(d, trigger, "tied"); got.Status != "rejected" {
 		t.Errorf("a trigger of the old host ran: %+v", got)
 	}
@@ -280,13 +272,13 @@ func TestMoveOfAStackThroughItsPages(t *testing.T) {
 		t.Fatalf("return: %d %s", w.Code, w.Body)
 	}
 	r.until("returned", func() bool { return r.last().State == moves.Returned })
-	if st, _ = r.s.store.Get("example"); st.Host != "" {
+	if st, _ = r.s.Stacks.Get("example"); st.Host != "" {
 		t.Errorf("target %q", st.Host)
 	}
 
 	r.s.audit.Flush()
 	log := r.page("/settings/audit")
-	has(t, log, "stack.move.start", "stack.move.survey", "stack.move.down", "stack.move.copy", "stack.move.finish", "stack.move.continue", "stack.move.return")
+	contains(t, log, "stack.move.start", "stack.move.survey", "stack.move.down", "stack.move.copy", "stack.move.finish", "stack.move.continue", "stack.move.return")
 	deliveries, err := r.s.webhooks.Deliveries(t.Context(), endpoint.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -310,15 +302,15 @@ func TestReturnFromAMoveThatWaitsAtItsEnd(t *testing.T) {
 	r.start()
 	r.until("waiting", func() bool { return r.last().Waits() })
 	v := r.last()
-	if st, _ := r.s.store.Get("example"); v.Step != moves.Finish || st.Host != "h1" {
+	if st, _ := r.s.Stacks.Get("example"); v.Step != moves.Finish || st.Host != "h1" {
 		t.Fatalf("on %q: %+v", st.Host, v)
 	}
-	has(t, r.page("/stacks/example/move"), "Return to the old copy")
+	contains(t, r.page("/stacks/example/move"), "Return to the old copy")
 	if w := r.form(r.owner, moveAt+"/return", url.Values{"move": {v.ID}, "confirm": {"example"}}); w.Code != http.StatusSeeOther {
 		t.Fatalf("return: %d %s", w.Code, w.Body)
 	}
 	r.until("returned", func() bool { return r.last().State == moves.Returned })
-	if st, _ := r.s.store.Get("example"); st.Host != "" || len(r.new.move.Data) != 0 {
+	if st, _ := r.s.Stacks.Get("example"); st.Host != "" || len(r.new.move.Data) != 0 {
 		t.Errorf("target %q, %d copies left on the new host", st.Host, len(r.new.move.Data))
 	}
 }
@@ -328,7 +320,7 @@ func TestMoveRefusals(t *testing.T) {
 		set  func(*moveRig)
 		want string
 	}{
-		"second person": {func(r *moveRig) { _ = r.s.store.SetApproval("example", true, "ada") }, "second person"},
+		"second person": {func(r *moveRig) { _ = r.s.Stacks.SetApproval("example", true, "ada") }, "second person"},
 		"old agent":     {func(r *moveRig) { r.new.features = nil }, "update this host&#39;s agent"},
 		"no access":     {func(r *moveRig) { r.new.actions = []string{"up"} }, "no deploy access"},
 		"brine itself": {func(r *moveRig) {
@@ -346,7 +338,7 @@ func TestMoveRefusals(t *testing.T) {
 			tc.set(r)
 			id := r.review()
 			page := r.page("/stacks/example/move")
-			has(t, page, "cannot be moved yet", tc.want)
+			contains(t, page, "cannot be moved yet", tc.want)
 			if strings.Contains(page, `id="move-start"`) {
 				t.Error("the page offers to start")
 			}

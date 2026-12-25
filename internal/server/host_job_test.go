@@ -42,7 +42,7 @@ func TestAPIJobOfAHostStack(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(lab.Close)
-	s.EnableHosts(jobDir{syntheticDir{host}, job}, lab.Manager())
+	s = remake(t, s, pairedWith(jobDir{syntheticDir{host}, job}, lab.Manager()))
 	hs := hostStacks{s}
 	r := httptest.NewRequest("POST", "/api/stacks/example/job", nil)
 

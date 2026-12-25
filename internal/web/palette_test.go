@@ -10,23 +10,23 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func paletteRouter(t *testing.T, h *Handler) http.Handler {
 	t.Helper()
-	authn, err := auth.New(auth.Config{User: "admin", Password: "test-only-password", APIToken: "synthetic-palette-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.auth = authn
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "test-only-password", APIToken: "synthetic-palette-token"})
+	h.Auth = authn
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)
-	Mount(router, h, httpx.Timeouts{Default: time.Second})
+	h.Timeouts = httpx.Timeouts{Default: time.Second}
+	h.Mount(router)
 	return router
 }
 
@@ -59,12 +59,12 @@ func decodePalette(t *testing.T, w *httptest.ResponseRecorder) paletteResponse {
 	return out
 }
 
-func newPaletteHandler(eng containerListEngine, st inventoryStore) *Handler {
-	return &Handler{agent: agent.NewLocalAgent(eng, nil), store: st}
+func newPaletteHandler(t *testing.T, eng containerListEngine, st *store.FSStore) *Handler {
+	return newHandler(t, Deps{Agent: agent.NewLocalAgent(eng, nil), Stacks: st})
 }
 
 func TestPaletteRequiresAuthentication(t *testing.T) {
-	router := paletteRouter(t, newPaletteHandler(containerListEngine{}, inventoryStore{}))
+	router := paletteRouter(t, newPaletteHandler(t, containerListEngine{}, testutil.Stacks(t, "")))
 	if w := getPalette(t, router, nil); w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated JSON request: %d, want 401", w.Code)
 	}
@@ -79,7 +79,7 @@ func TestPaletteRequiresAuthentication(t *testing.T) {
 }
 
 func TestPaletteIsGETOnlyAndNeedsNoCSRF(t *testing.T) {
-	router := paletteRouter(t, newPaletteHandler(containerListEngine{}, inventoryStore{}))
+	router := paletteRouter(t, newPaletteHandler(t, containerListEngine{}, testutil.Stacks(t, "")))
 	// No CSRF header on a GET: still allowed.
 	if w := getPalette(t, router, bearer); w.Code != http.StatusOK {
 		t.Fatalf("GET with credentials: %d", w.Code)
@@ -99,13 +99,11 @@ func TestPaletteShape(t *testing.T) {
 		{ID: "id2", Name: "db-1", Stack: "alpha", State: "exited"},
 		{ID: "id3", Name: "standalone", State: "running"},
 	}}
-	st := inventoryStore{stacks: []*store.Stack{{Name: "beta"}, {Name: "alpha"}, {Name: "gamma"}}}
-	router := paletteRouter(t, newPaletteHandler(eng, st))
+	st := testutil.Stacks(t, "", &store.Stack{Name: "beta"}, &store.Stack{Name: "alpha"}, &store.Stack{Name: "gamma"})
+	router := paletteRouter(t, newPaletteHandler(t, eng, st))
 	w := getPalette(t, router, bearer)
 	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(w.Body.Bytes(), &raw); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, json.Unmarshal(w.Body.Bytes(), &raw))
 	for _, key := range []string{"pages", "stacks", "containers", "unavailable"} {
 		if _, ok := raw[key]; !ok {
 			t.Fatalf("missing %q in %s", key, w.Body.String())
@@ -147,7 +145,7 @@ func TestPaletteShape(t *testing.T) {
 
 func TestPaletteSurvivesUnavailableEngine(t *testing.T) {
 	private := errors.New("private engine detail")
-	router := paletteRouter(t, newPaletteHandler(containerListEngine{err: private}, inventoryStore{stacks: []*store.Stack{{Name: "alpha"}}}))
+	router := paletteRouter(t, newPaletteHandler(t, containerListEngine{err: private}, testutil.Stacks(t, "", &store.Stack{Name: "alpha"})))
 	w := getPalette(t, router, bearer)
 	out := decodePalette(t, w)
 	if strings.Contains(w.Body.String(), private.Error()) {
@@ -167,7 +165,9 @@ func TestPaletteSurvivesUnavailableEngine(t *testing.T) {
 
 func TestPaletteSurvivesUnavailableStore(t *testing.T) {
 	eng := containerListEngine{containers: []engine.ContainerInfo{{ID: "id1", Name: "web-1"}}}
-	router := paletteRouter(t, newPaletteHandler(eng, inventoryStore{err: errors.New("store offline")}))
+	st := testutil.Stacks(t, "")
+	testutil.Unlisted(t, st)
+	router := paletteRouter(t, newPaletteHandler(t, eng, st))
 	out := decodePalette(t, getPalette(t, router, bearer))
 	if len(out.Unavailable) != 1 || out.Unavailable[0] != "stacks" || len(out.Stacks) != 0 || len(out.Containers) != 1 {
 		t.Fatalf("%+v", out)

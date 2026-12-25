@@ -12,7 +12,6 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosttest"
-	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 )
 
@@ -77,9 +76,9 @@ func (c *fixtureControl) wrap(next http.Handler) http.Handler {
 	})
 }
 
-// enableFixtureContainers pairs hosts that serve containers through the real
-// agent over synthetic engines, and turns on the Hosts pages.
-func enableFixtureContainers(handler *web.Handler, stacks *store.FSStore) (func(), *fixtureControl, error) {
+// fixtureContainers pairs hosts that serve containers through the real
+// agent over synthetic engines, for the Hosts pages.
+func fixtureContainers(d *web.Deps) (func(), *fixtureControl, error) {
 	root, err := os.MkdirTemp("", "brine-fixture-containers-")
 	if err != nil {
 		return nil, nil, err
@@ -131,12 +130,12 @@ func enableFixtureContainers(handler *web.Handler, stacks *store.FSStore) (func(
 		{name: "noengine", access: readOnly, eng: hosttest.NewEngine("none"), noEng: true},
 	}
 	for _, h := range hostsToPair {
-		d := describe("Debian 12", 4, 8*gib, engDocker, "27.3.1", "docker-"+h.name, false)
+		description := describe("Debian 12", 4, 8*gib, engDocker, "27.3.1", "docker-"+h.name, false)
 		if h.noEng {
-			d.Engine = nil
+			description.Engine = nil
 		}
-		d.Features = append(d.Features, agentapi.Feature_FEATURE_CONTAINER_STATS)
-		agent, err := lab.Pair(h.name, h.access, &hosttest.Service{Description: d, Engine: h.eng, Self: h.self})
+		description.Features = append(description.Features, agentapi.Feature_FEATURE_CONTAINER_STATS)
+		agent, err := lab.Pair(h.name, h.access, &hosttest.Service{Description: description, Engine: h.eng, Self: h.self})
 		if err != nil {
 			return fail(fmt.Errorf("pair %s: %w", h.name, err))
 		}
@@ -148,20 +147,20 @@ func enableFixtureContainers(handler *web.Handler, stacks *store.FSStore) (func(
 	}
 	// The slow host answers after more than the read deadline.
 	control.engines["slow"].SetListDelay(8 * time.Second)
-	handler.EnableHosts(lab.Manager(), lab.Manager())
+	d.Paired, d.Pairing = lab.Manager(), lab.Manager()
 	// A stack that deploys to alpha and has no container there, for its page and
 	// its Delete. This fixture mounts no API, so a test answers that itself.
-	if _, err := stacks.Create("media", "// synthetic\n"); err != nil {
+	if _, err := d.Stacks.Create("media", "// synthetic\n"); err != nil {
 		return fail(err)
 	}
 	for _, h := range lab.Manager().List() {
 		if h.Name == "alpha" {
-			if err := stacks.SetHost("media", h.ID); err != nil {
+			if err := d.Stacks.SetHost("media", h.ID); err != nil {
 				return fail(err)
 			}
 		}
 	}
-	if err := enableDeploys(handler, stacks, &deploys.Hosts{Paired: lab.Manager()}, root, nil); err != nil {
+	if err := fixtureDeploys(d, &deploys.Hosts{Paired: lab.Manager()}, root); err != nil {
 		return fail(err)
 	}
 	return cleanup, control, nil

@@ -8,17 +8,34 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
 )
+
+// logPages follow and save the logs of containers. A request timeout would cut them.
+type logPages struct {
+	*Handler
+	budget logBudget
+}
+
+func (h *logPages) routes(r router) {
+	r.Get("/web/containers/{id}/logs", h.containerLogsSSE)
+	r.Get("/web/hosts/{host}/containers/{id}/logs", h.hostContainerLogs)
+	r.Get("/web/stacks/{name}/logs", h.stackLogs)
+	r.Post("/web/stacks/{name}/logs/save", h.stackLogsSave)
+}
 
 // maxSavedLog bounds a saved file.
 var maxSavedLog = 100 << 20
@@ -27,8 +44,8 @@ const saveTimeout = 10 * time.Minute
 
 // stackLogSource is where a stack's logs are read: the host it runs on ("" for
 // this one), its engine, and its containers now, running ones first.
-func (h *Handler) stackLogSource(w http.ResponseWriter, name string) (host string, eng engine.Engine, find func(context.Context) ([]logTarget, error), ok bool) {
-	stack, err := h.store.Get(name)
+func (h *logPages) stackLogSource(w http.ResponseWriter, name string) (host string, eng engine.Engine, find func(context.Context) ([]logTarget, error), ok bool) {
+	stack, err := h.Stacks.Get(name)
 	switch {
 	case errors.Is(err, store.ErrStackNotFound):
 		http.Error(w, "Stack not found", http.StatusNotFound)
@@ -38,10 +55,10 @@ func (h *Handler) stackLogSource(w http.ResponseWriter, name string) (host strin
 		return
 	}
 	switch {
-	case stack.Host == "" && h.agent != nil && h.agent.Engine() != nil:
-		eng = h.agent.Engine()
-	case stack.Host != "" && h.hosts != nil:
-		eng = h.hosts.engines.Engine(stack.Host)
+	case stack.Host == "":
+		eng = h.Agent.Engine()
+	case stack.Host != "" && h.fleet != nil:
+		eng = h.fleet.engines.Engine(stack.Host)
 	default:
 		http.Error(w, "Container logs unavailable", http.StatusBadGateway)
 		return
@@ -75,7 +92,7 @@ func (h *Handler) stackLogSource(w http.ResponseWriter, name string) (host strin
 
 // stackLogs streams the logs of a stack's containers together, or of the one
 // named by container. Services named by hide are not read.
-func (h *Handler) stackLogs(w http.ResponseWriter, r *http.Request) {
+func (h *logPages) stackLogs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	tail, follow, marks, query, problem := logOptions(r)
 	if problem != "" {
@@ -109,12 +126,12 @@ func (h *Handler) stackLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	open, timed := logOpener(eng, h.timedLogs(host, eng))
-	(&logFeed{open: open, timed: timed, host: host, budget: &h.logs, find: find, follow: follow, tail: tail, marks: marks}).serve(ctx, w, targets)
+	(&logFeed{open: open, timed: timed, host: host, budget: &h.budget, find: find, follow: follow, tail: tail, marks: marks}).serve(ctx, w, targets)
 }
 
 // stackLogsSave records that logs are saved, and for a span of time sends them
 // as a text file. The lines on the page are saved by the page itself.
-func (h *Handler) stackLogsSave(w http.ResponseWriter, r *http.Request) {
+func (h *logPages) stackLogsSave(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
 	host, eng, find, ok := h.stackLogSource(w, name)
@@ -162,7 +179,7 @@ func (h *Handler) stackLogsSave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("A file holds at most %d containers. Choose fewer services.", maxFollowed), http.StatusBadRequest)
 		return
 	}
-	release, ok := h.logs.save(host)
+	release, ok := h.budget.save(host)
 	if !ok {
 		http.Error(w, "Another file of logs is being saved from this host. Try again when it is done.", http.StatusTooManyRequests)
 		return
@@ -323,4 +340,136 @@ func writeSavedLogs(ctx context.Context, w io.Writer, timed engine.TimedLogReade
 		fmt.Fprintf(out, "# End of logs: %d lines.\n", count)
 	}
 	_ = out.Flush()
+}
+
+// containerLogsSSE streams container logs as Server-Sent Events.
+func (h *logPages) containerLogsSSE(w http.ResponseWriter, r *http.Request) {
+	h.streamContainerLogs(w, r, "", func() engine.Engine { return h.Agent.Engine() }, chi.URLParam(r, "id"))
+}
+
+func (h *logPages) hostContainerLogs(w http.ResponseWriter, r *http.Request) {
+	if !h.hostsReadAllowed(w, r) {
+		return
+	}
+	host, ok := h.containers.remoteHost(w, r, "host")
+	if !ok {
+		return
+	}
+	if !host.Connected {
+		http.Error(w, "Container logs unavailable", http.StatusBadGateway)
+		return
+	}
+	h.streamContainerLogs(w, r, host.ID, func() engine.Engine { return h.fleet.engines.Engine(host.ID) }, chi.URLParam(r, "id"))
+}
+
+// streamContainerLogs streams one container's logs from an engine, this host's
+// (host "") or a paired host's.
+func (h *logPages) streamContainerLogs(w http.ResponseWriter, r *http.Request, host string, eng func() engine.Engine, id string) {
+	tail, follow, marks, _, problem := logOptions(r)
+	if problem != "" {
+		http.Error(w, problem, http.StatusBadRequest)
+		return
+	}
+	ctx, done, ok := h.logContext(w, r, logLimit(follow))
+	if !ok {
+		return
+	}
+	defer done()
+	e := eng()
+	open, timed := logOpener(e, h.timedLogs(host, e))
+	// Opened here, so that a container that cannot be read is an error answer.
+	feed := &logFeed{timed: timed, host: host, budget: &logBudget{}, follow: follow, tail: tail, marks: marks}
+	options := engine.LogOptions{Follow: follow, Tail: tail}
+	if mark, ok := feed.lost(""); ok {
+		options = mark.goOn(follow)
+	}
+	rc, err := open(ctx, id, options)
+	if err != nil {
+		http.Error(w, "Container logs unavailable", http.StatusBadGateway)
+		return
+	}
+	feed.open = func(context.Context, string, engine.LogOptions) (io.ReadCloser, error) { return rc, nil }
+	feed.serve(ctx, w, []logTarget{{ID: id}})
+}
+
+type openLog func(ctx context.Context, id string, o engine.LogOptions) (io.ReadCloser, error)
+
+// logOpener reads e's logs, with times where reader can give them.
+func logOpener(e engine.Engine, reader engine.TimedLogReader) (open openLog, timed bool) {
+	if reader != nil {
+		return reader.ReadTimedLogs, true
+	}
+	return func(ctx context.Context, id string, o engine.LogOptions) (io.ReadCloser, error) {
+		return e.ContainerLogs(ctx, id, o.Follow, o.Tail)
+	}, false
+}
+
+// timedLogs is how to read a log with times on the engine of host, or nil where
+// there is none: an older agent ignores what is asked of it.
+func (h *logPages) timedLogs(host string, e engine.Engine) engine.TimedLogReader {
+	if host != "" {
+		if h.fleet == nil {
+			return nil
+		}
+		if of, ok := h.fleet.dir.Get(host); !ok || !hasFeature(of.Description, agentapi.Feature_FEATURE_LOG_TIMES) {
+			return nil
+		}
+	}
+	reader, _ := engine.As[engine.TimedLogReader](e)
+	return reader
+}
+
+// logOptions reads tail, 1 to 1000 (a paired host's agent refuses "all of
+// it"), and follow.
+//
+// marks is where the page's lost stream had got to.
+func logOptions(r *http.Request) (tail int, follow bool, marks map[string]logMark, query url.Values, problem string) {
+	query, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return 0, false, nil, nil, "invalid log options"
+	}
+	if marks, err = logMarks(query); err != nil {
+		return 0, false, nil, nil, err.Error()
+	}
+	tail, follow = 100, true
+	if values, present := query["tail"]; present {
+		n, err := 0, error(nil)
+		if len(values) == 1 {
+			n, err = strconv.Atoi(values[0])
+		}
+		if err != nil || n < 1 || n > 1000 {
+			return 0, false, nil, nil, "tail must be between 1 and 1000"
+		}
+		tail = n
+	}
+	if values, present := query["follow"]; present {
+		if len(values) != 1 || (values[0] != "0" && values[0] != "1") {
+			return 0, false, nil, nil, "follow must be 0 or 1"
+		}
+		follow = values[0] == "1"
+	}
+	return tail, follow, marks, query, ""
+}
+
+// logContext ends a read of logs after limit, and when the session that asked
+// for it ends.
+func (h *logPages) logContext(w http.ResponseWriter, r *http.Request, limit time.Duration) (context.Context, func(), bool) {
+	ctx, release := r.Context(), func() {}
+	if auth.CookieAuthenticated(r) {
+		live, done, ok := h.Auth.SessionContext(r)
+		if !ok {
+			http.Error(w, "Log session unavailable", http.StatusForbidden)
+			return nil, nil, false
+		}
+		ctx, release = live, done
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	return ctx, func() { cancel(); release() }, true
+}
+
+func logLimit(follow bool) time.Duration {
+	if follow {
+		return 5 * time.Minute
+	}
+	return 15 * time.Second
 }

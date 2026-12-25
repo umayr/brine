@@ -5,7 +5,7 @@
   <a href="{{.At "/"}}" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
   <a href="{{.At "/stacks"}}" {{if eq .Page "stacks"}}aria-current="page"{{end}}>Stacks</a>
   <a href="{{.At "/containers"}}" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>
-  <a href="{{.At .HostsPath}}" {{if eq .Page "hosts"}}aria-current="page"{{end}}>{{.HostsLabel}}</a>
+  <a href="{{.At "/hosts"}}" {{if eq .Page "hosts"}}aria-current="page"{{end}}>Hosts</a>
   <button type="button" data-sheet="places-sheet" aria-haspopup="dialog"{{if or (eq .Page "images") (eq .Page "settings") (eq .Page "variables") (eq .Page "activity") (eq .Page "recipes") (eq .Page "resources") (eq .Page "runs")}} aria-current="true"{{end}}>More</button>
 </nav>
 <dialog id="places-sheet" class="ui-sheet" aria-label="More pages">

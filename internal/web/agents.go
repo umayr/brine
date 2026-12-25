@@ -18,28 +18,10 @@ import (
 	"github.com/umayr/brine/internal/drafts"
 )
 
-// EnableAgents is startup-only.
-func (h *Handler) EnableAgents(server *agents.Server) { h.agents = server }
-
-// mountAgents registers the pages. A draft's are the owner's, signed in with a
-// browser session: accepting one is a person's act.
-func (h *Handler) mountAgents(r chi.Router) {
-	r.Get("/settings/agents", h.settingsAgents)
-	r.Post("/settings/agents", h.saveAgents)
-	r.Get("/drafts/{id}", h.draftPage)
-	r.Post("/drafts/{id}/review", h.draftFindings)
-	r.Post("/drafts/{id}/accept", h.draftAccept)
-	r.Post("/drafts/{id}/discard", h.draftDiscard)
-}
-
 const maxAgentForm = 16 << 10
 
 // personHere is ownerHere where agents are on.
-func (h *Handler) personHere(w http.ResponseWriter, r *http.Request) bool {
-	if h.agents == nil {
-		http.NotFound(w, r)
-		return false
-	}
+func (h *accountPages) personHere(w http.ResponseWriter, r *http.Request) bool {
 	return ownerHere(w, r)
 }
 
@@ -73,41 +55,39 @@ type agentTool struct {
 	On bool
 }
 
-func (h *Handler) agentSettings(w http.ResponseWriter, r *http.Request, status int, data *agentSettingsData) {
-	data.pageData = pageData{Page: "settings"}
+func (h *accountPages) agentSettings(w http.ResponseWriter, r *http.Request, status int, data *agentSettingsData) {
+	data.pageData = h.head(r, "settings")
 	data.BrowserSession = auth.CookieAuthenticated(r)
-	if h.agents != nil {
-		now, err := h.agents.Settings.Load()
-		if err != nil {
-			data.Damaged = sentence(err.Error()) + "."
-		}
-		data.On = now.On
-		for _, t := range agents.Tools() {
-			data.Tools = append(data.Tools, agentTool{t, now.Has(t.Name)})
-		}
-		data.Origin = h.agents.Address
+	now, err := h.Agents.Settings.Load()
+	if err != nil {
+		data.Damaged = sentence(err.Error()) + "."
 	}
+	data.On = now.On
+	for _, t := range agents.Tools() {
+		data.Tools = append(data.Tools, agentTool{t, now.Has(t.Name)})
+	}
+	data.Origin = h.Agents.Address
 	if data.Origin == "" {
 		data.Origin, data.Guessed = "http://"+r.Host, true
 	}
 	if data.BrowserSession {
-		data.Password = h.auth.Person(r) == "" || !h.auth.FreshSignIn(r)
+		data.Password = h.Auth.Person(r) == "" || !h.Auth.FreshSignIn(r)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	if status != http.StatusOK {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
 	}
-	h.render(w, r, "settings/agents.html", data)
+	h.render(w, "settings/agents.html", data)
 }
 
-func (h *Handler) settingsAgents(w http.ResponseWriter, r *http.Request) {
+func (h *accountPages) settingsAgents(w http.ResponseWriter, r *http.Request) {
 	h.agentSettings(w, r, http.StatusOK, &agentSettingsData{})
 }
 
 // saveAgents switches the MCP server and its tools. Whatever gives an agent more
 // than before needs what making a token needs; taking away never does.
-func (h *Handler) saveAgents(w http.ResponseWriter, r *http.Request) {
+func (h *accountPages) saveAgents(w http.ResponseWriter, r *http.Request) {
 	if !h.personHere(w, r) {
 		return
 	}
@@ -116,16 +96,16 @@ func (h *Handler) saveAgents(w http.ResponseWriter, r *http.Request) {
 		h.agentSettings(w, r, http.StatusBadRequest, &agentSettingsData{Error: "The form could not be read. Nothing was changed."})
 		return
 	}
-	now, err := h.agents.Settings.Load()
+	now, err := h.Agents.Settings.Load()
 	next := agents.Settings{On: r.PostForm.Get("on") == "on", Tools: r.PostForm["tool"]}
 	more := err != nil || (next.On && !now.On) || slices.ContainsFunc(next.Tools, func(t string) bool { return !now.Has(t) })
 	if more {
-		if err := h.auth.Confirm(r, r.PostForm.Get("password")); err != nil {
+		if err := h.Auth.Confirm(r, r.PostForm.Get("password")); err != nil {
 			h.agentSettings(w, r, tokenStatus(err), &agentSettingsData{Error: sentence(err.Error()) + ". Nothing was changed."})
 			return
 		}
 	}
-	if err := h.agents.Settings.Save(next); err != nil {
+	if err := h.Agents.Settings.Save(next); err != nil {
 		h.agentSettings(w, r, http.StatusInternalServerError, &agentSettingsData{Error: sentence(err.Error()) + "."})
 		return
 	}
@@ -148,11 +128,8 @@ type tokenStack struct {
 	Git  bool
 }
 
-func (h *Handler) tokenStacks() (out []tokenStack) {
-	if h.store == nil {
-		return nil
-	}
-	all, err := h.store.List()
+func (h *accountPages) tokenStacks() (out []tokenStack) {
+	all, err := h.Stacks.List()
 	if err != nil {
 		return nil
 	}
@@ -164,13 +141,13 @@ func (h *Handler) tokenStacks() (out []tokenStack) {
 }
 
 // createAgentToken makes a token that only proposes changes.
-func (h *Handler) createAgentToken(r *http.Request, name string, life time.Duration) (string, error) {
+func (h *accountPages) createAgentToken(r *http.Request, name string, life time.Duration) (string, error) {
 	p := auth.Proposal{Logs: r.PostFormValue("logs") == "on", Values: r.PostFormValue("values") == "on", New: r.PostFormValue("new_stacks") == "on"}
 	var ok bool
 	if p.Stacks, ok = h.boundStacks(r.PostForm["stack"]); !ok {
 		return "", auth.ErrProposal
 	}
-	return h.auth.CreateProposeToken(r, r.PostFormValue("password"), name, p, life)
+	return h.Auth.CreateProposeToken(r, r.PostFormValue("password"), name, p, life)
 }
 
 // tokenRole is a token's role in words.
@@ -266,17 +243,17 @@ func (d *draftPageData) warn(files []draftFile, marks []drafts.Mark) {
 	}
 }
 
-func (h *Handler) draftPage(w http.ResponseWriter, r *http.Request) {
+func (h *accountPages) draftPage(w http.ResponseWriter, r *http.Request) {
 	h.showDraft(w, r, http.StatusOK, "")
 }
 
-func (h *Handler) showDraft(w http.ResponseWriter, r *http.Request, status int, failed string) {
+func (h *accountPages) showDraft(w http.ResponseWriter, r *http.Request, status int, failed string) {
 	if !h.personHere(w, r) {
 		return
 	}
 	id := chi.URLParam(r, "id")
-	data := &draftPageData{pageData: pageData{Page: "stacks", ParentHref: "/attention"}, ID: id, Error: failed}
-	review, err := h.agents.Review(r.Context(), id)
+	data := &draftPageData{pageData: h.head(r, "stacks").under("/attention"), ID: id, Error: failed}
+	review, err := h.Agents.Review(r.Context(), id)
 	switch {
 	case errors.Is(err, drafts.ErrDamaged):
 		data.Damaged = true
@@ -297,14 +274,14 @@ func (h *Handler) showDraft(w http.ResponseWriter, r *http.Request, status int, 
 			data.Blocked = draftBlocked(review.Blocked)
 		}
 		data.warn(data.Files, review.Marks)
-		data.Others, _, _ = h.agents.Drafts.Waiting()
+		data.Others, _, _ = h.Agents.Drafts.Waiting()
 		data.Others = slices.DeleteFunc(data.Others, func(d drafts.Ref) bool { return d.ID == id || d.Stack != review.Stack })
 	}
 	if status != http.StatusOK {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
 	}
-	h.render(w, r, "drafts/review.html", data)
+	h.render(w, "drafts/review.html", data)
 }
 
 // draftBlocked is why a draft cannot be accepted, for a person.
@@ -342,14 +319,14 @@ type draftFindingsData struct {
 type draftAsk struct{ What, Value, Of, Login string }
 
 // draftFindings checks and plans a draft. The page asks for it once it is open.
-func (h *Handler) draftFindings(w http.ResponseWriter, r *http.Request) {
+func (h *accountPages) draftFindings(w http.ResponseWriter, r *http.Request) {
 	if !h.personHere(w, r) {
 		return
 	}
 	audit.Quiet(r.Context())
 	r.Body = http.MaxBytesReader(w, r.Body, maxAgentForm)
 	data := draftFindingsData{ID: chi.URLParam(r, "id"), Digest: r.PostFormValue("digest")}
-	found, err := h.agents.Findings(r.Context(), data.ID, data.Digest)
+	found, err := h.Agents.Findings(r.Context(), data.ID, data.Digest)
 	if err != nil {
 		audit.Failed(w)
 		data.Unchecked = draftError(err)
@@ -357,7 +334,7 @@ func (h *Handler) draftFindings(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, drafts.ErrChanged) || errors.Is(err, drafts.ErrNotFound) {
 			data.Digest = ""
 		}
-		h.renderPartial(w, r, "draft-findings", data)
+		h.render(w, "draft-findings", data)
 		return
 	}
 	data.Findings = found
@@ -387,7 +364,7 @@ func (h *Handler) draftFindings(w http.ResponseWriter, r *http.Request) {
 	if found.Plan != nil {
 		data.Checks, _, _ = hostChecks(found.Plan.GetChecks().GetItems())
 	}
-	h.renderPartial(w, r, "draft-findings", data)
+	h.render(w, "draft-findings", data)
 }
 
 func draftChanges(plan *agentapi.DeployPlan) (out []hostChange, quiet int) {
@@ -458,7 +435,7 @@ func draftStatus(err error) int {
 
 // draftAccept saves the draft as the stack's source, as the editor saves a file.
 // It deploys nothing: the stack's page opens, with its Plan.
-func (h *Handler) draftAccept(w http.ResponseWriter, r *http.Request) {
+func (h *accountPages) draftAccept(w http.ResponseWriter, r *http.Request) {
 	if !h.personHere(w, r) {
 		return
 	}
@@ -467,7 +444,7 @@ func (h *Handler) draftAccept(w http.ResponseWriter, r *http.Request) {
 	var stack string
 	err := h.draftReviewed(r.Context(), id, digest, r.PostFormValue("reviewed"))
 	if err == nil {
-		err = h.agents.Accept(r.Context(), id, digest, auth.By(r.Context()), func(name string) {
+		err = h.Agents.Accept(r.Context(), id, digest, auth.By(r.Context()), func(name string) {
 			stack = name
 		})
 	}
@@ -489,8 +466,8 @@ const draftAccepted = "accepted"
 // draftReviewed refuses to accept what could not be reviewed: a draft whose page
 // had no findings of this very draft and did not say that there are none, and
 // one that could not be shown whole.
-func (h *Handler) draftReviewed(ctx context.Context, id, digest, reviewed string) error {
-	review, err := h.agents.Review(ctx, id)
+func (h *accountPages) draftReviewed(ctx context.Context, id, digest, reviewed string) error {
+	review, err := h.Agents.Review(ctx, id)
 	switch {
 	case err != nil:
 		return err
@@ -507,21 +484,21 @@ func (h *Handler) draftReviewed(ctx context.Context, id, digest, reviewed string
 	return nil
 }
 
-func (h *Handler) draftDiscard(w http.ResponseWriter, r *http.Request) {
+func (h *accountPages) draftDiscard(w http.ResponseWriter, r *http.Request) {
 	if !h.personHere(w, r) {
 		return
 	}
 	id := chi.URLParam(r, "id")
 	next := "/attention"
-	if d, err := h.agents.Drafts.Get(id); err == nil {
+	if d, err := h.Agents.Drafts.Get(id); err == nil {
 		audit.NoteTarget(r.Context(), "", d.Stack, "")
 		if !d.New {
-			if _, err := h.store.Get(d.Stack); err == nil {
+			if _, err := h.Stacks.Get(d.Stack); err == nil {
 				next = "/stacks/" + d.Stack
 			}
 		}
 	}
-	if err := h.agents.Drafts.Discard(id); err != nil {
+	if err := h.Agents.Drafts.Discard(id); err != nil {
 		http.Error(w, sentence(draftError(err))+".", draftStatus(err))
 		return
 	}
@@ -529,11 +506,11 @@ func (h *Handler) draftDiscard(w http.ResponseWriter, r *http.Request) {
 }
 
 // waitingDrafts are the drafts for a stack that an owner's page names.
-func (h *Handler) waitingDrafts(r *http.Request, stack string) (out []drafts.Ref) {
-	if h.agents == nil || !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
+func (h *accountPages) waitingDrafts(r *http.Request, stack string) (out []drafts.Ref) {
+	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
 		return nil
 	}
-	all, _, _ := h.agents.Drafts.Waiting()
+	all, _, _ := h.Agents.Drafts.Waiting()
 	for _, d := range all {
 		if d.Stack == stack {
 			out = append(out, d)
@@ -544,11 +521,11 @@ func (h *Handler) waitingDrafts(r *http.Request, stack string) (out []drafts.Ref
 
 // draftAttention is one item for each stack with drafts, which opens the newest,
 // and one for each draft that cannot be read.
-func (h *Handler) draftAttention(r *http.Request, now time.Time) (items []attentionItem) {
-	if h.agents == nil || !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
+func (h *accountPages) draftAttention(r *http.Request, now time.Time) (items []attentionItem) {
+	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
 		return nil
 	}
-	all, damaged, err := h.agents.Drafts.Waiting()
+	all, damaged, err := h.Agents.Drafts.Waiting()
 	if err != nil {
 		return []attentionItem{{Sev: attentionUnknown, Title: "Drafts", Kind: "Unavailable", Reason: "Drafts could not be read, so whether any waits is not known.", At: now}}
 	}

@@ -35,10 +35,10 @@ func (s *Server) alertName(_ context.Context, stack, target webhooks.Resource) w
 // alertAutoDeploy records that Git auto-deploy of a stack was refused for
 // reason before anything was sent, or with no reason that it was not.
 func (s *Server) alertAutoDeploy(ctx context.Context, name, reason string) {
-	if s.webhooks == nil || s.store == nil {
+	if s.webhooks == nil {
 		return
 	}
-	st, err := s.store.Get(name)
+	st, err := s.Stacks.Get(name)
 	if err != nil {
 		return
 	}

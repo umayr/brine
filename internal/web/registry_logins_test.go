@@ -27,7 +27,7 @@ func loginRig(t *testing.T, features []agentapi.Feature, allHosts bool, only ...
 		t.Fatal(err)
 	}
 	r.svc.Login = store.For
-	r.handler.EnableRegistryLogins(store)
+	r.handler.RegistryLogins = store
 	return r
 }
 

@@ -13,15 +13,15 @@ import (
 func TestGroupSaysWhichStackLacksItsRule(t *testing.T) {
 	r, svc := waitRig(t)
 	ctx, h := context.Background(), r.handler
-	h.EnableGroups(groups.Open(filepath.Join(t.TempDir(), "groups.json"), StackIdentity(h.store)))
+	h.Groups = groups.Open(filepath.Join(t.TempDir(), "groups.json"), groups.Stacks(h.Stacks))
 	d := &backupFixtureDispatcher{refuse: true}
-	h.EnableWebhooks(svc, d)
-	st, err := h.store.Get("web")
+	h.Webhooks, h.Triggers = svc, d
+	st, err := h.Stacks.Get("web")
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := webhooks.StackID(st.Name, st.CreatedAt)
-	if _, err := h.groups.Save(groups.Group{Name: "media", Stacks: []groups.Member{{Stack: "web", StackID: id}},
+	if _, err := h.Groups.Save(groups.Group{Name: "media", Stacks: []groups.Member{{Stack: "web", StackID: id}},
 		Rule: &groups.Rule{Steps: []string{"same"}, Days: webhooks.UpdateDays, From: "01:00", Until: "05:00", Zone: "UTC"}}); err != nil {
 		t.Fatal(err)
 	}

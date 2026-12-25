@@ -23,7 +23,7 @@ func TestManagedContainerActionsGoThroughTheAgent(t *testing.T) {
 	for i, tc := range []struct {
 		name string
 		h    http.HandlerFunc
-	}{{"start", h.containerStart}, {"stop", h.containerStop}, {"restart", h.containerRestart}} {
+	}{{"start", h.containers.containerStart}, {"stop", h.containers.containerStop}, {"restart", h.containers.containerRestart}} {
 		if w := webPost(tc.h, ""); w.Code != http.StatusOK || host.Applies != i+1 {
 			t.Fatalf("%s: %d %s applies=%d", tc.name, w.Code, w.Body, host.Applies)
 		}
@@ -35,7 +35,7 @@ func TestManagedContainerActionsGoThroughTheAgent(t *testing.T) {
 	if eng.directs != 0 {
 		t.Fatalf("ran elsewhere: direct=%d", eng.directs)
 	}
-	if w := webPost(h.containerStop, url.Values{"emergency": {"1"}}.Encode()); w.Code != http.StatusOK || eng.directs != 1 || host.Applies != 3 {
+	if w := webPost(h.containers.containerStop, url.Values{"emergency": {"1"}}.Encode()); w.Code != http.StatusOK || eng.directs != 1 || host.Applies != 3 {
 		t.Fatalf("emergency stop: %d direct=%d applies=%d", w.Code, eng.directs, host.Applies)
 	}
 }
@@ -44,12 +44,12 @@ func TestManagedContainerActionsGoThroughTheAgent(t *testing.T) {
 func TestManagedContainerThroughTheAgentSaysWhatWasRefused(t *testing.T) {
 	h, _ := managedWebHandler(t)
 	host := &hosttest.DeployHost{Actions: []string{"up", "stop"}}
-	enableDeploys(t, h, hostdeploy.New(&localDir{host: host}, hostdeploy.NewStore(t.TempDir()), nil), true)
-	if w := webPost(h.containerStart, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Nothing was sent") || host.Applies != 0 {
+	enableDeploys(t, h, hosttest.Requests(&localDir{host: host}, hostdeploy.NewStore(t.TempDir())), true)
+	if w := webPost(h.containers.containerStart, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Nothing was sent") || host.Applies != 0 {
 		t.Fatalf("an action the agent does not list: %d %s", w.Code, w.Body)
 	}
 	host.Refusal = &agentapi.Refusal{Reason: "stack_busy"}
-	if w := webPost(h.containerStop, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "stack_busy") || host.Applies != 0 {
+	if w := webPost(h.containers.containerStop, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "stack_busy") || host.Applies != 0 {
 		t.Fatalf("a refused plan: %d %s", w.Code, w.Body)
 	}
 }

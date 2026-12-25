@@ -2,12 +2,13 @@ package web
 
 import (
 	"bytes"
-	"github.com/umayr/brine/internal/engine"
 	"html/template"
 	"io/fs"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/umayr/brine/internal/engine"
 )
 
 func TestDict(t *testing.T) {
@@ -96,21 +97,9 @@ func TestUIComponentsRender(t *testing.T) {
 		{"ui/crumbs", map[string]any{"Items": []Crumb{{"Stacks", "/stacks"}, {"homepage", ""}}}, []string{`<a href="/stacks">Stacks</a>`, `aria-current="page">homepage`, `aria-label="Breadcrumb"`}},
 	}
 	for _, c := range cases {
-		sets := map[string]*template.Template{}
-		for name, tpl := range ts.pages {
-			sets["page:"+name] = tpl
-			break // one page is enough: every page set is built by the same loop
-		}
-		for name, tpl := range ts.partials {
-			sets["partial:"+name] = tpl
-			break
-		}
-		if len(sets) != 2 {
-			t.Fatalf("expected a page and a partial set, got %d", len(sets))
-		}
-		for label, set := range sets {
+		for _, label := range []string{"dashboard.html", "stack-inventory"} { // a page and a part
 			var buf bytes.Buffer
-			if err := set.ExecuteTemplate(&buf, c.name, c.data); err != nil {
+			if err := ts[label].ExecuteTemplate(&buf, c.name, c.data); err != nil {
 				t.Fatalf("%s in %s: %v", c.name, label, err)
 			}
 			for _, want := range c.want {
@@ -127,13 +116,10 @@ func TestUIComponentsAreNotPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name := range ts.pages {
+	for name := range ts {
 		if strings.HasPrefix(name, "ui/") {
-			t.Errorf("%s was registered as a page", name)
+			t.Errorf("%s can be answered alone", name)
 		}
-	}
-	if len(ts.pages) == 0 || len(ts.partials) == 0 {
-		t.Fatal("no templates parsed")
 	}
 }
 

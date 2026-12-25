@@ -53,10 +53,10 @@ type HostWatcher struct {
 // hosts are not enabled. observe is told of each read, one at a time for a
 // host; it may be nil.
 func (h *Handler) HostWatcher(observe func(context.Context, HostRead)) *HostWatcher {
-	if h.hosts == nil {
+	if h.fleet == nil {
 		return nil
 	}
-	return &HostWatcher{engines: h.hosts.engines, observe: observe, slots: make(chan struct{}, watchReads), busy: map[string]bool{}}
+	return &HostWatcher{engines: h.fleet.engines, observe: observe, slots: make(chan struct{}, watchReads), busy: map[string]bool{}}
 }
 
 // Run reads every host now and then every interval, until ctx ends. It returns

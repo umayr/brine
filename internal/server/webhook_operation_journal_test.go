@@ -21,7 +21,7 @@ type lifecycleRow struct {
 
 func lifecycleRows(t *testing.T, s *Server) []lifecycleRow {
 	t.Helper()
-	db, e := sql.Open("sqlite", filepath.Join(s.cfg.WebhooksDir(), "webhooks.db"))
+	db, e := sql.Open("sqlite", filepath.Join(s.Config.WebhooksDir(), "webhooks.db"))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -91,22 +91,6 @@ func TestAPIDeployOnThisMachineIsJournaled(t *testing.T) {
 	assertOneOperation(t, s, "deploy", "workspace", "local", "success")
 }
 
-// restartWebhooks closes the webhook store and opens it again from its
-// directory, as a restart does; the dispatcher and the pages use the new one.
-func restartWebhooks(t *testing.T, s *Server) {
-	t.Helper()
-	if e := s.webhooks.Close(); e != nil {
-		t.Fatal(e)
-	}
-	svc, e := openWebhooks(s.cfg, nil)
-	if e != nil {
-		t.Fatal(e)
-	}
-	s.webhooks = svc
-	s.web.EnableWebhooks(svc, s.webhookDispatcher)
-	t.Cleanup(func() { svc.Close() })
-}
-
 // A trigger that is delivered again, before or after a restart, is not a second
 // deploy, and it is journaled once.
 func TestDuplicateTriggerDoesNotDeployTwiceAfterRestart(t *testing.T) {
@@ -118,7 +102,8 @@ func TestDuplicateTriggerDoesNotDeployTwiceAfterRestart(t *testing.T) {
 	if got := run(d, tr, "release-7"); host.appliesNow() != 1 || got.Outcome == "success" {
 		t.Fatalf("duplicate delivery: %+v applies=%d", got, host.appliesNow())
 	}
-	restartWebhooks(t, s)
+	s = remake(t, s, func(*Deps) {})
+	d = s.webhookDispatcher.(*webhookDispatcher)
 	if got := run(d, tr, "release-7"); host.appliesNow() != 1 || got.Outcome == "success" {
 		t.Fatalf("duplicate after restart: %+v applies=%d", got, host.appliesNow())
 	}

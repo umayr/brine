@@ -23,8 +23,8 @@ type placeView struct {
 	Stacks []placeStack
 }
 
-func (h *Handler) reviewPlace(r *http.Request, c repos.PlaceChange) (placeView, error) {
-	review, err := h.repos.ReviewPlace(r.Context(), chi.URLParam(r, "id"), c)
+func (h *repositoryPages) reviewPlace(r *http.Request, c repos.PlaceChange) (placeView, error) {
+	review, err := h.Repos.ReviewPlace(r.Context(), chi.URLParam(r, "id"), c)
 	if err != nil {
 		return placeView{}, err
 	}
@@ -62,17 +62,17 @@ func placeForm(r *http.Request) (c repos.PlaceChange) {
 	return c
 }
 
-func (h *Handler) repositoryPlaceReview(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) repositoryPlaceReview(w http.ResponseWriter, r *http.Request) {
 	view, err := h.reviewPlace(r, placeForm(r))
 	if err != nil {
 		h.repositoryAlert(w, err)
 		return
 	}
-	h.renderPartial(w, r, "repository-place", view)
+	h.render(w, "repository-place", view)
 }
 
-func (h *Handler) repositoryPlace(w http.ResponseWriter, r *http.Request) {
-	if err := h.repos.ChangePlace(r.Context(), chi.URLParam(r, "id"), placeForm(r), r.PostFormValue("token"), auth.By(r.Context())); err != nil {
+func (h *repositoryPages) repositoryPlace(w http.ResponseWriter, r *http.Request) {
+	if err := h.Repos.ChangePlace(r.Context(), chi.URLParam(r, "id"), placeForm(r), r.PostFormValue("token"), auth.By(r.Context())); err != nil {
 		h.repositoryAlert(w, err)
 		return
 	}
@@ -100,7 +100,7 @@ func apiDiffs(list []sourceDiff) []apiDiff {
 	return files
 }
 
-func (h *Handler) apiRepositoryPlaceReview(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) apiRepositoryPlaceReview(w http.ResponseWriter, r *http.Request) {
 	var body repos.PlaceChange
 	if !repositoryBody(w, r, &body) {
 		return
@@ -131,7 +131,7 @@ func (h *Handler) apiRepositoryPlaceReview(w http.ResponseWriter, r *http.Reques
 	})
 }
 
-func (h *Handler) apiRepositoryPlace(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) apiRepositoryPlace(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		repos.PlaceChange
 		Token string `json:"token"`
@@ -140,7 +140,7 @@ func (h *Handler) apiRepositoryPlace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
-	err := h.repos.ChangePlace(r.Context(), id, body.PlaceChange, body.Token, auth.By(r.Context()))
+	err := h.Repos.ChangePlace(r.Context(), id, body.PlaceChange, body.Token, auth.By(r.Context()))
 	if err == nil {
 		var view repositoryView
 		if view, err = h.repositoryView(id); err == nil {

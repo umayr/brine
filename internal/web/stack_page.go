@@ -87,12 +87,12 @@ type stackOverview struct {
 // stackReading reads the containers of one stack from whichever engine runs it.
 // failure says why they are not known; a silent host's last report is in the
 // reading instead.
-func (h *Handler) stackReading(ctx context.Context, stack *store.Stack) (on hostReading, failure string) {
+func (h *stackPages) stackReading(ctx context.Context, stack *store.Stack) (on hostReading, failure string) {
 	name := stack.Name
 	switch {
 	case stack.Host != "":
 		// This machine's engine says nothing of a host stack.
-		if !h.deploys.PairedOn() {
+		if !h.Deploys.PairedOn() {
 			return hostReading{words: "not read"}, "Host deploys are off, so this stack's host cannot be read."
 		}
 		on = h.readHost(ctx, stack.Host, 0)
@@ -100,29 +100,26 @@ func (h *Handler) stackReading(ctx context.Context, stack *store.Stack) (on host
 			return on, "The host's containers could not be read. Nothing is known about them from here."
 		}
 		return on, ""
-	case h.deploys.LocalRuns():
+	case h.Deploys.LocalRuns():
 		// Brine's own agent lists them, as a host does, even when it cannot deploy.
-		all, err := h.deploys.Containers(ctx, hostdeploy.LocalHost)
+		all, err := h.Deploys.Containers(ctx, hostdeploy.LocalHost)
 		if err != nil {
 			return hostReading{words: "not read"}, "Brine's agent could not list the stack's containers on " + h.machineName(ctx) + ". Nothing is known about them from here."
 		}
 		return hostReading{known: true, by: all}, ""
 	}
-	if h.agent == nil || h.agent.Engine() == nil {
-		return hostReading{words: "not read"}, "The engine cannot be read on " + h.machineName(ctx) + ". Nothing is known about the stack's containers from here."
-	}
-	all, err := h.agent.Engine().ListContainers(ctx)
+	all, err := h.Agent.Engine().ListContainers(ctx)
 	if err != nil {
 		return hostReading{words: "not read"}, "The engine could not list the stack's containers on " + h.machineName(ctx) + ". Nothing is known about them from here."
 	}
 	mine := byStack(all)[name]
-	engine.AttachRestartCounts(ctx, h.agent.Engine(), mine)
+	engine.AttachRestartCounts(ctx, h.Agent.Engine(), mine)
 	return hostReading{known: true, by: map[string][]engine.ContainerInfo{name: mine}}, ""
 }
 
 // stackOverviewOf draws the Overview and the head from one reading and the
 // stack's row.
-func (h *Handler) stackOverviewOf(r *http.Request, stack *store.Stack, on hostReading, row stackRow) stackOverview {
+func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hostReading, row stackRow) stackOverview {
 	name := stack.Name
 	v := stackOverview{may: mayOf(r), Name: name}
 	containers := on.by[name]
@@ -130,12 +127,12 @@ func (h *Handler) stackOverviewOf(r *http.Request, stack *store.Stack, on hostRe
 		containers, v.Stale, v.StaleAt = on.stale[name], on.stale != nil, on.staleAt
 		v.StaleText = on.words
 	}
-	containers = h.namedImages(h.deploys.MarkWaiting(stack, containers))
+	containers = h.namedImages(h.Deploys.MarkWaiting(stack, containers))
 	prefix := ""
 	if stack.Host != "" {
 		prefix = "/hosts/" + url.PathEscape(stack.Host)
 	}
-	stopped := h.deploys.StoppedByBrine(stack)
+	stopped := h.Deploys.StoppedByBrine(stack)
 	toRow := func(c engine.ContainerInfo) serviceRow {
 		cv := newContainerView(c, name)
 		id := url.PathEscape(c.ID)
@@ -284,7 +281,7 @@ func serviceNews(v stackOverview) []stackAlert {
 
 // pageNews is what the stack's records and its host have to say, the host
 // first. The containers speak for themselves (serviceNews).
-func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert {
+func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert {
 	var out []stackAlert
 	planButtons := func(kind, label string) []alertButton {
 		if !d.CanRun() || d.Silent != "" || d.EngineAlignment.Blocked || d.LocalDeploysOff != "" || !d.HostDeploy {
@@ -296,14 +293,14 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 	if stack.Host != "" {
 		var host hosts.Host
 		paired := false
-		if h.hosts != nil {
-			host, paired = h.hosts.dir.Get(stack.Host)
+		if h.fleet != nil {
+			host, paired = h.fleet.dir.Get(stack.Host)
 		}
 		hostPage := "/hosts/" + url.PathEscape(stack.Host)
 		switch {
-		case !h.deploys.PairedOn():
+		case !h.Deploys.PairedOn():
 			out = append(out, stackAlert{Level: levelUnknown, Subject: "Host deploys", Text: "are off, so this stack's host cannot be read"})
-		case h.hosts == nil:
+		case h.fleet == nil:
 		case !paired:
 			out = append(out, stackAlert{Level: levelUnknown, Subject: "This stack's host", Text: "has been removed", Tip: "Its host is no longer paired. Containers, volumes and files there stay, and Brine cannot tell what runs."})
 		case d.Silent != "":
@@ -331,18 +328,18 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 		out = append(out, a)
 	}
 
-	if a := h.moveAlert(stack); a != nil {
+	if a := h.moves.moveAlert(stack); a != nil {
 		out = append(out, *a)
 	}
 	if a := d.LastAttempt; a != nil {
 		r := a.record
-		if !r.Fenced && (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) && time.Since(a.started) <= h.deploys.PendingAfter() {
+		if !r.Fenced && (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) && time.Since(a.started) <= h.Deploys.PendingAfter() {
 			out = append(out, stackAlert{Level: levelWaiting, Text: capitalize(actionWord(a.Action)) + " running", At: a.started,
 				Links: []alertAction{{Label: "Watch", Href: history}}})
 		} else {
 			alert := stackAlert{Level: levelWrong, Text: outcomeWords(r), At: a.started,
 				Links: []alertAction{{Label: "History", Href: history}}}
-			item, _ := deployAttention(stackDeploy{Stack: stack.Name, HostName: d.HostName, Record: r}, time.Now(), h.deploys.PendingAfter())
+			item, _ := deployAttention(stackDeploy{Stack: stack.Name, HostName: d.HostName, Record: r}, time.Now(), h.Deploys.PendingAfter())
 			switch {
 			case r.Unresolved():
 				// It blocks the next deploy: one alert says both.
@@ -356,10 +353,7 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 			out = append(out, alert)
 		}
 	}
-	var held error
-	if h.hostDeploy != nil {
-		held = h.hostDeploy.AgentSourceHeld(stack.Name)
-	}
+	held := h.Deploys.Requests.AgentSourceHeld(stack.Name)
 	if held != nil {
 		a := stackAlert{Level: levelWaiting, ID: "stack-agent-source", Text: "An agent wrote its source. Nothing deploys it on its own until a person has applied its plan and that succeeded.",
 			Tip: "Triggers, schedules, auto-deploy, updates, jobs and tokens are refused until then, a scheduled stop too, so the app keeps running. A change of the files after Plan needs another one. Stop here still works.", Buttons: planButtons("plan", "Plan")}
@@ -380,7 +374,7 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 		}
 		out = append(out, a)
 	}
-	if a := h.changeAlert(stack); a != nil {
+	if a := h.repositories.changeAlert(stack); a != nil {
 		if d.CanOwn() {
 			a.Links = []alertAction{{Label: "Review", Href: "/stacks/" + url.PathEscape(stack.Name) + "/change", Aria: "Review the pending change"}}
 		}
@@ -425,29 +419,29 @@ func actionWord(action string) string {
 }
 
 // pageRow is the stack's row as its page draws it.
-func (h *Handler) pageRow(r *http.Request, stack *store.Stack, on hostReading) stackRow {
+func (h *stackPages) pageRow(r *http.Request, stack *store.Stack, on hostReading) stackRow {
 	id := cmp.Or(stack.Host, hostdeploy.LocalHost)
-	return h.stackRowOf(stack, on, id, h.hostName(id), auth.CookieAuthenticated(r) && h.hostDeploy != nil)
+	return h.stackRowOf(stack, on, id, h.hostName(id), auth.CookieAuthenticated(r))
 }
 
 // newsOfRecords is the page's news for a read of the containers alone, so that
 // the head's mark does not forget what the records say.
-func (h *Handler) newsOfRecords(r *http.Request, stack *store.Stack) []stackAlert {
+func (h *stackPages) newsOfRecords(r *http.Request, stack *store.Stack) []stackAlert {
 	d := &stackDetailData{Stack: stack, HostName: h.hostName(cmp.Or(stack.Host, hostdeploy.LocalHost))}
-	d.setMay(mayOf(r))
+	d.may = mayOf(r)
 	d.Silent = h.silentHost(stack)
-	d.Waiting = h.waitingOf(stack.Name)
+	d.Waiting = h.deploys.waitingOf(stack.Name)
 	if auth.CookieAuthenticated(r) {
-		d.Undeployed = h.deploys.Undeployed(stack)
+		d.Undeployed = h.Deploys.Undeployed(stack)
 		d.LastAttempt = h.stackAttempt(stack)
 	}
 	return h.pageNews(d, stack)
 }
 
 // stackAttempt is the newest request of the stack that did not end cleanly.
-func (h *Handler) stackAttempt(stack *store.Stack) *lastAttempt {
-	host, hosted := h.deploys.Host(stack)
-	if !hosted || h.hostDeploy == nil {
+func (h *stackPages) stackAttempt(stack *store.Stack) *lastAttempt {
+	host, hosted := h.Deploys.Host(stack)
+	if !hosted {
 		return nil
 	}
 	return h.lastHostAttempt(stack.Name, host)
@@ -455,22 +449,22 @@ func (h *Handler) stackAttempt(stack *store.Stack) *lastAttempt {
 
 // sent is whether a request of the stack has ever been sent. Records that
 // cannot be read are not known to hold none.
-func (h *Handler) sent(stack *store.Stack) bool {
-	host, hosted := h.deploys.Host(stack)
-	if !hosted || h.hostDeploy == nil {
+func (h *stackPages) sent(stack *store.Stack) bool {
+	host, hosted := h.Deploys.Host(stack)
+	if !hosted {
 		return false
 	}
-	read, err := h.deploys.Facts(stack, host)
+	read, err := h.Deploys.Facts(stack, host)
 	return err != nil || read.Newest != nil
 }
 
 // silentHost says why the stack's host cannot be asked to do anything now, or
 // "" when it can.
-func (h *Handler) silentHost(stack *store.Stack) string {
-	if stack.Host == "" || h.hosts == nil {
+func (h *stackPages) silentHost(stack *store.Stack) string {
+	if stack.Host == "" || h.fleet == nil {
 		return ""
 	}
-	host, paired := h.hosts.dir.Get(stack.Host)
+	host, paired := h.fleet.dir.Get(stack.Host)
 	switch {
 	case !paired:
 		return "Its host is no longer paired."
@@ -481,14 +475,14 @@ func (h *Handler) silentHost(stack *store.Stack) string {
 }
 
 // fillStackPage reads what the page shows above and on its Overview.
-func (h *Handler) fillStackPage(r *http.Request, d *stackDetailData) {
+func (h *stackPages) fillStackPage(r *http.Request, d *stackDetailData) {
 	stack := d.Stack
 	on, _ := h.stackReading(r.Context(), stack)
 	row := h.pageRow(r, stack, on)
 	d.Overview = h.stackOverviewOf(r, stack, on, row)
 	d.Address, d.Version = row.Address, row.Version
 	if d.Reliability != nil && on.known && mayOf(r).CanRun() {
-		d.Reliability.CanHold = h.holdable(r.Context(), stack, deploys.ServiceContainers(stack.Name, on.by[stack.Name]))
+		d.Reliability.CanHold = h.updates.holdable(r.Context(), stack, deploys.ServiceContainers(stack.Name, on.by[stack.Name]))
 	}
 	if auth.CookieAuthenticated(r) {
 		d.Sent = h.sent(stack)
@@ -499,7 +493,7 @@ func (h *Handler) fillStackPage(r *http.Request, d *stackDetailData) {
 			d.HostCanUpdate, d.HostNoUpdate = false, "Nothing to update: this stack was never deployed. Plan it first."
 		}
 	}
-	d.ShowTarget = h.hosts != nil && (stack.Host != "" || len(h.hosts.dir.List()) > 0)
+	d.ShowTarget = h.fleet != nil && (stack.Host != "" || len(h.fleet.dir.List()) > 0)
 	d.Silent = h.silentHost(stack)
 	if d.Silent != "" && d.CanRun() {
 		// Every action stays in view, off, with why. None of them can send.

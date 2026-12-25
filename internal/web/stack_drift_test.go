@@ -2,25 +2,25 @@ package web
 
 import (
 	"context"
-	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/configvars"
-	"github.com/umayr/brine/internal/dill"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // deployedRig is a stack on host h1 that Brine deployed once, successfully.
 func deployedRig(t *testing.T) *deployRig {
 	t.Helper()
 	r := newDeployRig(t)
-	if err := r.store.SetHost("web", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("web", "h1"))
 	id := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
 	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}}); w.Code != 200 || r.host.Applies != 1 {
 		t.Fatalf("deploy: %d %s", w.Code, w.Body.String())
@@ -77,9 +77,7 @@ func TestDriftIsDillsPlanOfTheLastDeploy(t *testing.T) {
 func TestDriftSaysWhenTheSourceChanged(t *testing.T) {
 	r := deployedRig(t)
 	r.host.Verb = "none"
-	if err := r.store.WriteFile("web", "compose.pkl", "amends \"y\"\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.WriteFile("web", "compose.pkl", "amends \"y\"\n"))
 	body := r.drift(t, "")
 	if !strings.Contains(body, "source changed since the last deploy (files)") || !strings.Contains(body, `data-drift="matches"`) {
 		t.Fatalf("source: %s", body)
@@ -94,7 +92,7 @@ func (r *deployRig) notDeployed(t *testing.T, stack string) (out string) {
 		t.Fatal(err)
 	}
 	r.host.Existing = []*agentapi.Container{{Id: "c1", Name: stack + "-app", Stack: stack, State: "running", Status: "Up 2 hours"}}
-	if r.handler.deploys.Undeployed(st) {
+	if r.handler.Deploys.Undeployed(st) {
 		out = "said"
 	}
 	for _, at := range []struct{ path, says string }{
@@ -118,18 +116,14 @@ func TestASavedChangeIsNotDeployed(t *testing.T) {
 		t.Fatal("just deployed:", got)
 	}
 	for _, step := range []struct{ source, want string }{{was + "// changed\n", "said"}, {was, ""}, {was + "// again\n", "said"}} {
-		if err := r.store.WriteFile("web", "compose.pkl", step.source); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, r.store.WriteFile("web", "compose.pkl", step.source))
 		if got := r.notDeployed(t, "web"); got != step.want {
 			t.Fatalf("%q: %q, want %q", step.source, got, step.want)
 		}
 	}
 
 	// An agent's change has its own notice on the stack page, and only that.
-	if err := r.store.MarkAgentSource("web", ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.MarkAgentSource("web", ""))
 	if page := r.page("/stacks/web"); !strings.Contains(page, `id="stack-agent-source"`) || strings.Contains(page, `id="stack-ahead"`) {
 		t.Error("an agent's change shows other than its one notice")
 	}
@@ -148,14 +142,14 @@ func TestAGitChangeIsNotDeployed(t *testing.T) {
 		t.Fatal(err)
 	}
 	push := gitAutoDeployStack(t, r)
-	if _, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); err != nil {
+	if _, err := r.handler.Deploys.AutoDeployGit(context.Background(), "g"); err != nil {
 		t.Fatal(err)
 	}
 	repo, _ := r.store.RepoDir("g")
 	pull := func(body, want string) {
 		t.Helper()
 		push(body)
-		if _, err := r.handler.git.Pull(context.Background(), repo); err != nil {
+		if _, err := r.handler.Git.Pull(context.Background(), repo); err != nil {
 			t.Fatal(err)
 		}
 		r.remake(t) // which has not read the source
@@ -171,9 +165,7 @@ func TestAGitChangeIsNotDeployed(t *testing.T) {
 		t.Fatalf("%d records: %v", len(recs), err)
 	}
 	recs[0].FilesDigest = ""
-	if err := r.svc.Store.Save(recs[0]); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.svc.Store.Save(recs[0]))
 	if got := r.notDeployed(t, "g"); got != "" {
 		t.Error("a record that cannot tell:", got)
 	}
@@ -202,9 +194,7 @@ func TestDriftUnknownSaysWhy(t *testing.T) {
 // Nothing deployed is nothing to compare with, and the line stays quiet.
 func TestDriftNeedsADeploy(t *testing.T) {
 	r := newDeployRig(t)
-	if err := r.store.SetHost("web", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("web", "h1"))
 	body := r.do("GET", "/web/stacks/web/drift", r.session, nil).Body.String()
 	if !strings.Contains(body, `data-drift=""`) || len(r.host.PlanReqs) != 0 || strings.Contains(body, "Check again") {
 		t.Fatalf("never deployed: %s", body)
@@ -318,16 +308,12 @@ func TestDriftNotComparedSaysWhyBesideIt(t *testing.T) {
 	}
 	d := dill.New()
 	d.Variables = vars
-	r.handler.agent = agent.NewLocalAgent(r.local, d)
+	r.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(r.local, d), r.handler.Stacks, t.TempDir())
 	r.remake(t)
-	if err := r.store.SetHost("web", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("web", "h1"))
 	id := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
 	r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}})
-	if err := vars.SetContext(context.Background(), "web", "ADDED", "synthetic-value", false, nil); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, vars.SetContext(context.Background(), "web", "ADDED", "synthetic-value", false, nil))
 	body := r.drift(t, "?fresh=1")
 	if !strings.Contains(body, "not compared · variables changed, and the earlier values are not kept") || strings.Contains(body, "synthetic-value") {
 		t.Fatalf("after adding a variable: %s", body)

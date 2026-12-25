@@ -36,7 +36,7 @@ func chosen(choice string) hostdeploy.Choice {
 }
 
 // updateFailure is the notice for an update that stopped before its review.
-func (h *Handler) updateFailure(stack *store.Stack, err error) hostNoticeData {
+func (h *deployPages) updateFailure(stack *store.Stack, err error) hostNoticeData {
 	var pull *deploys.PullError
 	var mixed *deploys.PlatformNeverError
 	var login *deploys.PlatformLoginError
@@ -73,21 +73,21 @@ func (h *Handler) updateFailure(stack *store.Stack, err error) hostNoticeData {
 	return h.stackMessage(stack, err)
 }
 
-func (h *Handler) renderUpdateReview(w http.ResponseWriter, r *http.Request, stack *store.Stack, rec *hostdeploy.Record, pulls hostdeploy.UpdatePulls, notes []string) {
-	d, err := reviewView(r.Context(), h, rec, h.csrf(r))
+func (h *deployPages) renderUpdateReview(w http.ResponseWriter, r *http.Request, stack *store.Stack, rec *hostdeploy.Record, pulls hostdeploy.UpdatePulls, notes []string) {
+	d, err := reviewView(r.Context(), h.Handler, rec, h.csrf(r))
 	if err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It was stored but could not be read back."})
 		return
 	}
 	d.Notes, d.NeverPulled, d.PlatformServices = notes, pulls.NotPulled, pulls.Platform
-	h.renderPartial(w, r, "host-review", d)
+	h.render(w, "host-review", d)
 }
 
 // hostUpdatePlan answers the Update button: the images to pull, to be started
 // by the person, or the review at once when there is nothing to pull first.
-func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *store.Stack) {
+func (h *deployPages) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *store.Stack) {
 	var notes []string
-	u, err := h.deploys.Discover(r.Context(), stack.Name, auth.Identity(r), &notes)
+	u, err := h.Deploys.Discover(r.Context(), stack.Name, auth.Identity(r), &notes)
 	if err != nil {
 		h.hostNotice(w, r, h.updateFailure(stack, err))
 		return
@@ -97,9 +97,9 @@ func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Not updated", Text: sentence(err.Error()) + "."})
 		return
 	}
-	h.deploys.KeepPulled(u, r.PostFormValue("request"))
+	h.Deploys.KeepPulled(u, r.PostFormValue("request"))
 	if u.In.Pulled || len(u.Pulls.Images) == 0 || len(u.Pulls.Platform) > 0 {
-		rec, err := h.deploys.PlanUpdate(r.Context(), u, nil, nil)
+		rec, err := h.Deploys.PlanUpdate(r.Context(), u, nil, nil)
 		if err != nil {
 			h.updateRefused(w, r, stack, rollback, err)
 			return
@@ -111,11 +111,11 @@ func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *
 	for _, pull := range u.Pulls.Images {
 		d.Images = append(d.Images, pull.Name())
 	}
-	if d.SavedLogins, d.Registries, err = h.deploys.Registries(r.Context(), u); err != nil {
+	if d.SavedLogins, d.Registries, err = h.Deploys.Registries(r.Context(), u); err != nil {
 		h.hostNotice(w, r, h.updateFailure(stack, err))
 		return
 	}
-	h.renderPartial(w, r, "host-update", d)
+	h.render(w, "host-update", d)
 }
 
 // updateChoices puts the choices of a review's form in an update.
@@ -128,7 +128,7 @@ func updateChoices(r *http.Request, u *deploys.Update) (rollback string) {
 
 // updateRefused is the notice for an update with no review, offering one without
 // rollback when rollback is why.
-func (h *Handler) updateRefused(w http.ResponseWriter, r *http.Request, stack *store.Stack, rollback string, err error) {
+func (h *deployPages) updateRefused(w http.ResponseWriter, r *http.Request, stack *store.Stack, rollback string, err error) {
 	n := h.updateFailure(stack, err)
 	n.Remove = r.PostFormValue("remove")
 	if rollback != "off" {
@@ -145,7 +145,7 @@ const pagePartHeader = "X-Brine-Page-Part"
 // hostUpdatePull pulls the images of an update, streaming progress, and ends
 // with the review or with why there is none. The image list is read again from
 // the host's plan: the request names no image. Leaving the page stops it.
-func (h *Handler) hostUpdatePull(w http.ResponseWriter, r *http.Request) {
+func (h *deployPages) hostUpdatePull(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, true)
 	if !ok {
 		return
@@ -160,17 +160,17 @@ func (h *Handler) hostUpdatePull(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Enter both a username and a password or token for a registry, or neither.", http.StatusBadRequest)
 		return
 	}
-	if _, deploys := h.deploys.Host(stack); !deploys {
+	if _, deploys := h.Deploys.Host(stack); !deploys {
 		http.Error(w, "This stack cannot deploy. Nothing was pulled.", http.StatusConflict)
 		return
 	}
 	ctx := r.Context()
 	if len(logins) > 0 {
-		if r.Header.Get("X-CSRF-Token") == "" || h.auth == nil {
+		if r.Header.Get("X-CSRF-Token") == "" {
 			http.Error(w, "A CSRF header is required for registry credentials", http.StatusForbidden)
 			return
 		}
-		live, release, ok := h.auth.SessionContext(r)
+		live, release, ok := h.Auth.SessionContext(r)
 		if !ok {
 			http.Error(w, "Sign in to use registry credentials", http.StatusForbidden)
 			return
@@ -190,10 +190,10 @@ func (h *Handler) hostUpdatePull(w http.ResponseWriter, r *http.Request) {
 	}
 	var notes []string
 	var rec *hostdeploy.Record
-	u, err := h.deploys.Discover(ctx, stack.Name, auth.Identity(r), &notes)
+	u, err := h.Deploys.Discover(ctx, stack.Name, auth.Identity(r), &notes)
 	if err == nil {
 		updateChoices(r, u)
-		rec, err = h.deploys.PlanUpdate(ctx, u, logins, progress)
+		rec, err = h.Deploys.PlanUpdate(ctx, u, logins, progress)
 	}
 	progress(pagePart)
 	if err != nil {

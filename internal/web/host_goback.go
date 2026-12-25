@@ -58,9 +58,9 @@ func hasData(plan *agentapi.DeployPlan) bool {
 // offerGoBack marks the history rows that can be gone back to, and says on the
 // others what is missing. It asks the host once, and only when a row is a
 // candidate.
-func (h *Handler) offerGoBack(ctx context.Context, stack, host string, rows []*hostRecordView) {
+func (h *deployPages) offerGoBack(ctx context.Context, stack, host string, rows []*hostRecordView) {
 	// Not a deploy of a deleted stack of this name.
-	records, err := h.deploys.Records(stack)
+	records, err := h.Deploys.Records(stack)
 	if err != nil {
 		return
 	}
@@ -76,7 +76,7 @@ func (h *Handler) offerGoBack(ctx context.Context, stack, host string, rows []*h
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	goBacks, err := h.hostDeploy.GoBacks(ctx, stack, host)
+	goBacks, err := h.Deploys.Requests.GoBacks(ctx, stack, host)
 	for _, row := range rows {
 		rec := byID[row.RequestID]
 		if rec == nil {
@@ -105,8 +105,8 @@ type earlierVersion struct {
 	Source, Differs string
 }
 
-func (h *Handler) earlierVersionOf(ctx context.Context, stack *store.Stack, host string) *earlierVersion {
-	records, err := h.deploys.Records(stack.Name)
+func (h *deployPages) earlierVersionOf(ctx context.Context, stack *store.Stack, host string) *earlierVersion {
+	records, err := h.Deploys.Records(stack.Name)
 	if err != nil {
 		return nil
 	}
@@ -127,7 +127,7 @@ func (h *Handler) earlierVersionOf(ctx context.Context, stack *store.Stack, host
 	if stack.Git != nil {
 		v.Source = "Git"
 	}
-	v.Differs, _ = h.deploys.SourceSince(ctx, stack, rec)
+	v.Differs, _ = h.Deploys.SourceSince(ctx, stack, rec)
 	return v
 }
 

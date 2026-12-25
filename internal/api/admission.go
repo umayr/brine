@@ -30,14 +30,7 @@ func (h *stackHandler) readStack(w http.ResponseWriter, r *http.Request, name st
 func (h *stackHandler) holdStack(w http.ResponseWriter, r *http.Request, name string, hold func(*dill.Runner, context.Context, string) (func(), error)) (func(), bool) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	if h.agent == nil || h.agent.Dill() == nil {
-		if ctx.Err() != nil {
-			writeError(w, http.StatusRequestTimeout, "Request cancelled before admission")
-			return nil, false
-		}
-		return func() {}, true
-	}
-	unlock, err := hold(h.agent.Dill(), ctx, name)
+	unlock, err := hold(h.Agent.Dill(), ctx, name)
 	if err != nil {
 		writeError(w, http.StatusRequestTimeout, "Stack busy or request cancelled; no operation started")
 		return nil, false

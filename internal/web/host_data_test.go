@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -79,7 +80,7 @@ func TestUnrecordedSnapshotOverTheAPI(t *testing.T) {
 	r.host.Saved[0].RequestId = ""
 	applies := r.host.Applies
 	restore := func(unrecorded bool) (hostdeploy.AutomateResult, error) {
-		return r.handler.deploys.Restore(context.Background(), "web", "api", "web", savedID, "web", unrecorded, true)
+		return r.handler.Deploys.Restore(context.Background(), "web", "api", "web", savedID, "web", unrecorded, true)
 	}
 	if out, err := restore(false); !errors.Is(err, hostdeploy.ErrUnrecordedSnapshot) || out.Sent || r.host.Applies != applies {
 		t.Fatalf("without the field: %+v %v", out, err)
@@ -165,9 +166,7 @@ func TestRestoreReviewSaysWhatItRedeploys(t *testing.T) {
 			t.Fatalf("review lacks %q: %s", want, out)
 		}
 	}
-	if err := r.store.WriteFile("web", "compose.pkl", "amends \"x\"\n// newer\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.WriteFile("web", "compose.pkl", "amends \"x\"\n// newer\n"))
 	if out = r.plan(restorePlan()); !strings.Contains(out, "differs from these files and is not deployed") {
 		t.Fatalf("review: %s", out)
 	}
@@ -181,7 +180,7 @@ func TestRestoreReviewSaysTriggersAreNotPaused(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = svc.Close() })
-	r.handler.EnableWebhooks(svc, nil)
+	r.handler.Webhooks, r.handler.Triggers = svc, nil
 	if out := r.plan(restorePlan()); strings.Contains(out, "data-host-triggers") {
 		t.Fatalf("no trigger: %s", out)
 	}
@@ -268,7 +267,7 @@ func TestRestoreRefusals(t *testing.T) {
 	if out := r.plan(url.Values{"action": {"up"}, "restore": {"web:gone"}}); strings.Contains(out, "data-host-apply-button") || len(r.host.PlanReqs) != plans {
 		t.Fatalf("unknown snapshot: %s", out)
 	}
-	if _, err := r.handler.deploys.Restore(context.Background(), "web", "api", "web", savedID, "", false, true); !errors.Is(err, hostdeploy.ErrConfirmStack) {
+	if _, err := r.handler.Deploys.Restore(context.Background(), "web", "api", "web", savedID, "", false, true); !errors.Is(err, hostdeploy.ErrConfirmStack) {
 		t.Fatalf("automated without the name: %v", err)
 	}
 

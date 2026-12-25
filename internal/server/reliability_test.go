@@ -1,12 +1,10 @@
 package server
 
 import (
-	"context"
 	"testing"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
@@ -17,15 +15,12 @@ import (
 // waited, with its record in History and the audit log.
 func TestAnAppIsStartedOnceItsStorageIsBack(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
-	s.audit = audit.Open(t.TempDir(), audit.MinMaxBytes)
 	host.actions = []string{"up", "start", "stop", "restart", "recover"}
 	host.features = []agentapi.Feature{agentapi.Feature_FEATURE_STORAGE}
 	if got := run(d, tr, "first"); got.Outcome != "success" {
 		t.Fatalf("deploy: %+v", got)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer func() { cancel(); s.keeper.wait() }()
-	s.startKeeper(ctx)
+	ctx := t.Context()
 	now := time.Now()
 	s.keeper.now = func() time.Time { return now }
 
@@ -44,7 +39,7 @@ func TestAnAppIsStartedOnceItsStorageIsBack(t *testing.T) {
 		s.keeper.workers.Wait()
 		now = now.Add(time.Minute)
 	}
-	st, err := s.store.Get("example")
+	st, err := s.Stacks.Get("example")
 	if err != nil {
 		t.Fatal(err)
 	}

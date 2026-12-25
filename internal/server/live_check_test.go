@@ -7,15 +7,15 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // The check made while typing is Validate's own route: the same refusals, which
 // are recorded. An accepted one is not, so that typing does not bury the log.
 func TestLiveCheckIsRefusedLikeValidateAndNotRecorded(t *testing.T) {
 	s := auditServer(t)
-	if _, err := s.store.Create("web", "saved"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Create(t, s.Stacks, "web", "saved")
 	const path = "/web/stacks/web/validate"
 	body := url.Values{"live": {"1"}, "pkl_content": {"draft"}}.Encode()
 	form := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
@@ -37,7 +37,6 @@ func TestLiveCheckIsRefusedLikeValidateAndNotRecorded(t *testing.T) {
 	if w := request(s, http.MethodPost, path, body, session); w.Code != http.StatusForbidden {
 		t.Fatalf("without the CSRF token: %d %s", w.Code, w.Body)
 	}
-	s.web.EnableBackup(stubBackup{})
 	page := httptest.NewRequest(http.MethodGet, "/settings/backup", nil)
 	page.Header.Set("Cookie", cookie)
 	pw := httptest.NewRecorder()

@@ -9,6 +9,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func renderReview(t *testing.T, r *deployRig, action hostdeploy.Action, takeOver bool, plan *agentapi.DeployPlan) string {
@@ -23,7 +24,7 @@ func renderReview(t *testing.T, r *deployRig, action hostdeploy.Action, takeOver
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	r.handler.renderPartial(w, httptest.NewRequest("GET", "/", nil), "host-review", d)
+	r.handler.render(w, "host-review", d)
 	return w.Body.String()
 }
 
@@ -83,7 +84,7 @@ func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	r.handler.renderPartial(w, httptest.NewRequest("GET", "/", nil), "host-review", d)
+	r.handler.render(w, "host-review", d)
 	if foreign := w.Body.String(); !strings.Contains(foreign, "There is nothing to do on the host.") || strings.Contains(foreign, "acts on the containers listed below") {
 		t.Fatalf("foreign down with nothing to do:\n%s", foreign)
 	}
@@ -107,9 +108,7 @@ func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 // says whose it is before anyone discards it.
 func TestHostReviewWithNothingToChangeSaysWhoseItIs(t *testing.T) {
 	r := newDeployRig(t)
-	if err := r.handler.store.SetApproval("web", true, "local"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.handler.Stacks.SetApproval("web", true, "local"))
 	quiet := &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("none", "container", "web-app")}}
 	raw, err := protojson.Marshal(quiet)
 	if err != nil {
@@ -121,7 +120,7 @@ func TestHostReviewWithNothingToChangeSaysWhoseItIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	r.handler.renderPartial(w, httptest.NewRequest("GET", "/", nil), "host-review", d)
+	r.handler.render(w, "host-review", d)
 	if body := w.Body.String(); !strings.Contains(body, "Nothing to apply.") || !strings.Contains(body, "Planned by bob") {
 		t.Errorf("the review does not say whose the plan is:\n%s", body)
 	}

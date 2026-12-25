@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A rewritten remote is taken only by the owner, after a review, and takes no
@@ -19,10 +20,7 @@ import (
 func TestRewrittenRemoteIsTakenOnlyByTheOwnerAfterReview(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	gitAutoDeployStack(t, r)
-	repo, err := r.store.RepoDir("g")
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := testutil.Repo(t, r.store, "g")
 	git := func(dir string, args ...string) string {
 		t.Helper()
 		c := exec.Command("git", append([]string{"-c", "user.email=t@example.invalid", "-c", "user.name=t"}, args...)...)
@@ -47,7 +45,7 @@ func TestRewrittenRemoteIsTakenOnlyByTheOwnerAfterReview(t *testing.T) {
 	if page := r.do("GET", "/stacks/g", r.session, nil).Body.String(); !strings.Contains(page, "data-git-remote-offer") {
 		t.Fatal("the stack's page does not offer the remote's version")
 	}
-	if _, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); !errors.Is(err, gitpkg.ErrDiverged) || head() != before || r.host.Applies != 0 {
+	if _, err := r.handler.Deploys.AutoDeployGit(context.Background(), "g"); !errors.Is(err, gitpkg.ErrDiverged) || head() != before || r.host.Applies != 0 {
 		t.Fatalf("auto-deploy: %v (applies %d)", err, r.host.Applies)
 	}
 

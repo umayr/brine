@@ -11,16 +11,10 @@ import (
 	"github.com/umayr/brine/internal/secretproviders"
 )
 
-// installSecrets makes the store of managed secret bindings. Provider access
-// is added by Run; the files are written by the stack's host, Brine's own agent
-// for a stack on this machine.
-func (s *Server) installSecrets() {
-	s.secrets = secretfiles.NewManager(secretfiles.NewStore(s.cfg.DataDir, s.store))
-}
-
-// openSecretSources opens the providers managed bindings use.
+// openSecretSources opens the providers that managed secret bindings use. The files
+// are written by the stack's host, Brine's own agent for a stack on this machine.
 func (s *Server) openSecretSources() error {
-	providers, err := secretproviders.Open(s.cfg.SecretProviders)
+	providers, err := secretproviders.Open(s.Config.SecretProviders)
 	if err != nil {
 		return err
 	}
@@ -43,7 +37,7 @@ func (s *Server) rewriteSecrets(ctx context.Context) {
 	}
 	var pending []string
 	for _, name := range names {
-		stack, err := s.store.Get(name)
+		stack, err := s.Stacks.Get(name)
 		// A stack that deploys to a host has nothing to rewrite here.
 		if err != nil || stack.Host != "" {
 			continue

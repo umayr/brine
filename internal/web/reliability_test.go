@@ -27,7 +27,7 @@ func reliabilityRig(t *testing.T) (*deployRig, *webhooks.Service) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = svc.Close() })
-	r.handler.EnableWebhooks(svc, &backupFixtureDispatcher{})
+	r.handler.Webhooks, r.handler.Triggers = svc, &backupFixtureDispatcher{}
 	return r, svc
 }
 

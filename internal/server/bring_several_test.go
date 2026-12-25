@@ -58,7 +58,7 @@ func TestSeveralAppsAreMadeEachOnItsOwn(t *testing.T) {
 	if strings.Contains(body, appSentinel) || review.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("the review holds a value or may be kept")
 	}
-	if list, _ := f.s.store.List(); len(list) != 1 {
+	if list, _ := f.s.Stacks.List(); len(list) != 1 {
 		t.Fatal("the review stored a stack")
 	}
 
@@ -75,14 +75,14 @@ func TestSeveralAppsAreMadeEachOnItsOwn(t *testing.T) {
 		t.Fatal(f.engine.Calls(), made.Body)
 	}
 	var names []string
-	list, _ := f.s.store.List()
+	list, _ := f.s.Stacks.List()
 	for _, st := range list {
 		names = append(names, st.Name)
 	}
 	if slices.Sort(names); !slices.Equal(names, []string{"store", "web"}) {
 		t.Fatal(names)
 	}
-	if values, err := f.s.agent.Dill().Variables.Values("store"); err != nil || values["API_TOKEN"] != appSentinel {
+	if values, err := f.s.Agent.Dill().Variables.Values("store"); err != nil || values["API_TOKEN"] != appSentinel {
 		t.Fatal(values, err)
 	}
 	// Each is in the audit log, with what became of it.
@@ -168,7 +168,7 @@ func TestPartOfAnAppIsMadeWithoutTheRest(t *testing.T) {
 		t.Error("a choice that cannot be split is offered")
 	}
 	contains(t, f.send(f.submit(owner, "/web/compose/running/stacks", split)).Body.String(), "Choose both or neither.")
-	if _, err := f.s.store.Get("tied"); err == nil {
+	if _, err := f.s.Stacks.Get("tied"); err == nil {
 		t.Error("a choice that cannot be split was made")
 	}
 	f.private(t)
@@ -178,9 +178,8 @@ func TestPartOfAnAppIsMadeWithoutTheRest(t *testing.T) {
 func TestAppsOfAPairedHostAreBroughtIn(t *testing.T) {
 	f := newBringFixture(t, agentapi.Access_ACCESS_DEPLOY)
 	owner := f.session(t, "sso:owner", auth.RoleOwner)
-	paired := openPaired(t, filepath.Join(f.s.cfg.DataDir, "hosts"))
-	f.s.AcceptAgents(paired)
-	f.s.EnableHosts(paired, paired)
+	paired := openPaired(t, filepath.Join(f.s.Config.DataDir, "hosts"))
+	f.s = remake(t, f.s, func(d *Deps) { d.Hosts.Paired, d.Pairing, d.Links = paired, paired, paired })
 	ts := httptest.NewServer(f.s.router)
 	t.Cleanup(ts.Close)
 	there := hosttest.NewEngine("nas")
@@ -203,7 +202,7 @@ func TestAppsOfAPairedHostAreBroughtIn(t *testing.T) {
 	}
 	contains(t, f.send(f.submit(owner, severalMake, all)).Body.String(), `href="/stacks/blog?brought=blog"`, `href="/stacks/shop?brought=shop"`)
 	for _, name := range []string{"data", "blog", "shop"} {
-		if st, err := f.s.store.Get(name); err != nil || st.Host != host {
+		if st, err := f.s.Stacks.Get(name); err != nil || st.Host != host {
 			t.Errorf("%s: %+v %v", name, st, err)
 		}
 	}
@@ -217,8 +216,6 @@ func TestWhatAStackBroughtInStartsWith(t *testing.T) {
 	f := newBringFixture(t, agentapi.Access_ACCESS_DEPLOY)
 	owner := f.session(t, "sso:owner", auth.RoleOwner)
 	const settings = "/settings/general/brought-in"
-	contains(t, f.send(f.submit(owner, settings, url.Values{})).Body.String(), "Nothing was saved")
-	f.s.web.SetBringStart(filepath.Join(t.TempDir(), "brought-in.json"))
 
 	form := bringForm("shop")
 	review := f.send(f.submit(owner, "/web/compose/running", form)).Body.String()
@@ -235,7 +232,7 @@ func TestWhatAStackBroughtInStartsWith(t *testing.T) {
 	if w := f.send(f.submit(owner, "/web/compose/running/stacks", form)); w.Header().Get("HX-Redirect") == "" {
 		t.Fatal(w.Body)
 	}
-	if st, err := f.s.store.Get("shop"); err != nil || st.AutoRollback {
+	if st, err := f.s.Stacks.Get("shop"); err != nil || st.AutoRollback {
 		t.Fatal(st, err)
 	}
 }

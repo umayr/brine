@@ -13,6 +13,7 @@ import (
 
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -37,7 +38,7 @@ func TestRepositoryAddressesMatch(t *testing.T) {
 // delivery, and only for its repository and branch.
 func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
-	st := s.store.(*store.FSStore)
+	st := s.Stacks
 	ctx := context.Background()
 
 	// A Git stack with a local repository standing in for the forge.
@@ -51,43 +52,27 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 		}
 	}
 	runGit("init", "-b", "main", origin)
-	if err := os.WriteFile(filepath.Join(origin, "compose.pkl"), []byte("config { engine = \"docker\" }\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(origin, "compose.pkl"), "config { engine = \"docker\" }\n")
 	runGit("-C", origin, "add", ".")
 	runGit("-C", origin, "commit", "-m", "initial")
-	if err := st.Delete("example"); err != nil {
-		t.Fatal(err)
-	}
-	repo, err := st.RepoDir("example")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(repo), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, st.Delete("example"))
+	repo := testutil.Repo(t, st, "example")
+	testutil.OK(t, os.MkdirAll(filepath.Dir(repo), 0700))
 	runGit("clone", origin, repo)
 	const address = "https://forge.example.test/owner/repo.git"
 	stack, err := st.CreateFromGit("example", &store.GitSource{URL: address, Branch: "main"}, "compose.pkl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetHost("example", "h1"); err != nil {
-		t.Fatal(err)
-	}
-	s.gitDeployer = deploys.NewAutoDeployer(s.deploys, nil)
+	testutil.OK(t, st.SetHost("example", "h1"))
 	tr.Action, tr.StackID = webhooks.ActionGitPush, webhookStackID(stack)
 	if d.Validate(ctx, tr) == nil {
 		t.Fatal("accepted while auto-deploy is off")
 	}
 	src := *stack.Git
 	src.AutoDeploy = true
-	if err := st.UpdateGitSource("example", &src); err != nil {
-		t.Fatal(err)
-	}
-	if err := d.Validate(ctx, tr); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, st.UpdateGitSource("example", &src))
+	testutil.OK(t, d.Validate(ctx, tr))
 	saved, secret, err := s.webhooks.SaveTrigger(ctx, tr)
 	if err != nil {
 		t.Fatal(err)
@@ -180,9 +165,7 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 		t.Fatalf("%+v applies=%d", result, host.applies)
 	}
 	// A commit whose deploy gets no answer is unknown, never success.
-	if err := os.WriteFile(filepath.Join(origin, "compose.pkl"), []byte("config { engine = \"docker\" }\n// next\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(origin, "compose.pkl"), "config { engine = \"docker\" }\n// next\n")
 	runGit("-C", origin, "commit", "-am", "next")
 	host.outcome = ""
 	for range 2 {
@@ -193,9 +176,7 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 	}
 
 	// A stack that moved is never deployed by the old trigger.
-	if err := st.SetHost("example", "h2"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, st.SetHost("example", "h2"))
 	moved := signed("push", "delivery-2", main)
 	if w := send(moved, main); w.Code != http.StatusForbidden || queued() != 1 {
 		t.Fatal(w.Code, w.Body)
@@ -206,27 +187,15 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 // pass.
 func TestGitPushRefusedAsBusyIsOwed(t *testing.T) {
 	s, d, _, tr := hostAutomationRig(t)
-	st := s.store.(*store.FSStore)
-	if err := st.Delete("example"); err != nil {
-		t.Fatal(err)
-	}
-	repo, err := st.RepoDir("example")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(repo, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("config {}\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	st := s.Stacks
+	testutil.OK(t, st.Delete("example"))
+	repo := testutil.Repo(t, st, "example")
+	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "config {}\n")
 	stack, err := st.CreateFromGit("example", &store.GitSource{URL: "https://forge.example.test/owner/repo.git", Branch: "main", AutoDeploy: true}, "compose.pkl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetHost("example", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, st.SetHost("example", "h1"))
 	passes := make(chan string, 4)
 	s.gitDeployer = deploys.NewAutoDeployer(s.deploys, func(_ context.Context, name, _ string) { passes <- name })
 	poll := func() bool {

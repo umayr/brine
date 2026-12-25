@@ -59,7 +59,7 @@ func TestSnapshotWithoutItsImageIsNotOffered(t *testing.T) {
 							t.Fatalf("page says %q: %s", not, page)
 						}
 					}
-					_, images, err := r.handler.deploys.SavedData(context.Background(), "web")
+					_, images, err := r.handler.Deploys.SavedData(context.Background(), "web")
 					if err != nil || (images == nil) != (c.images == nil) || images.Gone("sha256:old") != (c.images != nil && !images.Has("old")) {
 						t.Fatalf("API images = %v, %v", images, err)
 					}

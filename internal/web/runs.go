@@ -21,10 +21,10 @@ import (
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-// EnableRuns is startup-only, before requests are served.
-func (h *Handler) EnableRuns(s *runs.Service) { h.runs = s }
+// runPages do one thing to several stacks, in an order.
+type runPages struct{ *Handler }
 
-func (h *Handler) mountRuns(r chi.Router) {
+func (h *runPages) routes(r router) {
 	r.Get("/runs", h.runList)
 	r.Get("/runs/{id}", h.runPage)
 	r.Get("/web/runs/{id}", h.runPanel)
@@ -45,15 +45,13 @@ func (h *Handler) mountRuns(r chi.Router) {
 // runsAccess admits a signed-in account of at least role, which the route table
 // already checked. write refuses a request that carries neither a token nor a
 // session with its CSRF token.
-func (h *Handler) runsAccess(w http.ResponseWriter, r *http.Request, role auth.Role) bool {
+func (h *runPages) runsAccess(w http.ResponseWriter, r *http.Request, role auth.Role) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	switch {
 	case !auth.Authenticated(r):
 		http.Error(w, "Authentication is required", http.StatusUnauthorized)
 	case !auth.IsAccount(r) || auth.RoleOf(r) < role:
 		http.Error(w, "Your account may not do this", http.StatusForbidden)
-	case h.runs == nil:
-		http.Error(w, "Runs are not available", http.StatusServiceUnavailable)
 	default:
 		return true
 	}
@@ -91,7 +89,7 @@ type runInput struct {
 // saveRun checks a run against the stacks as they are and saves it. A schedule
 // is standing authority, like a stack's: only a browser session gives, changes
 // or removes it, and each stack has to admit the action.
-func (h *Handler) saveRun(r *http.Request, id string, in runInput) (runs.Run, error) {
+func (h *runPages) saveRun(r *http.Request, id string, in runInput) (runs.Run, error) {
 	run := runs.Run{ID: id, Version: in.Version, Name: in.Name, Action: in.Action}
 	if in.At != "" {
 		run.Schedule = &webhooks.DailySchedule{At: in.At, Zone: strings.TrimSpace(in.Zone)}
@@ -99,14 +97,14 @@ func (h *Handler) saveRun(r *http.Request, id string, in runInput) (runs.Run, er
 	var old runs.View
 	if id != "" {
 		var err error
-		if old, err = h.runs.Get(r.Context(), id); err != nil {
+		if old, err = h.Runs.Get(r.Context(), id); err != nil {
 			return run, err
 		}
 	}
 	if (run.Schedule != nil || old.Schedule != nil) && !auth.CookieAuthenticated(r) {
 		return run, errRunScheduleSession
 	}
-	if run.Schedule != nil && h.webhooks == nil {
+	if run.Schedule != nil && h.Webhooks == nil {
 		return run, runs.Invalid("A schedule needs webhooks to be enabled in the server configuration.")
 	}
 	if len(in.Stacks) > runs.MaxStacks {
@@ -114,9 +112,9 @@ func (h *Handler) saveRun(r *http.Request, id string, in runInput) (runs.Run, er
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	targets, _ := h.webhookDispatcher.(backupTargets)
+	targets, _ := h.Triggers.(backupTargets)
 	for _, name := range in.Stacks {
-		st, err := h.store.Get(name)
+		st, err := h.Stacks.Get(name)
 		if err != nil {
 			return run, runs.Invalid("There is no stack named " + strconv.Quote(name) + ".")
 		}
@@ -126,16 +124,16 @@ func (h *Handler) saveRun(r *http.Request, id string, in runInput) (runs.Run, er
 		}
 		if run.Schedule != nil {
 			if run.Action == runs.Backup {
-				if t, err := h.webhooks.BackupTrigger(ctx, m.StackID); err != nil || t == nil {
+				if t, err := h.Webhooks.BackupTrigger(ctx, m.StackID); err != nil || t == nil {
 					return run, runs.Invalid(st.Name + " has no backup job set up on its Backups tab.")
 				}
-			} else if h.webhookDispatcher == nil || h.webhookDispatcher.Validate(ctx, webhooks.Trigger{StackID: m.StackID, TargetID: m.TargetID, Action: run.Action}) != nil {
+			} else if h.Triggers == nil || h.Triggers.Validate(ctx, webhooks.Trigger{StackID: m.StackID, TargetID: m.TargetID, Action: run.Action}) != nil {
 				return run, runs.Invalid(st.Name + " does not take a scheduled " + run.Action + ".")
 			}
 		}
 		run.Stacks = append(run.Stacks, m)
 	}
-	return h.runs.Save(run)
+	return h.Runs.Save(run)
 }
 
 // person is who the audit log and records name for r.
@@ -150,12 +148,8 @@ func person(r *http.Request) runs.Person {
 	return p
 }
 
-func (h *Handler) startRun(r *http.Request, id, execution string) error {
-	allowed := func() bool { return true }
-	if h.auth != nil {
-		allowed = h.auth.Standing(r, auth.RoleDeployer)
-	}
-	return h.runs.Start(r.Context(), id, execution, person(r), allowed)
+func (h *runPages) startRun(r *http.Request, id, execution string) error {
+	return h.Runs.Start(r.Context(), id, execution, person(r), h.Auth.Standing(r, auth.RoleDeployer))
 }
 
 // ---------------------------------------------------------------- words
@@ -305,7 +299,7 @@ type runPanelData struct {
 	may
 }
 
-func (h *Handler) runForm(r *http.Request, run runs.Run) runForm {
+func (h *runPages) runForm(r *http.Request, run runs.Run) runForm {
 	f := runForm{Action: "/web/runs", Name: run.Name, RunAction: run.Action, Version: run.Version, CSRF: h.csrf(r), Zone: "UTC"}
 	if run.ID != "" {
 		f.Action += "/" + run.ID
@@ -318,7 +312,7 @@ func (h *Handler) runForm(r *http.Request, run runs.Run) runForm {
 		names[i] = m.Stack
 	}
 	var others []string
-	if all, err := h.store.List(); err == nil {
+	if all, err := h.Stacks.List(); err == nil {
 		for _, st := range all {
 			others = append(others, st.Name)
 		}
@@ -351,16 +345,16 @@ func (f runForm) typed(in runInput) runForm {
 	return f
 }
 
-func (h *Handler) renderRunList(w http.ResponseWriter, r *http.Request, code int, problem string, typed *runInput) {
-	d := &runListData{pageData: pageData{Page: "runs"}, Error: problem}
-	all, err := h.runs.List()
+func (h *runPages) renderRunList(w http.ResponseWriter, r *http.Request, code int, problem string, typed *runInput) {
+	d := &runListData{pageData: h.head(r, "runs"), Error: problem}
+	all, err := h.Runs.List()
 	d.Unreadable = err != nil
 	for _, v := range all {
 		d.Runs = append(d.Runs, row(v))
 	}
 	d.Form = h.runForm(r, runs.Run{Action: runs.Update})
 	if id := r.URL.Query().Get("group"); id != "" && typed == nil {
-		from, err := h.groupRun(id, r.URL.Query().Get("action"), all)
+		from, err := h.groups.groupRun(id, r.URL.Query().Get("action"), all)
 		if err != nil {
 			d.Error = sentence(err.Error()) + "."
 		} else {
@@ -374,16 +368,16 @@ func (h *Handler) renderRunList(w http.ResponseWriter, r *http.Request, code int
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(code)
 	}
-	h.render(w, r, "runs/index.html", d)
+	h.render(w, "runs/index.html", d)
 }
 
-func (h *Handler) runList(w http.ResponseWriter, r *http.Request) {
+func (h *runPages) runList(w http.ResponseWriter, r *http.Request) {
 	if h.runsAccess(w, r, auth.RoleViewer) {
 		h.renderRunList(w, r, http.StatusOK, "", nil)
 	}
 }
 
-func (h *Handler) panel(r *http.Request, v runs.View) runPanelData {
+func (h *runPages) panel(r *http.Request, v runs.View) runPanelData {
 	p := runPanelData{ID: v.ID, Version: v.Version, Active: v.Active(), CSRF: h.csrf(r), may: mayOf(r)}
 	if len(v.Executions) > 0 {
 		e := executionView(v.Executions[0])
@@ -393,13 +387,13 @@ func (h *Handler) panel(r *http.Request, v runs.View) runPanelData {
 	return p
 }
 
-func (h *Handler) renderRun(w http.ResponseWriter, r *http.Request, id string, code int, problem string, typed *runInput) {
-	v, err := h.runs.Get(r.Context(), id)
+func (h *runPages) renderRun(w http.ResponseWriter, r *http.Request, id string, code int, problem string, typed *runInput) {
+	v, err := h.Runs.Get(r.Context(), id)
 	if err != nil {
 		http.Error(w, sentence(err.Error())+".", runsStatus(err))
 		return
 	}
-	d := &runPageData{pageData: pageData{Page: "runs", ParentHref: "/runs"}, Run: row(v), Error: problem, Panel: h.panel(r, v), Form: h.runForm(r, v.Run)}
+	d := &runPageData{pageData: h.head(r, "runs").under("/runs"), Run: row(v), Error: problem, Panel: h.panel(r, v), Form: h.runForm(r, v.Run)}
 	for i := 1; i < len(v.Executions); i++ {
 		d.History = append(d.History, executionView(v.Executions[i]))
 	}
@@ -410,10 +404,10 @@ func (h *Handler) renderRun(w http.ResponseWriter, r *http.Request, id string, c
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(code)
 	}
-	h.render(w, r, "runs/show.html", d)
+	h.render(w, "runs/show.html", d)
 }
 
-func (h *Handler) runPage(w http.ResponseWriter, r *http.Request) {
+func (h *runPages) runPage(w http.ResponseWriter, r *http.Request) {
 	if h.runsAccess(w, r, auth.RoleViewer) {
 		h.renderRun(w, r, chi.URLParam(r, "id"), http.StatusOK, "", nil)
 	}
@@ -421,16 +415,16 @@ func (h *Handler) runPage(w http.ResponseWriter, r *http.Request) {
 
 // runPanel is the newest execution, which the page asks for while one is
 // planned or running. It reads what Brine holds and asks no host.
-func (h *Handler) runPanel(w http.ResponseWriter, r *http.Request) {
+func (h *runPages) runPanel(w http.ResponseWriter, r *http.Request) {
 	if !h.runsAccess(w, r, auth.RoleViewer) {
 		return
 	}
-	v, err := h.runs.Get(r.Context(), chi.URLParam(r, "id"))
+	v, err := h.Runs.Get(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		http.Error(w, sentence(err.Error())+".", runsStatus(err))
 		return
 	}
-	h.renderPartial(w, r, "run-panel", h.panel(r, v))
+	h.render(w, "run-panel", h.panel(r, v))
 }
 
 func readRunForm(w http.ResponseWriter, r *http.Request) (runInput, bool) {
@@ -447,7 +441,7 @@ func readRunForm(w http.ResponseWriter, r *http.Request) (runInput, bool) {
 	}, true
 }
 
-func (h *Handler) runSaveForm(w http.ResponseWriter, r *http.Request) {
+func (h *runPages) runSaveForm(w http.ResponseWriter, r *http.Request) {
 	if !h.runsAccess(w, r, auth.RoleOwner) {
 		return
 	}
@@ -469,7 +463,7 @@ func (h *Handler) runSaveForm(w http.ResponseWriter, r *http.Request) {
 
 // runAction does what a button of a run's page asks and goes back to it, or
 // shows the page saying why not.
-func (h *Handler) runAction(w http.ResponseWriter, r *http.Request, to string, do func() error) {
+func (h *runPages) runAction(w http.ResponseWriter, r *http.Request, to string, do func() error) {
 	if err := do(); err != nil {
 		h.renderRun(w, r, chi.URLParam(r, "id"), runsStatus(err), sentence(err.Error()), nil)
 		return
@@ -477,7 +471,7 @@ func (h *Handler) runAction(w http.ResponseWriter, r *http.Request, to string, d
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
-func (h *Handler) runDeleteForm(w http.ResponseWriter, r *http.Request) {
+func (h *runPages) runDeleteForm(w http.ResponseWriter, r *http.Request) {
 	if !h.runsAccess(w, r, auth.RoleOwner) {
 		return
 	}
@@ -485,29 +479,29 @@ func (h *Handler) runDeleteForm(w http.ResponseWriter, r *http.Request) {
 	h.runAction(w, r, "/runs", func() error { return h.deleteRun(r, chi.URLParam(r, "id"), version) })
 }
 
-func (h *Handler) deleteRun(r *http.Request, id string, version int) error {
-	v, err := h.runs.Get(r.Context(), id)
+func (h *runPages) deleteRun(r *http.Request, id string, version int) error {
+	v, err := h.Runs.Get(r.Context(), id)
 	if err != nil {
 		return err
 	}
 	if v.Schedule != nil && !auth.CookieAuthenticated(r) {
 		return errRunScheduleSession
 	}
-	return h.runs.Delete(id, version)
+	return h.Runs.Delete(id, version)
 }
 
-func (h *Handler) runPlanForm(w http.ResponseWriter, r *http.Request) {
+func (h *runPages) runPlanForm(w http.ResponseWriter, r *http.Request) {
 	if !h.runsAccess(w, r, auth.RoleDeployer) {
 		return
 	}
 	id := chi.URLParam(r, "id")
 	h.runAction(w, r, "/runs/"+id, func() error {
-		_, err := h.runs.Plan(r.Context(), id, person(r))
+		_, err := h.Runs.Plan(r.Context(), id, person(r))
 		return err
 	})
 }
 
-func (h *Handler) runStartForm(w http.ResponseWriter, r *http.Request) {
+func (h *runPages) runStartForm(w http.ResponseWriter, r *http.Request) {
 	if !h.runsAccess(w, r, auth.RoleDeployer) {
 		return
 	}
@@ -538,11 +532,11 @@ func runFor(ctx context.Context, v runs.View) (runs.View, bool) {
 	return v, true
 }
 
-func (h *Handler) runsAPI(w http.ResponseWriter, r *http.Request) {
+func (h *runPages) runsAPI(w http.ResponseWriter, r *http.Request) {
 	if !h.runsAccess(w, r, auth.RoleViewer) {
 		return
 	}
-	all, err := h.runs.List()
+	all, err := h.Runs.List()
 	if err != nil {
 		runsError(w, err)
 		return
@@ -556,11 +550,11 @@ func (h *Handler) runsAPI(w http.ResponseWriter, r *http.Request) {
 	hooksReply(w, http.StatusOK, map[string]any{"runs": shown})
 }
 
-func (h *Handler) runAPI(w http.ResponseWriter, r *http.Request) {
+func (h *runPages) runAPI(w http.ResponseWriter, r *http.Request) {
 	if !h.runsAccess(w, r, auth.RoleViewer) {
 		return
 	}
-	v, err := h.runs.Get(r.Context(), chi.URLParam(r, "id"))
+	v, err := h.Runs.Get(r.Context(), chi.URLParam(r, "id"))
 	if err == nil {
 		var ok bool
 		if v, ok = runFor(r.Context(), v); !ok {
@@ -574,7 +568,7 @@ func (h *Handler) runAPI(w http.ResponseWriter, r *http.Request) {
 	hooksReply(w, http.StatusOK, v)
 }
 
-func (h *Handler) runSaveAPI(w http.ResponseWriter, r *http.Request) {
+func (h *runPages) runSaveAPI(w http.ResponseWriter, r *http.Request) {
 	var in runInput
 	if !h.runsAccess(w, r, auth.RoleOwner) || !hooksDecode(w, r, &in) {
 		return
@@ -587,7 +581,7 @@ func (h *Handler) runSaveAPI(w http.ResponseWriter, r *http.Request) {
 	hooksReply(w, http.StatusOK, run)
 }
 
-func (h *Handler) runDeleteAPI(w http.ResponseWriter, r *http.Request) {
+func (h *runPages) runDeleteAPI(w http.ResponseWriter, r *http.Request) {
 	if !h.runsAccess(w, r, auth.RoleOwner) {
 		return
 	}
@@ -599,11 +593,11 @@ func (h *Handler) runDeleteAPI(w http.ResponseWriter, r *http.Request) {
 	hooksReply(w, http.StatusNoContent, nil)
 }
 
-func (h *Handler) runPlanAPI(w http.ResponseWriter, r *http.Request) {
+func (h *runPages) runPlanAPI(w http.ResponseWriter, r *http.Request) {
 	if !h.runsAccess(w, r, auth.RoleDeployer) {
 		return
 	}
-	e, err := h.runs.Plan(r.Context(), chi.URLParam(r, "id"), person(r))
+	e, err := h.Runs.Plan(r.Context(), chi.URLParam(r, "id"), person(r))
 	if err != nil {
 		runsError(w, err)
 		return
@@ -611,7 +605,7 @@ func (h *Handler) runPlanAPI(w http.ResponseWriter, r *http.Request) {
 	hooksReply(w, http.StatusAccepted, map[string]string{"execution": e.ID})
 }
 
-func (h *Handler) runStartAPI(w http.ResponseWriter, r *http.Request) {
+func (h *runPages) runStartAPI(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Execution string `json:"execution"`
 	}

@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -32,11 +33,13 @@ import (
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-// Deps is what a Service is made of. Stacks, Requests and Hosts must be there.
+// Deps is what a Service is made of. Stacks and Hosts must be there.
 type Deps struct {
-	Stacks   store.StackStore
-	Requests *hostdeploy.Service
-	Hosts    *Hosts
+	Stacks *store.FSStore
+	Hosts  *Hosts
+	// Requests is what sends requests. New adds every rule that only needs to know
+	// the stacks, and has them go to Hosts unless a test says otherwise.
+	Requests hostdeploy.Deps
 	// Dill evaluates recipes in Brine and holds the stacks' locks.
 	Dill *dill.Runner
 	// Git and Repos are nil where no stack comes from Git.
@@ -64,7 +67,7 @@ type Deps struct {
 type Service struct {
 	Requests *hostdeploy.Service
 	hosts    *Hosts
-	stacks   store.StackStore
+	stacks   *store.FSStore
 	dill     *dill.Runner
 	git      *git.Runner
 	repos    *repos.Service
@@ -84,22 +87,38 @@ type Service struct {
 	last   map[string]AutoDeployStatus
 }
 
-// New returns a Service, and gives d.Requests and d.Dill the rules that need to
-// know Brine's stacks.
+// New returns a Service, and gives d.Dill the rule of what it holds back.
 func New(d Deps) (*Service, error) {
 	switch {
 	case d.Stacks == nil:
 		return nil, errors.New("deploys need the stacks")
-	case d.Requests == nil:
-		return nil, errors.New("deploys need the service that sends requests")
 	case d.Hosts == nil:
 		return nil, errors.New("deploys need the hosts")
 	}
-	s := &Service{Requests: d.Requests, hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, engine: d.Engine, timeout: d.Timeout, waits: d.Waits, here: d.Here, webhooks: d.Webhooks, last: map[string]AutoDeployStatus{}}
-	if d.Checks != "" {
-		s.startChecks(d.Checks)
-	}
+	s := &Service{hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, engine: d.Engine, timeout: d.Timeout, waits: d.Waits, here: d.Here, webhooks: d.Webhooks, last: map[string]AutoDeployStatus{}}
 	r := d.Requests
+	if r.Dir == nil {
+		r.Dir = d.Hosts
+	}
+	r.Known = func(stack string) (time.Time, error) {
+		st, err := s.stacks.Get(stack)
+		if err != nil {
+			return time.Time{}, err
+		}
+		return st.CreatedAt, nil
+	}
+	r.StackState = func() (string, error) {
+		stacks, err := s.stacks.List()
+		if err != nil {
+			return "", err
+		}
+		var out []string
+		for _, st := range stacks {
+			out = append(out, st.Name+" "+st.UpdatedAt.UTC().Format(time.RFC3339Nano))
+		}
+		slices.Sort(out)
+		return strings.Join(out, "\n"), nil
+	}
 	r.Approval = func(stack string) (*store.Approval, error) {
 		st, err := s.stacks.Get(stack)
 		if err != nil {
@@ -117,8 +136,17 @@ func New(d Deps) (*Service, error) {
 		return source, st.EffectiveEntrypoint(), err
 	}
 	if s.dill != nil {
-		s.dill.Held = r.AgentSourceHeld
 		r.Confined = s.confined
+	}
+	var err error
+	if s.Requests, err = hostdeploy.New(r); err != nil {
+		return nil, err
+	}
+	if s.dill != nil {
+		s.dill.Held = s.Requests.AgentSourceHeld
+	}
+	if d.Checks != "" {
+		s.startChecks(d.Checks)
 	}
 	return s, nil
 }

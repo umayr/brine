@@ -31,26 +31,23 @@ func webhookStackID(st *store.Stack) string {
 	return webhooks.StackID(st.Name, st.CreatedAt)
 }
 func (d *webhookDispatcher) localTargetID() string {
-	if d.s.agent == nil || d.s.agent.Dill() == nil {
-		return ""
-	}
-	r := d.s.agent.Dill()
+	r := d.s.Agent.Dill()
 	if (r.Engine != "docker" && r.Engine != "podman") || !filepath.IsAbs(r.Socket) || filepath.Clean(r.Socket) != r.Socket {
 		return ""
 	}
 	return hookDigest("local_", r.Engine+"\x00"+r.Socket)
 }
 func (d *webhookDispatcher) findStack(ctx context.Context, id string) (*store.Stack, error) {
-	if ctx.Err() != nil || d.s.store == nil {
+	if ctx.Err() != nil {
 		return nil, webhooks.ErrUnsupported
 	}
-	stacks, e := d.s.store.List()
+	stacks, e := d.s.Stacks.List()
 	if e != nil {
 		return nil, webhooks.ErrUnsupported
 	}
 	for _, candidate := range stacks {
 		if webhookStackID(candidate) == id {
-			st, e := d.s.store.Get(candidate.Name)
+			st, e := d.s.Stacks.Get(candidate.Name)
 			if e != nil || webhookStackID(st) != id {
 				return nil, webhooks.ErrUnsupported
 			}
@@ -80,7 +77,7 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 	if d.localAgentTrigger(t) {
 		return d.validateLocalAgent(ctx, t)
 	}
-	if d.s.agent == nil || d.s.agent.Dill() == nil || t.TargetID == "" || t.TargetID != d.localTargetID() {
+	if t.TargetID == "" || t.TargetID != d.localTargetID() {
 		return webhooks.ErrUnsupported
 	}
 	allowed := false
@@ -93,7 +90,7 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 	if !allowed {
 		return webhooks.ErrUnsupported
 	}
-	runner := d.s.agent.Dill()
+	runner := d.s.Agent.Dill()
 	if runner.CheckSource == nil || runner.ResolveStack == nil {
 		return webhooks.ErrUnsupported
 	}
@@ -109,7 +106,7 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 	if e != nil || name != st.Name || runner.CheckSource(st.PklPath) != nil {
 		return webhooks.ErrUnsupported
 	}
-	content, e := d.s.store.ReadPkl(st.Name)
+	content, e := d.s.Stacks.ReadPkl(st.Name)
 	if e != nil {
 		return webhooks.ErrUnsupported
 	}
@@ -117,7 +114,7 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 	if declared != "" && declared != runner.Engine {
 		return webhooks.ErrUnsupported
 	}
-	if t.Action == "git-sync" && (st.Git == nil || d.s.git == nil) {
+	if t.Action == "git-sync" && st.Git == nil {
 		return webhooks.ErrUnsupported
 	}
 	return nil
@@ -125,10 +122,7 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 
 func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOption, error) {
 	out := []web.WebhookOption{}
-	if d.s.store == nil {
-		return out, webhooks.ErrUnsupported
-	}
-	stacks, e := d.s.store.List()
+	stacks, e := d.s.Stacks.List()
 	if e != nil {
 		return nil, webhooks.ErrUnsupported
 	}
@@ -150,13 +144,13 @@ func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOp
 						continue
 					}
 				}
-				if (a != "git-sync" || (st.Git != nil && d.s.git != nil)) && (a != webhooks.ActionUpdate || d.localViaAgent()) {
+				if (a != "git-sync" || st.Git != nil) && (a != webhooks.ActionUpdate || d.localViaAgent()) {
 					actions = append(actions, a)
 				}
 			}
 		}
 		if len(actions) > 0 {
-			out = append(out, web.WebhookOption{StackID: sid, StackName: st.Name, TargetID: tid, TargetName: "Local / " + d.s.cfg.Engine, Actions: actions})
+			out = append(out, web.WebhookOption{StackID: sid, StackName: st.Name, TargetID: tid, TargetName: "Local / " + d.s.Config.Engine, Actions: actions})
 		}
 	}
 	// Local inventory is evaluated before network probes so an unavailable remote
@@ -225,7 +219,7 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 		finish("operation.rejected", "unavailable", "none", "admission_denied")
 		return result
 	}
-	runner := d.s.agent.Dill()
+	runner := d.s.Agent.Dill()
 	admission, cancel := context.WithTimeout(ctx, 30*time.Second)
 	unlock, e := runner.LockStackContext(admission, stackName)
 	cancel()
@@ -271,10 +265,7 @@ var _ webhooks.TriggerDispatcher = (*webhookDispatcher)(nil)
 // ActivityNames resolves opaque webhook stack IDs and the local target ID for the
 // Activity list. It reads only the local stack inventory and never contacts a host.
 func (d *webhookDispatcher) ActivityNames() (map[string]string, string, error) {
-	if d.s.store == nil {
-		return nil, "", webhooks.ErrUnsupported
-	}
-	stacks, e := d.s.store.List()
+	stacks, e := d.s.Stacks.List()
 	if e != nil {
 		return nil, "", webhooks.ErrUnsupported
 	}
@@ -290,7 +281,7 @@ func (d *webhookDispatcher) ActivityNames() (map[string]string, string, error) {
 // gitSync pulls a stack's checkout. It is the same for a stack on this machine
 // and one that deploys to a host: the source lives in Brine either way.
 func (d *webhookDispatcher) gitSync(ctx context.Context, st *store.Stack, op *webhooks.Operation, request webhooks.IncomingRequest, finish func(kind string, outcome webhooks.Outcome, effects, reason string), result *webhooks.TriggerResult) webhooks.TriggerResult {
-	repo, repoErr := d.s.store.RepoDir(st.Name)
+	repo, repoErr := d.s.Stacks.RepoDir(st.Name)
 	if repoErr != nil {
 		result.Reason = "source_unavailable"
 		finish("operation.rejected", "unavailable", "none", result.Reason)
@@ -305,7 +296,7 @@ func (d *webhookDispatcher) gitSync(ctx context.Context, st *store.Stack, op *we
 		finish("operation.rejected", "unavailable", "none", result.Reason)
 		return webhooks.TriggerResult{Status: "rejected", Outcome: "unavailable", Reason: result.Reason, OperationID: request.ID}
 	}
-	_, _, _ = gitpkg.PullAndRecord(pullCtx, d.s.git, d.s.store, st.Name, repo, st.Git)
+	_, _, _ = gitpkg.PullAndRecord(pullCtx, d.s.Git, d.s.Stacks, st.Name, repo, st.Git)
 	if observed.finished {
 		return observed.result
 	}
@@ -315,7 +306,7 @@ func (d *webhookDispatcher) gitSync(ctx context.Context, st *store.Stack, op *we
 // fetchRepository fetches the repository a stack was added from: the stack's
 // checkout is a copy, which a pull only brings up to what that holds.
 func (d *webhookDispatcher) fetchRepository(ctx context.Context, st *store.Stack) error {
-	if st.Git == nil || st.Git.Repository == "" || d.s.repos == nil {
+	if st.Git == nil || st.Git.Repository == "" {
 		return nil
 	}
 	_, err := d.s.repos.Fetch(ctx, st.Git.Repository)

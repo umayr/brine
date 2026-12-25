@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // every byte value, so nothing is treated as text.
@@ -52,11 +53,8 @@ func (r *deployRig) upload(path, filename, from string, data []byte, header map[
 // is ever treated as text or as a page.
 func TestWorkspaceBinaryFileEndToEnd(t *testing.T) {
 	r := newDeployRig(t)
-	recipes, err := store.NewFSRecipeStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.handler.recipes = recipes
+	recipes := testutil.Recipes(t, "")
+	r.handler.Recipes = recipes
 	data := allBytes()
 	if w := r.upload("/web/stacks/web/files/upload", "certs/server.p12", "any.p12", data, nil); w.Code == 200 {
 		t.Fatalf("an upload without a session was accepted: %d", w.Code)
@@ -112,7 +110,7 @@ func TestWorkspaceBinaryFileEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, err := r.handler.deploys.Source(context.Background(), stack, nil)
+	src, err := r.handler.Deploys.Source(context.Background(), stack, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,27 +158,13 @@ func TestGitStackServesOnlyTheFilesItDeploys(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	r := newDeployRig(t)
-	recipes, err := store.NewFSRecipeStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.handler.recipes = recipes
+	recipes := testutil.Recipes(t, "")
+	r.handler.Recipes = recipes
 	repo, _ := r.store.RepoDir("g")
-	if err := os.MkdirAll(repo, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("amends \"dill.pkl\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(repo, "certs"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "certs", "server.der"), allBytes(), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "certs", "note.txt"), []byte("hello\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "amends \"dill.pkl\"\n")
+	testutil.OK(t, os.MkdirAll(filepath.Join(repo, "certs"), 0o700))
+	testutil.OK(t, os.WriteFile(filepath.Join(repo, "certs", "server.der"), allBytes(), 0o600))
+	testutil.Write(t, filepath.Join(repo, "certs", "note.txt"), "hello\n")
 	git := func(args ...string) {
 		t.Helper()
 		c := exec.Command("git", append([]string{"-c", "user.email=t@example.invalid", "-c", "user.name=t"}, args...)...)
@@ -195,15 +179,9 @@ func TestGitStackServesOnlyTheFilesItDeploys(t *testing.T) {
 	if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/r.git", Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repo, "certs", "leak.bin"), []byte{9, 9}, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "cache.bin"), []byte{0, 1, 2}, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.store.WriteFile("g", "extra.pkl", "x = 1\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(filepath.Join(repo, "certs", "leak.bin"), []byte{9, 9}, 0o600))
+	testutil.OK(t, os.WriteFile(filepath.Join(repo, "cache.bin"), []byte{0, 1, 2}, 0o600))
+	testutil.OK(t, r.store.WriteFile("g", "extra.pkl", "x = 1\n"))
 	get := func(file string) *httptest.ResponseRecorder {
 		return r.do("GET", "/web/stacks/g/download?file="+file, r.session, nil)
 	}

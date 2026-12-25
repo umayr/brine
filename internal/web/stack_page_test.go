@@ -8,6 +8,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A host that stops answering leaves its last report, marked old. Every action
@@ -17,7 +18,7 @@ func TestStackPageOfASilentHost(t *testing.T) {
 	far := hosttest.NewEngine("far", stackContainer("far", "web", "running", "Up 2 hours"))
 	id, agentHandle := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, far)
 	addStack(t, st, "far", id)
-	enableDeploys(t, rig.handler, hostdeploy.New(alphaHost{}, hostdeploy.NewStore(t.TempDir()), nil), false)
+	enableDeploys(t, rig.handler, hosttest.Requests(alphaHost{}, hostdeploy.NewStore(t.TempDir())), false)
 	// Read while it answers, so there is a last report to keep.
 	if body := rig.get("/web/stacks/far/containers").Body.String(); !strings.Contains(body, "ui-mark-ok") {
 		t.Fatalf("a host that answers: %s", body)
@@ -57,16 +58,12 @@ func TestStackPageOfASilentHost(t *testing.T) {
 func TestStackPageBeforeTheFirstDeploy(t *testing.T) {
 	r := deployedRig(t)
 	r.host.Actions = []string{"up", "update"}
-	if _, err := r.store.Create("fresh", "amends \"x\"\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Create(t, r.store, "fresh", "amends \"x\"\n")
 	const line, off = `id="stack-not-deployed"`, "Nothing to update: this stack was never deployed."
 	if page := r.page("/stacks/fresh"); strings.Contains(page, line) || strings.Contains(page, off) {
 		t.Error("a stack whose containers were not read is called never deployed")
 	}
-	if err := r.store.SetHost("fresh", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("fresh", "h1"))
 	if page := r.page("/stacks/fresh"); !strings.Contains(page, line) || !strings.Contains(button(t, page, "host-update-button"), off) {
 		t.Errorf("before the first deploy: %s", page)
 	}
@@ -126,9 +123,7 @@ func TestStackPageTellsAnUnresolvedRequestOnce(t *testing.T) {
 		r, _ := newLocalDeployRig(t)
 		rec := hosttest.Record(hostdeploy.LocalHost, "up", tc.outcome, "workspace", "", -tc.age, "")
 		rec.Stack = "web"
-		if err := r.svc.Store.Save(rec); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, r.svc.Store.Save(rec))
 		page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
 		_, news, _ := strings.Cut(page, `id="stack-news"`)
 		news, _, _ = strings.Cut(news, `id="stack-service-news"`)

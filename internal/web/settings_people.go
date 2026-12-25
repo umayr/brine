@@ -31,12 +31,12 @@ type personRow struct {
 	SeenISO, Seen      string
 }
 
-func (h *Handler) peoplePage(w http.ResponseWriter, r *http.Request, status int, data *peopleSettingsData) {
-	data.pageData = pageData{Page: "settings"}
+func (h *accountPages) peoplePage(w http.ResponseWriter, r *http.Request, status int, data *peopleSettingsData) {
+	data.pageData = h.head(r, "settings")
 	data.BrowserSession = auth.CookieAuthenticated(r)
 	if data.BrowserSession {
-		data.Owner, data.Groups = h.auth.OwnerName(), h.auth.ProviderGroups()
-		people, err := h.auth.People()
+		data.Owner, data.Groups = h.Auth.OwnerName(), h.Auth.ProviderGroups()
+		people, err := h.Auth.People()
 		data.Unreadable = err != nil
 		for _, p := range people {
 			row := personRow{
@@ -58,21 +58,21 @@ func (h *Handler) peoplePage(w http.ResponseWriter, r *http.Request, status int,
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
 	}
-	h.render(w, r, "settings/people.html", data)
+	h.render(w, "settings/people.html", data)
 }
 
-func (h *Handler) settingsPeople(w http.ResponseWriter, r *http.Request) {
+func (h *accountPages) settingsPeople(w http.ResponseWriter, r *http.Request) {
 	h.peoplePage(w, r, http.StatusOK, &peopleSettingsData{})
 }
 
-func (h *Handler) changePerson(action auth.PersonAction) http.HandlerFunc {
+func (h *accountPages) changePerson(action auth.PersonAction) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) { h.applyToPerson(w, r, action) }
 }
 
-func (h *Handler) applyToPerson(w http.ResponseWriter, r *http.Request, action auth.PersonAction) {
+func (h *accountPages) applyToPerson(w http.ResponseWriter, r *http.Request, action auth.PersonAction) {
 	handle, password := r.PostFormValue("handle"), r.PostFormValue("password")
 	role, _ := auth.ParseRole(r.PostFormValue("role"))
-	err := h.auth.ChangePerson(r, handle, action, role, password)
+	err := h.Auth.ChangePerson(r, handle, action, role, password)
 	switch {
 	case err == nil:
 		h.peoplePage(w, r, http.StatusOK, &peopleSettingsData{Done: "Saved."})

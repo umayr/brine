@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // everything names every file, link and odd file under folder, as the tests
@@ -258,9 +260,7 @@ func TestArchiveDirRefusesLinksTheAgentRefuses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			os.WriteFile(filepath.Join(root, "compose.pkl"), []byte("x"), 0o644)
-			if err := os.Symlink(target, filepath.Join(root, "bad.pkl")); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, os.Symlink(target, filepath.Join(root, "bad.pkl")))
 			_, err := ArchiveDir(root, "", everything(root, ""))
 			if err == nil || !strings.Contains(err.Error(), "bad.pkl") || strings.Contains(err.Error(), "synthetic") || strings.Contains(err.Error(), "/etc") {
 				t.Fatalf("got %v", err)

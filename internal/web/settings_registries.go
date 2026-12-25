@@ -13,10 +13,6 @@ import (
 	"github.com/umayr/brine/internal/registrylogin"
 )
 
-// EnableRegistryLogins gives the pages the logins hosts pull with. They only
-// ever write them.
-func (h *Handler) EnableRegistryLogins(s *registrylogin.Store) { h.registryLogins = s }
-
 type registryHost struct {
 	ID, Name string
 	Here     bool
@@ -39,7 +35,7 @@ type registrySettingsData struct {
 }
 
 // registryHosts are the hosts a login can be for, Brine's own first.
-func (h *Handler) registryHosts(ctx context.Context) []registryHost {
+func (h *settingsPages) registryHosts(ctx context.Context) []registryHost {
 	var out []registryHost
 	for id, name := range h.hostNames(ctx) {
 		out = append(out, registryHost{id, name, id == hostdeploy.LocalHost && h.machineIsHere()})
@@ -56,24 +52,22 @@ func (h *Handler) registryHosts(ctx context.Context) []registryHost {
 	return out
 }
 
-func (h *Handler) settingsRegistries(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) settingsRegistries(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := &registrySettingsData{pageData: pageData{Page: "settings"}, BrowserSession: auth.CookieAuthenticated(r), Hosts: h.registryHosts(r.Context())}
-	if h.registryLogins != nil {
-		list, err := h.registryLogins.List()
-		d.Available = err == nil
-		for _, login := range list {
-			row := savedRegistry{Summary: login}
-			for _, host := range d.Hosts {
-				if login.Allows(host.ID) {
-					row.Test = append(row.Test, host)
-				}
+	d := &registrySettingsData{pageData: h.head(r, "settings"), BrowserSession: auth.CookieAuthenticated(r), Hosts: h.registryHosts(r.Context())}
+	list, err := h.RegistryLogins.List()
+	d.Available = err == nil
+	for _, login := range list {
+		row := savedRegistry{Summary: login}
+		for _, host := range d.Hosts {
+			if login.Allows(host.ID) {
+				row.Test = append(row.Test, host)
 			}
-			for _, id := range login.Hosts {
-				row.Only = append(row.Only, registryHost{id, h.hostName(id), id == hostdeploy.LocalHost && h.machineIsHere()})
-			}
-			d.Logins = append(d.Logins, row)
 		}
+		for _, id := range login.Hosts {
+			row.Only = append(row.Only, registryHost{id, h.hostName(id), id == hostdeploy.LocalHost && h.machineIsHere()})
+		}
+		d.Logins = append(d.Logins, row)
 	}
 	directory := h.hostDirectory(r.Context())
 	for _, host := range d.Hosts {
@@ -86,19 +80,15 @@ func (h *Handler) settingsRegistries(w http.ResponseWriter, r *http.Request) {
 			d.Mirrored = append(d.Mirrored, host.Name)
 		}
 	}
-	h.render(w, r, "settings/registries.html", d)
+	h.render(w, "settings/registries.html", d)
 }
 
 // registryForm is gitForm for the registry logins.
-func (h *Handler) registryForm(w http.ResponseWriter, r *http.Request) (func(), bool) {
-	if h.registryLogins == nil {
-		http.Error(w, "Registry logins are not available.", http.StatusForbidden)
-		return nil, false
-	}
+func (h *settingsPages) registryForm(w http.ResponseWriter, r *http.Request) (func(), bool) {
 	return h.credentialForm(w, r, "Sign in with a browser session to manage registry logins.")
 }
 
-func (h *Handler) registrySave(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) registrySave(w http.ResponseWriter, r *http.Request) {
 	done, ok := h.registryForm(w, r)
 	if !ok {
 		return
@@ -114,35 +104,35 @@ func (h *Handler) registrySave(w http.ResponseWriter, r *http.Request) {
 	}
 	login, err := registrylogin.New(f.Get("registry"), f.Get("username"), f.Get("password"), f.Get("all_hosts") == "on", f["host"])
 	if err == nil {
-		err = h.registryLogins.Save(login)
+		err = h.RegistryLogins.Save(login)
 	}
 	h.registryChanged(w, login.Registry, err)
 }
 
-func (h *Handler) registryDelete(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) registryDelete(w http.ResponseWriter, r *http.Request) {
 	done, ok := h.registryForm(w, r)
 	if !ok {
 		return
 	}
 	defer done()
 	registry := r.PostForm.Get("registry")
-	h.registryChanged(w, registry, h.registryLogins.Delete(registry))
+	h.registryChanged(w, registry, h.RegistryLogins.Delete(registry))
 }
 
-func (h *Handler) registryChanged(w http.ResponseWriter, registry string, err error) {
+func (h *settingsPages) registryChanged(w http.ResponseWriter, registry string, err error) {
 	if err != nil {
 		// Every error here is a fixed sentence: none repeats what was typed.
 		h.renderAlert(w, "error", sentence(err.Error())+".")
 		return
 	}
-	if c := h.deploys.Updates(); c != nil {
+	if c := h.Deploys.Updates(); c != nil {
 		c.LoginChanged(registry)
 	}
 	w.Header().Set("HX-Redirect", "/settings/registries")
 }
 
 // registryTest tries a saved login from one host.
-func (h *Handler) registryTest(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) registryTest(w http.ResponseWriter, r *http.Request) {
 	done, ok := h.registryForm(w, r)
 	if !ok {
 		return
@@ -154,8 +144,8 @@ func (h *Handler) registryTest(w http.ResponseWriter, r *http.Request) {
 	h.renderAlert(w, level, text)
 }
 
-func (h *Handler) tryRegistryLogin(ctx context.Context, registry, host string) (level, text string) {
-	login, err := h.registryLogins.For(host, registry)
+func (h *settingsPages) tryRegistryLogin(ctx context.Context, registry, host string) (level, text string) {
+	login, err := h.RegistryLogins.For(host, registry)
 	if err != nil {
 		return "error", sentence(err.Error()) + "."
 	}
@@ -164,17 +154,14 @@ func (h *Handler) tryRegistryLogin(ctx context.Context, registry, host string) (
 		return "error", "No login is saved that this host may use."
 	}
 	unasked := "Could not ask: " + name + " did not answer."
-	if h.hostDeploy == nil {
-		return "warning", unasked
-	}
-	support, err := h.hostDeploy.Supports(ctx, host)
+	support, err := h.Deploys.Requests.Supports(ctx, host)
 	if err != nil {
 		return "warning", unasked
 	}
 	if !support.SavedLogins {
 		return "warning", "Could not ask: the agent on " + name + " takes no saved logins. It is older, or may not deploy."
 	}
-	client, err := h.deploys.Client(host)
+	client, err := h.Deploys.Client(host)
 	if err != nil {
 		return "warning", unasked
 	}

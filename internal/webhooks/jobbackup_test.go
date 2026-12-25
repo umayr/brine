@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func backupSchedule(stack, at string) Trigger {
@@ -131,7 +133,7 @@ func TestBackupRunsAreRecordedAsWhatTheyAre(t *testing.T) {
 
 	// The newest run and the newest success outlast the journal's retention.
 	*now = now.Add(60 * 24 * time.Hour)
-	must(t, s.prune(ctx))
+	testutil.OK(t, s.prune(ctx))
 	if got := lastBackup(t, s, tr.ID); got.Reason != "schedule_busy" {
 		t.Fatalf("pruned: %+v", got)
 	}
@@ -168,7 +170,7 @@ func TestBackupRunsBesideTheQueue(t *testing.T) {
 		}
 	}
 	// A restart while they run.
-	must(t, s.recoverIncoming(ctx))
+	testutil.OK(t, s.recoverIncoming(ctx))
 	close(release)
 	s.incoming.beside.Wait()
 	for _, tr := range []Trigger{a, b} {

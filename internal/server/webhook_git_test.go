@@ -15,7 +15,6 @@ import (
 
 func TestWebhookGitSyncUsesExistingFastForwardAndStatus(t *testing.T) {
 	s, st, _, logPath := dispatcherServer(t)
-	s.configureWebhookProducers()
 	home := t.TempDir()
 	origin := filepath.Join(t.TempDir(), "origin")
 	runGit := func(args ...string) {
@@ -63,7 +62,7 @@ func TestWebhookGitSyncUsesExistingFastForwardAndStatus(t *testing.T) {
 	if logPath.sent() != 0 {
 		t.Fatal("source sync implicitly deployed")
 	}
-	if changed, _, e := gitpkg.PullAndRecord(context.Background(), s.git, st, "example", repo, &store.GitSource{}); e != nil || changed {
+	if changed, _, e := gitpkg.PullAndRecord(context.Background(), s.Git, st, "example", repo, &store.GitSource{}); e != nil || changed {
 		t.Fatal("normal no-change sync failed", e)
 	}
 	events := journalEvents(t, s)

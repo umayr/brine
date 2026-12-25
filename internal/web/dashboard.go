@@ -78,7 +78,7 @@ func attentionOn(items []attentionItem, scope hostScope, stacks []*store.Stack) 
 }
 
 // scopedQueue is the queue of the hosts the filter covers.
-func (h *Handler) scopedQueue(snap attentionSnapshot, scope hostScope) attentionQueue {
+func (h *homePages) scopedQueue(snap attentionSnapshot, scope hostScope) attentionQueue {
 	snap.Items = attentionOn(snap.Items, scope, snap.Stacks)
 	snap.Others = attentionOn(snap.Others, scope, snap.Stacks)
 	if scope.ID != "" {
@@ -94,7 +94,7 @@ func (h *Handler) scopedQueue(snap attentionSnapshot, scope hostScope) attention
 // Attention page someone opened, and answers the queue built with them. A
 // read newer than attentionReread is used as it is, and a read already
 // running is shared. It is never polled: the answer does not ask again.
-func (h *Handler) attentionHosts(w http.ResponseWriter, r *http.Request) {
+func (h *homePages) attentionHosts(w http.ResponseWriter, r *http.Request) {
 	if !h.hostsReadAllowed(w, r) {
 		return
 	}
@@ -103,23 +103,23 @@ func (h *Handler) attentionHosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var wg sync.WaitGroup
-	for _, host := range h.hosts.dir.List() {
+	for _, host := range h.fleet.dir.List() {
 		if host.Refused != "" || !host.Connected || (host.Description != nil && host.Description.GetEngine().GetId() == "") {
 			continue
 		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, _ = h.hosts.engines.readWithin(r.Context(), host.ID, kindContainers, attentionReread)
+			_, _ = h.fleet.engines.readWithin(r.Context(), host.ID, kindContainers, attentionReread)
 		}()
 	}
 	wg.Wait()
 	q := h.scopedQueue(h.readAttention(r), scope)
 	q.Reread = false
-	h.renderPartial(w, r, "attention-queue", q)
+	h.render(w, "attention-queue", q)
 }
 
 // liveAllowed is whether r may be sent hosts' metrics, as the stream decides.
-func (h *Handler) liveAllowed(r *http.Request) bool {
-	return h.auth != nil && h.auth.Enabled() && auth.IsAccount(r)
+func (h *homePages) liveAllowed(r *http.Request) bool {
+	return h.Auth.Enabled() && auth.IsAccount(r)
 }

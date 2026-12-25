@@ -15,10 +15,12 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestGitPushOptionsRejectInvalidBodiesWithoutInvokingGit(t *testing.T) {
@@ -76,14 +78,8 @@ func TestGitPushOptionsPreserveAuthorizationAndDefaults(t *testing.T) {
 
 	// The token GET returns, and only it, pushes what it listed.
 	root := t.TempDir()
-	st, err := store.NewFSStore(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir, err := st.RepoDir("demo")
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, root)
+	dir := testutil.Repo(t, st, "demo")
 	remote := filepath.Join(t.TempDir(), "remote.git")
 	run := func(args ...string) string {
 		out, err := exec.Command("git", args...).Output()
@@ -95,9 +91,7 @@ func TestGitPushOptionsPreserveAuthorizationAndDefaults(t *testing.T) {
 	run("init", "--quiet", "--bare", "-b", "main", remote)
 	run("init", "--quiet", "-b", "main", dir)
 	compose := filepath.Join(dir, "compose.pkl")
-	if err := os.WriteFile(compose, []byte("// one\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, compose, "// one\n")
 	run("-C", dir, "add", ".")
 	run("-C", dir, "-c", "user.name=t", "-c", "user.email=t@localhost", "-c", "commit.gpgsign=false", "commit", "--quiet", "-m", "seed")
 	run("-C", dir, "remote", "add", "origin", remote)
@@ -106,12 +100,8 @@ func TestGitPushOptionsPreserveAuthorizationAndDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	// One file the editor made, and one it did not.
-	if err := st.WriteFile("demo", "extra.pkl", "// extra\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "stray.pkl"), []byte("// stray\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, st.WriteFile("demo", "extra.pkl", "// extra\n"))
+	testutil.Write(t, filepath.Join(dir, "stray.pkl"), "// stray\n")
 	router := gitPushRouter(t, st, git.New())
 
 	req := httptest.NewRequest(http.MethodGet, "/api/stacks/demo/git/push", nil)
@@ -140,20 +130,9 @@ const gitPushTestToken = "synthetic-api-token"
 
 func newGitPushOptionsRouter(t *testing.T, readOnly bool) (*chi.Mux, string) {
 	t.Helper()
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir, err := st.RepoDir("demo")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "compose.pkl"), []byte("// synthetic\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	dir := testutil.Repo(t, st, "demo")
+	testutil.Write(t, filepath.Join(dir, "compose.pkl"), "// synthetic\n")
 	if _, err := st.CreateFromGit("demo", &store.GitSource{URL: "synthetic.invalid", ReadOnly: readOnly}, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -163,21 +142,16 @@ func newGitPushOptionsRouter(t *testing.T, readOnly bool) (*chi.Mux, string) {
 while [ "$1" = "-c" ]; do shift 2; done
 printf '%s\n' "$1" >> calls
 `
-	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(bin, []byte(script), 0700))
 	return gitPushRouter(t, st, &git.Runner{Binary: bin}), filepath.Join(dir, "calls")
 }
 
 func gitPushRouter(t *testing.T, st *store.FSStore, runner *git.Runner) *chi.Mux {
 	t.Helper()
-	a, err := auth.New(auth.Config{User: "test", Password: "synthetic-password", APIToken: gitPushTestToken})
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testutil.Auth(t, auth.Config{User: "test", Password: "synthetic-password", APIToken: gitPushTestToken})
 	router := chi.NewRouter()
 	router.Use(a.Middleware)
-	Mount(router, nil, st, nil, runner, httpx.Timeouts{Default: time.Minute, Lifecycle: time.Minute}, time.Minute)
+	mount(t, router, Deps{Stacks: st, Git: runner, Timeouts: httpx.Timeouts{Default: time.Minute, Lifecycle: time.Minute}, DeployTimeout: time.Minute})
 	return router
 }
 

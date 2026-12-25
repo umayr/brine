@@ -14,11 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -94,15 +92,11 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 
 	must(webhooks.Provision(cfg.WebhooksDir()))
 
-	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), st, nil, nil, authn)
-	s.webhooks, err = openWebhooks(cfg, nil)
-	must(err)
-	defer s.webhooks.Close()
+	s := newServer(t, Deps{Config: cfg, Stacks: st, Auth: authn})
 	ctx := context.Background()
 	trigger, _, err := s.webhooks.SaveTrigger(ctx, webhooks.Trigger{Name: "fixture", StackID: "fixture-stack", TargetID: "fixture-target", Action: "plan", Enabled: true})
 	must(err)
 
-	defer s.startBackups(ctx)()
 	call := func(method, token string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(method, "/api/backup", nil)
 		if token != "" {
@@ -174,7 +168,7 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 
 	// With webhooks off again the database is still copied, not refused.
 	s.webhooks.Close()
-	s.webhooks, s.cfg.WebhooksEnabled = nil, false
+	s.webhooks, s.Config.WebhooksEnabled = nil, false
 	if _, err := backup.Take(ctx, cfg.BackupDir, s.backupSource()); err != nil {
 		t.Fatal("backup with webhooks off:", err)
 	}

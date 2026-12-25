@@ -174,51 +174,59 @@ type Directory interface {
 	Client(id string) (agentapi.HostServiceClient, error)
 }
 
-// Service runs deploys. One Brine process owns it.
-type Service struct {
-	Dir     Directory
-	Store   *Store
-	Secrets *secretfiles.Manager
-	// BrineVersion is this Brine's release, to say when an agent is older.
-	// Set at startup.
-	BrineVersion string
-	// Known, when set, answers when the stack Brine has now was made, and errors
-	// for one it no longer has. Plan and Apply ask it under the stack's lock, so a
-	// delete that holds the lock (Hold) cannot be followed by a request for the
-	// stack it removed. Records outlive a deleted stack; one made before this
-	// stack was is another stack's and earns this one no trust. Set at startup.
+// Deps is what a Service is made of. New refuses one without what the first part
+// names: each is a rule of who and what may be deployed, or where that is kept.
+type Deps struct {
+	Dir   Directory
+	Store *Store
+	// Known answers when the stack Brine has now was made, and errors for one it no
+	// longer has. Plan and Apply ask it under the stack's lock, so a delete that
+	// holds the lock (Hold) cannot be followed by a request for the stack it
+	// removed. Records outlive a deleted stack; one made before this stack was is
+	// another stack's and earns this one no trust.
 	Known func(stack string) (time.Time, error)
-	// StackState, when set, differs once any stack changed. Set at startup.
+	// StackState differs once any stack changed.
 	StackState func() (string, error)
-	// Journal, when set, hears each request Apply sends. Set at startup.
-	Journal Journal
 	// Approval is the stack's Needs a second person setting.
 	Approval func(stack string) (*store.Approval, error)
 	// Changers is everyone who changed what a plan of the stack reads since the
 	// last approved deploy, and ChangesDeployed ends that once one succeeded.
 	Changers        func(stack string) ([]string, error)
 	ChangesDeployed func(stack string, through time.Time) error
-	// BackupJob is the job of the stack's backup schedule, "" without one.
-	BackupJob func(ctx context.Context, stack string) (string, error)
 	// Current is the stack's source and entrypoint as they are now.
 	Current func(ctx context.Context, stack string) (Source, string, error)
-	// Agents, when set, says whether an agent wrote the stack's source and nobody
-	// has applied a plan of it.
+	// Agents says whether an agent wrote the stack's source and nobody has applied
+	// a plan of it.
 	Agents AgentSources
-	// Confined, when set, evaluates the stack's source in Brine for the secret
-	// files it asks for, with neither its variables nor the network.
-	Confined func(ctx context.Context, stack string) ([]secretfiles.Requirement, error)
-	// Moving, when set, refuses a stack that is being moved to another host, with
+	// Moving refuses a stack that is being moved to another host, with
 	// ErrStackMoving or ErrMoveUnread.
 	Moving func(stack string) error
-	// Moved, when set, is the ID of the move that brought the stack to a host with
-	// its data, or "". What that move wrote there is the stack's own.
+	// Moved is the ID of the move that brought the stack to a host with its data,
+	// or "". What that move wrote there is the stack's own.
 	Moved func(stack, host string) string
+
+	// The rest is nil where a Brine has none of it.
+
+	Secrets *secretfiles.Manager
+	// BrineVersion is this Brine's release, to say when an agent is older.
+	BrineVersion string
+	// Journal hears each request Apply sends.
+	Journal Journal
+	// BackupJob is the job of the stack's backup schedule, "" without one.
+	BackupJob func(ctx context.Context, stack string) (string, error)
+	// Confined evaluates the stack's source in Brine for the secret files it asks
+	// for, with neither its variables nor the network.
+	Confined func(ctx context.Context, stack string) ([]secretfiles.Requirement, error)
 	// Login is the saved login a host may use for a registry, or nil.
 	Login func(host, registry string) (*agentapi.RegistryCredentials, error)
 	// OnWaiting is told of a plan that was left waiting for approval.
 	OnWaiting func(*Record)
-	// Variables are read again at Apply, never stored.
+}
+
+// Service runs deploys. One Brine process owns it. Variables are read again at
+// Apply, never stored.
+type Service struct {
+	Deps
 
 	mu       sync.Mutex
 	reviews  map[string]review // of disk usage, by ID
@@ -227,9 +235,21 @@ type Service struct {
 	runs     map[string]*Run
 }
 
-// New returns a Service.
-func New(dir Directory, st *Store, secrets *secretfiles.Manager) *Service {
-	return &Service{Dir: dir, Store: st, Secrets: secrets, locks: map[string]chan struct{}{}, runs: map[string]*Run{}}
+// New returns a Service, or an error that names what d must have and has not.
+func New(d Deps) (*Service, error) {
+	for _, need := range []struct {
+		what    string
+		missing bool
+	}{
+		{"Dir", d.Dir == nil}, {"Store", d.Store == nil}, {"Known", d.Known == nil}, {"StackState", d.StackState == nil},
+		{"Approval", d.Approval == nil}, {"Changers", d.Changers == nil}, {"ChangesDeployed", d.ChangesDeployed == nil},
+		{"Current", d.Current == nil}, {"Agents", d.Agents == nil}, {"Moving", d.Moving == nil}, {"Moved", d.Moved == nil},
+	} {
+		if need.missing {
+			return nil, fmt.Errorf("deploys need %s", need.what)
+		}
+	}
+	return &Service{Deps: d, locks: map[string]chan struct{}{}, runs: map[string]*Run{}}, nil
 }
 
 // busy reports whether the stack's lock is held, without waiting for it or
@@ -271,9 +291,6 @@ func (s *Service) Hold(ctx context.Context, stack string) (func(), error) {
 }
 
 func (s *Service) known(stack string) (born time.Time, err error) {
-	if s.Known == nil {
-		return born, nil
-	}
 	if born, err = s.Known(stack); err != nil {
 		return born, ErrStackGone
 	}

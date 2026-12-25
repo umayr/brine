@@ -37,8 +37,7 @@ func (d *webhookDispatcher) settleRule(ctx context.Context, t webhooks.Trigger, 
 // Busy reports work of anyone's on the trigger's stack that ends by itself. A
 // stack that cannot be found is left for the run to refuse.
 func (d *webhookDispatcher) Busy(ctx context.Context, t webhooks.Trigger) bool {
-	// Set before the workers start; with no deploys there is nothing to wait for.
-	if t.Action == "git-sync" || d.s.deploys == nil {
+	if t.Action == "git-sync" {
 		return false
 	}
 	st, err := d.findStack(ctx, t.StackID)
@@ -74,9 +73,6 @@ func recordResult(rec *hostdeploy.Record) (result webhooks.TriggerResult, kind s
 // Settled reads the record of the deploy a request sent. One that is missing or
 // cannot be read settles nothing.
 func (d *webhookDispatcher) Settled(r webhooks.IncomingRequest) bool {
-	if d.s.deploys == nil {
-		return false
-	}
 	rec, err := d.s.deploys.Requests.Store.Load(r.Deploy.Stack, r.Deploy.ID)
 	return err == nil && !rec.Unresolved()
 }
@@ -84,10 +80,6 @@ func (d *webhookDispatcher) Settled(r webhooks.IncomingRequest) bool {
 // Settle waits for the deploy a request sent and says what its record says of
 // it. It sends nothing.
 func (d *webhookDispatcher) Settle(ctx context.Context, t webhooks.Trigger, r webhooks.IncomingRequest) (webhooks.TriggerResult, bool) {
-	// Without a deploy service its records cannot be read: it stays running.
-	if d.s.deploys == nil {
-		return webhooks.TriggerResult{}, false
-	}
 	rec, err := d.s.deploys.Requests.Await(ctx, r.Deploy.Stack, r.Deploy.ID)
 	if err != nil {
 		return webhooks.TriggerResult{}, false

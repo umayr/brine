@@ -14,6 +14,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const consoleID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -138,17 +139,6 @@ func endOf(stream agentapi.HostService_ConsoleClient) error {
 	}
 }
 
-func waitFor(t *testing.T, what string, ok func() bool) {
-	t.Helper()
-	for range 200 {
-		if ok() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("timed out: " + what)
-}
-
 func TestConsoleIsOfferedOnlyWhereAllowed(t *testing.T) {
 	has := func(c agentapi.HostServiceClient) bool {
 		d, err := c.Describe(t.Context(), &agentapi.DescribeRequest{})
@@ -206,7 +196,7 @@ func TestConsoleResizes(t *testing.T) {
 	if err := input(stream, []byte("ls\n")); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "the size and the input reach the shell", func() bool {
+	testutil.Eventually(t, "the size and the input reach the shell", func() bool {
 		return slices.Equal(shell.resized(), []string{"120x40"}) && shell.sent() == "ls\n"
 	})
 
@@ -285,7 +275,7 @@ func TestConsoleRelaysInputAndOutputInSmallFrames(t *testing.T) {
 	if err := input(stream, []byte("echo SECRET-TYPED-TEXT\n")); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, "input reaches the shell", func() bool { return shell.sent() == "echo SECRET-TYPED-TEXT\n" })
+	testutil.Eventually(t, "input reaches the shell", func() bool { return shell.sent() == "echo SECRET-TYPED-TEXT\n" })
 	big := bytes.Repeat([]byte("x"), 10000)
 	go func() { _, _ = shell.feed.Write(big); _ = shell.feed.Close() }()
 	var got int
@@ -418,7 +408,7 @@ func TestOnlyOneConsoleAtATimeAndCancelClosesIt(t *testing.T) {
 		t.Fatal("the attachment stayed open after Brine's call ended")
 	}
 	// The place is free again: the next call is not told the host is busy.
-	waitFor(t, "the place is free", func() bool {
+	testutil.Eventually(t, "the place is free", func() bool {
 		stream, err := c.Console(t.Context())
 		if err != nil {
 			return false

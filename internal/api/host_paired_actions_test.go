@@ -9,6 +9,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // managedContainer is a Dill-managed container of the stack demo, service web.
@@ -62,9 +63,7 @@ func TestPairedDillServiceChangesAreRefusedWhenNotWhole(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newDeleteRig(t)
 			if tc.stackHost != "" {
-				if err := d.stacks.SetHost("demo", tc.stackHost); err != nil {
-					t.Fatal(err)
-				}
+				testutil.OK(t, d.stacks.SetHost("demo", tc.stackHost))
 			}
 			c := managedContainer(tc.container, tc.labels)
 			if tc.ownStack != "" {

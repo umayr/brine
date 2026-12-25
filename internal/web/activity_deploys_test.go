@@ -15,6 +15,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // namedHosts is a directory that knows one paired host by name.
@@ -37,25 +38,23 @@ func deploysHarness(t *testing.T, recs ...*hostdeploy.Record) (*activityHarness,
 	dir := t.TempDir()
 	st := hostdeploy.NewStore(dir)
 	for _, r := range recs {
-		if err := st.Save(r); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, st.Save(r))
 	}
-	a := newActivityHarness(t, func(h *Handler, s store.StackStore) {
+	a := newActivityHarness(t, func(h *Handler, s *store.FSStore) {
 		for _, n := range []string{"demo", "other"} {
 			if _, err := s.Create(n, fmt.Sprintf("config {\n  name = %q\n}\n", n)); err != nil {
 				t.Fatal(err)
 			}
 		}
-		h.hosts = &hostsAccess{dir: namedHosts{}}
-		enableDeploys(t, h, hostdeploy.New(nil, st, nil), false)
+		h.fleet = h.hosts.newHostsAccess(namedHosts{}, nil)
+		enableDeploys(t, h, hosttest.Requests(nil, st), false)
 	})
 	return a, dir
 }
 
 func deploySource(t *testing.T, a *activityHarness) (activitySnapshot, activitySource) {
 	t.Helper()
-	snap := a.handler.readActivity(t.Context(), time.Now().UTC())
+	snap := a.handler.activity.readActivity(t.Context(), time.Now().UTC())
 	return snap, snap.source(srcDeploys)
 }
 
@@ -67,17 +66,6 @@ func deployRecs(snap activitySnapshot) map[string]activityRecord {
 		}
 	}
 	return out
-}
-
-func TestActivityDeploysOffWithoutHostDeploy(t *testing.T) {
-	a := newActivityHarness(t, nil)
-	_, src := deploySource(t, a)
-	if src.State != "off" || src.Reason != "Deploys to hosts are off." || src.Label != "Deploys" {
-		t.Fatalf("source %+v", src)
-	}
-	if body := a.session("/activity").Body.String(); !strings.Contains(body, `data-activity-off="deploys"`) {
-		t.Error("off source is not stated on the page")
-	}
 }
 
 func TestActivityDeploysFromLocalAndPairedStacks(t *testing.T) {
@@ -176,12 +164,8 @@ func TestActivityShowsDeploysBesideACorruptRecord(t *testing.T) {
 	good := hosttest.Record("local", "up", "succeeded", "workspace", hosttest.RevID(1), time.Hour, "")
 	a, root := deploysHarness(t, good)
 	dir := filepath.Join(root, "other")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, strings.Repeat("a", 32)+".json"), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.MkdirAll(dir, 0o755))
+	testutil.Write(t, filepath.Join(dir, strings.Repeat("a", 32)+".json"), "{")
 	snap, src := deploySource(t, a)
 	if src.State != "unavailable" || src.Reason != "Not every deploy record of other could be read." {
 		t.Fatalf("source %+v", src)

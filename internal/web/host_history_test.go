@@ -11,11 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/grpc"
+
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/metricshistory"
-	"google.golang.org/grpc"
 )
 
 // fakeHistory recorded CPU in the second step of any range, and nothing else.
@@ -79,7 +81,7 @@ func TestHostHistoryChartsRecordedStepsAndGaps(t *testing.T) {
 		t.Error("Settings does not say history is off")
 	}
 	history := &fakeHistory{status: metricshistory.Status{Recording: true, Path: "/synthetic/metrics-history.db", Size: 4096}}
-	rig.handler.SetMetricsHistory(history)
+	rig.handler.History = history
 	for r, want := range map[string]struct {
 		step   time.Duration
 		points int
@@ -164,9 +166,9 @@ func TestThisMachineIsAHost(t *testing.T) {
 	if w := rig.do("GET", "/web/hosts/stream?host=local&interval=5", hostsBearer(), nil); w.Code != http.StatusNotFound {
 		t.Fatalf("stream without Brine's own agent: %d", w.Code)
 	}
-	enableDeploys(t, rig.handler, hostdeploy.New(asLocal{rig.lab.Manager(), pairedID(t, rig.lab.Manager(), "own")}, hostdeploy.NewStore(t.TempDir()), nil), true)
+	enableDeploys(t, rig.handler, hosttest.Requests(asLocal{rig.lab.Manager(), pairedID(t, rig.lab.Manager(), "own")}, hostdeploy.NewStore(t.TempDir())), true)
 	history := &fakeHistory{status: metricshistory.Status{Recording: true}}
-	rig.handler.SetMetricsHistory(history)
+	rig.handler.History = history
 
 	list := rig.do("GET", "/hosts", hostsBearer(), nil)
 	body := list.Body.String()
@@ -207,7 +209,7 @@ func TestThisMachineIsAHost(t *testing.T) {
 
 	// With pairing on too, local is still not a pairing: it cannot be revoked,
 	// and a paired host is unaffected.
-	rig.handler.EnableHosts(rig.lab.Manager(), rig.lab.Manager())
+	rig.handler.fleet = rig.handler.hosts.newHostsAccess(rig.lab.Manager(), rig.lab.Manager())
 	body = rig.do("GET", "/hosts", hostsBearer(), nil).Body.String()
 	if strings.Index(body, "<bdi>this host<") > strings.Index(body, "<bdi>own<") || !strings.Contains(body, "<bdi>own<") || !strings.Contains(body, "<bdi>this host<") {
 		t.Error("Brine's own host is not listed first")
@@ -242,7 +244,7 @@ func (d failingLocal) Client(string) (agentapi.HostServiceClient, error) {
 func TestThisMachineCachesAFailedDescribe(t *testing.T) {
 	rig := newHostsRig(t, false)
 	calls := &atomic.Int32{}
-	enableDeploys(t, rig.handler, hostdeploy.New(failingLocal{calls}, hostdeploy.NewStore(t.TempDir()), nil), true)
+	enableDeploys(t, rig.handler, hosttest.Requests(failingLocal{calls}, hostdeploy.NewStore(t.TempDir())), true)
 	for range 3 {
 		host, ok := rig.handler.localHost(context.Background())
 		if !ok || host.Connected {
@@ -268,7 +270,7 @@ func (d localClient) Client(string) (agentapi.HostServiceClient, error) { return
 // connected to those that come after.
 func TestThisMachineIsDescribedForAReaderThatLeft(t *testing.T) {
 	rig := newHostsRig(t, false)
-	enableDeploys(t, rig.handler, hostdeploy.New(localClient{describesUntilCancelled{}}, hostdeploy.NewStore(t.TempDir()), nil), true)
+	enableDeploys(t, rig.handler, hosttest.Requests(localClient{describesUntilCancelled{}}, hostdeploy.NewStore(t.TempDir())), true)
 	left, leave := context.WithCancel(t.Context())
 	leave()
 	rig.handler.localHost(left)

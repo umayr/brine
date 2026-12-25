@@ -153,10 +153,10 @@ func TestOlderAgentIsNeverSentRollbackOrRecover(t *testing.T) {
 				}
 			}
 			ctx := context.Background()
-			if _, err := r.handler.deploys.Up(ctx, "web", "api: k", true, false); !errors.Is(err, hostdeploy.ErrRollbackUnsupported) {
+			if _, err := r.handler.Deploys.Up(ctx, "web", "api: k", true, false); !errors.Is(err, hostdeploy.ErrRollbackUnsupported) {
 				t.Fatalf("rollback: %v", err)
 			}
-			if _, err := r.handler.deploys.Recover(ctx, "web", "api: k", "previous"); err == nil {
+			if _, err := r.handler.Deploys.Recover(ctx, "web", "api: k", "previous"); err == nil {
 				t.Fatal("recover was accepted")
 			}
 			if len(r.host.PlanReqs) != plans || r.host.Applies != 0 {
@@ -231,7 +231,7 @@ func TestRecoverWithNothingSetAsideSaysSo(t *testing.T) {
 	if !strings.Contains(out, "Nothing to settle") || strings.Contains(out, "data-host-apply-button") {
 		t.Fatalf("%s", out)
 	}
-	if _, err := r.handler.deploys.Recover(context.Background(), "web", "api: k", "previous"); !errors.Is(err, hostdeploy.ErrNothingToRecover) {
+	if _, err := r.handler.Deploys.Recover(context.Background(), "web", "api: k", "previous"); !errors.Is(err, hostdeploy.ErrNothingToRecover) {
 		t.Fatalf("api: %v", err)
 	}
 }
@@ -325,11 +325,11 @@ func TestUpdateUnsupportedRollback(t *testing.T) {
 func TestAPIUpdateRollbackNeedsSupport(t *testing.T) {
 	r, _ := updateRig(t, "local", hosttest.NewImage())
 	r.host.Actions = []string{"up"}
-	if _, err := r.handler.deploys.UpdatePull(context.Background(), "web", "api: k", nil, true, false); !errors.Is(err, hostdeploy.ErrRollbackUnsupported) || len(r.host.Pulled) != 0 {
+	if _, err := r.handler.Deploys.UpdatePull(context.Background(), "web", "api: k", nil, true, false); !errors.Is(err, hostdeploy.ErrRollbackUnsupported) || len(r.host.Pulled) != 0 {
 		t.Fatalf("%v, %d pulls", err, len(r.host.Pulled))
 	}
 	r.host.Actions = []string{"up", "recover"}
-	update, err := r.handler.deploys.UpdatePull(context.Background(), "web", "api: k", nil, true, false)
+	update, err := r.handler.Deploys.UpdatePull(context.Background(), "web", "api: k", nil, true, false)
 	if err != nil || !update.Record.Rollback() {
 		t.Fatalf("%v", err)
 	}

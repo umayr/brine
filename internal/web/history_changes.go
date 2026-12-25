@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/umayr/brine/internal/deploys"
-	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
@@ -99,36 +98,17 @@ func changesOf(rec *hostdeploy.Record, records []*hostdeploy.Record) []string {
 	return out
 }
 
-// namedImages gives containers that are named by an image ID the reference it
-// was deployed as, for the pages to show. What no record names stays as it is.
-func (h *Handler) namedImages(list []engine.ContainerInfo) []engine.ContainerInfo {
-	out := list
-	for i, c := range list {
-		if c.Stack == "" || h.hostDeploy == nil || !deploys.BareImage(c.Image) {
-			continue
-		}
-		// Records that cannot be read leave the ID, which is true.
-		if ref := h.refsOf(c.Stack)[[2]string{deploys.ServiceOf(c, c.Stack), hostdeploy.ShortImageID(c.Image)}]; ref != "" {
-			if &out[0] == &list[0] {
-				out = slices.Clone(list)
-			}
-			out[i].Image = ref
-		}
-	}
-	return out
-}
-
 // refsOf is deploys.ImageRefs of a stack, read again only when its records changed.
 func (h *Handler) refsOf(stack string) map[[2]string]string {
-	st, err := h.store.Get(stack)
+	st, err := h.Stacks.Get(stack)
 	if err != nil {
 		return nil
 	}
-	host, ok := h.deploys.Host(st)
+	host, ok := h.Deploys.Host(st)
 	if !ok {
 		return nil
 	}
-	read, _ := h.deploys.Facts(st, host)
+	read, _ := h.Deploys.Facts(st, host)
 	return read.Refs
 }
 

@@ -39,7 +39,7 @@ func TestStackBackupsPageAndAPI(t *testing.T) {
 		t.Fatalf("without webhooks: %s", body)
 	}
 	d := &backupFixtureDispatcher{}
-	r.handler.EnableWebhooks(svc, d)
+	r.handler.Webhooks, r.handler.Triggers = svc, d
 	if body := get(); !strings.Contains(body, unproven) || !strings.Contains(body, "No backup is scheduled") || strings.Contains(body, "data-backup-now") {
 		t.Fatalf("unset: %s", body)
 	}
@@ -158,8 +158,8 @@ func TestStackBackupMetrics(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = svc.Close() })
 	d := &backupOnceDispatcher{}
-	r.handler.EnableWebhooks(svc, d)
-	r.handler.EnableMetrics(r.svc.Store)
+	r.handler.Webhooks, r.handler.Triggers = svc, d
+	r.handler.Metrics = true
 	lacks(t, r.scrape(), "brine_stack_backup_readable{", "brine_stack_last_backup")
 
 	if w := r.post("/web/stacks/web/backups", url.Values{"job": {"backup"}, "at": {"03:00"}, "zone": {"UTC"}, "max_age_hours": {"36"}}); w.Code != 200 {
@@ -169,7 +169,7 @@ func TestStackBackupMetrics(t *testing.T) {
 	hasSamples(t, body, `brine_stack_backup_readable{host="local",stack="web"} 1`)
 	lacks(t, body, "brine_stack_last_backup")
 
-	stack, err := r.handler.store.Get("web")
+	stack, err := r.handler.Stacks.Get("web")
 	if err != nil {
 		t.Fatal(err)
 	}

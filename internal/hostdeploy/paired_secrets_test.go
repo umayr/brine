@@ -20,10 +20,11 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // pairedProvider hands out one synthetic value, as a provider connection would.
@@ -96,7 +97,7 @@ func TestPairedSecretFiles(t *testing.T) {
 	rig := startPaired(t)
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000)
 	stack, busy := "b4b-sec-"+suffix, "b4b-busy-"+suffix
-	t.Cleanup(func() { removeStacks(t, rig.address, stack, busy) })
+	t.Cleanup(func() { hosttest.RemoveStacks(t, rig.address, stack, busy) })
 	schema, err := os.ReadFile(filepath.Join(dillDir(t), "dill.pkl"))
 	if err != nil {
 		t.Fatal(err)
@@ -104,23 +105,16 @@ func TestPairedSecretFiles(t *testing.T) {
 	const value = "synthetic/value=with+odd chars\x01\x02 and no newline"
 
 	dataDir := t.TempDir()
-	stacks, err := store.NewFSStore(dataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, dataDir)
 	for _, name := range []string{stack, busy} {
-		if _, err := stacks.Create(name, "value = 1\n"); err != nil {
-			t.Fatal(err)
-		}
+		testutil.Create(t, stacks, name, "value = 1\n")
 	}
 	records := secretfiles.NewStore(dataDir, stacks)
-	if err := records.Set(stack, "db-password", 0, "owner", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, records.Set(stack, "db-password", 0, "owner", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}))
 	manager := secretfiles.NewManager(records)
 	provider := newPairedProvider(value)
 	manager.Providers = provider
-	svc := hostdeploy.New(rig.manager, hostdeploy.NewStore(t.TempDir()), manager)
+	svc := hostdeploy.Bare(t, rig.manager, hostdeploy.NewStore(t.TempDir()), manager)
 
 	main := fmt.Sprintf(`amends "dill.pkl"
 config {
@@ -163,13 +157,9 @@ config {
 	// A file at the path that Brine did not write, owned by someone else. Dill
 	// reads the files while it plans, so the refusal comes with the review.
 	folder := filepath.Join(rig.secrets, stack)
-	if err := os.MkdirAll(folder, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.MkdirAll(folder, 0o755))
 	foreign := filepath.Join(folder, "db-password")
-	if err := os.WriteFile(foreign, []byte("not brine's"), 0o400); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(foreign, []byte("not brine's"), 0o400))
 	if err := os.Chown(foreign, 1234, 1234); err != nil {
 		t.Skipf("cannot make a file with another owner: %v", err)
 	}
@@ -187,9 +177,7 @@ config {
 	if blocked, _ := svc.Store.Unresolved(stack); blocked != nil {
 		t.Fatalf("a refusal before sending left the stack blocked: %+v", blocked)
 	}
-	if err := os.Remove(foreign); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Remove(foreign))
 
 	// Brine writes the file, then applies; the container reads the exact bytes.
 	rec, err := svc.Plan(t.Context(), in)
@@ -224,9 +212,7 @@ config {
 	// shows the service that reads it as changed, before anything is applied.
 	changedContainers := func(rec *hostdeploy.Record) []string {
 		var plan agentapi.DeployPlan
-		if err := protojson.Unmarshal(rec.Plan, &plan); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, protojson.Unmarshal(rec.Plan, &plan))
 		var out []string
 		for _, c := range plan.GetChanges() {
 			if c.GetResource().GetKind() == "container" && c.GetVerb() != "none" {

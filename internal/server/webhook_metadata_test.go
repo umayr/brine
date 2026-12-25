@@ -25,9 +25,6 @@ func metadataEndpoint(t *testing.T, s *Server) webhooks.Endpoint {
 func TestAuthoritativeMetadataEventsAreNotCoalescedOrLeaked(t *testing.T) {
 	ctx := context.Background()
 	s, st, _, _ := dispatcherServer(t)
-	if e := journalMetadata(ctx, st, s.webhooks); e != nil {
-		t.Fatal(e)
-	}
 	ep := metadataEndpoint(t, s)
 	created, e := st.Create("observed", "// private-source-fixture-do-not-export\n")
 	if e != nil {
@@ -82,9 +79,6 @@ func TestAuthoritativeMetadataEventsAreNotCoalescedOrLeaked(t *testing.T) {
 func TestStagedGitCreatePublishesOnlyFinalRegistration(t *testing.T) {
 	ctx := context.Background()
 	s, st, _, _ := dispatcherServer(t)
-	if e := journalMetadata(ctx, st, s.webhooks); e != nil {
-		t.Fatal(e)
-	}
 	ep := metadataEndpoint(t, s)
 	stack, e := st.CreateGitAttempt(ctx, "new-git", &store.GitSource{URL: "https://source.example.test/repo?fixture-private-token", Branch: "main"}, "compose.pkl", func(_ context.Context, dir string) error {
 		if e := os.MkdirAll(dir, 0700); e != nil {
@@ -153,7 +147,7 @@ func TestMetadataCommitRecoveredWithoutCallbackOrReplay(t *testing.T) {
 }
 func TestSourceCapacityFailurePrecedesFileMutation(t *testing.T) {
 	s, st, _, _ := dispatcherServer(t)
-	moduleDir := filepath.Join(s.cfg.DataDir, "stacks", "example", "modules")
+	moduleDir := filepath.Join(s.Config.DataDir, "stacks", "example", "modules")
 	if e := os.MkdirAll(moduleDir, 0700); e != nil {
 		t.Fatal(e)
 	}

@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -30,14 +30,10 @@ func dispatcherServer(t *testing.T) (*Server, *store.FSStore, *dill.Runner, *syn
 // dispatcherServerOn is dispatcherServer with Brine on engine.
 func dispatcherServerOn(t *testing.T, engine string) (*Server, *store.FSStore, *dill.Runner, *syntheticHost) {
 	t.Helper()
-	original := webhookServer(t)
-	cfg := original.cfg
-	cfg.Engine = engine
-	st, e := store.NewFSStore(cfg.DataDir)
-	if e != nil {
-		t.Fatal(e)
-	}
-	if _, e = st.Create("example", "config { engine = \"docker\" }\n"); e != nil {
+	d := webhookDeps(t)
+	st := d.Stacks
+	d.Config.Engine = engine
+	if _, e := st.Create("example", "config { engine = \"docker\" }\n"); e != nil {
 		t.Fatal(e)
 	}
 	runner := dill.New()
@@ -51,18 +47,9 @@ func dispatcherServerOn(t *testing.T, engine string) (*Server, *store.FSStore, *
 		return current.Name, nil
 	}
 	runner.CheckSource = func(path string) error { _, e := st.ReadFile("example", filepath.Base(path)); return e }
-	s := New(cfg, agent.NewLocalAgent(labelEngine{}, runner), st, nil, git.New(), original.authn)
-	svc, e := openWebhooks(cfg, observeMetadata(st))
-	if e != nil {
-		t.Fatal(e)
-	}
-	s.webhooks = svc
-	s.webhookDispatcher = &webhookDispatcher{s: s}
-	s.web.EnableWebhooks(svc, s.webhookDispatcher)
-	t.Cleanup(func() { svc.Close() })
 	host := &syntheticHost{outcome: "succeeded", actions: []string{"up", "start", "stop", "restart", "down", "teardown", "recover"}}
-	s.EnableLocalAgent(host)
-	return s, st, runner, host
+	d.Agent, d.Hosts = agent.NewLocalAgent(labelEngine{}, runner), &deploys.Hosts{Local: host}
+	return newServer(t, d), st, runner, host
 }
 func TestSignedRequestUsesRealAdmissionAndRunnerOnce(t *testing.T) {
 	s, st, _, logPath := dispatcherServer(t)
@@ -163,9 +150,7 @@ func TestDispatcherSupportsLocalActions(t *testing.T) {
 // An older agent that cannot read a stack's file is said to need upgrading,
 // which takes this Brine's release.
 func TestDeploysKnowThisBrinesRelease(t *testing.T) {
-	first := webhookServer(t)
-	first.cfg.Version = "v0.20.0"
-	s := New(first.cfg, nil, first.store, nil, nil, first.authn)
+	s := remake(t, webhookServer(t), func(d *Deps) { d.Config.Version = "v0.20.0" })
 	if got := s.deploys.Requests.BrineVersion; got != "v0.20.0" {
 		t.Fatalf("%q", got)
 	}

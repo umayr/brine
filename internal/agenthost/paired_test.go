@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -18,18 +17,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/api/types/volume"
-	"github.com/docker/docker/client"
 	"github.com/umayr/brine/dill/host"
-
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/hosttest"
 )
 
 // TestPairedHostDeploys runs a deploy from Brine's side of a paired host, with
@@ -60,7 +54,7 @@ func TestPairedHostDeploys(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(short) })
-	socket := unixProxy(t, filepath.Join(short, "e.sock"), strings.TrimPrefix(address, "tcp://"))
+	socket := hosttest.UnixProxy(t, filepath.Join(short, "e.sock"), strings.TrimPrefix(address, "tcp://"))
 	folders := map[string]string{}
 	for _, name := range []string{"state", "secrets", "pkl", "snapshots"} {
 		folders[name] = filepath.Join(short, name)
@@ -126,7 +120,7 @@ func TestPairedHostDeploys(t *testing.T) {
 
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000)
 	steady, waiting, stopping := "b4a-steady-"+suffix, "b4a-wait-"+suffix, "b4a-term-"+suffix
-	t.Cleanup(func() { removeStacks(t, address, steady, waiting, stopping) })
+	t.Cleanup(func() { hosttest.RemoveStacks(t, address, steady, waiting, stopping) })
 
 	schema, err := os.ReadFile(filepath.Join(dillDir(t), "dill.pkl"))
 	if err != nil {
@@ -372,56 +366,4 @@ func dillDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return dir
-}
-
-// unixProxy serves a unix socket that passes each connection to a TCP address.
-func unixProxy(t *testing.T, socket, to string) string {
-	t.Helper()
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { listener.Close() })
-	go func() {
-		for {
-			in, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			out, err := net.Dial("tcp", to)
-			if err != nil {
-				in.Close()
-				continue
-			}
-			go func() { _, _ = io.Copy(out, in); out.Close() }()
-			go func() { _, _ = io.Copy(in, out); in.Close() }()
-		}
-	}()
-	return socket
-}
-
-// removeStacks removes what the stacks of this test made and nothing else.
-func removeStacks(t *testing.T, address string, stacks ...string) {
-	docker, err := client.NewClientWithOpts(client.WithHost(address), client.WithAPIVersionNegotiation())
-	if err != nil {
-		t.Logf("cleanup: %v", err)
-		return
-	}
-	defer docker.Close()
-	ctx := context.Background()
-	for _, stack := range stacks {
-		match := filters.NewArgs(filters.Arg("label", "dill.stack="+stack))
-		containers, _ := docker.ContainerList(ctx, container.ListOptions{All: true, Filters: match})
-		for _, c := range containers {
-			_ = docker.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true, RemoveVolumes: true})
-		}
-		networks, _ := docker.NetworkList(ctx, network.ListOptions{Filters: match})
-		for _, n := range networks {
-			_ = docker.NetworkRemove(ctx, n.ID)
-		}
-		volumes, _ := docker.VolumeList(ctx, volume.ListOptions{Filters: match})
-		for _, v := range volumes.Volumes {
-			_ = docker.VolumeRemove(ctx, v.Name, true)
-		}
-	}
 }

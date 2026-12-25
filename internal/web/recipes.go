@@ -5,45 +5,47 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/recipes"
+	"github.com/umayr/brine/internal/store"
 )
 
-func (h *Handler) recipeList(w http.ResponseWriter, r *http.Request) {
-	byCategory, err := h.recipes.ListByCategory()
+func (h *catalogPages) recipeList(w http.ResponseWriter, r *http.Request) {
+	byCategory, err := h.Recipes.ListByCategory()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.render(w, r, "recipes/index.html", &recipeListData{
-		pageData:   pageData{Page: "recipes"},
+	h.render(w, "recipes/index.html", &recipeListData{
+		pageData:   h.head(r, "recipes"),
 		Recipes:    recipes.All(),
 		ByCategory: byCategory,
 	})
 }
 
-func (h *Handler) recipeNew(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, "recipes/editor.html", &recipeEditorData{
-		pageData: pageData{Page: "recipes"},
+func (h *catalogPages) recipeNew(w http.ResponseWriter, r *http.Request) {
+	h.render(w, "recipes/editor.html", &recipeEditorData{
+		pageData: h.head(r, "recipes"),
 		Recipe:   nil,
 	})
 }
 
-func (h *Handler) recipeEditor(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) recipeEditor(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")
-	recipe, err := h.recipes.Get(slug)
+	recipe, err := h.Recipes.Get(slug)
 	if err != nil {
 		http.Error(w, "Recipe not found", http.StatusNotFound)
 		return
 	}
-	h.render(w, r, "recipes/editor.html", &recipeEditorData{
-		pageData: pageData{Page: "recipes"},
+	h.render(w, "recipes/editor.html", &recipeEditorData{
+		pageData: h.head(r, "recipes"),
 		Recipe:   recipe,
 	})
 }
 
 // --- HTMX partials ---
 
-func (h *Handler) recipeCreate(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) recipeCreate(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		h.renderAlert(w, "error", "Invalid form data")
 		return
@@ -57,7 +59,7 @@ func (h *Handler) recipeCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", "Name and body are required")
 		return
 	}
-	recipe, err := h.recipes.Create(name, category, description, body)
+	recipe, err := h.Recipes.Create(name, category, description, body)
 	if err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
@@ -66,7 +68,7 @@ func (h *Handler) recipeCreate(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func (h *Handler) recipeUpdate(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) recipeUpdate(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")
 	if err := r.ParseForm(); err != nil {
 		h.renderAlert(w, "error", "Invalid form data")
@@ -77,12 +79,12 @@ func (h *Handler) recipeUpdate(w http.ResponseWriter, r *http.Request) {
 	category := r.FormValue("category")
 	description := r.FormValue("description")
 
-	if _, err := h.recipes.Update(slug, body); err != nil {
+	if _, err := h.Recipes.Update(slug, body); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
 	if name != "" {
-		if _, err := h.recipes.UpdateMeta(slug, name, category, description); err != nil {
+		if _, err := h.Recipes.UpdateMeta(slug, name, category, description); err != nil {
 			h.renderAlert(w, "error", "The text was saved, but the name, category and description were not. Check local recipe storage.")
 			return
 		}
@@ -90,9 +92,9 @@ func (h *Handler) recipeUpdate(w http.ResponseWriter, r *http.Request) {
 	h.renderAlert(w, "success", "Saved")
 }
 
-func (h *Handler) recipeDelete(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) recipeDelete(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")
-	if err := h.recipes.Delete(slug); err != nil {
+	if err := h.Recipes.Delete(slug); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
@@ -100,8 +102,8 @@ func (h *Handler) recipeDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func (h *Handler) recipeRows(w http.ResponseWriter, r *http.Request) {
-	byCategory, err := h.recipes.ListByCategory()
+func (h *catalogPages) recipeRows(w http.ResponseWriter, r *http.Request) {
+	byCategory, err := h.Recipes.ListByCategory()
 	if err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
@@ -136,4 +138,15 @@ func (d *recipeListData) Count() int {
 		n += len(blocks)
 	}
 	return n
+}
+
+type recipeListData struct {
+	pageData
+	Recipes    []recipes.Recipe
+	ByCategory map[string][]*store.Recipe
+}
+
+type recipeEditorData struct {
+	pageData
+	Recipe *store.Recipe
 }

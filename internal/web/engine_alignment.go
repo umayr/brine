@@ -21,9 +21,9 @@ func (a engineAlignment) HasWarning() bool {
 	return a.Warning != ""
 }
 
-func (h *Handler) engineAlignmentFor(stack *store.Stack, files map[string]string) engineAlignment {
+func (h *stackPages) engineAlignmentFor(stack *store.Stack, files map[string]string) engineAlignment {
 	alignment := engineAlignment{
-		RuntimeEngine: h.engine,
+		RuntimeEngine: h.Engine,
 	}
 	alignment.RuntimeEngine = cmp.Or(alignment.RuntimeEngine, "docker")
 	where := "Brine is connected to "
@@ -43,10 +43,10 @@ func (h *Handler) engineAlignmentFor(stack *store.Stack, files map[string]string
 
 // hostEngine is the engine a paired host last reported: "docker", "podman" or
 // "unknown" when it has not reported one since Brine started.
-func (h *Handler) hostEngine(id string) string {
-	if h.hosts == nil {
+func (h *stackPages) hostEngine(id string) string {
+	if h.fleet == nil {
 		return "unknown"
 	}
-	host, _ := h.hosts.dir.Get(id)
+	host, _ := h.fleet.dir.Get(id)
 	return deploys.EngineOf(host)
 }

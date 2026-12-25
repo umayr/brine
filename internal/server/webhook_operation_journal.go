@@ -28,12 +28,12 @@ func (j webhookDeployJournal) Begin(ctx context.Context, rec *hostdeploy.Record)
 		}
 		cancel()
 	}
-	if ctx.Value(webhookObservedOperationKey{}) != nil || s.webhooks == nil || s.store == nil {
+	if ctx.Value(webhookObservedOperationKey{}) != nil || s.webhooks == nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	st, e := s.store.Get(rec.Stack)
+	st, e := s.Stacks.Get(rec.Stack)
 	if e != nil {
 		return nil
 	}
@@ -85,7 +85,7 @@ func (s *Server) publishWaiting(rec *hostdeploy.Record) {
 	if s.webhooks == nil {
 		return
 	}
-	st, err := s.store.Get(rec.Stack)
+	st, err := s.Stacks.Get(rec.Stack)
 	if err != nil {
 		return
 	}

@@ -10,7 +10,6 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -24,56 +23,46 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
-	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-// Deploying a stack to a paired host. The stack's target is the host named in
-// its own record; no request can name another one. Brine keeps what it asked
-// for and Dill's answers; Dill owns the plan and the outcome.
+// deployPages plan, review and send what a stack's host is asked to do.
+type deployPages struct{ *Handler }
 
-// EnableDeploys is startup-only. Without it no stack can be deployed or given a
-// host.
-func (h *Handler) EnableDeploys(s *deploys.Service) { h.deploys, h.hostDeploy = s, s.Requests }
-
-// SetLocalStackData is startup-only: the folder in which Brine's own agent keeps
-// each stack's bind-mounted files and the data its containers write there, so
-// that the stack page can name it. Deleting a stack never removes it.
-func (h *Handler) SetLocalStackData(dir string) { h.localStackData = dir }
-
-// mountHostDeploys registers the routes. They answer 404 while host deploys are
-// off, and are always registered so the audit table is the same either way.
-func (h *Handler) mountHostDeploys(r chi.Router) {
+func (h *deployPages) routes(r router) {
 	// The output stream must not be cut by a request timeout.
 	r.Post("/web/stacks/{name}/host/apply", h.hostApply)
 	r.Get("/web/stacks/{name}/host/output", h.hostOutput)
 	r.Post("/web/stacks/{name}/host/update-pull", h.hostUpdatePull)
-	r.Group(func(r chi.Router) {
-		r.Post("/web/stacks/{name}/host/plan", h.hostPlan)
-		r.Post("/web/stacks/{name}/host/discard", h.hostRecordAction("discard"))
-		r.Get("/web/stacks/{name}/host/review", h.hostWaiting)
-		r.Post("/web/stacks/{name}/host/cancel", h.hostRecordAction("cancel"))
-		r.Post("/web/stacks/{name}/host/acknowledge", h.hostRecordAction("acknowledge"))
-		r.Post("/web/stacks/{name}/host/fence", h.hostRecordAction("fence"))
-		r.Post("/web/stacks/{name}/host", h.hostSetTarget)
-		r.Get("/web/stacks/{name}/host/status", h.hostStatus)
-		r.Get("/web/stacks/{name}/host/history", h.hostHistory)
-		r.Get("/web/stacks/{name}/host/snapshots", h.hostSnapshots)
-		r.Get("/web/stacks/{name}/drift", h.stackDrift)
-		r.Get("/web/stacks/{name}/jobs", h.stackJobs)
-		r.Get("/web/stacks/{name}/volumes", h.stackVolumeNote)
-	})
+	r.Post("/web/stacks/{name}/host/plan", h.hostPlan)
+	r.Post("/web/stacks/{name}/host/discard", h.hostRecordAction("discard"))
+	r.Get("/web/stacks/{name}/host/review", h.hostWaiting)
+	r.Post("/web/stacks/{name}/host/cancel", h.hostRecordAction("cancel"))
+	r.Post("/web/stacks/{name}/host/acknowledge", h.hostRecordAction("acknowledge"))
+	r.Post("/web/stacks/{name}/host/fence", h.hostRecordAction("fence"))
+	r.Post("/web/stacks/{name}/host", h.hostSetTarget)
+	r.Get("/web/stacks/{name}/host/status", h.hostStatus)
+	r.Get("/web/stacks/{name}/host/history", h.hostHistory)
+	r.Get("/web/stacks/{name}/host/snapshots", h.hostSnapshots)
+	r.Get("/web/stacks/{name}/drift", h.stackDrift)
+	r.Get("/web/stacks/{name}/jobs", h.stackJobs)
+	r.Get("/web/stacks/{name}/volumes", h.stackVolumeNote)
+	r.short.Post("/web/stacks/{name}/approval/on", h.stackApproval(true))
+	r.short.Post("/web/stacks/{name}/approval/off", h.stackApproval(false))
 }
+
+// Deploying a stack to a paired host. The stack's target is the host named in
+// its own record; no request can name another one. Brine keeps what it asked
+// for and Dill's answers; Dill owns the plan and the outcome.
 
 // stackVolumeNote says which volumes deleting the stack leaves behind, for the
 // question asked before it.
-func (h *Handler) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
+func (h *deployPages) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, false)
 	if !ok {
 		return
@@ -82,16 +71,16 @@ func (h *Handler) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "This stack needs a second person. Turn that off under Details before deleting it.", http.StatusConflict)
 		return
 	}
-	host, _ := h.deploys.Host(stack)
+	host, _ := h.Deploys.Host(stack)
 	on := h.hostName(host)
 	names, unknown := []string(nil), true
-	if host != "" && h.hostDeploy != nil {
-		names, unknown = h.hostDeploy.StackVolumes(r.Context(), host, stack.Name)
+	if host != "" {
+		names, unknown = h.Deploys.Requests.StackVolumes(r.Context(), host, stack.Name)
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	// The dialog offers to remove the files Brine wrote, when there are any.
-	if host != "" && h.hostDeploy != nil {
-		if n, err := h.hostDeploy.SecretFilesWritten(stack.Name, host); err == nil && n > 0 {
+	if host != "" {
+		if n, err := h.Deploys.Requests.SecretFilesWritten(stack.Name, host); err == nil && n > 0 {
 			w.Header().Set("X-Brine-Secret-Files", strconv.Itoa(n))
 		}
 	}
@@ -116,11 +105,11 @@ func (h *Handler) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 
 // triggerNote adds what deleting the stack does to its schedules and triggers,
 // when it has any or they cannot be read.
-func (h *Handler) triggerNote(ctx context.Context, w io.Writer, stack *store.Stack) {
-	if h.webhooks == nil {
+func (h *deployPages) triggerNote(ctx context.Context, w io.Writer, stack *store.Stack) {
+	if h.Webhooks == nil {
 		return
 	}
-	triggers, err := h.webhooks.Triggers(ctx)
+	triggers, err := h.Webhooks.Triggers(ctx)
 	id := webhooks.StackID(stack.Name, stack.CreatedAt)
 	if err != nil || slices.ContainsFunc(triggers, func(t webhooks.Trigger) bool { return t.StackID == id }) {
 		fmt.Fprint(w, "\nIts schedules and triggers are deleted too.")
@@ -137,53 +126,19 @@ type stackJobsData struct {
 
 // stackJobs lists the jobs of the stack's recipe for Run job, evaluated from the
 // files and variables a plan would send.
-func (h *Handler) stackJobs(w http.ResponseWriter, r *http.Request) {
+func (h *deployPages) stackJobs(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, false)
 	if !ok {
 		return
 	}
 	var data stackJobsData
 	var err error
-	if h.agent == nil || h.agent.Dill() == nil {
-		err = errors.New("Brine cannot evaluate recipes")
-	} else {
-		data.Jobs, err = h.agent.Dill().Jobs(r.Context(), stack.PklPath)
-	}
+	data.Jobs, err = h.Agent.Dill().Jobs(r.Context(), stack.PklPath)
 	if err != nil {
 		_, held := hostdeploy.HeldReason(err)
 		data.Problem, data.Held = cmp.Or(held, err.Error()), held != ""
 	}
-	h.renderPartial(w, r, "stack-jobs", data)
-}
-
-// hostAccess lets only a signed-in account in, whose role the route already
-// checked. Changes also need the browser session that passed the CSRF check; the
-// same people who may run a deploy here may run it on the stack's host, and the
-// metrics key never reaches these pages.
-func (h *Handler) hostAccess(w http.ResponseWriter, r *http.Request, write bool) (*store.Stack, bool) {
-	w.Header().Set("Cache-Control", "no-store")
-	if !h.deploys.PairedOn() && !h.deploys.LocalOn() {
-		http.NotFound(w, r)
-		return nil, false
-	}
-	if !auth.Authenticated(r) {
-		http.Error(w, "Authentication is required", http.StatusUnauthorized)
-		return nil, false
-	}
-	if !auth.IsAccount(r) || (write && !auth.CookieAuthenticated(r)) {
-		http.Error(w, "Only the owner, signed in with a browser session, can use host deploys", http.StatusForbidden)
-		return nil, false
-	}
-	stack, err := h.store.Get(chi.URLParam(r, "name"))
-	if err != nil {
-		if errors.Is(err, store.ErrStackNotFound) {
-			http.Error(w, "Stack not found", http.StatusNotFound)
-		} else {
-			http.Error(w, "Stack metadata unavailable", http.StatusInternalServerError)
-		}
-		return nil, false
-	}
-	return stack, true
+	h.render(w, "stack-jobs", data)
 }
 
 // ---------------------------------------------------------------- view models
@@ -369,70 +324,6 @@ type hostResourceRow struct {
 	Kind, Name, Verb, State, Reason, Detail string
 }
 
-type hostRecordView struct {
-	Stack, HostName, RequestID string
-	Action, Fallback           string
-	Job                        string
-	Retry                      bool
-	CSRF                       string
-	State, Outcome, Reason     string
-	Label, Tone                string
-	// Words and Why are how a request that did not simply succeed ended, as
-	// every page says it, and why.
-	Words, Why string
-	// Done is the line a request that succeeded is told with.
-	Done             string
-	Source, Revision string
-	Actor            string
-	// PlannedBy is who planned what Actor approved, where a second person was
-	// needed.
-	PlannedBy            string
-	CreatedAt, UpdatedAt time.Time
-	Resources            []hostResourceRow
-	// Output is what failed jobs and unready containers last wrote. It is set
-	// only when one request is opened, and is stored nowhere.
-	Output []hostdeploy.Output
-	// Checks and Detail are what Dill declined the request with.
-	Checks                    []hostCheck
-	Detail                    string
-	Unresolved                bool
-	Poll                      bool
-	CanCancel, CanAcknowledge bool
-	CanFence                  bool
-	Cancelling                bool
-	Acknowledged, Fenced      bool
-	TakeOver                  bool
-	NoRollback                string
-	// Note explains what is not known. It is never empty for an unresolved or
-	// unavailable record.
-	Note string
-	// Unavailable is set when Dill could not be asked just now.
-	Unavailable string
-	// Changes is what the deploy changed; GoBackName what going back to it goes
-	// to.
-	Changes    []string
-	GoBackName string
-	// CanGoBack offers this deploy's version again; GoBackMissing says why an
-	// earlier successful one cannot be.
-	CanGoBack     bool
-	GoBackMissing string
-	// RolledBack is hostdeploy.RolledBack or RollbackUncertain for a request with
-	// rollback that ended so.
-	RolledBack hostdeploy.RollbackState
-	// SaveNotes say what a failed or unknown save left. ConfirmStopped words
-	// the acknowledgement as a command that no longer runs.
-	SaveNotes      []string
-	ConfirmStopped bool
-	// RemovalNotes say which expired snapshots were not, or perhaps not, deleted.
-	RemovalNotes []string
-	// Restored says what a restore that worked leaves behind.
-	Restored string
-	// KeptImages counts the images left on purpose, which are not listed.
-	KeptImages int
-	// Compact shows a settled record of the history as one line.
-	Compact bool
-}
-
 type hostNoticeData struct {
 	Tone, Title, Text string
 	// SecretsOf names the stack whose Secrets panel settles the refusal.
@@ -456,21 +347,6 @@ type hostNoticeData struct {
 	Network *missingNetwork
 }
 
-// hostName is how the pages name a stack's host. One that was revoked has no
-// name left, and its ID says nothing to a person.
-func (h *Handler) hostName(id string) string {
-	if id == hostdeploy.LocalHost {
-		return h.machineName(context.Background())
-	}
-	if h.hosts != nil {
-		if name, ok := h.hostNames(context.Background())[id]; ok {
-			return name
-		}
-		return "its removed host"
-	}
-	return id
-}
-
 func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewData, error) {
 	plan, err := hostdeploy.PlanOf(rec)
 	if err != nil {
@@ -482,12 +358,12 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		Pulled: rec.PulledFirst(), Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine}
 	d.OwnerOnly = !mayOfContext(ctx).CanOwn()
 	d.SavedLogins = rec.SavedLogins
-	d.Approval = h.approvalOf(ctx, rec)
+	d.Approval = h.deploys.approvalOf(ctx, rec)
 	d.Job, d.Retry = rec.Job()
 	d.DeleteDataSupported, d.DeletesData, d.DeletedVolumes = rec.DeleteDataSupported, rec.DeletesData(), rec.DeletedVolumes()
 	if rec.ActionName() == hostdeploy.ActionDown {
 		// The teardown of an agent that deletes no volumes keeps networks too.
-		if c, err := h.hostDeploy.Dir.Client(rec.Host); err == nil {
+		if c, err := h.Deploys.Requests.Dir.Client(rec.Host); err == nil {
 			desc, err := c.Describe(ctx, &agentapi.DescribeRequest{})
 			d.TeardownRemovesNetworks = err == nil && desc.GetDeploy().GetDeleteVolumes()
 		}
@@ -507,12 +383,12 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	if d.GoBack, d.GoBackWhat = rec.GoBack, earlierWhat(rec); d.GoBack != "" {
 		d.GoBackAt = earlierAt(rec)
 		d.HasData = hasData(plan)
-		d.Changed, d.ChangedKnown = h.deploys.ChangedSince(rec)
+		d.Changed, d.ChangedKnown = h.Deploys.ChangedSince(rec)
 	}
 	d.Commands, d.CommandsLeftOut = commandsOf(plan), plan.GetCommands().GetLeftOut()
 	d.CommandsUnreported = plan.GetCommands() == nil && (d.Deploys || d.ActionName == hostdeploy.ActionJob)
 	// Records that cannot be read leave the IDs without their tags.
-	records, _ := h.deploys.Records(rec.Stack)
+	records, _ := h.Deploys.Records(rec.Stack)
 	refs, planned := deploys.ImageRefs(records), deploys.ImagesOf(rec)
 	// tagOf is what the service's image with this ID was deployed as.
 	tagOf := func(service, id string) string {
@@ -577,8 +453,8 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	}
 	// A plan never pulls, so an empty one says an update has nothing to do only
 	// when the images were pulled first.
-	d.Data = h.dataReview(ctx, rec, plan)
-	d.Unsettled = d.Deploys && len(d.Changes) == 0 && h.deploys.Unsettled(rec.Stack)
+	d.Data = h.deploys.dataReview(ctx, rec, plan)
+	d.Unsettled = d.Deploys && len(d.Changes) == 0 && h.Deploys.Unsettled(rec.Stack)
 	d.AgentSource = rec.AgentSource && d.Deploys && len(d.Changes) == 0 && rec.GoBack == "" && rec.Base == ""
 	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && d.Failed == 0 && (!d.Update || d.Pulled) && len(d.Data.Accepting) == 0 && !d.Data.Removing && !d.Unsettled && !d.AgentSource
 	return d, nil
@@ -644,212 +520,13 @@ func actionLabel(a hostdeploy.Action) string {
 	return "Deploy"
 }
 
-func fallbackText(f hostdeploy.Fallback) string {
-	switch f {
-	case hostdeploy.FallbackSource:
-		return "Brine could not read this stack's files, so the host found its containers by their labels, without the project. No hooks run and no dependency order is known."
-	case hostdeploy.FallbackEvaluate:
-		return "The host could not evaluate this stack's files, so it found its containers by their labels, without the project. No hooks run and no dependency order is known."
-	case hostdeploy.FallbackHeld:
-		return "An agent wrote this stack's files, or its repository moved, and nobody has applied a plan of them yet, so nothing reads them: the host found the stack's containers by their labels, without the project. No hooks run and no dependency order is known."
-	}
-	return ""
-}
-
-// recordView is what a page says of rec. records are those of its stack, or nil
-// when they cannot be read, which leaves what changed unsaid.
-func (h *Handler) recordView(rec *hostdeploy.Record, records []*hostdeploy.Record, csrf string) *hostRecordView {
-	v := &hostRecordView{
-		Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, CSRF: csrf,
-		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback),
-		State: string(rec.State), Outcome: string(rec.Outcome), Reason: string(rec.Reason), Source: rec.Source, Revision: rec.Revision,
-		Actor: rec.Actor, CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt, Unresolved: rec.Unresolved(),
-		Acknowledged: rec.Acknowledged, Fenced: rec.Fenced, TakeOver: rec.TakeOver, Cancelling: rec.CancelRequestedAt != nil && rec.Unresolved(),
-		NoRollback: rec.NoRollback,
-	}
-	if rec.ApprovedBy != "" {
-		v.PlannedBy = plannerName(rec)
-	}
-	v.Job, v.Retry = rec.Job()
-	if records != nil {
-		v.Changes = changesOf(rec, records)
-		v.GoBackName = goBackName(rec, records)
-	}
-	if rec.GoBack != "" {
-		v.Action = capitalize(recordAction(rec))
-	}
-	if choice := rec.Recover(); choice != "" {
-		v.Action = "Recover " + string(choice) + " containers"
-	}
-	if rec.DeletesData() {
-		v.Action = "Teardown and delete data"
-	}
-	v.RolledBack = rec.RollbackState()
-	if res := hostdeploy.ResultOf(rec); res != nil {
-		v.Checks, _, _ = hostChecks(res.GetChecks())
-		// Dill's own words for why nothing ran, such as an image that is no
-		// longer on the host.
-		v.Detail = res.GetDetail()
-		for _, r := range res.GetResources() {
-			row := hostResourceRow{Kind: r.GetResource().GetKind(), Name: r.GetResource().GetName(), Verb: r.GetVerb(), State: r.GetState(), Reason: r.GetReason(), Detail: r.GetDetail()}
-			if row.Kind == "image" && row.State == "kept" {
-				v.KeptImages++
-				continue
-			}
-			if row.Kind == "snapshot" {
-				row.Name, row.State = r.GetResource().GetService(), hostdeploy.SnapshotWord(row.Verb, row.State)
-				if row.Verb == "keep" && row.State == "kept" {
-					row.Verb, row.State = "expire", "expired"
-					row.Detail = fmt.Sprintf("Snapshot %.8s is older than the stack file keeps. Its data is still stored; it may no longer be restorable.", r.GetResource().GetName())
-				} else if row.Verb == "remove" {
-					row.Detail = strings.TrimSuffix("Snapshot "+r.GetResource().GetName()+". "+row.Detail, " ")
-				}
-			}
-			// What the paragraph above the rows says is not said again in them.
-			if len(v.Checks) == 0 && strings.Contains(v.Detail, row.Detail) {
-				row.Detail = ""
-			}
-			v.Resources = append(v.Resources, row)
-		}
-	}
-	switch {
-	case rec.State == hostdeploy.StateReviewed:
-		v.Label, v.Tone = "Reviewed, not sent", "neutral"
-	case rec.State == hostdeploy.StateSending && !rec.Fenced:
-		v.Label, v.Tone = "Sent, no answer yet", "unknown"
-		v.Note = "Brine sent the request and has not read the host's record of it. It is not sent again. The outcome is unknown until the host answers."
-		v.CanFence, v.CanCancel = true, true
-	case rec.Fenced:
-		v.Label, v.Tone = "Never ran (fenced)", "neutral"
-		v.Note = "The host refuses this request ID from now on. Nothing was changed by it."
-	case rec.Outcome == hostdeploy.OutcomeRunning:
-		v.Label, v.Tone = "Running", "run"
-		v.CanCancel = true
-	case rec.Outcome == hostdeploy.OutcomeSucceeded:
-		v.Label, v.Tone, v.Done = "Succeeded", "ok", doneWords(rec.ActionName())
-	case rec.Outcome == hostdeploy.OutcomeDeclined:
-		v.Label, v.Tone = "Declined", "warn"
-		v.Note = "The host refused the request before changing anything."
-		if rec.Reason == "check_failed" {
-			v.Note = "A check failed on the host, so nothing was changed. Images may have been pulled."
-		}
-		if hostdeploy.HeldByRemoval(rec) {
-			v.Note = HeldByRemovalNote
-		}
-	case rec.Outcome == hostdeploy.OutcomeCancelled:
-		v.Label, v.Tone = "Cancelled", "warn"
-	case rec.Outcome == hostdeploy.OutcomeFailed:
-		v.Label, v.Tone = "Failed", "err"
-	case rec.Outcome == hostdeploy.OutcomeUnknown:
-		v.Label, v.Tone = "Unknown", "unknown"
-		v.Note = "The host cannot tell what happened on the engine. The stack stays blocked until someone inspects it and acknowledges. The outcome stays unknown."
-		v.CanAcknowledge = !rec.Acknowledged
-	default:
-		v.Label, v.Tone = string(rec.Outcome), "unknown"
-	}
-	switch v.RolledBack {
-	case hostdeploy.RolledBack:
-		v.Label, v.Tone = v.Label+" · previous containers restored", "err"
-		v.Note = rolledBackNote(rec)
-	case hostdeploy.RollbackUncertain:
-		v.Note = rollbackUncertainNote(rec) + " The stack stays blocked until someone inspects it and acknowledges."
-	}
-	if v.RemovalNotes = RemovalNotes(rec); len(v.RemovalNotes) > 0 && rec.Outcome == hostdeploy.OutcomeSucceeded {
-		v.Label, v.Tone = "Succeeded · expired snapshot not deleted", "warn"
-		if slices.ContainsFunc(hostdeploy.SnapshotResults(rec), func(x hostdeploy.SnapshotResult) bool { return x.State == "remove_unknown" }) {
-			v.Label = "Succeeded · snapshot removal unknown"
-		}
-	}
-	v.Words, v.Why = outcomeWords(rec), v.Note
-	switch rec.Outcome {
-	case hostdeploy.OutcomeSucceeded:
-		v.Words += strings.TrimPrefix(v.Label, "Succeeded")
-	case hostdeploy.OutcomeDeclined, hostdeploy.OutcomeFailed, hostdeploy.OutcomeCancelled:
-		if len(v.Checks) == 0 { // they are listed below with what to do
-			v.Why = outcomeReason(rec)
-		}
-	}
-	if v.Note == v.Why {
-		v.Note = ""
-	}
-	if strings.Contains(v.Why, sentence(v.Detail)) {
-		v.Detail = ""
-	}
-	v.SaveNotes, v.ConfirmStopped = saveNotes(rec)
-	v.Restored = RestoredNote(rec)
-	if len(rec.Restores()) > 0 {
-		v.Action = "Restore data"
-	} else if len(rec.Accepts()) > 0 {
-		v.Action = rec.DataAction()
-	}
-	v.Poll = v.Unresolved
-	return v
-}
-
-// rolledBackNote says what a request with rollback left when the previous
-// containers are back.
-func rolledBackNote(rec *hostdeploy.Record) string {
-	what := "failed"
-	if rec.Outcome == hostdeploy.OutcomeCancelled {
-		what = "was cancelled"
-	}
-	return "The update " + what + " and the previous containers are back. Data is not restored: what the new version wrote stays."
-}
-
-// rollbackUncertainNote says what a request with rollback left when its outcome
-// is unknown. There are previous containers to speak of only when it was to
-// replace some.
-func rollbackUncertainNote(rec *hostdeploy.Record) string {
-	if !rec.Replaces() {
-		return "The outcome is unknown: the host cannot tell what happened on the engine. Inspect the containers."
-	}
-	note := "The outcome is unknown: the host cannot tell whether the previous containers are all back. Data is not restored. Inspect the containers."
-	if rec.RootlessPodman {
-		note += " On rootless Podman, AppArmor can cause this by reporting a failed clean-up although the containers are back."
-	}
-	return note
-}
-
-// refusedSecretFiles names the files behind a "secret_file_unavailable"
-// refusal with the status the host reported, such as "db-password (owner_mismatch)".
-func refusedSecretFiles(r *agentapi.Refusal) string {
-	var names []string
-	for _, s := range r.GetSecrets() {
-		status := s.GetStatus()
-		if status == "" {
-			status = "unavailable"
-		}
-		names = append(names, s.GetGrant().GetName()+" ("+status+")")
-	}
-	return strings.Join(names, ", ")
-}
-
-// tooNewFor says what of the recipe an older agent refuses, or "": its Dill
-// answers a property from after it as an unknown one, in these words.
-func tooNewFor(r *agentapi.Refusal) string {
-	if hostdeploy.Reason(r.GetReason()).Base() != "invalid_config" {
-		return ""
-	}
-	for property, what := range map[string]string{
-		"remove": "a remove command for expired snapshots",
-		"gpus":   "a service with GPUs",
-	} {
-		words := fmt.Sprintf("unknown property %q", property)
-		if strings.Contains(r.GetDetail(), words) ||
-			slices.ContainsFunc(r.GetDiagnostics(), func(d *agentapi.Diagnostic) bool { return strings.Contains(d.GetMessage(), words) }) {
-			return what
-		}
-	}
-	return ""
-}
-
 // RefusalWords is what the stack page says of a refusal, for the API to say
 // too: the notice's text and its located lines. Like the page, it names secrets
 // and files and never a value.
 func (h *Handler) RefusalWords(stack string, err error) string {
 	n := h.hostMessage(err)
-	if st, getErr := h.store.Get(stack); getErr == nil {
-		n = h.stackMessage(st, err)
+	if st, getErr := h.Stacks.Get(stack); getErr == nil {
+		n = h.deploys.stackMessage(st, err)
 	}
 	full := func(s string) string { return strings.TrimSuffix(sentence(s), ".") + "." }
 	words := []string{full(n.Text)}
@@ -867,7 +544,7 @@ func (h *Handler) RefusalWords(stack string, err error) string {
 // stackMessage is hostMessage for an error about stack. Pkl's refusal of a
 // file outside the stack's folder is put in Brine's words, naming the folder
 // and the import instead of the path the host copied the folder to.
-func (h *Handler) stackMessage(stack *store.Stack, err error) hostNoticeData {
+func (h *deployPages) stackMessage(stack *store.Stack, err error) hostNoticeData {
 	n := h.hostMessage(err)
 	var refused *hostdeploy.Refused
 	if !errors.As(err, &refused) {
@@ -1074,12 +751,12 @@ var planTimeoutTitles = map[hostdeploy.Phase]string{
 	hostdeploy.PhaseUpload: "The upload to the host didn't finish in time",
 }
 
-func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
+func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, true)
 	if !ok {
 		return
 	}
-	host, deployable := h.deploys.Host(stack)
+	host, deployable := h.Deploys.Host(stack)
 	if !deployable {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "This stack deploys locally", Text: "Choose a host as its target first."})
 		return
@@ -1094,7 +771,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: "Only a deploy goes back to an earlier version. Nothing was sent."})
 		return
 	}
-	if action == hostdeploy.ActionUpdate && !h.deploys.EngineBlocked(stack) {
+	if action == hostdeploy.ActionUpdate && !h.Deploys.EngineBlocked(stack) {
 		h.hostUpdatePlan(w, r, stack)
 		return
 	}
@@ -1121,7 +798,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	chooseServiceRemoval(&in, r.PostFormValue("prune"))
 	in.Recreate = r.PostFormValue("recreate") == "on"
 	var notes []string
-	rec, err := h.deploys.Review(r.Context(), stack, in, &notes)
+	rec, err := h.Deploys.Review(r.Context(), stack, in, &notes)
 	switch timeout := (*hostdeploy.TimeoutError)(nil); {
 	case errors.Is(err, deploys.ErrEngine):
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: h.hostEngineAlignment(stack).Warning + " Update config.engine before planning. Nothing was sent."})
@@ -1155,19 +832,19 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, n)
 		return
 	}
-	d, err := reviewView(r.Context(), h, rec, h.csrf(r))
+	d, err := reviewView(r.Context(), h.Handler, rec, h.csrf(r))
 	if err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It was stored but could not be read back."})
 		return
 	}
-	d.Notes, d.Destination = notes, h.reviewDestination(stack.Name)
+	d.Notes, d.Destination = notes, h.backups.reviewDestination(stack.Name)
 	d.Redeploys = h.redeploys(r.Context(), stack, rec)
 	d.NoEarlierDeploy = rec.Base == "" && rec.ActionName() == hostdeploy.ActionUp && len(rec.Restores())+len(rec.Accepts()) > 0
 	if rec.GoBack != "" || rec.Base != "" {
 		d.DeployTriggers = h.deployTriggers(r.Context(), stack)
 	}
-	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.deploys.AutoDeploys(stack)
-	h.renderPartial(w, r, "host-review", d)
+	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.Deploys.AutoDeploys(stack)
+	h.render(w, "host-review", d)
 }
 
 // offerWithoutRollback answers a refusal that rollback caused: Dill refuses some
@@ -1190,27 +867,20 @@ func offerWithoutRollback(n *hostNoticeData, action hostdeploy.Action, err error
 	}
 }
 
-func (h *Handler) csrf(r *http.Request) string {
-	if h.auth == nil {
-		return ""
-	}
-	return h.auth.CSRFFor(r)
-}
-
-func (h *Handler) hostNotice(w http.ResponseWriter, r *http.Request, n hostNoticeData) {
+func (h *deployPages) hostNotice(w http.ResponseWriter, r *http.Request, n hostNoticeData) {
 	if n.Tone == "err" || n.Tone == "warn" {
 		audit.Failed(w)
 	}
 	// The panel is on the Variables tab, which only an owner has.
-	if !mayOf(r).CanOwn() || h.secrets == nil {
+	if !mayOf(r).CanOwn() {
 		n.SecretsOf = ""
 	}
-	h.renderPartial(w, r, "host-notice", n)
+	h.render(w, "host-notice", n)
 }
 
 // ---------------------------------------------------------------- apply
 
-func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
+func (h *deployPages) hostApply(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, true)
 	if !ok {
 		return
@@ -1222,11 +892,11 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid request", http.StatusBadRequest)
 		return
 	}
-	if _, deployable := h.deploys.Host(stack); !deployable {
+	if _, deployable := h.Deploys.Host(stack); !deployable {
 		http.Error(w, "This stack deploys locally. Nothing was sent.", http.StatusConflict)
 		return
 	}
-	run, paused, err := h.deploys.Apply(r.Context(), stack, hostdeploy.ApplyInput{
+	run, paused, err := h.Deploys.Apply(r.Context(), stack, hostdeploy.ApplyInput{
 		RequestID: r.PostFormValue("request"), Actor: auth.Identity(r), TakeOver: r.PostFormValue("take_over") == "on",
 		SendOptions: hostdeploy.SendOptions{Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"]},
 	}, r.PostFormValue("pause_auto_deploy") == "on")
@@ -1251,13 +921,13 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 	streamRun(w, r, run, 0)
 }
 
-func (h *Handler) hostOutput(w http.ResponseWriter, r *http.Request) {
+func (h *deployPages) hostOutput(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.hostAccess(w, r, false); !ok {
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	run := h.hostDeploy.Follow(chi.URLParam(r, "name"), r.URL.Query().Get("request"))
+	run := h.Deploys.Requests.Follow(chi.URLParam(r, "name"), r.URL.Query().Get("request"))
 	if run == nil {
 		fmt.Fprintln(w, "This request is no longer running.")
 		return
@@ -1315,184 +985,11 @@ func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from
 
 // ---------------------------------------------------------------- record
 
-func (h *Handler) hostStatus(w http.ResponseWriter, r *http.Request) {
-	stack, ok := h.hostAccess(w, r, false)
-	if !ok {
-		return
-	}
-	id := r.URL.Query().Get("request")
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-	defer cancel()
-	host, _ := h.deploys.Host(stack)
-	rec, _, err := h.hostDeploy.Refresh(ctx, stack.Name, id, host)
-	h.writeRecord(w, r, rec, err)
-}
-
-// limit takes from a record what the account may not do with it: cancelling and
-// going back are a deployer's, and settling an unknown outcome is an owner's.
-func (v *hostRecordView) limit(m may) {
-	v.CanCancel = v.CanCancel && m.CanRun()
-	v.CanGoBack = v.CanGoBack && m.CanRun()
-	v.CanFence = v.CanFence && m.CanOwn()
-	v.CanAcknowledge = v.CanAcknowledge && m.CanOwn()
-}
-
-func (h *Handler) writeRecord(w http.ResponseWriter, r *http.Request, rec *hostdeploy.Record, err error) {
-	if rec == nil {
-		if errors.Is(err, hostdeploy.ErrNotFound) {
-			http.Error(w, "Request not found", http.StatusNotFound)
-			return
-		}
-		h.hostNotice(w, r, h.hostMessage(err))
-		return
-	}
-	records, _ := h.deploys.Records(rec.Stack)
-	v := h.recordView(rec, records, h.csrf(r))
-	v.limit(mayOf(r))
-	if err != nil {
-		n := h.hostMessage(err)
-		v.Unavailable = n.Title + ". " + n.Text
-	}
-	if !rec.Unresolved() {
-		v.Output = h.hostDeploy.Output(r.Context(), rec)
-	}
-	h.renderPartial(w, r, "host-record", v)
-}
-
-func (h *Handler) hostRecordAction(action string) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		stack, ok := h.hostAccess(w, r, true)
-		if !ok {
-			return
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
-		if r.ParseForm() != nil {
-			http.Error(w, "Invalid request", http.StatusBadRequest)
-			return
-		}
-		id := r.PostFormValue("request")
-		ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-		defer cancel()
-		var rec *hostdeploy.Record
-		var err error
-		switch action {
-		case "cancel":
-			rec, err = h.hostDeploy.Cancel(ctx, stack.Name, id)
-		case "acknowledge":
-			rec, err = h.hostDeploy.Acknowledge(ctx, stack.Name, id)
-		case "fence":
-			rec, err = h.hostDeploy.Fence(ctx, stack.Name, id)
-		case "discard":
-			// Another person's waiting plan goes only from a page that showed
-			// whose it is.
-			if old, e := h.hostDeploy.Store.Load(stack.Name, id); e == nil && old.State == hostdeploy.StateReviewed && old.NeedsSecondPerson() &&
-				stack.Approval != nil && stack.Approval.Required && old.PlannedBy != auth.By(r.Context()) {
-				if r.PostFormValue("planned_by") != old.PlannedBy {
-					h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not discarded", Text: "This plan is " + personName(old.PlannedBy) + "'s and waits for approval. Show it from the stack page to discard it."})
-					return
-				}
-				audit.NoteOption(r.Context(), "plan of "+old.PlannedBy)
-			}
-			if err = h.hostDeploy.Discard(stack.Name, id); err == nil {
-				h.hostNotice(w, r, hostNoticeData{Tone: "neutral", Title: "Review discarded", Text: "Nothing was sent."})
-				return
-			}
-		}
-		h.writeRecord(w, r, rec, err)
-	}
-}
-
-func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
-	stack, ok := h.hostAccess(w, r, false)
-	if !ok {
-		return
-	}
-	all, err := h.hostDeploy.Store.ListSince(stack.Name, stack.CreatedAt)
-	var unreadable *hostdeploy.UnreadableError
-	if err != nil && !errors.As(err, &unreadable) {
-		h.hostNotice(w, r, h.hostMessage(err))
-		return
-	}
-	host, _ := h.deploys.Host(stack)
-	whole := all
-	if unreadable != nil {
-		whole = nil
-	}
-	data := struct {
-		Stack, HostName string
-		Rows            []*hostRecordView
-		Blocking        *hostRecordView
-		// Unreadable names the records that are not among Rows.
-		Unreadable string
-		// Refusals are the updates the stack's rule left to a person.
-		Refusals       []ruleRefusal
-		RefusalsUnread bool
-	}{Stack: stack.Name, HostName: h.hostName(host)}
-	if unreadable != nil {
-		data.Unreadable = h.hostMessage(err).Text
-	}
-	for _, rec := range all {
-		if rec.State == hostdeploy.StateReviewed {
-			continue
-		}
-		// The heading names a host only while every request below went to it.
-		if rec.Host != host {
-			data.HostName = ""
-		}
-		if rec.Unresolved() && data.Blocking == nil {
-			// Whoever opens the page first asks the host what became of it, so a
-			// request that is running is not shown as unanswered.
-			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
-			fresh, _, err := h.hostDeploy.Refresh(ctx, stack.Name, rec.RequestID, host)
-			cancel()
-			if fresh != nil {
-				rec = fresh
-			}
-			v := h.recordView(rec, whole, h.csrf(r))
-			if err != nil {
-				n := h.hostMessage(err)
-				v.Unavailable = n.Title + ". " + n.Text
-			}
-			if rec.Unresolved() {
-				data.Blocking = v
-			} else {
-				data.Rows = append(data.Rows, v)
-			}
-			continue
-		}
-		v := h.recordView(rec, whole, h.csrf(r))
-		data.Rows = append(data.Rows, v)
-	}
-	refusals, err := h.ruleRefusals(r.Context(), stack)
-	data.Refusals, data.RefusalsUnread = refusals, err != nil
-	h.offerGoBack(r.Context(), stack.Name, host, data.Rows)
-	for _, v := range data.Rows {
-		v.Compact = !v.CanAcknowledge
-		v.limit(mayOf(r))
-	}
-	if data.Blocking != nil {
-		data.Blocking.limit(mayOf(r))
-	}
-	h.renderPartial(w, r, "host-history", data)
-}
-
-// HostName returns the display name of a paired host.
-func (h *Handler) HostName(id string) string { return h.hostName(id) }
-
-// PairedHost is a paired host's name, and whether it is still paired.
-func (h *Handler) PairedHost(id string) (string, bool) {
-	if h.hosts == nil {
-		return "", false
-	}
-	host, ok := h.hosts.dir.Get(id)
-	return host.Name, ok
-}
-
 // knownJobs are the job names Brine has seen for a stack, which the backup form
 // suggests: the hooks and image users a plan named, and the jobs it has run.
 // This is never the whole list, and unreadable records give none.
-func (h *Handler) knownJobs(stack string) []string {
-	all, err := h.deploys.Records(stack)
+func (h *deployPages) knownJobs(stack string) []string {
+	all, err := h.Deploys.Records(stack)
 	if err != nil {
 		return nil
 	}
@@ -1516,204 +1013,7 @@ func (h *Handler) knownJobs(stack string) []string {
 	return slices.Compact(out)
 }
 
-func (h *Handler) hostEngineAlignment(stack *store.Stack) engineAlignment {
-	content, _ := h.store.ReadPkl(stack.Name)
-	return h.engineAlignmentFor(stack, map[string]string{stack.EffectiveEntrypoint(): content})
-}
-
 // ---------------------------------------------------------------- target
-
-func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
-	if !h.deploys.PairedOn() {
-		w.Header().Set("Cache-Control", "no-store")
-		http.NotFound(w, r)
-		return
-	}
-	stack, ok := h.hostAccess(w, r, true)
-	if !ok {
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
-	if r.ParseForm() != nil {
-		http.Error(w, "Invalid request", http.StatusBadRequest)
-		return
-	}
-	to := r.PostFormValue("host")
-	if to == stack.Host {
-		h.hostNotice(w, r, hostNoticeData{Tone: "neutral", Title: "No change", Text: "The stack already has this target."})
-		return
-	}
-	if to != "" {
-		if _, ok := h.hosts.dir.Get(to); !ok {
-			h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Unknown host", Text: "That host is not paired."})
-			return
-		}
-	}
-	ctx, cancel := httpx.Detached(r.Context(), 30*time.Second)
-	defer cancel()
-	made, ok := h.changing(w, r, stack.Name)
-	if !ok {
-		return
-	}
-	defer made()
-	paused, err := false, error(nil)
-	if r.PostFormValue("move") != "" {
-		paused, err = h.deploys.LeaveLostHost(ctx, stack, to, r.PostFormValue("confirm"))
-	} else {
-		err = h.deploys.SetTarget(ctx, stack, to)
-	}
-	if err != nil {
-		d := hostNoticeData{Tone: "warn", Title: "The target was not changed", Text: h.targetRefusal(stack, err)}
-		if d.Text == "" {
-			d.Tone, d.Text = "err", safeError(err)
-		}
-		h.hostNotice(w, r, d)
-		return
-	}
-	w.Header().Set("HX-Refresh", "true")
-	text := "Nothing was moved or removed."
-	if paused {
-		text += " Git auto-deploy is now off."
-	}
-	h.hostNotice(w, r, hostNoticeData{Tone: "ok", Title: "Target changed", Text: text})
-}
-
-// targetRefusal is why a stack keeps its target, in words, or "" for an error
-// that is no refusal.
-func (h *Handler) targetRefusal(stack *store.Stack, err error) string {
-	var blocked *hostdeploy.BlockedError
-	has, unread := "The stack has containers on its host", "The current host's containers cannot be read"
-	if stack.Host == "" {
-		here := h.hostName(hostdeploy.LocalHost)
-		has, unread = "The stack has containers on "+here, "The containers on "+here+" cannot be read"
-	}
-	switch {
-	case errors.As(err, &blocked):
-		return "An earlier deploy request on this stack is not resolved."
-	case errors.Is(err, deploys.ErrHasContainers):
-		return has + ". Take them down first: moving a stack never removes anything."
-	case errors.Is(err, deploys.ErrContainersUnread):
-		return unread + ", so Brine cannot tell the stack has none."
-	case errors.Is(err, deploys.ErrHostUnreached):
-		return "The current host is not connected, so Brine cannot tell the stack has no containers there."
-	case errors.Is(err, deploys.ErrNoHost):
-		return "Only a stack on a paired host that cannot be reached is moved this way."
-	case errors.Is(err, deploys.ErrHostConnected):
-		return "The current host is connected. Take the stack down there, then set the target."
-	case errors.Is(err, deploys.ErrConfirmName):
-		return "Type the stack's name exactly to move it."
-	}
-	return ""
-}
-
-// addHostTarget fills the stack page's host fields.
-func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *store.Stack) {
-	if h.deploys.PairedOn() {
-		for _, host := range h.hosts.dir.List() {
-			name := host.Name
-			if name == "" {
-				name = host.ID
-			}
-			d.HostChoices = append(d.HostChoices, targetChoice{ID: host.ID, Name: name, Selected: host.ID == stack.Host})
-		}
-	}
-	id, deploys := h.deploys.Host(stack)
-	if stack.Host != "" && deploys {
-		// Delete needs the host. Without it only Brine's record can go.
-		host, paired := h.hosts.dir.Get(stack.Host)
-		d.HostGone = !paired
-		d.ForgetOffered = !paired || !host.Connected || host.Refused != ""
-	}
-	if !deploys {
-		if stack.Host == "" {
-			d.LocalDeploy, d.LocalDeploysOff = true, h.deploys.LocalOff()
-		}
-		return
-	}
-	d.HostDeploy, d.LocalDeploy = true, id == hostdeploy.LocalHost
-	d.Movable = h.moves != nil && len(d.HostChoices) > 0 && !d.ForgetOffered
-	if d.LocalDeploy && h.localStackData != "" {
-		d.LocalDataPath = filepath.Join(h.localStackData, stack.Name)
-	}
-	d.GitAutoDeploys = h.deploys.AutoDeploys(stack)
-	d.DataUnknown = readOnly(h.unknownData(stack, nil, nil, nil), mayOfContext(ctx))
-	d.Earlier = h.earlierVersionOf(ctx, stack, id)
-	d.GitAutoStatus = h.autoStatusOf(stack)
-	d.HostName = h.hostName(id)
-	// Only what the host lists is offered. If it cannot be asked, nothing beyond
-	// Plan is offered and the page says why.
-	askCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	actions, aerr := h.hostDeploy.Actions(askCtx, id)
-	cancel()
-	if aerr != nil {
-		d.HostActionsUnknown = true
-	}
-	for _, a := range actions {
-		switch a {
-		case hostdeploy.ActionUpdate:
-			d.HostCanUpdate = true
-		case hostdeploy.ActionStart:
-			d.HostCanStart = true
-		case hostdeploy.ActionStop:
-			d.HostCanStop = true
-		case hostdeploy.ActionRestart:
-			d.HostCanRestart = true
-		case hostdeploy.ActionDown:
-			d.HostCanDown = true
-		case hostdeploy.ActionTeardown:
-			d.HostCanTeardown = true
-		case hostdeploy.ActionJob:
-			d.HostCanRunJob = true
-		}
-	}
-	d.HostCanRecover = slices.Contains(actions, hostdeploy.ActionRecover)
-	if d.HostCanUpdate {
-		// An update pulls what the host's plan lists, so it needs the list.
-		askCtx, cancel = context.WithTimeout(ctx, 3*time.Second)
-		support, err := h.hostDeploy.Supports(askCtx, id)
-		cancel()
-		if err != nil || !support.PlanImages {
-			d.HostCanUpdate, d.HostNoUpdate = false, "Update is not offered: this host's agent does not report the stack's images. Update the agent. "
-		}
-	}
-	if all, err := h.deploys.Containers(ctx, id); err == nil {
-		d.SetAside = setAsideNames(all[stack.Name])
-	}
-	rec, err := h.hostDeploy.Store.UnresolvedSince(stack.Name, stack.CreatedAt)
-	// While Brine is running a request, set-aside containers are that update
-	// at work. After one that ended unknown, it is acknowledged first.
-	if rec != nil && len(d.SetAside) > 0 {
-		if h.deploys.Following(stack.Name, rec.RequestID) {
-			d.SetAside = nil
-		} else {
-			d.RecoverBlocked = true
-		}
-	}
-	// A paired host may still answer a request; a removed one never does. Records
-	// that cannot be read are not known to hold none.
-	d.ForgetUnresolved = rec != nil
-	if err != nil || (rec != nil && !d.HostGone) {
-		d.ForgetOffered = false
-	}
-	switch {
-	case err != nil:
-		d.HostNote = "Saved host deploy state cannot be read, so this stack cannot be deployed."
-	case rec != nil:
-		d.HostNote, d.HostPending = "A deploy request to "+d.HostName+" has no final answer.", true
-	}
-}
-
-// setAsideNames are the containers an update set aside.
-func setAsideNames(containers []engine.ContainerInfo) []string {
-	var out []string
-	for _, c := range containers {
-		if engine.SetAside(c) {
-			out = append(out, strings.TrimPrefix(c.Name, "/"))
-		}
-	}
-	sort.Strings(out)
-	return out
-}
 
 // EngineKind is "docker" of the engine ID "docker:…".
 func (d *hostReviewData) EngineKind() string {

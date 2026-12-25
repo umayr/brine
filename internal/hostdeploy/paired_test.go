@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -15,19 +14,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/api/types/volume"
-	"github.com/docker/docker/client"
 	"github.com/umayr/brine/dill/host"
-
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // pairedRig is a real agent and Dill host package on a throwaway engine, paired
@@ -61,13 +56,11 @@ func startPairedOn(t *testing.T, address, kindName string) *pairedRig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(short) })
-	socket := unixProxy(t, filepath.Join(short, "e.sock"), strings.TrimPrefix(address, "tcp://"))
+	socket := hosttest.UnixProxy(t, filepath.Join(short, "e.sock"), address)
 	folders := map[string]string{}
 	for _, name := range []string{"state", "secrets", "pkl", "snapshots"} {
 		folders[name] = filepath.Join(short, name)
-		if err := os.Mkdir(folders[name], 0o700); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.Mkdir(folders[name], 0o700))
 	}
 	opened, err := host.Open(t.Context(), host.Options{
 		Engine: hostKind, Socket: "unix://" + socket, StateDir: folders["state"], SecretsDir: folders["secrets"],
@@ -128,7 +121,7 @@ func TestPairedHostFlow(t *testing.T) {
 	address, kindName, hostID, manager := rig.address, rig.kindName, rig.hostID, rig.manager
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000)
 	brineStack, outside, waiting := "b4b-brine-"+suffix, "b4b-out-"+suffix, "b4b-wait-"+suffix
-	t.Cleanup(func() { removeStacks(t, address, brineStack, outside, waiting) })
+	t.Cleanup(func() { hosttest.RemoveStacks(t, address, brineStack, outside, waiting) })
 	schema, err := os.ReadFile(filepath.Join(dillDir(t), "dill.pkl"))
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +133,7 @@ func TestPairedHostFlow(t *testing.T) {
 			return hostdeploy.ArchiveFiles([]string{"dill.pkl", "main.pkl"}, func(n string) (string, error) { return files[n], nil })
 		}}
 	}
-	svc := hostdeploy.New(manager, hostdeploy.NewStore(t.TempDir()), nil)
+	svc := hostdeploy.Bare(t, manager, hostdeploy.NewStore(t.TempDir()), nil)
 	plan := func(stack, secs, extra string) (*hostdeploy.Record, error) {
 		return svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: stack, Host: hostID, Actor: "owner", Entrypoint: "main.pkl",
 			Variables: map[string]string{"BRINE_VAR_SECS": secs}, Source: source(extra)})
@@ -210,9 +203,7 @@ func TestPairedHostFlow(t *testing.T) {
 			break
 		}
 	}
-	if err := svc.Discard(outside, outsideRec.RequestID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, svc.Discard(outside, outsideRec.RequestID))
 	taken, err := plan(outside, "1800", "")
 	if err != nil || !taken.TakeOver {
 		t.Fatalf("plan of a stack outside Brine: %+v %v", taken, err)
@@ -293,54 +284,4 @@ func dillDir(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return dir
-}
-
-func unixProxy(t *testing.T, socket, to string) string {
-	t.Helper()
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { listener.Close() })
-	go func() {
-		for {
-			in, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			out, err := net.Dial("tcp", to)
-			if err != nil {
-				in.Close()
-				continue
-			}
-			go func() { _, _ = io.Copy(out, in); out.Close() }()
-			go func() { _, _ = io.Copy(in, out); in.Close() }()
-		}
-	}()
-	return socket
-}
-
-func removeStacks(t *testing.T, address string, stacks ...string) {
-	docker, err := client.NewClientWithOpts(client.WithHost(address), client.WithAPIVersionNegotiation())
-	if err != nil {
-		t.Logf("cleanup: %v", err)
-		return
-	}
-	defer docker.Close()
-	ctx := context.Background()
-	for _, stack := range stacks {
-		match := filters.NewArgs(filters.Arg("label", "dill.stack="+stack))
-		containers, _ := docker.ContainerList(ctx, container.ListOptions{All: true, Filters: match})
-		for _, c := range containers {
-			_ = docker.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true, RemoveVolumes: true})
-		}
-		networks, _ := docker.NetworkList(ctx, network.ListOptions{Filters: match})
-		for _, n := range networks {
-			_ = docker.NetworkRemove(ctx, n.ID)
-		}
-		volumes, _ := docker.VolumeList(ctx, volume.ListOptions{Filters: match})
-		for _, v := range volumes.Volumes {
-			_ = docker.VolumeRemove(ctx, v.Name, true)
-		}
-	}
 }

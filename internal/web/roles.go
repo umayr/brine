@@ -25,5 +25,3 @@ func mayOfContext(ctx context.Context) may {
 }
 
 func mayOf(r *http.Request) may { return mayOfContext(r.Context()) }
-
-func (p *pageData) setMay(m may) { p.may = m }

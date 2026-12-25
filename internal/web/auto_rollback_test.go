@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A push that changes a bound file deploys: without rollback, which would put
@@ -16,10 +17,8 @@ func TestGitAutoDeployReplacingABoundFileGoesWithoutRollback(t *testing.T) {
 	r := newDeployRig(t)
 	r.host.Actions, r.host.RollbackRefusal = []string{"up", "recover"}, host.RollbackChangesFile+"web/app.conf"
 	gitAutoDeployStack(t, r)
-	if err := r.store.SetHost("g", "h1"); err != nil {
-		t.Fatal(err)
-	}
-	out, err := r.handler.deploys.AutoDeployGit(context.Background(), "g")
+	testutil.OK(t, r.store.SetHost("g", "h1"))
+	out, err := r.handler.Deploys.AutoDeployGit(context.Background(), "g")
 	if err != nil || !out.Deploy.Sent || r.host.Applied.GetRequest().GetRollback() {
 		t.Fatalf("%+v %v", out, err)
 	}

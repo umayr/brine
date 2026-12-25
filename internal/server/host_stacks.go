@@ -37,7 +37,7 @@ var _ api.HostStacks = hostStacks{}
 // files is named in full by its reason, so nothing is added to it.
 func apiRefusalWords(w *web.Handler, stack string, err error) string {
 	var secret *secretfiles.Error
-	if w == nil || errors.As(err, &secret) {
+	if errors.As(err, &secret) {
 		return ""
 	}
 	return w.RefusalWords(stack, err)

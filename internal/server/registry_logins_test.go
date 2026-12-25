@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/host"
-
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
@@ -30,6 +29,7 @@ import (
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/registrycheck"
 	"github.com/umayr/brine/internal/registrylogin"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const (
@@ -142,10 +142,8 @@ func TestASavedRegistryLoginIsNowhereElse(t *testing.T) {
 	image := registry + "/app:1"
 
 	s, _, _, _ := dispatcherServer(t)
-	agentDir := filepath.Join(s.cfg.DataDir, "local-agent", "snapshots")
-	if err := os.MkdirAll(agentDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	agentDir := filepath.Join(s.Config.DataDir, "local-agent", "snapshots")
+	testutil.OK(t, os.MkdirAll(agentDir, 0o700))
 	eng := loginEngine{hosttest.NewEngine("one", engine.ContainerInfo{Name: "example-web", Stack: "example", ImageID: "sha256:run", Labels: map[string]string{"dill.service": "web"}}),
 		registrycheck.Local{RepoDigests: []string{registry + "/app@" + digest}, OS: "linux", Architecture: "amd64"}}
 	dill := &loginDeployer{image: image}
@@ -160,11 +158,11 @@ func TestASavedRegistryLoginIsNowhereElse(t *testing.T) {
 		}
 		dill.crash = sync.OnceFunc(link.Close)
 		t.Cleanup(dill.crash)
-		s.EnableLocalAgent(link.Client())
+		s.Hosts.Local = link.Client()
 	}
 	start()
 
-	owner := (&classFixture{authn: s.authn}).signIn(t, "admin", "fixture-only-password")
+	owner := (&classFixture{authn: s.Auth}).signIn(t, "admin", "fixture-only-password")
 	var said strings.Builder
 	do := func(method, path string, form url.Values) string {
 		t.Helper()
@@ -260,7 +258,7 @@ func TestASavedRegistryLoginIsNowhereElse(t *testing.T) {
 	clean("an answer", said.String())
 	clean("the log", logged.String())
 	kept := false
-	err := filepath.WalkDir(s.cfg.DataDir, func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(s.Config.DataDir, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || !entry.Type().IsRegular() {
 			return err
 		}
@@ -299,7 +297,7 @@ func (b *syncBuffer) String() string { b.mu.Lock(); defer b.mu.Unlock(); return 
 // login. The route table refuses other roles; see TestRouteClasses.
 func TestRegistryLoginsAreTheOwnersSessionOnly(t *testing.T) {
 	s, _, _, _ := dispatcherServer(t)
-	owner := (&classFixture{authn: s.authn}).signIn(t, "admin", "fixture-only-password")
+	owner := (&classFixture{authn: s.Auth}).signIn(t, "admin", "fixture-only-password")
 	send := func(path string, form url.Values, change func(*http.Request)) *httptest.ResponseRecorder {
 		r := fixtureRequest(http.MethodPost, path, form.Encode())
 		change(r)
@@ -308,7 +306,7 @@ func TestRegistryLoginsAreTheOwnersSessionOnly(t *testing.T) {
 		return w
 	}
 	session := func(r *http.Request) { r.AddCookie(owner.cookie); r.Header.Set("X-CSRF-Token", owner.csrf) }
-	file := filepath.Join(s.cfg.DataDir, registrylogin.File)
+	file := filepath.Join(s.Config.DataDir, registrylogin.File)
 	form := func() url.Values {
 		return url.Values{"registry": {"GHCR.io"}, "username": {loginUser}, "password": {loginPassword}, "all_hosts": {"on"}, "host": {"local"}}
 	}

@@ -14,6 +14,7 @@ import (
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/repos"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestReleaseNotesLink(t *testing.T) {
@@ -46,22 +47,20 @@ func versionRig(t *testing.T, content func(string) string) (*deployRig, func() s
 	deployOnce(t, r)
 	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS}
 	r.host.Newer = []*agentapi.NewerTag{{Step: "minor", Tag: "9.9", Digest: "sha256:next"}}
-	stack, err := r.handler.store.Get("web")
+	stack, err := r.handler.Stacks.Get("web")
 	if err != nil {
 		t.Fatal(err)
 	}
 	read := func() string {
 		t.Helper()
-		out, err := r.handler.store.ReadFile("web", stack.EffectiveEntrypoint())
+		out, err := r.handler.Stacks.ReadFile("web", stack.EffectiveEntrypoint())
 		if err != nil {
 			t.Fatal(err)
 		}
 		return out
 	}
 	if content != nil {
-		if err := r.handler.store.WriteFile("web", stack.EffectiveEntrypoint(), content(read())); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, r.handler.Stacks.WriteFile("web", stack.EffectiveEntrypoint(), content(read())))
 	}
 	return r, read
 }
@@ -116,7 +115,7 @@ func TestChangeVersionSaysWhereWhenItWillNotWrite(t *testing.T) {
 // followGit makes web a stack of source, with recipe in the checkout it names.
 func followGit(t *testing.T, r *deployRig, recipe string, source map[string]any) (checkout string) {
 	t.Helper()
-	stack, err := r.handler.store.Get("web")
+	stack, err := r.handler.Stacks.Get("web")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,9 +132,7 @@ func followGit(t *testing.T, r *deployRig, recipe string, source map[string]any)
 	meta["git"] = source
 	data, _ = json.Marshal(meta)
 	checkout = filepath.Join(dir, "repo", "apps", "compose.pkl")
-	if err := errors.Join(os.WriteFile(metas[0], data, 0o600), os.MkdirAll(filepath.Dir(checkout), 0o700), os.WriteFile(checkout, []byte(recipe), 0o600)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, errors.Join(os.WriteFile(metas[0], data, 0o600), os.MkdirAll(filepath.Dir(checkout), 0o700), os.WriteFile(checkout, []byte(recipe), 0o600)))
 	return checkout
 }
 
@@ -165,13 +162,11 @@ func TestChangeVersionOfARepositorysStackIsPending(t *testing.T) {
 		}
 	}
 	data := filepath.Dir(filepath.Dir(filepath.Dir(repo)))
-	service := repos.New(data, r.store, gitpkg.New(), r.handler.deploys.Lock)
-	r.handler.EnableRepositories(service)
+	service := repos.New(data, r.store, gitpkg.New(), r.handler.Deploys.Lock)
+	r.handler.Repos = service
 	r.remake(t)
 	at := filepath.Join(data, "repositories", "homelab")
-	if err := errors.Join(os.MkdirAll(at, 0o700), os.WriteFile(filepath.Join(at, "repository.json"), []byte(`{"id":"homelab","url":"example","branch":"main","allow_changes":true}`), 0o600)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, errors.Join(os.MkdirAll(at, 0o700), os.WriteFile(filepath.Join(at, "repository.json"), []byte(`{"id":"homelab","url":"example","branch":"main","allow_changes":true}`), 0o600)))
 	_, location, body := askVersion(r, r.session, "web", "9.9")
 	after, err := os.ReadFile(checkout)
 	if location != "/stacks/web/change" || err != nil || string(after) != recipe || read() != recipe {

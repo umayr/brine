@@ -16,13 +16,12 @@ import (
 // Creating a join command and revoking a host are audited with what the owner
 // named, and the command never reaches the log.
 func TestHostChangesAreAuditedWithoutTheCommand(t *testing.T) {
-	s := auditServer(t)
 	lab, err := hosttest.NewLab(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lab.Close()
-	s.EnableHosts(lab.Manager(), lab.Manager())
+	s := remake(t, auditServer(t), pairedWith(lab.Manager(), lab.Manager()))
 
 	login := httptest.NewRequest("POST", "/login", strings.NewReader(url.Values{"user": {"admin"}, "password": {"synthetic-password"}}.Encode()))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")

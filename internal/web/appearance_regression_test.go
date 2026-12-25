@@ -10,21 +10,19 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestAuthenticatedAppearanceAndPublicAssets(t *testing.T) {
-	authn, err := auth.New(auth.Config{User: "admin", Password: "test-only-password"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "test-only-password"})
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)
-	Mount(router, &Handler{auth: authn, engine: "podman"}, httpx.Timeouts{})
+	newHandler(t, Deps{Auth: authn, Engine: "podman"}).Mount(router)
 
 	// Login styling must work before a session exists. Exercise the embedded
 	// files through the real static route and auth middleware, not disk reads.
@@ -75,16 +73,6 @@ func TestAuthenticatedAppearanceAndPublicAssets(t *testing.T) {
 	}
 }
 
-// Embed interfaces so unexpected calls fail rather than silently emulating
-// unrelated engine/store behavior. These doubles perform no infrastructure IO.
-type dashboardStore struct {
-	store.StackStore
-	stacks []*store.Stack
-	err    error
-}
-
-func (s dashboardStore) List() ([]*store.Stack, error) { return s.stacks, s.err }
-
 // dashboardEngine has no images to list: the Dashboard asks for none.
 type dashboardEngine struct {
 	engine.Engine
@@ -100,7 +88,7 @@ func TestDashboardAvailability(t *testing.T) {
 	unavailable := errors.New("private backend connection detail")
 	for _, tc := range []struct {
 		name            string
-		stackErr        error
+		stacksFail      bool
 		containerErr    error
 		populated       bool
 		want, notWanted []string
@@ -116,7 +104,7 @@ func TestDashboardAvailability(t *testing.T) {
 			notWanted: []string{"Inventory unavailable", "needs you", "data-attention=\"err", "data-attention=\"warn", "No stacks yet"},
 		},
 		{
-			name: "stack failure is independent", stackErr: unavailable,
+			name: "stack failure is independent", stacksFail: true,
 			want:      []string{"Stacks could not be read.", `aria-label="Open: Stacks Inventory unavailable"`, "0 of 0 containers run."},
 			notWanted: []string{" fine.", "No stacks yet", "data-stack-empty", "containers could not be read"},
 		},
@@ -126,21 +114,24 @@ func TestDashboardAvailability(t *testing.T) {
 			notWanted: []string{" fine.", "containers run.", "Stacks could not be read", "ui-mark-ok"},
 		},
 		{
-			name: "all unavailable", stackErr: unavailable, containerErr: unavailable,
+			name: "all unavailable", stacksFail: true, containerErr: unavailable,
 			want:      []string{"Stacks could not be read.", "containers could not be read.", `aria-label="Open: Stacks Inventory unavailable"`, `aria-label="Open: Containers Inventory unavailable"`},
 			notWanted: []string{" fine.", "No stacks yet", "data-stack-empty", "0 of 0"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			st := dashboardStore{err: tc.stackErr}
+			st := testutil.Stacks(t, "")
 			eng := dashboardEngine{containerErr: tc.containerErr}
 			if tc.populated {
-				st.stacks = []*store.Stack{{Name: "example-stack"}}
+				st = testutil.Stacks(t, "", &store.Stack{Name: "example-stack"})
 				eng.containers = []engine.ContainerInfo{{ID: "stopped-id", Name: "stopped-container", State: "exited", Status: "Exited (0) 2 hours ago", Stack: "example-stack"}}
 			}
-			h := &Handler{store: st, agent: agent.NewLocalAgent(eng, nil)}
+			if tc.stacksFail {
+				testutil.Unlisted(t, st)
+			}
+			h := newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(eng, nil)})
 			response := httptest.NewRecorder()
-			h.dashboardBody(response, httptest.NewRequest(http.MethodGet, "/web/dashboard", nil))
+			h.home.dashboardBody(response, httptest.NewRequest(http.MethodGet, "/web/dashboard", nil))
 			body := response.Body.String()
 			if response.Code != http.StatusOK || strings.Contains(body, "template error") {
 				t.Fatalf("dashboard: %d, body %s", response.Code, body)
@@ -160,16 +151,13 @@ func TestDashboardAvailability(t *testing.T) {
 }
 
 func TestRecipeRowsEscapeMetadata(t *testing.T) {
-	rs, err := store.NewFSRecipeStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	rs := testutil.Recipes(t, "")
 	if _, err := rs.Create(`A "quoted" <img src=x onerror=alert(1)>`, `<script>alert(2)</script>`, `<svg onload=alert(3)>`, "// body"); err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{recipes: rs}
+	h := newHandler(t, Deps{Recipes: rs})
 	response := httptest.NewRecorder()
-	h.recipeRows(response, httptest.NewRequest(http.MethodGet, "/web/recipes", nil))
+	h.catalog.recipeRows(response, httptest.NewRequest(http.MethodGet, "/web/recipes", nil))
 	body := response.Body.String()
 	if response.Code != http.StatusOK || !strings.Contains(body, "ui-button") {
 		t.Fatalf("recipe rows: %d, body %s", response.Code, body)

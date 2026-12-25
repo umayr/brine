@@ -2,15 +2,16 @@ package main
 
 import (
 	"context"
-	"github.com/umayr/brine/internal/hostdeploy"
-	"google.golang.org/protobuf/encoding/protojson"
 	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
 
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
 )
 
 // The --synthetic-rollback fixture: "homepage" deploys and fails with its

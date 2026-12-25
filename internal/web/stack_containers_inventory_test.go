@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
@@ -19,6 +20,7 @@ import (
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const inventoryDiagnostic = "synthetic-sensitive-diagnostic"
@@ -37,21 +39,16 @@ func (e *inventoryEngine) ListContainers(context.Context) ([]engine.ContainerInf
 
 func stackInventoryFixture(t *testing.T) *store.FSStore {
 	t.Helper()
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", "config { name = \"demo\" }"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "config { name = \"demo\" }")
 	return st
 }
 
 // stackInventoryRoute reads this machine's engine directly, as a Brine without
 // its own agent does.
-func stackInventoryRoute(st store.StackStore, eng engine.Engine) http.Handler {
+func stackInventoryRoute(t *testing.T, st *store.FSStore, eng engine.Engine) http.Handler {
 	r := chi.NewRouter()
-	Mount(r, &Handler{store: st, agent: agent.NewLocalAgent(eng, nil)}, httpx.Timeouts{Default: 3 * time.Second})
+	newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(eng, nil), Timeouts: httpx.Timeouts{Default: 3 * time.Second}}).Mount(r)
 	return r
 }
 
@@ -92,10 +89,9 @@ func TestStackContainersInventoryEngineStates(t *testing.T) {
 		{"another stack's containers are not this stack's", &inventoryEngine{list: []engine.ContainerInfo{{ID: "zzz999", Name: "other", State: "running", Stack: "elsewhere"}}}, "No containers in this stack."},
 		{"populated", &inventoryEngine{list: []engine.ContainerInfo{running}}, "web"},
 		{"engine unavailable", &inventoryEngine{err: errors.New("cannot connect " + inventoryDiagnostic)}, ""},
-		{"no engine", nil, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			body := requestStackInventory(t, stackInventoryRoute(stackInventoryFixture(t), tc.eng))
+			body := requestStackInventory(t, stackInventoryRoute(t, stackInventoryFixture(t), tc.eng))
 			if tc.want == "" {
 				assertInventoryUnavailable(t, body)
 				return
@@ -123,10 +119,11 @@ func TestStackContainersInventoryAgentStates(t *testing.T) {
 	st := stackInventoryFixture(t)
 	host := &hosttest.DeployHost{}
 	dir := &localDir{host: host}
-	h := &Handler{store: st, agent: agent.NewLocalAgent(nil, nil)}
-	enableDeploys(t, h, hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil), true)
+	h := newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, nil)})
+	enableDeploys(t, h, hosttest.Requests(dir, hostdeploy.NewStore(t.TempDir())), true)
 	route := chi.NewRouter()
-	Mount(route, h, httpx.Timeouts{Default: 3 * time.Second})
+	h.Timeouts = httpx.Timeouts{Default: 3 * time.Second}
+	h.Mount(route)
 	if body := requestStackInventory(t, route); !strings.Contains(body, "No containers in this stack.") || strings.Contains(body, "unavailable") {
 		t.Fatalf("empty: %s", body)
 	}
@@ -167,12 +164,8 @@ func TestStackContainersInventoryWorkspaceFailuresAndRecovery(t *testing.T) {
 				restore = func() error { return os.WriteFile(meta, original, 0600) }
 			case "unsafe workspace":
 				path := filepath.Dir(stack.PklPath)
-				if err := os.Rename(path, path+".saved"); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Symlink(path+".saved", path); err != nil {
-					t.Fatal(err)
-				}
+				testutil.OK(t, os.Rename(path, path+".saved"))
+				testutil.OK(t, os.Symlink(path+".saved", path))
 				// A directory cannot replace a symlink atomically; retain the
 				// unsafe fixture and put the safe workspace back.
 				restore = func() error {
@@ -182,11 +175,9 @@ func TestStackContainersInventoryWorkspaceFailuresAndRecovery(t *testing.T) {
 					return os.Rename(path+".saved", path)
 				}
 			}
-			route := stackInventoryRoute(st, eng)
+			route := stackInventoryRoute(t, st, eng)
 			assertInventoryUnavailable(t, requestStackInventory(t, route))
-			if err := restore(); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, restore())
 			body := requestStackInventory(t, route)
 			if !strings.Contains(body, "No containers in this stack.") || strings.Contains(body, "unavailable") {
 				t.Fatalf("inventory did not recover: %s", body)
@@ -197,7 +188,7 @@ func TestStackContainersInventoryWorkspaceFailuresAndRecovery(t *testing.T) {
 
 func TestStackContainersInventoryEngineFailureRecovers(t *testing.T) {
 	eng := &inventoryEngine{err: errors.New(inventoryDiagnostic)}
-	route := stackInventoryRoute(stackInventoryFixture(t), eng)
+	route := stackInventoryRoute(t, stackInventoryFixture(t), eng)
 	assertInventoryUnavailable(t, requestStackInventory(t, route))
 	eng.err = nil
 	if body := requestStackInventory(t, route); !strings.Contains(body, "No containers in this stack.") || strings.Contains(body, "unavailable") {

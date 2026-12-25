@@ -75,7 +75,7 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 		}
 	}
 	var arrived map[string]bool
-	move := s.moved(in.Stack, in.Host)
+	move := s.Moved(in.Stack, in.Host)
 	if move != "" {
 		arrived = movedVolumes(ctx, c, move)
 	}
@@ -167,14 +167,7 @@ func (o onHost) needsTakeOver() bool {
 // read, or whose owners the agent does not report, are unknown and never none.
 // One that the stack's move wrote there is left out.
 func (s *Service) stackVolumes(ctx context.Context, c agentapi.HostServiceClient, host, stack string, plan *agentapi.DeployPlan, aside map[string]bool) (names []string, other map[string]string, unknown bool) {
-	return listStackVolumes(ctx, c, stack, plan, aside, s.moved(stack, host), false)
-}
-
-func (s *Service) moved(stack, host string) string {
-	if s.Moved == nil {
-		return ""
-	}
-	return s.Moved(stack, host)
+	return listStackVolumes(ctx, c, stack, plan, aside, s.Moved(stack, host), false)
 }
 
 // movedVolumes are the volumes on the host that a move made. One that cannot be

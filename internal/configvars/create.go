@@ -23,10 +23,6 @@ func (s *Store) CreateStack(ctx context.Context, name, entrypoint string, files,
 	if err := store.ValidateStackName(name); err != nil {
 		return nil, err
 	}
-	creator, ok := s.stacks.(store.PreparedCreator)
-	if !ok {
-		return nil, errors.New("stack store unavailable")
-	}
 	release, err := s.ReadLease(ctx)
 	if err != nil {
 		return nil, err
@@ -55,7 +51,7 @@ func (s *Store) CreateStack(ctx context.Context, name, entrypoint string, files,
 	}
 	previous, had := d.Stacks[name]
 	saved := ""
-	stack, err := creator.CreateFilesPrepared(name, entrypoint, files, func(staged *store.Stack) error {
+	stack, err := s.stacks.CreateFilesPrepared(name, entrypoint, files, func(staged *store.Stack) error {
 		id := stackIdentity(staged)
 		d.Stacks[name] = stackValues{CreatedAt: id, Values: maps.Clone(values)}
 		if err := s.save(ctx, d); err != nil {

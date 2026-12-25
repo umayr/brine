@@ -2,42 +2,34 @@ package web
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/umayr/brine/internal/store"
+
+	"github.com/umayr/brine/internal/testutil"
 )
-
-type failingNestedDiscovery struct{ *store.FSStore }
-
-func (f failingNestedDiscovery) LocalEditorFiles(string) ([]string, error) {
-	return nil, errors.New("private error")
-}
 
 func TestNestedDiscoveryFailureKeepsRootEditor(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.NewFSStore(dir)
-	if err != nil {
-		t.Fatal(err)
+	st := testutil.Stacks(t, dir)
+	testutil.Create(t, st, "test", "root content")
+	// More files than the search looks at.
+	for i := range 4097 {
+		testutil.OK(t, os.WriteFile(filepath.Join(dir, "stacks", "test", fmt.Sprint("private-", i)), nil, 0600))
 	}
-	if _, err := st.Create("test", "root content"); err != nil {
-		t.Fatal(err)
-	}
-	recipes, err := store.NewFSRecipeStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := &Handler{store: failingNestedDiscovery{st}, recipes: recipes}
+	h := newHandler(t, Deps{Stacks: st, Recipes: testutil.Recipes(t, "")})
 	r := httptest.NewRequest("GET", "/", nil)
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "test")
 	r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route))
 	w := httptest.NewRecorder()
-	h.stackEditor(w, r)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Nested module list unavailable") || !strings.Contains(w.Body.String(), "root content") || strings.Contains(w.Body.String(), "private error") {
+	h.editor.stackEditor(w, r)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "Nested module list unavailable") || !strings.Contains(w.Body.String(), "root content") || strings.Contains(w.Body.String(), "private-") {
 		t.Fatalf("editor: %d %s", w.Code, w.Body.String())
 	}
 }

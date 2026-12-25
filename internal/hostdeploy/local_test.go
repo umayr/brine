@@ -9,7 +9,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/secretfiles"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A local stack is Brine's own, as it was for the dill program: an existing
@@ -25,16 +25,12 @@ func TestLocalStackIsBrinesOwn(t *testing.T) {
 	if err != nil || rec.TakeOver || rec.NotDeployedByBrine {
 		t.Fatalf("local up: %+v %v", rec, err)
 	}
-	if err := s.Store.Delete(rec); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Store.Delete(rec))
 	in.Host = "h1"
 	if rec, err = s.Plan(context.Background(), in); err != nil || !rec.TakeOver {
 		t.Fatalf("paired up: %+v %v", rec, err)
 	}
-	if err := s.Store.Delete(rec); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Store.Delete(rec))
 	in.Host = LocalHost
 	f.containers = []*agentapi.Container{{Stack: "web", Labels: map[string]string{"dill.secret-enabled": "true"}}}
 	if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrTakeOverLabel) {
@@ -59,18 +55,11 @@ func TestLocalSecretsUseTheLocalTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	dataDir := t.TempDir()
-	stacks, err := store.NewFSStore(dataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stacks.Create("web", "value = 1\n"); err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, dataDir)
+	testutil.Create(t, stacks, "web", "value = 1\n")
 	records := secretfiles.NewStore(dataDir, stacks)
 	s.Secrets = secretfiles.NewManager(records)
-	if err := records.Submitted("web", secretfiles.LocalTarget, rec.RequestID, []secretfiles.Requirement{{Name: "db", Mode: "0400"}}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, records.Submitted("web", secretfiles.LocalTarget, rec.RequestID, []secretfiles.Requirement{{Name: "db", Mode: "0400"}}))
 	rec.State = StateSending
 	s.Store.Save(rec)
 	f.status = result(OutcomeSucceeded, "")

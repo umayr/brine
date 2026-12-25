@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A request that ends while another check of the stack runs gives up rather
@@ -33,9 +35,7 @@ func TestUndeployedReadsAChangeOnce(t *testing.T) {
 	if r.Undeployed(r.stack(t)) {
 		t.Fatal("just deployed")
 	}
-	if err := r.stacks.WriteFile("web", "compose.pkl", r.recipe(t)+"// changed\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.stacks.WriteFile("web", "compose.pkl", r.recipe(t)+"// changed\n"))
 	if !r.Undeployed(r.stack(t)) {
 		t.Fatal("changed")
 	}

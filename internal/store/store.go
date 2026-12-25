@@ -106,100 +106,6 @@ func (s *Stack) EffectiveEntrypoint() string {
 	return entrypointOrDefault(s.Entrypoint)
 }
 
-// StackStore manages stack metadata and .pkl file storage.
-type StackStore interface {
-	// List returns all registered stacks.
-	List() ([]*Stack, error)
-
-	// Get returns a single stack by name. An absent stack returns ErrStackNotFound or wraps it.
-	Get(name string) (*Stack, error)
-
-	// Create registers a new stack and writes its .pkl content to disk.
-	Create(name, pklContent string) (*Stack, error)
-
-	// Update rewrites the entrypoint .pkl content for an existing stack.
-	Update(name, pklContent string) (*Stack, error)
-
-	// Delete removes the stack and all its files from disk.
-	Delete(name string) error
-
-	// ReadPkl returns the current entrypoint .pkl file content for a stack.
-	ReadPkl(name string) (string, error)
-
-	// Multi-file methods
-
-	// Files returns all .pkl filenames in the stack directory.
-	Files(name string) ([]string, error)
-
-	// SourceFiles is Files for sending the files to be deployed: a file that
-	// cannot be opened is an error naming it, not a file left out.
-	SourceFiles(name string) ([]string, error)
-
-	// SourceReport is SourceFiles with notes on what the search left out.
-	SourceReport(name string) (files, notes []string, err error)
-
-	// GitSourceFiles is SourceFiles for a Git stack's own files: links are
-	// listed for the archive to judge, and any other file that cannot be opened
-	// is an error naming it.
-	GitSourceFiles(name string) ([]string, error)
-
-	// ReadSourceFile is ReadFile for the files SourceFiles lists, which include
-	// Pkl modules below the top level.
-	ReadSourceFile(name, filename string) (string, error)
-
-	// ReadFile returns the content of a specific file within the stack.
-	ReadFile(name, filename string) (string, error)
-
-	// WriteFile writes (or creates) a specific file within the stack.
-	WriteFile(name, filename, content string) error
-
-	// DeleteFile removes a file from the stack. Returns an error if it is the entrypoint.
-	DeleteFile(name, filename string) error
-
-	// SetEntrypoint changes the entrypoint file for the stack.
-	SetEntrypoint(name, filename string) error
-
-	// SetHost sets the paired host the stack deploys to, or "" for this
-	// machine. It changes nothing on either target.
-	SetHost(name, host string) error
-
-	// SetAutoRollback sets whether automatic deploys of the stack roll back.
-	SetAutoRollback(name string, on bool) error
-
-	// SetApproval sets whether another person than the planner has to apply the
-	// stack's plans, and records that by did so.
-	SetApproval(name string, required bool, by string) error
-
-	// RecordChange and RecordGlobalChange record who changed what a plan
-	// reads, Changers answers who did since the last approved deploy, and
-	// ChangesDeployed ends that for what such a deploy read.
-	RecordChange(name, by string) error
-	RecordGlobalChange(by string) error
-	Changers(name string) ([]string, error)
-	ChangesDeployed(name string, through time.Time) error
-
-	AgentSources
-
-	// Git-backed stack methods
-
-	// CreateFromGit registers a new stack whose files live in a cloned Git repo.
-	// The repo must already be cloned at the path returned by RepoDir(name).
-	// entrypoint is the filename within {repoDir}/{src.Folder} to use as the pkl entrypoint.
-	CreateFromGit(name string, src *GitSource, entrypoint string) (*Stack, error)
-
-	// UpdateGitStatus records the result of the most recent git pull/sync.
-	// On failure (syncErr is nonempty), commit is ignored and the last successful commit is preserved.
-	UpdateGitStatus(name, commit, syncErr string, syncTime time.Time) error
-
-	// UpdateGitSource updates the mutable git configuration fields (branch, folder,
-	// auto_deploy, poll_interval). Does not affect sync status fields.
-	UpdateGitSource(name string, src *GitSource) error
-
-	// RepoDir returns the absolute path of the git clone directory for a stack.
-	// Returns the computed path even before the stack is registered.
-	RepoDir(name string) (string, error)
-}
-
 // Recipe represents a reusable Pkl fragment stored in the recipes library.
 type Recipe struct {
 	Slug        string    `json:"slug"`
@@ -237,18 +143,6 @@ type RecipeStore interface {
 
 	// Delete removes a recipe.
 	Delete(slug string) error
-}
-
-// BinaryFiles is a store that keeps the files of a stack as bytes: a plain file
-// of a workspace stack, such as a certificate, need not be text.
-type BinaryFiles interface {
-	ReadFileBytes(name, filename string) ([]byte, error)
-	WriteFileBytes(name, filename string, data []byte) error
-}
-
-// GitFiles reads the files of a Git stack's folder that the stack deploys.
-type GitFiles interface {
-	ReadGitFile(name, filename string) ([]byte, error)
 }
 
 // MaxFileBytes is the most a stack's source may hold in all, and so the most

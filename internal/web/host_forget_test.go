@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func forgetPage(t *testing.T, r *deployRig) string {
@@ -20,9 +21,7 @@ func forgetPage(t *testing.T, r *deployRig) string {
 // Forget replaces Delete only while the stack's host cannot answer one.
 func TestStackPageOffersForgetOnlyWithoutItsHost(t *testing.T) {
 	r := newDeployRig(t)
-	if err := r.store.SetHost("web", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("web", "h1"))
 	offered := func() bool { return strings.Contains(forgetPage(t, r), "<span>Forget this stack</span>") }
 	if offered() {
 		t.Fatal("offered for a connected host")
@@ -38,9 +37,7 @@ func TestStackPageOffersForgetOnlyWithoutItsHost(t *testing.T) {
 	if !offered() {
 		t.Fatal("not offered for a refused host")
 	}
-	if err := r.svc.Store.Save(unresolved); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.svc.Store.Save(unresolved))
 	if offered() {
 		t.Fatal("offered over an unresolved request while the host is paired")
 	}
@@ -59,7 +56,7 @@ func TestAForgottenStacksRequestDoesNotBlockItsName(t *testing.T) {
 		State: hostdeploy.StateSending, CreatedAt: time.Now().Add(-time.Hour).UTC()}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := r.handler.deploys.Unresolved("web"); err != nil || got {
+	if got, err := r.handler.Deploys.Unresolved("web"); err != nil || got {
 		t.Fatalf("unresolved=%v err=%v", got, err)
 	}
 }

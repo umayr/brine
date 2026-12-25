@@ -8,7 +8,8 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type namedClient struct {
@@ -49,15 +50,12 @@ func TestHostsRoutesLocalAndPairedHosts(t *testing.T) {
 
 // A Service without what it must have is refused, by name, when it is made.
 func TestNewRefusesWhatMustNotBeMissing(t *testing.T) {
-	stacks, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	requests := hostdeploy.New(&Hosts{}, hostdeploy.NewStore(t.TempDir()), nil)
+	stacks := testutil.Stacks(t, "")
+	requests := hosttest.Requests(nil, hostdeploy.NewStore(t.TempDir()))
 	for missing, d := range map[string]Deps{
-		"stacks":   {Requests: requests, Hosts: &Hosts{}},
-		"requests": {Stacks: stacks, Hosts: &Hosts{}},
-		"hosts":    {Stacks: stacks, Requests: requests},
+		"stacks": {Requests: requests, Hosts: &Hosts{}},
+		"Store":  {Stacks: stacks, Hosts: &Hosts{}},
+		"hosts":  {Stacks: stacks, Requests: requests},
 	} {
 		if s, err := New(d); s != nil || err == nil || !strings.Contains(err.Error(), missing) {
 			t.Errorf("without %s: %v %v", missing, s, err)

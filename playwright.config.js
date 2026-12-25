@@ -17,7 +17,6 @@ if (managedAuth) {
   process.env.BRINE_BACKUP_UNREADABLE_BASE_URL = testURL(93);
   process.env.BRINE_DEPLOYED_FIXTURE_BASE_URL ||= testURL(141);
   process.env.BRINE_ACTIVITY_FIXTURE_BASE_URL ||= testURL(150);
-  process.env.BRINE_ACTIVITY_OFF_BASE_URL ||= testURL(151);
   process.env.BRINE_ACTIVITY_UNREADABLE_BASE_URL ||= testURL(152);
   process.env.BRINE_HOSTS_FIXTURE_BASE_URL ||= testURL(260);
   process.env.BRINE_HOSTS_HISTORY_BASE_URL ||= testURL(263);
@@ -82,7 +81,6 @@ module.exports = defineConfig({
       hosts('--moves', 282),
       fixture('--synthetic-managed-secrets', 161),
       fixture('--synthetic-activity', 150),
-      fixture('--synthetic-activity --activity-mode deploys-off', 151),
       fixture('--synthetic-activity --activity-mode unreadable', 152),
       ...[['ok', 91], ['failing', 92], ['unreadable', 93]].map(([mode, offset]) => fixture(`--synthetic-backup ${mode}`, offset)),
       fixture('--synthetic-deployed --scenario busy', 141),

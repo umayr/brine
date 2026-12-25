@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A second Brine on the same data folder refuses at once and names the first,
@@ -48,9 +50,7 @@ func TestInstanceLockNeedsARegularFile(t *testing.T) {
 		"folder": func(p string) error { return os.Mkdir(p, 0o700) },
 	} {
 		dir := t.TempDir()
-		if err := create(filepath.Join(dir, instanceLockName)); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, create(filepath.Join(dir, instanceLockName)))
 		if f, err := lockInstance(dir, true); err == nil {
 			f.Close()
 			t.Fatalf("%s: locked", name)
@@ -77,9 +77,7 @@ func TestInstanceLockIsReleasedWhenItsHolderDies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, child.Start())
 	if line, err := bufio.NewReader(out).ReadString('\n'); err != nil || line != "locked\n" {
 		child.Process.Kill()
 		t.Fatalf("child: %q %v", line, err)
@@ -89,9 +87,7 @@ func TestInstanceLockIsReleasedWhenItsHolderDies(t *testing.T) {
 		child.Process.Kill()
 		t.Fatalf("while the child holds it: %v", err)
 	}
-	if err := child.Process.Kill(); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, child.Process.Kill())
 	child.Wait()
 	f, err := lockInstance(dir, true)
 	if err != nil {
@@ -128,9 +124,7 @@ func TestBrineRefusesADataFolderInUse(t *testing.T) {
 // The offline commands refuse while a Brine holds the data folder.
 func TestOfflineCommandsRefuseADataFolderInUse(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.Chmod(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Chmod(dir, 0o700))
 	held, err := lockInstance(dir, true)
 	if err != nil {
 		t.Fatal(err)
@@ -142,9 +136,7 @@ func TestOfflineCommandsRefuseADataFolderInUse(t *testing.T) {
 		fs := flag.NewFlagSet("brine", flag.ContinueOnError)
 		fs.String("data-dir", "", "")
 		fs.Bool("reset-owner-password", false, "")
-		if err := fs.Parse([]string{"--data-dir", dir, "--reset-owner-password"}); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, fs.Parse([]string{"--data-dir", dir, "--reset-owner-password"}))
 		if err := resetOwnerPassword(fs, dir, "", io.Discard); err == nil || err.Error() != want {
 			t.Fatalf("reset: %v", err)
 		}

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // Retired options must stop startup rather than be accepted and ignored.
@@ -98,9 +99,7 @@ func TestGeneratedCredentialsShownOnceAndNotLoggedOrStored(t *testing.T) {
 		t.Fatal("secrets offered again", err)
 	}
 	// A file this Brine does not know is named, with what to do.
-	if err := os.WriteFile(cfg.DataDir+"/credentials.json", append([]byte(`{"from_a_newer_brine":1,`), raw[1:]...), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(cfg.DataDir+"/credentials.json", append([]byte(`{"from_a_newer_brine":1,`), raw[1:]...), 0o600))
 	_, err = buildAuth(cfg, &shown)
 	if err == nil || !strings.Contains(err.Error(), "credentials.json is damaged, or a newer Brine wrote it") || !strings.Contains(err.Error(), "docs/upgrading.md") || shown.Len() != 0 {
 		t.Fatalf("a newer credentials.json: %v", err)
