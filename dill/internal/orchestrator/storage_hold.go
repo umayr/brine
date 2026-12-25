@@ -12,7 +12,6 @@ import (
 	"github.com/containers/podman/v5/pkg/bindings/containers"
 	"github.com/containers/podman/v5/pkg/specgen"
 	"github.com/docker/docker/api/types/mount"
-	"github.com/docker/docker/api/types/versions"
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 
 	"github.com/umayr/brine/dill/internal/config"
@@ -28,16 +27,12 @@ func holdTarget(target string) bool {
 
 func holdPath(i int) string { return config.StorageHoldDir + "/" + strconv.Itoa(i) }
 
-// holdMounts are the marker files of a container. An engine that cannot mount
-// one file of a volume would mount all of it, so there volumes hold nothing.
+// holdMounts are the marker files of a container.
 func (d *DockerEngine) holdMounts(holds []config.VolumeMount, stack string) []mount.Mount {
 	var out []mount.Mount
 	for i, h := range holds {
 		m := mount.Mount{Type: mount.TypeBind, Source: path.Join(h.Source, h.Expect.File), Target: holdPath(i), ReadOnly: true}
 		if h.Type == "volume" {
-			if versions.LessThan(d.cli.ClientVersion(), "1.45") {
-				continue
-			}
 			m.Type, m.Source = mount.TypeVolume, h.EngineName(stack)
 			m.VolumeOptions = &mount.VolumeOptions{NoCopy: true, Subpath: h.Expect.File}
 		}
@@ -65,6 +60,7 @@ func hold(kind, source, file string) config.VolumeMount {
 }
 
 // addHolds is holdMounts for Podman, which mounts one file of a volume from 5.4.
+// An older one would mount all of it, so there volumes hold nothing.
 func (p *PodmanEngine) addHolds(s *specgen.SpecGenerator, holds []config.VolumeMount, stack string) {
 	version := bindings.ServiceVersion(p.conn)
 	for i, h := range holds {

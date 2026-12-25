@@ -97,15 +97,9 @@ func TestUpdateWithAFailedPullIsFailed(t *testing.T) {
 	}
 }
 
-// A host that does not offer up offers no update, and a saved update whose
-// request lost its pull policy is never sent.
+// A saved update whose request lost its pull policy is never sent.
 func TestUpdateRefusals(t *testing.T) {
-	s, in := setup(t, removalHost("stop"))
-	in.Action = ActionUpdate
-	if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrNotDeployable) {
-		t.Fatalf("plan on a host without up: %v", err)
-	}
-	s, in = setup(t, newFake())
+	s, in := setup(t, newFake())
 	rec, err := s.Plan(context.Background(), in)
 	if err != nil {
 		t.Fatal(err)
@@ -133,7 +127,7 @@ func TestPullsOfAnImageSharedWithANeverService(t *testing.T) {
 		{Reference: "shared:1", Pull: "never", Services: []string{"b"}},
 		{Reference: "local:1", Pull: "never", Services: []string{"c"}},
 	}}}
-	got, err := PullsOf(plan, true)
+	got, err := PullsOf(plan)
 	if err != nil || !slices.Equal(got.Refs(), []string{"shared:1"}) || !slices.Equal(got.Kept, []string{"b", "c"}) || !slices.Equal(got.NotPulled, []string{"c"}) {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -146,14 +140,11 @@ func TestPullsOfJobsAndPlatforms(t *testing.T) {
 		{Reference: "present:1", Pull: "missing", Id: "sha256:1", Jobs: []string{"seed"}},
 		{Reference: "absent:1", Pull: "missing", Jobs: []string{"init"}},
 	}}}
-	got, err := PullsOf(plan, true)
-	if err != nil || !slices.Equal(got.Refs(), []string{"absent:1", "always:1", "app:1"}) || len(got.Platform) != 0 || got.Images[0] != (Pull{"app:1", "linux/arm64"}) {
+	got, err := PullsOf(plan)
+	if err != nil || !slices.Equal(got.Refs(), []string{"absent:1", "always:1", "app:1"}) || got.Images[0] != (Pull{"app:1", "linux/arm64"}) {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if got, err = PullsOf(plan, false); err != nil || !slices.Equal(got.Platform, []string{"web"}) {
-		t.Fatalf("without platform pulls: %+v %v", got, err)
-	}
-	if _, err := PullsOf(&agentapi.DeployPlan{}, true); !errors.Is(err, ErrNoImages) {
+	if _, err := PullsOf(&agentapi.DeployPlan{}); !errors.Is(err, ErrNoImages) {
 		t.Fatalf("a plan without images: %v", err)
 	}
 }

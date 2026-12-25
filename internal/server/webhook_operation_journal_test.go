@@ -178,7 +178,6 @@ func TestUpdateAndJobAreJournaledOnce(t *testing.T) {
 	for _, action := range []hostdeploy.Action{hostdeploy.ActionUpdate, hostdeploy.ActionJob} {
 		t.Run(string(action), func(t *testing.T) {
 			s, _, host, _ := hostAutomationRig(t)
-			host.actions = []string{"up", "job"}
 			var out hostdeploy.AutomateResult
 			var err error
 			if action == hostdeploy.ActionJob {

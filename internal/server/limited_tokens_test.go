@@ -205,7 +205,7 @@ func TestAPlanNamesNoOtherStacksContainer(t *testing.T) {
 // an agent wrote.
 func TestALimitedTokenApprovesNothing(t *testing.T) {
 	rig := newLimitedRig(t)
-	rig.host.actions, rig.host.outcome, rig.host.images = []string{"up", "pull", "recover"}, "succeeded", &agentapi.PlanImages{}
+	rig.host.outcome, rig.host.images = "succeeded", &agentapi.PlanImages{}
 	token := rig.limited("ci", auth.RightDeploy, "app")
 	testutil.OK(t, rig.stacks.SetApproval("app", true, "carol"))
 	id := rig.ok(token, "POST", "/api/stacks/app/update/pull", nil)["request_id"]

@@ -79,18 +79,17 @@ func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
 	}
 }
 
-// The stack page offers the reviewed Plan, Stop and Down for a local stack, and
-// only what the agent lists beyond them; delete stays on the dill program.
+// The stack page offers the reviewed actions for a local stack; delete stays on
+// the dill program.
 func TestLocalStackPageReviewsDeploysAndKeepsTheOtherActions(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
-	r.host.Actions = []string{"up", "stop", "down"}
 	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	for _, unlisted := range []string{"runAction('start'", "runAction('restart'", "runAction('teardown'", `id="host-start-button"`, `id="host-restart-button"`, `id="host-teardown-button"`} {
+	for _, unlisted := range []string{"runAction('start'", "runAction('restart'", "runAction('teardown'"} {
 		if strings.Contains(body, unlisted) {
-			t.Errorf("page offers %s although the agent does not list it", unlisted)
+			t.Errorf("page offers %s", unlisted)
 		}
 	}
-	for _, want := range []string{`id="host-plan-button"`, `id="host-stop-button"`, `id="host-down-button"`, `id="stack-delete-button"`, "/static/host-deploy.js", `id="stack-host-history"`} {
+	for _, want := range []string{`id="host-plan-button"`, `id="host-start-button"`, `id="host-restart-button"`, `id="host-teardown-button"`, `id="host-stop-button"`, `id="host-down-button"`, `id="stack-delete-button"`, "/static/host-deploy.js", `id="stack-host-history"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %s", want)
 		}
@@ -141,7 +140,6 @@ func TestLocalStackWithoutLocalDeploysCannotDeploy(t *testing.T) {
 func TestExistingLocalStackDeploysAndGoesDownWithoutHistory(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	r.host.Verb = "recreate"
-	r.host.Actions = []string{"up", "stop", "down"}
 	r.host.Existing = []*agentapi.Container{{Stack: "web"}}
 	r.host.Answered = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: "succeeded"}}}
 	w := r.post("/web/stacks/web/host/plan", nil)

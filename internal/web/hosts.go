@@ -1,7 +1,6 @@
 package web
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -155,7 +154,10 @@ type hostView struct {
 	Tone, Label, Note string
 	// Reason is the full reason a host was refused, for its own page; Note
 	// is the short form the list shows.
-	Reason    string
+	Reason string
+	// Upgrade is the command that gives a host refused for its version the
+	// right agent.
+	Upgrade   string
 	Connected bool
 	Described bool
 	// LastKnown marks details read from an earlier connection.
@@ -171,7 +173,7 @@ type hostView struct {
 	EngineKnown        bool
 	EngineDown         bool
 
-	// Metrics says what the CPU, Memory and Disk cells can show: live, off,
+	// Metrics says what the CPU, Memory and Disk cells can show: live,
 	// waiting or none.
 	Metrics     string
 	MetricsNote string
@@ -286,7 +288,11 @@ func buildHostView(host hosts.Host) hostView {
 		if info != nil && info.MemoryTotalBytes != nil {
 			v.Memory = known(hostBytes(info.GetMemoryTotalBytes()))
 		}
-		if e := d.GetEngine(); e != nil {
+		switch e := d.GetEngine(); {
+		case e.GetRefused() != "":
+			v.EngineDown = true
+			v.Engine, v.EngineNote = "Unavailable", e.GetRefused()+"."
+		case e != nil:
 			v.EngineKnown = true
 			v.Engine = engineName(e.GetKind())
 			if e.GetVersion() != "" {
@@ -295,15 +301,15 @@ func buildHostView(host hosts.Host) hostView {
 			if e.GetRootless() {
 				v.Engine += ", rootless"
 			}
-		} else {
+		default:
 			v.EngineDown = true
-			v.Engine, v.EngineNote = "Unavailable", "The agent could not reach its container engine."
+			v.Engine, v.EngineNote = "Unavailable", "The agent is connected but cannot reach its container engine."
 		}
 	}
 
 	switch {
 	case host.Refused != "":
-		v.Tone, v.Label, v.Note, v.Reason = "err", hostRefused, cmp.Or(host.RefusedNote, "On the engine Brine itself uses"), host.Refused
+		v.Tone, v.Label, v.Note, v.Reason, v.Upgrade = "err", hostRefused, host.RefusedNote, host.Refused, host.Upgrade
 		v.Metrics, v.MetricsNote = "none", "Refused"
 	case !host.Connected:
 		v.Tone, v.Label = "unknown", hostDisconnected
@@ -317,16 +323,12 @@ func buildHostView(host hosts.Host) hostView {
 	case host.Checking:
 		v.Tone, v.Label, v.Note = "unknown", hostConnected, "Checking whether this host's engine is the one Brine itself uses. It is not used until Brine can tell."
 	case v.EngineDown:
-		v.Tone, v.Label, v.Note = "err", hostEngineDown, "The agent is connected but cannot reach its container engine."
+		v.Tone, v.Label, v.Note = "err", hostEngineDown, v.EngineNote
 	default:
 		v.Tone, v.Label = "ok", hostConnected
 	}
 	if host.Connected && d != nil && host.Refused == "" {
-		if hasFeature(d, agentapi.Feature_FEATURE_HOST_METRICS) {
-			v.Metrics = "live"
-		} else {
-			v.Metrics, v.MetricsNote = "off", "This host's agent does not report metrics"
-		}
+		v.Metrics = "live"
 	}
 	return v
 }

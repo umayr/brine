@@ -108,7 +108,7 @@ agent; they are sent marked as data.
   outside that copy, writes no secret file and changes nothing. It takes at most 45
   seconds. It is given only the variables that the stack's saved files have as
   `read("env:BRINE_VAR_NAME")` or `read?(…)`, in a comment too; others are named,
-  not given. A host whose agent is too old plans no draft.
+  not given.
   Before it, Brine downloads the Dill schema of its own version, once, when the
   draft names it; nothing of the draft is evaluated for that.
 - **Its memory is not bounded well.** On Linux Pkl gets a data limit of 512 MB.

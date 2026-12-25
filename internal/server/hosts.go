@@ -17,7 +17,7 @@ import (
 func (s *Server) openDeploys() error {
 	s.repos = repos.New(s.Config.DataDir, s.Stacks, s.Git, s.versions, func(ctx context.Context, name string) (func(), error) { return s.deploys.Lock(ctx, name) })
 	requests := hostdeploy.Deps{Store: hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys")), Secrets: s.secrets,
-		BrineVersion: s.Config.Version, Login: s.registryLogins.For, Journal: webhookDeployJournal{s}, OnWaiting: s.publishWaiting}
+		Login: s.registryLogins.For, Journal: webhookDeployJournal{s}, OnWaiting: s.publishWaiting}
 	// The moves are opened after this, once there is a Service that they can ask.
 	requests.Moving = func(stack string) error { return s.moves.Held(stack) }
 	requests.Moved = func(stack, host string) string { return s.moves.Arrived(stack, host) }

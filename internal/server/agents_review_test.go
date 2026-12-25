@@ -396,7 +396,6 @@ func TestAnAgentIsNoSecondPerson(t *testing.T) {
 		testutil.Write(t, secret, oidctest.ClientSecret)
 		testutil.OK(t, f.authn.EnableOIDC(auth.OIDCConfig{PublicURL: "http://127.0.0.1:8080", Issuer: provider.URL, ClientID: oidctest.ClientID, ClientSecretFile: secret, OwnerGroup: "owners"}))
 	})
-	rig.host.actions = []string{"up", "recover"}
 	d := rig.withTriggers()
 	trigger := rig.trigger(d, webhooks.Trigger{Name: "ci", Action: "deploy", Enabled: true})
 	people := &ssoServer{rig.classFixture, provider}

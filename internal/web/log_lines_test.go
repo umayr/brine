@@ -20,21 +20,17 @@ func TestLogLinesAreCleanedAndCut(t *testing.T) {
 		"control":         {"a\x00\x08b\tc", "ab\tc"},
 		"not text":        {"a\xffb", "a�b"},
 	} {
-		at, got, err := readLogLine(bufio.NewReader(strings.NewReader(stamp+tc.in+"\n")), true)
+		at, got, err := readLogLine(bufio.NewReader(strings.NewReader(stamp + tc.in + "\n")))
 		if err != nil || got != tc.want || at.Nanosecond() != 5e8 {
 			t.Errorf("%s: %q %v %v", name, got, at, err)
 		}
 	}
 	r := bufio.NewReaderSize(strings.NewReader(stamp+strings.Repeat("é", maxLogLine)+"\nnext"), maxLogLine+64)
-	if _, got, err := readLogLine(r, true); err != nil || len(got) > maxLogLine+len(logCut) || !strings.HasSuffix(got, logCut) || strings.Contains(got, "�") {
+	if _, got, err := readLogLine(r); err != nil || len(got) > maxLogLine+len(logCut) || !strings.HasSuffix(got, logCut) || strings.Contains(got, "�") {
 		t.Fatalf("long line: %d %v", len(got), err)
 	}
-	if _, got, err := readLogLine(r, true); err != nil || got != "next" {
+	if _, got, err := readLogLine(r); err != nil || got != "next" {
 		t.Fatalf("the line after a long one: %q %v", got, err)
-	}
-	// Where the engine gives no times, a time the container wrote is its text.
-	if at, got, _ := readLogLine(bufio.NewReader(strings.NewReader(stamp+"own\n")), false); !at.IsZero() || got != stamp+"own" {
-		t.Errorf("untimed: %v %q", at, got)
 	}
 }
 

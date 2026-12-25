@@ -95,6 +95,9 @@ func hostAttention(in attentionInput) []attentionItem {
 		case host.Description != nil && host.Description.GetEngine().GetId() == "":
 			item.Sev, item.Kind = attentionErr, "Engine unavailable"
 			item.Reason = "The agent is connected but its container engine is not answering."
+			if why := host.Description.GetEngine().GetRefused(); why != "" {
+				item.Reason = why + "."
+			}
 			item.AtLabel = "last answered"
 		default:
 			read := in.HostContainers[host.ID]

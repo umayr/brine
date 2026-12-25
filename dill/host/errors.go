@@ -4,18 +4,6 @@ package host
 // callers treat one they do not know as a failure of its outcome.
 type Reason string
 
-// Base is the reason a consumer that does not know r should treat it as. A
-// reason added after [ReasonInvalidConfig] for a kind of invalid recipe has it
-// as its base, so a client that only knows the older code still refuses the
-// request and shows Detail. Every other reason is its own base.
-func (r Reason) Base() Reason {
-	switch r {
-	case ReasonSecretUnavailable, ReasonDataLeftBehind:
-		return ReasonInvalidConfig
-	}
-	return r
-}
-
 const (
 	// The request.
 	ReasonInvalidRequest  Reason = "invalid_request"
@@ -30,7 +18,6 @@ const (
 	// ReasonSecretUnavailable is a recipe that needs a secret or a secret
 	// source that is not available. Detail is the fixed text "Secret
 	// configuration or source unavailable.", and nothing more is said of why.
-	// It is a kind of [ReasonInvalidConfig]; see [Reason.Base].
 	ReasonSecretUnavailable Reason = "secret_unavailable"
 
 	// Checked before the first change.
@@ -56,8 +43,7 @@ const (
 	// ReasonDataLeftBehind is a container whose bind source would move from a
 	// path that holds data to one that is missing, empty or does not keep that
 	// data as it is. Nothing is changed. Detail names both paths and says to move
-	// the data first, or move the old path aside to leave it behind. It is a kind
-	// of [ReasonInvalidConfig]; see [Reason.Base].
+	// the data first, or move the old path aside to leave it behind.
 	ReasonDataLeftBehind Reason = "data_left_behind"
 
 	// ReasonUpdateInterrupted is a stack where an update with [Request.Rollback]
@@ -97,6 +83,7 @@ const (
 
 	// While running.
 	ReasonEngineUnavailable Reason = "engine_unavailable"
+	ReasonEngineTooOld      Reason = "engine_too_old" // Detail names both versions
 	ReasonEngineError       Reason = "engine_error"
 	ReasonImageUnavailable  Reason = "image_unavailable"
 	ReasonUnhealthy         Reason = "unhealthy" // did not become ready: unhealthy, crash-looping, or exited and not restarted; see Detail

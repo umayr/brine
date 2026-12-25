@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"slices"
 	"testing"
 
 	"github.com/umayr/brine/dill/host"
@@ -19,6 +18,25 @@ func engineOptions(t *testing.T, kind host.EngineKind, socket string) host.Optio
 		t.Fatal(err)
 	}
 	return host.Options{Engine: kind, Socket: socket, StateDir: state, SecretsDir: "/run/dill/secrets", PklPath: "/usr/bin/pkl", PklCacheDir: "/var/cache/pkl"}
+}
+
+// An engine that became too old has a reason of its own, so that nobody waits
+// for it as for one that does not answer.
+func TestAnOldEngineIsRefused(t *testing.T) {
+	for _, kind := range []host.EngineKind{host.Docker, host.Podman} {
+		engine := newFakeEngine(t)
+		h, err := host.Open(t.Context(), engineOptions(t, kind, engine.Socket))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer h.Close()
+		engine.set(func() { engine.podman = "4.8.3" })
+		_, err = h.Info(t.Context())
+		var failure *host.Error
+		if !errors.As(err, &failure) || failure.Reason != host.ReasonEngineTooOld || failure.Detail != "Podman 4.8.3 is too old: Podman 4.9 or newer is needed" {
+			t.Errorf("%s: %+v", kind, err)
+		}
+	}
 }
 
 func TestInfoIdentifiesTheEngine(t *testing.T) {
@@ -49,7 +67,7 @@ func TestInfoIdentifiesTheEngine(t *testing.T) {
 				}
 			}
 			first := info()
-			if first.EngineID != want || first.API != host.APIVersion || first.Engine != kind || !first.SecretFiles || !slices.Equal(first.Actions, []host.Action{host.Up, host.Stop, host.Down, host.Remove, host.Teardown, host.Start, host.Restart, host.Job, host.Recover}) {
+			if first.EngineID != want || first.Engine != kind || !first.SecretFiles {
 				t.Fatal(first)
 			}
 			// A renamed host is the same engine.

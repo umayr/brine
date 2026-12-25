@@ -15,7 +15,7 @@ import (
 // old containers back on the new file, and the record says so.
 func TestGitAutoDeployReplacingABoundFileGoesWithoutRollback(t *testing.T) {
 	r := newDeployRig(t)
-	r.host.Actions, r.host.RollbackRefusal = []string{"up", "recover"}, host.RollbackChangesFile+"web/app.conf"
+	r.host.RollbackRefusal = host.RollbackChangesFile + "web/app.conf"
 	gitAutoDeployStack(t, r)
 	testutil.OK(t, r.store.SetHost("g", "h1"))
 	out, err := r.handler.Deploys.AutoDeployGit(context.Background(), "g")

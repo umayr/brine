@@ -46,7 +46,8 @@ Then look at Brine's log: a file it cannot read is named there with what is off.
 Sign in, and check that stacks and history are there.
 
 Upgrade the [agents of other hosts](hosts.md#change-upgrade-move-remove) after
-Brine, one at a time. Until then they work, without what is new.
+Brine: it does not use an agent of another version. Until then their apps keep
+running, and Brine shows those hosts as **Refused**, with the command to run.
 
 A stack keeps the schema version its recipe names. Nothing is deployed again.
 

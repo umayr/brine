@@ -182,26 +182,6 @@ const EnginePullErrorRecord = "{\"error\":\"the engine reported a pull error\"}\
 // definitely a missing or wrong login.
 const EnginePullLoginRecord = "{\"error\":\"" + agentapi.PullLoginText + "\"}\n"
 
-// CheckImageAccess asks the engine what the registry answers without a login.
-func (s *Service) CheckImageAccess(ctx context.Context, request *agentapi.CheckImageAccessRequest) (*agentapi.CheckImageAccessResponse, error) {
-	ref := request.GetReference()
-	if _, err := reference.ParseNormalizedNamed(ref); err != nil {
-		return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "not an image reference")
-	}
-	ctx, cancel := context.WithTimeout(ctx, readTimeout)
-	defer cancel()
-	out := &agentapi.CheckImageAccessResponse{}
-	if checker, ok := s.Engine.(engine.ImageAccessChecker); ok {
-		switch checker.CheckImageAccess(ctx, ref) {
-		case engine.ImageAccessOpen:
-			out.Access = agentapi.ImageAccess_IMAGE_ACCESS_OPEN
-		case engine.ImageAccessLoginRequired:
-			out.Access = agentapi.ImageAccess_IMAGE_ACCESS_LOGIN_REQUIRED
-		}
-	}
-	return out, nil
-}
-
 // pullError never says a pull was not started: the engine may still be at it.
 func pullError(err error) error {
 	reason := agentapi.ReasonOf(engineError(err))

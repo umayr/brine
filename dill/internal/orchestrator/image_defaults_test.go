@@ -59,7 +59,7 @@ func engineFor(t *testing.T, adapter string, image imageConfig, c fakeContainer)
 	reply := func(w http.ResponseWriter, v any) { _ = json.NewEncoder(w).Encode(v) }
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Api-Version", "1.43")
+		w.Header().Set("Api-Version", "1.45")
 		w.Header().Set("Libpod-API-Version", "5.0.0")
 		path := r.URL.Path
 		mounts := []map[string]any{}

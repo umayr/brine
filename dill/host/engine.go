@@ -4,8 +4,22 @@ import (
 	"context"
 	"errors"
 
+	"github.com/docker/docker/client"
+
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
+
+// OldEngineError is an engine that is too old for Dill, with both versions in
+// its text.
+type OldEngineError = orchestrator.OldEngineError
+
+// NewDockerClient opens a client of the Docker API at endpoint, or where
+// Docker's environment says when that is empty. Podman has that API too. Every
+// call to an engine that is too old for Dill fails with an [*OldEngineError],
+// and nothing is sent to it.
+func NewDockerClient(endpoint string) (*client.Client, error) {
+	return orchestrator.NewDockerClient(endpoint)
+}
 
 // connect opens a connection of one operation's own. The caller closes it.
 func (h *Host) connect(ctx context.Context) (orchestrator.Engine, error) {
@@ -46,10 +60,13 @@ func engineError(ctx context.Context, reason Reason, err error, values []string)
 	if ctx.Err() != nil {
 		return contextError(ctx)
 	}
+	if old := new(orchestrator.OldEngineError); errors.As(err, &old) {
+		return &Error{Reason: ReasonEngineTooOld, Detail: old.Error()}
+	}
 	return &Error{Reason: reason, Detail: detail(err.Error(), values)}
 }
 
-// Info reports what the Host can do and which engine it is on.
+// Info reports which engine the Host is on.
 func (h *Host) Info(ctx context.Context) (Info, error) {
 	engine, err := h.connect(ctx)
 	if err != nil {
@@ -60,7 +77,7 @@ func (h *Host) Info(ctx context.Context) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	info := Info{API: APIVersion, Engine: h.kind, EngineID: id, Checks: true, PinnedImages: true, Snapshots: true, Restore: true, SnapshotRemoval: true, DeleteVolumes: true, Drafts: true, Moves: h.moveImage != nil, Storage: true, Files: h.moveImage != nil, Actions: []Action{Up, Stop, Down, Remove, Teardown, Start, Restart, Job, Recover}}
+	info := Info{Engine: h.kind, EngineID: id}
 	switch err := engine.SecretFilesSupported(ctx); {
 	case err == nil:
 		info.SecretFiles = true

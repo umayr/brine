@@ -22,12 +22,10 @@ type HostUpdate struct {
 	// RequestID applies the plan. It is empty when the stack is up to date.
 	RequestID string `json:"request_id,omitempty"`
 	UpToDate  bool   `json:"up_to_date"`
-	// Pulled says the images were pulled before the plan. It is false when
-	// Platform names services, and the images are then pulled on apply.
+	// Pulled says the images were pulled before the plan.
 	Pulled    bool            `json:"pulled"`
 	Images    []string        `json:"images,omitempty"`
 	NotPulled []string        `json:"not_pulled,omitempty"`
-	Platform  []string        `json:"platform,omitempty"`
 	Plan      json.RawMessage `json:"plan"`
 }
 

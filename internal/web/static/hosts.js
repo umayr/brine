@@ -601,7 +601,7 @@
         case 'disconnected': st.dead = 'This host is not connected.'; break;
         case 'ended': st.dead = `The connection to this host ended${st.lastRecv ? ' after ' + clock(st.lastRecv) : ''}.`; break;
         case 'unavailable': st.dead = s.reason === 'ENGINE_UNAVAILABLE' ? 'Engine unavailable: the agent could not reach its engine.' : `The host did not start metrics${s.reason ? ' (' + s.reason.toLowerCase().replace(/_/g, ' ') + ')' : ''}.`; break;
-        case 'off': case 'unknown': case 'gone': st.dead = ''; break;
+        case 'unknown': case 'gone': st.dead = ''; break;
         case 'done': break;
       }
       render();

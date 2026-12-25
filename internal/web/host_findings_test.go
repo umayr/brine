@@ -49,7 +49,6 @@ func TestHostStackOverviewShowsTheHostsEngine(t *testing.T) {
 
 	// Stop and down are not gated, as locally: a wrong recipe can still be taken
 	// down. Plan is the one that is refused.
-	r.host.Actions = []string{"up", "stop", "down"}
 	body = r.do("GET", "/stacks/dock", r.session, nil).Body.String()
 	for _, id := range []string{"host-stop-button", "host-down-button"} {
 		button := body[strings.Index(body, `id="`+id+`"`):]

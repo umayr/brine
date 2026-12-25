@@ -71,7 +71,6 @@ func startRun(t *testing.T, s *Server, id, plan string) runs.Step {
 func TestRunStepIsTheStacksOwnRequest(t *testing.T) {
 	for _, action := range []string{runs.Deploy, runs.Update, runs.Restart, runs.Stop, runs.Start} {
 		s, d, host, tr := hostAutomationRig(t)
-		host.actions = []string{"up", "pull", "restart", "stop", "start", "recover"}
 		host.images = &agentapi.PlanImages{}
 		before := 0
 		if action == runs.Update {
@@ -99,7 +98,6 @@ func TestRunStepOutcomes(t *testing.T) {
 	for outcome, want := range map[string]runs.State{"failed": runs.Failed, "unknown": runs.Unknown} {
 		s, _, host, tr := hostAutomationRig(t)
 		host.outcome = outcome
-		host.actions = []string{"up", "restart"}
 		run := hostRun(t, s, tr, runs.Restart)
 		e := planRun(t, s, run.ID)
 		if step := startRun(t, s, run.ID, e.ID); step.State != want {
@@ -127,7 +125,6 @@ func TestRunStepThatMayNotBeSent(t *testing.T) {
 		}, runs.Waiting, "waiting_for_approval"},
 	} {
 		s, d, host, tr := hostAutomationRig(t)
-		host.actions = []string{"up", "pull", "restart", "recover"}
 		host.images = &agentapi.PlanImages{}
 		if c.action == runs.Update {
 			running(t, d, host, tr)
@@ -142,9 +139,10 @@ func TestRunStepThatMayNotBeSent(t *testing.T) {
 	}
 }
 
-// A host that cannot do the action says so at the plan, and nothing is sent.
-func TestRunOnAHostWithoutTheAction(t *testing.T) {
+// A host without deploy access says so at the plan, and nothing is sent.
+func TestRunOnAReadOnlyHost(t *testing.T) {
 	s, _, host, tr := hostAutomationRig(t)
+	host.readOnly = true
 	run := hostRun(t, s, tr, runs.Restart)
 	e := planRun(t, s, run.ID)
 	if e.State != runs.Blocked || e.Steps[0].State != runs.Refused || e.Steps[0].Words == "" || host.applies != 0 {
@@ -156,7 +154,6 @@ func TestRunOnAHostWithoutTheAction(t *testing.T) {
 // stack's own backup schedule. A scheduled restart goes through the same queue.
 func TestRunStepsThroughTheQueue(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
-	host.actions = []string{"up", "job", "restart"}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go s.webhooks.RunTriggers(ctx, d)
@@ -280,7 +277,7 @@ func TestRunsRefuseAHeldStack(t *testing.T) {
 	for _, action := range []string{runs.Update, runs.Restart, runs.Backup} {
 		t.Run(action, func(t *testing.T) {
 			s, d, host, tr := hostAutomationRig(t)
-			host.actions, host.images = []string{"up", "pull", "restart", "job", "recover"}, &agentapi.PlanImages{}
+			host.images = &agentapi.PlanImages{}
 			if action == runs.Update {
 				running(t, d, host, tr)
 			}
@@ -336,7 +333,7 @@ func TestRunsRefuseAMovingStack(t *testing.T) {
 	for _, action := range []string{runs.Update, runs.Restart} {
 		t.Run(action, func(t *testing.T) {
 			s, d, host, tr := hostAutomationRig(t)
-			host.actions, host.images = []string{"up", "pull", "restart", "recover"}, &agentapi.PlanImages{}
+			host.images = &agentapi.PlanImages{}
 			if action == runs.Update {
 				running(t, d, host, tr)
 			}
@@ -364,7 +361,6 @@ func TestRunsRefuseAMovingStack(t *testing.T) {
 // person presses Apply on the stack's page.
 func TestARunSendsNoPlanOfAHeldStack(t *testing.T) {
 	s, _, host, tr := hostAutomationRig(t)
-	host.actions = []string{"up", "restart"}
 	run := hostRun(t, s, tr, runs.Restart)
 	e := planRun(t, s, run.ID)
 	// The same files, marked: what a draft accepted during the plan leaves.
@@ -404,7 +400,7 @@ func TestRunUpdateLeavesAStoppedStack(t *testing.T) {
 				}
 				tr = webhooks.Trigger{Name: "nightly", StackID: webhookStackID(stack), TargetID: d.BackupTargetID(stack), Enabled: true}
 			}
-			host.actions, host.images = []string{"up", "pull", "recover"}, &agentapi.PlanImages{}
+			host.images = &agentapi.PlanImages{}
 			running(t, d, host, tr)
 			host.existing, host.unlisted = c.containers, c.unlisted
 			run := hostRun(t, s, tr, runs.Update)
@@ -441,7 +437,7 @@ func TestRunUpdateJudgesAgainBeforeItsTurn(t *testing.T) {
 	up := []*agentapi.Container{exampleContainer("web", "running", "Up 1 hour")}
 	stopped := []*agentapi.Container{exampleContainer("web", "exited", "Exited (0) 1 minute ago")}
 	s, d, host, tr := hostAutomationRig(t)
-	host.actions, host.images = []string{"up", "pull", "recover"}, &agentapi.PlanImages{}
+	host.images = &agentapi.PlanImages{}
 	running(t, d, host, tr)
 	run := hostRun(t, s, tr, runs.Update)
 	deployed := len(records(t, s))
@@ -479,7 +475,7 @@ func TestTriggeredUpdateLeavesAStoppedStack(t *testing.T) {
 	} {
 		for _, schedule := range []*webhooks.DailySchedule{nil, {At: "03:00", Zone: "UTC"}} {
 			_, d, host, tr := hostAutomationRig(t)
-			host.actions, host.images = []string{"up", "pull", "recover"}, &agentapi.PlanImages{}
+			host.images = &agentapi.PlanImages{}
 			running(t, d, host, tr)
 			host.existing, host.unlisted = c.containers, c.unlisted
 			tr.Action, tr.Schedule = webhooks.ActionUpdate, schedule

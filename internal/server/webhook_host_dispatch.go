@@ -23,24 +23,19 @@ const hostTargetPrefix = "host_"
 
 func hostTargetID(host string) string { return hostTargetPrefix + host }
 
-// hostActions are what automation can do on a host. Start, stop and restart
-// are offered when listed says the host lists them.
-func hostActions(st *store.Stack, listed func(hostdeploy.Action) bool) []string {
+// hostActions are what automation can do on a host: start, stop and restart only
+// where it is known to deploy now.
+func hostActions(st *store.Stack, deploys bool) []string {
 	out := []string{"plan"}
 	if st.Git != nil {
 		out = append(out, "git-sync")
 	}
 	out = append(out, "deploy", webhooks.ActionUpdate)
-	for _, a := range []hostdeploy.Action{hostdeploy.ActionStart, hostdeploy.ActionStop, hostdeploy.ActionRestart} {
-		if listed(a) {
-			out = append(out, string(a))
-		}
+	if deploys {
+		out = append(out, "start", "stop", "restart")
 	}
 	return out
 }
-
-// anyAction admits every action a host may list; the run finds out what it does.
-func anyAction(hostdeploy.Action) bool { return true }
 
 // localViaAgent is whether stacks on this machine deploy through Brine's own
 // agent, which is the host-stack path with hostdeploy.LocalHost as the host.
@@ -115,7 +110,7 @@ func (d *webhookDispatcher) localAdmits(st *store.Stack, action string) error {
 func (d *webhookDispatcher) hostAdmits(st *store.Stack, action string) error {
 	// A backup and an update rule are offered on the stack's page, not among a
 	// trigger's actions.
-	if action != webhooks.ActionBackup && action != webhooks.ActionAutoUpdate && !slices.Contains(hostActions(st, anyAction), action) {
+	if action != webhooks.ActionBackup && action != webhooks.ActionAutoUpdate && !slices.Contains(hostActions(st, true), action) {
 		return webhooks.ErrUnsupported
 	}
 	return nil
@@ -123,11 +118,6 @@ func (d *webhookDispatcher) hostAdmits(st *store.Stack, action string) error {
 
 // hostAskTimeout bounds how long the options list waits for one host.
 const hostAskTimeout = 2 * time.Second
-
-type hostAnswer struct {
-	listed []hostdeploy.Action
-	err    error
-}
 
 // hostOptions lists what each host stack's target offers. Each host is asked
 // once, all of them at the same time, and its answer serves all its stacks, so
@@ -147,30 +137,29 @@ func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Sta
 			ask[st.Host] = true
 		}
 	}
-	answers := make(map[string]hostAnswer, len(ask))
+	answers := make(map[string]error, len(ask))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for host := range ask {
 		wg.Go(func() {
 			askCtx, cancel := context.WithTimeout(ctx, hostAskTimeout)
-			listed, err := d.s.deploys.Actions(askCtx, host)
+			err := d.s.deploys.Deployable(askCtx, host)
 			cancel()
 			mu.Lock()
-			answers[host] = hostAnswer{listed, err}
+			answers[host] = err
 			mu.Unlock()
 		})
 	}
 	wg.Wait()
 	partial := false
 	for _, st := range eligible {
-		a := answers[st.Host]
+		err := answers[st.Host]
 		// A host that answered that it cannot deploy has given its answer.
-		if a.err != nil && !errors.Is(a.err, hostdeploy.ErrNotDeployable) {
+		if err != nil && !errors.Is(err, hostdeploy.ErrNotDeployable) {
 			partial = true
 		}
-		listed := func(action hostdeploy.Action) bool { return a.err == nil && slices.Contains(a.listed, action) }
 		id := webhookStackID(st)
-		actions := hostActions(st, listed)
+		actions := hostActions(st, err == nil)
 		if d.Validate(ctx, webhooks.Trigger{StackID: id, TargetID: hostTargetID(st.Host), Action: webhooks.ActionGitPush}) == nil {
 			actions = append(actions, webhooks.ActionGitPush)
 		}

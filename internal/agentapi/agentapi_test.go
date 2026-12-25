@@ -54,7 +54,6 @@ func TestReadOnlyAgentRefusesEveryChange(t *testing.T) {
 		HostService_RemoveSecret_FullMethodName:         true,
 		HostService_PullImage_FullMethodName:            true,
 		HostService_RemoveImage_FullMethodName:          true,
-		HostService_CheckImageAccess_FullMethodName:     true,
 		HostService_CheckImageUpdate_FullMethodName:     true,
 		HostService_RemoveUnusedImage_FullMethodName:    true,
 		HostService_CheckRegistryLogin_FullMethodName:   true,
@@ -77,7 +76,6 @@ func TestReadOnlyAgentRefusesEveryChange(t *testing.T) {
 		HostService_ReadFiles_FullMethodName:      true,
 		HostService_CheckStorage_FullMethodName:   true,
 		// They change nothing, but their answers hold environment values.
-		HostService_DescribeProject_FullMethodName:  true,
 		HostService_DescribeProjects_FullMethodName: true,
 	}
 	for _, m := range fullMethods() {

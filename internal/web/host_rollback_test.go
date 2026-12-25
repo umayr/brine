@@ -27,7 +27,6 @@ func rollbackRig(t *testing.T, target string) *deployRig {
 		r = newDeployRig(t)
 		r.store.SetHost("web", "h1")
 	}
-	r.host.Actions = []string{"up", "recover"}
 	return r
 }
 
@@ -129,51 +128,6 @@ func TestUnsupportedRollbackIsOfferedWithoutNotDropped(t *testing.T) {
 				t.Fatal("applied with rollback")
 			}
 		})
-	}
-}
-
-// An older agent ignores the fields it does not know, so it is never offered or
-// sent rollback or recover.
-func TestOlderAgentIsNeverSentRollbackOrRecover(t *testing.T) {
-	for _, target := range bothTargets {
-		t.Run(target, func(t *testing.T) {
-			r := rollbackRig(t, target)
-			r.host.Actions = []string{"up"}
-			review := r.plan(nil)
-			if !strings.Contains(review, "data-host-no-rollback") || strings.Contains(review, "data-replan") || r.lastPlanned().GetRollback() {
-				t.Fatalf("review: %s", review)
-			}
-			plans := len(r.host.PlanReqs)
-			if out := r.plan(url.Values{"rollback": {"on"}}); strings.Count(out, "Nothing was sent.") != 1 {
-				t.Fatalf("notice: %s", out)
-			}
-			for _, form := range []url.Values{{"rollback": {"on"}}, {"action": {"recover"}, "recover": {"previous"}}} {
-				if out := r.plan(form); strings.Contains(out, "data-host-apply-button") || len(r.host.PlanReqs) != plans {
-					t.Fatalf("%v: %d plans: %s", form, len(r.host.PlanReqs)-plans, out)
-				}
-			}
-			ctx := context.Background()
-			if _, err := r.handler.Deploys.Up(ctx, "web", "api: k", true, false); !errors.Is(err, hostdeploy.ErrRollbackUnsupported) {
-				t.Fatalf("rollback: %v", err)
-			}
-			if _, err := r.handler.Deploys.Recover(ctx, "web", "api: k", "previous"); err == nil {
-				t.Fatal("recover was accepted")
-			}
-			if len(r.host.PlanReqs) != plans || r.host.Applies != 0 {
-				t.Fatalf("sent %d plans, %d applies", len(r.host.PlanReqs)-plans, r.host.Applies)
-			}
-		})
-	}
-}
-
-// An agent that stops reporting rollback after the review is not sent it.
-func TestRollbackIsNotAppliedToAnAgentThatLostIt(t *testing.T) {
-	r := rollbackRig(t, "paired")
-	review := r.plan(nil)
-	r.host.Actions = []string{"up"}
-	r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "take_over": {"on"}})
-	if r.host.Applies != 0 {
-		t.Fatal("sent rollback to an agent that would ignore it")
 	}
 }
 
@@ -281,11 +235,6 @@ func TestStackPageOffersRecoveryOfSetAsideContainers(t *testing.T) {
 			t.Fatalf("page lacks %q", want)
 		}
 	}
-	r.host.Actions = []string{"up"}
-	body = r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if !strings.Contains(body, `id="update-interrupted"`) || strings.Contains(body, "Recover previous containers") {
-		t.Fatal("an older agent was offered recovery")
-	}
 }
 
 // Update rolls back too, and planning again to turn it off pulls nothing more.
@@ -293,7 +242,6 @@ func TestUpdateRollbackChoice(t *testing.T) {
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r, _ := updateRig(t, target, hosttest.NewImage())
-			r.host.Actions = []string{"up", "recover"}
 			_, review, _ := pullAnswer(r.post("/web/stacks/web/host/update-pull", url.Values{}))
 			if !strings.Contains(review, "Roll back if it fails") || !r.lastPlanned().GetRollback() {
 				t.Fatalf("review: %s", review)
@@ -312,9 +260,8 @@ func TestUpdateRollbackChoice(t *testing.T) {
 	}
 }
 
-func TestUpdateUnsupportedRollback(t *testing.T) {
+func TestUpdateRefusedRollback(t *testing.T) {
 	r, _ := updateRig(t, "local", hosttest.NewImage())
-	r.host.Actions = []string{"up", "recover"}
 	r.host.RollbackRefusal = "the project shares a network"
 	out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
 	if !strings.Contains(out, "shares a network") || !strings.Contains(out, "Review without rollback") || strings.Contains(out, "data-host-apply-button") || reviewed(t, r) != 0 {
@@ -322,13 +269,8 @@ func TestUpdateUnsupportedRollback(t *testing.T) {
 	}
 }
 
-func TestAPIUpdateRollbackNeedsSupport(t *testing.T) {
+func TestAPIUpdateRollsBack(t *testing.T) {
 	r, _ := updateRig(t, "local", hosttest.NewImage())
-	r.host.Actions = []string{"up"}
-	if _, err := r.handler.Deploys.UpdatePull(context.Background(), "web", "api: k", nil, true, false); !errors.Is(err, hostdeploy.ErrRollbackUnsupported) || len(r.host.Pulled) != 0 {
-		t.Fatalf("%v, %d pulls", err, len(r.host.Pulled))
-	}
-	r.host.Actions = []string{"up", "recover"}
 	update, err := r.handler.Deploys.UpdatePull(context.Background(), "web", "api: k", nil, true, false)
 	if err != nil || !update.Record.Rollback() {
 		t.Fatalf("%v", err)

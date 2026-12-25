@@ -167,9 +167,6 @@ func TestRuleStopsForAPerson(t *testing.T) {
 		{"a job runs it too", "image_not_plain", func(r *rig, _, _ *[]*agentapi.PlannedChange) {
 			r.host.Images[0].Jobs = []string{"migrate"}
 		}},
-		{"a platform the agent cannot pull", "image_not_pulled", func(r *rig, _, _ *[]*agentapi.PlannedChange) {
-			r.host.Images[0].Platform = "linux/arm64"
-		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, base, after := ruleRig(t)
@@ -193,7 +190,6 @@ func TestRuleDeletesExpiredSnapshots(t *testing.T) {
 	for _, step := range []string{"minor", "same"} {
 		t.Run(step, func(t *testing.T) {
 			r, _, after := ruleRig(t)
-			r.host.Saves, r.host.Restoring, r.host.Removal = true, true, true
 			r.host.Removals = []*agentapi.PlannedRemoval{{Service: "web", Snapshots: []*agentapi.RemovableSnapshot{{Id: "s1"}}}}
 			if step == "same" {
 				*after = []*agentapi.PlannedChange{hosttest.NewImage()}

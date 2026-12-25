@@ -23,7 +23,7 @@ func localAgentRig(t *testing.T) (s *Server, d *webhookDispatcher, host *synthet
 	d = s.webhookDispatcher.(*webhookDispatcher)
 	stack, _ := st.Get("example")
 	tr = webhooks.Trigger{Name: "nightly", StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: "deploy", Enabled: true}
-	host = &syntheticHost{outcome: "succeeded", actions: []string{"up", "stop", "down", "recover"}}
+	host = &syntheticHost{outcome: "succeeded"}
 	return s, d, host, tr, func() { s.Hosts.Local = host }
 }
 
@@ -84,18 +84,11 @@ func TestLocalTriggerPlanAndStopThroughTheAgent(t *testing.T) {
 	}
 }
 
-// Start and restart run through the agent when it lists them; a git sync of a
+// Start and restart run through the agent; a git sync of a
 // stack with no Git source is not admitted.
 func TestLocalTriggerStartRestartThroughTheAgent(t *testing.T) {
 	_, d, host, tr, enable := localAgentRig(t)
 	enable()
-	for _, action := range []string{"start", "restart"} {
-		tr.Action = action
-		if got := run(d, tr, "unlisted-"+action); got.Status != "rejected" || got.Reason != "action_unavailable" || host.applies != 0 {
-			t.Fatalf("%s while the agent does not list it: %+v applies=%d", action, got, host.applies)
-		}
-	}
-	host.actions = []string{"up", "start", "stop", "restart", "down", "teardown", "recover"}
 	for i, action := range []string{"start", "restart"} {
 		tr.Action = action
 		if got := run(d, tr, action); got.Status != "completed" || host.applies != i+1 || host.last.GetAction().String() != "DEPLOY_ACTION_"+strings.ToUpper(action) {

@@ -307,7 +307,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 			a := stackAlert{Level: levelUnknown, ID: "stack-host-silent", Subject: host.Name, Href: hostPage, Text: "does not answer", Tip: hostDownText(host) + " What is shown is what it last reported.",
 				Links: []alertAction{{Label: "Ask again", Href: "/stacks/" + url.PathEscape(stack.Name)}, {Label: "Host", Href: hostPage}}}
 			if host.Refused != "" {
-				a.Text = "was refused"
+				a.Text = "was refused: " + host.RefusedNote
 			} else {
 				a.At, a.AtLabel = host.LastSeen, "last seen"
 			}
@@ -317,7 +317,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 		}
 	}
 	if d.HostActionsUnknown && d.Silent == "" && d.CanRun() {
-		out = append(out, stackAlert{Level: levelUnknown, Subject: d.HostName, Text: "could not be asked what it offers, so only Plan is shown"})
+		out = append(out, stackAlert{Level: levelUnknown, Subject: d.HostName, Text: "cannot deploy now or could not be asked, so only Plan is shown"})
 	}
 	// A note of an unresolved request is what the last attempt's alert says.
 	if d.HostNote != "" && !(d.HostPending && d.LastAttempt != nil && d.LastAttempt.record.Unresolved()) {

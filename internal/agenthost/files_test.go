@@ -5,7 +5,6 @@ import (
 	"context"
 	"io"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
@@ -55,7 +54,6 @@ func reading(t *testing.T) (agentapi.HostServiceClient, *fakeFiles, *Service) {
 	t.Helper()
 	c, _, service := connect(t)
 	files, deployer := &fakeFiles{started: make(chan struct{}, 1)}, newFakeDeployer()
-	deployer.info.Files = true
 	service.EnableDeploy(&Deploying{Deployer: deployer, Files: files, Snapshots: t.TempDir(), BindPath: func(stack string) (string, error) { return filepath.Join("/data", stack), nil }})
 	return c, files, service
 }
@@ -90,27 +88,9 @@ func dataRef() *agentapi.FileRef {
 	return &agentapi.FileRef{Stack: "app", Kind: string(host.Volume), Name: "app_data", Path: []byte("a/raw\xff")}
 }
 
-func TestFilesAreOfferedOnlyWithDill(t *testing.T) {
+func TestFilesNeedDill(t *testing.T) {
 	c, _, service := reading(t)
-	offered := func() bool {
-		described, err := c.Describe(t.Context(), &agentapi.DescribeRequest{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return slices.Contains(described.GetFeatures(), agentapi.Feature_FEATURE_FILES)
-	}
-	if !offered() {
-		t.Error("not offered")
-	}
-	service.Access = func() agentapi.Access { return agentapi.Access_ACCESS_READ_ONLY }
-	if offered() {
-		t.Error("offered by a read-only agent")
-	}
-	service.Access = func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
 	service.EnableDeploy(&Deploying{Deployer: newFakeDeployer(), Snapshots: t.TempDir()})
-	if offered() {
-		t.Error("offered without a reader")
-	}
 	_, err := c.ListFilePlaces(t.Context(), &agentapi.ListFilePlacesRequest{Stack: "app"})
 	wantReason(t, err, agentapi.ReasonUnsupported)
 }

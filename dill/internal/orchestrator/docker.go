@@ -42,7 +42,7 @@ type DockerEngine struct {
 func (d *DockerEngine) EngineName() string { return "docker" }
 
 func NewDockerEngine() (*DockerEngine, error) {
-	cli, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
+	cli, err := NewDockerClient("")
 	if err != nil {
 		return nil, err
 	}
@@ -53,7 +53,7 @@ func NewDockerEngine() (*DockerEngine, error) {
 // host, API-version or TLS configuration. CLI callers validate local-only syntax
 // before reaching this constructor.
 func NewDockerEngineAt(endpoint string) (*DockerEngine, error) {
-	cli, err := client.NewClientWithOpts(client.WithHost(endpoint), client.WithAPIVersionNegotiation())
+	cli, err := NewDockerClient(endpoint)
 	if err != nil {
 		return nil, err
 	}

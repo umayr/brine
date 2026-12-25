@@ -266,32 +266,21 @@ func TestGitAutoDeployRollsBackAndDoesNotResend(t *testing.T) {
 	}
 }
 
-// A host that cannot roll back, or a Dill that refuses to, is sent nothing.
-// Turning the setting off deploys without.
+// A Dill that refuses to roll back is sent nothing. Turning the setting off
+// deploys without.
 func TestGitAutoDeployNeverDropsRollback(t *testing.T) {
-	for name, tc := range map[string]struct {
-		actions []string
-		refusal string
-		want    error
-	}{
-		"older agent":  {[]string{"up"}, "", hostdeploy.ErrRollbackUnsupported},
-		"dill refuses": {[]string{"up", "recover"}, "the project has a pre-deploy job", hostdeploy.ErrRollbackRefused},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := newRig(t)
-			r.host.Actions, r.host.RollbackRefusal = tc.actions, tc.refusal
-			r.gitRepo(t)
-			testutil.OK(t, r.stacks.SetHost("g", "h1"))
-			ctx := t.Context()
-			out, err := r.AutoDeployGit(ctx, "g")
-			if !errors.Is(err, tc.want) || out.Deploy.Sent || r.host.Applies != 0 {
-				t.Fatalf("%+v %v (applies %d)", out, err, r.host.Applies)
-			}
-			testutil.OK(t, r.stacks.SetAutoRollback("g", false))
-			if out, err = r.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.Applied.GetRequest().GetRollback() {
-				t.Fatalf("off: %+v %v", out, err)
-			}
-		})
+	r := newRig(t)
+	r.host.RollbackRefusal = "the project has a pre-deploy job"
+	r.gitRepo(t)
+	testutil.OK(t, r.stacks.SetHost("g", "h1"))
+	ctx := t.Context()
+	out, err := r.AutoDeployGit(ctx, "g")
+	if !errors.Is(err, hostdeploy.ErrRollbackRefused) || out.Deploy.Sent || r.host.Applies != 0 {
+		t.Fatalf("%+v %v (applies %d)", out, err, r.host.Applies)
+	}
+	testutil.OK(t, r.stacks.SetAutoRollback("g", false))
+	if out, err = r.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.Applied.GetRequest().GetRollback() {
+		t.Fatalf("off: %+v %v", out, err)
 	}
 }
 

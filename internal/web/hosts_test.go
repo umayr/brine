@@ -102,9 +102,6 @@ func service(access func(int) *string, metrics bool) *hosttest.Service {
 		Host:   &agentapi.HostInfo{OperatingSystem: "Debian 13", CpuCount: hu32(8), MemoryTotalBytes: hu64(32 << 30)},
 		Engine: &agentapi.EngineInfo{Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER, Version: "27.4", Id: "eng-1"},
 	}
-	if metrics {
-		d.Features = []agentapi.Feature{agentapi.Feature_FEATURE_HOST_METRICS}
-	}
 	s := &hosttest.Service{Description: d}
 	if metrics {
 		s.Every = 20 * time.Millisecond
@@ -200,12 +197,17 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = live
-	if _, err := rig.lab.Pair("metrics-off", agentapi.Access_ACCESS_READ_ONLY, service(engineID("eng-1"), false)); err != nil {
+	if _, err := rig.lab.Pair("quiet", agentapi.Access_ACCESS_READ_ONLY, service(engineID("eng-1"), false)); err != nil {
 		t.Fatal(err)
 	}
 	noEngine := service(engineID("eng-1"), true)
 	noEngine.Description.Engine = nil
 	if _, err := rig.lab.Pair("no-engine", agentapi.Access_ACCESS_READ_ONLY, noEngine); err != nil {
+		t.Fatal(err)
+	}
+	oldEngine := service(engineID("eng-1"), true)
+	oldEngine.Description.Engine = &agentapi.EngineInfo{Refused: "Docker 25.0.5 (API 1.44) is too old"}
+	if _, err := rig.lab.Pair("old-engine", agentapi.Access_ACCESS_READ_ONLY, oldEngine); err != nil {
 		t.Fatal(err)
 	}
 	gone, err := rig.lab.Pair("gone", agentapi.Access_ACCESS_DEPLOY, service(engineID("eng-1"), true))
@@ -221,7 +223,7 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 				connected++
 			}
 		}
-		if connected == 3 {
+		if connected == 4 {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -237,15 +239,16 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		name := regexp.MustCompile(`<bdi>([^<]+)</bdi>`).FindStringSubmatch(row)[1]
 		rows[name] = row
 	}
-	if len(rows) != 6 || !strings.Contains(rows[thisHost], `data-host="local"`) {
+	if len(rows) != 7 || !strings.Contains(rows[thisHost], `data-host="local"`) {
 		t.Fatalf("rows: %v", rows)
 	}
 	want := map[string][]string{
-		"live":        {`ui-mark-ok`, "Connected", `data-host-metrics="live"`, `data-joined="20`, `data-spark="cpu"`, `data-fig="disk"`, "Docker 27.4"},
-		"metrics-off": {`ui-mark-ok`, `data-host-metrics="off"`, ">metrics off<", ">read-only<", "does not report metrics"},
-		"no-engine":   {`ui-mark-wrong`, "engine unavailable", ">unavailable<", "cannot reach its container engine"},
-		"gone":        {`ui-mark-unknown`, "Disconnected", "last known", "Docker 27.4", ">no answer"},
-		"unseen":      {`ui-mark-unknown`, "Disconnected", "not seen since Brine started", ">unknown<", ">—</span>"},
+		"live":       {`ui-mark-ok`, "Connected", `data-host-metrics="live"`, `data-joined="20`, `data-spark="cpu"`, `data-fig="disk"`, "Docker 27.4"},
+		"quiet":      {`ui-mark-ok`, ">read-only<"},
+		"no-engine":  {`ui-mark-wrong`, "engine unavailable", ">unavailable<", "cannot reach its container engine"},
+		"old-engine": {`ui-mark-wrong`, "engine unavailable", "Docker 25.0.5 (API 1.44) is too old."},
+		"gone":       {`ui-mark-unknown`, "Disconnected", "last known", "Docker 27.4", ">no answer"},
+		"unseen":     {`ui-mark-unknown`, "Disconnected", "not seen since Brine started", ">unknown<", ">—</span>"},
 	}
 	for name, parts := range want {
 		for _, part := range parts {
@@ -277,10 +280,6 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 			}
 			if strings.Contains(body, "Stacks on") {
 				t.Error("the page lists stacks, which Brine cannot attribute to a host yet")
-			}
-		case "metrics-off":
-			if strings.Contains(body, `data-chart=`) || !strings.Contains(body, "Metrics are off on metrics-off") {
-				t.Error("metrics-off host shows charts")
 			}
 		case "gone":
 			for _, part := range []string{"No live connection", "last known", "last it reported"} {
@@ -363,7 +362,7 @@ func TestHostStreamSamplesAndStates(t *testing.T) {
 		}
 		return nil
 	}, true)
-	for name, svc := range map[string]*hosttest.Service{"swap": swap, "quiet": quiet, "off": service(engineID("eng-1"), false)} {
+	for name, svc := range map[string]*hosttest.Service{"swap": swap, "quiet": quiet} {
 		if _, err := rig.lab.Pair(name, agentapi.Access_ACCESS_READ_ONLY, svc); err != nil {
 			t.Fatal(err)
 		}
@@ -422,13 +421,13 @@ func TestHostStreamSamplesAndStates(t *testing.T) {
 	}
 
 	// Hosts that cannot stream say why, without opening anything.
-	resp = rig.stream("host=" + ids["off"] + "&host=missing&interval=5")
+	resp = rig.stream("host=missing&interval=5")
 	states := map[string]string{}
 	readEvents(t, resp, func(e sseEvent) bool {
 		states[e.Data["host"].(string)] = e.Data["state"].(string)
-		return len(states) == 2
+		return len(states) == 1
 	})
-	if states[ids["off"]] != "off" || states["missing"] != "gone" {
+	if states["missing"] != "gone" {
 		t.Errorf("states: %v", states)
 	}
 
@@ -652,7 +651,7 @@ func TestBuildHostViewUnknownValuesAreNotZero(t *testing.T) {
 	if got := string(v.CPUs.Render()); !strings.Contains(got, `title="not reported"`) || strings.Contains(got, "0") {
 		t.Errorf("rendered %q", got)
 	}
-	if v.Engine != "Podman" || v.Access != "Unknown" || v.Metrics != "off" {
+	if v.Engine != "Podman" || v.Access != "Unknown" || v.Metrics != "live" {
 		t.Errorf("view: %+v", v)
 	}
 }
@@ -660,17 +659,16 @@ func TestBuildHostViewUnknownValuesAreNotZero(t *testing.T) {
 // A host on the engine Brine itself uses shows why it was refused, connected
 // or not, and a host being checked says it is not used yet.
 func TestBuildHostViewRefusedAndChecking(t *testing.T) {
-	described := &agentapi.DescribeResponse{Access: agentapi.Access_ACCESS_DEPLOY, Engine: &agentapi.EngineInfo{Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER},
-		Features: []agentapi.Feature{agentapi.Feature_FEATURE_HOST_METRICS}}
+	described := &agentapi.DescribeResponse{Access: agentapi.Access_ACCESS_DEPLOY, Engine: &agentapi.EngineInfo{Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}}
 	for _, connected := range []bool{true, false} {
-		v := buildHostView(hosts.Host{ID: "a", Name: "mirror", Connected: connected, Description: described, Refused: "synthetic reason"})
+		v := buildHostView(hosts.Host{ID: "a", Name: "mirror", Connected: connected, Description: described, Refused: "synthetic reason", RefusedNote: "On the engine Brine itself uses"})
 		if v.Label != "Refused" || v.Tone != "err" || v.Reason != "synthetic reason" || v.Note != "On the engine Brine itself uses" || v.Metrics != "none" {
 			t.Errorf("refused, connected %v: %+v", connected, v)
 		}
 	}
-	// An agent too old for this Brine says so in the list, and its reason is kept.
-	old := buildHostView(hosts.Host{ID: "a", Name: "edge", Connected: false, Description: described, Refused: "upgrade the agent", RefusedNote: "Agent too old for this Brine"})
-	if old.Label != "Refused" || old.Note != "Agent too old for this Brine" || old.Reason != "upgrade the agent" {
+	// An agent of another version says so in the list, and its reason and command are kept.
+	old := buildHostView(hosts.Host{ID: "a", Name: "edge", Connected: false, Description: described, Refused: "upgrade the agent", RefusedNote: "Agent 0.1.0, Brine 0.2.0", Upgrade: "the command"})
+	if old.Label != "Refused" || old.Note != "Agent 0.1.0, Brine 0.2.0" || old.Reason != "upgrade the agent" || old.Upgrade != "the command" {
 		t.Errorf("old agent: %+v", old)
 	}
 	v := buildHostView(hosts.Host{ID: "a", Name: "twin", Connected: true, Description: described, Checking: true})

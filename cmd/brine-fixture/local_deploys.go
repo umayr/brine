@@ -62,25 +62,10 @@ func (a fixtureAgent) WriteSecret(_ context.Context, r *agentapi.WriteSecretRequ
 }
 
 func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
-	actions := []string{"up", "start", "stop", "restart", "down", "teardown", "job"}
-	if a.rollback {
-		actions = append(actions, "recover")
-	}
-	features := []agentapi.Feature{agentapi.Feature_FEATURE_SAVED_LOGINS, agentapi.Feature_FEATURE_DISK_USAGE, agentapi.Feature_FEATURE_FILES}
-	if a.rollback {
-		features = append(features, agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS, agentapi.Feature_FEATURE_STORAGE)
-	}
-	if e, ok := a.Engine.(agentEngine); ok && e.networks != nil {
-		features = append(features, agentapi.Feature_FEATURE_NETWORKS)
-	}
-	if e, ok := a.Engine.(agentEngine); ok && e.scenario == "compose" {
-		features = append(features, agentapi.Feature_FEATURE_DESCRIBE_PROJECT, agentapi.Feature_FEATURE_DESCRIBE_PROJECTS)
-	}
 	return &agentapi.DescribeResponse{
-		Features: features,
-		Engine:   &agentapi.EngineInfo{Id: "docker:fixture", Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER},
-		Deploy:   &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: actions, PlanImages: true, PinnedImages: a.rollback, Snapshots: a.rollback, Restore: a.rollback, SnapshotRemoval: a.rollback, DeleteVolumes: true, SecretFiles: true, PlanDrafts: true},
-		Access:   a.access(),
+		Engine: &agentapi.EngineInfo{Id: "docker:fixture", Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER},
+		Deploy: &agentapi.DeployInfo{SecretFiles: true},
+		Access: a.access(),
 	}, nil
 }
 

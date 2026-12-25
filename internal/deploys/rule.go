@@ -250,9 +250,6 @@ func (s *Service) RuleUpdate(ctx context.Context, name, by string, rule webhooks
 		if err := s.ruleMayStart(st, u.In.Host, u.probe); err != nil {
 			return err
 		}
-		if len(u.Pulls.Platform) > 0 {
-			return ruleStop("image_not_pulled")
-		}
 		if change.Step != webhooks.StepSame {
 			if err := edit.plan(u); err != nil {
 				return err

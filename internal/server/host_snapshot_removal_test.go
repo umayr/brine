@@ -20,10 +20,6 @@ func removalStep(id, state string) *agentapi.ResourceResult {
 func TestAPIUpAnswersEachRemoval(t *testing.T) {
 	s, _, host, _ := hostAutomationRig(t)
 	hs, r := hostStacks{s}, httptest.NewRequest("POST", "/", nil)
-	if out := hs.RunUp(r, "example", "owner", false, true); out.Refused != "snapshot_removal_unsupported" || host.applies != 0 {
-		t.Fatalf("older agent: %+v", out)
-	}
-	host.removal = true
 	host.resources = []*agentapi.ResourceResult{removalStep("s1", "done"), removalStep("s2", "failed"), removalStep("s3", "unknown")}
 	if out := hs.Run(r, "example", "owner", "up", ""); out.Outcome != "success" || host.last.GetRemoveSnapshots() {
 		t.Fatalf("plain up asked for removal: %+v", out)
@@ -78,7 +74,7 @@ func TestTriggerDeployThatDidNotSucceedDeletesNothing(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, d, host, tr := hostAutomationRig(t)
-			host.removal, host.outcome = true, tc.outcome
+			host.outcome = tc.outcome
 			host.resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "recreate", State: tc.container}}
 			if got := run(d, tr, "one"); got.Outcome == "success" || !host.last.GetRemoveSnapshots() || !host.last.GetRollback() {
 				t.Fatalf("%+v %+v", got, host.last)
@@ -94,7 +90,6 @@ func TestTriggerDeployThatDidNotSucceedDeletesNothing(t *testing.T) {
 // event carries the ID and state of each.
 func TestTriggerDeployReportsRemovals(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
-	host.removal = true
 	host.resources = []*agentapi.ResourceResult{removalStep("s1", "done"), removalStep("s2", "unknown")}
 	if got := run(d, tr, "one"); got.Outcome != "success" || !host.last.GetRemoveSnapshots() {
 		t.Fatalf("%+v", got)
@@ -122,7 +117,6 @@ func TestAPIUpdateWithOnlyRemovalsIsNotUpToDate(t *testing.T) {
 // at once, those deleted are named before those only marked.
 func TestEventNamesDeletedSnapshotsFirst(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
-	host.removal = true
 	for i := range 20 {
 		host.resources = append(host.resources, &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: fmt.Sprintf("e%d", i), Service: "db"}, Verb: "keep", State: "kept"})
 	}

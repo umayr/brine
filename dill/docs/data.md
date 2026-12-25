@@ -68,7 +68,7 @@ A volume declaration takes `expect` too. Before creating or recreating a contain
 
 - A container made before this version has no such file until `up` recreates it (`--force-recreate`). `plan` shows no difference.
 - The engine sees that the file exists, not which ID is in it. `start` checks the ID.
-- Not for a stack with a `privileged` service or a `networkOwner`, which `start` refuses. Not for volumes on Docker before 26 or Podman before 5.4.
+- Not for a stack with a `privileged` service or a `networkOwner`, which `start` refuses. Not for volumes on Podman before 5.4.
 - To make Docker wait for the storage first, add `x-systemd.before=docker.service` and `x-systemd.mount-timeout=1min` to its line in `/etc/fstab`. After that minute Docker starts anyway.
 - Podman reads a volume with a `device`, such as an NFS export, only while a container that runs has it mounted, so `expect` on one fails there. Mount the storage on the host and use a folder on it.
 - No guard while a container runs.
@@ -134,7 +134,7 @@ remove = List("sh", "-c", "cd /backups && rm -f \"${DILL_SNAPSHOT_ID:?}.sql\"")
 
 Exit 0 only when nothing is left of that ID, also if it was already gone. The service's own volumes and binds are read-only to this command, so keep copies elsewhere, and put `expect` on that mount so an unmounted share does not look empty. Only snapshots saved with the block's current mounts and environment are removed.
 
-Read-only is not a sandbox: the command can still write to anonymous volumes and other services' volumes it mounts, reach a database through a socket, and on Podman or older Docker write to filesystems mounted below a read-only one.
+Read-only is not a sandbox: the command can still write to anonymous volumes and other services' volumes it mounts, reach a database through a socket, and on Podman, or on Linux before 5.12, write to filesystems mounted below a read-only one.
 
 `down`, `rm` and `teardown` keep snapshot records and the `localhost/dill-snapshot/` images that restores need. These images use disk space.
 

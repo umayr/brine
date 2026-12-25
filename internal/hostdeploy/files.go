@@ -4,37 +4,13 @@ import (
 	"context"
 	"errors"
 	"io"
-	"slices"
 
 	"github.com/umayr/brine/internal/agentapi"
 )
 
-// ErrFilesUnsupported is a host whose agent cannot read a stack's data.
-var ErrFilesUnsupported = errors.New("the host's agent cannot open a stack's data; update this host's agent")
-
-// CanOpenFiles says why a host that describes itself as d cannot open its
-// stacks' data, or nil.
-func CanOpenFiles(d *agentapi.DescribeResponse) error {
-	if d.GetDeploy() == nil {
-		return notDeployable(d)
-	}
-	if !slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_FILES) {
-		return ErrFilesUnsupported
-	}
-	return nil
-}
-
-func (s *Service) filesClient(ctx context.Context, host string) (agentapi.HostServiceClient, error) {
-	client, desc, err := s.describe(ctx, host, ActionUp)
-	if err != nil {
-		return nil, err
-	}
-	return client, CanOpenFiles(desc)
-}
-
 // FilePlaces lists the volumes and folders of a stack that can be looked into.
 func (s *Service) FilePlaces(ctx context.Context, host, stack string) ([]*agentapi.FilePlace, error) {
-	client, err := s.filesClient(ctx, host)
+	client, _, err := s.describe(ctx, host)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +26,7 @@ func (s *Service) FilePlaces(ctx context.Context, host, stack string) ([]*agenta
 
 // ListFiles lists a folder, and says whether there is more than it lists.
 func (s *Service) ListFiles(ctx context.Context, host string, ref *agentapi.FileRef) (entries []*agentapi.FileEntry, more bool, err error) {
-	client, err := s.filesClient(ctx, host)
+	client, _, err := s.describe(ctx, host)
 	if err != nil {
 		return nil, false, err
 	}
@@ -67,7 +43,7 @@ func (s *Service) ListFiles(ctx context.Context, host string, ref *agentapi.File
 // ReadFiles writes a file, or a folder as a tar archive, to w after begin was told
 // which it is. Without an error, all of it was written.
 func (s *Service) ReadFiles(ctx context.Context, host string, ref *agentapi.FileRef, limit uint64, begin func(*agentapi.FileEntry) error, w io.Writer) error {
-	client, err := s.filesClient(ctx, host)
+	client, _, err := s.describe(ctx, host)
 	if err != nil {
 		return err
 	}

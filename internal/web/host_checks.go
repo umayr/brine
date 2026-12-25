@@ -9,9 +9,7 @@ import (
 )
 
 // Preflight checks are Dill's. A failed one stops the deploy, here by disabling
-// it and at apply by Dill declining; an unknown one only warns. A plan from an
-// agent that does not report checks says they were not looked at, never that
-// they passed.
+// it and at apply by Dill declining; an unknown one only warns.
 
 type hostCheck struct {
 	// Status is Dill's word, and Tone and Label how the page shows it.

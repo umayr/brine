@@ -57,13 +57,16 @@ rootless agents keep their key in different folders, so switching between them
 pairs a **new** host of the same name: change your stacks' target to it, then
 revoke the old one.
 
-**Upgrade**: replace the agent's container with the image of your Brine version,
-with the same folders. No new command is needed. Keep
-`/var/lib/brine-agent` (`~/brine-agent` rootless): it holds the key. Brine
-refuses agents older than v0.15.0 (the host shows **Refused** and keeps its
-pairing; the agent keeps retrying). An agent older than Brine may refuse newer
-recipe settings, and Brine says to upgrade it. Development builds are not
-version-checked.
+**Upgrade**: Brine and its agents must run the **same version**. After an upgrade
+of Brine each host shows **Refused** with both versions, and its page has the
+command that replaces its agent. Run it there: it holds no code or secret. Or put
+the new image in the Compose file you started the agent with, on the same folders:
+`/var/lib/brine-agent` (`~/brine-agent` rootless) holds the key.
+
+Until then the host stays paired and its apps keep running, but Brine reads,
+deploys and checks nothing there. A request that was running stays unknown and is
+settled when the agent is back. A Brine you built yourself without a release
+version uses an agent of any version, so keep them alike yourself.
 
 **Move a stack to another target.** Normally, **Details → Target → Set target**.
 It moves and removes nothing; to take the data along, use **Move to another host**

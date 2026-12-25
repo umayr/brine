@@ -172,7 +172,7 @@ func TestHostConsoleRelaysAndIsAudited(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ws.CloseNow()
-	if _, ready, err := ws.Read(ctx); err != nil || string(ready) != "ready" {
+	if _, ready, err := ws.Read(ctx); err != nil || string(ready) != "ready resizable" {
 		t.Fatalf("not ready: %q %v", ready, err)
 	}
 	testutil.OK(t, ws.Write(ctx, websocket.MessageBinary, []byte("typed-secret-text")))
@@ -208,8 +208,7 @@ func TestHostConsoleRelaysAndIsAudited(t *testing.T) {
 }
 
 // TestHostConsoleResizes sends the browser's size frames through Brine and the
-// agent to the shell. An agent without FEATURE_CONSOLE_RESIZE is never sent one,
-// so its console keeps working at a fixed size.
+// agent to the shell.
 func TestHostConsoleResizes(t *testing.T) {
 	attach := func(r *hostConsoleRig, id, want string) (*websocket.Conn, context.Context) {
 		code, ticket := r.launch(r.client, r.path(id), r.origin, r.csrf)
@@ -236,9 +235,8 @@ func TestHostConsoleResizes(t *testing.T) {
 		}
 	}
 	box := consoleBox("box")
-	resizing := []agentapi.Feature{agentapi.Feature_FEATURE_CONSOLE, agentapi.Feature_FEATURE_CONSOLE_RESIZE}
 
-	r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, resizing, box)
+	r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, consoleOffered, box)
 	ws, ctx := attach(r, box.ID, "ready resizable")
 	// The same size twice is relayed once.
 	for _, frame := range []string{`{"columns":120,"rows":40}`, `{"columns":120,"rows":40}`, `{"columns":100,"rows":30}`} {
@@ -250,17 +248,9 @@ func TestHostConsoleResizes(t *testing.T) {
 		t.Fatalf("sizes %v", got)
 	}
 
-	old := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, consoleOffered, box)
-	ws, ctx = attach(old, box.ID, "ready")
-	testutil.OK(t, ws.Write(ctx, websocket.MessageText, []byte(`{"columns":120,"rows":40}`)))
-	echoes(ws, ctx)
-	if got := old.engine.ConsoleSizes(); len(got) != 0 {
-		t.Fatalf("an agent without resizing was sent sizes %v", got)
-	}
-
 	padded := `{"columns":120,"rows":40,"pad":"` + strings.Repeat("x", 4000) + `"}`
 	for _, frame := range []string{`{"columns":0,"rows":40}`, `{"columns":501,"rows":40}`, `not json`, padded, `{"Columns":120,"ROWS":40}`} {
-		r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, resizing, box)
+		r := newHostConsoleRig(t, agentapi.Access_ACCESS_DEPLOY, true, consoleOffered, box)
 		ws, ctx := attach(r, box.ID, "ready resizable")
 		testutil.OK(t, ws.Write(ctx, websocket.MessageText, []byte(frame)))
 		if _, _, err := ws.Read(ctx); err == nil {
@@ -398,7 +388,7 @@ func TestHostConsoleNeedsTheHostToOfferIt(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer ws.CloseNow()
-		if _, m, err := ws.Read(ctx); err != nil || string(m) != "ready" {
+		if _, m, err := ws.Read(ctx); err != nil || string(m) != "ready resizable" {
 			t.Fatalf("not ready %q %v", m, err)
 		}
 		testutil.OK(t, r.rig.lab.Manager().Revoke(t.Context(), r.host))

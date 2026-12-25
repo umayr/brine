@@ -61,8 +61,6 @@ type updateView struct {
 	Checked  *time.Time        `json:"checked_at,omitempty"`
 	Note     string            `json:"note,omitempty"`
 	Services []updates.Service `json:"services"`
-	// NoVersions says the host's agent cannot look for later versions.
-	NoVersions bool `json:"no_versions,omitempty"`
 	// Current is set when a service was found to run what the registry has.
 	Current bool `json:"-"`
 	// Available names the services with an update.
@@ -87,7 +85,7 @@ func (h *updatePages) updateViewOf(st *store.Stack) *updateView {
 	if !ok {
 		return v
 	}
-	v.Known, v.Checked, v.Note, v.NoVersions = r.Note == "", r.Asked(), r.Note, r.NoVersions
+	v.Known, v.Checked, v.Note = r.Note == "", r.Asked(), r.Note
 	for _, s := range r.Services {
 		s.ImageID = ""
 		if s.Versions != nil {

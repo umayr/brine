@@ -25,14 +25,11 @@ type listedHosts struct {
 
 func (l listedHosts) List() []hosts.Host { return l.list }
 
-// The recorder follows Brine's own agent and every connected paired host that
-// offers metrics; a disconnected host, or one without metrics, has no stream.
-func TestHistoryRecordsLocalAndConnectedHostsWithMetrics(t *testing.T) {
-	metrics := &agentapi.DescribeResponse{Features: []agentapi.Feature{agentapi.Feature_FEATURE_HOST_METRICS}}
+// The recorder follows Brine's own agent and every connected paired host.
+func TestHistoryRecordsLocalAndConnectedHosts(t *testing.T) {
 	d := &deploys.Hosts{Paired: listedHosts{list: []hosts.Host{
-		{ID: "00000000000000a1", Connected: true, Description: metrics},
-		{ID: "00000000000000a2", Connected: true, Description: &agentapi.DescribeResponse{}},
-		{ID: "00000000000000a3", Connected: false, Description: metrics},
+		{ID: "00000000000000a1", Connected: true, Description: &agentapi.DescribeResponse{}},
+		{ID: "00000000000000a3", Connected: false, Description: &agentapi.DescribeResponse{}},
 		{ID: "00000000000000a4", Connected: true},
 	}}}
 	if got := (historyDirectory{d}).Hosts(); !slices.Equal(got, []string{"00000000000000a1"}) {

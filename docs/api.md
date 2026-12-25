@@ -71,7 +71,7 @@ that would act on it is refused with `stack_moving`.
 | `.../plan`, `.../apply` | [Plan, then apply](#plan-then-apply) |
 | `.../up` | Optional `"rollback": true`, `"remove_snapshots": true` (both off when omitted) |
 | `.../teardown` | `{"confirm":"<stack name>"}` |
-| `.../update/pull` | Optional `{"credentials":[{"registry":"…","username":"…","password":"…"}]}` (signed-in session only), `rollback`, `remove_snapshots`. Returns `request_id` (empty when up to date), `up_to_date`, `pulled`, `images`, `not_pulled`, `platform` and `plan` |
+| `.../update/pull` | Optional `{"credentials":[{"registry":"…","username":"…","password":"…"}]}` (signed-in session only), `rollback`, `remove_snapshots`. Returns `request_id` (empty when up to date), `up_to_date`, `pulled`, `images`, `not_pulled` and `plan` |
 | `.../update` | `{"request":"<request_id>"}` |
 | `.../job` | `{"job":"name"}`, `"retry_job": true` to retry. Errors `job_retry_required`, `unknown_job` |
 | `.../recover` | `{"choice":"previous"}` or `"current"` ([recover](going-back.md#recover)) |
@@ -116,7 +116,7 @@ the recipe's digest has to be edited: an update does not fetch `digest`.
 `known: false` does not mean up to date. A service with a version tag also has
 `versions` ([later versions](deploying.md#later-versions)): `state`, `reason`,
 `newer` (`step`, `tag`, `digest`), `release_notes` and `checked_at`. No
-`versions`, or `no_versions: true` for an older agent, does not mean there is
+`versions` does not mean there is
 none. `POST .../updates` checks now and answers the same.
 
 `GET .../update-rule` answers the stack's [rule](deploying.md#updates-by-themselves):

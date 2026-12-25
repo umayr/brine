@@ -133,7 +133,6 @@
   }
   function described(data) {
     sources = data.sources;
-    byId('log-older').hidden = !data.untimed;
     const left = sources.filter(item => item.unfollowed && !item.gone).map(item => item.label);
     const note = byId('log-unfollowed');
     note.hidden = !left.length;
@@ -200,8 +199,8 @@
     stream.addEventListener('sources', event => {
       if (source !== stream) return;
       const data = JSON.parse(event.data);
-      // Without times there is no telling which lines are here already.
-      if (again && (data.untimed || !marks.size)) clear();
+      // With no time seen there is no telling which lines are here already.
+      if (again && !marks.size) clear();
       again = false;
       described(data);
     });

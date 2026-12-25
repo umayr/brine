@@ -26,7 +26,7 @@ func TestVolumeStacksTravelThroughTheAgent(t *testing.T) {
 			for _, v := range got.Volumes {
 				out[v.Name] = v.Stack
 			}
-			return out, got.StacksReported
+			return out, got.Volumes != nil
 		},
 		"paired": func() (map[string]string, bool) {
 			got := r.remote.ReadResourceInventory(t.Context())
@@ -34,7 +34,7 @@ func TestVolumeStacksTravelThroughTheAgent(t *testing.T) {
 			for _, v := range got.Volumes {
 				out[v.Name] = v.Stack
 			}
-			return out, got.StacksReported
+			return out, got.Volumes != nil
 		},
 	} {
 		stacks, reported := inventory()

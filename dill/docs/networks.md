@@ -73,7 +73,7 @@ Know this first:
 - With a second network attached, the engine decides which carries the default route.
 - `parent` must exist; make a VLAN interface on the host first. `plan` checks it where Dill runs on the host outside a container. Elsewhere the engine refuses when the network is created, before any container changes. (Docker creates `eth0.10` itself if `eth0` exists.)
 - A subnet that another network of the engine overlaps is refused at `plan`.
-- `macvlan` and `ipvlan` need a rootful engine, and Podman 5 or newer; `macAddress` needs Docker 25 or Podman.
+- `macvlan` and `ipvlan` need a rootful engine, and Podman 5 or newer.
 
 ## Share another service's network
 

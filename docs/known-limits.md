@@ -19,9 +19,7 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   the recipe. An image pulled for a job or a snapshot command stays too: nothing
   records who pulled it.
 - [Logs](containers.md#logs) can be read only of containers that exist, so a
-  replaced or removed one takes its lines with it. A host with an older agent
-  gives no times: its stacks' lines are in the order they arrive, and no span of
-  time can be saved.
+  replaced or removed one takes its lines with it.
 - [Shared networks](containers.md#shared-networks) are bridge networks with an
   IPv4 subnet of your choice; IPv6 addresses are the engine's. A subnet is
   checked against the host's main route table only: routes that a VPN keeps in a
@@ -29,8 +27,7 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - That a stack names a network as external is known from its plans and deploys.
   A recipe never planned on the host does not stop its network being removed.
 - Live host figures work with up to 128 hosts on a page.
-- No container stats where the engine reports none (Podman without cgroups), or on
-  a Podman host with an older agent.
+- No container stats where the engine reports none (Podman without cgroups).
 - [Saved registry logins](deploying.md#private-registries) are for deploys,
   updates and update checks. A pull from the **Images** page and the `dill`
   program do not use them. A Docker Hub login is not used to pull where Docker has
@@ -229,9 +226,9 @@ with `"always"`, Docker would start after a reboot what you stopped.
 
 - **You see:** "Not checked" or "Not planned" on a draft.
 - **Why:** a draft is evaluated without the network, so a package that is not
-  downloaded yet stops it. A paired host with an older agent plans none.
-- **Do:** update the host's agent. For a package, accept the draft only after
-  reading it, then plan the stack: that may download.
+  downloaded yet stops it.
+- **Do:** accept the draft only after reading it, then plan the stack: that may
+  download.
 
 A recipe can learn where it is evaluated and act by it, so a draft's check and plan
 say what it gives now, not what it gives later. The plan before a deploy counts.

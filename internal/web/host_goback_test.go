@@ -22,7 +22,6 @@ import (
 func goBackRig(t *testing.T, target string) (r *deployRig, first, second *hostdeploy.Record) {
 	t.Helper()
 	r = rollbackRig(t, target)
-	r.host.Pinned = true
 	r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(webImage, "web")}
 	ran := func(image string) *hostdeploy.Record {
 		r.host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}, Verb: "create", State: "done", ImageId: image}}
@@ -91,7 +90,6 @@ func TestGoBackSaysSavedDataCouldNotBeRead(t *testing.T) {
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r, first, _ := goBackRig(t, target)
-			r.host.Saves, r.host.Restoring = true, true
 			if review := r.plan(goBackForm(first)); strings.Contains(review, "data-host-offers-unread") {
 				t.Fatalf("review: %s", review)
 			}
@@ -104,15 +102,14 @@ func TestGoBackSaysSavedDataCouldNotBeRead(t *testing.T) {
 	}
 }
 
-// Nothing is offered or sent without the files, the image IDs, the agent's
-// support, the same engine or a CSRF token.
+// Nothing is offered or sent without the files, the image IDs, the same engine
+// or a CSRF token.
 func TestGoBackRefusals(t *testing.T) {
 	for name, tc := range map[string]struct {
 		break_ func(*deployRig, *hostdeploy.Record)
 		want   string
 	}{
 		"files gone": {func(r *deployRig, _ *hostdeploy.Record) { r.host.Snapshots = nil }, "no longer has the files"},
-		"old agent":  {func(r *deployRig, _ *hostdeploy.Record) { r.host.Pinned = false }, "cannot run recorded images"},
 		"no image": {func(r *deployRig, first *hostdeploy.Record) {
 			first.Result = []byte(`{"outcome":"succeeded"}`)
 			testutil.OK(t, r.svc.Store.Save(first))
@@ -133,16 +130,9 @@ func TestGoBackRefusals(t *testing.T) {
 	}
 
 	r, first, _ := goBackRig(t, "local")
-	plans, applies := len(r.host.PlanReqs), r.host.Applies
+	plans := len(r.host.PlanReqs)
 	if w := r.do("POST", "/web/stacks/web/host/plan", map[string]string{"Cookie": r.session["Cookie"]}, goBackForm(first)); w.Code != 403 || len(r.host.PlanReqs) != plans {
 		t.Fatalf("without a CSRF token: %d", w.Code)
-	}
-	// An agent replaced by an older one after the review is not sent the request.
-	review := r.plan(goBackForm(first))
-	r.host.Pinned = false
-	w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}})
-	if w.Code != 409 || r.host.Applies != applies || !strings.Contains(w.Body.String(), "cannot run recorded images") {
-		t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 	}
 }
 
@@ -194,7 +184,6 @@ func TestGoBackPausesAutoDeployBeforeSending(t *testing.T) {
 		t.Run(by, func(t *testing.T) {
 			r, _ := newLocalDeployRig(t)
 			gitAutoDeployStack(t, r)
-			r.host.Actions, r.host.Pinned = []string{"up", "recover"}, true
 			r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(webImage, "web")}
 			r.host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "g-web", Service: "web"}, Verb: "create", State: "done", ImageId: "sha256:old"}}
 			apply := func(body string, form url.Values) {

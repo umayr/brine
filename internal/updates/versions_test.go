@@ -99,13 +99,7 @@ func TestVersionsThatCannotBeKnownAreSaidSo(t *testing.T) {
 			t.Fatalf("%s: %d %+v", ref, x.fake.listed, v)
 		}
 	}
-	x := versioned(t, 2, "app:1.4.2")
-	x.fake.versionsErr = ErrUnsupported
-	x.checkAll()
-	if r, _ := x.Result(x.fake.stacks[0]); !r.NoVersions || r.Services[0].Versions != nil {
-		t.Fatalf("older agent: %+v", r)
-	}
-	x = versioned(t, 1, "app:1.4.2")
+	x := versioned(t, 1, "app:1.4.2")
 	x.fake.versionsErr = ErrHost
 	x.checkAll()
 	if v := x.service(t).Versions; v.State != CannotTell || v.Reason != "not checked yet" {

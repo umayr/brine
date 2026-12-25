@@ -146,10 +146,10 @@ func (h *catalogPages) catalogHost(ctx context.Context, id string) (catalogTarge
 	}
 	info := d.GetDeploy()
 	switch {
-	case err != nil || info == nil || info.GetApi() != hostdeploy.DeployAPI:
-		target.NoSecrets = "The host cannot be asked to write secrets: it is not answering, is read-only or has an older agent."
+	case err != nil || info == nil:
+		target.NoSecrets = "The host cannot be asked to write secrets: it is not answering or is read-only."
 	case !info.GetSecretFiles():
-		target.NoSecrets = "The host cannot take secret files: its engine is rootless or remaps users, or its agent is older."
+		target.NoSecrets = "The host cannot take secret files: its engine is rootless or remaps users."
 	}
 	return target, nil
 }

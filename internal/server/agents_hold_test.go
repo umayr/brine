@@ -38,7 +38,6 @@ type holdRig struct {
 
 func newHoldRig(t *testing.T) *holdRig {
 	rig := &holdRig{proposeRig: newProposeRig(t)}
-	rig.host.actions = []string{"up", "start", "stop", "restart", "down", "job", "recover"}
 	rig.host.outcome, rig.host.existing = "succeeded", nil
 	rig.d = rig.withTriggers()
 	daily := &webhooks.DailySchedule{At: "03:00", Zone: "UTC"}

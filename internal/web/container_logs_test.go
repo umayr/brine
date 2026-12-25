@@ -34,8 +34,8 @@ type localLogFixture struct {
 	failure   bool
 }
 
-func (e *localLogFixture) ContainerLogs(ctx context.Context, id string, follow bool, tail int) (io.ReadCloser, error) {
-	e.follow, e.tail = follow, tail
+func (e *localLogFixture) ReadTimedLogs(ctx context.Context, _ string, o engine.LogOptions) (io.ReadCloser, error) {
+	e.follow, e.tail = o.Follow, o.Tail
 	if deadline, ok := ctx.Deadline(); ok {
 		e.remaining = time.Until(deadline)
 	}
@@ -79,7 +79,7 @@ type linesLog struct {
 	reader io.Reader
 }
 
-func (e linesLog) ContainerLogs(context.Context, string, bool, int) (io.ReadCloser, error) {
+func (e linesLog) ReadTimedLogs(context.Context, string, engine.LogOptions) (io.ReadCloser, error) {
 	return io.NopCloser(e.reader), nil
 }
 

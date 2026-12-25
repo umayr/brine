@@ -46,7 +46,6 @@ func versionRig(t *testing.T, content func(string) string) (*deployRig, func() s
 	r, _ := updateRig(t, "paired", hosttest.Unchanged())
 	r.checks(t, filepath.Join(t.TempDir(), "checks.json"))
 	deployOnce(t, r)
-	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS}
 	r.host.Newer = []*agentapi.NewerTag{{Step: "minor", Tag: "9.9", Digest: "sha256:next"}}
 	stack, err := r.handler.Stacks.Get("web")
 	if err != nil {

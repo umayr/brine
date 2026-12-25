@@ -18,9 +18,9 @@ catalog's app keeps the version it is written with.
   another host needs new ones.
 - Miniflux, Linkding and Paperless-ngx use secrets. They need a rootful engine
   without user-namespace remapping, sign-in, and a stack name of lowercase
-  letters, digits and `-`. A host that cannot take secrets (also one with an
-  older agent) refuses them and no stack is made. If a write fails after the
-  stack was made, its page names the secrets to type.
+  letters, digits and `-`. A host that cannot take secrets refuses them and no
+  stack is made. If a write fails after the stack was made, its page names the
+  secrets to type.
 - A paired host must be connected: Brine asks which engine it has.
 - A volume or secret file left by an earlier stack of the same name is found
   again. A new database password does not open an old database.

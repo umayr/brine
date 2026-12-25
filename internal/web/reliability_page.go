@@ -25,7 +25,7 @@ type reliabilitySettingsData struct {
 	BrowserSession, On, Available bool
 	webhooks.Reliability
 	MaxMinutes, MaxTries int
-	// Without are the hosts whose agent is too old for it.
+	// Without are the hosts whose agent has no deploy access.
 	Without []string
 }
 
@@ -40,7 +40,7 @@ func (h *updatePages) settingsReliability(w http.ResponseWriter, r *http.Request
 	}
 	directory := h.hostDirectory(r.Context())
 	for _, host := range h.settings.registryHosts(r.Context()) {
-		if known, ok := directory.Get(host.ID); ok && known.Description != nil && !hasFeature(known.Description, agentapi.Feature_FEATURE_STORAGE) {
+		if known, ok := directory.Get(host.ID); ok && known.Description != nil && known.Description.GetAccess() != agentapi.Access_ACCESS_DEPLOY {
 			d.Without = append(d.Without, host.Name)
 		}
 	}
@@ -125,8 +125,8 @@ func (h *updatePages) stackReliabilityOf(ctx context.Context, st *store.Stack) s
 		v.Off = "The setting cannot be read, so Brine starts and restarts nothing by itself."
 		return v
 	}
-	if does, said := h.checksStorage(ctx, st); said && !does {
-		v.Off = "Not supported: the agent on this stack's host is older, or may not deploy."
+	if h.readOnlyHost(ctx, st) {
+		v.Off = "Not done: the agent on this stack's host has no deploy access."
 	}
 	v.Waits, v.Since = h.Deploys.Waits(st)
 	return v
@@ -142,21 +142,16 @@ func (h *updatePages) expectsStorage(st *store.Stack) bool {
 }
 
 // holdable reports whether recreating the stack would have it wait for storage:
-// its files expect some, its host can hold it back, and none of its containers
-// is held yet.
+// its files expect some, and none of its containers is held yet.
 func (h *updatePages) holdable(ctx context.Context, st *store.Stack, containers []engine.ContainerInfo) bool {
-	does, _ := h.checksStorage(ctx, st)
-	return does && len(containers) > 0 && !slices.ContainsFunc(containers, func(c engine.ContainerInfo) bool { return c.HoldsStorage }) && h.expectsStorage(st)
+	return !h.readOnlyHost(ctx, st) && len(containers) > 0 && !slices.ContainsFunc(containers, func(c engine.ContainerInfo) bool { return c.HoldsStorage }) && h.expectsStorage(st)
 }
 
-// checksStorage is whether the agent on the stack's host does, if it has said.
-func (h *updatePages) checksStorage(ctx context.Context, st *store.Stack) (does, said bool) {
-	host, ok := h.Deploys.Host(st)
-	if !ok {
-		return false, false
-	}
+// readOnlyHost is whether the stack's host said that it does not allow deploys.
+func (h *updatePages) readOnlyHost(ctx context.Context, st *store.Stack) bool {
+	host, _ := h.Deploys.Host(st)
 	known, ok := h.hostDirectory(ctx).Get(host)
-	return hasFeature(known.Description, agentapi.Feature_FEATURE_STORAGE), ok && known.Description != nil
+	return ok && known.Description != nil && known.Description.GetAccess() != agentapi.Access_ACCESS_DEPLOY
 }
 
 func (h *updatePages) saveStackReliability(w http.ResponseWriter, r *http.Request) {

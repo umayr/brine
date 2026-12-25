@@ -58,8 +58,7 @@ type bringApp struct {
 	Variables             []host.ComposeVariable
 	Secrets               []host.ComposeSecret
 	Notes                 []string
-	// Services are all of the app's, and none from an agent that cannot bring in
-	// a part.
+	// Services are all of the app's.
 	Services []bringService
 	Shared   []*agentapi.SharedPart
 	// Together says that the chosen services cannot be split from the rest.

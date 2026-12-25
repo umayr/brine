@@ -20,12 +20,7 @@ import (
 // draftDeployer plans drafts and looks at what it is given while it does.
 type draftDeployer struct {
 	*fakeDeployer
-	drafts bool
-	plan   func(host.Request) (host.Plan, error)
-}
-
-func (d *draftDeployer) Info(context.Context) (host.Info, error) {
-	return host.Info{API: host.APIVersion, Actions: []host.Action{host.Up}, Drafts: d.drafts}, nil
+	plan func(host.Request) (host.Plan, error)
 }
 
 func (d *draftDeployer) Plan(_ context.Context, r host.Request) (host.Plan, error) { return d.plan(r) }
@@ -72,7 +67,7 @@ func TestPlanDraftLeavesNothingBehind(t *testing.T) {
 			}
 		}
 		var got host.Request
-		d := &draftDeployer{fakeDeployer: fake, drafts: true, plan: func(r host.Request) (host.Plan, error) {
+		d := &draftDeployer{fakeDeployer: fake, plan: func(r host.Request) (host.Plan, error) {
 			got = r
 			text, err := os.ReadFile(filepath.Join(r.Recipe.Root, "compose.pkl"))
 			if err != nil || string(text) != "draft" {
@@ -120,7 +115,7 @@ func TestPlanDraftLeavesNothingBehind(t *testing.T) {
 
 func TestPlanDraftRefusals(t *testing.T) {
 	c, fake, service, snapshots := deploying(t)
-	d := &draftDeployer{fakeDeployer: fake, drafts: true, plan: func(host.Request) (host.Plan, error) {
+	d := &draftDeployer{fakeDeployer: fake, plan: func(host.Request) (host.Plan, error) {
 		return host.Plan{}, &host.Error{Reason: host.ReasonEvaluationFailed, Detail: "needs the network"}
 	}}
 	enable := func(change func(*Deploying)) {
@@ -150,23 +145,13 @@ func TestPlanDraftRefusals(t *testing.T) {
 	d.plan = func(host.Request) (host.Plan, error) { return host.Plan{}, errors.New("broken") }
 	reason(agentapi.ReasonInternal, begin, data, sum[:])
 
-	// A Dill, or a set up, that cannot promise it plans none.
+	// A set up that cannot promise it plans none.
 	d.plan = func(host.Request) (host.Plan, error) {
 		t.Error("the draft was planned")
 		return host.Plan{}, nil
 	}
 	enable(func(x *Deploying) { x.BindRoot = func(string) (string, error) { return t.TempDir(), nil } })
 	reason(agentapi.ReasonUnsupported, begin, data, sum[:])
-	enable(func(*Deploying) {})
-	described, err := c.Describe(t.Context(), &agentapi.DescribeRequest{})
-	if err != nil || !described.GetDeploy().GetPlanDrafts() {
-		t.Error("drafts are not offered: ", described, err)
-	}
-	d.drafts = false
-	reason(agentapi.ReasonUnsupported, begin, data, sum[:])
-	if described, err = c.Describe(t.Context(), &agentapi.DescribeRequest{}); err != nil || described.GetDeploy().GetPlanDrafts() {
-		t.Error("drafts are offered: ", described, err)
-	}
 	for _, name := range tree(t, snapshots) {
 		if strings.Contains(name, "draft-") {
 			t.Errorf("%s is left", name)
@@ -212,10 +197,6 @@ func TestPlanDraftIsShortAndOneRunsAtATime(t *testing.T) {
 
 // hangingDrafts plans until it is stopped.
 type hangingDrafts struct{ *fakeDeployer }
-
-func (*hangingDrafts) Info(context.Context) (host.Info, error) {
-	return host.Info{API: host.APIVersion, Actions: []host.Action{host.Up}, Drafts: true}, nil
-}
 
 func (*hangingDrafts) Plan(ctx context.Context, _ host.Request) (host.Plan, error) {
 	<-ctx.Done()

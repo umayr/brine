@@ -92,7 +92,7 @@ func fixtureContainers(d *web.Deps) (func(), *fixtureControl, error) {
 	control := &fixtureControl{engines: map[string]*hosttest.Engine{}, agents: map[string]*hosttest.Agent{}}
 
 	// Paired before Brine restarted and not back yet: never seen.
-	never, err := lab.Pair("never", deploy, &hosttest.Service{Description: describe("Debian 12", 2, 4*gib, engDocker, "27.3.1", "eng-never", false)})
+	never, err := lab.Pair("never", deploy, &hosttest.Service{Description: describe("Debian 12", 2, 4*gib, engDocker, "27.3.1", "eng-never")})
 	if err != nil {
 		return fail(err)
 	}
@@ -130,11 +130,10 @@ func fixtureContainers(d *web.Deps) (func(), *fixtureControl, error) {
 		{name: "noengine", access: readOnly, eng: hosttest.NewEngine("none"), noEng: true},
 	}
 	for _, h := range hostsToPair {
-		description := describe("Debian 12", 4, 8*gib, engDocker, "27.3.1", "docker-"+h.name, false)
+		description := describe("Debian 12", 4, 8*gib, engDocker, "27.3.1", "docker-"+h.name)
 		if h.noEng {
 			description.Engine = nil
 		}
-		description.Features = append(description.Features, agentapi.Feature_FEATURE_CONTAINER_STATS)
 		agent, err := lab.Pair(h.name, h.access, &hosttest.Service{Description: description, Engine: h.eng, Self: h.self})
 		if err != nil {
 			return fail(fmt.Errorf("pair %s: %w", h.name, err))
@@ -179,7 +178,7 @@ func addInventory(name string, eng *hosttest.Engine) {
 	case "local":
 		eng.AddImage(img("caddy:2", 45))
 		eng.AddImage(img("nginx:1.27", 192))
-		eng.SetResources(engine.ResourceInventory{Networks: []engine.NetworkResource{{ID: "cccccccccccc1111", Name: "bridge", Driver: "bridge", Scope: "local", Subnets: []string{"172.17.0.0/16"}, Containers: []string{"local-proxy"}, UnusedCandidate: &used}}, Volumes: []engine.VolumeResource{{Name: "caddy-data", Driver: "local", Scope: "local", Containers: []string{"local-proxy"}, UnusedCandidate: &used}}, AttachmentsComplete: true, StacksReported: true})
+		eng.SetResources(engine.ResourceInventory{Networks: []engine.NetworkResource{{ID: "cccccccccccc1111", Name: "bridge", Driver: "bridge", Scope: "local", Subnets: []string{"172.17.0.0/16"}, Containers: []string{"local-proxy"}, UnusedCandidate: &used}}, Volumes: []engine.VolumeResource{{Name: "caddy-data", Driver: "local", Scope: "local", Containers: []string{"local-proxy"}, UnusedCandidate: &used}}, AttachmentsComplete: true})
 	case "alpha":
 		for _, i := range []engine.ImageInfo{img("nginx:1.27", 192), img("alpine:3.20", 8), img("grafana/grafana:11", 410)} {
 			eng.AddImage(i)
@@ -192,7 +191,6 @@ func addInventory(name string, eng *hosttest.Engine) {
 			},
 			Volumes:             []engine.VolumeResource{{Name: "grafana-data", Driver: "local", Scope: "local", Containers: []string{"grafana"}, UnusedCandidate: &used}, {Name: "old-cache", Driver: "local", Scope: "local", Containers: []string{}, UnusedCandidate: &unused}},
 			AttachmentsComplete: true,
-			StacksReported:      true,
 		})
 	case "beta":
 		for _, i := range []engine.ImageInfo{img("nginx:1.27", 188), img("postgres:16", 430), img("redis:7", 117)} {
@@ -204,7 +202,7 @@ func addInventory(name string, eng *hosttest.Engine) {
 		})
 	case "ephemeral":
 		eng.AddImage(img("alpine:3.20", 8))
-		eng.SetResources(engine.ResourceInventory{Networks: []engine.NetworkResource{}, Volumes: []engine.VolumeResource{}, AttachmentsComplete: true, StacksReported: true})
+		eng.SetResources(engine.ResourceInventory{Networks: []engine.NetworkResource{}, Volumes: []engine.VolumeResource{}, AttachmentsComplete: true})
 	case "slow":
 		eng.AddImage(img("example/app:1", 55))
 	case "gone":

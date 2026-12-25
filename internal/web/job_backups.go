@@ -114,7 +114,6 @@ var backupReasons = map[string]string{
 	"unresolved_request":          "An earlier request on this stack has no confirmed outcome. Inspect it in History.",
 	"job_retry_required":          "The job's last attempt has no known exit. Check what it changed, then retry it once with the stack's Run job action.",
 	"unknown_job":                 "The stack has no job of this name.",
-	"action_unavailable":          "The host's agent does not run jobs.",
 	"take_over_needs_review":      "The stack was not deployed by Brine. Deploy it from its page first.",
 	"execution_failed":            "The job did not succeed. See History.",
 	"execution_unconfirmed":       "No final answer was received. It is not sent again.",

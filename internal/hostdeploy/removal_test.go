@@ -11,9 +11,8 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 )
 
-func removalHost(actions ...string) *fakeHost {
+func removalHost() *fakeHost {
 	f := newFake()
-	f.deploy = &agentapi.DeployInfo{Api: DeployAPI, Actions: actions}
 	f.plan = &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: &agentapi.DeployPlan{
 		Digest: "d2",
 		Changes: []*agentapi.PlannedChange{
@@ -25,34 +24,8 @@ func removalHost(actions ...string) *fakeHost {
 	return f
 }
 
-func TestOnlyWhatTheHostListsIsOffered(t *testing.T) {
-	f := removalHost("up", "stop")
-	s, in := setup(t, f)
-	got, err := s.Actions(context.Background(), "h1")
-	if err != nil || len(got) != 3 || got[0] != ActionUp || got[1] != ActionUpdate || got[2] != ActionStop {
-		t.Fatalf("actions: %v %v", got, err)
-	}
-	in.Action = ActionDown
-	if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrActionUnavailable) {
-		t.Fatalf("down was planned although the host does not list it: %v", err)
-	}
-	if len(f.planReqs) != 0 {
-		t.Fatal("the host was asked to plan an action it does not list")
-	}
-	// A Dill that lists nothing applies up only.
-	old := removalHost()
-	s, in = setup(t, old)
-	if got, _ := s.Actions(context.Background(), "h1"); len(got) != 2 || got[0] != ActionUp || got[1] != ActionUpdate {
-		t.Fatalf("an old host: %v", got)
-	}
-	in.Action = ActionStop
-	if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrActionUnavailable) {
-		t.Fatalf("stop on an old host: %v", err)
-	}
-}
-
 func TestStopUsesTheProjectWhenItCanBeRead(t *testing.T) {
-	f := removalHost("up", "stop", "down")
+	f := removalHost()
 	s, in := setup(t, f)
 	in.Action = ActionStop
 	rec, err := s.Plan(context.Background(), in)
@@ -73,7 +46,7 @@ func TestStopUsesTheProjectWhenItCanBeRead(t *testing.T) {
 // down find the stack by its labels. The review says so.
 func TestRemovalFallsBackToLabelsAndSaysWhy(t *testing.T) {
 	t.Run("source unreadable", func(t *testing.T) {
-		f := removalHost("up", "stop", "down")
+		f := removalHost()
 		s, in := setup(t, f)
 		in.Action = ActionDown
 		in.Source.Archive = func() (io.ReadCloser, error) { return nil, errors.New("no files") }
@@ -90,7 +63,7 @@ func TestRemovalFallsBackToLabelsAndSaysWhy(t *testing.T) {
 		}
 	})
 	t.Run("host cannot evaluate it", func(t *testing.T) {
-		f := removalHost("up", "stop", "down")
+		f := removalHost()
 		inner := f.plan
 		f.planFor = func(r *agentapi.PlanRequest) *agentapi.PlanResponse {
 			if r.GetRequest().GetRecipe() != nil {
@@ -105,12 +78,12 @@ func TestRemovalFallsBackToLabelsAndSaysWhy(t *testing.T) {
 			t.Fatalf("plan: %+v %v reqs=%d", rec, err, len(f.planReqs))
 		}
 	})
-	// Dill v0.29.0 reports two kinds of invalid recipe by codes of their own,
+	// Dill reports two kinds of invalid recipe by codes of their own,
 	// and they are treated as invalid_config was. A code nobody here knows is a
 	// refusal, never an unknown outcome.
 	for reason, falls := range map[string]bool{"secret_unavailable": true, "data_left_behind": true, "invalid_config": true, "a_code_from_the_future": false} {
 		t.Run("refusal "+reason, func(t *testing.T) {
-			f := removalHost("up", "stop", "down")
+			f := removalHost()
 			inner := f.plan
 			f.planFor = func(r *agentapi.PlanRequest) *agentapi.PlanResponse {
 				if r.GetRequest().GetRecipe() != nil {
@@ -131,7 +104,7 @@ func TestRemovalFallsBackToLabelsAndSaysWhy(t *testing.T) {
 		})
 	}
 	t.Run("any other refusal is the host's answer", func(t *testing.T) {
-		f := removalHost("up", "stop", "down")
+		f := removalHost()
 		f.planFor = func(*agentapi.PlanRequest) *agentapi.PlanResponse {
 			return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "stack_busy"}}}
 		}
@@ -147,7 +120,7 @@ func TestRemovalFallsBackToLabelsAndSaysWhy(t *testing.T) {
 // A stop or down needs no take-over and no secret files, is saved before it is
 // sent and is never sent twice.
 func TestDownIsSavedBeforeItIsSentAndNotSentTwice(t *testing.T) {
-	f := removalHost("up", "stop", "down")
+	f := removalHost()
 	s, in := setup(t, f)
 	in.Action = ActionDown
 	rec, err := s.Plan(context.Background(), in)
@@ -183,7 +156,7 @@ func TestDownIsSavedBeforeItIsSentAndNotSentTwice(t *testing.T) {
 // Taking a stack down does not make Brine its owner: a later deploy of a stack
 // Brine never deployed still needs the confirmation.
 func TestStopAndDownDoNotCountAsDeployingTheStack(t *testing.T) {
-	f := removalHost("up", "stop", "down")
+	f := removalHost()
 	s, in := setup(t, f)
 	in.Action = ActionDown
 	rec, err := s.Plan(context.Background(), in)
@@ -210,7 +183,7 @@ func TestStopAndDownDoNotCountAsDeployingTheStack(t *testing.T) {
 // say it. It asks for no take-over, and once Brine has deployed the stack the
 // mark is gone.
 func TestRemovalOfAStackBrineDidNotDeployIsMarkedNotBlocked(t *testing.T) {
-	f := removalHost("up", "stop", "down")
+	f := removalHost()
 	s, in := setup(t, f)
 	in.Action = ActionDown
 	rec, err := s.Plan(context.Background(), in)
@@ -235,7 +208,7 @@ func TestRemovalOfAStackBrineDidNotDeployIsMarkedNotBlocked(t *testing.T) {
 // the host could not evaluate them. The host refusing or dropping the upload is
 // its own answer and is returned.
 func TestHostRefusingTheUploadIsNotAnUnreadableProject(t *testing.T) {
-	f := removalHost("up", "stop", "down")
+	f := removalHost()
 	f.uploadErr = errors.New("snapshot store is full")
 	s, in := setup(t, f)
 	in.Action = ActionDown
@@ -268,7 +241,7 @@ func TestAutomatedRemovalByLabelsIsRefused(t *testing.T) {
 		}, FallbackEvaluate},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := removalHost("up", "stop", "down")
+			f := removalHost()
 			s, in := setup(t, f)
 			in.Action = ActionStop
 			tc.prepare(f, &in)
@@ -294,7 +267,7 @@ func TestAutomatedRemovalByLabelsIsRefused(t *testing.T) {
 }
 
 func TestRequestRefusesARecordWhoseActionDiffersFromItsRequest(t *testing.T) {
-	f := removalHost("up", "stop", "down")
+	f := removalHost()
 	s, in := setup(t, f)
 	in.Action = ActionStop
 	rec, err := s.Plan(context.Background(), in)
@@ -311,7 +284,7 @@ func TestRequestRefusesARecordWhoseActionDiffersFromItsRequest(t *testing.T) {
 // person's open review alone; an unattended stop of it is allowed, as it removes
 // nothing.
 func TestUnattendedDownOfAStackBrineDidNotDeployIsRefused(t *testing.T) {
-	f := removalHost("up", "stop", "down")
+	f := removalHost()
 	s, in := setup(t, f)
 	mine := in
 	mine.Action = ActionStop

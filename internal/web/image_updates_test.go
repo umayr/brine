@@ -41,14 +41,7 @@ func TestImageUpdatesAreShownAndCheckedNow(t *testing.T) {
 				t.Fatalf("no reason: %s", out)
 			}
 
-			// An older agent: not known, never up to date.
 			out := r.post("/web/stacks/web/updates", nil).Body.String()
-			if !strings.Contains(out, "Updates: not known<") || !strings.Contains(out, "older") || strings.Contains(out, "No newer images") || len(r.host.Checked) != 0 {
-				t.Fatalf("older agent: %s", out)
-			}
-
-			r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES}
-			out = r.post("/web/stacks/web/updates", nil).Body.String()
 			for _, want := range []string{"update available", "web", "db: cannot tell, the registry needs a login", "checked "} {
 				if !strings.Contains(out, want) {
 					t.Fatalf("missing %q: %s", want, out)
@@ -83,7 +76,6 @@ func TestImageUpdatesAreShownAndCheckedNow(t *testing.T) {
 func TestAStackWithNothingRunningIsNotUpToDate(t *testing.T) {
 	r, _ := updateRig(t, "paired", hosttest.Unchanged())
 	deployOnce(t, r)
-	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES}
 	r.host.UpdateState = agentapi.UpdateState_UPDATE_STATE_NOT_RUNNING
 	out := r.post("/web/stacks/web/updates", nil).Body.String()
 	if !strings.Contains(out, "nothing running to check") || strings.Contains(out, "No newer images") {
@@ -94,7 +86,6 @@ func TestAStackWithNothingRunningIsNotUpToDate(t *testing.T) {
 func TestImageUpdatesRefuseWithoutTheOwner(t *testing.T) {
 	r, _ := updateRig(t, "paired", hosttest.Unchanged())
 	checker := deployOnce(t, r)
-	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES}
 	cookie := map[string]string{"Cookie": r.session["Cookie"]}
 	wrong := map[string]string{"Cookie": r.session["Cookie"], "X-CSRF-Token": "nope"}
 	for _, path := range []string{"/web/stacks/web/updates", "/api/stacks/web/updates", "/settings/updates/checks"} {
@@ -141,7 +132,6 @@ func TestAnUpdateIsAnEventOncePerDigest(t *testing.T) {
 	}
 	r.handler.Webhooks, r.handler.Triggers = svc, nil
 	deployOnce(t, r)
-	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES}
 	r.post("/web/stacks/web/updates", nil)
 	// Forgetting what was told of must still not repeat the event.
 	r.checks(t, filepath.Join(t.TempDir(), "checks.json"))

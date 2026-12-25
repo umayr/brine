@@ -22,8 +22,7 @@ loop therefore reads the same on every load.
   unless set) before the engine kills it.
 - A container page shows live CPU (100% is one core), memory, network, health
   and restarts. Nothing is stored. Docker counts file cache and shared memory as
-  memory, and Podman does not. A Podman host with an older agent shows none of
-  this.
+  memory, and Podman does not.
 - **Bring into Brine**, on the group of an app that Compose or Portainer runs,
   [makes a stack from it](deploying.md#bring-in-a-running-app). Tick several and
   press **Review** to bring them in together.
@@ -58,9 +57,6 @@ Limits:
   seconds. A page in the background waits until you look at it. A quiet stream
   sends a sign of life every 20 seconds, so that a proxy keeps it open.
 - Terminal colour codes and control characters are removed.
-
-A host whose agent is older than this shows lines as they arrive, without times,
-and cannot save a span of time. After a cut its newest lines are read again.
 
 ### Save to a file
 
@@ -135,8 +131,6 @@ When a **Plan** misses an external network, **Make this network** opens the same
 form for that host and then plans again. Nothing makes one by itself: the recipe
 is not changed, and automatic deploys never do it.
 
-A host with an older agent says to update it.
-
 ## Disk usage
 
 **Images → Disk usage** shows what takes up a host's disk: images, unused
@@ -178,8 +172,7 @@ removed. A pull or deploy since the list was read keeps them all. An image with
 several names may need force, and then stays. The view shows the last removal
 with its names.
 
-A paired host with an older agent cannot report disk usage. A read-only agent
-reports it and removes nothing.
+A read-only agent reports disk usage and removes nothing.
 
 ## Other hosts
 

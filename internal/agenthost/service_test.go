@@ -121,6 +121,33 @@ func TestEngineDownAndBack(t *testing.T) {
 	}
 }
 
+// An engine that is too old is not used: Describe says why, with both versions,
+// and so does every other answer.
+func TestAnOldEngineIsRefused(t *testing.T) {
+	c, fake, _ := connect(t)
+	fake.Set(func(f *enginefake.Engine) { f.API = "1.44" })
+	described, err := c.Describe(t.Context(), &agentapi.DescribeRequest{})
+	engine := described.GetEngine()
+	const why = "This Docker (API 1.44) is too old: Docker 26 (API 1.45) or newer is needed"
+	if err != nil || engine.GetRefused() != why || engine.GetId() != "" || engine.GetKind() != agentapi.EngineKind_ENGINE_KIND_DOCKER {
+		t.Fatalf("described: %v %v", described, err)
+	}
+	_, err = c.ChangeContainerState(t.Context(), &agentapi.ChangeContainerStateRequest{ContainerId: containerID, Change: agentapi.ContainerChange_CONTAINER_CHANGE_STOP})
+	wantReason(t, err, agentapi.ReasonEngineUnavailable)
+	if !strings.Contains(err.Error(), why) {
+		t.Fatalf("a stop: %v", err)
+	}
+	fake.Set(func(f *enginefake.Engine) {
+		if len(f.Changes) != 0 {
+			t.Errorf("sent to the engine: %v", f.Changes)
+		}
+		f.API = ""
+	})
+	if described, err = c.Describe(t.Context(), &agentapi.DescribeRequest{}); err != nil || described.GetEngine().GetId() == "" || described.GetEngine().GetRefused() != "" {
+		t.Fatalf("upgraded: %v %v", described, err)
+	}
+}
+
 // Brine gives up on Describe after 10 seconds, so a hung engine must not take
 // that long to be reported.
 func TestHungEngineIsStillDescribed(t *testing.T) {

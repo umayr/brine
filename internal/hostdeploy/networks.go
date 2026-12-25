@@ -12,10 +12,6 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 )
 
-// ErrNetworksUnsupported is a host whose agent predates making and removing
-// networks.
-var ErrNetworksUnsupported = errors.New("this host's agent cannot make or remove networks; update this host's agent")
-
 // networkWait bounds one change: the host allows itself two minutes.
 const networkWait = 150 * time.Second
 
@@ -24,8 +20,6 @@ func (s *Service) networkClient(ctx context.Context, host string) (agentapi.Host
 	switch {
 	case err != nil:
 		return nil, nil, err
-	case !slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_NETWORKS):
-		return nil, d, ErrNetworksUnsupported
 	case d.GetAccess() != agentapi.Access_ACCESS_DEPLOY:
 		return nil, d, ErrReadOnlyHost
 	}

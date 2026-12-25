@@ -4,19 +4,16 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/testutil"
 )
 
-// storageRig is a stack on a paired host whose agent checks storage.
+// storageRig is a stack on a paired host.
 func storageRig(t *testing.T) *rig {
 	t.Helper()
 	r := newRig(t)
 	testutil.OK(t, r.stacks.SetHost("web", "h1"))
-	r.host.Actions = []string{"up", "start", "stop", "restart", "recover"}
-	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_STORAGE}
 	return r
 }
 
@@ -46,11 +43,6 @@ func TestMayKeep(t *testing.T) {
 		t.Fatal("after its own restart:", err)
 	}
 
-	r.host.Features = nil
-	if err := may(); !errors.Is(err, errNoStorageCheck) {
-		t.Error("an older agent:", err)
-	}
-	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_STORAGE}
 	r.Requests.Moving = func(string) error { return hostdeploy.ErrStackMoving }
 	if err := may(); !errors.Is(err, hostdeploy.ErrStackMoving) {
 		t.Error("moving:", err)

@@ -145,7 +145,7 @@ func (h *stackPages) stackUsage(w http.ResponseWriter, r *http.Request) {
 		} else if !paired.Connected {
 			note = hostDownText(paired)
 		} else if eng = h.fleet.engines.Engine(host); !remoteMetrics(paired, eng) {
-			eng, note, unreported = nil, "The agent or engine on "+h.hostName(host)+" does not report container readings.", true
+			eng, note, unreported = nil, "The agent on "+h.hostName(host)+" has not described itself yet.", true
 		}
 	} else if h.containers.hasContainerMetrics() {
 		eng = h.Agent.Engine()

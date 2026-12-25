@@ -99,24 +99,20 @@ type logSource struct {
 	// What the last read of it got to, for one that goes on from there.
 	read        bool
 	last        logMark
-	lastText    string
 	endedStatus string
 	failures    int
 	retryAt     time.Time
 }
 
 type logEnd struct {
-	src      int
-	last     logMark
-	lastText string
-	err      error
+	src  int
+	last logMark
+	err  error
 }
 
 // logFeed is one browser's stream of one or more containers' logs.
 type logFeed struct {
-	open openLog
-	// timed is set when open puts the engine's time before every line.
-	timed  bool
+	open   openLog
 	host   string
 	budget *logBudget
 	// find lists the containers again, for those that start, restart or are
@@ -150,28 +146,24 @@ func (f *logFeed) attach(ctx context.Context, i int, first bool) {
 	s.active, s.unfollowed = true, false
 	o := engine.LogOptions{Follow: f.follow, Tail: f.each}
 	var after logMark
-	repeated := ""
 	switch {
-	case s.read && f.timed && !s.last.at.IsZero():
+	case s.read && !s.last.at.IsZero():
 		after = s.last
 		o = after.goOn(f.follow)
-	case s.read:
-		// Without times only the last line can be asked for again.
-		o.Tail, repeated = 1, s.lastText
-	case !first && f.timed:
+	case !first:
 		o.Since, o.Tail = f.started, maxQueuedLines
 	}
 	f.running++
 	go func() {
 		defer release()
-		end := logEnd{src: i, last: after, lastText: repeated}
+		end := logEnd{src: i, last: after}
 		rc, err := f.open(ctx, s.ID, o)
 		f.opened <- struct{}{}
 		if err == nil {
 			// Closed also when the stream ends, to stop a read that waits.
 			closeOnce := sync.OnceFunc(func() { _ = rc.Close() })
 			stop := context.AfterFunc(ctx, closeOnce)
-			end.last, end.lastText, end.err = f.enqueue(rc, i, after, repeated)
+			end.last, end.err = f.enqueue(rc, i, after)
 			stop()
 			closeOnce()
 		} else {
@@ -181,21 +173,21 @@ func (f *logFeed) attach(ctx context.Context, i int, first bool) {
 	}()
 }
 
-// enqueue puts the lines of one read into the queue. Lines up to the mark after,
-// or a first line that is repeated, were sent by an earlier read.
-func (f *logFeed) enqueue(rc io.Reader, src int, after logMark, repeated string) (last logMark, lastText string, err error) {
+// enqueue puts the lines of one read into the queue. Lines up to the mark after
+// were sent by an earlier read.
+func (f *logFeed) enqueue(rc io.Reader, src int, after logMark) (last logMark, err error) {
 	r := bufio.NewReaderSize(rc, maxLogLine+64)
-	last, lastText = after, repeated
+	last = after
 	sent := after.lines
-	for first := true; ; first = false {
-		at, text, err := readLogLine(r, f.timed)
+	for {
+		at, text, err := readLogLine(r)
 		if errors.Is(err, io.EOF) {
-			return last, lastText, nil
+			return last, nil
 		}
 		if err != nil {
-			return last, lastText, err
+			return last, err
 		}
-		if !at.IsZero() && at.Before(after.at) || first && repeated != "" && text == repeated {
+		if !at.IsZero() && at.Before(after.at) {
 			continue
 		}
 		if at.Equal(after.at) && sent > 0 {
@@ -208,7 +200,6 @@ func (f *logFeed) enqueue(rc io.Reader, src int, after logMark, repeated string)
 		case at.Equal(last.at):
 			last.lines++
 		}
-		lastText = text
 		f.queue.push(logLine{src: src, at: at, text: text, timed: !at.IsZero()}, f.started)
 	}
 }
@@ -273,7 +264,7 @@ func (f *logFeed) update(ctx context.Context, targets []logTarget, first bool) {
 // lost is where to go on with a container after the page lost its stream. One
 // that the page had no line of goes on from the newest line of the others.
 func (f *logFeed) lost(name string) (logMark, bool) {
-	if !f.timed || len(f.marks) == 0 {
+	if len(f.marks) == 0 {
 		return logMark{}, false
 	}
 	if mark, ok := f.marks[name]; ok {
@@ -290,7 +281,7 @@ func (f *logFeed) lost(name string) (logMark, bool) {
 
 func (f *logFeed) finish(end logEnd) {
 	s := f.sources[end.src]
-	s.active, s.last, s.lastText, s.endedStatus = false, end.last, end.lastText, s.Status
+	s.active, s.last, s.endedStatus = false, end.last, s.Status
 	if end.err == nil {
 		s.read, s.failures = true, 0
 		return
@@ -359,9 +350,8 @@ func (f *logFeed) serve(ctx context.Context, w http.ResponseWriter, targets []lo
 	}
 	sources := func() bool {
 		view := struct {
-			Untimed bool            `json:"untimed,omitempty"`
 			Sources []logSourceView `json:"sources"`
-		}{Untimed: !f.timed, Sources: []logSourceView{}}
+		}{Sources: []logSourceView{}}
 		for _, s := range f.sources {
 			view.Sources = append(view.Sources, logSourceView{Label: s.label, Name: s.Name, Service: s.Service, Unfollowed: s.unfollowed, Gone: s.gone})
 		}

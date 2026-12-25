@@ -31,7 +31,7 @@ func TestJobOnlyVolumeIsLabelled(t *testing.T) {
 				mu.Lock()
 				defer mu.Unlock()
 				w.Header().Set("Content-Type", "application/json")
-				w.Header().Set("Api-Version", "1.43")
+				w.Header().Set("Api-Version", "1.45")
 				w.Header().Set("Libpod-API-Version", "5.0.0")
 				reply := func(status int, v any) { w.WriteHeader(status); _ = json.NewEncoder(w).Encode(v) }
 				missing := func() { reply(404, map[string]any{"message": "missing", "cause": "no such object", "response": 404}) }

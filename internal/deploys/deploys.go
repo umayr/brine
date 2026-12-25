@@ -279,12 +279,12 @@ func (s *Service) Lock(ctx context.Context, name string) (func(), error) {
 	return s.dill.LockStackContext(ctx, name)
 }
 
-// Actions is what the host offers, or an error when it cannot be asked.
-func (s *Service) Actions(ctx context.Context, host string) ([]hostdeploy.Action, error) {
+// Deployable says why the host cannot deploy now, or nil.
+func (s *Service) Deployable(ctx context.Context, host string) error {
 	if !s.Ready() {
-		return nil, hostdeploy.ErrNotDeployable
+		return hostdeploy.ErrNotDeployable
 	}
-	return s.Requests.Actions(ctx, host)
+	return s.Requests.Deployable(ctx, host)
 }
 
 // Following reports whether this process is still driving a request. One that is

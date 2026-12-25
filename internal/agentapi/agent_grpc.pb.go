@@ -19,14 +19,15 @@
 //   - engine_id says which engine installation answered. If it differs from the
 //     last one Brine saw, earlier records do not describe this engine.
 //   - Environment values go only two ways: variables to the host for a deploy,
-//     and DescribeProject and DescribeProjects from a host that allows deploys,
-//     for an owner who is bringing an app into Brine. Brine neither logs nor
-//     stores that answer.
+//     and DescribeProjects from a host that allows deploys, for an owner who is
+//     bringing an app into Brine. Brine neither logs nor stores that answer.
 //   - The agent decides what Brine may do. Brine cannot raise its own access
 //     over this connection. See access.go for what each call needs.
-//   - Raise hosts.MinAgentVersion when a change breaks older agents: an agent
-//     older than it is refused when it connects. Adding an optional field never
-//     does.
+//   - Brine uses an agent only if both run the same release, so a change here
+//     needs no care for older agents. Describe is the exception: it is how Brine
+//     learns which release an agent is, so DescribeResponse keeps the numbers of
+//     agent_version, access, features and engine. Stored records hold
+//     DeployRequest, DeployPlan and DeployResult: never take a field from those.
 
 package agentapi
 
@@ -54,7 +55,6 @@ const (
 	HostService_RemoveImage_FullMethodName          = "/brine.agent.v1.HostService/RemoveImage"
 	HostService_GetDiskUsage_FullMethodName         = "/brine.agent.v1.HostService/GetDiskUsage"
 	HostService_RemoveUnusedImage_FullMethodName    = "/brine.agent.v1.HostService/RemoveUnusedImage"
-	HostService_CheckImageAccess_FullMethodName     = "/brine.agent.v1.HostService/CheckImageAccess"
 	HostService_CheckImageUpdate_FullMethodName     = "/brine.agent.v1.HostService/CheckImageUpdate"
 	HostService_CheckRegistryLogin_FullMethodName   = "/brine.agent.v1.HostService/CheckRegistryLogin"
 	HostService_CheckImageVersions_FullMethodName   = "/brine.agent.v1.HostService/CheckImageVersions"
@@ -62,7 +62,6 @@ const (
 	HostService_ListResources_FullMethodName        = "/brine.agent.v1.HostService/ListResources"
 	HostService_CreateNetwork_FullMethodName        = "/brine.agent.v1.HostService/CreateNetwork"
 	HostService_RemoveNetwork_FullMethodName        = "/brine.agent.v1.HostService/RemoveNetwork"
-	HostService_DescribeProject_FullMethodName      = "/brine.agent.v1.HostService/DescribeProject"
 	HostService_DescribeProjects_FullMethodName     = "/brine.agent.v1.HostService/DescribeProjects"
 	HostService_StreamHostMetrics_FullMethodName    = "/brine.agent.v1.HostService/StreamHostMetrics"
 	HostService_UploadProject_FullMethodName        = "/brine.agent.v1.HostService/UploadProject"
@@ -112,25 +111,20 @@ type HostServiceClient interface {
 	RemoveImage(ctx context.Context, in *RemoveImageRequest, opts ...grpc.CallOption) (*RemoveImageResponse, error)
 	// GetDiskUsage asks the engine what takes up its disk, which is slow on a big
 	// engine: Brine calls it only when a person looks. Calls that arrive while one
-	// runs share its answer. Served when FEATURE_DISK_USAGE is listed.
+	// runs share its answer.
 	GetDiskUsage(ctx context.Context, in *GetDiskUsageRequest, opts ...grpc.CallOption) (*GetDiskUsageResponse, error)
 	// RemoveUnusedImage removes one image after a review, without force, if it is
-	// still unused and nothing keeps it. Needs deploy. Served when
-	// FEATURE_DISK_USAGE is listed.
+	// still unused and nothing keeps it. Needs deploy.
 	RemoveUnusedImage(ctx context.Context, in *RemoveUnusedImageRequest, opts ...grpc.CallOption) (*RemoveUnusedImageResponse, error)
-	// CheckImageAccess asks the registry, through the engine and without a login,
-	// whether an image can be read. It downloads nothing. Needs deploy.
-	CheckImageAccess(ctx context.Context, in *CheckImageAccessRequest, opts ...grpc.CallOption) (*CheckImageAccessResponse, error)
 	// CheckImageUpdate asks the registry whether it has another image under the
 	// tag of a service than the one that runs. It downloads nothing and changes
-	// nothing. Needs deploy. Served when FEATURE_IMAGE_UPDATES is listed.
+	// nothing. Needs deploy.
 	CheckImageUpdate(ctx context.Context, in *CheckImageUpdateRequest, opts ...grpc.CallOption) (*CheckImageUpdateResponse, error)
 	// CheckRegistryLogin tries a login against its registry, from this host. It
-	// changes nothing. Needs deploy. Served when FEATURE_SAVED_LOGINS is listed.
+	// changes nothing. Needs deploy.
 	CheckRegistryLogin(ctx context.Context, in *CheckRegistryLoginRequest, opts ...grpc.CallOption) (*CheckRegistryLoginResponse, error)
 	// CheckImageVersions lists the registry's tags for a service's image and
 	// picks the later versions of its tag. It changes nothing. Needs deploy.
-	// Served when FEATURE_IMAGE_VERSIONS is listed.
 	CheckImageVersions(ctx context.Context, in *CheckImageVersionsRequest, opts ...grpc.CallOption) (*CheckImageVersionsResponse, error)
 	// Console opens an interactive shell in one container. The first request is
 	// open. The agent answers ready once the shell is attached, or ends the call
@@ -141,21 +135,16 @@ type HostServiceClient interface {
 	Console(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConsoleRequest, ConsoleResponse], error)
 	ListResources(ctx context.Context, in *ListResourcesRequest, opts ...grpc.CallOption) (*ListResourcesResponse, error)
 	// CreateNetwork makes a bridge network labelled as made by Brine, after
-	// refusing one that overlaps a network or a route of the host. Served when
-	// FEATURE_NETWORKS is listed.
+	// refusing one that overlaps a network or a route of the host.
 	CreateNetwork(ctx context.Context, in *CreateNetworkRequest, opts ...grpc.CallOption) (*CreateNetworkResponse, error)
 	// RemoveNetwork removes one network, if no container is attached and it is
-	// not the engine's, Brine's or a stack's. Served when FEATURE_NETWORKS is
-	// listed.
+	// not the engine's, Brine's or a stack's.
 	RemoveNetwork(ctx context.Context, in *RemoveNetworkRequest, opts ...grpc.CallOption) (*RemoveNetworkResponse, error)
-	// DescribeProject reads the containers of one Compose project, running or
-	// not, and describes them as Compose data for Brine's converter. It changes
-	// nothing. Needs deploy. Served when FEATURE_DESCRIBE_PROJECT is listed.
-	DescribeProject(ctx context.Context, in *DescribeProjectRequest, opts ...grpc.CallOption) (*DescribeProjectResponse, error)
-	// DescribeProjects does that for up to 20 projects, or for some services of
-	// one, from one list of the host's containers. A project that cannot be
-	// described says why and does not fail the others. It changes nothing. Needs
-	// deploy. Served when FEATURE_DESCRIBE_PROJECTS is listed.
+	// DescribeProjects reads the containers of up to 20 Compose projects, or of
+	// some services of one, running or not, from one list of the host's containers,
+	// and describes them as Compose data for Brine's converter. A project that
+	// cannot be described says why and does not fail the others. It changes
+	// nothing. Needs deploy.
 	DescribeProjects(ctx context.Context, in *DescribeProjectsRequest, opts ...grpc.CallOption) (*DescribeProjectsResponse, error)
 	// StreamHostMetrics samples the host only while the call is open.
 	StreamHostMetrics(ctx context.Context, in *StreamHostMetricsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamHostMetricsResponse], error)
@@ -167,8 +156,7 @@ type HostServiceClient interface {
 	// PlanDraft plans an up of a project nobody has accepted: without the network,
 	// in a private folder that is gone when the call ends. It stores nothing,
 	// writes no secret file, and its plan has no digest, so nothing can apply it.
-	// It is a call of its own so that an agent that does not know it refuses it
-	// and never plans a draft as a normal request. Needs deploy.
+	// Needs deploy.
 	PlanDraft(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[PlanDraftRequest, PlanDraftResponse], error)
 	// Apply runs a plan. Needs deploy. Brine never repeats it by itself.
 	Apply(ctx context.Context, in *ApplyRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ApplyResponse], error)
@@ -187,7 +175,7 @@ type HostServiceClient interface {
 	ListSnapshots(ctx context.Context, in *ListSnapshotsRequest, opts ...grpc.CallOption) (*ListSnapshotsResponse, error)
 	RemoveSnapshot(ctx context.Context, in *RemoveSnapshotRequest, opts ...grpc.CallOption) (*RemoveSnapshotResponse, error)
 	// ListDataSnapshots lists what was saved of a stack's data, as Dill records
-	// it. It changes nothing. Served when DeployInfo.snapshots is set.
+	// it. It changes nothing.
 	ListDataSnapshots(ctx context.Context, in *ListDataSnapshotsRequest, opts ...grpc.CallOption) (*ListDataSnapshotsResponse, error)
 	// Secret files, for stacks that declare them. All need deploy, because they
 	// evaluate recipes and reveal what is stored on the host.
@@ -243,8 +231,7 @@ type HostServiceClient interface {
 	// CheckStorage looks whether the storage is there without which containers of
 	// a stack do not start. It starts nothing and evaluates no recipe, but it
 	// makes and removes a container for each storage. One check of a stack runs at
-	// a time; another is refused as busy. Needs deploy. Served when
-	// FEATURE_STORAGE is listed.
+	// a time; another is refused as busy. Needs deploy.
 	CheckStorage(ctx context.Context, in *CheckStorageRequest, opts ...grpc.CallOption) (*CheckStorageResponse, error)
 }
 
@@ -384,16 +371,6 @@ func (c *hostServiceClient) RemoveUnusedImage(ctx context.Context, in *RemoveUnu
 	return out, nil
 }
 
-func (c *hostServiceClient) CheckImageAccess(ctx context.Context, in *CheckImageAccessRequest, opts ...grpc.CallOption) (*CheckImageAccessResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(CheckImageAccessResponse)
-	err := c.cc.Invoke(ctx, HostService_CheckImageAccess_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func (c *hostServiceClient) CheckImageUpdate(ctx context.Context, in *CheckImageUpdateRequest, opts ...grpc.CallOption) (*CheckImageUpdateResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CheckImageUpdateResponse)
@@ -461,16 +438,6 @@ func (c *hostServiceClient) RemoveNetwork(ctx context.Context, in *RemoveNetwork
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RemoveNetworkResponse)
 	err := c.cc.Invoke(ctx, HostService_RemoveNetwork_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *hostServiceClient) DescribeProject(ctx context.Context, in *DescribeProjectRequest, opts ...grpc.CallOption) (*DescribeProjectResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(DescribeProjectResponse)
-	err := c.cc.Invoke(ctx, HostService_DescribeProject_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -857,25 +824,20 @@ type HostServiceServer interface {
 	RemoveImage(context.Context, *RemoveImageRequest) (*RemoveImageResponse, error)
 	// GetDiskUsage asks the engine what takes up its disk, which is slow on a big
 	// engine: Brine calls it only when a person looks. Calls that arrive while one
-	// runs share its answer. Served when FEATURE_DISK_USAGE is listed.
+	// runs share its answer.
 	GetDiskUsage(context.Context, *GetDiskUsageRequest) (*GetDiskUsageResponse, error)
 	// RemoveUnusedImage removes one image after a review, without force, if it is
-	// still unused and nothing keeps it. Needs deploy. Served when
-	// FEATURE_DISK_USAGE is listed.
+	// still unused and nothing keeps it. Needs deploy.
 	RemoveUnusedImage(context.Context, *RemoveUnusedImageRequest) (*RemoveUnusedImageResponse, error)
-	// CheckImageAccess asks the registry, through the engine and without a login,
-	// whether an image can be read. It downloads nothing. Needs deploy.
-	CheckImageAccess(context.Context, *CheckImageAccessRequest) (*CheckImageAccessResponse, error)
 	// CheckImageUpdate asks the registry whether it has another image under the
 	// tag of a service than the one that runs. It downloads nothing and changes
-	// nothing. Needs deploy. Served when FEATURE_IMAGE_UPDATES is listed.
+	// nothing. Needs deploy.
 	CheckImageUpdate(context.Context, *CheckImageUpdateRequest) (*CheckImageUpdateResponse, error)
 	// CheckRegistryLogin tries a login against its registry, from this host. It
-	// changes nothing. Needs deploy. Served when FEATURE_SAVED_LOGINS is listed.
+	// changes nothing. Needs deploy.
 	CheckRegistryLogin(context.Context, *CheckRegistryLoginRequest) (*CheckRegistryLoginResponse, error)
 	// CheckImageVersions lists the registry's tags for a service's image and
 	// picks the later versions of its tag. It changes nothing. Needs deploy.
-	// Served when FEATURE_IMAGE_VERSIONS is listed.
 	CheckImageVersions(context.Context, *CheckImageVersionsRequest) (*CheckImageVersionsResponse, error)
 	// Console opens an interactive shell in one container. The first request is
 	// open. The agent answers ready once the shell is attached, or ends the call
@@ -886,21 +848,16 @@ type HostServiceServer interface {
 	Console(grpc.BidiStreamingServer[ConsoleRequest, ConsoleResponse]) error
 	ListResources(context.Context, *ListResourcesRequest) (*ListResourcesResponse, error)
 	// CreateNetwork makes a bridge network labelled as made by Brine, after
-	// refusing one that overlaps a network or a route of the host. Served when
-	// FEATURE_NETWORKS is listed.
+	// refusing one that overlaps a network or a route of the host.
 	CreateNetwork(context.Context, *CreateNetworkRequest) (*CreateNetworkResponse, error)
 	// RemoveNetwork removes one network, if no container is attached and it is
-	// not the engine's, Brine's or a stack's. Served when FEATURE_NETWORKS is
-	// listed.
+	// not the engine's, Brine's or a stack's.
 	RemoveNetwork(context.Context, *RemoveNetworkRequest) (*RemoveNetworkResponse, error)
-	// DescribeProject reads the containers of one Compose project, running or
-	// not, and describes them as Compose data for Brine's converter. It changes
-	// nothing. Needs deploy. Served when FEATURE_DESCRIBE_PROJECT is listed.
-	DescribeProject(context.Context, *DescribeProjectRequest) (*DescribeProjectResponse, error)
-	// DescribeProjects does that for up to 20 projects, or for some services of
-	// one, from one list of the host's containers. A project that cannot be
-	// described says why and does not fail the others. It changes nothing. Needs
-	// deploy. Served when FEATURE_DESCRIBE_PROJECTS is listed.
+	// DescribeProjects reads the containers of up to 20 Compose projects, or of
+	// some services of one, running or not, from one list of the host's containers,
+	// and describes them as Compose data for Brine's converter. A project that
+	// cannot be described says why and does not fail the others. It changes
+	// nothing. Needs deploy.
 	DescribeProjects(context.Context, *DescribeProjectsRequest) (*DescribeProjectsResponse, error)
 	// StreamHostMetrics samples the host only while the call is open.
 	StreamHostMetrics(*StreamHostMetricsRequest, grpc.ServerStreamingServer[StreamHostMetricsResponse]) error
@@ -912,8 +869,7 @@ type HostServiceServer interface {
 	// PlanDraft plans an up of a project nobody has accepted: without the network,
 	// in a private folder that is gone when the call ends. It stores nothing,
 	// writes no secret file, and its plan has no digest, so nothing can apply it.
-	// It is a call of its own so that an agent that does not know it refuses it
-	// and never plans a draft as a normal request. Needs deploy.
+	// Needs deploy.
 	PlanDraft(grpc.ClientStreamingServer[PlanDraftRequest, PlanDraftResponse]) error
 	// Apply runs a plan. Needs deploy. Brine never repeats it by itself.
 	Apply(*ApplyRequest, grpc.ServerStreamingServer[ApplyResponse]) error
@@ -932,7 +888,7 @@ type HostServiceServer interface {
 	ListSnapshots(context.Context, *ListSnapshotsRequest) (*ListSnapshotsResponse, error)
 	RemoveSnapshot(context.Context, *RemoveSnapshotRequest) (*RemoveSnapshotResponse, error)
 	// ListDataSnapshots lists what was saved of a stack's data, as Dill records
-	// it. It changes nothing. Served when DeployInfo.snapshots is set.
+	// it. It changes nothing.
 	ListDataSnapshots(context.Context, *ListDataSnapshotsRequest) (*ListDataSnapshotsResponse, error)
 	// Secret files, for stacks that declare them. All need deploy, because they
 	// evaluate recipes and reveal what is stored on the host.
@@ -988,8 +944,7 @@ type HostServiceServer interface {
 	// CheckStorage looks whether the storage is there without which containers of
 	// a stack do not start. It starts nothing and evaluates no recipe, but it
 	// makes and removes a container for each storage. One check of a stack runs at
-	// a time; another is refused as busy. Needs deploy. Served when
-	// FEATURE_STORAGE is listed.
+	// a time; another is refused as busy. Needs deploy.
 	CheckStorage(context.Context, *CheckStorageRequest) (*CheckStorageResponse, error)
 	mustEmbedUnimplementedHostServiceServer()
 }
@@ -1034,9 +989,6 @@ func (UnimplementedHostServiceServer) GetDiskUsage(context.Context, *GetDiskUsag
 func (UnimplementedHostServiceServer) RemoveUnusedImage(context.Context, *RemoveUnusedImageRequest) (*RemoveUnusedImageResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RemoveUnusedImage not implemented")
 }
-func (UnimplementedHostServiceServer) CheckImageAccess(context.Context, *CheckImageAccessRequest) (*CheckImageAccessResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method CheckImageAccess not implemented")
-}
 func (UnimplementedHostServiceServer) CheckImageUpdate(context.Context, *CheckImageUpdateRequest) (*CheckImageUpdateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckImageUpdate not implemented")
 }
@@ -1057,9 +1009,6 @@ func (UnimplementedHostServiceServer) CreateNetwork(context.Context, *CreateNetw
 }
 func (UnimplementedHostServiceServer) RemoveNetwork(context.Context, *RemoveNetworkRequest) (*RemoveNetworkResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RemoveNetwork not implemented")
-}
-func (UnimplementedHostServiceServer) DescribeProject(context.Context, *DescribeProjectRequest) (*DescribeProjectResponse, error) {
-	return nil, status.Error(codes.Unimplemented, "method DescribeProject not implemented")
 }
 func (UnimplementedHostServiceServer) DescribeProjects(context.Context, *DescribeProjectsRequest) (*DescribeProjectsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DescribeProjects not implemented")
@@ -1356,24 +1305,6 @@ func _HostService_RemoveUnusedImage_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
-func _HostService_CheckImageAccess_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(CheckImageAccessRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(HostServiceServer).CheckImageAccess(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: HostService_CheckImageAccess_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(HostServiceServer).CheckImageAccess(ctx, req.(*CheckImageAccessRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _HostService_CheckImageUpdate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CheckImageUpdateRequest)
 	if err := dec(in); err != nil {
@@ -1485,24 +1416,6 @@ func _HostService_RemoveNetwork_Handler(srv interface{}, ctx context.Context, de
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(HostServiceServer).RemoveNetwork(ctx, req.(*RemoveNetworkRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _HostService_DescribeProject_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(DescribeProjectRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(HostServiceServer).DescribeProject(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: HostService_DescribeProject_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(HostServiceServer).DescribeProject(ctx, req.(*DescribeProjectRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -2016,10 +1929,6 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _HostService_RemoveUnusedImage_Handler,
 		},
 		{
-			MethodName: "CheckImageAccess",
-			Handler:    _HostService_CheckImageAccess_Handler,
-		},
-		{
 			MethodName: "CheckImageUpdate",
 			Handler:    _HostService_CheckImageUpdate_Handler,
 		},
@@ -2042,10 +1951,6 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RemoveNetwork",
 			Handler:    _HostService_RemoveNetwork_Handler,
-		},
-		{
-			MethodName: "DescribeProject",
-			Handler:    _HostService_DescribeProject_Handler,
 		},
 		{
 			MethodName: "DescribeProjects",

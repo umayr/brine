@@ -98,17 +98,17 @@ func (c *Checker) forgetVersions(named string) {
 }
 
 // versions looks for later versions of one service's tag when the saved answer
-// is old. It reports false when the host's agent cannot. refused are the check's
-// registries that refused the saved login, which is not tried again.
-func (c *Checker) versions(ctx context.Context, s Stack, host string, image Image, wait int, asked bool, turned int, refused map[string]bool) bool {
+// is old. refused are the check's registries that refused the saved login, which
+// is not tried again.
+func (c *Checker) versions(ctx context.Context, s Stack, host string, image Image, wait int, asked bool, turned int, refused map[string]bool) {
 	key, tag, ok := Tagged(image.Reference)
 	if !ok || image.Never || imagetags.Parse(tag) != nil {
-		return true
+		return
 	}
 	key = s.Host + " " + key
 	failures := host + " " + registry(image.Reference)
 	if refused[failures] {
-		return true
+		return
 	}
 	now := c.now()
 	c.mu.Lock()
@@ -117,18 +117,15 @@ func (c *Checker) versions(ctx context.Context, s Stack, host string, image Imag
 	held := now.Before(c.failed[failures].until) || now.Before(c.failed["tags "+failures].until)
 	c.mu.Unlock()
 	if !asked && (held || have && now.Before(old.Due)) {
-		return true
+		return
 	}
 	ask, cancel := context.WithTimeout(ctx, askTimeout)
 	defer cancel()
 	request := &agentapi.CheckImageVersionsRequest{Stack: s.Name, Service: image.Service, Reference: image.Reference, AlsoTags: c.fallbacks(image.Reference, old.Past, wait)}
 	answer, err := c.source.AskVersions(ask, host, request)
-	if errors.Is(err, ErrUnsupported) {
-		return false
-	}
 	// A host that did not answer says nothing of the registry.
 	if err != nil {
-		return true
+		return
 	}
 	v := Version{Source: answer.GetSource(), Checked: now, Due: now.Add(versionsEvery), Past: old.Past}
 	seen := func(n *agentapi.NewerTag) Newer {
@@ -137,7 +134,7 @@ func (c *Checker) versions(ctx context.Context, s Stack, host string, image Imag
 	}
 	switch answer.GetState() {
 	case agentapi.UpdateState_UPDATE_STATE_NOT_RUNNING:
-		return true
+		return
 	case agentapi.UpdateState_UPDATE_STATE_CURRENT:
 		v.State = Current
 	case agentapi.UpdateState_UPDATE_STATE_AVAILABLE:
@@ -157,7 +154,7 @@ func (c *Checker) versions(ctx context.Context, s Stack, host string, image Imag
 	}
 	// The login changed while this was asked.
 	if !c.noteRegistry("tags "+failures, answer.GetReason(), logins) {
-		return true
+		return
 	}
 	refused[failures] = answer.GetReason() == loginRefused
 	c.mu.Lock()
@@ -175,5 +172,4 @@ func (c *Checker) versions(ctx context.Context, s Stack, host string, image Imag
 		}
 		c.st.Versions[key] = v
 	}
-	return true
 }

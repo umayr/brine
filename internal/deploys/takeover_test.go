@@ -19,8 +19,6 @@ func madeAgain(t *testing.T, host string) *rig {
 	t.Helper()
 	r := newRig(t)
 	testutil.OK(t, r.stacks.SetHost("web", host))
-	r.host.Actions = []string{"up", "start", "recover", "job"}
-	r.host.Pinned, r.host.Saves, r.host.Restoring = true, true, true
 	r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(hosttest.WebImage, "web")}
 	r.host.EngineImages = []string{"sha256:old", "sha256:new"}
 	r.host.Saved = []*agentapi.DataSnapshot{{Id: "snap-before", Service: "web", State: "saved", ImageId: "sha256:old", Kind: "update", RequestId: strings.Repeat("9", 32)}}
