@@ -19,11 +19,12 @@ import (
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/coordination"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // markerEngine is an engine that reports state markers and its identity.
 type markerEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	markers  []orchestrator.StateMarker
 	listErr  error
 	daemonID string

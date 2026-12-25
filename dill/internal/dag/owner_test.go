@@ -10,10 +10,11 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 type ownerEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	status func() orchestrator.ContainerStatus
 }
 
@@ -55,7 +56,7 @@ func TestWaitOwner(t *testing.T) {
 
 // runEngine has a vpn and a web on its network, both already there.
 type runEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	asked *int
 }
 

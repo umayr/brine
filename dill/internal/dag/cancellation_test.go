@@ -10,10 +10,11 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 type cancellationEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	goodReady       chan struct{}
 	requestStarted  chan struct{}
 	requestCanceled chan struct{}
@@ -70,7 +71,7 @@ func (e *cancellationEngine) checkCleanupContext(ctx context.Context) {
 }
 
 type cancelReadyEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	cancel     context.CancelFunc
 	cleanupErr error
 	removed    []string

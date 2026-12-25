@@ -13,6 +13,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 func TestValidateFormatRejectsUnknownValue(t *testing.T) {
@@ -538,6 +539,7 @@ func captureCommand(t *testing.T, stdin string, fn func() error) (string, string
 }
 
 type fakeEngine struct {
+	enginetest.Empty
 	statuses map[string]*orchestrator.ContainerStatus
 	removed  []string
 	pulled   []string

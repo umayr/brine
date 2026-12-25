@@ -12,13 +12,14 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 type box struct{ id, name, service, state string }
 
 // renameEngine is a small engine that keeps containers by name and ID.
 type renameEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	mu        sync.Mutex
 	boxes     []*box
 	next      int

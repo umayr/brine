@@ -11,10 +11,11 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 type ownershipEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	live       *orchestrator.LiveConfig
 	inspectErr error
 	readyErr   error

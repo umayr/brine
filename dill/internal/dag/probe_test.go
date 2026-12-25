@@ -10,12 +10,13 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // probeEngine records calls; any engine method it does not define panics, so a
 // failed preflight that touched a container or network would fail the test.
 type probeEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	calls             []string
 	pullErr, probeErr error
 }

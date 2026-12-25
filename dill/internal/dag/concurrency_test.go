@@ -12,11 +12,12 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // startEngine counts StartService calls in flight. The service name is its ID.
 type startEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	mu              sync.Mutex
 	inFlight, peak  int
 	starts, removed []string

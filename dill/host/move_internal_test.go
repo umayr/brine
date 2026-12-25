@@ -23,11 +23,12 @@ import (
 	"github.com/umayr/brine/dill/internal/coordination"
 	"github.com/umayr/brine/dill/internal/datareader"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // moveEngine is an engine whose volumes hold one archive each.
 type moveEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	kind    string
 	volumes map[string]*orchestrator.Stored
 	data    map[string][]byte

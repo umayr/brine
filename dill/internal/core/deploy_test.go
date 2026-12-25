@@ -10,10 +10,11 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 type deployFake struct {
-	core.DeployEngine
+	enginetest.Empty
 	mu                    sync.Mutex
 	calls                 []string
 	foreign, fail, cancel bool

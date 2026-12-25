@@ -12,12 +12,13 @@ import (
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // brokerStack is an engine with one container of a stack, marked as a secret
 // broker's when broker is set.
 type brokerStack struct {
-	orchestrator.Engine
+	enginetest.Empty
 	broker bool
 }
 

@@ -12,12 +12,13 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // healthEngine records mutations and readiness calls. "db" becomes healthy only
 // once release is closed.
 type healthEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	imageTest, liveTest []string
 	release             chan struct{}
 

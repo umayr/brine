@@ -11,10 +11,11 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 type lifecycleEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	removed, stopped   []string
 	stopErr, removeErr error
 	live               map[string]*orchestrator.LiveConfig
@@ -43,7 +44,7 @@ func (e *lifecycleEngine) IsReady(context.Context, string, bool) (bool, error) {
 }
 
 type concurrentFailures struct {
-	orchestrator.Engine
+	enginetest.Empty
 	ready         sync.WaitGroup
 	first, second error
 }

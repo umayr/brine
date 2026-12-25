@@ -16,11 +16,13 @@ import (
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // removalStack is an engine with no containers but those of remove commands.
 // While stuck, one gives no answer and does not stop.
 type removalStack struct {
+	enginetest.Empty
 	mu       sync.Mutex
 	stuck    bool
 	helper   *orchestrator.JobState
@@ -77,8 +79,7 @@ func (e *removalStack) EnsureVolume(context.Context, string, string) error { ret
 func (e *removalStack) ListStackVolumes(context.Context, string) ([]string, error) {
 	return nil, nil
 }
-func (e *removalStack) RemoveVolume(context.Context, string, string, bool) error { return nil }
-func (e *removalStack) Close() error                                             { return nil }
+func (e *removalStack) Close() error { return nil }
 func (e *removalStack) StateMarkers(context.Context) ([]orchestrator.StateMarker, error) {
 	return nil, nil
 }

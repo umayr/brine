@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 type stackBox struct{ id, service, network, state string }
@@ -20,8 +21,7 @@ type stackBox struct{ id, service, network, state string }
 // real engine it finishes a stop whose caller has gone away, after the caller
 // has its answer, and begins nothing for one.
 type stackEngine struct {
-	orchestrator.Engine
-	orchestrator.JobEngine
+	enginetest.Empty
 	mu    sync.Mutex
 	boxes map[string]*stackBox // by name
 	made  int

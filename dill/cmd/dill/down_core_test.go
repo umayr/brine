@@ -9,10 +9,11 @@ import (
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 type downCoreEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	calls []string
 }
 

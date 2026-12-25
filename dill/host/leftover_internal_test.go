@@ -12,13 +12,14 @@ import (
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/coordination"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 	"github.com/umayr/brine/dill/internal/plan"
 )
 
 // markEngine holds what a restore or a save can leave: a marker or a running
 // container.
 type markEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	marker    map[string]string
 	container *orchestrator.JobState
 	stuck     bool

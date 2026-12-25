@@ -8,12 +8,13 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 const netStack = "lab"
 
 type networkEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	live      *orchestrator.LiveConfig
 	missing   map[string]bool // external engine networks that do not exist
 	planCalls []string

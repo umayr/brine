@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/dag"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // A panic while a section holds the lock must not leave it held, or the
@@ -257,7 +258,7 @@ func TestSettleLeavesNoBegunStepUnsettled(t *testing.T) {
 
 // imageEngine answers only what dropImages asks.
 type imageEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	removeErr error
 }
 
@@ -322,8 +323,7 @@ func TestTeardownKeepsVolumesWhileAContainerIsLeft(t *testing.T) {
 
 // cancellingEngine cancels the run as its job container is removed.
 type cancellingEngine struct {
-	orchestrator.Engine
-	orchestrator.JobEngine
+	enginetest.Empty
 	cancel context.CancelFunc
 }
 
