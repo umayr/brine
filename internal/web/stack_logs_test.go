@@ -116,6 +116,54 @@ func TestStackLogsMergeByTime(t *testing.T) {
 	}
 }
 
+// A page that lost its stream goes on from what it has: no line twice, none left
+// out, also of those written at the same moment.
+func TestStackLogsGoOnAfterALostStream(t *testing.T) {
+	eng := &stackLogEngine{
+		containers: []engine.ContainerInfo{logContainer("web", "web-app", "app"), logContainer("web", "web-db", "db")},
+		logs: map[string]string{
+			"web-app-id": "2026-01-02T00:00:01Z app one\n2026-01-02T00:00:01Z app same moment\n2026-01-02T00:00:03Z app two\n",
+			"web-db-id":  "2026-01-02T00:00:00Z db before\n2026-01-02T00:00:02Z db while away\n",
+		},
+	}
+	h := logRig(t, eng)
+	get := func(after string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/web/stacks/web/logs?follow=0&after="+url.QueryEscape(after), nil))
+		return w
+	}
+	body := get("2026-01-02T00:00:01Z~1~web-app").Body.String()
+	for _, want := range []string{"app same moment", "app two", "db while away"} {
+		if strings.Count(body, want) != 1 {
+			t.Errorf("%q is missing: %s", want, body)
+		}
+	}
+	for _, unwanted := range []string{"app one", "db before"} {
+		if strings.Contains(body, unwanted) {
+			t.Errorf("%q was sent again: %s", unwanted, body)
+		}
+	}
+	since := time.Date(2026, 1, 2, 0, 0, 1, 0, time.UTC).Add(-1)
+	if o := eng.asked[0]; !o.Since.Equal(since) || o.Tail != maxQueuedLines {
+		t.Errorf("asked: %+v", o)
+	}
+	for _, bad := range []string{"yesterday~1~web-app", "2026-01-02T00:00:01Z", "2026-01-02T00:00:01Z~-1~web-app"} {
+		if w := get(bad); w.Code != http.StatusBadRequest {
+			t.Errorf("%q: %d", bad, w.Code)
+		}
+	}
+
+	// The one container of its own page has no name in the address.
+	page := &Handler{agent: agent.NewLocalAgent(eng, nil)}
+	r := chi.NewRouter()
+	r.Get("/web/containers/{id}/logs", page.containerLogsSSE)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest("GET", "/web/containers/web-app-id/logs?after="+url.QueryEscape("2026-01-02T00:00:01Z~2~"), nil))
+	if body := w.Body.String(); strings.Contains(body, "app one") || strings.Contains(body, "same moment") || !strings.Contains(body, "app two") {
+		t.Errorf("one container: %s", body)
+	}
+}
+
 // A follow goes on past the end of a container's stream: it is read again from
 // where it got to, and a new one joins. Past 30 the rest are named.
 func TestStackLogsFollowJoinsAndIsBounded(t *testing.T) {
@@ -128,11 +176,17 @@ func TestStackLogsFollowJoinsAndIsBounded(t *testing.T) {
 	h := logRig(t, eng)
 	ctx, cancel := context.WithTimeout(t.Context(), logScanEvery+2*time.Second)
 	defer cancel()
+	was := logQuiet
+	logQuiet = time.Second
+	defer func() { logQuiet = was }()
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequestWithContext(ctx, "GET", "/web/stacks/web/logs", nil))
 	body := w.Body.String()
 	if !strings.Contains(body, `"label":"web-30","name":"web-30","service":"web-30","unfollowed":true`) {
 		t.Fatalf("the rest are not named: %s", body)
+	}
+	if !strings.Contains(body, "\n\n:\n\n") {
+		t.Error("a quiet stream sends nothing")
 	}
 	if got := strings.Count(body, "from web-00"); got != 1 {
 		t.Errorf("a line was sent %d times", got)
