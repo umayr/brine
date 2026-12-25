@@ -154,7 +154,7 @@ func (h *Handler) hostImagePull(w http.ResponseWriter, r *http.Request) {
 			h.renderAlert(w, "error", host.Name+" refused that image reference. Nothing was pulled.")
 		case errors.Is(err, cerrdefs.ErrConflict):
 			h.renderAlert(w, "error", host.Name+" is already busy with this. Nothing was started.")
-		case errors.Is(err, cerrdefs.ErrUnavailable) && !isReadTimeout(err):
+		case errors.Is(err, cerrdefs.ErrUnavailable) && !hostengine.TimedOut(err):
 			h.renderAlert(w, "error", host.Name+" could not be reached or its engine is not answering. Nothing was started.")
 		default:
 			h.renderAlert(w, "warning", unconfirmed)
@@ -162,9 +162,9 @@ func (h *Handler) hostImagePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer rc.Close()
-	reportedError, complete := readImagePullProgress(rc)
+	reported, complete := engine.ReadPullProgress(rc)
 	switch {
-	case reportedError:
+	case reported != "":
 		h.renderAlert(w, "error", host.Name+" reported an image pull error, such as a refused login or a missing image. Nothing was pulled. Check the image reference and credentials before trying again.")
 	case complete && r.Context().Err() == nil:
 		h.renderAlert(w, "info", host.Name+" finished reporting pull progress without an error. The images are read again below.")

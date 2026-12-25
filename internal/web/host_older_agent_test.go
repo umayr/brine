@@ -16,7 +16,7 @@ func TestOlderAgentThatCannotReadTheRecipeIsSaidToNeedUpgrading(t *testing.T) {
 	for agent, want := range map[string]string{"v0.19.0": hint, "v0.20.0": "", "v0.21.0": "", "dev": "", "": ""} {
 		r := rollbackRig(t, "paired")
 		r.svc.BrineVersion = "v0.20.0"
-		r.host.agentVersion, r.host.unevaluable = agent, true
+		r.host.AgentVersion, r.host.Unevaluable = agent, true
 		_, err := r.handler.deploys.Run(context.Background(), "web", "api: k", hostdeploy.ActionUp, "", nil)
 		var refused *hostdeploy.Refused
 		if !errors.As(err, &refused) || refused.Upgrade != want {

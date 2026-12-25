@@ -1,10 +1,8 @@
 package web
 
 import (
-	"bufio"
 	"cmp"
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"slices"
@@ -181,7 +179,7 @@ func (h *Handler) imagePull(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rc.Close()
 
-	reportedError, completeProgress := scanImagePullProgress(rc)
+	reportedError, completeProgress := engine.ReadPullProgress(rc)
 	switch {
 	case reportedError != "" && registry == "" && pullReason(reportedError) != "":
 		h.renderAlert(w, "error", "The image was not pulled. "+pullReason(reportedError))
@@ -195,42 +193,3 @@ func (h *Handler) imagePull(w http.ResponseWriter, r *http.Request) {
 }
 
 const imagePullUnconfirmed = "Image pull could not be confirmed. Refresh image inventory and check the local engine before retrying."
-
-// Docker-compatible pulls report progress as newline-delimited JSON records.
-// Unknown records make completion uncertain; later reported errors still count.
-// Clean progress EOF is not evidence that the image is in local inventory.
-func readImagePullProgress(r io.Reader) (reportedError, completeProgress bool) {
-	said, completeProgress := scanImagePullProgress(r)
-	return said != "", completeProgress
-}
-
-// scanImagePullProgress is [readImagePullProgress] with what the error said.
-func scanImagePullProgress(r io.Reader) (reportedError string, completeProgress bool) {
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	var seenProgress, unrecognized bool
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-		var record struct {
-			Status      string
-			Error       string
-			ErrorDetail struct{ Message string }
-		}
-		if json.Unmarshal([]byte(line), &record) != nil {
-			unrecognized = true
-			continue
-		}
-		if record.Error != "" || record.ErrorDetail.Message != "" {
-			return cmp.Or(record.ErrorDetail.Message, record.Error), false
-		}
-		if record.Status != "" {
-			seenProgress = true
-		} else {
-			unrecognized = true
-		}
-	}
-	return "", seenProgress && !unrecognized && scanner.Err() == nil
-}

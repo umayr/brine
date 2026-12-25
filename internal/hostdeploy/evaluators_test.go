@@ -48,24 +48,22 @@ var evaluators = map[string]string{
 	"deploys.Service.Recover":              "takes nothing of the source",
 	"server.hostStacks.Plan":               refused,
 	"server.webhookDispatcher.executeHost": refused,
-	"web.Handler.automateUpdate":           refused,
 	"deploys.Service.GoBack":               refused,
 	"deploys.Service.Restore":              refused,
 	"deploys.Service.Accept":               refused,
-	"web.Handler.updateDiscover":           refused + ", for a person too: it pulls before its plan is seen",
-	"web.Handler.updatePlan":               refused,
-	"web.Handler.hostUpdatePlan":           refused,
-	"web.Handler.ApplyUpdate":              refused,
+	"deploys.Service.Discover":             refused + ", for a person too: it pulls before its plan is seen",
+	"deploys.Service.PlanUpdate":           refused,
+	"deploys.Service.ApplyUpdate":          refused,
 	"api.stackHandler.hostPlan":            refused,
 
 	// Runs, for a person too: nobody sees the plan on the stack's page. A scheduled
 	// step is queued as a trigger of the stack.
-	"runs.Service.Plan":        refused,
-	"runs.Service.Start":       refused,
-	"web.Handler.runPlanForm":  refused,
-	"web.Handler.runPlanAPI":   refused,
-	"web.Handler.PlanRunStep":  refused,
-	"web.Handler.applyPlanned": refused + ", for a run's step and the API",
+	"runs.Service.Plan":            refused,
+	"runs.Service.Start":           refused,
+	"web.Handler.runPlanForm":      refused,
+	"web.Handler.runPlanAPI":       refused,
+	"deploys.Service.planStep":     refused,
+	"deploys.Service.applyPlanned": refused + ", for a run's step and the API",
 
 	// Brine's own checks, some of which a page starts by itself.
 	"api.stackHandler.validate":  unevaluated,

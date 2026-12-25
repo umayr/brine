@@ -6,6 +6,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/hosttest"
 )
 
 func TestWhichHostsCanOpenFiles(t *testing.T) {
@@ -17,7 +18,7 @@ func TestWhichHostsCanOpenFiles(t *testing.T) {
 		return d
 	}
 	const deploy, files = agentapi.Access_ACCESS_DEPLOY, agentapi.Feature_FEATURE_FILES
-	dir := &deployDir{listed: []hosts.Host{
+	dir := &hosttest.DeployDir{Listed: []hosts.Host{
 		{ID: "new", Description: described(deploy, true, files)},
 		{ID: "old", Description: described(deploy, true)},
 		{ID: "reads", Description: described(agentapi.Access_ACCESS_READ_ONLY, false)},

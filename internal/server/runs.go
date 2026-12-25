@@ -154,7 +154,7 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 	if r.stopped(ctx, action, st, &step) {
 		return step
 	}
-	review, err := r.s.web.PlanRunStep(ctx, st.Name, who.Name, deployAction(action))
+	review, err := r.s.deploys.PlanStep(ctx, st.Name, who.Name, deployAction(action))
 	if err != nil {
 		return r.refusedBy(step, err)
 	}
@@ -163,7 +163,7 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 		return refusedStep(step, "plan_refused", "")
 	}
 	if action == runs.Update && review.Record.PulledFirst() && nothingToDo(plan) && !review.Unsettled {
-		r.s.web.DiscardUpdate(st.Name, review.Record.RequestID)
+		r.s.deploys.Discard(st.Name, review.Record.RequestID)
 		step.State = runs.UpToDate
 		return step
 	}
@@ -196,7 +196,7 @@ func (r runSteps) Apply(ctx context.Context, who runs.Person, action string, m r
 	planned := step.RequestID
 	if r.stopped(ctx, action, st, &step) {
 		if planned != "" {
-			r.s.web.DiscardUpdate(st.Name, planned)
+			r.s.deploys.Discard(st.Name, planned)
 			step.RequestID, step.Changes = "", nil
 		}
 		return step
@@ -213,7 +213,7 @@ func (r runSteps) Apply(ctx context.Context, who runs.Person, action string, m r
 }
 
 func (r runSteps) apply(ctx context.Context, who runs.Person, action string, st *store.Stack, step runs.Step) runs.Step {
-	out, err := r.s.web.ApplyRunStep(ctx, st.Name, who.Name, deployAction(action), step.RequestID)
+	out, err := r.s.deploys.ApplyStep(ctx, st.Name, who.Name, deployAction(action), step.RequestID)
 	switch {
 	case err != nil && !out.Sent:
 		return r.refusedBy(step, err)

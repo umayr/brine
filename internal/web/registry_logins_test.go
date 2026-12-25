@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/registrylogin"
 )
 
@@ -18,8 +19,8 @@ var takesLogins = []agentapi.Feature{agentapi.Feature_FEATURE_SAVED_LOGINS, agen
 // loginRig is updateRig with a login for the web image's registry saved.
 func loginRig(t *testing.T, features []agentapi.Feature, allHosts bool, only ...string) *deployRig {
 	t.Helper()
-	r, _ := updateRig(t, "paired", newImage())
-	r.host.features = features
+	r, _ := updateRig(t, "paired", hosttest.NewImage())
+	r.host.Features = features
 	store := registrylogin.Open(t.TempDir())
 	login, err := registrylogin.New("registry.example.com", "reader", "saved-password", allHosts, only)
 	if err != nil || store.Save(login) != nil {
@@ -46,15 +47,15 @@ func TestADeployCarriesTheSavedLogin(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := loginRig(t, c.features, c.all, c.only...)
-			r.host.answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
-				return []*agentapi.PlannedChange{pullChange(webImage, "web"), pullChange(dbImage, "db")}
+			r.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
+				return []*agentapi.PlannedChange{hosttest.PullChange(webImage, "web"), hosttest.PullChange(dbImage, "db")}
 			}
 			review := r.post("/web/stacks/web/host/plan", nil).Body.String()
 			if strings.Contains(review, "with the saved login for registry.example.com.") != c.want {
 				t.Errorf("review: %s", review)
 			}
 			r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "take_over": {"on"}})
-			sent := r.host.applied.GetLogins()
+			sent := r.host.Applied.GetLogins()
 			if (len(sent) == 1) != c.want || (c.want && (sent[0].GetRegistry() != "registry.example.com" || sent[0].GetPassword() != "saved-password")) {
 				t.Errorf("%d logins sent", len(sent))
 			}
@@ -69,14 +70,14 @@ func TestUnreadableLoginsStopAPull(t *testing.T) {
 		return nil, registrylogin.ErrUnreadable
 	}
 	for _, path := range []string{"/web/stacks/web/host/plan", "/web/stacks/web/host/update-pull"} {
-		r.host.answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
-			return []*agentapi.PlannedChange{pullChange(webImage, "web")}
+		r.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
+			return []*agentapi.PlannedChange{hosttest.PullChange(webImage, "web")}
 		}
 		if body := r.post(path, url.Values{}).Body.String(); !strings.Contains(body, "Saved registry logins are unreadable") {
 			t.Errorf("%s: %s", path, body)
 		}
 	}
-	if len(r.host.pulled) != 0 || r.host.applies != 0 {
+	if len(r.host.Pulled) != 0 || r.host.Applies != 0 {
 		t.Error("something was pulled")
 	}
 }
@@ -88,13 +89,13 @@ func TestAnUpdatePullsWithTheSavedLogin(t *testing.T) {
 		t.Errorf("the form: %s", form)
 	}
 	r.post("/web/stacks/web/host/update-pull", url.Values{})
-	if len(r.host.pulled) != 2 {
-		t.Fatalf("%d pulls", len(r.host.pulled))
+	if len(r.host.Pulled) != 2 {
+		t.Fatalf("%d pulls", len(r.host.Pulled))
 	}
-	if c := r.host.pulled[0].GetCredentials(); !c.GetSaved() || c.GetPassword() != "saved-password" {
+	if c := r.host.Pulled[0].GetCredentials(); !c.GetSaved() || c.GetPassword() != "saved-password" {
 		t.Error("the saved login was not used")
 	}
-	if r.host.pulled[1].GetCredentials() != nil {
+	if r.host.Pulled[1].GetCredentials() != nil {
 		t.Error("another registry was given the login")
 	}
 	// Why the host kept the login to itself is said in Brine's words only.
@@ -102,17 +103,17 @@ func TestAnUpdatePullsWithTheSavedLogin(t *testing.T) {
 		"its token service uses http": "The login for registry.example.com was not sent: its token service uses http.",
 		"text of the host's own":      "The login for registry.example.com was not sent: the host found it unsafe.",
 	} {
-		r.host.pullLines = func(string) ([]string, error) {
+		r.host.PullLines = func(string) ([]string, error) {
 			return []string{`{"error":"` + agentapi.PullNotSentText + sent + `"}`}, errors.New("internal")
 		}
 		if out := html.UnescapeString(r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()); !strings.Contains(out, want) || strings.Contains(out, "own") {
 			t.Errorf("no %q: %s", want, out)
 		}
 	}
-	r.host.pulled = r.host.pulled[:2]
+	r.host.Pulled = r.host.Pulled[:2]
 	// One given for this pull goes before the saved one, and a refusal says
 	// which was used.
-	r.host.pullLines = func(ref string) ([]string, error) {
+	r.host.PullLines = func(ref string) ([]string, error) {
 		return []string{`{"error":"` + agentapi.PullLoginText + `"}`}, errors.New("internal")
 	}
 	for want, given := range map[string]url.Values{
@@ -123,14 +124,14 @@ func TestAnUpdatePullsWithTheSavedLogin(t *testing.T) {
 			t.Errorf("no %q: %s", want, out)
 		}
 	}
-	if c := r.host.pulled[3].GetCredentials(); len(r.host.pulled) != 4 || c == nil || r.host.pulled[2].GetCredentials().GetSaved() == c.GetSaved() {
+	if c := r.host.Pulled[3].GetCredentials(); len(r.host.Pulled) != 4 || c == nil || r.host.Pulled[2].GetCredentials().GetSaved() == c.GetSaved() {
 		t.Error("the saved and the given login were not each used once")
 	}
 }
 
 func TestTheRegistriesPageSaysWhereALoginIsNotUsed(t *testing.T) {
 	r := loginRig(t, nil, false, "h2")
-	r.dir.listed = []hosts.Host{
+	r.dir.Listed = []hosts.Host{
 		{ID: "h1", Name: "edge", Connected: true, Description: &agentapi.DescribeResponse{}},
 		{ID: "h2", Name: "spare", Connected: true, Description: &agentapi.DescribeResponse{Features: takesLogins[:1]}},
 		{ID: "h3", Name: "silent"},
@@ -160,14 +161,14 @@ func TestListingTagsSendsTheSavedLogin(t *testing.T) {
 		want     string
 	}{"takes logins": {takesLogins, "saved-password"}, "older agent": {nil, ""}} {
 		r := loginRig(t, append([]agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS}, c.features...), true)
-		r.handler.EnableImageUpdates(filepath.Join(t.TempDir(), "checks.json"))
+		r.checks(t, filepath.Join(t.TempDir(), "checks.json"))
 		deployOnce(t, r)
 		page := r.post("/web/stacks/web/updates", nil).Body.String()
-		if len(r.host.asked) != 2 {
-			t.Fatalf("%s: %d listings: %s", name, len(r.host.asked), page)
+		if len(r.host.Asked) != 2 {
+			t.Fatalf("%s: %d listings: %s", name, len(r.host.Asked), page)
 		}
 		// The web service is the one on the registry with a saved login.
-		for _, ask := range r.host.asked {
+		for _, ask := range r.host.Asked {
 			want := ""
 			if ask.GetService() == "web" {
 				want = c.want

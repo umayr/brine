@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // EnableHosts adds the paired hosts to the Hosts page, and ?host=<id> to the
@@ -113,6 +114,12 @@ func (s *Server) openDeploys() error {
 			return nil, time.Time{}
 		}
 		return s.keeper.waiting(s.keptTarget(st), webhookStackID(st))
+	}
+	if s.cfg.DataDir != "" {
+		deps.Checks = filepath.Join(s.cfg.DataDir, "update-checks.json")
+	}
+	if s.cfg.WebhooksEnabled {
+		deps.Webhooks = func() *webhooks.Service { return s.webhooks }
 	}
 	if s.agent != nil {
 		deps.Dill = s.agent.Dill()

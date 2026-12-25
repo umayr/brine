@@ -16,7 +16,7 @@ func (h hostStacks) PlanUp(r *http.Request, stack, actor string) (api.HostPlan, 
 	if !h.s.deploys.Ready() {
 		return none, "host_not_deployable", ""
 	}
-	review, err := h.s.web.PlanRunStep(r.Context(), stack, apiActor(actor), hostdeploy.ActionUp)
+	review, err := h.s.deploys.PlanStep(r.Context(), stack, apiActor(actor), hostdeploy.ActionUp)
 	if err != nil {
 		return none, apiRefusalReason(h.s.deploys, err), apiRefusalWords(h.s.web, stack, err)
 	}
@@ -27,7 +27,7 @@ func (h hostStacks) PlanUp(r *http.Request, stack, actor string) (api.HostPlan, 
 	}
 	out := api.HostPlan{RequestID: rec.RequestID, Rollback: rec.Rollback(), Plan: planShown(r.Context(), rec.Plan, plan)}
 	if nothingToDo(plan) && !review.Unsettled {
-		h.s.web.DiscardUpdate(stack, rec.RequestID)
+		h.s.deploys.Discard(stack, rec.RequestID)
 		out.RequestID, out.UpToDate = "", true
 	}
 	return out, "", ""
@@ -37,7 +37,7 @@ func (h hostStacks) SendPlan(r *http.Request, stack, actor, request string) (*ap
 	if !h.s.deploys.Ready() {
 		return nil, "host_not_deployable", ""
 	}
-	out, err := h.s.web.SendPlanned(r.Context(), stack, apiActor(actor), request)
+	out, err := h.s.deploys.SendPlanned(r.Context(), stack, apiActor(actor), request)
 	if err != nil && !out.Sent {
 		return nil, apiRefusalReason(h.s.deploys, err), apiRefusalWords(h.s.web, stack, err)
 	}

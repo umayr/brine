@@ -20,16 +20,16 @@ func TestGitAutoDeploySendsADeclinedCommitAgain(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			r, _ := newLocalDeployRig(t)
 			gitAutoDeployStack(t, r)
-			r.host.applyRefusal = refusal
+			r.host.ApplyRefusal = refusal
 			for try := 1; try <= 3; try++ {
 				out, err := r.handler.deploys.AutoDeployGit(context.Background(), "g")
-				if err != nil || !out.Deploy.Sent || r.host.applies != try || out.Deploy.Record.Outcome != hostdeploy.OutcomeDeclined {
-					t.Fatalf("try %d: %+v %v (applies %d)", try, out, err, r.host.applies)
+				if err != nil || !out.Deploy.Sent || r.host.Applies != try || out.Deploy.Record.Outcome != hostdeploy.OutcomeDeclined {
+					t.Fatalf("try %d: %+v %v (applies %d)", try, out, err, r.host.Applies)
 				}
 			}
 			out, err := r.handler.deploys.AutoDeployGit(context.Background(), "g")
-			if err != nil || !out.AlreadySent || string(out.Sent.Reason) != refusal.Reason || r.host.applies != 3 {
-				t.Fatalf("after the limit: %+v %v (applies %d)", out, err, r.host.applies)
+			if err != nil || !out.AlreadySent || string(out.Sent.Reason) != refusal.Reason || r.host.Applies != 3 {
+				t.Fatalf("after the limit: %+v %v (applies %d)", out, err, r.host.Applies)
 			}
 		})
 	}
@@ -41,12 +41,12 @@ func TestGitAutoDeployDoesNotSendTheRestAgain(t *testing.T) {
 		t.Run(reason, func(t *testing.T) {
 			r, _ := newLocalDeployRig(t)
 			gitAutoDeployStack(t, r)
-			r.host.applyRefusal = &agentapi.Refusal{Reason: reason}
+			r.host.ApplyRefusal = &agentapi.Refusal{Reason: reason}
 			if out, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); err != nil || !out.Deploy.Sent {
 				t.Fatalf("%+v %v", out, err)
 			}
-			if out, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); err != nil || !out.AlreadySent || r.host.applies != 1 {
-				t.Fatalf("again: %+v %v (applies %d)", out, err, r.host.applies)
+			if out, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); err != nil || !out.AlreadySent || r.host.Applies != 1 {
+				t.Fatalf("again: %+v %v (applies %d)", out, err, r.host.Applies)
 			}
 		})
 	}
@@ -59,7 +59,7 @@ func TestGitAutoDeploySaysTheStackIsBusy(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err := r.handler.deploys.AutoDeployGit(ctx, "g")
-	if !errors.Is(err, deploys.ErrGitBusy) || errors.Is(err, deploys.ErrGitPull) || r.host.applies != 0 {
-		t.Fatalf("%v (applies %d)", err, r.host.applies)
+	if !errors.Is(err, deploys.ErrGitBusy) || errors.Is(err, deploys.ErrGitPull) || r.host.Applies != 0 {
+		t.Fatalf("%v (applies %d)", err, r.host.Applies)
 	}
 }

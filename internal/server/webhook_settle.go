@@ -23,14 +23,14 @@ func (d *webhookDispatcher) DueUpdates(ctx context.Context, t webhooks.Trigger) 
 	if err != nil {
 		return nil
 	}
-	return d.s.web.DueUpdates(st, t)
+	return d.s.deploys.Offers(st, t).Due
 }
 
 // settleRule ends the change of recipe of an update rule's request, whose deploy
 // rec is. It may run twice.
 func (d *webhookDispatcher) settleRule(ctx context.Context, t webhooks.Trigger, r webhooks.IncomingRequest, rec *hostdeploy.Record) {
 	if t.Action == webhooks.ActionAutoUpdate && r.Change != nil {
-		d.s.web.SettleRuleUpdate(ctx, rec, *r.Change)
+		d.s.deploys.SettleRuleUpdate(ctx, rec, *r.Change)
 	}
 }
 

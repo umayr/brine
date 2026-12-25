@@ -395,7 +395,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		pageData:           pageData{Page: "stacks", ParentHref: "/stacks/" + url.PathEscape(name)},
 		Stack:              stack,
 		ActiveFile:         activeFile,
-		NestedFile:         isNestedModule(activeFile),
+		NestedFile:         store.IsNestedModule(activeFile),
 		PlainFile:          !store.IsPklFile(path.Base(activeFile)),
 		BinaryFile:         binary,
 		ReadOnlyFile:       gitFile || readOnly,
@@ -450,14 +450,6 @@ func (h *Handler) snippetCompletions() []map[string]string {
 	return completions
 }
 
-// A Pkl module below the top level is read and written by the local editor
-// methods, which only open one that exists; the general file, create, delete and
-// entrypoint APIs keep their existing rules. A plain file below the top level,
-// such as conf/nginx.conf, is one of the stack's files like any other.
-func isNestedModule(filename string) bool {
-	return strings.Contains(filename, "/") && store.IsPklFile(path.Base(filename))
-}
-
 func (h *Handler) editorReadFile(name, filename string) (string, error) {
 	if stack, err := h.store.Get(name); err == nil {
 		change, _, err := h.pending(stack)
@@ -470,23 +462,7 @@ func (h *Handler) editorReadFile(name, filename string) (string, error) {
 			return f.Text, nil
 		}
 	}
-	if isNestedModule(filename) {
-		if local, ok := h.store.(store.LocalEditorWorkspace); ok {
-			return local.ReadLocalEditorFile(name, filename)
-		}
-		return "", fmt.Errorf("nested editor unavailable")
-	}
-	return h.store.ReadFile(name, filename)
-}
-
-func (h *Handler) editorWriteFile(name, filename, content string) error {
-	if isNestedModule(filename) {
-		if local, ok := h.store.(store.LocalEditorWorkspace); ok {
-			return local.WriteLocalEditorFile(name, filename, content)
-		}
-		return fmt.Errorf("nested editor unavailable")
-	}
-	return h.store.WriteFile(name, filename, content)
+	return store.ReadEditorFile(h.store, name, filename)
 }
 
 // fileHashHeader tells the editor what a save left in the file.
@@ -625,7 +601,7 @@ func (h *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	defer made()
 	if filename != "" {
-		if err := h.editorWriteFile(name, filename, pkl); err != nil {
+		if err := store.WriteEditorFile(h.store, name, filename, pkl); err != nil {
 			h.renderAlert(w, "error", err.Error())
 			return
 		}
@@ -665,7 +641,7 @@ func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 		h.validateSaved(w, r, stack, release)
 		return
 	}
-	if isNestedModule(r.FormValue("active_file")) {
+	if store.IsNestedModule(r.FormValue("active_file")) {
 		h.renderAlert(w, "warning", "Nested module drafts cannot be validated directly. Save the module, then validate the saved entrypoint.")
 		return
 	}
@@ -748,7 +724,7 @@ func (h *Handler) stackFmt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	activeFile := r.FormValue("active_file")
-	if isNestedModule(activeFile) {
+	if store.IsNestedModule(activeFile) {
 		http.Error(w, "Nested module formatting is unsupported; save the module, then validate the saved entrypoint", http.StatusUnprocessableEntity)
 		return
 	}

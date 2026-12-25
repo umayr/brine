@@ -12,6 +12,14 @@ import (
 // Pull is one image an update pulls. Platform is empty for the engine's own.
 type Pull struct{ Ref, Platform string }
 
+// Name is the image as people are told of it, with the platform a service sets.
+func (p Pull) Name() string {
+	if p.Platform != "" {
+		return p.Ref + " (" + p.Platform + ")"
+	}
+	return p.Ref
+}
+
 // UpdatePulls says what an update does about each image of the stack.
 type UpdatePulls struct {
 	Images []Pull   // to pull before the plan

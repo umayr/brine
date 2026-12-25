@@ -462,10 +462,7 @@ func (h *Handler) stackMetrics(e exposition, st *store.Stack, hostID, host strin
 
 // updateMetrics has no series for what was not checked.
 func (h *Handler) updateMetrics(e exposition, st *store.Stack, labels ...string) {
-	if h.imageUpdates.checker == nil {
-		return
-	}
-	r, ok := h.imageUpdates.checker.Result(updateStack(st))
+	r, ok := h.deploys.CheckedUpdates(st)
 	if !ok {
 		return
 	}

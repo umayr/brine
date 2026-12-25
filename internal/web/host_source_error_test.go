@@ -19,8 +19,8 @@ func sourceFailure(t *testing.T, r *deployRig) error {
 		Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) { return nil, errors.New("synthetic unreadable file") }},
 	})
 	var source *hostdeploy.SourceError
-	if !errors.As(err, &source) || len(r.host.planReqs) != 0 {
-		t.Fatalf("plan of an unreadable source: %v plans=%d", err, len(r.host.planReqs))
+	if !errors.As(err, &source) || len(r.host.PlanReqs) != 0 {
+		t.Fatalf("plan of an unreadable source: %v plans=%d", err, len(r.host.PlanReqs))
 	}
 	return err
 }

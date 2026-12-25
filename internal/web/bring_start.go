@@ -57,7 +57,7 @@ func (h *Handler) SetBringStart(path string) { h.bringStartFile = path }
 // bringStartView reads the choice. Without one, or when it cannot be read, a
 // stack starts as any new one does and nothing updates by itself.
 func (h *Handler) bringStartView() bringStartView {
-	v := bringStartView{bringStart: bringStart{AutoRollback: true}, DefaultWait: h.waitDays(nil)}
+	v := bringStartView{bringStart: bringStart{AutoRollback: true}, DefaultWait: h.deploys.WaitDays(nil)}
 	if h.webhooks == nil {
 		v.RuleOff = "Updates by themselves need webhooks to be enabled in the server configuration."
 	}

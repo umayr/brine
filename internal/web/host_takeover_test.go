@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 )
 
 // madeAgain is a stack on a paired host that Brine never deployed, over the
@@ -18,13 +19,13 @@ import (
 func madeAgain(t *testing.T) *deployRig {
 	t.Helper()
 	r := rollbackRig(t, "paired")
-	r.host.actions = []string{"up", "start", "recover", "job"}
-	r.host.pinned, r.host.saves, r.host.restoring = true, true, true
-	r.host.images = []*agentapi.PlannedImage{planImage(webImage, "web")}
-	r.host.engineImages = []string{"sha256:old", "sha256:new"}
-	r.host.saved = []*agentapi.DataSnapshot{{Id: savedID, Service: "web", State: "saved", ImageId: "sha256:old", Kind: "update", RequestId: otherRequest}}
-	r.host.dataUnknown = []*agentapi.UnknownData{{Service: "web", SnapshotId: savedID, RequestId: otherRequest}}
-	r.host.volumes = []*agentapi.Volume{{Name: "web_data", Stack: "web"}, {Name: "web_logs", Stack: "web"}}
+	r.host.Actions = []string{"up", "start", "recover", "job"}
+	r.host.Pinned, r.host.Saves, r.host.Restoring = true, true, true
+	r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(webImage, "web")}
+	r.host.EngineImages = []string{"sha256:old", "sha256:new"}
+	r.host.Saved = []*agentapi.DataSnapshot{{Id: savedID, Service: "web", State: "saved", ImageId: "sha256:old", Kind: "update", RequestId: otherRequest}}
+	r.host.DataUnknown = []*agentapi.UnknownData{{Service: "web", SnapshotId: savedID, RequestId: otherRequest}}
+	r.host.Volumes = []*agentapi.Volume{{Name: "web_data", Stack: "web"}, {Name: "web_logs", Stack: "web"}}
 	return r
 }
 
@@ -33,9 +34,9 @@ func madeAgainOn(t *testing.T, target string) *deployRig {
 	t.Helper()
 	r := rollbackRig(t, target)
 	paired := madeAgain(t)
-	r.host.actions, r.host.pinned, r.host.saves, r.host.restoring = paired.host.actions, true, true, true
-	r.host.images, r.host.engineImages, r.host.saved = paired.host.images, paired.host.engineImages, paired.host.saved
-	r.host.dataUnknown, r.host.volumes = paired.host.dataUnknown, paired.host.volumes
+	r.host.Actions, r.host.Pinned, r.host.Saves, r.host.Restoring = paired.host.Actions, true, true, true
+	r.host.Images, r.host.EngineImages, r.host.Saved = paired.host.Images, paired.host.EngineImages, paired.host.Saved
+	r.host.DataUnknown, r.host.Volumes = paired.host.DataUnknown, paired.host.Volumes
 	return r
 }
 
@@ -68,11 +69,11 @@ func TestTakeOverIsConfirmedByNamingTheVolumes(t *testing.T) {
 			return err
 		},
 		"update": func(r *deployRig, ctx context.Context) error {
-			review, err := r.handler.UpdatePull(ctx, "web", "api: k", nil, false, false)
+			review, err := r.handler.deploys.UpdatePull(ctx, "web", "api: k", nil, false, false)
 			if err != nil {
 				return err
 			}
-			_, err = r.handler.ApplyUpdate(ctx, "web", "api: k", review.Record.RequestID)
+			_, err = r.handler.deploys.ApplyUpdate(ctx, "web", "api: k", review.Record.RequestID)
 			return err
 		},
 	}
@@ -85,17 +86,17 @@ func TestTakeOverIsConfirmedByNamingTheVolumes(t *testing.T) {
 				"unnamed": ctx, "empty": naming(), "one of two": naming("web_data"),
 				"another": naming("web_data", "other"), "one more": naming("web_data", "web_logs", "other"),
 			} {
-				if err := call(r, c); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || r.host.applies != 0 {
-					t.Fatalf("%s: %v (applies %d)", why, err, r.host.applies)
+				if err := call(r, c); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || r.host.Applies != 0 {
+					t.Fatalf("%s: %v (applies %d)", why, err, r.host.Applies)
 				}
 			}
-			r.host.volumesErr = errors.New("unreadable")
-			if err := call(r, naming("web_data", "web_logs")); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || r.host.applies != 0 {
+			r.host.VolumesErr = errors.New("unreadable")
+			if err := call(r, naming("web_data", "web_logs")); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || r.host.Applies != 0 {
 				t.Fatalf("unreadable: %v", err)
 			}
-			r.host.volumesErr = nil
-			if err := call(r, naming("web_logs", "web_data")); err != nil || r.host.applies != 1 {
-				t.Fatalf("named: %v (applies %d)", err, r.host.applies)
+			r.host.VolumesErr = nil
+			if err := call(r, naming("web_logs", "web_data")); err != nil || r.host.Applies != 1 {
+				t.Fatalf("named: %v (applies %d)", err, r.host.Applies)
 			}
 		})
 	}
@@ -106,24 +107,24 @@ func TestTakeOverIsConfirmedByNamingTheVolumes(t *testing.T) {
 func TestUpdateApplyRechecksTheNamedVolumes(t *testing.T) {
 	r := madeAgain(t)
 	ctx := hostdeploy.WithTakeOverVolumes(context.Background(), []string{"web_data", "web_logs"})
-	review, err := r.handler.UpdatePull(ctx, "web", "api: k", nil, false, false)
+	review, err := r.handler.deploys.UpdatePull(ctx, "web", "api: k", nil, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.host.volumes = append(r.host.volumes, &agentapi.Volume{Name: "web_new", Stack: "web"})
-	if _, err := r.handler.ApplyUpdate(ctx, "web", "api: k", review.Record.RequestID); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || r.host.applies != 0 {
-		t.Fatalf("%v (applies %d)", err, r.host.applies)
+	r.host.Volumes = append(r.host.Volumes, &agentapi.Volume{Name: "web_new", Stack: "web"})
+	if _, err := r.handler.deploys.ApplyUpdate(ctx, "web", "api: k", review.Record.RequestID); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || r.host.Applies != 0 {
+		t.Fatalf("%v (applies %d)", err, r.host.Applies)
 	}
 }
 
 // Names sent where nothing is left to take over are refused.
 func TestNamingVolumesWithNoTakeOverIsRefused(t *testing.T) {
 	r := madeAgain(t)
-	r.host.volumes, r.host.dataUnknown = nil, nil
+	r.host.Volumes, r.host.DataUnknown = nil, nil
 	ctx := hostdeploy.WithTakeOverVolumes(context.Background(), []string{"web_data"})
 	_, err := r.handler.deploys.Run(ctx, "web", "api: k", hostdeploy.ActionUp, "", nil)
-	if !errors.Is(err, hostdeploy.ErrNoTakeOver) && !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || r.host.applies != 0 {
-		t.Fatalf("%v (applies %d)", err, r.host.applies)
+	if !errors.Is(err, hostdeploy.ErrNoTakeOver) && !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || r.host.Applies != 0 {
+		t.Fatalf("%v (applies %d)", err, r.host.Applies)
 	}
 }
 
@@ -146,11 +147,11 @@ func TestAcceptDataIsTheFirstCallOfAStackMadeAgain(t *testing.T) {
 			if err := accept(ctx, true); !errors.As(err, &takeOver) || strings.Join(takeOver.Volumes, ",") != "web_data,web_logs" {
 				t.Fatalf("unnamed: %v", err)
 			}
-			if r.host.applies != 0 {
-				t.Fatalf("applies %d", r.host.applies)
+			if r.host.Applies != 0 {
+				t.Fatalf("applies %d", r.host.Applies)
 			}
-			if err := accept(hostdeploy.WithTakeOverVolumes(ctx, takeOver.Volumes), true); err != nil || r.host.applies != 1 {
-				t.Fatalf("named: %v (applies %d)", err, r.host.applies)
+			if err := accept(hostdeploy.WithTakeOverVolumes(ctx, takeOver.Volumes), true); err != nil || r.host.Applies != 1 {
+				t.Fatalf("named: %v (applies %d)", err, r.host.Applies)
 			}
 		})
 	}
@@ -159,18 +160,18 @@ func TestAcceptDataIsTheFirstCallOfAStackMadeAgain(t *testing.T) {
 // A host that says nothing is unknown leaves accept refused, with nothing sent.
 func TestAcceptDataWhereTheHostKnowsNothingUnknown(t *testing.T) {
 	r := madeAgain(t)
-	r.host.dataUnknown = nil
+	r.host.DataUnknown = nil
 	_, err := r.handler.deploys.Accept(context.Background(), "web", "api: k", []string{"web"}, "web", true, false)
-	if !errors.Is(err, hostdeploy.ErrNotUnknown) || r.host.applies != 0 {
-		t.Fatalf("%v (applies %d)", err, r.host.applies)
+	if !errors.Is(err, hostdeploy.ErrNotUnknown) || r.host.Applies != 0 {
+		t.Fatalf("%v (applies %d)", err, r.host.Applies)
 	}
 }
 
 // The review says where a volume Dill did not make came from.
 func TestReviewSaysWhereAVolumeCameFrom(t *testing.T) {
-	r, _ := updateRig(t, "paired", newImage())
-	r.host.answer = nil
-	r.host.volumes = []*agentapi.Volume{{Name: "web_pg", ComposeProject: "web"}, {Name: "web_logs"}}
+	r, _ := updateRig(t, "paired", hosttest.NewImage())
+	r.host.Answer = nil
+	r.host.Volumes = []*agentapi.Volume{{Name: "web_pg", ComposeProject: "web"}, {Name: "web_logs"}}
 	review := r.post("/web/stacks/web/host/plan", url.Values{}).Body.String()
 	for _, want := range []string{"data-host-volumes-other", "from Compose project", "not made by Dill", `name="take_over"`, "Use the existing data in these volumes"} {
 		if !strings.Contains(review, want) {

@@ -1,0 +1,98 @@
+package deploys
+
+import (
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
+)
+
+// rig is a Service with a stack named web, one fake agent for this machine and
+// for the paired host h1, and the results of checks for newer images.
+type rig struct {
+	*Service
+	stacks *store.FSStore
+	host   *hosttest.DeployHost
+	checks string
+}
+
+func newRig(t *testing.T, with ...func(*Deps)) *rig {
+	t.Helper()
+	stacks, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stacks.Create("web", "amends \"x\"\n"); err != nil {
+		t.Fatal(err)
+	}
+	r := &rig{stacks: stacks, host: &hosttest.DeployHost{}, checks: filepath.Join(t.TempDir(), "checks.json")}
+	where := &Hosts{Local: r.host, Paired: &hosttest.DeployDir{Host: r.host, Listed: []hosts.Host{{ID: "h1", Name: "edge", Connected: true}}}}
+	d := Deps{Stacks: stacks, Requests: hostdeploy.New(where, hostdeploy.NewStore(t.TempDir()), nil), Hosts: where, Git: git.New(), Checks: r.checks}
+	for _, set := range with {
+		set(&d)
+	}
+	if r.Service, err = New(d); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func (r *rig) stack(t *testing.T) *store.Stack {
+	t.Helper()
+	st, err := r.stacks.Get("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+// recipe is what the stack's recipe holds now.
+func (r *rig) recipe(t *testing.T) string {
+	t.Helper()
+	text, err := r.stacks.ReadFile("web", "compose.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return text
+}
+
+// deploy deploys the stack once.
+func (r *rig) deploy(t *testing.T) {
+	t.Helper()
+	if out, err := r.Run(t.Context(), "web", "admin", hostdeploy.ActionUp, "", nil); err != nil || !out.Record.Succeeded() {
+		t.Fatal(out.Record, err)
+	}
+}
+
+func (r *rig) check(t *testing.T) {
+	t.Helper()
+	if err := r.CheckUpdates(t.Context(), r.stack(t)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// saved is how many requests the stack has.
+func (r *rig) saved(t *testing.T) int {
+	t.Helper()
+	all, err := r.Requests.Store.List("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(all)
+}
+
+// pair has the stack deploy to h1, where it already ran.
+func (r *rig) pair(t *testing.T) {
+	t.Helper()
+	ran := hosttest.Record("h1", "up", "succeeded", "workspace", "", 0, "")
+	ran.Stack, ran.CreatedAt = "web", time.Now()
+	if err := errors.Join(r.stacks.SetHost("web", "h1"), r.Requests.Store.Save(ran)); err != nil {
+		t.Fatal(err)
+	}
+}

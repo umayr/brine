@@ -350,16 +350,17 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, ag agent.Agent
 		}
 		return []string{"web"}, since
 	}
-	service, err := deploys.New(deploys.Deps{Stacks: st, Requests: svc, Hosts: hosts, Dill: ag.Dill(), Git: gr, Waits: waits})
+	deps := deploys.Deps{Stacks: st, Requests: svc, Hosts: hosts, Dill: ag.Dill(), Git: gr, Waits: waits}
+	if seeded {
+		deps.Checks = filepath.Join(dir, "update-checks.json")
+	}
+	service, err := deploys.New(deps)
 	if err != nil {
 		local.Close()
 		return nil, nil, err
 	}
 	h.EnableDeploys(service)
 	service.NoteAutoDeploy(localAutoDeployStack, deploys.AutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
-	if seeded {
-		h.EnableImageUpdates(filepath.Join(dir, "update-checks.json"))
-	}
 	return local.Close, records, nil
 }
 

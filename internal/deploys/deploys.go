@@ -27,6 +27,8 @@ import (
 	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/updates"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // Deps is what a Service is made of. Stacks, Requests and Hosts must be there.
@@ -43,6 +45,12 @@ type Deps struct {
 	Engine string
 	// Waits names the services of a stack that wait for storage, and since when.
 	Waits func(*store.Stack) ([]string, time.Time)
+	// Checks is the file the checks for newer images are kept in. Nothing is
+	// checked without one.
+	Checks string
+	// Webhooks is the store of update rules and events, once it is open. It is
+	// nil where webhooks are off.
+	Webhooks func() *webhooks.Service
 	// Timeout bounds one deploy, and a pull of a checkout. Zero is no bound.
 	Timeout time.Duration
 }
@@ -59,6 +67,9 @@ type Service struct {
 	engine   string
 	timeout  time.Duration
 	waits    func(*store.Stack) ([]string, time.Time)
+
+	webhooks func() *webhooks.Service
+	updates  *updates.Checker
 
 	facts factsCache
 	// last is what the last Git auto-deploy pass of each stack came to.
@@ -77,7 +88,10 @@ func New(d Deps) (*Service, error) {
 	case d.Hosts == nil:
 		return nil, errors.New("deploys need the hosts")
 	}
-	s := &Service{Requests: d.Requests, hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, engine: d.Engine, timeout: d.Timeout, waits: d.Waits, last: map[string]AutoDeployStatus{}}
+	s := &Service{Requests: d.Requests, hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, engine: d.Engine, timeout: d.Timeout, waits: d.Waits, webhooks: d.Webhooks, last: map[string]AutoDeployStatus{}}
+	if d.Checks != "" {
+		s.startChecks(d.Checks)
+	}
 	r := d.Requests
 	r.Approval = func(stack string) (*store.Approval, error) {
 		st, err := s.stacks.Get(stack)

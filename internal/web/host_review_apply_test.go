@@ -66,7 +66,7 @@ func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 		t.Fatalf("the network is still listed as removed:\n%s", body)
 	}
 	// A host whose teardown removes networks is said to.
-	r.host.deletes = true
+	r.host.Deletes = true
 	if body := renderReview(t, r, hostdeploy.ActionDown, false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("keep", "network", "web")}}); !strings.Contains(body, "Down keeps it. Teardown removes it.") {
 		t.Fatalf("down review on a current host:\n%s", body)
 	}

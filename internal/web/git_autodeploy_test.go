@@ -23,8 +23,8 @@ import (
 func gitAutoDeployStack(t *testing.T, r *deployRig) (push func(body string)) {
 	t.Helper()
 	// A new stack rolls back, so the agent must be able to.
-	if r.host.actions == nil {
-		r.host.actions = []string{"up", "recover"}
+	if r.host.Actions == nil {
+		r.host.Actions = []string{"up", "recover"}
 	}
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
@@ -83,8 +83,8 @@ func TestGitAutoDeploySendsEachNewCommitOnce(t *testing.T) {
 
 	out, err := r.handler.deploys.AutoDeployGit(ctx, "g")
 	first := shortRef(t, r)
-	if err != nil || !out.Deploy.Sent || out.Commit != first || r.host.applies != 1 {
-		t.Fatalf("first commit: %+v %v (applies %d)", out, err, r.host.applies)
+	if err != nil || !out.Deploy.Sent || out.Commit != first || r.host.Applies != 1 {
+		t.Fatalf("first commit: %+v %v (applies %d)", out, err, r.host.Applies)
 	}
 	rec := out.Deploy.Record
 	if rec == nil || rec.Host != hostdeploy.LocalHost || rec.Actor != deploys.GitActor+first || rec.Revision != first || rec.Source != "git" {
@@ -92,16 +92,16 @@ func TestGitAutoDeploySendsEachNewCommitOnce(t *testing.T) {
 	}
 
 	// Nothing new upstream: the commit was sent, so nothing is planned.
-	plans := len(r.host.planReqs)
-	if out, err = r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.AlreadySent || out.Deploy.Sent || r.host.applies != 1 || len(r.host.planReqs) != plans {
-		t.Fatalf("same commit: %+v %v (applies %d)", out, err, r.host.applies)
+	plans := len(r.host.PlanReqs)
+	if out, err = r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.AlreadySent || out.Deploy.Sent || r.host.Applies != 1 || len(r.host.PlanReqs) != plans {
+		t.Fatalf("same commit: %+v %v (applies %d)", out, err, r.host.Applies)
 	}
 
 	// A new commit upstream is pulled and sent.
 	push("amends \"dill.pkl\"\n// two\n")
 	out, err = r.handler.deploys.AutoDeployGit(ctx, "g")
-	if second := shortRef(t, r); err != nil || !out.Deploy.Sent || out.Commit != second || second == first || r.host.applies != 2 {
-		t.Fatalf("second commit: %+v %v (applies %d)", out, err, r.host.applies)
+	if second := shortRef(t, r); err != nil || !out.Deploy.Sent || out.Commit != second || second == first || r.host.Applies != 2 {
+		t.Fatalf("second commit: %+v %v (applies %d)", out, err, r.host.Applies)
 	}
 }
 
@@ -113,8 +113,8 @@ func TestGitAutoDeployOfAHostStackGoesToItsHost(t *testing.T) {
 		t.Fatalf("a stack with auto-deploy moves to a host: %v", err)
 	}
 	out, err := r.handler.deploys.AutoDeployGit(context.Background(), "g")
-	if err != nil || !out.Deploy.Sent || out.Deploy.Record == nil || out.Deploy.Record.Host != "h1" || r.host.applies != 1 {
-		t.Fatalf("%+v %v (applies %d)", out, err, r.host.applies)
+	if err != nil || !out.Deploy.Sent || out.Deploy.Record == nil || out.Deploy.Record.Host != "h1" || r.host.Applies != 1 {
+		t.Fatalf("%+v %v (applies %d)", out, err, r.host.Applies)
 	}
 }
 
@@ -127,8 +127,8 @@ func TestLocalGitAutoDeployIsPausedWithoutBrinesOwnAgent(t *testing.T) {
 	if r.handler.deploys.AutoDeploys(st) {
 		t.Fatal("a local stack auto-deploys on the dill program")
 	}
-	if _, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); !errors.Is(err, deploys.ErrAutoDeployOff) || r.host.applies != 0 || len(r.host.planReqs) != 0 {
-		t.Fatalf("%v (applies %d)", err, r.host.applies)
+	if _, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); !errors.Is(err, deploys.ErrAutoDeployOff) || r.host.Applies != 0 || len(r.host.PlanReqs) != 0 {
+		t.Fatalf("%v (applies %d)", err, r.host.Applies)
 	}
 }
 
@@ -142,7 +142,7 @@ func TestGitAutoDeployRunsOnlyWhenItIsOn(t *testing.T) {
 	if err := r.store.UpdateGitSource("g", &src); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); !errors.Is(err, deploys.ErrAutoDeployOff) || r.host.applies != 0 {
+	if _, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); !errors.Is(err, deploys.ErrAutoDeployOff) || r.host.Applies != 0 {
 		t.Fatalf("off: %v", err)
 	}
 }
@@ -158,7 +158,7 @@ func TestGitAutoDeployWithAFailedPullDeploysNothing(t *testing.T) {
 		t.Fatalf("%v %s", err, out)
 	}
 	out, err := r.handler.deploys.AutoDeployGit(context.Background(), "g")
-	if !errors.Is(err, deploys.ErrGitPull) || out.Deploy.Sent || r.host.applies != 0 || len(r.host.planReqs) != 0 {
+	if !errors.Is(err, deploys.ErrGitPull) || out.Deploy.Sent || r.host.Applies != 0 || len(r.host.PlanReqs) != 0 {
 		t.Fatalf("%+v %v", out, err)
 	}
 }
@@ -171,9 +171,9 @@ func TestGitAutoDeployRetriesARefusalButNotAFailure(t *testing.T) {
 	ctx := context.Background()
 
 	// The broker's label is refused before anything is applied.
-	r.host.existing = []*agentapi.Container{{Stack: "g", Labels: map[string]string{"dill.broker-handle": "x"}}}
+	r.host.Existing = []*agentapi.Container{{Stack: "g", Labels: map[string]string{"dill.broker-handle": "x"}}}
 	out, err := r.handler.deploys.AutoDeployGit(ctx, "g")
-	if !errors.Is(err, hostdeploy.ErrTakeOverLabel) || out.Deploy.Sent || r.host.applies != 0 {
+	if !errors.Is(err, hostdeploy.ErrTakeOverLabel) || out.Deploy.Sent || r.host.Applies != 0 {
 		t.Fatalf("refused: %+v %v", out, err)
 	}
 	if recs, _ := r.svc.Store.List("g"); len(recs) != 0 {
@@ -181,9 +181,9 @@ func TestGitAutoDeployRetriesARefusalButNotAFailure(t *testing.T) {
 	}
 
 	// Once the label is gone, the same commit is sent, and it fails.
-	r.host.existing = nil
-	r.host.outcome = "failed"
-	if out, err = r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.applies != 1 {
+	r.host.Existing = nil
+	r.host.Outcome = "failed"
+	if out, err = r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.Applies != 1 {
 		t.Fatalf("retried: %+v %v", out, err)
 	}
 	if rec := out.Deploy.Record; rec == nil || rec.Outcome != hostdeploy.OutcomeFailed {
@@ -191,9 +191,9 @@ func TestGitAutoDeployRetriesARefusalButNotAFailure(t *testing.T) {
 	}
 
 	// The failure was sent, so the commit is not sent again.
-	plans := len(r.host.planReqs)
-	if out, err = r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.AlreadySent || r.host.applies != 1 || len(r.host.planReqs) != plans {
-		t.Fatalf("after the failure: %+v %v (applies %d)", out, err, r.host.applies)
+	plans := len(r.host.PlanReqs)
+	if out, err = r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.AlreadySent || r.host.Applies != 1 || len(r.host.PlanReqs) != plans {
+		t.Fatalf("after the failure: %+v %v (applies %d)", out, err, r.host.Applies)
 	}
 }
 
@@ -217,8 +217,8 @@ func TestGitAutoDeployHoldsTheStackUntilThePlanIsMade(t *testing.T) {
 		return true
 	}
 	var duringPlan, duringApply bool
-	r.host.onPlan = func() { duringPlan = tryLock() }
-	r.host.onApply = func() { duringApply = tryLock() }
+	r.host.OnPlan = func() { duringPlan = tryLock() }
+	r.host.OnApply = func() { duringApply = tryLock() }
 	out, err := r.handler.deploys.AutoDeployGit(context.Background(), "g")
 	if err != nil || !out.Deploy.Sent {
 		t.Fatalf("%+v %v", out, err)
@@ -236,8 +236,8 @@ func TestGitAutoDeployPullsNothingOfAMovingStack(t *testing.T) {
 	r.remake(t)
 	r.handler.hostDeploy.Moving = func(string) error { return hostdeploy.ErrStackMoving }
 	out, err := r.handler.deploys.AutoDeployGit(context.Background(), "g")
-	if !errors.Is(err, hostdeploy.ErrStackMoving) || out.Deploy.Sent || r.host.applies != 0 {
-		t.Fatalf("%+v %v (applies %d)", out, err, r.host.applies)
+	if !errors.Is(err, hostdeploy.ErrStackMoving) || out.Deploy.Sent || r.host.Applies != 0 {
+		t.Fatalf("%+v %v (applies %d)", out, err, r.host.Applies)
 	}
 }
 
@@ -309,32 +309,32 @@ func TestLocalGitAutoDeployAsksOnlyAboutUnaccountedVolumes(t *testing.T) {
 	ctx := context.Background()
 	rig := func(t *testing.T) (*deployRig, func(string)) {
 		r, _ := newLocalDeployRig(t)
-		r.host.volumes = volumes
+		r.host.Volumes = volumes
 		return r, gitAutoDeployStack(t, r)
 	}
 	t.Run("containers exist", func(t *testing.T) {
 		r, _ := rig(t)
-		r.host.existing = []*agentapi.Container{{Name: "g-web-1", Stack: "g"}}
-		if out, err := r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.applies != 1 {
+		r.host.Existing = []*agentapi.Container{{Name: "g-web-1", Stack: "g"}}
+		if out, err := r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.Applies != 1 {
 			t.Fatalf("%+v %v", out, err)
 		}
 	})
 	t.Run("deployed before", func(t *testing.T) {
 		r, push := rig(t)
-		r.host.volumes = nil
+		r.host.Volumes = nil
 		if _, err := r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil {
 			t.Fatal(err)
 		}
-		r.host.volumes = volumes // and no container, as after a Teardown
+		r.host.Volumes = volumes // and no container, as after a Teardown
 		push("amends \"dill.pkl\"\n// two\n")
-		if out, err := r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.applies != 2 {
+		if out, err := r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.Applies != 2 {
 			t.Fatalf("%+v %v", out, err)
 		}
 	})
 	t.Run("only volumes", func(t *testing.T) {
 		r, _ := rig(t)
 		var takeOver *hostdeploy.TakeOverError
-		if out, err := r.handler.deploys.AutoDeployGit(ctx, "g"); !errors.As(err, &takeOver) || out.Deploy.Sent || r.host.applies != 0 {
+		if out, err := r.handler.deploys.AutoDeployGit(ctx, "g"); !errors.As(err, &takeOver) || out.Deploy.Sent || r.host.Applies != 0 {
 			t.Fatalf("%+v %v", out, err)
 		}
 	})

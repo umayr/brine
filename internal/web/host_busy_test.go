@@ -18,10 +18,10 @@ func TestBusyHostSaysToTryAgain(t *testing.T) {
 		"older":        agentapi.NewError(agentapi.ReasonLimitExceeded, "too many uploads are running"),
 	} {
 		r := rollbackRig(t, "paired")
-		r.host.uploadRefusal = refusal
+		r.host.UploadRefusal = refusal
 		_, err := r.handler.deploys.Run(context.Background(), "web", "api: k", hostdeploy.ActionUp, "", nil)
-		if !errors.Is(err, hostdeploy.ErrHostBusy) || r.host.applies != 0 {
-			t.Fatalf("%s: %v (applies %d)", name, err, r.host.applies)
+		if !errors.Is(err, hostdeploy.ErrHostBusy) || r.host.Applies != 0 {
+			t.Fatalf("%s: %v (applies %d)", name, err, r.host.Applies)
 		}
 		if page := r.plan(nil); !strings.Contains(page, "The host is busy with other uploads; try again. Nothing was sent.") {
 			t.Fatalf("%s: %s", name, page)
@@ -29,7 +29,7 @@ func TestBusyHostSaysToTryAgain(t *testing.T) {
 	}
 	// Another limit is not a busy host.
 	r := rollbackRig(t, "paired")
-	r.host.uploadRefusal = agentapi.NewError(agentapi.ReasonLimitExceeded, "the project is too large")
+	r.host.UploadRefusal = agentapi.NewError(agentapi.ReasonLimitExceeded, "the project is too large")
 	_, err := r.handler.deploys.Run(context.Background(), "web", "api: k", hostdeploy.ActionUp, "", nil)
 	if err == nil || errors.Is(err, hostdeploy.ErrHostBusy) {
 		t.Fatal(err)

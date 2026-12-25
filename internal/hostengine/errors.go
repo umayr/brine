@@ -2,8 +2,11 @@ package hostengine
 
 import (
 	"context"
+	"errors"
 
 	cerrdefs "github.com/containerd/errdefs"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/umayr/brine/internal/agentapi"
 )
@@ -70,3 +73,9 @@ func failed(ctx context.Context, err error, change bool) error {
 
 func readError(ctx context.Context, err error) error   { return failed(ctx, err, false) }
 func changeError(ctx context.Context, err error) error { return failed(ctx, err, true) }
+
+// TimedOut is whether a call ended because its deadline passed, whichever side
+// noticed first: this process's context or the agent link's gRPC status.
+func TimedOut(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded
+}

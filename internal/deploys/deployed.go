@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/updates"
 )
 
 // attemptState is how a deploy record of the stack's host ended, in the terms
@@ -333,6 +334,7 @@ type Facts struct {
 	// DriftKey changes when a check of what runs is of another deploy.
 	DriftKey string
 	Refs     map[[2]string]string // see ImageRefs
+	Images   updates.Deploy       // see deployedImages
 }
 
 // factsCache keeps what each stack's records said until they change, so that a
@@ -347,7 +349,7 @@ func (s *Service) Facts(st *store.Stack, host string) (Facts, error) {
 	records := s.Requests.Store
 	stamp, err := records.Stamp(st.Name)
 	if errors.Is(err, fs.ErrNotExist) {
-		return Facts{}, nil
+		return Facts{Images: updates.Deploy{Host: host}}, nil
 	}
 	if err != nil {
 		return Facts{}, err
@@ -361,7 +363,7 @@ func (s *Service) Facts(st *store.Stack, host string) (Facts, error) {
 	if err != nil {
 		return Facts{}, err
 	}
-	out := Facts{host: host, born: st.CreatedAt, stamp: stamp, Refs: ImageRefs(recs)}
+	out := Facts{host: host, born: st.CreatedAt, stamp: stamp, Refs: ImageRefs(recs), Images: deployedImages(recs, host)}
 	for _, r := range recs {
 		if r.Host != host || r.State == hostdeploy.StateReviewed || r.ActionName() == hostdeploy.ActionJob {
 			continue

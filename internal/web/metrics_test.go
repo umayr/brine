@@ -96,7 +96,7 @@ func TestMetricsReportADeployAndItsDriftAsLastChecked(t *testing.T) {
 	// Never checked, and never read: no series says it is fine.
 	lacks(t, body, "brine_stack_drift", "brine_stack_update_interrupted{", "brine_host_containers_timestamp", "brine_host_agent_version_match{")
 
-	r.host.verb = "recreate"
+	r.host.Verb = "recreate"
 	r.drift(t, "")
 	hasSamples(t, r.scrape(), `brine_stack_drift_info{host="edge",stack="web",state="changed"} 1`,
 		`brine_stack_drift_check_timestamp_seconds{host="edge",stack="web"} `)
@@ -108,7 +108,7 @@ func TestMetricsReportADeployAndItsDriftAsLastChecked(t *testing.T) {
 	lacks(t, body, "brine_stack_drift")
 
 	// A scrape asks no host anything.
-	r.dir.host = nil
+	r.dir.Host = nil
 	r.scrape()
 }
 
@@ -227,7 +227,7 @@ func TestMetricsHostsAreNamedOnceAndGoWithTheirStacks(t *testing.T) {
 	r.handler.EnableMetrics(r.svc.Store)
 	describe := func(v string) *agentapi.DescribeResponse { return &agentapi.DescribeResponse{AgentVersion: v} }
 	now := time.Now()
-	r.dir.listed = []hosts.Host{
+	r.dir.Listed = []hosts.Host{
 		{ID: "h2", Name: `a"b\c`, PairedAt: now, Description: describe("v1.1.0")},
 		{ID: "h1", Name: `a"b\c`, PairedAt: now.Add(-time.Hour), Connected: true, Description: describe("v1.2.0")},
 		{ID: "h3", Name: "local", PairedAt: now, Refused: "why it was refused"},

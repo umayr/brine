@@ -249,7 +249,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	// Also before it, as an update rule acts on what the checks found.
 	var checker *updates.Checker
 	if s.store != nil && s.cfg.DataDir != "" {
-		checker = s.web.EnableImageUpdates(filepath.Join(s.cfg.DataDir, "update-checks.json"))
+		checker = s.deploys.Updates()
 		s.web.SetBringStart(filepath.Join(s.cfg.DataDir, "brought-in.json"))
 		s.web.EnableNetworkRange(filepath.Join(s.cfg.DataDir, "network-range.json"))
 	}
@@ -293,7 +293,6 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	}
 	// Newer images are looked for in the background, through each stack's host.
 	if checker != nil {
-		s.web.PublishUpdates()
 		checkedUpdates := make(chan struct{})
 		go func() { defer close(checkedUpdates); checker.Run(workerCtx) }()
 		defer func() { stopWorkers(); <-checkedUpdates }()

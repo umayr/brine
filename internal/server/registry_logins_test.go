@@ -142,7 +142,6 @@ func TestASavedRegistryLoginIsNowhereElse(t *testing.T) {
 	image := registry + "/app:1"
 
 	s, _, _, _ := dispatcherServer(t)
-	s.web.EnableImageUpdates(filepath.Join(s.cfg.DataDir, "update-checks.json"))
 	agentDir := filepath.Join(s.cfg.DataDir, "local-agent", "snapshots")
 	if err := os.MkdirAll(agentDir, 0o700); err != nil {
 		t.Fatal(err)

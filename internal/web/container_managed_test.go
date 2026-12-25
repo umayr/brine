@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -57,9 +58,9 @@ func managedWebHandler(t *testing.T) (*Handler, *managedWebEngine) {
 }
 
 // managedAgent turns local deploys on over a synthetic agent that lists every action.
-func managedAgent(t *testing.T, h *Handler) *deployHost {
+func managedAgent(t *testing.T, h *Handler) *hosttest.DeployHost {
 	t.Helper()
-	host := &deployHost{actions: allActions}
+	host := &hosttest.DeployHost{Actions: allActions}
 	enableDeploys(t, h, hostdeploy.New(&localDir{host: host}, hostdeploy.NewStore(t.TempDir()), nil), true)
 	return host
 }
@@ -83,8 +84,8 @@ func TestManagedContainerWebRefusals(t *testing.T) {
 		h, eng := managedWebHandler(t)
 		host := managedAgent(t, h)
 		eng.info.Labels["dill.secret-enabled"] = "true"
-		if w := webPost(h.containerRestart, ""); w.Code == http.StatusOK || eng.directs != 0 || host.applies != 0 || len(host.planReqs) != 0 {
-			t.Fatalf("secret-enabled restart: %d direct=%d applies=%d", w.Code, eng.directs, host.applies)
+		if w := webPost(h.containerRestart, ""); w.Code == http.StatusOK || eng.directs != 0 || host.Applies != 0 || len(host.PlanReqs) != 0 {
+			t.Fatalf("secret-enabled restart: %d direct=%d applies=%d", w.Code, eng.directs, host.Applies)
 		}
 	})
 	t.Run("local deploys off", func(t *testing.T) {
@@ -99,7 +100,7 @@ func TestManagedContainerWebRefusals(t *testing.T) {
 		h, eng := managedWebHandler(t)
 		host := managedAgent(t, h)
 		h.agent.Dill().ResolveStack = func(string) (string, error) { return "", dill.ErrStackUnresolved }
-		if w := webPost(h.containerRestart, ""); w.Code != http.StatusConflict || eng.directs != 0 || host.applies != 0 {
+		if w := webPost(h.containerRestart, ""); w.Code != http.StatusConflict || eng.directs != 0 || host.Applies != 0 {
 			t.Fatalf("unconfirmed identity: %d %s", w.Code, w.Body)
 		}
 	})
@@ -111,10 +112,10 @@ func TestManagedContainerThroughTheAgentFailureAndUnknown(t *testing.T) {
 	for _, outcome := range []hostdeploy.Outcome{"failed", "unknown"} {
 		h, eng := managedWebHandler(t)
 		host := managedAgent(t, h)
-		host.outcome = outcome
+		host.Outcome = outcome
 		w := webPost(h.containerRestart, "")
-		if w.Code != http.StatusBadGateway || eng.directs != 0 || host.applies != 1 {
-			t.Fatalf("%s: %d %s applies=%d", outcome, w.Code, w.Body, host.applies)
+		if w.Code != http.StatusBadGateway || eng.directs != 0 || host.Applies != 1 {
+			t.Fatalf("%s: %d %s applies=%d", outcome, w.Code, w.Body, host.Applies)
 		}
 		if !strings.Contains(w.Body.String(), "ended "+string(outcome)) {
 			t.Fatalf("the %s outcome is not named as reported: %s", outcome, w.Body)

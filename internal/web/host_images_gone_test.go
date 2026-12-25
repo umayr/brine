@@ -10,7 +10,7 @@ import (
 // say so.
 func TestUnknownDataOffersNoRestoreWithoutItsImage(t *testing.T) {
 	r := foreignUnknown(t, "paired", "web")
-	r.host.engineImages = []string{"sha256:old"} // the safety copy's is sha256:new
+	r.host.EngineImages = []string{"sha256:old"} // the safety copy's is sha256:new
 	r.plan(nil)
 	page := r.page("/stacks/web")
 	for _, want := range []string{"data-unknown-retry", "data-unknown-accept", "image of the safety copy is no longer on"} {
@@ -44,7 +44,7 @@ func TestSnapshotWithoutItsImageIsNotOffered(t *testing.T) {
 			} {
 				t.Run(c.name, func(t *testing.T) {
 					r := dataRig(t, target)
-					r.host.saved[0].State, r.host.engineImages = c.state, c.images
+					r.host.Saved[0].State, r.host.EngineImages = c.state, c.images
 					page := r.savedPage()
 					if got := strings.Contains(page, "data-snapshot-restore"); got != c.offered {
 						t.Fatalf("offered = %v: %s", got, page)

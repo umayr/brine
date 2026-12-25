@@ -55,9 +55,9 @@ func apiRefusalReason(s *deploys.Service, err error) string {
 	if errors.Is(err, hostdeploy.ErrOwnerOnly) {
 		return "owner_only"
 	}
-	var pull *web.PullError
-	var mixed *web.PlatformNeverError
-	var login *web.PlatformLoginError
+	var pull *deploys.PullError
+	var mixed *deploys.PlatformNeverError
+	var login *deploys.PlatformLoginError
 	var takeOver *hostdeploy.TakeOverError
 	var missing *hostdeploy.GoBackError
 	switch {
@@ -83,7 +83,7 @@ func apiRefusalReason(s *deploys.Service, err error) string {
 		return "pull_unknown: " + pull.Image
 	case errors.As(err, &pull):
 		return "pull_failed: " + pull.Image
-	case errors.Is(err, web.ErrRegistryLogin):
+	case errors.Is(err, deploys.ErrRegistryLogin):
 		return "registry_credentials_unused"
 	case errors.Is(err, hostdeploy.ErrSnapshotGone):
 		return "no_such_snapshot"
@@ -359,7 +359,7 @@ func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []en
 	if !h.s.deploys.Ready() {
 		return none, "host_not_deployable", ""
 	}
-	review, err := h.s.web.UpdatePull(r.Context(), stack, apiActor(actor), logins, rollback, removeSnapshots)
+	review, err := h.s.deploys.UpdatePull(r.Context(), stack, apiActor(actor), logins, rollback, removeSnapshots)
 	if err != nil {
 		return none, apiRefusalReason(h.s.deploys, err), apiRefusalWords(h.s.web, stack, err)
 	}
@@ -373,7 +373,7 @@ func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []en
 		out.Images = review.Pulls.Refs()
 		out.UpToDate = nothingToDo(plan) && !review.Unsettled
 		if out.UpToDate {
-			h.s.web.DiscardUpdate(stack, rec.RequestID)
+			h.s.deploys.Discard(stack, rec.RequestID)
 			out.RequestID = ""
 		}
 	}
@@ -390,7 +390,7 @@ func nothingToDo(plan *agentapi.DeployPlan) bool {
 
 func (h hostStacks) UpdateApply(r *http.Request, stack, actor, request string) api.HostRun {
 	return h.run(r, stack, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
-		return h.s.web.ApplyUpdate(ctx, stack, name, request)
+		return h.s.deploys.ApplyUpdate(ctx, stack, name, request)
 	})
 }
 

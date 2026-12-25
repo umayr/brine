@@ -19,9 +19,9 @@ import (
 func reliabilityRig(t *testing.T) (*deployRig, *webhooks.Service) {
 	t.Helper()
 	r := rollbackRig(t, "paired")
-	r.host.actions = []string{"up", "start", "stop", "restart", "recover"}
-	r.host.features = []agentapi.Feature{agentapi.Feature_FEATURE_STORAGE}
-	r.dir.listed[0].Description = &agentapi.DescribeResponse{Features: r.host.features}
+	r.host.Actions = []string{"up", "start", "stop", "restart", "recover"}
+	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_STORAGE}
+	r.dir.Listed[0].Description = &agentapi.DescribeResponse{Features: r.host.Features}
 	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
 	if err != nil {
 		t.Fatal(err)
@@ -126,19 +126,19 @@ func TestMayKeep(t *testing.T) {
 	if err := may(); err != nil {
 		t.Fatal("deployed:", err)
 	}
-	applies := r.host.applies
-	if err := r.handler.Keep(t.Context(), "web", hostdeploy.ActionRestart, []string{"web"}); err != nil || r.host.applies != applies+1 {
+	applies := r.host.Applies
+	if err := r.handler.Keep(t.Context(), "web", hostdeploy.ActionRestart, []string{"web"}); err != nil || r.host.Applies != applies+1 {
 		t.Fatal("restart:", err)
 	}
 	if err := may(); err != nil {
 		t.Fatal("after its own restart:", err)
 	}
 
-	r.host.features = nil
+	r.host.Features = nil
 	if err := may(); !errors.Is(err, errNoStorageCheck) {
 		t.Error("an older agent:", err)
 	}
-	r.host.features = []agentapi.Feature{agentapi.Feature_FEATURE_STORAGE}
+	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_STORAGE}
 	r.svc.Moving = func(string) error { return hostdeploy.ErrStackMoving }
 	if err := may(); !errors.Is(err, hostdeploy.ErrStackMoving) {
 		t.Error("moving:", err)
@@ -150,7 +150,7 @@ func TestMayKeep(t *testing.T) {
 		t.Error("stopped:", err)
 	}
 	deploy("up")
-	r.host.outcome = "unknown"
+	r.host.Outcome = "unknown"
 	deploy("restart")
 	if err := may(); !errors.Is(err, errUnresolved) {
 		t.Error("unknown outcome:", err)
@@ -178,10 +178,10 @@ func TestRecreateIsReviewed(t *testing.T) {
 	if !strings.Contains(body, "data-host-recreates") || !r.lastPlanned().GetForceRecreate() {
 		t.Fatalf("review: %s", body)
 	}
-	if r.apply(t, body); !r.host.applied.GetRequest().GetForceRecreate() {
+	if r.apply(t, body); !r.host.Applied.GetRequest().GetForceRecreate() {
 		t.Fatal("the deploy recreates nothing")
 	}
-	plans := len(r.host.planReqs)
+	plans := len(r.host.PlanReqs)
 	if _, err := r.svc.Automate(t.Context(), hostdeploy.PlanInput{Stack: "web", Host: "h1", DeployOptions: hostdeploy.DeployOptions{Recreate: true}}, nil); !errors.Is(err, hostdeploy.ErrRecreateRequest) {
 		t.Error("automate:", err)
 	}
@@ -189,14 +189,14 @@ func TestRecreateIsReviewed(t *testing.T) {
 	if _, err := r.svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: "web", Host: "h1", DeployOptions: hostdeploy.DeployOptions{Recreate: true, Restore: map[string]string{"web": "x"}}}); !errors.Is(err, hostdeploy.ErrRecreateRequest) {
 		t.Error("with a restore:", err)
 	}
-	if len(r.host.planReqs) != plans {
+	if len(r.host.PlanReqs) != plans {
 		t.Error("planned a recreate that is not of the whole stack")
 	}
 }
 
 func TestStackPageSaysWhatWaits(t *testing.T) {
 	r, _ := reliabilityRig(t)
-	r.host.existing = []*agentapi.Container{{Id: "c1", Name: "web_web", Stack: "web", State: "exited", HoldsStorage: true, Labels: map[string]string{"dill.managed": "true", "dill.stack": "web", "dill.service": "web"}}}
+	r.host.Existing = []*agentapi.Container{{Id: "c1", Name: "web_web", Stack: "web", State: "exited", HoldsStorage: true, Labels: map[string]string{"dill.managed": "true", "dill.stack": "web", "dill.service": "web"}}}
 	since := time.Now().Add(-3 * time.Minute)
 	waits := []string{"web"}
 	r.remake(t, func(d *deploys.Deps) {

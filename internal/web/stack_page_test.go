@@ -56,7 +56,7 @@ func TestStackPageOfASilentHost(t *testing.T) {
 // is deployed. A host that was not read says neither.
 func TestStackPageBeforeTheFirstDeploy(t *testing.T) {
 	r := deployedRig(t)
-	r.host.actions = []string{"up", "update"}
+	r.host.Actions = []string{"up", "update"}
 	if _, err := r.store.Create("fresh", "amends \"x\"\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestAFailedDeployReadsTheSameEverywhere(t *testing.T) {
 	} {
 		t.Run(tc.words, func(t *testing.T) {
 			r, _ := newLocalDeployRig(t)
-			r.host.outcome, r.host.reason, r.host.detail, r.host.resources = tc.outcome, "engine_error", "the port 80 is taken", tc.resources
+			r.host.Outcome, r.host.Reason, r.host.Detail, r.host.Resources = tc.outcome, "engine_error", "the port 80 is taken", tc.resources
 			r.apply(t, r.plan(nil))
 			const why = "The port 80 is taken."
 			_, news, _ := strings.Cut(r.page("/stacks/web"), `id="stack-news"`)

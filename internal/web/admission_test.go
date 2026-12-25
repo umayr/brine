@@ -64,7 +64,7 @@ func TestStackPageHoldsNothingUp(t *testing.T) {
 	release()
 	running()
 
-	r.host.hangDescribe = true
+	r.host.HangDescribe = true
 	shown := make(chan int, 1)
 	go func() { shown <- r.do(http.MethodGet, "/stacks/web", r.session, nil).Code }()
 	time.Sleep(500 * time.Millisecond) // the page now waits for the host

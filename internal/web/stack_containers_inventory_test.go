@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
 )
@@ -120,7 +121,7 @@ func TestStackContainersInventoryEngineStates(t *testing.T) {
 // cannot be reached leaves it unavailable, never empty, and recovers.
 func TestStackContainersInventoryAgentStates(t *testing.T) {
 	st := stackInventoryFixture(t)
-	host := &deployHost{}
+	host := &hosttest.DeployHost{}
 	dir := &localDir{host: host}
 	h := &Handler{store: st, agent: agent.NewLocalAgent(nil, nil)}
 	enableDeploys(t, h, hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil), true)
@@ -132,7 +133,7 @@ func TestStackContainersInventoryAgentStates(t *testing.T) {
 	dir.down = true
 	assertInventoryUnavailable(t, requestStackInventory(t, route))
 	dir.down = false
-	host.existing = []*agentapi.Container{{Id: strings.Repeat("a", 64), Name: "demo-recovered", State: "running", Stack: "demo"}}
+	host.Existing = []*agentapi.Container{{Id: strings.Repeat("a", 64), Name: "demo-recovered", State: "running", Stack: "demo"}}
 	if body := requestStackInventory(t, route); !strings.Contains(body, "demo-recovered") || strings.Contains(body, "unavailable") {
 		t.Fatalf("inventory did not recover: %s", body)
 	}

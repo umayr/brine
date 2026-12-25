@@ -19,14 +19,14 @@ func TestDriftAfterARestore(t *testing.T) {
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := dataRig(t, target)
-			r.host.steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "restore", SnapshotId: savedID, ImageId: "sha256:old"}}
+			r.host.Steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "restore", SnapshotId: savedID, ImageId: "sha256:old"}}
 			id := requestID(t, r.plan(restorePlan()))
 			if w := r.post("/web/stacks/web/host/apply", map[string][]string{"request": {id}, "confirm": {"web"}}); w.Code != 200 {
 				t.Fatalf("restore: %d %s", w.Code, w.Body.String())
 			}
-			r.host.steps = nil
+			r.host.Steps = nil
 			// As Dill plans it: a request that restores replaces the service.
-			r.host.answer = func(req *agentapi.DeployRequest) []*agentapi.PlannedChange {
+			r.host.Answer = func(req *agentapi.DeployRequest) []*agentapi.PlannedChange {
 				verb := "none"
 				if len(req.GetRestore()) > 0 {
 					verb = "recreate"
@@ -41,7 +41,7 @@ func TestDriftAfterARestore(t *testing.T) {
 				t.Fatalf("planned without the restored image: %v", got)
 			}
 			// What the records do not explain stays.
-			r.host.answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
+			r.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
 				return []*agentapi.PlannedChange{plannedContainer("web", "recreate", "env")}
 			}
 			if body := r.drift(t, "?fresh=1"); !strings.Contains(body, "changed outside Brine") {
@@ -151,7 +151,7 @@ func TestDriftOfASecretFile(t *testing.T) {
 			r := deployedRig(t)
 			r.handler.EnableMetrics(r.svc.Store)
 			tc.setup(t, r)
-			r.host.answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange { return changed }
+			r.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange { return changed }
 			body := r.drift(t, "")
 			if !strings.Contains(body, `data-drift="`+tc.want+`"`) {
 				t.Fatalf("want %s: %s", tc.want, body)
@@ -183,7 +183,7 @@ func TestDriftOfAServiceThatFollows(t *testing.T) {
 		"follows an unexplained one": {[]*agentapi.PlannedChange{plannedContainer("a", "recreate", "env"), follows("b", "a", "recreate")}, "changed"},
 		"follows none":               {[]*agentapi.PlannedChange{follows("b", "a", "recreate")}, "changed"},
 	} {
-		r.host.answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange { return tc.changes }
+		r.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange { return tc.changes }
 		if body := r.drift(t, "?fresh=1"); !strings.Contains(body, `data-drift="`+tc.want+`"`) {
 			t.Errorf("%s: %s", name, body)
 		}

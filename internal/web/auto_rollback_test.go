@@ -25,21 +25,21 @@ func TestGitAutoDeployRollsBackAndDoesNotResend(t *testing.T) {
 			} else {
 				r = newDeployRig(t)
 			}
-			r.host.actions = []string{"up", "recover"}
+			r.host.Actions = []string{"up", "recover"}
 			gitAutoDeployStack(t, r)
 			if target == "paired" {
 				if err := r.store.SetHost("g", "h1"); err != nil {
 					t.Fatal(err)
 				}
 			}
-			r.host.outcome, r.host.resources = "failed", []*agentapi.ResourceResult{result("container", "g-app", "restored")}
+			r.host.Outcome, r.host.Resources = "failed", []*agentapi.ResourceResult{result("container", "g-app", "restored")}
 			ctx := context.Background()
 			out, err := r.handler.deploys.AutoDeployGit(ctx, "g")
-			if err != nil || !out.Deploy.Sent || !r.host.applied.GetRequest().GetRollback() || out.Deploy.Record.RollbackState() != hostdeploy.RolledBack {
+			if err != nil || !out.Deploy.Sent || !r.host.Applied.GetRequest().GetRollback() || out.Deploy.Record.RollbackState() != hostdeploy.RolledBack {
 				t.Fatalf("%+v %v", out, err)
 			}
-			if out, err = r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.AlreadySent || r.host.applies != 1 {
-				t.Fatalf("resent: %+v %v (applies %d)", out, err, r.host.applies)
+			if out, err = r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.AlreadySent || r.host.Applies != 1 {
+				t.Fatalf("resent: %+v %v (applies %d)", out, err, r.host.Applies)
 			}
 		})
 	}
@@ -58,20 +58,20 @@ func TestGitAutoDeployNeverDropsRollback(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newDeployRig(t)
-			r.host.actions, r.host.rollbackRefusal = tc.actions, tc.refusal
+			r.host.Actions, r.host.RollbackRefusal = tc.actions, tc.refusal
 			gitAutoDeployStack(t, r)
 			if err := r.store.SetHost("g", "h1"); err != nil {
 				t.Fatal(err)
 			}
 			ctx := context.Background()
 			out, err := r.handler.deploys.AutoDeployGit(ctx, "g")
-			if !errors.Is(err, tc.want) || out.Deploy.Sent || r.host.applies != 0 {
-				t.Fatalf("%+v %v (applies %d)", out, err, r.host.applies)
+			if !errors.Is(err, tc.want) || out.Deploy.Sent || r.host.Applies != 0 {
+				t.Fatalf("%+v %v (applies %d)", out, err, r.host.Applies)
 			}
 			if err := r.store.SetAutoRollback("g", false); err != nil {
 				t.Fatal(err)
 			}
-			if out, err = r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.applied.GetRequest().GetRollback() {
+			if out, err = r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.Applied.GetRequest().GetRollback() {
 				t.Fatalf("off: %+v %v", out, err)
 			}
 		})
@@ -82,13 +82,13 @@ func TestGitAutoDeployNeverDropsRollback(t *testing.T) {
 // old containers back on the new file, and the record says so.
 func TestGitAutoDeployReplacingABoundFileGoesWithoutRollback(t *testing.T) {
 	r := newDeployRig(t)
-	r.host.actions, r.host.rollbackRefusal = []string{"up", "recover"}, host.RollbackChangesFile+"web/app.conf"
+	r.host.Actions, r.host.RollbackRefusal = []string{"up", "recover"}, host.RollbackChangesFile+"web/app.conf"
 	gitAutoDeployStack(t, r)
 	if err := r.store.SetHost("g", "h1"); err != nil {
 		t.Fatal(err)
 	}
 	out, err := r.handler.deploys.AutoDeployGit(context.Background(), "g")
-	if err != nil || !out.Deploy.Sent || r.host.applied.GetRequest().GetRollback() {
+	if err != nil || !out.Deploy.Sent || r.host.Applied.GetRequest().GetRollback() {
 		t.Fatalf("%+v %v", out, err)
 	}
 	const why = "Deployed without rollback: this update cannot be rolled back: it changes the bound file web/app.conf."

@@ -1,14 +1,11 @@
 package web
 
 import (
-	"cmp"
 	"context"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
-
-	dill "github.com/umayr/brine/dill/host"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
@@ -138,7 +135,7 @@ func (h *Handler) registryChanged(w http.ResponseWriter, registry string, err er
 		h.renderAlert(w, "error", sentence(err.Error())+".")
 		return
 	}
-	if c := h.imageUpdates.checker; c != nil {
+	if c := h.deploys.Updates(); c != nil {
 		c.LoginChanged(registry)
 	}
 	w.Header().Set("HX-Redirect", "/settings/registries")
@@ -193,7 +190,7 @@ func (h *Handler) tryRegistryLogin(ctx context.Context, registry, host string) (
 	case agentapi.LoginState_LOGIN_STATE_NOT_ASKED:
 		return "warning", "Could not ask: " + registry + " wants no login for its address, so this says nothing about yours."
 	case agentapi.LoginState_LOGIN_STATE_NOT_SENT:
-		why := cmp.Or(dill.LoginBlock(answer.GetNotSent()), errNotSaid)
+		why := hostdeploy.LoginNotSent(answer.GetNotSent())
 		return "warning", "Could not ask: the login for " + registry + " was not sent: " + why.Error() + "."
 	}
 	return "warning", "Could not ask: " + registry + " gave " + name + " no clear answer."

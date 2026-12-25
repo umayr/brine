@@ -1,7 +1,9 @@
 package hostdeploy
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"time"
 
@@ -100,4 +102,10 @@ func pulledBy(plan *agentapi.DeployPlan) []string {
 		}
 	}
 	return out
+}
+
+// LoginNotSent is why a host did not send a saved login, by the word its agent
+// gave. A word only a newer agent has is not repeated.
+func LoginNotSent(why string) error {
+	return cmp.Or(dill.LoginBlock(why), errors.New("the host found it unsafe"))
 }

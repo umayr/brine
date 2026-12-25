@@ -39,11 +39,11 @@ func TestMoveAStackOffALostHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	// While the host is paired it may still answer.
-	r.dir.listed[0].Connected = false
+	r.dir.Listed[0].Connected = false
 	if move("web"); offered() || bound() != "h1" {
 		t.Fatal("moved over a request the paired host may answer")
 	}
-	r.dir.listed = r.dir.listed[1:]
+	r.dir.Listed = r.dir.Listed[1:]
 	if !offered() {
 		t.Fatal("not offered for a removed host")
 	}

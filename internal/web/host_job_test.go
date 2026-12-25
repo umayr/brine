@@ -29,7 +29,7 @@ func TestStackPageRunsAJob(t *testing.T) {
 		if body := page(); strings.Contains(body, "host-job-button") {
 			t.Fatalf("local=%v: a host without the job action offers it", local)
 		}
-		r.host.actions = []string{"up", "job"}
+		r.host.Actions = []string{"up", "job"}
 		if body := page(); !strings.Contains(body, "host-job-button") || !strings.Contains(body, `hx-get="/web/stacks/web/jobs"`) || strings.Contains(body, `<input class="ui-input ui-input-sm ui-mono" name="job"`) {
 			t.Fatalf("local=%v: no job form: %s", local, body)
 		}
@@ -43,23 +43,23 @@ func TestStackPageRunsAJob(t *testing.T) {
 
 		// A request that is not from the signed-in owner's browser sends nothing.
 		form := url.Values{"action": {"job"}, "job": {"seed"}}
-		if w := r.do("POST", "/web/stacks/web/host/plan", nil, form); w.Code == 200 || len(r.host.planReqs) != 0 {
+		if w := r.do("POST", "/web/stacks/web/host/plan", nil, form); w.Code == 200 || len(r.host.PlanReqs) != 0 {
 			t.Fatalf("local=%v: signed out: %d", local, w.Code)
 		}
 
-		r.host.refusal = &agentapi.Refusal{Reason: "invalid_request", Detail: "unknown job"}
+		r.host.Refusal = &agentapi.Refusal{Reason: "invalid_request", Detail: "unknown job"}
 		if body := r.post("/web/stacks/web/host/plan", url.Values{"action": {"job"}, "job": {"nothing"}}).Body.String(); !strings.Contains(body, "Unknown job") || strings.Contains(body, "data-retry-job") {
 			t.Fatalf("local=%v: unknown job: %s", local, body)
 		}
-		r.host.refusal = &agentapi.Refusal{Reason: "invalid_request", Detail: "job \"seed\" last outcome is unknown (container web-job-seed): check what it changed, then run `dill job seed --retry`"}
+		r.host.Refusal = &agentapi.Refusal{Reason: "invalid_request", Detail: "job \"seed\" last outcome is unknown (container web-job-seed): check what it changed, then run `dill job seed --retry`"}
 		if body := r.post("/web/stacks/web/host/plan", form).Body.String(); !strings.Contains(body, `data-retry-job="seed"`) || !strings.Contains(body, "may already have run") {
 			t.Fatalf("local=%v: no retry offer: %s", local, body)
 		}
-		if got := r.host.planReqs[len(r.host.planReqs)-1].GetRequest(); got.GetRetryJob() || got.GetJobName() != "seed" || got.GetNoDeps() || got.GetPrune() || got.GetForceRecreate() || got.GetTimeout() != nil || len(got.GetServices()) != 0 {
+		if got := r.host.PlanReqs[len(r.host.PlanReqs)-1].GetRequest(); got.GetRetryJob() || got.GetJobName() != "seed" || got.GetNoDeps() || got.GetPrune() || got.GetForceRecreate() || got.GetTimeout() != nil || len(got.GetServices()) != 0 {
 			t.Fatalf("local=%v: sent %v", local, got)
 		}
 
-		r.host.refusal = nil
+		r.host.Refusal = nil
 		form.Set("retry_job", "on")
 		review := r.post("/web/stacks/web/host/plan", form).Body.String()
 		for _, want := range []string{">Run job seed</h2>", "data-host-job-retry", "Run again on"} {
@@ -67,21 +67,21 @@ func TestStackPageRunsAJob(t *testing.T) {
 				t.Fatalf("local=%v: review lacks %q: %s", local, want, review)
 			}
 		}
-		if !r.host.planReqs[len(r.host.planReqs)-1].GetRequest().GetRetryJob() {
+		if !r.host.PlanReqs[len(r.host.PlanReqs)-1].GetRequest().GetRetryJob() {
 			t.Fatalf("local=%v: the retry was not sent", local)
 		}
 
 		// A request with no final answer blocks the next job.
-		r.host.noResult = true
+		r.host.NoResult = true
 		id := requestID(t, review)
 		if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); w.Header().Get("X-Brine-Host-Apply") != "sent" {
 			t.Fatalf("local=%v: apply: %s", local, w.Body.String())
 		}
-		plans := len(r.host.planReqs)
-		if body := r.post("/web/stacks/web/host/plan", form).Body.String(); !strings.Contains(body, "An earlier request is not resolved") || len(r.host.planReqs) != plans {
+		plans := len(r.host.PlanReqs)
+		if body := r.post("/web/stacks/web/host/plan", form).Body.String(); !strings.Contains(body, "An earlier request is not resolved") || len(r.host.PlanReqs) != plans {
 			t.Fatalf("local=%v: unresolved: %s", local, body)
 		}
-		r.host.status = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Refusal{Refusal: &agentapi.Refusal{Reason: "not_found"}}}
+		r.host.Answered = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Refusal{Refusal: &agentapi.Refusal{Reason: "not_found"}}}
 		if body := r.do("GET", "/web/stacks/web/host/history", r.session, nil).Body.String(); !strings.Contains(body, "Run job seed · retry") {
 			t.Fatalf("local=%v: history: %s", local, body)
 		}

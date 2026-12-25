@@ -280,12 +280,12 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		case "deploy":
 			return d.s.deploys.Unattended(runCtx, st.Name, actor, before)
 		case webhooks.ActionUpdate:
-			return d.s.web.AutomateUnattendedUpdate(runCtx, st.Name, actor, before)
+			return d.s.deploys.UnattendedUpdate(runCtx, st.Name, actor, before)
 		case webhooks.ActionAutoUpdate:
 			if request.Change == nil {
 				return hostdeploy.AutomateResult{}, hostdeploy.ErrNothingToUpdate
 			}
-			return d.s.web.AutomateRuleUpdate(runCtx, st.Name, actor, t, *request.Change, before)
+			return d.s.deploys.RuleUpdate(runCtx, st.Name, actor, t, *request.Change, before)
 		case "plan":
 			return d.s.deploys.Plan(runCtx, st.Name, actor, action)
 		}
@@ -423,7 +423,7 @@ func hostRefusalReason(s *deploys.Service, err error) string {
 	var refused *hostdeploy.Refused
 	var secret *secretfiles.Error
 	var fallback *hostdeploy.FallbackError
-	var stop *web.RuleStop
+	var stop *deploys.RuleStop
 	held, _ := hostdeploy.HeldReason(err)
 	switch {
 	case errors.As(err, &stop):
