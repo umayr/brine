@@ -73,11 +73,6 @@ func TestPlanningChecksOwnership(t *testing.T) {
 		t.Fatal("expected ownership failure")
 	}
 }
-func TestPlanEngineRequiresEndpoint(t *testing.T) {
-	if _, err := core.OpenPlanEngine(context.Background(), "docker", ""); err == nil {
-		t.Fatal("expected explicit endpoint requirement")
-	}
-}
 
 // Restart turns a service that would be left as it is into a restart, and
 // leaves one that is created, or that is not there, alone.

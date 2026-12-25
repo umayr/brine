@@ -95,11 +95,3 @@ func TestDownCancellationAndEmptyStack(t *testing.T) {
 		t.Fatalf("empty stack: %v %v", err, f.calls)
 	}
 }
-func TestOpenDownEngineRequiresEndpoint(t *testing.T) {
-	if _, err := core.OpenDownEngine(context.Background(), "docker", ""); err == nil {
-		t.Fatal("missing endpoint")
-	}
-	if _, err := core.OpenDownEngine(context.Background(), "other", "/tmp/x"); err == nil {
-		t.Fatal("unknown engine")
-	}
-}

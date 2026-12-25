@@ -665,18 +665,3 @@ func removeWhole(ctx context.Context, engine DeployEngine, intent *orchestrator.
 	defer done()
 	return intent.Remove(whole, engine, r)
 }
-
-// OpenDeployEngine opens an explicitly selected endpoint. Caller owns the result.
-func OpenDeployEngine(ctx context.Context, engine, endpoint string) (DeployEngine, error) {
-	if endpoint == "" {
-		return nil, errors.New("deploy engine endpoint is required")
-	}
-	switch engine {
-	case "docker":
-		return orchestrator.NewDockerEngineAt(endpoint)
-	case "podman":
-		return orchestrator.NewPodmanEngine(ctx, endpoint)
-	default:
-		return nil, fmt.Errorf("unknown engine %q", engine)
-	}
-}

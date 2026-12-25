@@ -103,23 +103,7 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 			return nil, err
 		}
 	} else if private {
-		env, scoped := ctx.Value(scopedEnvironmentKey{}).([]string)
-		if scoped && !secretPrivate {
-			// Resolve before assigning the restricted child environment. Discovery
-			// remains the operator's existing parent-side policy.
-			if !filepath.IsAbs(pkl) {
-				pkl, err = exec.LookPath(pkl)
-				if err == nil {
-					pkl, err = filepath.Abs(pkl)
-				}
-				if err != nil {
-					return nil, &EvaluatorError{Err: errors.New("Configuration evaluator failed.")}
-				}
-			}
-		} else {
-			env = nil
-		}
-		out, err = privatePklOutput(ctx, pkl, path, env)
+		out, err = privatePklOutput(ctx, pkl, path)
 		if err != nil {
 			if machine && !secretPrivate {
 				if ctx.Err() != nil {

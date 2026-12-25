@@ -17,8 +17,13 @@ func failingConfig(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return writeConfig(t, schema, "image = 42")
+}
+
+func writeConfig(t *testing.T, schema, service string) string {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "compose.pkl")
-	src := "amends \"" + filepath.ToSlash(schema) + "\"\nconfig { name = \"s\"; services { [\"a\"] { image = 42 } } }\n"
+	src := "amends \"" + filepath.ToSlash(schema) + "\"\nconfig { name = \"s\"; services { [\"a\"] { " + service + " } } }\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -64,6 +69,18 @@ func TestDiagnosticsAbsentOnMaskedEvaluation(t *testing.T) {
 			t.Fatalf("machine evaluator error carries detail: %#v", evaluator)
 		}
 		assertNoEvaluatorDetail(t, err, path)
+
+		schema, _ := filepath.Abs("../../dill.pkl")
+		_, err = LoadForImageLock(context.Background(), writeConfig(t, schema, `image = "x"; dependsOn { new { service = "private-name" } }`))
+		var invalid *InvalidError
+		if !errors.As(err, &invalid) || err.Error() != "Invalid configuration." {
+			t.Fatalf("invalid configuration: %v", err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		if _, err := LoadForImageLock(ctx, path); err != context.Canceled {
+			t.Fatalf("canceled: %v", err)
+		}
 	})
 
 	t.Run("secret private and machine", func(t *testing.T) {

@@ -63,25 +63,3 @@ func DownWithConfig(ctx context.Context, engine orchestrator.Engine, stack strin
 	})
 	return result, err
 }
-
-// DownConnection is an explicitly opened engine connection owned by its caller.
-type DownConnection interface {
-	orchestrator.Engine
-	Close() error
-}
-
-// OpenDownEngine opens a Docker or Podman endpoint explicitly selected and
-// authorized by the caller. No process environment is consulted for selection.
-func OpenDownEngine(ctx context.Context, engine, endpoint string) (DownConnection, error) {
-	if endpoint == "" {
-		return nil, fmt.Errorf("down engine endpoint is required")
-	}
-	switch engine {
-	case "docker":
-		return orchestrator.NewDockerEngineAt(endpoint)
-	case "podman":
-		return orchestrator.NewPodmanEngine(ctx, endpoint)
-	default:
-		return nil, fmt.Errorf("unknown engine %q", engine)
-	}
-}
