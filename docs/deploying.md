@@ -312,7 +312,8 @@ Off for every stack. An owner turns it on for one stack under **Details →
 Updates → By itself**, in a browser session: which steps (**same tag**,
 **patch**, **minor**), which days, and from when until when in a named time zone.
 A major version is never made by itself. It needs `--webhooks-enabled`, and
-[background checks](#newer-images) on.
+[background checks](#newer-images) on. A [group](groups.md#update-rule-of-a-group)
+can give its stacks a rule.
 
 ### Waiting before a new version
 

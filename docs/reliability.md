@@ -17,7 +17,8 @@ would run on an empty folder. For a folder or volume with a
 [storage marker](stack-files.md#storage-markers), the engine refuses to start the
 app and the services that depend on it while the marker file is missing. The app
 shows **waiting for storage**. Once the storage is there with the right marker,
-Brine starts what waited, in the recipe's order.
+Brine starts what waited, in the recipe's order. Between stacks it follows
+[their groups](groups.md#order-when-a-host-starts).
 
 - **A stack from before this version** is not held back yet. If its recipe
   expects a marker, its Details offer **Hold until storage is there**: a plan that

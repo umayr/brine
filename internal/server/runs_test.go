@@ -59,9 +59,9 @@ func startRun(t *testing.T, s *Server, id, plan string) runs.Step {
 // A step started by hand is the stack's own reviewed request: planned without
 // changing anything, then sent once and recorded in the stack's History.
 func TestRunStepIsTheStacksOwnRequest(t *testing.T) {
-	for _, action := range []string{runs.Update, runs.Restart} {
+	for _, action := range []string{runs.Deploy, runs.Update, runs.Restart, runs.Stop, runs.Start} {
 		s, _, host, tr := hostAutomationRig(t)
-		host.actions = []string{"up", "pull", "restart", "recover"}
+		host.actions = []string{"up", "pull", "restart", "stop", "start", "recover"}
 		host.images = &agentapi.PlanImages{}
 		run := hostRun(t, s, tr, action)
 		e := planRun(t, s, run.ID)

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -104,9 +105,9 @@ func (h *Handler) members(names []string, old []groups.Member) ([]groups.Member,
 		case err != nil && i >= 0:
 			out = append(out, old[i])
 		case err != nil:
-			return nil, groups.Invalid(name + " cannot be read.")
+			return nil, groups.Invalid(name + " cannot be read")
 		case id == "":
-			return nil, groups.Invalid("There is no stack named " + strconv.Quote(name) + ".")
+			return nil, groups.Invalid("There is no stack named " + strconv.Quote(name))
 		default:
 			out = append(out, groups.Member{Stack: name, StackID: id})
 		}
@@ -119,7 +120,7 @@ func (h *Handler) saveGroup(ctx context.Context, g groups.Group) (groups.Group, 
 	if g.Rule != nil {
 		rule, ok := webhooks.NormalRule(ruleTrigger(updateRuleForm(*g.Rule)))
 		if !ok {
-			return g, groups.Invalid(badRule)
+			return g, groups.Invalid(strings.TrimSuffix(badRule, "."))
 		}
 		g.Rule.Steps, g.Rule.Days = rule.Steps, rule.Days
 	}
@@ -303,7 +304,7 @@ func (h *Handler) renderGroup(w http.ResponseWriter, r *http.Request, id string,
 }
 
 // changeGroup makes one change of a group, as of the version its form had.
-func (h *Handler) changeGroup(w http.ResponseWriter, r *http.Request, change func(*groups.Group) error) {
+func (h *Handler) changeGroup(w http.ResponseWriter, r *http.Request, change func(*groups.Group, url.Values) error) {
 	r, release, ok := h.groupChange(w, r)
 	if !ok {
 		return
@@ -318,7 +319,7 @@ func (h *Handler) changeGroup(w http.ResponseWriter, r *http.Request, change fun
 	g, err := h.groups.Get(id)
 	if err == nil {
 		g.Version, _ = strconv.Atoi(r.PostFormValue("version"))
-		if err = change(&g); err == nil {
+		if err = change(&g, r.PostForm); err == nil {
 			_, err = h.saveGroup(r.Context(), g)
 		}
 	}
@@ -344,8 +345,8 @@ func (h *Handler) groupCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) groupRename(w http.ResponseWriter, r *http.Request) {
-	h.changeGroup(w, r, func(g *groups.Group) error {
-		g.Name, g.Note = r.PostFormValue("name"), r.PostFormValue("note")
+	h.changeGroup(w, r, func(g *groups.Group, form url.Values) error {
+		g.Name, g.Note = form.Get("name"), form.Get("note")
 		return nil
 	})
 }
@@ -353,8 +354,8 @@ func (h *Handler) groupRename(w http.ResponseWriter, r *http.Request) {
 // groupStacks takes the ticked stacks: those in the group keep their order, and
 // new ones follow.
 func (h *Handler) groupStacks(w http.ResponseWriter, r *http.Request) {
-	h.changeGroup(w, r, func(g *groups.Group) error {
-		chosen := r.PostForm["stack"]
+	h.changeGroup(w, r, func(g *groups.Group, form url.Values) error {
+		chosen := form["stack"]
 		var names []string
 		for _, m := range g.Stacks {
 			if slices.Contains(chosen, m.Stack) {
@@ -374,11 +375,11 @@ func (h *Handler) groupStacks(w http.ResponseWriter, r *http.Request) {
 
 // groupMove moves a stack one place up or down.
 func (h *Handler) groupMove(w http.ResponseWriter, r *http.Request) {
-	h.changeGroup(w, r, func(g *groups.Group) error {
-		i := slices.IndexFunc(g.Stacks, func(m groups.Member) bool { return m.Stack == r.PostFormValue("stack") })
-		j := i + map[string]int{"up": -1, "down": 1}[r.PostFormValue("to")]
+	h.changeGroup(w, r, func(g *groups.Group, form url.Values) error {
+		i := slices.IndexFunc(g.Stacks, func(m groups.Member) bool { return m.Stack == form.Get("stack") })
+		j := i + map[string]int{"up": -1, "down": 1}[form.Get("to")]
 		if i < 0 || j < 0 || j >= len(g.Stacks) || i == j {
-			return groups.Invalid("The stack cannot be moved there.")
+			return groups.Invalid("The stack cannot be moved there")
 		}
 		g.Stacks[i], g.Stacks[j] = g.Stacks[j], g.Stacks[i]
 		return nil
@@ -387,10 +388,10 @@ func (h *Handler) groupMove(w http.ResponseWriter, r *http.Request) {
 
 // groupRule saves the group's update rule, or removes it with off.
 func (h *Handler) groupRule(w http.ResponseWriter, r *http.Request) {
-	h.changeGroup(w, r, func(g *groups.Group) error {
+	h.changeGroup(w, r, func(g *groups.Group, form url.Values) error {
 		g.Rule = nil
-		if r.PostFormValue("off") == "" {
-			rule := groups.Rule(readRuleForm(r.PostForm))
+		if form.Get("off") == "" {
+			rule := groups.Rule(readRuleForm(form))
 			g.Rule = &rule
 		}
 		return nil

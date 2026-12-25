@@ -12,7 +12,8 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 - [Git stacks](git.md): credentials, pull, push, auto-deploy.
 - [Snapshots and restore](snapshots.md): save data before an update.
 - [Scheduled stack backups](stack-backups.md): a daily backup job.
-- [Runs](runs.md): update, restart or back up several stacks in order.
+- [Runs](runs.md): deploy, update, restart, stop, start or back up several stacks in order.
+- [Groups](groups.md): stacks that belong together, with an order.
 - [Secrets](secrets.md): Vault, Infisical and your own files.
 - [Containers, images and console](containers.md): inventory, logs, API.
 - [Recipes](recipes.md): ready-made stacks and snippets.

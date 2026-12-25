@@ -1,7 +1,9 @@
 # Runs
 
-A run is one action over several stacks, in an order: **update**, **restart** or
-**back up**. The stacks can be on different hosts. Start it by hand or give it a
+A run is one action over several stacks, in an order: **deploy**, **update**,
+**restart**, **stop**, **start** or **back up**. A stop goes through the list from
+the last stack to the first. The stacks can be on different hosts. A
+[group](groups.md) can fill in the list. Start it by hand or give it a
 daily time. Find them under **Runs** in the menu next to Settings
 (**More** on a phone).
 
@@ -73,7 +75,7 @@ the run is working.
 | Route | Does |
 |---|---|
 | `GET /api/runs`, `/{id}` | List or read, with their executions |
-| `POST /api/runs`, `PUT /api/runs/{id}` | Save `{"name","action":"update\|restart\|backup","stacks":["…"],"at"?,"zone"?,"version"}`; `version` is the run's, for `PUT` |
+| `POST /api/runs`, `PUT /api/runs/{id}` | Save `{"name","action":"deploy\|update\|restart\|stop\|start\|backup","stacks":["…"],"at"?,"zone"?,"version"}`; `version` is the run's, for `PUT` |
 | `DELETE /api/runs/{id}?version=N` | Delete |
 | `POST /api/runs/{id}/plan` | `202` with `{"execution":"…"}`; read the run until it is `planned` |
 | `POST /api/runs/{id}/start` | `{"execution":"…"}` |

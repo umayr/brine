@@ -238,15 +238,15 @@ func (s *Service) Save(in Group) (Group, error) {
 	control := func(r rune) bool { return r < ' ' && r != '\n' || r == 0x7f }
 	switch {
 	case in.Name == "" || len(in.Name) > maxName || strings.ContainsFunc(in.Name, control) || strings.Contains(in.Name, "\n"):
-		return in, Invalid("Give the group a name of up to 60 characters.")
+		return in, Invalid("Give the group a name of up to 60 characters")
 	case len(in.Note) > maxNote || strings.ContainsFunc(in.Note, control):
-		return in, Invalid("A note has up to 300 characters.")
+		return in, Invalid("A note has up to 300 characters")
 	case len(in.Stacks) > MaxStacks:
-		return in, Invalid("A group holds at most 50 stacks.")
+		return in, Invalid("A group holds at most 50 stacks")
 	}
 	for i, m := range in.Stacks {
 		if slices.ContainsFunc(in.Stacks[:i], func(o Member) bool { return o.Stack == m.Stack }) {
-			return in, Invalid("List each stack once.")
+			return in, Invalid("List each stack once")
 		}
 	}
 	if in.Stacks == nil {
@@ -259,11 +259,11 @@ func (s *Service) Save(in Group) (Group, error) {
 		return in, err
 	}
 	if slices.ContainsFunc(all, func(g Group) bool { return g.ID != in.ID && g.Name == in.Name }) {
-		return in, Invalid("Another group has this name.")
+		return in, Invalid("Another group has this name")
 	}
 	if in.ID == "" {
 		if len(all) >= MaxGroups {
-			return in, Invalid("Brine keeps at most 20 groups.")
+			return in, Invalid("Brine keeps at most 20 groups")
 		}
 		b := make([]byte, 16)
 		if _, err := rand.Read(b); err != nil {

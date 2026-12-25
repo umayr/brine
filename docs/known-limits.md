@@ -8,6 +8,10 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   moves no data: [move the stack](moving-a-stack.md) for that.
 - One run goes through its stacks one at a time, and a run interrupted by a
   restart is not resumed.
+- [Groups](groups.md#order-when-a-host-starts) order only the apps Brine starts
+  itself. The engine starts the others by their restart policy, in its own order.
+- Going back to a Brine without groups leaves the rules they gave each stack as
+  that stack's own, and limited alert destinations are told everything.
 - No prune: only [unused images](containers.md#disk-usage) are removed, after a
   review. Volumes, containers and build cache are not.
 - No container stats where the engine reports none (Podman without cgroups).
