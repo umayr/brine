@@ -24,7 +24,7 @@
   {{if .Groups.Gone}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>That group no longer exists, so every stack is shown.</span>{{template "ui/alert-close"}}{{end}}
   {{with .Groups.Group}}{{if $.CanOwn}}<p class="stacks-group-run">Run {{.Name}}: {{template "group-run-links" .ID}}</p>{{end}}{{end}}
   <div id="stack-region-error" data-region-error></div>
-  <div id="stack-inventory" hx-get="{{.At "/web/stacks"}}{{if .Groups.All}}{{if .Scope.ID}}&amp;{{else}}?{{end}}{{.Groups.Query}}{{end}}" hx-trigger="load, every 5s [stackPollAllowed()], refresh-stacks" hx-swap="innerHTML" hx-sync="this:drop">
+  <div id="stack-inventory" hx-get="{{.At "/web/stacks"}}{{if .Groups.All}}{{if .Scope.ID}}&amp;{{else}}?{{end}}{{.Groups.Query}}{{end}}" hx-trigger="load, refresh-stacks" hx-swap="innerHTML" hx-sync="this:drop">
     <div class="stacks-state"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Loading stacks…</span></div>
   </div>
   <template id="stacks-request-error"><div data-stack-error>{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Stacks could not be loaded. Inventory is unavailable.</span>{{template "ui/alert-buttons"}}<button class="ui-button ui-button-outline ui-button-xs" type="button" data-refresh>Retry</button>{{template "ui/alert-end"}}</div></template>

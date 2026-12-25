@@ -346,7 +346,7 @@ test('layout loads theme tokens before the bundled stylesheet', () => {
 
 test('git actions refresh revision state and streamed push failure remains failed', async () => {
   const template = read('internal/web/templates/stacks/detail.html');
-  assert.match(template, /hx-on::after-request="htmx\.trigger\(document\.body, 'git-refresh'\)"/);
+  assert.match(template, /closest\('\[data-git-refresh\]'\)\) htmx\.trigger\(document\.body, 'git-refresh'\)/);
   assert.match(template, /id="git-state-values"/);
   assert.match(read('internal/web/static/stack-workspace.js'), /addEventListener\('git-refresh'/);
   const script = template.slice(template.indexOf('async function pushStack('), template.indexOf('</script>', template.indexOf('async function pushStack(')));

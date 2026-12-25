@@ -20,7 +20,7 @@
         <a href="/stacks/{{$.Stack.Name}}/edit?file={{. | urlquery}}" class="nf-tab" {{if eq . $.ActiveFile}}aria-current="page"{{end}}>{{if eq . $.Stack.Entrypoint}}<span class="nf-entry" aria-hidden="true"></span>{{end}}{{.}}</a>
         {{end}}
       </div>
-      {{if not .ReadOnlyStack}}<button type="button" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" onclick="document.getElementById('new-file-modal').showModal()" title="Add file" aria-label="Add file">{{icon "plus"}}</button>{{end}}
+      {{if not .ReadOnlyStack}}<button type="button" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" data-dialog-open="new-file-modal" title="Add file" aria-label="Add file">{{icon "plus"}}</button>{{end}}
       {{if not (or .BinaryFile .ReadOnlyFile)}}{{template "ui/insert-block-button"}}{{end}}
     </div>
     {{if not (or .BinaryFile .ReadOnlyFile)}}{{template "ui/insert-block-menu" .Snippets}}{{end}}
@@ -119,7 +119,7 @@
       </div>
       <div id="new-file-result" role="status" aria-live="polite"></div>
       <div class="ui-dialog-actions">
-        <button type="button" class="ui-button ui-button-ghost" onclick="document.getElementById('new-file-modal').close()">Cancel</button>
+        <button type="button" class="ui-button ui-button-ghost" data-dialog-close>Cancel</button>
         <button type="submit" class="ui-button ui-button-primary">Create</button>
       </div>
     </form>

@@ -13,7 +13,6 @@
   </div>
   <p class="ui-action-note">{{icon "info"}}<span>Both are kept in the repository under refs/brine/replaced/. Untracked and ignored files are not touched. Nothing is deployed.{{if .AutoDeploy}} Git auto-deploy is turned off; turn it on again when ready.{{end}}</span></p>
   <div><button type="button" class="ui-button ui-button-sm ui-button-outline ui-button-danger" hx-post="/web/stacks/{{.Stack}}/git/remote/apply" hx-vals='{"token":"{{.Review.Token}}"}' hx-target="#git-result" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="this"
-    hx-on::after-request="htmx.trigger(document.body, 'git-refresh')"
-    hx-on::send-error="document.getElementById('git-result').textContent = 'Whether the checkout changed is unknown. Inspect the revision before deploying.'"
-    hx-on::response-error="document.getElementById('git-result').textContent = 'Whether the checkout changed is unknown. Inspect the revision before deploying.'">Replace this checkout</button></div>
+    data-git-refresh
+    data-tell="git-result" data-tell-lost="Whether the checkout changed is unknown. Inspect the revision before deploying.">Replace this checkout</button></div>
 </div>

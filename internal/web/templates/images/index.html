@@ -10,7 +10,7 @@
     <h1 id="image-inventory-title" class="sr-only" tabindex="-1">Images<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
     <span class="ui-head-spacer"></span>
     {{template "images-disk-link" .}}
-    {{if .CanOwn}}<button type="button" class="ui-button ui-button-outline" aria-label="Pull image" data-palette-action="Pull image" onclick="document.getElementById('pull-modal').showModal()">{{icon "download"}}<span>Pull</span></button>{{end}}
+    {{if .CanOwn}}<button type="button" class="ui-button ui-button-outline" aria-label="Pull image" data-palette-action="Pull image" data-dialog-open="pull-modal">{{icon "download"}}<span>Pull</span></button>{{end}}
   </header>
 
   {{if .CanOwn}}{{template "images-pull-dialog" .}}{{end}}
@@ -36,8 +36,7 @@
       hx-trigger="load, refresh-images"
       hx-swap="innerHTML"
       hx-sync="#images-body:replace"
-      hx-on::send-error="this.innerHTML = document.getElementById('images-request-error').innerHTML; htmx.process(this.querySelector('button'))"
-      hx-on::response-error="this.innerHTML = document.getElementById('images-request-error').innerHTML; htmx.process(this.querySelector('button'))"
+      data-failed-template="images-request-error"
     >
       <tr>
         <td colspan="5" class="ui-table-empty">
@@ -62,8 +61,35 @@ function clearPullCredentials() {
     if (input) input.value = '';
   }
 }
-function reportImagePullUnconfirmed() {
-  document.getElementById('pull-output').textContent = 'Image pull could not be confirmed. Refresh image inventory and check the local engine before retrying.';
+document.getElementById('pull-modal')?.addEventListener('close', clearPullCredentials);
+document.getElementById('pull-form')?.addEventListener('htmx:beforeSend', clearPullCredentials);
+
+document.getElementById('images-body')?.addEventListener('click', event => {
+  const button = event.target.closest('[data-remove-image]');
+  if (button) confirmAction('Remove image', `Remove ${button.closest('tr').dataset.name}?`, () => removeImage(button.dataset.removeImage));
+});
+function removeImage(id) {
+  fetch(`/api/images/${id}`, { method: 'DELETE', headers: brineHeaders() })
+    .then(res => {
+      if (res.ok) {
+        const body = document.getElementById('images-body');
+        body.innerHTML = document.getElementById('images-loading').innerHTML;
+        htmx.trigger(body, 'refresh-images');
+        showToast('Image removed', 'success');
+      } else if (res.status >= 400 && res.status < 500) {
+        // A refusal: nothing was removed, and the answer says why.
+        return res.json().then(body => imageNotRemoved('Not removed', body.error), () => imageNotRemoved());
+      } else {
+        imageNotRemoved();
+      }
+    })
+    .catch(() => imageNotRemoved());
+}
+function imageNotRemoved(title, text) {
+  const banner = document.getElementById('image-action-uncertain');
+  banner.querySelector('[data-notice-title]').textContent = title || 'Not confirmed';
+  banner.querySelector('[data-notice-text]').textContent = text || 'Image removal could not be confirmed. Inventory may be stale; refresh and inspect before retrying.';
+  banner.hidden = false;
 }
 </script>
 {{end}}
@@ -72,7 +98,7 @@ function reportImagePullUnconfirmed() {
 
 {{define "images-pull-dialog"}}
   <!-- Pull modal -->
-  <dialog id="pull-modal" class="ui-dialog" aria-labelledby="pull-modal-title" onclose="clearPullCredentials()">
+  <dialog id="pull-modal" class="ui-dialog" aria-labelledby="pull-modal-title">
     <div class="ui-dialog-panel">
       <h3 id="pull-modal-title" class="ui-dialog-title">Pull image</h3>
       <form id="pull-form" method="post" action="/web/images/pull" autocomplete="off"
@@ -82,11 +108,7 @@ function reportImagePullUnconfirmed() {
         hx-sync="this:drop"
         hx-request='{"timeout":60000}'
         hx-disabled-elt="#pull-submit, #pull-ref, #pull-registry, #pull-registry-user, #pull-registry-password"
-        hx-on::before-send="clearPullCredentials()"
-        hx-on::before-request="document.getElementById('pull-output').textContent = 'Pulling image…'"
-        hx-on::send-error="reportImagePullUnconfirmed()"
-        hx-on::response-error="reportImagePullUnconfirmed()"
-        hx-on::timeout="reportImagePullUnconfirmed()"
+        data-tell="pull-output" data-tell-busy="Pulling image…" data-tell-lost="Image pull could not be confirmed. Refresh image inventory and check the local engine before retrying."
       >
         {{if .PullHosts}}
         <div class="ui-field">
@@ -118,7 +140,7 @@ function reportImagePullUnconfirmed() {
         </details>
         {{end}}
         <div class="ui-dialog-actions">
-          <button class="ui-button ui-button-ghost" type="button" onclick="document.getElementById('pull-modal').close()">Cancel</button>
+          <button class="ui-button ui-button-ghost" type="button" data-dialog-close>Cancel</button>
           <button id="pull-submit" type="submit" class="ui-button ui-button-primary">Pull</button>
         </div>
       </form>
@@ -135,14 +157,14 @@ function reportImagePullUnconfirmed() {
     <h1 id="image-inventory-title" class="sr-only" tabindex="-1">Images<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
     <span class="ui-head-spacer"></span>
     {{template "images-disk-link" .}}
-    {{if .CanOwn}}<button type="button" class="ui-button ui-button-outline" aria-label="Pull image" data-palette-action="Pull image" onclick="document.getElementById('pull-modal').showModal()">{{icon "download"}}<span>Pull</span></button>{{end}}
+    {{if .CanOwn}}<button type="button" class="ui-button ui-button-outline" aria-label="Pull image" data-palette-action="Pull image" data-dialog-open="pull-modal">{{icon "download"}}<span>Pull</span></button>{{end}}
   </header>
   {{if .CanOwn}}{{template "images-pull-dialog" .}}{{end}}
   {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "host-action-notice" "hidden" ""))}}<b data-notice-title></b> <span data-notice-text></span>{{template "ui/alert-close"}}
   <div class="ui-toolbar" data-inventory-controls="images-groups">
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search images</span><input type="search" data-inventory-search data-filter placeholder="Filter images" autocomplete="off">{{template "ui/kbd" "/"}}</label>
     <form method="get" action="/images" class="ui-host-select">
-      <select class="ui-select" name="host" aria-label="Host" onchange="this.form.submit()">{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+      <select class="ui-select" name="host" aria-label="Host" data-submits>{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
       <noscript><button type="submit" class="ui-button ui-button-outline ui-button-sm">Show</button></noscript>
     </form>
     <span class="ui-grow"></span>

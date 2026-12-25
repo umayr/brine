@@ -84,7 +84,7 @@ func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
 	}
 	// The page says it is reading, and shows no host counts of its own.
 	page := rig.get("/").Body.String()
-	if !strings.Contains(page, `hx-get="/web/dashboard" hx-trigger="load, every 5s`) || !strings.Contains(page, "Reading your stacks") || strings.Contains(page, "hosts answer") {
+	if !strings.Contains(page, `hx-get="/web/dashboard" hx-trigger="load, refresh-stacks`) || !strings.Contains(page, "Reading your stacks") || strings.Contains(page, "hosts answer") {
 		t.Errorf("dashboard: %s", page)
 	}
 	part := rig.get("/web/dashboard").Body.String()

@@ -71,7 +71,7 @@
   <div class="ui-toolbar" data-inventory-controls="resources-groups">
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search networks and volumes</span><input type="search" data-inventory-search data-filter placeholder="Filter networks and volumes" autocomplete="off">{{template "ui/kbd" "/"}}</label>
     <form method="get" action="/resources" class="ui-host-select">
-      <select class="ui-select" name="host" aria-label="Host" onchange="this.form.submit()">{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+      <select class="ui-select" name="host" aria-label="Host" data-submits>{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
       <noscript><button type="submit" class="ui-button ui-button-outline ui-button-sm">Show</button></noscript>
     </form>
     <span class="ui-grow"></span>

@@ -10,7 +10,7 @@
   <header class="ui-head">
     <h1 class="ui-head-title">Disk usage</h1>
     {{if .HostChoices}}<form method="get" action="/images/disk" class="ui-host-select">
-      <select class="ui-select" name="host" aria-label="Host" onchange="this.form.submit()">{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+      <select class="ui-select" name="host" aria-label="Host" data-submits>{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
       <noscript><button type="submit" class="ui-button ui-button-outline ui-button-sm">Show</button></noscript>
     </form>{{end}}
     <span class="ui-head-spacer"></span>
@@ -18,8 +18,7 @@
   </header>
   <p id="disk-reading" class="htmx-indicator disk-note" role="status">Reading again…</p>
   <div id="disk-usage" hx-get="/web/disk?host={{.HostID}}" hx-trigger="load" hx-swap="innerHTML" hx-sync="this:drop"
-    hx-on::send-error="this.textContent = 'Disk usage could not be read. It is unknown.'"
-    hx-on::response-error="this.textContent = 'Disk usage could not be read. It is unknown.'">
+    data-tell="disk-usage" data-tell-lost="Disk usage could not be read. It is unknown.">
     <p class="disk-note"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Reading disk usage. This can take a while.</span></p>
   </div>
 </div>

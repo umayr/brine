@@ -34,9 +34,8 @@
       <li>Plan shows what will change. A converted stack file can behave differently from Compose.</li>
     </ul>{{template "ui/alert-end"}}
 <form class="nf-editor" {{if .Filled}}hx-post="/web/compose/stacks" hx-include="#compose-source"{{else}}hx-post="/web/stacks"{{end}} hx-target="#compose-create-result" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find [data-create-submit]"
-  hx-on::before-request="document.getElementById('compose-create-result').textContent = 'Creating stack…'"
-  hx-on::send-error="document.getElementById('compose-create-result').textContent = 'Creation could not be confirmed. Inspect stack inventory and any partial files before retrying.'"
-  hx-on::response-error="document.getElementById('compose-create-result').textContent = 'Creation could not be confirmed. Inspect stack inventory and any partial files before retrying.'">
+  data-tell="compose-create-result" data-tell-busy="Creating stack…"
+  data-tell-lost="Creation could not be confirmed. Inspect stack inventory and any partial files before retrying.">
   <input type="hidden" name="name" value="{{.Stack}}">
   <input type="hidden" name="filename" value="compose.pkl">
   {{if .Running}}<input type="hidden" name="compose_project" value="{{.Result.Project}}">{{end}}

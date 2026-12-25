@@ -10,36 +10,10 @@
   <td class="ui-cell-muted" data-l="Created"><time data-relative datetime="{{.Created.Format "2006-01-02T15:04:05Z07:00"}}">{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></td>
   <td class="ui-cell-right ui-cell-act">
     {{if and $own (not .Kept)}}<button type="button" aria-describedby="image-label-{{.ID}}" class="ui-button ui-button-ghost ui-button-xs inv-danger"
-      onclick="confirmAction('Remove image', 'Remove {{if .Tags}}{{index .Tags 0}}{{else}}{{.ID}}{{end}}?', () => removeImage('{{.ID}}'))"
+      data-remove-image="{{.ID}}"
     >Remove</button>{{end}}
   </td>
 </tr>
 {{else}}
 <tr><td colspan="5" class="ui-table-empty"><strong>No images found.</strong><br>The configured engine returned no images. Pull an image to add one.</td></tr>
 {{end}}
-
-<script>
-function removeImage(id) {
-  fetch(`/api/images/${id}`, { method: 'DELETE', headers: brineHeaders() })
-    .then(res => {
-      if (res.ok) {
-        const body = document.getElementById('images-body');
-        body.innerHTML = document.getElementById('images-loading').innerHTML;
-        htmx.trigger(body, 'refresh-images');
-        showToast('Image removed', 'success');
-      } else if (res.status >= 400 && res.status < 500) {
-        // A refusal: nothing was removed, and the answer says why.
-        return res.json().then(body => imageNotRemoved('Not removed', body.error), () => imageNotRemoved());
-      } else {
-        imageNotRemoved();
-      }
-    })
-    .catch(() => imageNotRemoved());
-}
-function imageNotRemoved(title, text) {
-  const banner = document.getElementById('image-action-uncertain');
-  banner.querySelector('[data-notice-title]').textContent = title || 'Not confirmed';
-  banner.querySelector('[data-notice-text]').textContent = text || 'Image removal could not be confirmed. Inventory may be stale; refresh and inspect before retrying.';
-  banner.hidden = false;
-}
-</script>

@@ -118,8 +118,7 @@
     <p class="set-lead">What a stack made from a running app starts with. You can change it in the review.</p>
     {{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>The saved settings cannot be read. Until you save them again, these stacks do not update by themselves.</span>{{template "ui/alert-close"}}{{end}}
     <form hx-post="/settings/general/brought-in" hx-target="#brought-in-status" hx-swap="innerHTML" hx-disabled-elt="find button"
-      hx-on::send-error="document.getElementById('brought-in-status').textContent = 'The settings may not be saved. Reload before relying on them.'"
-      hx-on::response-error="document.getElementById('brought-in-status').textContent = 'The settings may not be saved. Reload before relying on them.'">
+      data-tell="brought-in-status" data-tell-lost="The settings may not be saved. Reload before relying on them.">
       {{template "ui/bring-start" .}}
       <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-outline">Save</button></div>
     </form>

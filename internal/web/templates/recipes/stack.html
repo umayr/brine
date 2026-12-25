@@ -13,8 +13,7 @@
   hx-swap="innerHTML"
   hx-sync="this:drop"
   hx-disabled-elt="#recipe-stack-submit"
-  hx-on::send-error="document.getElementById('recipe-stack-result').textContent = 'Creation could not be confirmed. Check the stack list before retrying.'"
-  hx-on::response-error="document.getElementById('recipe-stack-result').textContent = 'Creation could not be confirmed. Check the stack list before retrying.'">
+  data-tell="recipe-stack-result" data-tell-lost="Creation could not be confirmed. Check the stack list before retrying.">
   <div class="ui-form">
     <label for="recipe-stack-name">Stack name</label>
     {{if .Recipe.UsesSecrets}}<input id="recipe-stack-name" type="text" name="stack" class="ui-input" placeholder="my-app" required maxlength="63" pattern="[a-z][a-z0-9\-]*" aria-describedby="recipe-stack-name-help">

@@ -207,8 +207,7 @@
     note.textContent = stopped ? 'Update cancelled. Nothing was recreated. Images already pulled stay on the host.' : 'Update cancelled. Nothing was pulled or recreated.';
     result.replaceChildren(box);
   });
-  window.hostPull = (event, form) => {
-    event.preventDefault();
+  function hostPull(form) {
     const section = form.closest('[data-host-update]');
     const log = section.querySelector('[data-host-log]');
     const submit = form.querySelector('[data-host-pull-button]');
@@ -262,8 +261,7 @@
       htmx.process(result);
       focusResult();
     })();
-    return false;
-  };
+  }
 
   // What was applied folds away above its result: there to read, with nothing
   // left in it that plans or applies.
@@ -288,8 +286,7 @@
     section.scrollIntoView({ block: 'nearest' });
   }
 
-  window.hostApply = (event, form) => {
-    event.preventDefault();
+  function hostApply(form) {
     const section = form.closest('[data-host-review]');
     const { stack, request: id } = section.dataset;
     const log = section.querySelector('[data-host-log]');
@@ -334,7 +331,12 @@
       if (form.isConnected) foldPlan(section, form);
       readStatus(section, stack, id);
     })();
-    return false;
-  };
+  }
 
+  result.addEventListener('submit', event => {
+    const act = event.target.matches('[data-host-apply]') ? hostApply : event.target.matches('[data-host-pull]') ? hostPull : null;
+    if (!act) return;
+    event.preventDefault();
+    act(event.target);
+  });
 })();

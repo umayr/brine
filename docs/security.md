@@ -183,6 +183,14 @@ starts anything, except the console WebSocket, which needs a one-time ticket fro
 a CSRF-checked `POST` and the right origin. Reading a host request's status saves
 the host's answer.
 
+## Pages
+
+- No other site can show Brine in a frame, and a page loads from and sends to
+  Brine only.
+- Only Brine's own script files run, and the scripts a page is sent with, marked
+  anew for each answer. A script in text Brine shows does not run. Styles are not
+  limited this way: the editor and the console write their own.
+
 ## Sign-in through a provider
 
 Off unless [its flags](sign-in.md#sign-in-through-a-provider) are given; a session cannot add or change a

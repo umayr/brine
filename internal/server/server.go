@@ -200,7 +200,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 // request is recorded whichever branch serves it. Call it again whenever base
 // is replaced.
 func (s *Server) installAudit() {
-	s.router = auth.TrustProxies(s.cfg.TrustedProxies, audit.Middleware(s.audit, s.mux)(s.base))
+	s.router = httpx.PageHeaders(auth.TrustProxies(s.cfg.TrustedProxies, audit.Middleware(s.audit, s.mux)(s.base)))
 }
 
 // hostWatchInterval is how often each paired host's containers are read in the

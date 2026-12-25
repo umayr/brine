@@ -138,3 +138,59 @@
     else setTimeout(send, root.htmx.config.defaultSettleDelay);
   });
 })(typeof window === 'undefined' ? globalThis : window);
+
+// What pages ask for by attribute, as the page's policy lets no script run from
+// one. An event counts for the nearest element that asks.
+(function (root) {
+  const document = root.document;
+  if (!document) return;
+
+  // data-tell="id" says in that element how a request goes: data-tell-busy as
+  // it is sent, -done once it worked, -failed when it was refused, -late when it
+  // took too long and -lost when nothing answered, or for those two without
+  // words of their own. data-tell-answer says what the server did.
+  function tell(event, key) {
+    const from = event.target.closest?.('[data-tell]');
+    if (!from) return;
+    const said = from.dataset;
+    let text = said[key];
+    if (key === 'tellFailed' && said.tellAnswer !== undefined) text = event.detail.xhr.responseText || text;
+    if (key === 'tellFailed' || key === 'tellLate') text ??= said.tellLost;
+    if (text === undefined) return;
+    const out = document.getElementById(said.tell);
+    out.hidden = false;
+    out.textContent = text;
+  }
+  for (const [type, key] of [['beforeRequest', 'tellBusy'], ['sendError', 'tellLost'], ['timeout', 'tellLate'], ['responseError', 'tellFailed']]) {
+    document.addEventListener('htmx:' + type, event => tell(event, key));
+  }
+  document.addEventListener('htmx:afterRequest', event => { if (event.detail.successful) tell(event, 'tellDone'); });
+
+  // A list with data-failed-template="id" shows that template when it could not
+  // be read, by itself or from a button in it.
+  for (const type of ['htmx:sendError', 'htmx:responseError']) {
+    document.addEventListener(type, event => {
+      const list = event.detail.target;
+      if (!list?.dataset?.failedTemplate || !list.contains(event.target)) return;
+      list.replaceChildren(document.getElementById(list.dataset.failedTemplate).content.cloneNode(true));
+      root.htmx.process(list.querySelector('button'));
+    });
+  }
+
+  // data-poll-seen is not read again while the page is hidden or a part of it
+  // is open.
+  document.addEventListener('htmx:beforeRequest', event => {
+    const polls = event.detail.elt;
+    if (polls.hasAttribute('data-poll-seen') && (document.hidden || polls.querySelector('details[open]'))) event.preventDefault();
+  });
+
+  document.addEventListener('click', event => {
+    const button = event.target.closest?.('[data-dialog-open], [data-dialog-close]');
+    if (!button) return;
+    if (button.dataset.dialogOpen) document.getElementById(button.dataset.dialogOpen).showModal();
+    else button.closest('dialog').close();
+  });
+  document.addEventListener('change', event => {
+    if (event.target.matches('[data-submits]')) event.target.form.submit();
+  });
+})(typeof window === 'undefined' ? globalThis : window);

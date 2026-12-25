@@ -114,7 +114,7 @@ for (const [name, answer, want, link] of [
     // A review with the hooks of partials/host-review.html.
     await page.route('**/web/stacks/observability/host/plan', route => route.fulfill({
       status: 200, contentType: 'text/html', body: `<section class="stack-plan ui-panel stack-host-review" data-host-review data-stack="observability" data-request="r-1">
-        <form class="stack-host-apply" data-host-apply onsubmit="return hostApply(event, this)"><button type="submit" data-host-apply-button>Apply to this host</button></form>
+        <form class="stack-host-apply" data-host-apply><button type="submit" data-host-apply-button>Apply to this host</button></form>
         <p data-host-refusal role="status" hidden></p><pre data-host-log hidden></pre><div data-host-final></div></section>`,
     }));
     await page.goto(new URL('/stacks/observability', base).href);

@@ -136,6 +136,7 @@ function stackPollAllowed() {
     if (own(event) && !quick) event.detail.headers['X-Brine-Wait'] = 'all';
   });
   root.addEventListener('htmx:beforeRequest', event => { if (own(event)) stacksReadAt = Date.now(); });
+  setInterval(() => { if (stackPollAllowed()) htmx.trigger(root, 'refresh-stacks'); }, 5000);
   root.addEventListener('htmx:beforeSwap', event => {
     if (event.detail.target !== root) return;
     const url = event.detail.xhr.responseURL;
