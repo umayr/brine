@@ -129,7 +129,7 @@ func run() error {
 		cfg.TrustedProxies = append(cfg.TrustedProxies, proxy)
 		return nil
 	})
-	flag.StringVar(&cfg.OIDC.PublicURL, "public-url", "", "the address people open Brine at, for sign-in through a provider (https, or http on loopback)")
+	flag.StringVar(&cfg.OIDC.PublicURL, "public-url", "", "the address people open Brine at, for passkeys and sign-in through a provider (https, or http on loopback)")
 	flag.StringVar(&cfg.OIDC.Issuer, "oidc-issuer", "", "OpenID Connect provider's issuer address; turns on sign-in through it")
 	flag.StringVar(&cfg.OIDC.ClientID, "oidc-client-id", "", "client ID Brine has at the provider")
 	flag.StringVar(&cfg.OIDC.ClientSecretFile, "oidc-client-secret-file", "", "private file (0600) holding the client secret")
@@ -385,11 +385,16 @@ func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 	if err := authn.EnableFactors(cfg.DataDir); err != nil {
 		log.Printf("nobody can sign in with the local password: %v: inspect the file, or stop Brine and remove the second factors with brine --reset-second-factor --data-dir %s", err, cfg.DataDir)
 	}
-	if cfg.OIDC.Set() {
+	switch {
+	case cfg.OIDC.Set():
 		if err := authn.EnableOIDC(cfg.OIDC); err != nil {
 			return nil, err
 		}
 		log.Printf("sign-in through %s is on", cfg.OIDC.Issuer)
+	case cfg.OIDC.PublicURL != "":
+		if err := authn.SetPublicURL(cfg.OIDC.PublicURL); err != nil {
+			return nil, err
+		}
 	}
 	if path != "" {
 		log.Printf("auth enabled: using credentials from %s", path)

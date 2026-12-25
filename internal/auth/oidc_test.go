@@ -543,7 +543,7 @@ func TestProviderSettings(t *testing.T) {
 	if err := enable(good); err != nil {
 		t.Fatal(err)
 	}
-	if !(OIDCConfig{Issuer: "x"}).Set() || (OIDCConfig{}).Set() {
+	if !(OIDCConfig{Issuer: "x"}).Set() || (OIDCConfig{PublicURL: "https://brine.example"}).Set() {
 		t.Fatal("Set")
 	}
 	link := filepath.Join(credentialTestDir(t), "link")

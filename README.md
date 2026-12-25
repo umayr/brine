@@ -300,7 +300,8 @@ Brine keeps everything in `--data-dir`, which must be private: see
 | `--trusted-proxy` | none | Reverse proxy (address or CIDR) whose `X-Forwarded-For` is [believed](docs/security.md#sign-in); repeatable |
 | `--no-auth` | off | No sign-in or CSRF. Loopback only, development only |
 | `--session-ttl` | `12h` | Login lifetime |
-| `--public-url`, `--oidc-…` | off | [Sign-in through a provider](docs/sign-in.md#sign-in-through-a-provider) |
+| `--public-url` | none | The address people open Brine at, for [passkeys](docs/sign-in.md#a-second-factor) and [sign-in through a provider](docs/sign-in.md#sign-in-through-a-provider) |
+| `--oidc-…` | off | [Sign-in through a provider](docs/sign-in.md#sign-in-through-a-provider) |
 | `--request-timeout` | `30s` | Ordinary requests |
 | `--deploy-timeout` | `30m` | Deploy, teardown and Git commands |
 | `--webhooks-enabled` | off | [Webhooks](docs/webhooks.md), schedules and [alerts](docs/alerts.md) |
