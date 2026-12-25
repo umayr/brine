@@ -32,9 +32,9 @@ var evaluating = strings.Fields(`Validate ValidateContent Copy copy Jobs CheckLi
 // be written here, so that whoever adds it chooses.
 var evaluators = map[string]string{
 	// A person's own Plan and Apply, the only ones that set Seen.
-	"deploys.Service.Review": "evaluates it; a stop or down of all of the stack goes by its labels",
-	"deploys.Service.Apply":  "evaluates it",
-	"web.Handler.hostApply":  "calls it",
+	"deploys.Service.Review":    "evaluates it; a stop or down of all of the stack goes by its labels",
+	"deploys.Service.Apply":     "evaluates it",
+	"web.deployPages.hostApply": "calls it",
 
 	// Automation, tokens and the buttons without a review.
 	"hostdeploy.Service.Automate":          refused + ", but for a recover and a deletion by typed name, which take nothing of the source",
@@ -57,21 +57,21 @@ var evaluators = map[string]string{
 	// step is queued as a trigger of the stack.
 	"runs.Service.Plan":            refused,
 	"runs.Service.Start":           refused,
-	"web.Handler.runPlanForm":      refused,
-	"web.Handler.runPlanAPI":       refused,
+	"web.runPages.runPlanForm":     refused,
+	"web.runPages.runPlanAPI":      refused,
 	"deploys.Service.planStep":     refused,
 	"deploys.Service.applyPlanned": refused + ", for a run's step and the API",
 
 	// Brine's own checks, some of which a page starts by itself.
-	"api.stackHandler.validate":  unevaluated,
-	"web.Handler.validateCopy":   unevaluated,
-	"web.Handler.draftCopy":      unevaluated + "; it holds the stack's pending change too, which a person typed",
-	"web.Handler.stackLiveCheck": unevaluated,
-	"web.Handler.stackJobs":      unevaluated,
+	"api.stackHandler.validate":      unevaluated,
+	"web.editorPages.validateCopy":   unevaluated,
+	"web.repositoryPages.draftCopy":  unevaluated + "; it holds the stack's pending change too, which a person typed",
+	"web.editorPages.stackLiveCheck": unevaluated,
+	"web.deployPages.stackJobs":      unevaluated,
 
 	// Secret files, which a stack needs before a person can plan it.
-	"web.Handler.typedSecret":             confined,
-	"web.Handler.writeSecret":             confined + "; it is for a catalog app's new stack, or its newer recipe, which is refused while an agent's source is held",
+	"web.secretPages.typedSecret":         confined,
+	"web.catalogPages.writeSecret":        confined + "; it is for a catalog app's new stack, or its newer recipe, which is refused while an agent's source is held",
 	"deploys.Service.DeclaredSecrets":     confined,
 	"deploys.Service.TypeSecret":          confined,
 	"hostdeploy.Service.requirements":     confined,
