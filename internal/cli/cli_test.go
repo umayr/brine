@@ -291,11 +291,13 @@ func TestUpdate(t *testing.T) {
 	if got := b.run("update", "lost"); got.code != exitFailed || !strings.Contains(got.err, "Nothing was deployed") {
 		t.Errorf("%+v", got)
 	}
-	close(asked)
-	for _, want := range []string{`app{"rollback":true}`, `same{"rollback":false}`, `lost{"rollback":true}`, ""} {
+	for _, want := range []string{`app{"rollback":true}`, `same{"rollback":false}`, `lost{"rollback":true}`} {
 		if got := <-asked; got != want {
 			t.Errorf("asked %q, want %q", got, want)
 		}
+	}
+	if len(asked) != 0 {
+		t.Error("asked for more than three stacks")
 	}
 }
 
