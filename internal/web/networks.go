@@ -174,7 +174,7 @@ func (h *objectPages) networkForm(w http.ResponseWriter, r *http.Request) {
 }
 
 // networkNotice says why nothing was done, or that it is not known.
-func (h *objectPages) networkNotice(w http.ResponseWriter, r *http.Request, level, text string) {
+func (h *objectPages) networkNotice(w http.ResponseWriter, level, text string) {
 	audit.Failed(w)
 	h.render(w, "network-notice", map[string]string{"Level": level, "Text": text})
 }
@@ -185,12 +185,12 @@ func (h *objectPages) networkAnswer(w http.ResponseWriter, r *http.Request, chan
 	case change.Done:
 		return true
 	case change.Refused != "":
-		h.networkNotice(w, r, "wrong", "Nothing was "+verb+": "+change.Refused+".")
+		h.networkNotice(w, "wrong", "Nothing was "+verb+": "+change.Refused+".")
 	default:
 		if err != nil {
 			log.Printf("network %s: %v", verb, err)
 		}
-		h.networkNotice(w, r, "unknown", "Whether it was "+verb+" is not known. Look at the host's networks before trying again.")
+		h.networkNotice(w, "unknown", "Whether it was "+verb+" is not known. Look at the host's networks before trying again.")
 	}
 	return false
 }
@@ -224,18 +224,18 @@ func (h *objectPages) networkCreate(w http.ResponseWriter, r *http.Request) {
 	if request.Subnet == "" {
 		var err error
 		if request.Range, err = h.readNetworkRange(); err != nil {
-			h.networkNotice(w, r, "unknown", "Nothing was made: the range in Settings → General cannot be read. Give a subnet, or save the range again.")
+			h.networkNotice(w, "unknown", "Nothing was made: the range in Settings → General cannot be read. Give a subnet, or save the range again.")
 			return
 		}
 	}
 	// A stack's own network has its name, and Dill would take this one for it.
 	stacks, err := h.stacksOn(id)
 	if err != nil {
-		h.networkNotice(w, r, "unknown", "Nothing was made: the stacks could not be read.")
+		h.networkNotice(w, "unknown", "Nothing was made: the stacks could not be read.")
 		return
 	}
 	if _, taken := stacks[request.Name]; taken {
-		h.networkNotice(w, r, "wrong", "Nothing was made: "+request.Name+" is a stack, whose own network has that name.")
+		h.networkNotice(w, "wrong", "Nothing was made: "+request.Name+" is a stack, whose own network has that name.")
 		return
 	}
 	change, err := h.Deploys.Requests.CreateNetwork(r.Context(), id, request)
@@ -251,7 +251,7 @@ func (h *objectPages) networkRemove(w http.ResponseWriter, r *http.Request) {
 	}
 	stacks, err := h.stacksOn(id)
 	if err != nil {
-		h.networkNotice(w, r, "unknown", "Nothing was removed: the stacks could not be read, so which name it is not known.")
+		h.networkNotice(w, "unknown", "Nothing was removed: the stacks could not be read, so which name it is not known.")
 		return
 	}
 	change, err := h.Deploys.Requests.RemoveNetwork(r.Context(), id, &agentapi.RemoveNetworkRequest{
@@ -289,14 +289,14 @@ func (h *objectPages) settingsNetworkRange(w http.ResponseWriter, r *http.Reques
 	if value != "" {
 		p, err := netip.ParsePrefix(value)
 		if err != nil || !p.Addr().Is4() || p != p.Masked() || p.Bits() < 8 || p.Bits() > 29 {
-			h.networkNotice(w, r, "wrong", "Not saved: a range is an IPv4 network from /8 to /29, such as 10.200.0.0/16.")
+			h.networkNotice(w, "wrong", "Not saved: a range is an IPv4 network from /8 to /29, such as 10.200.0.0/16.")
 			return
 		}
 		entries = []string{value}
 	}
 	if err := ownerfile.Write(h.networkRange, entries); err != nil {
 		log.Printf("network range setting: %v", err)
-		h.networkNotice(w, r, "unknown", "The range may not be saved. Reload before relying on it.")
+		h.networkNotice(w, "unknown", "The range may not be saved. Reload before relying on it.")
 		return
 	}
 	h.render(w, "network-saved", nil)

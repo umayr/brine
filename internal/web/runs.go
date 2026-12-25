@@ -149,9 +149,7 @@ func person(r *http.Request) runs.Person {
 }
 
 func (h *runPages) startRun(r *http.Request, id, execution string) error {
-	allowed := func() bool { return true }
-	allowed = h.Auth.Standing(r, auth.RoleDeployer)
-	return h.Runs.Start(r.Context(), id, execution, person(r), allowed)
+	return h.Runs.Start(r.Context(), id, execution, person(r), h.Auth.Standing(r, auth.RoleDeployer))
 }
 
 // ---------------------------------------------------------------- words

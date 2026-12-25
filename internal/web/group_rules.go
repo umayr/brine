@@ -174,7 +174,7 @@ func (h *groupPages) stackRuleGroup(w http.ResponseWriter, r *http.Request) {
 	v := h.updates.updateRuleView(r.Context(), st)
 	switch {
 	case chi.RouteContext(r.Context()).RoutePattern() != "/api/stacks/{name}/update-rule/group":
-		h.updates.renderUpdateRule(w, r, problem, v)
+		h.updates.renderUpdateRule(w, problem, v)
 	case problem != "":
 		hooksReply(w, code, map[string]string{"error": problem})
 	default:

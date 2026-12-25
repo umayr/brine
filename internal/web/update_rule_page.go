@@ -381,15 +381,15 @@ func (h *updatePages) stackUpdateRule(w http.ResponseWriter, r *http.Request) {
 		if problem != "" {
 			v.Form = f // a refused save keeps what was typed
 		}
-		h.renderUpdateRule(w, r, problem, v)
+		h.renderUpdateRule(w, problem, v)
 	})
 }
 
 func (h *updatePages) stackUpdateRuleOff(w http.ResponseWriter, r *http.Request) {
-	h.changeUpdateRule(w, r, h.removeUpdateRule, func(_ int, problem string, v updateRuleView) { h.renderUpdateRule(w, r, problem, v) })
+	h.changeUpdateRule(w, r, h.removeUpdateRule, func(_ int, problem string, v updateRuleView) { h.renderUpdateRule(w, problem, v) })
 }
 
-func (h *updatePages) renderUpdateRule(w http.ResponseWriter, r *http.Request, problem string, v updateRuleView) {
+func (h *updatePages) renderUpdateRule(w http.ResponseWriter, problem string, v updateRuleView) {
 	if problem != "" {
 		audit.Failed(w)
 	}

@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"sync"
 	"time"
 
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -153,17 +152,14 @@ func New(d Deps) (*Handler, error) {
 		return h, nil
 	}
 	// Now, so that no request waits for it.
-	_, err := embeddedTemplates()
+	_, err := parseTemplates()
 	return h, err
 }
-
-// embeddedTemplates are the templates that Brine was built with.
-var embeddedTemplates = sync.OnceValues(parseTemplates)
 
 // templates returns the page templates, which dev mode reads again every time.
 func (h *Handler) templates() (templateSet, error) {
 	if h.Dev {
 		return parseTemplatesFS(h.devFS)
 	}
-	return embeddedTemplates()
+	return parseTemplates()
 }
