@@ -1,7 +1,6 @@
 package orchestrator
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -212,116 +211,116 @@ func addSecretBinds(s *specgen.SpecGenerator, secrets []config.ResolvedSecret) {
 }
 
 func (p *PodmanEngine) StartService(ctx context.Context, name string, svc *config.Service, stackName string, o StartOptions) (string, error) {
-	return p.startService(ctx, name, svc, stackName, o, "")
+	return p.create(ctx, &creation{name: name, stack: stackName, svc: svc, options: o})
 }
 
-// startService only tries the service as the container named probe, if there is
-// one (ProbeService).
-func (p *PodmanEngine) startService(ctx context.Context, name string, svc *config.Service, stackName string, o StartOptions, probe string) (string, error) {
-	secrets, target, err := secretMounts(o.Files, name, svc)
-	if err != nil {
+// create creates and starts a service's container, or only tries it as a probe.
+func (p *PodmanEngine) create(ctx context.Context, c *creation) (string, error) {
+	if err := c.authorize(ctx, p); err != nil {
 		return "", err
 	}
-	if len(secrets) > 0 {
-		if err := p.SecretFilesSupported(ctx); err != nil {
-			return "", err
-		}
-	}
-	if svc.RequiresPrivilege() && o.Privilege.engine != Engine(p) {
-		return "", privilegeError(svc)
-	}
-	for key := range svc.Labels {
-		if strings.HasPrefix(key, config.SystemLabelPrefix) {
-			return "", config.ErrSecretUnavailable
-		}
-	}
-
-	if err := ValidateCapabilities("podman", map[string]*config.Service{name: svc}); err != nil {
+	if err := ValidateCapabilities("podman", map[string]*config.Service{c.name: c.svc}); err != nil {
 		return "", err
 	}
-	image := cmp.Or(svc.PinnedImage, svc.Image)
-	logger.Debug("starting service", "service", name, "image", svc.Image)
-
-	ports, err := config.NormalizePorts(svc.Ports)
-	if err != nil {
-		return "", fmt.Errorf("service %s: %w", name, err)
+	if err := c.read(); err != nil {
+		return "", err
 	}
-	volumes, err := svc.NormalizedVolumes()
-	if err != nil {
-		return "", fmt.Errorf("service %s: %w", name, err)
+	s := podmanSpec(c)
+	var err error
+	if s.Labels, err = c.labels(); err != nil {
+		return "", err
 	}
-	resources, err := config.NormalizeResources(svc)
-	if err != nil {
-		return "", fmt.Errorf("service %s: %w", name, err)
-	}
-
-	s := specgen.NewSpecGenerator(image, false)
-	if svc.Privileged {
-		yes := true
-		s.Privileged = &yes
-	}
-
-	containerName := svc.EffectiveContainerName(stackName, name)
-	s.Name = containerName
-
-	s.Labels = map[string]string{
-		"dill.managed":     "true",
-		"dill.service":     name,
-		"dill.stack":       stackName,
-		"dill.config-hash": "",
-	}
-	if hash, err := config.SecretServiceConfigHash(stackName, name, svc, target, secrets); err != nil {
-		return "", fmt.Errorf("service %s: %w", name, err)
-	} else {
-		s.Labels["dill.config-hash"] = hash
-		if svc.DownHookDigest != "" {
-			s.Labels["dill.down-hooks-sha256"] = svc.DownHookDigest
-		}
-	}
-	if target == config.SecretFileTarget {
-		s.Labels[SecretFilesLabel] = "1"
-		// containers.conf may default to a remapped namespace.
-		s.UserNS = specgen.Namespace{NSMode: specgen.Host}
-	}
-	if len(svc.CarriedVolumes) > 0 {
-		s.Labels[CarriedVolumesLabel] = "1"
-	}
-	for k, v := range svc.Labels {
-		s.Labels[k] = v
-	}
-
-	s.Env = svc.Environment
-
-	for _, pb := range ports {
+	for _, pb := range c.ports {
 		pm, err := toSpecPortMapping(pb)
 		if err != nil {
-			return "", fmt.Errorf("service %s: %w", name, err)
+			return "", c.failed(err)
 		}
 		s.PortMappings = append(s.PortMappings, pm)
 	}
-
-	if err := p.addMounts(ctx, s, name, volumes, stackName, probe); err != nil {
+	if err := p.mount(ctx, c, s); err != nil {
 		return "", err
 	}
+	if err := c.joinNetworks(ctx, p); err != nil {
+		return "", err
+	}
+	if err := podmanNetworks(c, s); err != nil {
+		return "", err
+	}
+	if c.probe != "" {
+		return "", p.try(ctx, c, s)
+	}
+	created, err := containers.CreateWithSpec(p.operationContext(ctx), s, nil)
+	if err != nil {
+		return "", c.notCreated(err)
+	}
+	return c.start(ctx, p, created.ID,
+		func() error { return containers.Start(p.operationContext(ctx), created.ID, nil) },
+		func(ctx context.Context, id string) error {
+			force := true
+			result, err := containers.Remove(p.operationContext(ctx), id, &containers.RemoveOptions{Force: &force})
+			return errors.Join(err, errors.Join(reports.RmReportsErrs(result)...))
+		})
+}
 
-	if probe == "" {
-		for _, v := range svc.CarriedVolumes {
-			mode := "rw"
-			if v.ReadOnly {
-				mode = "ro"
-			}
-			s.Volumes = append(s.Volumes, &specgen.NamedVolume{Name: v.Source, Dest: v.Target, Options: []string{mode}})
+// try creates a probe and removes it. It joins no network, so network settings
+// are left out.
+func (p *PodmanEngine) try(ctx context.Context, c *creation, s *specgen.SpecGenerator) error {
+	s.Name = c.probe
+	s.Labels = map[string]string{ProbeLabel: c.stack}
+	s.NetNS = specgen.Namespace{NSMode: specgen.NoNetwork}
+	s.Networks, s.PortMappings, s.HostAdd = nil, nil, nil
+	s.DNSServers, s.DNSSearch, s.DNSOptions = nil, nil, nil
+	_, err := containers.CreateWithSpec(p.operationContext(ctx), s, nil)
+	if err == nil {
+		err = checkMarkers(ctx, c.name, c.stack, c.volumes, p.openProbe(c.probe, c.stack))
+	}
+	if err := finishProbe(ctx, c.name, c.svc, c.volumes, c.probe, err, p.removeProbe); err != nil {
+		return err
+	}
+	return p.tryDevices(ctx, c.name, c.image, c.svc, c.stack)
+}
+
+// mount adds everything the container mounts.
+func (p *PodmanEngine) mount(ctx context.Context, c *creation, s *specgen.SpecGenerator) error {
+	if err := p.addMounts(ctx, s, c.name, c.volumes, c.stack, c.probe); err != nil {
+		return err
+	}
+	addSecretBinds(s, c.secrets)
+	if c.probe != "" {
+		return nil
+	}
+	for _, v := range c.svc.CarriedVolumes {
+		mode := "rw"
+		if v.ReadOnly {
+			mode = "ro"
 		}
+		s.Volumes = append(s.Volumes, &specgen.NamedVolume{Name: v.Source, Dest: v.Target, Options: []string{mode}})
 	}
+	p.addHolds(s, c.svc.Holds, c.stack)
+	return nil
+}
 
-	addSecretBinds(s, secrets)
-	if probe == "" {
-		p.addHolds(s, svc.Holds, stackName)
+// podmanSpec is the container but for its labels, mounts and networks.
+func podmanSpec(c *creation) *specgen.SpecGenerator {
+	yes, svc := true, c.svc
+	s := specgen.NewSpecGenerator(c.image, false)
+	s.Name = c.container
+	if svc.Privileged {
+		s.Privileged = &yes
 	}
+	if c.secretTarget == config.SecretFileTarget {
+		// containers.conf may default to a remapped namespace.
+		s.UserNS = specgen.Namespace{NSMode: specgen.Host}
+	}
+	s.Env = svc.Environment
 	s.Entrypoint = svc.Entrypoint
-	if svc.ReadOnlyRootFilesystem {
-		s.ReadOnlyFilesystem = &svc.ReadOnlyRootFilesystem
+	if len(svc.Command) > 0 {
+		s.Command = svc.Command
 	}
+	if svc.ReadOnlyRootFilesystem {
+		s.ReadOnlyFilesystem = &yes
+	}
+	s.User = svc.User
 	s.Groups = groupEntries(svc)
 	s.WorkDir = svc.WorkingDir
 	s.Hostname = svc.NormalizedHostname()
@@ -336,45 +335,68 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		}
 	}
 	applyRuntimeFields(s, svc)
-	if len(svc.Command) > 0 {
-		s.Command = svc.Command
-	}
-	if svc.Restart != "" && svc.Restart != "no" {
+	if svc.Restart != "no" {
 		s.RestartPolicy = svc.Restart
 	}
 	if n := svc.RetryLimit(); n > 0 {
 		retries := uint(n)
 		s.RestartRetries = &retries
 	}
-	if svc.User != "" {
-		s.User = svc.User
+	s.Init = svc.Init
+	s.CapAdd = svc.CapAdd
+	s.CapDrop = svc.CapDrop
+	s.Devices = podmanDevices(svc.Devices, svc.GPUs)
+	if svc.NoNewPrivileges {
+		s.NoNewPrivileges = &yes
 	}
-	resolvedNets, err := svc.ResolveNetworks(stackName, name)
-	if err != nil {
-		return "", fmt.Errorf("service %s: %w", name, err)
+	if svc.PidMode == "host" {
+		s.PidNS = specgen.Namespace{NSMode: specgen.Host}
 	}
-	if len(resolvedNets) > 0 {
-		if err := p.CheckNetworkAttachments(name, len(resolvedNets)); err != nil {
-			return "", err
-		}
-		if probe == "" {
-			p.networkMu.Lock()
-			err := ensureDeclaredNetworks(ctx, p, stackName, resolvedNets)
-			p.networkMu.Unlock()
-			if err != nil {
-				return "", fmt.Errorf("service %s: %w", name, err)
-			}
+	s.ResourceLimits = podmanResources(c.resources, string(svc.Cpuset))
+	if svc.HealthCheck != nil {
+		s.HealthConfig = podmanHealth(svc.HealthCheck)
+	}
+	return s
+}
+
+// podmanResources is nil without a limit.
+func podmanResources(r config.ResourceLimits, cpuset string) *specs.LinuxResources {
+	if r.IsZero() && cpuset == "" {
+		return nil
+	}
+	out := &specs.LinuxResources{}
+	if r.Memory != 0 || r.MemoryReservation != 0 {
+		out.Memory = &specs.LinuxMemory{Limit: nonZero(r.Memory), Reservation: nonZero(r.MemoryReservation)}
+	}
+	if r.CPUShares != 0 || r.NanoCPUs != 0 || cpuset != "" {
+		out.CPU = &specs.LinuxCPU{Shares: nonZero(uint64(r.CPUShares)), Cpus: cpuset}
+		if r.NanoCPUs != 0 {
+			period, quota := uint64(100000), r.NanoCPUs/10000
+			out.CPU.Period, out.CPU.Quota = &period, &quota
 		}
 	}
-	if svc.NetworkOwner != "" && probe == "" {
-		if svc.NamespaceID == "" {
-			return "", fmt.Errorf("network namespace owner ID required")
-		}
-		s.NetNS = specgen.Namespace{NSMode: specgen.FromContainer, Value: svc.NamespaceID}
-	} else if len(resolvedNets) > 0 {
+	if r.PidsLimit != 0 {
+		out.Pids = &specs.LinuxPids{Limit: r.PidsLimit}
+	}
+	return out
+}
+
+func nonZero[T int64 | uint64](n T) *T {
+	if n == 0 {
+		return nil
+	}
+	return &n
+}
+
+// podmanNetworks is dockerNetworks for Podman.
+func podmanNetworks(c *creation, s *specgen.SpecGenerator) error {
+	switch {
+	case c.svc.NetworkOwner != "" && c.probe == "":
+		s.NetNS = specgen.Namespace{NSMode: specgen.FromContainer, Value: c.svc.NamespaceID}
+	case len(c.networks) > 0:
 		s.NetNS = specgen.Namespace{NSMode: specgen.Bridge}
 		s.Networks = map[string]nettypes.PerNetworkOptions{}
-		for _, r := range resolvedNets {
+		for _, r := range c.networks {
 			options := nettypes.PerNetworkOptions{Aliases: r.Aliases}
 			for _, address := range []string{r.IPv4Address, r.IPv6Address} {
 				if address != "" {
@@ -384,120 +406,19 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 			if r.MACAddress != "" {
 				mac, err := net.ParseMAC(r.MACAddress)
 				if err != nil {
-					return "", fmt.Errorf("service %s: invalid macAddress", name)
+					return fmt.Errorf("service %s: invalid macAddress", c.name)
 				}
 				options.StaticMAC = nettypes.HardwareAddr(mac)
 			}
 			s.Networks[r.EngineName] = options
 		}
-	} else if svc.NetworkMode != "" {
-		s.NetNS = specgen.Namespace{NSMode: specgen.NamespaceMode(svc.NetworkMode)}
-	} else {
+	case c.svc.NetworkMode != "":
+		s.NetNS = specgen.Namespace{NSMode: specgen.NamespaceMode(c.svc.NetworkMode)}
+	default:
 		s.NetNS = specgen.Namespace{NSMode: specgen.Bridge}
-		s.Networks = map[string]nettypes.PerNetworkOptions{
-			stackName: {Aliases: []string{name}},
-		}
+		s.Networks = map[string]nettypes.PerNetworkOptions{c.stack: {Aliases: []string{c.name}}}
 	}
-	if svc.Init != nil {
-		s.Init = svc.Init
-	}
-	s.CapAdd = svc.CapAdd
-	s.CapDrop = svc.CapDrop
-	s.Devices = podmanDevices(svc.Devices, svc.GPUs)
-	if svc.NoNewPrivileges {
-		yes := true
-		s.NoNewPrivileges = &yes
-	}
-	if svc.PidMode == "host" {
-		s.PidNS = specgen.Namespace{NSMode: specgen.Host}
-	}
-	linuxRes := &specs.LinuxResources{}
-	hasResources := false
-	if resources.Memory != 0 || resources.MemoryReservation != 0 {
-		mem := &specs.LinuxMemory{}
-		if resources.Memory != 0 {
-			limit := resources.Memory
-			mem.Limit = &limit
-		}
-		if resources.MemoryReservation != 0 {
-			reservation := resources.MemoryReservation
-			mem.Reservation = &reservation
-		}
-		linuxRes.Memory = mem
-		hasResources = true
-	}
-	if resources.CPUShares != 0 || resources.NanoCPUs != 0 || svc.Cpuset != "" {
-		cpu := &specs.LinuxCPU{}
-		if resources.CPUShares != 0 {
-			shares := uint64(resources.CPUShares)
-			cpu.Shares = &shares
-		}
-		if resources.NanoCPUs != 0 {
-			period := uint64(100000)
-			quota := resources.NanoCPUs / 10000
-			cpu.Period = &period
-			cpu.Quota = &quota
-		}
-		if svc.Cpuset != "" {
-			cpu.Cpus = string(svc.Cpuset)
-		}
-		linuxRes.CPU = cpu
-		hasResources = true
-	}
-	if resources.PidsLimit != 0 {
-		linuxRes.Pids = &specs.LinuxPids{Limit: resources.PidsLimit}
-		hasResources = true
-	}
-	if hasResources {
-		s.ResourceLimits = linuxRes
-	}
-	if svc.HealthCheck != nil {
-		s.HealthConfig = podmanHealth(svc.HealthCheck)
-	}
-
-	if probe != "" {
-		// A probe joins no network, so network settings are left out.
-		s.Name = probe
-		s.Labels = map[string]string{ProbeLabel: stackName}
-		s.NetNS = specgen.Namespace{NSMode: specgen.NoNetwork}
-		s.Networks, s.PortMappings, s.HostAdd = nil, nil, nil
-		s.DNSServers, s.DNSSearch, s.DNSOptions = nil, nil, nil
-		_, err := containers.CreateWithSpec(p.operationContext(ctx), s, nil)
-		if err == nil {
-			err = checkMarkers(ctx, name, stackName, volumes, p.openProbe(probe, stackName))
-		}
-		if err := finishProbe(ctx, name, svc, volumes, probe, err, p.removeProbe); err != nil {
-			return "", err
-		}
-		return "", p.tryDevices(ctx, name, image, svc, stackName)
-	}
-	res, err := containers.CreateWithSpec(p.operationContext(ctx), s, nil)
-	if err != nil {
-		return "", propagationRejected(name, volumes, fmt.Errorf("create %s: outcome may be unknown; container %q may be retained: %w", name, containerName, err))
-	}
-	removeFailed := func(cleanupCtx context.Context, id string) error {
-		force := true
-		result, err := containers.Remove(p.operationContext(cleanupCtx), id, &containers.RemoveOptions{Force: &force})
-		return errors.Join(err, errors.Join(reports.RmReportsErrs(result)...))
-	}
-	keep := len(svc.CarriedVolumes) > 0 && !svc.CarriedHeld
-	if keep {
-		removeFailed = nil
-	}
-	if err := startCreated(ctx, ctx, name, containerName, res.ID, func() error {
-		if err := o.beforeStart(ctx, res.ID); err != nil {
-			return err
-		}
-		return propagationRejected(name, volumes, containers.Start(p.operationContext(ctx), res.ID, nil))
-	}, removeFailed); err != nil {
-		if keep {
-			stopKept(ctx, func(ctx context.Context) error { return p.StopService(ctx, res.ID) })
-			return "", &KeptError{err}
-		}
-		return "", err
-	}
-	logger.Debug("container started", "service", name, "id", res.ID[:12])
-	return res.ID, nil
+	return nil
 }
 
 func (p *PodmanEngine) StopService(ctx context.Context, name string) error {

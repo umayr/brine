@@ -154,13 +154,13 @@ func finishProbe(ctx context.Context, name string, svc *config.Service, volumes 
 // its mounts expect, then removes it. Devices and GPUs an engine looks for only
 // at a start are tried with a second one, in which nothing runs.
 func (d *DockerEngine) ProbeService(ctx context.Context, name string, svc *config.Service, stack string, o StartOptions) error {
-	_, err := d.startService(ctx, name, svc, stack, o, probeName())
+	_, err := d.create(ctx, &creation{name: name, stack: stack, svc: svc, options: o, probe: probeName()})
 	return err
 }
 
 // ProbeService is DockerEngine.ProbeService for Podman.
 func (p *PodmanEngine) ProbeService(ctx context.Context, name string, svc *config.Service, stack string, o StartOptions) error {
-	_, err := p.startService(ctx, name, svc, stack, o, probeName())
+	_, err := p.create(ctx, &creation{name: name, stack: stack, svc: svc, options: o, probe: probeName()})
 	return err
 }
 
