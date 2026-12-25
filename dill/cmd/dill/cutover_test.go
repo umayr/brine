@@ -72,8 +72,11 @@ func (p *readOnlyProbe) RemoveService(_ context.Context, name string) error {
 func (p *readOnlyProbe) EnsureNetwork(_ context.Context, name string) error {
 	return p.mutated("EnsureNetwork " + name)
 }
-func (p *readOnlyProbe) RemoveNetwork(_ context.Context, name string) error {
-	return p.mutated("RemoveNetwork " + name)
+func (p *readOnlyProbe) DeleteNetwork(_ context.Context, id string) error {
+	return p.mutated("DeleteNetwork " + id)
+}
+func (p *readOnlyProbe) EnsureAddressedNetworks(_ context.Context, stack string, _ []config.ResolvedNetwork) error {
+	return p.mutated("EnsureAddressedNetworks " + stack)
 }
 func (p *readOnlyProbe) RemoveImage(_ context.Context, name string, _ bool) error {
 	return p.mutated("RemoveImage " + name)
@@ -81,8 +84,41 @@ func (p *readOnlyProbe) RemoveImage(_ context.Context, name string, _ bool) erro
 func (p *readOnlyProbe) EnsureVolume(_ context.Context, name, _ string) error {
 	return p.mutated("EnsureVolume " + name)
 }
-func (p *readOnlyProbe) RemoveVolume(_ context.Context, name, _ string, _ bool) error {
-	return p.mutated("RemoveVolume " + name)
+func (p *readOnlyProbe) DeleteVolume(_ context.Context, name string) (string, error) {
+	return "", p.mutated("DeleteVolume " + name)
+}
+func (p *readOnlyProbe) RenameContainer(_ context.Context, id, _ string) error {
+	return p.mutated("RenameContainer " + id)
+}
+func (p *readOnlyProbe) TagImage(_ context.Context, id, _, _ string) error {
+	return p.mutated("TagImage " + id)
+}
+func (p *readOnlyProbe) CreateJob(_ context.Context, spec orchestrator.JobSpec) (string, error) {
+	return "", p.mutated("CreateJob " + spec.Name)
+}
+func (p *readOnlyProbe) StartJob(_ context.Context, id string) error {
+	return p.mutated("StartJob " + id)
+}
+func (p *readOnlyProbe) RemoveJob(_ context.Context, id string) error {
+	return p.mutated("RemoveJob " + id)
+}
+func (p *readOnlyProbe) EnsureStateMarker(_ context.Context, m orchestrator.StateMarker) error {
+	return p.mutated("EnsureStateMarker " + m.Name)
+}
+func (p *readOnlyProbe) CreateSnapshotMarker(_ context.Context, name string, _ map[string]string) error {
+	return p.mutated("CreateSnapshotMarker " + name)
+}
+func (p *readOnlyProbe) RemoveSnapshotMarker(_ context.Context, name string) error {
+	return p.mutated("RemoveSnapshotMarker " + name)
+}
+func (p *readOnlyProbe) CreateMoveVolume(_ context.Context, name string, _ map[string]string) error {
+	return p.mutated("CreateMoveVolume " + name)
+}
+func (p *readOnlyProbe) RunHelper(_ context.Context, spec orchestrator.HelperSpec, _ io.Reader, _ io.Writer) error {
+	return p.mutated("RunHelper " + spec.Name)
+}
+func (p *readOnlyProbe) RemoveHelper(_ context.Context, name string) error {
+	return p.mutated("RemoveHelper " + name)
 }
 func (p *readOnlyProbe) InspectConfig(_ context.Context, name string) (*orchestrator.LiveConfig, error) {
 	if c, ok := p.containers[name]; ok {
@@ -108,7 +144,13 @@ func (p *readOnlyProbe) ListComposeContainers(context.Context, string) ([]orches
 // Engine method must be classified as a read or be recorded by the probe.
 func TestProbeCoversEveryMutator(t *testing.T) {
 	reads := map[string]bool{"ImageExists": true, "LocalImageID": true, "ImageHealthTest": true, "IsReady": true, "ServiceStatus": true, "Logs": true,
-		"InspectConfig": true, "ListStack": true, "ListStacks": true, "ListStackVolumes": true, "Close": true}
+		"InspectConfig": true, "ListStack": true, "ListStacks": true, "ListStackVolumes": true, "ListStackNetworks": true, "Close": true,
+		"TaggedImages": true, "RunState": true, "ImageUser": true, "WaitJob": true, "InspectJob": true, "ListJobs": true,
+		"StateMarkers": true, "Identity": true, "HostIdentity": true, "EngineName": true, "CLIEndpoint": true, "DiagnosticVersion": true,
+		"InspectVolume": true, "InspectNetwork": true, "ListSnapshotMarkers": true, "VolumeState": true, "NetworkState": true,
+		"Rootless": true, "ListHelpers": true, "ListMoveVolumes": true, "ListPublishedPorts": true, "ListComposeMounts": true, "ListComposeContainers": true,
+		"CheckNetworkAttachments": true, "CheckNetworkAddressing": true, "CheckDevices": true, "PlanVolume": true, "PlanNetwork": true,
+		"SecretFilesSupported": true, "StartsUnlessStopped": true}
 	probe := newProbe()
 	typ := reflect.TypeOf((*orchestrator.Engine)(nil)).Elem()
 	for i := 0; i < typ.NumMethod(); i++ {

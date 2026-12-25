@@ -167,10 +167,13 @@ type LogOptions struct {
 	Timestamps bool
 }
 
-// Engine defines the methods required by Dill to manage containers.
+// Engine is all that Dill does with Docker or Podman. A function that needs
+// little asks for one of the smaller interfaces instead.
 // Requests must honor their operation context, not the engine initialization
 // context: failure cleanup can use a fresh context after deployment cancellation.
 type Engine interface {
+	ImageKeeper
+
 	// PullImage pulls the named image from its registry, writing download
 	// progress to w. Implementations write one line per progress update.
 	PullImage(ctx context.Context, image string, w io.Writer) error
@@ -255,3 +258,8 @@ type Engine interface {
 	// Close releases any resources held by the engine client.
 	Close() error
 }
+
+var (
+	_ Engine = (*DockerEngine)(nil)
+	_ Engine = (*PodmanEngine)(nil)
+)

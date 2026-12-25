@@ -331,15 +331,13 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 
 	// First the tags a host agent made of replaced images: the engine removes
 	// none by ID while it has another name.
-	if keeper, ok := engine.(orchestrator.ImageKeeper); ok {
-		kept, err := orchestrator.KeptImages(ctx, keeper, sn)
-		if err != nil {
-			errs = append(errs, &orchestrator.ResourceError{Operation: "list kept images", Resource: sn, Err: err})
-		}
-		for _, k := range kept {
-			if err := keeper.RemoveImage(ctx, k.Ref, false); err != nil {
-				errs = append(errs, &orchestrator.ResourceError{Operation: "remove kept image (resource may be retained)", Resource: k.Ref, Err: err})
-			}
+	kept, err := orchestrator.KeptImages(ctx, engine, sn)
+	if err != nil {
+		errs = append(errs, &orchestrator.ResourceError{Operation: "list kept images", Resource: sn, Err: err})
+	}
+	for _, k := range kept {
+		if err := engine.RemoveImage(ctx, k.Ref, false); err != nil {
+			errs = append(errs, &orchestrator.ResourceError{Operation: "remove kept image (resource may be retained)", Resource: k.Ref, Err: err})
 		}
 	}
 
@@ -366,8 +364,8 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 			continue
 		}
 		ref, forced := id, *force
-		if keeper, ok := engine.(orchestrator.ImageKeeper); ok && !forced {
-			held, err := orchestrator.HeldBySnapshot(ctx, keeper, id)
+		if !forced {
+			held, err := orchestrator.HeldBySnapshot(ctx, engine, id)
 			if err != nil {
 				errs = append(errs, &orchestrator.ResourceError{Operation: "inspect image", Resource: svc.Image, ID: id, Err: err})
 				continue

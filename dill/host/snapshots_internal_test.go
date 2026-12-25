@@ -63,7 +63,7 @@ func TestSnapshotRecords(t *testing.T) {
 	}
 	defer state.Close()
 	h := &Host{state: state}
-	a := &applyRun{h: h, stack: "app", engineID: "DAEMON", out: newEmitter("id", nil), byKey: map[string]*item{},
+	a := &applyRun{h: h, engine: &markEngine{}, stack: "app", engineID: "DAEMON", out: newEmitter("id", nil), byKey: map[string]*item{},
 		req: ApplyRequest{RequestID: strings.Repeat("a", 32)}, ev: &evaluated{cfg: &config.DillConfig{Services: map[string]*config.Service{
 			"db": {Image: "app", Snapshot: &config.Snapshot{Image: "tool"}}}}}}
 	records := &snapshotRecords{a: a}

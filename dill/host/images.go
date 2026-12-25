@@ -36,11 +36,7 @@ func (h *Host) KeptImages(ctx context.Context) (map[string]ImageUse, error) {
 		return nil, planError(ctx, err, nil)
 	}
 	defer engine.Close()
-	keeper, ok := engine.(orchestrator.ImageKeeper)
-	if !ok {
-		return nil, &Error{Reason: ReasonInternal}
-	}
-	tags, err := keeper.TaggedImages(ctx)
+	tags, err := engine.TaggedImages(ctx)
 	if err != nil {
 		return nil, engineError(ctx, ReasonEngineUnavailable, err, nil)
 	}

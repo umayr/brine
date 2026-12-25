@@ -46,6 +46,9 @@ func (e *markEngine) InspectVolume(_ context.Context, name string) (*orchestrato
 	}
 	return &orchestrator.VolumeInfo{Name: name, Labels: e.marker}, nil
 }
+func (e *markEngine) LocalImageID(_ context.Context, image string) (string, error) { return image, nil }
+func (e *markEngine) TagImage(context.Context, string, string, string) error       { return nil }
+func (e *markEngine) RemoveImage(context.Context, string, bool) error              { return nil }
 func (e *markEngine) CreateSnapshotMarker(context.Context, string, map[string]string) error {
 	return nil
 }
@@ -103,7 +106,7 @@ func leftoverRun(t *testing.T) (*applyRun, context.Context) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { state.Close() })
-	a := &applyRun{h: &Host{state: state}, stack: "app", engineID: "DAEMON", out: newEmitter("id", nil),
+	a := &applyRun{h: &Host{state: state}, engine: &markEngine{}, stack: "app", engineID: "DAEMON", out: newEmitter("id", nil),
 		byKey: map[string]*item{}, timeout: time.Minute, req: ApplyRequest{RequestID: strings.Repeat("a", 32)},
 		ev: &evaluated{cfg: &config.DillConfig{Services: map[string]*config.Service{
 			"db": {Image: "app", Snapshot: &config.Snapshot{Image: "tool", Save: []string{"dump"}}}}}}}

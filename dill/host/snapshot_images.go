@@ -13,8 +13,7 @@ const imageGone = "the image of this data is no longer on the engine, so this sn
 // holdImage tags the image of a save's data, so that it stays on the engine as
 // long as the snapshot is saved. gone says there is no image left to tag.
 func (r *snapshotRecords) holdImage(service, id, imageID string) (gone bool, err error) {
-	keeper, ok := r.a.engine.(orchestrator.ImageKeeper)
-	if !ok || imageID == "" {
+	if imageID == "" {
 		return false, nil
 	}
 	c, cancel := detached(context.Background(), changeDeadline)
@@ -23,7 +22,7 @@ func (r *snapshotRecords) holdImage(service, id, imageID string) (gone bool, err
 	if err != nil || here == "" {
 		return err == nil, err
 	}
-	return false, keeper.TagImage(c, imageID, orchestrator.SnapshotImageRepository(r.a.stack, service), id)
+	return false, r.a.engine.TagImage(c, imageID, orchestrator.SnapshotImageRepository(r.a.stack, service), id)
 }
 
 // releaseImage removes a snapshot's tag, by name and never forced. One that

@@ -260,10 +260,8 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 		}
 		// Before the recipe's images: the engine removes none by ID while it
 		// has another name.
-		if keeper, ok := engine.(orchestrator.ImageKeeper); ok {
-			if out.tags, err = orchestrator.KeptImages(ctx, keeper, stack); err != nil {
-				return fail(err)
-			}
+		if out.tags, err = orchestrator.KeptImages(ctx, engine, stack); err != nil {
+			return fail(err)
 		}
 		services := map[string]string{}
 		for name := range cfg.Services {
