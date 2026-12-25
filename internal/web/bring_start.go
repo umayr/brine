@@ -28,6 +28,8 @@ func (s bringStart) valid() bool { return s.Rule == nil || s.Rule.trigger().Vali
 // bringStartView is the settings as the review and Settings show them.
 type bringStartView struct {
 	bringStart
+	// DefaultWait is how many days a rule waits that does not say.
+	DefaultWait int
 	// RuleOff says why no rule can be set.
 	RuleOff string
 	// Unreadable says that the saved choice is not known.
@@ -48,7 +50,7 @@ func (h *Handler) SetBringStart(path string) { h.bringStartFile = path }
 // bringStartView reads the choice. Without one, or when it cannot be read, a
 // stack starts as any new one does and nothing updates by itself.
 func (h *Handler) bringStartView() bringStartView {
-	v := bringStartView{bringStart: bringStart{AutoRollback: true}}
+	v := bringStartView{bringStart: bringStart{AutoRollback: true}, DefaultWait: h.waitDays(nil)}
 	if h.webhooks == nil {
 		v.RuleOff = "Updates by themselves need webhooks to be enabled in the server configuration."
 	}

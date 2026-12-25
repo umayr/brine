@@ -121,6 +121,9 @@ func selection(cfg *config.DillConfig, request Request) (map[string]*config.Serv
 func (h *Host) observeStart(ctx context.Context, ev *evaluated, engine orchestrator.Engine, engineID string) (*starting, error) {
 	request, cfg, stack := ev.request, ev.cfg, ev.stack
 	fail := func(err error) (*starting, error) { return nil, planError(ctx, err, ev.values) }
+	if err := h.notMoving(ctx, engine, engineID, stack); err != nil {
+		return fail(err)
+	}
 	selected, err := selection(cfg, request)
 	if err != nil {
 		return nil, err

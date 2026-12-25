@@ -19,6 +19,7 @@ import (
 	"github.com/umayr/brine/internal/agents"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/drafts"
+	"github.com/umayr/brine/internal/hostdeploy"
 )
 
 // saveDraft leaves a draft with the token and answers its id.
@@ -116,6 +117,25 @@ func TestAPersonAcceptsADraft(t *testing.T) {
 	}
 	if n := rig.host.syntheticHost.sent(); n != 0 {
 		t.Fatal("accepting sent something to the host", n)
+	}
+}
+
+func TestNoDraftIsAcceptedForAMovingStack(t *testing.T) {
+	rig := newProposeRig(t)
+	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
+	changed := proposeRecipe(`"example.test/web:2"`)
+	id := rig.saveDraft(token, draftOf("app", map[string]string{"compose.pkl": changed}))
+	rig.page("POST", "/drafts/"+id+"/review", url.Values{"digest": {rig.digest(id)}})
+	rig.s.hostDeploys().Moving = func(string) error { return hostdeploy.ErrStackMoving }
+	if w := rig.page("POST", "/drafts/"+id+"/accept", rig.accepting(id)); w.Code == 303 || !strings.Contains(w.Body.String(), "being moved") {
+		t.Fatal(w.Code, w.Body)
+	}
+	if rig.source("app", "compose.pkl") == changed {
+		t.Fatal("the draft was applied to the source")
+	}
+	rig.s.hostDeploys().Moving = nil
+	if w := rig.page("POST", "/drafts/"+id+"/accept", rig.accepting(id)); w.Code != 303 {
+		t.Fatal("the draft was lost:", w.Code, w.Body)
 	}
 }
 

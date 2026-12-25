@@ -349,9 +349,11 @@ type hostReviewData struct {
 	// and RemovesGone says it removes their containers.
 	Gone        []goneService
 	RemovesGone bool
-	Quiet       int
-	Hooks       []hostHook
-	TakeOver    bool
+	// Recreates says it recreates every container, changed or not.
+	Recreates bool
+	Quiet     int
+	Hooks     []hostHook
+	TakeOver  bool
 	// Approval is set where a second person is needed.
 	Approval *approvalView
 	// OwnerOnly leaves out what only an owner may choose.
@@ -518,6 +520,9 @@ type hostNoticeData struct {
 	Recover         bool
 	// Unknown are the services a data_unknown refusal is over, with the ways on.
 	Unknown []unknownView
+	// Network is an external network the host does not have, which may be made
+	// there before the same Plan is asked for again.
+	Network *missingNetwork
 }
 
 // hostName is how the pages name a stack's host. One that was revoked has no
@@ -558,7 +563,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	}
 	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
 	d.Rollback, d.RollbackSupported = rec.Rollback(), rec.RollbackSupported
-	d.RemovesGone = rec.RemovesServices()
+	d.RemovesGone, d.Recreates = rec.RemovesServices(), rec.Recreates()
 	d.Volumes, d.VolumesUnknown = rec.TakeOverVolumes, rec.VolumesUnknown
 	for _, name := range d.Volumes {
 		if project, ok := rec.OtherVolumes[name]; ok {
@@ -700,7 +705,7 @@ func fallbackText(f string) string {
 	case hostdeploy.FallbackEvaluate:
 		return "The host could not evaluate this stack's files, so it found its containers by their labels, without the project. No hooks run and no dependency order is known."
 	case hostdeploy.FallbackHeld:
-		return "An agent wrote this stack's files, and nobody has applied a plan of them yet, so nothing reads them: the host found the stack's containers by their labels, without the project. No hooks run and no dependency order is known."
+		return "An agent wrote this stack's files, or its repository moved, and nobody has applied a plan of them yet, so nothing reads them: the host found the stack's containers by their labels, without the project. No hooks run and no dependency order is known."
 	}
 	return ""
 }
@@ -1065,7 +1070,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest), errors.Is(err, hostdeploy.ErrHostBusy),
 		errors.Is(err, hostdeploy.ErrRemovalUnsupported), errors.Is(err, hostdeploy.ErrRemovalRequest),
 		errors.Is(err, hostdeploy.ErrDeleteDataUnsupported), errors.Is(err, hostdeploy.ErrDeleteDataRequest),
-		errors.Is(err, hostdeploy.ErrRemoveServicesRequest), errors.Is(err, hostdeploy.ErrOwnerOnly):
+		errors.Is(err, hostdeploy.ErrRemoveServicesRequest), errors.Is(err, hostdeploy.ErrRecreateRequest), errors.Is(err, hostdeploy.ErrOwnerOnly):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -1123,6 +1128,11 @@ func (h *Handler) hostSourceNoted(ctx context.Context, stack *store.Stack, notes
 	}
 	rev, _ := h.git.ShortRef(ctx, repo)
 	return hostdeploy.Source{Kind: "git", Revision: rev, Archive: func() (io.ReadCloser, error) {
+		if id := stack.Git.Repository; id != "" && h.repos != nil {
+			if err := h.repos.Settled(id); err != nil {
+				return nil, err
+			}
+		}
 		// The project is what Git tracks in the folder, and the files Brine's
 		// editor wrote there that are not committed yet. A relative bind mount
 		// keeps its data in the same folder, and that is never read or sent.
@@ -1274,6 +1284,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	chooseRemoval(&in, r.PostFormValue("remove"))
 	chooseServiceRemoval(&in, r.PostFormValue("prune"))
+	in.Recreate = r.PostFormValue("recreate") == "on"
 	rec, err := h.hostDeploy.Plan(r.Context(), in)
 	if timeout := (*hostdeploy.TimeoutError)(nil); errors.As(err, &timeout) {
 		// Whatever was under way, no review was stored.
@@ -1289,6 +1300,11 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 			offerWithoutRollback(&n, action, err)
 		}
 		n.GoBack, n.Remove = goBack, r.PostFormValue("remove")
+		if name := missingExternalNetwork(err); name != "" {
+			n.Network = &missingNetwork{Host: host, Name: name, Action: action, Rollback: rollback}
+			n.Text = "The host has no network " + name + ", which the recipe names as external. Nothing was sent."
+			n.Diagnostics = nil
+		}
 		h.hostNotice(w, r, n)
 		return
 	}
@@ -2020,7 +2036,7 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 	if r.PostFormValue("move") != "" {
 		why, paused, err = h.moveFromLostHost(stack, to, r.PostFormValue("confirm"))
 	} else {
-		err = h.hostDeploy.SetTarget(stack.Name, func() error {
+		err = h.hostDeploy.SetTarget(ctx, stack.Name, func() error {
 			if why = h.hostTargetRefusal(ctx, stack, to); why != "" {
 				return nil
 			}
@@ -2081,7 +2097,7 @@ func (h *Handler) moveFromLostHost(stack *store.Stack, to, confirm string) (why 
 	}
 	if paired {
 		// It may come back and answer.
-		return "", paused, h.hostDeploy.SetTarget(stack.Name, change)
+		return "", paused, h.hostDeploy.SetTarget(context.Background(), stack.Name, change)
 	}
 	err = h.hostDeploy.LeaveHost(stack.Name, stack.Host, change)
 	return "", paused, err
@@ -2112,6 +2128,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 		return
 	}
 	d.HostDeploy, d.LocalDeploy = true, id == hostdeploy.LocalHost
+	d.Movable = h.moves != nil && len(d.HostChoices) > 0 && !d.ForgetOffered
 	if d.LocalDeploy && h.localStackData != "" {
 		d.LocalDataPath = filepath.Join(h.localStackData, stack.Name)
 	}
@@ -2217,6 +2234,7 @@ func (h *Handler) hostContainers(ctx context.Context, host string) (map[string][
 			ID: ct.GetId(), Name: ct.GetName(), Image: ct.GetImage(), State: ct.GetState(), Status: ct.GetStatus(),
 			Ports: ct.GetPorts(), Labels: ct.GetLabels(), Stack: ct.GetStack(),
 			HealthStatus: ct.HealthStatus, HealthConfigured: ct.HealthConfigured, RestartCount: ct.RestartCount,
+			HoldsStorage: ct.GetHoldsStorage(),
 		}
 		if ct.GetCreatedAt() != nil {
 			info.Created = ct.GetCreatedAt().AsTime()

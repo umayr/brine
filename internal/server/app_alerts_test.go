@@ -36,7 +36,7 @@ func TestAppSamplesUseTheRuleOfNeedsAttention(t *testing.T) {
 	}
 	sample := func() webhooks.AppSample {
 		t.Helper()
-		out := s.appSamples(stacks, map[string][]engine.ContainerInfo{"media": containers}, map[string][]webhooks.Observation{"media": health})
+		out := s.appSamples("local", stacks, map[string][]engine.ContainerInfo{"media": containers}, map[string][]webhooks.Observation{"media": health})
 		if len(out) != 1 {
 			t.Fatal(out)
 		}

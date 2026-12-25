@@ -70,6 +70,9 @@ func (h *Host) observeRecover(ctx context.Context, request Request, engine orche
 	if err := orchestrator.RejectBrokerStack(ctx, engine, stack); err != nil {
 		return fail(err)
 	}
+	if err := h.notMoving(ctx, engine, engineID, stack); err != nil {
+		return fail(err)
+	}
 	out := &recovering{engineID: engineID}
 	var err error
 	if out.found, err = dag.FindPrevious(ctx, engine, stack); err != nil {

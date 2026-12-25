@@ -1,0 +1,2 @@
+{{/* ui/submodules: the submodules at a commit, a list of git.Submodule. */ -}}
+{{define "ui/submodules"}}<ul class="stack-files git-submodules">{{range .}}<li><code>{{.Path}}</code> <span class="ui-mono">{{.Short}}</span>{{if .Error}} {{template "ui/state" (dict "Tone" "err" "Label" "not fetched")}} <span class="stack-help">{{.Error}}</span>{{end}}</li>{{end}}</ul>{{end}}

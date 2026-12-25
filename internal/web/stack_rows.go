@@ -87,6 +87,8 @@ type stackRow struct {
 	// Updates counts the services with a newer image, PinOutdated those
 	// whose tag moved past the pinned digest.
 	Updates, PinOutdated int
+	// Moving is set while the stack is being moved to another host.
+	Moving bool
 }
 
 // hostReading is one host's containers by stack, or what is left of them when
@@ -167,7 +169,7 @@ func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName st
 	case !on.known:
 		said = append(said, saying{levelUnknown, on.words})
 	}
-	containers = serviceContainers(stack.Name, containers)
+	containers = h.markWaiting(stack, serviceContainers(stack.Name, containers))
 	stopped := h.stoppedByBrine(stack)
 	row.Pips, said = pipsOf(stack.Name, containers, stale, stopped, said)
 	var running []saying
@@ -186,6 +188,17 @@ func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName st
 		row.NotDeployed, running = true, []saying{{levelOff, "not deployed"}}
 	}
 	said = append(said, running...)
+	switch m, err := h.moveOf(stack); {
+	case err != nil:
+		row.Moving = true
+		said = append(said, saying{levelUnknown, "its move cannot be read"})
+	case m != nil && m.Waits():
+		row.Moving = true
+		said = append(said, saying{levelWrong, "move waits for you"})
+	case m != nil && m.Active():
+		row.Moving = true
+		said = append(said, saying{levelWaiting, "moving to " + m.To.Name})
+	}
 	if row.Updates > 0 {
 		said = append(said, saying{levelWaiting, "image update waiting"})
 	}
@@ -307,6 +320,8 @@ func containerSays(c engine.ContainerInfo, stopped bool) (state, level, words st
 		return "warn", levelWrong, "restarting"
 	case "failed":
 		return "err", levelWrong, "crashed"
+	case "waiting":
+		return "warn", levelWrong, "waiting for storage"
 	case "aside":
 		return "stop", levelWrong, "set aside"
 	case "stopped", "completed", "paused":
@@ -317,7 +332,7 @@ func containerSays(c engine.ContainerInfo, stopped bool) (state, level, words st
 
 // saidOfOne is what is wrong with one container, after its name.
 var saidOfOne = map[string]string{
-	"unhealthy": "is unhealthy", "restarting": "is restarting", "crashed": "crashed", "not known": "state not known",
+	"unhealthy": "is unhealthy", "restarting": "is restarting", "crashed": "crashed", "waiting for storage": "waits for its storage", "not known": "state not known",
 }
 
 func saidRank(s saying) int {

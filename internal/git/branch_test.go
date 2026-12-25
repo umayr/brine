@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 type noStatus struct{}
@@ -23,7 +25,7 @@ func TestChangedBranchIsRefusedThenTaken(t *testing.T) {
 	gitCmd(t, origin, "checkout", "--quiet", "-b", "release")
 	put(t, filepath.Join(origin, "file"), "released")
 	gitCmd(t, origin, "commit", "--quiet", "-am", "released")
-	if _, _, err := PullAndRecord(ctx, r, noStatus{}, "demo", clone, "release"); !errors.Is(err, ErrBranchChanged) {
+	if _, _, err := PullAndRecord(ctx, r, noStatus{}, "demo", clone, &store.GitSource{Branch: "release"}); !errors.Is(err, ErrBranchChanged) {
 		t.Fatalf("pull: %v", err)
 	}
 	review, err := r.ReviewRemote(ctx, clone, "release")
@@ -39,7 +41,7 @@ func TestChangedBranchIsRefusedThenTaken(t *testing.T) {
 	// Later pulls follow it.
 	put(t, filepath.Join(origin, "file"), "released again")
 	gitCmd(t, origin, "commit", "--quiet", "-am", "again")
-	changed, _, err := PullAndRecord(ctx, r, noStatus{}, "demo", clone, "release")
+	changed, _, err := PullAndRecord(ctx, r, noStatus{}, "demo", clone, &store.GitSource{Branch: "release"})
 	if err != nil || !changed || read(t, filepath.Join(clone, "file")) != "released again" {
 		t.Fatalf("pull afterwards: %v %v", changed, err)
 	}

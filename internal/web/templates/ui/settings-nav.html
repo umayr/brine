@@ -1,26 +1,17 @@
-{{/* ui/settings-nav: the dot is the current section: appearance, live-updates, general, people, tokens, agents, secrets, git, catalogs, registries, source-history, metrics-history, alerts, webhooks, backup, audit or variables. */ -}}
-{{define "ui/settings-nav"}}<nav class="ui-settings-nav" aria-label="Settings sections">
-  <a href="/settings"{{if eq .At "appearance"}} aria-current="page"{{end}}>Appearance</a>
-  <a href="/settings/live-updates"{{if eq .At "live-updates"}} aria-current="page"{{end}}>Live Updates</a>
-  <a href="/settings/general"{{if eq .At "general"}} aria-current="page"{{end}}>General</a>
-  {{if .SSO}}<a href="/settings/people"{{if eq .At "people"}} aria-current="page"{{end}}>People</a>
-  {{end}}<a href="/settings/tokens"{{if eq .At "tokens"}} aria-current="page"{{end}}>API tokens</a>
-  <a href="/settings/agents"{{if eq .At "agents"}} aria-current="page"{{end}}>Agents</a>
-  <a href="/settings/secrets"{{if eq .At "secrets"}} aria-current="page"{{end}}>Secrets</a>
-  <a href="/settings/git"{{if eq .At "git"}} aria-current="page"{{end}}>Git</a>
-  <a href="/settings/catalogs"{{if eq .At "catalogs"}} aria-current="page"{{end}}>Catalogs</a>
-  <a href="/settings/registries"{{if eq .At "registries"}} aria-current="page"{{end}}>Registries</a>
-  <a href="/settings/source-history"{{if eq .At "source-history"}} aria-current="page"{{end}}>Source History</a>
-  <a href="/settings/metrics-history"{{if eq .At "metrics-history"}} aria-current="page"{{end}}>Metrics History</a>
-  <a href="/settings/alerts"{{if eq .At "alerts"}} aria-current="page"{{end}}>Alerts</a>
-  <a href="/settings/webhooks"{{if eq .At "webhooks"}} aria-current="page"{{end}}>Webhooks</a>
-  <a href="/settings/audit"{{if eq .At "audit"}} aria-current="page"{{end}}>Audit log</a>
-  <a href="/settings/backup"{{if eq .At "backup"}} aria-current="page"{{end}}>Backup</a>
-  <a href="/variables"{{if eq .At "variables"}} aria-current="page"{{end}}>Variables</a>
-</nav>{{end}}
+{{/* ui/settings-nav: the Settings menu; At is the ID of the current page in settingsPages. */ -}}
+{{define "ui/settings-nav"}}{{template "ui/settings-menu" (settingsMenu .At true .SSO false)}}{{end}}
 {{/* ui/settings-nav-reader: the sections of an account that is not an owner. */ -}}
-{{define "ui/settings-nav-reader"}}<nav class="ui-settings-nav" aria-label="Settings sections">
-  <a href="/settings"{{if eq .At "appearance"}} aria-current="page"{{end}}>Appearance</a>
-  <a href="/settings/live-updates"{{if eq .At "live-updates"}} aria-current="page"{{end}}>Live Updates</a>
-  {{if .Person}}<a href="/settings/tokens"{{if eq .At "tokens"}} aria-current="page"{{end}}>API tokens</a>
-{{end}}</nav>{{end}}
+{{define "ui/settings-nav-reader"}}{{template "ui/settings-menu" (settingsMenu .At false false .Person)}}{{end}}
+{{/* ui/settings-menu: on a narrow screen the button opens and closes the menu. */ -}}
+{{define "ui/settings-menu"}}<div class="ui-settings-side">
+<button type="button" class="ui-button ui-settings-toggle" data-settings-menu aria-expanded="false" aria-controls="settings-nav">{{icon "chevron-right"}}Settings{{if .Current}}: {{.Current}}{{end}}</button>
+<nav class="ui-settings-nav" aria-label="Settings sections" id="settings-nav">
+{{- $at := .Current}}
+{{- range .Groups}}
+  <div class="ui-settings-group"><span class="ui-settings-heading">{{.Name}}</span><div class="ui-settings-links">
+  {{- range .Pages}}
+    <a href="{{.Href}}"{{if eq .Label $at}} aria-current="page"{{end}}>{{.Label}}</a>
+  {{- end}}
+  </div></div>
+{{- end}}
+</nav></div>{{end}}

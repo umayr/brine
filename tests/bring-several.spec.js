@@ -36,11 +36,13 @@ test('Settings hold what a stack brought in starts with', async ({ page }) => {
   await section.getByRole('button', { name: 'Save' }).press('Enter');
   await expect(section.locator('#brought-in-status')).toContainText('Nothing was saved.');
   await section.getByLabel('Time zone').fill('Europe/London');
+  await section.getByLabel('Wait, in days').fill('3');
   await section.getByRole('button', { name: 'Save' }).press('Enter');
   await expect(section.locator('#brought-in-status')).toContainText('Saved.');
   await page.reload();
   await expect(section.getByLabel('Time zone')).toHaveValue('Europe/London');
   await expect(section.getByLabel('Patch')).toBeChecked();
+  await expect(section.getByLabel('Wait, in days')).toHaveValue('3');
 });
 
 for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
@@ -98,6 +100,7 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
       await expect(page.getByRole('status').filter({ hasText: 'Next: move the app over' })).toContainText('docker compose -p blog stop');
       await page.goto(`${base}/stacks/blog-${width}`);
       await expect(page.locator('[data-update-rule]')).toContainText('Europe/London');
+      await expect(page.locator('[data-update-rule] [name=wait]')).toHaveValue('3');
     });
 
     test('part of an app is chosen by keyboard, and says what it shares', async ({ page }) => {

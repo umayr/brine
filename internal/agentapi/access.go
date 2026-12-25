@@ -29,6 +29,13 @@ const (
 	ConsoleSizeBytes  = 16
 )
 
+// The limits of one copy of a move. A host sends chunks of MoveChunkBytes at
+// most, and ends a copy in which nothing has moved for MoveStall.
+const (
+	MoveChunkBytes = 256 << 10
+	MoveStall      = 10 * time.Minute
+)
+
 // ValidConsoleSize is whether a terminal size is within the console's bounds.
 func ValidConsoleSize(columns, rows uint32) bool {
 	return columns >= 1 && columns <= ConsoleMaxColumns && rows >= 1 && rows <= ConsoleMaxRows
@@ -46,6 +53,8 @@ var requiredAccess = map[string]Access{
 	HostService_GetDiskUsage_FullMethodName:         Access_ACCESS_READ_ONLY,
 	HostService_RemoveUnusedImage_FullMethodName:    Access_ACCESS_DEPLOY,
 	HostService_ListResources_FullMethodName:        Access_ACCESS_READ_ONLY,
+	HostService_CreateNetwork_FullMethodName:        Access_ACCESS_DEPLOY,
+	HostService_RemoveNetwork_FullMethodName:        Access_ACCESS_DEPLOY,
 	HostService_DescribeProject_FullMethodName:      Access_ACCESS_DEPLOY,
 	HostService_DescribeProjects_FullMethodName:     Access_ACCESS_DEPLOY,
 	HostService_StreamHostMetrics_FullMethodName:    Access_ACCESS_READ_ONLY,
@@ -72,6 +81,16 @@ var requiredAccess = map[string]Access{
 	HostService_CheckRegistryLogin_FullMethodName:   Access_ACCESS_DEPLOY,
 	HostService_CheckImageVersions_FullMethodName:   Access_ACCESS_DEPLOY,
 	HostService_Console_FullMethodName:              Access_ACCESS_DEPLOY,
+	HostService_SurveyMove_FullMethodName:           Access_ACCESS_DEPLOY,
+	HostService_CheckMoveTarget_FullMethodName:      Access_ACCESS_DEPLOY,
+	HostService_MarkMove_FullMethodName:             Access_ACCESS_DEPLOY,
+	HostService_MoveStatus_FullMethodName:           Access_ACCESS_DEPLOY,
+	HostService_ReadMoveData_FullMethodName:         Access_ACCESS_DEPLOY,
+	HostService_WriteMoveData_FullMethodName:        Access_ACCESS_DEPLOY,
+	HostService_VerifyMoveData_FullMethodName:       Access_ACCESS_DEPLOY,
+	HostService_FinishMove_FullMethodName:           Access_ACCESS_DEPLOY,
+	HostService_CancelMove_FullMethodName:           Access_ACCESS_DEPLOY,
+	HostService_CheckStorage_FullMethodName:         Access_ACCESS_DEPLOY,
 }
 
 // Allowed reports whether an agent granted the given access may serve the call

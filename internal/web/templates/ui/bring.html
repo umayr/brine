@@ -21,5 +21,5 @@
   <label class="stack-check"><input type="checkbox" class="ui-checkbox ui-checkbox-sm" name="auto_rollback"{{if .AutoRollback}} checked{{end}}><span>Roll back an automatic deploy that fails</span></label>
   {{if .RuleOff}}<p class="ui-form-hint">{{.RuleOff}}</p>{{else}}
   <label class="stack-check"><input type="checkbox" class="ui-checkbox ui-checkbox-sm" name="rule"{{if .Rule}} checked{{end}}><span>Update by itself</span></label>
-  <div class="stack-update-rule-edit bring-rule">{{template "ui/update-rule-fields" .Form}}</div>{{end}}
+  <div class="stack-update-rule-edit bring-rule">{{template "ui/update-rule-fields" .}}</div>{{end}}
 </fieldset>{{end}}

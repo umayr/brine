@@ -385,6 +385,7 @@ type hostGroup struct {
 	Tree       ctrTree
 	Images     imageRowsData // the images page's rows
 	Resources  engine.ResourceInventory
+	Net        *networkList
 	Count      string // "—" when the host cannot be counted
 	ReadAt     hostStamp
 	HasReadAt  bool

@@ -16,33 +16,29 @@ type generalSettingsData struct {
 	Managed        auth.ManagedFields
 	MetricsKey     bool // one is active
 	MetricsOn      bool // /metrics is served
-	// Updates is nil when nothing checks for newer images.
-	Updates *imageUpdatesSetting
-	// Start is nil when nothing keeps it.
-	Start *bringStartView
+	// NetworkRange is nil when the setting is not kept.
+	NetworkRange *networkRangeSetting
+	// Start is nil without a browser session, and when nothing keeps it.
+	Start   *bringStartView
+	Factors auth.FactorState
 }
-
-type imageUpdatesSetting struct{ On, Unreadable bool }
 
 func (h *Handler) settingsGeneral(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	var setting *imageUpdatesSetting
-	if c := h.imageUpdates.checker; c != nil {
-		setting = &imageUpdatesSetting{On: c.Enabled(), Unreadable: c.Err() != nil}
-	}
 	var start *bringStartView
-	if h.bringStartFile != "" {
+	if h.bringStartFile != "" && auth.CookieAuthenticated(r) {
 		v := h.bringStartView()
 		start = &v
 	}
 	h.render(w, r, "settings/general.html", &generalSettingsData{
+		NetworkRange:   h.networkRangeSetting(),
 		Start:          start,
-		Updates:        setting,
 		pageData:       pageData{Page: "settings"},
 		BrowserSession: auth.CookieAuthenticated(r),
 		Managed:        h.auth.CredentialFields(),
 		MetricsKey:     h.auth.HasMetricsKey(),
 		MetricsOn:      h.metrics.records != nil,
+		Factors:        h.auth.Factors(),
 	})
 }
 

@@ -6,18 +6,20 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path"
-	"path/filepath"
-	"strings"
+	"slices"
 )
 
 var lfsPointer = []byte("version https://git-lfs.github.com/spec/")
 
 // Unfetched refuses when the files Git tracks under folder include something
-// Brine does not fetch, a submodule or a Git LFS file, so that it is never
-// deployed as an empty folder or as the pointer's text.
+// that is not there, a submodule or a Git LFS file, so that it is never deployed
+// as an empty folder or as the pointer's text.
 func (r *Runner) Unfetched(ctx context.Context, repoDir, folder string) error {
-	out, err := r.output(ctx, repoDir, "--git-dir=.git", "--literal-pathspecs", "ls-files", "-z", "--stage", "--", path.Clean(filepath.ToSlash(folder)))
+	files, err := r.tracked(ctx, repoDir, folder)
+	if err != nil {
+		return err
+	}
+	modules, err := r.Submodules(repoDir, folder)
 	if err != nil {
 		return err
 	}
@@ -26,11 +28,13 @@ func (r *Runner) Unfetched(ctx context.Context, repoDir, folder string) error {
 		return err
 	}
 	defer root.Close()
-	for _, entry := range split(out) {
-		// "<mode> <object> <stage>\t<path>"
-		meta, name, _ := strings.Cut(entry, "\t")
-		if strings.HasPrefix(meta, "160000 ") {
-			return fmt.Errorf("%s is a Git submodule, which Brine does not fetch", name)
+	for _, file := range files {
+		name := file.path
+		if file.mode == "160000" {
+			if slices.ContainsFunc(modules, func(m Submodule) bool { return m.Path == name && m.Commit == file.object && m.Error == "" }) {
+				continue
+			}
+			return fmt.Errorf("%s is a Git submodule whose files are not fetched; turn on submodules, or pull again", name)
 		}
 		// A link or a missing file is for the archive to judge.
 		if info, err := root.Lstat(name); err != nil || !info.Mode().IsRegular() || info.Size() > 1024 {

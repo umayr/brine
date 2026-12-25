@@ -74,6 +74,54 @@ test('connect a repository and add its stacks by keyboard', async ({ page }) => 
   await page.screenshot({ path: test.info().outputPath('stack-gone.png'), fullPage: true });
 });
 
+test('another address is reviewed and then changed, by keyboard', async ({ page }, info) => {
+  commit({ 'apps/web/compose.pkl': recipe });
+  await page.goto(base + '/repositories/homelab');
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(page.getByRole('table', { name: 'Folders' }).getByText('gone', { exact: true })).toHaveCount(0);
+
+  const moved = path.join(dir, 'moved', 'homelab');
+  execFileSync('git', ['clone', '-q', origin, moved]);
+  origin = moved;
+  commit({ 'apps/web/compose.pkl': recipe + '// at the new address\n', 'apps/new/compose.pkl': recipe });
+
+  const place = page.getByRole('region', { name: 'Address' });
+  const review = async words => {
+    await place.getByLabel('Address', { exact: true }).fill(moved);
+    await place.getByLabel('Address', { exact: true }).press('Enter');
+    await expect(place.getByRole('region', { name: 'web' })).toContainText(words);
+    await expect(place.locator('.repo-place')).not.toHaveClass(/htmx-added/); // its form works from then on
+  };
+  await review('at the new address');
+  await expect(place).toContainText('Nothing has changed yet');
+  await expect(place).toContainText('apps/new');
+  await expect(place.getByRole('region', { name: 'web' })).toContainText('Held until you apply its plan');
+  for (const [width, theme] of [[1440, 'light'], [1440, 'dark'], [390, 'light'], [390, 'dark']]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.setViewportSize({ width, height: 900 });
+    await fits(page);
+    await page.screenshot({ path: info.outputPath(`place-${width}-${theme}.png`), fullPage: true });
+  }
+  // What was reviewed is what is changed.
+  commit({ 'apps/web/compose.pkl': recipe + '// at the new address, later\n' });
+  await place.getByRole('button', { name: 'Change', exact: true }).press('Enter');
+  await expect(place.locator('#repo-place-result')).toContainText('look again');
+  await review('at the new address, later');
+  await place.getByRole('button', { name: 'Change', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.ui-meta')).toContainText(moved);
+
+  await place.getByLabel('Poll interval').fill('7m');
+  await place.getByLabel('Poll interval').press('Enter');
+  await expect(page.locator('.ui-meta')).toContainText('7 min');
+
+  await place.getByLabel('Address', { exact: true }).fill('https://user:synthetic@example.invalid/x.git');
+  await place.getByLabel('Address', { exact: true }).press('Enter');
+  await expect(place.locator('#repo-place-review')).toContainText('password');
+  await page.goto(base + '/stacks/web');
+  await page.screenshot({ path: info.outputPath('stack-moved.png'), fullPage: true });
+});
+
 for (const theme of ['light', 'dark']) {
   test(`the repository pages fit a phone, ${theme}`, async ({ page }, info) => {
     await page.emulateMedia({ colorScheme: theme });

@@ -61,6 +61,8 @@ type stackItem struct {
 	Stale      bool
 	Reading    bool
 	Unreadable bool
+	// Moving says that the stack is being moved to another host.
+	Moving bool
 
 	// Tags are the chips the row answers, and Filter the text the filter reads.
 	Tags, Filter string
@@ -131,7 +133,7 @@ func itemOf(row stackRow) stackItem {
 		Address: row.Address, Version: row.Version, Deployed: row.Deployed, Update: row.Updates > 0,
 		Stale: !row.Available && !row.ReadAt.IsZero(), Rank: levelRank[row.Level], Reading: row.Reading,
 	}
-	i.NotDeployed = row.NotDeployed
+	i.NotDeployed, i.Moving = row.NotDeployed, row.Moving
 	read := row.Available || i.Stale
 	i.AddressKnown = read
 	i.VersionKnown = read && row.Version != ""

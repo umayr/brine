@@ -398,6 +398,10 @@ func (h hostStacks) Remove(r *http.Request, stack, actor, confirm string) api.Ho
 	return run
 }
 
+func (h hostStacks) Moving(stack string) error {
+	return h.s.hostDeploys().NotMoving(context.Background(), stack)
+}
+
 // Hold keeps any request for the stack from starting until it is released.
 func (h hostStacks) Hold(ctx context.Context, stack string) (func(), error) {
 	if h.s.web == nil {

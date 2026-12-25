@@ -121,8 +121,9 @@ class Engine:
             self.run("build", "-q", "-t", ref, tmp)
 
     def inside(self, container):
-        """the second engine, running in a container of this one"""
-        return Engine("docker", self.argv + ["exec", "-i", container, "docker", "-H", "unix:///dsock/docker.sock"],
+        """the second engine, running in a container of this one. A join command's
+        secret reaches its client by name, on no command line"""
+        return Engine("docker", self.argv + ["exec", "-i", "-e", "BRINE_JOIN", container, "docker", "-H", "unix:///dsock/docker.sock"],
                       "/dsock/docker.sock", self.runner)
 
     def copy_images(self, other, refs):
@@ -644,6 +645,8 @@ class Stack:
             remove(self.engine, "rm", "-f", "-v", cid)
         for volume in ("data", "bak", "ctl"):
             remove(self.engine, "volume", "rm", f"{self.name}_{volume}")
+        for mark in self.engine.lines("volume", "ls", "-q", "--filter", f"label=dill.move-mark={self.name}"):
+            remove(self.engine, "volume", "rm", mark)
         for network in self.engine.lines("network", "ls", "--format", "{{.Name}}"):
             if network == self.name or network.startswith(self.name + "_"):  # Dill's is named as the stack
                 remove(self.engine, "network", "rm", network)
@@ -718,9 +721,10 @@ class Paired:
         self.case.note("volume", self.state, self.runner)
         self.case.note("container", self.agent, self.runner)
         args = ["run", "-d", "--name", self.agent, "--stop-timeout", "30", "-v", f"{self.state}:/var/lib/brine-agent"]
-        if self.runner is self.outer:
+        if self.outer.kind == "docker":
             flags = ["--engine-socket", "/dsock/docker.sock"]
-            args += ["--no-healthcheck", "--network", f"container:{self.dind}", "-v", f"{self.dsock}:/dsock"]
+            args += ["--no-healthcheck"] + (["--network", f"container:{self.dind}", "-v", f"{self.dsock}:/dsock"] if self.runner is self.outer
+                                            else ["--network", "host", "-v", "/dsock:/dsock"])
         else:
             socket_path = self.runner.host_socket
             flags = ["--engine", "podman", "--engine-socket", socket_path]
@@ -730,6 +734,12 @@ class Paired:
             args += ["-e", "BRINE_JOIN"]
         args += ["--entrypoint", "brine", image, "agent", "--state-dir", "/var/lib/brine-agent"] + flags
         self.runner.run(*args, env={"BRINE_JOIN": join} if join else None)
+
+    def beside_its_stacks(self):
+        """have the agent run on the engine it serves, as a real one does: it
+        copies data with the image of its own container"""
+        if self.runner is self.outer:
+            self.runner = self.engine
 
     def connected(self, host=None):
         """Brine's page says Connected while it is still checking the host, too. A fine host has the word on its mark only; releases up to v0.35.0 print it"""

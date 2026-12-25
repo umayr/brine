@@ -57,7 +57,15 @@ const (
 	// there. Only a container can tell, so a Plan reports it as deferred, and
 	// Apply looks after the pulls and before it changes anything.
 	CheckStorage = "storage.marker"
+	// CheckBoot is made when services have restart policy unless-stopped on a
+	// Podman that does not start those after a reboot. It is only
+	// [CheckUnknown]: whether anything starts them there depends on the host.
+	CheckBoot = "restart.boot"
 )
+
+// CheckExternalNetwork is the ID of the check in [Error.Checks] that names a
+// missing external network in its Resource.
+const CheckExternalNetwork = "network.external"
 
 // The IDs of the checks in [Error.Checks] of a recipe that needs what the engine
 // lacks.
@@ -646,6 +654,7 @@ func (ev *evaluated) checks(changes []Change, hooks []plan.HookStep, found obser
 	paths := bindPaths{root: ev.root, bindRoot: ev.bindRoot, ship: ev.ship}
 	out := append(bindChecks(ev.cfg, ev.stack, ev.request.SkipSnapshots, changes, hooks, paths, found.users), portChecks(ev.cfg, ev.stack, changes, found)...)
 	out = append(out, parentChecks(ev.cfg, ev.stack, changes, found.sight.seen)...)
+	out = append(out, bootChecks(ev.cfg, ev.stack, found.staysDown)...)
 	return ev.presented(append(out, dataChecks(ev.cfg, ev.stack, changes, found.composed)...))
 }
 
@@ -668,6 +677,23 @@ func parentChecks(cfg *config.DillConfig, stack string, changes []Change, seen b
 		}
 	}
 	return out
+}
+
+// bootChecks warns of the services that the engine leaves down after a reboot.
+func bootChecks(cfg *config.DillConfig, stack string, staysDown bool) []Check {
+	var names []string
+	for name, s := range cfg.Services {
+		if staysDown && s.Restart == "unless-stopped" {
+			names = append(names, s.EffectiveContainerName(stack, name))
+		}
+	}
+	if names == nil {
+		return nil
+	}
+	slices.Sort(names)
+	return []Check{{ID: CheckBoot, Status: CheckUnknown, Resource: Resource{Kind: Container, Name: strings.Join(names, ", ")},
+		Detail: `after a reboot this Podman starts only containers with restart = "always", so what has "unless-stopped" stays down`,
+		Remedy: `use restart = "always" on this host, or a newer Podman`}}
 }
 
 // presented are checks without the recipe's values, sorted.

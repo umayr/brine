@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
@@ -75,7 +76,10 @@ func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*age
 	}
 	features := []agentapi.Feature{agentapi.Feature_FEATURE_SAVED_LOGINS, agentapi.Feature_FEATURE_DISK_USAGE}
 	if a.rollback {
-		features = append(features, agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS)
+		features = append(features, agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS, agentapi.Feature_FEATURE_STORAGE)
+	}
+	if e, ok := a.Engine.(agentEngine); ok && e.networks != nil {
+		features = append(features, agentapi.Feature_FEATURE_NETWORKS)
 	}
 	if e, ok := a.Engine.(agentEngine); ok && e.scenario == "compose" {
 		features = append(features, agentapi.Feature_FEATURE_DESCRIBE_PROJECT, agentapi.Feature_FEATURE_DESCRIBE_PROJECTS)
@@ -120,6 +124,11 @@ func (fixtureAgent) UploadProject(stream grpc.ClientStreamingServer[agentapi.Upl
 
 func (a fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentapi.PlanResponse, error) {
 	req := r.GetRequest()
+	if e, ok := a.Engine.(agentEngine); ok && e.networks != nil && !e.networks.has(missingNetworkName) {
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "engine_error", Checks: []*agentapi.PlanCheck{
+			{Id: host.CheckExternalNetwork, Status: "fail", Resource: &agentapi.DeployResource{Kind: "network", Name: missingNetworkName}},
+		}}}}, nil
+	}
 	plan := &agentapi.DeployPlan{Stack: req.GetStack(), Action: req.GetAction().String(), Digest: "fixture-digest"}
 	if action := req.GetAction(); action == agentapi.DeployAction_DEPLOY_ACTION_UP || action == agentapi.DeployAction_DEPLOY_ACTION_UNSPECIFIED {
 		plan.Images = &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Reference: fixtureUpdateImage, Pull: "missing", Services: []string{"web"}}}}
@@ -279,8 +288,11 @@ func fixtureCheckout(st *store.FSStore, name, repo, origin string) error {
 
 func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gitStacks, rollback bool, eng *fixtureEngine, secrets *secretfiles.Manager, logins *registrylogin.Store) (func(), *hostdeploy.Store, error) {
 	if rollback {
-		for _, name := range []string{rollbackRefusedStack, earlierStack} {
+		for _, name := range []string{rollbackRefusedStack, earlierStack, photosStack, musicStack} {
 			recipe := fixturePkl(name)
+			if name == photosStack || name == musicStack {
+				recipe += "\n// expect { new StorageMarker { name = \"nas\" } }\n"
+			}
 			if name == earlierStack {
 				recipe += "\nlocal dbImage = \"" + fixtureVersionedImage + "\"\n"
 			}
@@ -316,6 +328,10 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 	}
 	access := func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
 	service := fixtureAgent{rollback: rollback, written: &sync.Map{}, Service: &agenthost.Service{Version: "fixture", Access: access, Engine: agentEngine{eng}, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}, access: access}
+	if eng.networks != nil {
+		// A removal waits for no deploy, which needs a deployer to ask.
+		service.EnableDeploy(&agenthost.Deploying{Deployer: idleDeployer{}, Snapshots: dir})
+	}
 	local, err := agentlink.ServeLocal(service, access, log.Printf)
 	if err != nil {
 		return nil, nil, err
@@ -336,6 +352,13 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 	h.EnableHostDeploys(svc)
 	if rollback || eng.scenario == "compose" {
 		h.EnableImageUpdates(filepath.Join(dir, "update-checks.json"))
+		since := time.Now().Add(-12 * time.Minute)
+		h.EnableReliability(func(s *store.Stack) ([]string, time.Time) {
+			if s.Name != photosStack {
+				return nil, time.Time{}
+			}
+			return []string{"web"}, since
+		})
 	}
 	h.EnableLocalDeploys()
 	return local.Close, records, nil

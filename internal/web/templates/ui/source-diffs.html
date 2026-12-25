@@ -1,0 +1,4 @@
+{{/* ui/source-diffs: files as they are and would be, a list of web.sourceDiff. */ -}}
+{{define "ui/source-diffs"}}<ul class="stack-files">{{range .}}<li><code>{{.Path}}</code> · {{.Change}}
+  {{if .Unavailable}}<p class="stack-help">{{.Unavailable}}</p>{{end}}
+  {{if .Lines}}<pre class="ui-diff-src" tabindex="0" aria-label="Source diff for {{.Path}}">{{range .Lines}}<span class="ui-diff-src-{{.Kind}}">{{.Prefix}} {{.Text}}{{if .Unterminated}} <span class="stack-help">[no trailing newline]</span>{{end}}</span>{{end}}</pre>{{end}}</li>{{end}}</ul>{{end}}

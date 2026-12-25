@@ -66,8 +66,8 @@ recipe settings, and Brine says to upgrade it. Development builds are not
 version-checked.
 
 **Move a stack to another target.** Normally, **Details → Target → Set target**.
-It moves and removes nothing; to take the data along, follow
-[move a stack to another host](moving-a-stack.md). Git auto-deploy, if on, follows the stack to the
+It moves and removes nothing; to take the data along, use **Move to another host**
+beside it ([how](moving-a-stack.md)). Git auto-deploy, if on, follows the stack to the
 new target. The change is refused while the stack has containers on its current
 target or a request with no final answer. The new host needs deploy access, and
 `config.engine` must match its engine.
@@ -119,6 +119,8 @@ until they expire. Stacks bound to it can only be moved or forgotten.
   are for the filesystem holding the agent's container. If `/proc` and the
   engine disagree about memory (as in some LXC setups), CPU, memory and load are
   left out. Missing values are never shown as zero.
+- When a stack moves with its data, its volumes and data folders go through Brine
+  to the other host. Brine does not store them.
 - An agent cannot stop or restart its own container. Do that on the host.
 - Planning needs deploy access, because Pkl can read files and the network.
 
@@ -166,6 +168,22 @@ root); otherwise it refuses and says why.
   it until it restarts.
 - A marker left by an agent that is gone can be removed with
   `docker volume rm <name>` (`podman volume rm`).
+
+### A stack that moves with its data
+
+While a stack's data is copied to another host, both hosts carry a mark: an empty
+volume labelled `dill.move-mark` and a note in the agent's state folder. Nothing
+starts a marked stack: deploys, start, restart, recover, jobs, snapshots and `dill`
+are refused, naming the other host and the move. Stopping and removing containers
+works; deleting its volumes does not. The new host's mark goes when the move ends.
+**The old host's stays**, so that the app never runs twice, until the move is
+cancelled there. A move never deletes a volume of the old host.
+
+Data is read and written by short-lived containers, named
+`dill-move-…-helper`, from the image the agent itself runs in. An agent that runs
+as a plain program uses `ghcr.io/umayr/brine` of its own version, which has to be
+on that host's engine; a development build cannot move data. A helper left by an
+agent that was killed is removed when the agent starts again.
 
 ## Hosts and their pages
 

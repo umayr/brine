@@ -74,6 +74,10 @@ func (h *Handler) containerGroup(w http.ResponseWriter, r *http.Request) {
 	var g hostGroup
 	if id == localGroupID {
 		g = h.localGroupOf(r.Context(), kind)
+		if kind == kindResources && g.State == groupRows {
+			g.Net = h.localNetworks(r, &g.Resources)
+			g.Count = resourceCount(g.Resources)
+		}
 	} else {
 		host, ok := h.hosts.dir.Get(id)
 		if !ok {
@@ -82,6 +86,13 @@ func (h *Handler) containerGroup(w http.ResponseWriter, r *http.Request) {
 		}
 		g = h.hosts.engines.groupOf(r.Context(), host, kind)
 		g.Name = h.hostName(host.ID)
+		if kind == kindResources && (g.State == groupRows || g.State == groupStale) {
+			g.Net = h.networkList(r, host, g.Name, g.Resources)
+			// What was read earlier is not acted on.
+			if g.State == groupStale {
+				g.Net.Off = "These may be out of date."
+			}
+		}
 	}
 	g.limit(mayOf(r))
 	if kind == kindContainers {

@@ -23,7 +23,8 @@ and a private address (ntfy at home) needs `--webhooks-allow-private-cidr`.
 On by default: [an app broke](#an-app-broke), a deploy failed or its outcome is unknown (a partly failed deploy
 counts as failed), an update was rolled back, a paired host is gone for five
 minutes and is back, a backup failed (a stack's or Brine's own), a snapshot
-save failed, a scheduled run was skipped, an automatic deploy (Git, trigger or
+save failed, a scheduled run was skipped, a [move](moving-a-stack.md#with-brine) of a
+stack waits for you (with failed deploys), an automatic deploy (Git, trigger or
 [update rule](deploying.md#updates-by-themselves)) is waiting for you: refused
 before anything was sent, with the reason's word as the page shows it. A trigger
 refused because [an agent wrote the
@@ -59,6 +60,10 @@ service breaking is told too.
 One more message says the stack is fine again, once those services run and
 nothing of the stack has been wrong for five minutes. So an app that keeps
 breaking is told once. One that you stop or remove instead is not called fine.
+
+The same choice tells of an app that
+[waits for its storage](reliability.md) too long, whose storage is gone while it
+runs, or that is still unhealthy after Brine restarted it.
 
 Not told: containers that you or Brine stopped, jobs, a one-off service that
 ended well, and anything while a request on the stack is open. A host that cannot

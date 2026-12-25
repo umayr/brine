@@ -1,7 +1,5 @@
 <p>Entrypoint: <code>{{.View.EntryBefore}}</code>{{if ne .View.EntryBefore .View.EntryAfter}} → <code>{{.View.EntryAfter}}</code>{{end}}</p>
-<ul class="stack-files">{{range .View.Files}}<li><code>{{.Path}}</code> · {{.Change}}
-  {{if .Unavailable}}<p class="stack-help">{{.Unavailable}}</p>{{end}}
-  {{if .Lines}}<pre class="ui-diff-src" tabindex="0" aria-label="Source diff for {{.Path}}">{{range .Lines}}<span class="ui-diff-src-{{.Kind}}">{{.Prefix}} {{.Text}}{{if .Unterminated}} <span class="stack-help">[no trailing newline]</span>{{end}}</span>{{end}}</pre>{{end}}</li>{{end}}</ul>
+{{template "ui/source-diffs" .View.Files}}
 <p class="stack-help">The workspace's files stay in the stack's folder. Only the source changes; nothing is deployed.</p>
 <form hx-post="/web/repositories/{{.ID}}/switch/apply" hx-target="#repo-switch-result" hx-disabled-elt="find button">
   <input type="hidden" name="stack" value="{{.View.Stack}}"><input type="hidden" name="folder" value="{{.View.Folder}}"><input type="hidden" name="token" value="{{.View.Token}}">

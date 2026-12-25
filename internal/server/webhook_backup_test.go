@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -40,6 +41,13 @@ func TestStackBackupRunsItsJobOnTheHost(t *testing.T) {
 		req.GetJobName() != "backup" || req.GetRetryJob() || req.GetRecipe().GetVariables()["BRINE_BACKUP_ID"] != "20300101T100000Z-abc" {
 		t.Fatalf("%+v applies=%d last=%v", got, host.applies, req)
 	}
+
+	// The data of a stack that is being moved is left alone.
+	s.hostDeploys().Moving = func(string) error { return hostdeploy.ErrStackMoving }
+	if got := execute("moving"); got.Status != "rejected" || got.Reason != "stack_moving" || host.applies != 1 {
+		t.Fatalf("%+v applies=%d", got, host.applies)
+	}
+	s.hostDeploys().Moving = nil
 
 	// No answer is unknown, and that unresolved request is not sent again.
 	host.outcome = ""
