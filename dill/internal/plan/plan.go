@@ -71,6 +71,18 @@ type HookStep struct {
 	Manual bool `json:"manual,omitempty"`
 }
 
+// HookChange is the change that a service's up hooks are matched with, "" if
+// none run.
+func (k ChangeKind) HookChange() string {
+	switch k {
+	case KindCreate:
+		return "create"
+	case KindRecreate:
+		return "replace"
+	}
+	return ""
+}
+
 func (p *Plan) PopulateHooks(cfg *config.DillConfig) {
 	p.Hooks, p.Snapshots = nil, nil
 	// A service that is replaced on another image saves its data first. A tag
@@ -85,14 +97,10 @@ func (p *Plan) PopulateHooks(cfg *config.DillConfig) {
 		ids := map[string]int{}
 		for _, ch := range p.Changes {
 			svc := cfg.Services[ch.Service]
-			if svc == nil || (ch.Kind != KindCreate && ch.Kind != KindRecreate) {
+			if svc == nil {
 				continue
 			}
-			change := "create"
-			if ch.Kind == KindRecreate {
-				change = "replace"
-			}
-			for _, j := range config.MatchedJobs(svc.Hooks, phase, change) {
+			for _, j := range config.MatchedJobs(svc.Hooks, phase, ch.Kind.HookChange()) {
 				i, ok := ids[j]
 				if !ok {
 					i = len(p.Hooks)

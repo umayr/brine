@@ -57,9 +57,7 @@ func checkRollback(cfg *Config, p *plan.Plan) error {
 		if svc == nil {
 			return refuse("service %q is not in the configuration", ch.Service)
 		}
-		change := hookChange(dag.ActionCreate)
 		if ch.Kind == plan.KindRecreate {
-			change = hookChange(dag.ActionRecreate)
 			if why := sharedNetwork(ch.Service, svc, owns); why != "" {
 				return refuse("%s", why)
 			}
@@ -72,7 +70,7 @@ func checkRollback(cfg *Config, p *plan.Plan) error {
 			}
 		}
 		for _, phase := range []string{"beforeUp", "afterUp"} {
-			if jobs := config.MatchedJobs(svc.Hooks, phase, change); len(jobs) > 0 {
+			if jobs := config.MatchedJobs(svc.Hooks, phase, ch.Kind.HookChange()); len(jobs) > 0 {
 				return refuse("service %q runs job %q, whose effects stay", ch.Service, jobs[0])
 			}
 		}
@@ -111,7 +109,7 @@ func ReplaceRefusal(cfg *Config, name string) string {
 		return why
 	}
 	for _, phase := range []string{"beforeUp", "afterUp"} {
-		if jobs := config.MatchedJobs(svc.Hooks, phase, hookChange(dag.ActionRecreate)); len(jobs) > 0 {
+		if jobs := config.MatchedJobs(svc.Hooks, phase, plan.KindRecreate.HookChange()); len(jobs) > 0 {
 			return fmt.Sprintf("service %q runs job %q, whose effects stay", name, jobs[0])
 		}
 	}

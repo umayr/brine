@@ -61,12 +61,6 @@ func runJobs(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 	return r.run(ctx, names)
 }
 
-func hookChange(a dag.Action) string {
-	if a == dag.ActionCreate {
-		return "create"
-	}
-	return "replace"
-}
 func hookPrerequisites(c *config.DillConfig, h *config.LifecycleHooks) []string {
 	seen := map[string]bool{}
 	deps := map[string]bool{}

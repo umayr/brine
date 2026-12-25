@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/umayr/brine/dill/internal/config"
-	"github.com/umayr/brine/dill/internal/dag"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
@@ -27,14 +26,14 @@ func storageAs(err error, kind, name string) error {
 // checkStorage looks for the storage markers of everything a deployment creates,
 // and reports all that fail. The probes look again; this pass is for a caller
 // that changes something, such as files, before they run. It needs the images.
-func checkStorage(ctx context.Context, engine orchestrator.Engine, stack string, selected map[string]*config.Service, actions map[string]dag.Action, jobs *jobRun, hookJobs, snapshots []string) error {
+func (d *deployment) checkStorage(ctx context.Context, jobs, snapshots []string) error {
 	failed := &orchestrator.StorageError{}
 	check := func(kind, name string, workload *config.Service) error {
 		only, err := workload.ExpectedStorage()
 		if err != nil || only == nil {
 			return err
 		}
-		err = storageAs(engine.ProbeService(ctx, name, only, stack, orchestrator.StartOptions{}), kind, name)
+		err = storageAs(d.engine.ProbeService(ctx, name, only, d.Stack, orchestrator.StartOptions{}), kind, name)
 		var storage *orchestrator.StorageError
 		if errors.As(err, &storage) {
 			failed.Failures = append(failed.Failures, storage.Failures...)
@@ -42,20 +41,18 @@ func checkStorage(ctx context.Context, engine orchestrator.Engine, stack string,
 		}
 		return err
 	}
-	for _, name := range slices.Sorted(maps.Keys(actions)) {
-		if a := actions[name]; a == dag.ActionCreate || a == dag.ActionRecreate {
-			if err := check(orchestrator.StorageOfService, name, selected[name]); err != nil {
-				return err
-			}
+	for _, name := range slices.Sorted(maps.Keys(d.changes)) {
+		if err := check(orchestrator.StorageOfService, name, d.selected[name]); err != nil {
+			return err
 		}
 	}
-	if err := jobs.mounting(hookJobs, func(name string, j *config.Job) error {
+	if err := d.jobs.mounting(jobs, func(name string, j *config.Job) error {
 		return check(orchestrator.StorageOfJob, name, j.Workload())
 	}); err != nil {
 		return err
 	}
 	for _, name := range snapshots {
-		if err := check(orchestrator.StorageOfSnapshot, name, selected[name].Snapshot.Workload()); err != nil {
+		if err := check(orchestrator.StorageOfSnapshot, name, d.selected[name].Snapshot.Workload()); err != nil {
 			return err
 		}
 	}
