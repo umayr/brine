@@ -177,7 +177,8 @@ with `"always"`, Docker would start after a reboot what you stopped.
 - **Why:** the folder's label does not let containers use it. Dill changes a label
   only when the recipe asks. This is not tested on a host with SELinux.
 - **Do:** set [`relabel`](../dill/docs/recipe.md) on the mount. For a folder of the
-  system it is refused: mount a folder of the app's own.
+  system it is refused: mount a folder of the app's own. Podman does not say
+  which mounts of a running project have `z` or `Z`: after bringing one in, set it.
 
 ## Moving the engine socket breaks triggers and backups
 
