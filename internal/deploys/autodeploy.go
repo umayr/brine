@@ -50,8 +50,8 @@ func (s *Service) AutoDeploys(stack *store.Stack) bool {
 }
 
 // ErrAutoDeployOff means the stack has no Git auto-deploy to run: it is not a
-// Git stack, auto-deploy is off, its Git policy belongs to the remote path, or it
-// does not deploy through an agent (a local stack while local deploys are off).
+// Git stack, auto-deploy is off, or it does not deploy through an agent (a local
+// stack while local deploys are off).
 var ErrAutoDeployOff = errors.New("Git auto-deploy does not run for this stack")
 
 // ErrGitPull means the checkout could not be pulled, so nothing was deployed.
@@ -159,8 +159,7 @@ func (s *Service) AutoDeployGit(ctx context.Context, name string) (AutoDeployRes
 	if err != nil {
 		return out, fmt.Errorf("%w: %v", ErrGitBusy, err)
 	}
-	var once sync.Once
-	unlock := func() { once.Do(lock) }
+	unlock := sync.OnceFunc(lock)
 	defer unlock()
 	// A repository's copy pulls from the local checkout, which would look up to
 	// date while the repository cannot be fetched.

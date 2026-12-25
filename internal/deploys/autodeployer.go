@@ -194,19 +194,18 @@ func (g *AutoDeployer) pass(ctx context.Context, name string) (out AutoDeployRes
 	return
 }
 
-// note logs what a pass did, once while the commit and the words stay the same,
-// and reports whether it did. The caller holds mu.
-func (g *AutoDeployer) note(name, commit, msg string) bool {
+// note logs what a pass did, once while the commit and the words stay the same.
+// The caller holds mu.
+func (g *AutoDeployer) note(name, commit, msg string) {
 	key := commit + "\x00" + msg
 	if g.logged[name] == key {
-		return false
+		return
 	}
 	g.logged[name] = key
 	if commit == "" {
 		commit = "unknown revision"
 	}
 	g.logf("git auto-deploy: stack %q at %s %s", name, commit, msg)
-	return true
 }
 
 // gitAutoStatus is what a pass came to, for the stack's pages, and whether there

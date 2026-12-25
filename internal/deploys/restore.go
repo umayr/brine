@@ -20,7 +20,7 @@ import (
 // Restore puts one snapshot back. pause turns Git auto-deploy off before
 // anything is sent.
 func (s *Service) Restore(ctx context.Context, name, by, service, snapshot, confirm string, unrecorded, pause bool) (hostdeploy.AutomateResult, error) {
-	in, stack, err := s.input(ctx, name, by, hostdeploy.ActionUp, confirm, nil)
+	in, stack, err := s.input(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUp, SendOptions: hostdeploy.SendOptions{Confirm: confirm}})
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -67,11 +67,8 @@ func (s *Service) DataUnknown(stack *store.Stack) []hostdeploy.Unknown {
 		return nil
 	}
 	records, err := s.Requests.Store.ListSince(stack.Name, stack.CreatedAt)
-	if err != nil {
-		return nil
-	}
-	noted, err := s.Requests.Store.Noted(stack.Name)
-	if err != nil {
+	noted, unread := s.Requests.Store.Noted(stack.Name)
+	if err != nil || unread != nil {
 		return nil
 	}
 	return noted.With(hostdeploy.DataUnknown(records, host), records, host, stack.CreatedAt)
@@ -80,7 +77,7 @@ func (s *Service) DataUnknown(stack *store.Stack) []hostdeploy.Unknown {
 // Accept runs services on data a restore left unknown. fresh saves nothing of
 // it first.
 func (s *Service) Accept(ctx context.Context, name, by string, services []string, confirm string, mayBeWriting, fresh bool) (hostdeploy.AutomateResult, error) {
-	in, stack, err := s.input(ctx, name, by, hostdeploy.ActionUp, confirm, nil)
+	in, stack, err := s.input(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUp, SendOptions: hostdeploy.SendOptions{Confirm: confirm}})
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -127,12 +124,8 @@ type GoBackResult struct {
 // pause turns Git auto-deploy off before anything is sent.
 func (s *Service) GoBack(ctx context.Context, name, by, earlier string, pause bool) (GoBackResult, error) {
 	var out GoBackResult
-	stack, err := s.stacks.Get(name)
+	in, stack, err := s.input(ctx, name, hostdeploy.PlanInput{Actor: by, DeployOptions: hostdeploy.DeployOptions{GoBack: earlier, Rollback: hostdeploy.IfSupported}})
 	if err != nil {
-		return out, err
-	}
-	in := hostdeploy.PlanInput{Actor: by, DeployOptions: hostdeploy.DeployOptions{GoBack: earlier, Rollback: hostdeploy.IfSupported}}
-	if err := s.fill(ctx, stack, &in, nil); err != nil {
 		return out, err
 	}
 	if pause && s.AutoDeploys(stack) {

@@ -80,7 +80,7 @@ func (w MoveWork) input(ctx context.Context, m moves.Move, host string, action h
 	if _, err := w.stack(m); err != nil {
 		return hostdeploy.PlanInput{}, err
 	}
-	in, _, err := w.Deploys.input(ctx, m.Stack, m.By.Name, action, m.Stack, nil)
+	in, _, err := w.Deploys.input(ctx, m.Stack, hostdeploy.PlanInput{Actor: m.By.Name, Action: action, SendOptions: hostdeploy.SendOptions{Confirm: m.Stack}})
 	in.Host = host
 	return in, err
 }

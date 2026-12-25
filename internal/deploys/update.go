@@ -160,7 +160,7 @@ func (s *Service) review(ctx context.Context, rec *hostdeploy.Record, pulls host
 
 // ApplyUpdate is the second step: it applies the update UpdatePull planned.
 func (s *Service) ApplyUpdate(ctx context.Context, name, by, requestID string) (hostdeploy.AutomateResult, error) {
-	in, _, err := s.input(ctx, name, by, hostdeploy.ActionUpdate, "", nil)
+	in, _, err := s.input(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUpdate})
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
