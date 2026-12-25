@@ -988,7 +988,10 @@ config {{
     review = re.search(r'name="review" value="([^"]+)"', page)
     ensure(review, "the review offers to move", page_text(page)[:1500])
     post("start", review=review.group(1), confirm=old.name)
-    wait_for(lambda: last().get("bytes") or last()["state"] != "moving", 120, "the copy to go on", every=0.1)
+    def copies(now):  # the survey before it reports bytes too
+        return now["state"] != "moving" or now["step"] == "copy" and now.get("bytes")
+
+    wait_for(lambda: copies(last()), 120, "the copy to go on", every=0.1)
     ensure(last()["step"] == "copy", "it copies", last())
     ensure(old.op()["outcome"] != "success" and not old.containers(), "a deploy is refused while it moves")
     brine.kill()
