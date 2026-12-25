@@ -6,13 +6,14 @@ import (
 	"sort"
 )
 
-// validatePublishedPorts rejects two services that publish the same host port
-// and protocol on overlapping addresses. A wildcard or unset address overlaps
-// every address; two different specific addresses do not. Port 0 requests a
-// dynamic port and never conflicts. Services are checked in name order so the
-// message is stable.
+// validatePublishedPorts rejects a host port and protocol that is published
+// twice on overlapping addresses. A wildcard or unset address overlaps every
+// address, except that one service may publish on 0.0.0.0 and on ::, which
+// Docker can do; two different specific addresses do not overlap. Port 0
+// requests a dynamic port and never conflicts. Services are checked in name
+// order so the message is stable.
 func validatePublishedPorts(services map[string]*Service) error {
-	type binding struct{ service, ip string }
+	type binding struct{ service, ip, declared, target string }
 	names := make([]string, 0, len(services))
 	for name := range services {
 		names = append(names, name)
@@ -35,11 +36,17 @@ func validatePublishedPorts(services map[string]*Service) error {
 			ip := canonicalHostIP(p.HostIP)
 			key := p.Protocol + "/" + p.Published
 			for _, prior := range seen[key] {
-				if prior.service != name && (ip == "" || prior.ip == "" || ip == prior.ip) {
+				if ip != "" && prior.ip != "" && ip != prior.ip {
+					continue
+				}
+				if prior.service != name {
 					return fmt.Errorf("services %q and %q both publish host port %s/%s (%s and %s)", prior.service, name, p.Published, p.Protocol, hostIPLabel(prior.ip), hostIPLabel(ip))
 				}
+				if !otherFamily(prior.declared, p.HostIP) {
+					return fmt.Errorf("service %q publishes host port %s/%s twice (container port %s on %s, %s on %s)", name, p.Published, p.Protocol, prior.target, hostIPLabel(prior.ip), p.Target, hostIPLabel(ip))
+				}
 			}
-			seen[key] = append(seen[key], binding{name, ip})
+			seen[key] = append(seen[key], binding{name, ip, p.HostIP, p.Target})
 		}
 	}
 	return nil
@@ -53,6 +60,12 @@ func canonicalHostIP(raw string) string {
 		return ""
 	}
 	return ip.String()
+}
+
+// otherFamily reports whether one address is IPv4 and the other IPv6.
+func otherFamily(a, b string) bool {
+	x, y := net.ParseIP(a), net.ParseIP(b)
+	return x != nil && y != nil && (x.To4() == nil) != (y.To4() == nil)
 }
 
 func hostIPLabel(ip string) string {

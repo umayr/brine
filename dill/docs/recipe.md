@@ -138,7 +138,7 @@ Mounts (every `target` is an absolute container path other than `/`):
 - `propagation` is `private`, `rprivate` (default), `shared`, `rshared`, `slave` or `rslave`. The `shared` and `slave` modes need a shared host mount; rootless Podman may refuse them.
 - `expect = new StorageMarker { id = "…"; file = ".dill-storage" }` refuses to use the wrong storage. Needs an absolute `source`. See [storage markers](data.md#storage-markers).
 
-`Port`: `target` (1 to 65535), `published` (0 to 65535; 0 picks a free port; omitted publishes nothing), `protocol` (`tcp` default, `udp`, `sctp`), `hostIp` (needs `published`). Two services cannot publish the same port and protocol on overlapping addresses; an unset, `0.0.0.0` or `::` address overlaps everything.
+`Port`: `target` (1 to 65535), `published` (0 to 65535; 0 picks a free port; omitted publishes nothing), `protocol` (`tcp` default, `udp`, `sctp`), `hostIp` (needs `published`). Two services cannot publish the same port and protocol on overlapping addresses; an unset, `0.0.0.0` or `::` address overlaps everything. Nor can one service, except on `0.0.0.0` and `::` together.
 
 `NetworkAttachment`: `network` (a declared name or `"default"`), `aliases` (distinct), and fixed `ipv4Address`, `ipv6Address`, `macAddress`. An IP address needs a network with a subnet holding it: a managed one that declares it, or an external one.
 

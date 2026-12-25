@@ -44,12 +44,17 @@ type VolumeMount struct {
 }
 
 // NormalizePorts converts the raw Port objects into concrete PortBinding values.
+// The same host port given twice in the same words is one: Docker would refuse
+// the second, once the container before it has been stopped.
 func NormalizePorts(raw []json.RawMessage) ([]PortBinding, error) {
 	out := make([]PortBinding, 0, len(raw))
 	for i, r := range raw {
 		pb, err := normalizePort(r)
 		if err != nil {
 			return nil, fmt.Errorf("port[%d]: %w", i, err)
+		}
+		if pb.Published != "" && pb.Published != "0" && slices.Contains(out, pb) {
+			continue
 		}
 		out = append(out, pb)
 	}
