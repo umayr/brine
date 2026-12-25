@@ -186,15 +186,6 @@ func (r *moveRig) start() {
 	}
 }
 
-func has(t *testing.T, page string, want ...string) {
-	t.Helper()
-	for _, s := range want {
-		if !strings.Contains(page, s) {
-			t.Errorf("the page lacks %q", s)
-		}
-	}
-}
-
 // While the move waits, everything else that would act on the stack is refused,
 // and its pages say so. Then it goes on, and back.
 func TestMoveOfAStackThroughItsPages(t *testing.T) {
@@ -209,10 +200,10 @@ func TestMoveOfAStackThroughItsPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	has(t, r.page("/stacks/example"), `href="/stacks/example/move"`)
+	contains(t, r.page("/stacks/example"), `href="/stacks/example/move"`)
 	r.new.move.Spoil = 1
 	r.review()
-	has(t, r.page("/stacks/example/move"), "example_db", "saved snapshots stay here", "The trigger nightly", "Take down and move")
+	contains(t, r.page("/stacks/example/move"), "example_db", "saved snapshots stay here", "The trigger nightly", "Take down and move")
 	r.start()
 	r.until("waiting", func() bool { return r.last().Waits() })
 	if v := r.last(); v.Step != moves.Copy || v.Why.Code != "copy_differs" || r.old.appliesNow() != 1 {
@@ -250,10 +241,10 @@ func TestMoveOfAStackThroughItsPages(t *testing.T) {
 	if r.old.appliesNow() != 1 || r.new.appliesNow() != 0 {
 		t.Error("something was sent")
 	}
-	has(t, r.page("/stacks/example/move"), "Waits for you", "neither host starts it", `id="move-continue"`, `id="move-cancel"`)
-	has(t, r.page("/stacks/example"), "waits for you", "Open move")
-	has(t, r.page("/web/stacks"), "move waits for you", `href="/stacks/example/move"`)
-	has(t, r.page("/attention"), "Move waits for you", `href="/stacks/example/move"`)
+	contains(t, r.page("/stacks/example/move"), "Waits for you", "neither host starts it", `id="move-continue"`, `id="move-cancel"`)
+	contains(t, r.page("/stacks/example"), "waits for you", "Open move")
+	contains(t, r.page("/web/stacks"), "move waits for you", `href="/stacks/example/move"`)
+	contains(t, r.page("/attention"), "Move waits for you", `href="/stacks/example/move"`)
 
 	id := r.last().ID
 	if w := r.form(r.owner, moveAt+"/continue", url.Values{"move": {id}}); w.Code != http.StatusSeeOther {
@@ -263,7 +254,7 @@ func TestMoveOfAStackThroughItsPages(t *testing.T) {
 	if st, _ = r.s.Stacks.Get("example"); st.Host != "h1" || r.new.appliesNow() != 0 {
 		t.Fatalf("target %q, %d applied on the new host", st.Host, r.new.appliesNow())
 	}
-	has(t, r.page("/stacks/example/move"), "The trigger nightly", "is still for", "docker volume rm example_db", "Return to the old copy", "is lost to it")
+	contains(t, r.page("/stacks/example/move"), "The trigger nightly", "is still for", "docker volume rm example_db", "Return to the old copy", "is lost to it")
 	if got := run(d, trigger, "tied"); got.Status != "rejected" {
 		t.Errorf("a trigger of the old host ran: %+v", got)
 	}
@@ -287,7 +278,7 @@ func TestMoveOfAStackThroughItsPages(t *testing.T) {
 
 	r.s.audit.Flush()
 	log := r.page("/settings/audit")
-	has(t, log, "stack.move.start", "stack.move.survey", "stack.move.down", "stack.move.copy", "stack.move.finish", "stack.move.continue", "stack.move.return")
+	contains(t, log, "stack.move.start", "stack.move.survey", "stack.move.down", "stack.move.copy", "stack.move.finish", "stack.move.continue", "stack.move.return")
 	deliveries, err := r.s.webhooks.Deliveries(t.Context(), endpoint.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -314,7 +305,7 @@ func TestReturnFromAMoveThatWaitsAtItsEnd(t *testing.T) {
 	if st, _ := r.s.Stacks.Get("example"); v.Step != moves.Finish || st.Host != "h1" {
 		t.Fatalf("on %q: %+v", st.Host, v)
 	}
-	has(t, r.page("/stacks/example/move"), "Return to the old copy")
+	contains(t, r.page("/stacks/example/move"), "Return to the old copy")
 	if w := r.form(r.owner, moveAt+"/return", url.Values{"move": {v.ID}, "confirm": {"example"}}); w.Code != http.StatusSeeOther {
 		t.Fatalf("return: %d %s", w.Code, w.Body)
 	}
@@ -347,7 +338,7 @@ func TestMoveRefusals(t *testing.T) {
 			tc.set(r)
 			id := r.review()
 			page := r.page("/stacks/example/move")
-			has(t, page, "cannot be moved yet", tc.want)
+			contains(t, page, "cannot be moved yet", tc.want)
 			if strings.Contains(page, `id="move-start"`) {
 				t.Error("the page offers to start")
 			}

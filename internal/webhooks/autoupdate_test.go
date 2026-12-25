@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // ruleDispatcher offers changes and answers each run with result.
@@ -53,7 +55,7 @@ func saveRule(t *testing.T, s *Service, r Trigger) Trigger {
 // queued are the requests of a rule, newest first.
 func queued(t *testing.T, s ruled, id string) []IncomingRequest {
 	t.Helper()
-	must(t, s.with(s.d).queueSchedules(context.Background(), s.now()))
+	testutil.OK(t, s.with(s.d).queueSchedules(context.Background(), s.now()))
 	all, err := s.Requests(context.Background(), id)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +69,7 @@ func finish(t *testing.T, s ruled, result TriggerResult) IncomingRequest {
 	if err != nil {
 		t.Fatal(err)
 	}
-	must(t, s.finishIncoming(r, result))
+	testutil.OK(t, s.finishIncoming(r, result))
 	return r
 }
 
@@ -268,7 +270,7 @@ func TestRuleDoesNotRepeatAFailedVersion(t *testing.T) {
 	finish(t, s, TriggerResult{Status: "completed", Outcome: "failure", Reason: "rolled_back"})
 	for range 40 { // longer than its requests are kept
 		*now = now.Add(24 * time.Hour)
-		must(t, s.prune(ctx))
+		testutil.OK(t, s.prune(ctx))
 	}
 	if got := queued(t, s, saved.ID); len(got) != 0 {
 		t.Fatal("the version that failed was tried again", got)
@@ -285,7 +287,7 @@ func TestRuleDoesNotRepeatAFailedVersion(t *testing.T) {
 	if got := queued(t, s, saved.ID); len(got) != 1 {
 		t.Fatal("queued after an unknown outcome", got)
 	}
-	must(t, s.DeleteStackTriggers(ctx, "p"))
+	testutil.OK(t, s.DeleteStackTriggers(ctx, "p"))
 	var held int
 	if s.db.QueryRow("SELECT COUNT(*) FROM update_holds").Scan(&held) != nil || held != 0 {
 		t.Fatal("a deleted stack's versions are kept", held)
@@ -298,7 +300,7 @@ func TestChangedRuleCancelsWhatItQueued(t *testing.T) {
 	saved := saveRule(t, s.Service, rule("p"))
 	*now = now.Add(2 * time.Hour)
 	queued(t, s, saved.ID)
-	must(t, s.DeleteTrigger(context.Background(), saved.ID, saved.Version))
+	testutil.OK(t, s.DeleteTrigger(context.Background(), saved.ID, saved.Version))
 	if got := queued(t, s, saved.ID); len(got) != 1 || got[0].Status != "cancelled" {
 		t.Fatal(got)
 	}

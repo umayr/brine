@@ -22,6 +22,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // Opt-in disposable Linux network check: no live receiver or engine required.
@@ -123,7 +125,7 @@ func TestRealHTTPSDeliveryPreservesUnknownAndHistory(t *testing.T) {
 		}
 		return response, err
 	})
-	must(t, s.Publish(ctx, testEvent("evt_real_https")))
+	testutil.OK(t, s.Publish(ctx, testEvent("evt_real_https")))
 	if sent, e := s.sendOne(ctx); e != nil || !sent {
 		t.Fatal("untrusted attempt not recorded", e)
 	}
@@ -174,7 +176,7 @@ func TestRealHTTPSDeliveryPreservesUnknownAndHistory(t *testing.T) {
 		t.Fatal("real sender did not deliver", attempts, e)
 	}
 	wait(2)
-	must(t, s.Redeliver(ctx, deliveryID))
+	testutil.OK(t, s.Redeliver(ctx, deliveryID))
 	wait(3)
 	if calls.Load() != 2 || len(receipts) != 2 {
 		t.Fatal("receiver count differs", calls.Load())

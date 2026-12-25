@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // settlingDispatcher sends a deploy that has no answer until release closes.
@@ -42,16 +44,16 @@ func TestSentDeployIsSettledAcrossARestart(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan error, 1)
 	go func() { stopped <- s.RunTriggers(ctx, d) }()
-	await(t, "the deploy's note", func() bool { r := newest(t, s, tr.ID); return r.Status == "running" && r.Deploy != nil })
+	testutil.Eventually(t, "the deploy's note", func() bool { r := newest(t, s, tr.ID); return r.Status == "running" && r.Deploy != nil })
 	cancel()
-	must(t, <-stopped)
+	testutil.OK(t, <-stopped)
 	// The next one leaves it running, and its operation open, and sends nothing.
 	op, e := s.BeginSentOperation(context.Background(), Event{ID: accepted.ID, Stack: Resource{ID: tr.StackID}, Target: Resource{ID: tr.TargetID}, Action: tr.Action})
 	if e != nil || op == nil {
 		t.Fatal(e)
 	}
-	must(t, s.recoverOperations(context.Background()))
-	must(t, s.recoverIncoming(context.Background()))
+	testutil.OK(t, s.recoverOperations(context.Background()))
+	testutil.OK(t, s.recoverIncoming(context.Background()))
 	var open int
 	if e := s.db.QueryRow("SELECT COUNT(*) FROM lifecycle_records WHERE id=? AND terminal IS NULL", accepted.ID).Scan(&open); e != nil || open != 1 {
 		t.Fatal("the operation was closed", open, e)
@@ -63,7 +65,7 @@ func TestSentDeployIsSettledAcrossARestart(t *testing.T) {
 	defer cancel()
 	go func() { stopped <- s.RunTriggers(ctx, d) }()
 	close(d.release)
-	await(t, "the settled request", func() bool { r := newest(t, s, tr.ID); return r.Status == "completed" && r.Outcome == "success" })
+	testutil.Eventually(t, "the settled request", func() bool { r := newest(t, s, tr.ID); return r.Status == "completed" && r.Outcome == "success" })
 	cancel()
 	if e := <-stopped; e != nil || d.calls != 1 {
 		t.Fatal(e, d.calls)
@@ -92,7 +94,7 @@ func TestSettledRecordReleasesTheStack(t *testing.T) {
 			day := func(status RequestStatus) {
 				t.Helper()
 				*now = now.Add(24 * time.Hour)
-				must(t, s.with(d).settleUnknown(ctx))
+				testutil.OK(t, s.with(d).settleUnknown(ctx))
 				queueDue(t, s)
 				if got := newest(t, s, tr.ID); got.Status != status {
 					t.Fatalf("%+v, want %s", got, status)

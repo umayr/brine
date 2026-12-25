@@ -13,17 +13,12 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // whole is d with an empty one of whatever it leaves out.
 func whole(t testing.TB, d Deps) Deps {
 	t.Helper()
-	fail := func(err error) {
-		if err != nil {
-			t.Helper()
-			t.Fatal(err)
-		}
-	}
 	var err error
 	if d.Config == nil {
 		d.Config = config.Default()
@@ -36,15 +31,15 @@ func whole(t testing.TB, d Deps) Deps {
 	}
 	if d.Stacks == nil {
 		d.Stacks, err = store.NewFSStore(d.Config.DataDir)
-		fail(err)
+		testutil.OK(t, err)
 	}
 	if d.Recipes == nil {
 		d.Recipes, err = store.NewFSRecipeStore(d.Config.DataDir)
-		fail(err)
+		testutil.OK(t, err)
 	}
 	if d.Auth == nil {
 		d.Auth, err = auth.New(auth.Config{NoAuth: true})
-		fail(err)
+		testutil.OK(t, err)
 	}
 	if d.Git == nil {
 		d.Git = git.New()

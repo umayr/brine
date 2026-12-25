@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type testDispatcher struct {
@@ -139,7 +141,7 @@ func TestExecutionRevalidationAndUnknownRecovery(t *testing.T) {
 	if e != nil || claimed.Status != "running" {
 		t.Fatal("claim failed", e)
 	}
-	must(t, s.recoverIncoming(ctx))
+	testutil.OK(t, s.recoverIncoming(ctx))
 	rows, _ := s.Requests(ctx, tr.ID)
 	if rows[0].Status != "unknown" || rows[0].Reason != "restart_requires_inspection" {
 		t.Fatal("crash inferred a result")
@@ -151,7 +153,7 @@ func TestExecutionRevalidationAndUnknownRecovery(t *testing.T) {
 	if _, e := acceptRequest(s, tr, key, `{"id":"blocked-by-unknown"}`, d); !errors.Is(e, ErrBusy) {
 		t.Fatal("unknown binding released", e)
 	}
-	must(t, s.ResolveRequest(ctx, rows[0].ID, rows[0].UpdatedAt))
+	testutil.OK(t, s.ResolveRequest(ctx, rows[0].ID, rows[0].UpdatedAt))
 	acceptRequest(s, tr, key, `{"id":"revalidate"}`, d)
 	d.validate = func(Trigger) error { return errors.New("unreadable protected state") }
 	s.executeOne(ctx, d)
@@ -450,7 +452,7 @@ func TestUnresolvedPagesSurviveRetiredTriggerAndRecentTraffic(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	must(t, s.DeleteTrigger(ctx, tr.ID, tr.Version))
+	testutil.OK(t, s.DeleteTrigger(ctx, tr.ID, tr.Version))
 	recent, e := s.Requests(ctx, "")
 	if e != nil || len(recent) != 200 {
 		t.Fatal("recent fixture", e, len(recent))
@@ -480,7 +482,7 @@ func TestUnresolvedPagesSurviveRetiredTriggerAndRecentTraffic(t *testing.T) {
 	if _, _, e = s.UnresolvedRequests(ctx, "invalid cursor?"); e != ErrInvalid {
 		t.Fatal("invalid cursor", e)
 	}
-	must(t, s.Close())
+	testutil.OK(t, s.Close())
 	if _, _, e = s.UnresolvedRequests(ctx, ""); e != errStorage {
 		t.Fatal("closed storage inferred empty")
 	}
@@ -514,7 +516,7 @@ func TestQueueStep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	must(t, s.DeleteTrigger(ctx, backup.ID, backup.Version))
+	testutil.OK(t, s.DeleteTrigger(ctx, backup.ID, backup.Version))
 	d.calls = 0
 	if _, err := s.executeOne(ctx, d); err != nil {
 		t.Fatal(err)

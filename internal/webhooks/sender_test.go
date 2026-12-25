@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -47,7 +49,7 @@ func TestSignedDeliveryAndAttemptHistory(t *testing.T) {
 	if e != nil || len(as) != 1 || as[0].HTTPStatus != 204 {
 		t.Fatal("attempt not recorded")
 	}
-	must(t, s.Redeliver(ctx, ds[0].ID))
+	testutil.OK(t, s.Redeliver(ctx, ds[0].ID))
 	s.sendOne(ctx)
 	ds, _ = s.Deliveries(ctx, ep.ID)
 	if ds[0].Attempts != 2 {
@@ -112,8 +114,8 @@ func TestRunCloseDrain(t *testing.T) {
 	s := testService(t, 10)
 	done := make(chan error, 1)
 	go func() { done <- s.Run(context.Background()) }()
-	await(t, "the worker", func() bool { return s.Health().Delivery == "running" })
-	must(t, s.Close())
+	testutil.Eventually(t, "the worker", func() bool { return s.Health().Delivery == "running" })
+	testutil.OK(t, s.Close())
 	select {
 	case e := <-done:
 		if e != nil {
@@ -184,23 +186,23 @@ func TestDeadEndpointDelaysNoOther(t *testing.T) {
 			t.Errorf("alerts: %+v", f.got)
 		}
 	}()
-	deadline := time.Now().Add(8 * time.Second)
-	for delivered := 0; delivered < events; {
-		if time.Now().After(deadline) {
-			t.Fatalf("%d of %d delivered beside a dead endpoint", delivered, events)
-		}
-		time.Sleep(20 * time.Millisecond)
+	testutil.Eventually(t, "the deliveries beside a dead endpoint", func() bool {
 		ds, e := s.Deliveries(ctx, alive.ID)
-		if e != nil {
-			t.Fatal(e)
-		}
-		delivered = 0
+		testutil.OK(t, e)
+		delivered := 0
 		for _, d := range ds {
 			if d.Status == "delivered" {
 				delivered++
 			}
 		}
-	}
+		return delivered == events
+	})
+	testutil.Eventually(t, "the dead endpoint to be asked", func() bool { return asked.Load() > 0 })
+	testutil.Eventually(t, "the alert", func() bool {
+		all, e := s.AlertDestinations(ctx)
+		testutil.OK(t, e)
+		return all[0].Waiting == 0
+	})
 	if n := asked.Load(); n != 1 {
 		t.Fatalf("the dead endpoint was asked %d times at once", n)
 	}
@@ -211,10 +213,10 @@ func TestExpiredBacklogReportsProgressBeforeLiveDelivery(t *testing.T) {
 	ctx := context.Background()
 	testEndpoint(t, s)
 	for _, id := range []string{"evt_old_a", "evt_old_b", "evt_old_c"} {
-		must(t, s.Publish(ctx, testEvent(id)))
+		testutil.OK(t, s.Publish(ctx, testEvent(id)))
 	}
 	clock(s, s.now().Add(25*time.Hour))
-	must(t, s.Publish(ctx, testEvent("evt_fresh")))
+	testutil.OK(t, s.Publish(ctx, testEvent("evt_fresh")))
 	calls := 0
 	s.client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 		calls++
@@ -247,7 +249,7 @@ func TestStoppedIncomingWorkerRefusesNewButPreservesDuplicate(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	must(t, s.RunTriggers(ctx, d))
+	testutil.OK(t, s.RunTriggers(ctx, d))
 	duplicate, err := acceptRequest(s, tr, key, `{"id":"accepted-before-stop"}`, nil)
 	if err != nil || duplicate.ID != first.ID {
 		t.Fatal("stopped worker lost duplicate read", err)
@@ -260,7 +262,7 @@ func TestRetryDeadlineAtClaimStillAllowsExplicitRedelivery(t *testing.T) {
 	s := testService(t, 10)
 	ctx := context.Background()
 	ep, _ := testEndpoint(t, s)
-	must(t, s.Publish(ctx, testEvent("evt_offline_deadline")))
+	testutil.OK(t, s.Publish(ctx, testEvent("evt_offline_deadline")))
 	clock(s, s.now().Add(25*time.Hour))
 	calls := 0
 	s.client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -274,7 +276,7 @@ func TestRetryDeadlineAtClaimStillAllowsExplicitRedelivery(t *testing.T) {
 	if err != nil || len(ds) != 1 || ds[0].Status != "exhausted" || ds[0].Attempts != 0 || calls != 0 {
 		t.Fatal("late automatic request sent", ds, err, calls)
 	}
-	must(t, s.Redeliver(ctx, ds[0].ID))
+	testutil.OK(t, s.Redeliver(ctx, ds[0].ID))
 	if sent, err := s.sendOne(ctx); err != nil || !sent || calls != 1 {
 		t.Fatal("explicit redelivery refused", sent, err, calls)
 	}
@@ -328,7 +330,7 @@ func TestScopeUsesStableIDOnly(t *testing.T) {
 	event := testEvent("evt_collision")
 	event.Stack.ID = "other-id"
 	event.Stack.Name = "subscribed-id"
-	must(t, s.Publish(ctx, event))
+	testutil.OK(t, s.Publish(ctx, event))
 	ds, _ := s.Deliveries(ctx, ep.ID)
 	if len(ds) != 0 {
 		t.Fatal("name collision escaped scope")
@@ -345,7 +347,7 @@ func TestCrashReservationsBoundRetries(t *testing.T) {
 		if e != nil || c.Attempts != n {
 			t.Fatalf("reservation %d: %+v %v", n, c, e)
 		}
-		must(t, s.recoverClaims(ctx))
+		testutil.OK(t, s.recoverClaims(ctx))
 	}
 	ds, _ := s.Deliveries(ctx, ep.ID)
 	if ds[0].Status != "exhausted" || ds[0].Attempts != 8 {
@@ -380,19 +382,6 @@ func TestWorkerCanRestartAfterCancellation(t *testing.T) {
 	}
 }
 
-// await fails the test when done is not true in time.
-func await(t *testing.T, what string, done func() bool) {
-	t.Helper()
-	deadline := time.After(10 * time.Second)
-	for !done() {
-		select {
-		case <-deadline:
-			t.Fatal("timed out waiting for " + what)
-		case <-time.After(5 * time.Millisecond):
-		}
-	}
-}
-
 // refuseWrites makes every write fail, as a full disk does, until allowed again.
 func refuseWrites(t *testing.T, s *Service, refuse bool) {
 	t.Helper()
@@ -424,13 +413,13 @@ func TestTriggerWorkerOutlivesStorageErrors(t *testing.T) {
 			t.Error(e)
 		}
 	}()
-	await(t, "the failing state", func() bool { return s.Health().Incoming == "failing" })
+	testutil.Eventually(t, "the failing state", func() bool { return s.Health().Incoming == "failing" })
 	refuseWrites(t, s, false)
-	await(t, "the request to run", func() bool {
+	testutil.Eventually(t, "the request to run", func() bool {
 		rows, e := s.Requests(context.Background(), tr.ID)
 		return e == nil && len(rows) == 1 && rows[0].ID == r.ID && rows[0].Status == "completed"
 	})
-	await(t, "the running state", func() bool { return s.Health().Incoming == "running" })
+	testutil.Eventually(t, "the running state", func() bool { return s.Health().Incoming == "running" })
 }
 
 func TestResultIsSavedOnceStorageReturns(t *testing.T) {
@@ -446,9 +435,9 @@ func TestResultIsSavedOnceStorageReturns(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() { _, e := s.executeOne(context.Background(), d); done <- e }()
-	await(t, "the failing save", func() bool { return s.incoming.failing.Load() > 0 })
+	testutil.Eventually(t, "the failing save", func() bool { return s.incoming.failing.Load() > 0 })
 	refuseWrites(t, s, false)
-	must(t, <-done)
+	testutil.OK(t, <-done)
 	rows, e := s.Requests(context.Background(), tr.ID)
 	if e != nil || len(rows) != 1 || rows[0].Status != "completed" || rows[0].Outcome != "success" || d.calls != 1 {
 		t.Fatal(rows, e, d.calls)
@@ -460,7 +449,7 @@ func TestDeliveryWorkerOutlivesStorageErrors(t *testing.T) {
 	s.incoming.pause, s.delivery.pause = time.Millisecond, time.Millisecond
 	testEndpoint(t, s)
 	s.sink = sinkFunc(func(context.Context, sinkRequest) sinkResult { return sinkResult{status: 204} })
-	must(t, s.Publish(context.Background(), testEvent("evt_full_disk")))
+	testutil.OK(t, s.Publish(context.Background(), testEvent("evt_full_disk")))
 	refuseWrites(t, s, true)
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan error, 1)
@@ -471,9 +460,9 @@ func TestDeliveryWorkerOutlivesStorageErrors(t *testing.T) {
 			t.Error(e)
 		}
 	}()
-	await(t, "the failing state", func() bool { return s.Health().Delivery == "failing" })
+	testutil.Eventually(t, "the failing state", func() bool { return s.Health().Delivery == "failing" })
 	refuseWrites(t, s, false)
-	await(t, "the delivery", func() bool {
+	testutil.Eventually(t, "the delivery", func() bool {
 		all, e := s.Deliveries(context.Background(), "")
 		return e == nil && len(all) == 1 && all[0].Status == "delivered"
 	})
@@ -493,7 +482,7 @@ func TestResultOfADeliveryThatCannotBeSaved(t *testing.T) {
 		t.Fatal(sent, e)
 	}
 	refuseWrites(t, s, false)
-	must(t, s.recoverClaims(ctx))
+	testutil.OK(t, s.recoverClaims(ctx))
 	ds, e := s.Deliveries(ctx, ep.ID)
 	if e != nil || len(ds) != 1 || ds[0].Status != "pending" || ds[0].Attempts != 1 || ds[0].ErrorCategory != "delivery_unconfirmed" {
 		t.Fatalf("%+v %v", ds, e)

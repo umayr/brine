@@ -7,6 +7,8 @@ import (
 	"errors"
 	"slices"
 	"testing"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestOperationJournalRecoversWithoutReplay(t *testing.T) {
@@ -20,7 +22,7 @@ func TestOperationJournalRecoversWithoutReplay(t *testing.T) {
 	if _, e = s.BeginOperation(ctx, testEvent("op_interrupted")); !errors.Is(e, ErrConflict) {
 		t.Fatal("duplicate operation admitted")
 	}
-	must(t, op.Started(ctx))
+	testutil.OK(t, op.Started(ctx))
 	cfg := s.cfg
 	cfg.EncryptionKey = bytes.Repeat([]byte{1}, 32)
 	s.Close()
@@ -29,8 +31,8 @@ func TestOperationJournalRecoversWithoutReplay(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer reopened.Close()
-	must(t, reopened.reconcileOperations(ctx))
-	must(t, reopened.reconcileOperations(ctx))
+	testutil.OK(t, reopened.reconcileOperations(ctx))
+	testutil.OK(t, reopened.reconcileOperations(ctx))
 	ds, e := reopened.Deliveries(ctx, ep.ID)
 	if e != nil || len(ds) != 3 {
 		t.Fatalf("lost or duplicated transitions: %+v %v", ds, e)
@@ -54,15 +56,15 @@ func TestOutcomePersistsWhenDeliveryQueueFull(t *testing.T) {
 		t.Fatal(e)
 	}
 	op.Started(ctx)
-	must(t, op.Finish(ctx, "operation.completed", "success", "unknown", ""))
-	must(t, s.reconcileOperations(ctx))
+	testutil.OK(t, op.Finish(ctx, "operation.completed", "success", "unknown", ""))
+	testutil.OK(t, s.reconcileOperations(ctx))
 	ds, _ := s.Deliveries(ctx, ep.ID)
 	if len(ds) != 1 {
 		t.Fatal("capacity bypass")
 	}
 	for i := 0; i < 3; i++ {
 		s.db.Exec("UPDATE deliveries SET status='delivered'")
-		must(t, s.deliverWaiting(ctx))
+		testutil.OK(t, s.deliverWaiting(ctx))
 	}
 	ds, _ = s.Deliveries(ctx, ep.ID)
 	if len(ds) != 3 {
@@ -89,10 +91,10 @@ func TestOperationPublishesEachEventOnce(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			must(t, s.reconcileOperations(ctx))
-			must(t, op.Finish(ctx, "operation.completed", "success", "unknown", ""))
+			testutil.OK(t, s.reconcileOperations(ctx))
+			testutil.OK(t, op.Finish(ctx, "operation.completed", "success", "unknown", ""))
 			for range 2 {
-				must(t, s.reconcileOperations(ctx))
+				testutil.OK(t, s.reconcileOperations(ctx))
 			}
 			rows, err := s.db.Query("SELECT id FROM events ORDER BY id")
 			if err != nil {
@@ -102,7 +104,7 @@ func TestOperationPublishesEachEventOnce(t *testing.T) {
 			var ids []string
 			for rows.Next() {
 				var id string
-				must(t, rows.Scan(&id))
+				testutil.OK(t, rows.Scan(&id))
 				ids = append(ids, id)
 			}
 			want := []string{event.ID + ":accepted", event.ID + ":started", event.ID + ":terminal"}
@@ -128,8 +130,8 @@ func TestRecoveryPreservesDurablyKnownOutcome(t *testing.T) {
 		t.Fatal(e)
 	}
 	op.Started(ctx)
-	must(t, op.Finish(ctx, "operation.completed", "success", "unknown", ""))
-	must(t, s.recoverIncoming(ctx))
+	testutil.OK(t, op.Finish(ctx, "operation.completed", "success", "unknown", ""))
+	testutil.OK(t, s.recoverIncoming(ctx))
 	rows, _ := s.Requests(ctx, tr.ID)
 	if rows[0].Status != "completed" || rows[0].Outcome != "success" || rows[0].OperationID != r.ID {
 		t.Fatalf("known result discarded: %+v", rows[0])
@@ -152,7 +154,7 @@ func TestAdmissionDenialHasDurableLifecycleEvent(t *testing.T) {
 	if _, e := s.executeOne(ctx, d); e != nil {
 		t.Fatal(e)
 	}
-	must(t, s.reconcileOperations(ctx))
+	testutil.OK(t, s.reconcileOperations(ctx))
 	deliveries, e := s.Deliveries(ctx, ep.ID)
 	if e != nil || len(deliveries) != 1 || deliveries[0].Event.Type != "operation.rejected" || deliveries[0].Event.Effects != "none" {
 		t.Fatalf("missing admission denial: %+v %v", deliveries, e)
@@ -168,11 +170,11 @@ func TestPlanRecoveryNeverInventsRuntimeEffects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	must(t, op.Started(ctx))
-	must(t, s.recoverOperations(ctx))
+	testutil.OK(t, op.Started(ctx))
+	testutil.OK(t, s.recoverOperations(ctx))
 	var raw []byte
 	var terminal Event
-	must(t, s.db.QueryRow("SELECT terminal FROM lifecycle_records WHERE id=?", event.ID).Scan(&raw))
+	testutil.OK(t, s.db.QueryRow("SELECT terminal FROM lifecycle_records WHERE id=?", event.ID).Scan(&raw))
 	if json.Unmarshal(raw, &terminal) != nil || terminal.Outcome != "unknown" || terminal.Effects != "none" {
 		t.Fatal("Plan gained runtime effects", terminal)
 	}
@@ -188,10 +190,10 @@ func TestSentOperationRecoversAsUnknown(t *testing.T) {
 	if _, err := s.BeginSentOperation(ctx, event); err != nil {
 		t.Fatal(err)
 	}
-	must(t, s.recoverOperations(ctx))
+	testutil.OK(t, s.recoverOperations(ctx))
 	var raw []byte
 	var terminal Event
-	must(t, s.db.QueryRow("SELECT terminal FROM lifecycle_records WHERE id=?", event.ID).Scan(&raw))
+	testutil.OK(t, s.db.QueryRow("SELECT terminal FROM lifecycle_records WHERE id=?", event.ID).Scan(&raw))
 	if json.Unmarshal(raw, &terminal) != nil || terminal.Type != "operation.outcome_unknown" || terminal.Outcome != "unknown" || terminal.Effects != "unknown" {
 		t.Fatal("interrupted send", terminal)
 	}
@@ -237,7 +239,7 @@ func TestGitDerivedEventsRetainReportedChangeAndUnknownAxes(t *testing.T) {
 			} else {
 				op.Finish(ctx, kind, "unknown", "unknown", "execution_unconfirmed")
 			}
-			must(t, s.reconcileOperations(ctx))
+			testutil.OK(t, s.reconcileOperations(ctx))
 			s.reconcileOperations(ctx)
 			deliveries, e := s.Deliveries(ctx, ep.ID)
 			if e != nil || len(deliveries) != 2 {

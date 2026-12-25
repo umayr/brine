@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestMetadataRecoveryRequiresReadableExactIdentity(t *testing.T) {
@@ -27,7 +29,7 @@ func TestMetadataRecoveryRequiresReadableExactIdentity(t *testing.T) {
 		}
 		return observation, nil
 	}
-	must(t, s.ReconcileMetadata(ctx))
+	testutil.OK(t, s.ReconcileMetadata(ctx))
 	ds, _ := s.Deliveries(ctx, ep.ID)
 	if len(ds) != 0 {
 		t.Fatal("unreadable metadata became committed or empty")
@@ -41,7 +43,7 @@ func TestMetadataRecoveryRequiresReadableExactIdentity(t *testing.T) {
 	}
 	observation.StackID = "stack_example"
 	for i := 0; i < 2; i++ {
-		must(t, s.ReconcileMetadata(ctx))
+		testutil.OK(t, s.ReconcileMetadata(ctx))
 	}
 	ds, _ = s.Deliveries(ctx, ep.ID)
 	if len(ds) != 1 || ds[0].Event.Reason != "reconciled_metadata_commit" {
@@ -122,7 +124,7 @@ func TestUnreadableMetadataDoesNotStarveRecoverableCommits(t *testing.T) {
 		return MetadataObservation{Exists: true, StackID: "stack_100", Head: head}, nil
 	}
 	for i := 0; i < 2; i++ {
-		must(t, s.ReconcileMetadata(ctx))
+		testutil.OK(t, s.ReconcileMetadata(ctx))
 	}
 	ds, _ := s.Deliveries(ctx, ep.ID)
 	if len(ds) != 1 || ds[0].Event.Stack.ID != "stack_100" {
@@ -142,7 +144,7 @@ func TestMetadataRecoveryPreservesEventReasonAndReclaimsTerminalJournal(t *testi
 	s.cfg.ObserveMetadata = func(context.Context, string) (MetadataObservation, error) {
 		return MetadataObservation{Exists: true, StackID: "stack_example", Head: id}, nil
 	}
-	must(t, s.ReconcileMetadata(ctx))
+	testutil.OK(t, s.ReconcileMetadata(ctx))
 	ds, _ := s.Deliveries(ctx, ep.ID)
 	if len(ds) != 1 || ds[0].Event.Reason != "its_own_reason" || !ds[0].Event.Reconciled {
 		t.Fatal("recovery overwrote the reason", ds)

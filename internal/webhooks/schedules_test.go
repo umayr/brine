@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestScheduleMinuteResumesAfterClockRollback(t *testing.T) {
@@ -46,7 +48,7 @@ func TestInterruptedScheduledRunStaysUnknown(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 	// Simulate manager interruption after durable admission but before a result is saved.
-	must(t, s.recoverIncoming(ctx))
+	testutil.OK(t, s.recoverIncoming(ctx))
 	rows, err := s.Requests(ctx, g.ID)
 	if err != nil || len(rows) != 1 {
 		t.Fatal("missing manager row", err)

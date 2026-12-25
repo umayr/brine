@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 var (
@@ -129,7 +131,7 @@ func TestBrokenAppThatIsStoppedIsNotCalledFine(t *testing.T) {
 	ctx := context.Background()
 	for _, d := range []time.Duration{minute, 5 * minute} {
 		*r.now = r.now.Add(d)
-		must(t, r.s.WatchApps(ctx, appTarget, nil))
+		testutil.OK(t, r.s.WatchApps(ctx, appTarget, nil))
 		r.want(r.sent(), "")
 	}
 	var rows int

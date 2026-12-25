@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestObservationBaselineAndDurableTransitions(t *testing.T) {
@@ -19,10 +21,10 @@ func TestObservationBaselineAndDurableTransitions(t *testing.T) {
 	running := "running"
 	exited := "exited"
 	for _, v := range []Observation{{Availability: "reported", Value: &running}, {Availability: "reported", Value: &running}, {Availability: "reported", Value: &exited}, {Availability: "unavailable"}} {
-		must(t, s.observeOne(ctx, "container-state", base, v))
+		testutil.OK(t, s.observeOne(ctx, "container-state", base, v))
 	}
 	for i := 0; i < 2; i++ {
-		must(t, s.ReconcileMetadata(ctx))
+		testutil.OK(t, s.ReconcileMetadata(ctx))
 	}
 	ds, _ := s.Deliveries(ctx, ep.ID)
 	if len(ds) != 2 {
@@ -41,7 +43,7 @@ func TestMissingObservationsInvalidateOnceWithoutInventingRemoval(t *testing.T) 
 	base := Event{Type: "container.state_changed", Target: Resource{ID: "target"}, Container: &Resource{ID: "container"}}
 	s.observeOne(ctx, "state", base, Observation{Availability: "reported", Value: &v})
 	for i := 0; i < 2; i++ {
-		must(t, s.Observe(ctx, "target", nil, true))
+		testutil.OK(t, s.Observe(ctx, "target", nil, true))
 	}
 	var n int
 	s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata_mutations WHERE kind='observation'").Scan(&n)
@@ -57,9 +59,9 @@ func TestSamplingJoinedByClose(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- s.Run(context.Background()) }()
 	<-started
-	must(t, s.Close())
+	testutil.OK(t, s.Close())
 	<-ended
-	must(t, <-done)
+	testutil.OK(t, <-done)
 }
 
 // observeOne observes one reading of the event's target.
@@ -106,10 +108,10 @@ func TestIdleRoundsWriteNothing(t *testing.T) {
 			}
 			readings = append(readings, Reading{fmt.Sprint("c", i), Event{Type: "container.state_changed", Target: Resource{ID: "target"}}, Observation{"reported", &v}})
 		}
-		must(t, s.Observe(ctx, "target", readings, true))
-		must(t, s.WatchApps(ctx, Resource{ID: "target"}, []AppSample{{Stack: Resource{ID: "stack1"}, Running: []string{"web"}}}))
+		testutil.OK(t, s.Observe(ctx, "target", readings, true))
+		testutil.OK(t, s.WatchApps(ctx, Resource{ID: "target"}, []AppSample{{Stack: Resource{ID: "stack1"}, Running: []string{"web"}}}))
 		for _, step := range []func(context.Context) error{s.prune, s.ReconcileMetadata, s.reconcileOperations} {
-			must(t, step(ctx))
+			testutil.OK(t, step(ctx))
 		}
 		if _, e := s.sendOne(ctx); e != nil {
 			t.Fatal(e)
@@ -142,8 +144,8 @@ func TestUnchangedReadingIsKeptPastTheRetention(t *testing.T) {
 	now := clock(s, time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC))
 	v, base := "running", Event{Type: "container.state_changed", Target: Resource{ID: "target"}}
 	for range 2 * int(s.cfg.Retention/time.Hour) {
-		must(t, s.observeOne(ctx, "key", base, Observation{"reported", &v}))
-		must(t, s.prune(ctx))
+		testutil.OK(t, s.observeOne(ctx, "key", base, Observation{"reported", &v}))
+		testutil.OK(t, s.prune(ctx))
 		*now = now.Add(time.Hour)
 	}
 	var n int
@@ -157,7 +159,7 @@ func TestObservationJournalFailureCannotAdvanceBaseline(t *testing.T) {
 	s := testService(t, 10)
 	a, b := "running", "exited"
 	base := Event{Type: "container.state_changed", Target: Resource{ID: "target"}}
-	must(t, s.observeOne(ctx, "key", base, Observation{Availability: "reported", Value: &a}))
+	testutil.OK(t, s.observeOne(ctx, "key", base, Observation{Availability: "reported", Value: &a}))
 	if _, e := s.db.ExecContext(ctx, `CREATE TRIGGER fail_observation BEFORE INSERT ON metadata_mutations WHEN NEW.kind='observation' BEGIN SELECT RAISE(ABORT,'synthetic fault');END`); e != nil {
 		t.Fatal(e)
 	}
@@ -175,14 +177,14 @@ func TestObservationSurvivesFullDeliveryQueue(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 1)
 	ep := subscribe(t, s, "container.state_changed", "operation.completed")
-	must(t, s.Publish(ctx, testEvent("fill")))
+	testutil.OK(t, s.Publish(ctx, testEvent("fill")))
 	a, b := "running", "exited"
 	base := Event{Type: "container.state_changed", Target: Resource{ID: "target"}}
 	s.observeOne(ctx, "key", base, Observation{Availability: "reported", Value: &a})
-	must(t, s.observeOne(ctx, "key", base, Observation{Availability: "reported", Value: &b}))
-	must(t, s.ReconcileMetadata(ctx))
+	testutil.OK(t, s.observeOne(ctx, "key", base, Observation{Availability: "reported", Value: &b}))
+	testutil.OK(t, s.ReconcileMetadata(ctx))
 	s.db.ExecContext(ctx, "UPDATE deliveries SET status='delivered'")
-	must(t, s.deliverWaiting(ctx))
+	testutil.OK(t, s.deliverWaiting(ctx))
 	ds, _ := s.Deliveries(ctx, ep.ID)
 	if len(ds) != 2 {
 		t.Fatal("durable transition not retried after delivery capacity", len(ds))
@@ -195,11 +197,11 @@ func TestRetiredObservationExpiresWithoutLosingCommittedEvent(t *testing.T) {
 	now := clock(s, s.now())
 	v := "running"
 	base := Event{Type: "container.state_changed", Target: Resource{ID: "target"}}
-	must(t, s.observeOne(ctx, "retired", base, Observation{Availability: "reported", Value: &v}))
-	must(t, s.Observe(ctx, "target", nil, true))
+	testutil.OK(t, s.observeOne(ctx, "retired", base, Observation{Availability: "reported", Value: &v}))
+	testutil.OK(t, s.Observe(ctx, "target", nil, true))
 	*now = now.Add(s.cfg.Retention + time.Hour)
-	must(t, s.Observe(ctx, "target", nil, true))
-	must(t, s.prune(ctx))
+	testutil.OK(t, s.Observe(ctx, "target", nil, true))
+	testutil.OK(t, s.prune(ctx))
 	var states, intents int
 	s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM observations").Scan(&states)
 	s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata_mutations WHERE kind='observation' AND state='committed'").Scan(&intents)
@@ -213,7 +215,7 @@ func TestCorruptObservationDoesNotBecomeEmptyBaseline(t *testing.T) {
 	s := testService(t, 10)
 	v := "running"
 	base := Event{Type: "container.state_changed", Target: Resource{ID: "target"}}
-	must(t, s.observeOne(ctx, "key", base, Observation{Availability: "reported", Value: &v}))
+	testutil.OK(t, s.observeOne(ctx, "key", base, Observation{Availability: "reported", Value: &v}))
 	s.db.ExecContext(ctx, "UPDATE observations SET value='{}' WHERE id='key'")
 	if e := s.observeOne(ctx, "key", base, Observation{Availability: "unavailable"}); e == nil {
 		t.Fatal("invalid prior state silently replaced")
