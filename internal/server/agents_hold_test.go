@@ -493,7 +493,7 @@ func TestBrineDoesNotEvaluateAHeldSource(t *testing.T) {
 			before = n
 		}
 	}
-	for _, path := range []string{"/stacks/app", "/web/stacks/app/history", "/stacks"} {
+	for _, path := range []string{"/stacks/app", "/stacks"} {
 		if w := rig.page("GET", path, nil); w.Code != http.StatusOK || started() != before {
 			t.Errorf("%s: %d, evaluated %d times", path, w.Code, started()-before)
 		}

@@ -10,5 +10,5 @@ for(const width of [320,390,768,1440])test('stack sections, dates and actions fi
  await page.locator('[data-more-tab="Variables"]:visible, #tab-Variables:visible').first().click();await expect(page.locator('#stack-variables-content')).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
  if(width<=680)await page.getByRole('group',{name:'Stack actions'}).getByRole('button',{name:'More'}).click();
- await expect(page.getByRole('button',{name:'Restore'}).locator('svg')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Teardown'}).locator('svg')).toBeVisible();
 });

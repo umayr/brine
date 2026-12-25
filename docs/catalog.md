@@ -42,10 +42,7 @@ difference to your file, and asks new settings in the form. A value the stack
 already has stays, also when the app's default changed.
 
 - **Accept** saves the file, the new variables and secrets, and deploys nothing.
-  It is an ordinary edit, kept in [Source history](source-history.md) if
-  Auto-Checkpoint is on.
 - **Skip this one** hides the offer until the recipe changes again.
-- Restoring an earlier revision does not bring an accepted offer back.
 - It is refused for a stack from Git, one whose entrypoint is gone, and one with
   [an agent's source](security.md#agents) nobody has applied.
 - New secrets need the same host as making the stack does.

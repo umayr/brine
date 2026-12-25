@@ -153,8 +153,6 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	if err != nil {
 		if errors.Is(err, store.ErrStackNotFound) {
 			http.Error(w, "Stack not found", http.StatusNotFound)
-		} else if errors.Is(err, store.ErrSourceInterrupted) {
-			http.Error(w, store.ErrSourceInterrupted.Error(), http.StatusConflict)
 		} else if errors.Is(err, store.ErrStackUnreadable) {
 			h.unreadableStackPage(w, r, name)
 		} else {
@@ -217,30 +215,21 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 			gitUnpushed = unpushed(len(files), commits, err)
 		}
 	}
-	var deployed deployedRevision
-	// The deployed revision comes from the deploy records of the host that
-	// deploys the stack; the engine is never asked.
-	if auth.CookieAuthenticated(r) {
-		deployed = h.deployedRevision(r.Context(), stack)
-	}
 	detail := &stackDetailData{
-		Owner:            auth.IsAccount(r),
-		SourceHistory:    h.sourceHistory != nil,
-		Deployed:         deployed,
-		CheckpointNotice: checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
-		GitRevision:      revision,
-		GitModules:       gitModules,
-		GitState:         gitState,
-		GitStateDetail:   gitStateDetail,
-		GitUnpushed:      gitUnpushed,
-		GitCanCommit:     gitCanCommit,
-		ReadOnly:         h.readOnly(stack),
-		pageData:         pageData{Page: "stacks", ParentHref: "/stacks"},
-		Stack:            stack,
-		Files:            files,
-		ActiveFile:       activeFile,
-		FileContents:     fileContents,
-		EngineAlignment:  h.engineAlignmentFor(stack, fileContents),
+		Owner:           auth.IsAccount(r),
+		GitRevision:     revision,
+		GitModules:      gitModules,
+		GitState:        gitState,
+		GitStateDetail:  gitStateDetail,
+		GitUnpushed:     gitUnpushed,
+		GitCanCommit:    gitCanCommit,
+		ReadOnly:        h.readOnly(stack),
+		pageData:        pageData{Page: "stacks", ParentHref: "/stacks"},
+		Stack:           stack,
+		Files:           files,
+		ActiveFile:      activeFile,
+		FileContents:    fileContents,
+		EngineAlignment: h.engineAlignmentFor(stack, fileContents),
 	}
 	if role.CanOwn() {
 		detail.Variables = h.stackVariables(name, variableError)
@@ -416,7 +405,6 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		DownloadURL:        "/web/stacks/" + url.PathEscape(name) + "/download?file=" + url.QueryEscape(activeFile),
 		ActiveFileURL:      url.PathEscape(activeFile),
 		NestedListWarning:  nestedListWarning,
-		CheckpointNotice:   checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
 		PklContent:         content,
 		OpenedHash:         opened,
 		Files:              files,
@@ -605,8 +593,6 @@ func (h *Handler) stackCreate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) {
-	checkpoint, release := h.BeginSourceSave(r)
-	defer release()
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -654,7 +640,7 @@ func (h *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set(fileHashHeader, store.ContentHash([]byte(pkl)))
-	w.Header().Set("HX-Redirect", checkpointNotice(w, checkpoint(name), "/stacks/"+name))
+	w.Header().Set("HX-Redirect", "/stacks/"+name)
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -829,8 +815,6 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 // --- Stack file HTMX partials ---
 
 func (h *Handler) stackFileCreate(w http.ResponseWriter, r *http.Request) {
-	checkpoint, release := h.BeginSourceSave(r)
-	defer release()
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -864,13 +848,11 @@ func (h *Handler) stackFileCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Redirect to editor with the new file active.
-	w.Header().Set("HX-Redirect", checkpointNotice(w, checkpoint(name), "/stacks/"+name+"/edit?file="+url.QueryEscape(filename)))
+	w.Header().Set("HX-Redirect", "/stacks/"+name+"/edit?file="+url.QueryEscape(filename))
 	w.WriteHeader(http.StatusOK)
 }
 
 func (h *Handler) stackFileUpdate(w http.ResponseWriter, r *http.Request) {
-	checkpoint, release := h.BeginSourceSave(r)
-	defer release()
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -895,17 +877,10 @@ func (h *Handler) stackFileUpdate(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
-	if status := checkpoint(name); status != "" {
-		checkpointNotice(w, status, "")
-		h.renderAlert(w, "warning", checkpointWarning(status))
-		return
-	}
 	h.renderAlert(w, "success", "Saved")
 }
 
 func (h *Handler) stackFileDelete(w http.ResponseWriter, r *http.Request) {
-	checkpoint, release := h.BeginSourceSave(r)
-	defer release()
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -927,13 +902,11 @@ func (h *Handler) stackFileDelete(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
-	w.Header().Set("HX-Redirect", checkpointNotice(w, checkpoint(name), "/stacks/"+name+"/edit"))
+	w.Header().Set("HX-Redirect", "/stacks/"+name+"/edit")
 	w.WriteHeader(http.StatusOK)
 }
 
 func (h *Handler) stackSetEntrypoint(w http.ResponseWriter, r *http.Request) {
-	checkpoint, release := h.BeginSourceSave(r)
-	defer release()
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -952,11 +925,6 @@ func (h *Handler) stackSetEntrypoint(w http.ResponseWriter, r *http.Request) {
 	defer made()
 	if err := h.store.SetEntrypoint(name, filename); err != nil {
 		h.renderAlert(w, "error", err.Error())
-		return
-	}
-	if status := checkpoint(name); status != "" {
-		checkpointNotice(w, status, "")
-		h.renderAlert(w, "warning", checkpointWarning(status))
 		return
 	}
 	h.renderAlert(w, "success", "Entrypoint set to "+filename)
@@ -1233,8 +1201,6 @@ func routeFilename(r *http.Request) string {
 // new file under the name given or the one it came with, or the bytes of a file
 // that is already kept.
 func (h *Handler) stackFileUpload(w http.ResponseWriter, r *http.Request) {
-	checkpoint, release := h.BeginSourceSave(r)
-	defer release()
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -1279,7 +1245,7 @@ func (h *Handler) stackFileUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	audit.NoteObject(r.Context(), name+"/"+filename)
-	w.Header().Set("HX-Redirect", checkpointNotice(w, checkpoint(name), "/stacks/"+name+"/edit?file="+url.QueryEscape(filename)))
+	w.Header().Set("HX-Redirect", "/stacks/"+name+"/edit?file="+url.QueryEscape(filename))
 	w.WriteHeader(http.StatusOK)
 }
 

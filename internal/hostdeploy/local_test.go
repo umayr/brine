@@ -83,15 +83,12 @@ func TestLocalSecretsUseTheLocalTarget(t *testing.T) {
 	}
 }
 
-// A workspace deploy keeps the retained revision it was made from, unless the
-// files moved while the archive was read, and says when it was sent.
-func TestRecordKeepsTheRetainedRevisionAndWhenItWasSent(t *testing.T) {
+// A deploy keeps the revision it was made from and says when it was sent.
+func TestRecordKeepsTheRevisionAndWhenItWasSent(t *testing.T) {
 	f := newFake()
 	s, in := setup(t, f)
 	rev := strings.Repeat("a", 64)
 	in.Source.Revision = rev
-	same := true
-	in.Source.Verify = func() bool { return same }
 	rec, err := s.Plan(context.Background(), in)
 	if err != nil || rec.Revision != rev || rec.Source != "workspace" || rec.SentAt != nil {
 		t.Fatalf("plan: %+v %v", rec, err)
@@ -106,9 +103,5 @@ func TestRecordKeepsTheRetainedRevisionAndWhenItWasSent(t *testing.T) {
 	got, err := s.Store.Load("web", rec.RequestID)
 	if err != nil || got.SentAt == nil || got.SentAt.Before(before) || got.Revision != rev {
 		t.Fatalf("sent record: %+v %v", got, err)
-	}
-	same = false
-	if rec, err = s.Plan(context.Background(), in); err != nil || rec.Revision != "" {
-		t.Fatalf("files moved while the archive was read: %+v %v", rec, err)
 	}
 }

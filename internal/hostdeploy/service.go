@@ -326,10 +326,6 @@ type Source struct {
 	Revision string
 	// Archive returns the tar of the project. It is called once.
 	Archive func() (io.ReadCloser, error)
-	// Verify, when set, is asked after the archive is read whether Revision
-	// still names those files. If it does not, the record keeps no revision:
-	// a deployed revision is never guessed.
-	Verify func() bool
 }
 
 // PlanInput is what a review is made from.
@@ -429,7 +425,7 @@ type PlanInput struct {
 	// BeforeSend is passed to Apply by Automate, as ApplyInput.BeforeSend.
 	BeforeSend func() error
 	// WriteSource is passed to Apply by Automate, as ApplyInput.WriteSource.
-	WriteSource func() (revision string, err error)
+	WriteSource func() error
 	// Check, when set, is asked by Automate about the plan it made. What it
 	// refuses is discarded.
 	Check func(*Record) error
@@ -917,9 +913,6 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		}
 	} else if upload != nil {
 		rec.SnapshotID, rec.ArchiveDigest, rec.FilesDigest = upload.GetSnapshotId(), upload.GetDigest(), files
-		if rec.Revision != "" && in.Source.Verify != nil && !in.Source.Verify() {
-			rec.Revision = ""
-		}
 	} else {
 		rec.Source, rec.Revision = "", ""
 	}
@@ -1591,9 +1584,8 @@ type ApplyInput struct {
 	// request is saved as sending. If it fails, nothing is sent.
 	BeforeSend func() error
 	// WriteSource, when set, runs after BeforeSend: it writes the planned files
-	// to the stack, which has them only now, and returns the revision they were
-	// kept as, if any. If it fails, nothing is sent.
-	WriteSource func() (revision string, err error)
+	// to the stack, which has them only now. If it fails, nothing is sent.
+	WriteSource func() error
 	// PerRunVariable is PlanInput's.
 	PerRunVariable string
 	// Seen says the plan was on the page this comes from. Only a person's own
@@ -1716,7 +1708,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		}
 	}
 	if in.WriteSource != nil {
-		if rec.Revision, err = in.WriteSource(); err != nil {
+		if err = in.WriteSource(); err != nil {
 			return nil, err
 		}
 	}

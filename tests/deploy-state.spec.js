@@ -3,7 +3,7 @@ const { test, expect } = require('@playwright/test');
 const base = process.env.BRINE_DEPLOYED_FIXTURE_BASE_URL;
 const password = process.env.BRINE_VISUAL_PASSWORD;
 
-test.skip(!base, 'Deployed-revision fixture required');
+test.skip(!base, 'Deployed fixture required');
 
 // One sign-in for the whole file: the fixture throttles repeated logins.
 let state;
@@ -28,23 +28,11 @@ async function noOverflow(page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 }
 
-const deployed = page => page.locator('#stack-deployed');
 const ahead = page => page.locator('#stack-ahead');
 
-test.describe('deployed revision on the stack status line', () => {
-  test('deployed and current: names the revision and nothing is ahead', async ({ page }) => {
-    await page.goto(base + '/stacks/observability');
-    await expect(deployed(page)).toHaveText(/^deployed r3/);
-    await expect(deployed(page)).toHaveAttribute('data-deployed', 'deployed');
-    await expect(deployed(page).locator('time[data-relative]')).toHaveText(/ago/);
-    await deployed(page).locator('time[data-relative]').focus();
-    await expect(deployed(page).locator('.exact-time')).toContainText('UTC');
-    await expect(ahead(page)).toHaveCount(0);
-  });
-
+test.describe('what the last deploy left', () => {
   test('source changed since the deploy links to Plan', async ({ page }) => {
     await page.goto(base + '/stacks/homepage');
-    await expect(deployed(page)).toHaveText(/^deployed r2/);
     await expect(ahead(page)).toContainText('Not deployed: the saved source differs from the last deploy');
     await ahead(page).getByRole('button', { name: 'Plan' }).click();
     await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -58,65 +46,17 @@ test.describe('deployed revision on the stack status line', () => {
     await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
   });
 
-  test('an unknown deploy outcome never advances the marker', async ({ page }) => {
-    await page.goto(base + '/stacks/mailer');
-    await expect(deployed(page)).toHaveAttribute('data-deployed', 'unknown');
-    await expect(deployed(page)).toContainText('deployed revision unknown');
-    await expect(page.locator('#stack-deployed-note')).toContainText('unknown outcome');
-    await expect(deployed(page)).not.toContainText(/deployed r\d/);
-    await expect(ahead(page)).toHaveCount(0);
-  });
-
   test('never deployed says so', async ({ page }) => {
     await page.goto(base + '/stacks/archive');
-    await expect(deployed(page)).toHaveText('never deployed');
     await expect(ahead(page)).toHaveCount(0);
     await expect(page.locator('#stack-not-deployed')).toBeVisible();
     await expect(page.locator('#host-update-button')).toHaveAttribute('data-tip', 'Nothing to update: this stack was never deployed. Plan it first.');
   });
 
-  test('a failed deploy keeps the previous marker and the failure stays visible', async ({ page }) => {
+  test('a failed deploy stays visible beside the earlier one', async ({ page }) => {
     await page.goto(base + '/stacks/billing');
-    await expect(deployed(page)).toHaveText(/^deployed r1/);
     await expect(ahead(page)).toContainText('Not deployed: the saved source differs from the last deploy');
     await expect(page.locator('#stack-news')).toContainText('Deploy failed');
-    await page.locator('#stack-details > summary').click();
-    await expect(page.locator('#stack-deploy-facts')).toContainText('last deploy failed');
-  });
-
-  test('a running deploy is shown as in progress, with the old revision as secondary text', async ({ page }) => {
-    await page.goto(base + '/stacks/rollout');
-    await expect(deployed(page)).toHaveAttribute('data-deployed', 'progress');
-    await expect(deployed(page)).toContainText('deploy in progress');
-    await expect(deployed(page)).not.toContainText('deployed r2');
-    await expect(page.locator('#stack-deployed-note')).toHaveText('last deployed r2');
-  });
-
-  test('edits no revision was kept of are not called deployed', async ({ page }) => {
-    await page.goto(base + '/stacks/search');
-    await expect(deployed(page)).toHaveText(/^deployed r2/);
-    await expect(ahead(page)).toContainText('Not deployed: the saved source differs from the last deploy');
-  });
-
-  test('Git stacks make no claim about a retained revision', async ({ page }) => {
-    await page.goto(base + '/stacks/media');
-    await expect(deployed(page)).toHaveCount(0);
-  });
-
-  test('History marks only the deployed revision', async ({ page }) => {
-    await page.goto(base + '/stacks/homepage?tab=history');
-    const rows = page.locator('#stack-source-history tbody tr');
-    await expect(rows).toHaveCount(4);
-    await expect(page.locator('.ui-history-deployed')).toHaveCount(1);
-    await expect(rows.filter({ hasText: 'r2' }).locator('.ui-history-deployed')).toHaveText('deployed');
-    await expect(rows.filter({ hasText: 'r4' }).locator('.ui-history-deployed')).toHaveCount(0);
-    await expect(rows.first()).toContainText('latest');
-  });
-
-  test('History marks nothing when the deploy outcome is unknown', async ({ page }) => {
-    await page.goto(base + '/stacks/mailer?tab=history');
-    await expect(page.locator('#stack-source-history tbody tr')).toHaveCount(2);
-    await expect(page.locator('.ui-history-deployed')).toHaveCount(0);
   });
 });
 
@@ -162,7 +102,7 @@ for (const [colorScheme, viewport] of [['dark', { width: 1440, height: 900 }], [
     await page.goto(base + '/stacks/homepage');
     await expect(ahead(page)).toBeVisible();
     await page.locator('#stack-details > summary').click();
-    await expect(deployed(page)).toBeVisible();
+    await expect(page.locator('#stack-deploy-facts')).toBeVisible();
     await noOverflow(page);
     // Stack actions stay visible on narrow screens.
     await expect(page.getByRole('group', { name: 'Stack actions' }).getByRole('button', { name: 'Plan', exact: true })).toBeVisible();

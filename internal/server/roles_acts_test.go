@@ -117,7 +117,7 @@ func TestAnswersCarryOnlyWhatTheRoleSees(t *testing.T) {
 	}
 	// The page a viewer gets offers nothing it may not do.
 	viewer := f.send(accounts[auth.RoleViewer][0]("/stacks/web")).Body.String()
-	for _, control := range []string{`id="host-plan-button"`, `id="stack-delete-button"`, "data-open-history", "panel-Compose", "panel-Variables", "/stacks/web/edit"} {
+	for _, control := range []string{`id="host-plan-button"`, `id="stack-delete-button"`, "panel-Compose", "panel-Variables", "/stacks/web/edit"} {
 		if strings.Contains(viewer, control) {
 			t.Errorf("viewer's stack page has %s", control)
 		}
@@ -126,7 +126,7 @@ func TestAnswersCarryOnlyWhatTheRoleSees(t *testing.T) {
 	if !strings.Contains(deployer, `id="host-plan-button"`) || !strings.Contains(deployer, "panel-Compose") {
 		t.Error("deployer's stack page lacks Plan or Compose")
 	}
-	for _, control := range []string{`id="stack-delete-button"`, "data-open-history", "panel-Variables", "/stacks/web/edit"} {
+	for _, control := range []string{`id="stack-delete-button"`, "panel-Variables", "/stacks/web/edit"} {
 		if strings.Contains(deployer, control) {
 			t.Errorf("deployer's stack page has %s", control)
 		}

@@ -190,7 +190,7 @@ func TestNoSpellingOfAnAddressGivesARoleMore(t *testing.T) {
 		"/web/stacks/web/download?file=compose.pkl", "/web/stacks/web/download/?file=compose.pkl", "/web/stacks/web/containers/../download?file=compose.pkl",
 		"/web/stacks/web/%64ownload?file=compose.pkl", "/stacks/web/edit", "/stacks/web/edit/", "/stacks/web/./edit", "/stacks/web/%65dit",
 		"/stacks/web?tab=compose", "/stacks/web/variables", "/variables", "/API/stacks/web", "/api/stacks/WEB", "/api/stacks/web?_method=GET",
-		"/api/stacks/web/plan", "/api/stacks/web/validate", "/api/stacks/web/git", "/web/stacks/web/jobs", "/web/stacks/web/history", "/settings/audit/export",
+		"/api/stacks/web/plan", "/api/stacks/web/validate", "/api/stacks/web/git", "/web/stacks/web/jobs", "/settings/audit/export",
 	}
 	for _, path := range paths {
 		for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodOptions, "PROPFIND", "get"} {

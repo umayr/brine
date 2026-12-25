@@ -16,18 +16,9 @@ test('stack workspace separates source, runtime and variables without hiding act
  await git.click(); await expect(page.locator('#git-source-actions')).toBeVisible();
  await tab('Variables').click(); await expect(page.locator('#stack-variables-content')).toBeVisible();
  await expect(page.locator('#host-plan-button')).toBeVisible();
- await page.getByRole('button',{name:'Restore',exact:true}).click();
- await expect(tab('History')).toBeFocused(); await expect(page.getByText(/Source history and restore require an authenticated/)).toBeVisible();
+ await tab('History').click(); await expect(page.locator('#panel-History')).toBeVisible();
  await page.keyboard.press('Home'); await expect(tab('Overview')).toBeFocused();
  await expect(page.locator('#stack-containers')).toBeVisible();
-});
-test('a History deep link loads its evidence after navigation or reload',async({page})=>{
- let count=0;
- await page.route('**/web/stacks/media/history',route=>route.fulfill({contentType:'text/html',body:'<p>History read '+(++count)+'</p>'}));
- await page.goto(base+'/stacks/media?tab=history');
- await expect(page.getByRole('tab',{name:'History'})).toHaveAttribute('aria-selected','true');
- await expect(page.locator('#stack-history-content')).toHaveText('History read 1');
- await page.reload();await expect(page.locator('#stack-history-content')).toHaveText('History read 2');
 });
 test('Plan preserves the response while browsing and closing returns to the Overview',async({page})=>{
  await page.route('**/web/stacks/media/host/plan',route=>route.fulfill({contentType:'text/html',body:'<p>Synthetic result</p>'}));

@@ -82,7 +82,7 @@ func entrypointOrDefault(ep string) string {
 }
 
 func (s *FSStore) readMeta(name string) (*Stack, error) {
-	if err := s.sourceInterrupted(name); err != nil {
+	if err := ValidateStackName(name); err != nil {
 		return nil, err
 	}
 	fd, err := s.stackFD(name)
@@ -111,9 +111,6 @@ func (s *FSStore) readMeta(name string) (*Stack, error) {
 		if err := validateFolder(stack.Git.Folder); err != nil {
 			return nil, fmt.Errorf("%w: stack %q metadata: %w", ErrStackUnreadable, name, err)
 		}
-	}
-	if !stack.SourceHistory.valid() {
-		return nil, fmt.Errorf("%w: %w", ErrStackUnreadable, ErrSourceUnavailable)
 	}
 	// Recompute the entrypoint path from the current data directory so that a
 	// moved data dir (or a containerised brine) does not keep stale absolute paths.
@@ -770,7 +767,7 @@ func (s *FSStore) SetAutoRollback(name string, on bool) error {
 func (s *FSStore) CreateFromGit(name string, src *GitSource, entrypoint string) (*Stack, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.sourceInterrupted(name); err != nil {
+	if err := ValidateStackName(name); err != nil {
 		return nil, err
 	}
 	if src == nil {
@@ -889,7 +886,7 @@ func (s *FSStore) UpdateGitSource(name string, src *GitSource) error {
 // RepoDir returns the absolute path of the git clone directory for a stack.
 // This path is valid even before the stack is registered (e.g. during git clone).
 func (s *FSStore) RepoDir(name string) (string, error) {
-	if err := s.sourceInterrupted(name); err != nil {
+	if err := ValidateStackName(name); err != nil {
 		return "", err
 	}
 	fd, err := s.stackFD(name)

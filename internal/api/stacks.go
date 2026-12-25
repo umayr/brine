@@ -34,12 +34,11 @@ import (
 )
 
 type stackHandler struct {
-	agent             agent.Agent
-	store             store.StackStore
-	git               *gitpkg.Runner
-	deployTimeout     time.Duration
-	observeSourceSave SourceSaveObserver
-	hosts             HostStacks
+	agent         agent.Agent
+	store         store.StackStore
+	git           *gitpkg.Runner
+	deployTimeout time.Duration
+	hosts         HostStacks
 	// localDeploys sends a local stack's up, stop, down and plan through hosts.
 	// localDeploysOff, when set, says why a local stack cannot deploy.
 	localDeploys    bool
@@ -64,18 +63,6 @@ func (h *stackHandler) fetchRepository(ctx context.Context, stack *store.Stack) 
 	return h.fetch(ctx, stack.Git.Repository)
 }
 
-func (h *stackHandler) beginSourceSave(r *http.Request) (func(http.ResponseWriter, string), func()) {
-	if h.observeSourceSave == nil {
-		return func(http.ResponseWriter, string) {}, func() {}
-	}
-	report, release := h.observeSourceSave(r)
-	return func(w http.ResponseWriter, name string) {
-		if status := report(name); status != "" {
-			w.Header().Set(store.SourceCheckpointHeader, string(status))
-		}
-	}, release
-}
-
 // privateResponse keeps stack action results out of caches and content sniffing.
 func privateResponse(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -96,7 +83,7 @@ func stackReadMetadata(stack *store.Stack) *store.Stack {
 	metadata := *stack
 	metadata.Git = stack.Git.Redacted()
 	metadata.EventHead = ""
-	metadata.SourceHistory = nil // private reachability information is browser-History-only
+	metadata.SourceHistory = nil
 	metadata.Entrypoint = stack.EffectiveEntrypoint()
 	return &metadata
 }
@@ -213,8 +200,6 @@ type updateRequest struct {
 }
 
 func (h *stackHandler) update(w http.ResponseWriter, r *http.Request) {
-	checkpoint, release := h.beginSourceSave(r)
-	defer release()
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -246,7 +231,6 @@ func (h *stackHandler) update(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	checkpoint(w, name)
 	writeJSON(w, http.StatusOK, stackReadMetadata(stack))
 }
 
@@ -968,8 +952,6 @@ func (h *stackHandler) getFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
-	checkpoint, release := h.beginSourceSave(r)
-	defer release()
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -1001,7 +983,6 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		checkpoint(w, name)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -1021,13 +1002,10 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	checkpoint(w, name)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *stackHandler) deleteFile(w http.ResponseWriter, r *http.Request) {
-	checkpoint, release := h.beginSourceSave(r)
-	defer release()
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -1044,13 +1022,10 @@ func (h *stackHandler) deleteFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	checkpoint(w, name)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *stackHandler) setEntrypoint(w http.ResponseWriter, r *http.Request) {
-	checkpoint, release := h.beginSourceSave(r)
-	defer release()
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -1073,7 +1048,6 @@ func (h *stackHandler) setEntrypoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	checkpoint(w, name)
 	w.WriteHeader(http.StatusNoContent)
 }
 

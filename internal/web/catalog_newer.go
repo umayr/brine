@@ -495,16 +495,10 @@ func (h *Handler) recipeAccept(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	var checkpoint store.SourceCheckpointStatus
 	if file != git.Lines(m.Mine) {
 		if err := h.editorWriteFile(name, m.File, file); err != nil {
 			again("The recipe was not saved.", "The file could not be saved: "+err.Error())
 			return
-		}
-		if saved, err := h.store.Get(name); err == nil {
-			checkpoint = h.checkpointSaved(session, saved, auth.Identity(r))
-		} else if h.sourceHistory != nil {
-			checkpoint = store.CheckpointUnconfirmed
 		}
 	}
 	tie := s.Tie
@@ -519,7 +513,7 @@ func (h *Handler) recipeAccept(w http.ResponseWriter, r *http.Request) {
 	if unwritten := h.writeSecrets(r, session, name, answers.Secrets); len(unwritten) > 0 {
 		location += "?" + url.Values{"secret": unwritten}.Encode()
 	}
-	http.Redirect(w, r, checkpointNotice(w, checkpoint, location), http.StatusSeeOther)
+	http.Redirect(w, r, location, http.StatusSeeOther)
 }
 
 // recipeSkip hides the offer until the catalog's recipe changes again.

@@ -71,7 +71,6 @@ module.exports = defineConfig({
     fixture('--scenario unavailable', 88, ''),
     fixture('--auth --audit-state unavailable', 90),
     ...(process.env.BRINE_CREDENTIAL_FIXTURE_DIR ? [{ command: 'bash scripts/credential-browser-fixture.sh', url: `http://127.0.0.1:${process.env.BRINE_CREDENTIAL_FIXTURE_PORT}/login`, reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 }] : []),
-    ...(!externalFixture ? [fixture('--synthetic-source-history', 82, '')] : []),
     ...(managedAuth ? [
       hosts('', 260),
       hosts('--history', 263),

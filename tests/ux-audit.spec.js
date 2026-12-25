@@ -30,7 +30,7 @@ for (const width of [390, 1440]) {
       return;
     }
     // What removes stands apart at the far end, and Delete apart from Teardown.
-    const [t, r, d] = await Promise.all([teardown.boundingBox(), actions.getByRole('button', { name: 'Restore' }).boundingBox(), del.boundingBox()]);
+    const [t, r, d] = await Promise.all([teardown.boundingBox(), actions.locator('#host-restart-button').boundingBox(), del.boundingBox()]);
     expect(t.x - (r.x + r.width)).toBeGreaterThan(100);
     expect(d.x - (t.x + t.width)).toBeGreaterThanOrEqual(4);
   });

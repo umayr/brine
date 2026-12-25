@@ -66,7 +66,6 @@ step() {
     docker run --rm --entrypoint /usr/local/bin/pkl brine:ci --version
     ;;
   image-browser) # packaged checks in Chromium, of brine:ci
-    node scripts/ci-source-restore.cjs
     node scripts/ci-container-attachments.cjs
     node scripts/ci-cleanup-recovery.cjs
     timeout 8m node scripts/ci-local-deploy-interruption.cjs

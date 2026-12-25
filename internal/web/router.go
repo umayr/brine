@@ -141,12 +141,10 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/settings/logs", h.settingsLogs)
 		r.Get("/settings/audit", h.settingsAudit)
 		r.Get("/settings/audit/export", h.settingsAuditExport)
-		r.Get("/settings/source-history", h.settingsSourceHistory)
 		r.Get("/settings/backup", h.settingsBackup)
 		r.Get("/settings/metrics-history", h.settingsMetricsHistory)
 		r.Get("/settings/metrics-history/clear", h.settingsMetricsHistoryClear)
 		r.Post("/settings/metrics-history/clear", h.settingsMetricsHistoryClearRun)
-		r.Post("/settings/source-history", h.saveSourceHistorySettings)
 		r.Get("/variables", h.variablesPage)
 		r.Post("/variables", h.variablesSave)
 		r.Get("/stacks/{name}/variables", h.variablesPage)
@@ -199,10 +197,6 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			r.Post("/stacks/{name}/validate", h.stackValidate)
 			r.Post("/stacks/{name}/validate/saved", h.stackValidateSaved)
 			r.Post("/stacks/{name}/fmt", h.stackFmt)
-			r.Get("/stacks/{name}/history", h.stackHistory)
-			r.Post("/stacks/{name}/history/review", h.stackSourceReview)
-			r.Post("/stacks/{name}/history/confirm", h.stackSourceConfirm)
-			r.Post("/stacks/{name}/history/auto-checkpoint", h.stackAutoCheckpoint)
 			r.Get("/stacks/{name}/containers", h.stackContainers)
 
 			// Stack file partials

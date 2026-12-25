@@ -143,7 +143,7 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 
 	var report bytes.Buffer
 	target := filepath.Join(root, "drill")
-	if err := backup.Drill(ctx, snapshot, target, backup.Keys{}, &report); err != nil {
+	if err := backup.Drill(ctx, snapshot, target, &report); err != nil {
 		t.Fatalf("drill: %v\n%s", err, &report)
 	}
 	for _, want := range []string{

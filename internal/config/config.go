@@ -12,22 +12,18 @@ import (
 
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/snapshothistory"
 )
 
 type Config struct {
-	Port                string
-	Bind                string // literal listen address
-	DataDir             string
-	Engine              string // "docker" | "podman"
-	EngineSocket        string // Docker-compatible engine host/socket, e.g. unix:///var/run/docker.sock
-	SecretProviders     string // optional private operator policy of secret provider connections
-	SecretsDir          string // where Dill reads secret files on this host
-	SourceHistoryDir    string // existing separately initialized private source-revision archive
-	SourceHistoryKey    string // pre-existing 32-byte key in a separate private directory
-	SourceHistoryLimits snapshothistory.SourceArchiveLimits
-	Dev                 bool // hot-reload templates in dev mode
-	Console             bool // consoles for this machine's containers
+	Port            string
+	Bind            string // literal listen address
+	DataDir         string
+	Engine          string // "docker" | "podman"
+	EngineSocket    string // Docker-compatible engine host/socket, e.g. unix:///var/run/docker.sock
+	SecretProviders string // optional private operator policy of secret provider connections
+	SecretsDir      string // where Dill reads secret files on this host
+	Dev             bool   // hot-reload templates in dev mode
+	Console         bool   // consoles for this machine's containers
 
 	// AgentImage is the image that paired hosts run their agent from; empty means
 	// the published image of this version.
@@ -129,22 +125,6 @@ func (c *Config) Validate() error {
 	}
 	if c.SecretProviders != "" && (c.NoAuth || !filepath.IsAbs(c.SecretProviders) || filepath.Clean(c.SecretProviders) != c.SecretProviders) {
 		return fmt.Errorf("secret providers require authentication and an absolute private operator policy")
-	}
-	validAbsPath := func(p string) bool {
-		return filepath.IsAbs(p) && filepath.Clean(p) == p && p != "/" && !strings.ContainsAny(p, "\x00\r\n")
-	}
-	if c.SourceHistoryDir != "" || c.SourceHistoryKey != "" {
-		if !validAbsPath(c.SourceHistoryDir) || !validAbsPath(c.SourceHistoryKey) || c.NoAuth {
-			return fmt.Errorf("source history requires explicit archive and key paths and authentication")
-		}
-	}
-	if l := c.SourceHistoryLimits; l != (snapshothistory.SourceArchiveLimits{}) {
-		if c.SourceHistoryDir == "" {
-			return fmt.Errorf("source history limits require explicit archive and key paths")
-		}
-		if _, err := l.Resolve(); err != nil {
-			return fmt.Errorf("source history limits: objects must be 1–%d and bytes 1–%d (0 uses the default)", snapshothistory.MaxSourceArchiveObjects, snapshothistory.MaxSourceArchiveBytes)
-		}
 	}
 	ip := net.ParseIP(c.Bind)
 	if ip == nil {

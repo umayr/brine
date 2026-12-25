@@ -145,10 +145,10 @@ agent; they are sent marked as data.
   - **Secret files:** a typed value has to be on the host before you can plan, so Brine
     looks up which files the source asks for, without the network and with made-up
     variables. After a restart a host gets the files of the last deploy.
-  - If Brine cannot read whether a stack is held, it is (`agent_source_unknown`). Once
-    an agent has written source of a stack, a **Restore** from its History is held the
-    same way, and so is a stack that got other files with [another address of its
-    repository](git.md#another-address-branch-or-folder) (`repository_moved`).
+  - If Brine cannot read whether a stack is held, it is (`agent_source_unknown`). A
+    stack that got other files with [another address of its
+    repository](git.md#another-address-branch-or-folder) is held the same way
+    (`repository_moved`).
 - **Saved [registry logins](deploying.md#private-registries) stay out of it.** A draft's
   check and plan send none to a host, and an agent is not told of any. The draft's page tells
   you which new images would be pulled with one.
@@ -170,7 +170,7 @@ image removal (`DELETE /api/images/{id}?force=true`), also on a paired host with
 `?host=<id>`. These are audited with the option.
 
 These need a browser session and refuse the token: credentials and the metrics
-key, source history, [files of a stack](#files-of-a-stack), managed secret bindings and typed secret values, Git credentials, registry logins, pairing and
+key, [files of a stack](#files-of-a-stack), managed secret bindings and typed secret values, Git credentials, registry logins, pairing and
 revoking hosts, consoles, the stack page's deploy controls (plan, apply, cancel,
 acknowledge, fence, target), a stack's
 [update rule](deploying.md#updates-by-themselves), changes to People, and changes to webhooks. The token does deploy,

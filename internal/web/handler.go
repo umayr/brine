@@ -42,7 +42,6 @@ type Handler struct {
 	deployTimeout  time.Duration
 	hosts          *hostsAccess
 	localConsole   *localConsole
-	sourceHistory  *sourceHistoryAccess
 	driftCache     driftCache
 	metrics        metricsData
 	imageUpdates   imageUpdates

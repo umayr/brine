@@ -1,4 +1,4 @@
-/* Settings pages (Appearance, Live updates, General, Secrets, Source history, Variables).
+/* Settings pages (Appearance, Live updates, General, Secrets, Variables).
    Rows come from components/settings.css; this file holds the page-only compositions. */
 .set-lead { margin: calc(var(--space-1) * -1) 0 var(--space-4); color: var(--text-muted); font-size: var(--font-size-sm); max-width: 42.5rem; }
 .set-note { color: var(--text-dim); font-size: var(--font-size-sm); }

@@ -91,11 +91,10 @@ for (const theme of ['dark', 'light']) {
     test('action bar is visible, Overview is the default tab, disabled controls say why', async ({ page }) => {
       await page.goto(`${base}/stacks/media`);
       const actions = page.getByRole('group', { name: 'Stack actions' });
-      for (const name of ['Plan', 'Update', 'Start', 'Stop', 'Restart', 'Down', 'Restore', 'Teardown', 'Delete']) {
+      for (const name of ['Plan', 'Update', 'Start', 'Stop', 'Restart', 'Down', 'Teardown', 'Delete']) {
         await expect(actions.getByRole('button', { name: new RegExp(`^${name}( p)?$`) })).toBeVisible();
       }
       await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
-      await expect(actions.getByRole('button', { name: 'Restore' })).not.toContainText('…');
       const disabled = actions.locator('button:disabled');
       for (const button of await disabled.all()) {
         expect((await button.getAttribute('data-tip')) || (await button.getAttribute('aria-describedby')) || '', 'disabled control explains itself').not.toBe('');
@@ -145,7 +144,7 @@ test('phone stack detail keeps lifecycle actions visible without overflow', asyn
   const actions = page.getByRole('group', { name: 'Stack actions' });
   await expect(actions.getByRole('button', { name: /^Plan( p)?$/ })).toBeInViewport();
   await actions.getByRole('button', { name: 'More' }).click();
-  for (const id of ['button[data-open-history]', '#host-teardown-button', '#stack-delete-button']) {
+  for (const id of ['#host-teardown-button', '#stack-delete-button']) {
     const control = page.locator(`#actions-sheet ${id}`);
     await control.scrollIntoViewIfNeeded();
     await expect(control).toBeInViewport();
