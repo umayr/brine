@@ -26,6 +26,9 @@ func CreateFailure(err error) string {
 	if errors.Is(err, gitcred.ErrPasswordInURL) {
 		return gitcred.ErrPasswordInURL.Error()
 	}
+	if errors.Is(err, ErrNoGit) {
+		return ErrNoGit.Error()
+	}
 	if errors.Is(err, ErrSignIn) {
 		return "Git could not clone the repository: " + ErrSignIn.Error()
 	}
@@ -68,7 +71,7 @@ func CreateStack(ctx context.Context, st *store.FSStore, runner *Runner, name st
 			if module := (*SubmoduleError)(nil); errors.As(err, &module) {
 				return module
 			}
-			for _, known := range []error{ErrSignIn, ErrNoBranch} {
+			for _, known := range []error{ErrSignIn, ErrNoBranch, ErrNoGit} {
 				if errors.Is(err, known) {
 					return errors.Join(ErrClone, known)
 				}

@@ -7,3 +7,6 @@ playwright-report/
 /brine-fixture
 /brine
 .shots/
+# The Pkl that make dist puts into the released programs.
+/dill/internal/loader/*.gz
+/dill/internal/loader/*.tmp

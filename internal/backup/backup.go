@@ -164,6 +164,10 @@ const (
 	fileSettings  = "data/files.json"
 )
 
+// pklCopy is the Pkl Brine unpacks from itself, which it writes again from
+// itself wherever it is missing.
+const pklCopy = "data/pkl"
+
 // temporary reports what a snapshot leaves out: drafts, those settings and
 // Brine's own in-progress staging names, only where Brine creates them; a
 // repository file with such a name is kept.
@@ -171,7 +175,7 @@ func temporary(name string) bool {
 	if strings.HasPrefix(name, "data/") && store.IsSaveTemp(path.Base(name)) {
 		return true
 	}
-	for _, pattern := range []string{"data/brine.lock", drafted, agentSettings, "data/.agents-*", fileSettings, "data/.files-*", incomingCopies, "data/stacks/.git-attempt-*", "data/.stack-new-*", "data/repositories/.new-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.global-changes-*", "data/.git-credentials-*", "data/.git-settings-*", "data/.registry-logins-*", "data/.backup-destinations-*", "data/.webhooks-new", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*", "data/.catalogs-*", "data/catalogs/.new-*", "data/catalog-stacks/.tie-*"} {
+	for _, pattern := range []string{"data/brine.lock", drafted, agentSettings, "data/.agents-*", fileSettings, "data/.files-*", pklCopy, incomingCopies, "data/stacks/.git-attempt-*", "data/.stack-new-*", "data/repositories/.new-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.global-changes-*", "data/.git-credentials-*", "data/.git-settings-*", "data/.registry-logins-*", "data/.backup-destinations-*", "data/.webhooks-new", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*", "data/.catalogs-*", "data/catalogs/.new-*", "data/catalog-stacks/.tie-*"} {
 		if ok, _ := path.Match(pattern, name); ok {
 			return true
 		}

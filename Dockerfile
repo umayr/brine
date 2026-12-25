@@ -34,33 +34,32 @@ COPY --from=web /src/internal/web/static ./internal/web/static
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /out/ ./cmd/brine ./dill/cmd/dill
 
-# --- runtime ----------------------------------------------------------------
-# Brine and Dill are static; Pkl's own binaries need glibc.
-FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+# --- pkl --------------------------------------------------------------------
+# Checked against the digest Dill pins for this version. A PKL_VERSION the file
+# does not pin fails the build.
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS pkl
 ARG TARGETARCH
 ARG PKL_VERSION=0.31.1
-
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates git curl openssh-client \
- && rm -rf /var/lib/apt/lists/*
-
-# Pkl is checked against the digest Dill pins for this version. A PKL_VERSION
-# the file does not pin fails the build.
 COPY dill/internal/loader/pkl-toolchain.json /tmp/pkl-toolchain.json
-
 RUN set -eux; \
     case "$TARGETARCH" in \
       amd64) pkl_arch=amd64 ;; \
       arm64) pkl_arch=aarch64 ;; \
       *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
     esac; \
-    curl -fsSL -o /usr/local/bin/pkl \
-      "https://github.com/apple/pkl/releases/download/${PKL_VERSION}/pkl-linux-${pkl_arch}"; \
+    wget -qO /pkl "https://github.com/apple/pkl/releases/download/${PKL_VERSION}/pkl-linux-${pkl_arch}"; \
     sha=$(sed -n 's/.*"pkl-linux-'"$pkl_arch"'": *"\([0-9a-f]*\)".*/\1/p' /tmp/pkl-toolchain.json); \
-    echo "$sha  /usr/local/bin/pkl" | sha256sum -c -; \
-    chmod 0755 /usr/local/bin/pkl; \
-    rm /tmp/pkl-toolchain.json
+    echo "$sha  /pkl" | sha256sum -c -; \
+    chmod 0755 /pkl
 
+# --- runtime ----------------------------------------------------------------
+# Brine and Dill are static; Pkl's own binaries need glibc.
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates git openssh-client \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=pkl /pkl /usr/local/bin/pkl
 COPY --from=build /out/brine /out/dill /usr/local/bin/
 
 ENV DILL_PKL_PATH=/usr/local/bin/pkl

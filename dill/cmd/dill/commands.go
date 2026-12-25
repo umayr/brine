@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"slices"
+
+	"github.com/umayr/brine/dill/internal/loader"
 )
 
 type command struct {
@@ -62,6 +64,13 @@ var commands = []command{
 	}},
 	{name: "validate", does: "Check a .pkl config file for errors", run: runValidate, secretFiles: true, ownEnvFile: true},
 	{name: "fmt", does: "Format a .pkl config file in-place", run: runFmt},
+	{name: "licenses", does: "Print the licence and notice texts of the Pkl dill runs", run: func(_ context.Context, _ commandOptions, args []string) error {
+		if err := ensureNoArgs(args, "licenses"); err != nil {
+			return err
+		}
+		_, err := fmt.Print(loader.Licenses())
+		return err
+	}},
 	{name: "version", does: "Print the dill version", run: func(_ context.Context, _ commandOptions, args []string) error {
 		return runVersion(args)
 	}},

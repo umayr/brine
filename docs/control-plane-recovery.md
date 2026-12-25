@@ -84,6 +84,7 @@ Git tokens and SSH keys, registry logins, and the webhook database **with its ke
 
 **Not included:** containers, volumes and databases; `local-agent/stacks` (what
 your containers keep in [relative binds](stack-files.md#relative-bind-mounts));
+`pkl` (Brine unpacks it from itself again);
 paired hosts' own state; `--secrets-dir`; external keys, token files, the
 provider policy, flags and environment; Git remotes.
 

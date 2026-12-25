@@ -202,6 +202,8 @@ func catalogFailure(err error) string {
 	switch {
 	case errors.Is(err, gitcred.ErrPasswordInURL):
 		return gitcred.ErrPasswordInURL.Error()
+	case errors.Is(err, git.ErrNoGit):
+		return git.ErrNoGit.Error()
 	case errors.Is(err, git.ErrSignIn):
 		return "Git could not clone the repository: " + git.ErrSignIn.Error()
 	case errors.Is(err, git.ErrNoBranch):

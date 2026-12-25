@@ -15,7 +15,7 @@ chmod +x $asset && mv $asset ~/.local/bin/dill
 
 The checksum is not a signature and does not cover Pkl. Or build from the repository root: `make dill` puts `dill` and the Compose importer `dill-import` in `bin/`.
 
-Dill uses `DILL_PKL_PATH`, then `pkl` on `PATH`, else downloads its pinned Pkl and verifies it. Run `dill doctor` to check Pkl and the engine.
+A released `dill` holds the Pkl it needs ([licences](internal/loader/licenses/), also `dill licenses`); `DILL_PKL_PATH` names another. One built from source uses `pkl` on `PATH`, else downloads its pinned version and verifies it. Run `dill doctor` to check Pkl and the engine.
 
 ## First stack
 

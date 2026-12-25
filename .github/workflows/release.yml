@@ -27,7 +27,7 @@ jobs:
     uses: ./.github/workflows/full.yml
 
   dill:
-    name: Build Dill's programs and schema
+    name: Build the programs and Dill's schema
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -48,15 +48,21 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22"
+          cache: npm
       - name: Install verified pinned Pkl
         run: |
           python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Ask the Docker Hub mirror first
+        run: scripts/ci-registry-mirror.sh docker
       - name: Test and package the schema and build the programs
         run: |
           make validate
           python3 dill/scripts/package-schema.py --version "${VERSION#v}" --output release/schema
-          make dist
+          scripts/full-checks.sh step release-files
           mv bin/dist release/programs
       - name: Check the programs' version and toolchain
         run: |
@@ -155,7 +161,7 @@ jobs:
             revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")
             test "$revision" = "$(git rev-parse HEAD)"
             echo "Checking $platform Brine $VERSION"
-            test "$(docker run --rm --platform "$platform" "$image" --version)" = "$VERSION"
+            test "$(docker run --rm --platform "$platform" "$image" --version | head -n 1)" = "$VERSION"
             echo "Checking $platform Dill $VERSION"
             test "$(docker run --rm --platform "$platform" --entrypoint dill "$image" version)" = "$VERSION"
             echo "Checking $platform writes the schema that this release publishes"
@@ -188,7 +194,7 @@ jobs:
           fi
 
   publish-dill:
-    name: Publish Dill's programs and schema
+    name: Publish the programs and Dill's schema
     needs: [dill, image]
     runs-on: ubuntu-24.04
     permissions:
@@ -226,7 +232,9 @@ jobs:
         run: |
           python3 dill/scripts/publish-schema.py --tag "$VERSION" --artifacts release/schema --registry .registry \
             --binary release/programs/dill-darwin-arm64 --binary release/programs/dill-darwin-amd64 \
-            --binary release/programs/dill-linux-arm64 --binary release/programs/dill-linux-amd64
+            --binary release/programs/dill-linux-arm64 --binary release/programs/dill-linux-amd64 \
+            --binary release/programs/brine-darwin-arm64 --binary release/programs/brine-darwin-amd64 \
+            --binary release/programs/brine-linux-arm64 --binary release/programs/brine-linux-amd64
       - name: Verify real HTTPS publication from empty cache
         run: |
           for attempt in $(seq 1 12); do
