@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/ownerfile"
 	"golang.org/x/sys/unix"
 )
 
@@ -43,11 +44,9 @@ func openSourceKind(parent int, name string, directory, nested bool) (*os.File, 
 		return nil, st, ErrSourceUnavailable
 	}
 	f := os.NewFile(uintptr(fd), name)
-	for _, attr := range []string{"system.posix_acl_access", "system.posix_acl_default"} {
-		if _, err := unix.Fgetxattr(fd, attr, nil); err != unix.ENODATA {
-			f.Close()
-			return nil, st, ErrSourceUnavailable
-		}
+	if !ownerfile.NoACL(fd) {
+		f.Close()
+		return nil, st, ErrSourceUnavailable
 	}
 	typ, perm := uint32(unix.S_IFREG), uint32(0600)
 	if directory {

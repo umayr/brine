@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/umayr/brine/internal/ownerfile"
 	"golang.org/x/crypto/hkdf"
 	"golang.org/x/sys/unix"
 )
@@ -102,18 +103,10 @@ func overlaps(a, b string) bool {
 	return false
 }
 
-func aclSafe(fd int) bool {
-	for _, name := range []string{"system.posix_acl_access", "system.posix_acl_default"} {
-		if _, err := unix.Fgetxattr(fd, name, nil); err != unix.ENODATA {
-			return false
-		}
-	}
-	return true
-}
 func checkDirectory(f *os.File, private bool) error { return checkDirectoryFD(int(f.Fd()), private) }
 func checkDirectoryFD(fd int, private bool) error {
 	var st unix.Stat_t
-	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR || st.Mode&0022 != 0 || !aclSafe(fd) {
+	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR || st.Mode&0022 != 0 || !ownerfile.NoACL(fd) {
 		return ErrUnavailable
 	}
 	if private && (st.Uid != uint32(os.Geteuid()) || st.Mode&07777 != 0700) {
@@ -169,11 +162,11 @@ func readKey(path string) ([32]byte, error) {
 	f := os.NewFile(uintptr(fd), "snapshot history key")
 	defer f.Close()
 	var before, after unix.Stat_t
-	if unix.Fstat(fd, &before) != nil || !safeFile(&before) || !aclSafe(fd) {
+	if unix.Fstat(fd, &before) != nil || !safeFile(&before) || !ownerfile.NoACL(fd) {
 		return key, ErrUnavailable
 	}
 	data, err := io.ReadAll(io.LimitReader(f, 33))
-	if err != nil || len(data) != len(key) || unix.Fstat(fd, &after) != nil || !safeFile(&after) || before.Dev != after.Dev || before.Ino != after.Ino || before.Size != after.Size || before.Mtim != after.Mtim || !aclSafe(fd) {
+	if err != nil || len(data) != len(key) || unix.Fstat(fd, &after) != nil || !safeFile(&after) || before.Dev != after.Dev || before.Ino != after.Ino || before.Size != after.Size || before.Mtim != after.Mtim || !ownerfile.NoACL(fd) {
 		return key, ErrUnavailable
 	}
 	copy(key[:], data)
@@ -240,7 +233,7 @@ func (s *store) sealedSize(name string) (int64, error) {
 	}
 	defer unix.Close(fd)
 	var st unix.Stat_t
-	if unix.Fstat(fd, &st) != nil || !safeFile(&st) || !aclSafe(fd) || st.Size < 0 || st.Size > maxObjectCiphertextBytes {
+	if unix.Fstat(fd, &st) != nil || !safeFile(&st) || !ownerfile.NoACL(fd) || st.Size < 0 || st.Size > maxObjectCiphertextBytes {
 		return 0, ErrUnavailable
 	}
 	return st.Size, nil
@@ -257,11 +250,11 @@ func (s *store) readFile(name string, limit int64) ([]byte, error) {
 	f := os.NewFile(uintptr(fd), name)
 	defer f.Close()
 	var before, after unix.Stat_t
-	if unix.Fstat(fd, &before) != nil || !safeFile(&before) || !aclSafe(fd) || before.Size > limit {
+	if unix.Fstat(fd, &before) != nil || !safeFile(&before) || !ownerfile.NoACL(fd) || before.Size > limit {
 		return nil, ErrUnavailable
 	}
 	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil || int64(len(data)) > limit || unix.Fstat(fd, &after) != nil || !safeFile(&after) || before.Dev != after.Dev || before.Ino != after.Ino || before.Size != after.Size || before.Mtim != after.Mtim || !aclSafe(fd) {
+	if err != nil || int64(len(data)) > limit || unix.Fstat(fd, &after) != nil || !safeFile(&after) || before.Dev != after.Dev || before.Ino != after.Ino || before.Size != after.Size || before.Mtim != after.Mtim || !ownerfile.NoACL(fd) {
 		return nil, ErrUnavailable
 	}
 	return data, nil
@@ -338,7 +331,7 @@ func writeWithPendingPrefix(root *os.File, name string, data []byte, pending str
 	f := os.NewFile(uintptr(fd), temp)
 	defer f.Close()
 	var st unix.Stat_t
-	if unix.Fstat(fd, &st) != nil || !safeFile(&st) || !aclSafe(fd) {
+	if unix.Fstat(fd, &st) != nil || !safeFile(&st) || !ownerfile.NoACL(fd) {
 		return ErrUnavailable
 	}
 	if _, err := f.Write(data); err != nil {
