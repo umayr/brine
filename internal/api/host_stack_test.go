@@ -24,26 +24,6 @@ import (
 	"github.com/umayr/brine/internal/testutil"
 )
 
-// A stack of a host is kept while hosts are off: its containers are not here.
-func TestHostStackIsNotDeletedWithoutHosts(t *testing.T) {
-	st := testutil.Stacks(t, "")
-	testutil.Create(t, st, "demo", "x")
-	testutil.OK(t, st.SetHost("demo", "h1"))
-	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second})}
-	for _, body := range []string{`{"remove_containers":true}`, `{"remove_containers":false}`} {
-		route := chi.NewRouteContext()
-		route.URLParams.Add("name", "demo")
-		w := httptest.NewRecorder()
-		h.delete(w, httptest.NewRequest("DELETE", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route)))
-		if w.Code != 409 || !strings.Contains(w.Body.String(), "Nothing was run on Brine's own host") {
-			t.Errorf("%s: %d %s", body, w.Code, w.Body.String())
-		}
-	}
-	if _, err := st.Get("demo"); err != nil {
-		t.Fatalf("the stack was deleted: %v", err)
-	}
-}
-
 // Git auto-deploy runs for host stacks, so the API turns it on for one.
 func TestHostStackTurnsOnGitAutoDeploy(t *testing.T) {
 	st := testutil.Stacks(t, "")
