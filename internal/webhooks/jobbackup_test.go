@@ -32,8 +32,7 @@ func lastBackup(t *testing.T, s *Service, id string) IncomingRequest {
 func TestBackupScheduleRules(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
-	now := time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
+	now := clock(s, time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC))
 	for name, change := range map[string]func(*Trigger){
 		"no job":      func(tr *Trigger) { tr.Job = "" },
 		"no schedule": func(tr *Trigger) { tr.Schedule = nil },
@@ -59,15 +58,13 @@ func TestBackupScheduleRules(t *testing.T) {
 		t.Fatal("a backup has no credential", err)
 	}
 	// It still runs long after a trigger would have expired.
-	now = time.Date(2031, 1, 1, 10, 5, 0, 0, time.UTC)
-	if err := s.queueSchedules(ctx, now); err != nil {
-		t.Fatal(err)
-	}
+	*now = time.Date(2031, 1, 1, 10, 5, 0, 0, time.UTC)
+	queueDue(t, s)
 	d := &testDispatcher{}
 	if _, err := s.executeOne(ctx, d); err != nil {
 		t.Fatal(err)
 	}
-	s.runs.Wait()
+	s.incoming.beside.Wait()
 	if d.calls != 1 {
 		t.Fatal("did not run", d.calls)
 	}
@@ -76,15 +73,12 @@ func TestBackupScheduleRules(t *testing.T) {
 func TestBackupRunsAreRecordedAsWhatTheyAre(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
-	now := time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
+	now := clock(s, time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC))
 	tr := saveBackup(t, s, backupSchedule("demo", "10:00"))
 	tick := func(at time.Time) {
 		t.Helper()
-		now = at
-		if err := s.queueSchedules(ctx, now); err != nil {
-			t.Fatal(err)
-		}
+		*now = at
+		queueDue(t, s)
 	}
 	execute := func(result TriggerResult) {
 		t.Helper()
@@ -93,7 +87,7 @@ func TestBackupRunsAreRecordedAsWhatTheyAre(t *testing.T) {
 		if _, err := s.executeOne(ctx, d); err != nil {
 			t.Fatal(err)
 		}
-		s.runs.Wait()
+		s.incoming.beside.Wait()
 		if id == "" || id != lastBackup(t, s, tr.ID).BackupID {
 			t.Fatal("the job's ID is not the recorded one", id)
 		}
@@ -136,10 +130,8 @@ func TestBackupRunsAreRecordedAsWhatTheyAre(t *testing.T) {
 	}
 
 	// The newest run and the newest success outlast the journal's retention.
-	now = now.Add(60 * 24 * time.Hour)
-	if err := s.prune(ctx); err != nil {
-		t.Fatal(err)
-	}
+	*now = now.Add(60 * 24 * time.Hour)
+	must(t, s.prune(ctx))
 	if got := lastBackup(t, s, tr.ID); got.Reason != "schedule_busy" {
 		t.Fatalf("pruned: %+v", got)
 	}
@@ -156,18 +148,15 @@ func TestBackupRunsAreRecordedAsWhatTheyAre(t *testing.T) {
 func TestBackupRunsBesideTheQueue(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
-	now := time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
+	now := clock(s, time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC))
 	a, b := saveBackup(t, s, backupSchedule("a", "10:00")), saveBackup(t, s, backupSchedule("b", "10:00"))
-	now = now.Add(time.Hour)
-	if err := s.queueSchedules(ctx, now); err != nil {
-		t.Fatal(err)
-	}
+	*now = now.Add(time.Hour)
+	queueDue(t, s)
 	release := make(chan struct{})
 	started := make(chan string, 2)
 	d := blockingDispatcher{started: started, release: release}
 	for range 2 {
-		if ran, err := s.startOne(ctx, d); !ran || err != nil {
+		if ran, err := s.with(d).startOne(ctx); !ran || err != nil {
 			t.Fatal(ran, err)
 		}
 	}
@@ -179,11 +168,9 @@ func TestBackupRunsBesideTheQueue(t *testing.T) {
 		}
 	}
 	// A restart while they run.
-	if err := s.recoverIncoming(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.recoverIncoming(ctx))
 	close(release)
-	s.runs.Wait()
+	s.incoming.beside.Wait()
 	for _, tr := range []Trigger{a, b} {
 		if got := lastBackup(t, s, tr.ID); got.Status != "unknown" || got.Reason != "restart_requires_inspection" {
 			t.Fatalf("%+v", got)

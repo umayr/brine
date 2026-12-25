@@ -96,7 +96,7 @@ func TestRunStepIsTheStacksOwnRequest(t *testing.T) {
 
 // Nothing but a reported success counts as one.
 func TestRunStepOutcomes(t *testing.T) {
-	for outcome, want := range map[string]string{"failed": runs.Failed, "unknown": runs.Unknown} {
+	for outcome, want := range map[string]runs.State{"failed": runs.Failed, "unknown": runs.Unknown} {
 		s, _, host, tr := hostAutomationRig(t)
 		host.outcome = outcome
 		host.actions = []string{"up", "restart"}
@@ -110,9 +110,10 @@ func TestRunStepOutcomes(t *testing.T) {
 
 func TestRunStepThatMayNotBeSent(t *testing.T) {
 	for name, c := range map[string]struct {
-		action        string
-		change        func(s *Server)
-		state, reason string
+		action string
+		change func(s *Server)
+		state  runs.State
+		reason string
 	}{
 		"files changed": {runs.Restart, func(s *Server) {
 			if err := s.Stacks.WriteFile("example", "compose.pkl", "config { engine = \"docker\" }\n// edited\n"); err != nil {
@@ -380,10 +381,11 @@ func TestRunUpdateLeavesAStoppedStack(t *testing.T) {
 	stopped := exampleContainer("web", "exited", "Exited (0) 1 hour ago")
 	crashed := exampleContainer("db", "exited", "Exited (1) 1 hour ago")
 	for name, c := range map[string]struct {
-		containers    []*agentapi.Container
-		unlisted      bool
-		state, reason string
-		crashed       bool
+		containers []*agentapi.Container
+		unlisted   bool
+		state      runs.State
+		reason     string
+		crashed    bool
 	}{
 		"all stopped":   {containers: []*agentapi.Container{stopped}, state: runs.Skipped, reason: "stopped"},
 		"no containers": {state: runs.Skipped, reason: "no_containers"},

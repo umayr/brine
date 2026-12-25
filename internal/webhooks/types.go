@@ -33,7 +33,7 @@ type Event struct {
 	Source          Resource           `json:"source"`
 	Target          Resource           `json:"target"`
 	Action          string             `json:"action,omitempty"`
-	Outcome         string             `json:"outcome,omitempty"`
+	Outcome         Outcome            `json:"outcome,omitempty"`
 	Effects         string             `json:"effects,omitempty"`
 	ChangesDetected *bool              `json:"changes_detected,omitempty"`
 	Reason          string             `json:"reason,omitempty"`
@@ -80,16 +80,16 @@ type Endpoint struct {
 }
 
 type Delivery struct {
-	ID            string    `json:"id"`
-	EndpointID    string    `json:"endpoint_id"`
-	Event         Event     `json:"event"`
-	Status        string    `json:"status"`
-	Attempts      int       `json:"attempts"`
-	HTTPStatus    int       `json:"http_status,omitempty"`
-	ErrorCategory string    `json:"error_category,omitempty"`
-	NextAttemptAt time.Time `json:"next_attempt_at,omitempty"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	ID            string         `json:"id"`
+	EndpointID    string         `json:"endpoint_id"`
+	Event         Event          `json:"event"`
+	Status        DeliveryStatus `json:"status"`
+	Attempts      int            `json:"attempts"`
+	HTTPStatus    int            `json:"http_status,omitempty"`
+	ErrorCategory string         `json:"error_category,omitempty"`
+	NextAttemptAt time.Time      `json:"next_attempt_at,omitempty"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
 }
 
 type Attempt struct {
@@ -108,6 +108,16 @@ type Config struct {
 	Retention         time.Duration
 	RunTimeout        time.Duration    // how long a request's action may take; 0 is 30 minutes
 	Now               func() time.Time // for tests; nil is the clock
+
+	// ObserveMetadata reads what became of a stack's metadata.
+	ObserveMetadata MetadataObservationFunc
+	// NameAlert says what alerts call a stack and its host.
+	NameAlert AlertNameFunc
+	// Sample is a read-only observation of what runs here, taken again and again
+	// while Run runs.
+	Sample func(context.Context) error
+	// GroupStacks are the stacks of a group, by identity.
+	GroupStacks func(group string) ([]string, error)
 }
 
 // Publisher persists an idempotently identified event before returning success.
@@ -123,7 +133,7 @@ const MoveWaiting = "stack.move_waiting"
 // Catalog is the complete proposed version-1 event vocabulary. Monitoring
 // producers must distinguish unavailable observations from known empty state.
 var Catalog = []string{
-	"operation.accepted", "operation.started", "operation.completed", "operation.outcome_unknown", "operation.rejected",
+	OperationAccepted, OperationStarted, OperationCompleted, OperationUnknown, OperationRejected,
 	"deploy.waiting_for_approval", MoveWaiting,
 	"stack.created", "stack.updated", "stack.deleted",
 	"git.sync.started", "git.sync.completed", "git.sync.failed", "git.sync.outcome_unknown",

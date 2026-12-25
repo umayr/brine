@@ -23,13 +23,13 @@ var _ moves.Work = moveWork{}
 
 // Tell records how a step ended in the audit log, in the name of whoever started
 // the move, and alerts when the move needs a person.
-func (w moveWork) Tell(m moves.Move, step string, why *moves.Reason) {
+func (w moveWork) Tell(m moves.Move, step moves.Step, why *moves.Reason) {
 	host := m.To.ID
 	switch step {
-	case moves.Survey, moves.Down, "cancel", moves.BackOpen:
+	case moves.Survey, moves.Down, moves.Unlock, moves.BackOpen:
 		host = m.From.ID
 	}
-	e := audit.Entry{Time: time.Now(), Actor: m.By.Name, Via: m.By.Via, Action: "stack.move." + step, Object: m.Stack, Stack: m.Stack, Host: host,
+	e := audit.Entry{Time: time.Now(), Actor: m.By.Name, Via: m.By.Via, Action: "stack.move." + string(step), Object: m.Stack, Stack: m.Stack, Host: host,
 		Result: audit.ResultAccepted, Status: http.StatusOK, Op: m.ID}
 	if why != nil {
 		e.Result, e.Status, e.Options = audit.ResultInvalid, http.StatusConflict, []string{why.Code}

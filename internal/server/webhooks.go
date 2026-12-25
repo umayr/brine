@@ -61,24 +61,20 @@ func (s *Server) openWebhooks() error {
 		return fmt.Errorf("%s: %w. %s", filepath.Join(dir, webhooks.KeyFile), e, config.StateAdvice)
 	}
 	defer clear(key)
-	svc, e := webhooks.OpenExisting(webhooks.Config{Directory: dir, EncryptionKey: key, AllowPrivateCIDRs: s.Config.WebhooksAllowPrivateCIDRs, MaxPending: s.Config.WebhooksMaxPending, Retention: s.Config.WebhooksRetention, RunTimeout: s.Config.DeployTimeout})
+	d := &webhookDispatcher{s: s}
+	cfg := webhooks.Config{Directory: dir, EncryptionKey: key, AllowPrivateCIDRs: s.Config.WebhooksAllowPrivateCIDRs, MaxPending: s.Config.WebhooksMaxPending, Retention: s.Config.WebhooksRetention, RunTimeout: s.Config.DeployTimeout,
+		ObserveMetadata: observeMetadata(s.Stacks), NameAlert: s.alertName, GroupStacks: s.groups.Identities}
+	if d.localTargetID() != "" {
+		cfg.Sample = s.sampleLocalRuntime
+	}
+	svc, e := webhooks.OpenExisting(cfg)
 	if e != nil {
 		return fmt.Errorf("%s cannot be used: it is damaged, others may change it, or a newer Brine wrote it. %s", filepath.Join(dir, "webhooks.db"), config.StateAdvice)
 	}
-	s.webhooks = svc
-	if e = s.configureWebhookMetadata(s.workers.ctx, svc); e != nil {
-		return e
-	}
-	svc.SetGroups(s.groups.Identities)
-	svc.ConfigureAlerts(s.alertName)
-	d := &webhookDispatcher{s: s}
-	s.webhookDispatcher = d
+	s.webhooks, s.webhookDispatcher = svc, d
 	s.observePulls()
 	s.keeper = newKeeper(s.workers.ctx, keeperOf{s})
-	if d.localTargetID() == "" {
-		return nil
-	}
-	return svc.ConfigureSampling(s.sampleLocalRuntime)
+	return journalMetadata(s.workers.ctx, s.Stacks, svc)
 }
 
 // workWebhooks starts what the webhooks do by themselves.

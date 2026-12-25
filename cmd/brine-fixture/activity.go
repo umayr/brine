@@ -133,7 +133,10 @@ func activityWebhooks(d *web.Deps, dir string) (func(), error) {
 	done := make(chan struct{})
 	go func() { defer close(done); _ = svc.RunTriggers(ctx, disp) }()
 	stop := func() { cancel(); <-done; _ = svc.Close() }
-	steps := []struct{ stack, action, want string }{
+	steps := []struct {
+		stack, action string
+		want          webhooks.RequestStatus
+	}{
 		{"media", "deploy", "completed"}, {"homepage", "restart", "completed"}, {"observability", "plan", "rejected"},
 		{"edge-sync", "stop", "unknown"}, {"edge-docs", "start", "running"},
 	}
@@ -157,7 +160,7 @@ func activityWebhooks(d *web.Deps, dir string) (func(), error) {
 			}
 			if time.Now().After(deadline) {
 				stop()
-				return nil, errors.New("synthetic webhook request did not reach " + step.want)
+				return nil, errors.New("synthetic webhook request did not reach " + string(step.want))
 			}
 			time.Sleep(50 * time.Millisecond)
 		}

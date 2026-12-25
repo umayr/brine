@@ -338,6 +338,9 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 		env = append(env, k+"="+spec.Environment[k])
 	}
 	sort.Strings(env)
+	if err := engine.EnsureNetwork(ctx, stack); err != nil {
+		return not("cannot make the stack's network: %v", err)
+	}
 	created, err := engine.CreateJob(ctx, orchestrator.JobSpec{Name: container, Image: spec.Image, Command: spec.Remove, Env: env,
 		User: spec.User, Network: stack, Stack: stack, Mounts: mounts, Secrets: secrets, Labels: map[string]string{
 			orchestrator.JobStackLabel:          stack,

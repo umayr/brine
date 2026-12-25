@@ -157,19 +157,19 @@ func (h *runPages) startRun(r *http.Request, id, execution string) error {
 var runActionWords = map[string]string{runs.Deploy: "Deploy", runs.Update: "Update", runs.Restart: "Restart", runs.Stop: "Stop", runs.Start: "Start", runs.Backup: "Back up"}
 
 // stepStates are a step's state as a tone and a word. Anything else is unknown.
-var stepStates = map[string][2]string{
+var stepStates = map[runs.State][2]string{
 	runs.Pending: {"neutral", "Not started"}, runs.Planned: {"neutral", "Planned"}, runs.Running: {"run", "Running"},
 	runs.UpToDate: {"ok", "Up to date"}, runs.Skipped: {"neutral", "Skipped: stopped"}, runs.Succeeded: {"ok", "Succeeded"}, runs.Failed: {"err", "Failed"},
 	runs.Refused: {"err", "Refused"}, runs.Waiting: {"warn", "Waits for a second person"}, runs.NotRun: {"neutral", "Not run"},
 }
 
-var executionStates = map[string][2]string{
+var executionStates = map[runs.State][2]string{
 	runs.Planning: {"run", "Planning"}, runs.Planned: {"neutral", "Planned, not started"}, runs.Blocked: {"err", "Cannot be started"},
 	runs.Running: {"run", "Running"}, runs.Done: {"ok", "Done"}, runs.Stopped: {"err", "Stopped"},
 	runs.Interrupted: {"warn", "Interrupted: Brine stopped"}, runs.Skipped: {"warn", "Skipped"},
 }
 
-func stateWords(table map[string][2]string, state string) (string, string) {
+func stateWords[S ~string](table map[S][2]string, state S) (string, string) {
 	if w, ok := table[state]; ok {
 		return w[0], w[1]
 	}

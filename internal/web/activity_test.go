@@ -27,14 +27,14 @@ var activityNow = time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 func hexOf(c string, n int) string { return strings.Repeat(c, n) }
 
 func TestActivityWebhookRecords(t *testing.T) {
-	req := func(id, status, outcome string) webhooks.IncomingRequest {
+	req := func(id string, status webhooks.RequestStatus, outcome webhooks.Outcome) webhooks.IncomingRequest {
 		return webhooks.IncomingRequest{ID: id, TriggerID: "trg_1", Status: status, Outcome: outcome, Reason: "r", CreatedAt: activityNow, UpdatedAt: activityNow,
 			Binding: webhooks.Trigger{Name: "nightly", StackID: "s_1", TargetID: "t_local", Action: "deploy"}}
 	}
 	names := activityNames{Stacks: map[string]string{"s_1": "alpha"}, LocalTarget: "t_local"}
 	cases := map[string]string{"accepted": outPending, "running": outPending, "completed": outUnknown, "rejected": outRefused, "unknown": outUnknown, "cancelled": outRefused, "weird": outUnknown}
 	for status, want := range cases {
-		r := webhookRecords([]webhooks.IncomingRequest{req("req_"+status, status, "")}, names)[0]
+		r := webhookRecords([]webhooks.IncomingRequest{req("req_"+status, webhooks.RequestStatus(status), "")}, names)[0]
 		if r.Outcome != want {
 			t.Errorf("%s: outcome %q, want %q", status, r.Outcome, want)
 		}

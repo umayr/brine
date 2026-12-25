@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"testing"
@@ -16,13 +17,13 @@ import (
 // fake answers each stack's step with the state named for it, and records what
 // was sent.
 type fake struct {
-	plan, apply map[string]string
+	plan, apply map[string]State
 	sent        []string
 	missed      []string
 	during      func()
 }
 
-func (f *fake) step(states map[string]string, stack, fallback string) Step {
+func (f *fake) step(states map[string]State, stack string, fallback State) Step {
 	state := states[stack]
 	if state == "" {
 		state = fallback
@@ -40,7 +41,9 @@ func (f *fake) Apply(_ context.Context, _ Person, _ string, m Member, _ Step, se
 	if f.during != nil {
 		f.during()
 	}
-	return f.step(f.apply, m.Stack, Succeeded)
+	step := f.step(f.apply, m.Stack, Succeeded)
+	step.RequestID = "id-" + m.Stack
+	return step
 }
 
 func (f *fake) Schedule(_ context.Context, _ Run, m Member, sent func(string)) Step {
@@ -57,6 +60,13 @@ func (f *fake) CanSchedule() bool { return true }
 func (f *fake) Missed(_ context.Context, _ Run, reason string) { f.missed = append(f.missed, reason) }
 
 var alice = Person{By: "user:alice", Name: "alice"}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
 
 func open(t *testing.T, f *fake) (*Service, string) {
 	t.Helper()
@@ -93,8 +103,8 @@ func latest(t *testing.T, s *Service, id string) Execution {
 	return v.Executions[0]
 }
 
-func states(e Execution) []string {
-	var out []string
+func states(e Execution) []State {
+	var out []State
 	for _, st := range e.Steps {
 		out = append(out, st.State)
 	}
@@ -113,20 +123,18 @@ func planned(t *testing.T, s *Service, id string) Execution {
 func yes() bool { return true }
 
 func TestARunGoesInOrderAndStopsAtTheFirstStepThatDidNotSucceed(t *testing.T) {
-	for _, end := range []string{Failed, Refused, Waiting, Unknown} {
-		f := &fake{apply: map[string]string{"b": end}}
+	for _, end := range []State{Failed, Refused, Waiting, Unknown} {
+		f := &fake{apply: map[string]State{"b": end}}
 		s, _ := open(t, f)
 		run := save(t, s, Run{}, "a", "b", "c")
 		e := planned(t, s, run.ID)
 		if e.State != Planned || len(f.sent) != 0 {
 			t.Fatalf("plan: %s, sent %v", e.State, f.sent)
 		}
-		if err := s.Start(context.Background(), run.ID, e.ID, alice, yes); err != nil {
-			t.Fatal(err)
-		}
+		must(t, s.Start(context.Background(), run.ID, e.ID, alice, yes))
 		s.Wait()
 		e = latest(t, s, run.ID)
-		if want := []string{Succeeded, end, NotRun}; e.State != Stopped || !slices.Equal(states(e), want) {
+		if want := []State{Succeeded, end, NotRun}; e.State != Stopped || !slices.Equal(states(e), want) {
 			t.Errorf("%s: %s %v, want %v", end, e.State, states(e), want)
 		}
 		if !slices.Equal(f.sent, []string{"a", "b"}) || e.Steps[1].State != end {
@@ -136,7 +144,7 @@ func TestARunGoesInOrderAndStopsAtTheFirstStepThatDidNotSucceed(t *testing.T) {
 }
 
 func TestOnlyAFreshPlanByTheSamePersonStarts(t *testing.T) {
-	f := &fake{plan: map[string]string{"b": Refused}}
+	f := &fake{plan: map[string]State{"b": Refused}}
 	s, _ := open(t, f)
 	run := save(t, s, Run{}, "a", "b")
 	ctx := context.Background()
@@ -145,7 +153,7 @@ func TestOnlyAFreshPlanByTheSamePersonStarts(t *testing.T) {
 	if e.State != Blocked || !errors.Is(s.Start(ctx, run.ID, e.ID, alice, yes), ErrNotPlanned) {
 		t.Fatalf("a blocked plan started: %s", e.State)
 	}
-	f.plan = map[string]string{"b": UpToDate}
+	f.plan = map[string]State{"b": UpToDate}
 	e = planned(t, s, run.ID)
 	if err := s.Start(ctx, run.ID, e.ID, Person{By: "user:bob"}, yes); !errors.Is(err, ErrNotPlanned) {
 		t.Errorf("another person's plan: %v", err)
@@ -158,9 +166,7 @@ func TestOnlyAFreshPlanByTheSamePersonStarts(t *testing.T) {
 		t.Errorf("plan of the run before it changed: %v", err)
 	}
 	e = planned(t, s, run.ID)
-	if err := s.Start(ctx, run.ID, e.ID, alice, yes); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.Start(ctx, run.ID, e.ID, alice, yes))
 	s.Wait()
 	if err := s.Start(ctx, run.ID, e.ID, alice, yes); !errors.Is(err, ErrNotPlanned) {
 		t.Errorf("a finished execution started again: %v", err)
@@ -174,9 +180,7 @@ func TestRoleIsAskedBeforeEveryStep(t *testing.T) {
 	e := planned(t, s, run.ID)
 	may := true
 	f.during = func() { may = false }
-	if err := s.Start(context.Background(), run.ID, e.ID, alice, func() bool { return may }); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.Start(context.Background(), run.ID, e.ID, alice, func() bool { return may }))
 	s.Wait()
 	e = latest(t, s, run.ID)
 	if e.Steps[1].State != Refused || e.Steps[1].Reason != "not_allowed" || !slices.Equal(f.sent, []string{"a"}) {
@@ -195,29 +199,93 @@ func TestARestartInterruptsAndNeverGoesOn(t *testing.T) {
 			later, _ = os.ReadFile(path)
 		}
 	}
-	if err := s.Start(context.Background(), run.ID, e.ID, alice, yes); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.Start(context.Background(), run.ID, e.ID, alice, yes))
 	s.Wait()
 	// The file as it was while the first step was in flight: its request is
 	// asked how it ended, and the second is never sent.
-	if err := os.WriteFile(path, later, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, later, 0o600))
 	f.sent = nil
 	again := Open(path, f)
 	got := latest(t, again, run.ID)
 	again.Wait()
-	if want := []string{Succeeded, NotRun}; got.State != Interrupted || !slices.Equal(states(got), want) || len(f.sent) != 0 {
+	if want := []State{Succeeded, NotRun}; got.State != Interrupted || !slices.Equal(states(got), want) || len(f.sent) != 0 {
 		t.Fatalf("%s %v sent %v", got.State, states(got), f.sent)
+	}
+}
+
+func TestBrineStopsWithAStepInFlight(t *testing.T) {
+	f := &fake{apply: map[string]State{"a": Running}}
+	s, _ := open(t, f)
+	run := save(t, s, Run{}, "a", "b")
+	e := planned(t, s, run.ID)
+	must(t, s.Start(context.Background(), run.ID, e.ID, alice, yes))
+	s.Wait()
+	if e := latest(t, s, run.ID); e.State != Stopped || !slices.Equal(states(e), []State{Unknown, NotRun}) {
+		t.Errorf("no final answer: %s %v", e.State, states(e))
+	}
+	e = planned(t, s, run.ID)
+	f.during = s.Stop
+	must(t, s.Start(context.Background(), run.ID, e.ID, alice, yes))
+	s.Wait()
+	all, _ := s.List()
+	if e := all[0].Executions[0]; e.State != Interrupted || !slices.Equal(states(e), []State{Running, NotRun}) || e.Ended.IsZero() {
+		t.Errorf("stopping: %s %v", e.State, states(e))
+	}
+	if e := latest(t, s, run.ID); e.Steps[0].State != Succeeded {
+		t.Errorf("its request was not asked: %v", states(e))
+	}
+	if _, err := s.Plan(context.Background(), run.ID, alice); !errors.Is(err, errStopping) {
+		t.Errorf("planned while stopping: %v", err)
+	}
+}
+
+func TestNothingIsSentThatCouldNotBeWrittenDown(t *testing.T) {
+	f := &fake{}
+	s, path := open(t, f)
+	run := save(t, s, Run{}, "a", "b")
+	e := planned(t, s, run.ID)
+	f.during = func() { os.RemoveAll(filepath.Dir(path)) }
+	ctx := context.Background()
+	must(t, s.Start(ctx, run.ID, e.ID, alice, yes))
+	s.Wait()
+	e = latest(t, s, run.ID)
+	if e.State != Stopped || e.Reason != "not_recorded" || !slices.Equal(states(e), []State{Succeeded, NotRun}) || !slices.Equal(f.sent, []string{"a"}) {
+		t.Fatalf("%s %s %v sent %v", e.State, e.Reason, states(e), f.sent)
+	}
+	before, _ := s.List()
+	changed := run
+	changed.Name = "other"
+	_, change := s.Save(changed)
+	_, add := s.Save(Run{Name: "new", Action: Restart, Stacks: run.Stacks})
+	_, plan := s.Plan(ctx, run.ID, alice)
+	for name, err := range map[string]error{"change": change, "add": add, "plan": plan, "delete": s.Delete(run.ID, run.Version)} {
+		if !errors.Is(err, errStorage) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if after, _ := s.List(); !reflect.DeepEqual(after, before) {
+		t.Errorf("refused changes stayed: %+v", after)
+	}
+}
+
+// kept is a file as v0.40.0 writes it.
+const kept = `[{"run":{"id":"run_1","name":"nightly","action":"backup","stacks":[{"stack":"a","stack_id":"id:a","target_id":"local"}],"schedule":{"at":"02:00","zone":"UTC"},"version":2,"updated_at":"2030-01-01T00:00:00Z"},"slot":"2030-01-02",` +
+	`"executions":[{"id":"exec_2","run_version":2,"action":"backup","scheduled":true,"at":"2030-01-02T02:00:00Z","ended":"2030-01-02T02:01:00Z","state":"stopped","steps":[{"stack":"a","host":"edge","state":"failed","reason":"execution_failed","words":"w","request_id":"req_1","changes":["run job backup"],"crashed":true,"job":"backup","grant":3}]},` +
+	`{"id":"exec_1","run_version":1,"action":"backup","person":{"By":"user:alice","Name":"alice","Via":"cookie","Below":"deployer"},"at":"2030-01-01T01:00:00Z","state":"planned","steps":[{"stack":"a","state":"planned"}]}]}]`
+
+func TestTheFileIsAsV0400HasIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runs.json")
+	must(t, os.WriteFile(path, []byte(kept), 0o600))
+	s := Open(path, &fake{})
+	must(t, s.write())
+	if got, _ := os.ReadFile(path); string(got) != kept {
+		t.Errorf("written again as\n%s", got)
 	}
 }
 
 func TestUnreadableRunsAreNotTakenForNone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "runs.json")
-	if err := os.WriteFile(path, []byte("{broken"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte("{broken"), 0o600))
 	s := Open(path, &fake{})
 	if _, err := s.List(); err == nil {
 		t.Error("list succeeded")
@@ -247,8 +315,11 @@ func TestSaveBoundsAndVersions(t *testing.T) {
 		}
 	}
 	first := save(t, s, Run{Name: "0"}, "a")
+	for range history {
+		s.all[0].begin(Done, time.Now())
+	}
 	for i := 1; i < MaxRuns; i++ {
-		save(t, s, Run{Name: strconv.Itoa(i)}, "a")
+		s.all = append(s.all, &saved{Run: Run{ID: strconv.Itoa(i), Name: strconv.Itoa(i)}})
 	}
 	if _, err := s.Save(Run{Name: "one more", Action: Restart, Stacks: member}); !errors.Is(err, ErrFull) {
 		t.Errorf("over the bound: %v", err)
@@ -261,13 +332,7 @@ func TestSaveBoundsAndVersions(t *testing.T) {
 	if err := s.Delete(first.ID, 7); !errors.Is(err, ErrChanged) {
 		t.Errorf("stale delete: %v", err)
 	}
-	for range history + 2 {
-		e := planned(t, s, first.ID)
-		if err := s.Start(context.Background(), first.ID, e.ID, alice, yes); err != nil {
-			t.Fatal(err)
-		}
-		s.Wait()
-	}
+	planned(t, s, first.ID)
 	if v, _ := s.Get(context.Background(), first.ID); len(v.Executions) != history {
 		t.Errorf("kept %d executions", len(v.Executions))
 	}
@@ -302,10 +367,19 @@ func TestScheduledTimes(t *testing.T) {
 	if e := latest(t, s, run.ID); e.State != Skipped || e.Reason != "schedule_missed" || len(f.sent) != 1 || !slices.Equal(f.missed, []string{"schedule_missed"}) {
 		t.Fatalf("over an hour late: %+v %v", e, f.missed)
 	}
+	f.during = func() {
+		f.during = nil
+		now = now.Add(24 * time.Hour)
+		s.due(context.Background())
+	}
+	due(time.Date(2030, 1, 3, 2, 0, 0, 0, time.UTC))
+	if v, _ := s.Get(context.Background(), run.ID); v.Executions[0].Reason != "schedule_busy" || v.Executions[1].State != Done || len(f.sent) != 2 || f.missed[1] != "schedule_busy" {
+		t.Fatalf("a second while one runs: %+v %v", v.Executions[:2], f.missed)
+	}
 }
 
 func TestAStopGoesThroughItsStacksFromTheLast(t *testing.T) {
-	f := &fake{apply: map[string]string{"b": Failed}}
+	f := &fake{apply: map[string]State{"b": Failed}}
 	s, _ := open(t, f)
 	run := save(t, s, Run{Action: Stop}, "a", "b", "c")
 	plan, err := s.Plan(context.Background(), run.ID, alice)
@@ -313,9 +387,7 @@ func TestAStopGoesThroughItsStacksFromTheLast(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Wait()
-	if err := s.Start(context.Background(), run.ID, plan.ID, alice, func() bool { return true }); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.Start(context.Background(), run.ID, plan.ID, alice, func() bool { return true }))
 	s.Wait()
 	e := latest(t, s, run.ID)
 	if !slices.Equal(f.sent, []string{"c", "b"}) || e.Steps[2].Stack != "a" || e.Steps[2].State != NotRun {

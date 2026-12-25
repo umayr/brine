@@ -93,7 +93,7 @@ func (r *watchRig) pass() []string {
 		if e.Container != nil {
 			subject = e.Container.Name + "/" + e.Stack.Name
 		}
-		value := e.Observation.Current.Availability
+		value := string(e.Observation.Current.Availability)
 		if e.Observation.Current.Value != nil {
 			value = *e.Observation.Current.Value
 		}

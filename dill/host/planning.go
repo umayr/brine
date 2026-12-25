@@ -660,8 +660,8 @@ func pulls(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConf
 }
 
 // makes lists what creating the plan's containers creates with them: the
-// stack's own network, and each plain named volume a created service mounts,
-// when it is not there yet. A plan that creates no
+// stack's own network, if the recipe uses it, and each plain named volume a
+// created service mounts, when it is not there yet. A plan that creates no
 // container lists none, and neither does one for what exists. What cannot be
 // read is an error, never taken as missing.
 func makes(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, stack string, p *plan.Plan) ([]Change, error) {
@@ -681,7 +681,7 @@ func makes(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConf
 			kind == Network && slices.ContainsFunc(p.Networks, func(n plan.NetworkAction) bool { return n.Name == name }) ||
 			kind == Volume && slices.ContainsFunc(p.Volumes, func(v plan.VolumeAction) bool { return v.Name == name })
 	}
-	if !listed(Network, stack) {
+	if cfg.UsesStackNetwork() && !listed(Network, stack) {
 		found, err := engine.InspectNetwork(ctx, stack)
 		if err != nil {
 			return nil, err

@@ -16,11 +16,12 @@ func TestStorageFailureIsLoggedWithoutValues(t *testing.T) {
 	before := log.Writer()
 	log.SetOutput(&logged)
 	defer log.SetOutput(before)
+	ask := func() error { _, e := s.Endpoints(context.Background()); return e }
 	fails := func(want string) {
 		t.Helper()
 		logged.Reset()
 		for range 2 {
-			if _, e := s.Endpoints(context.Background()); e != errStorage {
+			if e := ask(); e != errStorage {
 				t.Fatalf("answered %v", e)
 			}
 		}
@@ -39,4 +40,7 @@ func TestStorageFailureIsLoggedWithoutValues(t *testing.T) {
 		t.Fatal(e)
 	}
 	fails("no such table: endpoints")
+	// The sender's failures are said as well.
+	ask = func() error { _, e := s.startDelivery(context.Background()); return e }
+	fails("sender.go")
 }

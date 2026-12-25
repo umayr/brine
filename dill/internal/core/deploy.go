@@ -492,6 +492,8 @@ func (d *deployment) decide(context.Context) (err error) {
 			d.run.Actions[ch.Service] = dag.ActionNoop
 		}
 	}
+	// Jobs and saves run only for what is created or replaced.
+	d.run.StackNetwork = len(d.changes) > 0 && d.cfg.UsesStackNetwork()
 	return nil
 }
 
@@ -613,6 +615,12 @@ func (d *deployment) detachConsumers(ctx context.Context) (err error) {
 			err = errors.Join(err, d.saves.restart(ctx))
 		}
 	}()
+	// Their saves join it before the graph runs.
+	if len(d.consumers.Resources) > 0 && d.run.StackNetwork {
+		if err := d.reading(ctx, func(ctx context.Context) error { return d.engine.EnsureNetwork(ctx, d.Stack) }); err != nil {
+			return fmt.Errorf("creating stack network: %w", err)
+		}
+	}
 	// Before any of them goes: one that cannot be saved keeps its container.
 	for _, r := range d.consumers.Resources {
 		if err := d.reading(ctx, func(ctx context.Context) error { return d.saves.save(ctx, r.Service) }); err != nil {

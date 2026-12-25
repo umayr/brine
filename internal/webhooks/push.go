@@ -79,7 +79,7 @@ func signatureHeader(h http.Header) string {
 }
 
 // servePush answers a delivery to a Git push trigger.
-func (s *Service) servePush(w http.ResponseWriter, r *http.Request, id string, dispatcher TriggerDispatcher) {
+func (s *ingress) servePush(w http.ResponseWriter, r *http.Request, id string, dispatcher TriggerDispatcher) {
 	reply := func(code int, v map[string]string) {
 		w.WriteHeader(code)
 		_ = json.NewEncoder(w).Encode(v)
@@ -128,7 +128,7 @@ func (s *Service) servePush(w http.ResponseWriter, r *http.Request, id string, d
 
 // acceptPush authenticates a delivery and queues it. ignored says why an
 // authentic delivery starts nothing.
-func (s *Service) acceptPush(ctx context.Context, id, event, delivery, signature string, body []byte, dispatcher TriggerDispatcher) (accepted IncomingRequest, ignored string, err error) {
+func (s *ingress) acceptPush(ctx context.Context, id, event, delivery, signature string, body []byte, dispatcher TriggerDispatcher) (accepted IncomingRequest, ignored string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	trigger, config, key, err := s.triggerKey(ctx, id)
@@ -174,7 +174,7 @@ func (s *Service) acceptPush(ctx context.Context, id, event, delivery, signature
 	if !matches {
 		return accepted, "ignored: another repository or branch", nil
 	}
-	accepted, err = s.admit(ctx, trigger, config, delivery, requestDigest(body), dispatcher)
+	accepted, err = s.admit(ctx, admission{trigger, config, delivery, requestDigest(body)}, dispatcher)
 	// Forges do not send again, and what is queued may have pulled already.
 	if d, ok := dispatcher.(PushDeferrer); ok && errors.Is(err, ErrBusy) {
 		d.Deferred(ctx, trigger)
