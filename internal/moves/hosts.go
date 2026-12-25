@@ -2,23 +2,48 @@ package moves
 
 import (
 	"context"
+	"errors"
 	"slices"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
 // blocks reports whether a host starts nothing of the stack for this state.
 func blocks(state *agentapi.MoveState) bool {
-	return state.GetState() != "" && state.GetState() != "finished" && state.GetState() != "cancelled"
+	return state.GetState() != "" && state.GetState() != host.MoveFinished && state.GetState() != host.MoveCancelled
+}
+
+// over reports whether the new host has finished the move, or began to.
+func over(state *agentapi.MoveState) bool {
+	return state.GetState() == host.MoveFinished || state.GetState() == host.MoveFinishing
+}
+
+type answered interface{ GetAnswer() *agentapi.MoveAnswer }
+
+// ask makes one short call to a host, after which the move has to be in the state
+// want there.
+func (s *Service) ask(ctx context.Context, id, move, want string, call func(context.Context, agentapi.HostServiceClient) (answered, error)) error {
+	ctx, cancel := context.WithTimeout(ctx, agentapi.MoveStall)
+	defer cancel()
+	c, err := s.work.Client(id)
+	if err != nil {
+		return on(id, err)
+	}
+	out, err := call(ctx, c)
+	if err == nil {
+		err = stateOf(out.GetAnswer(), move, want)
+	}
+	return on(id, err)
 }
 
 // HostState is a host's record of the stack's last move, or nil.
-func (s *Service) HostState(ctx context.Context, stack, host string) (_ *agentapi.MoveState, err error) {
-	defer func() { err = on(host, err) }()
+func (s *Service) HostState(ctx context.Context, stack, id string) (_ *agentapi.MoveState, err error) {
+	defer func() { err = on(id, err) }()
 	ctx, cancel := context.WithTimeout(ctx, agentapi.MoveStall)
 	defer cancel()
-	c, err := s.work.Client(host)
+	c, err := s.work.Client(id)
 	if err != nil {
 		return nil, err
 	}
@@ -27,13 +52,11 @@ func (s *Service) HostState(ctx context.Context, stack, host string) (_ *agentap
 		return nil, err
 	}
 	s.well(stack)
-	if ref := answer.GetAnswer().GetRefusal(); ref.GetReason() == "not_found" {
-		return nil, nil
+	state, refusal := answer.GetAnswer().GetState(), answer.GetAnswer().GetRefusal()
+	if state == nil && refusal.GetReason() != "not_found" {
+		return nil, &hostdeploy.Refused{Refusal: refusal}
 	}
-	if answer.GetAnswer().GetState() == nil {
-		return nil, &hostdeploy.Refused{Refusal: answer.GetAnswer().GetRefusal()}
-	}
-	return answer.GetAnswer().GetState(), nil
+	return state, nil
 }
 
 // status is a host's record of the move with one of these IDs, or nil. Another
@@ -57,51 +80,32 @@ func (s *Service) marks(ctx context.Context, m Move) (from, to *agentapi.MoveSta
 	return from, to, err
 }
 
-func (s *Service) markOn(ctx context.Context, host string, in *agentapi.MarkMoveRequest) (_ *agentapi.MoveState, err error) {
-	defer func() { err = on(host, err) }()
-	ctx, cancel := context.WithTimeout(ctx, agentapi.MoveStall)
-	defer cancel()
-	c, err := s.work.Client(host)
-	if err != nil {
-		return nil, err
-	}
-	answer, err := c.MarkMove(ctx, in)
-	if err != nil {
-		return nil, err
-	}
-	return stateOf(answer.GetAnswer(), in.GetMoveId(), "marked")
+func (s *Service) markOn(ctx context.Context, id string, in *agentapi.MarkMoveRequest) error {
+	return s.ask(ctx, id, in.GetMoveId(), host.MoveMarked, func(ctx context.Context, c agentapi.HostServiceClient) (answered, error) { return c.MarkMove(ctx, in) })
 }
 
 // unmark ends a move's mark on a host. One that has none of it is as asked.
-func (s *Service) unmark(ctx context.Context, host, stack, id string) (err error) {
-	defer func() { err = on(host, err) }()
-	ctx, cancel := context.WithTimeout(ctx, agentapi.MoveStall)
-	defer cancel()
-	c, err := s.work.Client(host)
-	if err != nil {
-		return err
-	}
-	answer, err := c.CancelMove(ctx, &agentapi.CancelMoveRequest{Stack: stack, MoveId: id})
-	if err != nil {
-		return err
-	}
-	if answer.GetAnswer().GetRefusal().GetReason() == "not_found" {
+func (s *Service) unmark(ctx context.Context, id, stack, move string) error {
+	err := s.ask(ctx, id, move, host.MoveCancelled, func(ctx context.Context, c agentapi.HostServiceClient) (answered, error) {
+		return c.CancelMove(ctx, &agentapi.CancelMoveRequest{Stack: stack, MoveId: move})
+	})
+	var refused *hostdeploy.Refused
+	if errors.As(err, &refused) && refused.Refusal.GetReason() == "not_found" {
 		return nil
 	}
-	_, err = stateOf(answer.GetAnswer(), id, "cancelled")
 	return err
 }
 
-// stateOf is the state in an answer, which has to be the one the call is for.
-func stateOf(answer *agentapi.MoveAnswer, id, want string) (*agentapi.MoveState, error) {
+// stateOf checks that an answer has the state that the call is for.
+func stateOf(answer *agentapi.MoveAnswer, id, want string) error {
 	state := answer.GetState()
 	if state == nil {
-		return nil, &hostdeploy.Refused{Refusal: answer.GetRefusal()}
+		return &hostdeploy.Refused{Refusal: answer.GetRefusal()}
 	}
 	if state.GetMoveId() != id || state.GetState() != want {
-		return nil, &Reason{Code: "answer_unexpected", Detail: "it answered that the move is " + state.GetState() + " there, not " + want}
+		return &Reason{Code: "answer_unexpected", Detail: "it answered that the move is " + state.GetState() + " there, not " + want}
 	}
-	return state, nil
+	return nil
 }
 
 // called is the host's name as the other host keeps it, at most 100 bytes.

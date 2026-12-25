@@ -6,6 +6,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
@@ -27,8 +28,7 @@ func transfer(ctx context.Context, old string, from, to agentapi.HostServiceClie
 	send := func(m *agentapi.WriteMoveDataRequest) error {
 		err := out.Send(m)
 		if errors.Is(err, io.EOF) { // the new host has answered already
-			_, err = written(out, ref)
-			if err == nil {
+			if err = written(out, ref); err == nil {
 				err = &Reason{Code: "answer_unexpected", Detail: "the new host took the copy for complete before its end"}
 			}
 		}
@@ -41,9 +41,6 @@ func transfer(ctx context.Context, old string, from, to agentapi.HostServiceClie
 	for {
 		m, err := in.Recv()
 		if err != nil {
-			if errors.Is(err, io.EOF) { // without an end it is no copy
-				err = io.ErrUnexpectedEOF
-			}
 			return on(old, err)
 		}
 		alive()
@@ -54,8 +51,7 @@ func transfer(ctx context.Context, old string, from, to agentapi.HostServiceClie
 			if err := send(&agentapi.WriteMoveDataRequest{Part: &agentapi.WriteMoveDataRequest_End{End: m.GetEnd()}}); err != nil {
 				return err
 			}
-			_, err := written(out, ref)
-			return err
+			return written(out, ref)
 		}
 		if err := send(&agentapi.WriteMoveDataRequest{Part: &agentapi.WriteMoveDataRequest_Chunk{Chunk: m.GetChunk()}}); err != nil {
 			return err
@@ -65,12 +61,12 @@ func transfer(ctx context.Context, old string, from, to agentapi.HostServiceClie
 	}
 }
 
-func written(out agentapi.HostService_WriteMoveDataClient, ref *agentapi.MoveItemRef) (*agentapi.MoveState, error) {
+func written(out agentapi.HostService_WriteMoveDataClient, ref *agentapi.MoveItemRef) error {
 	answer, err := out.CloseAndRecv()
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return stateOf(answer.GetAnswer(), ref.GetMoveId(), "marked")
+	return stateOf(answer.GetAnswer(), ref.GetMoveId(), host.MoveMarked)
 }
 
 // verify has the new host read an item back and compare it.
@@ -84,15 +80,11 @@ func verify(ctx context.Context, to agentapi.HostServiceClient, ref *agentapi.Mo
 	for {
 		m, err := in.Recv()
 		if err != nil {
-			if errors.Is(err, io.EOF) {
-				err = io.ErrUnexpectedEOF
-			}
 			return err
 		}
 		alive()
 		if m.GetAnswer() != nil {
-			_, err := stateOf(m.GetAnswer(), ref.GetMoveId(), "marked")
-			return err
+			return stateOf(m.GetAnswer(), ref.GetMoveId(), host.MoveMarked)
 		}
 		progress(m.GetReadBytes())
 	}
@@ -149,9 +141,9 @@ func remaining(m Move, l Live, now time.Time) time.Duration {
 		}
 		todo := 2 * *i.Size
 		switch {
-		case i.State == "verified":
+		case i.State == host.MoveVerified:
 			todo = 0
-		case i.State == "written":
+		case i.State == host.MoveWritten:
 			todo = *i.Size
 		}
 		if i.Name == l.Item {

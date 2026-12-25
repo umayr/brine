@@ -52,7 +52,7 @@ type world struct {
 	fault    func(n int, event string) error
 	settle   func(*hostdeploy.Record)
 	against  []Reason
-	told     []string
+	told     []Step
 	svc      *Service
 }
 
@@ -291,12 +291,12 @@ func (w *world) SetTarget(_ context.Context, _ Move, host string) error {
 
 func (w *world) Hold(context.Context, string) (func(), error) { return func() {}, nil }
 
-func (w *world) Tell(m Move, step string, why *Reason) {
+func (w *world) Tell(m Move, step Step, why *Reason) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	line := step
 	if why != nil {
-		line += ": " + why.Code
+		line += ": " + Step(why.Code)
 	}
 	w.told = append(w.told, line)
 }
@@ -400,7 +400,7 @@ func (w *world) rest() (v View) {
 }
 
 // tells checks the outcomes that Brine was told.
-func (w *world) tells(want ...string) {
+func (w *world) tells(want ...Step) {
 	w.t.Helper()
 	synctest.Wait()
 	w.mu.Lock()
@@ -512,7 +512,7 @@ func (w *world) faults() map[string]func() error {
 }
 
 // everywhere runs play once for each fault at each call of a play without one.
-func everywhere(t *testing.T, play func(*testing.T, *world) View, want ...string) {
+func everywhere(t *testing.T, play func(*testing.T, *world) View, want ...State) {
 	count := 0
 	inWorld(t, func(t *testing.T, w *world) {
 		play(t, w)

@@ -16,12 +16,11 @@ import (
 
 // passing reports an error that says nothing about the move: the link was lost,
 // a host is away or busy, or Brine could not save. The step is tried again, and
-// first asks what became of the last try.
+// first asks what became of the last try. A stream without its end is a lost one.
 func passing(err error) bool {
 	var refused *hostdeploy.Refused
-	var reason *Reason
 	switch {
-	case errors.As(err, &reason):
+	case errors.As(err, new(*Reason)):
 		return false
 	case errors.As(err, &refused):
 		switch refused.Refusal.GetReason() {
@@ -30,7 +29,7 @@ func passing(err error) bool {
 		}
 		return false
 	case errors.Is(err, hosts.ErrNotConnected), errors.Is(err, hostdeploy.ErrNotReady), errors.Is(err, hostdeploy.ErrHostBusy), errors.As(err, new(*hostdeploy.TimeoutError)),
-		errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled), errors.Is(err, errStorage), errors.Is(err, io.ErrUnexpectedEOF):
+		errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled), errors.Is(err, errStorage), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 		return true
 	}
 	switch agentapi.ReasonOf(err) {
@@ -60,28 +59,32 @@ func on(host string, err error) error {
 	return hostError{host, err}
 }
 
-// hostOf is the name of the host that err is of, or "".
-func (m Move) hostOf(err error) string {
+// hostOf is the name of the host that err is of, or "", and the error there.
+func (m Move) hostOf(err error) (string, error) {
 	var of hostError
-	if errors.As(err, &of) {
-		for _, h := range []Host{m.From, m.To} {
-			if h.ID == of.host {
-				return h.Name
-			}
-		}
+	errors.As(err, &of)
+	switch of.host {
+	case "":
+		return "", err
+	case m.From.ID:
+		return m.From.Name, of.error
+	case m.To.ID:
+		return m.To.Name, of.error
 	}
-	return ""
+	return "", of.error
 }
 
-func (m Move) trouble(err error) string { return trouble(cmp.Or(m.hostOf(err), "a host"), err) }
+func (m Move) trouble(err error) string {
+	name, err := m.hostOf(err)
+	return trouble(cmp.Or(name, "a host"), err)
+}
 
 // trouble is a passing error of host in words.
 func trouble(host string, err error) string {
-	gone := errors.Is(err, hosts.ErrNotConnected) || status.Code(err) == codes.Unavailable || status.Code(err) == codes.Canceled
 	switch {
 	case errors.Is(err, errStorage):
 		return "Brine cannot save the record of the move"
-	case gone:
+	case errors.Is(err, hosts.ErrNotConnected), status.Code(err) == codes.Unavailable, status.Code(err) == codes.Canceled:
 		return host + " is not connected"
 	}
 	return host + " is busy or does not answer in time"
@@ -90,10 +93,7 @@ func trouble(host string, err error) string {
 // reasonOf is an error that a person has to look at, in the words that are safe
 // to show.
 func (m Move) reasonOf(err error) *Reason {
-	name, of := m.hostOf(err), hostError{}
-	if errors.As(err, &of) {
-		err = of.error
-	}
+	name, err := m.hostOf(err)
 	why := *reasonOf(err)
 	why.Host = cmp.Or(why.Host, name)
 	return &why
