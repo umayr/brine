@@ -80,7 +80,7 @@ step() {
 
 # The image's own health check follows --port, not 8080.
 health_follows_port() (
-  cid=$(docker run -d -p 127.0.0.1:18089:18089 brine:ci --port 18089 --bind 0.0.0.0 --api-token synthetic-ci-token)
+  cid=$(docker run -d -v /data -p 127.0.0.1:18089:18089 brine:ci --port 18089 --bind 0.0.0.0 --api-token synthetic-ci-token)
   trap 'docker rm -f -v "$cid" >/dev/null' EXIT
   for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:18089/api/health >/dev/null && break || sleep 1; done
   docker exec "$cid" brine healthcheck

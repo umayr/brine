@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -61,6 +63,29 @@ func normalizeDataDir(cfg *config.Config) error {
 		return fmt.Errorf("invalid data directory")
 	}
 	cfg.DataDir = abs
+	return nil
+}
+
+// imageDataDir is the data folder the image names when its user does not.
+const imageDataDir = "/data"
+
+// checkInImage refuses to keep state in a container that nobody gave a place for
+// it, and says when no published port can reach Brine.
+func checkInImage(cfg *config.Config, mountinfo string, logf func(string, ...any)) error {
+	mounts, err := os.ReadFile(mountinfo)
+	if err != nil {
+		return nil // not known, so not refused
+	}
+	mounted := slices.ContainsFunc(strings.Split(string(mounts), "\n"), func(line string) bool {
+		fields := strings.Fields(line) // mount ID, parent ID, device, root, mount point, ...
+		return len(fields) > 4 && fields[4] == imageDataDir
+	})
+	if cfg.DataDir == imageDataDir && !mounted {
+		return errors.New(`no data folder was given, so all of Brine's state would be lost with this container. Mount a host folder and name it with --data-dir, as "Docker" in the README shows`)
+	}
+	if ip := net.ParseIP(cfg.Bind); ip.IsLoopback() {
+		logf("Brine listens on %s inside its container, where a published port does not reach it. Unless the container uses the host's network, add --bind 0.0.0.0", cfg.Bind)
+	}
 	return nil
 }
 
@@ -154,6 +179,10 @@ func run() error {
 	resetPassword := flag.Bool("reset-owner-password", false, "offline: give the owner a new password, print it once, then exit")
 	resetFactors := flag.Bool("reset-second-factor", false, "offline: remove the local login's second factors and recovery codes, then exit")
 	flag.Parse()
+	// Whatever stands behind a stray word is not read, and could be a flag.
+	if flag.NArg() != 0 {
+		return fmt.Errorf("unexpected argument %q; a flag that is only on or off takes its value as --flag=false", flag.Arg(0))
+	}
 
 	if keepImages < 0 {
 		return fmt.Errorf("--keep-images must be 0 or more")
@@ -207,6 +236,11 @@ func run() error {
 	}
 	if err := cfg.Validate(); err != nil {
 		return err
+	}
+	if os.Getenv(server.HealthAddressFileEnv) != "" { // set in the image
+		if err := checkInImage(cfg, "/proc/self/mountinfo", log.Printf); err != nil {
+			return err
+		}
 	}
 	// Before anything reads or changes the data folder: one Brine per folder.
 	instance, err := lockInstance(cfg.DataDir, true)
