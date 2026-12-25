@@ -64,7 +64,7 @@ func (h *Handler) catalogAppPage(w http.ResponseWriter, r *http.Request) {
 // catalogHostChoices reads what each host last said of itself; nothing is asked
 // of it until the form is sent.
 func (h *Handler) catalogHostChoices(secrets bool) []catalogHostChoice {
-	if !h.hostDeployOn() {
+	if !h.deploys.PairedOn() {
 		return nil
 	}
 	var out []catalogHostChoice

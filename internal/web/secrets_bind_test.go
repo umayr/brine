@@ -29,8 +29,8 @@ func TestGrantedSecretsAreBoundWhereTheyAreNamed(t *testing.T) {
 	m := secretfiles.NewManager(secretfiles.NewStore(t.TempDir(), r.store))
 	m.Providers = folderProviders{}
 	r.handler.EnableSecrets(m)
-	r.host.grants = []*agentapi.SecretGrant{{Name: "db-password", Mode: 0o400}}
-	r.host.secrets = &agentapi.SecretStatusResponse{}
+	r.host.Grants = []*agentapi.SecretGrant{{Name: "db-password", Mode: 0o400}}
+	r.host.Secrets = &agentapi.SecretStatusResponse{}
 
 	panel := r.do("GET", "/web/stacks/web/managed-secrets", r.session, nil).Body.String()
 	for _, want := range []string{
@@ -53,7 +53,7 @@ func TestGrantedSecretsAreBoundWhereTheyAreNamed(t *testing.T) {
 		t.Error("the new stack's page does not say the secret is lacking")
 	}
 
-	r.host.refusal = &agentapi.Refusal{Reason: "secret_file_unavailable"}
+	r.host.Refusal = &agentapi.Refusal{Reason: "secret_file_unavailable"}
 	if refused := r.plan(nil); !strings.Contains(refused, `href="/stacks/web?tab=variables" data-host-secrets-link`) {
 		t.Errorf("refusal has no way to the panel: %s", refused)
 	}

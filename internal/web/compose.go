@@ -162,8 +162,8 @@ func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
 		refuse(err.Error())
 		return
 	}
-	if err := h.store.RecordChange(name, auth.By(r.Context())); err != nil {
-		refuse("The stack was created, but who made it could not be saved.")
+	if err := store.RecordMaker(h.store, name, auth.By(r.Context())); err != nil {
+		refuse(sentence(err.Error()) + ".")
 		return
 	}
 	location := "/stacks/" + name

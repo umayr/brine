@@ -386,7 +386,7 @@ func (h *Handler) localRow(ctx context.Context) hostView {
 		v = buildHostView(local)
 	} else {
 		v = hostView{ID: hostdeploy.LocalHost, Name: h.machineName(ctx), Local: true,
-			Tone: "unknown", Label: "Unknown", Note: h.localDeploysOffReason(),
+			Tone: "unknown", Label: "Unknown", Note: h.deploys.LocalOff(),
 			Metrics: "none", MetricsNote: "Brine's own agent is not running"}
 		if h.agent != nil && h.agent.Engine() != nil {
 			var err error

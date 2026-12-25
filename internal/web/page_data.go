@@ -198,7 +198,7 @@ type stackDetailData struct {
 	// the stack deploys through an agent. GitAutoStatus is its last pass, nil
 	// before the first one since Brine started.
 	GitAutoDeploys bool
-	GitAutoStatus  *GitAutoDeployStatus
+	GitAutoStatus  *autoStatus
 	// AutoRollbackSetting offers the owner the stack's rollback setting for
 	// automatic deploys.
 	AutoRollbackSetting bool

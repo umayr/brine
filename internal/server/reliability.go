@@ -8,10 +8,10 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -23,9 +23,6 @@ func (s *Server) startKeeper(ctx context.Context) {
 	}
 	k := newKeeper(ctx, keeperOf{s})
 	s.keeper = k
-	s.web.EnableReliability(func(st *store.Stack) ([]string, time.Time) {
-		return k.waiting(s.keptTarget(st), webhookStackID(st))
-	})
 	done := make(chan struct{})
 	s.stopping = append(s.stopping, stoppingWorker{"a start or restart by Brine itself", done})
 	go func() {
@@ -50,7 +47,7 @@ func (s *Server) keptSamples(target webhooks.Resource, stacks map[string]*store.
 		sample := keptSample{stack: st, res: webhooks.Resource{ID: webhookStackID(st), Name: name, Kind: "stack"}, target: target}
 		sample.ready = true
 		for i, c := range list {
-			service, _, _, running, ok := web.AppContainer(c, name, false)
+			service, _, _, running, ok := deploys.AppContainer(c, name, false)
 			if !ok {
 				continue
 			}
@@ -74,7 +71,7 @@ func (s *Server) keptSamples(target webhooks.Resource, stacks map[string]*store.
 		slices.Sort(sample.down)
 		slices.Sort(sample.up)
 		sample.held = func() bool {
-			return s.deploys.Occupied(st.Name, st.CreatedAt) || s.deploys.NotMoving(context.Background(), st.Name) != nil
+			return s.deploys.Requests.Occupied(st.Name, st.CreatedAt) || s.deploys.Requests.NotMoving(context.Background(), st.Name) != nil
 		}
 		out = append(out, sample)
 	}
@@ -108,11 +105,11 @@ func (w keeperOf) Keep(ctx context.Context, stack, target webhooks.Resource, k w
 }
 
 func (w keeperOf) Storage(ctx context.Context, st *store.Stack) (*agentapi.CheckStorageResponse, error) {
-	return w.s.web.CheckStorage(ctx, st)
+	return w.s.deploys.CheckStorage(ctx, st)
 }
 
 func (w keeperOf) May(ctx context.Context, st *store.Stack) (time.Time, error) {
-	return w.s.web.MayKeep(ctx, st)
+	return w.s.deploys.MayKeep(ctx, st)
 }
 
 // Request records what Brine sends by itself in the audit log, as a person's
@@ -130,7 +127,7 @@ func (w keeperOf) Request(ctx context.Context, st *store.Stack, action hostdeplo
 		}
 	}
 	record()
-	err := w.s.web.Keep(ctx, st.Name, action, services)
+	err := w.s.deploys.Keep(ctx, st.Name, action, services)
 	e.Time, e.Result, e.Status = time.Now(), audit.ResultAccepted, http.StatusOK
 	if err != nil {
 		e.Result, e.Status = audit.ResultInvalid, http.StatusConflict

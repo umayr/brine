@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/store"
@@ -33,10 +33,9 @@ func newRepoDeployRig(t *testing.T) *repoDeployRig {
 	t.Helper()
 	local, _ := newLocalDeployRig(t)
 	r := &repoDeployRig{deployRig: local, t: t, origin: filepath.Join(t.TempDir(), "origin")}
-	r.host.actions = []string{"up", "recover"}
+	r.host.Actions = []string{"up", "recover"}
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	r.handler.git = gitpkg.New()
 	r.commit(r.origin, "g/compose.pkl", repoRecipe)
 
 	ctx := context.Background()
@@ -44,14 +43,15 @@ func newRepoDeployRig(t *testing.T) *repoDeployRig {
 	if r.at, err = r.store.RepoDir("g"); err != nil { // <data>/stacks/g/repo
 		t.Fatal(err)
 	}
-	r.service = repos.New(filepath.Dir(filepath.Dir(filepath.Dir(r.at))), r.store, r.handler.git, r.handler.LockStack)
+	r.service = repos.New(filepath.Dir(filepath.Dir(filepath.Dir(r.at))), r.store, r.handler.git, r.handler.deploys.Lock)
 	r.handler.EnableRepositories(r.service)
+	r.remake(t)
 	repo, err := r.service.Connect(ctx, repos.Spec{URL: "file://" + r.origin})
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.repo = repo.ID
-	st, err := r.service.Add(ctx, repo.ID, "g", "g", "")
+	st, err := r.service.Add(ctx, repo.ID, "g", "g", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,8 +84,8 @@ func (r *repoDeployRig) pass(sends int) {
 	if _, err := r.service.Sync(context.Background(), r.repo); err != nil {
 		r.t.Fatal(err)
 	}
-	if _, err := r.handler.AutoDeployGit(context.Background(), "g"); err != nil || r.host.applies != sends {
-		r.t.Fatalf("applies %d, want %d: %v", r.host.applies, sends, err)
+	if _, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); err != nil || r.host.Applies != sends {
+		r.t.Fatalf("applies %d, want %d: %v", r.host.Applies, sends, err)
 	}
 }
 
@@ -127,8 +127,8 @@ func TestRepositoryStackAutoDeploy(t *testing.T) {
 	if _, err := service.Sync(ctx, r.repo); err == nil {
 		t.Fatal("a repository that is not there was synchronised")
 	}
-	if _, err := r.handler.AutoDeployGit(ctx, "g"); !errors.Is(err, ErrGitPull) || r.host.applies != 3 {
-		t.Fatal(err, r.host.applies)
+	if _, err := r.handler.deploys.AutoDeployGit(ctx, "g"); !errors.Is(err, deploys.ErrGitPull) || r.host.Applies != 3 {
+		t.Fatal(err, r.host.Applies)
 	}
 }
 
@@ -150,7 +150,7 @@ func (r *repoDeployRig) move(to string) repos.StackMove {
 func (r *repoDeployRig) apply(sends int) {
 	r.t.Helper()
 	id := requestID(r.t, r.post("/web/stacks/g/host/plan", nil).Body.String())
-	if w := r.post("/web/stacks/g/host/apply", url.Values{"request": {id}, "take_over": {"on"}}); w.Code != 200 || r.host.applies != sends {
+	if w := r.post("/web/stacks/g/host/apply", url.Values{"request": {id}, "take_over": {"on"}}); w.Code != 200 || r.host.Applies != sends {
 		r.t.Fatal(w.Code, w.Body)
 	}
 }
@@ -158,13 +158,13 @@ func (r *repoDeployRig) apply(sends int) {
 // approving has the stack need a second person, and backs it up with the job
 // "save". What was sent before counts as approved.
 func (r *repoDeployRig) approving() (backup func() error) {
-	r.host.actions = append(r.host.actions, "job")
+	r.host.Actions = append(r.host.Actions, "job")
 	set := &store.Approval{Required: true, By: "alice", At: time.Now().UTC()}
 	r.svc.Approval = func(string) (*store.Approval, error) { return set, nil }
 	return func() error {
-		sent := r.host.applies
-		out, err := r.handler.AutomateHostBackup(context.Background(), "g", "save", "id", nil)
-		if out.Sent != (err == nil) || r.host.applies != sent && err != nil {
+		sent := r.host.Applies
+		out, err := r.handler.deploys.Backup(context.Background(), "g", "save", "id", nil)
+		if out.Sent != (err == nil) || r.host.Applies != sent && err != nil {
 			r.t.Fatal(out.Sent, err)
 		}
 		return err
@@ -189,10 +189,10 @@ func TestMovedRepositoryWaitsForAPerson(t *testing.T) {
 		if _, err := r.service.Sync(ctx, r.repo); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := r.handler.AutoDeployGit(ctx, "g"); !errors.Is(err, hostdeploy.ErrMovedSource) || r.host.applies != 1 {
-			t.Fatal(err, r.host.applies)
+		if _, err := r.handler.deploys.AutoDeployGit(ctx, "g"); !errors.Is(err, hostdeploy.ErrMovedSource) || r.host.Applies != 1 {
+			t.Fatal(err, r.host.Applies)
 		}
-		if _, err := r.handler.AutomateHostBackup(ctx, "g", "save", "id", nil); !errors.Is(err, hostdeploy.ErrMovedSource) {
+		if _, err := r.handler.deploys.Backup(ctx, "g", "save", "id", nil); !errors.Is(err, hostdeploy.ErrMovedSource) {
 			t.Fatal(err)
 		}
 	}
@@ -245,7 +245,7 @@ func TestMovedRepositoryWithTheSameFilesGoesOn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	last := r.host.applies
+	last := r.host.Applies
 	for _, name := range []string{"second", "third"} { // and once more from there
 		other := filepath.Join(t.TempDir(), name)
 		if out, err := exec.Command("git", "clone", "-q", r.origin, other).CombinedOutput(); err != nil {

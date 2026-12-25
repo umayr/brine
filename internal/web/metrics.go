@@ -16,6 +16,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
@@ -135,7 +136,7 @@ func (h *Handler) summarize(st *store.Stack, host string) (stackSummary, error) 
 	if err != nil {
 		return stackSummary{}, err
 	}
-	s := summarizeRecords(recs, noted, host, st.CreatedAt, h.pendingAfter())
+	s := summarizeRecords(recs, noted, host, st.CreatedAt, h.deploys.PendingAfter())
 	delete(h.metrics.cache, st.Name)
 	// A folder changed this recently may change again within the same tick of
 	// the file system's clock, so it is read again next time.
@@ -152,7 +153,7 @@ func summarizeRecords(recs []*hostdeploy.Record, noted hostdeploy.Noted, host st
 		if r.Host != host || r.State == hostdeploy.StateReviewed {
 			continue
 		}
-		at := sentAt(r)
+		at := r.Sent()
 		open := !r.Fenced && (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning)
 		if open && (s.unanswered.IsZero() || at.Before(s.unanswered)) {
 			s.unanswered = at
@@ -160,14 +161,14 @@ func summarizeRecords(recs []*hostdeploy.Record, noted hostdeploy.Noted, host st
 		if r.Outcome == hostdeploy.OutcomeUnknown && r.Unresolved() {
 			s.outcomeUnknown = true
 		}
-		if r.ActionName() != hostdeploy.ActionJob && (newest == nil || at.After(sentAt(newest))) {
+		if r.ActionName() != hostdeploy.ActionJob && (newest == nil || at.After(newest.Sent())) {
 			newest = r
 		}
 		if hostdeploy.IsDeploy(r.ActionName()) && !r.Fenced {
 			if at.After(s.lastSent) {
 				s.lastSent, s.lastOutcome = at, r.Outcome
 			}
-			if r.Succeeded() && len(r.Services()) == 0 && (deployed == nil || at.After(sentAt(deployed))) {
+			if r.Succeeded() && len(r.Services()) == 0 && (deployed == nil || at.After(deployed.Sent())) {
 				deployed = r
 			}
 		}
@@ -189,7 +190,7 @@ func summarizeRecords(recs []*hostdeploy.Record, noted hostdeploy.Noted, host st
 		}
 	}
 	if newest != nil && !newest.Fenced && (newest.Outcome == "" || newest.Outcome == hostdeploy.OutcomeRunning) {
-		s.newestOpen = sentAt(newest)
+		s.newestOpen = newest.Sent()
 	}
 	// A service the newest deploy no longer has keeps no series.
 	if kept := planServices(deployed); len(kept) > 0 {
@@ -207,7 +208,7 @@ func summarizeRecords(recs []*hostdeploy.Record, noted hostdeploy.Noted, host st
 			s.removalsFailed++
 		}
 	}
-	if d := deployStateOf(recs, host, pendingAfter); d.Last != nil {
+	if d := deploys.StateFrom(recs, host, pendingAfter); d.Last != nil {
 		s.driftKey = d.Last.RequestID + " " + d.Newest
 	}
 	return s
@@ -427,7 +428,7 @@ func (h *Handler) stackMetrics(e exposition, st *store.Stack, hostID, host strin
 	s, err := h.summarize(st, hostID)
 	e.flag("brine_stack_records_readable", err == nil, labels...)
 
-	pendingAfter := h.pendingAfter()
+	pendingAfter := h.deploys.PendingAfter()
 	// A request still within its time is the update at work, not one interrupted.
 	if rows, ok := containers[hostID]; ok && (s.newestOpen.IsZero() || now.Sub(s.newestOpen) > pendingAfter) {
 		e.flag("brine_stack_update_interrupted", slices.ContainsFunc(rows, func(c engine.ContainerInfo) bool {
@@ -446,7 +447,7 @@ func (h *Handler) stackMetrics(e exposition, st *store.Stack, hostID, host strin
 	e.add("brine_stack_data_unknown_services", int64(s.dataUnknown), labels...)
 	e.add("brine_stack_snapshot_removals_unfinished", int64(s.removalsFailed), with("result", "failed")...)
 	e.add("brine_stack_snapshot_removals_unfinished", int64(s.removalsUnknown), with("result", "unknown")...)
-	if v, ok := h.driftCache.seen(st.Name, s.driftKey); ok {
+	if v, ok := h.deploys.LastDrift(st.Name, s.driftKey); ok {
 		e.add("brine_stack_drift_info", 1, with("state", v.Running)...)
 		e.add("brine_stack_drift_check_timestamp_seconds", v.At.Unix(), labels...)
 	}
@@ -461,10 +462,7 @@ func (h *Handler) stackMetrics(e exposition, st *store.Stack, hostID, host strin
 
 // updateMetrics has no series for what was not checked.
 func (h *Handler) updateMetrics(e exposition, st *store.Stack, labels ...string) {
-	if h.imageUpdates.checker == nil {
-		return
-	}
-	r, ok := h.imageUpdates.checker.Result(updateStack(st))
+	r, ok := h.deploys.CheckedUpdates(st)
 	if !ok {
 		return
 	}

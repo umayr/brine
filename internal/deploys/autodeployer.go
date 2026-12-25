@@ -1,4 +1,4 @@
-package server
+package deploys
 
 import (
 	"cmp"
@@ -9,10 +9,8 @@ import (
 	"sync"
 	"time"
 
-	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
 )
 
 const (
@@ -32,62 +30,56 @@ func gitPollInterval(src *store.GitSource) time.Duration {
 	return max(d, gitPollMinimum)
 }
 
-// gitAutoDeployer runs Git auto-deploy for stacks that deploy through an agent,
-// Brine's own or a paired host's. Each stack is pulled on its interval, at most
-// one pass per stack at a time. A commit is sent once (the records say so); a
-// refusal sent nothing and is tried again on the next interval, logged once. A
-// push that found the stack busy is owed a pass on the next tick.
-type gitAutoDeployer struct {
-	web    gitAutoDeployWeb
-	stacks interface {
-		List() ([]*store.Stack, error)
-	}
-	now     func() time.Time
-	logf    func(string, ...any)
-	reason  func(error) string
+// AutoDeployer runs Git auto-deploy on a schedule. Each stack is pulled on its
+// interval, at most one pass per stack at a time. A commit is sent once (the
+// records say so); a refusal sent nothing and is tried again on the next
+// interval, logged once. A push that found the stack busy is owed a pass on the
+// next tick.
+type AutoDeployer struct {
+	deploys *Service
+	// tell, when set, hears why a pass was refused before anything was sent, or
+	// "" for one that was not.
+	tell func(ctx context.Context, name, reason string)
+	// deploy is Service.AutoDeployGit, which tests stand in for, as for the rest.
+	deploy func(ctx context.Context, name string) (AutoDeployResult, error)
+	now    func() time.Time
+	logf   func(string, ...any)
+
 	mu      sync.Mutex
 	due     map[string]time.Time
 	logged  map[string]string
 	running map[string]chan struct{} // closed when the pass ends
 	owed    map[string]bool          // a push not yet acted on
-	// tell, when set, hears why a pass was refused before anything was sent,
-	// or "" for one that was not.
-	tell    func(ctx context.Context, name, reason string)
 	workers sync.WaitGroup
 	// stopped is set before workers is waited for; no pass is added after.
 	stopped bool
 }
 
-type gitAutoDeployWeb interface {
-	GitAutoDeploys(*store.Stack) bool
-	AutoDeployGit(ctx context.Context, name string) (web.GitAutoDeployResult, error)
-	NoteGitAutoDeploy(name string, s web.GitAutoDeployStatus)
-}
-
-func newGitAutoDeployer(w *web.Handler, stacks store.StackStore) *gitAutoDeployer {
-	return &gitAutoDeployer{
-		web: w, stacks: stacks, now: time.Now, logf: log.Printf, reason: func(err error) string { return gitAutoDeployReason(w, err) },
+// NewAutoDeployer returns the schedule of s, which starts with Run.
+func NewAutoDeployer(s *Service, tell func(ctx context.Context, name, reason string)) *AutoDeployer {
+	return &AutoDeployer{
+		deploys: s, tell: tell, deploy: s.AutoDeployGit, now: time.Now, logf: log.Printf,
 		due: map[string]time.Time{}, logged: map[string]string{}, running: map[string]chan struct{}{}, owed: map[string]bool{},
 	}
 }
 
-// owe has the next tick pull the stack, or the first one after a running pass.
-func (g *gitAutoDeployer) owe(name string) {
+// Owe has the next tick pull the stack, or the first one after a running pass.
+func (g *AutoDeployer) Owe(name string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.owed[name] = true
 }
 
 // foundBusy reports whether a pass deployed nothing because the stack was busy.
-func (g *gitAutoDeployer) foundBusy(out web.GitAutoDeployResult, err error) bool {
+func (g *AutoDeployer) foundBusy(out AutoDeployResult, err error) bool {
 	if r := out.Deploy.Record; r != nil && r.Outcome == hostdeploy.OutcomeDeclined && r.Reason == "stack_busy" {
 		return true
 	}
-	return err != nil && g.reason(err) == "stack_busy"
+	return err != nil && g.deploys.Reason(err) == "stack_busy"
 }
 
-// run polls until ctx ends, then waits for passes in flight.
-func (g *gitAutoDeployer) run(ctx context.Context) {
+// Run polls until ctx ends, then waits for passes in flight.
+func (g *AutoDeployer) Run(ctx context.Context) {
 	defer func() {
 		g.mu.Lock()
 		g.stopped = true
@@ -97,7 +89,7 @@ func (g *gitAutoDeployer) run(ctx context.Context) {
 	ticker := time.NewTicker(gitAutoDeployTick)
 	defer ticker.Stop()
 	for {
-		g.poll(ctx)
+		g.Poll(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -106,12 +98,12 @@ func (g *gitAutoDeployer) run(ctx context.Context) {
 	}
 }
 
-// poll starts a pass for each stack that is due.
-func (g *gitAutoDeployer) poll(ctx context.Context) {
+// Poll starts a pass for each stack that is due.
+func (g *AutoDeployer) Poll(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
-	stacks, err := g.stacks.List()
+	stacks, err := g.deploys.stacks.List()
 	if err != nil {
 		return
 	}
@@ -120,7 +112,7 @@ func (g *gitAutoDeployer) poll(ctx context.Context) {
 	now := g.now()
 	on := map[string]bool{}
 	for _, st := range stacks {
-		if !g.web.GitAutoDeploys(st) {
+		if !g.deploys.AutoDeploys(st) {
 			continue
 		}
 		on[st.Name] = true
@@ -135,7 +127,7 @@ func (g *gitAutoDeployer) poll(ctx context.Context) {
 		go func() {
 			out, err := g.pass(ctx, st.Name)
 			if owed && g.foundBusy(out, err) {
-				g.owe(st.Name)
+				g.Owe(st.Name)
 			}
 		}()
 	}
@@ -156,23 +148,23 @@ func (g *gitAutoDeployer) poll(ctx context.Context) {
 			delete(g.due, name)
 			delete(g.logged, name)
 			delete(g.owed, name)
-			g.web.NoteGitAutoDeploy(name, web.GitAutoDeployStatus{})
+			g.deploys.NoteAutoDeploy(name, AutoDeployStatus{})
 		}
 	}
 }
 
 // pass runs one stack's auto-deploy; the caller marked it running.
-func (g *gitAutoDeployer) pass(ctx context.Context, name string) (out web.GitAutoDeployResult, err error) {
+func (g *AutoDeployer) pass(ctx context.Context, name string) (out AutoDeployResult, err error) {
 	defer g.workers.Done()
-	out, err = g.web.AutoDeployGit(ctx, name)
+	out, err = g.deploy(ctx, name)
 	// Told once the lock is free: it reads the stack and writes the store.
 	defer func() {
-		if g.tell == nil || ctx.Err() != nil || errors.Is(err, web.ErrGitAutoDeployOff) {
+		if g.tell == nil || ctx.Err() != nil || errors.Is(err, ErrAutoDeployOff) {
 			return
 		}
 		reason := ""
 		if err != nil && !out.Deploy.Sent {
-			reason = g.reason(err)
+			reason = g.deploys.Reason(err)
 		}
 		g.tell(ctx, name, reason)
 	}()
@@ -180,15 +172,15 @@ func (g *gitAutoDeployer) pass(ctx context.Context, name string) (out web.GitAut
 	defer g.mu.Unlock()
 	close(g.running[name])
 	delete(g.running, name)
-	if status, ok := gitAutoStatus(out, err, g.reason, g.now()); ok {
-		g.web.NoteGitAutoDeploy(name, status)
+	if status, ok := gitAutoStatus(out, err, g.deploys.Reason, g.now()); ok {
+		g.deploys.NoteAutoDeploy(name, status)
 	}
 	var msg string
 	switch {
 	case err != nil:
-		msg = "not deployed: " + g.reason(err)
+		msg = "not deployed: " + g.deploys.Reason(err)
 		if out.Deploy.Sent {
-			msg = "sent, and the result is not known here: " + g.reason(err)
+			msg = "sent, and the result is not known here: " + g.deploys.Reason(err)
 		}
 	case out.Deploy.Sent:
 		msg = "deployed"
@@ -202,32 +194,31 @@ func (g *gitAutoDeployer) pass(ctx context.Context, name string) (out web.GitAut
 	return
 }
 
-// note logs what a pass did, once while the commit and the words stay the same,
-// and reports whether it did. The caller holds mu.
-func (g *gitAutoDeployer) note(name, commit, msg string) bool {
+// note logs what a pass did, once while the commit and the words stay the same.
+// The caller holds mu.
+func (g *AutoDeployer) note(name, commit, msg string) {
 	key := commit + "\x00" + msg
 	if g.logged[name] == key {
-		return false
+		return
 	}
 	g.logged[name] = key
 	if commit == "" {
 		commit = "unknown revision"
 	}
 	g.logf("git auto-deploy: stack %q at %s %s", name, commit, msg)
-	return true
 }
 
 // gitAutoStatus is what a pass came to, for the stack's pages, and whether there
 // is anything to show. A refusal and a pull that failed sent nothing; a deploy
 // that was sent, now or by an earlier pass or a person, is read from its record.
-func gitAutoStatus(out web.GitAutoDeployResult, err error, reason func(error) string, now time.Time) (web.GitAutoDeployStatus, bool) {
+func gitAutoStatus(out AutoDeployResult, err error, reason func(error) string, now time.Time) (AutoDeployStatus, bool) {
 	switch {
-	case errors.Is(err, web.ErrGitAutoDeployOff):
-		return web.GitAutoDeployStatus{}, false
+	case errors.Is(err, ErrAutoDeployOff):
+		return AutoDeployStatus{}, false
 	case out.Waiting || errors.Is(err, hostdeploy.ErrNeedsApproval):
-		return web.GitAutoDeployStatus{Commit: out.Commit, State: "waiting", At: now}, true
+		return AutoDeployStatus{Commit: out.Commit, State: "waiting", At: now}, true
 	case err != nil && !out.Deploy.Sent:
-		return web.GitAutoDeployStatus{Commit: out.Commit, State: "refused", Reason: reason(err), At: now}, true
+		return AutoDeployStatus{Commit: out.Commit, State: "refused", Reason: reason(err), At: now}, true
 	case out.Deploy.Sent:
 		s := recordStatus(out.Deploy.Record)
 		if err != nil && s.State == "unknown" {
@@ -243,48 +234,51 @@ func gitAutoStatus(out web.GitAutoDeployResult, err error, reason func(error) st
 		}
 		return s, true
 	}
-	return web.GitAutoDeployStatus{}, false
+	return AutoDeployStatus{}, false
 }
 
 // recordStatus reads a sent deploy's outcome from its record.
-func recordStatus(r *hostdeploy.Record) web.GitAutoDeployStatus {
+func recordStatus(r *hostdeploy.Record) AutoDeployStatus {
 	switch {
 	case r == nil || !r.Final():
-		return web.GitAutoDeployStatus{State: "unknown"}
+		return AutoDeployStatus{State: "unknown"}
 	case r.Outcome == hostdeploy.OutcomeSucceeded:
-		return web.GitAutoDeployStatus{State: "succeeded"}
+		return AutoDeployStatus{State: "succeeded"}
 	}
 	reason := cmp.Or(string(r.Reason), string(r.Outcome))
 	if r.RollbackState() == hostdeploy.RolledBack {
 		reason = "rolled_back"
 	}
-	return web.GitAutoDeployStatus{State: "failed", Reason: reason}
+	return AutoDeployStatus{State: "failed", Reason: reason}
 }
 
-// gitAutoDeployReason names why a pass deployed nothing, in a fixed word as the
-// webhook journal does: the pull's, Dill's and the host's own words stay out of
-// the log.
-func gitAutoDeployReason(w *web.Handler, err error) string {
-	held, _ := hostdeploy.HeldReason(err)
-	switch {
-	case held != "":
-		return held
-	case errors.Is(err, web.ErrGitStackBusy):
-		return "stack_busy"
-	case errors.Is(err, gitpkg.ErrSignIn):
-		return "git_sign_in_failed"
-	case errors.Is(err, gitpkg.ErrDiverged):
-		return "git_history_rewritten"
-	case errors.Is(err, gitpkg.ErrBranchChanged):
-		return "git_branch_changed"
-	case errors.Is(err, gitpkg.ErrNoBranch):
-		return "git_branch_missing"
-	case errors.Is(err, web.ErrGitPull):
-		return "git_pull_failed"
-	case errors.Is(err, web.ErrGitRevision):
-		return "revision_unavailable"
-	case errors.Is(err, web.ErrGitAutoDeployOff):
-		return "auto_deploy_off"
+// Now is a pass outside the schedule. It waits for one already running for
+// the stack, whose pull may be older than what was pushed.
+func (g *AutoDeployer) Now(ctx context.Context, name string) (AutoDeployResult, error) {
+	for {
+		g.mu.Lock()
+		if g.stopped {
+			g.mu.Unlock()
+			return AutoDeployResult{}, ErrGitBusy
+		}
+		busy := g.running[name]
+		if busy == nil {
+			g.running[name] = make(chan struct{})
+			g.workers.Add(1)
+			delete(g.owed, name)
+			g.mu.Unlock()
+			out, err := g.pass(ctx, name)
+			if g.foundBusy(out, err) {
+				g.Owe(name)
+			}
+			return out, err
+		}
+		g.mu.Unlock()
+		select {
+		case <-busy:
+		case <-ctx.Done():
+			g.Owe(name)
+			return AutoDeployResult{}, ErrGitBusy
+		}
 	}
-	return hostRefusalReason(w, err)
 }

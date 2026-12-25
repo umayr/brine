@@ -67,12 +67,8 @@ func (h *Handler) recipeStackCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
-	if err := h.store.RecordChange(name, auth.By(r.Context())); err != nil {
-		state := "No stack was created"
-		if h.store.Delete(name) != nil {
-			state = "The stack was created"
-		}
-		h.renderAlert(w, "error", state+": who made it could not be saved")
+	if err := store.RecordMaker(h.store, name, auth.By(r.Context())); err != nil {
+		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}
 	location := "/stacks/" + url.PathEscape(name)
@@ -91,12 +87,11 @@ func (h *Handler) lackedSecrets(ctx context.Context, name string) url.Values {
 	if err != nil {
 		return nil
 	}
-	declared, err := h.declaredSecrets(ctx, stack)
+	declared, err := h.deploys.DeclaredSecrets(ctx, stack)
 	if err != nil || len(declared) == 0 {
 		return nil
 	}
-	host, _ := h.deployHost(stack)
-	h.hostSecretStatus(ctx, host, name, declared)
+	h.deploys.SecretStatus(ctx, stack, declared)
 	values := url.Values{}
 	for _, s := range declared {
 		if s.Status != "present" {

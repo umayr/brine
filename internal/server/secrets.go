@@ -67,7 +67,7 @@ func (s *Server) rewriteSecrets(ctx context.Context) {
 				return
 			}
 			rctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			err := s.web.RewriteSecrets(rctx, name)
+			err := s.deploys.RewriteSecrets(rctx, name)
 			cancel()
 			switch {
 			case errors.Is(err, hostdeploy.ErrNotDeployable), errors.Is(err, secretfiles.ErrRetype):

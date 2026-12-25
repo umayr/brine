@@ -51,17 +51,12 @@ func (s *Service) AgentSourceHeld(stack string) error {
 	if s.Agents == nil {
 		return nil
 	}
-	return HeldBy(s.Agents, stack)
-}
-
-// HeldBy is [Service.AgentSourceHeld] of a store, for a Brine without deploys.
-func HeldBy(agents AgentSources, stack string) error {
-	unseen, err := agents.AgentUnseen(stack)
+	unseen, err := s.Agents.AgentUnseen(stack)
 	switch {
 	case err != nil:
 		return fmt.Errorf("%w: %w", ErrAgentSourceUnknown, err)
 	case unseen:
-		if moved, _ := agents.SourceMoved(stack); moved {
+		if moved, _ := s.Agents.SourceMoved(stack); moved {
 			return ErrMovedSource
 		}
 		return ErrAgentSource

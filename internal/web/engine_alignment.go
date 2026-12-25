@@ -1,8 +1,9 @@
 package web
 
 import (
-	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/pkl"
+	"cmp"
+
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -24,9 +25,7 @@ func (h *Handler) engineAlignmentFor(stack *store.Stack, files map[string]string
 	alignment := engineAlignment{
 		RuntimeEngine: h.engine,
 	}
-	if alignment.RuntimeEngine == "" {
-		alignment.RuntimeEngine = "docker"
-	}
+	alignment.RuntimeEngine = cmp.Or(alignment.RuntimeEngine, "docker")
 	where := "Brine is connected to "
 	if stack.Host != "" {
 		alignment.Host = true
@@ -34,15 +33,9 @@ func (h *Handler) engineAlignmentFor(stack *store.Stack, files map[string]string
 		where = h.hostName(stack.Host) + " runs "
 	}
 
-	entrypoint := stack.Entrypoint
-	if entrypoint == "" {
-		entrypoint = "compose.pkl"
-	}
-	alignment.DeclaredEngine = pkl.DeclaredEngine(files[entrypoint])
-
-	if alignment.RuntimeEngine != "unknown" && alignment.DeclaredEngine != "" && alignment.DeclaredEngine != alignment.RuntimeEngine {
+	alignment.DeclaredEngine, alignment.Blocked = deploys.EngineMismatch(files[stack.EffectiveEntrypoint()], alignment.RuntimeEngine)
+	if alignment.Blocked {
 		alignment.Warning = "This Pkl declares " + alignment.DeclaredEngine + ", but " + where + alignment.RuntimeEngine + "."
-		alignment.Blocked = true
 	}
 
 	return alignment
@@ -51,15 +44,9 @@ func (h *Handler) engineAlignmentFor(stack *store.Stack, files map[string]string
 // hostEngine is the engine a paired host last reported: "docker", "podman" or
 // "unknown" when it has not reported one since Brine started.
 func (h *Handler) hostEngine(id string) string {
-	if h.hosts != nil {
-		if host, ok := h.hosts.dir.Get(id); ok {
-			switch host.Description.GetEngine().GetKind() {
-			case agentapi.EngineKind_ENGINE_KIND_DOCKER:
-				return "docker"
-			case agentapi.EngineKind_ENGINE_KIND_PODMAN:
-				return "podman"
-			}
-		}
+	if h.hosts == nil {
+		return "unknown"
 	}
-	return "unknown"
+	host, _ := h.hosts.dir.Get(id)
+	return deploys.EngineOf(host)
 }

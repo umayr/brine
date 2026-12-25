@@ -293,6 +293,14 @@ func (r *Record) PulledFirst() bool {
 	return r.ActionName() == ActionUpdate && r.request().GetPull() == agentapi.PullPolicy_PULL_POLICY_NEVER
 }
 
+// Sent is when the request was sent, or made when that was not kept.
+func (r *Record) Sent() time.Time {
+	if r.SentAt != nil {
+		return *r.SentAt
+	}
+	return r.CreatedAt
+}
+
 // ActionName is the record's action, up for records made before there were others.
 func (r *Record) ActionName() Action {
 	if r.Action == "" {

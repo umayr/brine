@@ -275,7 +275,7 @@ func (unreadableAgents) AgentSourceSeen(string, time.Time) error { return errors
 func TestAnUnreadableMarkHolds(t *testing.T) {
 	rig := newHoldRig(t)
 	rig.apply(rig.plan())
-	rig.s.hostDeploys().Agents = unreadableAgents{}
+	rig.s.deploys.Requests.Agents = unreadableAgents{}
 	rig.held("agent_source_unknown")
 	if page := rig.stackPage(); !strings.Contains(page, "Whether an agent wrote its source cannot be read") {
 		t.Error("the page does not say so")

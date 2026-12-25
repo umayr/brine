@@ -6,9 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -24,6 +22,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -39,110 +38,14 @@ import (
 // its own record; no request can name another one. Brine keeps what it asked
 // for and Dill's answers; Dill owns the plan and the outcome.
 
-// EnableHostDeploys is startup-only. Without it, stacks cannot be given a host.
-func (h *Handler) EnableHostDeploys(svc *hostdeploy.Service) {
-	if svc != nil && svc.Approval == nil {
-		svc.Approval = func(stack string) (*store.Approval, error) {
-			st, err := h.store.Get(stack)
-			if err != nil {
-				return nil, err
-			}
-			return st.Approval, nil
-		}
-		svc.Changers = func(stack string) ([]string, error) { return h.store.Changers(stack) }
-		svc.ChangesDeployed = func(stack string, through time.Time) error { return h.store.ChangesDeployed(stack, through) }
-	}
-	if svc != nil && svc.Agents == nil && h.store != nil {
-		svc.Agents = h.store
-	}
-	if svc != nil && svc.Confined == nil && h.agent != nil && h.agent.Dill() != nil {
-		svc.Confined = h.confinedSecrets
-	}
-	if svc != nil && svc.Current == nil {
-		svc.Current = func(ctx context.Context, name string) (hostdeploy.Source, string, error) {
-			st, err := h.store.Get(name)
-			if err != nil {
-				return hostdeploy.Source{}, "", err
-			}
-			source, err := h.hostSource(ctx, st)
-			return source, st.EffectiveEntrypoint(), err
-		}
-	}
-	h.hostDeploy = svc
-}
-
-// confinedSecrets is hostdeploy.Service.Confined.
-func (h *Handler) confinedSecrets(ctx context.Context, name string) ([]secretfiles.Requirement, error) {
-	stack, err := h.store.Get(name)
-	if err != nil {
-		return nil, err
-	}
-	grants, err := h.agent.Dill().ConfinedSecrets(ctx, stack.PklPath)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]secretfiles.Requirement, len(grants))
-	for i, g := range grants {
-		out[i] = secretfiles.Requirement{Name: g.Name, UID: uint32(g.UID), GID: uint32(g.GID), Mode: fmt.Sprintf("%04o", g.Mode)}
-	}
-	return out, nil
-}
-
-func (h *Handler) hostDeployOn() bool { return h.hosts != nil && h.hostDeploy != nil }
-
-// localDeployOn reports whether stacks on this machine deploy through Brine's
-// own agent.
-func (h *Handler) localDeployOn() bool {
-	return h.localDeploys && h.hostDeploy != nil && h.localDeploysOff == ""
-}
-
-// SetLocalDeploysOff is startup-only: stacks on this machine cannot deploy, for
-// reason, which the pages show.
-func (h *Handler) SetLocalDeploysOff(reason string) { h.localDeploysOff = reason }
-
-// localDeploysOffReason is why stacks on this machine cannot deploy, or "" when
-// they can.
-func (h *Handler) localDeploysOffReason() string {
-	switch {
-	case h.localDeployOn():
-		return ""
-	case h.localDeploysOff != "":
-		return h.localDeploysOff
-	}
-	return "Brine's own agent is not running, so stacks on Brine's own host cannot deploy"
-}
-
-// EnableLocalDeploys is startup-only, after EnableHostDeploys. Local stacks then
-// plan, deploy, stop and take down through Brine's own agent with the review host
-// stacks use, as hostdeploy.LocalHost.
-func (h *Handler) EnableLocalDeploys() { h.localDeploys = true }
+// EnableDeploys is startup-only. Without it no stack can be deployed or given a
+// host.
+func (h *Handler) EnableDeploys(s *deploys.Service) { h.deploys, h.hostDeploy = s, s.Requests }
 
 // SetLocalStackData is startup-only: the folder in which Brine's own agent keeps
 // each stack's bind-mounted files and the data its containers write there, so
 // that the stack page can name it. Deleting a stack never removes it.
 func (h *Handler) SetLocalStackData(dir string) { h.localStackData = dir }
-
-// deployHost says which host deploys the stack, and whether it can deploy now.
-// It is the one place the pages decide that: a paired host when the stack names
-// one, else Brine's own agent; a stack on this machine cannot deploy while that
-// agent cannot (see localDeploysOffReason).
-func (h *Handler) deployHost(stack *store.Stack) (string, bool) {
-	if stack.Host != "" {
-		return stack.Host, h.hostDeployOn()
-	}
-	if h.localDeployOn() {
-		return hostdeploy.LocalHost, true
-	}
-	return "", false
-}
-
-// deployClient reaches a host that deploys stacks, Brine's own agent included.
-func (h *Handler) deployClient(id string) (agentapi.HostServiceClient, error) {
-	if h.hostDeploy != nil {
-		return h.hostDeploy.Dir.Client(id)
-	}
-	return h.hosts.dir.Client(id)
-}
 
 // mountHostDeploys registers the routes. They answer 404 while host deploys are
 // off, and are always registered so the audit table is the same either way.
@@ -179,7 +82,7 @@ func (h *Handler) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "This stack needs a second person. Turn that off under Details before deleting it.", http.StatusConflict)
 		return
 	}
-	host, _ := h.deployHost(stack)
+	host, _ := h.deploys.Host(stack)
 	on := h.hostName(host)
 	names, unknown := []string(nil), true
 	if host != "" && h.hostDeploy != nil {
@@ -224,16 +127,6 @@ func (h *Handler) triggerNote(ctx context.Context, w io.Writer, stack *store.Sta
 	}
 }
 
-// RemoveSecretFiles removes the secret files Brine wrote for stack on its
-// host, for a delete that asked to.
-func (h *Handler) RemoveSecretFiles(ctx context.Context, stack *store.Stack) error {
-	host, ok := h.deployHost(stack)
-	if !ok || h.hostDeploy == nil {
-		return errors.New("the stack's host cannot be asked")
-	}
-	return h.hostDeploy.RemoveSecretFiles(ctx, stack.Name, host)
-}
-
 type stackJobsData struct {
 	Jobs []string
 	// Problem says why the jobs are not known. Held says that nothing evaluated
@@ -269,7 +162,7 @@ func (h *Handler) stackJobs(w http.ResponseWriter, r *http.Request) {
 // metrics key never reaches these pages.
 func (h *Handler) hostAccess(w http.ResponseWriter, r *http.Request, write bool) (*store.Stack, bool) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !h.hostDeployOn() && !h.localDeployOn() {
+	if !h.deploys.PairedOn() && !h.deploys.LocalOn() {
 		http.NotFound(w, r)
 		return nil, false
 	}
@@ -614,18 +507,18 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	if d.GoBack, d.GoBackWhat = rec.GoBack, earlierWhat(rec); d.GoBack != "" {
 		d.GoBackAt = earlierAt(rec)
 		d.HasData = hasData(plan)
-		d.Changed, d.ChangedKnown = h.changedSince(rec)
+		d.Changed, d.ChangedKnown = h.deploys.ChangedSince(rec)
 	}
 	d.Commands, d.CommandsLeftOut = commandsOf(plan), plan.GetCommands().GetLeftOut()
 	d.CommandsUnreported = plan.GetCommands() == nil && (d.Deploys || d.ActionName == hostdeploy.ActionJob)
 	// Records that cannot be read leave the IDs without their tags.
-	records, _ := h.ownRecords(rec.Stack)
-	refs, planned := imageRefs(records), imagesOf(rec)
+	records, _ := h.deploys.Records(rec.Stack)
+	refs, planned := deploys.ImageRefs(records), deploys.ImagesOf(rec)
 	// tagOf is what the service's image with this ID was deployed as.
 	tagOf := func(service, id string) string {
 		short := hostdeploy.ShortImageID(id)
-		if image := planned[service]; short != "" && image.id == short && !bareImage(image.ref) {
-			return image.ref
+		if image := planned[service]; short != "" && image.ID == short && !deploys.BareImage(image.Ref) {
+			return image.Ref
 		}
 		return refs[[2]string{service, short}]
 	}
@@ -642,7 +535,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 				before = taggedImage(rec, tagOf(ch.Service, before), before)
 				after = taggedImage(rec, tagOf(ch.Service, after), after)
 			case "image":
-				if ref := tagOf(ch.Service, before); bareImage(before) && ref != "" {
+				if ref := tagOf(ch.Service, before); deploys.BareImage(before) && ref != "" {
 					before = taggedImage(rec, ref, hostdeploy.ShortImageID(before))
 				}
 			}
@@ -650,7 +543,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		}
 		if info := c.GetContainer(); info != nil {
 			ch.Container = &hostContainer{Image: info.GetImage(), ID: info.GetId()}
-			if ref := tagOf(ch.Service, info.GetImage()); bareImage(info.GetImage()) && ref != "" {
+			if ref := tagOf(ch.Service, info.GetImage()); deploys.BareImage(info.GetImage()) && ref != "" {
 				ch.Container.Image = ref
 			}
 			if info.GetCreated() != nil {
@@ -685,17 +578,10 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	// A plan never pulls, so an empty one says an update has nothing to do only
 	// when the images were pulled first.
 	d.Data = h.dataReview(ctx, rec, plan)
-	d.Unsettled = d.Deploys && len(d.Changes) == 0 && h.unsettled(rec.Stack)
+	d.Unsettled = d.Deploys && len(d.Changes) == 0 && h.deploys.Unsettled(rec.Stack)
 	d.AgentSource = rec.AgentSource && d.Deploys && len(d.Changes) == 0 && rec.GoBack == "" && rec.Base == ""
 	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && d.Failed == 0 && (!d.Update || d.Pulled) && len(d.Data.Accepting) == 0 && !d.Data.Removing && !d.Unsettled && !d.AgentSource
 	return d, nil
-}
-
-// unsettled is hostdeploy.Unsettled for a stack. Records that cannot be read do
-// not say that all is well.
-func (h *Handler) unsettled(stack string) bool {
-	records, err := h.ownRecords(stack)
-	return err != nil || hostdeploy.Unsettled(records)
 }
 
 // fileExtensions are the endings of the files a stack commonly binds, which a
@@ -1092,7 +978,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 			n.Text += ". Blocked by request " + refused.Refusal.GetBlockingRequestId() + " on the host."
 		}
 		n.Recover = refused.Reason() == hostdeploy.ReasonUpdateInterrupted
-	case errors.Is(err, ErrPauseAutoDeploy):
+	case errors.Is(err, deploys.ErrPauseAutoDeploy):
 		n.Title = "Nothing was sent"
 		n.Text = "Git auto-deploy could not be paused. Turn it off in the stack's Git settings, or untick Pause Git auto-deploy."
 	case errors.As(err, new(*hostdeploy.GoBackError)):
@@ -1181,99 +1067,6 @@ func safeError(err error) string {
 
 // ---------------------------------------------------------------- plan
 
-func (h *Handler) hostVariables(stack string) (map[string]string, error) {
-	if h.agent == nil || h.agent.Dill() == nil || h.agent.Dill().Variables == nil {
-		return map[string]string{}, nil
-	}
-	return h.agent.Dill().Variables.Effective(stack)
-}
-
-func (h *Handler) hostSource(ctx context.Context, stack *store.Stack) (hostdeploy.Source, error) {
-	return h.hostSourceNoted(ctx, stack, nil)
-}
-
-// hostSourceNoted is hostSource that also collects, in notes when it is not nil,
-// what the search for the project's files left out. The archive is made while
-// the plan is, so they are there once the plan is.
-func (h *Handler) hostSourceNoted(ctx context.Context, stack *store.Stack, notes *[]string) (hostdeploy.Source, error) {
-	if stack.Git == nil {
-		return hostdeploy.Source{Kind: "workspace", Archive: h.workspaceArchive(stack, notes, nil)}, nil
-	}
-	repo, err := h.store.RepoDir(stack.Name)
-	if err != nil {
-		return hostdeploy.Source{}, err
-	}
-	rev, _ := h.git.ShortRef(ctx, repo)
-	return hostdeploy.Source{Kind: "git", Revision: rev, Archive: func() (io.ReadCloser, error) {
-		if id := stack.Git.Repository; id != "" && h.repos != nil {
-			if err := h.repos.Settled(id); err != nil {
-				return nil, err
-			}
-		}
-		// The project is what Git tracks in the folder, and the files Brine's
-		// editor wrote there that are not committed yet. A relative bind mount
-		// keeps its data in the same folder, and that is never read or sent.
-		files, err := h.git.TrackedFiles(ctx, repo, stack.Git.Folder)
-		if err != nil {
-			return nil, err
-		}
-		if len(files) == 0 {
-			folder := stack.Git.Folder
-			if folder == "" {
-				folder = "the repository"
-			}
-			return nil, fmt.Errorf("no files are tracked by Git in %s", folder)
-		}
-		if err := h.git.Unfetched(ctx, repo, stack.Git.Folder); err != nil {
-			return nil, err
-		}
-		// The editor's own files are listed strictly: one that cannot be opened is
-		// a source that cannot be read. A link is left to the archive, which keeps
-		// one that stays inside the folder and refuses the others.
-		own, err := h.store.GitSourceFiles(stack.Name)
-		if err != nil {
-			return nil, err
-		}
-		// A tracked file deleted from the checkout is left out of the archive, so
-		// the entrypoint is looked for on disk.
-		if _, err := os.Lstat(filepath.Join(repo, filepath.FromSlash(stack.Git.Folder), filepath.FromSlash(stack.EffectiveEntrypoint()))); err != nil {
-			return nil, missingEntrypoint(stack)
-		}
-		return hostdeploy.ArchiveDir(repo, stack.Git.Folder, append(files, own...))
-	}}, nil
-}
-
-// workspaceArchive reads the stack's files when it is called, strictly: one that
-// cannot be opened, a link among them, is a source that cannot be read, not a
-// file the deploy quietly lacks. changed are files to read as if they held this
-// instead.
-func (h *Handler) workspaceArchive(stack *store.Stack, notes *[]string, changed map[string]string) func() (io.ReadCloser, error) {
-	return func() (io.ReadCloser, error) {
-		names, left, err := h.store.SourceReport(stack.Name)
-		if err != nil {
-			return nil, err
-		}
-		if notes != nil {
-			*notes = append(*notes, left...)
-		}
-		if !slices.Contains(names, stack.EffectiveEntrypoint()) {
-			return nil, missingEntrypoint(stack)
-		}
-		return hostdeploy.ArchiveFiles(names, func(n string) (string, error) {
-			if content, ok := changed[n]; ok {
-				return content, nil
-			}
-			return h.store.ReadSourceFile(stack.Name, n)
-		})
-	}
-}
-
-// missingEntrypoint is the source error of a stack whose entrypoint is not
-// among its files: there is nothing to plan, so nothing is uploaded.
-func missingEntrypoint(stack *store.Stack) error {
-	return fmt.Errorf("its entrypoint %s is not among the stack's files", stack.EffectiveEntrypoint())
-}
-
 // planTimeoutTitles say which phase of a Plan ran out of time.
 var planTimeoutTitles = map[hostdeploy.Phase]string{
 	hostdeploy.PhaseStack:  "Another request on this stack didn't finish in time",
@@ -1286,8 +1079,8 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	host, deploys := h.deployHost(stack)
-	if !deploys {
+	host, deployable := h.deploys.Host(stack)
+	if !deployable {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "This stack deploys locally", Text: "Choose a host as its target first."})
 		return
 	}
@@ -1296,56 +1089,23 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: "That action is not available for host stacks."})
 		return
 	}
-	// The engine gate is for the actions that use the project, as locally. Stop
-	// and down stay available on a mismatched stack, so a wrong recipe can still
-	// be taken down (by labels when the project does not evaluate).
-	// Going back takes the files the host kept, not the workspace or checkout,
-	// so what those say of the engine does not gate it.
 	goBack := r.PostFormValue("goback")
 	if goBack != "" && action != "" && action != hostdeploy.ActionUp {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: "Only a deploy goes back to an earlier version. Nothing was sent."})
 		return
 	}
-	if alignment := h.hostEngineAlignment(stack); alignment.Blocked && goBack == "" && hostdeploy.NeedsProject(action) {
-		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: alignment.Warning + " Update config.engine before planning. Nothing was sent."})
-		return
-	}
-	if action == hostdeploy.ActionUpdate {
+	if action == hostdeploy.ActionUpdate && !h.deploys.EngineBlocked(stack) {
 		h.hostUpdatePlan(w, r, stack)
 		return
-	}
-	// A recover takes neither the project nor variables, so it works when the
-	// stack's files are missing or broken.
-	var vars map[string]string
-	var notes []string
-	var src hostdeploy.Source
-	if action != hostdeploy.ActionRecover {
-		var err error
-		if vars, err = h.hostVariables(stack.Name); err != nil {
-			h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Variables unavailable", Text: "Nothing was sent."})
-			return
-		}
-		if goBack != "" {
-		} else if src, err = h.hostSourceNoted(r.Context(), stack, &notes); err != nil {
-			if hostdeploy.NeedsProject(action) {
-				h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: safeError(err)})
-				return
-			}
-			// Stop and down can go on without the project; the review says so.
-			src = hostdeploy.Source{}
-		}
 	}
 	// Each phase of the Plan has its own bound (hostdeploy.PlanAnswerTimeout,
 	// PlanUploadTimeout); the page's request is not bounded again here.
 	in := hostdeploy.PlanInput{
-		Stack: stack.Name, Host: host, Actor: auth.Identity(r), Entrypoint: stack.EffectiveEntrypoint(),
-		Variables: vars, Source: src, Action: action,
+		Actor: auth.Identity(r), Action: action,
 		Job: strings.TrimSpace(r.PostFormValue("job")), RetryJob: r.PostFormValue("retry_job") == "on",
 		Recover: hostdeploy.RecoverChoice(r.PostFormValue("recover")),
 		// Only this review asks to delete data, and only a teardown can.
 		DeleteData: r.PostFormValue("volumes") == "delete",
-		// A stop or down does without source that is held.
-		Seen: hostdeploy.NeedsProject(action),
 	}
 	if err := dataChoices(r, &in); err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: sentence(err.Error()) + ". Nothing was sent."})
@@ -1360,8 +1120,19 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	in.RemoveSnapshots = chosen(r.PostFormValue("remove"))
 	chooseServiceRemoval(&in, r.PostFormValue("prune"))
 	in.Recreate = r.PostFormValue("recreate") == "on"
-	rec, err := h.hostDeploy.Plan(r.Context(), in)
-	if timeout := (*hostdeploy.TimeoutError)(nil); errors.As(err, &timeout) {
+	var notes []string
+	rec, err := h.deploys.Review(r.Context(), stack, in, &notes)
+	switch timeout := (*hostdeploy.TimeoutError)(nil); {
+	case errors.Is(err, deploys.ErrEngine):
+		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: h.hostEngineAlignment(stack).Warning + " Update config.engine before planning. Nothing was sent."})
+		return
+	case errors.Is(err, deploys.ErrVariables):
+		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Variables unavailable", Text: "Nothing was sent."})
+		return
+	case errors.Is(err, deploys.ErrSource):
+		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: strings.TrimPrefix(safeError(err), deploys.ErrSource.Error()+": ")})
+		return
+	case errors.As(err, &timeout):
 		// Whatever was under way, no review was stored.
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: planTimeoutTitles[timeout.Phase], Text: "Nothing was planned; try again."})
 		return
@@ -1395,7 +1166,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	if rec.GoBack != "" || rec.Base != "" {
 		d.DeployTriggers = h.deployTriggers(r.Context(), stack)
 	}
-	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.GitAutoDeploys(stack)
+	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.deploys.AutoDeploys(stack)
 	h.renderPartial(w, r, "host-review", d)
 }
 
@@ -1451,36 +1222,18 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid request", http.StatusBadRequest)
 		return
 	}
-	host, deploys := h.deployHost(stack)
-	if !deploys {
+	if _, deployable := h.deploys.Host(stack); !deployable {
 		http.Error(w, "This stack deploys locally. Nothing was sent.", http.StatusConflict)
 		return
 	}
-	vars, err := h.hostVariables(stack.Name)
-	if err != nil {
-		// A recover takes none.
-		rec, lerr := h.hostDeploy.Store.Load(stack.Name, r.PostFormValue("request"))
-		if lerr != nil || rec.ActionName() != hostdeploy.ActionRecover {
-			http.Error(w, "Variables unavailable. Nothing was sent.", http.StatusServiceUnavailable)
-			return
-		}
+	run, paused, err := h.deploys.Apply(r.Context(), stack, hostdeploy.ApplyInput{
+		RequestID: r.PostFormValue("request"), Actor: auth.Identity(r), TakeOver: r.PostFormValue("take_over") == "on",
+		SendOptions: hostdeploy.SendOptions{Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"]},
+	}, r.PostFormValue("pause_auto_deploy") == "on")
+	if errors.Is(err, deploys.ErrVariables) {
+		http.Error(w, "Variables unavailable. Nothing was sent.", http.StatusServiceUnavailable)
+		return
 	}
-	in := hostdeploy.ApplyInput{
-		Stack: stack.Name, RequestID: r.PostFormValue("request"), Host: host,
-		Actor: auth.Identity(r), Variables: vars, TakeOver: r.PostFormValue("take_over") == "on",
-		Seen: true, SendOptions: hostdeploy.SendOptions{Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"]},
-	}
-	// Auto-deploy is turned off before a go back or a restore is sent, so that
-	// it cannot deploy the new version over it.
-	paused := false
-	if reviewed, lerr := h.hostDeploy.Store.Load(stack.Name, in.RequestID); lerr == nil && (reviewed.GoBack != "" || len(reviewed.Restores()) > 0) && r.PostFormValue("pause_auto_deploy") == "on" {
-		in.BeforeSend = func() error {
-			err := h.pauseAutoDeploy(stack.Name)
-			paused = err == nil
-			return err
-		}
-	}
-	run, err := h.hostDeploy.Apply(r.Context(), in)
 	if err != nil {
 		n := h.stackMessage(stack, err)
 		w.Header().Set("X-Brine-Host-Apply", "not-sent")
@@ -1570,7 +1323,7 @@ func (h *Handler) hostStatus(w http.ResponseWriter, r *http.Request) {
 	id := r.URL.Query().Get("request")
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	host, _ := h.deployHost(stack)
+	host, _ := h.deploys.Host(stack)
 	rec, _, err := h.hostDeploy.Refresh(ctx, stack.Name, id, host)
 	h.writeRecord(w, r, rec, err)
 }
@@ -1593,7 +1346,7 @@ func (h *Handler) writeRecord(w http.ResponseWriter, r *http.Request, rec *hostd
 		h.hostNotice(w, r, h.hostMessage(err))
 		return
 	}
-	records, _ := h.ownRecords(rec.Stack)
+	records, _ := h.deploys.Records(rec.Stack)
 	v := h.recordView(rec, records, h.csrf(r))
 	v.limit(mayOf(r))
 	if err != nil {
@@ -1601,7 +1354,7 @@ func (h *Handler) writeRecord(w http.ResponseWriter, r *http.Request, rec *hostd
 		v.Unavailable = n.Title + ". " + n.Text
 	}
 	if !rec.Unresolved() {
-		v.Output = h.FailedOutput(r.Context(), rec)
+		v.Output = h.hostDeploy.Output(r.Context(), rec)
 	}
 	h.renderPartial(w, r, "host-record", v)
 }
@@ -1660,7 +1413,7 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, h.hostMessage(err))
 		return
 	}
-	host, _ := h.deployHost(stack)
+	host, _ := h.deploys.Host(stack)
 	whole := all
 	if unreadable != nil {
 		whole = nil
@@ -1723,47 +1476,6 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 	h.renderPartial(w, r, "host-history", data)
 }
 
-// HostDeployReady reports whether stacks can deploy to hosts at all.
-func (h *Handler) HostDeployReady() bool { return h.hostDeployOn() || h.localDeployOn() }
-
-// HoldHostStack keeps any request for the stack from being planned or sent
-// until it is released.
-func (h *Handler) HoldHostStack(ctx context.Context, stack string) (func(), error) {
-	if h.hostDeploy == nil {
-		return func() {}, ctx.Err()
-	}
-	return h.hostDeploy.Hold(ctx, stack)
-}
-
-// HostUnresolved reports whether a request the stack sent to its host is still
-// unresolved. A reviewed record is not one: nothing was sent.
-func (h *Handler) HostUnresolved(stack string) (bool, error) {
-	if h.hostDeploy == nil {
-		return false, nil
-	}
-	st, err := h.store.Get(stack)
-	if err != nil {
-		return false, err
-	}
-	rec, err := h.hostDeploy.Store.UnresolvedSince(stack, st.CreatedAt)
-	return rec != nil, err
-}
-
-// HostActions returns what the host offers, or an error when it cannot be asked.
-func (h *Handler) HostActions(ctx context.Context, host string) ([]hostdeploy.Action, error) {
-	if !h.HostDeployReady() {
-		return nil, hostdeploy.ErrNotDeployable
-	}
-	return h.hostDeploy.Actions(ctx, host)
-}
-
-// HostRunActive reports whether this process is still driving a host deploy
-// request. A request that is sending or running but is not driven here was left
-// by an earlier process and needs its status read.
-func (h *Handler) HostRunActive(stack, id string) bool {
-	return h.HostDeployReady() && h.hostDeploy.Follow(stack, id) != nil
-}
-
 // HostName returns the display name of a paired host.
 func (h *Handler) HostName(id string) string { return h.hostName(id) }
 
@@ -1776,134 +1488,11 @@ func (h *Handler) PairedHost(id string) (string, bool) {
 	return host.Name, ok
 }
 
-// AutomateHostDeploy plans a deploy of a stack to its host for automation, with
-// the same inputs the review page uses, and applies it when apply is set.
-// Nothing is sent until before returns nil. confirm is the stack name a person
-// typed for a teardown; automation passes none, so it never tears down.
-func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor string, action hostdeploy.Action, confirm string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
-	return h.automate(ctx, name, actor, action, confirm, nil, apply, before)
-}
-
-// AutomateUnattendedDeploy is AutomateHostDeploy's up for Git auto-deploy,
-// triggers and schedules, which have no person to choose rollback: the stack's
-// setting chooses. A host that cannot roll back, or a Dill that refuses to for
-// this recipe, gets nothing sent. The one deploy that goes without it is the one
-// that replaces a bound file, and its record says so. before is run once the
-// plan is made, as in AutomateHostDeploy.
-func (h *Handler) AutomateUnattendedDeploy(ctx context.Context, name, actor string, before func() error) (hostdeploy.AutomateResult, error) {
-	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, "", nil)
-	if err != nil {
-		return hostdeploy.AutomateResult{}, err
-	}
-	stack, err := h.store.Get(name)
-	if err != nil {
-		return hostdeploy.AutomateResult{}, err
-	}
-	in.Rollback, in.RollbackBySetting = hostdeploy.MustIf(stack.AutoRollback), true
-	// It deletes expired snapshots too, which takes the recipe's own remove
-	// command; the setting says so.
-	in.RemoveSnapshots = hostdeploy.IfSupported
-	out, err := h.hostDeploy.Automate(ctx, in, before)
-	if stack.AutoRollback && !out.Sent && hostdeploy.ReasonOf(err) == hostdeploy.ReasonUnsupported {
-		err = fmt.Errorf("%w: %w", hostdeploy.ErrRollbackRefused, err)
-	}
-	return out, err
-}
-
-// AutomateHostRestore plans and applies the restore of one snapshot, for the
-// API's call, which carries the stack's name. Nothing else calls it: no trigger
-// or Git deploy restores.
-func (h *Handler) AutomateHostRestore(ctx context.Context, name, actor, service, snapshot, confirm string, unrecorded, pause bool) (hostdeploy.AutomateResult, error) {
-	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, confirm, nil)
-	if err != nil {
-		return hostdeploy.AutomateResult{}, err
-	}
-	in.Restore = map[string]string{service: snapshot}
-	if unrecorded {
-		in.RestoreUnrecorded = []string{snapshot}
-	}
-	if stack, err := h.store.Get(name); err != nil {
-		return hostdeploy.AutomateResult{}, err
-	} else if pause && h.GitAutoDeploys(stack) {
-		in.BeforeSend = func() error { return h.pauseAutoDeploy(name) }
-	}
-	return h.hostDeploy.Automate(ctx, in, nil)
-}
-
-// HostSavedData lists what a stack's host has saved of its data, and which
-// images that host has, nil when they could not be read.
-func (h *Handler) HostSavedData(ctx context.Context, name string) ([]*agentapi.DataSnapshot, hostdeploy.ImagePresence, error) {
-	stack, err := h.store.Get(name)
-	if err != nil {
-		return nil, nil, err
-	}
-	host, deploys := h.deployHost(stack)
-	if !deploys {
-		return nil, nil, hostdeploy.ErrNotDeployable
-	}
-	items, supported, _, err := h.hostDeploy.Snapshots(ctx, name, host)
-	if err == nil && !supported {
-		err = hostdeploy.ErrSnapshotsUnsupported
-	}
-	if err != nil || len(items) == 0 {
-		return items, nil, err
-	}
-	return items, h.hostDeploy.HostImages(ctx, host), nil
-}
-
-// AutomateHostDeployService plans and applies start, stop or restart for one
-// service of a stack, as AutomateHostDeploy does for the whole stack.
-func (h *Handler) AutomateHostDeployService(ctx context.Context, name, actor string, action hostdeploy.Action, service string) (hostdeploy.AutomateResult, error) {
-	return h.automate(ctx, name, actor, action, "", []string{service}, true, nil)
-}
-
-// AutomateHostJob plans and runs one job of a stack, as AutomateHostDeploy does
-// an action. retry is the caller's explicit choice.
-func (h *Handler) AutomateHostJob(ctx context.Context, name, actor, job string, retry bool) (hostdeploy.AutomateResult, error) {
-	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionJob, "", nil)
-	if err != nil {
-		return hostdeploy.AutomateResult{}, err
-	}
-	in.Job, in.RetryJob = job, retry
-	return h.hostDeploy.Automate(ctx, in, nil)
-}
-
-// backupIDVariable is what a backup job reads its run's ID from. Stack variables
-// are all prefixed BRINE_VAR_, so none can stand in for it.
-const backupIDVariable = "BRINE_BACKUP_ID"
-
-// backupActor is who a scheduled or asked-for backup's records say ran it.
-const backupActor = "stack backup"
-
-// AutomateHostBackup runs a stack's backup job, as AutomateHostJob does, with the
-// run's ID. It never retries a job whose last attempt has no known exit. before
-// runs once the plan is accepted and before anything is sent.
-func (h *Handler) AutomateHostBackup(ctx context.Context, name, job, backupID string, before func() error) (hostdeploy.AutomateResult, error) {
-	in, err := h.automateInput(ctx, name, backupActor, hostdeploy.ActionJob, "", nil)
-	if err != nil {
-		return hostdeploy.AutomateResult{}, err
-	}
-	vars := map[string]string{backupIDVariable: backupID}
-	maps.Copy(vars, in.Variables)
-	in.Job, in.Variables, in.PerRunVariable = job, vars, backupIDVariable
-	return h.hostDeploy.Automate(ctx, in, before)
-}
-
-// ownRecords are the deploy records of the stack Brine has now by this name,
-// not of a deleted one before it.
-func (h *Handler) ownRecords(name string) ([]*hostdeploy.Record, error) {
-	st, err := h.store.Get(name)
-	if err != nil {
-		return nil, err
-	}
-	return h.hostDeploy.Store.ListSince(name, st.CreatedAt)
-}
-
 // knownJobs are the job names Brine has seen for a stack, which the backup form
 // suggests: the hooks and image users a plan named, and the jobs it has run.
 // This is never the whole list, and unreadable records give none.
 func (h *Handler) knownJobs(stack string) []string {
-	all, err := h.ownRecords(stack)
+	all, err := h.deploys.Records(stack)
 	if err != nil {
 		return nil
 	}
@@ -1927,160 +1516,15 @@ func (h *Handler) knownJobs(stack string) []string {
 	return slices.Compact(out)
 }
 
-// RemoveForDelete takes down a stack on this machine before it is deleted, as
-// the dill program's down did. confirm is the stack name the person typed; with
-// it, the down may run by the stack's labels when its project cannot be used,
-// and removes exactly what a down by labels removes.
-func (h *Handler) RemoveForDelete(ctx context.Context, name, actor, confirm string) (hostdeploy.AutomateResult, error) {
-	stack, err := h.store.Get(name)
-	if err != nil {
-		return hostdeploy.AutomateResult{}, err
-	}
-	if host, ok := h.deployHost(stack); !ok || host != hostdeploy.LocalHost {
-		return hostdeploy.AutomateResult{}, hostdeploy.ErrNotDeployable
-	}
-	return h.automate(ctx, name, actor, hostdeploy.ActionDown, confirm, nil, true, nil)
-}
-
-// AutomateHostUp is AutomateHostDeploy for a deploy that puts the previous
-// containers back if it fails, or deletes the expired snapshots its plan lists
-// once it succeeds, or both. A host that cannot is refused.
-func (h *Handler) AutomateHostUp(ctx context.Context, name, actor string, rollback, removeSnapshots bool) (hostdeploy.AutomateResult, error) {
-	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, "", nil)
-	if err != nil {
-		return hostdeploy.AutomateResult{}, err
-	}
-	in.Rollback, in.RemoveSnapshots = hostdeploy.MustIf(rollback), hostdeploy.MustIf(removeSnapshots)
-	return h.hostDeploy.Automate(ctx, in, nil)
-}
-
-// AutomateHostRecover plans and applies a recover with the caller's choice.
-func (h *Handler) AutomateHostRecover(ctx context.Context, name, actor string, choice hostdeploy.RecoverChoice) (hostdeploy.AutomateResult, error) {
-	stack, err := h.store.Get(name)
-	if err != nil {
-		return hostdeploy.AutomateResult{}, err
-	}
-	host, deploys := h.deployHost(stack)
-	if !deploys {
-		return hostdeploy.AutomateResult{}, hostdeploy.ErrNotDeployable
-	}
-	return h.hostDeploy.Automate(ctx, hostdeploy.PlanInput{Stack: name, Host: host, Actor: actor, Action: hostdeploy.ActionRecover, Recover: choice}, nil)
-}
-
-// automate is AutomateHostDeploy, limited to services when it names some.
-func (h *Handler) automate(ctx context.Context, name, actor string, action hostdeploy.Action, confirm string, services []string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
-	in, err := h.automateInput(ctx, name, actor, action, confirm, services)
-	if err != nil {
-		return hostdeploy.AutomateResult{}, err
-	}
-	if !apply {
-		in.Transient = true
-		rec, err := h.hostDeploy.Plan(ctx, in)
-		return hostdeploy.AutomateResult{Record: rec}, err
-	}
-	return h.hostDeploy.Automate(ctx, in, before)
-}
-
-// automateInput is what a request made without the review page plans: the
-// stack's host, variables and project, as the page would send them.
-func (h *Handler) automateInput(ctx context.Context, name, actor string, action hostdeploy.Action, confirm string, services []string) (hostdeploy.PlanInput, error) {
-	var none hostdeploy.PlanInput
-	stack, err := h.store.Get(name)
-	if err != nil {
-		return none, err
-	}
-	host, deploys := h.deployHost(stack)
-	if !deploys {
-		return none, hostdeploy.ErrNotDeployable
-	}
-	if h.hostEngineAlignment(stack).Blocked && hostdeploy.NeedsProject(action) {
-		return none, ErrHostEngine // stop and down are not gated, as locally
-	}
-	vars, err := h.hostVariables(name)
-	if err != nil {
-		return none, ErrHostVariables
-	}
-	src, err := h.hostSource(ctx, stack)
-	if err != nil {
-		if hostdeploy.NeedsProject(action) || len(services) > 0 {
-			return none, fmt.Errorf("%w: %v", ErrHostSource, err)
-		}
-		// A stop or down goes on without the project, as on the page; Automate
-		// then refuses to run it by labels unless a person typed the name.
-		src = hostdeploy.Source{}
-	}
-	return hostdeploy.PlanInput{
-		Stack: name, Host: host, Actor: actor, Entrypoint: stack.EffectiveEntrypoint(),
-		Variables: vars, Source: src, Action: action, Services: services, SendOptions: hostdeploy.SendOptions{Confirm: confirm},
-	}, nil
-}
-
-// ErrHostEngine means the stack's config.engine names another engine than the
-// one its host reported, so nothing was sent.
-var ErrHostEngine = errors.New("config.engine does not match the host's engine")
-
-// hostEngineAlignment checks the stack's entrypoint against its host's engine,
-// as the stack page does. A host that has not reported its engine, or a file
-// that cannot be read, does not block: the same as for a local stack.
-// HostEngineBlocked reports whether the stack's config.engine names another
-// engine than its host's, which refuses the actions that use the project.
-func (h *Handler) HostEngineBlocked(stack *store.Stack) bool {
-	return h.hostEngineAlignment(stack).Blocked
-}
-
 func (h *Handler) hostEngineAlignment(stack *store.Stack) engineAlignment {
 	content, _ := h.store.ReadPkl(stack.Name)
 	return h.engineAlignmentFor(stack, map[string]string{stack.EffectiveEntrypoint(): content})
 }
 
-// ErrHostVariables means the stack's variables could not be read, so nothing was sent.
-var ErrHostVariables = errors.New("the stack's variables are unavailable")
-
-// ErrHostSource means the stack's files could not be read for the deploy.
-var ErrHostSource = errors.New("the stack's source cannot be read")
-
 // ---------------------------------------------------------------- target
 
-// hostTargetRefusal explains why a stack cannot move between targets, or "".
-func (h *Handler) hostTargetRefusal(ctx context.Context, stack *store.Stack, to string) string {
-	if blocking, err := h.hostDeploy.Store.UnresolvedSince(stack.Name, stack.CreatedAt); err != nil || blocking != nil {
-		return "An earlier host deploy request is not resolved."
-	}
-	// Moving never removes anything, so a stack with containers on its current
-	// target is not moved: they would be left behind unmanaged.
-	if stack.Host == "" {
-		if h.agent == nil || h.agent.Engine() == nil {
-			return "The containers on " + h.hostName(hostdeploy.LocalHost) + " cannot be read, so Brine cannot tell the stack has none."
-		}
-		all, err := h.agent.Engine().ListContainers(ctx)
-		if err != nil {
-			return "The containers on " + h.hostName(hostdeploy.LocalHost) + " cannot be read, so Brine cannot tell the stack has none."
-		}
-		for _, c := range all {
-			if c.Stack == stack.Name {
-				return "The stack has containers on " + h.hostName(hostdeploy.LocalHost) + ". Take them down first: moving a stack never removes anything."
-			}
-		}
-		return ""
-	}
-	c, err := h.hosts.dir.Client(stack.Host)
-	if err != nil {
-		return "The current host is not connected, so Brine cannot tell the stack has no containers there."
-	}
-	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
-	if err != nil {
-		return "The current host's containers cannot be read, so Brine cannot tell the stack has none."
-	}
-	for _, ct := range list.GetContainers() {
-		if ct.GetStack() == stack.Name {
-			return "The stack has containers on its host. Take them down first: moving a stack never removes anything."
-		}
-	}
-	return ""
-}
-
 func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
-	if !h.hostDeployOn() {
+	if !h.deploys.PairedOn() {
 		w.Header().Set("Cache-Control", "no-store")
 		http.NotFound(w, r)
 		return
@@ -2112,30 +1556,18 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	// The checks and the change happen while no request can start on the stack.
-	why, paused := "", false
-	var err error
+	paused, err := false, error(nil)
 	if r.PostFormValue("move") != "" {
-		why, paused, err = h.moveFromLostHost(ctx, stack, to, r.PostFormValue("confirm"))
+		paused, err = h.deploys.LeaveLostHost(ctx, stack, to, r.PostFormValue("confirm"))
 	} else {
-		err = h.hostDeploy.SetTarget(ctx, stack.Name, func() error {
-			if why = h.hostTargetRefusal(ctx, stack, to); why != "" {
-				return nil
-			}
-			return h.store.SetHost(stack.Name, to)
-		})
-	}
-	if why != "" {
-		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "The target was not changed", Text: why})
-		return
+		err = h.deploys.SetTarget(ctx, stack, to)
 	}
 	if err != nil {
-		var blocked *hostdeploy.BlockedError
-		if errors.As(err, &blocked) {
-			h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "The target was not changed", Text: "An earlier deploy request on this stack is not resolved."})
-			return
+		d := hostNoticeData{Tone: "warn", Title: "The target was not changed", Text: h.targetRefusal(stack, err)}
+		if d.Text == "" {
+			d.Tone, d.Text = "err", safeError(err)
 		}
-		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The target was not changed", Text: safeError(err)})
+		h.hostNotice(w, r, d)
 		return
 	}
 	w.Header().Set("HX-Refresh", "true")
@@ -2146,48 +1578,37 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 	h.hostNotice(w, r, hostNoticeData{Tone: "ok", Title: "Target changed", Text: text})
 }
 
-// lostHost reports whether the host cannot be asked anything about its stacks,
-// and whether it is still paired.
-func (h *Handler) lostHost(id string) (lost, paired bool) {
-	host, paired := h.hosts.dir.Get(id)
-	return !paired || !host.Connected || host.Refused != "", paired
-}
-
-// moveFromLostHost binds a stack whose host cannot be reached to another
-// target, keeping its recipe and files, once its name was typed. What runs on
-// the old host stays unknown and nothing is sent anywhere. Git auto-deploy is
-// turned off first, so that the next deploy is one a person reviews.
-func (h *Handler) moveFromLostHost(ctx context.Context, stack *store.Stack, to, confirm string) (why string, paused bool, err error) {
+// targetRefusal is why a stack keeps its target, in words, or "" for an error
+// that is no refusal.
+func (h *Handler) targetRefusal(stack *store.Stack, err error) string {
+	var blocked *hostdeploy.BlockedError
+	has, unread := "The stack has containers on its host", "The current host's containers cannot be read"
 	if stack.Host == "" {
-		return "Only a stack on a paired host that cannot be reached is moved this way.", false, nil
+		here := h.hostName(hostdeploy.LocalHost)
+		has, unread = "The stack has containers on "+here, "The containers on "+here+" cannot be read"
 	}
-	lost, paired := h.lostHost(stack.Host)
-	if !lost {
-		return "The current host is connected. Take the stack down there, then set the target.", false, nil
+	switch {
+	case errors.As(err, &blocked):
+		return "An earlier deploy request on this stack is not resolved."
+	case errors.Is(err, deploys.ErrHasContainers):
+		return has + ". Take them down first: moving a stack never removes anything."
+	case errors.Is(err, deploys.ErrContainersUnread):
+		return unread + ", so Brine cannot tell the stack has none."
+	case errors.Is(err, deploys.ErrHostUnreached):
+		return "The current host is not connected, so Brine cannot tell the stack has no containers there."
+	case errors.Is(err, deploys.ErrNoHost):
+		return "Only a stack on a paired host that cannot be reached is moved this way."
+	case errors.Is(err, deploys.ErrHostConnected):
+		return "The current host is connected. Take the stack down there, then set the target."
+	case errors.Is(err, deploys.ErrConfirmName):
+		return "Type the stack's name exactly to move it."
 	}
-	if confirm != stack.Name {
-		return "Type the stack's name exactly to move it.", false, nil
-	}
-	change := func() error {
-		if stack.Git != nil && stack.Git.AutoDeploy {
-			if err := h.pauseAutoDeploy(stack.Name); err != nil {
-				return err
-			}
-			paused = true
-		}
-		return h.store.SetHost(stack.Name, to)
-	}
-	if paired {
-		// It may come back and answer.
-		return "", paused, h.hostDeploy.SetTarget(ctx, stack.Name, change)
-	}
-	err = h.hostDeploy.LeaveHost(ctx, stack.Name, stack.Host, change)
-	return "", paused, err
+	return ""
 }
 
 // addHostTarget fills the stack page's host fields.
 func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *store.Stack) {
-	if h.hostDeployOn() {
+	if h.deploys.PairedOn() {
 		for _, host := range h.hosts.dir.List() {
 			name := host.Name
 			if name == "" {
@@ -2196,7 +1617,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 			d.HostChoices = append(d.HostChoices, targetChoice{ID: host.ID, Name: name, Selected: host.ID == stack.Host})
 		}
 	}
-	id, deploys := h.deployHost(stack)
+	id, deploys := h.deploys.Host(stack)
 	if stack.Host != "" && deploys {
 		// Delete needs the host. Without it only Brine's record can go.
 		host, paired := h.hosts.dir.Get(stack.Host)
@@ -2205,7 +1626,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	}
 	if !deploys {
 		if stack.Host == "" {
-			d.LocalDeploy, d.LocalDeploysOff = true, h.localDeploysOffReason()
+			d.LocalDeploy, d.LocalDeploysOff = true, h.deploys.LocalOff()
 		}
 		return
 	}
@@ -2214,10 +1635,10 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	if d.LocalDeploy && h.localStackData != "" {
 		d.LocalDataPath = filepath.Join(h.localStackData, stack.Name)
 	}
-	d.GitAutoDeploys = h.GitAutoDeploys(stack)
+	d.GitAutoDeploys = h.deploys.AutoDeploys(stack)
 	d.DataUnknown = readOnly(h.unknownData(stack, nil, nil, nil), mayOfContext(ctx))
 	d.Earlier = h.earlierVersionOf(ctx, stack, id)
-	d.GitAutoStatus = h.gitAutoStatusFor(stack)
+	d.GitAutoStatus = h.autoStatusOf(stack)
 	d.HostName = h.hostName(id)
 	// Only what the host lists is offered. If it cannot be asked, nothing beyond
 	// Plan is offered and the page says why.
@@ -2255,14 +1676,14 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 			d.HostCanUpdate, d.HostNoUpdate = false, "Update is not offered: this host's agent does not report the stack's images. Update the agent. "
 		}
 	}
-	if all, err := h.hostContainers(ctx, id); err == nil {
+	if all, err := h.deploys.Containers(ctx, id); err == nil {
 		d.SetAside = setAsideNames(all[stack.Name])
 	}
 	rec, err := h.hostDeploy.Store.UnresolvedSince(stack.Name, stack.CreatedAt)
 	// While Brine is running a request, set-aside containers are that update
 	// at work. After one that ended unknown, it is acknowledged first.
 	if rec != nil && len(d.SetAside) > 0 {
-		if h.HostRunActive(stack.Name, rec.RequestID) {
+		if h.deploys.Following(stack.Name, rec.RequestID) {
 			d.SetAside = nil
 		} else {
 			d.RecoverBlocked = true
@@ -2294,49 +1715,8 @@ func setAsideNames(containers []engine.ContainerInfo) []string {
 	return out
 }
 
-// hostContainers reads the containers a host's engine has, by stack. An error
-// means they were not read, which is not the same as having none.
-func (h *Handler) hostContainers(ctx context.Context, host string) (map[string][]engine.ContainerInfo, error) {
-	c, err := h.deployClient(host)
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
-	if err != nil {
-		return nil, err
-	}
-	out := map[string][]engine.ContainerInfo{}
-	for _, ct := range list.GetContainers() {
-		if ct.GetStack() == "" {
-			continue
-		}
-		info := engine.ContainerInfo{
-			ID: ct.GetId(), Name: ct.GetName(), Image: ct.GetImage(), State: ct.GetState(), Status: ct.GetStatus(),
-			Ports: ct.GetPorts(), Labels: ct.GetLabels(), Stack: ct.GetStack(),
-			HealthStatus: ct.HealthStatus, HealthConfigured: ct.HealthConfigured, RestartCount: ct.RestartCount,
-			HoldsStorage: ct.GetHoldsStorage(),
-		}
-		if ct.GetCreatedAt() != nil {
-			info.Created = ct.GetCreatedAt().AsTime()
-		}
-		out[info.Stack] = append(out[info.Stack], info)
-	}
-	return out, nil
-}
-
 // EngineKind is "docker" of the engine ID "docker:…".
 func (d *hostReviewData) EngineKind() string {
 	kind, _, _ := strings.Cut(d.Engine, ":")
 	return kind
-}
-
-// FailedOutput reads the last lines of what failed in rec, for the owner who is
-// looking now.
-func (h *Handler) FailedOutput(ctx context.Context, rec *hostdeploy.Record) []hostdeploy.Output {
-	if h.hostDeploy == nil {
-		return nil
-	}
-	return h.hostDeploy.Output(ctx, rec)
 }

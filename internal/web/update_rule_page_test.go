@@ -14,12 +14,13 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
 func TestUpdateRulePageAndAPI(t *testing.T) {
-	r, _, _, _ := ruleRig(t)
+	r, _ := ruleRig(t)
 	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +127,7 @@ func TestUpdateRuleSaysWhyItCannotRun(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = svc.Close() })
 	r.handler.EnableWebhooks(svc, &backupFixtureDispatcher{})
-	r.handler.EnableImageUpdates(t.TempDir() + "/checks.json")
+	r.checks(t, t.TempDir()+"/checks.json")
 	ctx := context.Background()
 	rule := updateRuleForm{Steps: []string{"same"}, Days: webhooks.UpdateDays, From: "01:00", Until: "02:00", Zone: "UTC"}
 
@@ -156,7 +157,7 @@ func TestUpdateRuleSaysWhyItCannotRun(t *testing.T) {
 
 // The form says what each tag can take, and a rule that none can take says so.
 func TestUpdateRuleSaysWhatTheTagsCanTake(t *testing.T) {
-	r, _, _, _ := ruleRig(t)
+	r, _ := ruleRig(t)
 	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
 	if err != nil {
 		t.Fatal(err)
@@ -220,7 +221,7 @@ func (d *ruleOnceDispatcher) DueUpdates(context.Context, webhooks.Trigger) []web
 }
 
 func TestUpdateRuleRefusalIsInHistory(t *testing.T) {
-	r, _, _, _ := ruleRig(t)
+	r, _ := ruleRig(t)
 	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
 	if err != nil {
 		t.Fatal(err)
@@ -228,7 +229,7 @@ func TestUpdateRuleRefusalIsInHistory(t *testing.T) {
 	t.Cleanup(func() { _ = svc.Close() })
 	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
-	d := &ruleOnceDispatcher{change: webhooks.UpdateChange{Step: webhooks.StepMinor, Service: "web", From: webImage, To: laterImage}}
+	d := &ruleOnceDispatcher{change: webhooks.UpdateChange{Step: webhooks.StepMinor, Service: "web", From: webImage, To: hosttest.LaterImage}}
 	d.result, d.ran = webhooks.TriggerResult{Status: "rejected", Reason: "plan_has_more"}, cancel
 	r.handler.EnableWebhooks(svc, d)
 	all := url.Values{"steps": {"minor"}, "days": webhooks.UpdateDays, "from": {"00:00"}, "until": {"00:00"}, "zone": {"UTC"}}
@@ -247,5 +248,14 @@ func TestUpdateRuleRefusalIsInHistory(t *testing.T) {
 	}
 	if body := r.do("GET", "/api/stacks/web/update-rule", hostsBearer(), nil).Body.String(); !strings.Contains(body, `"reason":"plan_has_more"`) {
 		t.Errorf("API: %s", body)
+	}
+}
+
+func TestEveryRuleStopHasWords(t *testing.T) {
+	for _, reason := range []string{"approval_needed", "from_git", "undeployed_changes", "last_deploy_failed", "went_back", "check_cannot_tell",
+		"registry_unavailable", "image_not_plain", "plan_has_more", "image_not_pulled", webhooks.ReasonStackStopped} {
+		if ruleReasons[reason] == "" {
+			t.Errorf("no words for %s", reason)
+		}
 	}
 }

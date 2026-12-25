@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -164,7 +165,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 			rec.Source, rec.RecordKind = "Schedule", "Stack action by schedule"
 		case strings.HasPrefix(r.Actor, "webhook: "):
 			rec.Source, rec.RecordKind = "Webhook", "Stack action by webhook"
-		case strings.HasPrefix(r.Actor, GitAutoDeployActor):
+		case strings.HasPrefix(r.Actor, deploys.GitActor):
 			rec.Source, rec.RecordKind = "Git auto-deploy", "Stack action by Git auto-deploy"
 		case strings.HasPrefix(r.Actor, "api: "):
 			rec.Source = "API"

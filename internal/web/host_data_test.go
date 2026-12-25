@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -27,15 +27,15 @@ const savedID, safetyID = "snap-before", "snap-safety"
 func dataRig(t *testing.T, target string) *deployRig {
 	t.Helper()
 	r := rollbackRig(t, target)
-	r.host.actions = []string{"up", "start", "recover"}
-	r.host.pinned, r.host.saves, r.host.restoring = true, true, true
-	r.host.images = []*agentapi.PlannedImage{planImage(webImage, "web")}
-	r.host.resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}, Verb: "create", State: "done", ImageId: "sha256:new"}}
-	r.host.steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "save"}}
+	r.host.Actions = []string{"up", "start", "recover"}
+	r.host.Pinned, r.host.Saves, r.host.Restoring = true, true, true
+	r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(webImage, "web")}
+	r.host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}, Verb: "create", State: "done", ImageId: "sha256:new"}}
+	r.host.Steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "save"}}
 	first := r.apply(t, r.plan(nil))
-	r.host.steps, r.host.resources = nil, nil
-	r.host.snapshots = []*agentapi.Snapshot{{SnapshotId: first.SnapshotID, Stack: "web", Digest: first.ArchiveDigest}}
-	r.host.saved = []*agentapi.DataSnapshot{{Id: savedID, Service: "web", State: "saved", ImageId: "sha256:old", Kind: "update", RequestId: first.RequestID}}
+	r.host.Steps, r.host.Resources = nil, nil
+	r.host.Snapshots = []*agentapi.Snapshot{{SnapshotId: first.SnapshotID, Stack: "web", Digest: first.ArchiveDigest}}
+	r.host.Saved = []*agentapi.DataSnapshot{{Id: savedID, Service: "web", State: "saved", ImageId: "sha256:old", Kind: "update", RequestId: first.RequestID}}
 	return r
 }
 
@@ -45,8 +45,8 @@ func TestUnrecordedSnapshotTakesItsOwnConfirmation(t *testing.T) {
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := dataRig(t, target)
-			r.host.saved[0].RequestId = strings.Repeat("0", 32)
-			r.host.saved[0].Created = timestamppb.New(time.Date(2026, 3, 4, 5, 6, 0, 0, time.UTC))
+			r.host.Saved[0].RequestId = strings.Repeat("0", 32)
+			r.host.Saved[0].Created = timestamppb.New(time.Date(2026, 3, 4, 5, 6, 0, 0, time.UTC))
 			if page := r.savedPage(); !strings.Contains(page, "No record in Brine") || !strings.Contains(page, "data-snapshot-restore") {
 				t.Fatalf("list: %s", page)
 			}
@@ -56,17 +56,17 @@ func TestUnrecordedSnapshotTakesItsOwnConfirmation(t *testing.T) {
 					t.Fatalf("review lacks %q: %s", want, review)
 				}
 			}
-			id, applies := requestID(t, review), r.host.applies
+			id, applies := requestID(t, review), r.host.Applies
 			for _, ticked := range [][]string{nil, {safetyID}} {
 				w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}, "unrecorded": ticked})
-				if w.Code == 200 || r.host.applies != applies {
+				if w.Code == 200 || r.host.Applies != applies {
 					t.Fatalf("ticked %v: %d %s", ticked, w.Code, w.Body.String())
 				}
 			}
-			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "unrecorded": {savedID}}); w.Code == 200 || r.host.applies != applies {
+			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "unrecorded": {savedID}}); w.Code == 200 || r.host.Applies != applies {
 				t.Fatalf("without the name: %d", w.Code)
 			}
-			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}, "unrecorded": {savedID}}); w.Code != 200 || r.host.applies != applies+1 {
+			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}, "unrecorded": {savedID}}); w.Code != 200 || r.host.Applies != applies+1 {
 				t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 			}
 		})
@@ -76,15 +76,15 @@ func TestUnrecordedSnapshotTakesItsOwnConfirmation(t *testing.T) {
 // The API's restore sends it only with its own field.
 func TestUnrecordedSnapshotOverTheAPI(t *testing.T) {
 	r := dataRig(t, "paired")
-	r.host.saved[0].RequestId = ""
-	applies := r.host.applies
+	r.host.Saved[0].RequestId = ""
+	applies := r.host.Applies
 	restore := func(unrecorded bool) (hostdeploy.AutomateResult, error) {
-		return r.handler.AutomateHostRestore(context.Background(), "web", "api", "web", savedID, "web", unrecorded, true)
+		return r.handler.deploys.Restore(context.Background(), "web", "api", "web", savedID, "web", unrecorded, true)
 	}
-	if out, err := restore(false); !errors.Is(err, hostdeploy.ErrUnrecordedSnapshot) || out.Sent || r.host.applies != applies {
+	if out, err := restore(false); !errors.Is(err, hostdeploy.ErrUnrecordedSnapshot) || out.Sent || r.host.Applies != applies {
 		t.Fatalf("without the field: %+v %v", out, err)
 	}
-	if out, err := restore(true); err != nil || !out.Sent || r.host.applies != applies+1 {
+	if out, err := restore(true); err != nil || !out.Sent || r.host.Applies != applies+1 {
 		t.Fatalf("with it: %+v %v", out, err)
 	}
 }
@@ -96,9 +96,9 @@ func TestRestoreWithNoEarlierDeployDeploysTheCurrentSource(t *testing.T) {
 	born := time.Now()
 	r.svc.Known = func(string) (time.Time, error) { return born, nil }
 	dbImage := "sha256:" + strings.Repeat("d", 64)
-	db := planImage("db:1", "db")
+	db := hosttest.PlannedImage("db:1", "db")
 	db.Id = dbImage
-	r.host.images = []*agentapi.PlannedImage{planImage(webImage, "web"), db}
+	r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(webImage, "web"), db}
 	review := r.plan(restorePlan())
 	for _, want := range []string{"data-host-current-source", "saved by an earlier stack of this name", `data-host-unrecorded="web"`} {
 		if !strings.Contains(review, want) {
@@ -123,7 +123,7 @@ func TestRestoreSaysWhatIsMissing(t *testing.T) {
 	if !strings.Contains(out, "snapshot of service web, not db") {
 		t.Fatalf("service: %s", out)
 	}
-	r.host.saved[0].ImageId = ""
+	r.host.Saved[0].ImageId = ""
 	if out = r.plan(restorePlan()); !strings.Contains(out, "did not record the image") {
 		t.Fatalf("image: %s", out)
 	}
@@ -204,7 +204,7 @@ func TestReviewShowsSavesAndSkipsOnlyByChoice(t *testing.T) {
 	if out := r.plan(nil); strings.Contains(out, "data-host-snapshots") || len(r.lastPlanned().GetSkipSnapshots()) > 0 {
 		t.Fatalf("review without snapshot steps: %s", out)
 	}
-	r.host.steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "save"}}
+	r.host.Steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "save"}}
 	out := r.plan(nil)
 	for _, want := range []string{"data-host-snapshots", "for at most 5m", "Runs in a container", `data-snapshot-skip="web"`} {
 		if !strings.Contains(out, want) {
@@ -214,7 +214,7 @@ func TestReviewShowsSavesAndSkipsOnlyByChoice(t *testing.T) {
 	if strings.Contains(out, "data-host-skip-warning") || len(r.lastPlanned().GetSkipSnapshots()) > 0 {
 		t.Fatalf("skipped unasked: %s", out)
 	}
-	r.host.steps[0].Action = "skipped"
+	r.host.Steps[0].Action = "skipped"
 	out = r.plan(url.Values{"action": {"up"}, "skip": {"web"}})
 	if !slices.Equal(r.lastPlanned().GetSkipSnapshots(), []string{"web"}) || !strings.Contains(out, "data-host-skip-warning") {
 		t.Fatalf("skip: %v %s", r.lastPlanned(), out)
@@ -228,11 +228,11 @@ func TestRestoreIsReviewedAndConfirmedByName(t *testing.T) {
 			if page := r.savedPage(); !strings.Contains(page, "data-snapshot-restore") {
 				t.Fatalf("list: %s", page)
 			}
-			r.host.steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "restore", SnapshotId: savedID, ImageId: "sha256:old"}}
-			uploads := r.host.uploads
+			r.host.Steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "restore", SnapshotId: savedID, ImageId: "sha256:old"}}
+			uploads := r.host.Uploads
 			review := r.plan(restorePlan())
 			req := r.lastPlanned()
-			if req.GetRestore()["web"] != savedID || req.GetImages()["web"] != "sha256:old" || req.GetRollback() || r.host.uploads != uploads {
+			if req.GetRestore()["web"] != savedID || req.GetImages()["web"] != "sha256:old" || req.GetRollback() || r.host.Uploads != uploads {
 				t.Fatalf("request: %v", req)
 			}
 			for _, want := range []string{"Everything written after that time is lost", `name="confirm"`, "data-host-apply-button"} {
@@ -240,21 +240,21 @@ func TestRestoreIsReviewedAndConfirmedByName(t *testing.T) {
 					t.Fatalf("review lacks %q: %s", want, review)
 				}
 			}
-			id, applies := requestID(t, review), r.host.applies
+			id, applies := requestID(t, review), r.host.Applies
 			for _, typed := range []string{"", "Web"} {
 				w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {typed}})
-				if w.Code == 200 || r.host.applies != applies {
+				if w.Code == 200 || r.host.Applies != applies {
 					t.Fatalf("confirm %q: %d %s", typed, w.Code, w.Body.String())
 				}
 			}
-			if w := r.do("POST", "/web/stacks/web/host/apply", map[string]string{"Cookie": r.session["Cookie"]}, url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 403 || r.host.applies != applies {
+			if w := r.do("POST", "/web/stacks/web/host/apply", map[string]string{"Cookie": r.session["Cookie"]}, url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 403 || r.host.Applies != applies {
 				t.Fatalf("without a CSRF token: %d", w.Code)
 			}
-			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 200 || r.host.applies != applies+1 {
+			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 200 || r.host.Applies != applies+1 {
 				t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 			}
-			if got := r.host.applied.GetRequest().GetRestore()["web"]; got != savedID {
-				t.Fatalf("applied: %v", r.host.applied)
+			if got := r.host.Applied.GetRequest().GetRestore()["web"]; got != savedID {
+				t.Fatalf("applied: %v", r.host.Applied)
 			}
 		})
 	}
@@ -264,22 +264,22 @@ func TestRestoreIsReviewedAndConfirmedByName(t *testing.T) {
 // without a person restores.
 func TestRestoreRefusals(t *testing.T) {
 	r := dataRig(t, "paired")
-	plans := len(r.host.planReqs)
-	if out := r.plan(url.Values{"action": {"up"}, "restore": {"web:gone"}}); strings.Contains(out, "data-host-apply-button") || len(r.host.planReqs) != plans {
+	plans := len(r.host.PlanReqs)
+	if out := r.plan(url.Values{"action": {"up"}, "restore": {"web:gone"}}); strings.Contains(out, "data-host-apply-button") || len(r.host.PlanReqs) != plans {
 		t.Fatalf("unknown snapshot: %s", out)
 	}
-	if _, err := r.handler.AutomateHostRestore(context.Background(), "web", "api", "web", savedID, "", false, true); !errors.Is(err, hostdeploy.ErrConfirmStack) {
+	if _, err := r.handler.deploys.Restore(context.Background(), "web", "api", "web", savedID, "", false, true); !errors.Is(err, hostdeploy.ErrConfirmStack) {
 		t.Fatalf("automated without the name: %v", err)
 	}
 
 	review := r.plan(restorePlan())
-	applies := r.host.applies
-	r.host.restoring = false // replaced by an older agent
-	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "confirm": {"web"}}); w.Code != 409 || r.host.applies != applies {
+	applies := r.host.Applies
+	r.host.Restoring = false // replaced by an older agent
+	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "confirm": {"web"}}); w.Code != 409 || r.host.Applies != applies {
 		t.Fatalf("apply on an older agent: %d %s", w.Code, w.Body.String())
 	}
-	plans = len(r.host.planReqs)
-	if out := r.plan(restorePlan()); strings.Contains(out, "data-host-apply-button") || len(r.host.planReqs) != plans {
+	plans = len(r.host.PlanReqs)
+	if out := r.plan(restorePlan()); strings.Contains(out, "data-host-apply-button") || len(r.host.PlanReqs) != plans {
 		t.Fatalf("plan on an older agent: %s", out)
 	}
 	if page := r.savedPage(); strings.Contains(page, "data-snapshot-restore") {
@@ -289,7 +289,7 @@ func TestRestoreRefusals(t *testing.T) {
 
 func TestUnavailableSavedDataIsNotEmpty(t *testing.T) {
 	r := dataRig(t, "paired")
-	r.host.savedErr = errors.New("the agent did not answer")
+	r.host.SavedErr = errors.New("the agent did not answer")
 	if page := r.savedPage(); !strings.Contains(page, "data-snapshots-unavailable") || strings.Contains(page, "data-snapshots-empty") {
 		t.Fatalf("list: %s", page)
 	}
@@ -300,9 +300,9 @@ func TestUnavailableSavedDataIsNotEmpty(t *testing.T) {
 func TestUnreadSafetyCopyIsNotNone(t *testing.T) {
 	for _, readable := range []bool{true, false} {
 		r := dataRig(t, "paired")
-		r.host.dataUnknown = []*agentapi.UnknownData{{Service: "web", SnapshotId: savedID, RequestId: safetyID}}
+		r.host.DataUnknown = []*agentapi.UnknownData{{Service: "web", SnapshotId: savedID, RequestId: safetyID}}
 		if !readable {
-			r.host.savedErr = errors.New("the agent did not answer")
+			r.host.SavedErr = errors.New("the agent did not answer")
 		}
 		r.plan(url.Values{"action": {"up"}})
 		page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
@@ -317,15 +317,15 @@ func TestUnreadSafetyCopyIsNotNone(t *testing.T) {
 func TestUnknownRestoreOffersThreeWaysOn(t *testing.T) {
 	r := dataRig(t, "paired")
 	review := r.plan(restorePlan())
-	r.host.outcome = hostdeploy.OutcomeUnknown
-	r.host.resources = []*agentapi.ResourceResult{
+	r.host.Outcome = hostdeploy.OutcomeUnknown
+	r.host.Resources = []*agentapi.ResourceResult{
 		{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: safetyID, Service: "web"}, Verb: "save", State: "done"},
 		{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: savedID, Service: "web"}, Verb: "restore", State: "unknown"},
 	}
-	r.host.saved = append(r.host.saved, &agentapi.DataSnapshot{Id: safetyID, Service: "web", State: "saved", ImageId: "sha256:new", Kind: "safety"})
+	r.host.Saved = append(r.host.Saved, &agentapi.DataSnapshot{Id: safetyID, Service: "web", State: "saved", ImageId: "sha256:new", Kind: "safety"})
 	id := requestID(t, review)
 	// What the host answers when asked again afterwards.
-	r.host.dataUnknown = []*agentapi.UnknownData{{Service: "web", SnapshotId: savedID, RequestId: id}}
+	r.host.DataUnknown = []*agentapi.UnknownData{{Service: "web", SnapshotId: savedID, RequestId: id}}
 	r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}})
 	rec, err := r.svc.Store.Load("web", id)
 	if err != nil {
@@ -360,22 +360,16 @@ func TestUnknownRestoreOffersThreeWaysOn(t *testing.T) {
 	}
 }
 
-// Acknowledge answers that the unknown request has been inspected.
-func (d *deployHost) Acknowledge(context.Context, *agentapi.AcknowledgeRequest, ...grpc.CallOption) (*agentapi.AcknowledgeResponse, error) {
-	return &agentapi.AcknowledgeResponse{Answer: &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{
-		Outcome: string(hostdeploy.OutcomeUnknown), Acknowledged: true, Resources: d.resources}}}}, nil
-}
-
 // The choice to skip a save on an Update's review plans again without pulling.
 func TestUpdateReviewKeepsTheSkip(t *testing.T) {
-	r, _ := updateRig(t, "paired", newImage())
-	r.host.saves = true
-	r.host.steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "save"}}
+	r, _ := updateRig(t, "paired", hosttest.NewImage())
+	r.host.Saves = true
+	r.host.Steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "save"}}
 	out := r.post("/web/stacks/web/host/update-pull", pullForm("registry.example.com", "", "")).Body.String()
-	pulls := len(r.host.pulled)
+	pulls := len(r.host.Pulled)
 	r.plan(url.Values{"action": {"update"}, "request": {requestID(t, out)}, "skip": {"web"}})
-	if !slices.Equal(r.lastPlanned().GetSkipSnapshots(), []string{"web"}) || len(r.host.pulled) != pulls {
-		t.Fatalf("planned %v, %d pulls", r.lastPlanned(), len(r.host.pulled)-pulls)
+	if !slices.Equal(r.lastPlanned().GetSkipSnapshots(), []string{"web"}) || len(r.host.Pulled) != pulls {
+		t.Fatalf("planned %v, %d pulls", r.lastPlanned(), len(r.host.Pulled)-pulls)
 	}
 }
 
@@ -384,8 +378,8 @@ func TestUpdateReviewKeepsTheSkip(t *testing.T) {
 func TestUnknownSaveAsksForTheCommandToBeConfirmedStopped(t *testing.T) {
 	r := dataRig(t, "paired")
 	review := r.plan(nil)
-	r.host.outcome = hostdeploy.OutcomeUnknown
-	r.host.resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: "web", Service: "web"}, Verb: "save", State: "unknown"}}
+	r.host.Outcome = hostdeploy.OutcomeUnknown
+	r.host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: "web", Service: "web"}, Verb: "save", State: "unknown"}}
 	out := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "take_over": {"on"}}).Body.String()
 	history := r.historyPage()
 	for _, want := range []string{"web stays stopped", "The command is no longer running"} {
@@ -401,8 +395,8 @@ func TestUnknownSaveAsksForTheCommandToBeConfirmedStopped(t *testing.T) {
 func TestLostRestoreAnswerSaysTheCommandMayStillWrite(t *testing.T) {
 	r := dataRig(t, "paired")
 	id := requestID(t, r.plan(restorePlan()))
-	r.host.outcome, r.host.resources = hostdeploy.OutcomeUnknown, nil
-	r.host.dataUnknown = []*agentapi.UnknownData{{Service: "web", SnapshotId: savedID, RequestId: id}}
+	r.host.Outcome, r.host.Resources = hostdeploy.OutcomeUnknown, nil
+	r.host.DataUnknown = []*agentapi.UnknownData{{Service: "web", SnapshotId: savedID, RequestId: id}}
 	r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}})
 	history := r.historyPage()
 	for _, want := range []string{"The restore of web may still be writing", "The command is no longer running"} {
@@ -421,10 +415,10 @@ func TestLostRestoreAnswerSaysTheCommandMayStillWrite(t *testing.T) {
 // ordinary update.
 func TestSkipKeepsTheAcceptedData(t *testing.T) {
 	r := dataRig(t, "paired")
-	r.host.outcome = hostdeploy.OutcomeFailed
-	r.host.dataUnknown = []*agentapi.UnknownData{{Service: "web"}}
+	r.host.Outcome = hostdeploy.OutcomeFailed
+	r.host.DataUnknown = []*agentapi.UnknownData{{Service: "web"}}
 	r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, r.plan(restorePlan()))}, "confirm": {"web"}})
-	r.host.steps = []*agentapi.PlannedSnapshot{{Service: "db", Action: "save"}}
+	r.host.Steps = []*agentapi.PlannedSnapshot{{Service: "db", Action: "save"}}
 	out := r.plan(url.Values{"action": {"up"}, "accept": {"web"}})
 	if !strings.Contains(out, `data-accept="web" data-skip="" data-skip-toggle="db"`) {
 		t.Fatalf("review: %s", out)
@@ -434,8 +428,8 @@ func TestSkipKeepsTheAcceptedData(t *testing.T) {
 // Data can only be accepted where Brine knows it is unknown.
 func TestAcceptNeedsUnknownData(t *testing.T) {
 	r := dataRig(t, "paired")
-	plans := len(r.host.planReqs)
-	if out := r.plan(url.Values{"action": {"up"}, "accept": {"web"}}); strings.Contains(out, "data-host-apply-button") || len(r.host.planReqs) != plans {
+	plans := len(r.host.PlanReqs)
+	if out := r.plan(url.Values{"action": {"up"}, "accept": {"web"}}); strings.Contains(out, "data-host-apply-button") || len(r.host.PlanReqs) != plans {
 		t.Fatalf("accept: %s", out)
 	}
 }
@@ -443,7 +437,7 @@ func TestAcceptNeedsUnknownData(t *testing.T) {
 // A host's name for a service stays one value of what a button sends.
 func TestAHostsServiceNameAddsNothingToAPlan(t *testing.T) {
 	r := dataRig(t, "paired")
-	r.host.saved[0].Service = `web","remove":"on`
+	r.host.Saved[0].Service = `web","remove":"on`
 	page := r.savedPage()
 	_, vals, found := strings.Cut(page, `hx-vals="`)
 	vals, _, _ = strings.Cut(vals, `"`)

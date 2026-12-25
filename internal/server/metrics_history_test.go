@@ -11,6 +11,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/metricshistory"
@@ -28,7 +29,7 @@ func (l listedHosts) List() []hosts.Host { return l.list }
 // offers metrics; a disconnected host, or one without metrics, has no stream.
 func TestHistoryRecordsLocalAndConnectedHostsWithMetrics(t *testing.T) {
 	metrics := &agentapi.DescribeResponse{Features: []agentapi.Feature{agentapi.Feature_FEATURE_HOST_METRICS}}
-	d := &deployDirectory{paired: listedHosts{list: []hosts.Host{
+	d := &deploys.Hosts{Paired: listedHosts{list: []hosts.Host{
 		{ID: "00000000000000a1", Connected: true, Description: metrics},
 		{ID: "00000000000000a2", Connected: true, Description: &agentapi.DescribeResponse{}},
 		{ID: "00000000000000a3", Connected: false, Description: metrics},
@@ -37,7 +38,7 @@ func TestHistoryRecordsLocalAndConnectedHostsWithMetrics(t *testing.T) {
 	if got := (historyDirectory{d}).Hosts(); !slices.Equal(got, []string{"00000000000000a1"}) {
 		t.Fatalf("without Brine's own agent: %v", got)
 	}
-	d.local = namedClient{name: "own"}
+	d.Local = namedClient{name: "own"}
 	if got := (historyDirectory{d}).Hosts(); !slices.Equal(got, []string{hostdeploy.LocalHost, "00000000000000a1"}) {
 		t.Fatalf("with it: %v", got)
 	}
@@ -46,7 +47,7 @@ func TestHistoryRecordsLocalAndConnectedHostsWithMetrics(t *testing.T) {
 func historyServer(t *testing.T, enabled bool) *Server {
 	t.Helper()
 	data := t.TempDir()
-	return &Server{cfg: &config.Config{DataDir: data, MetricsHistoryEnabled: enabled}, web: &web.Handler{}}
+	return &Server{cfg: &config.Config{DataDir: data, MetricsHistoryEnabled: enabled}, web: &web.Handler{}, hosts: &deploys.Hosts{}}
 }
 
 // History opens in the data folder, stops with the server, and is in backups,

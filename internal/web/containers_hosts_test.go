@@ -25,6 +25,7 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostengine"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 )
@@ -708,8 +709,8 @@ func (deadlineEngine) InspectContainer(context.Context, string) (*engine.Contain
 }
 
 func TestDetailTimeoutIsAnswerNotReadFailureWhateverSideNoticedFirst(t *testing.T) {
-	if !isReadTimeout(status.Error(codes.DeadlineExceeded, "x")) || !isReadTimeout(context.DeadlineExceeded) || isReadTimeout(errors.New("x")) || isReadTimeout(status.Error(codes.Unavailable, "x")) {
-		t.Fatal("isReadTimeout does not classify both deadlines")
+	if !hostengine.TimedOut(status.Error(codes.DeadlineExceeded, "x")) || !hostengine.TimedOut(context.DeadlineExceeded) || hostengine.TimedOut(errors.New("x")) || hostengine.TimedOut(status.Error(codes.Unavailable, "x")) {
+		t.Fatal("TimedOut does not classify both deadlines")
 	}
 	for _, d := range []time.Duration{5 * time.Second, 10 * time.Second, time.Minute} {
 		rig := newGroupsRig(t)

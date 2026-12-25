@@ -20,7 +20,7 @@ import (
 // and the container stays Dill's, with only the emergency stop. A container that
 // carries a secret-enabled label is never offered, as on this machine.
 func (h *Handler) hostService(host hosts.Host, c *engine.ContainerInfo) (stack, service string, ok bool) {
-	if c == nil || !h.hostDeployOn() || !engine.DillAssociated(c) || engine.SetAside(*c) {
+	if c == nil || !h.deploys.PairedOn() || !engine.DillAssociated(c) || engine.SetAside(*c) {
 		return "", "", false
 	}
 	if _, secret := c.Labels["dill.secret-enabled"]; secret {
@@ -34,7 +34,7 @@ func (h *Handler) hostService(host hosts.Host, c *engine.ContainerInfo) (stack, 
 	if err != nil || st == nil || st.Name != stack {
 		return "", "", false
 	}
-	if id, deploys := h.deployHost(st); !deploys || id != host.ID {
+	if id, deploys := h.deploys.Host(st); !deploys || id != host.ID {
 		return "", "", false
 	}
 	return stack, service, true
@@ -51,7 +51,7 @@ func (h *Handler) hostServiceOK(host hosts.Host, c *engine.ContainerInfo) bool {
 // refused with its reason, and nothing is sent. The record is the request as it
 // was left, which may not be final.
 func (h *Handler) serviceRun(ctx context.Context, r *http.Request, stack, service string, action hostdeploy.Action) (rec *hostdeploy.Record, refusal string) {
-	out, err := h.automate(ctx, stack, auth.Identity(r), action, "", []string{service}, true, nil)
+	out, err := h.deploys.RunServices(ctx, stack, auth.Identity(r), action, []string{service})
 	if err != nil && !out.Sent {
 		n := h.hostMessage(err)
 		msg := n.Title + ". " + n.Text

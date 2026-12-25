@@ -115,7 +115,7 @@ func (h *Handler) stacksOn(id string) (map[string]time.Time, error) {
 	}
 	out := map[string]time.Time{}
 	for _, stack := range stacks {
-		if target, ok := h.deployHost(stack); ok && target == id {
+		if target, ok := h.deploys.Host(stack); ok && target == id {
 			out[stack.Name] = stack.CreatedAt
 		}
 	}

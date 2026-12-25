@@ -235,6 +235,8 @@ deploy**.
   names who changed it; if that cannot be read, nothing is approved. A plan a
   person makes on a page can be approved by any other person, whoever changed
   what it reads.
+- Brine keeps who made each stack. If that cannot be saved, making the stack
+  fails and it is taken back, on a page and over the API alike.
 - What is applied is exactly what was reviewed. A file, variable or secret
   binding changed since, or a changed host, means planning again. A secret's
   value changing at its provider does not. A plan expires after 7 days.

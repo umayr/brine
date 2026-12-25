@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -101,16 +100,14 @@ func (h *Handler) secretsPanel(r *http.Request, stack *store.Stack, read func())
 	}
 	d.Revision = snapshot.Revision
 	// The files are on the stack's host: a paired host, or this machine.
-	declared, err := h.declaredSecrets(r.Context(), stack)
+	declared, err := h.deploys.DeclaredSecrets(r.Context(), stack)
 	d.DeclaredUnavailable = err != nil
 	read()
 	if stack.Host != "" {
 		d.Where = h.hostName(stack.Host)
 	}
-	host, deploys := h.deployHost(stack)
-	if err == nil && deploys {
-		h.hostSecretStatus(r.Context(), host, name, declared)
-	}
+	host, deploys := h.deploys.Host(stack)
+	h.deploys.SecretStatus(r.Context(), stack, declared)
 	d.CanType = deploys && d.NameRefused == "" && h.auth != nil && auth.CookieAuthenticated(r)
 	rows := map[string]*managedSecretRow{}
 	for _, s := range declared {
@@ -156,87 +153,6 @@ func (h *Handler) secretsPanel(r *http.Request, stack *store.Stack, read func())
 	}
 	slices.SortFunc(d.Rows, func(a, b managedSecretRow) int { return strings.Compare(a.Name, b.Name) })
 	return d
-}
-
-// hostSecretStatus fills in the status the stack's host reports for each file.
-// A host that is not connected, cannot deploy or does not answer in time leaves
-// the status empty, which the page shows as unknown.
-func (h *Handler) hostSecretStatus(ctx context.Context, host, stack string, declared []secretfiles.Status) {
-	if h.hostDeploy == nil || len(declared) == 0 {
-		return
-	}
-	required := make([]secretfiles.Requirement, len(declared))
-	for i, s := range declared {
-		required[i] = s.Requirement
-	}
-	ctx, cancel := context.WithTimeout(ctx, hostSecretStatusTimeout)
-	defer cancel()
-	states, err := h.hostDeploy.SecretStatus(ctx, host, stack, required)
-	if err != nil {
-		return
-	}
-	// A file the host did not answer for keeps no status, shown as unknown.
-	for i := range declared {
-		declared[i].Status = states[declared[i].Name]
-	}
-}
-
-const hostSecretStatusTimeout = 5 * time.Second
-
-// RewriteSecrets writes the managed secret files of a stack on this machine
-// again through Brine's own agent, under the stack's lock, and starts nothing.
-func (h *Handler) RewriteSecrets(ctx context.Context, name string) error {
-	unlock, err := h.agent.Dill().LockStackContext(ctx, name)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	stack, err := h.store.Get(name)
-	if err != nil {
-		return err
-	}
-	host, deploys := h.deployHost(stack)
-	if !deploys || host != hostdeploy.LocalHost {
-		return hostdeploy.ErrNotDeployable
-	}
-	vars, err := h.hostVariables(name)
-	if err != nil {
-		return err
-	}
-	src, err := h.hostSource(ctx, stack)
-	if err != nil {
-		return err
-	}
-	return h.hostDeploy.RewriteSecrets(ctx, hostdeploy.PlanInput{Stack: name, Host: host, Entrypoint: stack.EffectiveEntrypoint(), Variables: vars, Source: src})
-}
-
-// declaredSecrets asks the stack's host, Brine's own agent for a stack on this
-// machine, which secret files the current source needs. A status is reported
-// only when Dill reports one there; otherwise it stays empty (unknown).
-func (h *Handler) declaredSecrets(ctx context.Context, stack *store.Stack) ([]secretfiles.Status, error) {
-	host, deploys := h.deployHost(stack)
-	if !deploys {
-		return nil, secretfiles.ErrUnavailable
-	}
-	vars, err := h.hostVariables(stack.Name)
-	if err != nil {
-		return nil, err
-	}
-	src, err := h.hostSource(ctx, stack)
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, hostSecretStatusTimeout)
-	defer cancel()
-	required, err := h.hostDeploy.Requirements(ctx, hostdeploy.PlanInput{Stack: stack.Name, Host: host, Entrypoint: stack.EffectiveEntrypoint(), Variables: vars, Source: src})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]secretfiles.Status, len(required))
-	for i, r := range required {
-		out[i].Requirement = r
-	}
-	return out, nil
 }
 
 // NoBinding is what a form for a new binding starts from.

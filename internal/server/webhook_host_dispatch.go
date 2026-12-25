@@ -12,9 +12,6 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/hosts"
-	"github.com/umayr/brine/internal/registrylogin"
-	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
@@ -48,7 +45,7 @@ func anyAction(hostdeploy.Action) bool { return true }
 // localViaAgent is whether stacks on this machine deploy through Brine's own
 // agent, which is the host-stack path with hostdeploy.LocalHost as the host.
 func (d *webhookDispatcher) localViaAgent() bool {
-	return d.s.deployDir != nil && d.s.deployDir.local != nil && d.s.web != nil && d.s.web.HostDeployReady()
+	return d.s.deploys.LocalRuns() && d.s.deploys.Ready()
 }
 
 // agentActions are what a trigger for this machine runs through its own agent
@@ -67,7 +64,7 @@ func (d *webhookDispatcher) localAgentTrigger(t webhooks.Trigger) bool {
 // host the stack deploys to. For a trigger of this machine's own target, that
 // is a stack that has no host.
 func (d *webhookDispatcher) hostStack(ctx context.Context, t webhooks.Trigger) (*store.Stack, error) {
-	if d.s.web == nil || !d.s.web.HostDeployReady() {
+	if !d.s.deploys.Ready() {
 		return nil, webhooks.ErrUnsupported
 	}
 	st, err := d.findStack(ctx, t.StackID)
@@ -106,7 +103,7 @@ func (d *webhookDispatcher) validateHost(ctx context.Context, t webhooks.Trigger
 // machine, so a trigger it refuses is not saved. A stop uses no project, so it
 // does not apply to it, as on the stack page.
 func (d *webhookDispatcher) localAdmits(st *store.Stack, action string) error {
-	if action != "stop" && d.s.web.HostEngineBlocked(st) {
+	if action != "stop" && d.s.deploys.EngineBlocked(st) {
 		return webhooks.ErrUnsupported
 	}
 	return nil
@@ -139,7 +136,7 @@ type hostAnswer struct {
 // marked partial.
 func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Stack) (map[string]web.WebhookOption, bool) {
 	out := map[string]web.WebhookOption{}
-	if d.s.web == nil || !d.s.web.HostDeployReady() {
+	if !d.s.deploys.Ready() {
 		return out, false
 	}
 	eligible := []*store.Stack{}
@@ -156,7 +153,7 @@ func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Sta
 	for host := range ask {
 		wg.Go(func() {
 			askCtx, cancel := context.WithTimeout(ctx, hostAskTimeout)
-			listed, err := d.s.web.HostActions(askCtx, host)
+			listed, err := d.s.deploys.Actions(askCtx, host)
 			cancel()
 			mu.Lock()
 			answers[host] = hostAnswer{listed, err}
@@ -275,18 +272,20 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		switch t.Action {
 		case webhooks.ActionBackup:
 			// A backup is a job run: it has no update to roll back.
-			return d.s.web.AutomateHostBackup(runCtx, st.Name, t.Job, request.BackupID, before)
+			return d.s.deploys.Backup(runCtx, st.Name, t.Job, request.BackupID, before)
 		case "deploy":
-			return d.s.web.AutomateUnattendedDeploy(runCtx, st.Name, actor, before)
+			return d.s.deploys.Unattended(runCtx, st.Name, actor, before)
 		case webhooks.ActionUpdate:
-			return d.s.web.AutomateUnattendedUpdate(runCtx, st.Name, actor, before)
+			return d.s.deploys.UnattendedUpdate(runCtx, st.Name, actor, before)
 		case webhooks.ActionAutoUpdate:
 			if request.Change == nil {
 				return hostdeploy.AutomateResult{}, hostdeploy.ErrNothingToUpdate
 			}
-			return d.s.web.AutomateRuleUpdate(runCtx, st.Name, actor, t, *request.Change, before)
+			return d.s.deploys.RuleUpdate(runCtx, st.Name, actor, t, *request.Change, before)
+		case "plan":
+			return d.s.deploys.Plan(runCtx, st.Name, actor, action)
 		}
-		return d.s.web.AutomateHostDeploy(runCtx, st.Name, actor, action, "", t.Action != "plan", before)
+		return d.s.deploys.Run(runCtx, st.Name, actor, action, "", before)
 	})
 	if errors.Is(err, hostdeploy.ErrNothingToUpdate) {
 		result.Status, result.Outcome, result.Reason = "completed", "success", ""
@@ -298,7 +297,7 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	}
 	if t.Action == "plan" {
 		if err != nil {
-			return refuse(d.hostRefusal(err))
+			return refuse(d.s.deploys.Reason(err))
 		}
 		result.Status, result.Outcome, result.Reason = "completed", "success", ""
 		finish("operation.completed", "success", "none", "")
@@ -308,7 +307,7 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		if t.Action == webhooks.ActionBackup {
 			return refuse(d.backupRefusal(err, t.Job))
 		}
-		return refuse(d.hostRefusal(err))
+		return refuse(d.s.deploys.Reason(err))
 	}
 	// The operation stays open until the record says how the deploy ended.
 	if sent, ok := sentResult(st.Name, out); ok {
@@ -360,7 +359,7 @@ func (d *webhookDispatcher) backupRefusal(err error, job string) string {
 	case hostdeploy.UnknownJob(err):
 		return "unknown_job"
 	}
-	return d.hostRefusal(err)
+	return d.s.deploys.Reason(err)
 }
 
 // BackupTargetID is the target a stack's backup schedule is bound to: where the
@@ -410,91 +409,6 @@ func eventSnapshots(rec *hostdeploy.Record) []webhooks.EventSnapshot {
 }
 
 var errHostHistory = errors.New("operation history unavailable")
-
-// hostRefusal names why nothing was sent. Every reason is a fixed word: Dill's
-// own text and the host's details never go into the journal.
-func (d *webhookDispatcher) hostRefusal(err error) string { return hostRefusalReason(d.s.web, err) }
-
-func hostRefusalReason(w *web.Handler, err error) string {
-	var blocked *hostdeploy.BlockedError
-	var refused *hostdeploy.Refused
-	var secret *secretfiles.Error
-	var fallback *hostdeploy.FallbackError
-	var stop *web.RuleStop
-	held, _ := hostdeploy.HeldReason(err)
-	switch {
-	case errors.As(err, &stop):
-		return stop.Reason
-	case errors.As(err, &blocked):
-		// A request this process is still driving is busy, as a local stack is when
-		// its lock is held. One left by an earlier process, like an unknown
-		// outcome, needs someone to read its status.
-		if w != nil && w.HostRunActive(blocked.Record.Stack, blocked.Record.RequestID) {
-			return "stack_busy"
-		}
-		return "unresolved_request"
-	case errors.Is(err, hostdeploy.ErrNeedsApproval):
-		return "waiting_for_approval"
-	case errors.Is(err, hostdeploy.ErrApprovalOff):
-		return "approval_turned_off"
-	case held != "":
-		return held
-	case errors.Is(err, hostdeploy.ErrBackupWaits):
-		return "backup_source_not_approved"
-	case errors.Is(err, hostdeploy.ErrReviewReplaced):
-		return "review_replaced"
-	case errors.Is(err, hostdeploy.ErrHostBusy):
-		return "host_busy"
-	case errors.Is(err, web.ErrHostSource), errors.As(err, new(*hostdeploy.SourceError)):
-		return "source_unavailable"
-	case errors.As(err, &fallback):
-		if fallback.Fallback != hostdeploy.FallbackSource {
-			return string(fallback.Fallback)
-		}
-		return "source_unavailable"
-	case errors.Is(err, hostdeploy.ErrNotDeployedByBrine):
-		return "not_deployed_by_brine"
-	case errors.Is(err, hostdeploy.ErrNeedsTakeOver):
-		return "take_over_needs_review"
-	case errors.Is(err, hostdeploy.ErrTakeOverLabel):
-		return "broker_stack"
-	case errors.Is(err, hostdeploy.ErrRollbackRefused):
-		return "rollback_unsupported"
-	case errors.As(err, &refused):
-		return "plan_refused"
-	case errors.As(err, &secret):
-		return "secrets_unavailable"
-	case errors.Is(err, registrylogin.ErrUnreadable):
-		return "registry_logins_unreadable"
-	case errors.Is(err, web.ErrHostVariables):
-		return "variables_unavailable"
-	case errors.Is(err, web.ErrHostEngine):
-		return "engine_mismatch"
-	case errors.Is(err, hosts.ErrNotConnected):
-		return "host_unavailable"
-	case errors.Is(err, hostdeploy.ErrNotReady), errors.Is(err, hosts.ErrChecking):
-		return "host_not_ready"
-	case errors.Is(err, hostdeploy.ErrNotDeployable):
-		return "host_not_deployable"
-	case errors.Is(err, hostdeploy.ErrActionUnavailable):
-		return "action_unavailable"
-	case errors.Is(err, hostdeploy.ErrRollbackUnsupported):
-		return "rollback_unsupported"
-	case errors.Is(err, hostdeploy.ErrNothingToRecover):
-		return "nothing_to_recover"
-	case errors.Is(err, hostdeploy.ErrConfirmStack):
-		return "confirmation_mismatch"
-	case errors.Is(err, hostdeploy.ErrUnreadable):
-		return "deploy_state_unreadable"
-	case errors.Is(err, hostdeploy.ErrEngineChanged):
-		return "engine_changed"
-	case errors.Is(err, store.ErrStackNotFound):
-		return "admission_denied"
-	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
-		return "host_unavailable"
-	}
-	return "deploy_refused"
-}
 
 // hostOutcome turns what Dill answered into the operation's words. It never
 // reports more than Dill said: anything but a final outcome is unknown.

@@ -14,10 +14,10 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -82,7 +82,7 @@ func (r runSteps) refusedBy(step runs.Step, err error) runs.Step {
 	case errors.Is(err, hostdeploy.ErrNotFound):
 		return refusedStep(step, "review_replaced", "")
 	}
-	reason := apiRefusalReason(r.s.web, err)
+	reason := r.s.deploys.ReasonInFull(err)
 	return refusedStep(step, reason, apiRefusalWords(r.s.web, step.Stack, err))
 }
 
@@ -92,7 +92,7 @@ func (r runSteps) backup(ctx context.Context, st *store.Stack) (*webhooks.Trigge
 		return nil, "schedules_off"
 	}
 	// The job would be refused when it is sent; the plan says so already.
-	if held, _ := hostdeploy.HeldReason(r.s.hostDeploys().AgentSourceHeld(st.Name)); held != "" {
+	if held, _ := hostdeploy.HeldReason(r.s.deploys.Requests.AgentSourceHeld(st.Name)); held != "" {
 		return nil, held
 	}
 	t, err := r.s.webhooks.BackupTrigger(ctx, webhookStackID(st))
@@ -116,12 +116,12 @@ func (r runSteps) stopped(ctx context.Context, action string, st *store.Stack, s
 	if action != runs.Update {
 		return false
 	}
-	why, crashed := r.s.web.UpdateState(ctx, st)
+	why, crashed := r.s.deploys.UpdateState(ctx, st)
 	switch why {
 	case "":
 		step.Crashed = crashed
 		return false
-	case web.StackNotRead:
+	case deploys.StackNotRead:
 		*step = refusedStep(*step, why, "")
 	default:
 		step.State, step.Reason = runs.Skipped, why
@@ -148,13 +148,13 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 		step.Job, step.Grant, step.Changes = t.Job, t.Version, []string{"run job " + t.Job}
 		return step
 	}
-	if !r.s.web.HostDeployReady() {
+	if !r.s.deploys.Ready() {
 		return refusedStep(step, "host_not_deployable", "")
 	}
 	if r.stopped(ctx, action, st, &step) {
 		return step
 	}
-	review, err := r.s.web.PlanRunStep(ctx, st.Name, who.Name, deployAction(action))
+	review, err := r.s.deploys.PlanStep(ctx, st.Name, who.Name, deployAction(action))
 	if err != nil {
 		return r.refusedBy(step, err)
 	}
@@ -163,7 +163,7 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 		return refusedStep(step, "plan_refused", "")
 	}
 	if action == runs.Update && review.Record.PulledFirst() && nothingToDo(plan) && !review.Unsettled {
-		r.s.web.DiscardUpdate(st.Name, review.Record.RequestID)
+		r.s.deploys.Discard(st.Name, review.Record.RequestID)
 		step.State = runs.UpToDate
 		return step
 	}
@@ -188,7 +188,7 @@ func (r runSteps) Apply(ctx context.Context, who runs.Person, action string, m r
 	defer cancel()
 	// Skipped at the review, so there is no plan to send, whatever it is now.
 	if step.State == runs.Skipped {
-		if why, _ := r.s.web.UpdateState(ctx, st); why == "" {
+		if why, _ := r.s.deploys.UpdateState(ctx, st); why == "" {
 			step.Words = "It was stopped at the plan and has been started since. Plan the run again to update it."
 		}
 		return step
@@ -196,7 +196,7 @@ func (r runSteps) Apply(ctx context.Context, who runs.Person, action string, m r
 	planned := step.RequestID
 	if r.stopped(ctx, action, st, &step) {
 		if planned != "" {
-			r.s.web.DiscardUpdate(st.Name, planned)
+			r.s.deploys.Discard(st.Name, planned)
 			step.RequestID, step.Changes = "", nil
 		}
 		return step
@@ -213,7 +213,7 @@ func (r runSteps) Apply(ctx context.Context, who runs.Person, action string, m r
 }
 
 func (r runSteps) apply(ctx context.Context, who runs.Person, action string, st *store.Stack, step runs.Step) runs.Step {
-	out, err := r.s.web.ApplyRunStep(ctx, st.Name, who.Name, deployAction(action), step.RequestID)
+	out, err := r.s.deploys.ApplyStep(ctx, st.Name, who.Name, deployAction(action), step.RequestID)
 	switch {
 	case err != nil && !out.Sent:
 		return r.refusedBy(step, err)
@@ -224,7 +224,7 @@ func (r runSteps) apply(ctx context.Context, who runs.Person, action string, st 
 	rec := out.Record
 	if !rec.Final() {
 		// The connection was lost: ask until there is an answer or Brine stops.
-		if rec, err = r.s.deploys.Await(r.s.runLife, st.Name, rec.RequestID); err != nil {
+		if rec, err = r.s.deploys.Requests.Await(r.s.runLife, st.Name, rec.RequestID); err != nil {
 			step.State = runs.Running
 			return step
 		}
@@ -361,7 +361,7 @@ func (r runSteps) Outcome(ctx context.Context, step runs.Step) runs.Step {
 		if r.s.deploys == nil {
 			return step
 		}
-		rec, err := r.s.deploys.Store.Load(step.Stack, step.RequestID)
+		rec, err := r.s.deploys.Requests.Store.Load(step.Stack, step.RequestID)
 		switch {
 		case errors.Is(err, hostdeploy.ErrNotFound):
 			step.State, step.Reason = runs.Unknown, "execution_unconfirmed"

@@ -178,7 +178,7 @@ func (h *Handler) hostWaiting(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It is stored but cannot be read back."})
 		return
 	}
-	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.GitAutoDeploys(stack)
+	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.deploys.AutoDeploys(stack)
 	h.renderPartial(w, r, "host-review", d)
 }
 

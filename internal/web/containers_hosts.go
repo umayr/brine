@@ -146,7 +146,7 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, cerrdefs.ErrNotFound):
 		http.Error(w, "Container not found", http.StatusNotFound)
 		return
-	case isReadTimeout(err):
+	case hostengine.TimedOut(err):
 		http.Error(w, host.Name+" didn't answer in "+timeoutText(h.hosts.engines.timeout)+".", http.StatusGatewayTimeout)
 		return
 	default:

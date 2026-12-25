@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,10 +22,10 @@ import (
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/catalog"
 	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
-	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/metricshistory"
 	"github.com/umayr/brine/internal/moves"
@@ -40,37 +41,37 @@ import (
 
 // Server is the brine HTTP server.
 type Server struct {
-	cfg          *config.Config
-	templatesErr error // from parsing the page templates in New; Run refuses to start with it
-	audit        *audit.Store
-	mux          chi.Router   // the chi router, used to resolve route patterns for audit entries
-	base         http.Handler // everything that serves requests, before the audit wrapper
-	agent        agent.Agent
-	deploys      *hostdeploy.Service // shared by paired hosts and Brine's own agent; see hosts.go
-	deployDir    *deployDirectory
-	store        store.StackStore
-	recipes      store.RecipeStore
-	git          *git.Runner
-	repos        *repos.Service
-	router       http.Handler
-	web          *web.Handler
-	mount        *api.Startup
-	authn        *auth.Authenticator
-	catalogs     *catalog.Sources
+	cfg      *config.Config
+	startErr error // from New; Run refuses to start with it
+	audit    *audit.Store
+	mux      chi.Router   // the chi router, used to resolve route patterns for audit entries
+	base     http.Handler // everything that serves requests, before the audit wrapper
+	agent    agent.Agent
+	// deploys is what Brine does with stacks, on hosts; nil without a store.
+	deploys  *deploys.Service
+	hosts    *deploys.Hosts
+	store    store.StackStore
+	recipes  store.RecipeStore
+	git      *git.Runner
+	repos    *repos.Service
+	router   http.Handler
+	web      *web.Handler
+	mount    *api.Startup
+	authn    *auth.Authenticator
+	catalogs *catalog.Sources
 	// drain, when set, runs first when Brine stops: running deploys finish
 	// while Brine still answers. See SetShutdownDrain.
 	drain func() time.Time
 	// stopping are the workers a stopping Brine waits for after the drain, so
 	// each records how what it started ended.
 	stopping          []stoppingWorker
-	gitDeployer       *gitAutoDeployer
+	gitDeployer       *deploys.AutoDeployer
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	agents            *agents.Server // what agents may do; see propose.go
 	backup            *backup.Runner
 	backupContext     context.Context
 	history           metricshistory.History // nil when metrics history is off or was not opened
-	Version           string                 // recorded in backup manifests
 	secrets           *secretfiles.Manager
 	registryLogins    *registrylogin.Store
 	// runs are the saved runs; runLife ends when Brine stops starting steps.
@@ -153,10 +154,9 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 		catalogs = catalog.NewSources(cfg.DataDir, gr)
 		h.EnableCatalog(catalogs)
 	}
-	s := &Server{catalogs: catalogs, registryLogins: logins, audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}
+	s := &Server{hosts: &deploys.Hosts{}, catalogs: catalogs, registryLogins: logins, audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}
 	if stacks, ok := st.(repos.Stacks); ok && gr != nil {
-		s.repos = repos.New(cfg.DataDir, stacks, gr, h.LockStack)
-		s.repos.SetRequests(h)
+		s.repos = repos.New(cfg.DataDir, stacks, gr, func(ctx context.Context, name string) (func(), error) { return s.deploys.Lock(ctx, name) })
 		h.EnableRepositories(s.repos)
 		mount.UseRepositoryFetch(func(ctx context.Context, id string) error {
 			_, err := s.repos.Fetch(ctx, id)
@@ -165,19 +165,27 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	}
 	// Parse the page templates before any request, so no request pays for it.
 	// Run refuses to start if they don't parse.
-	s.templatesErr = h.PrepareTemplates()
-	mount.SetAgents(s.deployDirectory())
+	if err := h.PrepareTemplates(); err != nil {
+		s.startErr = fmt.Errorf("parse page templates: %w", err)
+	}
+	mount.SetAgents(s.hosts)
 	s.installSecrets()
+	if st != nil {
+		s.startErr = cmp.Or(s.startErr, s.openDeploys())
+	}
+	if s.repos != nil {
+		s.repos.SetRequests(s.deploys)
+	}
 	s.enableRuns()
 	s.enableGroups()
 	s.enableMoves()
 	h.EnableSecrets(s.secrets)
 	web.Mount(r, h, timeouts)
 	// Always registered, and 404 while off, as other optional routes are.
-	if cfg.Metrics {
-		h.EnableMetrics(s.hostDeploys().Store)
+	if cfg.Metrics && s.deploys != nil {
+		h.EnableMetrics(s.deploys.Requests.Store)
 	}
-	r.Get("/metrics", func(w http.ResponseWriter, r *http.Request) { h.ServeMetrics(w, r, s.Version) })
+	r.Get("/metrics", func(w http.ResponseWriter, r *http.Request) { h.ServeMetrics(w, r, s.cfg.Version) })
 
 	s.mountAgents(r)
 
@@ -212,8 +220,8 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	if err := s.cfg.Validate(); err != nil {
 		return err
 	}
-	if s.templatesErr != nil {
-		return fmt.Errorf("parse page templates: %w", s.templatesErr)
+	if s.startErr != nil {
+		return s.startErr
 	}
 	// Before anything works in the background: with the port taken, Brine ends
 	// here and cuts nothing off. Connections wait until it serves.
@@ -234,13 +242,12 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	defer stopWorkers()
 	// Made before the webhook worker, which runs passes for push triggers.
 	if s.web != nil && s.git != nil {
-		s.gitDeployer = newGitAutoDeployer(s.web, s.store)
-		s.gitDeployer.tell = s.alertAutoDeploy
+		s.gitDeployer = deploys.NewAutoDeployer(s.deploys, s.alertAutoDeploy)
 	}
 	// Also before it, as an update rule acts on what the checks found.
 	var checker *updates.Checker
 	if s.store != nil && s.cfg.DataDir != "" {
-		checker = s.web.EnableImageUpdates(filepath.Join(s.cfg.DataDir, "update-checks.json"))
+		checker = s.deploys.Updates()
 		s.web.SetBringStart(filepath.Join(s.cfg.DataDir, "brought-in.json"))
 		s.web.EnableNetworkRange(filepath.Join(s.cfg.DataDir, "network-range.json"))
 	}
@@ -284,7 +291,6 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	}
 	// Newer images are looked for in the background, through each stack's host.
 	if checker != nil {
-		s.web.PublishUpdates()
 		checkedUpdates := make(chan struct{})
 		go func() { defer close(checkedUpdates); checker.Run(workerCtx) }()
 		defer func() { stopWorkers(); <-checkedUpdates }()
@@ -306,14 +312,14 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	if deployer := s.gitDeployer; deployer != nil {
 		autoDeployed := make(chan struct{})
 		s.stopping = append(s.stopping, stoppingWorker{"Git auto-deploy", autoDeployed})
-		go func() { defer close(autoDeployed); deployer.run(workerCtx) }()
+		go func() { defer close(autoDeployed); deployer.Run(workerCtx) }()
 		defer func() { stopWorkers(); <-autoDeployed }()
 	}
 	// Connected repositories are fetched on their intervals.
 	if s.repos != nil {
 		moved := func(string) {}
 		if s.gitDeployer != nil {
-			moved = s.gitDeployer.owe
+			moved = s.gitDeployer.Owe
 		}
 		s.web.SetRepositoryMoved(moved)
 		synced := make(chan struct{})

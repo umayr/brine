@@ -47,8 +47,8 @@ func TestRewrittenRemoteIsTakenOnlyByTheOwnerAfterReview(t *testing.T) {
 	if page := r.do("GET", "/stacks/g", r.session, nil).Body.String(); !strings.Contains(page, "data-git-remote-offer") {
 		t.Fatal("the stack's page does not offer the remote's version")
 	}
-	if _, err := r.handler.AutoDeployGit(context.Background(), "g"); !errors.Is(err, gitpkg.ErrDiverged) || head() != before || r.host.applies != 0 {
-		t.Fatalf("auto-deploy: %v (applies %d)", err, r.host.applies)
+	if _, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); !errors.Is(err, gitpkg.ErrDiverged) || head() != before || r.host.Applies != 0 {
+		t.Fatalf("auto-deploy: %v (applies %d)", err, r.host.Applies)
 	}
 
 	body := r.post(review, url.Values{}).Body.String()
@@ -80,7 +80,7 @@ func TestRewrittenRemoteIsTakenOnlyByTheOwnerAfterReview(t *testing.T) {
 		t.Fatalf("apply: %s", body)
 	}
 	st, err := r.store.Get("g")
-	if err != nil || st.Git.AutoDeploy || st.Git.SyncError != "" || head() != git(seed, "rev-parse", "HEAD") || r.host.applies != 0 {
-		t.Fatalf("after: %+v %v (applies %d)", st.Git, err, r.host.applies)
+	if err != nil || st.Git.AutoDeploy || st.Git.SyncError != "" || head() != git(seed, "rev-parse", "HEAD") || r.host.Applies != 0 {
+		t.Fatalf("after: %+v %v (applies %d)", st.Git, err, r.host.Applies)
 	}
 }

@@ -42,7 +42,7 @@ func newChangeRig(t *testing.T) *changeRig {
 	}
 	r.id = repo.ID
 	for _, name := range []string{"web", "db"} {
-		if _, err := r.s.Add(context.Background(), r.id, name, name, ""); err != nil {
+		if _, err := r.s.Add(context.Background(), r.id, name, name, "", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -504,7 +504,7 @@ func TestAChangeDoesNotOutliveItsStack(t *testing.T) {
 	if err := r.stacks.Delete("web"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.s.Add(context.Background(), r.id, "web", "web", ""); err != nil {
+	if _, err := r.s.Add(context.Background(), r.id, "web", "web", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	r.none()

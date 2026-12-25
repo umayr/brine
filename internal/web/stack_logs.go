@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
 )
@@ -55,7 +56,7 @@ func (h *Handler) stackLogSource(w http.ResponseWriter, name string) (host strin
 		var out []logTarget
 		for _, c := range all {
 			if c.Stack == name {
-				out = append(out, logTarget{ID: c.ID, Name: strings.TrimPrefix(c.Name, "/"), Service: serviceOf(c, name), State: c.State, Status: c.Status})
+				out = append(out, logTarget{ID: c.ID, Name: strings.TrimPrefix(c.Name, "/"), Service: deploys.ServiceOf(c, name), State: c.State, Status: c.Status})
 			}
 		}
 		stopped := func(t logTarget) int {
@@ -65,7 +66,7 @@ func (h *Handler) stackLogSource(w http.ResponseWriter, name string) (host strin
 			return 1
 		}
 		slices.SortStableFunc(out, func(a, b logTarget) int {
-			return cmp.Or(stopped(a)-stopped(b), strings.Compare(a.Service, b.Service), compareNames(a.Name, b.Name))
+			return cmp.Or(stopped(a)-stopped(b), strings.Compare(a.Service, b.Service), deploys.CompareNames(a.Name, b.Name))
 		})
 		return out, nil
 	}

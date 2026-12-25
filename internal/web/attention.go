@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
@@ -131,14 +132,6 @@ type stackDeploy struct {
 	Record          *hostdeploy.Record
 }
 
-// sentAt is when the request was sent, or reviewed for records that predate it.
-func (d stackDeploy) sentAt() time.Time {
-	if d.Record.SentAt != nil {
-		return *d.Record.SentAt
-	}
-	return d.Record.CreatedAt
-}
-
 // deployAttention is the item for a stack whose newest deploy record did not
 // end cleanly, with the host's own words. A request still waiting for an answer
 // within the timeout, a success and a fenced request (nothing ran) are none.
@@ -151,10 +144,10 @@ func deployAttention(d stackDeploy, now time.Time, pendingAfter time.Duration) (
 	case hostdeploy.OutcomeSucceeded:
 		return item, false
 	case "", hostdeploy.OutcomeRunning:
-		if r.Fenced || now.Sub(d.sentAt()) <= pendingAfter {
+		if r.Fenced || now.Sub(d.Record.Sent()) <= pendingAfter {
 			return item, false
 		}
-		item.Sev, item.Kind, item.At = attentionUnknown, outcomeWords(r), d.sentAt()
+		item.Sev, item.Kind, item.At = attentionUnknown, outcomeWords(r), d.Record.Sent()
 		item.Reason = "No outcome was received from " + d.HostName + ". Open the stack's history to ask again before retrying."
 	case hostdeploy.OutcomeUnknown:
 		item.Sev, item.Kind, item.Reason = attentionUnknown, outcomeWords(r), outcomeReason(r)
@@ -186,7 +179,7 @@ type attentionInput struct {
 	// changed outside Brine, and AutoFailed a failed or unknown auto-deploy.
 	Stopped    map[string]bool
 	Changed    []string
-	AutoFailed map[string]GitAutoDeployStatus
+	AutoFailed map[string]autoStatus
 	// LocalName is Brine's own host's name, set when more than one is shown.
 	LocalName  string
 	Stacks     []*store.Stack
@@ -281,7 +274,7 @@ func buildAttention(in attentionInput) []attentionItem {
 		if job, _ := d.Record.Job(); job != "" {
 			key += "\x00" + job
 		}
-		if cur, ok := latestDeploy[key]; !ok || d.sentAt().After(cur.sentAt()) {
+		if cur, ok := latestDeploy[key]; !ok || d.Record.Sent().After(cur.Record.Sent()) {
 			latestDeploy[key] = d
 		}
 	}
@@ -295,7 +288,7 @@ func buildAttention(in attentionInput) []attentionItem {
 	}
 	in.toldJobs = map[string]bool{}
 	for key, d := range latestDeploy {
-		if covered[key] && d.Record.Actor == backupActor {
+		if covered[key] && d.Record.Actor == deploys.BackupActor {
 			continue
 		}
 		if item, ok := deployAttention(d, in.Now, in.PendingAfter); ok {
@@ -597,14 +590,14 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 		if n := len(sp.problems) - 1; n > 0 {
 			reason += fmt.Sprintf(" (+%d more)", n)
 		}
-		shown := serviceContainers(name, sp.containers)
+		shown := deploys.ServiceContainers(name, sp.containers)
 		reason += fmt.Sprintf(". %d of %d running", sp.running, len(shown))
 		_, said := pipsOf(name, shown, false, place.Stopped[name], nil)
 		_, kind, more := verdict(said)
 		// Since when is said only of the container the words name.
 		ended := ""
 		for _, c := range shown {
-			if _, level, _ := containerSays(c, place.Stopped[name]); level != "" && strings.HasPrefix(kind, serviceOf(c, name)+" ") {
+			if _, level, _ := containerSays(c, place.Stopped[name]); level != "" && strings.HasPrefix(kind, deploys.ServiceOf(c, name)+" ") {
 				ended = since(c)
 				break
 			}
@@ -649,7 +642,7 @@ func interruptedAttention(in attentionInput, latest map[string]stackDeploy) []at
 		reason := "Containers it replaced are still set aside. Recover the previous or the current containers."
 		if d, ok := latest[s.Name]; ok {
 			switch r := d.Record; {
-			case (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) && !r.Fenced && in.Now.Sub(d.sentAt()) <= in.PendingAfter:
+			case (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) && !r.Fenced && in.Now.Sub(d.Record.Sent()) <= in.PendingAfter:
 				continue
 			case r.Unresolved():
 				reason = "Containers it replaced are still set aside. Acknowledge the interrupted request, then recover."
@@ -798,9 +791,7 @@ type attentionSnapshot struct {
 func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSnapshot {
 	snap := attentionSnapshot{}
 	in := attentionInput{Now: time.Now().UTC(), PendingAfter: 15 * time.Minute}
-	if h.deployTimeout > 0 {
-		in.PendingAfter = h.deployTimeout + time.Minute
-	}
+	in.PendingAfter = h.deploys.PendingAfter()
 	in.Drafts = h.draftAttention(r, in.Now)
 	var err error
 	if h.store != nil {
@@ -851,12 +842,12 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 		snap.Containers = nil
 	}
 	in.Stacks, in.Containers = snap.Stacks, snap.Containers
-	in.Stopped, in.AutoFailed = map[string]bool{}, map[string]GitAutoDeployStatus{}
+	in.Stopped, in.AutoFailed = map[string]bool{}, map[string]autoStatus{}
 	for _, s := range in.Stacks {
-		if h.stoppedByBrine(s) {
+		if h.deploys.StoppedByBrine(s) {
 			in.Stopped[s.Name] = true
 		}
-		if st := h.gitAutoStatusFor(s); st != nil && (st.State == "failed" || st.State == "unknown") && (s.Git == nil || s.Git.SyncError == "") {
+		if st := h.autoStatusOf(s); st != nil && (st.State == "failed" || st.State == "unknown") && (s.Git == nil || s.Git.SyncError == "") {
 			in.AutoFailed[s.Name] = *st
 		}
 	}
@@ -879,9 +870,9 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 
 	for _, s := range in.Stacks {
 		if s.Host == "" {
-			in.Containers = h.markWaiting(s, in.Containers)
+			in.Containers = h.deploys.MarkWaiting(s, in.Containers)
 		} else if on, ok := in.HostContainers[s.Host]; ok {
-			on.Rows = h.markWaiting(s, on.Rows)
+			on.Rows = h.deploys.MarkWaiting(s, on.Rows)
 			in.HostContainers[s.Host] = on
 		}
 	}
@@ -1081,7 +1072,7 @@ func stackBackupAttention(in attentionInput) []attentionItem {
 func (h *Handler) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 	var out []stackDeploy
 	for _, st := range stacks {
-		host, hosted := h.deployHost(st)
+		host, hosted := h.deploys.Host(st)
 		if !hosted {
 			continue
 		}
@@ -1104,7 +1095,7 @@ func (h *Handler) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 func (h *Handler) readNoted(stacks []*store.Stack) ([]stackNoted, bool) {
 	var out []stackNoted
 	for _, st := range stacks {
-		host, hosted := h.deployHost(st)
+		host, hosted := h.deploys.Host(st)
 		if !hosted {
 			continue
 		}

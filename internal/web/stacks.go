@@ -112,7 +112,7 @@ func (h *Handler) stackNew(w http.ResponseWriter, r *http.Request) {
 		Snippets:           byCategory,
 		SnippetCompletions: h.snippetCompletions(),
 		Recipes:            recipes.All(),
-		LocalDeploys:       h.localDeployOn(),
+		LocalDeploys:       h.deploys.LocalOn(),
 		Defaults:           h.gitDefaults(),
 	})
 }
@@ -395,7 +395,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		pageData:           pageData{Page: "stacks", ParentHref: "/stacks/" + url.PathEscape(name)},
 		Stack:              stack,
 		ActiveFile:         activeFile,
-		NestedFile:         isNestedModule(activeFile),
+		NestedFile:         store.IsNestedModule(activeFile),
 		PlainFile:          !store.IsPklFile(path.Base(activeFile)),
 		BinaryFile:         binary,
 		ReadOnlyFile:       gitFile || readOnly,
@@ -450,14 +450,6 @@ func (h *Handler) snippetCompletions() []map[string]string {
 	return completions
 }
 
-// A Pkl module below the top level is read and written by the local editor
-// methods, which only open one that exists; the general file, create, delete and
-// entrypoint APIs keep their existing rules. A plain file below the top level,
-// such as conf/nginx.conf, is one of the stack's files like any other.
-func isNestedModule(filename string) bool {
-	return strings.Contains(filename, "/") && store.IsPklFile(path.Base(filename))
-}
-
 func (h *Handler) editorReadFile(name, filename string) (string, error) {
 	if stack, err := h.store.Get(name); err == nil {
 		change, _, err := h.pending(stack)
@@ -470,23 +462,7 @@ func (h *Handler) editorReadFile(name, filename string) (string, error) {
 			return f.Text, nil
 		}
 	}
-	if isNestedModule(filename) {
-		if local, ok := h.store.(store.LocalEditorWorkspace); ok {
-			return local.ReadLocalEditorFile(name, filename)
-		}
-		return "", fmt.Errorf("nested editor unavailable")
-	}
-	return h.store.ReadFile(name, filename)
-}
-
-func (h *Handler) editorWriteFile(name, filename, content string) error {
-	if isNestedModule(filename) {
-		if local, ok := h.store.(store.LocalEditorWorkspace); ok {
-			return local.WriteLocalEditorFile(name, filename, content)
-		}
-		return fmt.Errorf("nested editor unavailable")
-	}
-	return h.store.WriteFile(name, filename, content)
+	return store.ReadEditorFile(h.store, name, filename)
 }
 
 // fileHashHeader tells the editor what a save left in the file.
@@ -556,7 +532,8 @@ func (h *Handler) stackCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.recordMaker(w, r, name) {
+	if err := store.RecordMaker(h.store, name, auth.By(r.Context())); err != nil {
+		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}
 
@@ -625,7 +602,7 @@ func (h *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	defer made()
 	if filename != "" {
-		if err := h.editorWriteFile(name, filename, pkl); err != nil {
+		if err := store.WriteEditorFile(h.store, name, filename, pkl); err != nil {
 			h.renderAlert(w, "error", err.Error())
 			return
 		}
@@ -665,7 +642,7 @@ func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 		h.validateSaved(w, r, stack, release)
 		return
 	}
-	if isNestedModule(r.FormValue("active_file")) {
+	if store.IsNestedModule(r.FormValue("active_file")) {
 		h.renderAlert(w, "warning", "Nested module drafts cannot be validated directly. Save the module, then validate the saved entrypoint.")
 		return
 	}
@@ -748,7 +725,7 @@ func (h *Handler) stackFmt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	activeFile := r.FormValue("active_file")
-	if isNestedModule(activeFile) {
+	if store.IsNestedModule(activeFile) {
 		http.Error(w, "Nested module formatting is unsupported; save the module, then validate the saved entrypoint", http.StatusUnprocessableEntity)
 		return
 	}
@@ -979,7 +956,8 @@ func (h *Handler) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", gitpkg.CreateFailure(err))
 		return
 	}
-	if !h.recordMaker(w, r, name) {
+	if err := store.RecordMaker(h.store, name, auth.By(r.Context())); err != nil {
+		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}
 	location := "/stacks/" + name
@@ -1305,20 +1283,6 @@ func (h *Handler) stackFileDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.ServeAttachment(w, path.Base(filename), data)
-}
-
-// recordMaker records who made the stack that was made just now, under its lock.
-// When that fails it takes the stack back and says whether it is gone.
-func (h *Handler) recordMaker(w http.ResponseWriter, r *http.Request, name string) bool {
-	if h.store.RecordChange(name, auth.By(r.Context())) == nil {
-		return true
-	}
-	state := "Stack not created"
-	if h.store.Delete(name) != nil {
-		state = "Stack created"
-	}
-	h.renderAlert(w, "error", state+": who made it could not be saved")
-	return false
 }
 
 // changing records the person as one who changed what a plan of the stack reads,

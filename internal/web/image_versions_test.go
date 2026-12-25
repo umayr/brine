@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/url"
@@ -11,21 +10,11 @@ import (
 	"strings"
 	"testing"
 
-	"google.golang.org/grpc"
-
 	"github.com/umayr/brine/internal/agentapi"
 	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/repos"
 )
-
-func (d *deployHost) CheckImageVersions(_ context.Context, r *agentapi.CheckImageVersionsRequest, _ ...grpc.CallOption) (*agentapi.CheckImageVersionsResponse, error) {
-	d.asked = append(d.asked, r)
-	if d.newer == nil || r.GetService() != "web" {
-		return &agentapi.CheckImageVersionsResponse{State: agentapi.UpdateState_UPDATE_STATE_CURRENT}, nil
-	}
-	return &agentapi.CheckImageVersionsResponse{State: agentapi.UpdateState_UPDATE_STATE_AVAILABLE, Newer: d.newer, Also: d.also,
-		Source: "https://github.com/acme/app.git"}, nil
-}
 
 func TestReleaseNotesLink(t *testing.T) {
 	for source, want := range map[string]string{
@@ -48,46 +37,15 @@ func TestReleaseNotesLink(t *testing.T) {
 	}
 }
 
-func TestImageString(t *testing.T) {
-	for _, c := range []struct {
-		name, content string
-		one           bool
-	}{
-		{"assigned", "services {\n  [\"web\"] {\n    image = \"app:1\"\n  }\n}\n", true},
-		{"local", "local app: String = \"app:1\"\n", true},
-		{"one line", `services { ["web"] { image = "app:1" } }`, true},
-		{"twice", "image = \"app:1\"\nimage = \"app:1\"\n", false},
-		{"and in a comment", "// image = \"app:1\"\nimage = \"app:1\"\n", false},
-		{"only in a comment", "// image = \"app:1\"\n", false},
-		{"not assigned", `command { "app:1" }`, false},
-		{"part of a longer one", `image = "registry.example.com/app:1"`, false},
-		{"built", `image = "app:\(tag)"`, false},
-	} {
-		if _, one := imageString(map[string]string{"a.pkl": c.content}, "app:1"); one != c.one {
-			t.Errorf("%s: %v", c.name, one)
-		}
-	}
-	for _, c := range [][4]string{
-		{"app:1", "2", "", "app:2"},
-		{"registry:5000/a/app:1.2-alpine", "1.3-alpine", "sha256:n", "registry:5000/a/app:1.3-alpine"},
-		{"app:1@sha256:" + strings.Repeat("0", 64), "2", "sha256:n", "app:2@sha256:n"},
-		{"app:1@sha256:" + strings.Repeat("0", 64), "2", "", ""},
-	} {
-		if got, _ := retag(c[0], c[1], c[2]); got != c[3] {
-			t.Errorf("%s: %q, want %q", c[0], got, c[3])
-		}
-	}
-}
-
 // versionRig is a deployed stack whose web service has a later tag, with the
 // recipe as content.
 func versionRig(t *testing.T, content func(string) string) (*deployRig, func() string) {
 	t.Helper()
-	r, _ := updateRig(t, "paired", unchanged())
-	r.handler.EnableImageUpdates(filepath.Join(t.TempDir(), "checks.json"))
+	r, _ := updateRig(t, "paired", hosttest.Unchanged())
+	r.checks(t, filepath.Join(t.TempDir(), "checks.json"))
 	deployOnce(t, r)
-	r.host.features = []agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS}
-	r.host.newer = []*agentapi.NewerTag{{Step: "minor", Tag: "9.9", Digest: "sha256:next"}}
+	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS}
+	r.host.Newer = []*agentapi.NewerTag{{Step: "minor", Tag: "9.9", Digest: "sha256:next"}}
 	stack, err := r.handler.store.Get("web")
 	if err != nil {
 		t.Fatal(err)
@@ -130,13 +88,13 @@ func TestChangeVersionWritesOnlyTheImageString(t *testing.T) {
 	if api := r.do("GET", "/api/stacks/web/updates", hostsBearer(), nil).Body.String(); !strings.Contains(api, `"tag":"9.9"`) || !strings.Contains(api, `"release_notes":"https://github.com/acme/app/releases"`) {
 		t.Fatal(api)
 	}
-	applies := r.host.applies
+	applies := r.host.Applies
 	code, location, body := askVersion(r, r.session, "web", "9.9")
 	want := strings.Replace(recipe, webImage, "registry.example.com/team/web:9.9", 1)
 	if code != 200 || !strings.HasPrefix(location, "/stacks/web") || read() != want {
 		t.Fatalf("%d %q %s\n%s", code, location, body, read())
 	}
-	if r.host.applies != applies {
+	if r.host.Applies != applies {
 		t.Fatal("a change of version deployed")
 	}
 	// The deploy it was offered for no longer matches the file.
@@ -207,8 +165,9 @@ func TestChangeVersionOfARepositorysStackIsPending(t *testing.T) {
 		}
 	}
 	data := filepath.Dir(filepath.Dir(filepath.Dir(repo)))
-	service := repos.New(data, r.store, gitpkg.New(), r.handler.LockStack)
+	service := repos.New(data, r.store, gitpkg.New(), r.handler.deploys.Lock)
 	r.handler.EnableRepositories(service)
+	r.remake(t)
 	at := filepath.Join(data, "repositories", "homelab")
 	if err := errors.Join(os.MkdirAll(at, 0o700), os.WriteFile(filepath.Join(at, "repository.json"), []byte(`{"id":"homelab","url":"example","branch":"main","allow_changes":true}`), 0o600)); err != nil {
 		t.Fatal(err)

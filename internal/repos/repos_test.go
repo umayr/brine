@@ -178,7 +178,7 @@ func TestOnlyAChangedFolderMoves(t *testing.T) {
 	r := newRig(t, map[string]string{"web/compose.pkl": recipe, "db/compose.pkl": recipe, "README.md": "one"})
 	id := r.connect().ID
 	for _, name := range []string{"web", "db"} {
-		if _, err := r.s.Add(context.Background(), id, name, name, ""); err != nil {
+		if _, err := r.s.Add(context.Background(), id, name, name, "", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -230,7 +230,7 @@ func TestOnlyAChangedFolderMoves(t *testing.T) {
 func TestRewrittenHistoryWaits(t *testing.T) {
 	r := newRig(t, map[string]string{"web/compose.pkl": recipe})
 	id := r.connect().ID
-	if _, err := r.s.Add(context.Background(), id, "web", "web", ""); err != nil {
+	if _, err := r.s.Add(context.Background(), id, "web", "web", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	st, _ := r.stacks.Get("web")
@@ -285,7 +285,7 @@ func TestAHungSyncDoesNotDelayTheOthers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	for _, name := range []string{"first", "second"} { // of the same remote, in this order
-		if _, err := r.s.Add(ctx, r.connect().ID, "web", name, ""); err != nil {
+		if _, err := r.s.Add(ctx, r.connect().ID, "web", name, "", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -310,7 +310,7 @@ func TestLookInFolderGoesAway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.s.Add(context.Background(), repo.ID, "apps/web", "web", ""); err != nil {
+	if _, err := r.s.Add(context.Background(), repo.ID, "apps/web", "web", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	r.commit(map[string]string{"apps": ""})
@@ -326,18 +326,18 @@ func TestAddAndRemoveRefusals(t *testing.T) {
 	ctx := context.Background()
 	for field, args := range map[string][2]string{"name": {"web", "Bad Name"}, "folder": {"../x", "web"}} {
 		var wrong *FieldError
-		if _, err := r.s.Add(ctx, id, args[0], args[1], ""); !errors.As(err, &wrong) || wrong.Field != field {
+		if _, err := r.s.Add(ctx, id, args[0], args[1], "", ""); !errors.As(err, &wrong) || wrong.Field != field {
 			t.Errorf("%s: %v", field, err)
 		}
 	}
-	if _, err := r.s.Add(ctx, id, "web", "bridge", ""); err == nil || !strings.Contains(err.Error(), "a network of their own") {
+	if _, err := r.s.Add(ctx, id, "web", "bridge", "", ""); err == nil || !strings.Contains(err.Error(), "a network of their own") {
 		t.Error("an engine's name:", err)
 	}
-	st, err := r.s.Add(ctx, id, "web", "web", "host1")
+	st, err := r.s.Add(ctx, id, "web", "web", "host1", "")
 	if err != nil || st.Host != "host1" {
 		t.Fatal(st, err)
 	}
-	if _, err := r.s.Add(ctx, id, "web", "web", ""); err == nil {
+	if _, err := r.s.Add(ctx, id, "web", "web", "", ""); err == nil {
 		t.Fatal("a second stack of the name was added")
 	}
 	if err := r.s.Remove(id); !errors.Is(err, ErrInUse) {

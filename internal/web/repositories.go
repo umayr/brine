@@ -96,7 +96,7 @@ func (h *Handler) connectRepository(r *http.Request, spec repos.Spec) (repos.Rep
 // repositoryHosts are the targets a new stack can be given, Brine's own first.
 func (h *Handler) repositoryHosts() []targetChoice {
 	choices := []targetChoice{{Name: h.hostName(hostdeploy.LocalHost)}}
-	if h.hostDeployOn() {
+	if h.deploys.PairedOn() {
 		for _, host := range h.hosts.dir.List() {
 			name := host.Name
 			if name == "" {
@@ -130,10 +130,8 @@ func (h *Handler) addStacks(ctx context.Context, id string, wanted []addRequest)
 		case !slices.ContainsFunc(hosts, func(c targetChoice) bool { return c.ID == want.Host }):
 			result.Error = "host: that host is not paired"
 		default:
-			if _, err := h.repos.Add(ctx, id, want.Folder, want.Name, want.Host); err != nil {
+			if _, err := h.repos.Add(ctx, id, want.Folder, want.Name, want.Host, auth.By(ctx)); err != nil {
 				_, result.Error = repositoryFailure(err)
-			} else if err := h.store.RecordChange(want.Name, auth.By(ctx)); err != nil {
-				result.Error = "the stack was created, but who made it could not be saved"
 			}
 		}
 		out = append(out, result)

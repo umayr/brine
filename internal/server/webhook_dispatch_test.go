@@ -159,3 +159,14 @@ func TestDispatcherSupportsLocalActions(t *testing.T) {
 		})
 	}
 }
+
+// An older agent that cannot read a stack's file is said to need upgrading,
+// which takes this Brine's release.
+func TestDeploysKnowThisBrinesRelease(t *testing.T) {
+	first := webhookServer(t)
+	first.cfg.Version = "v0.20.0"
+	s := New(first.cfg, nil, first.store, nil, nil, first.authn)
+	if got := s.deploys.Requests.BrineVersion; got != "v0.20.0" {
+		t.Fatalf("%q", got)
+	}
+}

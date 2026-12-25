@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/catalog"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
@@ -43,9 +44,7 @@ type Handler struct {
 	deployTimeout  time.Duration
 	hosts          *hostsAccess
 	localConsole   *localConsole
-	driftCache     driftCache
 	metrics        metricsData
-	imageUpdates   imageUpdates
 	bringStartFile string // settings of stacks brought in; "" when there are none
 	gitCredentials *gitcred.Store
 	registryLogins *registrylogin.Store
@@ -66,30 +65,22 @@ type Handler struct {
 	// groupRuleProblems says, by stack ID, why a group's rule was not saved.
 	groupRuleProblems atomic.Pointer[map[string]string]
 	moves             *moves.Service
-	// storageWaits names the services of a stack that wait for storage, and
-	// since when; nil without webhooks.
-	storageWaits   func(*store.Stack) ([]string, time.Time)
-	backup         BackupControl
-	backupMu       sync.Mutex
-	backupOutcomes map[string]stashedOutcome
-	secrets        *secretfiles.Manager
-	audit          *audit.Store
-	hostDeploy     *hostdeploy.Service
-	// localDeploys routes local stacks through hostDeploy as hostdeploy.LocalHost.
-	// localDeploysOff, when set, says why they cannot deploy.
-	localDeploys    bool
-	localDeploysOff string
+	backup            BackupControl
+	backupMu          sync.Mutex
+	backupOutcomes    map[string]stashedOutcome
+	secrets           *secretfiles.Manager
+	audit             *audit.Store
+	// deploys is what Brine does with stacks; hostDeploy is its Requests.
+	deploys    *deploys.Service
+	hostDeploy *hostdeploy.Service
 	// metricsHistory, when set, is what the host pages chart over time.
 	metricsHistory metricshistory.History
 	// localCache reuses a description of Brine's own machine for a moment.
 	localCache localHostCache
 	// machine is the engine's own name, when Brine's agent does not run.
 	machine machineCache
-	// lastSamples are each host's newest live metrics, and lastDeploys what
-	// the deploy records last said of each stack.
+	// lastSamples are each host's newest live metrics.
 	lastSamples sampleCache
-	lastDeploys deployCache
-	sources     sourceCache
 	// usage shares one read of a stack's CPU and memory between pages.
 	usage usageCache
 	// localStackData is where Brine's own agent keeps the stacks' bound files.
@@ -98,10 +89,6 @@ type Handler struct {
 	// Brine listens on this computer only.
 	pairingOff   string
 	loopbackOnly bool
-	// gitAuto is the last Git auto-deploy pass of each stack, as the poller
-	// noted it; gitAutoMu guards it.
-	gitAutoMu sync.Mutex
-	gitAuto   map[string]GitAutoDeployStatus
 
 	mu sync.RWMutex
 	ts *templateSet // cached template set (nil in dev mode)
@@ -111,7 +98,7 @@ type Handler struct {
 
 // New creates a Handler.
 func New(ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, engine string, dev bool, authn *auth.Authenticator, deployTimeout time.Duration) *Handler {
-	h := &Handler{
+	return &Handler{
 		agent:         ag,
 		store:         st,
 		recipes:       rs,
@@ -122,15 +109,6 @@ func New(ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runn
 		devFS:         os.DirFS("internal/web"),
 		deployTimeout: deployTimeout,
 	}
-	if ag != nil && ag.Dill() != nil && st != nil {
-		ag.Dill().Held = func(stack string) error {
-			if h.hostDeploy != nil {
-				return h.hostDeploy.AgentSourceHeld(stack)
-			}
-			return hostdeploy.HeldBy(st, stack)
-		}
-	}
-	return h
 }
 
 // EnableAudit is startup-only, before requests are served.

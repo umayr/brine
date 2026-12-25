@@ -17,7 +17,7 @@ func TestStackPageOfASilentHost(t *testing.T) {
 	far := hosttest.NewEngine("far", stackContainer("far", "web", "running", "Up 2 hours"))
 	id, agentHandle := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, far)
 	addStack(t, st, "far", id)
-	rig.handler.EnableHostDeploys(hostdeploy.New(alphaHost{}, hostdeploy.NewStore(t.TempDir()), nil))
+	enableDeploys(t, rig.handler, hostdeploy.New(alphaHost{}, hostdeploy.NewStore(t.TempDir()), nil), false)
 	// Read while it answers, so there is a last report to keep.
 	if body := rig.get("/web/stacks/far/containers").Body.String(); !strings.Contains(body, "ui-mark-ok") {
 		t.Fatalf("a host that answers: %s", body)
@@ -56,7 +56,7 @@ func TestStackPageOfASilentHost(t *testing.T) {
 // is deployed. A host that was not read says neither.
 func TestStackPageBeforeTheFirstDeploy(t *testing.T) {
 	r := deployedRig(t)
-	r.host.actions = []string{"up", "update"}
+	r.host.Actions = []string{"up", "update"}
 	if _, err := r.store.Create("fresh", "amends \"x\"\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestAFailedDeployReadsTheSameEverywhere(t *testing.T) {
 	} {
 		t.Run(tc.words, func(t *testing.T) {
 			r, _ := newLocalDeployRig(t)
-			r.host.outcome, r.host.reason, r.host.detail, r.host.resources = tc.outcome, "engine_error", "the port 80 is taken", tc.resources
+			r.host.Outcome, r.host.Reason, r.host.Detail, r.host.Resources = tc.outcome, "engine_error", "the port 80 is taken", tc.resources
 			r.apply(t, r.plan(nil))
 			const why = "The port 80 is taken."
 			_, news, _ := strings.Cut(r.page("/stacks/web"), `id="stack-news"`)
@@ -124,7 +124,7 @@ func TestStackPageTellsAnUnresolvedRequestOnce(t *testing.T) {
 		{hostdeploy.OutcomeRunning, "Deploy running</span>", "has no final answer</span>", time.Minute},
 	} {
 		r, _ := newLocalDeployRig(t)
-		rec := hostRecord(hostdeploy.LocalHost, "up", tc.outcome, "workspace", "", -tc.age, "")
+		rec := hosttest.Record(hostdeploy.LocalHost, "up", tc.outcome, "workspace", "", -tc.age, "")
 		rec.Stack = "web"
 		if err := r.svc.Store.Save(rec); err != nil {
 			t.Fatal(err)

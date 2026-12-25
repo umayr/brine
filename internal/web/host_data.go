@@ -240,7 +240,7 @@ func (h *Handler) restoreOffers(ctx context.Context, rec *hostdeploy.Record) ([]
 	if err != nil || !restores {
 		return nil, err
 	}
-	records, err := h.ownRecords(rec.Stack)
+	records, err := h.deploys.Records(rec.Stack)
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +288,7 @@ func (h *Handler) redeploys(ctx context.Context, stack *store.Stack, rec *hostde
 	if rec.Base == "" {
 		return nil
 	}
-	v := &redeployView{Source: sourceName(rec.Source), Revision: rec.Revision, Current: "workspace", Differs: "unknown"}
+	v := &redeployView{Source: sourceName(rec.Source), Revision: rec.Revision, Current: "workspace"}
 	if stack.Git != nil {
 		v.Current = "Git"
 	}
@@ -299,18 +299,7 @@ func (h *Handler) redeploys(ctx context.Context, stack *store.Stack, rec *hostde
 			v.Changed[i] = strings.TrimPrefix(name, configvars.Prefix)
 		}
 	}
-	src, err := h.hostSource(ctx, stack)
-	if err != nil {
-		return v
-	}
-	v.CurrentRevision = src.Revision
-	switch digest, err := hostdeploy.ArchiveDigest(src); {
-	case err != nil:
-	case digest == rec.ArchiveDigest:
-		v.Differs = "same"
-	default:
-		v.Differs = "differs"
-	}
+	v.Differs, v.CurrentRevision = h.deploys.SourceSince(ctx, stack, rec)
 	return v
 }
 
@@ -405,21 +394,14 @@ func wayOn(restores map[string]string, accepts, skips []string) string {
 // what its host last said. It asks no host. restores and accepts are what a
 // review already chose, which each way on keeps.
 func (h *Handler) unknownData(stack *store.Stack, restores map[string]string, accepts, skips []string) []unknownView {
-	host, deploys := h.deployHost(stack)
-	if !deploys {
+	unknown := h.deploys.DataUnknown(stack)
+	if len(unknown) == 0 {
 		return nil
 	}
-	records, err := h.ownRecords(stack.Name)
-	if err != nil {
-		return nil
-	}
-	noted, err := h.hostDeploy.Store.Noted(stack.Name)
-	if err != nil {
-		return nil
-	}
+	host, _ := h.deploys.Host(stack)
 	blocking, _ := h.hostDeploy.Store.UnresolvedSince(stack.Name, stack.CreatedAt)
 	var out []unknownView
-	for _, u := range noted.With(hostdeploy.DataUnknown(records, host), records, host, stack.CreatedAt) {
+	for _, u := range unknown {
 		v := unknownView{Unknown: u, Stack: stack.Name, HostName: h.hostName(host), Blocked: blocking != nil,
 			CanRestore: !u.ServiceCreated}
 		restore := func(id string) string {
@@ -442,9 +424,7 @@ func (h *Handler) unknownData(stack *store.Stack, restores map[string]string, ac
 		}
 		out = append(out, v)
 	}
-	if len(out) > 0 {
-		h.withoutGone(stack.Name, host, out)
-	}
+	h.withoutGone(stack.Name, host, out)
 	return out
 }
 
@@ -514,7 +494,7 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	host, deploys := h.deployHost(stack)
+	host, deploys := h.deploys.Host(stack)
 	if !deploys {
 		return
 	}
@@ -539,7 +519,7 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Unreadable records vouch for none, and a restore of this stack needs them.
-	records, ownErr := h.ownRecords(stack.Name)
+	records, ownErr := h.deploys.Records(stack.Name)
 	all, allErr := h.hostDeploy.Store.List(stack.Name)
 	readable := ownErr == nil && allErr == nil
 	var images hostdeploy.ImagePresence
@@ -721,47 +701,6 @@ func snapshotFields(rec *hostdeploy.Record, add func(label, value string)) {
 		}
 		add(label, strings.Join(accepted, ", "))
 	}
-}
-
-// ErrMayBeWriting refuses, over the API, accepting data while a restore command
-// may still be writing it, unless the caller says that it knows.
-var ErrMayBeWriting = errors.New("the restore command may still be writing; check the host, then send may_be_writing")
-
-// AutomateHostAccept plans and applies running services on data a restore left
-// unknown, for the API's call, which carries the stack's name. Nothing else
-// calls it.
-func (h *Handler) AutomateHostAccept(ctx context.Context, name, actor string, services []string, confirm string, mayBeWriting, fresh bool) (hostdeploy.AutomateResult, error) {
-	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, confirm, nil)
-	if err != nil {
-		return hostdeploy.AutomateResult{}, err
-	}
-	in.AcceptData = services
-	if fresh {
-		in.SkipSnapshots = services
-	}
-	stack, err := h.store.Get(name)
-	if err != nil {
-		return hostdeploy.AutomateResult{}, err
-	}
-	known := h.unknownData(stack, nil, nil, nil)
-	// Of a stack made again, Brine knows nothing until the host says it.
-	if slices.ContainsFunc(services, func(s string) bool {
-		return !slices.ContainsFunc(known, func(u unknownView) bool { return u.Service == s })
-	}) {
-		if err := h.hostDeploy.AskUnknown(ctx, in); err != nil {
-			return hostdeploy.AutomateResult{}, err
-		}
-		known = h.unknownData(stack, nil, nil, nil)
-	}
-	for _, v := range known {
-		if v.MayBeWriting && !mayBeWriting && slices.Contains(services, v.Service) {
-			return hostdeploy.AutomateResult{}, ErrMayBeWriting
-		}
-		if fresh && !v.CanRestore && slices.Contains(services, v.Service) {
-			return hostdeploy.AutomateResult{}, fmt.Errorf("%w: %s has a container that may have written, so it cannot start fresh", hostdeploy.ErrDataRequest, v.Service)
-		}
-	}
-	return h.hostDeploy.Automate(ctx, in, nil)
 }
 
 // DataUnknownNote says, for the API, whose data is unknown and what names the

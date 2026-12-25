@@ -233,7 +233,7 @@ func (e *hostEngines) engineOf(id string) string {
 // readState is the group state a failed read gives.
 func readState(err error) string {
 	switch {
-	case isReadTimeout(err):
+	case hostengine.TimedOut(err):
 		return groupTimeout
 	case agentapi.ReasonOf(err) == agentapi.ReasonEngineUnavailable:
 		return groupUnavailable

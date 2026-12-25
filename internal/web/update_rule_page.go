@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/imagetags"
 	"github.com/umayr/brine/internal/store"
@@ -83,9 +84,9 @@ type updateRuleView struct {
 	GroupsUnread bool `json:"groups_unreadable,omitempty"`
 	// Waiting are the versions it has not taken as they are too new, and
 	// DefaultWait the days of a rule with none of its own.
-	Waiting     []waitingUpdate `json:"waiting"`
-	DefaultWait int             `json:"default_wait_days"`
-	Wait        int             `json:"-"` // the days this rule waits
+	Waiting     []deploys.WaitingUpdate `json:"waiting"`
+	DefaultWait int                     `json:"default_wait_days"`
+	Wait        int                     `json:"-"` // the days this rule waits
 	// Refusals are the updates it left to a person, newest first.
 	Refusals []ruleRefusal `json:"refusals"`
 
@@ -127,7 +128,7 @@ func (s tagSteps) Text() string {
 // tagSteps leaves out services whose image a rule never changes.
 func (h *Handler) tagSteps(st *store.Stack) []tagSteps {
 	out := []tagSteps{}
-	deployed, err := updateSource{h}.Deploy(updateStack(st))
+	deployed, err := h.deploys.DeployedImages(st)
 	if err != nil {
 		return out
 	}
@@ -199,7 +200,7 @@ func firstRule() updateRuleForm {
 
 // updateRuleView reads the stack's rule and what came of it.
 func (h *Handler) updateRuleView(ctx context.Context, st *store.Stack) updateRuleView {
-	v := updateRuleView{Stack: st.Name, may: mayOfContext(ctx), Refusals: []ruleRefusal{}, Waiting: []waitingUpdate{}, DefaultWait: h.waitDays(nil),
+	v := updateRuleView{Stack: st.Name, may: mayOfContext(ctx), Refusals: []ruleRefusal{}, Waiting: []deploys.WaitingUpdate{}, DefaultWait: h.deploys.WaitDays(nil),
 		Form: firstRule(), Tags: h.tagSteps(st)}
 	if h.webhooks == nil {
 		v.Off = "Updates by themselves use Brine's schedules, which need webhooks to be enabled in the server configuration."
@@ -220,11 +221,11 @@ func (h *Handler) updateRuleView(ctx context.Context, st *store.Stack) updateRul
 		return v
 	}
 	v.Form = updateRuleForm{Steps: t.Steps, Days: t.Days, From: t.Schedule.At, Until: t.Until, Zone: t.Schedule.Zone, WaitDays: t.WaitDays}
-	v.Wait = h.waitDays(t.WaitDays)
+	v.Wait = h.deploys.WaitDays(t.WaitDays)
 	rule := v.Form
 	v.Rule = &rule
 	if v.Idle = h.ruleIdle(st, *t, never, v.Tags); v.Idle == "" || v.Idle == olderAgent {
-		v.Waiting = h.ruleOffers(st, *t).waiting
+		v.Waiting = h.deploys.Offers(st, *t).Waiting
 	}
 	last, err := h.webhooks.LastBackup(ctx, t.ID)
 	switch {
@@ -300,7 +301,7 @@ func (h *Handler) saveUpdateRule(ctx context.Context, st *store.Stack, f updateR
 		return http.StatusConflict, why
 	}
 	targets, ok := h.webhookDispatcher.(backupTargets)
-	if !ok || h.imageUpdates.checker == nil {
+	if !ok || h.deploys.Updates() == nil {
 		return http.StatusServiceUnavailable, "This stack's target cannot be updated by a rule."
 	}
 	id := webhooks.StackID(st.Name, st.CreatedAt)
@@ -440,4 +441,35 @@ func (r ruleRefusal) What() string {
 		return "check for updates"
 	}
 	return "update of the same tags"
+}
+
+// ruleReasons are why a rule left an update to a person, by deploys.RuleStop.
+var ruleReasons = map[string]string{
+	"approval_needed":           "The stack needs a second person, and a rule is not one.",
+	"from_git":                  "The stack is from Git, so the change belongs in the repository.",
+	"undeployed_changes":        "The stack holds changes that are not deployed, or its containers were changed outside Brine. Plan it to see them.",
+	"last_deploy_failed":        "The last deploy did not succeed. Deploy the stack once.",
+	"agent_source_not_planned":  "An agent wrote the stack's source, and nobody has applied a plan of it yet. Press Plan.",
+	"repository_moved":          "The stack's repository has another address, branch or folder, and nobody has applied a plan of the stack since. Press Plan.",
+	"agent_source_unknown":      "Whether an agent wrote the stack's source cannot be read.",
+	"went_back":                 "The stack was taken back to an earlier deploy. Deploy it once for updates to go on.",
+	webhooks.ReasonStackStopped: "The stack is stopped or has no containers, so it was left as it is. Press Update on the stack's page.",
+	"check_cannot_tell":         "The check cannot tell whether an image is newer.",
+	"registry_unavailable":      "The registry could not be asked again before the pull.",
+	"image_not_plain":           "The stack file does not write this image as one string of this service alone, so change it by hand.",
+	"plan_has_more":             "The plan would change more than this service's image and container.",
+	"image_not_pulled":          "The host's agent cannot pull this image beforehand, so what would change is not known.",
+	"rollback_unsupported":      "The host cannot roll this deploy back, and the stack asks for it.",
+	"unresolved_request":        "An earlier request on this stack has no confirmed outcome. Inspect it below.",
+	"plan_refused":              "Dill refused the plan. Press Update on the stack's page to see why.",
+	"deploy_refused":            "It was refused before anything was sent. Press Update on the stack's page to see why.",
+	"admission_denied":          "The stack or its target did not admit it. Save the rule again.",
+	"trigger_target_changed":    "The stack's target changed. Save the rule again.",
+}
+
+func ruleReason(reason string) string {
+	if why, ok := ruleReasons[reason]; ok {
+		return why
+	}
+	return backupReason(&webhooks.IncomingRequest{Reason: reason})
 }

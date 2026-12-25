@@ -3,13 +3,10 @@ package web
 import (
 	"context"
 	"errors"
-	"log"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -63,7 +60,7 @@ func hasData(plan *agentapi.DeployPlan) bool {
 // candidate.
 func (h *Handler) offerGoBack(ctx context.Context, stack, host string, rows []*hostRecordView) {
 	// Not a deploy of a deleted stack of this name.
-	records, err := h.ownRecords(stack)
+	records, err := h.deploys.Records(stack)
 	if err != nil {
 		return
 	}
@@ -109,7 +106,7 @@ type earlierVersion struct {
 }
 
 func (h *Handler) earlierVersionOf(ctx context.Context, stack *store.Stack, host string) *earlierVersion {
-	records, err := h.ownRecords(stack.Name)
+	records, err := h.deploys.Records(stack.Name)
 	if err != nil {
 		return nil
 	}
@@ -126,102 +123,12 @@ func (h *Handler) earlierVersionOf(ctx context.Context, stack *store.Stack, host
 	if rec == nil || rec.GoBack == "" || rec.Host != host || !rec.Succeeded() {
 		return nil
 	}
-	v := &earlierVersion{What: earlierWhat(rec), WhatAt: earlierAt(rec), At: rec.CreatedAt, Source: "workspace", Differs: "unknown"}
+	v := &earlierVersion{What: earlierWhat(rec), WhatAt: earlierAt(rec), At: rec.CreatedAt, Source: "workspace"}
 	if stack.Git != nil {
 		v.Source = "Git"
 	}
-	src, err := h.hostSource(ctx, stack)
-	if err != nil {
-		return v
-	}
-	digest, err := hostdeploy.ArchiveDigest(src)
-	switch {
-	case err != nil:
-	case digest == rec.ArchiveDigest:
-		v.Differs = "same"
-	default:
-		v.Differs = "differs"
-	}
+	v.Differs, _ = h.deploys.SourceSince(ctx, stack, rec)
 	return v
 }
 
-// GoBackResult is what a go back made over the API did besides the deploy.
-type GoBackResult struct {
-	hostdeploy.AutomateResult
-	Paused bool
-	// Changed names the variables that differ from that deploy, and Known is
-	// false when Brine cannot tell.
-	Changed []string
-	Known   bool
-}
-
-// AutomateHostGoBack plans and applies a go back to the deploy with the request
-// ID earlier, as the review page does, with rollback where the host supports it.
-// pause turns Git auto-deploy off before anything is sent.
-func (h *Handler) AutomateHostGoBack(ctx context.Context, name, actor, earlier string, pause bool) (GoBackResult, error) {
-	var out GoBackResult
-	stack, err := h.store.Get(name)
-	if err != nil {
-		return out, err
-	}
-	host, deploys := h.deployHost(stack)
-	if !deploys {
-		return out, hostdeploy.ErrNotDeployable
-	}
-	vars, err := h.hostVariables(name)
-	if err != nil {
-		return out, ErrHostVariables
-	}
-	in := hostdeploy.PlanInput{Stack: name, Host: host, Actor: actor, Variables: vars, DeployOptions: hostdeploy.DeployOptions{GoBack: earlier, Rollback: hostdeploy.IfSupported}}
-	if pause && h.GitAutoDeploys(stack) {
-		in.BeforeSend = func() error {
-			err := h.pauseAutoDeploy(name)
-			out.Paused = err == nil
-			return err
-		}
-	}
-	out.AutomateResult, err = h.hostDeploy.Automate(ctx, in, nil)
-	if out.Record != nil {
-		out.Changed, out.Known = h.changedSince(out.Record)
-	}
-	return out, err
-}
-
-// changedSince names the variables that differ between a go back and the deploy
-// it goes back to.
-func (h *Handler) changedSince(rec *hostdeploy.Record) ([]string, bool) {
-	earlier, err := h.hostDeploy.Store.Load(rec.Stack, rec.GoBack)
-	if err != nil {
-		return nil, false
-	}
-	names, known := h.hostDeploy.Store.ChangedVariables(earlier, rec)
-	// As the Variables pages name them.
-	for i, name := range names {
-		names[i] = strings.TrimPrefix(name, configvars.Prefix)
-	}
-	return names, known
-}
-
-// ErrPauseAutoDeploy means Git auto-deploy could not be turned off, so the go
-// back that asked for it was not sent.
-var ErrPauseAutoDeploy = errors.New("Git auto-deploy could not be paused")
-
 const autoDeployPaused = "Auto-deploy is paused. Turn it on again in the stack's Git settings."
-
-// pauseAutoDeploy turns Git auto-deploy off.
-func (h *Handler) pauseAutoDeploy(name string) error {
-	stack, err := h.store.Get(name)
-	if err == nil && stack.Git == nil {
-		err = errors.New("the stack is not Git-backed")
-	}
-	if err == nil {
-		src := *stack.Git
-		src.AutoDeploy = false
-		err = h.store.UpdateGitSource(name, &src)
-	}
-	if err != nil {
-		log.Printf("stack %s: auto-deploy could not be paused: %v", name, err)
-		return ErrPauseAutoDeploy
-	}
-	return nil
-}

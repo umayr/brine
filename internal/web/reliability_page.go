@@ -22,30 +22,6 @@ import (
 // Settings, Reliability, and a stack's own choice on its Details. An owner's
 // browser session sets both.
 
-// EnableReliability is startup-only: waits names the services of a stack that
-// wait for storage, and since when.
-func (h *Handler) EnableReliability(waits func(*store.Stack) ([]string, time.Time)) {
-	h.storageWaits = waits
-}
-
-// markWaiting marks the containers of a stack that wait for storage.
-func (h *Handler) markWaiting(st *store.Stack, list []engine.ContainerInfo) []engine.ContainerInfo {
-	if h.storageWaits == nil {
-		return list
-	}
-	waits, _ := h.storageWaits(st)
-	if len(waits) == 0 {
-		return list
-	}
-	list = slices.Clone(list)
-	for i, c := range list {
-		if c.Stack == st.Name && c.HoldsStorage && c.State != "running" && slices.Contains(waits, serviceOf(c, st.Name)) {
-			list[i].WaitsForStorage = true
-		}
-	}
-	return list
-}
-
 type reliabilitySettingsData struct {
 	pageData
 	BrowserSession, On, Available bool
@@ -154,9 +130,7 @@ func (h *Handler) stackReliabilityOf(ctx context.Context, st *store.Stack) stack
 	if does, said := h.checksStorage(ctx, st); said && !does {
 		v.Off = "Not supported: the agent on this stack's host is older, or may not deploy."
 	}
-	if h.storageWaits != nil {
-		v.Waits, v.Since = h.storageWaits(st)
-	}
+	v.Waits, v.Since = h.deploys.Waits(st)
 	return v
 }
 
@@ -179,7 +153,7 @@ func (h *Handler) holdable(ctx context.Context, st *store.Stack, containers []en
 
 // checksStorage is whether the agent on the stack's host does, if it has said.
 func (h *Handler) checksStorage(ctx context.Context, st *store.Stack) (does, said bool) {
-	host, ok := h.deployHost(st)
+	host, ok := h.deploys.Host(st)
 	if !ok {
 		return false, false
 	}

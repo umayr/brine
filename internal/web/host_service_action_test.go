@@ -22,7 +22,7 @@ type serviceRig struct {
 	*groupsRig
 	id     string
 	eng    *hosttest.Engine
-	deploy *deployHost
+	deploy *hosttest.DeployHost
 	store  *store.FSStore
 	web    string // the id of a running service container
 	old    string // the id of a stopped one
@@ -56,10 +56,10 @@ func newServiceRig(t *testing.T, access agentapi.Access, actions []string) *serv
 	if err := st.SetHost("app", id); err != nil {
 		t.Fatal(err)
 	}
-	dh := &deployHost{actions: actions}
-	dir := &deployDir{host: dh, listed: []hosts.Host{{ID: id, Name: "alpha", Connected: true}}}
+	dh := &hosttest.DeployHost{Actions: actions}
+	dir := &hosttest.DeployDir{Host: dh, Listed: []hosts.Host{{ID: id, Name: "alpha", Connected: true}}}
 	rig.handler.store = st
-	rig.handler.EnableHostDeploys(hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil))
+	enableDeploys(t, rig.handler, hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil), false)
 	return &serviceRig{groupsRig: rig, id: id, eng: eng, deploy: dh, store: st,
 		web: hosttest.ContainerID("app-web"), old: hosttest.ContainerID("app-old")}
 }
@@ -81,10 +81,10 @@ func TestManagedContainerOnAHostGoesThroughTheAgent(t *testing.T) {
 
 	for i, tc := range []struct{ verb, container string }{{"start", r.old}, {"stop", r.web}, {"restart", r.web}} {
 		w := r.post(action(r.id, tc.container, tc.verb), nil)
-		if w.Code != http.StatusOK || r.deploy.applies != i+1 {
-			t.Fatalf("%s: %d %s applies=%d", tc.verb, w.Code, w.Body, r.deploy.applies)
+		if w.Code != http.StatusOK || r.deploy.Applies != i+1 {
+			t.Fatalf("%s: %d %s applies=%d", tc.verb, w.Code, w.Body, r.deploy.Applies)
 		}
-		req := r.deploy.planReqs[len(r.deploy.planReqs)-1].GetRequest()
+		req := r.deploy.PlanReqs[len(r.deploy.PlanReqs)-1].GetRequest()
 		service := "web"
 		if tc.container == r.old {
 			service = "worker"
@@ -96,8 +96,8 @@ func TestManagedContainerOnAHostGoesThroughTheAgent(t *testing.T) {
 	if len(r.eng.Changes()) != 0 {
 		t.Fatalf("the engine was asked directly: %v", r.eng.Changes())
 	}
-	if w := r.post(action(r.id, r.web, "stop"), url.Values{"emergency": {"1"}}); w.Code != http.StatusOK || len(r.eng.Changes()) != 1 || r.deploy.applies != 3 {
-		t.Fatalf("emergency stop: %d %s changes=%v applies=%d", w.Code, w.Body, r.eng.Changes(), r.deploy.applies)
+	if w := r.post(action(r.id, r.web, "stop"), url.Values{"emergency": {"1"}}); w.Code != http.StatusOK || len(r.eng.Changes()) != 1 || r.deploy.Applies != 3 {
+		t.Fatalf("emergency stop: %d %s changes=%v applies=%d", w.Code, w.Body, r.eng.Changes(), r.deploy.Applies)
 	}
 }
 
@@ -109,8 +109,8 @@ func TestManagedContainerOnAHostStaysDillsUnlessBrineDeploysItThere(t *testing.T
 		code    int
 		text    string
 	}{
-		"the agent does not list the action": {func(r *serviceRig) { r.deploy.actions = []string{"up", "stop"} }, http.StatusConflict, "Nothing was sent"},
-		"the agent refuses the plan":         {func(r *serviceRig) { r.deploy.refusal = &agentapi.Refusal{Reason: "stack_busy"} }, http.StatusConflict, "stack_busy"},
+		"the agent does not list the action": {func(r *serviceRig) { r.deploy.Actions = []string{"up", "stop"} }, http.StatusConflict, "Nothing was sent"},
+		"the agent refuses the plan":         {func(r *serviceRig) { r.deploy.Refusal = &agentapi.Refusal{Reason: "stack_busy"} }, http.StatusConflict, "stack_busy"},
 		"the stack deploys to another host":  {func(r *serviceRig) { _ = r.store.SetHost("app", "elsewhere") }, http.StatusConflict, textManaged},
 		"the stack deploys to this machine":  {func(r *serviceRig) { _ = r.store.SetHost("app", "") }, http.StatusConflict, textManaged},
 		"the stack is not Brine's":           {func(r *serviceRig) { _ = r.store.Delete("app") }, http.StatusConflict, textManaged},
@@ -119,8 +119,8 @@ func TestManagedContainerOnAHostStaysDillsUnlessBrineDeploysItThere(t *testing.T
 			r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY, allActions)
 			tc.prepare(r)
 			w := r.post(action(r.id, r.web, "restart"), nil)
-			if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.text) || r.deploy.applies != 0 || len(r.eng.Changes()) != 0 {
-				t.Fatalf("%d %s applies=%d changes=%v", w.Code, w.Body, r.deploy.applies, r.eng.Changes())
+			if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.text) || r.deploy.Applies != 0 || len(r.eng.Changes()) != 0 {
+				t.Fatalf("%d %s applies=%d changes=%v", w.Code, w.Body, r.deploy.Applies, r.eng.Changes())
 			}
 		})
 	}
@@ -139,8 +139,8 @@ func TestManagedContainerOnAHostStaysDillsUnlessBrineDeploysItThere(t *testing.T
 			}
 			r.eng.Add(c)
 			w := r.post(action(r.id, hosttest.ContainerID("odd"), "restart"), nil)
-			if w.Code != http.StatusConflict || r.deploy.applies != 0 || len(r.eng.Changes()) != 0 {
-				t.Fatalf("%d %s applies=%d changes=%v", w.Code, w.Body, r.deploy.applies, r.eng.Changes())
+			if w.Code != http.StatusConflict || r.deploy.Applies != 0 || len(r.eng.Changes()) != 0 {
+				t.Fatalf("%d %s applies=%d changes=%v", w.Code, w.Body, r.deploy.Applies, r.eng.Changes())
 			}
 		})
 	}
@@ -152,16 +152,16 @@ func TestManagedContainerOnAHostKeepsItsDenials(t *testing.T) {
 	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY, allActions)
 	path := action(r.id, r.web, "restart")
 	for name, header := range map[string]map[string]string{"an API token": hostsBearer(), "nobody": nil} {
-		if w := r.do("POST", path, header, nil); w.Code == http.StatusOK || r.deploy.applies != 0 {
-			t.Errorf("%s: %d applies=%d", name, w.Code, r.deploy.applies)
+		if w := r.do("POST", path, header, nil); w.Code == http.StatusOK || r.deploy.Applies != 0 {
+			t.Errorf("%s: %d applies=%d", name, w.Code, r.deploy.Applies)
 		}
 	}
-	if w := r.do("GET", path, r.session, nil); w.Code == http.StatusOK || r.deploy.applies != 0 {
+	if w := r.do("GET", path, r.session, nil); w.Code == http.StatusOK || r.deploy.Applies != 0 {
 		t.Errorf("a GET: %d", w.Code)
 	}
 	ro := newServiceRig(t, agentapi.Access_ACCESS_READ_ONLY, allActions)
-	if w := ro.post(action(ro.id, ro.web, "restart"), nil); w.Code != http.StatusForbidden || ro.deploy.applies != 0 {
-		t.Errorf("a read-only host: %d %s applies=%d", w.Code, w.Body, ro.deploy.applies)
+	if w := ro.post(action(ro.id, ro.web, "restart"), nil); w.Code != http.StatusForbidden || ro.deploy.Applies != 0 {
+		t.Errorf("a read-only host: %d %s applies=%d", w.Code, w.Body, ro.deploy.Applies)
 	}
 	// A read-only host offers no service buttons either.
 	if group := ro.get("/web/host-groups/" + ro.id).Body.String(); strings.Contains(group, `hx-post="/web/hosts/`+ro.id+`/containers/`+ro.web+`/restart"`) {
@@ -177,11 +177,11 @@ func TestManagedContainerOnAHostKeepsItsDenials(t *testing.T) {
 // sent.
 func TestManagedContainerOnAHostWithNoFinalRecordIsUnknown(t *testing.T) {
 	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY, allActions)
-	r.deploy.noResult = true
+	r.deploy.NoResult = true
 	w := r.post(action(r.id, r.web, "restart"), nil)
 	notice := w.Header().Get("HX-Trigger")
-	if w.Code != http.StatusOK || r.deploy.applies != 1 {
-		t.Fatalf("%d %s applies=%d", w.Code, w.Body, r.deploy.applies)
+	if w.Code != http.StatusOK || r.deploy.Applies != 1 {
+		t.Fatalf("%d %s applies=%d", w.Code, w.Body, r.deploy.Applies)
 	}
 	for _, want := range []string{"Result unknown", "The result is unknown; the container was read again.", `"tone":"warn"`} {
 		if !strings.Contains(notice, want) {
@@ -200,7 +200,7 @@ func TestManagedContainerOnAHostWithNoFinalRecordIsUnknown(t *testing.T) {
 // A service action that did not succeed is not shown as one.
 func TestManagedContainerOnAHostSaysWhenItDidNotSucceed(t *testing.T) {
 	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY, allActions)
-	r.deploy.outcome = "failed"
+	r.deploy.Outcome = "failed"
 	w := r.post(action(r.id, r.web, "restart"), nil)
 	notice := w.Header().Get("HX-Trigger")
 	if w.Code != http.StatusOK || !strings.Contains(notice, "ended failed") || !strings.Contains(notice, "History") {

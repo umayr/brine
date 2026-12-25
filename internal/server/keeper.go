@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -342,7 +342,7 @@ func (k *keeper) storage(a *keptApp, looked func()) {
 		return
 	}
 	_, may := k.work.May(k.ctx, s.stack)
-	if errors.Is(may, web.ErrStoppedByPerson) {
+	if errors.Is(may, deploys.ErrStoppedByPerson) {
 		return // Docker tries restart = "always" even then
 	}
 	if !gone {

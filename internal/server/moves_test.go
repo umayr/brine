@@ -236,7 +236,7 @@ func TestMoveOfAStackThroughItsPages(t *testing.T) {
 			t.Errorf("delete %s: %d %s", body, w.Code, w.Body)
 		}
 	}
-	if err := r.s.deploys.NotMoving(t.Context(), "example"); !errors.Is(err, hostdeploy.ErrStackMoving) {
+	if err := r.s.deploys.Requests.NotMoving(t.Context(), "example"); !errors.Is(err, hostdeploy.ErrStackMoving) {
 		t.Errorf("the hold: %v", err)
 	}
 	// The record on disk holds it too.

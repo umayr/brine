@@ -23,14 +23,14 @@ func (d *webhookDispatcher) DueUpdates(ctx context.Context, t webhooks.Trigger) 
 	if err != nil {
 		return nil
 	}
-	return d.s.web.DueUpdates(st, t)
+	return d.s.deploys.Offers(st, t).Due
 }
 
 // settleRule ends the change of recipe of an update rule's request, whose deploy
 // rec is. It may run twice.
 func (d *webhookDispatcher) settleRule(ctx context.Context, t webhooks.Trigger, r webhooks.IncomingRequest, rec *hostdeploy.Record) {
 	if t.Action == webhooks.ActionAutoUpdate && r.Change != nil {
-		d.s.web.SettleRuleUpdate(ctx, rec, *r.Change)
+		d.s.deploys.SettleRuleUpdate(ctx, rec, *r.Change)
 	}
 }
 
@@ -42,7 +42,7 @@ func (d *webhookDispatcher) Busy(ctx context.Context, t webhooks.Trigger) bool {
 		return false
 	}
 	st, err := d.findStack(ctx, t.StackID)
-	return err == nil && d.s.deploys.Occupied(st.Name, st.CreatedAt)
+	return err == nil && d.s.deploys.Requests.Occupied(st.Name, st.CreatedAt)
 }
 
 // webhookRequestKey carries the incoming request's ID to the deploy it sends,
@@ -77,7 +77,7 @@ func (d *webhookDispatcher) Settled(r webhooks.IncomingRequest) bool {
 	if d.s.deploys == nil {
 		return false
 	}
-	rec, err := d.s.deploys.Store.Load(r.Deploy.Stack, r.Deploy.ID)
+	rec, err := d.s.deploys.Requests.Store.Load(r.Deploy.Stack, r.Deploy.ID)
 	return err == nil && !rec.Unresolved()
 }
 
@@ -88,7 +88,7 @@ func (d *webhookDispatcher) Settle(ctx context.Context, t webhooks.Trigger, r we
 	if d.s.deploys == nil {
 		return webhooks.TriggerResult{}, false
 	}
-	rec, err := d.s.deploys.Await(ctx, r.Deploy.Stack, r.Deploy.ID)
+	rec, err := d.s.deploys.Requests.Await(ctx, r.Deploy.Stack, r.Deploy.ID)
 	if err != nil {
 		return webhooks.TriggerResult{}, false
 	}

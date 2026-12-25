@@ -127,21 +127,21 @@ func (h *Handler) catalogHost(ctx context.Context, id string) (catalogTarget, er
 	}
 	ask := hostdeploy.LocalHost
 	if id != "" {
-		if !h.hostDeployOn() {
+		if !h.deploys.PairedOn() {
 			return target, errors.New("Paired hosts are off.")
 		}
 		if _, paired := h.hosts.dir.Get(id); !paired {
 			return target, errors.New("That host is not paired.")
 		}
 		ask = id
-	} else if !h.localDeployOn() {
+	} else if !h.deploys.LocalOn() {
 		target.NoSecrets = "Brine cannot write secrets on this machine."
 		return target, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, catalogHostTimeout)
 	defer cancel()
 	var d *agentapi.DescribeResponse
-	client, err := h.deployClient(ask)
+	client, err := h.deploys.Client(ask)
 	if err == nil {
 		d, err = client.Describe(ctx, &agentapi.DescribeRequest{})
 	}
@@ -294,24 +294,11 @@ func (h *Handler) writeSecret(ctx context.Context, r *http.Request, name string,
 	if err != nil {
 		return err
 	}
-	host, deploys := h.deployHost(stack)
-	if !deploys {
-		return hostdeploy.ErrNotDeployable
-	}
 	snapshot, err := h.secrets.Store.Load(name)
 	if err != nil {
 		return err
 	}
-	vars, err := h.hostVariables(name)
-	if err != nil {
-		return err
-	}
-	src, err := h.hostSource(ctx, stack)
-	if err != nil {
-		return err
-	}
-	return h.hostDeploy.TypeSecret(ctx, hostdeploy.PlanInput{Stack: name, Host: host, Entrypoint: stack.EffectiveEntrypoint(), Variables: vars, Source: src},
-		s.Name, snapshot.Revision, h.auth.User(r), s.Value)
+	return h.deploys.TypeSecret(ctx, stack, s.Name, snapshot.Revision, h.auth.User(r), s.Value)
 }
 
 // ---------------------------------------------------------------- API

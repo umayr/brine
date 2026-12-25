@@ -39,11 +39,11 @@ func TestMoveAStackOffALostHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	// While the host is paired it may still answer.
-	r.dir.listed[0].Connected = false
+	r.dir.Listed[0].Connected = false
 	if move("web"); offered() || bound() != "h1" {
 		t.Fatal("moved over a request the paired host may answer")
 	}
-	r.dir.listed = r.dir.listed[1:]
+	r.dir.Listed = r.dir.Listed[1:]
 	if !offered() {
 		t.Fatal("not offered for a removed host")
 	}
@@ -60,7 +60,7 @@ func TestMoveAStackOffALostHost(t *testing.T) {
 	if got, err := r.svc.Store.Load("web", unresolved.RequestID); err != nil || !got.HostGone || got.State != hostdeploy.StateSending || got.Outcome != "" {
 		t.Fatalf("the old request: %+v %v", got, err)
 	}
-	if got, err := r.handler.HostUnresolved("web"); err != nil || got {
+	if got, err := r.handler.deploys.Unresolved("web"); err != nil || got {
 		t.Fatalf("still blocked: %v %v", got, err)
 	}
 	// The history still lists what went to the old host, so it names none.

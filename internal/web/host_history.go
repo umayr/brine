@@ -89,7 +89,7 @@ type localHostCache struct {
 
 // localHost is Brine's own machine as a host, when its agent runs.
 func (h *Handler) localHost(ctx context.Context) (hosts.Host, bool) {
-	if !h.localDeployOn() {
+	if !h.deploys.LocalOn() {
 		return hosts.Host{}, false
 	}
 	h.localCache.mu.Lock()
@@ -101,7 +101,7 @@ func (h *Handler) localHost(ctx context.Context) (hosts.Host, bool) {
 	// down does not make every refresh wait for the timeout under the lock.
 	host := hosts.Host{ID: hostdeploy.LocalHost, Name: thisHost}
 	h.localCache.host, h.localCache.at = host, time.Now()
-	client, err := h.deployClient(hostdeploy.LocalHost)
+	client, err := h.deploys.Client(hostdeploy.LocalHost)
 	if err != nil {
 		return host, true
 	}
@@ -156,10 +156,10 @@ func (d withLocalHost) Get(id string) (hosts.Host, bool) {
 
 func (d withLocalHost) Client(id string) (agentapi.HostServiceClient, error) {
 	if id == hostdeploy.LocalHost {
-		if !d.h.localDeployOn() {
+		if !d.h.deploys.LocalOn() {
 			return nil, hosts.ErrNotFound
 		}
-		return d.h.deployClient(id)
+		return d.h.deploys.Client(id)
 	}
 	if d.paired == nil {
 		return nil, hosts.ErrNotFound
@@ -172,7 +172,7 @@ func (d withLocalHost) Client(id string) (agentapi.HostServiceClient, error) {
 func (h *Handler) hostPageAllowed(w http.ResponseWriter, r *http.Request, id string) bool {
 	if id == hostdeploy.LocalHost {
 		w.Header().Set("Cache-Control", "no-store")
-		if !h.localDeployOn() {
+		if !h.deploys.LocalOn() {
 			http.NotFound(w, r)
 			return false
 		}

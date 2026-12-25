@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
@@ -79,9 +80,10 @@ func enableFixtureMoves(handler *web.Handler, stacks *store.FSStore, dir string)
 	}
 	handler.EnableHosts(lab.Manager(), lab.Manager())
 	service := moves.Open(filepath.Join(dir, "moves"), work)
-	deploys := hostdeploy.New(lab.Manager(), hostdeploy.NewStore(filepath.Join(dir, "host-deploys")), nil)
-	deploys.Moving, deploys.Moved = service.Held, service.Arrived
-	handler.EnableHostDeploys(deploys)
+	if err := enableDeploys(handler, stacks, &deploys.Hosts{Paired: lab.Manager()}, dir, service); err != nil {
+		stop()
+		return nil, err
+	}
 	handler.EnableMoves(service)
 	ctx, cancel := context.WithCancel(context.Background())
 	go service.Run(ctx)

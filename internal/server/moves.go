@@ -1,8 +1,5 @@
 package server
 
-// moveWork is what a stack's move asks of Brine: its deploy service, its hosts
-// and the stack's files. The move's own calls pass the hold it puts on the stack.
-
 import (
 	"context"
 	"log"
@@ -10,14 +7,18 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/moves"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-type moveWork struct{ s *Server }
+// moveWork is what a stack's move asks of Brine.
+type moveWork struct {
+	deploys.MoveWork
+	s *Server
+}
 
 var _ moves.Work = moveWork{}
 
@@ -27,8 +28,8 @@ func (s *Server) enableMoves() {
 	if s.web == nil || s.store == nil || s.cfg.DataDir == "" {
 		return
 	}
-	s.moves = moves.Open(filepath.Join(s.cfg.DataDir, "moves"), moveWork{s})
-	s.hostDeploys().Moving, s.hostDeploys().Moved = s.moves.Held, s.moves.Arrived
+	s.moves = moves.Open(filepath.Join(s.cfg.DataDir, "moves"), moveWork{deploys.MoveWork{Deploys: s.deploys}, s})
+	s.deploys.Requests.Moving, s.deploys.Requests.Moved = s.moves.Held, s.moves.Arrived
 	s.web.EnableMoves(s.moves)
 }
 
@@ -41,63 +42,6 @@ func (s *Server) startMoves(ctx context.Context) (wait func()) {
 		s.moves.Run(ctx)
 	}()
 	return func() { <-done }
-}
-
-func (w moveWork) Client(host string) (agentapi.HostServiceClient, error) {
-	return w.s.deployDirectory().Client(host)
-}
-
-func (w moveWork) Against(ctx context.Context, m moves.Move) ([]moves.Reason, bool) {
-	return w.s.web.MoveAgainst(ctx, m)
-}
-
-func (w moveWork) Target(stack string) (string, error) { return w.s.web.MoveTarget(stack) }
-
-func (w moveWork) SetTarget(ctx context.Context, m moves.Move, host string) error {
-	return w.s.web.SetMoveTarget(ctx, m, host)
-}
-
-func (w moveWork) Survey(ctx context.Context, m moves.Move, measuring func(*agentapi.MoveItem)) (*agentapi.MoveSurvey, error) {
-	in, err := w.s.web.MoveInput(ctx, m, m.From.ID, hostdeploy.ActionUp)
-	if err != nil {
-		return nil, err
-	}
-	return w.s.deploys.SurveyMove(hostdeploy.ForMove(ctx), in, measuring)
-}
-
-func (w moveWork) Check(ctx context.Context, m moves.Move, survey *agentapi.MoveSurvey) (*agentapi.MoveTarget, error) {
-	in, err := w.s.web.MoveInput(ctx, m, m.To.ID, hostdeploy.ActionUp)
-	if err != nil {
-		return nil, err
-	}
-	return w.s.deploys.CheckMoveTarget(hostdeploy.ForMove(ctx), in, survey)
-}
-
-func (w moveWork) Down(ctx context.Context, m moves.Move, host string, planned func(string) error) error {
-	in, err := w.s.web.MoveInput(ctx, m, host, hostdeploy.ActionDown)
-	if err != nil {
-		return err
-	}
-	in.Check = func(rec *hostdeploy.Record) error { return planned(rec.RequestID) }
-	_, err = w.s.deploys.Automate(hostdeploy.ForMove(ctx), in, nil)
-	return err
-}
-
-func (w moveWork) Record(stack, request string) (*hostdeploy.Record, error) {
-	return w.s.deploys.Store.Load(stack, request)
-}
-
-func (w moveWork) Settled(ctx context.Context, stack, request string) (*hostdeploy.Record, error) {
-	rec, err := w.s.deploys.Await(ctx, stack, request)
-	if err == nil && rec == nil {
-		return nil, hostdeploy.ErrNotFound
-	}
-	return rec, err
-}
-
-func (w moveWork) Hold(ctx context.Context, stack string) (func(), error) {
-	// A return can begin while the move still holds the stack.
-	return w.s.deploys.Hold(hostdeploy.ForMove(ctx), stack)
 }
 
 // Tell records how a step ended in the audit log, in the name of whoever started

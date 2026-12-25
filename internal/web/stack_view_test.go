@@ -40,15 +40,6 @@ func TestClassifyUnhealthyRunningIsAProblem(t *testing.T) {
 	}
 }
 
-func TestServiceOf(t *testing.T) {
-	if got := serviceOf(ci("ingest-worker-3", "worker", "running", ""), "ingest"); got != "worker" {
-		t.Errorf("label service = %q", got)
-	}
-	if got := serviceOf(engine.ContainerInfo{Name: "ingest-api-12"}, "ingest"); got != "api" {
-		t.Errorf("derived service = %q", got)
-	}
-}
-
 func TestSummarizeStackUnavailableIsNotZero(t *testing.T) {
 	s := summarizeStack("x", nil, false)
 	if s.Available || s.Label != "Unavailable" || s.Tone != "unknown" || s.Chip != chipAttention {

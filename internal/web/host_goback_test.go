@@ -2,10 +2,7 @@ package web
 
 import (
 	"context"
-	"errors"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +13,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/hosttest"
 )
 
 // goBackRig is a stack deployed twice, first with the image "sha256:old", by a
@@ -24,14 +21,14 @@ import (
 func goBackRig(t *testing.T, target string) (r *deployRig, first, second *hostdeploy.Record) {
 	t.Helper()
 	r = rollbackRig(t, target)
-	r.host.pinned = true
-	r.host.images = []*agentapi.PlannedImage{planImage(webImage, "web")}
+	r.host.Pinned = true
+	r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(webImage, "web")}
 	ran := func(image string) *hostdeploy.Record {
-		r.host.resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}, Verb: "create", State: "done", ImageId: image}}
+		r.host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}, Verb: "create", State: "done", ImageId: image}}
 		return r.apply(t, r.plan(nil))
 	}
 	first, second = ran("sha256:old"), ran("sha256:new")
-	r.host.snapshots = []*agentapi.Snapshot{{SnapshotId: first.SnapshotID, Stack: "web", Digest: first.ArchiveDigest}}
+	r.host.Snapshots = []*agentapi.Snapshot{{SnapshotId: first.SnapshotID, Stack: "web", Digest: first.ArchiveDigest}}
 	return r, first, second
 }
 
@@ -54,7 +51,7 @@ func TestGoBackToAnEarlierVersion(t *testing.T) {
 				t.Fatalf("history: %s", history)
 			}
 
-			uploads := r.host.uploads
+			uploads := r.host.Uploads
 			review := r.plan(goBackForm(first))
 			for _, want := range []string{"data-host-go-back", "not data", "data-host-apply-button", "Go back on"} {
 				if !strings.Contains(review, want) {
@@ -67,13 +64,13 @@ func TestGoBackToAnEarlierVersion(t *testing.T) {
 				t.Fatalf("review gives the raw time: %s", review)
 			}
 			req := r.lastPlanned()
-			if r.host.uploads != uploads || req.GetImages()["web"] != "sha256:old" || req.GetPull() != agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED || !req.GetRollback() || req.GetRecipe().GetSnapshotId() != first.SnapshotID {
-				t.Fatalf("request: %v, %d uploads", req, r.host.uploads-uploads)
+			if r.host.Uploads != uploads || req.GetImages()["web"] != "sha256:old" || req.GetPull() != agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED || !req.GetRollback() || req.GetRecipe().GetSnapshotId() != first.SnapshotID {
+				t.Fatalf("request: %v, %d uploads", req, r.host.Uploads-uploads)
 			}
 
-			r.host.resources[0].ImageId = "sha256:old"
+			r.host.Resources[0].ImageId = "sha256:old"
 			rec := r.apply(t, review)
-			if rec.GoBack != first.RequestID || r.host.applied.GetRequest().GetImages()["web"] != "sha256:old" || r.host.uploads != uploads || recordAction(rec) != "deploy of "+earlierWhat(rec) {
+			if rec.GoBack != first.RequestID || r.host.Applied.GetRequest().GetImages()["web"] != "sha256:old" || r.host.Uploads != uploads || recordAction(rec) != "deploy of "+earlierWhat(rec) {
 				t.Fatalf("record: %+v", rec)
 			}
 			if page := r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, "stack-earlier-version") {
@@ -93,42 +90,16 @@ func TestGoBackSaysSavedDataCouldNotBeRead(t *testing.T) {
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r, first, _ := goBackRig(t, target)
-			r.host.saves, r.host.restoring = true, true
+			r.host.Saves, r.host.Restoring = true, true
 			if review := r.plan(goBackForm(first)); strings.Contains(review, "data-host-offers-unread") {
 				t.Fatalf("review: %s", review)
 			}
-			r.host.savedErr = context.DeadlineExceeded
+			r.host.SavedErr = context.DeadlineExceeded
 			review := r.plan(goBackForm(first))
 			if !strings.Contains(review, "data-host-offers-unread") || !strings.Contains(review, "data-host-apply-button") {
 				t.Fatalf("review: %s", review)
 			}
 		})
-	}
-}
-
-func TestPauseAutoDeploy(t *testing.T) {
-	r := rollbackRig(t, "paired")
-	repo, err := r.store.RepoDir("tracked")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(repo, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.store.CreateFromGit("tracked", &store.GitSource{URL: "https://example.invalid/tracked.git", Branch: "main", AutoDeploy: true}, "compose.pkl"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.handler.pauseAutoDeploy("tracked"); err != nil {
-		t.Fatal(err)
-	}
-	if stack, err := r.store.Get("tracked"); err != nil || stack.Git.AutoDeploy {
-		t.Fatalf("%+v %v", stack, err)
-	}
-	if err := r.handler.pauseAutoDeploy("web"); !errors.Is(err, ErrPauseAutoDeploy) {
-		t.Fatal(err)
 	}
 }
 
@@ -139,8 +110,8 @@ func TestGoBackRefusals(t *testing.T) {
 		break_ func(*deployRig, *hostdeploy.Record)
 		want   string
 	}{
-		"files gone": {func(r *deployRig, _ *hostdeploy.Record) { r.host.snapshots = nil }, "no longer has the files"},
-		"old agent":  {func(r *deployRig, _ *hostdeploy.Record) { r.host.pinned = false }, "cannot run recorded images"},
+		"files gone": {func(r *deployRig, _ *hostdeploy.Record) { r.host.Snapshots = nil }, "no longer has the files"},
+		"old agent":  {func(r *deployRig, _ *hostdeploy.Record) { r.host.Pinned = false }, "cannot run recorded images"},
 		"no image": {func(r *deployRig, first *hostdeploy.Record) {
 			first.Result = []byte(`{"outcome":"succeeded"}`)
 			if err := r.svc.Store.Save(first); err != nil {
@@ -155,23 +126,23 @@ func TestGoBackRefusals(t *testing.T) {
 			if strings.Contains(history, `"goback":"`+first.RequestID+`"`) || !strings.Contains(history, tc.want) {
 				t.Fatalf("history: %s", history)
 			}
-			plans := len(r.host.planReqs)
-			if out := r.plan(goBackForm(first)); len(r.host.planReqs) != plans || !strings.Contains(out, tc.want) || strings.Contains(out, "data-host-apply-button") {
+			plans := len(r.host.PlanReqs)
+			if out := r.plan(goBackForm(first)); len(r.host.PlanReqs) != plans || !strings.Contains(out, tc.want) || strings.Contains(out, "data-host-apply-button") {
 				t.Fatalf("review: %s", out)
 			}
 		})
 	}
 
 	r, first, _ := goBackRig(t, "local")
-	plans, applies := len(r.host.planReqs), r.host.applies
-	if w := r.do("POST", "/web/stacks/web/host/plan", map[string]string{"Cookie": r.session["Cookie"]}, goBackForm(first)); w.Code != 403 || len(r.host.planReqs) != plans {
+	plans, applies := len(r.host.PlanReqs), r.host.Applies
+	if w := r.do("POST", "/web/stacks/web/host/plan", map[string]string{"Cookie": r.session["Cookie"]}, goBackForm(first)); w.Code != 403 || len(r.host.PlanReqs) != plans {
 		t.Fatalf("without a CSRF token: %d", w.Code)
 	}
 	// An agent replaced by an older one after the review is not sent the request.
 	review := r.plan(goBackForm(first))
-	r.host.pinned = false
+	r.host.Pinned = false
 	w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}})
-	if w.Code != 409 || r.host.applies != applies || !strings.Contains(w.Body.String(), "cannot run recorded images") {
+	if w.Code != 409 || r.host.Applies != applies || !strings.Contains(w.Body.String(), "cannot run recorded images") {
 		t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 	}
 }
@@ -198,8 +169,8 @@ func TestGoBackNeverCrossesADeletedStack(t *testing.T) {
 	if history := r.historyPage(); strings.Contains(history, `"goback"`) {
 		t.Fatalf("history: %s", history)
 	}
-	plans := len(r.host.planReqs)
-	if out := r.plan(goBackForm(first)); len(r.host.planReqs) != plans || !strings.Contains(out, "deleted stack") || strings.Contains(out, "data-host-apply-button") {
+	plans := len(r.host.PlanReqs)
+	if out := r.plan(goBackForm(first)); len(r.host.PlanReqs) != plans || !strings.Contains(out, "deleted stack") || strings.Contains(out, "data-host-apply-button") {
 		t.Fatalf("review: %s", out)
 	}
 }
@@ -218,8 +189,8 @@ func TestGoBackStaysOnItsHostAndEngine(t *testing.T) {
 		if history := r.historyPage(); strings.Contains(history, `"goback":"`+first.RequestID+`"`) {
 			t.Fatalf("%s: offered: %s", want, history)
 		}
-		plans := len(r.host.planReqs)
-		if out := r.plan(goBackForm(first)); len(r.host.planReqs) != plans || !strings.Contains(out, want) {
+		plans := len(r.host.PlanReqs)
+		if out := r.plan(goBackForm(first)); len(r.host.PlanReqs) != plans || !strings.Contains(out, want) {
 			t.Fatalf("%s: %s", want, out)
 		}
 	}
@@ -232,9 +203,9 @@ func TestGoBackPausesAutoDeployBeforeSending(t *testing.T) {
 		t.Run(by, func(t *testing.T) {
 			r, _ := newLocalDeployRig(t)
 			gitAutoDeployStack(t, r)
-			r.host.actions, r.host.pinned = []string{"up", "recover"}, true
-			r.host.images = []*agentapi.PlannedImage{planImage(webImage, "web")}
-			r.host.resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "g-web", Service: "web"}, Verb: "create", State: "done", ImageId: "sha256:old"}}
+			r.host.Actions, r.host.Pinned = []string{"up", "recover"}, true
+			r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(webImage, "web")}
+			r.host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "g-web", Service: "web"}, Verb: "create", State: "done", ImageId: "sha256:old"}}
 			apply := func(body string, form url.Values) {
 				t.Helper()
 				form.Set("request", requestID(t, body))
@@ -249,7 +220,7 @@ func TestGoBackPausesAutoDeployBeforeSending(t *testing.T) {
 				t.Fatalf("%v %v", records, err)
 			}
 			first := records[0]
-			r.host.snapshots = []*agentapi.Snapshot{{SnapshotId: first.SnapshotID, Stack: "g", Digest: first.ArchiveDigest}}
+			r.host.Snapshots = []*agentapi.Snapshot{{SnapshotId: first.SnapshotID, Stack: "g", Digest: first.ArchiveDigest}}
 
 			on := func() bool {
 				stack, err := r.store.Get("g")
@@ -259,8 +230,8 @@ func TestGoBackPausesAutoDeployBeforeSending(t *testing.T) {
 				return stack.Git.AutoDeploy
 			}
 			sentWhileOn := false
-			r.host.onApply = func() { sentWhileOn = on() }
-			applies := r.host.applies
+			r.host.OnApply = func() { sentWhileOn = on() }
+			applies := r.host.Applies
 			if by == "page" {
 				review := r.post("/web/stacks/g/host/plan", goBackForm(first)).Body.String()
 				if !strings.Contains(review, `name="pause_auto_deploy"`) || !on() {
@@ -268,38 +239,24 @@ func TestGoBackPausesAutoDeployBeforeSending(t *testing.T) {
 				}
 				apply(review, url.Values{"pause_auto_deploy": {"on"}})
 			} else {
-				out, err := r.handler.AutomateHostGoBack(context.Background(), "g", "api: admin", first.RequestID, true)
+				out, err := r.handler.deploys.GoBack(context.Background(), "g", "api: admin", first.RequestID, true)
 				if err != nil || !out.Paused || !out.Sent || !out.Known || len(out.Changed) != 0 {
 					t.Fatalf("%+v %v", out, err)
 				}
 			}
-			if r.host.applies != applies+1 || sentWhileOn || on() {
-				t.Fatalf("applies %d, sent while on %v, on %v", r.host.applies-applies, sentWhileOn, on())
+			if r.host.Applies != applies+1 || sentWhileOn || on() {
+				t.Fatalf("applies %d, sent while on %v, on %v", r.host.Applies-applies, sentWhileOn, on())
 			}
 		})
 	}
 
 	// "web" is not a Git stack, so there is nothing to pause: refused, unsent.
 	r, first, _ := goBackRig(t, "paired")
-	applies := r.host.applies
+	applies := r.host.Applies
 	review := r.plan(goBackForm(first))
 	w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "pause_auto_deploy": {"on"}})
-	if w.Code != 409 || r.host.applies != applies || !strings.Contains(w.Body.String(), "could not be paused") {
+	if w.Code != 409 || r.host.Applies != applies || !strings.Contains(w.Body.String(), "could not be paused") {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
-	}
-}
-
-// An auto-deploy that was being planned when a go back paused it sends nothing.
-func TestAutoDeployPausedWhilePlanningSendsNothing(t *testing.T) {
-	r, _ := newLocalDeployRig(t)
-	gitAutoDeployStack(t, r)
-	r.host.onPlan = func() {
-		if err := r.handler.pauseAutoDeploy("g"); err != nil {
-			t.Error(err)
-		}
-	}
-	if _, err := r.handler.AutoDeployGit(context.Background(), "g"); !errors.Is(err, ErrGitAutoDeployOff) || r.host.applies != 0 {
-		t.Fatalf("%v, %d applies", err, r.host.applies)
 	}
 }
 
@@ -313,6 +270,7 @@ func TestGoBackNamesChangedVariables(t *testing.T) {
 	d := dill.New()
 	d.Variables = vars
 	r.handler.agent = agent.NewLocalAgent(r.local, d)
+	r.remake(t)
 	if err := vars.SetContext(context.Background(), "web", "ADDED", "synthetic-value", false, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +292,7 @@ func TestGoBackNamesImagesAndHistoryIsShort(t *testing.T) {
 	if named[0].Image != webImage || named[1].Image != "sha256:unrecorded" {
 		t.Fatalf("containers: %+v", named)
 	}
-	r.host.answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
+	r.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
 		return []*agentapi.PlannedChange{{Verb: "recreate", Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"},
 			Fields: []*agentapi.PlannedField{{Name: "image_id", Before: "new", After: "old"}}}}
 	}
@@ -344,7 +302,7 @@ func TestGoBackNamesImagesAndHistoryIsShort(t *testing.T) {
 			t.Fatalf("review lacks %q: %s", want, review)
 		}
 	}
-	r.host.resources = append(r.host.resources, &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "image", Name: "kept-web"}, Verb: "keep", State: "kept"})
+	r.host.Resources = append(r.host.Resources, &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "image", Name: "kept-web"}, Verb: "keep", State: "kept"})
 	r.apply(t, review)
 	history := r.historyPage()
 	for _, want := range []string{"data-details-toggle", "1 image kept"} {

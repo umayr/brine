@@ -13,12 +13,12 @@ const listedRequests = 20
 
 func (h hostStacks) PlanUp(r *http.Request, stack, actor string) (api.HostPlan, string, string) {
 	var none api.HostPlan
-	if h.s.web == nil || !h.s.web.HostDeployReady() {
+	if !h.s.deploys.Ready() {
 		return none, "host_not_deployable", ""
 	}
-	review, err := h.s.web.PlanRunStep(r.Context(), stack, apiActor(actor), hostdeploy.ActionUp)
+	review, err := h.s.deploys.PlanStep(r.Context(), stack, apiActor(actor), hostdeploy.ActionUp)
 	if err != nil {
-		return none, apiRefusalReason(h.s.web, err), apiRefusalWords(h.s.web, stack, err)
+		return none, h.s.deploys.ReasonInFull(err), apiRefusalWords(h.s.web, stack, err)
 	}
 	rec := review.Record
 	plan, err := hostdeploy.PlanOf(rec)
@@ -27,19 +27,19 @@ func (h hostStacks) PlanUp(r *http.Request, stack, actor string) (api.HostPlan, 
 	}
 	out := api.HostPlan{RequestID: rec.RequestID, Rollback: rec.Rollback(), Plan: planShown(r.Context(), rec.Plan, plan)}
 	if nothingToDo(plan) && !review.Unsettled {
-		h.s.web.DiscardUpdate(stack, rec.RequestID)
+		h.s.deploys.Discard(stack, rec.RequestID)
 		out.RequestID, out.UpToDate = "", true
 	}
 	return out, "", ""
 }
 
 func (h hostStacks) SendPlan(r *http.Request, stack, actor, request string) (*api.HostRequest, string, string) {
-	if h.s.web == nil || !h.s.web.HostDeployReady() {
+	if !h.s.deploys.Ready() {
 		return nil, "host_not_deployable", ""
 	}
-	out, err := h.s.web.SendPlanned(r.Context(), stack, apiActor(actor), request)
+	out, err := h.s.deploys.SendPlanned(r.Context(), stack, apiActor(actor), request)
 	if err != nil && !out.Sent {
-		return nil, apiRefusalReason(h.s.web, err), apiRefusalWords(h.s.web, stack, err)
+		return nil, h.s.deploys.ReasonInFull(err), apiRefusalWords(h.s.web, stack, err)
 	}
 	sent := h.requestShown(out.Record)
 	return &sent, "", ""
@@ -84,9 +84,9 @@ func (h hostStacks) sentRequests(r *http.Request, stack string) ([]*hostdeploy.R
 	if err != nil {
 		return nil, err
 	}
-	deploys := h.s.hostDeploys()
-	deploys.SettleOpen(r.Context(), stack, st.CreatedAt)
-	return deploys.Store.ListSince(stack, st.CreatedAt)
+	requests := h.s.deploys.Requests
+	requests.SettleOpen(r.Context(), stack, st.CreatedAt)
+	return requests.Store.ListSince(stack, st.CreatedAt)
 }
 
 func (h hostStacks) requestShown(rec *hostdeploy.Record) api.HostRequest {
@@ -97,7 +97,7 @@ func (h hostStacks) requestShown(rec *hostdeploy.Record) api.HostRequest {
 	case rec.Final() || rec.Fenced || rec.HostGone:
 		out.State = api.RequestEnded
 		out.Outcome, out.Reason = outcomeTold(hostdeploy.AutomateResult{Record: rec})
-	case rec.Outcome == hostdeploy.OutcomeRunning || h.s.hostDeploys().Follow(rec.Stack, rec.RequestID) != nil:
+	case rec.Outcome == hostdeploy.OutcomeRunning || h.s.deploys.Requests.Follow(rec.Stack, rec.RequestID) != nil:
 		out.State = api.RequestRunning
 	default:
 		out.State = api.RequestUnconfirmed

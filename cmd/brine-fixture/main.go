@@ -26,12 +26,12 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/catalog"
 	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
-	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -276,14 +276,15 @@ func main() {
 	}
 	// Every stack on this machine deploys through the synthetic agent, as it does
 	// through Brine's own. Activity's "deploys-off" mode leaves it out.
-	var deploys *hostdeploy.Store
+	var service *deploys.Service
 	if *activityMode != "deploys-off" {
-		closeLocal, records, err := enableFixtureLocalDeploys(webHandler, st, dir, *localDeploys, *syntheticRollback, eng, manager, logins)
+		deps := deploys.Deps{Stacks: fixtureStacks, Dill: ag.Dill(), Git: gr, Timeout: deployTimeout}
+		closeLocal, made, err := enableFixtureLocalDeploys(webHandler, st, deps, dir, *localDeploys, *syntheticRollback, eng, manager, logins)
 		if err != nil {
 			log.Fatal(err)
 		}
 		defer closeLocal()
-		deploys = records
+		service = made
 	}
 	webHandler.SetBringStart(filepath.Join(dir, "brought-in.json"))
 	if *syntheticWebhooks || *syntheticRollback || *scenario == "compose" && *withAuth {
@@ -314,12 +315,12 @@ func main() {
 		if err := authn.EnableLimitedTokens(dir); err != nil {
 			log.Fatal(err)
 		}
-		if err := enableFixtureAgents(webHandler, fixtureStacks, dir); err != nil {
+		if err := enableFixtureAgents(webHandler, fixtureStacks, service, dir); err != nil {
 			log.Fatal(err)
 		}
 	}
 	if *syntheticDeployed {
-		if err := seedDeployed(deploys, dir, st, variables); err != nil {
+		if err := seedDeployed(service.Requests.Store, dir, st, variables); err != nil {
 			log.Fatal(err)
 		}
 	}
@@ -329,8 +330,10 @@ func main() {
 			log.Fatal(err)
 		}
 		defer stop()
-		if err := fixtureStacks.activity.seedDeploys(deploys, dir); err != nil {
-			log.Fatal(err)
+		if service != nil {
+			if err := fixtureStacks.activity.seedDeploys(service.Requests.Store, dir); err != nil {
+				log.Fatal(err)
+			}
 		}
 	}
 	api.Mount(r, ag, fixtureStacks, rs, gr, timeouts, 30*time.Second)

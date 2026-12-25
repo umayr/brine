@@ -1,4 +1,4 @@
-package web
+package deploys
 
 import (
 	"encoding/json"
@@ -9,9 +9,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/store"
 )
 
 func recordOf(t *testing.T, req *agentapi.DeployRequest, changes ...*agentapi.PlannedChange) *hostdeploy.Record {
@@ -63,27 +61,12 @@ func TestRecoverSettlesTheDeployedRevision(t *testing.T) {
 			attempts := settleRecovers(tc.attempts)
 			slices.SortStableFunc(attempts, func(a, b deployAttempt) int { return b.StartedAt.Compare(a.StartedAt) })
 			got := deriveDeployed(attempts, at(4), time.Hour)
-			if tc.last == "" && got.State != deployedUnknown {
+			if tc.last == "" && got.State != StateUnknown {
 				t.Fatalf("got %+v, want unknown", got)
 			}
-			if tc.last != "" && (got.State != deployedAt || lastID(got) != tc.last) {
+			if tc.last != "" && (got.State != StateDeployed || lastID(got) != tc.last) {
 				t.Fatalf("got %+v, want %s", got, tc.last)
 			}
 		})
-	}
-}
-
-func TestInterruptedUpdateAttention(t *testing.T) {
-	now := time.Now()
-	in := attentionInput{Now: now, PendingAfter: time.Minute, Stacks: []*store.Stack{{Name: "web"}},
-		Containers: []engine.ContainerInfo{{Name: "web-app.dill-previous", Stack: "web"}}}
-	items := interruptedAttention(in, nil)
-	if len(items) != 1 || items[0].Action != "Recover" {
-		t.Fatalf("%+v", items)
-	}
-	sent := now.Add(-time.Second)
-	running := map[string]stackDeploy{"web": {Record: &hostdeploy.Record{Outcome: hostdeploy.OutcomeRunning, SentAt: &sent}}}
-	if items := interruptedAttention(in, running); len(items) != 0 {
-		t.Fatalf("a running update is not interrupted: %+v", items)
 	}
 }

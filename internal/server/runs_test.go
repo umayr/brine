@@ -350,7 +350,7 @@ func TestRunsRefuseAMovingStack(t *testing.T) {
 			if before.State != runs.Planned {
 				t.Fatalf("%+v", before)
 			}
-			s.hostDeploys().Moving = func(string) error { return hostdeploy.ErrStackMoving }
+			s.deploys.Requests.Moving = func(string) error { return hostdeploy.ErrStackMoving }
 			asked := host.sent()
 			if step := startRun(t, s, run.ID, before.ID); step.State != runs.Refused || step.Reason != "stack_moving" {
 				t.Errorf("start: %+v", step)

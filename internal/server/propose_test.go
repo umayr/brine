@@ -350,7 +350,7 @@ func TestAnAgentReadsSavesChecksAndPlans(t *testing.T) {
 	if rig.host.syntheticHost.sent() != 0 {
 		t.Fatal("something was planned or applied the normal way")
 	}
-	if records, err := rig.s.hostDeploys().Store.List("app"); err != nil || len(records) != 0 {
+	if records, err := rig.s.deploys.Requests.Store.List("app"); err != nil || len(records) != 0 {
 		t.Fatal("a deploy was recorded", records, err)
 	}
 	if after := treeOf(t, filepath.Join(rig.dir, "stacks")); after != before {
@@ -585,7 +585,7 @@ func TestAWaitingDraftIsNoSource(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		current, _, err := rig.s.hostDeploys().Current(t.Context(), st.Name)
+		current, _, err := rig.s.deploys.Requests.Current(t.Context(), st.Name)
 		if err != nil {
 			t.Fatal(err)
 		}

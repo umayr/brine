@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/metricshistory"
 )
@@ -40,7 +41,7 @@ func (s *Server) startMetricsHistory() (stop func()) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		store.Run(ctx, historyDirectory{s.deployDirectory()}, metricshistory.Interval, historyRescan)
+		store.Run(ctx, historyDirectory{s.hosts}, metricshistory.Interval, historyRescan)
 	}()
 	return func() {
 		cancel()
@@ -51,15 +52,15 @@ func (s *Server) startMetricsHistory() (stop func()) {
 
 // historyDirectory lists Brine's own agent and the paired hosts that are
 // connected and offer metrics.
-type historyDirectory struct{ d *deployDirectory }
+type historyDirectory struct{ d *deploys.Hosts }
 
 func (h historyDirectory) Hosts() []string {
 	var ids []string
-	if h.d.local != nil {
+	if h.d.Local != nil {
 		ids = append(ids, hostdeploy.LocalHost)
 	}
-	if h.d.paired != nil {
-		for _, host := range h.d.paired.List() {
+	if h.d.Paired != nil {
+		for _, host := range h.d.Paired.List() {
 			if host.Connected && host.ID != hostdeploy.LocalHost && slices.Contains(host.Description.GetFeatures(), agentapi.Feature_FEATURE_HOST_METRICS) {
 				ids = append(ids, host.ID)
 			}

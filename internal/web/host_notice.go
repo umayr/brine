@@ -11,10 +11,8 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostengine"
 	"github.com/umayr/brine/internal/hosts"
 )
 
@@ -56,18 +54,12 @@ func timeoutText(d time.Duration) string {
 	return strconv.Itoa(int(d.Round(time.Second)/time.Second)) + " s"
 }
 
-// isReadTimeout is whether a read ended because its deadline passed, whichever
-// side noticed first: this process's context or the agent link's gRPC status.
-func isReadTimeout(err error) bool {
-	return errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded
-}
-
 // readFailed is a read's error, marked as a timeout when the read's own
 // deadline has passed. The agent gets the same deadline and can notice it
 // first: an older agent then answers that its engine is not answering, which
 // must not make a slow engine look down.
 func readFailed(ctx context.Context, err error) error {
-	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && !isReadTimeout(err) {
+	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && !hostengine.TimedOut(err) {
 		return errors.Join(ctx.Err(), err)
 	}
 	return err
