@@ -60,15 +60,15 @@ func NewDockerEngineAt(endpoint string) (*DockerEngine, error) {
 	return &DockerEngine{cli: cli}, nil
 }
 
-func (d *DockerEngine) PullImage(ctx context.Context, img string, w io.Writer) error {
+func (d *DockerEngine) PullImage(ctx context.Context, img string, o PullOptions, w io.Writer) error {
 	if err := pullSlots.Acquire(ctx, 1); err != nil {
 		return err
 	}
 	defer pullSlots.Release(1)
 	logger.Debug("pulling image", "image", img)
-	options := imagetypes.PullOptions{Platform: PlatformFrom(ctx)}
-	if l, ok := loginFrom(ctx); ok {
-		auth, err := registry.EncodeAuthConfig(registry.AuthConfig{Username: l.username, Password: l.password, ServerAddress: l.registry})
+	options := imagetypes.PullOptions{Platform: o.Platform}
+	if l := o.Login; l != nil {
+		auth, err := registry.EncodeAuthConfig(registry.AuthConfig{Username: l.Username, Password: l.Password, ServerAddress: l.Registry})
 		if err != nil {
 			return errors.New("the login cannot be sent to the engine")
 		}
@@ -147,7 +147,7 @@ func formatBytes(b int64) string {
 	return fmt.Sprintf("%.1f %cB", float64(b)/float64(div), "KMGTPE"[exp])
 }
 
-func (d *DockerEngine) ImageExists(ctx context.Context, img string) (bool, error) {
+func (d *DockerEngine) ImageExists(ctx context.Context, img, platform string) (bool, error) {
 	inspect, err := d.cli.ImageInspect(ctx, img)
 	if err != nil {
 		if cerrdefs.IsNotFound(err) {
@@ -156,11 +156,11 @@ func (d *DockerEngine) ImageExists(ctx context.Context, img string) (bool, error
 		return false, err
 	}
 	// A local image of another platform does not satisfy the requested one.
-	return platformMatches(ctx, inspect.Os, inspect.Architecture, inspect.Variant, true), nil
+	return platformMatches(platform, inspect.Os, inspect.Architecture, inspect.Variant, true), nil
 }
 
 // LocalImageID returns the local image ID, or "" when the image is absent.
-func (d *DockerEngine) LocalImageID(ctx context.Context, img string) (string, error) {
+func (d *DockerEngine) LocalImageID(ctx context.Context, img, platform string) (string, error) {
 	inspect, err := d.cli.ImageInspect(ctx, img)
 	if err != nil {
 		if cerrdefs.IsNotFound(err) {
@@ -171,7 +171,7 @@ func (d *DockerEngine) LocalImageID(ctx context.Context, img string) (string, er
 	if inspect.ID == "" {
 		return "", fmt.Errorf("inspect image %q returned an empty ID; image may be retained", img)
 	}
-	if !platformMatches(ctx, inspect.Os, inspect.Architecture, inspect.Variant, true) {
+	if !platformMatches(platform, inspect.Os, inspect.Architecture, inspect.Variant, true) {
 		return "", nil
 	}
 	return inspect.ID, nil
@@ -275,21 +275,23 @@ func secretBinds(secrets []config.ResolvedSecret) []mount.Mount {
 	return mounts
 }
 
-func (d *DockerEngine) StartService(ctx context.Context, name string, svc *config.Service, stackName string) (string, error) {
-	secrets, target, err := secretMounts(ctx, name, svc)
+func (d *DockerEngine) StartService(ctx context.Context, name string, svc *config.Service, stackName string, o StartOptions) (string, error) {
+	return d.startService(ctx, name, svc, stackName, o, "")
+}
+
+// startService only tries the service as the container named probe, if there is
+// one (ProbeService).
+func (d *DockerEngine) startService(ctx context.Context, name string, svc *config.Service, stackName string, o StartOptions, probe string) (string, error) {
+	secrets, target, err := secretMounts(o.Files, name, svc)
 	if err != nil {
 		return "", err
 	}
 	if len(secrets) > 0 {
-		if err := d.secretFilesSupported(ctx); err != nil {
+		if err := d.SecretFilesSupported(ctx); err != nil {
 			return "", err
 		}
 	}
-	return d.startService(ctx, name, svc, stackName, secrets, target)
-}
-
-func (d *DockerEngine) startService(ctx context.Context, name string, svc *config.Service, stackName string, secrets []config.ResolvedSecret, target string) (string, error) {
-	if svc.RequiresPrivilege() && !privilegeAuthorized(ctx, d) {
+	if svc.RequiresPrivilege() && o.Privilege.engine != Engine(d) {
 		return "", privilegeError(svc)
 	}
 	for key := range svc.Labels {
@@ -330,7 +332,6 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		}
 	}
 
-	probe := probing(ctx)
 	mounts, tmpfsMap, err := d.volumeMounts(ctx, name, volumes, stackName, probe)
 	if err != nil {
 		return "", err
@@ -371,8 +372,6 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 	}
 	if target == config.SecretFileTarget {
 		labels[SecretFilesLabel] = "1"
-	} else if len(secrets) > 0 {
-		labels[SecretEnabledLabel] = "true"
 	}
 	if len(svc.CarriedVolumes) > 0 {
 		labels[CarriedVolumesLabel] = "1"
@@ -529,7 +528,7 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		removeFailed = nil
 	}
 	if err := startCreated(ctx, ctx, name, containerName, resp.ID, func() error {
-		if err := beforeStart(ctx, resp.ID); err != nil {
+		if err := o.beforeStart(ctx, resp.ID); err != nil {
 			return err
 		}
 		return propagationRejected(name, volumes, d.cli.ContainerStart(ctx, resp.ID, container.StartOptions{}))

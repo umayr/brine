@@ -253,7 +253,7 @@ func (s *surveying) source(ctx context.Context) error {
 		return err
 	}
 	h, ev := s.host, s.ev
-	for _, err := range []error{h.notMoving(ctx, s.all, s.engineID, s.stack), h.checkKept(s.stack)} {
+	for _, err := range []error{h.notMoving(ctx, s.engine, s.engineID, s.stack), h.checkKept(s.stack)} {
 		if err := s.refused(ctx, err); err != nil {
 			return err
 		}
@@ -265,7 +265,7 @@ func (s *surveying) source(ctx context.Context) error {
 		}
 	}
 	services := slices.Sorted(maps.Keys(ev.cfg.Services))
-	left, err := h.leftovers(ctx, s.all, s.engineID, s.stack, services)
+	left, err := h.leftovers(ctx, s.engine, s.engineID, s.stack, services)
 	if err != nil {
 		return err
 	}
@@ -360,7 +360,7 @@ func (s *surveying) volume(ctx context.Context, item MoveItem, own []string) err
 // them behind.
 func (s *surveying) anonymous(ctx context.Context, own []string) error {
 	for _, name := range own {
-		live, err := s.all.InspectConfig(ctx, name)
+		live, err := s.engine.InspectConfig(ctx, name)
 		if errors.Is(err, orchestrator.ErrNotFound) {
 			continue
 		}
@@ -463,7 +463,7 @@ func (s *surveying) stays(ctx context.Context, data moveData) error {
 	if s.ev.declaresFiles {
 		s.add(warn(MoveSecretsStay, Resource{}, "the secret files on the old host stay there until you remove them"))
 	}
-	names, err := s.all.ListStackVolumes(ctx, s.stack)
+	names, err := s.engine.ListStackVolumes(ctx, s.stack)
 	if err != nil {
 		return err
 	}
@@ -556,7 +556,7 @@ func (s *surveying) target(ctx context.Context, recipe Recipe, source MoveSurvey
 	if err := s.room(need.volumes, need.folders); err != nil {
 		return nil, err
 	}
-	moving := s.host.notMoving(ctx, s.all, s.engineID, s.stack)
+	moving := s.host.notMoving(ctx, s.engine, s.engineID, s.stack)
 	if err := s.refused(ctx, moving); err != nil {
 		return nil, err
 	}
@@ -564,13 +564,13 @@ func (s *surveying) target(ctx context.Context, recipe Recipe, source MoveSurvey
 		return nil, nil
 	}
 	if ev.declaresFiles {
-		if err := s.refused(ctx, orchestrator.CheckSecretFilesSupported(ctx, s.all)); err != nil {
+		if err := s.refused(ctx, s.engine.SecretFilesSupported(ctx)); err != nil {
 			return nil, err
 		}
 	}
 	// As a draft it needs no secret file and has no digest to apply.
-	ev.request.Draft = true
-	prepared, err := s.host.dryRun(orchestrator.WithArrivingVolumes(ctx, arriving), ev)
+	ev.request.Draft, ev.arriving = true, arriving
+	prepared, err := s.host.dryRun(ctx, ev)
 	if err != nil {
 		return nil, s.refused(ctx, err)
 	}

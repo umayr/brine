@@ -30,7 +30,7 @@ func TestPodmanPullSendsTheLoginInItsHeader(t *testing.T) {
 		t.Fatal(err)
 	}
 	const password = "recognisable-7c21"
-	if err := engine.PullImage(WithLogin(context.Background(), "ghcr.io", "reader", password), "ghcr.io/acme/web:1", io.Discard); err != nil {
+	if err := engine.PullImage(context.Background(), "ghcr.io/acme/web:1", PullOptions{Login: &Login{"ghcr.io", "reader", password}}, io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	var got struct{ Username, Password string }
@@ -39,7 +39,7 @@ func TestPodmanPullSendsTheLoginInItsHeader(t *testing.T) {
 	if got.Username != "reader" || got.Password != password || strings.Contains(address, "reader") || strings.Contains(address, password) {
 		t.Fatal(address, string(raw))
 	}
-	if err := engine.PullImage(context.Background(), "ghcr.io/acme/web:1", io.Discard); err != nil || header != "e30=" { // {}
+	if err := engine.PullImage(context.Background(), "ghcr.io/acme/web:1", PullOptions{}, io.Discard); err != nil || header != "e30=" { // {}
 		t.Fatal(err, header)
 	}
 }

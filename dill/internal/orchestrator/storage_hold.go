@@ -99,14 +99,12 @@ func HeldBack(live *LiveConfig) bool {
 		slices.ContainsFunc([]string{"no such file", "mount", "cannot access path"}, func(s string) bool { return strings.Contains(said, s) })
 }
 
-// StartsUnlessStopped reports whether the engine starts a container with restart
-// policy unless-stopped after a reboot. Podman does since the version whose boot
-// unit asks for should-start-on-boot, a filter that an older one refuses.
-func StartsUnlessStopped(ctx context.Context, e Engine) (bool, error) {
-	p, ok := e.(*PodmanEngine)
-	if !ok {
-		return true, nil
-	}
+// StartsUnlessStopped is always true: Docker starts such a container itself.
+func (d *DockerEngine) StartsUnlessStopped(context.Context) (bool, error) { return true, nil }
+
+// StartsUnlessStopped is true since the version whose boot unit asks for
+// should-start-on-boot, a filter that an older one refuses.
+func (p *PodmanEngine) StartsUnlessStopped(ctx context.Context) (bool, error) {
 	last := 1
 	_, err := containers.List(p.operationContext(ctx), &containers.ListOptions{Last: &last, Filters: map[string][]string{"should-start-on-boot": {"true"}}})
 	if err != nil && strings.Contains(err.Error(), "invalid filter") {

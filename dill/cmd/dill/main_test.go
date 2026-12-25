@@ -13,6 +13,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 func TestValidateFormatRejectsUnknownValue(t *testing.T) {
@@ -86,7 +87,7 @@ func TestValidateOperationEarlyFailures(t *testing.T) {
 func TestPlanJSONOperationalFailure(t *testing.T) {
 	unsetEngineSocket(t)
 	oldLoader, oldEngine := configLoader, engineFactory
-	configLoader = func(context.Context, string) (*config.DillConfig, error) { return testConfig(), nil }
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) { return testConfig(), nil }
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) {
 		return nil, errors.New("engine unavailable")
 	}
@@ -103,7 +104,7 @@ func TestPlanJSONOperationalFailure(t *testing.T) {
 func TestDoctorJSONReportsFailure(t *testing.T) {
 	unsetEngineSocket(t)
 	oldLoader, oldEngine := configLoader, engineFactory
-	configLoader = func(context.Context, string) (*config.DillConfig, error) { return nil, errors.New("bad config") }
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) { return nil, errors.New("bad config") }
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) { return newFakeEngine(), nil }
 	defer func() { configLoader, engineFactory = oldLoader, oldEngine }()
 	out, _, err := captureCommand(t, "", func() error {
@@ -305,6 +306,33 @@ func TestRmRunningSkipReturnsOutputErrorAndContinues(t *testing.T) {
 	})
 }
 
+// startedEngine has a container that runs once it was reviewed.
+type startedEngine struct {
+	*fakeEngine
+	read bool
+}
+
+func (e *startedEngine) ServiceStatus(ctx context.Context, name string) (*orchestrator.ContainerStatus, error) {
+	if e.read {
+		return &orchestrator.ContainerStatus{Name: name, State: "running"}, nil
+	}
+	e.read = true
+	return e.fakeEngine.ServiceStatus(ctx, name)
+}
+
+func TestRmLeavesAContainerStartedAtThePrompt(t *testing.T) {
+	fake := newFakeEngine()
+	fake.statuses["app_web"] = &orchestrator.ContainerStatus{Name: "app_web", State: "exited"}
+	withTestRuntime(t, &startedEngine{fakeEngine: fake}, testConfig(), func() {
+		out, _, err := captureCommand(t, "y\n", func() error {
+			return runRm(context.Background(), commandOptions{ConfigFile: "compose.pkl"}, nil)
+		})
+		if err != nil || len(fake.removed) != 0 || !strings.Contains(out, "running, so rm leaves it") {
+			t.Fatal(err, fake.removed, out)
+		}
+	})
+}
+
 func TestRmYesSkipsPrompt(t *testing.T) {
 	fake := newFakeEngine()
 	fake.statuses["app_web"] = &orchestrator.ContainerStatus{Name: "app_web", State: "exited"}
@@ -449,7 +477,7 @@ func TestLogsFIsConfigFileNotFollow(t *testing.T) {
 	oldEngineFactory := engineFactory
 	oldConfigLoader := configLoader
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) { return fake, nil }
-	configLoader = func(_ context.Context, path string) (*config.DillConfig, error) {
+	configLoader = func(_ context.Context, path string, _ bool) (*config.DillConfig, error) {
 		loaded = path
 		return testConfig(), nil
 	}
@@ -493,7 +521,7 @@ func withTestRuntime(t *testing.T, engine orchestrator.Engine, cfg *config.DillC
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) {
 		return engine, nil
 	}
-	configLoader = func(context.Context, string) (*config.DillConfig, error) {
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
 		return cfg, nil
 	}
 	t.Cleanup(func() {
@@ -538,6 +566,7 @@ func captureCommand(t *testing.T, stdin string, fn func() error) (string, string
 }
 
 type fakeEngine struct {
+	enginetest.Empty
 	statuses map[string]*orchestrator.ContainerStatus
 	removed  []string
 	pulled   []string
@@ -547,18 +576,18 @@ func newFakeEngine() *fakeEngine {
 	return &fakeEngine{statuses: make(map[string]*orchestrator.ContainerStatus)}
 }
 
-func (f *fakeEngine) PullImage(_ context.Context, image string, _ io.Writer) error {
+func (f *fakeEngine) PullImage(_ context.Context, image string, _ orchestrator.PullOptions, _ io.Writer) error {
 	f.pulled = append(f.pulled, image)
 	return nil
 }
-func (f *fakeEngine) ImageExists(context.Context, string) (bool, error)         { return false, nil }
-func (f *fakeEngine) ImageHealthTest(context.Context, string) ([]string, error) { return nil, nil }
-func (f *fakeEngine) LocalImageID(context.Context, string) (string, error)      { return "", nil }
-func (f *fakeEngine) EnsureVolume(context.Context, string, string) error        { return nil }
+func (f *fakeEngine) ImageExists(context.Context, string, string) (bool, error)    { return false, nil }
+func (f *fakeEngine) ImageHealthTest(context.Context, string) ([]string, error)    { return nil, nil }
+func (f *fakeEngine) LocalImageID(context.Context, string, string) (string, error) { return "", nil }
+func (f *fakeEngine) EnsureVolume(context.Context, string, string) error           { return nil }
 func (f *fakeEngine) ListStackVolumes(context.Context, string) ([]string, error) {
 	return nil, nil
 }
-func (f *fakeEngine) StartService(context.Context, string, *config.Service, string) (string, error) {
+func (f *fakeEngine) StartService(context.Context, string, *config.Service, string, orchestrator.StartOptions) (string, error) {
 	return "id", nil
 }
 func (f *fakeEngine) StopService(context.Context, string) error { return nil }
@@ -601,5 +630,7 @@ func (f *fakeEngine) EnsureNetwork(context.Context, string) error     { return n
 func (f *fakeEngine) RemoveImage(context.Context, string, bool) error { return nil }
 func (f *fakeEngine) Close() error                                    { return nil }
 
-func (*fakeEngine) ProbeService(context.Context, string, *config.Service, string) error { return nil }
-func (*fakeEngine) RemoveProbes(context.Context, string) error                          { return nil }
+func (*fakeEngine) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
+	return nil
+}
+func (*fakeEngine) RemoveProbes(context.Context, string) error { return nil }

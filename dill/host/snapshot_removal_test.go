@@ -16,11 +16,13 @@ import (
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // removalStack is an engine with no containers but those of remove commands.
 // While stuck, one gives no answer and does not stop.
 type removalStack struct {
+	enginetest.Empty
 	mu       sync.Mutex
 	stuck    bool
 	helper   *orchestrator.JobState
@@ -33,17 +35,19 @@ type removalStack struct {
 func (e *removalStack) Identity(context.Context) (string, string, uint32, error) {
 	return "DAEMON:ONE", "/var/lib/docker", 0, nil
 }
-func (e *removalStack) PullImage(context.Context, string, io.Writer) error { return nil }
-func (e *removalStack) ImageExists(context.Context, string) (bool, error)  { return true, nil }
-func (e *removalStack) LocalImageID(context.Context, string) (string, error) {
+func (e *removalStack) PullImage(context.Context, string, orchestrator.PullOptions, io.Writer) error {
+	return nil
+}
+func (e *removalStack) ImageExists(context.Context, string, string) (bool, error) { return true, nil }
+func (e *removalStack) LocalImageID(context.Context, string, string) (string, error) {
 	return "sha256:" + strings.Repeat("1", 64), nil
 }
 func (e *removalStack) ImageHealthTest(context.Context, string) ([]string, error) { return nil, nil }
-func (e *removalStack) StartService(context.Context, string, *config.Service, string) (string, error) {
+func (e *removalStack) StartService(context.Context, string, *config.Service, string, orchestrator.StartOptions) (string, error) {
 	e.services++
 	return "service", nil
 }
-func (e *removalStack) ProbeService(context.Context, string, *config.Service, string) error {
+func (e *removalStack) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
 	return nil
 }
 func (e *removalStack) RemoveProbes(context.Context, string) error  { return nil }
@@ -64,7 +68,10 @@ func (e *removalStack) ServiceStatus(context.Context, string) (*orchestrator.Con
 func (e *removalStack) Logs(context.Context, string, orchestrator.LogOptions, io.Writer) error {
 	return nil
 }
-func (e *removalStack) InspectConfig(context.Context, string) (*orchestrator.LiveConfig, error) {
+func (e *removalStack) InspectConfig(_ context.Context, name string) (*orchestrator.LiveConfig, error) {
+	if name == "service" && e.services > 0 {
+		return &orchestrator.LiveConfig{ImageID: "sha256:" + strings.Repeat("1", 64)}, nil
+	}
 	return nil, orchestrator.ErrNotFound
 }
 func (e *removalStack) ListStack(context.Context, string) ([]string, error) { return nil, nil }
@@ -77,21 +84,14 @@ func (e *removalStack) EnsureVolume(context.Context, string, string) error { ret
 func (e *removalStack) ListStackVolumes(context.Context, string) ([]string, error) {
 	return nil, nil
 }
-func (e *removalStack) RemoveVolume(context.Context, string, string, bool) error { return nil }
-func (e *removalStack) Close() error                                             { return nil }
-func (e *removalStack) StateMarkers(context.Context) ([]orchestrator.StateMarker, error) {
-	return nil, nil
-}
+func (e *removalStack) Close() error { return nil }
 func (e *removalStack) EnsureStateMarker(context.Context, orchestrator.StateMarker) error {
 	return nil
-}
-func (e *removalStack) ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error) {
-	return nil, nil
 }
 
 // The stack's network is there already.
 func (e *removalStack) InspectNetwork(_ context.Context, name string) (*orchestrator.NetworkInfo, error) {
-	return &orchestrator.NetworkInfo{Name: name}, nil
+	return &orchestrator.NetworkInfo{Name: name, Labels: map[string]string{"dill.managed": "true", "dill.stack": name}}, nil
 }
 func (e *removalStack) ListComposeMounts(context.Context) ([]orchestrator.ComposeMount, error) {
 	return e.composed, nil
@@ -100,9 +100,6 @@ func (e *removalStack) InspectVolume(_ context.Context, name string) (*orchestra
 	if labels := e.markers[name]; labels != nil {
 		return &orchestrator.VolumeInfo{Name: name, Labels: labels}, nil
 	}
-	return nil, nil
-}
-func (e *removalStack) ListSnapshotMarkers(context.Context, string) ([]orchestrator.VolumeInfo, error) {
 	return nil, nil
 }
 func (e *removalStack) CreateSnapshotMarker(_ context.Context, name string, labels map[string]string) error {

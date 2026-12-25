@@ -103,8 +103,7 @@ func TestPackagesFromCacheOffline(t *testing.T) {
 	root := filepath.Dir(filepath.Dir(recipe))
 
 	load := func(cacheDir string) (*DillConfig, error) {
-		ctx := WithConfinedEvaluation(context.Background(), &Confined{Pkl: pkl, CacheDir: cacheDir, Root: root, Variables: map[string]string{}})
-		return Load(ctx, recipe)
+		return (&Confined{Pkl: pkl, CacheDir: cacheDir, Root: root, Variables: map[string]string{}}).Load(context.Background(), recipe)
 	}
 	cfg, err := load(cache)
 	if err != nil || cfg.Services["web"].Image != "busybox" {
@@ -136,8 +135,8 @@ config = new Dynamic {
 		if path == recipe {
 			dir = filepath.Dir(dir)
 		}
-		ctx := WithConfinedEvaluation(context.Background(), &Confined{Pkl: pkl, CacheDir: cache, Root: dir, Variables: map[string]string{}, NoNetwork: true})
-		if cfg, err := Load(ctx, filepath.Join(filepath.Dir(path), filepath.Base(path))); err != nil || cfg.Services["web"].Image != "busybox" {
+		confined := &Confined{Pkl: pkl, CacheDir: cache, Root: dir, Variables: map[string]string{}, NoNetwork: true}
+		if cfg, err := confined.Load(context.Background(), filepath.Join(filepath.Dir(path), filepath.Base(path))); err != nil || cfg.Services["web"].Image != "busybox" {
 			t.Fatalf("%s from the cache without the network: %v", filepath.Base(path), err)
 		}
 	}

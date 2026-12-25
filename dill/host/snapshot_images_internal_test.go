@@ -193,6 +193,11 @@ func TestSnapshotImageTidy(t *testing.T) {
 	}
 }
 
+// oneImage has the image one under every name.
+type oneImage struct{ *taggingEngine }
+
+func (oneImage) LocalImageID(context.Context, string, string) (string, error) { return "one", nil }
+
 // Tags of snapshots are not among those of replaced images, so neither trimming
 // nor teardown's plan has them. An image one holds is untagged of the recipe's
 // name alone, unless it has another name besides.
@@ -215,8 +220,8 @@ func TestSnapshotImageBesideOtherNames(t *testing.T) {
 		if err != nil || len(kept) != 0 {
 			t.Fatal(name, kept, err)
 		}
-		a := &applyRun{engine: engine}
-		if err := a.removeImage(ctx, imageRef{Name: "app:1", ID: "one"}); err != nil {
+		a := tearingDown(t, oneImage{engine}, &core.StackRemoval{Images: []core.ImageRef{{Name: "app:1", ID: "one"}}}, leaving(Image, "app:1"))
+		if err := a.tearDown(ctx); err != nil {
 			// By ID, which is not forced.
 			t.Fatal(name, err)
 		}

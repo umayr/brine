@@ -63,10 +63,6 @@ func RemovalRunID(requestID, service, snapshotID string) string {
 	return hex.EncodeToString(sum[:16])
 }
 
-type volumeInspector interface {
-	InspectVolume(context.Context, string) (*orchestrator.VolumeInfo, error)
-}
-
 // storage is what Dill knows of where a mount's data is.
 type storage struct {
 	volume string   // the engine's name of a volume
@@ -282,16 +278,11 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 	not := func(format string, args ...any) RemovalResult {
 		return RemovalResult{State: RemovalNotStarted, Detail: fmt.Sprintf(format, args...)}
 	}
-	jobs, ok := engine.(orchestrator.JobEngine)
-	volumes, isVolumes := engine.(volumeInspector)
-	if !ok || !isVolumes {
-		return not("the engine cannot run the command")
-	}
 	if ctx.Err() != nil {
 		return not("there was no time left to run it")
 	}
 	workload := config.SnapshotWorkload(name)
-	mounts, secrets, err := jobStorage(ctx, workload, &config.Job{Mounts: spec.Mounts, Secrets: spec.Secrets,
+	mounts, secrets, err := jobStorage(cfg.Files, workload, &config.Job{Mounts: spec.Mounts, Secrets: spec.Secrets,
 		DeclaredVolumes: spec.DeclaredVolumes, BaseDir: spec.BaseDir})
 	if err != nil {
 		return not("%v", err)
@@ -301,7 +292,7 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 		return not("%v", err)
 	}
 	mounts = slices.Clone(mounts)
-	inspect := func(volume string) (*orchestrator.VolumeInfo, error) { return volumes.InspectVolume(ctx, volume) }
+	inspect := func(volume string) (*orchestrator.VolumeInfo, error) { return engine.InspectVolume(ctx, volume) }
 	held, err := protect(mounts, live, stack, inspect)
 	if err != nil {
 		return not("cannot tell which of its mounts are the service's data: %v", err)
@@ -313,9 +304,9 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 		return not("%s is mounted below a read-only mount and Podman would leave it writable", below)
 	}
 	j := snapshotJob(spec)
-	exists, err := engine.ImageExists(ctx, j.Image)
+	exists, err := engine.ImageExists(ctx, j.Image, "")
 	if err == nil && pullsJob(j, exists) {
-		err = engine.PullImage(ctx, j.Image, io.Discard)
+		err = engine.PullImage(ctx, j.Image, orchestrator.PullOptions{}, io.Discard)
 	}
 	if err != nil {
 		return not("its image could not be pulled")
@@ -324,20 +315,20 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 	// it would report the copy gone.
 	only, err := spec.Workload().ExpectedStorage()
 	if err == nil && only != nil {
-		err = storageAs(engine.ProbeService(ctx, workload, only, stack), orchestrator.StorageOfSnapshot, name)
+		err = storageAs(engine.ProbeService(ctx, workload, only, stack, orchestrator.StartOptions{}), orchestrator.StorageOfSnapshot, name)
 	}
 	if err != nil {
 		return not("%v", err)
 	}
 	container := orchestrator.SnapshotContainerName(stack, name)
-	switch left, err := jobs.InspectJob(ctx, container); {
+	switch left, err := engine.InspectJob(ctx, container); {
 	case errors.Is(err, orchestrator.ErrNotFound):
 	case err != nil:
 		return not("cannot look for an earlier snapshot container: %v", err)
 	case left.Running || left.Labels[orchestrator.JobStackLabel] != stack || left.Labels[orchestrator.JobNameLabel] != workload:
 		return not("container %s is in the way", container)
 	default:
-		if err := jobs.RemoveJob(ctx, left.ID); err != nil {
+		if err := engine.RemoveJob(ctx, left.ID); err != nil {
 			return not("cannot remove the earlier snapshot container %s: %v", container, err)
 		}
 	}
@@ -347,7 +338,7 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 		env = append(env, k+"="+spec.Environment[k])
 	}
 	sort.Strings(env)
-	created, err := jobs.CreateJob(ctx, orchestrator.JobSpec{Name: container, Image: spec.Image, Command: spec.Remove, Env: env,
+	created, err := engine.CreateJob(ctx, orchestrator.JobSpec{Name: container, Image: spec.Image, Command: spec.Remove, Env: env,
 		User: spec.User, Network: stack, Stack: stack, Mounts: mounts, Secrets: secrets, Labels: map[string]string{
 			orchestrator.JobStackLabel:          stack,
 			orchestrator.JobNameLabel:           workload,
@@ -363,7 +354,7 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 	discard := func() {
 		cleanup, done := context.WithTimeout(context.WithoutCancel(ctx), snapshotStopTimeout)
 		defer done()
-		_ = jobs.RemoveJob(cleanup, created)
+		_ = engine.RemoveJob(cleanup, created)
 	}
 	// After the create, so that a record that says a removal runs has a
 	// container to show for it.
@@ -376,8 +367,8 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 	defer cancel()
 	var result orchestrator.JobResult
 	if err = wait.Err(); err == nil {
-		if err = jobs.StartJob(wait, created); err == nil {
-			result, err = jobs.WaitJob(wait, created)
+		if err = engine.StartJob(wait, created); err == nil {
+			result, err = engine.WaitJob(wait, created)
 		}
 	}
 	readOnly := ""
@@ -403,18 +394,18 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 	defer done()
 	// The engine may yet act on the start. Only once the container is removed,
 	// which is not forced, can it not run.
-	if state, err := jobs.InspectJob(check, created); err == nil && state.Created && !state.Running && !state.Exited &&
-		jobs.RemoveJob(check, created) == nil {
+	if state, err := engine.InspectJob(check, created); err == nil && state.Created && !state.Running && !state.Exited &&
+		engine.RemoveJob(check, created) == nil {
 		return not("the command never started")
 	}
 	unknown := RemovalResult{State: RemovalUnknown, Detail: detail + ", and its container may still be running: " + container}
-	if !r.stop(ctx, jobs, created) {
+	if !r.stop(ctx, created) {
 		return unknown
 	}
 	cleanup, cleaned := context.WithTimeout(context.WithoutCancel(ctx), snapshotStopTimeout)
 	defer cleaned()
-	if jobs.RemoveJob(cleanup, created) != nil {
-		if _, err := jobs.InspectJob(cleanup, created); !errors.Is(err, orchestrator.ErrNotFound) {
+	if engine.RemoveJob(cleanup, created) != nil {
+		if _, err := engine.InspectJob(cleanup, created); !errors.Is(err, orchestrator.ErrNotFound) {
 			return unknown
 		}
 	}
@@ -426,23 +417,21 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 // container is stopped and has to be removed.
 func SettleRemoval(ctx context.Context, engine orchestrator.Engine, recorder SnapshotRecorder, stack, service string) error {
 	name := orchestrator.SnapshotContainerName(stack, service)
-	if jobs, ok := engine.(orchestrator.JobEngine); ok {
-		switch left, err := jobs.InspectJob(ctx, name); {
-		case errors.Is(err, orchestrator.ErrNotFound):
-		case err != nil:
-			return fmt.Errorf("cannot look for an earlier snapshot container: %w", err)
-		case left.Labels[orchestrator.SnapshotOperationLabel] == string(SnapshotOperationRemove) &&
-			left.Labels[orchestrator.JobStackLabel] == stack && left.Labels[orchestrator.JobNameLabel] == config.SnapshotWorkload(service):
-			r := &snapshotRun{engine: engine, stack: stack}
-			if left.Running && !r.stop(ctx, jobs, left.ID) {
-				return fmt.Errorf("an earlier removal of a snapshot is still running: %s", name)
-			}
-			// An exit code of 0 does not say that it succeeded: an earlier
-			// request may have told it to stop, and it can then have removed
-			// part. Removing again does no harm.
-			if err := jobs.RemoveJob(ctx, left.ID); err != nil {
-				return fmt.Errorf("cannot remove the container of an earlier removal %s: %w", name, err)
-			}
+	switch left, err := engine.InspectJob(ctx, name); {
+	case errors.Is(err, orchestrator.ErrNotFound):
+	case err != nil:
+		return fmt.Errorf("cannot look for an earlier snapshot container: %w", err)
+	case left.Labels[orchestrator.SnapshotOperationLabel] == string(SnapshotOperationRemove) &&
+		left.Labels[orchestrator.JobStackLabel] == stack && left.Labels[orchestrator.JobNameLabel] == config.SnapshotWorkload(service):
+		r := &snapshotRun{engine: engine, stack: stack}
+		if left.Running && !r.stop(ctx, left.ID) {
+			return fmt.Errorf("an earlier removal of a snapshot is still running: %s", name)
+		}
+		// An exit code of 0 does not say that it succeeded: an earlier
+		// request may have told it to stop, and it can then have removed
+		// part. Removing again does no harm.
+		if err := engine.RemoveJob(ctx, left.ID); err != nil {
+			return fmt.Errorf("cannot remove the container of an earlier removal %s: %w", name, err)
 		}
 	}
 	if notes, noted := recorder.(removalRecorder); noted {

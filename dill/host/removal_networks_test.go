@@ -42,16 +42,18 @@ func TestRemovalPlanNamesKeptNetworks(t *testing.T) {
 }
 
 // A down of the whole stack leaves no container of a job, also not of those its
-// hooks run. A down of one service keeps them, as the stack's records.
+// hooks run. A down of one service keeps them, as the stack's records, and so
+// does one whose last hook fails.
 func TestDownLeavesNoJobContainers(t *testing.T) {
-	for name, services := range map[string][]string{"stack": nil, "service": {"web"}} {
+	for name, services := range map[string][]string{"stack": nil, "failed": nil, "service": {"web"}} {
 		t.Run(name, func(t *testing.T) {
+			last := map[bool]string{true: "false", false: "true"}[name == "failed"]
 			r := newUpRig(t, `amends "../dill.pkl"
 config { engine = "docker"
-  jobs { ["before"] { image = "busybox"; command = List("true") }; ["after"] { image = "busybox"; command = List("true") } }
+  jobs { ["before"] { image = "busybox"; command = List("true") }; ["after"] { image = "busybox"; command = List("`+last+`") } }
   services {
     ["db"] { image = "busybox" }
-    ["web"] { image = "busybox"; hooks = new { beforeDown { new { job = "before" } }; afterDown { new { job = "after" } } } }
+    ["web"] { image = "busybox"; hooks = new { beforeUp { new { job = "before" } }; beforeDown { new { job = "before" } }; afterDown { new { job = "after" } } } }
   }
 }
 `, nil)
@@ -59,7 +61,7 @@ config { engine = "docker"
 			down := r.request()
 			down.Action, down.Services, down.Recipe.ShipBinds, down.Recipe.BindRoot = host.Down, services, false, ""
 			down.Timeout = 0 // it has none
-			if err := r.run(down); err != nil {
+			if err := r.run(down); (err != nil) != (name == "failed") {
 				t.Fatal(err, detailOf(err))
 			}
 			r.engine.mu.Lock()
@@ -71,7 +73,7 @@ config { engine = "docker"
 				}
 			}
 			slices.Sort(jobs)
-			if want := map[string][]string{"service": {"after", "before"}}[name]; !slices.Equal(jobs, want) {
+			if want := map[string][]string{"service": {"after", "before"}, "failed": {"after", "before"}}[name]; !slices.Equal(jobs, want) {
 				t.Errorf("job containers: %v, want %v", jobs, want)
 			}
 		})

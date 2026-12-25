@@ -10,12 +10,13 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // probeEngine records calls; any engine method it does not define panics, so a
 // failed preflight that touched a container or network would fail the test.
 type probeEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	calls             []string
 	pullErr, probeErr error
 }
@@ -24,12 +25,12 @@ func (e *probeEngine) RemoveProbes(context.Context, string) error {
 	e.calls = append(e.calls, "cleanup")
 	return nil
 }
-func (e *probeEngine) ImageExists(context.Context, string) (bool, error) { return false, nil }
-func (e *probeEngine) PullImage(_ context.Context, image string, _ io.Writer) error {
+func (e *probeEngine) ImageExists(context.Context, string, string) (bool, error) { return false, nil }
+func (e *probeEngine) PullImage(_ context.Context, image string, _ orchestrator.PullOptions, _ io.Writer) error {
 	e.calls = append(e.calls, "pull "+image)
 	return e.pullErr
 }
-func (e *probeEngine) ProbeService(_ context.Context, name string, _ *config.Service, _ string) error {
+func (e *probeEngine) ProbeService(_ context.Context, name string, _ *config.Service, _ string, _ orchestrator.StartOptions) error {
 	e.calls = append(e.calls, "probe "+name)
 	return e.probeErr
 }

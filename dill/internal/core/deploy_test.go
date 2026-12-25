@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 type deployFake struct {
-	core.DeployEngine
+	enginetest.Empty
 	mu                    sync.Mutex
 	calls                 []string
 	foreign, fail, cancel bool
@@ -31,16 +33,16 @@ func (f *deployFake) ListStack(context.Context, string) ([]string, error) {
 	f.record("list")
 	return nil, nil
 }
-func (f *deployFake) PullImage(ctx context.Context, image string, _ io.Writer) error {
+func (f *deployFake) PullImage(ctx context.Context, image string, _ orchestrator.PullOptions, _ io.Writer) error {
 	f.record("pull:" + image)
 	if f.cancel {
 		return context.Canceled
 	}
 	return nil
 }
-func (f *deployFake) EnsureNetwork(context.Context, string) error       { f.record("network"); return nil }
-func (f *deployFake) ImageExists(context.Context, string) (bool, error) { return true, nil }
-func (f *deployFake) StartService(ctx context.Context, n string, _ *core.Service, _ string) (string, error) {
+func (f *deployFake) EnsureNetwork(context.Context, string) error               { f.record("network"); return nil }
+func (f *deployFake) ImageExists(context.Context, string, string) (bool, error) { return true, nil }
+func (f *deployFake) StartService(ctx context.Context, n string, _ *core.Service, _ string, _ orchestrator.StartOptions) (string, error) {
 	f.record("start:" + n)
 	if f.fail {
 		return "", errors.New("start failed")
@@ -140,5 +142,7 @@ func TestDeployOwnershipFailureAndPartialErrors(t *testing.T) {
 	}
 }
 
-func (*deployFake) ProbeService(context.Context, string, *core.Service, string) error { return nil }
-func (*deployFake) RemoveProbes(context.Context, string) error                        { return nil }
+func (*deployFake) ProbeService(context.Context, string, *core.Service, string, orchestrator.StartOptions) error {
+	return nil
+}
+func (*deployFake) RemoveProbes(context.Context, string) error { return nil }

@@ -800,7 +800,7 @@ func images(ctx context.Context, engine orchestrator.Engine, cfg *config.DillCon
 	}
 	out := make([]PlanImage, 0, len(found))
 	for k, image := range found {
-		id, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, image.Platform), cmp.Or(k.pin, image.Reference))
+		id, err := engine.LocalImageID(ctx, cmp.Or(k.pin, image.Reference), image.Platform)
 		if err != nil {
 			return nil, err
 		}
@@ -826,7 +826,7 @@ func createdImages(ctx context.Context, engine orchestrator.Engine, cfg *config.
 			continue
 		}
 		s := cfg.Services[change.Service]
-		id, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, s.Platform), s.ImageRef())
+		id, err := engine.LocalImageID(ctx, s.ImageRef(), s.Platform)
 		if err != nil {
 			return nil, err
 		}

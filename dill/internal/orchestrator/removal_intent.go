@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 // RemovalEngine is the capability required for checked container removal.
@@ -22,15 +24,19 @@ type OwnedResource struct{ Name, Service, ID string }
 // not a persisted authorization token, rollback plan, or permission to delete
 // volumes/images/networks. Capture it before requesting destructive confirmation.
 type RemovalIntent struct {
-	Stack           string
-	Resources       []OwnedResource
-	DownHookDigests map[string]string
-	// SharedNetworks maps a container ID to the container whose network it shares.
-	SharedNetworks map[string]string
+	Stack     string
+	Resources []OwnedResource
+	// Lives are the containers as they were read, by ID.
+	Lives map[string]*LiveConfig
+}
+
+// DownHooks is the digest of the down hooks a container was applied with.
+func (i *RemovalIntent) DownHooks(id string) string {
+	return i.Lives[id].SystemLabels[config.DownHookLabel]
 }
 
 func CaptureRemovalIntent(ctx context.Context, engine RemovalEngine, stack string, targets []RemovalTarget) (*RemovalIntent, error) {
-	intent := &RemovalIntent{Stack: stack}
+	intent := &RemovalIntent{Stack: stack, Lives: map[string]*LiveConfig{}}
 	seen := map[string]bool{}
 	for _, target := range targets {
 		if err := ctx.Err(); err != nil {
@@ -57,22 +63,11 @@ func CaptureRemovalIntent(ctx context.Context, engine RemovalEngine, stack strin
 		if live.ID == "" {
 			return nil, &ResourceError{"capture removal intent", target.Name, "", errors.New("empty container ID")}
 		}
-		if digest := live.SystemLabels["dill.down-hooks-sha256"]; digest != "" {
-			if intent.DownHookDigests == nil {
-				intent.DownHookDigests = map[string]string{}
-			}
-			intent.DownHookDigests[live.ID] = digest
-		}
-		if owner := SharedNetwork(live); owner != "" {
-			if intent.SharedNetworks == nil {
-				intent.SharedNetworks = map[string]string{}
-			}
-			intent.SharedNetworks[live.ID] = owner
-		}
+		intent.Lives[live.ID] = live
 		intent.Resources = append(intent.Resources, OwnedResource{target.Name, service, live.ID})
 	}
 	// Callers remove in this order unless a recipe's edges say otherwise.
-	ConsumersFirst(intent.Resources, intent.SharedNetworks)
+	consumersFirst(intent.Resources, intent.Lives)
 	return intent, ctx.Err()
 }
 
@@ -93,6 +88,51 @@ func (i *RemovalIntent) Revalidate(ctx context.Context, engine RemovalEngine, re
 		return false, fmt.Errorf("%w: removal target %q changed since intent capture; retained", ErrOwnershipConflict, resource.Name)
 	}
 	return true, nil
+}
+
+// ErrRunning is why rm leaves a container.
+var ErrRunning = errors.New("running, so rm leaves it")
+
+// LeavingContainer is a container that is stopped or removed as it was reviewed.
+type LeavingContainer struct {
+	Name, Service, ID string
+	// Check says whether it is still there. It fails if another container has
+	// its name, and with ErrRunning if rm is to leave it.
+	Check func(context.Context) (bool, error)
+	// Stop and Remove are nil where that is not asked.
+	Stop, Remove func(context.Context) error
+}
+
+// Leaving is how a container of the intent is stopped and removed.
+func (i *RemovalIntent) Leaving(engine RemovalEngine, resource OwnedResource, stop, remove bool) LeavingContainer {
+	out := LeavingContainer{Name: resource.Name, Service: resource.Service, ID: resource.ID,
+		Check: func(ctx context.Context) (bool, error) { return i.Revalidate(ctx, engine, resource) }}
+	if stop {
+		out.Stop = func(ctx context.Context) error { return engine.StopService(ctx, resource.ID) }
+	}
+	if remove {
+		out.Remove = func(ctx context.Context) error { return engine.RemoveService(ctx, resource.ID) }
+	}
+	return out
+}
+
+// Take checks the container before each step. One that did not stop is left.
+func (c LeavingContainer) Take(ctx context.Context) error {
+	for _, step := range []struct {
+		name string
+		do   func(context.Context) error
+	}{{"stop", c.Stop}, {"remove (resource may be retained)", c.Remove}} {
+		if step.do == nil {
+			continue
+		}
+		if ok, err := c.Check(ctx); err != nil || !ok {
+			return err
+		}
+		if err := step.do(ctx); err != nil && !errors.Is(err, ErrNotFound) {
+			return &ResourceError{step.name, c.Name, c.ID, err}
+		}
+	}
+	return nil
 }
 
 // Remove revalidates before each mutation. Stop failures do not suppress an

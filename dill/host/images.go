@@ -36,11 +36,7 @@ func (h *Host) KeptImages(ctx context.Context) (map[string]ImageUse, error) {
 		return nil, planError(ctx, err, nil)
 	}
 	defer engine.Close()
-	keeper, ok := engine.(orchestrator.ImageKeeper)
-	if !ok {
-		return nil, &Error{Reason: ReasonInternal}
-	}
-	tags, err := keeper.TaggedImages(ctx)
+	tags, err := engine.TaggedImages(ctx)
 	if err != nil {
 		return nil, engineError(ctx, ReasonEngineUnavailable, err, nil)
 	}
@@ -129,7 +125,7 @@ func (h *Host) keepNamed(ctx context.Context, engine orchestrator.Engine, keep f
 	for _, note := range notes {
 		noted[note.Stack] = true
 		for _, ref := range slices.Concat(note.Deployed, note.Since) {
-			id, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, ref.Platform), ref.Reference)
+			id, err := engine.LocalImageID(ctx, ref.Reference, ref.Platform)
 			if err != nil {
 				return engineError(ctx, ReasonEngineUnavailable, err, nil)
 			}

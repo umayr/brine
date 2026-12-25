@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 type stackBox struct{ id, service, network, state string }
@@ -20,8 +21,7 @@ type stackBox struct{ id, service, network, state string }
 // real engine it finishes a stop whose caller has gone away, after the caller
 // has its answer, and begins nothing for one.
 type stackEngine struct {
-	orchestrator.Engine
-	orchestrator.JobEngine
+	enginetest.Empty
 	mu    sync.Mutex
 	boxes map[string]*stackBox // by name
 	made  int
@@ -87,7 +87,7 @@ func (e *stackEngine) StartExisting(ctx context.Context, ref string) error {
 func (e *stackEngine) RemoveService(ctx context.Context, ref string) error {
 	return e.change(ctx, "remove", ref, func(name string, _ *stackBox) { delete(e.boxes, name) })
 }
-func (e *stackEngine) StartService(ctx context.Context, service string, svc *config.Service, stack string) (string, error) {
+func (e *stackEngine) StartService(ctx context.Context, service string, svc *config.Service, stack string, o orchestrator.StartOptions) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -139,12 +139,12 @@ func (e *stackEngine) ListStack(context.Context, string) ([]string, error) {
 	slices.Sort(out)
 	return out, nil
 }
-func (e *stackEngine) EnsureNetwork(ctx context.Context, _ string) error { return ctx.Err() }
-func (e *stackEngine) ImageExists(context.Context, string) (bool, error) { return true, nil }
-func (e *stackEngine) LocalImageID(_ context.Context, image string) (string, error) {
+func (e *stackEngine) EnsureNetwork(ctx context.Context, _ string) error         { return ctx.Err() }
+func (e *stackEngine) ImageExists(context.Context, string, string) (bool, error) { return true, nil }
+func (e *stackEngine) LocalImageID(_ context.Context, image string, _ string) (string, error) {
 	return "id-of-" + image, nil
 }
-func (e *stackEngine) ProbeService(context.Context, string, *config.Service, string) error {
+func (e *stackEngine) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
 	return nil
 }
 func (e *stackEngine) RemoveProbes(context.Context, string) error         { return nil }

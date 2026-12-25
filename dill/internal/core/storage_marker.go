@@ -34,7 +34,7 @@ func checkStorage(ctx context.Context, engine orchestrator.Engine, stack string,
 		if err != nil || only == nil {
 			return err
 		}
-		err = storageAs(engine.ProbeService(ctx, name, only, stack), kind, name)
+		err = storageAs(engine.ProbeService(ctx, name, only, stack, orchestrator.StartOptions{}), kind, name)
 		var storage *orchestrator.StorageError
 		if errors.As(err, &storage) {
 			failed.Failures = append(failed.Failures, storage.Failures...)
@@ -110,7 +110,7 @@ func CheckStartStorage(ctx context.Context, engine orchestrator.Engine, stack st
 // that the engine refuses, such as of a folder on the storage that is missing,
 // are a StorageError too.
 func probeStorage(ctx context.Context, engine orchestrator.Engine, service string, only *config.Service, stack string) error {
-	err := engine.ProbeService(ctx, service, only, stack)
+	err := engine.ProbeService(ctx, service, only, stack, orchestrator.StartOptions{})
 	var rejected *orchestrator.ProbeError
 	if !errors.As(err, &rejected) || !strings.HasPrefix(rejected.Field, "mounts") {
 		return err

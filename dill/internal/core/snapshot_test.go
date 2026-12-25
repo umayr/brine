@@ -10,11 +10,12 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // saveEngine is a service "db" and the containers its saves run in.
 type saveEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	log     []string
 	running bool // the service
 	helper  *orchestrator.JobState

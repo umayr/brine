@@ -12,11 +12,12 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // startEngine counts StartService calls in flight. The service name is its ID.
 type startEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	mu              sync.Mutex
 	inFlight, peak  int
 	starts, removed []string
@@ -25,7 +26,7 @@ type startEngine struct {
 }
 
 func (e *startEngine) EnsureNetwork(context.Context, string) error { return nil }
-func (e *startEngine) StartService(ctx context.Context, name string, _ *config.Service, _ string) (string, error) {
+func (e *startEngine) StartService(ctx context.Context, name string, _ *config.Service, _ string, _ orchestrator.StartOptions) (string, error) {
 	e.mu.Lock()
 	e.starts = append(e.starts, name)
 	e.inFlight++
@@ -253,5 +254,7 @@ func TestRollbackRemovesDependentsFirst(t *testing.T) {
 	}
 }
 
-func (*startEngine) ProbeService(context.Context, string, *config.Service, string) error { return nil }
-func (*startEngine) RemoveProbes(context.Context, string) error                          { return nil }
+func (*startEngine) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
+	return nil
+}
+func (*startEngine) RemoveProbes(context.Context, string) error { return nil }

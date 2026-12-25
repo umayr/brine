@@ -103,7 +103,7 @@ func (c *moveCall) places(ctx context.Context, bindRoot string) ([]FilePlace, er
 	}
 	var out []FilePlace
 	for _, name := range names {
-		live, err := c.all.InspectConfig(ctx, name)
+		live, err := c.engine.InspectConfig(ctx, name)
 		if errors.Is(err, orchestrator.ErrNotFound) {
 			continue
 		}

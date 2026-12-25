@@ -17,3 +17,11 @@ func removalSummary(intent *orchestrator.RemovalIntent) string {
 	}
 	return strings.Join(resources, ", ")
 }
+
+func jobNames(jobs []orchestrator.JobContainer) []string {
+	var out []string
+	for _, job := range jobs {
+		out = append(out, job.Name)
+	}
+	return out
+}

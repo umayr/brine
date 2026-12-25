@@ -11,10 +11,11 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 type ownershipEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	live       *orchestrator.LiveConfig
 	inspectErr error
 	readyErr   error
@@ -43,7 +44,7 @@ func (e *ownershipEngine) RemoveService(_ context.Context, id string) error {
 	e.removed = append(e.removed, id)
 	return nil
 }
-func (e *ownershipEngine) StartService(context.Context, string, *config.Service, string) (string, error) {
+func (e *ownershipEngine) StartService(context.Context, string, *config.Service, string, orchestrator.StartOptions) (string, error) {
 	e.created++
 	return "new-container-id", nil
 }
@@ -145,7 +146,7 @@ func TestRollbackUsesCreatedContainerID(t *testing.T) {
 	}
 }
 
-func (*ownershipEngine) ProbeService(context.Context, string, *config.Service, string) error {
+func (*ownershipEngine) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
 	return nil
 }
 func (*ownershipEngine) RemoveProbes(context.Context, string) error { return nil }

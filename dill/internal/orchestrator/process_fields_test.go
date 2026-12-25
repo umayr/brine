@@ -45,7 +45,7 @@ func captureCreate(t *testing.T, adapter string, svc *config.Service) (body map[
 		}
 		return contextResponse(r, http.StatusNoContent, ""), nil
 	}))
-	if _, err := engine.StartService(context.Background(), "app", svc, "stack"); err != nil {
+	if _, err := engine.StartService(context.Background(), "app", svc, "stack", StartOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if body == nil {
@@ -173,7 +173,7 @@ func TestPodmanRejectsUnsupportedLoggingBeforeRequest(t *testing.T) {
 				return contextResponse(r, 500, ""), nil
 			}))
 			svc := &config.Service{Image: "busybox", Logging: tc.logging}
-			_, err := engine.StartService(context.Background(), "app", svc, "stack")
+			_, err := engine.StartService(context.Background(), "app", svc, "stack", StartOptions{})
 			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "podman adapter") || called {
 				t.Fatalf("err=%v request=%v", err, called)
 			}
@@ -223,16 +223,16 @@ func TestPlatformImageLookups(t *testing.T) {
 				platform string
 				want     bool
 			}{{"", true}, {"linux/amd64", true}, {"linux/arm64", false}} {
-				ok, err := engine.ImageExists(WithPlatform(ctx, tc.platform), "busybox:1")
+				ok, err := engine.ImageExists(ctx, "busybox:1", tc.platform)
 				if err != nil || ok != tc.want {
 					t.Errorf("ImageExists(%q) = %v, %v; want %v", tc.platform, ok, err, tc.want)
 				}
-				id, err := engine.LocalImageID(WithPlatform(ctx, tc.platform), "busybox:1")
+				id, err := engine.LocalImageID(ctx, "busybox:1", tc.platform)
 				if err != nil || (id != "") != tc.want {
 					t.Errorf("LocalImageID(%q) = %q, %v; want present=%v", tc.platform, id, err, tc.want)
 				}
 			}
-			if err := engine.PullImage(WithPlatform(ctx, "linux/arm/v7"), "busybox:1", &strings.Builder{}); err != nil {
+			if err := engine.PullImage(ctx, "busybox:1", PullOptions{Platform: "linux/arm/v7"}, &strings.Builder{}); err != nil {
 				t.Fatal(err)
 			}
 			if len(queries) != 1 {
@@ -249,7 +249,6 @@ func TestPlatformImageLookups(t *testing.T) {
 }
 
 func TestPlatformMatchesVariants(t *testing.T) {
-	ctx := WithPlatform(context.Background(), "linux/arm/v7")
 	for _, tc := range []struct {
 		os, arch, variant string
 		check, want       bool
@@ -257,14 +256,14 @@ func TestPlatformMatchesVariants(t *testing.T) {
 		{"linux", "arm", "v7", true, true}, {"linux", "arm", "v6", true, false}, {"linux", "arm", "", true, false},
 		{"linux", "arm", "", false, true}, {"linux", "arm64", "v8", true, false}, {"windows", "arm", "v7", true, false},
 	} {
-		if got := platformMatches(ctx, tc.os, tc.arch, tc.variant, tc.check); got != tc.want {
+		if got := platformMatches("linux/arm/v7", tc.os, tc.arch, tc.variant, tc.check); got != tc.want {
 			t.Errorf("%+v = %v", tc, got)
 		}
 	}
-	if !platformMatches(WithPlatform(context.Background(), "linux/arm64"), "linux", "arm64", "v8", true) {
+	if !platformMatches("linux/arm64", "linux", "arm64", "v8", true) {
 		t.Error("arm64 variant v8 must match linux/arm64")
 	}
-	if !platformMatches(context.Background(), "anything", "x", "", true) {
+	if !platformMatches("", "anything", "x", "", true) {
 		t.Error("no platform requested must match")
 	}
 }

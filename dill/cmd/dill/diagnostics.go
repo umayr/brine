@@ -108,17 +108,13 @@ func runDiagnostics(ctx context.Context, opts commandOptions, args []string) err
 		Services      []row          `json:"services"`
 	}{Format: 1, Dill: version, Engine: "unavailable", EngineVersion: "unknown", Operation: "not collected"}
 	if available {
-		report.Engine = engineBinary(e)
-		if v, ok := e.(interface{ DiagnosticVersion(context.Context) string }); ok {
-			ver := v.DiagnosticVersion(ctx)
-			if regexp.MustCompile(`^[0-9][0-9A-Za-z.+_-]{0,63}$`).MatchString(ver) {
-				report.EngineVersion = ver
-			}
+		report.Engine = e.EngineName()
+		if ver := e.DiagnosticVersion(ctx); regexp.MustCompile(`^[0-9][0-9A-Za-z.+_-]{0,63}$`).MatchString(ver) {
+			report.EngineVersion = ver
 		}
-		planned, err := resolveSecretFiles(ctx, opts, cfg)
-		if err != nil {
+		if err := resolveSecretFiles(opts, cfg); err != nil {
 			report.SecretFiles = err.Error() // names what is missing, never a value
-		} else if p, err := plan.Compute(planned, cfg, e, stack); err == nil {
+		} else if p, err := plan.Compute(ctx, cfg, e, stack); err == nil {
 			report.Plan = map[string]int{}
 			for _, ch := range p.Changes {
 				key, _ := ch.Kind.MarshalJSON()

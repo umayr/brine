@@ -7,6 +7,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // Evidence for #16: real configuration changes surface as named plan diff
@@ -21,6 +22,7 @@ import (
 //     TestDiffConfigs_stackScopedVolumeMatches, TestDiffConfigs_externalVolumeMatches
 
 type evidenceSource struct {
+	enginetest.Empty
 	live    *orchestrator.LiveConfig
 	imageID string
 	volume  string
@@ -30,7 +32,7 @@ func (s *evidenceSource) InspectConfig(context.Context, string) (*orchestrator.L
 	c := *s.live
 	return &c, nil
 }
-func (s *evidenceSource) LocalImageID(context.Context, string) (string, error) {
+func (s *evidenceSource) LocalImageID(context.Context, string, string) (string, error) {
 	return s.imageID, nil
 }
 func (s *evidenceSource) ListStack(context.Context, string) ([]string, error) {

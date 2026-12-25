@@ -25,9 +25,9 @@ func created(t *testing.T, engine Engine, setTransport func(http.RoundTripper), 
 		return contextResponse(r, 404, `{"message":"no","cause":"no","response":404}`), nil
 	}))
 	if probe {
-		_ = engine.ProbeService(context.Background(), "web", svc, "app")
+		_ = engine.ProbeService(context.Background(), "web", svc, "app", StartOptions{})
 	} else {
-		_, _ = engine.StartService(context.Background(), "web", svc, "app")
+		_, _ = engine.StartService(context.Background(), "web", svc, "app", StartOptions{})
 	}
 	return body
 }
@@ -113,11 +113,8 @@ func TestStartsUnlessStopped(t *testing.T) {
 			}
 			return contextResponse(r, 500, body), nil
 		})
-		if starts, err := StartsUnlessStopped(context.Background(), engine); starts != want.starts || (err != nil) != want.fails {
+		if starts, err := engine.StartsUnlessStopped(context.Background()); starts != want.starts || (err != nil) != want.fails {
 			t.Errorf("%s: %v, %v", body, starts, err)
 		}
-	}
-	if starts, err := StartsUnlessStopped(context.Background(), &DockerEngine{}); !starts || err != nil {
-		t.Error("docker", starts, err)
 	}
 }

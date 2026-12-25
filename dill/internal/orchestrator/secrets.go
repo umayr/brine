@@ -21,7 +21,7 @@ func (e *ReadError) Is(target error) bool { return target == config.ErrSecretUna
 // DirectStartIDs classifies the entire selected existing set and verifies
 // ownership before any mutation. Marker presence (including malformed values)
 // blocks direct start/restart.
-func DirectStartIDs(ctx context.Context, e Engine, stack string, services map[string]*config.Service, full bool) (map[string]string, error) {
+func DirectStartIDs(ctx context.Context, e Engine, stack string, services map[string]*config.Service, files *config.SecretFiles, full bool) (map[string]string, error) {
 	for _, svc := range services {
 		if svc != nil && svc.RequiresPrivilege() {
 			return nil, privilegeError(svc)
@@ -29,7 +29,7 @@ func DirectStartIDs(ctx context.Context, e Engine, stack string, services map[st
 	}
 	fail := func() (map[string]string, error) { return nil, config.ErrSecretUnavailable }
 	for name, svc := range services {
-		if _, _, err := secretMounts(ctx, name, svc); err != nil {
+		if _, _, err := secretMounts(files, name, svc); err != nil {
 			return fail()
 		}
 	}

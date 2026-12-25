@@ -14,6 +14,11 @@ type DillConfig struct {
 	Engine   string                       `json:"engine"`
 	Services map[string]*Service          `json:"services"`
 	Jobs     map[string]*Job              `json:"jobs"`
+
+	// Files are the secret files resolved for this configuration. Whoever may
+	// deliver them sets it before an engine is touched; without it, what
+	// declares secrets is refused.
+	Files *SecretFiles `json:"-"`
 }
 
 type Service struct {

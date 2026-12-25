@@ -49,8 +49,7 @@ func localEngineSocket(opts commandOptions) (string, error) {
 // Keep unrelated environment (including registry configuration) unchanged. For
 // legacy remote endpoints preserve the existing environment and TLS behavior.
 func engineEnvironment(engine orchestrator.Engine) []string {
-	target, ok := engine.(interface{ CLIEndpoint() string })
-	if !ok || !strings.HasPrefix(target.CLIEndpoint(), "unix://") {
+	if !strings.HasPrefix(engine.CLIEndpoint(), "unix://") {
 		return os.Environ()
 	}
 	out := []string{}

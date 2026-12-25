@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 const failedStartCleanupTimeout = 60 * time.Second
@@ -44,20 +46,20 @@ func startCreated(ctx, cleanupBase context.Context, name, containerName, id stri
 	return err
 }
 
-type beforeStartKey struct{}
-
-// WithBeforeStart makes StartService call f with the ID of the container it
-// has created, before it starts it. An error from f is a failed start: the
-// container is removed as after any failed start, unless it holds data, and
-// nothing runs.
-func WithBeforeStart(ctx context.Context, f func(ctx context.Context, id string) error) context.Context {
-	return context.WithValue(ctx, beforeStartKey{}, f)
+// StartOptions is what a container is started with that its service's settings
+// do not say.
+type StartOptions struct {
+	Files     *config.SecretFiles // those of a service that declares secrets
+	Privilege Privilege
+	// BeforeStart is called with the ID of the created container before it is
+	// started. An error from it is a failed start: the container is removed as
+	// after any failed start, unless it holds data, and nothing runs.
+	BeforeStart func(ctx context.Context, id string) error
 }
 
-// beforeStart runs the check WithBeforeStart set, if there is one.
-func beforeStart(ctx context.Context, id string) error {
-	if f, ok := ctx.Value(beforeStartKey{}).(func(context.Context, string) error); ok {
-		return f(ctx, id)
+func (o StartOptions) beforeStart(ctx context.Context, id string) error {
+	if o.BeforeStart == nil {
+		return nil
 	}
-	return nil
+	return o.BeforeStart(ctx, id)
 }

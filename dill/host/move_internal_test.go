@@ -23,11 +23,12 @@ import (
 	"github.com/umayr/brine/dill/internal/coordination"
 	"github.com/umayr/brine/dill/internal/datareader"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // moveEngine is an engine whose volumes hold one archive each.
 type moveEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	kind    string
 	volumes map[string]*orchestrator.Stored
 	data    map[string][]byte
@@ -56,8 +57,10 @@ func (e *moveEngine) Close() error { return nil }
 func (e *moveEngine) Identity(context.Context) (string, string, uint32, error) {
 	return "DAEMON-" + e.kind, "", 0, nil
 }
-func (e *moveEngine) Rootless(context.Context) (bool, error)            { return false, nil }
-func (e *moveEngine) ImageExists(context.Context, string) (bool, error) { return !e.noImage, nil }
+func (e *moveEngine) Rootless(context.Context) (bool, error) { return false, nil }
+func (e *moveEngine) ImageExists(context.Context, string, string) (bool, error) {
+	return !e.noImage, nil
+}
 func (e *moveEngine) ListStack(context.Context, string) ([]string, error) {
 	return slices.Clone(e.stack), nil
 }

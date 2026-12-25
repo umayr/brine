@@ -33,8 +33,7 @@ type Stored struct {
 // StoredUser is a container that uses a Stored.
 type StoredUser struct{ ID, Name string }
 
-// OwnedEngine inspects and removes volumes and networks. Both adapters
-// implement it.
+// OwnedEngine inspects and removes volumes and networks.
 type OwnedEngine interface {
 	// VolumeState and NetworkState return nil, nil for one that is not there.
 	VolumeState(ctx context.Context, name string) (*Stored, error)
@@ -194,10 +193,6 @@ func inspectOwned(ctx context.Context, engine OwnedEngine, kind, name string) (*
 // ReviewOwned lists the stack's own network, those it declares and, with Data,
 // every volume it has or names that is there, each to be removed or kept.
 func ReviewOwned(ctx context.Context, engine Engine, scope OwnedScope) ([]Owned, error) {
-	owned, ok := Unwrap(engine).(OwnedEngine)
-	if !ok {
-		return nil, nil
-	}
 	if scope.Data {
 		if err := CheckNotMoving(ctx, engine, scope.Stack); err != nil {
 			return nil, err
@@ -214,7 +209,7 @@ func ReviewOwned(ctx context.Context, engine Engine, scope OwnedScope) ([]Owned,
 	out := []Owned{}
 	add := func(kind string, names []string) error {
 		for _, name := range names {
-			v, err := inspectOwned(ctx, owned, kind, name)
+			v, err := inspectOwned(ctx, engine, kind, name)
 			if err != nil {
 				return fmt.Errorf("inspect %s %s: %w", kind, name, err)
 			}
@@ -253,16 +248,15 @@ func ReviewOwned(ctx context.Context, engine Engine, scope OwnedScope) ([]Owned,
 // Remove removes a reviewed item if it is still what was reviewed and nothing
 // uses it. kept says why it was left. An error means that what the engine did
 // is not known. One that is gone already is removed.
-func (o Owned) Remove(ctx context.Context, engine Engine, scope OwnedScope) (kept string, err error) {
-	owned, ok := Unwrap(engine).(OwnedEngine)
-	if !ok || o.Keep != "" {
+func (o Owned) Remove(ctx context.Context, engine OwnedEngine, scope OwnedScope) (kept string, err error) {
+	if o.Keep != "" {
 		return "not reviewed for removal", nil
 	}
 	d, _, err := recipeNames(scope.Recipe, scope.Stack)
 	if err != nil {
 		return "the recipe could not be read", nil
 	}
-	now, err := inspectOwned(ctx, owned, o.Kind, o.Name)
+	now, err := inspectOwned(ctx, engine, o.Kind, o.Name)
 	switch {
 	case err != nil:
 		return "it could not be inspected: " + err.Error(), nil
@@ -279,12 +273,12 @@ func (o Owned) Remove(ctx context.Context, engine Engine, scope OwnedScope) (kep
 	// A volume's data may be half gone after any failure but a refusal, so
 	// what is listed afterwards says nothing of it.
 	if o.Kind == "volume" {
-		return owned.DeleteVolume(ctx, o.Name)
+		return engine.DeleteVolume(ctx, o.Name)
 	}
-	if err = owned.DeleteNetwork(ctx, o.ID); err == nil {
+	if err = engine.DeleteNetwork(ctx, o.ID); err == nil {
 		return "", nil
 	}
-	after, afterErr := inspectOwned(ctx, owned, o.Kind, o.Name)
+	after, afterErr := inspectOwned(ctx, engine, o.Kind, o.Name)
 	switch {
 	case afterErr == nil && after == nil:
 		return "", nil

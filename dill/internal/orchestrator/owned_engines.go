@@ -20,11 +20,6 @@ import (
 	"github.com/docker/docker/api/types/volume"
 )
 
-var (
-	_ OwnedEngine = (*DockerEngine)(nil)
-	_ OwnedEngine = (*PodmanEngine)(nil)
-)
-
 // users lists the containers, in any state, for which uses is true.
 func (d *DockerEngine) users(ctx context.Context, uses func(container.Summary) bool) ([]StoredUser, error) {
 	list, err := d.cli.ContainerList(ctx, container.ListOptions{All: true})

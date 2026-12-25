@@ -128,7 +128,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if ctx == nil || cfg == nil {
 		return errors.New("context and config are required")
 	}
-	if config.RejectUnresolvedSecretDelivery(ctx, cfg) != nil {
+	if config.RejectUnresolvedSecretDelivery(cfg) != nil {
 		return ErrSecretDeployUnsupported
 	}
 	if o.Stack == "" || o.Open == nil {
@@ -238,19 +238,19 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		return errors.New("initialising engine: nil engine")
 	}
 	defer engine.Close()
+	start := orchestrator.StartOptions{Files: cfg.Files}
 	for _, svc := range selected {
 		if svc.RequiresPrivilege() {
 			if !o.AllowPrivileged {
 				return fmt.Errorf("%s requires privileged authorization: %w", svc.PrivilegeReason(), orchestrator.ErrPrivilegeDenied)
 			}
-			var err error
-			ctx, err = orchestrator.AuthorizePrivileged(ctx, engine)
-			if err != nil {
+			if start.Privilege, err = orchestrator.AuthorizePrivileged(ctx, engine); err != nil {
 				return err
 			}
 			break
 		}
 	}
+	graph.StartWith(start)
 	raw := engine
 	if o.Wrap != nil {
 		engine = o.Wrap(engine)
@@ -383,7 +383,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 						out := sink(n)
 						out.Begin()
 						defer out.Done()
-						if err := dag.Pull(orchestrator.WithPlatform(gctx, s.Platform), engine, s.Image, out); err != nil {
+						if err := dag.Pull(gctx, engine, s.Image, s.Platform, out); err != nil {
 							return fmt.Errorf("service %q: pulling %s: %w", n, s.Image, err)
 						}
 						return nil
@@ -412,7 +412,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		o.Planned(filtered)
 	}
 	if o.Rollback {
-		if err := checkRollback(cfg, filtered, engine); err != nil {
+		if err := checkRollback(cfg, filtered); err != nil {
 			return err
 		}
 	}
@@ -457,7 +457,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	}); err != nil {
 		return err
 	}
-	saves := &snapshotRun{engine: raw, stack: o.Stack, recorder: o.Snapshots, request: o.RequestID,
+	saves := &snapshotRun{engine: raw, stack: o.Stack, files: cfg.Files, recorder: o.Snapshots, request: o.RequestID,
 		restores: o.Restore, notes: o.Restores, step: o.Step}
 	restored := slices.Sorted(maps.Keys(o.Restore))
 	candidates := slices.DeleteFunc(snapshotCandidates(selected, actions, o.SkipSnapshots), func(n string) bool {

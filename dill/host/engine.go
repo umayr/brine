@@ -33,13 +33,7 @@ func (h *Host) identify(ctx context.Context, engine orchestrator.Engine) (string
 
 // identifyDaemon also returns the engine's own ID of itself.
 func (h *Host) identifyDaemon(ctx context.Context, engine orchestrator.Engine) (id, daemonID string, err error) {
-	source, ok := engine.(interface {
-		Identity(context.Context) (string, string, uint32, error)
-	})
-	if !ok {
-		return "", "", &Error{Reason: ReasonInternal}
-	}
-	daemonID, graphRoot, uid, err := source.Identity(ctx)
+	daemonID, graphRoot, uid, err := engine.Identity(ctx)
 	if err != nil {
 		return "", "", engineError(ctx, ReasonEngineUnavailable, err, nil)
 	}
@@ -67,7 +61,7 @@ func (h *Host) Info(ctx context.Context) (Info, error) {
 		return Info{}, err
 	}
 	info := Info{API: APIVersion, Engine: h.kind, EngineID: id, Checks: true, PinnedImages: true, Snapshots: true, Restore: true, SnapshotRemoval: true, DeleteVolumes: true, Drafts: true, Moves: h.moveImage != nil, Storage: true, Files: h.moveImage != nil, Actions: []Action{Up, Stop, Down, Remove, Teardown, Start, Restart, Job, Recover}}
-	switch err := orchestrator.CheckSecretFilesSupported(ctx, engine); {
+	switch err := engine.SecretFilesSupported(ctx); {
 	case err == nil:
 		info.SecretFiles = true
 	case !errors.Is(err, orchestrator.ErrSecretFilesUnsupported):

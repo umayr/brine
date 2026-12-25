@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
-	"github.com/umayr/brine/dill/internal/dag"
 	"github.com/umayr/brine/dill/internal/loader"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
@@ -143,7 +143,7 @@ func runDoctor(ctx context.Context, opts commandOptions, args []string) error {
 		if engineName == "" {
 			engineName = "podman"
 		}
-		engine, err := newEngine(ctx, engineName, opts)
+		engine, err := newEngine(ctx, engineName, opts, nil)
 		add("engine", err, engineName)
 		if err == nil {
 			engine.Close()
@@ -214,7 +214,7 @@ func runStacks(ctx context.Context, opts commandOptions, args []string) error {
 	if engineName == "" {
 		engineName = "podman"
 	}
-	engine, err := newEngine(ctx, engineName, opts)
+	engine, err := newEngine(ctx, engineName, opts, nil)
 	if err != nil {
 		return err
 	}
@@ -264,7 +264,7 @@ func runRm(ctx context.Context, opts commandOptions, args []string) error {
 		}
 	}
 	sn := st.Name
-	engine, err := newEngine(ctx, st.Engine, opts)
+	engine, err := st.open(ctx, opts)
 	if err != nil {
 		return err
 	}
@@ -276,141 +276,47 @@ func runRm(ctx context.Context, opts commandOptions, args []string) error {
 	}
 	defer release()
 
-	names := []string{}
-	if len(args) > 0 {
-		cfg := st.Config
-		for _, name := range args {
-			names = append(names, cfg.Services[name].EffectiveContainerName(sn, name))
-		}
-	} else {
-		names, err = engine.ListStack(ctx, sn)
-		if err != nil {
-			return fmt.Errorf("listing stack: %w", err)
-		}
-	}
 	// Only a whole-stack rm clears job records.
-	var jobs []string
-	if len(args) == 0 {
-		if je, ok := any(engine).(orchestrator.JobEngine); ok {
-			if jobs, err = je.ListJobs(ctx, sn); err != nil {
-				return fmt.Errorf("listing job containers: %w", err)
-			}
-		}
+	removal, err := core.ReviewRemoval(ctx, engine, core.RemovalRequest{Action: core.RemovalStopped, Stack: sn, Config: st.Config, Services: args})
+	if err != nil {
+		return err
 	}
-	if len(names) == 0 && len(jobs) == 0 {
+	jobs := jobNames(slices.DeleteFunc(slices.Clone(removal.Jobs), func(j orchestrator.JobContainer) bool { return j.Running }))
+	if len(removal.Intent.Resources)+len(jobs) == 0 {
 		if !opts.Quiet {
 			_, err := fmt.Printf("no containers found for stack %s\n", sn)
 			return err
 		}
 		return nil
 	}
-	targets := make([]orchestrator.RemovalTarget, 0, len(names))
-	for _, name := range names {
-		service := ""
-		for _, svc := range args {
-			if st.Config.Services[svc].EffectiveContainerName(sn, svc) == name {
-				service = svc
-				break
-			}
-		}
-		targets = append(targets, orchestrator.RemovalTarget{Name: name, Service: service})
-	}
-	intent, err := orchestrator.CaptureRemovalIntent(ctx, engine, sn, targets)
-	if err != nil {
-		return err
-	}
-	order, err := dag.NewRemovalOrder(st.Config, sn)
-	if err != nil {
-		return err
-	}
-	order.SortResources(intent.Resources)
 	if !opts.DryRun {
-		msg := fmt.Sprintf("This will remove stopped containers for stack %s: %s", sn, removalSummary(intent))
+		msg := fmt.Sprintf("This will remove stopped containers for stack %s: %s", sn, removalSummary(removal.Intent))
 		if len(jobs) > 0 {
-			msg += fmt.Sprintf("\nStopped job containers and their recorded outcomes: %s", strings.Join(jobs, ", "))
+			msg += "\nStopped job containers and their recorded outcomes: " + strings.Join(jobs, ", ")
 		}
-		ok, err := confirmDestructive(ctx, msg, opts)
-		if err != nil {
-			return fmt.Errorf("reading confirmation: %w", err)
-		}
-		if !ok {
-			if !opts.Quiet {
-				fmt.Fprintln(os.Stderr, "aborted")
-			}
-			return nil
+		if ok, err := confirmDestructive(ctx, msg, opts); err != nil || !ok {
+			return err
 		}
 	}
 	var errs []error
-	for _, resource := range intent.Resources {
-		if err := ctx.Err(); err != nil {
-			errs = append(errs, err)
-			break
-		}
-		name, id := resource.Name, resource.ID
-		if err := order.Check(resource.Service); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		ok, err := intent.Revalidate(ctx, engine, resource)
-		if err != nil {
-			order.KeepPrerequisites(resource.Service)
-			errs = append(errs, err)
-			continue
-		}
-		if !ok {
-			continue
-		}
-		cs, err := engine.ServiceStatus(ctx, id)
-		if err != nil {
-			if errors.Is(err, orchestrator.ErrNotFound) {
-				continue
-			}
-			order.KeepPrerequisites(resource.Service)
-			errs = append(errs, &orchestrator.ResourceError{Operation: "status", Resource: name, ID: id, Err: err})
-			continue
-		}
-		if cs.State == "running" {
-			order.KeepPrerequisites(resource.Service)
+	say := func(format, name string) {
+		_, err := fmt.Fprintf(opts.output(), format, name)
+		errs = append(errs, err)
+	}
+	for _, c := range removal.Intent.Resources {
+		if removal.Leaves(removal.States[c.ID]) {
 			if !opts.Quiet {
-				if _, err := fmt.Printf("skipping running container %s\n", name); err != nil {
-					errs = append(errs, err)
-				}
+				say("skipping running container %s\n", c.Name)
 			}
-			continue
-		}
-		if opts.DryRun {
-			if _, err := fmt.Fprintf(opts.output(), "would remove %s\n", name); err != nil {
-				errs = append(errs, err)
-			}
-			continue
-		}
-		if !opts.Quiet {
-			printProgress(name, "removing")
-		}
-		ok, err = intent.Revalidate(ctx, engine, resource)
-		if err != nil {
-			order.KeepPrerequisites(resource.Service)
-			errs = append(errs, err)
-			continue
-		}
-		if !ok {
-			continue
-		}
-		remove := func(ctx context.Context) error { return engine.RemoveService(ctx, id) }
-		if err := dag.Whole(ctx, 0, remove); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
-			order.KeepPrerequisites(resource.Service)
-			errs = append(errs, &orchestrator.ResourceError{Operation: "remove (resource may be retained)", Resource: name, ID: id, Err: err})
+		} else if opts.DryRun {
+			say("would remove %s\n", c.Name)
 		}
 	}
-	if opts.DryRun {
-		for _, name := range jobs {
-			if _, err := fmt.Fprintf(opts.output(), "would remove stopped job container %s\n", name); err != nil {
-				errs = append(errs, err)
-			}
-		}
-	} else if len(errs) == 0 && len(jobs) > 0 {
-		_, err := dag.RemoveJobsWhole(ctx, engine, sn, false)
-		errs = append(errs, err)
+	if !opts.DryRun {
+		return errors.Join(append(errs, removal.Run(ctx, engine, engine, &printedRemoval{opts: opts, stack: sn}))...)
+	}
+	for _, name := range jobs {
+		say("would remove stopped job container %s\n", name)
 	}
 	return errors.Join(errs...)
 }

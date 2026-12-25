@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"slices"
 	"time"
 
@@ -71,9 +70,12 @@ type node struct {
 	ended  chan struct{} // closed once it has failed, softly or not
 }
 
-// Graph is a validated dependency graph of services.
 func (g *Graph) PinNamespaceOwners(ids map[string]string) { g.namespaceOwners = ids }
 
+// StartWith is what every container is tried and started with.
+func (g *Graph) StartWith(o orchestrator.StartOptions) { g.startOptions = o }
+
+// Graph is a validated dependency graph of services.
 type Graph struct {
 	after           func(context.Context, string) error
 	preflighted     bool // Preflight passed
@@ -86,6 +88,7 @@ type Graph struct {
 	alsoProbe     func(context.Context) error
 	recoverPanics bool
 	rollback      bool
+	startOptions  orchestrator.StartOptions
 	undo          func(context.Context) error
 	before        func(context.Context, string, Action) error
 }
@@ -226,148 +229,6 @@ func waitReady(ctx context.Context, engine orchestrator.Engine, containerID stri
 
 var errBlockedBySoftFailure = errors.New("required dependency condition failed")
 
-// Down queries the engine for all containers in the stack and stops + removes them.
-// It does not require the config file — it relies solely on the dill.stack label.
-type DownEngine interface {
-	orchestrator.RemovalEngine
-	ListStack(context.Context, string) ([]string, error)
-}
-
-// DownEvent reports an attempted capture or removal.
-type DownEvent func(phase, name string, err error)
-
-func Down(ctx context.Context, engine DownEngine, stackName string, prog Progress) error {
-	return DownWithEvents(ctx, engine, stackName, prog, nil)
-}
-
-func DownWithEvents(ctx context.Context, engine DownEngine, stackName string, prog Progress, event DownEvent) error {
-	return DownWithHookEvents(ctx, engine, stackName, nil, prog, nil, event)
-}
-func DownWithHookEvents(ctx context.Context, engine DownEngine, stackName string, order *RemovalOrder, prog Progress, prepare func(*orchestrator.RemovalIntent) (func() error, error), event DownEvent) error {
-	names, err := engine.ListStack(ctx, stackName)
-	if err != nil {
-		return fmt.Errorf("listing stack %q: %w", stackName, err)
-	}
-	intent := &orchestrator.RemovalIntent{Stack: stackName}
-	var errs []error
-	for _, name := range names {
-		captured, err := orchestrator.CaptureRemovalIntent(ctx, engine, stackName, []orchestrator.RemovalTarget{{Name: name}})
-		if event != nil {
-			event("capture", name, err)
-		}
-		if err != nil {
-			// A failed capture of an unrecognized name could be a renamed
-			// dependent. Without its service label no removals are safe to order.
-			service := order.DeclaredService(name)
-			if order != nil && service == "" {
-				return errors.Join(errors.Join(errs...), err)
-			}
-			order.KeepPrerequisites(service)
-			errs = append(errs, err)
-			continue
-		}
-		if len(captured.DownHookDigests) > 0 {
-			if intent.DownHookDigests == nil {
-				intent.DownHookDigests = map[string]string{}
-			}
-			for id, d := range captured.DownHookDigests {
-				intent.DownHookDigests[id] = d
-			}
-		}
-		if len(captured.SharedNetworks) > 0 {
-			if intent.SharedNetworks == nil {
-				intent.SharedNetworks = map[string]string{}
-			}
-			maps.Copy(intent.SharedNetworks, captured.SharedNetworks)
-		}
-		intent.Resources = append(intent.Resources, captured.Resources...)
-	}
-	// Preserve legacy best-effort independent cleanup while never authorizing a
-	// failed ownership target. All identities are captured before any mutation.
-	order.SortResources(intent.Resources)
-	if order == nil {
-		// Without a recipe's edges, the engine's record of who shares whose
-		// network decides. A recipe's order already has consumers first.
-		orchestrator.ConsumersFirst(intent.Resources, intent.SharedNetworks)
-	}
-	var after func() error
-	if prepare != nil {
-		if len(errs) > 0 && len(intent.DownHookDigests) > 0 {
-			return errors.Join(errs...)
-		}
-		after, err = prepare(intent)
-		if err != nil {
-			return errors.Join(errors.Join(errs...), err)
-		}
-		if len(errs) > 0 {
-			after = nil
-		}
-	}
-	// Job records go only with a removal that fully succeeded, hooks included.
-	cleanup := func() error {
-		removed, err := RemoveJobsWhole(ctx, engine, stackName, true)
-		for _, name := range removed {
-			if event != nil {
-				event("remove", name, nil)
-			}
-		}
-		return err
-	}
-	finish := func() error {
-		if after != nil {
-			if err := after(); err != nil {
-				return err
-			}
-		}
-		if len(errs) > 0 {
-			return nil
-		}
-		return cleanup()
-	}
-	errs = append(errs, removeIntent(ctx, engine, intent, order, prog, event, finish))
-	return errors.Join(errs...)
-}
-
-// DownIntent applies only identities captured before the caller confirmed.
-// It removes no network: its caller, a teardown, removes the stack's own.
-func DownIntent(ctx context.Context, engine DownEngine, intent *orchestrator.RemovalIntent, order *RemovalOrder, prog Progress) error {
-	return removeIntent(ctx, engine, intent, order, prog, nil, nil)
-}
-
-// removeIntent removes the containers of intent, then runs after if all went.
-func removeIntent(ctx context.Context, engine DownEngine, intent *orchestrator.RemovalIntent, order *RemovalOrder, prog Progress, event DownEvent, after func() error) error {
-	var errs []error
-	for _, resource := range intent.Resources {
-		if err := ctx.Err(); err != nil {
-			errs = append(errs, err)
-			break
-		}
-		name := resource.Name
-		if err := order.Check(resource.Service); err != nil {
-			errs = append(errs, err)
-			if event != nil {
-				event("retain", name, err)
-			}
-			continue
-		}
-		if prog != nil {
-			prog(name, "removing")
-		}
-		err := RemoveWhole(ctx, engine, intent, resource)
-		if event != nil {
-			event("remove", name, err)
-		}
-		if err != nil {
-			order.KeepPrerequisites(resource.Service)
-			errs = append(errs, err)
-		}
-	}
-	if len(errs) == 0 && after != nil {
-		errs = append(errs, after())
-	}
-	return errors.Join(errs...)
-}
-
 // teardown stops and removes created container IDs during failure cleanup.
 // prog is called with (name, "removing") for each container; pass nil to suppress.
 func teardown(ctx context.Context, engine orchestrator.Engine, names []string, prog Progress) error {
@@ -389,7 +250,7 @@ func maybePull(ctx context.Context, engine orchestrator.Engine, svc *config.Serv
 	pull := func() error {
 		sink.Begin()
 		defer sink.Done()
-		return Pull(orchestrator.WithPlatform(ctx, svc.Platform), engine, svc.Image, sink)
+		return Pull(ctx, engine, svc.Image, svc.Platform, sink)
 	}
 	switch svc.PullPolicy {
 	case "always":
@@ -397,7 +258,7 @@ func maybePull(ctx context.Context, engine orchestrator.Engine, svc *config.Serv
 	case "never":
 		return nil
 	default: // "missing" is the default
-		exists, err := engine.ImageExists(orchestrator.WithPlatform(ctx, svc.Platform), svc.ImageRef())
+		exists, err := engine.ImageExists(ctx, svc.ImageRef(), svc.Platform)
 		if err != nil {
 			return fmt.Errorf("checking image existence: %w", err)
 		}

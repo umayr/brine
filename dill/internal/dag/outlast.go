@@ -53,15 +53,6 @@ func RemoveWhole(ctx context.Context, engine orchestrator.RemovalEngine, intent 
 	return Whole(ctx, StopGrace(nil, live), func(ctx context.Context) error { return intent.Remove(ctx, engine, r) })
 }
 
-// RemoveJobsWhole is [orchestrator.RemoveJobs], Whole.
-func RemoveJobsWhole(ctx context.Context, engine orchestrator.RemovalEngine, stack string, stopRunning bool) (removed []string, err error) {
-	err = Whole(ctx, StopGrace(nil, nil), func(ctx context.Context) error {
-		removed, err = orchestrator.RemoveJobs(ctx, engine, stack, stopRunning)
-		return err
-	})
-	return removed, err
-}
-
 // StopGrace is how long the engine may take to stop a container: the longest
 // its recipe or the container itself gives it, and the engines' own ten seconds
 // at least. Either may be nil.

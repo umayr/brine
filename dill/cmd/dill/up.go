@@ -82,8 +82,7 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	if err := config.ValidateRuntime(cfg); err != nil {
 		return err
 	}
-	ctx, err := resolveSecretFiles(ctx, opts, cfg)
-	if err != nil {
+	if err := resolveSecretFiles(opts, cfg); err != nil {
 		return err
 	}
 	for name, svc := range cfg.Services {
@@ -120,7 +119,7 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 		}
 		return engine, nil
 	}
-	err = core.Deploy(ctx, cfg, core.DeployOptions{
+	err := core.Deploy(ctx, cfg, core.DeployOptions{
 		Stack: resolveStackNameWithOptions(cfg, opts), Services: names,
 		AllowPrivileged: opts.allowPrivileged, NoDeps: noDeps, NoPrune: opts.NoPrune, ForceRecreate: opts.ForceRecreate,
 		Rollback: opts.rollback, SkipSnapshots: opts.skipSnapshots,

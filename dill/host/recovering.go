@@ -340,9 +340,6 @@ func (a *applyRun) restartAll(ctx context.Context, ids []string) error {
 	c, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
 	engine := a.wrap(a.engine)
-	if a.wrapErr != nil {
-		return a.wrapErr
-	}
 	var errs []error
 	for _, id := range ids {
 		err := engine.StopService(c, id)
@@ -395,9 +392,6 @@ func (a *applyRun) recoverAll(ctx context.Context, found []dag.Previous) error {
 	c, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
 	engine := a.wrap(a.engine)
-	if a.wrapErr != nil {
-		return a.wrapErr
-	}
 	var errs []error
 	for _, p := range found {
 		err := dag.RecoverUpdate(c, engine, a.stack, []dag.Previous{p}, a.req.Request.Recover == RecoverCurrent)

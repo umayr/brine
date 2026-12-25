@@ -68,11 +68,7 @@ func observeReplaced(ctx context.Context, engine orchestrator.Engine, service, n
 
 // setAside renames a stopped container out of the way of its replacement.
 func (r replaced) setAside(ctx context.Context, engine orchestrator.Engine) error {
-	renamer, ok := engine.(orchestrator.RenameEngine)
-	if !ok {
-		return errors.New("this engine cannot rename containers, which rollback needs")
-	}
-	return renamer.RenameContainer(ctx, r.id, orchestrator.PreviousName(r.name, r.running))
+	return engine.RenameContainer(ctx, r.id, orchestrator.PreviousName(r.name, r.running))
 }
 
 // putBack restores the containers, in the order they were replaced. It goes by
@@ -109,11 +105,7 @@ func (r replaced) putBack(ctx context.Context, engine orchestrator.Engine, stack
 				return err
 			}
 		}
-		renamer, ok := engine.(orchestrator.RenameEngine)
-		if !ok {
-			return errors.New("this engine cannot rename containers")
-		}
-		if err := renamer.RenameContainer(ctx, r.id, r.name); err != nil {
+		if err := engine.RenameContainer(ctx, r.id, r.name); err != nil {
 			return fmt.Errorf("rename the previous container back: %w", err)
 		}
 	}

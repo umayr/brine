@@ -130,12 +130,7 @@ func runValidate(ctx context.Context, opts commandOptions, args []string) (retEr
 		stdinFile = filepath.Base(target)
 	}
 
-	if opts.secretMode() {
-		ctx = config.WithPrivateEvaluation(ctx)
-	}
-	var cfg *config.DillConfig
-	var validateErr error
-	cfg, validateErr = configLoader(ctx, target)
+	cfg, validateErr := configLoader(ctx, target, opts.secretMode())
 	if validateErr == nil {
 		validateErr = validateTrustedStack(opts, cfg)
 	}

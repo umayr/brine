@@ -12,42 +12,42 @@ import (
 
 var ErrPrivilegeDenied = errors.New("privileged deployment requires local approval and a verified rootful Unix engine")
 
-type privilegedKey struct{}
+// Privilege is the leave AuthorizePrivileged gave one engine to start privileged
+// containers. The zero value gives none.
+type Privilege struct{ engine Engine }
 
 // privilegeError names why the service needs privileged authorization.
 func privilegeError(svc *config.Service) error {
 	return fmt.Errorf("%s requires --allow-privileged: %w", svc.PrivilegeReason(), ErrPrivilegeDenied)
 }
 
-func privilegeAuthorized(ctx context.Context, e Engine) bool { return ctx.Value(privilegedKey{}) == e }
-
-// AuthorizePrivileged binds this deploy context to one verified, unwrapped local adapter.
-func AuthorizePrivileged(ctx context.Context, engine Engine) (context.Context, error) {
+// AuthorizePrivileged gives leave for one verified, unwrapped local adapter.
+func AuthorizePrivileged(ctx context.Context, engine Engine) (Privilege, error) {
 	switch e := engine.(type) {
 	case *DockerEngine:
 		if !strings.HasPrefix(e.cli.DaemonHost(), "unix:///") {
-			return ctx, ErrPrivilegeDenied
+			return Privilege{}, ErrPrivilegeDenied
 		}
 		info, err := e.cli.Info(ctx)
 		if err != nil || info.OSType != "linux" || len(info.SecurityOptions) == 0 {
-			return ctx, ErrPrivilegeDenied
+			return Privilege{}, ErrPrivilegeDenied
 		}
 		for _, s := range info.SecurityOptions {
 			if strings.Contains(strings.ToLower(s), "rootless") {
-				return ctx, ErrPrivilegeDenied
+				return Privilege{}, ErrPrivilegeDenied
 			}
 		}
 	case *PodmanEngine:
 		if !strings.HasPrefix(e.socket, "unix:///") {
-			return ctx, ErrPrivilegeDenied
+			return Privilege{}, ErrPrivilegeDenied
 		}
 		if rootless, err := e.rootless(ctx); err != nil || rootless {
-			return ctx, ErrPrivilegeDenied
+			return Privilege{}, ErrPrivilegeDenied
 		}
 	default:
-		return ctx, ErrPrivilegeDenied
+		return Privilege{}, ErrPrivilegeDenied
 	}
-	return context.WithValue(ctx, privilegedKey{}, engine), nil
+	return Privilege{engine}, nil
 }
 
 // rootless reads the engine's own report; an unstated value is an error.

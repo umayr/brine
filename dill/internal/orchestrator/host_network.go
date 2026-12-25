@@ -29,14 +29,13 @@ func inContainer() bool {
 
 // SharesHostNetwork is SameHost for this process and an engine. It is false for
 // whatever cannot be read.
-func SharesHostNetwork(ctx context.Context, engine any) bool {
-	source, ok := engine.(interface {
-		HostIdentity(context.Context) (string, string, error)
-	})
-	if !ok || runtime.GOOS != "linux" {
+func SharesHostNetwork(ctx context.Context, engine interface {
+	HostIdentity(context.Context) (hostname, kernel string, err error)
+}) bool {
+	if runtime.GOOS != "linux" {
 		return false
 	}
-	engineHostname, engineKernel, err := source.HostIdentity(ctx)
+	engineHostname, engineKernel, err := engine.HostIdentity(ctx)
 	if err != nil {
 		return false
 	}

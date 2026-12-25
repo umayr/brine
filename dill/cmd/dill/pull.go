@@ -57,7 +57,7 @@ func runPull(ctx context.Context, opts commandOptions, args []string) error {
 		g.Go(func() error {
 			sink := mkSink(name)
 			sink.Begin()
-			err := engine.PullImage(orchestrator.WithPlatform(gctx, svc.Platform), svc.Image, sink)
+			err := engine.PullImage(gctx, svc.Image, orchestrator.PullOptions{Platform: svc.Platform}, sink)
 			sink.Done()
 			if err != nil {
 				return fmt.Errorf("service %q: %w", name, err)

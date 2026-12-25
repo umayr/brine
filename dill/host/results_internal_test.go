@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 	"github.com/umayr/brine/dill/internal/plan"
 )
 
@@ -26,6 +27,7 @@ func admitted(t *testing.T, id string) (*applyRun, context.Context) {
 }
 
 type readJob struct {
+	enginetest.Empty
 	image string
 	err   error
 }
@@ -97,7 +99,7 @@ func TestDeclinedKeepsChecks(t *testing.T) {
 
 type localImages struct{ orchestrator.Engine }
 
-func (localImages) LocalImageID(_ context.Context, reference string) (string, error) {
+func (localImages) LocalImageID(_ context.Context, reference string, _ string) (string, error) {
 	return "id of " + reference, nil
 }
 
@@ -128,11 +130,12 @@ func TestPlanImagesOfSnapshots(t *testing.T) {
 	}
 
 	a, _ := leftoverRun(t)
+	cfg.Files = &config.SecretFiles{}
 	ev := &evaluated{cfg: cfg, stack: "app", request: Request{Action: Up, Stack: "app"}}
 	var digests []string
 	for _, image := range []string{"tool", "tool:2"} {
 		cfg.Services["db"].Snapshot.Image = image
-		p, err := a.h.review(ev, config.SecretFiles{}, "DAEMON", &plan.Plan{}, observed{})
+		p, err := a.h.review(ev, "DAEMON", &plan.Plan{}, observed{})
 		if err != nil {
 			t.Fatal(err)
 		}

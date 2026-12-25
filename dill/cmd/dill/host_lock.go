@@ -114,11 +114,7 @@ func lockHostState(ctx context.Context, opts commandOptions, engine orchestrator
 // engine has no marker; a caller that gets one closes it.
 func openHostFolder(ctx context.Context, engine orchestrator.Engine, kind, stack string) (hostStack, orchestrator.StateMarker, error) {
 	var none orchestrator.StateMarker
-	source, ok := engine.(orchestrator.StateMarkerEngine)
-	if !ok {
-		return hostStack{}, none, nil // only the Docker and Podman adapters carry markers
-	}
-	markers, err := source.StateMarkers(ctx)
+	markers, err := engine.StateMarkers(ctx)
 	if err != nil {
 		return hostStack{}, none, fmt.Errorf("look for a Dill state marker on the engine: %w", err)
 	}
@@ -186,13 +182,7 @@ func openMarked(ctx context.Context, m orchestrator.StateMarker, kind, stack str
 
 // engineIdentity is the engine ID the host package locks a stack under.
 func engineIdentity(ctx context.Context, engine orchestrator.Engine, kind string) (string, error) {
-	source, ok := engine.(interface {
-		Identity(context.Context) (string, string, uint32, error)
-	})
-	if !ok {
-		return "", errors.New("the engine does not say which it is")
-	}
-	daemonID, graphRoot, uid, err := source.Identity(ctx)
+	daemonID, graphRoot, uid, err := engine.Identity(ctx)
 	if err != nil {
 		return "", fmt.Errorf("ask the engine which it is: %w", err)
 	}

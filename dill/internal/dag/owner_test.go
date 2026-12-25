@@ -2,18 +2,17 @@ package dag
 
 import (
 	"context"
-	"errors"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 type ownerEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	status func() orchestrator.ContainerStatus
 }
 
@@ -55,7 +54,7 @@ func TestWaitOwner(t *testing.T) {
 
 // runEngine has a vpn and a web on its network, both already there.
 type runEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	asked *int
 }
 
@@ -94,34 +93,5 @@ func TestUnchangedConsumerDoesNotWaitForItsOwner(t *testing.T) {
 	}
 	if asked != 0 || time.Since(started) >= ownerSettle {
 		t.Fatal("waited for the owner", asked, time.Since(started))
-	}
-}
-
-// ownerDown lists an owner before its consumer and, as rootless Podman does,
-// refuses to remove it while the consumer is there.
-type ownerDown struct {
-	runEngine
-	removed *[]string
-}
-
-func (ownerDown) ListStack(context.Context, string) ([]string, error) {
-	return []string{"stack_vpn", "stack_web"}, nil
-}
-func (ownerDown) StopService(context.Context, string) error { return nil }
-func (e ownerDown) RemoveService(_ context.Context, id string) error {
-	if id == "id-vpn" && !slices.Contains(*e.removed, "id-web") {
-		return errors.New("has dependent containers which must be removed before it")
-	}
-	*e.removed = append(*e.removed, id)
-	return nil
-}
-
-func TestDownWithoutARecipeRemovesNetworkConsumersFirst(t *testing.T) {
-	var removed []string
-	if err := Down(context.Background(), ownerDown{removed: &removed}, "stack", nil); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(removed, []string{"id-web", "id-vpn"}) {
-		t.Fatal(removed)
 	}
 }

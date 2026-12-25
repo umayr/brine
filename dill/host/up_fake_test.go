@@ -275,7 +275,7 @@ func (e *upEngine) serve(w http.ResponseWriter, r *http.Request, body []byte) {
 				case <-time.After(e.restores):
 				}
 			}
-			reply(map[string]any{"StatusCode": 0})
+			reply(map[string]any{"StatusCode": c.exit()})
 		case verb == "rename":
 			c.name = r.URL.Query().Get("name")
 			w.WriteHeader(http.StatusNoContent)
@@ -378,6 +378,14 @@ func (e *upEngine) start(c *upContainer) {
 	}
 }
 
+// exit is what the container's command ends with: only false fails.
+func (c *upContainer) exit() int {
+	if string(c.config["Cmd"]) == `["false"]` {
+		return 1
+	}
+	return 0
+}
+
 func (e *upEngine) inspect(c *upContainer) map[string]any {
 	config := map[string]any{}
 	for k, v := range c.config {
@@ -396,7 +404,7 @@ func (e *upEngine) inspect(c *upContainer) map[string]any {
 		networks = map[string]json.RawMessage{}
 	}
 	return map[string]any{"Id": c.id, "Name": "/" + c.name, "Created": "2030-01-01T00:00:00Z", "Image": c.imageID,
-		"State":  map[string]any{"Status": c.status, "Running": c.status == "running", "StartedAt": c.startedAt, "ExitCode": 0},
+		"State":  map[string]any{"Status": c.status, "Running": c.status == "running", "StartedAt": c.startedAt, "ExitCode": c.exit()},
 		"Config": config, "HostConfig": hostConfig, "Mounts": e.mounts(c),
 		"NetworkSettings": map[string]any{"Networks": networks}}
 }

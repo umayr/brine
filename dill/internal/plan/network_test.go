@@ -8,12 +8,13 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 const netStack = "lab"
 
 type networkEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	live      *orchestrator.LiveConfig
 	missing   map[string]bool // external engine networks that do not exist
 	planCalls []string
@@ -25,8 +26,8 @@ func (e *networkEngine) InspectConfig(context.Context, string) (*orchestrator.Li
 	}
 	return e.live, nil
 }
-func (e *networkEngine) LocalImageID(context.Context, string) (string, error) { return "", nil }
-func (e *networkEngine) ListStack(context.Context, string) ([]string, error)  { return nil, nil }
+func (e *networkEngine) LocalImageID(context.Context, string, string) (string, error) { return "", nil }
+func (e *networkEngine) ListStack(context.Context, string) ([]string, error)          { return nil, nil }
 func (e *networkEngine) PlanNetwork(_ context.Context, _ string, r config.ResolvedNetwork) (string, error) {
 	e.planCalls = append(e.planCalls, r.EngineName)
 	if r.External {
@@ -173,14 +174,6 @@ func TestMissingExternalNetworkFailsPlanBeforeMutation(t *testing.T) {
 	p, err := Compute(context.Background(), cfg, e, netStack)
 	if err == nil || p != nil || !strings.Contains(err.Error(), "lab-shared") || !strings.Contains(err.Error(), `service "web"`) {
 		t.Fatalf("plan=%v err=%v", p, err)
-	}
-}
-
-func TestNetworkPlanRequiresVerifiableEngine(t *testing.T) {
-	cfg := netCfg(config.NetworkAttachment{Network: "back"})
-	_, err := planNetworks(context.Background(), cfg, struct{ Source }{}, netStack)
-	if err == nil || !strings.Contains(err.Error(), "cannot verify declared networks") {
-		t.Fatalf("err = %v", err)
 	}
 }
 

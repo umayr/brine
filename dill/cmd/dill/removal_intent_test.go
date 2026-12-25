@@ -57,7 +57,7 @@ type imageReusedEngine struct {
 	imageInspects int
 }
 
-func (e *imageReusedEngine) LocalImageID(context.Context, string) (string, error) {
+func (e *imageReusedEngine) LocalImageID(context.Context, string, string) (string, error) {
 	e.imageInspects++
 	if e.imageInspects == 1 {
 		return "captured-image", nil

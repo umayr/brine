@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/plan"
+	"slices"
 	"sort"
 )
 
@@ -61,7 +62,7 @@ func prepareNamespaceReplacement(ctx context.Context, e DeployEngine, stack stri
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(intent.Resources) != len(targets) || len(intent.DownHookDigests) != 0 {
+	if len(intent.Resources) != len(targets) || slices.ContainsFunc(intent.Resources, func(r orchestrator.OwnedResource) bool { return intent.DownHooks(r.ID) != "" }) {
 		return nil, nil, fmt.Errorf("namespace consumers changed or have recorded down hooks; retained")
 	}
 	return intent, owners, nil

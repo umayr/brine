@@ -56,7 +56,7 @@ func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stack
 		switch actions[n.name] {
 		case ActionCreate, ActionRecreate:
 			var err error
-			test, err = engine.ImageHealthTest(orchestrator.WithPlatform(ctx, n.svc.Platform), n.svc.ImageRef())
+			test, err = engine.ImageHealthTest(ctx, n.svc.ImageRef())
 			if err != nil {
 				return fmt.Errorf("service %q: %w", n.name, err)
 			}
@@ -91,7 +91,7 @@ func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stack
 	if err := ensureAddressedNetworks(ctx, engine, stackName, changing); err != nil {
 		return err
 	}
-	if err := probeSpecs(ctx, engine, stackName, changing); err != nil {
+	if err := g.probeSpecs(ctx, engine, stackName, changing); err != nil {
 		return err
 	}
 	if g.alsoProbe != nil {
@@ -121,9 +121,9 @@ func resolveImages(ctx context.Context, engine orchestrator.Engine, changing []*
 	return pulls.Wait()
 }
 
-func probeSpecs(ctx context.Context, engine orchestrator.Engine, stackName string, changing []*node) error {
+func (g *Graph) probeSpecs(ctx context.Context, engine orchestrator.Engine, stackName string, changing []*node) error {
 	for _, n := range changing {
-		if err := engine.ProbeService(ctx, n.name, n.svc, stackName); err != nil {
+		if err := engine.ProbeService(ctx, n.name, n.svc, stackName, g.startOptions); err != nil {
 			var rejected *orchestrator.ProbeError
 			if errors.As(err, &rejected) {
 				return err // already names the service
@@ -156,11 +156,5 @@ func ensureAddressedNetworks(ctx context.Context, engine orchestrator.Engine, st
 	if len(nets) == 0 {
 		return nil
 	}
-	e, ok := engine.(interface {
-		EnsureAddressedNetworks(context.Context, string, []config.ResolvedNetwork) error
-	})
-	if !ok {
-		return fmt.Errorf("cannot create declared networks")
-	}
-	return e.EnsureAddressedNetworks(ctx, stack, nets)
+	return engine.EnsureAddressedNetworks(ctx, stack, nets)
 }

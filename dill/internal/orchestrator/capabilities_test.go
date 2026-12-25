@@ -32,7 +32,7 @@ func TestCapabilityRejections(t *testing.T) {
 			}
 			if tc.rejected {
 				// A nil connection would panic if StartService attempted an SDK operation.
-				_, err = (&PodmanEngine{}).StartService(context.Background(), "app", tc.svc, "stack")
+				_, err = (&PodmanEngine{}).StartService(context.Background(), "app", tc.svc, "stack", StartOptions{})
 				if err == nil || !strings.Contains(err.Error(), "app") {
 					t.Fatalf("direct start error %v", err)
 				}

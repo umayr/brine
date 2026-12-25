@@ -142,18 +142,25 @@ type Plan struct {
 // Source is the read-only engine capability required for planning.
 type Source interface {
 	InspectConfig(context.Context, string) (*orchestrator.LiveConfig, error)
-	LocalImageID(context.Context, string) (string, error)
+	LocalImageID(context.Context, string, string) (string, error)
 	ListStack(context.Context, string) ([]string, error)
+	ServiceStatus(context.Context, string) (*orchestrator.ContainerStatus, error)
+	InspectNetwork(context.Context, string) (*orchestrator.NetworkInfo, error)
+	PlanVolume(context.Context, string, string, config.VolumeDeclaration) (string, error)
+	PlanNetwork(context.Context, string, config.ResolvedNetwork) (string, error)
+	CheckNetworkAttachments(string, int) error
+	CheckNetworkAddressing(context.Context, string, []config.ResolvedNetwork) error
+	CheckDevices(context.Context, string, []config.Device) error
 }
 
 func Compute(ctx context.Context, cfg *config.DillConfig, engine Source, stackName string) (*Plan, error) {
-	if config.RejectUnresolvedSecretDelivery(ctx, cfg) != nil {
+	if config.RejectUnresolvedSecretDelivery(cfg) != nil {
 		return nil, config.ErrSecretUnavailable
 	}
 	var mounts map[string][]config.ResolvedSecret
 	target := ""
-	if files, ok := config.SecretFilesFrom(ctx); ok {
-		mounts, target = files.Mounts, config.SecretFileTarget
+	if cfg.Files != nil {
+		mounts, target = cfg.Files.Mounts, config.SecretFileTarget
 	}
 	p, err := compute(ctx, cfg, engine, stackName, nil, mounts, target)
 	if err != nil {
@@ -199,13 +206,7 @@ func Compute(ctx context.Context, cfg *config.DillConfig, engine Source, stackNa
 				list(w, VolumeAction{n, a})
 				continue
 			}
-			v, ok := engine.(interface {
-				PlanVolume(context.Context, string, string, config.VolumeDeclaration) (string, error)
-			})
-			if !ok {
-				return nil, fmt.Errorf("cannot verify declared volumes")
-			}
-			a, err := v.PlanVolume(ctx, n, stackName, *m.Declaration)
+			a, err := engine.PlanVolume(ctx, n, stackName, *m.Declaration)
 			if err != nil {
 				return nil, err
 			}
@@ -243,39 +244,21 @@ func planNetworks(ctx context.Context, cfg *config.DillConfig, engine Source, st
 		if err != nil {
 			return nil, err
 		}
-		if c, ok := engine.(interface {
-			CheckNetworkAttachments(string, int) error
-		}); ok {
-			if err := c.CheckNetworkAttachments(name, len(nets)); err != nil {
-				return nil, err
-			}
+		if err := engine.CheckNetworkAttachments(name, len(nets)); err != nil {
+			return nil, err
 		}
-		if c, ok := engine.(interface {
-			CheckNetworkAddressing(context.Context, string, []config.ResolvedNetwork) error
-		}); ok {
-			if err := c.CheckNetworkAddressing(ctx, name, nets); err != nil {
-				return nil, err
-			}
+		if err := engine.CheckNetworkAddressing(ctx, name, nets); err != nil {
+			return nil, err
 		}
-		if c, ok := engine.(interface {
-			CheckDevices(context.Context, string, []config.Device) error
-		}); ok {
-			if err := c.CheckDevices(ctx, name, cfg.Services[name].Devices); err != nil {
-				return nil, err
-			}
+		if err := engine.CheckDevices(ctx, name, cfg.Services[name].Devices); err != nil {
+			return nil, err
 		}
 		for _, r := range nets {
 			if r.Implicit || seen[r.EngineName] {
 				continue
 			}
 			seen[r.EngineName] = true
-			v, ok := engine.(interface {
-				PlanNetwork(context.Context, string, config.ResolvedNetwork) (string, error)
-			})
-			if !ok {
-				return nil, fmt.Errorf("cannot verify declared networks")
-			}
-			a, err := v.PlanNetwork(ctx, stackName, r)
+			a, err := engine.PlanNetwork(ctx, stackName, r)
 			if err != nil {
 				return nil, fmt.Errorf("service %q: %w", name, err)
 			}
@@ -315,7 +298,7 @@ func computeMode(ctx context.Context, cfg *config.DillConfig, engine Source, sta
 		if _, marked := live.SystemLabels[orchestrator.SecretEnabledLabel]; marked && len(svc.Secrets) == 0 && !broker {
 			return nil, config.ErrSecretUnavailable
 		}
-		localImageID, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, svc.Platform), svc.ImageRef())
+		localImageID, err := engine.LocalImageID(ctx, svc.ImageRef(), svc.Platform)
 		if err != nil {
 			return nil, fmt.Errorf("resolving local image for %s: %w", name, err)
 		}
@@ -342,13 +325,7 @@ func computeMode(ctx context.Context, cfg *config.DillConfig, engine Source, sta
 				if parent.ID == "" {
 					return nil, fmt.Errorf("network owner ID unknown")
 				}
-				statusSource, ok := engine.(interface {
-					ServiceStatus(context.Context, string) (*orchestrator.ContainerStatus, error)
-				})
-				if !ok {
-					return nil, fmt.Errorf("network owner state cannot be verified")
-				}
-				st, err := statusSource.ServiceStatus(ctx, parent.ID)
+				st, err := engine.ServiceStatus(ctx, parent.ID)
 				if err != nil {
 					return nil, err
 				}

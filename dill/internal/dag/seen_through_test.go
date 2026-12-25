@@ -44,9 +44,9 @@ func (e *cutEngine) RemoveService(ctx context.Context, ref string) error {
 func (e *cutEngine) StartExisting(ctx context.Context, ref string) error {
 	return e.change(ctx, "start", ref, func() error { return e.renameEngine.StartExisting(ctx, ref) })
 }
-func (e *cutEngine) StartService(ctx context.Context, service string, svc *config.Service, stack string) (id string, err error) {
+func (e *cutEngine) StartService(ctx context.Context, service string, svc *config.Service, stack string, o orchestrator.StartOptions) (id string, err error) {
 	err = e.change(ctx, "create", service, func() (err error) {
-		id, err = e.renameEngine.StartService(ctx, service, svc, stack)
+		id, err = e.renameEngine.StartService(ctx, service, svc, stack, o)
 		return err
 	})
 	return id, err
@@ -156,28 +156,4 @@ func (e *stopContext) StopService(ctx context.Context, ref string) error {
 	err := e.cutEngine.StopService(ctx, ref)
 	e.err = errors.Join(e.err, ctx.Err())
 	return err
-}
-
-var _ orchestrator.RenameEngine = (*stopContext)(nil)
-
-// A removal that has begun is finished, and no other begins.
-func TestBegunRemovalIsSeenThrough(t *testing.T) {
-	for _, point := range []string{"stop", "remove"} {
-		t.Run(point, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			e := &cutEngine{renameEngine: newRenameEngine("a", "b")}
-			e.at = func(op, _ string) {
-				if op == point {
-					cancel()
-				}
-			}
-			if err := Down(ctx, e, "stack", nil); !errors.Is(err, context.Canceled) {
-				t.Fatal(err)
-			}
-			if len(e.boxes) != 1 || e.boxes[0].state != "running" {
-				t.Fatalf("left: %+v", e.boxes)
-			}
-		})
-	}
 }

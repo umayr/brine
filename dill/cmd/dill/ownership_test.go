@@ -42,7 +42,7 @@ func (e *ownershipEngine) StartExisting(_ context.Context, id string) error {
 	e.mutations = append(e.mutations, "start:"+id)
 	return nil
 }
-func (e *ownershipEngine) StartService(context.Context, string, *config.Service, string) (string, error) {
+func (e *ownershipEngine) StartService(context.Context, string, *config.Service, string, orchestrator.StartOptions) (string, error) {
 	e.mutations = append(e.mutations, "create")
 	return "new-id", nil
 }

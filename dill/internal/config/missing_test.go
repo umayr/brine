@@ -35,9 +35,9 @@ func TestMissingImageIsNamed(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		confined := WithConfinedEvaluation(context.Background(), &Confined{Pkl: pkl, CacheDir: t.TempDir(), Root: root, Variables: map[string]string{}})
-		for _, ctx := range []context.Context{context.Background(), confined} {
-			if _, err := Load(ctx, path); err == nil || err.Error() != want {
+		confined := &Confined{Pkl: pkl, CacheDir: t.TempDir(), Root: root, Variables: map[string]string{}}
+		for _, load := range []func(context.Context, string) (*DillConfig, error){Load, confined.Load} {
+			if _, err := load(context.Background(), path); err == nil || err.Error() != want {
 				t.Errorf("got %v\nwant %s", err, want)
 			}
 		}

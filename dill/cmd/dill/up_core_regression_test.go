@@ -42,7 +42,7 @@ func (e *deployRegressionEngine) ListStack(context.Context, string) ([]string, e
 	e.record("list")
 	return e.orphans, nil
 }
-func (e *deployRegressionEngine) PullImage(ctx context.Context, image string, _ io.Writer) error {
+func (e *deployRegressionEngine) PullImage(ctx context.Context, image string, _ orchestrator.PullOptions, _ io.Writer) error {
 	e.record("pull:" + image)
 	if e.cancel != nil {
 		e.cancel()

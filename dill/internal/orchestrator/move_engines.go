@@ -23,8 +23,7 @@ import (
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 )
 
-// MoveEngine is what copying a stack's data takes of an engine. Both adapters
-// implement it.
+// MoveEngine is what copying a stack's data takes of an engine.
 type MoveEngine interface {
 	OwnedEngine
 	// Rootless reports an engine that runs as an ordinary user.
@@ -43,11 +42,6 @@ type MoveEngine interface {
 	// ListMoveVolumes names the volumes a move made.
 	ListMoveVolumes(ctx context.Context, move string) ([]string, error)
 }
-
-var (
-	_ MoveEngine = (*DockerEngine)(nil)
-	_ MoveEngine = (*PodmanEngine)(nil)
-)
 
 // helperCleanup bounds removing a helper after its call has ended.
 const helperCleanup = time.Minute

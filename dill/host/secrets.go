@@ -85,7 +85,7 @@ func (h *Host) SecretRequirements(ctx context.Context, stack string, recipe Reci
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := config.Load(config.WithConfinedEvaluation(ctx, evaluator), path)
+	cfg, err := evaluator.Load(ctx, path)
 	if err != nil {
 		found, err := invalidity(ctx, err, recipe, evaluator)
 		if err != nil {
