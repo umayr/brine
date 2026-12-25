@@ -223,7 +223,9 @@
       submit.disabled = false;
     };
     (async () => {
-      let text = '', marker;
+      // rest is a line that is not whole yet, which may be the start of the
+      // marker, and after the marker the page part.
+      let answered = false, rest = '';
       try {
         const res = await fetch(`/web/stacks/${encodeURIComponent(section.dataset.stack)}/host/update-pull`, {
           method: 'POST',
@@ -235,15 +237,20 @@
           fail((await res.text()).trim());
           return;
         }
-        marker = res.headers.get('X-Brine-Page-Part') + '\n';
+        const marker = res.headers.get('X-Brine-Page-Part') + '\n';
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
-          text += decoder.decode(value, { stream: true });
-          log.textContent = text.split(marker)[0];
+          rest += decoder.decode(value, { stream: true });
+          if (answered) continue;
+          const at = rest.indexOf(marker);
+          answered = at >= 0;
+          const lines = answered ? at : rest.lastIndexOf('\n') + 1;
+          log.append(rest.slice(0, lines));
           log.scrollTop = log.scrollHeight;
+          rest = rest.slice(answered ? at + marker.length : lines);
         }
       } catch {
         if (!abort.signal.aborted) fail('The connection to Brine was lost. Whether the images were pulled is unknown; nothing was recreated.');
@@ -252,12 +259,11 @@
         if (pulling === abort) pulling = undefined;
       }
       if (abort.signal.aborted) return;
-      const at = text.indexOf(marker);
-      if (at < 0) {
-        fail('The pull ended without an answer. Nothing was recreated.');
+      if (!answered) {
+        fail(rest + '\n' + 'The pull ended without an answer. Nothing was recreated.');
         return;
       }
-      result.innerHTML = text.slice(at + marker.length);
+      result.innerHTML = rest;
       htmx.process(result);
       focusResult();
     })();
@@ -320,7 +326,7 @@
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
-          log.textContent += decoder.decode(value, { stream: true });
+          log.append(decoder.decode(value, { stream: true }));
           log.scrollTop = log.scrollHeight;
         }
       } catch {
