@@ -3,7 +3,9 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -149,16 +151,12 @@ func (svc *Service) EffectiveContainerName(stack, service string) string {
 	return stack + "_" + service
 }
 
-// ValidateContainerNames checks names after stack-name overrides are resolved.
-func ValidateContainerNames(services map[string]*Service, stack string) error {
-	names := make([]string, 0, len(services))
-	for name := range services {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	used := make(map[string]string, len(names))
-	for _, name := range names {
-		svc := services[name]
+// ValidateNames refuses two containers, volumes or networks that have the same
+// name on the engine, once the stack's own name is settled.
+func ValidateNames(cfg *DillConfig, stack string) error {
+	used := map[string]string{}
+	for _, name := range sortedNames(cfg.Services) {
+		svc := cfg.Services[name]
 		if svc == nil {
 			return fmt.Errorf("service %q is nil", name)
 		}
@@ -167,6 +165,23 @@ func ValidateContainerNames(services map[string]*Service, stack string) error {
 			return fmt.Errorf("service %q containerName %q conflicts with service %q", name, container, previous)
 		}
 		used[container] = name
+	}
+	used = map[string]string{}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Volumes)) {
+		d := cfg.Volumes[name]
+		engine := VolumeMount{Type: "volume", Source: name, Name: d.Name, External: d.Ownership == VolumeExternal}.EngineName(stack)
+		if previous, exists := used[engine]; exists {
+			return fmt.Errorf("volume %q: engine name %q duplicates volume %q", name, engine, previous)
+		}
+		used[engine] = name
+	}
+	used = map[string]string{}
+	for _, d := range cfg.Networks {
+		engine := d.engineNameIn(stack)
+		if previous, exists := used[engine]; exists {
+			return fmt.Errorf("network %q: engine name %q duplicates network %q", d.Name, engine, previous)
+		}
+		used[engine] = d.Name
 	}
 	return nil
 }

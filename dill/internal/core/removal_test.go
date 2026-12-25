@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
@@ -55,7 +56,7 @@ func (f *downFake) ListStack(context.Context, string) ([]string, error) {
 	}
 	return []string{"a", "b"}, nil
 }
-func (f *downFake) InspectConfig(ctx context.Context, name string) (*core.LiveConfig, error) {
+func (f *downFake) InspectConfig(ctx context.Context, name string) (*orchestrator.LiveConfig, error) {
 	f.calls = append(f.calls, "inspect:"+name)
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -64,7 +65,7 @@ func (f *downFake) InspectConfig(ctx context.Context, name string) (*core.LiveCo
 	if name == f.foreign {
 		stack = "other"
 	}
-	return &core.LiveConfig{ID: name + "-id", NetworkMode: f.network[name], SystemLabels: map[string]string{"dill.managed": "true", "dill.stack": stack, "dill.service": name}}, nil
+	return &orchestrator.LiveConfig{ID: name + "-id", NetworkMode: f.network[name], SystemLabels: map[string]string{"dill.managed": "true", "dill.stack": stack, "dill.service": name}}, nil
 }
 func (f *downFake) StopService(_ context.Context, id string) error {
 	f.calls = append(f.calls, "stop:"+id)
@@ -97,7 +98,7 @@ func TestDownRefusesAsAWholeAndReportsPartial(t *testing.T) {
 }
 
 func TestConfiguredDownUsesDependentFirstOrder(t *testing.T) {
-	cfg := &core.Config{Services: map[string]*core.Service{
+	cfg := &core.Config{Services: map[string]*config.Service{
 		// The live names still belong to these services after a config rename.
 		"a": {ContainerName: "new-a"}, "b": {ContainerName: "new-b", DependsOn: []string{"a"}},
 	}}
@@ -118,7 +119,7 @@ func TestConfiguredDownUsesDependentFirstOrder(t *testing.T) {
 // A stack found by its labels has only the engine's word for who shares whose
 // network, and an engine can refuse to remove an owner before its consumer.
 func TestRemovalOrder(t *testing.T) {
-	cfg := &core.Config{Services: map[string]*core.Service{
+	cfg := &core.Config{Services: map[string]*config.Service{
 		"vpn": {}, "app": {NetworkOwner: "vpn", DependsOn: []string{"vpn"}}, "x": {DependsOn: []string{"app"}},
 	}}
 	for _, tc := range []struct {
@@ -163,7 +164,7 @@ func TestRmLeavesWhatWasStartedSinceTheReview(t *testing.T) {
 		removed bool
 	}{{nil, true}, {[]string{"a"}, false}} {
 		f := &restarted{reads: map[string]int{}}
-		cfg := &core.Config{Services: map[string]*core.Service{"a": {}, "b": {DependsOn: tc.needs}}}
+		cfg := &core.Config{Services: map[string]*config.Service{"a": {}, "b": {DependsOn: tc.needs}}}
 		err := remove(context.Background(), f, core.RemovalRequest{Action: core.RemovalStopped, Stack: "stack", Config: cfg})
 		if (err == nil) != tc.removed || slices.Contains(f.calls, "remove:a-id") != tc.removed || slices.Contains(f.calls, "remove:b-id") {
 			t.Error(tc.needs, err, f.calls)
@@ -218,8 +219,8 @@ func TestTeardownStopsAtWhatIsLeft(t *testing.T) {
 	all := []string{"container", "network", "volume", "tag", "image"}
 	for failing, want := range map[string][]string{"": all, "container": all[:1], "volume": all[:3], "tag": all, "kept data": {"container", "network", "tag", "image"}} {
 		f := &ownedFake{downFake: downFake{names: []string{"a"}}, failing: failing}
-		cfg := &core.Config{Services: map[string]*core.Service{"a": {Image: "app:1"}}}
-		cfg.Volumes = map[string]core.VolumeDeclaration{"data": {Name: "data"}}
+		cfg := &core.Config{Services: map[string]*config.Service{"a": {Image: "app:1"}}}
+		cfg.Volumes = map[string]config.VolumeDeclaration{"data": {Name: "data"}}
 		err := remove(context.Background(), f, core.RemovalRequest{Action: core.RemovalTeardown, Stack: "stack", Config: cfg, DeleteVolumes: failing != "kept data"})
 		var got []string
 		for _, call := range f.calls {
@@ -295,8 +296,8 @@ func TestInterruptedRemovalFinishesWhatItIsAt(t *testing.T) {
 			for range part {
 				ctx, cancel := context.WithCancel(context.Background())
 				f := &cutFake{at: at, cancel: cancel}
-				cfg := &core.Config{Services: map[string]*core.Service{"a": {Image: "app:1"}, "b": {Image: "app:1"}}}
-				cfg.Volumes = map[string]core.VolumeDeclaration{"data": {Name: "data"}}
+				cfg := &core.Config{Services: map[string]*config.Service{"a": {Image: "app:1"}, "b": {Image: "app:1"}}}
+				cfg.Volumes = map[string]config.VolumeDeclaration{"data": {Name: "data"}}
 				err := remove(ctx, f, core.RemovalRequest{Action: action, Stack: "stack", Config: cfg, DeleteVolumes: action == core.RemovalTeardown})
 				if left := i < len(parts)-1; errors.Is(err, context.Canceled) != left || (err != nil) != left || !slices.Equal(f.changes, want) {
 					t.Errorf("%s cut at %d: %v %v, want %v", action, at, err, f.changes, want)

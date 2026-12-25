@@ -1,3 +1,7 @@
+// Package dag carries a deployment out on the engine: it starts, replaces and
+// waits for services in dependency order, and puts them back after a failure. It
+// must not decide what has to change: its caller gives each service an Action,
+// from the plan. Start at Build and Graph.Run.
 package dag
 
 import (

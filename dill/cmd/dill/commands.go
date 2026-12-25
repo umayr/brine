@@ -83,6 +83,6 @@ func usage(fs *flag.FlagSet) {
 		}
 	}
 	fmt.Fprint(os.Stderr, "  import        Convert a Compose file with dill-import, if it is on PATH\n\nFlags:\n")
-	fs.PrintDefaults()
+	printFlags(fs)
 	fmt.Fprint(os.Stderr, "  -v/-vv/-vvv/-vvvv\n    \tVerbosity level\n")
 }

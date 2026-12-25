@@ -195,7 +195,7 @@ func loadConfig(ctx context.Context, opts commandOptions) (result *config.DillCo
 	if opts.Engine != "" {
 		cfg.Engine = opts.Engine
 	}
-	if err := config.ValidateContainerNames(cfg.Services, resolveStackNameWithOptions(cfg, opts)); err != nil {
+	if err := config.ValidateNames(cfg, resolveStackNameWithOptions(cfg, opts)); err != nil {
 		return nil, &config.InvalidError{Err: err}
 	}
 	if opts.acceptsSecretFiles() {
@@ -295,8 +295,27 @@ func loadEnvFile(path string) error {
 	return nil
 }
 
+// addStackFlags registers -p. Its older spellings go on working, unlisted.
 func addStackFlags(fs *flag.FlagSet, o *commandOptions) {
-	for _, name := range []string{"p", "stack-name", "project-name"} {
-		fs.Func(name, "stack name override", func(v string) error { o.StackName = v; o.StackNameSet = true; return nil })
+	set := func(v string) error { o.StackName = v; o.StackNameSet = true; return nil }
+	fs.Func("p", "stack name override", set)
+	fs.Func("stack-name", "", set)
+	fs.Func("project-name", "", set)
+	fs.Usage = func() {
+		fmt.Fprintf(fs.Output(), "Usage of %s:\n", fs.Name())
+		printFlags(fs)
 	}
+}
+
+// printFlags lists the flags that have a description.
+func printFlags(fs *flag.FlagSet) {
+	listed := flag.NewFlagSet("", flag.ContinueOnError)
+	listed.SetOutput(fs.Output())
+	fs.VisitAll(func(f *flag.Flag) {
+		if f.Usage != "" {
+			listed.Var(f.Value, f.Name, f.Usage)
+			listed.Lookup(f.Name).DefValue = f.DefValue
+		}
+	})
+	listed.PrintDefaults()
 }

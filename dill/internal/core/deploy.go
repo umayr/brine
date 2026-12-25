@@ -21,8 +21,6 @@ import (
 // DeployEngine is the engine capability used by ordinary deployment.
 // Its methods must honor each operation's context, including cleanup contexts.
 type DeployEngine = orchestrator.Engine
-type StackStatus = orchestrator.StackStatus
-type LogOptions = orchestrator.LogOptions
 type PullSink = dag.PullSink
 
 var ErrSecretDeployUnsupported = errors.New("file-secret deployment is unsupported by core")
@@ -42,7 +40,7 @@ type DeployOptions struct {
 	AllowPrivileged bool
 	DryRun          bool // ends once Planned was called
 	// RecoverPanics returns a panic in a goroutine Deploy starts as a
-	// [PanicError].
+	// [dag.PanicError].
 	RecoverPanics bool
 
 	Selection
@@ -122,10 +120,6 @@ type Observer struct {
 	// Step is called at each point of a restore, for tests.
 	Step func(string)
 }
-
-// PanicError is a panic recovered from a deployment goroutine. Its text does
-// not include the panic value.
-type PanicError = dag.PanicError
 
 // TeardownError is a failed removal, before a rollback, of containers a failed
 // deployment created.
@@ -212,7 +206,7 @@ func (d *deployment) validate() error {
 	if err := config.ValidateRuntime(d.cfg); err != nil {
 		return err
 	}
-	return config.ValidateContainerNames(d.cfg.Services, d.Stack)
+	return config.ValidateNames(d.cfg, d.Stack)
 }
 
 // selectServices settles which services this is about, and copies them all, so
@@ -649,7 +643,7 @@ func (d *deployment) apply(ctx context.Context) error {
 	d.clock = clock
 	// The graph's own limit is past anything the clock allows: the time it
 	// stands still for each job's image pull and each restore.
-	d.run.Timeout += time.Duration(len(d.cfg.Jobs)) * dag.PullLimit(ctx, d.Timeout)
+	d.run.Timeout += time.Duration(len(d.cfg.Jobs)) * dag.PullLimit(d.Timeout)
 	for name, need := range d.saves.restoring {
 		d.run.Timeout += restoreBound(need.spec)
 		// The restore removes the container itself, before it touches the data.

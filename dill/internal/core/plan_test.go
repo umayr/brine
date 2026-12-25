@@ -6,26 +6,29 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
+	"github.com/umayr/brine/dill/internal/plan"
 )
 
 type planSource struct {
 	enginetest.Empty
 	calls int
-	live  *core.LiveConfig
+	live  *orchestrator.LiveConfig
 	list  []string
 }
 
-func (s *planSource) InspectConfig(_ context.Context, name string) (*core.LiveConfig, error) {
+func (s *planSource) InspectConfig(_ context.Context, name string) (*orchestrator.LiveConfig, error) {
 	s.calls++
 	if name == "old" {
-		return &core.LiveConfig{SystemLabels: map[string]string{
+		return &orchestrator.LiveConfig{SystemLabels: map[string]string{
 			"dill.managed": "true", "dill.stack": "demo", "dill.service": "retired",
 		}}, nil
 	}
 	if s.live == nil {
-		return nil, core.ErrNotFound
+		return nil, orchestrator.ErrNotFound
 	}
 	return s.live, nil
 }
@@ -39,24 +42,24 @@ func (s *planSource) ListStack(context.Context, string) ([]string, error) {
 }
 
 func TestPublicPlanningConsumer(t *testing.T) {
-	cfg := &core.Config{Services: map[string]*core.Service{"web": {Image: "example"}}}
+	cfg := &core.Config{Services: map[string]*config.Service{"web": {Image: "example"}}}
 	src := &planSource{list: []string{"old"}}
 	got, err := core.ComputePlan(context.Background(), cfg, src, "demo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Changes) != 2 || got.Changes[0].Service != "old" || got.Changes[0].Kind != core.Remove || got.Changes[1].Service != "web" || got.Changes[1].Kind != core.Create {
+	if len(got.Changes) != 2 || got.Changes[0].Service != "old" || got.Changes[0].Kind != plan.KindRemove || got.Changes[1].Service != "web" || got.Changes[1].Kind != plan.KindCreate {
 		t.Fatalf("unexpected plan: %#v", got)
 	}
 }
 func TestPlanningRejectsSecretsAndInvalidConfigBeforeEngine(t *testing.T) {
 	src := &planSource{}
-	cfg := &core.Config{Services: map[string]*core.Service{"web": {Secrets: []core.SecretGrant{{Name: "credential"}}}}}
+	cfg := &core.Config{Services: map[string]*config.Service{"web": {Secrets: []config.SecretGrant{{Name: "credential"}}}}}
 	if _, err := core.ComputePlan(context.Background(), cfg, src, "demo"); !errors.Is(err, core.ErrSecretPlanningUnsupported) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	cfg.Services["web"].Secrets = nil
-	cfg.Secrets = []core.SecretRequirement{{Name: "credential"}}
+	cfg.Secrets = []config.SecretRequirement{{Name: "credential"}}
 	if _, err := core.ComputePlan(context.Background(), cfg, src, "demo"); !errors.Is(err, core.ErrSecretPlanningUnsupported) {
 		t.Fatalf("requirement without grant: %v", err)
 	}
@@ -70,8 +73,8 @@ func TestPlanningRejectsSecretsAndInvalidConfigBeforeEngine(t *testing.T) {
 	}
 }
 func TestPlanningChecksOwnership(t *testing.T) {
-	cfg := &core.Config{Services: map[string]*core.Service{"web": {Image: "example"}}}
-	src := &planSource{live: &core.LiveConfig{}}
+	cfg := &core.Config{Services: map[string]*config.Service{"web": {Image: "example"}}}
+	src := &planSource{live: &orchestrator.LiveConfig{}}
 	if _, err := core.ComputePlan(context.Background(), cfg, src, "demo"); err == nil {
 		t.Fatal("expected ownership failure")
 	}
@@ -80,7 +83,7 @@ func TestPlanningChecksOwnership(t *testing.T) {
 // Restart turns a service that would be left as it is into a restart, and
 // leaves one that is created, or that is not there, alone.
 func TestDeployRestartLeavesCreatedServicesAlone(t *testing.T) {
-	cfg := &core.Config{Name: "stack", Engine: "docker", Services: map[string]*core.Service{"web": {Image: "web"}, "db": {Image: "db"}}}
+	cfg := &core.Config{Name: "stack", Engine: "docker", Services: map[string]*config.Service{"web": {Image: "web"}, "db": {Image: "db"}}}
 	var got *core.Plan
 	err := core.Deploy(context.Background(), cfg, core.DeployOptions{
 		Stack: "stack", DryRun: true, Timeout: time.Second,
@@ -92,7 +95,7 @@ func TestDeployRestartLeavesCreatedServicesAlone(t *testing.T) {
 		t.Fatal(err, got)
 	}
 	for _, c := range got.Changes {
-		if c.Kind != core.Create {
+		if c.Kind != plan.KindCreate {
 			t.Errorf("%s is %v, want create", c.Service, c.Kind)
 		}
 		for _, d := range c.Diffs {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/dag"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
@@ -24,7 +25,7 @@ func (f *seamFake) RemoveProbes(context.Context, string) error {
 	f.record("remove-probes")
 	return nil
 }
-func (f *seamFake) ProbeService(context.Context, string, *core.Service, string, orchestrator.StartOptions) error {
+func (f *seamFake) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
 	f.record("probe")
 	return nil
 }
@@ -34,7 +35,7 @@ func (f *seamFake) PullImage(ctx context.Context, image string, o orchestrator.P
 	}
 	return f.deployFake.PullImage(ctx, image, o, w)
 }
-func (f *seamFake) StartService(ctx context.Context, n string, s *core.Service, stack string, o orchestrator.StartOptions) (string, error) {
+func (f *seamFake) StartService(ctx context.Context, n string, s *config.Service, stack string, o orchestrator.StartOptions) (string, error) {
 	if f.panicIn == "start" {
 		panic("planted")
 	}
@@ -105,7 +106,7 @@ func TestDeployRecoversPanics(t *testing.T) {
 	for _, where := range []string{"pull", "start"} {
 		o := seamOptions(&seamFake{deployFake: &deployFake{}, panicIn: where})
 		o.RecoverPanics = true
-		var panicked *core.PanicError
+		var panicked *dag.PanicError
 		if err := core.Deploy(context.Background(), deployConfig(), o); !errors.As(err, &panicked) {
 			t.Fatal(where, err)
 		}
@@ -127,7 +128,7 @@ func TestDeployCancelLeavesContainers(t *testing.T) {
 type notReady struct{ *jobFake }
 
 func (notReady) RemoveProbes(context.Context, string) error { return nil }
-func (notReady) ProbeService(context.Context, string, *core.Service, string, orchestrator.StartOptions) error {
+func (notReady) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
 	return nil
 }
 func (notReady) IsReady(context.Context, string, bool) (bool, error) {

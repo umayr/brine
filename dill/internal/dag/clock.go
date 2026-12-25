@@ -12,28 +12,15 @@ import (
 
 // ImagePullTimeout is the least time one image pull of a deployment has. A pull
 // takes what the line allows, so it is not part of the deployment's time limit,
-// but a registry that hangs must not hold the stack's lock for ever.
-const ImagePullTimeout = time.Hour
+// but a registry that hangs must not hold the stack's lock for ever. It is a
+// variable so that a test need not wait an hour.
+var ImagePullTimeout = time.Hour
 
 type clockKey struct{}
 
-type pullFloorKey struct{}
-
-// WithPullFloor replaces ImagePullTimeout for the pulls made under ctx, so that
-// a test need not wait an hour.
-func WithPullFloor(ctx context.Context, d time.Duration) context.Context {
-	return context.WithValue(ctx, pullFloorKey{}, d)
-}
-
 // PullLimit is how long one image pull may take where the deployment's time
 // limit is limit: the longer of that and ImagePullTimeout.
-func PullLimit(ctx context.Context, limit time.Duration) time.Duration {
-	floor, ok := ctx.Value(pullFloorKey{}).(time.Duration)
-	if !ok {
-		floor = ImagePullTimeout
-	}
-	return max(floor, limit)
-}
+func PullLimit(limit time.Duration) time.Duration { return max(ImagePullTimeout, limit) }
 
 // Pull pulls an image under PullLimit. The time does not count against the
 // Clock that ctx is under, which stands still meanwhile.
@@ -44,7 +31,7 @@ func Pull(ctx context.Context, engine orchestrator.Engine, image, platform strin
 		limit, caller = c.limit, c.Context
 		defer c.Pause()()
 	}
-	limit = PullLimit(ctx, limit)
+	limit = PullLimit(limit)
 	bounded, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	err := engine.PullImage(bounded, image, orchestrator.PullOptions{Platform: platform}, w)

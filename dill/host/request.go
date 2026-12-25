@@ -93,7 +93,7 @@ type Request struct {
 	Action Action
 	// Stack names the stack, and every request needs it: it is recorded before
 	// the recipe is read. It overrides a name in the configuration, as
-	// --stack-name does. The engine the [Host] opened likewise overrides the
+	// -p does. The engine the [Host] opened likewise overrides the
 	// configuration's engine, as --engine does, with the same refusal of what
 	// that engine does not support.
 	Stack string

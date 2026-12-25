@@ -10,7 +10,6 @@ import (
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/dag"
 	logger "github.com/umayr/brine/dill/internal/log"
-	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/plan"
 )
 
@@ -28,10 +27,6 @@ type Previous = dag.Previous
 // ErrRollbackUnsupported means a deployment asked for a rollback that putting
 // containers back could not give. Nothing was changed.
 var ErrRollbackUnsupported = errors.New("this update cannot be rolled back")
-
-// ErrInterruptedUpdate means the stack has containers an update set aside and
-// neither removed nor put back. See [FindPrevious] and [Recover].
-var ErrInterruptedUpdate = orchestrator.ErrInterruptedUpdate
 
 // checkRollback refuses, before any change to the stack, what restoring
 // containers does not undo.

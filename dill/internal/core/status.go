@@ -1,8 +1,7 @@
-// Package core exposes reusable, process-independent Dill operations.
-//
-// Status, ordinary planning and deployment, and stack-wide down are supported.
-// Callers are responsible for stack selection, endpoint policy, known-secret
-// downgrade guards and operation coordination; file-secret operations are not exposed.
+// Package core is what the CLI and the host library both do with a stack: deploy,
+// remove, restore, run jobs and report. It must not read a recipe or arguments,
+// choose the stack or endpoint, or take the stack's lock: its caller has done
+// so. Start at Deploy, whose phases are named in deploy.go, and ReviewRemoval.
 package core
 
 import (

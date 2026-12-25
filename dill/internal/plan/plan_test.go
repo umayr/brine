@@ -480,3 +480,8 @@ func TestPortChangeNotation(t *testing.T) {
 		}
 	}
 }
+
+// diffConfigs is diffConfigsChecked for a service without secrets.
+func diffConfigs(name string, svc *config.Service, live *orchestrator.LiveConfig, localImageID, stackName string) ([]FieldDiff, error) {
+	return diffConfigsChecked(name, svc, live, localImageID, stackName, "", nil)
+}

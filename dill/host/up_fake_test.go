@@ -71,6 +71,9 @@ const (
 // hangLimit is past every deadline the test requests set.
 const hangLimit = 4 * time.Second
 
+// pullHangLimit is past the time limit of a pull.
+const pullHangLimit = 20 * time.Second
+
 type upContainer struct {
 	id, name  string
 	config    map[string]json.RawMessage
@@ -133,7 +136,7 @@ func (e *upEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		takes, hangs := e.pullTakes, e.pullHangs
 		e.mu.Unlock()
 		if hangs {
-			takes = hangLimit
+			takes = pullHangLimit
 		}
 		select {
 		case <-r.Context().Done():
@@ -453,7 +456,6 @@ type upRig struct {
 	restore        map[string]string
 	images         map[string]string // pins, which a restore needs
 	timeout        time.Duration
-	ctx            context.Context // what apply runs under, if set
 }
 
 func newUpRig(t *testing.T, recipe string, files map[string]string) *upRig {
@@ -516,7 +518,7 @@ func (r *upRig) apply(plan host.Plan, at int, how fault) (host.Result, error) {
 		r.engine.at = 0
 		r.engine.mu.Unlock()
 	}()
-	ctx, cancel := context.WithTimeout(cmp.Or(r.ctx, context.Background()), time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	res, err := r.h.Apply(ctx, host.ApplyRequest{RequestID: newID(), Request: r.request(), Digest: plan.Digest}, nil)
 	if ctx.Err() != nil {

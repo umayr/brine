@@ -22,12 +22,12 @@ func TestCompletionDependencyOnRealEngine(t *testing.T) {
 	cfg := filepath.Join(t.TempDir(), "compose.pkl")
 	// Keep the importer offline. Supply engine selection and fixture commands in
 	// a local amendment instead of teaching the importer unrelated Compose fields.
-	converted, err := importer.Convert(strings.NewReader(`services:
+	converted, err := importer.ConvertWithOptions(strings.NewReader(`services:
   migration: {image: docker.io/library/busybox:1.36}
   app:
     image: docker.io/library/busybox:1.36
     depends_on: {migration: {condition: service_completed_successfully}}
-`), filepath.Join(root, "dill.pkl"))
+`), filepath.Join(root, "dill.pkl"), importer.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
