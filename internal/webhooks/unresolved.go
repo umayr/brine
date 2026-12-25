@@ -2,7 +2,6 @@ package webhooks
 
 import (
 	"context"
-	"encoding/json"
 )
 
 // UnresolvedRequests pages every blocking record, including retired triggers.
@@ -14,20 +13,19 @@ func (s *Service) UnresolvedRequests(ctx context.Context, cursor string) ([]Inco
 	}
 	rows, err := s.db.QueryContext(ctx, "SELECT record FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND id>? ORDER BY id LIMIT 201", cursor)
 	if err != nil {
-		return nil, "", errStorage
+		return nil, "", storage(err)
 	}
 	defer rows.Close()
 	out := []IncomingRequest{}
 	for rows.Next() {
-		var raw []byte
 		var r IncomingRequest
-		if rows.Scan(&raw) != nil || json.Unmarshal(raw, &r) != nil {
-			return nil, "", errStorage
+		if e := rows.Scan(jsonColumn{&r}); e != nil {
+			return nil, "", storage(e)
 		}
 		out = append(out, r)
 	}
-	if rows.Err() != nil {
-		return nil, "", errStorage
+	if e := rows.Err(); e != nil {
+		return nil, "", storage(e)
 	}
 	next := ""
 	if len(out) > 200 {

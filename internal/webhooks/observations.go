@@ -52,7 +52,7 @@ func (s *Service) Observe(ctx context.Context, target string, readings []Reading
 	}
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	defer tx.Rollback()
 	type baseline struct {
@@ -62,21 +62,21 @@ func (s *Service) Observe(ctx context.Context, target string, readings []Reading
 	known := map[string]baseline{}
 	rows, e := tx.QueryContext(ctx, "SELECT id,value,base,updated FROM observations WHERE target=?", target)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	for rows.Next() {
 		var id string
 		var b baseline
-		if rows.Scan(&id, &b.value, &b.base, &b.updated) != nil {
+		if e := rows.Scan(&id, &b.value, &b.base, &b.updated); e != nil {
 			rows.Close()
-			return errStorage
+			return storage(e)
 		}
 		known[id] = b
 	}
 	e = rows.Err()
 	rows.Close()
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	seen := map[string]bool{}
 	for _, r := range readings {
@@ -89,7 +89,7 @@ func (s *Service) Observe(ctx context.Context, target string, readings []Reading
 		var base Event
 		var last Observation
 		if json.Unmarshal(b.base, &base) != nil || json.Unmarshal(b.value, &last) != nil || !validObservation(last) {
-			return errStorage
+			return storage(errDamaged)
 		}
 		if last.Availability != "unavailable" && base.Type != "target.connectivity_changed" && base.Type != "target.capabilities_changed" {
 			readings = append(readings, Reading{id, base, Observation{Availability: "unavailable"}})
@@ -111,7 +111,7 @@ func (s *Service) Observe(ctx context.Context, target string, readings []Reading
 		case !bytes.Equal(b.value, marshal(r.Observation)):
 			var last Observation
 			if json.Unmarshal(b.value, &last) != nil || !validObservation(last) {
-				return errStorage
+				return storage(errDamaged)
 			}
 			event.Observation = &ObservationChange{Previous: last, Current: r.Observation}
 			events = append(events, event)
@@ -127,18 +127,20 @@ func (s *Service) Observe(ctx context.Context, target string, readings []Reading
 		return nil
 	}
 	var count int
-	if len(added) > 0 && tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM observations").Scan(&count) != nil {
-		return errStorage
+	if len(added) > 0 {
+		if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM observations").Scan(&count); e != nil {
+			return storage(e)
+		}
 	}
 	if count+len(added) > 100000 {
 		return ErrCapacity
 	}
 	if len(events) > 0 {
 		if _, e = tx.ExecContext(ctx, "DELETE FROM metadata_mutations WHERE state IN ('published','aborted')"); e != nil {
-			return errStorage
+			return storage(e)
 		}
-		if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata_mutations").Scan(&count) != nil {
-			return errStorage
+		if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata_mutations").Scan(&count); e != nil {
+			return storage(e)
 		}
 		if count+len(events) > 100000 {
 			return ErrCapacity
@@ -147,18 +149,15 @@ func (s *Service) Observe(ctx context.Context, target string, readings []Reading
 	at := encodeTime(now)
 	for _, event := range events {
 		if _, e = tx.ExecContext(ctx, "INSERT INTO metadata_mutations(id,name,stack_id,before_head,kind,events,state,created,updated) VALUES(?,?,?,'','observation',?,'committed',?,?)", event.ID, "observation", target, marshal([]Event{event}), at, at); e != nil {
-			return errStorage
+			return storage(e)
 		}
 	}
 	for _, r := range append(added, changed...) {
 		if _, e = tx.ExecContext(ctx, "INSERT INTO observations(id,value,base,target,updated) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET value=excluded.value,base=excluded.base,updated=excluded.updated", r.Key, marshal(r.Observation), marshal(r.Event), target, at); e != nil {
-			return errStorage
+			return storage(e)
 		}
 	}
-	if tx.Commit() != nil {
-		return errStorage
-	}
-	return nil
+	return storage(tx.Commit())
 }
 
 var observedTypes = []string{"container.state_changed", "container.health_changed", "stack.health_changed", "target.connectivity_changed", "target.capabilities_changed"}

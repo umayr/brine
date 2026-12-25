@@ -2,7 +2,6 @@ package webhooks
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 )
 
@@ -10,10 +9,7 @@ import (
 // that a restart settles the request from the deploy's record.
 func (s *Service) NoteDeploy(ctx context.Context, requestID string, ref DeployRef) error {
 	_, e := s.db.ExecContext(ctx, "UPDATE incoming_requests SET record=CAST(json_set(CAST(record AS TEXT),'$.deploy',json(?)) AS BLOB) WHERE id=? AND status='running'", string(marshal(ref)), requestID)
-	if e != nil {
-		return errStorage
-	}
-	return nil
+	return storage(e)
 }
 
 // ResumeOperation is an operation begun earlier and not yet finished.
@@ -84,20 +80,19 @@ func (s *Service) settleUnknown(ctx context.Context, d TriggerDispatcher) error 
 func (s *Service) requestsIn(ctx context.Context, status string) ([]IncomingRequest, error) {
 	rows, e := s.db.QueryContext(ctx, "SELECT record,binding FROM incoming_requests WHERE status=?", status)
 	if e != nil {
-		return nil, errStorage
+		return nil, storage(e)
 	}
 	defer rows.Close()
 	var out []IncomingRequest
 	for rows.Next() {
-		var record, binding []byte
 		var r IncomingRequest
-		if rows.Scan(&record, &binding) != nil || json.Unmarshal(record, &r) != nil || json.Unmarshal(binding, &r.Binding) != nil {
-			return nil, errStorage
+		if e := rows.Scan(jsonColumn{&r}, jsonColumn{&r.Binding}); e != nil {
+			return nil, storage(e)
 		}
 		out = append(out, r)
 	}
-	if rows.Err() != nil {
-		return nil, errStorage
+	if e := rows.Err(); e != nil {
+		return nil, storage(e)
 	}
 	return out, nil
 }

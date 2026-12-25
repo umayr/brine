@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -146,20 +145,19 @@ CREATE TABLE IF NOT EXISTS trigger_validation(trigger_id TEXT PRIMARY KEY,window
 func (s *Service) Triggers(ctx context.Context) ([]Trigger, error) {
 	rows, e := s.db.QueryContext(ctx, "SELECT config FROM triggers ORDER BY id")
 	if e != nil {
-		return nil, errStorage
+		return nil, storage(e)
 	}
 	defer rows.Close()
 	out := []Trigger{}
 	for rows.Next() {
-		var b []byte
 		var t Trigger
-		if rows.Scan(&b) != nil || json.Unmarshal(b, &t) != nil {
-			return nil, errStorage
+		if e := rows.Scan(jsonColumn{&t}); e != nil {
+			return nil, storage(e)
 		}
 		out = append(out, t)
 	}
-	if rows.Err() != nil {
-		return nil, errStorage
+	if e := rows.Err(); e != nil {
+		return nil, storage(e)
 	}
 	return out, nil
 }
@@ -220,7 +218,7 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 	}
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return Trigger{}, "", errStorage
+		return Trigger{}, "", storage(e)
 	}
 	defer tx.Rollback()
 	var sealed []byte
@@ -231,8 +229,10 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 		}
 		// Those a stack owns are one of a kind for each stack, below.
 		var count int
-		if !t.stackOwn() && tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action') NOT IN (?,?)", ActionBackup, ActionAutoUpdate).Scan(&count) != nil {
-			return Trigger{}, "", errStorage
+		if !t.stackOwn() {
+			if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action') NOT IN (?,?)", ActionBackup, ActionAutoUpdate).Scan(&count); e != nil {
+				return Trigger{}, "", storage(e)
+			}
 		}
 		if count >= maxTriggers {
 			return Trigger{}, "", ErrCapacity
@@ -240,23 +240,16 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 		t.ID = newID("trg_")
 		t.Version = 1
 		t.CreatedAt = now
-		secret, e = newSecret()
-		if e != nil {
-			return Trigger{}, "", e
-		}
-		sealed, e = s.seal([]byte(secret))
-		if e != nil {
-			return Trigger{}, "", e
-		}
+		secret = newSecret()
+		sealed = s.seal([]byte(secret))
 	} else {
-		var b []byte
 		var old Trigger
-		e = tx.QueryRowContext(ctx, "SELECT config,secret FROM triggers WHERE id=?", t.ID).Scan(&b, &sealed)
+		e = tx.QueryRowContext(ctx, "SELECT config,secret FROM triggers WHERE id=?", t.ID).Scan(jsonColumn{&old}, &sealed)
 		if errors.Is(e, sql.ErrNoRows) {
 			return Trigger{}, "", ErrNotFound
 		}
-		if e != nil || json.Unmarshal(b, &old) != nil {
-			return Trigger{}, "", errStorage
+		if e != nil {
+			return Trigger{}, "", storage(e)
 		}
 		if (old.Schedule == nil) != (t.Schedule == nil) || old.Version != t.Version {
 			return Trigger{}, "", ErrConflict
@@ -264,22 +257,16 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 		// A credential may not silently gain a different action, stack, or target.
 		// Rebinding rotates the key and invalidates the earlier queued grant.
 		if old.StackID != t.StackID || old.TargetID != t.TargetID || old.Action != t.Action {
-			secret, e = newSecret()
-			if e != nil {
-				return Trigger{}, "", e
-			}
-			sealed, e = s.seal([]byte(secret))
-			if e != nil {
-				return Trigger{}, "", e
-			}
+			secret = newSecret()
+			sealed = s.seal([]byte(secret))
 		}
 		t.Version++
 		t.CreatedAt = old.CreatedAt
 	}
 	if t.stackOwn() { // one for each stack
 		var others int
-		if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM triggers WHERE id<>? AND json_extract(CAST(config AS TEXT),'$.action')=? AND json_extract(CAST(config AS TEXT),'$.stack_id')=?", t.ID, t.Action, t.StackID).Scan(&others) != nil {
-			return Trigger{}, "", errStorage
+		if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM triggers WHERE id<>? AND json_extract(CAST(config AS TEXT),'$.action')=? AND json_extract(CAST(config AS TEXT),'$.stack_id')=?", t.ID, t.Action, t.StackID).Scan(&others); e != nil {
+			return Trigger{}, "", storage(e)
 		}
 		if others > 0 {
 			return Trigger{}, "", ErrConflict
@@ -287,13 +274,13 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 	}
 	t.UpdatedAt = now
 	if _, e = tx.ExecContext(ctx, "INSERT INTO triggers(id,config,secret) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config,secret=excluded.secret", t.ID, marshal(t), sealed); e != nil {
-		return Trigger{}, "", errStorage
+		return Trigger{}, "", storage(e)
 	}
 	if e = cancelQueuedTrigger(ctx, tx, t.ID, now, "trigger_changed"); e != nil {
 		return Trigger{}, "", e
 	}
-	if tx.Commit() != nil {
-		return Trigger{}, "", errStorage
+	if e := tx.Commit(); e != nil {
+		return Trigger{}, "", storage(e)
 	}
 	if t.Schedule != nil {
 		secret = ""
@@ -303,15 +290,14 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 func cancelQueuedTrigger(ctx context.Context, tx *sql.Tx, id string, now time.Time, reason string) error {
 	rows, e := tx.QueryContext(ctx, "SELECT record FROM incoming_requests WHERE trigger_id=? AND status='accepted'", id)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	out := []IncomingRequest{}
 	for rows.Next() {
-		var b []byte
 		var r IncomingRequest
-		if rows.Scan(&b) != nil || json.Unmarshal(b, &r) != nil {
+		if e := rows.Scan(jsonColumn{&r}); e != nil {
 			rows.Close()
-			return errStorage
+			return storage(e)
 		}
 		r.Status = "cancelled"
 		r.Reason = reason
@@ -321,11 +307,11 @@ func cancelQueuedTrigger(ctx context.Context, tx *sql.Tx, id string, now time.Ti
 	e = rows.Err()
 	rows.Close()
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	for _, r := range out {
-		if _, e = tx.ExecContext(ctx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=?", r.Status, marshal(r), encodeTime(now), r.ID); e != nil {
-			return errStorage
+		if e = saveRequest(ctx, tx, r, ""); e != nil {
+			return e
 		}
 	}
 	return nil
@@ -334,12 +320,8 @@ func (s *Service) DeleteTrigger(ctx context.Context, id string, version int64) e
 	return s.changeTriggerKey(ctx, id, version, true, nil)
 }
 func (s *Service) RotateTriggerSecret(ctx context.Context, id string, version int64) (string, error) {
-	secret, e := newSecret()
-	if e != nil {
-		return "", e
-	}
-	e = s.changeTriggerKey(ctx, id, version, false, []byte(secret))
-	if e != nil {
+	secret := newSecret()
+	if e := s.changeTriggerKey(ctx, id, version, false, []byte(secret)); e != nil {
 		return "", e
 	}
 	return secret, nil
@@ -347,45 +329,36 @@ func (s *Service) RotateTriggerSecret(ctx context.Context, id string, version in
 func (s *Service) changeTriggerKey(ctx context.Context, id string, version int64, remove bool, key []byte) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	defer tx.Rollback()
-	var b []byte
 	var t Trigger
-	e = tx.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", id).Scan(&b)
+	e = tx.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", id).Scan(jsonColumn{&t})
 	if errors.Is(e, sql.ErrNoRows) {
 		return ErrNotFound
 	}
-	if e != nil || json.Unmarshal(b, &t) != nil {
-		return errStorage
+	if e != nil {
+		return storage(e)
 	}
 	if t.Version != version || (!remove && t.Schedule != nil) {
 		return ErrConflict
 	}
 	if remove {
 		if _, e = tx.ExecContext(ctx, "DELETE FROM trigger_validation WHERE trigger_id=?", id); e != nil {
-			return errStorage
+			return storage(e)
 		}
 		_, e = tx.ExecContext(ctx, "DELETE FROM triggers WHERE id=?", id)
 	} else {
-		var sealed []byte
-		sealed, e = s.seal(key)
-		if e != nil {
-			return e
-		}
 		t.Version++
 		t.UpdatedAt = s.now()
-		_, e = tx.ExecContext(ctx, "UPDATE triggers SET config=?,secret=? WHERE id=?", marshal(t), sealed, id)
+		_, e = tx.ExecContext(ctx, "UPDATE triggers SET config=?,secret=? WHERE id=?", marshal(t), s.seal(key), id)
 	}
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	if e = cancelQueuedTrigger(ctx, tx, id, s.now(), "trigger_revoked"); e != nil {
 		return e
 	}
-	if tx.Commit() != nil {
-		return errStorage
-	}
-	return nil
+	return storage(tx.Commit())
 }
 func requestDigest(body []byte) string { sum := sha256.Sum256(body); return hex.EncodeToString(sum[:]) }

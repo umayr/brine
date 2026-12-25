@@ -28,16 +28,13 @@ func (s *Service) publish(ctx context.Context, event Event, only string) error {
 	}
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	defer tx.Rollback()
 	if e = s.publishTx(ctx, tx, event, only); e != nil {
 		return e
 	}
-	if tx.Commit() != nil {
-		return errStorage
-	}
-	return nil
+	return storage(tx.Commit())
 }
 
 // publishTx stores an event, its deliveries and its alerts in tx. An event that
@@ -58,7 +55,7 @@ func (s *Service) publishTx(ctx context.Context, tx *sql.Tx, event Event, only s
 		return ErrConflict
 	}
 	if !errors.Is(e, sql.ErrNoRows) {
-		return errStorage
+		return storage(e)
 	}
 	to, e := receivers(ctx, tx, event, only)
 	if e != nil {
@@ -84,7 +81,7 @@ func (s *Service) publishTx(ctx context.Context, tx *sql.Tx, event Event, only s
 		return nil
 	}
 	if _, e = tx.ExecContext(ctx, "INSERT INTO events(id,payload,created) VALUES(?,?,?)", event.ID, payload, encodeTime(s.now())); e != nil {
-		return errStorage
+		return storage(e)
 	}
 	if room {
 		e = s.deliver(ctx, tx, event.ID, to)
@@ -92,7 +89,7 @@ func (s *Service) publishTx(ctx context.Context, tx *sql.Tx, event Event, only s
 		_, e = tx.ExecContext(ctx, "INSERT INTO waiting_events(id) SELECT ? WHERE (SELECT COUNT(*) FROM waiting_events)<?", event.ID, maxDeliveries)
 	}
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	s.recordAlerts(ctx, tx, alerts)
 	return nil
@@ -111,22 +108,21 @@ type receiver struct {
 func receivers(ctx context.Context, tx *sql.Tx, event Event, only string) ([]receiver, error) {
 	rows, e := tx.QueryContext(ctx, "SELECT config,secret FROM endpoints")
 	if e != nil {
-		return nil, errStorage
+		return nil, storage(e)
 	}
 	defer rows.Close()
 	var out []receiver
 	for rows.Next() {
-		var b []byte
 		var r receiver
-		if rows.Scan(&b, &r.secret) != nil || json.Unmarshal(b, &r.Endpoint) != nil {
-			return nil, errStorage
+		if e := rows.Scan(jsonColumn{&r.Endpoint}, &r.secret); e != nil {
+			return nil, storage(e)
 		}
 		if r.Enabled && (only == r.ID || only == "" && contains(r.Events, event.Type) && (len(r.Stacks) == 0 || contains(r.Stacks, event.Stack.ID))) {
 			out = append(out, r)
 		}
 	}
-	if rows.Err() != nil {
-		return nil, errStorage
+	if e := rows.Err(); e != nil {
+		return nil, storage(e)
 	}
 	return out, nil
 }
@@ -134,8 +130,8 @@ func receivers(ctx context.Context, tx *sql.Tx, event Event, only string) ([]rec
 // room says whether n more deliveries can be stored.
 func (s *Service) room(ctx context.Context, tx *sql.Tx, n int) (bool, error) {
 	var pending, kept int
-	if tx.QueryRowContext(ctx, "SELECT (SELECT COUNT(*) FROM deliveries WHERE status IN ('pending','sending')),(SELECT COUNT(*) FROM deliveries)").Scan(&pending, &kept) != nil {
-		return false, errStorage
+	if e := tx.QueryRowContext(ctx, "SELECT (SELECT COUNT(*) FROM deliveries WHERE status IN ('pending','sending')),(SELECT COUNT(*) FROM deliveries)").Scan(&pending, &kept); e != nil {
+		return false, storage(e)
 	}
 	return pending+n <= s.cfg.MaxPending && kept+n <= maxDeliveries, nil
 }
@@ -144,7 +140,7 @@ func (s *Service) deliver(ctx context.Context, tx *sql.Tx, event string, to []re
 	now := encodeTime(s.now())
 	for _, r := range to {
 		if _, e := tx.ExecContext(ctx, "INSERT INTO deliveries(id,endpoint_id,event_id,url,secret,status,next_at,created,updated) VALUES(?,?,?,?,?,'pending',?,?,?)", newID("del_"), r.ID, event, r.URL, r.secret, now, now, now); e != nil {
-			return errStorage
+			return storage(e)
 		}
 	}
 	return nil
@@ -164,18 +160,17 @@ func (s *Service) deliverWaiting(ctx context.Context) error {
 func (s *Service) deliverOldest(ctx context.Context) (bool, error) {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return false, errStorage
+		return false, storage(e)
 	}
 	defer tx.Rollback()
 	var id string
-	var payload []byte
-	e = tx.QueryRowContext(ctx, "SELECT id,payload FROM waiting_events JOIN events USING(id) ORDER BY created LIMIT 1").Scan(&id, &payload)
+	var event Event
+	e = tx.QueryRowContext(ctx, "SELECT id,payload FROM waiting_events JOIN events USING(id) ORDER BY created LIMIT 1").Scan(&id, jsonColumn{&event})
 	if errors.Is(e, sql.ErrNoRows) {
 		return false, nil
 	}
-	var event Event
-	if e != nil || json.Unmarshal(payload, &event) != nil {
-		return false, errStorage
+	if e != nil {
+		return false, storage(e)
 	}
 	to, e := receivers(ctx, tx, event, "")
 	if e != nil {
@@ -187,8 +182,11 @@ func (s *Service) deliverOldest(ctx context.Context) (bool, error) {
 	if e = s.deliver(ctx, tx, id, to); e != nil {
 		return false, e
 	}
-	if _, e = tx.ExecContext(ctx, "DELETE FROM waiting_events WHERE id=?", id); e != nil || tx.Commit() != nil {
-		return false, errStorage
+	if _, e = tx.ExecContext(ctx, "DELETE FROM waiting_events WHERE id=?", id); e == nil {
+		e = tx.Commit()
+	}
+	if e != nil {
+		return false, storage(e)
 	}
 	return true, nil
 }
@@ -207,7 +205,7 @@ func (s *Service) Test(ctx context.Context, id string) (Delivery, error) {
 	}
 	d, e := scanDelivery(s.db.QueryRowContext(ctx, "SELECT "+deliveryColumns+" FROM deliveries d JOIN events e ON e.id=d.event_id WHERE d.endpoint_id=? AND d.event_id=?", id, event.ID))
 	if e != nil {
-		return Delivery{}, errStorage
+		return Delivery{}, storage(e)
 	}
 	return d, nil
 }
@@ -224,8 +222,8 @@ func scanDelivery(row rowScanner) (Delivery, error) {
 	if e != nil {
 		return d, e
 	}
-	if json.Unmarshal(b, &d.Event) != nil {
-		return d, errStorage
+	if e := json.Unmarshal(b, &d.Event); e != nil {
+		return d, storage(e)
 	}
 	if d.Status == "pending" {
 		d.NextAttemptAt = time.UnixMilli(next).UTC()
@@ -245,19 +243,19 @@ func (s *Service) Deliveries(ctx context.Context, endpointID string) ([]Delivery
 	query += " ORDER BY d.created DESC,d.id LIMIT 200"
 	rows, e := s.db.QueryContext(ctx, query, args...)
 	if e != nil {
-		return nil, errStorage
+		return nil, storage(e)
 	}
 	defer rows.Close()
 	out := []Delivery{}
 	for rows.Next() {
 		d, e := scanDelivery(rows)
 		if e != nil {
-			return nil, errStorage
+			return nil, storage(e)
 		}
 		out = append(out, d)
 	}
-	if rows.Err() != nil {
-		return nil, errStorage
+	if e := rows.Err(); e != nil {
+		return nil, storage(e)
 	}
 	return out, nil
 }
@@ -268,25 +266,25 @@ func (s *Service) Attempts(ctx context.Context, id string) ([]Attempt, error) {
 		return nil, ErrNotFound
 	}
 	if e != nil {
-		return nil, errStorage
+		return nil, storage(e)
 	}
 	rows, e := s.db.QueryContext(ctx, "SELECT number,at,duration,http_status,error_category FROM attempts WHERE delivery_id=? ORDER BY number LIMIT 100", id)
 	if e != nil {
-		return nil, errStorage
+		return nil, storage(e)
 	}
 	defer rows.Close()
 	out := []Attempt{}
 	for rows.Next() {
 		var a Attempt
 		var at int64
-		if rows.Scan(&a.Number, &at, &a.DurationMS, &a.HTTPStatus, &a.ErrorCategory) != nil {
-			return nil, errStorage
+		if e := rows.Scan(&a.Number, &at, &a.DurationMS, &a.HTTPStatus, &a.ErrorCategory); e != nil {
+			return nil, storage(e)
 		}
 		a.At = time.UnixMilli(at).UTC()
 		out = append(out, a)
 	}
-	if rows.Err() != nil {
-		return nil, errStorage
+	if e := rows.Err(); e != nil {
+		return nil, storage(e)
 	}
 	return out, nil
 }
@@ -296,7 +294,7 @@ func (s *Service) Attempts(ctx context.Context, id string) ([]Attempt, error) {
 func (s *Service) Redeliver(ctx context.Context, id string) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	defer tx.Rollback()
 	var epID, url, status string
@@ -307,36 +305,33 @@ func (s *Service) Redeliver(ctx context.Context, id string) error {
 		return ErrNotFound
 	}
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	if status == "sending" || status == "pending" || attempts >= 100 {
 		return ErrConflict
 	}
-	var config, currentSecret []byte
+	var currentSecret []byte
 	var ep Endpoint
-	e = tx.QueryRowContext(ctx, "SELECT config,secret FROM endpoints WHERE id=?", epID).Scan(&config, &currentSecret)
+	e = tx.QueryRowContext(ctx, "SELECT config,secret FROM endpoints WHERE id=?", epID).Scan(jsonColumn{&ep}, &currentSecret)
 	if errors.Is(e, sql.ErrNoRows) {
 		return ErrConflict
 	}
-	if e != nil || json.Unmarshal(config, &ep) != nil {
-		return errStorage
+	if e != nil {
+		return storage(e)
 	}
 	if !ep.Enabled || ep.URL != url || !bytes.Equal(secret, currentSecret) {
 		return ErrConflict
 	}
 	var pending int
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM deliveries WHERE status IN ('pending','sending')").Scan(&pending) != nil {
-		return errStorage
+	if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM deliveries WHERE status IN ('pending','sending')").Scan(&pending); e != nil {
+		return storage(e)
 	}
 	if pending >= s.cfg.MaxPending {
 		return ErrCapacity
 	}
 	now := encodeTime(s.now())
 	if _, e = tx.ExecContext(ctx, "UPDATE deliveries SET status='pending',next_at=?,updated=?,http_status=0,error_category='operator_redelivery' WHERE id=?", now, now, id); e != nil {
-		return errStorage
+		return storage(e)
 	}
-	if tx.Commit() != nil {
-		return errStorage
-	}
-	return nil
+	return storage(tx.Commit())
 }
