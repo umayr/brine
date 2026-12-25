@@ -63,9 +63,9 @@ A time is queued when it comes and **may start up to an hour late**; one request
 per stack at a time, two stacks at a time on each target (backups aside). A time
 missed while Brine was down runs if Brine returns within the hour; after that it
 is recorded as not run. One in the hour the clocks skip in spring runs right after
-it, a repeated autumn hour runs once, and after a long outage only the newest missed time is recorded. A queued
-request not started within an hour is never sent later. Disabled or expired
-triggers record nothing. See also [stack backups](stack-backups.md),
+it, a repeated autumn hour runs once, and after a long outage only the newest
+missed time is recorded. A queued request not started within an hour is never sent
+later. Disabled or expired triggers record nothing. See also [stack backups](stack-backups.md),
 [runs](runs.md) and [updates by themselves](deploying.md#updates-by-themselves),
 which the list in Settings shows but the stack's page changes.
 
@@ -127,15 +127,16 @@ so a replay can only start a pass Brine would run anyway.
 Endpoints are limited by stack. **HTTPS only**: no credentials, query, fragment,
 redirects or proxies. Private receivers need
 `--webhooks-allow-private-cidr`; loopback, link-local, metadata and multicast are
-never allowed (an [alert destination](alerts.md) has its own choice). DNS is checked and the connection pinned to a permitted address.
+never allowed (an [alert destination](alerts.md) has its own choice). DNS is
+checked and the connection pinned to a permitted address.
 
 Each POST carries `Brine-Event-ID`, `Brine-Delivery-ID`, `Brine-Timestamp` and
 `Brine-Signature` (as above). **Verify the raw bytes, check a five-minute window,
 and deduplicate by event ID**: delivery is at least once and unordered. Only 2xx
 counts. Network errors, `408`, `429` and `5xx` are retried with backoff (honouring
 a bounded `Retry-After`), up to 8 attempts or 24 hours; other answers need you.
-Endpoints
-and alert destinations are sent to side by side, so a dead one delays no other.
+Endpoints and alert destinations are sent to side by side, so a dead one delays no
+other.
 Redeliver by hand; it never repeats a deploy. Changing a destination cancels
 pending deliveries and issues a new key; rotating cancels old-key deliveries.
 `webhook.test` checks connectivity only. A failed delivery says nothing about the
@@ -170,6 +171,6 @@ operation, so read them on success too.
 **Observations** sample Brine's own host every 5 seconds and paired hosts about
 once a minute, at most 1024 containers on each, so a brief change can be missed.
 The first sight is a baseline, not an event. Only what changed is written to
-disk. Unreadable is **unavailable**, never stopped or healthy. Health comes from the engine's health check; a container without one is
-`not_configured`. An unreachable host sends one connectivity event and keeps the
+disk. Unreadable is **unavailable**, never stopped or healthy. Health comes from
+the engine's health check; a container without one is `not_configured`. An unreachable host sends one connectivity event and keeps the
 last values; none is sent in the two minutes after start.
