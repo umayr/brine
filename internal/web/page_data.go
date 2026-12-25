@@ -70,7 +70,8 @@ type unreadableStackData struct {
 type stackListData struct {
 	pageData
 	// View is "list" or "table", as the browser chose.
-	View string
+	View   string
+	Groups listGroups
 }
 
 type stackNewData struct {

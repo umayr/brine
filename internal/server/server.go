@@ -159,6 +159,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	mount.SetAgents(s.deployDirectory())
 	s.installSecrets()
 	s.enableRuns()
+	s.enableGroups()
 	s.enableMoves()
 	h.EnableSecrets(s.secrets)
 	web.Mount(r, h, timeouts)
@@ -246,6 +247,11 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	// What it starts is noted in the webhook store too.
 	if s.keeper != nil {
 		defer func() { stopWorkers(); s.keeper.wait() }()
+	}
+	if s.webhooks != nil && s.web.Groups() != nil {
+		s.webhooks.SetGroups(s.web.Groups().Identities)
+		wait := s.startGroupRules(workerCtx)
+		defer func() { stopWorkers(); wait() }()
 	}
 	// Scheduled runs queue through the webhook store, so stop before it closes.
 	if s.runs != nil {

@@ -26,7 +26,7 @@
   </ul>
   {{end}}
   {{if and .CanOwn (not .Unreadable)}}
-  <details class="runs-edit"{{if .Error}} open{{end}}>
+  <details class="runs-edit"{{if or .Error .Open}} open{{end}}>
     <summary class="ui-button ui-button-outline ui-button-sm">{{icon "plus"}}<span>New run</span></summary>
     {{template "run-form" .Form}}
   </details>

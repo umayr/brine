@@ -19,6 +19,7 @@
       <div id="alert-result-{{$d.ID}}" role="status" aria-live="polite"></div>{{end}}
       {{else}}
       {{if or (ne $d.Name $d.Label) $d.Address}}<p>{{$d.Label}}{{if $d.Address}} · <bdi>{{$d.Address}}</bdi>{{end}}</p>{{end}}
+      {{if or $d.Stacks $d.Groups}}<p>Only about {{range $d.Limits.Groups}}{{if .Checked}}<span class="set-only">{{.Label}}</span> {{end}}{{end}}{{range $d.Limits.Stacks}}{{if .Checked}}<span class="set-only">{{.Label}}</span> {{end}}{{end}}</p>{{end}}
       {{if $d.Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "status")}}<span class="set-alert-error">Not delivered: {{$d.Error}} <span class="relative-time"><time data-relative datetime="{{$d.FailedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{$d.FailedAt.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{$d.FailedAt.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>{{template "ui/alert-close"}}{{end}}
       {{if $.BrowserSession}}
       <div class="set-actions-inline">
@@ -34,6 +35,7 @@
           <fieldset class="set-checks ui-form-wide"><legend>Tell me when</legend>
             {{range $d.Choice}}<label><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="kinds" value="{{.ID}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>{{end}}
           </fieldset>
+          {{template "alert-limits" $d.Limits}}
           <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Save</button></div>
           <div id="alert-edit-{{$d.ID}}" class="ui-form-wide" role="status" aria-live="polite"></div>
         </form>
@@ -57,6 +59,7 @@
       <fieldset class="set-checks ui-form-wide"><legend>Tell me when</legend>
         {{range .New}}<label><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="kinds" value="{{.ID}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>{{end}}
       </fieldset>
+      {{template "alert-limits" .NewLimits}}
       <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Add</button></div>
       <div id="alert-new-result" class="ui-form-wide" role="status" aria-live="polite"></div>
     </form>
@@ -65,3 +68,9 @@
   {{end}}
 </div></div>
 {{end}}
+
+{{define "alert-limits"}}{{if or .Groups .Stacks}}<details class="set-limits ui-form-wide"><summary>Only about some stacks</summary>
+  <p class="set-note">Nothing ticked: every stack, host and Brine itself. With something ticked, only alerts about those stacks are sent.</p>
+  {{if .Groups}}<fieldset class="set-checks"><legend>Groups</legend>{{range .Groups}}<label><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="groups" value="{{.Value}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>{{end}}</fieldset>{{end}}
+  {{if .Stacks}}<fieldset class="set-checks"><legend>Stacks</legend>{{range .Stacks}}<label><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="stacks" value="{{.Value}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>{{end}}</fieldset>{{end}}
+</details>{{end}}{{end}}

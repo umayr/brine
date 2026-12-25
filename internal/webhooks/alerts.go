@@ -106,6 +106,10 @@ type AlertDestination struct {
 	// Address is shown for ntfy and webhook. The others' addresses are keys.
 	Address string   `json:"address,omitempty"`
 	Kinds   []string `json:"kinds"`
+	// Stacks, by identity, and Groups limit what is told to what is of one of
+	// them. With neither, everything chosen is told.
+	Stacks []string `json:"stacks,omitempty"`
+	Groups []string `json:"groups,omitempty"`
 	// Origin is where the owner reaches Brine, for the links in messages.
 	Origin string `json:"-"`
 	// Error says why the last message was not delivered, and is empty once
@@ -130,6 +134,7 @@ func AlertLabel(kind string) string { return alertLabels[kind] }
 type AlertInput struct {
 	ID, Name, Kind, Address, Key, Origin string
 	Kinds                                []string
+	Stacks, Groups                       []string
 }
 
 type alertSecret struct{ URL, Key, User string }
@@ -214,7 +219,47 @@ func (in AlertInput) apply(old AlertDestination, secret alertSecret) (AlertDesti
 	if len(d.Kinds) == 0 || len(d.Kinds) > maxAlertKinds {
 		return d, secret, AlertInvalid("Choose what to be told about.")
 	}
+	d.Stacks, d.Groups = compact(in.Stacks), compact(in.Groups)
+	if len(d.Stacks) > maxAlertLimits || len(d.Groups) > maxAlertLimits {
+		return d, secret, AlertInvalid("Choose fewer stacks and groups.")
+	}
 	return d, secret, nil
+}
+
+const maxAlertLimits = 200
+
+// compact is values in order, each once.
+func compact(values []string) []string {
+	out := slices.Clone(values)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// SetGroups is startup-only: how the stacks of a group, by identity, are read.
+func (s *Service) SetGroups(stacks func(group string) ([]string, error)) { s.groupStacks = stacks }
+
+// about reports whether d is told of something of the stack, "" for what is of
+// none. Where a group cannot be read, more is told rather than less.
+func (s *Service) about(d AlertDestination, stackID string) bool {
+	if len(d.Stacks)+len(d.Groups) == 0 {
+		return true
+	}
+	if stackID == "" {
+		return false
+	}
+	if slices.Contains(d.Stacks, stackID) {
+		return true
+	}
+	for _, group := range d.Groups {
+		if s.groupStacks == nil {
+			return true
+		}
+		stacks, err := s.groupStacks(group)
+		if err != nil || slices.Contains(stacks, stackID) {
+			return true
+		}
+	}
+	return false
 }
 
 type alertConfig struct {
@@ -664,7 +709,7 @@ func (s *Service) alertOne(ctx context.Context, tx *sql.Tx, d AlertDestination, 
 			break
 		}
 	}
-	if kind == "" {
+	if kind == "" || !s.about(d, c.item.Stack.ID) {
 		return nil
 	}
 	var was string

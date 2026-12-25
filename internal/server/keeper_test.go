@@ -31,6 +31,7 @@ type fakeKeeping struct {
 	held     bool
 	looks    int
 	log      []string
+	before   map[string][]string // by stack ID
 }
 
 func newFakeKeeping(t *testing.T) *fakeKeeping {
@@ -64,7 +65,11 @@ func (f *fakeKeeping) Storage(context.Context, *store.Stack) (*agentapi.CheckSto
 	return &agentapi.CheckStorageResponse{Waiting: f.waiting, Storage: []*agentapi.HeldStorage{{Services: []string{"db", "web"}, State: f.state}}}, nil
 }
 func (f *fakeKeeping) May(context.Context, *store.Stack) (time.Time, error) { return f.deployed, f.may }
-func (f *fakeKeeping) Request(_ context.Context, _ *store.Stack, action string, services []string) error {
+func (f *fakeKeeping) Before(stackID string) ([]string, error)              { return f.before[stackID], nil }
+func (f *fakeKeeping) Request(_ context.Context, st *store.Stack, action string, services []string) error {
+	if len(f.before) > 0 {
+		action += " " + st.Name
+	}
 	f.log = append(f.log, action+" "+strings.Join(services, ","))
 	return f.fails
 }
@@ -227,5 +232,76 @@ func TestKeeperRestartsNothingItMayNot(t *testing.T) {
 		f.held = true
 		f.want(f.runs(5*time.Second, appIll))
 		f.held = false
+	}
+}
+
+// pair samples db and app, which waits its turn behind db, every 5 seconds for
+// d, and returns the second each was started at. ready says whether db is well
+// once it was started.
+func (f *fakeKeeping) pair(d time.Duration, ready bool, dbStorage []string) []string {
+	f.t.Helper()
+	f.before = map[string][]string{"app": {"db"}}
+	start, out, started := f.at, []string{}, false
+	for f.at.Before(start.Add(d)) {
+		var samples []keptSample
+		for _, name := range []string{"app", "db"} {
+			s := keptSample{stack: &store.Stack{Name: name}, res: webhooks.Resource{ID: name}, target: webhooks.Resource{ID: name}, down: []string{"web"}, held: func() bool { return false }}
+			if name == "db" {
+				s.down = dbStorage
+				if started && ready {
+					s.down, s.ready = nil, true
+				}
+			}
+			samples = append(samples, s)
+		}
+		f.waiting = []string{"web"}
+		f.log = nil
+		for _, s := range samples {
+			f.k.sample(s.target.ID, []keptSample{s})
+			f.k.workers.Wait()
+		}
+		for _, did := range f.log {
+			if strings.HasPrefix(did, "start ") {
+				out = append(out, fmt.Sprintf("%d %s", int(f.at.Sub(start).Seconds()), strings.Fields(did)[1]))
+				started = started || strings.Fields(did)[1] == "db"
+			}
+		}
+		f.at = f.at.Add(5 * time.Second)
+	}
+	return out
+}
+
+func TestKeeperStartsInTheOrderOfAGroup(t *testing.T) {
+	for name, c := range map[string]struct {
+		ready   bool
+		storage []string
+		want    []string
+	}{
+		"after the first is healthy":           {true, []string{"web"}, []string{"0 db", "30 app"}},
+		"after two minutes of the first":       {false, []string{"web"}, []string{"0 db", "120 app"}},
+		"when the first cannot be started":     {false, nil, []string{"120 app"}},
+		"never held back by one that is ready": {true, nil, []string{"0 app"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeKeeping(t)
+			f.state = agentapi.StorageState_STORAGE_STATE_PRESENT
+			dbReady := name == "never held back by one that is ready"
+			if dbReady {
+				f.k.sample("db", []keptSample{{stack: &store.Stack{Name: "db"}, res: webhooks.Resource{ID: "db"}, target: webhooks.Resource{ID: "db"}, ready: true, held: func() bool { return false }}})
+				f.k.workers.Wait()
+			}
+			got := f.pair(3*time.Minute, c.ready && !dbReady, c.storage)
+			// A start of an app whose storage is there is sent once, as the
+			// sample that follows finds it running.
+			seen := map[string]bool{}
+			var first []string
+			for _, s := range got {
+				if app := strings.Fields(s)[1]; !seen[app] {
+					seen[app] = true
+					first = append(first, s)
+				}
+			}
+			f.want(first, c.want...)
+		})
 	}
 }

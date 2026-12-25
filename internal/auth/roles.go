@@ -98,6 +98,7 @@ var routeRoles = map[string]Role{
 	"GET /stacks/{name}/move":                       RoleViewer,
 	"GET /web/stacks/{name}/move":                   RoleViewer,
 	"GET /api/stacks/{name}/move":                   RoleViewer,
+	"GET /api/groups":                               RoleViewer,
 	"GET /api/runs":                                 RoleViewer,
 	"GET /api/runs/{id}":                            RoleViewer,
 

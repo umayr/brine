@@ -159,7 +159,7 @@ func (h *Handler) startRun(r *http.Request, id, execution string) error {
 
 // ---------------------------------------------------------------- words
 
-var runActionWords = map[string]string{runs.Update: "Update", runs.Restart: "Restart", runs.Backup: "Back up"}
+var runActionWords = map[string]string{runs.Deploy: "Deploy", runs.Update: "Update", runs.Restart: "Restart", runs.Stop: "Stop", runs.Start: "Start", runs.Backup: "Back up"}
 
 // stepStates are a step's state as a tone and a word. Anything else is unknown.
 var stepStates = map[string][2]string{
@@ -270,6 +270,8 @@ type runListData struct {
 	// Unreadable says the saved runs cannot be read, so none is listed.
 	Unreadable bool
 	Form       runForm
+	// Open shows the new run's form, filled from a group.
+	Open bool
 }
 
 type runPageData struct {
@@ -327,6 +329,14 @@ func (h *Handler) renderRunList(w http.ResponseWriter, r *http.Request, code int
 		d.Runs = append(d.Runs, row(v))
 	}
 	d.Form = h.runForm(r, runs.Run{Action: runs.Update})
+	if id := r.URL.Query().Get("group"); id != "" && typed == nil {
+		from, err := h.groupRun(id, r.URL.Query().Get("action"), all)
+		if err != nil {
+			d.Error = sentence(err.Error()) + "."
+		} else {
+			d.Form, d.Open = h.runForm(r, from), true
+		}
+	}
 	if typed != nil {
 		d.Form = d.Form.typed(*typed)
 	}

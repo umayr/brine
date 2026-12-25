@@ -1,0 +1,639 @@
+package web
+
+// Groups of stacks: Settings → Groups, the API and the runs made from a group.
+// Everyone who sees stacks sees their groups; an owner's browser session
+// changes them.
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"io/fs"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/groups"
+	"github.com/umayr/brine/internal/runs"
+	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
+)
+
+// EnableGroups is startup-only, before requests are served.
+func (h *Handler) EnableGroups(s *groups.Service) { h.groups = s }
+
+// Groups is nil where there is no data folder to keep them in.
+func (h *Handler) Groups() *groups.Service { return h.groups }
+
+// StackIdentity is a groups.Lookup over the stacks.
+func StackIdentity(stacks store.StackStore) groups.Lookup {
+	return func(name string) (string, error) {
+		st, err := stacks.Get(name)
+		switch {
+		case errors.Is(err, store.ErrStackNotFound), errors.Is(err, fs.ErrNotExist):
+			return "", nil
+		case err != nil:
+			return "", err
+		}
+		return webhooks.StackID(st.Name, st.CreatedAt), nil
+	}
+}
+
+func (h *Handler) mountGroups(r chi.Router) {
+	r.Get("/settings/groups", h.groupSettings)
+	r.Post("/settings/groups", h.groupCreate)
+	r.Post("/settings/groups/{id}", h.groupRename)
+	r.Post("/settings/groups/{id}/stacks", h.groupStacks)
+	r.Post("/settings/groups/{id}/move", h.groupMove)
+	r.Post("/settings/groups/{id}/rule", h.groupRule)
+	r.Post("/settings/groups/{id}/delete", h.groupDelete)
+	r.Get("/api/groups", h.groupsAPI)
+	r.Post("/api/groups", h.groupSaveAPI)
+	r.Put("/api/groups/{id}", h.groupSaveAPI)
+	r.Delete("/api/groups/{id}", h.groupDeleteAPI)
+	r.Post("/web/stacks/{name}/update-rule/group", h.stackRuleGroup)
+	r.Put("/api/stacks/{name}/update-rule/group", h.stackRuleGroup)
+}
+
+func groupStatus(err error) int {
+	var invalid groups.Invalid
+	switch {
+	case errors.As(err, &invalid):
+		return http.StatusBadRequest
+	case errors.Is(err, groups.ErrNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, groups.ErrChanged):
+		return http.StatusConflict
+	}
+	return http.StatusServiceUnavailable
+}
+
+// groupChange admits a change of the groups, which only an owner's browser
+// session makes. The returned function ends the submission.
+func (h *Handler) groupChange(w http.ResponseWriter, r *http.Request) (*http.Request, func(), bool) {
+	w.Header().Set("Cache-Control", "no-store")
+	switch {
+	case h.auth == nil || !auth.CookieAuthenticated(r) || !auth.IsOwner(r):
+		http.Error(w, "Only an owner signed in with a browser session changes groups.", http.StatusForbidden)
+	case h.groups == nil:
+		http.Error(w, "Groups are not available.", http.StatusServiceUnavailable)
+	default:
+		ctx, release, ok := h.auth.SubmissionLease(r)
+		if ok {
+			return r.WithContext(ctx), release, true
+		}
+		http.Error(w, "Browser session changed; sign in again", http.StatusForbidden)
+	}
+	return r, nil, false
+}
+
+// members are the named stacks as a group holds them. One that is in old and
+// cannot be read stays as it is.
+func (h *Handler) members(names []string, old []groups.Member) ([]groups.Member, error) {
+	lookup := StackIdentity(h.store)
+	out := []groups.Member{}
+	for _, name := range names[:min(len(names), groups.MaxStacks+1)] {
+		id, err := lookup(name)
+		i := slices.IndexFunc(old, func(m groups.Member) bool { return m.Stack == name })
+		switch {
+		case err != nil && i >= 0:
+			out = append(out, old[i])
+		case err != nil:
+			return nil, groups.Invalid(name + " cannot be read.")
+		case id == "":
+			return nil, groups.Invalid("There is no stack named " + strconv.Quote(name) + ".")
+		default:
+			out = append(out, groups.Member{Stack: name, StackID: id})
+		}
+	}
+	return out, nil
+}
+
+// saveGroup saves a group and brings its stacks' rules up to date.
+func (h *Handler) saveGroup(ctx context.Context, g groups.Group) (groups.Group, error) {
+	if g.Rule != nil {
+		rule, ok := webhooks.NormalRule(ruleTrigger(updateRuleForm(*g.Rule)))
+		if !ok {
+			return g, groups.Invalid(badRule)
+		}
+		g.Rule.Steps, g.Rule.Days = rule.Steps, rule.Days
+	}
+	saved, err := h.groups.Save(g)
+	if err == nil {
+		h.SyncGroupRules(ctx)
+	}
+	return saved, err
+}
+
+func (h *Handler) deleteGroup(ctx context.Context, id string, version int) error {
+	err := h.groups.Delete(id, version)
+	if err == nil {
+		h.SyncGroupRules(ctx)
+	}
+	return err
+}
+
+// groupRun is a new run of a group's stacks, to be named, saved and planned on
+// the runs page. It keeps the list it is saved with.
+func (h *Handler) groupRun(id, action string, saved []runs.View) (runs.Run, error) {
+	run := runs.Run{Action: action}
+	if h.groups == nil {
+		return run, groups.ErrNotFound
+	}
+	if runActionWords[action] == "" {
+		run.Action = runs.Update
+	}
+	g, err := h.groups.Get(id)
+	if err != nil {
+		return run, err
+	}
+	for _, m := range g.Stacks {
+		run.Stacks = append(run.Stacks, runs.Member{Stack: m.Stack})
+	}
+	base := runActionWords[run.Action] + " " + g.Name
+	run.Name = base
+	for n := 2; slices.ContainsFunc(saved, func(v runs.View) bool { return v.Name == run.Name }); n++ {
+		run.Name = base + " " + strconv.Itoa(n)
+	}
+	return run, nil
+}
+
+// ---------------------------------------------------------------- page
+
+type groupMember struct {
+	groups.Member
+	Position int
+	// Note says what of the group's rule or of the stack differs.
+	Note        string
+	First, Last bool
+}
+
+type groupCard struct {
+	groups.Group
+	Members []groupMember
+	// Others are the stacks that can be added.
+	Others []string
+	// Named is what else names the group.
+	Named    []string
+	RuleForm updateRuleView
+	// RulesOff says why the group can have no update rule.
+	RulesOff     string
+	Error, Saved string
+}
+
+type groupsPageData struct {
+	pageData
+	Groups []groupCard
+	// Unreadable says the saved groups cannot be read, so none is listed.
+	Unreadable bool
+}
+
+// RemoveQuestion is asked before a group is removed.
+func (c groupCard) RemoveQuestion() string {
+	q := "Remove the group " + c.Name + "? No stack is removed."
+	if len(c.Named) > 0 {
+		q += " It is named by " + strings.Join(c.Named, " and ") + "."
+	}
+	return q
+}
+
+func (h *Handler) groupCards(ctx context.Context, all []groups.Group) []groupCard {
+	var stacks []string
+	if list, err := h.store.List(); err == nil {
+		for _, st := range list {
+			stacks = append(stacks, st.Name)
+		}
+		slices.Sort(stacks)
+	}
+	own := map[string]bool{}
+	var alerts []webhooks.AlertDestination
+	off := ""
+	if h.webhooks == nil {
+		off = "Update rules use Brine's schedules, which need webhooks to be enabled in the server configuration."
+	} else {
+		triggers, err := h.webhooks.Triggers(ctx)
+		if err != nil {
+			off = "The update rules cannot be read."
+		}
+		for _, t := range triggers {
+			own[t.StackID] = own[t.StackID] || t.Action == webhooks.ActionAutoUpdate && t.Group == ""
+		}
+		alerts, _ = h.webhooks.AlertDestinations(ctx)
+	}
+	cards := make([]groupCard, len(all))
+	for i, g := range all {
+		c := groupCard{Group: g, RulesOff: off, Others: slices.Clone(stacks)}
+		c.RuleForm = updateRuleView{DefaultWait: h.waitDays(nil), Form: updateRuleForm{Steps: []string{webhooks.StepSame}, Days: webhooks.UpdateDays, From: "03:00", Until: "05:00", Zone: "UTC"}}
+		if g.Rule != nil {
+			c.RuleForm.Form = updateRuleForm(*g.Rule)
+			c.Named = append(c.Named, "its update rule, which goes with it")
+		}
+		var told []string
+		for _, a := range alerts {
+			if slices.Contains(a.Groups, g.ID) {
+				told = append(told, a.Name)
+			}
+		}
+		if len(told) > 0 {
+			c.Named = append(c.Named, "the alerts to "+strings.Join(told, ", ")+", which then tell nothing of its stacks")
+		}
+		for n, m := range g.Stacks {
+			c.Others = slices.DeleteFunc(c.Others, func(name string) bool { return name == m.Stack })
+			v := groupMember{Member: m, Position: n + 1, First: n == 0, Last: n == len(g.Stacks)-1}
+			from, choices := groups.RuleFor(all, m.StackID)
+			switch {
+			case m.Unreadable:
+				v.Note = "cannot be read"
+			case g.Rule == nil || off != "":
+			case own[m.StackID]:
+				v.Note = "has its own update rule"
+			case from == nil && len(choices) > 1:
+				v.Note = "in more than one group with a rule, so it has none until one is chosen on its page"
+			case from != nil && from.ID != g.ID:
+				v.Note = "has the rule from " + from.Name
+			default:
+				if st, err := h.store.Get(m.Stack); err == nil && ruleNever(st) != "" {
+					v.Note = "no rule: " + ruleNever(st)
+				}
+			}
+			c.Members = append(c.Members, v)
+		}
+		cards[i] = c
+	}
+	return cards
+}
+
+func (h *Handler) groupSettings(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	d := &groupsPageData{pageData: pageData{Page: "settings"}, Unreadable: true}
+	if h.groups != nil && auth.IsOwner(r) {
+		all, err := h.groups.List()
+		d.Unreadable = err != nil
+		d.Groups = h.groupCards(r.Context(), all)
+	}
+	h.render(w, r, "settings/groups.html", d)
+}
+
+// renderGroup answers a change with the group as it now is.
+func (h *Handler) renderGroup(w http.ResponseWriter, r *http.Request, id string, err error) {
+	all, readErr := h.groups.List()
+	for _, c := range h.groupCards(r.Context(), all) {
+		if c.ID != id {
+			continue
+		}
+		if err != nil {
+			audit.Failed(w)
+			c.Error = sentence(err.Error()) + ". Nothing was changed."
+		} else {
+			c.Saved = "Saved."
+		}
+		h.renderPartial(w, r, "group-card", c)
+		return
+	}
+	// The group is gone, or cannot be read: the page says which.
+	if readErr != nil || err != nil {
+		audit.Failed(w)
+	}
+	w.Header().Set("HX-Redirect", "/settings/groups")
+}
+
+// changeGroup makes one change of a group, as of the version its form had.
+func (h *Handler) changeGroup(w http.ResponseWriter, r *http.Request, change func(*groups.Group) error) {
+	r, release, ok := h.groupChange(w, r)
+	if !ok {
+		return
+	}
+	defer release()
+	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
+	if r.ParseForm() != nil {
+		http.Error(w, "Invalid form data. Nothing was changed.", http.StatusBadRequest)
+		return
+	}
+	id := chi.URLParam(r, "id")
+	g, err := h.groups.Get(id)
+	if err == nil {
+		g.Version, _ = strconv.Atoi(r.PostFormValue("version"))
+		if err = change(&g); err == nil {
+			_, err = h.saveGroup(r.Context(), g)
+		}
+	}
+	h.renderGroup(w, r, id, err)
+}
+
+func (h *Handler) groupCreate(w http.ResponseWriter, r *http.Request) {
+	r, release, ok := h.groupChange(w, r)
+	if !ok {
+		return
+	}
+	defer release()
+	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
+	if r.ParseForm() != nil {
+		http.Error(w, "Invalid form data. Nothing was changed.", http.StatusBadRequest)
+		return
+	}
+	if _, err := h.saveGroup(r.Context(), groups.Group{Name: r.PostFormValue("name"), Note: r.PostFormValue("note")}); err != nil {
+		h.renderAlert(w, "error", sentence(err.Error())+".")
+		return
+	}
+	w.Header().Set("HX-Redirect", "/settings/groups")
+}
+
+func (h *Handler) groupRename(w http.ResponseWriter, r *http.Request) {
+	h.changeGroup(w, r, func(g *groups.Group) error {
+		g.Name, g.Note = r.PostFormValue("name"), r.PostFormValue("note")
+		return nil
+	})
+}
+
+// groupStacks takes the ticked stacks: those in the group keep their order, and
+// new ones follow.
+func (h *Handler) groupStacks(w http.ResponseWriter, r *http.Request) {
+	h.changeGroup(w, r, func(g *groups.Group) error {
+		chosen := r.PostForm["stack"]
+		var names []string
+		for _, m := range g.Stacks {
+			if slices.Contains(chosen, m.Stack) {
+				names = append(names, m.Stack)
+			}
+		}
+		for _, name := range chosen {
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+		var err error
+		g.Stacks, err = h.members(names, g.Stacks)
+		return err
+	})
+}
+
+// groupMove moves a stack one place up or down.
+func (h *Handler) groupMove(w http.ResponseWriter, r *http.Request) {
+	h.changeGroup(w, r, func(g *groups.Group) error {
+		i := slices.IndexFunc(g.Stacks, func(m groups.Member) bool { return m.Stack == r.PostFormValue("stack") })
+		j := i + map[string]int{"up": -1, "down": 1}[r.PostFormValue("to")]
+		if i < 0 || j < 0 || j >= len(g.Stacks) || i == j {
+			return groups.Invalid("The stack cannot be moved there.")
+		}
+		g.Stacks[i], g.Stacks[j] = g.Stacks[j], g.Stacks[i]
+		return nil
+	})
+}
+
+// groupRule saves the group's update rule, or removes it with off.
+func (h *Handler) groupRule(w http.ResponseWriter, r *http.Request) {
+	h.changeGroup(w, r, func(g *groups.Group) error {
+		g.Rule = nil
+		if r.PostFormValue("off") == "" {
+			rule := groups.Rule(readRuleForm(r.PostForm))
+			g.Rule = &rule
+		}
+		return nil
+	})
+}
+
+func (h *Handler) groupDelete(w http.ResponseWriter, r *http.Request) {
+	r, release, ok := h.groupChange(w, r)
+	if !ok {
+		return
+	}
+	defer release()
+	version, _ := strconv.Atoi(r.PostFormValue("version"))
+	id := chi.URLParam(r, "id")
+	if err := h.deleteGroup(r.Context(), id, version); err != nil {
+		h.renderGroup(w, r, id, err)
+		return
+	}
+	w.Header().Set("HX-Redirect", "/settings/groups")
+}
+
+// ---------------------------------------------------------------- API
+
+type apiGroupStack struct {
+	Name       string `json:"name"`
+	Unreadable bool   `json:"unreadable,omitempty"`
+}
+
+type apiGroup struct {
+	ID      string          `json:"id"`
+	Name    string          `json:"name"`
+	Note    string          `json:"note"`
+	Version int             `json:"version"`
+	Stacks  []apiGroupStack `json:"stacks"`
+	Rule    *groups.Rule    `json:"update_rule"`
+}
+
+func toAPIGroup(g groups.Group) apiGroup {
+	out := apiGroup{ID: g.ID, Name: g.Name, Note: g.Note, Version: g.Version, Stacks: []apiGroupStack{}, Rule: g.Rule}
+	for _, m := range g.Stacks {
+		out.Stacks = append(out.Stacks, apiGroupStack{Name: m.Stack, Unreadable: m.Unreadable})
+	}
+	return out
+}
+
+func groupError(w http.ResponseWriter, err error) {
+	hooksReply(w, groupStatus(err), map[string]string{"error": sentence(err.Error()) + "."})
+}
+
+func (h *Handler) groupsAPI(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	switch {
+	case !auth.Authenticated(r) || !auth.IsAccount(r):
+		http.Error(w, "Authentication is required", http.StatusUnauthorized)
+		return
+	case h.groups == nil:
+		groupError(w, groups.ErrUnreadable)
+		return
+	}
+	all, err := h.groups.List()
+	if err != nil {
+		groupError(w, err)
+		return
+	}
+	out := []apiGroup{}
+	for _, g := range all {
+		out = append(out, toAPIGroup(g))
+	}
+	hooksReply(w, http.StatusOK, map[string]any{"groups": out})
+}
+
+// groupSaveAPI takes the whole group.
+func (h *Handler) groupSaveAPI(w http.ResponseWriter, r *http.Request) {
+	r, release, ok := h.groupChange(w, r)
+	if !ok {
+		return
+	}
+	defer release()
+	var in struct {
+		Name    string       `json:"name"`
+		Note    string       `json:"note"`
+		Stacks  []string     `json:"stacks"`
+		Rule    *groups.Rule `json:"update_rule"`
+		Version int          `json:"version"`
+	}
+	if !hooksDecode(w, r, &in) {
+		return
+	}
+	g := groups.Group{ID: chi.URLParam(r, "id"), Name: in.Name, Note: in.Note, Rule: in.Rule, Version: in.Version}
+	var old []groups.Member
+	var err error
+	if g.ID != "" {
+		var now groups.Group
+		now, err = h.groups.Get(g.ID)
+		old = now.Stacks
+	}
+	if err == nil {
+		g.Stacks, err = h.members(in.Stacks, old)
+	}
+	if err == nil {
+		g, err = h.saveGroup(r.Context(), g)
+	}
+	if err != nil {
+		groupError(w, err)
+		return
+	}
+	hooksReply(w, http.StatusOK, toAPIGroup(g))
+}
+
+func (h *Handler) groupDeleteAPI(w http.ResponseWriter, r *http.Request) {
+	r, release, ok := h.groupChange(w, r)
+	if !ok {
+		return
+	}
+	defer release()
+	version, _ := strconv.Atoi(r.URL.Query().Get("version"))
+	if err := h.deleteGroup(r.Context(), chi.URLParam(r, "id"), version); err != nil {
+		groupError(w, err)
+		return
+	}
+	hooksReply(w, http.StatusNoContent, nil)
+}
+
+// ---------------------------------------------------------------- stack list
+
+// listGroups is what a list of stacks does with groups: ?group=<id> shows one
+// group's stacks, and ?gather=1 gathers by group. The browser keeps both in
+// cookies, which an address without them follows.
+type listGroups struct {
+	All        []groups.Group
+	Selected   string
+	Gather     bool
+	Unreadable bool
+	// Gone is set when the group asked for is not there: all stacks are shown.
+	Gone bool
+}
+
+const (
+	groupCookie  = "brine-stack-group"
+	gatherCookie = "brine-stack-gather"
+)
+
+func (h *Handler) listGroupsOf(r *http.Request) listGroups {
+	var out listGroups
+	if h.groups == nil {
+		return out
+	}
+	choice := func(param, cookie string) string {
+		if r.URL.Query().Has(param) {
+			return r.URL.Query().Get(param)
+		}
+		if c, err := r.Cookie(cookie); err == nil {
+			return c.Value
+		}
+		return ""
+	}
+	var err error
+	if out.All, err = h.groups.List(); err != nil {
+		out.Unreadable = true
+		return out
+	}
+	out.Selected, out.Gather = choice("group", groupCookie), choice("gather", gatherCookie) == "1" && len(out.All) > 0
+	if out.Selected != "" && !slices.ContainsFunc(out.All, func(g groups.Group) bool { return g.ID == out.Selected }) {
+		out.Selected, out.Gone = "", r.URL.Query().Get("group") != ""
+	}
+	return out
+}
+
+// Query is the choice as the page address has it.
+func (l listGroups) Query() string {
+	return "group=" + l.Selected + "&gather=" + map[bool]string{true: "1", false: "0"}[l.Gather]
+}
+
+// Group is the group shown, or nil.
+func (l listGroups) Group() *groups.Group {
+	for _, g := range l.All {
+		if g.ID == l.Selected {
+			return &g
+		}
+	}
+	return nil
+}
+
+// apply leaves in the view the stacks of the chosen group, names each stack's
+// groups and, when gathering, heads the list by group. A stack of two groups is
+// under both, and those of none come last.
+func (l listGroups) apply(v *stacksView) {
+	names := map[string][]string{}
+	for _, g := range l.All {
+		for _, m := range g.Stacks {
+			names[m.Stack] = append(names[m.Stack], g.Name)
+		}
+	}
+	chosen := l.Group()
+	if chosen != nil {
+		v.Items = slices.DeleteFunc(v.Items, func(i stackItem) bool {
+			return !slices.ContainsFunc(chosen.Stacks, func(m groups.Member) bool { return m.Stack == i.Name })
+		})
+		v.Reading = slices.ContainsFunc(v.Items, func(i stackItem) bool { return i.Reading })
+	}
+	for n := range v.Items {
+		v.Items[n].InGroups = strings.Join(names[v.Items[n].Name], ", ")
+		v.Items[n].Filter += " " + v.Items[n].InGroups
+	}
+	for n := range v.Groups {
+		v.Groups[n].Items = slices.DeleteFunc(v.Groups[n].Items, func(i stackItem) bool {
+			return !slices.ContainsFunc(v.Items, func(o stackItem) bool { return o.Name == i.Name })
+		})
+		for m, i := range v.Groups[n].Items {
+			v.Groups[n].Items[m].InGroups = strings.Join(names[i.Name], ", ")
+			v.Groups[n].Items[m].Filter += " " + strings.Join(names[i.Name], ", ")
+		}
+	}
+	v.Groups = slices.DeleteFunc(v.Groups, func(g stackGroup) bool { return len(g.Items) == 0 })
+	v.TableGroups = []stackGroup{{Items: v.Items}}
+	if !l.Gather {
+		return
+	}
+	// Each group's stacks in its order.
+	var gathered []stackGroup
+	for _, g := range l.All {
+		if chosen != nil && g.ID != chosen.ID {
+			continue
+		}
+		head := stackGroup{ID: g.ID, Name: g.Name, Key: "-" + g.ID}
+		for _, m := range g.Stacks {
+			if i := slices.IndexFunc(v.Items, func(i stackItem) bool { return i.Name == m.Stack }); i >= 0 {
+				head.Items = append(head.Items, v.Items[i])
+			}
+		}
+		if len(head.Items) > 0 {
+			gathered = append(gathered, head)
+		}
+	}
+	none := stackGroup{Name: "No group", Key: "-none"}
+	for _, i := range v.Items {
+		if len(names[i.Name]) == 0 {
+			none.Items = append(none.Items, i)
+		}
+	}
+	if len(none.Items) > 0 {
+		slices.SortStableFunc(none.Items, func(a, b stackItem) int { return cmp.Compare(a.Name, b.Name) })
+		gathered = append(gathered, none)
+	}
+	v.Groups, v.TableGroups, v.Gathered = gathered, gathered, true
+}

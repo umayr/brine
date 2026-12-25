@@ -27,6 +27,9 @@ const (
 	keepStarts = 5
 	// keepCalm is how long an app is healthy before its restarts are forgotten.
 	keepCalm = time.Hour
+	// keepTurn is how long an app is given to be healthy before those after it
+	// in a group are started all the same.
+	keepTurn = 2 * time.Minute
 )
 
 // startPauses and restartPauses are the time after the first, second and later
@@ -49,6 +52,9 @@ type keptSample struct {
 	// storage, by whether it runs.
 	down, up  []string
 	unhealthy []string
+	// ready says that every container of the app runs and none is unhealthy or
+	// still starting up.
+	ready bool
 	// unknown says that something of the stack could not be judged.
 	unknown bool
 	// held says whether a request on the stack is open or a move holds it.
@@ -65,6 +71,8 @@ type keeperWork interface {
 	// May says why nothing may be started now, or nil. deployed is when the
 	// stack was last deployed.
 	May(ctx context.Context, st *store.Stack) (deployed time.Time, err error)
+	// Before is the identities of the stacks a group puts before this one.
+	Before(stackID string) ([]string, error)
 	// Request sends an ordinary start or restart and waits for it.
 	Request(ctx context.Context, st *store.Stack, action string, services []string) error
 }
@@ -79,6 +87,9 @@ type keptApp struct {
 	waits []string  // the services the engine held back
 	since time.Time // since when they are known to wait
 	gone  bool      // its storage was gone at the last look
+
+	turn    time.Time // since when only its turn in a group holds it back
+	started time.Time // when Brine last sent a start of it, until it is ready
 
 	ill  map[string]time.Time // unhealthy services, and since when
 	well time.Time            // since when nothing is
@@ -158,6 +169,9 @@ func (k *keeper) sample(targetID string, samples []keptSample) {
 			a.look = time.Time{}
 		}
 		a.keptSample = s
+		if s.ready {
+			a.started = time.Time{}
+		}
 		a.waits = slices.DeleteFunc(a.waits, func(service string) bool { return !slices.Contains(s.down, service) })
 		if len(a.waits) == 0 {
 			a.since = time.Time{}
@@ -284,6 +298,9 @@ func (k *keeper) storage(a *keptApp, looked func()) {
 	if len(waits) == 0 {
 		a.since = time.Time{}
 	}
+	if len(waits) == 0 || gone {
+		a.turn = time.Time{}
+	}
 	k.mu.Unlock()
 
 	kept, err := k.work.Kept(k.ctx, s.res.ID, s.target.ID)
@@ -331,8 +348,24 @@ func (k *keeper) storage(a *keptApp, looked func()) {
 		case may != nil:
 			reason = "held"
 		default:
+			if !k.inTurn(a) {
+				return // looked at again soon
+			}
+			// Of the first start since it was ready, so that one that keeps
+			// stopping holds those after it back only once.
+			k.mu.Lock()
+			first := a.started.IsZero()
+			if first {
+				a.started = k.now()
+			}
+			k.mu.Unlock()
 			sent, err := k.request(s, hostdeploy.ActionStart, waits)
 			if !sent {
+				if first {
+					k.mu.Lock()
+					a.started = time.Time{}
+					k.mu.Unlock()
+				}
 				return
 			}
 			if err == nil {
@@ -351,6 +384,46 @@ func (k *keeper) storage(a *keptApp, looked func()) {
 		kept.Storage = reason
 		k.keep(s, kept, webhooks.StorageLate, reason, waits)
 	}
+}
+
+// inTurn reports whether a may be started now: each stack a group puts before
+// it is ready, or has had keepTurn since Brine started it. One that Brine has
+// not started is waited for that long for each stack before a, so that those
+// ahead of it get their turns, and no longer: an app is never left down by the
+// order. Groups that cannot be read give no order.
+func (k *keeper) inTurn(a *keptApp) bool {
+	k.mu.Lock()
+	id := a.res.ID
+	k.mu.Unlock()
+	before, err := k.work.Before(id)
+	if err != nil {
+		log.Printf("reliability: the order of groups is not known: %v", err)
+		return true
+	}
+	now := k.now()
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if a.turn.IsZero() {
+		a.turn = now
+	}
+	for _, stackID := range before {
+		var first *keptApp
+		for _, other := range k.apps {
+			if other.res.ID == stackID {
+				first = other
+			}
+		}
+		switch {
+		case first != nil && first.ready:
+		case first != nil && !first.started.IsZero():
+			if now.Sub(first.started) < keepTurn {
+				return false
+			}
+		case now.Sub(a.turn) < time.Duration(len(before))*keepTurn:
+			return false
+		}
+	}
+	return true
 }
 
 // restart restarts the services that are unhealthy for long enough, forgets the

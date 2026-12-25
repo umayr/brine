@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -22,6 +23,51 @@ type alertView struct {
 	webhooks.AlertDestination
 	Label  string
 	Choice []alertKindView
+	Limits alertLimits
+}
+
+// alertLimit is one stack or group a destination can be limited to.
+type alertLimit struct {
+	Value, Label string
+	Checked      bool
+}
+
+type alertLimits struct {
+	Groups, Stacks []alertLimit
+}
+
+// alertLimits are the groups and stacks to choose from, ticked where d has
+// them. What d names that is not there stays, so that saving does not widen it.
+func (h *Handler) alertLimits(d webhooks.AlertDestination) (out alertLimits) {
+	choice := func(chosen []string, gone string, value, label []string) []alertLimit {
+		var list []alertLimit
+		for i := range value {
+			list = append(list, alertLimit{value[i], label[i], slices.Contains(chosen, value[i])})
+		}
+		for _, v := range chosen {
+			if !slices.Contains(value, v) {
+				list = append(list, alertLimit{v, gone, true})
+			}
+		}
+		return list
+	}
+	var ids, names []string
+	if h.groups != nil {
+		all, _ := h.groups.List()
+		for _, g := range all {
+			ids, names = append(ids, g.ID), append(names, g.Name)
+		}
+	}
+	out.Groups = choice(d.Groups, "A group that is gone or cannot be read", ids, names)
+	ids, names = nil, nil
+	if stacks, err := h.store.List(); err == nil {
+		slices.SortFunc(stacks, func(a, b *store.Stack) int { return strings.Compare(a.Name, b.Name) })
+		for _, st := range stacks {
+			ids, names = append(ids, webhooks.StackID(st.Name, st.CreatedAt)), append(names, st.Name)
+		}
+	}
+	out.Stacks = choice(d.Stacks, "A stack that is gone or cannot be read", ids, names)
+	return out
 }
 
 type alertSettingsData struct {
@@ -30,6 +76,7 @@ type alertSettingsData struct {
 	Lost                          bool
 	Destinations                  []alertView
 	New                           []alertKindView
+	NewLimits                     alertLimits
 }
 
 // alertChoice is every kind of alert, ticked where chosen has it, or by
@@ -48,8 +95,9 @@ func (h *Handler) settingsAlerts(w http.ResponseWriter, r *http.Request) {
 	if h.webhooks != nil && auth.IsOwner(r) {
 		list, err := h.webhooks.AlertDestinations(r.Context())
 		d.Available, d.Lost = err == nil, h.webhooks.AlertsLost()
+		d.NewLimits = h.alertLimits(webhooks.AlertDestination{})
 		for _, a := range list {
-			d.Destinations = append(d.Destinations, alertView{a, webhooks.AlertLabel(a.Kind), alertChoice(a.Kinds)})
+			d.Destinations = append(d.Destinations, alertView{a, webhooks.AlertLabel(a.Kind), alertChoice(a.Kinds), h.alertLimits(a)})
 		}
 	}
 	h.render(w, r, "settings/alerts.html", d)
@@ -140,7 +188,7 @@ func (h *Handler) alertSave(w http.ResponseWriter, r *http.Request) {
 	}
 	defer done()
 	f := r.PostForm
-	_, err := h.webhooks.SaveAlertDestination(r.Context(), webhooks.AlertInput{ID: chi.URLParam(r, "id"), Name: f.Get("name"), Kind: f.Get("kind"), Address: f.Get("address"), Key: f.Get("key"), Kinds: f["kinds"], Origin: browserOrigin(r)})
+	_, err := h.webhooks.SaveAlertDestination(r.Context(), webhooks.AlertInput{ID: chi.URLParam(r, "id"), Name: f.Get("name"), Kind: f.Get("kind"), Address: f.Get("address"), Key: f.Get("key"), Kinds: f["kinds"], Stacks: f["stacks"], Groups: f["groups"], Origin: browserOrigin(r)})
 	if err != nil {
 		h.alertError(w, err)
 		return

@@ -303,3 +303,22 @@ func TestScheduledTimes(t *testing.T) {
 		t.Fatalf("over an hour late: %+v %v", e, f.missed)
 	}
 }
+
+func TestAStopGoesThroughItsStacksFromTheLast(t *testing.T) {
+	f := &fake{apply: map[string]string{"b": Failed}}
+	s, _ := open(t, f)
+	run := save(t, s, Run{Action: Stop}, "a", "b", "c")
+	plan, err := s.Plan(context.Background(), run.ID, alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Wait()
+	if err := s.Start(context.Background(), run.ID, plan.ID, alice, func() bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	s.Wait()
+	e := latest(t, s, run.ID)
+	if !slices.Equal(f.sent, []string{"c", "b"}) || e.Steps[2].Stack != "a" || e.Steps[2].State != NotRun {
+		t.Fatalf("sent %v, steps %+v", f.sent, e.Steps)
+	}
+}
