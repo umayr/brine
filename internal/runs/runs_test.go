@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"testing"
@@ -40,7 +41,9 @@ func (f *fake) Apply(_ context.Context, _ Person, _ string, m Member, _ Step, se
 	if f.during != nil {
 		f.during()
 	}
-	return f.step(f.apply, m.Stack, Succeeded)
+	step := f.step(f.apply, m.Stack, Succeeded)
+	step.RequestID = "id-" + m.Stack
+	return step
 }
 
 func (f *fake) Schedule(_ context.Context, _ Run, m Member, sent func(string)) Step {
@@ -213,6 +216,86 @@ func TestARestartInterruptsAndNeverGoesOn(t *testing.T) {
 	}
 }
 
+func TestBrineStopsWithAStepInFlight(t *testing.T) {
+	f := &fake{apply: map[string]string{"a": Running}}
+	s, _ := open(t, f)
+	run := save(t, s, Run{}, "a", "b")
+	e := planned(t, s, run.ID)
+	if err := s.Start(context.Background(), run.ID, e.ID, alice, yes); err != nil {
+		t.Fatal(err)
+	}
+	s.Wait()
+	if e := latest(t, s, run.ID); e.State != Stopped || !slices.Equal(states(e), []string{Unknown, NotRun}) {
+		t.Errorf("no final answer: %s %v", e.State, states(e))
+	}
+	e = planned(t, s, run.ID)
+	f.during = s.Stop
+	if err := s.Start(context.Background(), run.ID, e.ID, alice, yes); err != nil {
+		t.Fatal(err)
+	}
+	s.Wait()
+	all, _ := s.List()
+	if e := all[0].Executions[0]; e.State != Interrupted || !slices.Equal(states(e), []string{Running, NotRun}) || e.Ended.IsZero() {
+		t.Errorf("stopping: %s %v", e.State, states(e))
+	}
+	if e := latest(t, s, run.ID); e.Steps[0].State != Succeeded {
+		t.Errorf("its request was not asked: %v", states(e))
+	}
+	if _, err := s.Plan(context.Background(), run.ID, alice); !errors.Is(err, errStopping) {
+		t.Errorf("planned while stopping: %v", err)
+	}
+}
+
+func TestNothingIsSentThatCouldNotBeWrittenDown(t *testing.T) {
+	f := &fake{}
+	s, path := open(t, f)
+	run := save(t, s, Run{}, "a", "b")
+	e := planned(t, s, run.ID)
+	f.during = func() { os.RemoveAll(filepath.Dir(path)) }
+	ctx := context.Background()
+	if err := s.Start(ctx, run.ID, e.ID, alice, yes); err != nil {
+		t.Fatal(err)
+	}
+	s.Wait()
+	e = latest(t, s, run.ID)
+	if e.State != Stopped || e.Reason != "not_recorded" || !slices.Equal(states(e), []string{Succeeded, NotRun}) || !slices.Equal(f.sent, []string{"a"}) {
+		t.Fatalf("%s %s %v sent %v", e.State, e.Reason, states(e), f.sent)
+	}
+	before, _ := s.List()
+	changed := run
+	changed.Name = "other"
+	_, change := s.Save(changed)
+	_, add := s.Save(Run{Name: "new", Action: Restart, Stacks: run.Stacks})
+	_, plan := s.Plan(ctx, run.ID, alice)
+	for name, err := range map[string]error{"change": change, "add": add, "plan": plan, "delete": s.Delete(run.ID, run.Version)} {
+		if !errors.Is(err, errStorage) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if after, _ := s.List(); !reflect.DeepEqual(after, before) {
+		t.Errorf("refused changes stayed: %+v", after)
+	}
+}
+
+// kept is a file as v0.40.0 writes it.
+const kept = `[{"run":{"id":"run_1","name":"nightly","action":"backup","stacks":[{"stack":"a","stack_id":"id:a","target_id":"local"}],"schedule":{"at":"02:00","zone":"UTC"},"version":2,"updated_at":"2030-01-01T00:00:00Z"},"slot":"2030-01-02",` +
+	`"executions":[{"id":"exec_2","run_version":2,"action":"backup","scheduled":true,"at":"2030-01-02T02:00:00Z","ended":"2030-01-02T02:01:00Z","state":"stopped","steps":[{"stack":"a","host":"edge","state":"failed","reason":"execution_failed","words":"w","request_id":"req_1","changes":["run job backup"],"crashed":true,"job":"backup","grant":3}]},` +
+	`{"id":"exec_1","run_version":1,"action":"backup","person":{"By":"user:alice","Name":"alice","Via":"cookie","Below":"deployer"},"at":"2030-01-01T01:00:00Z","state":"planned","steps":[{"stack":"a","state":"planned"}]}]}]`
+
+func TestTheFileIsAsV0400HasIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "runs.json")
+	if err := os.WriteFile(path, []byte(kept), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := Open(path, &fake{})
+	if err := s.write(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != kept {
+		t.Errorf("written again as\n%s", got)
+	}
+}
+
 func TestUnreadableRunsAreNotTakenForNone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "runs.json")
 	if err := os.WriteFile(path, []byte("{broken"), 0o600); err != nil {
@@ -301,6 +384,15 @@ func TestScheduledTimes(t *testing.T) {
 	due(time.Date(2030, 1, 2, 3, 1, 0, 0, time.UTC))
 	if e := latest(t, s, run.ID); e.State != Skipped || e.Reason != "schedule_missed" || len(f.sent) != 1 || !slices.Equal(f.missed, []string{"schedule_missed"}) {
 		t.Fatalf("over an hour late: %+v %v", e, f.missed)
+	}
+	f.during = func() {
+		f.during = nil
+		now = now.Add(24 * time.Hour)
+		s.due(context.Background())
+	}
+	due(time.Date(2030, 1, 3, 2, 0, 0, 0, time.UTC))
+	if v, _ := s.Get(context.Background(), run.ID); v.Executions[0].Reason != "schedule_busy" || v.Executions[1].State != Done || len(f.sent) != 2 || f.missed[1] != "schedule_busy" {
+		t.Fatalf("a second while one runs: %+v %v", v.Executions[:2], f.missed)
 	}
 }
 
