@@ -386,7 +386,7 @@ func (h *Handler) repositoryList(w http.ResponseWriter, r *http.Request) {
 	for i := range list {
 		list[i] = list[i].Redacted()
 	}
-	h.render(w, r, "repositories/index.html", &repositoryListData{pageData{Page: "stacks", ParentHref: "/stacks"}, list, h.gitDefaults()})
+	h.render(w, "repositories/index.html", &repositoryListData{h.head(r, "stacks").under("/stacks"), list, h.gitDefaults()})
 }
 
 func (h *Handler) repositoryDetail(w http.ResponseWriter, r *http.Request) {
@@ -411,7 +411,7 @@ func (h *Handler) repositoryDetail(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The repository cannot be read", http.StatusInternalServerError)
 		return
 	}
-	d := &repositoryDetailData{pageData: pageData{Page: "stacks", ParentHref: "/repositories"}, Repository: repo.Redacted(), Rows: rows, Hosts: h.repositoryHosts(), Every: strconv.Itoa(int(repo.Interval()/time.Minute)) + " min",
+	d := &repositoryDetailData{pageData: h.head(r, "stacks").under("/repositories"), Repository: repo.Redacted(), Rows: rows, Hosts: h.repositoryHosts(), Every: strconv.Itoa(int(repo.Interval()/time.Minute)) + " min",
 		Interval: cmp.Or(repo.PollInterval, defaultInterval), Crumbs: []Crumb{{Label: "Repositories", Href: "/repositories"}, {Label: repo.ID}}, MayAllow: auth.CookieAuthenticated(r)}
 	d.Modules.List, d.Modules.Err = h.Repos.Submodules(repo.ID)
 	for _, st := range stacks {
@@ -419,7 +419,7 @@ func (h *Handler) repositoryDetail(w http.ResponseWriter, r *http.Request) {
 			d.Workspace = append(d.Workspace, st.Name)
 		}
 	}
-	h.render(w, r, "repositories/detail.html", d)
+	h.render(w, "repositories/detail.html", d)
 }
 
 // repositoryAlert shows a failed request on the page.
@@ -495,7 +495,7 @@ func (h *Handler) repositorySwitchReview(w http.ResponseWriter, r *http.Request)
 		h.repositoryAlert(w, err)
 		return
 	}
-	h.renderPartial(w, r, "repository-switch", map[string]any{"ID": id, "View": view})
+	h.render(w, "repository-switch", map[string]any{"ID": id, "View": view})
 }
 
 func (h *Handler) repositorySwitch(w http.ResponseWriter, r *http.Request) {

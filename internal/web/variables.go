@@ -82,7 +82,7 @@ func (h *Handler) variablesRender(w http.ResponseWriter, r *http.Request, messag
 		http.Error(w, "Configuration variables unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	h.render(w, r, "settings/variables.html", &variablesData{pageData: pageData{Page: "variables"}, Values: values, Losers: h.variableLosers(values), Error: message})
+	h.render(w, "settings/variables.html", &variablesData{pageData: h.head(r, "variables"), Values: values, Losers: h.variableLosers(values), Error: message})
 }
 
 // variableLosers names, for each shared variable, the stacks that are given it:

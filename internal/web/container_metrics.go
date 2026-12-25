@@ -36,7 +36,7 @@ func (h *Handler) containerMetrics(w http.ResponseWriter, r *http.Request) {
 	if m, err := reader.ReadContainerMetrics(r.Context(), chi.URLParam(r, "id")); err == nil {
 		data = projectContainerMetrics(m, time.Now())
 	}
-	h.renderPartial(w, r, "container-metrics", data)
+	h.render(w, "container-metrics", data)
 }
 
 func projectContainerMetrics(m engine.ContainerMetrics, now time.Time) containerMetricsData {

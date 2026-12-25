@@ -116,7 +116,7 @@ func (h *Handler) attentionHosts(w http.ResponseWriter, r *http.Request) {
 	wg.Wait()
 	q := h.scopedQueue(h.readAttention(r), scope)
 	q.Reread = false
-	h.renderPartial(w, r, "attention-queue", q)
+	h.render(w, "attention-queue", q)
 }
 
 // liveAllowed is whether r may be sent hosts' metrics, as the stream decides.

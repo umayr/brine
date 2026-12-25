@@ -57,7 +57,7 @@ func (h *Handler) stackGitRemoteReview(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", "The remote's version cannot be used: "+err.Error())
 		return
 	}
-	h.renderPartial(w, r, "git-remote", map[string]any{"Stack": stack.Name, "Review": review, "AutoDeploy": stack.Git.AutoDeploy})
+	h.render(w, "git-remote", map[string]any{"Stack": stack.Name, "Review": review, "AutoDeploy": stack.Git.AutoDeploy})
 }
 
 // stackGitRemoteApply takes the remote's version that was reviewed. It deploys

@@ -25,13 +25,13 @@ type catalogListData struct {
 }
 
 func (h *Handler) catalogPage(w http.ResponseWriter, r *http.Request) {
-	d := &catalogListData{pageData: pageData{Page: "stacks", ParentHref: "/stacks/new"}}
+	d := &catalogListData{pageData: h.head(r, "stacks").under("/stacks/new")}
 	shelves, unreadable := h.catalogShelves()
 	d.Unreadable = unreadable
 	d.Apps, d.Problems = listedApps(shelves)
 	// Apps of one name stay beside each other, each with whose it is.
 	slices.SortStableFunc(d.Apps, func(a, b apiApp) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
-	h.render(w, r, "catalog/index.html", d)
+	h.render(w, "catalog/index.html", d)
 }
 
 // catalogHostChoice is a paired host as the form offers it. Why says it cannot
@@ -54,12 +54,12 @@ func (h *Handler) catalogAppPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "App not found", http.StatusNotFound)
 		return
 	}
-	d := &catalogAppData{pageData: pageData{Page: "stacks", ParentHref: "/catalog"}, Source: shelf.ID, App: app, NeedsSecrets: len(app.SecretNames()) > 0}
+	d := &catalogAppData{pageData: h.head(r, "stacks").under("/catalog"), Source: shelf.ID, App: app, NeedsSecrets: len(app.SecretNames()) > 0}
 	if shelf.Source != nil {
 		d.From = shelf.Where()
 	}
 	d.Hosts = h.catalogHostChoices(d.NeedsSecrets)
-	h.render(w, r, "catalog/app.html", d)
+	h.render(w, "catalog/app.html", d)
 }
 
 // catalogHostChoices reads what each host last said of itself; nothing is asked
@@ -132,7 +132,7 @@ type catalogSettingsData struct {
 
 func (h *Handler) settingsCatalogs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := &catalogSettingsData{pageData: pageData{Page: "settings"}, BrowserSession: auth.CookieAuthenticated(r)}
+	d := &catalogSettingsData{pageData: h.head(r, "settings"), BrowserSession: auth.CookieAuthenticated(r)}
 	shelves, unreadable := h.catalogShelves()
 	d.Unreadable = unreadable
 	for _, s := range shelves {
@@ -141,7 +141,7 @@ func (h *Handler) settingsCatalogs(w http.ResponseWriter, r *http.Request) {
 				Fetched: s.Source.Fetched.Format("2006-01-02 15:04 UTC"), Problem: s.Problem, Apps: len(s.Apps), Broken: s.Broken})
 		}
 	}
-	h.render(w, r, "settings/catalogs.html", d)
+	h.render(w, "settings/catalogs.html", d)
 }
 
 // catalogChange runs one change to the added catalogs, which only the owner's

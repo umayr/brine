@@ -15,7 +15,7 @@ import (
 
 func (h *Handler) imageList(w http.ResponseWriter, r *http.Request) {
 	data := &imageListData{
-		pageData:            pageData{Page: "images"},
+		pageData:            h.head(r, "images"),
 		RegistryCredentials: engine.Offers[engine.RegistryCredentialPuller](h.Agent.Engine()),
 	}
 	if h.groupsOn(r) {
@@ -26,7 +26,7 @@ func (h *Handler) imageList(w http.ResponseWriter, r *http.Request) {
 		data.Groups, data.HostChoices = groups, choices
 		data.PullHosts = h.pullHosts(r.Context(), r.URL.Query().Get("host"))
 	}
-	h.render(w, r, "images/index.html", data)
+	h.render(w, "images/index.html", data)
 }
 
 // --- HTMX partials ---
@@ -101,12 +101,12 @@ func fullName(name string) string {
 func (h *Handler) imageRows(w http.ResponseWriter, r *http.Request) {
 	images, err := h.Agent.Engine().ListImages(r.Context())
 	if err != nil {
-		h.renderPartial(w, r, "image-list-error", err.Error())
+		h.render(w, "image-list-error", err.Error())
 		return
 	}
 	containers, containerErr := h.Agent.Engine().ListContainers(r.Context())
 	rows, unsure := imageUsers(images, containers)
-	h.renderPartial(w, r, "image-rows", imageRowsData{may: mayOf(r), Images: rows, UsedByUnavailable: unsure || containerErr != nil})
+	h.render(w, "image-rows", imageRowsData{may: mayOf(r), Images: rows, UsedByUnavailable: unsure || containerErr != nil})
 }
 
 // imagePull sends one notice to the HTMX form after reading the engine response.

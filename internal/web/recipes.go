@@ -15,16 +15,16 @@ func (h *Handler) recipeList(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	h.render(w, r, "recipes/index.html", &recipeListData{
-		pageData:   pageData{Page: "recipes"},
+	h.render(w, "recipes/index.html", &recipeListData{
+		pageData:   h.head(r, "recipes"),
 		Recipes:    recipes.All(),
 		ByCategory: byCategory,
 	})
 }
 
 func (h *Handler) recipeNew(w http.ResponseWriter, r *http.Request) {
-	h.render(w, r, "recipes/editor.html", &recipeEditorData{
-		pageData: pageData{Page: "recipes"},
+	h.render(w, "recipes/editor.html", &recipeEditorData{
+		pageData: h.head(r, "recipes"),
 		Recipe:   nil,
 	})
 }
@@ -36,8 +36,8 @@ func (h *Handler) recipeEditor(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Recipe not found", http.StatusNotFound)
 		return
 	}
-	h.render(w, r, "recipes/editor.html", &recipeEditorData{
-		pageData: pageData{Page: "recipes"},
+	h.render(w, "recipes/editor.html", &recipeEditorData{
+		pageData: h.head(r, "recipes"),
 		Recipe:   recipe,
 	})
 }

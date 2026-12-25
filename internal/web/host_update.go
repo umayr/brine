@@ -80,7 +80,7 @@ func (h *Handler) renderUpdateReview(w http.ResponseWriter, r *http.Request, sta
 		return
 	}
 	d.Notes, d.NeverPulled, d.PlatformServices = notes, pulls.NotPulled, pulls.Platform
-	h.renderPartial(w, r, "host-review", d)
+	h.render(w, "host-review", d)
 }
 
 // hostUpdatePlan answers the Update button: the images to pull, to be started
@@ -115,7 +115,7 @@ func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *
 		h.hostNotice(w, r, h.updateFailure(stack, err))
 		return
 	}
-	h.renderPartial(w, r, "host-update", d)
+	h.render(w, "host-update", d)
 }
 
 // updateChoices puts the choices of a review's form in an update.

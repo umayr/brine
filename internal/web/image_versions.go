@@ -87,7 +87,7 @@ func (h *Handler) stackVersion(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	say := func(c versionChange) { h.renderPartial(w, r, "stack-version-result", c) }
+	say := func(c versionChange) { h.render(w, "stack-version-result", c) }
 	view, service := h.updateViewOf(st), r.PostFormValue("service")
 	ref, digest, ok := view.offered(service, r.PostFormValue("tag"))
 	if !ok {

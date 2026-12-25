@@ -30,10 +30,10 @@ func (h *Handler) settingsGeneral(w http.ResponseWriter, r *http.Request) {
 		v := h.bringStartView()
 		start = &v
 	}
-	h.render(w, r, "settings/general.html", &generalSettingsData{
+	h.render(w, "settings/general.html", &generalSettingsData{
 		NetworkRange:   h.networkRangeSetting(),
 		Start:          start,
-		pageData:       pageData{Page: "settings"},
+		pageData:       h.head(r, "settings"),
 		BrowserSession: auth.CookieAuthenticated(r),
 		Managed:        h.Auth.CredentialFields(),
 		MetricsKey:     h.Auth.HasMetricsKey(),

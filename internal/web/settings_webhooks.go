@@ -102,7 +102,7 @@ func (h *Handler) hooksGuard(next http.HandlerFunc) http.HandlerFunc {
 func (h *Handler) mountWebhooks(r chi.Router) {
 	r.Get("/settings/webhooks", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		h.render(w, r, "settings/webhooks.html", &pageData{Page: "settings"})
+		h.render(w, "settings/webhooks.html", h.head(r, "settings"))
 	})
 	r.Route("/api/webhooks", func(r chi.Router) {
 		r.Get("/", h.hooksGuard(h.hooksInventory))

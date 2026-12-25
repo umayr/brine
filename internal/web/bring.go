@@ -141,13 +141,13 @@ func (h *Handler) bringPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "No such Compose project or host", http.StatusNotFound)
 		return
 	}
-	data := &bringPageData{pageData: pageData{Page: "stacks", ParentHref: "/containers"}, Host: on, HostName: h.hostName(on), Projects: projects}
+	data := &bringPageData{pageData: h.head(r, "stacks").under("/containers"), Host: on, HostName: h.hostName(on), Projects: projects}
 	if len(projects) > 1 {
-		h.render(w, r, "stacks/bring-several.html", data)
+		h.render(w, "stacks/bring-several.html", data)
 		return
 	}
 	data.Project, data.Name = projects[0], stackNameFor(projects[0])
-	h.render(w, r, "stacks/bring.html", data)
+	h.render(w, "stacks/bring.html", data)
 }
 
 // stackNameFor is the project's name when a stack can have it, else "".
@@ -185,13 +185,13 @@ func (h *Handler) bringPreview(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
 	if err := r.ParseForm(); err != nil {
-		h.renderPartial(w, r, "bring-result", bringResult{bringApp: bringApp{Error: "Invalid form data"}})
+		h.render(w, "bring-result", bringResult{bringApp: bringApp{Error: "Invalid form data"}})
 		return
 	}
 	app, running, why := h.bringRead(r)
 	result := bringResult{bringApp: newBringApp(app, running), Start: h.bringStartFor(r)}
 	result.Error = why
-	h.renderPartial(w, r, "bring-result", result)
+	h.render(w, "bring-result", result)
 }
 
 // bringChanged is what is said when the app is no longer what was reviewed.

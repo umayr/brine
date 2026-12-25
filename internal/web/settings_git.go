@@ -19,10 +19,10 @@ type gitSettingsData struct {
 
 func (h *Handler) settingsGit(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := &gitSettingsData{pageData: pageData{Page: "settings"}, BrowserSession: auth.CookieAuthenticated(r), Defaults: h.gitDefaults()}
+	d := &gitSettingsData{pageData: h.head(r, "settings"), BrowserSession: auth.CookieAuthenticated(r), Defaults: h.gitDefaults()}
 	list, err := h.Git.Credentials.List()
 	d.Available, d.Credentials = err == nil, list
-	h.render(w, r, "settings/git.html", d)
+	h.render(w, "settings/git.html", d)
 }
 
 func (h *Handler) gitForm(w http.ResponseWriter, r *http.Request) (func(), bool) {
@@ -64,7 +64,7 @@ func (h *Handler) gitFingerprint(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
-	h.renderPartial(w, r, "git-fingerprint", map[string]any{"List": fingerprints, "Value": strings.Join(fingerprints, " ")})
+	h.render(w, "git-fingerprint", map[string]any{"List": fingerprints, "Value": strings.Join(fingerprints, " ")})
 }
 
 func (h *Handler) gitSave(w http.ResponseWriter, r *http.Request) {

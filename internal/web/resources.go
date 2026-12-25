@@ -19,19 +19,19 @@ type resourceInventoryData struct {
 func (h *Handler) resourceInventory(w http.ResponseWriter, r *http.Request) {
 	// Do not cache observations about live engine resources or their usage.
 	w.Header().Set("Cache-Control", "no-store")
-	data := &resourceInventoryData{pageData: pageData{Page: "resources"}}
+	data := &resourceInventoryData{pageData: h.head(r, "resources")}
 	if h.groupsOn(r) {
 		groups, choices, ok := h.groupsPage(w, r, kindResources)
 		if !ok {
 			return
 		}
 		data.Groups, data.HostChoices = groups, choices
-		h.render(w, r, "resources/index.html", data)
+		h.render(w, "resources/index.html", data)
 		return
 	}
 	if reader, ok := h.Agent.Engine().(engine.ResourceInventoryReader); ok {
 		data.Inventory = reader.ReadResourceInventory(r.Context())
 	}
 	data.Net = h.localNetworks(r, &data.Inventory)
-	h.render(w, r, "resources/index.html", data)
+	h.render(w, "resources/index.html", data)
 }

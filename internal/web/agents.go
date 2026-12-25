@@ -67,7 +67,7 @@ type agentTool struct {
 }
 
 func (h *Handler) agentSettings(w http.ResponseWriter, r *http.Request, status int, data *agentSettingsData) {
-	data.pageData = pageData{Page: "settings"}
+	data.pageData = h.head(r, "settings")
 	data.BrowserSession = auth.CookieAuthenticated(r)
 	now, err := h.Agents.Settings.Load()
 	if err != nil {
@@ -89,7 +89,7 @@ func (h *Handler) agentSettings(w http.ResponseWriter, r *http.Request, status i
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
 	}
-	h.render(w, r, "settings/agents.html", data)
+	h.render(w, "settings/agents.html", data)
 }
 
 func (h *Handler) settingsAgents(w http.ResponseWriter, r *http.Request) {
@@ -263,7 +263,7 @@ func (h *Handler) showDraft(w http.ResponseWriter, r *http.Request, status int, 
 		return
 	}
 	id := chi.URLParam(r, "id")
-	data := &draftPageData{pageData: pageData{Page: "stacks", ParentHref: "/attention"}, ID: id, Error: failed}
+	data := &draftPageData{pageData: h.head(r, "stacks").under("/attention"), ID: id, Error: failed}
 	review, err := h.Agents.Review(r.Context(), id)
 	switch {
 	case errors.Is(err, drafts.ErrDamaged):
@@ -292,7 +292,7 @@ func (h *Handler) showDraft(w http.ResponseWriter, r *http.Request, status int, 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
 	}
-	h.render(w, r, "drafts/review.html", data)
+	h.render(w, "drafts/review.html", data)
 }
 
 // draftBlocked is why a draft cannot be accepted, for a person.
@@ -345,7 +345,7 @@ func (h *Handler) draftFindings(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, drafts.ErrChanged) || errors.Is(err, drafts.ErrNotFound) {
 			data.Digest = ""
 		}
-		h.renderPartial(w, r, "draft-findings", data)
+		h.render(w, "draft-findings", data)
 		return
 	}
 	data.Findings = found
@@ -375,7 +375,7 @@ func (h *Handler) draftFindings(w http.ResponseWriter, r *http.Request) {
 	if found.Plan != nil {
 		data.Checks, _, _ = hostChecks(found.Plan.GetChecks().GetItems())
 	}
-	h.renderPartial(w, r, "draft-findings", data)
+	h.render(w, "draft-findings", data)
 }
 
 func draftChanges(plan *agentapi.DeployPlan) (out []hostChange, quiet int) {

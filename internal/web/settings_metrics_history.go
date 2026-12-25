@@ -113,7 +113,7 @@ func (h *Handler) settingsMetricsHistoryKeep(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *Handler) metricsHistoryPage(w http.ResponseWriter, r *http.Request, data *metricsHistorySettingsData) {
-	data.pageData = pageData{Page: "settings"}
+	data.pageData = h.head(r, "settings")
 	if h.History != nil {
 		st := h.History.Status()
 		data.On, data.Recording, data.Reason, data.Path = true, st.Recording, st.Reason, st.Path
@@ -129,7 +129,7 @@ func (h *Handler) metricsHistoryPage(w http.ResponseWriter, r *http.Request, dat
 			data.Hosts = hosts
 		}
 	}
-	h.render(w, r, "settings/metrics-history.html", data)
+	h.render(w, "settings/metrics-history.html", data)
 }
 
 func clearAgeOptions() []clearOption {
@@ -205,7 +205,7 @@ func (h *Handler) settingsMetricsHistoryClear(w http.ResponseWriter, r *http.Req
 	if st := h.History.Status(); st.Size >= 0 {
 		review.Size = formatBytes(st.Size)
 	}
-	h.render(w, r, "settings/metrics-history-clear.html", &metricsHistoryClearData{pageData: pageData{Page: "settings"}, Review: review})
+	h.render(w, "settings/metrics-history-clear.html", &metricsHistoryClearData{pageData: h.head(r, "settings"), Review: review})
 }
 
 // settingsMetricsHistoryClearRun deletes what the review showed: the samples
@@ -266,7 +266,7 @@ func (h *Handler) settingsMetricsHistoryClearRun(w http.ResponseWriter, r *http.
 	case n == 0:
 		out = &clearOutcome{Tone: "warn", Title: "Nothing cleared", Text: fmt.Sprintf("No samples of %s were older than %d days.", scope, days)}
 	}
-	h.render(w, r, "settings/metrics-history-clear.html", &metricsHistoryClearData{pageData: pageData{Page: "settings"}, Outcome: out})
+	h.render(w, "settings/metrics-history-clear.html", &metricsHistoryClearData{pageData: h.head(r, "settings"), Outcome: out})
 }
 
 // clearFailed answers a refused clear with 400 and its reason, and a failed one

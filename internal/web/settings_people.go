@@ -32,7 +32,7 @@ type personRow struct {
 }
 
 func (h *Handler) peoplePage(w http.ResponseWriter, r *http.Request, status int, data *peopleSettingsData) {
-	data.pageData = pageData{Page: "settings"}
+	data.pageData = h.head(r, "settings")
 	data.BrowserSession = auth.CookieAuthenticated(r)
 	if data.BrowserSession {
 		data.Owner, data.Groups = h.Auth.OwnerName(), h.Auth.ProviderGroups()
@@ -58,7 +58,7 @@ func (h *Handler) peoplePage(w http.ResponseWriter, r *http.Request, status int,
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
 	}
-	h.render(w, r, "settings/people.html", data)
+	h.render(w, "settings/people.html", data)
 }
 
 func (h *Handler) settingsPeople(w http.ResponseWriter, r *http.Request) {

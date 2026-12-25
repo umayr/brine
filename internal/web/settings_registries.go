@@ -54,7 +54,7 @@ func (h *Handler) registryHosts(ctx context.Context) []registryHost {
 
 func (h *Handler) settingsRegistries(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := &registrySettingsData{pageData: pageData{Page: "settings"}, BrowserSession: auth.CookieAuthenticated(r), Hosts: h.registryHosts(r.Context())}
+	d := &registrySettingsData{pageData: h.head(r, "settings"), BrowserSession: auth.CookieAuthenticated(r), Hosts: h.registryHosts(r.Context())}
 	list, err := h.RegistryLogins.List()
 	d.Available = err == nil
 	for _, login := range list {
@@ -80,7 +80,7 @@ func (h *Handler) settingsRegistries(w http.ResponseWriter, r *http.Request) {
 			d.Mirrored = append(d.Mirrored, host.Name)
 		}
 	}
-	h.render(w, r, "settings/registries.html", d)
+	h.render(w, "settings/registries.html", d)
 }
 
 // registryForm is gitForm for the registry logins.

@@ -111,7 +111,7 @@ func (h *Handler) bringSeveralPreview(w http.ResponseWriter, r *http.Request) {
 		}
 		view.Apps = append(view.Apps, one)
 	}
-	h.renderPartial(w, r, "bring-several", view)
+	h.render(w, "bring-several", view)
 }
 
 // bringSeveralMake reads the apps again for their values and makes the stacks of
@@ -120,7 +120,7 @@ func (h *Handler) bringSeveralMake(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	refuse := func(why string) {
 		audit.Failed(w)
-		h.renderPartial(w, r, "bring-made", bringAll{Error: "No stack was made. " + why})
+		h.render(w, "bring-made", bringAll{Error: "No stack was made. " + why})
 	}
 	apps, read, names, why := h.bringSeveralRead(w, r)
 	var start *bringStart
@@ -163,5 +163,5 @@ func (h *Handler) bringSeveralMake(w http.ResponseWriter, r *http.Request) {
 	if len(left) > 0 {
 		out.Again = bringPageLink(on, left...)
 	}
-	h.renderPartial(w, r, "bring-made", out)
+	h.render(w, "bring-made", out)
 }

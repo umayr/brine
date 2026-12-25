@@ -18,11 +18,11 @@ type updatesSettingsData struct {
 
 func (h *Handler) settingsUpdates(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	data := &updatesSettingsData{pageData: pageData{Page: "settings"}}
+	data := &updatesSettingsData{pageData: h.head(r, "settings")}
 	if c := h.Deploys.Updates(); c != nil {
 		data.Available, data.On, data.Unreadable, data.Days = true, c.Enabled(), c.Err() != nil, c.DefaultWait()
 	}
-	h.render(w, r, "settings/updates.html", data)
+	h.render(w, "settings/updates.html", data)
 }
 
 // updatesChange admits an owner's browser session to change these settings.

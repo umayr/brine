@@ -109,7 +109,7 @@ func scheduleLabel(interval time.Duration) string {
 }
 
 func (h *Handler) backupPage(r *http.Request) *backupPageData {
-	data := &backupPageData{pageData: pageData{Page: "settings"}}
+	data := &backupPageData{pageData: h.head(r, "settings")}
 	switch {
 	case !h.Auth.Enabled():
 		data.DisabledReason = "Sign-in is not enabled, so manual backups are unavailable here."
@@ -143,7 +143,7 @@ func (h *Handler) settingsBackup(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: backupResultCookie, Path: "/settings/backup", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	}
 	data.Destinations = h.destinationsPanel(r)
-	h.render(w, r, "settings/backup.html", data)
+	h.render(w, "settings/backup.html", data)
 }
 
 const backupResultCookie = "brine_backup_result"
@@ -228,7 +228,7 @@ func (h *Handler) backupRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if r.Header.Get("HX-Request") == "true" {
-		h.renderPartial(w, r, "backup-result", out)
+		h.render(w, "backup-result", out)
 		return
 	}
 	// A plain form submit is redirected back with a one-shot result, so a refresh

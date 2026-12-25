@@ -154,7 +154,7 @@ func New(d Deps) (*Handler, error) {
 var embeddedTemplates = sync.OnceValues(parseTemplates)
 
 // templates returns the page templates, which dev mode reads again every time.
-func (h *Handler) templates() (*templateSet, error) {
+func (h *Handler) templates() (templateSet, error) {
 	if h.Dev {
 		return parseTemplatesFS(h.devFS)
 	}

@@ -210,7 +210,7 @@ func (h *Handler) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 	s := hostSummary{ID: host.ID, Containers: "—", Images: "—", Resources: "—"}
 	if !host.Connected {
 		s.Note = h.hostName(host.ID) + " is disconnected, so nothing was counted."
-		h.renderPartial(w, r, "host-summary", s)
+		h.render(w, "host-summary", s)
 		return
 	}
 	snap := h.hosts.engines.snapshot(r.Context(), host, 0)
@@ -231,7 +231,7 @@ func (h *Handler) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 	if !s.ContainersKnown || !s.ImagesKnown {
 		s.Note = h.hostName(host.ID) + " did not give every count. A dash means not read, not zero."
 	}
-	h.renderPartial(w, r, "host-summary", s)
+	h.render(w, "host-summary", s)
 }
 
 // hostPalette is the palette's entry for each paired host and each inventory.

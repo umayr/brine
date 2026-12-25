@@ -7,14 +7,14 @@ import (
 	"testing"
 )
 
-func renderShellPage(t *testing.T, h *Handler, page string, data any) string {
+func renderShellPage(t *testing.T, page string, data any) string {
 	t.Helper()
 	set, err := parseTemplates()
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	if err := set.pages[page].Execute(w, h.withGlobalTemplateData(httptest.NewRequest("GET", "/", nil), data)); err != nil {
+	if err := set[page].Execute(w, data); err != nil {
 		t.Fatal(err)
 	}
 	return w.Body.String()
@@ -33,8 +33,7 @@ func links(body, landmark string) []string {
 }
 
 func TestShellNavigation(t *testing.T) {
-	h := newHandler(t, Deps{})
-	body := renderShellPage(t, h, "dashboard.html", &dashboardData{pageData: pageData{Page: "dashboard"}})
+	body := renderShellPage(t, "dashboard.html", &dashboardData{pageData: pageData{Page: "dashboard"}})
 	want := []string{"Dashboard /", "Stacks /stacks", "Containers /containers", "Images /images", "Hosts /hosts", "Settings /settings"}
 	if got := links(body, "Main navigation"); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("main nav %v, want %v", got, want)
@@ -65,9 +64,8 @@ func TestShellNavigation(t *testing.T) {
 }
 
 func TestShellCurrentSectionForSecondaryPages(t *testing.T) {
-	h := newHandler(t, Deps{})
 	current := func(page string) string {
-		body := renderShellPage(t, h, "settings/appearance.html", &pageData{Page: page})
+		body := renderShellPage(t, "settings/appearance.html", pageData{Page: page})
 		wide, phone, _ := strings.Cut(body, `class="ui-bar ui-bar-nav"`)
 		if sheet := map[string]string{"variables": "/settings", "recipes": "/recipes", "resources": "/resources", "runs": "/runs"}[page]; !strings.Contains(phone, `href="`+sheet+`" aria-current="page"`) || !strings.Contains(phone, `aria-haspopup="dialog" aria-current="true"`) {
 			t.Errorf("%s page is not current on a phone", page)
@@ -101,13 +99,13 @@ func TestSettingsSideNav(t *testing.T) {
 		data          any
 	}{
 		"settings/alerts.html":          {"alerts", "Alerts", &alertSettingsData{pageData: pageData{Page: "settings"}}},
-		"settings/appearance.html":      {"appearance", "Appearance", &pageData{Page: "settings"}},
-		"settings/live-updates.html":    {"live-updates", "Live Updates", &pageData{Page: "settings"}},
+		"settings/appearance.html":      {"appearance", "Appearance", pageData{Page: "settings"}},
+		"settings/live-updates.html":    {"live-updates", "Live Updates", pageData{Page: "settings"}},
 		"settings/variables.html":       {"variables", "Variables", &variablesData{pageData: pageData{Page: "variables"}}},
 		"settings/metrics-history.html": {"metrics-history", "Metrics History", &metricsHistorySettingsData{pageData: pageData{Page: "settings"}}},
 	}
 	for name, tc := range pages {
-		body := renderShellPage(t, newHandler(t, Deps{}), name, tc.data)
+		body := renderShellPage(t, name, tc.data)
 		if got := links(body, "Settings sections"); strings.Join(got, "|") != strings.Join(want, "|") {
 			t.Errorf("%s: side nav %v", name, got)
 		}

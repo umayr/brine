@@ -35,7 +35,7 @@ func (h *Handler) stackList(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.scoped(w, r); !ok {
 		return
 	}
-	h.render(w, r, "stacks/index.html", &stackListData{pageData: pageData{Page: "stacks"}, View: viewOf(r, "stacks"), Groups: h.listGroupsOf(r)})
+	h.render(w, "stacks/index.html", &stackListData{pageData: h.head(r, "stacks"), View: viewOf(r, "stacks"), Groups: h.listGroupsOf(r)})
 }
 
 func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
@@ -46,12 +46,12 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 	}
 	stacks, err := h.Stacks.List()
 	if err != nil {
-		h.renderPartial(w, r, "stack-inventory-error", err.Error())
+		h.render(w, "stack-inventory-error", err.Error())
 		return
 	}
 	unreadable, err := h.Stacks.Unreadable()
 	if err != nil {
-		h.renderPartial(w, r, "stack-inventory-error", err.Error())
+		h.render(w, "stack-inventory-error", err.Error())
 		return
 	}
 	stacks = slices.DeleteFunc(stacks, func(s *store.Stack) bool { return !scope.Covers(cmp.Or(s.Host, hostdeploy.LocalHost)) })
@@ -73,7 +73,7 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 	if g := chosen.Group(); g != nil {
 		groupName = g.Name
 	}
-	h.renderPartial(w, r, "stack-inventory", struct {
+	h.render(w, "stack-inventory", struct {
 		Stacks stacksView
 		// HostName and GroupName name what the list is filtered to.
 		HostName, GroupName string
@@ -87,8 +87,8 @@ func (h *Handler) unreadableStackPage(w http.ResponseWriter, r *http.Request, na
 	removable := err == nil && slices.ContainsFunc(broken, func(s store.UnreadableStack) bool {
 		return s.Name == name && s.Removable
 	})
-	h.render(w, r, "stacks/unreadable.html", &unreadableStackData{
-		pageData: pageData{Page: "stacks", ParentHref: "/stacks"}, Name: name, Removable: removable,
+	h.render(w, "stacks/unreadable.html", &unreadableStackData{
+		pageData: h.head(r, "stacks").under("/stacks"), Name: name, Removable: removable,
 	})
 }
 
@@ -98,8 +98,8 @@ func (h *Handler) stackNew(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	byCategory, _ := h.Recipes.ListByCategory()
-	h.render(w, r, "stacks/new.html", &stackNewData{
-		pageData:           pageData{Page: "stacks", ParentHref: "/stacks"},
+	h.render(w, "stacks/new.html", &stackNewData{
+		pageData:           h.head(r, "stacks").under("/stacks"),
 		DefaultPkl:         defaultStackPkl(h.Engine),
 		Source:             r.URL.Query().Get("source"), // "local" | "git" | "gitops"
 		Snippets:           byCategory,
@@ -218,7 +218,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		GitUnpushed:     gitUnpushed,
 		GitCanCommit:    gitCanCommit,
 		ReadOnly:        h.readOnly(stack),
-		pageData:        pageData{Page: "stacks", ParentHref: "/stacks"},
+		pageData:        h.head(r, "stacks").under("/stacks"),
 		Stack:           stack,
 		Files:           files,
 		ActiveFile:      activeFile,
@@ -263,7 +263,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		detail.HostCanTeardown, detail.HostChoices, detail.LocalDataPath, detail.ForgetOffered = false, nil, "", false
 	}
 	h.fillStackPage(r, detail)
-	h.render(w, r, "stacks/detail.html", detail)
+	h.render(w, "stacks/detail.html", detail)
 }
 
 // unpushed says what a Git stack's checkout holds that its remote does not.
@@ -378,8 +378,8 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 	}
 	byCategory, _ := h.Recipes.ListByCategory()
 
-	h.render(w, r, "stacks/editor.html", &stackEditorData{
-		pageData:           pageData{Page: "stacks", ParentHref: "/stacks/" + url.PathEscape(name)},
+	h.render(w, "stacks/editor.html", &stackEditorData{
+		pageData:           h.head(r, "stacks").under("/stacks/" + url.PathEscape(name)),
 		Stack:              stack,
 		ActiveFile:         activeFile,
 		NestedFile:         store.IsNestedModule(activeFile),
@@ -473,7 +473,7 @@ func (h *Handler) refuseStaleSave(w http.ResponseWriter, r *http.Request, name, 
 	if now == r.PostForm.Get("base") || (!gone && current == content) {
 		return false
 	}
-	h.renderPartial(w, r, "file-conflict", struct{ Hash, ReloadURL string }{
+	h.render(w, "file-conflict", struct{ Hash, ReloadURL string }{
 		now, "/stacks/" + url.PathEscape(name) + "/edit?file=" + url.QueryEscape(filename),
 	})
 	return true
@@ -746,7 +746,7 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 	// Return a swappable partial even on failure so polling and manual refresh
 	// remain recoverable. Never expose subprocess output or workspace paths.
 	unavailable := func(message string) {
-		h.renderPartial(w, r, "stack-containers-error", struct {
+		h.render(w, "stack-containers-error", struct {
 			Name    string
 			Message string
 		}{name, message})
@@ -764,7 +764,7 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 	}
 	view := h.stackOverviewOf(r, stack, on, h.pageRow(r, stack, on))
 	view.head(h.newsOfRecords(r, stack))
-	h.renderPartial(w, r, "stack-containers", view)
+	h.render(w, "stack-containers", view)
 }
 
 // --- Stack file HTMX partials ---
@@ -976,7 +976,7 @@ func (h *Handler) stackGitPull(w http.ResponseWriter, r *http.Request) {
 	}
 	changed, commit, err := gitpkg.PullAndRecord(gitpkg.KeepEdits(ctx), h.Git, h.Stacks, name, repoDir, stack.Git)
 	if errors.Is(err, gitpkg.ErrDiverged) || errors.Is(err, gitpkg.ErrBranchChanged) || errors.Is(err, gitpkg.ErrEditsOverlap) {
-		h.renderPartial(w, r, "git-remote-offer", map[string]any{"Stack": name, "Message": "Git pull: " + err.Error() + "."})
+		h.render(w, "git-remote-offer", map[string]any{"Stack": name, "Message": "Git pull: " + err.Error() + "."})
 		return
 	}
 	if err != nil {

@@ -99,7 +99,7 @@ func (h *Handler) containerGroup(w http.ResponseWriter, r *http.Request) {
 		g.Tree = containerTree(g.ID, g.Name, h.namedImages(g.Containers), h.brineStacks(), g.State == groupStale)
 		g.Tree.offerBring(mayOf(r))
 	}
-	h.renderPartial(w, r, "container-group", g)
+	h.render(w, "container-group", g)
 }
 
 // ---------------------------------------------------------------- detail
@@ -157,7 +157,7 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 	service := h.hostServiceOK(host, c)
 	attachRestarts(ctx, h.hosts.engines.Engine(host.ID), c)
 	data := &containerDetailData{
-		pageData:         pageData{Page: "containers", ParentHref: "/containers?host=" + host.ID},
+		pageData:         h.head(r, "containers").under("/containers?host=" + host.ID),
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: host.Name, Href: "/containers?host=" + host.ID}, {Label: c.Name}},
 		Container:        shownLabels(r, &h.namedImages([]engine.ContainerInfo{*c})[0]),
 		MetricsAvailable: remoteMetrics(host, h.hosts.engines.Engine(host.ID)),
@@ -169,7 +169,7 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 			MetricsURL: "/web/hosts/" + host.ID + "/containers/" + c.ID + "/metrics",
 		},
 	}
-	h.render(w, r, "containers/detail.html", data)
+	h.render(w, "containers/detail.html", data)
 }
 
 // remoteMetrics is whether a host reports a container's readings. An older agent
@@ -202,7 +202,7 @@ func (h *Handler) hostContainerMetrics(w http.ResponseWriter, r *http.Request) {
 	if m, err := e.(engine.ContainerMetricsReader).ReadContainerMetrics(ctx, chi.URLParam(r, "id")); err == nil {
 		data = projectContainerMetrics(m, time.Now())
 	}
-	h.renderPartial(w, r, "container-metrics", data)
+	h.render(w, "container-metrics", data)
 }
 
 func (h *Handler) hostContainerLogs(w http.ResponseWriter, r *http.Request) {

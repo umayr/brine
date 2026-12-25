@@ -41,7 +41,7 @@ type fileHost struct {
 }
 
 func (h *Handler) showFileSettings(w http.ResponseWriter, r *http.Request, status int, data *fileSettingsData) {
-	data.pageData = pageData{Page: "settings"}
+	data.pageData = h.head(r, "settings")
 	if data.BrowserSession = auth.CookieAuthenticated(r); data.BrowserSession {
 		now, err := h.fileSettings()
 		if err != nil {
@@ -56,7 +56,7 @@ func (h *Handler) showFileSettings(w http.ResponseWriter, r *http.Request, statu
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
 	}
-	h.render(w, r, "settings/files.html", data)
+	h.render(w, "settings/files.html", data)
 }
 
 // fileHosts is what each host last said of itself; none is asked.

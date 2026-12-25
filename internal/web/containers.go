@@ -25,11 +25,11 @@ func (h *Handler) containerList(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.scoped(w, r); !ok {
 		return
 	}
-	data := &containerListData{pageData: pageData{Page: "containers"}}
+	data := &containerListData{pageData: h.head(r, "containers")}
 	if h.groupsOn(r) && !h.containerGroupsPage(w, r, data) {
 		return
 	}
-	h.render(w, r, "containers/index.html", data)
+	h.render(w, "containers/index.html", data)
 }
 
 // shownLabels is c as r's role may read it: below deployer, label names only.
@@ -49,8 +49,8 @@ func (h *Handler) containerDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	attachRestarts(r.Context(), h.Agent.Engine(), c)
-	h.render(w, r, "containers/detail.html", &containerDetailData{
-		pageData:         pageData{Page: "containers", ParentHref: "/containers"},
+	h.render(w, "containers/detail.html", &containerDetailData{
+		pageData:         h.head(r, "containers").under("/containers"),
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: c.Name}},
 		Container:        shownLabels(r, &h.namedImages([]engine.ContainerInfo{*c})[0]),
 		MetricsAvailable: h.hasContainerMetrics(),
@@ -63,12 +63,12 @@ func (h *Handler) containerDetail(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) containerRows(w http.ResponseWriter, r *http.Request) {
 	containers, err := h.Agent.Engine().ListContainers(r.Context())
 	if err != nil {
-		h.renderPartial(w, r, "container-list-error", err.Error())
+		h.render(w, "container-list-error", err.Error())
 		return
 	}
 	tree := containerTree(localGroupID, h.machineName(r.Context()), h.namedImages(containers), h.brineStacks(), false)
 	tree.offerBring(mayOf(r))
-	h.renderPartial(w, r, "container-tree", tree)
+	h.render(w, "container-tree", tree)
 }
 
 // managedContainerAction routes a Dill-associated container's lifecycle action
@@ -186,7 +186,7 @@ func (h *Handler) renderContainerRow(w http.ResponseWriter, r *http.Request, id 
 // own page, which asks for it, and nothing for a list, which reads itself again.
 func (h *Handler) renderChanged(w http.ResponseWriter, r *http.Request, c *engine.ContainerInfo) {
 	if r.URL.Query().Get("view") == "state" {
-		h.renderPartial(w, r, "container-state", c)
+		h.render(w, "container-state", c)
 	}
 }
 

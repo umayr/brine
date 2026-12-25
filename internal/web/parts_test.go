@@ -14,7 +14,7 @@ func renderPart(t *testing.T, name string, data any) string {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := ts.pages["dashboard.html"].ExecuteTemplate(&buf, name, data); err != nil {
+	if err := ts["dashboard.html"].ExecuteTemplate(&buf, name, data); err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
 	return buf.String()

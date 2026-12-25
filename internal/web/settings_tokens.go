@@ -44,7 +44,7 @@ type tokenRow struct {
 }
 
 func (h *Handler) tokenPage(w http.ResponseWriter, r *http.Request, status int, data *tokenSettingsData) {
-	data.pageData = pageData{Page: "settings"}
+	data.pageData = h.head(r, "settings")
 	data.BrowserSession = auth.CookieAuthenticated(r)
 	if data.BrowserSession {
 		tokens, err := h.Auth.Tokens(r)
@@ -78,7 +78,7 @@ func (h *Handler) tokenPage(w http.ResponseWriter, r *http.Request, status int, 
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
 	}
-	h.render(w, r, "settings/tokens.html", data)
+	h.render(w, "settings/tokens.html", data)
 }
 
 func (h *Handler) settingsTokens(w http.ResponseWriter, r *http.Request) {

@@ -68,7 +68,7 @@ func (h *Handler) repositoryPlaceReview(w http.ResponseWriter, r *http.Request) 
 		h.repositoryAlert(w, err)
 		return
 	}
-	h.renderPartial(w, r, "repository-place", view)
+	h.render(w, "repository-place", view)
 }
 
 func (h *Handler) repositoryPlace(w http.ResponseWriter, r *http.Request) {

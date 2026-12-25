@@ -24,7 +24,7 @@ func TestDeployDisabledReasonIsVisibleAndDescribed(t *testing.T) {
 	}
 	render := func(data *stackDetailData) string {
 		var out bytes.Buffer
-		if e := templates.pages["stacks/detail.html"].Execute(&out, data); e != nil {
+		if e := templates["stacks/detail.html"].Execute(&out, data); e != nil {
 			t.Fatal(e)
 		}
 		return out.String()
@@ -48,7 +48,7 @@ func TestGitWorkingTreeStateKeepsRawDetailBehindDisclosure(t *testing.T) {
 	raw := "git --git-dir=.git: chdir /synthetic/stacks/demo/repo: no such file or directory"
 	data := &stackDetailData{Stack: &store.Stack{Name: "demo", Git: &store.GitSource{URL: "https://example.invalid/repo.git", Branch: "main"}}, GitState: "Unavailable", GitStateDetail: raw}
 	var out bytes.Buffer
-	if e := templates.pages["stacks/detail.html"].Execute(&out, data); e != nil {
+	if e := templates["stacks/detail.html"].Execute(&out, data); e != nil {
 		t.Fatal(e)
 	}
 	html := out.String()
@@ -68,7 +68,7 @@ func TestStackPageHidesGitURLCredentials(t *testing.T) {
 	const url = "https://synthetic-user:synthetic-secret@example.invalid/repo.git"
 	var out bytes.Buffer
 	data := &stackDetailData{Stack: &store.Stack{Name: "demo", Git: &store.GitSource{URL: url, Branch: "main", SyncError: "fatal: " + url}}}
-	if e := templates.pages["stacks/detail.html"].Execute(&out, data); e != nil {
+	if e := templates["stacks/detail.html"].Execute(&out, data); e != nil {
 		t.Fatal(e)
 	}
 	if html := out.String(); strings.Count(html, "https://example.invalid/repo.git") != 3 || strings.Contains(html, "synthetic-") {

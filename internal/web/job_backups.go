@@ -325,7 +325,7 @@ func (h *Handler) renderBackups(w http.ResponseWriter, r *http.Request, stack *s
 		w.Header().Set("X-Brine-Backups", "refused")
 		w.WriteHeader(code)
 	}
-	h.renderPartial(w, r, "stack-backups", p)
+	h.render(w, "stack-backups", p)
 }
 
 func (h *Handler) stackBackups(w http.ResponseWriter, r *http.Request) {

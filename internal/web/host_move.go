@@ -125,18 +125,18 @@ func (h *Handler) movePage(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) movePanel(w http.ResponseWriter, r *http.Request) {
 	if stack, ok := h.moveAccess(w, r, false); ok {
-		h.renderPartial(w, r, "stack-move", h.movePanelOf(r, stack))
+		h.render(w, "stack-move", h.movePanelOf(r, stack))
 	}
 }
 
 func (h *Handler) renderMove(w http.ResponseWriter, r *http.Request, stack *store.Stack, err error) {
-	d := &movePageData{pageData: pageData{Page: "stacks", ParentHref: stackPath(stack.Name)}, Panel: h.movePanelOf(r, stack)}
+	d := &movePageData{pageData: h.head(r, "stacks").under(stackPath(stack.Name)), Panel: h.movePanelOf(r, stack)}
 	if err != nil {
 		d.Error = h.moveProblem(err)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(moveStatus(err))
 	}
-	h.render(w, r, "stacks/move.html", d)
+	h.render(w, "stacks/move.html", d)
 }
 
 func stackPath(name string) string { return "/stacks/" + url.PathEscape(name) }

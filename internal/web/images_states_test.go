@@ -64,7 +64,7 @@ func TestImageInventoryStates(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
-			if err := ts.partials[tc.name].Execute(&out, tc.data); err != nil {
+			if err := ts[tc.name].Execute(&out, tc.data); err != nil {
 				t.Fatal(err)
 			}
 			for _, want := range tc.want {

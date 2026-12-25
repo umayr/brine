@@ -72,7 +72,7 @@ func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
 		return
 	}
-	h.renderPartial(w, r, "managed-secrets", h.secretsPanel(r, stack, unlock))
+	h.render(w, "managed-secrets", h.secretsPanel(r, stack, unlock))
 }
 
 // secretsPanel is the stack's Secrets panel. The caller holds the stack, and may

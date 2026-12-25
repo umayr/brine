@@ -396,7 +396,7 @@ func (h *Handler) renderUpdateRule(w http.ResponseWriter, r *http.Request, probl
 		audit.Failed(w)
 	}
 	v.Error, v.Saved = problem, problem == ""
-	h.renderPartial(w, r, "stack-update-rule", v)
+	h.render(w, "stack-update-rule", v)
 }
 
 // updateRuleAPI is GET, PUT and DELETE /api/stacks/{name}/update-rule. A change

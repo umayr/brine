@@ -310,7 +310,7 @@ func postedResult(r *http.Request) *string {
 }
 
 func (h *Handler) showRecipe(w http.ResponseWriter, r *http.Request, status int, stack *store.Stack, s stackRecipe, show recipeShow) {
-	d := &recipePageData{pageData: pageData{Page: "stacks", ParentHref: "/stacks/" + stack.Name}, Stack: stack.Name,
+	d := &recipePageData{pageData: h.head(r, "stacks").under("/stacks/" + stack.Name), Stack: stack.Name,
 		AppName: s.App.Name, From: s.From(), Note: show.note, Problems: show.problems}
 	var m recipeMerge
 	signedIn := auth.CookieAuthenticated(r)
@@ -376,7 +376,7 @@ func (h *Handler) showRecipe(w http.ResponseWriter, r *http.Request, status int,
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
 	}
-	h.render(w, r, "catalog/newer.html", d)
+	h.render(w, "catalog/newer.html", d)
 }
 
 // recipePreview shows the difference for the choices made, or for the person's

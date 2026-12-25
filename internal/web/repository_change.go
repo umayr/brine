@@ -226,7 +226,7 @@ func (h *Handler) changePage(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	d := &changeData{pageData: pageData{Page: "stacks", ParentHref: "/stacks/" + url.PathEscape(name)},
+	d := &changeData{pageData: h.head(r, "stacks").under("/stacks/" + url.PathEscape(name)),
 		Stack: st, Message: repos.DefaultMessage(st.Name), AutoDeploy: st.Git.AutoDeploy}
 	review, err := h.reviewChange(ctx, st, &d.Change)
 	if err == nil {
@@ -240,7 +240,7 @@ func (h *Handler) changePage(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		_, d.Error = changeError(err)
 	}
-	h.render(w, r, "stacks/change.html", d)
+	h.render(w, "stacks/change.html", d)
 }
 
 // reviewChange reads the change into c, and what a push of it would commit.

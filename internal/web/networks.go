@@ -170,13 +170,13 @@ func (h *Handler) networkForm(w http.ResponseWriter, r *http.Request) {
 			data.Hosts = append(data.Hosts, scopeChoice{ID: paired.ID, Name: names[paired.ID]})
 		}
 	}
-	h.renderPartial(w, r, "network-form", data)
+	h.render(w, "network-form", data)
 }
 
 // networkNotice says why nothing was done, or that it is not known.
 func (h *Handler) networkNotice(w http.ResponseWriter, r *http.Request, level, text string) {
 	audit.Failed(w)
-	h.renderPartial(w, r, "network-notice", map[string]string{"Level": level, "Text": text})
+	h.render(w, "network-notice", map[string]string{"Level": level, "Text": text})
 }
 
 // networkAnswer words what became of a change, and reports whether it was made.
@@ -299,5 +299,5 @@ func (h *Handler) settingsNetworkRange(w http.ResponseWriter, r *http.Request) {
 		h.networkNotice(w, r, "unknown", "The range may not be saved. Reload before relying on it.")
 		return
 	}
-	h.renderPartial(w, r, "network-saved", nil)
+	h.render(w, "network-saved", nil)
 }

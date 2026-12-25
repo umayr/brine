@@ -131,7 +131,7 @@ func (h *Handler) dataRequest(w http.ResponseWriter, r *http.Request) (*dataAt, 
 	audit.NoteTarget(r.Context(), id, "", "")
 	ref := &agentapi.FileRef{Stack: stack.Name, Kind: r.PostForm.Get("kind"), Name: r.PostForm.Get("name"), Path: in}
 	at := &dataAt{host: id, limit: settings.MaxBytes, ref: ref}
-	at.page = &dataPage{pageData: pageData{Page: "stacks", ParentHref: "/stacks"}, Stack: stack.Name, HostName: h.hostName(id), Limit: int64(settings.MaxBytes),
+	at.page = &dataPage{pageData: h.head(r, "stacks").under("/stacks"), Stack: stack.Name, HostName: h.hostName(id), Limit: int64(settings.MaxBytes),
 		Kind: ref.Kind, Place: ref.Name, Path: dataPath(string(in)), Moved: r.PostForm.Has("kind")}
 	at.page.CSRF = h.Auth.CSRFFor(r)
 	if ref.Kind != "" {
@@ -192,7 +192,7 @@ func (h *Handler) dataList(w http.ResponseWriter, r *http.Request) {
 		at.page.Problem = dataProblem(ctx, at.page.HostName, err)
 		audit.Failed(w)
 	}
-	h.renderPartial(w, r, "stack-data", at.page)
+	h.render(w, "stack-data", at.page)
 }
 
 func (h *Handler) dataPlaces(ctx context.Context, at *dataAt) error {
@@ -259,7 +259,7 @@ func (h *Handler) dataView(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		audit.Failed(w)
 	}
-	h.renderPartial(w, r, "stack-data", at.page)
+	h.render(w, "stack-data", at.page)
 }
 
 // dataDownload sends a file as it is, or a folder as a tar archive. One that ends
@@ -292,7 +292,7 @@ func (h *Handler) dataDownload(w http.ResponseWriter, r *http.Request) {
 		at.page.Problem = dataProblem(r.Context(), at.page.HostName, err)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusConflict)
-		h.render(w, r, "stacks/data-refused.html", at.page)
+		h.render(w, "stacks/data-refused.html", at.page)
 	}
 }
 

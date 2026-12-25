@@ -139,7 +139,7 @@ func (h *Handler) stackJobs(w http.ResponseWriter, r *http.Request) {
 		_, held := hostdeploy.HeldReason(err)
 		data.Problem, data.Held = cmp.Or(held, err.Error()), held != ""
 	}
-	h.renderPartial(w, r, "stack-jobs", data)
+	h.render(w, "stack-jobs", data)
 }
 
 // hostAccess lets only a signed-in account in, whose role the route already
@@ -1153,7 +1153,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		d.DeployTriggers = h.deployTriggers(r.Context(), stack)
 	}
 	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.Deploys.AutoDeploys(stack)
-	h.renderPartial(w, r, "host-review", d)
+	h.render(w, "host-review", d)
 }
 
 // offerWithoutRollback answers a refusal that rollback caused: Dill refuses some
@@ -1188,7 +1188,7 @@ func (h *Handler) hostNotice(w http.ResponseWriter, r *http.Request, n hostNotic
 	if !mayOf(r).CanOwn() {
 		n.SecretsOf = ""
 	}
-	h.renderPartial(w, r, "host-notice", n)
+	h.render(w, "host-notice", n)
 }
 
 // ---------------------------------------------------------------- apply
@@ -1339,7 +1339,7 @@ func (h *Handler) writeRecord(w http.ResponseWriter, r *http.Request, rec *hostd
 	if !rec.Unresolved() {
 		v.Output = h.Deploys.Requests.Output(r.Context(), rec)
 	}
-	h.renderPartial(w, r, "host-record", v)
+	h.render(w, "host-record", v)
 }
 
 func (h *Handler) hostRecordAction(action string) http.HandlerFunc {
@@ -1456,7 +1456,7 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 	if data.Blocking != nil {
 		data.Blocking.limit(mayOf(r))
 	}
-	h.renderPartial(w, r, "host-history", data)
+	h.render(w, "host-history", data)
 }
 
 // HostName returns the display name of a paired host.

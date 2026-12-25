@@ -64,7 +64,7 @@ func composeRequest(r *http.Request, name string) dill.ComposeRequest {
 // logged and its text is only shown back, escaped.
 func (h *Handler) stackCompose(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	show := func(result composeResult) { h.renderPartial(w, r, "compose-result", result) }
+	show := func(result composeResult) { h.render(w, "compose-result", result) }
 	r.Body = http.MaxBytesReader(w, r.Body, maxComposeForm)
 	if err := r.ParseForm(); err != nil {
 		var tooLarge *http.MaxBytesError

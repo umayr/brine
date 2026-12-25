@@ -27,8 +27,7 @@ import (
 // nowhere else. Templates, the palette and the keyboard layer read them from
 // the page, so renaming the section is one edit.
 const (
-	hostsLabel = "Hosts"
-	hostsPath  = "/hosts"
+	hostsPath = "/hosts"
 )
 
 // hostsAccess is what the pages need from the agent connection.
@@ -437,7 +436,7 @@ func (h *Handler) hostsList(w http.ResponseWriter, r *http.Request) {
 		defer stop()
 		r = withLive(r, h.readLive(wait, nil))
 	}
-	data := &hostsListData{pageData: pageData{Page: "hosts"}, PairingOff: h.pairingOffReason(), LoopbackOnly: h.LoopbackOnly}
+	data := &hostsListData{pageData: h.head(r, "hosts"), PairingOff: h.pairingOffReason(), LoopbackOnly: h.LoopbackOnly}
 	if h.hosts != nil {
 		data.Paired = len(h.hosts.dir.List())
 	}
@@ -446,7 +445,7 @@ func (h *Handler) hostsList(w http.ResponseWriter, r *http.Request) {
 	data.Headline, data.History = hostsHeadline(data.Hosts), h.History != nil
 	data.Reading = slices.ContainsFunc(data.Hosts, func(row hostRow) bool { return row.Kind == levelReading })
 	data.Alerts = h.hostAlerts(r, scope)
-	h.render(w, r, "hosts/index.html", data)
+	h.render(w, "hosts/index.html", data)
 }
 
 // hostAlerts is the queue's news about hosts, from what Brine already knows:
@@ -518,15 +517,15 @@ func (h *Handler) hostDetail(w http.ResponseWriter, r *http.Request) {
 	host, ok := h.hostDirectory(r.Context()).Get(id)
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
-		h.render(w, r, "hosts/missing.html", &missingHostData{pageData: pageData{Page: "hosts"}, Back: hostsPath})
+		h.render(w, "hosts/missing.html", &missingHostData{pageData: h.head(r, "hosts"), Back: hostsPath})
 		return
 	}
 	view := h.pairedView(r.Context(), host, h.hostNames(r.Context()))
 	if view.Local {
 		view.Title, view.Here = view.Name, h.machineIsHere()
 	}
-	data := &hostDetailData{pageData: pageData{Page: "hosts"}, Host: view, History: h.historyView(), PairingOff: h.pairingOffReason()}
-	data.Crumbs = []Crumb{{Label: hostsLabel, Href: hostsPath}, {Label: view.Title}}
+	data := &hostDetailData{pageData: h.head(r, "hosts"), Host: view, History: h.historyView(), PairingOff: h.pairingOffReason()}
+	data.Crumbs = []Crumb{{Label: "Hosts", Href: hostsPath}, {Label: view.Title}}
 	stacks, err := h.Stacks.List()
 	data.BoundUnknown = err != nil
 	for _, st := range stacks {
@@ -534,7 +533,7 @@ func (h *Handler) hostDetail(w http.ResponseWriter, r *http.Request) {
 			data.Bound = append(data.Bound, st.Name)
 		}
 	}
-	h.render(w, r, "hosts/detail.html", data)
+	h.render(w, "hosts/detail.html", data)
 }
 
 // ---------------------------------------------------------------- changes

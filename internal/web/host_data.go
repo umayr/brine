@@ -551,7 +551,7 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 		}
 		data.Rows = append(data.Rows, row)
 	}
-	h.renderPartial(w, r, "host-snapshots", data)
+	h.render(w, "host-snapshots", data)
 }
 
 // usesSnapshots reports whether a plan of the stack on this host ever had a

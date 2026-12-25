@@ -92,7 +92,7 @@ func (h *Handler) settingsAudit(w http.ResponseWriter, r *http.Request) {
 	if !auditAllowed(w, r) {
 		return
 	}
-	data := &auditPageData{pageData: pageData{Page: "settings"}, Filter: r.URL.Query().Get("q")}
+	data := &auditPageData{pageData: h.head(r, "settings"), Filter: r.URL.Query().Get("q")}
 	if len(data.Filter) > 128 {
 		data.Filter = data.Filter[:128]
 	}
@@ -140,7 +140,7 @@ func (h *Handler) settingsAudit(w http.ResponseWriter, r *http.Request) {
 	if data.To < data.Total {
 		data.NextHref = link(data.PageNo + 1)
 	}
-	h.render(w, r, "settings/audit.html", data)
+	h.render(w, "settings/audit.html", data)
 }
 
 // settingsAuditExport streams a snapshot of the raw JSON lines. An unreadable log is refused,

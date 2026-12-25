@@ -246,13 +246,13 @@ func (h *Handler) groupCards(ctx context.Context, all []groups.Group) []groupCar
 
 func (h *Handler) groupSettings(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := &groupsPageData{pageData: pageData{Page: "settings"}, Unreadable: true}
+	d := &groupsPageData{pageData: h.head(r, "settings"), Unreadable: true}
 	if auth.IsOwner(r) {
 		all, err := h.Groups.List()
 		d.Unreadable = err != nil
 		d.Groups = h.groupCards(r.Context(), all)
 	}
-	h.render(w, r, "settings/groups.html", d)
+	h.render(w, "settings/groups.html", d)
 }
 
 // renderGroup answers a change with the group as it now is.
@@ -268,7 +268,7 @@ func (h *Handler) renderGroup(w http.ResponseWriter, r *http.Request, id string,
 		} else {
 			c.Saved = "Saved."
 		}
-		h.renderPartial(w, r, "group-card", c)
+		h.render(w, "group-card", c)
 		return
 	}
 	// The group is gone, or cannot be read: the page says which.

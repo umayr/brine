@@ -53,7 +53,7 @@ func (h *Handler) palettePages() []palettePage {
 		{"Stacks", "/stacks", "Go to", []string{"g", "s"}},
 		{"Containers", "/containers", "Go to", []string{"g", "c"}},
 		{"Images", "/images", "Go to", []string{"g", "i"}},
-		{hostsLabel, hostsPath, "Go to", []string{"g", "h"}},
+		{"Hosts", hostsPath, "Go to", []string{"g", "h"}},
 	}
 	pages = append(pages,
 		palettePage{"New stack", "/stacks/new", "Go to", nil},
@@ -72,7 +72,7 @@ func (h *Handler) palettePages() []palettePage {
 	if h.Auth.Enabled() {
 		at := 0
 		for i, p := range pages {
-			if p.Label == hostsLabel {
+			if p.Label == "Hosts" {
 				at = i + 1
 			}
 		}

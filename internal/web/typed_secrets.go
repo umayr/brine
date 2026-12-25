@@ -165,5 +165,5 @@ func (h *Handler) answerTyped(w http.ResponseWriter, r *http.Request, name strin
 	w.Header().Set("X-Brine-Panel", "secrets")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	h.renderPartial(w, r, "managed-secrets", d)
+	h.render(w, "managed-secrets", d)
 }

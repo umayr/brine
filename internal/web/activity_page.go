@@ -193,7 +193,7 @@ func (h *Handler) activityList(w http.ResponseWriter, r *http.Request) {
 	matching := f.apply(snap.Records)
 	start, end, page, pages := pageOf(len(matching), page, activityPageSize)
 	data := &activityPageData{
-		pageData: pageData{Page: "activity"},
+		pageData: h.head(r, "activity"),
 		Rows:     matching[start:end], Filter: f, Chips: chips,
 		Stacks:  distinct(snap.Records, func(a activityRecord) string { return a.Stack }),
 		Targets: distinct(snap.Records, func(a activityRecord) string { return a.Target }),
@@ -220,7 +220,7 @@ func (h *Handler) activityList(w http.ResponseWriter, r *http.Request) {
 		data.NextHref = "/activity" + f.query(page+1)
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	h.render(w, r, "activity/index.html", data)
+	h.render(w, "activity/index.html", data)
 }
 
 type activityDetailData struct {
@@ -255,8 +255,8 @@ func (h *Handler) activityDetail(w http.ResponseWriter, r *http.Request) {
 	for _, rec := range snap.Records {
 		if rec.ID == id {
 			w.Header().Set("Cache-Control", "no-store")
-			h.render(w, r, "activity/detail.html", &activityDetailData{
-				pageData: pageData{Page: "activity", ParentHref: "/activity"},
+			h.render(w, "activity/detail.html", &activityDetailData{
+				pageData: h.head(r, "activity").under("/activity"),
 				Crumbs:   []Crumb{{Label: "Activity", Href: "/activity"}, {Label: rec.Action + " " + rec.Stack}},
 				Rec:      rec, Source: snap.source(rec.Kind),
 			})
@@ -267,8 +267,8 @@ func (h *Handler) activityDetail(w http.ResponseWriter, r *http.Request) {
 	key := map[byte]string{'w': srcWebhooks, 'd': srcDeploys}[id[0]]
 	if src := snap.source(key); src.State == "unavailable" {
 		w.WriteHeader(http.StatusServiceUnavailable)
-		h.render(w, r, "activity/missing.html", &activityMissingData{
-			pageData: pageData{Page: "activity", ParentHref: "/activity"},
+		h.render(w, "activity/missing.html", &activityMissingData{
+			pageData: h.head(r, "activity").under("/activity"),
 			Crumbs:   []Crumb{{Label: "Activity", Href: "/activity"}, {Label: "Unavailable"}},
 			Source:   src,
 		})

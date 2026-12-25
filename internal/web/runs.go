@@ -345,7 +345,7 @@ func (f runForm) typed(in runInput) runForm {
 }
 
 func (h *Handler) renderRunList(w http.ResponseWriter, r *http.Request, code int, problem string, typed *runInput) {
-	d := &runListData{pageData: pageData{Page: "runs"}, Error: problem}
+	d := &runListData{pageData: h.head(r, "runs"), Error: problem}
 	all, err := h.Runs.List()
 	d.Unreadable = err != nil
 	for _, v := range all {
@@ -367,7 +367,7 @@ func (h *Handler) renderRunList(w http.ResponseWriter, r *http.Request, code int
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(code)
 	}
-	h.render(w, r, "runs/index.html", d)
+	h.render(w, "runs/index.html", d)
 }
 
 func (h *Handler) runList(w http.ResponseWriter, r *http.Request) {
@@ -392,7 +392,7 @@ func (h *Handler) renderRun(w http.ResponseWriter, r *http.Request, id string, c
 		http.Error(w, sentence(err.Error())+".", runsStatus(err))
 		return
 	}
-	d := &runPageData{pageData: pageData{Page: "runs", ParentHref: "/runs"}, Run: row(v), Error: problem, Panel: h.panel(r, v), Form: h.runForm(r, v.Run)}
+	d := &runPageData{pageData: h.head(r, "runs").under("/runs"), Run: row(v), Error: problem, Panel: h.panel(r, v), Form: h.runForm(r, v.Run)}
 	for i := 1; i < len(v.Executions); i++ {
 		d.History = append(d.History, executionView(v.Executions[i]))
 	}
@@ -403,7 +403,7 @@ func (h *Handler) renderRun(w http.ResponseWriter, r *http.Request, id string, c
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(code)
 	}
-	h.render(w, r, "runs/show.html", d)
+	h.render(w, "runs/show.html", d)
 }
 
 func (h *Handler) runPage(w http.ResponseWriter, r *http.Request) {
@@ -423,7 +423,7 @@ func (h *Handler) runPanel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, sentence(err.Error())+".", runsStatus(err))
 		return
 	}
-	h.renderPartial(w, r, "run-panel", h.panel(r, v))
+	h.render(w, "run-panel", h.panel(r, v))
 }
 
 func readRunForm(w http.ResponseWriter, r *http.Request) (runInput, bool) {

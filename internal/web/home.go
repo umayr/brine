@@ -670,7 +670,7 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.scoped(w, r); !ok {
 		return
 	}
-	h.render(w, r, "dashboard.html", &dashboardData{pageData{Page: "dashboard"}})
+	h.render(w, "dashboard.html", &dashboardData{h.head(r, "dashboard")})
 }
 
 // dashboardBody is the Dashboard's contents, which the page reads when it opens
@@ -681,5 +681,5 @@ func (h *Handler) dashboardBody(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	h.renderPartial(w, r, "dashboard-body", h.dashboardRead(r, scope))
+	h.render(w, "dashboard-body", h.dashboardRead(r, scope))
 }

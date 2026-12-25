@@ -27,7 +27,7 @@ func (h *Handler) recipeStackForm(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Recipe not found", http.StatusNotFound)
 		return
 	}
-	h.render(w, r, "recipes/stack.html", &recipeStackData{pageData: pageData{Page: "recipes"}, Recipe: recipe})
+	h.render(w, "recipes/stack.html", &recipeStackData{pageData: h.head(r, "recipes"), Recipe: recipe})
 }
 
 // recipeStackCreate creates a stack from a recipe and a submitted form. It only

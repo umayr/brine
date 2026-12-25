@@ -972,8 +972,8 @@ type attentionPageData struct {
 // attentionPage lists every item in the queue.
 func (h *Handler) attentionPage(w http.ResponseWriter, r *http.Request) {
 	snap := h.readAttention(r)
-	h.render(w, r, "attention.html", &attentionPageData{
-		pageData: pageData{Page: "dashboard", ParentHref: "/"},
+	h.render(w, "attention.html", &attentionPageData{
+		pageData: h.head(r, "dashboard").under("/"),
 		Crumbs:   []Crumb{{Label: "Dashboard", Href: "/"}, {Label: "Needs attention"}},
 		Queue:    queueOf(snap),
 	})
@@ -985,7 +985,7 @@ func (h *Handler) attentionPage(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) attentionCount(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	snap := h.readAttention(r)
-	h.renderPartial(w, r, "attention-pill", struct {
+	h.render(w, "attention-pill", struct {
 		Count int
 		Level string
 	}{len(snap.Items), highestLevel(snap.Items)})

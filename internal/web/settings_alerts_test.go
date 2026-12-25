@@ -11,7 +11,7 @@ import (
 // offers only removal.
 func TestUnreadableAlertDestinationIsShown(t *testing.T) {
 	broken := webhooks.AlertDestination{ID: "row-3", Name: "Home", Broken: true, Error: "Cannot be read; delete it and add it again."}
-	body := renderShellPage(t, newHandler(t, Deps{}), "settings/alerts.html", &alertSettingsData{pageData: pageData{Page: "settings"}, On: true, Available: true, BrowserSession: true, Lost: true,
+	body := renderShellPage(t, "settings/alerts.html", &alertSettingsData{pageData: pageData{Page: "settings"}, On: true, Available: true, BrowserSession: true, Lost: true,
 		Destinations: []alertView{{AlertDestination: broken}}})
 	for _, want := range []string{broken.Error, `hx-post="/settings/alerts/row-3/delete"`, "An alert could not be recorded or sent."} {
 		if !strings.Contains(body, want) {

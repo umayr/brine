@@ -40,7 +40,7 @@ func (h *Handler) stackDrift(w http.ResponseWriter, r *http.Request) {
 		// What a plan would change, and why it failed, can quote the source.
 		view.Changes, view.More, view.Why = nil, 0, ""
 	}
-	h.renderPartial(w, r, "stack-drift", view)
+	h.render(w, "stack-drift", view)
 }
 
 func (h *Handler) driftView(stack string, d deploys.Drift) driftView {

@@ -169,5 +169,5 @@ func (h *Handler) stackUpdates(w http.ResponseWriter, r *http.Request) {
 		v.Note = "The check could not be saved."
 	}
 	v.MayCheck, v.MayChange, v.OOB = true, mayOf(r).CanOwn(), true // the route is a deployer's
-	h.renderPartial(w, r, "stack-updates-check", v)
+	h.render(w, "stack-updates-check", v)
 }

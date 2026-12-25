@@ -14,9 +14,9 @@ type secretSettingsData struct {
 
 func (h *Handler) secretSettings(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := secretSettingsData{pageData: pageData{Page: "settings"}}
+	d := secretSettingsData{pageData: h.head(r, "settings")}
 	if h.Secrets.Providers != nil {
 		d.Available, d.Connections = true, h.Secrets.Providers.ManagedConnections()
 	}
-	h.render(w, r, "settings/secrets.html", &d)
+	h.render(w, "settings/secrets.html", &d)
 }

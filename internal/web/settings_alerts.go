@@ -90,7 +90,7 @@ func alertChoice(chosen []string) []alertKindView {
 
 func (h *Handler) settingsAlerts(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := &alertSettingsData{pageData: pageData{Page: "settings"}, On: h.Webhooks != nil, BrowserSession: auth.CookieAuthenticated(r), New: alertChoice(nil)}
+	d := &alertSettingsData{pageData: h.head(r, "settings"), On: h.Webhooks != nil, BrowserSession: auth.CookieAuthenticated(r), New: alertChoice(nil)}
 	if h.Webhooks != nil && auth.IsOwner(r) {
 		list, err := h.Webhooks.AlertDestinations(r.Context())
 		d.Available, d.Lost = err == nil, h.Webhooks.AlertsLost()
@@ -99,7 +99,7 @@ func (h *Handler) settingsAlerts(w http.ResponseWriter, r *http.Request) {
 			d.Destinations = append(d.Destinations, alertView{a, webhooks.AlertLabel(a.Kind), alertChoice(a.Kinds), h.alertLimits(a)})
 		}
 	}
-	h.render(w, r, "settings/alerts.html", d)
+	h.render(w, "settings/alerts.html", d)
 }
 
 // alertFields are the address and key inputs of one kind of new destination.
@@ -108,7 +108,7 @@ func (h *Handler) alertFields(w http.ResponseWriter, r *http.Request) {
 	if webhooks.AlertLabel(kind) == "" {
 		kind = webhooks.AlertNtfy
 	}
-	h.renderPartial(w, r, "alert-fields", map[string]any{"Kind": kind, "ID": "alert-new", "Saved": false, "Private": false})
+	h.render(w, "alert-fields", map[string]any{"Kind": kind, "ID": "alert-new", "Saved": false, "Private": false})
 }
 
 // apiAlerts lists the destinations without their keys.

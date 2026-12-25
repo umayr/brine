@@ -173,7 +173,7 @@ func (h *Handler) hostWaiting(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.Deploys.AutoDeploys(stack)
-	h.renderPartial(w, r, "host-review", d)
+	h.render(w, "host-review", d)
 }
 
 // stackApproval turns Needs a second person on or off. Turning it off asks what

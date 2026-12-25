@@ -53,7 +53,7 @@ func (h *Handler) diskPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data := &diskPageData{pageData: pageData{Page: "images"}, HostID: id}
+	data := &diskPageData{pageData: h.head(r, "images"), HostID: id}
 	images := pageData{Scope: hostScope{ID: r.URL.Query().Get("host")}}.At("/images")
 	data.Crumbs = []Crumb{{Label: "Images", Href: images}, {Label: "Disk usage"}}
 	if h.groupsOn(r) {
@@ -63,7 +63,7 @@ func (h *Handler) diskPage(w http.ResponseWriter, r *http.Request) {
 			data.HostChoices = append(data.HostChoices, scopeChoice{ID: host.ID, Name: names[host.ID], Selected: id == host.ID})
 		}
 	}
-	h.render(w, r, "images/disk.html", data)
+	h.render(w, "images/disk.html", data)
 }
 
 func (h *Handler) diskData(r *http.Request, id string) *diskUsageData {
@@ -106,7 +106,7 @@ func (h *Handler) diskUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	data := h.diskData(r, id)
 	h.diskRead(r, data)
-	h.renderPartial(w, r, "disk-usage", data)
+	h.render(w, "disk-usage", data)
 }
 
 // diskRemove removes the images chosen in a review. The role table lets only the
@@ -136,5 +136,5 @@ func (h *Handler) diskRemove(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		data.Problem = "Nothing was removed. " + diskProblem(r.Context(), data.HostName, err)
 	}
-	h.renderPartial(w, r, "disk-usage", data)
+	h.render(w, "disk-usage", data)
 }

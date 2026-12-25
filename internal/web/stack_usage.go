@@ -165,7 +165,7 @@ func (h *Handler) stackUsage(w http.ResponseWriter, r *http.Request) {
 		}
 		view = got
 	}
-	h.renderPartial(w, r, "stack-usage", view)
+	h.render(w, "stack-usage", view)
 }
 
 // hasNoContainers is whether the stack's host was read and lists none of its.

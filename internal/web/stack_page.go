@@ -428,7 +428,7 @@ func (h *Handler) pageRow(r *http.Request, stack *store.Stack, on hostReading) s
 // the head's mark does not forget what the records say.
 func (h *Handler) newsOfRecords(r *http.Request, stack *store.Stack) []stackAlert {
 	d := &stackDetailData{Stack: stack, HostName: h.hostName(cmp.Or(stack.Host, hostdeploy.LocalHost))}
-	d.setMay(mayOf(r))
+	d.may = mayOf(r)
 	d.Silent = h.silentHost(stack)
 	d.Waiting = h.waitingOf(stack.Name)
 	if auth.CookieAuthenticated(r) {

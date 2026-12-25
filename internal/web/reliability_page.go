@@ -33,7 +33,7 @@ type reliabilitySettingsData struct {
 
 func (h *Handler) settingsReliability(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := &reliabilitySettingsData{pageData: pageData{Page: "settings"}, BrowserSession: auth.CookieAuthenticated(r), On: h.Webhooks != nil,
+	d := &reliabilitySettingsData{pageData: h.head(r, "settings"), BrowserSession: auth.CookieAuthenticated(r), On: h.Webhooks != nil,
 		MaxMinutes: webhooks.MaxReliabilityMinutes, MaxTries: webhooks.MaxReliabilityTries}
 	if d.On {
 		var err error
@@ -46,7 +46,7 @@ func (h *Handler) settingsReliability(w http.ResponseWriter, r *http.Request) {
 			d.Without = append(d.Without, host.Name)
 		}
 	}
-	h.render(w, r, "settings/reliability.html", d)
+	h.render(w, "settings/reliability.html", d)
 }
 
 func (h *Handler) reliabilitySave(w http.ResponseWriter, r *http.Request) {
@@ -193,7 +193,7 @@ func (h *Handler) saveStackReliability(w http.ResponseWriter, r *http.Request) {
 	}
 	v := h.stackReliabilityOf(r.Context(), st)
 	v.Error, v.Saved = problem, problem == ""
-	h.renderPartial(w, r, "stack-reliability", v)
+	h.render(w, "stack-reliability", v)
 }
 
 // stackReliabilityForm reads a stack's own choice. An empty field follows the

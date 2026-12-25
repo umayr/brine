@@ -53,10 +53,10 @@ func TestDevReloadsTemplatesAndStaticFiles(t *testing.T) {
 			{"nested/example.html", strings.SplitN(page, ":", 2)[0] + ":nested"},
 		} {
 			var out bytes.Buffer
-			if ts.pages[tc.name] == nil {
+			if ts[tc.name] == nil {
 				t.Fatalf("missing page %s", tc.name)
 			}
-			if err := ts.pages[tc.name].Execute(&out, nil); err != nil {
+			if err := ts[tc.name].Execute(&out, nil); err != nil {
 				t.Fatal(err)
 			}
 			if out.String() != tc.want {
@@ -64,7 +64,7 @@ func TestDevReloadsTemplatesAndStaticFiles(t *testing.T) {
 			}
 		}
 		var out bytes.Buffer
-		if err := ts.partials["example"].Execute(&out, nil); err != nil {
+		if err := ts["example"].Execute(&out, nil); err != nil {
 			t.Fatal(err)
 		}
 		if out.String() != partial {
@@ -105,11 +105,11 @@ func TestProductionUsesEmbeddedAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ts.pages["dashboard.html"] == nil {
+	if ts["dashboard.html"] == nil {
 		t.Fatal("embedded dashboard missing")
 	}
 	again, err := h.templates()
-	if err != nil || again != ts {
+	if err != nil || again["dashboard.html"] != ts["dashboard.html"] {
 		t.Fatalf("production template cache not reused: %v", err)
 	}
 	want, err := fs.ReadFile(staticFS, "static/theme.js")
@@ -160,7 +160,7 @@ func TestDevTemplateErrors(t *testing.T) {
 				t.Fatalf("got %v, want wrapped %v", err, tc.is)
 			}
 			w := httptest.NewRecorder()
-			h.render(w, httptest.NewRequest(http.MethodGet, "/", nil), "example.html", nil)
+			h.render(w, "example.html", nil)
 			if w.Code != http.StatusInternalServerError {
 				t.Fatalf("render status %d, want 500", w.Code)
 			}
@@ -202,8 +202,8 @@ func TestTemplateExecutionErrors(t *testing.T) {
 		"templates/partials/example.html": {Data: []byte(`prefix{{.Missing}}`)},
 	})
 	for kind, render := range map[string]func(http.ResponseWriter, *http.Request){
-		"page":    func(w http.ResponseWriter, r *http.Request) { h.render(w, r, "example.html", struct{}{}) },
-		"partial": func(w http.ResponseWriter, r *http.Request) { h.renderPartial(w, r, "example", struct{}{}) },
+		"page":    func(w http.ResponseWriter, r *http.Request) { h.render(w, "example.html", struct{}{}) },
+		"partial": func(w http.ResponseWriter, r *http.Request) { h.render(w, "example", struct{}{}) },
 	} {
 		w := httptest.NewRecorder()
 		render(w, httptest.NewRequest(http.MethodGet, "/", nil))
@@ -253,7 +253,7 @@ func TestDevRenderPreservesPageAndPartialData(t *testing.T) {
 	var csrf string
 	authn.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		csrf = authn.CSRFFor(r)
-		h.render(w, r, "example.html", &pageData{Page: "example"})
+		h.render(w, "example.html", h.head(r, "example"))
 	})).ServeHTTP(w, r)
 	if csrf == "" {
 		t.Fatal("authenticated request missing CSRF token")
@@ -265,7 +265,7 @@ func TestDevRenderPreservesPageAndPartialData(t *testing.T) {
 		t.Fatalf("page content type %q, want HTML", got)
 	}
 	w = httptest.NewRecorder()
-	h.renderPartial(w, r, "example", map[string]string{"Message": "<example>"})
+	h.render(w, "example", map[string]string{"Message": "<example>"})
 	if w.Code != http.StatusOK || w.Body.String() != "<span>&lt;example&gt;</span>" {
 		t.Fatalf("partial data/escaping changed: status %d, body %q", w.Code, w.Body.String())
 	}
