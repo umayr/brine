@@ -159,3 +159,25 @@ func (e *stopContext) StopService(ctx context.Context, ref string) error {
 }
 
 var _ orchestrator.RenameEngine = (*stopContext)(nil)
+
+// A removal that has begun is finished, and no other begins.
+func TestBegunRemovalIsSeenThrough(t *testing.T) {
+	for _, point := range []string{"stop", "remove"} {
+		t.Run(point, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			e := &cutEngine{renameEngine: newRenameEngine("a", "b")}
+			e.at = func(op, _ string) {
+				if op == point {
+					cancel()
+				}
+			}
+			if err := Down(ctx, e, "stack", nil); !errors.Is(err, context.Canceled) {
+				t.Fatal(err)
+			}
+			if len(e.boxes) != 1 || e.boxes[0].state != "running" {
+				t.Fatalf("left: %+v", e.boxes)
+			}
+		})
+	}
+}

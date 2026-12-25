@@ -6,11 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"maps"
-	"os"
-	"os/signal"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
@@ -89,6 +86,10 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 	}
 	var errs []error
 	for _, name := range names {
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, err)
+			break
+		}
 		if err := order.Check(order.DeclaredService(name)); err != nil {
 			errs = append(errs, err)
 			continue
@@ -110,7 +111,7 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 		if id == "" {
 			continue
 		}
-		if err := engine.StopService(ctx, id); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
+		if err := dag.StopWhole(ctx, engine, id); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
 			order.KeepPrerequisites(order.DeclaredService(name))
 			errs = append(errs, &orchestrator.ResourceError{Operation: "stop", Resource: name, ID: id, Err: err})
 		}
@@ -144,9 +145,6 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
-	// So that a restart starts again what it has stopped.
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	cfg, err := loadConfig(ctx, opts)
 	if err != nil {
 		return err

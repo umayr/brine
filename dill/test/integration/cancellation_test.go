@@ -187,6 +187,7 @@ func startAndTerminate(t *testing.T, bin, marker string, args ...string) (*exec.
 		_ = cmd.Process.Kill()
 		t.Fatalf("dill never printed %q\n%s", marker, output.String())
 	}
+	time.Sleep(time.Second) // what the marker announces has begun by then
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
@@ -258,27 +259,45 @@ func TestDillCancelledCommands(t *testing.T) {
 	})
 
 	t.Run("stop SIGTERM", func(t *testing.T) {
-		if _, err := startAndTerminate(t, bin, "stopping", "-f", cfg, "stop"); err == nil {
-			t.Fatal("terminated stop succeeded")
-		}
-		if got := id(container); got != original {
-			t.Fatalf("container was replaced: %s", got)
-		}
-		// Whether the engine finishes the request is unknown; running stop
-		// again is safe and reaches the stopped state.
-		deadline := time.Now().Add(time.Minute)
-		for {
-			out, err := exec.Command(bin, "-f", cfg, "stop").CombinedOutput()
-			if err == nil && !running(container) {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("stop did not recover: %v\n%s", err, out)
-			}
-			time.Sleep(time.Second)
+		// The stop that has begun is finished, and it was the only one.
+		if _, err := startAndTerminate(t, bin, "stopping", "-f", cfg, "stop"); err != nil {
+			t.Fatal(err)
 		}
 		unchanged(false)
 	})
+}
+
+// A down that is interrupted finishes the container it is at and leaves the
+// next one running. Running it again removes the rest.
+func TestDillCancelledDown(t *testing.T) {
+	env := integrationEnv(t)
+	root := repoRoot(t)
+	bin := dillBinary(t, root)
+	runEngine(t, env.engine, "pull", "docker.io/library/busybox:1.36")
+	const script = "trap '' TERM; while true; do sleep 1; done"
+	cfg, app := commandFixture(t, env.engine, root, bin, "canceldown", script, fmt.Sprintf(`stopGracePeriod = 5.s
+    }
+    ["later"] {
+      image = "docker.io/library/busybox:1.36"
+      command = List("sh", "-c", %q)
+      stopGracePeriod = 5.s
+      dependsOn { new Dependency { service = "app" } }`, script))
+	later := strings.TrimSuffix(app, "app") + "later"
+	runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up")
+	cmd, err := startAndTerminate(t, bin, "removing", "-f", cfg, "down")
+	if err == nil || cmd.ProcessState.ExitCode() != 1 {
+		t.Fatalf("down after SIGTERM: %v", err)
+	}
+	if out, err := runEngineRaw(t, env.engine, "inspect", "--type", "container", later); err == nil {
+		t.Fatalf("the container it was at is still there: %s", out)
+	}
+	if state := containerState(t, env.engine, app); state != "running" {
+		t.Fatalf("the next container is %s", state)
+	}
+	runDill(t, true, bin, "-f", cfg, "down")
+	if _, err := runEngineRaw(t, env.engine, "inspect", "--type", "container", app); err == nil {
+		t.Fatal("down again left the container")
+	}
 }
 
 // An explicit --engine-socket is the only engine used by lifecycle, logs, exec,

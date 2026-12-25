@@ -1,11 +1,16 @@
+/// One server's changes to base.pkl.
+///
+/// Usage:
+///   export DB_USER=app DB_PASSWORD=secret
+///   dill -f examples/overrides/my-server.pkl up
 amends "base.pkl"
 
 config {
   services {
     ["database"] {
       environment {
-        ["POSTGRES_USER"] = read("env:DB_USER")
-        ["POSTGRES_PASSWORD"] = read("env:DB_PASSWORD")
+        ["POSTGRES_USER"] = read?("env:DB_USER") ?? "app"
+        ["POSTGRES_PASSWORD"] = read?("env:DB_PASSWORD") ?? "devpassword"
       }
     }
   }

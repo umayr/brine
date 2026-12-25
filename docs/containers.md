@@ -20,8 +20,10 @@ loop therefore reads the same on every load.
 - Other containers are controlled directly. Stop and Restart give the program the
   time its container was made with (the engine's `--stop-timeout`, 10 seconds
   unless set) before the engine kills it.
-- With Docker, a container page shows live CPU, memory, network, health and
-  restarts. Nothing is stored.
+- A container page shows live CPU (100% is one core), memory, network, health
+  and restarts. Nothing is stored. Docker counts file cache and shared memory as
+  memory, and Podman does not. A Podman host with an older agent shows none of
+  this.
 - **Bring into Brine**, on the group of an app that Compose or Portainer runs,
   [makes a stack from it](deploying.md#bring-in-a-running-app). Tick several and
   press **Review** to bring them in together.

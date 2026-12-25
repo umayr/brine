@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosts"
@@ -313,9 +314,14 @@ func TestStackUsageRoute(t *testing.T) {
 	if w := rig.get("/web/stacks/far/usage"); !strings.Contains(w.Body.String(), "data-usage-note") || !strings.Contains(w.Body.String(), "does not report") || strings.Contains(w.Body.String(), "data-usage-for") {
 		t.Errorf("old agent: %d %s", w.Code, w.Body)
 	}
-	// An engine that reports no readings, as Podman, is not why a stack with no
-	// containers shows none.
+	// Podman's readings are shown as Docker's are.
 	rig.handler.engine = "podman"
+	if w := rig.get("/web/stacks/app/usage"); !strings.Contains(w.Body.String(), "1.5%") {
+		t.Errorf("Podman: %s", w.Body)
+	}
+	// An engine that reports no readings is not why a stack with no containers
+	// shows none.
+	rig.handler.agent = agent.NewLocalAgent(struct{ engine.Engine }{rig.local}, nil)
 	if w := rig.get("/web/stacks/bare/usage"); !strings.Contains(w.Body.String(), "has no containers") || strings.Contains(w.Body.String(), "does not report") {
 		t.Errorf("no containers: %s", w.Body)
 	}
@@ -394,6 +400,29 @@ func TestStackUsageOfAPairedHost(t *testing.T) {
 	}
 	if strings.Contains(body, "data-usage-note") || strings.Contains(body, `data-usage-for="db"`) {
 		t.Errorf("paired usage: %s", body)
+	}
+}
+
+// An older agent on Podman says it has readings, and has none of the CPU: its
+// pages show none, as before. A newer one says so.
+func TestStackUsageOfAPodmanHost(t *testing.T) {
+	for _, newer := range []bool{false, true} {
+		rig, st := quietRig(t)
+		web := stackContainer("far", "web", "running", "Up 2 hours")
+		far := hosttest.NewEngine("far", web)
+		id, _ := rig.pair("alpha", agentapi.Access_ACCESS_READ_ONLY, far, func(s *hosttest.Service) {
+			s.Description.Engine.Kind = agentapi.EngineKind_ENGINE_KIND_PODMAN
+			s.Description.Features = append(s.Description.Features, agentapi.Feature_FEATURE_CONTAINER_STATS)
+			if newer {
+				s.Description.Features = append(s.Description.Features, agentapi.Feature_FEATURE_PODMAN_STATS)
+			}
+		})
+		addStack(t, st, "far", id)
+		usage := rig.get("/web/stacks/far/usage").Body.String()
+		page := rig.get("/hosts/" + id + "/containers/" + hosttest.ContainerID(web.Name)).Body.String()
+		if strings.Contains(usage, "1.5%") != newer || strings.Contains(usage, "does not report") == newer || strings.Contains(page, "container-metrics-panel") != newer {
+			t.Errorf("newer agent %v: %s", newer, usage)
+		}
 	}
 }
 

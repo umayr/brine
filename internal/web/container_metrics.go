@@ -21,11 +21,7 @@ type containerMetricsData struct {
 }
 
 func (h *Handler) hasContainerMetrics() bool {
-	if h.engine != "docker" || h.agent == nil {
-		return false
-	}
-	_, ok := h.agent.Engine().(engine.ContainerMetricsReader)
-	return ok
+	return h.agent != nil && engine.Offers[engine.ContainerMetricsReader](h.agent.Engine())
 }
 
 func (h *Handler) containerMetrics(w http.ResponseWriter, r *http.Request) {

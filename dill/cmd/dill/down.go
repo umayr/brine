@@ -85,6 +85,10 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 			}
 			var errs []error
 			for _, resource := range intent.Resources {
+				if err := ctx.Err(); err != nil {
+					errs = append(errs, err)
+					break
+				}
 				if err := order.Check(resource.Service); err != nil {
 					errs = append(errs, err)
 					continue
@@ -92,7 +96,7 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 				if !opts.Quiet {
 					printProgress(resource.Service, "stopping")
 				}
-				if err := intent.Remove(ctx, engine, resource); err != nil {
+				if err := dag.RemoveWhole(ctx, engine, intent, resource); err != nil {
 					order.KeepPrerequisites(resource.Service)
 					errs = append(errs, err)
 				}
@@ -145,7 +149,7 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 // reportKeptNetworks names the networks a down left behind. It is information
 // only, so a failure to list them does not fail the down.
 func reportKeptNetworks(ctx context.Context, opts commandOptions, engine orchestrator.Engine, stack string) {
-	if opts.Quiet {
+	if opts.Quiet || ctx.Err() != nil {
 		return
 	}
 	networks, err := orchestrator.StackNetworks(ctx, engine, stack)
@@ -294,7 +298,7 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 		if len(vols) > 0 && !*deleteVolumes {
 			msg += fmt.Sprintf("\n%d named volume(s) will be retained: %s", len(vols), strings.Join(vols, ", "))
 		}
-		ok, err := confirmDestructive(msg, opts)
+		ok, err := confirmDestructive(ctx, msg, opts)
 		if err != nil {
 			return fmt.Errorf("reading confirmation: %w", err)
 		}
@@ -324,10 +328,13 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 	errs := []error{listErr, downErr}
 	errs = append(errs, imageErrors...)
 	// Before images: job containers still reference theirs.
-	_, jobErr := orchestrator.RemoveJobs(ctx, engine, sn, true)
+	_, jobErr := dag.RemoveJobsWhole(ctx, engine, sn, true)
 	errs = append(errs, jobErr)
 
 	errs = append(errs, removeOwned(ctx, opts, engine, scope, owned, downErr == nil && jobErr == nil, held))
+	if ctx.Err() != nil {
+		return errors.Join(errs...)
+	}
 
 	// First the tags a host agent made of replaced images: the engine removes
 	// none by ID while it has another name.
@@ -337,7 +344,8 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 			errs = append(errs, &orchestrator.ResourceError{Operation: "list kept images", Resource: sn, Err: err})
 		}
 		for _, k := range kept {
-			if err := keeper.RemoveImage(ctx, k.Ref, false); err != nil {
+			remove := func(ctx context.Context) error { return keeper.RemoveImage(ctx, k.Ref, false) }
+			if err := dag.Whole(ctx, 0, remove); err != nil {
 				errs = append(errs, &orchestrator.ResourceError{Operation: "remove kept image (resource may be retained)", Resource: k.Ref, Err: err})
 			}
 		}
@@ -349,6 +357,10 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 			continue
 		}
 		seenImg[svc.Image] = true
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, err)
+			break
+		}
 		if !opts.Quiet {
 			printProgress(svc.Image, "removing image")
 		}
@@ -379,7 +391,8 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 			// names an image has.
 			ref = svc.Image
 		}
-		if err := engine.RemoveImage(ctx, ref, forced); err != nil {
+		remove := func(ctx context.Context) error { return engine.RemoveImage(ctx, ref, forced) }
+		if err := dag.Whole(ctx, 0, remove); err != nil {
 			errs = append(errs, &orchestrator.ResourceError{Operation: "remove image (resource may be retained)", Resource: svc.Image, ID: id, Err: err})
 		}
 	}

@@ -121,7 +121,7 @@ func runValidate(ctx context.Context, opts commandOptions, args []string) (retEr
 		}
 		defer os.Remove(tmp.Name())
 
-		if _, err := io.Copy(tmp, os.Stdin); err != nil {
+		if _, err := io.Copy(tmp, interruptibleReader{ctx, os.Stdin}); err != nil {
 			tmp.Close()
 			return fmt.Errorf("reading stdin: %w", err)
 		}
@@ -211,7 +211,7 @@ func runFmt(ctx context.Context, opts commandOptions, args []string) error {
 		}
 		defer os.Remove(tmp.Name())
 
-		if _, err := io.Copy(tmp, os.Stdin); err != nil {
+		if _, err := io.Copy(tmp, interruptibleReader{ctx, os.Stdin}); err != nil {
 			tmp.Close()
 			return fmt.Errorf("reading stdin: %w", err)
 		}
@@ -236,6 +236,9 @@ func runFmt(ctx context.Context, opts commandOptions, args []string) error {
 		return err
 	}
 
+	if err := checkRecipeExists(opts.ConfigFile); err != nil {
+		return err
+	}
 	cmd := exec.CommandContext(ctx, bin, "format", "-w", opts.ConfigFile)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

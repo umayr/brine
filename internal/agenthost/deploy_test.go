@@ -1311,3 +1311,62 @@ func TestSnapshotsAreKeptWhenTheirStateCannotBeRead(t *testing.T) {
 	_, err = c.ListSnapshots(t.Context(), &agentapi.ListSnapshotsRequest{Stack: "app"})
 	wantReason(t, err, agentapi.ReasonInternal)
 }
+
+// A stack with a damaged record still deploys, and no snapshot can be removed
+// until an up of the whole stack succeeds: then its snapshot is the current one.
+func TestADamagedStateIsKnownAgainAfterADeploy(t *testing.T) {
+	c, fake, service, dir := deploying(t)
+	one := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "one"}))
+	two := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "two"}))
+	record := filepath.Join(dir, "app", "state.json")
+	if err := os.WriteFile(record, []byte(`{"current":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kept := func(when string) {
+		t.Helper()
+		for _, id := range []string{one, two} {
+			_, err := c.RemoveSnapshot(t.Context(), &agentapi.RemoveSnapshotRequest{SnapshotId: id})
+			wantReason(t, err, agentapi.ReasonInternal)
+		}
+		if _, err := c.ListSnapshots(t.Context(), &agentapi.ListSnapshotsRequest{Stack: "app"}); err == nil {
+			t.Fatalf("%s: the snapshots are listed as if it were known which is used", when)
+		}
+	}
+	apply := func(n int, services []string, result host.Result) {
+		t.Helper()
+		request := applyRequest(two, fmt.Sprintf("%032x", n))
+		request.Request.Services = services
+		stream, err := c.Apply(t.Context(), request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-fake.started
+		kept("while it runs")
+		fake.release <- result
+		for err == nil {
+			_, err = stream.Recv()
+		}
+	}
+	created := []host.ResourceResult{{Resource: host.Resource{Kind: host.Container, Name: "app-web"}, Verb: host.VerbCreate, State: host.ResourceDone}}
+	apply(1, nil, host.Result{Outcome: host.OutcomeFailed, Reason: host.ReasonEngineError, Resources: created})
+	kept("after a failure")
+	apply(2, []string{"web"}, host.Result{Outcome: host.OutcomeSucceeded, Resources: created})
+	kept("after an up of one service")
+
+	// Another request of the stack that runs meanwhile keeps its snapshot.
+	other := fmt.Sprintf("%032x", 9)
+	if !service.startOperation(other, &operation{stack: "app", snapshot: one}) {
+		t.Fatal("not started")
+	}
+	apply(3, nil, host.Result{Outcome: host.OutcomeSucceeded})
+	for _, id := range []string{one, two} {
+		_, err := c.RemoveSnapshot(t.Context(), &agentapi.RemoveSnapshotRequest{SnapshotId: id})
+		wantReason(t, err, agentapi.ReasonBusy)
+	}
+	service.endOperation(other)
+	if _, err := c.RemoveSnapshot(t.Context(), &agentapi.RemoveSnapshotRequest{SnapshotId: one}); err != nil {
+		t.Fatal("the one no longer used:", err)
+	}
+	_, err := c.RemoveSnapshot(t.Context(), &agentapi.RemoveSnapshotRequest{SnapshotId: two})
+	wantReason(t, err, agentapi.ReasonBusy)
+}

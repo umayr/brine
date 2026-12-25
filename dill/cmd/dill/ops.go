@@ -329,7 +329,7 @@ func runRm(ctx context.Context, opts commandOptions, args []string) error {
 		if len(jobs) > 0 {
 			msg += fmt.Sprintf("\nStopped job containers and their recorded outcomes: %s", strings.Join(jobs, ", "))
 		}
-		ok, err := confirmDestructive(msg, opts)
+		ok, err := confirmDestructive(ctx, msg, opts)
 		if err != nil {
 			return fmt.Errorf("reading confirmation: %w", err)
 		}
@@ -342,6 +342,10 @@ func runRm(ctx context.Context, opts commandOptions, args []string) error {
 	}
 	var errs []error
 	for _, resource := range intent.Resources {
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, err)
+			break
+		}
 		name, id := resource.Name, resource.ID
 		if err := order.Check(resource.Service); err != nil {
 			errs = append(errs, err)
@@ -392,7 +396,8 @@ func runRm(ctx context.Context, opts commandOptions, args []string) error {
 		if !ok {
 			continue
 		}
-		if err := engine.RemoveService(ctx, id); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
+		remove := func(ctx context.Context) error { return engine.RemoveService(ctx, id) }
+		if err := dag.Whole(ctx, 0, remove); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
 			order.KeepPrerequisites(resource.Service)
 			errs = append(errs, &orchestrator.ResourceError{Operation: "remove (resource may be retained)", Resource: name, ID: id, Err: err})
 		}
@@ -404,7 +409,7 @@ func runRm(ctx context.Context, opts commandOptions, args []string) error {
 			}
 		}
 	} else if len(errs) == 0 && len(jobs) > 0 {
-		_, err := orchestrator.RemoveJobs(ctx, engine, sn, false)
+		_, err := dag.RemoveJobsWhole(ctx, engine, sn, false)
 		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
@@ -453,6 +458,9 @@ func runWait(ctx context.Context, opts commandOptions, args []string) error {
 			select {
 			case <-time.After(500 * time.Millisecond):
 			case <-ctx.Done():
+				if errors.Is(ctx.Err(), context.Canceled) {
+					return ctx.Err()
+				}
 				return fmt.Errorf("service %q did not become ready within timeout", name)
 			}
 		}

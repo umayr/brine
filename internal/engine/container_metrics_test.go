@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/docker/docker/client"
 )
@@ -72,5 +73,52 @@ func TestContainerMetricsSanitizedInspectFailure(t *testing.T) {
 	_, err = (&DockerEngine{cli: cli}).ReadContainerMetrics(context.Background(), "abc")
 	if err == nil || strings.Contains(err.Error(), "secret") {
 		t.Fatalf("unsanitized error: %v", err)
+	}
+}
+
+// Podman gives no earlier reading, and a system total without idle time: the
+// CPU is the time used between two readings. The figures are those of Podman 5.4.
+func TestPodmanCPUIsOfTheTimeThatPassed(t *testing.T) {
+	defer func(d time.Duration) { cpuWindow = d }(cpuWindow)
+	cpuWindow = time.Millisecond
+	reading := func(at string, total int) string {
+		return fmt.Sprintf(`{"read":"2026-12-25T11:17:%sZ","cpu_stats":{"cpu_usage":{"total_usage":%d},"system_cpu_usage":186501227327000,"online_cpus":8},"precpu_stats":{"cpu_usage":{"total_usage":0}},"memory_stats":{"usage":61440,"limit":6180155392}}`, at, total)
+	}
+	for name, tc := range map[string]struct {
+		second string
+		cpu    string
+	}{
+		"half a core":       {reading("38", 7986991000), "50"},
+		"a restart between": {reading("38", 5), "none"},
+		"the same reading":  {reading("36", 6986991000), "none"},
+		"no second reading": {`null`, "none"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			asked := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch asked++; {
+				case strings.HasSuffix(r.URL.Path, "/json"):
+					fmt.Fprint(w, `{"Id":"abc","State":{"Status":"running","Running":true},"Config":{}}`)
+				case asked == 2:
+					fmt.Fprint(w, reading("36", 6986991000))
+				default:
+					fmt.Fprint(w, tc.second)
+				}
+			}))
+			defer server.Close()
+			cli, err := client.NewClientWithOpts(client.WithHost(server.URL), client.WithVersion("1.41"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cli.Close()
+			m, err := (&DockerEngine{cli: cli}).ReadContainerMetrics(t.Context(), "abc")
+			got := "none"
+			if m.CPUPercent != nil {
+				got = fmt.Sprint(*m.CPUPercent)
+			}
+			if err != nil || asked != 3 || got != tc.cpu || m.MemoryUsage == nil || *m.MemoryUsage != 61440 {
+				t.Fatalf("CPU %s after %d requests, want %s: %+v %v", got, asked, tc.cpu, m, err)
+			}
+		})
 	}
 }

@@ -305,7 +305,7 @@ func DownWithHookEvents(ctx context.Context, engine DownEngine, stackName string
 	}
 	// Job records go only with a removal that fully succeeded, hooks included.
 	cleanup := func() error {
-		removed, err := orchestrator.RemoveJobs(ctx, engine, stackName, true)
+		removed, err := RemoveJobsWhole(ctx, engine, stackName, true)
 		for _, name := range removed {
 			if event != nil {
 				event("remove", name, nil)
@@ -338,6 +338,10 @@ func DownIntent(ctx context.Context, engine DownEngine, intent *orchestrator.Rem
 func removeIntent(ctx context.Context, engine DownEngine, intent *orchestrator.RemovalIntent, order *RemovalOrder, prog Progress, event DownEvent, after func() error) error {
 	var errs []error
 	for _, resource := range intent.Resources {
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, err)
+			break
+		}
 		name := resource.Name
 		if err := order.Check(resource.Service); err != nil {
 			errs = append(errs, err)
@@ -349,7 +353,7 @@ func removeIntent(ctx context.Context, engine DownEngine, intent *orchestrator.R
 		if prog != nil {
 			prog(name, "removing")
 		}
-		err := intent.Remove(ctx, engine, resource)
+		err := RemoveWhole(ctx, engine, intent, resource)
 		if event != nil {
 			event("remove", name, err)
 		}
