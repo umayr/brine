@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/loader"
@@ -53,18 +55,20 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 		defer cancel()
 	}
 	var cfg DillConfig
+	var out []byte
+	confined, _ := ctx.Value(confinedKey{}).(*Confined)
 	defer func() {
 		if secretPrivate && retErr != nil {
 			retErr = ErrSecretUnavailable
 			return
 		}
-		if len(cfg.Secrets) > 0 && retErr != nil {
-			retErr = ErrSecretUnavailable
-			return
-		}
-		if retErr != nil && HasSecretDeclarations(&cfg) {
-			retErr = ErrSecretUnavailable
-			return
+		// A confined evaluation's caller knows the variables, and does this itself.
+		var invalid *InvalidError
+		if !private && confined == nil && errors.As(retErr, &invalid) {
+			said := invalid.Error()
+			if text := Redact(said, KnownValues(readVariables(path, nil), out)); text != said {
+				retErr = &InvalidError{Err: errors.New(text)}
+			}
 		}
 		if machine && retErr != nil {
 			// Replace, do not wrap: no parser/evaluator/path diagnostics or raw
@@ -86,7 +90,6 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 		}
 	}()
 
-	confined, _ := ctx.Value(confinedKey{}).(*Confined)
 	var pkl string
 	var err error
 	if confined == nil {
@@ -95,7 +98,6 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 		}
 	}
 
-	var out []byte
 	if confined != nil {
 		if out, err = confined.eval(ctx, path); err != nil {
 			return nil, err
@@ -139,7 +141,8 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 				if plain, ok := missingImage(exitErr.Stderr); ok {
 					return nil, &EvaluatorError{Err: errors.New(plain)}
 				}
-				return nil, &EvaluatorError{Err: fmt.Errorf("pkl eval failed:\n%s", exitErr.Stderr), Diagnostics: ParsePklDiagnostics(exitErr.Stderr, filepath.Dir(path))}
+				values := KnownValues(readVariables(path, exitErr.Stderr), nil)
+				return nil, &EvaluatorError{Err: fmt.Errorf("pkl eval failed:\n%s", Redact(withoutDrawing(string(exitErr.Stderr)), values)), Diagnostics: ParsePklDiagnostics(exitErr.Stderr, filepath.Dir(path), values...)}
 			}
 			return nil, fmt.Errorf("pkl eval: %w", err)
 		}
@@ -227,4 +230,19 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 		}
 	}
 	return &cfg, nil
+}
+
+var readVariable = regexp.MustCompile(`env:([A-Za-z_][A-Za-z0-9_]*)`)
+
+// readVariables is the variables of the environment that a recipe file and the
+// source lines Pkl quotes in a report say they read.
+func readVariables(path string, report []byte) map[string]string {
+	source, _ := os.ReadFile(path)
+	read := map[string]string{}
+	for _, text := range [][]byte{source, report} {
+		for _, m := range readVariable.FindAllSubmatch(text, -1) {
+			read[string(m[1])] = os.Getenv(string(m[1]))
+		}
+	}
+	return read
 }

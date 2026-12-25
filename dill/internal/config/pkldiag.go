@@ -37,8 +37,9 @@ var (
 // ParsePklDiagnostics extracts source locations from the text report of the
 // pinned Pkl version (0.31.x). Frames are returned innermost first, limited to
 // files under dir. Text that does not match the expected layout yields nil;
-// nothing is guessed.
-func ParsePklDiagnostics(stderr []byte, dir string) []Diagnostic {
+// nothing is guessed. The values are left out of the messages, before those are
+// cut to length.
+func ParsePklDiagnostics(stderr []byte, dir string, values ...string) []Diagnostic {
 	text := strings.ReplaceAll(string(stderr), "\r\n", "\n")
 	lines := strings.Split(text, "\n")
 	start := -1
@@ -58,7 +59,7 @@ func ParsePklDiagnostics(stderr []byte, dir string) []Diagnostic {
 	body := lines[start+1:]
 	summary := ""
 	if strings.TrimSpace(body[0]) != "" {
-		summary = body[0]
+		summary = Redact(body[0], values)
 	}
 	summary = diagnosticMessage(summary, roots)
 	if summary == "" {
@@ -95,6 +96,30 @@ func ParsePklDiagnostics(stderr []byte, dir string) []Diagnostic {
 		}
 	}
 	return out
+}
+
+// withoutDrawing is a report without the picture Pkl draws of a constraint that
+// failed. It shows what each part of the expression came to, which can be a
+// value in another form.
+func withoutDrawing(report string) string {
+	lines := strings.Split(report, "\n")
+	var out []string
+	for i := 0; i < len(lines); {
+		end := i
+		drawn := false
+		for end < len(lines) && strings.HasPrefix(lines[end], "    ") {
+			drawn = drawn || strings.Contains(lines[end], "│")
+			end++
+		}
+		if !drawn {
+			end = max(end, i+1)
+			out = append(out, lines[i:end]...)
+		} else if end < len(lines) && lines[end] == "" {
+			end++ // the empty line after it
+		}
+		i = end
+	}
+	return strings.Join(out, "\n")
 }
 
 func diagnosticRoots(dir string) []string {

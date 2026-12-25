@@ -49,7 +49,7 @@ func ValidateRuntime(cfg *DillConfig) error {
 			return err
 		}
 		if len(svc.Policies) != 0 && HasSecretDeclarations(cfg) {
-			return ErrSecretUnavailable
+			return fmt.Errorf("service %q: networkOwner, onReplace and optional dependencies cannot be used in a recipe with secrets", name)
 		}
 		for dep, cond := range svc.Conditions {
 			d := cfg.Services[dep]

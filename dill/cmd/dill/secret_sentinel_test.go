@@ -286,17 +286,44 @@ func mistypedPkl(t *testing.T) string {
 	return pkl
 }
 
-// Known limit (class a): a Pkl type error quotes the offending value and its
-// source line, so an operator env value that lands in a mistyped field is
-// printed by the CLI (text, `error` in JSON, and -v logs). Recorded in
-// docs/config-hash-policy.md; flip this test if the evaluator error is redacted.
-func TestEvaluatorTypeErrorQuotesOffendingValue(t *testing.T) {
+// Pkl quotes the value that does not fit and its source line. A variable the
+// recipe reads is left out of both.
+func TestEvaluatorTypeErrorHidesTheValue(t *testing.T) {
 	_, envFile := sentinelFixture(t)
 	pkl := mistypedPkl(t)
 	out, _, err := captureCommand(t, "", func() error {
 		return run([]string{"-f", pkl, "--env-file", envFile, "validate", "--format", "json"})
 	})
-	if err == nil || !strings.Contains(out, sentinelEnv) {
-		t.Fatalf("evaluator error no longer quotes the value (err=%v):\n%s", err, out)
+	if err == nil || !strings.Contains(out, "[redacted]") || !strings.Contains(out, "Service.restart") || strings.Contains(out+err.Error(), sentinelEnv) {
+		t.Fatalf("err=%v:\n%s", err, out)
+	}
+}
+
+// A mistake in a recipe that declares a secret is named like any other.
+func TestSecretRecipeErrorSaysWhy(t *testing.T) {
+	_, envFile := sentinelFixture(t)
+	schema, err := filepath.Abs("../../dill.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "compose.pkl")
+	body := "amends \"" + schema + `"
+config { name = "x"; secrets { new { name = "db" } }; services { ["app"] {
+  image = "nginx"
+  environment { ["PW"] = read("env:DILL_SENTINEL_DB_PASSWORD") }
+  mounts { new VolumeMount { volume = "data"; target = "/data" } }
+  secrets { new { name = "db"; target = "/run/secrets/db" } }
+} } }
+`
+	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range [][]string{{"validate", "--format", "json"}, {"plan"}} {
+		out, _, err := captureCommand(t, "", func() error {
+			return run(append([]string{"-f", file, "--engine", "docker", "--env-file", envFile}, command...))
+		})
+		if err == nil || !strings.Contains(err.Error(), "volume is not declared in volumes") || strings.Contains(out+err.Error(), sentinelEnv) {
+			t.Fatalf("%v: %v\n%s", command, err, out)
+		}
 	}
 }
