@@ -17,7 +17,9 @@ loop therefore reads the same on every load.
   unconfirmed result is **unknown**.
 - **Emergency stop** stops it directly in the engine, bypassing Dill. It is
   logged.
-- Other containers are controlled directly.
+- Other containers are controlled directly. Stop and Restart give the program the
+  time its container was made with (the engine's `--stop-timeout`, 10 seconds
+  unless set) before the engine kills it.
 - With Docker, a container page shows live CPU, memory, network, health and
   restarts. Nothing is stored.
 - **Bring into Brine**, on the group of an app that Compose or Portainer runs,

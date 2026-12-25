@@ -400,6 +400,29 @@ func TestStartAndRestartLeaveDillContainersAlone(t *testing.T) {
 	wantReason(t, change(containerID, agentapi.ContainerChange_CONTAINER_CHANGE_STOP), agentapi.ReasonBusy)
 }
 
+// slowStop is an engine with one container that may take an hour to stop.
+type slowStop struct {
+	Engine
+	until time.Time
+}
+
+func (*slowStop) InspectContainer(context.Context, string) (*engine.ContainerInfo, error) {
+	return &engine.ContainerInfo{ID: containerID, StopGrace: time.Hour}, nil
+}
+
+func (e *slowStop) StopContainer(ctx context.Context, _ string) error {
+	e.until, _ = ctx.Deadline()
+	return nil
+}
+
+func TestAStopIsGivenTheContainersOwnGrace(t *testing.T) {
+	fake := &slowStop{}
+	_, err := (&Service{Engine: fake}).ChangeContainerState(t.Context(), &agentapi.ChangeContainerStateRequest{ContainerId: containerID, Change: agentapi.ContainerChange_CONTAINER_CHANGE_STOP})
+	if err != nil || time.Until(fake.until) < time.Hour {
+		t.Fatalf("given %s, %v", time.Until(fake.until), err)
+	}
+}
+
 func TestPull(t *testing.T) {
 	c, fake, _ := connect(t)
 	pull := func(request *agentapi.PullImageRequest) (string, error) {
