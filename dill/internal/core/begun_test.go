@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -26,7 +27,8 @@ type stackEngine struct {
 	boxes map[string]*stackBox // by name
 	made  int
 	at    func(op, service string)
-	fails map[string]error // creates
+	fails map[string]error // creates, by service, and any other call as "op" or "op service"
+	exit  int64            // of every job
 	late  []func()         // what the engine still finishes
 }
 
@@ -73,6 +75,9 @@ func (e *stackEngine) change(ctx context.Context, op, ref string, do func(name s
 		if op == "stop" {
 			e.late = append(e.late, finish)
 		}
+		return err
+	}
+	if err := e.fails[op+" "+b.service]; err != nil {
 		return err
 	}
 	finish()
@@ -139,16 +144,27 @@ func (e *stackEngine) ListStack(context.Context, string) ([]string, error) {
 	slices.Sort(out)
 	return out, nil
 }
-func (e *stackEngine) EnsureNetwork(ctx context.Context, _ string) error         { return ctx.Err() }
+func (e *stackEngine) EnsureNetwork(ctx context.Context, _ string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	e.at("network", "")
+	return nil
+}
+func (e *stackEngine) PullImage(context.Context, string, orchestrator.PullOptions, io.Writer) error {
+	return e.fails["pull"]
+}
 func (e *stackEngine) ImageExists(context.Context, string, string) (bool, error) { return true, nil }
 func (e *stackEngine) LocalImageID(_ context.Context, image string, _ string) (string, error) {
 	return "id-of-" + image, nil
 }
 func (e *stackEngine) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
-	return nil
+	return e.fails["probe"]
 }
-func (e *stackEngine) RemoveProbes(context.Context, string) error         { return nil }
-func (e *stackEngine) ListJobs(context.Context, string) ([]string, error) { return nil, nil }
+func (e *stackEngine) RemoveProbes(context.Context, string) error { return nil }
+func (e *stackEngine) ListJobs(context.Context, string) ([]string, error) {
+	return nil, e.fails["list jobs"]
+}
 func (e *stackEngine) InspectJob(context.Context, string) (orchestrator.JobState, error) {
 	return orchestrator.JobState{}, orchestrator.ErrNotFound
 }
@@ -158,7 +174,7 @@ func (e *stackEngine) CreateJob(ctx context.Context, _ orchestrator.JobSpec) (st
 func (e *stackEngine) StartJob(ctx context.Context, _ string) error { return ctx.Err() }
 func (e *stackEngine) WaitJob(ctx context.Context, _ string) (orchestrator.JobResult, error) {
 	e.at("save", "")
-	return orchestrator.JobResult{Known: true}, ctx.Err()
+	return orchestrator.JobResult{Known: true, ExitCode: e.exit}, ctx.Err()
 }
 func (e *stackEngine) RemoveJob(context.Context, string) error { return nil }
 func (e *stackEngine) Close() error                            { return nil }
@@ -317,7 +333,7 @@ func TestCancelWhileRemovingAnOrphan(t *testing.T) {
 }
 
 func (e *stackEngine) InspectVolume(context.Context, string) (*orchestrator.VolumeInfo, error) {
-	return nil, nil
+	return nil, e.fails["read volume"]
 }
 func (e *stackEngine) CreateSnapshotMarker(context.Context, string, map[string]string) error {
 	return nil
