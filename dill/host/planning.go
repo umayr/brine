@@ -101,6 +101,7 @@ type evaluated struct {
 	ship           *shipPlan
 	// unchecked are the secrets of a draft that have no usable file.
 	unchecked []string
+	arriving  []string // the volumes a move brings before this is deployed
 }
 
 func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, error) {
@@ -280,6 +281,9 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 		Restore:         restores(request),
 		// Deploy closes the engine it is given.
 		Open: h.opener(ev, &engine, &engineID),
+		Wrap: func(e core.DeployEngine) core.DeployEngine {
+			return orchestrator.Awaiting{Engine: e, Volumes: ev.arriving}
+		},
 		Planned: func(p *core.Plan) {
 			computed = p
 			found, foundErr = observe(ctx, engine, ev, p)

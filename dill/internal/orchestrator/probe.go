@@ -42,7 +42,7 @@ func probeVolume(ctx context.Context, e interface {
 	if v.Declaration != nil {
 		// Also refuses a missing external volume and a differing managed one.
 		action, err := declared(ctx, e, source, stack, *v.Declaration, false)
-		if err != nil || action == "create managed" {
+		if err != nil || action == createManaged {
 			return "", err
 		}
 		return source, nil

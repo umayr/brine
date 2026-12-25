@@ -569,8 +569,8 @@ func (s *surveying) target(ctx context.Context, recipe Recipe, source MoveSurvey
 		}
 	}
 	// As a draft it needs no secret file and has no digest to apply.
-	ev.request.Draft = true
-	prepared, err := s.host.dryRun(orchestrator.WithArrivingVolumes(ctx, arriving), ev)
+	ev.request.Draft, ev.arriving = true, arriving
+	prepared, err := s.host.dryRun(ctx, ev)
 	if err != nil {
 		return nil, s.refused(ctx, err)
 	}
