@@ -138,17 +138,13 @@ func (a *applyRun) removeWithHooks(ctx context.Context) error {
 // takes only one that the engine says has ended. One that stays fails nothing:
 // the next Down lists it.
 func (a *applyRun) forgetJobs(ctx context.Context) {
-	jobs, ok := a.engine.(orchestrator.JobEngine)
-	if !ok {
-		return
-	}
 	var ids []string
 	a.with(func() { ids = slices.Collect(maps.Keys(a.jobIDs)) })
 	c, cancel := detached(ctx, changeDeadline)
 	defer cancel()
 	for _, id := range ids {
-		if state, err := jobs.InspectJob(c, id); err == nil && state.Exited {
-			_ = jobs.RemoveJob(c, id)
+		if state, err := a.engine.InspectJob(c, id); err == nil && state.Exited {
+			_ = a.engine.RemoveJob(c, id)
 		}
 	}
 }
@@ -251,16 +247,13 @@ func (a *applyRun) remove(ctx context.Context) error {
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
-	// There are jobs to remove only if the engine has them: jobContainers lists
-	// none for one that does not.
-	jobs, _ := a.engine.(orchestrator.JobEngine)
 	for _, job := range a.removal.jobs {
 		if a.byKey[key(Container, job.Name)].res.Verb == VerbKeep {
 			continue
 		}
 		err := a.take(ctx, job.Name, job.ID, r.Action != Remove, true, nil, func(c context.Context) error {
 			return a.engine.StopService(c, job.ID)
-		}, func(c context.Context) error { return jobs.RemoveJob(c, job.ID) })
+		}, func(c context.Context) error { return a.engine.RemoveJob(c, job.ID) })
 		if err != nil {
 			errs = append(errs, err)
 		}

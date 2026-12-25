@@ -8,9 +8,11 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 type downFake struct {
+	enginetest.Empty
 	calls  []string
 	bad    bool
 	fail   error

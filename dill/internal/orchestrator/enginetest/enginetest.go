@@ -10,10 +10,7 @@ import (
 
 // Empty is an engine with nothing on it. A test embeds it and answers what its
 // case is about. A change that a test did not expect panics.
-type Empty struct {
-	orchestrator.Engine
-	orchestrator.JobEngine
-}
+type Empty struct{ orchestrator.Engine }
 
 func (Empty) ListJobs(context.Context, string) ([]string, error) { return nil, nil }
 func (Empty) InspectJob(context.Context, string) (orchestrator.JobState, error) {

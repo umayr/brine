@@ -16,21 +16,20 @@ var ErrDownHooksUnavailable = errors.New("down hooks unavailable")
 // PrepareDownHooks verifies the reviewed definitions against the immutable
 // service identities captured for removal before executing any beforeDown job.
 // The continuation must only be invoked after successful container removal.
-func PrepareDownHooks(ctx context.Context, e DownEngine, intent *orchestrator.RemovalIntent, cfg *Config) (func() error, error) {
-	before, after, err := PlanDownHooks(ctx, e, intent, cfg)
+func PrepareDownHooks(ctx context.Context, engine orchestrator.Engine, intent *orchestrator.RemovalIntent, cfg *Config) (func() error, error) {
+	before, after, err := PlanDownHooks(ctx, engine, intent, cfg)
 	if err != nil || len(before)+len(after) == 0 {
 		return nil, err
 	}
-	eng := e.(orchestrator.Engine)
 	// The afterDown jobs too: they run when nothing is left to fall back on.
-	if err := (&jobRun{cfg: cfg, engine: eng, stack: intent.Stack}).probe(ctx, append(append([]string(nil), before...), after...)); err != nil {
+	if err := (&jobRun{cfg: cfg, engine: engine, stack: intent.Stack}).probe(ctx, append(append([]string(nil), before...), after...)); err != nil {
 		return nil, err
 	}
-	if err := RunHookJobs(ctx, eng, intent.Stack, cfg, before); err != nil {
+	if err := RunHookJobs(ctx, engine, intent.Stack, cfg, before); err != nil {
 		return nil, err
 	}
 	return func() error {
-		if err := RunHookJobs(ctx, eng, intent.Stack, cfg, after); err != nil {
+		if err := RunHookJobs(ctx, engine, intent.Stack, cfg, after); err != nil {
 			return fmt.Errorf("removed; afterDown failed: %w", err)
 		}
 		return nil
@@ -40,12 +39,12 @@ func PrepareDownHooks(ctx context.Context, e DownEngine, intent *orchestrator.Re
 // PlanDownHooks verifies the definitions as PrepareDownHooks does and returns
 // the beforeDown and afterDown jobs that removal runs, after checking that each
 // can run. It changes nothing.
-func PlanDownHooks(ctx context.Context, e DownEngine, intent *orchestrator.RemovalIntent, cfg *Config) (before, after []string, err error) {
+func PlanDownHooks(ctx context.Context, engine orchestrator.Engine, intent *orchestrator.RemovalIntent, cfg *Config) (before, after []string, err error) {
 	for _, r := range intent.Resources {
 		if intent.DownHookDigests[r.ID] == "" && (cfg == nil || cfg.Services[r.Service] == nil || cfg.Services[r.Service].Hooks == nil) {
 			continue
 		}
-		live, err := e.InspectConfig(ctx, r.Name)
+		live, err := engine.InspectConfig(ctx, r.Name)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -74,11 +73,7 @@ func PlanDownHooks(ctx context.Context, e DownEngine, intent *orchestrator.Remov
 	if len(before)+len(after) == 0 {
 		return nil, nil, nil
 	}
-	eng, ok := e.(orchestrator.Engine)
-	if !ok {
-		return nil, nil, fmt.Errorf("down job engine unavailable")
-	}
-	if err := (&jobRun{cfg: cfg, engine: eng, stack: intent.Stack}).preflight(ctx, append(append([]string(nil), before...), after...)); err != nil {
+	if err := (&jobRun{cfg: cfg, engine: engine, stack: intent.Stack}).preflight(ctx, append(append([]string(nil), before...), after...)); err != nil {
 		return nil, nil, err
 	}
 	return before, after, nil

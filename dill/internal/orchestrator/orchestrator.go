@@ -173,6 +173,7 @@ type LogOptions struct {
 // context: failure cleanup can use a fresh context after deployment cancellation.
 type Engine interface {
 	ImageKeeper
+	JobEngine
 
 	// PullImage pulls the named image from its registry, writing download
 	// progress to w. Implementations write one line per progress update.

@@ -291,10 +291,8 @@ func runRm(ctx context.Context, opts commandOptions, args []string) error {
 	// Only a whole-stack rm clears job records.
 	var jobs []string
 	if len(args) == 0 {
-		if je, ok := any(engine).(orchestrator.JobEngine); ok {
-			if jobs, err = je.ListJobs(ctx, sn); err != nil {
-				return fmt.Errorf("listing job containers: %w", err)
-			}
+		if jobs, err = engine.ListJobs(ctx, sn); err != nil {
+			return fmt.Errorf("listing job containers: %w", err)
 		}
 	}
 	if len(names) == 0 && len(jobs) == 0 {

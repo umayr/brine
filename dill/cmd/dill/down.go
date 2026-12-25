@@ -118,13 +118,11 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 			return err
 		}
 		order.SortNames(names)
-		if jobs, ok := engine.(orchestrator.JobEngine); ok {
-			retained, err := jobs.ListJobs(ctx, sn)
-			if err != nil {
-				return err
-			}
-			names = append(names, retained...)
+		retained, err := engine.ListJobs(ctx, sn)
+		if err != nil {
+			return err
 		}
+		names = append(names, retained...)
 		for _, name := range names {
 			fmt.Fprintf(opts.output(), "would remove %s\n", name)
 		}
@@ -213,11 +211,9 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 		return err
 	}
 	order.SortResources(intent.Resources)
-	var jobs []string
-	if je, ok := any(engine).(orchestrator.JobEngine); ok {
-		if jobs, err = je.ListJobs(ctx, sn); err != nil {
-			return errors.Join(listErr, fmt.Errorf("listing job containers: %w", err))
-		}
+	jobs, err := engine.ListJobs(ctx, sn)
+	if err != nil {
+		return errors.Join(listErr, fmt.Errorf("listing job containers: %w", err))
 	}
 	imageIDs := map[string]string{}
 	var imageErrors []error
@@ -243,14 +239,12 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 	for _, resource := range intent.Resources {
 		scope.Leaving[resource.ID] = true
 	}
-	if je, ok := any(engine).(orchestrator.JobEngine); ok {
-		for _, name := range jobs {
-			state, err := je.InspectJob(ctx, name)
-			if err != nil {
-				return fmt.Errorf("inspect job container %s: %w", name, err)
-			}
-			scope.Leaving[state.ID] = true
+	for _, name := range jobs {
+		state, err := engine.InspectJob(ctx, name)
+		if err != nil {
+			return fmt.Errorf("inspect job container %s: %w", name, err)
 		}
+		scope.Leaving[state.ID] = true
 	}
 	if *deleteVolumes {
 		if _, ok := orchestrator.Unwrap(engine).(orchestrator.OwnedEngine); !ok {

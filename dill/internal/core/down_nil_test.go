@@ -13,7 +13,7 @@ func TestDownRejectsNilDependencies(t *testing.T) {
 	tests := []struct {
 		name   string
 		ctx    context.Context
-		engine core.DownEngine
+		engine core.DeployEngine
 	}{
 		{"nil context", nil, f},
 		{"nil engine", context.Background(), nil},

@@ -84,20 +84,16 @@ type JobEngine interface {
 
 // RemoveJobs removes the stack's job containers and with them the recorded
 // outcomes. Running jobs are stopped first if stopRunning, and otherwise kept.
-// Engines without job support have none. It returns the names it removed.
-func RemoveJobs(ctx context.Context, engine RemovalEngine, stack string, stopRunning bool) ([]string, error) {
-	jobs, ok := engine.(JobEngine)
-	if !ok {
-		return nil, nil
-	}
-	names, err := jobs.ListJobs(ctx, stack)
+// It returns the names it removed.
+func RemoveJobs(ctx context.Context, engine Engine, stack string, stopRunning bool) ([]string, error) {
+	names, err := engine.ListJobs(ctx, stack)
 	if err != nil {
 		return nil, &ResourceError{Operation: "list job containers", Resource: stack, Err: err}
 	}
 	var removed []string
 	var errs []error
 	for _, name := range names {
-		state, err := jobs.InspectJob(ctx, name)
+		state, err := engine.InspectJob(ctx, name)
 		if errors.Is(err, ErrNotFound) {
 			continue
 		}
@@ -111,7 +107,7 @@ func RemoveJobs(ctx context.Context, engine RemovalEngine, stack string, stopRun
 			err = engine.StopService(ctx, state.ID)
 		}
 		if err == nil {
-			err = jobs.RemoveJob(ctx, state.ID)
+			err = engine.RemoveJob(ctx, state.ID)
 		}
 		if err != nil {
 			errs = append(errs, &ResourceError{Operation: "remove job container (resource may be retained)", Resource: name, Err: err})

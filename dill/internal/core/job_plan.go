@@ -40,10 +40,6 @@ func PlanJob(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 		return nil, err
 	}
 	r := jobRun{engine: engine, stack: stack, cfg: cfg, named: name, retry: retry}
-	e, err := r.jobEngine()
-	if err != nil {
-		return nil, err
-	}
 	var steps []JobStep
 	seen := map[string]bool{}
 	var visit func(string) error
@@ -60,7 +56,7 @@ func PlanJob(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 			if err := r.requireSuccess(ctx, n, j); err != nil {
 				return err
 			}
-			last, err := r.read(ctx, e, n, j, "")
+			last, err := r.read(ctx, n, j, "")
 			if err != nil {
 				return err
 			}
@@ -72,7 +68,7 @@ func PlanJob(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 				return err
 			}
 		}
-		last, err := r.read(ctx, e, n, j, "")
+		last, err := r.read(ctx, n, j, "")
 		if err != nil {
 			return err
 		}

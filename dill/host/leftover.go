@@ -247,22 +247,18 @@ func (a *applyRun) removeMark(ctx context.Context, engine any, l *leftover) erro
 // stopLeftover stops the snapshot container of an acknowledged request, and
 // removes it once the engine confirms that it is not running.
 func (a *applyRun) stopLeftover(ctx context.Context, engine orchestrator.Engine, l *leftover) error {
-	jobs, ok := engine.(orchestrator.JobEngine)
-	if !ok {
-		return l.refusal(a.stack)
-	}
 	c, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
 	// A stop that reports an error may still have worked, so only what the
 	// engine says next decides.
 	stopErr := engine.StopService(c, l.container)
-	switch state, err := jobs.InspectJob(c, l.container); {
+	switch state, err := engine.InspectJob(c, l.container); {
 	case errors.Is(err, orchestrator.ErrNotFound):
 		return nil
 	case err != nil || state.Running || !state.Exited && !state.Created:
 		return errors.Join(l.refusal(a.stack), stopErr, err)
 	}
-	return jobs.RemoveJob(c, l.container)
+	return engine.RemoveJob(c, l.container)
 }
 
 // note is added to what the result says of a service's container.

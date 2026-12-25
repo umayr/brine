@@ -347,17 +347,13 @@ func consumersFirst(resources []orchestrator.OwnedResource, lives map[string]*or
 
 // jobContainers lists the containers the stack's jobs left, with their IDs.
 func jobContainers(ctx context.Context, engine orchestrator.Engine, stack string) ([]jobContainer, error) {
-	jobs, ok := engine.(orchestrator.JobEngine)
-	if !ok {
-		return nil, nil
-	}
-	names, err := jobs.ListJobs(ctx, stack)
+	names, err := engine.ListJobs(ctx, stack)
 	if err != nil {
 		return nil, err
 	}
 	var out []jobContainer
 	for _, name := range names {
-		state, err := jobs.InspectJob(ctx, name)
+		state, err := engine.InspectJob(ctx, name)
 		if errors.Is(err, orchestrator.ErrNotFound) {
 			continue
 		}

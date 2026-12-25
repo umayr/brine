@@ -9,16 +9,6 @@ import (
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
-// DownEngine is the explicit engine capability needed for stack-wide cleanup.
-// ListStack must return only names bearing this stack's managed labels. InspectConfig
-// must return authoritative IDs and labels; mutation methods must accept IDs.
-type DownEngine interface {
-	ListStack(context.Context, string) ([]string, error)
-	InspectConfig(context.Context, string) (*LiveConfig, error)
-	StopService(context.Context, string) error
-	RemoveService(context.Context, string) error
-}
-
 // DownEvent records an attempted phase. A nil error does not prove deletion:
 // the resource may already be absent.
 type DownEvent struct {
@@ -40,11 +30,11 @@ type DownResult struct{ Events []DownEvent }
 // known-secret downgrade guards, checked or qualified operations, or any
 // authorization requirement. Service integration is not yet authorized.
 // Progress, if non-nil, runs synchronously before removal.
-func Down(ctx context.Context, engine DownEngine, stack string, progress func(string, string)) (DownResult, error) {
+func Down(ctx context.Context, engine orchestrator.Engine, stack string, progress func(string, string)) (DownResult, error) {
 	return DownWithConfig(ctx, engine, stack, nil, progress)
 }
 
-func DownWithConfig(ctx context.Context, engine DownEngine, stack string, cfg *Config, progress func(string, string)) (DownResult, error) {
+func DownWithConfig(ctx context.Context, engine orchestrator.Engine, stack string, cfg *Config, progress func(string, string)) (DownResult, error) {
 	var result DownResult
 	if ctx == nil {
 		return result, fmt.Errorf("context is required")
@@ -76,7 +66,7 @@ func DownWithConfig(ctx context.Context, engine DownEngine, stack string, cfg *C
 
 // DownConnection is an explicitly opened engine connection owned by its caller.
 type DownConnection interface {
-	DownEngine
+	orchestrator.Engine
 	Close() error
 }
 

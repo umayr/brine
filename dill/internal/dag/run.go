@@ -55,13 +55,6 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	for _, n := range g.nodes {
-		if n.waitCompletion {
-			if _, ok := engine.(exitWaiter); !ok {
-				return fmt.Errorf("engine cannot observe dependency completion")
-			}
-		}
-	}
 	if !g.preflighted {
 		if err := g.Preflight(ctx, engine, stackName, timeout, actions, mkSink); err != nil {
 			return err
@@ -428,7 +421,7 @@ func (r *run) succeeded(ctx context.Context, n *node, id string) (bool, error) {
 	if status.State != "exited" && status.State != "stopped" {
 		return false, nil
 	}
-	job, err := r.engine.(exitWaiter).InspectJob(ctx, id)
+	job, err := r.engine.InspectJob(ctx, id)
 	if err != nil || !job.Exited {
 		return false, unknown
 	}

@@ -437,13 +437,11 @@ func (c *moveCall) containers(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if jobs, ok := c.engine.(orchestrator.JobEngine); ok {
-		more, err := jobs.ListJobs(ctx, c.stack)
-		if err != nil {
-			return nil, err
-		}
-		names = append(names, more...)
+	more, err := c.all.ListJobs(ctx, c.stack)
+	if err != nil {
+		return nil, err
 	}
+	names = append(names, more...)
 	slices.Sort(names)
 	return slices.Compact(names), nil
 }

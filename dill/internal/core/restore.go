@@ -170,8 +170,7 @@ func (r *snapshotRun) restore(ctx context.Context, name string) error {
 		return e
 	}
 	markers, ok := r.engine.(orchestrator.SnapshotMarkerEngine)
-	jobs, isJobs := r.engine.(orchestrator.JobEngine)
-	if !ok || !isJobs {
+	if !ok {
 		return refuse(SnapshotFailed, "nothing here can run it")
 	}
 	runID, err := r.notes.Restoring(name, need.restore.SnapshotID, need.current)
@@ -248,7 +247,7 @@ func (r *snapshotRun) restore(ctx context.Context, name string) error {
 		r.mu.Unlock()
 		return nil
 	}
-	if failure := r.restoreContainer(ctx, need, jobs, runID, remove, abandon, refuse); failure != nil {
+	if failure := r.restoreContainer(ctx, need, runID, remove, abandon, refuse); failure != nil {
 		return failure
 	}
 	r.at("restore-ran")
@@ -294,7 +293,7 @@ func (r *snapshotRun) lost(need *restoreNeed, failure *SnapshotError) error {
 
 type restoreRefusal = func(SnapshotState, string, ...any) *SnapshotError
 
-func (r *snapshotRun) restoreContainer(ctx context.Context, need *restoreNeed, jobs orchestrator.JobEngine, runID string,
+func (r *snapshotRun) restoreContainer(ctx context.Context, need *restoreNeed, runID string,
 	remove func() error, abandon func(string, ...any) error, refuse restoreRefusal) error {
 	name := need.service
 	workload := config.SnapshotWorkload(name)
@@ -309,7 +308,7 @@ func (r *snapshotRun) restoreContainer(ctx context.Context, need *restoreNeed, j
 		env = append(env, k+"="+v)
 	}
 	sort.Strings(env)
-	created, err := jobs.CreateJob(ctx, orchestrator.JobSpec{Name: orchestrator.SnapshotContainerName(r.stack, name), Image: need.spec.Image,
+	created, err := r.engine.CreateJob(ctx, orchestrator.JobSpec{Name: orchestrator.SnapshotContainerName(r.stack, name), Image: need.spec.Image,
 		Command: need.spec.Restore, Env: env, User: need.spec.User, Network: r.stack, Stack: r.stack, Mounts: mounts, Secrets: secrets,
 		Labels: map[string]string{
 			orchestrator.JobStackLabel:        r.stack,
@@ -324,7 +323,7 @@ func (r *snapshotRun) restoreContainer(ctx context.Context, need *restoreNeed, j
 	discard := func() {
 		cleanup, done := context.WithTimeout(context.WithoutCancel(ctx), snapshotStopTimeout)
 		defer done()
-		_ = jobs.RemoveJob(cleanup, created)
+		_ = r.engine.RemoveJob(cleanup, created)
 	}
 	if err := remove(); err != nil {
 		discard()
@@ -336,8 +335,8 @@ func (r *snapshotRun) restoreContainer(ctx context.Context, need *restoreNeed, j
 	defer cancel()
 	var result orchestrator.JobResult
 	if err = wait.Err(); err == nil {
-		if err = jobs.StartJob(wait, created); err == nil {
-			result, err = jobs.WaitJob(wait, created)
+		if err = r.engine.StartJob(wait, created); err == nil {
+			result, err = r.engine.WaitJob(wait, created)
 		}
 	}
 	switch {
@@ -355,11 +354,11 @@ func (r *snapshotRun) restoreContainer(ctx context.Context, need *restoreNeed, j
 	// One that the engine says was never started changed nothing.
 	check, done := context.WithTimeout(context.WithoutCancel(ctx), snapshotStopTimeout)
 	defer done()
-	if state, err := jobs.InspectJob(check, created); err == nil && state.Created && !state.Running && !state.Exited {
+	if state, err := r.engine.InspectJob(check, created); err == nil && state.Created && !state.Running && !state.Exited {
 		discard()
 		return abandon("the command never started")
 	}
-	if !r.stop(ctx, jobs, created) {
+	if !r.stop(ctx, created) {
 		failure.State, failure.Writing = SnapshotUnknown, true
 		return r.lost(need, failure)
 	}

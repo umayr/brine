@@ -226,24 +226,19 @@ func waitReady(ctx context.Context, engine orchestrator.Engine, containerID stri
 
 var errBlockedBySoftFailure = errors.New("required dependency condition failed")
 
-// Down queries the engine for all containers in the stack and stops + removes them.
-// It does not require the config file — it relies solely on the dill.stack label.
-type DownEngine interface {
-	orchestrator.RemovalEngine
-	ListStack(context.Context, string) ([]string, error)
-}
-
 // DownEvent reports an attempted capture or removal.
 type DownEvent func(phase, name string, err error)
 
-func Down(ctx context.Context, engine DownEngine, stackName string, prog Progress) error {
+// Down queries the engine for all containers in the stack and stops + removes them.
+// It does not require the config file — it relies solely on the dill.stack label.
+func Down(ctx context.Context, engine orchestrator.Engine, stackName string, prog Progress) error {
 	return DownWithEvents(ctx, engine, stackName, prog, nil)
 }
 
-func DownWithEvents(ctx context.Context, engine DownEngine, stackName string, prog Progress, event DownEvent) error {
+func DownWithEvents(ctx context.Context, engine orchestrator.Engine, stackName string, prog Progress, event DownEvent) error {
 	return DownWithHookEvents(ctx, engine, stackName, nil, prog, nil, event)
 }
-func DownWithHookEvents(ctx context.Context, engine DownEngine, stackName string, order *RemovalOrder, prog Progress, prepare func(*orchestrator.RemovalIntent) (func() error, error), event DownEvent) error {
+func DownWithHookEvents(ctx context.Context, engine orchestrator.Engine, stackName string, order *RemovalOrder, prog Progress, prepare func(*orchestrator.RemovalIntent) (func() error, error), event DownEvent) error {
 	names, err := engine.ListStack(ctx, stackName)
 	if err != nil {
 		return fmt.Errorf("listing stack %q: %w", stackName, err)
@@ -330,12 +325,12 @@ func DownWithHookEvents(ctx context.Context, engine DownEngine, stackName string
 
 // DownIntent applies only identities captured before the caller confirmed.
 // It removes no network: its caller, a teardown, removes the stack's own.
-func DownIntent(ctx context.Context, engine DownEngine, intent *orchestrator.RemovalIntent, order *RemovalOrder, prog Progress) error {
+func DownIntent(ctx context.Context, engine orchestrator.Engine, intent *orchestrator.RemovalIntent, order *RemovalOrder, prog Progress) error {
 	return removeIntent(ctx, engine, intent, order, prog, nil, nil)
 }
 
 // removeIntent removes the containers of intent, then runs after if all went.
-func removeIntent(ctx context.Context, engine DownEngine, intent *orchestrator.RemovalIntent, order *RemovalOrder, prog Progress, event DownEvent, after func() error) error {
+func removeIntent(ctx context.Context, engine orchestrator.Engine, intent *orchestrator.RemovalIntent, order *RemovalOrder, prog Progress, event DownEvent, after func() error) error {
 	var errs []error
 	for _, resource := range intent.Resources {
 		name := resource.Name
