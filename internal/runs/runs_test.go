@@ -17,13 +17,13 @@ import (
 // fake answers each stack's step with the state named for it, and records what
 // was sent.
 type fake struct {
-	plan, apply map[string]string
+	plan, apply map[string]State
 	sent        []string
 	missed      []string
 	during      func()
 }
 
-func (f *fake) step(states map[string]string, stack, fallback string) Step {
+func (f *fake) step(states map[string]State, stack string, fallback State) Step {
 	state := states[stack]
 	if state == "" {
 		state = fallback
@@ -96,8 +96,8 @@ func latest(t *testing.T, s *Service, id string) Execution {
 	return v.Executions[0]
 }
 
-func states(e Execution) []string {
-	var out []string
+func states(e Execution) []State {
+	var out []State
 	for _, st := range e.Steps {
 		out = append(out, st.State)
 	}
@@ -116,8 +116,8 @@ func planned(t *testing.T, s *Service, id string) Execution {
 func yes() bool { return true }
 
 func TestARunGoesInOrderAndStopsAtTheFirstStepThatDidNotSucceed(t *testing.T) {
-	for _, end := range []string{Failed, Refused, Waiting, Unknown} {
-		f := &fake{apply: map[string]string{"b": end}}
+	for _, end := range []State{Failed, Refused, Waiting, Unknown} {
+		f := &fake{apply: map[string]State{"b": end}}
 		s, _ := open(t, f)
 		run := save(t, s, Run{}, "a", "b", "c")
 		e := planned(t, s, run.ID)
@@ -129,7 +129,7 @@ func TestARunGoesInOrderAndStopsAtTheFirstStepThatDidNotSucceed(t *testing.T) {
 		}
 		s.Wait()
 		e = latest(t, s, run.ID)
-		if want := []string{Succeeded, end, NotRun}; e.State != Stopped || !slices.Equal(states(e), want) {
+		if want := []State{Succeeded, end, NotRun}; e.State != Stopped || !slices.Equal(states(e), want) {
 			t.Errorf("%s: %s %v, want %v", end, e.State, states(e), want)
 		}
 		if !slices.Equal(f.sent, []string{"a", "b"}) || e.Steps[1].State != end {
@@ -139,7 +139,7 @@ func TestARunGoesInOrderAndStopsAtTheFirstStepThatDidNotSucceed(t *testing.T) {
 }
 
 func TestOnlyAFreshPlanByTheSamePersonStarts(t *testing.T) {
-	f := &fake{plan: map[string]string{"b": Refused}}
+	f := &fake{plan: map[string]State{"b": Refused}}
 	s, _ := open(t, f)
 	run := save(t, s, Run{}, "a", "b")
 	ctx := context.Background()
@@ -148,7 +148,7 @@ func TestOnlyAFreshPlanByTheSamePersonStarts(t *testing.T) {
 	if e.State != Blocked || !errors.Is(s.Start(ctx, run.ID, e.ID, alice, yes), ErrNotPlanned) {
 		t.Fatalf("a blocked plan started: %s", e.State)
 	}
-	f.plan = map[string]string{"b": UpToDate}
+	f.plan = map[string]State{"b": UpToDate}
 	e = planned(t, s, run.ID)
 	if err := s.Start(ctx, run.ID, e.ID, Person{By: "user:bob"}, yes); !errors.Is(err, ErrNotPlanned) {
 		t.Errorf("another person's plan: %v", err)
@@ -211,13 +211,13 @@ func TestARestartInterruptsAndNeverGoesOn(t *testing.T) {
 	again := Open(path, f)
 	got := latest(t, again, run.ID)
 	again.Wait()
-	if want := []string{Succeeded, NotRun}; got.State != Interrupted || !slices.Equal(states(got), want) || len(f.sent) != 0 {
+	if want := []State{Succeeded, NotRun}; got.State != Interrupted || !slices.Equal(states(got), want) || len(f.sent) != 0 {
 		t.Fatalf("%s %v sent %v", got.State, states(got), f.sent)
 	}
 }
 
 func TestBrineStopsWithAStepInFlight(t *testing.T) {
-	f := &fake{apply: map[string]string{"a": Running}}
+	f := &fake{apply: map[string]State{"a": Running}}
 	s, _ := open(t, f)
 	run := save(t, s, Run{}, "a", "b")
 	e := planned(t, s, run.ID)
@@ -225,7 +225,7 @@ func TestBrineStopsWithAStepInFlight(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Wait()
-	if e := latest(t, s, run.ID); e.State != Stopped || !slices.Equal(states(e), []string{Unknown, NotRun}) {
+	if e := latest(t, s, run.ID); e.State != Stopped || !slices.Equal(states(e), []State{Unknown, NotRun}) {
 		t.Errorf("no final answer: %s %v", e.State, states(e))
 	}
 	e = planned(t, s, run.ID)
@@ -235,7 +235,7 @@ func TestBrineStopsWithAStepInFlight(t *testing.T) {
 	}
 	s.Wait()
 	all, _ := s.List()
-	if e := all[0].Executions[0]; e.State != Interrupted || !slices.Equal(states(e), []string{Running, NotRun}) || e.Ended.IsZero() {
+	if e := all[0].Executions[0]; e.State != Interrupted || !slices.Equal(states(e), []State{Running, NotRun}) || e.Ended.IsZero() {
 		t.Errorf("stopping: %s %v", e.State, states(e))
 	}
 	if e := latest(t, s, run.ID); e.Steps[0].State != Succeeded {
@@ -258,7 +258,7 @@ func TestNothingIsSentThatCouldNotBeWrittenDown(t *testing.T) {
 	}
 	s.Wait()
 	e = latest(t, s, run.ID)
-	if e.State != Stopped || e.Reason != "not_recorded" || !slices.Equal(states(e), []string{Succeeded, NotRun}) || !slices.Equal(f.sent, []string{"a"}) {
+	if e.State != Stopped || e.Reason != "not_recorded" || !slices.Equal(states(e), []State{Succeeded, NotRun}) || !slices.Equal(f.sent, []string{"a"}) {
 		t.Fatalf("%s %s %v sent %v", e.State, e.Reason, states(e), f.sent)
 	}
 	before, _ := s.List()
@@ -397,7 +397,7 @@ func TestScheduledTimes(t *testing.T) {
 }
 
 func TestAStopGoesThroughItsStacksFromTheLast(t *testing.T) {
-	f := &fake{apply: map[string]string{"b": Failed}}
+	f := &fake{apply: map[string]State{"b": Failed}}
 	s, _ := open(t, f)
 	run := save(t, s, Run{Action: Stop}, "a", "b", "c")
 	plan, err := s.Plan(context.Background(), run.ID, alice)
