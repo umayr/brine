@@ -343,7 +343,7 @@ func main() {
 	answers, err := api.New(api.Deps{
 		Agent: ag, Stacks: st, Recipes: rs, Git: gr, Versions: p.Versions, Timeouts: timeouts, DeployTimeout: deployTimeout, Engine: "docker",
 		Deploys: struct{ api.HostStacks }{}, Disk: service.Requests, Agents: &hosttest.DeployDir{},
-		Fetch: func(context.Context, string) error { return nil }, RemoveSecretFiles: nothing, OnDeleted: nothing,
+		Fetch: func(context.Context, string) error { return nil }, RemoveSecretFiles: nothing, OnDeleted: nothing, Marked: service.MarkedOn,
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -481,11 +481,13 @@ func scenarioContainers(scenario string) []engine.ContainerInfo {
 		loki.HealthStatus = &unhealthy
 		worker := loose("f6", "worker", "running", "Up 1 hour (unhealthy)")
 		worker.HealthStatus = &unhealthy
+		jellyfin := managed("c3", "jellyfin", "media", "exited", "Exited (137) 2 hours ago")
+		jellyfin.Killed = engine.KilledByStop
 		return []engine.ContainerInfo{
 			containers[0],
 			managed("b2", "prometheus", "observability", "exited", "Exited (137) 18 minutes ago"),
 			loki,
-			managed("c3", "jellyfin", "media", "exited", "Exited (0) 2 hours ago"),
+			jellyfin,
 			managed("c4", "sonarr", "media", "restarting", "Restarting (1) 5 seconds ago"),
 			containers[3],
 			loose("a1", "adhoc-job", "exited", "Exited (0) 4 hours ago"),

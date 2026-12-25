@@ -5,12 +5,13 @@ import (
 	"context"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -38,7 +39,7 @@ func (s *Service) Containers(ctx context.Context, host string) (map[string][]eng
 			ID: ct.GetId(), Name: ct.GetName(), Image: ct.GetImage(), State: ct.GetState(), Status: ct.GetStatus(),
 			Ports: ct.GetPorts(), Labels: ct.GetLabels(), Stack: ct.GetStack(),
 			HealthStatus: ct.HealthStatus, HealthConfigured: ct.HealthConfigured, RestartCount: ct.RestartCount,
-			HoldsStorage: ct.GetHoldsStorage(),
+			HoldsStorage: ct.GetHoldsStorage(), Killed: ct.GetKilled(),
 		}
 		if ct.GetCreatedAt() != nil {
 			info.Created = ct.GetCreatedAt().AsTime()
@@ -53,7 +54,7 @@ func (s *Service) Containers(ctx context.Context, host string) (map[string][]eng
 func ServiceContainers(stack string, list []engine.ContainerInfo) []engine.ContainerInfo {
 	out := slices.DeleteFunc(slices.Clone(list), func(c engine.ContainerInfo) bool {
 		_, job := c.Labels["dill.job"]
-		code, ok := exitCode(c.Status)
+		code, ok := engine.ExitCode(c.Status)
 		return job && c.State == "exited" && ok && code == 0
 	})
 	slices.SortStableFunc(out, func(a, b engine.ContainerInfo) int {
@@ -77,9 +78,9 @@ func CompareNames(a, b string) int {
 }
 
 // ContainerClass is the one reading of a container's reported state: running,
-// unhealthy, restarting, failed, paused, stopped, completed, aside (kept by an
-// update that did not end), waiting (for its storage) or unknown. code is set
-// only when it exited and the engine said with what.
+// unhealthy, restarting, failed, killed, paused, stopped, completed, aside (kept
+// by an update that did not end), waiting (for its storage) or unknown. code is
+// set only when it exited and the engine said with what.
 func ContainerClass(c engine.ContainerInfo) (class string, code *int) {
 	switch {
 	case engine.SetAside(c):
@@ -100,17 +101,21 @@ func ContainerClass(c engine.ContainerInfo) (class string, code *int) {
 	case "created":
 		return "stopped", nil
 	case "exited":
-		code, ok := exitCode(c.Status)
+		code, ok := engine.ExitCode(c.Status)
 		switch {
 		case !ok:
 			return "unknown", nil
-		case code != 0:
-			return "failed", &code
-		case c.Stack == "":
+		case code == 0 && c.Stack == "":
 			// An unmanaged container that exited 0 may be a finished one-off job.
 			return "completed", &code
+		// 143 is a program that was told to stop. 137 is one that was killed,
+		// which is also how the stop of one that ignores it ends.
+		case code == 0, code == 143, code == 137 && c.Killed == engine.KilledByStop:
+			return "stopped", &code
+		case code == 137 && c.Killed != engine.KilledByMemory:
+			return "killed", &code
 		}
-		return "stopped", &code
+		return "failed", &code
 	}
 	return "unknown", nil
 }
@@ -118,10 +123,9 @@ func ContainerClass(c engine.ContainerInfo) (class string, code *int) {
 // ContainerSays is the one rule of what a container says of its stack. The
 // stack's row, its alert, the headline and the header's count all read it.
 // wrong is what is wrong with it, or empty; for the state "unknown" it is that
-// nothing is known. stopped is set when Brine's records say the stack was
-// stopped.
-func ContainerSays(c engine.ContainerInfo, stopped bool) (state, wrong string) {
-	class, code := ContainerClass(c)
+// nothing is known.
+func ContainerSays(c engine.ContainerInfo) (state, wrong string) {
+	class, _ := ContainerClass(c)
 	switch class {
 	case "running":
 		return "run", ""
@@ -134,12 +138,9 @@ func ContainerSays(c engine.ContainerInfo, stopped bool) (state, wrong string) {
 	case "stopped", "completed", "paused":
 		return "stop", ""
 	case "failed":
-		// 143 is a container told to stop. 137 is also what a killed process
-		// leaves, so it means stopped only when Brine did the stopping.
-		if code != nil && (*code == 143 || *code == 137 && stopped) {
-			return "stop", ""
-		}
 		return "err", "crashed"
+	case "killed":
+		return "err", class
 	}
 	return "unknown", "not known"
 }
@@ -147,15 +148,19 @@ func ContainerSays(c engine.ContainerInfo, stopped bool) (state, wrong string) {
 // AppContainer is what a container of a stack says for the alert of a broken
 // app, by ContainerSays, so that it and Needs attention never disagree. A job's
 // container and one an update set aside say nothing: ok is false.
-func AppContainer(c engine.ContainerInfo, stack string, stopped bool) (service string, broken, unknown, running, ok bool) {
-	if c.Labels["dill.job"] != "" || c.Labels["dill.job-name"] != "" || engine.SetAside(c) {
+func AppContainer(c engine.ContainerInfo, stack string) (service string, broken, unknown, running, ok bool) {
+	if ofJob(c) || engine.SetAside(c) {
 		return "", false, false, false, false
 	}
-	state, wrong := ContainerSays(c, stopped)
+	state, wrong := ContainerSays(c)
 	unknown = state == "unknown"
 	// A health check that has not answered yet says neither way.
 	starting := c.HealthStatus != nil && *c.HealthStatus == "starting"
 	return ServiceOf(c, stack), wrong != "" && !unknown, unknown || wrong == "" && starting, state == "run", true
+}
+
+func ofJob(c engine.ContainerInfo) bool {
+	return c.Labels["dill.job"] != "" || c.Labels["dill.job-name"] != ""
 }
 
 var replicaSuffix = regexp.MustCompile(`[-_]\d+$`)
@@ -181,19 +186,6 @@ func ServiceOf(c engine.ContainerInfo, stack string) string {
 	return name
 }
 
-var exitCodePattern = regexp.MustCompile(`\((-?\d+)\)`)
-
-// exitCode reads the code from a Docker-style status such as "Exited (137) 3 minutes ago".
-// It reports false when the text carries none, so a missing code is never read as 0.
-func exitCode(status string) (int, bool) {
-	m := exitCodePattern.FindStringSubmatch(status)
-	if m == nil {
-		return 0, false
-	}
-	n, err := strconv.Atoi(m[1])
-	return n, err == nil
-}
-
 // Waits names the services of a stack that wait for storage, and since when.
 func (s *Service) Waits(st *store.Stack) ([]string, time.Time) {
 	if s == nil || s.waits == nil {
@@ -202,16 +194,33 @@ func (s *Service) Waits(st *store.Stack) ([]string, time.Time) {
 	return s.waits(st)
 }
 
-// MarkWaiting marks the containers of a stack that wait for storage.
-func (s *Service) MarkWaiting(st *store.Stack, list []engine.ContainerInfo) []engine.ContainerInfo {
+// Marked is a list with what only Brine knows of a stack's containers in it:
+// which wait for storage, and which were killed by Brine's own stop of the stack.
+func (s *Service) Marked(st *store.Stack, list []engine.ContainerInfo) []engine.ContainerInfo {
 	waits, _ := s.Waits(st)
-	if len(waits) == 0 {
-		return list
-	}
 	list = slices.Clone(list)
-	for i, c := range list {
-		if c.Stack == st.Name && c.HoldsStorage && c.State != "running" && slices.Contains(waits, ServiceOf(c, st.Name)) {
-			list[i].WaitsForStorage = true
+	stopped := sync.OnceValue(func() bool { return s.StoppedByBrine(st) })
+	for i := range list {
+		c := &list[i]
+		if c.Stack != st.Name {
+			continue
+		}
+		if c.HoldsStorage && c.State != "running" && slices.Contains(waits, ServiceOf(*c, st.Name)) {
+			c.WaitsForStorage = true
+		}
+		if class, _ := ContainerClass(*c); class == "killed" && !ofJob(*c) && stopped() {
+			c.Killed = engine.KilledByStop
+		}
+	}
+	return list
+}
+
+// MarkedOn is Marked for every one of the stacks that is on the host whose
+// containers these are.
+func (s *Service) MarkedOn(host string, stacks []*store.Stack, list []engine.ContainerInfo) []engine.ContainerInfo {
+	for _, st := range stacks {
+		if cmp.Or(st.Host, hostdeploy.LocalHost) == cmp.Or(host, hostdeploy.LocalHost) {
+			list = s.Marked(st, list)
 		}
 	}
 	return list
@@ -238,14 +247,13 @@ func (s *Service) UpdateState(ctx context.Context, st *store.Stack) (why string,
 	if err != nil {
 		return StackNotRead, false
 	}
-	containers := s.MarkWaiting(st, ServiceContainers(st.Name, read[st.Name]))
+	containers := s.Marked(st, ServiceContainers(st.Name, read[st.Name]))
 	if len(containers) == 0 {
 		return StackNoContainers, false
 	}
-	stoppedByBrine := s.StoppedByBrine(st)
 	stopped, up, unread := 0, false, false
 	for _, c := range containers {
-		switch state, wrong := ContainerSays(c, stoppedByBrine); {
+		switch state, wrong := ContainerSays(c); {
 		case state == "stop" && wrong == "":
 			stopped++
 		case state == "unknown":

@@ -89,7 +89,8 @@ func (h *containerPages) containerGroup(w http.ResponseWriter, r *http.Request) 
 	}
 	g.limit(mayOf(r))
 	if kind == kindContainers {
-		g.Tree = containerTree(g.ID, g.Name, h.namedImages(g.Containers), h.brineStacks(), g.State == groupStale)
+		stacks := h.brineStacks()
+		g.Tree = containerTree(g.ID, g.Name, h.marked(g.ID, stacks, g.Containers), stacks, g.State == groupStale)
 		g.Tree.offerBring(mayOf(r))
 	}
 	h.render(w, "container-group", g)
@@ -152,7 +153,7 @@ func (h *containerPages) hostContainerDetail(w http.ResponseWriter, r *http.Requ
 	data := &containerDetailData{
 		pageData:         h.head(r, "containers").under("/containers?host=" + host.ID),
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: host.Name, Href: "/containers?host=" + host.ID}, {Label: c.Name}},
-		Container:        shownLabels(r, &h.namedImages([]engine.ContainerInfo{*c})[0]),
+		Container:        shownLabels(r, &h.marked(host.ID, h.brineStacks(), []engine.ContainerInfo{*c})[0]),
 		MetricsAvailable: remoteMetrics(host, h.fleet.engines.Engine(host.ID)),
 		ConsoleAvailable: h.console.consoleShown(r, host.ID) && engine.ConsoleCandidate(c),
 		Remote: &remoteContainer{
@@ -333,7 +334,7 @@ func (h *containerPages) hostChanged(w http.ResponseWriter, r *http.Request, hos
 		notice.Text = "The result is unknown; the container was read again."
 	}
 	setNotice(w, notice)
-	h.renderChanged(w, r, c)
+	h.renderChanged(w, r, host.ID, c)
 }
 
 // detailActions are start, stop and restart. A container Dill manages has its

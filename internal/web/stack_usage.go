@@ -280,8 +280,8 @@ func sumUsage(stack string, containers []engine.ContainerInfo, samples []*engine
 }
 
 // serviceMark is one container's mark, by the rule of the stack's row.
-func serviceMark(c engine.ContainerInfo, stopped bool) string {
-	switch state, level, _ := containerSays(c, stopped); {
+func serviceMark(c engine.ContainerInfo) string {
+	switch state, level, _ := containerSays(c); {
 	case level != "":
 		return level
 	case state == "run":

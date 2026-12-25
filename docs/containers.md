@@ -12,6 +12,30 @@ A container that the engine restarted and that has not yet stayed up for two
 minutes is **Restarting**, not Running, everywhere including the API. A crash
 loop therefore reads the same on every load.
 
+### Stopped, crashed or killed
+
+Every page, alert and [run](runs.md#stopped-stacks) goes by one rule:
+
+| How it ended | Shown as |
+|---|---|
+| Exit code 0 or 143 | Stopped |
+| 137, and it was stopped | Stopped |
+| 137, out of memory | Crashed |
+| 137 otherwise | **Was killed**: as wrong as a crash |
+| Any other code, or dead | Crashed |
+| The engine gives no code | State not known |
+
+137 is a killed program, which is also how a stop ends when the program ignores it.
+It was stopped when Brine stopped its stack, when Podman says that someone stopped
+it, or when Docker leaves it down although its restart policy is `always` or
+`unless-stopped`: Docker starts such a container again after a crash. If the
+engine cannot be asked, it stays **was killed**. See the
+[limits](known-limits.md#stopped-or-killed).
+
+Brine asks the engine once for each container that ended with 137, and again only
+when it has run since: with 60 of them, 60 short reads on Podman and 120 on
+Docker, then none. After a read that failed it waits a minute.
+
 - A Dill-managed container's Start, Stop and Restart run Dill for its one service
   through the stack, and refuse if the stack or labels cannot be confirmed. An
   unconfirmed result is **unknown**.

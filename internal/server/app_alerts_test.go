@@ -28,8 +28,11 @@ func TestAppSamplesUseTheRuleOfNeedsAttention(t *testing.T) {
 		container("dead", "exited", "Exited (1) 1 minute ago", ""),
 		container("once", "exited", "Exited (0) 1 minute ago", ""),
 		container("asked", "exited", "Exited (143) 1 minute ago", ""),
+		container("killed", "exited", "Exited (137) 1 minute ago", ""),
+		container("ended", "exited", "Exited (137) 1 minute ago", ""),
 		job,
 	}
+	containers[7].Killed = engine.KilledByStop
 	health := make([]webhooks.Observation, len(containers))
 	for i := range health {
 		health[i] = webhooks.Observation{Availability: "not_configured"}
@@ -43,7 +46,7 @@ func TestAppSamplesUseTheRuleOfNeedsAttention(t *testing.T) {
 		return out[0]
 	}
 	got := sample()
-	if !reflect.DeepEqual(got.Broken, []string{"loop", "sick", "dead"}) || !reflect.DeepEqual(got.Running, []string{"web"}) || got.Unknown {
+	if !reflect.DeepEqual(got.Broken, []string{"loop", "sick", "dead", "killed"}) || !reflect.DeepEqual(got.Running, []string{"web"}) || got.Unknown {
 		t.Fatalf("%+v", got)
 	}
 	// A running container whose health cannot be read, or has not answered,

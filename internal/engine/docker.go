@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -26,6 +25,7 @@ import (
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/docker/go-connections/nat"
+	"github.com/docker/go-units"
 
 	dillhost "github.com/umayr/brine/dill/host"
 )
@@ -38,6 +38,9 @@ type DockerEngine struct {
 
 	restartMu    sync.Mutex
 	restartCache map[string]restartSample
+
+	killedMu sync.Mutex
+	killed   map[string]killedAnswer
 
 	// podmanAskAfter is when the engine may next be asked for Podman's list
 	// (Unix nanoseconds; 0: any time): notPodmanFor after it answered that it
@@ -114,6 +117,7 @@ func (e *DockerEngine) ListContainers(ctx context.Context) ([]ContainerInfo, err
 }
 
 func (e *DockerEngine) listContainers(ctx context.Context) ([]ContainerInfo, error) {
+	asked := time.Now().Round(0)
 	list, err := e.cli.ContainerList(ctx, container.ListOptions{All: true})
 	if err != nil {
 		return nil, fmt.Errorf("list containers: %w", err)
@@ -124,6 +128,7 @@ func (e *DockerEngine) listContainers(ctx context.Context) ([]ContainerInfo, err
 	}
 	e.fillHealth(ctx, out)
 	e.settleStates(ctx, out)
+	e.explainKilled(ctx, out, asked)
 	return out, nil
 }
 
@@ -166,8 +171,6 @@ func (e *DockerEngine) fillHealth(ctx context.Context, out []ContainerInfo) {
 	// deadline of their own.
 	ctx, cancel := context.WithTimeout(ctx, podmanHealthTimeout)
 	defer cancel()
-	dial := e.cli.Dialer()
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }, DisableKeepAlives: true}
 	// Until the list has been read, a failure or a stall holds off the next
 	// ask, so a Podman engine whose list is slow costs one budget a minute,
 	// not one on every list.
@@ -177,11 +180,7 @@ func (e *DockerEngine) fillHealth(ctx context.Context, out []ContainerInfo) {
 			e.podmanAskAfter.Store(time.Now().Add(podmanBackoff).UnixNano())
 		}
 	}()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://podman/v4.0.0/libpod/containers/json?all=true", nil)
-	if err != nil {
-		return
-	}
-	response, err := (&http.Client{Transport: transport}).Do(request)
+	response, err := e.podmanGet(ctx, "containers/json?all=true")
 	if err != nil {
 		return
 	}
@@ -303,6 +302,16 @@ func (e *DockerEngine) inspect(ctx context.Context, id string) (*ContainerInfo, 
 		info.State, info.Status = "restarting", "restarting"
 	case info.State == "stopped":
 		info.State, info.Status = "exited", "exited"
+	}
+	if info.State == "exited" {
+		// In the words of the list, which every page and rule reads.
+		info.Status = fmt.Sprintf("Exited (%d)", resp.State.ExitCode)
+		if ended, err := time.Parse(time.RFC3339Nano, resp.State.FinishedAt); err == nil && !ended.IsZero() {
+			info.Status += " " + units.HumanDuration(time.Since(ended)) + " ago"
+		}
+		one := []ContainerInfo{*info}
+		e.explainKilled(ctx, one, time.Time{})
+		info.Killed = one[0].Killed
 	}
 	configured := resp.Config.Healthcheck != nil && len(resp.Config.Healthcheck.Test) > 0 && resp.Config.Healthcheck.Test[0] != "NONE"
 	info.HealthConfigured = &configured
