@@ -262,7 +262,7 @@ that runs: on the stack list and stack page, in
 **Update**. Nothing is pulled or deployed by the check.
 
 - Deployed stacks are checked every six hours or so, again after a deploy, and
-  with **Check now**. **Settings → General** turns the background checks off. A
+  with **Check now**. **Settings → Updates** turns the background checks off. A
   registry that does not answer is left alone for longer each time.
 - The stack's host asks the registry itself, from the agent, with the
   [saved login](#private-registries), or else those in the agent's Docker
@@ -320,6 +320,34 @@ Updates → By itself**, in a browser session: which steps (**same tag**,
 A major version is never made by itself. It needs `--webhooks-enabled`, and
 [background checks](#newer-images) on.
 
+### Waiting before a new version
+
+A rule can wait some days before it takes a new version, so that one withdrawn
+the next day is not taken. **Settings → Updates** holds the default (0, no wait,
+until you set it; 3 is a good start), up to 30. A rule's own **Wait, in days**
+overrides it; empty means as in Settings.
+
+- A version's age counts from when Brine **first saw** it, not from its release.
+  Every check records that, also while no rule waits. A newly connected stack's
+  first versions therefore wait the full time; **Update now** takes one at once.
+- A tag that moves starts the wait again. While a newer version waits, the rule
+  takes the newest one that has waited, among those Brine has seen offered for
+  that step. Tags are listed once a day, so this can be a day late.
+- The rule's line on the stack page lists what waits and until when, with
+  **Update now**, which is the usual update or **Change version**, with its
+  review. `GET .../update-rule` lists the same.
+- Of the same tags, a waiting rule pulls only the images that have waited, not
+  those of jobs.
+- Just before a waited update, the registry is asked once more whether the tag
+  still has that image. If it has moved, the update is left. With no answer it is
+  tried again, like an update of a busy host.
+- On a host with an older agent no earlier version is taken while a newer one
+  waits.
+
+Only a rule that waits asks more of a registry, and only `HEAD` requests: up to
+three earlier tags when tags are listed, once a day, and one per image for an
+update about to be made.
+
 Inside those hours Brine makes the updates its check has already found, one stack
 at a time on each host. Each is the stack's ordinary update: it saves data first
 when the recipe says how, follows the stack's
@@ -337,7 +365,9 @@ under the rule's name.
   without review, as the recipe's limit says. Several updates in a row can push out
   a copy you still want: raise the limit if so.
 - Each update is tried once in a window. One that has not started when the window
-  ends waits for the next; one under way is not cut off.
+  ends waits for the next; one under way is not cut off. While the host is busy,
+  offline or not ready, it is tried again after 1, 2, 4 minutes and so on, for
+  about two hours.
 
 It stops for a person, and says why in **History** and in one
 [alert](alerts.md), when:
@@ -354,7 +384,7 @@ It stops for a person, and says why in **History** and in one
 - the host cannot do it: its agent is too old, or it cannot roll back and the
   stack asks for it.
 
-A rule asks no registry anything. In its hours it reads Brine's own records once
+A rule that does not wait asks no registry anything. In its hours it reads Brine's own records once
 a minute, for 20 stacks too; an update costs what pressing **Update** does.
 
 ## Jobs

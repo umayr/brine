@@ -28,7 +28,9 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
   await signIn(page, 'admin', original);
   await signIn(other, 'admin', original);
   const settings = page.getByRole('navigation', { name: 'Settings sections' });
+  await page.getByRole('button', { name: 'Settings: General' }).click();
   await settings.getByRole('link', { name: 'Appearance' }).click();
+  await page.getByRole('button', { name: 'Settings: Appearance' }).click();
   await settings.getByRole('link', { name: 'General' }).click();
   await expect(page.getByRole('heading', { name: 'General' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
@@ -36,7 +38,7 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
   const signin = page.getByRole('region', { name: 'Sign-in' });
   const dialog = page.getByRole('dialog');
   const password = dialog.getByLabel('Current password');
-  await expect(page.getByLabel('Current password')).toBeHidden();
+  await expect(page.getByLabel('Current password').filter({ visible: true })).toHaveCount(0);
   expect((await page.content()).includes(originalToken)).toBe(false);
   const metrics = page.getByRole('region', { name: 'Metrics key' });
   const keyStatus = async (key, path = '/metrics') => (await request.get(root + path, {

@@ -24,7 +24,10 @@
       <label for="repo-folder">Folder to look in</label>
       <input class="ui-input ui-mono" id="repo-folder" name="folder" placeholder="all of it" autocapitalize="off" spellcheck="false">
       <label for="repo-poll">Poll interval</label>
-      <input class="ui-input ui-mono" id="repo-poll" name="poll_interval" placeholder="5m">
+      <input class="ui-input ui-mono" id="repo-poll" name="poll_interval" value="{{.Defaults.Interval}}" placeholder="5m">
+      <div class="ui-form-wide repo-check"><label class="repo-pick"><input type="checkbox" class="ui-checkbox ui-checkbox-sm" name="submodules" value="on"{{if .Defaults.Submodules}} checked{{end}}><span>Fetch submodules</span></label>
+      <p class="ui-note">From the repository's own host, and the hosts in <a href="/settings/git">Settings → Git</a>.</p></div>
+      {{if .Defaults.Err}}<p class="ui-form-hint">The defaults in Settings → Git cannot be read.</p>{{end}}
       <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Connect</button></div>
       <div id="repo-result" class="ui-form-wide" role="status" aria-live="polite"></div>
     </form>

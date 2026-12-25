@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -23,6 +22,7 @@ type Runner struct {
 	Binary      string              // path to git, default "git"
 	ObservePull PullObserverFactory // optional startup-only event journal
 	Credentials *gitcred.Store      // what clone, fetch and push sign in with
+	Settings    *SettingsFile       // where submodules may come from
 }
 
 // New returns a Runner using the system git binary.
@@ -52,7 +52,15 @@ func (r *Runner) Clone(ctx context.Context, url, branch, destDir string) error {
 	// "--" terminates option parsing so a crafted URL cannot be interpreted
 	// as a git clone flag (e.g. --upload-pack).
 	args := []string{"clone", "--branch", branch, "--depth", "1", "--", url, destDir}
-	return r.runClone(ctx, args...)
+	if err := r.runClone(ctx, args...); err != nil {
+		return err
+	}
+	modules, err := r.modulesAt(ctx, destDir, "HEAD", url)
+	if err != nil {
+		return err
+	}
+	_, err = r.withModules(ctx, destDir, modulesDir(destDir), modules, func() error { return nil })
+	return err
 }
 
 // Pull fetches from origin and fast-forwards the current branch.
@@ -217,14 +225,21 @@ func (r *Runner) pull(ctx context.Context, repoDir string, source []string) (cha
 	if err := r.refuseOverwrites(ctx, repoDir, split(added)); err != nil {
 		return false, fmt.Errorf("pull %w", err)
 	}
-	if err := r.run(ctx, repoDir, "merge", "--ff-only", "--quiet", target); err != nil {
+	modules, err := r.modulesAt(ctx, repoDir, target, remote)
+	if err != nil {
+		return false, err
+	}
+	moved, err := r.withModules(ctx, repoDir, modulesDir(repoDir), modules, func() error {
+		return r.run(ctx, repoDir, "merge", "--ff-only", "--quiet", target)
+	})
+	if err != nil {
 		return false, err
 	}
 	after, err := r.HeadRef(ctx, repoDir)
 	if err != nil {
 		return false, fmt.Errorf("head ref after pull: %w", err)
 	}
-	return before != after, nil
+	return moved || before != after, nil
 }
 
 // HasChanges returns true if the working tree has uncommitted changes.
@@ -245,7 +260,11 @@ func (r *Runner) hasTrackedChanges(ctx context.Context, repoDir string) (bool, e
 	if err != nil {
 		return false, err
 	}
-	return strings.TrimSpace(out) != "", nil
+	if strings.TrimSpace(out) != "" {
+		return true, nil
+	}
+	edited, err := r.modulesEdited(ctx, repoDir)
+	return edited != "", err
 }
 
 // HeadRef returns the full SHA of the current HEAD commit.
@@ -268,34 +287,24 @@ func (r *Runner) ShortRef(ctx context.Context, repoDir string) (string, error) {
 }
 
 // TrackedFiles lists the files Git tracks under folder of the checkout at
-// repoDir, relative to folder with forward slashes. A submodule is not a file
-// and is left out. Untracked files, among them anything a container wrote to a
-// relative bind mount, are never listed.
+// repoDir, relative to folder with forward slashes. The files of a fetched
+// submodule are among them, and a submodule itself is not. Untracked files,
+// among them anything a container wrote to a relative bind mount, are never
+// listed.
 func (r *Runner) TrackedFiles(ctx context.Context, repoDir, folder string) ([]string, error) {
-	// The folder is stored as typed, so "./apps/db" and "apps//db" name
-	// "apps/db", which is how Git prints the paths in it.
-	spec := path.Clean(filepath.ToSlash(folder))
-	prefix := spec + "/"
-	if spec == "." {
-		prefix = ""
-	}
-	// Do not let Git discover an enclosing repository if workspace metadata is missing.
-	out, err := r.output(ctx, repoDir, "--git-dir=.git", "--literal-pathspecs", "ls-files", "-z", "--stage", "--", spec)
+	list, err := r.tracked(ctx, repoDir, folder)
 	if err != nil {
 		return nil, err
 	}
+	prefix := cleanFolder(folder)
+	if prefix != "" {
+		prefix += "/"
+	}
 	var files []string
-	for _, entry := range strings.Split(out, "\x00") {
-		// "<mode> <object> <stage>\t<path>"
-		meta, name, ok := strings.Cut(entry, "\t")
-		if !ok || strings.HasPrefix(meta, "160000 ") {
-			continue
+	for _, f := range list {
+		if rel, ok := strings.CutPrefix(f.path, prefix); ok && rel != "" && f.mode != "160000" {
+			files = append(files, rel)
 		}
-		rel, ok := strings.CutPrefix(name, prefix)
-		if !ok || rel == "" {
-			continue
-		}
-		files = append(files, rel)
 	}
 	return files, nil
 }
@@ -398,8 +407,9 @@ func (r *Runner) output(ctx context.Context, workDir string, args ...string) (st
 func (r *Runner) command(ctx context.Context, args ...string) *exec.Cmd {
 	auth, _ := ctx.Value(authContextKey{}).(gitAuth)
 	// Git's clean-up stays in the foreground, so that nothing of a command
-	// outlives it.
-	args = slices.Concat([]string{"-c", "core.hooksPath=/dev/null", "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"}, auth.args, args)
+	// outlives it. Its own fetch of submodules stays off: submodules.go has one.
+	args = slices.Concat([]string{"-c", "core.hooksPath=/dev/null", "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false",
+		"-c", "submodule.recurse=false", "-c", "fetch.recurseSubmodules=false"}, auth.args, args)
 	env := os.Environ()
 	if repo, _ := ctx.Value(reviewedSourceContextKey{}).(string); repo != "" {
 		args = append([]string{"--git-dir=" + filepath.Join(repo, ".git"), "--work-tree=" + repo}, args...)

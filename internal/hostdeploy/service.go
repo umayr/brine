@@ -230,6 +230,12 @@ type Service struct {
 	// Confined, when set, evaluates the stack's source in Brine for the secret
 	// files it asks for, with neither its variables nor the network.
 	Confined func(ctx context.Context, stack string) ([]secretfiles.Requirement, error)
+	// Moving, when set, refuses a stack that is being moved to another host, with
+	// ErrStackMoving or ErrMoveUnread.
+	Moving func(stack string) error
+	// Moved, when set, is the ID of the move that brought the stack to a host with
+	// its data, or "". What that move wrote there is the stack's own.
+	Moved func(stack, host string) string
 	// Login is the saved login a host may use for a registry, or nil.
 	Login func(host, registry string) (*agentapi.RegistryCredentials, error)
 	// OnWaiting is told of a plan that was left waiting for approval.
@@ -272,8 +278,17 @@ func (s *Service) lock(stack string) func() {
 
 // Hold takes the stack's lock, under which every request is planned and saved
 // as sending, so that while it is held none starts. The caller releases it.
+// It is refused for a stack that is being moved.
 func (s *Service) Hold(ctx context.Context, stack string) (func(), error) {
-	return s.lockCtx(ctx, stack)
+	unlock, err := s.lockCtx(ctx, stack)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.NotMoving(ctx, stack); err != nil {
+		unlock()
+		return nil, err
+	}
+	return unlock, nil
 }
 
 func (s *Service) known(stack string) (born time.Time, err error) {
@@ -391,6 +406,9 @@ type PlanInput struct {
 	// review sets it. Such a request has no rollback, which cannot bring them
 	// back.
 	RemoveServices bool
+	// Recreate asks a deploy to recreate every container, changed or not. Only a
+	// person's review sets it.
+	Recreate bool
 	// RestoreUnrecorded confirms, by ID, snapshots in Restore that no record of
 	// this stack saved. Automate passes it to Apply, which checks it.
 	RestoreUnrecorded []string
@@ -510,6 +528,8 @@ type Support struct {
 	Podman bool
 	// ImageVersions says it can also look for later version tags.
 	ImageVersions bool
+	// Storage says it holds apps back until their storage is there, and checks it.
+	Storage bool
 }
 
 // Supports asks the host what its agent supports.
@@ -536,6 +556,7 @@ func supportOf(d *agentapi.DescribeResponse) Support {
 		SavedHubLogin:   slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_SAVED_HUB_LOGIN),
 		Podman:          d.GetEngine().GetKind() == agentapi.EngineKind_ENGINE_KIND_PODMAN,
 		ImageVersions:   slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_IMAGE_VERSIONS),
+		Storage:         slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_STORAGE),
 	}
 }
 
@@ -552,7 +573,7 @@ func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 	req.Rollback = in.Rollback && IsDeploy(action)
 	if IsDeploy(action) {
 		req.SkipSnapshots, req.Restore, req.RemoveSnapshots = in.SkipSnapshots, in.Restore, in.RemoveSnapshots
-		req.Prune = in.RemoveServices
+		req.Prune, req.ForceRecreate = in.RemoveServices, in.Recreate
 	}
 	if IsDeploy(action) || action == ActionStart {
 		req.AcceptData = in.AcceptData
@@ -613,6 +634,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		}
 		in.RollbackIfSupported = false
 	}
+	if in.Recreate && (action != ActionUp || in.scoped() || data > 0) {
+		return nil, ErrRecreateRequest
+	}
 	if in.DeleteData && action != ActionTeardown {
 		return nil, ErrDeleteDataRequest
 	}
@@ -635,6 +659,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	readAt := time.Now().UTC()
 	born, err := s.known(in.Stack)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.NotMoving(ctx, in.Stack); err != nil {
 		return nil, err
 	}
 	blocking, err := s.Store.UnresolvedSince(in.Stack, born)
@@ -1244,8 +1271,34 @@ func (o onHost) needsTakeOver() bool {
 // external is wanted on purpose and is left out, as is one a container in aside
 // mounts: an interrupted update's, not an earlier stack's. Volumes that cannot be
 // read, or whose owners the agent does not report, are unknown and never none.
-func stackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack string, plan *agentapi.DeployPlan, aside map[string]bool) (names []string, other map[string]string, unknown bool) {
-	return listStackVolumes(ctx, c, stack, plan, aside, false)
+// One that the stack's move wrote there is left out.
+func (s *Service) stackVolumes(ctx context.Context, c agentapi.HostServiceClient, host, stack string, plan *agentapi.DeployPlan, aside map[string]bool) (names []string, other map[string]string, unknown bool) {
+	return listStackVolumes(ctx, c, stack, plan, aside, s.moved(stack, host), false)
+}
+
+func (s *Service) moved(stack, host string) string {
+	if s.Moved == nil {
+		return ""
+	}
+	return s.Moved(stack, host)
+}
+
+// movedVolumes are the volumes on the host that a move made. One that cannot be
+// told is not among them, so that a person is asked about it.
+func movedVolumes(ctx context.Context, c agentapi.HostServiceClient, move string) map[string]bool {
+	ctx, cancel := context.WithTimeout(ctx, volumesTimeout)
+	defer cancel()
+	out := map[string]bool{}
+	list, err := c.ListResources(ctx, &agentapi.ListResourcesRequest{})
+	if err != nil {
+		return out
+	}
+	for _, v := range list.GetVolumes().GetItems() {
+		if v.GetMoveId() == move {
+			out[v.GetName()] = true
+		}
+	}
+	return out
 }
 
 // StackVolumes names the volumes of a stack on a host, which deleting the stack
@@ -1255,11 +1308,11 @@ func (s *Service) StackVolumes(ctx context.Context, host, stack string) (names [
 	if err != nil {
 		return nil, true
 	}
-	names, _, unknown = listStackVolumes(ctx, c, stack, nil, nil, true)
+	names, _, unknown = listStackVolumes(ctx, c, stack, nil, nil, "", true)
 	return names, unknown
 }
 
-func listStackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack string, plan *agentapi.DeployPlan, aside map[string]bool, mounted bool) (names []string, other map[string]string, unknown bool) {
+func listStackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack string, plan *agentapi.DeployPlan, aside map[string]bool, move string, mounted bool) (names []string, other map[string]string, unknown bool) {
 	ctx, cancel := context.WithTimeout(ctx, volumesTimeout)
 	defer cancel()
 	list, err := c.ListResources(ctx, &agentapi.ListResourcesRequest{})
@@ -1283,6 +1336,9 @@ func listStackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack s
 		}
 	}
 	for _, v := range list.GetVolumes().GetItems() {
+		if move != "" && v.GetMoveId() == move {
+			continue
+		}
 		foreign := v.GetStack() == "" && strings.HasPrefix(v.GetName(), stack+"_") &&
 			(mounted || !slices.ContainsFunc(v.GetContainers(), func(n string) bool { return own[n] }))
 		if (v.GetStack() != stack && !foreign) || external[v.GetName()] || slices.ContainsFunc(v.GetContainers(), func(n string) bool { return aside[n] }) {
@@ -1327,7 +1383,16 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 			return found, nil
 		}
 	}
+	var arrived map[string]bool
+	move := s.moved(in.Stack, in.Host)
+	if move != "" {
+		arrived = movedVolumes(ctx, c, move)
+	}
 	for _, ch := range plan.GetChanges() {
+		// A move refuses a host that has the stack's folder, so its files came too.
+		if kind := ch.GetResource().GetKind(); move != "" && (kind == "file" || kind == "folder" || kind == "volume" && arrived[ch.GetResource().GetName()]) {
+			continue
+		}
 		switch ch.GetVerb() {
 		case "create", "pull", "run":
 		default:
@@ -1369,7 +1434,7 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 			return found, err
 		}
 	}
-	found.volumes, found.other, found.volumesUnknown = stackVolumes(ctx, c, in.Stack, plan, aside)
+	found.volumes, found.other, found.volumesUnknown = s.stackVolumes(ctx, c, in.Host, in.Stack, plan, aside)
 	if local && len(found.volumes) > 0 {
 		// A deploy or job that did not succeed still made volumes. Those Dill
 		// labelled for this stack, which were not there before it, are its own.
@@ -1534,6 +1599,9 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	defer unlock()
 	born, err := s.known(in.Stack)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.NotMoving(ctx, in.Stack); err != nil {
 		return nil, err
 	}
 	rec, err := s.Store.Load(in.Stack, in.RequestID)
@@ -1923,8 +1991,11 @@ func (s *Service) Follow(stack, id string) *Run {
 
 // SetTarget runs change, which moves a stack to or from a host, while no
 // request can start on the stack, and only if none is unresolved.
-func (s *Service) SetTarget(stack string, change func() error) error {
-	unlock := s.lock(stack)
+func (s *Service) SetTarget(ctx context.Context, stack string, change func() error) error {
+	unlock, err := s.Hold(ctx, stack)
+	if err != nil {
+		return err
+	}
 	defer unlock()
 	born, err := s.known(stack)
 	if err != nil {
@@ -1945,7 +2016,10 @@ func (s *Service) SetTarget(stack string, change func() error) error {
 // such, with its outcome as it was, and no longer blocks the stack. Any other
 // unresolved request still does.
 func (s *Service) LeaveHost(stack, removed string, change func() error) error {
-	unlock := s.lock(stack)
+	unlock, err := s.Hold(context.Background(), stack)
+	if err != nil {
+		return err
+	}
 	defer unlock()
 	born, err := s.known(stack)
 	if err != nil {

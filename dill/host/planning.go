@@ -223,6 +223,9 @@ func (h *Host) opener(ev *evaluated, files config.SecretFiles, engine *orchestra
 			if *engineID, err = h.identify(ctx, opened); err != nil {
 				return err
 			}
+			if err := h.notMoving(ctx, opened, *engineID, ev.stack); err != nil {
+				return err
+			}
 			// Before the comparison, which reads which services restart.
 			if err := ev.ship.settleRestarts(ctx, opened, ev); err != nil {
 				return err
@@ -499,6 +502,8 @@ type observed struct {
 	// composed is what running Compose containers have mounted.
 	composed []orchestrator.ComposeMount
 	users    runUsers
+	// staysDown says that the engine does not start unless-stopped at boot.
+	staysDown bool
 }
 
 // usersOf is who the services and jobs run as, for the folders Dill makes. It
@@ -566,6 +571,9 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 	if out.composed, err = ports.ListComposeMounts(ctx); err != nil {
 		return out, err
 	}
+	// Only a note depends on it, so an engine that does not say stops no plan.
+	boots, err := orchestrator.StartsUnlessStopped(ctx, engine)
+	out.staysDown = err == nil && !boots
 	out.sight = look(ctx, engine)
 	out.users = usersOf(ctx, engine, ev)
 	return out, nil
@@ -925,11 +933,14 @@ func ranToCompletion(cfg *config.DillConfig, service, state string) bool {
 func planError(ctx context.Context, err error, values []string) error {
 	var failure *Error
 	var lacking *orchestrator.CapabilityError
+	var moving *orchestrator.MovingError
 	switch {
 	case ctx.Err() != nil:
 		return contextError(ctx)
 	case errors.As(err, &failure):
 		return failure
+	case errors.As(err, &moving):
+		return movingError(moving.MoveMark)
 	case errors.Is(err, orchestrator.ErrPrivilegeDenied):
 		return &Error{Reason: ReasonPrivilegeRequired, Detail: detail(err.Error(), values)}
 	case errors.Is(err, orchestrator.ErrDataUnknown):

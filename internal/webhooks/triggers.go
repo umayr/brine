@@ -52,6 +52,9 @@ type Trigger struct {
 	Steps []string `json:"steps,omitempty"`
 	Days  []string `json:"days,omitempty"`
 	Until string   `json:"until,omitempty"`
+	// WaitDays is how long an update rule waits before it takes a new version;
+	// nil is as in Settings.
+	WaitDays *int `json:"wait_days,omitempty"`
 	// Step marks what one step of a run was queued under; see QueueStep.
 	Step bool `json:"step,omitempty"`
 }

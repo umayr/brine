@@ -59,6 +59,8 @@ var (
 	ErrUnsupported = errors.New("the host's agent cannot check for updates")
 	// ErrHost is a host that could not be asked.
 	ErrHost = errors.New("the host could not be asked")
+	// ErrRegistry is a host that was asked and could not tell from the registry.
+	ErrRegistry = errors.New("the registry could not be asked")
 	// ErrLogins is a registry not asked, as whether Brine has a login for it is
 	// not known.
 	ErrLogins = errors.New("the saved registry logins cannot be read")
@@ -156,6 +158,10 @@ type state struct {
 	Stacks map[string]Result `json:"stacks,omitempty"`
 	// Versions are by "host repository:tag", with no host for this machine.
 	Versions map[string]Version `json:"versions,omitempty"`
+	// WaitDays is the default wait of update rules, and Seen when digests were
+	// first seen, by "repository@digest"; see wait.go.
+	WaitDays int                 `json:"wait_days,omitempty"`
+	Seen     map[string]sighting `json:"seen,omitempty"`
 }
 
 type failure struct {
@@ -174,6 +180,9 @@ type Checker struct {
 	// PublishVersion, when set, is told once of each later version of a stack,
 	// as "repository:tag".
 	PublishVersion func(ctx context.Context, stack Stack, version string) error
+	// Wait, when set, is how many days the stack's update rule waits: only then
+	// is a registry asked about versions offered before the newest.
+	Wait func(context.Context, Stack) int
 
 	now    func() time.Time
 	random func(time.Duration) time.Duration
@@ -310,6 +319,16 @@ func (c *Checker) Pass(ctx context.Context) {
 func (c *Checker) Check(ctx context.Context, s Stack) error {
 	c.work.Lock()
 	defer c.work.Unlock()
+	if err := c.check(ctx, s, true); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	of := c.st.Stacks[s.Name].Deploy
+	c.mu.Unlock()
+	// A deploy that ended meanwhile leaves an answer about the one before it.
+	if d, err := c.source.Deploy(s); of == "" || err != nil || d.ID == of {
+		return nil
+	}
 	return c.check(ctx, s, true)
 }
 
@@ -328,7 +347,7 @@ func (c *Checker) prune(stacks []Stack) {
 	}
 	stale := len(c.st.Versions)
 	maps.DeleteFunc(c.st.Versions, func(_ string, v Version) bool { return c.now().Sub(v.Checked) > versionsKept })
-	if len(c.st.Stacks) != before || len(c.st.Versions) != stale {
+	if c.pruneSeen() || len(c.st.Stacks) != before || len(c.st.Versions) != stale {
 		if err := c.save(); err != nil {
 			log.Printf("update checks: %v", err)
 		}
@@ -381,6 +400,10 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 	// refused are the registries that refused the saved login in this check. It
 	// is not tried again for each service, which could lock the account.
 	refused := map[string]bool{}
+	wait := 0
+	if c.Wait != nil {
+		wait = c.Wait(ctx, s)
+	}
 	for _, image := range d.Images {
 		was := before[image.Service]
 		// What was found before a deploy says nothing of what it started.
@@ -455,8 +478,14 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 			}
 			next.Checked = &now
 		}
+		// Since is older than this check for what was found before.
+		first := now
+		if next.Since != nil {
+			first = *next.Since
+		}
+		c.see(image.Reference, next.Digest, first)
 		if next.State != NotRunning && !r.NoVersions {
-			r.NoVersions = !c.versions(ctx, s, d.Host, image, asked, turned, refused)
+			r.NoVersions = !c.versions(ctx, s, d.Host, image, wait, asked, turned, refused)
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}

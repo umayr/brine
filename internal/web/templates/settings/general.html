@@ -6,7 +6,7 @@
 <h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "general" "SSO" .SSO)}}<div class="ui-settings-body">
   <h2 class="ui-section-title">General</h2>
-  <p class="set-lead">Manage how you sign in to Brine and how your scripts access its API.</p>
+  <p class="set-lead">Manage how you sign in to Brine and how your scripts access its API. Image update checks are under <a href="/settings/updates">Updates</a>.</p>
   {{if not .BrowserSession}}
   <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to manage credentials.{{else}}Authentication is disabled. Credentials can’t be managed here.{{end}}</p>
   {{else}}
@@ -34,6 +34,31 @@
       </div>
       {{end}}
     </form>
+  </section>
+  <section class="set-section" aria-labelledby="factor-heading" id="factors" data-factor-csrf="{{.CSRF}}">
+    <h3 id="factor-heading" class="set-subhead">Second factor</h3>
+    {{if .Person}}
+    <p class="set-lead">You signed in through your provider, which is where your second factor is. The one here is for the local login only.</p>
+    {{else}}{{with .Factors}}
+    <p class="set-lead">Asked for after the password of the local login.{{if $.SSO}} People who sign in through your provider have theirs there.{{end}} API tokens work without it.</p>
+    {{if not .Kept}}<p class="ui-note">Brine’s data folder cannot hold secrets, so there is none. Brine’s log says why.</p>
+    {{else if .Unreadable}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>factors.json cannot be used, so nobody can sign in with the password. Brine’s log says what to do.</span>{{template "ui/alert-close"}}
+    {{else}}
+    {{if .Factors}}<table class="ui-table ui-table-cards">
+      <thead><tr><th>Name</th><th>Kind</th><th>Added</th><th><span class="sr-only">Action</span></th></tr></thead>
+      <tbody>{{range .Factors}}<tr class="ui-row"><td class="ui-cell-name">{{.Name}}</td><td data-l="Kind">{{if .Host}}Passkey <span class="ui-cell-sub">only at {{.Host}}</span>{{else}}One-time codes{{end}}</td><td data-l="Added" class="stack-nowrap">{{.Added.UTC.Format "2 Jan 2006"}}</td><td class="ui-cell-act"><button type="button" class="ui-button ui-button-outline ui-button-sm" aria-label="Remove {{.Name}}" data-factor-action="remove" data-id="{{.ID}}" data-name="{{.Name}}">Remove</button></td></tr>{{end}}</tbody>
+    </table>
+    <p class="set-note"><span id="factor-recovery-left">{{.RecoveryLeft}}</span> of 10 recovery codes left.</p>{{else}}<p class="set-note">None. The password alone signs in.</p>{{end}}
+    <div class="set-actions">
+      <a class="ui-button ui-button-outline" href="/settings/second-factor">Add a factor</a>
+      {{if .Factors}}<button type="button" class="ui-button ui-button-outline" data-factor-action="recovery">New recovery codes</button>{{end}}
+    </div>
+    <div class="set-secret" id="factor-recovery" role="status" hidden><strong>Save these now. The earlier ones no longer work.</strong><ol class="factor-codes"></ol><button type="button" class="ui-button ui-button-ghost" data-factor-copy>Copy</button> <span data-factor-copied></span></div>
+    <div class="ui-field-row">
+      <div><label for="factor-required" class="ui-field-row-label">The local login must have one</label><div id="factor-required-desc" class="ui-field-row-desc">Without a factor, a sign-in opens only the page that adds one.</div></div>
+      <input type="checkbox" class="ui-switch" id="factor-required" aria-describedby="factor-required-desc"{{if .Required}} checked{{end}}>
+    </div>
+    {{end}}{{end}}{{end}}
   </section>
   <section class="set-section" aria-labelledby="api-heading">
     <h3 id="api-heading" class="set-subhead">API access</h3>
@@ -74,18 +99,6 @@
     {{end}}
   </section>
   {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "general-warning" "hidden" ""))}}<span id="general-warning-text"></span>{{template "ui/alert-close"}}
-  {{with .Updates}}
-  <section class="set-section" aria-labelledby="updates-heading">
-    <h3 id="updates-heading" class="set-subhead">Image updates</h3>
-    <div class="ui-field-row">
-      <div><label for="image-updates" class="ui-field-row-label">Check for newer images</label><div id="image-updates-desc" class="ui-field-row-desc">Asks each stack’s host every few hours, and for later version tags daily. Nothing is pulled.</div></div>
-      <input type="checkbox" class="ui-switch" id="image-updates" name="enabled" aria-describedby="image-updates-desc" {{if .On}}checked{{end}}{{if .Unreadable}} disabled{{end}}
-        hx-post="/settings/general/image-updates" hx-trigger="change" hx-swap="none"
-        hx-on::after-request="document.getElementById('image-updates-status').textContent = event.detail.successful ? 'Saved.' : 'The setting may not be saved. Reload before relying on it.'">
-    </div>
-    <p id="image-updates-status" class="set-note" role="status">{{if .Unreadable}}The saved update checks cannot be read, so nothing is checked.{{end}}</p>
-  </section>
-  {{end}}
   {{end}}
 </div></div>
 {{if .BrowserSession}}
@@ -104,6 +117,25 @@
     </div>
   </form>
 </dialog>
+<dialog class="ui-dialog" id="factor-dialog" aria-labelledby="factor-dialog-title" aria-describedby="factor-dialog-text">
+  <form method="dialog" class="ui-dialog-panel">
+    <h2 class="ui-dialog-title" id="factor-dialog-title"></h2>
+    <p class="ui-dialog-text" id="factor-dialog-text"></p>
+    <div class="ui-field">
+      {{if .Factors.Factors}}<label for="factor-confirm" class="ui-label-text">One-time or recovery code</label>
+      <input class="ui-input" id="factor-confirm" name="code" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required autofocus>
+      {{else}}<label for="factor-confirm" class="ui-label-text">Current password</label>
+      <input class="ui-input" id="factor-confirm" name="password" type="password" autocomplete="current-password" required autofocus>{{end}}
+    </div>
+    {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "data-factor-error" "" "hidden" ""))}}{{template "ui/alert-close"}}
+    <div class="ui-dialog-actions">
+      <button type="button" class="ui-button ui-button-ghost" data-factor-cancel>Cancel</button>
+      <button type="button" class="ui-button ui-button-outline" data-factor-use hidden>Use a passkey</button>
+      <button type="submit" class="ui-button ui-button-primary" data-factor-submit></button>
+    </div>
+  </form>
+</dialog>
 <script src="/static/settings-general.js" defer></script>
+<script src="/static/second-factor.js" defer></script>
 {{end}}
 {{end}}

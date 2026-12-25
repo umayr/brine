@@ -57,6 +57,31 @@ test('Git credentials are saved, never shown again, and removed', async ({ page 
     await expect(page.getByRole('button', { name: `Remove git.example.test ${kind}` })).toHaveCount(0);
   }
   await expect(saved).toContainText('No credentials saved.');
+
+  // The defaults for new repositories, and back again: others use this server.
+  const defaults = page.getByRole('region', { name: 'New repositories and Git stacks' });
+  await defaults.getByLabel('Poll interval').fill('9m');
+  await defaults.getByLabel('Fetch submodules').focus();
+  await page.keyboard.press('Space');
+  await defaults.getByLabel('Submodule hosts').fill('modules.example.test');
+  await defaults.getByRole('button', { name: 'Save' }).press('Enter');
+  await expect(defaults).toContainText('Saved');
+  await page.goto(`${root}/stacks/new?source=git`);
+  await expect(page.locator('#git-poll')).toHaveValue('9m');
+  await expect(page.locator('#git-submodules')).toBeChecked();
+  for (const [width, theme] of [[1440, 'light'], [390, 'dark']]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto(`${root}/settings/git`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    await page.screenshot({ path: test.info().outputPath(`defaults-${width}-${theme}.png`), fullPage: true });
+  }
+  await page.goto(`${root}/settings/git`);
+  await defaults.getByLabel('Poll interval').fill('5m');
+  await defaults.getByLabel('Fetch submodules').uncheck();
+  await defaults.getByLabel('Submodule hosts').fill('');
+  await defaults.getByRole('button', { name: 'Save' }).click();
+  await expect(defaults).toContainText('Saved');
 });
 
 test('A Git push trigger shows what to paste into the forge', async ({ page }) => {

@@ -20,11 +20,16 @@ func (f contextTransport) RoundTrip(r *http.Request) (*http.Response, error) { r
 
 func newContextTestEngine(t *testing.T, parent context.Context) (*PodmanEngine, *bindings.Connection) {
 	t.Helper()
+	return newVersionedTestEngine(t, parent, "5.0.0")
+}
+
+func newVersionedTestEngine(t *testing.T, parent context.Context, version string) (*PodmanEngine, *bindings.Connection) {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/_ping") {
 			t.Errorf("unexpected handshake request %s", r.URL.Path)
 		}
-		w.Header().Set("Libpod-API-Version", "5.0.0")
+		w.Header().Set("Libpod-API-Version", version)
 	}))
 	t.Cleanup(server.Close)
 	engine, err := NewPodmanEngine(parent, "tcp://"+server.Listener.Addr().String())

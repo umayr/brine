@@ -228,6 +228,18 @@ func TestGitAutoDeployHoldsTheStackUntilThePlanIsMade(t *testing.T) {
 	}
 }
 
+// The files of a stack that is being moved stay as they are, too.
+func TestGitAutoDeployPullsNothingOfAMovingStack(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	gitAutoDeployStack(t, r)
+	r.handler.agent = agent.NewLocalAgent(r.local, dill.New())
+	r.handler.hostDeploy.Moving = func(string) error { return hostdeploy.ErrStackMoving }
+	out, err := r.handler.AutoDeployGit(context.Background(), "g")
+	if !errors.Is(err, hostdeploy.ErrStackMoving) || out.Deploy.Sent || r.host.applies != 0 {
+		t.Fatalf("%+v %v (applies %d)", out, err, r.host.applies)
+	}
+}
+
 // The stack page and the stack list show the last auto-deploy pass: what it came
 // to, the commit, the reason word and when; and nothing from before it ran.
 func TestGitAutoDeployStatusShowsOnTheStackPages(t *testing.T) {

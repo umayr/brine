@@ -98,6 +98,7 @@
     const apply = control.closest('[data-host-review]')?.querySelector('[data-host-apply-button]');
     if (apply) apply.disabled = true;
     for (const field of ['action', 'rollback', 'recover', 'request', 'goback', 'skip', 'restore', 'accept', 'remove', 'volumes', 'prune']) replanForm.elements[field].value = control.dataset[field] || '';
+    replanForm.elements.recreate.value = control.closest('[data-recreate]') ? 'on' : '';
     // Skipping a save adds its service to the list, or takes it off.
     if (control.dataset.skipToggle) {
       const skip = new Set(replanForm.elements.skip.value.split(',').filter(Boolean));

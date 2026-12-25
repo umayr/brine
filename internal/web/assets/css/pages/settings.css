@@ -22,6 +22,7 @@ h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 .appearance-statuses { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); }
 .appearance-table { margin-bottom: var(--space-5); }
 .set-interval { min-width: 8rem; width: auto; }
+.set-number { width: 6rem; }
 
 /* Stacked forms and lists inside a settings section (General, Variables). */
 .set-subhead { margin: var(--space-6) 0 var(--space-2); font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }
@@ -63,6 +64,9 @@ h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 .set-checks label { display: flex; align-items: center; gap: var(--space-2); }
 .set-alert-edit > summary { cursor: pointer; justify-self: start; }
 .set-alert-edit[open] > summary { margin-bottom: var(--space-3); }
+#factors .ui-field-row { margin-top: var(--space-5); }
+#factors .ui-table + .set-note { margin-top: var(--space-3); }
+.ui-settings-body .set-days { width: 6rem; flex: none; }
 
 /* Backup destinations. */
 .dest-list { margin-top: var(--space-8); }

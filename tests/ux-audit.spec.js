@@ -49,9 +49,10 @@ test('Git working tree shows a concise state with the raw detail in a disclosure
   }
 });
 
-test('settings tabs wrap onto full rows on phones without clipping', async ({ page }) => {
+test('the settings menu opens on phones without clipping', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(new URL('/settings', base).href);
+  await page.getByRole('button', { name: 'Settings: Appearance' }).click();
   const nav = page.getByRole('navigation', { name: 'Settings sections' });
   for (const link of await nav.getByRole('link').all()) {
     const box = await link.boundingBox();

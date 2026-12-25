@@ -78,6 +78,9 @@ func (h *Host) prepareJob(ctx context.Context, request Request) (*jobbing, error
 // locks, and the two must have the same digest.
 func (h *Host) observeJob(ctx context.Context, ev *evaluated, engine orchestrator.Engine, engineID string) (*jobbing, error) {
 	request := ev.request
+	if err := h.notMoving(ctx, engine, engineID, ev.stack); err != nil {
+		return nil, planError(ctx, err, ev.values)
+	}
 	steps, err := core.PlanJob(ctx, engine, ev.stack, ev.cfg, request.JobName, request.RetryJob)
 	switch {
 	case errors.Is(err, core.ErrManualJobRequired):

@@ -13,7 +13,7 @@ same disk. To send it to another machine, use the
 ## The recipe
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.37.0#/dill.pkl"
+amends "package://pkg.ushd.ca/dill@0.38.0#/dill.pkl"
 
 config {
   services {

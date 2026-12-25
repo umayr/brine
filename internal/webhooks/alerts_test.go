@@ -421,6 +421,18 @@ func TestAlertsTellOfAWaitingApprovalOnce(t *testing.T) {
 	}
 }
 
+func TestAlertsTellThatAMoveWaits(t *testing.T) {
+	s, f, now := alertService(t)
+	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{"deploy_failed"}})
+	waits := deployEvent("evt_m", "", "copy_differs")
+	waits.Type, waits.Action = MoveWaiting, ""
+	publish(t, s, waits)
+	drain(t, s, now)
+	if len(f.got) != 1 || f.last(t).body != "blog on nas: its move to another host stopped and needs you. Open the move." {
+		t.Fatalf("%+v", f.got)
+	}
+}
+
 func TestAlertsAutomaticApprovalInPlainWords(t *testing.T) {
 	s, f, now := alertService(t)
 	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{"auto_deploy_waiting"}})

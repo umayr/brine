@@ -869,7 +869,7 @@ func (s *FSStore) UpdateGitSource(name string, src *GitSource) error {
 		return fmt.Errorf("stack %q is not git-backed", name)
 	}
 	// A stack added from a repository follows that repository's settings.
-	if was := stack.Git; was.Repository != "" && (src.Repository != was.Repository || src.URL != was.URL || src.Branch != was.Branch || src.Folder != was.Folder || src.ReadOnly != was.ReadOnly) {
+	if was := stack.Git; was.Repository != "" && (src.Repository != was.Repository || src.URL != was.URL || src.Branch != was.Branch || src.Folder != was.Folder || src.ReadOnly != was.ReadOnly || src.Submodules != was.Submodules) {
 		return ErrRepositorySource
 	}
 	fd, err := s.workspaceFD(name, src)

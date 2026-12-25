@@ -113,16 +113,20 @@ type Publisher interface {
 	Publish(context.Context, Event) error
 }
 
+// MoveWaiting is the event of a move of a stack to another host that stopped and
+// waits for a person.
+const MoveWaiting = "stack.move_waiting"
+
 // Catalog is the complete proposed version-1 event vocabulary. Monitoring
 // producers must distinguish unavailable observations from known empty state.
 var Catalog = []string{
 	"operation.accepted", "operation.started", "operation.completed", "operation.outcome_unknown", "operation.rejected",
-	"deploy.waiting_for_approval",
+	"deploy.waiting_for_approval", MoveWaiting,
 	"stack.created", "stack.updated", "stack.deleted", "source.revision_created", "source.restored",
 	"git.sync.started", "git.sync.completed", "git.sync.failed", "git.sync.outcome_unknown",
 	"target.enrolled", "target.updated", "target.removed", "target.connectivity_changed", "target.capabilities_changed",
 	"container.state_changed", "container.health_changed", "stack.health_changed", "webhook.test",
 	"image.update_available", "image.pin_outdated", "image.version_available",
-	"stack.broken", "stack.recovered",
+	"stack.broken", "stack.recovered", StorageLate, StorageBack, RestartsSpent,
 	"schedule.skipped", "brine.backup_succeeded", "brine.backup_failed",
 }

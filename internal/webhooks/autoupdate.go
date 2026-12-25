@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/umayr/brine/internal/updates"
 )
 
 const (
@@ -36,6 +38,11 @@ var (
 	// and would meet its other changes too.
 	changeRefusals = []string{"check_cannot_tell", "image_not_plain", "plan_has_more"}
 )
+
+// maxPassing is how often one window tries again after a refusal that goes away
+// by itself, such as a busy host. The pause doubles from a minute, so the last
+// try is about two hours after the first.
+const maxPassing = 7
 
 // UpdateChange is one update a rule may make: of every service with a newer
 // image of its tag, or of one service to a later tag.
@@ -74,11 +81,14 @@ func (t Trigger) EventAction() string {
 // setRule puts the rule's choices in order, or refuses them.
 func (t *Trigger) setRule() bool {
 	if t.Action != ActionAutoUpdate {
-		return len(t.Steps) == 0 && len(t.Days) == 0 && t.Until == ""
+		return len(t.Steps) == 0 && len(t.Days) == 0 && t.Until == "" && t.WaitDays == nil
 	}
 	var ok, valid bool
 	t.Steps, ok = inOrder(UpdateSteps, t.Steps)
 	t.Days, valid = inOrder(UpdateDays, t.Days)
+	if t.WaitDays != nil && (*t.WaitDays < 0 || *t.WaitDays > updates.MaxWaitDays) {
+		return false
+	}
 	return ok && valid && t.Schedule != nil && DailySchedule{At: t.Until, Zone: t.Schedule.Zone}.Valid()
 }
 
@@ -116,7 +126,8 @@ func (t Trigger) late(created, now time.Time) (reason string, late bool) {
 // queueUpdate queues the next change of a rule whose window is open, when it can
 // start now: nothing holds the stack, and no other rule's update is under way on
 // its target. Each change is tried once in a window, and none after a refusal
-// that would meet them all.
+// that would meet them all. A refusal that passes counts as no try, but the
+// next one waits longer each time.
 func (s *Service) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, now time.Time) error {
 	start, open := t.window(now)
 	if !open || s.updates == nil {
@@ -139,21 +150,37 @@ func (s *Service) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, now ti
 	if e != nil {
 		return e
 	}
-	tried, e := column(ctx, tx, `SELECT idempotency_key FROM incoming_requests WHERE trigger_id=? AND substr(idempotency_key,1,?)=?`, t.ID, len(prefix), prefix)
+	records, e := column(ctx, tx, `SELECT CAST(record AS TEXT) FROM incoming_requests WHERE trigger_id=? AND substr(idempotency_key,1,?)=? ORDER BY created,rowid`, t.ID, len(prefix), prefix)
 	if e != nil {
 		return e
 	}
-	refused, e := column(ctx, tx, `SELECT json_extract(CAST(record AS TEXT),'$.reason') FROM incoming_requests WHERE status='rejected' AND trigger_id=? AND substr(idempotency_key,1,?)=?`, t.ID, len(prefix), prefix)
-	if e != nil {
-		return e
+	var tried []string
+	passing := 0
+	var last time.Time
+	for _, record := range records {
+		var r IncomingRequest
+		if json.Unmarshal([]byte(record), &r) != nil || r.Change == nil {
+			return errStorage
+		}
+		switch {
+		case r.Status == "rejected" && slices.Contains(passingReasons, r.Reason):
+			passing, last = passing+1, r.UpdatedAt
+			continue
+		case r.Status == "rejected" && !slices.Contains(changeRefusals, r.Reason):
+			return nil
+		}
+		tried = append(tried, r.Change.Key())
 	}
-	if slices.ContainsFunc(refused, func(reason string) bool { return !slices.Contains(changeRefusals, reason) }) {
+	if passing > maxPassing || passing > 0 && now.Before(last.Add(time.Minute<<(passing-1))) {
 		return nil
 	}
 	for _, c := range s.updates.DueUpdates(ctx, t) {
-		key := prefix + c.Key()
-		if slices.Contains(tried, key) || slices.ContainsFunc(c.Images, func(image string) bool { return slices.Contains(skip, image) }) {
+		if slices.Contains(tried, c.Key()) || slices.ContainsFunc(c.Images, func(image string) bool { return slices.Contains(skip, image) }) {
 			continue
+		}
+		key := prefix + c.Key()
+		if passing > 0 {
+			key = fmt.Sprintf("%s:%d", key, passing)
 		}
 		r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: key, Status: "accepted", Reason: "schedule_due", Binding: t, Change: &c, CreatedAt: now, UpdatedAt: now}
 		return insertRequest(ctx, tx, r)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/metricshistory"
+	"github.com/umayr/brine/internal/moves"
 	"github.com/umayr/brine/internal/runs"
 
 	"github.com/umayr/brine/internal/agent"
@@ -54,12 +55,16 @@ type Handler struct {
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	runs              *runs.Service
-	backup            BackupControl
-	backupMu          sync.Mutex
-	backupOutcomes    map[string]stashedOutcome
-	secrets           *secretfiles.Manager
-	audit             *audit.Store
-	hostDeploy        *hostdeploy.Service
+	moves             *moves.Service
+	// storageWaits names the services of a stack that wait for storage, and
+	// since when; nil without webhooks.
+	storageWaits   func(*store.Stack) ([]string, time.Time)
+	backup         BackupControl
+	backupMu       sync.Mutex
+	backupOutcomes map[string]stashedOutcome
+	secrets        *secretfiles.Manager
+	audit          *audit.Store
+	hostDeploy     *hostdeploy.Service
 	// localDeploys routes local stacks through hostDeploy as hostdeploy.LocalHost.
 	// localDeploysOff, when set, says why they cannot deploy.
 	localDeploys    bool

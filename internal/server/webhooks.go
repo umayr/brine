@@ -73,6 +73,7 @@ func (s *Server) prepareWebhooks(ctx context.Context) error {
 		s.webhookDispatcher = &webhookDispatcher{s: s}
 	}
 	s.configureWebhookProducers()
+	s.startKeeper(ctx)
 	if s.agent != nil && s.agent.Engine() != nil && (&webhookDispatcher{s: s}).localTargetID() != "" {
 		if e = svc.ConfigureSampling(s.sampleLocalRuntime); e != nil {
 			svc.Close()
