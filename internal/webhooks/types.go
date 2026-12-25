@@ -108,6 +108,16 @@ type Config struct {
 	Retention         time.Duration
 	RunTimeout        time.Duration    // how long a request's action may take; 0 is 30 minutes
 	Now               func() time.Time // for tests; nil is the clock
+
+	// ObserveMetadata reads what became of a stack's metadata.
+	ObserveMetadata MetadataObservationFunc
+	// NameAlert says what alerts call a stack and its host.
+	NameAlert AlertNameFunc
+	// Sample is a read-only observation of what runs here, taken again and again
+	// while Run runs.
+	Sample func(context.Context) error
+	// GroupStacks are the stacks of a group, by identity.
+	GroupStacks func(group string) ([]string, error)
 }
 
 // Publisher persists an idempotently identified event before returning success.

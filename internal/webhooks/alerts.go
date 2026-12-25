@@ -243,9 +243,6 @@ func compact(values []string) []string {
 	return slices.Compact(out)
 }
 
-// SetGroups is startup-only: how the stacks of a group, by identity, are read.
-func (s *Service) SetGroups(stacks func(group string) ([]string, error)) { s.groupStacks = stacks }
-
 // about reports whether d is told of something of the stack, "" for what is of
 // none. Where a group cannot be read, more is told rather than less.
 func (s *Service) about(d AlertDestination, stackID string) bool {
@@ -259,10 +256,10 @@ func (s *Service) about(d AlertDestination, stackID string) bool {
 		return true
 	}
 	for _, group := range d.Groups {
-		if s.groupStacks == nil {
+		if s.cfg.GroupStacks == nil {
 			return true
 		}
-		stacks, err := s.groupStacks(group)
+		stacks, err := s.cfg.GroupStacks(group)
 		if err != nil || slices.Contains(stacks, stackID) {
 			return true
 		}

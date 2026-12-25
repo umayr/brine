@@ -98,7 +98,7 @@ func restartWebhooks(t *testing.T, s *Server) {
 	if e := s.webhooks.Close(); e != nil {
 		t.Fatal(e)
 	}
-	svc, e := openWebhooks(s.cfg)
+	svc, e := openWebhooks(s.cfg, nil)
 	if e != nil {
 		t.Fatal(e)
 	}

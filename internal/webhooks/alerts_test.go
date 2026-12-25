@@ -511,7 +511,7 @@ func TestADestinationLimitedToStacksAndGroupsIsToldOfThoseOnly(t *testing.T) {
 			if c.broken {
 				unreadable = errors.New("unreadable")
 			}
-			s.SetGroups(func(id string) ([]string, error) { return members[id], unreadable })
+			s.cfg.GroupStacks = func(id string) ([]string, error) { return members[id], unreadable }
 			addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/t", Stacks: c.stacks, Groups: c.groups})
 			publish(t, s, deployEvent("e1", "failure", "execution_failed"))
 			drain(t, s, now)

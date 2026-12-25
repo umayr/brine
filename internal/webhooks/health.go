@@ -26,7 +26,7 @@ func (s *Service) Health() Health {
 		h.Incoming = "failing"
 	}
 	h.Observations = "disabled"
-	if s.sample != nil {
+	if s.cfg.Sample != nil {
 		h.Observations = "stopped"
 		switch s.samplingStatus.Load() {
 		case 1:

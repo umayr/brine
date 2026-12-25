@@ -55,7 +55,7 @@ func TestSamplingJoinedByClose(t *testing.T) {
 	s := testService(t, 10)
 	started := make(chan struct{})
 	ended := make(chan struct{})
-	s.ConfigureSampling(func(ctx context.Context) error { close(started); <-ctx.Done(); close(ended); return ctx.Err() })
+	s.cfg.Sample = func(ctx context.Context) error { close(started); <-ctx.Done(); close(ended); return ctx.Err() }
 	done := make(chan error, 1)
 	go func() { done <- s.Run(context.Background()) }()
 	<-started

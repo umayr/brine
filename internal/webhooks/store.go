@@ -44,13 +44,9 @@ type Service struct {
 	incomingAdmission chan struct{}
 	incomingWaiters   chan struct{}
 	pushReads         chan struct{}
-	metadataObserve   MetadataObservationFunc
-	sample            func(context.Context) error
-	alertNames        AlertNameFunc
 	appsMu            sync.Mutex
 	apps              map[string]map[string]*appSight // by target and stack
 	alertsLost        atomic.Bool
-	groupStacks       func(group string) ([]string, error)
 	alertPause        atomic.Int64 // no alert is sent before this time
 	stranded          atomic.Bool  // a send's result was not saved
 	sendMu            sync.Mutex

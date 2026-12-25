@@ -40,13 +40,6 @@ type AlertName struct {
 // any transaction.
 type AlertNameFunc func(context.Context, Resource, Resource) AlertName
 
-// ConfigureAlerts sets how alerts name stacks and hosts, before Run.
-func (s *Service) ConfigureAlerts(names AlertNameFunc) {
-	s.lifecycle.Lock()
-	defer s.lifecycle.Unlock()
-	s.alertNames = names
-}
-
 type alertLine struct {
 	Kind  string `json:"kind"`
 	Stack string `json:"stack,omitempty"`
@@ -65,8 +58,8 @@ type alertMessage struct {
 // line is one alert in words, or false when there is nothing left to say.
 func (s *Service) line(ctx context.Context, item alertItem) (alertLine, bool) {
 	name := AlertName{Stack: item.Stack.Name, Host: item.Target.Name}
-	if s.alertNames != nil {
-		name = s.alertNames(ctx, item.Stack, item.Target)
+	if s.cfg.NameAlert != nil {
+		name = s.cfg.NameAlert(ctx, item.Stack, item.Target)
 	}
 	if item.Kind == "host" && name.Gone {
 		return alertLine{}, false

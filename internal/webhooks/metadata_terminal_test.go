@@ -16,9 +16,9 @@ func TestMetadataRecoveryPreservesEventReasonAndReclaimsTerminalJournal(t *testi
 	if e != nil {
 		t.Fatal(e)
 	}
-	s.ConfigureMetadataObservation(func(context.Context, string) (MetadataObservation, error) {
+	s.cfg.ObserveMetadata = func(context.Context, string) (MetadataObservation, error) {
 		return MetadataObservation{Exists: true, StackID: "stack_example", Head: id}, nil
-	})
+	}
 	if e = s.ReconcileMetadata(ctx); e != nil {
 		t.Fatal(e)
 	}

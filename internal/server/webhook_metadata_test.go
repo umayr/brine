@@ -25,7 +25,7 @@ func metadataEndpoint(t *testing.T, s *Server) webhooks.Endpoint {
 func TestAuthoritativeMetadataEventsAreNotCoalescedOrLeaked(t *testing.T) {
 	ctx := context.Background()
 	s, st, _, _ := dispatcherServer(t)
-	if e := s.configureWebhookMetadata(ctx, s.webhooks); e != nil {
+	if e := journalMetadata(ctx, st, s.webhooks); e != nil {
 		t.Fatal(e)
 	}
 	ep := metadataEndpoint(t, s)
@@ -82,7 +82,7 @@ func TestAuthoritativeMetadataEventsAreNotCoalescedOrLeaked(t *testing.T) {
 func TestStagedGitCreatePublishesOnlyFinalRegistration(t *testing.T) {
 	ctx := context.Background()
 	s, st, _, _ := dispatcherServer(t)
-	if e := s.configureWebhookMetadata(ctx, s.webhooks); e != nil {
+	if e := journalMetadata(ctx, st, s.webhooks); e != nil {
 		t.Fatal(e)
 	}
 	ep := metadataEndpoint(t, s)
@@ -136,7 +136,7 @@ func TestMetadataCommitRecoveredWithoutCallbackOrReplay(t *testing.T) {
 	if _, e = st.Update("recover", "// next\n"); e != nil {
 		t.Fatal(e)
 	}
-	if e = s.configureWebhookMetadata(ctx, s.webhooks); e != nil {
+	if e = journalMetadata(ctx, st, s.webhooks); e != nil {
 		t.Fatal(e)
 	}
 	if e = s.webhooks.ReconcileMetadata(ctx); e != nil {

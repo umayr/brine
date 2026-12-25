@@ -29,12 +29,12 @@ func TestUnreadableMetadataDoesNotStarveRecoverableCommits(t *testing.T) {
 		}
 	}
 	s.now = func() time.Time { return now.Add(time.Hour) }
-	s.ConfigureMetadataObservation(func(_ context.Context, name string) (MetadataObservation, error) {
+	s.cfg.ObserveMetadata = func(_ context.Context, name string) (MetadataObservation, error) {
 		if name != "m100" {
 			return MetadataObservation{}, errors.New("unreadable")
 		}
 		return MetadataObservation{Exists: true, StackID: "stack_100", Head: head}, nil
-	})
+	}
 	for i := 0; i < 2; i++ {
 		if e := s.ReconcileMetadata(ctx); e != nil {
 			t.Fatal(e)

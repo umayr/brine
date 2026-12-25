@@ -61,27 +61,32 @@ func (s *Server) prepareWebhooks(ctx context.Context) error {
 		return fmt.Errorf("%s: %w. %s", filepath.Join(dir, webhooks.KeyFile), e, config.StateAdvice)
 	}
 	defer clear(key)
-	svc, e := webhooks.OpenExisting(webhooks.Config{Directory: dir, EncryptionKey: key, AllowPrivateCIDRs: s.cfg.WebhooksAllowPrivateCIDRs, MaxPending: s.cfg.WebhooksMaxPending, Retention: s.cfg.WebhooksRetention, RunTimeout: s.cfg.DeployTimeout})
+	observed, ok := s.store.(metadataStore)
+	if !ok {
+		return errors.New("webhook source observation requires an authoritative metadata store")
+	}
+	cfg := webhooks.Config{Directory: dir, EncryptionKey: key, AllowPrivateCIDRs: s.cfg.WebhooksAllowPrivateCIDRs, MaxPending: s.cfg.WebhooksMaxPending, Retention: s.cfg.WebhooksRetention, RunTimeout: s.cfg.DeployTimeout,
+		ObserveMetadata: observeMetadata(observed), NameAlert: s.alertName}
+	if s.agent != nil && s.agent.Engine() != nil && (&webhookDispatcher{s: s}).localTargetID() != "" {
+		cfg.Sample = s.sampleLocalRuntime
+	}
+	if s.web.Groups() != nil {
+		cfg.GroupStacks = s.web.Groups().Identities
+	}
+	svc, e := webhooks.OpenExisting(cfg)
 	if e != nil {
 		return fmt.Errorf("%s cannot be used: it is damaged, others may change it, or a newer Brine wrote it. %s", filepath.Join(dir, "webhooks.db"), config.StateAdvice)
 	}
-	if e = s.configureWebhookMetadata(ctx, svc); e != nil {
+	if e = journalMetadata(ctx, observed, svc); e != nil {
 		svc.Close()
 		return e
 	}
 	s.webhooks = svc
-	svc.ConfigureAlerts(s.alertName)
 	if s.webhookDispatcher == nil {
 		s.webhookDispatcher = &webhookDispatcher{s: s}
 	}
 	s.configureWebhookProducers()
 	s.startKeeper(ctx)
-	if s.agent != nil && s.agent.Engine() != nil && (&webhookDispatcher{s: s}).localTargetID() != "" {
-		if e = svc.ConfigureSampling(s.sampleLocalRuntime); e != nil {
-			svc.Close()
-			return e
-		}
-	}
 	s.web.EnableWebhooks(svc, s.webhookDispatcher)
 	if s.mount != nil {
 		s.mount.OnStackDeleted(func(ctx context.Context, st *store.Stack) error {

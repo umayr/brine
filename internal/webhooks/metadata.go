@@ -21,16 +21,6 @@ type MetadataObservation struct {
 }
 type MetadataObservationFunc func(context.Context, string) (MetadataObservation, error)
 
-func (s *Service) ConfigureMetadataObservation(observe MetadataObservationFunc) error {
-	s.lifecycle.Lock()
-	defer s.lifecycle.Unlock()
-	if s.running.Load() || s.closed {
-		return ErrConflict
-	}
-	s.metadataObserve = observe
-	return nil
-}
-
 // BeginMetadataMutation journals sanitized intent before the metadata commit.
 // The previous metadata head proves its predecessor committed, closing the
 // callback/crash window before another mutation can replace that evidence.
@@ -119,7 +109,7 @@ func (s *Service) ConfirmMetadataMutation(ctx context.Context, id, stackID strin
 
 // ReconcileMetadata never treats unreadable metadata as deletion or success.
 func (s *Service) ReconcileMetadata(ctx context.Context) error {
-	if s.metadataObserve != nil {
+	if s.cfg.ObserveMetadata != nil {
 		if e := s.reconcilePrepared(ctx); e != nil {
 			return e
 		}
@@ -157,7 +147,7 @@ func (s *Service) reconcilePrepared(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		seen, unread := s.metadataObserve(ctx, r.name)
+		seen, unread := s.cfg.ObserveMetadata(ctx, r.name)
 		at := func(head string) bool { return seen.Exists && seen.StackID == r.stackID && seen.Head == head }
 		committed, aborted := at(r.id), !seen.Exists || at(r.before)
 		if r.kind == "delete" {

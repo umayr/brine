@@ -42,12 +42,12 @@ func webhookServer(t *testing.T) *Server {
 }
 
 // openWebhooks opens the state of cfg beside, or instead of, a running server.
-func openWebhooks(cfg *config.Config) (*webhooks.Service, error) {
+func openWebhooks(cfg *config.Config, observe webhooks.MetadataObservationFunc) (*webhooks.Service, error) {
 	key, e := webhooks.LoadKey(filepath.Join(cfg.WebhooksDir(), webhooks.KeyFile))
 	if e != nil {
 		return nil, e
 	}
-	return webhooks.OpenExisting(webhooks.Config{Directory: cfg.WebhooksDir(), EncryptionKey: key, MaxPending: cfg.WebhooksMaxPending, Retention: cfg.WebhooksRetention})
+	return webhooks.OpenExisting(webhooks.Config{Directory: cfg.WebhooksDir(), EncryptionKey: key, MaxPending: cfg.WebhooksMaxPending, Retention: cfg.WebhooksRetention, ObserveMetadata: observe})
 }
 
 type deniedWebhookDispatcher struct{ validations atomic.Int32 }

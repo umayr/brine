@@ -21,12 +21,12 @@ func TestMetadataRecoveryRequiresReadableExactIdentity(t *testing.T) {
 	}
 	readable := false
 	observation := MetadataObservation{Exists: true, StackID: "stack_example", Head: id}
-	s.ConfigureMetadataObservation(func(context.Context, string) (MetadataObservation, error) {
+	s.cfg.ObserveMetadata = func(context.Context, string) (MetadataObservation, error) {
 		if !readable {
 			return MetadataObservation{}, errors.New("unreadable state")
 		}
 		return observation, nil
-	})
+	}
 	if e = s.ReconcileMetadata(ctx); e != nil {
 		t.Fatal(e)
 	}
@@ -83,12 +83,12 @@ func TestMetadataDeleteNeedsConfirmedAbsence(t *testing.T) {
 	event.Stack.ID = "stack_example"
 	s.BeginMetadataMutation(ctx, "example", "stack_example", "old_head", "delete", []Event{event})
 	absent := false
-	s.ConfigureMetadataObservation(func(context.Context, string) (MetadataObservation, error) {
+	s.cfg.ObserveMetadata = func(context.Context, string) (MetadataObservation, error) {
 		if !absent {
 			return MetadataObservation{}, errors.New("missing metadata in existing directory")
 		}
 		return MetadataObservation{Exists: false}, nil
-	})
+	}
 	s.ReconcileMetadata(ctx)
 	ds, _ := s.Deliveries(ctx, ep.ID)
 	if len(ds) != 0 {
