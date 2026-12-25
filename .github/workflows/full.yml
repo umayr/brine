@@ -23,6 +23,8 @@ jobs:
         with:
           node-version: "22"
           cache: npm
+      - name: Ask the Docker Hub mirror first
+        run: scripts/ci-registry-mirror.sh docker
       - run: scripts/full-checks.sh step release-files
   ci:
     name: CI

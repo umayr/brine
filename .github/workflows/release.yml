@@ -56,6 +56,8 @@ jobs:
         run: |
           python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Ask the Docker Hub mirror first
+        run: scripts/ci-registry-mirror.sh docker
       - name: Test and package the schema and build the programs
         run: |
           make validate
