@@ -34,8 +34,11 @@ const (
 	csrfHeader    = "X-CSRF-Token"
 	csrfField     = "_csrf"
 
-	passwordIterations = 210_000
+	passwordIterations = 600_000
 	passwordKeyLength  = 32
+	// oldPasswordIterations is what Brine up to 0.39 used. credentials.json does
+	// not say which made its hash: such a Brine refuses a field it does not know.
+	oldPasswordIterations = 210_000
 )
 
 // Config configures an Authenticator.
@@ -492,7 +495,11 @@ func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) 
 	a.mu.Unlock()
 	valid := func() bool {
 		defer func() { <-a.derivations }()
-		return login.verify(user, password)
+		n := login.iterations(user, password)
+		if n == oldPasswordIterations {
+			a.rehash(login, password)
+		}
+		return n != 0
 	}()
 	if !valid {
 		if a.delay > 0 {
@@ -715,15 +722,19 @@ type loginCredential struct {
 	revision uint64
 }
 
-func (c loginCredential) verify(user, password string) bool {
-	// Always derive a key so that a wrong username does not return faster.
-	candidate, err := pbkdf2.Key(sha256.New, password, c.Salt, passwordIterations, passwordKeyLength)
-	if err != nil {
-		return false
-	}
+func (c loginCredential) verify(user, password string) bool { return c.iterations(user, password) != 0 }
+
+// iterations is what the hash was made with, or 0 for a wrong user or password.
+func (c loginCredential) iterations(user, password string) int {
+	// Always derive every key so that a wrong username does not return faster.
 	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(c.user)) == 1
-	passOK := subtle.ConstantTimeCompare(candidate, c.Key) == 1
-	return userOK && passOK
+	for _, n := range []int{passwordIterations, oldPasswordIterations} {
+		candidate, err := pbkdf2.Key(sha256.New, password, c.Salt, n, passwordKeyLength)
+		if passOK := err == nil && subtle.ConstantTimeCompare(candidate, c.Key) == 1; userOK && passOK {
+			return n
+		}
+	}
+	return 0
 }
 
 // metricsActor names the metrics key in the audit log.

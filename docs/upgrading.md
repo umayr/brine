@@ -67,6 +67,10 @@ A stack keeps the schema version its recipe names. Nothing is deployed again.
 4. Put back the folders you copied in step 3 above, start the old version, and
    the old agents on other hosts if you had upgraded them.
 
+Without the copy, Brine 0.39 and older do not accept your password once a newer
+one has: they hash it with fewer rounds. Set a new one with
+[`--reset-owner-password`](../README.md#first-login).
+
 What was saved in Brine since the copy is gone from it: stacks, edits, tokens and
 revocations. Containers are not rolled back. **Before deploying, check on the
 engine what runs**: a stack deployed after the copy is reviewed as unrecorded.

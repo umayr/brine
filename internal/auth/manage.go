@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
+	"log"
 	"net/http"
 	"strings"
 	"unicode"
@@ -181,63 +182,42 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 	if a.login.revision != login.revision || m.digest != digest {
 		return result, ErrCredentialChanged
 	}
-	if m.uncertain {
-		return result, ErrCredentialUnavailable
-	}
-	state, err := lockCredentialState(m.dir, false)
-	if err != nil {
-		return result, ErrCredentialUnavailable
-	}
-	defer state.close()
-	data, exists, err := state.read()
-	if err != nil || !exists || sha256.Sum256(data) != digest {
-		return result, ErrCredentialUnavailable
-	}
-	stored, err := parseCredentials(data)
-	if err != nil {
-		return result, ErrCredentialUnavailable
-	}
 	token, key := a.tokenHash, a.metricsHash
-	switch change.Action {
-	case RegenerateAPIToken, CreateMetricsKey:
-		if result.Token, err = randomSecret(32); err != nil {
-			return CredentialResult{}, ErrCredentialUnavailable
+	if err := m.rewrite(func(stored *storedCredentials) error {
+		switch change.Action {
+		case RegenerateAPIToken, CreateMetricsKey:
+			var err error
+			if result.Token, err = randomSecret(32); err != nil {
+				return ErrCredentialUnavailable
+			}
+			if change.Action == RegenerateAPIToken {
+				token = hashToken(result.Token)
+				stored.APIToken = token
+			} else {
+				key = hashToken(result.Token)
+				stored.MetricsKey = key
+			}
+		case RevokeMetricsKey:
+			if stored.MetricsKey == nil {
+				return ErrCredentialNoChange
+			}
+			stored.MetricsKey, key = nil, nil
+		case UpdateSignIn:
+			// Preserve shadowed fields, including any file-backed fallback an
+			// operator will get if they remove a startup override later.
+			if change.Username != nil {
+				stored.User = next.user
+			}
+			if passwordChanged {
+				stored.Password = next.passwordHash
+			}
+			// A new sign-in ends what the old one issued.
+			stored.MetricsKey, key = nil, nil
 		}
-		if change.Action == RegenerateAPIToken {
-			token = hashToken(result.Token)
-			stored.APIToken = token
-		} else {
-			key = hashToken(result.Token)
-			stored.MetricsKey = key
-		}
-	case RevokeMetricsKey:
-		if stored.MetricsKey == nil {
-			return result, ErrCredentialNoChange
-		}
-		stored.MetricsKey, key = nil, nil
-	case UpdateSignIn:
-		// Preserve shadowed fields, including any file-backed fallback an
-		// operator will get if they remove a startup override later.
-		if change.Username != nil {
-			stored.User = next.user
-		}
-		if passwordChanged {
-			stored.Password = next.passwordHash
-		}
-		// A new sign-in ends what the old one issued.
-		stored.MetricsKey, key = nil, nil
+		return nil
+	}); err != nil {
+		return CredentialResult{}, err
 	}
-	if data, err = encodeCredentials(stored); err != nil {
-		return CredentialResult{}, ErrCredentialUnavailable
-	}
-	err = state.write(data)
-	if err != nil && !errors.Is(err, errCredentialDurability) {
-		return CredentialResult{}, ErrCredentialUnavailable
-	}
-	// Rename is the publication point. Match the published value in memory
-	// even if directory fsync failed; report uncertain durability, not rollback.
-	m.digest = sha256.Sum256(data)
-	m.uncertain = err != nil
 	result.DurabilityUncertain = m.uncertain
 	a.tokenHash, a.metricsHash = token, key
 	if change.Action == UpdateSignIn {
@@ -249,4 +229,62 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 		result.SignedOut = true
 	}
 	return result, nil
+}
+
+// rewrite changes credentials.json as last read or written here.
+// Authenticator.mu is held.
+func (m *credentialManagement) rewrite(change func(*storedCredentials) error) error {
+	if m.uncertain {
+		return ErrCredentialUnavailable
+	}
+	state, err := lockCredentialState(m.dir, false)
+	if err != nil {
+		return ErrCredentialUnavailable
+	}
+	defer state.close()
+	data, exists, err := state.read()
+	if err != nil || !exists || sha256.Sum256(data) != m.digest {
+		return ErrCredentialUnavailable
+	}
+	stored, err := parseCredentials(data)
+	if err != nil {
+		return ErrCredentialUnavailable
+	}
+	if err := change(&stored); err != nil {
+		return err
+	}
+	if data, err = encodeCredentials(stored); err != nil {
+		return ErrCredentialUnavailable
+	}
+	err = state.write(data)
+	if err != nil && !errors.Is(err, errCredentialDurability) {
+		return ErrCredentialUnavailable
+	}
+	// Rename is the publication point. Match the published value in memory
+	// even if directory fsync failed; report uncertain durability, not rollback.
+	m.digest = sha256.Sum256(data)
+	m.uncertain = err != nil
+	return nil
+}
+
+// rehash stores login's password, just found right, with today's iterations.
+// A failure leaves the old hash, which goes on working.
+func (a *Authenticator) rehash(login loginCredential, password string) {
+	hash, err := hashPassword(password)
+	if err != nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.management == nil || a.login.revision != login.revision {
+		return
+	}
+	if err := a.management.rewrite(func(stored *storedCredentials) error {
+		stored.Password = hash
+		return nil
+	}); err != nil {
+		log.Printf("the password's hash could not be renewed, so the old one stays: %v", err)
+		return
+	}
+	a.login.passwordHash = hash
 }
