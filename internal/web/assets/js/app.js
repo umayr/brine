@@ -262,7 +262,7 @@ function buildItems(query) {
     all.push({ group: page.group, label: page.label, keys: page.keys || [], href: page.href });
   }
   for (const stack of data?.stacks || []) all.push({ group: 'Stacks', label: stack.name, sub: stack.state, href: stack.href });
-  for (const container of data?.containers || []) all.push({ group: 'Containers', label: container.name, sub: container.stack, href: container.href });
+  for (const container of data?.containers || []) all.push({ group: 'Containers', label: container.name, sub: [container.stack, container.host].filter(Boolean).join(' · '), href: container.href });
   // No key hints at phone width or on touch.
   const hints = !matchMedia('(max-width: 680px), (hover: none)').matches;
   if (hints) all.push({ group: 'Help', label: 'Keyboard shortcuts', keys: ['?'], run: openKeys });
