@@ -30,7 +30,8 @@ test.describe.configure({ mode: 'serial' });
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180000);
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brine-change-'));
+  // Brine refuses a data folder behind a symlink, as macOS's temporary folder is.
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'brine-change-')));
   bare = path.join(dir, 'homelab.git');
   work = path.join(dir, 'work');
   fs.mkdirSync(work);

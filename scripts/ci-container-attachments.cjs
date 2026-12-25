@@ -87,7 +87,10 @@ async function main() {
       await expect(attached).toContainText('Not flagged');
       await expect(table.getByRole('row').filter({ hasText: unused })).toContainText('Unused candidate');
     }
-    await expect(page.getByRole('button', { name: /prune|remove|delete/i })).toHaveCount(0);
+    // Only a network that nothing uses can be removed.
+    const removes = page.getByRole('button', { name: /prune|remove|delete/i });
+    await expect(removes).toHaveCount(1);
+    await expect(removes).toHaveAccessibleName(`Remove network ${unused}`);
     console.log('Packaged resource inventory: real attached network and volume distinguished from separate engine-reported unused candidates.');
     assert.equal(docker('inspect', '--format', '{{.State.Status}}', target), 'running');
     console.log('Packaged Docker inspection: authenticated browser showed network/IP, mount details and live logs; host bind source was not shown and the fixture remained running.');
