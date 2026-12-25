@@ -165,6 +165,7 @@ type VaultConfig struct {
 	Mount      string // KV v2 mount
 	PathPrefix string // mandatory scope within the mount
 	TokenFile  FileRef
+	CAFile     *CAFile
 }
 
 type InfisicalConfig struct {
@@ -174,7 +175,13 @@ type InfisicalConfig struct {
 	Folder           string // absolute Infisical folder, e.g. /approved
 	ClientIDFile     FileRef
 	ClientSecretFile FileRef
+	CAFile           *CAFile
 }
+
+// CAFile holds the PEM certificates of the operator's own authority. A
+// connection that has one trusts those instead of the system's. It is read
+// once, by New.
+type CAFile struct{ Path string }
 
 type FilesConfig struct{ Sources map[string]FileRef }
 
@@ -240,7 +247,7 @@ func newRegistry(cfg Config, testTransport http.RoundTripper) (*Registry, error)
 	if len(cfg.Connections) > maxEntries {
 		return nil, &ConfigError{"connections takes at most 256 entries"}
 	}
-	client := newHTTPClient(testTransport)
+	client := newHTTPClient(testTransport, nil)
 	r := &Registry{providers: make(map[string]provider, len(cfg.Connections))}
 	// In order, so that one file is always refused for the same reason.
 	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
@@ -263,7 +270,11 @@ func newRegistry(cfg Config, testTransport http.RoundTripper) (*Registry, error)
 			}); err != nil {
 				return nil, err
 			}
-			r.providers[name] = vaultProvider{cfg: c, origin: origin, client: client}
+			own, err := c.CAFile.client(client, "connections.<name>.vault.")
+			if err != nil {
+				return nil, err
+			}
+			r.providers[name] = vaultProvider{cfg: c, origin: origin, client: own}
 		case connection.Infisical != nil:
 			c := *connection.Infisical
 			origin, ok := parseOrigin(c.Endpoint, testTransport != nil)
@@ -277,7 +288,11 @@ func newRegistry(cfg Config, testTransport http.RoundTripper) (*Registry, error)
 			}); err != nil {
 				return nil, err
 			}
-			r.providers[name] = infisicalProvider{cfg: c, origin: origin, client: client}
+			own, err := c.CAFile.client(client, "connections.<name>.infisical.")
+			if err != nil {
+				return nil, err
+			}
+			r.providers[name] = infisicalProvider{cfg: c, origin: origin, client: own}
 		case connection.Files != nil:
 			sources := connection.Files.Sources
 			if len(sources) == 0 || len(sources) > maxEntries {

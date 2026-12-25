@@ -4,21 +4,55 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"unicode/utf8"
 )
 
-func newHTTPClient(transport http.RoundTripper) *http.Client {
+const maxCABytes = 1 << 20
+
+// client is the one that trusts the certificates in f, or shared without f.
+func (f *CAFile) client(shared *http.Client, prefix string) (*http.Client, error) {
+	if f == nil {
+		return shared, nil
+	}
+	refused := func(says string) (*http.Client, error) {
+		return nil, &ConfigError{prefix + "caFile.path " + says}
+	}
+	if !validFileRef(FileRef{f.Path}) {
+		return refused(fileRule)
+	}
+	info, err := os.Stat(f.Path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxCABytes {
+		return refused("must be a file of at most 1 MiB that Brine can read")
+	}
+	if info.Mode().Perm()&0o022 != 0 {
+		return refused("must not be writable by its group or others")
+	}
+	pem, err := os.ReadFile(f.Path)
+	if err != nil {
+		return refused("must be a file of at most 1 MiB that Brine can read")
+	}
+	roots := x509.NewCertPool()
+	if !roots.AppendCertsFromPEM(pem) {
+		return refused("must hold certificates in PEM form")
+	}
+	return newHTTPClient(nil, roots), nil
+}
+
+// newHTTPClient trusts the system's certificates when roots is nil.
+func newHTTPClient(transport http.RoundTripper, roots *x509.CertPool) *http.Client {
 	if transport == nil {
 		transport = &http.Transport{
-			// No proxies from the process environment. Verify against system
+			// No proxies from the process environment. Verify against the
 			// roots and the configured hostname; no insecure option.
 			DialContext:            (&net.Dialer{Timeout: requestTimeout}).DialContext,
-			TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12},
+			TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: roots},
 			TLSHandshakeTimeout:    requestTimeout,
 			ResponseHeaderTimeout:  requestTimeout,
 			MaxResponseHeaderBytes: 32 << 10,
