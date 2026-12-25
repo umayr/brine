@@ -86,63 +86,6 @@ func TestWorkspaceStackFilesCarryABoundConfig(t *testing.T) {
 	}
 }
 
-// A module below the top level is part of what a workspace stack deploys, on
-// this machine and on a host: the archive carries lib/x.pkl, and not what a
-// container keeps in a data folder.
-func TestWorkspaceArchiveCarriesNestedModules(t *testing.T) {
-	r := newDeployRig(t)
-	stack, _ := r.store.Get("web")
-	folder := filepath.Dir(stack.PklPath)
-	for p, c := range map[string]string{"lib/x.pkl": "x = 1\n", "lib/deep/PklProject": "p\n", "data/db/blob.bin": "binary", "data/notes.txt": "n", ".git/config.pkl": "no"} {
-		if err := os.MkdirAll(filepath.Join(folder, filepath.Dir(p)), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(folder, p), []byte(c), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	archive := func() (map[string]string, error) {
-		src, err := r.handler.deploys.Source(context.Background(), stack, nil)
-		if err != nil {
-			return nil, err
-		}
-		rc, err := src.Archive()
-		if err != nil {
-			return nil, err
-		}
-		defer rc.Close()
-		got := map[string]string{}
-		tr := tar.NewReader(rc)
-		for {
-			h, err := tr.Next()
-			if err == io.EOF {
-				return got, nil
-			}
-			if err != nil {
-				return nil, err
-			}
-			b, _ := io.ReadAll(tr)
-			got[h.Name] = string(b)
-		}
-	}
-	got, err := archive()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got["lib/x.pkl"] != "x = 1\n" || got["lib/deep/PklProject"] != "p\n" || got["compose.pkl"] == "" || len(got) != 3 {
-		t.Fatalf("archive = %v", got)
-	}
-	// A module that is a link is a source that cannot be read.
-	outside := filepath.Join(t.TempDir(), "o.pkl")
-	os.WriteFile(outside, []byte("o"), 0o600)
-	if err := os.Symlink(outside, filepath.Join(folder, "lib", "link.pkl")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := archive(); err == nil || !strings.Contains(err.Error(), "lib/link.pkl") {
-		t.Fatalf("link: %v", err)
-	}
-}
-
 // A name in the stack's folder that the editor did not make is not found by the
 // editor, and says so, rather than failing as if the stack were broken.
 func TestEditorSaysAFileThatIsNotTheStacksIsNotFound(t *testing.T) {

@@ -327,7 +327,7 @@ func (s *Service) Variables(stack string) (map[string]string, error) {
 // while the plan is, so they are there once the plan is.
 func (s *Service) Source(ctx context.Context, stack *store.Stack, notes *[]string) (hostdeploy.Source, error) {
 	if stack.Git == nil {
-		return hostdeploy.Source{Kind: "workspace", Archive: s.WorkspaceArchive(stack, notes, nil)}, nil
+		return hostdeploy.Source{Kind: "workspace", Archive: s.workspaceArchive(stack, notes, nil)}, nil
 	}
 	repo, err := s.stacks.RepoDir(stack.Name)
 	if err != nil {
@@ -373,11 +373,11 @@ func (s *Service) Source(ctx context.Context, stack *store.Stack, notes *[]strin
 	}}, nil
 }
 
-// WorkspaceArchive reads the stack's files when it is called, strictly: one that
+// workspaceArchive reads the stack's files when it is called, strictly: one that
 // cannot be opened, a link among them, is a source that cannot be read, not a
 // file the deploy quietly lacks. changed are files to read as if they held this
 // instead.
-func (s *Service) WorkspaceArchive(stack *store.Stack, notes *[]string, changed map[string]string) func() (io.ReadCloser, error) {
+func (s *Service) workspaceArchive(stack *store.Stack, notes *[]string, changed map[string]string) func() (io.ReadCloser, error) {
 	return func() (io.ReadCloser, error) {
 		names, left, err := s.stacks.SourceReport(stack.Name)
 		if err != nil {

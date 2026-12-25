@@ -2,11 +2,7 @@ package web
 
 import (
 	"context"
-	"errors"
-	"github.com/umayr/brine/internal/deploys"
 	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +14,6 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
-	"github.com/umayr/brine/internal/store"
 )
 
 // goBackRig is a stack deployed twice, first with the image "sha256:old", by a
@@ -105,32 +100,6 @@ func TestGoBackSaysSavedDataCouldNotBeRead(t *testing.T) {
 				t.Fatalf("review: %s", review)
 			}
 		})
-	}
-}
-
-func TestPauseAutoDeploy(t *testing.T) {
-	r := rollbackRig(t, "paired")
-	repo, err := r.store.RepoDir("tracked")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(repo, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.store.CreateFromGit("tracked", &store.GitSource{URL: "https://example.invalid/tracked.git", Branch: "main", AutoDeploy: true}, "compose.pkl"); err != nil {
-		t.Fatal(err)
-	}
-	if err := r.handler.deploys.PauseAutoDeploy("tracked"); err != nil {
-		t.Fatal(err)
-	}
-	if stack, err := r.store.Get("tracked"); err != nil || stack.Git.AutoDeploy {
-		t.Fatalf("%+v %v", stack, err)
-	}
-	if err := r.handler.deploys.PauseAutoDeploy("web"); !errors.Is(err, deploys.ErrPauseAutoDeploy) {
-		t.Fatal(err)
 	}
 }
 
@@ -288,20 +257,6 @@ func TestGoBackPausesAutoDeployBeforeSending(t *testing.T) {
 	w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "pause_auto_deploy": {"on"}})
 	if w.Code != 409 || r.host.Applies != applies || !strings.Contains(w.Body.String(), "could not be paused") {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
-	}
-}
-
-// An auto-deploy that was being planned when a go back paused it sends nothing.
-func TestAutoDeployPausedWhilePlanningSendsNothing(t *testing.T) {
-	r, _ := newLocalDeployRig(t)
-	gitAutoDeployStack(t, r)
-	r.host.OnPlan = func() {
-		if err := r.handler.deploys.PauseAutoDeploy("g"); err != nil {
-			t.Error(err)
-		}
-	}
-	if _, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); !errors.Is(err, deploys.ErrAutoDeployOff) || r.host.Applies != 0 {
-		t.Fatalf("%v, %d applies", err, r.host.Applies)
 	}
 }
 

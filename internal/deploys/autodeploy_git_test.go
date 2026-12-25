@@ -301,3 +301,31 @@ func TestGitAutoDeployNeverDropsRollback(t *testing.T) {
 		})
 	}
 }
+
+func TestPauseAutoDeploy(t *testing.T) {
+	r := newRig(t)
+	r.gitRepo(t)
+	if err := r.PauseAutoDeploy("g"); err != nil {
+		t.Fatal(err)
+	}
+	if stack, err := r.stacks.Get("g"); err != nil || stack.Git.AutoDeploy {
+		t.Fatalf("%+v %v", stack, err)
+	}
+	if err := r.PauseAutoDeploy("web"); !errors.Is(err, ErrPauseAutoDeploy) {
+		t.Fatal(err)
+	}
+}
+
+// An auto-deploy that was being planned when a go back paused it sends nothing.
+func TestAutoDeployPausedWhilePlanningSendsNothing(t *testing.T) {
+	r := newRig(t)
+	r.gitRepo(t)
+	r.host.OnPlan = func() {
+		if err := r.PauseAutoDeploy("g"); err != nil {
+			t.Error(err)
+		}
+	}
+	if _, err := r.AutoDeployGit(context.Background(), "g"); !errors.Is(err, ErrAutoDeployOff) || r.host.Applies != 0 {
+		t.Fatalf("%v, %d applies", err, r.host.Applies)
+	}
+}

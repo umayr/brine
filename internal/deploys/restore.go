@@ -20,7 +20,7 @@ import (
 // Restore puts one snapshot back. pause turns Git auto-deploy off before
 // anything is sent.
 func (s *Service) Restore(ctx context.Context, name, by, service, snapshot, confirm string, unrecorded, pause bool) (hostdeploy.AutomateResult, error) {
-	in, stack, err := s.Input(ctx, name, by, hostdeploy.ActionUp, confirm, nil)
+	in, stack, err := s.input(ctx, name, by, hostdeploy.ActionUp, confirm, nil)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -80,7 +80,7 @@ func (s *Service) DataUnknown(stack *store.Stack) []hostdeploy.Unknown {
 // Accept runs services on data a restore left unknown. fresh saves nothing of
 // it first.
 func (s *Service) Accept(ctx context.Context, name, by string, services []string, confirm string, mayBeWriting, fresh bool) (hostdeploy.AutomateResult, error) {
-	in, stack, err := s.Input(ctx, name, by, hostdeploy.ActionUp, confirm, nil)
+	in, stack, err := s.input(ctx, name, by, hostdeploy.ActionUp, confirm, nil)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}

@@ -31,7 +31,7 @@ func (s *Service) planStep(ctx context.Context, name, by string, action hostdepl
 		u.In.Rollback = hostdeploy.IfSupported
 		return s.reviewUpdate(ctx, u, nil)
 	}
-	in, _, err := s.Input(ctx, name, by, action, "", nil)
+	in, _, err := s.input(ctx, name, by, action, "", nil)
 	if err != nil {
 		return UpdateReview{}, err
 	}
@@ -70,7 +70,7 @@ func (s *Service) SendPlanned(ctx context.Context, name, by, requestID string) (
 }
 
 func (s *Service) applyPlanned(ctx context.Context, rec *hostdeploy.Record, by string, action hostdeploy.Action, sentOnly bool) (hostdeploy.AutomateResult, error) {
-	in, _, err := s.Input(ctx, rec.Stack, by, action, "", nil)
+	in, _, err := s.input(ctx, rec.Stack, by, action, "", nil)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}

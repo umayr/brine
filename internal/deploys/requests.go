@@ -16,9 +16,9 @@ import (
 // who the records say asked. before, where there is one, runs once the plan is
 // accepted; nothing is sent until it returns nil.
 
-// Input is what such a request plans: the stack's host, variables and project,
+// input is what such a request plans: the stack's host, variables and project,
 // as the page would send them. confirm is the stack's name as a person typed it.
-func (s *Service) Input(ctx context.Context, name, by string, action hostdeploy.Action, confirm string, services []string) (hostdeploy.PlanInput, *store.Stack, error) {
+func (s *Service) input(ctx context.Context, name, by string, action hostdeploy.Action, confirm string, services []string) (hostdeploy.PlanInput, *store.Stack, error) {
 	stack, err := s.stacks.Get(name)
 	if err != nil {
 		return hostdeploy.PlanInput{}, nil, err
@@ -69,7 +69,7 @@ func (s *Service) fill(ctx context.Context, stack *store.Stack, in *hostdeploy.P
 
 // Plan is the plan of an action. Nothing is saved or sent.
 func (s *Service) Plan(ctx context.Context, name, by string, action hostdeploy.Action) (hostdeploy.AutomateResult, error) {
-	in, _, err := s.Input(ctx, name, by, action, "", nil)
+	in, _, err := s.input(ctx, name, by, action, "", nil)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -81,7 +81,7 @@ func (s *Service) Plan(ctx context.Context, name, by string, action hostdeploy.A
 // Run plans and applies an action on the whole stack. confirm is the stack name
 // a person typed for a teardown; automation passes none, so it never tears down.
 func (s *Service) Run(ctx context.Context, name, by string, action hostdeploy.Action, confirm string, before func() error) (hostdeploy.AutomateResult, error) {
-	in, _, err := s.Input(ctx, name, by, action, confirm, nil)
+	in, _, err := s.input(ctx, name, by, action, confirm, nil)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -90,7 +90,7 @@ func (s *Service) Run(ctx context.Context, name, by string, action hostdeploy.Ac
 
 // RunServices is Run for start, stop or restart of some of the stack's services.
 func (s *Service) RunServices(ctx context.Context, name, by string, action hostdeploy.Action, services []string) (hostdeploy.AutomateResult, error) {
-	in, _, err := s.Input(ctx, name, by, action, "", services)
+	in, _, err := s.input(ctx, name, by, action, "", services)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -101,7 +101,7 @@ func (s *Service) RunServices(ctx context.Context, name, by string, action hostd
 // deletes the expired snapshots its plan lists once it succeeds, or both. A host
 // that cannot is refused.
 func (s *Service) Up(ctx context.Context, name, by string, rollback, removeSnapshots bool) (hostdeploy.AutomateResult, error) {
-	in, _, err := s.Input(ctx, name, by, hostdeploy.ActionUp, "", nil)
+	in, _, err := s.input(ctx, name, by, hostdeploy.ActionUp, "", nil)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -115,7 +115,7 @@ func (s *Service) Up(ctx context.Context, name, by string, rollback, removeSnaps
 // one deploy that goes without it is the one that replaces a bound file, and its
 // record says so.
 func (s *Service) Unattended(ctx context.Context, name, by string, before func() error) (hostdeploy.AutomateResult, error) {
-	in, stack, err := s.Input(ctx, name, by, hostdeploy.ActionUp, "", nil)
+	in, stack, err := s.input(ctx, name, by, hostdeploy.ActionUp, "", nil)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -138,7 +138,7 @@ func (s *Service) unattended(ctx context.Context, stack *store.Stack, in hostdep
 
 // Job runs one job of a stack. retry is the caller's explicit choice.
 func (s *Service) Job(ctx context.Context, name, by, job string, retry bool) (hostdeploy.AutomateResult, error) {
-	in, _, err := s.Input(ctx, name, by, hostdeploy.ActionJob, "", nil)
+	in, _, err := s.input(ctx, name, by, hostdeploy.ActionJob, "", nil)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -156,7 +156,7 @@ const BackupActor = "stack backup"
 // Backup runs a stack's backup job, as Job does, with the run's ID. It never
 // retries a job whose last attempt has no known exit.
 func (s *Service) Backup(ctx context.Context, name, job, id string, before func() error) (hostdeploy.AutomateResult, error) {
-	in, _, err := s.Input(ctx, name, BackupActor, hostdeploy.ActionJob, "", nil)
+	in, _, err := s.input(ctx, name, BackupActor, hostdeploy.ActionJob, "", nil)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}

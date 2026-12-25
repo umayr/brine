@@ -140,7 +140,7 @@ func (e *recipeEdit) plan(u *Update) error {
 }
 
 func (e *recipeEdit) source() hostdeploy.Source {
-	return hostdeploy.Source{Kind: "workspace", Archive: e.s.WorkspaceArchive(e.stack, nil, map[string]string{e.file: e.new})}
+	return hostdeploy.Source{Kind: "workspace", Archive: e.s.workspaceArchive(e.stack, nil, map[string]string{e.file: e.new})}
 }
 
 // hold takes the stack from other changes until the recipe is written, and
