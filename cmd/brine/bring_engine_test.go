@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
 
+	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/pkl"
@@ -29,6 +31,7 @@ type composeApp struct {
 	docker  *client.Client
 	project string
 	ids     map[string]string
+	started string // when "worker" was
 }
 
 const composeTestImage = "docker.io/library/alpine:3.22"
@@ -100,6 +103,9 @@ func startComposeApp(t *testing.T, address string, podmanCompose bool) *composeA
 		a.ids[service] = made.ID
 		must(docker.ContainerStart(ctx, made.ID, container.StartOptions{}))
 	}
+	worker, err := docker.ContainerInspect(ctx, a.ids["worker"])
+	must(err)
+	a.started = worker.State.StartedAt
 	a.sh(a.ids["worker"], "echo kept > /data/shared && echo kept > /queue/own")
 	return a
 }
@@ -148,7 +154,7 @@ func (a *composeApp) untouched(when string) {
 	if err != nil {
 		a.t.Fatalf("%s: worker: %v", when, err)
 	}
-	if !info.State.Running || info.State.StartedAt != a.started() || info.NetworkSettings.Networks[a.network()] == nil {
+	if !info.State.Running || info.State.StartedAt != a.started || info.NetworkSettings.Networks[a.network()] == nil {
 		a.t.Fatalf("%s: worker changed: %+v %v", when, info.State, info.NetworkSettings.Networks)
 	}
 	if got := a.sh(a.ids["worker"], "cat /data/shared /queue/own"); got != "kept\nkept" {
@@ -157,17 +163,6 @@ func (a *composeApp) untouched(when string) {
 	if n, err := a.docker.NetworkInspect(a.t.Context(), a.network(), network.InspectOptions{}); err != nil || n.Labels["dill.stack"] != "" {
 		a.t.Fatalf("%s: network %v %v", when, n.Labels, err)
 	}
-}
-
-func (a *composeApp) started() string {
-	if a.ids["started"] == "" {
-		info, err := a.docker.ContainerInspect(a.t.Context(), a.ids["worker"])
-		if err != nil {
-			a.t.Fatal(err)
-		}
-		a.ids["started"] = info.State.StartedAt
-	}
-	return a.ids["started"]
 }
 
 // TestBrinesOwnAgentBringsInPartOfAComposeApp makes a stack of two services of
@@ -183,7 +178,6 @@ func TestBrinesOwnAgentBringsInPartOfAComposeApp(t *testing.T) {
 func bringInParts(t *testing.T, podmanCompose bool) {
 	rig := startOwnAgent(t)
 	app := startComposeApp(t, rig.address, podmanCompose)
-	app.started()
 	svc := ownService(t, rig.own)
 	read := func(stack string, services ...string) dill.Running {
 		t.Helper()
@@ -193,16 +187,20 @@ func bringInParts(t *testing.T, podmanCompose bool) {
 		}
 		return out
 	}
-	run := func(stack, action string, from dill.Running) {
+	run := func(stack, action string, from dill.Running, takeOver ...string) {
 		t.Helper()
 		t.Cleanup(func() { removeEngineStack(t, rig.address, stack) })
 		files := map[string]string{"dill.pkl": rig.schema, "compose.pkl": strings.Replace(string(from.Result.Pkl), pkl.SchemaURI, "dill.pkl", 1)}
+		variables := map[string]string{}
+		for name, value := range from.Result.Values {
+			variables[configvars.Prefix+name] = value
+		}
 		rec := applyOwn(t, svc, hostdeploy.PlanInput{Stack: stack, Host: hostdeploy.LocalHost, Actor: "owner", Entrypoint: "compose.pkl", Action: action,
-			Variables: from.Result.Values, DeleteData: action == hostdeploy.ActionTeardown,
+			Variables: variables, DeleteData: action == hostdeploy.ActionTeardown,
 			Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {
 				return hostdeploy.ArchiveFiles([]string{"compose.pkl", "dill.pkl"}, func(n string) (string, error) { return files[n], nil })
-			}}})
-		if rec.TakeOver {
+			}}}, len(takeOver) > 0)
+		if !slices.Equal(rec.TakeOverVolumes, takeOver) {
 			t.Fatalf("%s asks to take over %v", action, rec.TakeOverVolumes)
 		}
 	}
@@ -225,7 +223,9 @@ func bringInParts(t *testing.T, podmanCompose bool) {
 		t.Fatal("the volume of the service left behind is in the recipe")
 	}
 	app.leave("db", "web")
-	run(app.project, hostdeploy.ActionUp, first)
+	// Brine asks about every volume named for the stack, so about the one of the
+	// service left behind too. Confirming that does nothing to it.
+	run(app.project, hostdeploy.ActionUp, first, app.project+"_queue")
 	app.untouched("deploy")
 	members := func(stack string) map[string]string {
 		list, err := rig.containers.StackContainers(t.Context(), stack)
@@ -278,13 +278,13 @@ func bringInParts(t *testing.T, podmanCompose bool) {
 }
 
 // applyOwn plans and applies one request and waits for it to succeed.
-func applyOwn(t *testing.T, svc *hostdeploy.Service, in hostdeploy.PlanInput) *hostdeploy.Record {
+func applyOwn(t *testing.T, svc *hostdeploy.Service, in hostdeploy.PlanInput, takeOver bool) *hostdeploy.Record {
 	t.Helper()
 	rec, err := svc.Plan(t.Context(), in)
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
-	run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Stack})
+	run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Stack, TakeOver: takeOver})
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}

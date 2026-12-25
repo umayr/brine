@@ -112,6 +112,10 @@ touches them. Stop only the services that moved,
 the next `docker compose up` starts them again. Bring in the rest later the same
 way, as another stack.
 
+If the stack has the app's name, its first Apply also asks about
+[volumes](#existing-volumes-and-containers) that only a service left behind uses,
+since they are named for the app. Confirming does nothing to them.
+
 ### What these stacks start with
 
 **Settings → General → Apps brought in** holds whether an automatic deploy that

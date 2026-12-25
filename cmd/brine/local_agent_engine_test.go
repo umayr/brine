@@ -156,7 +156,7 @@ func TestBrinesOwnAgentKeepsRelativeBinds(t *testing.T) {
 		rec := applyOwn(t, svc, hostdeploy.PlanInput{Stack: stack, Host: hostdeploy.LocalHost, Actor: "owner", Entrypoint: "main.pkl",
 			Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {
 				return hostdeploy.ArchiveFiles(names, func(n string) (string, error) { return files[n], nil })
-			}}})
+			}}}, false)
 		plan, err := hostdeploy.PlanOf(rec)
 		if err != nil {
 			t.Fatal(err)
