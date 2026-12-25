@@ -245,7 +245,7 @@ func (f *logFeed) update(ctx context.Context, targets []logTarget, first bool) {
 			if time.Now().After(s.retryAt) {
 				join = append(join, i)
 			}
-		case !s.read:
+		case first, !s.read:
 			join = append(join, i)
 		case f.follow && (t.State == "running" || t.Status != s.endedStatus):
 			join = append(join, i)

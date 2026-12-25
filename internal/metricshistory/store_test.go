@@ -79,13 +79,18 @@ func rows(t *testing.T, s *Store) (n int, oldest int64) {
 // fill records a minute after the other until there is no room.
 func fill(t *testing.T, s *Store, at time.Time) time.Time {
 	t.Helper()
-	for range 5000 {
-		if err := s.insert("local", []Sample{sample(at, 0.5)}, false); err != nil {
-			return at
+	for _, size := range []int{100, 1} {
+		for {
+			minutes := make([]Sample, size)
+			for i := range minutes {
+				minutes[i] = sample(at.Add(time.Duration(i)*time.Minute), 0.5)
+			}
+			if s.insert("local", minutes, false) != nil {
+				break
+			}
+			at = at.Add(time.Duration(size) * time.Minute)
 		}
-		at = at.Add(time.Minute)
 	}
-	t.Fatal("the history never filled")
 	return at
 }
 

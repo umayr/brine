@@ -409,13 +409,15 @@ func TestComposeEnvFilesRefusalsStoreNothing(t *testing.T) {
 		f.nothing(what)
 	}
 	// Saving the variables fails: there is room for none.
-	for i := range 64 {
-		if err := f.variables.Set("", fmt.Sprintf("FILL_%d", i), strings.Repeat("x", 16300), false); err != nil {
-			break
-		}
+	full := []string{}
+	for i := range 509 {
+		full = append(full, fmt.Sprintf(`"other-%d":{"created_at":"2026-12-01T00:00:00Z","values":{"NOTE":"%s"}}`, i, strings.Repeat("x", 16384)))
+	}
+	if err := os.WriteFile(filepath.Join(f.s.cfg.DataDir, "config-variables", "variables.json"), []byte(`{"global":{},"stacks":{`+strings.Join(full, ",")+`}}`), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	_, body := f.post("/web/compose/stacks", createForm(with("worker.env", "BIG="+strings.Repeat("sentinel", 2000))))
-	contains(t, body, "Stack not created", "too large")
+	contains(t, body, "Stack not created", "all stacks together can take 8 MiB")
 	if strings.Contains(body, "sentinel") {
 		t.Error("a value is shown")
 	}

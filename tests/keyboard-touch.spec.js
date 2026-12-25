@@ -42,9 +42,12 @@ test('at 390 px nothing to tap is lower than 24 px', async ({ browser }) => {
 
 test('a filter box shows the focus ring of every other control', async ({ page }) => {
   await page.goto(at('/containers'));
+  // The box comes with the list, which is read after the page.
+  await page.waitForLoadState('networkidle');
   const box = page.locator('.ui-filter').first();
   await box.locator('input').focus();
-  expect(await box.evaluate(el => [getComputedStyle(el).outlineStyle, getComputedStyle(el).outlineWidth])).toEqual(['solid', '2px']);
+  await expect(box).toHaveCSS('outline-style', 'solid');
+  await expect(box).toHaveCSS('outline-width', '2px');
 });
 
 test('after an action by keyboard the focus is on the row that was drawn again', async ({ page }) => {
