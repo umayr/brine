@@ -32,10 +32,10 @@ func pullRefusal(host hosts.Host) string {
 }
 
 // pullHosts is the Host select: this host, then the paired hosts by name.
-func (h *Handler) pullHosts(ctx context.Context, want string) []pullHost {
+func (h *objectPages) pullHosts(ctx context.Context, want string) []pullHost {
 	names := h.hostNames(ctx)
 	out := []pullHost{{ID: localGroupID, Name: names[localGroupID]}}
-	for _, host := range h.hosts.dir.List() {
+	for _, host := range h.fleet.dir.List() {
 		out = append(out, pullHost{ID: host.ID, Name: names[host.ID], Why: pullRefusal(host), Selected: want == host.ID})
 	}
 	picked := false
@@ -53,7 +53,7 @@ func (h *Handler) pullHosts(ctx context.Context, want string) []pullHost {
 
 // alertRefuse answers a pull with the dialog's own notice and a status, so that
 // a refusal is one and the dialog still shows why.
-func (h *Handler) alertRefuse(w http.ResponseWriter, status int, kind, msg string) {
+func (h *objectPages) alertRefuse(w http.ResponseWriter, status int, kind, msg string) {
 	w.Header().Set("X-Brine-Alert", "1")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
@@ -63,9 +63,9 @@ func (h *Handler) alertRefuse(w http.ResponseWriter, status int, kind, msg strin
 // hostImagePull pulls an image on a paired host. Only an owner's browser session
 // may. The page's idea of the host's access is a shortcut; the agent decides. A
 // pull whose stream breaks has an unknown result: it is never retried here.
-func (h *Handler) hostImagePull(w http.ResponseWriter, r *http.Request) {
+func (h *objectPages) hostImagePull(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if h.hosts == nil {
+	if h.fleet == nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -73,7 +73,7 @@ func (h *Handler) hostImagePull(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Pulling an image needs the owner signed in with a browser session.", http.StatusForbidden)
 		return
 	}
-	host, ok := h.hosts.dir.Get(chi.URLParam(r, "host"))
+	host, ok := h.fleet.dir.Get(chi.URLParam(r, "host"))
 	if !ok {
 		http.Error(w, "Host not found", http.StatusNotFound)
 		return
@@ -120,7 +120,7 @@ func (h *Handler) hostImagePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	pull := h.hosts.engines.Engine(host.ID).PullImage
+	pull := h.fleet.engines.Engine(host.ID).PullImage
 	if withCredentials {
 		live, release, ok := h.Auth.SessionContext(r)
 		if !ok {
@@ -129,7 +129,7 @@ func (h *Handler) hostImagePull(w http.ResponseWriter, r *http.Request) {
 		}
 		defer release()
 		ctx = live
-		puller, ok := h.hosts.engines.Engine(host.ID).(engine.RegistryCredentialPuller)
+		puller, ok := h.fleet.engines.Engine(host.ID).(engine.RegistryCredentialPuller)
 		if !ok {
 			h.alertRefuse(w, http.StatusBadRequest, "error", host.Name+" cannot take registry credentials. Nothing was sent.")
 			return
@@ -175,9 +175,9 @@ func (h *Handler) hostImagePull(w http.ResponseWriter, r *http.Request) {
 
 // hostImageRemove removes one image from a paired host, by ID and without force.
 // Same rules as a pull: owner browser session, CSRF, the agent decides.
-func (h *Handler) hostImageRemove(w http.ResponseWriter, r *http.Request) {
+func (h *objectPages) hostImageRemove(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if h.hosts == nil {
+	if h.fleet == nil {
 		http.NotFound(w, r)
 		return
 	}
@@ -185,7 +185,7 @@ func (h *Handler) hostImageRemove(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Removing an image needs the owner signed in with a browser session.", http.StatusForbidden)
 		return
 	}
-	host, ok := h.hosts.dir.Get(chi.URLParam(r, "host"))
+	host, ok := h.fleet.dir.Get(chi.URLParam(r, "host"))
 	if !ok {
 		http.Error(w, "Host not found", http.StatusNotFound)
 		return
@@ -198,7 +198,7 @@ func (h *Handler) hostImageRemove(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusServiceUnavailable, "Not sent", hostDownText(host)+" Nothing was sent.")
 		return
 	}
-	remote := h.hosts.engines.Engine(host.ID)
+	remote := h.fleet.engines.Engine(host.ID)
 	// The page offers no Remove for an image kept for going back.
 	images, err := remote.ListImages(r.Context())
 	if err != nil {

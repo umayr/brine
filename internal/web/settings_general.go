@@ -23,15 +23,15 @@ type generalSettingsData struct {
 	Factors auth.FactorState
 }
 
-func (h *Handler) settingsGeneral(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) settingsGeneral(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var start *bringStartView
 	if auth.CookieAuthenticated(r) {
-		v := h.bringStartView()
+		v := h.bring.bringStartView()
 		start = &v
 	}
 	h.render(w, "settings/general.html", &generalSettingsData{
-		NetworkRange:   h.networkRangeSetting(),
+		NetworkRange:   h.objects.networkRangeSetting(),
 		Start:          start,
 		pageData:       h.head(r, "settings"),
 		BrowserSession: auth.CookieAuthenticated(r),
@@ -42,7 +42,7 @@ func (h *Handler) settingsGeneral(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) settingsCredentials(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) settingsCredentials(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	reply := func(status int, data any) {

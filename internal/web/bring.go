@@ -18,6 +18,23 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
+// bringPages make stacks from a Compose file or from what already runs.
+type bringPages struct {
+	*Handler
+	startFile string // the settings of stacks brought in
+}
+
+func (h *bringPages) routes(r router) {
+	// Not under /stacks, so that no stack name is shadowed.
+	r.short.Post("/web/compose", h.stackCompose)
+	r.short.Post("/web/compose/stacks", h.composeCreate)
+	r.short.Post("/web/compose/running", h.bringPreview)
+	r.short.Post("/web/compose/running/stacks", h.bringCreate)
+	r.short.Post("/web/compose/several", h.bringSeveralPreview)
+	r.short.Post("/web/compose/several/stacks", h.bringSeveralMake)
+	r.short.Post("/settings/general/brought-in", h.settingsBringStart)
+}
+
 // Bringing an app into Brine: New stack, with the recipe written from the
 // containers that run on a host. Environment values are read for each request
 // and sent to no page; creating reads them again and saves them as variables.
@@ -84,7 +101,7 @@ type bringResult struct {
 }
 
 // bringStartFor is what the review offers of the settings.
-func (h *Handler) bringStartFor(r *http.Request) *bringStartView {
+func (h *bringPages) bringStartFor(r *http.Request) *bringStartView {
 	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
 		return nil
 	}
@@ -94,7 +111,7 @@ func (h *Handler) bringStartFor(r *http.Request) *bringStartView {
 
 // bringStartOf reads the settings from a review's form, or gives nil when it
 // had none.
-func (h *Handler) bringStartOf(r *http.Request) (*bringStart, string) {
+func (h *bringPages) bringStartOf(r *http.Request) (*bringStart, string) {
 	if h.bringStartFor(r) == nil || r.PostForm.Get("start") == "" {
 		return nil, ""
 	}
@@ -106,14 +123,14 @@ func (h *Handler) bringStartOf(r *http.Request) (*bringStart, string) {
 }
 
 // bringHost is whether id names this machine or a paired host.
-func (h *Handler) bringHost(id string) bool {
+func (h *bringPages) bringHost(id string) bool {
 	if id == hostdeploy.LocalHost {
 		return true
 	}
-	if h.hosts == nil {
+	if h.fleet == nil {
 		return false
 	}
-	_, paired := h.hosts.dir.Get(id)
+	_, paired := h.fleet.dir.Get(id)
 	return paired
 }
 
@@ -125,7 +142,7 @@ func bringTarget(on string) string {
 	return on
 }
 
-func (h *Handler) bringPage(w http.ResponseWriter, r *http.Request) {
+func (h *bringPages) bringPage(w http.ResponseWriter, r *http.Request) {
 	var projects []string
 	on := r.URL.Query().Get("host")
 	for _, project := range r.URL.Query()["project"] {
@@ -160,7 +177,7 @@ func stackNameFor(project string) string {
 
 // bringRead reads the app the form names. It stores nothing. What it returns
 // beside a refusal is what is known of the app all the same.
-func (h *Handler) bringRead(r *http.Request) (dill.App, dill.Running, string) {
+func (h *bringPages) bringRead(r *http.Request) (dill.App, dill.Running, string) {
 	app := dill.App{Project: r.PostFormValue("project"), Name: r.PostFormValue("name"), Services: r.PostForm["service"]}
 	on := r.PostFormValue("host")
 	if err := store.ValidateNewStackName(app.Name); err != nil {
@@ -181,7 +198,7 @@ func (h *Handler) bringRead(r *http.Request) (dill.App, dill.Running, string) {
 	return app, running, ""
 }
 
-func (h *Handler) bringPreview(w http.ResponseWriter, r *http.Request) {
+func (h *bringPages) bringPreview(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
 	if err := r.ParseForm(); err != nil {
@@ -199,7 +216,7 @@ const bringChanged = "The app or your choice changed since it was read. Read it 
 
 // bringCreate reads the app again for its values, then saves the recipe as
 // edited with all of its variables, or nothing.
-func (h *Handler) bringCreate(w http.ResponseWriter, r *http.Request) {
+func (h *bringPages) bringCreate(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	refuse := func(message string) { h.renderAlert(w, "error", "Stack not created. "+message) }
 	r.Body = http.MaxBytesReader(w, r.Body, maxComposeForm)

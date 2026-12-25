@@ -9,8 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
@@ -31,7 +29,7 @@ type reliabilitySettingsData struct {
 	Without []string
 }
 
-func (h *Handler) settingsReliability(w http.ResponseWriter, r *http.Request) {
+func (h *updatePages) settingsReliability(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	d := &reliabilitySettingsData{pageData: h.head(r, "settings"), BrowserSession: auth.CookieAuthenticated(r), On: h.Webhooks != nil,
 		MaxMinutes: webhooks.MaxReliabilityMinutes, MaxTries: webhooks.MaxReliabilityTries}
@@ -41,7 +39,7 @@ func (h *Handler) settingsReliability(w http.ResponseWriter, r *http.Request) {
 		d.Available = err == nil
 	}
 	directory := h.hostDirectory(r.Context())
-	for _, host := range h.registryHosts(r.Context()) {
+	for _, host := range h.settings.registryHosts(r.Context()) {
 		if known, ok := directory.Get(host.ID); ok && known.Description != nil && !hasFeature(known.Description, agentapi.Feature_FEATURE_STORAGE) {
 			d.Without = append(d.Without, host.Name)
 		}
@@ -49,7 +47,7 @@ func (h *Handler) settingsReliability(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "settings/reliability.html", d)
 }
 
-func (h *Handler) reliabilitySave(w http.ResponseWriter, r *http.Request) {
+func (h *updatePages) reliabilitySave(w http.ResponseWriter, r *http.Request) {
 	done, ok := h.credentialForm(w, r, "Sign in with a browser session to change these settings.")
 	if !ok {
 		return
@@ -114,7 +112,7 @@ func onOff(on bool) string {
 
 func (v stackReliability) OnOff(on bool) string { return onOff(on) }
 
-func (h *Handler) stackReliabilityOf(ctx context.Context, st *store.Stack) stackReliability {
+func (h *updatePages) stackReliabilityOf(ctx context.Context, st *store.Stack) stackReliability {
 	v := stackReliability{Stack: st.Name, may: mayOfContext(ctx)}
 	if h.Webhooks == nil {
 		v.Off = "Brine starts and restarts nothing by itself: it is not started with --webhooks-enabled."
@@ -135,7 +133,7 @@ func (h *Handler) stackReliabilityOf(ctx context.Context, st *store.Stack) stack
 }
 
 // expectsStorage reports whether a stack's files name a storage marker.
-func (h *Handler) expectsStorage(st *store.Stack) bool {
+func (h *updatePages) expectsStorage(st *store.Stack) bool {
 	files, err := h.Stacks.Files(st.Name)
 	return err == nil && slices.ContainsFunc(files, func(name string) bool {
 		text, err := h.Stacks.ReadFile(st.Name, name)
@@ -146,13 +144,13 @@ func (h *Handler) expectsStorage(st *store.Stack) bool {
 // holdable reports whether recreating the stack would have it wait for storage:
 // its files expect some, its host can hold it back, and none of its containers
 // is held yet.
-func (h *Handler) holdable(ctx context.Context, st *store.Stack, containers []engine.ContainerInfo) bool {
+func (h *updatePages) holdable(ctx context.Context, st *store.Stack, containers []engine.ContainerInfo) bool {
 	does, _ := h.checksStorage(ctx, st)
 	return does && len(containers) > 0 && !slices.ContainsFunc(containers, func(c engine.ContainerInfo) bool { return c.HoldsStorage }) && h.expectsStorage(st)
 }
 
 // checksStorage is whether the agent on the stack's host does, if it has said.
-func (h *Handler) checksStorage(ctx context.Context, st *store.Stack) (does, said bool) {
+func (h *updatePages) checksStorage(ctx context.Context, st *store.Stack) (does, said bool) {
 	host, ok := h.Deploys.Host(st)
 	if !ok {
 		return false, false
@@ -161,7 +159,7 @@ func (h *Handler) checksStorage(ctx context.Context, st *store.Stack) (does, sai
 	return hasFeature(known.Description, agentapi.Feature_FEATURE_STORAGE), ok && known.Description != nil
 }
 
-func (h *Handler) saveStackReliability(w http.ResponseWriter, r *http.Request) {
+func (h *updatePages) saveStackReliability(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
 	if r.ParseForm() != nil {
 		http.Error(w, "Invalid form data. Nothing was changed.", http.StatusBadRequest)
@@ -223,10 +221,4 @@ func stackReliabilityForm(f url.Values) (out webhooks.StackReliability, ok bool)
 	}
 	out = webhooks.StackReliability{StartHeld: choice("start_held"), Restart: choice("restart"), Minutes: number("minutes"), Tries: number("tries")}
 	return out, ok
-}
-
-func (h *Handler) mountReliability(r chi.Router) {
-	r.Get("/settings/reliability", h.settingsReliability)
-	r.Post("/settings/reliability", h.reliabilitySave)
-	r.Post("/web/stacks/{name}/reliability", h.saveStackReliability)
 }

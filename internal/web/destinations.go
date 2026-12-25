@@ -25,7 +25,7 @@ import (
 // takes.
 const credentialRows = 4
 
-func (h *Handler) secretConnections() []secretproviders.Connection {
+func (h *backupPages) secretConnections() []secretproviders.Connection {
 	if h.Secrets.Providers == nil {
 		return nil
 	}
@@ -67,7 +67,7 @@ type destinationForm struct {
 	ID   string
 }
 
-func (h *Handler) destinationForm(id string, d destinations.Destination) destinationForm {
+func (h *backupPages) destinationForm(id string, d destinations.Destination) destinationForm {
 	f := destinationForm{Destination: d, Connections: h.secretConnections(), ID: id, Rows: make([]destinations.Credential, max(1+credentialRows, len(d.Credentials)))}
 	copy(f.Rows, d.Credentials)
 	return f
@@ -90,14 +90,14 @@ type destinationsData struct {
 }
 
 // stackVariablesOf is the stack's own variables, not the shared ones.
-func (h *Handler) stackVariablesOf(stack string) (map[string]string, error) {
+func (h *backupPages) stackVariablesOf(stack string) (map[string]string, error) {
 	_, local, err := h.Agent.Dill().Variables.Snapshot(stack)
 	return local, err
 }
 
 // destinationUses says which stacks chose each destination, and whether that
 // could not be read of some.
-func (h *Handler) destinationUses() (map[string][]string, bool) {
+func (h *backupPages) destinationUses() (map[string][]string, bool) {
 	stacks, err := h.Stacks.List()
 	broken, brokenErr := h.Stacks.Unreadable()
 	unknown := err != nil || brokenErr != nil || len(broken) > 0
@@ -116,7 +116,7 @@ func (h *Handler) destinationUses() (map[string][]string, bool) {
 	return uses, unknown
 }
 
-func (h *Handler) destinationsPanel(r *http.Request) *destinationsData {
+func (h *backupPages) destinationsPanel(r *http.Request) *destinationsData {
 	d := &destinationsData{BrowserSession: auth.CookieAuthenticated(r), Add: h.destinationForm("new", destinations.Destination{Kind: destinations.Restic, Keep: 7, ReadDays: 7})}
 	list, err := h.Destinations.List()
 	if err != nil {
@@ -133,11 +133,11 @@ func (h *Handler) destinationsPanel(r *http.Request) *destinationsData {
 	return d
 }
 
-func (h *Handler) destinationChange(w http.ResponseWriter, r *http.Request) (func(), bool) {
+func (h *backupPages) destinationChange(w http.ResponseWriter, r *http.Request) (func(), bool) {
 	return h.credentialForm(w, r, "Sign in with a browser session to manage backup destinations.")
 }
 
-func (h *Handler) destinationChanged(w http.ResponseWriter, err error) {
+func (h *backupPages) destinationChanged(w http.ResponseWriter, err error) {
 	if err != nil {
 		// Every error here is a fixed sentence: none repeats what was typed.
 		h.renderAlert(w, "error", sentence(err.Error())+".")
@@ -147,7 +147,7 @@ func (h *Handler) destinationChanged(w http.ResponseWriter, err error) {
 }
 
 // destinationFromForm reads the form of one destination.
-func (h *Handler) destinationFromForm(r *http.Request) (destinations.Destination, error) {
+func (h *backupPages) destinationFromForm(r *http.Request) (destinations.Destination, error) {
 	f := r.PostForm
 	d := destinations.Destination{Name: strings.TrimSpace(f.Get("name")), Kind: f.Get("kind"), Address: strings.TrimSpace(f.Get("address"))}
 	d.Keep, _ = strconv.Atoi(f.Get("keep"))
@@ -191,7 +191,7 @@ func (h *Handler) destinationFromForm(r *http.Request) (destinations.Destination
 	return d, nil
 }
 
-func (h *Handler) destinationSave(w http.ResponseWriter, r *http.Request) {
+func (h *backupPages) destinationSave(w http.ResponseWriter, r *http.Request) {
 	done, ok := h.destinationChange(w, r)
 	if !ok {
 		return
@@ -204,7 +204,7 @@ func (h *Handler) destinationSave(w http.ResponseWriter, r *http.Request) {
 	h.destinationChanged(w, err)
 }
 
-func (h *Handler) destinationDelete(w http.ResponseWriter, r *http.Request) {
+func (h *backupPages) destinationDelete(w http.ResponseWriter, r *http.Request) {
 	done, ok := h.destinationChange(w, r)
 	if !ok {
 		return
@@ -225,7 +225,7 @@ type stackDestination struct {
 	Unavailable     string
 }
 
-func (h *Handler) stackDestination(stack string) *stackDestination {
+func (h *backupPages) stackDestination(stack string) *stackDestination {
 	d := &stackDestination{Stack: stack}
 	list, err := h.Destinations.List()
 	vars, varsErr := h.stackVariablesOf(stack)
@@ -255,7 +255,7 @@ func (h *Handler) stackDestination(stack string) *stackDestination {
 }
 
 // boundAs reports whether the stack's bindings are those the destination has.
-func (h *Handler) boundAs(stack string, d destinations.Destination) bool {
+func (h *backupPages) boundAs(stack string, d destinations.Destination) bool {
 	var bound map[string]secretfiles.Binding
 	snapshot, err := h.Secrets.Store.Load(stack)
 	if err != nil {
@@ -289,7 +289,7 @@ func pickedSecrets(vars map[string]string) []string {
 
 // chooseDestination gives the stack a destination's variables and secret
 // bindings, or with no name takes the earlier choice's away.
-func (h *Handler) chooseDestination(w http.ResponseWriter, r *http.Request) {
+func (h *backupPages) chooseDestination(w http.ResponseWriter, r *http.Request) {
 	stack, r, release, ok := h.ownerChange(w, r)
 	if !ok {
 		return
@@ -326,7 +326,7 @@ func (h *Handler) chooseDestination(w http.ResponseWriter, r *http.Request) {
 	h.renderBackups(w, r, stack, http.StatusOK, notice, "")
 }
 
-func (h *Handler) applyDestination(r *http.Request, stack *store.Stack, chosen *destinations.Destination) (int, string) {
+func (h *backupPages) applyDestination(r *http.Request, stack *store.Stack, chosen *destinations.Destination) (int, string) {
 	const unread = "The stack's variables or secret bindings cannot be read. Nothing was changed."
 	name := stack.Name
 	vars, err := h.stackVariablesOf(name)
@@ -398,7 +398,7 @@ func (h *Handler) applyDestination(r *http.Request, stack *store.Stack, chosen *
 
 // reviewDestination is what a plan's review says of the stack's destination, or
 // nil when it has none.
-func (h *Handler) reviewDestination(stack string) *stackDestination {
+func (h *backupPages) reviewDestination(stack string) *stackDestination {
 	d := h.stackDestination(stack)
 	if d == nil || d.Chosen == "" {
 		return nil

@@ -35,7 +35,7 @@ func TestLastAttemptUnknownOutcome(t *testing.T) {
 			if c.later {
 				r.record(t, "b", -time.Minute, "h1", "up", "succeeded", nil)
 			}
-			if got := r.handler.lastHostAttempt("web", "h1"); (got != nil) != c.named {
+			if got := r.handler.stacks.lastHostAttempt("web", "h1"); (got != nil) != c.named {
 				t.Fatalf("named: %+v", got)
 			}
 		})
@@ -54,7 +54,7 @@ func TestStartFreshHasItsOwnName(t *testing.T) {
 			t.Fatal(err)
 		}
 		rec := &hostdeploy.Record{Stack: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "succeeded", Request: raw}
-		if got := newDeployRig(t).handler.recordView(rec, nil, "").Action; got != want {
+		if got := newDeployRig(t).handler.deploys.recordView(rec, nil, "").Action; got != want {
 			t.Errorf("history: %q, want %q", got, want)
 		}
 		rows := deployRecords([]*hostdeploy.Record{rec}, func(string) string { return "edge" }, time.Now(), time.Hour)

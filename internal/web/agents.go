@@ -18,21 +18,10 @@ import (
 	"github.com/umayr/brine/internal/drafts"
 )
 
-// mountAgents registers the pages. A draft's are the owner's, signed in with a
-// browser session: accepting one is a person's act.
-func (h *Handler) mountAgents(r chi.Router) {
-	r.Get("/settings/agents", h.settingsAgents)
-	r.Post("/settings/agents", h.saveAgents)
-	r.Get("/drafts/{id}", h.draftPage)
-	r.Post("/drafts/{id}/review", h.draftFindings)
-	r.Post("/drafts/{id}/accept", h.draftAccept)
-	r.Post("/drafts/{id}/discard", h.draftDiscard)
-}
-
 const maxAgentForm = 16 << 10
 
 // personHere is ownerHere where agents are on.
-func (h *Handler) personHere(w http.ResponseWriter, r *http.Request) bool {
+func (h *accountPages) personHere(w http.ResponseWriter, r *http.Request) bool {
 	return ownerHere(w, r)
 }
 
@@ -66,7 +55,7 @@ type agentTool struct {
 	On bool
 }
 
-func (h *Handler) agentSettings(w http.ResponseWriter, r *http.Request, status int, data *agentSettingsData) {
+func (h *accountPages) agentSettings(w http.ResponseWriter, r *http.Request, status int, data *agentSettingsData) {
 	data.pageData = h.head(r, "settings")
 	data.BrowserSession = auth.CookieAuthenticated(r)
 	now, err := h.Agents.Settings.Load()
@@ -92,13 +81,13 @@ func (h *Handler) agentSettings(w http.ResponseWriter, r *http.Request, status i
 	h.render(w, "settings/agents.html", data)
 }
 
-func (h *Handler) settingsAgents(w http.ResponseWriter, r *http.Request) {
+func (h *accountPages) settingsAgents(w http.ResponseWriter, r *http.Request) {
 	h.agentSettings(w, r, http.StatusOK, &agentSettingsData{})
 }
 
 // saveAgents switches the MCP server and its tools. Whatever gives an agent more
 // than before needs what making a token needs; taking away never does.
-func (h *Handler) saveAgents(w http.ResponseWriter, r *http.Request) {
+func (h *accountPages) saveAgents(w http.ResponseWriter, r *http.Request) {
 	if !h.personHere(w, r) {
 		return
 	}
@@ -139,7 +128,7 @@ type tokenStack struct {
 	Git  bool
 }
 
-func (h *Handler) tokenStacks() (out []tokenStack) {
+func (h *accountPages) tokenStacks() (out []tokenStack) {
 	all, err := h.Stacks.List()
 	if err != nil {
 		return nil
@@ -152,7 +141,7 @@ func (h *Handler) tokenStacks() (out []tokenStack) {
 }
 
 // createAgentToken makes a token that only proposes changes.
-func (h *Handler) createAgentToken(r *http.Request, name string, life time.Duration) (string, error) {
+func (h *accountPages) createAgentToken(r *http.Request, name string, life time.Duration) (string, error) {
 	p := auth.Proposal{Logs: r.PostFormValue("logs") == "on", Values: r.PostFormValue("values") == "on", New: r.PostFormValue("new_stacks") == "on"}
 	var ok bool
 	if p.Stacks, ok = h.boundStacks(r.PostForm["stack"]); !ok {
@@ -254,11 +243,11 @@ func (d *draftPageData) warn(files []draftFile, marks []drafts.Mark) {
 	}
 }
 
-func (h *Handler) draftPage(w http.ResponseWriter, r *http.Request) {
+func (h *accountPages) draftPage(w http.ResponseWriter, r *http.Request) {
 	h.showDraft(w, r, http.StatusOK, "")
 }
 
-func (h *Handler) showDraft(w http.ResponseWriter, r *http.Request, status int, failed string) {
+func (h *accountPages) showDraft(w http.ResponseWriter, r *http.Request, status int, failed string) {
 	if !h.personHere(w, r) {
 		return
 	}
@@ -330,7 +319,7 @@ type draftFindingsData struct {
 type draftAsk struct{ What, Value, Of, Login string }
 
 // draftFindings checks and plans a draft. The page asks for it once it is open.
-func (h *Handler) draftFindings(w http.ResponseWriter, r *http.Request) {
+func (h *accountPages) draftFindings(w http.ResponseWriter, r *http.Request) {
 	if !h.personHere(w, r) {
 		return
 	}
@@ -446,7 +435,7 @@ func draftStatus(err error) int {
 
 // draftAccept saves the draft as the stack's source, as the editor saves a file.
 // It deploys nothing: the stack's page opens, with its Plan.
-func (h *Handler) draftAccept(w http.ResponseWriter, r *http.Request) {
+func (h *accountPages) draftAccept(w http.ResponseWriter, r *http.Request) {
 	if !h.personHere(w, r) {
 		return
 	}
@@ -477,7 +466,7 @@ const draftAccepted = "accepted"
 // draftReviewed refuses to accept what could not be reviewed: a draft whose page
 // had no findings of this very draft and did not say that there are none, and
 // one that could not be shown whole.
-func (h *Handler) draftReviewed(ctx context.Context, id, digest, reviewed string) error {
+func (h *accountPages) draftReviewed(ctx context.Context, id, digest, reviewed string) error {
 	review, err := h.Agents.Review(ctx, id)
 	switch {
 	case err != nil:
@@ -495,7 +484,7 @@ func (h *Handler) draftReviewed(ctx context.Context, id, digest, reviewed string
 	return nil
 }
 
-func (h *Handler) draftDiscard(w http.ResponseWriter, r *http.Request) {
+func (h *accountPages) draftDiscard(w http.ResponseWriter, r *http.Request) {
 	if !h.personHere(w, r) {
 		return
 	}
@@ -517,7 +506,7 @@ func (h *Handler) draftDiscard(w http.ResponseWriter, r *http.Request) {
 }
 
 // waitingDrafts are the drafts for a stack that an owner's page names.
-func (h *Handler) waitingDrafts(r *http.Request, stack string) (out []drafts.Ref) {
+func (h *accountPages) waitingDrafts(r *http.Request, stack string) (out []drafts.Ref) {
 	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
 		return nil
 	}
@@ -532,7 +521,7 @@ func (h *Handler) waitingDrafts(r *http.Request, stack string) (out []drafts.Ref
 
 // draftAttention is one item for each stack with drafts, which opens the newest,
 // and one for each draft that cannot be read.
-func (h *Handler) draftAttention(r *http.Request, now time.Time) (items []attentionItem) {
+func (h *accountPages) draftAttention(r *http.Request, now time.Time) (items []attentionItem) {
 	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
 		return nil
 	}

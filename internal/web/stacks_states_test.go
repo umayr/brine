@@ -30,7 +30,7 @@ func TestStackInventoryStates(t *testing.T) {
 			}
 			h := newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(containerListEngine{err: errors.New("engine down")}, nil)})
 			w := httptest.NewRecorder()
-			h.stackInventory(w, httptest.NewRequest("GET", "/web/stacks", nil))
+			h.stacks.stackInventory(w, httptest.NewRequest("GET", "/web/stacks", nil))
 			if w.Code != 200 {
 				t.Fatalf("status %d", w.Code)
 			}
@@ -46,7 +46,7 @@ func TestStackInventoryStates(t *testing.T) {
 func TestStackInventoryControlIDsAreUnique(t *testing.T) {
 	h := newHandler(t, Deps{Stacks: testutil.Stacks(t, "", &store.Stack{Name: "foo"}, &store.Stack{Name: "edit-foo"}, &store.Stack{Name: "new"}, &store.Stack{Name: "a_b-9"})})
 	w := httptest.NewRecorder()
-	h.stackInventory(w, httptest.NewRequest("GET", "/web/stacks", nil))
+	h.stacks.stackInventory(w, httptest.NewRequest("GET", "/web/stacks", nil))
 	ids := regexp.MustCompile(`\bid="([^"]+)"`).FindAllStringSubmatch(w.Body.String(), -1)
 	seen := make(map[string]bool)
 	for _, match := range ids {

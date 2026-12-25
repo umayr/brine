@@ -17,7 +17,7 @@ type gitSettingsData struct {
 	Defaults                  gitDefaults
 }
 
-func (h *Handler) settingsGit(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) settingsGit(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	d := &gitSettingsData{pageData: h.head(r, "settings"), BrowserSession: auth.CookieAuthenticated(r), Defaults: h.gitDefaults()}
 	list, err := h.Git.Credentials.List()
@@ -25,7 +25,7 @@ func (h *Handler) settingsGit(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "settings/git.html", d)
 }
 
-func (h *Handler) gitForm(w http.ResponseWriter, r *http.Request) (func(), bool) {
+func (h *settingsPages) gitForm(w http.ResponseWriter, r *http.Request) (func(), bool) {
 	return h.credentialForm(w, r, "Sign in with a browser session to manage Git credentials.")
 }
 
@@ -53,7 +53,7 @@ func (h *Handler) credentialForm(w http.ResponseWriter, r *http.Request, signIn 
 
 // gitFingerprint shows the fingerprints of the pasted host keys, for the owner
 // to confirm. Nothing is saved.
-func (h *Handler) gitFingerprint(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) gitFingerprint(w http.ResponseWriter, r *http.Request) {
 	done, ok := h.gitForm(w, r)
 	if !ok {
 		return
@@ -67,7 +67,7 @@ func (h *Handler) gitFingerprint(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "git-fingerprint", map[string]any{"List": fingerprints, "Value": strings.Join(fingerprints, " ")})
 }
 
-func (h *Handler) gitSave(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) gitSave(w http.ResponseWriter, r *http.Request) {
 	done, ok := h.gitForm(w, r)
 	if !ok {
 		return
@@ -96,7 +96,7 @@ func (h *Handler) gitSave(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("HX-Redirect", "/settings/git")
 }
 
-func (h *Handler) gitDelete(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) gitDelete(w http.ResponseWriter, r *http.Request) {
 	done, ok := h.gitForm(w, r)
 	if !ok {
 		return
@@ -126,7 +126,7 @@ func (h *Handler) gitDefaults() gitDefaults {
 	return gitDefaults{cmp.Or(s.PollInterval, defaultInterval), s.Submodules, s.SubmoduleHosts, err}
 }
 
-func (h *Handler) gitDefaultsSave(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) gitDefaultsSave(w http.ResponseWriter, r *http.Request) {
 	done, ok := h.gitForm(w, r)
 	if !ok {
 		return

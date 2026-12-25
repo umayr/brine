@@ -54,9 +54,9 @@ func TestEditorDraftValidationAndFormat(t *testing.T) {
 		r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route))
 		w := httptest.NewRecorder()
 		if format {
-			h.stackFmt(w, r)
+			h.editor.stackFmt(w, r)
 		} else {
-			h.stackValidate(w, r)
+			h.editor.stackValidate(w, r)
 		}
 		return w
 	}
@@ -94,7 +94,7 @@ func TestEditorValidationRendersDillDiagnostics(t *testing.T) {
 	}}
 	render := func(prefix, editorFile string, draft bool) string {
 		w := httptest.NewRecorder()
-		h.renderValidationFailure(w, prefix, failure, editorFile, draft)
+		h.editor.renderValidationFailure(w, prefix, failure, editorFile, draft)
 		return w.Body.String()
 	}
 	draft := render("Draft validation failed:\n", "other.pkl", true)

@@ -53,12 +53,12 @@ func (v bringStartView) Form() updateRuleForm {
 
 // bringStartView reads the choice. Without one, or when it cannot be read, a
 // stack starts as any new one does and nothing updates by itself.
-func (h *Handler) bringStartView() bringStartView {
+func (h *bringPages) bringStartView() bringStartView {
 	v := bringStartView{bringStart: bringStart{AutoRollback: true}, DefaultWait: h.Deploys.WaitDays(nil)}
 	if h.Webhooks == nil {
 		v.RuleOff = "Updates by themselves need webhooks to be enabled in the server configuration."
 	}
-	data, err := os.ReadFile(h.bringStartFile)
+	data, err := os.ReadFile(h.startFile)
 	if errors.Is(err, fs.ErrNotExist) {
 		return v
 	}
@@ -77,12 +77,12 @@ func (h *Handler) bringStartView() bringStartView {
 	return v
 }
 
-func (h *Handler) saveBringStart(s bringStart) error {
+func (h *bringPages) saveBringStart(s bringStart) error {
 	data, err := json.Marshal(s)
 	if err != nil {
 		return err
 	}
-	return ownerfile.Replace(h.bringStartFile, data)
+	return ownerfile.Replace(h.startFile, data)
 }
 
 // bringStartForm reads the settings of a form that has them.
@@ -95,7 +95,7 @@ func bringStartForm(r *http.Request) bringStart {
 	return s
 }
 
-func (h *Handler) settingsBringStart(w http.ResponseWriter, r *http.Request) {
+func (h *bringPages) settingsBringStart(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
 		http.Error(w, "Sign in with a browser session to change this.", http.StatusForbidden)
@@ -121,7 +121,7 @@ func (h *Handler) settingsBringStart(w http.ResponseWriter, r *http.Request) {
 
 // makeBrought saves a recipe with all of the app's variables as a stack, or
 // nothing. problem beside a stack that was made is what is left to do by hand.
-func (h *Handler) makeBrought(r *http.Request, on, name, recipe string, running dill.Running, start *bringStart) (made bool, problem string) {
+func (h *bringPages) makeBrought(r *http.Request, on, name, recipe string, running dill.Running, start *bringStart) (made bool, problem string) {
 	unlock, err := h.lockStack(r.Context(), name)
 	if err != nil {
 		return false, "Another request holds this stack, or this one was cancelled."
@@ -140,7 +140,7 @@ func (h *Handler) makeBrought(r *http.Request, on, name, recipe string, running 
 
 // startBrought gives a stack just made its target and its settings,
 // and returns what it could not.
-func (h *Handler) startBrought(r *http.Request, on string, stack *store.Stack, start *bringStart) string {
+func (h *bringPages) startBrought(r *http.Request, on string, stack *store.Stack, start *bringStart) string {
 	if on != "" {
 		if err := h.Stacks.SetHost(stack.Name, on); err != nil {
 			return "Its target could not be set. Set it under Details before you plan."
@@ -164,7 +164,7 @@ func (h *Handler) startBrought(r *http.Request, on string, stack *store.Stack, s
 	if err != nil {
 		return "It does not update by itself: the stack could not be read again."
 	}
-	if _, why := h.saveUpdateRule(ctx, stack, *start.Rule); why != "" {
+	if _, why := h.updates.saveUpdateRule(ctx, stack, *start.Rule); why != "" {
 		return "It does not update by itself. " + why
 	}
 	return ""

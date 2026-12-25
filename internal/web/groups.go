@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/go-chi/chi/v5"
 
@@ -23,7 +25,16 @@ import (
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-func (h *Handler) mountGroups(r chi.Router) {
+// groupPages are the groups of stacks, and the rules their stacks have from them.
+type groupPages struct {
+	*Handler
+	// rules serialises the writing of those rules.
+	rules sync.Mutex
+	// problems says, by stack ID, why a group's rule was not saved.
+	problems atomic.Pointer[map[string]string]
+}
+
+func (h *groupPages) routes(r router) {
 	r.Get("/settings/groups", h.groupSettings)
 	r.Post("/settings/groups", h.groupCreate)
 	r.Post("/settings/groups/{id}", h.groupRename)
@@ -54,7 +65,7 @@ func groupStatus(err error) int {
 
 // groupChange admits a change of the groups, which only an owner's browser
 // session makes. The returned function ends the submission.
-func (h *Handler) groupChange(w http.ResponseWriter, r *http.Request) (*http.Request, func(), bool) {
+func (h *groupPages) groupChange(w http.ResponseWriter, r *http.Request) (*http.Request, func(), bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch {
 	case !auth.CookieAuthenticated(r) || !auth.IsOwner(r):
@@ -71,7 +82,7 @@ func (h *Handler) groupChange(w http.ResponseWriter, r *http.Request) (*http.Req
 
 // members are the named stacks as a group holds them. One that is in old and
 // cannot be read stays as it is.
-func (h *Handler) members(names []string, old []groups.Member) ([]groups.Member, error) {
+func (h *groupPages) members(names []string, old []groups.Member) ([]groups.Member, error) {
 	lookup := groups.Stacks(h.Stacks)
 	out := []groups.Member{}
 	for _, name := range names[:min(len(names), groups.MaxStacks+1)] {
@@ -92,7 +103,7 @@ func (h *Handler) members(names []string, old []groups.Member) ([]groups.Member,
 }
 
 // saveGroup saves a group and brings its stacks' rules up to date.
-func (h *Handler) saveGroup(ctx context.Context, g groups.Group) (groups.Group, error) {
+func (h *groupPages) saveGroup(ctx context.Context, g groups.Group) (groups.Group, error) {
 	if g.Rule != nil {
 		rule, ok := webhooks.NormalRule(ruleTrigger(updateRuleForm(*g.Rule)))
 		if !ok {
@@ -107,7 +118,7 @@ func (h *Handler) saveGroup(ctx context.Context, g groups.Group) (groups.Group, 
 	return saved, err
 }
 
-func (h *Handler) deleteGroup(ctx context.Context, id string, version int) error {
+func (h *groupPages) deleteGroup(ctx context.Context, id string, version int) error {
 	err := h.Groups.Delete(id, version)
 	if err == nil {
 		h.SyncGroupRules(ctx)
@@ -117,7 +128,7 @@ func (h *Handler) deleteGroup(ctx context.Context, id string, version int) error
 
 // groupRun is a new run of a group's stacks, to be named, saved and planned on
 // the runs page. It keeps the list it is saved with.
-func (h *Handler) groupRun(id, action string, saved []runs.View) (runs.Run, error) {
+func (h *groupPages) groupRun(id, action string, saved []runs.View) (runs.Run, error) {
 	run := runs.Run{Action: action}
 	if runActionWords[action] == "" {
 		run.Action = runs.Update
@@ -176,7 +187,7 @@ func (c groupCard) RemoveQuestion() string {
 	return q
 }
 
-func (h *Handler) groupCards(ctx context.Context, all []groups.Group) []groupCard {
+func (h *groupPages) groupCards(ctx context.Context, all []groups.Group) []groupCard {
 	var stacks []string
 	if list, err := h.Stacks.List(); err == nil {
 		for _, st := range list {
@@ -244,7 +255,7 @@ func (h *Handler) groupCards(ctx context.Context, all []groups.Group) []groupCar
 	return cards
 }
 
-func (h *Handler) groupSettings(w http.ResponseWriter, r *http.Request) {
+func (h *groupPages) groupSettings(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	d := &groupsPageData{pageData: h.head(r, "settings"), Unreadable: true}
 	if auth.IsOwner(r) {
@@ -256,7 +267,7 @@ func (h *Handler) groupSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 // renderGroup answers a change with the group as it now is.
-func (h *Handler) renderGroup(w http.ResponseWriter, r *http.Request, id string, err error) {
+func (h *groupPages) renderGroup(w http.ResponseWriter, r *http.Request, id string, err error) {
 	all, readErr := h.Groups.List()
 	for _, c := range h.groupCards(r.Context(), all) {
 		if c.ID != id {
@@ -279,7 +290,7 @@ func (h *Handler) renderGroup(w http.ResponseWriter, r *http.Request, id string,
 }
 
 // changeGroup makes one change of a group, as of the version its form had.
-func (h *Handler) changeGroup(w http.ResponseWriter, r *http.Request, change func(*groups.Group, url.Values) error) {
+func (h *groupPages) changeGroup(w http.ResponseWriter, r *http.Request, change func(*groups.Group, url.Values) error) {
 	r, release, ok := h.groupChange(w, r)
 	if !ok {
 		return
@@ -301,7 +312,7 @@ func (h *Handler) changeGroup(w http.ResponseWriter, r *http.Request, change fun
 	h.renderGroup(w, r, id, err)
 }
 
-func (h *Handler) groupCreate(w http.ResponseWriter, r *http.Request) {
+func (h *groupPages) groupCreate(w http.ResponseWriter, r *http.Request) {
 	r, release, ok := h.groupChange(w, r)
 	if !ok {
 		return
@@ -319,7 +330,7 @@ func (h *Handler) groupCreate(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("HX-Redirect", "/settings/groups")
 }
 
-func (h *Handler) groupRename(w http.ResponseWriter, r *http.Request) {
+func (h *groupPages) groupRename(w http.ResponseWriter, r *http.Request) {
 	h.changeGroup(w, r, func(g *groups.Group, form url.Values) error {
 		g.Name, g.Note = form.Get("name"), form.Get("note")
 		return nil
@@ -328,7 +339,7 @@ func (h *Handler) groupRename(w http.ResponseWriter, r *http.Request) {
 
 // groupStacks takes the ticked stacks: those in the group keep their order, and
 // new ones follow.
-func (h *Handler) groupStacks(w http.ResponseWriter, r *http.Request) {
+func (h *groupPages) groupStacks(w http.ResponseWriter, r *http.Request) {
 	h.changeGroup(w, r, func(g *groups.Group, form url.Values) error {
 		chosen := form["stack"]
 		var names []string
@@ -349,7 +360,7 @@ func (h *Handler) groupStacks(w http.ResponseWriter, r *http.Request) {
 }
 
 // groupMove moves a stack one place up or down.
-func (h *Handler) groupMove(w http.ResponseWriter, r *http.Request) {
+func (h *groupPages) groupMove(w http.ResponseWriter, r *http.Request) {
 	h.changeGroup(w, r, func(g *groups.Group, form url.Values) error {
 		i := slices.IndexFunc(g.Stacks, func(m groups.Member) bool { return m.Stack == form.Get("stack") })
 		j := i + map[string]int{"up": -1, "down": 1}[form.Get("to")]
@@ -362,7 +373,7 @@ func (h *Handler) groupMove(w http.ResponseWriter, r *http.Request) {
 }
 
 // groupRule saves the group's update rule, or removes it with off.
-func (h *Handler) groupRule(w http.ResponseWriter, r *http.Request) {
+func (h *groupPages) groupRule(w http.ResponseWriter, r *http.Request) {
 	h.changeGroup(w, r, func(g *groups.Group, form url.Values) error {
 		g.Rule = nil
 		if form.Get("off") == "" {
@@ -373,7 +384,7 @@ func (h *Handler) groupRule(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) groupDelete(w http.ResponseWriter, r *http.Request) {
+func (h *groupPages) groupDelete(w http.ResponseWriter, r *http.Request) {
 	r, release, ok := h.groupChange(w, r)
 	if !ok {
 		return
@@ -416,7 +427,7 @@ func groupError(w http.ResponseWriter, err error) {
 	hooksReply(w, groupStatus(err), map[string]string{"error": sentence(err.Error()) + "."})
 }
 
-func (h *Handler) groupsAPI(w http.ResponseWriter, r *http.Request) {
+func (h *groupPages) groupsAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch {
 	case !auth.Authenticated(r) || !auth.IsAccount(r):
@@ -436,7 +447,7 @@ func (h *Handler) groupsAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 // groupSaveAPI takes the whole group.
-func (h *Handler) groupSaveAPI(w http.ResponseWriter, r *http.Request) {
+func (h *groupPages) groupSaveAPI(w http.ResponseWriter, r *http.Request) {
 	r, release, ok := h.groupChange(w, r)
 	if !ok {
 		return
@@ -473,7 +484,7 @@ func (h *Handler) groupSaveAPI(w http.ResponseWriter, r *http.Request) {
 	hooksReply(w, http.StatusOK, toAPIGroup(g))
 }
 
-func (h *Handler) groupDeleteAPI(w http.ResponseWriter, r *http.Request) {
+func (h *groupPages) groupDeleteAPI(w http.ResponseWriter, r *http.Request) {
 	r, release, ok := h.groupChange(w, r)
 	if !ok {
 		return
@@ -506,7 +517,7 @@ const (
 	gatherCookie = "brine-stack-gather"
 )
 
-func (h *Handler) listGroupsOf(r *http.Request) listGroups {
+func (h *groupPages) listGroupsOf(r *http.Request) listGroups {
 	var out listGroups
 	choice := func(param, cookie string) string {
 		if r.URL.Query().Has(param) {

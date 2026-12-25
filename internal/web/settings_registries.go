@@ -35,7 +35,7 @@ type registrySettingsData struct {
 }
 
 // registryHosts are the hosts a login can be for, Brine's own first.
-func (h *Handler) registryHosts(ctx context.Context) []registryHost {
+func (h *settingsPages) registryHosts(ctx context.Context) []registryHost {
 	var out []registryHost
 	for id, name := range h.hostNames(ctx) {
 		out = append(out, registryHost{id, name, id == hostdeploy.LocalHost && h.machineIsHere()})
@@ -52,7 +52,7 @@ func (h *Handler) registryHosts(ctx context.Context) []registryHost {
 	return out
 }
 
-func (h *Handler) settingsRegistries(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) settingsRegistries(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	d := &registrySettingsData{pageData: h.head(r, "settings"), BrowserSession: auth.CookieAuthenticated(r), Hosts: h.registryHosts(r.Context())}
 	list, err := h.RegistryLogins.List()
@@ -84,11 +84,11 @@ func (h *Handler) settingsRegistries(w http.ResponseWriter, r *http.Request) {
 }
 
 // registryForm is gitForm for the registry logins.
-func (h *Handler) registryForm(w http.ResponseWriter, r *http.Request) (func(), bool) {
+func (h *settingsPages) registryForm(w http.ResponseWriter, r *http.Request) (func(), bool) {
 	return h.credentialForm(w, r, "Sign in with a browser session to manage registry logins.")
 }
 
-func (h *Handler) registrySave(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) registrySave(w http.ResponseWriter, r *http.Request) {
 	done, ok := h.registryForm(w, r)
 	if !ok {
 		return
@@ -109,7 +109,7 @@ func (h *Handler) registrySave(w http.ResponseWriter, r *http.Request) {
 	h.registryChanged(w, login.Registry, err)
 }
 
-func (h *Handler) registryDelete(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) registryDelete(w http.ResponseWriter, r *http.Request) {
 	done, ok := h.registryForm(w, r)
 	if !ok {
 		return
@@ -119,7 +119,7 @@ func (h *Handler) registryDelete(w http.ResponseWriter, r *http.Request) {
 	h.registryChanged(w, registry, h.RegistryLogins.Delete(registry))
 }
 
-func (h *Handler) registryChanged(w http.ResponseWriter, registry string, err error) {
+func (h *settingsPages) registryChanged(w http.ResponseWriter, registry string, err error) {
 	if err != nil {
 		// Every error here is a fixed sentence: none repeats what was typed.
 		h.renderAlert(w, "error", sentence(err.Error())+".")
@@ -132,7 +132,7 @@ func (h *Handler) registryChanged(w http.ResponseWriter, registry string, err er
 }
 
 // registryTest tries a saved login from one host.
-func (h *Handler) registryTest(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) registryTest(w http.ResponseWriter, r *http.Request) {
 	done, ok := h.registryForm(w, r)
 	if !ok {
 		return
@@ -144,7 +144,7 @@ func (h *Handler) registryTest(w http.ResponseWriter, r *http.Request) {
 	h.renderAlert(w, level, text)
 }
 
-func (h *Handler) tryRegistryLogin(ctx context.Context, registry, host string) (level, text string) {
+func (h *settingsPages) tryRegistryLogin(ctx context.Context, registry, host string) (level, text string) {
 	login, err := h.RegistryLogins.For(host, registry)
 	if err != nil {
 		return "error", sentence(err.Error()) + "."

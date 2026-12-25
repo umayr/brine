@@ -137,20 +137,20 @@ func TestUpdateRuleSaysWhyItCannotRun(t *testing.T) {
 	} {
 		st := *mustStack(t, r)
 		set(&st)
-		if v := r.handler.updateRuleView(ctx, &st); v.Rule != nil || v.Off != ruleReason(reason) {
+		if v := r.handler.updates.updateRuleView(ctx, &st); v.Rule != nil || v.Off != ruleReason(reason) {
 			t.Errorf("%s: %+v", reason, v)
 		}
-		if code, why := r.handler.saveUpdateRule(ctx, &st, rule); code != http.StatusConflict || why != ruleReason(reason) {
+		if code, why := r.handler.updates.saveUpdateRule(ctx, &st, rule); code != http.StatusConflict || why != ruleReason(reason) {
 			t.Errorf("%s: saved %d %q", reason, code, why)
 		}
 	}
 
-	if code, why := r.handler.saveUpdateRule(ctx, mustStack(t, r), rule); code != http.StatusOK {
+	if code, why := r.handler.updates.saveUpdateRule(ctx, mustStack(t, r), rule); code != http.StatusOK {
 		t.Fatal(code, why)
 	}
 	st := *mustStack(t, r)
 	st.Git = &store.GitSource{}
-	if v := r.handler.updateRuleView(ctx, &st); v.Rule == nil || v.Idle != ruleReason("from_git") {
+	if v := r.handler.updates.updateRuleView(ctx, &st); v.Rule == nil || v.Idle != ruleReason("from_git") {
 		t.Errorf("rule of a stack now from Git: %+v", v)
 	}
 }
@@ -165,7 +165,7 @@ func TestUpdateRuleSaysWhatTheTagsCanTake(t *testing.T) {
 	t.Cleanup(func() { _ = svc.Close() })
 	r.handler.Webhooks, r.handler.Triggers = svc, &backupFixtureDispatcher{}
 	st := mustStack(t, r)
-	v := r.handler.updateRuleView(t.Context(), st)
+	v := r.handler.updates.updateRuleView(t.Context(), st)
 	if len(v.Tags) != 2 || v.Tags[0].Service != "db" || v.Tags[0].Tag != "17" || v.Tags[0].Text() != "same tag only; its next version is a major one" {
 		t.Fatalf("%+v", v.Tags)
 	}
@@ -173,7 +173,7 @@ func TestUpdateRuleSaysWhatTheTagsCanTake(t *testing.T) {
 		t.Error("the form does not say what the tags can take")
 	}
 	idle := func(tags ...tagSteps) string {
-		return r.handler.ruleIdle(st, webhooks.Trigger{Steps: []string{webhooks.StepPatch}, TargetID: (&backupFixtureDispatcher{}).BackupTargetID(st)}, "", tags)
+		return r.handler.updates.ruleIdle(st, webhooks.Trigger{Steps: []string{webhooks.StepPatch}, TargetID: (&backupFixtureDispatcher{}).BackupTargetID(st)}, "", tags)
 	}
 	two := tagSteps{"db", "17.2", []string{"same", "minor"}}
 	if why := idle(two); !strings.Contains(why, "No tag of this stack can take the chosen steps") {
@@ -206,7 +206,7 @@ func TestTagStepsWithoutImageChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.handler.Deploys.Requests.Store = hostdeploy.NewStore(dir)
-	if tags := r.handler.tagSteps(&store.Stack{Name: "web"}); len(tags) != 0 {
+	if tags := r.handler.updates.tagSteps(&store.Stack{Name: "web"}); len(tags) != 0 {
 		t.Errorf("%+v", tags)
 	}
 }

@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/groups"
@@ -126,7 +124,7 @@ func (s tagSteps) Text() string {
 }
 
 // tagSteps leaves out services whose image a rule never changes.
-func (h *Handler) tagSteps(st *store.Stack) []tagSteps {
+func (h *updatePages) tagSteps(st *store.Stack) []tagSteps {
 	out := []tagSteps{}
 	deployed, err := h.Deploys.DeployedImages(st)
 	if err != nil {
@@ -199,7 +197,7 @@ func firstRule() updateRuleForm {
 }
 
 // updateRuleView reads the stack's rule and what came of it.
-func (h *Handler) updateRuleView(ctx context.Context, st *store.Stack) updateRuleView {
+func (h *updatePages) updateRuleView(ctx context.Context, st *store.Stack) updateRuleView {
 	v := updateRuleView{Stack: st.Name, may: mayOfContext(ctx), Refusals: []ruleRefusal{}, Waiting: []deploys.WaitingUpdate{}, DefaultWait: h.Deploys.WaitDays(nil),
 		Form: firstRule(), Tags: h.tagSteps(st)}
 	if h.Webhooks == nil {
@@ -214,7 +212,7 @@ func (h *Handler) updateRuleView(ctx context.Context, st *store.Stack) updateRul
 		return v
 	}
 	v.Refusals = refusals
-	h.ruleSources(&v, id, t)
+	h.groups.ruleSources(&v, id, t)
 	never := ruleNever(st)
 	if t == nil {
 		v.Off = never
@@ -245,7 +243,7 @@ func (h *Handler) updateRuleView(ctx context.Context, st *store.Stack) updateRul
 }
 
 // ruleRefusals are the updates the stack's rule left to a person, newest first.
-func (h *Handler) ruleRefusals(ctx context.Context, st *store.Stack) ([]ruleRefusal, error) {
+func (h *updatePages) ruleRefusals(ctx context.Context, st *store.Stack) ([]ruleRefusal, error) {
 	out := []ruleRefusal{}
 	if h.Webhooks == nil {
 		return out, nil
@@ -270,7 +268,7 @@ func ruleNever(st *store.Stack) string {
 	return ""
 }
 
-func (h *Handler) ruleIdle(st *store.Stack, t webhooks.Trigger, never string, tags []tagSteps) string {
+func (h *updatePages) ruleIdle(st *store.Stack, t webhooks.Trigger, never string, tags []tagSteps) string {
 	if never != "" {
 		return never
 	}
@@ -296,7 +294,7 @@ func (h *Handler) ruleIdle(st *store.Stack, t webhooks.Trigger, never string, ta
 }
 
 // saveUpdateRule saves the rule, or says why it was not and with which status.
-func (h *Handler) saveUpdateRule(ctx context.Context, st *store.Stack, f updateRuleForm) (int, string) {
+func (h *updatePages) saveUpdateRule(ctx context.Context, st *store.Stack, f updateRuleForm) (int, string) {
 	if why := ruleNever(st); why != "" {
 		return http.StatusConflict, why
 	}
@@ -317,7 +315,7 @@ func (h *Handler) saveUpdateRule(ctx context.Context, st *store.Stack, f updateR
 }
 
 // storeRule saves the rule t, or says why it was not and with which status.
-func (h *Handler) storeRule(ctx context.Context, t webhooks.Trigger) (int, string) {
+func (h *updatePages) storeRule(ctx context.Context, t webhooks.Trigger) (int, string) {
 	check, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if h.Triggers.Validate(check, t) != nil {
@@ -334,7 +332,7 @@ func (h *Handler) storeRule(ctx context.Context, t webhooks.Trigger) (int, strin
 	return http.StatusOK, ""
 }
 
-func (h *Handler) removeUpdateRule(ctx context.Context, st *store.Stack) (int, string) {
+func (h *updatePages) removeUpdateRule(ctx context.Context, st *store.Stack) (int, string) {
 	t, err := h.Webhooks.UpdateRule(ctx, webhooks.StackID(st.Name, st.CreatedAt))
 	if err == nil && t != nil && t.Group != "" {
 		return http.StatusConflict, "This rule is from a group. Change it there, or give the stack its own."
@@ -350,7 +348,7 @@ func (h *Handler) removeUpdateRule(ctx context.Context, st *store.Stack) (int, s
 
 // changeUpdateRule makes a change of the rule and answers with write, which
 // gets the rule as it now is.
-func (h *Handler) changeUpdateRule(w http.ResponseWriter, r *http.Request, change func(context.Context, *store.Stack) (int, string), write func(code int, problem string, v updateRuleView)) {
+func (h *updatePages) changeUpdateRule(w http.ResponseWriter, r *http.Request, change func(context.Context, *store.Stack) (int, string), write func(code int, problem string, v updateRuleView)) {
 	st, r, release, ok := h.ownerChange(w, r)
 	if !ok {
 		return
@@ -372,7 +370,7 @@ func (h *Handler) changeUpdateRule(w http.ResponseWriter, r *http.Request, chang
 	write(code, problem, h.updateRuleView(r.Context(), st))
 }
 
-func (h *Handler) stackUpdateRule(w http.ResponseWriter, r *http.Request) {
+func (h *updatePages) stackUpdateRule(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
 	if r.ParseForm() != nil {
 		http.Error(w, "Invalid form data. Nothing was changed.", http.StatusBadRequest)
@@ -387,11 +385,11 @@ func (h *Handler) stackUpdateRule(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) stackUpdateRuleOff(w http.ResponseWriter, r *http.Request) {
+func (h *updatePages) stackUpdateRuleOff(w http.ResponseWriter, r *http.Request) {
 	h.changeUpdateRule(w, r, h.removeUpdateRule, func(_ int, problem string, v updateRuleView) { h.renderUpdateRule(w, r, problem, v) })
 }
 
-func (h *Handler) renderUpdateRule(w http.ResponseWriter, r *http.Request, problem string, v updateRuleView) {
+func (h *updatePages) renderUpdateRule(w http.ResponseWriter, r *http.Request, problem string, v updateRuleView) {
 	if problem != "" {
 		audit.Failed(w)
 	}
@@ -401,7 +399,7 @@ func (h *Handler) renderUpdateRule(w http.ResponseWriter, r *http.Request, probl
 
 // updateRuleAPI is GET, PUT and DELETE /api/stacks/{name}/update-rule. A change
 // needs an owner's browser session, as on the page.
-func (h *Handler) updateRuleAPI(w http.ResponseWriter, r *http.Request) {
+func (h *updatePages) updateRuleAPI(w http.ResponseWriter, r *http.Request) {
 	reply := func(code int, problem string, v updateRuleView) {
 		if problem != "" {
 			hooksReply(w, code, map[string]string{"error": problem})
@@ -418,18 +416,10 @@ func (h *Handler) updateRuleAPI(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.changeUpdateRule(w, r, h.removeUpdateRule, reply)
 	default:
-		if st, ok := h.backupAccess(w, r, false); ok {
+		if st, ok := h.backups.backupAccess(w, r, false); ok {
 			reply(http.StatusOK, "", h.updateRuleView(r.Context(), st))
 		}
 	}
-}
-
-func (h *Handler) mountUpdateRule(r chi.Router) {
-	r.Post("/web/stacks/{name}/update-rule", h.stackUpdateRule)
-	r.Post("/web/stacks/{name}/update-rule/off", h.stackUpdateRuleOff)
-	r.Get("/api/stacks/{name}/update-rule", h.updateRuleAPI)
-	r.Put("/api/stacks/{name}/update-rule", h.updateRuleAPI)
-	r.Delete("/api/stacks/{name}/update-rule", h.updateRuleAPI)
 }
 
 // What names a refusal's change in History.

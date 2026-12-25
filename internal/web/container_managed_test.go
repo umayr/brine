@@ -85,13 +85,13 @@ func TestManagedContainerWebRefusals(t *testing.T) {
 		h, eng := managedWebHandler(t)
 		host := managedAgent(t, h)
 		eng.info.Labels["dill.secret-enabled"] = "true"
-		if w := webPost(h.containerRestart, ""); w.Code == http.StatusOK || eng.directs != 0 || host.Applies != 0 || len(host.PlanReqs) != 0 {
+		if w := webPost(h.containers.containerRestart, ""); w.Code == http.StatusOK || eng.directs != 0 || host.Applies != 0 || len(host.PlanReqs) != 0 {
 			t.Fatalf("secret-enabled restart: %d direct=%d applies=%d", w.Code, eng.directs, host.Applies)
 		}
 	})
 	t.Run("local deploys off", func(t *testing.T) {
 		h, eng := managedWebHandler(t)
-		for _, handler := range []http.HandlerFunc{h.containerStart, h.containerStop, h.containerRestart} {
+		for _, handler := range []http.HandlerFunc{h.containers.containerStart, h.containers.containerStop, h.containers.containerRestart} {
 			if w := webPost(handler, ""); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "No action was taken") || eng.directs != 0 {
 				t.Fatalf("with local deploys off: %d %s direct=%d", w.Code, w.Body, eng.directs)
 			}
@@ -101,7 +101,7 @@ func TestManagedContainerWebRefusals(t *testing.T) {
 		h, eng := managedWebHandler(t)
 		host := managedAgent(t, h)
 		h.Agent.Dill().ResolveStack = func(string) (string, error) { return "", dill.ErrStackUnresolved }
-		if w := webPost(h.containerRestart, ""); w.Code != http.StatusConflict || eng.directs != 0 || host.Applies != 0 {
+		if w := webPost(h.containers.containerRestart, ""); w.Code != http.StatusConflict || eng.directs != 0 || host.Applies != 0 {
 			t.Fatalf("unconfirmed identity: %d %s", w.Code, w.Body)
 		}
 	})
@@ -114,7 +114,7 @@ func TestManagedContainerThroughTheAgentFailureAndUnknown(t *testing.T) {
 		h, eng := managedWebHandler(t)
 		host := managedAgent(t, h)
 		host.Outcome = outcome
-		w := webPost(h.containerRestart, "")
+		w := webPost(h.containers.containerRestart, "")
 		if w.Code != http.StatusBadGateway || eng.directs != 0 || host.Applies != 1 {
 			t.Fatalf("%s: %d %s applies=%d", outcome, w.Code, w.Body, host.Applies)
 		}

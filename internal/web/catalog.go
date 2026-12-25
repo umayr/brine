@@ -14,8 +14,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
@@ -54,7 +52,7 @@ func catalogAddress(s catalog.Source) string {
 }
 
 // catalogShelves reads every catalog from disk; nothing is fetched or evaluated.
-func (h *Handler) catalogShelves() (shelves []catalogShelf, unreadable bool) {
+func (h *catalogPages) catalogShelves() (shelves []catalogShelf, unreadable bool) {
 	shelves = []catalogShelf{{ID: catalog.BuiltinSource, Apps: catalog.Builtin()}}
 	list, err := h.Catalogs.List()
 	if err != nil {
@@ -72,7 +70,7 @@ func (h *Handler) catalogShelves() (shelves []catalogShelf, unreadable bool) {
 
 // catalogShelfOf reads one catalog. ErrSourceNotFound says there is no such
 // one; another error says that it cannot be told.
-func (h *Handler) catalogShelfOf(id string) (catalogShelf, error) {
+func (h *catalogPages) catalogShelfOf(id string) (catalogShelf, error) {
 	shelf := catalogShelf{ID: id}
 	if id == catalog.BuiltinSource {
 		shelf.Apps = catalog.Builtin()
@@ -92,7 +90,7 @@ func (h *Handler) catalogShelfOf(id string) (catalogShelf, error) {
 }
 
 // catalogApp finds one app, and the catalog it is from.
-func (h *Handler) catalogApp(sourceID, appID string) (catalog.App, catalogShelf, error) {
+func (h *catalogPages) catalogApp(sourceID, appID string) (catalog.App, catalogShelf, error) {
 	shelf, err := h.catalogShelfOf(sourceID)
 	if err == nil {
 		if i := slices.IndexFunc(shelf.Apps, func(a catalog.App) bool { return a.ID == appID }); i >= 0 {
@@ -111,7 +109,7 @@ type catalogTarget struct {
 
 // catalogHost asks the chosen host, "" for Brine's own. A paired host that does
 // not answer is refused: its engine would be a guess.
-func (h *Handler) catalogHost(ctx context.Context, id string) (catalogTarget, error) {
+func (h *catalogPages) catalogHost(ctx context.Context, id string) (catalogTarget, error) {
 	target := catalogTarget{Engine: h.Engine}
 	if target.Engine == "" {
 		target.Engine = "docker"
@@ -121,7 +119,7 @@ func (h *Handler) catalogHost(ctx context.Context, id string) (catalogTarget, er
 		if !h.Deploys.PairedOn() {
 			return target, errors.New("Paired hosts are off.")
 		}
-		if _, paired := h.hosts.dir.Get(id); !paired {
+		if _, paired := h.fleet.dir.Get(id); !paired {
 			return target, errors.New("That host is not paired.")
 		}
 		ask = id
@@ -166,7 +164,7 @@ type madeStack struct {
 // makeFromApp makes a stack from an app and a form's answers, or nothing and
 // says why. Secrets are written only for a browser session, which is who may
 // type one; without typed none is taken. No problem repeats a value.
-func (h *Handler) makeFromApp(w http.ResponseWriter, r *http.Request, source string, app catalog.App, name, host string, value func(string) string, typed bool) (made madeStack, problems []string, ok bool) {
+func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, source string, app catalog.App, name, host string, value func(string) string, typed bool) (made madeStack, problems []string, ok bool) {
 	refuse := func(why ...string) (madeStack, []string, bool) { return madeStack{}, why, true }
 	if err := store.ValidateNewStackName(name); err != nil {
 		return refuse(err.Error())
@@ -236,7 +234,7 @@ func (h *Handler) makeFromApp(w http.ResponseWriter, r *http.Request, source str
 
 // noSecrets says why no secret can be written for a stack on target, to follow
 // "needs secrets", or is empty.
-func (h *Handler) noSecrets(target catalogTarget) string {
+func (h *catalogPages) noSecrets(target catalogTarget) string {
 	switch {
 	case target.NoSecrets != "":
 		return ". " + target.NoSecrets
@@ -246,7 +244,7 @@ func (h *Handler) noSecrets(target catalogTarget) string {
 
 // keepTie keeps with a stack just made which app it is of. Without it the stack
 // is as good, and is only never told of a newer recipe.
-func (h *Handler) keepTie(name, source string, app catalog.App) {
+func (h *catalogPages) keepTie(name, source string, app catalog.App) {
 	stack, err := h.Stacks.Get(name)
 	if err == nil {
 		err = h.Catalogs.SaveTie(name, catalog.Tie{Stack: stack.CreatedAt, Source: source, App: app.ID, Recipe: app.Recipe, Inputs: app.Inputs})
@@ -259,7 +257,7 @@ func (h *Handler) keepTie(name, source string, app catalog.App) {
 // writeSecrets writes the secrets a catalog's app asked for, the way a typed
 // one is, and names those it did not. The caller holds the stack, and session is
 // the browser's submission lease, nil for any other request.
-func (h *Handler) writeSecrets(r *http.Request, session context.Context, name string, secrets []catalog.Secret) []string {
+func (h *catalogPages) writeSecrets(r *http.Request, session context.Context, name string, secrets []catalog.Secret) []string {
 	unwritten := []string{}
 	// Once admitted a write is seen to its answer, whatever the browser does.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), typedSecretTimeout)
@@ -272,7 +270,7 @@ func (h *Handler) writeSecrets(r *http.Request, session context.Context, name st
 	return unwritten
 }
 
-func (h *Handler) writeSecret(ctx context.Context, r *http.Request, name string, s catalog.Secret) error {
+func (h *catalogPages) writeSecret(ctx context.Context, r *http.Request, name string, s catalog.Secret) error {
 	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		return err
@@ -323,7 +321,7 @@ func listedApps(shelves []catalogShelf) (apps []apiApp, problems []apiCatalogPro
 	return apps, problems
 }
 
-func (h *Handler) apiCatalog(w http.ResponseWriter, _ *http.Request) {
+func (h *catalogPages) apiCatalog(w http.ResponseWriter, _ *http.Request) {
 	shelves, unreadable := h.catalogShelves()
 	apps, problems := listedApps(shelves)
 	if unreadable {
@@ -334,7 +332,7 @@ func (h *Handler) apiCatalog(w http.ResponseWriter, _ *http.Request) {
 
 // apiCatalogCreate makes a stack from an app. It takes no secret: the answer
 // names those to type on the stack's Variables tab.
-func (h *Handler) apiCatalogCreate(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) apiCatalogCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Source string            `json:"source"`
 		App    string            `json:"app"`
@@ -385,12 +383,4 @@ func (h *Handler) apiCatalogCreate(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeCatalogJSON(w, http.StatusCreated, made)
 	}
-}
-
-// mountCatalog registers the catalog's routes. All are the owner's: a route
-// that is not named in auth is.
-func (h *Handler) mountCatalog(r chi.Router) {
-	r.Get("/api/catalog", h.apiCatalog)
-	r.Post("/api/catalog/stacks", h.apiCatalogCreate)
-	r.Get("/api/stacks/{name}/recipe", h.apiStackRecipe)
 }

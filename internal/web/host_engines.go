@@ -517,7 +517,7 @@ func resourceCount(inv engine.ResourceInventory) string {
 }
 
 // localGroupOf reads this host's engine for one kind of inventory.
-func (h *Handler) localGroupOf(ctx context.Context, kind string) hostGroup {
+func (h *containerPages) localGroupOf(ctx context.Context, kind string) hostGroup {
 	g := hostGroup{ID: localGroupID, Name: h.machineName(ctx), Local: true, Kind: kind, Noun: kindNoun[kind], Count: "—"}
 	eng := h.Agent.Engine()
 	switch kind {

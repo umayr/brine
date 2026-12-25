@@ -338,7 +338,7 @@ func TestUpdateWithoutThePagePullsThenApplies(t *testing.T) {
 func TestUpdateFailureNamesWhatBrineRefused(t *testing.T) {
 	h := newHandler(t, Deps{})
 	for _, err := range []error{deploys.ErrVariables, deploys.ErrEngine} {
-		if n := h.updateFailure(&store.Stack{Name: "web"}, err); strings.Contains(n.Text, "call to the host") || !strings.Contains(n.Text, "Nothing was sent.") {
+		if n := h.deploys.updateFailure(&store.Stack{Name: "web"}, err); strings.Contains(n.Text, "call to the host") || !strings.Contains(n.Text, "Nothing was sent.") {
 			t.Errorf("%v: %q", err, n.Text)
 		}
 	}

@@ -118,7 +118,7 @@ func byStack(list []engine.ContainerInfo) map[string][]engine.ContainerInfo {
 // host they are on and none per stack. available is whether the local engine
 // was read.
 // read holds hosts already read for this request, and may be nil.
-func (h *Handler) stackRows(r *http.Request, stacks []*store.Stack, read map[string]hostReading) (rows []stackRow, available bool) {
+func (h *stackPages) stackRows(r *http.Request, stacks []*store.Stack, read map[string]hostReading) (rows []stackRow, available bool) {
 	ctx := r.Context()
 	local := hostReading{words: "not read"}
 	if on, done := read[hostdeploy.LocalHost]; done {
@@ -151,10 +151,10 @@ func (h *Handler) stackRows(r *http.Request, stacks []*store.Stack, read map[str
 }
 
 // stackRowOf is one stack's row from one reading of the host it is on.
-func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName string, history bool) stackRow {
+func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName string, history bool) stackRow {
 	row := stackRow{Stack: stack, AutoDeploys: h.Deploys.AutoDeploys(stack), AutoStatus: h.autoStatusOf(stack),
 		StackSummary: summarizeStack(stack.Name, on.by[stack.Name], on.known)}
-	row.Updates, row.PinOutdated = h.updateCounts(stack)
+	row.Updates, row.PinOutdated = h.updates.updateCounts(stack)
 	row.HostID, row.HostName, row.Here = id, cmp.Or(hostName, "its removed host"), stack.Host == "" && h.machineIsHere()
 
 	containers, stale := on.by[stack.Name], false
@@ -191,7 +191,7 @@ func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName st
 		row.NotDeployed, running = true, []saying{{levelOff, "not deployed"}}
 	}
 	said = append(said, running...)
-	switch m, err := h.moveOf(stack); {
+	switch m, err := h.moves.moveOf(stack); {
 	case err != nil:
 		row.Moving = true
 		said = append(said, saying{levelUnknown, "its move cannot be read"})
@@ -208,7 +208,7 @@ func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName st
 	if row.PinOutdated > 0 {
 		said = append(said, saying{levelWaiting, "pin outdated"})
 	}
-	if h.waitingOf(stack.Name) != nil {
+	if h.deploys.waitingOf(stack.Name) != nil {
 		said = append(said, saying{levelWaiting, "waits for approval"})
 	}
 	if s := row.AutoStatus; s != nil && row.AutoDeploys && s.State != "succeeded" {
@@ -231,9 +231,9 @@ func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName st
 // readHost reads a paired host's containers once, sharing a read that is
 // already running; a read newer than age is used as it is (0: always read). A host that cannot be read keeps its last read, marked as
 // such.
-func (h *Handler) readHost(ctx context.Context, id string, age time.Duration) hostReading {
+func (h *stackPages) readHost(ctx context.Context, id string, age time.Duration) hostReading {
 	out := hostReading{words: "not read"}
-	if h.hosts == nil {
+	if h.fleet == nil {
 		if !h.Deploys.PairedOn() {
 			return out
 		}
@@ -242,12 +242,12 @@ func (h *Handler) readHost(ctx context.Context, id string, age time.Duration) ho
 		}
 		return out
 	}
-	host, paired := h.hosts.dir.Get(id)
+	host, paired := h.fleet.dir.Get(id)
 	if !paired {
 		out.words = "host removed"
 		return out
 	}
-	v, err := h.hosts.engines.readWithin(ctx, id, kindContainers, age)
+	v, err := h.fleet.engines.readWithin(ctx, id, kindContainers, age)
 	if err == nil {
 		return hostReading{known: true, by: byStack(v.([]engine.ContainerInfo))}
 	}
@@ -256,7 +256,7 @@ func (h *Handler) readHost(ctx context.Context, id string, age time.Duration) ho
 	} else {
 		out.words = silentWords(host, time.Now())
 	}
-	if rows, at, ok := h.hosts.engines.lastKnown(host); ok {
+	if rows, at, ok := h.fleet.engines.lastKnown(host); ok {
 		out.stale, out.staleAt = byStack(rows), at
 	}
 	return out
@@ -372,7 +372,7 @@ func runningSayings(containers []engine.ContainerInfo, stopped bool) []saying {
 }
 
 // changedStacks is the stacks whose last check found them changed outside Brine.
-func (h *Handler) changedStacks(stacks []*store.Stack) (out []string) {
+func (h *stackPages) changedStacks(stacks []*store.Stack) (out []string) {
 	for _, st := range stacks {
 		host, ok := h.Deploys.Host(st)
 		if !ok {
@@ -406,7 +406,7 @@ func verdict(said []saying) (level, words string, more int) {
 
 // deployFacts is the stack's last deploy, and what its records and last check
 // have to say. Records that cannot be read say the state is not known.
-func (h *Handler) deployFacts(st *store.Stack, hostName string, said []saying) (last *lastDeploy, recorded bool, running string, out []saying) {
+func (h *stackPages) deployFacts(st *store.Stack, hostName string, said []saying) (last *lastDeploy, recorded bool, running string, out []saying) {
 	host, hosted := h.Deploys.Host(st)
 	if !hosted {
 		return nil, false, "", said

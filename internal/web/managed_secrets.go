@@ -18,6 +18,20 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
+// secretPages are the secrets and the variables of the stacks.
+type secretPages struct{ *Handler }
+
+func (h *secretPages) routes(r router) {
+	r.short.Get("/settings/secrets", h.secretSettings)
+	r.short.Get("/web/stacks/{name}/managed-secrets", h.managedSecrets)
+	r.short.Post("/stacks/{name}/managed-secrets", h.saveManagedSecret)
+	r.short.Post("/stacks/{name}/managed-secrets/typed", h.typedSecret)
+	r.short.Get("/variables", h.variablesPage)
+	r.short.Post("/variables", h.variablesSave)
+	r.short.Get("/stacks/{name}/variables", h.variablesPage)
+	r.short.Post("/stacks/{name}/variables", h.variablesSave)
+}
+
 type managedSecretRow struct {
 	Name, Connection, Reference, Status string
 	Declared, Managed                   bool
@@ -59,7 +73,7 @@ func secretsNameRefused(stack string) string {
 	return "This stack cannot use secrets: for that, a stack name starts with a letter and has no “_”."
 }
 
-func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
+func (h *secretPages) managedSecrets(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
 	unlock, ok := h.readStack(w, r, name)
@@ -77,7 +91,7 @@ func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
 
 // secretsPanel is the stack's Secrets panel. The caller holds the stack, and may
 // let go of it in read, called once the source is read.
-func (h *Handler) secretsPanel(r *http.Request, stack *store.Stack, read func()) managedSecretsData {
+func (h *secretPages) secretsPanel(r *http.Request, stack *store.Stack, read func()) managedSecretsData {
 	name := stack.Name
 	d := managedSecretsData{Name: name, Where: h.machineName(r.Context()), NameRefused: secretsNameRefused(name)}
 	d.CSRF = h.Auth.CSRFFor(r)
@@ -196,7 +210,7 @@ func bindingReference(b secretfiles.Binding) string {
 	return text + " · current version"
 }
 
-func (h *Handler) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
+func (h *secretPages) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !auth.CookieAuthenticated(r) {
 		http.Error(w, "Browser authentication required", http.StatusForbidden)

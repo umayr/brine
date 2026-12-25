@@ -137,7 +137,7 @@ func TestAuditPageStates(t *testing.T) {
 }
 
 func TestAuditPageIsInThePalette(t *testing.T) {
-	for _, p := range (newHandler(t, Deps{})).palettePages() {
+	for _, p := range (newHandler(t, Deps{})).home.palettePages() {
 		if p.Href == "/settings/audit" && p.Label == "Audit log" && p.Group == "Settings" {
 			return
 		}

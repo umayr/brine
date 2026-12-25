@@ -53,9 +53,9 @@ func consoleServer(t *testing.T, idle time.Duration) (*httptest.Server, string, 
 	r.Post("/logout", a.HandleLogout)
 	r.Get("/test/csrf", func(w http.ResponseWriter, r *http.Request) { w.Header().Set("X-Test-CSRF", a.CSRFFor(r)) })
 	s := httptest.NewUnstartedServer(r)
-	h.localConsole = newLocalConsole(Console{Local: true, Secure: false}, h.Agent.Engine())
+	h.console.local = newLocalConsole(Console{Local: true, Secure: false}, h.Agent.Engine())
 	if idle != 0 {
-		h.localConsole.idle = idle
+		h.console.local.idle = idle
 	}
 	h.Mount(r)
 	s.Start()
@@ -278,11 +278,11 @@ func TestParseConsoleSizeAcceptsOnlyTheBrowsersForm(t *testing.T) {
 // With --secure-cookies, a launch from a plain HTTP page says why it fails.
 func TestConsoleOverPlainHTTPWithSecureCookiesSaysWhy(t *testing.T) {
 	h := newHandler(t, Deps{})
-	h.localConsole = newLocalConsole(Console{Secure: true}, h.Agent.Engine())
+	h.console.local = newLocalConsole(Console{Secure: true}, h.Agent.Engine())
 	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/web/containers/x/console", nil)
 	r.Header.Set("Origin", "http://127.0.0.1:8080")
 	w := httptest.NewRecorder()
-	h.launchConsole(w, r, "x", "x")
+	h.console.launchConsole(w, r, "x", "x")
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "HTTPS") || w.Body.Len() > 200 {
 		t.Fatalf("%d %q", w.Code, w.Body)
 	}

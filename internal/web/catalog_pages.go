@@ -17,6 +17,35 @@ import (
 	"github.com/umayr/brine/internal/gitcred"
 )
 
+// catalogPages are the ready-made apps, the snippets, and the stacks made of them.
+type catalogPages struct{ *Handler }
+
+func (h *catalogPages) routes(r router) {
+	r.short.Get("/api/catalog", h.apiCatalog)
+	r.short.Post("/api/catalog/stacks", h.apiCatalogCreate)
+	r.short.Get("/api/stacks/{name}/recipe", h.apiStackRecipe)
+	r.short.Get("/catalog", h.catalogPage)
+	r.short.Get("/catalog/{source}/{app}", h.catalogAppPage)
+	r.short.Post("/web/catalog/{source}/{app}", h.catalogCreate)
+	r.short.Get("/settings/catalogs", h.settingsCatalogs)
+	r.short.Get("/stacks/{name}/recipe", h.recipePage)
+	r.short.Post("/stacks/{name}/recipe", h.recipePreview)
+	r.short.Post("/stacks/{name}/recipe/accept", h.recipeAccept)
+	r.short.Post("/stacks/{name}/recipe/skip", h.recipeSkip)
+	r.short.Post("/settings/catalogs/{id}/remove", h.catalogChange(removeCatalog))
+	r.long.Post("/settings/catalogs", h.catalogChange(addCatalog))
+	r.long.Post("/settings/catalogs/{id}/refresh", h.catalogChange(refreshCatalog))
+	r.short.Get("/recipes", h.recipeList)
+	r.short.Get("/web/recipes", h.recipeRows)
+	r.short.Get("/recipes/new", h.recipeNew)
+	r.short.Post("/web/recipes", h.recipeCreate)
+	r.short.Get("/recipes/{slug}/edit", h.recipeEditor)
+	r.short.Put("/web/recipes/{slug}", h.recipeUpdate)
+	r.short.Delete("/web/recipes/{slug}", h.recipeDelete)
+	r.short.Get("/recipe-stacks/{id}", h.recipeStackForm)
+	r.short.Post("/web/recipe-stacks/{id}", h.recipeStackCreate)
+}
+
 type catalogListData struct {
 	pageData
 	Apps       []apiApp
@@ -24,7 +53,7 @@ type catalogListData struct {
 	Unreadable bool
 }
 
-func (h *Handler) catalogPage(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) catalogPage(w http.ResponseWriter, r *http.Request) {
 	d := &catalogListData{pageData: h.head(r, "stacks").under("/stacks/new")}
 	shelves, unreadable := h.catalogShelves()
 	d.Unreadable = unreadable
@@ -48,7 +77,7 @@ type catalogAppData struct {
 	Hosts        []catalogHostChoice
 }
 
-func (h *Handler) catalogAppPage(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) catalogAppPage(w http.ResponseWriter, r *http.Request) {
 	app, shelf, err := h.catalogApp(chi.URLParam(r, "source"), chi.URLParam(r, "app"))
 	if err != nil {
 		http.Error(w, "App not found", http.StatusNotFound)
@@ -64,12 +93,12 @@ func (h *Handler) catalogAppPage(w http.ResponseWriter, r *http.Request) {
 
 // catalogHostChoices reads what each host last said of itself; nothing is asked
 // of it until the form is sent.
-func (h *Handler) catalogHostChoices(secrets bool) []catalogHostChoice {
+func (h *catalogPages) catalogHostChoices(secrets bool) []catalogHostChoice {
 	if !h.Deploys.PairedOn() {
 		return nil
 	}
 	var out []catalogHostChoice
-	for _, host := range h.hosts.dir.List() {
+	for _, host := range h.fleet.dir.List() {
 		c := catalogHostChoice{ID: host.ID, Name: host.Name}
 		if c.Name == "" {
 			c.Name = host.ID
@@ -86,7 +115,7 @@ func (h *Handler) catalogHostChoices(secrets bool) []catalogHostChoice {
 }
 
 // catalogCreate makes a stack from the submitted form, or nothing.
-func (h *Handler) catalogCreate(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) catalogCreate(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	app, shelf, err := h.catalogApp(chi.URLParam(r, "source"), chi.URLParam(r, "app"))
 	if err != nil {
@@ -130,7 +159,7 @@ type catalogSettingsData struct {
 	Catalogs                   []catalogRow
 }
 
-func (h *Handler) settingsCatalogs(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) settingsCatalogs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	d := &catalogSettingsData{pageData: h.head(r, "settings"), BrowserSession: auth.CookieAuthenticated(r)}
 	shelves, unreadable := h.catalogShelves()
@@ -146,7 +175,7 @@ func (h *Handler) settingsCatalogs(w http.ResponseWriter, r *http.Request) {
 
 // catalogChange runs one change to the added catalogs, which only the owner's
 // browser session may make: a clone uses the saved Git credentials.
-func (h *Handler) catalogChange(change func(context.Context, *catalog.Sources, *http.Request) error) http.HandlerFunc {
+func (h *catalogPages) catalogChange(change func(context.Context, *catalog.Sources, *http.Request) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if !auth.CookieAuthenticated(r) {
@@ -197,20 +226,4 @@ func refreshCatalog(ctx context.Context, s *catalog.Sources, r *http.Request) er
 
 func removeCatalog(_ context.Context, s *catalog.Sources, r *http.Request) error {
 	return s.Remove(chi.URLParam(r, "id"))
-}
-
-func (h *Handler) mountCatalogPages(r chi.Router) {
-	r.Get("/catalog", h.catalogPage)
-	r.Get("/catalog/{source}/{app}", h.catalogAppPage)
-	r.Post("/web/catalog/{source}/{app}", h.catalogCreate)
-	r.Get("/settings/catalogs", h.settingsCatalogs)
-	h.mountNewerRecipes(r)
-	r.Post("/settings/catalogs/{id}/remove", h.catalogChange(removeCatalog))
-}
-
-// mountCatalogFetches registers the routes that clone, which take as long as a
-// Git stack's creation.
-func (h *Handler) mountCatalogFetches(r chi.Router) {
-	r.Post("/settings/catalogs", h.catalogChange(addCatalog))
-	r.Post("/settings/catalogs/{id}/refresh", h.catalogChange(refreshCatalog))
 }

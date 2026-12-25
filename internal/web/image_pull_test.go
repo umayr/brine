@@ -74,7 +74,7 @@ func TestWebImagePullOutcomes(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPost, "/web/images/pull", strings.NewReader(url.Values{"ref": {" example:local "}}.Encode()))
 			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			w := httptest.NewRecorder()
-			h.imagePull(w, r)
+			h.objects.imagePull(w, r)
 			body := w.Body.String()
 			if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") || eng.ref != "example:local" ||
 				!strings.Contains(body, tc.want) || strings.Contains(body, "private") || strings.Contains(body, "event: done") || strings.Contains(body, "pull complete") {
@@ -111,7 +111,7 @@ func TestWebImagePullValidation(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, "/web/images/pull", strings.NewReader(tc.form))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()
-		h.imagePull(w, r)
+		h.objects.imagePull(w, r)
 		if w.Code != http.StatusOK || eng.ref != "" || !strings.Contains(w.Body.String(), tc.want) {
 			t.Fatalf("form %q: status %d ref %q body %q", tc.form, w.Code, eng.ref, w.Body.String())
 		}

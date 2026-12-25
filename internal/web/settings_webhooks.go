@@ -71,7 +71,7 @@ func hooksDecode(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 	return true
 }
-func (h *Handler) hooksGuard(next http.HandlerFunc) http.HandlerFunc {
+func (h *settingsPages) hooksGuard(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -99,7 +99,7 @@ func (h *Handler) hooksGuard(next http.HandlerFunc) http.HandlerFunc {
 		next(w, r)
 	}
 }
-func (h *Handler) mountWebhooks(r chi.Router) {
+func (h *settingsPages) webhookRoutes(r router) {
 	r.Get("/settings/webhooks", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		h.render(w, "settings/webhooks.html", h.head(r, "settings"))
@@ -170,7 +170,7 @@ func (h *Handler) mountWebhooks(r chi.Router) {
 		}))
 	})
 }
-func (h *Handler) hooksInventory(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) hooksInventory(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	endpoints, e := h.Webhooks.Endpoints(ctx)
 	if e != nil {
@@ -246,7 +246,7 @@ func (h *Handler) hooksInventory(w http.ResponseWriter, r *http.Request) {
 	}
 	hooksReply(w, 200, map[string]any{"expired_triggers": expired, "deleted_stack_triggers": deleted, "stack_names": stackNames, "endpoints": endpoints, "triggers": triggers, "deliveries": deliveries, "requests": requests, "damaged_requests": damaged, "catalog": webhooks.Catalog, "actions": webhooks.Actions, "options": options, "options_available": optionsAvailable, "options_partial": optionsPartial, "can_manage": auth.CookieAuthenticated(r), "health": h.Webhooks.Health()})
 }
-func (h *Handler) hooksSaveEndpoint(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) hooksSaveEndpoint(w http.ResponseWriter, r *http.Request) {
 	var ep webhooks.Endpoint
 	if !hooksDecode(w, r, &ep) {
 		return
@@ -267,7 +267,7 @@ func (h *Handler) hooksSaveEndpoint(w http.ResponseWriter, r *http.Request) {
 	}
 	hooksReply(w, code, map[string]any{"endpoint": saved, "secret": key})
 }
-func (h *Handler) hooksEndpointAction(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) hooksEndpointAction(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if r.Method == http.MethodDelete {
 		var in struct {
@@ -308,7 +308,7 @@ func (h *Handler) hooksEndpointAction(w http.ResponseWriter, r *http.Request) {
 	}
 	hooksReply(w, 202, map[string]any{"delivery": delivery})
 }
-func (h *Handler) hooksSaveTrigger(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) hooksSaveTrigger(w http.ResponseWriter, r *http.Request) {
 	var t webhooks.Trigger
 	if !hooksDecode(w, r, &t) {
 		return
@@ -345,7 +345,7 @@ func (h *Handler) hooksSaveTrigger(w http.ResponseWriter, r *http.Request) {
 	}
 	hooksReply(w, code, map[string]any{"trigger": saved, "secret": key})
 }
-func (h *Handler) hooksTriggerAction(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) hooksTriggerAction(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Version int64 `json:"version"`
 	}

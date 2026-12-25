@@ -16,7 +16,7 @@ type updatesSettingsData struct {
 	Days int
 }
 
-func (h *Handler) settingsUpdates(w http.ResponseWriter, r *http.Request) {
+func (h *updatePages) settingsUpdates(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	data := &updatesSettingsData{pageData: h.head(r, "settings")}
 	if c := h.Deploys.Updates(); c != nil {
@@ -26,7 +26,7 @@ func (h *Handler) settingsUpdates(w http.ResponseWriter, r *http.Request) {
 }
 
 // updatesChange admits an owner's browser session to change these settings.
-func (h *Handler) updatesChange(w http.ResponseWriter, r *http.Request) bool {
+func (h *updatePages) updatesChange(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
 	if h.Deploys.Updates() == nil {
 		http.NotFound(w, r)
@@ -39,7 +39,7 @@ func (h *Handler) updatesChange(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-func (h *Handler) saved(w http.ResponseWriter, err error) {
+func (h *updatePages) saved(w http.ResponseWriter, err error) {
 	if err != nil {
 		log.Printf("update checks setting: %v", err)
 		http.Error(w, "The setting could not be saved.", http.StatusInternalServerError)
@@ -49,7 +49,7 @@ func (h *Handler) saved(w http.ResponseWriter, err error) {
 }
 
 // settingsImageUpdates turns the background checks on or off.
-func (h *Handler) settingsImageUpdates(w http.ResponseWriter, r *http.Request) {
+func (h *updatePages) settingsImageUpdates(w http.ResponseWriter, r *http.Request) {
 	if h.updatesChange(w, r) {
 		// A checkbox that is off sends nothing.
 		h.saved(w, h.Deploys.Updates().SetEnabled(r.PostFormValue("enabled") == "on"))
@@ -57,7 +57,7 @@ func (h *Handler) settingsImageUpdates(w http.ResponseWriter, r *http.Request) {
 }
 
 // settingsUpdateWait sets the default wait of update rules.
-func (h *Handler) settingsUpdateWait(w http.ResponseWriter, r *http.Request) {
+func (h *updatePages) settingsUpdateWait(w http.ResponseWriter, r *http.Request) {
 	if !h.updatesChange(w, r) {
 		return
 	}

@@ -47,7 +47,7 @@ func deploysHarness(t *testing.T, recs ...*hostdeploy.Record) (*activityHarness,
 				t.Fatal(err)
 			}
 		}
-		h.hosts = h.newHostsAccess(namedHosts{}, nil)
+		h.fleet = h.hosts.newHostsAccess(namedHosts{}, nil)
 		enableDeploys(t, h, hosttest.Requests(nil, st), false)
 	})
 	return a, dir
@@ -55,7 +55,7 @@ func deploysHarness(t *testing.T, recs ...*hostdeploy.Record) (*activityHarness,
 
 func deploySource(t *testing.T, a *activityHarness) (activitySnapshot, activitySource) {
 	t.Helper()
-	snap := a.handler.readActivity(t.Context(), time.Now().UTC())
+	snap := a.handler.activity.readActivity(t.Context(), time.Now().UTC())
 	return snap, snap.source(srcDeploys)
 }
 

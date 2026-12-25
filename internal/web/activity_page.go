@@ -13,10 +13,20 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
+// activityPages are what happened, and the audit log.
+type activityPages struct{ *Handler }
+
+func (h *activityPages) routes(r router) {
+	r.short.Get("/activity", h.activityList)
+	r.short.Get("/activity/{id}", h.activityDetail)
+	r.short.Get("/settings/audit", h.settingsAudit)
+	r.short.Get("/settings/audit/export", h.settingsAuditExport)
+}
+
 // activitySession allows only an interactive browser session. The ledger and the
 // recovery records carry request, journal and revision IDs, so neither a bearer
 // token nor --no-auth reads them.
-func (h *Handler) activitySession(w http.ResponseWriter, r *http.Request) (*http.Request, func(), bool) {
+func (h *activityPages) activitySession(w http.ResponseWriter, r *http.Request) (*http.Request, func(), bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("X-Frame-Options", "DENY")
@@ -50,7 +60,7 @@ func (s activitySnapshot) source(key string) activitySource {
 	return activitySource{Key: key, State: "unavailable"}
 }
 
-func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnapshot {
+func (h *activityPages) readActivity(ctx context.Context, now time.Time) activitySnapshot {
 	pendingAfter := h.Deploys.PendingAfter()
 	var snap activitySnapshot
 	add := func(key, label, state, reason string, recs []activityRecord) {
@@ -154,7 +164,7 @@ func distinct(records []activityRecord, get func(activityRecord) string) []strin
 	return out
 }
 
-func (h *Handler) activityList(w http.ResponseWriter, r *http.Request) {
+func (h *activityPages) activityList(w http.ResponseWriter, r *http.Request) {
 	r, release, ok := h.activitySession(w, r)
 	if !ok {
 		return
@@ -236,7 +246,7 @@ type activityMissingData struct {
 	Source activitySource
 }
 
-func (h *Handler) activityDetail(w http.ResponseWriter, r *http.Request) {
+func (h *activityPages) activityDetail(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	r, release, ok := h.activitySession(w, r)
 	if !ok {

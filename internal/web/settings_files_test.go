@@ -27,11 +27,11 @@ func TestWhichHostsCanOpenFiles(t *testing.T) {
 		{ID: "refused", Refused: "it is Brine's own", Description: described(deploy, true, files)},
 	}}
 	h := newHandler(t, Deps{})
-	h.hosts = h.newHostsAccess(dir, nil)
+	h.fleet = h.hosts.newHostsAccess(dir, nil)
 	enableDeploys(t, h, hosttest.Requests(nil, hostdeploy.NewStore(t.TempDir())), false)
 	want := map[string]string{"new": "", "old": "Its agent cannot do this. Update it first.", "reads": "Its agent has no deploy access.", "starting": "Its agent or engine is not ready.",
 		"unseen": "Not connected, so whether it can is not known.", "refused": "Not connected, so whether it can is not known."}
-	got := h.fileHosts(t.Context(), hostdeploy.FileSettings{Hosts: []string{"old"}})
+	got := h.files.fileHosts(t.Context(), hostdeploy.FileSettings{Hosts: []string{"old"}})
 	if len(got) != len(want) {
 		t.Fatal(got)
 	}

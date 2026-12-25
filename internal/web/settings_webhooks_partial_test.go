@@ -26,7 +26,7 @@ func TestHooksPartialDiscoveryRetainsValidOptions(t *testing.T) {
 	h := newHandler(t, Deps{Stacks: testutil.Stacks(t, "")})
 	h.Webhooks, h.Triggers = s, hooksPartialDispatcher{}
 	w := httptest.NewRecorder()
-	h.hooksInventory(w, httptest.NewRequest("GET", "/api/webhooks/", nil))
+	h.settings.hooksInventory(w, httptest.NewRequest("GET", "/api/webhooks/", nil))
 	var got struct {
 		Options   []WebhookOption
 		Available bool `json:"options_available"`
@@ -51,7 +51,7 @@ func TestHooksInventoryNamesTriggerStacks(t *testing.T) {
 	h := newHandler(t, Deps{Stacks: testutil.Stacks(t, "")})
 	h.Webhooks, h.Triggers = s, hooksNamedDispatcher{}
 	w := httptest.NewRecorder()
-	h.hooksInventory(w, httptest.NewRequest("GET", "/api/webhooks/", nil))
+	h.settings.hooksInventory(w, httptest.NewRequest("GET", "/api/webhooks/", nil))
 	var got struct {
 		StackNames map[string]string `json:"stack_names"`
 	}

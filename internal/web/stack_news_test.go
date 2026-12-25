@@ -26,7 +26,7 @@ func renderDetail(t *testing.T, data *stackDetailData) string {
 func TestUndeployedAlert(t *testing.T) {
 	// The alert that says the source is ahead, and no other part of the page.
 	ahead := func(data *stackDetailData) string {
-		data.News = newHandler(t, Deps{Stacks: testutil.Stacks(t, "", data.Stack)}).pageNews(data, data.Stack)
+		data.News = newHandler(t, Deps{Stacks: testutil.Stacks(t, "", data.Stack)}).stacks.pageNews(data, data.Stack)
 		_, rest, _ := strings.Cut(renderDetail(t, data), `id="stack-ahead"`)
 		alert, _, _ := strings.Cut(rest, `id="stack-service-news"`)
 		return alert

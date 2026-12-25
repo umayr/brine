@@ -33,7 +33,7 @@ type stackVariablesData struct {
 	Error       string
 }
 
-func (h *Handler) stackVariables(name, message string) stackVariablesData {
+func (h *secretPages) stackVariables(name, message string) stackVariablesData {
 	data := stackVariablesData{Error: message}
 	shared, local, err := h.Agent.Dill().Variables.Snapshot(name)
 	if err != nil {
@@ -64,7 +64,7 @@ func (h *Handler) stackVariables(name, message string) stackVariablesData {
 	return data
 }
 
-func (h *Handler) variablesPage(w http.ResponseWriter, r *http.Request) {
+func (h *secretPages) variablesPage(w http.ResponseWriter, r *http.Request) {
 	if name := chi.URLParam(r, "name"); name != "" {
 		if _, err := h.Stacks.Get(name); err != nil {
 			http.Error(w, "Stack not found", http.StatusNotFound)
@@ -76,7 +76,7 @@ func (h *Handler) variablesPage(w http.ResponseWriter, r *http.Request) {
 	h.variablesRender(w, r, "")
 }
 
-func (h *Handler) variablesRender(w http.ResponseWriter, r *http.Request, message string) {
+func (h *secretPages) variablesRender(w http.ResponseWriter, r *http.Request, message string) {
 	values, err := h.Agent.Dill().Variables.Values("")
 	if err != nil {
 		http.Error(w, "Configuration variables unavailable", http.StatusServiceUnavailable)
@@ -88,7 +88,7 @@ func (h *Handler) variablesRender(w http.ResponseWriter, r *http.Request, messag
 // variableLosers names, for each shared variable, the stacks that are given it:
 // those without a value of their own. Stacks or values that cannot be read make
 // the answer unknown, never none.
-func (h *Handler) variableLosers(values map[string]string) map[string]string {
+func (h *secretPages) variableLosers(values map[string]string) map[string]string {
 	out := make(map[string]string, len(values))
 	stacks, err := h.Stacks.List()
 	broken, brokenErr := h.Stacks.Unreadable()
@@ -142,7 +142,7 @@ func (h *Handler) variableAuthority(r *http.Request) func(context.Context) (cont
 	}
 }
 
-func (h *Handler) variablesSave(w http.ResponseWriter, r *http.Request) {
+func (h *secretPages) variablesSave(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 20000)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Invalid form", http.StatusBadRequest)
@@ -179,7 +179,7 @@ func (h *Handler) variablesSave(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(http.StatusBadRequest)
 		if stack != "" {
-			h.stackDetailWithVariableError(w, r, err.Error())
+			h.stacks.stackDetailWithVariableError(w, r, err.Error())
 		} else {
 			h.variablesRender(w, r, err.Error())
 		}

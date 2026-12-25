@@ -209,7 +209,7 @@ func TestThisMachineIsAHost(t *testing.T) {
 
 	// With pairing on too, local is still not a pairing: it cannot be revoked,
 	// and a paired host is unaffected.
-	rig.handler.hosts = rig.handler.newHostsAccess(rig.lab.Manager(), rig.lab.Manager())
+	rig.handler.fleet = rig.handler.hosts.newHostsAccess(rig.lab.Manager(), rig.lab.Manager())
 	body = rig.do("GET", "/hosts", hostsBearer(), nil).Body.String()
 	if strings.Index(body, "<bdi>this host<") > strings.Index(body, "<bdi>own<") || !strings.Contains(body, "<bdi>own<") || !strings.Contains(body, "<bdi>this host<") {
 		t.Error("Brine's own host is not listed first")

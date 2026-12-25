@@ -24,6 +24,12 @@ import (
 	"github.com/umayr/brine/internal/updates"
 )
 
+// metricPages is the page that Prometheus reads.
+type metricPages struct {
+	*Handler
+	data metricsData
+}
+
 // The Prometheus page. A scrape reads what Brine already holds: its own files,
 // what its connections and background reads last saw, and the last drift check.
 // It asks no host or engine anything and takes no stack lock. What Brine does
@@ -55,7 +61,7 @@ func (h *Handler) WatchLocalContainers(ctx context.Context, every time.Duration)
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
-		h.lookLocal(ctx)
+		h.metrics.lookLocal(ctx)
 		select {
 		case <-ctx.Done():
 		case <-ticker.C:
@@ -63,20 +69,20 @@ func (h *Handler) WatchLocalContainers(ctx context.Context, every time.Duration)
 	}
 }
 
-func (h *Handler) lookLocal(ctx context.Context) {
+func (h *metricPages) lookLocal(ctx context.Context) {
 	read, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	rows, err := h.Agent.Engine().ListContainers(read)
 	if ctx.Err() != nil {
 		return
 	}
-	h.metrics.lookMu.Lock()
-	defer h.metrics.lookMu.Unlock()
+	h.data.lookMu.Lock()
+	defer h.data.lookMu.Unlock()
 	if err != nil {
-		h.metrics.look.failed, h.metrics.look.rows = true, nil
+		h.data.look.failed, h.data.look.rows = true, nil
 		return
 	}
-	h.metrics.look = localLook{at: time.Now(), rows: rows}
+	h.data.look = localLook{at: time.Now(), rows: rows}
 }
 
 // stackSummary is what the records of one stack say. Times that decide whether
@@ -108,16 +114,16 @@ type cachedSummary struct {
 }
 
 // summarize is the stack's summary, read again only when its records changed.
-func (h *Handler) summarize(st *store.Stack, host string) (stackSummary, error) {
+func (h *metricPages) summarize(st *store.Stack, host string) (stackSummary, error) {
 	stamp, err := h.Deploys.Requests.Store.Stamp(st.Name)
 	if errors.Is(err, fs.ErrNotExist) {
-		delete(h.metrics.cache, st.Name)
+		delete(h.data.cache, st.Name)
 		return stackSummary{}, nil
 	}
 	if err != nil {
 		return stackSummary{}, err
 	}
-	if c, ok := h.metrics.cache[st.Name]; ok && c.host == host && c.born.Equal(st.CreatedAt) && c.stamp.Equal(stamp) {
+	if c, ok := h.data.cache[st.Name]; ok && c.host == host && c.born.Equal(st.CreatedAt) && c.stamp.Equal(stamp) {
 		return c.summary, nil
 	}
 	recs, err := h.Deploys.Requests.Store.ListSince(st.Name, st.CreatedAt)
@@ -129,11 +135,11 @@ func (h *Handler) summarize(st *store.Stack, host string) (stackSummary, error) 
 		return stackSummary{}, err
 	}
 	s := summarizeRecords(recs, noted, host, st.CreatedAt, h.Deploys.PendingAfter())
-	delete(h.metrics.cache, st.Name)
+	delete(h.data.cache, st.Name)
 	// A folder changed this recently may change again within the same tick of
 	// the file system's clock, so it is read again next time.
 	if time.Since(stamp) > 2*time.Second {
-		h.metrics.cache[st.Name] = cachedSummary{host: host, born: st.CreatedAt, stamp: stamp, summary: s}
+		h.data.cache[st.Name] = cachedSummary{host: host, born: st.CreatedAt, stamp: stamp, summary: s}
 	}
 	return s, nil
 }
@@ -334,24 +340,24 @@ func (h *Handler) ServeMetrics(w http.ResponseWriter, r *http.Request, version s
 		http.NotFound(w, r)
 		return
 	}
-	body := h.collectMetrics(version, time.Now())
+	body := h.metrics.collectMetrics(version, time.Now())
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(body)
 }
 
-func (h *Handler) collectMetrics(version string, now time.Time) []byte {
-	h.metrics.mu.Lock()
-	defer h.metrics.mu.Unlock()
-	if h.metrics.cache == nil {
-		h.metrics.cache = map[string]cachedSummary{}
+func (h *metricPages) collectMetrics(version string, now time.Time) []byte {
+	h.data.mu.Lock()
+	defer h.data.mu.Unlock()
+	if h.data.cache == nil {
+		h.data.cache = map[string]cachedSummary{}
 	}
 	e := exposition{}
 	e.add("brine_build_info", 1, "version", version)
 
-	h.metrics.lookMu.Lock()
-	local := h.metrics.look
-	h.metrics.lookMu.Unlock()
+	h.data.lookMu.Lock()
+	local := h.data.look
+	h.data.lookMu.Unlock()
 	if !local.at.IsZero() {
 		e.add("brine_host_containers_timestamp_seconds", local.at.Unix(), "host", localHostLabel)
 	}
@@ -361,8 +367,8 @@ func (h *Handler) collectMetrics(version string, now time.Time) []byte {
 	if !local.failed && !local.at.IsZero() && now.Sub(local.at) < attentionHostFresh {
 		containers[localHostLabel] = local.rows
 	}
-	if h.hosts != nil {
-		paired := h.hosts.dir.List()
+	if h.fleet != nil {
+		paired := h.fleet.dir.List()
 		names := hostLabels(paired)
 		for _, host := range paired {
 			label := names[host.ID]
@@ -375,10 +381,10 @@ func (h *Handler) collectMetrics(version string, now time.Time) []byte {
 			if !host.LastSeen.IsZero() {
 				e.add("brine_host_last_seen_timestamp_seconds", host.LastSeen.Unix(), "host", label)
 			}
-			if at := h.hosts.engines.containersReadAt(host.ID); !at.IsZero() {
+			if at := h.fleet.engines.containersReadAt(host.ID); !at.IsZero() {
 				e.add("brine_host_containers_timestamp_seconds", at.Unix(), "host", label)
 			}
-			if read := h.hosts.engines.lastContainers(host); host.Connected && host.Refused == "" && read.Read {
+			if read := h.fleet.engines.lastContainers(host); host.Connected && host.Refused == "" && read.Read {
 				containers[host.ID] = read.Rows
 			}
 		}
@@ -389,7 +395,7 @@ func (h *Handler) collectMetrics(version string, now time.Time) []byte {
 	if err != nil {
 		return e.bytes()
 	}
-	backups := h.backupMetrics()
+	backups := h.backups.backupMetrics()
 	present := map[string]bool{}
 	for _, st := range stacks {
 		hostID := st.Host
@@ -405,15 +411,15 @@ func (h *Handler) collectMetrics(version string, now time.Time) []byte {
 		h.updateMetrics(e, st, "host", label, "stack", st.Name)
 		backups(e, st, "host", label, "stack", st.Name)
 	}
-	for name := range h.metrics.cache {
+	for name := range h.data.cache {
 		if !present[name] {
-			delete(h.metrics.cache, name)
+			delete(h.data.cache, name)
 		}
 	}
 	return e.bytes()
 }
 
-func (h *Handler) stackMetrics(e exposition, st *store.Stack, hostID, host string, containers map[string][]engine.ContainerInfo, now time.Time) {
+func (h *metricPages) stackMetrics(e exposition, st *store.Stack, hostID, host string, containers map[string][]engine.ContainerInfo, now time.Time) {
 	labels := []string{"host", host, "stack", st.Name}
 	with := func(more ...string) []string { return append(slices.Clone(labels), more...) }
 	e.add("brine_stack_info", 1, labels...)
@@ -453,7 +459,7 @@ func (h *Handler) stackMetrics(e exposition, st *store.Stack, hostID, host strin
 }
 
 // updateMetrics has no series for what was not checked.
-func (h *Handler) updateMetrics(e exposition, st *store.Stack, labels ...string) {
+func (h *metricPages) updateMetrics(e exposition, st *store.Stack, labels ...string) {
 	r, ok := h.Deploys.CheckedUpdates(st)
 	if !ok {
 		return

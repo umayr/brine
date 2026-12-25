@@ -36,7 +36,7 @@ func chosen(choice string) hostdeploy.Choice {
 }
 
 // updateFailure is the notice for an update that stopped before its review.
-func (h *Handler) updateFailure(stack *store.Stack, err error) hostNoticeData {
+func (h *deployPages) updateFailure(stack *store.Stack, err error) hostNoticeData {
 	var pull *deploys.PullError
 	var mixed *deploys.PlatformNeverError
 	var login *deploys.PlatformLoginError
@@ -73,8 +73,8 @@ func (h *Handler) updateFailure(stack *store.Stack, err error) hostNoticeData {
 	return h.stackMessage(stack, err)
 }
 
-func (h *Handler) renderUpdateReview(w http.ResponseWriter, r *http.Request, stack *store.Stack, rec *hostdeploy.Record, pulls hostdeploy.UpdatePulls, notes []string) {
-	d, err := reviewView(r.Context(), h, rec, h.csrf(r))
+func (h *deployPages) renderUpdateReview(w http.ResponseWriter, r *http.Request, stack *store.Stack, rec *hostdeploy.Record, pulls hostdeploy.UpdatePulls, notes []string) {
+	d, err := reviewView(r.Context(), h.Handler, rec, h.csrf(r))
 	if err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It was stored but could not be read back."})
 		return
@@ -85,7 +85,7 @@ func (h *Handler) renderUpdateReview(w http.ResponseWriter, r *http.Request, sta
 
 // hostUpdatePlan answers the Update button: the images to pull, to be started
 // by the person, or the review at once when there is nothing to pull first.
-func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *store.Stack) {
+func (h *deployPages) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *store.Stack) {
 	var notes []string
 	u, err := h.Deploys.Discover(r.Context(), stack.Name, auth.Identity(r), &notes)
 	if err != nil {
@@ -128,7 +128,7 @@ func updateChoices(r *http.Request, u *deploys.Update) (rollback string) {
 
 // updateRefused is the notice for an update with no review, offering one without
 // rollback when rollback is why.
-func (h *Handler) updateRefused(w http.ResponseWriter, r *http.Request, stack *store.Stack, rollback string, err error) {
+func (h *deployPages) updateRefused(w http.ResponseWriter, r *http.Request, stack *store.Stack, rollback string, err error) {
 	n := h.updateFailure(stack, err)
 	n.Remove = r.PostFormValue("remove")
 	if rollback != "off" {
@@ -145,7 +145,7 @@ const pagePartHeader = "X-Brine-Page-Part"
 // hostUpdatePull pulls the images of an update, streaming progress, and ends
 // with the review or with why there is none. The image list is read again from
 // the host's plan: the request names no image. Leaving the page stops it.
-func (h *Handler) hostUpdatePull(w http.ResponseWriter, r *http.Request) {
+func (h *deployPages) hostUpdatePull(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, true)
 	if !ok {
 		return

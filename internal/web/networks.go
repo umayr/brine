@@ -58,7 +58,7 @@ func networksOff(h hosts.Host) string {
 
 // localNetworks is this machine's list. Its agent says who owns each network,
 // so its reading replaces the engine's own in inv.
-func (h *Handler) localNetworks(r *http.Request, inv *engine.ResourceInventory) *networkList {
+func (h *objectPages) localNetworks(r *http.Request, inv *engine.ResourceInventory) *networkList {
 	local, ok := h.localHost(r.Context())
 	if !ok {
 		list := h.newNetworkList(r, hostdeploy.LocalHost, h.machineName(r.Context()), *inv)
@@ -72,7 +72,7 @@ func (h *Handler) localNetworks(r *http.Request, inv *engine.ResourceInventory) 
 	return h.networkList(r, local, h.machineName(r.Context()), *inv)
 }
 
-func (h *Handler) newNetworkList(r *http.Request, id, name string, inv engine.ResourceInventory) *networkList {
+func (h *objectPages) newNetworkList(r *http.Request, id, name string, inv engine.ResourceInventory) *networkList {
 	list := &networkList{may: mayOf(r), Host: id, HostName: name, AttachmentsComplete: inv.AttachmentsComplete}
 	if inv.Networks != nil {
 		list.Rows = make([]networkRow, len(inv.Networks))
@@ -83,7 +83,7 @@ func (h *Handler) newNetworkList(r *http.Request, id, name string, inv engine.Re
 	return list
 }
 
-func (h *Handler) networkList(r *http.Request, on hosts.Host, name string, inv engine.ResourceInventory) *networkList {
+func (h *objectPages) networkList(r *http.Request, on hosts.Host, name string, inv engine.ResourceInventory) *networkList {
 	list := h.newNetworkList(r, on.ID, name, inv)
 	list.Off = networksOff(on)
 	var named map[string][]string
@@ -108,7 +108,7 @@ func (h *Handler) networkList(r *http.Request, on hosts.Host, name string, inv e
 }
 
 // stacksOn are the stacks whose target is the host, each with when it was made.
-func (h *Handler) stacksOn(id string) (map[string]time.Time, error) {
+func (h *objectPages) stacksOn(id string) (map[string]time.Time, error) {
 	stacks, err := h.Stacks.List()
 	if err != nil {
 		return nil, err
@@ -149,7 +149,7 @@ type networkFormData struct {
 	Replan bool
 }
 
-func (h *Handler) networkForm(w http.ResponseWriter, r *http.Request) {
+func (h *objectPages) networkForm(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	chosen := query.Get("host")
 	if chosen == localGroupID {
@@ -166,7 +166,7 @@ func (h *Handler) networkForm(w http.ResponseWriter, r *http.Request) {
 	if query.Get("host") == "" && h.groupsOn(r) {
 		names := h.hostNames(r.Context())
 		data.Hosts = []scopeChoice{{ID: hostdeploy.LocalHost, Name: names[hostdeploy.LocalHost]}}
-		for _, paired := range h.hosts.dir.List() {
+		for _, paired := range h.fleet.dir.List() {
 			data.Hosts = append(data.Hosts, scopeChoice{ID: paired.ID, Name: names[paired.ID]})
 		}
 	}
@@ -174,13 +174,13 @@ func (h *Handler) networkForm(w http.ResponseWriter, r *http.Request) {
 }
 
 // networkNotice says why nothing was done, or that it is not known.
-func (h *Handler) networkNotice(w http.ResponseWriter, r *http.Request, level, text string) {
+func (h *objectPages) networkNotice(w http.ResponseWriter, r *http.Request, level, text string) {
 	audit.Failed(w)
 	h.render(w, "network-notice", map[string]string{"Level": level, "Text": text})
 }
 
 // networkAnswer words what became of a change, and reports whether it was made.
-func (h *Handler) networkAnswer(w http.ResponseWriter, r *http.Request, change hostdeploy.NetworkChange, err error, verb string) bool {
+func (h *objectPages) networkAnswer(w http.ResponseWriter, r *http.Request, change hostdeploy.NetworkChange, err error, verb string) bool {
 	switch {
 	case change.Done:
 		return true
@@ -196,7 +196,7 @@ func (h *Handler) networkAnswer(w http.ResponseWriter, r *http.Request, change h
 }
 
 // networkTarget reads the host of a change and notes it for the audit log.
-func (h *Handler) networkTarget(w http.ResponseWriter, r *http.Request) (string, bool) {
+func (h *objectPages) networkTarget(w http.ResponseWriter, r *http.Request) (string, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Invalid form", http.StatusBadRequest)
@@ -211,7 +211,7 @@ func (h *Handler) networkTarget(w http.ResponseWriter, r *http.Request) (string,
 	return id, true
 }
 
-func (h *Handler) networkCreate(w http.ResponseWriter, r *http.Request) {
+func (h *objectPages) networkCreate(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.networkTarget(w, r)
 	if !ok {
 		return
@@ -244,7 +244,7 @@ func (h *Handler) networkCreate(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Handler) networkRemove(w http.ResponseWriter, r *http.Request) {
+func (h *objectPages) networkRemove(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.networkTarget(w, r)
 	if !ok {
 		return
@@ -264,7 +264,7 @@ func (h *Handler) networkRemove(w http.ResponseWriter, r *http.Request) {
 
 // readNetworkRange is the range new networks are taken from, or "" when none
 // is set.
-func (h *Handler) readNetworkRange() (string, error) {
+func (h *objectPages) readNetworkRange() (string, error) {
 	saved, err := ownerfile.Read[string](h.networkRange)
 	if err != nil || len(saved) == 0 {
 		return "", err
@@ -277,12 +277,12 @@ type networkRangeSetting struct {
 	Unreadable bool
 }
 
-func (h *Handler) networkRangeSetting() *networkRangeSetting {
+func (h *objectPages) networkRangeSetting() *networkRangeSetting {
 	saved, err := h.readNetworkRange()
 	return &networkRangeSetting{Range: saved, Unreadable: err != nil}
 }
 
-func (h *Handler) settingsNetworkRange(w http.ResponseWriter, r *http.Request) {
+func (h *objectPages) settingsNetworkRange(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	value := strings.TrimSpace(r.PostFormValue("range"))
 	entries := []string{}

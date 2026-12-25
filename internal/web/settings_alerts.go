@@ -39,7 +39,7 @@ type alertLimits struct {
 
 // alertLimits are the groups and stacks to choose from, ticked where d has
 // them. What d names that is not there stays, so that saving does not widen it.
-func (h *Handler) alertLimits(d webhooks.AlertDestination) (out alertLimits) {
+func (h *settingsPages) alertLimits(d webhooks.AlertDestination) (out alertLimits) {
 	choice := func(chosen []string, gone string, value, label []string) []alertLimit {
 		var list []alertLimit
 		for i := range value {
@@ -88,7 +88,7 @@ func alertChoice(chosen []string) []alertKindView {
 	return out
 }
 
-func (h *Handler) settingsAlerts(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) settingsAlerts(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	d := &alertSettingsData{pageData: h.head(r, "settings"), On: h.Webhooks != nil, BrowserSession: auth.CookieAuthenticated(r), New: alertChoice(nil)}
 	if h.Webhooks != nil && auth.IsOwner(r) {
@@ -103,7 +103,7 @@ func (h *Handler) settingsAlerts(w http.ResponseWriter, r *http.Request) {
 }
 
 // alertFields are the address and key inputs of one kind of new destination.
-func (h *Handler) alertFields(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) alertFields(w http.ResponseWriter, r *http.Request) {
 	kind := r.URL.Query().Get("kind")
 	if webhooks.AlertLabel(kind) == "" {
 		kind = webhooks.AlertNtfy
@@ -112,7 +112,7 @@ func (h *Handler) alertFields(w http.ResponseWriter, r *http.Request) {
 }
 
 // apiAlerts lists the destinations without their keys.
-func (h *Handler) apiAlerts(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) apiAlerts(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch {
 	case !auth.IsOwner(r):
@@ -131,7 +131,7 @@ func (h *Handler) apiAlerts(w http.ResponseWriter, r *http.Request) {
 
 // alertForm reads a change to the destinations, which only the owner's browser
 // session may make. The returned function ends the submission.
-func (h *Handler) alertForm(w http.ResponseWriter, r *http.Request) (func(), bool) {
+func (h *settingsPages) alertForm(w http.ResponseWriter, r *http.Request) (func(), bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !auth.CookieAuthenticated(r) {
 		http.Error(w, "Sign in with a browser session to manage alerts.", http.StatusForbidden)
@@ -156,7 +156,7 @@ func (h *Handler) alertForm(w http.ResponseWriter, r *http.Request) (func(), boo
 }
 
 // alertError says what went wrong in a fixed sentence.
-func (h *Handler) alertError(w http.ResponseWriter, err error) {
+func (h *settingsPages) alertError(w http.ResponseWriter, err error) {
 	var invalid webhooks.AlertInvalid
 	message := "Alert destinations cannot be saved or read."
 	switch {
@@ -180,7 +180,7 @@ func browserOrigin(r *http.Request) string {
 	return u.Scheme + "://" + u.Host
 }
 
-func (h *Handler) alertSave(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) alertSave(w http.ResponseWriter, r *http.Request) {
 	done, ok := h.alertForm(w, r)
 	if !ok {
 		return
@@ -199,7 +199,7 @@ func (h *Handler) alertSave(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("HX-Redirect", "/settings/alerts")
 }
 
-func (h *Handler) alertTest(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) alertTest(w http.ResponseWriter, r *http.Request) {
 	done, ok := h.alertForm(w, r)
 	if !ok {
 		return
@@ -216,7 +216,7 @@ func (h *Handler) alertTest(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Handler) alertDelete(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) alertDelete(w http.ResponseWriter, r *http.Request) {
 	done, ok := h.alertForm(w, r)
 	if !ok {
 		return

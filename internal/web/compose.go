@@ -62,7 +62,7 @@ func composeRequest(r *http.Request, name string) dill.ComposeRequest {
 // stackCompose converts a Compose file for review. Nothing is stored or sent
 // anywhere; Create posts the recipe as a written stack does. The file is never
 // logged and its text is only shown back, escaped.
-func (h *Handler) stackCompose(w http.ResponseWriter, r *http.Request) {
+func (h *bringPages) stackCompose(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	show := func(result composeResult) { h.render(w, "compose-result", result) }
 	r.Body = http.MaxBytesReader(w, r.Body, maxComposeForm)
@@ -124,7 +124,7 @@ func (h *Handler) stackCompose(w http.ResponseWriter, r *http.Request) {
 // composeCreate makes a stack whose env files give it variables. It converts
 // again for the values, saves the recipe as edited, and stores the stack with
 // all of its variables or nothing.
-func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
+func (h *bringPages) composeCreate(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	refuse := func(message string) { h.renderAlert(w, "error", "Stack not created. "+message) }
 	// The recipe comes with what it was converted from.
@@ -164,7 +164,7 @@ func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	location := "/stacks/" + name
 	query := composeNotice(r.PostForm)
-	if lacked := h.lackedSecrets(r.Context(), name).Encode(); lacked != "" {
+	if lacked := h.catalog.lackedSecrets(r.Context(), name).Encode(); lacked != "" {
 		query = strings.TrimPrefix(query+"&"+lacked, "&")
 	}
 	if query != "" {

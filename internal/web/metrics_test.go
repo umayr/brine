@@ -19,7 +19,7 @@ import (
 )
 
 func (r *deployRig) scrape() string {
-	return string(r.handler.collectMetrics("v1.2.0", time.Now()))
+	return string(r.handler.metrics.collectMetrics("v1.2.0", time.Now()))
 }
 
 func hasSamples(t *testing.T, body string, lines ...string) {
@@ -149,7 +149,7 @@ func TestMetricsReportWaitingRequestsAndSaves(t *testing.T) {
 		`brine_stack_last_deploy_info{host="edge",stack="web",result="running"} 1`,
 		`brine_stack_operation_unanswered{host="edge",stack="web"} 0`,
 		`brine_stack_operation_outcome_unknown{host="edge",stack="web"} 1`)
-	later := string(r.handler.collectMetrics("v1.2.0", time.Now().Add(time.Hour)))
+	later := string(r.handler.metrics.collectMetrics("v1.2.0", time.Now().Add(time.Hour)))
 	hasSamples(t, later,
 		`brine_stack_last_deploy_info{host="edge",stack="web",result="no_answer"} 1`,
 		`brine_stack_operation_unanswered{host="edge",stack="web"} 1`)
@@ -213,13 +213,13 @@ func TestMetricsInterruptedUpdateOnEitherMachine(t *testing.T) {
 	r.handler.Metrics = true
 	r.local.Add(engine.ContainerInfo{ID: "1", Name: "web-app-brine-old", Stack: "web"})
 	lacks(t, r.scrape(), "brine_stack_update_interrupted{")
-	r.handler.lookLocal(context.Background())
+	r.handler.metrics.lookLocal(context.Background())
 	body := r.scrape()
 	hasSamples(t, body, `brine_host_containers_timestamp_seconds{host="local"} `,
 		`brine_stack_update_interrupted{host="local",stack="web"} `)
 
 	// An old look says nothing.
-	lacks(t, string(r.handler.collectMetrics("v1.2.0", time.Now().Add(time.Hour))), "brine_stack_update_interrupted{")
+	lacks(t, string(r.handler.metrics.collectMetrics("v1.2.0", time.Now().Add(time.Hour))), "brine_stack_update_interrupted{")
 }
 
 func TestMetricsHostsAreNamedOnceAndGoWithTheirStacks(t *testing.T) {

@@ -74,7 +74,7 @@ func (r *hostRow) setNotRead() {
 
 // hostRowViews are hostRows as the lists draw them, with each host's stacks
 // counted.
-func (h *Handler) hostRowViews(r *http.Request, scope hostScope, live bool, stacks []*store.Stack, stacksUnread bool) []hostRow {
+func (h *hostPages) hostRowViews(r *http.Request, scope hostScope, live bool, stacks []*store.Stack, stacksUnread bool) []hostRow {
 	count := map[string]int{}
 	for _, s := range stacks {
 		count[cmp.Or(s.Host, hostdeploy.LocalHost)]++
@@ -84,7 +84,7 @@ func (h *Handler) hostRowViews(r *http.Request, scope hostScope, live bool, stac
 	for _, v := range h.hostRows(r, scope, live) {
 		row := hostRowOf(v, now)
 		// A host that connects but whose containers were not read is not fine.
-		if h.hosts != nil && !v.Local && row.Kind == levelOK && h.hosts.engines.failing(v.ID) {
+		if h.fleet != nil && !v.Local && row.Kind == levelOK && h.fleet.engines.failing(v.ID) {
 			row.setNotRead()
 		}
 		row.Stacks, row.StacksKnown = count[v.ID], !stacksUnread

@@ -36,9 +36,9 @@ func TestStackPagesFailClosedOnReadErrors(t *testing.T) {
 			r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route))
 			w := httptest.NewRecorder()
 			if tc.page == "detail" {
-				h.stackDetail(w, r)
+				h.stacks.stackDetail(w, r)
 			} else {
-				h.stackEditor(w, r)
+				h.editor.stackEditor(w, r)
 			}
 			if w.Code != http.StatusInternalServerError || strings.Contains(w.Body.String(), "private diagnostic") {
 				t.Fatalf("unexpected response: %d %s", w.Code, w.Body.String())

@@ -88,7 +88,7 @@ func auditTone(result string) (string, string) {
 	return "err", "Error"
 }
 
-func (h *Handler) settingsAudit(w http.ResponseWriter, r *http.Request) {
+func (h *activityPages) settingsAudit(w http.ResponseWriter, r *http.Request) {
 	if !auditAllowed(w, r) {
 		return
 	}
@@ -145,7 +145,7 @@ func (h *Handler) settingsAudit(w http.ResponseWriter, r *http.Request) {
 
 // settingsAuditExport streams a snapshot of the raw JSON lines. An unreadable log is refused,
 // never exported as an empty file.
-func (h *Handler) settingsAuditExport(w http.ResponseWriter, r *http.Request) {
+func (h *activityPages) settingsAuditExport(w http.ResponseWriter, r *http.Request) {
 	if !auditAllowed(w, r) {
 		return
 	}

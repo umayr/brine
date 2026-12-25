@@ -26,17 +26,24 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-// The Files tab: what a stack's containers have stored. It is for an owner in a
-// browser session, and there only while Settings → Files allows the stack's host.
-// A path is sent in the body, so that it is in no address.
+// filePages are the Files tab of a stack, with its containers' data, and who may
+// open it.
+type filePages struct {
+	*Handler
+	settings *hostdeploy.FileSettingsStore
+}
 
-func (h *Handler) mountFiles(r chi.Router) {
+func (h *filePages) routes(r router) {
 	r.Get("/settings/files", h.settingsFiles)
 	r.Post("/settings/files", h.saveFiles)
 	r.Post("/web/stacks/{name}/data", h.dataList)
 	r.Post("/web/stacks/{name}/data/view", h.dataView)
 	r.Post("/web/stacks/{name}/data/download", h.dataDownload)
 }
+
+// The Files tab: what a stack's containers have stored. It is for an owner in a
+// browser session, and there only while Settings → Files allows the stack's host.
+// A path is sent in the body, so that it is in no address.
 
 const (
 	// maxDataView is the longest text shown in the page.
@@ -48,7 +55,7 @@ const (
 )
 
 // dataFilesOpen reports whether the stack's page has the tab.
-func (h *Handler) dataFilesOpen(r *http.Request, stack *store.Stack) bool {
+func (h *filePages) dataFilesOpen(r *http.Request, stack *store.Stack) bool {
 	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
 		return false
 	}
@@ -99,7 +106,7 @@ type dataAt struct {
 func (a dataAt) path() string { return string(a.ref.GetPath()) }
 
 // dataRequest admits a request, or answers it.
-func (h *Handler) dataRequest(w http.ResponseWriter, r *http.Request) (*dataAt, bool) {
+func (h *filePages) dataRequest(w http.ResponseWriter, r *http.Request) (*dataAt, bool) {
 	if !ownerHere(w, r) {
 		return nil, false
 	}
@@ -174,7 +181,7 @@ func placeName(kind, name string) string {
 	return shownName(name)
 }
 
-func (h *Handler) dataList(w http.ResponseWriter, r *http.Request) {
+func (h *filePages) dataList(w http.ResponseWriter, r *http.Request) {
 	at, ok := h.dataRequest(w, r)
 	if !ok {
 		return
@@ -195,7 +202,7 @@ func (h *Handler) dataList(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "stack-data", at.page)
 }
 
-func (h *Handler) dataPlaces(ctx context.Context, at *dataAt) error {
+func (h *filePages) dataPlaces(ctx context.Context, at *dataAt) error {
 	places, err := h.Deploys.Requests.FilePlaces(ctx, at.host, at.ref.Stack)
 	if err != nil {
 		return err
@@ -214,7 +221,7 @@ func (h *Handler) dataPlaces(ctx context.Context, at *dataAt) error {
 	return nil
 }
 
-func (h *Handler) dataFolder(ctx context.Context, at *dataAt) error {
+func (h *filePages) dataFolder(ctx context.Context, at *dataAt) error {
 	entries, more, err := h.Deploys.Requests.ListFiles(ctx, at.host, at.ref)
 	if err != nil {
 		return err
@@ -231,7 +238,7 @@ func (h *Handler) dataFolder(ctx context.Context, at *dataAt) error {
 var errNotShown = errors.New("only a file can be shown")
 
 // dataView shows a short text.
-func (h *Handler) dataView(w http.ResponseWriter, r *http.Request) {
+func (h *filePages) dataView(w http.ResponseWriter, r *http.Request) {
 	at, ok := h.dataRequest(w, r)
 	if !ok {
 		return
@@ -264,7 +271,7 @@ func (h *Handler) dataView(w http.ResponseWriter, r *http.Request) {
 
 // dataDownload sends a file as it is, or a folder as a tar archive. One that ends
 // early breaks the connection, so that the browser reports a failed download.
-func (h *Handler) dataDownload(w http.ResponseWriter, r *http.Request) {
+func (h *filePages) dataDownload(w http.ResponseWriter, r *http.Request) {
 	at, ok := h.dataRequest(w, r)
 	if !ok {
 		return

@@ -24,7 +24,7 @@ const typedSecretTimeout = time.Minute
 // typedSecret writes a value the owner typed to the stack's host, or removes
 // that entry. The value is in no answer, log, address or record: keep every
 // error here free of what the request held.
-func (h *Handler) typedSecret(w http.ResponseWriter, r *http.Request) {
+func (h *secretPages) typedSecret(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !auth.CookieAuthenticated(r) {
 		http.Error(w, "Browser authentication required", http.StatusForbidden)
@@ -153,7 +153,7 @@ func (h *Handler) typedSecret(w http.ResponseWriter, r *http.Request) {
 }
 
 // answerTyped answers with the panel as it now is, its field empty.
-func (h *Handler) answerTyped(w http.ResponseWriter, r *http.Request, name string, status int, tone, notice string) {
+func (h *secretPages) answerTyped(w http.ResponseWriter, r *http.Request, name string, status int, tone, notice string) {
 	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		http.Error(w, notice, status)

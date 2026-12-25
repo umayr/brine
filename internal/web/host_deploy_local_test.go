@@ -37,7 +37,7 @@ func (d *localDir) Client(id string) (agentapi.HostServiceClient, error) {
 func newLocalDeployRig(t *testing.T) (*deployRig, *localDir) {
 	t.Helper()
 	r := newDeployRig(t)
-	r.handler.hosts = nil // no paired hosts, as without sign-in
+	r.handler.fleet = nil // no paired hosts, as without sign-in
 	dir := &localDir{host: r.host}
 	r.svc = enableDeploys(t, r.handler, hosttest.Requests(dir, hostdeploy.NewStore(t.TempDir())), true)
 	return r, dir
@@ -127,7 +127,7 @@ func TestLocalStackWithoutLocalDeploysCannotDeploy(t *testing.T) {
 	if w := r.post("/web/stacks/web/host/plan", nil); !strings.Contains(w.Body.String(), "This stack deploys locally") || len(r.host.PlanReqs) != 0 {
 		t.Fatalf("plan: %d %s", w.Code, w.Body.String())
 	}
-	r.handler.hosts = nil
+	r.handler.fleet = nil
 	r.remake(t)
 	if w := r.post("/web/stacks/web/host/plan", nil); w.Code != 404 {
 		t.Fatalf("plan with hosts and local deploys off: %d", w.Code)

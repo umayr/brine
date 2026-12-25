@@ -35,7 +35,7 @@ func TestASavedRecipeTextIsNotReportedAsNothingSaved(t *testing.T) {
 	route := chi.NewRouteContext()
 	route.URLParams.Add("slug", "box")
 	w := httptest.NewRecorder()
-	h.recipeUpdate(w, r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route)))
+	h.catalog.recipeUpdate(w, r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route)))
 	if got, _ := recipes.Get("box"); got.Body != "new" || !strings.Contains(w.Body.String(), "The text was saved, but") {
 		t.Errorf("%q, answered %s", got.Body, w.Body)
 	}

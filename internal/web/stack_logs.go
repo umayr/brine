@@ -20,6 +20,19 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
+// logPages follow and save the logs of containers. A request timeout would cut them.
+type logPages struct {
+	*Handler
+	budget logBudget
+}
+
+func (h *logPages) routes(r router) {
+	r.Get("/web/containers/{id}/logs", h.containerLogsSSE)
+	r.Get("/web/hosts/{host}/containers/{id}/logs", h.hostContainerLogs)
+	r.Get("/web/stacks/{name}/logs", h.stackLogs)
+	r.Post("/web/stacks/{name}/logs/save", h.stackLogsSave)
+}
+
 // maxSavedLog bounds a saved file.
 var maxSavedLog = 100 << 20
 
@@ -27,7 +40,7 @@ const saveTimeout = 10 * time.Minute
 
 // stackLogSource is where a stack's logs are read: the host it runs on ("" for
 // this one), its engine, and its containers now, running ones first.
-func (h *Handler) stackLogSource(w http.ResponseWriter, name string) (host string, eng engine.Engine, find func(context.Context) ([]logTarget, error), ok bool) {
+func (h *logPages) stackLogSource(w http.ResponseWriter, name string) (host string, eng engine.Engine, find func(context.Context) ([]logTarget, error), ok bool) {
 	stack, err := h.Stacks.Get(name)
 	switch {
 	case errors.Is(err, store.ErrStackNotFound):
@@ -40,8 +53,8 @@ func (h *Handler) stackLogSource(w http.ResponseWriter, name string) (host strin
 	switch {
 	case stack.Host == "":
 		eng = h.Agent.Engine()
-	case stack.Host != "" && h.hosts != nil:
-		eng = h.hosts.engines.Engine(stack.Host)
+	case stack.Host != "" && h.fleet != nil:
+		eng = h.fleet.engines.Engine(stack.Host)
 	default:
 		http.Error(w, "Container logs unavailable", http.StatusBadGateway)
 		return
@@ -75,7 +88,7 @@ func (h *Handler) stackLogSource(w http.ResponseWriter, name string) (host strin
 
 // stackLogs streams the logs of a stack's containers together, or of the one
 // named by container. Services named by hide are not read.
-func (h *Handler) stackLogs(w http.ResponseWriter, r *http.Request) {
+func (h *logPages) stackLogs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	tail, follow, marks, query, problem := logOptions(r)
 	if problem != "" {
@@ -109,12 +122,12 @@ func (h *Handler) stackLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	open, timed := logOpener(eng, h.timedLogs(host, eng))
-	(&logFeed{open: open, timed: timed, host: host, budget: &h.logs, find: find, follow: follow, tail: tail, marks: marks}).serve(ctx, w, targets)
+	(&logFeed{open: open, timed: timed, host: host, budget: &h.budget, find: find, follow: follow, tail: tail, marks: marks}).serve(ctx, w, targets)
 }
 
 // stackLogsSave records that logs are saved, and for a span of time sends them
 // as a text file. The lines on the page are saved by the page itself.
-func (h *Handler) stackLogsSave(w http.ResponseWriter, r *http.Request) {
+func (h *logPages) stackLogsSave(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
 	host, eng, find, ok := h.stackLogSource(w, name)
@@ -162,7 +175,7 @@ func (h *Handler) stackLogsSave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf("A file holds at most %d containers. Choose fewer services.", maxFollowed), http.StatusBadRequest)
 		return
 	}
-	release, ok := h.logs.save(host)
+	release, ok := h.budget.save(host)
 	if !ok {
 		http.Error(w, "Another file of logs is being saved from this host. Try again when it is done.", http.StatusTooManyRequests)
 		return

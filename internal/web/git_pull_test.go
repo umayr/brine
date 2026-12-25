@@ -42,7 +42,7 @@ func TestGitPullFailurePreservesLastCommit(t *testing.T) {
 	route.URLParams.Add("name", "test")
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, route))
 	w := httptest.NewRecorder()
-	(newHandler(t, Deps{Stacks: st, Git: git.New(), DeployTimeout: time.Second})).stackGitPull(w, req)
+	(newHandler(t, Deps{Stacks: st, Git: git.New(), DeployTimeout: time.Second})).editor.stackGitPull(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", w.Code, w.Body.String())
 	}

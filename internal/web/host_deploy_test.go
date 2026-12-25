@@ -43,8 +43,8 @@ func enableDeploys(t testing.TB, h *Handler, requests hostdeploy.Deps, local boo
 	t.Helper()
 	d := deploys.Deps{Stacks: h.Stacks, Dill: h.Agent.Dill(), Requests: requests, Hosts: &deploys.Hosts{}, Git: h.Git, Repos: h.Repos, Engine: h.Engine, Timeout: h.DeployTimeout, Webhooks: func() *webhooks.Service { return h.Webhooks }}
 	d.Here = func(ctx context.Context) ([]engine.ContainerInfo, error) { return h.Agent.Engine().ListContainers(ctx) }
-	if h.hosts != nil {
-		d.Hosts.Paired = h.hosts.dir
+	if h.fleet != nil {
+		d.Hosts.Paired = h.fleet.dir
 	}
 	if local {
 		d.Hosts.Local = struct{ agentapi.HostServiceClient }{}
@@ -76,7 +76,7 @@ func newDeployRig(t *testing.T) *deployRig {
 	useStacks(t, rig.handler, st)
 	rig.handler.Git = gitpkg.New()
 	rig.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(local, nil), rig.handler.Stacks, t.TempDir())
-	rig.handler.hosts = rig.handler.newHostsAccess(dir, rig.lab.Manager())
+	rig.handler.fleet = rig.handler.hosts.newHostsAccess(dir, rig.lab.Manager())
 	svc := enableDeploys(t, rig.handler, hosttest.Requests(dir, hostdeploy.NewStore(t.TempDir())), false)
 	return &deployRig{hostsRig: rig, store: st, dir: dir, host: host, local: local, session: rig.session(), svc: svc}
 }
@@ -389,7 +389,7 @@ func TestKeptResourceIsNotShownAsFailed(t *testing.T) {
 		{Resource: &agentapi.DeployResource{Kind: "network", Name: "web"}, Verb: "remove", State: "kept"},
 	}})
 	rec.Result = res
-	v := r.handler.recordView(rec, nil, "")
+	v := r.handler.deploys.recordView(rec, nil, "")
 	if len(v.Resources) != 2 || v.Resources[1].State != "kept" || v.Label != "Succeeded" || v.Action != "Down" {
 		t.Fatalf("%+v", v)
 	}

@@ -13,13 +13,37 @@ import (
 	"github.com/umayr/brine/internal/engine"
 )
 
-func (h *Handler) imageList(w http.ResponseWriter, r *http.Request) {
+// objectPages are the engines' images, networks, volumes and disk use.
+type objectPages struct {
+	*Handler
+	networkRange string // the file with the range for new networks
+}
+
+func (h *objectPages) routes(r router) {
+	r.short.Get("/images", h.imageList)
+	r.short.Get("/web/images", h.imageRows)
+	r.long.Post("/web/images/pull", h.imagePull)
+	r.long.Post("/web/hosts/{host}/images/pull", h.hostImagePull)
+	r.long.Post("/web/hosts/{host}/images/{id}/remove", h.hostImageRemove)
+	r.short.Get("/images/disk", h.diskPage)
+	// The engine's disk usage call is slow on a big engine.
+	r.long.Get("/web/disk", h.diskUsage)
+	r.long.Post("/web/disk/remove", h.diskRemove)
+	r.short.Get("/resources", h.resourceInventory)
+	r.short.Get("/web/networks/new", h.networkForm)
+	// The host checks, then asks its engine.
+	r.long.Post("/web/networks", h.networkCreate)
+	r.long.Post("/web/networks/remove", h.networkRemove)
+	r.short.Post("/settings/general/network-range", h.settingsNetworkRange)
+}
+
+func (h *objectPages) imageList(w http.ResponseWriter, r *http.Request) {
 	data := &imageListData{
 		pageData:            h.head(r, "images"),
 		RegistryCredentials: engine.Offers[engine.RegistryCredentialPuller](h.Agent.Engine()),
 	}
 	if h.groupsOn(r) {
-		groups, choices, ok := h.groupsPage(w, r, kindImages)
+		groups, choices, ok := h.containers.groupsPage(w, r, kindImages)
 		if !ok {
 			return
 		}
@@ -98,7 +122,7 @@ func fullName(name string) string {
 	return reference.TagNameOnly(named).String()
 }
 
-func (h *Handler) imageRows(w http.ResponseWriter, r *http.Request) {
+func (h *objectPages) imageRows(w http.ResponseWriter, r *http.Request) {
 	images, err := h.Agent.Engine().ListImages(r.Context())
 	if err != nil {
 		h.render(w, "image-list-error", err.Error())
@@ -111,7 +135,7 @@ func (h *Handler) imageRows(w http.ResponseWriter, r *http.Request) {
 
 // imagePull sends one notice to the HTMX form after reading the engine response.
 // The separate API endpoint retains its existing streaming response.
-func (h *Handler) imagePull(w http.ResponseWriter, r *http.Request) {
+func (h *objectPages) imagePull(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	r.Body = http.MaxBytesReader(w, r.Body, 24*1024)
 	if err := r.ParseForm(); err != nil {

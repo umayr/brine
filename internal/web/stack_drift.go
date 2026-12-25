@@ -25,7 +25,7 @@ const maxDriftChanges = 12
 
 // stackDrift answers the stack page's drift line. Only the owner may ask, as
 // for a plan; nothing is changed, uploaded or saved.
-func (h *Handler) stackDrift(w http.ResponseWriter, r *http.Request) {
+func (h *deployPages) stackDrift(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, false)
 	if !ok {
 		return
@@ -43,7 +43,7 @@ func (h *Handler) stackDrift(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "stack-drift", view)
 }
 
-func (h *Handler) driftView(stack string, d deploys.Drift) driftView {
+func (h *deployPages) driftView(stack string, d deploys.Drift) driftView {
 	v := driftView{Stack: stack, Drift: d, What: joinWords(d.What), More: max(0, len(d.Changes)-maxDriftChanges)}
 	for _, c := range d.Changes[:len(d.Changes)-v.More] {
 		v.Changes = append(v.Changes, driftChange(c))

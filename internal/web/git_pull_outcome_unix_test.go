@@ -65,7 +65,7 @@ esac
 			route.URLParams.Add("name", "synthetic")
 			req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, route))
 			w := httptest.NewRecorder()
-			(newHandler(t, Deps{Stacks: st, Git: &git.Runner{Binary: binary}, DeployTimeout: 5 * time.Second})).stackGitPull(w, req)
+			(newHandler(t, Deps{Stacks: st, Git: &git.Runner{Binary: binary}, DeployTimeout: 5 * time.Second})).editor.stackGitPull(w, req)
 			body := w.Body.String()
 			if w.Code != http.StatusOK || !strings.Contains(body, "ui-alert-unknown") || !strings.Contains(body, "Git pull completed, but the current revision is unavailable.") ||
 				strings.Contains(body, "private revision diagnostic") || strings.Contains(body, "Pulled — now at") || strings.Contains(body, "Already up to date") || strings.Contains(body, "retry") {

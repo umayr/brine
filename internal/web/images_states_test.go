@@ -41,7 +41,7 @@ func TestImageRowsHandlerStates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHandler(t, Deps{Agent: agent.NewLocalAgent(tc.engine, nil)})
 			w := httptest.NewRecorder()
-			h.imageRows(w, httptest.NewRequest("GET", "/web/images", nil))
+			h.objects.imageRows(w, httptest.NewRequest("GET", "/web/images", nil))
 			if w.Code != 200 || !strings.Contains(w.Body.String(), tc.want) {
 				t.Fatalf("status %d, body %s; want %q", w.Code, w.Body.String(), tc.want)
 			}
@@ -106,7 +106,7 @@ func TestImageRowsUsedBy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHandler(t, Deps{Agent: agent.NewLocalAgent(imageListEngine{images: images, containers: tc.containers, containerErr: tc.err}, nil)})
 			w := httptest.NewRecorder()
-			h.imageRows(w, httptest.NewRequest("GET", "/web/images", nil))
+			h.objects.imageRows(w, httptest.NewRequest("GET", "/web/images", nil))
 			body := w.Body.String()
 			for _, want := range tc.want {
 				if !strings.Contains(body, want) {

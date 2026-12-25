@@ -214,7 +214,7 @@ func TestActivityPageListsSourcesAndDetail(t *testing.T) {
 	if strings.Contains(body, "data-activity-unavailable") {
 		t.Error("nothing is unavailable here")
 	}
-	d := a.session("/activity/" + a.handler.readActivity(httptest.NewRequest("GET", "/", nil).Context(), time.Now()).Records[0].ID)
+	d := a.session("/activity/" + a.handler.activity.readActivity(httptest.NewRequest("GET", "/", nil).Context(), time.Now()).Records[0].ID)
 	if d.Code != 200 || !strings.Contains(d.Body.String(), rec.RequestID) {
 		t.Errorf("detail status %d, or it lacks the request ID", d.Code)
 	}
@@ -417,14 +417,14 @@ func TestActivityNameFailureIsNoted(t *testing.T) {
 func TestActivityHiddenWithoutSignIn(t *testing.T) {
 	noAuth, _ := auth.New(auth.Config{NoAuth: true})
 	h := newHandler(t, Deps{Auth: noAuth})
-	for _, p := range h.palettePages() {
+	for _, p := range h.home.palettePages() {
 		if p.Label == "Activity" {
 			t.Error("palette offers Activity without sign-in")
 		}
 	}
 	a := newActivityHarness(t, nil)
 	found := false
-	for _, p := range a.handler.palettePages() {
+	for _, p := range a.handler.home.palettePages() {
 		found = found || p.Label == "Activity"
 	}
 	if !found {

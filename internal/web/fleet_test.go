@@ -99,7 +99,7 @@ func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
 	// within a minute uses the reads it made, so move past that.
 	ea.SetDown(true)
 	now := time.Now
-	rig.handler.hosts.engines.now = func() time.Time { return now().Add(attentionReread + time.Second) }
+	rig.handler.fleet.engines.now = func() time.Time { return now().Add(attentionReread + time.Second) }
 	if all := rig.get("/web/dashboard").Body.String(); strings.Contains(all, "3 of 3") || strings.Contains(all, " fine.") || !strings.Contains(all, "The containers of 3 hosts are not counted.") {
 		t.Errorf("all silent: %s", all)
 	}
@@ -279,7 +279,7 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 
 	// Old reads are no reads.
 	now := time.Now
-	rig.handler.hosts.engines.now = func() time.Time { return now().Add(attentionHostFresh + time.Second) }
+	rig.handler.fleet.engines.now = func() time.Time { return now().Add(attentionHostFresh + time.Second) }
 	page = rig.get("/attention").Body.String()
 	if strings.Contains(page, "sick") || !strings.Contains(page, "Reading the containers on alpha") {
 		t.Errorf("an old read is used: %s", page)
@@ -370,7 +370,7 @@ func TestRevokeForgetsAHostsReads(t *testing.T) {
 	rig := newGroupsRig(t)
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", unhealthy("sick")))
 	rig.get("/web/attention/hosts")
-	e := rig.handler.hosts.engines
+	e := rig.handler.fleet.engines
 	e.mu.Lock()
 	e.failed[flightKey(id, kindImages)] = readFailure{at: time.Now(), state: groupTimeout}
 	_, read := e.last[flightKey(id, kindContainers)]
@@ -406,7 +406,7 @@ func TestDashboardReusesARecentRead(t *testing.T) {
 	if n := eng.Lists() - before; n != 1 {
 		t.Errorf("two opens within a minute listed containers %d times", n)
 	}
-	e := rig.handler.hosts.engines
+	e := rig.handler.fleet.engines
 	now := time.Now
 	e.now = func() time.Time { return now().Add(attentionReread + time.Second) }
 	rig.get("/web/dashboard")
@@ -435,7 +435,7 @@ func TestDashboardReuseNeedsTheSameKnownEngine(t *testing.T) {
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	before := eng.Lists()
 	rig.get("/web/dashboard")
-	e := rig.handler.hosts.engines
+	e := rig.handler.fleet.engines
 	for i, other := range []string{"docker:replaced", ""} {
 		e.mu.Lock()
 		e.last[flightKey(id, kindContainers)].engine = other

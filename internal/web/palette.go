@@ -47,7 +47,7 @@ type paletteResponse struct {
 }
 
 // palettePages is the fixed navigation catalogue.
-func (h *Handler) palettePages() []palettePage {
+func (h *homePages) palettePages() []palettePage {
 	pages := []palettePage{
 		{"Dashboard", "/", "Go to", []string{"g", "d"}},
 		{"Stacks", "/stacks", "Go to", []string{"g", "s"}},
@@ -85,7 +85,7 @@ func (h *Handler) palettePages() []palettePage {
 // store and container names from the engine listing and from what Brine read last
 // of each paired host. A source that fails marks its list unavailable instead of
 // failing the request.
-func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
+func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 	out := paletteResponse{
 		Pages:       h.palettePages(),
 		Stacks:      []paletteStack{},
@@ -93,7 +93,7 @@ func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
 		Unavailable: []string{},
 	}
 	if h.fleetOn(r) {
-		out.Pages = append(out.Pages, h.hostPalette(r.Context())...)
+		out.Pages = append(out.Pages, h.hosts.hostPalette(r.Context())...)
 	}
 	if !mayOf(r).CanOwn() {
 		out.Pages = slices.DeleteFunc(out.Pages, func(p palettePage) bool {
@@ -128,9 +128,9 @@ func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.fleetOn(r) {
 		names := h.hostNames(r.Context())
-		for _, host := range h.hosts.dir.List() {
+		for _, host := range h.fleet.dir.List() {
 			// What Brine read last; opening the palette asks no host.
-			if last := h.hosts.engines.lastContainers(host); host.Connected && host.Refused == "" && last.Read {
+			if last := h.fleet.engines.lastContainers(host); host.Connected && host.Refused == "" && last.Read {
 				add(host.ID, names[host.ID], "/hosts/"+host.ID+"/containers/", last.Rows)
 			} else {
 				out.Unavailable = append(out.Unavailable, "containers on "+names[host.ID])

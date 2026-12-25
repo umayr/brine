@@ -31,7 +31,7 @@ type personRow struct {
 	SeenISO, Seen      string
 }
 
-func (h *Handler) peoplePage(w http.ResponseWriter, r *http.Request, status int, data *peopleSettingsData) {
+func (h *accountPages) peoplePage(w http.ResponseWriter, r *http.Request, status int, data *peopleSettingsData) {
 	data.pageData = h.head(r, "settings")
 	data.BrowserSession = auth.CookieAuthenticated(r)
 	if data.BrowserSession {
@@ -61,15 +61,15 @@ func (h *Handler) peoplePage(w http.ResponseWriter, r *http.Request, status int,
 	h.render(w, "settings/people.html", data)
 }
 
-func (h *Handler) settingsPeople(w http.ResponseWriter, r *http.Request) {
+func (h *accountPages) settingsPeople(w http.ResponseWriter, r *http.Request) {
 	h.peoplePage(w, r, http.StatusOK, &peopleSettingsData{})
 }
 
-func (h *Handler) changePerson(action auth.PersonAction) http.HandlerFunc {
+func (h *accountPages) changePerson(action auth.PersonAction) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) { h.applyToPerson(w, r, action) }
 }
 
-func (h *Handler) applyToPerson(w http.ResponseWriter, r *http.Request, action auth.PersonAction) {
+func (h *accountPages) applyToPerson(w http.ResponseWriter, r *http.Request, action auth.PersonAction) {
 	handle, password := r.PostFormValue("handle"), r.PostFormValue("password")
 	role, _ := auth.ParseRole(r.PostFormValue("role"))
 	err := h.Auth.ChangePerson(r, handle, action, role, password)

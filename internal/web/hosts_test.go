@@ -54,7 +54,7 @@ func newHostsRig(t *testing.T, enable bool) *hostsRig {
 	t.Cleanup(lab.Close)
 	rig := &hostsRig{t: t, handler: h, router: router, lab: lab}
 	if enable {
-		h.hosts = h.newHostsAccess(lab.Manager(), lab.Manager())
+		h.fleet = h.hosts.newHostsAccess(lab.Manager(), lab.Manager())
 	}
 	return rig
 }
@@ -156,8 +156,8 @@ func TestHostsWithoutPairing(t *testing.T) {
 	if w := rig.do("GET", "/web/palette", hostsBearer(), nil); !strings.Contains(w.Body.String(), `"label":"Hosts"`) {
 		t.Errorf("palette has no Hosts: %s", w.Body)
 	}
-	rig.handler.hosts = nil
-	if rig.handler.hosts != nil {
+	rig.handler.fleet = nil
+	if rig.handler.fleet != nil {
 		t.Error("hosts turned on without a pairing service")
 	}
 }
@@ -198,7 +198,7 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 	if err := rig.lab.Restart(); err != nil {
 		t.Fatal(err)
 	}
-	rig.handler.hosts = rig.handler.newHostsAccess(rig.lab.Manager(), rig.lab.Manager())
+	rig.handler.fleet = rig.handler.hosts.newHostsAccess(rig.lab.Manager(), rig.lab.Manager())
 
 	live, err := rig.lab.Pair("live", agentapi.Access_ACCESS_DEPLOY, service(engineID("eng-1"), true))
 	if err != nil {
@@ -495,7 +495,7 @@ func (f *fakePairing) Revoke(_ context.Context, id string) error {
 func TestJoinNeedsTheOwnersBrowserSession(t *testing.T) {
 	rig := newHostsRig(t, true)
 	fake := &fakePairing{}
-	rig.handler.hosts = rig.handler.newHostsAccess(rig.lab.Manager(), fake)
+	rig.handler.fleet = rig.handler.hosts.newHostsAccess(rig.lab.Manager(), fake)
 	form := url.Values{"name": {"media"}, "access": {"read-only"}, "engine": {"docker"}, "brine_url": {"https://brine.example.test"}}
 
 	if w := rig.do("POST", "/hosts/join", nil, form); w.Code != http.StatusUnauthorized {

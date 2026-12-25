@@ -12,7 +12,7 @@ type secretSettingsData struct {
 	Connections []secretproviders.Connection
 }
 
-func (h *Handler) secretSettings(w http.ResponseWriter, r *http.Request) {
+func (h *secretPages) secretSettings(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	d := secretSettingsData{pageData: h.head(r, "settings")}
 	if h.Secrets.Providers != nil {

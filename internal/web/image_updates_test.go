@@ -71,7 +71,7 @@ func TestImageUpdatesAreShownAndCheckedNow(t *testing.T) {
 			if w := r.do("POST", "/api/stacks/web/updates", hostsBearer(), nil); w.Code != 200 || len(r.host.Checked) != 4 {
 				t.Fatalf("api check: %d %s", w.Code, w.Body)
 			}
-			metrics := string(r.handler.collectMetrics("v1", time.Now()))
+			metrics := string(r.handler.metrics.collectMetrics("v1", time.Now()))
 			if !strings.Contains(metrics, `stack="web",service="web",state="available"} 1`) || !strings.Contains(metrics, "brine_stack_update_check_timestamp_seconds{") {
 				t.Fatalf("metrics: %s", metrics)
 			}

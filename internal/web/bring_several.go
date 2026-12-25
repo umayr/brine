@@ -57,7 +57,7 @@ func bringPageLink(on string, projects ...string) string {
 
 // bringSeveralRead reads the apps the form names. names holds the problem of
 // each stack's name, or "".
-func (h *Handler) bringSeveralRead(w http.ResponseWriter, r *http.Request) (apps []dill.App, read []dill.Read, names []string, why string) {
+func (h *bringPages) bringSeveralRead(w http.ResponseWriter, r *http.Request) (apps []dill.App, read []dill.Read, names []string, why string) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := r.ParseForm(); err != nil {
 		return nil, nil, nil, "Invalid or oversized form data."
@@ -97,7 +97,7 @@ func (h *Handler) bringSeveralRead(w http.ResponseWriter, r *http.Request) (apps
 	return apps, read, names, ""
 }
 
-func (h *Handler) bringSeveralPreview(w http.ResponseWriter, r *http.Request) {
+func (h *bringPages) bringSeveralPreview(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	apps, read, names, why := h.bringSeveralRead(w, r)
 	view := bringSeveral{Error: why, Host: r.PostForm.Get("host"), Start: h.bringStartFor(r)}
@@ -116,7 +116,7 @@ func (h *Handler) bringSeveralPreview(w http.ResponseWriter, r *http.Request) {
 
 // bringSeveralMake reads the apps again for their values and makes the stacks of
 // those that nothing blocks and that are still what was reviewed.
-func (h *Handler) bringSeveralMake(w http.ResponseWriter, r *http.Request) {
+func (h *bringPages) bringSeveralMake(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	refuse := func(why string) {
 		audit.Failed(w)

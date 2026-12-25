@@ -1,11 +1,11 @@
 package web
 
 // settingsPage is one entry of the Settings menu and of the command palette: a
-// new page is one line in settingsPages. ID is what its template passes as At.
+// new page is one line in settingsSections. ID is what its template passes as At.
 type settingsPage struct{ Group, ID, Label, Href string }
 
-// settingsPages is in menu order, the pages of a group together.
-var settingsPages = []settingsPage{
+// settingsSections is in menu order, the pages of a group together.
+var settingsSections = []settingsPage{
 	{"This browser", "appearance", "Appearance", "/settings"},
 	{"This browser", "live-updates", "Live Updates", "/settings/live-updates"},
 	{"This browser", "logs", "Logs", "/settings/logs"},
@@ -44,7 +44,7 @@ type settingsMenuView struct {
 // there only with a sign-in provider.
 func settingsMenu(at string, owner, sso, person bool) settingsMenuView {
 	var view settingsMenuView
-	for _, p := range settingsPages {
+	for _, p := range settingsSections {
 		shown := p.ID != "people" || sso
 		if !owner {
 			shown = p.Group == "This browser" || p.ID == "tokens" && person

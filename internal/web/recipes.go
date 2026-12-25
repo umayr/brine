@@ -9,7 +9,7 @@ import (
 	"github.com/umayr/brine/internal/recipes"
 )
 
-func (h *Handler) recipeList(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) recipeList(w http.ResponseWriter, r *http.Request) {
 	byCategory, err := h.Recipes.ListByCategory()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -22,14 +22,14 @@ func (h *Handler) recipeList(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) recipeNew(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) recipeNew(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "recipes/editor.html", &recipeEditorData{
 		pageData: h.head(r, "recipes"),
 		Recipe:   nil,
 	})
 }
 
-func (h *Handler) recipeEditor(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) recipeEditor(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")
 	recipe, err := h.Recipes.Get(slug)
 	if err != nil {
@@ -44,7 +44,7 @@ func (h *Handler) recipeEditor(w http.ResponseWriter, r *http.Request) {
 
 // --- HTMX partials ---
 
-func (h *Handler) recipeCreate(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) recipeCreate(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		h.renderAlert(w, "error", "Invalid form data")
 		return
@@ -67,7 +67,7 @@ func (h *Handler) recipeCreate(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func (h *Handler) recipeUpdate(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) recipeUpdate(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")
 	if err := r.ParseForm(); err != nil {
 		h.renderAlert(w, "error", "Invalid form data")
@@ -91,7 +91,7 @@ func (h *Handler) recipeUpdate(w http.ResponseWriter, r *http.Request) {
 	h.renderAlert(w, "success", "Saved")
 }
 
-func (h *Handler) recipeDelete(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) recipeDelete(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")
 	if err := h.Recipes.Delete(slug); err != nil {
 		h.renderAlert(w, "error", err.Error())
@@ -101,7 +101,7 @@ func (h *Handler) recipeDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func (h *Handler) recipeRows(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) recipeRows(w http.ResponseWriter, r *http.Request) {
 	byCategory, err := h.Recipes.ListByCategory()
 	if err != nil {
 		h.renderAlert(w, "error", err.Error())

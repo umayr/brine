@@ -66,7 +66,7 @@ func (c *schemaCache) get(version string, read func() ([]byte, error)) json.RawM
 // editorSchema answers what the editor knows about one published version of the
 // schema, read from that version's package with Brine's Pkl. Only the official
 // package's address is ever made from the request.
-func (h *Handler) editorSchema(w http.ResponseWriter, r *http.Request) {
+func (h *editorPages) editorSchema(w http.ResponseWriter, r *http.Request) {
 	version := r.URL.Query().Get("version")
 	if !schemaVersion.MatchString(version) {
 		http.Error(w, "Not a schema version", http.StatusBadRequest)

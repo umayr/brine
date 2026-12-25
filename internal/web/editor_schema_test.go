@@ -34,7 +34,7 @@ echo '{"classes":{}}'
 	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(nil, runner)})
 	get := func(version string) (int, string) {
 		w := httptest.NewRecorder()
-		h.editorSchema(w, httptest.NewRequest("GET", "/web/editor/schema?version="+version, nil))
+		h.editor.editorSchema(w, httptest.NewRequest("GET", "/web/editor/schema?version="+version, nil))
 		return w.Code, w.Body.String()
 	}
 	for range 2 {

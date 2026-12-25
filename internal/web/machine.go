@@ -101,8 +101,8 @@ func pairedNames(local string, paired []hosts.Host) map[string]string {
 func (h *Handler) hostNames(ctx context.Context) map[string]string {
 	local := h.machineName(ctx)
 	var paired []hosts.Host
-	if h.hosts != nil {
-		paired = h.hosts.dir.List()
+	if h.fleet != nil {
+		paired = h.fleet.dir.List()
 	}
 	names := pairedNames(local, paired)
 	names[hostdeploy.LocalHost] = local

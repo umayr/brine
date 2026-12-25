@@ -88,7 +88,7 @@ func TestContainersPageIsUnchangedWithoutPairedHosts(t *testing.T) {
 	// No hosts directory at all.
 	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(hosttest.NewEngine("e"), nil)})
 	w := httptest.NewRecorder()
-	h.containerList(w, httptest.NewRequest("GET", "/containers", nil))
+	h.containers.containerList(w, httptest.NewRequest("GET", "/containers", nil))
 	body := w.Body.String()
 	if !strings.Contains(body, `id="containers-body"`) || strings.Contains(body, "data-host-group") || strings.Contains(body, "ui-host-select") || strings.Contains(body, "containers-groups") {
 		t.Errorf("hosts off: the page changed: %.300s", body)
@@ -180,7 +180,7 @@ func TestGroupPartialStates(t *testing.T) {
 	eng.SetDown(false)
 
 	// The engine answers with another identity.
-	rig.handler.hosts.engines.known[id] = "eng-before"
+	rig.handler.fleet.engines.known[id] = "eng-before"
 	changed := group()
 	if !strings.Contains(changed, `data-host-state="changed"`) || !strings.Contains(changed, "A different engine answered; reloading") || strings.Contains(changed, ">web<") || !strings.Contains(changed, "load delay") {
 		t.Errorf("changed: %s", changed)
@@ -190,7 +190,7 @@ func TestGroupPartialStates(t *testing.T) {
 	}
 
 	// Slow: the read gives up at its own deadline, not the action's.
-	rig.handler.hosts.engines.timeout = 100 * time.Millisecond
+	rig.handler.fleet.engines.timeout = 100 * time.Millisecond
 	eng2 := hosttest.NewEngine("e2", running("slow"))
 	eng2.SetListDelay(2 * time.Second)
 	slow, _ := rig.pair("slow", agentapi.Access_ACCESS_DEPLOY, eng2)
@@ -202,7 +202,7 @@ func TestGroupPartialStates(t *testing.T) {
 	if time.Since(start) > time.Second {
 		t.Errorf("the read waited %s", time.Since(start))
 	}
-	rig.handler.hosts.engines.timeout = hostReadTimeout
+	rig.handler.fleet.engines.timeout = hostReadTimeout
 
 	// Disconnected: said in words, with a dash for the count.
 	agentHandle.Stop()
@@ -253,7 +253,7 @@ func TestGroupStatesWithoutAnEngineOrASighting(t *testing.T) {
 	if err := rig.lab.Restart(); err != nil {
 		t.Fatal(err)
 	}
-	rig.handler.hosts = rig.handler.newHostsAccess(rig.lab.Manager(), rig.lab.Manager())
+	rig.handler.fleet = rig.handler.hosts.newHostsAccess(rig.lab.Manager(), rig.lab.Manager())
 	if g := rig.get("/web/host-groups/" + seen).Body.String(); !strings.Contains(g, "Not seen since Brine started") || !strings.Contains(g, ">—<") {
 		t.Errorf("never seen: %s", g)
 	}
@@ -299,7 +299,7 @@ func TestGroupDeniesWhoIsNotTheOwner(t *testing.T) {
 		}
 	}
 	// Without hosts the routes are not there.
-	rig.handler.hosts = nil
+	rig.handler.fleet = nil
 	if w := rig.get("/web/host-groups/" + id); w.Code != http.StatusNotFound {
 		t.Errorf("hosts off: %d", w.Code)
 	}
@@ -339,7 +339,7 @@ func TestRemoteChangeDenials(t *testing.T) {
 	if len(eng.Changes()) != 0 {
 		t.Fatalf("a refused request changed something: %v", eng.Changes())
 	}
-	rig.handler.hosts = nil
+	rig.handler.fleet = nil
 	if w := rig.post(action(id, web, "stop"), nil); w.Code != http.StatusNotFound {
 		t.Errorf("hosts off: %d", w.Code)
 	}
@@ -391,7 +391,7 @@ func TestRemoteChangeRefusedEarlyWhenReadOnlyOrUnknown(t *testing.T) {
 	}
 
 	// Access that was never reported is unknown, and unknown does not allow.
-	rig.handler.hosts = rig.handler.newHostsAccess(unknownAccess{rig.lab.Manager()}, rig.lab.Manager())
+	rig.handler.fleet = rig.handler.hosts.newHostsAccess(unknownAccess{rig.lab.Manager()}, rig.lab.Manager())
 	w = rig.post(action(id, web, "stop"), nil)
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "Access unknown") || len(eng.Changes()) != 0 {
 		t.Errorf("unknown access: %d %s %v", w.Code, w.Body, eng.Changes())
@@ -431,7 +431,7 @@ func TestAgentDecidesWhenBrineThoughtDeploy(t *testing.T) {
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"))
 	id, _ := rig.pair("ro", agentapi.Access_ACCESS_READ_ONLY, eng)
-	rig.handler.hosts = rig.handler.newHostsAccess(thinksDeploy{rig.lab.Manager()}, rig.lab.Manager())
+	rig.handler.fleet = rig.handler.hosts.newHostsAccess(thinksDeploy{rig.lab.Manager()}, rig.lab.Manager())
 	w := rig.post(action(id, hosttest.ContainerID("web"), "restart"), nil)
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "ro's agent is read-only. To allow changes") {
 		t.Fatalf("agent refusal: %d %s", w.Code, w.Body)
@@ -523,7 +523,7 @@ func TestTheAgentsOwnContainerIsNotStoppedFromHere(t *testing.T) {
 
 func TestAChangeThatRunsLongerThanTheReadDeadlineStillSucceeds(t *testing.T) {
 	rig := newGroupsRig(t)
-	rig.handler.hosts.engines.timeout = 100 * time.Millisecond
+	rig.handler.fleet.engines.timeout = 100 * time.Millisecond
 	eng := hosttest.NewEngine("e", running("web"))
 	eng.ChangeDelay = 400 * time.Millisecond
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
@@ -715,8 +715,8 @@ func TestDetailTimeoutIsAnswerNotReadFailureWhateverSideNoticedFirst(t *testing.
 	for _, d := range []time.Duration{5 * time.Second, 10 * time.Second, time.Minute} {
 		rig := newGroupsRig(t)
 		id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", running("web")))
-		rig.handler.hosts.engines.timeout = d
-		rig.handler.hosts.engines.open = func(string) engine.Engine { return deadlineEngine{} }
+		rig.handler.fleet.engines.timeout = d
+		rig.handler.fleet.engines.open = func(string) engine.Engine { return deadlineEngine{} }
 		w := rig.get("/hosts/" + id + "/containers/" + hosttest.ContainerID("web"))
 		want := "alpha didn't answer in " + strconv.Itoa(int(d/time.Second)) + " s."
 		if w.Code != http.StatusGatewayTimeout || !strings.Contains(w.Body.String(), want) {
@@ -767,14 +767,14 @@ func (e lateEngine) InspectContainer(ctx context.Context, _ string) (*engine.Con
 func TestASlowEngineIsATimeoutNotADownEngine(t *testing.T) {
 	rig := newGroupsRig(t)
 	id, _ := rig.pair("slow", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", running("web")))
-	rig.handler.hosts.engines.timeout = 50 * time.Millisecond
-	rig.handler.hosts.engines.open = func(string) engine.Engine { return lateEngine{} }
+	rig.handler.fleet.engines.timeout = 50 * time.Millisecond
+	rig.handler.fleet.engines.open = func(string) engine.Engine { return lateEngine{} }
 
 	if body := rig.get("/web/host-groups/" + id).Body.String(); !strings.Contains(body, `data-host-state="timeout"`) {
 		t.Errorf("group: %s", body)
 	}
-	host, _ := rig.handler.hosts.dir.Get(id)
-	if _, err := rig.handler.hosts.engines.readWithin(context.Background(), host.ID, kindContainers, attentionReread); readState(err) != groupTimeout {
+	host, _ := rig.handler.fleet.dir.Get(id)
+	if _, err := rig.handler.fleet.engines.readWithin(context.Background(), host.ID, kindContainers, attentionReread); readState(err) != groupTimeout {
 		t.Errorf("dashboard read: %q", readState(err))
 	}
 	w := rig.get("/hosts/" + id + "/containers/" + hosttest.ContainerID("web"))
@@ -783,8 +783,8 @@ func TestASlowEngineIsATimeoutNotADownEngine(t *testing.T) {
 	}
 
 	// An engine that is down in time is still reported as down.
-	rig.handler.hosts.engines.open = func(string) engine.Engine { return downEngine{} }
-	rig.handler.hosts.engines.last = map[string]*hostRead{}
+	rig.handler.fleet.engines.open = func(string) engine.Engine { return downEngine{} }
+	rig.handler.fleet.engines.last = map[string]*hostRead{}
 	if body := rig.get("/web/host-groups/" + id).Body.String(); !strings.Contains(body, `data-host-state="unavailable"`) {
 		t.Errorf("down group: %s", body)
 	}

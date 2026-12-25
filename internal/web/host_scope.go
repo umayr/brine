@@ -36,7 +36,7 @@ func (h *Handler) scopeOf(r *http.Request) (s hostScope, known bool) {
 	}
 	names := h.hostNames(r.Context())
 	s.Choices = []scopeChoice{{Name: "All hosts"}, {ID: localGroupID, Name: names[localGroupID], Here: h.machineIsHere()}}
-	for _, host := range h.hosts.dir.List() {
+	for _, host := range h.fleet.dir.List() {
 		s.Choices = append(s.Choices, scopeChoice{ID: host.ID, Name: names[host.ID]})
 	}
 	for i := range s.Choices {

@@ -61,7 +61,7 @@ type metricsHistoryClearData struct {
 // settingsMetricsHistory says whether metrics history records, where its file
 // is and how big it is, and offers to set how many days are kept and to clear
 // what is older than a chosen age. Recording itself changes only at restart.
-func (h *Handler) settingsMetricsHistory(w http.ResponseWriter, r *http.Request) {
+func (h *hostPages) settingsMetricsHistory(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !auth.IsOwner(r) {
 		http.Error(w, "Only the owner can open this page", http.StatusForbidden)
@@ -72,7 +72,7 @@ func (h *Handler) settingsMetricsHistory(w http.ResponseWriter, r *http.Request)
 
 // settingsMetricsHistoryKeep saves how many days are kept, and deletes what is
 // older at once. It is CSRF checked by the middleware.
-func (h *Handler) settingsMetricsHistoryKeep(w http.ResponseWriter, r *http.Request) {
+func (h *hostPages) settingsMetricsHistoryKeep(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !auth.IsOwner(r) {
 		http.Error(w, "Only the owner can change how long metrics history is kept", http.StatusForbidden)
@@ -112,7 +112,7 @@ func (h *Handler) settingsMetricsHistoryKeep(w http.ResponseWriter, r *http.Requ
 	h.metricsHistoryPage(w, r, data)
 }
 
-func (h *Handler) metricsHistoryPage(w http.ResponseWriter, r *http.Request, data *metricsHistorySettingsData) {
+func (h *hostPages) metricsHistoryPage(w http.ResponseWriter, r *http.Request, data *metricsHistorySettingsData) {
 	data.pageData = h.head(r, "settings")
 	if h.History != nil {
 		st := h.History.Status()
@@ -146,7 +146,7 @@ func clearAgeOptions() []clearOption {
 
 // clearHosts lists All hosts, then each host with history in the file. A host
 // that is no longer paired is listed by its ID.
-func (h *Handler) clearHosts(ctx context.Context) ([]clearOption, error) {
+func (h *hostPages) clearHosts(ctx context.Context) ([]clearOption, error) {
 	ids, err := h.History.Hosts(ctx)
 	if err != nil {
 		return nil, err
@@ -158,7 +158,7 @@ func (h *Handler) clearHosts(ctx context.Context) ([]clearOption, error) {
 	return options, nil
 }
 
-func (h *Handler) historyHostName(ctx context.Context, id string) string {
+func (h *hostPages) historyHostName(ctx context.Context, id string) string {
 	if name := h.hostNames(ctx)[id]; name != "" {
 		return name
 	}
@@ -166,7 +166,7 @@ func (h *Handler) historyHostName(ctx context.Context, id string) string {
 }
 
 // scopeName says a clear's host in words, for the people reading the page.
-func (h *Handler) scopeName(ctx context.Context, host string) string {
+func (h *hostPages) scopeName(ctx context.Context, host string) string {
 	if host == "" {
 		return "all hosts"
 	}
@@ -176,7 +176,7 @@ func (h *Handler) scopeName(ctx context.Context, host string) string {
 // settingsMetricsHistoryClear shows what a clear would delete: the samples
 // older than the chosen age, of one host or every host, with their time range
 // and the file's size. Nothing is deleted here.
-func (h *Handler) settingsMetricsHistoryClear(w http.ResponseWriter, r *http.Request) {
+func (h *hostPages) settingsMetricsHistoryClear(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !auth.IsOwner(r) {
 		http.Error(w, "Only the owner can clear metrics history", http.StatusForbidden)
@@ -211,7 +211,7 @@ func (h *Handler) settingsMetricsHistoryClear(w http.ResponseWriter, r *http.Req
 // settingsMetricsHistoryClearRun deletes what the review showed: the samples
 // before the reviewed cutoff, of the reviewed host. It is owner-only and CSRF
 // checked by the middleware; the audit entry holds the scope and the count.
-func (h *Handler) settingsMetricsHistoryClearRun(w http.ResponseWriter, r *http.Request) {
+func (h *hostPages) settingsMetricsHistoryClearRun(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !auth.IsOwner(r) {
 		http.Error(w, "Only the owner can clear metrics history", http.StatusForbidden)
@@ -271,7 +271,7 @@ func (h *Handler) settingsMetricsHistoryClearRun(w http.ResponseWriter, r *http.
 
 // clearFailed answers a refused clear with 400 and its reason, and a failed one
 // with 500 and no detail the page could not show.
-func (h *Handler) clearFailed(w http.ResponseWriter, err error) {
+func (h *hostPages) clearFailed(w http.ResponseWriter, err error) {
 	text := "The metrics history cannot be read or cleared."
 	if clearStatus(err) == http.StatusBadRequest {
 		text = err.Error()

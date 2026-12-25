@@ -199,11 +199,11 @@ func containersSummary(list []engine.ContainerInfo) string {
 }
 
 // hostSummaryPage reads a host's three inventories once, when its page opens.
-func (h *Handler) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
+func (h *hostPages) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 	if !h.hostsReadAllowed(w, r) {
 		return
 	}
-	host, ok := h.remoteHost(w, r, "host")
+	host, ok := h.containers.remoteHost(w, r, "host")
 	if !ok {
 		return
 	}
@@ -213,7 +213,7 @@ func (h *Handler) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 		h.render(w, "host-summary", s)
 		return
 	}
-	snap := h.hosts.engines.snapshot(r.Context(), host, 0)
+	snap := h.fleet.engines.snapshot(r.Context(), host, 0)
 	if snap.HasContainers {
 		s.Containers, s.ContainersKnown = containersSummary(snap.Containers), true
 	}
@@ -221,7 +221,7 @@ func (h *Handler) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 		s.Images, s.ImagesKnown = plural(snap.Images, "image", "images"), true
 	}
 	if snap.State != groupUnavailable {
-		if v, err := h.hosts.engines.read(r.Context(), host.ID, kindResources); err == nil {
+		if v, err := h.fleet.engines.read(r.Context(), host.ID, kindResources); err == nil {
 			inv := v.(engine.ResourceInventory)
 			if inv.Networks != nil && inv.Volumes != nil {
 				s.Resources, s.ResKnown = plural(len(inv.Networks), "network", "networks")+" · "+plural(len(inv.Volumes), "volume", "volumes"), true
@@ -235,10 +235,10 @@ func (h *Handler) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // hostPalette is the palette's entry for each paired host and each inventory.
-func (h *Handler) hostPalette(ctx context.Context) []palettePage {
+func (h *hostPages) hostPalette(ctx context.Context) []palettePage {
 	var out []palettePage
 	names := h.hostNames(ctx)
-	for _, host := range h.hosts.dir.List() {
+	for _, host := range h.fleet.dir.List() {
 		name := names[host.ID]
 		out = append(out,
 			palettePage{"Containers on " + name, "/containers?host=" + host.ID, "Go to", nil},

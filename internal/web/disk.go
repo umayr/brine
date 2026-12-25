@@ -33,7 +33,7 @@ type diskUsageData struct {
 
 // namedHost is the host a request names, this machine when it names none. It
 // reports false once it has answered.
-func (h *Handler) namedHost(w http.ResponseWriter, r *http.Request, id string) (string, bool) {
+func (h *objectPages) namedHost(w http.ResponseWriter, r *http.Request, id string) (string, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	if id == "" || id == hostdeploy.LocalHost {
 		return hostdeploy.LocalHost, true
@@ -41,14 +41,14 @@ func (h *Handler) namedHost(w http.ResponseWriter, r *http.Request, id string) (
 	if !h.hostsReadAllowed(w, r) {
 		return "", false
 	}
-	if _, ok := h.hosts.dir.Get(id); !ok {
+	if _, ok := h.fleet.dir.Get(id); !ok {
 		http.Error(w, "Host not found", http.StatusNotFound)
 		return "", false
 	}
 	return id, true
 }
 
-func (h *Handler) diskPage(w http.ResponseWriter, r *http.Request) {
+func (h *objectPages) diskPage(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.namedHost(w, r, r.URL.Query().Get("host"))
 	if !ok {
 		return
@@ -59,14 +59,14 @@ func (h *Handler) diskPage(w http.ResponseWriter, r *http.Request) {
 	if h.groupsOn(r) {
 		names := h.hostNames(r.Context())
 		data.HostChoices = []scopeChoice{{ID: hostdeploy.LocalHost, Name: names[hostdeploy.LocalHost], Selected: id == hostdeploy.LocalHost}}
-		for _, host := range h.hosts.dir.List() {
+		for _, host := range h.fleet.dir.List() {
 			data.HostChoices = append(data.HostChoices, scopeChoice{ID: host.ID, Name: names[host.ID], Selected: id == host.ID})
 		}
 	}
 	h.render(w, "images/disk.html", data)
 }
 
-func (h *Handler) diskData(r *http.Request, id string) *diskUsageData {
+func (h *objectPages) diskData(r *http.Request, id string) *diskUsageData {
 	data := &diskUsageData{may: mayOf(r), HostID: id, HostName: h.hostNames(r.Context())[id]}
 	last, err := h.Deploys.Requests.Store.LastRemoval(id)
 	if err != nil {
@@ -89,7 +89,7 @@ func diskProblem(ctx context.Context, name string, err error) string {
 	return name + " could not report its disk usage, so it is unknown."
 }
 
-func (h *Handler) diskRead(r *http.Request, data *diskUsageData) {
+func (h *objectPages) diskRead(r *http.Request, data *diskUsageData) {
 	usage, err := h.Deploys.Requests.DiskUsage(r.Context(), data.HostID)
 	if err != nil {
 		data.Problem = diskProblem(r.Context(), data.HostName, err)
@@ -99,7 +99,7 @@ func (h *Handler) diskRead(r *http.Request, data *diskUsageData) {
 	data.Ours, data.Others = usage.Removable()
 }
 
-func (h *Handler) diskUsage(w http.ResponseWriter, r *http.Request) {
+func (h *objectPages) diskUsage(w http.ResponseWriter, r *http.Request) {
 	id, ok := h.namedHost(w, r, r.URL.Query().Get("host"))
 	if !ok {
 		return
@@ -111,7 +111,7 @@ func (h *Handler) diskUsage(w http.ResponseWriter, r *http.Request) {
 
 // diskRemove removes the images chosen in a review. The role table lets only the
 // owner reach it, as deleting a stack.
-func (h *Handler) diskRemove(w http.ResponseWriter, r *http.Request) {
+func (h *objectPages) diskRemove(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 256*1024)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "Invalid form", http.StatusBadRequest)

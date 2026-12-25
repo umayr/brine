@@ -28,7 +28,7 @@ func TestASlowHostHoldsNoPage(t *testing.T) {
 	if err := stacks.SetHost("shop", id); err != nil {
 		t.Fatal(err)
 	}
-	rig.handler.hosts.engines.timeout = 10 * time.Second
+	rig.handler.fleet.engines.timeout = 10 * time.Second
 	slow.SetListDelay(5 * time.Second)
 
 	for _, path := range []string{"/web/dashboard", "/web/stacks", "/hosts"} {
@@ -83,7 +83,7 @@ func TestAHostWhoseContainersFailIsNotFine(t *testing.T) {
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e")
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	rig.handler.hosts.engines.timeout = 50 * time.Millisecond
+	rig.handler.fleet.engines.timeout = 50 * time.Millisecond
 	eng.SetListDelay(time.Second)
 	all := maps.Clone(rig.session)
 	all[waitHeader] = "all"

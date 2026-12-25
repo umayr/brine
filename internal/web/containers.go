@@ -21,7 +21,26 @@ import (
 	"github.com/umayr/brine/internal/httpx"
 )
 
-func (h *Handler) containerList(w http.ResponseWriter, r *http.Request) {
+// containerPages are the containers of every host, and starting and stopping them.
+type containerPages struct{ *Handler }
+
+func (h *containerPages) routes(r router) {
+	r.short.Get("/containers", h.containerList)
+	r.short.Get("/web/containers", h.containerRows)
+	r.short.Get("/web/host-groups/{host}", h.containerGroup)
+	r.short.Get("/containers/{id}", h.containerDetail)
+	r.short.Get("/web/containers/{id}/metrics", h.containerMetrics)
+	r.long.Post("/web/containers/{id}/start", h.containerStart)
+	r.long.Post("/web/containers/{id}/stop", h.containerStop)
+	r.long.Post("/web/containers/{id}/restart", h.containerRestart)
+	r.short.Get(hostsPath+"/{id}/containers/{cid}", h.hostContainerDetail)
+	r.short.Get("/web/hosts/{host}/containers/{id}/metrics", h.hostContainerMetrics)
+	r.long.Post("/web/hosts/{host}/containers/{id}/start", h.hostContainerChange("start"))
+	r.long.Post("/web/hosts/{host}/containers/{id}/stop", h.hostContainerChange("stop"))
+	r.long.Post("/web/hosts/{host}/containers/{id}/restart", h.hostContainerChange("restart"))
+}
+
+func (h *containerPages) containerList(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.scoped(w, r); !ok {
 		return
 	}
@@ -41,7 +60,7 @@ func shownLabels(r *http.Request, c *engine.ContainerInfo) *engine.ContainerInfo
 	return &named
 }
 
-func (h *Handler) containerDetail(w http.ResponseWriter, r *http.Request) {
+func (h *containerPages) containerDetail(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	c, err := h.Agent.Engine().InspectContainer(r.Context(), id)
 	if err != nil {
@@ -54,13 +73,13 @@ func (h *Handler) containerDetail(w http.ResponseWriter, r *http.Request) {
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: c.Name}},
 		Container:        shownLabels(r, &h.namedImages([]engine.ContainerInfo{*c})[0]),
 		MetricsAvailable: h.hasContainerMetrics(),
-		ConsoleAvailable: h.consoleShown(r, "") && engine.ConsoleCandidate(c),
+		ConsoleAvailable: h.console.consoleShown(r, "") && engine.ConsoleCandidate(c),
 	})
 }
 
 // --- HTMX partials ---
 
-func (h *Handler) containerRows(w http.ResponseWriter, r *http.Request) {
+func (h *containerPages) containerRows(w http.ResponseWriter, r *http.Request) {
 	containers, err := h.Agent.Engine().ListContainers(r.Context())
 	if err != nil {
 		h.render(w, "container-list-error", err.Error())
@@ -74,7 +93,7 @@ func (h *Handler) containerRows(w http.ResponseWriter, r *http.Request) {
 // managedContainerAction routes a Dill-associated container's lifecycle action
 // through Dill for its one service. It reports whether the request was handled;
 // unmanaged containers and explicit emergency stops use the engine directly.
-func (h *Handler) managedContainerAction(w http.ResponseWriter, r *http.Request, id, action string) bool {
+func (h *containerPages) managedContainerAction(w http.ResponseWriter, r *http.Request, id, action string) bool {
 	if action == "stop" && r.PostFormValue("emergency") == "1" {
 		audit.NoteOption(r.Context(), "emergency")
 		if !auth.OwnerAct(r.Context()) {
@@ -110,7 +129,7 @@ func (h *Handler) managedContainerAction(w http.ResponseWriter, r *http.Request,
 // Brine's own agent, for its one service, as the stack's own actions run: plan,
 // then apply that plan, saved before it is sent and never resent. What a person
 // would have to review first is refused, as for the API, and nothing is sent.
-func (h *Handler) agentServiceAction(w http.ResponseWriter, r *http.Request, id string, t *agent.ManagedService, action string) {
+func (h *containerPages) agentServiceAction(w http.ResponseWriter, r *http.Request, id string, t *agent.ManagedService, action string) {
 	stack, err := h.Stacks.Get(t.Stack)
 	if err != nil {
 		http.Error(w, "Owning stack is not registered in Brine; no action was taken", http.StatusConflict)
@@ -137,7 +156,7 @@ func (h *Handler) agentServiceAction(w http.ResponseWriter, r *http.Request, id 
 	}
 }
 
-func (h *Handler) containerStart(w http.ResponseWriter, r *http.Request) {
+func (h *containerPages) containerStart(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if h.managedContainerAction(w, r, id, "start") {
 		return
@@ -149,7 +168,7 @@ func (h *Handler) containerStart(w http.ResponseWriter, r *http.Request) {
 	h.renderContainerRow(w, r, id)
 }
 
-func (h *Handler) containerStop(w http.ResponseWriter, r *http.Request) {
+func (h *containerPages) containerStop(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if h.managedContainerAction(w, r, id, "stop") {
 		return
@@ -161,7 +180,7 @@ func (h *Handler) containerStop(w http.ResponseWriter, r *http.Request) {
 	h.renderContainerRow(w, r, id)
 }
 
-func (h *Handler) containerRestart(w http.ResponseWriter, r *http.Request) {
+func (h *containerPages) containerRestart(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if h.managedContainerAction(w, r, id, "restart") {
 		return
@@ -173,7 +192,7 @@ func (h *Handler) containerRestart(w http.ResponseWriter, r *http.Request) {
 	h.renderContainerRow(w, r, id)
 }
 
-func (h *Handler) renderContainerRow(w http.ResponseWriter, r *http.Request, id string) {
+func (h *containerPages) renderContainerRow(w http.ResponseWriter, r *http.Request, id string) {
 	c, err := h.Agent.Engine().InspectContainer(r.Context(), id)
 	if err != nil {
 		http.Error(w, "Container action could not be confirmed", http.StatusBadGateway)
@@ -184,7 +203,7 @@ func (h *Handler) renderContainerRow(w http.ResponseWriter, r *http.Request, id 
 
 // renderChanged answers a change to a container: its state for the container's
 // own page, which asks for it, and nothing for a list, which reads itself again.
-func (h *Handler) renderChanged(w http.ResponseWriter, r *http.Request, c *engine.ContainerInfo) {
+func (h *containerPages) renderChanged(w http.ResponseWriter, r *http.Request, c *engine.ContainerInfo) {
 	if r.URL.Query().Get("view") == "state" {
 		h.render(w, "container-state", c)
 	}
@@ -198,7 +217,7 @@ func attachRestarts(ctx context.Context, eng engine.Engine, c *engine.ContainerI
 }
 
 // containerLogsSSE streams container logs as Server-Sent Events.
-func (h *Handler) containerLogsSSE(w http.ResponseWriter, r *http.Request) {
+func (h *logPages) containerLogsSSE(w http.ResponseWriter, r *http.Request) {
 	h.streamContainerLogs(w, r, "", func() engine.Engine { return h.Agent.Engine() }, chi.URLParam(r, "id"))
 }
 
@@ -236,7 +255,7 @@ func logOptions(r *http.Request) (tail int, follow bool, marks map[string]logMar
 
 // logContext ends a read of logs after limit, and when the session that asked
 // for it ends.
-func (h *Handler) logContext(w http.ResponseWriter, r *http.Request, limit time.Duration) (context.Context, func(), bool) {
+func (h *logPages) logContext(w http.ResponseWriter, r *http.Request, limit time.Duration) (context.Context, func(), bool) {
 	ctx, release := r.Context(), func() {}
 	if auth.CookieAuthenticated(r) {
 		live, done, ok := h.Auth.SessionContext(r)
@@ -259,7 +278,7 @@ func logLimit(follow bool) time.Duration {
 
 // streamContainerLogs streams one container's logs from an engine, this host's
 // (host "") or a paired host's.
-func (h *Handler) streamContainerLogs(w http.ResponseWriter, r *http.Request, host string, eng func() engine.Engine, id string) {
+func (h *logPages) streamContainerLogs(w http.ResponseWriter, r *http.Request, host string, eng func() engine.Engine, id string) {
 	tail, follow, marks, _, problem := logOptions(r)
 	if problem != "" {
 		http.Error(w, problem, http.StatusBadRequest)
@@ -301,12 +320,12 @@ func logOpener(e engine.Engine, reader engine.TimedLogReader) (open openLog, tim
 
 // timedLogs is how to read a log with times on the engine of host, or nil where
 // there is none: an older agent ignores what is asked of it.
-func (h *Handler) timedLogs(host string, e engine.Engine) engine.TimedLogReader {
+func (h *logPages) timedLogs(host string, e engine.Engine) engine.TimedLogReader {
 	if host != "" {
-		if h.hosts == nil {
+		if h.fleet == nil {
 			return nil
 		}
-		if of, ok := h.hosts.dir.Get(host); !ok || !hasFeature(of.Description, agentapi.Feature_FEATURE_LOG_TIMES) {
+		if of, ok := h.fleet.dir.Get(host); !ok || !hasFeature(of.Description, agentapi.Feature_FEATURE_LOG_TIMES) {
 			return nil
 		}
 	}

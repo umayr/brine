@@ -75,7 +75,7 @@ func (v *updateView) offered(service, tag string) (ref, digest string, ok bool) 
 
 // stackVersion writes an offered tag into the recipe. It writes only when the
 // image is one string of the stack's own files, and never for a stack from Git.
-func (h *Handler) stackVersion(w http.ResponseWriter, r *http.Request) {
+func (h *updatePages) stackVersion(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -99,7 +99,7 @@ func (h *Handler) stackVersion(w http.ResponseWriter, r *http.Request) {
 		say(versionChange{Why: "The new digest is not known. Check again."})
 		return
 	}
-	files, err := deploys.Modules(h.Stacks, st.Name, h.editorReadFile)
+	files, err := deploys.Modules(h.Stacks, st.Name, h.editor.editorReadFile)
 	if err != nil {
 		log.Printf("change version of %s: %v", name, err)
 		say(versionChange{Why: "The stack's files could not be read, so nothing was changed."})

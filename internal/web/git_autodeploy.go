@@ -10,7 +10,7 @@ import (
 type autoStatus struct{ deploys.AutoDeployStatus }
 
 // autoStatusOf is nil while Git auto-deploy does not run for the stack.
-func (h *Handler) autoStatusOf(stack *store.Stack) *autoStatus {
+func (h *stackPages) autoStatusOf(stack *store.Stack) *autoStatus {
 	if last := h.Deploys.LastAutoDeploy(stack); last != nil {
 		return &autoStatus{*last}
 	}

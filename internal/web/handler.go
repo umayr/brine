@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -84,34 +83,40 @@ type Deps struct {
 	Metrics bool
 }
 
-// Handler answers the pages.
+// Handler answers the pages. Each area of them has a type of its own, with its
+// routes, its data and what only it keeps, and shares what Handler itself has.
 type Handler struct {
 	Deps
-	logs         logBudget
-	schemas      schemaCache
-	devFS        fs.FS
-	hosts        *hostsAccess // nil without paired hosts
-	localConsole *localConsole
-	metrics      metricsData
-	// bringStartFile has the settings of stacks brought in, and networkRange the
-	// range for new networks.
-	bringStartFile, networkRange string
-	files                        *hostdeploy.FileSettingsStore
-	// groupRules serialises the writing of the rules that stacks have from
-	// their groups.
-	groupRules sync.Mutex
-	// groupRuleProblems says, by stack ID, why a group's rule was not saved.
-	groupRuleProblems atomic.Pointer[map[string]string]
-	backupMu          sync.Mutex
-	backupOutcomes    map[string]stashedOutcome
+	devFS fs.FS
+	fleet *hostsAccess // nil without paired hosts
 	// localCache reuses a description of Brine's own machine for a moment.
 	localCache localHostCache
 	// machine is the engine's own name, when Brine's agent does not run.
 	machine machineCache
-	// lastSamples are each host's newest live metrics.
-	lastSamples sampleCache
-	// usage shares one read of a stack's CPU and memory between pages.
-	usage usageCache
+
+	home         *homePages
+	activity     *activityPages
+	stacks       *stackPages
+	editor       *editorPages
+	deploys      *deployPages
+	moves        *movePages
+	updates      *updatePages
+	backups      *backupPages
+	secrets      *secretPages
+	groups       *groupPages
+	runs         *runPages
+	repositories *repositoryPages
+	catalog      *catalogPages
+	bring        *bringPages
+	hosts        *hostPages
+	containers   *containerPages
+	logs         *logPages
+	console      *consolePages
+	objects      *objectPages
+	files        *filePages
+	settings     *settingsPages
+	accounts     *accountPages
+	metrics      *metricPages
 }
 
 // New returns a Handler, or an error that names what d must have and has not, or
@@ -130,17 +135,19 @@ func New(d Deps) (*Handler, error) {
 			return nil, errors.New("the pages need " + need.what)
 		}
 	}
-	h := &Handler{
-		Deps: d, devFS: os.DirFS("internal/web"),
-		bringStartFile: filepath.Join(d.DataDir, "brought-in.json"),
-		networkRange:   filepath.Join(d.DataDir, "network-range.json"),
-		files:          &hostdeploy.FileSettingsStore{Dir: d.DataDir},
-	}
+	h := &Handler{Deps: d, devFS: os.DirFS("internal/web")}
+	h.home, h.activity, h.stacks, h.editor = &homePages{h}, &activityPages{h}, &stackPages{Handler: h}, &editorPages{Handler: h}
+	h.deploys, h.moves, h.updates, h.backups = &deployPages{h}, &movePages{h}, &updatePages{h}, &backupPages{Handler: h}
+	h.secrets, h.groups, h.runs, h.repositories = &secretPages{h}, &groupPages{Handler: h}, &runPages{h}, &repositoryPages{h}
+	h.catalog, h.bring = &catalogPages{h}, &bringPages{h, filepath.Join(d.DataDir, "brought-in.json")}
+	h.hosts, h.containers, h.logs, h.console = &hostPages{Handler: h}, &containerPages{h}, &logPages{Handler: h}, &consolePages{Handler: h}
+	h.objects, h.files = &objectPages{h, filepath.Join(d.DataDir, "network-range.json")}, &filePages{h, &hostdeploy.FileSettingsStore{Dir: d.DataDir}}
+	h.settings, h.accounts, h.metrics = &settingsPages{h}, &accountPages{h}, &metricPages{Handler: h}
 	if d.Paired != nil && d.Pairing != nil {
-		h.hosts = h.newHostsAccess(d.Paired, d.Pairing)
+		h.fleet = h.hosts.newHostsAccess(d.Paired, d.Pairing)
 	}
 	if d.Console != nil && d.Auth.Enabled() {
-		h.localConsole = newLocalConsole(*d.Console, d.Agent.Engine())
+		h.console.local = newLocalConsole(*d.Console, d.Agent.Engine())
 	}
 	if d.Dev {
 		return h, nil

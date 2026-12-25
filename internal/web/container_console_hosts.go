@@ -24,9 +24,9 @@ func hostConsoleOffered(host hosts.Host) bool {
 // hostConsoleHost is the host a console request names, or false after the
 // refusal has been written. It needs sign-in and the owner, not the switch for
 // Brine's own machine: a shell on another machine is not for any other member.
-func (h *Handler) hostConsoleHost(w http.ResponseWriter, r *http.Request) (hosts.Host, bool) {
+func (h *consolePages) hostConsoleHost(w http.ResponseWriter, r *http.Request) (hosts.Host, bool) {
 	w.Header().Set("Cache-Control", "no-store")
-	if h.hosts == nil || h.localConsole == nil {
+	if h.fleet == nil || h.local == nil {
 		http.NotFound(w, r)
 		return hosts.Host{}, false
 	}
@@ -34,7 +34,7 @@ func (h *Handler) hostConsoleHost(w http.ResponseWriter, r *http.Request) (hosts
 		http.Error(w, "A console needs the owner signed in with a browser session", http.StatusForbidden)
 		return hosts.Host{}, false
 	}
-	host, ok := h.hosts.dir.Get(chi.URLParam(r, "host"))
+	host, ok := h.fleet.dir.Get(chi.URLParam(r, "host"))
 	if !ok || !hostConsoleOffered(host) {
 		http.Error(w, "Console launch unavailable", http.StatusForbidden)
 		return hosts.Host{}, false
@@ -42,7 +42,7 @@ func (h *Handler) hostConsoleHost(w http.ResponseWriter, r *http.Request) (hosts
 	return host, true
 }
 
-func (h *Handler) hostConsoleLaunch(w http.ResponseWriter, r *http.Request) {
+func (h *consolePages) hostConsoleLaunch(w http.ResponseWriter, r *http.Request) {
 	host, ok := h.hostConsoleHost(w, r)
 	if !ok {
 		return
@@ -51,14 +51,14 @@ func (h *Handler) hostConsoleLaunch(w http.ResponseWriter, r *http.Request) {
 	h.launchConsole(w, r, id, host.ID+"/"+id)
 }
 
-func (h *Handler) hostConsoleAttach(w http.ResponseWriter, r *http.Request) {
+func (h *consolePages) hostConsoleAttach(w http.ResponseWriter, r *http.Request) {
 	host, ok := h.hostConsoleHost(w, r)
 	if !ok {
 		return
 	}
 	id := chi.URLParam(r, "id")
 	h.attachConsole(w, r, id, host.ID+"/"+id, "host console host="+host.ID, func(ctx context.Context) (io.ReadWriteCloser, error) {
-		opener, ok := h.hosts.engines.Engine(host.ID).(engine.ContainerConsoleOpener)
+		opener, ok := h.fleet.engines.Engine(host.ID).(engine.ContainerConsoleOpener)
 		if !ok {
 			return nil, errors.New("no console")
 		}

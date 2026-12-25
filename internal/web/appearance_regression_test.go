@@ -134,7 +134,7 @@ func TestDashboardAvailability(t *testing.T) {
 			}
 			h := newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(eng, nil)})
 			response := httptest.NewRecorder()
-			h.dashboardBody(response, httptest.NewRequest(http.MethodGet, "/web/dashboard", nil))
+			h.home.dashboardBody(response, httptest.NewRequest(http.MethodGet, "/web/dashboard", nil))
 			body := response.Body.String()
 			if response.Code != http.StatusOK || strings.Contains(body, "template error") {
 				t.Fatalf("dashboard: %d, body %s", response.Code, body)
@@ -163,7 +163,7 @@ func TestRecipeRowsEscapeMetadata(t *testing.T) {
 	}
 	h := newHandler(t, Deps{Recipes: rs})
 	response := httptest.NewRecorder()
-	h.recipeRows(response, httptest.NewRequest(http.MethodGet, "/web/recipes", nil))
+	h.catalog.recipeRows(response, httptest.NewRequest(http.MethodGet, "/web/recipes", nil))
 	body := response.Body.String()
 	if response.Code != http.StatusOK || !strings.Contains(body, "ui-button") {
 		t.Fatalf("recipe rows: %d, body %s", response.Code, body)

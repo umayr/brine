@@ -15,7 +15,7 @@ import (
 
 // gitRemoteStack admits a request to take the remote's version of a Git stack:
 // the owner, signed in with a browser session, holding the stack's lock.
-func (h *Handler) gitRemoteStack(w http.ResponseWriter, r *http.Request) (stack *store.Stack, repo string, unlock func(), ok bool) {
+func (h *editorPages) gitRemoteStack(w http.ResponseWriter, r *http.Request) (stack *store.Stack, repo string, unlock func(), ok bool) {
 	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
 		http.Error(w, "Only the owner, signed in with a browser session, can do this", http.StatusForbidden)
 		return nil, "", nil, false
@@ -44,7 +44,7 @@ func (h *Handler) gitRemoteStack(w http.ResponseWriter, r *http.Request) (stack 
 }
 
 // stackGitRemoteReview shows what taking the remote's version would give up.
-func (h *Handler) stackGitRemoteReview(w http.ResponseWriter, r *http.Request) {
+func (h *editorPages) stackGitRemoteReview(w http.ResponseWriter, r *http.Request) {
 	stack, repo, unlock, ok := h.gitRemoteStack(w, r)
 	if !ok {
 		return
@@ -62,7 +62,7 @@ func (h *Handler) stackGitRemoteReview(w http.ResponseWriter, r *http.Request) {
 
 // stackGitRemoteApply takes the remote's version that was reviewed. It deploys
 // nothing, and turns Git auto-deploy off so that the next pass does not either.
-func (h *Handler) stackGitRemoteApply(w http.ResponseWriter, r *http.Request) {
+func (h *editorPages) stackGitRemoteApply(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
 	if r.ParseForm() != nil {
 		h.renderAlert(w, "error", "Invalid form data. Nothing was changed.")

@@ -76,8 +76,8 @@ func newHostConsoleRig(t *testing.T, access agentapi.Access, allow bool, feature
 	s := httptest.NewUnstartedServer(router)
 	origin := "http://" + s.Listener.Addr().String()
 	// Without the switch for Brine's own machine: a host needs only its own.
-	h.localConsole = newLocalConsole(Console{Local: false, Secure: false}, h.Agent.Engine())
-	if h.localConsole == nil {
+	h.console.local = newLocalConsole(Console{Local: false, Secure: false}, h.Agent.Engine())
+	if h.console.local == nil {
 		t.Fatal("consoles are off")
 	}
 	h.Timeouts = httpx.Timeouts{Default: 5 * time.Second}

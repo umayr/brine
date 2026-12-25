@@ -29,7 +29,7 @@ type historyView struct {
 	Reason    string
 }
 
-func (h *Handler) historyView() historyView {
+func (h *hostPages) historyView() historyView {
 	if h.History == nil {
 		return historyView{}
 	}
@@ -39,7 +39,7 @@ func (h *Handler) historyView() historyView {
 
 // hostMetricsHistory answers a host page's chart: the steps of one range, oldest
 // first. A step with nothing recorded has no values, never zeros.
-func (h *Handler) hostMetricsHistory(w http.ResponseWriter, r *http.Request) {
+func (h *hostPages) hostMetricsHistory(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "host")
 	if !h.hostPageAllowed(w, r, id) {
 		return
@@ -120,8 +120,8 @@ func (h *Handler) localHost(ctx context.Context) (hosts.Host, bool) {
 // the pages that show either: a host page, its metrics stream and its history.
 func (h *Handler) hostDirectory(ctx context.Context) hosts.Directory {
 	d := withLocalHost{h: h, ctx: ctx}
-	if h.hosts != nil {
-		d.paired = h.hosts.dir
+	if h.fleet != nil {
+		d.paired = h.fleet.dir
 	}
 	return d
 }
@@ -165,7 +165,7 @@ func (d withLocalHost) Client(id string) (agentapi.HostServiceClient, error) {
 
 // hostPageAllowed lets the owner read a host page: a paired host's while
 // pairing is on, and Brine's own machine's while its agent runs.
-func (h *Handler) hostPageAllowed(w http.ResponseWriter, r *http.Request, id string) bool {
+func (h *hostPages) hostPageAllowed(w http.ResponseWriter, r *http.Request, id string) bool {
 	if id == hostdeploy.LocalHost {
 		w.Header().Set("Cache-Control", "no-store")
 		if !h.Deploys.LocalOn() {

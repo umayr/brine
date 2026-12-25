@@ -108,7 +108,7 @@ func scheduleLabel(interval time.Duration) string {
 	return "Every " + shortDuration(interval)
 }
 
-func (h *Handler) backupPage(r *http.Request) *backupPageData {
+func (h *backupPages) backupPage(r *http.Request) *backupPageData {
 	data := &backupPageData{pageData: h.head(r, "settings")}
 	switch {
 	case !h.Auth.Enabled():
@@ -135,7 +135,7 @@ func (h *Handler) backupPage(r *http.Request) *backupPageData {
 	return data
 }
 
-func (h *Handler) settingsBackup(w http.ResponseWriter, r *http.Request) {
+func (h *backupPages) settingsBackup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	data := h.backupPage(r)
 	if c, err := r.Cookie(backupResultCookie); err == nil {
@@ -155,32 +155,32 @@ type stashedOutcome struct {
 
 // stashBackupOutcome keeps one result for the redirect that follows a plain form
 // submit. Entries are single-use, expire after two minutes and are capped.
-func (h *Handler) stashBackupOutcome(out *backupOutcome) string {
+func (h *backupPages) stashBackupOutcome(out *backupOutcome) string {
 	buf := make([]byte, 16)
 	_, _ = rand.Read(buf)
 	token := hex.EncodeToString(buf)
-	h.backupMu.Lock()
-	defer h.backupMu.Unlock()
-	if h.backupOutcomes == nil {
-		h.backupOutcomes = map[string]stashedOutcome{}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.outcomes == nil {
+		h.outcomes = map[string]stashedOutcome{}
 	}
-	for k, v := range h.backupOutcomes {
+	for k, v := range h.outcomes {
 		if time.Since(v.at) > 2*time.Minute {
-			delete(h.backupOutcomes, k)
+			delete(h.outcomes, k)
 		}
 	}
-	if len(h.backupOutcomes) >= 16 {
-		h.backupOutcomes = map[string]stashedOutcome{}
+	if len(h.outcomes) >= 16 {
+		h.outcomes = map[string]stashedOutcome{}
 	}
-	h.backupOutcomes[token] = stashedOutcome{out, time.Now()}
+	h.outcomes[token] = stashedOutcome{out, time.Now()}
 	return token
 }
 
-func (h *Handler) takeBackupOutcome(token string) *backupOutcome {
-	h.backupMu.Lock()
-	defer h.backupMu.Unlock()
-	v, ok := h.backupOutcomes[token]
-	delete(h.backupOutcomes, token)
+func (h *backupPages) takeBackupOutcome(token string) *backupOutcome {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	v, ok := h.outcomes[token]
+	delete(h.outcomes, token)
 	if !ok || time.Since(v.at) > 2*time.Minute {
 		return nil
 	}
@@ -191,7 +191,7 @@ func (h *Handler) takeBackupOutcome(token string) *backupOutcome {
 // browser session; bearer tokens, scoped keys and members are refused. Run
 // outcomes (succeeded, busy, failed) are answered as 200 notices so HTMX swaps
 // them in; every refusal keeps its real status.
-func (h *Handler) backupRun(w http.ResponseWriter, r *http.Request) {
+func (h *backupPages) backupRun(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !auth.CookieAuthenticated(r) {
 		http.Error(w, "Sign in with a browser session to start a backup", http.StatusForbidden)

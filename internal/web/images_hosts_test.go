@@ -104,7 +104,7 @@ func TestImageGroupRowsAndStates(t *testing.T) {
 		t.Errorf("unavailable: %s", g)
 	}
 	// Slow: the read ends at its deadline.
-	rig.handler.hosts.engines.timeout = 100 * time.Millisecond
+	rig.handler.fleet.engines.timeout = 100 * time.Millisecond
 	slow := hosttest.NewEngine("es")
 	slow.SetListDelay(2 * time.Second)
 	sid, _ := rig.pair("slow", agentapi.Access_ACCESS_DEPLOY, slow)
@@ -170,7 +170,7 @@ func TestHostImagePullDenials(t *testing.T) {
 	if len(eng.Pulls()) != 0 {
 		t.Fatalf("a refused request pulled: %v", eng.Pulls())
 	}
-	rig.handler.hosts = nil
+	rig.handler.fleet = nil
 	if w := rig.post(pull(id), form); w.Code != http.StatusNotFound {
 		t.Errorf("hosts off: %d", w.Code)
 	}
@@ -188,13 +188,13 @@ func TestHostImagePullRefusals(t *testing.T) {
 		t.Error("the refusal is not shown in the dialog")
 	}
 	// The agent decides when Brine thought deploy.
-	rig.handler.hosts = rig.handler.newHostsAccess(thinksDeploy{rig.lab.Manager()}, rig.lab.Manager())
+	rig.handler.fleet = rig.handler.hosts.newHostsAccess(thinksDeploy{rig.lab.Manager()}, rig.lab.Manager())
 	w = rig.post(pull(rid), url.Values{"ref": {"alpine"}})
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "read-only. To allow changes") || len(ro.Pulls()) != 0 {
 		t.Errorf("agent refusal: %d %s", w.Code, w.Body)
 	}
 	// Unknown access does not allow.
-	rig.handler.hosts = rig.handler.newHostsAccess(unknownAccess{rig.lab.Manager()}, rig.lab.Manager())
+	rig.handler.fleet = rig.handler.hosts.newHostsAccess(unknownAccess{rig.lab.Manager()}, rig.lab.Manager())
 	w = rig.post(pull(rid), url.Values{"ref": {"alpine"}})
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "Access unknown") {
 		t.Errorf("unknown access: %d %s", w.Code, w.Body)

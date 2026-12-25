@@ -23,7 +23,7 @@ func thisMachineRow(t *testing.T, h *Handler) (string, string) {
 	}
 	h.Auth = authn
 	w := httptest.NewRecorder()
-	h.hostsList(w, httptest.NewRequest(http.MethodGet, "/hosts", nil))
+	h.hosts.hostsList(w, httptest.NewRequest(http.MethodGet, "/hosts", nil))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", w.Code, w.Body.String())
 	}

@@ -21,10 +21,11 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-// Connected repositories: the pages and /api/repositories. Every route is the
-// owner's, as a route that is not in auth's table is.
+// repositoryPages are the connected repositories, and the changes of their
+// stacks that wait to be pushed.
+type repositoryPages struct{ *Handler }
 
-func (h *Handler) mountRepositories(r chi.Router) {
+func (h *repositoryPages) routes(r router) {
 	found := func(next http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Cache-Control", "no-store")
@@ -34,31 +35,41 @@ func (h *Handler) mountRepositories(r chi.Router) {
 	// Cloning and fetching get the time creating a Git stack has.
 	r.Post("/api/repositories", found(h.apiRepositoryConnect))
 	r.Post("/web/repositories", found(h.repositoryConnect))
-	r.Group(func(r chi.Router) {
-		r.Use(httpx.Timeout(h.Timeouts.Lifecycle))
-		r.Post("/api/repositories/{id}/sync", found(h.apiRepositorySync))
-		r.Post("/api/repositories/{id}/stacks", found(h.apiRepositoryAdd))
-		r.Post("/web/repositories/{id}/sync", found(h.repositorySync))
-		r.Post("/web/repositories/{id}/stacks", found(h.repositoryAdd))
-		r.Post("/api/repositories/{id}/place/review", found(h.apiRepositoryPlaceReview))
-		r.Post("/api/repositories/{id}/place", found(h.apiRepositoryPlace))
-		r.Post("/web/repositories/{id}/place/review", found(h.repositoryPlaceReview))
-		r.Post("/web/repositories/{id}/place", found(h.repositoryPlace))
-	})
-	r.Group(func(r chi.Router) {
-		r.Use(httpx.Timeout(h.Timeouts.Default))
-		r.Get("/repositories", found(h.repositoryList))
-		r.Get("/repositories/{id}", found(h.repositoryDetail))
-		r.Post("/web/repositories/{id}/remove", found(h.repositoryRemove))
-		r.Post("/web/repositories/{id}/switch", found(h.repositorySwitchReview))
-		r.Post("/web/repositories/{id}/switch/apply", found(h.repositorySwitch))
-		r.Get("/api/repositories", found(h.apiRepositoryList))
-		r.Get("/api/repositories/{id}", found(h.apiRepository))
-		r.Delete("/api/repositories/{id}", found(h.apiRepositoryRemove))
-		r.Get("/api/repositories/{id}/switch", found(h.apiRepositoryCompare))
-		r.Post("/api/repositories/{id}/switch", found(h.apiRepositorySwitch))
-	})
+	r.long.Post("/api/repositories/{id}/sync", found(h.apiRepositorySync))
+	r.long.Post("/api/repositories/{id}/stacks", found(h.apiRepositoryAdd))
+	r.long.Post("/web/repositories/{id}/sync", found(h.repositorySync))
+	r.long.Post("/web/repositories/{id}/stacks", found(h.repositoryAdd))
+	r.long.Post("/api/repositories/{id}/place/review", found(h.apiRepositoryPlaceReview))
+	r.long.Post("/api/repositories/{id}/place", found(h.apiRepositoryPlace))
+	r.long.Post("/web/repositories/{id}/place/review", found(h.repositoryPlaceReview))
+	r.long.Post("/web/repositories/{id}/place", found(h.repositoryPlace))
+	r.short.Get("/repositories", found(h.repositoryList))
+	r.short.Get("/repositories/{id}", found(h.repositoryDetail))
+	r.short.Post("/web/repositories/{id}/remove", found(h.repositoryRemove))
+	r.short.Post("/web/repositories/{id}/switch", found(h.repositorySwitchReview))
+	r.short.Post("/web/repositories/{id}/switch/apply", found(h.repositorySwitch))
+	r.short.Get("/api/repositories", found(h.apiRepositoryList))
+	r.short.Get("/api/repositories/{id}", found(h.apiRepository))
+	r.short.Delete("/api/repositories/{id}", found(h.apiRepositoryRemove))
+	r.short.Get("/api/repositories/{id}/switch", found(h.apiRepositoryCompare))
+	r.short.Post("/api/repositories/{id}/switch", found(h.apiRepositorySwitch))
+	r.short.Post("/web/repositories/{id}/changes", h.repositoryAllowChanges)
+	r.short.Put("/api/repositories/{id}/changes", h.apiRepositoryAllowChanges)
+	r.short.Post("/web/stacks/{name}/change/discard", h.changeAct("", h.discardChange))
+	r.short.Delete("/api/stacks/{name}/change", h.apiChangeAct(h.discardChange))
+	r.short.Put("/api/stacks/{name}/change/files/{filename}", h.apiChangeAct(h.writeChange))
+	r.short.Delete("/api/stacks/{name}/change/files/{filename}", h.apiChangeAct(h.deleteChange))
+	// These fetch the repository.
+	r.long.Get("/stacks/{name}/change", h.changePage)
+	r.long.Post("/web/stacks/{name}/change/keep", h.changeAct("/change", h.keepChange))
+	r.long.Post("/web/stacks/{name}/change/push", h.changeAct("", h.pushChange))
+	r.long.Get("/api/stacks/{name}/change", h.apiChange)
+	r.long.Post("/api/stacks/{name}/change/keep", h.apiChangeAct(h.keepChange))
+	r.long.Post("/api/stacks/{name}/change/push", h.apiChangeAct(h.pushChange))
 }
+
+// Connected repositories: the pages and /api/repositories. Every route is the
+// owner's, as a route that is not in auth's table is.
 
 // repositoryFailure is the status and words of a failed request.
 func repositoryFailure(err error) (int, string) {
@@ -81,17 +92,17 @@ func repositoryFailure(err error) (int, string) {
 	return http.StatusBadGateway, store.RedactURLs(err.Error())
 }
 
-func (h *Handler) connectRepository(r *http.Request, spec repos.Spec) (repos.Repository, error) {
+func (h *repositoryPages) connectRepository(r *http.Request, spec repos.Spec) (repos.Repository, error) {
 	ctx, cancel := gitpkg.CreateContext(r.Context(), h.DeployTimeout)
 	defer cancel()
 	return h.Repos.Connect(ctx, spec)
 }
 
 // repositoryHosts are the targets a new stack can be given, Brine's own first.
-func (h *Handler) repositoryHosts() []targetChoice {
+func (h *repositoryPages) repositoryHosts() []targetChoice {
 	choices := []targetChoice{{Name: h.hostName(hostdeploy.LocalHost)}}
 	if h.Deploys.PairedOn() {
-		for _, host := range h.hosts.dir.List() {
+		for _, host := range h.fleet.dir.List() {
 			name := host.Name
 			if name == "" {
 				name = host.ID
@@ -115,7 +126,7 @@ type addResult struct {
 }
 
 // addStacks adds each folder asked for; one that fails does not stop the rest.
-func (h *Handler) addStacks(ctx context.Context, id string, wanted []addRequest) []addResult {
+func (h *repositoryPages) addStacks(ctx context.Context, id string, wanted []addRequest) []addResult {
 	hosts := h.repositoryHosts()
 	out := make([]addResult, 0, len(wanted))
 	for _, want := range wanted {
@@ -133,7 +144,7 @@ func (h *Handler) addStacks(ctx context.Context, id string, wanted []addRequest)
 	return out
 }
 
-func (h *Handler) syncRepository(ctx context.Context, id string, useRemote bool) ([]string, error) {
+func (h *repositoryPages) syncRepository(ctx context.Context, id string, useRemote bool) ([]string, error) {
 	if useRemote {
 		if err := h.Repos.UseRemote(ctx, id); err != nil {
 			return nil, err
@@ -146,7 +157,7 @@ func (h *Handler) syncRepository(ctx context.Context, id string, useRemote bool)
 	return moved, err
 }
 
-func (h *Handler) switchStack(w http.ResponseWriter, r *http.Request, id, stack, folder, token string) error {
+func (h *repositoryPages) switchStack(w http.ResponseWriter, r *http.Request, id, stack, folder, token string) error {
 	if store.ValidateStackName(stack) != nil {
 		return &repos.FieldError{Field: "stack", Problem: "no such stack can be read"}
 	}
@@ -165,7 +176,7 @@ var errResponded = errors.New("already answered")
 
 // fetchRepository fetches the repository a stack was added from, so that a
 // person's pull is not left with what the last poll saw.
-func (h *Handler) fetchRepository(ctx context.Context, stack *store.Stack) error {
+func (h *repositoryPages) fetchRepository(ctx context.Context, stack *store.Stack) error {
 	if stack.Git == nil || stack.Git.Repository == "" {
 		return nil
 	}
@@ -203,7 +214,7 @@ type repositoryView struct {
 	Folders          []repos.Row        `json:"folders"`
 }
 
-func (h *Handler) repositoryView(id string) (repositoryView, error) {
+func (h *repositoryPages) repositoryView(id string) (repositoryView, error) {
 	repo, err := h.Repos.Get(id)
 	if err != nil {
 		return repositoryView{}, err
@@ -221,7 +232,7 @@ func (h *Handler) repositoryView(id string) (repositoryView, error) {
 	return repositoryView{repo, repo.AllowChanges, repo.Submodules, modules, rows}, nil
 }
 
-func (h *Handler) apiRepositoryList(w http.ResponseWriter, _ *http.Request) {
+func (h *repositoryPages) apiRepositoryList(w http.ResponseWriter, _ *http.Request) {
 	list, err := h.Repos.List()
 	if err != nil {
 		repositoryError(w, err)
@@ -236,7 +247,7 @@ func (h *Handler) apiRepositoryList(w http.ResponseWriter, _ *http.Request) {
 	repositoryJSON(w, http.StatusOK, out)
 }
 
-func (h *Handler) apiRepository(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) apiRepository(w http.ResponseWriter, r *http.Request) {
 	view, err := h.repositoryView(chi.URLParam(r, "id"))
 	if err != nil {
 		repositoryError(w, err)
@@ -245,7 +256,7 @@ func (h *Handler) apiRepository(w http.ResponseWriter, r *http.Request) {
 	repositoryJSON(w, http.StatusOK, view)
 }
 
-func (h *Handler) apiRepositoryConnect(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) apiRepositoryConnect(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		URL          string `json:"url"`
 		Branch       string `json:"branch"`
@@ -267,7 +278,7 @@ func (h *Handler) apiRepositoryConnect(w http.ResponseWriter, r *http.Request) {
 	repositoryError(w, err)
 }
 
-func (h *Handler) apiRepositorySync(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) apiRepositorySync(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		UseRemote bool `json:"use_remote"`
 	}
@@ -282,7 +293,7 @@ func (h *Handler) apiRepositorySync(w http.ResponseWriter, r *http.Request) {
 	repositoryJSON(w, http.StatusOK, map[string]any{"moved": append([]string{}, moved...)})
 }
 
-func (h *Handler) apiRepositoryRemove(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) apiRepositoryRemove(w http.ResponseWriter, r *http.Request) {
 	if err := h.Repos.Remove(chi.URLParam(r, "id")); err != nil {
 		repositoryError(w, err)
 		return
@@ -290,7 +301,7 @@ func (h *Handler) apiRepositoryRemove(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) apiRepositoryAdd(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) apiRepositoryAdd(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Stacks []addRequest `json:"stacks"`
 	}
@@ -315,7 +326,7 @@ type switchView struct {
 	Files                   []sourceDiff
 }
 
-func (h *Handler) compareSwitch(ctx context.Context, id, stack, folder string) (switchView, error) {
+func (h *repositoryPages) compareSwitch(ctx context.Context, id, stack, folder string) (switchView, error) {
 	if store.ValidateStackName(stack) != nil {
 		return switchView{}, &repos.FieldError{Field: "stack", Problem: "no such stack can be read"}
 	}
@@ -326,7 +337,7 @@ func (h *Handler) compareSwitch(ctx context.Context, id, stack, folder string) (
 	return switchView{stack, folder, c.Token, c.EntryCurrent, c.EntryIncoming, diffSource(c.Current, c.Candidate, true)}, nil
 }
 
-func (h *Handler) apiRepositoryCompare(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) apiRepositoryCompare(w http.ResponseWriter, r *http.Request) {
 	view, err := h.compareSwitch(r.Context(), chi.URLParam(r, "id"), r.URL.Query().Get("stack"), r.URL.Query().Get("folder"))
 	if err != nil {
 		repositoryError(w, err)
@@ -335,7 +346,7 @@ func (h *Handler) apiRepositoryCompare(w http.ResponseWriter, r *http.Request) {
 	repositoryJSON(w, http.StatusOK, map[string]any{"token": view.Token, "entrypoint": view.EntryBefore, "new_entrypoint": view.EntryAfter, "files": apiDiffs(view.Files)})
 }
 
-func (h *Handler) apiRepositorySwitch(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) apiRepositorySwitch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Stack  string `json:"stack"`
 		Folder string `json:"folder"`
@@ -377,7 +388,7 @@ type repositoryDetailData struct {
 	MayAllow bool
 }
 
-func (h *Handler) repositoryList(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) repositoryList(w http.ResponseWriter, r *http.Request) {
 	list, err := h.Repos.List()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -389,7 +400,7 @@ func (h *Handler) repositoryList(w http.ResponseWriter, r *http.Request) {
 	h.render(w, "repositories/index.html", &repositoryListData{h.head(r, "stacks").under("/stacks"), list, h.gitDefaults()})
 }
 
-func (h *Handler) repositoryDetail(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) repositoryDetail(w http.ResponseWriter, r *http.Request) {
 	repo, err := h.Repos.Get(chi.URLParam(r, "id"))
 	if errors.Is(err, repos.ErrNotFound) {
 		http.NotFound(w, r)
@@ -423,12 +434,12 @@ func (h *Handler) repositoryDetail(w http.ResponseWriter, r *http.Request) {
 }
 
 // repositoryAlert shows a failed request on the page.
-func (h *Handler) repositoryAlert(w http.ResponseWriter, err error) {
+func (h *repositoryPages) repositoryAlert(w http.ResponseWriter, err error) {
 	_, message := repositoryFailure(err)
 	h.renderAlert(w, "error", message)
 }
 
-func (h *Handler) repositoryConnect(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) repositoryConnect(w http.ResponseWriter, r *http.Request) {
 	submodules := r.FormValue("submodules") == "on"
 	repo, err := h.connectRepository(r, repos.Spec{URL: r.FormValue("url"), Branch: r.FormValue("branch"), Folder: r.FormValue("folder"), PollInterval: r.FormValue("poll_interval"), Submodules: &submodules})
 	if err != nil {
@@ -438,7 +449,7 @@ func (h *Handler) repositoryConnect(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("HX-Redirect", "/repositories/"+repo.ID)
 }
 
-func (h *Handler) repositorySync(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) repositorySync(w http.ResponseWriter, r *http.Request) {
 	if _, err := h.syncRepository(r.Context(), chi.URLParam(r, "id"), r.FormValue("use_remote") != ""); err != nil {
 		h.repositoryAlert(w, err)
 		return
@@ -446,7 +457,7 @@ func (h *Handler) repositorySync(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("HX-Refresh", "true")
 }
 
-func (h *Handler) repositoryRemove(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) repositoryRemove(w http.ResponseWriter, r *http.Request) {
 	if err := h.Repos.Remove(chi.URLParam(r, "id")); err != nil {
 		h.repositoryAlert(w, err)
 		return
@@ -456,7 +467,7 @@ func (h *Handler) repositoryRemove(w http.ResponseWriter, r *http.Request) {
 
 // repositoryAdd adds the ticked rows of the page's table. Row i sends add=i,
 // folder_i, name_i and host_i.
-func (h *Handler) repositoryAdd(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) repositoryAdd(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
 	if err := r.ParseForm(); err != nil {
 		h.renderAlert(w, "error", "Invalid form data")
@@ -488,7 +499,7 @@ func (h *Handler) repositoryAdd(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (h *Handler) repositorySwitchReview(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) repositorySwitchReview(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	view, err := h.compareSwitch(r.Context(), id, r.FormValue("stack"), r.FormValue("folder"))
 	if err != nil {
@@ -498,7 +509,7 @@ func (h *Handler) repositorySwitchReview(w http.ResponseWriter, r *http.Request)
 	h.render(w, "repository-switch", map[string]any{"ID": id, "View": view})
 }
 
-func (h *Handler) repositorySwitch(w http.ResponseWriter, r *http.Request) {
+func (h *repositoryPages) repositorySwitch(w http.ResponseWriter, r *http.Request) {
 	stack := r.FormValue("stack")
 	switch err := h.switchStack(w, r, chi.URLParam(r, "id"), stack, r.FormValue("folder"), r.FormValue("token")); {
 	case errors.Is(err, errResponded):

@@ -60,7 +60,7 @@ func TestLiveCheck(t *testing.T) {
 		route.URLParams.Add("name", "test")
 		r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route))
 		w := httptest.NewRecorder()
-		h.stackValidate(w, r)
+		h.editor.stackValidate(w, r)
 		return w
 	}
 	answer := func(w *httptest.ResponseRecorder) (got liveAnswer) {

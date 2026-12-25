@@ -246,7 +246,7 @@ func TestAttentionCountFragment(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			attentionHandler(t, tc.containers, &store.Stack{Name: "a"}, &store.Stack{Name: "b"}).attentionCount(w, httptest.NewRequest(http.MethodGet, "/web/attention/count", nil))
+			attentionHandler(t, tc.containers, &store.Stack{Name: "a"}, &store.Stack{Name: "b"}).home.attentionCount(w, httptest.NewRequest(http.MethodGet, "/web/attention/count", nil))
 			body := w.Body.String()
 			if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
 				t.Fatalf("status %d, cache %q", w.Code, w.Header().Get("Cache-Control"))
@@ -274,7 +274,7 @@ func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 		stacks = append(stacks, &store.Stack{Name: name})
 	}
 	w := httptest.NewRecorder()
-	attentionHandler(t, many, stacks...).dashboardBody(w, httptest.NewRequest(http.MethodGet, "/web/dashboard", nil))
+	attentionHandler(t, many, stacks...).home.dashboardBody(w, httptest.NewRequest(http.MethodGet, "/web/dashboard", nil))
 	body := w.Body.String()
 	if n := strings.Count(body, `data-attention="err"`); n != attentionPanelLimit {
 		t.Errorf("dashboard shows %d items, want %d", n, attentionPanelLimit)
@@ -286,14 +286,14 @@ func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 	}
 
 	w = httptest.NewRecorder()
-	attentionHandler(t, many, stacks...).attentionPage(w, httptest.NewRequest(http.MethodGet, "/attention", nil))
+	attentionHandler(t, many, stacks...).home.attentionPage(w, httptest.NewRequest(http.MethodGet, "/attention", nil))
 	body = w.Body.String()
 	if n := strings.Count(body, `data-attention="`); n != 8 || strings.Contains(body, "show all") {
 		t.Errorf("attention page shows %d items (want 8, no show-all link)", n)
 	}
 
 	w = httptest.NewRecorder()
-	attentionHandler(t, nil).attentionPage(w, httptest.NewRequest(http.MethodGet, "/attention", nil))
+	attentionHandler(t, nil).home.attentionPage(w, httptest.NewRequest(http.MethodGet, "/attention", nil))
 	if body := w.Body.String(); !strings.Contains(body, "All clear") || strings.Contains(body, "data-attention=") {
 		t.Errorf("empty attention page: %s", body)
 	}
@@ -312,14 +312,14 @@ func TestOtherContainersAreListedApart(t *testing.T) {
 		show(w, httptest.NewRequest(http.MethodGet, "/", nil))
 		return w.Body.String()
 	}
-	body := page(h.dashboardBody)
+	body := page(h.home.dashboardBody)
 	if strings.Contains(body, "What needs you") || strings.Contains(body, "need you") || !strings.Contains(body, "2 more") || strings.Count(body, `data-attention="err"`) != attentionPanelLimit {
 		t.Errorf("dashboard: %s", body)
 	}
 	if _, apart, ok := strings.Cut(body, "Other containers"); !ok || !strings.Contains(apart, "tool-a") {
 		t.Error("the dashboard does not list the containers under their heading")
 	}
-	body = page(h.attentionPage)
+	body = page(h.home.attentionPage)
 	if clear, apart, ok := strings.Cut(body, "Other containers"); !ok || !strings.Contains(clear, "All clear in Brine") || strings.Count(apart, "data-attention=") != len(list) {
 		t.Errorf("attention page: %s", body)
 	}

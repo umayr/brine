@@ -21,11 +21,11 @@ type containerMetricsData struct {
 	CPU, Memory, MemoryLimit, RX, TX    string
 }
 
-func (h *Handler) hasContainerMetrics() bool {
+func (h *containerPages) hasContainerMetrics() bool {
 	return engine.Offers[engine.ContainerMetricsReader](h.Agent.Engine())
 }
 
-func (h *Handler) containerMetrics(w http.ResponseWriter, r *http.Request) {
+func (h *containerPages) containerMetrics(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !h.hasContainerMetrics() {
 		http.NotFound(w, r)

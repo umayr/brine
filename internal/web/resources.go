@@ -16,12 +16,12 @@ type resourceInventoryData struct {
 	HostChoices []scopeChoice
 }
 
-func (h *Handler) resourceInventory(w http.ResponseWriter, r *http.Request) {
+func (h *objectPages) resourceInventory(w http.ResponseWriter, r *http.Request) {
 	// Do not cache observations about live engine resources or their usage.
 	w.Header().Set("Cache-Control", "no-store")
 	data := &resourceInventoryData{pageData: h.head(r, "resources")}
 	if h.groupsOn(r) {
-		groups, choices, ok := h.groupsPage(w, r, kindResources)
+		groups, choices, ok := h.containers.groupsPage(w, r, kindResources)
 		if !ok {
 			return
 		}

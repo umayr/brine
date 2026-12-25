@@ -60,7 +60,7 @@ type hostEvent struct {
 
 // hostsStream relays StreamHostMetrics for the hosts named in ?host=, as
 // server-sent events. The agent samples only while this request is open.
-func (h *Handler) hostsStream(w http.ResponseWriter, r *http.Request) {
+func (h *hostPages) hostsStream(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	ids := slices.Compact(slices.Sorted(slices.Values(query["host"])))
 	// Brine's own machine needs its agent; any other host needs pairing on.

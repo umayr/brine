@@ -66,7 +66,7 @@ func plannerName(rec *hostdeploy.Record) string {
 }
 
 // approvalOf is nil where rec needs no second person.
-func (h *Handler) approvalOf(ctx context.Context, rec *hostdeploy.Record) *approvalView {
+func (h *deployPages) approvalOf(ctx context.Context, rec *hostdeploy.Record) *approvalView {
 	stack, err := h.Stacks.Get(rec.Stack)
 	if err != nil || stack.Approval == nil || !rec.NeedsSecondPerson() {
 		return nil
@@ -108,7 +108,7 @@ type waitingView struct {
 	Expired bool
 }
 
-func (h *Handler) waitingOf(stack string) *waitingView {
+func (h *deployPages) waitingOf(stack string) *waitingView {
 	rec, err := h.Deploys.Requests.Waiting(stack)
 	if err != nil || rec == nil {
 		return nil
@@ -126,7 +126,7 @@ type waitingPlan struct {
 // waitingPlans are the waiting plans of stacks. A person's expired plan is
 // left to its stack's page; an automatic one stays, as nothing else would say
 // that its commit was never deployed.
-func (h *Handler) waitingPlans(stacks []*store.Stack, now time.Time) (out []waitingPlan) {
+func (h *deployPages) waitingPlans(stacks []*store.Stack, now time.Time) (out []waitingPlan) {
 	for _, s := range stacks {
 		if s.Approval == nil || !s.Approval.Required {
 			continue
@@ -145,7 +145,7 @@ func (h *Handler) waitingPlans(stacks []*store.Stack, now time.Time) (out []wait
 
 // hostWaiting shows the review of a plan that waits, to whoever may apply: the
 // newest, or the one the request names.
-func (h *Handler) hostWaiting(w http.ResponseWriter, r *http.Request) {
+func (h *deployPages) hostWaiting(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, false)
 	if !ok {
 		return
@@ -167,7 +167,7 @@ func (h *Handler) hostWaiting(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "No plan is waiting", Text: "It was applied, discarded or replaced. Reload to see the stack as it is."})
 		return
 	}
-	d, err := reviewView(r.Context(), h, rec, h.csrf(r))
+	d, err := reviewView(r.Context(), h.Handler, rec, h.csrf(r))
 	if err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It is stored but cannot be read back."})
 		return
@@ -178,7 +178,7 @@ func (h *Handler) hostWaiting(w http.ResponseWriter, r *http.Request) {
 
 // stackApproval turns Needs a second person on or off. Turning it off asks what
 // making a token asks.
-func (h *Handler) stackApproval(required bool) http.HandlerFunc {
+func (h *deployPages) stackApproval(required bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
 			http.Error(w, "Only an owner, signed in with a browser session, can change this.", http.StatusForbidden)

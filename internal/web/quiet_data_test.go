@@ -227,7 +227,7 @@ func TestHostFilter(t *testing.T) {
 	if w := rig.do("GET", "/web/stacks?host="+id, nil, nil); w.Code == http.StatusOK {
 		t.Errorf("anonymous: %d", w.Code)
 	}
-	if w := unsigned(rig.handler.stackList, "/web/stacks?host="+id); w.Code != http.StatusNotFound {
+	if w := unsigned(rig.handler.stacks.stackList, "/web/stacks?host="+id); w.Code != http.StatusNotFound {
 		t.Errorf("no account, filtering by a paired host: %d", w.Code)
 	}
 }
@@ -300,7 +300,7 @@ func TestStackUsageRoute(t *testing.T) {
 	if w := rig.do("GET", "/web/stacks/app/usage", nil, nil); w.Code == http.StatusOK {
 		t.Errorf("anonymous: %d", w.Code)
 	}
-	if w := unsigned(rig.handler.stackUsage, "/web/stacks/far/usage"); w.Code != http.StatusUnauthorized {
+	if w := unsigned(rig.handler.stacks.stackUsage, "/web/stacks/far/usage"); w.Code != http.StatusUnauthorized {
 		t.Errorf("no account on a paired host's stack: %d", w.Code)
 	}
 	if w := rig.get("/web/stacks/nope/usage"); w.Code != http.StatusNotFound {
@@ -347,11 +347,11 @@ func TestDashboardBodyHostLoad(t *testing.T) {
 	if w := rig.do("GET", "/web/dashboard", nil, nil); w.Code == http.StatusOK {
 		t.Errorf("anonymous: %d", w.Code)
 	}
-	if body := unsigned(rig.handler.dashboardBody, "/web/dashboard").Body.String(); strings.Contains(body, `data-host-metrics="live"`) || strings.Contains(body, "alpha") {
+	if body := unsigned(rig.handler.home.dashboardBody, "/web/dashboard").Body.String(); strings.Contains(body, `data-host-metrics="live"`) || strings.Contains(body, "alpha") {
 		t.Errorf("no account got live metrics or a paired host: %s", body)
 	}
 	half, total, free := 0.5, uint64(100), uint64(25)
-	rig.handler.noteSample(hostEvent{Host: id, CPU: &half, DiskTotal: &total, DiskAvailable: &free, ServerReceivedMS: time.Now().Add(-time.Minute).UnixMilli()})
+	rig.handler.hosts.noteSample(hostEvent{Host: id, CPU: &half, DiskTotal: &total, DiskAvailable: &free, ServerReceivedMS: time.Now().Add(-time.Minute).UnixMilli()})
 	agentHandle.Stop()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -432,7 +432,7 @@ func TestPairedReadsAreSharedUntilAChange(t *testing.T) {
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	engines := rig.handler.hosts.engines
+	engines := rig.handler.fleet.engines
 	read := func(ctx context.Context) {
 		t.Helper()
 		if _, err := engines.read(ctx, id, kindContainers); err != nil {

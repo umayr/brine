@@ -29,7 +29,7 @@ type liveAnswer struct {
 // entrypoint is being written. It comes on Validate's route, behind the same
 // checks, and Dill runs it without the network. The caller holds the stack's
 // lock; release lets it go once the files are copied.
-func (h *Handler) stackLiveCheck(w http.ResponseWriter, r *http.Request, stack *store.Stack, release func()) {
+func (h *editorPages) stackLiveCheck(w http.ResponseWriter, r *http.Request, stack *store.Stack, release func()) {
 	if h.readOnly(stack) {
 		http.Error(w, "This stack is read-only", http.StatusForbidden)
 		return
@@ -40,7 +40,7 @@ func (h *Handler) stackLiveCheck(w http.ResponseWriter, r *http.Request, stack *
 		http.Error(w, "Only a draft of the stack's entrypoint is checked while typing", http.StatusUnprocessableEntity)
 		return
 	}
-	copied, err := h.draftCopy(stack, entrypoint)
+	copied, err := h.repositories.draftCopy(stack, entrypoint)
 	release()
 	// One entry for every pause in typing would bury the log. A check changes
 	// nothing; refusals are still recorded, and so is the Validate button.

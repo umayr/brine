@@ -788,20 +788,20 @@ type attentionSnapshot struct {
 //
 // reading names paired hosts that have not answered this request: nothing is
 // said of their containers.
-func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSnapshot {
+func (h *homePages) readAttention(r *http.Request, reading ...string) attentionSnapshot {
 	snap := attentionSnapshot{}
 	in := attentionInput{Now: time.Now().UTC(), PendingAfter: 15 * time.Minute}
 	in.PendingAfter = h.Deploys.PendingAfter()
-	in.Drafts = h.draftAttention(r, in.Now)
+	in.Drafts = h.accounts.draftAttention(r, in.Now)
 	var err error
 	snap.Stacks, err = h.Stacks.List()
 	if err == nil {
 		in.Unreadable, err = h.Stacks.Unreadable()
 	}
 	in.StacksUnavailable = err != nil
-	in.Waiting = h.waitingPlans(snap.Stacks, in.Now)
+	in.Waiting = h.deploys.waitingPlans(snap.Stacks, in.Now)
 	for _, st := range snap.Stacks {
-		if item, ok := h.moveAttention(st, in.Now); ok {
+		if item, ok := h.moves.moveAttention(st, in.Now); ok {
 			in.Moves = append(in.Moves, item)
 		}
 	}
@@ -843,12 +843,12 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 		if h.Deploys.StoppedByBrine(s) {
 			in.Stopped[s.Name] = true
 		}
-		if st := h.autoStatusOf(s); st != nil && (st.State == "failed" || st.State == "unknown") && (s.Git == nil || s.Git.SyncError == "") {
+		if st := h.stacks.autoStatusOf(s); st != nil && (st.State == "failed" || st.State == "unknown") && (s.Git == nil || s.Git.SyncError == "") {
 			in.AutoFailed[s.Name] = *st
 		}
 	}
 	if h.fleetOn(r) {
-		in.Hosts = h.hosts.dir.List()
+		in.Hosts = h.fleet.dir.List()
 		names := h.hostNames(r.Context())
 		for i := range in.Hosts {
 			in.Hosts[i].Name = names[in.Hosts[i].ID]
@@ -859,7 +859,7 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 		in.HostContainers = map[string]hostContainers{}
 		for _, host := range in.Hosts {
 			if !slices.Contains(reading, host.ID) {
-				in.HostContainers[host.ID] = h.hosts.engines.lastContainers(host)
+				in.HostContainers[host.ID] = h.fleet.engines.lastContainers(host)
 			}
 		}
 	}
@@ -878,7 +878,7 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 			defer release()
 			if !in.StacksUnavailable {
 				in.Deploys, in.DeploysUnavailable = h.readDeploys(snap.Stacks)
-				in.Changed = h.changedStacks(snap.Stacks)
+				in.Changed = h.stacks.changedStacks(snap.Stacks)
 				noted, unreadable := h.readNoted(snap.Stacks)
 				in.Noted, in.DeploysUnavailable = noted, in.DeploysUnavailable || unreadable
 			}
@@ -887,7 +887,7 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 				in.TriggersUnavailable = err != nil
 				in.StackBackupsUnavailable = err != nil && !in.StacksUnavailable
 				if err == nil {
-					in.StackBackups, in.StackBackupsUnavailable = h.readStackBackups(r.Context(), snap.Stacks, in.Triggers)
+					in.StackBackups, in.StackBackupsUnavailable = h.backups.readStackBackups(r.Context(), snap.Stacks, in.Triggers)
 				}
 				in.Automation = h.Webhooks.Health()
 				in.Alerts, err = h.Webhooks.AlertDestinations(r.Context())
@@ -970,7 +970,7 @@ type attentionPageData struct {
 }
 
 // attentionPage lists every item in the queue.
-func (h *Handler) attentionPage(w http.ResponseWriter, r *http.Request) {
+func (h *homePages) attentionPage(w http.ResponseWriter, r *http.Request) {
 	snap := h.readAttention(r)
 	h.render(w, "attention.html", &attentionPageData{
 		pageData: h.head(r, "dashboard").under("/"),
@@ -982,7 +982,7 @@ func (h *Handler) attentionPage(w http.ResponseWriter, r *http.Request) {
 // attentionCount serves the header pill fragment. It is read lazily after page load so
 // no page render waits on it. A failed request leaves the previous pill in place; the
 // fragment never reports zero for a read that did not happen.
-func (h *Handler) attentionCount(w http.ResponseWriter, r *http.Request) {
+func (h *homePages) attentionCount(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	snap := h.readAttention(r)
 	h.render(w, "attention-pill", struct {
@@ -1065,7 +1065,7 @@ func stackBackupAttention(in attentionInput) []attentionItem {
 
 // readDeploys reads the sent deploy records of the host that deploys each stack.
 // One unreadable stack makes the whole set unavailable rather than partial.
-func (h *Handler) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
+func (h *homePages) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 	var out []stackDeploy
 	for _, st := range stacks {
 		host, hosted := h.Deploys.Host(st)
@@ -1088,7 +1088,7 @@ func (h *Handler) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 
 // readNoted reads what each stack's host last said is unknown. It reports a
 // stack whose note cannot be read, as an unreadable record is.
-func (h *Handler) readNoted(stacks []*store.Stack) ([]stackNoted, bool) {
+func (h *homePages) readNoted(stacks []*store.Stack) ([]stackNoted, bool) {
 	var out []stackNoted
 	for _, st := range stacks {
 		host, hosted := h.Deploys.Host(st)

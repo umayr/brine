@@ -21,7 +21,7 @@ type recipeStackData struct {
 
 // recipeStackForm draws a recipe's form from its description; nothing of the
 // recipe is evaluated.
-func (h *Handler) recipeStackForm(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) recipeStackForm(w http.ResponseWriter, r *http.Request) {
 	recipe, ok := recipes.Get(chi.URLParam(r, "id"))
 	if !ok {
 		http.Error(w, "Recipe not found", http.StatusNotFound)
@@ -32,7 +32,7 @@ func (h *Handler) recipeStackForm(w http.ResponseWriter, r *http.Request) {
 
 // recipeStackCreate creates a stack from a recipe and a submitted form. It only
 // creates: an existing stack is refused, and nothing is deployed.
-func (h *Handler) recipeStackCreate(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) recipeStackCreate(w http.ResponseWriter, r *http.Request) {
 	recipe, ok := recipes.Get(chi.URLParam(r, "id"))
 	if !ok {
 		http.Error(w, "Recipe not found", http.StatusNotFound)
@@ -78,7 +78,7 @@ func (h *Handler) recipeStackCreate(w http.ResponseWriter, r *http.Request) {
 // lackedSecrets names, for the address of the page that follows, the secrets a
 // stack just made grants that have no file on its host. It says nothing when
 // they cannot be asked about: a Plan says it then.
-func (h *Handler) lackedSecrets(ctx context.Context, name string) url.Values {
+func (h *catalogPages) lackedSecrets(ctx context.Context, name string) url.Values {
 	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		return nil

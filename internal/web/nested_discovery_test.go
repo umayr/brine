@@ -35,7 +35,7 @@ func TestNestedDiscoveryFailureKeepsRootEditor(t *testing.T) {
 	route.URLParams.Add("name", "test")
 	r = r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route))
 	w := httptest.NewRecorder()
-	h.stackEditor(w, r)
+	h.editor.stackEditor(w, r)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "Nested module list unavailable") || !strings.Contains(w.Body.String(), "root content") || strings.Contains(w.Body.String(), "private-") {
 		t.Fatalf("editor: %d %s", w.Code, w.Body.String())
 	}

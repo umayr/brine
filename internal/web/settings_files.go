@@ -13,8 +13,8 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 )
 
-func (h *Handler) fileSettings() (hostdeploy.FileSettings, error) {
-	return h.files.Load()
+func (h *filePages) fileSettings() (hostdeploy.FileSettings, error) {
+	return h.settings.Load()
 }
 
 const (
@@ -40,7 +40,7 @@ type fileHost struct {
 	Why string
 }
 
-func (h *Handler) showFileSettings(w http.ResponseWriter, r *http.Request, status int, data *fileSettingsData) {
+func (h *filePages) showFileSettings(w http.ResponseWriter, r *http.Request, status int, data *fileSettingsData) {
 	data.pageData = h.head(r, "settings")
 	if data.BrowserSession = auth.CookieAuthenticated(r); data.BrowserSession {
 		now, err := h.fileSettings()
@@ -60,13 +60,13 @@ func (h *Handler) showFileSettings(w http.ResponseWriter, r *http.Request, statu
 }
 
 // fileHosts is what each host last said of itself; none is asked.
-func (h *Handler) fileHosts(ctx context.Context, now hostdeploy.FileSettings) (out []fileHost) {
+func (h *filePages) fileHosts(ctx context.Context, now hostdeploy.FileSettings) (out []fileHost) {
 	var list []hosts.Host
 	if local, ok := h.localHost(ctx); ok {
 		list = append(list, local)
 	}
 	if h.Deploys.PairedOn() {
-		list = append(list, h.hosts.dir.List()...)
+		list = append(list, h.fleet.dir.List()...)
 	}
 	names := h.hostNames(ctx)
 	for _, host := range list {
@@ -87,13 +87,13 @@ func (h *Handler) fileHosts(ctx context.Context, now hostdeploy.FileSettings) (o
 	return out
 }
 
-func (h *Handler) settingsFiles(w http.ResponseWriter, r *http.Request) {
+func (h *filePages) settingsFiles(w http.ResponseWriter, r *http.Request) {
 	h.showFileSettings(w, r, http.StatusOK, &fileSettingsData{})
 }
 
 // saveFiles opens or closes stacks' data. Whatever opens more than before needs
 // the password; closing never does.
-func (h *Handler) saveFiles(w http.ResponseWriter, r *http.Request) {
+func (h *filePages) saveFiles(w http.ResponseWriter, r *http.Request) {
 	if !ownerHere(w, r) {
 		return
 	}
@@ -128,7 +128,7 @@ func (h *Handler) saveFiles(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := h.files.Save(next); err != nil {
+	if err := h.settings.Save(next); err != nil {
 		h.showFileSettings(w, r, http.StatusInternalServerError, &fileSettingsData{Error: sentence(err.Error()) + "."})
 		return
 	}

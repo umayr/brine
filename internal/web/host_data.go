@@ -169,7 +169,7 @@ func (d *hostDataReview) removalReview(rec *hostdeploy.Record, plan *agentapi.De
 }
 
 // dataReview fills what a review says about saved data.
-func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *agentapi.DeployPlan) hostDataReview {
+func (h *deployPages) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *agentapi.DeployPlan) hostDataReview {
 	d := hostDataReview{Wait: shortDuration(rec.SnapshotWait()), SkipList: strings.Join(rec.Skips(), ","),
 		RestoreList: restoreList(rec.Restores()), Restoring: len(rec.Restores()) > 0, Accepting: rec.Accepts(),
 		AcceptList: strings.Join(rec.Accepts(), ","), Skipped: rec.Skips(), ConfirmByName: rec.ConfirmedByName(), Unrecorded: rec.Unrecorded}
@@ -233,7 +233,7 @@ func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *
 
 // restoreOffers are the snapshots that match the images a go back returns to,
 // newest first, one for each service.
-func (h *Handler) restoreOffers(ctx context.Context, rec *hostdeploy.Record) ([]restoreOffer, error) {
+func (h *deployPages) restoreOffers(ctx context.Context, rec *hostdeploy.Record) ([]restoreOffer, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	list, _, restores, err := h.Deploys.Requests.Snapshots(ctx, rec.Stack, rec.Host)
@@ -284,7 +284,7 @@ type redeployView struct {
 	ChangedKnown                      bool
 }
 
-func (h *Handler) redeploys(ctx context.Context, stack *store.Stack, rec *hostdeploy.Record) *redeployView {
+func (h *deployPages) redeploys(ctx context.Context, stack *store.Stack, rec *hostdeploy.Record) *redeployView {
 	if rec.Base == "" {
 		return nil
 	}
@@ -306,7 +306,7 @@ func (h *Handler) redeploys(ctx context.Context, stack *store.Stack, rec *hostde
 // deployTriggers says whether a trigger can deploy the stack's current source
 // over what a go back or a restore runs: "yes", "" for none, or "unknown" when
 // the triggers cannot be read.
-func (h *Handler) deployTriggers(ctx context.Context, stack *store.Stack) string {
+func (h *deployPages) deployTriggers(ctx context.Context, stack *store.Stack) string {
 	if h.Webhooks == nil {
 		return ""
 	}
@@ -393,7 +393,7 @@ func wayOn(restores map[string]string, accepts, skips []string) string {
 // unknownData lists a stack's services with unknown data, from its records and
 // what its host last said. It asks no host. restores and accepts are what a
 // review already chose, which each way on keeps.
-func (h *Handler) unknownData(stack *store.Stack, restores map[string]string, accepts, skips []string) []unknownView {
+func (h *deployPages) unknownData(stack *store.Stack, restores map[string]string, accepts, skips []string) []unknownView {
 	unknown := h.Deploys.DataUnknown(stack)
 	if len(unknown) == 0 {
 		return nil
@@ -431,7 +431,7 @@ func (h *Handler) unknownData(stack *store.Stack, restores map[string]string, ac
 // withoutGone takes away the restores of snapshots whose image the host no
 // longer has. A host that cannot be asked leaves them offered: a plan of one is
 // still refused.
-func (h *Handler) withoutGone(stack, host string, views []unknownView) {
+func (h *deployPages) withoutGone(stack, host string, views []unknownView) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	list, _, _, err := h.Deploys.Requests.Snapshots(ctx, stack, host)
@@ -489,7 +489,7 @@ type snapshotList struct {
 // hostSnapshots answers the saved-data list of the stack page. It answers
 // nothing at all for a host that reports no snapshots, and for a stack that has
 // none and never planned one.
-func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
+func (h *deployPages) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, false)
 	if !ok {
 		return
@@ -556,7 +556,7 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 
 // usesSnapshots reports whether a plan of the stack on this host ever had a
 // snapshot step.
-func (h *Handler) usesSnapshots(stack, host string) bool {
+func (h *deployPages) usesSnapshots(stack, host string) bool {
 	// Those that can be read are enough to say it did.
 	records, _ := h.Deploys.Requests.Store.List(stack)
 	return slices.ContainsFunc(records, func(rec *hostdeploy.Record) bool {
@@ -711,7 +711,7 @@ func (h *Handler) DataUnknownNote(name string) string {
 		return ""
 	}
 	var out []string
-	for _, v := range h.unknownData(stack, nil, nil, nil) {
+	for _, v := range h.deploys.unknownData(stack, nil, nil, nil) {
 		words := "The data of " + v.Service + " is unknown."
 		if v.SnapshotID != "" && v.CanRestore {
 			words += " Restore snapshot " + v.SnapshotID

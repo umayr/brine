@@ -99,7 +99,7 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := newHandler(t, Deps{})
-	h.hosts = h.newHostsAccess(alphaHost{}, nil)
+	h.fleet = h.hosts.newHostsAccess(alphaHost{}, nil)
 	enableDeploys(t, h, hosttest.Requests(alphaHost{}, st), false)
 	stacks := []*store.Stack{{Name: "local"}, {Name: "paired", Host: "h1"}}
 
@@ -111,11 +111,11 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	if got, bad := h.readDeploys(stacks); bad || !reflect.DeepEqual(names(got), []string{"paired@h1"}) {
+	if got, bad := h.home.readDeploys(stacks); bad || !reflect.DeepEqual(names(got), []string{"paired@h1"}) {
 		t.Fatalf("local deploys off: %v %v", names(got), bad)
 	}
 	enableDeploys(t, h, h.Deploys.Requests.Deps, true)
-	got, bad := h.readDeploys(stacks)
+	got, bad := h.home.readDeploys(stacks)
 	if bad || !reflect.DeepEqual(names(got), []string{"local@local", "paired@h1"}) {
 		t.Fatalf("local deploys on: %v %v", names(got), bad)
 	}
@@ -127,7 +127,7 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "paired", strings.Repeat("f", 32)+".json"), []byte("{"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got, bad := h.readDeploys(stacks); !bad || got != nil {
+	if got, bad := h.home.readDeploys(stacks); !bad || got != nil {
 		t.Fatalf("unreadable: %v %v", got, bad)
 	}
 }
