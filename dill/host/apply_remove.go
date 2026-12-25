@@ -109,20 +109,15 @@ func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 // removes, and then, if that went well, the afterDown jobs.
 func (a *applyRun) removeWithHooks(ctx context.Context) error {
 	if len(a.removal.before)+len(a.removal.after) == 0 {
-		return a.remove(ctx)
+		return a.remove(ctx, nil)
 	}
 	engine := a.wrap(a.engine)
 	after, err := core.PrepareDownHooks(ctx, engine, a.removal.intent, a.ev.cfg)
 	if err != nil {
 		return err
 	}
-	if err := a.remove(ctx); err != nil {
+	if err := a.remove(ctx, after); err != nil {
 		return err
-	}
-	if after != nil {
-		if err := after(); err != nil {
-			return err
-		}
 	}
 	if len(a.req.Request.Services) == 0 {
 		a.forgetJobs(ctx)
@@ -208,8 +203,9 @@ func (a *applyRun) buildRemoval() {
 
 // remove acts on each container by the ID that was reviewed: stop stops it,
 // down and teardown stop and remove it, and rm removes it if it is not running.
-// A container that failed, or that rm leaves, keeps the ones it depends on.
-func (a *applyRun) remove(ctx context.Context) error {
+// A container that failed, or that rm leaves, keeps the ones it depends on. The
+// jobs' records go only once after, a down's last hooks, went well.
+func (a *applyRun) remove(ctx context.Context, after func() error) error {
 	// A volume not reached is kept: something before it did not go as reviewed.
 	defer a.holdVolumes()
 	r := a.req.Request
@@ -245,11 +241,23 @@ func (a *applyRun) remove(ctx context.Context) error {
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
+	if after != nil {
+		if err := after(); err != nil {
+			return err
+		}
+	}
 	for _, job := range a.removal.jobs {
 		if a.byKey[key(Container, job.Name)].res.Verb == VerbKeep {
 			continue
 		}
-		err := a.take(ctx, job.Name, job.ID, r.Action != Remove, true, nil, func(c context.Context) error {
+		// A hook that ran the job again has replaced the container already.
+		err := a.take(ctx, job.Name, job.ID, r.Action != Remove, true, func(c context.Context) (bool, error) {
+			state, err := a.engine.InspectJob(c, job.Name)
+			if errors.Is(err, orchestrator.ErrNotFound) {
+				return false, nil
+			}
+			return state.ID == job.ID, err
+		}, func(c context.Context) error {
 			return a.engine.StopService(c, job.ID)
 		}, func(c context.Context) error { return a.engine.RemoveJob(c, job.ID) })
 		if err != nil {

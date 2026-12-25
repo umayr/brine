@@ -329,6 +329,9 @@ type cancellingEngine struct {
 	cancel context.CancelFunc
 }
 
+func (cancellingEngine) InspectJob(context.Context, string) (orchestrator.JobState, error) {
+	return orchestrator.JobState{ID: "one"}, nil
+}
 func (cancellingEngine) StopService(context.Context, string) error { return nil }
 func (e cancellingEngine) RemoveJob(context.Context, string) error {
 	e.cancel()
@@ -392,7 +395,7 @@ func TestTeardownStoppedByACancelHasNotSucceeded(t *testing.T) {
 	a.engine = cancellingEngine{cancel: cancel}
 	a.known, a.ev = map[string]string{"one": "app-job"}, &evaluated{}
 	a.req.Request.Action = Teardown
-	if err := a.remove(ctx); !errors.Is(err, context.Canceled) {
+	if err := a.remove(ctx, nil); !errors.Is(err, context.Canceled) {
 		t.Error("containers:", err)
 	}
 }

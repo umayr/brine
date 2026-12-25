@@ -656,8 +656,9 @@
 //
 // Down runs the down hooks the stack's containers declare, as dill down does.
 // The beforeDown jobs run first, before anything is stopped, and one that
-// fails leaves the stack as it is. The afterDown jobs run once everything is
-// removed, and one that fails is reported with the outcome failed. The hooks are
+// fails leaves the stack as it is. The afterDown jobs run once every service is
+// removed, and one that fails is reported with the outcome failed and keeps the
+// containers of jobs. The hooks are
 // in [Plan.Hooks]. A down without a recipe runs no hooks, as dill down does not
 // without a project; a stack whose containers declare them is declined then. A
 // recipe whose hooks are not
