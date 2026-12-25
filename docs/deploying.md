@@ -39,8 +39,8 @@ from a file, use [secrets](secrets.md).
 
 **Convert** stores and deploys nothing. It shows the recipe, ready to edit, with
 secrets written in plain text, the variables to set on the Variables tab, what
-it [left out](../dill/docs/move-from-compose.md#left-out) and other notes. If it cannot convert, it lists each problem with its line and what
-to do ([what is not converted](../dill/docs/move-from-compose.md#not-converted)).
+it [left out](../dill/docs/move-from-compose.md#left-out) and other notes. If it
+cannot convert, it lists each problem with its line and what to do ([what is not converted](../dill/docs/move-from-compose.md#not-converted)).
 **Create stack** saves the recipe and opens the stack's page, where **Plan** is
 next. So does every other way to make a stack.
 

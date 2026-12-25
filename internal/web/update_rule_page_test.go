@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/updates"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -161,10 +160,9 @@ func TestUpdateRuleSaysWhatTheTagsCanTake(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = svc.Close() })
 	r.handler.EnableWebhooks(svc, &backupFixtureDispatcher{})
-	_, tag, _ := updates.Tagged(webImage)
 	st := mustStack(t, r)
 	v := r.handler.updateRuleView(t.Context(), st)
-	if len(v.Tags) != 1 || v.Tags[0].Service != "web" || v.Tags[0].Tag != tag {
+	if len(v.Tags) != 2 || v.Tags[0].Service != "db" || v.Tags[0].Tag != "17" || v.Tags[0].Text() != "same tag only; its next version is a major one" {
 		t.Fatalf("%+v", v.Tags)
 	}
 	if body := r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(body, "What each tag can take:") || !strings.Contains(body, v.Tags[0].Text()) {
