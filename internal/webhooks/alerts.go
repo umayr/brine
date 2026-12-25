@@ -532,6 +532,9 @@ func alertChanges(e Event) []alertChange {
 		}
 		switch e.Action {
 		case "deploy", "update":
+			if e.Reason == ReasonStackStopped {
+				return nil
+			}
 			// Only Dill declines what was sent. Any other refusal is of a
 			// trigger's deploy, which nobody is watching.
 			if e.Type == "operation.rejected" && e.Reason != "target_declined" && e.Reason != "check_failed" {

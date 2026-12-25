@@ -292,8 +292,9 @@ func TestStackUsageRoute(t *testing.T) {
 	rig.handler.engine = "docker"
 	rig.local.Add(stackContainer("app", "web", "running", "Up"))
 	addStack(t, st, "app", "")
-	id, agentHandle := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ea"))
+	id, agentHandle := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ea", stackContainer("far", "web", "running", "Up")))
 	addStack(t, st, "far", id)
+	addStack(t, st, "bare", "")
 
 	if w := rig.do("GET", "/web/stacks/app/usage", nil, nil); w.Code == http.StatusOK {
 		t.Errorf("anonymous: %d", w.Code)
@@ -311,6 +312,15 @@ func TestStackUsageRoute(t *testing.T) {
 	// The paired host does not say it reports readings, as an old agent does not.
 	if w := rig.get("/web/stacks/far/usage"); !strings.Contains(w.Body.String(), "data-usage-note") || !strings.Contains(w.Body.String(), "does not report") || strings.Contains(w.Body.String(), "data-usage-for") {
 		t.Errorf("old agent: %d %s", w.Code, w.Body)
+	}
+	// An engine that reports no readings, as Podman, is not why a stack with no
+	// containers shows none.
+	rig.handler.engine = "podman"
+	if w := rig.get("/web/stacks/bare/usage"); !strings.Contains(w.Body.String(), "has no containers") || strings.Contains(w.Body.String(), "does not report") {
+		t.Errorf("no containers: %s", w.Body)
+	}
+	if w := rig.get("/web/stacks/app/usage"); !strings.Contains(w.Body.String(), "does not report") {
+		t.Errorf("no readings: %s", w.Body)
 	}
 	agentHandle.Stop()
 	deadline := time.Now().Add(5 * time.Second)

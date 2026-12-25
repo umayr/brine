@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/pkl"
 )
 
 // catalogServer is Brine with its own agent taking secret files, and variables.
@@ -51,7 +52,7 @@ func TestCatalogAPIListsAndMakes(t *testing.T) {
 		t.Fatal(code, body)
 	}
 	recipe, err := f.st.ReadFile("kuma", "compose.pkl")
-	if err != nil || !strings.Contains(recipe, `name = "kuma"`) {
+	if err != nil || !strings.Contains(recipe, `name = "kuma"`) || !strings.HasPrefix(recipe, `amends "`+pkl.SchemaURI+`"`) {
 		t.Fatal(recipe, err)
 	}
 	if held, err := f.st.AgentUnseen("kuma"); err != nil || held {

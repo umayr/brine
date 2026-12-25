@@ -13,6 +13,7 @@ import (
 
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
 )
 
 // CPU and memory of one stack's services, read only when asked: a page asks
@@ -50,9 +51,11 @@ type serviceUsage struct {
 type stackUsageView struct {
 	Name     string
 	Services []serviceUsage
-	// Note says why readings are not available.
-	Note string
-	At   time.Time
+	// Note says why readings are not available, and Empty that there are no
+	// containers to read.
+	Note  string
+	Empty bool
+	At    time.Time
 }
 
 type usageRead struct {
@@ -129,7 +132,7 @@ func (h *Handler) stackUsage(w http.ResponseWriter, r *http.Request) {
 	}
 	host := hostdeploy.LocalHost
 	var eng engine.Engine
-	note := ""
+	note, unreported := "", false
 	if stack.Host != "" {
 		// A paired host's readings are for the same readers as its pages.
 		if !h.hostsReadAllowed(w, r) {
@@ -141,14 +144,17 @@ func (h *Handler) stackUsage(w http.ResponseWriter, r *http.Request) {
 		} else if !paired.Connected {
 			note = hostDownText(paired)
 		} else if eng = h.hosts.engines.Engine(host); !remoteMetrics(paired, eng) {
-			eng, note = nil, "The agent or engine on "+h.hostName(host)+" does not report container readings."
+			eng, note, unreported = nil, "The agent or engine on "+h.hostName(host)+" does not report container readings.", true
 		}
 	} else if h.hasContainerMetrics() {
 		eng = h.agent.Engine()
 	} else {
-		note = "The engine on " + h.machineName(r.Context()) + " does not report container readings."
+		note, unreported = "The engine on "+h.machineName(r.Context())+" does not report container readings.", true
 	}
 	view := stackUsageView{Name: name, Note: note}
+	if unreported && h.hasNoContainers(r.Context(), stack) {
+		view = stackUsageView{Name: name, Empty: true}
+	}
 	if eng != nil {
 		got, ok := h.usage.read(r.Context(), name+"\x00"+host, func(ctx context.Context) stackUsageView {
 			return readStackUsage(ctx, name, eng)
@@ -159,6 +165,19 @@ func (h *Handler) stackUsage(w http.ResponseWriter, r *http.Request) {
 		view = got
 	}
 	h.renderPartial(w, r, "stack-usage", view)
+}
+
+// hasNoContainers is whether the stack's host was read and lists none of its.
+func (h *Handler) hasNoContainers(ctx context.Context, stack *store.Stack) bool {
+	if stack.Host != "" {
+		on := h.readHost(ctx, stack.Host, usageFor)
+		return on.known && len(on.by[stack.Name]) == 0
+	}
+	if h.agent == nil {
+		return false
+	}
+	list, err := h.agent.Engine().ListContainers(ctx)
+	return err == nil && !slices.ContainsFunc(list, func(c engine.ContainerInfo) bool { return c.Stack == stack.Name })
 }
 
 // readStackUsage reads the running containers of one stack, and no others.

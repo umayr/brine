@@ -11,7 +11,7 @@
 </dl>{{end}}
 {{if or .Secrets .Notes}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<b>Check before you create</b>{{template "ui/alert-more"}}
   <ul class="nf-compose-list">
-    {{range .Secrets}}<li><span class="ui-mono">{{.Service}}</span> · <span class="ui-mono">{{.Key}}</span> looks like a secret. {{if .Variable}}It is the variable <span class="ui-mono">{{.Variable}}</span>, which is not for passwords: move it to a secret file.{{else}}It is written in the recipe in plain text.{{end}}</li>{{end}}
+    {{range .Secrets}}<li><span class="ui-mono">{{.Service}}</span> · <span class="ui-mono">{{.Key}}</span> looks like a secret. {{if .Variable}}It is the variable <span class="ui-mono">{{.Variable}}</span>, which is not for passwords: move it to a secret file.{{else}}It is written in the stack file in plain text.{{end}}</li>{{end}}
     {{range .Notes}}<li>{{.}}</li>{{end}}
   </ul>{{template "ui/alert-end"}}{{end}}{{end}}
 

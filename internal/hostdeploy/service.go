@@ -176,7 +176,7 @@ func upgradeHint(reason, agent, brine string) string {
 	if reason != "invalid_config" && reason != "evaluation_failed" || !hosts.OlderRelease(agent, brine) {
 		return ""
 	}
-	return "This host's agent runs Brine " + agent + ", older than this Brine (" + brine + "), and may not know everything in the recipe: upgrade the agent"
+	return "This host's agent runs Brine " + agent + ", older than this Brine (" + brine + "), and may not know everything in the stack file: upgrade the agent"
 }
 
 func (e *Refused) Error() string {

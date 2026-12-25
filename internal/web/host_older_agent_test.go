@@ -12,7 +12,7 @@ import (
 // An agent older than this Brine that cannot read the recipe is said to need
 // upgrading, with both versions. Any other agent's refusal says nothing more.
 func TestOlderAgentThatCannotReadTheRecipeIsSaidToNeedUpgrading(t *testing.T) {
-	const hint = "This host's agent runs Brine v0.19.0, older than this Brine (v0.20.0), and may not know everything in the recipe: upgrade the agent"
+	const hint = "This host's agent runs Brine v0.19.0, older than this Brine (v0.20.0), and may not know everything in the stack file: upgrade the agent"
 	for agent, want := range map[string]string{"v0.19.0": hint, "v0.20.0": "", "v0.21.0": "", "dev": "", "": ""} {
 		r := rollbackRig(t, "paired")
 		r.svc.BrineVersion = "v0.20.0"

@@ -8,7 +8,9 @@ as any other stack. Only an owner can use the catalog.
 Built in: Actual Budget, Forgejo, FreshRSS, Homepage, Jellyfin, Linkding,
 Mealie, Miniflux (with PostgreSQL), n8n, Paperless-ngx, Uptime Kuma and
 Vaultwarden. Versions are fixed, data is in named volumes, every service has a
-health check and none is privileged. Ports are published on all addresses.
+health check and none is privileged. Ports are published on all addresses. A new
+stack of a built-in app amends the same schema version as any new stack; another
+catalog's app keeps the version it is written with.
 
 - **Secrets** are written to the host as [typed values](secrets.md#type-a-value)
   and never shown again. Where the form says so, leave a field empty and Brine

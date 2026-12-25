@@ -372,9 +372,9 @@ func (h *Handler) draftFindings(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case found.Valid:
 	case found.NeedsNetwork:
-		data.Unchecked = "the recipe needs something from the network"
+		data.Unchecked = "the stack file needs something from the network"
 	default:
-		data.Unchecked = "the recipe is not valid"
+		data.Unchecked = "the stack file is not valid"
 	}
 	for _, n := range found.Asks {
 		ask := askOf(n)

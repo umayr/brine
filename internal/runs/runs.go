@@ -48,7 +48,9 @@ const (
 	Done        = "done"
 	Stopped     = "stopped"
 	Interrupted = "interrupted" // Brine stopped in the middle
-	Skipped     = "skipped"     // a scheduled time passed without a run
+	// Skipped is a scheduled time that passed without a run, and a step of an
+	// update that leaves its stack stopped.
+	Skipped = "skipped"
 )
 
 // The states of a step, besides Planned and Running.
@@ -123,6 +125,8 @@ type Step struct {
 	RequestID string `json:"request_id,omitempty"`
 	// Changes is what the reviewed plan would do, by resource, without values.
 	Changes []string `json:"changes,omitempty"`
+	// Crashed is set on an update of a stack that had crashed.
+	Crashed bool `json:"crashed,omitempty"`
 	// Job and Grant are the backup job reviewed and its schedule's version.
 	Job   string `json:"job,omitempty"`
 	Grant int64  `json:"grant,omitempty"`
@@ -150,13 +154,18 @@ type Execution struct {
 	Steps      []Step    `json:"steps"`
 }
 
+// settled is a step that lets the run go on.
+func (s Step) settled() bool {
+	return s.State == Succeeded || s.State == UpToDate || s.State == Skipped
+}
+
 // Active reports whether Brine is working on it.
 func (e Execution) Active() bool { return e.State == Planning || e.State == Running }
 
 // Steps makes each step of a run the ordinary request of its stack.
 type Steps interface {
 	// Plan plans one step of a run started by hand and sends nothing. The step
-	// comes back Planned, UpToDate or Refused.
+	// comes back Planned, UpToDate, Skipped or Refused.
 	Plan(ctx context.Context, who Person, action string, m Member) Step
 	// Apply sends a planned step if its plan is still the one reviewed, and
 	// waits for how it ends. sent is called once the request has an ID, before
@@ -355,13 +364,13 @@ func (s *Service) Save(in Run) (Run, error) {
 	case !slices.Contains([]string{Deploy, Update, Restart, Stop, Start, Backup}, in.Action):
 		return in, Invalid("Choose an action.")
 	case len(in.Stacks) == 0 || len(in.Stacks) > MaxStacks:
-		return in, Invalid(fmt.Sprintf("List between 1 and %d stacks.", MaxStacks))
+		return in, Invalid(fmt.Sprintf("Pick between 1 and %d stacks.", MaxStacks))
 	case in.Schedule != nil && !in.Schedule.Valid():
 		return in, Invalid("Check the time and the IANA time zone.")
 	}
 	for i, m := range in.Stacks {
 		if slices.ContainsFunc(in.Stacks[:i], func(o Member) bool { return o.Stack == m.Stack }) {
-			return in, Invalid("List each stack once.")
+			return in, Invalid("Pick each stack once.")
 		}
 	}
 	s.mu.Lock()
@@ -508,7 +517,7 @@ func (s *Service) Plan(ctx context.Context, id string, who Person) (Execution, e
 				return
 			}
 			step := s.steps.Plan(ctx, who, run.Action, m)
-			if step.State != Planned && step.State != UpToDate {
+			if step.State != Planned && !step.settled() {
 				end = Blocked
 			}
 			s.set(run.ID, out.ID, func(x *Execution) { x.Steps[i] = step })
@@ -577,7 +586,7 @@ func (s *Service) run(run Run, execution string, do func(int, func(string)) Step
 		var before Step
 		if !s.set(run.ID, execution, func(x *Execution) {
 			before = x.Steps[i]
-			if x.Steps[i].State != UpToDate {
+			if !x.Steps[i].settled() {
 				x.Steps[i].State = Running
 			}
 		}) {
@@ -597,7 +606,7 @@ func (s *Service) run(run Run, execution string, do func(int, func(string)) Step
 			step.State = Unknown
 		}
 		s.set(run.ID, execution, func(x *Execution) { x.Steps[i] = step })
-		if step.State != Succeeded && step.State != UpToDate {
+		if !step.settled() {
 			end = Stopped
 			break
 		}

@@ -139,7 +139,7 @@ func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if recipe == "" {
-		refuse("The recipe is empty.")
+		refuse("The stack file is empty.")
 		return
 	}
 	result, err := dill.ConvertCompose(composeRequest(r, name), h.engine)

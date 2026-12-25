@@ -159,7 +159,7 @@ func (h *Handler) stackVersion(w http.ResponseWriter, r *http.Request) {
 	shared := slices.ContainsFunc(view.Services, func(s updates.Service) bool { return s.Service != service && s.Image == ref })
 	switch {
 	case !one || shared:
-		why := "The recipe does not write this image as one string, so change it by hand."
+		why := "The stack file does not write this image as one string, so change it by hand."
 		if shared {
 			why = "Other services run this image too, so change it by hand."
 		}

@@ -29,6 +29,10 @@ const (
 	// StepUnclear is no step: the check cannot tell of these images, which a
 	// run refuses, so that a person is told.
 	StepUnclear = "unclear"
+
+	// ReasonStackStopped is a rule leaving a stopped stack stopped, which is
+	// somebody's choice and no alert.
+	ReasonStackStopped = "stack_stopped"
 )
 
 var (

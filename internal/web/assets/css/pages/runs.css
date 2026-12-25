@@ -16,6 +16,16 @@
 .runs-edit > summary { display: inline-flex; }
 .runs-form { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); padding: var(--space-3) 0; }
 .runs-wide { grid-column: 1 / -1; }
+/* The stacks of the form: a number on each ticked one, and arrows to order them. */
+.runs-pick ol { counter-reset: pick; }
+.runs-pick label { flex: 0 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.runs-pick li:has(:checked) .group-position::before { counter-increment: pick; content: counter(pick); }
+.runs-pick li:not(:has(:checked)) button { visibility: hidden; }
+.runs-pick button[aria-disabled="true"] { opacity: 0.35; cursor: default; }
+/* New run sits at the top right; open, its form takes the line below. */
+.runs .ui-head { margin-bottom: 0; align-items: center; }
+.runs-new > summary { display: flex; width: fit-content; margin-left: auto; }
+.runs-new[open] { flex-basis: 100%; }
 @media (max-width: 680px) {
   .runs-row, .runs-step, .runs-form { grid-template-columns: 1fr; }
 }
