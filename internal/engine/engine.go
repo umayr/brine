@@ -18,6 +18,9 @@ type ContainerInfo struct {
 	Ports            []string          `json:"ports"`
 	Labels           map[string]string `json:"labels"`
 	Stack            string            `json:"stack"` // dill.stack label value, empty if not managed
+	// Service is the dill.service label's value, set where the containers of one
+	// stack are listed.
+	Service string `json:"service,omitempty"`
 	// RestartCount is the engine's restart counter. Nil means unknown (not
 	// read, unavailable, or a target that does not report it), never zero.
 	RestartCount *uint64             `json:"restart_count,omitempty"`

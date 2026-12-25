@@ -351,6 +351,9 @@ type PlanInput struct {
 	// Transient asks only what a plan would say. Nothing is saved, so a review a
 	// person has open stays as it is.
 	Transient bool
+	// SentOnly has ApplyReviewed return once the request is sent, without its
+	// answer.
+	SentOnly bool
 	// Seen says a person's own press of Plan asks, and the page shows them the
 	// answer. It lets them evaluate source that is held: see AgentSourceHeld.
 	Seen bool

@@ -109,6 +109,8 @@ var Routes = map[string]Rule{
 	"PUT /api/stacks/{name}":                     {"stack.update", []string{"name"}},
 	"DELETE /api/stacks/{name}":                  {"stack.delete", []string{"name"}},
 	"POST /api/stacks/{name}/up":                 {"stack.deploy", []string{"name"}},
+	"POST /api/stacks/{name}/apply":              {"stack.deploy", []string{"name"}},
+	"POST /api/stacks/{name}/plan":               {"stack.host_plan", []string{"name"}},
 	"POST /api/stacks/{name}/update":             {"stack.deploy", []string{"name"}},
 	"POST /api/stacks/{name}/update/pull":        {"stack.host_update_pull", []string{"name"}},
 	"POST /api/stacks/{name}/down":               {"stack.down", []string{"name"}},

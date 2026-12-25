@@ -23,17 +23,22 @@ import (
 // limitedTokenRoutes are all that a limited token reaches, with the right each
 // needs. A route that is not here has to be refused, one added later too.
 var limitedTokenRoutes = map[string]auth.Right{
-	"GET /api/stacks/":                  auth.RightRead,
-	"GET /api/stacks/{name}/containers": auth.RightRead,
-	"GET /api/stacks/{name}/updates":    auth.RightRead,
-	"GET /api/stacks/{name}/snapshots":  auth.RightRead,
-	"GET /api/stacks/{name}/backup":     auth.RightRead,
-	"GET /api/runs":                     auth.RightRead,
-	"GET /api/runs/{id}":                auth.RightRead,
+	"GET /api/stacks/":                                   auth.RightRead,
+	"GET /api/stacks/{name}/containers":                  auth.RightRead,
+	"GET /api/stacks/{name}/updates":                     auth.RightRead,
+	"GET /api/stacks/{name}/snapshots":                   auth.RightRead,
+	"GET /api/stacks/{name}/backup":                      auth.RightRead,
+	"GET /api/stacks/{name}/requests":                    auth.RightRead,
+	"GET /api/stacks/{name}/requests/{id}":               auth.RightRead,
+	"GET /api/stacks/{name}/containers/{container}/logs": auth.RightRead,
+	"GET /api/runs":                                      auth.RightRead,
+	"GET /api/runs/{id}":                                 auth.RightRead,
 
 	"GET /api/stacks/{name}/plan":     auth.RightPlan,
+	"POST /api/stacks/{name}/plan":    auth.RightPlan,
 	"POST /api/stacks/{name}/updates": auth.RightPlan,
 
+	"POST /api/stacks/{name}/apply":       auth.RightDeploy,
 	"POST /api/stacks/{name}/update/pull": auth.RightDeploy,
 	"POST /api/stacks/{name}/update":      auth.RightDeploy,
 	"POST /api/stacks/{name}/start":       auth.RightDeploy,

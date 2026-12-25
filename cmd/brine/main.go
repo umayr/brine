@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
+	"github.com/umayr/brine/internal/cli"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
@@ -37,6 +38,21 @@ func main() {
 		fmt.Fprintf(os.Stderr, "error: %s\n", err)
 		os.Exit(1)
 	}
+}
+
+// isCommand reports whether args are for the command line and not the server.
+func isCommand(args []string) bool {
+	return len(args) > 1 && !strings.HasPrefix(args[1], "-")
+}
+
+// runCommand does a command of the command line, which talks to a running Brine.
+func runCommand(args []string) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	home, _ := os.UserHomeDir()
+	code := cli.Run(ctx, args, cli.Env{Getenv: os.Getenv, Home: home, Version: version, Out: os.Stdout, Err: os.Stderr})
+	stop()
+	os.Exit(code)
+	return nil
 }
 
 func normalizeDataDir(cfg *config.Config) error {
@@ -68,6 +84,9 @@ func run() error {
 		// The image's HEALTHCHECK: asks the running Brine where it said it
 		// listens, whatever --port and --bind it was given.
 		return server.Healthcheck(context.Background(), 4*time.Second)
+	}
+	if isCommand(os.Args) {
+		return runCommand(os.Args[1:])
 	}
 	cfg := config.Default()
 

@@ -178,6 +178,29 @@ func (f *fakeHostStacks) Run(r *http.Request, stack, actor, action, confirm stri
 	return f.run
 }
 
+func (f *fakeHostStacks) PlanUp(_ *http.Request, stack, _ string) (HostPlan, string, string) {
+	f.calls = append(f.calls, "plan-up:"+stack)
+	return HostPlan{RequestID: "r1", Plan: json.RawMessage(`{}`)}, f.run.Refused, f.run.Words
+}
+
+func (f *fakeHostStacks) SendPlan(_ *http.Request, stack, _, request string) (*HostRequest, string, string) {
+	f.calls = append(f.calls, "send:"+stack+":"+request)
+	return &HostRequest{ID: request, State: RequestRunning}, f.run.Refused, f.run.Words
+}
+
+func (f *fakeHostStacks) Request(_ *http.Request, stack, id string) (*HostRequest, error) {
+	f.calls = append(f.calls, "request:"+stack+":"+id)
+	if id != "r1" {
+		return nil, nil
+	}
+	return &HostRequest{ID: id, State: RequestEnded, Outcome: "success"}, nil
+}
+
+func (f *fakeHostStacks) Requests(_ *http.Request, stack string) ([]HostRequest, error) {
+	f.calls = append(f.calls, "requests:"+stack)
+	return []HostRequest{{ID: "r1"}}, nil
+}
+
 func (f *fakeHostStacks) RunJob(r *http.Request, stack, actor, job string, retry bool) HostRun {
 	return f.Run(r, stack, actor, "job "+job+map[bool]string{true: " retry"}[retry], "")
 }
@@ -370,7 +393,7 @@ func TestHostStackPlanIsTheHostsPlan(t *testing.T) {
 // even when a local container carries the same stack label.
 func TestHostStackContainersAreReadFromItsHost(t *testing.T) {
 	rig := newHostsAPIRigWithStore(t)
-	remoteWeb := engine.ContainerInfo{Name: "remote-web", Stack: "demo", Image: "nginx:1", State: "running"}
+	remoteWeb := engine.ContainerInfo{Name: "remote-web", Stack: "demo", Image: "nginx:1", State: "running", Labels: map[string]string{"dill.service": "web"}}
 	id, _ := rig.pair("edge", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("e1", remoteWeb, engine.ContainerInfo{Name: "remote-other", Stack: "other", State: "running"}))
 	rig.local.Add(engine.ContainerInfo{Name: "local-demo", Stack: "demo", State: "running"})
 	if _, err := rig.stacks.Create("demo", "x"); err != nil {
@@ -389,6 +412,18 @@ func TestHostStackContainersAreReadFromItsHost(t *testing.T) {
 	}
 	if got := names(t, rig.do("GET", "/api/stacks/demo/containers", "", true)); strings.Join(got, ",") != "remote-web" {
 		t.Fatalf("host stack: %v", got)
+	}
+	if w := rig.do("GET", "/api/stacks/demo/containers", "", true); !strings.Contains(w.Body.String(), `"service":"web"`) {
+		t.Errorf("no service: %s", w.Body)
+	}
+	// Logs are of the stack's own containers, where it runs.
+	for path, want := range map[string]int{"demo/containers/remote-web": 200, "plain/containers/local-plain": 200,
+		"demo/containers/remote-other": 404, "demo/containers/local-demo": 404, "plain/containers/local-web": 404, "plain/containers/remote-web": 404} {
+		w := rig.do("GET", "/api/stacks/"+path+"/logs", "", true)
+		_, name, _ := strings.Cut(path, "containers/")
+		if w.Code != want || (want == 200) != strings.Contains(w.Body.String(), "line 3 from "+name) {
+			t.Errorf("logs of %s: %d %s", path, w.Code, w.Body)
+		}
 	}
 }
 

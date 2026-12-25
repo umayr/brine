@@ -34,6 +34,18 @@ func TestRetiredOptionsAreUnknownFlags(t *testing.T) {
 	}
 }
 
+// A command has a word first; what starts the server never does.
+func TestOnlyAWordFirstIsACommand(t *testing.T) {
+	for _, args := range [][]string{{"brine"}, {"brine", "--data-dir", "/data", "--engine", "docker"}, {"brine", "-port", "1", "stacks"}} {
+		if isCommand(args) {
+			t.Errorf("%v is a command", args)
+		}
+	}
+	if !isCommand([]string{"brine", "stacks", "--json"}) {
+		t.Error("stacks is no command")
+	}
+}
+
 func TestGeneratedCredentialsShownOnceAndNotLoggedOrStored(t *testing.T) {
 	var logs, shown bytes.Buffer
 	old := log.Writer()

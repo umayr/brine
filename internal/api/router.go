@@ -42,6 +42,7 @@ func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore
 
 		// Streaming endpoints must outlive the ordinary request timeout.
 		r.Get("/containers/{id}/logs", ch.logs)
+		r.Get("/stacks/{name}/containers/{container}/logs", sh.containerLogs)
 		r.Post("/images/pull", ih.pull)
 
 		// Long-running lifecycle operations. These are bounded by the detached
@@ -49,6 +50,8 @@ func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore
 		r.Group(func(r chi.Router) {
 			r.Use(httpx.Timeout(timeouts.Lifecycle))
 			r.Post("/stacks/{name}/up", sh.up)
+			r.Post("/stacks/{name}/plan", sh.planUp)
+			r.Post("/stacks/{name}/apply", sh.sendPlan)
 			r.Post("/stacks/{name}/update/pull", sh.updatePull)
 			r.Post("/stacks/{name}/update", sh.updateApply)
 			r.Post("/stacks/{name}/down", sh.down)
@@ -87,6 +90,8 @@ func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore
 					r.Delete("/", sh.delete)
 					r.Get("/plan", sh.plan)
 					r.Get("/snapshots", sh.snapshots)
+					r.Get("/requests", sh.requests)
+					r.Get("/requests/{id}", sh.request)
 					r.Get("/validate", sh.validate)
 					r.Get("/containers", sh.containers)
 

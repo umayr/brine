@@ -89,17 +89,22 @@ func mostRight(role Role) Right {
 // it needs. Any other is refused. The stack in the address is checked before the
 // handler runs; a route without one has to leave out what [MayStack] refuses.
 var limitedRoutes = map[string]Right{
-	"GET /api/stacks":                   RightRead,
-	"GET /api/stacks/{name}/containers": RightRead,
-	"GET /api/stacks/{name}/updates":    RightRead,
-	"GET /api/stacks/{name}/snapshots":  RightRead,
-	"GET /api/stacks/{name}/backup":     RightRead,
-	"GET /api/runs":                     RightRead,
-	"GET /api/runs/{id}":                RightRead,
+	"GET /api/stacks":                                    RightRead,
+	"GET /api/stacks/{name}/containers":                  RightRead,
+	"GET /api/stacks/{name}/updates":                     RightRead,
+	"GET /api/stacks/{name}/snapshots":                   RightRead,
+	"GET /api/stacks/{name}/backup":                      RightRead,
+	"GET /api/stacks/{name}/requests":                    RightRead,
+	"GET /api/stacks/{name}/requests/{id}":               RightRead,
+	"GET /api/stacks/{name}/containers/{container}/logs": RightRead,
+	"GET /api/runs":                                      RightRead,
+	"GET /api/runs/{id}":                                 RightRead,
 
 	"GET /api/stacks/{name}/plan":     RightPlan,
+	"POST /api/stacks/{name}/plan":    RightPlan,
 	"POST /api/stacks/{name}/updates": RightPlan,
 
+	"POST /api/stacks/{name}/apply":       RightDeploy,
 	"POST /api/stacks/{name}/update/pull": RightDeploy,
 	"POST /api/stacks/{name}/update":      RightDeploy,
 	"POST /api/stacks/{name}/start":       RightDeploy,

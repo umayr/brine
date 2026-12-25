@@ -51,14 +51,14 @@ password, the API token and the metrics key still work.
 
 ### Limited tokens
 
-A token of the kind **Limited** is for a script: chosen stacks, or all, and one
-right.
+A token of the kind **Limited** is for a script or the [command line](command-line.md):
+chosen stacks, or all, and one right.
 
 | Right | Allows |
 | --- | --- |
-| read | The stacks and their containers, image updates found, snapshots, backups and runs |
-| plan | Also: plan, which shows the values a deploy would change, and check for newer images |
-| deploy | Also: update, start, stop, restart and run jobs |
+| read | The stacks and their containers, their logs, requests and their results, image updates found, snapshots, backups and runs |
+| plan | Also: plan, which shows the values a deploy would change and replaces a plan that waits, and check for newer images |
+| deploy | Also: apply a plan, update, start, stop, restart and run jobs |
 
 - It reaches only the routes listed in `internal/auth/limited.go`; any other is
   refused, also one added later. So it never reads source, variables, secrets,
