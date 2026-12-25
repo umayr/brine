@@ -340,7 +340,7 @@ func TestManagedEngineNameAndInternal(t *testing.T) {
 }
 
 func TestUsesStackNetwork(t *testing.T) {
-	declared, both := NetworkAttachment{Network: "back"}, NetworkAttachment{Network: DefaultNetwork}
+	declared, own := NetworkAttachment{Network: "back"}, NetworkAttachment{Network: DefaultNetwork}
 	snapshot := &Snapshot{Image: "tool"}
 	for name, tc := range map[string]struct {
 		services map[string]*Service
@@ -348,7 +348,7 @@ func TestUsesStackNetwork(t *testing.T) {
 		want     bool
 	}{
 		"by default":             {services: map[string]*Service{"web": {}}, want: true},
-		"by name":                {services: map[string]*Service{"web": {Networks: []NetworkAttachment{declared, both}}}, want: true},
+		"by name":                {services: map[string]*Service{"web": {Networks: []NetworkAttachment{declared, own}}}, want: true},
 		"one of two":             {services: map[string]*Service{"web": {NetworkMode: "host"}, "db": {}}, want: true},
 		"declared network":       {services: map[string]*Service{"web": {Networks: []NetworkAttachment{declared}}}},
 		"host":                   {services: map[string]*Service{"web": {NetworkMode: "host"}}},

@@ -163,7 +163,7 @@ func TestDeployMakesTheStackNetworkWhenUsed(t *testing.T) {
 		"job": {func(c *core.Config) {
 			c.Jobs = map[string]*config.Job{"check": {Image: "web", Command: []string{"true"}, Attempts: 1}}
 		}, true},
-		"only started": {func(c *core.Config) {
+		"nothing to create": {func(c *core.Config) {
 			c.Services = nil
 			c.Jobs = map[string]*config.Job{"check": {Image: "web", Command: []string{"true"}, Attempts: 1}}
 		}, false},
