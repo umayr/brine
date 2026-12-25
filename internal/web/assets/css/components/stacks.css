@@ -75,3 +75,8 @@
 .stacks-group .ui-select { max-width: 12rem; }
 .group-run-links { display: inline-flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
 .stacks-group-run { margin: 0 0 var(--space-3); color: var(--text-muted); font-size: var(--font-size-sm); }
+@media (max-width: 680px) {
+  .ui-tv th.ui-tv-group { display: block; padding-inline: 0; }
+  .ui-tv tbody[data-group-head] tr { min-height: 0; padding: var(--space-2) 0 0; }
+  .ui-tv td.ui-tv-name > .ui-row-groups { display: block; margin-inline-start: 0; }
+}

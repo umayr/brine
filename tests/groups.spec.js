@@ -1,0 +1,84 @@
+const { test, expect } = require('@playwright/test');
+const fs = require('node:fs');
+const path = require('node:path');
+
+// Settings → Groups, the stack list by group and a run of a group, on the runs
+// fixture (cmd/brine-fixture-hosts --containers --runs).
+const base = process.env.BRINE_RUNS_BASE_URL;
+const password = process.env.BRINE_VISUAL_PASSWORD;
+test.skip(!base || !password, 'Runs fixture required');
+
+const shots = process.env.BRINE_SHOTS_DIR;
+async function snap(page, name) { if (shots) { fs.mkdirSync(shots, { recursive: true }); await page.screenshot({ path: path.join(shots, name + '.png'), fullPage: true }); } }
+const noSideScroll = async page => expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+
+// One sign-in for the file: the fixture limits them.
+let cookies;
+async function open(page, to) {
+  if (cookies) await page.context().addCookies(cookies);
+  else {
+    await page.goto(new URL('/login', base).href);
+    await page.getByLabel('Username').fill('admin');
+    await page.getByLabel('Password').fill(password);
+    await page.getByRole('button', { name: /sign in|log in/i }).click();
+    await page.waitForURL(url => url.pathname !== '/login');
+    cookies = await page.context().cookies();
+  }
+  await page.goto(new URL(to, base).href);
+}
+
+for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
+  test(`a group is made, ordered, shown and run by keyboard (${theme}, ${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(t => localStorage.setItem('theme', t), theme);
+    const name = `media ${width}`;
+    await open(page, '/settings/groups');
+    await page.getByLabel('Name', { exact: true }).last().fill(name);
+    await page.getByRole('button', { name: 'Add', exact: true }).press('Enter');
+    const card = page.getByRole('article', { name });
+    await expect(card).toContainText('No stacks in this group');
+
+    await card.locator('summary', { hasText: 'Choose stacks' }).press('Enter');
+    await card.getByRole('checkbox', { name: 'reports' }).press('Space');
+    await card.getByRole('checkbox', { name: 'shop' }).press('Space');
+    await card.getByRole('button', { name: 'Save stacks' }).press('Enter');
+    const members = card.locator('.group-members li');
+    await expect(members).toHaveText([/reports/, /shop/]);
+    // Until htmx has taken the new form, a submit would load the page instead.
+    await expect(card).not.toHaveClass(/htmx-added/);
+
+    // The button keeps the focus through the move.
+    const up = card.getByRole('button', { name: 'Move shop up' });
+    await up.press('Enter');
+    await expect(members).toHaveText([/shop/, /reports/]);
+    await expect(up).toBeFocused();
+    await noSideScroll(page);
+    await snap(page, `groups-${theme}-${width}`);
+
+    await open(page, '/stacks');
+    await page.getByRole('combobox', { name: 'Group' }).selectOption({ label: name });
+    await expect(page).toHaveURL(/group=grp_/);
+    await expect(page.locator('[data-stack]')).toHaveCount(2);
+    await expect(page.locator('[data-stack-groups]').first()).toContainText(name);
+    await page.getByRole('button', { name: 'By group' }).press('Enter');
+    await expect(page).toHaveURL(/gather=1/);
+    await expect(page.locator('.ui-tv-group, .ui-stacks-group')).toHaveText([name]);
+    await noSideScroll(page);
+    await snap(page, `groups-stacks-${theme}-${width}`);
+    // Kept by the browser for an address without it.
+    await page.goto(new URL('/stacks', base).href);
+    await expect(page.getByRole('button', { name: 'By group' })).toHaveAttribute('aria-pressed', 'true');
+
+    await page.locator('.stacks-group-run').getByRole('link', { name: 'Stop' }).press('Enter');
+    await expect(page.getByLabel('Stacks, one per line, in order')).toHaveValue('shop\nreports');
+    await expect(page.getByLabel('Action')).toHaveValue('stop');
+    await noSideScroll(page);
+    await snap(page, `groups-run-${theme}-${width}`);
+
+    await open(page, '/settings/groups');
+    await page.getByRole('button', { name: `Remove group ${name}` }).press('Enter');
+    await expect(page.locator('#confirm-modal')).toContainText('No stack is removed');
+    await page.locator('#confirm-modal').getByRole('button', { name: 'Remove group' }).press('Enter');
+    await expect(page.getByRole('article', { name })).toHaveCount(0);
+  });
+}

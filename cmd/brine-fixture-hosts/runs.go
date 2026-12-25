@@ -4,12 +4,13 @@ import (
 	"context"
 	"path/filepath"
 
+	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 )
 
-// enableFixtureRuns gives the Runs pages two stacks and steps that send nothing:
+// enableFixtureRuns gives the Runs and Groups pages two stacks and steps that send nothing:
 // a step on "reports" fails, any other succeeds.
 func enableFixtureRuns(handler *web.Handler, stacks *store.FSStore, dir string) error {
 	for _, name := range []string{"reports", "shop"} {
@@ -17,6 +18,7 @@ func enableFixtureRuns(handler *web.Handler, stacks *store.FSStore, dir string) 
 			return err
 		}
 	}
+	handler.EnableGroups(groups.Open(filepath.Join(dir, "groups.json"), web.StackIdentity(stacks)))
 	handler.EnableRuns(runs.Open(filepath.Join(dir, "runs.json"), fixtureSteps{}))
 	return nil
 }
