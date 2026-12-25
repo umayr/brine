@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 )
@@ -14,6 +15,11 @@ var ErrReadOnly = errors.New("stack is read-only")
 
 // ErrStackNotFound indicates no registration was found for the requested stack.
 var ErrStackNotFound = errors.New("not found")
+
+// ExistsError refuses a new stack whose name another stack has.
+type ExistsError struct{ Name string }
+
+func (e *ExistsError) Error() string { return fmt.Sprintf("stack %q already exists", e.Name) }
 
 // GitSource describes a remote Git repository that backs a stack.
 type GitSource struct {

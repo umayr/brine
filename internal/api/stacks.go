@@ -181,7 +181,7 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 	stack, err := h.store.Create(req.Name, pkl.WithStackName(req.PklContent, req.Name))
 	if err != nil {
 		status := http.StatusBadRequest
-		if strings.Contains(err.Error(), "already exists") {
+		if exists := (*store.ExistsError)(nil); errors.As(err, &exists) {
 			status = http.StatusConflict
 		}
 		writeError(w, status, err.Error())

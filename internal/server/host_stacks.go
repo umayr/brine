@@ -180,12 +180,11 @@ func (h hostStacks) RunJob(r *http.Request, stack, actor, job string, retry bool
 		return out, err
 	})
 	// The two refusals a caller can act on have words of their own.
-	var refused *hostdeploy.Refused
 	switch {
 	case run.Refused == "":
 	case hostdeploy.NeedsRetry(refusal, job):
 		run.Refused = "job_retry_required"
-	case errors.As(refusal, &refused) && refused.Refusal.GetDetail() == "unknown job":
+	case hostdeploy.UnknownJob(refusal):
 		run.Refused = "unknown_job"
 	}
 	if run.Refused == "" && last != nil {

@@ -968,7 +968,7 @@ func (h *Handler) RefusalWords(stack string, err error) string {
 	full := func(s string) string { return strings.TrimSuffix(sentence(s), ".") + "." }
 	words := []string{full(n.Text)}
 	// Where the text points at the names below it, they are part of it.
-	if n.Detail != "" && strings.Contains(n.Text, "named below") {
+	if n.Detail != "" && hostdeploy.ReasonOf(err) == "bind_conflict" {
 		words = append(words, full(n.Detail))
 	}
 	// A located line starts with a file name, which keeps its case.

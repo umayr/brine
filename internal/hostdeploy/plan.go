@@ -694,6 +694,13 @@ func NeedsRetry(err error, job string) bool {
 		strings.Contains(refused.Refusal.GetDetail(), "`dill job "+job+" --retry`")
 }
 
+// UnknownJob reports whether err is Dill refusing a job the project does not have,
+// which it says in words alone.
+func UnknownJob(err error) bool {
+	var refused *Refused
+	return errors.As(err, &refused) && refused.Refusal.GetDetail() == "unknown job"
+}
+
 // Fallback is why a stop or down was planned without the project.
 type Fallback string
 

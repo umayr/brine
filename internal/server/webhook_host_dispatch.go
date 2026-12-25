@@ -354,11 +354,10 @@ func retryHostBusy(ctx context.Context, pause time.Duration, send func() (hostde
 // backupRefusal is hostRefusal with the two refusals of a job that say what to
 // do next, as the job route words them.
 func (d *webhookDispatcher) backupRefusal(err error, job string) string {
-	var refused *hostdeploy.Refused
 	switch {
 	case hostdeploy.NeedsRetry(err, job):
 		return "job_retry_required"
-	case errors.As(err, &refused) && refused.Refusal.GetDetail() == "unknown job":
+	case hostdeploy.UnknownJob(err):
 		return "unknown_job"
 	}
 	return d.hostRefusal(err)
