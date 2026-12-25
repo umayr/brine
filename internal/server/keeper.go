@@ -16,11 +16,13 @@ import (
 )
 
 const (
-	// keepWaiting and keepRunning are how often the storage of an app is looked
-	// at while it waits and while it runs. Each look makes and removes a
-	// container for each storage, and one target has one look at a time.
+	// keepWaiting, keepTrouble and keepRunning are how often the storage of an
+	// app is looked at while it waits, while it runs without its storage or its
+	// health, and while it runs well. Each look makes and removes a container
+	// for each storage, and one target has one look at a time.
 	keepWaiting = 30 * time.Second
-	keepRunning = 5 * time.Minute
+	keepTrouble = 5 * time.Minute
+	keepRunning = 15 * time.Minute
 	// keepRequests bounds the starts and restarts that run at once.
 	keepRequests = 4
 	// keepStarts is how often a start is tried that does not help.
@@ -184,7 +186,11 @@ func (k *keeper) sample(targetID string, samples []keptSample) {
 			a.ill, a.well = map[string]time.Time{}, time.Time{}
 			continue
 		}
+		wasIll := len(a.ill) > 0
 		a.health(now)
+		if !wasIll && len(a.ill) > 0 {
+			a.look = time.Time{} // it is not restarted if its storage is gone
+		}
 		switch {
 		case len(s.down)+len(s.up) > 0 && !now.Before(a.look) && !k.looking[targetID]:
 			k.looking[targetID] = true
@@ -281,7 +287,7 @@ func (k *keeper) storage(a *keptApp, looked func()) {
 	case err != nil:
 		// Not known, so what was known of it stays and nothing is done.
 		a.fails++
-		a.look = now.Add(min(keepWaiting<<min(a.fails, 4), keepRunning))
+		a.look = now.Add(min(keepWaiting<<min(a.fails, 4), keepTrouble))
 		k.mu.Unlock()
 		return
 	case len(waits) > 0:
@@ -291,6 +297,8 @@ func (k *keeper) storage(a *keptApp, looked func()) {
 		}
 	case gone && !wasGone:
 		a.look = now.Add(keepWaiting) // once more before it is told
+	case gone || len(a.ill) > 0:
+		a.look = now.Add(keepTrouble)
 	default:
 		a.look = now.Add(keepRunning)
 	}
