@@ -26,6 +26,8 @@ import (
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/docker/go-connections/nat"
+
+	dillhost "github.com/umayr/brine/dill/host"
 )
 
 // DockerEngine implements Engine using the Docker SDK.
@@ -44,15 +46,10 @@ type DockerEngine struct {
 }
 
 // NewDockerEngineWithHost creates a Docker-compatible Engine using an explicit
-// host URI. Docker and Podman both expose Docker-compatible API sockets.
+// host URI. Docker and Podman both expose Docker-compatible API sockets. Every
+// call to one that is too old fails (see [dillhost.NewDockerClient]).
 func NewDockerEngineWithHost(host string) (*DockerEngine, error) {
-	opts := []client.Opt{client.WithAPIVersionNegotiation()}
-	if host != "" {
-		opts = append(opts, client.WithHost(host))
-	} else {
-		opts = append(opts, client.FromEnv)
-	}
-	cli, err := client.NewClientWithOpts(opts...)
+	cli, err := dillhost.NewDockerClient(host)
 	if err != nil {
 		return nil, fmt.Errorf("container engine client: %w", err)
 	}

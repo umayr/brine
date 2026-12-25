@@ -97,6 +97,7 @@ const (
 
 	// While running.
 	ReasonEngineUnavailable Reason = "engine_unavailable"
+	ReasonEngineTooOld      Reason = "engine_too_old" // Detail names both versions
 	ReasonEngineError       Reason = "engine_error"
 	ReasonImageUnavailable  Reason = "image_unavailable"
 	ReasonUnhealthy         Reason = "unhealthy" // did not become ready: unhealthy, crash-looping, or exited and not restarted; see Detail

@@ -205,6 +205,11 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 	if _, err := rig.lab.Pair("no-engine", agentapi.Access_ACCESS_READ_ONLY, noEngine); err != nil {
 		t.Fatal(err)
 	}
+	oldEngine := service(engineID("eng-1"), true)
+	oldEngine.Description.Engine = &agentapi.EngineInfo{Refused: "Docker 25.0.5 (API 1.44) is too old"}
+	if _, err := rig.lab.Pair("old-engine", agentapi.Access_ACCESS_READ_ONLY, oldEngine); err != nil {
+		t.Fatal(err)
+	}
 	gone, err := rig.lab.Pair("gone", agentapi.Access_ACCESS_DEPLOY, service(engineID("eng-1"), true))
 	if err != nil {
 		t.Fatal(err)
@@ -218,7 +223,7 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 				connected++
 			}
 		}
-		if connected == 3 {
+		if connected == 4 {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
@@ -234,15 +239,16 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		name := regexp.MustCompile(`<bdi>([^<]+)</bdi>`).FindStringSubmatch(row)[1]
 		rows[name] = row
 	}
-	if len(rows) != 6 || !strings.Contains(rows[thisHost], `data-host="local"`) {
+	if len(rows) != 7 || !strings.Contains(rows[thisHost], `data-host="local"`) {
 		t.Fatalf("rows: %v", rows)
 	}
 	want := map[string][]string{
-		"live":      {`ui-mark-ok`, "Connected", `data-host-metrics="live"`, `data-joined="20`, `data-spark="cpu"`, `data-fig="disk"`, "Docker 27.4"},
-		"quiet":     {`ui-mark-ok`, ">read-only<"},
-		"no-engine": {`ui-mark-wrong`, "engine unavailable", ">unavailable<", "cannot reach its container engine"},
-		"gone":      {`ui-mark-unknown`, "Disconnected", "last known", "Docker 27.4", ">no answer"},
-		"unseen":    {`ui-mark-unknown`, "Disconnected", "not seen since Brine started", ">unknown<", ">—</span>"},
+		"live":       {`ui-mark-ok`, "Connected", `data-host-metrics="live"`, `data-joined="20`, `data-spark="cpu"`, `data-fig="disk"`, "Docker 27.4"},
+		"quiet":      {`ui-mark-ok`, ">read-only<"},
+		"no-engine":  {`ui-mark-wrong`, "engine unavailable", ">unavailable<", "cannot reach its container engine"},
+		"old-engine": {`ui-mark-wrong`, "engine unavailable", "Docker 25.0.5 (API 1.44) is too old."},
+		"gone":       {`ui-mark-unknown`, "Disconnected", "last known", "Docker 27.4", ">no answer"},
+		"unseen":     {`ui-mark-unknown`, "Disconnected", "not seen since Brine started", ">unknown<", ">—</span>"},
 	}
 	for name, parts := range want {
 		for _, part := range parts {

@@ -30,8 +30,8 @@ func TestContainerInspectionDistinguishesAbsenceFromEngineFailure(t *testing.T) 
 			daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch {
 				case r.Method == http.MethodHead && r.URL.Path == "/_ping":
-					w.Header().Set("API-Version", "1.44")
-				case r.Method == http.MethodGet && r.URL.Path == "/v1.44/containers/synthetic/json":
+					w.Header().Set("API-Version", "1.45")
+				case r.Method == http.MethodGet && r.URL.Path == "/v1.45/containers/synthetic/json":
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(tc.upstreamStatus)
 					_, _ = io.WriteString(w, `{"message":"`+upstreamDiagnostic+`"}`)

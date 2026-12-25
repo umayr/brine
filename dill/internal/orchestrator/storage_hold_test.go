@@ -56,7 +56,6 @@ func TestHoldMounts(t *testing.T) {
 		bind, volume string // volume is empty where one file of it cannot be mounted
 	}{
 		"docker":       {docker, "1.45", `"Source":"/mnt/nas/.m","Target":"/.dill/storage/0","ReadOnly":true`, `"Subpath":".m"`},
-		"older docker": {docker, "1.44", `"Source":"/mnt/nas/.m","Target":"/.dill/storage/0","ReadOnly":true`, ""},
 		"podman":       {podman, "5.4.0", `"source":"/mnt/nas/.m"`, `"SubPath":".m"`},
 		"older podman": {podman, "5.3.9", `"source":"/mnt/nas/.m"`, ""},
 	} {

@@ -21,7 +21,7 @@ func TestCreateJobEntrypoint(t *testing.T) {
 				var sent map[string]json.RawMessage
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Content-Type", "application/json")
-					w.Header().Set("Api-Version", "1.43")
+					w.Header().Set("Api-Version", "1.45")
 					w.Header().Set("Libpod-API-Version", "5.0.0")
 					switch {
 					case strings.HasSuffix(r.URL.Path, "/_ping"):

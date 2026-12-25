@@ -296,6 +296,7 @@ func TestHostAttentionTellsAHostFromItsContainers(t *testing.T) {
 		Hosts: []hosts.Host{
 			{ID: "h-refused", Name: "refused", Connected: true, Refused: "On the engine Brine itself uses.", Description: desc},
 			{ID: "h-off", Name: "off"},
+			{ID: "h-old", Name: "old", Connected: true, Description: &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Refused: "Docker 25 is too old"}}},
 			{ID: "h-failed", Name: "failed", Connected: true, Description: desc},
 			{ID: "h-unread", Name: "unread", Connected: true, Description: desc},
 			{ID: "h-ok", Name: "ok", Connected: true, Description: desc},
@@ -312,6 +313,9 @@ func TestHostAttentionTellsAHostFromItsContainers(t *testing.T) {
 	if it := got["refused"]; it.Kind != "Host refused" || it.Sev != attentionErr || !strings.Contains(it.Reason, "On the engine Brine itself uses.") {
 		t.Errorf("refused: %+v", it)
 	}
+	if it := got["old"]; it.Kind != "Engine unavailable" || it.Reason != "Docker 25 is too old." {
+		t.Errorf("engine too old: %+v", it)
+	}
 	if it := got["off"]; it.Kind != "Host disconnected" {
 		t.Errorf("disconnected: %+v", it)
 	}
@@ -324,7 +328,7 @@ func TestHostAttentionTellsAHostFromItsContainers(t *testing.T) {
 	if it := got["shop"]; it.Kind != "db crashed" || it.Meta != "on ok" || it.Since != "1 minute ago" || !strings.Contains(it.Reason, "shop-db: Exited (1)") || it.Href != "/stacks/shop" || it.AtLabel != "" || !it.At.IsZero() {
 		t.Errorf("stack on a paired host: %+v", it)
 	}
-	if len(got) != 4 {
+	if len(got) != 5 {
 		t.Errorf("items: %v", got)
 	}
 	names, reread := hostsNotRead(in, now)

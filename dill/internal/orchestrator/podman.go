@@ -73,6 +73,9 @@ func NewPodmanEngine(ctx context.Context, socket string) (*PodmanEngine, error) 
 	if err != nil {
 		return nil, err
 	}
+	if err := checkPodmanVersion(bindings.ServiceVersion(conn).String()); err != nil {
+		return nil, err
+	}
 	// Keep connection values, but do not tie later cleanup to this context's
 	// lifetime. Each request gets cancellation and deadlines from its caller.
 	return &PodmanEngine{conn: context.WithoutCancel(conn), socket: socket}, nil

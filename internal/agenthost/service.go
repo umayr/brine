@@ -19,6 +19,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/composeproject"
 	"github.com/umayr/brine/internal/engine"
@@ -134,6 +135,9 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 	}
 	details, err := s.hostDetails(ctx)
 	if err != nil {
+		if old := new(host.OldEngineError); errors.As(err, &old) {
+			out.Engine = &agentapi.EngineInfo{Kind: s.Kind, Refused: old.Error()}
+		}
 		return out, nil
 	}
 	out.Host.Hostname, out.Host.OperatingSystem, out.Host.Architecture = details.Hostname, details.OperatingSystem, details.Architecture
@@ -208,7 +212,10 @@ func (s *Service) identify(ctx context.Context) (string, error) {
 // engineError turns a failed read into a fixed reason. The engine's own text
 // is dropped: it can quote configuration.
 func engineError(err error) error {
+	old := new(host.OldEngineError)
 	switch {
+	case errors.As(err, &old):
+		return agentapi.NewError(agentapi.ReasonEngineUnavailable, old.Error())
 	case cerrdefs.IsNotFound(err):
 		return agentapi.NewError(agentapi.ReasonNotFound, "not found on this host")
 	case client.IsErrConnectionFailed(err), errors.Is(err, context.DeadlineExceeded), errors.Is(err, io.ErrUnexpectedEOF), cerrdefs.IsUnavailable(err):

@@ -288,7 +288,11 @@ func buildHostView(host hosts.Host) hostView {
 		if info != nil && info.MemoryTotalBytes != nil {
 			v.Memory = known(hostBytes(info.GetMemoryTotalBytes()))
 		}
-		if e := d.GetEngine(); e != nil {
+		switch e := d.GetEngine(); {
+		case e.GetRefused() != "":
+			v.EngineDown = true
+			v.Engine, v.EngineNote = "Unavailable", e.GetRefused()+"."
+		case e != nil:
 			v.EngineKnown = true
 			v.Engine = engineName(e.GetKind())
 			if e.GetVersion() != "" {
@@ -297,9 +301,9 @@ func buildHostView(host hosts.Host) hostView {
 			if e.GetRootless() {
 				v.Engine += ", rootless"
 			}
-		} else {
+		default:
 			v.EngineDown = true
-			v.Engine, v.EngineNote = "Unavailable", "The agent could not reach its container engine."
+			v.Engine, v.EngineNote = "Unavailable", "The agent is connected but cannot reach its container engine."
 		}
 	}
 
@@ -319,7 +323,7 @@ func buildHostView(host hosts.Host) hostView {
 	case host.Checking:
 		v.Tone, v.Label, v.Note = "unknown", hostConnected, "Checking whether this host's engine is the one Brine itself uses. It is not used until Brine can tell."
 	case v.EngineDown:
-		v.Tone, v.Label, v.Note = "err", hostEngineDown, "The agent is connected but cannot reach its container engine."
+		v.Tone, v.Label, v.Note = "err", hostEngineDown, v.EngineNote
 	default:
 		v.Tone, v.Label = "ok", hostConnected
 	}

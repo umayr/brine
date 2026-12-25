@@ -208,8 +208,8 @@
 //   - anonymous volumes and volumes other services mount;
 //   - a Unix socket in a read-only mount: the command can still connect, and
 //     reach a database through it;
-//   - a filesystem mounted below a read-only one. Docker 25 and later on Linux
-//     5.12 and later make the whole tree read-only; older ones do not. Podman
+//   - a filesystem mounted below a read-only one. Docker on Linux 5.12
+//     and later makes the whole tree read-only; on an older one it does not. Podman
 //     leaves what is mounted below writable, and its API takes no recursive
 //     read-only. Dill on the same Linux machine as Podman does not run the
 //     command when it sees such a mount; elsewhere it cannot see one.
@@ -342,8 +342,8 @@
 // when the storage arrives; [Host.Storage] tells when it has, and a Start does the
 // rest. No digest, hash or plan holds these mounts. A stack with a privileged
 // service or a networkOwner has none, as Start refuses it. Nor has a volume on
-// Docker before 26 or Podman before 5.4, which cannot mount one file of it. Nothing
-// is looked at while a container runs.
+// Podman before 5.4, which cannot mount one file of it. Nothing is looked at while a
+// container runs.
 //
 // [CheckBoot] is made once, for the services with restart policy unless-stopped, on
 // a Podman that starts only always after a reboot. The engine says which it does.

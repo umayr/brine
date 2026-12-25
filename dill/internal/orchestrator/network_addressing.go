@@ -11,7 +11,6 @@ import (
 	"github.com/containers/podman/v5/pkg/bindings"
 	podmannetwork "github.com/containers/podman/v5/pkg/bindings/network"
 	dockertypes "github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/api/types/versions"
 	"github.com/umayr/brine/dill/internal/config"
 	nettypes "go.podman.io/common/libnetwork/types"
 )
@@ -147,8 +146,8 @@ func freeSubnets(ctx context.Context, e networkAPI, name string, want *config.Ne
 }
 
 // CheckNetworkAddressing refuses, before any change, what this engine cannot do
-// with a service's attachments: macvlan and ipvlan on a rootless engine, a MAC
-// address on an old one, and a fixed address outside an external network.
+// with a service's attachments: macvlan and ipvlan on a rootless engine, and a
+// fixed address outside an external network.
 func (d *DockerEngine) CheckNetworkAddressing(ctx context.Context, service string, nets []config.ResolvedNetwork) error {
 	for _, r := range nets {
 		if err := externalHolds(ctx, d, service, r); err != nil {
@@ -161,15 +160,6 @@ func (d *DockerEngine) CheckNetworkAddressing(ctx context.Context, service strin
 			}
 			if slices.ContainsFunc(info.SecurityOptions, func(o string) bool { return strings.Contains(o, "rootless") }) {
 				return addressingLimit(service, "rootless Docker cannot attach containers to the host's %s interface; %s needs a rootful engine", r.Settings.Parent, r.Settings.Driver)
-			}
-		}
-		if r.MACAddress != "" {
-			v, err := d.cli.ServerVersion(ctx)
-			if err != nil {
-				return fmt.Errorf("cannot determine the Docker version: %w", err)
-			}
-			if versions.LessThan(v.APIVersion, "1.44") {
-				return addressingLimit(service, "macAddress needs Docker 25 or newer (server is Docker %s)", v.Version)
 			}
 		}
 	}

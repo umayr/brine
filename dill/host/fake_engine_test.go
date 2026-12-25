@@ -32,6 +32,7 @@ type fakeEngine struct {
 	// did between this one's inspect and its create.
 	beforeCreate func()
 	creates      int
+	podman       string // its version
 }
 
 func (f *fakeEngine) set(change func()) {
@@ -53,7 +54,7 @@ func newFakeEngine(t *testing.T) *fakeEngine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeEngine{Socket: "unix://" + path, daemonID: "DAEMON:ONE", graphRoot: "/var/lib/containers/storage", hostname: "one", uid: 1000, volumes: map[string]map[string]string{}}
+	f := &fakeEngine{Socket: "unix://" + path, podman: "5.5.0", daemonID: "DAEMON:ONE", graphRoot: "/var/lib/containers/storage", hostname: "one", uid: 1000, volumes: map[string]map[string]string{}}
 	server := &http.Server{Handler: http.HandlerFunc(f.serve)}
 	go server.Serve(listener)
 	t.Cleanup(func() { server.Close() })
@@ -64,7 +65,7 @@ func (f *fakeEngine) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	w.Header().Set("Api-Version", "1.45")
-	w.Header().Set("Libpod-Api-Version", "5.5.0")
+	w.Header().Set("Libpod-Api-Version", f.podman)
 	w.Header().Set("Content-Type", "application/json")
 	reply := func(v any) { json.NewEncoder(w).Encode(v) }
 	switch {

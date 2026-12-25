@@ -112,8 +112,9 @@ propose changes with a token or over MCP; only a person deploys them.
 
 ## Requirements
 
-- Docker or Podman. Deploying needs a local `unix://` engine socket; with any
-  other address Brine only reads, and logs why.
+- Docker 26 or newer, or Podman 4.9 or newer, on every host. Deploying needs a
+  local `unix://` engine socket; with any other address Brine only reads, and logs
+  why.
 - Pkl and `git`, both in the container image. The image also holds the `dill`
   program.
 - To build from source: Go 1.26+, Node.js 22+ and npm.

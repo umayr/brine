@@ -19,7 +19,7 @@ func TestLocalPrivilegedEngineEvidence(t *testing.T) {
 		t.Run(tc.engine, func(t *testing.T) {
 			endpoint := fakeUnixEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasSuffix(r.URL.Path, "/_ping") {
-					w.Header().Set("API-Version", "1.43")
+					w.Header().Set("API-Version", "1.45")
 					w.Header().Set("Libpod-API-Version", "5.0.0")
 					fmt.Fprint(w, "OK")
 					return
