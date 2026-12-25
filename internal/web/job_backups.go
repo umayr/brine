@@ -403,8 +403,6 @@ func (h *Handler) saveStackBackup(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusBadRequest, "Check the job name, the time, the IANA time zone and the limit.")
 	case errors.Is(err, webhooks.ErrConflict):
 		refuse(http.StatusConflict, "The schedule changed meanwhile.")
-	case errors.Is(err, webhooks.ErrCapacity):
-		refuse(http.StatusServiceUnavailable, "Brine has as many schedules and triggers as it allows.")
 	case err != nil:
 		refuse(http.StatusServiceUnavailable, "The schedule could not be stored.")
 	default:

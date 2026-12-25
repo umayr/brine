@@ -19,7 +19,8 @@ action on that stack and target; to change its kind, make a new one. An optional
 **End date** makes it refuse afterwards and show in Needs attention. Disabling,
 deleting and rotating take effect at once. Deleting a stack deletes its
 triggers; one left over from a stack that is gone says **stack deleted**, runs
-nothing and can only be deleted.
+nothing and can only be deleted. There can be 100 triggers; the backup schedule
+and the update rule each stack can have do not count.
 
 Actions: **plan**, **deploy**, **update**, **start**, **stop**, **restart**,
 **git-sync** (Git stacks) and **git push**. **Deploy** runs the images the

@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -63,7 +64,9 @@ type Handler struct {
 	// groupRules serialises the writing of the rules that stacks have from
 	// their groups.
 	groupRules sync.Mutex
-	moves      *moves.Service
+	// groupRuleProblems says, by stack ID, why a group's rule was not saved.
+	groupRuleProblems atomic.Pointer[map[string]string]
+	moves             *moves.Service
 	// storageWaits names the services of a stack that wait for storage, and
 	// since when; nil without webhooks.
 	storageWaits   func(*store.Stack) ([]string, time.Time)

@@ -140,7 +140,7 @@ CREATE TABLE IF NOT EXISTS trigger_validation(trigger_id TEXT PRIMARY KEY,window
 `
 
 func (s *Service) Triggers(ctx context.Context) ([]Trigger, error) {
-	rows, e := s.db.QueryContext(ctx, "SELECT config FROM triggers ORDER BY id LIMIT 100")
+	rows, e := s.db.QueryContext(ctx, "SELECT config FROM triggers ORDER BY id")
 	if e != nil {
 		return nil, errStorage
 	}
@@ -159,6 +159,10 @@ func (s *Service) Triggers(ctx context.Context) ([]Trigger, error) {
 	}
 	return out, nil
 }
+
+// maxTriggers is the most signed webhooks and plain schedules.
+const maxTriggers = 100
+
 func validID(v string) bool {
 	if len(v) == 0 || len(v) > 128 {
 		return false
@@ -221,11 +225,12 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 		if t.Version != 0 {
 			return Trigger{}, "", ErrConflict
 		}
+		// Those a stack owns are one of a kind for each stack, below.
 		var count int
-		if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM triggers").Scan(&count) != nil {
+		if !t.stackOwn() && tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM triggers WHERE json_extract(CAST(config AS TEXT),'$.action') NOT IN (?,?)", ActionBackup, ActionAutoUpdate).Scan(&count) != nil {
 			return Trigger{}, "", errStorage
 		}
-		if count >= 100 {
+		if count >= maxTriggers {
 			return Trigger{}, "", ErrCapacity
 		}
 		t.ID = newID("trg_")

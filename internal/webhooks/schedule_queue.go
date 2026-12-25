@@ -25,7 +25,7 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 		return errStorage
 	}
 	defer tx.Rollback()
-	rows, e := tx.QueryContext(ctx, `SELECT config FROM triggers WHERE json_type(CAST(config AS TEXT),'$.schedule')='object' ORDER BY id LIMIT 100`)
+	rows, e := tx.QueryContext(ctx, `SELECT config FROM triggers WHERE json_type(CAST(config AS TEXT),'$.schedule')='object' ORDER BY id`)
 	if e != nil {
 		return errStorage
 	}
