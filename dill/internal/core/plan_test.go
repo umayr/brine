@@ -7,9 +7,11 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 type planSource struct {
+	enginetest.Empty
 	calls int
 	live  *core.LiveConfig
 	list  []string

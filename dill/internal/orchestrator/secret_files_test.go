@@ -50,7 +50,7 @@ func TestSecretFilesNeedRootfulUnmappedDocker(t *testing.T) {
 			t.Fatal(err)
 		}
 		engine := &DockerEngine{cli: cli}
-		err = CheckSecretFilesSupported(context.Background(), engine)
+		err = engine.SecretFilesSupported(context.Background())
 		if tc.ok != (err == nil) || !tc.ok && !errors.Is(err, ErrSecretFilesUnsupported) {
 			t.Fatal(tc.options, err)
 		}

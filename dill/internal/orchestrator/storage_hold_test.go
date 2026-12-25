@@ -113,11 +113,8 @@ func TestStartsUnlessStopped(t *testing.T) {
 			}
 			return contextResponse(r, 500, body), nil
 		})
-		if starts, err := StartsUnlessStopped(context.Background(), engine); starts != want.starts || (err != nil) != want.fails {
+		if starts, err := engine.StartsUnlessStopped(context.Background()); starts != want.starts || (err != nil) != want.fails {
 			t.Errorf("%s: %v, %v", body, starts, err)
 		}
-	}
-	if starts, err := StartsUnlessStopped(context.Background(), &DockerEngine{}); !starts || err != nil {
-		t.Error("docker", starts, err)
 	}
 }

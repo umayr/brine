@@ -281,7 +281,7 @@ func (d *DockerEngine) StartService(ctx context.Context, name string, svc *confi
 		return "", err
 	}
 	if len(secrets) > 0 {
-		if err := d.secretFilesSupported(ctx); err != nil {
+		if err := d.SecretFilesSupported(ctx); err != nil {
 			return "", err
 		}
 	}

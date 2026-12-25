@@ -270,6 +270,52 @@ type Engine interface {
 	// and the declared ones.
 	ListStackNetworks(ctx context.Context, stackName string) ([]string, error)
 
+	// InspectNetwork returns nil, nil when the network does not exist.
+	InspectNetwork(ctx context.Context, name string) (*NetworkInfo, error)
+
+	// CheckNetworkAttachments and the checks below refuse, before any change,
+	// what this engine cannot do with a service.
+	CheckNetworkAttachments(service string, attachments int) error
+	CheckNetworkAddressing(ctx context.Context, service string, nets []config.ResolvedNetwork) error
+	CheckDevices(ctx context.Context, service string, devices []config.Device) error
+
+	// PlanVolume and PlanNetwork say what a deployment would do with a declared
+	// one. A missing external one, or a foreign managed one, is an error.
+	PlanVolume(ctx context.Context, name, stackName string, v config.VolumeDeclaration) (string, error)
+	PlanNetwork(ctx context.Context, stackName string, r config.ResolvedNetwork) (string, error)
+
+	// EnsureAddressedNetworks creates the networks among nets that declare a
+	// driver or subnets.
+	EnsureAddressedNetworks(ctx context.Context, stackName string, nets []config.ResolvedNetwork) error
+
+	// SecretFilesSupported returns ErrSecretFilesUnsupported when the engine
+	// cannot mount secret files.
+	SecretFilesSupported(context.Context) error
+
+	// StartsUnlessStopped reports whether the engine starts a container with
+	// restart policy unless-stopped after a reboot.
+	StartsUnlessStopped(context.Context) (bool, error)
+
+	// ImageUser returns the user a local image runs as.
+	ImageUser(ctx context.Context, image string) (string, error)
+
+	// ListPublishedPorts lists the host ports of running containers.
+	ListPublishedPorts(context.Context) ([]PublishedPort, error)
+	// ListComposeMounts lists the mounts of the running containers that carry a
+	// Compose project label.
+	ListComposeMounts(context.Context) ([]ComposeMount, error)
+	// ListComposeContainers lists every container of a Compose project.
+	ListComposeContainers(ctx context.Context, project string) ([]ProjectContainer, error)
+
+	// HostIdentity is the hostname and kernel release of the engine's machine.
+	HostIdentity(context.Context) (hostname, kernel string, err error)
+	// EngineName is "docker" or "podman", and CLIEndpoint where its command
+	// reaches this engine.
+	EngineName() string
+	CLIEndpoint() string
+	// DiagnosticVersion is the engine's version, or "unknown".
+	DiagnosticVersion(context.Context) string
+
 	// Close releases any resources held by the engine client.
 	Close() error
 }

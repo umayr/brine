@@ -20,7 +20,7 @@ func newEngine(ctx context.Context, engineName string, opts commandOptions) (orc
 		return nil, err
 	}
 	if files, ok := config.SecretFilesFrom(ctx); ok && !files.Unread && files.Any() {
-		if err := orchestrator.CheckSecretFilesSupported(ctx, engine); err != nil {
+		if err := engine.SecretFilesSupported(ctx); err != nil {
 			_ = engine.Close()
 			return nil, err
 		}
@@ -82,25 +82,13 @@ func ownedServiceID(ctx context.Context, engine orchestrator.Engine, stack, serv
 // engineCommand pins subprocesses to the endpoint used by the SDK. Global
 // flags precede the subcommand and override separately selected CLI contexts.
 func engineCommand(e orchestrator.Engine, args ...string) (string, []string) {
-	binary := engineBinary(e)
-	if target, ok := e.(interface{ CLIEndpoint() string }); ok && target.CLIEndpoint() != "" {
+	binary := e.EngineName()
+	if e.CLIEndpoint() != "" {
 		flag := "--url"
 		if binary == "docker" {
 			flag = "--host"
 		}
-		args = append([]string{flag, target.CLIEndpoint()}, args...)
+		args = append([]string{flag, e.CLIEndpoint()}, args...)
 	}
 	return binary, args
-}
-
-func engineBinary(e orchestrator.Engine) string {
-	if named, ok := e.(interface{ EngineName() string }); ok {
-		return named.EngineName()
-	}
-	switch e.(type) {
-	case *orchestrator.DockerEngine:
-		return "docker"
-	default:
-		return "podman"
-	}
 }

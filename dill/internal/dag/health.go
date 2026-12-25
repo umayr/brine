@@ -156,11 +156,5 @@ func ensureAddressedNetworks(ctx context.Context, engine orchestrator.Engine, st
 	if len(nets) == 0 {
 		return nil
 	}
-	e, ok := engine.(interface {
-		EnsureAddressedNetworks(context.Context, string, []config.ResolvedNetwork) error
-	})
-	if !ok {
-		return fmt.Errorf("cannot create declared networks")
-	}
-	return e.EnsureAddressedNetworks(ctx, stack, nets)
+	return engine.EnsureAddressedNetworks(ctx, stack, nets)
 }

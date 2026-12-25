@@ -129,7 +129,7 @@ func (d *DockerEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 		securityOpt = []string{NoNewPrivilegesOption}
 	}
 	if len(s.Secrets) > 0 {
-		if err := d.secretFilesSupported(ctx); err != nil {
+		if err := d.SecretFilesSupported(ctx); err != nil {
 			return "", err
 		}
 	}
@@ -282,7 +282,7 @@ func (p *PodmanEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 		}
 	}
 	if len(s.Secrets) > 0 {
-		if err := p.secretFilesSupported(ctx); err != nil {
+		if err := p.SecretFilesSupported(ctx); err != nil {
 			return "", err
 		}
 		// As for a service: containers.conf may default to a remapped

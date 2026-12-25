@@ -564,7 +564,7 @@ func (s *surveying) target(ctx context.Context, recipe Recipe, source MoveSurvey
 		return nil, nil
 	}
 	if ev.declaresFiles {
-		if err := s.refused(ctx, orchestrator.CheckSecretFilesSupported(ctx, s.engine)); err != nil {
+		if err := s.refused(ctx, s.engine.SecretFilesSupported(ctx)); err != nil {
 			return nil, err
 		}
 	}

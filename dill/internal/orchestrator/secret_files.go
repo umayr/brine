@@ -24,15 +24,6 @@ const (
 // unless the engine is rootful and does not remap users.
 var ErrSecretFilesUnsupported = errors.New("SECRET_FILES_UNSUPPORTED: secret files need a rootful engine without user namespace remapping")
 
-// CheckSecretFilesSupported fails unless the engine can mount secret files.
-func CheckSecretFilesSupported(ctx context.Context, engine Engine) error {
-	checker, ok := engine.(interface{ secretFilesSupported(context.Context) error })
-	if !ok {
-		return ErrSecretFilesUnsupported
-	}
-	return checker.secretFilesSupported(ctx)
-}
-
 // RejectBrokerStack keeps broker-managed stacks on the broker path: none of
 // their containers may be handled through a file-secret configuration.
 func RejectBrokerStack(ctx context.Context, engine Engine, stack string) error {
@@ -73,7 +64,7 @@ func secretMounts(ctx context.Context, name string, svc *config.Service) ([]conf
 	return files.Mounts[name], config.SecretFileTarget, nil
 }
 
-func (d *DockerEngine) secretFilesSupported(ctx context.Context) error {
+func (d *DockerEngine) SecretFilesSupported(ctx context.Context) error {
 	info, err := d.cli.Info(ctx)
 	if err != nil {
 		return err
@@ -89,7 +80,7 @@ func (d *DockerEngine) secretFilesSupported(ctx context.Context) error {
 	return nil
 }
 
-func (p *PodmanEngine) secretFilesSupported(ctx context.Context) error {
+func (p *PodmanEngine) SecretFilesSupported(ctx context.Context) error {
 	rootless, err := p.rootless(ctx)
 	if err != nil {
 		return err

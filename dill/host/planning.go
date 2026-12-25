@@ -225,7 +225,7 @@ func (h *Host) opener(ev *evaluated, files config.SecretFiles, engine *orchestra
 				return err
 			}
 			if files.Any() {
-				if err := orchestrator.CheckSecretFilesSupported(ctx, opened); err != nil {
+				if err := opened.SecretFilesSupported(ctx); err != nil {
 					return err
 				}
 			}
@@ -504,12 +504,9 @@ type observed struct {
 // only informs a warning, so an image that cannot be read is left unknown.
 func usersOf(ctx context.Context, engine orchestrator.Engine, ev *evaluated) runUsers {
 	out := runUsers{map[string]string{}, map[string]string{}}
-	images, ok := engine.(interface {
-		ImageUser(context.Context, string) (string, error)
-	})
 	of := func(user, platform, image string) string {
-		if user == "" && ok && ev.ship != nil && len(ev.ship.folders) > 0 {
-			user, _ = images.ImageUser(orchestrator.WithPlatform(ctx, platform), image)
+		if user == "" && ev.ship != nil && len(ev.ship.folders) > 0 {
+			user, _ = engine.ImageUser(orchestrator.WithPlatform(ctx, platform), image)
 		}
 		return user
 	}
@@ -552,21 +549,14 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 	if out.created, err = createdImages(ctx, engine, cfg, p); err != nil {
 		return out, err
 	}
-	ports, ok := engine.(interface {
-		ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error)
-		ListComposeMounts(context.Context) ([]orchestrator.ComposeMount, error)
-	})
-	if !ok {
-		return out, &Error{Reason: ReasonInternal}
-	}
-	if out.published, err = ports.ListPublishedPorts(ctx); err != nil {
+	if out.published, err = engine.ListPublishedPorts(ctx); err != nil {
 		return out, err
 	}
-	if out.composed, err = ports.ListComposeMounts(ctx); err != nil {
+	if out.composed, err = engine.ListComposeMounts(ctx); err != nil {
 		return out, err
 	}
 	// Only a note depends on it, so an engine that does not say stops no plan.
-	boots, err := orchestrator.StartsUnlessStopped(ctx, engine)
+	boots, err := engine.StartsUnlessStopped(ctx)
 	out.staysDown = err == nil && !boots
 	out.sight = look(ctx, engine)
 	out.users = usersOf(ctx, engine, ev)
@@ -667,13 +657,6 @@ func pulls(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConf
 // container lists none, and neither does one for what exists. What cannot be
 // read is an error, never taken as missing.
 func makes(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, stack string, p *plan.Plan) ([]Change, error) {
-	reader, ok := engine.(interface {
-		InspectVolume(context.Context, string) (*orchestrator.VolumeInfo, error)
-		InspectNetwork(context.Context, string) (*orchestrator.NetworkInfo, error)
-	})
-	if !ok {
-		return nil, &Error{Reason: ReasonInternal}
-	}
 	var creating []string
 	for _, change := range p.Changes {
 		if change.Kind == plan.KindCreate || change.Kind == plan.KindRecreate {
@@ -691,7 +674,7 @@ func makes(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConf
 			kind == Volume && slices.ContainsFunc(p.Volumes, func(v plan.VolumeAction) bool { return v.Name == name })
 	}
 	if !listed(Network, stack) {
-		found, err := reader.InspectNetwork(ctx, stack)
+		found, err := engine.InspectNetwork(ctx, stack)
 		if err != nil {
 			return nil, err
 		}
@@ -711,7 +694,7 @@ func makes(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConf
 			if v.Type != "volume" || v.Declaration != nil || v.External || name == "" || listed(Volume, name) {
 				continue
 			}
-			found, err := reader.InspectVolume(ctx, name)
+			found, err := engine.InspectVolume(ctx, name)
 			if err != nil {
 				return nil, err
 			}

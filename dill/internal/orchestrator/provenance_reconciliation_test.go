@@ -8,10 +8,14 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 	"github.com/umayr/brine/dill/internal/plan"
 )
 
-type provenancePlanSource struct{ live *orchestrator.LiveConfig }
+type provenancePlanSource struct {
+	enginetest.Empty
+	live *orchestrator.LiveConfig
+}
 
 func (s provenancePlanSource) InspectConfig(context.Context, string) (*orchestrator.LiveConfig, error) {
 	return s.live, nil
@@ -35,7 +39,7 @@ func TestProvenanceDoesNotChangeContainerPlanOrOwnership(t *testing.T) {
 			"dill.managed": "true", "dill.stack": stack, "dill.service": service, "dill.config-hash": hash,
 		},
 	}
-	source := provenancePlanSource{live}
+	source := provenancePlanSource{live: live}
 	opID, snapshotDigest := "op_"+strings.Repeat("a", 32), "sha256:"+strings.Repeat("b", 64)
 	for _, tc := range []struct{ name, op, snapshot string }{
 		{"absent", "", ""},

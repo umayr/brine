@@ -62,6 +62,9 @@ func podmanDevices(devices []config.Device, gpus *config.GPUs) []specs.LinuxDevi
 	return out
 }
 
+// CheckDevices is a no-op: Docker holds a container to the permissions given.
+func (d *DockerEngine) CheckDevices(context.Context, string, []config.Device) error { return nil }
+
 // CheckDevices refuses, before any change, device permissions the engine would
 // not hold the container to. Rootless Podman binds the node, so what the user
 // may do with it the container may too; nobody can make nodes there.

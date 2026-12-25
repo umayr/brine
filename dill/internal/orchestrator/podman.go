@@ -216,7 +216,7 @@ func (p *PodmanEngine) StartService(ctx context.Context, name string, svc *confi
 		return "", err
 	}
 	if len(secrets) > 0 {
-		if err := p.secretFilesSupported(ctx); err != nil {
+		if err := p.SecretFilesSupported(ctx); err != nil {
 			return "", err
 		}
 	}

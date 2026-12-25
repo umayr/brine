@@ -177,14 +177,6 @@ func TestMissingExternalNetworkFailsPlanBeforeMutation(t *testing.T) {
 	}
 }
 
-func TestNetworkPlanRequiresVerifiableEngine(t *testing.T) {
-	cfg := netCfg(config.NetworkAttachment{Network: "back"})
-	_, err := planNetworks(context.Background(), cfg, struct{ Source }{}, netStack)
-	if err == nil || !strings.Contains(err.Error(), "cannot verify declared networks") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
 func TestRenderListsNetworkActions(t *testing.T) {
 	var b strings.Builder
 	p := &Plan{Networks: []NetworkAction{{Name: "lab-shared", Action: "reuse external"}, {Name: "lab_back", Action: "create managed"}}}

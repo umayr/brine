@@ -340,9 +340,15 @@ func TestCutoverInvalidInputExitsTwo(t *testing.T) {
 	})
 }
 
-func TestCutoverEngineWithoutInspectionFails(t *testing.T) {
-	// fakeEngine has no volume/network/port inspection.
-	withTestRuntime(t, newFakeEngine(), cutoverConfig(t), func() {
+// unreadableEngine does not say which ports are taken.
+type unreadableEngine struct{ *readOnlyProbe }
+
+func (unreadableEngine) ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error) {
+	return nil, errors.New("cannot inspect the ports")
+}
+
+func TestCutoverFailedInspectionFails(t *testing.T) {
+	withTestRuntime(t, unreadableEngine{newProbe()}, cutoverConfig(t), func() {
 		_, _, err := captureCommand(t, "", func() error { return run([]string{"cutover"}) })
 		if exitCodeFor(err) != 1 || err == nil || !strings.Contains(err.Error(), "cannot inspect") {
 			t.Fatalf("exit %d: %v", exitCodeFor(err), err)
@@ -351,7 +357,7 @@ func TestCutoverEngineWithoutInspectionFails(t *testing.T) {
 }
 
 func TestCutoverJSONFailureIsJSON(t *testing.T) {
-	withTestRuntime(t, newFakeEngine(), cutoverConfig(t), func() {
+	withTestRuntime(t, unreadableEngine{newProbe()}, cutoverConfig(t), func() {
 		out, _, err := captureCommand(t, "", func() error { return run([]string{"cutover", "--format", "json"}) })
 		var failure map[string]string
 		if exitCodeFor(err) != 1 || json.Unmarshal([]byte(out), &failure) != nil || failure["kind"] != "operational_failure" {

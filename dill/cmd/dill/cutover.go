@@ -62,10 +62,7 @@ func runCutover(ctx context.Context, opts commandOptions, args []string) (retErr
 	}
 	defer engine.Close()
 	// cutover.Source has inspection methods only: the report cannot mutate.
-	src, ok := engine.(cutover.Source)
-	if !ok {
-		return fmt.Errorf("the %s engine adapter cannot inspect volumes, networks and ports; cutover is unavailable", cfg.Engine)
-	}
+	var src cutover.Source = engine
 
 	stack := resolveStackNameWithOptions(cfg, opts)
 	if err := config.ValidateRuntime(cfg); err != nil {

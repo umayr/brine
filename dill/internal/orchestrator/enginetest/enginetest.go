@@ -40,3 +40,18 @@ func (Empty) CheckDevices(context.Context, string, []config.Device) error       
 func (Empty) CheckNetworkAddressing(context.Context, string, []config.ResolvedNetwork) error {
 	return nil
 }
+func (Empty) SecretFilesSupported(context.Context) error {
+	return orchestrator.ErrSecretFilesUnsupported
+}
+func (Empty) StartsUnlessStopped(context.Context) (bool, error)    { return true, nil }
+func (Empty) ImageUser(context.Context, string) (string, error)    { return "", nil }
+func (Empty) HostIdentity(context.Context) (string, string, error) { return "", "", nil }
+func (Empty) EngineName() string                                   { return "podman" }
+func (Empty) CLIEndpoint() string                                  { return "" }
+func (Empty) DiagnosticVersion(context.Context) string             { return "unknown" }
+func (Empty) ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error) {
+	return nil, nil
+}
+func (Empty) ListComposeMounts(context.Context) ([]orchestrator.ComposeMount, error) {
+	return nil, nil
+}

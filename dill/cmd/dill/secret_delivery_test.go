@@ -90,7 +90,10 @@ func TestStartingCommandsRequireSecretFiles(t *testing.T) {
 
 // An engine that cannot vouch for file ownership gets nothing.
 func TestSecretFilesNeedASupportingEngine(t *testing.T) {
-	if err := orchestrator.CheckSecretFilesSupported(context.Background(), newFakeEngine()); !errors.Is(err, orchestrator.ErrSecretFilesUnsupported) {
-		t.Fatal(err)
-	}
+	withTestRuntime(t, newFakeEngine(), nil, func() {
+		ctx := config.WithSecretFiles(context.Background(), config.SecretFiles{Mounts: map[string][]config.ResolvedSecret{"app": {{}}}})
+		if _, err := newEngine(ctx, "docker", commandOptions{}); !errors.Is(err, orchestrator.ErrSecretFilesUnsupported) {
+			t.Fatal(err)
+		}
+	})
 }
