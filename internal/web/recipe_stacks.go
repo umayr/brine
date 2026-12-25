@@ -75,7 +75,7 @@ func (h *Handler) recipeStackCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", state+": who made it could not be saved")
 		return
 	}
-	location := "/stacks/" + url.PathEscape(name) + "/edit"
+	location := "/stacks/" + url.PathEscape(name)
 	if len(secrets) > 0 {
 		location += "?" + url.Values{"secret": secrets}.Encode()
 	}

@@ -339,17 +339,18 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 			out = append(out, stackAlert{Level: levelWaiting, Text: capitalize(actionWord(a.Action)) + " running", At: a.started,
 				Links: []alertAction{{Label: "Watch", Href: history}}})
 		} else {
-			alert := stackAlert{Level: levelWrong, Text: attemptText(a), At: a.started,
+			alert := stackAlert{Level: levelWrong, Text: outcomeWords(r), At: a.started,
 				Links: []alertAction{{Label: "History", Href: history}}}
+			item, _ := deployAttention(stackDeploy{Stack: stack.Name, HostName: d.HostName, Record: r}, time.Now(), h.pendingAfter())
 			switch {
 			case r.Unresolved():
 				// It blocks the next deploy: one alert says both.
-				alert.Text = "A deploy request to " + d.HostName + " has no final answer"
+				alert.Text, alert.Tip = alert.Text+": the request to "+d.HostName+" has no final answer", item.Reason
 			case a.Tone == attentionUnknown:
 				alert.Level = levelUnknown
-			}
-			if item, ok := deployAttention(stackDeploy{Stack: stack.Name, HostName: d.HostName, Record: r}, time.Now(), h.pendingAfter()); ok {
-				alert.Tip = item.Reason
+				fallthrough
+			case item.Reason != "":
+				alert.Text += ". " + item.Reason
 			}
 			out = append(out, alert)
 		}
@@ -384,11 +385,12 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 		}
 		out = append(out, *a)
 	}
-	switch {
-	case d.Deployed.State == "unknown" && d.Deployed.Show:
+	if d.Deployed.State == "unknown" && d.Deployed.Show {
 		out = append(out, stackAlert{Level: levelUnknown, Text: capitalize(d.Deployed.Label), Tip: d.Deployed.Note})
-	case d.Deployed.Show && d.Deployed.Ahead != "" && held == nil: // else Plan is offered above
-		out = append(out, stackAlert{Level: levelWaiting, ID: "stack-ahead", Text: d.Deployed.Ahead, Buttons: planButtons("plan", "Plan")})
+	}
+	// Held source has its own alert above, and a version gone back to has too.
+	if d.Undeployed && held == nil && d.Earlier == nil {
+		out = append(out, stackAlert{Level: levelWaiting, ID: "stack-ahead", Text: "Not deployed: the saved source differs from the last deploy", Buttons: planButtons("plan", "Plan")})
 	}
 	if s := d.GitAutoStatus; s != nil && d.GitAutoDeploys && (s.State == "failed" || s.State == "unknown") {
 		level := map[string]string{"failed": levelWrong, "unknown": levelUnknown}[s.State]
@@ -424,15 +426,6 @@ func actionWord(action string) string {
 	return action
 }
 
-// attemptText says how the last attempt ended.
-func attemptText(a *lastAttempt) string {
-	sep := " "
-	if a.Tone == attentionUnknown || a.record.Fenced {
-		sep = ": "
-	}
-	return "Last " + actionWord(a.Action) + sep + a.Label
-}
-
 // pageRow is the stack's row as its page draws it.
 func (h *Handler) pageRow(r *http.Request, stack *store.Stack, on hostReading) stackRow {
 	id := cmp.Or(stack.Host, hostdeploy.LocalHost)
@@ -448,6 +441,7 @@ func (h *Handler) newsOfRecords(r *http.Request, stack *store.Stack) []stackAler
 	d.Waiting = h.waitingOf(stack.Name)
 	if auth.CookieAuthenticated(r) {
 		d.Deployed = h.deployedRevision(r.Context(), stack)
+		d.Undeployed = h.undeployed(stack)
 		d.LastAttempt = h.stackAttempt(stack)
 	}
 	return h.pageNews(d, stack)
@@ -503,6 +497,10 @@ func (h *Handler) fillStackPage(r *http.Request, d *stackDetailData) {
 		d.Sent = h.sent(stack)
 		d.LastAttempt = h.stackAttempt(stack)
 		d.LastDeploy = row.Deployed
+		d.Undeployed, d.NotDeployed = row.Undeployed, row.NotDeployed
+		if d.NotDeployed && d.HostCanUpdate {
+			d.HostCanUpdate, d.HostNoUpdate = false, "Nothing to update: this stack was never deployed. Plan it first."
+		}
 	}
 	d.ShowTarget = h.hosts != nil && (stack.Host != "" || len(h.hosts.dir.List()) > 0)
 	d.Silent = h.silentHost(stack)

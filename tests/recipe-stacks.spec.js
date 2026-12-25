@@ -18,9 +18,9 @@ for (const [label, width] of [['desktop', 1280], ['narrow', 390]]) {
     await expect(page.getByLabel('Local port')).toHaveValue('5432');
     await page.getByLabel('Stack name').fill(name);
     await page.getByRole('button', { name: 'Create stack' }).click();
-    await expect(page).toHaveURL(new URL(`/stacks/${name}/edit?secret=pg-password`, base).href);
+    await expect(page).toHaveURL(new URL(`/stacks/${name}?secret=pg-password`, base).href);
     await expect(page.getByRole('status').filter({ hasText: 'before you deploy it' })).toContainText('pg-password');
-    await expect(page.getByRole('link', { name: 'inputs.pkl' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'inputs.pkl' })).toBeVisible();
     expect(await fits()).toBe(true);
 
     // The same name again is refused on the form.

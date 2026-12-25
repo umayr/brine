@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -76,7 +77,8 @@ var driftSnapshot = hexRun("7", 32)
 
 // driftFields gives a deploy that succeeded what a real one keeps: the
 // snapshot, the request, the engine and the digests of the files and variables
-// it used, which are the stack's current ones. homepage's files changed since.
+// it used, which are the stack's current ones. The files of homepage, billing and
+// search changed since.
 func driftFields(rec *hostdeploy.Record, records *hostdeploy.Store, stacks *store.FSStore, variables *configvars.Store) error {
 	stack, err := stacks.Get(rec.Stack)
 	if err != nil {
@@ -103,7 +105,7 @@ func driftFields(rec *hostdeploy.Record, records *hostdeploy.Store, stacks *stor
 		}
 		return hostdeploy.ArchiveFiles(names, func(n string) (string, error) { return stacks.ReadSourceFile(rec.Stack, n) })
 	}})
-	if rec.Stack == "homepage" {
+	if slices.Contains([]string{"homepage", "billing", "search"}, rec.Stack) {
 		digest = hexRun("d", 64)
 	}
 	rec.SnapshotID, rec.Request, rec.EngineID, rec.ArchiveDigest = driftSnapshot, req, "docker:fixture", digest

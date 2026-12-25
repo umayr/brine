@@ -108,6 +108,11 @@ func TestHostMessageForSecretConfigurationThatIsUnavailable(t *testing.T) {
 	if n.Title != "The host refused the request" || !strings.Contains(n.Text, "secret") || !strings.Contains(n.Text, "Reason reported: secret_unavailable") || n.Detail != detail {
 		t.Errorf("%+v", n)
 	}
+	// What a request got wrong is only in the host's words, which are not folded.
+	n = h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "invalid_request", Detail: "the recipe names another stack"}})
+	if !strings.Contains(n.Text, "invalid_request. The recipe names another stack") || n.Detail != "" {
+		t.Errorf("invalid_request: %+v", n)
+	}
 	// A code this build does not know is a refusal with its reason and detail.
 	n = h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "a_code_from_the_future", Detail: "why"}})
 	if n.Title != "The host refused the request" || !strings.Contains(n.Text, "a_code_from_the_future") || n.Detail != "why" {

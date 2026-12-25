@@ -34,9 +34,9 @@ test('the recipe of a Compose file', async ({ page }) => {
   await form.getByRole('radio', { name: /No, this is a new stack/ }).check();
   await pressEarly(page);
   await form.getByRole('button', { name: 'Convert' }).click();
-  await expect(page).toHaveURL(/\/stacks\/early-compose\/edit\?secret=api-token$/);
+  await expect(page).toHaveURL(/\/stacks\/early-compose\?secret=api-token$/);
   expect(seen.posts.filter(p => p === 'POST /web/stacks')).toHaveLength(1);
-  expect(seen.pages).toEqual(['/stacks/new', '/stacks/early-compose/edit?secret=api-token']);
+  expect(seen.pages).toEqual(['/stacks/new', '/stacks/early-compose?secret=api-token']);
 });
 
 test('the recipe of a running app', async ({ page }) => {
@@ -46,9 +46,9 @@ test('the recipe of a running app', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Stack name' }).fill('early-shop');
   await pressEarly(page);
   await page.getByRole('button', { name: 'Read again' }).click();
-  await expect(page).toHaveURL(/\/stacks\/early-shop\/edit\?brought=shop$/);
+  await expect(page).toHaveURL(/\/stacks\/early-shop\?brought=shop$/);
   expect(seen.posts.filter(p => p === 'POST /web/compose/running/stacks')).toHaveLength(1);
-  expect(seen.pages).toEqual(['/stacks/new?host=local&project=shop', '/stacks/early-shop/edit?brought=shop']);
+  expect(seen.pages).toEqual(['/stacks/new?host=local&project=shop', '/stacks/early-shop?brought=shop']);
 });
 
 test('a page that is still loading', async ({ page }) => {

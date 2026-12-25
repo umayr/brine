@@ -52,6 +52,67 @@ func TestStackPageOfASilentHost(t *testing.T) {
 	}
 }
 
+// A stack that was never deployed says so and has nothing to update, until it
+// is deployed. A host that was not read says neither.
+func TestStackPageBeforeTheFirstDeploy(t *testing.T) {
+	r := deployedRig(t)
+	r.host.actions = []string{"up", "update"}
+	if _, err := r.store.Create("fresh", "amends \"x\"\n"); err != nil {
+		t.Fatal(err)
+	}
+	const line, off = `id="stack-not-deployed"`, "Nothing to update: this stack was never deployed."
+	if page := r.page("/stacks/fresh"); strings.Contains(page, line) || strings.Contains(page, off) {
+		t.Error("a stack whose containers were not read is called never deployed")
+	}
+	if err := r.store.SetHost("fresh", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	if page := r.page("/stacks/fresh"); !strings.Contains(page, line) || !strings.Contains(button(t, page, "host-update-button"), off) {
+		t.Errorf("before the first deploy: %s", page)
+	}
+	if page := r.page("/stacks/web"); strings.Contains(page, line) || strings.Contains(page, off) {
+		t.Error("a deployed stack is called never deployed")
+	}
+}
+
+// A request that did not succeed has the same words, and the host's own
+// sentence, in the alert, the queue and the record; only the record has the code.
+func TestAFailedDeployReadsTheSameEverywhere(t *testing.T) {
+	resources := func(states ...string) (out []*agentapi.ResourceResult) {
+		for _, state := range states {
+			out = append(out, result("container", "web-"+state, state))
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		outcome   string
+		resources []*agentapi.ResourceResult
+		words     string
+	}{
+		{hostdeploy.OutcomeDeclined, nil, "Deploy declined"},
+		{hostdeploy.OutcomeFailed, resources("failed", "not_attempted"), "Deploy failed"},
+		{hostdeploy.OutcomeFailed, resources("done", "failed"), "Deploy failed, partly done"},
+	} {
+		t.Run(tc.words, func(t *testing.T) {
+			r, _ := newLocalDeployRig(t)
+			r.host.outcome, r.host.reason, r.host.detail, r.host.resources = tc.outcome, "engine_error", "the port 80 is taken", tc.resources
+			r.apply(t, r.plan(nil))
+			const why = "The port 80 is taken."
+			_, news, _ := strings.Cut(r.page("/stacks/web"), `id="stack-news"`)
+			news, _, _ = strings.Cut(news, `id="stack-service-news"`)
+			if !strings.Contains(news, "<span>"+tc.words+". "+why+"</span>") || strings.Contains(news, "engine_error") {
+				t.Errorf("stack page: %s", news)
+			}
+			if queue := r.page("/attention"); !strings.Contains(queue, "<span>"+tc.words+"</span>") || !strings.Contains(queue, why) || strings.Contains(queue, "engine_error") {
+				t.Errorf("attention: %s", queue)
+			}
+			if history := r.history(); !strings.Contains(history, "<b data-host-outcome>"+tc.words+"</b>") || strings.Count(history, "port 80") != 1 || !strings.Contains(history, "engine_error") {
+				t.Errorf("record: %s", history)
+			}
+		})
+	}
+}
+
 // A request with no final answer is told once, and a running one as running.
 func TestStackPageTellsAnUnresolvedRequestOnce(t *testing.T) {
 	for _, tc := range []struct {

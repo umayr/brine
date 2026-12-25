@@ -484,6 +484,9 @@ type hostRecordView struct {
 	CSRF                       string
 	State, Outcome, Reason     string
 	Label, Tone                string
+	// Words and Why are how a request that did not simply succeed ended, as
+	// every page says it, and why.
+	Words, Why string
 	// Done is the line a request that succeeded is told with.
 	Done             string
 	Source, Revision string
@@ -842,6 +845,21 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 			v.Label = "Succeeded · snapshot removal unknown"
 		}
 	}
+	v.Words, v.Why = outcomeWords(rec), v.Note
+	switch rec.Outcome {
+	case hostdeploy.OutcomeSucceeded:
+		v.Words += strings.TrimPrefix(v.Label, "Succeeded")
+	case hostdeploy.OutcomeDeclined, hostdeploy.OutcomeFailed, hostdeploy.OutcomeCancelled:
+		if len(v.Checks) == 0 { // they are listed below with what to do
+			v.Why = outcomeReason(rec)
+		}
+	}
+	if v.Note == v.Why {
+		v.Note = ""
+	}
+	if strings.Contains(v.Why, sentence(v.Detail)) {
+		v.Detail = ""
+	}
 	v.SaveNotes, v.ConfirmStopped = saveNotes(rec)
 	v.Restored = RestoredNote(rec)
 	if len(rec.Restores()) > 0 {
@@ -1035,8 +1053,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		}
 		n.Diagnostics = append(n.Diagnostics, checkLines(refused.Refusal.GetChecks())...)
 		n.Detail = refused.Refusal.GetDetail()
-		// Which image is gone is in Dill's words, so they are not folded away.
-		if refused.Refusal.GetReason() == "image_unavailable" && n.Detail != "" {
+		// Which image is gone, or what the request got wrong, is in Dill's words
+		// alone, so they are not folded away.
+		if reason := refused.Refusal.GetReason(); (reason == "image_unavailable" || reason == "invalid_request") && n.Detail != "" {
 			n.Text += ". " + sentence(n.Detail)
 			n.Detail = ""
 		}

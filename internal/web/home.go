@@ -198,6 +198,9 @@ func itemOf(row stackRow) stackItem {
 	if len(facts) > 0 {
 		tip = append(tip, capitalize(strings.Join(facts, ", "))+".")
 	}
+	if row.Undeployed {
+		tip = append(tip, "Its saved source differs from the last deploy.")
+	}
 	switch s := row.AutoStatus; {
 	case autoPaused(row):
 		tip = append(tip, "Saved preference only; background auto-deploy is paused.")

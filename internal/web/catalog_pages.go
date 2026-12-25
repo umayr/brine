@@ -107,7 +107,7 @@ func (h *Handler) catalogCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", "No stack was created.\n"+strings.Join(problems, "\n"))
 		return
 	}
-	location := "/stacks/" + url.PathEscape(made.Name) + "/edit"
+	location := "/stacks/" + url.PathEscape(made.Name)
 	if len(made.Unwritten) > 0 {
 		location += "?" + url.Values{"secret": made.Unwritten}.Encode()
 	}

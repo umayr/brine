@@ -245,8 +245,8 @@ func TestAutomaticDeploySettingSaysItDeletes(t *testing.T) {
 func TestFailedAndUnknownRemovalsStayVisible(t *testing.T) {
 	for _, target := range bothTargets {
 		for state, want := range map[string]struct{ label, note, attention string }{
-			"failed":  {"Succeeded · expired snapshot not deleted", "Deleting the expired snapshot " + expiredID + " of web failed", "Expired snapshot of web not deleted"},
-			"unknown": {"Succeeded · snapshot removal unknown", "first stops what is left of the command", "Snapshot removal of web unknown"},
+			"failed":  {"Deploy succeeded · expired snapshot not deleted", "Deleting the expired snapshot " + expiredID + " of web failed", "Expired snapshot of web not deleted"},
+			"unknown": {"Deploy succeeded · snapshot removal unknown", "first stops what is left of the command", "Snapshot removal of web unknown"},
 		} {
 			t.Run(target+"/"+state, func(t *testing.T) {
 				r := removalRig(t, target)
@@ -337,7 +337,7 @@ func TestDeclinedByAnEarlierRemovalSaysWhatToDo(t *testing.T) {
 				id := requestID(t, review)
 				r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}, "confirm": {"web"}})
 				history := r.history()
-				hasAll(t, "history", history, "Declined", "Nothing was changed", todo, "then try again", "without saving it is not held back", "dill-snapshot-1 is still running")
+				hasAll(t, "history", history, "Deploy declined", "Nothing was changed", todo, "then try again", "without saving it is not held back", "dill-snapshot-1 is still running")
 				hasNone(t, "history", history, "/host/acknowledge")
 			})
 		}
@@ -358,8 +358,8 @@ func TestAutomaticRollbackDeletesNothing(t *testing.T) {
 			outcome, container, label string
 		}{
 			"rolled back": {hostdeploy.OutcomeFailed, "restored", "previous containers restored"},
-			"failed":      {hostdeploy.OutcomeFailed, "failed", "Failed"},
-			"declined":    {hostdeploy.OutcomeDeclined, "not_attempted", "Declined"},
+			"failed":      {hostdeploy.OutcomeFailed, "failed", "Deploy failed"},
+			"declined":    {hostdeploy.OutcomeDeclined, "not_attempted", "Deploy declined"},
 		} {
 			t.Run(target+"/"+name, func(t *testing.T) {
 				r := removalRig(t, target)
@@ -392,7 +392,7 @@ func TestRefusedJobShowsItsStorageCheck(t *testing.T) {
 			r.host.resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "job", Name: "seed"}, Verb: "run", State: "failed", Detail: "the storage marker of /mnt/nas/photos is missing"}}
 			r.apply(t, review)
 			history := r.history()
-			hasAll(t, "history", history, "the storage marker of /mnt/nas/photos is missing", "Failed")
+			hasAll(t, "history", history, "the storage marker of /mnt/nas/photos is missing", "Job seed failed")
 			hasNone(t, "history", history, "Succeeded")
 		})
 	}

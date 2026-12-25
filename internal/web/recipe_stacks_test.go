@@ -46,7 +46,7 @@ func TestRecipePagesListAndDrawForms(t *testing.T) {
 func TestRecipeCreatesAStackAndDeploysNothing(t *testing.T) {
 	r := recipeRig(t)
 	w := r.post("/web/recipe-stacks/postgres", postgresForm("pg"))
-	if w.Code != 200 || w.Header().Get("HX-Redirect") != "/stacks/pg/edit?secret=pg-password" {
+	if w.Code != 200 || w.Header().Get("HX-Redirect") != "/stacks/pg?secret=pg-password" {
 		t.Fatalf("%d %q %s", w.Code, w.Header().Get("HX-Redirect"), w.Body.String())
 	}
 	main, _ := r.store.ReadFile("pg", "main.pkl")
@@ -57,14 +57,14 @@ func TestRecipeCreatesAStackAndDeploysNothing(t *testing.T) {
 	if r.host.applies != 0 || r.host.uploads != 0 || len(r.host.planReqs) != 0 {
 		t.Fatalf("something was deployed: %d planned, %d applied", len(r.host.planReqs), r.host.applies)
 	}
-	edit := r.do("GET", "/stacks/pg/edit?secret=pg-password&secret=%3Cscript%3E", r.session, nil).Body.String()
-	if !strings.Contains(edit, `needs a secret before you deploy it: <span class="ui-mono">pg-password</span>`) || strings.Contains(edit, "<script>,") {
-		t.Fatalf("editor: %s", edit)
+	page := r.page("/stacks/pg?secret=pg-password&secret=%3Cscript%3E")
+	if !strings.Contains(page, `needs a secret before you deploy it: <span class="ui-mono">pg-password</span>`) || strings.Contains(page, "<script>,") {
+		t.Fatalf("stack page: %s", page)
 	}
-	plain := r.do("GET", "/stacks/pg/edit", r.session, nil).Body.String()
-	if strings.Contains(plain, "before you deploy it") {
+	if strings.Contains(r.page("/stacks/pg"), "before you deploy it") {
 		t.Fatal("the note shows without a secret to name")
 	}
+	plain := r.page("/stacks/pg/edit")
 	// Update pulls images on the stack's page, so the editor's button is Save.
 	if !strings.Contains(plain, "<span>Save</span>") || strings.Contains(plain, "<span>Update</span>") {
 		t.Fatal("the editor does not call saving Save")

@@ -106,7 +106,7 @@ func TestBuildAttention(t *testing.T) {
 				deployAt("b", "this machine", "up", "failed", time.Hour),
 				deployAt("c", "this machine", "up", "unknown", time.Hour),
 			}},
-			want: []string{"err:b:Up failed", "unknown:c:Up outcome unknown"},
+			want: []string{"err:b:Deploy failed", "unknown:c:Deploy outcome unknown"},
 		},
 		{
 			name: "a request without an outcome is unknown only once it is overdue",
@@ -114,7 +114,7 @@ func TestBuildAttention(t *testing.T) {
 				deployAt("fresh", "this machine", "up", "", time.Minute),
 				deployAt("stale", "this machine", "up", "", time.Hour),
 			}},
-			want: []string{"unknown:stale:Up has no outcome yet"},
+			want: []string{"unknown:stale:Deploy has no outcome yet"},
 		},
 		{
 			name: "webhooks: exhausted and retrying are warnings; delivered and fresh pending are silent",
@@ -152,7 +152,7 @@ func TestBuildAttention(t *testing.T) {
 				Containers: []engine.ContainerInfo{
 					{ID: "1", Name: "no-time-err", State: "dead", Status: "Dead"},
 				}},
-			want: []string{"err:deploy-err:Up failed", "err:no-time-err:crashed", "warn:hook-new:Webhook delivery failed", "warn:git-old:Git sync failed", "unknown:deploy-unknown:Up outcome unknown"},
+			want: []string{"err:deploy-err:Deploy failed", "err:no-time-err:crashed", "warn:hook-new:Webhook delivery failed", "warn:git-old:Git sync failed", "unknown:deploy-unknown:Deploy outcome unknown"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

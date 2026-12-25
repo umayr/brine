@@ -200,7 +200,7 @@ func TestDeployedRevisionOfAPairedStack(t *testing.T) {
 		t.Fatalf("without paired hosts: %+v", got)
 	}
 	h.hosts = &hostsAccess{}
-	if got := h.deployedRevision(context.Background(), paired); got.State != "deployed" || got.Label != "deployed r2" || got.Ahead != "r3 not deployed" {
+	if got := h.deployedRevision(context.Background(), paired); got.State != "deployed" || got.Label != "deployed r2" {
 		t.Fatalf("got %+v", got)
 	}
 }

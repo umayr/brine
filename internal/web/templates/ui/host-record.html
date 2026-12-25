@@ -1,7 +1,7 @@
 {{/* ui/host-record: one deploy request to a host, as hostRecordView. */ -}}
 {{define "ui/host-record"}}<section class="stack-host-record ui-panel" data-host-record{{if .RolledBack}} data-rolled-back="{{.RolledBack}}"{{end}} id="host-record-{{.RequestID}}"
   {{if .Poll}}hx-get="/web/stacks/{{.Stack}}/host/status?request={{.RequestID}}" hx-trigger="every 3s" hx-swap="outerHTML" hx-sync="this:drop"{{end}}>
-  {{if or (eq .Tone "err") (eq .Tone "warn") (eq .Tone "unknown")}}{{template "ui/alert-open" (dict "Level" (noticeLevel .Tone .Label))}}<b>{{.Action}}</b> <span data-host-outcome>{{.Label}}</span>{{template "ui/alert-close"}}{{end}}
+  {{if or (eq .Tone "err") (eq .Tone "warn") (eq .Tone "unknown")}}{{template "ui/alert-open" (dict "Level" (noticeLevel .Tone .Label))}}<b data-host-outcome>{{.Words}}</b>{{with .Why}} <span class="stack-break">{{.}}</span>{{end}}{{template "ui/alert-close"}}{{end}}
   <div class="stack-plan-head">
     {{if eq .Tone "ok"}}<span class="sr-only" data-host-outcome>{{.Label}}</span>{{template "ui/okline" .Done}}
     {{else if not (or (eq .Tone "err") (eq .Tone "warn") (eq .Tone "unknown"))}}<span data-host-outcome>{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}</span>{{end}}
