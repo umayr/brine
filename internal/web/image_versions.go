@@ -121,7 +121,7 @@ func (h *Handler) stackVersion(w http.ResponseWriter, r *http.Request) {
 			for file, content := range files {
 				for i, line := range strings.Split(content, "\n") {
 					if strings.Contains(line, repository) {
-						places = append(places, deploys.Place{file, i + 1})
+						places = append(places, deploys.Place{File: file, Line: i + 1})
 					}
 				}
 			}
