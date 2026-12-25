@@ -180,6 +180,12 @@ func (s *Server) route() error {
 	if s.web, err = web.New(pages); err != nil {
 		return err
 	}
+	if !cfg.Dev {
+		// Now, so that no request waits for it.
+		if err := web.ParseTemplates(); err != nil {
+			return err
+		}
+	}
 	answers, err := api.New(api.Deps{
 		Agent: s.Agent, Stacks: s.Stacks, Recipes: s.Recipes, Git: s.Git, Timeouts: timeouts, DeployTimeout: cfg.DeployTimeout, Engine: cfg.Engine,
 		Deploys: hostStacks{s}, Disk: s.deploys.Requests, LocalOff: s.deploys.LocalOff(), Paired: s.Hosts.Paired, Agents: s.Hosts,

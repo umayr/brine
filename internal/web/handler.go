@@ -118,8 +118,7 @@ type Handler struct {
 	metrics      *metricPages
 }
 
-// New returns a Handler, or an error that names what d must have and has not, or
-// a page template that cannot be parsed.
+// New returns a Handler, or an error that names what d must have and has not.
 func New(d Deps) (*Handler, error) {
 	for _, need := range []struct {
 		what    string
@@ -148,12 +147,13 @@ func New(d Deps) (*Handler, error) {
 	if d.Console != nil && d.Auth.Enabled() {
 		h.console.local = newLocalConsole(*d.Console, d.Agent.Engine())
 	}
-	if d.Dev {
-		return h, nil
-	}
-	// Now, so that no request waits for it.
+	return h, nil
+}
+
+// ParseTemplates parses the page templates, which the first page does otherwise.
+func ParseTemplates() error {
 	_, err := parseTemplates()
-	return h, err
+	return err
 }
 
 // templates returns the page templates, which dev mode reads again every time.
