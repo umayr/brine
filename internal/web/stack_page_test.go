@@ -106,7 +106,7 @@ func TestAFailedDeployReadsTheSameEverywhere(t *testing.T) {
 			if queue := r.page("/attention"); !strings.Contains(queue, "<span>"+tc.words+"</span>") || !strings.Contains(queue, why) || strings.Contains(queue, "engine_error") {
 				t.Errorf("attention: %s", queue)
 			}
-			if history := r.history(); !strings.Contains(history, "<b data-host-outcome>"+tc.words+"</b>") || strings.Count(history, "port 80") != 1 || !strings.Contains(history, "engine_error") {
+			if history := r.history(); strings.Count(history, tc.words) != 1 || strings.Count(history, "port 80") != 1 || !strings.Contains(history, "engine_error") {
 				t.Errorf("record: %s", history)
 			}
 		})
