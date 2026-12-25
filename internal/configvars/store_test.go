@@ -1,6 +1,7 @@
 package configvars
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,6 +97,35 @@ func TestRejectInvalidAndCorrupt(t *testing.T) {
 		t.Fatal("followed symlink")
 	}
 }
+
+func TestHundredsOfStacksShareTheFile(t *testing.T) {
+	s, _ := fixture(t)
+	d := document{Global: map[string]string{}, Stacks: map[string]stackValues{}}
+	for i := range 505 {
+		d.Stacks[fmt.Sprintf("stack-%d", i)] = stackValues{CreatedAt: "2026-12-01T00:00:00Z", Values: map[string]string{"NOTE": strings.Repeat("x", MaxValueBytes)}}
+	}
+	if err := s.save(t.Context(), d); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Set("app", "DOMAIN", "example.test", false); err != nil {
+		t.Fatal(err)
+	}
+	// At the limit a save says so, changes nothing, and removing still works.
+	var err error
+	for i := 0; err == nil && i < 10; i++ {
+		err = s.Set("", fmt.Sprintf("FILL_%d", i), strings.Repeat("x", MaxValueBytes), false)
+	}
+	if err == nil || !strings.Contains(err.Error(), "all stacks together can take 8 MiB") {
+		t.Fatalf("at the limit: %v", err)
+	}
+	if got, err := s.Values("app"); err != nil || len(got) != 1 {
+		t.Fatalf("after a refused save: %v %v", got, err)
+	}
+	if err := s.Set("", "FILL_0", "", true); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestConcurrentUpdates(t *testing.T) {
 	s, _ := fixture(t)
 	var wg sync.WaitGroup
