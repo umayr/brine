@@ -168,7 +168,10 @@ func (p *PodmanEngine) openProbe(probe, stack string) openArchive {
 		copyTo, err := containers.CopyToArchive(p.operationContext(ctx), probe, path, w)
 		if podmanNotFound(err) {
 			if m.Type == "volume" {
-				if v, err := podmanvolumes.Inspect(p.operationContext(ctx), m.EngineName(stack), nil); err != nil {
+				// The probe has an empty stand-in for a volume that does not exist.
+				if v, err := podmanvolumes.Inspect(p.operationContext(ctx), m.EngineName(stack), nil); podmanNotFound(err) {
+					return nil, errNoMarker
+				} else if err != nil {
 					return nil, err
 				} else if v.Options["device"] != "" && v.MountCount == 0 {
 					return nil, errNotMounted
