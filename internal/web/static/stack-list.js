@@ -8,11 +8,8 @@
 let stacksReadAt = 0;
 function stackPollAllowed() {
   if (document.hidden || document.querySelector('dialog[open]')) return false;
-  let prefs = null;
-  try { prefs = JSON.parse(localStorage.getItem('brine-live-updates')); } catch (_) { /* defaults */ }
-  if (prefs?.enabled === false) return false;
-  const interval = [5, 10, 30, 60].includes(prefs?.interval) ? prefs.interval : 5;
-  return Date.now() - stacksReadAt >= interval * 1000 - 1000;
+  const { enabled, interval } = BrineUI.live.read();
+  return enabled && Date.now() - stacksReadAt >= interval * 1000 - 1000;
 }
 
 (() => {

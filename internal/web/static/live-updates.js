@@ -1,18 +1,6 @@
 (function () {
-  const key = 'brine-live-updates';
-  const defaults = { enabled: true, interval: 5 };
-  const intervals = [5, 10, 30, 60];
+  const { key, defaults, intervals, read } = BrineUI.live;
   const byId = id => document.getElementById(id);
-
-  function stored() {
-    try {
-      const value = JSON.parse(localStorage.getItem(key));
-      return {
-        enabled: typeof value?.enabled === 'boolean' ? value.enabled : defaults.enabled,
-        interval: intervals.includes(value?.interval) ? value.interval : defaults.interval,
-      };
-    } catch (_) { return { ...defaults }; }
-  }
 
   function init() {
     const auto = byId('auto-refresh'), interval = byId('refresh-interval');
@@ -20,7 +8,7 @@
     const metrics = byId('container-metrics');
     const panel = byId('panel-Overview') || byId('container-metrics-panel');
     const inventory = byId('stack-containers') || metrics;
-    let prefs = stored(), timer = 0, first = true, paused = false, request;
+    let prefs = read(), timer = 0, first = true, paused = false, request;
     let inView = !metrics;
 
     function eligible() {
@@ -73,7 +61,7 @@
       if (event.key !== key && event.key !== null) return;
       try { if (event.storageArea && event.storageArea !== localStorage) return; }
       catch (_) { return; }
-      prefs = stored();
+      prefs = read();
       apply();
     });
     apply();

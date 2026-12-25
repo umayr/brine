@@ -369,6 +369,22 @@ test('git actions refresh revision state and streamed push failure remains faile
   }
 });
 
+test('the Live Updates preference is read in one place, and what is not one of its values is its default', () => {
+  const { live } = require('../internal/web/static/ui.js');
+  for (const [saved, want] of [
+    [null, { enabled: true, interval: 5 }], ['{', { enabled: true, interval: 5 }],
+    ['{"enabled":false,"interval":30}', { enabled: false, interval: 30 }], ['{"enabled":"no","interval":7}', { enabled: true, interval: 5 }],
+  ]) {
+    globalThis.localStorage = { getItem: () => saved };
+    assert.deepEqual(live.read(), want);
+  }
+  delete globalThis.localStorage;
+  assert.deepEqual(live.read(), { enabled: true, interval: 5 });
+  for (const file of sourceFiles().filter(f => /^internal\/web\/(static|templates|assets)\/.*\.(js|html)$/.test(f) && !f.endsWith('static/ui.js'))) {
+    assert.ok(!read(file).includes('brine-live-updates'), `${file}: read the preference with BrineUI.live`);
+  }
+});
+
 test('log filtering is case-insensitive and can restore previously hidden lines', () => {
   const { filterLogLines } = require('../internal/web/static/ui.js');
   const lines = [{ textContent: 'Server ERROR' }, { textContent: 'server ready' }];
