@@ -242,6 +242,8 @@ type backupPanel struct {
 	ConcernReason   string
 	ConcernTone     string
 	BlockedByUnsure bool
+	// Destination is the owner's choice of where the recipe's blocks copy to.
+	Destination *stackDestination
 	may
 }
 
@@ -274,6 +276,9 @@ func (h *Handler) backupAccess(w http.ResponseWriter, r *http.Request, write boo
 
 func (h *Handler) renderBackups(w http.ResponseWriter, r *http.Request, stack *store.Stack, code int, notice, problem string) {
 	p := backupPanel{may: mayOf(r), Stack: stack.Name, Notice: notice, Error: problem, Zone: "UTC", At: "03:00", MaxAge: webhooks.DefaultBackupMaxAgeHours}
+	if p.CanOwn() {
+		p.Destination = h.stackDestination(stack.Name)
+	}
 	if h.webhooks == nil {
 		p.Off = backupsOff
 	} else if b, err := h.readStackBackup(r.Context(), stack); err != nil {
@@ -515,6 +520,7 @@ func (h *Handler) mountStackBackups(r chi.Router) {
 	r.Post("/web/stacks/{name}/backups", h.saveStackBackup)
 	r.Post("/web/stacks/{name}/backups/run", h.runStackBackup)
 	r.Post("/web/stacks/{name}/backups/remove", h.removeStackBackup)
+	r.Post("/web/stacks/{name}/backups/destination", h.chooseDestination)
 	r.Get("/api/stacks/{name}/backup", h.backupAPI)
 	r.Post("/api/stacks/{name}/backup", h.backupAPI)
 }

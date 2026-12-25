@@ -105,6 +105,12 @@ same service renamed, so stop it unless both are meant to share the volume.
 An agent without checks shows **not checked**. An automatic deploy declined for a
 check records `check_failed` and is not retried.
 
+**Commands** of jobs and `snapshot` blocks are listed, folded, when they are not
+what the host last deployed or ran, with the earlier one if it recorded it.
+They show as written, like a service's `command`, so a variable used in one is
+visible. A long one is cut. An older agent reports none, and the review says so.
+`dill plan` prints them all, one line each.
+
 A service that left the recipe (or was renamed) **keeps its container**. Tick
 **Also remove** to remove it first; this never removes volumes and turns
 [rollback](going-back.md#rollback) off for that deploy. Automatic deploys never

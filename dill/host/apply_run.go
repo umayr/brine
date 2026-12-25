@@ -106,6 +106,9 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 		}
 	}()
 	res, err = a.run(ctx)
+	if res.Outcome == OutcomeSucceeded && a.ev != nil {
+		a.noteCommands()
+	}
 	// Only an up of the whole stack, or its teardown, lets go of what earlier
 	// recipes named. Failing to keeps more.
 	switch {

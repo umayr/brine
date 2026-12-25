@@ -103,6 +103,8 @@ type stackDetailData struct {
 	// SourceHistory is whether retained revisions are on, so that Restore has
 	// something to do.
 	SourceHistory bool
+	// DataFiles is whether the stack has a Files tab, for its containers' data.
+	DataFiles bool
 	pageData
 	CheckpointNotice string
 	Variables        stackVariablesData

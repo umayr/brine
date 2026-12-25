@@ -76,13 +76,17 @@ func (d *DockerEngine) RunHelper(ctx context.Context, s HelperSpec, stdin io.Rea
 		mounts = append(mounts, mount.Mount{Type: mount.TypeVolume, Source: m.Volume, Target: m.Target, ReadOnly: m.ReadOnly,
 			VolumeOptions: &mount.VolumeOptions{NoCopy: true}})
 	}
+	limits := container.Resources{Memory: s.Memory}
+	if s.Processes > 0 {
+		limits.PidsLimit = &s.Processes
+	}
 	defer cleanHelper(ctx, d, s.Name, &err)
 	made, err := d.cli.ContainerCreate(ctx,
 		&container.Config{Image: s.Image, Entrypoint: s.Command[:1], Cmd: s.Command[1:], User: "0:0", Env: []string{"LC_ALL=C"}, Labels: map[string]string{MoveHelperLabel: s.Stack},
 			OpenStdin: stdin != nil, StdinOnce: stdin != nil, AttachStdin: stdin != nil, AttachStdout: true, AttachStderr: true,
 			Healthcheck: &container.HealthConfig{Test: []string{"NONE"}}},
 		&container.HostConfig{NetworkMode: "none", ReadonlyRootfs: true, CapDrop: []string{"ALL"}, CapAdd: s.CapAdd,
-			SecurityOpt: []string{NoNewPrivilegesOption}, Mounts: mounts,
+			SecurityOpt: []string{NoNewPrivilegesOption}, Mounts: mounts, Resources: limits,
 			// The data goes through its output, which must not land in a log.
 			LogConfig: container.LogConfig{Type: "none"}},
 		nil, nil, s.Name)
@@ -145,6 +149,9 @@ func (p *PodmanEngine) RunHelper(ctx context.Context, s HelperSpec, stdin io.Rea
 	spec.ReadOnlyFilesystem, spec.NoNewPrivileges = &yes, &yes
 	spec.CapDrop, spec.CapAdd = []string{"ALL"}, s.CapAdd
 	spec.LogConfiguration = &specgen.LogConfig{Driver: "none"}
+	if s.Memory > 0 && s.Processes > 0 {
+		spec.ResourceLimits = &specs.LinuxResources{Memory: &specs.LinuxMemory{Limit: &s.Memory}, Pids: &specs.LinuxPids{Limit: s.Processes}}
+	}
 	for _, m := range s.Mounts {
 		var options []string
 		if m.ReadOnly {

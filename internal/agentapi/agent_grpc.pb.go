@@ -87,6 +87,9 @@ const (
 	HostService_VerifyMoveData_FullMethodName       = "/brine.agent.v1.HostService/VerifyMoveData"
 	HostService_FinishMove_FullMethodName           = "/brine.agent.v1.HostService/FinishMove"
 	HostService_CancelMove_FullMethodName           = "/brine.agent.v1.HostService/CancelMove"
+	HostService_ListFilePlaces_FullMethodName       = "/brine.agent.v1.HostService/ListFilePlaces"
+	HostService_ListFiles_FullMethodName            = "/brine.agent.v1.HostService/ListFiles"
+	HostService_ReadFiles_FullMethodName            = "/brine.agent.v1.HostService/ReadFiles"
 	HostService_CheckStorage_FullMethodName         = "/brine.agent.v1.HostService/CheckStorage"
 )
 
@@ -223,6 +226,13 @@ type HostServiceClient interface {
 	// refused once the move is finished there. On the old host it deletes nothing,
 	// and is also how a person returns to the old copy later. Repeating it is safe.
 	CancelMove(ctx context.Context, in *CancelMoveRequest, opts ...grpc.CallOption) (*CancelMoveResponse, error)
+	// ListFilePlaces lists those volumes and folders.
+	ListFilePlaces(ctx context.Context, in *ListFilePlacesRequest, opts ...grpc.CallOption) (*ListFilePlacesResponse, error)
+	// ListFiles lists one folder.
+	ListFiles(ctx context.Context, in *ListFilesRequest, opts ...grpc.CallOption) (*ListFilesResponse, error)
+	// ReadFiles streams a file as it is, or a folder as a tar archive. Only an end
+	// means that all of it was sent.
+	ReadFiles(ctx context.Context, in *ReadFilesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ReadFilesResponse], error)
 	// CheckStorage looks whether the storage is there without which containers of
 	// a stack do not start. It starts nothing and evaluates no recipe, but it
 	// makes and removes a container for each storage. One check of a stack runs at
@@ -764,6 +774,45 @@ func (c *hostServiceClient) CancelMove(ctx context.Context, in *CancelMoveReques
 	return out, nil
 }
 
+func (c *hostServiceClient) ListFilePlaces(ctx context.Context, in *ListFilePlacesRequest, opts ...grpc.CallOption) (*ListFilePlacesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListFilePlacesResponse)
+	err := c.cc.Invoke(ctx, HostService_ListFilePlaces_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) ListFiles(ctx context.Context, in *ListFilesRequest, opts ...grpc.CallOption) (*ListFilesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListFilesResponse)
+	err := c.cc.Invoke(ctx, HostService_ListFiles_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) ReadFiles(ctx context.Context, in *ReadFilesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ReadFilesResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[11], HostService_ReadFiles_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ReadFilesRequest, ReadFilesResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_ReadFilesClient = grpc.ServerStreamingClient[ReadFilesResponse]
+
 func (c *hostServiceClient) CheckStorage(ctx context.Context, in *CheckStorageRequest, opts ...grpc.CallOption) (*CheckStorageResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CheckStorageResponse)
@@ -907,6 +956,13 @@ type HostServiceServer interface {
 	// refused once the move is finished there. On the old host it deletes nothing,
 	// and is also how a person returns to the old copy later. Repeating it is safe.
 	CancelMove(context.Context, *CancelMoveRequest) (*CancelMoveResponse, error)
+	// ListFilePlaces lists those volumes and folders.
+	ListFilePlaces(context.Context, *ListFilePlacesRequest) (*ListFilePlacesResponse, error)
+	// ListFiles lists one folder.
+	ListFiles(context.Context, *ListFilesRequest) (*ListFilesResponse, error)
+	// ReadFiles streams a file as it is, or a folder as a tar archive. Only an end
+	// means that all of it was sent.
+	ReadFiles(*ReadFilesRequest, grpc.ServerStreamingServer[ReadFilesResponse]) error
 	// CheckStorage looks whether the storage is there without which containers of
 	// a stack do not start. It starts nothing and evaluates no recipe, but it
 	// makes and removes a container for each storage. One check of a stack runs at
@@ -1057,6 +1113,15 @@ func (UnimplementedHostServiceServer) FinishMove(context.Context, *FinishMoveReq
 }
 func (UnimplementedHostServiceServer) CancelMove(context.Context, *CancelMoveRequest) (*CancelMoveResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CancelMove not implemented")
+}
+func (UnimplementedHostServiceServer) ListFilePlaces(context.Context, *ListFilePlacesRequest) (*ListFilePlacesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListFilePlaces not implemented")
+}
+func (UnimplementedHostServiceServer) ListFiles(context.Context, *ListFilesRequest) (*ListFilesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListFiles not implemented")
+}
+func (UnimplementedHostServiceServer) ReadFiles(*ReadFilesRequest, grpc.ServerStreamingServer[ReadFilesResponse]) error {
+	return status.Error(codes.Unimplemented, "method ReadFiles not implemented")
 }
 func (UnimplementedHostServiceServer) CheckStorage(context.Context, *CheckStorageRequest) (*CheckStorageResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckStorage not implemented")
@@ -1799,6 +1864,53 @@ func _HostService_CancelMove_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_ListFilePlaces_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListFilePlacesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).ListFilePlaces(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_ListFilePlaces_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).ListFilePlaces(ctx, req.(*ListFilePlacesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_ListFiles_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListFilesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).ListFiles(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_ListFiles_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).ListFiles(ctx, req.(*ListFilesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_ReadFiles_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(ReadFilesRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(HostServiceServer).ReadFiles(m, &grpc.GenericServerStream[ReadFilesRequest, ReadFilesResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_ReadFilesServer = grpc.ServerStreamingServer[ReadFilesResponse]
+
 func _HostService_CheckStorage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CheckStorageRequest)
 	if err := dec(in); err != nil {
@@ -1961,6 +2073,14 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _HostService_CancelMove_Handler,
 		},
 		{
+			MethodName: "ListFilePlaces",
+			Handler:    _HostService_ListFilePlaces_Handler,
+		},
+		{
+			MethodName: "ListFiles",
+			Handler:    _HostService_ListFiles_Handler,
+		},
+		{
 			MethodName: "CheckStorage",
 			Handler:    _HostService_CheckStorage_Handler,
 		},
@@ -2020,6 +2140,11 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "VerifyMoveData",
 			Handler:       _HostService_VerifyMoveData_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "ReadFiles",
+			Handler:       _HostService_ReadFiles_Handler,
 			ServerStreams: true,
 		},
 	},

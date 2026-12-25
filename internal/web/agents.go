@@ -42,12 +42,17 @@ func (h *Handler) mountAgents(r chi.Router) {
 
 const maxAgentForm = 16 << 10
 
-// personHere refuses whoever is not an owner in a browser session.
+// personHere is ownerHere where agents are on.
 func (h *Handler) personHere(w http.ResponseWriter, r *http.Request) bool {
 	if h.agents == nil {
 		http.NotFound(w, r)
 		return false
 	}
+	return ownerHere(w, r)
+}
+
+// ownerHere refuses whoever is not an owner in a browser session.
+func ownerHere(w http.ResponseWriter, r *http.Request) bool {
 	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
 		http.Error(w, "Only an owner, signed in with a browser session, can do this.", http.StatusForbidden)
 		return false

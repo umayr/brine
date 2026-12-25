@@ -27,6 +27,8 @@ step() {
   image-lock) build_dill && IMAGE_LOCK_PILOT_DISPOSABLE_DOCKER=yes bash dill/scripts/image-lock-pilot.sh ;;
   private-pull-docker) build_dill && DILL_TEST_PRIVATE_PULL=yes bash dill/scripts/qualify-private-pull.sh docker ;;
   private-pull-podman) build_dill && DILL_TEST_PRIVATE_PULL=yes bash dill/scripts/qualify-private-pull.sh podman ;;
+  offsite-docker) bash dill/scripts/qualify-offsite.sh docker ;;
+  offsite-podman) bash dill/scripts/qualify-offsite.sh podman ;;
   move) bash dill/scripts/qualify-move.sh ;; # uses all three engines
   reboot) bash dill/scripts/qualify-reboot.sh ;; # engines of its own, in containers
   integration-docker)
@@ -101,6 +103,7 @@ realstack-docker|d|d
 privileged-docker|d|d
 image-lock|d|d
 private-pull-docker|d|d
+offsite-docker|d|d
 reboot|d|d
 agent|d|d
 e2e-docker|d|d
@@ -108,6 +111,7 @@ image|d|d
 integration-podman-rootful|f|f
 realstack-podman-rootful|f|f
 privileged-podman|f|f
+offsite-podman|f|f
 e2e-podman-rootful|f|fr
 move|f|dfr
 integration-podman-rootless|r|r

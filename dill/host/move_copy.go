@@ -21,22 +21,23 @@ import (
 // errStalled is why a copy in which nothing moves ends.
 var errStalled = errors.New("nothing has moved for too long")
 
-// progress ends a context when nothing has moved for moveStall.
+// progress ends a context when nothing has moved for the time stall.
 type progress struct {
 	ctx   context.Context
+	stall time.Duration
 	timer *time.Timer
 }
 
-func watch(ctx context.Context) (*progress, func()) {
+func watch(ctx context.Context, stall time.Duration) (*progress, func()) {
 	ctx, cancel := context.WithCancelCause(ctx)
-	p := &progress{ctx: ctx, timer: time.AfterFunc(moveStall, func() { cancel(errStalled) })}
+	p := &progress{ctx: ctx, stall: stall, timer: time.AfterFunc(stall, func() { cancel(errStalled) })}
 	return p, func() {
 		p.timer.Stop()
 		cancel(nil)
 	}
 }
 
-func (p *progress) moved() { p.timer.Reset(moveStall) }
+func (p *progress) moved() { p.timer.Reset(p.stall) }
 
 // writer returns w as one that does not outlast the context: the other side may
 // have stopped reading.
@@ -130,7 +131,7 @@ func (e *missingImage) Error() string {
 
 // readArchive reads what is mounted, gives the archive to w and returns its hash.
 func (c *moveCall) readArchive(ctx context.Context, mount orchestrator.HelperMount, w io.Writer) (MoveDataEnd, error) {
-	p, stop := watch(ctx)
+	p, stop := watch(ctx, moveStall)
 	defer stop()
 	pr, pw := io.Pipe()
 	type result struct {
@@ -363,7 +364,7 @@ func (c *moveCall) write(ctx context.Context, i int, r io.Reader, end func() Mov
 	if err != nil {
 		return MoveDataEnd{}, err
 	}
-	p, stop := watch(ctx)
+	p, stop := watch(ctx, moveStall)
 	defer stop()
 	in := &countingReader{r: r}
 	ended := false
@@ -496,7 +497,7 @@ func numbers(texts ...string) ([]uint64, error) {
 }
 
 func (c *moveCall) measure(ctx context.Context, mount orchestrator.HelperMount, so func(used)) (used, error) {
-	p, stop := watch(ctx)
+	p, stop := watch(ctx, moveStall)
 	defer stop()
 	var u used
 	var blocks float64

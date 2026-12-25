@@ -136,7 +136,7 @@ type HelperMount struct {
 	ReadOnly       bool
 }
 
-// HelperSpec is a short-lived container that reads or writes the data of a move.
+// HelperSpec is a short-lived container that reads or writes a stack's data.
 // It runs as root of its namespace without network, on a read-only file system
 // and with CapAdd as its only capabilities.
 type HelperSpec struct {
@@ -146,6 +146,8 @@ type HelperSpec struct {
 	Command []string // replaces the image's entrypoint
 	CapAdd  []string
 	Mounts  []HelperMount
+	// Memory, in bytes, and Processes are limits. Zero is none.
+	Memory, Processes int64
 }
 
 // HelperError is a helper that ended with another exit code than 0. Text is the

@@ -283,6 +283,15 @@ func TestBothEnginesAnswerAlike(t *testing.T) {
 	}
 	same(t, "logs", a, b)
 
+	// With the engine's times, which the fields added to the call ask for.
+	since := engine.LogOptions{Since: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+	a, errA = readAll(r.local.ReadTimedLogs(ctx, web.ID, since))
+	b, errB = readAll(r.remote.ReadTimedLogs(ctx, "web", since))
+	if errA != nil || errB != nil || !strings.HasPrefix(a, "2026-01-02T03:04:05") {
+		t.Fatal("timed logs", a, errA, errB)
+	}
+	same(t, "timed logs", a, b)
+
 	// A missing container fails when it is asked for, in the same way.
 	missing := strings.Repeat("d", 64)
 	for _, e := range []engine.Engine{r.local, r.remote} {

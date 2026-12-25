@@ -41,9 +41,18 @@ func (s *State) WriteMove(engine, stack string, data []byte) error {
 // LockMove takes the lock of whoever reads or writes the stack's data for a
 // move, or returns [ErrStackBusy] at once. It ends with the process.
 func (s *State) LockMove(engine, stack string) (*stacklock.Lock, error) {
-	lock, err := stacklock.TryAcquireAt(s.dir, s.lockKey("move-copy:"+engine, stack))
+	lock, err := stacklock.TryAcquireAt(s.dir, s.moveLockKey(engine, stack))
 	if errors.Is(err, stacklock.ErrBusy) {
 		return nil, ErrStackBusy
 	}
 	return lock, err
+}
+
+// LockedMove reports whether [State.LockMove] was ever called for the stack.
+func (s *State) LockedMove(engine, stack string) bool {
+	return stacklock.ExistsAt(s.dir, s.moveLockKey(engine, stack))
+}
+
+func (s *State) moveLockKey(engine, stack string) [32]byte {
+	return s.lockKey("move-copy:"+engine, stack)
 }

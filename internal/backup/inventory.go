@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/registrylogin"
@@ -121,6 +122,13 @@ func loadData(inventory Inventory, data string) error {
 	}
 	for _, l := range logins {
 		inventory["registry logins"] = append(inventory["registry logins"], l.Registry)
+	}
+	places, err := destinations.Open(data).List()
+	if err != nil {
+		return err
+	}
+	for _, d := range places {
+		inventory["backup destinations"] = append(inventory["backup destinations"], d.Name+" ("+d.Kind+")")
 	}
 	members, err := auth.AccountInventory(data)
 	if err != nil {

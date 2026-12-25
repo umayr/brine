@@ -28,10 +28,11 @@ type moveSide struct {
 	kind   string
 	socket string
 	bind   string
+	state  string
 }
 
 // moveSideOf opens a host on "docker unix:///…" or "podman unix:///…".
-func moveSideOf(t *testing.T, ctx context.Context, env, bind string) *moveSide {
+func moveSideOf(t *testing.T, ctx context.Context, env, bind, state string) *moveSide {
 	t.Helper()
 	kind, socket, _ := strings.Cut(os.Getenv(env), " ")
 	if socket == "" {
@@ -41,11 +42,10 @@ func moveSideOf(t *testing.T, ctx context.Context, env, bind string) *moveSide {
 	if err != nil {
 		t.Fatal("pinned Pkl required")
 	}
-	state := t.TempDir()
 	if err := errors.Join(os.Chmod(state, 0o700), os.MkdirAll(bind, 0o755)); err != nil {
 		t.Fatal(err)
 	}
-	s := &moveSide{t: t, kind: kind, socket: socket, bind: bind}
+	s := &moveSide{t: t, kind: kind, socket: socket, bind: bind, state: state}
 	s.pull(moveImage)
 	s.pull(applyImage)
 	s.h, err = host.Open(ctx, host.Options{Engine: host.EngineKind(kind), Socket: socket, StateDir: state, SecretsDir: "/run/dill/secrets",
@@ -147,8 +147,8 @@ func newMoveFixture(t *testing.T) *moveFixture {
 	}
 	f := &moveFixture{t: t, ctx: ctx, stack: fmt.Sprintf("dill-it-move-%d", time.Now().UnixNano()), root: filepath.Join(base, "project")}
 	f.id = f.newID()
-	f.old = moveSideOf(t, ctx, "DILL_TEST_MOVE_OLD", filepath.Join(base, "old"))
-	f.new = moveSideOf(t, ctx, "DILL_TEST_MOVE_NEW", filepath.Join(base, "new"))
+	f.old = moveSideOf(t, ctx, "DILL_TEST_MOVE_OLD", filepath.Join(base, "old"), t.TempDir())
+	f.new = moveSideOf(t, ctx, "DILL_TEST_MOVE_NEW", filepath.Join(base, "new"), t.TempDir())
 	schema, err := os.ReadFile(filepath.Join(repoRoot(t), "dill.pkl"))
 	if err != nil {
 		t.Fatal(err)
@@ -511,15 +511,24 @@ func TestHostMoveDamage(t *testing.T) {
 	f.ok(f.apply(f.old, host.Up))
 }
 
-// A reader that nobody waits for any more is removed when the host opens again.
+// A reader that nobody waits for any more is removed when the host opens again,
+// and that of another Dill on the same engine is not.
 func TestHostMoveSweepsHelpers(t *testing.T) {
 	f := newMoveFixture(t)
-	name := orchestrator.MoveMarkName(f.stack) + "-helper"
-	f.old.run("run", "-d", "--name", name, "--label", orchestrator.MoveHelperLabel+"="+f.stack, applyImage, "sleep", "600")
-	t.Cleanup(func() { _, _ = f.old.try("rm", "-f", name) })
-	moveSideOf(t, f.ctx, "DILL_TEST_MOVE_OLD", f.old.bind)
-	if _, err := f.old.try("container", "inspect", name); err == nil {
-		t.Fatal("the helper is still there")
+	f.survey() // reads the data, as a move does before anything else
+	start := func(stack string) string {
+		name := orchestrator.MoveMarkName(stack) + "-helper"
+		f.old.run("run", "-d", "--name", name, "--label", orchestrator.MoveHelperLabel+"="+stack, applyImage, "sleep", "600")
+		t.Cleanup(func() { _, _ = f.old.try("rm", "-f", name) })
+		return name
+	}
+	own, other := start(f.stack), start(f.stack+"-other")
+	moveSideOf(t, f.ctx, "DILL_TEST_MOVE_OLD", f.old.bind, f.old.state)
+	if _, err := f.old.try("container", "inspect", own); err == nil {
+		t.Error("the helper is still there")
+	}
+	if _, err := f.old.try("container", "inspect", other); err != nil {
+		t.Error("another Dill's helper is gone:", err)
 	}
 }
 

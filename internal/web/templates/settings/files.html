@@ -1,0 +1,36 @@
+{{template "layout.html" .}}
+
+{{define "title"}}Files — Brine{{end}}
+{{define "header"}}{{end}}
+{{define "content"}}
+<h1 class="sr-only">Settings</h1>
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "files" "SSO" .SSO)}}<div class="ui-settings-body">
+  <h2 class="ui-section-title">Files</h2>
+  <p class="set-lead">Look into the volumes and data folders of a stack, and download from them. Nothing can be changed there. Files can hold secrets, so only an owner signed in with a browser can open them, never an API token or an agent.</p>
+  {{if not .BrowserSession}}
+  <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to change this.{{else}}Authentication is disabled, so stacks' data cannot be opened.{{end}}</p>
+  {{else}}
+  {{if .Damaged}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Damaged}} Saving replaces it.</span>{{template "ui/alert-close"}}{{end}}
+  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}{{end}}
+  {{if .Done}}{{template "ui/okline" .Done}}{{end}}
+  <form class="agent-form" method="post" action="/settings/files" aria-label="Files">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <label class="agent-tool"><input type="checkbox" class="ui-switch ui-switch-accent" name="on"{{if .On}} checked{{end}} aria-describedby="files-on-note"><span><b>Open stacks' files</b><span class="set-note" id="files-on-note">Adds a Files tab to the stacks on the hosts chosen below.</span></span></label>
+    <div class="ui-field data-limit">
+      <label class="ui-label" for="files-limit"><span class="ui-label-text">Largest download, in MiB</span></label>
+      <input class="ui-input" id="files-limit" name="limit" type="number" min="1" max="1048576" step="1" value="{{.LimitMiB}}" required>
+    </div>
+    <fieldset class="agent-tools"><legend>Hosts</legend>
+      {{range .Hosts}}<label class="agent-tool"><input type="checkbox" class="ui-switch ui-switch-accent" name="host" value="{{.ID}}"{{if .On}} checked{{else if .Why}} disabled{{end}}{{if .Why}} aria-describedby="files-{{.ID}}"{{end}}><span><b>{{.Name}}{{if .Here}}{{template "ui/here"}}{{end}}</b>{{if .Why}}<span class="set-note" id="files-{{.ID}}">{{.Why}}</span>{{end}}</span></label>
+      {{else}}<p class="set-note">No host can deploy stacks.</p>{{end}}
+    </fieldset>
+    <div class="agent-save">
+      {{if .Password}}<label for="files-password">{{if .Person}}Owner password{{else}}Current password{{end}}</label>
+      <input class="ui-input" id="files-password" name="password" type="password" autocomplete="current-password" aria-describedby="files-password-note">
+      <span class="set-note" id="files-password-note">Needed to switch this on, add a host or raise the limit.</span>{{end}}
+      <div><button class="ui-button ui-button-primary" type="submit">Save</button></div>
+    </div>
+  </form>
+  {{end}}
+</div></div>
+{{end}}

@@ -8,6 +8,7 @@ type settingsPage struct{ Group, ID, Label, Href string }
 var settingsPages = []settingsPage{
 	{"This browser", "appearance", "Appearance", "/settings"},
 	{"This browser", "live-updates", "Live Updates", "/settings/live-updates"},
+	{"This browser", "logs", "Logs", "/settings/logs"},
 	{"Access", "people", "People", "/settings/people"},
 	{"Access", "tokens", "API tokens", "/settings/tokens"},
 	{"Access", "agents", "Agents", "/settings/agents"},
@@ -19,6 +20,7 @@ var settingsPages = []settingsPage{
 	{"Stacks", "groups", "Groups", "/settings/groups"},
 	{"Stacks", "updates", "Updates", "/settings/updates"},
 	{"Stacks", "reliability", "Reliability", "/settings/reliability"},
+	{"Stacks", "files", "Files", "/settings/files"},
 	{"Stacks", "source-history", "Source History", "/settings/source-history"},
 	{"Watching", "alerts", "Alerts", "/settings/alerts"},
 	{"Watching", "webhooks", "Webhooks", "/settings/webhooks"},

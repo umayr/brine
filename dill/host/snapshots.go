@@ -136,6 +136,8 @@ type snapshotFile struct {
 	Images map[string]string `json:"images,omitempty"`
 	// Restores notes the services whose data is unknown.
 	Restores map[string]*restoreNote `json:"restores,omitempty"`
+	// Commands are those of the jobs and snapshot blocks last deployed or run.
+	Commands []commandRecord `json:"commands,omitempty"`
 }
 
 func (h *Host) readSnapshots(engineID, stack string) (snapshotFile, error) {

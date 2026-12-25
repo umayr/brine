@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -321,16 +322,30 @@ func (e *DockerEngine) RestartContainer(ctx context.Context, id string) error {
 }
 
 func (e *DockerEngine) ContainerLogs(ctx context.Context, id string, follow bool, tail int) (io.ReadCloser, error) {
-	tailStr := "all"
-	if tail > 0 {
-		tailStr = fmt.Sprintf("%d", tail)
-	}
+	return e.containerLogs(ctx, id, false, LogOptions{Follow: follow, Tail: tail})
+}
+
+// ReadTimedLogs implements TimedLogReader.
+func (e *DockerEngine) ReadTimedLogs(ctx context.Context, id string, o LogOptions) (io.ReadCloser, error) {
+	return e.containerLogs(ctx, id, true, o)
+}
+
+func (e *DockerEngine) containerLogs(ctx context.Context, id string, times bool, o LogOptions) (io.ReadCloser, error) {
 	opts := container.LogsOptions{
 		ShowStdout: true,
 		ShowStderr: true,
-		Follow:     follow,
-		Tail:       tailStr,
-		Timestamps: false,
+		Follow:     o.Follow,
+		Tail:       "all",
+		Timestamps: times,
+	}
+	if o.Tail > 0 {
+		opts.Tail = strconv.Itoa(o.Tail)
+	}
+	if !o.Since.IsZero() {
+		opts.Since = o.Since.UTC().Format(time.RFC3339Nano)
+	}
+	if !o.Until.IsZero() {
+		opts.Until = o.Until.UTC().Format(time.RFC3339Nano)
 	}
 	rc, err := e.cli.ContainerLogs(ctx, id, opts)
 	if err != nil {

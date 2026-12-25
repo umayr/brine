@@ -16,7 +16,7 @@ class PackageTests(unittest.TestCase):
             root = Path(td) / 'checkout'
             (root / 'scripts').mkdir(parents=True)
             (root / 'internal/loader').mkdir(parents=True)
-            for file in ('scripts/package-schema.py', 'scripts/install-pkl.py', 'PklProject', 'dill.pkl', 'internal/loader/pkl-toolchain.json'):
+            for file in ('scripts/package-schema.py', 'scripts/install-pkl.py', 'PklProject', 'dill.pkl', 'offsite.pkl', 'rclone.pkl', 'restic.pkl', 'internal/loader/pkl-toolchain.json'):
                 shutil.copyfile(ROOT / file, root / file)
             (root / 'secret.key').write_text('synthetic secret')
             (root / '.worktree').mkdir()
@@ -31,9 +31,20 @@ class PackageTests(unittest.TestCase):
             publisher.validate_schema_artifacts('9.9.9', [root / 'one' / ('dill@9.9.9' + suffix) for suffix in ('.zip', '.zip.sha256', '', '.sha256')])
             archive = root / 'one/dill@9.9.9.zip'
             with zipfile.ZipFile(archive) as z:
-                self.assertEqual(z.namelist(), ['dill.pkl'])
+                self.assertEqual(sorted(z.namelist()), ['dill.pkl', 'offsite.pkl', 'rclone.pkl', 'restic.pkl'])
             module = root / 'test.pkl'
-            module.write_text('amends "modulepath:/dill.pkl"\nconfig { name = "smoke"; engine = "docker"; services { ["web"] { image = "nginx" } } }\n')
+            module.write_text('''amends "modulepath:/dill.pkl"
+import "modulepath:/restic.pkl"
+import "modulepath:/rclone.pkl"
+local r = (restic) { name = "smoke"; address = "/repo" }
+local c = (rclone) { name = "smoke"; address = "nas:backups" }
+config {
+  name = "smoke"
+  engine = "docker"
+  jobs { ["a"] = r.backupJob; ["b"] = r.initJob; ["c"] = r.toolsJob; ["d"] = c.backupJob; ["e"] = c.initJob; ["f"] = c.toolsJob }
+  services { ["web"] { image = "nginx"; snapshot = r.snapshot }; ["db"] { image = "nginx"; snapshot = c.snapshot } }
+}
+''')
             subprocess.run([os.environ.get('PKL', 'pkl'), 'eval', '--module-path', str(archive), str(module)], check=True, stdout=subprocess.DEVNULL)
 
 

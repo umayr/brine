@@ -21,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/catalog"
 	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -135,6 +136,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	h.EnableAudit(auditLog)
 	logins := registrylogin.Open(cfg.DataDir)
 	h.EnableRegistryLogins(logins)
+	h.EnableDestinations(destinations.Open(cfg.DataDir))
 	var catalogs *catalog.Sources
 	if gr != nil {
 		gr.Credentials = gitcred.Open(cfg.DataDir)

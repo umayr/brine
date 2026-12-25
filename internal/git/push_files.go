@@ -58,10 +58,11 @@ func refusal(report string) string {
 	return ""
 }
 
-// commitTree makes a commit of tree, as Brine where Git knows no author.
+// commitTree makes a commit of tree, as Brine where Git was told no author. Git
+// would make one up from the names of the user and the machine.
 func (r *Runner) commitTree(ctx context.Context, repoDir, tree, parent, message string) (string, error) {
-	identity := []string{"--git-dir=.git"}
-	if _, err := r.output(ctx, repoDir, "--git-dir=.git", "var", "GIT_COMMITTER_IDENT"); err != nil {
+	identity := []string{"--git-dir=.git", "-c", "user.useConfigOnly=true"}
+	if _, err := r.output(ctx, repoDir, append(identity, "var", "GIT_COMMITTER_IDENT")...); err != nil {
 		identity = append(identity, "-c", "user.name=Brine", "-c", "user.email=brine@localhost")
 	}
 	out, err := r.output(ctx, repoDir, append(identity, "commit-tree", tree, "-p", parent, "-m", message)...)

@@ -6,7 +6,9 @@ them in a container. It works on Brine's own host and on paired hosts whose agen
 reports it.
 
 **A snapshot is not a backup.** Data goes where your command puts it, often the
-same disk. See also [known limits](known-limits.md).
+same disk. To send it to another machine, use the
+[restic and rclone blocks](offsite-backups.md). See also
+[known limits](known-limits.md).
 
 ## The recipe
 

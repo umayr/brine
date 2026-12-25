@@ -5,18 +5,26 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // ServeAttachment sends data as a download of the bytes it holds: never as a
 // page, whatever the name or the content, so a kept file cannot run in the
 // operator's session.
 func ServeAttachment(w http.ResponseWriter, name string, data []byte) {
+	AttachmentHeaders(w, name)
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	_, _ = w.Write(data)
+}
+
+// AttachmentHeaders are those of such a download.
+func AttachmentHeaders(w http.ResponseWriter, name string) {
 	safe := strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f || r == '"' || r == '\\' || r == '/' {
+		if !unicode.IsPrint(r) || r == '"' || r == '\\' || r == '/' {
 			return '_'
 		}
 		return r
-	}, name)
+	}, strings.ToValidUTF8(name, "_"))
 	if safe == "" || safe == "." || safe == ".." {
 		safe = "download"
 	}
@@ -26,6 +34,4 @@ func ServeAttachment(w http.ResponseWriter, name string, data []byte) {
 	h.Set("Content-Security-Policy", "sandbox")
 	h.Set("Cache-Control", "no-store")
 	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": safe}))
-	h.Set("Content-Length", strconv.Itoa(len(data)))
-	_, _ = w.Write(data)
 }

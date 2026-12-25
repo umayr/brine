@@ -131,7 +131,11 @@ func (f *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write(append(header, text...))
 			w.(http.Flusher).Flush()
 		}
-		frame("hello\n")
+		if r.URL.Query().Get("timestamps") == "1" {
+			frame("2026-01-02T03:04:05.000000006Z hello\n")
+		} else {
+			frame("hello\n")
+		}
 		if r.URL.Query().Get("follow") == "1" {
 			<-r.Context().Done()
 			select {

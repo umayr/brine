@@ -74,7 +74,7 @@ func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*age
 	if a.rollback {
 		actions = append(actions, "recover")
 	}
-	features := []agentapi.Feature{agentapi.Feature_FEATURE_SAVED_LOGINS, agentapi.Feature_FEATURE_DISK_USAGE}
+	features := []agentapi.Feature{agentapi.Feature_FEATURE_SAVED_LOGINS, agentapi.Feature_FEATURE_DISK_USAGE, agentapi.Feature_FEATURE_FILES}
 	if a.rollback {
 		features = append(features, agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS, agentapi.Feature_FEATURE_STORAGE)
 	}

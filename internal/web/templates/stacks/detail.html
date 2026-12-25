@@ -163,13 +163,14 @@
     {{if .CanRun}}<button type="button" id="tab-Compose" role="tab" aria-controls="panel-Compose" aria-selected="{{not $overview}}" tabindex="{{if $overview}}-1{{else}}0{{end}}" data-stack-tab="Compose" data-key="c" data-tip="Compose (c)">Compose</button>{{end}}
     <button type="button" id="tab-Logs" role="tab" aria-controls="panel-Logs" aria-selected="false" tabindex="-1" data-stack-tab="Logs" data-key="l" data-tip="Logs (l)">Logs</button>
     {{if .CanOwn}}<button type="button" id="tab-Variables" role="tab" aria-controls="panel-Variables" aria-selected="false" tabindex="-1" data-stack-tab="Variables" data-behind>Variables{{if not .Variables.Unavailable}}<span class="ui-tab-count" aria-hidden="true">{{len .Variables.Rows}}</span>{{end}}</button>{{end}}
+    {{if .DataFiles}}<button type="button" id="tab-Files" role="tab" aria-controls="panel-Files" aria-selected="false" tabindex="-1" data-stack-tab="Files" data-behind>Files</button>{{end}}
     <button type="button" id="tab-History" role="tab" aria-controls="panel-History" aria-selected="false" tabindex="-1" data-stack-tab="History" data-behind>History</button>
     <button type="button" id="tab-Backups" role="tab" aria-controls="panel-Backups" aria-selected="false" tabindex="-1" data-stack-tab="Backups" data-behind>Backups</button>
     {{if .CanRun}}<button type="button" id="tab-Plan" role="tab" aria-controls="panel-Plan" aria-selected="false" tabindex="-1" data-stack-tab="Plan" hidden>Plan</button>{{end}}
   </div>
   <details class="stack-more-tabs">
     <summary><span data-more-label>More</span> {{icon "chevron-down"}}</summary>
-    <div>{{if .CanOwn}}<button type="button" data-more-tab="Variables">Variables</button>{{end}}<button type="button" data-more-tab="History">History</button><button type="button" data-more-tab="Backups">Backups</button></div>
+    <div>{{if .CanOwn}}<button type="button" data-more-tab="Variables">Variables</button>{{end}}{{if .DataFiles}}<button type="button" data-more-tab="Files">Files</button>{{end}}<button type="button" data-more-tab="History">History</button><button type="button" data-more-tab="Backups">Backups</button></div>
   </details>
   </div>
   <section id="panel-Overview" role="tabpanel" aria-labelledby="tab-Overview" tabindex="0" class="stack-section"{{if ne .DefaultTab "Overview"}} hidden{{end}}>
@@ -357,10 +358,10 @@
 
   <section id="panel-Logs" role="tabpanel" aria-labelledby="tab-Logs" tabindex="0" class="stack-section" hidden>
     <div class="stack-logs-pick" id="stack-logs">
-      <label><span>Container</span> <select id="stack-logs-container" class="ui-select">{{template "ui/stack-log-options" .Overview}}</select></label>
+      <label><span>Show</span> <select id="stack-logs-container" class="ui-select">{{template "ui/stack-log-options" .Overview}}</select></label>
     </div>
     <p class="stack-empty" id="stack-logs-none" hidden>{{if .Overview.Head.Known}}No containers to read logs from.{{else}}Which containers there are is not known, so no logs can be read.{{end}}</p>
-    {{template "ui/log-viewer" (dict "Label" (printf "Container logs of %s" $name) "Manual" true)}}
+    {{template "ui/log-viewer" (dict "Label" (printf "Container logs of %s" $name) "Manual" true "Stack" $name)}}
   </section>
 
   {{if .CanOwn}}
@@ -411,6 +412,18 @@
   </section>
   {{end}}
 
+  {{if .DataFiles}}
+  <section id="panel-Files" role="tabpanel" aria-labelledby="tab-Files" tabindex="0" class="stack-section" hidden>
+    <p class="stack-help">What this stack's containers have stored on {{.HostName}}. Files can hold secrets, and one that an app writes to right now can be part old and part new.</p>
+    <p id="stack-data-failed" class="data-failed" role="alert"></p>
+    <div id="stack-data" hx-post="/web/stacks/{{$name}}/data" hx-trigger="intersect once" hx-target="this" hx-swap="innerHTML settle:0ms" hx-sync="this:replace" hx-indicator="#stack-data-reading" hx-history="false" hx-request='{"timeout":150000}'
+      hx-on::before-request="document.getElementById('stack-data-failed').textContent = ''"
+      hx-on::send-error="document.getElementById('stack-data-failed').textContent = 'Brine could not be reached. Try again.'"
+      hx-on::timeout="document.getElementById('stack-data-failed').textContent = 'The host did not answer in time. Try again.'"
+      hx-on::response-error="document.getElementById('stack-data-failed').textContent = 'This could not be opened. Reload the page: it may have been switched off, or your session ended.'"></div>
+    <p id="stack-data-reading" class="htmx-indicator stack-help" role="status">Reading…</p>
+  </section>
+  {{end}}
   <section id="panel-History" role="tabpanel" aria-labelledby="tab-History" tabindex="0" class="stack-section" hidden>
     {{if and (or .Stack.Host .LocalDeploy) (not .Owner)}}
     <p class="ui-action-note" id="stack-history-owner">{{icon "info"}}<span>Deploy history and snapshots are read only for the signed-in owner, so they are not shown here.</span></p>
@@ -523,6 +536,7 @@
 {{if or .Stack.Host .LocalDeploy}}<script src="/static/host-deploy.js" defer></script>{{end}}
 {{if and .HostDeploy .CanRun}}{{template "network-slot"}}{{end}}
 <script src="/static/stack-containers-view.js" defer></script>
+<script src="/static/log-prefs.js" defer></script>
 <script src="/static/log-viewer.js" defer></script>
 <script>
 function reportGitSettingsUnconfirmed() {

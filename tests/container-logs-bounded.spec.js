@@ -11,16 +11,17 @@ test('log viewer bounds rows and UTF-8 text, snapshots while paused, and never r
     };
   });
   await page.goto(new URL('/containers/grafana', base).href);
-  await page.evaluate(() => { for (let i = 0; i < 1001; i++) window.logStreams[0].onmessage({ data: `<div class="log-line">line ${i}</div>` }); });
-  await expect(page.locator('#log-container .log-line')).toHaveCount(1000);
+  const send = (stream, texts) => page.evaluate(([stream, texts]) => window.logStreams[stream].onmessage({ data: JSON.stringify({ lines: texts.map(text => [0, '', text, false]) }) }), [stream, texts]);
+  await send(0, Array.from({ length: 5001 }, (_, i) => `line ${i}`));
+  await expect(page.locator('#log-container .log-line')).toHaveCount(5000);
   await expect(page.locator('#log-container .log-line').first()).toHaveText('line 1');
-  await page.locator('#log-filter').fill('line 1000');
+  await page.locator('#log-filter').fill('line 5000');
   await expect(page.locator('#log-container .log-line').last()).toBeVisible();
+  await send(0, ['other']);
+  await expect(page.locator('#log-container .log-line').last()).toBeHidden();
   await page.locator('#log-filter').fill('');
   await page.getByRole('button', { name: 'clear', exact: true }).click();
-  await page.evaluate(() => {
-    for (const letter of ['é', 'ç']) window.logStreams[0].onmessage({ data: `<div class="log-line">${letter.repeat(300000)}</div>` });
-  });
+  for (const letter of ['é', 'ç']) await send(0, [letter.repeat(600000)]);
   await expect(page.locator('#log-container .log-line')).toHaveCount(1);
   await expect(page.locator('#log-retention')).toBeVisible();
 
@@ -66,6 +67,7 @@ test('a stream that sends no line says so, and a failed one says nothing about t
   await page.evaluate(() => window.logStreams[1].listeners['stream-error']());
   await expect(empty).toBeHidden();
   await page.getByRole('button', { name: 'reload', exact: true }).click();
-  await page.evaluate(() => { window.logStreams[2].onopen(); window.logStreams[2].onmessage({ data: '<div class="log-line">hello</div>' }); });
+  await page.evaluate(() => { window.logStreams[2].onopen(); window.logStreams[2].onmessage({ data: '{"lines":[[0,"","<b>hello</b>",false]]}' }); });
+  await expect(page.locator('#log-container .log-line')).toHaveText('<b>hello</b>');
   await expect(empty).toBeHidden();
 });
