@@ -21,12 +21,6 @@ const (
 // and neither removed nor put back.
 var ErrInterruptedUpdate = errors.New("an update that can be rolled back is running or was interrupted")
 
-// RenameEngine is the capability an update that can be rolled back needs.
-type RenameEngine interface {
-	// RenameContainer gives the container with this ID another name.
-	RenameContainer(ctx context.Context, id, name string) error
-}
-
 // PreviousName is the name a replaced container has while it is set aside.
 func PreviousName(name string, running bool) string {
 	if running {

@@ -1,21 +1,13 @@
 package core
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"testing"
 
 	"github.com/umayr/brine/dill/internal/config"
-	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/plan"
 )
-
-type noRename struct{ orchestrator.Engine }
-
-type canRename struct{ orchestrator.Engine }
-
-func (canRename) RenameContainer(context.Context, string, string) error { return nil }
 
 func TestCheckRollback(t *testing.T) {
 	jobs := func(phase, change string) *config.LifecycleHooks {
@@ -32,21 +24,19 @@ func TestCheckRollback(t *testing.T) {
 	for name, tc := range map[string]struct {
 		services map[string]*config.Service
 		changes  []plan.Change
-		engine   DeployEngine
 		want     string // "" is allowed
 	}{
-		"plain":           {map[string]*config.Service{"web": {}}, []plan.Change{{Service: "web", Kind: plan.KindRecreate}}, canRename{}, ""},
-		"no rename":       {map[string]*config.Service{"web": {}}, []plan.Change{{Service: "web", Kind: plan.KindRecreate}}, noRename{}, "cannot rename"},
-		"removal":         {map[string]*config.Service{"web": {}}, []plan.Change{{Service: "old", Kind: plan.KindRemove}}, canRename{}, "removes old"},
-		"network owner":   {shared, []plan.Change{{Service: "vpn", Kind: plan.KindRecreate}}, canRename{}, "shares its network"},
-		"owner's user":    {shared, []plan.Change{{Service: "app", Kind: plan.KindRecreate}}, canRename{}, "uses the network"},
-		"owner untouched": {shared, []plan.Change{{Service: "vpn", Kind: plan.KindNoop}}, canRename{}, ""},
-		"job before":      {map[string]*config.Service{"web": {Hooks: jobs("beforeUp", "replace")}}, []plan.Change{{Service: "web", Kind: plan.KindRecreate}}, canRename{}, `job "migrate"`},
-		"job after":       {map[string]*config.Service{"web": {Hooks: jobs("afterUp", "replace")}}, []plan.Change{{Service: "web", Kind: plan.KindRecreate}}, canRename{}, `job "migrate"`},
-		"job not run":     {map[string]*config.Service{"web": {Hooks: jobs("beforeUp", "create")}}, []plan.Change{{Service: "web", Kind: plan.KindRecreate}}, canRename{}, ""},
+		"plain":           {map[string]*config.Service{"web": {}}, []plan.Change{{Service: "web", Kind: plan.KindRecreate}}, ""},
+		"removal":         {map[string]*config.Service{"web": {}}, []plan.Change{{Service: "old", Kind: plan.KindRemove}}, "removes old"},
+		"network owner":   {shared, []plan.Change{{Service: "vpn", Kind: plan.KindRecreate}}, "shares its network"},
+		"owner's user":    {shared, []plan.Change{{Service: "app", Kind: plan.KindRecreate}}, "uses the network"},
+		"owner untouched": {shared, []plan.Change{{Service: "vpn", Kind: plan.KindNoop}}, ""},
+		"job before":      {map[string]*config.Service{"web": {Hooks: jobs("beforeUp", "replace")}}, []plan.Change{{Service: "web", Kind: plan.KindRecreate}}, `job "migrate"`},
+		"job after":       {map[string]*config.Service{"web": {Hooks: jobs("afterUp", "replace")}}, []plan.Change{{Service: "web", Kind: plan.KindRecreate}}, `job "migrate"`},
+		"job not run":     {map[string]*config.Service{"web": {Hooks: jobs("beforeUp", "create")}}, []plan.Change{{Service: "web", Kind: plan.KindRecreate}}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := checkRollback(&Config{Services: tc.services}, &plan.Plan{Changes: tc.changes}, tc.engine)
+			err := checkRollback(&Config{Services: tc.services}, &plan.Plan{Changes: tc.changes})
 			if tc.want == "" {
 				if err != nil {
 					t.Fatal(err)

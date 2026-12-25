@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
-	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // cutEngine calls at when a change reaches it. Like a real engine it finishes
@@ -157,5 +156,3 @@ func (e *stopContext) StopService(ctx context.Context, ref string) error {
 	e.err = errors.Join(e.err, ctx.Err())
 	return err
 }
-
-var _ orchestrator.RenameEngine = (*stopContext)(nil)

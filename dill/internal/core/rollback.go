@@ -35,12 +35,9 @@ var ErrInterruptedUpdate = orchestrator.ErrInterruptedUpdate
 
 // checkRollback refuses, before any change to the stack, what restoring
 // containers does not undo.
-func checkRollback(cfg *Config, p *plan.Plan, engine DeployEngine) error {
+func checkRollback(cfg *Config, p *plan.Plan) error {
 	refuse := func(format string, args ...any) error {
 		return fmt.Errorf("%w: %s", ErrRollbackUnsupported, fmt.Sprintf(format, args...))
-	}
-	if _, ok := engine.(orchestrator.RenameEngine); !ok {
-		return refuse("the engine cannot rename containers")
 	}
 	owns := map[string]string{}
 	for name, svc := range cfg.Services {

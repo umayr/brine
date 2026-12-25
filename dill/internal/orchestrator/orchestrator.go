@@ -215,6 +215,9 @@ type Engine interface {
 	// RemoveService removes the stopped container identified by name or ID.
 	RemoveService(ctx context.Context, name string) error
 
+	// RenameContainer gives the container with this ID another name.
+	RenameContainer(ctx context.Context, id, name string) error
+
 	// IsReady looks up a container by name or ID and reports whether it is usable.
 	// If hasHealthCheck is true, the container must reach "healthy" status;
 	// otherwise running state is sufficient.

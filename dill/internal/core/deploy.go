@@ -412,7 +412,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		o.Planned(filtered)
 	}
 	if o.Rollback {
-		if err := checkRollback(cfg, filtered, engine); err != nil {
+		if err := checkRollback(cfg, filtered); err != nil {
 			return err
 		}
 	}
