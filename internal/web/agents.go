@@ -174,12 +174,9 @@ func (h *Handler) tokenStacks() (out []tokenStack) {
 // createAgentToken makes a token that only proposes changes.
 func (h *Handler) createAgentToken(r *http.Request, name string, life time.Duration) (string, error) {
 	p := auth.Proposal{Logs: r.PostFormValue("logs") == "on", Values: r.PostFormValue("values") == "on", New: r.PostFormValue("new_stacks") == "on"}
-	for _, stack := range r.PostForm["stack"] {
-		st, err := h.store.Get(stack)
-		if err != nil {
-			return "", auth.ErrProposal
-		}
-		p.Stacks = append(p.Stacks, auth.BoundStack{Name: st.Name, Made: st.CreatedAt})
+	var ok bool
+	if p.Stacks, ok = h.boundStacks(r.PostForm["stack"]); !ok {
+		return "", auth.ErrProposal
 	}
 	return h.auth.CreateProposeToken(r, r.PostFormValue("password"), name, p, life)
 }
@@ -189,18 +186,32 @@ func tokenRole(t auth.Token) string {
 	if t.Proposal != nil {
 		return "agent"
 	}
+	if t.Limit != nil {
+		return "limited"
+	}
 	return t.Role.String()
 }
 
-// tokenScope says what a token for an agent is for.
-func tokenScope(p *auth.Proposal) string {
+func stackNames(stacks []auth.BoundStack) (out []string) {
+	for _, s := range stacks {
+		out = append(out, s.Name)
+	}
+	return out
+}
+
+// tokenScope says what a limited token, or one for an agent, is for.
+func tokenScope(t auth.Token) string {
+	if l := t.Limit; l != nil {
+		if l.All {
+			return l.Right.String() + ", all stacks"
+		}
+		return l.Right.String() + ": " + strings.Join(stackNames(l.Stacks), ", ")
+	}
+	p := t.Proposal
 	if p == nil {
 		return ""
 	}
-	var parts []string
-	for _, s := range p.Stacks {
-		parts = append(parts, s.Name)
-	}
+	parts := stackNames(p.Stacks)
 	if p.New {
 		parts = append(parts, "new stacks")
 	}

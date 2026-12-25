@@ -48,10 +48,14 @@ func (s *Server) keptSamples(target webhooks.Resource, stacks map[string]*store.
 	for name, list := range containers {
 		st := stacks[name]
 		sample := keptSample{stack: st, res: webhooks.Resource{ID: webhookStackID(st), Name: name, Kind: "stack"}, target: target}
+		sample.ready = true
 		for i, c := range list {
 			service, _, _, running, ok := web.AppContainer(c, name, false)
 			if !ok {
 				continue
+			}
+			if h := health[name][i]; c.State != "running" || h.Availability == "unavailable" || h.Value != nil && *h.Value != "healthy" && *h.Value != "none" && *h.Value != "" {
+				sample.ready = false
 			}
 			switch h := health[name][i]; {
 			case c.State == "running" && h.Availability == "unavailable":
@@ -78,6 +82,13 @@ func (s *Server) keptSamples(target webhooks.Resource, stacks map[string]*store.
 }
 
 type keeperOf struct{ s *Server }
+
+func (w keeperOf) Before(stackID string) ([]string, error) {
+	if w.s.web.Groups() == nil {
+		return nil, nil
+	}
+	return w.s.web.Groups().Before(stackID)
+}
 
 func (w keeperOf) Settings(ctx context.Context, stackID string) (webhooks.Reliability, error) {
 	all, err := w.s.webhooks.Reliability(ctx)

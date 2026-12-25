@@ -67,6 +67,21 @@ h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 #factors .ui-field-row { margin-top: var(--space-5); }
 #factors .ui-table + .set-note { margin-top: var(--space-3); }
 .ui-settings-body .set-days { width: 6rem; flex: none; }
+.group-card > details > summary { cursor: pointer; font-size: var(--font-size-sm); }
+.group-card > details > form, .group-card > details > p { margin-block: var(--space-2); }
+.group-card > form > button { justify-self: start; }
+.group-note { white-space: pre-line; }
+.group-members { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.group-members li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.group-members a { flex: 0 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.group-members button[aria-disabled="true"] { opacity: 0.35; cursor: default; }
+.group-position { min-width: 1.5rem; color: var(--text-dim); font-size: var(--font-size-sm); }
+.group-member-note { flex-basis: 100%; padding-inline-start: var(--space-7); color: var(--text-muted); font-size: var(--font-size-sm); }
+.group-rule { display: grid; gap: var(--space-3); max-width: 40rem; }
+.group-rule fieldset { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); min-width: 0; margin: 0; padding: 0; border: 0; }
+.group-rule legend { padding: 0 0 var(--space-1); color: var(--text-muted); font-size: var(--font-size-sm); }
+.set-only:not(:last-child)::after { content: ","; }
+.set-limits > summary { cursor: pointer; font-size: var(--font-size-sm); }
 
 /* Backup destinations. */
 .dest-list { margin-top: var(--space-8); }

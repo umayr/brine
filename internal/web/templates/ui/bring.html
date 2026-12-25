@@ -1,0 +1,25 @@
+{{/* ui/bring-facts: what a review says of one app. Data: web.bringApp. */ -}}
+{{define "ui/bring-facts"}}{{if .Shared}}{{template "ui/alert-open" (dict "Level" (or (and .Together "wrong") "waiting") "Role" "status")}}<b>{{if .Together}}These services cannot be split{{else}}Shared with containers outside this stack{{end}}</b>{{template "ui/alert-more"}}
+  <ul class="nf-compose-list">{{range .Shared}}<li>{{if .Name}}{{if eq .Kind "network"}}Network{{else}}Volume{{end}} <span class="ui-mono">{{.Name}}</span>. {{end}}{{.Text}}</li>{{end}}</ul>
+  {{if not .Together}}{{with .Made}}<div>Made by Compose: <span class="ui-mono">{{.}}</span>. Brine never deletes what Compose made. Do not run <span class="ui-mono">docker compose down</span> while something still uses it.</div>{{end}}{{end}}{{template "ui/alert-end"}}{{end}}
+{{if .Blockers}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<b>Dill cannot do all this app uses</b>{{template "ui/alert-more"}}
+  <ul class="nf-compose-list">{{range .Blockers}}<li>{{.}}</li>{{end}}</ul>{{template "ui/alert-end"}}{{end}}
+{{if or .Volumes .Folders .Variables}}<dl class="bring-facts">
+  {{if .Volumes}}<dt>Volumes, kept</dt><dd class="ui-mono">{{range .Volumes}}<span>{{.}}</span>{{end}}</dd>{{end}}
+  {{if .Folders}}<dt>Folders, kept</dt><dd class="ui-mono">{{range .Folders}}<span>{{.}}</span>{{end}}</dd>{{end}}
+  {{if .Variables}}<dt>Variables</dt><dd class="ui-mono">{{range .Variables}}<span>{{.Name}}</span>{{end}}</dd>{{end}}
+</dl>{{end}}
+{{if or .Secrets .Notes}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<b>Check before you create</b>{{template "ui/alert-more"}}
+  <ul class="nf-compose-list">
+    {{range .Secrets}}<li><span class="ui-mono">{{.Service}}</span> · <span class="ui-mono">{{.Key}}</span> looks like a secret. {{if .Variable}}It is the variable <span class="ui-mono">{{.Variable}}</span>, which is not for passwords: move it to a secret file.{{else}}It is written in the recipe in plain text.{{end}}</li>{{end}}
+    {{range .Notes}}<li>{{.}}</li>{{end}}
+  </ul>{{template "ui/alert-end"}}{{end}}{{end}}
+
+{{/* ui/bring-start: what a stack brought in starts with. Data: web.bringStartView. */ -}}
+{{define "ui/bring-start"}}<fieldset class="bring-start">
+  <input type="hidden" name="start" value="yes">
+  <label class="stack-check"><input type="checkbox" class="ui-checkbox ui-checkbox-sm" name="auto_rollback"{{if .AutoRollback}} checked{{end}}><span>Roll back an automatic deploy that fails</span></label>
+  {{if .RuleOff}}<p class="ui-form-hint">{{.RuleOff}}</p>{{else}}
+  <label class="stack-check"><input type="checkbox" class="ui-checkbox ui-checkbox-sm" name="rule"{{if .Rule}} checked{{end}}><span>Update by itself</span></label>
+  <div class="stack-update-rule-edit bring-rule">{{template "ui/update-rule-fields" .}}</div>{{end}}
+</fieldset>{{end}}

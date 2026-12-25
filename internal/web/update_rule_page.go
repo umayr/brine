@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -20,14 +22,35 @@ import (
 // sees it; an owner's browser session sets it.
 
 // updateRuleForm is a rule as it is typed and answered.
-type updateRuleForm struct {
-	Steps []string `json:"steps"`
-	Days  []string `json:"days"`
-	From  string   `json:"from"`
-	Until string   `json:"until"`
-	Zone  string   `json:"zone"`
-	// WaitDays is nil for as in Settings.
-	WaitDays *int `json:"wait_days"`
+type updateRuleForm groups.Rule
+
+// ruleTrigger is the schedule of a rule, without the stack it is for.
+func ruleTrigger(f updateRuleForm) webhooks.Trigger {
+	return webhooks.Trigger{Action: webhooks.ActionAutoUpdate, Enabled: true, Steps: f.Steps, Days: f.Days, Until: f.Until,
+		WaitDays: f.WaitDays, Schedule: &webhooks.DailySchedule{At: f.From, Zone: strings.TrimSpace(f.Zone)}}
+}
+
+const badRule = "Choose at least one step and one day, two times, an IANA time zone such as Europe/London, and a wait of 0 to 30 days or none."
+
+// readRuleForm is a rule as a form sends it.
+func readRuleForm(form url.Values) updateRuleForm {
+	f := updateRuleForm{Steps: form["steps"], Days: form["days"], From: form.Get("from"), Until: form.Get("until"), Zone: form.Get("zone")}
+	if wait := strings.TrimSpace(form.Get("wait")); wait != "" {
+		days, err := strconv.Atoi(wait)
+		if err != nil {
+			days = -1 // refused as out of range
+		}
+		f.WaitDays = &days
+	}
+	return f
+}
+
+// ruleOf is the trigger of a stack's rule on the target it has now.
+func ruleOf(st *store.Stack, target string, f updateRuleForm) webhooks.Trigger {
+	t := ruleTrigger(f)
+	name := "Updates of " + st.Name
+	t.Name, t.StackID, t.TargetID = name[:min(len(name), 100)], webhooks.StackID(st.Name, st.CreatedAt), target
+	return t
 }
 
 // ruleRefusal is an update that the rule left to a person.
@@ -48,6 +71,12 @@ type updateRuleView struct {
 	// Off says why no rule can be set, and Idle why the one set does nothing.
 	Off  string `json:"unavailable,omitempty"`
 	Idle string `json:"idle,omitempty"`
+	// Group names the group the rule is from, and Choices the groups with a
+	// rule where the stack is in more than one.
+	Group   string       `json:"from_group,omitempty"`
+	Choices []ruleSource `json:"group_choices,omitempty"`
+	// GroupsUnread says that the stack's groups cannot be read.
+	GroupsUnread bool `json:"groups_unreadable,omitempty"`
 	// Waiting are the versions it has not taken as they are too new, and
 	// DefaultWait the days of a rule with none of its own.
 	Waiting     []waitingUpdate `json:"waiting"`
@@ -65,6 +94,13 @@ type updateRuleView struct {
 	Saved bool           `json:"-"`
 	Form  updateRuleForm `json:"-"`
 	may
+}
+
+// ruleSource is a group whose rule a stack can have.
+type ruleSource struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Chosen bool   `json:"chosen"`
 }
 
 // Text is the rule in words.
@@ -94,27 +130,32 @@ type ruleChoice struct {
 	On                 bool
 }
 
-func (v updateRuleView) StepChoices() []ruleChoice {
+func (f updateRuleForm) StepChoices() []ruleChoice {
 	var out []ruleChoice
 	for i, label := range []string{"Same tag", "Patch", "Minor"} {
 		step := webhooks.UpdateSteps[i]
-		out = append(out, ruleChoice{"steps", step, label, slices.Contains(v.Form.Steps, step)})
+		out = append(out, ruleChoice{"steps", step, label, slices.Contains(f.Steps, step)})
 	}
 	return out
 }
 
-func (v updateRuleView) DayChoices() []ruleChoice {
+func (f updateRuleForm) DayChoices() []ruleChoice {
 	var out []ruleChoice
 	for _, day := range webhooks.UpdateDays {
-		out = append(out, ruleChoice{"days", day, dayName(day), slices.Contains(v.Form.Days, day)})
+		out = append(out, ruleChoice{"days", day, dayName(day), slices.Contains(f.Days, day)})
 	}
 	return out
+}
+
+// firstRule is what the form of a stack without a rule offers.
+func firstRule() updateRuleForm {
+	return updateRuleForm{Steps: []string{webhooks.StepSame}, Days: webhooks.UpdateDays, From: "03:00", Until: "05:00", Zone: "UTC"}
 }
 
 // updateRuleView reads the stack's rule and what came of it.
 func (h *Handler) updateRuleView(ctx context.Context, st *store.Stack) updateRuleView {
 	v := updateRuleView{Stack: st.Name, may: mayOfContext(ctx), Refusals: []ruleRefusal{}, Waiting: []waitingUpdate{}, DefaultWait: h.waitDays(nil),
-		Form: updateRuleForm{Steps: []string{webhooks.StepSame}, Days: webhooks.UpdateDays, From: "03:00", Until: "05:00", Zone: "UTC"}}
+		Form: firstRule()}
 	if h.webhooks == nil {
 		v.Off = "Updates by themselves use Brine's schedules, which need webhooks to be enabled in the server configuration."
 		return v
@@ -127,6 +168,7 @@ func (h *Handler) updateRuleView(ctx context.Context, st *store.Stack) updateRul
 		return v
 	}
 	v.Refusals = refusals
+	h.ruleSources(&v, id, t)
 	never := ruleNever(st)
 	if t == nil {
 		v.Off = never
@@ -217,9 +259,7 @@ func (h *Handler) saveUpdateRule(ctx context.Context, st *store.Stack, f updateR
 	if err != nil {
 		return http.StatusServiceUnavailable, "The current rule cannot be read."
 	}
-	name := "Updates of " + st.Name
-	t := webhooks.Trigger{Name: name[:min(len(name), 100)], StackID: id, TargetID: targets.BackupTargetID(st), Action: webhooks.ActionAutoUpdate, Enabled: true,
-		Steps: f.Steps, Days: f.Days, Until: f.Until, WaitDays: f.WaitDays, Schedule: &webhooks.DailySchedule{At: f.From, Zone: strings.TrimSpace(f.Zone)}}
+	t := ruleOf(st, targets.BackupTargetID(st), f)
 	if old != nil {
 		t.ID, t.Version = old.ID, old.Version
 	}
@@ -230,7 +270,7 @@ func (h *Handler) saveUpdateRule(ctx context.Context, st *store.Stack, f updateR
 	}
 	switch _, _, err := h.webhooks.SaveTrigger(ctx, t); {
 	case errors.Is(err, webhooks.ErrInvalid):
-		return http.StatusBadRequest, "Choose at least one step and one day, two times, an IANA time zone such as Europe/London, and a wait of 0 to 30 days or none."
+		return http.StatusBadRequest, badRule
 	case errors.Is(err, webhooks.ErrConflict):
 		return http.StatusConflict, "The rule changed meanwhile."
 	case errors.Is(err, webhooks.ErrCapacity):
@@ -243,6 +283,9 @@ func (h *Handler) saveUpdateRule(ctx context.Context, st *store.Stack, f updateR
 
 func (h *Handler) removeUpdateRule(ctx context.Context, st *store.Stack) (int, string) {
 	t, err := h.webhooks.UpdateRule(ctx, webhooks.StackID(st.Name, st.CreatedAt))
+	if err == nil && t != nil && t.Group != "" {
+		return http.StatusConflict, "This rule is from a group. Change it there, or give the stack its own."
+	}
 	if err == nil && t != nil {
 		err = h.webhooks.DeleteTrigger(ctx, t.ID, t.Version)
 	}
@@ -268,6 +311,7 @@ func (h *Handler) changeUpdateRule(w http.ResponseWriter, r *http.Request, chang
 		}
 		defer made()
 		code, problem = change(r.Context(), st)
+		h.SyncGroupRules(r.Context())
 	}
 	if problem != "" {
 		problem += " Nothing was changed."
@@ -281,14 +325,7 @@ func (h *Handler) stackUpdateRule(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid form data. Nothing was changed.", http.StatusBadRequest)
 		return
 	}
-	f := updateRuleForm{Steps: r.PostForm["steps"], Days: r.PostForm["days"], From: r.PostForm.Get("from"), Until: r.PostForm.Get("until"), Zone: r.PostForm.Get("zone")}
-	if wait := strings.TrimSpace(r.PostForm.Get("wait")); wait != "" {
-		days, err := strconv.Atoi(wait)
-		if err != nil {
-			days = -1 // refused as out of range
-		}
-		f.WaitDays = &days
-	}
+	f := readRuleForm(r.PostForm)
 	h.changeUpdateRule(w, r, func(ctx context.Context, st *store.Stack) (int, string) { return h.saveUpdateRule(ctx, st, f) }, func(_ int, problem string, v updateRuleView) {
 		if problem != "" {
 			v.Form = f // a refused save keeps what was typed

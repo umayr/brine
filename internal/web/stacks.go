@@ -35,7 +35,7 @@ func (h *Handler) stackList(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.scoped(w, r); !ok {
 		return
 	}
-	h.render(w, r, "stacks/index.html", &stackListData{pageData: pageData{Page: "stacks"}, View: viewOf(r, "stacks")})
+	h.render(w, r, "stacks/index.html", &stackListData{pageData: pageData{Page: "stacks"}, View: viewOf(r, "stacks"), Groups: h.listGroupsOf(r)})
 }
 
 func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
@@ -66,11 +66,18 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 	live := h.readLive(wait, ages, false)
 	r = withLive(r, live)
 	rows, _ := h.stackRows(r, stacks, live.hosts)
+	view := buildStacks(rows, unreadable, h.groupsInView(r, scope), viewOf(r, "stacks"), mayOf(r))
+	chosen := h.listGroupsOf(r)
+	chosen.apply(&view)
+	groupName := ""
+	if g := chosen.Group(); g != nil {
+		groupName = g.Name
+	}
 	h.renderPartial(w, r, "stack-inventory", struct {
 		Stacks stacksView
-		// HostName names the host the list is filtered to.
-		HostName string
-	}{buildStacks(rows, unreadable, h.groupsInView(r, scope), viewOf(r, "stacks"), mayOf(r)), scope.Name})
+		// HostName and GroupName name what the list is filtered to.
+		HostName, GroupName string
+	}{view, scope.Name, groupName})
 }
 
 // unreadableStackPage is the page of a stack whose data cannot be read: what is
@@ -391,6 +398,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		fileContents[entrypoint] = entrypointContent
 	}
 	byCategory, _ := h.recipes.ListByCategory()
+	brought, broughtServices := broughtFrom(r)
 
 	h.render(w, r, "stacks/editor.html", &stackEditorData{
 		pageData:           pageData{Page: "stacks", ParentHref: "/stacks/" + url.PathEscape(name)},
@@ -417,7 +425,8 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		NeededSecrets:      neededSecrets(r),
 		ComposeProject:     composeProject(r),
 		ComposeVariables:   composeVariables(r),
-		BroughtProject:     broughtProject(r),
+		BroughtProject:     brought,
+		BroughtServices:    broughtServices,
 		ManagedSecrets:     h.usesManagedSecrets(name),
 		VariableNames:      h.variableNames(name),
 	})

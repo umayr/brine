@@ -1,6 +1,6 @@
 {{if .Stacks.Items}}{{template "ui/stacks" .Stacks}}
 {{else}}
 <div data-stack-empty>
-  {{if .HostName}}{{template "ui/empty" (dict "Icon" "layers" "Title" (printf "No stacks on %s" .HostName))}}{{else if .Stacks.CanOwn}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks yet" "Text" "A stack is a Pkl project deployed to this target." "ActionLabel" "New stack" "ActionHref" "/stacks/new")}}{{else}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks yet")}}{{end}}
+  {{if .GroupName}}{{template "ui/empty" (dict "Icon" "layers" "Title" (printf "No stacks in %s" .GroupName))}}{{else if .HostName}}{{template "ui/empty" (dict "Icon" "layers" "Title" (printf "No stacks on %s" .HostName))}}{{else if .Stacks.CanOwn}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks yet" "Text" "A stack is a Pkl project deployed to this target." "ActionLabel" "New stack" "ActionHref" "/stacks/new")}}{{else}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks yet")}}{{end}}
 </div>
 {{end}}

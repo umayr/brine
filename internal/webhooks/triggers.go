@@ -55,6 +55,9 @@ type Trigger struct {
 	// WaitDays is how long an update rule waits before it takes a new version;
 	// nil is as in Settings.
 	WaitDays *int `json:"wait_days,omitempty"`
+	// Group is the group of stacks an update rule comes from, "" for one set
+	// on its stack's page.
+	Group string `json:"group,omitempty"`
 	// Step marks what one step of a run was queued under; see QueueStep.
 	Step bool `json:"step,omitempty"`
 }

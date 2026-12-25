@@ -159,7 +159,7 @@ func (h *Handler) startRun(r *http.Request, id, execution string) error {
 
 // ---------------------------------------------------------------- words
 
-var runActionWords = map[string]string{runs.Update: "Update", runs.Restart: "Restart", runs.Backup: "Back up"}
+var runActionWords = map[string]string{runs.Deploy: "Deploy", runs.Update: "Update", runs.Restart: "Restart", runs.Stop: "Stop", runs.Start: "Start", runs.Backup: "Back up"}
 
 // stepStates are a step's state as a tone and a word. Anything else is unknown.
 var stepStates = map[string][2]string{
@@ -270,6 +270,8 @@ type runListData struct {
 	// Unreadable says the saved runs cannot be read, so none is listed.
 	Unreadable bool
 	Form       runForm
+	// Open shows the new run's form, filled from a group.
+	Open bool
 }
 
 type runPageData struct {
@@ -327,6 +329,14 @@ func (h *Handler) renderRunList(w http.ResponseWriter, r *http.Request, code int
 		d.Runs = append(d.Runs, row(v))
 	}
 	d.Form = h.runForm(r, runs.Run{Action: runs.Update})
+	if id := r.URL.Query().Get("group"); id != "" && typed == nil {
+		from, err := h.groupRun(id, r.URL.Query().Get("action"), all)
+		if err != nil {
+			d.Error = sentence(err.Error()) + "."
+		} else {
+			d.Form, d.Open = h.runForm(r, from), true
+		}
+	}
 	if typed != nil {
 		d.Form = d.Form.typed(*typed)
 	}
@@ -481,6 +491,23 @@ func runsError(w http.ResponseWriter, err error) {
 	hooksReply(w, runsStatus(err), map[string]string{"error": sentence(err.Error()) + "."})
 }
 
+// runFor is v as ctx's request may see it. A token for chosen stacks sees a run
+// only if every stack in it is one of them, and of its executions only those of
+// the run as it is now: an earlier one may name other stacks.
+func runFor(ctx context.Context, v runs.View) (runs.View, bool) {
+	stacks, bound := auth.Bounds(ctx)
+	if !bound {
+		return v, true
+	}
+	for _, m := range v.Stacks {
+		if !slices.ContainsFunc(stacks, func(s auth.BoundStack) bool { return webhooks.StackID(s.Name, s.Made) == m.StackID }) {
+			return runs.View{}, false
+		}
+	}
+	v.Executions = slices.DeleteFunc(v.Executions, func(e runs.Execution) bool { return e.RunVersion != v.Version })
+	return v, true
+}
+
 func (h *Handler) runsAPI(w http.ResponseWriter, r *http.Request) {
 	if !h.runsAccess(w, r, auth.RoleViewer) {
 		return
@@ -490,7 +517,13 @@ func (h *Handler) runsAPI(w http.ResponseWriter, r *http.Request) {
 		runsError(w, err)
 		return
 	}
-	hooksReply(w, http.StatusOK, map[string]any{"runs": all})
+	shown := []runs.View{}
+	for _, v := range all {
+		if v, ok := runFor(r.Context(), v); ok {
+			shown = append(shown, v)
+		}
+	}
+	hooksReply(w, http.StatusOK, map[string]any{"runs": shown})
 }
 
 func (h *Handler) runAPI(w http.ResponseWriter, r *http.Request) {
@@ -498,6 +531,12 @@ func (h *Handler) runAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := h.runs.Get(r.Context(), chi.URLParam(r, "id"))
+	if err == nil {
+		var ok bool
+		if v, ok = runFor(r.Context(), v); !ok {
+			err = runs.ErrNotFound
+		}
+	}
 	if err != nil {
 		runsError(w, err)
 		return

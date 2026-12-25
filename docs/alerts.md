@@ -50,6 +50,15 @@ links to the page at the address you used when you saved the destination.
 A destination whose saved data cannot be read is skipped and shown here and in
 Needs attention: delete it and add it again.
 
+## Only about some stacks
+
+A destination can be limited to stacks and [groups](groups.md), under **Only about
+some stacks**. It is then told only of those stacks: nothing about hosts or
+Brine's own backup. With nothing ticked it is told everything it chose. A removed
+group or deleted stack stays ticked until you untick it, so the limit never
+widens by itself. While the groups cannot be read, a destination limited to a
+group is told of every stack.
+
 ## An app broke
 
 A container of one of your stacks is unhealthy, restarting again and again, or

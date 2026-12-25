@@ -1094,6 +1094,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 			n.Text = "Cannot read " + strings.Join(unreadable.Files, ", ") + ". It may be a request that is not resolved, so Brine will not deploy this stack until it can be read or is removed."
 		}
 	case errors.Is(err, hostdeploy.ErrEngineChanged), errors.Is(err, hostdeploy.ErrVariables), errors.Is(err, hostdeploy.ErrNeedsTakeOver),
+		errors.Is(err, hostdeploy.ErrFilesChanged), errors.Is(err, hostdeploy.ErrBindingsChanged),
 		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed),
 		errors.Is(err, hostdeploy.ErrConfirmStack),
 		errors.Is(err, hostdeploy.ErrStackGone), errors.Is(err, hostdeploy.ErrJobName),

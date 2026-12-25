@@ -21,7 +21,8 @@ loop therefore reads the same on every load.
 - With Docker, a container page shows live CPU, memory, network, health and
   restarts. Nothing is stored.
 - **Bring into Brine**, on the group of an app that Compose or Portainer runs,
-  [makes a stack from it](deploying.md#bring-in-a-running-app).
+  [makes a stack from it](deploying.md#bring-in-a-running-app). Tick several and
+  press **Review** to bring them in together.
 
 ## Logs
 

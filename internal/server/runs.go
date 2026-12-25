@@ -131,7 +131,7 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 	if !r.s.web.HostDeployReady() {
 		return refusedStep(step, "host_not_deployable", "")
 	}
-	review, err := r.s.web.PlanRunStep(ctx, st.Name, who.Name, action)
+	review, err := r.s.web.PlanRunStep(ctx, st.Name, who.Name, deployAction(action))
 	if err != nil {
 		return r.refusedBy(step, err)
 	}
@@ -175,7 +175,7 @@ func (r runSteps) Apply(ctx context.Context, who runs.Person, action string, m r
 }
 
 func (r runSteps) apply(ctx context.Context, who runs.Person, action string, st *store.Stack, step runs.Step) runs.Step {
-	out, err := r.s.web.ApplyRunStep(ctx, st.Name, who.Name, action, step.RequestID)
+	out, err := r.s.web.ApplyRunStep(ctx, st.Name, who.Name, deployAction(action), step.RequestID)
 	switch {
 	case err != nil && !out.Sent:
 		return r.refusedBy(step, err)
@@ -192,6 +192,14 @@ func (r runSteps) apply(ctx context.Context, who runs.Person, action string, st 
 		}
 	}
 	return recordStep(step, rec)
+}
+
+// deployAction is a run's action as a stack's deploy request names it.
+func deployAction(action string) string {
+	if action == runs.Deploy {
+		return hostdeploy.ActionUp
+	}
+	return action
 }
 
 // recordStep is a sent step as its deploy record has it.
@@ -356,7 +364,8 @@ func (r runSteps) audit(who runs.Person, action string, st *store.Stack) func(se
 	if r.s.audit == nil {
 		return func(bool) {}
 	}
-	name := map[string]string{runs.Update: "stack.deploy", runs.Restart: "stack.restart", runs.Backup: "stack.backup.run"}[action]
+	name := map[string]string{runs.Deploy: "stack.deploy", runs.Update: "stack.deploy", runs.Restart: "stack.restart",
+		runs.Stop: "stack.stop", runs.Start: "stack.start", runs.Backup: "stack.backup.run"}[action]
 	host := st.Host
 	if host == "" {
 		host = audit.LocalHost

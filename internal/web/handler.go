@@ -19,6 +19,7 @@ import (
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
+	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -45,6 +46,7 @@ type Handler struct {
 	driftCache     driftCache
 	metrics        metricsData
 	imageUpdates   imageUpdates
+	bringStartFile string // settings of stacks brought in; "" when there are none
 	gitCredentials *gitcred.Store
 	registryLogins *registrylogin.Store
 	destinations   *destinations.Store
@@ -57,7 +59,11 @@ type Handler struct {
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	runs              *runs.Service
-	moves             *moves.Service
+	groups            *groups.Service
+	// groupRules serialises the writing of the rules that stacks have from
+	// their groups.
+	groupRules sync.Mutex
+	moves      *moves.Service
 	// storageWaits names the services of a stack that wait for storage, and
 	// since when; nil without webhooks.
 	storageWaits   func(*store.Stack) ([]string, time.Time)

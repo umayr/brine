@@ -66,7 +66,9 @@ type stackItem struct {
 
 	// Tags are the chips the row answers, and Filter the text the filter reads.
 	Tags, Filter string
-	Rank         int
+	// InGroups names the stack's groups.
+	InGroups string
+	Rank     int
 }
 
 // DeployedUnix sorts the Deployed column; never is oldest.
@@ -82,8 +84,10 @@ func (i stackItem) AddressText() string { return cmp.Or(i.Address.Text, i.Addres
 
 type stackGroup struct {
 	ID, Name string
-	Here     bool
-	Items    []stackItem
+	// Key tells the rows of a stack that is under two heads apart.
+	Key   string
+	Here  bool
+	Items []stackItem
 }
 
 // stacksView is the stacks of one page as the list and the table draw them.
@@ -93,6 +97,9 @@ type stacksView struct {
 	Items []stackItem
 	// Groups are the list's, one for each host shown.
 	Groups []stackGroup
+	// TableGroups are the table's: all of Items, or the groups when Gathered.
+	TableGroups []stackGroup
+	Gathered    bool
 	// Multi is set with more than one host shown: the list then has a head per
 	// host and the table a Host column.
 	Multi bool
@@ -225,8 +232,9 @@ func unreadableItem(name string) stackItem {
 
 // buildStacks arranges the rows for a page. groups name the hosts in view, in
 // order; one with no stacks is left out.
-func buildStacks(rows []stackRow, unreadable []store.UnreadableStack, groups []stackGroup, view string, role may) stacksView {
-	v := stacksView{View: view, may: role}
+func buildStacks(rows []stackRow, unreadable []store.UnreadableStack, groups []stackGroup, view string, role may) (v stacksView) {
+	v = stacksView{View: view, may: role}
+	defer func() { v.TableGroups = []stackGroup{{Items: v.Items}} }()
 	for _, s := range unreadable {
 		v.Items = append(v.Items, unreadableItem(s.Name))
 	}

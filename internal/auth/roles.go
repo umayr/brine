@@ -101,6 +101,7 @@ var routeRoles = map[string]Role{
 	"GET /stacks/{name}/move":                       RoleViewer,
 	"GET /web/stacks/{name}/move":                   RoleViewer,
 	"GET /api/stacks/{name}/move":                   RoleViewer,
+	"GET /api/groups":                               RoleViewer,
 	"GET /api/runs":                                 RoleViewer,
 	"GET /api/runs/{id}":                            RoleViewer,
 
@@ -112,11 +113,14 @@ var routeRoles = map[string]Role{
 	"GET /web/hosts/{host}/containers/{id}/logs": logsRole,
 	"GET /web/stacks/{name}/logs":                logsRole,
 	// Saving is reading, sent as a form so that it is checked and audited.
-	"POST /web/stacks/{name}/logs/save":     logsRole,
-	"GET /web/stacks/{name}/host/history":   logsRole,
-	"GET /web/stacks/{name}/host/snapshots": logsRole,
-	"GET /web/stacks/{name}/host/output":    logsRole,
-	"GET /web/stacks/{name}/host/status":    logsRole,
+	"POST /web/stacks/{name}/logs/save":                  logsRole,
+	"GET /web/stacks/{name}/host/history":                logsRole,
+	"GET /web/stacks/{name}/host/snapshots":              logsRole,
+	"GET /web/stacks/{name}/host/output":                 logsRole,
+	"GET /web/stacks/{name}/host/status":                 logsRole,
+	"GET /api/stacks/{name}/containers/{container}/logs": logsRole,
+	"GET /api/stacks/{name}/requests":                    logsRole,
+	"GET /api/stacks/{name}/requests/{id}":               logsRole,
 
 	// Source and plans: they show values. No route a deployer reaches evaluates
 	// text sent with it, which reads every variable and can reach the network:
@@ -140,6 +144,8 @@ var routeRoles = map[string]Role{
 	"POST /api/stacks/{name}/stop":                   RoleDeployer,
 	"POST /api/stacks/{name}/restart":                RoleDeployer,
 	"POST /api/stacks/{name}/up":                     RoleDeployer,
+	"POST /api/stacks/{name}/plan":                   RoleDeployer,
+	"POST /api/stacks/{name}/apply":                  RoleDeployer,
 	"POST /api/stacks/{name}/updates":                RoleDeployer,
 	"POST /web/stacks/{name}/updates":                RoleDeployer,
 	"POST /api/stacks/{name}/down":                   RoleDeployer,

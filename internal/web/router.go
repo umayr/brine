@@ -26,6 +26,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 	h.mountRepositories(r, timeouts)
 	h.mountChanges(r, timeouts)
 	h.mountRuns(r)
+	h.mountGroups(r)
 	h.mountMoves(r)
 	// Static assets use the same source tree as templates in dev mode.
 	var source fs.FS = staticFS
@@ -126,6 +127,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/settings/tokens", h.settingsTokens)
 		r.Post("/settings/tokens", h.createToken)
 		r.Post("/settings/tokens/revoke", h.revokeToken)
+		r.Post("/settings/tokens/days", h.saveTokenDays)
 		if h.auth.OIDCEnabled() {
 			r.Get("/settings/people", h.settingsPeople)
 			// One route each, so that the audit log names what was done.
@@ -167,6 +169,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/api/stacks/{name}/updates", h.StackUpdates)
 		h.mountCatalog(r)
 		h.mountCatalogPages(r)
+		r.Post("/settings/general/brought-in", h.settingsBringStart)
 		r.Get("/settings/updates", h.settingsUpdates)
 		r.Post("/settings/updates/checks", h.settingsImageUpdates)
 		r.Post("/settings/updates/wait", h.settingsUpdateWait)
@@ -190,6 +193,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			r.Post("/compose/stacks", h.composeCreate)
 			r.Post("/compose/running", h.bringPreview)
 			r.Post("/compose/running/stacks", h.bringCreate)
+			r.Post("/compose/several", h.bringSeveralPreview)
+			r.Post("/compose/several/stacks", h.bringSeveralMake)
 			r.Put("/stacks/{name}", h.stackUpdate)
 			r.Post("/stacks/{name}/validate", h.stackValidate)
 			r.Post("/stacks/{name}/validate/saved", h.stackValidateSaved)

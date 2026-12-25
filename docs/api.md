@@ -3,7 +3,8 @@
 Routes are under `/api` and need `Authorization: Bearer <api-token>` or a
 signed-in session (with its CSRF token for changes). `/api/health` is public.
 The token is the owner's API token or a personal one, whose
-[role](security.md#who-reaches-what) may refuse the route with `403`.
+[role](security.md#who-reaches-what) may refuse the route with `403`. A
+[limited token](security.md#limited-tokens) reaches only a few routes, of its own stacks.
 Some actions need a browser session: see [security](security.md).
 
 ```sh
@@ -20,6 +21,8 @@ All `{name}` routes start with `/api/stacks/{name}`.
 | `POST /api/stacks/git` | Create with `{"name":"…","git":{"url":"…","branch":"…"},"entrypoint":"compose.pkl"}`; only the name and URL are required. A stack in a subfolder needs `"folder"` in `git`, and `"submodules":true` fetches its [submodules](git.md#submodules). An unknown or missing field is named |
 | `GET/PUT/DELETE /api/stacks/{name}` | Read, write, [delete](#delete) |
 | `GET .../validate`, `.../plan`, `.../containers` | Read. `plan` saves no review |
+| `GET .../containers/{container}/logs` | A container of the stack, by name or ID: its logs as [events](containers.md), `?tail=100&follow=true` |
+| `GET .../requests`, `/{id}` | [Requests to the host](#plan-then-apply) |
 | `GET .../files`, `GET/PUT/DELETE .../files/{file}` (a `PUT` of `{"content":"…"}` also makes a new file), `POST .../entrypoint` | Stack files. A `PUT` of a file or stack accepts `If-Match` with the SHA-256 of the old content and answers `412` if it changed |
 | `GET/PATCH .../git`, `POST .../git/pull` | [Git](git.md). `submodule_commits` lists each submodule's `path`, `commit` and `error` |
 | `GET/POST /api/repositories` | [Repositories](git.md#a-repository-with-many-stacks). Connect with `{"url":"…","branch":"…","folder":"…","poll_interval":"5m","submodules":false}`; only `url` is required. Owner |
@@ -63,6 +66,7 @@ that would act on it is refused with `stack_moving`.
 
 | Route | Body |
 |---|---|
+| `.../plan`, `.../apply` | [Plan, then apply](#plan-then-apply) |
 | `.../up` | Optional `"rollback": true`, `"remove_snapshots": true` (both off when omitted) |
 | `.../teardown` | `{"confirm":"<stack name>"}` |
 | `.../update/pull` | Optional `{"credentials":[{"registry":"…","username":"…","password":"…"}]}` (signed-in session only), `rollback`, `remove_snapshots`. Returns `request_id` (empty when up to date), `up_to_date`, `pulled`, `images`, `not_pulled`, `platform` and `plan` |
@@ -83,6 +87,24 @@ add `"take_over_volumes":[…]` with exactly the names in the refusal to `/up`,
 
 **Plan:** `GET .../plan` returns `{"target":"host","host":…,"action":"up","plan":{…}}`,
 also for Brine's own host (host `local`). It saves nothing.
+
+### Plan, then apply
+
+`POST .../plan` plans a deploy and saves it, as **Plan** on the stack's page does. It
+replaces a plan that was not applied. It returns `request_id` (absent when there is
+nothing to change), `up_to_date`, `rollback` (whether a failure puts the previous
+containers back) and `plan`.
+
+`POST .../apply` with `{"request":"<request_id>"}` sends that plan, or the one of
+`.../update/pull`, and answers `202` without waiting for the end. It is refused with
+`409` when a newer plan replaced it or it was sent before (`review_replaced`), and when
+the files or variables it was made from changed (`files_changed`, `bindings_changed`).
+
+`GET .../requests/{id}` says what became of it: `state` is `planned`, `running`,
+`unconfirmed` (the host has not said; it is asked at every read) or `ended`, then with
+`outcome` (`success`, `failure`, `unknown`) and `reason`, `note`, `jobs`, `snapshots`,
+`checks` and `output`. Also `action`, `actor`, `planned_at` and `sent_at`.
+`GET .../requests` lists the last 20 that were sent, newest first.
 
 `GET .../updates` says whether [newer images](deploying.md#newer-images) exist:
 `enabled`, `known`, `checked_at`, `note` and `services` (`service`, `image`,
@@ -172,10 +194,11 @@ Owner only; the metrics key gets `403`.
 
 | Route | Does |
 |---|---|
-| `POST /api/compose` | `{"compose","name","running","project","folder","env_files"}` (`env_files` is name to text) gives `{"recipe","variables","secrets","notes","volumes","project","folders","env_files"}`, or `422` with `problems` and `env_files`. [Stores nothing](deploying.md#start-from-a-compose-file). With `{"name","host","project"}` instead of `compose`, it reads a [running project](deploying.md#bring-in-a-running-app) (`local` is Brine's own host) and adds `blockers` |
+| `POST /api/compose` | `{"compose","name","running","project","folder","env_files"}` (`env_files` is name to text) gives `{"recipe","variables","secrets","notes","volumes","project","folders","env_files"}`, or `422` with `problems` and `env_files`. [Stores nothing](deploying.md#start-from-a-compose-file). With `{"name","host","project"}` instead of `compose`, it reads a [running project](deploying.md#bring-in-a-running-app) (`local` is Brine's own host) and adds `blockers`. `services` (names) reads [part of it](deploying.md#part-of-an-app); `shared` then lists `{"kind","name","text","by_compose"}`, and a part that cannot be split is refused |
 | `POST /api/stacks` with `compose` | `{"name","compose":{the body above, without name},"pkl_content"?}` creates the stack with the env files' values as its variables, or nothing |
 | `GET/POST /api/recipes`, `GET/PUT/PATCH/DELETE /api/recipes/{slug}` | [Snippets](recipes.md) |
 | `/api/runs` | [Runs](runs.md#api) over several stacks |
+| `/api/groups` | [Groups](groups.md#api) of stacks |
 | `GET/POST /api/backup` | [Back up Brine](control-plane-recovery.md) |
 | `GET/POST /api/metrics-history/clear` | [Clear history](metrics.md#metrics-history) |
 | `GET /api/webhooks/requests?unresolved=1` | [Unresolved requests](webhooks.md#unknown-and-unresolved-requests) |

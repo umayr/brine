@@ -40,7 +40,11 @@ function stackPollAllowed() {
     if (!heads.some(b => b.dataset.sort === sort.key)) sort = { key: 'state', dir: 1 };
     for (const button of heads) button.closest('th').setAttribute('aria-sort', button.dataset.sort === sort.key ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none');
     const column = heads.findIndex(b => b.dataset.sort === sort.key);
-    const body = table.tBodies[0];
+    // Gathered by group, each group's rows sort among themselves.
+    for (const body of [...table.tBodies].filter(body => !body.hasAttribute('data-group-head'))) sortBody(body, column);
+  }
+
+  function sortBody(body, column) {
     const rows = [...body.rows];
     const value = (row, i) => row.cells[i].dataset.v || '';
     const sorted = [...rows].sort((a, b) => {
@@ -85,6 +89,19 @@ function stackPollAllowed() {
     }
     stacks.querySelector('[data-stack-nomatch]').hidden = shown > 0;
   }
+
+  // ------------------------------------------------------------ groups
+
+  // Which group is shown and whether the list is gathered by group are in the page address, as
+  // the host is, and in cookies for an address without them.
+  function groupChoice(name, value) {
+    document.cookie = `brine-stack-${name}=${value}; Path=/; Max-Age=31536000; SameSite=Strict`;
+    const url = new URL(location.href);
+    url.searchParams.set(name, value);
+    location.assign(url);
+  }
+  toolbar?.querySelector('[data-stack-group]')?.addEventListener('change', event => groupChoice('group', event.target.value));
+  toolbar?.querySelector('[data-stack-gather]')?.addEventListener('click', event => groupChoice('gather', event.currentTarget.getAttribute('aria-pressed') === 'true' ? '0' : '1'));
 
   filter?.addEventListener('input', apply);
   for (const button of chips) button.addEventListener('click', () => { chip = button.dataset.stackChip; apply(); });

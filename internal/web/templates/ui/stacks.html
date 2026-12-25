@@ -11,27 +11,30 @@
     <th scope="col" aria-sort="none"><button type="button" id="sort-version" data-sort="version">Version</button></th>
     <th scope="col" aria-sort="none"><button type="button" id="sort-deployed" data-sort="deployed">Deployed</button></th>
   </tr></thead>
+  {{range $g := .TableGroups}}
+  {{if $.Gathered}}<tbody data-group-head><tr><th class="ui-tv-group" colspan="{{if $.Multi}}6{{else}}5{{end}}" scope="colgroup">{{$g.Name}}</th></tr></tbody>{{end}}
   <tbody>
-    {{range .Items}}
-    <tr id="stack-row-{{.Name}}" class="ui-row{{if .Stale}} ui-stale{{end}}" data-row data-href="{{.Href}}" data-stack="{{.Name}}" data-level="{{.Level}}" data-text="{{.Filter}}" data-tags="{{.Tags}}"{{if .Unreadable}} data-unreadable-stack="{{.Name}}"{{end}}>
-      <td class="ui-tv-name" data-v="{{.Name}}"><a id="stack-open-{{.Name}}" href="{{.Href}}" data-tip="{{.Tip}}">{{.Name}}</a></td>
+    {{range $g.Items}}
+    <tr id="stack-row-{{.Name}}{{$g.Key}}" class="ui-row{{if .Stale}} ui-stale{{end}}" data-row data-href="{{.Href}}" data-stack="{{.Name}}" data-level="{{.Level}}" data-text="{{.Filter}}" data-tags="{{.Tags}}"{{if .Unreadable}} data-unreadable-stack="{{.Name}}"{{end}}>
+      <td class="ui-tv-name" data-v="{{.Name}}"><a id="stack-open-{{.Name}}{{$g.Key}}" href="{{.Href}}" data-tip="{{.Tip}}">{{.Name}}</a>{{with .InGroups}}<span class="ui-row-groups" data-stack-groups>{{.}}</span>{{end}}</td>
       {{if $.Multi}}<td class="ui-tv-host" data-v="{{.HostName}}">{{if .HostName}}{{.HostName}}{{else}}<span data-tip="not known">—</span>{{end}}</td>{{end}}
       <td class="ui-tv-state" data-v="{{.Rank}}">{{template "ui/mark" (dict "Kind" .Level "Label" .Sentence)}}{{template "ui/pips" .Pips}}{{template "ui/stack-words" .}}{{if .Moving}} <a href="/stacks/{{.Name}}/move" aria-label="Open the move of {{.Name}}">Move</a>{{end}}</td>
-      <td class="ui-tv-address" data-v="{{.AddressText}}">{{if not .NotDeployed}}{{if .Address.URL}}<a id="stack-app-{{.Name}}" href="{{.Address.URL}}" target="_blank" rel="noopener noreferrer" aria-label="Open {{.Address.Text}}" data-stack-address><span>{{.Address.Text}}</span>{{icon "external-link"}}</a>{{else if .Address.Port}}<span class="ui-mono" data-stack-port data-tip="A published port; no address is named">{{.Address.Port}}</span>{{else if .AddressKnown}}<span class="ui-dim" data-tip="No address and no published port">none</span>{{else}}<span class="ui-dim" data-tip="Not known">unknown</span>{{end}}{{end}}</td>
+      <td class="ui-tv-address" data-v="{{.AddressText}}">{{if not .NotDeployed}}{{if .Address.URL}}<a id="stack-app-{{.Name}}{{$g.Key}}" href="{{.Address.URL}}" target="_blank" rel="noopener noreferrer" aria-label="Open {{.Address.Text}}" data-stack-address><span>{{.Address.Text}}</span>{{icon "external-link"}}</a>{{else if .Address.Port}}<span class="ui-mono" data-stack-port data-tip="A published port; no address is named">{{.Address.Port}}</span>{{else if .AddressKnown}}<span class="ui-dim" data-tip="No address and no published port">none</span>{{else}}<span class="ui-dim" data-tip="Not known">unknown</span>{{end}}{{end}}</td>
       <td class="ui-tv-version" data-v="{{.Version}}">{{if not .NotDeployed}}{{if .VersionKnown}}<span class="ui-mono" data-stack-version>{{.Version}}</span>{{else if .AddressKnown}}<span class="ui-dim" data-tip="The image names no tag">none</span>{{else}}<span class="ui-dim" data-tip="Not known">unknown</span>{{end}}{{end}}</td>
       <td class="ui-tv-deployed" data-v="{{.DeployedUnix}}">{{if .NotDeployed}}{{else if .Deployed}}{{template "stack-time" .Deployed.At}}{{else if .DeployKnown}}never{{else}}<span class="ui-dim" data-tip="Not known">unknown</span>{{end}}</td>
     </tr>
     {{end}}
   </tbody>
+  {{end}}
 </table>
 {{else}}
-{{range .Groups}}
-{{if $.Multi}}<h2 class="ui-stacks-group" data-group-head>{{.Name}}</h2>{{end}}
+{{range $g := .Groups}}
+{{if or $.Multi $.Gathered}}<h2 class="ui-stacks-group" data-group-head>{{$g.Name}}</h2>{{end}}
 <ul class="ui-list">
-  {{range .Items}}<li id="stack-row-{{.Name}}" class="ui-row ui-item{{if .Stale}} ui-stale{{end}}" data-row data-href="{{.Href}}" data-stack="{{.Name}}" data-level="{{.Level}}" data-text="{{.Filter}}" data-tags="{{.Tags}}"{{if .Unreadable}} data-unreadable-stack="{{.Name}}"{{end}}>
-    <a class="ui-item-open" id="stack-open-{{.Name}}" href="{{.Href}}" data-tip="{{.Tip}}">{{template "ui/mark" (dict "Kind" .Level "Label" .Sentence)}}<span class="ui-item-name">{{.Name}}</span>{{template "ui/pips" .Pips}}{{template "ui/stack-words" .}}</a>
+  {{range $g.Items}}<li id="stack-row-{{.Name}}{{$g.Key}}" class="ui-row ui-item{{if .Stale}} ui-stale{{end}}" data-row data-href="{{.Href}}" data-stack="{{.Name}}" data-level="{{.Level}}" data-text="{{.Filter}}" data-tags="{{.Tags}}"{{if .Unreadable}} data-unreadable-stack="{{.Name}}"{{end}}>
+    <a class="ui-item-open" id="stack-open-{{.Name}}{{$g.Key}}" href="{{.Href}}" data-tip="{{.Tip}}">{{template "ui/mark" (dict "Kind" .Level "Label" .Sentence)}}<span class="ui-item-name">{{.Name}}</span>{{with .InGroups}}<span class="ui-row-groups" data-stack-groups>{{.}}</span>{{end}}{{template "ui/pips" .Pips}}{{template "ui/stack-words" .}}</a>
     {{if .Moving}}<a class="ui-item-app" href="/stacks/{{.Name}}/move" aria-label="Open the move of {{.Name}}" data-tip="Open the move">{{icon "arrow-right"}}</a>{{end}}
-    {{if .Address.URL}}<a class="ui-item-app" id="stack-app-{{.Name}}" href="{{.Address.URL}}" target="_blank" rel="noopener noreferrer" aria-label="Open {{.Address.Text}}" data-tip="Open {{.Address.Text}}" data-stack-address>{{icon "external-link"}}</a>{{end}}
+    {{if .Address.URL}}<a class="ui-item-app" id="stack-app-{{.Name}}{{$g.Key}}" href="{{.Address.URL}}" target="_blank" rel="noopener noreferrer" aria-label="Open {{.Address.Text}}" data-tip="Open {{.Address.Text}}" data-stack-address>{{icon "external-link"}}</a>{{end}}
   </li>
   {{end}}
 </ul>

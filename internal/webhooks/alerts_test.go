@@ -466,3 +466,35 @@ func TestAlertsTellWhatAHeldStackDidNotDo(t *testing.T) {
 		}
 	}
 }
+
+func TestADestinationLimitedToStacksAndGroupsIsToldOfThoseOnly(t *testing.T) {
+	members := map[string][]string{"g1": {"stack-1"}}
+	var unreadable error
+	for name, c := range map[string]struct {
+		stacks, groups []string
+		broken         bool
+		told           int
+	}{
+		"not limited":               {told: 1},
+		"its stack":                 {stacks: []string{"stack-1"}, told: 1},
+		"its group":                 {groups: []string{"g1"}, told: 1},
+		"another stack":             {stacks: []string{"stack-2"}},
+		"a group that is gone":      {groups: []string{"gone"}},
+		"a group that is not known": {groups: []string{"gone"}, broken: true, told: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, f, now := alertService(t)
+			unreadable = nil
+			if c.broken {
+				unreadable = errors.New("unreadable")
+			}
+			s.SetGroups(func(id string) ([]string, error) { return members[id], unreadable })
+			addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/t", Stacks: c.stacks, Groups: c.groups})
+			publish(t, s, deployEvent("e1", "failure", "execution_failed"))
+			drain(t, s, now)
+			if len(f.got) != c.told {
+				t.Errorf("sent %d messages, want %d", len(f.got), c.told)
+			}
+		})
+	}
+}

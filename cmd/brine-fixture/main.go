@@ -210,7 +210,7 @@ func main() {
 			applyOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/host/apply" || r.URL.Path == "/web/stacks/library/host/apply")
 			// New stacks, from a ready-made recipe or a Compose file, go to the
 			// fixture's own temporary folder.
-			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/") || strings.HasPrefix(r.URL.Path, "/web/catalog/") || r.URL.Path == "/web/compose" || r.URL.Path == "/web/compose/stacks" || r.URL.Path == "/web/compose/running" || r.URL.Path == "/web/compose/running/stacks" || r.URL.Path == "/web/stacks")
+			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/") || strings.HasPrefix(r.URL.Path, "/web/catalog/") || r.URL.Path == "/web/compose" || r.URL.Path == "/web/compose/stacks" || strings.HasPrefix(r.URL.Path, "/web/compose/running") || strings.HasPrefix(r.URL.Path, "/web/compose/several") || r.URL.Path == "/settings/general/brought-in" || r.URL.Path == "/web/stacks")
 			// A catalog added from the test's own repository, a stack of it edited,
 			// and its newer recipe reviewed.
 			recipeOnly = recipeOnly || *syntheticRecipes && (strings.HasPrefix(r.URL.Path, "/settings/catalogs") ||
@@ -285,7 +285,8 @@ func main() {
 		defer closeLocal()
 		deploys = records
 	}
-	if *syntheticWebhooks || *syntheticRollback {
+	webHandler.SetBringStart(filepath.Join(dir, "brought-in.json"))
+	if *syntheticWebhooks || *syntheticRollback || *scenario == "compose" && *withAuth {
 		svc, err := enableFixtureWebhooks(webHandler, fixtureStacks, dir)
 		if err != nil {
 			log.Fatal(err)
@@ -308,6 +309,9 @@ func main() {
 	}
 	if *syntheticAgents {
 		if err := authn.EnablePeople(dir); err != nil {
+			log.Fatal(err)
+		}
+		if err := authn.EnableLimitedTokens(dir); err != nil {
 			log.Fatal(err)
 		}
 		if err := enableFixtureAgents(webHandler, fixtureStacks, dir); err != nil {
@@ -464,7 +468,7 @@ func scenarioContainers(scenario string) []engine.ContainerInfo {
 	}
 	switch scenario {
 	case "compose":
-		return append(append([]engine.ContainerInfo(nil), containers...), shopContainers()...)
+		return append(append([]engine.ContainerInfo(nil), containers...), composeContainers()...)
 	case "clear":
 		out := append([]engine.ContainerInfo(nil), containers...)
 		out[2].State, out[2].Status = "running", "Up 2 hours"

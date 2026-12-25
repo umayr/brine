@@ -14,7 +14,8 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 - [Snapshots and restore](snapshots.md): save data before an update.
 - [Scheduled stack backups](stack-backups.md): a daily backup job.
 - [Off-machine backups](offsite-backups.md): restic and rclone blocks.
-- [Runs](runs.md): update, restart or back up several stacks in order.
+- [Runs](runs.md): deploy, update, restart, stop, start or back up several stacks in order.
+- [Groups](groups.md): stacks that belong together, with an order.
 - [Secrets](secrets.md): Vault, Infisical and your own files.
 - [Containers, images and console](containers.md): inventory, logs, API.
 - [Recipes](recipes.md): ready-made stacks and snippets.
@@ -25,6 +26,7 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 
 - [Other hosts](hosts.md): pair, upgrade, move, revoke, proxy.
 - [Move a stack to another host](moving-a-stack.md): with its volumes and folders.
+- [Command line](command-line.md): plan, apply, update, logs and runs from a script.
 - [REST API](api.md): routes and request bodies.
 - [Guide for coding agents](agents.md): how an agent writes a stack and hands it over.
 - [Webhooks and schedules](webhooks.md): triggers, events, signatures.

@@ -106,6 +106,15 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	r.Use(web.SharedReads)
 	// The role table is read against the router's own patterns.
 	authn.SetRoutes(r)
+	if st != nil {
+		authn.SetStacks(func(name string) (time.Time, error) {
+			stack, err := st.Get(name)
+			if err != nil {
+				return time.Time{}, err
+			}
+			return stack.CreatedAt, nil
+		})
+	}
 
 	// Login is public; logout requires authentication and CSRF for sessions.
 	r.Get("/login", authn.HandleLogin)
@@ -161,6 +170,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	mount.SetAgents(s.deployDirectory())
 	s.installSecrets()
 	s.enableRuns()
+	s.enableGroups()
 	s.enableMoves()
 	h.EnableSecrets(s.secrets)
 	web.Mount(r, h, timeouts)
@@ -234,6 +244,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	var checker *updates.Checker
 	if s.store != nil && s.cfg.DataDir != "" {
 		checker = s.web.EnableImageUpdates(filepath.Join(s.cfg.DataDir, "update-checks.json"))
+		s.web.SetBringStart(filepath.Join(s.cfg.DataDir, "brought-in.json"))
 		s.web.EnableNetworkRange(filepath.Join(s.cfg.DataDir, "network-range.json"))
 	}
 	if err := s.prepareWebhooks(workerCtx); err != nil {
@@ -249,6 +260,11 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	// What it starts is noted in the webhook store too.
 	if s.keeper != nil {
 		defer func() { stopWorkers(); s.keeper.wait() }()
+	}
+	if s.webhooks != nil && s.web.Groups() != nil {
+		s.webhooks.SetGroups(s.web.Groups().Identities)
+		wait := s.startGroupRules(workerCtx)
+		defer func() { stopWorkers(); wait() }()
 	}
 	// Scheduled runs queue through the webhook store, so stop before it closes.
 	if s.runs != nil {

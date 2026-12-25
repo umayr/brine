@@ -92,6 +92,13 @@ func (t *Trigger) setRule() bool {
 	return ok && valid && t.Schedule != nil && DailySchedule{At: t.Until, Zone: t.Schedule.Zone}.Valid()
 }
 
+// NormalRule puts the choices of an update rule in order, and reports whether
+// they can be saved.
+func NormalRule(t Trigger) (Trigger, bool) {
+	t.Action = ActionAutoUpdate
+	return t, t.setRule() && t.Schedule.Valid()
+}
+
 func inOrder(all, given []string) ([]string, bool) {
 	out := slices.DeleteFunc(slices.Clone(all), func(v string) bool { return !slices.Contains(given, v) })
 	return out, len(out) > 0 && !slices.ContainsFunc(given, func(v string) bool { return !slices.Contains(all, v) })

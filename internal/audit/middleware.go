@@ -136,6 +136,17 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 					store.recordRepeat(e)
 					return
 				}
+				for _, o := range note.each {
+					one := e
+					one.Object = o.name
+					if !o.made && e.Result == ResultAccepted {
+						one.Result = ResultInvalid
+					}
+					store.Record(one)
+				}
+				if len(note.each) > 0 {
+					return
+				}
 				store.Record(e)
 			}()
 			next.ServeHTTP(ww, r.WithContext(ctx))
@@ -214,6 +225,25 @@ type objectNote struct {
 	options, volumes      []string
 	unrecorded, stopped   bool
 	repeated              bool
+	each                  []madeObject
+}
+
+type madeObject struct {
+	name string
+	made bool
+}
+
+// NoteEach adds an object of a request that acts on several, and whether it was
+// done. The request is then recorded once for each of them. Outside an audited
+// request it does nothing.
+func NoteEach(ctx context.Context, object string, made bool) {
+	n, ok := ctx.Value(objectNoteKey{}).(*objectNote)
+	if !ok {
+		return
+	}
+	n.mu.Lock()
+	n.each = append(n.each, madeObject{noteText(object), made})
+	n.mu.Unlock()
 }
 
 func (n *objectNote) hold() {

@@ -11,7 +11,7 @@
     <h1 class="ui-head-title"><bdi>{{.Run.Name}}</bdi></h1>
     <div class="ui-statusline"><span>{{.Run.ActionWord}}, one stack after the other</span><span class="ui-statusline-sep">·</span><span>{{with .Run.Schedule}}daily {{.At}} {{.Zone}}{{else}}by hand{{end}}</span></div>
   </header>
-  <ol class="runs-order">{{range .Run.Stacks}}<li><a href="/stacks/{{.Stack}}">{{.Stack}}</a></li>{{end}}</ol>
+  <ol class="runs-order">{{range .Run.Order}}<li><a href="/stacks/{{.Stack}}">{{.Stack}}</a></li>{{end}}</ol>
   {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
   <div id="run-panel" hx-get="/web/runs/{{.Run.ID}}" hx-swap="innerHTML"{{if .Panel.Active}} hx-trigger="every 3s [!document.hidden]"{{end}}>{{template "run-latest" .Panel}}</div>
   {{if .History}}

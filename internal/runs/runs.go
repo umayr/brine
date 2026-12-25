@@ -23,8 +23,11 @@ import (
 
 // The actions a run can have.
 const (
+	Deploy  = "deploy" // a plan of the stack's files, applied
 	Update  = "update"
 	Restart = "restart"
+	Stop    = "stop" // goes through its stacks from the last to the first
+	Start   = "start"
 	Backup  = "backup"
 )
 
@@ -95,6 +98,16 @@ type Run struct {
 	Schedule  *webhooks.DailySchedule `json:"schedule,omitempty"`
 	Version   int                     `json:"version"`
 	UpdatedAt time.Time               `json:"updated_at"`
+}
+
+// Order is the stacks in the order an execution goes through them.
+func (r Run) Order() []Member {
+	if r.Action != Stop {
+		return r.Stacks
+	}
+	out := slices.Clone(r.Stacks)
+	slices.Reverse(out)
+	return out
 }
 
 // Step is one stack's part of an execution.
@@ -339,8 +352,8 @@ func (s *Service) Save(in Run) (Run, error) {
 	switch {
 	case in.Name == "" || len(in.Name) > 60 || strings.ContainsFunc(in.Name, func(r rune) bool { return r < ' ' || r == 0x7f }):
 		return in, Invalid("Give the run a name of up to 60 characters.")
-	case in.Action != Update && in.Action != Restart && in.Action != Backup:
-		return in, Invalid("Choose update, restart or back up.")
+	case !slices.Contains([]string{Deploy, Update, Restart, Stop, Start, Backup}, in.Action):
+		return in, Invalid("Choose an action.")
 	case len(in.Stacks) == 0 || len(in.Stacks) > MaxStacks:
 		return in, Invalid(fmt.Sprintf("List between 1 and %d stacks.", MaxStacks))
 	case in.Schedule != nil && !in.Schedule.Valid():
@@ -427,7 +440,7 @@ func (r *saved) add(e *Execution) {
 
 func (s *Service) execution(r *saved, scheduled bool, who Person) *Execution {
 	e := &Execution{ID: newID("exec_"), RunVersion: r.Run.Version, Action: r.Run.Action, Scheduled: scheduled, Person: who, At: s.now().UTC()}
-	for _, m := range r.Run.Stacks {
+	for _, m := range r.Run.Order() {
 		e.Steps = append(e.Steps, Step{Stack: m.Stack, State: Pending})
 	}
 	return e
@@ -479,6 +492,7 @@ func (s *Service) Plan(ctx context.Context, id string, who Person) (Execution, e
 	e := s.execution(r, false, who)
 	e.State = Planning
 	run := r.Run
+	run.Stacks = run.Order()
 	r.add(e)
 	if err := s.write(); err != nil {
 		r.Executions = r.Executions[1:]
@@ -533,6 +547,7 @@ func (s *Service) Start(ctx context.Context, id, execution string, who Person, a
 		return err
 	}
 	run, steps := r.Run, slices.Clone(e.Steps)
+	run.Stacks = run.Order()
 	s.work(ctx, func(ctx context.Context) {
 		s.run(run, execution, func(i int, sent func(string)) Step {
 			step := steps[i]
@@ -662,6 +677,7 @@ func (s *Service) due(ctx context.Context) {
 			continue
 		}
 		run := r.Run
+		run.Stacks = run.Order()
 		if e.State == Skipped {
 			skipped = append(skipped, missed{run, e.Reason})
 			continue

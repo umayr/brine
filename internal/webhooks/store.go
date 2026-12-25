@@ -52,6 +52,7 @@ type Service struct {
 	appsMu            sync.Mutex
 	apps              map[string]map[string]*appSight // by target and stack
 	alertsLost        atomic.Bool
+	groupStacks       func(group string) ([]string, error)
 	alertPause        time.Time // of the delivery worker alone
 	samplingStatus    atomic.Int32
 	closed            bool

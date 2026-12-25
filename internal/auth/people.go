@@ -175,6 +175,10 @@ type Token struct {
 	Expired          bool
 	// Proposal is what a token that only proposes changes may do, or nil.
 	Proposal *Proposal
+	// Limit is what a limited token is for, or nil. Its Role is 0, and Used is
+	// the hour it was last used in, zero for never.
+	Limit *Limit
+	Used  time.Time
 }
 
 // Person is what may be shown of someone who signed in through the provider.
@@ -354,6 +358,13 @@ func (a *Authenticator) endPersonLocked(handle string) {
 			a.endTokenLocked(t.ID)
 		}
 	}
+	if a.limited != nil {
+		for _, t := range a.limited.Tokens {
+			if t.Person == handle {
+				a.endTokenLocked(t.ID)
+			}
+		}
+	}
 }
 
 // cookieSession is the live session behind a cookie request.
@@ -482,7 +493,7 @@ func (a *Authenticator) Tokens(r *http.Request) ([]Token, error) {
 	}
 	out := []Token{}
 	for _, t := range a.people.Tokens {
-		if !mayHandle(sess, t) {
+		if !mayHandle(sess, t.Person) {
 			continue
 		}
 		role, _ := ParseRole(t.Role)
@@ -491,11 +502,19 @@ func (a *Authenticator) Tokens(r *http.Request) ([]Token, error) {
 		}
 		out = append(out, Token{ID: t.ID, Name: t.Name, Person: t.Person, Role: role, Proposal: t.Proposal.clone(), Created: t.Created, Expires: t.Expires, Expired: !a.now().Before(t.Expires)})
 	}
+	if a.limited != nil {
+		for _, t := range a.limited.Tokens {
+			if mayHandle(sess, t.Person) {
+				out = append(out, Token{ID: t.ID, Name: t.Name, Person: t.Person, Limit: t.Limit.clone(), Used: t.Used, Created: t.Created, Expires: t.Expires, Expired: !a.now().Before(t.Expires)})
+			}
+		}
+	}
 	return out, nil
 }
 
-func mayHandle(sess *session, t storedToken) bool {
-	return sess.role == RoleOwner || (sess.person != "" && sess.person == t.Person)
+// mayHandle reports whether a session may see and revoke the tokens of person.
+func mayHandle(sess *session, person string) bool {
+	return sess.role == RoleOwner || (sess.person != "" && sess.person == person)
 }
 
 // CreateToken makes a personal token and returns it. This is the only time it
@@ -508,29 +527,45 @@ func (a *Authenticator) CreateToken(r *http.Request, password, name string, role
 	return a.createToken(r, password, name, role, nil, life)
 }
 
-func (a *Authenticator) createToken(r *http.Request, password, name string, role Role, proposal *Proposal, life time.Duration) (string, error) {
+// mintedToken is a token that is not saved yet, and who asked for it.
+type mintedToken struct {
+	sess             *session
+	name, secret, id string
+	now              time.Time
+}
+
+// mintToken checks that r's session may make a token of role under that name,
+// and gives it a secret.
+func (a *Authenticator) mintToken(r *http.Request, password, name string, role Role, life time.Duration) (out mintedToken, err error) {
 	sess, ok := a.cookieSession(r)
 	if !ok || r.Method != http.MethodPost || (sess.person == "" && sess.role != RoleOwner) {
-		return "", ErrCredentialSession
+		return out, ErrCredentialSession
 	}
 	name = strings.TrimSpace(name)
 	if !tokenName.MatchString(name) ||
 		role.String() == "" || role > sess.role || life <= 0 || life > MaxTokenLife {
-		return "", ErrTokenInput
+		return out, ErrTokenInput
 	}
 	if err := a.confirm(r, sess, password); err != nil {
-		return "", err
+		return out, err
 	}
 	secret, err := randomSecret(32)
 	if err != nil {
-		return "", ErrTokensUnavailable
+		return out, ErrTokensUnavailable
 	}
 	id, err := randomSecret(12)
 	if err != nil {
-		return "", ErrTokensUnavailable
+		return out, ErrTokensUnavailable
 	}
-	secret = TokenPrefix + secret
-	now := a.now().UTC()
+	return mintedToken{sess: sess, name: name, secret: TokenPrefix + secret, id: id, now: a.now().UTC()}, nil
+}
+
+func (a *Authenticator) createToken(r *http.Request, password, name string, role Role, proposal *Proposal, life time.Duration) (string, error) {
+	made, err := a.mintToken(r, password, name, role, life)
+	if err != nil {
+		return "", err
+	}
+	sess, now := made.sess, made.now
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	// Revoked while the password was checked: nothing is made.
@@ -538,11 +573,11 @@ func (a *Authenticator) createToken(r *http.Request, password, name string, role
 		return "", ErrCredentialSession
 	}
 	err = a.changePeopleLocked(func(p *storedPeople) error {
+		if a.tokenNamedLocked(made.name) {
+			return ErrTokenInput
+		}
 		live, own := 0, 0
 		for _, t := range p.Tokens {
-			if t.Name == name {
-				return ErrTokenInput
-			}
 			if !now.Before(t.Expires) {
 				continue
 			}
@@ -559,13 +594,13 @@ func (a *Authenticator) createToken(r *http.Request, password, name string, role
 			at := slices.IndexFunc(p.Tokens, func(t storedToken) bool { return !now.Before(t.Expires) })
 			p.Tokens = slices.Delete(p.Tokens, at, at+1)
 		}
-		p.Tokens = append(p.Tokens, storedToken{ID: id, Name: name, Role: role.String(), Hash: hashToken(secret), Created: now, Expires: now.Add(life), Person: sess.person, Proposal: proposal})
+		p.Tokens = append(p.Tokens, storedToken{ID: made.id, Name: made.name, Role: role.String(), Hash: hashToken(made.secret), Created: now, Expires: now.Add(life), Person: sess.person, Proposal: proposal})
 		return nil
 	})
 	if err != nil {
 		return "", err
 	}
-	return secret, nil
+	return made.secret, nil
 }
 
 // RevokeToken ends a personal token and everything it has open.
@@ -579,15 +614,23 @@ func (a *Authenticator) RevokeToken(r *http.Request, id string) error {
 	if sess.life.Err() != nil {
 		return ErrCredentialSession
 	}
-	err := a.changePeopleLocked(func(p *storedPeople) error {
-		// Someone else's token is, to its asker, not there.
-		at := slices.IndexFunc(p.Tokens, func(t storedToken) bool { return t.ID == id && mayHandle(sess, t) })
-		if at < 0 {
-			return ErrTokenNotFound
-		}
-		p.Tokens = slices.Delete(p.Tokens, at, at+1)
-		return nil
-	})
+	var err error
+	if a.limited != nil && slices.ContainsFunc(a.limited.Tokens, func(t limitedToken) bool { return t.ID == id && mayHandle(sess, t.Person) }) {
+		err = a.changeLimitedLocked(func(p *storedLimited) error {
+			p.Tokens = slices.DeleteFunc(p.Tokens, func(t limitedToken) bool { return t.ID == id })
+			return nil
+		})
+	} else {
+		err = a.changePeopleLocked(func(p *storedPeople) error {
+			// Someone else's token is, to its asker, not there.
+			at := slices.IndexFunc(p.Tokens, func(t storedToken) bool { return t.ID == id && mayHandle(sess, t.Person) })
+			if at < 0 {
+				return ErrTokenNotFound
+			}
+			p.Tokens = slices.Delete(p.Tokens, at, at+1)
+			return nil
+		})
+	}
 	if err != nil {
 		return err
 	}
@@ -765,7 +808,7 @@ func (a *Authenticator) personalToken(secret string) (actor, person string, role
 			found = t
 		}
 	}
-	if found.ID == "" || !a.now().Before(found.Expires) {
+	if found.ID == "" {
 		return
 	}
 	role, _ = ParseRole(found.Role)
@@ -773,39 +816,53 @@ func (a *Authenticator) personalToken(secret string) (actor, person string, role
 		role = rolePropose
 		proposer = &Proposer{TokenID: found.ID, Token: found.Name, Maker: cmp.Or(found.Person, LocalOwner), Proposal: *found.Proposal.clone()}
 	}
-	expires = found.Expires
-	if found.Person != "" {
-		holder := a.people.person(found.Person)
+	holds, expires, ok := a.holderLocked(found.Person, found.Expires)
+	switch {
+	case found.Proposal == nil:
+		role = min(role, holds)
+	case holds != RoleOwner:
+		role = 0 // only an owner makes one, and it works while they are one
+	}
+	if !ok || role == 0 {
+		return "", "", 0, nil, expires, nil, false
+	}
+	return tokenActor(found.Name, found.Person), found.Person, role, proposer, expires, a.liveLocked(found.ID), true
+}
+
+// tokenActor names a token in the audit log, and whose it is.
+func tokenActor(name, person string) string {
+	if person == "" {
+		return tokenPrefix + name
+	}
+	return tokenPrefix + name + " (" + person + ")"
+}
+
+// holderLocked is what whoever a token belongs to may do now, "" being the local
+// owner, and until when a token that ends at expires works for them. ok is false
+// when it no longer does.
+func (a *Authenticator) holderLocked(handle string, expires time.Time) (role Role, until time.Time, ok bool) {
+	role = RoleOwner
+	if handle != "" {
+		holder := a.people.person(handle)
 		if holder == nil || a.oidc == nil || holder.Issuer != a.oidc.issuer {
-			return
+			return 0, expires, false
 		}
-		if found.Proposal != nil {
-			// Only an owner makes one, and it works while they are one.
-			role = 0
-			if holder.role() == RoleOwner {
-				role = rolePropose
-			}
-		} else {
-			role = min(role, holder.role())
-		}
-		if until := holder.Seen.Add(seenFor); until.Before(expires) {
-			expires = until
-		}
-		if role == 0 || !a.now().Before(expires) {
-			return
+		role = holder.role()
+		if seen := holder.Seen.Add(seenFor); seen.Before(expires) {
+			expires = seen
 		}
 	}
-	live, exists := a.people.revoked[found.ID]
+	return role, expires, role != 0 && a.now().Before(expires)
+}
+
+// liveLocked ends when the token is revoked or its holder changed.
+func (a *Authenticator) liveLocked(id string) context.Context {
+	live, exists := a.people.revoked[id]
 	if !exists {
 		live.ctx, live.cancel = context.WithCancel(context.Background())
-		a.people.revoked[found.ID] = live
+		a.people.revoked[id] = live
 	}
-	// The audit log names whose token it is.
-	actor = tokenPrefix + found.Name
-	if found.Person != "" {
-		actor += " (" + found.Person + ")"
-	}
-	return actor, found.Person, role, proposer, expires, live.ctx, true
+	return live.ctx
 }
 
 // identity is what a verified answer from the provider says about who signed in.

@@ -8,6 +8,9 @@ import "time"
 // the send and receive limit of both the gRPC client and server.
 const MaxMessageBytes = 16 << 20
 
+// MaxDescribedProjects is how many projects one DescribeProjects takes.
+const MaxDescribedProjects = 20
+
 // The limits of one console, which the agent enforces and Brine matches. The
 // frames are small so that a slow reader holds back the engine within a frame.
 const (
@@ -53,6 +56,7 @@ var requiredAccess = map[string]Access{
 	HostService_CreateNetwork_FullMethodName:        Access_ACCESS_DEPLOY,
 	HostService_RemoveNetwork_FullMethodName:        Access_ACCESS_DEPLOY,
 	HostService_DescribeProject_FullMethodName:      Access_ACCESS_DEPLOY,
+	HostService_DescribeProjects_FullMethodName:     Access_ACCESS_DEPLOY,
 	HostService_StreamHostMetrics_FullMethodName:    Access_ACCESS_READ_ONLY,
 	HostService_Plan_FullMethodName:                 Access_ACCESS_DEPLOY,
 	HostService_PlanDraft_FullMethodName:            Access_ACCESS_DEPLOY,

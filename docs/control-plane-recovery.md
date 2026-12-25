@@ -79,6 +79,7 @@ Git tokens and SSH keys, registry logins, and the webhook database **with its ke
 | `files/data/git-settings.json` | Defaults for new repositories, and the hosts of submodules |
 | `files/data/registry-logins.json` | Registry logins |
 | `files/data/people.json` | [Personal token](security.md#personal-tokens) hashes and [who signed in](sign-in.md). A restore brings revoked tokens and disabled people back |
+| `files/data/limited-tokens.json` | [Limited token](security.md#limited-tokens) hashes. A restore brings revoked ones back |
 | `files/data/factors.json` | [Second factors](sign-in.md#a-second-factor), with the secret of one-time codes. A restore brings back removed factors and used recovery codes |
 | `files/source-history` | Encrypted source archive |
 | `files/data/metrics-history.db` or `files/metrics-history` | Metrics history. A custom `--metrics-history-dir` is left out once history is off |

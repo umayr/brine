@@ -19,6 +19,7 @@ import (
 	"github.com/docker/docker/api/types/mount"
 	volumetypes "github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
+	"github.com/docker/docker/errdefs"
 	"github.com/docker/docker/pkg/stdcopy"
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 )
@@ -287,8 +288,25 @@ func cleanHelper(ctx context.Context, e MoveEngine, name string, err *error) {
 	}
 }
 
+// Docker refuses to remove what it is removing already, for a call that has
+// ended. That removal is waited for: until then the helper holds its volume.
 func (d *DockerEngine) RemoveHelper(ctx context.Context, name string) error {
-	return d.removeProbe(ctx, name)
+	err := d.removeProbe(ctx, name)
+	if !errdefs.IsConflict(err) {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, helperCleanup)
+	defer cancel()
+	gone, errs := d.cli.ContainerWait(ctx, name, container.WaitConditionRemoved)
+	select {
+	case <-gone:
+		return nil
+	case waited := <-errs:
+		if client.IsErrNotFound(waited) {
+			return nil
+		}
+		return errors.Join(err, waited)
+	}
 }
 
 func (p *PodmanEngine) RemoveHelper(ctx context.Context, name string) error {

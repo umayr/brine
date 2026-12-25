@@ -27,6 +27,7 @@ var Routes = map[string]Rule{
 	"POST /settings/general":       {"credentials.update", nil},
 	"POST /settings/tokens":        {"token.create", nil},
 	"POST /settings/tokens/revoke": {"token.revoke", nil},
+	"POST /settings/tokens/days":   {"token.default-days", nil},
 
 	// Agents. The object is the tool, which the handler notes: what a call holds
 	// is never recorded.
@@ -67,6 +68,7 @@ var Routes = map[string]Rule{
 	// Checks for newer images.
 	"POST /settings/updates/checks":           {"settings.image-updates", nil},
 	"POST /settings/updates/wait":             {"settings.update-wait", nil},
+	"POST /settings/general/brought-in":       {"settings.brought-in", nil},
 	"POST /web/stacks/{name}/updates":         {"stack.updates.check", []string{"name"}},
 	"POST /web/stacks/{name}/version":         {"stack.image.version", []string{"name"}},
 	"POST /stacks/{name}/recipe":              {"stack.recipe.review", []string{"name"}},
@@ -133,6 +135,17 @@ var Routes = map[string]Rule{
 	"POST /api/stacks/{name}/goback":              {"stack.deploy", []string{"name"}},
 	"POST /api/stacks/{name}/job":                 {"stack.job", []string{"name"}},
 	"POST /api/stacks/{name}/backup":              {"stack.backup.run", []string{"name"}},
+	"POST /settings/groups":                       {"group.create", nil},
+	"POST /settings/groups/{id}":                  {"group.update", []string{"id"}},
+	"POST /settings/groups/{id}/stacks":           {"group.update", []string{"id"}},
+	"POST /settings/groups/{id}/move":             {"group.update", []string{"id"}},
+	"POST /settings/groups/{id}/rule":             {"group.update-rule", []string{"id"}},
+	"POST /settings/groups/{id}/delete":           {"group.delete", []string{"id"}},
+	"POST /api/groups":                            {"group.create", nil},
+	"PUT /api/groups/{id}":                        {"group.update", []string{"id"}},
+	"DELETE /api/groups/{id}":                     {"group.delete", []string{"id"}},
+	"POST /web/stacks/{name}/update-rule/group":   {"stack.update-rule.set", []string{"name"}},
+	"PUT /api/stacks/{name}/update-rule/group":    {"stack.update-rule.set", []string{"name"}},
 	"POST /api/runs":                              {"run.save", nil},
 	"PUT /api/runs/{id}":                          {"run.save", []string{"id"}},
 	"DELETE /api/runs/{id}":                       {"run.delete", []string{"id"}},
@@ -168,12 +181,16 @@ var Routes = map[string]Rule{
 	"PATCH /api/recipes/{slug}":                   {"snippet.update", []string{"slug"}},
 	"DELETE /api/recipes/{slug}":                  {"snippet.delete", []string{"slug"}},
 	"POST /web/stacks/{name}/backups/destination": {"stack.backup.destination", []string{"name"}},
+	"POST /api/stacks/{name}/apply":               {"stack.deploy", []string{"name"}},
+	"POST /api/stacks/{name}/plan":                {"stack.host_plan", []string{"name"}},
 
 	// Stacks: browser pages.
 	"POST /web/compose":                               {"compose.convert", nil},
 	"POST /web/compose/stacks":                        {"stack.create", nil},
 	"POST /web/compose/running":                       {"compose.convert", nil},
 	"POST /web/compose/running/stacks":                {"stack.create", nil},
+	"POST /web/compose/several":                       {"compose.convert", nil},
+	"POST /web/compose/several/stacks":                {"stack.create", nil},
 	"POST /web/stacks":                                {"stack.create", nil},
 	"POST /web/stacks/git":                            {"stack.create.git", nil},
 	"POST /web/stacks/{name}/host":                    {"stack.host_target", []string{"name"}},
