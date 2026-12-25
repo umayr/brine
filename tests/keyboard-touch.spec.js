@@ -52,20 +52,44 @@ test('a filter box shows the focus ring of every other control', async ({ page }
 
 test('after an action by keyboard the focus is on the row that was drawn again', async ({ page }) => {
   let stopped = false;
-  await page.route('**/web/containers/*/stop*', route => { stopped = true; return route.fulfill({ status: 200, body: '' }); });
+  let answer;
+  const answered = new Promise(resolve => { answer = resolve; });
+  await page.route('**/web/containers/*/stop*', async route => { await answered; stopped = true; return route.fulfill({ status: 200, body: '' }); });
   await page.route('**/web/stacks/observability/containers', async route => {
-    const answer = await route.fetch();
-    const body = await answer.text();
+    const read = await route.fetch();
+    const body = await read.text();
     // The first row's container is stopped: Start is all it offers.
-    await route.fulfill({ response: answer, body: stopped ? body.replace(/<button[^>]*\/restart"[^>]*>Restart<\/button>/, '').replace(/\/stop"([^>]*)>Stop</, '/start"$1>Start<') : body });
+    await route.fulfill({ response: read, body: stopped ? body.replace(/<button[^>]*\/restart"[^>]*>Restart<\/button>/, '').replace(/\/stop"([^>]*)>Stop</, '/start"$1>Start<') : body });
   });
   await page.goto(at('/stacks/observability'));
+  await page.waitForLoadState('networkidle');
   const row = page.locator('#stack-containers [data-ct-row]').first();
   await row.getByRole('button', { name: 'Stop' }).focus();
+  const button = await row.getByRole('button', { name: 'Stop' }).elementHandle();
   await page.keyboard.press('Enter');
+  // The list is read again before the engine has answered, which draws the button anew. The button that waits has lost
+  // the focus, or the list would not be read.
+  await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true);
+  await page.evaluate(() => document.getElementById('stack-containers-refresh').click());
+  await expect.poll(() => button.evaluate(el => el.isConnected)).toBe(false);
+  answer();
   await expect(row.getByRole('button', { name: 'Start' })).toBeFocused();
   // By mouse the row does not take the focus, which would hold back the next reads.
   await page.locator('#stack-containers [data-ct-row]').nth(1).getByRole('button', { name: 'Restart' }).click();
   await expect.poll(() => page.evaluate(() => document.getElementById('stack-containers').contains(document.activeElement))).toBe(false);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
+});
+
+test('a failed action is said even if the list was drawn again meanwhile', async ({ page }) => {
+  let answer;
+  const answered = new Promise(resolve => { answer = resolve; });
+  await page.route('**/web/containers/*/stop*', async route => { await answered; return route.fulfill({ status: 409, contentType: 'text/plain', body: 'The stack is busy.' }); });
+  await page.goto(at('/stacks/observability'));
+  await page.waitForLoadState('networkidle');
+  const button = await page.locator('#stack-containers [data-ct-row]').first().getByRole('button', { name: 'Stop' }).elementHandle();
+  await button.click();
+  await page.evaluate(() => document.getElementById('stack-containers-refresh').click());
+  await expect.poll(() => button.evaluate(el => el.isConnected)).toBe(false);
+  answer();
+  await expect(page.locator('#stack-container-action-result')).toContainText('The stack is busy.');
 });
