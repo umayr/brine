@@ -155,7 +155,7 @@ func TestHostsWithoutPairing(t *testing.T) {
 		t.Errorf("palette has no Hosts: %s", w.Body)
 	}
 	rig.handler.EnableHosts(rig.lab.Manager(), nil)
-	if rig.handler.hostsOn() {
+	if rig.handler.hosts != nil {
 		t.Error("hosts turned on without a pairing service")
 	}
 }

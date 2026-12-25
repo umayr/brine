@@ -139,3 +139,7 @@ func TestConsoleTicketDiesWithItsSession(t *testing.T) {
 		t.Fatal("a dead ticket still holds the gate")
 	}
 }
+
+func (g *consoleLaunchGate) issue(containerID, sessionBinding string, now time.Time) (string, bool) {
+	return g.issueFor(context.Background(), containerID, sessionBinding, now)
+}

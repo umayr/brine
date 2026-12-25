@@ -2,8 +2,6 @@ package web
 
 import (
 	"bytes"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -81,6 +79,3 @@ func TestAttentionReasonCarriesRestartCount(t *testing.T) {
 		t.Error("a past restart count alone must not raise attention")
 	}
 }
-
-func newRecorder() *httptest.ResponseRecorder { return httptest.NewRecorder() }
-func newRequest() *http.Request               { return httptest.NewRequest(http.MethodGet, "/", nil) }

@@ -33,10 +33,6 @@ type consolePendingLaunch struct {
 // non-zero-sized so distinct allocations never share an address.
 type consoleAttachment struct{ _ byte }
 
-func (g *consoleLaunchGate) issue(containerID, sessionBinding string, now time.Time) (string, bool) {
-	return g.issueFor(context.Background(), containerID, sessionBinding, now)
-}
-
 // issueFor issues a ticket that dies when session ends.
 func (g *consoleLaunchGate) issueFor(session context.Context, containerID, sessionBinding string, now time.Time) (string, bool) {
 	if containerID == "" || sessionBinding == "" {

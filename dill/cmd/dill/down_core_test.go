@@ -41,7 +41,7 @@ func TestDownCoreCLIParity(t *testing.T) {
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) { return cli, nil }
 	cliErr := runDown(context.Background(), commandOptions{StackName: "test-stack", Quiet: true}, nil)
 	direct := &downCoreEngine{}
-	_, coreErr := core.Down(context.Background(), direct, "test-stack", nil)
+	_, coreErr := core.DownWithConfig(context.Background(), direct, "test-stack", nil, nil)
 	if cliErr == nil || coreErr == nil || cliErr.Error() != coreErr.Error() || !reflect.DeepEqual(cli.calls, direct.calls) {
 		t.Fatalf("CLI %v %v; core %v %v", cli.calls, cliErr, direct.calls, coreErr)
 	}

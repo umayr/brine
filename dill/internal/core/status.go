@@ -68,26 +68,3 @@ func Status(ctx context.Context, source StatusSource, stack, engine, configFile 
 	}
 	return out, nil
 }
-
-// StatusEngine is a read-only status source that owns its engine connection.
-type StatusEngine interface {
-	StatusSource
-	Close() error
-}
-
-// OpenStatusEngine opens a Docker or Podman connection at an explicit endpoint.
-// Endpoint authorization and validation are the caller's responsibility.
-// It never selects an endpoint from process environment on behalf of callers.
-func OpenStatusEngine(ctx context.Context, engine, endpoint string) (StatusEngine, error) {
-	if endpoint == "" {
-		return nil, fmt.Errorf("status engine endpoint is required")
-	}
-	switch engine {
-	case "docker":
-		return orchestrator.NewDockerEngineAt(endpoint)
-	case "podman":
-		return orchestrator.NewPodmanEngine(ctx, endpoint)
-	default:
-		return nil, fmt.Errorf("unknown engine %q", engine)
-	}
-}

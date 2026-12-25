@@ -21,7 +21,7 @@ func TestDownRejectsNilDependencies(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := core.Down(tt.ctx, tt.engine, "stack", nil)
+			result, err := core.DownWithConfig(tt.ctx, tt.engine, "stack", nil, nil)
 			if err == nil || len(result.Events) != 0 {
 				t.Fatalf("result %#v, err %v", result, err)
 			}

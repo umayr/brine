@@ -65,10 +65,6 @@ func (s *FSStore) filesDir(name string, git *GitSource) string {
 	return filepath.Join(s.repoDir(name), git.Folder)
 }
 
-func (s *FSStore) pklPath(name string) string {
-	return filepath.Join(s.stackDir(name), "compose.pkl")
-}
-
 func (s *FSStore) metaPath(name string) string {
 	return filepath.Join(s.stackDir(name), "meta.json")
 }

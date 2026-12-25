@@ -5,9 +5,8 @@ import (
 	"github.com/umayr/brine/internal/engine"
 )
 
-// Agent is the central abstraction for the manager/agent architecture.
-// Currently only LocalAgent is implemented; future remote agents will
-// implement this interface and communicate over HTTP.
+// Agent is what Brine uses of the engine on its own machine. LocalAgent is the
+// only implementation: paired hosts go through hostdeploy.
 type Agent interface {
 	// ID returns a unique identifier for this agent instance.
 	ID() string

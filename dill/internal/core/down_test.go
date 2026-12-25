@@ -45,7 +45,7 @@ func (f *downFake) RemoveService(ctx context.Context, id string) error {
 }
 func TestDownCapturesBeforeMutationAndReportsPartial(t *testing.T) {
 	f := &downFake{bad: true, fail: errors.New("failed")}
-	result, err := core.Down(context.Background(), f, "stack", nil)
+	result, err := core.DownWithConfig(context.Background(), f, "stack", nil, nil)
 	if err == nil {
 		t.Fatal("expected joined failure")
 	}
@@ -79,7 +79,7 @@ func TestConfiguredDownUsesDependentFirstOrder(t *testing.T) {
 func TestDownCancellationAndEmptyStack(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	f := &downFake{cancel: cancel}
-	result, err := core.Down(ctx, f, "stack", nil)
+	result, err := core.DownWithConfig(ctx, f, "stack", nil, nil)
 	if !errors.Is(err, context.Canceled) || len(result.Events) == 0 {
 		t.Fatalf("result %#v err %v", result, err)
 	}
@@ -89,15 +89,7 @@ func TestDownCancellationAndEmptyStack(t *testing.T) {
 		}
 	}
 	f = &downFake{}
-	if _, err := core.Down(context.Background(), f, "", nil); err == nil || len(f.calls) != 0 {
+	if _, err := core.DownWithConfig(context.Background(), f, "", nil, nil); err == nil || len(f.calls) != 0 {
 		t.Fatalf("empty stack: %v %v", err, f.calls)
-	}
-}
-func TestOpenDownEngineRequiresEndpoint(t *testing.T) {
-	if _, err := core.OpenDownEngine(context.Background(), "docker", ""); err == nil {
-		t.Fatal("missing endpoint")
-	}
-	if _, err := core.OpenDownEngine(context.Background(), "other", "/tmp/x"); err == nil {
-		t.Fatal("unknown engine")
 	}
 }
