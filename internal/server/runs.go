@@ -66,7 +66,7 @@ func (r runSteps) member(m runs.Member) (*store.Stack, string, bool) {
 }
 
 func refusedStep(step runs.Step, reason string) runs.Step {
-	if reason == "waiting_for_approval" {
+	if reason == webhooks.ReasonApprovalWaiting {
 		return step.As(runs.Waiting, reason)
 	}
 	return step.As(runs.Refused, reason)
@@ -217,7 +217,7 @@ func (r runSteps) apply(ctx context.Context, who runs.Person, action string, st 
 	case err != nil && !out.Sent:
 		return r.refusedBy(step, err)
 	case out.Record == nil:
-		return step.As(runs.Unknown, "execution_unconfirmed")
+		return step.As(runs.Unknown, webhooks.ReasonUnconfirmed)
 	}
 	rec := out.Record
 	if !rec.Final() {
@@ -265,11 +265,11 @@ func (r runSteps) backUp(ctx context.Context, st *store.Stack, step runs.Step, s
 		return refusedStep(step, why)
 	}
 	if t.Version != step.Grant || t.Job != step.Job {
-		return refusedStep(step, "trigger_changed")
+		return refusedStep(step, webhooks.ReasonTriggerChanged)
 	}
 	d := &webhookDispatcher{s: r.s}
 	if d.Validate(ctx, *t) != nil {
-		return refusedStep(step, "admission_denied")
+		return refusedStep(step, webhooks.ReasonAdmissionDenied)
 	}
 	q, err := r.s.webhooks.BackUpNow(ctx, t.ID)
 	if err != nil {
@@ -283,7 +283,7 @@ func queueRefusal(err error) string {
 	case errors.Is(err, webhooks.ErrBusy):
 		return "stack_busy"
 	case errors.Is(err, webhooks.ErrConflict):
-		return "trigger_changed"
+		return webhooks.ReasonTriggerChanged
 	}
 	return "not_queued"
 }
@@ -296,7 +296,7 @@ func (r runSteps) await(ctx context.Context, step runs.Step, id string, sent fun
 	for pause := 200 * time.Millisecond; ; pause = min(2*pause, 5*time.Second) {
 		q, err := r.s.webhooks.Request(ctx, id)
 		if errors.Is(err, webhooks.ErrNotFound) {
-			return step.As(runs.Unknown, "execution_unconfirmed")
+			return step.As(runs.Unknown, webhooks.ReasonUnconfirmed)
 		}
 		if err == nil {
 			if now := requestStep(step, q); now.State != runs.Running {
@@ -338,7 +338,7 @@ func (r runSteps) Schedule(ctx context.Context, run runs.Run, m runs.Member, sen
 	q, err := r.s.webhooks.QueueStep(ctx, t)
 	switch {
 	case errors.Is(err, webhooks.ErrBusy):
-		return refusedStep(step, "schedule_busy")
+		return refusedStep(step, webhooks.ReasonScheduleBusy)
 	case err != nil:
 		return refusedStep(step, queueRefusal(err))
 	}
@@ -356,7 +356,7 @@ func (r runSteps) Outcome(ctx context.Context, step runs.Step) runs.Step {
 		rec, err := r.s.deploys.Requests.Store.Load(step.Stack, step.RequestID)
 		switch {
 		case errors.Is(err, hostdeploy.ErrNotFound):
-			return step.As(runs.Unknown, "execution_unconfirmed")
+			return step.As(runs.Unknown, webhooks.ReasonUnconfirmed)
 		case err != nil:
 		case rec.State == hostdeploy.StateReviewed:
 			return step.As(runs.NotRun, "")

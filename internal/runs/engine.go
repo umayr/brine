@@ -197,9 +197,9 @@ func (s *Service) due(ctx context.Context) {
 		}
 		reason := ""
 		if now.Sub(slot) > webhooks.LateLimit {
-			reason = "schedule_missed"
+			reason = webhooks.ReasonScheduleMissed
 		} else if _, err := s.idle(r.Run.ID); err != nil {
-			reason = "schedule_busy"
+			reason = webhooks.ReasonScheduleBusy
 		}
 		// A review a person is reading stays.
 		next := *r
