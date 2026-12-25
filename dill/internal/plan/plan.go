@@ -1,3 +1,7 @@
+// Package plan compares a recipe with the engine's containers, volumes and
+// networks, and says what up would do. It must not change anything, nor put a
+// secret or an environment value in its answer. Start at Compute; diff.go has
+// what makes a container differ, one field at a time.
 package plan
 
 import (

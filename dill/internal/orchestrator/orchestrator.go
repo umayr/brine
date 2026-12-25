@@ -1,3 +1,7 @@
+// Package orchestrator is Docker and Podman behind one interface: what a
+// container has, and each single change to one. It must not know the order of a
+// deployment, nor change what CheckOwnership does not find to be the stack's.
+// Start at Engine and LiveConfig; docker.go and podman.go implement them.
 package orchestrator
 
 import (
