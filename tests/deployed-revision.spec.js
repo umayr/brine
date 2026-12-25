@@ -140,7 +140,7 @@ test.describe('restart counts', () => {
   test('attention adds the restart count to a restarting container', async ({ page }) => {
     await page.goto(base + '/attention');
     // The alert says the problem in words; the reported status and count are its tooltip, reached by keyboard too.
-    const alert = page.locator('.attention-needs .ui-alert', { hasText: 'Restarting (2) 9 seconds ago · restarted 7 times' });
+    const alert = page.locator('.other-containers .ui-alert', { hasText: 'Restarting (2) 9 seconds ago · restarted 7 times' });
     await expect(alert.locator('.ui-alert-text > span:not(.sr-only)').first()).toBeVisible();
     await alert.locator('.ui-alert-text > b a').focus();
     await page.keyboard.press('Shift+Tab');

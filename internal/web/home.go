@@ -418,9 +418,13 @@ type dashboardView struct {
 	// MoreAlerts counts the queue's items that are on the Needs attention page
 	// alone.
 	MoreAlerts int
-	Hosts      []hostRow
-	Stacks     stacksView
-	Others     int
+	// OtherAlerts are the containers with a problem that are in no stack of
+	// Brine's, and MoreOthers those on the Needs attention page alone.
+	OtherAlerts []attentionItem
+	MoreOthers  int
+	Hosts       []hostRow
+	Stacks      stacksView
+	Others      int
 	// History is whether metrics history is on, for the sparklines.
 	History bool
 	// Unread is set when the stacks could not be read, which is not the same as
@@ -599,6 +603,8 @@ func (h *Handler) dashboardRead(r *http.Request, scope hostScope) dashboardView 
 	var needs []subject
 	var waits int
 	v.Alerts, v.MoreAlerts, needs, waits = dashboardNews(queue.Items, rows, v.Stacks.Multi, role)
+	v.OtherAlerts = queue.Others[:min(len(queue.Others), attentionPanelLimit)]
+	v.MoreOthers = len(queue.Others) - len(v.OtherAlerts)
 
 	if scope.Covers(hostdeploy.LocalHost) && !in.ContainersUnavailable {
 		count.add(snap.Containers, false)

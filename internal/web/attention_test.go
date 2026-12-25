@@ -211,8 +211,12 @@ func attentionHandler(containers []engine.ContainerInfo, stacks ...*store.Stack)
 
 func TestAttentionCountFragment(t *testing.T) {
 	problems := []engine.ContainerInfo{
-		{ID: "1", Name: "crashed", State: "exited", Status: "Exited (1) now"},
-		{ID: "2", Name: "slow", State: "restarting", Status: "Restarting"},
+		{ID: "1", Name: "crashed", State: "exited", Status: "Exited (1) now", Stack: "a"},
+		{ID: "2", Name: "slow", State: "restarting", Status: "Restarting", Stack: "b"},
+	}
+	others := []engine.ContainerInfo{
+		{ID: "3", Name: "alpine", State: "exited", Status: "Exited (1) now"},
+		{ID: "4", Name: "stray", State: "exited", Status: "Exited (1) now", Stack: "gone"},
 	}
 	for _, tc := range []struct {
 		name       string
@@ -222,11 +226,13 @@ func TestAttentionCountFragment(t *testing.T) {
 	}{
 		{"errors use the wrong mark", problems, []string{`id="attention-pill"`, `data-level="wrong"`, "ui-mark-wrong", `data-count="2"`, `aria-label="2 need attention"`}, []string{" hidden"}},
 		{"a restarting container alone is wrong too", problems[1:], []string{`data-count="1"`, `aria-label="1 needs attention"`, `data-level="wrong"`}, []string{" hidden"}},
+		{"a container of another tool is not counted", others, []string{`data-count="0"`, " hidden>"}, []string{"ui-mark-wrong"}},
+		{"nor beside a stack's", append(others, problems[1]), []string{`data-count="1"`}, nil},
 		{"nothing to report hides the pill", nil, []string{`id="attention-pill"`, `data-count="0"`, " hidden>"}, []string{"ui-mark-wrong"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			attentionHandler(tc.containers).attentionCount(w, httptest.NewRequest(http.MethodGet, "/web/attention/count", nil))
+			attentionHandler(tc.containers, &store.Stack{Name: "a"}, &store.Stack{Name: "b"}).attentionCount(w, httptest.NewRequest(http.MethodGet, "/web/attention/count", nil))
 			body := w.Body.String()
 			if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
 				t.Fatalf("status %d, cache %q", w.Code, w.Header().Get("Cache-Control"))
@@ -247,13 +253,16 @@ func TestAttentionCountFragment(t *testing.T) {
 
 func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 	var many []engine.ContainerInfo
+	var stacks []*store.Stack
 	for i := 0; i < 8; i++ {
-		many = append(many, engine.ContainerInfo{ID: string(rune('a' + i)), Name: "crashed-" + string(rune('a'+i)), State: "exited", Status: "Exited (1) now"})
+		name := "crashed-" + string(rune('a'+i))
+		many = append(many, engine.ContainerInfo{ID: string(rune('a' + i)), Name: name, State: "exited", Status: "Exited (1) now", Stack: name})
+		stacks = append(stacks, &store.Stack{Name: name})
 	}
 	w := httptest.NewRecorder()
-	attentionHandler(many).dashboardBody(w, httptest.NewRequest(http.MethodGet, "/web/dashboard", nil))
+	attentionHandler(many, stacks...).dashboardBody(w, httptest.NewRequest(http.MethodGet, "/web/dashboard", nil))
 	body := w.Body.String()
-	if n := strings.Count(body, `data-attention="`); n != attentionPanelLimit {
+	if n := strings.Count(body, `data-attention="err"`); n != attentionPanelLimit {
 		t.Errorf("dashboard shows %d items, want %d", n, attentionPanelLimit)
 	}
 	for _, want := range []string{"8 things need you.", "2 more", `href="/attention"`, ">show all<"} {
@@ -263,7 +272,7 @@ func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 	}
 
 	w = httptest.NewRecorder()
-	attentionHandler(many).attentionPage(w, httptest.NewRequest(http.MethodGet, "/attention", nil))
+	attentionHandler(many, stacks...).attentionPage(w, httptest.NewRequest(http.MethodGet, "/attention", nil))
 	body = w.Body.String()
 	if n := strings.Count(body, `data-attention="`); n != 8 || strings.Contains(body, "show all") {
 		t.Errorf("attention page shows %d items (want 8, no show-all link)", n)
@@ -273,6 +282,47 @@ func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 	attentionHandler(nil).attentionPage(w, httptest.NewRequest(http.MethodGet, "/attention", nil))
 	if body := w.Body.String(); !strings.Contains(body, "All clear") || strings.Contains(body, "data-attention=") {
 		t.Errorf("empty attention page: %s", body)
+	}
+}
+
+// A failed container of another tool is listed under its own heading, on both
+// pages, and nothing is said to need the reader.
+func TestOtherContainersAreListedApart(t *testing.T) {
+	var list []engine.ContainerInfo
+	for i := range attentionPanelLimit + 2 {
+		list = append(list, engine.ContainerInfo{ID: string(rune('a' + i)), Name: "tool-" + string(rune('a'+i)), State: "exited", Status: "Exited (1) now"})
+	}
+	h := attentionHandler(list, &store.Stack{Name: "mine"})
+	page := func(show http.HandlerFunc) string {
+		w := httptest.NewRecorder()
+		show(w, httptest.NewRequest(http.MethodGet, "/", nil))
+		return w.Body.String()
+	}
+	body := page(h.dashboardBody)
+	if strings.Contains(body, "What needs you") || strings.Contains(body, "need you") || !strings.Contains(body, "2 more") || strings.Count(body, `data-attention="err"`) != attentionPanelLimit {
+		t.Errorf("dashboard: %s", body)
+	}
+	if _, apart, ok := strings.Cut(body, "Other containers"); !ok || !strings.Contains(apart, "tool-a") {
+		t.Error("the dashboard does not list the containers under their heading")
+	}
+	body = page(h.attentionPage)
+	if clear, apart, ok := strings.Cut(body, "Other containers"); !ok || !strings.Contains(clear, "All clear in Brine") || strings.Count(apart, "data-attention=") != len(list) {
+		t.Errorf("attention page: %s", body)
+	}
+}
+
+// While the stacks cannot be read, no container is said to be another tool's.
+func TestUnreadStacksKeepEveryContainerCounted(t *testing.T) {
+	crashed := []engine.ContainerInfo{{ID: "1", Name: "db", State: "exited", Status: "Exited (1) now", Stack: "shop"}}
+	for name, in := range map[string]attentionInput{
+		"no stack could be listed":    {Now: attentionNow, StacksUnavailable: true, Containers: crashed},
+		"the stack's data is damaged": {Now: attentionNow, Unreadable: []store.UnreadableStack{{Name: "shop"}}, Containers: crashed},
+	} {
+		for _, item := range buildAttention(in) {
+			if item.Other {
+				t.Errorf("%s: %+v", name, item)
+			}
+		}
 	}
 }
 
