@@ -92,7 +92,7 @@ func (e *removalStack) ListPublishedPorts(context.Context) ([]orchestrator.Publi
 
 // The stack's network is there already.
 func (e *removalStack) InspectNetwork(_ context.Context, name string) (*orchestrator.NetworkInfo, error) {
-	return &orchestrator.NetworkInfo{Name: name}, nil
+	return &orchestrator.NetworkInfo{Name: name, Labels: map[string]string{"dill.managed": "true", "dill.stack": name}}, nil
 }
 func (e *removalStack) ListComposeMounts(context.Context) ([]orchestrator.ComposeMount, error) {
 	return e.composed, nil

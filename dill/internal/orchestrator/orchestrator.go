@@ -176,6 +176,7 @@ type Engine interface {
 	JobEngine
 	StateMarkerEngine
 	SnapshotMarkerEngine
+	OwnedEngine
 
 	// Identity is what tells engines apart: a daemon's ID, or where its storage
 	// is and, for a rootless one, the user it runs as.
@@ -264,6 +265,10 @@ type Engine interface {
 
 	// ListStackVolumes returns the volumes labelled as owned by the stack.
 	ListStackVolumes(ctx context.Context, stackName string) ([]string, error)
+
+	// ListStackNetworks names the networks Dill manages for the stack: its own
+	// and the declared ones.
+	ListStackNetworks(ctx context.Context, stackName string) ([]string, error)
 
 	// Close releases any resources held by the engine client.
 	Close() error

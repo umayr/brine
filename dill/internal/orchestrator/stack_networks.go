@@ -9,20 +9,9 @@ import (
 	dockertypes "github.com/docker/docker/api/types/network"
 )
 
-// NetworkLister is an engine that can name the networks Dill manages for a
-// stack: its own and the declared ones.
-type NetworkLister interface {
-	ListStackNetworks(context.Context, string) ([]string, error)
-}
-
-// StackNetworks names a stack's networks, its own and the declared ones, or
-// none for an engine that cannot list them.
-func StackNetworks(ctx context.Context, engine any, stack string) ([]string, error) {
-	lister, ok := engine.(NetworkLister)
-	if !ok {
-		return nil, nil
-	}
-	names, err := lister.ListStackNetworks(ctx, stack)
+// StackNetworks names a stack's networks in order.
+func StackNetworks(ctx context.Context, engine Engine, stack string) ([]string, error) {
+	names, err := engine.ListStackNetworks(ctx, stack)
 	slices.Sort(names)
 	return names, err
 }

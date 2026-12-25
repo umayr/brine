@@ -211,7 +211,6 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 			changes = append(changes, Change{Resource: Resource{Kind: Container, Name: job.Name}, Verb: v})
 		}
 	}
-	_, checks := orchestrator.Unwrap(engine).(orchestrator.OwnedEngine)
 	if request.Action == Down && whole {
 		// A down removes no network: they are listed as kept.
 		if out.networks, err = orchestrator.StackNetworks(ctx, engine, stack); err != nil {
@@ -222,9 +221,6 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 		}
 	}
 	if request.Action == Teardown {
-		if request.DeleteVolumes && !checks {
-			return nil, &Error{Reason: ReasonUnsupported, Detail: "this engine cannot check a volume before deleting it"}
-		}
 		out.scope = orchestrator.OwnedScope{Stack: stack, Recipe: cfg, Leaving: map[string]bool{}, Data: request.DeleteVolumes}
 		for _, resource := range intent.Resources {
 			out.scope.Leaving[resource.ID] = true

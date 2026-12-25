@@ -247,9 +247,6 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 		scope.Leaving[state.ID] = true
 	}
 	if *deleteVolumes {
-		if _, ok := orchestrator.Unwrap(engine).(orchestrator.OwnedEngine); !ok {
-			return errors.New("this engine cannot check a volume before deleting it")
-		}
 		records := held
 		if opts.DryRun {
 			// A dry run takes no lock, and reads the same records.
