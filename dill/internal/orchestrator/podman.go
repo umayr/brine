@@ -27,6 +27,7 @@ import (
 	entitiesTypes "github.com/containers/podman/v5/pkg/domain/entities/types"
 	"github.com/containers/podman/v5/pkg/errorhandling"
 	"github.com/containers/podman/v5/pkg/specgen"
+	"github.com/docker/go-units"
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/log"
@@ -700,10 +701,37 @@ func (p *PodmanEngine) ServiceStatus(ctx context.Context, name string) (*Contain
 		Name:      strings.TrimPrefix(data.Name, "/"),
 		ID:        id,
 		State:     state,
-		Status:    state,
+		Status:    podmanStatusText(data.State),
 		Image:     data.ImageName,
 		Ports:     ports,
 	}, nil
+}
+
+// podmanStatusText says a container's state in the words of Docker's list.
+func podmanStatusText(s *define.InspectContainerState) string {
+	if s == nil {
+		return ""
+	}
+	since := func(t time.Time) string { return units.HumanDuration(time.Since(t)) }
+	switch s.Status {
+	case "running", "paused":
+		text := "Up " + since(s.StartedAt)
+		switch {
+		case s.Status == "paused":
+			text += " (Paused)"
+		case s.Health == nil || s.Health.Status == "":
+		case s.Health.Status == define.HealthCheckStarting:
+			text += " (health: starting)"
+		default:
+			text += " (" + s.Health.Status + ")"
+		}
+		return text
+	case "exited", "stopped":
+		return fmt.Sprintf("Exited (%d) %s ago", s.ExitCode, since(s.FinishedAt))
+	case "created":
+		return "Created"
+	}
+	return s.Status
 }
 
 func (p *PodmanEngine) Logs(ctx context.Context, name string, logOpts LogOptions, w io.Writer) error {
@@ -727,27 +755,17 @@ func (p *PodmanEngine) Logs(ctx context.Context, name string, logOpts LogOptions
 		opts.WithTimestamps(true)
 	}
 
-	stdoutCh := make(chan string, 64)
-	stderrCh := make(chan string, 64)
-
-	var wg sync.WaitGroup
-	var writeMu sync.Mutex
-	wg.Add(2)
-	writeLines := func(ch <-chan string) {
-		defer wg.Done()
-		for line := range ch {
-			writeMu.Lock()
+	// One channel for both streams, so that their lines stay in order.
+	lines, written := make(chan string, 64), make(chan struct{})
+	go func() {
+		defer close(written)
+		for line := range lines {
 			fmt.Fprint(w, line)
-			writeMu.Unlock()
 		}
-	}
-	go writeLines(stdoutCh)
-	go writeLines(stderrCh)
-
-	err = containers.Logs(p.operationContext(ctx), name, opts, stdoutCh, stderrCh)
-	close(stdoutCh)
-	close(stderrCh)
-	wg.Wait()
+	}()
+	err = containers.Logs(p.operationContext(ctx), name, opts, lines, lines)
+	close(lines)
+	<-written
 	if err == nil {
 		err = ctx.Err()
 	}
