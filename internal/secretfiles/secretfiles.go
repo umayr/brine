@@ -234,6 +234,7 @@ func (m *Manager) writeBound(ctx context.Context, stack, target string, writer W
 		}
 	}()
 	// Acquire everything before writing anything.
+	ctx = secrets.OneSignIn(ctx)
 	for _, r := range pending {
 		value, err := m.Providers.Acquire(ctx, bindings[r.Name].Selector())
 		if err != nil {

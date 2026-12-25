@@ -86,7 +86,7 @@ Other fields are refused. A `files` connection
 
 **File rules.** The policy must be a regular file (no symlink), no group or other
 permissions, owned by Brine's user. Token and credential files are read at each
-use (renewal needs no restart) and must be: a clean absolute path without
+use (renewal needs no restart), for Infisical once for each deploy, and must be: a clean absolute path without
 symlinks, a regular single-link file, `0400` or `0600`, owned by root or Brine's
 user, with every parent owned by one of them and not group- or other-writable
 (root-owned sticky folders are fine), holding one line of printable ASCII without
