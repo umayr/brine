@@ -99,7 +99,7 @@ func TestGroupRequestsAreChecked(t *testing.T) {
 	if page := get("/settings/groups"); !strings.Contains(page, "Move db up") || !strings.Contains(page, "Remove the group media?") {
 		t.Error("the groups page")
 	}
-	if page := get("/runs?group=" + id + "&action=stop"); strings.Index(page, `value="web" checked`) < 0 || strings.Index(page, `value="web" checked`) > strings.Index(page, `value="db" checked`) || !strings.Contains(page, `value="Stop media"`) {
+	if page := get("/runs?group=" + id + "&action=stop"); !strings.Contains(page, `value="web" checked`) || strings.Index(page, `value="web" checked`) > strings.Index(page, `value="db" checked`) || !strings.Contains(page, `value="Stop media"`) {
 		t.Error("the new run is not the group's")
 	}
 	only := get("/web/stacks?group=" + id)
