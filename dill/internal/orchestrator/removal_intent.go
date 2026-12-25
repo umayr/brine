@@ -90,18 +90,46 @@ func (i *RemovalIntent) Revalidate(ctx context.Context, engine RemovalEngine, re
 	return true, nil
 }
 
-// Take stops and removes a container of a stack that is taken down, and
-// revalidates before each. One that did not stop is left.
-func (i *RemovalIntent) Take(ctx context.Context, engine RemovalEngine, resource OwnedResource) error {
+// ErrRunning is why rm leaves a container.
+var ErrRunning = errors.New("running, so rm leaves it")
+
+// LeavingContainer is a container that is stopped or removed as it was reviewed.
+type LeavingContainer struct {
+	Name, Service, ID string
+	// Check says whether it is still there. It fails if another container has
+	// its name, and with ErrRunning if rm is to leave it.
+	Check func(context.Context) (bool, error)
+	// Stop and Remove are nil where that is not asked.
+	Stop, Remove func(context.Context) error
+}
+
+// Leaving is how a container of the intent is stopped and removed.
+func (i *RemovalIntent) Leaving(engine RemovalEngine, resource OwnedResource, stop, remove bool) LeavingContainer {
+	out := LeavingContainer{Name: resource.Name, Service: resource.Service, ID: resource.ID,
+		Check: func(ctx context.Context) (bool, error) { return i.Revalidate(ctx, engine, resource) }}
+	if stop {
+		out.Stop = func(ctx context.Context) error { return engine.StopService(ctx, resource.ID) }
+	}
+	if remove {
+		out.Remove = func(ctx context.Context) error { return engine.RemoveService(ctx, resource.ID) }
+	}
+	return out
+}
+
+// Take checks the container before each step. One that did not stop is left.
+func (c LeavingContainer) Take(ctx context.Context) error {
 	for _, step := range []struct {
 		name string
-		do   func(context.Context, string) error
-	}{{"stop", engine.StopService}, {"remove (resource may be retained)", engine.RemoveService}} {
-		if ok, err := i.Revalidate(ctx, engine, resource); err != nil || !ok {
+		do   func(context.Context) error
+	}{{"stop", c.Stop}, {"remove (resource may be retained)", c.Remove}} {
+		if step.do == nil {
+			continue
+		}
+		if ok, err := c.Check(ctx); err != nil || !ok {
 			return err
 		}
-		if err := step.do(ctx, resource.ID); err != nil && !errors.Is(err, ErrNotFound) {
-			return &ResourceError{step.name, resource.Name, resource.ID, err}
+		if err := step.do(ctx); err != nil && !errors.Is(err, ErrNotFound) {
+			return &ResourceError{step.name, c.Name, c.ID, err}
 		}
 	}
 	return nil

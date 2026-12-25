@@ -19,8 +19,9 @@ func sharedNetwork(live *LiveConfig) string {
 }
 
 // consumersFirst moves a container that shares the network of another one in
-// front of it, and keeps the order otherwise. It is for a removal that has no recipe to order
-// it: an engine can refuse to remove an owner that still has consumers.
+// front of it, and keeps the order otherwise. It is for a removal that has no
+// recipe to order it: an engine can refuse to remove an owner that still has
+// consumers.
 func consumersFirst(resources []OwnedResource, lives map[string]*LiveConfig) {
 	byRef := map[string]string{}
 	for _, r := range resources {

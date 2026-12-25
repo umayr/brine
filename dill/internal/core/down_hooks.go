@@ -13,11 +13,11 @@ import (
 // its hooks is not the one that was applied.
 var ErrDownHooksUnavailable = errors.New("down hooks unavailable")
 
-// PrepareDownHooks verifies the reviewed definitions against the immutable
+// prepareDownHooks verifies the reviewed definitions against the immutable
 // service identities captured for removal before executing any beforeDown job.
 // The continuation must only be invoked after successful container removal.
-func PrepareDownHooks(ctx context.Context, engine orchestrator.Engine, intent *orchestrator.RemovalIntent, cfg *Config) (func() error, error) {
-	before, after, err := PlanDownHooks(ctx, engine, intent, cfg)
+func prepareDownHooks(ctx context.Context, engine orchestrator.Engine, intent *orchestrator.RemovalIntent, cfg *Config) (func() error, error) {
+	before, after, err := planDownHooks(ctx, engine, intent, cfg)
 	if err != nil || len(before)+len(after) == 0 {
 		return nil, err
 	}
@@ -36,10 +36,10 @@ func PrepareDownHooks(ctx context.Context, engine orchestrator.Engine, intent *o
 	}, nil
 }
 
-// PlanDownHooks verifies the definitions as PrepareDownHooks does and returns
+// planDownHooks verifies the definitions as prepareDownHooks does and returns
 // the beforeDown and afterDown jobs that removal runs, after checking that each
 // can run. It changes nothing.
-func PlanDownHooks(ctx context.Context, engine orchestrator.Engine, intent *orchestrator.RemovalIntent, cfg *Config) (before, after []string, err error) {
+func planDownHooks(ctx context.Context, engine orchestrator.Engine, intent *orchestrator.RemovalIntent, cfg *Config) (before, after []string, err error) {
 	for _, r := range intent.Resources {
 		if intent.DownHooks(r.ID) == "" && (cfg == nil || cfg.Services[r.Service] == nil || cfg.Services[r.Service].Hooks == nil) {
 			continue

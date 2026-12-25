@@ -306,6 +306,33 @@ func TestRmRunningSkipReturnsOutputErrorAndContinues(t *testing.T) {
 	})
 }
 
+// startedEngine has a container that runs once it was reviewed.
+type startedEngine struct {
+	*fakeEngine
+	read bool
+}
+
+func (e *startedEngine) ServiceStatus(ctx context.Context, name string) (*orchestrator.ContainerStatus, error) {
+	if e.read {
+		return &orchestrator.ContainerStatus{Name: name, State: "running"}, nil
+	}
+	e.read = true
+	return e.fakeEngine.ServiceStatus(ctx, name)
+}
+
+func TestRmLeavesAContainerStartedAtThePrompt(t *testing.T) {
+	fake := newFakeEngine()
+	fake.statuses["app_web"] = &orchestrator.ContainerStatus{Name: "app_web", State: "exited"}
+	withTestRuntime(t, &startedEngine{fakeEngine: fake}, testConfig(), func() {
+		out, _, err := captureCommand(t, "y\n", func() error {
+			return runRm(context.Background(), commandOptions{ConfigFile: "compose.pkl"}, nil)
+		})
+		if err != nil || len(fake.removed) != 0 || !strings.Contains(out, "running, so rm leaves it") {
+			t.Fatal(err, fake.removed, out)
+		}
+	})
+}
+
 func TestRmYesSkipsPrompt(t *testing.T) {
 	fake := newFakeEngine()
 	fake.statuses["app_web"] = &orchestrator.ContainerStatus{Name: "app_web", State: "exited"}

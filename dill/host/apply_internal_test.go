@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
@@ -199,7 +200,7 @@ func TestSettleLeavesNoBegunStepUnsettled(t *testing.T) {
 	}
 }
 
-// imageEngine answers only what dropImages asks.
+// imageEngine answers only what a teardown asks of an image.
 type imageEngine struct {
 	enginetest.Empty
 	removeErr error
@@ -209,6 +210,30 @@ func (imageEngine) LocalImageID(context.Context, string, string) (string, error)
 	return "sha256:one", nil
 }
 func (e imageEngine) RemoveImage(context.Context, string, bool) error { return e.removeErr }
+
+// tearingDown is a run of a teardown of r, with what it removes by kind and name.
+func tearingDown(t *testing.T, engine orchestrator.Engine, r *core.StackRemoval, items ...*item) *applyRun {
+	r.Action, r.Stack = core.RemovalTeardown, "app"
+	if r.Intent == nil {
+		r.Intent = new(orchestrator.RemovalIntent)
+	}
+	r.Intent.Stack = "app"
+	a := &applyRun{out: newEmitter(strings.Repeat("0", 32), nil), ev: &evaluated{}, engine: engine, removal: &removing{StackRemoval: r},
+		byKey: map[string]*item{}, items: items, known: map[string]string{"one": "app-job"}}
+	for _, it := range items {
+		a.byKey[key(it.res.Resource.Kind, it.res.Resource.Name)] = it
+	}
+	t.Cleanup(a.out.close)
+	return a
+}
+
+func leaving(kind ResourceKind, name string) *item {
+	return &item{res: ResourceResult{Resource: Resource{Kind: kind, Name: name}, Verb: VerbRemove, State: ResourceNotAttempted}}
+}
+
+func (a *applyRun) tearDown(ctx context.Context) error {
+	return a.removal.Run(ctx, a.engine, a.engine, removalSteps{a})
+}
 
 // A teardown whose image another stack's container still uses keeps it, as a
 // network the engine keeps is kept: the request has not failed. Any other
@@ -225,16 +250,9 @@ func TestTeardownKeepsAnImageInUse(t *testing.T) {
 		{"refused", errors.New("removing image sha256:one: permission denied"), ResourceFailed, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			it := &item{res: ResourceResult{Resource: Resource{Kind: Image, Name: "busybox:1.37"}, Verb: VerbRemove, State: ResourceNotAttempted}}
-			a := &applyRun{
-				out:     newEmitter(strings.Repeat("0", 32), nil),
-				engine:  imageEngine{removeErr: tc.err},
-				removal: &removing{images: []imageRef{{Name: "busybox:1.37", ID: "sha256:one"}}},
-				byKey:   map[string]*item{key(Image, "busybox:1.37"): it},
-				items:   []*item{it},
-			}
-			defer a.out.close()
-			err := a.dropImages(context.Background())
+			it := leaving(Image, "busybox:1.37")
+			a := tearingDown(t, imageEngine{removeErr: tc.err}, &core.StackRemoval{Images: []core.ImageRef{{Name: "busybox:1.37", ID: "sha256:one"}}}, it)
+			err := a.tearDown(context.Background())
 			if tc.requestOK != (err == nil) || it.res.State != tc.state {
 				t.Fatalf("err = %v, state = %s", err, it.res.State)
 			}
@@ -245,24 +263,60 @@ func TestTeardownKeepsAnImageInUse(t *testing.T) {
 	}
 }
 
+// replacedEngine has another container of the name than the one reviewed.
+type replacedEngine struct{ enginetest.Empty }
+
+func (replacedEngine) InspectConfig(context.Context, string) (*orchestrator.LiveConfig, error) {
+	return &orchestrator.LiveConfig{ID: "two", SystemLabels: map[string]string{"dill.managed": "true", "dill.stack": "app", "dill.service": "web"}}, nil
+}
+
 // While a container of the stack is left, no volume is touched, and each that
 // was to be deleted is reported as kept.
 func TestTeardownKeepsVolumesWhileAContainerIsLeft(t *testing.T) {
-	it := &item{res: ResourceResult{Resource: Resource{Kind: Volume, Name: "app_data"}, Verb: VerbRemove, State: ResourceNotAttempted}}
-	a := &applyRun{
-		out:     newEmitter(strings.Repeat("0", 32), nil),
-		removal: &removing{owned: []orchestrator.Owned{{Kind: string(Volume), Name: "app_data"}}},
-		byKey:   map[string]*item{key(Volume, "app_data"): it},
-		items:   []*item{it},
+	web, volume := leaving(Container, "app_web"), leaving(Volume, "app_data")
+	// The engine panics at any change.
+	a := tearingDown(t, replacedEngine{}, &core.StackRemoval{Owned: []orchestrator.Owned{{Kind: string(Volume), Name: "app_data"}},
+		Intent: &orchestrator.RemovalIntent{Resources: []orchestrator.OwnedResource{{Name: "app_web", Service: "web", ID: "one"}}}}, web, volume)
+	if err := a.tearDown(context.Background()); !errors.Is(err, orchestrator.ErrOwnershipConflict) || web.res.State != ResourceFailed {
+		t.Fatal(err, web.res)
 	}
-	defer a.out.close()
-	// No engine is set: asking it anything would panic.
-	if err := a.dropOwned(context.Background(), false); err != nil {
+	if volume.res.State != ResourceKept || !strings.Contains(volume.res.Detail, "not attempted") {
+		t.Fatalf("%+v", volume.res)
+	}
+}
+
+// startedEngine has containers that run. It panics if it is told to remove one.
+type startedEngine struct{ enginetest.Empty }
+
+func (startedEngine) InspectJob(context.Context, string) (orchestrator.JobState, error) {
+	return orchestrator.JobState{ID: "one", Running: true}, nil
+}
+func (startedEngine) InspectConfig(context.Context, string) (*orchestrator.LiveConfig, error) {
+	return &orchestrator.LiveConfig{ID: "two", SystemLabels: map[string]string{"dill.managed": "true", "dill.stack": "app", "dill.service": "web"}}, nil
+}
+func (startedEngine) ServiceStatus(context.Context, string) (*orchestrator.ContainerStatus, error) {
+	return &orchestrator.ContainerStatus{State: "running"}, nil
+}
+
+func TestRmLeavesAContainerStartedSinceTheReview(t *testing.T) {
+	// The review reads the state of web once, and rm once more.
+	review, err := core.ReviewRemoval(context.Background(), startedEngine{}, core.RemovalRequest{Action: core.RemovalStopped, Stack: "app",
+		Config: &config.DillConfig{Services: map[string]*config.Service{"web": {}}}, Services: []string{"web"}})
+	if err != nil {
 		t.Fatal(err)
 	}
-	a.holdVolumes()
-	if it.res.State != ResourceKept || !strings.Contains(it.res.Detail, "not attempted") {
-		t.Fatalf("%+v", it.res)
+	review.States = nil
+	review.Jobs = []orchestrator.JobContainer{{Name: "app-job", ID: "one"}}
+	web, job := leaving(Container, review.Intent.Resources[0].Name), leaving(Container, "app-job")
+	a := tearingDown(t, startedEngine{}, review, web, job)
+	a.removal.Action = core.RemovalStopped
+	if err := a.tearDown(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range a.items {
+		if it.res.State != ResourceKept || it.res.Detail != "running, so rm leaves it" {
+			t.Error(it.res)
+		}
 	}
 }
 
@@ -303,42 +357,26 @@ func TestRestartStoppedByACancelHasNotSucceeded(t *testing.T) {
 	}
 }
 
-// A teardown that stops for a cancel says so, wherever it stops, so that it
-// cannot end as succeeded.
+// A teardown that stops for a cancel says so, so that it cannot end as
+// succeeded, and changes nothing after it.
 func TestTeardownStoppedByACancelHasNotSucceeded(t *testing.T) {
-	planned := func(kind ResourceKind, name string) *item {
-		return &item{res: ResourceResult{Resource: Resource{Kind: kind, Name: name}, Verb: VerbRemove, State: ResourceNotAttempted}}
-	}
-	run := func(removal *removing, items ...*item) *applyRun {
-		a := &applyRun{out: newEmitter(strings.Repeat("0", 32), nil), removal: removal, byKey: map[string]*item{}, items: items}
-		for _, it := range items {
-			a.byKey[key(it.res.Resource.Kind, it.res.Resource.Name)] = it
-		}
-		t.Cleanup(a.out.close)
-		return a
-	}
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	volume := planned(Volume, "app_data")
-	owned := run(&removing{owned: []orchestrator.Owned{{Kind: string(Volume), Name: "app_data"}}}, volume)
-	if err := owned.dropOwned(ctx, true); !errors.Is(err, context.Canceled) || volume.res.State != ResourceNotAttempted {
-		t.Error("owned:", err, volume.res.State)
+	// The last container is removed as the cancel arrives. The engine panics at
+	// any other change.
+	job, volume, tag, image := leaving(Container, "app-job"), leaving(Volume, "app_data"), leaving(Image, "dill/app/web:1"), leaving(Image, "busybox")
+	a := tearingDown(t, cancellingEngine{cancel: cancel}, &core.StackRemoval{
+		Jobs:   []orchestrator.JobContainer{{Name: "app-job", ID: "one"}},
+		Owned:  []orchestrator.Owned{{Kind: string(Volume), Name: "app_data"}},
+		Tags:   []orchestrator.KeptImage{{Ref: "dill/app/web:1"}},
+		Images: []core.ImageRef{{Name: "busybox", ID: "sha256:one"}}}, job, volume, tag, image)
+	if err := a.tearDown(ctx); !errors.Is(err, context.Canceled) {
+		t.Error(err)
 	}
-	for name, removal := range map[string]*removing{
-		"kept image": {tags: []orchestrator.KeptImage{{Ref: "dill/app/web:1"}}},
-		"image":      {images: []imageRef{{Name: "busybox", ID: "sha256:one"}}},
-	} {
-		if err := run(removal).dropImages(ctx); !errors.Is(err, context.Canceled) {
-			t.Error(name, err)
-		}
+	var got []ResourceState
+	for _, it := range a.items {
+		got = append(got, it.res.State)
 	}
-	// The last container is removed as the cancel arrives.
-	ctx, cancel = context.WithCancel(context.Background())
-	a := run(&removing{intent: &orchestrator.RemovalIntent{Stack: "app"}, jobs: []jobContainer{{Name: "app-job", ID: "one"}}}, planned(Container, "app-job"))
-	a.engine = cancellingEngine{cancel: cancel}
-	a.known, a.ev = map[string]string{"one": "app-job"}, &evaluated{}
-	a.req.Request.Action = Teardown
-	if err := a.remove(ctx, nil); !errors.Is(err, context.Canceled) {
-		t.Error("containers:", err)
+	if !slices.Equal(got, []ResourceState{ResourceDone, ResourceKept, ResourceNotAttempted, ResourceNotAttempted}) {
+		t.Error(got)
 	}
 }

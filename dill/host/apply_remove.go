@@ -3,12 +3,9 @@ package host
 import (
 	"context"
 	"errors"
-	"fmt"
-	"maps"
 	"slices"
 	"time"
 
-	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
@@ -79,7 +76,7 @@ func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 		return a.finish(ctx, &Error{Reason: ReasonReviewChanged})
 	}
 	a.removal = found
-	if len(found.before)+len(found.after) > 0 {
+	if len(found.Before)+len(found.After) > 0 {
 		// Only the hooks' jobs read the secret files, so only they need them: a
 		// stack whose files are gone can still be taken down.
 		if err := h.secretFiles(ctx, ev); err != nil {
@@ -102,44 +99,7 @@ func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 	if applyHook != nil {
 		applyHook("started")
 	}
-	return a.finish(ctx, a.removeWithHooks(ctx))
-}
-
-// removeWithHooks runs the beforeDown jobs, which can stop the removal, then
-// removes, and then, if that went well, the afterDown jobs.
-func (a *applyRun) removeWithHooks(ctx context.Context) error {
-	if len(a.removal.before)+len(a.removal.after) == 0 {
-		return a.remove(ctx, nil)
-	}
-	engine := a.wrap(a.engine)
-	after, err := core.PrepareDownHooks(ctx, engine, a.removal.intent, a.ev.cfg)
-	if err != nil {
-		return err
-	}
-	if err := a.remove(ctx, after); err != nil {
-		return err
-	}
-	if len(a.req.Request.Services) == 0 {
-		a.forgetJobs(ctx)
-	}
-	return nil
-}
-
-// forgetJobs removes the containers of the jobs that the down hooks ran: they
-// were made after the review listed the stack's, and as with dill down no record
-// stays once a whole stack is gone. It goes by the IDs this request made, and
-// takes only one that the engine says has ended. One that stays fails nothing:
-// the next Down lists it.
-func (a *applyRun) forgetJobs(ctx context.Context) {
-	var ids []string
-	a.with(func() { ids = slices.Collect(maps.Keys(a.jobIDs)) })
-	c, cancel := detached(ctx, changeDeadline)
-	defer cancel()
-	for _, id := range ids {
-		if state, err := a.engine.InspectJob(c, id); err == nil && state.Exited {
-			_ = a.engine.RemoveJob(c, id)
-		}
-	}
+	return a.finish(ctx, found.Run(ctx, engine, a.wrap(engine), removalSteps{a}))
 }
 
 // buildRemoval lists what the request does. a.mu is held.
@@ -153,16 +113,16 @@ func (a *applyRun) buildRemoval() {
 		applyHook("build")
 	}
 	ids := map[string]string{}
-	for _, resource := range a.removal.intent.Resources {
+	for _, resource := range a.removal.Intent.Resources {
 		ids[resource.Name] = resource.ID
 	}
-	for _, job := range a.removal.jobs {
+	for _, job := range a.removal.Jobs {
 		ids[job.Name] = job.ID
 	}
-	for _, resource := range a.removal.intent.Resources {
-		a.live = append(a.live, liveState{Name: resource.Name, Live: a.removal.intent.Lives[resource.ID]})
+	for _, resource := range a.removal.Intent.Resources {
+		a.live = append(a.live, liveState{Name: resource.Name, Live: a.removal.Intent.Lives[resource.ID]})
 	}
-	for _, job := range jobChain(a.ev.cfg, append(slices.Clone(a.removal.before), a.removal.after...)) {
+	for _, job := range jobChain(a.ev.cfg, append(slices.Clone(a.removal.Before), a.removal.After...)) {
 		it := &item{res: ResourceResult{Resource: Resource{Kind: JobRun, Name: job}, Verb: VerbRun, State: ResourceNotAttempted}}
 		a.items = append(a.items, it)
 		a.byKey[key(JobRun, job)] = it
@@ -184,15 +144,15 @@ func (a *applyRun) buildRemoval() {
 		case change.Verb == VerbKeep && change.Resource.Kind == Network:
 			it.res.State, it.res.Detail = ResourceKept, "declared networks are never removed"
 		case change.Verb == VerbKeep:
-			it.res.State, it.res.Detail = ResourceKept, "running, so rm leaves it"
+			it.res.State, it.res.Detail = ResourceKept, orchestrator.ErrRunning.Error()
 		}
 		if change.Resource.Kind == Image {
-			for _, k := range a.removal.tags {
+			for _, k := range a.removal.Tags {
 				if k.Ref == change.Resource.Name {
 					it.res.ImageID = k.ID
 				}
 			}
-			for _, image := range a.removal.images {
+			for _, image := range a.removal.Images {
 				if image.Name == change.Resource.Name {
 					it.res.ImageID = image.ID
 				}
@@ -201,236 +161,54 @@ func (a *applyRun) buildRemoval() {
 	}
 }
 
-// remove acts on each container by the ID that was reviewed: stop stops it,
-// down and teardown stop and remove it, and rm removes it if it is not running.
-// A container that failed, or that rm leaves, keeps the ones it depends on. The
-// jobs' records go only once after, a down's last hooks, went well.
-func (a *applyRun) remove(ctx context.Context, after func() error) error {
-	// A volume not reached is kept: something before it did not go as reviewed.
-	defer a.holdVolumes()
-	r := a.req.Request
-	order := a.removal.order
-	var errs []error
-	for _, resource := range a.removal.intent.Resources {
-		it := a.byKey[key(Container, resource.Name)]
-		if it.res.Verb == VerbNone {
-			continue
-		}
-		if it.res.Verb == VerbKeep {
-			order.KeepPrerequisites(resource.Service)
-			continue
-		}
-		if err := order.Check(resource.Service); err != nil {
-			a.with(func() { it.res.Detail = err.Error() })
-			errs = append(errs, err)
-			continue
-		}
-		err := a.take(ctx, resource.Name, resource.ID, r.Action != Remove, r.Action != Stop, func(c context.Context) (bool, error) {
-			return a.removal.intent.Revalidate(c, a.engine, resource)
-		}, func(c context.Context) error {
-			return a.engine.StopService(c, resource.ID)
-		}, func(c context.Context) error { return a.engine.RemoveService(c, resource.ID) })
-		if err != nil {
-			order.KeepPrerequisites(resource.Service)
-			errs = append(errs, err)
-		}
-		if a.halted() || ctx.Err() != nil {
-			return errors.Join(append(errs, a.cancelled(ctx))...)
-		}
-	}
-	if len(errs) > 0 {
-		return errors.Join(errs...)
-	}
-	if after != nil {
-		if err := after(); err != nil {
-			return err
-		}
-	}
-	for _, job := range a.removal.jobs {
-		if a.byKey[key(Container, job.Name)].res.Verb == VerbKeep {
-			continue
-		}
-		// A hook that ran the job again has replaced the container already.
-		err := a.take(ctx, job.Name, job.ID, r.Action != Remove, true, func(c context.Context) (bool, error) {
-			state, err := a.engine.InspectJob(c, job.Name)
-			if errors.Is(err, orchestrator.ErrNotFound) {
-				return false, nil
-			}
-			return state.ID == job.ID, err
-		}, func(c context.Context) error {
-			return a.engine.StopService(c, job.ID)
-		}, func(c context.Context) error { return a.engine.RemoveJob(c, job.ID) })
-		if err != nil {
-			errs = append(errs, err)
-		}
-		if a.halted() || ctx.Err() != nil {
-			return errors.Join(append(errs, a.cancelled(ctx))...)
-		}
-	}
-	// Volumes go only once every container has.
-	gone := len(errs) == 0
-	errs = append(errs, a.dropOwned(ctx, gone))
-	if errors.Join(errs...) == nil && !a.halted() {
-		errs = append(errs, a.dropImages(ctx))
-	}
-	return errors.Join(errs...)
+// removalSteps makes the changes of a removal as steps of the request.
+type removalSteps struct{ a *applyRun }
+
+func (s removalSteps) Container(ctx context.Context, c orchestrator.LeavingContainer) error {
+	return s.a.take(ctx, c)
 }
 
-// dropImages removes the images a teardown reviewed, after its containers. An
-// image whose tag points elsewhere now is not the one that was reviewed, and
-// stays. One that other containers use is refused by the engine unless the
-// request forces it.
-func (a *applyRun) dropImages(ctx context.Context) error {
-	var errs []error
-	for _, k := range a.removal.tags {
-		if ctx.Err() != nil || a.halted() {
-			errs = append(errs, a.cancelled(ctx))
-			break
-		}
-		var it *item
-		var started error
-		a.with(func() {
-			it = a.byKey[key(Image, k.Ref)]
-			started = a.start(it)
-		})
-		if started != nil {
-			return started
-		}
-		c, cancel := detached(ctx, changeDeadline)
-		// By name and never forced, so no other name and no container goes.
-		err := a.engine.RemoveImage(c, k.Ref, false)
-		cancel()
-		a.with(func() {
-			switch {
-			case err == nil:
-				a.done(it)
-			case answered(err) && errors.Is(err, orchestrator.ErrImageKept):
-				a.keep(it, err)
-				err = nil
-			case answered(err):
-				a.fail(it, ReasonEngineError, err)
-			default:
-				a.unsure(it, ReasonEngineUnavailable, err)
-			}
-		})
-		if err != nil {
-			errs = append(errs, err)
-		}
+func (s removalSteps) Change(ctx context.Context, kind, name string, do func(context.Context) (string, error)) error {
+	a := s.a
+	var it *item
+	var started error
+	a.with(func() {
+		it = a.byKey[key(ResourceKind(kind), name)]
+		started = a.start(it)
+	})
+	if started != nil {
+		return started
 	}
-	for _, image := range a.removal.images {
-		if ctx.Err() != nil || a.halted() {
-			errs = append(errs, a.cancelled(ctx))
-			break
+	c, cancel := detached(ctx, changeDeadline)
+	kept, err := do(c)
+	cancel()
+	a.with(func() {
+		switch {
+		case err == nil && kept != "":
+			a.keep(it, errors.New(kept))
+		case err == nil:
+			a.done(it)
+		case errors.Is(err, orchestrator.ErrOwnershipConflict):
+			a.fail(it, ReasonOwnershipConflict, err)
+		case ResourceKind(kind) == Image && answered(err):
+			a.fail(it, ReasonEngineError, err)
+		default:
+			a.unsure(it, ReasonEngineUnavailable, err)
 		}
-		var it *item
-		var started error
-		a.with(func() {
-			it = a.byKey[key(Image, image.Name)]
-			started = a.start(it)
-		})
-		if started != nil {
-			return started
-		}
-		c, cancel := detached(ctx, changeDeadline)
-		current, err := a.engine.LocalImageID(c, image.Name, "")
-		// A tag that is gone is as changed as one that moved: the image may
-		// be known by a name nobody reviewed.
-		changed := err == nil && current != image.ID
-		if err == nil && !changed {
-			err = a.removeImage(c, image)
-		}
-		cancel()
-		a.with(func() {
-			switch {
-			case changed:
-				err = fmt.Errorf("the tag of %s no longer names the reviewed image; retained", image.Name)
-				a.fail(it, ReasonOwnershipConflict, err)
-			case err == nil:
-				a.done(it)
-			case answered(err) && errors.Is(err, orchestrator.ErrImageKept):
-				// Another stack's container, or another tag, still needs it:
-				// the engine keeps it, as it keeps a network, and the
-				// teardown has done what it can.
-				a.keep(it, err)
-				err = nil
-			case answered(err):
-				a.fail(it, ReasonEngineError, err)
-			default:
-				a.unsure(it, ReasonEngineUnavailable, err)
-			}
-		})
-		if err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
+	})
+	a.halt()
+	return err
 }
 
-// removeImage removes one reviewed image. A forced request removes the tag the
-// recipe names, so no other name of the image goes, and the engine refuses it
-// while any container uses the image; it never removes a container or a tag of
-// another stack.
-func (a *applyRun) removeImage(ctx context.Context, image imageRef) error {
-	if a.req.Request.ForceImageRemoval {
-		return a.engine.RemoveImage(ctx, image.Name, true)
-	}
-	held, err := orchestrator.HeldBySnapshot(ctx, a.engine, image.ID)
-	if err != nil {
-		return err
-	}
-	if held {
-		return a.engine.RemoveImage(ctx, image.Name, true)
-	}
-	return a.engine.RemoveImage(ctx, image.ID, false)
-}
-
-// errVolumeKept fails a teardown that did not delete a volume it reviewed for
-// deletion.
-var errVolumeKept = errors.New("a volume that was to be deleted is still there")
-
-// dropOwned removes the networks and volumes a teardown reviewed, each only if
-// it is still what was reviewed and nothing uses it. Without gone a container
-// of the stack is left, and no volume is touched.
-func (a *applyRun) dropOwned(ctx context.Context, gone bool) error {
-	var errs []error
-	for _, o := range a.removal.owned {
-		volume := o.Kind == string(Volume)
-		if o.Keep != "" || volume && !gone {
-			continue
+func (s removalSteps) Hold(kind, name string, why error) {
+	s.a.with(func() {
+		it := s.a.byKey[key(ResourceKind(kind), name)]
+		if it.res.Resource.Kind == Container {
+			it.res.Detail = why.Error()
+			return
 		}
-		if ctx.Err() != nil || a.halted() {
-			errs = append(errs, a.cancelled(ctx))
-			break
-		}
-		var it *item
-		var started error
-		a.with(func() {
-			it = a.byKey[key(ResourceKind(o.Kind), o.Name)]
-			started = a.start(it)
-		})
-		if started != nil {
-			return started
-		}
-		c, cancel := detached(ctx, changeDeadline)
-		kept, err := o.Remove(c, a.engine, a.removal.scope)
-		cancel()
-		a.with(func() {
-			switch {
-			case err != nil:
-				a.unsure(it, ReasonEngineUnavailable, err)
-				errs = append(errs, err)
-			case kept != "":
-				a.keep(it, errors.New(kept))
-				if volume {
-					errs = append(errs, errVolumeKept)
-				}
-			default:
-				a.done(it)
-			}
-		})
-		a.halt()
-	}
-	return errors.Join(errs...)
+		s.a.keep(it, why)
+	})
 }
 
 // cancelled is why a run that stops here stops, if a cancel is why. A run that
@@ -442,32 +220,23 @@ func (a *applyRun) cancelled(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// holdVolumes reports every volume that was to be deleted and was not reached.
-func (a *applyRun) holdVolumes() {
-	a.with(func() {
-		for _, it := range a.items {
-			if it.res.Resource.Kind == Volume && it.res.Verb == VerbRemove && it.res.State == ResourceNotAttempted {
-				a.keep(it, errors.New("not attempted: an earlier step did not finish"))
-			}
-		}
-	})
-}
-
-// take stops a container by ID if stopFirst and, if remove, removes it. check says whether
-// it is still the container that was reviewed. One that is gone already has
-// what was asked of it. A step the engine did not answer ends the run: what it
-// did is not known, so nothing else is changed.
-func (a *applyRun) take(ctx context.Context, name, id string, stopFirst, remove bool, check func(context.Context) (bool, error), stop, rm func(context.Context) error) error {
+// take stops and removes a container, as far as t says. One that is gone
+// already has what was asked of it. A step the engine did not answer ends the
+// run: what it did is not known, so nothing else is changed.
+func (a *applyRun) take(ctx context.Context, t orchestrator.LeavingContainer) error {
 	var it *item
-	a.with(func() { it = a.byKey[key(Container, name)] })
+	a.with(func() { it = a.byKey[key(Container, t.Name)] })
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if check != nil {
+	if t.Check != nil {
 		c, cancel := context.WithTimeout(ctx, changeDeadline)
-		ok, err := retried(a, c, func() (bool, error) { return check(c) })
+		ok, err := retried(a, c, func() (bool, error) { return t.Check(c) })
 		cancel()
 		switch {
+		case errors.Is(err, orchestrator.ErrRunning):
+			a.with(func() { a.keep(it, err) })
+			return err
 		case err != nil && errors.Is(err, orchestrator.ErrOwnershipConflict):
 			a.with(func() {
 				a.reason = ReasonOwnershipConflict
@@ -483,14 +252,14 @@ func (a *applyRun) take(ctx context.Context, name, id string, stopFirst, remove 
 			return nil
 		}
 	}
-	if stopFirst {
-		if err := a.step(ctx, a.engine, id, "stop", stop); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
+	if t.Stop != nil {
+		if err := a.step(ctx, a.engine, t.ID, "stop", t.Stop); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
 			a.halt()
 			return err
 		}
 	}
-	if remove {
-		if err := a.step(ctx, a.engine, id, "remove", rm); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
+	if t.Remove != nil {
+		if err := a.step(ctx, a.engine, t.ID, "remove", t.Remove); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
 			a.halt()
 			return err
 		}

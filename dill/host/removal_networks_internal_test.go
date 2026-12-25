@@ -3,6 +3,7 @@ package host
 import (
 	"testing"
 
+	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
@@ -11,8 +12,8 @@ func TestKeptDeclaredNetworkSaysWhy(t *testing.T) {
 	a := &applyRun{
 		ev: &evaluated{},
 		removal: &removing{
-			intent: &orchestrator.RemovalIntent{Stack: "app"},
-			plan:   Plan{Changes: []Change{{Resource: network, Verb: VerbKeep}}},
+			StackRemoval: &core.StackRemoval{Intent: &orchestrator.RemovalIntent{Stack: "app"}},
+			plan:         Plan{Changes: []Change{{Resource: network, Verb: VerbKeep}}},
 		},
 	}
 	a.buildRemoval()

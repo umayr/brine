@@ -5,6 +5,7 @@ import (
 	"errors"
 	nettypes "go.podman.io/common/libnetwork/types"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -82,16 +83,19 @@ type JobEngine interface {
 	ListJobs(context.Context, string) ([]string, error)
 }
 
-// RemoveJobs removes the stack's job containers and with them the recorded
-// outcomes. Running jobs are stopped first if stopRunning, and otherwise kept.
-// It returns the names it removed.
-func RemoveJobs(ctx context.Context, engine Engine, stack string, stopRunning bool) ([]string, error) {
+// JobContainer is a container a job left, with the outcome it records.
+type JobContainer struct {
+	Name, ID string
+	Running  bool
+}
+
+// StackJobs lists the containers the stack's jobs left, by name.
+func StackJobs(ctx context.Context, engine Engine, stack string) ([]JobContainer, error) {
 	names, err := engine.ListJobs(ctx, stack)
 	if err != nil {
 		return nil, &ResourceError{Operation: "list job containers", Resource: stack, Err: err}
 	}
-	var removed []string
-	var errs []error
+	var out []JobContainer
 	for _, name := range names {
 		state, err := engine.InspectJob(ctx, name)
 		if errors.Is(err, ErrNotFound) {
@@ -100,22 +104,34 @@ func RemoveJobs(ctx context.Context, engine Engine, stack string, stopRunning bo
 		if err == nil && state.Labels[JobStackLabel] != stack {
 			err = ErrOwnershipConflict
 		}
-		if err == nil && state.Running {
-			if !stopRunning {
-				continue
-			}
-			err = engine.StopService(ctx, state.ID)
-		}
-		if err == nil {
-			err = engine.RemoveJob(ctx, state.ID)
-		}
 		if err != nil {
-			errs = append(errs, &ResourceError{Operation: "remove job container (resource may be retained)", Resource: name, Err: err})
-			continue
+			return nil, &ResourceError{Operation: "inspect job container", Resource: name, Err: err}
 		}
-		removed = append(removed, name)
+		out = append(out, JobContainer{Name: name, ID: state.ID, Running: state.Running})
 	}
-	return removed, errors.Join(errs...)
+	slices.SortFunc(out, func(a, b JobContainer) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
+}
+
+// Leaving is how the container is removed, stopped first if stop. A job that
+// ran again since has another container of the name, and this one is gone.
+func (j JobContainer) Leaving(engine Engine, stop bool) LeavingContainer {
+	out := LeavingContainer{Name: j.Name, ID: j.ID,
+		Check: func(ctx context.Context) (bool, error) {
+			state, err := engine.InspectJob(ctx, j.Name)
+			if errors.Is(err, ErrNotFound) {
+				return false, nil
+			}
+			if err == nil && state.ID == j.ID && state.Running && !stop {
+				err = ErrRunning
+			}
+			return state.ID == j.ID, err
+		},
+		Remove: func(ctx context.Context) error { return engine.RemoveJob(ctx, j.ID) }}
+	if stop {
+		out.Stop = func(ctx context.Context) error { return engine.StopService(ctx, j.ID) }
+	}
+	return out
 }
 
 var errJob = errors.New("one-shot job operation failed")

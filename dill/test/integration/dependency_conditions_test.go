@@ -80,7 +80,7 @@ config {
 	// Request the prerequisite first: the dependent must still be removed first.
 	removed := runDill(t, true, bin, "-f", cfg, "down", "migration", "app")
 	rows := strings.Fields(removed)
-	if len(rows) != 4 || rows[0] != "stopping" || rows[1] != "app" || rows[2] != "stopping" || rows[3] != "migration" {
+	if len(rows) != 4 || rows[0] != "removing" || rows[1] != "app" || rows[2] != "removing" || rows[3] != "migration" {
 		t.Fatalf("unexpected removal order: %q", removed)
 	}
 	for _, name := range []string{"app", "migration"} {

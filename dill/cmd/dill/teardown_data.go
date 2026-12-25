@@ -55,89 +55,116 @@ func ownedSummary(owned []orchestrator.Owned) []string {
 	return out
 }
 
-// removeOwned removes what was reviewed for removal and reports each by name.
-// Without gone a container of the stack is left, and nothing is touched. With
-// a state folder the volumes are recorded in its journal, before and after.
-func removeOwned(ctx context.Context, opts commandOptions, engine orchestrator.Engine, scope orchestrator.OwnedScope, owned []orchestrator.Owned, gone bool, held hostStack) error {
-	record := coordination.RequestRecord{Stack: scope.Stack, Engine: held.engineID, Action: string(host.Teardown), Phase: coordination.PhaseRunning}
-	for _, o := range owned {
-		verb := "remove"
-		if o.Keep != "" {
-			verb = "keep"
-		}
-		record.Resources = append(record.Resources, coordination.RequestResource{Kind: o.Kind, Name: o.Name, Verb: verb, State: string(host.ResourceNotAttempted), Detail: o.Keep})
+// printedRemoval makes the changes of a removal and prints each. A teardown that
+// deletes volumes where the engine has a state folder records its networks and
+// volumes in the journal there, before and after each.
+type printedRemoval struct {
+	opts    commandOptions
+	stack   string
+	journal *coordination.State
+	request coordination.RequestRecord
+}
+
+func (p *printedRemoval) print(name, text string) {
+	if !p.opts.Quiet {
+		printProgress(name, text)
 	}
-	note := func() error {
-		if held.state == nil || !scope.Data {
-			return nil
-		}
-		return held.state.Note(record)
+}
+
+func (p *printedRemoval) Container(ctx context.Context, c orchestrator.LeavingContainer) error {
+	name := strings.TrimPrefix(c.Name, p.stack+"_")
+	p.print(name, "removing")
+	err := c.Take(ctx)
+	if errors.Is(err, orchestrator.ErrRunning) {
+		p.print(name, err.Error())
 	}
+	return err
+}
+
+func (p *printedRemoval) Change(ctx context.Context, kind, name string, do func(context.Context) (string, error)) error {
+	if kind == "image" {
+		p.print(name, "removing image")
+	}
+	// Recorded as unknown before it is tried, so that a process that dies here
+	// leaves no removed volume as not attempted.
+	if err := p.note(kind, name, host.ResourceUnknown, ""); err != nil {
+		return err
+	}
+	kept, err := do(ctx)
+	if err != nil {
+		outcome := "resource may be retained"
+		if kind != "image" {
+			outcome = "outcome unknown"
+			p.print(name, kind+" unknown: "+err.Error())
+		}
+		return errors.Join(fmt.Errorf("remove %s %s (%s): %w", kind, name, outcome, err), p.note(kind, name, host.ResourceUnknown, err.Error()))
+	}
+	state, text := host.ResourceDone, kind+" removed"
+	if kept != "" {
+		state, text = host.ResourceKept, kind+" kept: "+kept
+	}
+	p.print(name, text)
+	return p.note(kind, name, state, kept)
+}
+
+func (p *printedRemoval) Hold(kind, name string, why error) {
+	p.print(name, kind+" kept: "+why.Error())
+	// The request's end is recorded after it, and says if that fails.
+	_ = p.note(kind, name, host.ResourceKept, why.Error())
+}
+
+// record starts the journal's record of the teardown. Nothing is removed that
+// cannot be recorded.
+func (p *printedRemoval) record(held hostStack, owned []orchestrator.Owned) error {
 	id := make([]byte, 16)
 	if _, err := rand.Read(id); err != nil {
 		return err
 	}
-	record.ID = hex.EncodeToString(id)
-	// Nothing is removed that cannot be recorded.
-	if err := note(); err != nil {
+	p.journal = held.state
+	p.request = coordination.RequestRecord{ID: hex.EncodeToString(id), Stack: p.stack, Engine: held.engineID, Action: string(host.Teardown), Phase: coordination.PhaseRunning}
+	for _, o := range owned {
+		r := coordination.RequestResource{Kind: o.Kind, Name: o.Name, Verb: "remove", State: string(host.ResourceNotAttempted)}
+		if o.Keep != "" {
+			r.Verb, r.State, r.Detail = "keep", string(host.ResourceKept), o.Keep
+		}
+		p.request.Resources = append(p.request.Resources, r)
+	}
+	if err := p.write(); err != nil {
+		return err
+	}
+	if !p.opts.Quiet {
+		fmt.Fprintf(hostLockOutput, "This teardown is recorded as request %s.\n", p.request.ID)
+	}
+	return nil
+}
+
+func (p *printedRemoval) write() error {
+	if err := p.journal.Note(p.request); err != nil {
 		return fmt.Errorf("record the teardown: %w", err)
 	}
-	if held.state != nil && scope.Data && !opts.Quiet {
-		fmt.Fprintf(hostLockOutput, "This teardown is recorded as request %s.\n", record.ID)
+	return nil
+}
+
+func (p *printedRemoval) note(kind, name string, state host.ResourceState, detail string) error {
+	i := slices.IndexFunc(p.request.Resources, func(r coordination.RequestResource) bool { return r.Kind == kind && r.Name == name })
+	if i < 0 {
+		return nil
 	}
-	var errs []error
-	outcome := coordination.OutcomeSucceeded
-	for i, o := range owned {
-		state, detail := host.ResourceKept, o.Keep
-		// A cancelled run removes nothing more and has not succeeded.
-		if ctx.Err() != nil && o.Keep == "" {
-			errs = append(errs, ctx.Err())
-			outcome = coordination.OutcomeFailed
-			break
-		}
-		switch {
-		case o.Keep != "":
-		case !gone:
-			detail = "a container of the stack was not removed"
-		case outcome == coordination.OutcomeUnknown:
-			detail = "not attempted: an earlier result is unknown"
-		default:
-			// Recorded as unknown before it is tried, so that a process that
-			// dies here leaves no removed volume as not attempted.
-			record.Resources[i].State = string(host.ResourceUnknown)
-			if err := note(); err != nil {
-				record.Resources[i].State = string(host.ResourceNotAttempted)
-				return errors.Join(append(errs, fmt.Errorf("record the teardown: %w", err))...)
-			}
-			kept, err := o.Remove(ctx, engine, scope)
-			switch {
-			case err != nil:
-				state, detail, outcome = host.ResourceUnknown, err.Error(), coordination.OutcomeUnknown
-				errs = append(errs, &orchestrator.ResourceError{Operation: "remove " + o.Kind + " (outcome unknown)", Resource: o.Name, Err: err})
-			case kept != "":
-				detail = kept
-			default:
-				state, detail = host.ResourceDone, ""
-			}
-		}
-		if state == host.ResourceKept && o.Keep == "" && o.Kind == "volume" {
-			errs = append(errs, &orchestrator.ResourceError{Operation: "volume kept", Resource: o.Name, Err: errors.New(detail)})
-		}
-		record.Resources[i].State, record.Resources[i].Detail = string(state), detail
-		if err := note(); err != nil {
-			errs = append(errs, fmt.Errorf("record the teardown: %w", err))
-		}
-		if !opts.Quiet {
-			word := map[host.ResourceState]string{host.ResourceDone: "removed", host.ResourceKept: "kept", host.ResourceUnknown: "unknown"}[state]
-			printProgress(o.Name, strings.TrimSuffix(o.Kind+" "+word+": "+detail, ": "))
-		}
+	p.request.Resources[i].State, p.request.Resources[i].Detail = string(state), detail
+	return p.write()
+}
+
+// finish records how the teardown ended, if it is recorded.
+func (p *printedRemoval) finish(err error) error {
+	if p.journal == nil {
+		return err
 	}
-	record.Phase, record.Outcome = coordination.PhaseFinished, outcome
-	if outcome == coordination.OutcomeSucceeded && len(errs) > 0 {
-		record.Outcome = coordination.OutcomeFailed
+	p.request.Phase, p.request.Outcome = coordination.PhaseFinished, coordination.OutcomeSucceeded
+	if err != nil {
+		p.request.Outcome = coordination.OutcomeFailed
 	}
-	if err := note(); err != nil {
-		errs = append(errs, fmt.Errorf("record the teardown: %w", err))
+	if slices.ContainsFunc(p.request.Resources, func(r coordination.RequestResource) bool { return r.State == string(host.ResourceUnknown) }) {
+		p.request.Outcome = coordination.OutcomeUnknown
 	}
-	return errors.Join(errs...)
+	return errors.Join(err, p.write())
 }

@@ -3,6 +3,7 @@ package core_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -366,22 +367,36 @@ func TestEachDeploymentPreflightAndRerun(t *testing.T) {
 	}
 }
 
-func TestRemoveJobs(t *testing.T) {
-	for _, stopRunning := range []bool{false, true} {
+// A teardown stops a job that runs, and rm leaves it. A job container that says
+// it is another stack's stops both.
+func TestRemovalOfJobs(t *testing.T) {
+	for action, want := range map[core.RemovalAction][]string{core.RemovalTeardown: nil, core.RemovalStopped: {"busy"}} {
 		f := newJobFake()
 		for name, running := range map[string]bool{"done": false, "busy": true} {
 			f.jobs[name] = orchestrator.JobState{ID: name, Running: running, Exited: !running, Labels: map[string]string{orchestrator.JobStackLabel: "stack"}}
 		}
-		f.jobs["other"] = orchestrator.JobState{ID: "other", Exited: true, Labels: map[string]string{orchestrator.JobStackLabel: "another"}}
-		removed, err := orchestrator.RemoveJobs(context.Background(), f, "stack", stopRunning)
-		want := []string{"done"}
-		if stopRunning {
-			want = []string{"busy", "done"}
+		request := core.RemovalRequest{Action: action, Stack: "stack", Config: &core.Config{}}
+		if err := remove(context.Background(), jobsOnly{jobFake: f}, request); err != nil || !slices.Equal(slices.Collect(maps.Keys(f.jobs)), want) {
+			t.Fatalf("%s: %v, left %v", action, err, f.jobs)
 		}
-		if err != nil || !slices.Equal(removed, want) || f.jobs["other"].ID == "" {
-			t.Fatalf("stop=%v removed=%v err=%v left=%v", stopRunning, removed, err, f.jobs)
+		f.jobs["other"] = orchestrator.JobState{ID: "other", Exited: true, Labels: map[string]string{orchestrator.JobStackLabel: "another"}}
+		if err := remove(context.Background(), jobsOnly{f, []string{"other"}}, request); !errors.Is(err, orchestrator.ErrOwnershipConflict) || f.jobs["other"].ID == "" {
+			t.Fatalf("%s: %v, left %v", action, err, f.jobs)
 		}
 	}
+}
+
+// jobsOnly has no services. Its jobs are listed too, whosever they are.
+type jobsOnly struct {
+	*jobFake
+	jobs []string
+}
+
+func (jobsOnly) ListStack(context.Context, string) ([]string, error)        { return nil, nil }
+func (jobsOnly) ListStackVolumes(context.Context, string) ([]string, error) { return nil, nil }
+func (e jobsOnly) ListJobs(ctx context.Context, stack string) ([]string, error) {
+	names, err := e.jobFake.ListJobs(ctx, stack)
+	return append(names, e.jobs...), err
 }
 
 // The digest is stored on containers: changing it makes every recorded manual

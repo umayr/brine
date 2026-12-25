@@ -16,6 +16,7 @@ import (
 type failingLifecycleEngine struct {
 	*fakeEngine
 	failure error
+	users   []orchestrator.StoredUser // of every volume
 	calls   []string
 }
 
@@ -31,7 +32,7 @@ func (f *failingLifecycleEngine) ListStackVolumes(context.Context, string) ([]st
 	return []string{"vol"}, nil
 }
 func (f *failingLifecycleEngine) VolumeState(_ context.Context, name string) (*orchestrator.Stored, error) {
-	return &orchestrator.Stored{Name: name, Driver: "local", Labels: map[string]string{"dill.managed": "true", "dill.stack": "app"}}, nil
+	return &orchestrator.Stored{Name: name, Driver: "local", Users: f.users, Labels: map[string]string{"dill.managed": "true", "dill.stack": "app"}}, nil
 }
 func (f *failingLifecycleEngine) NetworkState(_ context.Context, name string) (*orchestrator.Stored, error) {
 	return &orchestrator.Stored{ID: "net-" + name, Name: name, Labels: map[string]string{"dill.managed": "true", "dill.stack": "app"}}, nil
@@ -60,7 +61,7 @@ func TestTeardownKeepsAnImageInUse(t *testing.T) {
 		withTestRuntime(t, f, testConfig(), func() {
 			stdout, _, err := captureCommand(t, "", func() error { return run([]string{"teardown", "--yes"}) })
 			if kept := cause == orchestrator.ErrImageKept; kept && (err != nil || !strings.Contains(stdout, "image kept: "+cause.Error())) ||
-				!kept && (!errors.Is(err, cause) || !strings.Contains(err.Error(), "busybox-id")) {
+				!kept && (!errors.Is(err, cause) || !strings.Contains(err.Error(), "busybox")) {
 				t.Errorf("%v: %v %q", cause, err, stdout)
 			}
 		})

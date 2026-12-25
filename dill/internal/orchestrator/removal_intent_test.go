@@ -11,7 +11,11 @@ import (
 func TestAdapterRemovalIntentPinsOwnershipAndIDs(t *testing.T) {
 	// An up tries to remove an orphan that did not stop; a down leaves it.
 	t.Run("up", func(t *testing.T) { testRemovalPins(t, (*RemovalIntent).Remove, 2) })
-	t.Run("down", func(t *testing.T) { testRemovalPins(t, (*RemovalIntent).Take, 1) })
+	t.Run("down", func(t *testing.T) {
+		testRemovalPins(t, func(i *RemovalIntent, ctx context.Context, e RemovalEngine, r OwnedResource) error {
+			return i.Leaving(e, r, true, true).Take(ctx)
+		}, 1)
+	})
 }
 
 // testRemovalPins tests a way to remove a container, with how many changes it

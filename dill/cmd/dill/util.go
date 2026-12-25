@@ -56,13 +56,6 @@ func (o commandOptions) progress() dag.Progress {
 	return printProgress
 }
 
-func (o commandOptions) downProgress(stackName string) dag.Progress {
-	if o.Quiet {
-		return nil
-	}
-	return downProgress(stackName)
-}
-
 // addFileFlag registers the -f config-file flag for commands that only need
 // the path (init, fmt) and do not resolve a full config.
 func addFileFlag(fs *flag.FlagSet, opts *commandOptions) {
@@ -129,6 +122,7 @@ func addTimeoutFlag(fs *flag.FlagSet, opts *commandOptions) {
 	fs.DurationVar(&opts.Timeout, "timeout", opts.Timeout, "timeout for the entire stack to become ready")
 }
 
+// confirmDestructive asks before a removal, and says that it does not happen.
 func confirmDestructive(action string, opts commandOptions) (bool, error) {
 	if opts.Yes {
 		return true, nil
@@ -137,19 +131,14 @@ func confirmDestructive(action string, opts commandOptions) (bool, error) {
 	reader := bufio.NewReader(os.Stdin)
 	answer, err := reader.ReadString('\n')
 	if err != nil && len(answer) == 0 {
-		return false, err
+		return false, fmt.Errorf("reading confirmation: %w", err)
 	}
 	answer = strings.TrimSpace(strings.ToLower(answer))
-	return answer == "y" || answer == "yes", nil
-}
-
-// downProgress returns a Progress func that strips the stack name prefix
-// from container names before printing (e.g. "myapp_web" → "web").
-func downProgress(stackName string) dag.Progress {
-	return func(name, status string) {
-		display := strings.TrimPrefix(name, stackName+"_")
-		printProgress(display, status)
+	ok := answer == "y" || answer == "yes"
+	if !ok && !opts.Quiet {
+		fmt.Fprintln(os.Stderr, "aborted")
 	}
+	return ok, nil
 }
 
 // resolveStackName returns cfg.Name when set, otherwise derives a deterministic

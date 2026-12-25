@@ -187,9 +187,8 @@ func (a *applyRun) stopForRestart(ctx context.Context) (stopped []string, err er
 			errs = append(errs, err)
 			continue
 		}
-		err := a.take(ctx, resource.name, resource.id, true, false, nil, func(c context.Context) error {
-			return a.engine.StopService(c, resource.id)
-		}, nil)
+		err := a.take(ctx, orchestrator.LeavingContainer{Name: resource.name, ID: resource.id,
+			Stop: func(c context.Context) error { return a.engine.StopService(c, resource.id) }})
 		if err != nil {
 			s.order.KeepPrerequisites(resource.service)
 			errs = append(errs, err)
