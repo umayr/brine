@@ -70,10 +70,14 @@ type LiveConfig struct {
 	// empty when unknown or none.
 	ImageUser    string   `json:"-"`
 	ImageVolumes []string `json:"-"`
-	CapAdd       []string
-	Init         bool
-	Cpuset       string
-	Resources    config.ResourceLimits
+	// ImageEnv and ImageLabels are the variables and labels the container has
+	// without a recipe asking: from its image, or from the engine itself.
+	ImageEnv    map[string]string `json:"-"`
+	ImageLabels map[string]string `json:"-"`
+	CapAdd      []string
+	Init        bool
+	Cpuset      string
+	Resources   config.ResourceLimits
 
 	// Process fields, as inspected. Zero values mean unset or unknown; the plan
 	// compares only the fields the desired service sets.

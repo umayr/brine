@@ -629,6 +629,17 @@ func (d *DockerEngine) ListStacks(ctx context.Context) ([]StackStatus, error) {
 	return out, nil
 }
 
+// envMap is the KEY=VALUE pairs of an engine's answer.
+func envMap(pairs []string) map[string]string {
+	env := make(map[string]string, len(pairs))
+	for _, e := range pairs {
+		if k, v, ok := strings.Cut(e, "="); ok {
+			env[k] = v
+		}
+	}
+	return env
+}
+
 func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveConfig, error) {
 	info, err := d.cli.ContainerInspect(ctx, name)
 	if err != nil {
@@ -649,12 +660,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	}
 
 	// Env: split "KEY=VAL" pairs into a map.
-	env := make(map[string]string, len(info.Config.Env))
-	for _, e := range info.Config.Env {
-		if k, v, ok := strings.Cut(e, "="); ok {
-			env[k] = v
-		}
-	}
+	env := envMap(info.Config.Env)
 
 	ports := dockerPorts(info.HostConfig.NetworkMode, info.HostConfig.PortBindings, info.Config.ExposedPorts)
 
@@ -744,6 +750,14 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	// image is gone these stay unknown, so the caller sees a difference.
 	platform, imageUser := "", ""
 	var imageHealthTest, imageVolumes []string
+	var imageEnv map[string]string
+	imageLabels := map[string]string{}
+	// Docker Desktop labels a container with the folders it shares with it.
+	for k, v := range userLabels {
+		if strings.HasPrefix(k, "desktop.docker.io/") {
+			imageLabels[k] = v
+		}
+	}
 	if info.Image != "" {
 		image, _, err := d.cli.ImageInspectWithRaw(ctx, info.Image)
 		switch {
@@ -752,6 +766,8 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 			if c := image.Config; c != nil {
 				imageUser = c.User
 				imageVolumes = slices.Sorted(maps.Keys(c.Volumes))
+				imageEnv = envMap(c.Env)
+				maps.Copy(imageLabels, c.Labels)
 				if healthTest != nil && c.Healthcheck != nil {
 					imageHealthTest = c.Healthcheck.Test
 				}
@@ -848,6 +864,8 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		ImageHealthTest:  imageHealthTest,
 		ImageUser:        imageUser,
 		ImageVolumes:     imageVolumes,
+		ImageEnv:         imageEnv,
+		ImageLabels:      imageLabels,
 		Entrypoint:       []string(info.Config.Entrypoint),
 		Command:          []string(info.Config.Cmd),
 		CapAdd:           normalizeCaps(info.HostConfig.CapAdd),

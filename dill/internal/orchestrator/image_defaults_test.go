@@ -141,17 +141,27 @@ const containerName = "stack-app-1"
 // that differ. The container carries the labels Dill gives one made from svc.
 func drift(t *testing.T, adapter string, svc *config.Service, image imageConfig, c fakeContainer, secrets ...config.ResolvedSecret) []string {
 	t.Helper()
+	var fields []string
+	for _, d := range differences(t, adapter, svc, svc, image, c, secrets...) {
+		fields = append(fields, d.Field)
+	}
+	return fields
+}
+
+// differences plans svc against a container that Dill made from the recipe was.
+func differences(t *testing.T, adapter string, was, svc *config.Service, image imageConfig, c fakeContainer, secrets ...config.ResolvedSecret) []plan.FieldDiff {
+	t.Helper()
 	ctx, target := context.Background(), ""
 	if len(secrets) > 0 {
 		target = config.SecretFileTarget
 		ctx = config.WithSecretFiles(ctx, config.SecretFiles{Dir: "/secrets/stack", Mounts: map[string][]config.ResolvedSecret{"app": secrets}})
 	}
-	hash, err := config.SecretServiceConfigHash("stack", "app", svc, target, secrets)
+	hash, err := config.SecretServiceConfigHash("stack", "app", was, target, secrets)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Changes made to the container win over the recipe's own labels.
-	labels := maps.Clone(svc.Labels)
+	labels := maps.Clone(was.Labels)
 	if labels == nil {
 		labels = map[string]string{}
 	}
@@ -166,15 +176,12 @@ func drift(t *testing.T, adapter string, svc *config.Service, image imageConfig,
 	if err != nil {
 		t.Fatal(err)
 	}
-	var fields []string
 	for _, change := range p.Changes {
 		if change.Service == "app" {
-			for _, d := range change.Diffs {
-				fields = append(fields, d.Field)
-			}
+			return change.Diffs
 		}
 	}
-	return fields
+	return nil
 }
 
 var suppliedByImage = map[string]imageConfig{
@@ -224,6 +231,57 @@ func TestImageDefaultsAreNotDrift(t *testing.T) {
 			// The same volume, added by someone else to an image without it.
 			if got := drift(t, adapter, svc, imageConfig{}, c, key); !slices.Contains(got, "secret_mounts") {
 				t.Fatalf("an added volume is not reported: %v", got)
+			}
+		})
+	}
+}
+
+// What left the recipe is named, by what the container still has. What the image
+// or the engine gave the container is not.
+func TestRemovedSettingsAreNamed(t *testing.T) {
+	image := imageConfig{Env: []string{"APP_HOME=/app", "MODE=image"}, Labels: map[string]string{"title": "app", "tier": "image"}, Volumes: []string{"/cache"}}
+	was := &config.Service{
+		Image:       "app:1",
+		Environment: map[string]string{"TOKEN": "old-secret", "MODE": "recipe", "EMPTY": ""},
+		Labels:      map[string]string{"team": "home", "tier": "recipe"},
+		Mounts:      []json.RawMessage{json.RawMessage(`{"type":"bind","source":"/srv/data","target":"/data"}`)},
+	}
+	for _, adapter := range []string{"docker", "podman"} {
+		c := created(image)
+		c.Env = []string{"APP_HOME=/app", "TOKEN=old-secret", "MODE=recipe", "EMPTY="}
+		if adapter == "podman" {
+			c.Env = append(c.Env, "PATH=/usr/bin", "container=podman", "TERM=xterm", "HOME=/root", "HOSTNAME=c1")
+		}
+		c.Labels = map[string]string{"title": "app", "team": "home", "tier": "recipe"}
+		c.Mounts = append(c.Mounts, config.VolumeMount{Type: "bind", Source: "/srv/data", Target: "/data"})
+		t.Run(adapter, func(t *testing.T) {
+			got := map[string][2]string{}
+			for _, d := range plan.Readable(differences(t, adapter, was, &config.Service{Image: "app:1"}, image, c)) {
+				got[d.Field] = [2]string{d.Before, d.After}
+			}
+			want := map[string][2]string{
+				"volume./data": {"bind:/srv/data:/data", ""},
+				"env.TOKEN":    {"[redacted]", "[unset]"},
+				"env.EMPTY":    {"[empty]", "[unset]"},
+				"env.MODE":     {"[redacted]", "[redacted]"},
+				"label.team":   {"home", ""},
+				"label.tier":   {"recipe", "image"},
+			}
+			if !maps.Equal(got, want) {
+				t.Fatalf("got  %v\nwant %v", got, want)
+			}
+		})
+		// Beside secret files a mount is named, and its source stays hidden.
+		t.Run(adapter+"/with secrets", func(t *testing.T) {
+			c := c
+			c.Mounts = append(slices.Clone(c.Mounts), config.VolumeMount{Type: "bind", Source: "/secrets/stack/key", Target: "/run/secrets/key", ReadOnly: true})
+			key := config.ResolvedSecret{Name: "key", Source: "file", Target: "/run/secrets/key", HostPath: "/secrets/stack/key", Revision: "r1", Mode: 0o400}
+			grant := []config.SecretGrant{{Name: "key", Target: "/run/secrets/key", Mode: 0o400}}
+			before, after := *was, *was
+			before.Secrets, after.Secrets, after.Mounts = grant, grant, nil
+			diffs := differences(t, adapter, &before, &after, image, c, key)
+			if !slices.Contains(diffs, plan.FieldDiff{Field: "volume./data", Before: "previous mount"}) {
+				t.Fatalf("the removed mount is not named: %v", diffs)
 			}
 		})
 	}
