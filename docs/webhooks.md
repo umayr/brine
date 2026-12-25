@@ -135,8 +135,8 @@ Each POST carries `Brine-Event-ID`, `Brine-Delivery-ID`, `Brine-Timestamp` and
 and deduplicate by event ID**: delivery is at least once and unordered. Only 2xx
 counts. Network errors, `408`, `429` and `5xx` are retried with backoff (honouring
 a bounded `Retry-After`), up to 8 attempts or 24 hours; other answers need you.
-Endpoints and alert destinations are sent to side by side, so a dead one delays no
-other.
+Each endpoint gets one delivery at a time, and a slow one holds up no other, nor any
+alert.
 Redeliver by hand; it never repeats a deploy. Changing a destination cancels
 pending deliveries and issues a new key; rotating cancels old-key deliveries.
 `webhook.test` checks connectivity only. A failed delivery says nothing about the

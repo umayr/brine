@@ -120,14 +120,18 @@ Brine's own included, into `metrics-history.db` in the data folder (or
 recorded**, never zero.
 
 - About 0.85 MB per host per week. **Settings → Metrics History** shows the size.
-  At `--metrics-history-max-pages`, a full disk or a write error, recording stops
-  until restart and the pages say why.
-- **Nothing is deleted automatically.** The owner clears samples older than 7,
-  30, 90 or 180 days or 1 year, per host or all, after a preview. The file does
-  not shrink. API: `GET /api/metrics-history/clear?host=&older_than_days=` to
-  preview, `POST /api/metrics-history/clear` with
-  `{"host":"","older_than_days":90}` (empty `host` is all).
+- **Nothing is deleted to make room.** On a full disk, at
+  `--metrics-history-max-pages` or when a write fails, the pages say why nothing
+  is recorded, and recording goes on by itself once there is room.
+- The owner can set there how many days are kept: older samples are deleted at
+  once and every hour. An older Brine does not know the setting and deletes
+  nothing.
+- The owner clears samples older than 7, 30, 90 or 180 days or 1 year, per host
+  or all, after a preview. The file does not shrink. API:
+  `GET /api/metrics-history/clear?host=&older_than_days=` to preview,
+  `POST /api/metrics-history/clear` with `{"host":"","older_than_days":90}`
+  (empty `host` is all).
 - A host revoked and paired again starts a new history; old samples are kept but
   not shown.
-- Settings take effect at restart. Turning history off keeps the file. A custom
+- The flags take effect at restart. Turning history off keeps the file. A custom
   `--metrics-history-dir` is then left out of Brine's backups.

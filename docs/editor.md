@@ -11,6 +11,7 @@ knows Dill's schema.
 - **Insert block** adds a saved [building block](recipes.md).
 - **Problems** are underlined and listed. `F8` goes to the next, `⌘.` or
   `Ctrl+.` applies its fix.
+- `Tab` indents. To leave the editor by keyboard, press `Esc`, then `Tab`.
 
 ## Checks
 

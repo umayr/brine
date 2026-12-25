@@ -109,7 +109,7 @@ func TestRecordingContinuesAfterAClear(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Record(hostA, sample(now, 0.9))
-	if s.Stopped() {
+	if !s.Status().Recording {
 		t.Fatalf("recording stopped: %s", s.Status().Reason)
 	}
 	p, err := s.Preview(context.Background(), hostA, now.Add(time.Hour))

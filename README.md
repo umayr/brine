@@ -322,7 +322,7 @@ wrote. See [upgrading and going back](docs/upgrading.md).
 | `--metrics` | off | `GET /metrics` for [Prometheus](docs/metrics.md) |
 | `--metrics-history-enabled` | off | [Host charts](docs/metrics.md#metrics-history) |
 | `--metrics-history-dir` | data folder | Existing folder for the database |
-| `--metrics-history-max-pages` | no limit | Stop recording at this many 4 KiB pages |
+| `--metrics-history-max-pages` | no limit | Stop recording while the file is at this many 4 KiB pages |
 | `--reset-owner-password` | | New password, then exit (with `--data-dir` only) |
 | `--reset-second-factor` | | Remove the [second factors](docs/sign-in.md#a-second-factor), then exit (with `--data-dir`, and `--audit-dir` if used) |
 | `--dev` | off | Serve templates and static files from the repository |

@@ -80,6 +80,16 @@ const element = (tag, className, text) => {
   return el;
 };
 
+// Tab indents, so the way out of the editor by keyboard is said beside it.
+let hints = 0;
+function leaving(view) {
+  const hint = element('span', '');
+  hint.id = `ed-leave-${++hints}`;
+  hint.append(element('kbd', 'ui-kbd', 'Esc'), ' then ', element('kbd', 'ui-kbd', 'Tab'), ' leaves the editor');
+  view.contentDOM.setAttribute('aria-describedby', hint.id);
+  return hint;
+}
+
 // Under the editor: the touch buttons, the help panel, the count and the keys,
 // and the list of problems.
 function underBar(view, options) {
@@ -101,6 +111,7 @@ function underBar(view, options) {
     const item = keys.appendChild(element('span', ''));
     item.append(element('kbd', 'ui-kbd', key), ' ' + what);
   }
+  if (!options.readOnly) keys.append(leaving(view));
   helpPanel(view, bar);
   view.dom.after(bar);
   problemPanel(view, bar, keys);
@@ -218,5 +229,10 @@ export function createBrinePklEditor(textarea, options = {}) {
 
   textarea.style.display = 'none';
   if (!options.plain) underBar(view, options);
+  else if (!options.readOnly) {
+    const keys = element('p', 'ed-keys');
+    keys.append(leaving(view));
+    view.dom.after(keys);
+  }
   return view;
 }

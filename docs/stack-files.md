@@ -17,6 +17,10 @@ Names are upper-case letters, digits and `_`, starting with a letter; enter
 plans, output and container inspection. Use [secrets](secrets.md). Saving a
 variable deploys nothing. Shared variables are visible to every stack.
 
+A value can be 16 KiB, and the variables of all stacks together 8 MiB. Past that
+a save is refused and says so: remove or shorten some. Brine 0.39 and older read
+only 1 MiB, so with more than that [go back](upgrading.md#go-back) with a copy.
+
 ## Files a stack binds
 
 A workspace stack can hold plain files beside its Pkl files, such as

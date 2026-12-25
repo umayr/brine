@@ -65,7 +65,7 @@ func (h *Handler) stackLogSource(w http.ResponseWriter, name string) (host strin
 			return 1
 		}
 		slices.SortStableFunc(out, func(a, b logTarget) int {
-			return cmp.Or(stopped(a)-stopped(b), strings.Compare(a.Service, b.Service), strings.Compare(a.Name, b.Name))
+			return cmp.Or(stopped(a)-stopped(b), strings.Compare(a.Service, b.Service), compareNames(a.Name, b.Name))
 		})
 		return out, nil
 	}
@@ -76,7 +76,7 @@ func (h *Handler) stackLogSource(w http.ResponseWriter, name string) (host strin
 // named by container. Services named by hide are not read.
 func (h *Handler) stackLogs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	tail, follow, query, problem := logOptions(r)
+	tail, follow, marks, query, problem := logOptions(r)
 	if problem != "" {
 		http.Error(w, problem, http.StatusBadRequest)
 		return
@@ -108,7 +108,7 @@ func (h *Handler) stackLogs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	open, timed := logOpener(eng, h.timedLogs(host, eng))
-	(&logFeed{open: open, timed: timed, host: host, budget: &h.logs, find: find, follow: follow, tail: tail}).serve(ctx, w, targets)
+	(&logFeed{open: open, timed: timed, host: host, budget: &h.logs, find: find, follow: follow, tail: tail, marks: marks}).serve(ctx, w, targets)
 }
 
 // stackLogsSave records that logs are saved, and for a span of time sends them

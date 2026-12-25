@@ -5,18 +5,6 @@
 // closed unless something is wrong.
 (function () {
   const LIMIT = 50;
-  const LIVE_KEY = 'brine-live-updates';
-  const LIVE_INTERVALS = [5, 10, 30, 60];
-
-  function livePrefs() {
-    try {
-      const v = JSON.parse(localStorage.getItem(LIVE_KEY));
-      return {
-        enabled: typeof v?.enabled === 'boolean' ? v.enabled : true,
-        interval: LIVE_INTERVALS.includes(v?.interval) ? v.interval : 5,
-      };
-    } catch (_) { return { enabled: true, interval: 5 }; }
-  }
 
   function init(view) {
     const controls = view.querySelector('[data-inventory-controls]');
@@ -227,7 +215,7 @@
     function schedule() {
       clearTimeout(timer);
       timer = 0;
-      const prefs = livePrefs();
+      const prefs = BrineUI.live.read();
       const text = prefs.enabled ? `Live · ${prefs.interval}s` : 'Refresh';
       if (label.textContent !== text) label.textContent = text;
       button.toggleAttribute('data-off', !prefs.enabled);
@@ -239,7 +227,7 @@
       }, prefs.interval * 1000);
     }
     button.addEventListener('click', () => refresh(true));
-    window.addEventListener('storage', event => { if (event.key === LIVE_KEY || event.key === null) schedule(); });
+    window.addEventListener('storage', event => { if (event.key === BrineUI.live.key || event.key === null) schedule(); });
     schedule();
   }
 

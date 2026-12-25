@@ -20,6 +20,8 @@ const attentionPanelLimit = 6
 type attentionQueue struct {
 	Items   []attentionItem
 	Summary attentionSummary
+	// Others are listed under their own heading and not counted.
+	Others []attentionItem
 	// NotRead names the paired hosts whose containers were not read, as
 	// "alpha and beta". Reread asks the page to read them once, now.
 	NotRead string
@@ -29,7 +31,7 @@ type attentionQueue struct {
 }
 
 func queueOf(snap attentionSnapshot) attentionQueue {
-	return attentionQueue{Items: snap.Items, Summary: summarizeAttention(snap.Items), NotRead: andWords(snap.NotRead), Reread: snap.Reread}
+	return attentionQueue{Items: snap.Items, Others: snap.Others, Summary: summarizeAttention(snap.Items), NotRead: andWords(snap.NotRead), Reread: snap.Reread}
 }
 
 // andWords is "a", "a and b" or "a, b and c".
@@ -78,6 +80,7 @@ func attentionOn(items []attentionItem, scope hostScope, stacks []*store.Stack) 
 // scopedQueue is the queue of the hosts the filter covers.
 func (h *Handler) scopedQueue(snap attentionSnapshot, scope hostScope) attentionQueue {
 	snap.Items = attentionOn(snap.Items, scope, snap.Stacks)
+	snap.Others = attentionOn(snap.Others, scope, snap.Stacks)
 	if scope.ID != "" {
 		snap.NotRead = slices.DeleteFunc(slices.Clone(snap.NotRead), func(name string) bool { return name != scope.Name })
 		snap.Reread = snap.Reread && scope.ID != hostdeploy.LocalHost

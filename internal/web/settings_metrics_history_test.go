@@ -164,8 +164,34 @@ func TestMetricsHistoryClearIsOwnerOnlyCSRFCheckedAndExact(t *testing.T) {
 	}
 	// Recording goes on after the clear.
 	store.Record(hostA, metricshistory.Sample{At: now, CPU: &cpu})
-	if store.Stopped() {
+	if !store.Status().Recording {
 		t.Fatalf("recording stopped after a clear: %s", store.Status().Reason)
+	}
+
+	// How long it is kept: refusals first, then a save that deletes what is older.
+	const keep = "/settings/metrics-history/keep"
+	for name, w := range map[string]*httptest.ResponseRecorder{
+		"signed out": do(router, http.MethodPost, keep, url.Values{"days": {"30"}}, nil, ""),
+		"no CSRF":    do(router, http.MethodPost, keep, url.Values{"days": {"30"}}, session, ""),
+		"non-owner":  do(nonOwner, http.MethodPost, keep, url.Values{"days": {"30"}}, nil, ""),
+		"no days":    do(router, http.MethodPost, keep, url.Values{}, session, csrf),
+		"zero":       do(router, http.MethodPost, keep, url.Values{"days": {"0"}}, session, csrf),
+		"too many":   do(router, http.MethodPost, keep, url.Values{"days": {"99999"}}, session, csrf),
+		"no number":  do(router, http.MethodPost, keep, url.Values{"days": {"many"}}, session, csrf),
+	} {
+		if w.Code < 400 && w.Code != http.StatusFound {
+			t.Errorf("%s: %d", name, w.Code)
+		}
+	}
+	if n, _ := store.Preview(t.Context(), hostB, now); n.Samples != 2 || store.Status().KeepDays != 0 {
+		t.Fatalf("a refused save changed the history: %d left, %+v", n.Samples, store.Status())
+	}
+	kept := do(router, http.MethodPost, keep, url.Values{"days": {"30"}}, session, csrf)
+	if kept.Code != http.StatusOK || !strings.Contains(kept.Body.String(), "Deleted 2 samples older than 30 days") || !strings.Contains(kept.Body.String(), `value="30" aria-describedby`) {
+		t.Fatalf("keep: %d %s", kept.Code, kept.Body.String())
+	}
+	if kept := do(router, http.MethodPost, keep, url.Values{"days": {""}}, session, csrf); kept.Code != http.StatusOK || store.Status().KeepDays != 0 {
+		t.Fatalf("keep everything: %d, %+v", kept.Code, store.Status())
 	}
 
 	// History off: nothing to clear, so 404 for both steps.

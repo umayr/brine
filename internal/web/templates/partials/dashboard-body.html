@@ -23,5 +23,7 @@
   {{template "ui/stacks" .Stacks}}
   {{else if not .Unread}}<div class="ui-empty" data-stack-empty><div class="ui-empty-actions">{{if .CanOwn}}<a class="ui-button ui-button-primary" href="/stacks/new">{{icon "plus"}}<span>New stack</span></a>{{else}}<p>Nothing to show.</p>{{end}}</div></div>{{end}}
 
+  {{template "ui/other-containers" (dict "Items" .OtherAlerts "More" .MoreOthers)}}
+
   {{if or .Others .CanOwn}}<p class="home-foot">{{if .Others}}<a href="/containers" data-tip="{{.Others}} containers made outside Brine. Brine shows them and does not deploy them.">+{{.Others}} from other tools</a>{{end}}{{if .CanOwn}}<a class="home-foot-new" href="/stacks/new">+ New stack</a>{{end}}</p>{{end}}
 </div>

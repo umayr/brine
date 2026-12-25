@@ -88,7 +88,23 @@
     return Number.isFinite(milliseconds) ? milliseconds : fallback;
   }
 
-  const api = { createStreamStatus, createFileFields, filterLogLines, duration, alert, tell };
+  // The Live Updates preference of this browser (Settings → Live Updates), for
+  // everything that reads by itself.
+  const live = {
+    key: 'brine-live-updates',
+    defaults: { enabled: true, interval: 5 },
+    intervals: [5, 10, 30, 60],
+    read() {
+      let saved = null;
+      try { saved = JSON.parse(localStorage.getItem(live.key)); } catch (_) { /* defaults */ }
+      return {
+        enabled: typeof saved?.enabled === 'boolean' ? saved.enabled : live.defaults.enabled,
+        interval: live.intervals.includes(saved?.interval) ? saved.interval : live.defaults.interval,
+      };
+    },
+  };
+
+  const api = { createStreamStatus, createFileFields, filterLogLines, duration, alert, tell, live };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BrineUI = api;
 })(typeof window === 'undefined' ? globalThis : window);

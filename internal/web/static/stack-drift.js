@@ -3,24 +3,13 @@
 // often than every 30 seconds, since each check is a plan on the stack's host.
 // "Check again" is always there.
 (function () {
-  const key = 'brine-live-updates';
-  const intervals = [5, 10, 30, 60];
   const floor = 30;
   let timer = 0;
 
-  function prefs() {
-    try {
-      const value = JSON.parse(localStorage.getItem(key));
-      return {
-        enabled: typeof value?.enabled === 'boolean' ? value.enabled : true,
-        interval: intervals.includes(value?.interval) ? value.interval : 5,
-      };
-    } catch (_) { return { enabled: true, interval: 5 }; }
-  }
   const line = () => document.getElementById('stack-drift');
   function eligible() {
     const el = line();
-    return el && el.dataset.drift !== 'pending' && prefs().enabled &&
+    return el && el.dataset.drift !== 'pending' && BrineUI.live.read().enabled &&
       document.visibilityState === 'visible' && !document.querySelector('dialog[open]');
   }
   function schedule() {
@@ -30,7 +19,7 @@
     timer = setTimeout(() => {
       timer = 0;
       if (eligible()) window.htmx?.trigger(line(), 'stack-drift');
-    }, Math.max(prefs().interval, floor) * 1000);
+    }, Math.max(BrineUI.live.read().interval, floor) * 1000);
   }
   // Each answer replaces the line; other parts of the page refresh on their own
   // and do not restart this timer.
@@ -44,7 +33,7 @@
     if (!event.detail.successful && event.detail.elt === line()) schedule();
   });
   document.addEventListener('visibilitychange', schedule);
-  window.addEventListener('storage', event => { if (event.key === key || event.key === null) schedule(); });
+  window.addEventListener('storage', event => { if (event.key === BrineUI.live.key || event.key === null) schedule(); });
   new MutationObserver(() => {
     const open = Boolean(document.querySelector('dialog[open]'));
     if (open !== blocked) { blocked = open; schedule(); }

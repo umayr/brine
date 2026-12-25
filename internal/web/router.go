@@ -143,6 +143,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/settings/audit/export", h.settingsAuditExport)
 		r.Get("/settings/backup", h.settingsBackup)
 		r.Get("/settings/metrics-history", h.settingsMetricsHistory)
+		r.Post("/settings/metrics-history/keep", h.settingsMetricsHistoryKeep)
 		r.Get("/settings/metrics-history/clear", h.settingsMetricsHistoryClear)
 		r.Post("/settings/metrics-history/clear", h.settingsMetricsHistoryClearRun)
 		r.Get("/variables", h.variablesPage)

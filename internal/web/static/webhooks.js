@@ -177,12 +177,7 @@
   }
   function schedule() {
     clearTimeout(timer);
-    let prefs = { enabled: true, interval: 5 };
-    try {
-      const p = JSON.parse(localStorage.getItem('brine-live-updates'));
-      if (typeof p?.enabled === 'boolean') prefs.enabled = p.enabled;
-      if ([5, 10, 30, 60].includes(p?.interval)) prefs.interval = p.interval;
-    } catch {}
+    const prefs = BrineUI.live.read();
     if (
       !paused &&
       prefs.enabled &&
@@ -607,7 +602,7 @@
   });
   document.addEventListener('visibilitychange', schedule);
   window.addEventListener('storage', e => {
-    if (e.key === 'brine-live-updates') schedule();
+    if (e.key === BrineUI.live.key) schedule();
   });
   view.addEventListener('focusin', schedule);
   view.addEventListener('focusout', () => setTimeout(schedule, 0));

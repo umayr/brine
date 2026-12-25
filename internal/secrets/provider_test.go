@@ -246,6 +246,46 @@ func TestInfisicalUniversalAuth(t *testing.T) {
 	}
 }
 
+func TestInfisicalSignsInOnceForADeploy(t *testing.T) {
+	requireLinuxFiles(t)
+	dir := t.TempDir()
+	id, secret := writeFixture(t, dir, "id", "fixture-id"), writeFixture(t, dir, "client-secret", "fixture-client-secret")
+	var logins, reads atomic.Int32
+	// A token here allows three reads.
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/auth/universal-auth/login" {
+			fmt.Fprintf(w, `{"accessToken":"fixture-token-%d"}`, logins.Add(1))
+			reads.Store(0)
+			return
+		}
+		if r.Header.Get("Authorization") != fmt.Sprintf("Bearer fixture-token-%d", logins.Load()) || reads.Add(1) > 3 {
+			w.WriteHeader(403)
+			return
+		}
+		_, _ = io.WriteString(w, `{"secret":{"secretKey":"PASSWORD","secretValue":"`+synthetic+`","version":5}}`)
+	}))
+	defer srv.Close()
+	r := tlsRegistry(t, srv, Config{Version: SchemaVersion, Connections: map[string]ConnectionConfig{
+		"infisical": {Infisical: &InfisicalConfig{Endpoint: srv.URL, ProjectID: "fixture-project", Environment: "prod", Folder: "/", ClientIDFile: id, ClientSecretFile: secret}},
+	}})
+	s := Selector{Version: SchemaVersion, Connection: "infisical", Infisical: &InfisicalSelector{Key: "PASSWORD"}}
+	for deploy, want := range []int32{1, 2} {
+		ctx := OneSignIn(context.Background())
+		for range 3 {
+			assertAcquisition(t, r, ctx, s, synthetic, nil)
+		}
+		if logins.Load() != want {
+			t.Fatalf("deploy %d: %d sign-ins", deploy, logins.Load())
+		}
+		if deploy == 1 {
+			assertAcquisition(t, r, ctx, s, synthetic, nil)
+			if logins.Load() != 3 {
+				t.Fatalf("a spent token: %d sign-ins", logins.Load())
+			}
+		}
+	}
+}
+
 func TestHTTPRefusesRedirectsAndUntrustedTLS(t *testing.T) {
 	requireLinuxFiles(t)
 	token := writeFixture(t, t.TempDir(), "token", "fixture-token")

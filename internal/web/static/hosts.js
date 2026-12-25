@@ -20,18 +20,7 @@
 
   // ------------------------------------------------------------ preferences
 
-  // The Live updates preference is the browser's, shared with the inventory pages.
-  const PREF_KEY = 'brine-live-updates';
-  const INTERVALS = [5, 10, 30, 60];
-  function prefs() {
-    try {
-      const value = JSON.parse(localStorage.getItem(PREF_KEY));
-      return {
-        enabled: typeof value?.enabled === 'boolean' ? value.enabled : true,
-        interval: INTERVALS.includes(value?.interval) ? value.interval : 5,
-      };
-    } catch (_) { return { enabled: true, interval: 5 }; }
-  }
+  const prefs = () => BrineUI.live.read();
 
   // ------------------------------------------------------------ formatting
 
@@ -715,7 +704,7 @@
   // The detail page has no Refresh button of its own: the same hook lives in its header.
 
   for (const event of ['visibilitychange', 'focusin', 'focusout']) document.addEventListener(event, () => queueMicrotask(sync));
-  window.addEventListener('storage', event => { if (event.key === PREF_KEY || event.key === null) sync(); });
+  window.addEventListener('storage', event => { if (event.key === BrineUI.live.key || event.key === null) sync(); });
   window.addEventListener('pagehide', () => { paused = true; closeStream(); });
   window.addEventListener('pageshow', () => { paused = false; sync(); });
   new MutationObserver(sync).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });

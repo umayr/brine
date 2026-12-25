@@ -77,6 +77,10 @@ ended with an error, and has been for two minutes: one message names the stack's
 broken services. **Needs attention** judges a container by the same rule. Another
 service breaking is told too.
 
+A container that is in none of Brine's stacks is never told. On the Dashboard and
+in Needs attention it is listed under **Other containers**, and the count in the
+header leaves it out.
+
 One more message says the stack is fine again, once those services run and
 nothing of the stack has been wrong for five minutes. So an app that keeps
 breaking is told once. One that you stop or remove instead is not called fine.

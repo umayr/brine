@@ -344,6 +344,7 @@ var routeClasses = map[string]string{
 	"POST /hosts/{id}/revoke":                            "owner",
 	"POST /settings/backup/run":                          "owner",
 	"POST /settings/metrics-history/clear":               "owner",
+	"POST /settings/metrics-history/keep":                "owner",
 	"POST /api/metrics-history/clear":                    "owner",
 	"POST /settings/general":                             "owner",
 	"GET /settings/updates":                              "owner",
