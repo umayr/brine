@@ -9,6 +9,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // An unknown outcome that was acknowledged is named until something later
@@ -29,13 +30,11 @@ func TestLastAttemptUnknownOutcome(t *testing.T) {
 				t.Fatal(recs, err)
 			}
 			recs[0].Acknowledged = c.acknowledged
-			if err := r.svc.Store.Save(recs[0]); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, r.svc.Store.Save(recs[0]))
 			if c.later {
 				r.record(t, "b", -time.Minute, "h1", "up", "succeeded", nil)
 			}
-			if got := r.handler.lastHostAttempt("web", "h1"); (got != nil) != c.named {
+			if got := r.handler.stacks.lastHostAttempt("web", "h1"); (got != nil) != c.named {
 				t.Fatalf("named: %+v", got)
 			}
 		})
@@ -54,7 +53,7 @@ func TestStartFreshHasItsOwnName(t *testing.T) {
 			t.Fatal(err)
 		}
 		rec := &hostdeploy.Record{Stack: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "succeeded", Request: raw}
-		if got := newDeployRig(t).handler.recordView(rec, nil, "").Action; got != want {
+		if got := newDeployRig(t).handler.deploys.recordView(rec, nil, "").Action; got != want {
 			t.Errorf("history: %q, want %q", got, want)
 		}
 		rows := deployRecords([]*hostdeploy.Record{rec}, func(string) string { return "edge" }, time.Now(), time.Hour)

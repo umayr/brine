@@ -187,7 +187,7 @@ func bringInParts(t *testing.T, podmanCompose bool) {
 		}
 		return out
 	}
-	run := func(stack, action string, from dill.Running, takeOver ...string) {
+	run := func(stack string, action hostdeploy.Action, from dill.Running, takeOver ...string) {
 		t.Helper()
 		t.Cleanup(func() { removeEngineStack(t, rig.address, stack) })
 		files := map[string]string{"dill.pkl": rig.schema, "compose.pkl": strings.Replace(string(from.Result.Pkl), pkl.SchemaURI, "dill.pkl", 1)}
@@ -284,7 +284,7 @@ func applyOwn(t *testing.T, svc *hostdeploy.Service, in hostdeploy.PlanInput, ta
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
-	run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Stack, TakeOver: takeOver})
+	run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, TakeOver: takeOver, SendOptions: hostdeploy.SendOptions{Confirm: in.Stack}})
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}

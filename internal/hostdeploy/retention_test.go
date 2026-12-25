@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // history saves a stack's records, one a minute, and names each by its number.
@@ -24,7 +24,7 @@ type history struct {
 	n int
 }
 
-func (h *history) add(action, outcome string, edit ...func(*Record)) *Record {
+func (h *history) add(action Action, outcome Outcome, edit ...func(*Record)) *Record {
 	h.t.Helper()
 	h.n++
 	r := &Record{
@@ -59,9 +59,7 @@ func encode(m proto.Message) []byte {
 
 func pruned(t *testing.T, s *Service) []string {
 	t.Helper()
-	if err := s.prune(context.Background(), "web"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.prune(context.Background(), "web"))
 	all, err := s.Store.List("web")
 	if err != nil {
 		t.Fatal(err)
@@ -173,9 +171,7 @@ func TestAnUnreadableRecordIsNamedKeepsEverythingAndBlocks(t *testing.T) {
 	h := &history{t: t, s: s}
 	h.jobs(keptRecords + 1)
 	bad := filepath.Join(s.Store.dir, "web", strings.Repeat("f", 32)+".json")
-	if err := os.WriteFile(bad, []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, bad, "{")
 	all, err := s.Store.List("web")
 	var named *UnreadableError
 	if !errors.As(err, &named) || !errors.Is(err, ErrUnreadable) || len(all) != keptRecords+1 {
@@ -208,9 +204,7 @@ func TestListSeesAChangedFile(t *testing.T) {
 	if again, _ := s.Store.List("web"); again[0].Outcome != OutcomeSucceeded {
 		t.Fatal("a caller's change was kept")
 	}
-	if err := os.WriteFile(filepath.Join(s.Store.dir, "web", r.RequestID+".json"), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(s.Store.dir, "web", r.RequestID+".json"), "{")
 	if _, err := s.Store.List("web"); !errors.Is(err, ErrUnreadable) {
 		t.Fatal(err)
 	}
@@ -230,9 +224,9 @@ func TestDeployRemovesUnusedProjectCopies(t *testing.T) {
 		{SnapshotId: "theirs", Stack: "other"},
 	}
 	(&history{t: t, s: s}).add(ActionUp, OutcomeSucceeded)
-	deploy := func(outcome string) *Record {
+	deploy := func(outcome Outcome) *Record {
 		t.Helper()
-		f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: outcome}}}}}
+		f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: string(outcome)}}}}}
 		rec, err := s.Plan(context.Background(), in)
 		if err != nil {
 			t.Fatal(err)

@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/agents"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/pkl"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // The server is off until an owner turned it on, and whenever its settings are
@@ -55,37 +56,23 @@ func TestMCPIsOffUnlessItsSettingsSayOn(t *testing.T) {
 		"empty": "", "not JSON": "on", "another version": `{"version":2,"on":true,"tools":[]}`, "an unknown field": `{"version":1,"on":true,"tools":[],"all":true}`,
 		"an unknown tool": `{"version":1,"on":true,"tools":["deploy"]}`, "a tool twice": `{"version":1,"on":true,"tools":["guide","guide"]}`, "more after it": string(good) + "{}", "switched off": `{"version":1,"on":false,"tools":["guide"]}`,
 	} {
-		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.Write(t, file, text)
 		expect(what, false)
 	}
-	if err := os.WriteFile(file, good, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(file, good, 0o600))
 	expect("restored", true)
 	for _, mode := range []os.FileMode{0o622, 0o000} {
 		if os.Getuid() == 0 && mode == 0 {
 			continue
 		}
-		if err := os.Chmod(file, mode); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.Chmod(file, mode))
 		expect(fmt.Sprintf("mode %o", mode), false)
 	}
-	if err := os.Rename(file, file+".aside"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chmod(file+".aside", 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(file+".aside", file); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Rename(file, file+".aside"))
+	testutil.OK(t, os.Chmod(file+".aside", 0o600))
+	testutil.OK(t, os.Symlink(file+".aside", file))
 	expect("a link", false)
-	if err := os.Remove(file); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Remove(file))
 	expect("removed", false)
 }
 

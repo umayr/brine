@@ -12,12 +12,13 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // healthEngine records mutations and readiness calls. "db" becomes healthy only
 // once release is closed.
 type healthEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	imageTest, liveTest []string
 	release             chan struct{}
 
@@ -36,8 +37,8 @@ func (e *healthEngine) record(call string) {
 	defer e.mu.Unlock()
 	e.calls = append(e.calls, call)
 }
-func (e *healthEngine) ImageExists(context.Context, string) (bool, error) { return false, nil }
-func (e *healthEngine) PullImage(_ context.Context, image string, _ io.Writer) error {
+func (e *healthEngine) ImageExists(context.Context, string, string) (bool, error) { return false, nil }
+func (e *healthEngine) PullImage(_ context.Context, image string, _ orchestrator.PullOptions, _ io.Writer) error {
 	e.record("pull " + image)
 	return nil
 }
@@ -53,7 +54,7 @@ func (e *healthEngine) EnsureNetwork(context.Context, string) error {
 	e.record("network")
 	return nil
 }
-func (e *healthEngine) StartService(_ context.Context, name string, _ *config.Service, _ string) (string, error) {
+func (e *healthEngine) StartService(_ context.Context, name string, _ *config.Service, _ string, _ orchestrator.StartOptions) (string, error) {
 	e.record("start " + name)
 	e.started <- name
 	return name, nil
@@ -96,7 +97,7 @@ func runHealth(t *testing.T, e *healthEngine, services map[string]*config.Servic
 	}
 	done := make(chan error, 1)
 	go func() {
-		done <- g.Run(context.Background(), e, "s", 5*time.Second, actions, nil, func(string) PullSink { return discardSink{io.Discard} })
+		done <- g.Run(context.Background(), Options{Engine: e, Stack: "s", Timeout: 5 * time.Second, Actions: actions})
 	}()
 	return done
 }
@@ -201,5 +202,7 @@ func (e *healthEngine) snapshot() []string {
 	return slices.Clone(e.calls)
 }
 
-func (*healthEngine) ProbeService(context.Context, string, *config.Service, string) error { return nil }
-func (*healthEngine) RemoveProbes(context.Context, string) error                          { return nil }
+func (*healthEngine) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
+	return nil
+}
+func (*healthEngine) RemoveProbes(context.Context, string) error { return nil }

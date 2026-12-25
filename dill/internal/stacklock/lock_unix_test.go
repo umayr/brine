@@ -19,17 +19,26 @@ func deadline() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 2*time.Second)
 }
 
+func acquireIn(ctx context.Context, path string, key [32]byte) (*Lock, error) {
+	dir, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	return AcquireAt(ctx, dir, key)
+}
+
 func TestAcquire(t *testing.T) {
 	dir := t.TempDir()
 	var a, b [32]byte
 	b[0] = 1
 	ctx, cancel := deadline()
 	defer cancel()
-	first, err := Acquire(ctx, dir, a)
+	first, err := acquireIn(ctx, dir, a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := Acquire(ctx, dir, b)
+	other, err := acquireIn(ctx, dir, b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,29 +47,26 @@ func TestAcquire(t *testing.T) {
 	}
 	short, stop := context.WithTimeout(context.Background(), 60*time.Millisecond)
 	defer stop()
-	if _, err := Acquire(short, dir, a); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := acquireIn(short, dir, a); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("got %v", err)
 	}
 	cancelled, stopNow := context.WithCancel(ctx)
 	stopNow()
-	if _, err := Acquire(cancelled, dir, a); !errors.Is(err, context.Canceled) {
+	if _, err := acquireIn(cancelled, dir, a); !errors.Is(err, context.Canceled) {
 		t.Fatalf("got %v", err)
 	}
 	if err := first.Release(); err != nil {
 		t.Fatal(err)
 	}
-	again, err := Acquire(ctx, dir, a)
+	again, err := acquireIn(ctx, dir, a)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := again.Release(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Acquire(context.Background(), dir, a); err == nil {
+	if _, err := acquireIn(context.Background(), dir, a); err == nil {
 		t.Fatal("accepted unbounded wait")
-	}
-	if _, err := Acquire(ctx, "relative", a); err == nil {
-		t.Fatal("accepted relative directory")
 	}
 }
 
@@ -68,7 +74,7 @@ func TestCancelWhileWaiting(t *testing.T) {
 	dir := t.TempDir()
 	ctx, cancel := deadline()
 	defer cancel()
-	first, err := Acquire(ctx, dir, [32]byte{})
+	first, err := acquireIn(ctx, dir, [32]byte{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +82,7 @@ func TestCancelWhileWaiting(t *testing.T) {
 	waiting, stop := context.WithCancel(ctx)
 	done := make(chan error, 1)
 	go func() {
-		l, err := Acquire(waiting, dir, [32]byte{})
+		l, err := acquireIn(waiting, dir, [32]byte{})
 		if l != nil {
 			l.Release()
 		}
@@ -106,7 +112,7 @@ func TestRejectFIFO(t *testing.T) {
 	}
 	ctx, cancel := deadline()
 	defer cancel()
-	if l, err := Acquire(ctx, dir, [32]byte{}); err == nil {
+	if l, err := acquireIn(ctx, dir, [32]byte{}); err == nil {
 		l.Release()
 		t.Fatal("accepted FIFO")
 	}
@@ -124,7 +130,7 @@ func TestRejectSymlink(t *testing.T) {
 	}
 	ctx, cancel := deadline()
 	defer cancel()
-	if _, err := Acquire(ctx, dir, key); err == nil {
+	if _, err := acquireIn(ctx, dir, key); err == nil {
 		t.Fatal("accepted symlink")
 	}
 }
@@ -133,7 +139,7 @@ func TestProcessDeathReleasesLock(t *testing.T) {
 	if os.Getenv("DILL_LOCK_CHILD") == "1" {
 		ctx, cancel := deadline()
 		defer cancel()
-		l, err := Acquire(ctx, os.Getenv("DILL_LOCK_DIR"), [32]byte{})
+		l, err := acquireIn(ctx, os.Getenv("DILL_LOCK_DIR"), [32]byte{})
 		if err != nil {
 			os.Exit(2)
 		}
@@ -177,7 +183,7 @@ func TestProcessDeathReleasesLock(t *testing.T) {
 		t.Fatal("child did not lock")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
-	_, err = Acquire(ctx, dir, [32]byte{})
+	_, err = acquireIn(ctx, dir, [32]byte{})
 	cancel()
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("active child lock: %v", err)
@@ -188,11 +194,40 @@ func TestProcessDeathReleasesLock(t *testing.T) {
 	cmd.Wait()
 	ctx, cancel = deadline()
 	defer cancel()
-	l, err := Acquire(ctx, dir, [32]byte{})
+	l, err := acquireIn(ctx, dir, [32]byte{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := l.Release(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A lock file removed between opening and locking it is opened anew.
+func TestAcquireAfterRemoval(t *testing.T) {
+	path := t.TempDir()
+	dir, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	key := [32]byte{1}
+	opened := 0
+	lock, err := acquire(context.Background(), func(name string) (int, error) {
+		opened++
+		fd, err := unix.Openat(int(dir.Fd()), name, unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC, 0600)
+		if opened == 1 && err == nil {
+			err = RemoveAt(dir, key)
+		}
+		return fd, err
+	}, key, unix.LOCK_EX, false)
+	if err != nil || opened != 2 || !ExistsAt(dir, key) {
+		t.Fatalf("opened %d times: %v", opened, err)
+	}
+	if _, err := TryAcquireAt(dir, key); !errors.Is(err, ErrBusy) {
+		t.Fatalf("the lock is not the one at the path: %v", err)
+	}
+	if err := lock.Release(); err != nil {
 		t.Fatal(err)
 	}
 }

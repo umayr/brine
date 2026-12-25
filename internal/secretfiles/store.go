@@ -11,9 +11,11 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sys/unix"
+
+	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
-	"golang.org/x/sys/unix"
 )
 
 const maxStoreSize = 4 << 20
@@ -99,10 +101,10 @@ type document struct {
 type Store struct {
 	mu     sync.Mutex
 	dir    string
-	stacks store.StackStore
+	stacks *store.FSStore
 }
 
-func NewStore(dataDir string, stacks store.StackStore) *Store {
+func NewStore(dataDir string, stacks *store.FSStore) *Store {
 	return &Store{dir: filepath.Join(dataDir, "managed-secrets"), stacks: stacks}
 }
 
@@ -143,27 +145,7 @@ func (s *Store) save(d document) error {
 	if err := os.Mkdir(s.dir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return ErrStore
 	}
-	f, err := os.CreateTemp(s.dir, ".bindings-*")
-	if err != nil {
-		return ErrStore
-	}
-	name := f.Name()
-	defer os.Remove(name)
-	if _, err = f.Write(b); err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil || os.Rename(name, filepath.Join(s.dir, "bindings.json")) != nil {
-		return ErrStore
-	}
-	dir, err := os.Open(s.dir)
-	if err != nil {
-		return ErrStore
-	}
-	defer dir.Close()
-	if dir.Sync() != nil {
+	if ownerfile.Replace(filepath.Join(s.dir, "bindings.json"), b) != nil {
 		return ErrStore
 	}
 	return nil

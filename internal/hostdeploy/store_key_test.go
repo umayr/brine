@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A request without a recipe, such as a stop by labels, can be the first record
@@ -12,13 +14,8 @@ import (
 // with was made before that record, not left to the first deploy.
 func TestFirstRecordWithoutARecipeLeavesTheStoreUsable(t *testing.T) {
 	s := NewStore(t.TempDir())
-	id, err := NewRequestID()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Save(&Record{RequestID: id, Stack: "g", Host: LocalHost, Action: ActionStop, Fallback: FallbackSource}); err != nil {
-		t.Fatal(err)
-	}
+	id := NewRequestID()
+	testutil.OK(t, s.Save(&Record{RequestID: id, Stack: "g", Host: LocalHost, Action: ActionStop, Fallback: FallbackSource}))
 	if _, err := s.Digest(map[string]string{"A": "1"}); err != nil {
 		t.Fatalf("a deploy after a stop by labels: %v", err)
 	}
@@ -29,17 +26,10 @@ func TestFirstRecordWithoutARecipeLeavesTheStoreUsable(t *testing.T) {
 func TestNoKeyIsMadeBesideRecords(t *testing.T) {
 	dir := t.TempDir()
 	s := NewStore(dir)
-	id, err := NewRequestID()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Save(&Record{RequestID: id, Stack: "g", Host: LocalHost, Action: ActionStop}); err != nil {
-		t.Fatal(err)
-	}
+	id := NewRequestID()
+	testutil.OK(t, s.Save(&Record{RequestID: id, Stack: "g", Host: LocalHost, Action: ActionStop}))
 	key := filepath.Join(dir, ".digest-key")
-	if err := os.Remove(key); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Remove(key))
 	if _, err := s.Digest(nil); !errors.Is(err, ErrUnreadable) {
 		t.Fatalf("got %v", err)
 	}
@@ -47,21 +37,15 @@ func TestNoKeyIsMadeBesideRecords(t *testing.T) {
 		t.Fatal("a key was made beside a record")
 	}
 	// The end of an operation is still recorded.
-	if err := s.Save(&Record{RequestID: id, Stack: "g", Host: LocalHost, Action: ActionStop}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Save(&Record{RequestID: id, Stack: "g", Host: LocalHost, Action: ActionStop}))
 }
 
 // What is there before the first record needs no key: the images removed, and
 // what a host noted of a stack.
 func TestTheKeyIsMadeBesideWhatIsNoRecord(t *testing.T) {
 	s := NewStore(t.TempDir())
-	if err := os.MkdirAll(s.removalDir(), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.saveNoted("web", Noted{Items: []Unknown{{}}}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.MkdirAll(s.removalDir(), 0o700))
+	testutil.OK(t, s.saveNoted("web", Noted{Items: []Unknown{{}}}))
 	if _, err := s.Digest(nil); err != nil {
 		t.Fatal(err)
 	}

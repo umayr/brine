@@ -22,6 +22,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/enginefake"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 var (
@@ -287,20 +288,11 @@ func TestCancelledLogStreamStops(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the engine's log stream was not closed")
 	}
-	eventually(t, func() bool {
+	testutil.Eventually(t, "the stream ends", func() bool {
 		service.logStreams.mu.Lock()
 		defer service.logStreams.mu.Unlock()
 		return service.logStreams.n == 0
 	})
-}
-
-func eventually(t *testing.T, done func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(5 * time.Second); !done(); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("timed out")
-		}
-	}
 }
 
 func TestHostMetricsAreSharedAndStopWithTheLastStream(t *testing.T) {
@@ -365,7 +357,7 @@ func TestHostMetricsAreSharedAndStopWithTheLastStream(t *testing.T) {
 		t.Fatal("host readings lost with the engine")
 	}
 	stopSecond()
-	eventually(t, func() bool { return !running() })
+	testutil.Eventually(t, "the stream ends", func() bool { return !running() })
 }
 
 func TestStartAndRestartLeaveDillContainersAlone(t *testing.T) {

@@ -12,12 +12,13 @@ import (
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // brokerStack is an engine with one container of a stack, marked as a secret
 // broker's when broker is set.
 type brokerStack struct {
-	orchestrator.Engine
+	enginetest.Empty
 	broker bool
 }
 
@@ -36,8 +37,8 @@ func (e *brokerStack) InspectConfig(_ context.Context, name string) (*orchestrat
 func (e *brokerStack) ServiceStatus(context.Context, string) (*orchestrator.ContainerStatus, error) {
 	return &orchestrator.ContainerStatus{State: "running"}, nil
 }
-func (e *brokerStack) ListStackVolumes(context.Context, string) ([]string, error) { return nil, nil }
-func (e *brokerStack) LocalImageID(context.Context, string) (string, error)       { return "", nil }
+func (e *brokerStack) ListStackVolumes(context.Context, string) ([]string, error)   { return nil, nil }
+func (e *brokerStack) LocalImageID(context.Context, string, string) (string, error) { return "", nil }
 
 // A stack whose containers a secret broker manages is refused by stop, down and
 // teardown unless the request says so; the permission is part of the review's

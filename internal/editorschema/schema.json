@@ -881,7 +881,7 @@
         },
         "networks": {
           "type": "Listing<Network>",
-          "doc": "Extra networks, besides the one every stack has."
+          "doc": "Networks to attach services to, besides the implicit per-stack one."
         },
         "name": {
           "type": "ResourceName?",

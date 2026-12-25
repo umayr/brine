@@ -3,7 +3,6 @@ package api
 import (
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/audit"
@@ -13,12 +12,6 @@ import (
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 )
-
-// UseEngine names this machine's engine. Call it before serving.
-func (s *Startup) UseEngine(engine string) { s.sh.engine = engine }
-
-// SetAgents is startup-only: reaches each host's agent, to read a running app.
-func (s *Startup) SetAgents(agents dill.HostAgents) { s.sh.agents = agents }
 
 // maxComposeBody holds a Compose file of the largest size as a JSON string.
 const maxComposeBody = 6*dill.MaxComposeBytes + 4<<10
@@ -152,7 +145,7 @@ func (h *stackHandler) convertCompose(w http.ResponseWriter, r *http.Request, re
 			return dill.Running{}, false
 		}
 		audit.NoteOption(r.Context(), "from-host")
-		running, err := dill.FromHost(r.Context(), h.agents, req.Host, dill.App{Project: req.Project, Name: req.Name, Services: req.Services})
+		running, err := dill.FromHost(r.Context(), h.Agents, req.Host, dill.App{Project: req.Project, Name: req.Name, Services: req.Services})
 		if err == nil && !running.Apart() {
 			err = errors.New(running.Shared[0].GetText())
 		}
@@ -167,7 +160,7 @@ func (h *stackHandler) convertCompose(w http.ResponseWriter, r *http.Request, re
 		return dill.Running{}, false
 	}
 	result, err := dill.ConvertCompose(dill.ComposeRequest{Compose: req.Compose, Name: req.Name, Running: req.Running,
-		Project: req.Project, Folder: req.Folder, EnvFiles: req.EnvFiles}, h.engine)
+		Project: req.Project, Folder: req.Folder, EnvFiles: req.EnvFiles}, h.Engine)
 	var problems host.ComposeProblems
 	if errors.As(err, &problems) {
 		out := make([]composeProblem, len(problems))
@@ -199,10 +192,6 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return
 	}
-	if h.agent == nil || h.agent.Dill() == nil || h.agent.Dill().Variables == nil {
-		writeError(w, http.StatusServiceUnavailable, "variables are unavailable")
-		return
-	}
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
 		return
@@ -213,25 +202,25 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 	if content == "" {
 		content = string(result.Pkl)
 	}
-	stack, err := h.agent.Dill().Variables.CreateStack(r.Context(), name, "compose.pkl",
+	stack, err := h.Agent.Dill().Variables.CreateStack(r.Context(), name, "compose.pkl",
 		map[string]string{"compose.pkl": pkl.WithStackName(content, name)}, result.Values, nil)
 	if err != nil {
 		status := http.StatusBadRequest
-		if strings.Contains(err.Error(), "already exists") {
+		if exists := (*store.ExistsError)(nil); errors.As(err, &exists) {
 			status = http.StatusConflict
 		}
 		writeError(w, status, err.Error())
 		return
 	}
 	if paired := req.Host; paired != "" && paired != hostdeploy.LocalHost {
-		if err := h.store.SetHost(name, paired); err != nil {
+		if err := h.Stacks.SetHost(name, paired); err != nil {
 			writeError(w, http.StatusInternalServerError, "The stack was created, but its target could not be set. Set it before you plan.")
 			return
 		}
 		stack.Host = paired
 	}
-	if err := h.store.RecordChange(name, auth.By(r.Context())); err != nil {
-		writeError(w, http.StatusInternalServerError, "The stack was created, but who made it could not be saved")
+	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))

@@ -12,11 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const changeRecipe = "amends \"package://pkg.ushd.ca/dill@0.35.0#/dill.pkl\"\n"
@@ -33,27 +31,16 @@ type changeFixture struct {
 func newChangeFixture(t *testing.T) *changeFixture {
 	t.Helper()
 	f := &changeFixture{classFixture: newClassFixture(t), t: t, origin: filepath.Join(t.TempDir(), "homelab")}
-	if err := os.Mkdir(f.origin, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Mkdir(f.origin, 0o700))
 	f.git("init", "-q", "-b", "main")
 	f.commit("web/compose.pkl", changeRecipe)
 	f.commit("web/part.pkl", "a = 1\n")
 	f.commit("db/compose.pkl", changeRecipe)
-	cfg := *f.s.cfg
-	stacks, err := store.NewFSStore(cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stacks.Create("own", changeRecipe); err != nil {
-		t.Fatal(err)
-	}
-	recipes, err := store.NewFSRecipeStore(cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.s = New(&cfg, agent.NewLocalAgent(nil, dill.New()), stacks, recipes, git.New(), f.authn)
-	f.s.web.SetRepositoryMoved(func(name string) { f.moved = append(f.moved, name) })
+	cfg := *f.s.Config
+	stacks := testutil.Stacks(t, cfg.DataDir)
+	testutil.Create(t, stacks, "own", changeRecipe)
+	f.s = newServer(t, Deps{Config: &cfg, Stacks: stacks, Auth: f.authn})
+	f.s.web.RepositoryMoved = func(name string) { f.moved = append(f.moved, name) }
 	f.api(http.MethodPost, "/api/repositories", `{"url":"`+f.origin+`"}`, 201)
 	f.api(http.MethodPost, "/api/repositories/homelab/stacks", `{"stacks":[{"folder":"web","name":"web"},{"folder":"db","name":"db"}]}`, 200)
 	return f

@@ -19,7 +19,7 @@ import (
 
 // backupSource lists the state this process owns and how to capture it.
 func (s *Server) backupSource() backup.Source {
-	cfg := s.cfg
+	cfg := s.Config
 	source := backup.Source{Databases: map[string]func(context.Context, string) error{}, Lock: s.lockStacksForBackup}
 	dir := func(role, path string) {
 		if path != "" {
@@ -29,13 +29,10 @@ func (s *Server) backupSource() backup.Source {
 	dir("data", cfg.DataDir)
 	// The append-only audit log is copied under its own lock, never by the
 	// directory walk, so a concurrent append cannot make the snapshot inconsistent.
-	if s.audit != nil {
-		auditDir := cfg.EffectiveAuditDir()
-		if auditDir != filepath.Join(cfg.DataDir, "audit") {
-			dir("audit", auditDir)
-		}
-		maps.Copy(source.Databases, s.audit.Backups())
+	if auditDir := cfg.EffectiveAuditDir(); auditDir != filepath.Join(cfg.DataDir, "audit") {
+		dir("audit", auditDir)
 	}
+	maps.Copy(source.Databases, s.audit.Backups())
 	// The webhook database and its key are in the data directory. The database
 	// is copied online, also when webhooks are off and it is left from a run
 	// with them on.
@@ -69,7 +66,7 @@ func (s *Server) backupSource() backup.Source {
 // lockStacksForBackup holds every stack's operation lock so no deploy, Git pull
 // or editor save is part-way through while state is captured.
 func (s *Server) lockStacksForBackup(ctx context.Context) (func(), error) {
-	stacks, err := s.store.List()
+	stacks, err := s.Stacks.List()
 	if err != nil {
 		return nil, errors.New("the stack inventory is unavailable")
 	}
@@ -84,10 +81,7 @@ func (s *Server) lockStacksForBackup(ctx context.Context) (func(), error) {
 			unlock()
 		}
 	}
-	runner := s.agent.Dill()
-	if runner == nil {
-		return release, nil
-	}
+	runner := s.Agent.Dill()
 	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	for _, name := range names {
@@ -108,10 +102,6 @@ func (s *Server) lockStacksForBackup(ctx context.Context) (func(), error) {
 // Member sessions and scoped keys are refused by authentication middleware.
 func (s *Server) backupRoutes(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if s.backup == nil {
-		http.Error(w, "backup unavailable", http.StatusServiceUnavailable)
-		return
-	}
 	reply := func(status int, body any) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
@@ -127,7 +117,7 @@ func (s *Server) backupRoutes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Bound to the server, not the request: a dropped client does not abort it.
-	record, err := s.backup.Run(s.backupContext, "manual")
+	record, err := s.backup.Run(s.workers.ctx, "manual")
 	switch {
 	case errors.Is(err, backup.ErrBusy):
 		reply(http.StatusConflict, record)
@@ -138,26 +128,14 @@ func (s *Server) backupRoutes(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// startBackups returns a function that stops scheduled and manual runs and
-// waits for the scheduler before the stores they read are closed.
-func (s *Server) startBackups(ctx context.Context) func() {
-	if s.cfg.BackupDir == "" {
-		return func() {}
+// openBackups makes what takes snapshots of Brine's own state, where that is on. It
+// comes after every store there is to snapshot.
+func (s *Server) openBackups() {
+	if s.Config.BackupDir == "" {
+		return
 	}
-	life, cancel := context.WithCancel(ctx)
-	runner := backup.Runner{Destination: s.cfg.BackupDir, Keep: s.cfg.BackupKeep, Source: s.backupSource()}
-	runner.Source.Version = s.Version
-	runner.Done = s.alertBackup
-	s.backup, s.backupContext = &runner, life
-	s.web.EnableBackup(webBackup{s: s})
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		if s.cfg.BackupInterval > 0 {
-			runner.Schedule(life, s.cfg.BackupInterval)
-		}
-	}()
-	return func() { cancel(); <-done }
+	s.backup = &backup.Runner{Destination: s.Config.BackupDir, Keep: s.Config.BackupKeep, Source: s.backupSource(), Done: s.alertBackup}
+	s.backup.Source.Version = s.Config.Version
 }
 
 // webBackup lets the Backup settings page read and start snapshots through the
@@ -165,9 +143,9 @@ func (s *Server) startBackups(ctx context.Context) func() {
 type webBackup struct{ s *Server }
 
 func (b webBackup) Settings() web.BackupSettings {
-	return web.BackupSettings{Destination: b.s.backup.Destination, Keep: b.s.backup.Keep, Interval: b.s.cfg.BackupInterval}
+	return web.BackupSettings{Destination: b.s.backup.Destination, Keep: b.s.backup.Keep, Interval: b.s.Config.BackupInterval}
 }
 func (b webBackup) History() ([]backup.Record, error) { return backup.History(b.s.backup.Destination) }
 func (b webBackup) Run(trigger string) (backup.Record, error) {
-	return b.s.backup.Run(b.s.backupContext, trigger)
+	return b.s.backup.Run(b.s.workers.ctx, trigger)
 }

@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	cerrdefs "github.com/containerd/errdefs"
 	pv "github.com/containers/podman/v5/pkg/bindings/volumes"
@@ -29,17 +30,23 @@ func declarationLabels(stack string, d config.VolumeDeclaration) map[string]stri
 	return l
 }
 
-type arrivingKey struct{}
+const createManaged = "create managed"
 
-// WithArrivingVolumes makes a plan take these volumes as there: a move brings
-// them first.
-func WithArrivingVolumes(ctx context.Context, names []string) context.Context {
-	return context.WithValue(ctx, arrivingKey{}, names)
+var errVolumeMissing = errors.New("is missing")
+
+// Awaiting is an engine whose plans take Volumes as there: a move brings them
+// first.
+type Awaiting struct {
+	Engine
+	Volumes []string
 }
 
-func arrives(ctx context.Context, name string) bool {
-	names, _ := ctx.Value(arrivingKey{}).([]string)
-	return slices.Contains(names, name)
+func (e Awaiting) PlanVolume(ctx context.Context, name, stack string, v config.VolumeDeclaration) (string, error) {
+	action, err := e.Engine.PlanVolume(ctx, name, stack, v)
+	if (action == createManaged || errors.Is(err, errVolumeMissing)) && slices.Contains(e.Volumes, name) {
+		return "reuse " + string(v.Ownership), nil
+	}
+	return action, err
 }
 
 func declared(ctx context.Context, e declarationAPI, name, stack string, d config.VolumeDeclaration, create bool) (string, error) {
@@ -58,15 +65,12 @@ func declared(ctx context.Context, e declarationAPI, name, stack string, d confi
 	if err != nil {
 		return "", fmt.Errorf("cannot inspect volume %q", name)
 	}
-	if v == nil && !create && arrives(ctx, name) {
-		return "reuse " + string(d.Ownership), nil
-	}
 	if v == nil {
 		if d.Ownership == config.VolumeExternal {
-			return "", fmt.Errorf("external volume %q is missing", name)
+			return "", fmt.Errorf("external volume %q %w", name, errVolumeMissing)
 		}
 		if !create {
-			return "create managed", nil
+			return createManaged, nil
 		}
 		if err := e.createDeclaration(ctx, name, stack, d); err != nil {
 			return "", fmt.Errorf("cannot create managed volume %q", name)

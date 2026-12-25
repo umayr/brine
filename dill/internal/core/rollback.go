@@ -10,7 +10,6 @@ import (
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/dag"
 	logger "github.com/umayr/brine/dill/internal/log"
-	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/plan"
 )
 
@@ -29,18 +28,11 @@ type Previous = dag.Previous
 // containers back could not give. Nothing was changed.
 var ErrRollbackUnsupported = errors.New("this update cannot be rolled back")
 
-// ErrInterruptedUpdate means the stack has containers an update set aside and
-// neither removed nor put back. See [FindPrevious] and [Recover].
-var ErrInterruptedUpdate = orchestrator.ErrInterruptedUpdate
-
 // checkRollback refuses, before any change to the stack, what restoring
 // containers does not undo.
-func checkRollback(cfg *Config, p *plan.Plan, engine DeployEngine) error {
+func checkRollback(cfg *Config, p *plan.Plan) error {
 	refuse := func(format string, args ...any) error {
 		return fmt.Errorf("%w: %s", ErrRollbackUnsupported, fmt.Sprintf(format, args...))
-	}
-	if _, ok := engine.(orchestrator.RenameEngine); !ok {
-		return refuse("the engine cannot rename containers")
 	}
 	owns := map[string]string{}
 	for name, svc := range cfg.Services {
@@ -60,9 +52,7 @@ func checkRollback(cfg *Config, p *plan.Plan, engine DeployEngine) error {
 		if svc == nil {
 			return refuse("service %q is not in the configuration", ch.Service)
 		}
-		change := hookChange(dag.ActionCreate)
 		if ch.Kind == plan.KindRecreate {
-			change = hookChange(dag.ActionRecreate)
 			if why := sharedNetwork(ch.Service, svc, owns); why != "" {
 				return refuse("%s", why)
 			}
@@ -75,7 +65,7 @@ func checkRollback(cfg *Config, p *plan.Plan, engine DeployEngine) error {
 			}
 		}
 		for _, phase := range []string{"beforeUp", "afterUp"} {
-			if jobs := config.MatchedJobs(svc.Hooks, phase, change); len(jobs) > 0 {
+			if jobs := config.MatchedJobs(svc.Hooks, phase, ch.Kind.HookChange()); len(jobs) > 0 {
 				return refuse("service %q runs job %q, whose effects stay", ch.Service, jobs[0])
 			}
 		}
@@ -114,7 +104,7 @@ func ReplaceRefusal(cfg *Config, name string) string {
 		return why
 	}
 	for _, phase := range []string{"beforeUp", "afterUp"} {
-		if jobs := config.MatchedJobs(svc.Hooks, phase, hookChange(dag.ActionRecreate)); len(jobs) > 0 {
+		if jobs := config.MatchedJobs(svc.Hooks, phase, plan.KindRecreate.HookChange()); len(jobs) > 0 {
 			return fmt.Sprintf("service %q runs job %q, whose effects stay", name, jobs[0])
 		}
 	}
@@ -132,5 +122,7 @@ func FindPrevious(ctx context.Context, engine DeployEngine, stack string) ([]Pre
 // has a replacement. Otherwise the replacements are removed and the previous
 // containers put back.
 func Recover(ctx context.Context, engine DeployEngine, stack string, found []Previous, current bool) error {
-	return dag.RecoverUpdate(ctx, engine, stack, found, current)
+	return dag.Whole(ctx, dag.StopGrace(nil, nil), func(ctx context.Context) error {
+		return dag.RecoverUpdate(ctx, engine, stack, found, current)
+	})
 }

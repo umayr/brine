@@ -32,13 +32,6 @@ type pairedHosts struct {
 	timeout time.Duration
 }
 
-// EnableHosts is startup-only. It lets the owner name a paired host with
-// ?host=<id> on the container and image routes.
-func (s *Startup) EnableHosts(dir hosts.Directory) {
-	p := &pairedHosts{dir: dir, open: func(id string) engine.Engine { return hostengine.New(dir, id) }, timeout: hostReadTimeout}
-	s.ch.hosts, s.ih.hosts, s.sh.hostReads = p, p, p
-}
-
 // remote is a paired host a request names, with its engine.
 type remote struct {
 	host   hosts.Host

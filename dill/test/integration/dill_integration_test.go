@@ -159,7 +159,7 @@ func TestDillRealEngineTeardown(t *testing.T) {
 	t.Cleanup(func() { _ = exec.Command(engineBinaryName(env.engine), "rm", "-f", holder).Run() })
 	runEngine(t, env.engine, "create", "--name", holder, "-v", volume+":/data", "docker.io/library/busybox:1.36", "true")
 	out, err := exec.Command(bin, "-f", cfg, "teardown", "--yes", "--delete-volumes").CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "in use by "+holder) || !volumeExists(t, env.engine, volume) {
+	if err != nil || !strings.Contains(string(out), "in use by "+holder) || !volumeExists(t, env.engine, volume) {
 		t.Fatalf("a volume in use was not kept and reported: err=%v output=%s", err, out)
 	}
 	runEngine(t, env.engine, "rm", holder)
@@ -459,15 +459,12 @@ func TestDillStackScopedVolumes(t *testing.T) {
 		t.Fatalf("volumes are not isolated; B saw %q", out)
 	}
 
-	// B still uses the shared image: teardown A must report the image removal
-	// failure and retain A's volume while continuing to remove A's container.
+	// B still uses the shared image: teardown A says that it is kept, keeps A's
+	// volume and removes A's container.
 	imageID := strings.TrimSpace(runEngine(t, env.engine, "inspect", "--format", "{{.Image}}", stackB+"_app"))
 	out, err := exec.Command(bin, "-f", cfgA, "teardown", "--yes").CombinedOutput()
-	if err == nil {
-		t.Fatalf("teardown unexpectedly succeeded while B uses image %s: %s", imageID, out)
-	}
-	if !strings.Contains(string(out), "remove image") || !strings.Contains(string(out), "busybox:1.36") || !strings.Contains(string(out), strings.TrimPrefix(imageID, "sha256:")) {
-		t.Fatalf("teardown missing shared image identity: %s", out)
+	if err != nil || !strings.Contains(string(out), "image kept") || !strings.Contains(string(out), "busybox:1.36") || !strings.Contains(string(out), strings.TrimPrefix(imageID, "sha256:")) {
+		t.Fatalf("teardown does not say that the image is kept: %v %s", err, out)
 	}
 	if names := stackContainerNames(t, env.engine, stackA); names != "" {
 		t.Fatalf("A containers retained: %s", names)

@@ -12,7 +12,8 @@ for (const theme of ['light', 'dark']) {
       const page = await context.newPage();
       await page.goto(new URL('/login?next=%2Fsettings', baseURL).href);
       await expect(page.getByRole('main')).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Welcome back.' })).toBeVisible();
+      // The fixture's password is given to it, so nothing but the way in is said.
+      expect((await page.getByRole('main').innerText()).split(/\s+/).join(' ')).toBe('b. brine Sign in Username Password Sign in');
       const user = page.getByLabel('Username');
       const pass = page.getByLabel('Password');
       await expect(user).toBeFocused();
@@ -26,6 +27,8 @@ for (const theme of ['light', 'dark']) {
       await page.keyboard.type('wrong');
       await page.keyboard.press('Enter');
       await expect(page.getByRole('alert')).toHaveText('Invalid username or password.');
+      await expect(page.getByText('Lost it?')).toBeVisible();
+      await expect(user).toBeFocused();
       await expect(user).toHaveValue('');
       await expect(pass).toHaveValue('');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();

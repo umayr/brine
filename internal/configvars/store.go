@@ -13,8 +13,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/umayr/brine/internal/store"
 	"golang.org/x/sys/unix"
+
+	"github.com/umayr/brine/internal/ownerfile"
+	"github.com/umayr/brine/internal/store"
 )
 
 const Prefix = "BRINE_VAR_"
@@ -35,7 +37,7 @@ type Store struct {
 	lease  chan struct{}
 	mu     sync.Mutex
 	dir    string
-	stacks store.StackStore
+	stacks *store.FSStore
 }
 
 type stackValues struct {
@@ -48,7 +50,7 @@ type document struct {
 	Stacks map[string]stackValues `json:"stacks"`
 }
 
-func New(dataDir string, stacks store.StackStore) (*Store, error) {
+func New(dataDir string, stacks *store.FSStore) (*Store, error) {
 	dir := filepath.Join(dataDir, "config-variables")
 	if err := os.Mkdir(dir, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 		return nil, err
@@ -123,27 +125,11 @@ func (s *Store) save(ctx context.Context, d document) error {
 	if len(b) > maxSize {
 		return fmt.Errorf("the variables of all stacks together can take %d MiB; remove or shorten some first", maxSize>>20)
 	}
-	f, err := os.CreateTemp(s.dir, ".variables-*")
-	if err != nil {
-		return errors.New("variable store unavailable")
-	}
-	name := f.Name()
-	defer os.Remove(name)
-	if _, err = f.Write(b); err == nil {
-		err = f.Sync()
-	}
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return errors.New("variable store unavailable")
-	}
-	// The rename is the mutation linearization point. Never publish a queued
-	// request after its context has already been cancelled.
+	// Never publish a queued request after its context has been cancelled.
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	if err = os.Rename(name, filepath.Join(s.dir, "variables.json")); err != nil {
+	if ownerfile.Replace(filepath.Join(s.dir, "variables.json"), b) != nil {
 		return errors.New("variable store unavailable")
 	}
 	return nil

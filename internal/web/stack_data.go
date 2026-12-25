@@ -16,7 +16,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/dill/host"
-
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
@@ -26,17 +25,24 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-// The Files tab: what a stack's containers have stored. It is for an owner in a
-// browser session, and there only while Settings → Files allows the stack's host.
-// A path is sent in the body, so that it is in no address.
+// filePages are the Files tab of a stack, with its containers' data, and who may
+// open it.
+type filePages struct {
+	*Handler
+	settings *hostdeploy.FileSettingsStore
+}
 
-func (h *Handler) mountFiles(r chi.Router) {
+func (h *filePages) routes(r router) {
 	r.Get("/settings/files", h.settingsFiles)
 	r.Post("/settings/files", h.saveFiles)
 	r.Post("/web/stacks/{name}/data", h.dataList)
 	r.Post("/web/stacks/{name}/data/view", h.dataView)
 	r.Post("/web/stacks/{name}/data/download", h.dataDownload)
 }
+
+// The Files tab: what a stack's containers have stored. It is for an owner in a
+// browser session, and there only while Settings → Files allows the stack's host.
+// A path is sent in the body, so that it is in no address.
 
 const (
 	// maxDataView is the longest text shown in the page.
@@ -48,12 +54,12 @@ const (
 )
 
 // dataFilesOpen reports whether the stack's page has the tab.
-func (h *Handler) dataFilesOpen(r *http.Request, stack *store.Stack) bool {
+func (h *filePages) dataFilesOpen(r *http.Request, stack *store.Stack) bool {
 	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
 		return false
 	}
 	settings, err := h.fileSettings()
-	id, deploys := h.deployHost(stack)
+	id, deploys := h.Deploys.Host(stack)
 	return err == nil && deploys && settings.Allows(id)
 }
 
@@ -99,7 +105,7 @@ type dataAt struct {
 func (a dataAt) path() string { return string(a.ref.GetPath()) }
 
 // dataRequest admits a request, or answers it.
-func (h *Handler) dataRequest(w http.ResponseWriter, r *http.Request) (*dataAt, bool) {
+func (h *filePages) dataRequest(w http.ResponseWriter, r *http.Request) (*dataAt, bool) {
 	if !ownerHere(w, r) {
 		return nil, false
 	}
@@ -108,12 +114,12 @@ func (h *Handler) dataRequest(w http.ResponseWriter, r *http.Request) (*dataAt, 
 		http.NotFound(w, r)
 		return nil, false
 	}
-	stack, err := h.store.Get(chi.URLParam(r, "name"))
+	stack, err := h.Stacks.Get(chi.URLParam(r, "name"))
 	if err != nil {
 		http.NotFound(w, r)
 		return nil, false
 	}
-	id, deploys := h.deployHost(stack)
+	id, deploys := h.Deploys.Host(stack)
 	if !deploys || !settings.Allows(id) {
 		http.NotFound(w, r)
 		return nil, false
@@ -131,9 +137,9 @@ func (h *Handler) dataRequest(w http.ResponseWriter, r *http.Request) (*dataAt, 
 	audit.NoteTarget(r.Context(), id, "", "")
 	ref := &agentapi.FileRef{Stack: stack.Name, Kind: r.PostForm.Get("kind"), Name: r.PostForm.Get("name"), Path: in}
 	at := &dataAt{host: id, limit: settings.MaxBytes, ref: ref}
-	at.page = &dataPage{pageData: pageData{Page: "stacks", ParentHref: "/stacks"}, Stack: stack.Name, HostName: h.hostName(id), Limit: int64(settings.MaxBytes),
+	at.page = &dataPage{pageData: h.head(r, "stacks").under("/stacks"), Stack: stack.Name, HostName: h.hostName(id), Limit: int64(settings.MaxBytes),
 		Kind: ref.Kind, Place: ref.Name, Path: dataPath(string(in)), Moved: r.PostForm.Has("kind")}
-	at.page.CSRF = h.auth.CSRFFor(r)
+	at.page.CSRF = h.Auth.CSRFFor(r)
 	if ref.Kind != "" {
 		at.page.Crumbs = []dataCrumb{{Name: placeName(ref.Kind, ref.Name)}}
 		so := ""
@@ -174,7 +180,7 @@ func placeName(kind, name string) string {
 	return shownName(name)
 }
 
-func (h *Handler) dataList(w http.ResponseWriter, r *http.Request) {
+func (h *filePages) dataList(w http.ResponseWriter, r *http.Request) {
 	at, ok := h.dataRequest(w, r)
 	if !ok {
 		return
@@ -192,11 +198,11 @@ func (h *Handler) dataList(w http.ResponseWriter, r *http.Request) {
 		at.page.Problem = dataProblem(ctx, at.page.HostName, err)
 		audit.Failed(w)
 	}
-	h.renderPartial(w, r, "stack-data", at.page)
+	h.render(w, "stack-data", at.page)
 }
 
-func (h *Handler) dataPlaces(ctx context.Context, at *dataAt) error {
-	places, err := h.hostDeploy.FilePlaces(ctx, at.host, at.ref.Stack)
+func (h *filePages) dataPlaces(ctx context.Context, at *dataAt) error {
+	places, err := h.Deploys.Requests.FilePlaces(ctx, at.host, at.ref.Stack)
 	if err != nil {
 		return err
 	}
@@ -214,8 +220,8 @@ func (h *Handler) dataPlaces(ctx context.Context, at *dataAt) error {
 	return nil
 }
 
-func (h *Handler) dataFolder(ctx context.Context, at *dataAt) error {
-	entries, more, err := h.hostDeploy.ListFiles(ctx, at.host, at.ref)
+func (h *filePages) dataFolder(ctx context.Context, at *dataAt) error {
+	entries, more, err := h.Deploys.Requests.ListFiles(ctx, at.host, at.ref)
 	if err != nil {
 		return err
 	}
@@ -231,7 +237,7 @@ func (h *Handler) dataFolder(ctx context.Context, at *dataAt) error {
 var errNotShown = errors.New("only a file can be shown")
 
 // dataView shows a short text.
-func (h *Handler) dataView(w http.ResponseWriter, r *http.Request) {
+func (h *filePages) dataView(w http.ResponseWriter, r *http.Request) {
 	at, ok := h.dataRequest(w, r)
 	if !ok {
 		return
@@ -240,7 +246,7 @@ func (h *Handler) dataView(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), dataListFor)
 	defer cancel()
 	var text bytes.Buffer
-	err := h.hostDeploy.ReadFiles(ctx, at.host, at.ref, min(at.limit, maxDataView), func(e *agentapi.FileEntry) error {
+	err := h.Deploys.Requests.ReadFiles(ctx, at.host, at.ref, min(at.limit, maxDataView), func(e *agentapi.FileEntry) error {
 		if e.GetKind() != host.FileKindFile {
 			return errNotShown
 		}
@@ -259,19 +265,19 @@ func (h *Handler) dataView(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		audit.Failed(w)
 	}
-	h.renderPartial(w, r, "stack-data", at.page)
+	h.render(w, "stack-data", at.page)
 }
 
 // dataDownload sends a file as it is, or a folder as a tar archive. One that ends
 // early breaks the connection, so that the browser reports a failed download.
-func (h *Handler) dataDownload(w http.ResponseWriter, r *http.Request) {
+func (h *filePages) dataDownload(w http.ResponseWriter, r *http.Request) {
 	at, ok := h.dataRequest(w, r)
 	if !ok {
 		return
 	}
 	at.note(r.Context())
 	out := &dataSender{w: w, control: http.NewResponseController(w)}
-	err := h.hostDeploy.ReadFiles(r.Context(), at.host, at.ref, at.limit, func(e *agentapi.FileEntry) error {
+	err := h.Deploys.Requests.ReadFiles(r.Context(), at.host, at.ref, at.limit, func(e *agentapi.FileEntry) error {
 		name := string(e.GetName())
 		if e.GetKind() == host.FileKindFolder {
 			name += ".tar"
@@ -292,7 +298,7 @@ func (h *Handler) dataDownload(w http.ResponseWriter, r *http.Request) {
 		at.page.Problem = dataProblem(r.Context(), at.page.HostName, err)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusConflict)
-		h.render(w, r, "stacks/data-refused.html", at.page)
+		h.render(w, "stacks/data-refused.html", at.page)
 	}
 }
 

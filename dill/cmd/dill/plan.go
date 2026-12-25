@@ -18,7 +18,13 @@ func runPlan(ctx context.Context, opts commandOptions, args []string) error {
 }
 
 func runDiff(ctx context.Context, opts commandOptions, args []string) error {
-	return runPlanNamed(ctx, opts, args, "diff")
+	err := runPlanNamed(ctx, opts, args, "diff")
+	// diff is for humans and exits successfully when it renders drift.
+	// plan keeps the CI-oriented non-zero exit for changes.
+	if errors.Is(err, errPlanHasChanges) {
+		return nil
+	}
+	return err
 }
 
 func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name string) (retErr error) {
@@ -61,7 +67,7 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 	if hasSecretGrants(cfg) && !opts.acceptsSecretFiles() {
 		return config.ErrSecretUnavailable
 	}
-	if ctx, err = resolveSecretFiles(ctx, opts, cfg); err != nil {
+	if err := resolveSecretFiles(opts, cfg); err != nil {
 		return err
 	}
 	engine, err := openEngine(ctx, cfg, opts)

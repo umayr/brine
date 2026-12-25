@@ -36,7 +36,7 @@ func (h *Handler) scopeOf(r *http.Request) (s hostScope, known bool) {
 	}
 	names := h.hostNames(r.Context())
 	s.Choices = []scopeChoice{{Name: "All hosts"}, {ID: localGroupID, Name: names[localGroupID], Here: h.machineIsHere()}}
-	for _, host := range h.hosts.dir.List() {
+	for _, host := range h.fleet.dir.List() {
 		s.Choices = append(s.Choices, scopeChoice{ID: host.ID, Name: names[host.ID]})
 	}
 	for i := range s.Choices {
@@ -64,7 +64,7 @@ func (h *Handler) scoped(w http.ResponseWriter, r *http.Request) (hostScope, boo
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusNotFound)
-	h.render(w, r, "hosts/missing.html", &missingHostData{pageData: pageData{Page: missingHostPage(r.URL.Path)}, Back: r.URL.Path})
+	h.render(w, "hosts/missing.html", &missingHostData{pageData: h.head(r, missingHostPage(r.URL.Path)), Back: r.URL.Path})
 	return s, false
 }
 
@@ -109,7 +109,3 @@ func (p pageData) HostCount() int { return max(len(p.Scope.Choices)-1, 0) }
 func (p pageData) ShowsEngine() bool {
 	return len(p.Scope.Choices) == 0 || p.Scope.ID == hostdeploy.LocalHost
 }
-
-type scopedPageData interface{ setScope(hostScope) }
-
-func (p *pageData) setScope(s hostScope) { p.Scope = s }

@@ -13,9 +13,8 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/umayr/brine/internal/api"
+
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -35,13 +34,12 @@ func TestWebhooksManagementSessionCSRFAndSecrecy(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer svc.Close()
-	h := &Handler{auth: authn}
-	h.EnableWebhooks(svc, hooksFixtureDispatcher{})
+	h := newHandler(t, Deps{Auth: authn})
+	h.Webhooks, h.Triggers = svc, hooksFixtureDispatcher{}
 	r := chi.NewRouter()
 	r.Use(authn.Middleware)
 	r.Post("/login", authn.HandleLogin)
-	api.Mount(r, nil, nil, nil, nil, httpx.Timeouts{}, 0)
-	Mount(r, h, httpx.Timeouts{})
+	h.Mount(r)
 	login := httptest.NewRequest("POST", "/login", strings.NewReader(url.Values{"user": {"admin"}, "password": {"fixture-only-password"}}.Encode()))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	lw := httptest.NewRecorder()
@@ -146,7 +144,7 @@ func TestWebhooksUnavailableDoesNotBecomeEmpty(t *testing.T) {
 	}
 	r := chi.NewRouter()
 	r.Use(a.Middleware)
-	Mount(r, &Handler{auth: a}, httpx.Timeouts{})
+	newHandler(t, Deps{Auth: a}).Mount(r)
 	req := httptest.NewRequest(http.MethodGet, "/api/webhooks/", nil)
 	req.Header.Set("Authorization", "Bearer fixture-token")
 	w := httptest.NewRecorder()

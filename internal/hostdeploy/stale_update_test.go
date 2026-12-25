@@ -99,9 +99,9 @@ func TestStaleUpdateReviewIsRefusedWhenTheTagMoves(t *testing.T) {
 		t.Fatal(err)
 	}
 	files := map[string]string{"dill.pkl": string(schema), "main.pkl": "amends \"dill.pkl\"\nconfig {\n  engine = \"docker\"\n  services {\n    [\"web\"] { image = \"registry.example.com/web:1\" }\n  }\n}\n"}
-	svc := hostdeploy.New(rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
+	svc := hostdeploy.Bare(t, rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
 	rec, err := svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: "b4b-tag", Host: rig.hostID, Actor: "owner", Entrypoint: "main.pkl",
-		Action: hostdeploy.ActionUpdate, Pulled: true, Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {
+		Action: hostdeploy.ActionUpdate, DeployOptions: hostdeploy.DeployOptions{Pulled: true}, Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {
 			return hostdeploy.ArchiveFiles([]string{"dill.pkl", "main.pkl"}, func(n string) (string, error) { return files[n], nil })
 		}}})
 	if err != nil {

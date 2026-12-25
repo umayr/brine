@@ -5,13 +5,13 @@ import (
 	"net/http"
 	"net/url"
 	"path"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/updates"
 )
@@ -48,60 +48,13 @@ func releaseNotes(source string) string {
 	return u.String()
 }
 
-// place is a line of one of the stack's files.
-type place struct {
-	File string
-	Line int
-}
-
 // versionChange is what came of asking for a version that was not saved.
 type versionChange struct {
 	// Why says why nothing was written.
 	Why string
 	// Old and New are the image strings, when there is a change to make by hand.
 	Old, New string
-	Places   []place
-}
-
-// assigns matches what stands before a string that is assigned to something,
-// such as `image = ` or `local db: String = `, and not in a line comment.
-var assigns = regexp.MustCompile(`(^|[\s{;])[A-Za-z_]\w*(\s*:\s*String\??)?\s*=\s*$`)
-
-// imageString finds where the files write the image as a whole string. one is
-// set when that is a single place where it is assigned.
-func imageString(files map[string]string, ref string) (places []place, one bool) {
-	quoted, assigned := `"`+ref+`"`, 0
-	for name, content := range files {
-		for i, line := range strings.Split(content, "\n") {
-			for from := 0; ; {
-				at := strings.Index(line[from:], quoted)
-				if at < 0 {
-					break
-				}
-				at += from
-				places = append(places, place{name, i + 1})
-				if before := line[:at]; assigns.MatchString(before) && !strings.Contains(before, "//") {
-					assigned++
-				}
-				from = at + len(quoted)
-			}
-		}
-	}
-	return places, len(places) == 1 && assigned == 1
-}
-
-// retag is ref with another tag, and the digest of that tag when ref pins one.
-func retag(ref, tag, digest string) (string, bool) {
-	base, _, pinned := strings.Cut(ref, "@")
-	_, old, ok := updates.Tagged(ref)
-	repository, cut := strings.CutSuffix(base, ":"+old)
-	if !ok || !cut || pinned && digest == "" {
-		return "", false
-	}
-	if pinned {
-		return repository + ":" + tag + "@" + digest, true
-	}
-	return repository + ":" + tag, true
+	Places   []deploys.Place
 }
 
 // offered is the image the service was deployed with and the digest of the
@@ -122,7 +75,7 @@ func (v *updateView) offered(service, tag string) (ref, digest string, ok bool) 
 
 // stackVersion writes an offered tag into the recipe. It writes only when the
 // image is one string of the stack's own files, and never for a stack from Git.
-func (h *Handler) stackVersion(w http.ResponseWriter, r *http.Request) {
+func (h *updatePages) stackVersion(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
@@ -134,25 +87,25 @@ func (h *Handler) stackVersion(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	say := func(c versionChange) { h.renderPartial(w, r, "stack-version-result", c) }
+	say := func(c versionChange) { h.render(w, "stack-version-result", c) }
 	view, service := h.updateViewOf(st), r.PostFormValue("service")
 	ref, digest, ok := view.offered(service, r.PostFormValue("tag"))
 	if !ok {
 		say(versionChange{Why: "That version is no longer offered. Check again."})
 		return
 	}
-	next, ok := retag(ref, r.PostFormValue("tag"), digest)
+	next, ok := deploys.Retag(ref, r.PostFormValue("tag"), digest)
 	if !ok {
 		say(versionChange{Why: "The new digest is not known. Check again."})
 		return
 	}
-	files, err := h.pklFiles(st)
+	files, err := deploys.Modules(h.Stacks, st.Name, h.editor.editorReadFile)
 	if err != nil {
 		log.Printf("change version of %s: %v", name, err)
 		say(versionChange{Why: "The stack's files could not be read, so nothing was changed."})
 		return
 	}
-	places, one := imageString(files, ref)
+	places, one := deploys.FindImage(files, ref)
 	// One string shared by two services is not this service's alone.
 	shared := slices.ContainsFunc(view.Services, func(s updates.Service) bool { return s.Service != service && s.Image == ref })
 	switch {
@@ -168,15 +121,15 @@ func (h *Handler) stackVersion(w http.ResponseWriter, r *http.Request) {
 			for file, content := range files {
 				for i, line := range strings.Split(content, "\n") {
 					if strings.Contains(line, repository) {
-						places = append(places, place{file, i + 1})
+						places = append(places, deploys.Place{File: file, Line: i + 1})
 					}
 				}
 			}
 		}
 		say(versionChange{Why: why, Old: ref, New: next, Places: inRepository(st, places)})
-	case h.repos.AllowsChanges(st):
+	case h.Repos.AllowsChanges(st):
 		file := places[0].File
-		if err := h.repos.WriteFile(r.Context(), st, file, strings.Replace(files[file], `"`+ref+`"`, `"`+next+`"`, 1), auth.By(r.Context())); err != nil {
+		if err := h.Repos.WriteFile(r.Context(), st, file, strings.Replace(files[file], `"`+ref+`"`, `"`+next+`"`, 1), auth.By(r.Context())); err != nil {
 			say(versionChange{Why: "The change could not be saved: " + err.Error()})
 			return
 		}
@@ -190,7 +143,7 @@ func (h *Handler) stackVersion(w http.ResponseWriter, r *http.Request) {
 		}
 		defer made()
 		file := places[0].File
-		if err := h.editorWriteFile(name, file, strings.Replace(files[file], `"`+ref+`"`, `"`+next+`"`, 1)); err != nil {
+		if err := h.Stacks.WriteEditorFile(name, file, strings.Replace(files[file], `"`+ref+`"`, `"`+next+`"`, 1)); err != nil {
 			say(versionChange{Why: "The change could not be saved: " + err.Error()})
 			return
 		}
@@ -198,32 +151,14 @@ func (h *Handler) stackVersion(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// pklFiles are the contents of the stack's own modules.
-func (h *Handler) pklFiles(st *store.Stack) (map[string]string, error) {
-	names, err := h.store.SourceFiles(st.Name)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]string{}
-	for _, name := range names {
-		if !store.IsPklFile(path.Base(name)) {
-			continue
-		}
-		if out[name], err = h.editorReadFile(st.Name, name); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
-}
-
 // inRepository names the places as the repository has them, in order.
-func inRepository(st *store.Stack, places []place) []place {
+func inRepository(st *store.Stack, places []deploys.Place) []deploys.Place {
 	for i := range places {
 		if st.Git != nil {
 			places[i].File = path.Join(st.Git.Folder, places[i].File)
 		}
 	}
-	slices.SortFunc(places, func(a, b place) int {
+	slices.SortFunc(places, func(a, b deploys.Place) int {
 		if c := strings.Compare(a.File, b.File); c != 0 {
 			return c
 		}

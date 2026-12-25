@@ -48,20 +48,12 @@ type AgentSources interface {
 // nobody has applied a plan of, and ErrAgentSourceUnknown when that cannot be
 // told.
 func (s *Service) AgentSourceHeld(stack string) error {
-	if s.Agents == nil {
-		return nil
-	}
-	return HeldBy(s.Agents, stack)
-}
-
-// HeldBy is [Service.AgentSourceHeld] of a store, for a Brine without deploys.
-func HeldBy(agents AgentSources, stack string) error {
-	unseen, err := agents.AgentUnseen(stack)
+	unseen, err := s.Agents.AgentUnseen(stack)
 	switch {
 	case err != nil:
 		return fmt.Errorf("%w: %w", ErrAgentSourceUnknown, err)
 	case unseen:
-		if moved, _ := agents.SourceMoved(stack); moved {
+		if moved, _ := s.Agents.SourceMoved(stack); moved {
 			return ErrMovedSource
 		}
 		return ErrAgentSource
@@ -101,15 +93,15 @@ func (s *Service) mayEvaluate(ctx context.Context, in PlanInput) error {
 
 // deletes reports a down of all of the stack whose name a person typed to
 // delete it.
-func (in *PlanInput) deletes(action string) bool {
+func (in *PlanInput) deletes(action Action) bool {
 	return action == ActionDown && !in.scoped() && in.Confirm != "" && in.Confirm == in.Stack
 }
 
 // byLabels reports a request that may go by the stack's labels while its source
 // is held, which evaluates nothing: a person's stop or removal of all of it, and
 // its deletion.
-func (in *PlanInput) byLabels(ctx context.Context, action string) bool {
-	return !NeedsProject(action) && action != ActionRecover && !in.scoped() && (personHere(ctx) || in.deletes(action))
+func (in *PlanInput) byLabels(ctx context.Context) bool {
+	return !NeedsProject(in.Action) && in.Action != ActionRecover && !in.scoped() && (personHere(ctx) || in.deletes(in.Action))
 }
 
 // agentSource refuses to send rec without a person who saw it. seen is
@@ -146,7 +138,7 @@ func personHere(ctx context.Context) bool {
 // own source has succeeded, however late that was learned, if the stack still has
 // that source. Whatever was changed since, nobody has planned.
 func (s *Service) settleAgentSource(r *Record) {
-	if s.Agents == nil || s.Current == nil || r.ArchiveDigest == "" || !r.AppliedByPerson || !deployedAll(r) {
+	if r.ArchiveDigest == "" || !r.AppliedByPerson || !deployedAll(r) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), PlanAnswerTimeout)

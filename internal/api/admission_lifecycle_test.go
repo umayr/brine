@@ -2,19 +2,21 @@ package api
 
 import (
 	"context"
-	"github.com/go-chi/chi/v5"
-	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestAdmissionHonorsEarlierRequestDeadline(t *testing.T) {
 	runner := dill.New()
-	h := stackHandler{agent: agent.NewLocalAgent(nil, runner)}
+	h := stackHandler{whole(t, Deps{Agent: agent.NewLocalAgent(nil, runner)})}
 	unlock := runner.LockStack("demo")
 	defer unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
@@ -38,13 +40,8 @@ func TestAdmissionHonorsEarlierRequestDeadline(t *testing.T) {
 }
 
 func TestAdmittedLifecycleSurvivesRequestCancellation(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", "old"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "old")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	called := false
@@ -59,7 +56,7 @@ func TestAdmittedLifecycleSurvivesRequestCancellation(t *testing.T) {
 			t.Error("execution lost deadline")
 		}
 	}
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second, hosts: fake, localDeploys: true}
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "demo")
 	r := httptest.NewRequest("POST", "/", nil).WithContext(context.WithValue(ctx, chi.RouteCtxKey, route))

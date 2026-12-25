@@ -11,6 +11,8 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type outputStream struct {
@@ -28,7 +30,7 @@ func (s *outputStream) Recv() (*agentapi.StreamContainerLogsResponse, error) {
 }
 
 type outputHost struct {
-	*deployHost
+	*hosttest.DeployHost
 	output string
 	err    error
 	reads  int
@@ -40,7 +42,7 @@ func (h *outputHost) StreamContainerLogs(context.Context, *agentapi.StreamContai
 }
 
 type outputDir struct {
-	*deployDir
+	*hosttest.DeployDir
 	host *outputHost
 }
 
@@ -50,7 +52,7 @@ func (d outputDir) Client(string) (agentapi.HostServiceClient, error) { return d
 // owner, escaped, and never saved in the record.
 func TestRecordShowsTheOutputOfWhatFailed(t *testing.T) {
 	r := newDeployRig(t)
-	host := &outputHost{deployHost: r.host, output: "boot\n<script>alert(1)</script>\n"}
+	host := &outputHost{DeployHost: r.host, output: "boot\n<script>alert(1)</script>\n"}
 	r.svc.Dir = outputDir{r.dir, host}
 	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "failed", Action: "up"}
 	res, _ := protojson.Marshal(&agentapi.DeployResult{Outcome: "failed", Reason: "unhealthy", Resources: []*agentapi.ResourceResult{
@@ -58,9 +60,7 @@ func TestRecordShowsTheOutputOfWhatFailed(t *testing.T) {
 		{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-db"}, Verb: "create", State: "done", ContainerId: strings.Repeat("c", 64)},
 	}})
 	rec.Result = res
-	if err := r.svc.Store.Save(rec); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.svc.Store.Save(rec))
 	path := "/web/stacks/web/host/status?request=" + rec.RequestID
 	w := r.do("GET", path, r.session, nil)
 	body := w.Body.String()

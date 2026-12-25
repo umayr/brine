@@ -23,26 +23,25 @@ func (d *webhookDispatcher) DueUpdates(ctx context.Context, t webhooks.Trigger) 
 	if err != nil {
 		return nil
 	}
-	return d.s.web.DueUpdates(st, t)
+	return d.s.deploys.Offers(st, t).Due
 }
 
 // settleRule ends the change of recipe of an update rule's request, whose deploy
 // rec is. It may run twice.
 func (d *webhookDispatcher) settleRule(ctx context.Context, t webhooks.Trigger, r webhooks.IncomingRequest, rec *hostdeploy.Record) {
 	if t.Action == webhooks.ActionAutoUpdate && r.Change != nil {
-		d.s.web.SettleRuleUpdate(ctx, rec, *r.Change)
+		d.s.deploys.SettleRuleUpdate(ctx, rec, *r.Change)
 	}
 }
 
 // Busy reports work of anyone's on the trigger's stack that ends by itself. A
 // stack that cannot be found is left for the run to refuse.
 func (d *webhookDispatcher) Busy(ctx context.Context, t webhooks.Trigger) bool {
-	// Set before the workers start; with no deploys there is nothing to wait for.
-	if t.Action == "git-sync" || d.s.deploys == nil {
+	if t.Action == "git-sync" {
 		return false
 	}
 	st, err := d.findStack(ctx, t.StackID)
-	return err == nil && d.s.deploys.Occupied(st.Name, st.CreatedAt)
+	return err == nil && d.s.deploys.Requests.Occupied(st.Name, st.CreatedAt)
 }
 
 // webhookRequestKey carries the incoming request's ID to the deploy it sends,
@@ -59,7 +58,7 @@ func sentResult(stack string, out hostdeploy.AutomateResult) (webhooks.TriggerRe
 }
 
 // recordResult is a sent deploy's end in a request's words.
-func recordResult(rec *hostdeploy.Record) (result webhooks.TriggerResult, kind, outcome, effects, reason string) {
+func recordResult(rec *hostdeploy.Record) (result webhooks.TriggerResult, kind string, outcome webhooks.Outcome, effects, reason string) {
 	kind, outcome, effects, reason = hostOutcome(hostdeploy.AutomateResult{Record: rec})
 	result = webhooks.TriggerResult{Status: "completed", Outcome: outcome, Reason: reason}
 	switch kind {
@@ -74,21 +73,14 @@ func recordResult(rec *hostdeploy.Record) (result webhooks.TriggerResult, kind, 
 // Settled reads the record of the deploy a request sent. One that is missing or
 // cannot be read settles nothing.
 func (d *webhookDispatcher) Settled(r webhooks.IncomingRequest) bool {
-	if d.s.deploys == nil {
-		return false
-	}
-	rec, err := d.s.deploys.Store.Load(r.Deploy.Stack, r.Deploy.ID)
+	rec, err := d.s.deploys.Requests.Store.Load(r.Deploy.Stack, r.Deploy.ID)
 	return err == nil && !rec.Unresolved()
 }
 
 // Settle waits for the deploy a request sent and says what its record says of
 // it. It sends nothing.
 func (d *webhookDispatcher) Settle(ctx context.Context, t webhooks.Trigger, r webhooks.IncomingRequest) (webhooks.TriggerResult, bool) {
-	// Without a deploy service its records cannot be read: it stays running.
-	if d.s.deploys == nil {
-		return webhooks.TriggerResult{}, false
-	}
-	rec, err := d.s.deploys.Await(ctx, r.Deploy.Stack, r.Deploy.ID)
+	rec, err := d.s.deploys.Requests.Await(ctx, r.Deploy.Stack, r.Deploy.ID)
 	if err != nil {
 		return webhooks.TriggerResult{}, false
 	}

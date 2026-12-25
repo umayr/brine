@@ -13,11 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/configvars"
-	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A web app with a database, a health check, variables, a bind and a named
@@ -68,17 +66,7 @@ type composeFixture struct {
 
 func newComposeFixture(t *testing.T) *composeFixture {
 	s := auditServer(t)
-	rs, err := store.NewFSRecipeStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The editor lists building blocks, which auditServer has no store for.
-	runner := dill.New()
-	if runner.Variables, err = configvars.New(s.cfg.DataDir, s.store); err != nil {
-		t.Fatal(err)
-	}
-	s = New(s.cfg, agent.NewLocalAgent(nil, runner), s.store, rs, nil, s.authn)
-	f := &composeFixture{t: t, variables: runner.Variables, s: s, owner: map[string]string{"Authorization": "Bearer " + auditToken}}
+	f := &composeFixture{t: t, variables: s.Agent.Dill().Variables, s: s, owner: map[string]string{"Authorization": "Bearer " + auditToken}}
 	previous, previousSlog := log.Writer(), slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&f.logs, nil)))
 	log.SetOutput(&f.logs)
@@ -105,7 +93,7 @@ func (f *composeFixture) post(path string, form url.Values) (int, string) {
 
 func (f *composeFixture) stacks() int {
 	f.t.Helper()
-	list, err := f.s.store.List()
+	list, err := f.s.Stacks.List()
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -256,7 +244,7 @@ func TestComposeCreateSaysWhatIsNext(t *testing.T) {
 // written under its Compose folder, which is asked for.
 func TestComposeFolders(t *testing.T) {
 	f := newComposeFixture(t)
-	f.s.web.SetLocalStackData("/var/lib/brine/local-agent/stacks")
+	f.s.web.LocalData = "/var/lib/brine/local-agent/stacks"
 	const compose = "services:\n  a:\n    image: a\n    volumes: [\"./data:/data\"]\n"
 	_, body := f.post("/web/compose", composeForm(compose, "no"))
 	contains(t, body, `source = &#34;./data&#34;`, "/var/lib/brine/local-agent/stacks/shop", "&lt;deploy-dir&gt;/stacks/shop", "Add each file the app reads")
@@ -328,7 +316,7 @@ func (f *composeFixture) nothing(when string) {
 	if f.stacks() != 0 {
 		f.t.Errorf("%s: a stack was stored", when)
 	}
-	raw, err := os.ReadFile(filepath.Join(f.s.cfg.DataDir, "config-variables", "variables.json"))
+	raw, err := os.ReadFile(filepath.Join(f.s.Config.DataDir, "config-variables", "variables.json"))
 	if err == nil && strings.Contains(string(raw), "sentinel") {
 		f.t.Errorf("%s: a value was stored: %s", when, raw)
 	}
@@ -360,7 +348,7 @@ func TestComposeEnvFilesPage(t *testing.T) {
 	if w.Header().Get("HX-Redirect") != "/stacks/shop?var=OWN" {
 		t.Fatalf("%s %s", w.Header().Get("HX-Redirect"), w.Body)
 	}
-	if recipe, err := f.s.store.ReadPkl("shop"); err != nil || !strings.Contains(recipe, "// edited") || strings.Contains(recipe, "sentinel") {
+	if recipe, err := f.s.Stacks.ReadPkl("shop"); err != nil || !strings.Contains(recipe, "// edited") || strings.Contains(recipe, "sentinel") {
 		t.Errorf("%q %v", recipe, err)
 	}
 	if got, err := f.variables.Values("shop"); err != nil || !maps.Equal(got, composeEnvValues) {
@@ -413,9 +401,7 @@ func TestComposeEnvFilesRefusalsStoreNothing(t *testing.T) {
 	for i := range 509 {
 		full = append(full, fmt.Sprintf(`"other-%d":{"created_at":"2026-12-01T00:00:00Z","values":{"NOTE":"%s"}}`, i, strings.Repeat("x", 16384)))
 	}
-	if err := os.WriteFile(filepath.Join(f.s.cfg.DataDir, "config-variables", "variables.json"), []byte(`{"global":{},"stacks":{`+strings.Join(full, ",")+`}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(f.s.Config.DataDir, "config-variables", "variables.json"), `{"global":{},"stacks":{`+strings.Join(full, ",")+`}}`)
 	_, body := f.post("/web/compose/stacks", createForm(with("worker.env", "BIG="+strings.Repeat("sentinel", 2000))))
 	contains(t, body, "Stack not created", "all stacks together can take 8 MiB")
 	if strings.Contains(body, "sentinel") {

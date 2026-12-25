@@ -1,8 +1,8 @@
 package hostdeploy
 
 import (
-	"cmp"
 	"context"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -17,25 +17,26 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/secretfiles"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type upStream struct {
-	digest string
 	grpc.ClientStream
-	got int
-	err error
+	digest string
+	err    error
 }
 
 func (u *upStream) Send(m *agentapi.UploadProjectRequest) error {
-	u.got += len(m.GetChunk())
+	if end := m.GetEnd(); end != nil {
+		u.digest = hex.EncodeToString(end.GetSha256())
+	}
 	return nil
 }
 func (u *upStream) CloseAndRecv() (*agentapi.UploadProjectResponse, error) {
 	if u.err != nil {
 		return nil, u.err
 	}
-	return &agentapi.UploadProjectResponse{SnapshotId: "snap1", Digest: cmp.Or(u.digest, "abc")}, nil
+	return &agentapi.UploadProjectResponse{SnapshotId: "snap1", Digest: u.digest}, nil
 }
 
 type applyStream struct {
@@ -76,8 +77,7 @@ type fakeHost struct {
 	lastReq    *agentapi.ApplyRequest
 	planReqs   []*agentapi.PlanRequest
 	planFor    func(*agentapi.PlanRequest) *agentapi.PlanResponse
-	uploadErr  error  // the host's answer to an upload
-	uploaded   string // the digest it answers, when set
+	uploadErr  error // the host's answer to an upload
 	// resources is the host's listing; nil is a host with no volumes.
 	resources    *agentapi.ListResourcesResponse
 	resourcesErr error
@@ -134,7 +134,7 @@ func (f *fakeHost) ListContainers(context.Context, *agentapi.ListContainersReque
 	return &agentapi.ListContainersResponse{Containers: f.containers}, nil
 }
 func (f *fakeHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.ClientStreamingClient[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse], error) {
-	return &upStream{err: f.uploadErr, digest: f.uploaded}, nil
+	return &upStream{err: f.uploadErr}, nil
 }
 func (f *fakeHost) Plan(_ context.Context, r *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
 	f.planReqs = append(f.planReqs, r)
@@ -177,8 +177,8 @@ type dir struct{ c agentapi.HostServiceClient }
 
 func (d dir) Client(string) (agentapi.HostServiceClient, error) { return d.c, nil }
 
-func result(outcome, reason string) *agentapi.RecordAnswer {
-	return &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: outcome, Reason: reason}}}
+func result(outcome Outcome, reason string) *agentapi.RecordAnswer {
+	return &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: string(outcome), Reason: reason}}}
 }
 
 func newFake() *fakeHost {
@@ -194,7 +194,7 @@ func newFake() *fakeHost {
 
 func setup(t *testing.T, f *fakeHost) (*Service, PlanInput) {
 	t.Helper()
-	s := New(dir{f}, NewStore(t.TempDir()), nil)
+	s := Bare(t, dir{f}, NewStore(t.TempDir()), nil)
 	in := PlanInput{
 		Stack: "web", Host: "h1", Entrypoint: "compose.pkl", Actor: "owner",
 		Variables: map[string]string{"BRINE_VAR_A": "1"},
@@ -202,6 +202,7 @@ func setup(t *testing.T, f *fakeHost) (*Service, PlanInput) {
 			return io.NopCloser(strings.NewReader("tar bytes")), nil
 		}},
 	}
+	s.Current = func(context.Context, string) (Source, string, error) { return in.Source, in.Entrypoint, nil }
 	return s, in
 }
 
@@ -334,12 +335,11 @@ func TestRunningStepIsNotShownInterrupted(t *testing.T) {
 	wait(t, run)
 	step := &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "job", Name: "migrate"}, State: "unknown", Reason: "interrupted", Detail: "the process ended while this step was running"}
 	// In this order: a final outcome is never put back to running.
-	for _, c := range [][2]string{{OutcomeRunning, "running"}, {OutcomeUnknown, "unknown"}} {
-		outcome, want := c[0], c[1]
+	for _, outcome := range []Outcome{OutcomeRunning, OutcomeUnknown} {
 		f.status = result(outcome, "")
 		f.status.GetResult().Resources = []*agentapi.ResourceResult{{Resource: step.Resource, State: step.State, Reason: step.Reason, Detail: step.Detail}}
 		got, _, err := s.Refresh(context.Background(), "web", rec.RequestID, "h1")
-		if err != nil || ResultOf(got).GetResources()[0].GetState() != want {
+		if err != nil || ResultOf(got).GetResources()[0].GetState() != string(outcome) {
 			t.Fatalf("%s: %v %v", outcome, ResultOf(got), err)
 		}
 	}
@@ -359,7 +359,7 @@ func TestUnknownBlocksUntilAcknowledged(t *testing.T) {
 	if _, err := s.Plan(context.Background(), in); err == nil {
 		t.Fatal("planned over an unknown outcome")
 	}
-	f.ack = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: OutcomeUnknown, Acknowledged: true}}}
+	f.ack = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: string(OutcomeUnknown), Acknowledged: true}}}
 	got, err := s.Acknowledge(context.Background(), "web", rec.RequestID)
 	if err != nil || got.Outcome != OutcomeUnknown || !got.Acknowledged || got.Unresolved() {
 		t.Fatalf("ack: %+v %v", got, err)
@@ -502,9 +502,7 @@ func TestUnreadableStateBlocks(t *testing.T) {
 	f := newFake()
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
-	if err := writeFile(s.Store.dir+"/web/"+rec.RequestID+".json", "{broken"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, writeFile(s.Store.dir+"/web/"+rec.RequestID+".json", "{broken"))
 	if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrUnreadable) {
 		t.Fatalf("err = %v", err)
 	}
@@ -522,9 +520,7 @@ func TestSummaryCountsAndFailsOnDamage(t *testing.T) {
 		t.Fatalf("summary %v %v", got, err)
 	}
 	rec.State = StateSending
-	if err := s.Store.Save(rec); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Store.Save(rec))
 	if got, _ := s.Store.Summary(); got["web"] != [2]int{1, 1} {
 		t.Fatalf("summary %v", got)
 	}
@@ -596,19 +592,12 @@ func TestSecretsArePromotedWhenSuccessComesFromStatus(t *testing.T) {
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
 	dataDir := t.TempDir()
-	stacks, err := store.NewFSStore(dataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stacks.Create("web", "value = 1\n"); err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, dataDir)
+	testutil.Create(t, stacks, "web", "value = 1\n")
 	records := secretfiles.NewStore(dataDir, stacks)
 	s.Secrets = secretfiles.NewManager(records)
 	target := secretfiles.RemoteTarget("h1")
-	if err := records.Submitted("web", target, rec.RequestID, []secretfiles.Requirement{{Name: "db", Mode: "0400"}}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, records.Submitted("web", target, rec.RequestID, []secretfiles.Requirement{{Name: "db", Mode: "0400"}}))
 	rec.State = StateSending
 	s.Store.Save(rec)
 	f.status = result(OutcomeSucceeded, "")
@@ -622,7 +611,7 @@ func TestSecretsArePromotedWhenSuccessComesFromStatus(t *testing.T) {
 }
 
 func TestFollowChecksTheStack(t *testing.T) {
-	s := New(dir{newFake()}, NewStore(t.TempDir()), nil)
+	s := Bare(t, dir{newFake()}, NewStore(t.TempDir()), nil)
 	s.runs["r1"] = newRun("web", "r1")
 	if s.Follow("web", "r1") == nil || s.Follow("other", "r1") != nil {
 		t.Fatal("a run was followed through another stack")
@@ -670,9 +659,7 @@ func TestAPlanThatCannotBeReadSendsNothing(t *testing.T) {
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
 	rec.Plan = []byte(`{"changes":"x"}`)
-	if err := s.Store.Save(rec); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Store.Save(rec))
 	if _, err := s.Apply(context.Background(), applyIn(rec, in)); !errors.Is(err, ErrUnreadable) {
 		t.Fatalf("apply: %v", err)
 	}

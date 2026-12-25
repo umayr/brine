@@ -233,7 +233,7 @@ func (e *hostEngines) engineOf(id string) string {
 // readState is the group state a failed read gives.
 func readState(err error) string {
 	switch {
-	case isReadTimeout(err):
+	case hostengine.TimedOut(err):
 		return groupTimeout
 	case agentapi.ReasonOf(err) == agentapi.ReasonEngineUnavailable:
 		return groupUnavailable
@@ -517,13 +517,9 @@ func resourceCount(inv engine.ResourceInventory) string {
 }
 
 // localGroupOf reads this host's engine for one kind of inventory.
-func (h *Handler) localGroupOf(ctx context.Context, kind string) hostGroup {
+func (h *containerPages) localGroupOf(ctx context.Context, kind string) hostGroup {
 	g := hostGroup{ID: localGroupID, Name: h.machineName(ctx), Local: true, Kind: kind, Noun: kindNoun[kind], Count: "—"}
-	if h.agent == nil {
-		g.State = groupUnavailable
-		return g
-	}
-	eng := h.agent.Engine()
+	eng := h.Agent.Engine()
 	switch kind {
 	case kindImages:
 		images, err := eng.ListImages(ctx)

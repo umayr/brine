@@ -28,10 +28,6 @@ type BackupControl interface {
 	Run(trigger string) (backup.Record, error)
 }
 
-// EnableBackup is startup-only, before HTTP serving begins. Without it the page
-// reports that backups are not configured.
-func (h *Handler) EnableBackup(c BackupControl) { h.backup = c }
-
 type backupRow struct {
 	At               time.Time
 	Tone, Label      string
@@ -112,22 +108,22 @@ func scheduleLabel(interval time.Duration) string {
 	return "Every " + shortDuration(interval)
 }
 
-func (h *Handler) backupPage(r *http.Request) *backupPageData {
-	data := &backupPageData{pageData: pageData{Page: "settings"}}
+func (h *backupPages) backupPage(r *http.Request) *backupPageData {
+	data := &backupPageData{pageData: h.head(r, "settings")}
 	switch {
-	case h.auth == nil || !h.auth.Enabled():
+	case !h.Auth.Enabled():
 		data.DisabledReason = "Sign-in is not enabled, so manual backups are unavailable here."
 	case !auth.CookieAuthenticated(r):
 		data.DisabledReason = "Sign in with a browser session to start a backup."
 	default:
 		data.CanRun = true
 	}
-	if h.backup == nil {
+	if h.Backup == nil {
 		return data
 	}
-	data.Configured, data.Settings = true, h.backup.Settings()
+	data.Configured, data.Settings = true, h.Backup.Settings()
 	data.Schedule = scheduleLabel(data.Settings.Interval)
-	records, err := h.backup.History()
+	records, err := h.Backup.History()
 	if err != nil {
 		data.Unavailable = true
 		return data
@@ -139,7 +135,7 @@ func (h *Handler) backupPage(r *http.Request) *backupPageData {
 	return data
 }
 
-func (h *Handler) settingsBackup(w http.ResponseWriter, r *http.Request) {
+func (h *backupPages) settingsBackup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	data := h.backupPage(r)
 	if c, err := r.Cookie(backupResultCookie); err == nil {
@@ -147,7 +143,7 @@ func (h *Handler) settingsBackup(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: backupResultCookie, Path: "/settings/backup", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	}
 	data.Destinations = h.destinationsPanel(r)
-	h.render(w, r, "settings/backup.html", data)
+	h.render(w, "settings/backup.html", data)
 }
 
 const backupResultCookie = "brine_backup_result"
@@ -159,32 +155,32 @@ type stashedOutcome struct {
 
 // stashBackupOutcome keeps one result for the redirect that follows a plain form
 // submit. Entries are single-use, expire after two minutes and are capped.
-func (h *Handler) stashBackupOutcome(out *backupOutcome) string {
+func (h *backupPages) stashBackupOutcome(out *backupOutcome) string {
 	buf := make([]byte, 16)
 	_, _ = rand.Read(buf)
 	token := hex.EncodeToString(buf)
-	h.backupMu.Lock()
-	defer h.backupMu.Unlock()
-	if h.backupOutcomes == nil {
-		h.backupOutcomes = map[string]stashedOutcome{}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.outcomes == nil {
+		h.outcomes = map[string]stashedOutcome{}
 	}
-	for k, v := range h.backupOutcomes {
+	for k, v := range h.outcomes {
 		if time.Since(v.at) > 2*time.Minute {
-			delete(h.backupOutcomes, k)
+			delete(h.outcomes, k)
 		}
 	}
-	if len(h.backupOutcomes) >= 16 {
-		h.backupOutcomes = map[string]stashedOutcome{}
+	if len(h.outcomes) >= 16 {
+		h.outcomes = map[string]stashedOutcome{}
 	}
-	h.backupOutcomes[token] = stashedOutcome{out, time.Now()}
+	h.outcomes[token] = stashedOutcome{out, time.Now()}
 	return token
 }
 
-func (h *Handler) takeBackupOutcome(token string) *backupOutcome {
-	h.backupMu.Lock()
-	defer h.backupMu.Unlock()
-	v, ok := h.backupOutcomes[token]
-	delete(h.backupOutcomes, token)
+func (h *backupPages) takeBackupOutcome(token string) *backupOutcome {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	v, ok := h.outcomes[token]
+	delete(h.outcomes, token)
 	if !ok || time.Since(v.at) > 2*time.Minute {
 		return nil
 	}
@@ -195,26 +191,26 @@ func (h *Handler) takeBackupOutcome(token string) *backupOutcome {
 // browser session; bearer tokens, scoped keys and members are refused. Run
 // outcomes (succeeded, busy, failed) are answered as 200 notices so HTMX swaps
 // them in; every refusal keeps its real status.
-func (h *Handler) backupRun(w http.ResponseWriter, r *http.Request) {
+func (h *backupPages) backupRun(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if h.auth == nil || !auth.CookieAuthenticated(r) {
+	if !auth.CookieAuthenticated(r) {
 		http.Error(w, "Sign in with a browser session to start a backup", http.StatusForbidden)
 		return
 	}
 	// The lease only proves the session is still the one that submitted this form.
 	// A snapshot can take long and is bound to the server, so it is released before
 	// Run: holding it would block logout and every other submission meanwhile.
-	_, release, ok := h.auth.SubmissionLease(r)
+	_, release, ok := h.Auth.SubmissionLease(r)
 	if !ok {
 		http.Error(w, "Browser session changed; sign in again", http.StatusForbidden)
 		return
 	}
 	release()
-	if h.backup == nil {
+	if h.Backup == nil {
 		http.Error(w, "Backups are not configured", http.StatusServiceUnavailable)
 		return
 	}
-	record, err := h.backup.Run("manual")
+	record, err := h.Backup.Run("manual")
 	out := &backupOutcome{}
 	switch {
 	case errors.Is(err, backup.ErrBusy):
@@ -232,7 +228,7 @@ func (h *Handler) backupRun(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if r.Header.Get("HX-Request") == "true" {
-		h.renderPartial(w, r, "backup-result", out)
+		h.render(w, "backup-result", out)
 		return
 	}
 	// A plain form submit is redirected back with a one-shot result, so a refresh

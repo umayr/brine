@@ -31,17 +31,21 @@ func TestSecretMainHelper(t *testing.T) {
 	}
 	switch mode {
 	case "static":
-		configLoader = func(context.Context, string) (*config.DillConfig, error) { panic("static discovery evaluated config") }
+		configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
+			panic("static discovery evaluated config")
+		}
 		engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) {
 			panic("static discovery opened engine")
 		}
 	case "disabled-unknown":
-		configLoader = func(context.Context, string) (*config.DillConfig, error) { return nil, config.ErrSecretUnavailable }
+		configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
+			return nil, config.ErrSecretUnavailable
+		}
 		engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) {
 			panic("unknown secret source opened engine")
 		}
 	case "disabled-grants", "disabled-requirement":
-		configLoader = func(context.Context, string) (*config.DillConfig, error) {
+		configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
 			if mode == "disabled-requirement" {
 				c := testConfig()
 				c.Secrets = []config.SecretRequirement{{Name: "db"}}
@@ -53,7 +57,7 @@ func TestSecretMainHelper(t *testing.T) {
 			panic("declared secrets opened engine")
 		}
 	case "sdk", "sdk-grants":
-		configLoader = func(context.Context, string) (*config.DillConfig, error) {
+		configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
 			if mode == "sdk-grants" {
 				return secretConfig(), nil
 			}
@@ -65,7 +69,7 @@ func TestSecretMainHelper(t *testing.T) {
 			return nil, errors.New(syntheticPrivateDiagnostic)
 		}
 	case "cleanup", "cleanup-unowned":
-		configLoader = func(ctx context.Context, path string) (*config.DillConfig, error) {
+		configLoader = func(ctx context.Context, path string, _ bool) (*config.DillConfig, error) {
 			os.WriteFile(os.Getenv("DILL_TEST_LOADER_MARKER"), []byte("called"), 0600)
 			return config.Load(ctx, path)
 		}
@@ -79,7 +83,7 @@ func TestSecretMainHelper(t *testing.T) {
 			return &cleanupRecordingEngine{e}, nil
 		}
 	default:
-		configLoader = func(context.Context, string) (*config.DillConfig, error) {
+		configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
 			logger.Debug(syntheticPrivateDiagnostic)
 			logrus.Error(syntheticPrivateDiagnostic)
 			return nil, fmt.Errorf("pkl eval: %s", syntheticPrivateDiagnostic)
@@ -125,7 +129,7 @@ func (e *cleanupRecordingEngine) Close() error {
 func TestPullAcceptsGrantsWithoutFiles(t *testing.T) {
 	oldLoad, oldEngine := configLoader, engineFactory
 	defer func() { configLoader, engineFactory = oldLoad, oldEngine }()
-	configLoader = func(context.Context, string) (*config.DillConfig, error) { return secretConfig(), nil }
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) { return secretConfig(), nil }
 	opened := errors.New("engine reached")
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) {
 		return nil, opened

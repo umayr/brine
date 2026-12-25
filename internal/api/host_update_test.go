@@ -12,24 +12,17 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // The API's update is the page's two steps: a pull that saves a plan, then that
 // plan applied by ID. Neither runs anything without what it needs.
 func TestUpdateIsTwoSteps(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", "x"); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetHost("demo", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "x")
+	testutil.OK(t, st.SetHost("demo", "h1"))
 	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), hosts: fake, deployTimeout: time.Second}
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), Deploys: fake, DeployTimeout: time.Second})}
 	call := func(handler http.HandlerFunc, body string) *httptest.ResponseRecorder {
 		route := chi.NewRouteContext()
 		route.URLParams.Add("name", "demo")

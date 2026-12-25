@@ -18,6 +18,7 @@ import (
 const StateAdvice = "After going back to an older Brine, start the newer one again, or put back the copy of the data folder made before the upgrade. Otherwise restore the file from a backup. See https://github.com/umayr/brine/blob/main/docs/upgrading.md"
 
 type Config struct {
+	Version         string // this Brine's release, not a setting: main fills it
 	Port            string
 	Bind            string // literal listen address
 	DataDir         string

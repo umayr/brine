@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/httpx"
 )
 
 type failingLogReader struct{}
@@ -41,7 +41,7 @@ func TestContainerLogTerminalDiagnostic(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			router := chi.NewRouter()
-			Mount(router, agent.NewLocalAgent(logReadEngine{reader: tc.reader}, nil), nil, nil, nil, httpx.Timeouts{}, 0)
+			mount(t, router, Deps{Agent: agent.NewLocalAgent(logReadEngine{reader: tc.reader}, nil)})
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/containers/demo/logs", nil))
 			if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "text/event-stream" {

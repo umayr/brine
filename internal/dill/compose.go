@@ -70,11 +70,11 @@ func ConvertCompose(r ComposeRequest, engine string) (host.ComposeResult, error)
 		return result, nil
 	case errors.As(err, &problems):
 		return result, err
-	case strings.Contains(err.Error(), "Compose folder"):
+	case errors.Is(err, host.ErrComposeFolder):
 		return none, errors.New("Give the Compose folder as a plain full path on the target, such as /srv/app.")
-	case strings.Contains(err.Error(), "exactly one YAML document"):
+	case errors.Is(err, host.ErrComposeDocuments):
 		return none, errors.New("Give one YAML document: remove the --- lines and what follows them.")
-	case strings.Contains(err.Error(), "project name"):
+	case errors.Is(err, host.ErrComposeProject), errors.Is(err, host.ErrComposeProjectRequired):
 		return none, errors.New("The name: at the top of the file is not a project name. Give the project name yourself.")
 	}
 	return none, errors.New("This file cannot be converted. Check that it is a Compose file, that no two services use one port or container name, and that depends_on has no loop.")

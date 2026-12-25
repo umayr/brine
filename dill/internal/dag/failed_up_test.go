@@ -18,7 +18,7 @@ func runPlain(ctx context.Context, t *testing.T, e orchestrator.Engine, timeout 
 		t.Fatal(err)
 	}
 	g.preflighted = true
-	return g.Run(ctx, e, "stack", timeout, actions, nil, nil)
+	return g.Run(ctx, Options{Engine: e, Stack: "stack", Timeout: timeout, Actions: actions})
 }
 
 // db is replaced and ready, web is replaced and is not, and cron is not reached.

@@ -21,6 +21,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/ownerfile"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/keepalive"
 )
@@ -124,7 +125,7 @@ func (a *Agent) save() error {
 	if err != nil {
 		return err
 	}
-	if err := WriteFile(a.statePath(), data); err != nil {
+	if err := ownerfile.Replace(a.statePath(), data); err != nil {
 		return fmt.Errorf("save agent state: %w", err)
 	}
 	return nil

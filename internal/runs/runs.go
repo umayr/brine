@@ -12,12 +12,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -39,30 +39,33 @@ const (
 	history = 10
 )
 
+// State is where an execution or one of its steps is.
+type State string
+
 // The states of an execution.
 const (
-	Planning    = "planning"
-	Planned     = "planned" // every step is planned and none was sent
-	Blocked     = "blocked" // a step could not be planned, so none can be sent
-	Running     = "running"
-	Done        = "done"
-	Stopped     = "stopped"
-	Interrupted = "interrupted" // Brine stopped in the middle
+	Planning    State = "planning"
+	Planned     State = "planned" // every step is planned and none was sent
+	Blocked     State = "blocked" // a step could not be planned, so none can be sent
+	Running     State = "running"
+	Done        State = "done"
+	Stopped     State = "stopped"
+	Interrupted State = "interrupted" // Brine stopped in the middle
 	// Skipped is a scheduled time that passed without a run, and a step of an
 	// update that leaves its stack stopped.
-	Skipped = "skipped"
+	Skipped State = "skipped"
 )
 
 // The states of a step, besides Planned and Running.
 const (
-	Pending   = "pending"
-	UpToDate  = "up_to_date" // nothing newer, so nothing is sent
-	Succeeded = "succeeded"
-	Failed    = "failed"
-	Refused   = "refused"
-	Waiting   = "waiting" // for a second person
-	Unknown   = "unknown"
-	NotRun    = "not_run"
+	Pending   State = "pending"
+	UpToDate  State = "up_to_date" // nothing newer, so nothing is sent
+	Succeeded State = "succeeded"
+	Failed    State = "failed"
+	Refused   State = "refused"
+	Waiting   State = "waiting" // for a second person
+	Unknown   State = "unknown"
+	NotRun    State = "not_run"
 )
 
 var (
@@ -116,7 +119,7 @@ func (r Run) Order() []Member {
 type Step struct {
 	Stack string `json:"stack"`
 	Host  string `json:"host,omitempty"`
-	State string `json:"state"`
+	State State  `json:"state"`
 	// Reason is a fixed word, and Words what the stack's page would say of it.
 	Reason string `json:"reason,omitempty"`
 	Words  string `json:"words,omitempty"`
@@ -149,9 +152,15 @@ type Execution struct {
 	Person     Person    `json:"person,omitzero"`
 	At         time.Time `json:"at"`
 	Ended      time.Time `json:"ended,omitzero"`
-	State      string    `json:"state"`
+	State      State     `json:"state"`
 	Reason     string    `json:"reason,omitempty"`
 	Steps      []Step    `json:"steps"`
+}
+
+// As is the step in another state, with the fixed word for why.
+func (s Step) As(state State, reason string) Step {
+	s.State, s.Reason = state, reason
+	return s
 }
 
 // settled is a step that lets the run go on.
@@ -161,6 +170,23 @@ func (s Step) settled() bool {
 
 // Active reports whether Brine is working on it.
 func (e Execution) Active() bool { return e.State == Planning || e.State == Running }
+
+func (e *Execution) clone() Execution {
+	out := *e
+	out.Steps = slices.Clone(e.Steps)
+	return out
+}
+
+// end closes an execution. What was not sent is not run; a step in flight stays
+// Running until its request says how it ended.
+func (e *Execution) end(state State, reason string, now time.Time) {
+	e.State, e.Reason, e.Ended = state, reason, now.UTC()
+	for i, st := range e.Steps {
+		if st.State == Pending || st.State == Planned || (st.State == Running && st.RequestID == "") {
+			e.Steps[i].State = NotRun
+		}
+	}
+}
 
 // Steps makes each step of a run the ordinary request of its stack.
 type Steps interface {
@@ -224,22 +250,11 @@ func Open(path string, steps Steps) *Service {
 	for _, r := range s.all {
 		for _, e := range r.Executions {
 			if e.Active() {
-				interrupt(e, s.now())
+				e.end(Interrupted, "", s.now())
 			}
 		}
 	}
 	return s
-}
-
-// interrupt ends an execution Brine will not go on with. The step in flight
-// stays Running until its request says how it ended.
-func interrupt(e *Execution, now time.Time) {
-	e.State, e.Ended = Interrupted, now.UTC()
-	for i := range e.Steps {
-		if st := &e.Steps[i]; st.State == Pending || st.State == Planned || (st.State == Running && st.RequestID == "") {
-			st.State = NotRun
-		}
-	}
 }
 
 // Stop starts no further step. What is in flight is left to Brine's drain.
@@ -258,25 +273,29 @@ func (s *Service) write() error {
 		return errStorage
 	}
 	data, err := json.Marshal(s.all)
-	if err != nil {
-		return errStorage
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".runs-*")
-	if err != nil {
-		return errStorage
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(data)
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err != nil || cerr != nil {
-		return errStorage
-	}
-	if os.Rename(tmp.Name(), s.path) != nil {
+	if err != nil || ownerfile.Replace(s.path, data) != nil {
 		return errStorage
 	}
 	return nil
+}
+
+// keep saves all as the runs there are, or leaves them as they were. Callers
+// hold s.mu.
+func (s *Service) keep(all []*saved) error {
+	was := s.all
+	s.all = all
+	err := s.write()
+	if err != nil {
+		s.all = was
+	}
+	return err
+}
+
+// change is keep with next in the place of r.
+func (s *Service) change(r *saved, next saved) error {
+	all := slices.Clone(s.all)
+	all[slices.Index(all, r)] = &next
+	return s.keep(all)
 }
 
 func (s *Service) find(id string) (*saved, error) {
@@ -291,6 +310,15 @@ func (s *Service) find(id string) (*saved, error) {
 	return nil, ErrNotFound
 }
 
+// idle is the run if it is not being planned or run.
+func (s *Service) idle(id string) (*saved, error) {
+	r, err := s.find(id)
+	if err == nil && slices.ContainsFunc(r.Executions, func(e *Execution) bool { return e.Active() }) {
+		return nil, ErrActive
+	}
+	return r, err
+}
+
 // View is a run with its executions, newest first.
 type View struct {
 	Run
@@ -300,8 +328,7 @@ type View struct {
 func (r *saved) view() View {
 	v := View{Run: r.Run, Executions: make([]Execution, len(r.Executions))}
 	for i, e := range r.Executions {
-		v.Executions[i] = *e
-		v.Executions[i].Steps = slices.Clone(e.Steps)
+		v.Executions[i] = e.clone()
 	}
 	return v
 }
@@ -382,77 +409,38 @@ func (s *Service) Save(in Run) (Run, error) {
 		return in, Invalid("Another run has this name.")
 	}
 	in.UpdatedAt = s.now().UTC()
-	before := s.all
-	var old Run
-	var r *saved
 	if in.ID == "" {
 		if len(s.all) >= MaxRuns {
 			return in, ErrFull
 		}
 		in.ID, in.Version = newID("run_"), 1
-		r = &saved{Run: in}
-		s.all = append(slices.Clip(s.all), r)
-	} else {
-		var err error
-		if r, err = s.find(in.ID); err != nil {
-			return in, err
-		}
-		if r.view().Active() {
-			return in, ErrActive
-		}
-		if r.Run.Version != in.Version {
-			return in, ErrChanged
-		}
-		old = r.Run
-		in.Version++
-		r.Run = in
+		return in, s.keep(append(slices.Clip(s.all), &saved{Run: in}))
 	}
-	if err := s.write(); err != nil {
-		s.all = before
-		if old.ID != "" {
-			r.Run = old
-		}
+	r, err := s.idle(in.ID)
+	if err != nil {
 		return in, err
 	}
-	return in, nil
+	if r.Run.Version != in.Version {
+		return in, ErrChanged
+	}
+	in.Version++
+	next := *r
+	next.Run = in
+	return in, s.change(r, next)
 }
 
 // Delete removes a run and its history. The stacks' own records stay.
 func (s *Service) Delete(id string, version int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, err := s.find(id)
+	r, err := s.idle(id)
 	if err != nil {
 		return err
-	}
-	if r.view().Active() {
-		return ErrActive
 	}
 	if r.Run.Version != version {
 		return ErrChanged
 	}
-	before := s.all
-	s.all = slices.DeleteFunc(slices.Clone(s.all), func(o *saved) bool { return o == r })
-	if err := s.write(); err != nil {
-		s.all = before
-		return err
-	}
-	return nil
-}
-
-// add puts a new execution first. A review nobody started is dropped.
-func (r *saved) add(e *Execution) {
-	r.Executions = slices.DeleteFunc(r.Executions, func(o *Execution) bool { return o.State == Planned || o.State == Blocked })
-	r.Executions = append([]*Execution{e}, r.Executions...)
-	r.Executions = r.Executions[:min(len(r.Executions), history)]
-}
-
-func (s *Service) execution(r *saved, scheduled bool, who Person) *Execution {
-	e := &Execution{ID: newID("exec_"), RunVersion: r.Run.Version, Action: r.Run.Action, Scheduled: scheduled, Person: who, At: s.now().UTC()}
-	for _, m := range r.Run.Order() {
-		e.Steps = append(e.Steps, Step{Stack: m.Stack, State: Pending})
-	}
-	return e
+	return s.keep(slices.DeleteFunc(slices.Clone(s.all), func(o *saved) bool { return o == r }))
 }
 
 // set changes one execution and saves it, reporting whether it was saved.
@@ -472,240 +460,8 @@ func (s *Service) set(run, execution string, change func(*Execution)) bool {
 	return false
 }
 
-// work runs f until it returns. It goes on after the request that asked for it,
-// keeping what ctx says of who that was.
-func (s *Service) work(ctx context.Context, f func(context.Context)) {
-	ctx = context.WithoutCancel(ctx)
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		f(ctx)
-	}()
-}
-
-// Plan plans every step of a run started by hand. It returns at once; the
-// execution is Planning until every step is planned.
-func (s *Service) Plan(ctx context.Context, id string, who Person) (Execution, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, err := s.find(id)
-	switch {
-	case err != nil:
-		return Execution{}, err
-	case s.life.Err() != nil:
-		return Execution{}, errStopping
-	}
-	if r.view().Active() {
-		return Execution{}, ErrActive
-	}
-	e := s.execution(r, false, who)
-	e.State = Planning
-	run := r.Run
-	run.Stacks = run.Order()
-	r.add(e)
-	if err := s.write(); err != nil {
-		r.Executions = r.Executions[1:]
-		return Execution{}, err
-	}
-	out := *e
-	out.Steps = slices.Clone(e.Steps)
-	s.work(ctx, func(ctx context.Context) {
-		end := Planned
-		for i, m := range run.Stacks {
-			if s.life.Err() != nil {
-				s.set(run.ID, out.ID, func(x *Execution) { interrupt(x, s.now()) })
-				return
-			}
-			step := s.steps.Plan(ctx, who, run.Action, m)
-			if step.State != Planned && !step.settled() {
-				end = Blocked
-			}
-			s.set(run.ID, out.ID, func(x *Execution) { x.Steps[i] = step })
-		}
-		s.set(run.ID, out.ID, func(x *Execution) { x.State = end })
-	})
-	return out, nil
-}
-
-// Start sends a planned execution, step by step. Only who planned it may, so
-// that a stack that needs a second person waits for one on its own page.
-// allowed is asked before every step whether they still may.
-func (s *Service) Start(ctx context.Context, id, execution string, who Person, allowed func() bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, err := s.find(id)
-	switch {
-	case err != nil:
-		return err
-	case s.life.Err() != nil:
-		return errStopping
-	case r.view().Active():
-		return ErrActive
-	}
-	i := slices.IndexFunc(r.Executions, func(e *Execution) bool { return e.ID == execution })
-	if i < 0 {
-		return ErrNotFound
-	}
-	e := r.Executions[i]
-	if e.State != Planned || e.Person.By != who.By || e.RunVersion != r.Run.Version {
-		return ErrNotPlanned
-	}
-	e.State, e.Person, e.At = Running, who, s.now().UTC()
-	if err := s.write(); err != nil {
-		e.State = Planned
-		return err
-	}
-	run, steps := r.Run, slices.Clone(e.Steps)
-	run.Stacks = run.Order()
-	s.work(ctx, func(ctx context.Context) {
-		s.run(run, execution, func(i int, sent func(string)) Step {
-			step := steps[i]
-			switch {
-			case step.State == UpToDate:
-				return step
-			case !allowed():
-				step.State, step.Reason = Refused, "not_allowed"
-				return step
-			}
-			return s.steps.Apply(ctx, who, run.Action, run.Stacks[i], step, sent)
-		})
-	})
-	return nil
-}
-
-// run works through the steps of an execution, one after the other, and stops
-// at the first that did not succeed. Nothing is sent that could not first be
-// written down.
-func (s *Service) run(run Run, execution string, do func(int, func(string)) Step) {
-	end, reason := Done, ""
-	for i := range run.Stacks {
-		if s.life.Err() != nil {
-			s.set(run.ID, execution, func(x *Execution) { interrupt(x, s.now()) })
-			return
-		}
-		var before Step
-		if !s.set(run.ID, execution, func(x *Execution) {
-			before = x.Steps[i]
-			if !x.Steps[i].settled() {
-				x.Steps[i].State = Running
-			}
-		}) {
-			end, reason = Stopped, "not_recorded"
-			s.set(run.ID, execution, func(x *Execution) { x.Steps[i] = before })
-			break
-		}
-		step := do(i, func(id string) {
-			s.set(run.ID, execution, func(x *Execution) { x.Steps[i].RequestID = id })
-		})
-		if step.State == Running {
-			if s.life.Err() != nil {
-				s.set(run.ID, execution, func(x *Execution) { x.Steps[i] = step; interrupt(x, s.now()) })
-				return
-			}
-			// No final answer: whether it happened is not known.
-			step.State = Unknown
-		}
-		s.set(run.ID, execution, func(x *Execution) { x.Steps[i] = step })
-		if !step.settled() {
-			end = Stopped
-			break
-		}
-	}
-	s.set(run.ID, execution, func(x *Execution) {
-		x.State, x.Reason, x.Ended = end, reason, s.now().UTC()
-		for i := range x.Steps {
-			if st := x.Steps[i].State; st == Pending || st == Planned {
-				x.Steps[i].State = NotRun
-			}
-		}
-	})
-}
-
-// Schedule starts the scheduled runs as their times come, until ctx ends. It
-// looks once a minute at what it holds in memory and asks no host.
-func (s *Service) Schedule(ctx context.Context) {
-	defer s.Stop()
-	if !s.steps.CanSchedule() {
-		<-ctx.Done()
-		return
-	}
-	for {
-		s.due(ctx)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(time.Until(s.now().Truncate(time.Minute).Add(time.Minute))):
-		}
-	}
-}
-
-// due starts or records each run whose daily time has come, by the rules of a
-// stack's schedule: up to an hour late, once a local day, never for a time
-// before it was saved.
-func (s *Service) due(ctx context.Context) {
-	now := s.now()
-	type missed struct {
-		run    Run
-		reason string
-	}
-	var skipped []missed
-	s.mu.Lock()
-	for _, r := range s.all {
-		if r.Run.Schedule == nil {
-			continue
-		}
-		slot, err := r.Run.Schedule.Latest(now)
-		key := slot.Format("2006-01-02")
-		if err != nil || !r.Run.UpdatedAt.Before(slot) || r.Slot >= key {
-			continue
-		}
-		e := s.execution(r, true, Person{})
-		switch {
-		case now.Sub(slot) > webhooks.LateLimit:
-			e.Reason = "schedule_missed"
-		case r.view().Active():
-			e.Reason = "schedule_busy"
-		}
-		if e.Reason == "" {
-			e.State = Running
-		} else {
-			e.State, e.Ended = Skipped, now.UTC()
-			for i := range e.Steps {
-				e.Steps[i].State = NotRun
-			}
-		}
-		was := r.Slot
-		r.Slot = key
-		// A review a person is reading stays.
-		r.Executions = append([]*Execution{e}, r.Executions...)
-		r.Executions = r.Executions[:min(len(r.Executions), history)]
-		if s.write() != nil {
-			r.Slot, r.Executions = was, r.Executions[1:]
-			continue
-		}
-		run := r.Run
-		run.Stacks = run.Order()
-		if e.State == Skipped {
-			skipped = append(skipped, missed{run, e.Reason})
-			continue
-		}
-		id := e.ID
-		s.work(ctx, func(context.Context) {
-			s.run(run, id, func(i int, sent func(string)) Step {
-				return s.steps.Schedule(s.life, run, run.Stacks[i], sent)
-			})
-		})
-	}
-	s.mu.Unlock()
-	for _, m := range skipped {
-		s.steps.Missed(ctx, m.run, m.reason)
-	}
-}
-
 func newID(prefix string) string {
 	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		panic("secure randomness unavailable")
-	}
+	rand.Read(b)
 	return prefix + hex.EncodeToString(b)
 }

@@ -23,26 +23,26 @@ type generalSettingsData struct {
 	Factors auth.FactorState
 }
 
-func (h *Handler) settingsGeneral(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) settingsGeneral(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	var start *bringStartView
-	if h.bringStartFile != "" && auth.CookieAuthenticated(r) {
-		v := h.bringStartView()
+	if auth.CookieAuthenticated(r) {
+		v := h.bring.bringStartView()
 		start = &v
 	}
-	h.render(w, r, "settings/general.html", &generalSettingsData{
-		NetworkRange:   h.networkRangeSetting(),
+	h.render(w, "settings/general.html", &generalSettingsData{
+		NetworkRange:   h.objects.networkRangeSetting(),
 		Start:          start,
-		pageData:       pageData{Page: "settings"},
+		pageData:       h.head(r, "settings"),
 		BrowserSession: auth.CookieAuthenticated(r),
-		Managed:        h.auth.CredentialFields(),
-		MetricsKey:     h.auth.HasMetricsKey(),
-		MetricsOn:      h.metrics.records != nil,
-		Factors:        h.auth.Factors(),
+		Managed:        h.Auth.CredentialFields(),
+		MetricsKey:     h.Auth.HasMetricsKey(),
+		MetricsOn:      h.Metrics,
+		Factors:        h.Auth.Factors(),
 	})
 }
 
-func (h *Handler) settingsCredentials(w http.ResponseWriter, r *http.Request) {
+func (h *settingsPages) settingsCredentials(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	reply := func(status int, data any) {
@@ -69,11 +69,11 @@ func (h *Handler) settingsCredentials(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A key that reads nothing is not made. Revoking one stays.
-	if change.Action == auth.CreateMetricsKey && h.metrics.records == nil {
+	if change.Action == auth.CreateMetricsKey && !h.Metrics {
 		fail(http.StatusConflict, "/metrics is off, so no key was made. Start Brine with --metrics to turn it on.")
 		return
 	}
-	result, err := h.auth.ManageCredentials(r, change)
+	result, err := h.Auth.ManageCredentials(r, change)
 	if err != nil {
 		status := http.StatusServiceUnavailable
 		switch {
@@ -90,7 +90,7 @@ func (h *Handler) settingsCredentials(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if result.SignedOut {
-		h.auth.ClearSessionCookie(w)
+		h.Auth.ClearSessionCookie(w)
 	}
 	reply(http.StatusOK, result)
 }

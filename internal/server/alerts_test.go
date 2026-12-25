@@ -3,19 +3,15 @@
 package server
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/umayr/brine/internal/backup"
-	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -23,13 +19,8 @@ import (
 // destinations, and no page, API answer or audit entry repeats a key.
 func TestAlertDestinationsAreWriteOnly(t *testing.T) {
 	s := webhookServer(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := s.prepareWebhooks(ctx); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { cancel(); s.webhooks.Close() })
-	owner := (&classFixture{authn: s.authn}).signIn(t, "admin", "fixture-only-password")
+	ctx := t.Context()
+	owner := (&classFixture{authn: s.Auth}).signIn(t, "admin", "fixture-only-password")
 
 	const secret, token = "synthetic-hook-5b1e", "synthetic-token-9a02"
 	send := func(method, path, body string, change func(*http.Request)) *httptest.ResponseRecorder {
@@ -98,9 +89,7 @@ func TestAlertDestinationsAreWriteOnly(t *testing.T) {
 	if log, err := os.ReadFile(s.audit.Path()); err != nil || !strings.Contains(string(log), `"options":["private-network"]`) {
 		t.Fatal(string(log), err)
 	}
-	if err := s.webhooks.DeleteAlertDestination(ctx, list()[2].ID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.webhooks.DeleteAlertDestination(ctx, list()[2].ID))
 	// A refusal repeats nothing that was typed.
 	bad := url.Values{"kind": {"slack"}, "address": {"http://slack.example.invalid/" + secret}, "kinds": {"host"}}.Encode()
 	answers += send(http.MethodPost, "/settings/alerts", bad, session(true)).Body.String()
@@ -135,54 +124,18 @@ func TestAlertDestinationsAreWriteOnly(t *testing.T) {
 	}
 }
 
-// Git auto-deploy tells each pass it was refused, or was not.
+// A refused pass of Git auto-deploy is an alert, and one that was not is none.
 func TestGitAutoDeployRefusalIsAnAlert(t *testing.T) {
 	s := webhookServer(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := s.prepareWebhooks(ctx); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { cancel(); s.webhooks.Close() })
+	ctx := t.Context()
 	if _, err := s.webhooks.SaveAlertDestination(ctx, webhooks.AlertInput{Kind: webhooks.AlertNtfy, Address: "https://ntfy.example.invalid/a", Kinds: []string{"auto_deploy_waiting"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.store.Create("blog", "x = 1"); err != nil {
-		t.Fatal(err)
-	}
-	var told []string
-	answers := []struct {
-		out web.GitAutoDeployResult
-		err error
-	}{{err: web.ErrGitRevision}, {}}
-	g := &gitAutoDeployer{web: &answering{}, now: time.Now, logf: func(string, ...any) {}, reason: func(error) string { return "revision_unavailable" },
-		logged: map[string]string{}, running: map[string]chan struct{}{}}
-	g.tell = func(ctx context.Context, name, reason string) {
-		told = append(told, reason)
-		s.alertAutoDeploy(ctx, name, reason)
-	}
-	for _, a := range answers {
-		g.web = &answering{out: a.out, err: a.err}
-		g.running["blog"] = make(chan struct{})
-		g.workers.Add(1)
-		g.pass(ctx, "blog")
-	}
-	if !slices.Equal(told, []string{"revision_unavailable", ""}) {
-		t.Fatal(told)
-	}
+	testutil.Create(t, s.Stacks, "blog", "x = 1")
+	s.alertAutoDeploy(ctx, "blog", "revision_unavailable")
+	s.alertAutoDeploy(ctx, "blog", "")
 	list, err := s.webhooks.AlertDestinations(ctx)
 	if err != nil || list[0].Waiting != 1 {
 		t.Fatal(list, err)
 	}
-}
-
-type answering struct {
-	out web.GitAutoDeployResult
-	err error
-}
-
-func (*answering) GitAutoDeploys(*store.Stack) bool                  { return true }
-func (*answering) NoteGitAutoDeploy(string, web.GitAutoDeployStatus) {}
-func (a *answering) AutoDeployGit(context.Context, string) (web.GitAutoDeployResult, error) {
-	return a.out, a.err
 }

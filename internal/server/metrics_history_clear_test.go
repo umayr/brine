@@ -3,7 +3,6 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -17,14 +16,8 @@ import (
 // input, and reports a failed clear as a failure.
 func TestMetricsHistoryClearAPI(t *testing.T) {
 	const hostA, hostB = "aa00aa00aa00aa00", "bb00bb00bb00bb00"
-	s := auditServer(t)
-	store, err := metricshistory.Open(filepath.Join(t.TempDir(), metricshistory.FileName), 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { store.Close() })
-	s.history = store
-	s.web.SetMetricsHistory(store)
+	s := remake(t, auditServer(t), func(d *Deps) { d.Config.MetricsHistoryEnabled = true })
+	store := s.history.(*metricshistory.Store)
 	now := time.Now().UTC()
 	old, cpu := now.AddDate(0, 0, -100), 0.5
 	for i := range 2 {

@@ -16,7 +16,7 @@ func TestParseTemplates(t *testing.T) {
 		t.Fatalf("parseTemplates: %v", err)
 	}
 
-	wantPages := []string{
+	for _, name := range []string{
 		"dashboard.html",
 		"settings/appearance.html",
 		"settings/general.html",
@@ -29,21 +29,12 @@ func TestParseTemplates(t *testing.T) {
 		"images/index.html",
 		"recipes/index.html",
 		"recipes/editor.html",
-	}
-	for _, page := range wantPages {
-		if _, ok := ts.pages[page]; !ok {
-			t.Errorf("page template %q not found", page)
-		}
-	}
-
-	wantPartials := []string{
 		"container-tree",
 		"stack-containers",
 		"image-rows",
-	}
-	for _, partial := range wantPartials {
-		if _, ok := ts.partials[partial]; !ok {
-			t.Errorf("partial template %q not found", partial)
+	} {
+		if ts[name] == nil {
+			t.Errorf("template %q not found", name)
 		}
 	}
 }
@@ -56,7 +47,7 @@ func TestProductionPagesExecute(t *testing.T) {
 	stack := &store.Stack{Name: "example", Entrypoint: "compose.pkl"}
 	for page, data := range map[string]any{
 		"dashboard.html":           &dashboardData{},
-		"settings/appearance.html": &pageData{Page: "settings"},
+		"settings/appearance.html": pageData{Page: "settings"},
 		"settings/general.html":    &generalSettingsData{pageData: pageData{Page: "settings"}, BrowserSession: true},
 		"stacks/index.html":        &stackListData{View: viewTable},
 		"stacks/new.html":          &stackNewData{},
@@ -70,7 +61,7 @@ func TestProductionPagesExecute(t *testing.T) {
 	} {
 		t.Run(page, func(t *testing.T) {
 			var out bytes.Buffer
-			if err := ts.pages[page].Execute(&out, data); err != nil {
+			if err := ts[page].Execute(&out, data); err != nil {
 				t.Fatalf("execute %s: %v", page, err)
 			}
 			body := out.String()
@@ -95,7 +86,7 @@ func TestImageRowsUntagged(t *testing.T) {
 		Created: time.Now(),
 	}}}}
 	var buf bytes.Buffer
-	if err := ts.partials["image-rows"].Execute(&buf, data); err != nil {
+	if err := ts["image-rows"].Execute(&buf, data); err != nil {
 		t.Fatalf("image-rows with untagged image: %v", err)
 	}
 	out := buf.String()

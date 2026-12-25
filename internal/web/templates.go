@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"io/fs"
@@ -21,12 +22,9 @@ import (
 //go:embed templates
 var templateFS embed.FS
 
-// templateSet holds all parsed templates.
-type templateSet struct {
-	partials map[string]*template.Template
-	pages    map[string]*template.Template
-	funcs    template.FuncMap
-}
+// templateSet has the pages, such as "stacks/index.html", and the parts that are
+// answered alone, such as "stack-inventory".
+type templateSet map[string]*template.Template
 
 var funcMap = template.FuncMap{
 	"dict":             dict,
@@ -135,7 +133,7 @@ func formatBytes(b int64) string {
 
 // parseTemplates returns the production embedded templates. They never change, so
 // a process parses them once, however many handlers its tests make.
-var parseTemplates = sync.OnceValues(func() (*templateSet, error) {
+var parseTemplates = sync.OnceValues(func() (templateSet, error) {
 	return parseTemplatesFS(templateFS)
 })
 
@@ -148,15 +146,11 @@ func withNonce(src []byte) string {
 }
 
 // parseTemplatesFS parses templates from the supplied source filesystem.
-func parseTemplatesFS(source fs.FS) (*templateSet, error) {
+func parseTemplatesFS(source fs.FS) (templateSet, error) {
 	if source == nil {
 		return nil, fmt.Errorf("template source: %w", fs.ErrInvalid)
 	}
-	ts := &templateSet{
-		partials: make(map[string]*template.Template),
-		pages:    make(map[string]*template.Template),
-		funcs:    funcMap,
-	}
+	ts := templateSet{}
 
 	// Read layout
 	layoutBytes, err := fs.ReadFile(source, "templates/layout.html")
@@ -204,7 +198,7 @@ func parseTemplatesFS(source fs.FS) (*templateSet, error) {
 		if err := addUI(t); err != nil {
 			return nil, err
 		}
-		ts.partials[name] = t
+		ts[name] = t
 	}
 
 	// Parse page templates (each includes layout + itself)
@@ -232,33 +226,26 @@ func parseTemplatesFS(source fs.FS) (*templateSet, error) {
 		if _, err := t.New(p).Parse(withNonce(data)); err != nil {
 			return nil, fmt.Errorf("parse page %s: %w", p, err)
 		}
-		key := strings.TrimPrefix(p, "templates/")
-		ts.pages[key] = t
+		ts[strings.TrimPrefix(p, "templates/")] = t
 	}
 
 	return ts, nil
 }
 
-// render writes a full-page template response.
-func (h *Handler) render(w http.ResponseWriter, r *http.Request, page string, data any) {
-	ts, err := h.templates()
-	if err != nil {
-		http.Error(w, "template error: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	t, ok := ts.pages[page]
-	if !ok {
-		http.Error(w, "template not found: "+page, http.StatusInternalServerError)
-		return
-	}
-	writeTemplate(w, t, h.withGlobalTemplateData(r, data))
-}
-
-// writeTemplate answers with what t makes of data, once it is whole: a template
-// that fails half way is an error, never the first half of a page.
-func writeTemplate(w http.ResponseWriter, t *template.Template, data any) {
+// render answers with what a template makes of data, once it is whole: one that
+// fails half way is an error, never the first half of a page. The data of a page
+// has a head.
+func (h *Handler) render(w http.ResponseWriter, name string, data any) {
 	var body bytes.Buffer
-	if err := t.Execute(&body, data); err != nil {
+	ts, err := h.templates()
+	if err == nil {
+		if t := ts[name]; t == nil {
+			err = errors.New(name + " not found")
+		} else {
+			err = t.Execute(&body, data)
+		}
+	}
+	if err != nil {
 		http.Error(w, "template error: "+err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -266,38 +253,6 @@ func writeTemplate(w http.ResponseWriter, t *template.Template, data any) {
 	w.Header().Set("Content-Security-Policy", httpx.ContentPolicy(nonce))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write(bytes.ReplaceAll(body.Bytes(), []byte(scriptNonce), []byte(nonce)))
-}
-
-func (h *Handler) withGlobalTemplateData(r *http.Request, data any) any {
-	runtimeEngine := h.engine
-	if runtimeEngine == "" {
-		runtimeEngine = "docker"
-	}
-	if page, ok := data.(runtimePageData); ok {
-		page.setRuntimeEngine(runtimeEngine)
-		page.setEngineState(h.ownEngineState(r.Context()))
-		if h.agent != nil && h.agent.Dill() != nil {
-			page.setTarget(h.agent.Dill().TargetIdentity())
-		}
-	}
-	if page, ok := data.(hostsPageData); ok {
-		page.setHosts()
-	}
-	if page, ok := data.(scopedPageData); ok {
-		if s, known := h.scopeOf(r); known {
-			page.setScope(s)
-		}
-	}
-	if page, ok := data.(interface{ setMay(may) }); ok {
-		page.setMay(mayOf(r))
-	}
-	if page, ok := data.(authPageData); ok && h.auth != nil {
-		page.setAuth(h.auth.CSRFFor(r), h.auth.User(r), h.auth.Enabled())
-	}
-	if page, ok := data.(interface{ setProvider(on, person bool) }); ok && h.auth != nil {
-		page.setProvider(h.auth.OIDCEnabled(), h.auth.Person(r) != "")
-	}
-	return data
 }
 
 // ownEngineState is the header's word for this machine's engine, from what
@@ -313,19 +268,4 @@ func (h *Handler) ownEngineState(ctx context.Context) engineState {
 		}
 	}
 	return engineState{Tone: "unknown", Label: "Unknown"}
-}
-
-// renderPartial writes an HTML fragment from the partials map.
-func (h *Handler) renderPartial(w http.ResponseWriter, r *http.Request, name string, data any) {
-	ts, err := h.templates()
-	if err != nil {
-		http.Error(w, "template error: "+err.Error(), http.StatusInternalServerError)
-		return
-	}
-	t, ok := ts.partials[name]
-	if !ok {
-		http.Error(w, "partial not found: "+name, http.StatusInternalServerError)
-		return
-	}
-	writeTemplate(w, t, data)
 }

@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/httpx"
 )
 
 type imagePullEngine struct {
@@ -51,7 +51,7 @@ func TestImagePullStreamTerminalEvent(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			router := chi.NewRouter()
-			Mount(router, agent.NewLocalAgent(tc.engine, nil), nil, nil, nil, httpx.Timeouts{}, 0)
+			mount(t, router, Deps{Agent: agent.NewLocalAgent(tc.engine, nil)})
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/images/pull", strings.NewReader(`{"ref":"synthetic.invalid/example:fixture"}`)))
 			if w.Code != tc.status || w.Header().Get("Content-Type") != tc.contentType {

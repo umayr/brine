@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
@@ -122,10 +123,10 @@ func (c *usageCache) read(ctx context.Context, key string, fn func(context.Conte
 	}
 }
 
-func (h *Handler) stackUsage(w http.ResponseWriter, r *http.Request) {
+func (h *stackPages) stackUsage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		http.Error(w, "Stack not found", http.StatusNotFound)
 		return
@@ -139,15 +140,15 @@ func (h *Handler) stackUsage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		host = stack.Host
-		if paired, ok := h.hosts.dir.Get(host); !ok {
+		if paired, ok := h.fleet.dir.Get(host); !ok {
 			note = "This stack's host is no longer paired."
 		} else if !paired.Connected {
 			note = hostDownText(paired)
-		} else if eng = h.hosts.engines.Engine(host); !remoteMetrics(paired, eng) {
+		} else if eng = h.fleet.engines.Engine(host); !remoteMetrics(paired, eng) {
 			eng, note, unreported = nil, "The agent or engine on "+h.hostName(host)+" does not report container readings.", true
 		}
-	} else if h.hasContainerMetrics() {
-		eng = h.agent.Engine()
+	} else if h.containers.hasContainerMetrics() {
+		eng = h.Agent.Engine()
 	} else {
 		note, unreported = "The engine on "+h.machineName(r.Context())+" does not report container readings.", true
 	}
@@ -164,19 +165,16 @@ func (h *Handler) stackUsage(w http.ResponseWriter, r *http.Request) {
 		}
 		view = got
 	}
-	h.renderPartial(w, r, "stack-usage", view)
+	h.render(w, "stack-usage", view)
 }
 
 // hasNoContainers is whether the stack's host was read and lists none of its.
-func (h *Handler) hasNoContainers(ctx context.Context, stack *store.Stack) bool {
+func (h *stackPages) hasNoContainers(ctx context.Context, stack *store.Stack) bool {
 	if stack.Host != "" {
 		on := h.readHost(ctx, stack.Host, usageFor)
 		return on.known && len(on.by[stack.Name]) == 0
 	}
-	if h.agent == nil {
-		return false
-	}
-	list, err := h.agent.Engine().ListContainers(ctx)
+	list, err := h.Agent.Engine().ListContainers(ctx)
 	return err == nil && !slices.ContainsFunc(list, func(c engine.ContainerInfo) bool { return c.Stack == stack.Name })
 }
 
@@ -189,7 +187,7 @@ func readStackUsage(ctx context.Context, name string, eng engine.Engine) stackUs
 		view.Note = "The stack's containers could not be read."
 		return view
 	}
-	mine := serviceContainers(name, slices.DeleteFunc(slices.Clone(all), func(c engine.ContainerInfo) bool { return c.Stack != name }))
+	mine := deploys.ServiceContainers(name, slices.DeleteFunc(slices.Clone(all), func(c engine.ContainerInfo) bool { return c.Stack != name }))
 	samples := make([]*engine.ContainerMetrics, len(mine))
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, usageParallel)
@@ -223,7 +221,7 @@ func sumUsage(stack string, containers []engine.ContainerInfo, samples []*engine
 	var out []serviceUsage
 	var cpuMissing, memoryMissing, limitMissing []bool
 	for i, c := range containers {
-		service := serviceOf(c, stack)
+		service := deploys.ServiceOf(c, stack)
 		if len(out) == 0 || out[len(out)-1].Service != service {
 			out = append(out, serviceUsage{Service: service})
 			cpuMissing, memoryMissing = append(cpuMissing, false), append(memoryMissing, false)

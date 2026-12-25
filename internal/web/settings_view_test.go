@@ -7,12 +7,11 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/umayr/brine/internal/httpx"
 )
 
 func TestLiveUpdatesPageUsesSwitchAndHidableInterval(t *testing.T) {
 	router := chi.NewRouter()
-	Mount(router, &Handler{engine: "podman"}, httpx.Timeouts{})
+	newHandler(t, Deps{Engine: "podman"}).Mount(router)
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/settings/live-updates", nil))
 	if response.Code != http.StatusOK {
@@ -36,7 +35,7 @@ func TestLiveUpdatesPageUsesSwitchAndHidableInterval(t *testing.T) {
 
 func TestWebhooksPageLoadsNoSeparateStylesheet(t *testing.T) {
 	router := chi.NewRouter()
-	Mount(router, &Handler{engine: "podman"}, httpx.Timeouts{})
+	newHandler(t, Deps{Engine: "podman"}).Mount(router)
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/settings/webhooks", nil))
 	if response.Code != http.StatusOK {

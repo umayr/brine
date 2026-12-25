@@ -15,7 +15,7 @@ func TestReviewRemovesGoneServicesOnlyWhenAsked(t *testing.T) {
 	for _, target := range []string{"local", "paired"} {
 		t.Run(target, func(t *testing.T) {
 			r := rollbackRig(t, target)
-			r.host.answer = func(req *agentapi.DeployRequest) []*agentapi.PlannedChange {
+			r.host.Answer = func(req *agentapi.DeployRequest) []*agentapi.PlannedChange {
 				old := &agentapi.PlannedChange{Verb: "keep", Services: []string{"postgres"},
 					Detail:   "the recipe no longer has service db; it is still running; it shares web_data with postgres",
 					Resource: &agentapi.DeployResource{Kind: "container", Name: "web_db", Service: "db"}}
@@ -37,12 +37,12 @@ func TestReviewRemovesGoneServicesOnlyWhenAsked(t *testing.T) {
 			if got := r.lastPlanned(); !got.GetPrune() || got.GetRollback() {
 				t.Fatalf("planned %v", got)
 			}
-			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, chosen)}, "take_over": {"on"}}); w.Code != 200 || !r.host.applied.GetRequest().GetPrune() {
+			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, chosen)}, "take_over": {"on"}}); w.Code != 200 || !r.host.Applied.GetRequest().GetPrune() {
 				t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 			}
-			plans := len(r.host.planReqs)
-			_, err := r.svc.Automate(t.Context(), hostdeploy.PlanInput{Stack: "web", Host: "h1", RemoveServices: true}, nil)
-			if !errors.Is(err, hostdeploy.ErrRemoveServicesRequest) || len(r.host.planReqs) != plans {
+			plans := len(r.host.PlanReqs)
+			_, err := r.svc.Automate(t.Context(), hostdeploy.PlanInput{Stack: "web", Host: "h1", DeployOptions: hostdeploy.DeployOptions{RemoveServices: true}}, nil)
+			if !errors.Is(err, hostdeploy.ErrRemoveServicesRequest) || len(r.host.PlanReqs) != plans {
 				t.Fatalf("automate: %v", err)
 			}
 		})

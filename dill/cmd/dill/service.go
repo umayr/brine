@@ -6,11 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"maps"
-	"os"
-	"os/signal"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
@@ -40,7 +37,7 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 		return err
 	}
 	sn := st.Name
-	engine, err := newEngine(ctx, st.Engine, opts)
+	engine, err := st.open(ctx, opts)
 	if err != nil {
 		return err
 	}
@@ -89,6 +86,10 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 	}
 	var errs []error
 	for _, name := range names {
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, err)
+			break
+		}
 		if err := order.Check(order.DeclaredService(name)); err != nil {
 			errs = append(errs, err)
 			continue
@@ -110,7 +111,7 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 		if id == "" {
 			continue
 		}
-		if err := engine.StopService(ctx, id); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
+		if err := dag.StopWhole(ctx, engine, id); err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
 			order.KeepPrerequisites(order.DeclaredService(name))
 			errs = append(errs, &orchestrator.ResourceError{Operation: "stop", Resource: name, ID: id, Err: err})
 		}
@@ -144,9 +145,6 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
-	// So that a restart starts again what it has stopped.
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	cfg, err := loadConfig(ctx, opts)
 	if err != nil {
 		return err
@@ -154,7 +152,7 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	if hasSecretGrants(cfg) && !opts.acceptsSecretFiles() {
 		return config.ErrSecretUnavailable
 	}
-	if ctx, err = resolveSecretFiles(ctx, opts, cfg); err != nil {
+	if err := resolveSecretFiles(opts, cfg); err != nil {
 		return err
 	}
 	selected, err := selectServices(cfg.Services, fs.Args(), !*noDeps)
@@ -187,7 +185,7 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	if err := orchestrator.CheckNotMoving(ctx, engine, stack); err != nil {
 		return err
 	}
-	ids, err := orchestrator.DirectStartIDs(ctx, engine, stack, selected, len(fs.Args()) == 0)
+	ids, err := orchestrator.DirectStartIDs(ctx, engine, stack, selected, cfg.Files, len(fs.Args()) == 0)
 	if err != nil {
 		return config.ErrSecretUnavailable
 	}
@@ -204,9 +202,10 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	for service := range selected {
 		actions[service] = dag.ActionStart
 	}
-	mkSink := dag.MakePullSink(func(service string) dag.PullSink { return &plainPullSink{service: service} })
+	run := dag.Options{Engine: engine, Stack: stack, Timeout: opts.Timeout, Actions: actions, Progress: opts.progress(),
+		PullSink: func(service string) dag.PullSink { return &plainPullSink{service: service} }}
 	// Refuse a missing health check before restart stops anything.
-	if err := g.Preflight(ctx, engine, stack, opts.Timeout, actions, mkSink); err != nil {
+	if err := g.Preflight(ctx, run); err != nil {
 		return err
 	}
 	if err := checkStartStorage(ctx, engine, stack, cfg, selected, fs.Args(), restart); err != nil {
@@ -263,7 +262,7 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 			return errors.Join(failures...)
 		}
 	}
-	return errors.Join(append(failures, g.Run(ctx, engine, stack, opts.Timeout, actions, opts.progress(), mkSink))...)
+	return errors.Join(append(failures, g.Run(ctx, run))...)
 }
 
 // checkStartStorage looks for the storage of what the command starts, before a

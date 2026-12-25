@@ -1,6 +1,6 @@
 # Failures and what to do
 
-Partial cleanup is never success: `down`, `stop`, `rm`, `teardown` and pruning try every independent resource, report each failure and exit nonzero.
+Partial cleanup is never success: `down`, `stop`, `rm`, `teardown` and pruning try every independent container, report each failure and exit nonzero. `down` and `teardown` change nothing if they cannot read all they would take or a container is not the stack's own, and `teardown` goes on to networks, volumes and images only once every container is gone.
 
 | Situation | Do this |
 |---|---|
@@ -51,7 +51,7 @@ Replaced containers are stopped and renamed `NAME.dill-previous`, kept until eve
 Nothing is retried automatically. Inspect before retrying.
 
 - A failed or cancelled **create** may have reached the engine without returning an ID, so the container may exist. The Podman client also retries requests on transport errors, so one failure is not proof that no earlier create happened.
-- **`stop`, `down`, `rm` interrupted:** the engine may still finish the request. Check `dill ps`; running the command again is safe.
+- **`stop`, `down`, `rm` killed, or ended by a second Ctrl-C:** the engine may still finish the request. Check `dill ps`; running the command again is safe.
 - **`teardown --delete-volumes`:** an error other than a refusal means [volume data may be partly gone](data.md#delete-a-stacks-data).
 - **`cp`, `exec` interrupted:** a copy may be partial, and the process in the container may still run.
 

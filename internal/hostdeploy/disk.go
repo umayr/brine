@@ -26,6 +26,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -131,11 +132,7 @@ func (d *DiskUsage) Kept() []UnusedImage {
 }
 
 func (s *Service) diskClient(ctx context.Context, host string) (agentapi.HostServiceClient, *agentapi.DescribeResponse, error) {
-	c, err := s.Dir.Client(host)
-	if err != nil {
-		return nil, nil, err
-	}
-	d, err := c.Describe(ctx, &agentapi.DescribeRequest{})
+	c, d, err := s.connect(ctx, host)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -297,13 +294,11 @@ func (r recorded) of(engine string) (kept map[string]string, ran map[string]bool
 func (s *Service) recordedUse() (recorded, error) {
 	out := recorded{engines: map[string]*engineUse{}}
 	digest := sha256.New()
-	if s.StackState != nil {
-		state, err := s.StackState()
-		if err != nil {
-			return out, err
-		}
-		fmt.Fprintln(digest, state)
+	state, err := s.StackState()
+	if err != nil {
+		return out, err
 	}
+	fmt.Fprintln(digest, state)
 	stacks, err := s.Store.Stacks()
 	if err != nil {
 		return out, err
@@ -316,7 +311,7 @@ func (s *Service) recordedUse() (recorded, error) {
 		// The records of a stack deleted here say what ran, and keep nothing.
 		var born time.Time
 		gone := false
-		if s.Known != nil && len(records) > 0 {
+		if len(records) > 0 {
 			switch born, err = s.Known(stack); {
 			case errors.Is(err, store.ErrStackNotFound):
 				if !s.Store.deleted(stack) {
@@ -386,13 +381,11 @@ func (s *Service) useStamp() string {
 		return ""
 	}
 	var out strings.Builder
-	if s.StackState != nil {
-		state, err := s.StackState()
-		if err != nil {
-			return ""
-		}
-		fmt.Fprintln(&out, state)
+	state, err := s.StackState()
+	if err != nil {
+		return ""
 	}
+	fmt.Fprintln(&out, state)
 	for _, stack := range stacks {
 		at, err := s.Store.Stamp(stack)
 		if err != nil || time.Since(at) < 2*time.Second {
@@ -444,7 +437,7 @@ func recordImages(r *Record) (planned, used []string, err error) {
 	if len(r.Plan) > 0 {
 		plan, err := PlanOf(r)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+			return nil, nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 		}
 		for _, image := range plan.GetImages().GetItems() {
 			add(&planned, image.GetId())
@@ -469,7 +462,7 @@ func (s *Store) Stacks() ([]string, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	var out []string
 	for _, e := range entries {
@@ -624,24 +617,7 @@ func (s *Store) saveRemoval(path string, r *Removal) (string, error) {
 			}
 		}
 	}
-	tmp, err := os.CreateTemp(dir, ".removal-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err = tmp.Write(data); err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), path)
-	}
-	if err == nil {
-		err = syncDir(dir)
-	}
-	return path, err
+	return path, ownerfile.Replace(path, data)
 }
 
 // LastRemoval is the newest record of a removal on host, or nil.
@@ -653,11 +629,11 @@ func (s *Store) LastRemoval(host string) (*Removal, error) {
 	for _, path := range slices.Backward(names) {
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+			return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 		}
 		var r Removal
 		if err := json.Unmarshal(data, &r); err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+			return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 		}
 		if r.Host == host {
 			return &r, nil

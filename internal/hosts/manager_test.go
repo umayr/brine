@@ -17,10 +17,12 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/agentlink"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/agentlink"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const (
@@ -145,16 +147,6 @@ func startAgent(t *testing.T, dir, code string) (host *fakeHost, log *testLog, s
 	return host, log, stop
 }
 
-func eventually(t *testing.T, what string, ok func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		if ok() {
-			return
-		}
-	}
-	t.Fatalf("timed out waiting until %s", what)
-}
-
 func described(m *Manager, name string) func() bool {
 	return func() bool {
 		for _, h := range m.List() {
@@ -179,7 +171,7 @@ func TestPairCallAndReconnect(t *testing.T) {
 			defer ts.Close()
 			agentDir := t.TempDir()
 			host, log, _ := startAgent(t, agentDir, join(t, m, ts.URL, "media", deploy))
-			eventually(t, "the host is described", described(m, "media"))
+			testutil.Eventually(t, "the host is described", described(m, "media"))
 
 			id := m.List()[0].ID
 			client, err := m.Client(id)
@@ -200,7 +192,7 @@ func TestPairCallAndReconnect(t *testing.T) {
 			}
 			m2 := openManager(t, dir)
 			server.set(m2)
-			eventually(t, "the host is back", described(m2, "media"))
+			testutil.Eventually(t, "the host is back", described(m2, "media"))
 			if got := m2.List(); len(got) != 1 || got[0].ID != id || got[0].PairedAt.IsZero() {
 				t.Fatalf("hosts after a restart: %+v", got)
 			}
@@ -233,7 +225,7 @@ func TestBehindTLSProxy(t *testing.T) {
 	proxy := httptest.NewTLSServer(httputil.NewSingleHostReverseProxy(target))
 	defer proxy.Close()
 	startAgent(t, t.TempDir(), join(t, m, proxy.URL, "nas", readOnly))
-	eventually(t, "the host is described", described(m, "nas"))
+	testutil.Eventually(t, "the host is described", described(m, "nas"))
 }
 
 func TestReadOnlyHostRefusesChanges(t *testing.T) {
@@ -241,7 +233,7 @@ func TestReadOnlyHostRefusesChanges(t *testing.T) {
 	ts := httptest.NewServer(m)
 	defer ts.Close()
 	host, log, _ := startAgent(t, t.TempDir(), join(t, m, ts.URL, "nas", readOnly))
-	eventually(t, "the host is described", described(m, "nas"))
+	testutil.Eventually(t, "the host is described", described(m, "nas"))
 	client, err := m.Client(m.List()[0].ID)
 	if err != nil {
 		t.Fatal(err)
@@ -279,13 +271,13 @@ func TestJoinCodeWorksOnceAndExpires(t *testing.T) {
 	defer ts.Close()
 	used := join(t, m, ts.URL, "first", readOnly)
 	startAgent(t, t.TempDir(), used)
-	eventually(t, "the first host is described", described(m, "first"))
+	testutil.Eventually(t, "the first host is described", described(m, "first"))
 
 	refused := func(name, code string) {
 		t.Helper()
 		_, log, stop := startAgent(t, t.TempDir(), code)
 		defer stop()
-		eventually(t, "the "+name+" code is refused", func() bool { return strings.Contains(log.text(), agentlink.ErrNotPaired.Error()) })
+		testutil.Eventually(t, "the "+name+" code is refused", func() bool { return strings.Contains(log.text(), agentlink.ErrNotPaired.Error()) })
 	}
 	refused("used", used)
 
@@ -328,7 +320,7 @@ func TestAgentRefusesAnotherBrine(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, log, stop := startAgent(t, agentDir, code)
-	eventually(t, "the agent refuses", func() bool { return strings.Contains(log.text(), agentlink.ErrWrongBrine.Error()) })
+	testutil.Eventually(t, "the agent refuses", func() bool { return strings.Contains(log.text(), agentlink.ErrWrongBrine.Error()) })
 	stop()
 	if seen != nil {
 		t.Error("the agent gave its join secret to another Brine")
@@ -344,7 +336,7 @@ func TestRevokeEndsTheConnectionForGood(t *testing.T) {
 	ts := httptest.NewServer(m)
 	defer ts.Close()
 	_, log, _ := startAgent(t, t.TempDir(), join(t, m, ts.URL, "nas", deploy))
-	eventually(t, "the host is described", described(m, "nas"))
+	testutil.Eventually(t, "the host is described", described(m, "nas"))
 	id := m.List()[0].ID
 	// A pairing ID is never "local", the name of Brine's own machine.
 	if !validID(id) {
@@ -363,7 +355,7 @@ func TestRevokeEndsTheConnectionForGood(t *testing.T) {
 	if err := m.Revoke(t.Context(), id); !errors.Is(err, ErrNotFound) {
 		t.Errorf("second revoke: %v", err)
 	}
-	eventually(t, "the agent is refused", func() bool { return strings.Contains(log.text(), agentlink.ErrNotPaired.Error()) })
+	testutil.Eventually(t, "the agent is refused", func() bool { return strings.Contains(log.text(), agentlink.ErrNotPaired.Error()) })
 	if reopened := openManager(t, dir); len(reopened.List()) != 0 {
 		t.Error("the host is still saved")
 	}
@@ -378,12 +370,12 @@ func TestSecondCommandUpdatesTheHost(t *testing.T) {
 	agentDir := t.TempDir()
 	first := join(t, m, ts.URL, "old name", readOnly)
 	_, _, stop := startAgent(t, agentDir, first)
-	eventually(t, "the host is described", described(m, "old name"))
+	testutil.Eventually(t, "the host is described", described(m, "old name"))
 	id := m.List()[0].ID
 	stop()
 
 	startAgent(t, agentDir, join(t, m, ts.URL, "new name", deploy))
-	eventually(t, "the host has its new access", func() bool {
+	testutil.Eventually(t, "the host has its new access", func() bool {
 		h, _ := m.Get(id)
 		return h.Name == "new name" && h.Description.GetAccess() == deploy
 	})
@@ -398,16 +390,16 @@ func TestNewConnectionReplacesTheOldOne(t *testing.T) {
 	defer ts.Close()
 	agentDir := t.TempDir()
 	startAgent(t, agentDir, join(t, m, ts.URL, "nas", readOnly))
-	eventually(t, "the host is described", described(m, "nas"))
+	testutil.Eventually(t, "the host is described", described(m, "nas"))
 	id := m.List()[0].ID
 	old, _ := m.Client(id)
 
 	startAgent(t, agentDir, "")
-	eventually(t, "the old connection ends", func() bool {
+	testutil.Eventually(t, "the old connection ends", func() bool {
 		_, err := old.Describe(t.Context(), &agentapi.DescribeRequest{})
 		return err != nil
 	})
-	eventually(t, "the host answers again", func() bool {
+	testutil.Eventually(t, "the host answers again", func() bool {
 		client, err := m.Client(id)
 		if err != nil {
 			return false
@@ -424,7 +416,7 @@ func TestBadSecondCommandKeepsThePairing(t *testing.T) {
 	defer ts.Close()
 	agentDir := t.TempDir()
 	_, _, stop := startAgent(t, agentDir, join(t, m, ts.URL, "nas", readOnly))
-	eventually(t, "the host is described", described(m, "nas"))
+	testutil.Eventually(t, "the host is described", described(m, "nas"))
 	stop()
 
 	stale := join(t, m, ts.URL, "stale", deploy)
@@ -433,9 +425,9 @@ func TestBadSecondCommandKeepsThePairing(t *testing.T) {
 	m.mu.Unlock()
 	elsewhere := join(t, openManager(t, t.TempDir()), ts.URL, "elsewhere", deploy)
 	for _, code := range []string{stale, elsewhere, "brine1.damaged"} {
-		eventually(t, "the host is disconnected", func() bool { return !m.List()[0].Connected })
+		testutil.Eventually(t, "the host is disconnected", func() bool { return !m.List()[0].Connected })
 		_, log, stop := startAgent(t, agentDir, code)
-		eventually(t, "the host is back", func() bool { return m.List()[0].Connected })
+		testutil.Eventually(t, "the host is back", func() bool { return m.List()[0].Connected })
 		client, err := m.Client(m.List()[0].ID)
 		if err != nil {
 			t.Fatal(err)
@@ -466,14 +458,14 @@ func TestNewCodeSurvivesAnOutage(t *testing.T) {
 	defer ts.Close()
 	agentDir := t.TempDir()
 	_, _, stop := startAgent(t, agentDir, join(t, m, ts.URL, "nas", readOnly))
-	eventually(t, "the host is described", described(m, "nas"))
+	testutil.Eventually(t, "the host is described", described(m, "nas"))
 	stop()
 
 	server.set(down)
 	_, log, _ := startAgent(t, agentDir, join(t, m, ts.URL, "renamed", deploy))
-	eventually(t, "the agent has tried", func() bool { return strings.Contains(log.text(), "trying again") })
+	testutil.Eventually(t, "the agent has tried", func() bool { return strings.Contains(log.text(), "trying again") })
 	server.set(m)
-	eventually(t, "the new code is used", func() bool {
+	testutil.Eventually(t, "the new code is used", func() bool {
 		hosts := m.List()
 		return hosts[0].Name == "renamed" && hosts[0].Description.GetAccess() == deploy
 	})
@@ -742,7 +734,7 @@ func TestCreateJoinChecksItsInput(t *testing.T) {
 	} {
 		request := good
 		change(&request)
-		var invalid ErrInvalidJoin
+		var invalid InvalidJoinError
 		if _, err := m.CreateJoin(t.Context(), request); !errors.As(err, &invalid) {
 			t.Errorf("%s: %v", name, err)
 		}
@@ -765,7 +757,7 @@ func TestOnlyACommandMovesJoinedAt(t *testing.T) {
 	defer ts.Close()
 	agentDir := t.TempDir()
 	_, _, stop := startAgent(t, agentDir, join(t, m, ts.URL, "nas", deploy))
-	eventually(t, "the host is described", described(m, "nas"))
+	testutil.Eventually(t, "the host is described", described(m, "nas"))
 	first := m.List()[0]
 	if first.JoinedAt.IsZero() {
 		t.Fatal("no join time")
@@ -774,7 +766,7 @@ func TestOnlyACommandMovesJoinedAt(t *testing.T) {
 
 	// The same agent comes back, as after a network blip.
 	_, _, stop = startAgent(t, agentDir, "")
-	eventually(t, "the host is back", func() bool {
+	testutil.Eventually(t, "the host is back", func() bool {
 		h, _ := m.Get(first.ID)
 		return h.Connected && h.ConnectedAt.After(first.ConnectedAt)
 	})
@@ -789,7 +781,7 @@ func TestOnlyACommandMovesJoinedAt(t *testing.T) {
 	}
 	found := regexp.MustCompile(`BRINE_JOIN=(\S+) `).FindStringSubmatch(command.Command)
 	startAgent(t, agentDir, found[1])
-	eventually(t, "the new command is used", func() bool {
+	testutil.Eventually(t, "the new command is used", func() bool {
 		h, _ := m.Get(first.ID)
 		return h.Connected && !h.JoinedAt.Before(command.CreatedAt)
 	})

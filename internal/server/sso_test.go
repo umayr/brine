@@ -16,7 +16,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/auth/oidctest"
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 var providerRoutes = []string{
@@ -29,33 +29,30 @@ type ssoServer struct {
 	p *oidctest.Provider
 }
 
-func newSSOServer(t *testing.T) *ssoServer {
+func newSSOServer(t *testing.T, with ...func(*config.Config)) *ssoServer {
 	t.Helper()
 	root := backupTestRoot(t)
 	dataDir := filepath.Join(root, "data")
-	if err := os.Mkdir(dataDir, 0700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Mkdir(dataDir, 0700))
 	authn, creds, _, err := auth.NewWithCredentials(auth.Config{}, dataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := authn.EnablePeople(dataDir); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, authn.EnablePeople(dataDir))
 	p := oidctest.New(t)
 	secret := filepath.Join(root, "client-secret")
-	if err := os.WriteFile(secret, []byte(oidctest.ClientSecret), 0600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, secret, oidctest.ClientSecret)
 	if err := authn.EnableOIDC(auth.OIDCConfig{PublicURL: "http://127.0.0.1:8080", Issuer: p.URL, ClientID: oidctest.ClientID, ClientSecretFile: secret,
 		OwnerGroup: "owners", ViewerGroup: "viewers"}); err != nil {
 		t.Fatal(err)
 	}
 	cfg := config.Default()
 	cfg.DataDir, cfg.BackupDir = dataDir, filepath.Join(root, "backups")
+	for _, set := range with {
+		set(cfg)
+	}
 	f := &classFixture{authn: authn, ownerToken: creds.APIToken, password: creds.Password}
-	f.s = New(cfg, agent.NewLocalAgent(quietEngine{}, dill.New()), nil, nil, nil, authn)
+	f.s = newServer(t, Deps{Config: cfg, Agent: agent.NewLocalAgent(quietEngine{}, nil), Auth: authn})
 	f.owner = f.signIn(t, creds.User, creds.Password)
 	return &ssoServer{f, p}
 }

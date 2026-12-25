@@ -1,33 +1,56 @@
 package web
 
 import (
-	"bufio"
 	"cmp"
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
 
 	"github.com/distribution/reference"
+
 	"github.com/umayr/brine/internal/engine"
 )
 
-func (h *Handler) imageList(w http.ResponseWriter, r *http.Request) {
+// objectPages are the engines' images, networks, volumes and disk use.
+type objectPages struct {
+	*Handler
+	networkRange string // the file with the range for new networks
+}
+
+func (h *objectPages) routes(r router) {
+	r.short.Get("/images", h.imageList)
+	r.short.Get("/web/images", h.imageRows)
+	r.long.Post("/web/images/pull", h.imagePull)
+	r.long.Post("/web/hosts/{host}/images/pull", h.hostImagePull)
+	r.long.Post("/web/hosts/{host}/images/{id}/remove", h.hostImageRemove)
+	r.short.Get("/images/disk", h.diskPage)
+	// The engine's disk usage call is slow on a big engine.
+	r.long.Get("/web/disk", h.diskUsage)
+	r.long.Post("/web/disk/remove", h.diskRemove)
+	r.short.Get("/resources", h.resourceInventory)
+	r.short.Get("/web/networks/new", h.networkForm)
+	// The host checks, then asks its engine.
+	r.long.Post("/web/networks", h.networkCreate)
+	r.long.Post("/web/networks/remove", h.networkRemove)
+	r.short.Post("/settings/general/network-range", h.settingsNetworkRange)
+}
+
+func (h *objectPages) imageList(w http.ResponseWriter, r *http.Request) {
 	data := &imageListData{
-		pageData:            pageData{Page: "images"},
-		RegistryCredentials: h.agent != nil && engine.Offers[engine.RegistryCredentialPuller](h.agent.Engine()),
+		pageData:            h.head(r, "images"),
+		RegistryCredentials: engine.Offers[engine.RegistryCredentialPuller](h.Agent.Engine()),
 	}
-	if h.groupsOn(r) {
-		groups, choices, ok := h.groupsPage(w, r, kindImages)
+	if h.fleetOn(r) {
+		groups, choices, ok := h.containers.groupsPage(w, r, kindImages)
 		if !ok {
 			return
 		}
 		data.Groups, data.HostChoices = groups, choices
 		data.PullHosts = h.pullHosts(r.Context(), r.URL.Query().Get("host"))
 	}
-	h.render(w, r, "images/index.html", data)
+	h.render(w, "images/index.html", data)
 }
 
 // --- HTMX partials ---
@@ -99,20 +122,20 @@ func fullName(name string) string {
 	return reference.TagNameOnly(named).String()
 }
 
-func (h *Handler) imageRows(w http.ResponseWriter, r *http.Request) {
-	images, err := h.agent.Engine().ListImages(r.Context())
+func (h *objectPages) imageRows(w http.ResponseWriter, r *http.Request) {
+	images, err := h.Agent.Engine().ListImages(r.Context())
 	if err != nil {
-		h.renderPartial(w, r, "image-list-error", err.Error())
+		h.render(w, "image-list-error", err.Error())
 		return
 	}
-	containers, containerErr := h.agent.Engine().ListContainers(r.Context())
+	containers, containerErr := h.Agent.Engine().ListContainers(r.Context())
 	rows, unsure := imageUsers(images, containers)
-	h.renderPartial(w, r, "image-rows", imageRowsData{may: mayOf(r), Images: rows, UsedByUnavailable: unsure || containerErr != nil})
+	h.render(w, "image-rows", imageRowsData{may: mayOf(r), Images: rows, UsedByUnavailable: unsure || containerErr != nil})
 }
 
 // imagePull sends one notice to the HTMX form after reading the engine response.
 // The separate API endpoint retains its existing streaming response.
-func (h *Handler) imagePull(w http.ResponseWriter, r *http.Request) {
+func (h *objectPages) imagePull(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	r.Body = http.MaxBytesReader(w, r.Body, 24*1024)
 	if err := r.ParseForm(); err != nil {
@@ -126,7 +149,7 @@ func (h *Handler) imagePull(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
-	pull := h.agent.Engine().PullImage
+	pull := h.Agent.Engine().PullImage
 	registry, username, password := r.PostForm.Get("registry"), r.PostForm.Get("registry_user"), r.PostForm.Get("registry_password")
 	for _, field := range []string{"registry", "registry_user", "registry_password"} {
 		if len(r.PostForm[field]) > 1 || r.URL.Query().Has(field) {
@@ -143,14 +166,14 @@ func (h *Handler) imagePull(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "A CSRF header is required for registry credentials", http.StatusForbidden)
 			return
 		}
-		live, release, ok := h.auth.SessionContext(r)
+		live, release, ok := h.Auth.SessionContext(r)
 		if !ok {
 			http.Error(w, "Sign in to use registry credentials", http.StatusForbidden)
 			return
 		}
 		defer release()
 		ctx = live
-		credentialPull, ok := h.agent.Engine().(engine.RegistryCredentialPuller)
+		credentialPull, ok := h.Agent.Engine().(engine.RegistryCredentialPuller)
 		if !ok {
 			h.renderAlert(w, "error", "This engine does not support per-pull registry credentials.")
 			return
@@ -181,7 +204,7 @@ func (h *Handler) imagePull(w http.ResponseWriter, r *http.Request) {
 	}
 	defer rc.Close()
 
-	reportedError, completeProgress := scanImagePullProgress(rc)
+	reportedError, completeProgress := engine.ReadPullProgress(rc)
 	switch {
 	case reportedError != "" && registry == "" && pullReason(reportedError) != "":
 		h.renderAlert(w, "error", "The image was not pulled. "+pullReason(reportedError))
@@ -196,41 +219,20 @@ func (h *Handler) imagePull(w http.ResponseWriter, r *http.Request) {
 
 const imagePullUnconfirmed = "Image pull could not be confirmed. Refresh image inventory and check the local engine before retrying."
 
-// Docker-compatible pulls report progress as newline-delimited JSON records.
-// Unknown records make completion uncertain; later reported errors still count.
-// Clean progress EOF is not evidence that the image is in local inventory.
-func readImagePullProgress(r io.Reader) (reportedError, completeProgress bool) {
-	said, completeProgress := scanImagePullProgress(r)
-	return said != "", completeProgress
+type imageListData struct {
+	pageData
+	// RegistryCredentials is whether the engine can pull with them.
+	RegistryCredentials bool
+	// Groups is empty unless hosts are paired; the page is then the plain list.
+	Groups      []hostGroup
+	HostChoices []scopeChoice
+	// PullHosts is the Host select of the pull dialog, only when groups are on.
+	PullHosts []pullHost
 }
 
-// scanImagePullProgress is [readImagePullProgress] with what the error said.
-func scanImagePullProgress(r io.Reader) (reportedError string, completeProgress bool) {
-	scanner := bufio.NewScanner(r)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	var seenProgress, unrecognized bool
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-		var record struct {
-			Status      string
-			Error       string
-			ErrorDetail struct{ Message string }
-		}
-		if json.Unmarshal([]byte(line), &record) != nil {
-			unrecognized = true
-			continue
-		}
-		if record.Error != "" || record.ErrorDetail.Message != "" {
-			return cmp.Or(record.ErrorDetail.Message, record.Error), false
-		}
-		if record.Status != "" {
-			seenProgress = true
-		} else {
-			unrecognized = true
-		}
-	}
-	return "", seenProgress && !unrecognized && scanner.Err() == nil
+// pullHost is a host the pull dialog offers. A host that cannot pull is listed
+// with the reason and is disabled.
+type pullHost struct {
+	ID, Name, Why string
+	Selected      bool
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"maps"
 	"slices"
 	"time"
@@ -63,8 +62,7 @@ func (h *Host) prepareStart(ctx context.Context, request Request) (*starting, er
 	if err != nil {
 		return nil, err
 	}
-	files, err := h.secretFiles(ctx, ev)
-	if err != nil {
+	if err := h.secretFiles(ctx, ev); err != nil {
 		return nil, err
 	}
 	engine, err := h.connect(ctx)
@@ -76,7 +74,7 @@ func (h *Host) prepareStart(ctx context.Context, request Request) (*starting, er
 	if err != nil {
 		return nil, err
 	}
-	return h.observeStart(config.WithSecretFiles(ctx, files), ev, engine, engineID)
+	return h.observeStart(ctx, ev, engine, engineID)
 }
 
 // selection is the services a start or restart is about: those named and what
@@ -153,7 +151,7 @@ func (h *Host) observeStart(ctx context.Context, ev *evaluated, engine orchestra
 		}
 		states[name] = status.State
 	}
-	ids, err := orchestrator.DirectStartIDs(ctx, engine, stack, selected, len(request.Services) == 0)
+	ids, err := orchestrator.DirectStartIDs(ctx, engine, stack, selected, cfg.Files, len(request.Services) == 0)
 	switch {
 	case errors.Is(err, orchestrator.ErrPrivilegeDenied):
 		return nil, &Error{Reason: ReasonPrivilegeRequired, Detail: "start and restart do not run privileged services"}
@@ -189,7 +187,7 @@ func (h *Host) observeStart(ctx context.Context, ev *evaluated, engine orchestra
 	}
 	// A dependency that has to be healthy must be able to say so, before a
 	// restart stops anything.
-	if err := out.graph.Preflight(ctx, engine, stack, ev.timeout(), actions, discardSinks); err != nil {
+	if err := out.graph.Preflight(ctx, dag.Options{Engine: engine, Stack: stack, Timeout: ev.timeout(), Actions: actions}); err != nil {
 		return fail(err)
 	}
 	if out.order, err = dag.NewRemovalOrder(cfg, stack); err != nil {
@@ -239,12 +237,3 @@ func (ev *evaluated) timeout() time.Duration {
 	}
 	return defaultTimeout
 }
-
-// discardSinks drops the progress of pulls, of which a start has none.
-func discardSinks(string) dag.PullSink { return discard{} }
-
-type discard struct{ io.Writer }
-
-func (discard) Write(p []byte) (int, error) { return len(p), nil }
-func (discard) Begin()                      {}
-func (discard) Done()                       {}

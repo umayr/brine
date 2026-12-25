@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"github.com/umayr/brine/internal/ownerfile"
 )
 
 // Who changed what a plan of a stack reads is kept until a deploy that was
@@ -46,6 +48,19 @@ func (s *FSStore) RecordChange(name, by string) error {
 	return s.writeMetaRaw(stack)
 }
 
+// RecordMaker records who made the stack that was made just now, under its lock.
+// A second person approves only what somebody is known to have written, so when
+// that fails the stack is taken back. The error says whether it is gone.
+func (s *FSStore) RecordMaker(name, by string) error {
+	if s.RecordChange(name, by) == nil {
+		return nil
+	}
+	if s.Delete(name) != nil {
+		return errors.New("stack created, but who made it could not be saved")
+	}
+	return errors.New("stack not created: who made it could not be saved")
+}
+
 // RecordGlobalChange is RecordChange for what every stack reads.
 func (s *FSStore) RecordGlobalChange(by string) error {
 	if by == "" {
@@ -62,16 +77,7 @@ func (s *FSStore) RecordGlobalChange(by string) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(s.dataDir, ".global-changes-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), filepath.Join(s.dataDir, globalChanges))
+	return ownerfile.Replace(filepath.Join(s.dataDir, globalChanges), data)
 }
 
 func (s *FSStore) readGlobalChanges() (map[string]time.Time, error) {

@@ -11,8 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"google.golang.org/protobuf/encoding/protojson"
-
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/secretfiles"
 )
@@ -51,8 +49,8 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	} else if blocking != nil {
 		return nil, &NotCheckedError{"request " + blocking.RequestID + " has no final answer yet"}
 	}
-	req := &agentapi.DeployRequest{}
-	if err := protojson.Unmarshal(rec.Request, req); err != nil || req.GetRecipe() == nil || req.GetRecipe().GetSnapshotId() != rec.SnapshotID {
+	req := rec.request()
+	if req.GetRecipe() == nil || req.GetRecipe().GetSnapshotId() != rec.SnapshotID {
 		return nil, &NotCheckedError{"the last deploy's request cannot be read"}
 	}
 	if digest, err := s.Store.Digest(variables); err != nil {
@@ -60,21 +58,14 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	} else if digest != rec.VariablesDigest {
 		return nil, &NotCheckedError{"variables changed, and the earlier values are not kept"}
 	}
-	type described struct {
-		client agentapi.HostServiceClient
-		desc   *agentapi.DescribeResponse
-	}
-	d, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (described, error) {
-		c, desc, err := s.describe(ctx, rec.Host, ActionUp)
-		return described{c, desc}, err
-	})
+	client, desc, err := s.describeInTime(ctx, rec.Host, ActionUp)
 	if err != nil {
 		return nil, err
 	}
-	if engine := d.desc.GetEngine().GetId(); engine != rec.EngineID {
+	if engine := desc.GetEngine().GetId(); engine != rec.EngineID {
 		return nil, &NotCheckedError{"the host's engine changed since the last deploy"}
 	}
-	if pinned(req) && !supportOf(d.desc).PinnedImages {
+	if pinned(req) && !supportOf(desc).PinnedImages {
 		return nil, &NotCheckedError{"this host's agent cannot plan with the recorded images"}
 	}
 	req.Recipe.Variables = variables
@@ -86,7 +77,7 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	// What was done once to saved data is not asked again: a restore would plan
 	// to recreate its service. The images it ran stay.
 	req.Restore, req.AcceptData, req.SkipSnapshots, req.RemoveSnapshots = nil, nil, nil, false
-	plan, err := s.planAsk(ctx, d.client, req)
+	plan, err := s.planAsk(ctx, client, req)
 	if err != nil && agentapi.ReasonOf(err) == agentapi.ReasonNotFound {
 		return nil, &NotCheckedError{"the last deploy's files are no longer on the host"}
 	}

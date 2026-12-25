@@ -58,7 +58,7 @@ func TestAPIFailedJobCarriesItsOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(lab.Close)
-	s.EnableHosts(logDir{syntheticDir{host}, logs}, lab.Manager())
+	s = remake(t, s, pairedWith(logDir{syntheticDir{host}, logs}, lab.Manager()))
 	id := strings.Repeat("a", 64)
 	host.outcome, host.reason = "failed", "job_failed"
 	host.resources = []*agentapi.ResourceResult{{

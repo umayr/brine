@@ -1,3 +1,7 @@
+// Package orchestrator is Docker and Podman behind one interface: what a
+// container has, and each single change to one. It must not know the order of a
+// deployment, nor change what CheckOwnership does not find to be the stack's.
+// Start at Engine and LiveConfig; docker.go and podman.go implement them.
 package orchestrator
 
 import (
@@ -167,20 +171,33 @@ type LogOptions struct {
 	Timestamps bool
 }
 
-// Engine defines the methods required by Dill to manage containers.
+// Engine is all that Dill does with Docker or Podman. A function that needs
+// little asks for one of the smaller interfaces instead.
 // Requests must honor their operation context, not the engine initialization
 // context: failure cleanup can use a fresh context after deployment cancellation.
 type Engine interface {
+	ImageKeeper
+	JobEngine
+	StateMarkerEngine
+	SnapshotMarkerEngine
+	MoveEngine
+
+	// Identity is what tells engines apart: a daemon's ID, or where its storage
+	// is and, for a rootless one, the user it runs as.
+	Identity(context.Context) (daemonID, graphRoot string, rootlessUID uint32, err error)
+
 	// PullImage pulls the named image from its registry, writing download
 	// progress to w. Implementations write one line per progress update.
-	PullImage(ctx context.Context, image string, w io.Writer) error
+	PullImage(ctx context.Context, image string, o PullOptions, w io.Writer) error
 
-	// ImageExists reports whether the image is already present locally.
-	ImageExists(ctx context.Context, image string) (bool, error)
+	// ImageExists reports whether the image is already present locally, and is of
+	// the platform ("linux/arm64") if one is named.
+	ImageExists(ctx context.Context, image, platform string) (bool, error)
 
 	// LocalImageID returns the ID of the locally available image, or "" when
-	// the image is not present locally. It never pulls.
-	LocalImageID(ctx context.Context, image string) (string, error)
+	// the image is not present locally or is of another platform than the one
+	// named. It never pulls.
+	LocalImageID(ctx context.Context, image, platform string) (string, error)
 
 	// ImageHealthTest returns the HEALTHCHECK test of a local image, or nil when
 	// the image defines none. It never pulls.
@@ -189,7 +206,7 @@ type Engine interface {
 	// StartService creates and starts the container for svc.
 	// stackName is used as the dill.stack label value for later teardown scoping.
 	// Returns the container ID on success.
-	StartService(ctx context.Context, name string, svc *config.Service, stackName string) (string, error)
+	StartService(ctx context.Context, name string, svc *config.Service, stackName string, o StartOptions) (string, error)
 
 	// ProbeService creates, without starting, a throwaway container with svc's
 	// mounts, devices, image and options and no network, then removes it with its
@@ -197,7 +214,7 @@ type Engine interface {
 	// is stood in for by an anonymous volume. A rejected create returns a
 	// *ProbeError, and a mount without the storage marker it expects a
 	// *StorageError.
-	ProbeService(ctx context.Context, name string, svc *config.Service, stackName string) error
+	ProbeService(ctx context.Context, name string, svc *config.Service, stackName string, o StartOptions) error
 
 	// RemoveProbes removes probe containers an earlier run of the stack left.
 	RemoveProbes(ctx context.Context, stackName string) error
@@ -210,6 +227,9 @@ type Engine interface {
 
 	// RemoveService removes the stopped container identified by name or ID.
 	RemoveService(ctx context.Context, name string) error
+
+	// RenameContainer gives the container with this ID another name.
+	RenameContainer(ctx context.Context, id, name string) error
 
 	// IsReady looks up a container by name or ID and reports whether it is usable.
 	// If hasHealthCheck is true, the container must reach "healthy" status;
@@ -252,6 +272,61 @@ type Engine interface {
 	// ListStackVolumes returns the volumes labelled as owned by the stack.
 	ListStackVolumes(ctx context.Context, stackName string) ([]string, error)
 
+	// ListStackNetworks names the networks Dill manages for the stack: its own
+	// and the declared ones.
+	ListStackNetworks(ctx context.Context, stackName string) ([]string, error)
+
+	// InspectNetwork returns nil, nil when the network does not exist.
+	InspectNetwork(ctx context.Context, name string) (*NetworkInfo, error)
+
+	// CheckNetworkAttachments and the checks below refuse, before any change,
+	// what this engine cannot do with a service.
+	CheckNetworkAttachments(service string, attachments int) error
+	CheckNetworkAddressing(ctx context.Context, service string, nets []config.ResolvedNetwork) error
+	CheckDevices(ctx context.Context, service string, devices []config.Device) error
+
+	// PlanVolume and PlanNetwork say what a deployment would do with a declared
+	// one. A missing external one, or a foreign managed one, is an error.
+	PlanVolume(ctx context.Context, name, stackName string, v config.VolumeDeclaration) (string, error)
+	PlanNetwork(ctx context.Context, stackName string, r config.ResolvedNetwork) (string, error)
+
+	// EnsureAddressedNetworks creates the networks among nets that declare a
+	// driver or subnets.
+	EnsureAddressedNetworks(ctx context.Context, stackName string, nets []config.ResolvedNetwork) error
+
+	// SecretFilesSupported returns ErrSecretFilesUnsupported when the engine
+	// cannot mount secret files.
+	SecretFilesSupported(context.Context) error
+
+	// StartsUnlessStopped reports whether the engine starts a container with
+	// restart policy unless-stopped after a reboot.
+	StartsUnlessStopped(context.Context) (bool, error)
+
+	// ImageUser returns the user a local image runs as.
+	ImageUser(ctx context.Context, image string) (string, error)
+
+	// ListPublishedPorts lists the host ports of running containers.
+	ListPublishedPorts(context.Context) ([]PublishedPort, error)
+	// ListComposeMounts lists the mounts of the running containers that carry a
+	// Compose project label.
+	ListComposeMounts(context.Context) ([]ComposeMount, error)
+	// ListComposeContainers lists every container of a Compose project.
+	ListComposeContainers(ctx context.Context, project string) ([]ProjectContainer, error)
+
+	// HostIdentity is the hostname and kernel release of the engine's machine.
+	HostIdentity(context.Context) (hostname, kernel string, err error)
+	// EngineName is "docker" or "podman", and CLIEndpoint where its command
+	// reaches this engine.
+	EngineName() string
+	CLIEndpoint() string
+	// DiagnosticVersion is the engine's version, or "unknown".
+	DiagnosticVersion(context.Context) string
+
 	// Close releases any resources held by the engine client.
 	Close() error
 }
+
+var (
+	_ Engine = (*DockerEngine)(nil)
+	_ Engine = (*PodmanEngine)(nil)
+)

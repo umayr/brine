@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,6 +10,7 @@ import (
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A Restore data is done once: the check plans the deploy it left without it,
@@ -19,14 +19,14 @@ func TestDriftAfterARestore(t *testing.T) {
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := dataRig(t, target)
-			r.host.steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "restore", SnapshotId: savedID, ImageId: "sha256:old"}}
+			r.host.Steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "restore", SnapshotId: savedID, ImageId: "sha256:old"}}
 			id := requestID(t, r.plan(restorePlan()))
 			if w := r.post("/web/stacks/web/host/apply", map[string][]string{"request": {id}, "confirm": {"web"}}); w.Code != 200 {
 				t.Fatalf("restore: %d %s", w.Code, w.Body.String())
 			}
-			r.host.steps = nil
+			r.host.Steps = nil
 			// As Dill plans it: a request that restores replaces the service.
-			r.host.answer = func(req *agentapi.DeployRequest) []*agentapi.PlannedChange {
+			r.host.Answer = func(req *agentapi.DeployRequest) []*agentapi.PlannedChange {
 				verb := "none"
 				if len(req.GetRestore()) > 0 {
 					verb = "recreate"
@@ -41,7 +41,7 @@ func TestDriftAfterARestore(t *testing.T) {
 				t.Fatalf("planned without the restored image: %v", got)
 			}
 			// What the records do not explain stays.
-			r.host.answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
+			r.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
 				return []*agentapi.PlannedChange{plannedContainer("web", "recreate", "env")}
 			}
 			if body := r.drift(t, "?fresh=1"); !strings.Contains(body, "changed outside Brine") {
@@ -91,9 +91,7 @@ func (r *deployRig) managedSecrets(t *testing.T, external string, names ...strin
 	for _, name := range names {
 		required = append(required, secretfiles.Requirement{Name: name, Mode: "0400"})
 		binding := &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}
-		if err := m.Store.Set("web", name, revision, "test", binding); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, m.Store.Set("web", name, revision, "test", binding))
 		revision++
 	}
 	target := secretfiles.RemoteTarget("h1")
@@ -104,12 +102,8 @@ func (r *deployRig) managedSecrets(t *testing.T, external string, names ...strin
 		t.Fatalf("write: %v", err)
 	}
 	// The deploy that succeeded is the one that needed these.
-	if err := m.Store.Submitted("web", target, "deploy", required); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.Store.Succeeded("web", target, "deploy"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, m.Store.Submitted("web", target, "deploy", required))
+	testutil.OK(t, m.Store.Succeeded("web", target, "deploy"))
 	r.svc.Secrets = m
 	return dir
 }
@@ -130,28 +124,22 @@ func TestDriftOfASecretFile(t *testing.T) {
 			// The deploy also needed a file that Brine has no binding for.
 			target := secretfiles.RemoteTarget("h1")
 			required := []secretfiles.Requirement{{Name: "other", Mode: "0400"}, {Name: "token", Mode: "0400"}}
-			if err := r.svc.Secrets.Store.Submitted("web", target, "mixed", required); err != nil {
-				t.Fatal(err)
-			}
-			if err := r.svc.Secrets.Store.Succeeded("web", target, "mixed"); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, r.svc.Secrets.Store.Submitted("web", target, "mixed", required))
+			testutil.OK(t, r.svc.Secrets.Store.Succeeded("web", target, "mixed"))
 		}, "secret_files"},
 		"all from elsewhere": {func(t *testing.T, r *deployRig) {
 			r.managedSecrets(t, "token", "token")
 		}, "changed"},
 		"unreadable": {func(t *testing.T, r *deployRig) {
 			dir := r.managedSecrets(t, "", "token")
-			if err := os.WriteFile(filepath.Join(dir, "managed-secrets", "bindings.json"), []byte("{"), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.Write(t, filepath.Join(dir, "managed-secrets", "bindings.json"), "{")
 		}, "changed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := deployedRig(t)
-			r.handler.EnableMetrics(r.svc.Store)
+			r.handler.Metrics = true
 			tc.setup(t, r)
-			r.host.answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange { return changed }
+			r.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange { return changed }
 			body := r.drift(t, "")
 			if !strings.Contains(body, `data-drift="`+tc.want+`"`) {
 				t.Fatalf("want %s: %s", tc.want, body)
@@ -183,7 +171,7 @@ func TestDriftOfAServiceThatFollows(t *testing.T) {
 		"follows an unexplained one": {[]*agentapi.PlannedChange{plannedContainer("a", "recreate", "env"), follows("b", "a", "recreate")}, "changed"},
 		"follows none":               {[]*agentapi.PlannedChange{follows("b", "a", "recreate")}, "changed"},
 	} {
-		r.host.answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange { return tc.changes }
+		r.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange { return tc.changes }
 		if body := r.drift(t, "?fresh=1"); !strings.Contains(body, `data-drift="`+tc.want+`"`) {
 			t.Errorf("%s: %s", name, body)
 		}

@@ -57,12 +57,9 @@ func (s stackRecipe) From() string {
 func (s stackRecipe) offered() bool { return s.State == recipeNewer || s.State == recipeSkipped }
 
 // recipeOf reads what is kept with the stack and what its catalog has now.
-func (h *Handler) recipeOf(stack *store.Stack) (out stackRecipe) {
+func (h *catalogPages) recipeOf(stack *store.Stack) (out stackRecipe) {
 	out.State = recipeNone
-	if h.catalogSources == nil {
-		return out
-	}
-	tie, ok, err := h.catalogSources.Tie(stack.Name, stack.CreatedAt)
+	tie, ok, err := h.Catalogs.Tie(stack.Name, stack.CreatedAt)
 	if err != nil {
 		out.State = recipeUnknown
 		return out
@@ -144,12 +141,12 @@ func (m recipeMerge) result(choose func(int) string) (string, bool) {
 }
 
 // mergeRecipe merges, or says why this stack cannot take the recipe.
-func (h *Handler) mergeRecipe(ctx context.Context, stack *store.Stack, s stackRecipe) (m recipeMerge, refused string) {
+func (h *catalogPages) mergeRecipe(ctx context.Context, stack *store.Stack, s stackRecipe) (m recipeMerge, refused string) {
 	refuse := func(why string) (recipeMerge, string) { return recipeMerge{}, why }
 	if stack.Git != nil {
 		return refuse("This stack is from Git now, so it takes no recipe from the catalog.")
 	}
-	held, err := h.store.AgentUnseen(stack.Name)
+	held, err := h.Stacks.AgentUnseen(stack.Name)
 	switch {
 	case err != nil:
 		return refuse("Whether an agent wrote this stack's source cannot be read.")
@@ -157,7 +154,7 @@ func (h *Handler) mergeRecipe(ctx context.Context, stack *store.Stack, s stackRe
 		return refuse("An agent wrote source of this stack that nobody has applied yet. Plan and apply it first.")
 	}
 	m.File = stack.EffectiveEntrypoint()
-	m.Mine, err = h.editorReadFile(stack.Name, m.File)
+	m.Mine, err = h.editor.editorReadFile(stack.Name, m.File)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return refuse("The stack's entrypoint " + m.File + " is gone.")
@@ -166,10 +163,7 @@ func (h *Handler) mergeRecipe(ctx context.Context, stack *store.Stack, s stackRe
 	case store.IsBinary([]byte(m.Mine)) || len(m.Mine) > maxReviewBytes:
 		return refuse("The stack's entrypoint " + m.File + " is not text that can be shown.")
 	}
-	if h.variableModeDisabled() || h.agent.Dill().Variables == nil {
-		return refuse("Variables are unavailable.")
-	}
-	global, own, err := h.agent.Dill().Variables.Snapshot(stack.Name)
+	global, own, err := h.Agent.Dill().Variables.Snapshot(stack.Name)
 	if err != nil {
 		return refuse("The stack's variables cannot be read.")
 	}
@@ -196,7 +190,7 @@ func (h *Handler) mergeRecipe(ctx context.Context, stack *store.Stack, s stackRe
 			m.Asked = append(m.Asked, in)
 		}
 	}
-	m.Parts, err = h.git.Merge(ctx, pkl.WithStackName(s.Tie.Recipe, stack.Name), m.Mine, pkl.WithStackName(s.App.Recipe, stack.Name))
+	m.Parts, err = h.Git.Merge(ctx, pkl.WithStackName(s.Tie.Recipe, stack.Name), m.Mine, pkl.WithStackName(s.App.Recipe, stack.Name))
 	if err != nil {
 		return refuse(err.Error() + ".")
 	}
@@ -206,12 +200,9 @@ func (h *Handler) mergeRecipe(ctx context.Context, stack *store.Stack, s stackRe
 }
 
 // secretsWritten names the secrets the stack has a value for.
-func (h *Handler) secretsWritten(name string) (map[string]bool, error) {
+func (h *catalogPages) secretsWritten(name string) (map[string]bool, error) {
 	out := map[string]bool{}
-	if h.secrets == nil {
-		return out, nil
-	}
-	snapshot, err := h.secrets.Store.Load(name)
+	snapshot, err := h.Secrets.Store.Load(name)
 	for secret := range snapshot.Bindings {
 		out[secret] = true
 	}
@@ -253,22 +244,15 @@ type recipePageData struct {
 
 const maxRecipeForm = 3*maxReviewBytes + 30*typedSecretBody
 
-func (h *Handler) mountNewerRecipes(r chi.Router) {
-	r.Get("/stacks/{name}/recipe", h.recipePage)
-	r.Post("/stacks/{name}/recipe", h.recipePreview)
-	r.Post("/stacks/{name}/recipe/accept", h.recipeAccept)
-	r.Post("/stacks/{name}/recipe/skip", h.recipeSkip)
-}
-
 // recipeRequest holds the stack and reads how it stands. done releases it.
-func (h *Handler) recipeRequest(w http.ResponseWriter, r *http.Request) (stack *store.Stack, s stackRecipe, done func(), ok bool) {
+func (h *catalogPages) recipeRequest(w http.ResponseWriter, r *http.Request) (stack *store.Stack, s stackRecipe, done func(), ok bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
 		return nil, s, nil, false
 	}
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		unlock()
 		if errors.Is(err, store.ErrStackNotFound) {
@@ -291,7 +275,7 @@ func recipeForm(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-func (h *Handler) recipePage(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) recipePage(w http.ResponseWriter, r *http.Request) {
 	stack, s, done, ok := h.recipeRequest(w, r)
 	if !ok {
 		return
@@ -318,8 +302,8 @@ func postedResult(r *http.Request) *string {
 	return &text
 }
 
-func (h *Handler) showRecipe(w http.ResponseWriter, r *http.Request, status int, stack *store.Stack, s stackRecipe, show recipeShow) {
-	d := &recipePageData{pageData: pageData{Page: "stacks", ParentHref: "/stacks/" + stack.Name}, Stack: stack.Name,
+func (h *catalogPages) showRecipe(w http.ResponseWriter, r *http.Request, status int, stack *store.Stack, s stackRecipe, show recipeShow) {
+	d := &recipePageData{pageData: h.head(r, "stacks").under("/stacks/" + stack.Name), Stack: stack.Name,
 		AppName: s.App.Name, From: s.From(), Note: show.note, Problems: show.problems}
 	var m recipeMerge
 	signedIn := auth.CookieAuthenticated(r)
@@ -385,12 +369,12 @@ func (h *Handler) showRecipe(w http.ResponseWriter, r *http.Request, status int,
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
 	}
-	h.render(w, r, "catalog/newer.html", d)
+	h.render(w, "catalog/newer.html", d)
 }
 
 // recipePreview shows the difference for the choices made, or for the person's
 // own text. It changes nothing.
-func (h *Handler) recipePreview(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) recipePreview(w http.ResponseWriter, r *http.Request) {
 	stack, s, done, ok := h.recipeRequest(w, r)
 	if !ok {
 		return
@@ -404,8 +388,8 @@ func (h *Handler) recipePreview(w http.ResponseWriter, r *http.Request) {
 
 // recipeAccept saves the reviewed file as an ordinary edit, with the new inputs'
 // values and secrets, and moves the kept recipe on. It deploys nothing.
-func (h *Handler) recipeAccept(w http.ResponseWriter, r *http.Request) {
-	if h.auth == nil || !auth.CookieAuthenticated(r) {
+func (h *catalogPages) recipeAccept(w http.ResponseWriter, r *http.Request) {
+	if !auth.CookieAuthenticated(r) {
 		http.Error(w, "Sign in with a browser session to accept a recipe.", http.StatusForbidden)
 		return
 	}
@@ -413,7 +397,7 @@ func (h *Handler) recipeAccept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The session's lease comes before the stack, as for every source save.
-	session, release, leased := h.auth.SubmissionLease(r)
+	session, release, leased := h.Auth.SubmissionLease(r)
 	if !leased {
 		http.Error(w, "Session unavailable. Nothing was changed.", http.StatusForbidden)
 		return
@@ -489,21 +473,21 @@ func (h *Handler) recipeAccept(w http.ResponseWriter, r *http.Request) {
 	}
 	defer made()
 	if file != git.Lines(m.Mine) {
-		if err := h.editorWriteFile(name, m.File, file); err != nil {
+		if err := h.Stacks.WriteEditorFile(name, m.File, file); err != nil {
 			again("The recipe was not saved.", "The file could not be saved: "+err.Error())
 			return
 		}
 	}
 	authority := func(context.Context) (context.Context, func(), error) { return session, func() {}, nil }
 	for _, key := range slices.Sorted(maps.Keys(answers.Variables)) {
-		if err := h.agent.Dill().Variables.SetContext(r.Context(), name, key, answers.Variables[key], false, authority); err != nil {
+		if err := h.Agent.Dill().Variables.SetContext(r.Context(), name, key, answers.Variables[key], false, authority); err != nil {
 			again("The file is saved, but its variables are not.", key+" could not be saved: "+err.Error()+". Accept again to save them.")
 			return
 		}
 	}
 	tie := s.Tie
 	tie.Recipe, tie.Inputs, tie.Skipped = s.App.Recipe, s.App.Inputs, ""
-	if err := h.catalogSources.SaveTie(name, tie); err != nil {
+	if err := h.Catalogs.SaveTie(name, tie); err != nil {
 		log.Printf("recipe of %s: %v", name, err)
 		http.Error(w, "The stack was saved, but Brine could not record that it has the new recipe, so it is offered again. Type any new secrets on the Variables tab.", http.StatusInternalServerError)
 		return
@@ -517,7 +501,7 @@ func (h *Handler) recipeAccept(w http.ResponseWriter, r *http.Request) {
 }
 
 // recipeSkip hides the offer until the catalog's recipe changes again.
-func (h *Handler) recipeSkip(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) recipeSkip(w http.ResponseWriter, r *http.Request) {
 	if !auth.CookieAuthenticated(r) {
 		http.Error(w, "Sign in with a browser session to skip a recipe.", http.StatusForbidden)
 		return
@@ -537,7 +521,7 @@ func (h *Handler) recipeSkip(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Tie.Skipped = s.App.Digest()
-	if err := h.catalogSources.SaveTie(stack.Name, s.Tie); err != nil {
+	if err := h.Catalogs.SaveTie(stack.Name, s.Tie); err != nil {
 		http.Error(w, sentence(err.Error())+".", http.StatusInternalServerError)
 		return
 	}
@@ -568,7 +552,7 @@ type apiRecipeConflict struct {
 	Catalog string `json:"catalog"`
 }
 
-func (h *Handler) apiStackRecipe(w http.ResponseWriter, r *http.Request) {
+func (h *catalogPages) apiStackRecipe(w http.ResponseWriter, r *http.Request) {
 	stack, s, done, ok := h.recipeRequest(w, r)
 	if !ok {
 		return

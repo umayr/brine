@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/web"
 )
@@ -61,9 +62,9 @@ func steady(seed float64, cpu, mem, diskUsed, load float64, memTotal, diskTotal 
 
 func always(id string) func(int) *string { return func(int) *string { return str(id) } }
 
-// enableFixtureHosts pairs synthetic hosts through the real manager and in-process
-// agents, and turns on the Hosts pages. Nothing here reaches a real host.
-func enableFixtureHosts(handler *web.Handler, history bool) (func(), error) {
+// fixtureHosts pairs synthetic hosts through the real manager and in-process
+// agents, for the Hosts pages. Nothing here reaches a real host.
+func fixtureHosts(d *web.Deps, history bool) (func(), error) {
 	root, err := os.MkdirTemp("", "brine-fixture-hosts-")
 	if err != nil {
 		return nil, err
@@ -132,13 +133,16 @@ func enableFixtureHosts(handler *web.Handler, history bool) (func(), error) {
 			agent.Stop()
 		}
 	}
-	handler.EnableHosts(lab.Manager(), lab.Manager())
+	d.Paired, d.Pairing = lab.Manager(), lab.Manager()
 	if history {
-		stop, err := enableFixtureHistory(handler, root, lab)
+		stop, err := fixtureHistory(d, root, lab)
 		if err != nil {
 			return fail(err)
 		}
 		return func() { stop(); cleanup() }, nil
+	}
+	if err := fixtureDeploys(d, &deploys.Hosts{Paired: lab.Manager()}, root); err != nil {
+		return fail(err)
 	}
 	return cleanup, nil
 }

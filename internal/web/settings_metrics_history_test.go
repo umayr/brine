@@ -11,9 +11,11 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/metricshistory"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // The clear is owner-only and CSRF checked. It shows the rows it would delete,
@@ -22,14 +24,8 @@ import (
 func TestMetricsHistoryClearIsOwnerOnlyCSRFCheckedAndExact(t *testing.T) {
 	const password, apiToken = "test-only-password", "test-only-token"
 	const hostA, hostB = "aa00aa00aa00aa00", "bb00bb00bb00bb00"
-	authn, err := auth.New(auth.Config{User: "admin", Password: password, APIToken: apiToken})
-	if err != nil {
-		t.Fatal(err)
-	}
-	noAuth, err := auth.New(auth.Config{NoAuth: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: password, APIToken: apiToken})
+	noAuth := testutil.Auth(t, auth.Config{NoAuth: true})
 	store, err := metricshistory.Open(filepath.Join(t.TempDir(), metricshistory.FileName), 0)
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +49,7 @@ func TestMetricsHistoryClearIsOwnerOnlyCSRFCheckedAndExact(t *testing.T) {
 		r.Get("/test/csrf", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-Test-CSRF", a.CSRFFor(r))
 		})
-		Mount(r, &Handler{auth: a, metricsHistory: history}, httpx.Timeouts{Default: 5 * time.Second})
+		newHandler(t, Deps{Auth: a, History: history, Timeouts: httpx.Timeouts{Default: 5 * time.Second}}).Mount(r)
 		return r
 	}
 	router := mount(authn, store)

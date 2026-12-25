@@ -9,22 +9,17 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/umayr/brine/internal/httpx"
-	"github.com/umayr/brine/internal/store"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestAPIListsAndDeletesAnUnreadableStack(t *testing.T) {
 	root := t.TempDir()
-	st, err := store.NewFSStore(root)
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, root)
 	folder := filepath.Join(root, "stacks", "half")
-	if err := os.Mkdir(folder, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Mkdir(folder, 0o700))
 	r := chi.NewRouter()
-	Mount(r, nil, st, nil, nil, httpx.Timeouts{}, 0)
+	mount(t, r, Deps{Stacks: st})
 	do := func(method, path, body string) (int, string) {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))

@@ -9,6 +9,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 func volumeMount(source, target string) config.VolumeMount {
@@ -97,8 +98,7 @@ func TestWritableBelow(t *testing.T) {
 
 // leftRemoval is an engine with the container of an earlier removal.
 type leftRemoval struct {
-	orchestrator.Engine
-	orchestrator.JobEngine
+	enginetest.Empty
 	state   *orchestrator.JobState
 	stuck   bool
 	removed bool

@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type testDispatcher struct {
@@ -134,13 +137,11 @@ func TestExecutionRevalidationAndUnknownRecovery(t *testing.T) {
 	tr, key := testTrigger(t, s)
 	d := &testDispatcher{}
 	acceptRequest(s, tr, key, `{"id":"restart-crash"}`, d)
-	claimed, _, e := s.claimIncoming(ctx, nil)
+	claimed, e := s.with(nil).claimIncoming(ctx)
 	if e != nil || claimed.Status != "running" {
 		t.Fatal("claim failed", e)
 	}
-	if e = s.recoverIncoming(ctx); e != nil {
-		t.Fatal(e)
-	}
+	testutil.OK(t, s.recoverIncoming(ctx))
 	rows, _ := s.Requests(ctx, tr.ID)
 	if rows[0].Status != "unknown" || rows[0].Reason != "restart_requires_inspection" {
 		t.Fatal("crash inferred a result")
@@ -152,9 +153,7 @@ func TestExecutionRevalidationAndUnknownRecovery(t *testing.T) {
 	if _, e := acceptRequest(s, tr, key, `{"id":"blocked-by-unknown"}`, d); !errors.Is(e, ErrBusy) {
 		t.Fatal("unknown binding released", e)
 	}
-	if e := s.ResolveRequest(ctx, rows[0].ID, rows[0].UpdatedAt); e != nil {
-		t.Fatal(e)
-	}
+	testutil.OK(t, s.ResolveRequest(ctx, rows[0].ID, rows[0].UpdatedAt))
 	acceptRequest(s, tr, key, `{"id":"revalidate"}`, d)
 	d.validate = func(Trigger) error { return errors.New("unreadable protected state") }
 	s.executeOne(ctx, d)
@@ -253,8 +252,7 @@ func TestIngressIsNarrowAndHMACOnly(t *testing.T) {
 
 func TestStacksOwnSchedulesAreNotLimitedTogether(t *testing.T) {
 	ctx, s := context.Background(), testService(t, 10)
-	now := time.Date(2030, 1, 1, 1, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
+	now := clock(s, time.Date(2030, 1, 1, 1, 0, 0, 0, time.UTC))
 	const stacks = 60
 	for i := range stacks {
 		stack := fmt.Sprint("stack", i)
@@ -273,12 +271,258 @@ func TestStacksOwnSchedulesAreNotLimitedTogether(t *testing.T) {
 	if all, e := s.Triggers(ctx); e != nil || len(all) != 2*stacks+maxTriggers+1 {
 		t.Fatalf("%d triggers listed, %v", len(all), e)
 	}
-	now = now.Add(2 * time.Hour)
-	if e := s.queueSchedules(ctx, now); e != nil {
-		t.Fatal(e)
-	}
+	*now = now.Add(2 * time.Hour)
+	queueDue(t, s)
 	var backups int
 	if e := s.db.QueryRow("SELECT COUNT(*) FROM incoming_requests WHERE status='accepted'").Scan(&backups); e != nil || backups != stacks {
 		t.Fatalf("%d of %d backups queued, %v", backups, stacks, e)
+	}
+}
+
+func TestRevocationDuringValidationPreventsDispatch(t *testing.T) {
+	for _, mode := range []string{"disable", "delete", "expiry"} {
+		t.Run(mode, func(t *testing.T) {
+			s := testService(t, 10)
+			tr, key := testTrigger(t, s)
+			tr.NoEndDate, tr.ExpiresAt = false, s.now().Add(30*24*time.Hour)
+			tr, _, e := s.SaveTrigger(context.Background(), tr)
+			if e != nil {
+				t.Fatal(e)
+			}
+			d := &testDispatcher{}
+			if _, e := acceptRequest(s, tr, key, `{"id":"revoke-during-validation"}`, d); e != nil {
+				t.Fatal(e)
+			}
+			d.validate = func(Trigger) error {
+				switch mode {
+				case "disable":
+					tr.Enabled = false
+					_, _, e := s.SaveTrigger(context.Background(), tr)
+					return e
+				case "delete":
+					return s.DeleteTrigger(context.Background(), tr.ID, tr.Version)
+				case "expiry":
+					now := s.now()
+					s.now = func() time.Time { return now.Add(31 * 24 * time.Hour) }
+				}
+				return nil
+			}
+			if _, e := s.executeOne(context.Background(), d); e != nil {
+				t.Fatal(e)
+			}
+			if d.calls != 0 {
+				t.Fatal("revoked grant executed")
+			}
+			rows, _ := s.Requests(context.Background(), tr.ID)
+			if rows[0].Status != "cancelled" {
+				t.Fatal("revocation not retained")
+			}
+		})
+	}
+}
+func TestRebindingCannotReadPriorReceipts(t *testing.T) {
+	ctx := context.Background()
+	s := testService(t, 10)
+	tr, key := testTrigger(t, s)
+	d := &testDispatcher{}
+	if _, e := acceptRequest(s, tr, key, `{"id":"release-shared"}`, d); e != nil {
+		t.Fatal(e)
+	}
+	s.executeOne(ctx, d)
+	tr.StackID = "different"
+	tr, newKey, e := s.SaveTrigger(ctx, tr)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = acceptRequest(s, tr, newKey, `{"id":"release-shared"}`, d); !errors.Is(e, ErrConflict) {
+		t.Fatal("new grant could read old receipt", e)
+	}
+}
+func TestValidationWorkIsRateLimited(t *testing.T) {
+	s := testService(t, 10)
+	tr, key := testTrigger(t, s)
+	tr.RequestsPerMinute = 1
+	tr, _, _ = s.SaveTrigger(context.Background(), tr)
+	calls := 0
+	d := &testDispatcher{validate: func(Trigger) error { calls++; return errors.New("sensitive admission failure") }}
+	if _, e := acceptRequest(s, tr, key, `{"id":"first-denied"}`, d); !errors.Is(e, ErrUnsupported) {
+		t.Fatal(e)
+	}
+	if _, e := acceptRequest(s, tr, key, `{"id":"second-denied"}`, d); !errors.Is(e, ErrRateLimited) {
+		t.Fatal("validation work not bounded", e)
+	}
+	if calls != 1 {
+		t.Fatal("over-limit validation executed")
+	}
+}
+
+type anyPush struct{ testDispatcher }
+
+func (*anyPush) Matches(context.Context, Trigger, Push) (bool, error) { return true, nil }
+
+// Each kind of trigger, without an end date and with one.
+func TestTriggerEndDate(t *testing.T) {
+	ctx := context.Background()
+	for _, kind := range []string{"signed", "push", "schedule"} {
+		for _, ends := range []bool{false, true} {
+			s := testService(t, 10)
+			now := clock(s, time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC))
+			tr := Trigger{Name: kind, StackID: "demo", TargetID: "local", Action: "deploy", Enabled: true}
+			switch kind {
+			case "push":
+				tr.Action = ActionGitPush
+			case "schedule":
+				tr.Schedule = &DailySchedule{At: "10:05", Zone: "UTC"}
+			}
+			if ends {
+				tr.ExpiresAt = now.Add(-time.Second)
+				if _, _, e := s.SaveTrigger(ctx, tr); !errors.Is(e, ErrInvalid) {
+					t.Fatal(kind, "saved with a past end date", e)
+				}
+				tr.ExpiresAt = now.Add(time.Hour)
+			}
+			tr, key, e := s.SaveTrigger(ctx, tr)
+			if e != nil || tr.NoEndDate == ends || tr.ExpiresAt.IsZero() == ends {
+				t.Fatal(kind, tr, e)
+			}
+			*now = time.Date(2090, 1, 1, 10, 5, 0, 0, time.UTC)
+			d := &anyPush{}
+			accepted := false
+			switch kind {
+			case "signed":
+				_, e = acceptRequest(s, tr, key, `{"id":"later"}`, d)
+				accepted = e == nil
+				if ends && !errors.Is(e, ErrUnauthorized) {
+					t.Fatal(kind, e)
+				}
+			case "push":
+				const body = `{"ref":"refs/heads/main","repository":{}}`
+				r := httptest.NewRequest(http.MethodPost, "/hooks/"+tr.ID, strings.NewReader(body))
+				r.Header.Set("Content-Type", "application/json")
+				r.Header.Set("X-GitHub-Event", "push")
+				r.Header.Set("X-GitHub-Delivery", "later")
+				r.Header.Set("X-Hub-Signature-256", "sha256="+PushSignature([]byte(key), []byte(body)))
+				w := httptest.NewRecorder()
+				s.Ingress(d).ServeHTTP(w, r)
+				accepted = w.Code == http.StatusAccepted
+				if ends && w.Code != http.StatusUnauthorized {
+					t.Fatal(kind, w.Code)
+				}
+			case "schedule":
+				queueDue(t, s)
+				rows, e := s.Requests(ctx, tr.ID)
+				if e != nil {
+					t.Fatal(e)
+				}
+				accepted = len(rows) == 1
+			}
+			if accepted == ends {
+				t.Fatalf("%s with end date %v: accepted %v", kind, ends, accepted)
+			}
+		}
+	}
+}
+
+// A missing date alone is not "no end date".
+func TestMissingEndDateIsExpired(t *testing.T) {
+	if !(Trigger{}).Expired(time.Now()) {
+		t.Fatal("a trigger with neither date nor NoEndDate runs")
+	}
+}
+
+func TestUnresolvedPagesSurviveRetiredTriggerAndRecentTraffic(t *testing.T) {
+	s := testService(t, 10)
+	tr, _ := testTrigger(t, s)
+	ctx := context.Background()
+	old := s.now().Add(-48 * time.Hour)
+	for i := 0; i < 455; i++ {
+		status := RequestStatus("unknown")
+		if i >= 205 {
+			status = "completed"
+		}
+		if i == 204 {
+			status = "running"
+		}
+		r := IncomingRequest{ID: fmt.Sprintf("req_%032d", i), TriggerID: tr.ID, IdempotencyKey: fmt.Sprint(i), Binding: tr, Status: status, CreatedAt: old, UpdatedAt: old}
+		if i >= 205 {
+			r.CreatedAt = s.now()
+			r.UpdatedAt = s.now()
+		}
+		if _, e := s.db.Exec("INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?)", r.ID, tr.ID, r.IdempotencyKey, "digest", marshal(tr), marshal(r), status, encodeTime(r.CreatedAt), encodeTime(r.UpdatedAt)); e != nil {
+			t.Fatal(e)
+		}
+	}
+	testutil.OK(t, s.DeleteTrigger(ctx, tr.ID, tr.Version))
+	recent, e := s.Requests(ctx, "")
+	if e != nil || len(recent) != 200 {
+		t.Fatal("recent fixture", e, len(recent))
+	}
+	for _, r := range recent {
+		if r.Status != "completed" {
+			t.Fatal("fixture did not bury old unresolved")
+		}
+	}
+	page, next, e := s.UnresolvedRequests(ctx, "")
+	if e != nil || len(page) != 200 || next != page[199].ID {
+		t.Fatal("first page", len(page), next, e)
+	}
+	// Removing a blocker on a prior page must not shift/skip the next page.
+	if _, e = s.db.Exec("DELETE FROM incoming_requests WHERE id=?", page[0].ID); e != nil {
+		t.Fatal(e)
+	}
+	last, end, e := s.UnresolvedRequests(ctx, next)
+	if e != nil || len(last) != 5 || end != "" || last[4].Status != "running" {
+		t.Fatal("last page", last, end, e)
+	}
+	for _, r := range last {
+		if r.Binding.StackID != tr.StackID || r.Binding.TargetID != tr.TargetID {
+			t.Fatal("binding lost")
+		}
+	}
+	if _, _, e = s.UnresolvedRequests(ctx, "invalid cursor?"); e != ErrInvalid {
+		t.Fatal("invalid cursor", e)
+	}
+	testutil.OK(t, s.Close())
+	if _, _, e = s.UnresolvedRequests(ctx, ""); e != errStorage {
+		t.Fatal("closed storage inferred empty")
+	}
+}
+
+// A run's step is queued like a schedule's request: it needs no stored trigger,
+// a backup step needs the schedule it names to stand, and an outcome nobody
+// knows holds the stack.
+func TestQueueStep(t *testing.T) {
+	ctx := context.Background()
+	s := testService(t, 10)
+	step := Trigger{ID: "run_1", Name: "nightly", StackID: "demo", TargetID: "local", Action: "restart", Enabled: true, NoEndDate: true}
+	q, err := s.QueueStep(ctx, step)
+	if err != nil || q.Reason != "run_step" || !q.Binding.Step {
+		t.Fatalf("%+v %v", q, err)
+	}
+	d := &testDispatcher{execute: func(Trigger, IncomingRequest) TriggerResult { return TriggerResult{Status: "unknown"} }}
+	if ran, err := s.executeOne(ctx, d); !ran || err != nil {
+		t.Fatal(ran, err)
+	}
+	s.incoming.beside.Wait()
+	if got, err := s.Request(ctx, q.ID); err != nil || got.Status != "unknown" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if _, err := s.QueueStep(ctx, step); !errors.Is(err, ErrBusy) {
+		t.Fatal("an unknown outcome did not hold the stack", err)
+	}
+
+	backup := saveBackup(t, s, backupSchedule("other", "10:00"))
+	q, err = s.QueueStep(ctx, backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testutil.OK(t, s.DeleteTrigger(ctx, backup.ID, backup.Version))
+	d.calls = 0
+	if _, err := s.executeOne(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	s.incoming.beside.Wait()
+	if got, err := s.Request(ctx, q.ID); err != nil || got.Status == "completed" || d.calls != 0 {
+		t.Fatalf("ran a removed backup schedule: %+v %v", got, err)
 	}
 }

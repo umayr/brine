@@ -11,10 +11,12 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type registryWebEngine struct {
@@ -45,15 +47,12 @@ func TestWebRegistryPullRequiresSessionAndCSRFHeader(t *testing.T) {
 	eng := &registryWebEngine{}
 	mount := func(noAuth bool) *chi.Mux {
 		t.Helper()
-		a, err := auth.New(auth.Config{User: "admin", Password: "synthetic-login-only", APIToken: apiToken, NoAuth: noAuth})
-		if err != nil {
-			t.Fatal(err)
-		}
+		a := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-login-only", APIToken: apiToken, NoAuth: noAuth})
 		r := chi.NewRouter()
 		r.Use(a.Middleware)
 		r.Post("/login", a.HandleLogin)
 		r.Get("/test/csrf", func(w http.ResponseWriter, r *http.Request) { w.Header().Set("X-Test-CSRF", a.CSRFFor(r)) })
-		Mount(r, &Handler{auth: a, agent: agent.NewLocalAgent(eng, nil)}, httpx.Timeouts{})
+		newHandler(t, Deps{Auth: a, Agent: agent.NewLocalAgent(eng, nil)}).Mount(r)
 		return r
 	}
 	post := func(path string, values url.Values) *http.Request {
@@ -133,10 +132,7 @@ func TestWebRegistryPullRequiresSessionAndCSRFHeader(t *testing.T) {
 // An engine that cannot pull with credentials, such as another host's, must not
 // be offered them. The lifecycle guard around it claims that it can.
 func TestImagesPageAsksForCredentialsOnlyWhereTheyWork(t *testing.T) {
-	a, err := auth.New(auth.Config{User: "admin", Password: "synthetic-login-only", APIToken: "synthetic-api-only"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-login-only", APIToken: "synthetic-api-only"})
 	for _, c := range []struct {
 		engine engine.Engine
 		want   bool
@@ -144,7 +140,7 @@ func TestImagesPageAsksForCredentialsOnlyWhereTheyWork(t *testing.T) {
 		r := chi.NewRouter()
 		r.Use(a.Middleware)
 		r.Post("/login", a.HandleLogin)
-		Mount(r, New(agent.NewLocalAgent(c.engine, nil), nil, nil, nil, "docker", false, a, time.Second), httpx.Timeouts{Default: time.Second, Lifecycle: time.Second})
+		newHandler(t, Deps{Agent: agent.NewLocalAgent(c.engine, nil), Engine: "docker", Auth: a, DeployTimeout: time.Second, Timeouts: httpx.Timeouts{Default: time.Second, Lifecycle: time.Second}}).Mount(r)
 		login := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("user=admin&password=synthetic-login-only"))
 		login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		signedIn := httptest.NewRecorder()

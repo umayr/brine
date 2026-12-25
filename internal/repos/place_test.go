@@ -22,12 +22,12 @@ type openRequests struct {
 	held             []string
 }
 
-func (o *openRequests) HoldHostStack(_ context.Context, stack string) (func(), error) {
+func (o *openRequests) Hold(_ context.Context, stack string) (func(), error) {
 	o.held = append(o.held, stack)
 	return func() {}, nil
 }
 
-func (o *openRequests) HostUnresolved(string) (bool, error) {
+func (o *openRequests) Unresolved(string) (bool, error) {
 	if o.unreadable {
 		return false, errors.New("synthetic")
 	}
@@ -55,7 +55,7 @@ func newPlaceRig(t *testing.T) *placeRig {
 	})
 	id := r.connect().ID
 	for _, name := range []string{"web", "db", "old"} {
-		if _, err := r.s.Add(context.Background(), id, "apps/"+name, name, "host-1"); err != nil {
+		if _, err := r.s.Add(context.Background(), id, "apps/"+name, name, "host-1", ""); err != nil {
 			t.Fatal(err)
 		}
 	}

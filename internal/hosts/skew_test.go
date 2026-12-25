@@ -9,6 +9,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agentlink"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestRefusedAgentVersion(t *testing.T) {
@@ -47,7 +48,7 @@ func TestAnAgentTooOldIsRefusedAtConnect(t *testing.T) {
 	old.AgentVersion = "v0.9.0"
 	service := &engineHost{describe: old}
 	stop := startEngineAgent(t, agentDir, join(t, m, url, "edge", deploy), service)
-	eventually(t, "the host is refused", func() bool { h, _ := hostNamed(m, "edge"); return h.Refused != "" })
+	testutil.Eventually(t, "the host is refused", func() bool { h, _ := hostNamed(m, "edge"); return h.Refused != "" })
 	h, _ := hostNamed(m, "edge")
 	for _, want := range []string{"v0.9.0", "v0.17.0", "upgrade the agent"} {
 		if !strings.Contains(h.Refused, want) {
@@ -65,7 +66,7 @@ func TestAnAgentTooOldIsRefusedAtConnect(t *testing.T) {
 	stop()
 	service2 := &engineHost{describe: old}
 	startEngineAgent(t, agentDir, "", service2)
-	eventually(t, "the host connects again", func() bool {
+	testutil.Eventually(t, "the host connects again", func() bool {
 		h, _ := hostNamed(m, "edge")
 		return service2.described.Load() > 0 && h.Refused != "" && !h.Connected
 	})
@@ -82,12 +83,12 @@ func TestAnUpgradedAgentIsAccepted(t *testing.T) {
 	old := describing(docker, "docker:ELSEWHERE", "edge-box")
 	old.AgentVersion = "v0.9.0"
 	stop := startEngineAgent(t, agentDir, join(t, m, url, "edge", deploy), &engineHost{describe: old})
-	eventually(t, "the host is refused", func() bool { h, _ := hostNamed(m, "edge"); return h.Refused != "" })
+	testutil.Eventually(t, "the host is refused", func() bool { h, _ := hostNamed(m, "edge"); return h.Refused != "" })
 	stop()
 	current := describing(docker, "docker:ELSEWHERE", "edge-box")
 	current.AgentVersion = "v0.17.0"
 	startEngineAgent(t, agentDir, "", &engineHost{describe: current})
-	eventually(t, "the host is used", func() bool {
+	testutil.Eventually(t, "the host is used", func() bool {
 		h, _ := hostNamed(m, "edge")
 		if h.Refused != "" || h.RefusedNote != "" || !h.Connected {
 			return false
@@ -136,11 +137,11 @@ func TestWithOnlyAVersionAHostWaitsForItsFirstDescribe(t *testing.T) {
 	ended := make(chan struct{})
 	go func() { defer close(ended); _ = a.Run(ctx, service) }()
 	t.Cleanup(func() { cancel(); <-ended })
-	eventually(t, "the host is connected", func() bool { h, _ := hostNamed(m, "edge"); return h.Connected })
+	testutil.Eventually(t, "the host is connected", func() bool { h, _ := hostNamed(m, "edge"); return h.Connected })
 	h, _ := hostNamed(m, "edge")
 	if _, err := m.Client(h.ID); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("a host that has not described itself was handed out: %v", err)
 	}
 	close(service.release)
-	eventually(t, "the host is used", func() bool { _, err := m.Client(h.ID); return err == nil })
+	testutil.Eventually(t, "the host is used", func() bool { _, err := m.Client(h.ID); return err == nil })
 }

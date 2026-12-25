@@ -22,6 +22,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 )
 
 // ownHost reaches Brine's own agent under one ID, as B5c will.
@@ -97,7 +98,7 @@ func startOwnAgent(t *testing.T) *ownAgentRig {
 
 // ownService deploys through Brine's own agent the way the server does.
 func ownService(t *testing.T, own *localAgent) *hostdeploy.Service {
-	return hostdeploy.New(ownHost{own}, hostdeploy.NewStore(t.TempDir()), nil)
+	return hosttest.Requester(t, ownHost{own}, hostdeploy.NewStore(t.TempDir()))
 }
 
 // TestBrinesOwnAgentPlansOnARealEngine starts Brine's own agent the way Brine

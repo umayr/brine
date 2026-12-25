@@ -1,183 +1,164 @@
 package web
 
 import (
+	"errors"
 	"io/fs"
 	"os"
-	"sync"
-	"sync/atomic"
+	"path/filepath"
 	"time"
-
-	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/metricshistory"
-	"github.com/umayr/brine/internal/moves"
-	"github.com/umayr/brine/internal/runs"
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agents"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/catalog"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/git"
-	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/groups"
+	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/metricshistory"
+	"github.com/umayr/brine/internal/moves"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/repos"
+	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-// Handler holds shared dependencies for all web handlers.
+// Deps is what the pages are made of. New refuses it without what the first part
+// names; the rest is off where it is not given.
+type Deps struct {
+	Agent          agent.Agent
+	Stacks         *store.FSStore
+	Recipes        store.RecipeStore
+	Git            *git.Runner
+	Auth           *auth.Authenticator
+	Audit          *audit.Store
+	Deploys        *deploys.Service
+	Secrets        *secretfiles.Manager
+	RegistryLogins *registrylogin.Store
+	Destinations   *destinations.Store
+	Repos          *repos.Service
+	Catalogs       *catalog.Sources
+	Agents         *agents.Server
+	Groups         *groups.Service
+	Runs           *runs.Service
+	Moves          *moves.Service
+	// RepositoryMoved is told of each stack a sync moved, so that its auto-deploy
+	// need not wait for its next pass.
+	RepositoryMoved func(stack string)
+	// DataDir has the settings that only the pages read and write.
+	DataDir string
+
+	Engine        string
+	Timeouts      httpx.Timeouts
+	DeployTimeout time.Duration
+	// Dev reads templates and static files from the source tree.
+	Dev bool
+	// LocalData is the folder in which Brine's own agent keeps each stack's
+	// bind-mounted files and the data its containers write there, so that the
+	// stack page can name it. Deleting a stack never removes it.
+	LocalData string
+
+	// Paired are the paired hosts, and Pairing adds and removes them.
+	Paired  hosts.Directory
+	Pairing hosts.Pairing
+	// PairingOff says why no host can be paired or edited, one sentence that the
+	// Hosts page shows. LoopbackOnly says Brine listens on this computer only.
+	PairingOff   string
+	LoopbackOnly bool
+	Console      *Console
+	Webhooks     *webhooks.Service
+	Triggers     webhooks.TriggerDispatcher // with Webhooks
+	Backup       BackupControl
+	// History is what the host pages chart over time.
+	History metricshistory.History
+	// Metrics serves the Prometheus page.
+	Metrics bool
+}
+
+// Handler answers the pages. Each area of them has a type of its own, with its
+// routes, its data and what only it keeps, and shares what Handler itself has.
 type Handler struct {
-	logs           logBudget
-	agent          agent.Agent
-	store          store.StackStore
-	recipes        store.RecipeStore
-	git            *git.Runner
-	auth           *auth.Authenticator
-	schemas        schemaCache
-	dev            bool // read templates and static files from the source tree
-	devFS          fs.FS
-	engine         string
-	deployTimeout  time.Duration
-	hosts          *hostsAccess
-	localConsole   *localConsole
-	driftCache     driftCache
-	metrics        metricsData
-	imageUpdates   imageUpdates
-	bringStartFile string // settings of stacks brought in; "" when there are none
-	gitCredentials *gitcred.Store
-	registryLogins *registrylogin.Store
-	destinations   *destinations.Store
-	// repos is nil where repositories cannot be connected.
-	repos             *repos.Service
-	repositoryMoved   func(string)
-	catalogSources    *catalog.Sources
-	agents            *agents.Server
-	files             *hostdeploy.FileSettingsStore
-	webhooks          *webhooks.Service
-	webhookDispatcher webhooks.TriggerDispatcher
-	runs              *runs.Service
-	groups            *groups.Service
-	// groupRules serialises the writing of the rules that stacks have from
-	// their groups.
-	groupRules sync.Mutex
-	// groupRuleProblems says, by stack ID, why a group's rule was not saved.
-	groupRuleProblems atomic.Pointer[map[string]string]
-	moves             *moves.Service
-	// storageWaits names the services of a stack that wait for storage, and
-	// since when; nil without webhooks.
-	storageWaits   func(*store.Stack) ([]string, time.Time)
-	backup         BackupControl
-	backupMu       sync.Mutex
-	backupOutcomes map[string]stashedOutcome
-	secrets        *secretfiles.Manager
-	audit          *audit.Store
-	hostDeploy     *hostdeploy.Service
-	// localDeploys routes local stacks through hostDeploy as hostdeploy.LocalHost.
-	// localDeploysOff, when set, says why they cannot deploy.
-	localDeploys    bool
-	localDeploysOff string
-	// metricsHistory, when set, is what the host pages chart over time.
-	metricsHistory metricshistory.History
+	Deps
+	devFS fs.FS
+	fleet *hostsAccess // nil without paired hosts
 	// localCache reuses a description of Brine's own machine for a moment.
 	localCache localHostCache
 	// machine is the engine's own name, when Brine's agent does not run.
 	machine machineCache
-	// lastSamples are each host's newest live metrics, and lastDeploys what
-	// the deploy records last said of each stack.
-	lastSamples sampleCache
-	lastDeploys deployCache
-	sources     sourceCache
-	// usage shares one read of a stack's CPU and memory between pages.
-	usage usageCache
-	// localStackData is where Brine's own agent keeps the stacks' bound files.
-	localStackData string
-	// pairingOff, when set, says why no host can be paired. loopbackOnly says
-	// Brine listens on this computer only.
-	pairingOff   string
-	loopbackOnly bool
-	// gitAuto is the last Git auto-deploy pass of each stack, as the poller
-	// noted it; gitAutoMu guards it.
-	gitAutoMu sync.Mutex
-	gitAuto   map[string]GitAutoDeployStatus
 
-	mu sync.RWMutex
-	ts *templateSet // cached template set (nil in dev mode)
-	// networkRange is the file of Settings → General's range for new networks.
-	networkRange string
+	home         *homePages
+	activity     *activityPages
+	stacks       *stackPages
+	editor       *editorPages
+	deploys      *deployPages
+	moves        *movePages
+	updates      *updatePages
+	backups      *backupPages
+	secrets      *secretPages
+	groups       *groupPages
+	runs         *runPages
+	repositories *repositoryPages
+	catalog      *catalogPages
+	bring        *bringPages
+	hosts        *hostPages
+	containers   *containerPages
+	logs         *logPages
+	console      *consolePages
+	objects      *objectPages
+	files        *filePages
+	settings     *settingsPages
+	accounts     *accountPages
+	metrics      *metricPages
 }
 
-// New creates a Handler.
-func New(ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, engine string, dev bool, authn *auth.Authenticator, deployTimeout time.Duration) *Handler {
-	h := &Handler{
-		agent:         ag,
-		store:         st,
-		recipes:       rs,
-		git:           gr,
-		auth:          authn,
-		engine:        engine,
-		dev:           dev,
-		devFS:         os.DirFS("internal/web"),
-		deployTimeout: deployTimeout,
-	}
-	if ag != nil && ag.Dill() != nil && st != nil {
-		ag.Dill().Held = func(stack string) error {
-			if h.hostDeploy != nil {
-				return h.hostDeploy.AgentSourceHeld(stack)
-			}
-			return hostdeploy.HeldBy(st, stack)
+// New returns a Handler, or an error that names what d must have and has not.
+func New(d Deps) (*Handler, error) {
+	for _, need := range []struct {
+		what    string
+		missing bool
+	}{
+		{"Agent", d.Agent == nil}, {"Stacks", d.Stacks == nil}, {"Recipes", d.Recipes == nil}, {"Git", d.Git == nil}, {"Auth", d.Auth == nil},
+		{"Audit", d.Audit == nil}, {"Deploys", d.Deploys == nil}, {"Secrets", d.Secrets == nil}, {"RegistryLogins", d.RegistryLogins == nil},
+		{"Destinations", d.Destinations == nil}, {"Repos", d.Repos == nil}, {"Catalogs", d.Catalogs == nil}, {"Agents", d.Agents == nil},
+		{"Groups", d.Groups == nil}, {"Runs", d.Runs == nil}, {"Moves", d.Moves == nil}, {"RepositoryMoved", d.RepositoryMoved == nil}, {"DataDir", d.DataDir == ""},
+	} {
+		if need.missing {
+			return nil, errors.New("the pages need " + need.what)
 		}
 	}
-	return h
+	h := &Handler{Deps: d, devFS: os.DirFS("internal/web")}
+	h.home, h.activity, h.stacks, h.editor = &homePages{h}, &activityPages{h}, &stackPages{Handler: h}, &editorPages{Handler: h}
+	h.deploys, h.moves, h.updates, h.backups = &deployPages{h}, &movePages{h}, &updatePages{h}, &backupPages{Handler: h}
+	h.secrets, h.groups, h.runs, h.repositories = &secretPages{h}, &groupPages{Handler: h}, &runPages{h}, &repositoryPages{h}
+	h.catalog, h.bring = &catalogPages{h}, &bringPages{h, filepath.Join(d.DataDir, "brought-in.json")}
+	h.hosts, h.containers, h.logs, h.console = &hostPages{Handler: h}, &containerPages{h}, &logPages{Handler: h}, &consolePages{Handler: h}
+	h.objects, h.files = &objectPages{h, filepath.Join(d.DataDir, "network-range.json")}, &filePages{h, &hostdeploy.FileSettingsStore{Dir: d.DataDir}}
+	h.settings, h.accounts, h.metrics = &settingsPages{h}, &accountPages{h}, &metricPages{Handler: h}
+	if d.Paired != nil && d.Pairing != nil {
+		h.fleet = h.hosts.newHostsAccess(d.Paired, d.Pairing)
+	}
+	if d.Console != nil && d.Auth.Enabled() {
+		h.console.local = newLocalConsole(*d.Console, d.Agent.Engine())
+	}
+	return h, nil
 }
 
-// EnableAudit is startup-only, before requests are served.
-func (h *Handler) EnableAudit(store *audit.Store) { h.audit = store }
-
-// PrepareTemplates parses the page templates and caches them, so the first
-// request does not spend hundreds of milliseconds parsing them, which it would
-// otherwise do inside its own deadline or a shutdown's grace period. Call it at
-// startup. In dev mode templates are read again on every request, so it does
-// nothing.
-func (h *Handler) PrepareTemplates() error {
-	if h.dev {
-		return nil
-	}
-	_, err := h.templates()
+// ParseTemplates parses the page templates, which the first page does otherwise.
+func ParseTemplates() error {
+	_, err := parseTemplates()
 	return err
 }
 
-// TemplatesReady reports whether the page templates are parsed and cached. It
-// is for tests of startup order; it is not a health check.
-func (h *Handler) TemplatesReady() bool {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	return h.ts != nil
-}
-
-// templates returns the parsed template set, using the cache unless in dev mode.
-func (h *Handler) templates() (*templateSet, error) {
-	if h.dev {
+// templates returns the page templates, which dev mode reads again every time.
+func (h *Handler) templates() (templateSet, error) {
+	if h.Dev {
 		return parseTemplatesFS(h.devFS)
 	}
-	h.mu.RLock()
-	ts := h.ts
-	h.mu.RUnlock()
-	if ts != nil {
-		return ts, nil
-	}
-	// Parse once and cache.
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.ts != nil {
-		return h.ts, nil
-	}
-	ts, err := parseTemplates()
-	if err != nil {
-		return nil, err
-	}
-	h.ts = ts
-	return ts, nil
+	return parseTemplates()
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const hostsToken = "synthetic-hosts-token"
@@ -36,15 +37,13 @@ type hostsRig struct {
 
 func newHostsRig(t *testing.T, enable bool) *hostsRig {
 	t.Helper()
-	authn, err := auth.New(auth.Config{User: "admin", Password: "synthetic-password", APIToken: hostsToken})
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := &Handler{auth: authn}
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password", APIToken: hostsToken})
+	h := newHandler(t, Deps{Auth: authn})
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)
 	router.Post("/login", authn.HandleLogin)
-	Mount(router, h, httpx.Timeouts{Default: 5 * time.Second})
+	h.Timeouts = httpx.Timeouts{Default: 5 * time.Second}
+	h.Mount(router)
 	lab, err := hosttest.NewLab(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +51,7 @@ func newHostsRig(t *testing.T, enable bool) *hostsRig {
 	t.Cleanup(lab.Close)
 	rig := &hostsRig{t: t, handler: h, router: router, lab: lab}
 	if enable {
-		h.EnableHosts(lab.Manager(), lab.Manager())
+		h.fleet = h.hosts.newHostsAccess(lab.Manager(), lab.Manager())
 	}
 	return rig
 }
@@ -154,8 +153,8 @@ func TestHostsWithoutPairing(t *testing.T) {
 	if w := rig.do("GET", "/web/palette", hostsBearer(), nil); !strings.Contains(w.Body.String(), `"label":"Hosts"`) {
 		t.Errorf("palette has no Hosts: %s", w.Body)
 	}
-	rig.handler.EnableHosts(rig.lab.Manager(), nil)
-	if rig.handler.hosts != nil {
+	rig.handler.fleet = nil
+	if rig.handler.fleet != nil {
 		t.Error("hosts turned on without a pairing service")
 	}
 }
@@ -165,13 +164,13 @@ func TestHostsWithoutPairing(t *testing.T) {
 func TestHostsSayWhatPairingNeeds(t *testing.T) {
 	rig := newHostsRig(t, true)
 	session := rig.session()
-	rig.handler.SetLoopbackOnly()
+	rig.handler.LoopbackOnly = true
 	body := rig.do("GET", "/hosts", map[string]string{"Cookie": session["Cookie"]}, nil).Body.String()
 	if !strings.Contains(body, `id="hosts-loopback"`) || !strings.Contains(body, "data-host-open") {
 		t.Fatalf("loopback: %s", body)
 	}
 	const reason = "Set --agent-image."
-	rig.handler.SetPairingOff(reason)
+	rig.handler.PairingOff = reason
 	body = rig.do("GET", "/hosts", map[string]string{"Cookie": session["Cookie"]}, nil).Body.String()
 	if !strings.Contains(body, reason) || strings.Contains(body, "data-host-open") || strings.Contains(body, `id="hosts-loopback"`) {
 		t.Fatalf("pairing off: %s", body)
@@ -193,10 +192,8 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		t.Fatal(err)
 	}
 	unseen.Stop()
-	if err := rig.lab.Restart(); err != nil {
-		t.Fatal(err)
-	}
-	rig.handler.EnableHosts(rig.lab.Manager(), rig.lab.Manager())
+	testutil.OK(t, rig.lab.Restart())
+	rig.handler.fleet = rig.handler.hosts.newHostsAccess(rig.lab.Manager(), rig.lab.Manager())
 
 	live, err := rig.lab.Pair("live", agentapi.Access_ACCESS_DEPLOY, service(engineID("eng-1"), true))
 	if err != nil {
@@ -230,6 +227,7 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
+	testutil.Unlisted(t, rig.handler.Stacks)
 	rows := map[string]string{}
 	list := rig.do("GET", "/hosts", hostsBearer(), nil)
 	if list.Code != http.StatusOK || list.Header().Get("Cache-Control") != "no-store" {
@@ -327,9 +325,7 @@ func readEvents(t *testing.T, resp *http.Response, stop func(sseEvent) bool) []s
 			kind = strings.TrimPrefix(line, "event: ")
 		case strings.HasPrefix(line, "data: "):
 			ev := sseEvent{Kind: kind, Data: map[string]any{}}
-			if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &ev.Data); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &ev.Data))
 			out = append(out, ev)
 			if stop(ev) {
 				return out
@@ -492,7 +488,7 @@ func (f *fakePairing) Revoke(_ context.Context, id string) error {
 func TestJoinNeedsTheOwnersBrowserSession(t *testing.T) {
 	rig := newHostsRig(t, true)
 	fake := &fakePairing{}
-	rig.handler.EnableHosts(rig.lab.Manager(), fake)
+	rig.handler.fleet = rig.handler.hosts.newHostsAccess(rig.lab.Manager(), fake)
 	form := url.Values{"name": {"media"}, "access": {"read-only"}, "engine": {"docker"}, "brine_url": {"https://brine.example.test"}}
 
 	if w := rig.do("POST", "/hosts/join", nil, form); w.Code != http.StatusUnauthorized {
@@ -541,7 +537,7 @@ func TestJoinNeedsTheOwnersBrowserSession(t *testing.T) {
 	}
 
 	// Input the service rejects is shown; anything else is not.
-	fake.err = hosts.ErrInvalidJoin("Give the host a name of up to 64 characters.")
+	fake.err = hosts.InvalidJoinError("Give the host a name of up to 64 characters.")
 	if w := rig.do("POST", "/hosts/join", session, form); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Give the host a name") {
 		t.Errorf("invalid: %d %s", w.Code, w.Body)
 	}
@@ -697,9 +693,7 @@ func TestRevokeDialogNamesBoundStacks(t *testing.T) {
 	if strings.Contains(page(), "data-revoke-stacks") {
 		t.Fatal("a host with no stacks names some")
 	}
-	if err := r.store.SetHost("web", id); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("web", id))
 	if body := page(); !strings.Contains(body, "still bound to edge") || !strings.Contains(body, "<bdi>web</bdi>") {
 		t.Fatalf("the bound stack is not named: %s", body)
 	}

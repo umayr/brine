@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -175,4 +176,54 @@ func bearerStatus(a *Authenticator, token, method, path string) int {
 	w := httptest.NewRecorder()
 	a.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(w, r)
 	return w.Code
+}
+
+func TestSignInPageSaysOnlyWhatHelpsNow(t *testing.T) {
+	const first, reset, given = "First time here?", "--reset-owner-password", "BRINE_AUTH_PASSWORD"
+	page := func(a *Authenticator, password string) string {
+		t.Helper()
+		a.delay = 0
+		req := httptest.NewRequest(http.MethodGet, "/login", nil)
+		if password != "" {
+			req = httptest.NewRequest(http.MethodPost, "/login", strings.NewReader("user=admin&password="+password))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+		w := httptest.NewRecorder()
+		a.HandleLogin(w, req)
+		return w.Body.String()
+	}
+	check := func(name, body string, want ...string) {
+		t.Helper()
+		for _, text := range []string{first, reset, given} {
+			if strings.Contains(body, text) != slices.Contains(want, text) {
+				t.Errorf("%s: %q said: %v", name, text, strings.Contains(body, text))
+			}
+		}
+	}
+	dir := credentialTestDir(t)
+	a, made, _, err := NewWithCredentials(Config{}, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("a new password", page(a, ""), first)
+	check("a wrong one", page(a, "wrong"), reset)
+	page(a, made.Password)
+	check("once it was used", page(a, ""))
+	if a, _, _, err = NewWithCredentials(Config{}, dir); err != nil {
+		t.Fatal(err)
+	}
+	check("after a restart", page(a, ""))
+	if a, _, _, err = NewWithCredentials(Config{Password: "correct horse"}, dir); err != nil {
+		t.Fatal(err)
+	}
+	check("a given password", page(a, ""))
+	check("a wrong one beside a given", page(a, "wrong"), given)
+
+	a.oidc = &provider{}
+	if body := page(a, ""); !strings.Contains(body, `<details class="login-more"><summary>`) || !strings.Contains(body, "Sign in with SSO") {
+		t.Error("beside a provider the password is not folded away")
+	}
+	if body := page(a, "wrong"); !strings.Contains(body, `<details class="login-more" open>`) {
+		t.Error("a wrong password is folded away")
+	}
 }

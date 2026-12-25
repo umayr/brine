@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 	"github.com/umayr/brine/dill/internal/plan"
 )
 
@@ -90,11 +91,11 @@ func TestCheckPins(t *testing.T) {
 }
 
 type presentImages struct {
-	orchestrator.Engine
+	enginetest.Empty
 	ids map[string]bool
 }
 
-func (e presentImages) LocalImageID(_ context.Context, image string) (string, error) {
+func (e presentImages) LocalImageID(_ context.Context, image string, _ string) (string, error) {
 	if e.ids[image] {
 		return image, nil
 	}
@@ -132,7 +133,7 @@ func TestCheckPinned(t *testing.T) {
 
 // keeperEngine keeps tags in memory.
 type keeperEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	states  map[string]orchestrator.RunState // by container ID
 	tags    []orchestrator.TaggedImage
 	gone    map[string]bool // image IDs that are not on the engine
@@ -142,7 +143,7 @@ type keeperEngine struct {
 func (e *keeperEngine) RunState(_ context.Context, id string) (orchestrator.RunState, error) {
 	return e.states[id], nil
 }
-func (e *keeperEngine) LocalImageID(_ context.Context, image string) (string, error) {
+func (e *keeperEngine) LocalImageID(_ context.Context, image string, _ string) (string, error) {
 	if e.gone[image] {
 		return "", nil
 	}

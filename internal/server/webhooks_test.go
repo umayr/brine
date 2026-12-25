@@ -15,39 +15,24 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-func webhookServer(t *testing.T) *Server {
+// webhookDeps are those of a Brine with webhooks on.
+func webhookDeps(t *testing.T) Deps {
 	t.Helper()
-	root := t.TempDir()
-	data := filepath.Join(root, "data")
-	os.Mkdir(data, 0700)
 	cfg := config.Default()
-	cfg.DataDir = data
-	cfg.WebhooksEnabled = true
-	if e := webhooks.Provision(cfg.WebhooksDir()); e != nil {
-		t.Fatal(e)
-	}
+	cfg.DataDir, cfg.WebhooksEnabled = t.TempDir(), true
 	a, e := auth.New(auth.Config{User: "admin", Password: "fixture-only-password", APIToken: "fixture-token"})
 	if e != nil {
 		t.Fatal(e)
 	}
-	st, e := store.NewFSStore(cfg.DataDir)
-	if e != nil {
-		t.Fatal(e)
-	}
-	return New(cfg, nil, st, nil, nil, a)
+	return whole(t, Deps{Config: cfg, Auth: a})
 }
 
-// openWebhooks opens the state of cfg beside, or instead of, a running server.
-func openWebhooks(cfg *config.Config) (*webhooks.Service, error) {
-	key, e := webhooks.LoadKey(filepath.Join(cfg.WebhooksDir(), webhooks.KeyFile))
-	if e != nil {
-		return nil, e
-	}
-	return webhooks.OpenExisting(webhooks.Config{Directory: cfg.WebhooksDir(), EncryptionKey: key, MaxPending: cfg.WebhooksMaxPending, Retention: cfg.WebhooksRetention})
+func webhookServer(t *testing.T) *Server {
+	t.Helper()
+	return newServer(t, webhookDeps(t))
 }
 
 type deniedWebhookDispatcher struct{ validations atomic.Int32 }
@@ -63,12 +48,7 @@ func TestProductionWebhookIngressKeepsOtherAuthBoundaries(t *testing.T) {
 	s := webhookServer(t)
 	d := &deniedWebhookDispatcher{}
 	s.webhookDispatcher = d
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if e := s.prepareWebhooks(ctx); e != nil {
-		t.Fatal(e)
-	}
-	defer s.webhooks.Close()
+	ctx := t.Context()
 	tr, key, e := s.webhooks.SaveTrigger(ctx, webhooks.Trigger{Name: "denied fixture", StackID: "fixture-stack", TargetID: "fixture-target", Action: "plan", Enabled: true})
 	if e != nil {
 		t.Fatal(e)
@@ -105,19 +85,11 @@ func TestProductionWebhookIngressKeepsOtherAuthBoundaries(t *testing.T) {
 
 // The switch alone makes private state, and a later start uses the same key.
 func TestWebhookStartupMakesItsOwnState(t *testing.T) {
-	s := webhookServer(t)
-	dir := s.cfg.WebhooksDir()
-	if err := os.RemoveAll(dir); err != nil {
-		t.Fatal(err)
-	}
+	d := webhookDeps(t)
+	dir := d.Config.WebhooksDir()
 	var first []byte
 	for range 2 {
-		ctx, cancel := context.WithCancel(context.Background())
-		if e := s.prepareWebhooks(ctx); e != nil {
-			t.Fatal(e)
-		}
-		cancel()
-		s.webhooks.Close()
+		_ = newServer(t, d).close()
 		key, err := os.ReadFile(filepath.Join(dir, webhooks.KeyFile))
 		if err != nil || len(key) != 32 || first != nil && !bytes.Equal(first, key) {
 			t.Fatal("key", err)
@@ -134,37 +106,29 @@ func TestWebhookStartupMakesItsOwnState(t *testing.T) {
 func TestWebhookStartupFailsClosedForLostOrBadState(t *testing.T) {
 	for _, mode := range []string{"no key", "readable key", "no database"} {
 		t.Run(mode, func(t *testing.T) {
-			s := webhookServer(t)
-			key := filepath.Join(s.cfg.WebhooksDir(), webhooks.KeyFile)
+			d := webhookDeps(t)
+			_ = newServer(t, d).close()
+			key := filepath.Join(d.Config.WebhooksDir(), webhooks.KeyFile)
 			switch mode {
 			case "no key":
 				os.Remove(key)
 			case "readable key":
 				os.Chmod(key, 0644)
 			case "no database":
-				os.Remove(filepath.Join(s.cfg.WebhooksDir(), "webhooks.db"))
+				os.Remove(filepath.Join(d.Config.WebhooksDir(), "webhooks.db"))
 			}
-			if e := s.prepareWebhooks(context.Background()); e == nil {
-				if s.webhooks != nil {
-					s.webhooks.Close()
-				}
+			if s, e := New(d); e == nil {
+				_ = s.close()
 				t.Fatal("unsafe configuration started")
-			}
-			if s.webhooks != nil {
-				t.Fatal("failed bootstrap published a service")
 			}
 		})
 	}
 }
 func TestWebhookShutdownDrainsWorkers(t *testing.T) {
 	s := webhookServer(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	if e := s.prepareWebhooks(ctx); e != nil {
-		t.Fatal(e)
-	}
-	cancel()
+	s.workWebhooks()
 	done := make(chan error, 1)
-	go func() { done <- s.webhooks.Close() }()
+	go func() { done <- s.close() }()
 	select {
 	case e := <-done:
 		if e != nil {

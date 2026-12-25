@@ -20,14 +20,6 @@ type keptTag struct {
 	replaced, running string // image IDs
 }
 
-func (a *applyRun) keeper() (orchestrator.ImageKeeper, error) {
-	keeper, ok := a.engine.(orchestrator.ImageKeeper)
-	if !ok {
-		return nil, &Error{Reason: ReasonInternal}
-	}
-	return keeper, nil
-}
-
 // addItem adds a result for something that was not in the plan. a.mu is held.
 func (a *applyRun) addItem(res Resource, verb Verb) *item {
 	it := &item{res: ResourceResult{Resource: res, Verb: verb, State: ResourceNotAttempted}}
@@ -50,10 +42,6 @@ func (a *applyRun) keepReplaced(ctx context.Context) error {
 	if a.h.keepImages == 0 {
 		return nil
 	}
-	keeper, err := a.keeper()
-	if err != nil {
-		return err
-	}
 	for i, change := range a.final.Changes {
 		if change.Kind != plan.KindRecreate && change.Kind != plan.KindRemove {
 			continue
@@ -75,10 +63,10 @@ func (a *applyRun) keepReplaced(ctx context.Context) error {
 		var state orchestrator.RunState
 		var here string
 		err := a.bounded(ctx, func(ctx context.Context) (err error) {
-			if state, err = keeper.RunState(ctx, live.ID); err != nil {
+			if state, err = a.engine.RunState(ctx, live.ID); err != nil {
 				return err
 			}
-			here, err = a.engine.LocalImageID(ctx, live.ImageID)
+			here, err = a.engine.LocalImageID(ctx, live.ImageID, "")
 			return err
 		})
 		if err != nil {
@@ -111,7 +99,7 @@ func (a *applyRun) keepReplaced(ctx context.Context) error {
 			return started
 		}
 		c, cancel := detached(ctx, changeDeadline)
-		err = keeper.TagImage(c, live.ImageID, repository, tag)
+		err = a.engine.TagImage(c, live.ImageID, repository, tag)
 		cancel()
 		a.with(func() {
 			switch {
@@ -176,14 +164,10 @@ func (a *applyRun) tidyKept(ctx context.Context, err error) {
 		a.tidySnapshots(ctx, engine)
 		a.removeSnapshots(ctx, engine)
 	}
-	keeper, ok := engine.(orchestrator.ImageKeeper)
-	if !ok {
-		return
-	}
 	// After the records say what has expired.
-	a.tidySnapshotImages(ctx, keeper)
+	a.tidySnapshotImages(ctx, engine)
 	if a.h.keepImages > 0 {
-		a.tidy(ctx, keeper, err)
+		a.tidy(ctx, engine, err)
 	}
 }
 

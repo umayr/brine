@@ -8,7 +8,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secretproviders"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type folderProviders struct{ oneValue }
@@ -21,16 +21,13 @@ func (folderProviders) ManagedConnections() []secretproviders.Connection {
 // says so after it is made and when a plan is refused for it.
 func TestGrantedSecretsAreBoundWhereTheyAreNamed(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
-	recipes, err := store.NewFSRecipeStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.handler.recipes = recipes
+	recipes := testutil.Recipes(t, "")
+	r.handler.Recipes = recipes
 	m := secretfiles.NewManager(secretfiles.NewStore(t.TempDir(), r.store))
 	m.Providers = folderProviders{}
-	r.handler.EnableSecrets(m)
-	r.host.grants = []*agentapi.SecretGrant{{Name: "db-password", Mode: 0o400}}
-	r.host.secrets = &agentapi.SecretStatusResponse{}
+	r.handler.Secrets = m
+	r.host.Grants = []*agentapi.SecretGrant{{Name: "db-password", Mode: 0o400}}
+	r.host.Secrets = &agentapi.SecretStatusResponse{}
 
 	panel := r.do("GET", "/web/stacks/web/managed-secrets", r.session, nil).Body.String()
 	for _, want := range []string{
@@ -53,7 +50,7 @@ func TestGrantedSecretsAreBoundWhereTheyAreNamed(t *testing.T) {
 		t.Error("the new stack's page does not say the secret is lacking")
 	}
 
-	r.host.refusal = &agentapi.Refusal{Reason: "secret_file_unavailable"}
+	r.host.Refusal = &agentapi.Refusal{Reason: "secret_file_unavailable"}
 	if refused := r.plan(nil); !strings.Contains(refused, `href="/stacks/web?tab=variables" data-host-secrets-link`) {
 		t.Errorf("refusal has no way to the panel: %s", refused)
 	}

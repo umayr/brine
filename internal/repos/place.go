@@ -77,9 +77,9 @@ var ErrUnfinished = errors.New("the change of this repository's address is not c
 
 // Requests is what the service asks about the stacks' requests to their hosts.
 type Requests interface {
-	// HoldHostStack lets no request or change of target start.
-	HoldHostStack(ctx context.Context, stack string) (func(), error)
-	HostUnresolved(stack string) (bool, error)
+	// Hold lets no request or change of target start.
+	Hold(ctx context.Context, stack string) (func(), error)
+	Unresolved(stack string) (bool, error)
 }
 
 // SetRequests is startup-only.
@@ -248,7 +248,7 @@ func (s *Service) holdAll(ctx context.Context, id string) (_ []*store.Stack, rel
 	}
 	take := []func(context.Context, string) (func(), error){s.lock}
 	if s.requests != nil {
-		take = append(take, s.requests.HoldHostStack)
+		take = append(take, s.requests.Hold)
 	}
 	for _, take := range take {
 		for _, st := range before {
@@ -280,7 +280,7 @@ func (s *Service) free(ctx context.Context, st *store.Stack) error {
 		return &BusyError{st.Name, err.Error()}
 	}
 	if s.requests != nil {
-		open, err := s.requests.HostUnresolved(st.Name)
+		open, err := s.requests.Unresolved(st.Name)
 		if err != nil {
 			return &BusyError{st.Name, "whether a request to its host is open cannot be read"}
 		}

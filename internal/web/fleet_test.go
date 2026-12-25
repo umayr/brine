@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func unhealthy(name string) engine.ContainerInfo {
@@ -98,7 +99,7 @@ func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
 	// within a minute uses the reads it made, so move past that.
 	ea.SetDown(true)
 	now := time.Now
-	rig.handler.hosts.engines.now = func() time.Time { return now().Add(attentionReread + time.Second) }
+	rig.handler.fleet.engines.now = func() time.Time { return now().Add(attentionReread + time.Second) }
 	if all := rig.get("/web/dashboard").Body.String(); strings.Contains(all, "3 of 3") || strings.Contains(all, " fine.") || !strings.Contains(all, "The containers of 3 hosts are not counted.") {
 		t.Errorf("all silent: %s", all)
 	}
@@ -185,7 +186,7 @@ func TestPaletteKnowsPairedHosts(t *testing.T) {
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", engine.ContainerInfo{ID: "c1", Name: "shop-web", Stack: "shop", State: "running"})
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	rig.handler.store = inventoryStore{stacks: []*store.Stack{{Name: "shop", Host: id}, {Name: "here"}}}
+	useStacks(t, rig.handler, testutil.Stacks(t, "", &store.Stack{Name: "shop", Host: id}, &store.Stack{Name: "here"}))
 	read := func() (state string, out paletteResponse) {
 		out = decodePalette(t, rig.get("/web/palette"))
 		for _, s := range out.Stacks {
@@ -231,17 +232,10 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 	ours.Stack = "shop"
 	eng := hosttest.NewEngine("e", running("ok"), unhealthy("sick"), ours)
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	stacks, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	rig.handler.store = stacks
-	if _, err := stacks.Create("shop", "x = 1\n"); err != nil {
-		t.Fatal(err)
-	}
-	if err := stacks.SetHost("shop", id); err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, "")
+	useStacks(t, rig.handler, stacks)
+	testutil.Create(t, stacks, "shop", "x = 1\n")
+	testutil.OK(t, stacks.SetHost("shop", id))
 
 	before := eng.Calls()
 	page := rig.get("/attention").Body.String()
@@ -278,7 +272,7 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 
 	// Old reads are no reads.
 	now := time.Now
-	rig.handler.hosts.engines.now = func() time.Time { return now().Add(attentionHostFresh + time.Second) }
+	rig.handler.fleet.engines.now = func() time.Time { return now().Add(attentionHostFresh + time.Second) }
 	page = rig.get("/attention").Body.String()
 	if strings.Contains(page, "sick") || !strings.Contains(page, "Reading the containers on alpha") {
 		t.Errorf("an old read is used: %s", page)
@@ -369,7 +363,7 @@ func TestRevokeForgetsAHostsReads(t *testing.T) {
 	rig := newGroupsRig(t)
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", unhealthy("sick")))
 	rig.get("/web/attention/hosts")
-	e := rig.handler.hosts.engines
+	e := rig.handler.fleet.engines
 	e.mu.Lock()
 	e.failed[flightKey(id, kindImages)] = readFailure{at: time.Now(), state: groupTimeout}
 	_, read := e.last[flightKey(id, kindContainers)]
@@ -405,7 +399,7 @@ func TestDashboardReusesARecentRead(t *testing.T) {
 	if n := eng.Lists() - before; n != 1 {
 		t.Errorf("two opens within a minute listed containers %d times", n)
 	}
-	e := rig.handler.hosts.engines
+	e := rig.handler.fleet.engines
 	now := time.Now
 	e.now = func() time.Time { return now().Add(attentionReread + time.Second) }
 	rig.get("/web/dashboard")
@@ -434,7 +428,7 @@ func TestDashboardReuseNeedsTheSameKnownEngine(t *testing.T) {
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	before := eng.Lists()
 	rig.get("/web/dashboard")
-	e := rig.handler.hosts.engines
+	e := rig.handler.fleet.engines
 	for i, other := range []string{"docker:replaced", ""} {
 		e.mu.Lock()
 		e.last[flightKey(id, kindContainers)].engine = other

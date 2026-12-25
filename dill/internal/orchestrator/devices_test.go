@@ -145,7 +145,7 @@ func TestProbeTriesDevices(t *testing.T) {
 				return contextResponse(r, http.StatusNoContent, ""), nil
 			}))
 			tc.svc.Image = "busybox"
-			err := engine.ProbeService(context.Background(), "app", &tc.svc, "stack")
+			err := engine.ProbeService(context.Background(), "app", &tc.svc, "stack", StartOptions{})
 			if tried != tc.tried || len(made) != tc.tried+1 || !reflect.DeepEqual(made, removed) {
 				t.Errorf("tried %d, made %v, removed %v", tried, made, removed)
 			}

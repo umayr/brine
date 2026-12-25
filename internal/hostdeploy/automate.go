@@ -26,8 +26,9 @@ var ErrReviewReplaced = errors.New("the review was replaced before it was sent")
 // it plans, applies the plan it just made and waits for the answer. It goes
 // no further than a person could without a further word. A plan that needs the
 // operator's take-over confirmation is discarded and ErrNeedsTakeOver is
-// returned, unless ctx names the volumes (WithTakeOverVolumes), and a stack with an unresolved request is refused with a
-// BlockedError. Nothing is queued or retried.
+// returned, unless ctx names the volumes (WithTakeOverVolumes), and a stack with
+// an unresolved request is refused with a BlockedError. Nothing is queued or
+// retried.
 //
 // before is called once, after the plan is accepted and before anything is
 // sent; if it fails, nothing is sent.
@@ -40,7 +41,7 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	var out AutomateResult
 	// A restore or an accept is only ever a person's: a trigger, a Git deploy
 	// and a retry name no stack to confirm it.
-	if len(in.Restore)+len(in.AcceptData) > 0 && (in.Confirm == "" || in.Confirm != in.Stack) {
+	if in.data() && (in.Confirm == "" || in.Confirm != in.Stack) {
 		return out, ErrConfirmStack
 	}
 	// Deleting data is never automatic, whatever confirms the request.
@@ -85,9 +86,9 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	// containers, and an older Dill that of any changed one. A setting that asks
 	// for a rollback is not to hold the deploy back.
 	var refused *Refused
-	if in.RollbackBySetting && in.Rollback && errors.As(err, &refused) && refused.Refusal.GetReason() == ReasonUnsupported &&
+	if in.RollbackBySetting && in.Rollback == Must && errors.As(err, &refused) && refused.Reason() == ReasonUnsupported &&
 		strings.HasPrefix(refused.Refusal.GetDetail(), host.RollbackChangesFile) {
-		in.Rollback, in.noRollback = false, "Deployed without rollback: "+refused.Refusal.GetDetail()+"."
+		in.Rollback, in.noRollback = Never, "Deployed without rollback: "+refused.Refusal.GetDetail()+"."
 		rec, err = s.Plan(ctx, in)
 	}
 	if err != nil {
@@ -149,8 +150,7 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 func (s *Service) AskUnknown(ctx context.Context, in PlanInput) error {
 	in.Restore, in.AcceptData, in.SkipSnapshots, in.Confirm, in.Transient = nil, nil, nil, "", true
 	_, err := s.Plan(ctx, in)
-	var refused *Refused
-	if errors.As(err, &refused) && refused.Refusal.GetReason() == ReasonDataUnknown {
+	if ReasonOf(err) == ReasonDataUnknown {
 		return nil
 	}
 	return err
@@ -201,7 +201,7 @@ func (s *Service) notSent(stack string, rec *Record, why error) {
 // answer. A plan it could not send is discarded, unless it waits for approval.
 func (s *Service) send(ctx context.Context, in PlanInput, out AutomateResult) (AutomateResult, error) {
 	rec := out.Record
-	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Confirm, TakeOver: TakeOverVolumes(ctx) != nil, RestoreUnrecorded: in.RestoreUnrecorded, BeforeSend: in.BeforeSend, WriteSource: in.WriteSource, PerRunVariable: in.PerRunVariable})
+	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, TakeOver: TakeOverVolumes(ctx) != nil, SendOptions: in.SendOptions})
 	if err != nil {
 		// Apply saves the record as sending only after every check passed, so an
 		// error before that leaves a review nobody asked to keep. Records are only

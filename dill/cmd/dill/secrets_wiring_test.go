@@ -31,13 +31,13 @@ func newSecretSpy() *secretSpy {
 	return &secretSpy{fakeEngine: newFakeEngine(), live: map[string]*orchestrator.LiveConfig{}}
 }
 func (s *secretSpy) event(e string) { s.mu.Lock(); defer s.mu.Unlock(); s.events = append(s.events, e) }
-func (s *secretSpy) PullImage(_ context.Context, image string, w io.Writer) error {
+func (s *secretSpy) PullImage(_ context.Context, image string, _ orchestrator.PullOptions, w io.Writer) error {
 	s.event("pull " + image)
 	fmt.Fprintln(w, "synthetic-private-sdk-progress")
 	return nil
 }
 func (s *secretSpy) EnsureNetwork(context.Context, string) error { s.event("network"); return nil }
-func (s *secretSpy) StartService(_ context.Context, name string, _ *config.Service, _ string) (string, error) {
+func (s *secretSpy) StartService(_ context.Context, name string, _ *config.Service, _ string, _ orchestrator.StartOptions) (string, error) {
 	s.event("create " + name)
 	return "created-" + name, nil
 }
@@ -123,7 +123,7 @@ func TestSecretCleanupDoesNotRequireAvailabilityOrDeleteSources(t *testing.T) {
 	s.live["demo_app"].SystemLabels[orchestrator.SecretEnabledLabel] = "true"
 	oldLoader, oldEngine := configLoader, engineFactory
 	defer func() { configLoader, engineFactory = oldLoader, oldEngine }()
-	configLoader = func(context.Context, string) (*config.DillConfig, error) {
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
 		return nil, errors.New("missing synthetic recipe")
 	}
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) { return s, nil }

@@ -3,9 +3,9 @@ package server
 import (
 	"slices"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -25,18 +25,18 @@ func (s *Server) appSamples(targetID string, stacks map[string]*store.Stack, con
 			if c.State == "running" && c.HealthStatus == nil {
 				c.HealthStatus = h.Value
 			}
-			service, broken, unknown, running, ok := web.AppContainer(c, name, false)
+			service, broken, unknown, running, ok := deploys.AppContainer(c, name, false)
 			if !ok {
 				continue
 			}
 			// Only a broken one can turn out to have been stopped, so the
 			// records are read for no other.
-			if broken && s.web != nil {
+			if broken {
 				if stopped == nil {
-					v := s.web.StoppedByBrine(st)
+					v := s.deploys.StoppedByBrine(st)
 					stopped = &v
 				}
-				_, broken, _, _, _ = web.AppContainer(c, name, *stopped)
+				_, broken, _, _, _ = deploys.AppContainer(c, name, *stopped)
 			}
 			switch {
 			case slices.Contains(waits, service):
@@ -49,10 +49,8 @@ func (s *Server) appSamples(targetID string, stacks map[string]*store.Stack, con
 				sample.Running = append(sample.Running, service)
 			}
 		}
-		if s.deploys != nil {
-			sample.Held = func() bool {
-				return s.deploys.Occupied(st.Name, st.CreatedAt) || s.deploys.Moving != nil && s.deploys.Moving(st.Name) != nil
-			}
+		sample.Held = func() bool {
+			return s.deploys.Requests.Occupied(st.Name, st.CreatedAt) || s.deploys.Requests.Moving(st.Name) != nil
 		}
 		samples = append(samples, sample)
 	}

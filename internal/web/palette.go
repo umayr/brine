@@ -47,13 +47,13 @@ type paletteResponse struct {
 }
 
 // palettePages is the fixed navigation catalogue.
-func (h *Handler) palettePages() []palettePage {
+func (h *homePages) palettePages() []palettePage {
 	pages := []palettePage{
 		{"Dashboard", "/", "Go to", []string{"g", "d"}},
 		{"Stacks", "/stacks", "Go to", []string{"g", "s"}},
 		{"Containers", "/containers", "Go to", []string{"g", "c"}},
 		{"Images", "/images", "Go to", []string{"g", "i"}},
-		{hostsLabel, hostsPath, "Go to", []string{"g", "h"}},
+		{"Hosts", hostsPath, "Go to", []string{"g", "h"}},
 	}
 	pages = append(pages,
 		palettePage{"New stack", "/stacks/new", "Go to", nil},
@@ -63,16 +63,16 @@ func (h *Handler) palettePages() []palettePage {
 		palettePage{"Runs", "/runs", "Go to", nil},
 		palettePage{"Settings", "/settings", "Settings", []string{"g", ","}},
 	)
-	for _, group := range settingsMenu("", true, h.auth.OIDCEnabled(), false).Groups {
+	for _, group := range settingsMenu("", true, h.Auth.OIDCEnabled(), false).Groups {
 		for _, page := range group.Pages {
 			pages = append(pages, palettePage{page.Label, page.Href, "Settings", nil})
 		}
 	}
 	// Activity needs an interactive session, so it is offered only when sign-in is on.
-	if h.auth != nil && h.auth.Enabled() {
+	if h.Auth.Enabled() {
 		at := 0
 		for i, p := range pages {
-			if p.Label == hostsLabel {
+			if p.Label == "Hosts" {
 				at = i + 1
 			}
 		}
@@ -85,7 +85,7 @@ func (h *Handler) palettePages() []palettePage {
 // store and container names from the engine listing and from what Brine read last
 // of each paired host. A source that fails marks its list unavailable instead of
 // failing the request.
-func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
+func (h *homePages) palette(w http.ResponseWriter, r *http.Request) {
 	out := paletteResponse{
 		Pages:       h.palettePages(),
 		Stacks:      []paletteStack{},
@@ -93,7 +93,7 @@ func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
 		Unavailable: []string{},
 	}
 	if h.fleetOn(r) {
-		out.Pages = append(out.Pages, h.hostPalette(r.Context())...)
+		out.Pages = append(out.Pages, h.hosts.hostPalette(r.Context())...)
 	}
 	if !mayOf(r).CanOwn() {
 		out.Pages = slices.DeleteFunc(out.Pages, func(p palettePage) bool {
@@ -119,20 +119,18 @@ func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	read := false
-	if h.agent != nil {
-		if rows, err := h.agent.Engine().ListContainers(r.Context()); err == nil {
-			add(localGroupID, "", "/containers/", rows)
-			read = true
-		}
+	if rows, err := h.Agent.Engine().ListContainers(r.Context()); err == nil {
+		add(localGroupID, "", "/containers/", rows)
+		read = true
 	}
 	if !read {
 		out.Unavailable = append(out.Unavailable, "containers")
 	}
 	if h.fleetOn(r) {
 		names := h.hostNames(r.Context())
-		for _, host := range h.hosts.dir.List() {
+		for _, host := range h.fleet.dir.List() {
 			// What Brine read last; opening the palette asks no host.
-			if last := h.hosts.engines.lastContainers(host); host.Connected && host.Refused == "" && last.Read {
+			if last := h.fleet.engines.lastContainers(host); host.Connected && host.Refused == "" && last.Read {
 				add(host.ID, names[host.ID], "/hosts/"+host.ID+"/containers/", last.Rows)
 			} else {
 				out.Unavailable = append(out.Unavailable, "containers on "+names[host.ID])
@@ -140,9 +138,7 @@ func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if h.store == nil {
-		out.Unavailable = append(out.Unavailable, "stacks")
-	} else if stacks, err := h.store.List(); err != nil {
+	if stacks, err := h.Stacks.List(); err != nil {
 		out.Unavailable = append(out.Unavailable, "stacks")
 	} else {
 		sort.Slice(stacks, func(i, j int) bool { return stacks[i].Name < stacks[j].Name })

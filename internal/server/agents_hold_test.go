@@ -17,11 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -159,18 +157,8 @@ func (rig *holdRig) stackPage() string { return rig.page("GET", "/stacks/app", n
 // restart starts another Brine on what the first one left.
 func (rig *holdRig) restart() {
 	rig.t.Helper()
-	old := rig.s
-	_ = old.webhooks.Close()
-	stacks, err := store.NewFSStore(rig.dir)
-	if err != nil {
-		rig.t.Fatal(err)
-	}
-	cfg := config.Default()
-	cfg.DataDir = rig.dir
-	rig.stacks = stacks
-	rig.s = New(cfg, agent.NewLocalAgent(labelEngine{}, old.agent.Dill()), stacks, nil, nil, rig.authn)
-	rig.s.EnableLocalAgent(rig.host)
-	rig.d = rig.withTriggers()
+	rig.s = remake(rig.t, rig.s, func(d *Deps) { d.Stacks = nil })
+	rig.stacks, rig.d = rig.s.Stacks, rig.s.webhookDispatcher.(*webhookDispatcher)
 }
 
 const agentHeld = "agent_source_not_planned"
@@ -196,9 +184,7 @@ func TestNothingDeploysAnAgentsSourceUnseen(t *testing.T) {
 
 	// A second one on top, and an edit of it, leave it held.
 	rig.accept(map[string]string{"extra.pkl": "x = 1\n"})
-	if err := rig.stacks.WriteFile("app", "extra.pkl", "x = 2\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, rig.stacks.WriteFile("app", "extra.pkl", "x = 2\n"))
 	rig.held(agentHeld)
 	// Applying a plan from before it does as well.
 	rig.apply(old)
@@ -241,15 +227,11 @@ func TestOwnSourceEndsTheHold(t *testing.T) {
 	own := rig.source("app", "compose.pkl")
 	rig.accept(map[string]string{"compose.pkl": proposeRecipe(`"example.test/web:2"`)})
 	rig.held(agentHeld)
-	if err := rig.stacks.WriteFile("app", "compose.pkl", own); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, rig.stacks.WriteFile("app", "compose.pkl", own))
 	rig.deploys(rig.ci)
 	// Once they have applied it, their next edit is not held either.
 	rig.apply(rig.plan())
-	if err := rig.stacks.WriteFile("app", "compose.pkl", own+"// mine\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, rig.stacks.WriteFile("app", "compose.pkl", own+"// mine\n"))
 	rig.deploys(rig.ci)
 }
 
@@ -275,7 +257,7 @@ func (unreadableAgents) AgentSourceSeen(string, time.Time) error { return errors
 func TestAnUnreadableMarkHolds(t *testing.T) {
 	rig := newHoldRig(t)
 	rig.apply(rig.plan())
-	rig.s.hostDeploys().Agents = unreadableAgents{}
+	rig.s.deploys.Requests.Agents = unreadableAgents{}
 	rig.held("agent_source_unknown")
 	if page := rig.stackPage(); !strings.Contains(page, "Whether an agent wrote its source cannot be read") {
 		t.Error("the page does not say so")
@@ -388,13 +370,9 @@ func TestAnEditAfterThePlanKeepsTheHold(t *testing.T) {
 			rig := newHoldRig(t)
 			rig.apply(rig.plan())
 			rig.accept(map[string]string{"extra.pkl": wrote})
-			if err := step.before(rig); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, step.before(rig))
 			request := rig.plan()
-			if err := step.after(rig); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, step.after(rig))
 			rig.apply(request)
 			rig.held(agentHeld)
 			// The plan of what is there now ends it.
@@ -411,9 +389,7 @@ func TestMovingAnAgentsFileKeepsTheHold(t *testing.T) {
 	const text = "x = 1\n"
 	rig.accept(map[string]string{"extra.pkl": text})
 	rig.held(agentHeld)
-	if err := errors.Join(rig.stacks.WriteFile("app", "moved.pkl", text), rig.stacks.DeleteFile("app", "extra.pkl")); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, errors.Join(rig.stacks.WriteFile("app", "moved.pkl", text), rig.stacks.DeleteFile("app", "extra.pkl")))
 	rig.held(agentHeld)
 	rig.apply(rig.plan())
 	rig.deploys(rig.ci)
@@ -424,14 +400,12 @@ func TestMovingAnAgentsFileKeepsTheHold(t *testing.T) {
 // no variable anywhere.
 func TestBrineDoesNotEvaluateAHeldSource(t *testing.T) {
 	rig := newHoldRig(t)
-	runner := rig.s.agent.Dill()
+	runner := rig.s.Agent.Dill()
 	runner.ResolveStack = func(path string) (string, error) { return filepath.Base(filepath.Dir(path)), nil }
 	// Each start of Pkl leaves a line.
 	runs, real := filepath.Join(t.TempDir(), "runs"), runner.InProcess.PklPath
 	counted := filepath.Join(t.TempDir(), "pkl")
-	if err := os.WriteFile(counted, fmt.Appendf(nil, "#!/bin/sh\necho run >> '%s'\nexec '%s' \"$@\"\n", runs, real), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(counted, fmt.Appendf(nil, "#!/bin/sh\necho run >> '%s'\nexec '%s' \"$@\"\n", runs, real), 0o700))
 	runner.InProcess.PklPath = counted
 	started := func() int {
 		data, _ := os.ReadFile(runs)

@@ -8,23 +8,18 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/httpx"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestVariablesRoutes(t *testing.T) {
 	dir := t.TempDir()
-	st, err := store.NewFSStore(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = st.Create("app", "config {}"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, dir)
+	testutil.Create(t, st, "app", "config {}")
 	v, err := configvars.New(dir, st)
 	if err != nil {
 		t.Fatal(err)
@@ -32,9 +27,9 @@ func TestVariablesRoutes(t *testing.T) {
 	runner := dill.New()
 	runner.Variables = v
 	ag := agent.NewLocalAgent(nil, runner)
-	h := New(ag, st, nil, nil, "docker", false, nil, 0)
+	h := newHandler(t, Deps{Agent: ag, Stacks: st, Engine: "docker"})
 	router := chi.NewRouter()
-	Mount(router, h, httpx.Timeouts{})
+	h.Mount(router)
 	post := func(path string, values url.Values) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(values.Encode()))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -100,13 +95,10 @@ func TestVariablesRoutes(t *testing.T) {
 }
 
 func TestVariablesAuthAndCSRF(t *testing.T) {
-	authn, err := auth.New(auth.Config{User: "admin", Password: "test-only-password"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "test-only-password"})
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)
-	Mount(router, &Handler{auth: authn}, httpx.Timeouts{})
+	newHandler(t, Deps{Auth: authn}).Mount(router)
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/variables", nil))
 	if w.Code != http.StatusFound {

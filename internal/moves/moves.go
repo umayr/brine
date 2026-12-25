@@ -25,40 +25,51 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/ownerfile"
 )
 
-// The states of a move. The first three hold the stack.
+// State is where a move is. The first three hold the stack.
+type State string
+
 const (
-	Moving     = "moving"
-	Cancelling = "cancelling"
-	Returning  = "returning" // to the old copy
-	Done       = "done"
-	Cancelled  = "cancelled"
-	Refused    = "refused" // before anything was changed
-	Returned   = "returned"
+	Moving     State = "moving"
+	Cancelling State = "cancelling"
+	Returning  State = "returning" // to the old copy
+	Done       State = "done"
+	Cancelled  State = "cancelled"
+	Refused    State = "refused" // before anything was changed
+	Returned   State = "returned"
 )
+
+// Step is what is next of a move that is moving or returning.
+type Step string
 
 // The steps of a move, in order, and those of returning to the old copy.
 const (
-	Survey = "survey"
-	Check  = "check"
-	Down   = "down"
-	Mark   = "mark"
-	Copy   = "copy"
-	Switch = "switch" // from here on it cannot be cancelled
-	Finish = "finish"
+	Survey Step = "survey"
+	Check  Step = "check"
+	Down   Step = "down"
+	Mark   Step = "mark"
+	Copy   Step = "copy"
+	Switch Step = "switch" // from here on it cannot be cancelled
+	Finish Step = "finish"
 
-	BackDown   = "back_down"
-	BackMark   = "back_mark"
-	BackSwitch = "back_switch"
-	BackOpen   = "back_open"
-	BackUndo   = "back_undo" // a return that was cancelled
+	BackDown   Step = "back_down"
+	BackMark   Step = "back_mark"
+	BackSwitch Step = "back_switch"
+	BackOpen   Step = "back_open"
+	BackUndo   Step = "back_undo" // a return that was cancelled
+
+	// What a cancel does is told as these two. The record keeps the step at which
+	// it came.
+	Unlock  Step = "cancel"
+	CleanUp Step = "clean_up"
 )
 
 // Steps are those of a move, in order.
-var Steps = []string{Survey, Check, Down, Mark, Copy, Switch, Finish}
+var Steps = []Step{Survey, Check, Down, Mark, Copy, Switch, Finish}
 
-func reached(m Move, step string) bool {
+func reached(m Move, step Step) bool {
 	return slices.Index(Steps, m.Step) >= slices.Index(Steps, step)
 }
 
@@ -129,8 +140,8 @@ type Move struct {
 	// Turn is when it, or the return, asked for its hosts: the first goes first.
 	Turn  time.Time `json:"turn"`
 	Ended time.Time `json:"ended,omitzero"`
-	State string    `json:"state"`
-	Step  string    `json:"step"`
+	State State     `json:"state"`
+	Step  Step      `json:"step"`
 	// Why is what a person has to settle before it goes on, or why it was
 	// refused.
 	Why *Reason `json:"why,omitempty"`
@@ -173,8 +184,7 @@ func (m Move) Returnable() bool {
 
 // OldEngine is what the old host's engine is called, and its command.
 func (m Move) OldEngine() string {
-	var survey agentapi.MoveSurvey
-	if protojson.Unmarshal(m.Survey, &survey) == nil && survey.GetHost().GetEngine() == agentapi.EngineKind_ENGINE_KIND_PODMAN {
+	if survey, err := m.surveyed(); err == nil && survey.GetHost().GetEngine() == agentapi.EngineKind_ENGINE_KIND_PODMAN {
 		return "podman"
 	}
 	return "docker"
@@ -185,12 +195,13 @@ func (m Move) clone() Move {
 	return m
 }
 
-func (m Move) items() ([]*agentapi.MoveItem, error) {
+// surveyed is what the old host said would be copied.
+func (m Move) surveyed() (*agentapi.MoveSurvey, error) {
 	var survey agentapi.MoveSurvey
 	if err := protojson.Unmarshal(m.Survey, &survey); err != nil {
 		return nil, &Reason{Code: "record_unreadable", Detail: "the record of what is to be copied cannot be read"}
 	}
-	return survey.GetItems(), nil
+	return &survey, nil
 }
 
 // Live is what only this process knows of a move that works.
@@ -237,7 +248,7 @@ type Work interface {
 	// already does not stand in its way.
 	Hold(ctx context.Context, stack string) (func(), error)
 	// Tell records how a step ended: why is nil for a success.
-	Tell(m Move, step string, why *Reason)
+	Tell(m Move, step Step, why *Reason)
 }
 
 // Service keeps the moves, one private file for each stack, and works on them.
@@ -245,8 +256,7 @@ type Service struct {
 	dir  string
 	work Work
 	now  func() time.Time
-	// pause is the first wait after something that passes by itself.
-	pause time.Duration
+	save func(path string, data []byte) error
 
 	mu sync.Mutex
 	// all is by stack. unread are the stacks whose file cannot be read, and
@@ -267,7 +277,7 @@ type Service struct {
 
 // Open reads the moves kept in dir. Nothing is worked on before Run.
 func Open(dir string, work Work) *Service {
-	s := &Service{dir: dir, work: work, now: time.Now, pause: 2 * time.Second, all: map[string]*Move{}, unread: map[string]bool{},
+	s := &Service{dir: dir, work: work, now: time.Now, save: ownerfile.Replace, all: map[string]*Move{}, unread: map[string]bool{},
 		live: map[string]*Live{}, reviews: map[string]*Review{}, working: map[string]context.CancelFunc{}, changed: make(chan struct{})}
 	s.life, s.stop = context.WithCancel(context.Background())
 	entries, err := os.ReadDir(dir)
@@ -365,29 +375,9 @@ func (s *Service) write(m *Move) error {
 	if err != nil || os.MkdirAll(s.dir, 0o700) != nil {
 		return errStorage
 	}
-	tmp, err := os.CreateTemp(s.dir, ".move-*")
-	if err != nil {
-		return errStorage
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(data)
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err != nil || cerr != nil {
-		return errStorage
-	}
-	if os.Rename(tmp.Name(), filepath.Join(s.dir, m.Stack+".json")) != nil {
-		return errStorage
-	}
 	// The name has to last too: a mark must never be on a host that the record
 	// does not know.
-	folder, err := os.Open(s.dir)
-	if err != nil {
-		return errStorage
-	}
-	defer folder.Close()
-	if folder.Sync() != nil {
+	if s.save(filepath.Join(s.dir, m.Stack+".json"), data) != nil {
 		return errStorage
 	}
 	return nil
@@ -633,8 +623,6 @@ func (s *Service) Unmark(ctx context.Context, stack, host, confirm string) error
 
 func newID() string {
 	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		panic("secure randomness unavailable")
-	}
+	rand.Read(b)
 	return hex.EncodeToString(b)
 }

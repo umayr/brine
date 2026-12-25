@@ -24,15 +24,6 @@ const (
 // unless the engine is rootful and does not remap users.
 var ErrSecretFilesUnsupported = errors.New("SECRET_FILES_UNSUPPORTED: secret files need a rootful engine without user namespace remapping")
 
-// CheckSecretFilesSupported fails unless the engine can mount secret files.
-func CheckSecretFilesSupported(ctx context.Context, engine Engine) error {
-	checker, ok := engine.(interface{ secretFilesSupported(context.Context) error })
-	if !ok {
-		return ErrSecretFilesUnsupported
-	}
-	return checker.secretFilesSupported(ctx)
-}
-
 // RejectBrokerStack keeps broker-managed stacks on the broker path: none of
 // their containers may be handled through a file-secret configuration.
 func RejectBrokerStack(ctx context.Context, engine Engine, stack string) error {
@@ -57,23 +48,21 @@ func RejectBrokerStack(ctx context.Context, engine Engine, stack string) error {
 	return nil
 }
 
-// secretMounts returns the mounts an entry point authorized for a
-// service that declares secrets.
-func secretMounts(ctx context.Context, name string, svc *config.Service) ([]config.ResolvedSecret, string, error) {
+// secretMounts returns the mounts of a service that declares secrets.
+func secretMounts(files *config.SecretFiles, name string, svc *config.Service) ([]config.ResolvedSecret, string, error) {
 	if svc == nil {
 		return nil, "", config.ErrSecretUnavailable
 	}
 	if len(svc.Secrets) == 0 {
 		return nil, "", nil
 	}
-	files, ok := config.SecretFilesFrom(ctx)
-	if !ok || files.Unread || len(files.Mounts[name]) != len(svc.Secrets) {
+	if files == nil || files.Unread || len(files.Mounts[name]) != len(svc.Secrets) {
 		return nil, "", config.ErrSecretUnavailable
 	}
 	return files.Mounts[name], config.SecretFileTarget, nil
 }
 
-func (d *DockerEngine) secretFilesSupported(ctx context.Context) error {
+func (d *DockerEngine) SecretFilesSupported(ctx context.Context) error {
 	info, err := d.cli.Info(ctx)
 	if err != nil {
 		return err
@@ -89,7 +78,7 @@ func (d *DockerEngine) secretFilesSupported(ctx context.Context) error {
 	return nil
 }
 
-func (p *PodmanEngine) secretFilesSupported(ctx context.Context) error {
+func (p *PodmanEngine) SecretFilesSupported(ctx context.Context) error {
 	rootless, err := p.rootless(ctx)
 	if err != nil {
 		return err

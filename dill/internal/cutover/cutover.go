@@ -329,16 +329,15 @@ func (b *builder) networks(ctx context.Context, cfg *config.DillConfig, stack st
 		}
 		return nil
 	}
-	for _, name := range names {
-		svc := cfg.Services[name]
-		nets, err := svc.ResolveNetworks(stack, name)
-		if err != nil {
+	if cfg.UsesStackNetwork() {
+		if err := check(config.ResolvedNetwork{Declared: config.DefaultNetwork, EngineName: stack, Implicit: true}); err != nil {
 			return err
 		}
-		if svc.OnStackNetwork() {
-			if err := check(config.ResolvedNetwork{Declared: config.DefaultNetwork, EngineName: stack, Implicit: true}); err != nil {
-				return err
-			}
+	}
+	for _, name := range names {
+		nets, err := cfg.Services[name].ResolveNetworks(stack, name)
+		if err != nil {
+			return err
 		}
 		for _, r := range nets {
 			if err := check(r); err != nil {

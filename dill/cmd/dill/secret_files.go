@@ -150,7 +150,7 @@ func secretFiles(ctx context.Context, opts commandOptions, args []string, in io.
 			return none, secretfiles.Unavailable
 		}
 	}
-	cfg, err := configLoader(config.WithPrivateEvaluation(ctx), opts.ConfigFile)
+	cfg, err := configLoader(ctx, opts.ConfigFile, true)
 	if err != nil {
 		return none, secretfiles.Unavailable
 	}

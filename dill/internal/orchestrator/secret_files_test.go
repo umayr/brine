@@ -28,10 +28,10 @@ func secretService() *config.Service {
 	return &config.Service{Image: "image", Secrets: []config.SecretGrant{{Name: "db", Target: "/run/secrets/db", Mode: 0400}}}
 }
 
-func resolvedContext() context.Context {
-	return config.WithSecretFiles(context.Background(), config.SecretFiles{Dir: "/run/dill/secrets/app", Mounts: map[string][]config.ResolvedSecret{
+func resolvedFiles() *config.SecretFiles {
+	return &config.SecretFiles{Dir: "/run/dill/secrets/app", Mounts: map[string][]config.ResolvedSecret{
 		"web": {{Name: "db", Source: "file", Revision: "f1", Target: "/run/secrets/db", Mode: 0400, HostPath: "/run/dill/secrets/app/db"}},
-	}})
+	}}
 }
 
 func TestSecretFilesNeedRootfulUnmappedDocker(t *testing.T) {
@@ -50,7 +50,7 @@ func TestSecretFilesNeedRootfulUnmappedDocker(t *testing.T) {
 			t.Fatal(err)
 		}
 		engine := &DockerEngine{cli: cli}
-		err = CheckSecretFilesSupported(context.Background(), engine)
+		err = engine.SecretFilesSupported(context.Background())
 		if tc.ok != (err == nil) || !tc.ok && !errors.Is(err, ErrSecretFilesUnsupported) {
 			t.Fatal(tc.options, err)
 		}
@@ -58,7 +58,7 @@ func TestSecretFilesNeedRootfulUnmappedDocker(t *testing.T) {
 			continue
 		}
 		calls = nil
-		if _, err := engine.StartService(resolvedContext(), "web", secretService(), "app"); !errors.Is(err, ErrSecretFilesUnsupported) {
+		if _, err := engine.StartService(context.Background(), "web", secretService(), "app", StartOptions{Files: resolvedFiles()}); !errors.Is(err, ErrSecretFilesUnsupported) {
 			t.Fatal(err)
 		}
 		for _, call := range calls {
@@ -70,12 +70,11 @@ func TestSecretFilesNeedRootfulUnmappedDocker(t *testing.T) {
 }
 
 func TestSecretServiceNeedsResolvedFiles(t *testing.T) {
-	for name, ctx := range map[string]context.Context{
-		"none":          context.Background(),
-		"other service": config.WithSecretFiles(context.Background(), config.SecretFiles{Dir: "/x"}),
-	} {
+	unread := resolvedFiles()
+	unread.Unread = true
+	for name, files := range map[string]*config.SecretFiles{"none": nil, "other service": {Dir: "/x"}, "unread": unread} {
 		for _, engine := range []Engine{&DockerEngine{}, &PodmanEngine{}} {
-			if _, err := engine.StartService(ctx, "web", secretService(), "app"); !errors.Is(err, config.ErrSecretUnavailable) {
+			if _, err := engine.StartService(context.Background(), "web", secretService(), "app", StartOptions{Files: files}); !errors.Is(err, config.ErrSecretUnavailable) {
 				t.Fatal(name, err)
 			}
 		}

@@ -14,7 +14,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/runs"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -62,9 +62,7 @@ func planRun(t *testing.T, s *Server, id string) runs.Execution {
 
 func startRun(t *testing.T, s *Server, id, plan string) runs.Step {
 	t.Helper()
-	if err := s.runs.Start(context.Background(), id, plan, runner, func() bool { return true }); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.runs.Start(context.Background(), id, plan, runner, func() bool { return true }))
 	return execution(t, s, id).Steps[0]
 }
 
@@ -98,7 +96,7 @@ func TestRunStepIsTheStacksOwnRequest(t *testing.T) {
 
 // Nothing but a reported success counts as one.
 func TestRunStepOutcomes(t *testing.T) {
-	for outcome, want := range map[string]string{"failed": runs.Failed, "unknown": runs.Unknown} {
+	for outcome, want := range map[string]runs.State{"failed": runs.Failed, "unknown": runs.Unknown} {
 		s, _, host, tr := hostAutomationRig(t)
 		host.outcome = outcome
 		host.actions = []string{"up", "restart"}
@@ -112,17 +110,18 @@ func TestRunStepOutcomes(t *testing.T) {
 
 func TestRunStepThatMayNotBeSent(t *testing.T) {
 	for name, c := range map[string]struct {
-		action        string
-		change        func(s *Server)
-		state, reason string
+		action string
+		change func(s *Server)
+		state  runs.State
+		reason string
 	}{
 		"files changed": {runs.Restart, func(s *Server) {
-			if err := s.store.WriteFile("example", "compose.pkl", "config { engine = \"docker\" }\n// edited\n"); err != nil {
+			if err := s.Stacks.WriteFile("example", "compose.pkl", "config { engine = \"docker\" }\n// edited\n"); err != nil {
 				panic(err)
 			}
 		}, runs.Refused, "files_changed"},
 		"second person": {runs.Update, func(s *Server) {
-			if err := s.store.SetApproval("example", true, "admin"); err != nil {
+			if err := s.Stacks.SetApproval("example", true, "admin"); err != nil {
 				panic(err)
 			}
 		}, runs.Waiting, "waiting_for_approval"},
@@ -162,7 +161,7 @@ func TestRunStepsThroughTheQueue(t *testing.T) {
 	defer cancel()
 	go s.webhooks.RunTriggers(ctx, d)
 
-	stack, err := s.store.Get("example")
+	stack, err := s.Stacks.Get("example")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,9 +184,7 @@ func TestRunStepsThroughTheQueue(t *testing.T) {
 	steps := runSteps{s}
 	for i, action := range []string{runs.Backup, runs.Restart} {
 		if i == 0 {
-			if err := s.runs.Delete(run.ID, run.Version); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, s.runs.Delete(run.ID, run.Version))
 		}
 		run := hostRun(t, s, tr, action)
 		var sent string
@@ -290,7 +287,7 @@ func TestRunsRefuseAHeldStack(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			go s.webhooks.RunTriggers(ctx, d)
-			stack, err := s.store.Get("example")
+			stack, err := s.Stacks.Get("example")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -303,14 +300,12 @@ func TestRunsRefuseAHeldStack(t *testing.T) {
 				t.Fatalf("a person's own source: %+v", before)
 			}
 
-			agents := s.store.(store.AgentSources)
+			agents := s.Stacks
 			digest, err := agents.SourceDigest("example")
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := errors.Join(agents.MarkAgentSource("example", digest), s.store.WriteFile("example", "compose.pkl", "config { engine = \"docker\" } // agent\n")); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, errors.Join(agents.MarkAgentSource("example", digest), s.Stacks.WriteFile("example", "compose.pkl", "config { engine = \"docker\" } // agent\n")))
 			asked := host.sent()
 			refused := func(when string, step runs.Step, reason string) {
 				t.Helper()
@@ -350,7 +345,7 @@ func TestRunsRefuseAMovingStack(t *testing.T) {
 			if before.State != runs.Planned {
 				t.Fatalf("%+v", before)
 			}
-			s.hostDeploys().Moving = func(string) error { return hostdeploy.ErrStackMoving }
+			s.deploys.Requests.Moving = func(string) error { return hostdeploy.ErrStackMoving }
 			asked := host.sent()
 			if step := startRun(t, s, run.ID, before.ID); step.State != runs.Refused || step.Reason != "stack_moving" {
 				t.Errorf("start: %+v", step)
@@ -373,9 +368,7 @@ func TestARunSendsNoPlanOfAHeldStack(t *testing.T) {
 	run := hostRun(t, s, tr, runs.Restart)
 	e := planRun(t, s, run.ID)
 	// The same files, marked: what a draft accepted during the plan leaves.
-	if err := s.store.(store.AgentSources).MarkAgentSource("example", ""); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Stacks.MarkAgentSource("example", ""))
 	if step := startRun(t, s, run.ID, e.ID); step.State != runs.Refused || step.Reason != agentHeld || host.applies != 0 {
 		t.Errorf("%+v applies=%d", step, host.applies)
 	}
@@ -388,10 +381,11 @@ func TestRunUpdateLeavesAStoppedStack(t *testing.T) {
 	stopped := exampleContainer("web", "exited", "Exited (0) 1 hour ago")
 	crashed := exampleContainer("db", "exited", "Exited (1) 1 hour ago")
 	for name, c := range map[string]struct {
-		containers    []*agentapi.Container
-		unlisted      bool
-		state, reason string
-		crashed       bool
+		containers []*agentapi.Container
+		unlisted   bool
+		state      runs.State
+		reason     string
+		crashed    bool
 	}{
 		"all stopped":   {containers: []*agentapi.Container{stopped}, state: runs.Skipped, reason: "stopped"},
 		"no containers": {state: runs.Skipped, reason: "no_containers"},
@@ -404,7 +398,7 @@ func TestRunUpdateLeavesAStoppedStack(t *testing.T) {
 			if local {
 				s, _, _, host = dispatcherServer(t)
 				d = s.webhookDispatcher.(*webhookDispatcher)
-				stack, err := s.store.Get("example")
+				stack, err := s.Stacks.Get("example")
 				if err != nil {
 					t.Fatal(err)
 				}

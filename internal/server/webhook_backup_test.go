@@ -10,6 +10,8 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -19,13 +21,11 @@ func TestStackBackupRunsItsJobOnTheHost(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
 	ctx := context.Background()
 	tr.Action, tr.Job = webhooks.ActionBackup, "backup"
-	stack, err := s.store.Get("example")
+	stack, err := s.Stacks.Get("example")
 	if err != nil || d.BackupTargetID(stack) != tr.TargetID {
 		t.Fatal(err)
 	}
-	if err := d.Validate(ctx, tr); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, d.Validate(ctx, tr))
 	execute := func(id string) webhooks.TriggerResult {
 		return d.Execute(ctx, tr, webhooks.IncomingRequest{ID: "req-" + id, IdempotencyKey: id, BackupID: id})
 	}
@@ -43,11 +43,11 @@ func TestStackBackupRunsItsJobOnTheHost(t *testing.T) {
 	}
 
 	// The data of a stack that is being moved is left alone.
-	s.hostDeploys().Moving = func(string) error { return hostdeploy.ErrStackMoving }
+	s.deploys.Requests.Moving = func(string) error { return hostdeploy.ErrStackMoving }
 	if got := execute("moving"); got.Status != "rejected" || got.Reason != "stack_moving" || host.applies != 1 {
 		t.Fatalf("%+v applies=%d", got, host.applies)
 	}
-	s.hostDeploys().Moving = nil
+	s.deploys.Requests.Moving = hosttest.NotMoving
 
 	// No answer is unknown, and that unresolved request is not sent again.
 	host.outcome = ""
@@ -69,9 +69,7 @@ func TestStackBackupRunsItsJobOnTheHost(t *testing.T) {
 	}
 
 	// A stack that moved is never backed up through the old schedule.
-	if err := s.store.(interface{ SetHost(string, string) error }).SetHost("example", "h2"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Stacks.SetHost("example", "h2"))
 	if got := execute("moved"); got.Status != "rejected" || got.Reason != HostStackAutomationReason || host.applies != 2 {
 		t.Fatalf("%+v applies=%d", got, host.applies)
 	}

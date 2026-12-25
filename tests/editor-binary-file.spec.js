@@ -3,12 +3,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-// The fixture keeps certs/server.p12 in "media": every byte value, so nothing
+// The fixture keeps certs/server.p12 in "observability": every byte value, so nothing
 // about it is text. The page shows its size, never its bytes, downloads the
 // same bytes, and fits a phone. The fixture is read-only, so uploads and
 // deletes are answered by the test.
 const file = 'certs/server.p12';
-const edit = '/stacks/media/edit?file=' + encodeURIComponent(file);
+const edit = '/stacks/observability/edit?file=' + encodeURIComponent(file);
 
 test('a binary file is described and downloaded, not edited', async ({ page }) => {
   await page.goto(new URL(edit, process.env.BRINE_FIXTURE_BASE_URL).href);
@@ -28,10 +28,10 @@ test('upload and replace send the file and follow the redirect; delete asks firs
   const source = path.join(dir, 'new.bin');
   fs.writeFileSync(source, Buffer.from([0, 1, 2, 3]));
   const seen = [];
-  await page.route('**/web/stacks/media/files/upload', route => {
+  await page.route('**/web/stacks/observability/files/upload', route => {
     seen.push(route.request().headers()['content-type']);
     // Only the first answers with the redirect; the page stays for the rest.
-    if (seen.length === 1) return route.fulfill({ status: 200, headers: { 'HX-Redirect': '/stacks/media/edit?file=certs%2Fserver.p12&done=1' }, body: '' });
+    if (seen.length === 1) return route.fulfill({ status: 200, headers: { 'HX-Redirect': '/stacks/observability/edit?file=certs%2Fserver.p12&done=1' }, body: '' });
     return route.fulfill({ status: 200, contentType: 'text/html', body: '<div>Unable to upload</div>' });
   });
   await page.goto(new URL(edit, process.env.BRINE_FIXTURE_BASE_URL).href);
@@ -53,12 +53,12 @@ test('upload and replace send the file and follow the redirect; delete asks firs
 
   // Delete is asked about first, then sent for the file's own path.
   let deleted = '';
-  await page.route('**/web/stacks/media/files/certs*', route => { deleted = route.request().method() + ' ' + new URL(route.request().url()).pathname; return route.fulfill({ status: 200, headers: { 'HX-Redirect': '/stacks/media/edit' }, body: '' }); });
+  await page.route('**/web/stacks/observability/files/certs*', route => { deleted = route.request().method() + ' ' + new URL(route.request().url()).pathname; return route.fulfill({ status: 200, headers: { 'HX-Redirect': '/stacks/observability/edit' }, body: '' }); });
   await page.goto(new URL(edit, process.env.BRINE_FIXTURE_BASE_URL).href);
   await page.getByRole('button', { name: 'Delete file' }).click();
   await expect(page.locator('#modal-message')).toHaveText('Delete certs/server.p12?');
   await page.locator('#confirm-modal').getByRole('button', { name: 'Delete file' }).click();
-  await expect.poll(() => deleted).toBe('DELETE /web/stacks/media/files/certs%2Fserver.p12');
+  await expect.poll(() => deleted).toBe('DELETE /web/stacks/observability/files/certs%2Fserver.p12');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 

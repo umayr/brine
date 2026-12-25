@@ -2,93 +2,24 @@ package web
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/umayr/brine/dill/host"
-	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/testutil"
 )
-
-// Git auto-deploy rolls back by the stack's setting, which is on for a new
-// stack. A rolled-back commit is not sent again and does not become the deployed
-// revision.
-func TestGitAutoDeployRollsBackAndDoesNotResend(t *testing.T) {
-	for _, target := range bothTargets {
-		t.Run(target, func(t *testing.T) {
-			var r *deployRig
-			if target == "local" {
-				r, _ = newLocalDeployRig(t)
-			} else {
-				r = newDeployRig(t)
-			}
-			r.host.actions = []string{"up", "recover"}
-			gitAutoDeployStack(t, r)
-			if target == "paired" {
-				if err := r.store.SetHost("g", "h1"); err != nil {
-					t.Fatal(err)
-				}
-			}
-			r.host.outcome, r.host.resources = "failed", []*agentapi.ResourceResult{result("container", "g-app", "restored")}
-			ctx := context.Background()
-			out, err := r.handler.AutoDeployGit(ctx, "g")
-			if err != nil || !out.Deploy.Sent || !r.host.applied.GetRequest().GetRollback() || out.Deploy.Record.RollbackState() != hostdeploy.RolledBack {
-				t.Fatalf("%+v %v", out, err)
-			}
-			if out, err = r.handler.AutoDeployGit(ctx, "g"); err != nil || !out.AlreadySent || r.host.applies != 1 {
-				t.Fatalf("resent: %+v %v (applies %d)", out, err, r.host.applies)
-			}
-		})
-	}
-}
-
-// A host that cannot roll back, or a Dill that refuses to, is sent nothing.
-// Turning the setting off deploys without.
-func TestGitAutoDeployNeverDropsRollback(t *testing.T) {
-	for name, tc := range map[string]struct {
-		actions []string
-		refusal string
-		want    error
-	}{
-		"older agent":  {[]string{"up"}, "", hostdeploy.ErrRollbackUnsupported},
-		"dill refuses": {[]string{"up", "recover"}, "the project has a pre-deploy job", hostdeploy.ErrRollbackRefused},
-	} {
-		t.Run(name, func(t *testing.T) {
-			r := newDeployRig(t)
-			r.host.actions, r.host.rollbackRefusal = tc.actions, tc.refusal
-			gitAutoDeployStack(t, r)
-			if err := r.store.SetHost("g", "h1"); err != nil {
-				t.Fatal(err)
-			}
-			ctx := context.Background()
-			out, err := r.handler.AutoDeployGit(ctx, "g")
-			if !errors.Is(err, tc.want) || out.Deploy.Sent || r.host.applies != 0 {
-				t.Fatalf("%+v %v (applies %d)", out, err, r.host.applies)
-			}
-			if err := r.store.SetAutoRollback("g", false); err != nil {
-				t.Fatal(err)
-			}
-			if out, err = r.handler.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.applied.GetRequest().GetRollback() {
-				t.Fatalf("off: %+v %v", out, err)
-			}
-		})
-	}
-}
 
 // A push that changes a bound file deploys: without rollback, which would put
 // old containers back on the new file, and the record says so.
 func TestGitAutoDeployReplacingABoundFileGoesWithoutRollback(t *testing.T) {
 	r := newDeployRig(t)
-	r.host.actions, r.host.rollbackRefusal = []string{"up", "recover"}, host.RollbackChangesFile+"web/app.conf"
+	r.host.Actions, r.host.RollbackRefusal = []string{"up", "recover"}, host.RollbackChangesFile+"web/app.conf"
 	gitAutoDeployStack(t, r)
-	if err := r.store.SetHost("g", "h1"); err != nil {
-		t.Fatal(err)
-	}
-	out, err := r.handler.AutoDeployGit(context.Background(), "g")
-	if err != nil || !out.Deploy.Sent || r.host.applied.GetRequest().GetRollback() {
+	testutil.OK(t, r.store.SetHost("g", "h1"))
+	out, err := r.handler.Deploys.AutoDeployGit(context.Background(), "g")
+	if err != nil || !out.Deploy.Sent || r.host.Applied.GetRequest().GetRollback() {
 		t.Fatalf("%+v %v", out, err)
 	}
 	const why = "Deployed without rollback: this update cannot be rolled back: it changes the bound file web/app.conf."

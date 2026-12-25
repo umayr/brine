@@ -338,3 +338,31 @@ func TestManagedEngineNameAndInternal(t *testing.T) {
 		t.Error("internal flag not resolved")
 	}
 }
+
+func TestUsesStackNetwork(t *testing.T) {
+	declared, own := NetworkAttachment{Network: "back"}, NetworkAttachment{Network: DefaultNetwork}
+	snapshot := &Snapshot{Image: "tool"}
+	for name, tc := range map[string]struct {
+		services map[string]*Service
+		jobs     map[string]*Job
+		want     bool
+	}{
+		"by default":             {services: map[string]*Service{"web": {}}, want: true},
+		"by name":                {services: map[string]*Service{"web": {Networks: []NetworkAttachment{declared, own}}}, want: true},
+		"one of two":             {services: map[string]*Service{"web": {NetworkMode: "host"}, "db": {}}, want: true},
+		"declared network":       {services: map[string]*Service{"web": {Networks: []NetworkAttachment{declared}}}},
+		"host":                   {services: map[string]*Service{"web": {NetworkMode: "host"}}},
+		"none":                   {services: map[string]*Service{"web": {NetworkMode: "none"}}},
+		"the engine's bridge":    {services: map[string]*Service{"web": {NetworkMode: "bridge"}}},
+		"another's":              {services: map[string]*Service{"vpn": {NetworkMode: "none"}, "web": {NetworkOwner: "vpn"}}},
+		"another's, by default":  {services: map[string]*Service{"vpn": {}, "web": {NetworkOwner: "vpn"}}, want: true},
+		"job":                    {services: map[string]*Service{"web": {NetworkMode: "host"}}, jobs: map[string]*Job{"migrate": {}}, want: true},
+		"manual job":             {services: map[string]*Service{"web": {NetworkMode: "host"}}, jobs: map[string]*Job{"check": {Trigger: "manual"}}, want: true},
+		"snapshot of host's":     {services: map[string]*Service{"db": {NetworkMode: "host", Snapshot: snapshot}}, want: true},
+		"no service and no jobs": {},
+	} {
+		if got := (&DillConfig{Services: tc.services, Jobs: tc.jobs}).UsesStackNetwork(); got != tc.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

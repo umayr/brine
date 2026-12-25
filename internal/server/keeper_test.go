@@ -10,8 +10,9 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -66,11 +67,12 @@ func (f *fakeKeeping) Storage(context.Context, *store.Stack) (*agentapi.CheckSto
 }
 func (f *fakeKeeping) May(context.Context, *store.Stack) (time.Time, error) { return f.deployed, f.may }
 func (f *fakeKeeping) Before(stackID string) ([]string, error)              { return f.before[stackID], nil }
-func (f *fakeKeeping) Request(_ context.Context, st *store.Stack, action string, services []string) error {
+func (f *fakeKeeping) Request(_ context.Context, st *store.Stack, action hostdeploy.Action, services []string) error {
 	if len(f.before) > 0 {
-		action += " " + st.Name
+		f.log = append(f.log, string(action)+" "+st.Name+" "+strings.Join(services, ","))
+		return f.fails
 	}
-	f.log = append(f.log, action+" "+strings.Join(services, ","))
+	f.log = append(f.log, string(action)+" "+strings.Join(services, ","))
 	return f.fails
 }
 
@@ -150,7 +152,7 @@ func TestKeeperStartsNothingItMayNot(t *testing.T) {
 		"nothing was held back":     {func(f *fakeKeeping) { f.waiting = nil }, nil},
 		"the host cannot tell":      {func(f *fakeKeeping) { f.lookErr = errors.New("gone") }, nil},
 		"a request is open":         {func(f *fakeKeeping) { f.held = true }, nil},
-		"a person stopped it":       {func(f *fakeKeeping) { f.may = web.ErrStoppedByPerson }, nil},
+		"a person stopped it":       {func(f *fakeKeeping) { f.may = deploys.ErrStoppedByPerson }, nil},
 		"an outcome is unknown":     {func(f *fakeKeeping) { f.may = errors.New("unknown") }, []string{"10 storage_late held"}},
 		"the setting is off":        {func(f *fakeKeeping) { f.set.StartHeld = false }, []string{"10 storage_late starts_off"}},
 		"the storage is unreadable": {func(f *fakeKeeping) { f.state = agentapi.StorageState_STORAGE_STATE_UNREADABLE }, []string{"10 storage_late unreadable"}},
@@ -215,7 +217,7 @@ func TestKeeperRestartsTheUnhealthy(t *testing.T) {
 func TestKeeperRestartsNothingItMayNot(t *testing.T) {
 	for name, change := range map[string]func(*fakeKeeping){
 		"a request is open":   func(f *fakeKeeping) { f.held = true },
-		"it may not":          func(f *fakeKeeping) { f.may = web.ErrStoppedByPerson },
+		"it may not":          func(f *fakeKeeping) { f.may = deploys.ErrStoppedByPerson },
 		"the setting is off":  func(f *fakeKeeping) { f.set.Restart = false },
 		"its storage is gone": func(f *fakeKeeping) { f.runs(time.Minute, appUp) },
 	} {

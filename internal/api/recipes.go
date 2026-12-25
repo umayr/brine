@@ -5,15 +5,16 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/store"
 )
 
 type recipeHandler struct {
-	store store.RecipeStore
+	*API
 }
 
 func (h *recipeHandler) list(w http.ResponseWriter, r *http.Request) {
-	recipes, err := h.store.List()
+	recipes, err := h.Recipes.List()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Recipe list unavailable; check local recipe storage")
 		return
@@ -23,7 +24,7 @@ func (h *recipeHandler) list(w http.ResponseWriter, r *http.Request) {
 
 func (h *recipeHandler) get(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")
-	recipe, err := h.store.Get(slug)
+	recipe, err := h.Recipes.Get(slug)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "Recipe unavailable; check the recipe name and local recipe storage")
 		return
@@ -46,7 +47,7 @@ func (h *recipeHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "name and body are required")
 		return
 	}
-	recipe, err := h.store.Create(body.Name, body.Category, body.Description, body.Body)
+	recipe, err := h.Recipes.Create(body.Name, body.Category, body.Description, body.Body)
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return
@@ -63,7 +64,7 @@ func (h *recipeHandler) update(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	recipe, err := h.store.Update(slug, body.Body)
+	recipe, err := h.Recipes.Update(slug, body.Body)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
@@ -82,7 +83,7 @@ func (h *recipeHandler) updateMeta(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	recipe, err := h.store.UpdateMeta(slug, body.Name, body.Category, body.Description)
+	recipe, err := h.Recipes.UpdateMeta(slug, body.Name, body.Category, body.Description)
 	if err != nil {
 		if errors.Is(err, store.ErrRecipeNotFound) {
 			writeError(w, http.StatusNotFound, "Recipe not found")
@@ -96,7 +97,7 @@ func (h *recipeHandler) updateMeta(w http.ResponseWriter, r *http.Request) {
 
 func (h *recipeHandler) delete(w http.ResponseWriter, r *http.Request) {
 	slug := chi.URLParam(r, "slug")
-	if err := h.store.Delete(slug); err != nil {
+	if err := h.Recipes.Delete(slug); err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}

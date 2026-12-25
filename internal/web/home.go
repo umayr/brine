@@ -14,6 +14,18 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
+// homePages are the dashboard, Attention, and the command palette.
+type homePages struct{ *Handler }
+
+func (h *homePages) routes(r router) {
+	r.short.Get("/", h.dashboard)
+	r.short.Get("/web/dashboard", h.dashboardBody)
+	r.short.Get("/attention", h.attentionPage)
+	r.short.Get("/web/attention/count", h.attentionCount)
+	r.short.Get("/web/attention/hosts", h.attentionHosts)
+	r.short.Get("/web/palette", h.palette)
+}
+
 // What the Dashboard and the Stacks page draw: the stacks as a list or a table,
 // from stackRows, and the sentence that heads the Dashboard.
 
@@ -285,20 +297,6 @@ func buildStacks(rows []stackRow, unreadable []store.UnreadableStack, groups []s
 	return v
 }
 
-// groupsInView names the hosts a list of stacks has a head for.
-func (h *Handler) groupsInView(r *http.Request, scope hostScope) []stackGroup {
-	var out []stackGroup
-	if len(scope.Choices) == 0 {
-		return []stackGroup{{ID: hostdeploy.LocalHost, Name: h.machineName(r.Context()), Here: h.machineIsHere()}}
-	}
-	for _, c := range scope.Choices {
-		if c.ID != "" && scope.Covers(c.ID) {
-			out = append(out, stackGroup{ID: c.ID, Name: c.Name, Here: c.Here})
-		}
-	}
-	return out
-}
-
 // ---------------------------------------------------------------- headline
 
 type headline struct {
@@ -516,7 +514,7 @@ func dashboardNews(items []attentionItem, rows []stackRow, multi bool, role may)
 	return alerts, more, needs, waits
 }
 
-func (h *Handler) dashboardRead(r *http.Request, scope hostScope) dashboardView {
+func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardView {
 	ctx := r.Context()
 	role := mayOf(r)
 	// The hosts are asked first, together with the reads other pages share, so
@@ -525,13 +523,11 @@ func (h *Handler) dashboardRead(r *http.Request, scope hostScope) dashboardView 
 	ages := map[string]time.Duration{}
 	if h.fleetOn(r) {
 		bound := map[string]bool{}
-		if h.store != nil {
-			all, _ := h.store.List()
-			for _, s := range all {
-				bound[s.Host] = true
-			}
+		all, _ := h.Stacks.List()
+		for _, s := range all {
+			bound[s.Host] = true
 		}
-		for _, host := range h.hosts.dir.List() {
+		for _, host := range h.fleet.dir.List() {
 			if !scope.Covers(host.ID) {
 				continue
 			}
@@ -543,7 +539,7 @@ func (h *Handler) dashboardRead(r *http.Request, scope hostScope) dashboardView 
 	}
 	wait, stop := liveContext(r)
 	defer stop()
-	live := h.readLive(wait, ages)
+	live := h.stacks.readLive(wait, ages)
 	r = withLive(r, live)
 
 	var count containerCount
@@ -571,9 +567,9 @@ func (h *Handler) dashboardRead(r *http.Request, scope hostScope) dashboardView 
 	snap := h.readAttention(r, reading...)
 	in := snap.Input
 	stacks := slices.DeleteFunc(slices.Clone(snap.Stacks), func(s *store.Stack) bool { return !scope.Covers(cmp.Or(s.Host, hostdeploy.LocalHost)) })
-	rows, _ := h.stackRows(r, stacks, live.hosts)
-	groups := h.groupsInView(r, scope)
-	v := dashboardView{may: role, Unread: in.StacksUnavailable, History: h.metricsHistory != nil, Hosts: h.hostRowViews(r, scope, h.liveAllowed(r), snap.Stacks, in.StacksUnavailable)}
+	rows, _ := h.stacks.stackRows(r, stacks, live.hosts)
+	groups := h.groups.groupsInView(r, scope)
+	v := dashboardView{may: role, Unread: in.StacksUnavailable, History: h.History != nil, Hosts: h.hosts.hostRowViews(r, scope, h.liveAllowed(r), snap.Stacks, in.StacksUnavailable)}
 	localReading := live.reading && scope.Covers(hostdeploy.LocalHost)
 	var readingNames []string
 	if localReading {
@@ -668,20 +664,20 @@ func behindText(in headlineInput, hostList []hostRow, c containerCount) string {
 
 type dashboardData struct{ pageData }
 
-func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
+func (h *homePages) dashboard(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.scoped(w, r); !ok {
 		return
 	}
-	h.render(w, r, "dashboard.html", &dashboardData{pageData{Page: "dashboard"}})
+	h.render(w, "dashboard.html", &dashboardData{h.head(r, "dashboard")})
 }
 
 // dashboardBody is the Dashboard's contents, which the page reads when it opens
 // and again while it is visible.
-func (h *Handler) dashboardBody(w http.ResponseWriter, r *http.Request) {
+func (h *homePages) dashboardBody(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	scope, ok := h.scoped(w, r)
 	if !ok {
 		return
 	}
-	h.renderPartial(w, r, "dashboard-body", h.dashboardRead(r, scope))
+	h.render(w, "dashboard-body", h.dashboardRead(r, scope))
 }

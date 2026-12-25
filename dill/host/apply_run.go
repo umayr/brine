@@ -11,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/coordination"
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/dag"
@@ -155,7 +154,6 @@ type applyRun struct {
 	out     *emitter
 
 	ev       *evaluated
-	files    config.SecretFiles
 	engine   orchestrator.Engine // as Deploy opened it, not recorded
 	engineID string
 	removal  *removing // a stop or down
@@ -199,7 +197,6 @@ type applyRun struct {
 	unknownReason Reason
 	reason        Reason // overrides the reason of a failed outcome
 	created       map[string]bool
-	wrapErr       error
 }
 
 // with runs f holding the lock. It is the only way to hold it, so that a panic
@@ -279,10 +276,9 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 	}
 
 	// Step 4 on: the second plan, under the locks.
-	if a.files, err = h.secretFiles(ctx, ev); err != nil {
+	if err := h.secretFiles(ctx, ev); err != nil {
 		return a.finish(ctx, err)
 	}
-	ctx = config.WithSecretFiles(ctx, a.files)
 	// What would be shipped is read again under the locks, and is part of what
 	// the gate compares with the review.
 	if err := h.checkKept(a.stack); err != nil {
@@ -305,33 +301,21 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 	}
 	err = core.Deploy(ctx, ev.cfg, core.DeployOptions{
 		Stack:           a.stack,
-		Services:        r.Services,
-		NoDeps:          r.NoDeps,
-		NoPrune:         !r.Prune,
-		ForceRecreate:   r.ForceRecreate,
-		Restart:         ev.ship.restarts(),
-		PullPolicy:      pullPolicy(r),
+		Timeout:         timeout,
+		Open:            h.opener(ev, &a.engine, &a.engineID),
+		Wrap:            a.wrap,
 		AllowPrivileged: r.AllowPrivileged,
-		Rollback:        r.Rollback,
-		Undo:            a.restoreFiles,
-		Snapshots:       recorder,
-		SkipSnapshots:   r.SkipSnapshots,
-		RequestID:       a.req.RequestID,
-		Restore:         restores(r),
-		Restores:        restoreNotes,
-		Step: func(point string) {
-			if applyHook != nil {
-				applyHook(point)
-			}
-		},
-		Timeout:       timeout,
-		Open:          h.opener(ev, a.files, &a.engine, &a.engineID),
-		Gate:          a.gate,
-		Planned:       func(p *core.Plan) { a.final = p },
-		BeforeChange:  a.beforeChange,
-		Wrap:          a.wrap,
-		Progress:      a.progress,
-		RecoverPanics: true,
+		RecoverPanics:   true,
+		Selection:       asked(r),
+		Replacement:     ev.replacement(),
+		SavedData: core.SavedData{Snapshots: recorder, SkipSnapshots: r.SkipSnapshots, RequestID: a.req.RequestID,
+			Restore: restores(r), Restores: restoreNotes},
+		Observer: core.Observer{Progress: a.progress, Gate: a.gate, Planned: func(p *core.Plan) { a.final = p },
+			BeforeChange: a.beforeChange, Undo: a.restoreFiles, Step: func(point string) {
+				if applyHook != nil {
+					applyHook(point)
+				}
+			}},
 	})
 	if errors.Is(err, orchestrator.ErrStillWriting) {
 		// Something may still be writing data: the stack is blocked until it
@@ -375,9 +359,6 @@ func (a *applyRun) release() {
 // gate is step 4: the plan under the locks must be the one reviewed. It is
 // compared before anything is pulled, so a review that changed costs nothing.
 func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
-	if a.wrapErr != nil {
-		return a.wrapErr
-	}
 	var found observed
 	var reviewed Plan
 	err := a.bounded(ctx, func(ctx context.Context) (err error) {
@@ -387,7 +368,7 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 		if err = a.h.observeSnapshots(ctx, a.engine, a.engineID, a.ev, p, &found); err != nil {
 			return err
 		}
-		reviewed, err = a.h.review(a.ev, a.files, a.engineID, p, found)
+		reviewed, err = a.h.review(a.ev, a.engineID, p, found)
 		return err
 	})
 	if err != nil {
@@ -541,7 +522,7 @@ func (a *applyRun) resolveImages(ctx context.Context) (map[string]string, error)
 		if _, done := out[k]; done {
 			continue
 		}
-		id, err := a.engine.LocalImageID(orchestrator.WithPlatform(ctx, service.Platform), service.ImageRef())
+		id, err := a.engine.LocalImageID(ctx, service.ImageRef(), service.Platform)
 		if err != nil {
 			return nil, err
 		}

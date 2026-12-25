@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -235,4 +236,9 @@ func TestBoundedInputAndSchema(t *testing.T) {
 	if _, err := Convert(strings.NewReader("services: {a: {image: nginx}}"), "bad\nname"); err == nil {
 		t.Fatal("invalid schema accepted")
 	}
+}
+
+// Convert is ConvertWithOptions without any.
+func Convert(r io.Reader, schema string) ([]byte, error) {
+	return ConvertWithOptions(r, schema, Options{})
 }

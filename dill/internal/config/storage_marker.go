@@ -8,9 +8,6 @@ import (
 	"strings"
 )
 
-// DefaultMarkerFile is the marker's file unless the recipe names another.
-const DefaultMarkerFile = ".dill-storage"
-
 // StorageMarker mirrors the Pkl StorageMarker class: the file at the root of a
 // mount that must hold ID.
 type StorageMarker struct {

@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"slices"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -18,13 +18,19 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-// EnableSecrets is startup-only.
-func (h *Handler) EnableSecrets(manager *secretfiles.Manager) {
-	h.secrets = manager
-}
+// secretPages are the secrets and the variables of the stacks.
+type secretPages struct{ *Handler }
 
-// usesManagedSecrets is false when managed bindings are not configured.
-func (h *Handler) usesManagedSecrets(string) bool { return h.secrets != nil }
+func (h *secretPages) routes(r router) {
+	r.short.Get("/settings/secrets", h.secretSettings)
+	r.short.Get("/web/stacks/{name}/managed-secrets", h.managedSecrets)
+	r.short.Post("/stacks/{name}/managed-secrets", h.saveManagedSecret)
+	r.short.Post("/stacks/{name}/managed-secrets/typed", h.typedSecret)
+	r.short.Get("/variables", h.variablesPage)
+	r.short.Post("/variables", h.variablesSave)
+	r.short.Get("/stacks/{name}/variables", h.variablesPage)
+	r.short.Post("/stacks/{name}/variables", h.variablesSave)
+}
 
 type managedSecretRow struct {
 	Name, Connection, Reference, Status string
@@ -67,7 +73,7 @@ func secretsNameRefused(stack string) string {
 	return "This stack cannot use secrets: for that, a stack name starts with a letter and has no “_”."
 }
 
-func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
+func (h *secretPages) managedSecrets(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	name := chi.URLParam(r, "name")
 	unlock, ok := h.readStack(w, r, name)
@@ -75,43 +81,39 @@ func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	stack, err := h.store.Get(name)
-	if err != nil || !h.usesManagedSecrets(name) {
+	stack, err := h.Stacks.Get(name)
+	if err != nil {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
 		return
 	}
-	h.renderPartial(w, r, "managed-secrets", h.secretsPanel(r, stack, unlock))
+	h.render(w, "managed-secrets", h.secretsPanel(r, stack, unlock))
 }
 
 // secretsPanel is the stack's Secrets panel. The caller holds the stack, and may
 // let go of it in read, called once the source is read.
-func (h *Handler) secretsPanel(r *http.Request, stack *store.Stack, read func()) managedSecretsData {
+func (h *secretPages) secretsPanel(r *http.Request, stack *store.Stack, read func()) managedSecretsData {
 	name := stack.Name
 	d := managedSecretsData{Name: name, Where: h.machineName(r.Context()), NameRefused: secretsNameRefused(name)}
-	if h.auth != nil {
-		d.CSRF = h.auth.CSRFFor(r)
+	d.CSRF = h.Auth.CSRFFor(r)
+	if h.Secrets.Providers != nil {
+		d.Connections = h.Secrets.Providers.ManagedConnections()
 	}
-	if h.secrets.Providers != nil {
-		d.Connections = h.secrets.Providers.ManagedConnections()
-	}
-	snapshot, err := h.secrets.Store.Load(name)
+	snapshot, err := h.Secrets.Store.Load(name)
 	if err != nil {
 		d.Unavailable = true
 		return d
 	}
 	d.Revision = snapshot.Revision
 	// The files are on the stack's host: a paired host, or this machine.
-	declared, err := h.declaredSecrets(r.Context(), stack)
+	declared, err := h.Deploys.DeclaredSecrets(r.Context(), stack)
 	d.DeclaredUnavailable = err != nil
 	read()
 	if stack.Host != "" {
 		d.Where = h.hostName(stack.Host)
 	}
-	host, deploys := h.deployHost(stack)
-	if err == nil && deploys {
-		h.hostSecretStatus(r.Context(), host, name, declared)
-	}
-	d.CanType = deploys && d.NameRefused == "" && h.auth != nil && auth.CookieAuthenticated(r)
+	host, deploys := h.Deploys.Host(stack)
+	h.Deploys.SecretStatus(r.Context(), stack, declared)
+	d.CanType = deploys && d.NameRefused == "" && auth.CookieAuthenticated(r)
 	rows := map[string]*managedSecretRow{}
 	for _, s := range declared {
 		rows[s.Name] = &managedSecretRow{Name: s.Name, Declared: true, Status: s.Status}
@@ -140,7 +142,7 @@ func (h *Handler) secretsPanel(r *http.Request, stack *store.Stack, read func())
 		}
 	}
 	if deploys {
-		written, err := h.secrets.Store.Written(name, hostdeploy.SecretTarget(host))
+		written, err := h.Secrets.Store.Written(name, hostdeploy.SecretTarget(host))
 		if err != nil {
 			d.Unavailable = true
 			return d
@@ -156,87 +158,6 @@ func (h *Handler) secretsPanel(r *http.Request, stack *store.Stack, read func())
 	}
 	slices.SortFunc(d.Rows, func(a, b managedSecretRow) int { return strings.Compare(a.Name, b.Name) })
 	return d
-}
-
-// hostSecretStatus fills in the status the stack's host reports for each file.
-// A host that is not connected, cannot deploy or does not answer in time leaves
-// the status empty, which the page shows as unknown.
-func (h *Handler) hostSecretStatus(ctx context.Context, host, stack string, declared []secretfiles.Status) {
-	if h.hostDeploy == nil || len(declared) == 0 {
-		return
-	}
-	required := make([]secretfiles.Requirement, len(declared))
-	for i, s := range declared {
-		required[i] = s.Requirement
-	}
-	ctx, cancel := context.WithTimeout(ctx, hostSecretStatusTimeout)
-	defer cancel()
-	states, err := h.hostDeploy.SecretStatus(ctx, host, stack, required)
-	if err != nil {
-		return
-	}
-	// A file the host did not answer for keeps no status, shown as unknown.
-	for i := range declared {
-		declared[i].Status = states[declared[i].Name]
-	}
-}
-
-const hostSecretStatusTimeout = 5 * time.Second
-
-// RewriteSecrets writes the managed secret files of a stack on this machine
-// again through Brine's own agent, under the stack's lock, and starts nothing.
-func (h *Handler) RewriteSecrets(ctx context.Context, name string) error {
-	unlock, err := h.agent.Dill().LockStackContext(ctx, name)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	stack, err := h.store.Get(name)
-	if err != nil {
-		return err
-	}
-	host, deploys := h.deployHost(stack)
-	if !deploys || host != hostdeploy.LocalHost {
-		return hostdeploy.ErrNotDeployable
-	}
-	vars, err := h.hostVariables(name)
-	if err != nil {
-		return err
-	}
-	src, err := h.hostSource(ctx, stack)
-	if err != nil {
-		return err
-	}
-	return h.hostDeploy.RewriteSecrets(ctx, hostdeploy.PlanInput{Stack: name, Host: host, Entrypoint: stack.EffectiveEntrypoint(), Variables: vars, Source: src})
-}
-
-// declaredSecrets asks the stack's host, Brine's own agent for a stack on this
-// machine, which secret files the current source needs. A status is reported
-// only when Dill reports one there; otherwise it stays empty (unknown).
-func (h *Handler) declaredSecrets(ctx context.Context, stack *store.Stack) ([]secretfiles.Status, error) {
-	host, deploys := h.deployHost(stack)
-	if !deploys {
-		return nil, secretfiles.ErrUnavailable
-	}
-	vars, err := h.hostVariables(stack.Name)
-	if err != nil {
-		return nil, err
-	}
-	src, err := h.hostSource(ctx, stack)
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, hostSecretStatusTimeout)
-	defer cancel()
-	required, err := h.hostDeploy.Requirements(ctx, hostdeploy.PlanInput{Stack: stack.Name, Host: host, Entrypoint: stack.EffectiveEntrypoint(), Variables: vars, Source: src})
-	if err != nil {
-		return nil, err
-	}
-	out := make([]secretfiles.Status, len(required))
-	for i, r := range required {
-		out[i].Requirement = r
-	}
-	return out, nil
 }
 
 // NoBinding is what a form for a new binding starts from.
@@ -289,9 +210,9 @@ func bindingReference(b secretfiles.Binding) string {
 	return text + " · current version"
 }
 
-func (h *Handler) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
+func (h *secretPages) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	if h.secrets == nil || h.auth == nil || !auth.CookieAuthenticated(r) {
+	if !auth.CookieAuthenticated(r) {
 		http.Error(w, "Browser authentication required", http.StatusForbidden)
 		return
 	}
@@ -301,12 +222,8 @@ func (h *Handler) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	if _, err := h.store.Get(name); err != nil {
+	if _, err := h.Stacks.Get(name); err != nil {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
-		return
-	}
-	if !h.usesManagedSecrets(name) {
-		http.Error(w, "Managed secrets are not available", http.StatusForbidden)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
@@ -333,8 +250,8 @@ func (h *Handler) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
 	case "save":
 		binding = &secretfiles.Binding{Connection: form.Get("connection")}
 		var connections []secretproviders.Connection
-		if h.secrets.Providers != nil {
-			connections = h.secrets.Providers.ManagedConnections()
+		if h.Secrets.Providers != nil {
+			connections = h.Secrets.Providers.ManagedConnections()
 		}
 		i := slices.IndexFunc(connections, func(c secretproviders.Connection) bool { return c.ID == binding.Connection })
 		if i < 0 {
@@ -356,7 +273,7 @@ func (h *Handler) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid action", http.StatusBadRequest)
 		return
 	}
-	ctx, release, ok := h.auth.SubmissionLease(r)
+	ctx, release, ok := h.Auth.SubmissionLease(r)
 	if !ok {
 		http.Error(w, "Session unavailable", http.StatusForbidden)
 		return
@@ -375,7 +292,7 @@ func (h *Handler) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	switch err := h.secrets.Store.Set(name, form.Get("name"), revision, h.auth.User(r), binding); {
+	switch err := h.Secrets.Store.Set(name, form.Get("name"), revision, h.Auth.User(r), binding); {
 	case errors.Is(err, secretfiles.ErrTyped):
 		http.Error(w, "That secret has a typed value. Remove it first.", http.StatusConflict)
 	case errors.Is(err, secretfiles.ErrBadBinding):

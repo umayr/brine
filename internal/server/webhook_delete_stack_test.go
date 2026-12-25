@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -14,13 +13,7 @@ import (
 // already is named as such, so that it can be deleted.
 func TestDeletedStackKeepsNoTriggers(t *testing.T) {
 	s := webhookServer(t)
-	s.webhookDispatcher = &webhookDispatcher{s: s}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if err := s.prepareWebhooks(ctx); err != nil {
-		t.Fatal(err)
-	}
-	defer s.webhooks.Close()
+	ctx := t.Context()
 	save := func(name, stackID string) webhooks.Trigger {
 		tr, _, err := s.webhooks.SaveTrigger(ctx, webhooks.Trigger{Name: name, StackID: stackID, TargetID: "local_x", Action: "plan", Enabled: true})
 		if err != nil {
@@ -29,7 +22,7 @@ func TestDeletedStackKeepsNoTriggers(t *testing.T) {
 		return tr
 	}
 	for _, name := range []string{"gone", "kept"} {
-		st, err := s.store.Create(name, "")
+		st, err := s.Stacks.Create(name, "")
 		if err != nil {
 			t.Fatal(err)
 		}

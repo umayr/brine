@@ -6,6 +6,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/hosttest"
 )
 
 func TestWhichHostsCanOpenFiles(t *testing.T) {
@@ -17,7 +18,7 @@ func TestWhichHostsCanOpenFiles(t *testing.T) {
 		return d
 	}
 	const deploy, files = agentapi.Access_ACCESS_DEPLOY, agentapi.Feature_FEATURE_FILES
-	dir := &deployDir{listed: []hosts.Host{
+	dir := &hosttest.DeployDir{Listed: []hosts.Host{
 		{ID: "new", Description: described(deploy, true, files)},
 		{ID: "old", Description: described(deploy, true)},
 		{ID: "reads", Description: described(agentapi.Access_ACCESS_READ_ONLY, false)},
@@ -25,10 +26,12 @@ func TestWhichHostsCanOpenFiles(t *testing.T) {
 		{ID: "unseen"},
 		{ID: "refused", Refused: "it is Brine's own", Description: described(deploy, true, files)},
 	}}
-	h := &Handler{hosts: &hostsAccess{dir: dir}, hostDeploy: &hostdeploy.Service{}}
+	h := newHandler(t, Deps{})
+	h.fleet = h.hosts.newHostsAccess(dir, nil)
+	enableDeploys(t, h, hosttest.Requests(nil, hostdeploy.NewStore(t.TempDir())), false)
 	want := map[string]string{"new": "", "old": "Its agent cannot do this. Update it first.", "reads": "Its agent has no deploy access.", "starting": "Its agent or engine is not ready.",
 		"unseen": "Not connected, so whether it can is not known.", "refused": "Not connected, so whether it can is not known."}
-	got := h.fileHosts(t.Context(), hostdeploy.FileSettings{Hosts: []string{"old"}})
+	got := h.files.fileHosts(t.Context(), hostdeploy.FileSettings{Hosts: []string{"old"}})
 	if len(got) != len(want) {
 		t.Fatal(got)
 	}

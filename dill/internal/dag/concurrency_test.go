@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"sync"
 	"testing"
@@ -12,11 +11,12 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // startEngine counts StartService calls in flight. The service name is its ID.
 type startEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	mu              sync.Mutex
 	inFlight, peak  int
 	starts, removed []string
@@ -25,7 +25,7 @@ type startEngine struct {
 }
 
 func (e *startEngine) EnsureNetwork(context.Context, string) error { return nil }
-func (e *startEngine) StartService(ctx context.Context, name string, _ *config.Service, _ string) (string, error) {
+func (e *startEngine) StartService(ctx context.Context, name string, _ *config.Service, _ string, _ orchestrator.StartOptions) (string, error) {
 	e.mu.Lock()
 	e.starts = append(e.starts, name)
 	e.inFlight++
@@ -74,7 +74,7 @@ func runServices(ctx context.Context, t *testing.T, e orchestrator.Engine, timeo
 	}
 	done := make(chan error, 1)
 	go func() {
-		done <- g.Run(ctx, e, "s", timeout, nil, nil, func(string) PullSink { return discardSink{io.Discard} })
+		done <- g.Run(ctx, Options{Engine: e, Stack: "s", Timeout: timeout})
 	}()
 	return done
 }
@@ -244,8 +244,7 @@ func TestRollbackRemovesDependentsFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.Rollback(true)
-	if err := g.Run(context.Background(), e, "s", 5*time.Second, nil, nil, func(string) PullSink { return discardSink{io.Discard} }); err == nil {
+	if err := g.Run(context.Background(), Options{Engine: e, Stack: "s", Timeout: 5 * time.Second, Rollback: true}); err == nil {
 		t.Fatal("expected failure")
 	}
 	if !slices.Equal(e.removed, []string{"web", "api", "db"}) {
@@ -253,5 +252,7 @@ func TestRollbackRemovesDependentsFirst(t *testing.T) {
 	}
 }
 
-func (*startEngine) ProbeService(context.Context, string, *config.Service, string) error { return nil }
-func (*startEngine) RemoveProbes(context.Context, string) error                          { return nil }
+func (*startEngine) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
+	return nil
+}
+func (*startEngine) RemoveProbes(context.Context, string) error { return nil }

@@ -2,17 +2,20 @@ package web
 
 import (
 	"context"
-	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/dill"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestStackAdmissionCancellation(t *testing.T) {
 	runner := dill.New()
-	h := Handler{agent: agent.NewLocalAgent(nil, runner)}
+	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(nil, runner)})
 	unlock := runner.LockStack("demo")
 	defer unlock()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -45,11 +48,10 @@ func TestStackAdmissionCancellation(t *testing.T) {
 // it waits for the host.
 func TestStackPageHoldsNothingUp(t *testing.T) {
 	r := newDeployRig(t)
-	if err := r.store.SetHost("web", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("web", "h1"))
 	runner := dill.New()
-	r.handler.agent = agent.NewLocalAgent(r.local, runner)
+	r.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(r.local, runner), r.handler.Stacks, t.TempDir())
+	r.remake(t)
 	running, err := runner.RunStackContext(t.Context(), "web")
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +65,7 @@ func TestStackPageHoldsNothingUp(t *testing.T) {
 	release()
 	running()
 
-	r.host.hangDescribe = true
+	r.host.HangDescribe = true
 	shown := make(chan int, 1)
 	go func() { shown <- r.do(http.MethodGet, "/stacks/web", r.session, nil).Code }()
 	time.Sleep(500 * time.Millisecond) // the page now waits for the host

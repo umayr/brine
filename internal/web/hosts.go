@@ -20,16 +20,35 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
-	"github.com/umayr/brine/internal/httpx"
-	"github.com/umayr/brine/internal/store"
 )
+
+// hostPages are the hosts, and what is recorded of them over time.
+type hostPages struct {
+	*Handler
+	// lastSamples are each host's newest live metrics.
+	lastSamples sampleCache
+}
+
+func (h *hostPages) routes(r router) {
+	// The stream must not be cut by a request timeout.
+	r.Get("/web/hosts/stream", h.hostsStream)
+	r.short.Get(hostsPath, h.hostsList)
+	r.short.Get(hostsPath+"/{id}", h.hostDetail)
+	r.short.Post(hostsPath+"/join", h.hostsJoin)
+	r.short.Post(hostsPath+"/{id}/revoke", h.hostRevoke)
+	r.short.Get("/web/hosts/{host}/summary", h.hostSummaryPage)
+	r.short.Get("/web/hosts/{host}/history", h.hostMetricsHistory)
+	r.short.Get("/settings/metrics-history", h.settingsMetricsHistory)
+	r.short.Post("/settings/metrics-history/keep", h.settingsMetricsHistoryKeep)
+	r.short.Get("/settings/metrics-history/clear", h.settingsMetricsHistoryClear)
+	r.short.Post("/settings/metrics-history/clear", h.settingsMetricsHistoryClearRun)
+}
 
 // The navigation label and base path of the hosts pages are defined here and
 // nowhere else. Templates, the palette and the keyboard layer read them from
 // the page, so renaming the section is one edit.
 const (
-	hostsLabel = "Hosts"
-	hostsPath  = "/hosts"
+	hostsPath = "/hosts"
 )
 
 // hostsAccess is what the pages need from the agent connection.
@@ -40,65 +59,19 @@ type hostsAccess struct {
 	engines *hostEngines
 }
 
-// EnableHosts is startup-only. It turns on the Hosts pages, which list the
-// paired hosts and add or remove them. Until it is called, with both values,
-// the pages answer 404 and the navigation has no Hosts entry.
-func (h *Handler) EnableHosts(dir hosts.Directory, pairing hosts.Pairing) {
-	if dir == nil || pairing == nil {
-		h.hosts = nil
-		return
-	}
-	h.hosts = &hostsAccess{dir: dir, pairing: pairing, now: time.Now, engines: newHostEngines(dir)}
-	h.hosts.engines.serviceOK = h.hostServiceOK
+// newHostsAccess lets the pages list the paired hosts, and add or remove them.
+func (h *hostPages) newHostsAccess(dir hosts.Directory, pairing hosts.Pairing) *hostsAccess {
+	a := &hostsAccess{dir: dir, pairing: pairing, now: time.Now, engines: newHostEngines(dir)}
+	a.engines.serviceOK = h.containers.hostServiceOK
+	return a
 }
-
-// SetPairingOff is startup-only: no host can be paired or edited, for reason, one
-// sentence that the Hosts page shows.
-func (h *Handler) SetPairingOff(reason string) { h.pairingOff = reason }
-
-// SetLoopbackOnly is startup-only: Brine listens on this computer only, which
-// the Hosts page says while no host is paired.
-func (h *Handler) SetLoopbackOnly() { h.loopbackOnly = true }
 
 // pairingOffReason is why no host can be paired, or "" when one can.
-func (h *Handler) pairingOffReason() string {
-	if h.hosts == nil {
+func (h *hostPages) pairingOffReason() string {
+	if h.fleet == nil {
 		return "Pairing needs sign-in: restart Brine without --no-auth."
 	}
-	return h.pairingOff
-}
-
-// mountHosts registers the routes. They are always registered so that the audit
-// table is the same whether or not hosts are enabled; a handler answers 404
-// while they are off.
-func (h *Handler) mountHosts(r chi.Router, timeouts httpx.Timeouts) {
-	// The stream must not be cut by a request timeout.
-	r.Get("/web/hosts/stream", h.hostsStream)
-	r.Get("/web/hosts/{host}/containers/{id}/logs", h.hostContainerLogs)
-	r.Group(func(r chi.Router) {
-		r.Use(httpx.Timeout(timeouts.Default))
-		r.Get(hostsPath, h.hostsList)
-		r.Get(hostsPath+"/{id}", h.hostDetail)
-		r.Post(hostsPath+"/join", h.hostsJoin)
-		r.Post(hostsPath+"/{id}/revoke", h.hostRevoke)
-		r.Get(hostsPath+"/{id}/containers/{cid}", h.hostContainerDetail)
-		r.Get("/web/host-groups/{host}", h.containerGroup)
-		r.Get("/web/hosts/{host}/summary", h.hostSummaryPage)
-		r.Get("/web/attention/hosts", h.attentionHosts)
-		r.Get("/web/hosts/{host}/containers/{id}/metrics", h.hostContainerMetrics)
-		r.Get("/web/hosts/{host}/history", h.hostMetricsHistory)
-	})
-}
-
-// hostsReadAllowed lets only the owner read host pages. They show addresses and
-// versions of machines that run Brine's agent.
-func (h *Handler) hostsReadAllowed(w http.ResponseWriter, r *http.Request) bool {
-	w.Header().Set("Cache-Control", "no-store")
-	if h.hosts == nil {
-		http.NotFound(w, r)
-		return false
-	}
-	return hostsOwner(w, r)
+	return h.PairingOff
 }
 
 // hostsOwner lets only a signed-in account in; the role table says which.
@@ -116,9 +89,9 @@ func hostsOwner(w http.ResponseWriter, r *http.Request) bool {
 
 // hostsWriteAllowed is for changes: an interactive owner session, which has
 // passed the CSRF check. API tokens, members and scoped keys are refused.
-func (h *Handler) hostsWriteAllowed(w http.ResponseWriter, r *http.Request) bool {
+func (h *hostPages) hostsWriteAllowed(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
-	if h.hosts == nil {
+	if h.fleet == nil {
 		http.NotFound(w, r)
 		return false
 	}
@@ -380,48 +353,44 @@ type hostsListData struct {
 
 // localRow is Brine's own machine in the list: as its agent describes it, and
 // without that agent, as one listing of the engine's containers finds it.
-func (h *Handler) localRow(ctx context.Context) hostView {
+func (h *hostPages) localRow(ctx context.Context) hostView {
 	var v hostView
 	if local, ok := h.localHost(ctx); ok {
 		v = buildHostView(local)
 	} else {
 		v = hostView{ID: hostdeploy.LocalHost, Name: h.machineName(ctx), Local: true,
-			Tone: "unknown", Label: "Unknown", Note: h.localDeploysOffReason(),
+			Tone: "unknown", Label: "Unknown", Note: h.Deploys.LocalOff(),
 			Metrics: "none", MetricsNote: "Brine's own agent is not running"}
-		if h.agent != nil && h.agent.Engine() != nil {
-			var err error
-			live := liveOf(ctx)
-			if live != nil {
-				err = live.containersErr
-			} else {
-				ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-				defer cancel()
-				_, err = h.agent.Engine().ListContainers(ctx)
-			}
-			switch {
-			case live != nil && live.reading:
-				v.Tone, v.Label = "unknown", hostStillReading
-			case err != nil:
-				v.Tone, v.Label = "err", "Unavailable"
-			default:
-				v.Tone, v.Label = "ok", "Reachable"
-			}
+		var err error
+		live := liveOf(ctx)
+		if live != nil {
+			err = live.containersErr
+		} else {
+			ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+			defer cancel()
+			_, err = h.Agent.Engine().ListContainers(ctx)
+		}
+		switch {
+		case live != nil && live.reading:
+			v.Tone, v.Label = "unknown", hostStillReading
+		case err != nil:
+			v.Tone, v.Label = "err", "Unavailable"
+		default:
+			v.Tone, v.Label = "ok", "Reachable"
 		}
 		v.Href = "/containers"
 	}
 	if !v.EngineKnown && !v.EngineDown {
 		v.EngineKnown, v.Engine = true, "Docker"
-		if h.engine == "podman" {
+		if h.Engine == "podman" {
 			v.Engine = "Podman"
 		}
 	}
-	if h.agent != nil {
-		if d := h.agent.Dill(); d != nil {
-			id := d.TargetIdentity()
-			v.Socket = id.Socket
-			if location := id.Location(); location != "Local" {
-				v.Location = location
-			}
+	if d := h.Agent.Dill(); d != nil {
+		id := d.TargetIdentity()
+		v.Socket = id.Socket
+		if location := id.Location(); location != "Local" {
+			v.Location = location
 		}
 	}
 	v.RowHref, v.Title, v.Here = "/containers", v.Name, h.machineIsHere()
@@ -429,7 +398,7 @@ func (h *Handler) localRow(ctx context.Context) hostView {
 }
 
 // pairedView is a paired host as the lists show it.
-func (h *Handler) pairedView(ctx context.Context, host hosts.Host, names map[string]string) hostView {
+func (h *hostPages) pairedView(ctx context.Context, host hosts.Host, names map[string]string) hostView {
 	v := buildHostView(host)
 	v.Title = names[host.ID]
 	if !v.Connected {
@@ -438,11 +407,11 @@ func (h *Handler) pairedView(ctx context.Context, host hosts.Host, names map[str
 	return v
 }
 
-func (h *Handler) hostsList(w http.ResponseWriter, r *http.Request) {
+func (h *hostPages) hostsList(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	// Without sign-in there is no owner to require: the page then shows only
 	// Brine's own host, and links to no page that needs one.
-	signIn := h.auth == nil || h.auth.Enabled()
+	signIn := h.Auth.Enabled()
 	if signIn && !hostsOwner(w, r) {
 		return
 	}
@@ -453,35 +422,31 @@ func (h *Handler) hostsList(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.localHost(r.Context()); !ok {
 		wait, stop := liveContext(r)
 		defer stop()
-		r = withLive(r, h.readLive(wait, nil))
+		r = withLive(r, h.stacks.readLive(wait, nil))
 	}
-	data := &hostsListData{pageData: pageData{Page: "hosts"}, PairingOff: h.pairingOffReason(), LoopbackOnly: h.loopbackOnly}
-	if h.hosts != nil {
-		data.Paired = len(h.hosts.dir.List())
+	data := &hostsListData{pageData: h.head(r, "hosts"), PairingOff: h.pairingOffReason(), LoopbackOnly: h.LoopbackOnly}
+	if h.fleet != nil {
+		data.Paired = len(h.fleet.dir.List())
 	}
-	var stacks []*store.Stack
-	var err error
-	if h.store != nil {
-		stacks, err = h.store.List()
-	}
-	data.Hosts = h.hostRowViews(r, scope, signIn, stacks, err != nil || h.store == nil)
-	data.Headline, data.History = hostsHeadline(data.Hosts), h.metricsHistory != nil
+	stacks, err := h.Stacks.List()
+	data.Hosts = h.hostRowViews(r, scope, signIn, stacks, err != nil)
+	data.Headline, data.History = hostsHeadline(data.Hosts), h.History != nil
 	data.Reading = slices.ContainsFunc(data.Hosts, func(row hostRow) bool { return row.Kind == levelReading })
 	data.Alerts = h.hostAlerts(r, scope)
-	h.render(w, r, "hosts/index.html", data)
+	h.render(w, "hosts/index.html", data)
 }
 
 // hostAlerts is the queue's news about hosts, from what Brine already knows:
 // nothing here asks a host anything.
-func (h *Handler) hostAlerts(r *http.Request, scope hostScope) []dashAlert {
+func (h *hostPages) hostAlerts(r *http.Request, scope hostScope) []dashAlert {
 	if !h.fleetOn(r) {
 		return nil
 	}
-	in := attentionInput{Now: time.Now().UTC(), Hosts: h.hosts.dir.List(), HostContainers: map[string]hostContainers{}, StacksUnavailable: true}
+	in := attentionInput{Now: time.Now().UTC(), Hosts: h.fleet.dir.List(), HostContainers: map[string]hostContainers{}, StacksUnavailable: true}
 	names := h.hostNames(r.Context())
 	for i := range in.Hosts {
 		in.Hosts[i].Name = names[in.Hosts[i].ID]
-		in.HostContainers[in.Hosts[i].ID] = h.hosts.engines.lastContainers(in.Hosts[i])
+		in.HostContainers[in.Hosts[i].ID] = h.fleet.engines.lastContainers(in.Hosts[i])
 	}
 	var out []dashAlert
 	for _, item := range attentionOn(hostAttention(in), scope, nil) {
@@ -493,7 +458,7 @@ func (h *Handler) hostAlerts(r *http.Request, scope hostScope) []dashAlert {
 // hostRows are the rows of a list of hosts: Brine's own machine first, then the
 // paired hosts, as the filter allows. live is whether the reader may be sent
 // metrics at all.
-func (h *Handler) hostRows(r *http.Request, scope hostScope, live bool) []hostView {
+func (h *hostPages) hostRows(r *http.Request, scope hostScope, live bool) []hostView {
 	ctx := r.Context()
 	var out []hostView
 	if scope.Covers(hostdeploy.LocalHost) {
@@ -508,9 +473,9 @@ func (h *Handler) hostRows(r *http.Request, scope hostScope, live bool) []hostVi
 	}
 	// Paired hosts are an account's to see. Without sign-in the Hosts page has
 	// always listed them.
-	if h.hosts != nil && (auth.IsAccount(r) || h.auth != nil && !h.auth.Enabled()) {
+	if h.fleet != nil && (auth.IsAccount(r) || !h.Auth.Enabled()) {
 		names := h.hostNames(ctx)
-		for _, host := range h.hosts.dir.List() {
+		for _, host := range h.fleet.dir.List() {
 			if scope.Covers(host.ID) {
 				out = append(out, h.pairedView(ctx, host, names))
 			}
@@ -532,7 +497,7 @@ type hostDetailData struct {
 	BoundUnknown bool
 }
 
-func (h *Handler) hostDetail(w http.ResponseWriter, r *http.Request) {
+func (h *hostPages) hostDetail(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	if !h.hostPageAllowed(w, r, id) {
 		return
@@ -540,25 +505,23 @@ func (h *Handler) hostDetail(w http.ResponseWriter, r *http.Request) {
 	host, ok := h.hostDirectory(r.Context()).Get(id)
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
-		h.render(w, r, "hosts/missing.html", &missingHostData{pageData: pageData{Page: "hosts"}, Back: hostsPath})
+		h.render(w, "hosts/missing.html", &missingHostData{pageData: h.head(r, "hosts"), Back: hostsPath})
 		return
 	}
 	view := h.pairedView(r.Context(), host, h.hostNames(r.Context()))
 	if view.Local {
 		view.Title, view.Here = view.Name, h.machineIsHere()
 	}
-	data := &hostDetailData{pageData: pageData{Page: "hosts"}, Host: view, History: h.historyView(), PairingOff: h.pairingOffReason()}
-	data.Crumbs = []Crumb{{Label: hostsLabel, Href: hostsPath}, {Label: view.Title}}
-	if h.store != nil {
-		stacks, err := h.store.List()
-		data.BoundUnknown = err != nil
-		for _, st := range stacks {
-			if st.Host == id {
-				data.Bound = append(data.Bound, st.Name)
-			}
+	data := &hostDetailData{pageData: h.head(r, "hosts"), Host: view, History: h.historyView(), PairingOff: h.pairingOffReason()}
+	data.Crumbs = []Crumb{{Label: "Hosts", Href: hostsPath}, {Label: view.Title}}
+	stacks, err := h.Stacks.List()
+	data.BoundUnknown = err != nil
+	for _, st := range stacks {
+		if st.Host == id {
+			data.Bound = append(data.Bound, st.Name)
 		}
 	}
-	h.render(w, r, "hosts/detail.html", data)
+	h.render(w, "hosts/detail.html", data)
 }
 
 // ---------------------------------------------------------------- changes
@@ -575,12 +538,12 @@ const maxHostForm = 8 << 10
 // hostsJoin creates a join command. The command holds a one-time secret: it is
 // in this response only, which is never cached, and it is never logged, audited
 // or put in a URL.
-func (h *Handler) hostsJoin(w http.ResponseWriter, r *http.Request) {
+func (h *hostPages) hostsJoin(w http.ResponseWriter, r *http.Request) {
 	if !h.hostsWriteAllowed(w, r) {
 		return
 	}
-	if h.pairingOff != "" {
-		writeHostJSON(w, http.StatusBadRequest, map[string]any{"error": h.pairingOff})
+	if h.PairingOff != "" {
+		writeHostJSON(w, http.StatusBadRequest, map[string]any{"error": h.PairingOff})
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
@@ -614,9 +577,9 @@ func (h *Handler) hostsJoin(w http.ResponseWriter, r *http.Request) {
 	}
 	// The name is not secret, and it is what the owner asked for.
 	audit.NoteObject(r.Context(), req.Name)
-	join, err := h.hosts.pairing.CreateJoin(r.Context(), req)
+	join, err := h.fleet.pairing.CreateJoin(r.Context(), req)
 	if err != nil {
-		var invalid hosts.ErrInvalidJoin
+		var invalid hosts.InvalidJoinError
 		if errors.As(err, &invalid) {
 			writeHostJSON(w, http.StatusBadRequest, map[string]any{"error": invalid.Error()})
 			return
@@ -634,7 +597,7 @@ func (h *Handler) hostsJoin(w http.ResponseWriter, r *http.Request) {
 }
 
 // hostRevoke removes a host after the owner typed its name.
-func (h *Handler) hostRevoke(w http.ResponseWriter, r *http.Request) {
+func (h *hostPages) hostRevoke(w http.ResponseWriter, r *http.Request) {
 	if !h.hostsWriteAllowed(w, r) {
 		return
 	}
@@ -644,7 +607,7 @@ func (h *Handler) hostRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
-	host, ok := h.hosts.dir.Get(id)
+	host, ok := h.fleet.dir.Get(id)
 	if !ok {
 		writeHostJSON(w, http.StatusNotFound, map[string]any{"error": "This host is no longer paired."})
 		return
@@ -653,7 +616,7 @@ func (h *Handler) hostRevoke(w http.ResponseWriter, r *http.Request) {
 		writeHostJSON(w, http.StatusBadRequest, map[string]any{"error": "Type the host's name exactly to remove it."})
 		return
 	}
-	if err := h.hosts.pairing.Revoke(r.Context(), id); err != nil {
+	if err := h.fleet.pairing.Revoke(r.Context(), id); err != nil {
 		if errors.Is(err, hosts.ErrNotFound) {
 			writeHostJSON(w, http.StatusNotFound, map[string]any{"error": "This host is no longer paired."})
 			return
@@ -662,6 +625,6 @@ func (h *Handler) hostRevoke(w http.ResponseWriter, r *http.Request) {
 		writeHostJSON(w, http.StatusInternalServerError, map[string]any{"error": "Couldn't remove the host. Check the list before trying again."})
 		return
 	}
-	h.hosts.engines.forget(id)
+	h.fleet.engines.forget(id)
 	writeHostJSON(w, http.StatusOK, map[string]any{"ok": true, "redirect": hostsPath})
 }

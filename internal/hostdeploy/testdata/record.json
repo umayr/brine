@@ -1,0 +1,104 @@
+{
+  "version": 1,
+  "request_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "stack": "web",
+  "host": "Host",
+  "engine_id": "EngineID",
+  "created_at": "2026-03-04T05:06:07Z",
+  "updated_at": "2026-03-04T05:06:07Z",
+  "sent_at": "2026-03-04T05:06:07Z",
+  "actor": "Actor",
+  "planned_by": "PlannedBy",
+  "approved_by": "ApprovedBy",
+  "changed_by": [
+    "ChangedBy"
+  ],
+  "read_at": "2026-03-04T05:06:07Z",
+  "planned_by_token": true,
+  "agent_source": true,
+  "applied_by_person": true,
+  "backup_job": "BackupJob",
+  "bindings_revision": 1,
+  "action": "Action",
+  "fallback": "Fallback",
+  "no_rollback": "NoRollback",
+  "not_deployed_by_brine": true,
+  "source": "Source",
+  "revision": "Revision",
+  "go_back": "GoBack",
+  "go_back_from": "2026-03-04T05:06:07Z",
+  "snapshot_id": "SnapshotID",
+  "archive_digest": "ArchiveDigest",
+  "files_digest": "FilesDigest",
+  "request": {
+    "of": "Request"
+  },
+  "variables_digest": "VariablesDigest",
+  "variable_digests": {
+    "key": "VariableDigests"
+  },
+  "versions": {
+    "key": "Versions"
+  },
+  "plan": {
+    "of": "Plan"
+  },
+  "saved_logins": [
+    "SavedLogins"
+  ],
+  "take_over": true,
+  "stack_on_host": true,
+  "rollback_supported": true,
+  "rootless_podman": true,
+  "removal_supported": true,
+  "delete_data_supported": true,
+  "take_over_resources": true,
+  "take_over_containers": true,
+  "take_over_volumes": [
+    "TakeOverVolumes"
+  ],
+  "volumes_unknown": true,
+  "other_volumes": {
+    "key": "OtherVolumes"
+  },
+  "state": "State",
+  "outcome": "Outcome",
+  "reason": "Reason",
+  "result": {
+    "of": "Result"
+  },
+  "acknowledged": true,
+  "host_gone": true,
+  "fenced": true,
+  "base": "Base",
+  "unrecorded": [
+    {
+      "service": "Service",
+      "id": "ID",
+      "origin": "Origin",
+      "created": "2026-03-04T05:06:07Z",
+      "image_id": "ImageID"
+    }
+  ],
+  "after_save": {
+    "key": "AfterSave"
+  },
+  "host_unknown": [
+    {
+      "service": "Service",
+      "snapshot_id": "SnapshotID",
+      "request_id": "RequestID",
+      "safety_id": "SafetyID",
+      "safety_unread": true,
+      "base": "Base",
+      "restored": true,
+      "service_created": true,
+      "may_be_writing": true,
+      "from_host": true
+    }
+  ],
+  "host_removals": {
+    "key": "HostRemovals"
+  },
+  "cancel_requested_at": "2026-03-04T05:06:07Z"
+}

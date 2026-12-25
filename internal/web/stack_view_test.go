@@ -40,15 +40,6 @@ func TestClassifyUnhealthyRunningIsAProblem(t *testing.T) {
 	}
 }
 
-func TestServiceOf(t *testing.T) {
-	if got := serviceOf(ci("ingest-worker-3", "worker", "running", ""), "ingest"); got != "worker" {
-		t.Errorf("label service = %q", got)
-	}
-	if got := serviceOf(engine.ContainerInfo{Name: "ingest-api-12"}, "ingest"); got != "api" {
-		t.Errorf("derived service = %q", got)
-	}
-}
-
 func TestSummarizeStackUnavailableIsNotZero(t *testing.T) {
 	s := summarizeStack("x", nil, false)
 	if s.Available || s.Label != "Unavailable" || s.Tone != "unknown" || s.Chip != chipAttention {
@@ -92,7 +83,7 @@ func TestSummarizeBigStackTopProblemsAndGroups(t *testing.T) {
 	if !s.Big || len(s.TopProblems) != maxTopProblems || s.MoreProblems != 2 {
 		t.Fatalf("big summary: big=%v top=%d more=%d", s.Big, len(s.TopProblems), s.MoreProblems)
 	}
-	page := (&Handler{}).stackOverviewOf(httptest.NewRequest("GET", "/", nil), &store.Stack{Name: "s"}, hostReading{known: true, by: map[string][]engine.ContainerInfo{"s": in}}, stackRow{})
+	page := (newHandler(t, Deps{})).stacks.stackOverviewOf(httptest.NewRequest("GET", "/", nil), &store.Stack{Name: "s"}, hostReading{known: true, by: map[string][]engine.ContainerInfo{"s": in}}, stackRow{})
 	if len(page.Services) != 2 || page.Services[0].Name != "bad" || !page.Services[0].Open || len(page.Services[0].Rows) != 8 {
 		t.Fatalf("problem group must come first: %+v", page.Services)
 	}

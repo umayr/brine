@@ -21,7 +21,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
-	"github.com/umayr/brine/internal/web"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -265,10 +265,8 @@ func hostAutomationRig(t *testing.T) (*Server, *webhookDispatcher, *syntheticHos
 	}
 	t.Cleanup(lab.Close)
 	host := &syntheticHost{outcome: "succeeded"}
-	s.EnableHosts(syntheticDir{host}, lab.Manager())
-	if err := st.SetHost("example", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	s = remake(t, s, pairedWith(syntheticDir{host}, lab.Manager()))
+	testutil.OK(t, st.SetHost("example", "h1"))
 	stack, _ := st.Get("example")
 	d := s.webhookDispatcher.(*webhookDispatcher)
 	return s, d, host, webhooks.Trigger{Name: "nightly", StackID: webhookStackID(stack), TargetID: hostTargetID("h1"), Action: "deploy", Enabled: true}
@@ -282,7 +280,7 @@ func exampleContainer(service, state, status string) *agentapi.Container {
 
 func records(t *testing.T, s *Server) []*hostdeploy.Record {
 	t.Helper()
-	recs, err := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")).List("example")
+	recs, err := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys")).List("example")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,9 +294,7 @@ func run(d *webhookDispatcher, tr webhooks.Trigger, id string) webhooks.TriggerR
 func TestHostTriggerDeploysThroughTheReviewedPath(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
 	ctx := context.Background()
-	if err := d.Validate(ctx, tr); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, d.Validate(ctx, tr))
 	opts, err := d.WebhookOptions(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -355,8 +351,8 @@ func TestHostTriggerPlanChangesNothing(t *testing.T) {
 // visibly, with nothing sent.
 func TestHostTriggerAndAReviewAPersonHasOpen(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
-	store := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys"))
-	svc := hostdeploy.New(syntheticDir{host}, store, nil)
+	store := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys"))
+	svc := hosttest.Requester(t, syntheticDir{host}, store)
 	open, err := svc.Plan(context.Background(), hostdeploy.PlanInput{Stack: "example", Host: "h1", Actor: "owner", Entrypoint: "compose.pkl",
 		Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("")), nil }}})
 	if err != nil {
@@ -401,7 +397,7 @@ func TestHostTriggerUnknownBlocksTheNextRun(t *testing.T) {
 	}
 	// Acknowledging it is what unblocks the stack.
 	rec := records(t, s)[0]
-	svc := hostdeploy.New(syntheticDir{host}, hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")), nil)
+	svc := hosttest.Requester(t, syntheticDir{host}, hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys")))
 	if _, err := svc.Acknowledge(context.Background(), "example", rec.RequestID); err != nil {
 		t.Fatal(err)
 	}
@@ -415,8 +411,8 @@ func TestHostTriggerUnknownBlocksTheNextRun(t *testing.T) {
 // someone replaced between the trigger's plan and its send was never sent.
 func TestHostTriggerBusyAndReplacedReviewsSendNothing(t *testing.T) {
 	s, d, host, _ := hostAutomationRig(t)
-	hs := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys"))
-	svc := hostdeploy.New(syntheticDir{host}, hs, nil)
+	hs := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys"))
+	svc := hosttest.Requester(t, syntheticDir{host}, hs)
 	in := hostdeploy.PlanInput{Stack: "example", Host: "h1", Actor: "owner", Entrypoint: "compose.pkl",
 		Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("")), nil }}}
 
@@ -428,15 +424,15 @@ func TestHostTriggerBusyAndReplacedReviewsSendNothing(t *testing.T) {
 	if !errors.Is(err, hostdeploy.ErrReviewReplaced) || out.Sent || host.applies != 0 {
 		t.Fatalf("replaced: sent=%v err=%v applies=%d", out.Sent, err, host.applies)
 	}
-	if d.hostRefusal(err) != "review_replaced" {
-		t.Fatalf("reason %q", d.hostRefusal(err))
+	if d.s.deploys.Reason(err) != "review_replaced" {
+		t.Fatalf("reason %q", d.s.deploys.Reason(err))
 	}
 	for _, r := range records(t, s) {
 		_ = hs.Delete(r)
 	}
 
 	// Errors nobody mapped do not blame the host.
-	if d.hostRefusal(errors.New("x")) != "deploy_refused" {
+	if d.s.deploys.Reason(errors.New("x")) != "deploy_refused" {
 		t.Fatal("unmapped error")
 	}
 }
@@ -445,11 +441,9 @@ func TestHostTriggerBusyAndReplacedReviewsSendNothing(t *testing.T) {
 // refuses as unresolved. One this Brine is still driving is busy.
 func TestHostTriggerBusyOnlyWhileThisBrineDrivesTheRequest(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
-	hs := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys"))
-	id, _ := hostdeploy.NewRequestID()
-	if err := hs.Save(&hostdeploy.Record{Version: 1, RequestID: id, Stack: "example", Host: "h1", CreatedAt: time.Now().UTC(), State: hostdeploy.StateSending, Source: "workspace"}); err != nil {
-		t.Fatal(err)
-	}
+	hs := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys"))
+	id := hostdeploy.NewRequestID()
+	testutil.OK(t, hs.Save(&hostdeploy.Record{Version: 1, RequestID: id, Stack: "example", Host: "h1", CreatedAt: time.Now().UTC(), State: hostdeploy.StateSending, Source: "workspace"}))
 	if got := run(d, tr, "after-restart"); got.Status != "rejected" || got.Reason != "unresolved_request" || host.applies != 0 {
 		t.Fatalf("left by a restart: %+v applies=%d", got, host.applies)
 	}
@@ -493,7 +487,7 @@ func TestHostTriggerNeverTakesOverAStack(t *testing.T) {
 func TestHostTriggerRefusesAnEngineMismatch(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
 	host.engine = agentapi.EngineKind_ENGINE_KIND_PODMAN
-	if _, err := s.store.Update("example", "amends \"x\"\nconfig {\n  engine = \"docker\"\n}\n"); err != nil {
+	if _, err := s.Stacks.Update("example", "amends \"x\"\nconfig {\n  engine = \"docker\"\n}\n"); err != nil {
 		t.Fatal(err)
 	}
 	got := run(d, tr, "one")
@@ -621,25 +615,13 @@ func TestSignedRequestDeploysToAHost(t *testing.T) {
 	}
 }
 
-// A trigger does not use an earlier stack's volumes, and the API's refusal
-// names them.
-func TestHostTriggerAndAPIRefuseLeftoverVolumes(t *testing.T) {
+// A trigger does not use an earlier stack's volumes.
+func TestHostTriggerRefusesLeftoverVolumes(t *testing.T) {
 	_, d, host, tr := hostAutomationRig(t)
 	host.volumes = []*agentapi.Volume{{Name: "example_data", Stack: "example"}}
 	got := run(d, tr, "one")
 	if got.Status != "rejected" || got.Reason != "take_over_needs_review" || host.applies != 0 {
 		t.Fatalf("%+v", got)
-	}
-	for want, err := range map[string]error{
-		"take_over_needs_review: existing volumes a, b":                                                                                  &hostdeploy.TakeOverError{Volumes: []string{"a", "b"}},
-		"take_over_needs_review: volumes unknown":                                                                                        &hostdeploy.TakeOverError{Unknown: true},
-		"pull_login_required: example.com/a:1 (example.com refused it, and no saved login was used)":                                     &web.PullError{Image: "example.com/a:1", Login: true, Registry: "example.com"},
-		"pull_login_required: example.com/a:1 (example.com refused the saved login, or it has no access to this image)":                  &web.PullError{Image: "example.com/a:1", Login: true, Registry: "example.com", Saved: true},
-		"platform_with_registry_login: platform set by db; registry login needed by web; pull the images on the host first, then deploy": &web.PlatformLoginError{Platform: []string{"db"}, Login: []string{"web"}},
-	} {
-		if got := apiRefusalReason(nil, err); got != want {
-			t.Errorf("%q, want %q", got, want)
-		}
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 )
 
 // With local deploys on, a managed container's start, stop and restart go
@@ -22,11 +23,11 @@ func TestManagedContainerActionsGoThroughTheAgent(t *testing.T) {
 	for i, tc := range []struct {
 		name string
 		h    http.HandlerFunc
-	}{{"start", h.containerStart}, {"stop", h.containerStop}, {"restart", h.containerRestart}} {
-		if w := webPost(tc.h, ""); w.Code != http.StatusOK || host.applies != i+1 {
-			t.Fatalf("%s: %d %s applies=%d", tc.name, w.Code, w.Body, host.applies)
+	}{{"start", h.containers.containerStart}, {"stop", h.containers.containerStop}, {"restart", h.containers.containerRestart}} {
+		if w := webPost(tc.h, ""); w.Code != http.StatusOK || host.Applies != i+1 {
+			t.Fatalf("%s: %d %s applies=%d", tc.name, w.Code, w.Body, host.Applies)
 		}
-		req := host.planReqs[len(host.planReqs)-1].GetRequest()
+		req := host.PlanReqs[len(host.PlanReqs)-1].GetRequest()
 		if req.GetAction().String() != "DEPLOY_ACTION_"+strings.ToUpper(tc.name) || strings.Join(req.GetServices(), ",") != "web" || req.GetRecipe() == nil {
 			t.Fatalf("%s sent as %v", tc.name, req)
 		}
@@ -34,22 +35,21 @@ func TestManagedContainerActionsGoThroughTheAgent(t *testing.T) {
 	if eng.directs != 0 {
 		t.Fatalf("ran elsewhere: direct=%d", eng.directs)
 	}
-	if w := webPost(h.containerStop, url.Values{"emergency": {"1"}}.Encode()); w.Code != http.StatusOK || eng.directs != 1 || host.applies != 3 {
-		t.Fatalf("emergency stop: %d direct=%d applies=%d", w.Code, eng.directs, host.applies)
+	if w := webPost(h.containers.containerStop, url.Values{"emergency": {"1"}}.Encode()); w.Code != http.StatusOK || eng.directs != 1 || host.Applies != 3 {
+		t.Fatalf("emergency stop: %d direct=%d applies=%d", w.Code, eng.directs, host.Applies)
 	}
 }
 
 // What the agent refuses is said as such, and nothing was sent.
 func TestManagedContainerThroughTheAgentSaysWhatWasRefused(t *testing.T) {
 	h, _ := managedWebHandler(t)
-	host := &deployHost{actions: []string{"up", "stop"}}
-	h.EnableHostDeploys(localService(&localDir{host: host}, hostdeploy.NewStore(t.TempDir()), nil))
-	h.EnableLocalDeploys()
-	if w := webPost(h.containerStart, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Nothing was sent") || host.applies != 0 {
+	host := &hosttest.DeployHost{Actions: []string{"up", "stop"}}
+	enableDeploys(t, h, hosttest.Requests(&localDir{host: host}, hostdeploy.NewStore(t.TempDir())), true)
+	if w := webPost(h.containers.containerStart, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Nothing was sent") || host.Applies != 0 {
 		t.Fatalf("an action the agent does not list: %d %s", w.Code, w.Body)
 	}
-	host.refusal = &agentapi.Refusal{Reason: "stack_busy"}
-	if w := webPost(h.containerStop, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "stack_busy") || host.applies != 0 {
+	host.Refusal = &agentapi.Refusal{Reason: "stack_busy"}
+	if w := webPost(h.containers.containerStop, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "stack_busy") || host.Applies != 0 {
 		t.Fatalf("a refused plan: %d %s", w.Code, w.Body)
 	}
 }
@@ -60,7 +60,7 @@ func TestManagedContainerThroughTheAgentSaysWhatWasRefused(t *testing.T) {
 func TestLocalStackContainersComeFromTheAgent(t *testing.T) {
 	r, dir := newLocalDeployRig(t)
 	id := strings.Repeat("b", 64)
-	r.host.existing = []*agentapi.Container{
+	r.host.Existing = []*agentapi.Container{
 		{Id: id, Name: "web-app", Image: "nginx:1", State: "running", Status: "Up 1 hour", Stack: "web", Labels: map[string]string{"dill.service": "app"}},
 		{Id: strings.Repeat("c", 64), Name: "other-app", State: "running", Stack: "other"},
 	}

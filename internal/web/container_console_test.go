@@ -17,10 +17,11 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type consoleFixtureEngine struct {
@@ -41,23 +42,20 @@ const consolePassword = "synthetic-console-login"
 // set, replaces the normal idle limit before the server starts.
 func consoleServer(t *testing.T, idle time.Duration) (*httptest.Server, string, *consoleFixtureEngine) {
 	t.Helper()
-	a, err := auth.New(auth.Config{User: "admin", Password: consolePassword, APIToken: "synthetic-console-api"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := testutil.Auth(t, auth.Config{User: "admin", Password: consolePassword, APIToken: "synthetic-console-api"})
 	e := &consoleFixtureEngine{}
-	h := New(agent.NewLocalAgent(e, nil), nil, nil, nil, "docker", false, a, time.Second)
+	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(e, nil), Engine: "docker", Auth: a, DeployTimeout: time.Second})
 	r := chi.NewRouter()
 	r.Use(a.Middleware)
 	r.Post("/login", a.HandleLogin)
 	r.Post("/logout", a.HandleLogout)
 	r.Get("/test/csrf", func(w http.ResponseWriter, r *http.Request) { w.Header().Set("X-Test-CSRF", a.CSRFFor(r)) })
 	s := httptest.NewUnstartedServer(r)
-	h.EnableConsole(true, false)
+	h.console.local = newLocalConsole(Console{Local: true, Secure: false}, h.Agent.Engine())
 	if idle != 0 {
-		h.localConsole.idle = idle
+		h.console.local.idle = idle
 	}
-	Mount(r, h, httpx.Timeouts{})
+	h.Mount(r)
 	s.Start()
 	t.Cleanup(s.Close)
 	t.Cleanup(h.CloseLocalConsole)
@@ -164,9 +162,7 @@ func TestConsoleBrowserSessionBoundary(t *testing.T) {
 	if resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("launch status = %d", resp.StatusCode)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&launch); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, json.NewDecoder(resp.Body).Decode(&launch))
 	resp.Body.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
@@ -277,11 +273,12 @@ func TestParseConsoleSizeAcceptsOnlyTheBrowsersForm(t *testing.T) {
 
 // With --secure-cookies, a launch from a plain HTTP page says why it fails.
 func TestConsoleOverPlainHTTPWithSecureCookiesSaysWhy(t *testing.T) {
-	h := &Handler{localConsole: &localConsole{secure: true, ctx: context.Background()}}
+	h := newHandler(t, Deps{})
+	h.console.local = newLocalConsole(Console{Secure: true}, h.Agent.Engine())
 	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/web/containers/x/console", nil)
 	r.Header.Set("Origin", "http://127.0.0.1:8080")
 	w := httptest.NewRecorder()
-	h.launchConsole(w, r, "x", "x")
+	h.console.launchConsole(w, r, "x", "x")
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "HTTPS") || w.Body.Len() > 200 {
 		t.Fatalf("%d %q", w.Code, w.Body)
 	}

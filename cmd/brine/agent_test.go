@@ -9,6 +9,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // The image ends up in a command that the owner runs, so it must exist.
@@ -73,9 +74,7 @@ func TestPairedBindRoot(t *testing.T) {
 			t.Errorf("%q gave %q", name, got)
 		}
 	}
-	if err := os.Chmod(first, 0o770); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Chmod(first, 0o770))
 	if _, err := root("web"); err == nil {
 		t.Error("a folder others can write was used")
 	}

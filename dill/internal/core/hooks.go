@@ -42,7 +42,7 @@ func runJobs(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 	if err := config.ValidateRuntime(cfg); err != nil {
 		return err
 	}
-	if config.RejectUnresolvedSecretDelivery(ctx, cfg) != nil {
+	if config.RejectUnresolvedSecretDelivery(cfg) != nil {
 		return ErrSecretDeployUnsupported
 	}
 	if err := orchestrator.CheckNotMoving(ctx, engine, stack); err != nil {
@@ -61,12 +61,6 @@ func runJobs(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 	return r.run(ctx, names)
 }
 
-func hookChange(a dag.Action) string {
-	if a == dag.ActionCreate {
-		return "create"
-	}
-	return "replace"
-}
 func hookPrerequisites(c *config.DillConfig, h *config.LifecycleHooks) []string {
 	seen := map[string]bool{}
 	deps := map[string]bool{}
@@ -172,11 +166,7 @@ func (r *jobRun) preflight(ctx context.Context, names []string) error {
 				return err
 			}
 		}
-		e, err := r.jobEngine()
-		if err != nil {
-			return err
-		}
-		last, err := r.read(ctx, e, n, j, "")
+		last, err := r.read(ctx, n, j, "")
 		if err != nil {
 			return err
 		}
@@ -190,22 +180,10 @@ func (r *jobRun) preflight(ctx context.Context, names []string) error {
 	return nil
 }
 
-func (r *jobRun) jobEngine() (orchestrator.JobEngine, error) {
-	e, ok := r.engine.(orchestrator.JobEngine)
-	if !ok {
-		return nil, errors.New("engine does not support one-shot jobs")
-	}
-	return e, nil
-}
-
 func (r *jobRun) requireSuccess(ctx context.Context, n string, j *config.Job) error {
-	e, err := r.jobEngine()
-	if err != nil {
-		return err
-	}
 	// Without the image there is no current revision to compare, and an older
 	// success must not count.
-	exists, err := r.engine.ImageExists(ctx, j.ImageRef())
+	exists, err := r.engine.ImageExists(ctx, j.ImageRef(), "")
 	if err != nil {
 		return err
 	}
@@ -216,7 +194,7 @@ func (r *jobRun) requireSuccess(ctx context.Context, n string, j *config.Job) er
 	if err != nil {
 		return err
 	}
-	last, err := r.read(ctx, e, n, j, revision)
+	last, err := r.read(ctx, n, j, revision)
 	if err != nil {
 		return err
 	}
@@ -240,11 +218,7 @@ func (e *manualJobError) Error() string        { return e.text }
 func (e *manualJobError) Is(target error) bool { return target == ErrManualJobRequired }
 
 func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
-	e, err := r.jobEngine()
-	if err != nil {
-		return err
-	}
-	last, err := r.read(ctx, e, n, j, "")
+	last, err := r.read(ctx, n, j, "")
 	if err != nil {
 		return err
 	}
@@ -273,12 +247,12 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 			return fmt.Errorf("job prerequisite %q not ready", d)
 		}
 	}
-	exists, err := r.engine.ImageExists(ctx, j.ImageRef())
+	exists, err := r.engine.ImageExists(ctx, j.ImageRef(), "")
 	if err != nil {
 		return err
 	}
 	if pullsJob(j, exists) {
-		if err = dag.Pull(ctx, r.engine, j.Image, io.Discard); err != nil {
+		if err = dag.Pull(ctx, r.engine, j.Image, "", io.Discard); err != nil {
 			return fmt.Errorf("pull job %q image failed", n)
 		}
 	}
@@ -286,7 +260,7 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 	if err != nil {
 		return err
 	}
-	mounts, secrets, err := jobStorage(ctx, n, j)
+	mounts, secrets, err := jobStorage(r.cfg.Files, n, j)
 	if err != nil {
 		return fmt.Errorf("job %q: %w", n, err)
 	}
@@ -304,21 +278,27 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 	for attempt := 1; ; attempt++ {
 		if previous != "" {
 			// Not forced: the engine refuses if the container started meanwhile.
-			if err := e.RemoveJob(ctx, previous); err != nil {
+			remove := func(ctx context.Context) error { return r.engine.RemoveJob(ctx, previous) }
+			if err := dag.Whole(ctx, 0, remove); err != nil {
 				return fmt.Errorf("job %q: cannot remove previous container %s: %w", n, name, err)
 			}
 		}
-		id, err := e.CreateJob(ctx, orchestrator.JobSpec{Name: name, Image: j.ImageRef(), Command: j.Command, Entrypoint: j.Entrypoint, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Labels: map[string]string{
+		spec := orchestrator.JobSpec{Name: name, Image: j.ImageRef(), Command: j.Command, Entrypoint: j.Entrypoint, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Labels: map[string]string{
 			orchestrator.JobStackLabel:    r.stack,
 			orchestrator.JobNameLabel:     n,
 			orchestrator.JobRevisionLabel: revision,
 			orchestrator.JobStartedLabel:  time.Now().UTC().Format(time.RFC3339Nano),
 			orchestrator.JobTimeoutLabel:  timeout,
-		}})
+		}}
+		var id string
+		err := dag.Whole(ctx, 0, func(ctx context.Context) (err error) {
+			id, err = r.engine.CreateJob(ctx, spec)
+			return err
+		})
 		if err != nil {
 			return fmt.Errorf("create job %q: outcome unknown; inspect container name %s before retry: %w", n, name, err)
 		}
-		done, err := r.attempt(ctx, e, n, j, id, revision)
+		done, err := r.attempt(ctx, n, j, id, revision)
 		if err != nil {
 			return err
 		}
@@ -339,9 +319,13 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 
 // attempt starts a created job container and waits for it. It returns an error
 // unless the engine shows a known success or failure.
-func (r *jobRun) attempt(ctx context.Context, e orchestrator.JobEngine, n string, j *config.Job, id, revision string) (jobRecord, error) {
+func (r *jobRun) attempt(ctx context.Context, n string, j *config.Job, id, revision string) (jobRecord, error) {
 	unknown := fmt.Errorf("job %q outcome unknown; inspect container %s (%s)", n, jobContainerName(r.stack, n), id)
-	if err := e.StartJob(ctx, id); err != nil {
+	if err := ctx.Err(); err != nil {
+		return jobRecord{}, fmt.Errorf("job %q was not started; container %s retained: %w", n, jobContainerName(r.stack, n), err)
+	}
+	start := func(ctx context.Context) error { return r.engine.StartJob(ctx, id) }
+	if err := dag.Whole(ctx, 0, start); err != nil {
 		return jobRecord{}, fmt.Errorf("%w: %w", unknown, err)
 	}
 	waitCtx := ctx
@@ -350,7 +334,7 @@ func (r *jobRun) attempt(ctx context.Context, e orchestrator.JobEngine, n string
 		waitCtx, cancel = context.WithTimeout(ctx, time.Duration(*j.Timeout)*time.Second)
 		defer cancel()
 	}
-	result, err := e.WaitJob(waitCtx, id)
+	result, err := r.engine.WaitJob(waitCtx, id)
 	if err != nil || !result.Known {
 		// Only the job's own deadline stops it. Cancellation leaves it alone.
 		if j.Timeout == nil || ctx.Err() != nil || !errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
@@ -361,13 +345,13 @@ func (r *jobRun) attempt(ctx context.Context, e orchestrator.JobEngine, n string
 		if err := r.engine.StopService(stopCtx, id); err != nil {
 			return jobRecord{}, fmt.Errorf("%w: timed out and stop failed: %w", unknown, err)
 		}
-		if result, err = e.WaitJob(stopCtx, id); err != nil || !result.Known {
+		if result, err = r.engine.WaitJob(stopCtx, id); err != nil || !result.Known {
 			return jobRecord{}, unknown
 		}
 	}
 	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), jobStopTimeout)
 	defer cancel()
-	done, err := r.read(read, e, n, j, revision)
+	done, err := r.read(read, n, j, revision)
 	if err != nil || done.id != id || (done.outcome != jobSucceeded && done.outcome != jobFailed) {
 		return jobRecord{}, unknown
 	}
@@ -424,7 +408,7 @@ type jobExecution struct {
 // revision identifies what a run executed. Unkeyed like the dill.config-hash
 // label, which the same readers can see.
 func (r *jobRun) revision(ctx context.Context, j *config.Job) (string, error) {
-	image, err := r.engine.LocalImageID(ctx, j.ImageRef())
+	image, err := r.engine.LocalImageID(ctx, j.ImageRef(), "")
 	if err != nil || image == "" {
 		return "", fmt.Errorf("resolve job image %s: %w", j.Image, errors.Join(err, orchestrator.ErrNotFound))
 	}
@@ -448,9 +432,9 @@ func (r *jobRun) revision(ctx context.Context, j *config.Job) (string, error) {
 
 // read derives the last outcome from the retained job container. With an empty
 // revision, any finished attempt counts, whatever it ran.
-func (r *jobRun) read(ctx context.Context, e orchestrator.JobEngine, n string, j *config.Job, revision string) (jobRecord, error) {
+func (r *jobRun) read(ctx context.Context, n string, j *config.Job, revision string) (jobRecord, error) {
 	name := jobContainerName(r.stack, n)
-	state, err := e.InspectJob(ctx, name)
+	state, err := r.engine.InspectJob(ctx, name)
 	if errors.Is(err, orchestrator.ErrNotFound) {
 		return jobRecord{}, nil
 	}

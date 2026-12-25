@@ -53,7 +53,7 @@ func runCutover(ctx context.Context, opts commandOptions, args []string) (retErr
 		return err
 	}
 	// Up needs the files, so a stack without them is not ready.
-	if ctx, err = resolveSecretFiles(ctx, opts, cfg); err != nil {
+	if err := resolveSecretFiles(opts, cfg); err != nil {
 		return err
 	}
 	engine, err := openEngine(ctx, cfg, opts)
@@ -62,16 +62,13 @@ func runCutover(ctx context.Context, opts commandOptions, args []string) (retErr
 	}
 	defer engine.Close()
 	// cutover.Source has inspection methods only: the report cannot mutate.
-	src, ok := engine.(cutover.Source)
-	if !ok {
-		return fmt.Errorf("the %s engine adapter cannot inspect volumes, networks and ports; cutover is unavailable", cfg.Engine)
-	}
+	var src cutover.Source = engine
 
 	stack := resolveStackNameWithOptions(cfg, opts)
 	if err := config.ValidateRuntime(cfg); err != nil {
 		return fmt.Errorf("invalid config: %w", err)
 	}
-	if err := config.ValidateContainerNames(cfg.Services, stack); err != nil {
+	if err := config.ValidateNames(cfg, stack); err != nil {
 		return fmt.Errorf("invalid config: %w", err)
 	}
 	report, err := cutover.Build(ctx, cfg, stack, src, cutover.Options{ComposeProject: *project})

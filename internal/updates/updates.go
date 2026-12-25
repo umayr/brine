@@ -13,7 +13,6 @@ import (
 	"maps"
 	"math/rand/v2"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +21,7 @@ import (
 	"github.com/umayr/brine/dill/host"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/registrycheck"
 )
 
@@ -672,17 +672,7 @@ func (c *Checker) save() error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(c.path), ".update-checks-*")
-	if err != nil {
-		return fmt.Errorf("save update checks: %w", err)
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	err = errors.Join(err, f.Sync(), f.Close())
-	if err == nil {
-		err = os.Rename(f.Name(), c.path)
-	}
-	if err != nil {
+	if err := ownerfile.Replace(c.path, data); err != nil {
 		return fmt.Errorf("save update checks: %w", err)
 	}
 	return nil

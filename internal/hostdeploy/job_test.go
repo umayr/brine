@@ -19,13 +19,14 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/host"
-
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // jobEngine is just enough of Docker's API for Dill to run jobs: no daemon is
@@ -206,13 +207,11 @@ func jobRig(t *testing.T, paired bool) (*jobEngine, *hostdeploy.Service, string)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(short) })
-	socket := unixProxy(t, filepath.Join(short, "e.sock"), address)
+	socket := hosttest.UnixProxy(t, filepath.Join(short, "e.sock"), address)
 	folders := map[string]string{}
 	for _, name := range []string{"state", "secrets", "pkl", "snapshots"} {
 		folders[name] = filepath.Join(short, name)
-		if err := os.Mkdir(folders[name], 0o700); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.Mkdir(folders[name], 0o700))
 	}
 	opened, err := host.Open(t.Context(), host.Options{Engine: host.Docker, Socket: "unix://" + socket, StateDir: folders["state"], SecretsDir: folders["secrets"], PklPath: pkl, PklCacheDir: folders["pkl"]})
 	if err != nil {
@@ -274,7 +273,7 @@ func jobRig(t *testing.T, paired bool) (*jobEngine, *hostdeploy.Service, string)
 		}
 		dir = manager
 	}
-	svc := hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil)
+	svc := hostdeploy.Bare(t, dir, hostdeploy.NewStore(t.TempDir()), nil)
 	return fake, svc, hostID
 }
 
@@ -468,7 +467,7 @@ func testJob(t *testing.T, paired bool) {
 // A job name or a retry means nothing on another action, and the job action
 // needs a name: nothing is asked of the host.
 func TestJobFieldsAreRefusedElsewhere(t *testing.T) {
-	svc := hostdeploy.New(oneHost{}, hostdeploy.NewStore(t.TempDir()), nil)
+	svc := hostdeploy.Bare(t, oneHost{}, hostdeploy.NewStore(t.TempDir()), nil)
 	for _, in := range []hostdeploy.PlanInput{
 		{Stack: "web", Action: hostdeploy.ActionJob},
 		{Stack: "web", Action: hostdeploy.ActionUp, Job: "seed"},

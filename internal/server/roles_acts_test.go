@@ -15,7 +15,7 @@ import (
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 const (
@@ -47,25 +47,18 @@ func withStack(t *testing.T) *classFixture {
 	t.Helper()
 	f := newClassFixture(t)
 	dataDir := t.TempDir()
-	stacks, err := store.NewFSStore(dataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stacks.Create("web", "// "+sourceSentinel+"\n"); err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, dataDir)
+	testutil.Create(t, stacks, "web", "// "+sourceSentinel+"\n")
 	variables, err := configvars.New(dataDir, stacks)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := variables.Set("web", "APP_DOMAIN", valueSentinel, false); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, variables.Set("web", "APP_DOMAIN", valueSentinel, false))
 	runner := dill.New()
 	runner.Variables = variables
 	cfg := config.Default()
 	cfg.DataDir = dataDir
-	f.s = New(cfg, agent.NewLocalAgent(quietEngine{}, runner), stacks, nil, nil, f.authn)
+	f.s = newServer(t, Deps{Config: cfg, Agent: agent.NewLocalAgent(quietEngine{}, runner), Stacks: stacks, Auth: f.authn})
 	return f
 }
 

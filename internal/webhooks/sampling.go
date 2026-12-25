@@ -1,49 +1,44 @@
 package webhooks
 
 import (
+	"cmp"
 	"context"
+	"sync/atomic"
 	"time"
 )
 
-// ConfigureSampling installs a read-only, context-cooperative observation source
-// before Run. Its lifetime is joined by Run/Close, independent of delivery IO.
-func (s *Service) ConfigureSampling(sample func(context.Context) error) error {
-	s.lifecycle.Lock()
-	defer s.lifecycle.Unlock()
-	if s.closed || s.running.Load() {
-		return ErrConflict
-	}
-	s.sample = sample
-	return nil
+// sampler takes Config.Sample again and again beside the delivery worker.
+type sampler struct {
+	sample func(context.Context) error
+	state  atomic.Value // what health says, once it ran
 }
-func (s *Service) startSampling(ctx context.Context) func() {
+
+func (s *sampler) health() WorkerState {
 	if s.sample == nil {
-		return func() {}
+		return WorkerDisabled
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		defer s.samplingStatus.Store(3)
-		ticker := time.NewTicker(5 * time.Second)
-		defer ticker.Stop()
-		for {
-			if ctx.Err() != nil {
-				return
-			}
-			s.samplingStatus.Store(1)
-			bounded, c := context.WithTimeout(ctx, 30*time.Second)
-			e := s.sample(bounded)
-			c()
-			if e != nil {
-				s.samplingStatus.Store(2)
-			}
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
+	state, _ := s.state.Load().(WorkerState)
+	return cmp.Or(state, WorkerStopped)
+}
+
+func (s *sampler) run(ctx context.Context) {
+	if s.sample == nil {
+		return
+	}
+	defer s.state.Store(WorkerStopped)
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		s.state.Store(WorkerRunning)
+		bounded, cancel := context.WithTimeout(ctx, 30*time.Second)
+		e := s.sample(bounded)
+		cancel()
+		if e != nil {
+			s.state.Store(WorkerUnavailable)
 		}
-	}()
-	return func() { cancel(); <-done }
+		select {
+		case <-ctx.Done():
+		case <-ticker.C:
+		}
+	}
 }

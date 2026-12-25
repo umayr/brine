@@ -96,15 +96,12 @@ type runtimeSample struct {
 }
 
 func (s *Server) sampleLocalRuntime(ctx context.Context) error {
-	if s.agent == nil || s.agent.Engine() == nil || s.agent.Dill() == nil {
-		return webhooks.ErrInvalid
-	}
 	readCtx, cancel := context.WithTimeout(ctx, inspectTimeout)
 	defer cancel()
-	listed, e := s.agent.Engine().ListContainers(readCtx)
+	listed, e := s.Agent.Engine().ListContainers(readCtx)
 	return s.observeRuntime(ctx, runtimeSample{
-		target: webhooks.Resource{ID: (&webhookDispatcher{s: s}).localTargetID(), Name: "Local", Kind: s.agent.Dill().Engine},
-		listed: listed, listErr: e, inspected: inspectAll(readCtx, s.agent.Engine(), listed),
+		target: webhooks.Resource{ID: (&webhookDispatcher{s: s}).localTargetID(), Name: "Local", Kind: s.Agent.Dill().Engine},
+		listed: listed, listErr: e, inspected: inspectAll(readCtx, s.Agent.Engine(), listed),
 		// A stack that deploys to a paired host does not own this machine's
 		// containers, whatever their name says.
 		deploys: func(st *store.Stack) bool { return st.Host == "" },
@@ -215,7 +212,7 @@ func (s *Server) observeRuntime(ctx context.Context, sample runtimeSample) error
 	if len(listed) > webhooks.MaxObserved {
 		return failed(reported("available"), webhooks.ErrCapacity)
 	}
-	stacks, e := s.store.List()
+	stacks, e := s.Stacks.List()
 	if e != nil {
 		return failed(reported("available"), webhooks.ErrInvalid)
 	}

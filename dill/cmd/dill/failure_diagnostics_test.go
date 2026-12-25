@@ -29,7 +29,7 @@ func TestFailureDiagnosticsInJSON(t *testing.T) {
 			t.Run(c.name+"/"+cmd, func(t *testing.T) {
 				withTestRuntime(t, newFakeEngine(), testConfig(), func() {
 					old := configLoader
-					configLoader = func(context.Context, string) (*config.DillConfig, error) { return nil, c.err }
+					configLoader = func(context.Context, string, bool) (*config.DillConfig, error) { return nil, c.err }
 					defer func() { configLoader = old }()
 					stdout, _, err := captureCommand(t, "", func() error {
 						return run([]string{"-f", "compose.pkl", cmd, "--format", "json"})
@@ -67,7 +67,7 @@ func TestOperationV1CarriesNoDiagnostics(t *testing.T) {
 	evaluator := &config.EvaluatorError{Err: errors.New("EVALUATOR_SENTINEL"), Diagnostics: []config.Diagnostic{{File: "a.pkl", Line: 1, Message: "m"}}}
 	withTestRuntime(t, newFakeEngine(), testConfig(), func() {
 		old := configLoader
-		configLoader = func(context.Context, string) (*config.DillConfig, error) { return nil, evaluator }
+		configLoader = func(context.Context, string, bool) (*config.DillConfig, error) { return nil, evaluator }
 		defer func() { configLoader = old }()
 		stdout, _, _ := captureCommand(t, "", func() error {
 			return runValidate(context.Background(), commandOptions{ConfigFile: "compose.pkl"}, []string{"--format", "operation-v1"})
@@ -82,7 +82,7 @@ func TestStdinDiagnosticsUseConfiguredName(t *testing.T) {
 	dir := t.TempDir()
 	withTestRuntime(t, newFakeEngine(), testConfig(), func() {
 		old := configLoader
-		configLoader = func(_ context.Context, path string) (*config.DillConfig, error) {
+		configLoader = func(_ context.Context, path string, _ bool) (*config.DillConfig, error) {
 			return nil, &config.EvaluatorError{Err: errors.New("x"), Diagnostics: []config.Diagnostic{
 				{File: filepath.Base(path), Line: 3, Message: "m"}, {File: "other.pkl", Line: 1, Message: "n"}}}
 		}

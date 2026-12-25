@@ -24,9 +24,8 @@ type storageFake struct {
 	probeErr error
 }
 
-func (f *storageFake) ProbeService(ctx context.Context, name string, svc *config.Service, _ string) error {
-	files, _ := config.SecretFilesFrom(ctx)
-	if len(svc.Secrets) != len(files.Mounts[name]) {
+func (f *storageFake) ProbeService(ctx context.Context, name string, svc *config.Service, _ string, o orchestrator.StartOptions) error {
+	if len(svc.Secrets) != len(o.Files.Mounts[name]) {
 		return config.ErrSecretUnavailable
 	}
 	f.probed = append(f.probed, name)
@@ -53,19 +52,16 @@ func storageConfig() *config.DillConfig {
 		Jobs:    map[string]*config.Job{"migrate": job},
 		Services: map[string]*config.Service{"web": {Image: "example/web:1", DeclaredVolumes: declared,
 			Hooks: &config.LifecycleHooks{BeforeUp: []config.Hook{{Job: "migrate", OnChange: "createOrReplace"}}}}},
+		Files: &config.SecretFiles{Dir: "/run/dill/secrets/app",
+			JobMounts: map[string][]config.ResolvedSecret{"migrate": {{Name: "token", Source: "file", Revision: "f1",
+				Target: "/run/secrets/token", Mode: 0400, HostPath: "/run/dill/secrets/app/token"}}}},
 	}
 }
 
-func storageContext(revision string) context.Context {
-	return config.WithSecretFiles(context.Background(), config.SecretFiles{Dir: "/run/dill/secrets/app",
-		JobMounts: map[string][]config.ResolvedSecret{"migrate": {{Name: "token", Source: "file", Revision: revision,
-			Target: "/run/secrets/token", Mode: 0400, HostPath: "/run/dill/secrets/app/token"}}}})
-}
-
-func jobRevision(t *testing.T, ctx context.Context, cfg *config.DillConfig) (string, orchestrator.JobSpec) {
+func jobRevision(t *testing.T, cfg *config.DillConfig) (string, orchestrator.JobSpec) {
 	t.Helper()
 	f := &storageFake{jobFake: newJobFake()}
-	if err := core.RunJob(ctx, f, "app", cfg, "migrate", false); err != nil {
+	if err := core.RunJob(context.Background(), f, "app", cfg, "migrate", false); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(f.probed, []string{"migrate"}) {
@@ -75,16 +71,18 @@ func jobRevision(t *testing.T, ctx context.Context, cfg *config.DillConfig) (str
 }
 
 func TestJobRunMountsVolumesBindsAndSecrets(t *testing.T) {
-	_, spec := jobRevision(t, storageContext("f1"), storageConfig())
+	_, spec := jobRevision(t, storageConfig())
 	if spec.Stack != "app" || len(spec.Mounts) != 2 || len(spec.Secrets) != 1 || spec.Secrets[0].HostPath != "/run/dill/secrets/app/token" {
 		t.Fatalf("%+v", spec)
 	}
 }
 
 func TestJobRevisionCoversMountsAndGrantsOnly(t *testing.T) {
-	base, _ := jobRevision(t, storageContext("f1"), storageConfig())
+	base, _ := jobRevision(t, storageConfig())
 	// A new secret value changes no revision: nothing of it is covered.
-	if again, _ := jobRevision(t, storageContext("f2"), storageConfig()); again != base {
+	changed := storageConfig()
+	changed.Files.JobMounts["migrate"][0].Revision = "f2"
+	if again, _ := jobRevision(t, changed); again != base {
 		t.Fatal("revision follows the secret file")
 	}
 	for name, change := range map[string]func(*config.Job){
@@ -96,8 +94,7 @@ func TestJobRevisionCoversMountsAndGrantsOnly(t *testing.T) {
 	} {
 		cfg := storageConfig()
 		change(cfg.Jobs["migrate"])
-		ctx := storageContext("f1")
-		if changed, _ := jobRevision(t, ctx, cfg); changed == base {
+		if changed, _ := jobRevision(t, cfg); changed == base {
 			t.Fatal(name, "does not change the revision")
 		}
 	}
@@ -106,21 +103,22 @@ func TestJobRevisionCoversMountsAndGrantsOnly(t *testing.T) {
 func TestJobStorageFailsBeforeAnyChange(t *testing.T) {
 	rejected := errors.New("bind source does not exist")
 	for name, tc := range map[string]struct {
-		ctx   context.Context
+		files *config.SecretFiles
 		probe error
 		want  string
 	}{
-		"no authorized file":  {config.WithSecretFiles(context.Background(), config.SecretFiles{Dir: "/x"}), nil, config.ErrSecretUnavailable.Error()},
-		"missing bind source": {storageContext("f1"), rejected, `job "migrate": bind source does not exist`},
+		"no authorized file":  {&config.SecretFiles{Dir: "/x"}, nil, config.ErrSecretUnavailable.Error()},
+		"missing bind source": {storageConfig().Files, rejected, `job "migrate": bind source does not exist`},
 	} {
 		for _, run := range []string{"job", "up"} {
 			f := &storageFake{jobFake: newJobFake(), probeErr: tc.probe}
 			cfg := storageConfig()
+			cfg.Files = tc.files
 			var err error
 			if run == "job" {
-				err = core.RunJob(tc.ctx, f, "app", cfg, "migrate", false)
+				err = core.RunJob(context.Background(), f, "app", cfg, "migrate", false)
 			} else {
-				err = core.Deploy(tc.ctx, cfg, core.DeployOptions{Stack: "app", Timeout: time.Second,
+				err = core.Deploy(context.Background(), cfg, core.DeployOptions{Stack: "app", Timeout: time.Second,
 					Open: func(context.Context, *core.Config) (core.DeployEngine, error) { return f, nil }})
 			}
 			if err == nil {
@@ -166,10 +164,10 @@ func TestJobSecretValueStaysInItsFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := config.WithSecretFiles(context.Background(), files)
+	cfg.Files = &files
 	f := &storageFake{jobFake: newJobFake()}
 	f.exits = []int{1}
-	failed := core.RunJob(ctx, f, "app", cfg, "migrate", false)
+	failed := core.RunJob(context.Background(), f, "app", cfg, "migrate", false)
 	if failed == nil || len(f.specs) != 1 || len(f.specs[0].Secrets) != 1 {
 		t.Fatal(failed, f.specs)
 	}

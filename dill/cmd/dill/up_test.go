@@ -63,11 +63,13 @@ func (f *recordingUpEngine) record(s string) {
 	defer f.mu.Unlock()
 	f.events = append(f.events, s)
 }
-func (f *recordingUpEngine) PullImage(_ context.Context, image string, _ io.Writer) error {
+func (f *recordingUpEngine) PullImage(_ context.Context, image string, _ orchestrator.PullOptions, _ io.Writer) error {
 	f.record("pull:" + image)
 	return nil
 }
-func (f *recordingUpEngine) ImageExists(context.Context, string) (bool, error) { return true, nil }
+func (f *recordingUpEngine) ImageExists(context.Context, string, string) (bool, error) {
+	return true, nil
+}
 func (f *recordingUpEngine) EnsureNetwork(context.Context, string) error {
 	f.record("network")
 	return nil
@@ -80,7 +82,7 @@ func (f *recordingUpEngine) RemoveService(_ context.Context, name string) error 
 	f.record("remove:" + name)
 	return nil
 }
-func (f *recordingUpEngine) StartService(_ context.Context, name string, _ *config.Service, _ string) (string, error) {
+func (f *recordingUpEngine) StartService(_ context.Context, name string, _ *config.Service, _ string, _ orchestrator.StartOptions) (string, error) {
 	f.record("start:" + name)
 	return "id", nil
 }

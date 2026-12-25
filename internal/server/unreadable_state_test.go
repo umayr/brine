@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // Each file of the state that cannot be read is named at start; a new data
@@ -18,7 +19,7 @@ func TestUnreadableStateIsNamedAtStart(t *testing.T) {
 	if bad := c.s.unreadableState(); len(bad) != 0 {
 		t.Fatal("readable state was named", bad)
 	}
-	dir := c.s.cfg.DataDir
+	dir := c.s.Config.DataDir
 	want := []string{
 		"registry-logins.json", "git-credentials.json", git.SettingsName, "backup-destinations.json", "catalogs.json",
 		"agents.json", "files.json", "managed-secrets/bindings.json", "groups.json", "config-variables/variables.json",
@@ -26,12 +27,8 @@ func TestUnreadableStateIsNamedAtStart(t *testing.T) {
 	}
 	for _, name := range want {
 		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte("not JSON"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		testutil.Write(t, path, "not JSON")
 	}
 	got := c.s.unreadableState()
 	for i, path := range got {

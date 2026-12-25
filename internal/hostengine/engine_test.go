@@ -26,6 +26,7 @@ import (
 	"github.com/umayr/brine/internal/enginefake"
 	"github.com/umayr/brine/internal/hostengine"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // These tests run the same calls on an engine directly and through an agent.
@@ -92,7 +93,7 @@ func newRig(t *testing.T) *rig {
 	ended := make(chan struct{})
 	go func() { defer close(ended); _ = agent.Run(ctx, service) }()
 	t.Cleanup(func() { cancel(); <-ended })
-	eventually(t, "the host connects", func() bool { l := manager.List(); return len(l) == 1 && l[0].Connected })
+	testutil.Eventually(t, "the host connects", func() bool { l := manager.List(); return len(l) == 1 && l[0].Connected })
 	r.remote = hostengine.New(manager, manager.List()[0].ID)
 	return r
 }
@@ -146,15 +147,6 @@ func (p *proxy) cut() {
 func (p *proxy) stop() {
 	p.listener.Close()
 	p.cut()
-}
-
-func eventually(t *testing.T, what string, done func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(20 * time.Second); !done(); time.Sleep(20 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("timed out: " + what)
-		}
-	}
 }
 
 // same fails unless both engines answered alike.
@@ -374,7 +366,7 @@ func TestClosingAReaderEndsTheCall(t *testing.T) {
 	web := named(t, r.local, "web")
 	// The agent allows 32 log streams at once, so 40 need each to be ended.
 	for i := range 40 {
-		eventually(t, "a place for another stream", func() bool {
+		testutil.Eventually(t, "a place for another stream", func() bool {
 			rc, err := r.remote.ContainerLogs(t.Context(), web.ID, true, 1)
 			if cerrdefs.IsConflict(err) {
 				return false
@@ -389,7 +381,7 @@ func TestClosingAReaderEndsTheCall(t *testing.T) {
 	if r.fake != nil {
 		r.fake.Set(func(f *enginefake.Engine) { f.PullHangs = true })
 		for i := range 5 { // the agent allows 3 pulls
-			eventually(t, "a place for another pull", func() bool {
+			testutil.Eventually(t, "a place for another pull", func() bool {
 				rc, err := r.remote.PullImage(t.Context(), r.pullable())
 				if cerrdefs.IsConflict(err) {
 					return false
@@ -426,7 +418,7 @@ func failsAfterCut(t *testing.T, r *rig, rc io.ReadCloser, err error) error {
 
 func (r *rig) back(t *testing.T) {
 	t.Helper()
-	eventually(t, "the agent is back", func() bool {
+	testutil.Eventually(t, "the agent is back", func() bool {
 		_, err := r.remote.ListContainers(t.Context())
 		return err == nil
 	})
@@ -483,7 +475,7 @@ func TestHostThatIsNotConnected(t *testing.T) {
 	ctx := t.Context()
 	web := named(t, r.local, "web")
 	r.down()
-	eventually(t, "the host is gone", func() bool {
+	testutil.Eventually(t, "the host is gone", func() bool {
 		_, err := r.remote.ListContainers(ctx)
 		return errors.Is(err, hosts.ErrNotConnected)
 	})

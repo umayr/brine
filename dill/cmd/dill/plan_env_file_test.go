@@ -14,7 +14,7 @@ import (
 func TestPlanDiffMissingEnvFileJSON(t *testing.T) {
 	oldLoader := configLoader
 	defer func() { configLoader = oldLoader }()
-	configLoader = func(context.Context, string) (*config.DillConfig, error) {
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
 		t.Fatal("evaluator must not run for a missing env file")
 		return nil, nil
 	}

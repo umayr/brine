@@ -121,7 +121,7 @@ func runValidate(ctx context.Context, opts commandOptions, args []string) (retEr
 		}
 		defer os.Remove(tmp.Name())
 
-		if _, err := io.Copy(tmp, os.Stdin); err != nil {
+		if _, err := io.Copy(tmp, interruptibleReader{ctx, os.Stdin}); err != nil {
 			tmp.Close()
 			return fmt.Errorf("reading stdin: %w", err)
 		}
@@ -130,12 +130,7 @@ func runValidate(ctx context.Context, opts commandOptions, args []string) (retEr
 		stdinFile = filepath.Base(target)
 	}
 
-	if opts.secretMode() {
-		ctx = config.WithPrivateEvaluation(ctx)
-	}
-	var cfg *config.DillConfig
-	var validateErr error
-	cfg, validateErr = configLoader(ctx, target)
+	cfg, validateErr := configLoader(ctx, target, opts.secretMode())
 	if validateErr == nil {
 		validateErr = validateTrustedStack(opts, cfg)
 	}
@@ -143,7 +138,7 @@ func runValidate(ctx context.Context, opts commandOptions, args []string) (retEr
 		if opts.Engine != "" {
 			cfg.Engine = opts.Engine
 		}
-		if err := config.ValidateContainerNames(cfg.Services, resolveStackNameWithOptions(cfg, opts)); err != nil {
+		if err := config.ValidateNames(cfg, resolveStackNameWithOptions(cfg, opts)); err != nil {
 			validateErr = &config.InvalidError{Err: err}
 		}
 	}
@@ -211,7 +206,7 @@ func runFmt(ctx context.Context, opts commandOptions, args []string) error {
 		}
 		defer os.Remove(tmp.Name())
 
-		if _, err := io.Copy(tmp, os.Stdin); err != nil {
+		if _, err := io.Copy(tmp, interruptibleReader{ctx, os.Stdin}); err != nil {
 			tmp.Close()
 			return fmt.Errorf("reading stdin: %w", err)
 		}
@@ -236,6 +231,9 @@ func runFmt(ctx context.Context, opts commandOptions, args []string) error {
 		return err
 	}
 
+	if err := checkRecipeExists(opts.ConfigFile); err != nil {
+		return err
+	}
 	cmd := exec.CommandContext(ctx, bin, "format", "-w", opts.ConfigFile)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr

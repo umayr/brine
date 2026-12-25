@@ -16,19 +16,19 @@ type updatesSettingsData struct {
 	Days int
 }
 
-func (h *Handler) settingsUpdates(w http.ResponseWriter, r *http.Request) {
+func (h *updatePages) settingsUpdates(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	data := &updatesSettingsData{pageData: pageData{Page: "settings"}}
-	if c := h.imageUpdates.checker; c != nil {
+	data := &updatesSettingsData{pageData: h.head(r, "settings")}
+	if c := h.Deploys.Updates(); c != nil {
 		data.Available, data.On, data.Unreadable, data.Days = true, c.Enabled(), c.Err() != nil, c.DefaultWait()
 	}
-	h.render(w, r, "settings/updates.html", data)
+	h.render(w, "settings/updates.html", data)
 }
 
 // updatesChange admits an owner's browser session to change these settings.
-func (h *Handler) updatesChange(w http.ResponseWriter, r *http.Request) bool {
+func (h *updatePages) updatesChange(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Cache-Control", "no-store")
-	if h.imageUpdates.checker == nil {
+	if h.Deploys.Updates() == nil {
 		http.NotFound(w, r)
 		return false
 	}
@@ -39,7 +39,7 @@ func (h *Handler) updatesChange(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-func (h *Handler) saved(w http.ResponseWriter, err error) {
+func (h *updatePages) saved(w http.ResponseWriter, err error) {
 	if err != nil {
 		log.Printf("update checks setting: %v", err)
 		http.Error(w, "The setting could not be saved.", http.StatusInternalServerError)
@@ -49,15 +49,15 @@ func (h *Handler) saved(w http.ResponseWriter, err error) {
 }
 
 // settingsImageUpdates turns the background checks on or off.
-func (h *Handler) settingsImageUpdates(w http.ResponseWriter, r *http.Request) {
+func (h *updatePages) settingsImageUpdates(w http.ResponseWriter, r *http.Request) {
 	if h.updatesChange(w, r) {
 		// A checkbox that is off sends nothing.
-		h.saved(w, h.imageUpdates.checker.SetEnabled(r.PostFormValue("enabled") == "on"))
+		h.saved(w, h.Deploys.Updates().SetEnabled(r.PostFormValue("enabled") == "on"))
 	}
 }
 
 // settingsUpdateWait sets the default wait of update rules.
-func (h *Handler) settingsUpdateWait(w http.ResponseWriter, r *http.Request) {
+func (h *updatePages) settingsUpdateWait(w http.ResponseWriter, r *http.Request) {
 	if !h.updatesChange(w, r) {
 		return
 	}
@@ -66,5 +66,5 @@ func (h *Handler) settingsUpdateWait(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Give a number of days from 0 to 30. Nothing was changed.", http.StatusBadRequest)
 		return
 	}
-	h.saved(w, h.imageUpdates.checker.SetDefaultWait(days))
+	h.saved(w, h.Deploys.Updates().SetDefaultWait(days))
 }

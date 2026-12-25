@@ -67,7 +67,7 @@ func TestDockerCanceledStartCleanupUsesCreatedID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = (&DockerEngine{cli: cli}).StartService(ctx, "web", &config.Service{Image: "busybox"}, "stack")
+	_, err = (&DockerEngine{cli: cli}).StartService(ctx, "web", &config.Service{Image: "busybox"}, "stack", StartOptions{})
 	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "cleanup denied") || !strings.Contains(removed, "created-immutable-id") {
 		t.Fatalf("err %v, removed %q", err, removed)
 	}
@@ -111,7 +111,7 @@ func TestCanceledCreateReportsUnknownOutcomeWithoutNameCleanup(t *testing.T) {
 				conn.Client.Transport = transport
 				engine = p
 			}
-			_, err := engine.StartService(ctx, "web", &config.Service{Image: "busybox"}, "stack")
+			_, err := engine.StartService(ctx, "web", &config.Service{Image: "busybox"}, "stack", StartOptions{})
 			if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "unknown") || !strings.Contains(err.Error(), "stack_web") {
 				t.Fatalf("create outcome not reported: %v", err)
 			}
@@ -159,7 +159,7 @@ func TestLocalImageIDRejectsEmptyInspectID(t *testing.T) {
 					conn.Client.Transport = transport
 					engine = p
 				}
-				id, err := engine.LocalImageID(context.Background(), "example:tag")
+				id, err := engine.LocalImageID(context.Background(), "example:tag", "")
 				if tc.wantErr {
 					if err == nil || !strings.Contains(err.Error(), "example:tag") || !strings.Contains(err.Error(), "retained") {
 						t.Fatalf("id=%q error=%v", id, err)
@@ -192,7 +192,7 @@ func TestLocalImageIDAbsentAndInspectFailure(t *testing.T) {
 					conn.Client.Transport = transport
 					engine = p
 				}
-				id, err := engine.LocalImageID(context.Background(), "example:tag")
+				id, err := engine.LocalImageID(context.Background(), "example:tag", "")
 				if id != "" || (err != nil) != (status != http.StatusNotFound) {
 					t.Fatalf("id=%q error=%v", id, err)
 				}
@@ -226,7 +226,7 @@ func TestCreateEmptyIDReportsActualContainerWithoutCleanup(t *testing.T) {
 					conn.Client.Transport = transport
 					engine = p
 				}
-				_, err := engine.StartService(context.Background(), "web", &config.Service{Image: "busybox", ContainerName: containerName}, "stack")
+				_, err := engine.StartService(context.Background(), "web", &config.Service{Image: "busybox", ContainerName: containerName}, "stack", StartOptions{})
 				wantName := containerName
 				if wantName == "" {
 					wantName = "stack_web"

@@ -7,22 +7,18 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/umayr/brine/internal/httpx"
+
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // If-Match is optional; when sent, a save of content made from something else
 // is refused.
 func TestAPIRefusesAStaleSave(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = st.Create("demo", "a"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "a")
 	r := chi.NewRouter()
-	Mount(r, nil, st, nil, nil, httpx.Timeouts{}, 0)
+	mount(t, r, Deps{Stacks: st})
 	for _, c := range []struct{ path, body, kind string }{
 		{"/api/stacks/demo", `{"pkl_content":"b"}`, "application/json"},
 		{"/api/stacks/demo/files/compose.pkl", `{"content":"c"}`, "application/json"},

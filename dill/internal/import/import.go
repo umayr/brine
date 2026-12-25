@@ -60,13 +60,6 @@ type mount struct {
 	note           string               // said above the mount in the recipe
 }
 
-// Convert reads a single Compose YAML document and generates a Pkl module.
-// Unsupported or ambiguous features fail rather than being silently omitted.
-// schema is the explicitly selected Pkl amends URI/path. No imports are fetched.
-func Convert(r io.Reader, schema string) ([]byte, error) {
-	return ConvertWithOptions(r, schema, Options{})
-}
-
 // Options tune the translation.
 type Options struct {
 	// Project is the Compose project name the stack was deployed under. It
@@ -103,11 +96,19 @@ type Options struct {
 // ComposeProjectName matches the names Compose accepts for a project.
 var ComposeProjectName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 
-// ErrProjectRequired reports --pin-volumes without a project name.
-var ErrProjectRequired = errors.New("pinning volumes requires the Compose project name: pass --compose-project or set a top-level name")
+var (
+	// ErrProjectRequired reports --pin-volumes without a project name.
+	ErrProjectRequired = errors.New("pinning volumes requires the Compose project name: pass --compose-project or set a top-level name")
+	ErrProject         = errors.New("invalid Compose project name")
+	ErrFolder          = errors.New("the Compose folder must be a plain absolute path")
+	ErrDocuments       = errors.New("compose must contain exactly one YAML document")
+)
 
-// ConvertWithOptions is Convert with explicit options. Nothing here touches an
-// engine: pinned names are computed with Compose's naming rule, not inspected.
+// ConvertWithOptions reads a single Compose YAML document and generates a Pkl
+// module. Unsupported or ambiguous features fail rather than being silently
+// omitted. schema is the explicitly selected Pkl amends URI/path. No imports are
+// fetched, and no engine is asked: pinned names are computed with Compose's
+// naming rule, not inspected.
 func ConvertWithOptions(r io.Reader, schema string, opts Options) ([]byte, error) {
 	result, err := ConvertReport(r, schema, opts)
 	return result.Pkl, err
@@ -121,7 +122,7 @@ var yamlLine = regexp.MustCompile(`^yaml: line ([0-9]+):`)
 func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 	var none Result
 	if opts.Project != "" && !ComposeProjectName.MatchString(opts.Project) {
-		return none, fmt.Errorf("invalid Compose project name")
+		return none, ErrProject
 	}
 	if opts.Name != "" && !serviceName.MatchString(opts.Name) {
 		return none, fmt.Errorf("invalid stack name")
@@ -130,7 +131,7 @@ func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 		return none, fmt.Errorf("engine must be docker or podman")
 	}
 	if opts.ProjectDir != "" && (!path.IsAbs(opts.ProjectDir) || path.Clean(opts.ProjectDir) != opts.ProjectDir || strings.ContainsAny(opts.ProjectDir, "$\\:\r\n\x00")) {
-		return none, fmt.Errorf("the Compose folder must be a plain absolute path")
+		return none, ErrFolder
 	}
 	place := bindPlace{running: opts.PinVolumes, projectDir: opts.ProjectDir}
 	if schema == "" || !utf8.ValidString(schema) || strings.ContainsAny(schema, "\r\n\x00") {
@@ -158,7 +159,7 @@ func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 	}
 	var extra yaml.Node
 	if err := dec.Decode(&extra); err != io.EOF {
-		return none, fmt.Errorf("compose must contain exactly one YAML document")
+		return none, ErrDocuments
 	}
 	if len(doc.Content) != 1 {
 		return none, fmt.Errorf("compose document must be a mapping")
@@ -218,7 +219,7 @@ func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 			return none, ErrProjectRequired
 		}
 		if !ComposeProjectName.MatchString(project) {
-			return none, fmt.Errorf("invalid Compose project name")
+			return none, ErrProject
 		}
 		if pinned, err = pinVolumes(declarations, project); err != nil {
 			c.add(err, "", "volumes", nil)
@@ -499,49 +500,12 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 	if err := deployLimits(m); err != nil {
 		return s, err
 	}
-	if n := m["logging"]; n != nil {
-		logging, _ := mapping(n, "logging", "driver", "options")
-		if driver := logging["driver"]; driver != nil && driver.Tag == "!!str" && !slices.Contains(config.LoggingDrivers, driver.Value) {
-			s.notes = append(s.notes, fmt.Sprintf("logging on line %d is left out: Dill does not have its driver, so the engine's own is used.", n.Line))
-			delete(m, "logging")
-		}
-	}
-	s.image, err = interpolated(m["image"], "image")
-	if err != nil {
+	s.leaveOutLogging(m)
+	if err := s.readImage(m); err != nil {
 		return s, err
 	}
-	if strings.TrimSpace(s.image) == "" {
-		return s, problem(m["image"], "image must not be empty")
-	}
-	if v := m["container_name"]; v != nil {
-		if s.containerName, err = literal(v, "container_name"); err != nil {
-			return s, err
-		}
-		if !serviceName.MatchString(s.containerName) {
-			return s, problem(v, "invalid container_name")
-		}
-	}
-	if v := m["network_mode"]; v != nil {
-		mode, e := literal(v, "network mode")
-		owner, ok := strings.CutPrefix(mode, "service:")
-		switch {
-		case e == nil && (mode == "host" || mode == "none"):
-			s.networkMode = mode
-		case e != nil || !ok || !serviceName.MatchString(owner):
-			return s, problem(v, "network_mode: only host, none and service:<name> of a service in this file are supported")
-		default:
-			s.networkOwner = owner
-		}
-		s.modeNode = v
-	}
-	if s.networks, err = parseServiceNetworks(m["networks"], networks); err != nil {
+	if err := s.readNetwork(m, networks); err != nil {
 		return s, err
-	}
-	// The engine refuses these on a container that joins another's namespace.
-	for _, key := range []string{"hostname", "extra_hosts"} {
-		if m[key] != nil && s.networkOwner != "" {
-			return s, problem(m[key], key+" cannot be combined with a service network_mode")
-		}
 	}
 	s.fields, err = parseServiceFields(m)
 	s.rewrittenLabels = s.fields.rewritten
@@ -565,6 +529,118 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 	if err != nil {
 		return s, err
 	}
+	if err := s.readEnvironment(m); err != nil {
+		return s, err
+	}
+	if ports := m["ports"]; ports != nil {
+		if ports.Kind != yaml.SequenceNode {
+			return s, problem(ports, "ports must be a list")
+		}
+		for _, p := range ports.Content {
+			specs, err := parsePorts(p)
+			if err != nil {
+				return s, err
+			}
+			s.ports = append(s.ports, specs...)
+		}
+	}
+	if err := s.checkNetworkMode(m); err != nil {
+		return s, err
+	}
+	return s, s.readMounts(m, declarations, place)
+}
+
+// leaveOutLogging drops a logging driver Dill does not have, and says so.
+func (s *service) leaveOutLogging(m map[string]*yaml.Node) {
+	if n := m["logging"]; n != nil {
+		logging, _ := mapping(n, "logging", "driver", "options")
+		if driver := logging["driver"]; driver != nil && driver.Tag == "!!str" && !slices.Contains(config.LoggingDrivers, driver.Value) {
+			s.notes = append(s.notes, fmt.Sprintf("logging on line %d is left out: Dill does not have its driver, so the engine's own is used.", n.Line))
+			delete(m, "logging")
+		}
+	}
+}
+
+func (s *service) readImage(m map[string]*yaml.Node) (err error) {
+	if s.image, err = interpolated(m["image"], "image"); err != nil {
+		return err
+	}
+	if strings.TrimSpace(s.image) == "" {
+		return problem(m["image"], "image must not be empty")
+	}
+	if v := m["container_name"]; v != nil {
+		if s.containerName, err = literal(v, "container_name"); err != nil {
+			return err
+		}
+		if !serviceName.MatchString(s.containerName) {
+			return problem(v, "invalid container_name")
+		}
+	}
+	return nil
+}
+
+func (s *service) readNetwork(m map[string]*yaml.Node, networks []config.NetworkDeclaration) (err error) {
+	if v := m["network_mode"]; v != nil {
+		mode, e := literal(v, "network mode")
+		owner, ok := strings.CutPrefix(mode, "service:")
+		switch {
+		case e == nil && (mode == "host" || mode == "none"):
+			s.networkMode = mode
+		case e != nil || !ok || !serviceName.MatchString(owner):
+			return problem(v, "network_mode: only host, none and service:<name> of a service in this file are supported")
+		default:
+			s.networkOwner = owner
+		}
+		s.modeNode = v
+	}
+	if s.networks, err = parseServiceNetworks(m["networks"], networks); err != nil {
+		return err
+	}
+	// The engine refuses these on a container that joins another's namespace.
+	for _, key := range []string{"hostname", "extra_hosts"} {
+		if m[key] != nil && s.networkOwner != "" {
+			return problem(m[key], key+" cannot be combined with a service network_mode")
+		}
+	}
+	return nil
+}
+
+// checkNetworkMode refuses what the engines do not take with a network mode.
+func (s *service) checkNetworkMode(m map[string]*yaml.Node) error {
+	if s.networkOwner != "" {
+		for _, key := range []string{"ports", "networks"} {
+			if m[key] != nil {
+				return problem(m[key], key+" cannot be combined with a service network_mode: the namespace belongs to the owner")
+			}
+		}
+	}
+	if s.networkMode != "" {
+		if m["ports"] != nil {
+			return problem(m["ports"], "ports cannot be published with network_mode "+s.networkMode)
+		}
+		if m["networks"] != nil {
+			return problem(m["networks"], "networks cannot be combined with network_mode "+s.networkMode)
+		}
+		if m["hostname"] != nil && s.networkMode == "host" {
+			return problem(m["hostname"], "hostname cannot be combined with network_mode host")
+		}
+	}
+	if s.networkMode == "host" || s.networkOwner != "" {
+		for _, key := range []string{"dns", "dns_search", "dns_opt"} {
+			if m[key] != nil {
+				return problem(m[key], key+" cannot be combined with a host or service network_mode")
+			}
+		}
+		for name := range s.fields.runtime.sysctls {
+			if strings.HasPrefix(name, "net.") {
+				return problem(m["sysctls"], "net.* sysctls cannot be combined with a host or service network_mode")
+			}
+		}
+	}
+	return nil
+}
+
+func (s *service) readEnvironment(m map[string]*yaml.Node) (err error) {
 	if e := m["environment"]; e != nil {
 		s.env, s.rewrittenEnv = map[string]string{}, map[string]bool{}
 		switch e.Kind {
@@ -572,12 +648,12 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 			for i := 0; i < len(e.Content); i += 2 {
 				k, v := e.Content[i], e.Content[i+1]
 				if !envName.MatchString(k.Value) {
-					return s, problem(k, "invalid environment variable name")
+					return problem(k, "invalid environment variable name")
 				}
 				value, rewritten := "${"+k.Value+"}", false // no value: Compose takes it from its own environment
 				if v.Tag != "!!null" {
 					if value, rewritten, err = composeText(v, "environment value"); err != nil {
-						return s, err
+						return err
 					}
 				}
 				s.env[k.Value], s.rewrittenEnv[k.Value] = value, rewritten
@@ -592,82 +668,44 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 				}
 				k, v, err := splitPair(item, "environment entry")
 				if err != nil {
-					return s, err
+					return err
 				}
 				if !envName.MatchString(k) {
-					return s, problem(item, "invalid environment variable name")
+					return problem(item, "invalid environment variable name")
 				}
 				if _, dup := s.env[k]; dup {
-					return s, problem(item, "duplicate environment variable")
+					return problem(item, "duplicate environment variable")
 				}
 				value, err := interpolated(v, "environment value")
 				if err != nil {
-					return s, err
+					return err
 				}
 				s.env[k] = value
 			}
 		default:
-			return s, problem(e, "environment must be a mapping of strings or a list of KEY=value strings")
+			return problem(e, "environment must be a mapping of strings or a list of KEY=value strings")
 		}
 	}
 	if c := s.fields.resources.gpuCapabilities; c != "" {
 		if set, ok := s.env[gpuCapabilitiesEnv]; ok && set != c {
-			return s, problem(m["gpus"], "capabilities and "+gpuCapabilitiesEnv+" differ")
+			return problem(m["gpus"], "capabilities and "+gpuCapabilitiesEnv+" differ")
 		}
 		if s.env == nil {
 			s.env = map[string]string{}
 		}
 		s.env[gpuCapabilitiesEnv] = c
 	}
-	if ports := m["ports"]; ports != nil {
-		if ports.Kind != yaml.SequenceNode {
-			return s, problem(ports, "ports must be a list")
-		}
-		for _, p := range ports.Content {
-			specs, err := parsePorts(p)
-			if err != nil {
-				return s, err
-			}
-			s.ports = append(s.ports, specs...)
-		}
-	}
-	if s.networkOwner != "" {
-		for _, key := range []string{"ports", "networks"} {
-			if m[key] != nil {
-				return s, problem(m[key], key+" cannot be combined with a service network_mode: the namespace belongs to the owner")
-			}
-		}
-	}
-	if s.networkMode != "" {
-		if m["ports"] != nil {
-			return s, problem(m["ports"], "ports cannot be published with network_mode "+s.networkMode)
-		}
-		if m["networks"] != nil {
-			return s, problem(m["networks"], "networks cannot be combined with network_mode "+s.networkMode)
-		}
-		if m["hostname"] != nil && s.networkMode == "host" {
-			return s, problem(m["hostname"], "hostname cannot be combined with network_mode host")
-		}
-	}
-	if s.networkMode == "host" || s.networkOwner != "" {
-		for _, key := range []string{"dns", "dns_search", "dns_opt"} {
-			if m[key] != nil {
-				return s, problem(m[key], key+" cannot be combined with a host or service network_mode")
-			}
-		}
-		for name := range s.fields.runtime.sysctls {
-			if strings.HasPrefix(name, "net.") {
-				return s, problem(m["sysctls"], "net.* sysctls cannot be combined with a host or service network_mode")
-			}
-		}
-	}
+	return nil
+}
+
+func (s *service) readMounts(m map[string]*yaml.Node, declarations map[string]config.VolumeDeclaration, place bindPlace) error {
 	if volumes := m["volumes"]; volumes != nil {
 		if volumes.Kind != yaml.SequenceNode {
-			return s, problem(volumes, "volumes must be a list of explicit bind mounts")
+			return problem(volumes, "volumes must be a list of explicit bind mounts")
 		}
 		for _, v := range volumes.Content {
 			if external, ok, err := parseVolumeMount(v, declarations); err != nil {
-				return s, err
+				return err
 			} else if ok {
 				s.mounts = append(s.mounts, external)
 				continue
@@ -675,88 +713,96 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 			if v.Kind == yaml.ScalarNode {
 				m, err := parseShortBind(v, place)
 				if err != nil {
-					return s, err
+					return err
 				}
 				s.mounts = append(s.mounts, m)
 				continue
 			}
-			fields, err := mapping(v, "mount", "type", "source", "target", "read_only", "bind")
+			bind, err := parseLongBind(v, place)
 			if err != nil {
-				return s, err
+				return err
 			}
-			kind, err := literal(fields["type"], "mount type")
-			if err != nil || kind != "bind" {
-				return s, problem(v, "only explicit bind mounts are supported")
-			}
-			// Compose creates a missing source unless create_host_path is false.
-			// Dill fails instead, which is the safe direction, so either value
-			// is accepted, as the short form is.
-			var bind map[string]*yaml.Node
-			if fields["bind"] != nil {
-				if bind, err = mapping(fields["bind"], "bind options", "create_host_path", "propagation", "selinux"); err != nil {
-					return s, err
-				}
-				if create := bind["create_host_path"]; create != nil && create.Tag != "!!bool" {
-					return s, problem(create, "bind.create_host_path must be true or false")
-				}
-			}
-			at := cmp.Or(fields["source"], v)
-			if at.Kind != yaml.ScalarNode || at.Tag != "!!str" {
-				return s, problem(at, "mount source must be an explicit string")
-			}
-			bind_, err := place.bindSource(at, at.Value)
-			if err != nil {
-				return s, err
-			}
-			dst, err := unescaped(cmp.Or(fields["target"], v), "mount target")
-			if err != nil {
-				return s, err
-			}
-			dst = trimTrailingSlashes(dst)
-			if !path.IsAbs(dst) || path.Clean(dst) != dst {
-				return s, problem(v, "bind paths must be canonical absolute paths")
-			}
-			ro := false
-			if node := fields["read_only"]; node != nil {
-				if node.Kind != yaml.ScalarNode || node.Tag != "!!bool" {
-					return s, problem(node, "read_only must be a boolean")
-				}
-				ro, err = strconv.ParseBool(node.Value)
-				if err != nil {
-					return s, problem(node, "invalid boolean")
-				}
-			}
-			propagation := ""
-			if node := bind["propagation"]; node != nil {
-				if propagation, err = parsePropagation(node); err != nil {
-					return s, err
-				}
-			}
-			bind_.target, bind_.readOnly, bind_.propagation = dst, ro, propagation
-			if node := bind["selinux"]; node != nil {
-				label := config.RelabelOf(node.Value)
-				if label == "" {
-					return s, problem(node, "bind.selinux must be z or Z")
-				}
-				bind_.setRelabel(label)
-			}
-			s.mounts = append(s.mounts, bind_)
+			s.mounts = append(s.mounts, bind)
 		}
 	}
 	if t := m["tmpfs"]; t != nil {
 		entries, err := parseTmpfs(t)
 		if err != nil {
-			return s, err
+			return err
 		}
 		for _, e := range entries {
 			if slices.ContainsFunc(s.mounts, func(x mount) bool { return x.target == e.target }) {
-				return s, problem(t, "tmpfs target collides with another mount")
+				return problem(t, "tmpfs target collides with another mount")
 			}
 			opts := e.opts
 			s.mounts = append(s.mounts, mount{target: e.target, tmpfs: &opts})
 		}
 	}
-	return s, nil
+	return nil
+}
+
+func parseLongBind(v *yaml.Node, place bindPlace) (mount, error) {
+	fields, err := mapping(v, "mount", "type", "source", "target", "read_only", "bind")
+	if err != nil {
+		return mount{}, err
+	}
+	kind, err := literal(fields["type"], "mount type")
+	if err != nil || kind != "bind" {
+		return mount{}, problem(v, "only explicit bind mounts are supported")
+	}
+	// Compose creates a missing source unless create_host_path is false.
+	// Dill fails instead, which is the safe direction, so either value
+	// is accepted, as the short form is.
+	var bind map[string]*yaml.Node
+	if fields["bind"] != nil {
+		if bind, err = mapping(fields["bind"], "bind options", "create_host_path", "propagation", "selinux"); err != nil {
+			return mount{}, err
+		}
+		if create := bind["create_host_path"]; create != nil && create.Tag != "!!bool" {
+			return mount{}, problem(create, "bind.create_host_path must be true or false")
+		}
+	}
+	at := cmp.Or(fields["source"], v)
+	if at.Kind != yaml.ScalarNode || at.Tag != "!!str" {
+		return mount{}, problem(at, "mount source must be an explicit string")
+	}
+	out, err := place.bindSource(at, at.Value)
+	if err != nil {
+		return mount{}, err
+	}
+	dst, err := unescaped(cmp.Or(fields["target"], v), "mount target")
+	if err != nil {
+		return mount{}, err
+	}
+	dst = trimTrailingSlashes(dst)
+	if !path.IsAbs(dst) || path.Clean(dst) != dst {
+		return mount{}, problem(v, "bind paths must be canonical absolute paths")
+	}
+	ro := false
+	if node := fields["read_only"]; node != nil {
+		if node.Kind != yaml.ScalarNode || node.Tag != "!!bool" {
+			return mount{}, problem(node, "read_only must be a boolean")
+		}
+		ro, err = strconv.ParseBool(node.Value)
+		if err != nil {
+			return mount{}, problem(node, "invalid boolean")
+		}
+	}
+	propagation := ""
+	if node := bind["propagation"]; node != nil {
+		if propagation, err = parsePropagation(node); err != nil {
+			return mount{}, err
+		}
+	}
+	out.target, out.readOnly, out.propagation = dst, ro, propagation
+	if node := bind["selinux"]; node != nil {
+		label := config.RelabelOf(node.Value)
+		if label == "" {
+			return mount{}, problem(node, "bind.selinux must be z or Z")
+		}
+		out.setRelabel(label)
+	}
+	return out, nil
 }
 
 // writeComment writes one comment line of the recipe. It is the only place text

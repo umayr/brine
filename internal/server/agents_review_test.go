@@ -3,7 +3,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -23,6 +22,7 @@ import (
 	"github.com/umayr/brine/internal/agents"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/auth/oidctest"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -77,9 +77,7 @@ func TestTheReviewShowsEveryChangedLine(t *testing.T) {
 			rig := newProposeRig(t)
 			token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
 			for file, text := range c.before {
-				if err := rig.stacks.WriteFile("app", file, text); err != nil {
-					t.Fatal(err)
-				}
+				testutil.OK(t, rig.stacks.WriteFile("app", file, text))
 			}
 			id := rig.saveDraft(token, draftOf("app", c.after))
 			body := html.UnescapeString(rig.page("GET", "/drafts/"+id, nil).Body.String())
@@ -116,9 +114,7 @@ func TestAnUnshownChangeIsNotAccepted(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rig := newProposeRig(t)
 			token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
-			if err := rig.stacks.WriteFileBytes("app", "data.txt", c.before); err != nil {
-				t.Fatal(err)
-			}
+			testutil.OK(t, rig.stacks.WriteFileBytes("app", "data.txt", c.before))
 			id := rig.saveDraft(token, draftOf("app", map[string]string{"data.txt": c.after}))
 			body := rig.page("GET", "/drafts/"+id, nil).Body.String()
 			if !strings.Contains(body, "Not all of data.txt can be shown") || strings.Contains(body, "/accept") {
@@ -173,9 +169,7 @@ func TestTheWarningsNeedNoCheck(t *testing.T) {
 	rig := newProposeRig(t)
 	rig.s.agents.Dill.InProcess.PklPath = filepath.Join(t.TempDir(), "gone")
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
-	if err := rig.stacks.WriteFile("app", "old.pkl", "import \"pkl:reflect\"\nx = read(\"old\" + \".txt\")\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, rig.stacks.WriteFile("app", "old.pkl", "import \"pkl:reflect\"\nx = read(\"old\" + \".txt\")\n"))
 	const (
 		reads   = "Reads something, or has the word"
 		imports = "Imports by an address it does not write out"
@@ -243,14 +237,10 @@ func TestAcceptLeadsToPlan(t *testing.T) {
 func TestAnAgentLearnsNoValueOfAVariable(t *testing.T) {
 	rig := newProposeRig(t)
 	for name, value := range map[string]string{"PORT": "84437", "FLAG": "false", "RATE": "2.75"} {
-		if err := rig.s.agent.Dill().Variables.Set("app", name, value, false); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, rig.s.Agent.Dill().Variables.Set("app", name, value, false))
 	}
 	all := `read("env:BRINE_VAR_IMAGE") + ":" + read("env:BRINE_VAR_PORT") + ":" + read("env:BRINE_VAR_FLAG") + ":" + read("env:BRINE_VAR_RATE")`
-	if err := rig.stacks.WriteFile("app", "compose.pkl", proposeRecipe(all)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, rig.stacks.WriteFile("app", "compose.pkl", proposeRecipe(all)))
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), Logs: true, New: true})
 	may := rig.agent("may", auth.Proposal{Stacks: rig.bound("app"), Values: true})
 	reversed := func(s string) string { r := []rune(s); slices.Reverse(r); return string(r) }
@@ -372,20 +362,15 @@ func TestAnAgentsPlanLeavesOldValuesOut(t *testing.T) {
 
 // ---------------------------------------------------------------- who and when
 
-// withTriggers gives the rig real webhooks, whose dispatcher deploys to its host.
+// withTriggers gives the rig webhooks, whose dispatcher deploys to its host.
 func (rig *proposeRig) withTriggers() *webhookDispatcher {
 	rig.t.Helper()
-	svc, err := webhooks.Open(webhooks.Config{Directory: filepath.Join(rig.dir, "webhooks"), EncryptionKey: bytes.Repeat([]byte("k"), 32)})
-	if err != nil {
-		rig.t.Fatal(err)
-	}
-	rig.t.Cleanup(func() { _ = svc.Close() })
-	runner := rig.s.agent.Dill()
-	runner.Engine, runner.Socket = "docker", filepath.Join(rig.dir, "no.sock")
-	d := &webhookDispatcher{s: rig.s}
-	rig.s.webhooks, rig.s.webhookDispatcher = svc, d
-	rig.s.web.EnableWebhooks(svc, d)
-	return d
+	rig.s = remake(rig.t, rig.s, func(d *Deps) {
+		d.Config.WebhooksEnabled = true
+		runner := d.Agent.Dill()
+		runner.Engine, runner.Socket = "docker", filepath.Join(rig.dir, "no.sock")
+	})
+	return rig.s.webhookDispatcher.(*webhookDispatcher)
 }
 
 func (rig *proposeRig) trigger(d *webhookDispatcher, t webhooks.Trigger) webhooks.Trigger {
@@ -408,12 +393,8 @@ func TestAnAgentIsNoSecondPerson(t *testing.T) {
 	provider := oidctest.New(t)
 	rig := newProposeRigWith(t, func(f *classFixture) {
 		secret := filepath.Join(t.TempDir(), "client-secret")
-		if err := os.WriteFile(secret, []byte(oidctest.ClientSecret), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := f.authn.EnableOIDC(auth.OIDCConfig{PublicURL: "http://127.0.0.1:8080", Issuer: provider.URL, ClientID: oidctest.ClientID, ClientSecretFile: secret, OwnerGroup: "owners"}); err != nil {
-			t.Fatal(err)
-		}
+		testutil.Write(t, secret, oidctest.ClientSecret)
+		testutil.OK(t, f.authn.EnableOIDC(auth.OIDCConfig{PublicURL: "http://127.0.0.1:8080", Issuer: provider.URL, ClientID: oidctest.ClientID, ClientSecretFile: secret, OwnerGroup: "owners"}))
 	})
 	rig.host.actions = []string{"up", "recover"}
 	d := rig.withTriggers()
@@ -437,14 +418,12 @@ func TestAnAgentIsNoSecondPerson(t *testing.T) {
 	rig.host.existing, rig.host.outcome = nil, "succeeded"
 	rig.apply(rig.plan())
 	applied := rig.host.appliesNow()
-	if err := rig.stacks.SetApproval("app", true, "carol"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, rig.stacks.SetApproval("app", true, "carol"))
 	if by, err := rig.stacks.Changers("app"); err != nil || !slices.Equal(by, []string{auth.LocalOwner, "sso:ada"}) {
 		t.Fatal("authors:", by, err)
 	}
 	d.Execute(t.Context(), trigger, webhooks.IncomingRequest{ID: "one", TriggerID: trigger.ID, IdempotencyKey: "one"})
-	waiting, err := rig.s.hostDeploys().Waiting("app")
+	waiting, err := rig.s.deploys.Requests.Waiting("app")
 	if err != nil || waiting == nil || rig.host.appliesNow() != applied {
 		t.Fatal("the trigger's plan does not wait", waiting, err)
 	}
@@ -507,9 +486,7 @@ func TestOneDraftIsEvaluatedAtATime(t *testing.T) {
 	dir := t.TempDir()
 	script := "#!/bin/sh\nfor last; do :; done\nif grep -q 'slow-one' \"$last\"; then touch " + dir + "/started; while [ ! -e " + dir + "/go ]; do sleep 0.05; done; fi\nexec " + real + " \"$@\"\n"
 	slow := filepath.Join(dir, "pkl")
-	if err := os.WriteFile(slow, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(slow, []byte(script), 0o700))
 	rig.s.agents.Dill.InProcess.PklPath = slow
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
 	second := rig.agent("second", auth.Proposal{Stacks: rig.bound("app")})
@@ -552,9 +529,7 @@ func TestOneDraftIsEvaluatedAtATime(t *testing.T) {
 	if w := rig.send(request(short, second, quickBody)); w.Code != http.StatusTooManyRequests {
 		t.Errorf("two checks of agents run at once: %d %s", w.Code, w.Body)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(filepath.Join(dir, "go"), nil, 0o600))
 	<-done
 	if long.Code != 200 {
 		t.Error(long.Code, long.Body)

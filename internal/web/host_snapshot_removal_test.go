@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 )
 
 const expiredID, retriedID = "snap-expired", "snap-retried"
@@ -26,8 +27,8 @@ func removalRig(t *testing.T, target string) *deployRig {
 }
 
 func withRemovals(r *deployRig) {
-	r.host.removal, r.host.saves = true, true
-	r.host.removals = []*agentapi.PlannedRemoval{
+	r.host.Removal, r.host.Saves = true, true
+	r.host.Removals = []*agentapi.PlannedRemoval{
 		{Service: "web", Waiting: 2, Why: "1 was saved with other mounts", Snapshots: []*agentapi.RemovableSnapshot{
 			{Id: expiredID, Kind: "update", ImageId: "sha256:old", Created: timestamppb.New(time.Date(2026, 3, 4, 5, 6, 0, 0, time.UTC))},
 			{Id: retriedID, Kind: "safety", ImageId: "sha256:older", Retry: true},
@@ -72,7 +73,7 @@ func TestReviewListsExactlyWhatIsDeleted(t *testing.T) {
 				t.Fatal("not planned")
 			}
 			r.apply(t, review)
-			if got := r.host.applied; !got.GetRequest().GetRemoveSnapshots() || got.GetDigest() != "d" {
+			if got := r.host.Applied; !got.GetRequest().GetRemoveSnapshots() || got.GetDigest() != "d" {
 				t.Fatalf("applied %v", got)
 			}
 		})
@@ -88,7 +89,7 @@ func TestRemovalTurnedOffDeletesNothing(t *testing.T) {
 		hasAll(t, "review", review, "4 of web could be deleted. This deletes none.", `data-remove="on"`, `data-remove="off"`, "data-host-remove-choice")
 		hasNone(t, "review", review, "data-host-removal-warning", "data-removal=\"")
 		r.apply(t, review)
-		if r.host.applied.GetRequest().GetRemoveSnapshots() {
+		if r.host.Applied.GetRequest().GetRemoveSnapshots() {
 			t.Fatal("asked for removal")
 		}
 	}
@@ -100,28 +101,28 @@ func TestOlderAgentIsNeverAskedToRemove(t *testing.T) {
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := removalRig(t, target)
-			r.host.removal, r.host.removals = false, nil
+			r.host.Removal, r.host.Removals = false, nil
 			review := r.plan(nil)
 			hasNone(t, "review", review, "data-host-removals", "data-host-remove-choice")
 			if r.lastPlanned().GetRemoveSnapshots() {
 				t.Fatal("asked an older agent")
 			}
-			plans := len(r.host.planReqs)
-			if out := r.plan(url.Values{"remove": {"on"}}); strings.Contains(out, "data-host-apply-button") || len(r.host.planReqs) != plans {
+			plans := len(r.host.PlanReqs)
+			if out := r.plan(url.Values{"remove": {"on"}}); strings.Contains(out, "data-host-apply-button") || len(r.host.PlanReqs) != plans {
 				t.Fatalf("asked for: %s", out)
 			}
 			ctx := context.Background()
-			if _, err := r.handler.AutomateHostUp(ctx, "web", "api: k", false, true); !errors.Is(err, hostdeploy.ErrRemovalUnsupported) || r.host.applies != 0 {
+			if _, err := r.handler.Deploys.Up(ctx, "web", "api: k", false, true); !errors.Is(err, hostdeploy.ErrRemovalUnsupported) || r.host.Applies != 0 {
 				t.Fatalf("API up: %v", err)
 			}
-			if _, err := r.handler.UpdatePull(ctx, "web", "api: k", nil, false, true); !errors.Is(err, hostdeploy.ErrRemovalUnsupported) || len(r.host.pulled) != 0 {
+			if _, err := r.handler.Deploys.UpdatePull(ctx, "web", "api: k", nil, false, true); !errors.Is(err, hostdeploy.ErrRemovalUnsupported) || len(r.host.Pulled) != 0 {
 				t.Fatalf("API update: %v", err)
 			}
 			for detail, what := range map[string]string{
 				`snapshot: unknown property "remove"`:    "a remove command",
 				`service "web": unknown property "gpus"`: "a service with GPUs",
 			} {
-				r.host.refusal = &agentapi.Refusal{Reason: "invalid_config", Detail: detail}
+				r.host.Refusal = &agentapi.Refusal{Reason: "invalid_config", Detail: detail}
 				hasAll(t, "refusal", r.plan(nil), "Update this host", "The stack file has "+what)
 			}
 		})
@@ -132,9 +133,9 @@ func TestOlderAgentIsNeverAskedToRemove(t *testing.T) {
 func TestRemovalIsNotAppliedToAnAgentThatLostIt(t *testing.T) {
 	r := removalRig(t, "paired")
 	id := requestID(t, r.plan(nil))
-	r.host.removal = false
+	r.host.Removal = false
 	r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}})
-	if r.host.applies != 0 {
+	if r.host.Applies != 0 {
 		t.Fatal("sent")
 	}
 }
@@ -148,7 +149,7 @@ func TestRemovalChoiceNeedsACSRFTokenAndASession(t *testing.T) {
 	if w := r.do("POST", "/web/stacks/web/host/plan", nil, form); w.Code == 200 {
 		t.Fatalf("without a session: %d", w.Code)
 	}
-	if len(r.host.planReqs) != 0 {
+	if len(r.host.PlanReqs) != 0 {
 		t.Fatal("planned")
 	}
 }
@@ -163,8 +164,8 @@ func TestOnlyDeploysAndUpdatesDelete(t *testing.T) {
 	}
 	ask := restorePlan()
 	ask.Set("remove", "on")
-	plans := len(r.host.planReqs)
-	if out := r.plan(ask); strings.Contains(out, "data-host-apply-button") || len(r.host.planReqs) != plans {
+	plans := len(r.host.PlanReqs)
+	if out := r.plan(ask); strings.Contains(out, "data-host-apply-button") || len(r.host.PlanReqs) != plans {
 		t.Fatalf("restore with removal: %s", out)
 	}
 	if r.plan(url.Values{"action": {"start"}}); r.lastPlanned().GetRemoveSnapshots() {
@@ -176,15 +177,15 @@ func TestOnlyDeploysAndUpdatesDelete(t *testing.T) {
 func TestUpdateRemovalChoice(t *testing.T) {
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
-			r, _ := updateRig(t, target, newImage())
+			r, _ := updateRig(t, target, hosttest.NewImage())
 			withRemovals(r)
 			_, review, _ := pullAnswer(r.post("/web/stacks/web/host/update-pull", url.Values{}))
 			if hasAll(t, "review", review, `data-removal="`+expiredID+`"`); !r.lastPlanned().GetRemoveSnapshots() {
 				t.Fatal("not planned")
 			}
-			pulled := len(r.host.pulled)
+			pulled := len(r.host.Pulled)
 			again := r.plan(url.Values{"action": {"update"}, "remove": {"off"}, "request": {requestID(t, review)}})
-			if hasAll(t, "again", again, "This deletes none."); r.lastPlanned().GetRemoveSnapshots() || len(r.host.pulled) != pulled {
+			if hasAll(t, "again", again, "This deletes none."); r.lastPlanned().GetRemoveSnapshots() || len(r.host.Pulled) != pulled {
 				t.Fatal("still asked, or pulled again")
 			}
 			hasAll(t, "pull step", r.plan(url.Values{"action": {"update"}, "remove": {"off"}}), `name="remove" value="off"`)
@@ -201,14 +202,14 @@ func TestAPIDeletesOnlyWhenAsked(t *testing.T) {
 	r := removalRig(t, "local")
 	ctx := context.Background()
 	for _, remove := range []bool{false, true} {
-		if _, err := r.handler.AutomateHostUp(ctx, "web", "api: k", false, remove); err != nil || r.host.applied.GetRequest().GetRemoveSnapshots() != remove {
+		if _, err := r.handler.Deploys.Up(ctx, "web", "api: k", false, remove); err != nil || r.host.Applied.GetRequest().GetRemoveSnapshots() != remove {
 			t.Fatalf("up %v: %v", remove, err)
 		}
-		if _, err := r.handler.UpdatePull(ctx, "web", "api: k", nil, false, remove); err != nil || r.lastPlanned().GetRemoveSnapshots() != remove {
+		if _, err := r.handler.Deploys.UpdatePull(ctx, "web", "api: k", nil, false, remove); err != nil || r.lastPlanned().GetRemoveSnapshots() != remove {
 			t.Fatalf("update %v: %v", remove, err)
 		}
 	}
-	if _, err := r.handler.AutomateHostDeploy(ctx, "web", "api: k", "up", "", true, nil); err != nil || r.host.applied.GetRequest().GetRemoveSnapshots() {
+	if _, err := r.handler.Deploys.Run(ctx, "web", "api: k", "up", "", nil); err != nil || r.host.Applied.GetRequest().GetRemoveSnapshots() {
 		t.Fatalf("plain up: %v", err)
 	}
 }
@@ -220,9 +221,9 @@ func TestUnattendedDeployAsksWhereItCan(t *testing.T) {
 		for name, can := range map[string]bool{"supported": true, "older agent": false} {
 			t.Run(target+"/"+name, func(t *testing.T) {
 				r := removalRig(t, target)
-				r.host.removal, r.host.removals = can, nil
-				out, err := r.handler.AutomateUnattendedDeploy(context.Background(), "web", "webhook: nightly", nil)
-				if err != nil || !out.Sent || r.host.applied.GetRequest().GetRemoveSnapshots() != can {
+				r.host.Removal, r.host.Removals = can, nil
+				out, err := r.handler.Deploys.Unattended(context.Background(), "web", "webhook: nightly", nil)
+				if err != nil || !out.Sent || r.host.Applied.GetRequest().GetRemoveSnapshots() != can {
 					t.Fatalf("%+v %v", out, err)
 				}
 				if plan, err := hostdeploy.PlanOf(out.Record); err != nil || len(plan.GetRemovals()) != 0 {
@@ -250,7 +251,7 @@ func TestFailedAndUnknownRemovalsStayVisible(t *testing.T) {
 			t.Run(target+"/"+state, func(t *testing.T) {
 				r := removalRig(t, target)
 				review := r.plan(nil)
-				r.host.resources = []*agentapi.ResourceResult{removalResult(expiredID, state), removalResult(retriedID, "done")}
+				r.host.Resources = []*agentapi.ResourceResult{removalResult(expiredID, state), removalResult(retriedID, "done")}
 				if rec := r.apply(t, review); rec.Outcome != hostdeploy.OutcomeSucceeded {
 					t.Fatalf("outcome %q", rec.Outcome)
 				}
@@ -261,7 +262,7 @@ func TestFailedAndUnknownRemovalsStayVisible(t *testing.T) {
 				hasNone(t, "attention", r.page("/attention"), retriedID)
 
 				review = r.plan(nil)
-				r.host.resources = []*agentapi.ResourceResult{removalResult(expiredID, "done")}
+				r.host.Resources = []*agentapi.ResourceResult{removalResult(expiredID, "done")}
 				r.apply(t, review)
 				hasNone(t, "attention after", r.page("/attention"), want.attention)
 			})
@@ -277,7 +278,7 @@ func TestSnapshotListShowsRemovals(t *testing.T) {
 	} {
 		t.Run(state, func(t *testing.T) {
 			r := dataRig(t, "paired")
-			r.host.saved[0].State = state
+			r.host.Saved[0].State = state
 			page := r.savedPage()
 			hasAll(t, "list", page, savedID, ">"+state+"<", want)
 			hasNone(t, "list", page, "data-snapshot-restore")
@@ -291,7 +292,7 @@ func TestDeferredStorageCheckIsNeutral(t *testing.T) {
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := rollbackRig(t, target)
-			r.host.checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{storageCheck("deferred", "read when deploying")}}
+			r.host.Checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{storageCheck("deferred", "read when deploying")}}
 			review := r.plan(nil)
 			hasAll(t, "review", review, `ui-word-waiting">checked when deploying<`, "data-host-apply-button")
 			hasNone(t, "review", review, "data-host-checks-passed", "A preflight check failed", "data-host-apply-button disabled")
@@ -313,7 +314,7 @@ func TestPlanSaysAnEarlierRemovalIsUnsettled(t *testing.T) {
 				r := dataRig(t, target)
 				check := &agentapi.PlanCheck{Id: "snapshot.ready", Status: "unknown", Resource: &agentapi.DeployResource{Kind: "snapshot", Name: "web", Service: "web"},
 					Detail: "an earlier removal of a stored snapshot of service web has to be proven ended before its data is saved or restored"}
-				r.host.checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{check}}
+				r.host.Checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{check}}
 				review := r.plan(form)
 				hasAll(t, "review", review, "has to be proven ended", "To fix: deploy: the host stops what is left", "see on the host that the remove command has ended", "data-host-apply-button")
 				hasNone(t, "review", review, "A preflight check failed", "data-host-checks-passed")
@@ -331,8 +332,8 @@ func TestDeclinedByAnEarlierRemovalSaysWhatToDo(t *testing.T) {
 			t.Run(target+"/"+what, func(t *testing.T) {
 				r := dataRig(t, target)
 				review := r.plan(form)
-				r.host.outcome, r.host.reason = hostdeploy.OutcomeDeclined, "snapshot_failed"
-				r.host.detail = `service "web" was not ` + what + `: an earlier removal of its stored snapshots is not settled: container dill-snapshot-1 is still running`
+				r.host.Outcome, r.host.Reason = hostdeploy.OutcomeDeclined, "snapshot_failed"
+				r.host.Detail = `service "web" was not ` + what + `: an earlier removal of its stored snapshots is not settled: container dill-snapshot-1 is still running`
 				id := requestID(t, review)
 				r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}, "confirm": {"web"}})
 				history := r.history()
@@ -343,7 +344,7 @@ func TestDeclinedByAnEarlierRemovalSaysWhatToDo(t *testing.T) {
 	}
 	r := rollbackRig(t, "paired")
 	review := r.plan(nil)
-	r.host.outcome, r.host.reason, r.host.detail = hostdeploy.OutcomeDeclined, "snapshot_failed", "saving its data failed"
+	r.host.Outcome, r.host.Reason, r.host.Detail = hostdeploy.OutcomeDeclined, "snapshot_failed", "saving its data failed"
 	r.apply(t, review)
 	hasNone(t, "another decline", r.history(), todo)
 }
@@ -354,7 +355,8 @@ func TestDeclinedByAnEarlierRemovalSaysWhatToDo(t *testing.T) {
 func TestAutomaticRollbackDeletesNothing(t *testing.T) {
 	for _, target := range bothTargets {
 		for name, tc := range map[string]struct {
-			outcome, container, label string
+			outcome          hostdeploy.Outcome
+			container, label string
 		}{
 			"rolled back": {hostdeploy.OutcomeFailed, "restored", "previous containers restored"},
 			"failed":      {hostdeploy.OutcomeFailed, "failed", "Deploy failed"},
@@ -362,10 +364,10 @@ func TestAutomaticRollbackDeletesNothing(t *testing.T) {
 		} {
 			t.Run(target+"/"+name, func(t *testing.T) {
 				r := removalRig(t, target)
-				r.handler.EnableMetrics(r.svc.Store)
-				r.host.outcome, r.host.resources = tc.outcome, []*agentapi.ResourceResult{result("container", "web-app", tc.container)}
-				out, err := r.handler.AutomateUnattendedDeploy(context.Background(), "web", "webhook: nightly", nil)
-				if in := r.host.applied.GetRequest(); err != nil || !out.Sent || !in.GetRollback() || !in.GetRemoveSnapshots() {
+				r.handler.Metrics = true
+				r.host.Outcome, r.host.Resources = tc.outcome, []*agentapi.ResourceResult{result("container", "web-app", tc.container)}
+				out, err := r.handler.Deploys.Unattended(context.Background(), "web", "webhook: nightly", nil)
+				if in := r.host.Applied.GetRequest(); err != nil || !out.Sent || !in.GetRollback() || !in.GetRemoveSnapshots() {
 					t.Fatalf("%+v %v %v", out, err, in)
 				}
 				history := r.history()
@@ -385,10 +387,10 @@ func TestRefusedJobShowsItsStorageCheck(t *testing.T) {
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := rollbackRig(t, target)
-			r.host.actions = []string{"up", "job"}
+			r.host.Actions = []string{"up", "job"}
 			review := r.plan(url.Values{"action": {"job"}, "job": {"seed"}})
-			r.host.outcome = hostdeploy.OutcomeFailed
-			r.host.resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "job", Name: "seed"}, Verb: "run", State: "failed", Detail: "the storage marker of /mnt/nas/photos is missing"}}
+			r.host.Outcome = hostdeploy.OutcomeFailed
+			r.host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "job", Name: "seed"}, Verb: "run", State: "failed", Detail: "the storage marker of /mnt/nas/photos is missing"}}
 			r.apply(t, review)
 			history := r.history()
 			hasAll(t, "history", history, "the storage marker of /mnt/nas/photos is missing", "Job seed failed")
@@ -404,8 +406,8 @@ func TestDeclinedStorageCheckIsShown(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			r := rollbackRig(t, target)
 			review := r.plan(nil)
-			r.host.outcome, r.host.reason = hostdeploy.OutcomeDeclined, "check_failed"
-			r.host.resultChecks = []*agentapi.PlanCheck{storageCheck("fail", "the marker is missing")}
+			r.host.Outcome, r.host.Reason = hostdeploy.OutcomeDeclined, "check_failed"
+			r.host.ResultChecks = []*agentapi.PlanCheck{storageCheck("fail", "the marker is missing")}
 			r.apply(t, review)
 			history := r.history()
 			hasAll(t, "history", history, "the marker is missing", "/mnt/nas/photos", "mount the storage", "nothing was changed", "Images may have been pulled")
@@ -425,14 +427,14 @@ func TestSettledRemovalIsNoLongerUnknown(t *testing.T) {
 		} {
 			t.Run(target+"/"+settled, func(t *testing.T) {
 				r := removalRig(t, target)
-				r.handler.EnableMetrics(r.svc.Store)
+				r.handler.Metrics = true
 				review := r.plan(nil)
-				r.host.resources = []*agentapi.ResourceResult{removalResult(expiredID, "unknown")}
-				r.host.saved = []*agentapi.DataSnapshot{{Id: expiredID, Service: "web", State: "remove_unknown"}}
+				r.host.Resources = []*agentapi.ResourceResult{removalResult(expiredID, "unknown")}
+				r.host.Saved = []*agentapi.DataSnapshot{{Id: expiredID, Service: "web", State: "remove_unknown"}}
 				r.apply(t, review)
 				hasAll(t, "attention", r.page("/attention"), unknown)
-				r.host.resources, r.host.saved[0].State = nil, settled
-				if _, err := r.handler.AutomateHostDeploy(context.Background(), "web", "api: k", "up", "", true, nil); err != nil || r.host.applied.GetRequest().GetRemoveSnapshots() {
+				r.host.Resources, r.host.Saved[0].State = nil, settled
+				if _, err := r.handler.Deploys.Run(context.Background(), "web", "api: k", "up", "", nil); err != nil || r.host.Applied.GetRequest().GetRemoveSnapshots() {
 					t.Fatal(err)
 				}
 				page := r.page("/attention")
@@ -449,6 +451,6 @@ func TestSettledRemovalIsNoLongerUnknown(t *testing.T) {
 // With nothing expired there is nothing to choose.
 func TestReviewWithNothingExpiredOffersNoRemoval(t *testing.T) {
 	r := removalRig(t, "paired")
-	r.host.removals = []*agentapi.PlannedRemoval{{Service: "web"}}
+	r.host.Removals = []*agentapi.PlannedRemoval{{Service: "web"}}
 	hasNone(t, "review", r.plan(nil), "data-host-removals", "data-host-remove-choice", "Expired snapshots")
 }

@@ -3,7 +3,6 @@ package dag
 import (
 	"context"
 	"errors"
-	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -11,10 +10,11 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 type ownershipEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	live       *orchestrator.LiveConfig
 	inspectErr error
 	readyErr   error
@@ -43,7 +43,7 @@ func (e *ownershipEngine) RemoveService(_ context.Context, id string) error {
 	e.removed = append(e.removed, id)
 	return nil
 }
-func (e *ownershipEngine) StartService(context.Context, string, *config.Service, string) (string, error) {
+func (e *ownershipEngine) StartService(context.Context, string, *config.Service, string, orchestrator.StartOptions) (string, error) {
 	e.created++
 	return "new-container-id", nil
 }
@@ -52,19 +52,13 @@ func (e *ownershipEngine) IsReady(context.Context, string, bool) (bool, error) {
 	return e.readyErr == nil, e.readyErr
 }
 
-type discardSink struct{ io.Writer }
-
-func (discardSink) Begin() {}
-func (discardSink) Done()  {}
-
 func runOwnershipGraph(t *testing.T, engine *ownershipEngine, action Action) error {
 	t.Helper()
 	g, err := Build(map[string]*config.Service{"web": {Image: "busybox", ContainerName: "shared-web", PullPolicy: "never"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.Rollback(engine.rollback)
-	return g.Run(context.Background(), engine, "app", time.Second, map[string]Action{"web": action}, nil, func(string) PullSink { return discardSink{io.Discard} })
+	return g.Run(context.Background(), Options{Engine: engine, Stack: "app", Timeout: time.Second, Actions: map[string]Action{"web": action}, Rollback: engine.rollback})
 }
 
 func TestRunRechecksOwnership(t *testing.T) {
@@ -145,7 +139,7 @@ func TestRollbackUsesCreatedContainerID(t *testing.T) {
 	}
 }
 
-func (*ownershipEngine) ProbeService(context.Context, string, *config.Service, string) error {
+func (*ownershipEngine) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
 	return nil
 }
 func (*ownershipEngine) RemoveProbes(context.Context, string) error { return nil }

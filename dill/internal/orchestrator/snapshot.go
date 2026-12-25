@@ -46,27 +46,6 @@ func DataUnknownRefusal(service, runID string) error {
 		ErrDataUnknown, service, runID)
 }
 
-// readers are what looking for leftovers takes of an engine.
-type jobReader interface {
-	ListJobs(context.Context, string) ([]string, error)
-	InspectJob(context.Context, string) (JobState, error)
-}
-
-// Unwrap returns the adapter under wrappers that hide what it can read.
-func Unwrap(engine any) any {
-	for {
-		w, ok := engine.(interface{ Unwrap() any })
-		if !ok {
-			return engine
-		}
-		next := w.Unwrap()
-		if next == nil {
-			return engine
-		}
-		engine = next
-	}
-}
-
 // SnapshotMarkerEngine keeps the markers of restores: an empty volume, named as
 // the service's snapshot container, that is there from before the restore may
 // touch the data until it succeeds or the data is accepted. It is how what
@@ -85,12 +64,8 @@ type SnapshotMarkerEngine interface {
 
 // SnapshotMarker returns the labels of a service's marker, or nil when there is
 // none.
-func SnapshotMarker(ctx context.Context, engine any, stack, service string) (map[string]string, error) {
-	markers, ok := engine.(SnapshotMarkerEngine)
-	if !ok {
-		return nil, nil
-	}
-	v, err := markers.InspectVolume(ctx, SnapshotContainerName(stack, service))
+func SnapshotMarker(ctx context.Context, engine SnapshotMarkerEngine, stack, service string) (map[string]string, error) {
+	v, err := engine.InspectVolume(ctx, SnapshotContainerName(stack, service))
 	if err != nil {
 		return nil, fmt.Errorf("service %q: look for its snapshot marker: %w", service, err)
 	}
@@ -117,48 +92,43 @@ type SnapshotLeft struct {
 // whether or not a recipe still gives them a snapshot block. It lists the
 // stack's containers and markers once each, and inspects only a container that
 // is named as one of these services' snapshots.
-func SnapshotLeftovers(ctx context.Context, engine any, stack string, services []string) (map[string]SnapshotLeft, error) {
+func SnapshotLeftovers(ctx context.Context, engine Engine, stack string, services []string) (map[string]SnapshotLeft, error) {
 	out := map[string]SnapshotLeft{}
 	if len(services) == 0 {
 		return out, nil
 	}
-	engine = Unwrap(engine)
-	if jobs, ok := engine.(jobReader); ok {
-		names, err := jobs.ListJobs(ctx, stack)
-		if err != nil {
-			return nil, fmt.Errorf("look for snapshot containers: %w", err)
+	names, err := engine.ListJobs(ctx, stack)
+	if err != nil {
+		return nil, fmt.Errorf("look for snapshot containers: %w", err)
+	}
+	for _, service := range services {
+		name := SnapshotContainerName(stack, service)
+		if !slices.Contains(names, name) {
+			continue
 		}
-		for _, service := range services {
-			name := SnapshotContainerName(stack, service)
-			if !slices.Contains(names, name) {
-				continue
-			}
-			state, err := jobs.InspectJob(ctx, name)
-			switch {
-			case errors.Is(err, ErrNotFound):
-			case err != nil:
-				return nil, fmt.Errorf("service %q: look for its snapshot container: %w", service, err)
-			case !state.Running || !snapshotOf(state.Labels, stack, service):
-			case state.Labels[SnapshotOperationLabel] == removeOperation:
-				out[service] = SnapshotLeft{Removing: &state}
-			default:
-				out[service] = SnapshotLeft{Container: &state}
-			}
+		state, err := engine.InspectJob(ctx, name)
+		switch {
+		case errors.Is(err, ErrNotFound):
+		case err != nil:
+			return nil, fmt.Errorf("service %q: look for its snapshot container: %w", service, err)
+		case !state.Running || !snapshotOf(state.Labels, stack, service):
+		case state.Labels[SnapshotOperationLabel] == removeOperation:
+			out[service] = SnapshotLeft{Removing: &state}
+		default:
+			out[service] = SnapshotLeft{Container: &state}
 		}
 	}
-	if markers, ok := engine.(SnapshotMarkerEngine); ok {
-		volumes, err := markers.ListSnapshotMarkers(ctx, stack)
-		if err != nil {
-			return nil, fmt.Errorf("look for snapshot markers: %w", err)
-		}
-		for _, service := range services {
-			name := SnapshotContainerName(stack, service)
-			i := slices.IndexFunc(volumes, func(v VolumeInfo) bool { return v.Name == name && snapshotOf(v.Labels, stack, service) })
-			if i >= 0 {
-				left := out[service]
-				left.Marker = volumes[i].Labels
-				out[service] = left
-			}
+	volumes, err := engine.ListSnapshotMarkers(ctx, stack)
+	if err != nil {
+		return nil, fmt.Errorf("look for snapshot markers: %w", err)
+	}
+	for _, service := range services {
+		name := SnapshotContainerName(stack, service)
+		i := slices.IndexFunc(volumes, func(v VolumeInfo) bool { return v.Name == name && snapshotOf(v.Labels, stack, service) })
+		if i >= 0 {
+			left := out[service]
+			left.Marker = volumes[i].Labels
+			out[service] = left
 		}
 	}
 	return out, nil
@@ -175,7 +145,7 @@ func SnapshotContainerRefusal(stack, service string) error {
 // CheckSnapshotIdle is called before services are started. A command an earlier
 // run left behind may still be writing their data, and a restore that did not
 // succeed leaves it unknown.
-func CheckSnapshotIdle(ctx context.Context, engine any, stack string, services ...string) error {
+func CheckSnapshotIdle(ctx context.Context, engine Engine, stack string, services ...string) error {
 	left, err := SnapshotLeftovers(ctx, engine, stack, services)
 	if err != nil {
 		return err

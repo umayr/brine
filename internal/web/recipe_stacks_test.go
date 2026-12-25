@@ -6,17 +6,14 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func recipeRig(t *testing.T) *deployRig {
 	t.Helper()
 	r, _ := newLocalDeployRig(t)
-	blocks, err := store.NewFSRecipeStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.handler.recipes, r.handler.engine = blocks, "docker"
+	blocks := testutil.Recipes(t, "")
+	r.handler.Recipes, r.handler.Engine = blocks, "docker"
 	return r
 }
 
@@ -54,8 +51,8 @@ func TestRecipeCreatesAStackAndDeploysNothing(t *testing.T) {
 	if !strings.Contains(main, `name = "pg"`) || !strings.Contains(inputs, "port: Int = 5433\n") || !strings.Contains(inputs, `password: String = "pg-password"`) {
 		t.Fatalf("main:\n%s\ninputs:\n%s", main, inputs)
 	}
-	if r.host.applies != 0 || r.host.uploads != 0 || len(r.host.planReqs) != 0 {
-		t.Fatalf("something was deployed: %d planned, %d applied", len(r.host.planReqs), r.host.applies)
+	if r.host.Applies != 0 || r.host.Uploads != 0 || len(r.host.PlanReqs) != 0 {
+		t.Fatalf("something was deployed: %d planned, %d applied", len(r.host.PlanReqs), r.host.Applies)
 	}
 	page := r.page("/stacks/pg?secret=pg-password&secret=%3Cscript%3E")
 	if !strings.Contains(page, `needs a secret before you deploy it: <span class="ui-mono">pg-password</span>`) || strings.Contains(page, "<script>,") {
@@ -127,13 +124,13 @@ func TestRecipeStackAsksAboutLeftoverVolumes(t *testing.T) {
 			if target == "paired" {
 				r = pairedRecipeRig(t, r)
 			}
-			r.host.volumes = []*agentapi.Volume{{Name: "pg_pgdata", Stack: "pg"}, {Name: "other_data", Stack: "other"}}
+			r.host.Volumes = []*agentapi.Volume{{Name: "pg_pgdata", Stack: "pg"}, {Name: "other_data", Stack: "other"}}
 			review := r.post("/web/stacks/pg/host/plan", url.Values{}).Body.String()
 			if !strings.Contains(review, "pg_pgdata") || !strings.Contains(review, `name="take_over"`) || strings.Contains(review, "other_data") {
 				t.Fatalf("review: %s", review)
 			}
 			id := requestID(t, review)
-			if w := r.post("/web/stacks/pg/host/apply", url.Values{"request": {id}}); r.host.applies != 0 {
+			if w := r.post("/web/stacks/pg/host/apply", url.Values{"request": {id}}); r.host.Applies != 0 {
 				t.Fatalf("applied without confirmation: %s", w.Body.String())
 			}
 		})
@@ -144,10 +141,9 @@ func TestRecipeStackAsksAboutLeftoverVolumes(t *testing.T) {
 func pairedRecipeRig(t *testing.T, r *deployRig) *deployRig {
 	t.Helper()
 	paired := newDeployRig(t)
-	paired.handler.store = r.store
+	useStacks(t, paired.handler, r.store)
+	paired.remake(t)
 	paired.store = r.store
-	if err := r.store.SetHost("pg", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("pg", "h1"))
 	return paired
 }

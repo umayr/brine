@@ -11,18 +11,20 @@ import (
 	"sync"
 	"time"
 
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
-	"google.golang.org/grpc"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // localDeployGitStack is the Git stack the local-deploys fixture adds, so that
@@ -32,16 +34,6 @@ const localDeployGitStack = "repo"
 // localAutoDeployStack is a Git stack with auto-deploy on, whose last pass was
 // refused. Nothing polls here: the status is noted once.
 const localAutoDeployStack = "auto"
-
-// fixtureLocalDir reaches the synthetic agent as this machine.
-type fixtureLocalDir struct{ local *agentlink.Local }
-
-func (d fixtureLocalDir) Client(id string) (agentapi.HostServiceClient, error) {
-	if id != hostdeploy.LocalHost {
-		return nil, errors.New("no paired hosts in this fixture")
-	}
-	return d.local.Client(), nil
-}
 
 // fixtureAgent is the synthetic agent: it lists the fixture engine's containers as the real agent does, describes itself as able to deploy,
 // takes an upload, and answers a plan, the secret requirements and their status
@@ -286,7 +278,7 @@ func fixtureCheckout(st *store.FSStore, name, repo, origin string) error {
 	return os.WriteFile(filepath.Join(repo, "data.db"), []byte("a container's\n"), 0o600)
 }
 
-func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gitStacks, rollback bool, eng *fixtureEngine, secrets *secretfiles.Manager, logins *registrylogin.Store) (func(), *hostdeploy.Store, error) {
+func fixtureLocalDeploys(st *store.FSStore, deps deploys.Deps, dir string, gitStacks, rollback bool, eng *fixtureEngine, secrets *secretfiles.Manager, logins *registrylogin.Store) (func(), *deploys.Service, error) {
 	if rollback {
 		for _, name := range []string{rollbackRefusedStack, earlierStack, photosStack, musicStack} {
 			recipe := fixturePkl(name)
@@ -303,19 +295,8 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 	}
 	if gitStacks {
 		for _, name := range []string{localDeployGitStack, localAutoDeployStack} {
-			repo, err := st.RepoDir(name)
+			repo, err := createGitStack(st, name, fixturePkl(name), &store.GitSource{URL: "https://example.invalid/fixture/" + name + ".git", Branch: "main", AutoDeploy: name == localAutoDeployStack})
 			if err != nil {
-				return nil, nil, err
-			}
-			if err = os.MkdirAll(repo, 0o700); err != nil {
-				return nil, nil, err
-			}
-			pkl := fixturePkl(name)
-			if err = os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte(pkl), 0o600); err != nil {
-				return nil, nil, err
-			}
-			src := &store.GitSource{URL: "https://example.invalid/fixture/" + name + ".git", Branch: "main", AutoDeploy: name == localAutoDeployStack}
-			if _, err = st.CreateFromGit(name, src, "compose.pkl"); err != nil {
 				return nil, nil, err
 			}
 			if name == localDeployGitStack {
@@ -324,21 +305,22 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 				}
 			}
 		}
-		h.NoteGitAutoDeploy(localAutoDeployStack, web.GitAutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
+	}
+	if err := backdate(dir); err != nil {
+		return nil, nil, err
 	}
 	access := func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
-	service := fixtureAgent{rollback: rollback, written: &sync.Map{}, Service: &agenthost.Service{Version: "fixture", Access: access, Engine: agentEngine{eng}, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}, access: access}
+	host := fixtureAgent{rollback: rollback, written: &sync.Map{}, Service: &agenthost.Service{Version: "fixture", Access: access, Engine: agentEngine{eng}, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}, access: access}
 	if eng.networks != nil {
 		// A removal waits for no deploy, which needs a deployer to ask.
-		service.EnableDeploy(&agenthost.Deploying{Deployer: idleDeployer{}, Snapshots: dir})
+		host.EnableDeploy(&agenthost.Deploying{Deployer: idleDeployer{}, Snapshots: dir})
 	}
-	local, err := agentlink.ServeLocal(service, access, log.Printf)
+	local, err := agentlink.ServeLocal(host, access, log.Printf)
 	if err != nil {
 		return nil, nil, err
 	}
 	records := hostdeploy.NewStore(filepath.Join(dir, "host-deploys"))
-	svc := hostdeploy.New(fixtureLocalDir{local}, records, secrets)
-	svc.Login = logins.For
+	hosts := &deploys.Hosts{Local: local.Client()}
 	if rollback {
 		if err := seedUnknownData(records); err != nil {
 			local.Close()
@@ -349,19 +331,27 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 			return nil, nil, err
 		}
 	}
-	h.EnableHostDeploys(svc)
-	if rollback || eng.scenario == "compose" {
-		h.EnableImageUpdates(filepath.Join(dir, "update-checks.json"))
-		since := time.Now().Add(-12 * time.Minute)
-		h.EnableReliability(func(s *store.Stack) ([]string, time.Time) {
-			if s.Name != photosStack {
-				return nil, time.Time{}
-			}
-			return []string{"web"}, since
-		})
+	seeded := rollback || eng.scenario == "compose"
+	since := time.Now().Add(-12 * time.Minute)
+	waits := func(s *store.Stack) ([]string, time.Time) {
+		if !seeded || s.Name != photosStack {
+			return nil, time.Time{}
+		}
+		return []string{"web"}, since
 	}
-	h.EnableLocalDeploys()
-	return local.Close, records, nil
+	requests := hosttest.Requests(nil, records)
+	requests.Secrets, requests.Login = secrets, logins.For
+	deps.Requests, deps.Hosts, deps.Waits = requests, hosts, waits
+	if seeded {
+		deps.Checks = filepath.Join(dir, "update-checks.json")
+	}
+	service, err := deploys.New(deps)
+	if err != nil {
+		local.Close()
+		return nil, nil, err
+	}
+	service.NoteAutoDeploy(localAutoDeployStack, deploys.AutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
+	return local.Close, service, nil
 }
 
 // agentEngine gives the agent the engine reads it asks for beyond what the

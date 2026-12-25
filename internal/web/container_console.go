@@ -16,10 +16,27 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 )
+
+// consolePages open a shell in a container.
+type consolePages struct {
+	*Handler
+	local *localConsole // nil where consoles are off
+}
+
+func (h *consolePages) routes(r router) {
+	if h.local == nil {
+		return
+	}
+	r.Post("/web/containers/{id}/console", h.consoleLaunch)
+	r.Get("/web/containers/{id}/console", h.consoleAttach)
+	r.Post("/web/hosts/{host}/containers/{id}/console", h.hostConsoleLaunch)
+	r.Get("/web/hosts/{host}/containers/{id}/console", h.hostConsoleAttach)
+}
 
 const (
 	consoleProtocol  = "brine-console.v1"
@@ -42,20 +59,22 @@ type localConsole struct {
 	launches consoleLaunchGate
 }
 
-// EnableConsole is startup-only. It does nothing without sign-in.
-func (h *Handler) EnableConsole(local, secure bool) {
-	if h.auth == nil || !h.auth.Enabled() {
-		return
-	}
-	local = local && h.agent != nil && engine.Offers[engine.ContainerConsoleOpener](h.agent.Engine())
+// Console lets signed-in owners open a shell in a container of a host that
+// permits it.
+type Console struct {
+	Local  bool // also in the containers of Brine's own machine
+	Secure bool // Brine is served over HTTPS
+}
+
+func newLocalConsole(c Console, eng engine.Engine) *localConsole {
 	ctx, cancel := context.WithCancel(context.Background())
-	h.localConsole = &localConsole{local: local, secure: secure, idle: agentapi.ConsoleIdle, ctx: ctx, stop: cancel}
+	return &localConsole{local: c.Local && engine.Offers[engine.ContainerConsoleOpener](eng), secure: c.Secure, idle: agentapi.ConsoleIdle, ctx: ctx, stop: cancel}
 }
 
 // CloseLocalConsole cancels hijacked attachments, which HTTP shutdown does not manage.
 func (h *Handler) CloseLocalConsole() {
-	if h.localConsole != nil {
-		h.localConsole.stop()
+	if h.console.local != nil {
+		h.console.local.stop()
 	}
 }
 
@@ -92,22 +111,22 @@ func (c *localConsole) allowsRequest(r *http.Request) bool {
 // consoleShown is whether the Console button belongs on a page: a signed-in
 // owner at a usable address, and consoles offered where the containers are.
 // host is a paired host's ID, or "" for Brine's own machine.
-func (h *Handler) consoleShown(r *http.Request, host string) bool {
-	if !h.localConsole.servable(r) || !auth.CookieAuthenticated(r) || !auth.IsOwner(r) {
+func (h *consolePages) consoleShown(r *http.Request, host string) bool {
+	if !h.local.servable(r) || !auth.CookieAuthenticated(r) || !auth.IsOwner(r) {
 		return false
 	}
 	if host == "" {
-		return h.localConsole.local
+		return h.local.local
 	}
-	if h.hosts == nil {
+	if h.fleet == nil {
 		return false
 	}
-	paired, ok := h.hosts.dir.Get(host)
+	paired, ok := h.fleet.dir.Get(host)
 	return ok && hostConsoleOffered(paired)
 }
 
-func (h *Handler) consoleLaunch(w http.ResponseWriter, r *http.Request) {
-	if !h.localConsole.local {
+func (h *consolePages) consoleLaunch(w http.ResponseWriter, r *http.Request) {
+	if !h.local.local {
 		http.NotFound(w, r)
 		return
 	}
@@ -117,19 +136,19 @@ func (h *Handler) consoleLaunch(w http.ResponseWriter, r *http.Request) {
 
 // launchConsole issues the one-time ticket for a console. subject is what the
 // ticket is bound to: the container ID here, and the host and ID for a host.
-func (h *Handler) launchConsole(w http.ResponseWriter, r *http.Request, id, subject string) {
+func (h *consolePages) launchConsole(w http.ResponseWriter, r *http.Request, id, subject string) {
 	w.Header().Set("Cache-Control", "no-store")
 	// With --secure-cookies a page over plain HTTP cannot open a console. The
 	// dialog shows the text of a 409, so it can say why.
-	if h.localConsole.secure && h.localConsole.servable(r) && r.Header.Get("Origin") == "http://"+r.Host {
+	if h.local.secure && h.local.servable(r) && r.Header.Get("Origin") == "http://"+r.Host {
 		http.Error(w, "Console needs Brine opened over HTTPS when --secure-cookies is set", http.StatusConflict)
 		return
 	}
-	if !h.localConsole.allowsRequest(r) || r.Header.Get("X-CSRF-Token") == "" {
+	if !h.local.allowsRequest(r) || r.Header.Get("X-CSRF-Token") == "" {
 		http.Error(w, "Console launch unavailable", http.StatusForbidden)
 		return
 	}
-	live, done, ok := h.auth.SessionContext(r)
+	live, done, ok := h.Auth.SessionContext(r)
 	if !ok {
 		http.Error(w, "Console requires a signed-in browser", http.StatusForbidden)
 		return
@@ -139,7 +158,7 @@ func (h *Handler) launchConsole(w http.ResponseWriter, r *http.Request, id, subj
 		http.Error(w, "Console launch unavailable", http.StatusForbidden)
 		return
 	}
-	ticket, ok := h.localConsole.launches.issueFor(h.auth.SessionLife(r), subject, h.auth.CSRFFor(r), time.Now())
+	ticket, ok := h.local.launches.issueFor(h.Auth.SessionLife(r), subject, h.Auth.CSRFFor(r), time.Now())
 	if !ok {
 		http.Error(w, "Console busy; close the current attachment or let its launch expire", http.StatusConflict)
 		return
@@ -166,14 +185,14 @@ func requestConsoleTicket(r *http.Request) string {
 	return ticket
 }
 
-func (h *Handler) consoleAttach(w http.ResponseWriter, r *http.Request) {
-	if !h.localConsole.local {
+func (h *consolePages) consoleAttach(w http.ResponseWriter, r *http.Request) {
+	if !h.local.local {
 		http.NotFound(w, r)
 		return
 	}
 	id := chi.URLParam(r, "id")
 	h.attachConsole(w, r, id, id, "local console", func(ctx context.Context) (io.ReadWriteCloser, error) {
-		opener, ok := h.agent.Engine().(engine.ContainerConsoleOpener)
+		opener, ok := h.Agent.Engine().(engine.ContainerConsoleOpener)
 		if !ok {
 			return nil, errors.New("no console")
 		}
@@ -183,20 +202,20 @@ func (h *Handler) consoleAttach(w http.ResponseWriter, r *http.Request) {
 
 // attachConsole claims the ticket and bridges the browser to the console that
 // open returns. what names the console in the log, with no input or output.
-func (h *Handler) attachConsole(w http.ResponseWriter, r *http.Request, id, subject, what string, open func(context.Context) (io.ReadWriteCloser, error)) {
+func (h *consolePages) attachConsole(w http.ResponseWriter, r *http.Request, id, subject, what string, open func(context.Context) (io.ReadWriteCloser, error)) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !h.localConsole.allowsRequest(r) || !engine.IsConsoleContainerID(id) {
+	if !h.local.allowsRequest(r) || !engine.IsConsoleContainerID(id) {
 		http.Error(w, "Console attachment unavailable", http.StatusForbidden)
 		return
 	}
-	live, done, ok := h.auth.SessionContext(r)
+	live, done, ok := h.Auth.SessionContext(r)
 	if !ok {
 		http.Error(w, "Console requires a signed-in browser", http.StatusForbidden)
 		return
 	}
 	defer done()
 	ticket := requestConsoleTicket(r)
-	release, ok := h.localConsole.launches.claim(ticket, subject, h.auth.CSRFFor(r), time.Now())
+	release, ok := h.local.launches.claim(ticket, subject, h.Auth.CSRFFor(r), time.Now())
 	if !ok {
 		http.Error(w, "Invalid or expired console launch", http.StatusForbidden)
 		return
@@ -210,10 +229,10 @@ func (h *Handler) attachConsole(w http.ResponseWriter, r *http.Request, id, subj
 	ws.SetReadLimit(consoleFrameSize)
 	ctx, cancel := context.WithTimeout(live, consoleTTL)
 	defer cancel()
-	stop := context.AfterFunc(h.localConsole.ctx, cancel)
+	stop := context.AfterFunc(h.local.ctx, cancel)
 	defer stop()
 
-	actor := h.auth.User(r)
+	actor := h.Auth.User(r)
 	log.Printf("%s launch actor=%q container=%s", what, actor, id)
 	if ctx.Err() != nil {
 		log.Printf("%s unavailable actor=%q container=%s", what, actor, id)
@@ -240,7 +259,7 @@ func (h *Handler) attachConsole(w http.ResponseWriter, r *http.Request, id, subj
 		_ = stream.Close()
 		return
 	}
-	bridgeConsole(ctx, cancel, ws, stream, release, h.localConsole.idle)
+	bridgeConsole(ctx, cancel, ws, stream, release, h.local.idle)
 }
 
 // consoleSize is the browser's text frame: the terminal's size in cells.

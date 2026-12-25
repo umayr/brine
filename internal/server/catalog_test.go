@@ -15,13 +15,14 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/pkl"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // catalogServer is Brine with its own agent taking secret files, and variables.
 func catalogServer(t *testing.T) typedFixture {
 	t.Helper()
 	f := typedServer(t)
-	variables, err := configvars.New(f.s.cfg.DataDir, f.st)
+	variables, err := configvars.New(f.s.Config.DataDir, f.st)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +104,7 @@ func TestCatalogAPIListsAndMakes(t *testing.T) {
 // A host whose agent takes no secret files offers no app that needs one.
 func TestCatalogNeedsAHostThatTakesSecrets(t *testing.T) {
 	s, st, runner, _ := dispatcherServer(t)
-	variables, err := configvars.New(s.cfg.DataDir, st)
+	variables, err := configvars.New(s.Config.DataDir, st)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,12 +201,8 @@ func TestCatalogFromGit(t *testing.T) {
 	repo := t.TempDir()
 	write := func(name, content string) {
 		t.Helper()
-		if err := os.MkdirAll(filepath.Join(repo, filepath.Dir(name)), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(repo, name), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.MkdirAll(filepath.Join(repo, filepath.Dir(name)), 0o700))
+		testutil.Write(t, filepath.Join(repo, name), content)
 	}
 	write("uptime-kuma/app.json", `{"format":1,"name":"Uptime Kuma","about":"<script>alert(1)</script>","inputs":[]}`)
 	write("uptime-kuma/compose.pkl", `config { name = "my-app" }`)
@@ -224,9 +221,7 @@ func TestCatalogFromGit(t *testing.T) {
 	var list struct {
 		Apps []struct{ Source string }
 	}
-	if err := json.Unmarshal(request(f.s, http.MethodGet, "/api/catalog", "", bearer).Body.Bytes(), &list); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, json.Unmarshal(request(f.s, http.MethodGet, "/api/catalog", "", bearer).Body.Bytes(), &list))
 	i := slices.IndexFunc(list.Apps, func(a struct{ Source string }) bool { return a.Source != "brine" })
 	if i < 0 {
 		t.Fatal("no app of the added catalog", list)

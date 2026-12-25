@@ -23,6 +23,7 @@ import (
 	"github.com/umayr/brine/internal/cli"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
@@ -112,8 +113,19 @@ func run() error {
 	if isCommand(os.Args) {
 		return runCommand(os.Args[1:])
 	}
-	cfg := config.Default()
+	cfg, asked, err := parseFlags()
+	if err != nil {
+		return err
+	}
+	if done, err := asked.do(cfg); done {
+		return err
+	}
+	return serve(cfg)
+}
 
+// parseFlags reads the command line.
+func parseFlags() (*config.Config, *offline, error) {
+	cfg, asked := config.Default(), &offline{}
 	flag.StringVar(&cfg.Port, "port", cfg.Port, "HTTP listen port")
 	flag.StringVar(&cfg.Bind, "bind", cfg.Bind, "HTTP listen IP (default loopback)")
 	flag.StringVar(&cfg.DataDir, "data-dir", cfg.DataDir, "directory for storing stack configs")
@@ -165,48 +177,58 @@ func run() error {
 	flag.StringVar(&cfg.BackupDir, "backup-dir", "", "opt-in absolute private directory for snapshots of Brine's own state")
 	flag.DurationVar(&cfg.BackupInterval, "backup-interval", 0, "scheduled snapshot interval, at least 1m (0: manual only)")
 	flag.IntVar(&cfg.BackupKeep, "backup-keep", 0, "verified snapshots to retain; required with --backup-dir")
-	restoreDrill := flag.String("restore-drill", "", "restore this snapshot into --restore-drill-dir, load it, report what matched and exit")
-	restoreDrillDir := flag.String("restore-drill-dir", "", "new or empty private directory for --restore-drill")
+	flag.StringVar(&asked.restoreDrill, "restore-drill", "", "restore this snapshot into --restore-drill-dir, load it, report what matched and exit")
+	flag.StringVar(&asked.restoreDrillDir, "restore-drill-dir", "", "new or empty private directory for --restore-drill")
 
-	ver := flag.Bool("version", false, "print version and exit")
-	printSchema := flag.Bool("print-schema", false, "print the Dill schema that new stacks amend and exit")
-	resetPassword := flag.Bool("reset-owner-password", false, "offline: give the owner a new password, print it once, then exit")
-	resetFactors := flag.Bool("reset-second-factor", false, "offline: remove the local login's second factors and recovery codes, then exit")
+	flag.BoolVar(&asked.version, "version", false, "print version and exit")
+	flag.BoolVar(&asked.printSchema, "print-schema", false, "print the Dill schema that new stacks amend and exit")
+	flag.BoolVar(&asked.resetPassword, "reset-owner-password", false, "offline: give the owner a new password, print it once, then exit")
+	flag.BoolVar(&asked.resetFactors, "reset-second-factor", false, "offline: remove the local login's second factors and recovery codes, then exit")
 	flag.Parse()
 	// Whatever stands behind a stray word is not read, and could be a flag.
 	if flag.NArg() != 0 {
-		return fmt.Errorf("unexpected argument %q; a flag that is only on or off takes its value as --flag=false", flag.Arg(0))
+		return nil, nil, fmt.Errorf("unexpected argument %q; a flag that is only on or off takes its value as --flag=false", flag.Arg(0))
 	}
-
 	if keepImages < 0 {
-		return fmt.Errorf("--keep-images must be 0 or more")
+		return nil, nil, fmt.Errorf("--keep-images must be 0 or more")
 	}
-	if *resetPassword {
-		return resetOwnerPassword(flag.CommandLine, cfg.DataDir, cfg.AuthPassword, os.Stdout)
-	}
-	if *resetFactors {
-		return resetSecondFactor(flag.CommandLine, cfg, os.Stdout)
-	}
-	if *ver {
+	return cfg, asked, nil
+}
+
+// offline is what the flags ask for instead of a server.
+type offline struct {
+	resetPassword, resetFactors, version, printSchema bool
+	restoreDrill, restoreDrillDir                     string
+}
+
+// do does what was asked, and reports whether anything was.
+func (o *offline) do(cfg *config.Config) (done bool, err error) {
+	switch {
+	case o.resetPassword:
+		return true, resetOwnerPassword(flag.CommandLine, cfg.DataDir, cfg.AuthPassword, os.Stdout)
+	case o.resetFactors:
+		return true, resetSecondFactor(flag.CommandLine, cfg, os.Stdout)
+	case o.version:
 		fmt.Println(version)
-		return nil
-	}
-	if *printSchema {
+		return true, nil
+	case o.printSchema:
 		fmt.Println(pkl.SchemaURI)
-		return nil
+		return true, nil
+	case o.restoreDrill == "" && o.restoreDrillDir == "":
+		return false, nil
+	case o.restoreDrill == "" || o.restoreDrillDir == "":
+		return true, fmt.Errorf("--restore-drill and --restore-drill-dir are required together")
 	}
-
-	if *restoreDrill != "" || *restoreDrillDir != "" {
-		if *restoreDrill == "" || *restoreDrillDir == "" {
-			return fmt.Errorf("--restore-drill and --restore-drill-dir are required together")
-		}
-		target, err := filepath.Abs(*restoreDrillDir)
-		if err != nil {
-			return fmt.Errorf("invalid restore drill directory")
-		}
-		return backup.Drill(context.Background(), *restoreDrill, target, os.Stdout)
+	target, err := filepath.Abs(o.restoreDrillDir)
+	if err != nil {
+		return true, fmt.Errorf("invalid restore drill directory")
 	}
+	return true, backup.Drill(context.Background(), o.restoreDrill, target, os.Stdout)
+}
 
+// serve opens what Brine is made of, and answers until it is told to stop.
+func serve(cfg *config.Config) error {
+	cfg.Version = version
 	if err := normalizeDataDir(cfg); err != nil {
 		return err
 	}
@@ -226,62 +248,32 @@ func run() error {
 	defer instance.Close()
 	log.Printf("warning: container engine socket access can grant host-level privileges; use an isolated target")
 
-	authn, err := buildAuth(cfg, os.Stderr)
+	d := server.Deps{Config: cfg, Git: git.New(), Hosts: &deploys.Hosts{}}
+	if d.Auth, err = buildAuth(cfg, os.Stderr); err != nil {
+		return err
+	}
+	if d.Stacks, err = store.NewFSStore(cfg.DataDir); err != nil {
+		return fmt.Errorf("init store: %w", err)
+	}
+	d.Stacks.RemoveAbandoned()
+	if d.Recipes, err = store.NewFSRecipeStore(cfg.DataDir); err != nil {
+		return fmt.Errorf("init recipe store: %w", err)
+	}
+	if cfg.Engine != "docker" && cfg.Engine != "podman" {
+		return fmt.Errorf("unsupported engine %q (supported: docker, podman)", cfg.Engine)
+	}
+	engineHost := effectiveEngineHost(cfg)
+	docker, err := engine.NewDockerEngineWithHost(engineHost)
+	if err != nil {
+		return fmt.Errorf("init %s engine (%s): %w", cfg.Engine, engineHost, err)
+	}
+	defer docker.Close()
+	runner, err := localRunner(cfg, engineHost, d.Stacks)
 	if err != nil {
 		return err
 	}
+	d.Agent = agent.NewLocalAgent(docker, runner)
 
-	// Initialise stack store.
-	st, err := store.NewFSStore(cfg.DataDir)
-	if err != nil {
-		return fmt.Errorf("init store: %w", err)
-	}
-	st.RemoveAbandoned()
-
-	// Initialise recipe store.
-	rs, err := store.NewFSRecipeStore(cfg.DataDir)
-	if err != nil {
-		return fmt.Errorf("init recipe store: %w", err)
-	}
-
-	// Initialise container engine.
-	var docker *engine.DockerEngine
-	effectiveHost := effectiveEngineHost(cfg)
-	switch cfg.Engine {
-	case "docker", "podman":
-		host := effectiveHost
-		docker, err = engine.NewDockerEngineWithHost(host)
-		if err != nil {
-			return fmt.Errorf("init %s engine (%s): %w", cfg.Engine, host, err)
-		}
-	default:
-		return fmt.Errorf("unsupported engine %q (supported: docker, podman)", cfg.Engine)
-	}
-	defer docker.Close()
-	var eng engine.Engine = docker
-
-	// Initialise dill runner.
-	runner := dill.New()
-	runner.Engine = cfg.Engine
-	runner.Socket = strings.TrimPrefix(effectiveHost, "unix://")
-	runner.ResolveStack = stackPathResolver(st)
-	runner.CheckSource = stackSourceCheck(st)
-	variableStore, err := configvars.New(cfg.DataDir, st)
-	if err != nil {
-		return fmt.Errorf("init configuration variables: %w", err)
-	}
-	runner.Variables = variableStore
-
-	// Wire up local agent.
-	ag := agent.NewLocalAgent(eng, runner)
-	if runner.InProcess, err = localValidateOptions(cfg.DataDir); err != nil {
-		log.Printf("the editor cannot validate or format stacks on Brine's own host: %v", err)
-	}
-
-	// Initialise git runner.
-	gr := git.New()
-
-	// Start server.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -290,26 +282,21 @@ func run() error {
 	// then respect. It is closed before the engine it reads. If it cannot start,
 	// Brine still does, and nothing on this machine can be run: there is no
 	// other way to deploy.
-	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, docker, log.Printf)
-	if err != nil {
-		log.Printf("Brine's own agent did not start, so stacks on Brine's own host cannot deploy: %v", err)
-	} else {
-		defer own.Close()
-	}
-
-	srv := server.New(cfg, ag, st, rs, gr, authn)
-	srv.Version = version
+	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, engineHost, docker, log.Printf)
 	switch {
-	case own == nil:
-		srv.SetLocalDeploysOff(localAgentDidNotStart)
+	case err != nil:
+		log.Printf("Brine's own agent did not start, so stacks on Brine's own host cannot deploy: %v", err)
+		d.Hosts.LocalOff = localAgentDidNotStart
 	case own.deployOff != "":
 		// The agent still reads: the Containers tab and the stack list use it.
-		srv.EnableLocalAgent(own.Client())
-		srv.SetLocalDeploysOff(own.deployOff)
 		log.Printf("stacks on Brine's own host cannot deploy: %s", own.deployOff)
+		d.Hosts.LocalOff = own.deployOff
 	default:
-		srv.EnableLocalAgent(own.Client())
-		srv.SetShutdownDrain(own.Drain)
+		d.Drain = own.Drain
+	}
+	if own != nil {
+		defer own.Close()
+		d.Hosts.Local = own.Client()
 	}
 	// Paired hosts. An agent has no account and Brine's own sign-in is what
 	// guards adding one, so there are none without it.
@@ -325,13 +312,41 @@ func run() error {
 		if own != nil {
 			paired.SetOwnEngine(own.OwnEngine)
 		}
-		srv.AcceptAgents(paired)
-		srv.EnableHosts(paired, paired)
+		d.Hosts.Paired, d.Pairing, d.Links = paired, paired, paired
 		if agentImage(cfg) == "" {
-			srv.SetPairingOff("This build of Brine has no published image for hosts: restart it with --agent-image set to one they can pull.")
+			d.PairingOff = "This build of Brine has no published image for hosts: restart it with --agent-image set to one they can pull."
 		}
 	}
-	return srv.Run(ctx)
+
+	// Before anything works in the background: with the port taken, Brine ends
+	// here and cuts nothing off.
+	listener, err := server.Listen(cfg)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	srv, err := server.New(d)
+	if err != nil {
+		return err
+	}
+	return srv.Run(ctx, listener)
+}
+
+// localRunner reads and checks the stacks on this machine, with their variables.
+func localRunner(cfg *config.Config, engineHost string, stacks *store.FSStore) (*dill.Runner, error) {
+	runner := dill.New()
+	runner.Engine = cfg.Engine
+	runner.Socket = strings.TrimPrefix(engineHost, "unix://")
+	runner.ResolveStack = stackPathResolver(stacks)
+	runner.CheckSource = stackSourceCheck(stacks)
+	var err error
+	if runner.Variables, err = configvars.New(cfg.DataDir, stacks); err != nil {
+		return nil, fmt.Errorf("init configuration variables: %w", err)
+	}
+	if runner.InProcess, err = localValidateOptions(cfg.DataDir); err != nil {
+		log.Printf("the editor cannot validate or format stacks on Brine's own host: %v", err)
+	}
+	return runner, nil
 }
 
 var releaseVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)

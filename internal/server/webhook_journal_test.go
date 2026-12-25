@@ -11,7 +11,7 @@ import (
 
 func journalEvents(t *testing.T, s *Server) []webhooks.Event {
 	t.Helper()
-	db, e := sql.Open("sqlite", filepath.Join(s.cfg.WebhooksDir(), "webhooks.db"))
+	db, e := sql.Open("sqlite", filepath.Join(s.Config.WebhooksDir(), "webhooks.db"))
 	if e != nil {
 		t.Fatal(e)
 	}

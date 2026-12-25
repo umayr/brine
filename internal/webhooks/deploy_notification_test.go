@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A deployment's result is what its dispatcher reported. A destination that
@@ -35,9 +37,7 @@ func TestFailingDestinationDoesNotChangeOrRepeatADeployment(t *testing.T) {
 	if d.calls != 1 {
 		t.Fatalf("dispatcher calls %d", d.calls)
 	}
-	if e := s.reconcileOperations(ctx); e != nil {
-		t.Fatal(e)
-	}
+	testutil.OK(t, s.reconcileOperations(ctx))
 	// The destination refuses every notification.
 	attempts := 0
 	s.client = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -55,9 +55,7 @@ func TestFailingDestinationDoesNotChangeOrRepeatADeployment(t *testing.T) {
 		t.Fatalf("deliveries: %+v %v", ds, e)
 	}
 	// The failed notification is retried later, by the sender alone.
-	if e := s.reconcileOperations(ctx); e != nil {
-		t.Fatal(e)
-	}
+	testutil.OK(t, s.reconcileOperations(ctx))
 	if ran, _ := s.executeOne(ctx, d); ran {
 		t.Fatal("a notification queued the deployment again")
 	}

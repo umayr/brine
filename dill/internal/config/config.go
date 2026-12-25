@@ -2,6 +2,10 @@
 //
 //go:generate pkl-gen-go generate --base-path github.com/umayr/brine/dill ../../dill.pkl
 
+// Package config is a Dill recipe in Go: it evaluates the Pkl, normalizes and
+// checks the values, and hashes each service. It must not contact an engine, and
+// a check here must hold for every engine. Start at Load, then DillConfig;
+// ValidateRuntime and ValidateNames refuse what Pkl cannot.
 package config
 
 import "encoding/json"
@@ -14,6 +18,11 @@ type DillConfig struct {
 	Engine   string                       `json:"engine"`
 	Services map[string]*Service          `json:"services"`
 	Jobs     map[string]*Job              `json:"jobs"`
+
+	// Files are the secret files resolved for this configuration. Whoever may
+	// deliver them sets it before an engine is touched; without it, what
+	// declares secrets is refused.
+	Files *SecretFiles `json:"-"`
 }
 
 type Service struct {

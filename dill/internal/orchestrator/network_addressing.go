@@ -111,7 +111,7 @@ func orNone(s string) string {
 // parentMissing reports a parent interface that is not on the host. Only a
 // process in the engine's network namespace can see that; elsewhere the engine
 // refuses when the network is created, before any container is changed.
-func parentMissing(ctx context.Context, e any, parent string) bool {
+func parentMissing(ctx context.Context, e networkAPI, parent string) bool {
 	if !SharesHostNetwork(ctx, e) {
 		return false
 	}

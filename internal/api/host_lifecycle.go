@@ -10,7 +10,9 @@ import (
 	"time"
 
 	"context"
+
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -31,7 +33,7 @@ type HostStacks interface {
 	// snapshots it lists, or both. A host that cannot is refused.
 	RunUp(r *http.Request, stack, actor string, rollback, removeSnapshots bool) HostRun
 	// RunRecover plans and applies a recover with the caller's choice.
-	RunRecover(r *http.Request, stack, actor, choice string) HostRun
+	RunRecover(r *http.Request, stack, actor string, choice hostdeploy.RecoverChoice) HostRun
 	// RunRestore plans and applies the restore of one snapshot. confirm is the
 	// stack name the caller typed, and pause turns Git auto-deploy off first.
 	// Snapshots lists what the stack's host has saved; refused is as for
@@ -131,19 +133,6 @@ type HostCheck struct {
 	Remedy  string `json:"remedy,omitempty"`
 }
 
-// SetHostStacks installs the host stacks. Without it a host stack's lifecycle
-// routes answer 409 and nothing runs on this machine instead.
-func (s *Startup) SetHostStacks(hs HostStacks) { s.sh.hosts = hs }
-
-// EnableLocalDeploys is startup-only, with SetHostStacks. A local stack's up,
-// start, stop, restart, down and teardown, and its plan, then go through
-// Brine's own agent with the same one-call plan then apply.
-func (s *Startup) EnableLocalDeploys() { s.sh.localDeploys = true }
-
-// SetLocalDeploysOff is startup-only: a local stack's actions are refused with
-// reason, a fixed sentence, and nothing runs.
-func (s *Startup) SetLocalDeploysOff(reason string) { s.sh.localDeploysOff = reason }
-
 // hostTarget is the host a stack runs through: its paired host, or Brine's own
 // agent for a stack on this machine. It is the one place the API decides that.
 func (h *stackHandler) hostTarget(stack *store.Stack) string {
@@ -153,24 +142,13 @@ func (h *stackHandler) hostTarget(stack *store.Stack) string {
 	return hostdeploy.LocalHost
 }
 
-// refuseUnreachable answers when the stack's host cannot be reached from here:
-// a paired host without hosts enabled, or a stack on this machine while its
-// own agent cannot deploy. Nothing runs.
-func (h *stackHandler) refuseUnreachable(w http.ResponseWriter, stack *store.Stack) bool {
-	if stack.Host != "" {
-		if h.hosts == nil {
-			return refuseHostStack(w, stack)
-		}
+// refuseUnreachable answers for a stack on this machine while Brine's own agent
+// cannot deploy. Nothing runs.
+func (h *API) refuseUnreachable(w http.ResponseWriter, stack *store.Stack) bool {
+	if stack.Host != "" || h.LocalOff == "" {
 		return false
 	}
-	if h.hosts != nil && h.localDeploys && h.localDeploysOff == "" {
-		return false
-	}
-	reason := h.localDeploysOff
-	if reason == "" {
-		reason = "Brine's own agent is not running, so stacks on Brine's own host cannot deploy"
-	}
-	writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": reason + ". Nothing was run.", "code": "local_deploys_off"})
+	writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": h.LocalOff + ". Nothing was run.", "code": "local_deploys_off"})
 	return true
 }
 
@@ -225,7 +203,7 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		writeStackLookupError(w, name, err)
 		return
@@ -235,7 +213,7 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 	}
 	r = confirmTakeOver(r, in.TakeOverVolumes)
 	h.hostAnswer(w, r, "restore", func(r *http.Request) HostRun {
-		return h.hosts.RunRestore(r, stack.Name, auth.Identity(r), in.Service, in.Snapshot, in.Confirm, in.Unrecorded, in.Pause == nil || *in.Pause)
+		return h.Deploys.RunRestore(r, stack.Name, auth.Identity(r), in.Service, in.Snapshot, in.Confirm, in.Unrecorded, in.Pause == nil || *in.Pause)
 	})
 }
 
@@ -243,7 +221,7 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 func (h *stackHandler) snapshots(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
 	name := chi.URLParam(r, "name")
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		writeStackLookupError(w, name, err)
 		return
@@ -251,7 +229,7 @@ func (h *stackHandler) snapshots(w http.ResponseWriter, r *http.Request) {
 	if h.refuseUnreachable(w, stack) {
 		return
 	}
-	list, refused := h.hosts.Snapshots(r, stack.Name)
+	list, refused := h.Deploys.Snapshots(r, stack.Name)
 	if refused != "" {
 		writeError(w, hostRefusalStatus(refused), fmt.Sprintf("the snapshots are unavailable (%s).", refused))
 		return
@@ -279,7 +257,7 @@ func (h *stackHandler) job(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		writeStackLookupError(w, name, err)
 		return
@@ -289,7 +267,7 @@ func (h *stackHandler) job(w http.ResponseWriter, r *http.Request) {
 	}
 	r = confirmTakeOver(r, in.TakeOverVolumes)
 	h.hostAnswer(w, r, "job", func(r *http.Request) HostRun {
-		return h.hosts.RunJob(r, stack.Name, auth.Identity(r), in.Job, in.RetryJob)
+		return h.Deploys.RunJob(r, stack.Name, auth.Identity(r), in.Job, in.RetryJob)
 	})
 }
 
@@ -297,13 +275,13 @@ func (h *stackHandler) job(w http.ResponseWriter, r *http.Request) {
 // reports the answer as the local routes report theirs.
 func (h *stackHandler) hostRun(w http.ResponseWriter, r *http.Request, stack *store.Stack, action, confirm string) {
 	h.hostAnswer(w, r, action, func(r *http.Request) HostRun {
-		return h.hosts.Run(r, stack.Name, auth.Identity(r), action, confirm)
+		return h.Deploys.Run(r, stack.Name, auth.Identity(r), action, confirm)
 	})
 }
 
 // hostAnswer makes one call that plans and applies, and writes its answer.
 func (h *stackHandler) hostAnswer(w http.ResponseWriter, r *http.Request, action string, call func(*http.Request) HostRun) {
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
 	writeHostRun(w, action, call(r.WithContext(ctx)))
 }
@@ -373,22 +351,22 @@ func hostRefusalStatus(reason string) int {
 // (the auth middleware ran before this). The host's own deadline and failure
 // wording apply, as for ?host=. ok is false when the request was answered.
 func (h *stackHandler) hostContainers(w http.ResponseWriter, r *http.Request, id string) (all []engine.ContainerInfo, rm *remote, ok bool) {
-	if h.hostReads == nil {
+	if h.paired == nil {
 		writeError(w, http.StatusConflict, "This stack deploys to a host, and hosts are not enabled here. Nothing was read from Brine's own host.")
 		return nil, nil, false
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	host, found := h.hostReads.dir.Get(id)
+	host, found := h.paired.dir.Get(id)
 	if !found {
 		writeError(w, http.StatusNotFound, "The stack's host is not paired")
 		return nil, nil, false
 	}
-	rm = &remote{host: host, engine: h.hostReads.open(host.ID)}
-	if err := h.hostReads.read(r.Context(), func(ctx context.Context) (err error) {
+	rm = &remote{host: host, engine: h.paired.open(host.ID)}
+	if err := h.paired.read(r.Context(), func(ctx context.Context) (err error) {
 		all, err = rm.engine.ListContainers(ctx)
 		return err
 	}); err != nil {
-		h.hostReads.readFailure(w, rm, "the containers", err)
+		h.paired.readFailure(w, rm, "the containers", err)
 		return nil, nil, false
 	}
 	return all, rm, true
@@ -404,9 +382,9 @@ func (h *stackHandler) hostPlan(w http.ResponseWriter, r *http.Request, stack *s
 		return
 	}
 	id := h.hostTarget(stack)
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	plan, refused, words := h.hosts.Plan(r.WithContext(ctx), stack.Name, auth.Identity(r))
+	plan, refused, words := h.Deploys.Plan(r.WithContext(ctx), stack.Name, auth.Identity(r))
 	if refused != "" {
 		writeError(w, hostRefusalStatus(refused), refusalText("plan was refused", refused, words, "No operation was started."))
 		return
@@ -447,7 +425,7 @@ func (h *stackHandler) acceptData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		writeStackLookupError(w, name, err)
 		return
@@ -457,6 +435,6 @@ func (h *stackHandler) acceptData(w http.ResponseWriter, r *http.Request) {
 	}
 	r = confirmTakeOver(r, in.TakeOverVolumes)
 	h.hostAnswer(w, r, "accept data", func(r *http.Request) HostRun {
-		return h.hosts.RunAcceptData(r, stack.Name, auth.Identity(r), in.Services, in.Confirm, in.MayBeWriting, in.StartFresh)
+		return h.Deploys.RunAcceptData(r, stack.Name, auth.Identity(r), in.Services, in.Confirm, in.MayBeWriting, in.StartFresh)
 	})
 }

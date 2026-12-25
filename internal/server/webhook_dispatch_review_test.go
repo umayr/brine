@@ -3,36 +3,21 @@ package server
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"path/filepath"
 	"testing"
 
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-type firstLookupFailure struct {
-	*store.FSStore
-	calls int
-}
-
-func (s *firstLookupFailure) List() ([]*store.Stack, error) {
-	s.calls++
-	if s.calls == 1 {
-		return nil, errors.New("transient metadata failure")
-	}
-	return s.FSStore.List()
-}
 func TestDispatcherNeverAdmitsUsingAnEmptyLockIdentity(t *testing.T) {
 	s, st, _, logPath := dispatcherServer(t)
 	stack, _ := st.Get("example")
-	wrapped := &firstLookupFailure{FSStore: st}
-	s.store = wrapped
+	testutil.Unlisted(t, st)
 	d := s.webhookDispatcher.(*webhookDispatcher)
 	result := d.Execute(context.Background(), webhooks.Trigger{StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: "restart"}, webhooks.IncomingRequest{ID: "req_initial_lookup_failure"})
-	// The run looks the stack up again only to name it in the journal.
-	if result.Status != "rejected" || wrapped.calls == 0 {
-		t.Fatal("transient lookup led to unsafe admission", result, wrapped.calls)
+	if result.Status != "rejected" {
+		t.Fatal("a failed lookup led to unsafe admission", result)
 	}
 	if logPath.sent() != 0 {
 		t.Fatal("lookup failure executed child")
@@ -40,7 +25,7 @@ func TestDispatcherNeverAdmitsUsingAnEmptyLockIdentity(t *testing.T) {
 }
 func TestOperationJournalCapacityRejectsBeforeExecution(t *testing.T) {
 	s, st, _, logPath := dispatcherServer(t)
-	db, e := sql.Open("sqlite", filepath.Join(s.cfg.WebhooksDir(), "webhooks.db"))
+	db, e := sql.Open("sqlite", filepath.Join(s.Config.WebhooksDir(), "webhooks.db"))
 	if e != nil {
 		t.Fatal(e)
 	}

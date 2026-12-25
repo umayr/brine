@@ -3,21 +3,17 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/umayr/brine/internal/httpx"
-	"github.com/umayr/brine/internal/store"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestStackFileListUnavailableDiagnostic(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
 	for _, name := range []string{"healthy", "unavailable"} {
 		stack, err := st.Create(name, "// synthetic\n")
 		if err != nil {
@@ -25,13 +21,11 @@ func TestStackFileListUnavailableDiagnostic(t *testing.T) {
 		}
 		if name == "unavailable" {
 			meta := filepath.Join(filepath.Dir(stack.PklPath), "meta.json")
-			if err := os.WriteFile(meta, []byte(`{"git":{"folder":"/SYNTHETIC_PRIVATE_WORKSPACE"}}`), 0600); err != nil {
-				t.Fatal(err)
-			}
+			testutil.Write(t, meta, `{"git":{"folder":"/SYNTHETIC_PRIVATE_WORKSPACE"}}`)
 		}
 	}
 	r := chi.NewRouter()
-	Mount(r, nil, st, nil, nil, httpx.Timeouts{}, 0)
+	mount(t, r, Deps{Stacks: st})
 	for _, tc := range []struct {
 		name   string
 		status int

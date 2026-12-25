@@ -11,7 +11,7 @@ import (
 	"github.com/umayr/brine/dill/internal/config"
 )
 
-func withConfigLoader(t *testing.T, fn func(context.Context, string) (*config.DillConfig, error)) {
+func withConfigLoader(t *testing.T, fn func(context.Context, string, bool) (*config.DillConfig, error)) {
 	t.Helper()
 	old := configLoader
 	configLoader = fn
@@ -19,7 +19,7 @@ func withConfigLoader(t *testing.T, fn func(context.Context, string) (*config.Di
 }
 
 func TestResolveLabelStackFallback(t *testing.T) {
-	withConfigLoader(t, func(context.Context, string) (*config.DillConfig, error) {
+	withConfigLoader(t, func(context.Context, string, bool) (*config.DillConfig, error) {
 		return nil, errors.New("broken config")
 	})
 
@@ -36,7 +36,7 @@ func TestResolveLabelStackFallback(t *testing.T) {
 }
 
 func TestResolveLabelStackRequiresName(t *testing.T) {
-	withConfigLoader(t, func(context.Context, string) (*config.DillConfig, error) {
+	withConfigLoader(t, func(context.Context, string, bool) (*config.DillConfig, error) {
 		return nil, errors.New("broken config")
 	})
 
@@ -50,7 +50,7 @@ func TestResolveLabelStackRequiresName(t *testing.T) {
 }
 
 func TestResolveLabelStackUsesConfig(t *testing.T) {
-	withConfigLoader(t, func(context.Context, string) (*config.DillConfig, error) {
+	withConfigLoader(t, func(context.Context, string, bool) (*config.DillConfig, error) {
 		return &config.DillConfig{Name: "app", Engine: "docker"}, nil
 	})
 
@@ -81,7 +81,7 @@ func TestResolveLabelStackMissingFastPathIsNarrow(t *testing.T) {
 		t.Fatal("cannot provision synthetic entries")
 	}
 	calls := 0
-	withConfigLoader(t, func(context.Context, string) (*config.DillConfig, error) { calls++; return testConfig(), nil })
+	withConfigLoader(t, func(context.Context, string, bool) (*config.DillConfig, error) { calls++; return testConfig(), nil })
 	opts := commandOptions{ConfigFile: missing, ConfigFileSet: true, StackName: "demo", StackNameSet: true, Engine: "docker", EngineSocket: "/run/synthetic.sock", EngineSocketSet: true}
 	st, err := resolveLabelStack(context.Background(), opts)
 	if err != nil || st.Config != nil || calls != 0 {

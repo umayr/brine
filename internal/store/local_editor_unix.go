@@ -13,14 +13,6 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// LocalEditorWorkspace is deliberately separate from the root-file API. It
-// exposes only existing nested modules of Brine-managed local stacks.
-type LocalEditorWorkspace interface {
-	LocalEditorFiles(name string) ([]string, error)
-	ReadLocalEditorFile(name, filename string) (string, error)
-	WriteLocalEditorFile(name, filename, content string) error
-}
-
 func nestedComponents(filename string) ([]string, error) {
 	if strings.Contains(filename, `\`) || path.Clean(filename) != filename || strings.HasPrefix(filename, "/") || !strings.Contains(filename, "/") || !strings.HasSuffix(filename, ".pkl") {
 		return nil, fmt.Errorf("invalid nested module path")

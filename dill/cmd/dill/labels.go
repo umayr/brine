@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/log"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // labelStack is the minimum context needed to operate on a stack from its
@@ -21,7 +22,7 @@ type labelStack struct {
 }
 
 // resolveLabelStack loads the config when possible and falls back to
-// -p/--stack-name + --engine when it cannot be parsed. Without an explicit
+// -p + --engine when it cannot be parsed. Without an explicit
 // stack name there is no way to identify the stack, so the load error is
 // returned with a hint.
 func resolveLabelStack(ctx context.Context, opts commandOptions) (*labelStack, error) {
@@ -55,13 +56,22 @@ func resolveLabelStack(ctx context.Context, opts commandOptions) (*labelStack, e
 		return nil, config.ErrSecretUnavailable
 	}
 	if opts.StackName == "" {
-		return nil, fmt.Errorf("%w\nhint: pass -p/--stack-name (and --engine if needed) to operate from container labels", err)
+		return nil, fmt.Errorf("%w\nhint: pass -p (and --engine if needed) to operate from container labels", err)
 	}
 	if opts.Engine == "" {
 		logger.Warn("config unavailable; assuming podman", "hint", "pass --engine docker if the stack uses docker")
 	}
 	logger.Debug("config unavailable; operating from container labels", "err", err)
 	return &labelStack{Name: opts.StackName, Engine: opts.Engine}, nil
+}
+
+// open opens the stack's engine.
+func (s *labelStack) open(ctx context.Context, opts commandOptions) (orchestrator.Engine, error) {
+	var files *config.SecretFiles
+	if s.Config != nil {
+		files = s.Config.Files
+	}
+	return newEngine(ctx, s.Engine, opts, files)
 }
 
 // requireConfig rejects commands that need service-to-container mapping when

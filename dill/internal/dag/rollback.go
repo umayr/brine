@@ -15,17 +15,6 @@ import (
 // after a good update. It is not the deployment's: that one may have run out.
 const restoreTimeout = 2 * time.Minute
 
-// Rollback makes Run keep each container it replaces, renamed and stopped,
-// until the whole run is ready, and put them all back if it is not. It takes
-// precedence over KeepOnCancel. The caller must refuse what cannot be put back:
-// network owners and their consumers, jobs and removals.
-func (g *Graph) Rollback(on bool) { g.rollback = on }
-
-// BeforePutBack is called when a run with Rollback has failed, after the
-// containers it created are removed and before a previous one is started
-// again: what the caller changed for the new containers goes back here.
-func (g *Graph) BeforePutBack(f func(context.Context) error) { g.undo = f }
-
 // RolledBackError is a failed run after which every replaced container is back.
 type RolledBackError struct {
 	Services []string
@@ -68,11 +57,7 @@ func observeReplaced(ctx context.Context, engine orchestrator.Engine, service, n
 
 // setAside renames a stopped container out of the way of its replacement.
 func (r replaced) setAside(ctx context.Context, engine orchestrator.Engine) error {
-	renamer, ok := engine.(orchestrator.RenameEngine)
-	if !ok {
-		return errors.New("this engine cannot rename containers, which rollback needs")
-	}
-	return renamer.RenameContainer(ctx, r.id, orchestrator.PreviousName(r.name, r.running))
+	return engine.RenameContainer(ctx, r.id, orchestrator.PreviousName(r.name, r.running))
 }
 
 // putBack restores the containers, in the order they were replaced. It goes by
@@ -109,11 +94,7 @@ func (r replaced) putBack(ctx context.Context, engine orchestrator.Engine, stack
 				return err
 			}
 		}
-		renamer, ok := engine.(orchestrator.RenameEngine)
-		if !ok {
-			return errors.New("this engine cannot rename containers")
-		}
-		if err := renamer.RenameContainer(ctx, r.id, r.name); err != nil {
+		if err := engine.RenameContainer(ctx, r.id, r.name); err != nil {
 			return fmt.Errorf("rename the previous container back: %w", err)
 		}
 	}

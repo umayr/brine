@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
@@ -21,10 +22,10 @@ func foreignUnknown(t *testing.T, target string, services ...string) *deployRig 
 	t.Helper()
 	r := dataRig(t, target)
 	for _, service := range services {
-		r.host.dataUnknown = append(r.host.dataUnknown, &agentapi.UnknownData{Service: service, SnapshotId: savedID, RequestId: otherRequest})
+		r.host.DataUnknown = append(r.host.DataUnknown, &agentapi.UnknownData{Service: service, SnapshotId: savedID, RequestId: otherRequest})
 	}
-	r.host.saved[0].RequestId = otherRequest
-	r.host.saved = append(r.host.saved, &agentapi.DataSnapshot{Id: safetyID, Service: "web", State: "saved", ImageId: "sha256:new", Kind: "safety", RequestId: otherRequest})
+	r.host.Saved[0].RequestId = otherRequest
+	r.host.Saved = append(r.host.Saved, &agentapi.DataSnapshot{Id: safetyID, Service: "web", State: "saved", ImageId: "sha256:new", Kind: "safety", RequestId: otherRequest})
 	return r
 }
 
@@ -53,11 +54,11 @@ func TestUnknownDataBrineHasNoRestoreOf(t *testing.T) {
 			if !strings.Contains(review, "data-host-may-be-writing") || strings.Contains(review, "data-host-data-unknown") {
 				t.Fatalf("accept: %s", review)
 			}
-			applies := r.host.applies
-			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "confirm": {"web"}}); w.Code != 200 || r.host.applies != applies+1 {
+			applies := r.host.Applies
+			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "confirm": {"web"}}); w.Code != 200 || r.host.Applies != applies+1 {
 				t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 			}
-			if got := r.host.applied.GetRequest().GetAcceptData(); len(got) != 1 || got[0] != "web" {
+			if got := r.host.Applied.GetRequest().GetAcceptData(); len(got) != 1 || got[0] != "web" {
 				t.Fatalf("applied: %v", got)
 			}
 			if page := r.page("/stacks/web"); strings.Contains(page, "data-data-unknown") {
@@ -92,14 +93,14 @@ func TestDeletedDataStartsFresh(t *testing.T) {
 					t.Fatalf("review says %q: %s", not, review)
 				}
 			}
-			id, applies := requestID(t, review), r.host.applies
-			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); w.Code == 200 || r.host.applies != applies {
+			id, applies := requestID(t, review), r.host.Applies
+			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); w.Code == 200 || r.host.Applies != applies {
 				t.Fatalf("without the name: %d", w.Code)
 			}
-			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 200 || r.host.applies != applies+1 {
+			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 200 || r.host.Applies != applies+1 {
 				t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 			}
-			sent := r.host.applied.GetRequest()
+			sent := r.host.Applied.GetRequest()
 			if strings.Join(sent.GetAcceptData(), ",") != "web" || strings.Join(sent.GetSkipSnapshots(), ",") != "web" {
 				t.Fatalf("applied: %v", sent)
 			}
@@ -115,22 +116,22 @@ func TestStartFreshOverTheAPI(t *testing.T) {
 	if note := r.handler.DataUnknownNote("web"); !strings.Contains(note, "start_fresh") {
 		t.Fatalf("note: %s", note)
 	}
-	applies := r.host.applies
-	if _, err := r.handler.AutomateHostAccept(context.Background(), "web", "api", []string{"web"}, "web", true, true); err != nil || r.host.applies != applies+1 {
+	applies := r.host.Applies
+	if _, err := r.handler.Deploys.Accept(context.Background(), "web", "api", []string{"web"}, "web", true, true); err != nil || r.host.Applies != applies+1 {
 		t.Fatalf("start fresh: %v", err)
 	}
-	if sent := r.host.applied.GetRequest(); strings.Join(sent.GetSkipSnapshots(), ",") != "web" {
+	if sent := r.host.Applied.GetRequest(); strings.Join(sent.GetSkipSnapshots(), ",") != "web" {
 		t.Fatalf("applied: %v", sent)
 	}
 
 	r = foreignUnknown(t, "paired", "web")
-	r.host.dataUnknown[0].ServiceCreated = true
+	r.host.DataUnknown[0].ServiceCreated = true
 	r.plan(nil)
 	if page := r.page("/stacks/web"); strings.Contains(page, "data-unknown-fresh") {
 		t.Fatalf("page: %s", page)
 	}
-	applies = r.host.applies
-	if _, err := r.handler.AutomateHostAccept(context.Background(), "web", "api", []string{"web"}, "web", true, true); !errors.Is(err, hostdeploy.ErrDataRequest) || r.host.applies != applies {
+	applies = r.host.Applies
+	if _, err := r.handler.Deploys.Accept(context.Background(), "web", "api", []string{"web"}, "web", true, true); !errors.Is(err, hostdeploy.ErrDataRequest) || r.host.Applies != applies {
 		t.Fatalf("with a container: %v", err)
 	}
 }
@@ -159,7 +160,7 @@ func TestTwoUnknownServicesAreBothGivenAWayOn(t *testing.T) {
 	if sent := r.lastPlanned(); sent.GetRestore()["web"] != savedID || len(sent.GetAcceptData()) != 1 {
 		t.Fatalf("sent: %v", sent)
 	}
-	if _, err := r.handler.AutomateHostRestore(context.Background(), "web", "api", "web", savedID, "web", false, true); !errors.Is(err, hostdeploy.ErrUnrecordedSnapshot) {
+	if _, err := r.handler.Deploys.Restore(context.Background(), "web", "api", "web", savedID, "web", false, true); !errors.Is(err, hostdeploy.ErrUnrecordedSnapshot) {
 		t.Fatal(err)
 	}
 }
@@ -167,7 +168,7 @@ func TestTwoUnknownServicesAreBothGivenAWayOn(t *testing.T) {
 // A start refused over unknown data shows the ways on where it was refused.
 func TestRefusedStartShowsTheWaysOn(t *testing.T) {
 	r := foreignUnknown(t, "paired", "web")
-	r.host.refusal = &agentapi.Refusal{Reason: "data_unknown", DataUnknown: r.host.dataUnknown}
+	r.host.Refusal = &agentapi.Refusal{Reason: "data_unknown", DataUnknown: r.host.DataUnknown}
 	out := r.plan(url.Values{"action": {"start"}})
 	if !strings.Contains(out, `data-data-unknown="web"`) || !strings.Contains(out, "data-unknown-accept") {
 		t.Fatalf("notice: %s", out)
@@ -178,7 +179,7 @@ func TestRefusedStartShowsTheWaysOn(t *testing.T) {
 func TestNotedUnknownDataIsForgottenOnceTheHostDropsIt(t *testing.T) {
 	r := foreignUnknown(t, "paired", "web")
 	r.plan(nil)
-	r.host.dataUnknown = nil
+	r.host.DataUnknown = nil
 	r.plan(nil)
 	if page := r.page("/stacks/web"); strings.Contains(page, "data-data-unknown") {
 		t.Fatalf("page: %s", page)
@@ -189,21 +190,21 @@ func TestNotedUnknownDataIsForgottenOnceTheHostDropsIt(t *testing.T) {
 func TestAcceptUnknownDataOverTheAPI(t *testing.T) {
 	r := foreignUnknown(t, "paired", "web")
 	r.plan(nil)
-	applies := r.host.applies
+	applies := r.host.Applies
 	accept := func(confirm string, writing bool) error {
-		_, err := r.handler.AutomateHostAccept(context.Background(), "web", "api", []string{"web"}, confirm, writing, false)
+		_, err := r.handler.Deploys.Accept(context.Background(), "web", "api", []string{"web"}, confirm, writing, false)
 		return err
 	}
-	if err := accept("web", false); !errors.Is(err, ErrMayBeWriting) || r.host.applies != applies {
+	if err := accept("web", false); !errors.Is(err, deploys.ErrMayBeWriting) || r.host.Applies != applies {
 		t.Fatalf("without the warning: %v", err)
 	}
-	if err := accept("", true); !errors.Is(err, hostdeploy.ErrConfirmStack) || r.host.applies != applies {
+	if err := accept("", true); !errors.Is(err, hostdeploy.ErrConfirmStack) || r.host.Applies != applies {
 		t.Fatalf("without the name: %v", err)
 	}
 	if note := r.handler.DataUnknownNote("web"); !strings.Contains(note, savedID) || !strings.Contains(note, safetyID) || !strings.Contains(note, "may still be writing") {
 		t.Fatalf("note: %s", note)
 	}
-	if err := accept("web", true); err != nil || r.host.applies != applies+1 {
+	if err := accept("web", true); err != nil || r.host.Applies != applies+1 {
 		t.Fatalf("accept: %v", err)
 	}
 }

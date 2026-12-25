@@ -3,8 +3,6 @@ package server
 import (
 	"context"
 	"fmt"
-	"io"
-	"net"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -17,17 +15,18 @@ import (
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
-	"github.com/umayr/brine/dill/host"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -53,13 +52,11 @@ func TestPairedWebhookDeploys(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(short) })
-	socket := pairedProxy(t, filepath.Join(short, "e.sock"), strings.TrimPrefix(address, "tcp://"))
+	socket := hosttest.UnixProxy(t, filepath.Join(short, "e.sock"), strings.TrimPrefix(address, "tcp://"))
 	folders := map[string]string{}
 	for _, name := range []string{"state", "secrets", "pkl", "snapshots"} {
 		folders[name] = filepath.Join(short, name)
-		if err := os.Mkdir(folders[name], 0o700); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.Mkdir(folders[name], 0o700))
 	}
 	opened, err := host.Open(t.Context(), host.Options{Engine: host.Docker, Socket: "unix://" + socket, StateDir: folders["state"], SecretsDir: folders["secrets"], PklPath: pkl, PklCacheDir: folders["pkl"]})
 	if err != nil {
@@ -110,29 +107,22 @@ func TestPairedWebhookDeploys(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, st, _, _ := dispatcherServer(t)
-	s.EnableHosts(manager, manager)
-	s.configureWebhookProducers()
+	s = remake(t, s, pairedWith(manager, manager))
 	runCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go s.webhooks.RunTriggers(runCtx, s.webhookDispatcher)
 
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000)
 	plain, gitName := "b4d-plain-"+suffix, "b4d-git-"+suffix
-	t.Cleanup(func() { removeStackResources(t, address, plain, gitName) })
+	t.Cleanup(func() { hosttest.RemoveStacks(t, address, plain, gitName) })
 	project := func(secs string) string {
 		return fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = \"docker\"\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", %q)\n    }\n  }\n}\n", secs)
 	}
 
 	// A workspace stack.
-	if _, err := st.Create(plain, project("3600")); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.WriteFile(plain, "dill.pkl", string(schema)); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.SetHost(plain, hostID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Create(t, st, plain, project("3600"))
+	testutil.OK(t, st.WriteFile(plain, "dill.pkl", string(schema)))
+	testutil.OK(t, st.SetHost(plain, hostID))
 	// A Git stack, with an origin on this machine.
 	home := t.TempDir()
 	origin := filepath.Join(t.TempDir(), "origin")
@@ -146,29 +136,20 @@ func TestPairedWebhookDeploys(t *testing.T) {
 		}
 	}
 	commit := func(secs, message string) {
-		if err := os.WriteFile(filepath.Join(origin, "compose.pkl"), []byte(project(secs)), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.Write(t, filepath.Join(origin, "compose.pkl"), project(secs))
 		runGit("-C", origin, "add", ".")
 		runGit("-C", origin, "commit", "-m", message)
 	}
 	runGit("init", "-b", "main", origin)
-	if err := os.WriteFile(filepath.Join(origin, "dill.pkl"), schema, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.WriteFile(filepath.Join(origin, "dill.pkl"), schema, 0o600))
 	commit("3600", "first")
-	repo, err := st.RepoDir(gitName)
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo := testutil.Repo(t, st, gitName)
 	_ = os.MkdirAll(filepath.Dir(repo), 0o700)
 	runGit("clone", origin, repo)
 	if _, err := st.CreateFromGit(gitName, &store.GitSource{URL: origin, Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetHost(gitName, hostID); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, st.SetHost(gitName, hostID))
 
 	hookFor := func(stackName, action string) (id, key string) {
 		stack, _ := st.Get(stackName)
@@ -235,7 +216,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	}
 	recs := records(t, s)
 	_ = recs
-	plainRecs, _ := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")).List(plain)
+	plainRecs, _ := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys")).List(plain)
 	if len(plainRecs) != 1 || plainRecs[0].Outcome != "succeeded" || !strings.HasPrefix(plainRecs[0].Actor, "webhook: ") {
 		t.Fatalf("records: %+v", plainRecs)
 	}
@@ -265,17 +246,12 @@ func TestPairedWebhookDeploys(t *testing.T) {
 
 	// An unresolved request: left as a crash leaves it, saved as sending. The
 	// next run is refused, sends nothing and plans nothing.
-	hs := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys"))
+	hs := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys"))
 	before, _ := hs.List(plain)
-	id, err := hostdeploy.NewRequestID()
-	if err != nil {
-		t.Fatal(err)
-	}
+	id := hostdeploy.NewRequestID()
 	stuck := *before[0]
 	stuck.RequestID, stuck.State, stuck.Outcome, stuck.Result, stuck.Reason, stuck.CreatedAt = id, hostdeploy.StateSending, "", nil, "", time.Now().UTC()
-	if err := hs.Save(&stuck); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, hs.Save(&stuck))
 	if row := fire(deployID, deployKey); row.Status != "rejected" || row.Reason != "unresolved_request" {
 		t.Fatalf("while unresolved: %+v", row)
 	}
@@ -301,7 +277,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 		t.Fatalf("journal: %d syncs, %d refusals", syncs, refused)
 	}
 	// Dill has never heard of it, so it can be fenced; then the stack runs again.
-	svc := hostdeploy.New(manager, hs, nil)
+	svc := hosttest.Requester(t, manager, hs)
 	if _, err := svc.Fence(t.Context(), plain, id); err != nil {
 		t.Fatal(err)
 	}
@@ -349,50 +325,6 @@ func TestPairedWebhookDeploys(t *testing.T) {
 		got := states()
 		if (want == "" && len(got) != 0) || (want != "" && (len(got) != 1 || got[0] != want)) {
 			t.Fatalf("after API %s: %v", action, got)
-		}
-	}
-}
-
-func pairedProxy(t *testing.T, socket, to string) string {
-	t.Helper()
-	listener, err := net.Listen("unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { listener.Close() })
-	go func() {
-		for {
-			in, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			out, err := net.Dial("tcp", to)
-			if err != nil {
-				in.Close()
-				continue
-			}
-			go func() { _, _ = io.Copy(out, in); out.Close() }()
-			go func() { _, _ = io.Copy(in, out); in.Close() }()
-		}
-	}()
-	return socket
-}
-
-func removeStackResources(t *testing.T, address string, stacks ...string) {
-	docker, err := client.NewClientWithOpts(client.WithHost(address), client.WithAPIVersionNegotiation())
-	if err != nil {
-		return
-	}
-	defer docker.Close()
-	for _, stack := range stacks {
-		match := filters.NewArgs(filters.Arg("label", "dill.stack="+stack))
-		list, _ := docker.ContainerList(context.Background(), container.ListOptions{All: true, Filters: match})
-		for _, c := range list {
-			_ = docker.ContainerRemove(context.Background(), c.ID, container.RemoveOptions{Force: true, RemoveVolumes: true})
-		}
-		nets, _ := docker.NetworkList(context.Background(), network.ListOptions{Filters: match})
-		for _, n := range nets {
-			_ = docker.NetworkRemove(context.Background(), n.ID)
 		}
 	}
 }

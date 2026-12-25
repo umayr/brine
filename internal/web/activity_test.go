@@ -13,10 +13,12 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -25,14 +27,14 @@ var activityNow = time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 func hexOf(c string, n int) string { return strings.Repeat(c, n) }
 
 func TestActivityWebhookRecords(t *testing.T) {
-	req := func(id, status, outcome string) webhooks.IncomingRequest {
+	req := func(id string, status webhooks.RequestStatus, outcome webhooks.Outcome) webhooks.IncomingRequest {
 		return webhooks.IncomingRequest{ID: id, TriggerID: "trg_1", Status: status, Outcome: outcome, Reason: "r", CreatedAt: activityNow, UpdatedAt: activityNow,
 			Binding: webhooks.Trigger{Name: "nightly", StackID: "s_1", TargetID: "t_local", Action: "deploy"}}
 	}
 	names := activityNames{Stacks: map[string]string{"s_1": "alpha"}, LocalTarget: "t_local"}
 	cases := map[string]string{"accepted": outPending, "running": outPending, "completed": outUnknown, "rejected": outRefused, "unknown": outUnknown, "cancelled": outRefused, "weird": outUnknown}
 	for status, want := range cases {
-		r := webhookRecords([]webhooks.IncomingRequest{req("req_"+status, status, "")}, names)[0]
+		r := webhookRecords([]webhooks.IncomingRequest{req("req_"+status, webhooks.RequestStatus(status), "")}, names)[0]
 		if r.Outcome != want {
 			t.Errorf("%s: outcome %q, want %q", status, r.Outcome, want)
 		}
@@ -126,51 +128,41 @@ type activityHarness struct {
 
 // withDeploys turns host deploys on over a store holding recs, all of them for
 // the stack alpha. The directory is the record store's, for corrupting it.
-func withDeploys(t *testing.T, recs ...*hostdeploy.Record) (func(*Handler, store.StackStore), string) {
+func withDeploys(t *testing.T, recs ...*hostdeploy.Record) (func(*Handler, *store.FSStore), string) {
 	t.Helper()
 	dir := t.TempDir()
 	st := hostdeploy.NewStore(dir)
 	for _, r := range recs {
 		r.Stack = "alpha"
-		if err := st.Save(r); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, st.Save(r))
 	}
-	return func(h *Handler, _ store.StackStore) { h.EnableHostDeploys(hostdeploy.New(nil, st, nil)) }, dir
+	return func(h *Handler, _ *store.FSStore) { enableDeploys(t, h, hosttest.Requests(nil, st), false) }, dir
 }
 
 // breakFolder makes the folder of the records unreadable.
 func breakFolder(t *testing.T, dir string) {
 	t.Helper()
-	if err := errors.Join(os.RemoveAll(dir), os.WriteFile(dir, nil, 0o600)); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, errors.Join(os.RemoveAll(dir), os.WriteFile(dir, nil, 0o600)))
 }
 
-func newActivityHarness(t *testing.T, mutate func(*Handler, store.StackStore)) *activityHarness {
+func newActivityHarness(t *testing.T, mutate func(*Handler, *store.FSStore)) *activityHarness {
 	t.Helper()
-	fs, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	fs := testutil.Stacks(t, "")
 	for _, name := range []string{"alpha", "beta"} {
 		if _, err := fs.Create(name, fmt.Sprintf("config {\n  name = %q\n}\n", name)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	const password, token = "test-only-password", "test-only-token"
-	authn, err := auth.New(auth.Config{User: "admin", Password: password, APIToken: token})
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := &Handler{auth: authn, store: fs}
+	authn := testutil.Auth(t, auth.Config{User: "admin", Password: password, APIToken: token})
+	h := newHandler(t, Deps{Auth: authn, Stacks: fs})
 	if mutate != nil {
 		mutate(h, fs)
 	}
 	r := chi.NewRouter()
 	r.Use(authn.Middleware)
 	r.Post("/login", authn.HandleLogin)
-	Mount(r, h, httpx.Timeouts{})
+	h.Mount(r)
 	login := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(url.Values{"user": {"admin"}, "password": {password}}.Encode()))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
@@ -197,7 +189,7 @@ func (a *activityHarness) session(path string) *httptest.ResponseRecorder {
 }
 
 func TestActivityPageListsSourcesAndDetail(t *testing.T) {
-	rec := hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", revID(1), time.Hour, "")
+	rec := hosttest.Record(hostdeploy.LocalHost, "up", "failed", "workspace", hosttest.RevID(1), time.Hour, "")
 	deploys, _ := withDeploys(t, rec)
 	a := newActivityHarness(t, deploys)
 	w := a.session("/activity")
@@ -213,25 +205,16 @@ func TestActivityPageListsSourcesAndDetail(t *testing.T) {
 	if strings.Contains(body, "data-activity-unavailable") {
 		t.Error("nothing is unavailable here")
 	}
-	d := a.session("/activity/" + a.handler.readActivity(httptest.NewRequest("GET", "/", nil).Context(), time.Now()).Records[0].ID)
+	d := a.session("/activity/" + a.handler.activity.readActivity(httptest.NewRequest("GET", "/", nil).Context(), time.Now()).Records[0].ID)
 	if d.Code != 200 || !strings.Contains(d.Body.String(), rec.RequestID) {
 		t.Errorf("detail status %d, or it lacks the request ID", d.Code)
 	}
 }
 
-func TestActivityOffAndUnreadableSourcesAreNotEmpty(t *testing.T) {
-	t.Run("host deploys off", func(t *testing.T) {
-		a := newActivityHarness(t, nil)
-		body := a.session("/activity").Body.String()
-		if !strings.Contains(body, "Deploys to hosts are off.") || !strings.Contains(body, `data-activity-off="deploys"`) {
-			t.Error("host deploys off is not stated")
-		}
-	})
+func TestActivityUnreadableSourcesAreNotEmpty(t *testing.T) {
 	t.Run("unreadable deploy record", func(t *testing.T) {
-		deploys, dir := withDeploys(t, hostRecord(hostdeploy.LocalHost, "up", "succeeded", "workspace", revID(1), time.Hour, ""))
-		if err := os.WriteFile(filepath.Join(dir, "alpha", strings.Repeat("f", 32)+".json"), []byte("{"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		deploys, dir := withDeploys(t, hosttest.Record(hostdeploy.LocalHost, "up", "succeeded", "workspace", hosttest.RevID(1), time.Hour, ""))
+		testutil.Write(t, filepath.Join(dir, "alpha", strings.Repeat("f", 32)+".json"), "{")
 		a := newActivityHarness(t, deploys)
 		body := a.session("/activity").Body.String()
 		if !strings.Contains(body, `data-activity-unavailable="deploys"`) || !strings.Contains(body, "Not every deploy record of alpha could be read.") {
@@ -264,11 +247,11 @@ func TestActivityOffAndUnreadableSourcesAreNotEmpty(t *testing.T) {
 func TestActivityFiltersAndPagingOverHTTP(t *testing.T) {
 	var rows []*hostdeploy.Record
 	for i := 0; i < 120; i++ {
-		outcome := "succeeded"
+		outcome := hostdeploy.OutcomeSucceeded
 		if i >= 118 {
-			outcome = "unknown"
+			outcome = hostdeploy.OutcomeUnknown
 		}
-		rows = append(rows, hostRecord(hostdeploy.LocalHost, "restart", outcome, "workspace", "", time.Duration(i+1)*time.Minute, ""))
+		rows = append(rows, hosttest.Record(hostdeploy.LocalHost, "restart", outcome, "workspace", "", time.Duration(i+1)*time.Minute, ""))
 	}
 	deploys, _ := withDeploys(t, rows...)
 	a := newActivityHarness(t, deploys)
@@ -304,13 +287,10 @@ func TestActivityFiltersAndPagingOverHTTP(t *testing.T) {
 func TestActivityDenial(t *testing.T) {
 	a := newActivityHarness(t, nil)
 	valid := "/activity/" + hashID("d", hexOf("9", 32))
-	noAuth, err := auth.New(auth.Config{NoAuth: true})
-	if err != nil {
-		t.Fatal(err)
-	}
+	noAuth := testutil.Auth(t, auth.Config{NoAuth: true})
 	local := chi.NewRouter()
 	local.Use(noAuth.Middleware)
-	Mount(local, &Handler{auth: noAuth, store: a.handler.store}, httpx.Timeouts{})
+	newHandler(t, Deps{Auth: noAuth, Stacks: a.handler.Stacks}).Mount(local)
 	for _, path := range []string{"/activity", valid} {
 		if w := a.get(path, nil); w.Code != http.StatusUnauthorized && w.Code != http.StatusFound && w.Code != http.StatusSeeOther {
 			t.Errorf("anonymous %s: %d", path, w.Code)
@@ -358,7 +338,7 @@ func TestActivityWebhookSourceStates(t *testing.T) {
 	t.Run("readable and empty", func(t *testing.T) {
 		svc := open(t)
 		defer svc.Close()
-		a := newActivityHarness(t, func(h *Handler, _ store.StackStore) { h.webhooks = svc })
+		a := newActivityHarness(t, func(h *Handler, _ *store.FSStore) { h.Webhooks = svc })
 		body := a.session("/activity").Body.String()
 		if strings.Contains(body, `data-activity-off="webhooks"`) || strings.Contains(body, `data-activity-unavailable="webhooks"`) || !strings.Contains(body, `data-source="webhooks" data-state="ok"`) {
 			t.Error("an empty readable webhook store is neither off nor unavailable")
@@ -367,16 +347,16 @@ func TestActivityWebhookSourceStates(t *testing.T) {
 	t.Run("unreadable", func(t *testing.T) {
 		svc := open(t)
 		svc.Close()
-		a := newActivityHarness(t, func(h *Handler, _ store.StackStore) { h.webhooks = svc })
+		a := newActivityHarness(t, func(h *Handler, _ *store.FSStore) { h.Webhooks = svc })
 		body := a.session("/activity").Body.String()
-		if !strings.Contains(body, `data-activity-unavailable="webhooks"`) || !strings.Contains(body, `data-activity-off="deploys"`) {
+		if !strings.Contains(body, `data-activity-unavailable="webhooks"`) {
 			t.Error("a closed webhook store must be flagged while other sources render")
 		}
 	})
 }
 
 func TestActivityWordingDoesNotOverclaim(t *testing.T) {
-	d := deployRecords([]*hostdeploy.Record{hostRecord(hostdeploy.LocalHost, "up", "succeeded", "workspace", "", time.Hour, "")}, func(string) string { return "x" }, time.Now().UTC(), time.Hour)[0]
+	d := deployRecords([]*hostdeploy.Record{hosttest.Record(hostdeploy.LocalHost, "up", "succeeded", "workspace", "", time.Hour, "")}, func(string) string { return "x" }, time.Now().UTC(), time.Hour)[0]
 	if d.Label != "Succeeded" || !strings.Contains(d.Note, "Brine did not check the target afterwards") {
 		t.Errorf("deploy label %q note %q", d.Label, d.Note)
 	}
@@ -411,9 +391,9 @@ func TestActivityNameFailureIsNoted(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer svc.Close()
-	a := newActivityHarness(t, func(h *Handler, _ store.StackStore) {
-		h.webhooks = svc
-		h.webhookDispatcher = failingNames{}
+	a := newActivityHarness(t, func(h *Handler, _ *store.FSStore) {
+		h.Webhooks = svc
+		h.Triggers = failingNames{}
 	})
 	if body := a.session("/activity").Body.String(); !strings.Contains(body, `data-activity-note="webhook-names"`) {
 		t.Error("failed name resolution is not noted")
@@ -422,15 +402,15 @@ func TestActivityNameFailureIsNoted(t *testing.T) {
 
 func TestActivityHiddenWithoutSignIn(t *testing.T) {
 	noAuth, _ := auth.New(auth.Config{NoAuth: true})
-	h := &Handler{auth: noAuth}
-	for _, p := range h.palettePages() {
+	h := newHandler(t, Deps{Auth: noAuth})
+	for _, p := range h.home.palettePages() {
 		if p.Label == "Activity" {
 			t.Error("palette offers Activity without sign-in")
 		}
 	}
 	a := newActivityHarness(t, nil)
 	found := false
-	for _, p := range a.handler.palettePages() {
+	for _, p := range a.handler.home.palettePages() {
 		found = found || p.Label == "Activity"
 	}
 	if !found {

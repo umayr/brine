@@ -11,18 +11,15 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A workspace stack keeps a config it binds, the editor leaves it as text, and
 // the archive sent to a host carries it beside the Pkl files.
 func TestWorkspaceStackFilesCarryABoundConfig(t *testing.T) {
 	r := newDeployRig(t)
-	recipes, err := store.NewFSRecipeStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.handler.recipes = recipes
+	recipes := testutil.Recipes(t, "")
+	r.handler.Recipes = recipes
 	if w := r.post("/web/stacks/web/files", url.Values{"filename": {"nginx.conf"}}); w.Code != 200 || w.Header().Get("HX-Redirect") != "/stacks/web/edit?file=nginx.conf" {
 		t.Fatalf("create: %d %q %s", w.Code, w.Header().Get("HX-Redirect"), w.Body.String())
 	}
@@ -59,7 +56,7 @@ func TestWorkspaceStackFilesCarryABoundConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src, err := r.handler.hostSource(context.Background(), stack)
+	src, err := r.handler.Deploys.Source(context.Background(), stack, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,76 +83,14 @@ func TestWorkspaceStackFilesCarryABoundConfig(t *testing.T) {
 	}
 }
 
-// A module below the top level is part of what a workspace stack deploys, on
-// this machine and on a host: the archive carries lib/x.pkl, and not what a
-// container keeps in a data folder.
-func TestWorkspaceArchiveCarriesNestedModules(t *testing.T) {
-	r := newDeployRig(t)
-	stack, _ := r.store.Get("web")
-	folder := filepath.Dir(stack.PklPath)
-	for p, c := range map[string]string{"lib/x.pkl": "x = 1\n", "lib/deep/PklProject": "p\n", "data/db/blob.bin": "binary", "data/notes.txt": "n", ".git/config.pkl": "no"} {
-		if err := os.MkdirAll(filepath.Join(folder, filepath.Dir(p)), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(folder, p), []byte(c), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	archive := func() (map[string]string, error) {
-		src, err := r.handler.hostSource(context.Background(), stack)
-		if err != nil {
-			return nil, err
-		}
-		rc, err := src.Archive()
-		if err != nil {
-			return nil, err
-		}
-		defer rc.Close()
-		got := map[string]string{}
-		tr := tar.NewReader(rc)
-		for {
-			h, err := tr.Next()
-			if err == io.EOF {
-				return got, nil
-			}
-			if err != nil {
-				return nil, err
-			}
-			b, _ := io.ReadAll(tr)
-			got[h.Name] = string(b)
-		}
-	}
-	got, err := archive()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got["lib/x.pkl"] != "x = 1\n" || got["lib/deep/PklProject"] != "p\n" || got["compose.pkl"] == "" || len(got) != 3 {
-		t.Fatalf("archive = %v", got)
-	}
-	// A module that is a link is a source that cannot be read.
-	outside := filepath.Join(t.TempDir(), "o.pkl")
-	os.WriteFile(outside, []byte("o"), 0o600)
-	if err := os.Symlink(outside, filepath.Join(folder, "lib", "link.pkl")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := archive(); err == nil || !strings.Contains(err.Error(), "lib/link.pkl") {
-		t.Fatalf("link: %v", err)
-	}
-}
-
 // A name in the stack's folder that the editor did not make is not found by the
 // editor, and says so, rather than failing as if the stack were broken.
 func TestEditorSaysAFileThatIsNotTheStacksIsNotFound(t *testing.T) {
 	r := newDeployRig(t)
-	recipes, err := store.NewFSRecipeStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.handler.recipes = recipes
+	recipes := testutil.Recipes(t, "")
+	r.handler.Recipes = recipes
 	stack, _ := r.store.Get("web")
-	if err := os.WriteFile(filepath.Join(filepath.Dir(stack.PklPath), "acme.json"), []byte("secret"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Write(t, filepath.Join(filepath.Dir(stack.PklPath), "acme.json"), "secret")
 	w := r.do("GET", "/stacks/web/edit?file=acme.json", r.session, nil)
 	if w.Code != 404 || !strings.Contains(w.Body.String(), "not one of this stack's files") || strings.Contains(w.Body.String(), "secret") {
 		t.Fatalf("editor: %d %s", w.Code, w.Body.String())
@@ -169,13 +104,9 @@ func TestHostReviewSaysWhatTheSearchForModulesLeftOut(t *testing.T) {
 	r.store.SetHost("web", "h1")
 	stack, _ := r.store.Get("web")
 	data := filepath.Join(filepath.Dir(stack.PklPath), "data")
-	if err := os.MkdirAll(data, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.MkdirAll(data, 0o700))
 	for i := 0; i < 10100; i++ {
-		if err := os.WriteFile(filepath.Join(data, "f"+strconv.Itoa(i)), nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.WriteFile(filepath.Join(data, "f"+strconv.Itoa(i)), nil, 0o600))
 	}
 	body := r.post("/web/stacks/web/host/plan", nil).Body.String()
 	if !strings.Contains(body, "data-host-source-notes") || !strings.Contains(body, "data/ was not searched for modules: more than 10000 entries") {
@@ -188,11 +119,8 @@ func TestHostReviewSaysWhatTheSearchForModulesLeftOut(t *testing.T) {
 // sent in the archive, and what a container wrote beside it is not.
 func TestWorkspaceStackFilesCarryANestedConfig(t *testing.T) {
 	r := newDeployRig(t)
-	recipes, err := store.NewFSRecipeStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.handler.recipes = recipes
+	recipes := testutil.Recipes(t, "")
+	r.handler.Recipes = recipes
 	if w := r.post("/web/stacks/web/files", url.Values{"filename": {"conf/nginx.conf"}}); w.Code != 200 || w.Header().Get("HX-Redirect") != "/stacks/web/edit?file=conf%2Fnginx.conf" {
 		t.Fatalf("create: %d %q %s", w.Code, w.Header().Get("HX-Redirect"), w.Body.String())
 	}
@@ -216,10 +144,8 @@ func TestWorkspaceStackFilesCarryANestedConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(filepath.Dir(stack.PklPath), "conf", "cache.db"), []byte("data"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	src, err := r.handler.hostSource(context.Background(), stack)
+	testutil.Write(t, filepath.Join(filepath.Dir(stack.PklPath), "conf", "cache.db"), "data")
+	src, err := r.handler.Deploys.Source(context.Background(), stack, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

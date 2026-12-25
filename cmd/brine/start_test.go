@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // "--secure-cookies true --metrics" would run without --metrics.
@@ -36,9 +37,7 @@ func TestTheImageNeedsADataFolder(t *testing.T) {
 		{"loopback in the container", mounted, "/data", "127.0.0.1", false, true},
 	} {
 		file := filepath.Join(t.TempDir(), "mountinfo")
-		if err := os.WriteFile(file, []byte(tc.mounts), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.Write(t, file, tc.mounts)
 		said := ""
 		err := checkInImage(&config.Config{DataDir: tc.dir, Bind: tc.bind}, file, func(f string, a ...any) { said += fmt.Sprintf(f, a...) })
 		if (err != nil) != tc.refused || strings.Contains(said, "0.0.0.0") != tc.warned {

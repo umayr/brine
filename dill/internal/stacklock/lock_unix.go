@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -19,31 +18,16 @@ import (
 // Lock holds an advisory lock on a persistent file. It must not be copied.
 type Lock struct{ file *os.File }
 
-// Acquire waits for key in dir. dir must be an existing absolute, trusted,
-// shared local directory, inaccessible to untrusted writers. All participants
-// must derive exactly the same key and never unlink or replace lock files.
+// AcquireAt waits for key in dir, an opened, trusted, shared local directory
+// that untrusted writers cannot reach. The caller owns dir and must keep it
+// open until AcquireAt returns. Opens relative to it keep coordination on the
+// same directory inode if its pathname is replaced. All participants must
+// derive exactly the same key and never unlink or replace lock files, except as
+// RemoveAt says.
 // A deadline is mandatory; while waiting for the lock, cancellation and
 // deadline expiry return ctx.Err(). The deadline does not bound filesystem
 // calls, which may block or fail independently of the context.
 // This primitive does not qualify filesystems, directories, or identities.
-func Acquire(ctx context.Context, dir string, key [32]byte) (*Lock, error) {
-	if _, ok := ctx.Deadline(); !ok {
-		return nil, errors.New("stack lock requires a deadline")
-	}
-	if !filepath.IsAbs(dir) {
-		return nil, errors.New("stack lock directory must be absolute")
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	return acquire(ctx, func(name string) (int, error) {
-		return unix.Open(filepath.Join(dir, name), unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0600)
-	}, key, unix.LOCK_EX, true)
-}
-
-// AcquireAt is Acquire relative to an already opened, trusted directory. The
-// caller owns dir and must keep it open until AcquireAt returns. Relative opens
-// keep coordination on the same directory inode if its pathname is replaced.
 func AcquireAt(ctx context.Context, dir *os.File, key [32]byte) (*Lock, error) {
 	return acquireAt(ctx, dir, key, unix.LOCK_EX)
 }
@@ -71,18 +55,26 @@ func acquireAt(ctx context.Context, dir *os.File, key [32]byte, mode int) (*Lock
 
 func acquire(ctx context.Context, open func(string) (int, error), key [32]byte, mode int, wait bool) (*Lock, error) {
 	name := lockName(key)
-	fd, err := open(name)
-	if err != nil {
-		return nil, fmt.Errorf("open stack lock: %w", err)
-	}
-	f := os.NewFile(uintptr(fd), name)
-	info, err := f.Stat()
-	if err != nil {
-		f.Close()
-		return nil, fmt.Errorf("stat stack lock: %w", err)
-	}
+	var fd int
+	var f *os.File
 	var stat unix.Stat_t
-	if err := unix.Fstat(fd, &stat); err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || stat.Uid != uint32(os.Geteuid()) || stat.Nlink != 1 {
+	for {
+		var err error
+		if fd, err = open(name); err != nil {
+			return nil, fmt.Errorf("open stack lock: %w", err)
+		}
+		f = os.NewFile(uintptr(fd), name)
+		if err := unix.Fstat(fd, &stat); err != nil {
+			f.Close()
+			return nil, fmt.Errorf("stat stack lock: %w", err)
+		}
+		if stat.Nlink > 0 {
+			break
+		}
+		f.Close() // removed by RemoveAt since it was opened
+	}
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0600 || stat.Uid != uint32(os.Geteuid()) || stat.Nlink != 1 {
 		f.Close()
 		return nil, errors.New("stack lock is not a private operator-owned regular file")
 	}
@@ -145,6 +137,13 @@ func tryAcquireAt(dir *os.File, key [32]byte, mode int) (*Lock, error) {
 func ExistsAt(dir *os.File, key [32]byte) bool {
 	var stat unix.Stat_t
 	return dir != nil && unix.Fstatat(int(dir.Fd()), lockName(key), &stat, unix.AT_SYMLINK_NOFOLLOW) == nil
+}
+
+// RemoveAt removes the lock file for key, held or not. From then on the lock
+// excludes nobody: another process may hold the old file while a third locks a
+// new one. It is only for a key whose lock no longer guards anything.
+func RemoveAt(dir *os.File, key [32]byte) error {
+	return unix.Unlinkat(int(dir.Fd()), lockName(key), 0)
 }
 
 func lockName(key [32]byte) string { return hex.EncodeToString(key[:]) + ".lock" }

@@ -12,19 +12,19 @@ import (
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secretproviders"
 	"github.com/umayr/brine/internal/secrets"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // lifecycleHost lists every action Dill's host package offers from v0.27.0 on.
 func lifecycleHost() *fakeHost {
-	f := removalHost(ActionUp, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown)
+	f := removalHost("up", "start", "stop", "restart", "down", "teardown")
 	f.deploy.SecretFiles = true
 	return f
 }
 
 // succeeds gives the next apply a stream that reports success.
 func succeeds(f *fakeHost) {
-	f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: OutcomeSucceeded}}}}}
+	f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: string(OutcomeSucceeded)}}}}}
 }
 
 // secretHost answers the stack's secret requirements with one file.
@@ -47,7 +47,7 @@ func (oneValue) ManagedConnections() []secretproviders.Connection {
 func TestEveryListedActionIsOffered(t *testing.T) {
 	s, _ := setup(t, lifecycleHost())
 	got, err := s.Actions(context.Background(), "h1")
-	want := []string{ActionUp, ActionUpdate, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown}
+	want := []Action{ActionUp, ActionUpdate, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown}
 	if err != nil || len(got) != len(want) {
 		t.Fatalf("actions: %v %v", got, err)
 	}
@@ -61,7 +61,7 @@ func TestEveryListedActionIsOffered(t *testing.T) {
 // Start, restart and teardown send the project: Dill refuses them without it,
 // so they never fall back to the stack's labels.
 func TestStartRestartAndTeardownSendTheProject(t *testing.T) {
-	for _, action := range []string{ActionStart, ActionRestart, ActionTeardown} {
+	for _, action := range []Action{ActionStart, ActionRestart, ActionTeardown} {
 		f := lifecycleHost()
 		s, in := setup(t, f)
 		in.Action = action
@@ -70,7 +70,7 @@ func TestStartRestartAndTeardownSendTheProject(t *testing.T) {
 			t.Fatalf("%s: %+v %v", action, rec, err)
 		}
 		req := f.planReqs[0].GetRequest()
-		if req.GetRecipe() == nil || req.GetAction().String() != "DEPLOY_ACTION_"+map[string]string{ActionStart: "START", ActionRestart: "RESTART", ActionTeardown: "TEARDOWN"}[action] {
+		if req.GetRecipe() == nil || req.GetAction().String() != "DEPLOY_ACTION_"+map[Action]string{ActionStart: "START", ActionRestart: "RESTART", ActionTeardown: "TEARDOWN"}[action] {
 			t.Fatalf("%s sent as %v with recipe %v", action, req.GetAction(), req.GetRecipe())
 		}
 
@@ -169,23 +169,16 @@ func TestStartAndRestartWriteSecretFilesWithoutRecordingADeploy(t *testing.T) {
 	f := lifecycleHost()
 	s, in := setup(t, f)
 	dataDir := t.TempDir()
-	stacks, err := store.NewFSStore(dataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stacks.Create("web", "value = 1\n"); err != nil {
-		t.Fatal(err)
-	}
+	stacks := testutil.Stacks(t, dataDir)
+	testutil.Create(t, stacks, "web", "value = 1\n")
 	records := secretfiles.NewStore(dataDir, stacks)
-	if err := records.Set("web", "db", 0, "owner", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, records.Set("web", "db", 0, "owner", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}))
 	s.Secrets = secretfiles.NewManager(records)
 	s.Secrets.Providers = oneValue{}
 	s.Dir = dir{secretHost{f}}
 	target := secretfiles.RemoteTarget("h1")
 
-	for _, action := range []string{ActionStart, ActionRestart} {
+	for _, action := range []Action{ActionStart, ActionRestart} {
 		in.Action = action
 		f.written = 0
 		rec, err := s.Plan(context.Background(), in)
@@ -214,7 +207,7 @@ func TestStartAndRestartWriteSecretFilesWithoutRecordingADeploy(t *testing.T) {
 // through the project, so a scoped request always sends it and never runs by
 // labels; services on an action that takes the whole stack are refused.
 func TestServicesSendTheProjectAndNeverRunByLabels(t *testing.T) {
-	for _, action := range []string{ActionStart, ActionStop, ActionRestart} {
+	for _, action := range []Action{ActionStart, ActionStop, ActionRestart} {
 		f := lifecycleHost()
 		s, in := setup(t, f)
 		in.Action, in.Services = action, []string{"app"}
@@ -236,7 +229,7 @@ func TestServicesSendTheProjectAndNeverRunByLabels(t *testing.T) {
 			t.Fatalf("%s of an unreadable project: %v plans=%d", action, err, len(f.planReqs))
 		}
 	}
-	for _, action := range []string{ActionUp, ActionDown, ActionTeardown} {
+	for _, action := range []Action{ActionUp, ActionDown, ActionTeardown} {
 		f := lifecycleHost()
 		s, in := setup(t, f)
 		in.Action, in.Services = action, []string{"app"}

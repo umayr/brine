@@ -12,11 +12,13 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestMachineNameIsNeverAWrongOne(t *testing.T) {
@@ -114,23 +116,16 @@ func TestVerdictPutsTheWorstFirst(t *testing.T) {
 func quietRig(t *testing.T) (*groupsRig, *store.FSStore) {
 	t.Helper()
 	rig := newGroupsRig(t)
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	rig.handler.store = st
+	st := testutil.Stacks(t, "")
+	useStacks(t, rig.handler, st)
 	return rig, st
 }
 
 func addStack(t *testing.T, st *store.FSStore, name, host string) {
 	t.Helper()
-	if _, err := st.Create(name, "amends \"x\"\n"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.Create(t, st, name, "amends \"x\"\n")
 	if host != "" {
-		if err := st.SetHost(name, host); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, st.SetHost(name, host))
 	}
 }
 
@@ -226,7 +221,7 @@ func TestHostFilter(t *testing.T) {
 	if w := rig.do("GET", "/web/stacks?host="+id, nil, nil); w.Code == http.StatusOK {
 		t.Errorf("anonymous: %d", w.Code)
 	}
-	if w := unsigned(rig.handler.stackList, "/web/stacks?host="+id); w.Code != http.StatusNotFound {
+	if w := unsigned(rig.handler.stacks.stackList, "/web/stacks?host="+id); w.Code != http.StatusNotFound {
 		t.Errorf("no account, filtering by a paired host: %d", w.Code)
 	}
 }
@@ -289,7 +284,7 @@ func TestUsageSumLacksNothingSilently(t *testing.T) {
 
 func TestStackUsageRoute(t *testing.T) {
 	rig, st := quietRig(t)
-	rig.handler.engine = "docker"
+	rig.handler.Engine = "docker"
 	rig.local.Add(stackContainer("app", "web", "running", "Up"))
 	addStack(t, st, "app", "")
 	id, agentHandle := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ea", stackContainer("far", "web", "running", "Up")))
@@ -299,7 +294,7 @@ func TestStackUsageRoute(t *testing.T) {
 	if w := rig.do("GET", "/web/stacks/app/usage", nil, nil); w.Code == http.StatusOK {
 		t.Errorf("anonymous: %d", w.Code)
 	}
-	if w := unsigned(rig.handler.stackUsage, "/web/stacks/far/usage"); w.Code != http.StatusUnauthorized {
+	if w := unsigned(rig.handler.stacks.stackUsage, "/web/stacks/far/usage"); w.Code != http.StatusUnauthorized {
 		t.Errorf("no account on a paired host's stack: %d", w.Code)
 	}
 	if w := rig.get("/web/stacks/nope/usage"); w.Code != http.StatusNotFound {
@@ -313,9 +308,14 @@ func TestStackUsageRoute(t *testing.T) {
 	if w := rig.get("/web/stacks/far/usage"); !strings.Contains(w.Body.String(), "data-usage-note") || !strings.Contains(w.Body.String(), "does not report") || strings.Contains(w.Body.String(), "data-usage-for") {
 		t.Errorf("old agent: %d %s", w.Code, w.Body)
 	}
-	// An engine that reports no readings, as Podman, is not why a stack with no
-	// containers shows none.
-	rig.handler.engine = "podman"
+	// Podman's readings are shown as Docker's are.
+	rig.handler.Engine = "podman"
+	if w := rig.get("/web/stacks/app/usage"); !strings.Contains(w.Body.String(), "1.5%") {
+		t.Errorf("Podman: %s", w.Body)
+	}
+	// An engine that reports no readings is not why a stack with no containers
+	// shows none.
+	rig.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(struct{ engine.Engine }{rig.local}, nil), rig.handler.Stacks, t.TempDir())
 	if w := rig.get("/web/stacks/bare/usage"); !strings.Contains(w.Body.String(), "has no containers") || strings.Contains(w.Body.String(), "does not report") {
 		t.Errorf("no containers: %s", w.Body)
 	}
@@ -341,11 +341,11 @@ func TestDashboardBodyHostLoad(t *testing.T) {
 	if w := rig.do("GET", "/web/dashboard", nil, nil); w.Code == http.StatusOK {
 		t.Errorf("anonymous: %d", w.Code)
 	}
-	if body := unsigned(rig.handler.dashboardBody, "/web/dashboard").Body.String(); strings.Contains(body, `data-host-metrics="live"`) || strings.Contains(body, "alpha") {
+	if body := unsigned(rig.handler.home.dashboardBody, "/web/dashboard").Body.String(); strings.Contains(body, `data-host-metrics="live"`) || strings.Contains(body, "alpha") {
 		t.Errorf("no account got live metrics or a paired host: %s", body)
 	}
 	half, total, free := 0.5, uint64(100), uint64(25)
-	rig.handler.noteSample(hostEvent{Host: id, CPU: &half, DiskTotal: &total, DiskAvailable: &free, ServerReceivedMS: time.Now().Add(-time.Minute).UnixMilli()})
+	rig.handler.hosts.noteSample(hostEvent{Host: id, CPU: &half, DiskTotal: &total, DiskAvailable: &free, ServerReceivedMS: time.Now().Add(-time.Minute).UnixMilli()})
 	agentHandle.Stop()
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -397,13 +397,36 @@ func TestStackUsageOfAPairedHost(t *testing.T) {
 	}
 }
 
+// An older agent on Podman says it has readings, and has none of the CPU: its
+// pages show none, as before. A newer one says so.
+func TestStackUsageOfAPodmanHost(t *testing.T) {
+	for _, newer := range []bool{false, true} {
+		rig, st := quietRig(t)
+		web := stackContainer("far", "web", "running", "Up 2 hours")
+		far := hosttest.NewEngine("far", web)
+		id, _ := rig.pair("alpha", agentapi.Access_ACCESS_READ_ONLY, far, func(s *hosttest.Service) {
+			s.Description.Engine.Kind = agentapi.EngineKind_ENGINE_KIND_PODMAN
+			s.Description.Features = append(s.Description.Features, agentapi.Feature_FEATURE_CONTAINER_STATS)
+			if newer {
+				s.Description.Features = append(s.Description.Features, agentapi.Feature_FEATURE_PODMAN_STATS)
+			}
+		})
+		addStack(t, st, "far", id)
+		usage := rig.get("/web/stacks/far/usage").Body.String()
+		page := rig.get("/hosts/" + id + "/containers/" + hosttest.ContainerID(web.Name)).Body.String()
+		if strings.Contains(usage, "1.5%") != newer || strings.Contains(usage, "does not report") == newer || strings.Contains(page, "container-metrics-panel") != newer {
+			t.Errorf("newer agent %v: %s", newer, usage)
+		}
+	}
+}
+
 // Pages that ask a paired host together share one read, and none is answered
 // from before a change.
 func TestPairedReadsAreSharedUntilAChange(t *testing.T) {
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	engines := rig.handler.hosts.engines
+	engines := rig.handler.fleet.engines
 	read := func(ctx context.Context) {
 		t.Helper()
 		if _, err := engines.read(ctx, id, kindContainers); err != nil {

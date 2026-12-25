@@ -22,10 +22,6 @@ type fleetHost struct {
 	HasImages     bool
 }
 
-// fleetOn is whether the owner's pages include paired hosts. Anyone else keeps
-// this host alone.
-func (h *Handler) fleetOn(r *http.Request) bool { return h.groupsOn(r) }
-
 // snapshot reads one host's containers and images for a count.
 // A read newer than age is used as it is (0: always read).
 func (e *hostEngines) snapshot(ctx context.Context, host hosts.Host, age time.Duration) fleetHost {
@@ -199,21 +195,21 @@ func containersSummary(list []engine.ContainerInfo) string {
 }
 
 // hostSummaryPage reads a host's three inventories once, when its page opens.
-func (h *Handler) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
+func (h *hostPages) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 	if !h.hostsReadAllowed(w, r) {
 		return
 	}
-	host, ok := h.remoteHost(w, r, "host")
+	host, ok := h.containers.remoteHost(w, r, "host")
 	if !ok {
 		return
 	}
 	s := hostSummary{ID: host.ID, Containers: "—", Images: "—", Resources: "—"}
 	if !host.Connected {
 		s.Note = h.hostName(host.ID) + " is disconnected, so nothing was counted."
-		h.renderPartial(w, r, "host-summary", s)
+		h.render(w, "host-summary", s)
 		return
 	}
-	snap := h.hosts.engines.snapshot(r.Context(), host, 0)
+	snap := h.fleet.engines.snapshot(r.Context(), host, 0)
 	if snap.HasContainers {
 		s.Containers, s.ContainersKnown = containersSummary(snap.Containers), true
 	}
@@ -221,7 +217,7 @@ func (h *Handler) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 		s.Images, s.ImagesKnown = plural(snap.Images, "image", "images"), true
 	}
 	if snap.State != groupUnavailable {
-		if v, err := h.hosts.engines.read(r.Context(), host.ID, kindResources); err == nil {
+		if v, err := h.fleet.engines.read(r.Context(), host.ID, kindResources); err == nil {
 			inv := v.(engine.ResourceInventory)
 			if inv.Networks != nil && inv.Volumes != nil {
 				s.Resources, s.ResKnown = plural(len(inv.Networks), "network", "networks")+" · "+plural(len(inv.Volumes), "volume", "volumes"), true
@@ -231,14 +227,14 @@ func (h *Handler) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 	if !s.ContainersKnown || !s.ImagesKnown {
 		s.Note = h.hostName(host.ID) + " did not give every count. A dash means not read, not zero."
 	}
-	h.renderPartial(w, r, "host-summary", s)
+	h.render(w, "host-summary", s)
 }
 
 // hostPalette is the palette's entry for each paired host and each inventory.
-func (h *Handler) hostPalette(ctx context.Context) []palettePage {
+func (h *hostPages) hostPalette(ctx context.Context) []palettePage {
 	var out []palettePage
 	names := h.hostNames(ctx)
-	for _, host := range h.hosts.dir.List() {
+	for _, host := range h.fleet.dir.List() {
 		name := names[host.ID]
 		out = append(out,
 			palettePage{"Containers on " + name, "/containers?host=" + host.ID, "Go to", nil},

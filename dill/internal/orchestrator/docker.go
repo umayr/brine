@@ -60,15 +60,15 @@ func NewDockerEngineAt(endpoint string) (*DockerEngine, error) {
 	return &DockerEngine{cli: cli}, nil
 }
 
-func (d *DockerEngine) PullImage(ctx context.Context, img string, w io.Writer) error {
+func (d *DockerEngine) PullImage(ctx context.Context, img string, o PullOptions, w io.Writer) error {
 	if err := pullSlots.Acquire(ctx, 1); err != nil {
 		return err
 	}
 	defer pullSlots.Release(1)
 	logger.Debug("pulling image", "image", img)
-	options := imagetypes.PullOptions{Platform: PlatformFrom(ctx)}
-	if l, ok := loginFrom(ctx); ok {
-		auth, err := registry.EncodeAuthConfig(registry.AuthConfig{Username: l.username, Password: l.password, ServerAddress: l.registry})
+	options := imagetypes.PullOptions{Platform: o.Platform}
+	if l := o.Login; l != nil {
+		auth, err := registry.EncodeAuthConfig(registry.AuthConfig{Username: l.Username, Password: l.Password, ServerAddress: l.Registry})
 		if err != nil {
 			return errors.New("the login cannot be sent to the engine")
 		}
@@ -147,7 +147,7 @@ func formatBytes(b int64) string {
 	return fmt.Sprintf("%.1f %cB", float64(b)/float64(div), "KMGTPE"[exp])
 }
 
-func (d *DockerEngine) ImageExists(ctx context.Context, img string) (bool, error) {
+func (d *DockerEngine) ImageExists(ctx context.Context, img, platform string) (bool, error) {
 	inspect, err := d.cli.ImageInspect(ctx, img)
 	if err != nil {
 		if cerrdefs.IsNotFound(err) {
@@ -156,11 +156,11 @@ func (d *DockerEngine) ImageExists(ctx context.Context, img string) (bool, error
 		return false, err
 	}
 	// A local image of another platform does not satisfy the requested one.
-	return platformMatches(ctx, inspect.Os, inspect.Architecture, inspect.Variant, true), nil
+	return platformMatches(platform, inspect.Os, inspect.Architecture, inspect.Variant, true), nil
 }
 
 // LocalImageID returns the local image ID, or "" when the image is absent.
-func (d *DockerEngine) LocalImageID(ctx context.Context, img string) (string, error) {
+func (d *DockerEngine) LocalImageID(ctx context.Context, img, platform string) (string, error) {
 	inspect, err := d.cli.ImageInspect(ctx, img)
 	if err != nil {
 		if cerrdefs.IsNotFound(err) {
@@ -171,7 +171,7 @@ func (d *DockerEngine) LocalImageID(ctx context.Context, img string) (string, er
 	if inspect.ID == "" {
 		return "", fmt.Errorf("inspect image %q returned an empty ID; image may be retained", img)
 	}
-	if !platformMatches(ctx, inspect.Os, inspect.Architecture, inspect.Variant, true) {
+	if !platformMatches(platform, inspect.Os, inspect.Architecture, inspect.Variant, true) {
 		return "", nil
 	}
 	return inspect.ID, nil
@@ -275,165 +275,140 @@ func secretBinds(secrets []config.ResolvedSecret) []mount.Mount {
 	return mounts
 }
 
-func (d *DockerEngine) StartService(ctx context.Context, name string, svc *config.Service, stackName string) (string, error) {
-	secrets, target, err := secretMounts(ctx, name, svc)
-	if err != nil {
-		return "", err
-	}
-	if len(secrets) > 0 {
-		if err := d.secretFilesSupported(ctx); err != nil {
-			return "", err
-		}
-	}
-	return d.startService(ctx, name, svc, stackName, secrets, target)
+func (d *DockerEngine) StartService(ctx context.Context, name string, svc *config.Service, stackName string, o StartOptions) (string, error) {
+	return d.create(ctx, &creation{name: name, stack: stackName, svc: svc, options: o})
 }
 
-func (d *DockerEngine) startService(ctx context.Context, name string, svc *config.Service, stackName string, secrets []config.ResolvedSecret, target string) (string, error) {
-	if svc.RequiresPrivilege() && !privilegeAuthorized(ctx, d) {
-		return "", privilegeError(svc)
-	}
-	for key := range svc.Labels {
-		if strings.HasPrefix(key, config.SystemLabelPrefix) {
-			return "", config.ErrSecretUnavailable
-		}
-	}
-
-	image := cmp.Or(svc.PinnedImage, svc.Image)
-	logger.Debug("starting service", "service", name, "image", svc.Image)
-
-	ports, err := config.NormalizePorts(svc.Ports)
-	if err != nil {
-		return "", fmt.Errorf("service %s: %w", name, err)
-	}
-	volumes, err := svc.NormalizedVolumes()
-	if err != nil {
-		return "", fmt.Errorf("service %s: %w", name, err)
-	}
-	resources, err := config.NormalizeResources(svc)
-	if err != nil {
-		return "", fmt.Errorf("service %s: %w", name, err)
-	}
-
-	// Build port bindings.
-	portBindings := nat.PortMap{}
-	exposedPorts := nat.PortSet{}
-	for _, p := range ports {
-		proto := p.Protocol
-		if proto == "" {
-			proto = "tcp"
-		}
-		containerPort := nat.Port(fmt.Sprintf("%s/%s", p.Target, proto))
-		exposedPorts[containerPort] = struct{}{}
-		if p.Published != "" {
-			hostBinding := nat.PortBinding{HostIP: p.HostIP, HostPort: p.Published}
-			portBindings[containerPort] = append(portBindings[containerPort], hostBinding)
-		}
-	}
-
-	probe := probing(ctx)
-	mounts, tmpfsMap, err := d.volumeMounts(ctx, name, volumes, stackName, probe)
-	if err != nil {
+// create creates and starts a service's container, or only tries it as a probe.
+func (d *DockerEngine) create(ctx context.Context, c *creation) (string, error) {
+	if err := c.authorize(ctx, d); err != nil {
 		return "", err
 	}
+	if err := c.read(); err != nil {
+		return "", err
+	}
+	settings, host := dockerSettings(c), dockerHost(c)
+	settings.ExposedPorts, host.PortBindings = portBindings(c.ports)
+	if err := d.mount(ctx, c, host); err != nil {
+		return "", err
+	}
+	var err error
+	if settings.Labels, err = c.labels(); err != nil {
+		return "", err
+	}
+	if err := c.joinNetworks(ctx, d); err != nil {
+		return "", err
+	}
+	if c.probe != "" {
+		return "", d.try(ctx, c, settings, host)
+	}
+	var endpoints *network.NetworkingConfig
+	host.NetworkMode, endpoints = dockerNetworks(c)
+	created, err := d.cli.ContainerCreate(ctx, settings, host, endpoints, dockerPlatform(c.svc), c.container)
+	if err != nil {
+		return "", c.notCreated(err)
+	}
+	return c.start(ctx, d, created.ID,
+		func() error { return d.cli.ContainerStart(ctx, created.ID, container.StartOptions{}) },
+		func(ctx context.Context, id string) error {
+			return d.cli.ContainerRemove(ctx, id, container.RemoveOptions{Force: true})
+		})
+}
 
-	var binds []string
-	if probe == "" {
-		binds = relabelledBinds(volumes)
-		for _, v := range svc.CarriedVolumes {
-			mounts = append(mounts, mount.Mount{Type: mount.TypeVolume, Source: v.Source, Target: v.Target, ReadOnly: v.ReadOnly})
+// try creates a probe and removes it. It joins no network, so network settings
+// are left out.
+func (d *DockerEngine) try(ctx context.Context, c *creation, settings *container.Config, host *container.HostConfig) error {
+	settings.Labels = map[string]string{ProbeLabel: c.stack}
+	settings.ExposedPorts = nil
+	host.NetworkMode = "none"
+	host.PortBindings, host.ExtraHosts = nil, nil
+	host.DNS, host.DNSSearch, host.DNSOptions = nil, nil, nil
+	_, err := d.cli.ContainerCreate(ctx, settings, host, nil, dockerPlatform(c.svc), c.probe)
+	if err == nil {
+		err = checkMarkers(ctx, c.name, c.stack, c.volumes, d.openProbe(c.probe))
+	}
+	if err := finishProbe(ctx, c.name, c.svc, c.volumes, c.probe, err, d.removeProbe); err != nil {
+		return err
+	}
+	return d.tryDevices(ctx, c.name, c.image, c.svc, c.stack)
+}
+
+func portBindings(ports []config.PortBinding) (nat.PortSet, nat.PortMap) {
+	exposed, bindings := nat.PortSet{}, nat.PortMap{}
+	for _, p := range ports {
+		port := nat.Port(p.Target + "/" + cmp.Or(p.Protocol, "tcp"))
+		exposed[port] = struct{}{}
+		if p.Published != "" {
+			bindings[port] = append(bindings[port], nat.PortBinding{HostIP: p.HostIP, HostPort: p.Published})
 		}
 	}
+	return exposed, bindings
+}
 
-	mounts = append(mounts, secretBinds(secrets)...)
-	if probe == "" {
-		mounts = append(mounts, d.holdMounts(svc.Holds, stackName)...)
+// mount adds everything the container mounts.
+func (d *DockerEngine) mount(ctx context.Context, c *creation, host *container.HostConfig) (err error) {
+	if host.Mounts, host.Tmpfs, err = d.volumeMounts(ctx, c.name, c.volumes, c.stack, c.probe); err != nil {
+		return err
 	}
+	if c.probe != "" {
+		host.Mounts = append(host.Mounts, secretBinds(c.secrets)...)
+		return nil
+	}
+	host.Binds = relabelledBinds(c.volumes)
+	for _, v := range c.svc.CarriedVolumes {
+		host.Mounts = append(host.Mounts, mount.Mount{Type: mount.TypeVolume, Source: v.Source, Target: v.Target, ReadOnly: v.ReadOnly})
+	}
+	host.Mounts = slices.Concat(host.Mounts, secretBinds(c.secrets), d.holdMounts(c.svc.Holds, c.stack))
+	return nil
+}
 
-	// Build env slice.
-	env := make([]string, 0, len(svc.Environment))
+func dockerSettings(c *creation) *container.Config {
+	svc := c.svc
+	out := &container.Config{
+		Image:      c.image,
+		Env:        make([]string, 0, len(svc.Environment)),
+		Entrypoint: strslice.StrSlice(svc.Entrypoint),
+		Cmd:        strslice.StrSlice(svc.Command),
+		User:       svc.User,
+		WorkingDir: svc.WorkingDir,
+		Hostname:   svc.NormalizedHostname(),
+		StopSignal: svc.StopSignal,
+		Tty:        svc.TTY,
+		OpenStdin:  svc.StdinOpen,
+	}
 	for k, v := range svc.Environment {
-		env = append(env, k+"="+v)
+		out.Env = append(out.Env, k+"="+v)
 	}
-
-	labels := map[string]string{
-		"dill.managed":     "true",
-		"dill.service":     name,
-		"dill.stack":       stackName,
-		"dill.config-hash": "",
-	}
-	if hash, err := config.SecretServiceConfigHash(stackName, name, svc, target, secrets); err != nil {
-		return "", fmt.Errorf("service %s: %w", name, err)
-	} else {
-		labels["dill.config-hash"] = hash
-		if svc.DownHookDigest != "" {
-			labels["dill.down-hooks-sha256"] = svc.DownHookDigest
-		}
-	}
-	if target == config.SecretFileTarget {
-		labels[SecretFilesLabel] = "1"
-	} else if len(secrets) > 0 {
-		labels[SecretEnabledLabel] = "true"
-	}
-	if len(svc.CarriedVolumes) > 0 {
-		labels[CarriedVolumesLabel] = "1"
-	}
-	for k, v := range svc.Labels {
-		labels[k] = v
-	}
-
-	containerName := svc.EffectiveContainerName(stackName, name)
-
-	containerCfg := &container.Config{
-		Image:        image,
-		Env:          env,
-		Labels:       labels,
-		ExposedPorts: exposedPorts,
-		Entrypoint:   strslice.StrSlice(svc.Entrypoint),
-		Cmd:          strslice.StrSlice(svc.Command),
-	}
-	if svc.User != "" {
-		containerCfg.User = svc.User
-	}
-	containerCfg.WorkingDir = svc.WorkingDir
-	containerCfg.Hostname = svc.NormalizedHostname()
-	containerCfg.StopSignal = svc.StopSignal
 	if g := svc.StopGracePeriod; g != nil {
 		seconds := int(*g)
-		containerCfg.StopTimeout = &seconds
+		out.StopTimeout = &seconds
 	}
-	containerCfg.Tty, containerCfg.OpenStdin = svc.TTY, svc.StdinOpen
 	if svc.HealthCheck != nil {
-		containerCfg.Healthcheck = toDockerHealthCheck(svc.HealthCheck)
+		out.Healthcheck = toDockerHealthCheck(svc.HealthCheck)
 	}
+	return out
+}
 
-	hostResources := container.Resources{
-		Devices:           toDeviceMappings(svc.Devices),
-		DeviceRequests:    dockerGPUs(svc.GPUs),
-		CpusetCpus:        string(svc.Cpuset),
-		Memory:            resources.Memory,
-		MemoryReservation: resources.MemoryReservation,
-		NanoCPUs:          resources.NanoCPUs,
-		CPUShares:         resources.CPUShares,
-	}
-	if resources.PidsLimit != 0 {
-		pids := resources.PidsLimit
-		hostResources.PidsLimit = &pids
-	}
-
-	hostResources.Ulimits = dockerUlimits(svc)
-
-	hostCfg := &container.HostConfig{
+func dockerHost(c *creation) *container.HostConfig {
+	svc := c.svc
+	out := &container.HostConfig{
 		Privileged:    svc.Privileged,
-		PortBindings:  portBindings,
-		Mounts:        mounts,
-		Binds:         binds,
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyMode(svc.Restart), MaximumRetryCount: svc.RetryLimit()},
 		CapAdd:        strslice.StrSlice(svc.CapAdd),
 		CapDrop:       strslice.StrSlice(svc.CapDrop),
 		SecurityOpt:   securityOptions(svc),
 		PidMode:       container.PidMode(svc.PidMode),
-		Resources:     hostResources,
-		Tmpfs:         tmpfsMap,
+		Init:          svc.Init,
+		Resources: container.Resources{
+			Devices:           toDeviceMappings(svc.Devices),
+			DeviceRequests:    dockerGPUs(svc.GPUs),
+			CpusetCpus:        string(svc.Cpuset),
+			Memory:            c.resources.Memory,
+			MemoryReservation: c.resources.MemoryReservation,
+			NanoCPUs:          c.resources.NanoCPUs,
+			CPUShares:         c.resources.CPUShares,
+			Ulimits:           dockerUlimits(svc),
+		},
 
 		ReadonlyRootfs: svc.ReadOnlyRootFilesystem,
 		GroupAdd:       groupEntries(svc),
@@ -444,104 +419,40 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		DNSSearch:  svc.DNSSearch,
 		DNSOptions: svc.DNSOptions,
 	}
+	if pids := c.resources.PidsLimit; pids != 0 {
+		out.PidsLimit = &pids
+	}
 	if svc.ShmSize != nil {
-		hostCfg.ShmSize = *svc.ShmSize
+		out.ShmSize = *svc.ShmSize
 	}
 	if l := svc.Logging; l != nil {
-		hostCfg.LogConfig = container.LogConfig{Type: l.Driver, Config: l.Options()}
+		out.LogConfig = container.LogConfig{Type: l.Driver, Config: l.Options()}
 	}
-	resolvedNets, err := svc.ResolveNetworks(stackName, name)
-	if err != nil {
-		return "", fmt.Errorf("service %s: %w", name, err)
-	}
-	if len(resolvedNets) > 0 {
-		if probe == "" {
-			d.networkMu.Lock()
-			err := ensureDeclaredNetworks(ctx, d, stackName, resolvedNets)
-			d.networkMu.Unlock()
-			if err != nil {
-				return "", fmt.Errorf("service %s: %w", name, err)
-			}
-		}
-	}
-	if svc.NetworkOwner != "" && probe == "" {
-		if svc.NamespaceID == "" {
-			return "", fmt.Errorf("network namespace owner ID required")
-		}
-		hostCfg.NetworkMode = container.NetworkMode("container:" + svc.NamespaceID)
-	} else if len(resolvedNets) > 0 {
-		// The first network (sorted by engine name) is the primary one.
-		hostCfg.NetworkMode = container.NetworkMode(resolvedNets[0].EngineName)
-	} else if svc.NetworkMode != "" {
-		hostCfg.NetworkMode = container.NetworkMode(svc.NetworkMode)
-	}
-	if svc.Init != nil {
-		hostCfg.Init = svc.Init
-	}
+	return out
+}
 
-	// Attach to the per-stack user-defined network (enables DNS by service name).
-	// Skip if the service uses a special network mode (host, container:X, etc.).
-	var netCfg *network.NetworkingConfig
-	if len(resolvedNets) > 0 {
-		endpoints := make(map[string]*network.EndpointSettings, len(resolvedNets))
-		for _, r := range resolvedNets {
+// dockerNetworks attaches a container to its networks: another's, those it
+// declares, a special mode, or else the stack's own, which resolves services by
+// name.
+func dockerNetworks(c *creation) (container.NetworkMode, *network.NetworkingConfig) {
+	switch {
+	case c.svc.NetworkOwner != "":
+		return container.NetworkMode("container:" + c.svc.NamespaceID), nil
+	case len(c.networks) > 0:
+		endpoints := make(map[string]*network.EndpointSettings, len(c.networks))
+		for _, r := range c.networks {
 			endpoint := &network.EndpointSettings{Aliases: r.Aliases, MacAddress: r.MACAddress}
 			if r.IPv4Address != "" || r.IPv6Address != "" {
 				endpoint.IPAMConfig = &network.EndpointIPAMConfig{IPv4Address: r.IPv4Address, IPv6Address: r.IPv6Address}
 			}
 			endpoints[r.EngineName] = endpoint
 		}
-		netCfg = &network.NetworkingConfig{EndpointsConfig: endpoints}
-	} else if svc.NetworkMode == "" && svc.NetworkOwner == "" {
-		netCfg = &network.NetworkingConfig{
-			EndpointsConfig: map[string]*network.EndpointSettings{
-				stackName: {Aliases: []string{name}},
-			},
-		}
+		// The first (sorted by engine name) is the primary one.
+		return container.NetworkMode(c.networks[0].EngineName), &network.NetworkingConfig{EndpointsConfig: endpoints}
+	case c.svc.NetworkMode != "":
+		return container.NetworkMode(c.svc.NetworkMode), nil
 	}
-
-	platform := dockerPlatform(svc)
-	if probe != "" {
-		// A probe joins no network, so network settings are left out.
-		containerCfg.Labels = map[string]string{ProbeLabel: stackName}
-		containerCfg.ExposedPorts = nil
-		hostCfg.NetworkMode = "none"
-		hostCfg.PortBindings, hostCfg.ExtraHosts = nil, nil
-		hostCfg.DNS, hostCfg.DNSSearch, hostCfg.DNSOptions = nil, nil, nil
-		_, err := d.cli.ContainerCreate(ctx, containerCfg, hostCfg, nil, platform, probe)
-		if err == nil {
-			err = checkMarkers(ctx, name, stackName, volumes, d.openProbe(probe))
-		}
-		if err := finishProbe(ctx, name, svc, volumes, probe, err, d.removeProbe); err != nil {
-			return "", err
-		}
-		return "", d.tryDevices(ctx, name, image, svc, stackName)
-	}
-	resp, err := d.cli.ContainerCreate(ctx, containerCfg, hostCfg, netCfg, platform, containerName)
-	if err != nil {
-		return "", propagationRejected(name, volumes, fmt.Errorf("create %s: outcome may be unknown; container %q may be retained: %w", name, containerName, err))
-	}
-	removeFailed := func(cleanupCtx context.Context, id string) error {
-		return d.cli.ContainerRemove(cleanupCtx, id, container.RemoveOptions{Force: true})
-	}
-	keep := len(svc.CarriedVolumes) > 0 && !svc.CarriedHeld
-	if keep {
-		removeFailed = nil
-	}
-	if err := startCreated(ctx, ctx, name, containerName, resp.ID, func() error {
-		if err := beforeStart(ctx, resp.ID); err != nil {
-			return err
-		}
-		return propagationRejected(name, volumes, d.cli.ContainerStart(ctx, resp.ID, container.StartOptions{}))
-	}, removeFailed); err != nil {
-		if keep {
-			stopKept(ctx, func(ctx context.Context) error { return d.StopService(ctx, resp.ID) })
-			return "", &KeptError{err}
-		}
-		return "", err
-	}
-	logger.Debug("container started", "service", name, "id", resp.ID[:12])
-	return resp.ID, nil
+	return "", &network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{c.stack: {Aliases: []string{c.name}}}}
 }
 
 func (d *DockerEngine) StopService(ctx context.Context, name string) error {

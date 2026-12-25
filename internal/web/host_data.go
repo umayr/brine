@@ -134,17 +134,11 @@ func dataChoices(r *http.Request, in *hostdeploy.PlanInput) error {
 	return nil
 }
 
-// chooseRemoval applies the page's choice about expired snapshots: "" is on
-// where the host and the action can, and anything but "on" is off.
-func chooseRemoval(in *hostdeploy.PlanInput, choice string) {
-	in.RemoveSnapshots, in.RemoveSnapshotsIfSupported = choice == "on", choice == ""
-}
-
 // chooseServiceRemoval applies the review's "Also remove", which is off unless
 // ticked. It takes rollback with it: what is removed is not put back.
 func chooseServiceRemoval(in *hostdeploy.PlanInput, choice string) {
 	if choice == "on" {
-		in.RemoveServices, in.Rollback, in.RollbackIfSupported = true, false, false
+		in.RemoveServices, in.Rollback = true, hostdeploy.Never
 	}
 }
 
@@ -175,7 +169,7 @@ func (d *hostDataReview) removalReview(rec *hostdeploy.Record, plan *agentapi.De
 }
 
 // dataReview fills what a review says about saved data.
-func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *agentapi.DeployPlan) hostDataReview {
+func (h *deployPages) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *agentapi.DeployPlan) hostDataReview {
 	d := hostDataReview{Wait: shortDuration(rec.SnapshotWait()), SkipList: strings.Join(rec.Skips(), ","),
 		RestoreList: restoreList(rec.Restores()), Restoring: len(rec.Restores()) > 0, Accepting: rec.Accepts(),
 		AcceptList: strings.Join(rec.Accepts(), ","), Skipped: rec.Skips(), ConfirmByName: rec.ConfirmedByName(), Unrecorded: rec.Unrecorded}
@@ -206,7 +200,7 @@ func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *
 		d.Steps = append(d.Steps, step)
 	}
 	stopped := map[string]bool{}
-	if stack, err := h.store.Get(rec.Stack); err == nil {
+	if stack, err := h.Stacks.Get(rec.Stack); err == nil {
 		views := h.unknownData(stack, rec.Restores(), rec.Accepts(), rec.Skips())
 		for _, v := range views {
 			stopped[v.Service] = !v.MayBeWriting
@@ -239,20 +233,20 @@ func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *
 
 // restoreOffers are the snapshots that match the images a go back returns to,
 // newest first, one for each service.
-func (h *Handler) restoreOffers(ctx context.Context, rec *hostdeploy.Record) ([]restoreOffer, error) {
+func (h *deployPages) restoreOffers(ctx context.Context, rec *hostdeploy.Record) ([]restoreOffer, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	list, _, restores, err := h.hostDeploy.Snapshots(ctx, rec.Stack, rec.Host)
+	list, _, restores, err := h.Deploys.Requests.Snapshots(ctx, rec.Stack, rec.Host)
 	if err != nil || !restores {
 		return nil, err
 	}
-	records, err := h.ownRecords(rec.Stack)
+	records, err := h.Deploys.Records(rec.Stack)
 	if err != nil {
 		return nil, err
 	}
 	req := rec.Images()
 	chosen := rec.Restores()
-	images := h.hostDeploy.HostImages(ctx, rec.Host)
+	images := h.Deploys.Requests.HostImages(ctx, rec.Host)
 	var out []restoreOffer
 	seen := map[string]bool{}
 	for _, x := range list {
@@ -290,46 +284,35 @@ type redeployView struct {
 	ChangedKnown                      bool
 }
 
-func (h *Handler) redeploys(ctx context.Context, stack *store.Stack, rec *hostdeploy.Record) *redeployView {
+func (h *deployPages) redeploys(ctx context.Context, stack *store.Stack, rec *hostdeploy.Record) *redeployView {
 	if rec.Base == "" {
 		return nil
 	}
-	v := &redeployView{Source: sourceName(rec.Source), Revision: rec.Revision, Current: "workspace", Differs: "unknown"}
+	v := &redeployView{Source: sourceName(rec.Source), Revision: rec.Revision, Current: "workspace"}
 	if stack.Git != nil {
 		v.Current = "Git"
 	}
-	if base, err := h.hostDeploy.Store.Load(rec.Stack, rec.Base); err == nil {
+	if base, err := h.Deploys.Requests.Store.Load(rec.Stack, rec.Base); err == nil {
 		v.At = base.CreatedAt
-		v.Changed, v.ChangedKnown = h.hostDeploy.Store.ChangedVariables(base, rec)
+		v.Changed, v.ChangedKnown = h.Deploys.Requests.Store.ChangedVariables(base, rec)
 		for i, name := range v.Changed {
 			v.Changed[i] = strings.TrimPrefix(name, configvars.Prefix)
 		}
 	}
-	src, err := h.hostSource(ctx, stack)
-	if err != nil {
-		return v
-	}
-	v.CurrentRevision = src.Revision
-	switch digest, err := hostdeploy.ArchiveDigest(src); {
-	case err != nil:
-	case digest == rec.ArchiveDigest:
-		v.Differs = "same"
-	default:
-		v.Differs = "differs"
-	}
+	v.Differs, v.CurrentRevision = h.Deploys.SourceSince(ctx, stack, rec)
 	return v
 }
 
 // deployTriggers says whether a trigger can deploy the stack's current source
 // over what a go back or a restore runs: "yes", "" for none, or "unknown" when
 // the triggers cannot be read.
-func (h *Handler) deployTriggers(ctx context.Context, stack *store.Stack) string {
-	if h.webhooks == nil {
+func (h *deployPages) deployTriggers(ctx context.Context, stack *store.Stack) string {
+	if h.Webhooks == nil {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	triggers, err := h.webhooks.Triggers(ctx)
+	triggers, err := h.Webhooks.Triggers(ctx)
 	if err != nil {
 		return "unknown"
 	}
@@ -382,14 +365,6 @@ type unknownView struct {
 	ReadOnly bool
 }
 
-// readOnly takes the ways on from an account that is not an owner.
-func readOnly(views []unknownView, m may) []unknownView {
-	for i := range views {
-		views[i].ReadOnly = !m.CanOwn()
-	}
-	return views
-}
-
 // wayOn is the plan request that adds one service's choice to restores and
 // accepts.
 func wayOn(restores map[string]string, accepts, skips []string) string {
@@ -410,22 +385,15 @@ func wayOn(restores map[string]string, accepts, skips []string) string {
 // unknownData lists a stack's services with unknown data, from its records and
 // what its host last said. It asks no host. restores and accepts are what a
 // review already chose, which each way on keeps.
-func (h *Handler) unknownData(stack *store.Stack, restores map[string]string, accepts, skips []string) []unknownView {
-	host, deploys := h.deployHost(stack)
-	if !deploys {
+func (h *deployPages) unknownData(stack *store.Stack, restores map[string]string, accepts, skips []string) []unknownView {
+	unknown := h.Deploys.DataUnknown(stack)
+	if len(unknown) == 0 {
 		return nil
 	}
-	records, err := h.ownRecords(stack.Name)
-	if err != nil {
-		return nil
-	}
-	noted, err := h.hostDeploy.Store.Noted(stack.Name)
-	if err != nil {
-		return nil
-	}
-	blocking, _ := h.hostDeploy.Store.UnresolvedSince(stack.Name, stack.CreatedAt)
+	host, _ := h.Deploys.Host(stack)
+	blocking, _ := h.Deploys.Requests.Store.UnresolvedSince(stack.Name, stack.CreatedAt)
 	var out []unknownView
-	for _, u := range noted.With(hostdeploy.DataUnknown(records, host), records, host, stack.CreatedAt) {
+	for _, u := range unknown {
 		v := unknownView{Unknown: u, Stack: stack.Name, HostName: h.hostName(host), Blocked: blocking != nil,
 			CanRestore: !u.ServiceCreated}
 		restore := func(id string) string {
@@ -448,23 +416,21 @@ func (h *Handler) unknownData(stack *store.Stack, restores map[string]string, ac
 		}
 		out = append(out, v)
 	}
-	if len(out) > 0 {
-		h.withoutGone(stack.Name, host, out)
-	}
+	h.withoutGone(stack.Name, host, out)
 	return out
 }
 
 // withoutGone takes away the restores of snapshots whose image the host no
 // longer has. A host that cannot be asked leaves them offered: a plan of one is
 // still refused.
-func (h *Handler) withoutGone(stack, host string, views []unknownView) {
+func (h *deployPages) withoutGone(stack, host string, views []unknownView) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	list, _, _, err := h.hostDeploy.Snapshots(ctx, stack, host)
+	list, _, _, err := h.Deploys.Requests.Snapshots(ctx, stack, host)
 	if err != nil || len(list) == 0 {
 		return
 	}
-	images := h.hostDeploy.HostImages(ctx, host)
+	images := h.Deploys.Requests.HostImages(ctx, host)
 	gone := func(id string) bool {
 		return slices.ContainsFunc(list, func(x *agentapi.DataSnapshot) bool {
 			return x.GetId() == id && images.Gone(x.GetImageId())
@@ -515,19 +481,19 @@ type snapshotList struct {
 // hostSnapshots answers the saved-data list of the stack page. It answers
 // nothing at all for a host that reports no snapshots, and for a stack that has
 // none and never planned one.
-func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
+func (h *deployPages) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, false)
 	if !ok {
 		return
 	}
-	host, deploys := h.deployHost(stack)
+	host, deploys := h.Deploys.Host(stack)
 	if !deploys {
 		return
 	}
 	data := snapshotList{Stack: stack.Name, HostName: h.hostName(host)}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	list, supported, restores, err := h.hostDeploy.Snapshots(ctx, stack.Name, host)
+	list, supported, restores, err := h.Deploys.Requests.Snapshots(ctx, stack.Name, host)
 	used := h.usesSnapshots(stack.Name, host)
 	switch {
 	case err != nil:
@@ -545,12 +511,12 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Unreadable records vouch for none, and a restore of this stack needs them.
-	records, ownErr := h.ownRecords(stack.Name)
-	all, allErr := h.hostDeploy.Store.List(stack.Name)
+	records, ownErr := h.Deploys.Records(stack.Name)
+	all, allErr := h.Deploys.Requests.Store.List(stack.Name)
 	readable := ownErr == nil && allErr == nil
 	var images hostdeploy.ImagePresence
 	if len(list) > 0 {
-		images = h.hostDeploy.HostImages(ctx, host)
+		images = h.Deploys.Requests.HostImages(ctx, host)
 	}
 	for _, x := range list {
 		row := snapshotRow{Service: x.GetService(), ID: x.GetId(), ImageID: x.GetImageId(), State: x.GetState(),
@@ -577,14 +543,14 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 		}
 		data.Rows = append(data.Rows, row)
 	}
-	h.renderPartial(w, r, "host-snapshots", data)
+	h.render(w, "host-snapshots", data)
 }
 
 // usesSnapshots reports whether a plan of the stack on this host ever had a
 // snapshot step.
-func (h *Handler) usesSnapshots(stack, host string) bool {
+func (h *deployPages) usesSnapshots(stack, host string) bool {
 	// Those that can be read are enough to say it did.
-	records, _ := h.hostDeploy.Store.List(stack)
+	records, _ := h.Deploys.Requests.Store.List(stack)
 	return slices.ContainsFunc(records, func(rec *hostdeploy.Record) bool {
 		if rec.Host != host {
 			return false
@@ -729,56 +695,15 @@ func snapshotFields(rec *hostdeploy.Record, add func(label, value string)) {
 	}
 }
 
-// ErrMayBeWriting refuses, over the API, accepting data while a restore command
-// may still be writing it, unless the caller says that it knows.
-var ErrMayBeWriting = errors.New("the restore command may still be writing; check the host, then send may_be_writing")
-
-// AutomateHostAccept plans and applies running services on data a restore left
-// unknown, for the API's call, which carries the stack's name. Nothing else
-// calls it.
-func (h *Handler) AutomateHostAccept(ctx context.Context, name, actor string, services []string, confirm string, mayBeWriting, fresh bool) (hostdeploy.AutomateResult, error) {
-	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, confirm, nil)
-	if err != nil {
-		return hostdeploy.AutomateResult{}, err
-	}
-	in.AcceptData = services
-	if fresh {
-		in.SkipSnapshots = services
-	}
-	stack, err := h.store.Get(name)
-	if err != nil {
-		return hostdeploy.AutomateResult{}, err
-	}
-	known := h.unknownData(stack, nil, nil, nil)
-	// Of a stack made again, Brine knows nothing until the host says it.
-	if slices.ContainsFunc(services, func(s string) bool {
-		return !slices.ContainsFunc(known, func(u unknownView) bool { return u.Service == s })
-	}) {
-		if err := h.hostDeploy.AskUnknown(ctx, in); err != nil {
-			return hostdeploy.AutomateResult{}, err
-		}
-		known = h.unknownData(stack, nil, nil, nil)
-	}
-	for _, v := range known {
-		if v.MayBeWriting && !mayBeWriting && slices.Contains(services, v.Service) {
-			return hostdeploy.AutomateResult{}, ErrMayBeWriting
-		}
-		if fresh && !v.CanRestore && slices.Contains(services, v.Service) {
-			return hostdeploy.AutomateResult{}, fmt.Errorf("%w: %s has a container that may have written, so it cannot start fresh", hostdeploy.ErrDataRequest, v.Service)
-		}
-	}
-	return h.hostDeploy.Automate(ctx, in, nil)
-}
-
 // DataUnknownNote says, for the API, whose data is unknown and what names the
 // ways on.
 func (h *Handler) DataUnknownNote(name string) string {
-	stack, err := h.store.Get(name)
+	stack, err := h.Stacks.Get(name)
 	if err != nil {
 		return ""
 	}
 	var out []string
-	for _, v := range h.unknownData(stack, nil, nil, nil) {
+	for _, v := range h.deploys.unknownData(stack, nil, nil, nil) {
 		words := "The data of " + v.Service + " is unknown."
 		if v.SnapshotID != "" && v.CanRestore {
 			words += " Restore snapshot " + v.SnapshotID
@@ -799,4 +724,12 @@ func (h *Handler) DataUnknownNote(name string) string {
 		out = append(out, words)
 	}
 	return strings.Join(out, " ")
+}
+
+// readOnly takes the ways on from an account that is not an owner.
+func readOnly(views []unknownView, m may) []unknownView {
+	for i := range views {
+		views[i].ReadOnly = !m.CanOwn()
+	}
+	return views
 }

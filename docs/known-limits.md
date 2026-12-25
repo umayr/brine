@@ -29,7 +29,8 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - That a stack names a network as external is known from its plans and deploys.
   A recipe never planned on the host does not stop its network being removed.
 - Live host figures work with up to 128 hosts on a page.
-- No container stats where the engine reports none (Podman without cgroups).
+- No container stats where the engine reports none (Podman without cgroups), or on
+  a Podman host with an older agent.
 - [Saved registry logins](deploying.md#private-registries) are for deploys,
   updates and update checks. A pull from the **Images** page and the `dill`
   program do not use them. A Docker Hub login is not used to pull where Docker has
@@ -54,6 +55,16 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   in a stack's folder.
 - Git LFS files are not fetched, and a stack's folder cannot be inside a
   [submodule](git.md#submodules).
+
+## Secret files do not work on rootless Podman
+
+- **You see:** Plan, Deploy, Start and Restart are refused for a stack that
+  grants a secret, on rootless Podman, rootless Docker and engines with
+  user-namespace remapping.
+- **Why:** user IDs in such a container are other ones on the host, and Dill
+  writes each [secret file](secrets.md) for the ID the recipe names.
+- **Do:** use a rootful engine, or a stack variable, which anyone who can inspect
+  the container can read.
 
 ## An app stays down after a reboot
 

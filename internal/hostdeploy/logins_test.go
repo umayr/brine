@@ -8,9 +8,9 @@ import (
 )
 
 func TestPlanLoginsAreForWhatThePlanPulls(t *testing.T) {
-	s := &Service{Login: func(_, registry string) (*agentapi.RegistryCredentials, error) {
+	s := &Service{Deps: Deps{Login: func(_, registry string) (*agentapi.RegistryCredentials, error) {
 		return &agentapi.RegistryCredentials{Registry: registry}, nil
-	}}
+	}}}
 	image := func(ref, pull, id string, snapshots ...string) *agentapi.PlannedImage {
 		return &agentapi.PlannedImage{Reference: ref, Pull: pull, Id: id, Snapshots: snapshots}
 	}
@@ -20,7 +20,7 @@ func TestPlanLoginsAreForWhatThePlanPulls(t *testing.T) {
 	all := Support{SavedLogins: true, SavedHubLogin: true}
 	for name, c := range map[string]struct {
 		support Support
-		action  string
+		action  Action
 		changes []*agentapi.PlannedChange
 		images  []*agentapi.PlannedImage
 		want    []string
@@ -34,7 +34,7 @@ func TestPlanLoginsAreForWhatThePlanPulls(t *testing.T) {
 		"short on Podman": {Support{SavedLogins: true, SavedHubLogin: true, Podman: true}, ActionUp,
 			[]*agentapi.PlannedChange{pull("nginx")}, nil, nil},
 	} {
-		plan := &agentapi.DeployPlan{Action: c.action, Changes: c.changes, Images: &agentapi.PlanImages{Items: c.images}}
+		plan := &agentapi.DeployPlan{Action: string(c.action), Changes: c.changes, Images: &agentapi.PlanImages{Items: c.images}}
 		logins, err := s.planLogins("h1", c.support, plan)
 		var got []string
 		for _, l := range logins {

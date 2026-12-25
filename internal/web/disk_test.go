@@ -14,7 +14,7 @@ import (
 func TestDiskUsageOfAnOlderAgent(t *testing.T) {
 	rig := newGroupsRig(t)
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ea"))
-	rig.handler.EnableHostDeploys(hostdeploy.New(rig.lab.Manager(), hostdeploy.NewStore(t.TempDir()), nil))
+	enableDeploys(t, rig.handler, hosttest.Requests(rig.lab.Manager(), hostdeploy.NewStore(t.TempDir())), false)
 	if w := rig.get("/web/disk?host=nope"); w.Code != http.StatusNotFound {
 		t.Errorf("unknown host: %d", w.Code)
 	}

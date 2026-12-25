@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 var (
@@ -129,9 +131,7 @@ func TestBrokenAppThatIsStoppedIsNotCalledFine(t *testing.T) {
 	ctx := context.Background()
 	for _, d := range []time.Duration{minute, 5 * minute} {
 		*r.now = r.now.Add(d)
-		if err := r.s.WatchApps(ctx, appTarget, nil); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, r.s.WatchApps(ctx, appTarget, nil))
 		r.want(r.sent(), "")
 	}
 	var rows int
@@ -154,7 +154,7 @@ func TestBrokenAppTimesStartAgain(t *testing.T) {
 	// A restart of Brine: the first sight is not told, and what was told is
 	// not told again.
 	r.want(r.sample(2*minute, broken), "broken: db, web.")
-	r.s.apps = nil
+	r.s.seen = nil
 	r.want(r.sample(minute, broken), "")
 	r.want(r.sample(10*minute, broken), "")
 }

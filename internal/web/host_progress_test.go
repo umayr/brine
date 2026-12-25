@@ -65,8 +65,8 @@ func TestDeployProgressIsPlainWords(t *testing.T) {
 func TestAFailedPullIsSaidOnce(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	const said = "pull access denied for example/none"
-	r.host.outcome, r.host.reason, r.host.detail = "failed", "image_unavailable", "pull image: "+said
-	r.host.resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "image", Name: "example/none"}, Verb: "pull", State: "failed", Reason: "image_unavailable", Detail: said}}
+	r.host.Outcome, r.host.Reason, r.host.Detail = "failed", "image_unavailable", "pull image: "+said
+	r.host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "image", Name: "example/none"}, Verb: "pull", State: "failed", Reason: "image_unavailable", Detail: said}}
 	id := requestID(t, r.plan(nil))
 	progress := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}).Body.String()
 	record := r.do("GET", "/web/stacks/web/host/status?request="+id, r.session, nil).Body.String()

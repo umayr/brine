@@ -1,10 +1,10 @@
 package web
 
 import (
-	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 )
 
@@ -24,19 +24,6 @@ type containerClassification struct {
 // Problem reports whether the container needs an operator's attention.
 func (c containerClassification) Problem() bool { return c.Group == "problems" }
 
-var exitCodePattern = regexp.MustCompile(`\((-?\d+)\)`)
-
-// exitCode reads the code from a Docker-style status such as "Exited (137) 3 minutes ago".
-// It reports false when the text carries none, so a missing code is never read as 0.
-func exitCode(status string) (int, bool) {
-	m := exitCodePattern.FindStringSubmatch(status)
-	if m == nil {
-		return 0, false
-	}
-	n, err := strconv.Atoi(m[1])
-	return n, err == nil
-}
-
 func capitalize(s string) string {
 	if s == "" {
 		return s
@@ -44,45 +31,34 @@ func capitalize(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
+var containerClasses = map[string]containerClassification{
+	"running":    {Group: "running", Tone: "ok", Label: "Running"},
+	"unhealthy":  {Group: "problems", Tone: "warn", Label: "Unhealthy"},
+	"restarting": {Group: "problems", Tone: "warn", Label: "Restarting"},
+	"waiting":    {Group: "problems", Tone: "warn", Label: "Waiting for storage"},
+	"failed":     {Group: "problems", Tone: "err", Label: "Exited"},
+	"aside":      {Group: "stopped", Tone: "warn", Label: "Set aside by update"},
+	"paused":     {Group: "stopped", Tone: "warn", Label: "Paused"},
+	"stopped":    {Group: "stopped", Tone: "neutral", Label: "Stopped"},
+	"completed":  {Group: "stopped", Tone: "neutral", Label: "Completed"},
+	"unknown":    {Group: "unknown", Tone: "unknown", Label: "Unknown"},
+}
+
 func classifyContainer(c engine.ContainerInfo) containerClassification {
-	if engine.SetAside(c) {
-		return containerClassification{Class: "aside", Group: "stopped", Tone: "warn", Label: "Set aside by update"}
+	class, code := deploys.ContainerClass(c)
+	out := containerClasses[class]
+	out.Class, out.ExitCode = class, code
+	switch {
+	case class == "failed" && c.State == "dead":
+		out.Label = "Dead"
+	case class == "stopped" && c.State == "created":
+		out.Label = "Created"
+	case class == "unknown" && c.State == "exited":
+		out.Label = "Exited, code unknown"
+	case class == "unknown" && c.State != "" && c.State != "unreachable":
+		out.Label = capitalize(c.State)
 	}
-	if c.WaitsForStorage {
-		return containerClassification{Class: "waiting", Group: "problems", Tone: "warn", Label: "Waiting for storage"}
-	}
-	switch c.State {
-	case "running":
-		if c.HealthStatus != nil && *c.HealthStatus == "unhealthy" {
-			return containerClassification{Class: "unhealthy", Group: "problems", Tone: "warn", Label: "Unhealthy"}
-		}
-		return containerClassification{Class: "running", Group: "running", Tone: "ok", Label: "Running"}
-	case "restarting":
-		return containerClassification{Class: "restarting", Group: "problems", Tone: "warn", Label: "Restarting"}
-	case "dead":
-		return containerClassification{Class: "failed", Group: "problems", Tone: "err", Label: "Dead"}
-	case "paused":
-		return containerClassification{Class: "paused", Group: "stopped", Tone: "warn", Label: "Paused"}
-	case "created":
-		return containerClassification{Class: "stopped", Group: "stopped", Tone: "neutral", Label: "Created"}
-	case "exited":
-		code, ok := exitCode(c.Status)
-		switch {
-		case !ok:
-			return containerClassification{Class: "unknown", Group: "unknown", Tone: "unknown", Label: "Exited, code unknown"}
-		case code != 0:
-			return containerClassification{Class: "failed", Group: "problems", Tone: "err", Label: "Exited", ExitCode: &code}
-		case c.Stack == "":
-			// An unmanaged container that exited 0 may be a finished one-off job.
-			return containerClassification{Class: "completed", Group: "stopped", Tone: "neutral", Label: "Completed", ExitCode: &code}
-		}
-		return containerClassification{Class: "stopped", Group: "stopped", Tone: "neutral", Label: "Stopped", ExitCode: &code}
-	}
-	label := "Unknown"
-	if c.State != "" && c.State != "unknown" && c.State != "unreachable" {
-		label = capitalize(c.State)
-	}
-	return containerClassification{Class: "unknown", Group: "unknown", Tone: "unknown", Label: label}
+	return out
 }
 
 // containerHealth describes the health check without turning "not reported" into "healthy".

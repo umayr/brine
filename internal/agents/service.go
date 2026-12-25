@@ -70,7 +70,7 @@ var (
 
 // Service is what every way in calls.
 type Service struct {
-	Stacks store.StackStore
+	Stacks *store.FSStore
 	Drafts *drafts.Store
 	Dill   *dill.Runner // nil without one; it holds the stacks' locks and checks drafts
 	// Deploy reaches the hosts, Brine's own agent included, or is nil.

@@ -30,11 +30,12 @@ type removingEngine struct {
 	probed                       []*config.Service
 	ran                          []string // the snapshot IDs of the commands started
 	spec                         orchestrator.JobSpec
+	network                      string // the one that was made
 	// onStart is called as a command starts.
 	onStart func(id string)
 }
 
-func (e *removingEngine) ProbeService(_ context.Context, _ string, svc *config.Service, _ string) error {
+func (e *removingEngine) ProbeService(_ context.Context, _ string, svc *config.Service, _ string, _ orchestrator.StartOptions) error {
 	e.probed = append(e.probed, svc)
 	return e.probeErr
 }
@@ -44,8 +45,10 @@ func (e *removingEngine) RemoveJob(ctx context.Context, id string) error {
 	}
 	return e.markEngine.RemoveJob(ctx, id)
 }
-func (e *removingEngine) ImageExists(context.Context, string) (bool, error) { return !e.noImage, nil }
-func (e *removingEngine) PullImage(context.Context, string, io.Writer) error {
+func (e *removingEngine) ImageExists(context.Context, string, string) (bool, error) {
+	return !e.noImage, nil
+}
+func (e *removingEngine) PullImage(context.Context, string, orchestrator.PullOptions, io.Writer) error {
 	return e.pullErr
 }
 func (e *removingEngine) InspectVolume(ctx context.Context, name string) (*orchestrator.VolumeInfo, error) {
@@ -54,9 +57,16 @@ func (e *removingEngine) InspectVolume(ctx context.Context, name string) (*orche
 	}
 	return nil, nil
 }
+func (e *removingEngine) EnsureNetwork(_ context.Context, name string) error {
+	e.network = name
+	return nil
+}
 func (e *removingEngine) CreateJob(_ context.Context, spec orchestrator.JobSpec) (string, error) {
 	if e.createErr != nil {
 		return "", e.createErr
+	}
+	if spec.Network != e.network {
+		return "", errors.New("no such network")
 	}
 	e.spec = spec
 	e.container = &orchestrator.JobState{ID: "helper", Created: true, Labels: spec.Labels}

@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -218,8 +219,8 @@ func TestSummarizeAttention(t *testing.T) {
 	}
 }
 
-func attentionHandler(containers []engine.ContainerInfo, stacks ...*store.Stack) *Handler {
-	return &Handler{store: dashboardStore{stacks: stacks}, agent: agent.NewLocalAgent(dashboardEngine{containers: containers}, nil)}
+func attentionHandler(t *testing.T, containers []engine.ContainerInfo, stacks ...*store.Stack) *Handler {
+	return newHandler(t, Deps{Stacks: testutil.Stacks(t, "", stacks...), Agent: agent.NewLocalAgent(dashboardEngine{containers: containers}, nil)})
 }
 
 func TestAttentionCountFragment(t *testing.T) {
@@ -245,7 +246,7 @@ func TestAttentionCountFragment(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			attentionHandler(tc.containers, &store.Stack{Name: "a"}, &store.Stack{Name: "b"}).attentionCount(w, httptest.NewRequest(http.MethodGet, "/web/attention/count", nil))
+			attentionHandler(t, tc.containers, &store.Stack{Name: "a"}, &store.Stack{Name: "b"}).home.attentionCount(w, httptest.NewRequest(http.MethodGet, "/web/attention/count", nil))
 			body := w.Body.String()
 			if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
 				t.Fatalf("status %d, cache %q", w.Code, w.Header().Get("Cache-Control"))
@@ -273,7 +274,7 @@ func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 		stacks = append(stacks, &store.Stack{Name: name})
 	}
 	w := httptest.NewRecorder()
-	attentionHandler(many, stacks...).dashboardBody(w, httptest.NewRequest(http.MethodGet, "/web/dashboard", nil))
+	attentionHandler(t, many, stacks...).home.dashboardBody(w, httptest.NewRequest(http.MethodGet, "/web/dashboard", nil))
 	body := w.Body.String()
 	if n := strings.Count(body, `data-attention="err"`); n != attentionPanelLimit {
 		t.Errorf("dashboard shows %d items, want %d", n, attentionPanelLimit)
@@ -285,14 +286,14 @@ func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 	}
 
 	w = httptest.NewRecorder()
-	attentionHandler(many, stacks...).attentionPage(w, httptest.NewRequest(http.MethodGet, "/attention", nil))
+	attentionHandler(t, many, stacks...).home.attentionPage(w, httptest.NewRequest(http.MethodGet, "/attention", nil))
 	body = w.Body.String()
 	if n := strings.Count(body, `data-attention="`); n != 8 || strings.Contains(body, "show all") {
 		t.Errorf("attention page shows %d items (want 8, no show-all link)", n)
 	}
 
 	w = httptest.NewRecorder()
-	attentionHandler(nil).attentionPage(w, httptest.NewRequest(http.MethodGet, "/attention", nil))
+	attentionHandler(t, nil).home.attentionPage(w, httptest.NewRequest(http.MethodGet, "/attention", nil))
 	if body := w.Body.String(); !strings.Contains(body, "All clear") || strings.Contains(body, "data-attention=") {
 		t.Errorf("empty attention page: %s", body)
 	}
@@ -305,20 +306,20 @@ func TestOtherContainersAreListedApart(t *testing.T) {
 	for i := range attentionPanelLimit + 2 {
 		list = append(list, engine.ContainerInfo{ID: string(rune('a' + i)), Name: "tool-" + string(rune('a'+i)), State: "exited", Status: "Exited (1) now"})
 	}
-	h := attentionHandler(list, &store.Stack{Name: "mine"})
+	h := attentionHandler(t, list, &store.Stack{Name: "mine"})
 	page := func(show http.HandlerFunc) string {
 		w := httptest.NewRecorder()
 		show(w, httptest.NewRequest(http.MethodGet, "/", nil))
 		return w.Body.String()
 	}
-	body := page(h.dashboardBody)
+	body := page(h.home.dashboardBody)
 	if strings.Contains(body, "What needs you") || strings.Contains(body, "need you") || !strings.Contains(body, "2 more") || strings.Count(body, `data-attention="err"`) != attentionPanelLimit {
 		t.Errorf("dashboard: %s", body)
 	}
 	if _, apart, ok := strings.Cut(body, "Other containers"); !ok || !strings.Contains(apart, "tool-a") {
 		t.Error("the dashboard does not list the containers under their heading")
 	}
-	body = page(h.attentionPage)
+	body = page(h.home.attentionPage)
 	if clear, apart, ok := strings.Cut(body, "Other containers"); !ok || !strings.Contains(clear, "All clear in Brine") || strings.Count(apart, "data-attention=") != len(list) {
 		t.Errorf("attention page: %s", body)
 	}

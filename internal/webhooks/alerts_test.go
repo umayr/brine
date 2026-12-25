@@ -2,6 +2,7 @@ package webhooks
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type received struct {
@@ -34,10 +37,16 @@ func (f *fakeReceiver) last(t *testing.T) received {
 	return f.got[len(f.got)-1]
 }
 
-// alertService sends everything to a local TLS server, whatever the address,
-// and keeps its own clock.
+// alertService sends everything to a local TLS server and keeps its own clock.
 func alertService(t *testing.T) (*Service, *fakeReceiver, *time.Time) {
 	t.Helper()
+	s := testService(t, 10)
+	now := clock(s, time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
+	return s, receive(t, s), now
+}
+
+// receive takes all that s sends, whatever the address.
+func receive(t *testing.T, s *Service) *fakeReceiver {
 	f := &fakeReceiver{status: 204}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -45,16 +54,13 @@ func alertService(t *testing.T) (*Service, *fakeReceiver, *time.Time) {
 		w.WriteHeader(f.status)
 	}))
 	t.Cleanup(server.Close)
-	s := testService(t, 10)
 	transport := server.Client().Transport.(*http.Transport).Clone()
 	transport.TLSClientConfig.InsecureSkipVerify = true // the fake server stands in for every host
 	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
 	}
 	s.client = &http.Client{Transport: transport}
-	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
-	return s, f, &now
+	return f
 }
 
 func allKinds() (out []string) {
@@ -79,7 +85,7 @@ func addDestination(t *testing.T, s *Service, in AlertInput) AlertDestination {
 	return d
 }
 
-func deployEvent(id, outcome, reason string) Event {
+func deployEvent(id string, outcome Outcome, reason string) Event {
 	e := testEvent(id)
 	e.Stack = Resource{ID: "stack-1", Name: "blog", Kind: "stack"}
 	e.Target = Resource{ID: "host_1", Name: "nas", Kind: "host"}
@@ -89,16 +95,14 @@ func deployEvent(id, outcome, reason string) Event {
 
 func publish(t *testing.T, s *Service, e Event) {
 	t.Helper()
-	if err := s.Publish(context.Background(), e); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, s.Publish(context.Background(), e))
 }
 
 // sendDue is startAlert and then the wait for what it started.
 func (s *Service) sendDue(ctx context.Context) (bool, error) {
 	started := s.startAlert(ctx)
 	s.sends.Wait()
-	if encodeTime(s.now()) < s.alertPause.Load() {
+	if encodeTime(s.now()) < s.pause.Load() {
 		return started, errStorage
 	}
 	return started, nil
@@ -234,7 +238,7 @@ func TestAlertsHostGoneAndBack(t *testing.T) {
 	ctx := context.Background()
 	s, f, now := alertService(t)
 	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a"})
-	observe := func(availability string) {
+	observe := func(availability Availability) {
 		t.Helper()
 		value := Observation{Availability: availability}
 		if availability == "reported" {
@@ -242,12 +246,8 @@ func TestAlertsHostGoneAndBack(t *testing.T) {
 			value.Value = &up
 		}
 		base := Event{Type: "target.connectivity_changed", Target: Resource{ID: "host_1", Name: "nas", Kind: "host"}}
-		if err := s.observeOne(ctx, "nas", base, value); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.ReconcileMetadata(ctx); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, s.observeOne(ctx, "nas", base, value))
+		testutil.OK(t, s.ReconcileMetadata(ctx))
 		*now = now.Add(time.Second)
 	}
 	observe("reported")
@@ -410,16 +410,10 @@ func TestAlertsSkippedSchedules(t *testing.T) {
 	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{"schedule_skipped"}})
 	skip := func(id string) {
 		t.Helper()
-		tx, err := s.db.BeginTx(ctx, nil)
-		if err != nil {
+		if err := s.inTx(ctx, func(tx *sql.Tx) error {
+			return s.publishSkipped(ctx, tx, IncomingRequest{ID: id, Reason: "schedule_missed", Binding: Trigger{StackID: "stack-1", TargetID: "host_1", Action: "deploy"}})
+		}); err != nil {
 			t.Fatal(err)
-		}
-		defer tx.Rollback()
-		if err = s.publishSkipped(ctx, tx, IncomingRequest{ID: id, Reason: "schedule_missed"}, Trigger{StackID: "stack-1", TargetID: "host_1", Action: "deploy"}); err != nil {
-			t.Fatal(err)
-		}
-		if tx.Commit() != nil {
-			t.Fatal("commit")
 		}
 	}
 	skip("req_1")
@@ -512,7 +506,7 @@ func TestADestinationLimitedToStacksAndGroupsIsToldOfThoseOnly(t *testing.T) {
 			if c.broken {
 				unreadable = errors.New("unreadable")
 			}
-			s.SetGroups(func(id string) ([]string, error) { return members[id], unreadable })
+			s.cfg.GroupStacks = func(id string) ([]string, error) { return members[id], unreadable }
 			addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/t", Stacks: c.stacks, Groups: c.groups})
 			publish(t, s, deployEvent("e1", "failure", "execution_failed"))
 			drain(t, s, now)

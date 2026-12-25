@@ -2,9 +2,9 @@ package web
 
 import (
 	"fmt"
-	"regexp"
 	"strings"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 )
 
@@ -57,8 +57,6 @@ type StackSummary struct {
 	Big          bool
 }
 
-var replicaSuffix = regexp.MustCompile(`[-_]\d+$`)
-
 // stackContainerState reads a container through the shared classification, so the stack
 // pages agree with the containers list and the dashboard. Anything not recognised is
 // unknown and counts as a problem, never as running. The raw status text stays beside it.
@@ -71,31 +69,10 @@ func stackContainerState(c engine.ContainerInfo) (tone, label string, running, p
 	return cl.Tone, label, cl.Group == "running" || cl.Class == "unhealthy", cl.Problem() || cl.Group == "unknown"
 }
 
-// serviceOf names the service a container belongs to: the dill.service label when
-// the engine reported one, otherwise the container name without the stack prefix
-// and a trailing replica number.
-func serviceOf(c engine.ContainerInfo, stack string) string {
-	if s := c.Labels["dill.service"]; s != "" {
-		return s
-	}
-	name := strings.TrimPrefix(c.Name, "/")
-	if stack != "" {
-		name = strings.TrimPrefix(name, stack+"-")
-		name = strings.TrimPrefix(name, stack+"_")
-	}
-	if trimmed := replicaSuffix.ReplaceAllString(name, ""); trimmed != "" {
-		name = trimmed
-	}
-	if name == "" {
-		return c.Name
-	}
-	return name
-}
-
 func newContainerView(c engine.ContainerInfo, stack string) containerView {
 	tone, label, running, problem := stackContainerState(c)
 	return containerView{
-		ID: c.ID, Name: c.Name, Service: serviceOf(c, stack), Image: c.Image, State: c.State, Status: c.Status,
+		ID: c.ID, Name: c.Name, Service: deploys.ServiceOf(c, stack), Image: c.Image, State: c.State, Status: c.Status,
 		Ports: c.Ports, Restarts: restartCount(c.RestartCount), Tone: tone, Label: label, Running: running, Problem: problem,
 	}
 }

@@ -168,7 +168,7 @@ func TestExplicitSocketPinsSDKAndSubprocesses(t *testing.T) {
 			t.Setenv("DOCKER_API_VERSION", "invalid-ambient-version")
 			oldLoader := configLoader
 			defer func() { configLoader = oldLoader }()
-			configLoader = func(context.Context, string) (*config.DillConfig, error) {
+			configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
 				return &config.DillConfig{Name: "stack", Engine: engine, Services: map[string]*config.Service{"app": {Image: "image", ContainerName: "custom"}}}, nil
 			}
 			dir := t.TempDir()
@@ -257,7 +257,7 @@ func TestEngineCLIIsStoppedWithDill(t *testing.T) {
 			}))
 			oldLoader := configLoader
 			defer func() { configLoader = oldLoader }()
-			configLoader = func(context.Context, string) (*config.DillConfig, error) {
+			configLoader = func(context.Context, string, bool) (*config.DillConfig, error) {
 				return &config.DillConfig{Name: "stack", Engine: engine, Services: map[string]*config.Service{"app": {Image: "image", ContainerName: "custom"}}}, nil
 			}
 			go func() {

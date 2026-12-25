@@ -21,7 +21,7 @@ type lifecycleRow struct {
 
 func lifecycleRows(t *testing.T, s *Server) []lifecycleRow {
 	t.Helper()
-	db, e := sql.Open("sqlite", filepath.Join(s.cfg.WebhooksDir(), "webhooks.db"))
+	db, e := sql.Open("sqlite", filepath.Join(s.Config.WebhooksDir(), "webhooks.db"))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -53,7 +53,7 @@ func lifecycleRows(t *testing.T, s *Server) []lifecycleRow {
 
 // assertOneOperation checks that exactly one operation was journaled for the
 // stack: started, and finished with outcome on target, for source kind source.
-func assertOneOperation(t *testing.T, s *Server, action, source, target, outcome string) {
+func assertOneOperation(t *testing.T, s *Server, action, source, target string, outcome webhooks.Outcome) {
 	t.Helper()
 	rows := lifecycleRows(t, s)
 	if len(rows) != 1 {
@@ -73,7 +73,7 @@ func assertOneOperation(t *testing.T, s *Server, action, source, target, outcome
 // journals its start and its outcome as a triggered one does.
 func TestAPIDeployOnPairedHostIsJournaled(t *testing.T) {
 	s, _, _, _ := hostAutomationRig(t)
-	out, err := s.web.AutomateHostDeploy(context.Background(), "example", "api: test", "up", "", true, nil)
+	out, err := s.deploys.Run(context.Background(), "example", "api: test", "up", "", nil)
 	if err != nil || !out.Sent {
 		t.Fatalf("deploy: sent=%v err=%v", out.Sent, err)
 	}
@@ -84,27 +84,11 @@ func TestAPIDeployOnPairedHostIsJournaled(t *testing.T) {
 func TestAPIDeployOnThisMachineIsJournaled(t *testing.T) {
 	s, _, _, _, enable := localAgentRig(t)
 	enable()
-	out, err := s.web.AutomateHostDeploy(context.Background(), "example", "api: test", "up", "", true, nil)
+	out, err := s.deploys.Run(context.Background(), "example", "api: test", "up", "", nil)
 	if err != nil || !out.Sent {
 		t.Fatalf("deploy: sent=%v err=%v", out.Sent, err)
 	}
 	assertOneOperation(t, s, "deploy", "workspace", "local", "success")
-}
-
-// restartWebhooks closes the webhook store and opens it again from its
-// directory, as a restart does; the dispatcher and the pages use the new one.
-func restartWebhooks(t *testing.T, s *Server) {
-	t.Helper()
-	if e := s.webhooks.Close(); e != nil {
-		t.Fatal(e)
-	}
-	svc, e := openWebhooks(s.cfg)
-	if e != nil {
-		t.Fatal(e)
-	}
-	s.webhooks = svc
-	s.web.EnableWebhooks(svc, s.webhookDispatcher)
-	t.Cleanup(func() { svc.Close() })
 }
 
 // A trigger that is delivered again, before or after a restart, is not a second
@@ -118,7 +102,8 @@ func TestDuplicateTriggerDoesNotDeployTwiceAfterRestart(t *testing.T) {
 	if got := run(d, tr, "release-7"); host.appliesNow() != 1 || got.Outcome == "success" {
 		t.Fatalf("duplicate delivery: %+v applies=%d", got, host.appliesNow())
 	}
-	restartWebhooks(t, s)
+	s = remake(t, s, func(*Deps) {})
+	d = s.webhookDispatcher.(*webhookDispatcher)
 	if got := run(d, tr, "release-7"); host.appliesNow() != 1 || got.Outcome == "success" {
 		t.Fatalf("duplicate after restart: %+v applies=%d", got, host.appliesNow())
 	}
@@ -132,7 +117,7 @@ func TestJournalFailureDoesNotChangeTheDeploy(t *testing.T) {
 	if e := s.webhooks.Close(); e != nil {
 		t.Fatal(e)
 	}
-	out, err := s.web.AutomateHostDeploy(context.Background(), "example", "api: test", "up", "", true, nil)
+	out, err := s.deploys.Run(context.Background(), "example", "api: test", "up", "", nil)
 	if err != nil || !out.Sent || out.Record == nil || out.Record.Outcome != hostdeploy.OutcomeSucceeded || host.appliesNow() != 1 {
 		t.Fatalf("deploy: %+v sent=%v err=%v applies=%d", out.Record, out.Sent, err, host.appliesNow())
 	}
@@ -143,7 +128,7 @@ func TestJournalFailureDoesNotChangeTheDeploy(t *testing.T) {
 func TestUnansweredDeployIsJournaledUnknown(t *testing.T) {
 	s, _, host, _ := hostAutomationRig(t)
 	host.outcome = ""
-	out, err := s.web.AutomateHostDeploy(context.Background(), "example", "api: test", "up", "", true, nil)
+	out, err := s.deploys.Run(context.Background(), "example", "api: test", "up", "", nil)
 	if err != nil || !out.Sent || host.appliesNow() != 1 {
 		t.Fatalf("deploy: sent=%v err=%v applies=%d", out.Sent, err, host.appliesNow())
 	}
@@ -179,7 +164,7 @@ func TestUnknownActionNamesDoNotBreakAnOperation(t *testing.T) {
 		t.Fatal("an unknown action was not journaled")
 	}
 	done(&hostdeploy.Record{State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeSucceeded})
-	if j.Begin(ctx, &hostdeploy.Record{Stack: "example", Host: hostdeploy.LocalHost, Source: "workspace", Action: strings.Repeat("u", 65)}) != nil {
+	if j.Begin(ctx, &hostdeploy.Record{Stack: "example", Host: hostdeploy.LocalHost, Source: "workspace", Action: hostdeploy.Action(strings.Repeat("u", 65))}) != nil {
 		t.Fatal("an action longer than the journal allows was journaled")
 	}
 	rows := lifecycleRows(t, s)
@@ -190,21 +175,21 @@ func TestUnknownActionNamesDoNotBreakAnOperation(t *testing.T) {
 
 // An update and a job run are each one operation under their own names.
 func TestUpdateAndJobAreJournaledOnce(t *testing.T) {
-	for _, action := range []string{hostdeploy.ActionUpdate, hostdeploy.ActionJob} {
-		t.Run(action, func(t *testing.T) {
+	for _, action := range []hostdeploy.Action{hostdeploy.ActionUpdate, hostdeploy.ActionJob} {
+		t.Run(string(action), func(t *testing.T) {
 			s, _, host, _ := hostAutomationRig(t)
 			host.actions = []string{"up", "job"}
 			var out hostdeploy.AutomateResult
 			var err error
 			if action == hostdeploy.ActionJob {
-				out, err = s.web.AutomateHostJob(context.Background(), "example", "api: test", "seed", false)
+				out, err = s.deploys.Job(context.Background(), "example", "api: test", "seed", false)
 			} else {
-				out, err = s.web.AutomateHostDeploy(context.Background(), "example", "api: test", action, "", true, nil)
+				out, err = s.deploys.Run(context.Background(), "example", "api: test", action, "", nil)
 			}
 			if err != nil || !out.Sent || host.appliesNow() != 1 {
 				t.Fatalf("%s: sent=%v err=%v applies=%d", action, out.Sent, err, host.appliesNow())
 			}
-			assertOneOperation(t, s, action, "workspace", "host", "success")
+			assertOneOperation(t, s, string(action), "workspace", "host", "success")
 		})
 	}
 }

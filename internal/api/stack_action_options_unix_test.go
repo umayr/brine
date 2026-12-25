@@ -10,9 +10,9 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/httpx"
 )
 
 func TestStackActionsPreserveExplicitOptions(t *testing.T) {
@@ -20,9 +20,7 @@ func TestStackActionsPreserveExplicitOptions(t *testing.T) {
 	runner.ResolveStack = func(string) (string, error) { return "demo", nil }
 	router := chi.NewRouter()
 	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
-	startup := Mount(router, agent.NewLocalAgent(nil, runner), newStackActionTestStore(t), nil, nil, httpx.Timeouts{}, 5*time.Second)
-	startup.SetHostStacks(fake)
-	startup.EnableLocalDeploys()
+	mount(t, router, Deps{Deploys: fake, Agent: agent.NewLocalAgent(nil, runner), Stacks: newStackActionTestStore(t), DeployTimeout: 5 * time.Second})
 	do := func(method, path, body string) *deadlineRecorder {
 		w := &deadlineRecorder{httptest.NewRecorder()}
 		router.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))

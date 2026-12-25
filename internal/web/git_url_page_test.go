@@ -1,28 +1,18 @@
 package web
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestStackPageNamesTheSSHUser(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
-	r.handler.git = gitpkg.New()
-	repo, err := r.store.RepoDir("g")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(repo, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("amends \"dill.pkl\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	repo := testutil.Repo(t, r.store, "g")
+	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "amends \"dill.pkl\"\n")
 	if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "git@example.invalid:org/repo.git", Branch: "main"}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}
@@ -35,21 +25,10 @@ func TestStackPageNamesTheSSHUser(t *testing.T) {
 // page does not.
 func TestReadOnlyGitStackIsNotEdited(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
-	recipes, err := store.NewFSRecipeStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	r.handler.recipes = recipes
-	repo, err := r.store.RepoDir("g")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(repo, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("amends \"dill.pkl\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	recipes := testutil.Recipes(t, "")
+	r.handler.Recipes = recipes
+	repo := testutil.Repo(t, r.store, "g")
+	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "amends \"dill.pkl\"\n")
 	if _, err := r.store.CreateFromGit("g", &store.GitSource{URL: "https://example.invalid/repo.git", Branch: "main", ReadOnly: true}, "compose.pkl"); err != nil {
 		t.Fatal(err)
 	}

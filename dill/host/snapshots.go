@@ -563,8 +563,8 @@ func (r *snapshotRecords) Saved(service, id string, state core.SnapshotState, de
 		}
 	})
 	// After the record says so. An unknown save may still be one to restore.
-	if keeper, ok := r.a.engine.(orchestrator.ImageKeeper); ok && err == nil && state == core.SnapshotFailed {
-		releaseImage(context.Background(), keeper, orchestrator.SnapshotImageRepository(r.a.stack, service)+":"+id)
+	if err == nil && state == core.SnapshotFailed {
+		releaseImage(context.Background(), r.a.engine, orchestrator.SnapshotImageRepository(r.a.stack, service)+":"+id)
 	}
 	r.a.with(func() {
 		it := r.a.byKey[key(Snapshot, id)]

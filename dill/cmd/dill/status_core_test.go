@@ -38,7 +38,7 @@ func (e *psInspectEngine) ServiceStatus(_ context.Context, name string) (*orches
 func TestPsInterruptedInspection(t *testing.T) {
 	oldLoader, oldFactory := configLoader, engineFactory
 	defer func() { configLoader, engineFactory = oldLoader, oldFactory }()
-	configLoader = func(context.Context, string) (*config.DillConfig, error) { return testConfig(), nil }
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) { return testConfig(), nil }
 
 	for _, tc := range []struct {
 		name string
@@ -74,7 +74,7 @@ func TestPsInterruptedInspection(t *testing.T) {
 func TestPsReportsOrdinaryInspectionError(t *testing.T) {
 	oldLoader, oldFactory := configLoader, engineFactory
 	defer func() { configLoader, engineFactory = oldLoader, oldFactory }()
-	configLoader = func(context.Context, string) (*config.DillConfig, error) { return testConfig(), nil }
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) { return testConfig(), nil }
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) { return &statusCoreEngine{}, nil }
 	out, _, err := captureCommand(t, "", func() error { return run([]string{"ps", "--format", "json"}) })
 	if err != nil {
@@ -123,7 +123,7 @@ func TestStatusTextReturnsSummaryWriteFailure(t *testing.T) {
 func TestStatusTextSeparatesInspectionErrors(t *testing.T) {
 	oldLoader, oldFactory := configLoader, engineFactory
 	defer func() { configLoader, engineFactory = oldLoader, oldFactory }()
-	configLoader = func(context.Context, string) (*config.DillConfig, error) { return testConfig(), nil }
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) { return testConfig(), nil }
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) { return &statusCoreEngine{}, nil }
 	out, _, err := captureCommand(t, "", func() error { return run([]string{"status"}) })
 	if err != nil {
@@ -137,7 +137,7 @@ func TestStatusTextSeparatesInspectionErrors(t *testing.T) {
 func TestStatusCoreCLIJSONRegression(t *testing.T) {
 	oldLoader, oldFactory := configLoader, engineFactory
 	defer func() { configLoader, engineFactory = oldLoader, oldFactory }()
-	configLoader = func(context.Context, string) (*config.DillConfig, error) { return testConfig(), nil }
+	configLoader = func(context.Context, string, bool) (*config.DillConfig, error) { return testConfig(), nil }
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) { return &statusCoreEngine{}, nil }
 	out, _, err := captureCommand(t, "", func() error { return run([]string{"status", "--format", "json"}) })
 	if err != nil {

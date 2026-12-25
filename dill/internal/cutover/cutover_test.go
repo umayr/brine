@@ -244,6 +244,11 @@ func TestNetworkChecks(t *testing.T) {
 	if r = build(t, cfg, src, Options{}); !r.Ready || find(r, KindNetworkConflict) != nil {
 		t.Fatalf("owned network blocked: %+v", r.Items)
 	}
+	// A job joins the stack's network too, and nothing else here does.
+	cfg.Jobs = map[string]*config.Job{"migrate": {Image: "busybox"}}
+	if it := find(build(t, cfg, src, Options{}), KindNetwork); it == nil || it.Resource != "app" {
+		t.Fatalf("the job's network is not reported: %+v", it)
+	}
 	// Legacy service without attachments uses the implicit stack network.
 	legacy := cfgWith(t, nil, &config.Service{Image: "busybox"})
 	src = newFake()

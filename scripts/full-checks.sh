@@ -153,14 +153,20 @@ rootless=$run/rootless/podman.sock
 
 # What the Podman suites need of the registries, for services of our own, so
 # that nothing of the machine's configuration changes. The end-to-end cases run
-# a plain-HTTP registry on their port base plus 1.
+# plain-HTTP registries on their port base plus 1 and plus 3.
 cat >"$run/registries.conf" <<'EOF'
 unqualified-search-registries = ["docker.io"]
 [[registry]]
 location = "localhost:23001"
 insecure = true
 [[registry]]
+location = "localhost:23003"
+insecure = true
+[[registry]]
 location = "localhost:24001"
+insecure = true
+[[registry]]
+location = "localhost:24003"
 insecure = true
 EOF
 export CONTAINERS_REGISTRIES_CONF=$run/registries.conf

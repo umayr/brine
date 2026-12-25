@@ -10,10 +10,11 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestStackActionsRejectInvalidOptionsWithoutMutation(t *testing.T) {
@@ -123,13 +124,8 @@ const stackActionTestRecipe = "config { engine = \"docker\" }\n"
 
 func newStackActionTestStore(t *testing.T) *store.FSStore {
 	t.Helper()
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.Create("demo", stackActionTestRecipe); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", stackActionTestRecipe)
 	return st
 }
 
@@ -143,6 +139,6 @@ func newStackActionTestRouter(t *testing.T) (*chi.Mux, *store.FSStore, *int) {
 		return errors.New("synthetic source guard prevents runtime execution")
 	}
 	router := chi.NewRouter()
-	Mount(router, agent.NewLocalAgent(stackInventoryEngine{}, runner), st, nil, nil, httpx.Timeouts{}, 0)
+	mount(t, router, Deps{LocalOff: "Brine's own agent did not start", Agent: agent.NewLocalAgent(stackInventoryEngine{}, runner), Stacks: st})
 	return router, st, &sourceChecks
 }

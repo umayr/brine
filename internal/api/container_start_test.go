@@ -8,9 +8,9 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/httpx"
 )
 
 type startDiagnosticEngine struct {
@@ -54,7 +54,7 @@ func TestContainerStartDiagnostic(t *testing.T) {
 				wantCalls = 0
 			}
 			r := chi.NewRouter()
-			Mount(r, agent.NewLocalAgent(eng, nil), nil, nil, nil, httpx.Timeouts{}, 0)
+			mount(t, r, Deps{Agent: agent.NewLocalAgent(eng, nil)})
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/containers/synthetic/start", nil))
 			if calls != wantCalls || w.Code != tc.status || w.Header().Get("Content-Type") != "application/json" {

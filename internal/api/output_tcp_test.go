@@ -2,32 +2,29 @@ package api
 
 import (
 	"context"
-	"github.com/go-chi/chi/v5"
-	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/store"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestLifecycleNonreadingTCPClient(t *testing.T) {
-	st, err := store.NewFSStore(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = st.Create("demo", "old"); err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, "")
+	testutil.Create(t, st, "demo", "old")
 	runner := dill.New()
-	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, runner), deployTimeout: 5 * time.Second}
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner), DeployTimeout: 5 * time.Second})}
 	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
 	effect := make(chan struct{})
 	fake.onRun = func(*http.Request) { close(effect) }
-	h.hosts, h.localDeploys = fake, true
+	h.Deploys = fake
 	joined := make(chan struct{})
 	router := chi.NewRouter()
 	router.Post("/api/stacks/{name}/stop", func(w http.ResponseWriter, r *http.Request) {

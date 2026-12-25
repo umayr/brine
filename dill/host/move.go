@@ -197,8 +197,7 @@ func (h *Host) notMoving(ctx context.Context, engine orchestrator.Engine, engine
 // moveCall is one call of a move with what it holds.
 type moveCall struct {
 	host     *Host
-	engine   orchestrator.MoveEngine
-	all      orchestrator.Engine
+	engine   orchestrator.Engine
 	engineID string
 	stack    string
 	record   *moveRecord
@@ -209,7 +208,7 @@ func (c *moveCall) close() {
 	for _, l := range slices.Backward(c.locks) {
 		_ = l.Release()
 	}
-	c.all.Close()
+	c.engine.Close()
 }
 
 func (c *moveCall) save() error { return c.host.writeMove(c.engineID, c.record) }
@@ -227,16 +226,12 @@ func (h *Host) openMove(ctx context.Context, stack string, exclusive, copying bo
 	if err != nil {
 		return nil, err
 	}
-	c := &moveCall{host: h, all: engine, stack: stack}
+	c := &moveCall{host: h, engine: engine, stack: stack}
 	defer func() {
 		if err != nil {
 			c.close()
 		}
 	}()
-	var ok bool
-	if c.engine, ok = orchestrator.Unwrap(engine).(orchestrator.MoveEngine); !ok {
-		return nil, &Error{Reason: ReasonUnsupported, Detail: "this engine cannot move a stack"}
-	}
 	if c.engineID, err = h.identify(ctx, engine); err != nil {
 		return nil, err
 	}
@@ -363,7 +358,7 @@ func (h *Host) MarkMove(ctx context.Context, m MoveMark) (MoveState, error) {
 }
 
 func (c *moveCall) leaveMark(ctx context.Context) error {
-	if err := orchestrator.LeaveMoveMark(ctx, c.all, c.record.mark()); err != nil {
+	if err := orchestrator.LeaveMoveMark(ctx, c.engine, c.record.mark()); err != nil {
 		return planError(ctx, err, nil)
 	}
 	return nil
@@ -372,7 +367,7 @@ func (c *moveCall) leaveMark(ctx context.Context) error {
 // idle refuses to mark a stack that is not down, or whose data is not settled.
 func (c *moveCall) idle(ctx context.Context, m MoveMark) error {
 	h := c.host
-	if mark, err := orchestrator.ReadMoveMark(ctx, c.all, m.Stack); err != nil {
+	if mark, err := orchestrator.ReadMoveMark(ctx, c.engine, m.Stack); err != nil {
 		return err
 	} else if mark != nil && (mark.ID != m.ID || mark.Role != string(m.Role)) {
 		return &orchestrator.MovingError{MoveMark: *mark}
@@ -392,14 +387,12 @@ func (c *moveCall) idle(ctx context.Context, m MoveMark) error {
 	if len(own) > 0 {
 		return moveError(ReasonMoveState, "the stack still has containers here: %s", strings.Join(own, ", "))
 	}
-	if markers, ok := c.engine.(orchestrator.SnapshotMarkerEngine); ok {
-		left, err := markers.ListSnapshotMarkers(ctx, m.Stack)
-		if err != nil {
-			return err
-		}
-		if len(left) > 0 {
-			return &Error{Reason: ReasonDataUnknown, Detail: "a restore left the data of the stack unknown"}
-		}
+	left, err := c.engine.ListSnapshotMarkers(ctx, m.Stack)
+	if err != nil {
+		return err
+	}
+	if len(left) > 0 {
+		return &Error{Reason: ReasonDataUnknown, Detail: "a restore left the data of the stack unknown"}
 	}
 	if m.Role == MoveTarget {
 		// Made by a move that ended here, they are the stack's data by now. With
@@ -433,17 +426,15 @@ func (c *moveCall) idle(ctx context.Context, m MoveMark) error {
 
 // containers names those of the stack, its jobs' and snapshots' included.
 func (c *moveCall) containers(ctx context.Context) ([]string, error) {
-	names, err := c.all.ListStack(ctx, c.stack)
+	names, err := c.engine.ListStack(ctx, c.stack)
 	if err != nil {
 		return nil, err
 	}
-	if jobs, ok := c.engine.(orchestrator.JobEngine); ok {
-		more, err := jobs.ListJobs(ctx, c.stack)
-		if err != nil {
-			return nil, err
-		}
-		names = append(names, more...)
+	more, err := c.engine.ListJobs(ctx, c.stack)
+	if err != nil {
+		return nil, err
 	}
+	names = append(names, more...)
 	slices.Sort(names)
 	return slices.Compact(names), nil
 }
@@ -496,7 +487,7 @@ func (c *moveCall) adopt(ctx context.Context) error {
 	if c.record.blocks() {
 		return nil
 	}
-	mark, err := orchestrator.ReadMoveMark(ctx, c.all, c.stack)
+	mark, err := orchestrator.ReadMoveMark(ctx, c.engine, c.stack)
 	if err != nil {
 		return planError(ctx, err, nil)
 	}
@@ -573,7 +564,7 @@ func (h *Host) FinishMove(ctx context.Context, stack, id string) (MoveState, err
 
 // end removes the mark, and only then records that the stack may start.
 func (c *moveCall) end(ctx context.Context, state string) (MoveState, error) {
-	if err := orchestrator.RemoveMoveMark(ctx, c.all, c.stack, c.record.ID); err != nil {
+	if err := orchestrator.RemoveMoveMark(ctx, c.engine, c.stack, c.record.ID); err != nil {
 		return MoveState{}, planError(ctx, err, nil)
 	}
 	c.record.State = state
@@ -763,11 +754,7 @@ func (h *Host) sweepHelpers(ctx context.Context) {
 		return
 	}
 	defer engine.Close()
-	movable, ok := orchestrator.Unwrap(engine).(orchestrator.MoveEngine)
-	if !ok {
-		return
-	}
-	helpers, err := movable.ListHelpers(ctx)
+	helpers, err := engine.ListHelpers(ctx)
 	if err != nil || len(helpers) == 0 {
 		return
 	}
@@ -780,7 +767,7 @@ func (h *Host) sweepHelpers(ctx context.Context) {
 			continue
 		}
 		if lock, err := h.state.LockMove(engineID, stack); err == nil {
-			_ = movable.RemoveHelper(ctx, name)
+			_ = engine.RemoveHelper(ctx, name)
 			_ = lock.Release()
 		}
 	}

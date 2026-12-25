@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 )
 
 // The API's up, stop and down of a host stack plan and apply on the host, saved
@@ -120,12 +121,12 @@ func TestRemoveForDeleteRunsByLabelsOnlyWithTheTypedName(t *testing.T) {
 // A source Brine cannot pack is refused as source_unavailable: nothing was sent.
 func TestUnreadableSourceIsRefusedAsSourceUnavailable(t *testing.T) {
 	s, _, host, _ := hostAutomationRig(t)
-	svc := hostdeploy.New(syntheticDir{host}, hostdeploy.NewStore(t.TempDir()), nil)
+	svc := hosttest.Requester(t, syntheticDir{host}, hostdeploy.NewStore(t.TempDir()))
 	_, err := svc.Plan(context.Background(), hostdeploy.PlanInput{
 		Stack: "example", Host: "h1", Actor: "owner", Entrypoint: "compose.pkl",
 		Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) { return nil, errors.New("synthetic unreadable file") }},
 	})
-	if got := hostRefusalReason(s.web, err); got != "source_unavailable" || host.plans != 0 {
+	if got := s.deploys.Reason(err); got != "source_unavailable" || host.plans != 0 {
 		t.Fatalf("%v: %s plans=%d", err, got, host.plans)
 	}
 }

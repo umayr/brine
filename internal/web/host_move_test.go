@@ -2,7 +2,6 @@ package web
 
 import (
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,15 +9,14 @@ import (
 
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A stack whose host is gone moves to another one with its recipe, after its
 // name is typed; nothing else about the old host is claimed.
 func TestMoveAStackOffALostHost(t *testing.T) {
 	r := newDeployRig(t)
-	if err := r.store.SetHost("web", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("web", "h1"))
 	move := func(confirm string) string {
 		return r.post("/web/stacks/web/host", url.Values{"host": {"h2"}, "move": {"1"}, "confirm": {confirm}}).Body.String()
 	}
@@ -35,15 +33,13 @@ func TestMoveAStackOffALostHost(t *testing.T) {
 	}
 	unresolved := &hostdeploy.Record{RequestID: "0123456789abcdef0123456789abcdef", Stack: "web", Host: "h1",
 		State: hostdeploy.StateSending, CreatedAt: time.Now().UTC()}
-	if err := r.svc.Store.Save(unresolved); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.svc.Store.Save(unresolved))
 	// While the host is paired it may still answer.
-	r.dir.listed[0].Connected = false
+	r.dir.Listed[0].Connected = false
 	if move("web"); offered() || bound() != "h1" {
 		t.Fatal("moved over a request the paired host may answer")
 	}
-	r.dir.listed = r.dir.listed[1:]
+	r.dir.Listed = r.dir.Listed[1:]
 	if !offered() {
 		t.Fatal("not offered for a removed host")
 	}
@@ -60,7 +56,7 @@ func TestMoveAStackOffALostHost(t *testing.T) {
 	if got, err := r.svc.Store.Load("web", unresolved.RequestID); err != nil || !got.HostGone || got.State != hostdeploy.StateSending || got.Outcome != "" {
 		t.Fatalf("the old request: %+v %v", got, err)
 	}
-	if got, err := r.handler.HostUnresolved("web"); err != nil || got {
+	if got, err := r.handler.Deploys.Unresolved("web"); err != nil || got {
 		t.Fatalf("still blocked: %v %v", got, err)
 	}
 	// The history still lists what went to the old host, so it names none.
@@ -75,22 +71,12 @@ func TestMoveAStackOffALostHost(t *testing.T) {
 // Git auto-deploy would send to the new host with nobody looking.
 func TestMoveTurnsGitAutoDeployOff(t *testing.T) {
 	r := newDeployRig(t)
-	repo, err := r.store.RepoDir("app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(repo, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	repo := testutil.Repo(t, r.store, "app")
+	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x")
 	if _, err := r.store.CreateFromGit("app", &store.GitSource{URL: "https://example.invalid/app.git", Branch: "main", AutoDeploy: true}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.store.SetHost("app", "gone"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("app", "gone"))
 	body := r.post("/web/stacks/app/host", url.Values{"host": {"h1"}, "move": {"1"}, "confirm": {"app"}}).Body.String()
 	stack, err := r.store.Get("app")
 	if err != nil || stack.Host != "h1" || stack.Git.AutoDeploy || !strings.Contains(body, "auto-deploy is now off") {

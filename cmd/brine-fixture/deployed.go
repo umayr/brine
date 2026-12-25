@@ -10,12 +10,13 @@ import (
 	"slices"
 	"time"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
-	"google.golang.org/protobuf/encoding/protojson"
 )
 
 // Synthetic stacks for what was last deployed. None of them exists on disk
@@ -24,8 +25,11 @@ var deployedStacks = []string{"mailer", "archive", "billing", "search", "rollout
 
 // deployRow is one deploy record of Brine's own agent for a synthetic stack.
 type deployRow struct {
-	stack, action, outcome, result string
-	ago                            time.Duration
+	stack   string
+	action  hostdeploy.Action
+	outcome hostdeploy.Outcome
+	result  string
+	ago     time.Duration
 }
 
 const (

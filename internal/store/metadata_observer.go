@@ -3,13 +3,14 @@ package store
 import (
 	"bytes"
 	"encoding/json"
-	"golang.org/x/sys/unix"
 	"os"
+
+	"golang.org/x/sys/unix"
 )
 
 // MetadataObserver journals the registration commit, never source bytes. It is
 // configured once before serving. Callbacks run under the store mutation lock
-// and MUST NOT call back into StackStore or change execution authorization.
+// and MUST NOT call back into the store or change execution authorization.
 type MetadataChange struct {
 	Before, After *Stack
 	Kind          string

@@ -10,37 +10,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/config"
-	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hosts"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func agentsServer(t *testing.T, cfg *config.Config) (*Server, *hosts.Manager) {
 	t.Helper()
-	authn, err := auth.New(auth.Config{User: "owner", Password: "synthetic-password", APIToken: "synthetic-token"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.NewFSStore(cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	recipes, err := store.NewFSRecipeStore(cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), st, recipes, git.New(), authn)
+	authn := testutil.Auth(t, auth.Config{User: "owner", Password: "synthetic-password", APIToken: "synthetic-token"})
+	st := testutil.Stacks(t, cfg.DataDir)
 	paired := openPaired(t, filepath.Join(cfg.DataDir, "hosts"))
-	s.AcceptAgents(paired)
-	return s, paired
+	return newServer(t, Deps{Config: cfg, Stacks: st, Auth: authn, Links: paired}), paired
 }
 
 func openPaired(t *testing.T, dir string) *hosts.Manager {

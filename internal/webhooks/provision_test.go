@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestExistingStorageNeverSilentlyReinitializes(t *testing.T) {
@@ -14,17 +16,13 @@ func TestExistingStorageNeverSilentlyReinitializes(t *testing.T) {
 		s.Close()
 		t.Fatal("uninitialized state opened")
 	}
-	if e := Provision(cfg.Directory); e != nil {
-		t.Fatal(e)
-	}
+	testutil.OK(t, Provision(cfg.Directory))
 	key, e := LoadKey(filepath.Join(cfg.Directory, KeyFile))
 	if e != nil {
 		t.Fatal(e)
 	}
 	cfg.EncryptionKey = key
-	if e := Provision(cfg.Directory); e != nil {
-		t.Fatal(e)
-	}
+	testutil.OK(t, Provision(cfg.Directory))
 	if again, e := LoadKey(filepath.Join(cfg.Directory, KeyFile)); e != nil || !bytes.Equal(again, key) {
 		t.Fatal("provisioning replaced the key", e)
 	}

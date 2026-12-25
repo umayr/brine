@@ -27,7 +27,7 @@ jobs:
   # every case.
   changes:
     name: Dill changes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       dill: ${{ steps.changed.outputs.dill }}
     steps:
@@ -67,7 +67,7 @@ jobs:
     name: Dill test
     needs: changes
     if: needs.changes.outputs.dill == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
@@ -79,7 +79,7 @@ jobs:
     name: Dill integration / Docker
     needs: changes
     if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
@@ -175,7 +175,7 @@ jobs:
     name: Dill real stacks / Docker
     needs: changes
     if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -232,7 +232,7 @@ jobs:
     name: Dill schema
     needs: changes
     if: needs.changes.outputs.dill == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install Pkl
@@ -253,7 +253,7 @@ jobs:
     name: Dill
     if: always()
     needs: [changes, macos-offline, test, integration-docker, integration-podman, realstack-docker, realstack-podman, schema]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Check the results
         env:

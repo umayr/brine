@@ -19,11 +19,12 @@ import (
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/coordination"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 // markerEngine is an engine that reports state markers and its identity.
 type markerEngine struct {
-	orchestrator.Engine
+	enginetest.Empty
 	markers  []orchestrator.StateMarker
 	listErr  error
 	daemonID string
@@ -101,12 +102,6 @@ func admitApply(t *testing.T, dir string) (*coordination.State, *coordination.Pe
 func TestHostLockWithoutMarkerChangesNothing(t *testing.T) {
 	ctx := context.Background()
 	release, err := lockHostStack(ctx, commandOptions{}, &markerEngine{daemonID: "D1"}, "docker", "app")
-	if err != nil {
-		t.Fatal(err)
-	}
-	release()
-	// An engine adapter without markers, such as a test double, is the same.
-	release, err = lockHostStack(ctx, commandOptions{}, struct{ orchestrator.Engine }{}, "docker", "app")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,15 +288,15 @@ func (e *markedFake) Identity(context.Context) (string, string, uint32, error) {
 	return "D1", "", 0, nil
 }
 func (e *markedFake) change(what string) { e.changes = append(e.changes, what) }
-func (e *markedFake) PullImage(ctx context.Context, image string, w io.Writer) error {
+func (e *markedFake) PullImage(ctx context.Context, image string, _ orchestrator.PullOptions, w io.Writer) error {
 	e.change("pull " + image)
 	return nil
 }
-func (e *markedFake) StartService(ctx context.Context, name string, svc *config.Service, stack string) (string, error) {
+func (e *markedFake) StartService(ctx context.Context, name string, svc *config.Service, stack string, o orchestrator.StartOptions) (string, error) {
 	e.change("create " + name)
-	return e.fakeEngine.StartService(ctx, name, svc, stack)
+	return e.fakeEngine.StartService(ctx, name, svc, stack, o)
 }
-func (e *markedFake) ProbeService(context.Context, string, *config.Service, string) error {
+func (e *markedFake) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
 	e.change("probe")
 	return nil
 }

@@ -79,7 +79,7 @@ func TestCLIGoldens(t *testing.T) {
 		t.Helper()
 		withTestRuntime(t, engine, cfg, func() {
 			if loadErr != nil {
-				configLoader = func(context.Context, string) (*config.DillConfig, error) { return nil, loadErr }
+				configLoader = func(context.Context, string, bool) (*config.DillConfig, error) { return nil, loadErr }
 			}
 			// The exit code of each case is pinned by the exit contract tests.
 			out, _, _ := captureCommand(t, "", func() error { return run(args) })

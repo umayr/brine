@@ -9,15 +9,17 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"github.com/umayr/brine/dill/internal/config"
-	"github.com/umayr/brine/dill/internal/orchestrator"
-	"github.com/umayr/brine/dill/internal/plan"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"time"
+
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/plan"
 )
 
 type diagLog struct {
@@ -34,6 +36,27 @@ func (b *diagLog) Write(p []byte) (int, error) {
 	}
 	return b.buf.Write(p)
 }
+
+// diagReport is report.json in the bundle.
+type diagReport struct {
+	Format        int            `json:"format"`
+	Dill          string         `json:"dill"`
+	Engine        string         `json:"engine"`
+	EngineVersion string         `json:"engineVersion"`
+	Plan          map[string]int `json:"plannedChanges,omitempty"`
+	SecretFiles   string         `json:"secretFiles,omitempty"`
+	Operation     string         `json:"operation"`
+	Services      []diagService  `json:"services"`
+}
+
+type diagService struct {
+	Name      string `json:"service"`
+	State     string `json:"state"`
+	Log       string `json:"log,omitempty"`
+	Partial   bool   `json:"partial,omitempty"`
+	Readiness string `json:"readiness,omitempty"`
+}
+
 func runDiagnostics(ctx context.Context, opts commandOptions, args []string) error {
 	fs := flag.NewFlagSet("diagnostics", flag.ContinueOnError)
 	addConfigFlags(fs, &opts)
@@ -90,86 +113,23 @@ func runDiagnostics(ctx context.Context, opts commandOptions, args []string) err
 		_, err := tw.Write(b)
 		return err
 	}
-	type row struct {
-		Name      string `json:"service"`
-		State     string `json:"state"`
-		Log       string `json:"log,omitempty"`
-		Partial   bool   `json:"partial,omitempty"`
-		Readiness string `json:"readiness,omitempty"`
-	}
-	report := struct {
-		Format        int            `json:"format"`
-		Dill          string         `json:"dill"`
-		Engine        string         `json:"engine"`
-		EngineVersion string         `json:"engineVersion"`
-		Plan          map[string]int `json:"plannedChanges,omitempty"`
-		SecretFiles   string         `json:"secretFiles,omitempty"`
-		Operation     string         `json:"operation"`
-		Services      []row          `json:"services"`
-	}{Format: 1, Dill: version, Engine: "unavailable", EngineVersion: "unknown", Operation: "not collected"}
+	report := diagReport{Format: 1, Dill: version, Engine: "unavailable", EngineVersion: "unknown", Operation: "not collected"}
 	if available {
-		report.Engine = engineBinary(e)
-		if v, ok := e.(interface{ DiagnosticVersion(context.Context) string }); ok {
-			ver := v.DiagnosticVersion(ctx)
-			if regexp.MustCompile(`^[0-9][0-9A-Za-z.+_-]{0,63}$`).MatchString(ver) {
-				report.EngineVersion = ver
-			}
-		}
-		planned, err := resolveSecretFiles(ctx, opts, cfg)
-		if err != nil {
-			report.SecretFiles = err.Error() // names what is missing, never a value
-		} else if p, err := plan.Compute(planned, cfg, e, stack); err == nil {
-			report.Plan = map[string]int{}
-			for _, ch := range p.Changes {
-				key, _ := ch.Kind.MarshalJSON()
-				report.Plan[string(key[1:len(key)-1])]++
-			}
-		}
+		describeEngine(ctx, &report, e, opts, cfg, stack)
 	}
-	var names []string
-	for n := range cfg.Services {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	for i, n := range names {
-		r := row{Name: n, State: "unknown"}
-		name := cfg.Services[n].EffectiveContainerName(stack, n)
-		if !available {
-			report.Services = append(report.Services, r)
-			continue
+	for i, n := range slices.Sorted(maps.Keys(cfg.Services)) {
+		r := diagService{Name: n, State: "unknown"}
+		id := ""
+		if available {
+			id = describeService(ctx, &r, e, cfg.Services[n], stack)
 		}
-		live, err := e.InspectConfig(ctx, name)
-		if errors.Is(err, orchestrator.ErrNotFound) {
-			r.State = "absent"
-		} else if err == nil && live != nil && live.ID != "" && orchestrator.CheckOwnership(name, stack, n, live) == nil {
-			if _, protected := live.SystemLabels[orchestrator.SecretEnabledLabel]; protected {
-				r.State = "protected"
-			} else {
-				if st, err := e.ServiceStatus(ctx, live.ID); err == nil && st != nil {
-					switch st.State {
-					case "running", "exited", "paused", "created", "restarting", "stopped", "dead":
-						r.State = st.State
-					}
-				}
-				if r.State == "running" && cfg.Services[n].HasHealthCheck() {
-					r.Readiness = "unknown"
-					if ready, err := e.IsReady(ctx, live.ID, true); err == nil {
-						if ready {
-							r.Readiness = "ready"
-						} else {
-							r.Readiness = "not ready"
-						}
-					}
-				}
-				if selected[n] {
-					var b diagLog
-					err := e.Logs(ctx, live.ID, orchestrator.LogOptions{Tail: 200, Since: since.String(), Timestamps: true}, &b)
-					r.Partial = b.truncated || err != nil
-					r.Log = fmt.Sprintf("logs/%03d.log", i)
-					if err := add(r.Log, b.buf.Bytes()); err != nil {
-						return err
-					}
-				}
+		if id != "" && selected[n] {
+			var b diagLog
+			err := e.Logs(ctx, id, orchestrator.LogOptions{Tail: 200, Since: since.String(), Timestamps: true}, &b)
+			r.Partial = b.truncated || err != nil
+			r.Log = fmt.Sprintf("logs/%03d.log", i)
+			if err := add(r.Log, b.buf.Bytes()); err != nil {
+				return err
 			}
 		}
 		report.Services = append(report.Services, r)
@@ -194,4 +154,61 @@ func runDiagnostics(ctx context.Context, opts commandOptions, args []string) err
 		return err
 	}
 	return os.Link(f.Name(), *out)
+}
+
+// describeEngine adds what the engine is and how many changes of each kind up
+// would make.
+func describeEngine(ctx context.Context, report *diagReport, e orchestrator.Engine, opts commandOptions, cfg *config.DillConfig, stack string) {
+	report.Engine = e.EngineName()
+	if ver := e.DiagnosticVersion(ctx); regexp.MustCompile(`^[0-9][0-9A-Za-z.+_-]{0,63}$`).MatchString(ver) {
+		report.EngineVersion = ver
+	}
+	if err := resolveSecretFiles(opts, cfg); err != nil {
+		report.SecretFiles = err.Error() // names what is missing, never a value
+		return
+	}
+	p, err := plan.Compute(ctx, cfg, e, stack)
+	if err != nil {
+		return
+	}
+	report.Plan = map[string]int{}
+	for _, ch := range p.Changes {
+		key, _ := ch.Kind.MarshalJSON()
+		report.Plan[string(key[1:len(key)-1])]++
+	}
+}
+
+// describeService fills in r from the service's container. What cannot be read
+// stays unknown. It returns the container's ID if its log may be read.
+func describeService(ctx context.Context, r *diagService, e orchestrator.Engine, svc *config.Service, stack string) (id string) {
+	name := svc.EffectiveContainerName(stack, r.Name)
+	live, err := e.InspectConfig(ctx, name)
+	if errors.Is(err, orchestrator.ErrNotFound) {
+		r.State = "absent"
+		return ""
+	}
+	if err != nil || live == nil || live.ID == "" || orchestrator.CheckOwnership(name, stack, r.Name, live) != nil {
+		return ""
+	}
+	if _, protected := live.SystemLabels[orchestrator.SecretEnabledLabel]; protected {
+		r.State = "protected"
+		return ""
+	}
+	if st, err := e.ServiceStatus(ctx, live.ID); err == nil && st != nil {
+		switch st.State {
+		case "running", "exited", "paused", "created", "restarting", "stopped", "dead":
+			r.State = st.State
+		}
+	}
+	if r.State == "running" && svc.HasHealthCheck() {
+		switch ready, err := e.IsReady(ctx, live.ID, true); {
+		case err != nil:
+			r.Readiness = "unknown"
+		case ready:
+			r.Readiness = "ready"
+		default:
+			r.Readiness = "not ready"
+		}
+	}
+	return live.ID
 }

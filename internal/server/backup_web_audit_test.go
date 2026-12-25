@@ -27,7 +27,7 @@ func (stubBackup) Run(string) (backup.Record, error) {
 // snapshot and a result entry after, linked by one operation id.
 func TestWebBackupRunIsAuditedStartedAndResult(t *testing.T) {
 	s := auditServer(t)
-	s.web.EnableBackup(stubBackup{})
+	s.web.Backup = stubBackup{}
 	login := httptest.NewRequest("POST", "/login", strings.NewReader(url.Values{"user": {"admin"}, "password": {"synthetic-password"}}.Encode()))
 	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	lw := httptest.NewRecorder()

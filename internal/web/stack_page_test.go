@@ -8,6 +8,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // A host that stops answering leaves its last report, marked old. Every action
@@ -17,7 +18,7 @@ func TestStackPageOfASilentHost(t *testing.T) {
 	far := hosttest.NewEngine("far", stackContainer("far", "web", "running", "Up 2 hours"))
 	id, agentHandle := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, far)
 	addStack(t, st, "far", id)
-	rig.handler.EnableHostDeploys(hostdeploy.New(alphaHost{}, hostdeploy.NewStore(t.TempDir()), nil))
+	enableDeploys(t, rig.handler, hosttest.Requests(alphaHost{}, hostdeploy.NewStore(t.TempDir())), false)
 	// Read while it answers, so there is a last report to keep.
 	if body := rig.get("/web/stacks/far/containers").Body.String(); !strings.Contains(body, "ui-mark-ok") {
 		t.Fatalf("a host that answers: %s", body)
@@ -56,17 +57,13 @@ func TestStackPageOfASilentHost(t *testing.T) {
 // is deployed. A host that was not read says neither.
 func TestStackPageBeforeTheFirstDeploy(t *testing.T) {
 	r := deployedRig(t)
-	r.host.actions = []string{"up", "update"}
-	if _, err := r.store.Create("fresh", "amends \"x\"\n"); err != nil {
-		t.Fatal(err)
-	}
+	r.host.Actions = []string{"up", "update"}
+	testutil.Create(t, r.store, "fresh", "amends \"x\"\n")
 	const line, off = `id="stack-not-deployed"`, "Nothing to update: this stack was never deployed."
 	if page := r.page("/stacks/fresh"); strings.Contains(page, line) || strings.Contains(page, off) {
 		t.Error("a stack whose containers were not read is called never deployed")
 	}
-	if err := r.store.SetHost("fresh", "h1"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.store.SetHost("fresh", "h1"))
 	if page := r.page("/stacks/fresh"); !strings.Contains(page, line) || !strings.Contains(button(t, page, "host-update-button"), off) {
 		t.Errorf("before the first deploy: %s", page)
 	}
@@ -85,7 +82,7 @@ func TestAFailedDeployReadsTheSameEverywhere(t *testing.T) {
 		return out
 	}
 	for _, tc := range []struct {
-		outcome   string
+		outcome   hostdeploy.Outcome
 		resources []*agentapi.ResourceResult
 		words     string
 	}{
@@ -95,7 +92,7 @@ func TestAFailedDeployReadsTheSameEverywhere(t *testing.T) {
 	} {
 		t.Run(tc.words, func(t *testing.T) {
 			r, _ := newLocalDeployRig(t)
-			r.host.outcome, r.host.reason, r.host.detail, r.host.resources = tc.outcome, "engine_error", "the port 80 is taken", tc.resources
+			r.host.Outcome, r.host.Reason, r.host.Detail, r.host.Resources = tc.outcome, "engine_error", "the port 80 is taken", tc.resources
 			r.apply(t, r.plan(nil))
 			const why = "The port 80 is taken."
 			_, news, _ := strings.Cut(r.page("/stacks/web"), `id="stack-news"`)
@@ -116,18 +113,17 @@ func TestAFailedDeployReadsTheSameEverywhere(t *testing.T) {
 // A request with no final answer is told once, and a running one as running.
 func TestStackPageTellsAnUnresolvedRequestOnce(t *testing.T) {
 	for _, tc := range []struct {
-		outcome, want, never string
-		age                  time.Duration
+		outcome     hostdeploy.Outcome
+		want, never string
+		age         time.Duration
 	}{
 		{hostdeploy.OutcomeUnknown, "has no final answer</span>", "Last deploy", time.Minute},
 		{hostdeploy.OutcomeRunning, "Deploy running</span>", "has no final answer</span>", time.Minute},
 	} {
 		r, _ := newLocalDeployRig(t)
-		rec := hostRecord(hostdeploy.LocalHost, "up", tc.outcome, "workspace", "", -tc.age, "")
+		rec := hosttest.Record(hostdeploy.LocalHost, "up", tc.outcome, "workspace", "", -tc.age, "")
 		rec.Stack = "web"
-		if err := r.svc.Store.Save(rec); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, r.svc.Store.Save(rec))
 		page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
 		_, news, _ := strings.Cut(page, `id="stack-news"`)
 		news, _, _ = strings.Cut(news, `id="stack-service-news"`)

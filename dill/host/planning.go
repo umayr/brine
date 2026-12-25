@@ -101,6 +101,7 @@ type evaluated struct {
 	ship           *shipPlan
 	// unchecked are the secrets of a draft that have no usable file.
 	unchecked []string
+	arriving  []string // the volumes a move brings before this is deployed
 }
 
 func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, error) {
@@ -132,7 +133,7 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := config.Load(config.WithConfinedEvaluation(ctx, evaluator), path)
+	cfg, err := evaluator.Load(ctx, path)
 	if err != nil {
 		found, err := invalidity(ctx, err, recipe, evaluator)
 		if err != nil {
@@ -163,7 +164,7 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 		shown = append(shown, name, service.EffectiveContainerName(stack, name))
 	}
 	values := config.KnownValues(recipe.Variables, marshal(cfg), shown...)
-	if err := config.ValidateContainerNames(cfg.Services, stack); err != nil {
+	if err := config.ValidateNames(cfg, stack); err != nil {
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), values)}
 	}
 	ev := &evaluated{request: request, cfg: cfg, stack: stack, values: values, declaresFiles: declaresFiles,
@@ -186,24 +187,23 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 
 // secretFiles resolves the files the recipe mounts. Apply calls it only with
 // the stack's secrets lock held.
-func (h *Host) secretFiles(ctx context.Context, ev *evaluated) (config.SecretFiles, error) {
+func (h *Host) secretFiles(ctx context.Context, ev *evaluated) error {
+	var files config.SecretFiles
+	var err error
 	if ev.request.Draft {
-		files, unchecked, err := h.secrets.ResolveFound(ev.stack, ev.cfg)
-		if err != nil {
-			return files, h.unavailableFiles(ctx, ev.stack, ev.cfg)
-		}
-		ev.unchecked = unchecked
-		return files, nil
+		files, ev.unchecked, err = h.secrets.ResolveFound(ev.stack, ev.cfg)
+	} else {
+		files, err = h.secrets.Resolve(ev.stack, ev.cfg)
 	}
-	files, err := h.secrets.Resolve(ev.stack, ev.cfg)
 	if err != nil {
-		return files, h.unavailableFiles(ctx, ev.stack, ev.cfg)
+		return h.unavailableFiles(ctx, ev.stack, ev.cfg)
 	}
-	return files, nil
+	ev.cfg.Files = &files
+	return nil
 }
 
 // opener opens the engine of a deployment, checks it and remembers it.
-func (h *Host) opener(ev *evaluated, files config.SecretFiles, engine *orchestrator.Engine, engineID *string) func(context.Context, *core.Config) (core.DeployEngine, error) {
+func (h *Host) opener(ev *evaluated, engine *orchestrator.Engine, engineID *string) func(context.Context, *core.Config) (core.DeployEngine, error) {
 	return func(ctx context.Context, _ *core.Config) (core.DeployEngine, error) {
 		opened, err := h.connect(ctx)
 		if err != nil {
@@ -224,8 +224,8 @@ func (h *Host) opener(ev *evaluated, files config.SecretFiles, engine *orchestra
 			if err := ev.ship.settleRestarts(ctx, opened, ev); err != nil {
 				return err
 			}
-			if files.Any() {
-				if err := orchestrator.CheckSecretFilesSupported(ctx, opened); err != nil {
+			if ev.cfg.Files.Any() {
+				if err := opened.SecretFilesSupported(ctx); err != nil {
 					return err
 				}
 			}
@@ -246,11 +246,10 @@ func (h *Host) opener(ev *evaluated, files config.SecretFiles, engine *orchestra
 // dryRun plans an evaluated request and changes nothing.
 func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 	request, cfg, stack, values := ev.request, ev.cfg, ev.stack, ev.values
-	files, err := h.secretFiles(ctx, ev)
+	err := h.secretFiles(ctx, ev)
 	if err != nil {
 		return nil, err
 	}
-	ctx = config.WithSecretFiles(ctx, files)
 	if err := h.checkKept(stack); err != nil {
 		return nil, err
 	}
@@ -270,25 +269,23 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 	)
 	err = core.Deploy(ctx, cfg, core.DeployOptions{
 		Stack:           stack,
-		Services:        request.Services,
-		NoDeps:          request.NoDeps,
-		NoPrune:         !request.Prune,
-		ForceRecreate:   request.ForceRecreate,
-		Restart:         ev.ship.restarts(),
-		PullPolicy:      pullPolicy(request),
 		AllowPrivileged: request.AllowPrivileged,
-		Rollback:        request.Rollback,
 		DryRun:          true,
-		Restore:         restores(request),
+		Selection:       asked(request),
+		Replacement:     ev.replacement(),
+		SavedData:       core.SavedData{Restore: restores(request)},
 		// Deploy closes the engine it is given.
-		Open: h.opener(ev, files, &engine, &engineID),
-		Planned: func(p *core.Plan) {
+		Open: h.opener(ev, &engine, &engineID),
+		Wrap: func(e core.DeployEngine) core.DeployEngine {
+			return orchestrator.Awaiting{Engine: e, Volumes: ev.arriving}
+		},
+		Observer: core.Observer{Planned: func(p *core.Plan) {
 			computed = p
 			found, foundErr = observe(ctx, engine, ev, p)
 			if foundErr == nil {
 				foundErr = h.observeSnapshots(ctx, engine, engineID, ev, p, &found)
 			}
-		},
+		}},
 	})
 	if err = cmp.Or(err, foundErr); err != nil {
 		if errors.Is(err, orchestrator.ErrPrivilegeDenied) && !request.AllowPrivileged {
@@ -300,15 +297,26 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 		return nil, &Error{Reason: ReasonInternal}
 	}
 
-	result, err := h.review(ev, files, engineID, computed, found)
+	result, err := h.review(ev, engineID, computed, found)
 	if err != nil {
 		return nil, err
 	}
 	return &preparedUp{plan: result, engineID: engineID}, nil
 }
 
+// asked and replacement are what a deployment is planned and carried out with
+// alike.
+func asked(r Request) core.Selection {
+	return core.Selection{Services: r.Services, NoDeps: r.NoDeps, NoPrune: !r.Prune}
+}
+
+func (ev *evaluated) replacement() core.Replacement {
+	r := ev.request
+	return core.Replacement{PullPolicy: pullPolicy(r), ForceRecreate: r.ForceRecreate, Restart: ev.ship.restarts(), Rollback: r.Rollback}
+}
+
 // review is the plan of what was found, with its digest.
-func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, computed *plan.Plan, found observed) (Plan, error) {
+func (h *Host) review(ev *evaluated, engineID string, computed *plan.Plan, found observed) (Plan, error) {
 	request, cfg, stack := ev.request, ev.cfg, ev.stack
 	found.ship = ev.ship.changes()
 	result := Plan{Stack: stack, Action: Up, Changes: changes(cfg, stack, computed, found), Hooks: []Hook{}, Images: found.images}
@@ -340,7 +348,7 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 		// Nil for a stack that saves nothing, whose digest is as it was.
 		Snapshots []SnapshotStep      `json:",omitempty"`
 		Removals  map[string][]string `json:",omitempty"`
-	}{request, stack, engineID, marshal(cfg), files.Mounts, files.JobMounts, computed, found.live, result.Changes[:len(result.Changes)-len(found.kept)], found.created, result.Snapshots, removalDigest(result.Removals)})
+	}{request, stack, engineID, marshal(cfg), cfg.Files.Mounts, cfg.Files.JobMounts, computed, found.live, result.Changes[:len(result.Changes)-len(found.kept)], found.created, result.Snapshots, removalDigest(result.Removals)})
 	if review == nil {
 		return Plan{}, &Error{Reason: ReasonInternal}
 	}
@@ -504,12 +512,9 @@ type observed struct {
 // only informs a warning, so an image that cannot be read is left unknown.
 func usersOf(ctx context.Context, engine orchestrator.Engine, ev *evaluated) runUsers {
 	out := runUsers{map[string]string{}, map[string]string{}}
-	images, ok := orchestrator.Unwrap(engine).(interface {
-		ImageUser(context.Context, string) (string, error)
-	})
 	of := func(user, platform, image string) string {
-		if user == "" && ok && ev.ship != nil && len(ev.ship.folders) > 0 {
-			user, _ = images.ImageUser(orchestrator.WithPlatform(ctx, platform), image)
+		if user == "" && ev.ship != nil && len(ev.ship.folders) > 0 {
+			user, _ = engine.ImageUser(ctx, image)
 		}
 		return user
 	}
@@ -552,21 +557,14 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 	if out.created, err = createdImages(ctx, engine, cfg, p); err != nil {
 		return out, err
 	}
-	ports, ok := engine.(interface {
-		ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error)
-		ListComposeMounts(context.Context) ([]orchestrator.ComposeMount, error)
-	})
-	if !ok {
-		return out, &Error{Reason: ReasonInternal}
-	}
-	if out.published, err = ports.ListPublishedPorts(ctx); err != nil {
+	if out.published, err = engine.ListPublishedPorts(ctx); err != nil {
 		return out, err
 	}
-	if out.composed, err = ports.ListComposeMounts(ctx); err != nil {
+	if out.composed, err = engine.ListComposeMounts(ctx); err != nil {
 		return out, err
 	}
 	// Only a note depends on it, so an engine that does not say stops no plan.
-	boots, err := orchestrator.StartsUnlessStopped(ctx, engine)
+	boots, err := engine.StartsUnlessStopped(ctx)
 	out.staysDown = err == nil && !boots
 	out.sight = look(ctx, engine)
 	out.users = usersOf(ctx, engine, ev)
@@ -608,7 +606,7 @@ func pulls(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConf
 			if !creates {
 				return nil
 			}
-			exists, err := engine.ImageExists(orchestrator.WithPlatform(ctx, platform), image)
+			exists, err := engine.ImageExists(ctx, image, platform)
 			if err != nil {
 				return err
 			}
@@ -662,18 +660,11 @@ func pulls(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConf
 }
 
 // makes lists what creating the plan's containers creates with them: the
-// stack's own network, and each plain named volume a created service mounts,
-// when it is not there yet. A plan that creates no
+// stack's own network, if the recipe uses it, and each plain named volume a
+// created service mounts, when it is not there yet. A plan that creates no
 // container lists none, and neither does one for what exists. What cannot be
 // read is an error, never taken as missing.
 func makes(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, stack string, p *plan.Plan) ([]Change, error) {
-	reader, ok := orchestrator.Unwrap(engine).(interface {
-		InspectVolume(context.Context, string) (*orchestrator.VolumeInfo, error)
-		InspectNetwork(context.Context, string) (*orchestrator.NetworkInfo, error)
-	})
-	if !ok {
-		return nil, &Error{Reason: ReasonInternal}
-	}
 	var creating []string
 	for _, change := range p.Changes {
 		if change.Kind == plan.KindCreate || change.Kind == plan.KindRecreate {
@@ -690,8 +681,8 @@ func makes(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConf
 			kind == Network && slices.ContainsFunc(p.Networks, func(n plan.NetworkAction) bool { return n.Name == name }) ||
 			kind == Volume && slices.ContainsFunc(p.Volumes, func(v plan.VolumeAction) bool { return v.Name == name })
 	}
-	if !listed(Network, stack) {
-		found, err := reader.InspectNetwork(ctx, stack)
+	if cfg.UsesStackNetwork() && !listed(Network, stack) {
+		found, err := engine.InspectNetwork(ctx, stack)
 		if err != nil {
 			return nil, err
 		}
@@ -711,7 +702,7 @@ func makes(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConf
 			if v.Type != "volume" || v.Declaration != nil || v.External || name == "" || listed(Volume, name) {
 				continue
 			}
-			found, err := reader.InspectVolume(ctx, name)
+			found, err := engine.InspectVolume(ctx, name)
 			if err != nil {
 				return nil, err
 			}

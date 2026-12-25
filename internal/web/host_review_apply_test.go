@@ -9,9 +9,10 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/testutil"
 )
 
-func renderReview(t *testing.T, r *deployRig, action string, takeOver bool, plan *agentapi.DeployPlan) string {
+func renderReview(t *testing.T, r *deployRig, action hostdeploy.Action, takeOver bool, plan *agentapi.DeployPlan) string {
 	t.Helper()
 	raw, err := protojson.Marshal(plan)
 	if err != nil {
@@ -23,7 +24,7 @@ func renderReview(t *testing.T, r *deployRig, action string, takeOver bool, plan
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	r.handler.renderPartial(w, httptest.NewRequest("GET", "/", nil), "host-review", d)
+	r.handler.render(w, "host-review", d)
 	return w.Body.String()
 }
 
@@ -36,7 +37,7 @@ func change(verb, kind, name string) *agentapi.PlannedChange {
 func TestHostReviewWithNothingToChangeOffersNoApply(t *testing.T) {
 	r := newDeployRig(t)
 	quiet := []*agentapi.PlannedChange{change("none", "container", "web-app")}
-	for _, action := range []string{"", hostdeploy.ActionStop, hostdeploy.ActionDown} {
+	for _, action := range []hostdeploy.Action{"", hostdeploy.ActionStop, hostdeploy.ActionDown} {
 		body := renderReview(t, r, action, false, &agentapi.DeployPlan{Changes: quiet})
 		if strings.Contains(body, "data-host-apply-button") || !strings.Contains(body, "Nothing to apply.") || !strings.Contains(body, "/host/discard") || !strings.Contains(body, "nothing to change") {
 			t.Errorf("action %q with nothing to change:\n%s", action, body)
@@ -66,7 +67,7 @@ func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 		t.Fatalf("the network is still listed as removed:\n%s", body)
 	}
 	// A host whose teardown removes networks is said to.
-	r.host.deletes = true
+	r.host.Deletes = true
 	if body := renderReview(t, r, hostdeploy.ActionDown, false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("keep", "network", "web")}}); !strings.Contains(body, "Down keeps it. Teardown removes it.") {
 		t.Fatalf("down review on a current host:\n%s", body)
 	}
@@ -83,7 +84,7 @@ func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	r.handler.renderPartial(w, httptest.NewRequest("GET", "/", nil), "host-review", d)
+	r.handler.render(w, "host-review", d)
 	if foreign := w.Body.String(); !strings.Contains(foreign, "There is nothing to do on the host.") || strings.Contains(foreign, "acts on the containers listed below") {
 		t.Fatalf("foreign down with nothing to do:\n%s", foreign)
 	}
@@ -107,9 +108,7 @@ func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 // says whose it is before anyone discards it.
 func TestHostReviewWithNothingToChangeSaysWhoseItIs(t *testing.T) {
 	r := newDeployRig(t)
-	if err := r.handler.store.SetApproval("web", true, "local"); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, r.handler.Stacks.SetApproval("web", true, "local"))
 	quiet := &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("none", "container", "web-app")}}
 	raw, err := protojson.Marshal(quiet)
 	if err != nil {
@@ -121,7 +120,7 @@ func TestHostReviewWithNothingToChangeSaysWhoseItIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	r.handler.renderPartial(w, httptest.NewRequest("GET", "/", nil), "host-review", d)
+	r.handler.render(w, "host-review", d)
 	if body := w.Body.String(); !strings.Contains(body, "Nothing to apply.") || !strings.Contains(body, "Planned by bob") {
 		t.Errorf("the review does not say whose the plan is:\n%s", body)
 	}

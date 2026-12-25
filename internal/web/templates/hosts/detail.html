@@ -1,8 +1,8 @@
 {{template "layout.html" .}}
 
-{{define "title"}}{{.Host.Title}} — {{.HostsLabel}} — Brine{{end}}
+{{define "title"}}{{.Host.Title}} — Hosts — Brine{{end}}
 {{define "header"}}{{end}}
-{{define "back"}}{{template "ui/back" (dict "Href" (.At .HostsPath) "Label" .HostsLabel)}}{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" (.At "/hosts") "Label" "Hosts")}}{{end}}
 
 {{define "content"}}
 {{$h := .Host}}

@@ -14,6 +14,7 @@ import (
 	"github.com/docker/docker/client"
 
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 )
 
 // TestPairedStopAndDown drives stop and down through a real agent and Dill's
@@ -26,7 +27,9 @@ func TestPairedStopAndDown(t *testing.T) {
 	rig := startPaired(t)
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000)
 	names := map[string]string{"a": "b4c-a-" + suffix, "b": "b4c-b-" + suffix, "c": "b4c-c-" + suffix, "d": "b4c-d-" + suffix, "e": "b4c-e-" + suffix}
-	t.Cleanup(func() { removeStacks(t, rig.address, names["a"], names["b"], names["c"], names["d"], names["e"]) })
+	t.Cleanup(func() {
+		hosttest.RemoveStacks(t, rig.address, names["a"], names["b"], names["c"], names["d"], names["e"])
+	})
 	schema, err := os.ReadFile(filepath.Join(dillDir(t), "dill.pkl"))
 	if err != nil {
 		t.Fatal(err)
@@ -38,13 +41,13 @@ func TestPairedStopAndDown(t *testing.T) {
 		}}
 	}
 	good := fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = %q\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", \"3600\")\n    }\n  }\n}\n", rig.kindName)
-	svc := hostdeploy.New(rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
+	svc := hostdeploy.Bare(t, rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
 	ctx := t.Context()
 
 	// other is a Brine that never saw these stacks: what it brings up was not
 	// deployed by svc, as if it had been started with the Dill CLI.
-	other := hostdeploy.New(rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
-	runOn := func(svc *hostdeploy.Service, stack, action string, src hostdeploy.Source) *hostdeploy.Record {
+	other := hostdeploy.Bare(t, rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
+	runOn := func(svc *hostdeploy.Service, stack string, action hostdeploy.Action, src hostdeploy.Source) *hostdeploy.Record {
 		t.Helper()
 		// As a person does: plan, read the review, confirm, wait.
 		in := hostdeploy.PlanInput{Stack: stack, Host: rig.hostID, Actor: "owner", Entrypoint: "main.pkl", Action: action, Source: src}
@@ -69,7 +72,7 @@ func TestPairedStopAndDown(t *testing.T) {
 		}
 		return done
 	}
-	run := func(stack, action string, src hostdeploy.Source) *hostdeploy.Record {
+	run := func(stack string, action hostdeploy.Action, src hostdeploy.Source) *hostdeploy.Record {
 		t.Helper()
 		return runOn(svc, stack, action, src)
 	}
@@ -144,7 +147,7 @@ func TestPairedStopAndDown(t *testing.T) {
 	}
 	// Down with the project, down without it, and down with a project the host
 	// cannot evaluate.
-	check := func(stack string, rec *hostdeploy.Record, fallback string) {
+	check := func(stack string, rec *hostdeploy.Record, fallback hostdeploy.Fallback) {
 		t.Helper()
 		if rec.Outcome != "succeeded" || rec.Fallback != fallback {
 			t.Fatalf("%s down: %+v", stack, rec)

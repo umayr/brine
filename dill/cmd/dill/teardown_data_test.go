@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
@@ -21,6 +22,7 @@ func TestTeardownDeleteVolumes(t *testing.T) {
 		args    []string
 		stdin   string
 		failure error
+		users   []orchestrator.StoredUser
 		deleted bool
 		want    string
 	}{
@@ -28,10 +30,11 @@ func TestTeardownDeleteVolumes(t *testing.T) {
 		{name: "declined", args: []string{"teardown", "--delete-volumes"}, stdin: "n\n", want: "DELETE volume vol and its data, which cannot be undone"},
 		{name: "dry run", args: []string{"teardown", "--delete-volumes", "--dry-run"}, want: "would DELETE volume vol"},
 		{name: "confirmed", args: []string{"teardown", "--delete-volumes", "--yes"}, deleted: true, want: "volume removed"},
-		{name: "a container stays", args: []string{"teardown", "--delete-volumes", "--yes"}, failure: errors.New("denied"), want: "a container of the stack was not removed"},
+		{name: "in use", args: []string{"teardown", "--delete-volumes", "--yes"}, users: []orchestrator.StoredUser{{ID: "one", Name: "holder"}}, want: "volume kept: in use by holder"},
+		{name: "a container stays", args: []string{"teardown", "--delete-volumes", "--yes"}, failure: errors.New("denied"), want: "volume kept: not attempted"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := &failingLifecycleEngine{fakeEngine: newFakeEngine(), failure: tc.failure}
+			f := &failingLifecycleEngine{fakeEngine: newFakeEngine(), failure: tc.failure, users: tc.users}
 			f.statuses["app_web"] = &orchestrator.ContainerStatus{Name: "app_web", State: "exited"}
 			cfg := testConfig()
 			cfg.Volumes = map[string]config.VolumeDeclaration{"vol": {Ownership: config.VolumeManaged, Name: "vol"}}
@@ -61,7 +64,7 @@ func (e hookedEngine) DeleteVolume(ctx context.Context, name string) (string, er
 
 // The journal says of each volume, while it is being deleted, that what happened
 // to it is not known, and of those before it that they are gone; the request is
-// named so that it can be looked up. A cancelled run has not succeeded.
+// named so that it can be looked up.
 func TestRemoveOwnedRecordsEachVolume(t *testing.T) {
 	dir, _ := agentFolder(t)
 	state, err := coordination.Open(openContext(t), dir)
@@ -72,11 +75,6 @@ func TestRemoveOwnedRecordsEachVolume(t *testing.T) {
 	out := captureHostLockOutput(t)
 	cfg := testConfig()
 	cfg.Volumes = map[string]config.VolumeDeclaration{"a": {Ownership: config.VolumeManaged, Name: "one"}, "b": {Ownership: config.VolumeManaged, Name: "two"}}
-	scope := orchestrator.OwnedScope{Stack: "app", Recipe: cfg, Data: true}
-	owned := []orchestrator.Owned{}
-	for _, name := range []string{"one", "two"} {
-		owned = append(owned, orchestrator.Owned{Kind: "volume", Name: name, Driver: "local", Labels: map[string]string{"dill.managed": "true", "dill.stack": "app"}})
-	}
 	var during []string
 	f := &failingLifecycleEngine{fakeEngine: newFakeEngine()}
 	engine := hookedEngine{f, func(name string) {
@@ -89,22 +87,22 @@ func TestRemoveOwnedRecordsEachVolume(t *testing.T) {
 			t.Fatal(err)
 		}
 		if name == "two" {
-			during = []string{record.Resources[0].State, record.Resources[1].State}
+			during = []string{record.Resources[1].State, record.Resources[2].State} // after the network
 		}
 	}}
-	held := hostStack{release: func() {}, state: state, engineID: "sha256:" + strings.Repeat("a", 64)}
-	if err := removeOwned(openContext(t), commandOptions{}, engine, scope, owned, true, held); err != nil {
+	review, err := core.ReviewRemoval(openContext(t), engine, core.RemovalRequest{Action: core.RemovalTeardown, Stack: "app", Config: cfg, DeleteVolumes: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := &printedRemoval{stack: "app"}
+	if err := steps.record(hostStack{state: state, engineID: "sha256:" + strings.Repeat("a", 64)}, review.Owned); err != nil {
+		t.Fatal(err)
+	}
+	if err := steps.finish(review.Run(openContext(t), engine, engine, steps)); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(during, []string{"done", "unknown"}) {
 		t.Fatal(during)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	owned = []orchestrator.Owned{{Kind: "network", Name: "app"}}
-	if err := removeOwned(ctx, commandOptions{Quiet: true}, engine, scope, owned, true, hostStack{}); !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
 	}
 }
 

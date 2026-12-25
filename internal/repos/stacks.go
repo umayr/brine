@@ -115,7 +115,7 @@ func origin(id string) string { return "../../../repositories/" + id + "/checkou
 // Add makes a stack of a listed folder, on host ("" is Brine's own machine).
 // The caller checks that the host is paired. Nothing is deployed, and
 // auto-deploy is off.
-func (s *Service) Add(ctx context.Context, id, folder, name, host string) (*store.Stack, error) {
+func (s *Service) Add(ctx context.Context, id, folder, name, host, by string) (*store.Stack, error) {
 	if err := store.ValidateNewStackName(name); err != nil {
 		return nil, &FieldError{"name", err.Error()}
 	}
@@ -137,6 +137,9 @@ func (s *Service) Add(ctx context.Context, id, folder, name, host string) (*stor
 	})
 	if err != nil {
 		return nil, errors.New("the stack could not be created; check the name and try again")
+	}
+	if err := s.stacks.RecordMaker(name, by); err != nil {
+		return nil, err
 	}
 	if host != "" {
 		if err := s.stacks.SetHost(name, host); err != nil {

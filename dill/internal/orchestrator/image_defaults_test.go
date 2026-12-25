@@ -153,10 +153,11 @@ func drift(t *testing.T, adapter string, svc *config.Service, image imageConfig,
 // differences plans svc against a container that Dill made from the recipe was.
 func differences(t *testing.T, adapter string, was, svc *config.Service, image imageConfig, c fakeContainer, secrets ...config.ResolvedSecret) []plan.FieldDiff {
 	t.Helper()
-	ctx, target := context.Background(), ""
+	target := ""
+	var files *config.SecretFiles
 	if len(secrets) > 0 {
 		target = config.SecretFileTarget
-		ctx = config.WithSecretFiles(ctx, config.SecretFiles{Dir: "/secrets/stack", Mounts: map[string][]config.ResolvedSecret{"app": secrets}})
+		files = &config.SecretFiles{Dir: "/secrets/stack", Mounts: map[string][]config.ResolvedSecret{"app": secrets}}
 	}
 	hash, err := config.SecretServiceConfigHash("stack", "app", was, target, secrets)
 	if err != nil {
@@ -173,8 +174,8 @@ func differences(t *testing.T, adapter string, was, svc *config.Service, image i
 	if len(secrets) > 0 {
 		c.Labels[orchestrator.SecretFilesLabel] = "1"
 	}
-	cfg := &config.DillConfig{Services: map[string]*config.Service{"app": svc}}
-	p, err := plan.Compute(ctx, cfg, engineFor(t, adapter, image, c), "stack")
+	cfg := &config.DillConfig{Services: map[string]*config.Service{"app": svc}, Files: files}
+	p, err := plan.Compute(context.Background(), cfg, engineFor(t, adapter, image, c), "stack")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -28,6 +28,12 @@ func (f *fakeNetworks) inspectDeclaredNetwork(_ context.Context, name string) (*
 
 func (f *fakeNetworks) ListStack(context.Context, string) ([]string, error) { return f.stack, nil }
 
+func (f *fakeNetworks) HostIdentity(context.Context) (string, string, error) { return "", "", nil }
+
+func (f *fakeNetworks) InspectNetwork(ctx context.Context, name string) (*NetworkInfo, error) {
+	return networkInfo(f.inspectDeclaredNetwork(ctx, name))
+}
+
 func (f *fakeNetworks) networkSubnets(context.Context) (map[bool][]string, error) {
 	return f.used, nil
 }

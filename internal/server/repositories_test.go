@@ -12,10 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/git"
-	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func TestRepositoryFromConnectToPull(t *testing.T) {
@@ -30,32 +27,21 @@ func TestRepositoryFromConnectToPull(t *testing.T) {
 	}
 	commit := func(name, content string) {
 		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(origin, name)), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(origin, name), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.MkdirAll(filepath.Dir(filepath.Join(origin, name)), 0o700))
+		testutil.Write(t, filepath.Join(origin, name), content)
 		run("add", "-A")
 		run("commit", "-qm", "change")
 	}
 	const recipe = "amends \"package://pkg.ushd.ca/dill@0.35.0#/dill.pkl\"\n"
-	if err := os.Mkdir(origin, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, os.Mkdir(origin, 0o700))
 	run("init", "-q", "-b", "main")
 	commit("web/compose.pkl", recipe)
 	commit("db/compose.pkl", recipe)
 
-	cfg := *f.s.cfg
-	stacks, err := store.NewFSStore(cfg.DataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := stacks.Create("db", recipe+"// workspace\n"); err != nil {
-		t.Fatal(err)
-	}
-	f.s = New(&cfg, agent.NewLocalAgent(nil, dill.New()), stacks, nil, git.New(), f.authn)
+	cfg := *f.s.Config
+	stacks := testutil.Stacks(t, cfg.DataDir)
+	testutil.Create(t, stacks, "db", recipe+"// workspace\n")
+	f.s = newServer(t, Deps{Config: &cfg, Stacks: stacks, Auth: f.authn})
 
 	call := func(method, path, body string, want int) string {
 		t.Helper()
@@ -121,9 +107,7 @@ func TestRepositoryFromConnectToPull(t *testing.T) {
 	}
 	body := call(http.MethodGet, "/api/repositories/homelab/switch?stack=db&folder=db", "", 200)
 	says(body, `-// workspace`)
-	if err := json.Unmarshal([]byte(body), &compared); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, json.Unmarshal([]byte(body), &compared))
 
 	// The pages, as the owner's browser.
 	page := func(path string) string {

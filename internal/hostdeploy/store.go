@@ -24,31 +24,67 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/protobuf/encoding/protojson"
-
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/store"
 )
 
-// States of a Record. A record is reviewed until Brine is about to send it,
-// then sending. Once Dill has answered, State is recorded and Outcome is Dill's
-// own word.
+// The words Dill has are its types, so that what a host answers is the word Brine
+// compares and saves.
+type (
+	Action        = host.Action
+	RecoverChoice = host.RecoverChoice
+	Outcome       = host.Outcome
+	Reason        = host.Reason
+)
+
+// Actions Brine can ask a host to run. Up is the default.
 const (
-	StateReviewed = "reviewed"
-	StateSending  = "sending"
-	StateRecorded = "recorded"
+	ActionUp              = host.Up
+	ActionUpdate   Action = "update" // an up of freshly pulled images
+	ActionStart           = host.Start
+	ActionStop            = host.Stop
+	ActionRestart         = host.Restart
+	ActionDown            = host.Down
+	ActionTeardown        = host.Teardown
+	// ActionJob runs one job of the stack, and the jobs it says run before it.
+	ActionJob = host.Job
+	// ActionRecover keeps the previous or the current containers of an update
+	// that was interrupted. It needs no project.
+	ActionRecover = host.Recover
+)
+
+// Dill's reasons that the pages act on.
+const (
+	ReasonUpdateInterrupted = host.ReasonUpdateInterrupted
+	ReasonUnsupported       = host.ReasonUnsupported
+	// ReasonDataUnknown is the refusal over a service whose data a restore left
+	// unknown.
+	ReasonDataUnknown = host.ReasonDataUnknown
+)
+
+// State is where a Record is with its host. A record is reviewed until Brine is
+// about to send it, then sending. Once Dill has answered, State is recorded and
+// Outcome is Dill's own word.
+type State string
+
+const (
+	StateReviewed State = "reviewed"
+	StateSending  State = "sending"
+	StateRecorded State = "recorded"
 )
 
 // Outcomes are Dill's words, copied as reported. An empty Outcome means Dill has
 // not answered yet.
 const (
-	OutcomeRunning   = "running"
-	OutcomeSucceeded = "succeeded"
-	OutcomeDeclined  = "declined"
-	OutcomeCancelled = "cancelled"
-	OutcomeFailed    = "failed"
-	OutcomeUnknown   = "unknown"
+	OutcomeRunning   = host.OutcomeRunning
+	OutcomeSucceeded = host.OutcomeSucceeded
+	OutcomeDeclined  = host.OutcomeDeclined
+	OutcomeCancelled = host.OutcomeCancelled
+	OutcomeFailed    = host.OutcomeFailed
+	OutcomeUnknown   = host.OutcomeUnknown
 )
 
 // ErrNotFound means there is no such record.
@@ -74,12 +110,10 @@ var requestIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 func ValidRequestID(id string) bool { return requestIDPattern.MatchString(id) }
 
 // NewRequestID returns a random request ID.
-func NewRequestID() (string, error) {
+func NewRequestID() string {
 	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b[:]), nil
+	rand.Read(b[:]) // never fails
+	return hex.EncodeToString(b[:])
 }
 
 // Record is everything Brine keeps about one deploy request. It holds no
@@ -116,15 +150,15 @@ type Record struct {
 	AppliedByPerson bool `json:"applied_by_person,omitempty"`
 	// BackupJob is the stack's backup job when this deploy was planned.
 	BackupJob string `json:"backup_job,omitempty"`
-	// BindingsRevision is the revision of the stack\'s secret bindings at the
+	// BindingsRevision is the revision of the stack's secret bindings at the
 	// plan.
 	BindingsRevision int64 `json:"bindings_revision,omitempty"`
 
 	// Action is what the request does: up (also when empty, as older records),
 	// stop or down. Fallback says why a stop or down was planned without the
 	// project, and is empty when the project was used.
-	Action   string `json:"action,omitempty"`
-	Fallback string `json:"fallback,omitempty"`
+	Action   Action   `json:"action,omitempty"`
+	Fallback Fallback `json:"fallback,omitempty"`
 	// NoRollback says why an automatic deploy that was to roll back does not.
 	NoRollback string `json:"no_rollback,omitempty"`
 	// NotDeployedByBrine marks a stop or down of a stack Brine never deployed. The
@@ -191,9 +225,9 @@ type Record struct {
 	// with the Compose project that labelled it, or empty.
 	OtherVolumes map[string]string `json:"other_volumes,omitempty"`
 
-	State   string `json:"state"`
-	Outcome string `json:"outcome,omitempty"`
-	Reason  string `json:"reason,omitempty"`
+	State   State   `json:"state"`
+	Outcome Outcome `json:"outcome,omitempty"`
+	Reason  Reason  `json:"reason,omitempty"`
 	// Result is Dill's last DeployResult as protojson.
 	Result       json.RawMessage `json:"result,omitempty"`
 	Acknowledged bool            `json:"acknowledged,omitempty"`
@@ -256,12 +290,19 @@ func (r *Record) NeedsTakeOver() error {
 // PulledFirst reports whether the record is an update whose images were pulled
 // before it was planned.
 func (r *Record) PulledFirst() bool {
-	var req agentapi.DeployRequest
-	return r.ActionName() == ActionUpdate && protojson.Unmarshal(r.Request, &req) == nil && req.GetPull() == agentapi.PullPolicy_PULL_POLICY_NEVER
+	return r.ActionName() == ActionUpdate && r.request().GetPull() == agentapi.PullPolicy_PULL_POLICY_NEVER
+}
+
+// Sent is when the request was sent, or made when that was not kept.
+func (r *Record) Sent() time.Time {
+	if r.SentAt != nil {
+		return *r.SentAt
+	}
+	return r.CreatedAt
 }
 
 // ActionName is the record's action, up for records made before there were others.
-func (r *Record) ActionName() string {
+func (r *Record) ActionName() Action {
 	if r.Action == "" {
 		return ActionUp
 	}
@@ -277,20 +318,16 @@ func (r *Record) Services() []string {
 	default:
 		return nil
 	}
-	var req agentapi.DeployRequest
-	if len(r.Request) == 0 || protojson.Unmarshal(r.Request, &req) != nil {
-		return nil
-	}
-	return req.GetServices()
+	return r.request().GetServices()
 }
 
 // Job is the job a job request runs, and whether it was asked to retry it; ""
 // for another action or a request that cannot be read.
 func (r *Record) Job() (name string, retry bool) {
-	var req agentapi.DeployRequest
-	if r.ActionName() != ActionJob || protojson.Unmarshal(r.Request, &req) != nil {
+	if r.ActionName() != ActionJob {
 		return "", false
 	}
+	req := r.request()
 	return req.GetJobName(), req.GetRetryJob()
 }
 
@@ -371,7 +408,7 @@ func (s *Store) digestKey() ([]byte, error) {
 		}
 		return key, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	// A request that was reviewed with an earlier key cannot be checked without
 	// it, so a missing key beside records means they are unreadable. A stack's
@@ -386,30 +423,11 @@ func (s *Store) digestKey() ([]byte, error) {
 		}
 	}
 	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		return nil, err
-	}
+	rand.Read(key)
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return nil, err
 	}
-	tmp, err := os.CreateTemp(s.dir, ".key-*")
-	if err != nil {
-		return nil, err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err = tmp.Write(key); err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), path)
-	}
-	if err == nil {
-		err = syncDir(s.dir)
-	}
-	return key, err
+	return key, ownerfile.Replace(path, key)
 }
 
 func (s *Store) stackDir(stack string) (string, error) {
@@ -451,36 +469,10 @@ func (s *Store) Save(r *Record) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".record-*")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	defer os.Remove(name)
-	if _, err = tmp.Write(data); err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
 	path := filepath.Join(dir, r.RequestID+".json")
-	if err = os.Rename(name, path); err != nil {
-		return err
-	}
+	err = ownerfile.Replace(path, data)
 	s.forget(path)
-	return syncDir(dir)
-}
-
-func syncDir(dir string) error {
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer d.Close()
-	return d.Sync()
+	return err
 }
 
 // Load reads one record.
@@ -503,7 +495,7 @@ func (s *Store) read(path, stack, id string) (*Record, error) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	s.cacheMu.Lock()
 	c, ok := s.cache[path]
@@ -516,7 +508,7 @@ func (s *Store) read(path, stack, id string) (*Record, error) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	var r Record
 	if err := json.Unmarshal(data, &r); err != nil || r.Version != 1 || r.RequestID != id || r.Stack != stack {
@@ -549,7 +541,7 @@ func (s *Store) Stamp(stack string) (time.Time, error) {
 		return time.Time{}, err
 	}
 	if err != nil {
-		return time.Time{}, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		return time.Time{}, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	return info.ModTime(), nil
 }
@@ -567,7 +559,7 @@ func (s *Store) List(stack string) ([]*Record, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	var out []*Record
 	var unreadable []string
@@ -712,7 +704,7 @@ func (s *Store) Summary() (map[string][2]int, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	out := map[string][2]int{}
 	for _, e := range entries {

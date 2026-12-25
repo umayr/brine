@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/dag"
 	"github.com/umayr/brine/dill/internal/orchestrator"
@@ -54,10 +53,9 @@ func (a *applyRun) runStart(ctx context.Context) (Result, error) {
 	if applyHook != nil {
 		applyHook("locked")
 	}
-	if a.files, err = h.secretFiles(ctx, ev); err != nil {
+	if err := h.secretFiles(ctx, ev); err != nil {
 		return a.finish(ctx, err)
 	}
-	ctx = config.WithSecretFiles(ctx, a.files)
 
 	ctx, a.stop = context.WithCancel(ctx)
 	defer a.stop()
@@ -166,8 +164,8 @@ func (a *applyRun) runStartSteps(ctx context.Context, timeout time.Duration) err
 	for name := range s.selected {
 		actions[name] = dag.ActionStart
 	}
-	s.graph.RecoverPanics(true)
-	return errors.Join(stopErr, s.graph.Run(ctx, a.wrap(a.engine), a.stack, timeout, actions, a.progress, discardSinks))
+	return errors.Join(stopErr, s.graph.Run(ctx, dag.Options{Engine: a.wrap(a.engine), Stack: a.stack, Timeout: timeout, Actions: actions,
+		Progress: a.progress, RecoverPanics: true}))
 }
 
 // stopForRestart stops the requested containers by the IDs reviewed, dependents
@@ -189,9 +187,8 @@ func (a *applyRun) stopForRestart(ctx context.Context) (stopped []string, err er
 			errs = append(errs, err)
 			continue
 		}
-		err := a.take(ctx, resource.name, resource.id, true, false, nil, func(c context.Context) error {
-			return a.engine.StopService(c, resource.id)
-		}, nil)
+		err := a.take(ctx, orchestrator.LeavingContainer{Name: resource.name, ID: resource.id,
+			Stop: func(c context.Context) error { return a.engine.StopService(c, resource.id) }})
 		if err != nil {
 			s.order.KeepPrerequisites(resource.service)
 			errs = append(errs, err)

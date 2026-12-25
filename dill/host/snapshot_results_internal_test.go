@@ -59,7 +59,7 @@ func TestSnapshotResultFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.DillConfig{Services: map[string]*config.Service{}}
-	a := &applyRun{h: h, stack: "app", engineID: "DAEMON", out: newEmitter(id, nil), byKey: map[string]*item{}, pending: pending,
+	a := &applyRun{h: h, engine: &markEngine{}, stack: "app", engineID: "DAEMON", out: newEmitter(id, nil), byKey: map[string]*item{}, pending: pending,
 		started: true, req: ApplyRequest{RequestID: id, Request: Request{Action: Up}}, ev: &evaluated{cfg: cfg}}
 	records := &snapshotRecords{a: a}
 	save := func(service string, state core.SnapshotState, stopped bool) {

@@ -88,11 +88,11 @@ func auditTone(result string) (string, string) {
 	return "err", "Error"
 }
 
-func (h *Handler) settingsAudit(w http.ResponseWriter, r *http.Request) {
+func (h *activityPages) settingsAudit(w http.ResponseWriter, r *http.Request) {
 	if !auditAllowed(w, r) {
 		return
 	}
-	data := &auditPageData{pageData: pageData{Page: "settings"}, Filter: r.URL.Query().Get("q")}
+	data := &auditPageData{pageData: h.head(r, "settings"), Filter: r.URL.Query().Get("q")}
 	if len(data.Filter) > 128 {
 		data.Filter = data.Filter[:128]
 	}
@@ -100,25 +100,20 @@ func (h *Handler) settingsAudit(w http.ResponseWriter, r *http.Request) {
 	if data.PageNo < 1 {
 		data.PageNo = 1
 	}
-	if h.audit == nil {
+	page, err := h.Audit.Read(data.Filter, (data.PageNo-1)*auditPageSize, auditPageSize)
+	data.Status = page.Status
+	if errors.Is(err, audit.ErrUnavailable) {
 		data.Unavailable = true
-		data.Status = audit.Status{State: audit.StateUnavailable, Reason: "The audit log is not configured."}
 	} else {
-		page, err := h.audit.Read(data.Filter, (data.PageNo-1)*auditPageSize, auditPageSize)
-		data.Status = page.Status
-		if errors.Is(err, audit.ErrUnavailable) {
-			data.Unavailable = true
-		} else {
-			data.Total = page.Total
-			for _, e := range page.Entries {
-				tone, label := auditTone(e.Result)
-				// The log keeps the stable ID; only the page names it.
-				if e.Host == audit.LocalHost {
-					e.Host = h.machineName(r.Context())
-				}
-				data.Rows = append(data.Rows, auditRow{Entry: e, Tone: tone, Label: label,
-					ISO: e.Time.Format(time.RFC3339), Exact: e.Time.UTC().Format("2006-01-02 15:04:05 UTC"), ShortRevision: shortRevision(e.Revision)})
+		data.Total = page.Total
+		for _, e := range page.Entries {
+			tone, label := auditTone(e.Result)
+			// The log keeps the stable ID; only the page names it.
+			if e.Host == audit.LocalHost {
+				e.Host = h.machineName(r.Context())
 			}
+			data.Rows = append(data.Rows, auditRow{Entry: e, Tone: tone, Label: label,
+				ISO: e.Time.Format(time.RFC3339), Exact: e.Time.UTC().Format("2006-01-02 15:04:05 UTC"), ShortRevision: shortRevision(e.Revision)})
 		}
 	}
 	data.UsedLabel, data.MaxLabel = humanBytes(data.Status.Used), humanBytes(data.Status.Max)
@@ -145,20 +140,16 @@ func (h *Handler) settingsAudit(w http.ResponseWriter, r *http.Request) {
 	if data.To < data.Total {
 		data.NextHref = link(data.PageNo + 1)
 	}
-	h.render(w, r, "settings/audit.html", data)
+	h.render(w, "settings/audit.html", data)
 }
 
 // settingsAuditExport streams a snapshot of the raw JSON lines. An unreadable log is refused,
 // never exported as an empty file.
-func (h *Handler) settingsAuditExport(w http.ResponseWriter, r *http.Request) {
+func (h *activityPages) settingsAuditExport(w http.ResponseWriter, r *http.Request) {
 	if !auditAllowed(w, r) {
 		return
 	}
-	if h.audit == nil {
-		http.Error(w, "The audit log is unavailable", http.StatusServiceUnavailable)
-		return
-	}
-	rc, err := h.audit.Snapshot()
+	rc, err := h.Audit.Snapshot()
 	if err != nil {
 		http.Error(w, "The audit log is unavailable", http.StatusServiceUnavailable)
 		return

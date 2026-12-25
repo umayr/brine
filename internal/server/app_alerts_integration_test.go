@@ -18,6 +18,7 @@ import (
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -46,16 +47,14 @@ func TestRealBrokenApp(t *testing.T) {
 	const serve = "trap 'exit 0' TERM; while :; do sleep 1; done"
 
 	s, _, runner, _ := dispatcherServerOn(t, cli)
-	s.agent = agent.NewLocalAgent(real, runner)
+	s.Agent = agent.NewLocalAgent(real, runner)
 	ahead := time.Duration(0)
-	key, err := webhooks.LoadKey(s.cfg.WebhooksDir() + "/" + webhooks.KeyFile)
+	key, err := webhooks.LoadKey(s.Config.WebhooksDir() + "/" + webhooks.KeyFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.webhooks.Close(); err != nil {
-		t.Fatal(err)
-	}
-	s.webhooks, err = webhooks.OpenExisting(webhooks.Config{Directory: s.cfg.WebhooksDir(), EncryptionKey: key, MaxPending: s.cfg.WebhooksMaxPending, Retention: s.cfg.WebhooksRetention,
+	testutil.OK(t, s.webhooks.Close())
+	s.webhooks, err = webhooks.OpenExisting(webhooks.Config{Directory: s.Config.WebhooksDir(), EncryptionKey: key, MaxPending: s.Config.WebhooksMaxPending, Retention: s.Config.WebhooksRetention,
 		Now: func() time.Time { return time.Now().UTC().Add(ahead) }})
 	if err != nil {
 		t.Fatal(err)

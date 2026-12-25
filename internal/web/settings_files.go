@@ -13,15 +13,8 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 )
 
-// EnableFiles is startup-only: dir is the data directory, which holds whether an
-// owner can look into stacks' data. Without it nobody can.
-func (h *Handler) EnableFiles(dir string) { h.files = &hostdeploy.FileSettingsStore{Dir: dir} }
-
-func (h *Handler) fileSettings() (hostdeploy.FileSettings, error) {
-	if h.files == nil {
-		return hostdeploy.FileSettings{MaxBytes: hostdeploy.DefaultFileLimit}, nil
-	}
-	return h.files.Load()
+func (h *filePages) fileSettings() (hostdeploy.FileSettings, error) {
+	return h.settings.Load()
 }
 
 const (
@@ -47,8 +40,8 @@ type fileHost struct {
 	Why string
 }
 
-func (h *Handler) showFileSettings(w http.ResponseWriter, r *http.Request, status int, data *fileSettingsData) {
-	data.pageData = pageData{Page: "settings"}
+func (h *filePages) showFileSettings(w http.ResponseWriter, r *http.Request, status int, data *fileSettingsData) {
+	data.pageData = h.head(r, "settings")
 	if data.BrowserSession = auth.CookieAuthenticated(r); data.BrowserSession {
 		now, err := h.fileSettings()
 		if err != nil {
@@ -56,24 +49,24 @@ func (h *Handler) showFileSettings(w http.ResponseWriter, r *http.Request, statu
 		}
 		data.On, data.LimitMiB = now.On, max(1, now.MaxBytes/mebibyte)
 		data.Hosts = h.fileHosts(r.Context(), now)
-		data.Password = h.auth.Person(r) == "" || !h.auth.FreshSignIn(r)
+		data.Password = h.Auth.Person(r) == "" || !h.Auth.FreshSignIn(r)
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	if status != http.StatusOK {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(status)
 	}
-	h.render(w, r, "settings/files.html", data)
+	h.render(w, "settings/files.html", data)
 }
 
 // fileHosts is what each host last said of itself; none is asked.
-func (h *Handler) fileHosts(ctx context.Context, now hostdeploy.FileSettings) (out []fileHost) {
+func (h *filePages) fileHosts(ctx context.Context, now hostdeploy.FileSettings) (out []fileHost) {
 	var list []hosts.Host
 	if local, ok := h.localHost(ctx); ok {
 		list = append(list, local)
 	}
-	if h.hostDeployOn() {
-		list = append(list, h.hosts.dir.List()...)
+	if h.Deploys.PairedOn() {
+		list = append(list, h.fleet.dir.List()...)
 	}
 	names := h.hostNames(ctx)
 	for _, host := range list {
@@ -94,17 +87,13 @@ func (h *Handler) fileHosts(ctx context.Context, now hostdeploy.FileSettings) (o
 	return out
 }
 
-func (h *Handler) settingsFiles(w http.ResponseWriter, r *http.Request) {
+func (h *filePages) settingsFiles(w http.ResponseWriter, r *http.Request) {
 	h.showFileSettings(w, r, http.StatusOK, &fileSettingsData{})
 }
 
 // saveFiles opens or closes stacks' data. Whatever opens more than before needs
 // the password; closing never does.
-func (h *Handler) saveFiles(w http.ResponseWriter, r *http.Request) {
-	if h.files == nil {
-		http.NotFound(w, r)
-		return
-	}
+func (h *filePages) saveFiles(w http.ResponseWriter, r *http.Request) {
 	if !ownerHere(w, r) {
 		return
 	}
@@ -134,12 +123,12 @@ func (h *Handler) saveFiles(w http.ResponseWriter, r *http.Request) {
 		next.Hosts = append(next.Hosts, host.ID)
 	}
 	if more {
-		if err := h.auth.Confirm(r, r.PostForm.Get("password")); err != nil {
+		if err := h.Auth.Confirm(r, r.PostForm.Get("password")); err != nil {
 			h.showFileSettings(w, r, tokenStatus(err), &fileSettingsData{Error: sentence(err.Error()) + ". Nothing was changed."})
 			return
 		}
 	}
-	if err := h.files.Save(next); err != nil {
+	if err := h.settings.Save(next); err != nil {
 		h.showFileSettings(w, r, http.StatusInternalServerError, &fileSettingsData{Error: sentence(err.Error()) + "."})
 		return
 	}

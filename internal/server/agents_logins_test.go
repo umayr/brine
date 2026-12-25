@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/registrylogin"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // Where saved registry logins meet what agents propose.
@@ -85,9 +86,7 @@ func TestAnAgentLearnsOfNoSavedLogin(t *testing.T) {
 			}
 		}
 		rig.findings(id, rig.digest(id))
-		if err := os.Remove(filepath.Join(rig.dir, registrylogin.File)); err != nil {
-			t.Fatal(err)
-		}
+		testutil.OK(t, os.Remove(filepath.Join(rig.dir, registrylogin.File)))
 	}
 	for _, path := range []string{"/settings/registries", "/drafts/" + id} {
 		if w := rig.do(token, "GET", path, nil); w.Code/100 == 2 {

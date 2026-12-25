@@ -57,7 +57,7 @@ func bringPageLink(on string, projects ...string) string {
 
 // bringSeveralRead reads the apps the form names. names holds the problem of
 // each stack's name, or "".
-func (h *Handler) bringSeveralRead(w http.ResponseWriter, r *http.Request) (apps []dill.App, read []dill.Read, names []string, why string) {
+func (h *bringPages) bringSeveralRead(w http.ResponseWriter, r *http.Request) (apps []dill.App, read []dill.Read, names []string, why string) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := r.ParseForm(); err != nil {
 		return nil, nil, nil, "Invalid or oversized form data."
@@ -79,7 +79,7 @@ func (h *Handler) bringSeveralRead(w http.ResponseWriter, r *http.Request) (apps
 		case seen[name]:
 			problem = "Another app here has this name."
 		default:
-			if _, err := h.store.Get(name); err == nil {
+			if _, err := h.Stacks.Get(name); err == nil {
 				problem = "A stack named " + name + " exists."
 			}
 		}
@@ -90,14 +90,14 @@ func (h *Handler) bringSeveralRead(w http.ResponseWriter, r *http.Request) (apps
 			ask[i].Name = "app"
 		}
 	}
-	read, err := dill.SeveralFromHost(r.Context(), h.bringAgents(), on, ask)
+	read, err := dill.SeveralFromHost(r.Context(), h.Deploys.Requests.Dir, on, ask)
 	if err != nil {
 		return nil, nil, nil, err.Error()
 	}
 	return apps, read, names, ""
 }
 
-func (h *Handler) bringSeveralPreview(w http.ResponseWriter, r *http.Request) {
+func (h *bringPages) bringSeveralPreview(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	apps, read, names, why := h.bringSeveralRead(w, r)
 	view := bringSeveral{Error: why, Host: r.PostForm.Get("host"), Start: h.bringStartFor(r)}
@@ -111,16 +111,16 @@ func (h *Handler) bringSeveralPreview(w http.ResponseWriter, r *http.Request) {
 		}
 		view.Apps = append(view.Apps, one)
 	}
-	h.renderPartial(w, r, "bring-several", view)
+	h.render(w, "bring-several", view)
 }
 
 // bringSeveralMake reads the apps again for their values and makes the stacks of
 // those that nothing blocks and that are still what was reviewed.
-func (h *Handler) bringSeveralMake(w http.ResponseWriter, r *http.Request) {
+func (h *bringPages) bringSeveralMake(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	refuse := func(why string) {
 		audit.Failed(w)
-		h.renderPartial(w, r, "bring-made", bringAll{Error: "No stack was made. " + why})
+		h.render(w, "bring-made", bringAll{Error: "No stack was made. " + why})
 	}
 	apps, read, names, why := h.bringSeveralRead(w, r)
 	var start *bringStart
@@ -163,5 +163,5 @@ func (h *Handler) bringSeveralMake(w http.ResponseWriter, r *http.Request) {
 	if len(left) > 0 {
 		out.Again = bringPageLink(on, left...)
 	}
-	h.renderPartial(w, r, "bring-made", out)
+	h.render(w, "bring-made", out)
 }

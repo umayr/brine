@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -18,15 +19,15 @@ import (
 func reliabilityRig(t *testing.T) (*deployRig, *webhooks.Service) {
 	t.Helper()
 	r := rollbackRig(t, "paired")
-	r.host.actions = []string{"up", "start", "stop", "restart", "recover"}
-	r.host.features = []agentapi.Feature{agentapi.Feature_FEATURE_STORAGE}
-	r.dir.listed[0].Description = &agentapi.DescribeResponse{Features: r.host.features}
+	r.host.Actions = []string{"up", "start", "stop", "restart", "recover"}
+	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_STORAGE}
+	r.dir.Listed[0].Description = &agentapi.DescribeResponse{Features: r.host.Features}
 	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = svc.Close() })
-	r.handler.EnableWebhooks(svc, &backupFixtureDispatcher{})
+	r.handler.Webhooks, r.handler.Triggers = svc, &backupFixtureDispatcher{}
 	return r, svc
 }
 
@@ -112,61 +113,6 @@ func TestReliabilityNeedsWebhooks(t *testing.T) {
 	}
 }
 
-// Brine starts and restarts by itself only what a person deployed, did not stop
-// and could restart now.
-func TestMayKeep(t *testing.T) {
-	r, _ := reliabilityRig(t)
-	deploy := func(action string) { t.Helper(); r.apply(t, r.plan(url.Values{"action": {action}})) }
-	may := func() error { _, err := r.handler.MayKeep(t.Context(), r.stack(t)); return err }
-	if err := may(); !errors.Is(err, errNeverDeployed) {
-		t.Fatal("never deployed:", err)
-	}
-	deploy("up")
-	if err := may(); err != nil {
-		t.Fatal("deployed:", err)
-	}
-	applies := r.host.applies
-	if err := r.handler.Keep(t.Context(), "web", hostdeploy.ActionRestart, []string{"web"}); err != nil || r.host.applies != applies+1 {
-		t.Fatal("restart:", err)
-	}
-	if err := may(); err != nil {
-		t.Fatal("after its own restart:", err)
-	}
-
-	r.host.features = nil
-	if err := may(); !errors.Is(err, errNoStorageCheck) {
-		t.Error("an older agent:", err)
-	}
-	r.host.features = []agentapi.Feature{agentapi.Feature_FEATURE_STORAGE}
-	r.svc.Moving = func(string) error { return hostdeploy.ErrStackMoving }
-	if err := may(); !errors.Is(err, hostdeploy.ErrStackMoving) {
-		t.Error("moving:", err)
-	}
-	r.svc.Moving = nil
-
-	deploy("stop")
-	if err := may(); !errors.Is(err, ErrStoppedByPerson) {
-		t.Error("stopped:", err)
-	}
-	deploy("up")
-	r.host.outcome = "unknown"
-	deploy("restart")
-	if err := may(); !errors.Is(err, errUnresolved) {
-		t.Error("unknown outcome:", err)
-	}
-}
-
-func TestAgentSourceIsNotKept(t *testing.T) {
-	r, _ := reliabilityRig(t)
-	r.apply(t, r.plan(url.Values{"action": {"up"}}))
-	if err := r.store.MarkAgentSource("web", ""); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := r.handler.MayKeep(t.Context(), r.stack(t)); err == nil {
-		t.Error("an unreviewed source may be started")
-	}
-}
-
 // Only a person's review of a whole deploy recreates what did not change.
 func TestRecreateIsReviewed(t *testing.T) {
 	r, _ := reliabilityRig(t)
@@ -177,28 +123,30 @@ func TestRecreateIsReviewed(t *testing.T) {
 	if !strings.Contains(body, "data-host-recreates") || !r.lastPlanned().GetForceRecreate() {
 		t.Fatalf("review: %s", body)
 	}
-	if r.apply(t, body); !r.host.applied.GetRequest().GetForceRecreate() {
+	if r.apply(t, body); !r.host.Applied.GetRequest().GetForceRecreate() {
 		t.Fatal("the deploy recreates nothing")
 	}
-	plans := len(r.host.planReqs)
-	if _, err := r.svc.Automate(t.Context(), hostdeploy.PlanInput{Stack: "web", Host: "h1", Recreate: true}, nil); !errors.Is(err, hostdeploy.ErrRecreateRequest) {
+	plans := len(r.host.PlanReqs)
+	if _, err := r.svc.Automate(t.Context(), hostdeploy.PlanInput{Stack: "web", Host: "h1", DeployOptions: hostdeploy.DeployOptions{Recreate: true}}, nil); !errors.Is(err, hostdeploy.ErrRecreateRequest) {
 		t.Error("automate:", err)
 	}
 	r.plan(url.Values{"action": {"restart"}, "recreate": {"on"}})
-	if _, err := r.svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: "web", Host: "h1", Recreate: true, Restore: map[string]string{"web": "x"}}); !errors.Is(err, hostdeploy.ErrRecreateRequest) {
+	if _, err := r.svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: "web", Host: "h1", DeployOptions: hostdeploy.DeployOptions{Recreate: true, Restore: map[string]string{"web": "x"}}}); !errors.Is(err, hostdeploy.ErrRecreateRequest) {
 		t.Error("with a restore:", err)
 	}
-	if len(r.host.planReqs) != plans {
+	if len(r.host.PlanReqs) != plans {
 		t.Error("planned a recreate that is not of the whole stack")
 	}
 }
 
 func TestStackPageSaysWhatWaits(t *testing.T) {
 	r, _ := reliabilityRig(t)
-	r.host.existing = []*agentapi.Container{{Id: "c1", Name: "web_web", Stack: "web", State: "exited", HoldsStorage: true, Labels: map[string]string{"dill.managed": "true", "dill.stack": "web", "dill.service": "web"}}}
+	r.host.Existing = []*agentapi.Container{{Id: "c1", Name: "web_web", Stack: "web", State: "exited", HoldsStorage: true, Labels: map[string]string{"dill.managed": "true", "dill.stack": "web", "dill.service": "web"}}}
 	since := time.Now().Add(-3 * time.Minute)
 	waits := []string{"web"}
-	r.handler.EnableReliability(func(*store.Stack) ([]string, time.Time) { return waits, since })
+	r.remake(t, func(d *deploys.Deps) {
+		d.Waits = func(*store.Stack) ([]string, time.Time) { return waits, since }
+	})
 	page := func() string { return r.do("GET", "/stacks/web", r.session, nil).Body.String() }
 	hasAll(t, "waiting", page(), "waits for its storage", "Waiting for storage: web")
 	waits = nil

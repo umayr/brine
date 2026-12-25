@@ -29,7 +29,7 @@ func (h *stackHandler) goBack(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	r = confirmTakeOver(r, body.TakeOverVolumes)
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	writeHostRun(w, "goback", h.hosts.GoBack(r.WithContext(ctx), stack.Name, auth.Identity(r), body.Request, body.Pause == nil || *body.Pause))
+	writeHostRun(w, "goback", h.Deploys.GoBack(r.WithContext(ctx), stack.Name, auth.Identity(r), body.Request, body.Pause == nil || *body.Pause))
 }

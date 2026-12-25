@@ -248,121 +248,142 @@ func validateLifecycle(cfg *DillConfig) error {
 	if err := validateSnapshots(cfg); err != nil {
 		return err
 	}
-	edges := map[string][]string{}
 	for name, j := range cfg.Jobs {
-		if j == nil {
-			return fmt.Errorf("job %q is nil", name)
+		if err := validateJob(cfg, name, j); err != nil {
+			return err
 		}
-		if strings.TrimSpace(j.Image) == "" || len(j.Command) == 0 || strings.TrimSpace(j.Command[0]) == "" {
-			return fmt.Errorf("job %q requires image and command", name)
+	}
+	for name, svc := range cfg.Services {
+		if svc == nil || svc.Hooks == nil {
+			continue
 		}
-		if j.Entrypoint != nil && (len(j.Entrypoint) == 0 || j.Entrypoint[0] == "" ||
-			slices.ContainsFunc(j.Entrypoint, func(a string) bool { return strings.IndexByte(a, 0) >= 0 })) {
-			return fmt.Errorf("job %q: entrypoint requires a non-empty executable", name)
+		if err := validateHooks(cfg, name, svc.Hooks); err != nil {
+			return err
 		}
-		if j.NoVolumes != nil {
-			return fmt.Errorf("job %q: volumes are unsupported; use mounts", name)
+	}
+	if len(cfg.Jobs) == 0 {
+		return nil // ValidateGraph says it better of services alone
+	}
+	return lifecycleCycle(cfg)
+}
+
+func validateJob(cfg *DillConfig, name string, j *Job) error {
+	if j == nil {
+		return fmt.Errorf("job %q is nil", name)
+	}
+	if strings.TrimSpace(j.Image) == "" || len(j.Command) == 0 || strings.TrimSpace(j.Command[0]) == "" {
+		return fmt.Errorf("job %q requires image and command", name)
+	}
+	if j.Entrypoint != nil && (len(j.Entrypoint) == 0 || j.Entrypoint[0] == "" ||
+		slices.ContainsFunc(j.Entrypoint, func(a string) bool { return strings.IndexByte(a, 0) >= 0 })) {
+		return fmt.Errorf("job %q: entrypoint requires a non-empty executable", name)
+	}
+	if j.NoVolumes != nil {
+		return fmt.Errorf("job %q: volumes are unsupported; use mounts", name)
+	}
+	if _, err := j.Workload().NormalizedVolumes(); err != nil {
+		return fmt.Errorf("job %q: %w", name, err)
+	}
+	if err := validateCapDrop(nil, j.CapDrop); err != nil {
+		return fmt.Errorf("job %q: %w", name, err)
+	}
+	if j.PullPolicy != "" && j.PullPolicy != "always" && j.PullPolicy != "missing" && j.PullPolicy != "never" {
+		return fmt.Errorf("job %q: invalid pullPolicy", name)
+	}
+	if j.Trigger != "" && j.Trigger != "eachDeployment" && j.Trigger != "manual" {
+		return fmt.Errorf("job %q: invalid trigger", name)
+	}
+	if j.Timeout != nil && *j.Timeout < 1 {
+		return fmt.Errorf("job %q: timeout must be at least 1s", name)
+	}
+	if j.Attempts < 0 || j.Attempts > 5 {
+		return fmt.Errorf("job %q: attempts must be from 1 to 5", name)
+	}
+	if j.SuccessExitCodes != nil {
+		seen := map[int]bool{}
+		for _, code := range j.SuccessExitCodes {
+			if code < 0 || code > 255 || seen[code] {
+				return fmt.Errorf("job %q: successExitCodes must be distinct codes from 0 to 255", name)
+			}
+			seen[code] = true
 		}
-		if _, err := j.Workload().NormalizedVolumes(); err != nil {
-			return fmt.Errorf("job %q: %w", name, err)
+		if len(seen) == 0 {
+			return fmt.Errorf("job %q: successExitCodes must not be empty", name)
 		}
-		if err := validateCapDrop(nil, j.CapDrop); err != nil {
-			return fmt.Errorf("job %q: %w", name, err)
+	}
+	if err := distinctNames(j.DependsOn); err != nil {
+		return fmt.Errorf("job %q dependsOn: %w", name, err)
+	}
+	if err := distinctNames(j.AfterJobs); err != nil {
+		return fmt.Errorf("job %q afterJobs: %w", name, err)
+	}
+	for _, dep := range j.DependsOn {
+		if cfg.Services[dep] == nil {
+			return fmt.Errorf("job %q: unknown service %q", name, dep)
 		}
-		if j.PullPolicy != "" && j.PullPolicy != "always" && j.PullPolicy != "missing" && j.PullPolicy != "never" {
-			return fmt.Errorf("job %q: invalid pullPolicy", name)
+	}
+	for _, dep := range j.AfterJobs {
+		if cfg.Jobs[dep] == nil {
+			return fmt.Errorf("job %q: unknown afterJobs job %q", name, dep)
 		}
-		if j.Trigger != "" && j.Trigger != "eachDeployment" && j.Trigger != "manual" {
-			return fmt.Errorf("job %q: invalid trigger", name)
+	}
+	return nil
+}
+
+func validateHooks(cfg *DillConfig, service string, h *LifecycleHooks) error {
+	for _, phase := range []struct {
+		name  string
+		hooks []Hook
+	}{{"beforeUp", h.BeforeUp}, {"afterUp", h.AfterUp}, {"beforeDown", h.BeforeDown}, {"afterDown", h.AfterDown}} {
+		up := phase.name == "beforeUp" || phase.name == "afterUp"
+		for _, hook := range phase.hooks {
+			switch job := cfg.Jobs[hook.Job]; {
+			case job == nil:
+				return fmt.Errorf("service %q %s: unknown job %q", service, phase.name, hook.Job)
+			case phase.name != "beforeUp" && job.Manual():
+				return fmt.Errorf("service %q %s: manual job %q can only be a beforeUp prerequisite", service, phase.name, hook.Job)
+			case !up && hook.OnChange != "":
+				return fmt.Errorf("service %q %s: onChange is unsupported", service, phase.name)
+			case !slices.Contains([]string{"", "createOrReplace", "create", "replace"}, hook.OnChange):
+				return fmt.Errorf("service %q %s: invalid onChange %q", service, phase.name, hook.OnChange)
+			}
 		}
-		if j.Timeout != nil && *j.Timeout < 1 {
-			return fmt.Errorf("job %q: timeout must be at least 1s", name)
-		}
-		if j.Attempts < 0 || j.Attempts > 5 {
-			return fmt.Errorf("job %q: attempts must be from 1 to 5", name)
-		}
-		if j.SuccessExitCodes != nil {
-			seen := map[int]bool{}
-			for _, code := range j.SuccessExitCodes {
-				if code < 0 || code > 255 || seen[code] {
-					return fmt.Errorf("job %q: successExitCodes must be distinct codes from 0 to 255", name)
+	}
+	for _, phase := range []string{"beforeUp", "afterUp", "beforeDown", "afterDown"} {
+		for _, change := range []string{"create", "replace"} {
+			seen := map[string]bool{}
+			for _, job := range MatchedJobs(h, phase, change) {
+				if seen[job] {
+					return fmt.Errorf("service %q %s: overlapping job %q", service, phase, job)
 				}
-				seen[code] = true
-			}
-			if len(seen) == 0 {
-				return fmt.Errorf("job %q: successExitCodes must not be empty", name)
+				seen[job] = true
 			}
 		}
-		if err := distinctNames(j.DependsOn); err != nil {
-			return fmt.Errorf("job %q dependsOn: %w", name, err)
+	}
+	return nil
+}
+
+// lifecycleCycle refuses jobs and services that wait for each other in a
+// circle. A service waits for its beforeUp jobs.
+func lifecycleCycle(cfg *DillConfig) error {
+	edges := map[string][]string{}
+	edge := func(from, kind string, to []string) {
+		for _, name := range to {
+			edges[from] = append(edges[from], kind+name)
 		}
-		if err := distinctNames(j.AfterJobs); err != nil {
-			return fmt.Errorf("job %q afterJobs: %w", name, err)
-		}
-		for _, dep := range j.DependsOn {
-			if cfg.Services[dep] == nil {
-				return fmt.Errorf("job %q: unknown service %q", name, dep)
-			}
-			edges["j:"+name] = append(edges["j:"+name], "s:"+dep)
-		}
-		for _, dep := range j.AfterJobs {
-			if cfg.Jobs[dep] == nil {
-				return fmt.Errorf("job %q: unknown afterJobs job %q", name, dep)
-			}
-			edges["j:"+name] = append(edges["j:"+name], "j:"+dep)
-		}
+	}
+	for name, j := range cfg.Jobs {
+		edge("j:"+name, "s:", j.DependsOn)
+		edge("j:"+name, "j:", j.AfterJobs)
 	}
 	for name, svc := range cfg.Services {
 		if svc == nil {
 			continue
 		}
-		for _, dep := range svc.DependsOn {
-			edges["s:"+name] = append(edges["s:"+name], "s:"+dep)
-		}
-		if svc.Hooks == nil {
-			continue
-		}
-		h := svc.Hooks
-		groups := []struct {
-			name  string
-			hooks []Hook
-			up    bool
-		}{{"beforeUp", h.BeforeUp, true}, {"afterUp", h.AfterUp, true}, {"beforeDown", h.BeforeDown, false}, {"afterDown", h.AfterDown, false}}
-		for _, g := range groups {
-			for _, hook := range g.hooks {
-				if cfg.Jobs[hook.Job] == nil {
-					return fmt.Errorf("service %q %s: unknown job %q", name, g.name, hook.Job)
-				}
-				if g.name != "beforeUp" && cfg.Jobs[hook.Job].Manual() {
-					return fmt.Errorf("service %q %s: manual job %q can only be a beforeUp prerequisite", name, g.name, hook.Job)
-				}
-				if g.up {
-					if hook.OnChange != "" && hook.OnChange != "createOrReplace" && hook.OnChange != "create" && hook.OnChange != "replace" {
-						return fmt.Errorf("service %q %s: invalid onChange %q", name, g.name, hook.OnChange)
-					}
-				} else if hook.OnChange != "" {
-					return fmt.Errorf("service %q %s: onChange is unsupported", name, g.name)
-				}
-			}
-		}
-		for _, phase := range []string{"beforeUp", "afterUp", "beforeDown", "afterDown"} {
-			for _, change := range []string{"create", "replace"} {
-				seen := map[string]bool{}
-				for _, job := range MatchedJobs(h, phase, change) {
-					if seen[job] {
-						return fmt.Errorf("service %q %s: overlapping job %q", name, phase, job)
-					}
-					seen[job] = true
-					if phase == "beforeUp" {
-						edges["s:"+name] = append(edges["s:"+name], "j:"+job)
-					}
-				}
-			}
-		}
+		edge("s:"+name, "s:", svc.DependsOn)
+		edge("s:"+name, "j:", MatchedJobs(svc.Hooks, "beforeUp", "create"))
+		edge("s:"+name, "j:", MatchedJobs(svc.Hooks, "beforeUp", "replace"))
 	}
-	if len(cfg.Jobs) == 0 {
-		return nil
-	} // Preserve ordinary service graph diagnostics.
 	state := map[string]int{}
 	var visit func(string) error
 	visit = func(n string) error {

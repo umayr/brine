@@ -18,17 +18,10 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 )
 
-// groupsOn is whether the Containers page groups its containers by host: only
-// when the owner is signed in and at least one host is paired. Otherwise the
-// page is the one it has always been.
-func (h *Handler) groupsOn(r *http.Request) bool {
-	return h.hosts != nil && auth.IsAccount(r) && len(h.hosts.dir.List()) > 0
-}
-
 // containerGroupsPage builds the groups of the list: this host first, then the
 // paired hosts by name. A group that has not been read yet is a skeleton, which
 // reads itself when it is on screen.
-func (h *Handler) containerGroupsPage(w http.ResponseWriter, r *http.Request, data *containerListData) bool {
+func (h *containerPages) containerGroupsPage(w http.ResponseWriter, r *http.Request, data *containerListData) bool {
 	groups, _, ok := h.groupsPage(w, r, kindContainers)
 	data.Groups = groups
 	return ok
@@ -36,7 +29,7 @@ func (h *Handler) containerGroupsPage(w http.ResponseWriter, r *http.Request, da
 
 // groupsPage is the skeletons of a page that lists one kind of inventory by host,
 // and the hosts that narrow it with ?host=.
-func (h *Handler) groupsPage(w http.ResponseWriter, r *http.Request, kind string) (groups []hostGroup, choices []scopeChoice, ok bool) {
+func (h *containerPages) groupsPage(w http.ResponseWriter, r *http.Request, kind string) (groups []hostGroup, choices []scopeChoice, ok bool) {
 	scope, ok := h.scoped(w, r)
 	if !ok {
 		return nil, nil, false
@@ -45,9 +38,9 @@ func (h *Handler) groupsPage(w http.ResponseWriter, r *http.Request, kind string
 	if scope.Covers(localGroupID) {
 		groups = append(groups, localSkeleton(kind, names[localGroupID]))
 	}
-	for _, host := range h.hosts.dir.List() {
+	for _, host := range h.fleet.dir.List() {
 		if scope.Covers(host.ID) {
-			g := h.hosts.engines.skeleton(host, kind)
+			g := h.fleet.engines.skeleton(host, kind)
 			g.Name = names[host.ID]
 			groups = append(groups, g)
 		}
@@ -57,7 +50,7 @@ func (h *Handler) groupsPage(w http.ResponseWriter, r *http.Request, kind string
 
 // containerGroup is one host's group, read now. ?kind= says what to list; it is
 // the containers when absent.
-func (h *Handler) containerGroup(w http.ResponseWriter, r *http.Request) {
+func (h *containerPages) containerGroup(w http.ResponseWriter, r *http.Request) {
 	if !h.hostsReadAllowed(w, r) {
 		return
 	}
@@ -75,19 +68,19 @@ func (h *Handler) containerGroup(w http.ResponseWriter, r *http.Request) {
 	if id == localGroupID {
 		g = h.localGroupOf(r.Context(), kind)
 		if kind == kindResources && g.State == groupRows {
-			g.Net = h.localNetworks(r, &g.Resources)
+			g.Net = h.objects.localNetworks(r, &g.Resources)
 			g.Count = resourceCount(g.Resources)
 		}
 	} else {
-		host, ok := h.hosts.dir.Get(id)
+		host, ok := h.fleet.dir.Get(id)
 		if !ok {
 			http.Error(w, "Host not found", http.StatusNotFound)
 			return
 		}
-		g = h.hosts.engines.groupOf(r.Context(), host, kind)
+		g = h.fleet.engines.groupOf(r.Context(), host, kind)
 		g.Name = h.hostName(host.ID)
 		if kind == kindResources && (g.State == groupRows || g.State == groupStale) {
-			g.Net = h.networkList(r, host, g.Name, g.Resources)
+			g.Net = h.objects.networkList(r, host, g.Name, g.Resources)
 			// What was read earlier is not acted on.
 			if g.State == groupStale {
 				g.Net.Off = "These may be out of date."
@@ -99,7 +92,7 @@ func (h *Handler) containerGroup(w http.ResponseWriter, r *http.Request) {
 		g.Tree = containerTree(g.ID, g.Name, h.namedImages(g.Containers), h.brineStacks(), g.State == groupStale)
 		g.Tree.offerBring(mayOf(r))
 	}
-	h.renderPartial(w, r, "container-group", g)
+	h.render(w, "container-group", g)
 }
 
 // ---------------------------------------------------------------- detail
@@ -117,15 +110,15 @@ type remoteContainer struct {
 }
 
 // remoteHost finds the paired host an owner's request names.
-func (h *Handler) remoteHost(w http.ResponseWriter, r *http.Request, param string) (hosts.Host, bool) {
-	host, ok := h.hosts.dir.Get(chi.URLParam(r, param))
+func (h *containerPages) remoteHost(w http.ResponseWriter, r *http.Request, param string) (hosts.Host, bool) {
+	host, ok := h.fleet.dir.Get(chi.URLParam(r, param))
 	if !ok {
 		http.Error(w, "Host not found", http.StatusNotFound)
 	}
 	return host, ok
 }
 
-func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
+func (h *containerPages) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 	if !h.hostsReadAllowed(w, r) {
 		return
 	}
@@ -137,17 +130,17 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, hostDownText(host)+" The container can't be read.", http.StatusServiceUnavailable)
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), h.hosts.engines.timeout)
+	ctx, cancel := context.WithTimeout(r.Context(), h.fleet.engines.timeout)
 	defer cancel()
-	c, err := h.hosts.engines.Engine(host.ID).InspectContainer(ctx, chi.URLParam(r, "cid"))
+	c, err := h.fleet.engines.Engine(host.ID).InspectContainer(ctx, chi.URLParam(r, "cid"))
 	err = readFailed(ctx, err)
 	switch {
 	case err == nil:
 	case errors.Is(err, cerrdefs.ErrNotFound):
 		http.Error(w, "Container not found", http.StatusNotFound)
 		return
-	case isReadTimeout(err):
-		http.Error(w, host.Name+" didn't answer in "+timeoutText(h.hosts.engines.timeout)+".", http.StatusGatewayTimeout)
+	case hostengine.TimedOut(err):
+		http.Error(w, host.Name+" didn't answer in "+timeoutText(h.fleet.engines.timeout)+".", http.StatusGatewayTimeout)
 		return
 	default:
 		http.Error(w, host.Name+" could not read this container.", http.StatusBadGateway)
@@ -155,13 +148,13 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	why := changeRefusal(host)
 	service := h.hostServiceOK(host, c)
-	attachRestarts(ctx, h.hosts.engines.Engine(host.ID), c)
+	attachRestarts(ctx, h.fleet.engines.Engine(host.ID), c)
 	data := &containerDetailData{
-		pageData:         pageData{Page: "containers", ParentHref: "/containers?host=" + host.ID},
+		pageData:         h.head(r, "containers").under("/containers?host=" + host.ID),
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: host.Name, Href: "/containers?host=" + host.ID}, {Label: c.Name}},
 		Container:        shownLabels(r, &h.namedImages([]engine.ContainerInfo{*c})[0]),
-		MetricsAvailable: remoteMetrics(host, h.hosts.engines.Engine(host.ID)),
-		ConsoleAvailable: h.consoleShown(r, host.ID) && engine.ConsoleCandidate(c),
+		MetricsAvailable: remoteMetrics(host, h.fleet.engines.Engine(host.ID)),
+		ConsoleAvailable: h.console.consoleShown(r, host.ID) && engine.ConsoleCandidate(c),
 		Remote: &remoteContainer{
 			HostID: host.ID, HostName: host.Name, Why: why,
 			Base: "/web/hosts/" + host.ID + "/containers/" + c.ID, Href: "/hosts/" + host.ID + "/containers/" + c.ID, Actions: allowedActions(detailActions(*c, why, service), mayOf(r)),
@@ -169,18 +162,21 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 			MetricsURL: "/web/hosts/" + host.ID + "/containers/" + c.ID + "/metrics",
 		},
 	}
-	h.render(w, r, "containers/detail.html", data)
+	h.render(w, "containers/detail.html", data)
 }
 
-// remoteMetrics is whether a host reports a container's readings: its engine is
-// Docker, as for this host, and its agent offers them.
+// remoteMetrics is whether a host reports a container's readings. An older agent
+// says that it does on Podman too, but has no CPU there.
 func remoteMetrics(host hosts.Host, e engine.Engine) bool {
 	d := host.Description
-	return host.Connected && d != nil && d.GetEngine().GetKind() == agentapi.EngineKind_ENGINE_KIND_DOCKER &&
-		hasFeature(d, agentapi.Feature_FEATURE_CONTAINER_STATS) && engine.Offers[engine.ContainerMetricsReader](e)
+	feature := agentapi.Feature_FEATURE_CONTAINER_STATS
+	if d.GetEngine().GetKind() != agentapi.EngineKind_ENGINE_KIND_DOCKER {
+		feature = agentapi.Feature_FEATURE_PODMAN_STATS
+	}
+	return host.Connected && d != nil && hasFeature(d, feature) && engine.Offers[engine.ContainerMetricsReader](e)
 }
 
-func (h *Handler) hostContainerMetrics(w http.ResponseWriter, r *http.Request) {
+func (h *containerPages) hostContainerMetrics(w http.ResponseWriter, r *http.Request) {
 	if !h.hostsReadAllowed(w, r) {
 		return
 	}
@@ -188,33 +184,18 @@ func (h *Handler) hostContainerMetrics(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	e := h.hosts.engines.Engine(host.ID)
+	e := h.fleet.engines.Engine(host.ID)
 	if !remoteMetrics(host, e) {
 		http.NotFound(w, r)
 		return
 	}
 	data := containerMetricsData{Unavailable: true}
-	ctx, cancel := context.WithTimeout(r.Context(), h.hosts.engines.timeout)
+	ctx, cancel := context.WithTimeout(r.Context(), h.fleet.engines.timeout)
 	defer cancel()
 	if m, err := e.(engine.ContainerMetricsReader).ReadContainerMetrics(ctx, chi.URLParam(r, "id")); err == nil {
 		data = projectContainerMetrics(m, time.Now())
 	}
-	h.renderPartial(w, r, "container-metrics", data)
-}
-
-func (h *Handler) hostContainerLogs(w http.ResponseWriter, r *http.Request) {
-	if !h.hostsReadAllowed(w, r) {
-		return
-	}
-	host, ok := h.remoteHost(w, r, "host")
-	if !ok {
-		return
-	}
-	if !host.Connected {
-		http.Error(w, "Container logs unavailable", http.StatusBadGateway)
-		return
-	}
-	h.streamContainerLogs(w, r, host.ID, func() engine.Engine { return h.hosts.engines.Engine(host.ID) }, chi.URLParam(r, "id"))
+	h.render(w, "container-metrics", data)
 }
 
 // ---------------------------------------------------------------- changes
@@ -222,10 +203,10 @@ func (h *Handler) hostContainerLogs(w http.ResponseWriter, r *http.Request) {
 // hostContainerChange asks a paired host's agent to start, stop or restart a
 // container. Only an owner's browser session may. The page's own idea of the
 // host's access is only a shortcut; the agent's answer decides.
-func (h *Handler) hostContainerChange(verb string) http.HandlerFunc {
+func (h *containerPages) hostContainerChange(verb string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
-		if h.hosts == nil {
+		if h.fleet == nil {
 			http.NotFound(w, r)
 			return
 		}
@@ -233,7 +214,7 @@ func (h *Handler) hostContainerChange(verb string) http.HandlerFunc {
 			http.Error(w, "Changing a container needs someone signed in with a browser session.", http.StatusForbidden)
 			return
 		}
-		host, ok := h.hosts.dir.Get(chi.URLParam(r, "host"))
+		host, ok := h.fleet.dir.Get(chi.URLParam(r, "host"))
 		if !ok {
 			http.Error(w, "Host not found", http.StatusNotFound)
 			return
@@ -247,8 +228,8 @@ func (h *Handler) hostContainerChange(verb string) http.HandlerFunc {
 			refuse(w, http.StatusServiceUnavailable, "Not sent", hostDownText(host)+" Nothing was sent.")
 			return
 		}
-		e := h.hosts.engines.Engine(host.ID)
-		readCtx, cancel := context.WithTimeout(r.Context(), h.hosts.engines.timeout)
+		e := h.fleet.engines.Engine(host.ID)
+		readCtx, cancel := context.WithTimeout(r.Context(), h.fleet.engines.timeout)
 		c, err := e.InspectContainer(readCtx, ref)
 		cancel()
 		switch {
@@ -338,12 +319,12 @@ func changeFailure(host hosts.Host, c *engine.ContainerInfo, verb string, emerge
 
 // hostChanged answers after a change was sent: it reads the container again and
 // shows what it found. An unknown result says so, whatever the read finds.
-func (h *Handler) hostChanged(w http.ResponseWriter, r *http.Request, host hosts.Host, id string, notice hostNotice, unknown bool) {
+func (h *containerPages) hostChanged(w http.ResponseWriter, r *http.Request, host hosts.Host, id string, notice hostNotice, unknown bool) {
 	// The change may have outlived the request, but the answer to it is still
 	// worth reading.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), h.hosts.engines.timeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), h.fleet.engines.timeout)
 	defer cancel()
-	e := h.hosts.engines.Engine(host.ID)
+	e := h.fleet.engines.Engine(host.ID)
 	c, err := e.InspectContainer(ctx, id)
 	if err != nil {
 		text := "The change was accepted, but " + host.Name + " could not be read again, so the container's state is unknown."

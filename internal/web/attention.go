@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
@@ -131,14 +132,6 @@ type stackDeploy struct {
 	Record          *hostdeploy.Record
 }
 
-// sentAt is when the request was sent, or reviewed for records that predate it.
-func (d stackDeploy) sentAt() time.Time {
-	if d.Record.SentAt != nil {
-		return *d.Record.SentAt
-	}
-	return d.Record.CreatedAt
-}
-
 // deployAttention is the item for a stack whose newest deploy record did not
 // end cleanly, with the host's own words. A request still waiting for an answer
 // within the timeout, a success and a fenced request (nothing ran) are none.
@@ -151,10 +144,10 @@ func deployAttention(d stackDeploy, now time.Time, pendingAfter time.Duration) (
 	case hostdeploy.OutcomeSucceeded:
 		return item, false
 	case "", hostdeploy.OutcomeRunning:
-		if r.Fenced || now.Sub(d.sentAt()) <= pendingAfter {
+		if r.Fenced || now.Sub(d.Record.Sent()) <= pendingAfter {
 			return item, false
 		}
-		item.Sev, item.Kind, item.At = attentionUnknown, outcomeWords(r), d.sentAt()
+		item.Sev, item.Kind, item.At = attentionUnknown, outcomeWords(r), d.Record.Sent()
 		item.Reason = "No outcome was received from " + d.HostName + ". Open the stack's history to ask again before retrying."
 	case hostdeploy.OutcomeUnknown:
 		item.Sev, item.Kind, item.Reason = attentionUnknown, outcomeWords(r), outcomeReason(r)
@@ -186,7 +179,7 @@ type attentionInput struct {
 	// changed outside Brine, and AutoFailed a failed or unknown auto-deploy.
 	Stopped    map[string]bool
 	Changed    []string
-	AutoFailed map[string]GitAutoDeployStatus
+	AutoFailed map[string]autoStatus
 	// LocalName is Brine's own host's name, set when more than one is shown.
 	LocalName  string
 	Stacks     []*store.Stack
@@ -281,7 +274,7 @@ func buildAttention(in attentionInput) []attentionItem {
 		if job, _ := d.Record.Job(); job != "" {
 			key += "\x00" + job
 		}
-		if cur, ok := latestDeploy[key]; !ok || d.sentAt().After(cur.sentAt()) {
+		if cur, ok := latestDeploy[key]; !ok || d.Record.Sent().After(cur.Record.Sent()) {
 			latestDeploy[key] = d
 		}
 	}
@@ -295,7 +288,7 @@ func buildAttention(in attentionInput) []attentionItem {
 	}
 	in.toldJobs = map[string]bool{}
 	for key, d := range latestDeploy {
-		if covered[key] && d.Record.Actor == backupActor {
+		if covered[key] && d.Record.Actor == deploys.BackupActor {
 			continue
 		}
 		if item, ok := deployAttention(d, in.Now, in.PendingAfter); ok {
@@ -597,14 +590,14 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 		if n := len(sp.problems) - 1; n > 0 {
 			reason += fmt.Sprintf(" (+%d more)", n)
 		}
-		shown := serviceContainers(name, sp.containers)
+		shown := deploys.ServiceContainers(name, sp.containers)
 		reason += fmt.Sprintf(". %d of %d running", sp.running, len(shown))
 		_, said := pipsOf(name, shown, false, place.Stopped[name], nil)
 		_, kind, more := verdict(said)
 		// Since when is said only of the container the words name.
 		ended := ""
 		for _, c := range shown {
-			if _, level, _ := containerSays(c, place.Stopped[name]); level != "" && strings.HasPrefix(kind, serviceOf(c, name)+" ") {
+			if _, level, _ := containerSays(c, place.Stopped[name]); level != "" && strings.HasPrefix(kind, deploys.ServiceOf(c, name)+" ") {
 				ended = since(c)
 				break
 			}
@@ -649,7 +642,7 @@ func interruptedAttention(in attentionInput, latest map[string]stackDeploy) []at
 		reason := "Containers it replaced are still set aside. Recover the previous or the current containers."
 		if d, ok := latest[s.Name]; ok {
 			switch r := d.Record; {
-			case (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) && !r.Fenced && in.Now.Sub(d.sentAt()) <= in.PendingAfter:
+			case (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) && !r.Fenced && in.Now.Sub(d.Record.Sent()) <= in.PendingAfter:
 				continue
 			case r.Unresolved():
 				reason = "Containers it replaced are still set aside. Acknowledge the interrupted request, then recover."
@@ -795,53 +788,47 @@ type attentionSnapshot struct {
 //
 // reading names paired hosts that have not answered this request: nothing is
 // said of their containers.
-func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSnapshot {
+func (h *homePages) readAttention(r *http.Request, reading ...string) attentionSnapshot {
 	snap := attentionSnapshot{}
 	in := attentionInput{Now: time.Now().UTC(), PendingAfter: 15 * time.Minute}
-	if h.deployTimeout > 0 {
-		in.PendingAfter = h.deployTimeout + time.Minute
-	}
-	in.Drafts = h.draftAttention(r, in.Now)
+	in.PendingAfter = h.Deploys.PendingAfter()
+	in.Drafts = h.accounts.draftAttention(r, in.Now)
 	var err error
-	if h.store != nil {
-		snap.Stacks, err = h.store.List()
-		if err == nil {
-			in.Unreadable, err = h.unreadableStacks()
-		}
-		in.StacksUnavailable = err != nil
-		in.Waiting = h.waitingPlans(snap.Stacks, in.Now)
-		for _, st := range snap.Stacks {
-			if item, ok := h.moveAttention(st, in.Now); ok {
-				in.Moves = append(in.Moves, item)
-			}
+	snap.Stacks, err = h.Stacks.List()
+	if err == nil {
+		in.Unreadable, err = h.Stacks.Unreadable()
+	}
+	in.StacksUnavailable = err != nil
+	in.Waiting = h.deploys.waitingPlans(snap.Stacks, in.Now)
+	for _, st := range snap.Stacks {
+		if item, ok := h.moves.moveAttention(st, in.Now); ok {
+			in.Moves = append(in.Moves, item)
 		}
 	}
-	if h.agent != nil {
-		live := liveOf(r.Context())
-		if live != nil {
-			// One that has not answered yet is not one that failed.
-			snap.Containers, err = live.containers, live.containersErr
-		} else {
-			snap.Containers, err = h.agent.Engine().ListContainers(r.Context())
+	live := liveOf(r.Context())
+	if live != nil {
+		// One that has not answered yet is not one that failed.
+		snap.Containers, err = live.containers, live.containersErr
+	} else {
+		snap.Containers, err = h.Agent.Engine().ListContainers(r.Context())
+	}
+	in.ContainersUnavailable = err != nil && (live == nil || !live.reading)
+	// A restart count costs one inspect per container, so read it only for the
+	// containers that are restarting right now (the cache cap bounds the rest).
+	var looping []int
+	for i, c := range snap.Containers {
+		if classifyContainer(c).Class == "restarting" {
+			looping = append(looping, i)
 		}
-		in.ContainersUnavailable = err != nil && (live == nil || !live.reading)
-		// A restart count costs one inspect per container, so read it only for the
-		// containers that are restarting right now (the cache cap bounds the rest).
-		var looping []int
-		for i, c := range snap.Containers {
-			if classifyContainer(c).Class == "restarting" {
-				looping = append(looping, i)
-			}
+	}
+	if len(looping) > 0 {
+		subset := make([]engine.ContainerInfo, len(looping))
+		for j, i := range looping {
+			subset[j] = snap.Containers[i]
 		}
-		if len(looping) > 0 {
-			subset := make([]engine.ContainerInfo, len(looping))
-			for j, i := range looping {
-				subset[j] = snap.Containers[i]
-			}
-			engine.AttachRestartCounts(r.Context(), h.agent.Engine(), subset)
-			for j, i := range looping {
-				snap.Containers[i].RestartCount = subset[j].RestartCount
-			}
+		engine.AttachRestartCounts(r.Context(), h.Agent.Engine(), subset)
+		for j, i := range looping {
+			snap.Containers[i].RestartCount = subset[j].RestartCount
 		}
 	}
 	if in.StacksUnavailable {
@@ -851,17 +838,17 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 		snap.Containers = nil
 	}
 	in.Stacks, in.Containers = snap.Stacks, snap.Containers
-	in.Stopped, in.AutoFailed = map[string]bool{}, map[string]GitAutoDeployStatus{}
+	in.Stopped, in.AutoFailed = map[string]bool{}, map[string]autoStatus{}
 	for _, s := range in.Stacks {
-		if h.stoppedByBrine(s) {
+		if h.Deploys.StoppedByBrine(s) {
 			in.Stopped[s.Name] = true
 		}
-		if st := h.gitAutoStatusFor(s); st != nil && (st.State == "failed" || st.State == "unknown") && (s.Git == nil || s.Git.SyncError == "") {
+		if st := h.stacks.autoStatusOf(s); st != nil && (st.State == "failed" || st.State == "unknown") && (s.Git == nil || s.Git.SyncError == "") {
 			in.AutoFailed[s.Name] = *st
 		}
 	}
 	if h.fleetOn(r) {
-		in.Hosts = h.hosts.dir.List()
+		in.Hosts = h.fleet.dir.List()
 		names := h.hostNames(r.Context())
 		for i := range in.Hosts {
 			in.Hosts[i].Name = names[in.Hosts[i].ID]
@@ -872,64 +859,64 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 		in.HostContainers = map[string]hostContainers{}
 		for _, host := range in.Hosts {
 			if !slices.Contains(reading, host.ID) {
-				in.HostContainers[host.ID] = h.hosts.engines.lastContainers(host)
+				in.HostContainers[host.ID] = h.fleet.engines.lastContainers(host)
 			}
 		}
 	}
 
 	for _, s := range in.Stacks {
 		if s.Host == "" {
-			in.Containers = h.markWaiting(s, in.Containers)
+			in.Containers = h.Deploys.MarkWaiting(s, in.Containers)
 		} else if on, ok := in.HostContainers[s.Host]; ok {
-			on.Rows = h.markWaiting(s, on.Rows)
+			on.Rows = h.Deploys.MarkWaiting(s, on.Rows)
 			in.HostContainers[s.Host] = on
 		}
 	}
 
-	if h.auth != nil && auth.CookieAuthenticated(r) {
-		if _, release, ok := h.auth.SessionContext(r); ok {
+	if auth.CookieAuthenticated(r) {
+		if _, release, ok := h.Auth.SessionContext(r); ok {
 			defer release()
-			if h.hostDeploy != nil && !in.StacksUnavailable {
+			if !in.StacksUnavailable {
 				in.Deploys, in.DeploysUnavailable = h.readDeploys(snap.Stacks)
-				in.Changed = h.changedStacks(snap.Stacks)
+				in.Changed = h.stacks.changedStacks(snap.Stacks)
 				noted, unreadable := h.readNoted(snap.Stacks)
 				in.Noted, in.DeploysUnavailable = noted, in.DeploysUnavailable || unreadable
 			}
-			if h.webhooks != nil && auth.IsAccount(r) {
-				in.Triggers, err = h.webhooks.Triggers(r.Context())
+			if h.Webhooks != nil && auth.IsAccount(r) {
+				in.Triggers, err = h.Webhooks.Triggers(r.Context())
 				in.TriggersUnavailable = err != nil
 				in.StackBackupsUnavailable = err != nil && !in.StacksUnavailable
 				if err == nil {
-					in.StackBackups, in.StackBackupsUnavailable = h.readStackBackups(r.Context(), snap.Stacks, in.Triggers)
+					in.StackBackups, in.StackBackupsUnavailable = h.backups.readStackBackups(r.Context(), snap.Stacks, in.Triggers)
 				}
-				in.Automation = h.webhooks.Health()
-				in.Alerts, err = h.webhooks.AlertDestinations(r.Context())
+				in.Automation = h.Webhooks.Health()
+				in.Alerts, err = h.Webhooks.AlertDestinations(r.Context())
 				in.AlertsUnavailable = err != nil
-				in.AlertsLost = h.webhooks.AlertsLost()
+				in.AlertsLost = h.Webhooks.AlertsLost()
 				in.Observing = true
 			}
 		}
 	}
-	if h.backup != nil {
-		in.BackupInterval = h.backup.Settings().Interval
-		in.Backups, err = h.backup.History()
+	if h.Backup != nil {
+		in.BackupInterval = h.Backup.Settings().Interval
+		in.Backups, err = h.Backup.History()
 		in.BackupsUnavailable = err != nil
 		if err != nil {
 			in.Backups = nil
 		}
 	}
-	if h.auth != nil && auth.IsOwner(r) {
-		in.PeopleFree, in.PeopleLow = h.auth.ListRoom()
+	if auth.IsOwner(r) {
+		in.PeopleFree, in.PeopleLow = h.Auth.ListRoom()
 	}
-	if h.audit != nil && auth.IsAccount(r) {
-		st := h.audit.Status()
+	if auth.IsAccount(r) {
+		st := h.Audit.Status()
 		in.Audit = &st
 	}
-	if h.webhooks != nil {
-		endpoints, err := h.webhooks.Endpoints(r.Context())
+	if h.Webhooks != nil {
+		endpoints, err := h.Webhooks.Endpoints(r.Context())
 		var deliveries []webhooks.Delivery
 		if err == nil {
-			deliveries, err = h.webhooks.Deliveries(r.Context(), "")
+			deliveries, err = h.Webhooks.Deliveries(r.Context(), "")
 		}
 		if err != nil {
 			in.HooksUnavailable = true
@@ -943,7 +930,7 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 				if !ok {
 					continue
 				}
-				in.Hooks = append(in.Hooks, hookOutcome{Endpoint: name, Status: d.Status, Attempts: d.Attempts, HTTPStatus: d.HTTPStatus, ErrorCategory: d.ErrorCategory, At: d.UpdatedAt})
+				in.Hooks = append(in.Hooks, hookOutcome{Endpoint: name, Status: string(d.Status), Attempts: d.Attempts, HTTPStatus: d.HTTPStatus, ErrorCategory: d.ErrorCategory, At: d.UpdatedAt})
 			}
 		}
 	}
@@ -983,10 +970,10 @@ type attentionPageData struct {
 }
 
 // attentionPage lists every item in the queue.
-func (h *Handler) attentionPage(w http.ResponseWriter, r *http.Request) {
+func (h *homePages) attentionPage(w http.ResponseWriter, r *http.Request) {
 	snap := h.readAttention(r)
-	h.render(w, r, "attention.html", &attentionPageData{
-		pageData: pageData{Page: "dashboard", ParentHref: "/"},
+	h.render(w, "attention.html", &attentionPageData{
+		pageData: h.head(r, "dashboard").under("/"),
 		Crumbs:   []Crumb{{Label: "Dashboard", Href: "/"}, {Label: "Needs attention"}},
 		Queue:    queueOf(snap),
 	})
@@ -995,10 +982,10 @@ func (h *Handler) attentionPage(w http.ResponseWriter, r *http.Request) {
 // attentionCount serves the header pill fragment. It is read lazily after page load so
 // no page render waits on it. A failed request leaves the previous pill in place; the
 // fragment never reports zero for a read that did not happen.
-func (h *Handler) attentionCount(w http.ResponseWriter, r *http.Request) {
+func (h *homePages) attentionCount(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	snap := h.readAttention(r)
-	h.renderPartial(w, r, "attention-pill", struct {
+	h.render(w, "attention-pill", struct {
 		Count int
 		Level string
 	}{len(snap.Items), highestLevel(snap.Items)})
@@ -1078,14 +1065,14 @@ func stackBackupAttention(in attentionInput) []attentionItem {
 
 // readDeploys reads the sent deploy records of the host that deploys each stack.
 // One unreadable stack makes the whole set unavailable rather than partial.
-func (h *Handler) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
+func (h *homePages) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 	var out []stackDeploy
 	for _, st := range stacks {
-		host, hosted := h.deployHost(st)
+		host, hosted := h.Deploys.Host(st)
 		if !hosted {
 			continue
 		}
-		recs, err := h.hostDeploy.Store.ListSince(st.Name, st.CreatedAt)
+		recs, err := h.Deploys.Requests.Store.ListSince(st.Name, st.CreatedAt)
 		if err != nil {
 			return nil, true
 		}
@@ -1101,14 +1088,14 @@ func (h *Handler) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 
 // readNoted reads what each stack's host last said is unknown. It reports a
 // stack whose note cannot be read, as an unreadable record is.
-func (h *Handler) readNoted(stacks []*store.Stack) ([]stackNoted, bool) {
+func (h *homePages) readNoted(stacks []*store.Stack) ([]stackNoted, bool) {
 	var out []stackNoted
 	for _, st := range stacks {
-		host, hosted := h.deployHost(st)
+		host, hosted := h.Deploys.Host(st)
 		if !hosted {
 			continue
 		}
-		noted, err := h.hostDeploy.Store.Noted(st.Name)
+		noted, err := h.Deploys.Requests.Store.Noted(st.Name)
 		if err != nil {
 			return nil, true
 		}

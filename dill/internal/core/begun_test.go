@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
 type stackBox struct{ id, service, network, state string }
@@ -20,13 +22,13 @@ type stackBox struct{ id, service, network, state string }
 // real engine it finishes a stop whose caller has gone away, after the caller
 // has its answer, and begins nothing for one.
 type stackEngine struct {
-	orchestrator.Engine
-	orchestrator.JobEngine
+	enginetest.Empty
 	mu    sync.Mutex
 	boxes map[string]*stackBox // by name
 	made  int
 	at    func(op, service string)
-	fails map[string]error // creates
+	fails map[string]error // creates, by service, and any other call as "op" or "op service"
+	exit  int64            // of every job
 	late  []func()         // what the engine still finishes
 }
 
@@ -75,6 +77,9 @@ func (e *stackEngine) change(ctx context.Context, op, ref string, do func(name s
 		}
 		return err
 	}
+	if err := e.fails[op+" "+b.service]; err != nil {
+		return err
+	}
 	finish()
 	return nil
 }
@@ -87,7 +92,7 @@ func (e *stackEngine) StartExisting(ctx context.Context, ref string) error {
 func (e *stackEngine) RemoveService(ctx context.Context, ref string) error {
 	return e.change(ctx, "remove", ref, func(name string, _ *stackBox) { delete(e.boxes, name) })
 }
-func (e *stackEngine) StartService(ctx context.Context, service string, svc *config.Service, stack string) (string, error) {
+func (e *stackEngine) StartService(ctx context.Context, service string, svc *config.Service, stack string, o orchestrator.StartOptions) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -139,16 +144,27 @@ func (e *stackEngine) ListStack(context.Context, string) ([]string, error) {
 	slices.Sort(out)
 	return out, nil
 }
-func (e *stackEngine) EnsureNetwork(ctx context.Context, _ string) error { return ctx.Err() }
-func (e *stackEngine) ImageExists(context.Context, string) (bool, error) { return true, nil }
-func (e *stackEngine) LocalImageID(_ context.Context, image string) (string, error) {
-	return "id-of-" + image, nil
-}
-func (e *stackEngine) ProbeService(context.Context, string, *config.Service, string) error {
+func (e *stackEngine) EnsureNetwork(ctx context.Context, _ string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	e.at("network", "")
 	return nil
 }
-func (e *stackEngine) RemoveProbes(context.Context, string) error         { return nil }
-func (e *stackEngine) ListJobs(context.Context, string) ([]string, error) { return nil, nil }
+func (e *stackEngine) PullImage(context.Context, string, orchestrator.PullOptions, io.Writer) error {
+	return e.fails["pull"]
+}
+func (e *stackEngine) ImageExists(context.Context, string, string) (bool, error) { return true, nil }
+func (e *stackEngine) LocalImageID(_ context.Context, image string, _ string) (string, error) {
+	return "id-of-" + image, nil
+}
+func (e *stackEngine) ProbeService(context.Context, string, *config.Service, string, orchestrator.StartOptions) error {
+	return e.fails["probe"]
+}
+func (e *stackEngine) RemoveProbes(context.Context, string) error { return nil }
+func (e *stackEngine) ListJobs(context.Context, string) ([]string, error) {
+	return nil, e.fails["list jobs"]
+}
 func (e *stackEngine) InspectJob(context.Context, string) (orchestrator.JobState, error) {
 	return orchestrator.JobState{}, orchestrator.ErrNotFound
 }
@@ -158,7 +174,7 @@ func (e *stackEngine) CreateJob(ctx context.Context, _ orchestrator.JobSpec) (st
 func (e *stackEngine) StartJob(ctx context.Context, _ string) error { return ctx.Err() }
 func (e *stackEngine) WaitJob(ctx context.Context, _ string) (orchestrator.JobResult, error) {
 	e.at("save", "")
-	return orchestrator.JobResult{Known: true}, ctx.Err()
+	return orchestrator.JobResult{Known: true, ExitCode: e.exit}, ctx.Err()
 }
 func (e *stackEngine) RemoveJob(context.Context, string) error { return nil }
 func (e *stackEngine) Close() error                            { return nil }
@@ -240,7 +256,7 @@ func TestConsumerIsSavedBeforeItIsRemoved(t *testing.T) {
 	e := newStackEngine("vpn", "web")
 	records := &failingSaves{}
 	err := deployCut(context.Background(), t, e, map[string]*config.Service{"vpn": {}, "web": {NetworkOwner: "vpn", Snapshot: dump()}},
-		DeployOptions{Snapshots: records})
+		DeployOptions{SavedData: SavedData{Snapshots: records}})
 	if !errors.As(err, new(*SnapshotError)) {
 		t.Fatal(err)
 	}
@@ -274,7 +290,7 @@ func TestCancelWhileStoppingForASave(t *testing.T) {
 			}
 			var log []string
 			err := deployCut(ctx, t, e, map[string]*config.Service{"db": {Snapshot: dump()}},
-				DeployOptions{Snapshots: &saveRecords{log: &log}, Rollback: rollback})
+				DeployOptions{SavedData: SavedData{Snapshots: &saveRecords{log: &log}}, Replacement: Replacement{Rollback: rollback}})
 			if !errors.Is(err, context.Canceled) && !errors.As(err, new(*SnapshotError)) {
 				t.Fatal(err)
 			}
@@ -317,7 +333,7 @@ func TestCancelWhileRemovingAnOrphan(t *testing.T) {
 }
 
 func (e *stackEngine) InspectVolume(context.Context, string) (*orchestrator.VolumeInfo, error) {
-	return nil, nil
+	return nil, e.fails["read volume"]
 }
 func (e *stackEngine) CreateSnapshotMarker(context.Context, string, map[string]string) error {
 	return nil
@@ -345,12 +361,29 @@ func TestRestoredServiceComesBackWhateverElseFails(t *testing.T) {
 	spec := dump()
 	spec.Restore = []string{"load"}
 	var log []string
-	err := deployCut(context.Background(), t, e, map[string]*config.Service{"db": {Snapshot: spec}, "a": {}}, DeployOptions{
-		Snapshots: &saveRecords{log: &log}, Restores: &restoreRecords{log: &log}, Restore: map[string]Restore{"db": {SnapshotID: "snap", SkipSafety: true}}})
+	err := deployCut(context.Background(), t, e, map[string]*config.Service{"db": {Snapshot: spec}, "a": {}}, DeployOptions{SavedData: SavedData{
+		Snapshots: &saveRecords{log: &log}, Restores: &restoreRecords{log: &log}, Restore: map[string]Restore{"db": {SnapshotID: "snap", SkipSafety: true}}}})
 	if !errors.Is(err, e.fails["a"]) {
 		t.Fatal(err)
 	}
 	if got := e.state("db"); got != "new:running" {
 		t.Errorf("db is %s: %v", got, err)
+	}
+}
+
+// The save of a consumer joins the stack's network, which may not be there yet.
+func TestConsumersSaveHasItsNetwork(t *testing.T) {
+	e := newStackEngine("vpn", "web")
+	var order []string
+	e.at = func(op, _ string) {
+		if op == "network" || op == "save" {
+			order = append(order, op)
+		}
+	}
+	var log []string
+	err := deployCut(context.Background(), t, e, map[string]*config.Service{"vpn": {}, "web": {NetworkOwner: "vpn", Snapshot: dump()}},
+		DeployOptions{SavedData: SavedData{Snapshots: &saveRecords{log: &log}}})
+	if err != nil || len(order) < 2 || order[0] != "network" || order[1] != "save" {
+		t.Fatal(order, err)
 	}
 }

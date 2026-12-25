@@ -19,8 +19,8 @@ import (
 // Brine has a stack of that name which deploys to this very host. Anything less
 // and the container stays Dill's, with only the emergency stop. A container that
 // carries a secret-enabled label is never offered, as on this machine.
-func (h *Handler) hostService(host hosts.Host, c *engine.ContainerInfo) (stack, service string, ok bool) {
-	if c == nil || !h.hostDeployOn() || !engine.DillAssociated(c) || engine.SetAside(*c) {
+func (h *containerPages) hostService(host hosts.Host, c *engine.ContainerInfo) (stack, service string, ok bool) {
+	if c == nil || !h.Deploys.PairedOn() || !engine.DillAssociated(c) || engine.SetAside(*c) {
 		return "", "", false
 	}
 	if _, secret := c.Labels["dill.secret-enabled"]; secret {
@@ -30,18 +30,18 @@ func (h *Handler) hostService(host hosts.Host, c *engine.ContainerInfo) (stack, 
 	if c.Labels["dill.managed"] != "true" || stack == "" || c.Stack != stack || !dill.ValidService(service) {
 		return "", "", false
 	}
-	st, err := h.store.Get(stack)
+	st, err := h.Stacks.Get(stack)
 	if err != nil || st == nil || st.Name != stack {
 		return "", "", false
 	}
-	if id, deploys := h.deployHost(st); !deploys || id != host.ID {
+	if id, deploys := h.Deploys.Host(st); !deploys || id != host.ID {
 		return "", "", false
 	}
 	return stack, service, true
 }
 
 // hostServiceOK is hostService without the names, for what a row may offer.
-func (h *Handler) hostServiceOK(host hosts.Host, c *engine.ContainerInfo) bool {
+func (h *containerPages) hostServiceOK(host hosts.Host, c *engine.ContainerInfo) bool {
 	_, _, ok := h.hostService(host, c)
 	return ok
 }
@@ -50,8 +50,8 @@ func (h *Handler) hostServiceOK(host hosts.Host, c *engine.ContainerInfo) bool {
 // as the stack's own actions do. What a person would have to review first is
 // refused with its reason, and nothing is sent. The record is the request as it
 // was left, which may not be final.
-func (h *Handler) serviceRun(ctx context.Context, r *http.Request, stack, service, action string) (rec *hostdeploy.Record, refusal string) {
-	out, err := h.automate(ctx, stack, auth.Identity(r), action, "", []string{service}, true, nil)
+func (h *containerPages) serviceRun(ctx context.Context, r *http.Request, stack, service string, action hostdeploy.Action) (rec *hostdeploy.Record, refusal string) {
+	out, err := h.Deploys.RunServices(ctx, stack, auth.Identity(r), action, []string{service})
 	if err != nil && !out.Sent {
 		n := h.hostMessage(err)
 		msg := n.Title + ". " + n.Text
@@ -69,10 +69,10 @@ func (h *Handler) serviceRun(ctx context.Context, r *http.Request, stack, servic
 // hostServiceChange runs a managed container's start, stop or restart on its
 // paired host through the agent, for its one service. The caller has already
 // admitted the owner's browser session and the host's access.
-func (h *Handler) hostServiceChange(w http.ResponseWriter, r *http.Request, host hosts.Host, c *engine.ContainerInfo, stack, service, verb string) {
-	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+func (h *containerPages) hostServiceChange(w http.ResponseWriter, r *http.Request, host hosts.Host, c *engine.ContainerInfo, stack, service, verb string) {
+	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	rec, refusal := h.serviceRun(ctx, r, stack, service, verb)
+	rec, refusal := h.serviceRun(ctx, r, stack, service, hostdeploy.Action(verb))
 	switch {
 	case refusal != "":
 		refuse(w, http.StatusConflict, "Not sent", refusal)
@@ -80,7 +80,7 @@ func (h *Handler) hostServiceChange(w http.ResponseWriter, r *http.Request, host
 		h.hostChanged(w, r, host, c.ID, hostNotice{}, false)
 	case rec != nil && rec.Final():
 		h.hostChanged(w, r, host, c.ID, hostNotice{
-			Title: "Dill " + verb + " of " + service + " ended " + rec.Outcome,
+			Title: "Dill " + verb + " of " + service + " ended " + string(rec.Outcome),
 			Text:  "Open the stack's History for the reason.", Tone: "warn",
 		}, false)
 	default:

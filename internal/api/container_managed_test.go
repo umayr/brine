@@ -12,11 +12,12 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 type managedEngine struct {
@@ -35,20 +36,18 @@ func (e *managedEngine) RestartContainer(context.Context, string) error { e.rest
 func (e *managedEngine) mutations() int                                 { return e.starts + e.stops + e.restarts }
 
 type managedFixture struct {
-	router  chi.Router
-	startup *Startup
-	ag      agent.Agent
-	eng     *managedEngine
-	st      *store.FSStore
-	fake    *fakeHostStacks
+	router chi.Router
+	t      *testing.T
+	api    *API
+	ag     agent.Agent
+	eng    *managedEngine
+	st     *store.FSStore
+	fake   *fakeHostStacks
 }
 
 func newManagedFixture(t *testing.T, run HostRun) *managedFixture {
 	t.Helper()
-	st, err := store.NewFSStore(filepath.Join(t.TempDir(), "stacks"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	st := testutil.Stacks(t, filepath.Join(t.TempDir(), "stacks"))
 	stack, err := st.Create("demo", `config { engine = "docker" }`)
 	if err != nil {
 		t.Fatal(err)
@@ -61,16 +60,14 @@ func newManagedFixture(t *testing.T, run HostRun) *managedFixture {
 		return "", dill.ErrStackUnresolved
 	}
 	eng := &managedEngine{info: &engine.ContainerInfo{ID: "cid", Stack: "demo", Labels: map[string]string{"dill.managed": "true", "dill.stack": "demo", "dill.service": "web"}}}
-	f := &managedFixture{ag: agent.NewLocalAgent(eng, runner), eng: eng, st: st, fake: &fakeHostStacks{run: run}}
+	f := &managedFixture{t: t, ag: agent.NewLocalAgent(eng, runner), eng: eng, st: st, fake: &fakeHostStacks{run: run}}
 	f.mount(st)
-	f.startup.SetHostStacks(f.fake)
-	f.startup.EnableLocalDeploys()
 	return f
 }
 
-func (f *managedFixture) mount(st store.StackStore) {
+func (f *managedFixture) mount(st *store.FSStore) {
 	f.router = chi.NewRouter()
-	f.startup = Mount(f.router, f.ag, st, nil, nil, httpx.Timeouts{}, time.Second)
+	f.api = mount(f.t, f.router, Deps{Agent: f.ag, Stacks: st, Deploys: f.fake, DeployTimeout: time.Second})
 }
 
 var okRun = HostRun{Outcome: "success", RequestID: "abc"}
@@ -101,7 +98,7 @@ func TestManagedContainerActionsGoThroughTheAgentForOneService(t *testing.T) {
 func TestManagedContainerRefusedWhenLocalDeploysAreOff(t *testing.T) {
 	for _, action := range []string{"start", "stop", "restart"} {
 		f := newManagedFixture(t, okRun)
-		f.startup.SetLocalDeploysOff("Local deploys are off")
+		f.api.LocalOff = "Local deploys are off"
 		w := f.post(action, "")
 		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "local_deploys_off") || f.eng.mutations() != 0 || len(f.fake.calls) != 0 {
 			t.Fatalf("%s: %d %s mutations=%d calls=%q", action, w.Code, w.Body, f.eng.mutations(), f.fake.calls)

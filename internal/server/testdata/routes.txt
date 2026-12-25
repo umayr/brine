@@ -1,0 +1,373 @@
+DELETE /api/agent/drafts/{id}	nobody	-	POST:405 PATCH:405
+DELETE /api/groups/{id}	owner	csrf	GET:405 POST:405 PATCH:405
+DELETE /api/images/{id}	owner	csrf	GET:405 POST:405 PUT:405 PATCH:405
+DELETE /api/recipes/{slug}/	owner	csrf	POST:/api/recipes/{slug}
+DELETE /api/repositories/{id}	owner	csrf	POST:405 PUT:405 PATCH:405
+DELETE /api/runs/{id}	owner	csrf	POST:405 PATCH:405
+DELETE /api/stacks/{name}/	owner	csrf	POST:/api/stacks/{name} PATCH:/api/stacks/{name}
+DELETE /api/stacks/{name}/change	owner	csrf	POST:405 PUT:405 PATCH:405
+DELETE /api/stacks/{name}/change/files/{filename}	owner	csrf	GET:405 POST:405 PATCH:405
+DELETE /api/stacks/{name}/files/{filename}/	owner	csrf	POST:/api/stacks/{name}/files/{filename} PATCH:/api/stacks/{name}/files/{filename}
+DELETE /api/stacks/{name}/update-rule	owner	csrf	POST:405 PATCH:405
+DELETE /api/webhooks/endpoints/{id}	owner	csrf	GET:405 POST:405 PATCH:405
+DELETE /api/webhooks/triggers/{id}	owner	csrf	GET:405 POST:405 PATCH:405
+DELETE /mcp	nobody	-	PUT:405 PATCH:405
+DELETE /web/recipes/{slug}	owner	csrf	GET:405 POST:405 PATCH:405
+DELETE /web/stacks/{name}/files/{filename}	owner	csrf	GET:405 POST:405 PATCH:405
+GET /	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /activity	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /activity/{id}	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/agent/drafts	nobody	-	PUT:405 PATCH:405 DELETE:405
+GET /api/agent/drafts/{id}	nobody	-	POST:405 PATCH:405
+GET /api/agent/stacks	nobody	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/agent/stacks/{name}	nobody	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/agent/stacks/{name}/logs	nobody	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/alerts	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/backup	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /api/catalog	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/containers/	viewer	-	POST:/api/containers PUT:/api/containers PATCH:/api/containers DELETE:/api/containers
+GET /api/containers/{id}/	viewer	-	POST:/api/containers/{id} PUT:/api/containers/{id} PATCH:/api/containers/{id} DELETE:/api/containers/{id}
+GET /api/containers/{id}/logs	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/disk-usage	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/groups	viewer	-	PUT:405 PATCH:405 DELETE:405
+GET /api/health	public	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/images/	viewer	-	POST:/api/images PUT:/api/images PATCH:/api/images DELETE:/api/images
+GET /api/metrics-history/clear	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /api/recipes/	owner	-	PUT:/api/recipes PATCH:/api/recipes DELETE:/api/recipes
+GET /api/recipes/{slug}/	owner	-	POST:/api/recipes/{slug}
+GET /api/repositories	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /api/repositories/{id}	owner	-	POST:405 PUT:405 PATCH:405
+GET /api/repositories/{id}/switch	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /api/runs	viewer	-	PUT:405 PATCH:405 DELETE:405
+GET /api/runs/{id}	viewer	-	POST:405 PATCH:405
+GET /api/stacks/	viewer	-	PUT:/api/stacks PATCH:/api/stacks DELETE:/api/stacks
+GET /api/stacks/{name}/	deployer	-	POST:/api/stacks/{name} PATCH:/api/stacks/{name}
+GET /api/stacks/{name}/backup	viewer	-	PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{name}/change	owner	-	POST:405 PUT:405 PATCH:405
+GET /api/stacks/{name}/containers	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{name}/containers/{container}/logs	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{name}/files	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{name}/files/{filename}/	deployer	-	POST:/api/stacks/{name}/files/{filename} PATCH:/api/stacks/{name}/files/{filename}
+GET /api/stacks/{name}/git	deployer	-	POST:405 PUT:405 DELETE:405
+GET /api/stacks/{name}/git/push	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{name}/move	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{name}/plan	deployer	-	PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{name}/recipe	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{name}/requests	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{name}/requests/{id}	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{name}/snapshots	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{name}/update-rule	viewer	-	POST:405 PATCH:405
+GET /api/stacks/{name}/updates	viewer	-	PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{name}/validate	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/webhooks/	owner	-	POST:/api/webhooks PUT:/api/webhooks PATCH:/api/webhooks DELETE:/api/webhooks
+GET /api/webhooks/deliveries/{id}/attempts	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/webhooks/requests	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /attention	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /catalog	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /catalog/{source}/{app}	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /containers	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /containers/{id}	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /drafts/{id}	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /hosts	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /hosts/{id}	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /hosts/{id}/containers/{cid}	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /images	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /images/disk	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /login	public	-	PUT:405 PATCH:405 DELETE:405
+GET /login/factor	public	-	PUT:405 PATCH:405 DELETE:405
+GET /login/oidc	public	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /login/oidc/callback	public	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /mcp	nobody	-	PUT:405 PATCH:405
+GET /metrics	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /recipe-stacks/{id}	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /recipes	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /recipes/new	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /recipes/{slug}/edit	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /repositories	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /repositories/{id}	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /resources	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /runs	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /runs/{id}	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /settings	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /settings/agents	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /settings/alerts	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /settings/alerts/fields	owner	-	POST:/settings/alerts/{id} PUT:405 PATCH:405 DELETE:405
+GET /settings/audit	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /settings/audit/export	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /settings/backup	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /settings/catalogs	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /settings/files	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /settings/general	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /settings/git	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /settings/groups	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /settings/live-updates	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /settings/logs	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /settings/metrics-history	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /settings/metrics-history/clear	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /settings/people	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /settings/registries	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /settings/reliability	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /settings/second-factor	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /settings/secrets	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /settings/tokens	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /settings/updates	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /settings/webhooks	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /stacks	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /stacks/new	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /stacks/{name}	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /stacks/{name}/change	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /stacks/{name}/edit	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /stacks/{name}/move	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /stacks/{name}/recipe	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /stacks/{name}/variables	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /variables	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /web/attention/count	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/attention/hosts	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/containers	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/containers/{id}/console	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /web/containers/{id}/logs	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/containers/{id}/metrics	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/dashboard	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/disk	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/editor/schema	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/host-groups/{host}	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/hosts/stream	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/hosts/{host}/containers/{id}/console	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /web/hosts/{host}/containers/{id}/logs	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/hosts/{host}/containers/{id}/metrics	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/hosts/{host}/history	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/hosts/{host}/summary	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/images	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/networks/new	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/palette	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/recipes	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /web/runs/{id}	viewer	-	PUT:405 PATCH:405 DELETE:405
+GET /web/stacks	viewer	-	PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{name}/backups	viewer	-	PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{name}/containers	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{name}/download	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{name}/drift	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{name}/host/history	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{name}/host/output	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{name}/host/review	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{name}/host/snapshots	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{name}/host/status	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{name}/jobs	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{name}/logs	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{name}/managed-secrets	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{name}/move	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{name}/usage	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{name}/volumes	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+PATCH /api/recipes/{slug}/	owner	csrf	POST:/api/recipes/{slug}
+PATCH /api/stacks/{name}/git	owner	csrf	POST:405 PUT:405 DELETE:405
+POST /api/agent/check	nobody	-	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/agent/drafts	nobody	-	PUT:405 PATCH:405 DELETE:405
+POST /api/agent/drafts/{id}/plan	nobody	-	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/backup	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /api/catalog/stacks	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/compose	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/containers/{id}/restart	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/containers/{id}/start	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/containers/{id}/stop	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/groups	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /api/images/pull	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:/api/images/{id}
+POST /api/images/remove-unused	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:/api/images/{id}
+POST /api/metrics-history/clear	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /api/recipes/	owner	csrf	PUT:/api/recipes PATCH:/api/recipes DELETE:/api/recipes
+POST /api/repositories	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /api/repositories/{id}/place	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/repositories/{id}/place/review	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/repositories/{id}/stacks	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/repositories/{id}/switch	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /api/repositories/{id}/sync	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/runs	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /api/runs/{id}/plan	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/runs/{id}/start	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/	owner	csrf	PUT:/api/stacks PATCH:/api/stacks DELETE:/api/stacks
+POST /api/stacks/git	owner	csrf	GET:/api/stacks/{name} PUT:/api/stacks/{name} PATCH:/api/stacks/{name} DELETE:/api/stacks/{name}
+POST /api/stacks/{name}/accept-data	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/apply	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/backup	deployer	csrf	PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/change/keep	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/change/push	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/down	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/entrypoint	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/git/pull	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/git/push	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/goback	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/job	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/plan	deployer	csrf	PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/recover	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/restart	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/restore-data	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/start	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/stop	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/teardown	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/up	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/update	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/update/pull	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/stacks/{name}/updates	deployer	csrf	PUT:405 PATCH:405 DELETE:405
+POST /api/webhooks/deliveries/{id}/redeliver	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/webhooks/endpoints	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/webhooks/endpoints/{id}/rotate	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/webhooks/endpoints/{id}/test	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/webhooks/requests/{id}/resolve	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/webhooks/triggers	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /api/webhooks/triggers/{id}/rotate	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /drafts/{id}/accept	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /drafts/{id}/discard	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /drafts/{id}/review	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /hosts/join	owner	csrf	GET:/hosts/{id} PUT:405 PATCH:405 DELETE:405
+POST /hosts/{id}/revoke	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /login	public	-	PUT:405 PATCH:405 DELETE:405
+POST /login/factor	public	-	PUT:405 PATCH:405 DELETE:405
+POST /logout	viewer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /mcp	nobody	-	PUT:405 PATCH:405
+POST /settings/agents	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /settings/alerts	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /settings/alerts/{id}	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/alerts/{id}/delete	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/alerts/{id}/test	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/backup/destinations	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/backup/destinations/delete	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/backup/run	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/catalogs	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /settings/catalogs/{id}/refresh	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/catalogs/{id}/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/files	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /settings/general	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /settings/general/brought-in	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/general/network-range	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/git	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /settings/git/defaults	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/git/delete	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/git/fingerprint	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/groups	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /settings/groups/{id}	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/groups/{id}/delete	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/groups/{id}/move	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/groups/{id}/rule	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/groups/{id}/stacks	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/metrics-history/clear	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /settings/metrics-history/keep	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/people/disable	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/people/enable	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/people/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/people/remove-waiting	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/people/role	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/registries	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /settings/registries/delete	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/registries/test	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/reliability	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /settings/second-factor	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /settings/tokens	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /settings/tokens/days	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/tokens/revoke	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/updates/checks	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /settings/updates/wait	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /stacks/{name}/managed-secrets	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /stacks/{name}/managed-secrets/typed	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /stacks/{name}/recipe	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /stacks/{name}/recipe/accept	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /stacks/{name}/recipe/skip	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /stacks/{name}/variables	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /variables	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /web/catalog/{source}/{app}	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/compose	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/compose/running	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/compose/running/stacks	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/compose/several	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/compose/several/stacks	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/compose/stacks	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/containers/{id}/console	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /web/containers/{id}/restart	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/containers/{id}/start	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/containers/{id}/stop	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/disk/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/hosts/{host}/containers/{id}/console	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /web/hosts/{host}/containers/{id}/restart	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/hosts/{host}/containers/{id}/start	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/hosts/{host}/containers/{id}/stop	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/hosts/{host}/images/pull	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/hosts/{host}/images/{id}/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/images/pull	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/networks	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/networks/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/recipe-stacks/{id}	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/recipes	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /web/repositories	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/repositories/{id}/changes	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/repositories/{id}/place	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/repositories/{id}/place/review	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/repositories/{id}/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/repositories/{id}/stacks	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/repositories/{id}/switch	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/repositories/{id}/switch/apply	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/repositories/{id}/sync	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/runs	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/runs/{id}	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /web/runs/{id}/delete	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/runs/{id}/plan	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/runs/{id}/start	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/git	owner	csrf	GET:405 PUT:/web/stacks/{name} PATCH:405 DELETE:405
+POST /web/stacks/{name}/approval/off	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/approval/on	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/auto-rollback	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/backups	owner	csrf	PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/backups/destination	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/backups/remove	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/backups/run	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/change/discard	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/change/keep	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/change/push	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/data	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/data/download	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/data/view	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/entrypoint	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/files	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/files/upload	owner	csrf	GET:405 PUT:/web/stacks/{name}/files/{filename} PATCH:405 DELETE:/web/stacks/{name}/files/{filename}
+POST /web/stacks/{name}/fmt	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/git/pull	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/git/remote	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/git/remote/apply	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/host	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/host/acknowledge	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/host/apply	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/host/cancel	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/host/discard	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/host/fence	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/host/plan	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/host/update-pull	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/logs/save	viewer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/move/cancel	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/move/continue	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/move/return	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/move/review	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/move/start	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/move/unmark	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/reliability	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/update-rule	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/update-rule/group	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/update-rule/off	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/updates	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/validate	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/validate/saved	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/version	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+PUT /api/agent/drafts/{id}	nobody	-	POST:405 PATCH:405
+PUT /api/groups/{id}	owner	csrf	GET:405 POST:405 PATCH:405
+PUT /api/recipes/{slug}/	owner	csrf	POST:/api/recipes/{slug}
+PUT /api/repositories/{id}/changes	owner	csrf	GET:405 POST:405 PATCH:405 DELETE:405
+PUT /api/runs/{id}	owner	csrf	POST:405 PATCH:405
+PUT /api/stacks/{name}/	owner	csrf	POST:/api/stacks/{name} PATCH:/api/stacks/{name}
+PUT /api/stacks/{name}/auto-rollback	owner	csrf	GET:405 POST:405 PATCH:405 DELETE:405
+PUT /api/stacks/{name}/change/files/{filename}	owner	csrf	GET:405 POST:405 PATCH:405
+PUT /api/stacks/{name}/files/{filename}/	owner	csrf	POST:/api/stacks/{name}/files/{filename} PATCH:/api/stacks/{name}/files/{filename}
+PUT /api/stacks/{name}/update-rule	owner	csrf	POST:405 PATCH:405
+PUT /api/stacks/{name}/update-rule/group	owner	csrf	GET:405 POST:405 PATCH:405 DELETE:405
+PUT /api/webhooks/endpoints/{id}	owner	csrf	GET:405 POST:405 PATCH:405
+PUT /api/webhooks/triggers/{id}	owner	csrf	GET:405 POST:405 PATCH:405
+PUT /web/recipes/{slug}	owner	csrf	GET:405 POST:405 PATCH:405
+PUT /web/stacks/{name}	owner	csrf	GET:405 POST:405 PATCH:405 DELETE:405
+PUT /web/stacks/{name}/files/{filename}	owner	csrf	GET:405 POST:405 PATCH:405
+PUT /web/stacks/{name}/git	owner	csrf	GET:405 POST:405 PATCH:405 DELETE:405

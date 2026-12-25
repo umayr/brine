@@ -17,11 +17,11 @@ func TestDangerousCapabilityRequiresPrivilegeAuthorization(t *testing.T) {
 		svc := &config.Service{Image: "busybox", CapAdd: []string{"CHOWN", c}}
 		for name, start := range map[string]func() error{
 			"docker": func() error {
-				_, err := (&DockerEngine{}).startService(context.Background(), "app", svc, "stack", nil, "")
+				_, err := (&DockerEngine{}).StartService(context.Background(), "app", svc, "stack", StartOptions{})
 				return err
 			},
 			"podman": func() error {
-				_, err := (&PodmanEngine{}).startService(context.Background(), "app", svc, "stack", nil, "")
+				_, err := (&PodmanEngine{}).StartService(context.Background(), "app", svc, "stack", StartOptions{})
 				return err
 			},
 		} {
@@ -34,7 +34,7 @@ func TestDangerousCapabilityRequiresPrivilegeAuthorization(t *testing.T) {
 }
 
 func TestDirectStartRefusesDangerousCapability(t *testing.T) {
-	_, err := DirectStartIDs(context.Background(), nil, "stack", map[string]*config.Service{"app": {CapAdd: []string{"BPF"}}}, true)
+	_, err := DirectStartIDs(context.Background(), nil, "stack", map[string]*config.Service{"app": {CapAdd: []string{"BPF"}}}, nil, true)
 	if !errors.Is(err, ErrPrivilegeDenied) {
 		t.Fatalf("got %v", err)
 	}
@@ -58,11 +58,11 @@ func TestHostPidModeRequiresPrivilegeAuthorization(t *testing.T) {
 	svc := &config.Service{Image: "busybox", PidMode: "host"}
 	for name, start := range map[string]func() error{
 		"docker": func() error {
-			_, err := (&DockerEngine{}).startService(context.Background(), "app", svc, "stack", nil, "")
+			_, err := (&DockerEngine{}).StartService(context.Background(), "app", svc, "stack", StartOptions{})
 			return err
 		},
 		"podman": func() error {
-			_, err := (&PodmanEngine{}).startService(context.Background(), "app", svc, "stack", nil, "")
+			_, err := (&PodmanEngine{}).StartService(context.Background(), "app", svc, "stack", StartOptions{})
 			return err
 		},
 	} {
@@ -74,7 +74,7 @@ func TestHostPidModeRequiresPrivilegeAuthorization(t *testing.T) {
 }
 
 func TestDirectStartRefusesHostPidMode(t *testing.T) {
-	_, err := DirectStartIDs(context.Background(), nil, "stack", map[string]*config.Service{"app": {PidMode: "host"}}, true)
+	_, err := DirectStartIDs(context.Background(), nil, "stack", map[string]*config.Service{"app": {PidMode: "host"}}, nil, true)
 	if !errors.Is(err, ErrPrivilegeDenied) {
 		t.Fatalf("got %v", err)
 	}

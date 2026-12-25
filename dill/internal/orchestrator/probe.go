@@ -23,19 +23,6 @@ const ProbeLabel = "dill.probe"
 
 const probePrefix = "dill-probe-"
 
-type probeKey struct{}
-
-// probing returns the probe container name when ctx asks an adapter to create
-// the service's spec as a probe, or "".
-func probing(ctx context.Context) string {
-	name, _ := ctx.Value(probeKey{}).(string)
-	return name
-}
-
-func withProbe(ctx context.Context) context.Context {
-	return context.WithValue(ctx, probeKey{}, probeName())
-}
-
 func probeName() string {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b) // never fails
@@ -55,7 +42,7 @@ func probeVolume(ctx context.Context, e interface {
 	if v.Declaration != nil {
 		// Also refuses a missing external volume and a differing managed one.
 		action, err := declared(ctx, e, source, stack, *v.Declaration, false)
-		if err != nil || action == "create managed" {
+		if err != nil || action == createManaged {
 			return "", err
 		}
 		return source, nil
@@ -166,14 +153,14 @@ func finishProbe(ctx context.Context, name string, svc *config.Service, volumes 
 // mounts, devices, image and options and no network, reads the storage markers
 // its mounts expect, then removes it. Devices and GPUs an engine looks for only
 // at a start are tried with a second one, in which nothing runs.
-func (d *DockerEngine) ProbeService(ctx context.Context, name string, svc *config.Service, stack string) error {
-	_, err := d.StartService(withProbe(ctx), name, svc, stack)
+func (d *DockerEngine) ProbeService(ctx context.Context, name string, svc *config.Service, stack string, o StartOptions) error {
+	_, err := d.create(ctx, &creation{name: name, stack: stack, svc: svc, options: o, probe: probeName()})
 	return err
 }
 
 // ProbeService is DockerEngine.ProbeService for Podman.
-func (p *PodmanEngine) ProbeService(ctx context.Context, name string, svc *config.Service, stack string) error {
-	_, err := p.StartService(withProbe(ctx), name, svc, stack)
+func (p *PodmanEngine) ProbeService(ctx context.Context, name string, svc *config.Service, stack string, o StartOptions) error {
+	_, err := p.create(ctx, &creation{name: name, stack: stack, svc: svc, options: o, probe: probeName()})
 	return err
 }
 

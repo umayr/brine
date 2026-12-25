@@ -62,9 +62,9 @@ func composeRequest(r *http.Request, name string) dill.ComposeRequest {
 // stackCompose converts a Compose file for review. Nothing is stored or sent
 // anywhere; Create posts the recipe as a written stack does. The file is never
 // logged and its text is only shown back, escaped.
-func (h *Handler) stackCompose(w http.ResponseWriter, r *http.Request) {
+func (h *bringPages) stackCompose(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	show := func(result composeResult) { h.renderPartial(w, r, "compose-result", result) }
+	show := func(result composeResult) { h.render(w, "compose-result", result) }
 	r.Body = http.MaxBytesReader(w, r.Body, maxComposeForm)
 	if err := r.ParseForm(); err != nil {
 		var tooLarge *http.MaxBytesError
@@ -85,7 +85,7 @@ func (h *Handler) stackCompose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	request := composeRequest(r, name)
-	result, err := dill.ConvertCompose(request, h.engine)
+	result, err := dill.ConvertCompose(request, h.Engine)
 	var problems host.ComposeProblems
 	if err != nil && !errors.As(err, &problems) {
 		show(composeResult{Error: err.Error()})
@@ -114,8 +114,8 @@ func (h *Handler) stackCompose(w http.ResponseWriter, r *http.Request) {
 				shown.Fill = append(shown.Fill, v)
 			}
 		}
-		if h.localStackData != "" {
-			shown.LocalFolder = filepath.Join(h.localStackData, name)
+		if h.LocalData != "" {
+			shown.LocalFolder = filepath.Join(h.LocalData, name)
 		}
 	}
 	show(shown)
@@ -124,7 +124,7 @@ func (h *Handler) stackCompose(w http.ResponseWriter, r *http.Request) {
 // composeCreate makes a stack whose env files give it variables. It converts
 // again for the values, saves the recipe as edited, and stores the stack with
 // all of its variables or nothing.
-func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
+func (h *bringPages) composeCreate(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	refuse := func(message string) { h.renderAlert(w, "error", "Stack not created. "+message) }
 	// The recipe comes with what it was converted from.
@@ -142,13 +142,9 @@ func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
 		refuse("The stack file is empty.")
 		return
 	}
-	result, err := dill.ConvertCompose(composeRequest(r, name), h.engine)
+	result, err := dill.ConvertCompose(composeRequest(r, name), h.Engine)
 	if err != nil {
 		refuse("Convert again: what was given no longer converts.")
-		return
-	}
-	if h.variableModeDisabled() || h.agent.Dill().Variables == nil {
-		refuse("Variables are unavailable.")
 		return
 	}
 	unlock, admitted := h.admitStack(w, r, name)
@@ -156,19 +152,19 @@ func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	_, err = h.agent.Dill().Variables.CreateStack(r.Context(), name, "compose.pkl",
+	_, err = h.Agent.Dill().Variables.CreateStack(r.Context(), name, "compose.pkl",
 		map[string]string{"compose.pkl": pkl.WithStackName(recipe, name)}, result.Values, h.variableAuthority(r))
 	if err != nil {
 		refuse(err.Error())
 		return
 	}
-	if err := h.store.RecordChange(name, auth.By(r.Context())); err != nil {
-		refuse("The stack was created, but who made it could not be saved.")
+	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
+		refuse(sentence(err.Error()) + ".")
 		return
 	}
 	location := "/stacks/" + name
 	query := composeNotice(r.PostForm)
-	if lacked := h.lackedSecrets(r.Context(), name).Encode(); lacked != "" {
+	if lacked := h.catalog.lackedSecrets(r.Context(), name).Encode(); lacked != "" {
 		query = strings.TrimPrefix(query+"&"+lacked, "&")
 	}
 	if query != "" {

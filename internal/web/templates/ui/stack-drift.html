@@ -8,7 +8,7 @@
   {{- else if eq .Running "rolledback"}}<span class="stack-drift-quiet">the last update was rolled back</span>
   {{- else if eq .Running "pulled"}}<span class="stack-drift-quiet">a newer image was pulled and is not deployed</span>
   {{- else if eq .Running "unknown"}}{{template "ui/state" (dict "Tone" "unknown" "Label" "drift unknown")}}
-  {{- else}}<span class="stack-drift-quiet">not compared · {{.Short}}</span>{{end}}
+  {{- else}}<span class="stack-drift-quiet">not compared · {{.Unchecked}}</span>{{end}}
   {{- if eq .Source "changed"}} <span class="ui-deployed-ahead" id="stack-drift-source">source changed since the last deploy ({{.What}})</span>{{end}}
   <button type="button" class="ui-button ui-button-link stack-drift-check" id="stack-drift-check" hx-get="/web/stacks/{{.Stack}}/drift?fresh=1" hx-target="#stack-drift" hx-swap="outerHTML" hx-sync="#stack-drift:replace" hx-disabled-elt="this" title="Plan the last deploy on its host again now. Last checked {{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}">Check again</button>
   {{- if or .Changes .Why (eq .Source "unknown")}}<span class="stack-help stack-drift-note" id="stack-drift-note">

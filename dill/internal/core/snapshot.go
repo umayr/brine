@@ -110,11 +110,13 @@ type snapshotNeed struct {
 	running     bool
 	current     string        // the image ID the data was run with
 	grace       time.Duration // of its stop
+	saved       bool
 }
 
 type snapshotRun struct {
 	engine   orchestrator.Engine // not wrapped: these are not the deployment's changes
 	stack    string
+	files    *config.SecretFiles
 	request  string // the ID of the request, when it has one
 	recorder SnapshotRecorder
 	needs    map[string]*snapshotNeed
@@ -150,12 +152,12 @@ func snapshotCandidates(selected map[string]*config.Service, actions map[string]
 func (r *snapshotRun) pull(ctx context.Context, selected map[string]*config.Service, names []string) error {
 	for _, name := range names {
 		j := snapshotJob(selected[name].Snapshot)
-		exists, err := r.engine.ImageExists(ctx, j.Image)
+		exists, err := r.engine.ImageExists(ctx, j.Image, "")
 		if err != nil {
 			return err
 		}
 		if pullsJob(j, exists) {
-			if err := dag.Pull(ctx, r.engine, j.Image, io.Discard); err != nil {
+			if err := dag.Pull(ctx, r.engine, j.Image, "", io.Discard); err != nil {
 				return fmt.Errorf("pull snapshot image of service %q failed", name)
 			}
 		}
@@ -172,11 +174,7 @@ func snapshotJob(s *config.Snapshot) *config.Job {
 func (r *snapshotRun) probe(ctx context.Context, selected map[string]*config.Service, names []string) error {
 	for _, name := range names {
 		workload := config.SnapshotWorkload(name)
-		probeCtx := ctx
-		if files, ok := config.SecretFilesFrom(ctx); ok {
-			probeCtx = config.WithSecretFiles(ctx, files.ForJob(workload))
-		}
-		if err := r.engine.ProbeService(probeCtx, workload, selected[name].Snapshot.Workload(), r.stack); err != nil {
+		if err := r.engine.ProbeService(ctx, workload, selected[name].Snapshot.Workload(), r.stack, orchestrator.StartOptions{Files: r.files.ForJob(workload)}); err != nil {
 			if errors.As(err, new(*orchestrator.StorageError)) {
 				return storageAs(err, orchestrator.StorageOfSnapshot, name)
 			}
@@ -217,7 +215,7 @@ func (r *snapshotRun) find(ctx context.Context, selected map[string]*config.Serv
 		if need.current == "" {
 			continue
 		}
-		next, err := r.engine.LocalImageID(orchestrator.WithPlatform(ctx, svc.Platform), svc.ImageRef())
+		next, err := r.engine.LocalImageID(ctx, svc.ImageRef(), svc.Platform)
 		if err != nil {
 			return err
 		}
@@ -255,10 +253,12 @@ func (r *snapshotRun) save(ctx context.Context, name string) error {
 		return r.restore(ctx, name)
 	}
 	need := r.needs[name]
-	if need == nil {
+	if need == nil || need.saved {
 		return nil
 	}
-	return r.saveNeed(ctx, need)
+	err := r.saveNeed(ctx, need)
+	need.saved = err == nil
+	return err
 }
 
 func (r *snapshotRun) saveNeed(ctx context.Context, need *snapshotNeed) error {
@@ -287,20 +287,18 @@ func (r *snapshotRun) clearEarlier(ctx context.Context, name string, restoring b
 		return e
 	}
 	container := orchestrator.SnapshotContainerName(r.stack, name)
-	if jobs, ok := r.engine.(orchestrator.JobEngine); ok {
-		switch left, err := jobs.InspectJob(ctx, container); {
-		case errors.Is(err, orchestrator.ErrNotFound):
-		case err != nil:
-			return refuse("cannot look for an earlier snapshot container: %v", err)
-		case left.Labels[orchestrator.JobStackLabel] != r.stack || left.Labels[orchestrator.JobNameLabel] != config.SnapshotWorkload(name):
-			return refuse("container %s is not this snapshot's", container)
-		default:
-			if left.Running && !r.stop(ctx, jobs, left.ID) {
-				return writing("an earlier snapshot container is still running: %s", container)
-			}
-			if err := jobs.RemoveJob(ctx, left.ID); err != nil {
-				return refuse("cannot remove the earlier snapshot container %s: %v", container, err)
-			}
+	switch left, err := r.engine.InspectJob(ctx, container); {
+	case errors.Is(err, orchestrator.ErrNotFound):
+	case err != nil:
+		return refuse("cannot look for an earlier snapshot container: %v", err)
+	case left.Labels[orchestrator.JobStackLabel] != r.stack || left.Labels[orchestrator.JobNameLabel] != config.SnapshotWorkload(name):
+		return refuse("container %s is not this snapshot's", container)
+	default:
+		if left.Running && !r.stop(ctx, left.ID) {
+			return writing("an earlier snapshot container is still running: %s", container)
+		}
+		if err := r.engine.RemoveJob(ctx, left.ID); err != nil {
+			return refuse("cannot remove the earlier snapshot container %s: %v", container, err)
 		}
 	}
 	marker, err := orchestrator.SnapshotMarker(ctx, r.engine, r.stack, name)
@@ -315,13 +313,9 @@ func (r *snapshotRun) clearEarlier(ctx context.Context, name string, restoring b
 }
 
 func (r *snapshotRun) removeMarker(ctx context.Context, name string) error {
-	markers, ok := r.engine.(orchestrator.SnapshotMarkerEngine)
-	if !ok {
-		return nil
-	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), snapshotStopTimeout)
 	defer cancel()
-	return markers.RemoveSnapshotMarker(ctx, orchestrator.SnapshotContainerName(r.stack, name))
+	return r.engine.RemoveSnapshotMarker(ctx, orchestrator.SnapshotContainerName(r.stack, name))
 }
 
 // record notes how a save ended and returns its failure, or that it could not
@@ -401,13 +395,9 @@ func (r *snapshotRun) saveContainer(ctx context.Context, need *snapshotNeed) err
 	refuse := func(state SnapshotState, format string, args ...any) *SnapshotError {
 		return saveRefused(name, state, format, args...)
 	}
-	jobs, ok := r.engine.(orchestrator.JobEngine)
-	if !ok {
-		return refuse(SnapshotFailed, "the engine cannot run the command")
-	}
 	container := orchestrator.SnapshotContainerName(r.stack, name)
 	workload := config.SnapshotWorkload(name)
-	mounts, secrets, err := jobStorage(ctx, workload, &config.Job{Mounts: need.spec.Mounts, Secrets: need.spec.Secrets,
+	mounts, secrets, err := jobStorage(r.files, workload, &config.Job{Mounts: need.spec.Mounts, Secrets: need.spec.Secrets,
 		DeclaredVolumes: need.spec.DeclaredVolumes, BaseDir: need.spec.BaseDir})
 	if err != nil {
 		return refuse(SnapshotFailed, "%v", err)
@@ -424,7 +414,7 @@ func (r *snapshotRun) saveContainer(ctx context.Context, need *snapshotNeed) err
 		env = append(env, k+"="+v)
 	}
 	sort.Strings(env)
-	created, err := jobs.CreateJob(ctx, orchestrator.JobSpec{Name: container, Image: need.spec.Image, Command: need.spec.Save, Env: env,
+	created, err := r.engine.CreateJob(ctx, orchestrator.JobSpec{Name: container, Image: need.spec.Image, Command: need.spec.Save, Env: env,
 		User: need.spec.User, Network: r.stack, Stack: r.stack, Mounts: mounts, Secrets: secrets, Labels: map[string]string{
 			orchestrator.JobStackLabel:        r.stack,
 			orchestrator.JobNameLabel:         workload,
@@ -438,8 +428,8 @@ func (r *snapshotRun) saveContainer(ctx context.Context, need *snapshotNeed) err
 	wait, cancel := r.within(ctx, need.spec)
 	defer cancel()
 	var result orchestrator.JobResult
-	if err = jobs.StartJob(wait, created); err == nil {
-		result, err = jobs.WaitJob(wait, created)
+	if err = r.engine.StartJob(wait, created); err == nil {
+		result, err = r.engine.WaitJob(wait, created)
 	}
 	var failure *SnapshotError
 	switch {
@@ -452,7 +442,7 @@ func (r *snapshotRun) saveContainer(ctx context.Context, need *snapshotNeed) err
 		} else {
 			failure = refuse(SnapshotUnknown, "how the command ended is not known")
 		}
-		if !r.stop(ctx, jobs, created) {
+		if !r.stop(ctx, created) {
 			failure.State, failure.Writing = SnapshotUnknown, true
 			r.keepStopped(name)
 			return r.record(name, id, failure)
@@ -463,19 +453,19 @@ func (r *snapshotRun) saveContainer(ctx context.Context, need *snapshotNeed) err
 	// removed before the next save.
 	cleanup, done := context.WithTimeout(context.WithoutCancel(ctx), snapshotStopTimeout)
 	defer done()
-	_ = jobs.RemoveJob(cleanup, created)
+	_ = r.engine.RemoveJob(cleanup, created)
 	return err
 }
 
 // stop stops a snapshot's container and reports whether the engine confirms
 // that it is not running.
-func (r *snapshotRun) stop(ctx context.Context, jobs orchestrator.JobEngine, id string) bool {
+func (r *snapshotRun) stop(ctx context.Context, id string) bool {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), snapshotStopTimeout)
 	defer cancel()
 	// A stop that reports an error may still have worked, so only what the
 	// engine says next decides.
 	_ = r.engine.StopService(ctx, id)
-	state, err := jobs.InspectJob(ctx, id)
+	state, err := r.engine.InspectJob(ctx, id)
 	return errors.Is(err, orchestrator.ErrNotFound) || err == nil && !state.Running && (state.Exited || state.Created)
 }
 

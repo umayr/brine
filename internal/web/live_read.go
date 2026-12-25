@@ -78,7 +78,7 @@ func within[T any](ctx context.Context, read func(context.Context) (T, error)) (
 
 // readLive asks Brine's own engine and the paired hosts in ages at once. A
 // host's read newer than its age is used as it is (0: always read).
-func (h *Handler) readLive(ctx context.Context, ages map[string]time.Duration) *liveRead {
+func (h *stackPages) readLive(ctx context.Context, ages map[string]time.Duration) *liveRead {
 	out := &liveRead{hosts: map[string]hostReading{}}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -86,7 +86,7 @@ func (h *Handler) readLive(ctx context.Context, ages map[string]time.Duration) *
 		// The page does not wait again for a host whose last read failed: the
 		// read is started, and a later refresh has its answer.
 		wait, stop := context.WithCancel(ctx)
-		if h.hosts != nil && h.hosts.engines.failing(id) {
+		if h.fleet != nil && h.fleet.engines.failing(id) {
 			stop()
 		}
 		wg.Add(1)
@@ -99,20 +99,18 @@ func (h *Handler) readLive(ctx context.Context, ages map[string]time.Duration) *
 			out.hosts[id] = on
 		}()
 	}
-	if h.agent != nil && h.agent.Engine() != nil {
-		out.containers, out.containersErr = within(ctx, h.agent.Engine().ListContainers)
-		out.reading = overdue(ctx, out.containersErr)
-		local := hostReading{words: "not read"}
-		switch {
-		case out.containersErr == nil:
-			local = hostReading{known: true, by: byStack(out.containers)}
-		case overdue(ctx, out.containersErr):
-			local = hostReading{words: "reading", reading: true}
-		}
-		mu.Lock()
-		out.hosts[hostdeploy.LocalHost] = local
-		mu.Unlock()
+	out.containers, out.containersErr = within(ctx, h.Agent.Engine().ListContainers)
+	out.reading = overdue(ctx, out.containersErr)
+	local := hostReading{words: "not read"}
+	switch {
+	case out.containersErr == nil:
+		local = hostReading{known: true, by: byStack(out.containers)}
+	case overdue(ctx, out.containersErr):
+		local = hostReading{words: "reading", reading: true}
 	}
+	mu.Lock()
+	out.hosts[hostdeploy.LocalHost] = local
+	mu.Unlock()
 	wg.Wait()
 	return out
 }

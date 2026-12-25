@@ -83,7 +83,7 @@ func TestUpdateWithAFailedPullIsFailed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: OutcomeFailed, Reason: "image_unavailable"}}}}}
+	f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: string(OutcomeFailed), Reason: "image_unavailable"}}}}}
 	apply := applyIn(rec, in)
 	apply.TakeOver = rec.TakeOver
 	run, err := s.Apply(context.Background(), apply)
@@ -100,7 +100,7 @@ func TestUpdateWithAFailedPullIsFailed(t *testing.T) {
 // A host that does not offer up offers no update, and a saved update whose
 // request lost its pull policy is never sent.
 func TestUpdateRefusals(t *testing.T) {
-	s, in := setup(t, removalHost(ActionStop))
+	s, in := setup(t, removalHost("stop"))
 	in.Action = ActionUpdate
 	if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrNotDeployable) {
 		t.Fatalf("plan on a host without up: %v", err)

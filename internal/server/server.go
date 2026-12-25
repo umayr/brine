@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/agents"
 	"github.com/umayr/brine/internal/api"
 	"github.com/umayr/brine/internal/audit"
@@ -21,10 +22,12 @@ import (
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/catalog"
 	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
-	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/groups"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/metricshistory"
 	"github.com/umayr/brine/internal/moves"
@@ -33,71 +36,174 @@ import (
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/updates"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-// Server is the brine HTTP server.
-type Server struct {
-	cfg          *config.Config
-	templatesErr error // from parsing the page templates in New; Run refuses to start with it
-	audit        *audit.Store
-	mux          chi.Router   // the chi router, used to resolve route patterns for audit entries
-	base         http.Handler // everything that serves requests, before the audit wrapper
-	agent        agent.Agent
-	deploys      *hostdeploy.Service // shared by paired hosts and Brine's own agent; see hosts.go
-	deployDir    *deployDirectory
-	store        store.StackStore
-	recipes      store.RecipeStore
-	git          *git.Runner
-	repos        *repos.Service
-	router       http.Handler
-	web          *web.Handler
-	mount        *api.Startup
-	authn        *auth.Authenticator
-	catalogs     *catalog.Sources
-	// drain, when set, runs first when Brine stops: running deploys finish
-	// while Brine still answers. See SetShutdownDrain.
-	drain func() time.Time
-	// stopping are the workers a stopping Brine waits for after the drain, so
-	// each records how what it started ended.
-	stopping          []stoppingWorker
-	gitDeployer       *gitAutoDeployer
-	webhooks          *webhooks.Service
-	webhookDispatcher webhooks.TriggerDispatcher
-	agents            *agents.Server // what agents may do; see propose.go
-	backup            *backup.Runner
-	backupContext     context.Context
-	history           metricshistory.History // nil when metrics history is off or was not opened
-	Version           string                 // recorded in backup manifests
-	secrets           *secretfiles.Manager
-	registryLogins    *registrylogin.Store
-	// runs are the saved runs; runLife ends when Brine stops starting steps.
-	runs       *runs.Service
-	runLife    context.Context
-	endRunLife context.CancelFunc
-	// moves are the stacks being moved to another host with their data.
-	moves *moves.Service
-	// keeper starts and restarts apps by itself; nil without webhooks.
-	keeper *keeper
+// Deps is what a Brine is made of. Whoever opened a part closes it, after Run.
+type Deps struct {
+	Config  *config.Config
+	Agent   agent.Agent
+	Stacks  *store.FSStore
+	Recipes store.RecipeStore
+	Git     *git.Runner
+	Auth    *auth.Authenticator
+	// Hosts are Brine's own agent and the paired hosts, each where there is one.
+	Hosts *deploys.Hosts
+
+	// Pairing adds and removes paired hosts, and Links takes their agents'
+	// connections. PairingOff says why no host can be paired, one sentence that the
+	// Hosts page shows.
+	Pairing    hosts.Pairing
+	Links      http.Handler
+	PairingOff string
+	// Drain runs first when Brine stops. It returns once the deploys that Brine's own
+	// agent is running have finished or its wait ran out, with the time by which the
+	// stop must be over.
+	Drain func() time.Time
 }
 
-// New wires up all dependencies and returns a ready-to-run server.
-func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, authn *auth.Authenticator) *Server {
+// Server is the brine HTTP server.
+type Server struct {
+	Deps
+	mux     chi.Router   // the routes, which the audit log names requests by
+	router  http.Handler // the routes and all that wraps them
+	web     *web.Handler
+	workers workers
+
+	audit          *audit.Store
+	secrets        *secretfiles.Manager
+	registryLogins *registrylogin.Store
+	catalogs       *catalog.Sources
+	repos          *repos.Service
+	deploys        *deploys.Service
+	gitDeployer    *deploys.AutoDeployer
+	groups         *groups.Service
+	runs           *runs.Service
+	moves          *moves.Service
+	agents         *agents.Server // what agents may do; see propose.go
+
+	// Each of these is nil while its flag is off.
+	webhooks          *webhooks.Service
+	webhookDispatcher webhooks.TriggerDispatcher
+	keeper            *keeper // starts and restarts apps by itself; with webhooks
+	backup            *backup.Runner
+	history           metricshistory.History
+}
+
+// New opens what Brine keeps in its data folder and returns a server that Run
+// starts. Nothing works in the background before that.
+func New(d Deps) (_ *Server, err error) {
+	for _, need := range []struct {
+		what    string
+		missing bool
+	}{
+		{"Config", d.Config == nil}, {"Agent", d.Agent == nil}, {"Stacks", d.Stacks == nil}, {"Recipes", d.Recipes == nil},
+		{"Git", d.Git == nil}, {"Auth", d.Auth == nil}, {"Hosts", d.Hosts == nil},
+	} {
+		if need.missing {
+			return nil, errors.New("the server needs " + need.what)
+		}
+	}
+	cfg := d.Config
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	s := &Server{
+		Deps: d, workers: newWorkers(),
+		audit:          audit.Open(cfg.EffectiveAuditDir(), cfg.AuditMaxBytes),
+		secrets:        secretfiles.NewManager(secretfiles.NewStore(cfg.DataDir, d.Stacks)),
+		registryLogins: registrylogin.Open(cfg.DataDir),
+		catalogs:       catalog.NewSources(cfg.DataDir, d.Git),
+	}
+	defer func() {
+		if err != nil {
+			_ = s.close()
+		}
+	}()
+	d.Git.Credentials, d.Git.Settings = gitcred.Open(cfg.DataDir), git.OpenSettings(cfg.DataDir)
+	if err := s.openSecretSources(); err != nil {
+		return nil, err
+	}
+	if err := s.openDeploys(); err != nil {
+		return nil, err
+	}
+	s.groups = groups.Open(filepath.Join(cfg.DataDir, "groups.json"), groups.Stacks(d.Stacks))
+	s.runs = runs.Open(filepath.Join(cfg.DataDir, "runs.json"), runSteps{s})
+	s.moves = moves.Open(filepath.Join(cfg.DataDir, "moves"), moveWork{deploys.MoveWork{Deploys: s.deploys}, s})
+	s.agents = s.openAgents()
+	if err := s.openWebhooks(); err != nil {
+		return nil, err
+	}
+	s.openMetricsHistory()
+	s.openBackups()
+	return s, s.route()
+}
+
+// close closes what New opened, once nothing works with it any more.
+func (s *Server) close() error {
+	s.workers.stop()
+	if store, ok := s.history.(*metricshistory.Store); ok {
+		store.Close()
+	}
+	if s.webhooks != nil {
+		return s.webhooks.Close()
+	}
+	return nil
+}
+
+// route makes the pages, the API and the handler that answers for all of it.
+func (s *Server) route() error {
+	cfg, authn := s.Config, s.Auth
+	timeouts := httpx.Timeouts{Default: cfg.RequestTimeout, Lifecycle: cfg.DeployTimeout + time.Minute}
+	pages := web.Deps{
+		Agent: s.Agent, Stacks: s.Stacks, Recipes: s.Recipes, Git: s.Git, Auth: authn, Audit: s.audit, Deploys: s.deploys, Secrets: s.secrets,
+		RegistryLogins: s.registryLogins, Destinations: destinations.Open(cfg.DataDir), Repos: s.repos, Catalogs: s.catalogs, Agents: s.agents,
+		Groups: s.groups, Runs: s.runs, Moves: s.moves, RepositoryMoved: s.gitDeployer.Owe, DataDir: cfg.DataDir,
+		Engine: cfg.Engine, Timeouts: timeouts, DeployTimeout: cfg.DeployTimeout, Dev: cfg.Dev,
+		Paired: s.Hosts.Paired, Pairing: s.Pairing, PairingOff: s.PairingOff, LoopbackOnly: s.Hosts.Paired != nil && net.ParseIP(cfg.Bind).IsLoopback(),
+		Webhooks: s.webhooks, Triggers: s.webhookDispatcher, History: s.history, Metrics: cfg.Metrics,
+	}
+	if s.Hosts.Local != nil {
+		if abs, err := filepath.Abs(cfg.DataDir); err == nil {
+			pages.LocalData = filepath.Join(abs, "local-agent", "stacks")
+		}
+	}
+	// Paired hosts give their own permission, so this is set up without --console.
+	if !cfg.Dev {
+		pages.Console = &web.Console{Local: cfg.Console, Secure: cfg.SecureCookies}
+	}
+	if s.backup != nil {
+		pages.Backup = webBackup{s}
+	}
+	var err error
+	if s.web, err = web.New(pages); err != nil {
+		return err
+	}
+	if !cfg.Dev {
+		// Now, so that no request waits for it.
+		if err := web.ParseTemplates(); err != nil {
+			return err
+		}
+	}
+	answers, err := api.New(api.Deps{
+		Agent: s.Agent, Stacks: s.Stacks, Recipes: s.Recipes, Git: s.Git, Timeouts: timeouts, DeployTimeout: cfg.DeployTimeout, Engine: cfg.Engine,
+		Deploys: hostStacks{s}, Disk: s.deploys.Requests, LocalOff: s.deploys.LocalOff(), Paired: s.Hosts.Paired, Agents: s.Hosts,
+		Fetch:             func(ctx context.Context, id string) error { _, err := s.repos.Fetch(ctx, id); return err },
+		RemoveSecretFiles: s.deploys.RemoveSecretFiles, OnDeleted: s.forgetStack,
+	})
+	if err != nil {
+		return err
+	}
+
 	r := chi.NewRouter()
-	// Forwarding headers are read only from --trusted-proxy; see installAudit.
+	s.mux = r
+	// Forwarding headers are read only from --trusted-proxy, below.
 	// Do not log request URLs: query strings may contain sensitive data.
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.CleanPath)
 	// Before authentication, which reads the form for its CSRF token.
 	r.Use(middleware.RequestSize(maxRequestBody))
-
-	// The audit log is always on. It wraps the outermost handler (see
-	// installAudit), so it sees remote and webhook requests that never reach this
-	// router, and sits before authentication so refusals made there are recorded.
-	auditLog := audit.Open(cfg.EffectiveAuditDir(), cfg.AuditMaxBytes)
-
 	// Authentication guards every route except the login page, static assets,
 	// and the health endpoint.
 	r.Use(authn.Middleware)
@@ -105,15 +211,13 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	r.Use(web.SharedReads)
 	// The role table is read against the router's own patterns.
 	authn.SetRoutes(r)
-	if st != nil {
-		authn.SetStacks(func(name string) (time.Time, error) {
-			stack, err := st.Get(name)
-			if err != nil {
-				return time.Time{}, err
-			}
-			return stack.CreatedAt, nil
-		})
-	}
+	authn.SetStacks(func(name string) (time.Time, error) {
+		stack, err := s.Stacks.Get(name)
+		if err != nil {
+			return time.Time{}, err
+		}
+		return stack.CreatedAt, nil
+	})
 
 	// Login is public; logout requires authentication and CSRF for sessions.
 	r.Get("/login", authn.HandleLogin)
@@ -127,206 +231,86 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 		r.Get("/login/oidc", authn.HandleSSOStart)
 		r.Get(audit.SignInPath, authn.HandleSSOCallback)
 	}
-
-	timeouts := httpx.Timeouts{
-		Default:   cfg.RequestTimeout,
-		Lifecycle: cfg.DeployTimeout + time.Minute,
-	}
-
-	// Web / HTMX routes and shared source-save policy for the API.
-	h := web.New(ag, st, rs, gr, cfg.Engine, cfg.Dev, authn, cfg.DeployTimeout)
-	mount := api.Mount(r, ag, st, rs, gr, timeouts, cfg.DeployTimeout)
-	mount.UseEngine(cfg.Engine)
-	// Paired hosts give their own permission, so this is set up without --console.
-	if !cfg.Dev {
-		h.EnableConsole(cfg.Console, cfg.SecureCookies)
-	}
-	h.EnableAudit(auditLog)
-	logins := registrylogin.Open(cfg.DataDir)
-	h.EnableRegistryLogins(logins)
-	h.EnableDestinations(destinations.Open(cfg.DataDir))
-	var catalogs *catalog.Sources
-	if gr != nil {
-		gr.Credentials = gitcred.Open(cfg.DataDir)
-		gr.Settings = git.OpenSettings(cfg.DataDir)
-		h.EnableGitCredentials(gr.Credentials)
-		catalogs = catalog.NewSources(cfg.DataDir, gr)
-		h.EnableCatalog(catalogs)
-	}
-	s := &Server{catalogs: catalogs, registryLogins: logins, audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}
-	if stacks, ok := st.(repos.Stacks); ok && gr != nil {
-		s.repos = repos.New(cfg.DataDir, stacks, gr, h.LockStack)
-		s.repos.SetRequests(h)
-		h.EnableRepositories(s.repos)
-		mount.UseRepositoryFetch(func(ctx context.Context, id string) error {
-			_, err := s.repos.Fetch(ctx, id)
-			return err
-		})
-	}
-	// Parse the page templates before any request, so no request pays for it.
-	// Run refuses to start if they don't parse.
-	s.templatesErr = h.PrepareTemplates()
-	mount.SetAgents(s.deployDirectory())
-	s.installSecrets()
-	s.enableRuns()
-	s.enableGroups()
-	s.enableMoves()
-	h.EnableSecrets(s.secrets)
-	web.Mount(r, h, timeouts)
+	answers.Mount(r)
+	s.web.Mount(r)
+	s.agents.Mount(r)
 	// Always registered, and 404 while off, as other optional routes are.
-	if cfg.Metrics {
-		h.EnableMetrics(s.hostDeploys().Store)
-	}
-	r.Get("/metrics", func(w http.ResponseWriter, r *http.Request) { h.ServeMetrics(w, r, s.Version) })
-
-	s.mountAgents(r)
-
-	if cfg.BackupDir != "" {
+	r.Get("/metrics", func(w http.ResponseWriter, r *http.Request) { s.web.ServeMetrics(w, r, cfg.Version) })
+	if s.backup != nil {
 		r.Get("/api/backup", s.backupRoutes)
 		r.Post("/api/backup", s.backupRoutes)
 	}
 	r.Get("/api/metrics-history/clear", s.metricsHistoryClear)
 	r.Post("/api/metrics-history/clear", s.metricsHistoryClear)
-	s.base = r
-	if cfg.WebhooksEnabled {
-		s.base = s.withWebhookIngress(r)
+
+	// The audit log is always on. It is outside of everything else, so it sees
+	// webhook requests that never reach the router, and refused sign-ins.
+	s.router = httpx.PageHeaders(auth.TrustProxies(cfg.TrustedProxies, audit.Middleware(s.audit, r)(s.withLinks(s.withWebhookIngress(r)))))
+	return nil
+}
+
+// withLinks sends agents' connections to Links. They do not pass through Brine's
+// sign-in: an agent has no account, and proves its key inside the connection
+// instead.
+func (s *Server) withLinks(next http.Handler) http.Handler {
+	if s.Links == nil {
+		return next
 	}
-	s.installAudit()
-	return s
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == agentlink.Path {
+			s.Links.ServeHTTP(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
-// installAudit wraps base, the outermost handler, so every state-changing
-// request is recorded whichever branch serves it. Call it again whenever base
-// is replaced.
-func (s *Server) installAudit() {
-	s.router = httpx.PageHeaders(auth.TrustProxies(s.cfg.TrustedProxies, audit.Middleware(s.audit, s.mux)(s.base)))
-}
-
-// hostWatchInterval is how often each paired host's containers are read in the
+// hostWatchInterval is how often each host's containers are read in the
 // background.
 const hostWatchInterval = time.Minute
 
-// Run starts HTTP until ctx is cancelled.
-func (s *Server) Run(ctx context.Context) (runErr error) {
-	defer s.web.CloseLocalConsole()
-	if err := s.cfg.Validate(); err != nil {
-		return err
+// work starts everything that Brine does by itself.
+func (s *Server) work() {
+	if s.webhooks != nil {
+		s.workWebhooks()
 	}
-	if s.templatesErr != nil {
-		return fmt.Errorf("parse page templates: %w", s.templatesErr)
+	s.workers.start("a run", func(ctx context.Context) { s.runs.Schedule(ctx); s.runs.Wait() })
+	s.workers.start("a move", s.moves.Run)
+	if s.backup != nil && s.Config.BackupInterval > 0 {
+		s.workers.start("a backup", func(ctx context.Context) { s.backup.Schedule(ctx, s.Config.BackupInterval) })
 	}
-	// Before anything works in the background: with the port taken, Brine ends
-	// here and cuts nothing off. Connections wait until it serves.
-	listener, err := listen(net.JoinHostPort(s.cfg.Bind, s.cfg.Port))
-	if err != nil {
-		return err
-	}
-	defer listener.Close()
-	if err := s.openSecretSources(); err != nil {
-		return err
-	}
-	s.logUnreadableState()
-	// Recording stops with the server: every stream ends before the file closes.
-	stopHistory := s.startMetricsHistory()
-	defer stopHistory()
-	// Do not start background mutations until the configuration is validated.
-	workerCtx, stopWorkers := context.WithCancel(ctx)
-	defer stopWorkers()
-	// Made before the webhook worker, which runs passes for push triggers.
-	if s.web != nil && s.git != nil {
-		s.gitDeployer = newGitAutoDeployer(s.web, s.store)
-		s.gitDeployer.tell = s.alertAutoDeploy
-	}
-	// Also before it, as an update rule acts on what the checks found.
-	var checker *updates.Checker
-	if s.store != nil && s.cfg.DataDir != "" {
-		checker = s.web.EnableImageUpdates(filepath.Join(s.cfg.DataDir, "update-checks.json"))
-		s.web.SetBringStart(filepath.Join(s.cfg.DataDir, "brought-in.json"))
-		s.web.EnableNetworkRange(filepath.Join(s.cfg.DataDir, "network-range.json"))
-	}
-	if err := s.prepareWebhooks(workerCtx); err != nil {
-		return err
-	}
-	defer func() {
-		if s.webhooks != nil {
-			if err := s.webhooks.Close(); err != nil {
-				runErr = errors.Join(runErr, err)
-			}
-		}
-	}()
-	// What it starts is noted in the webhook store too.
-	if s.keeper != nil {
-		defer func() { stopWorkers(); s.keeper.wait() }()
-	}
-	if s.webhooks != nil && s.web.Groups() != nil {
-		s.webhooks.SetGroups(s.web.Groups().Identities)
-		wait := s.startGroupRules(workerCtx)
-		defer func() { stopWorkers(); wait() }()
-	}
-	// Scheduled runs queue through the webhook store, so stop before it closes.
-	if s.runs != nil {
-		s.startRuns(workerCtx)
-		defer func() { stopWorkers(); s.runs.Wait() }()
-	}
-	// A move tells the webhook store of its steps.
-	if s.moves != nil {
-		wait := s.startMoves(workerCtx)
-		defer func() { stopWorkers(); wait() }()
-	}
-	// Stops before the webhook store it reads is closed.
-	defer s.startBackups(workerCtx)()
-	// Paired hosts are read in the background, for Attention and webhooks.
-	// Stops before the webhook store it writes to is closed.
+	// Paired hosts are read for Attention and webhooks.
 	if watcher := s.web.HostWatcher(s.observeHost); watcher != nil {
-		watched := make(chan struct{})
-		go func() { defer close(watched); watcher.Run(workerCtx, hostWatchInterval) }()
-		defer func() { stopWorkers(); <-watched }()
+		s.workers.start("the reading of paired hosts", func(ctx context.Context) { watcher.Run(ctx, hostWatchInterval) })
 	}
-	// Newer images are looked for in the background, through each stack's host.
-	if checker != nil {
-		s.web.PublishUpdates()
-		checkedUpdates := make(chan struct{})
-		go func() { defer close(checkedUpdates); checker.Run(workerCtx) }()
-		defer func() { stopWorkers(); <-checkedUpdates }()
-	}
+	// Newer images are looked for through each stack's host.
+	s.workers.start("the search for newer images", s.deploys.Updates().Run)
 	// Scrapes never ask this machine's engine; this does, for them.
-	if s.cfg.Metrics {
-		looked := make(chan struct{})
-		go func() { defer close(looked); s.web.WatchLocalContainers(workerCtx, hostWatchInterval) }()
-		defer func() { stopWorkers(); <-looked }()
+	if s.Config.Metrics {
+		s.workers.start("the reading of containers for metrics", func(ctx context.Context) { s.web.WatchLocalContainers(ctx, hostWatchInterval) })
 	}
-	if s.agent != nil && s.agent.Dill() != nil {
-		rewritten := make(chan struct{})
-		go func() { defer close(rewritten); s.rewriteSecrets(workerCtx) }()
-		// Runs before the stores the rewrite reads are closed.
-		defer func() { stopWorkers(); <-rewritten }()
-	}
-	// Git auto-deploy for stacks that deploy through an agent. Runs before the
-	// stores its passes read are closed.
-	if deployer := s.gitDeployer; deployer != nil {
-		autoDeployed := make(chan struct{})
-		s.stopping = append(s.stopping, stoppingWorker{"Git auto-deploy", autoDeployed})
-		go func() { defer close(autoDeployed); deployer.run(workerCtx) }()
-		defer func() { stopWorkers(); <-autoDeployed }()
-	}
-	// Connected repositories are fetched on their intervals.
-	if s.repos != nil {
-		moved := func(string) {}
-		if s.gitDeployer != nil {
-			moved = s.gitDeployer.owe
-		}
-		s.web.SetRepositoryMoved(moved)
-		synced := make(chan struct{})
-		go func() { defer close(synced); s.repos.Run(workerCtx, moved) }()
-		defer func() { stopWorkers(); <-synced }()
-	}
-	// Open requests are settled by asking their hosts. Runs before the stores
-	// it writes to are closed.
-	if s.deploys != nil && s.store != nil {
-		settled := make(chan struct{})
-		go func() { defer close(settled); s.settleRequests(workerCtx, settleRequestsInterval) }()
-		defer func() { stopWorkers(); <-settled }()
-	}
+	s.workers.start("the writing of secret files", s.rewriteSecrets)
+	s.workers.start("Git auto-deploy", s.gitDeployer.Run)
+	s.workers.start("the fetching of repositories", func(ctx context.Context) { s.repos.Run(ctx, s.gitDeployer.Owe) })
+	s.workers.start("the settling of open requests", func(ctx context.Context) { s.settleRequests(ctx, settleRequestsInterval) })
+}
+
+// Listen takes the port Brine answers on. Connections wait until Run serves them.
+func Listen(cfg *config.Config) (net.Listener, error) {
+	return listen(net.JoinHostPort(cfg.Bind, cfg.Port))
+}
+
+// Run answers on listener until ctx is cancelled, and closes what New opened.
+func (s *Server) Run(ctx context.Context, listener net.Listener) (runErr error) {
+	defer listener.Close()
+	defer func() { runErr = errors.Join(runErr, s.close()) }()
+	defer s.web.CloseLocalConsole()
+	defer context.AfterFunc(ctx, s.workers.end)()
+	s.logUnreadableState()
+	stopHistory := s.recordMetricsHistory()
+	defer stopHistory()
+	s.work()
+
 	reads, endReads := context.WithCancel(context.Background())
 	defer endReads()
 	srv := &http.Server{
@@ -355,12 +339,11 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	case <-ctx.Done():
 		// Deploys still running finish first, while pages, the API and webhooks
 		// still answer; no new one starts.
-		if s.drain != nil {
+		if s.Drain != nil {
 			// The workers stopped with ctx, but one may still be waiting for
 			// a deploy the drain cancelled, to record how it ended. Only a
 			// Brine with its own agent has such deploys.
-			deadline := s.drain()
-			awaitStopping(s.stopping, time.Until(deadline))
+			s.workers.await(time.Until(s.Drain()))
 		}
 		stopHistory()
 		// Close hijacked sockets before HTTP shutdown.
@@ -370,34 +353,6 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		err := shutdownHTTP(srv, 10*time.Second)
 		s.audit.Flush()
 		return err
-	}
-}
-
-// stoppingWorker is a background worker a stopping Brine waits for: done is
-// closed when it has returned.
-type stoppingWorker struct {
-	name string
-	done <-chan struct{}
-}
-
-// awaitStopping waits for the workers, for up to grace in all, and logs each
-// one still running then.
-func awaitStopping(workers []stoppingWorker, grace time.Duration) {
-	limit := time.NewTimer(max(grace, 0))
-	defer limit.Stop()
-	for i, w := range workers {
-		select {
-		case <-w.done:
-		case <-limit.C:
-			for _, late := range workers[i:] {
-				select {
-				case <-late.done:
-				default:
-					log.Printf("Brine is stopping: %s was still running after %s; what it was waiting for may be recorded as unknown", late.name, grace)
-				}
-			}
-			return
-		}
 	}
 }
 

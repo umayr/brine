@@ -2,12 +2,13 @@ package server
 
 import (
 	"context"
-	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/engine"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/engine"
 )
 
 type startupObservationEngine struct {
@@ -21,24 +22,20 @@ func (e *startupObservationEngine) ListContainers(context.Context) ([]engine.Con
 	return []engine.ContainerInfo{}, nil
 }
 func TestProductionWebhookStartupStartsAndJoinsRuntimeSampling(t *testing.T) {
-	s := webhookServer(t)
 	runtime := &startupObservationEngine{called: make(chan struct{})}
 	runner := dill.New()
 	runner.Engine = "docker"
 	runner.Socket = "/synthetic/runtime.sock"
-	s.agent = agent.NewLocalAgent(runtime, runner)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	if e := s.prepareWebhooks(ctx); e != nil {
-		t.Fatal(e)
-	}
-	defer s.webhooks.Close()
+	d := webhookDeps(t)
+	d.Agent = agent.NewLocalAgent(runtime, runner)
+	s := newServer(t, d)
+	s.workWebhooks()
 	select {
 	case <-runtime.called:
 	case <-time.After(3 * time.Second):
 		t.Fatal("production startup did not start observations")
 	}
-	if e := s.webhooks.Close(); e != nil {
+	if e := s.close(); e != nil {
 		t.Fatal(e)
 	}
 	if s.webhooks.Health().Observations != "stopped" {

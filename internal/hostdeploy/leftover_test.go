@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 func hostVolumes(volumes ...*agentapi.Volume) *agentapi.ListResourcesResponse {
@@ -110,7 +111,7 @@ func TestFailedFirstDeployKnowsItsOwnVolumes(t *testing.T) {
 	ours := &agentapi.Volume{Name: "web_data", Stack: "web"}
 	foreign := &agentapi.Volume{Name: "web_pg", ComposeProject: "web"}
 	for _, tc := range []struct {
-		outcome string
+		outcome Outcome
 		volumes []*agentapi.Volume
 		want    []string
 	}{
@@ -119,7 +120,7 @@ func TestFailedFirstDeployKnowsItsOwnVolumes(t *testing.T) {
 		{outcome: OutcomeFailed, volumes: []*agentapi.Volume{ours, foreign}, want: []string{"web_pg"}},
 		{outcome: OutcomeDeclined, volumes: []*agentapi.Volume{ours}, want: []string{"web_data"}},
 	} {
-		t.Run(tc.outcome+"/"+strconv.Itoa(len(tc.volumes)), func(t *testing.T) {
+		t.Run(string(tc.outcome)+"/"+strconv.Itoa(len(tc.volumes)), func(t *testing.T) {
 			f := newFake()
 			s, in := setup(t, f)
 			in.Host = LocalHost
@@ -230,7 +231,7 @@ func TestLocalStackFromAnOlderBrineIsNotAsked(t *testing.T) {
 		return f, s, in
 	}
 	// send applies what Plan reviews, with the outcome given.
-	send := func(t *testing.T, f *fakeHost, s *Service, in PlanInput, outcome string) {
+	send := func(t *testing.T, f *fakeHost, s *Service, in PlanInput, outcome Outcome) {
 		t.Helper()
 		f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: result(outcome, "").GetResult()}}}}
 		rec := mustPlan(t, s, in)
@@ -268,8 +269,8 @@ func TestLocalStackFromAnOlderBrineIsNotAsked(t *testing.T) {
 	})
 	// A request sent while the containers were there is remembered once a
 	// Teardown has removed them.
-	for _, action := range []string{ActionUp, ActionDown, ActionTeardown, ActionStop, ActionRestart} {
-		t.Run("after "+action, func(t *testing.T) {
+	for _, action := range []Action{ActionUp, ActionDown, ActionTeardown, ActionStop, ActionRestart} {
+		t.Run("after "+string(action), func(t *testing.T) {
 			f, s, in := local(t)
 			f.deploy.Actions = []string{"up", "down", "teardown", "stop", "restart"}
 			f.containers = running
@@ -290,8 +291,8 @@ func TestLocalStackFromAnOlderBrineIsNotAsked(t *testing.T) {
 		asked(t, s, in, true)
 	})
 	// Only a deploy that succeeded counts where no container was seen.
-	for outcome, want := range map[string]bool{OutcomeSucceeded: false, OutcomeFailed: true, OutcomeCancelled: true} {
-		t.Run("deploy "+outcome, func(t *testing.T) {
+	for outcome, want := range map[Outcome]bool{OutcomeSucceeded: false, OutcomeFailed: true, OutcomeCancelled: true} {
+		t.Run("deploy "+string(outcome), func(t *testing.T) {
 			f, s, in := local(t)
 			send(t, f, s, in, outcome)
 			asked(t, s, in, want)
@@ -352,9 +353,7 @@ func TestDeclinedDeployStillAsksOnAPairedHost(t *testing.T) {
 	}
 	wait(t, run)
 	ctx := WithTakeOverVolumes(context.Background(), []string{"web_data"})
-	if err := mustPlan(t, s, in).ConfirmTakeOver(ctx); err != nil {
-		t.Fatal(err)
-	}
+	testutil.OK(t, mustPlan(t, s, in).ConfirmTakeOver(ctx))
 }
 
 // The volumes and files that a stack's own move wrote are not an earlier
