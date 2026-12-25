@@ -145,6 +145,7 @@ docker logs brine   # the generated password and API token, printed once
   volume or two different paths, the review of such a stack fails.
 - The same goes for `/var/lib/dill/secrets`, which holds
   [secret files](docs/secrets.md).
+- The image does not start without a data folder on a mount.
 - `--bind 0.0.0.0` is needed inside the container. Publish only to loopback, or
   put a TLS proxy in front and add `--secure-cookies`.
 - `--webhooks-enabled` turns on schedules, stack backups and
@@ -205,9 +206,10 @@ sudo install -m 0755 bin/brine bin/dill /path/to/pkl /usr/local/bin/
 sudo install -m 0644 packaging/brine.service /etc/systemd/system/
 sudo install -d -m 0750 /etc/brine
 sudo install -m 0600 packaging/brine.env.example /etc/brine/brine.env
-sudo editor /etc/brine/brine.env   # set BRINE_AUTH_PASSWORD
+sudo editor /etc/brine/brine.env   # your own password, or leave it
 sudo systemctl daemon-reload
 sudo systemctl enable --now brine
+sudo journalctl -u brine   # the generated password and API token, printed once
 ```
 
 The unit runs Brine as an ordinary user with data in `/var/lib/brine`. It cannot
@@ -275,6 +277,9 @@ flag or environment is changed there instead. A
 
 Brine keeps everything in `--data-dir`, which must be private: see
 [data folder rules](docs/security.md#data-folder). [Back it up](docs/control-plane-recovery.md).
+
+**Before you upgrade**, copy it: an older Brine may refuse what a newer one
+wrote. See [upgrading and going back](docs/upgrading.md).
 
 ## Flags
 

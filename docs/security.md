@@ -228,10 +228,11 @@ provider.
   [removed](sign-in.md#a-second-factor); the provider and tokens still work.
   Brine v0.37.0 and older ignore it and ask for the password only.
 - `/login/oidc` does not follow a link from another site.
-- 20 sign-in attempts per client IP in 5 minutes, successes included; sign-ins
-  through a provider are counted apart. A password given to confirm something is
-  counted for the session or person giving it. With 10,000 tracked, new ones are
-  refused.
+- 20 sign-in attempts per client address in 5 minutes, successes included; an
+  IPv6 /64 counts as one address. Sign-ins through a provider are counted apart.
+  A password given to confirm something is counted for the session or person
+  giving it. Brine tracks 10,000 at once; past that, a new one takes the place of
+  the oldest, so that nobody can use the places up.
 - Brine ignores forwarded headers, so **behind a proxy all users share one
   address** and can lock each other out, unless you name the proxy with
   `--trusted-proxy` (an address or CIDR, repeatable). From those addresses alone
@@ -318,6 +319,8 @@ restore, regenerate the API token and revoke the metrics key.
 0700, with no ancestor that group or others can write (so not under `/tmp`) and
 no ACL that grants access. `credentials.json` must be a regular file with one
 link, mode 0600. Brine refuses anything else and does not repair it; fix or move
-the folder yourself. File-based credentials need Linux or macOS; elsewhere, set
-both the password and the token. One Brine uses a folder at a time. After editing
-`credentials.json` by hand, restart.
+the folder yourself. ZFS, Btrfs and ext4 with ACLs switched off are fine. NFS,
+SMB and FUSE are refused where they cannot say whether a file has an ACL.
+File-based credentials need Linux or macOS; elsewhere, set both the password and
+the token. One Brine uses a folder at a time. After editing `credentials.json` by
+hand, restart.

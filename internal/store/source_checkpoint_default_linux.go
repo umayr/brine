@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/umayr/brine/internal/ownerfile"
 	"golang.org/x/sys/unix"
 )
 
@@ -18,10 +19,8 @@ func readSourceCheckpointDefault(root int) (bool, error) {
 	if unix.Fstat(root, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR || st.Mode&07777 != 0700 || int(st.Uid) != unix.Geteuid() {
 		return false, ErrSourceUnavailable
 	}
-	for _, attr := range []string{"system.posix_acl_access", "system.posix_acl_default"} {
-		if _, err := unix.Fgetxattr(root, attr, nil); err != unix.ENODATA {
-			return false, ErrSourceUnavailable
-		}
+	if !ownerfile.NoACL(root) {
+		return false, ErrSourceUnavailable
 	}
 	if err := unix.Fstatat(root, sourceCheckpointDefaultFile, &st, unix.AT_SYMLINK_NOFOLLOW); errors.Is(err, unix.ENOENT) {
 		return false, nil

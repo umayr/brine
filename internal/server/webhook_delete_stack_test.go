@@ -44,7 +44,7 @@ func TestDeletedStackKeepsNoTriggers(t *testing.T) {
 	if list, _ := s.webhooks.Triggers(ctx); len(list) != 3 {
 		t.Fatalf("a refused delete changed triggers: %v", list)
 	}
-	if w := request(s, http.MethodDelete, "/api/stacks/gone", "", token); w.Code != http.StatusNoContent {
+	if w := request(s, http.MethodDelete, "/api/stacks/gone", `{"keep_containers":true}`, token); w.Code != http.StatusNoContent {
 		t.Fatalf("delete: %d %s", w.Code, w.Body)
 	}
 	list, err := s.webhooks.Triggers(ctx)

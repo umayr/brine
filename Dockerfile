@@ -1,8 +1,11 @@
 # syntax=docker/dockerfile:1
 
+# Base images are pinned by digest. `docker buildx imagetools inspect <image:tag>`
+# gives today's; take it before a release, for the base's security fixes.
+
 # --- web assets -------------------------------------------------------------
 # Built on the build platform (arch-independent), then copied into the Go build.
-FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS web
+FROM --platform=$BUILDPLATFORM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS web
 WORKDIR /src
 COPY package.json package-lock.json ./
 COPY scripts/build-icons.mjs ./scripts/build-icons.mjs
@@ -17,7 +20,7 @@ RUN npm ci && npm run build:web \
  && grep -Fq '.ui-statebar{' internal/web/static/vendor/brine.css
 
 # --- brine and dill ---------------------------------------------------------
-FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build
 # Dill links the engine libraries, which need these build tags.
 ENV GOFLAGS=-tags=containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs
 ARG TARGETOS
@@ -33,7 +36,7 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
 
 # --- runtime ----------------------------------------------------------------
 # Brine and Dill are static; Pkl's own binaries need glibc.
-FROM debian:trixie-slim
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 ARG TARGETARCH
 ARG PKL_VERSION=0.31.1
 

@@ -310,7 +310,7 @@ func TestCatalogNewerRecipeGitAndDeleted(t *testing.T) {
 	if _, err := os.Stat(kept); err != nil {
 		t.Fatal(err)
 	}
-	if w := request(c.s, http.MethodDelete, "/api/stacks/notes", "", bearer); w.Code >= 300 {
+	if w := request(c.s, http.MethodDelete, "/api/stacks/notes", `{"keep_containers":true}`, bearer); w.Code >= 300 {
 		t.Fatal(w.Code, w.Body)
 	}
 	if _, err := os.Stat(kept); !os.IsNotExist(err) {

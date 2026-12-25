@@ -15,6 +15,9 @@ import (
 	"github.com/umayr/brine/internal/snapshothistory"
 )
 
+// StateAdvice is what to do about a file of Brine's state that cannot be used.
+const StateAdvice = "After going back to an older Brine, start the newer one again, or put back the copy of the data folder made before the upgrade. Otherwise restore the file from a backup. See https://github.com/umayr/brine/blob/main/docs/upgrading.md"
+
 type Config struct {
 	Port                string
 	Bind                string // literal listen address
@@ -98,6 +101,9 @@ func Default() *Config {
 // because the image becomes part of a command that the owner runs.
 var imageReference = regexp.MustCompile(`^([a-z0-9][A-Za-z0-9._:/@-]*)?$`)
 
+// examplePassword is what packaging/brine.env.example held, which anyone can read.
+const examplePassword = "CHANGE_ME"
+
 // Validate rejects ambiguous binds and prevents unauthenticated non-loopback serving.
 func (c *Config) Validate() error {
 	if !audit.ValidateMax(c.AuditMaxBytes) {
@@ -105,6 +111,9 @@ func (c *Config) Validate() error {
 	}
 	if c.AuditDir != "" && (!filepath.IsAbs(c.AuditDir) || filepath.Clean(c.AuditDir) != c.AuditDir || strings.ContainsAny(c.AuditDir, "\x00\r\n")) {
 		return fmt.Errorf("audit directory must be a clean absolute path")
+	}
+	if c.AuthPassword == examplePassword || c.APIToken == examplePassword {
+		return fmt.Errorf("the password or API token is still %s, from the example file: set your own, or remove the line and Brine makes one", examplePassword)
 	}
 	if c.Metrics && c.NoAuth {
 		return fmt.Errorf("--metrics requires authentication")

@@ -3,6 +3,7 @@ package secrets
 import (
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -270,6 +271,57 @@ func TestHTTPRefusesRedirectsAndUntrustedTLS(t *testing.T) {
 	assertAcquisition(t, tlsRegistry(t, origin, cfg), context.Background(), vaultBinding(), "", ErrInvalidResponse)
 	if originCalls.Load() != 1 || redirectCalls.Load() != 0 {
 		t.Fatal("HTTP client followed a redirect")
+	}
+}
+
+func TestCAFileIsTrustedForItsConnectionOnly(t *testing.T) {
+	requireLinuxFiles(t)
+	dir := t.TempDir()
+	token := writeFixture(t, dir, "token", "fixture-token")
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"data":{"data":{"password":"fresh"},"metadata":{"version":3}}}`)
+	}))
+	defer srv.Close()
+	ca := filepath.Join(dir, "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := vaultFixture(t, srv.URL, token)
+	without := *cfg.Connections["vault"].Vault
+	cfg.Connections["without"] = ConnectionConfig{Vault: &without}
+	cfg.Connections["vault"].Vault.CAFile = &CAFile{ca}
+	r, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertAcquisition(t, r, context.Background(), vaultBinding(), "fresh", nil)
+	other := vaultBinding()
+	other.Connection = "without"
+	assertAcquisition(t, r, context.Background(), other, "", ErrUnavailable)
+}
+
+func TestCAFileThatCannotBeTrustedIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	file := func(name, content string, mode os.FileMode) string {
+		path := filepath.Join(dir, name)
+		if err := errors.Join(os.WriteFile(path, []byte(content), 0o600), os.Chmod(path, mode)); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	for path, says := range map[string]string{
+		"":                             "must be a clean absolute path",
+		filepath.Join(dir, "missing"):  "that Brine can read",
+		dir:                            "that Brine can read",
+		file("key", synthetic, 0o644):  "must hold certificates in PEM form",
+		file("open", synthetic, 0o664): "must not be writable",
+	} {
+		cfg := vaultFixture(t, "https://vault.example", FileRef{"/token"})
+		cfg.Connections["vault"].Vault.CAFile = &CAFile{path}
+		_, err := New(cfg)
+		if !errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), says) || strings.Contains(err.Error(), synthetic) {
+			t.Errorf("%q: %v", path, err)
+		}
 	}
 }
 

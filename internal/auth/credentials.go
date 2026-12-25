@@ -49,6 +49,9 @@ func hashToken(token string) []byte {
 	return h[:]
 }
 
+// ErrCredentialDocument means credentials.json is there and cannot be used.
+var ErrCredentialDocument = errors.New("credentials.json is damaged, or a newer Brine wrote it")
+
 // parseCredentials refuses a document it does not fully understand, so that a
 // damaged one is never read as missing values to fill in.
 func parseCredentials(data []byte) (storedCredentials, error) {
@@ -59,7 +62,7 @@ func parseCredentials(data []byte) (storedCredentials, error) {
 	if d.Decode(&c) != nil || d.Decode(new(any)) != io.EOF ||
 		!c.Password.empty() && (len(c.Password.Salt) != 16 || len(c.Password.Key) != passwordKeyLength) ||
 		!validHash(c.APIToken) || !validHash(c.MetricsKey) {
-		return storedCredentials{}, errors.New("invalid credential document")
+		return storedCredentials{}, ErrCredentialDocument
 	}
 	return c, nil
 }

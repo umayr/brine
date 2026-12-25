@@ -121,7 +121,7 @@ func (a *Authenticator) HandleSignInFactor(w http.ResponseWriter, r *http.Reques
 
 func (a *Authenticator) checkSignInFactor(w http.ResponseWriter, r *http.Request, user string) {
 	noteIdentity(r.Context(), "login", user)
-	if !a.allow(&a.factorTries, "address "+clientIP(r)) {
+	if !a.allow(&a.factorTries, "address "+clientNetwork(r)) {
 		noteRefusal(r.Context())
 		noteReason(r.Context(), "too many tries from this address")
 		http.Error(w, "too many login attempts, try again later", http.StatusTooManyRequests)

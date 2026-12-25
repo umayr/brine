@@ -573,3 +573,19 @@ func TestVolumeNamesAreKeptAndTheOverflowCounted(t *testing.T) {
 		t.Fatalf("few: %v", got)
 	}
 }
+
+func TestADeployIsFoundByItsOldAndItsNewName(t *testing.T) {
+	s := Open(t.TempDir(), 0)
+	old := entry(1)
+	old.Action = "stack.host_deploy"
+	s.Record(old)
+	s.Record(entry(2))
+	plan := entry(3)
+	plan.Action = "stack.host_plan"
+	s.Record(plan)
+	for filter, want := range map[string]int{"stack.deploy": 2, "stack.host_deploy": 2, "host_deploy": 1, "Stack.Host": 2, "": 3} {
+		if page, err := s.Read(filter, 0, 10); err != nil || page.Total != want || len(page.Entries) != want {
+			t.Errorf("%q: %d entries, want %d: %v", filter, page.Total, want, err)
+		}
+	}
+}

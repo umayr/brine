@@ -8,12 +8,12 @@ import (
 const (
 	maxAttempts              = 20
 	attemptWindow            = 5 * time.Minute
-	maxAttemptIPs            = 10_000
+	maxTracked               = 10_000
 	maxConcurrentDerivations = 4
 )
 
 type attempt struct {
-	ip    string
+	key   string
 	count int
 	reset time.Time
 	index int
@@ -43,7 +43,7 @@ func (h *attemptHeap) Pop() any {
 	return att
 }
 
-// attemptTable is a bounded count of attempts by key: an address, a session or
+// attemptTable is a bounded count of attempts by key: a network, a session or
 // a person.
 type attemptTable struct {
 	attempts    map[string]*attempt
@@ -53,12 +53,12 @@ type attemptTable struct {
 // allowAttempt atomically reserves one attempt in a fixed window. Successful
 // logins count too: clearing on success would let overlapping requests or a
 // known password bypass the admission limit.
-func (a *Authenticator) allowAttempt(ip string) bool { return a.allow(&a.attemptTable, ip) }
+func (a *Authenticator) allowAttempt(key string) bool { return a.allow(&a.attemptTable, key) }
 
 // allowStart is allowAttempt for sign-ins through the provider, counted in a
 // table of their own: a start costs its sender nothing, so filling that table
 // must not refuse anyone the password.
-func (a *Authenticator) allowStart(ip string) bool { return a.allow(&a.starts, ip) }
+func (a *Authenticator) allowStart(network string) bool { return a.allow(&a.starts, network) }
 
 func (a *Authenticator) allow(t *attemptTable, key string) bool {
 	a.attemptMu.Lock()
@@ -66,17 +66,17 @@ func (a *Authenticator) allow(t *attemptTable, key string) bool {
 	now := a.now()
 	att := t.attempts[key]
 	if att == nil {
-		if len(t.attempts) >= maxAttemptIPs {
-			if now.Before(t.expirations[0].reset) {
-				return false // do not evict live limits under address churn
-			}
-			expired := heap.Pop(&t.expirations).(*attempt)
-			delete(t.attempts, expired.ip)
+		if len(t.attempts) >= maxTracked {
+			// The oldest makes room, though its window may still run: refusing
+			// the newcomer would let whoever has this many addresses keep
+			// everyone else out, and having them is worth more tries than this.
+			oldest := heap.Pop(&t.expirations).(*attempt)
+			delete(t.attempts, oldest.key)
 		}
 		if t.attempts == nil {
 			t.attempts = make(map[string]*attempt)
 		}
-		att = &attempt{ip: key, reset: now.Add(attemptWindow)}
+		att = &attempt{key: key, reset: now.Add(attemptWindow)}
 		t.attempts[key] = att
 		heap.Push(&t.expirations, att)
 	} else if !now.Before(att.reset) {

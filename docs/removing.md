@@ -68,6 +68,8 @@ stay, and the stack is not deleted if the removal fails.
   which needs the stack's name (the stack page asks; the list refuses).
   `<data-dir>/local-agent/stacks/<stack>` and its data stay, and a new stack of
   that name finds them.
+  Through the [API](api.md#delete) you say whether its containers are removed or
+  kept.
 
 Secret files otherwise stay (see [secrets](secrets.md#removing-files)). Deploy
 records stay in History, but a new stack of the same name starts without them.
