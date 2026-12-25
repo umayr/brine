@@ -22,7 +22,7 @@ A released `dill` holds the Pkl it needs ([licences](internal/loader/licenses/),
 `compose.pkl`:
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.40.0#/dill.pkl"
+amends "package://pkg.ushd.ca/dill@0.41.0#/dill.pkl"
 
 config {
   name = "web"

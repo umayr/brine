@@ -12,9 +12,9 @@ rootless Podman does not get.
 ## A restic recipe
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.40.0#/dill.pkl"
-import "package://pkg.ushd.ca/dill@0.40.0#/dill.pkl"
-import "package://pkg.ushd.ca/dill@0.40.0#/restic.pkl"
+amends "package://pkg.ushd.ca/dill@0.41.0#/dill.pkl"
+import "package://pkg.ushd.ca/dill@0.41.0#/dill.pkl"
+import "package://pkg.ushd.ca/dill@0.41.0#/restic.pkl"
 
 local offsite = (restic) {
   name = "app" // the stack's name
