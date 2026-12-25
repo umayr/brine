@@ -32,6 +32,9 @@ func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
 				if err != nil {
 					return f, problem(n, err.Error())
 				}
+				if len(words) == 0 {
+					return f, problem(n, key+" must not be empty")
+				}
 				for _, w := range words {
 					if err := checkTemplate(w); err != nil {
 						return f, problem(n, key+": "+strings.TrimPrefix(err.Error(), "invalid interpolation: "))

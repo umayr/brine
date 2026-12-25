@@ -51,11 +51,11 @@ const composeRefused = `services:
   web:
     build: ./sentinel-context
     env_file: .env
-    ports: ["80"]
+    ports: ["80:80/sctp"]
     volumes:
-      - ~/sentinel-data:/data
+      - ~sentinel-user/data:/data
     environment:
-      PASSWORD:
+      SINCE: 2026-01-01
 `
 
 type composeFixture struct {
@@ -166,7 +166,7 @@ func TestComposePageRefusals(t *testing.T) {
 		form url.Values
 		want []string
 	}{
-		"every problem":     {composeForm(composeRefused, "no"), []string{"4 problems", "<b>Line 3</b> · service <span class=\"ui-mono\">web</span> · <span class=\"ui-mono\">build</span>", `data-env-file=".env"`, "<b>Line 5</b>", "<b>Line 7</b>", "<b>Line 9</b>", "cannot start with ~", "HOST:CONTAINER"}},
+		"every problem":     {composeForm(composeRefused, "no"), []string{"4 problems", "<b>Line 3</b> · service <span class=\"ui-mono\">web</span> · <span class=\"ui-mono\">build</span>", `data-env-file=".env"`, "<b>Line 5</b>", "<b>Line 7</b>", "<b>Line 9</b>", "home folder of a named user", "HOST:CONTAINER"}},
 		"bad YAML":          {composeForm("services:\n  a: [sentinel\n", "no"), []string{"invalid compose YAML", "<b>Line "}},
 		"two documents":     {composeForm("services: {}\n---\nsentinel: 1\n", "no"), []string{"Give one YAML document"}},
 		"nothing":           {composeForm("  \n", "no"), []string{"Paste or choose a Compose file."}},

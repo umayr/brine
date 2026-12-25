@@ -189,12 +189,12 @@ func TestSplitShellCommand(t *testing.T) {
 		}
 	}
 	for _, in := range []string{
-		``, `   `, `'unbalanced`, `"unbalanced`, `a "b`, `trailing \`, `a ; b`, `a && b`, `a | b`, `a > f`, `a < f`, `(a)`, `a & b`, "a `b`",
+		`'unbalanced`, `"unbalanced`, `a "b`, `trailing \`, `a ; b`, `a && b`, `a | b`, `a > f`, `a < f`, `(a)`, `a & b`, "a `b`",
 		`echo $HOME`, `echo ${HOME}`, `echo ${HOME:-x}`, `echo x$HOME`, `echo "\$HOME"`, `echo \$HOME`, `echo "${A"`, `echo "$A$"; x`,
 	} {
 		if got, err := splitShellCommand(in); err == nil {
 			t.Errorf("%q accepted as %q", in, got)
-		} else if in != "" && strings.TrimSpace(in) != "" && strings.Contains(err.Error(), strings.TrimSpace(in)) {
+		} else if strings.Contains(err.Error(), in) {
 			t.Errorf("%q: error echoes input: %v", in, err)
 		}
 	}
