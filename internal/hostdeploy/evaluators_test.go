@@ -61,7 +61,7 @@ var evaluators = map[string]string{
 	"web.Handler.runPlanForm":  refused,
 	"web.Handler.runPlanAPI":   refused,
 	"web.Handler.PlanRunStep":  refused,
-	"web.Handler.ApplyRunStep": refused,
+	"web.Handler.applyPlanned": refused + ", for a run's step and the API",
 
 	// Brine's own checks, some of which a page starts by itself.
 	"api.stackHandler.validate":  unevaluated,

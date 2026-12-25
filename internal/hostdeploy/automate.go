@@ -157,8 +157,8 @@ func (s *Service) AskUnknown(ctx context.Context, in PlanInput) error {
 }
 
 // ApplyReviewed applies a request of in's action that was planned without a
-// review page, by its request ID, and waits for the answer. One that needs a
-// take-over confirmation is not applied.
+// review page, by its request ID, and waits for the answer unless in.SentOnly.
+// One that needs a take-over confirmation is not applied.
 func (s *Service) ApplyReviewed(ctx context.Context, in PlanInput, requestID string) (AutomateResult, error) {
 	var out AutomateResult
 	rec, err := s.Store.Load(in.Stack, requestID)
@@ -218,8 +218,7 @@ func (s *Service) send(ctx context.Context, in PlanInput, out AutomateResult) (A
 		return out, err
 	}
 	out.Sent = true
-	from := 0
-	for {
+	for from := 0; !in.SentOnly; {
 		p := run.Wait(ctx, from)
 		from = p.Next
 		if p.Done {

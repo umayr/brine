@@ -60,6 +60,14 @@ type HostStacks interface {
 	// snapshots it lists. refused is as for HostRun.
 	UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials, rollback, removeSnapshots bool) (update HostUpdate, refused, words string)
 	UpdateApply(r *http.Request, stack, actor, request string) HostRun
+	// PlanUp plans a deploy as the stack's page would and saves it. SendPlan
+	// sends that plan, or an update's, and returns once it is sent. Request is
+	// one request of the stack, or nil when it has none of that ID, and Requests
+	// are those that were sent, newest first. refused is as for HostRun.
+	PlanUp(r *http.Request, stack, actor string) (plan HostPlan, refused, words string)
+	SendPlan(r *http.Request, stack, actor, request string) (sent *HostRequest, refused, words string)
+	Request(r *http.Request, stack, id string) (*HostRequest, error)
+	Requests(r *http.Request, stack string) ([]HostRequest, error)
 	// Hold keeps any request for the stack from being planned or sent until the
 	// returned func is called.
 	Hold(ctx context.Context, stack string) (func(), error)
@@ -360,37 +368,30 @@ func hostRefusalStatus(reason string) int {
 	return http.StatusConflict
 }
 
-// hostContainers answers the containers of a host stack from that host's engine,
+// hostContainers lists the containers of a host stack from that host's engine,
 // never this machine's, under the same role and grant checks as a local stack
 // (the auth middleware ran before this). The host's own deadline and failure
-// wording apply, as for ?host=.
-func (h *stackHandler) hostContainers(w http.ResponseWriter, r *http.Request, name, id string) {
+// wording apply, as for ?host=. ok is false when the request was answered.
+func (h *stackHandler) hostContainers(w http.ResponseWriter, r *http.Request, id string) (all []engine.ContainerInfo, rm *remote, ok bool) {
 	if h.hostReads == nil {
 		writeError(w, http.StatusConflict, "This stack deploys to a host, and hosts are not enabled here. Nothing was read from Brine's own host.")
-		return
+		return nil, nil, false
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	host, found := h.hostReads.dir.Get(id)
 	if !found {
 		writeError(w, http.StatusNotFound, "The stack's host is not paired")
-		return
+		return nil, nil, false
 	}
-	rm := &remote{host: host, engine: h.hostReads.open(host.ID)}
-	var all []engine.ContainerInfo
+	rm = &remote{host: host, engine: h.hostReads.open(host.ID)}
 	if err := h.hostReads.read(r.Context(), func(ctx context.Context) (err error) {
 		all, err = rm.engine.ListContainers(ctx)
 		return err
 	}); err != nil {
 		h.hostReads.readFailure(w, rm, "the containers", err)
-		return
+		return nil, nil, false
 	}
-	filtered := []engine.ContainerInfo{}
-	for _, c := range all {
-		if c.Stack == name {
-			filtered = append(filtered, c)
-		}
-	}
-	writeJSON(w, http.StatusOK, shown(r, filtered))
+	return all, rm, true
 }
 
 // hostPlan answers GET /plan for a host stack with the host's own plan. Dill's

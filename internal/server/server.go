@@ -106,6 +106,15 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	r.Use(web.SharedReads)
 	// The role table is read against the router's own patterns.
 	authn.SetRoutes(r)
+	if st != nil {
+		authn.SetStacks(func(name string) (time.Time, error) {
+			stack, err := st.Get(name)
+			if err != nil {
+				return time.Time{}, err
+			}
+			return stack.CreatedAt, nil
+		})
+	}
 
 	// Login is public; logout requires authentication and CSRF for sessions.
 	r.Get("/login", authn.HandleLogin)

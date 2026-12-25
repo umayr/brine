@@ -38,8 +38,8 @@ var proposeRoutes = map[string]bool{
 	"POST /api/agent/drafts/{id}/plan":  true,
 }
 
-// maxProposalStacks bounds the stacks of one token.
-const maxProposalStacks = 50
+// maxBoundStacks bounds the stacks of one token.
+const maxBoundStacks = 50
 
 // BoundStack is a stack a token is for. Made is when it was made, which tells it
 // from a later one of the same name.
@@ -66,11 +66,15 @@ func (p *Proposal) clone() *Proposal {
 }
 
 func (p *Proposal) valid() bool {
-	if p == nil || len(p.Stacks) > maxProposalStacks || (len(p.Stacks) == 0 && !p.New) {
+	return p != nil && (len(p.Stacks) > 0 || p.New) && validStacks(p.Stacks)
+}
+
+func validStacks(stacks []BoundStack) bool {
+	if len(stacks) > maxBoundStacks {
 		return false
 	}
 	seen := map[string]bool{}
-	for _, s := range p.Stacks {
+	for _, s := range stacks {
 		if store.ValidateStackName(s.Name) != nil || s.Made.IsZero() || seen[s.Name] {
 			return false
 		}
@@ -80,8 +84,10 @@ func (p *Proposal) valid() bool {
 }
 
 // Covers reports whether the token is bound to this very stack.
-func (p Proposal) Covers(name string, made time.Time) bool {
-	return !made.IsZero() && slices.ContainsFunc(p.Stacks, func(s BoundStack) bool { return s.Name == name && s.Made.Equal(made) })
+func (p Proposal) Covers(name string, made time.Time) bool { return covers(p.Stacks, name, made) }
+
+func covers(stacks []BoundStack, name string, made time.Time) bool {
+	return !made.IsZero() && slices.ContainsFunc(stacks, func(s BoundStack) bool { return s.Name == name && s.Made.Equal(made) })
 }
 
 func (p Proposal) names(name string) bool {

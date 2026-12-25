@@ -27,6 +27,7 @@ var Routes = map[string]Rule{
 	"POST /settings/general":       {"credentials.update", nil},
 	"POST /settings/tokens":        {"token.create", nil},
 	"POST /settings/tokens/revoke": {"token.revoke", nil},
+	"POST /settings/tokens/days":   {"token.default-days", nil},
 
 	// Agents. The object is the tool, which the handler notes: what a call holds
 	// is never recorded.
@@ -179,6 +180,8 @@ var Routes = map[string]Rule{
 	"PATCH /api/recipes/{slug}":                   {"snippet.update", []string{"slug"}},
 	"DELETE /api/recipes/{slug}":                  {"snippet.delete", []string{"slug"}},
 	"POST /web/stacks/{name}/backups/destination": {"stack.backup.destination", []string{"name"}},
+	"POST /api/stacks/{name}/apply":               {"stack.deploy", []string{"name"}},
+	"POST /api/stacks/{name}/plan":                {"stack.host_plan", []string{"name"}},
 
 	// Stacks: browser pages.
 	"POST /web/compose":                               {"compose.convert", nil},

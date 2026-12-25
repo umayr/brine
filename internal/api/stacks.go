@@ -107,12 +107,17 @@ func (h *stackHandler) list(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Stack list unavailable; check local stack storage")
 		return
 	}
-	metadata := slices.Clone(stacks)
-	for i, stack := range stacks {
-		metadata[i] = stackReadMetadata(stack)
+	metadata := slices.Clone(stacks)[:0]
+	for _, stack := range stacks {
+		if auth.MayStack(r.Context(), stack.Name, stack.CreatedAt) {
+			metadata = append(metadata, stackReadMetadata(stack))
+		}
 	}
+	// Which stack an unreadable one is, is not known, so a token for chosen
+	// stacks is not told of any.
+	_, bound := auth.Bounds(r.Context())
 	unreadable, ok := h.store.(store.UnreadableStacks)
-	if !ok {
+	if !ok || bound {
 		writeJSON(w, http.StatusOK, metadata)
 		return
 	}
@@ -835,40 +840,76 @@ func (h *stackHandler) validate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *stackHandler) containers(w http.ResponseWriter, r *http.Request) {
+	if list, _, ok := h.stackContainers(w, r); ok {
+		writeJSON(w, http.StatusOK, shown(r, list))
+	}
+}
+
+// stackContainers reads the containers of the stack in the address from where
+// they run: rm is its paired host, or nil for this machine. ok is false when the
+// request was answered.
+func (h *stackHandler) stackContainers(w http.ResponseWriter, r *http.Request) (list []engine.ContainerInfo, rm *remote, ok bool) {
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
-		return
+		return nil, nil, false
 	}
 	defer unlock()
+	var all []engine.ContainerInfo
+	host := ""
 	if h.store != nil {
 		stack, err := h.store.Get(name)
 		switch {
 		case err == nil:
 			// A local stack's containers are on this machine, whichever path deploys it.
-			if stack.Host != "" {
-				h.hostContainers(w, r, name, stack.Host)
-				return
-			}
+			host = stack.Host
 		case !errors.Is(err, store.ErrStackNotFound):
 			// Unreadable metadata must not fall back to this machine's engine for
 			// what may be a host stack.
 			writeStackLookupError(w, name, err)
-			return
+			return nil, nil, false
 		}
 	}
-	all, err := h.agent.Engine().ListContainers(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "Stack container inventory unavailable; check the local container engine and retry")
-		return
+	if host != "" {
+		if all, rm, ok = h.hostContainers(w, r, host); !ok {
+			return nil, nil, false
+		}
+	} else {
+		var err error
+		if all, err = h.agent.Engine().ListContainers(r.Context()); err != nil {
+			writeError(w, http.StatusInternalServerError, "Stack container inventory unavailable; check the local container engine and retry")
+			return nil, nil, false
+		}
 	}
-	filtered := []engine.ContainerInfo{}
+	list = []engine.ContainerInfo{}
 	for _, c := range all {
 		if c.Stack == name {
-			filtered = append(filtered, c)
+			c.Service = c.Labels["dill.service"]
+			list = append(list, c)
 		}
 	}
-	writeJSON(w, http.StatusOK, shown(r, filtered))
+	return list, rm, true
+}
+
+// containerLogs streams the logs of one of the stack's own containers, by name
+// or ID. Any other container is not found.
+func (h *stackHandler) containerLogs(w http.ResponseWriter, r *http.Request) {
+	list, rm, ok := h.stackContainers(w, r)
+	if !ok {
+		return
+	}
+	ref := chi.URLParam(r, "container")
+	at := slices.IndexFunc(list, func(c engine.ContainerInfo) bool { return c.ID == ref || strings.TrimPrefix(c.Name, "/") == ref })
+	if at < 0 {
+		writeError(w, http.StatusNotFound, "the stack has no such container")
+		return
+	}
+	follow, tail := logOptions(r)
+	if rm != nil {
+		h.hostReads.containerLogs(w, r, rm, list[at].ID, follow, tail)
+		return
+	}
+	localLogs(w, r, h.agent.Engine(), list[at].ID, follow, tail)
 }
 
 // --- Stack file management ---

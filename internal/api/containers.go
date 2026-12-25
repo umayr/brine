@@ -251,14 +251,7 @@ func (h *containerHandler) restart(w http.ResponseWriter, r *http.Request) {
 func (h *containerHandler) logs(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
-	follow := r.URL.Query().Get("follow") == "true"
-	tail := 100
-	if t := r.URL.Query().Get("tail"); t != "" {
-		if n, err := strconv.Atoi(t); err == nil {
-			tail = n
-		}
-	}
-
+	follow, tail := logOptions(r)
 	rm, ok := h.hosts.pairedHost(w, r)
 	if !ok {
 		return
@@ -267,7 +260,21 @@ func (h *containerHandler) logs(w http.ResponseWriter, r *http.Request) {
 		h.hosts.containerLogs(w, r, rm, id, follow, tail)
 		return
 	}
-	rc, err := h.agent.Engine().ContainerLogs(r.Context(), id, follow, tail)
+	localLogs(w, r, h.agent.Engine(), id, follow, tail)
+}
+
+// logOptions are the follow and tail of a request for logs.
+func logOptions(r *http.Request) (follow bool, tail int) {
+	tail = 100
+	if n, err := strconv.Atoi(r.URL.Query().Get("tail")); err == nil {
+		tail = n
+	}
+	return r.URL.Query().Get("follow") == "true", tail
+}
+
+// localLogs streams the logs of a container on this machine.
+func localLogs(w http.ResponseWriter, r *http.Request, eng engine.Engine, id string, follow bool, tail int) {
+	rc, err := eng.ContainerLogs(r.Context(), id, follow, tail)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Container logs unavailable; check the container and local engine, then retry")
 		return

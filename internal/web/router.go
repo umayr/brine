@@ -127,6 +127,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/settings/tokens", h.settingsTokens)
 		r.Post("/settings/tokens", h.createToken)
 		r.Post("/settings/tokens/revoke", h.revokeToken)
+		r.Post("/settings/tokens/days", h.saveTokenDays)
 		if h.auth.OIDCEnabled() {
 			r.Get("/settings/people", h.settingsPeople)
 			// One route each, so that the audit log names what was done.

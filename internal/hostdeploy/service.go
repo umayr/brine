@@ -352,6 +352,9 @@ type PlanInput struct {
 	// Transient asks only what a plan would say. Nothing is saved, so a review a
 	// person has open stays as it is.
 	Transient bool
+	// SentOnly has ApplyReviewed return once the request is sent, without its
+	// answer.
+	SentOnly bool
 	// Seen says a person's own press of Plan asks, and the page shows them the
 	// answer. It lets them evaluate source that is held: see AgentSourceHeld.
 	Seen bool
@@ -661,6 +664,10 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	born, err := s.known(in.Stack)
 	if err != nil {
 		return nil, err
+	}
+	// Asked again under the lock: the name may be a later stack's by now.
+	if !auth.MayStack(ctx, in.Stack, born) {
+		return nil, ErrStackGone
 	}
 	if err := s.NotMoving(ctx, in.Stack); err != nil {
 		return nil, err
@@ -1601,6 +1608,9 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	born, err := s.known(in.Stack)
 	if err != nil {
 		return nil, err
+	}
+	if !auth.MayStack(ctx, in.Stack, born) {
+		return nil, ErrStackGone
 	}
 	if err := s.NotMoving(ctx, in.Stack); err != nil {
 		return nil, err

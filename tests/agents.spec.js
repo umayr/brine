@@ -63,7 +63,7 @@ test('A token for an agent is made for chosen stacks', async ({ page }) => {
   await page.getByLabel('Role').selectOption({ label: 'Agent' });
   await expect(stacks).toBeVisible();
   await stacks.getByLabel('homepage').check();
-  await expect(page.getByLabel(/logs/)).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: /logs/ })).not.toBeChecked();
   const values = page.getByRole('checkbox', { name: "Read the values of these stacks' variables" });
   await expect(values).not.toBeChecked();
   await expect(values).toHaveAccessibleDescription(/learn every value its recipes may read/);
@@ -72,6 +72,51 @@ test('A token for an agent is made for chosen stacks', async ({ page }) => {
   await page.getByRole('button', { name: 'Create' }).click();
   await expect(page.getByRole('main').getByRole('status')).toContainText('coding-agent');
   await expect(page.getByRole('row', { name: /coding-agent/ })).toContainText('homepage');
+});
+
+test('A limited token is made for chosen stacks by keyboard, and its end has a default', async ({ page }) => {
+  await signIn(page, '/settings/tokens');
+  const stacks = page.getByRole('group', { name: 'Stacks' });
+  const all = page.getByRole('checkbox', { name: 'All stacks, later ones too' });
+  await expect(all).toBeHidden();
+  const ends = page.getByLabel('Ends after');
+  await expect(ends).toHaveValue('90');
+  await page.getByLabel('New tokens end after').fill('45');
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(ends).toHaveValue('45');
+
+  await page.getByLabel('Name', { exact: true }).fill('nightly');
+  await page.keyboard.press('Tab');
+  await page.getByLabel('Role').selectOption({ label: 'Limited' });
+  await expect(page.getByText('from Git: reads only').first()).toBeHidden();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('radio', { name: /Read what is running/ })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('radio', { name: /Also plan/ })).toBeChecked();
+  await page.keyboard.press('Tab');
+  await expect(all).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(stacks).toBeHidden();
+  await page.keyboard.press('Space');
+  await expect(stacks).toBeVisible();
+  await stacks.getByLabel('homepage').focus();
+  await page.keyboard.press('Space');
+  await fitsEverywhere(page, 'limited');
+  await page.getByLabel(/password/i).fill(password);
+  await page.keyboard.press('Enter');
+  const made = page.getByRole('main').getByRole('status');
+  await expect(made).toContainText('nightly');
+  const secret = await made.getByRole('code').textContent();
+  const row = page.getByRole('row', { name: /nightly/ });
+  await expect(row).toContainText('plan: homepage');
+  await expect(row).toContainText('never');
+  const pages = await page.request.get(`${root}/settings/tokens`, { headers: { Authorization: `Bearer ${secret}`, Accept: 'application/json' } });
+  expect(pages.status()).toBe(403);
+  await page.goto(`${root}/settings/tokens`);
+  await expect(row).toContainText(':00 UTC');
+  await expect(page.getByRole('main')).not.toContainText(secret);
+  await fitsEverywhere(page, 'limited made');
 });
 
 test('The stack and Attention lead to a draft, which shows what it asks for and is accepted', async ({ page }) => {

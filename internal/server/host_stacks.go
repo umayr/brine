@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,8 +9,12 @@ import (
 	"slices"
 	"strings"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/api"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
@@ -95,6 +100,10 @@ func apiRefusalReason(w *web.Handler, err error) string {
 		return "cannot_go_back: " + missing.Missing
 	case errors.Is(err, web.ErrPauseAutoDeploy):
 		return "auto_deploy_not_paused"
+	case errors.Is(err, hostdeploy.ErrFilesChanged):
+		return "files_changed"
+	case errors.Is(err, hostdeploy.ErrBindingsChanged):
+		return "bindings_changed"
 	case errors.Is(err, hostdeploy.ErrNotFound), errors.Is(err, hostdeploy.ErrNotReviewed):
 		return "review_replaced"
 	}
@@ -180,13 +189,19 @@ func (h hostStacks) RunJob(r *http.Request, stack, actor, job string, retry bool
 		run.Refused = "unknown_job"
 	}
 	if run.Refused == "" && last != nil {
-		for _, res := range hostdeploy.ResultOf(last).GetResources() {
-			if res.GetResource().GetKind() == "job" {
-				run.Jobs = append(run.Jobs, res.GetResource().GetName()+": "+res.GetState())
-			}
-		}
+		run.Jobs = jobsRun(last)
 	}
 	return run
+}
+
+// jobsRun is what Dill reported for each job of a request, as "name: state".
+func jobsRun(rec *hostdeploy.Record) (out []string) {
+	for _, res := range hostdeploy.ResultOf(rec).GetResources() {
+		if res.GetResource().GetKind() == "job" {
+			out = append(out, res.GetResource().GetName()+": "+res.GetState())
+		}
+	}
+	return out
 }
 
 // RunService is Run for start, stop or restart of one service.
@@ -202,18 +217,32 @@ func (h hostStacks) run(r *http.Request, stack, actor string, automate func(ctx 
 		run.Refused = "host_not_deployable"
 		return run
 	}
-	name := actor
-	if name == "" {
-		name = "api"
-	}
-	out, err := automate(r.Context(), "api: "+name)
+	out, err := automate(r.Context(), apiActor(actor))
 	if err != nil && !out.Sent {
 		run.Refused, run.Words = apiRefusalReason(h.s.web, err), apiRefusalWords(h.s.web, stack, err)
 		return run
 	}
+	return h.told(r.Context(), out)
+}
+
+// apiActor is who the records say asked for something through the API.
+func apiActor(name string) string { return "api: " + cmp.Or(name, "api") }
+
+// outcomeTold is success, failure or unknown, and why.
+func outcomeTold(out hostdeploy.AutomateResult) (outcome, reason string) {
+	_, outcome, _, reason = hostOutcome(out)
+	if outcome == "unavailable" { // declined by the host: nothing ran
+		outcome = "failure"
+	}
+	return outcome, reason
+}
+
+// told is what is known of a request that was sent.
+func (h hostStacks) told(ctx context.Context, out hostdeploy.AutomateResult) api.HostRun {
+	var run api.HostRun
 	if out.Record != nil {
 		run.RequestID = out.Record.RequestID
-		for _, o := range h.s.web.FailedOutput(r.Context(), out.Record) {
+		for _, o := range h.s.web.FailedOutput(ctx, out.Record) {
 			run.Output = append(run.Output, o.Of()+" failed: "+o.Detail)
 			if o.Unavailable {
 				run.Output = append(run.Output, o.Of()+": its output could not be read")
@@ -223,10 +252,7 @@ func (h hostStacks) run(r *http.Request, stack, actor string, automate func(ctx 
 			}
 		}
 	}
-	_, run.Outcome, _, run.Reason = hostOutcome(out)
-	if run.Outcome == "unavailable" { // declined by the host: nothing ran
-		run.Outcome = "failure"
-	}
+	run.Outcome, run.Reason = outcomeTold(out)
 	if out.Record != nil {
 		for _, x := range hostdeploy.SnapshotResults(out.Record) {
 			name := x.Service
@@ -236,6 +262,7 @@ func (h hostStacks) run(r *http.Request, stack, actor string, automate func(ctx 
 			run.Snapshots = append(run.Snapshots, x.Operation+" "+name+": "+x.State)
 		}
 		for _, c := range hostdeploy.ResultOf(out.Record).GetChecks() {
+			checkShown(ctx, c)
 			run.Checks = append(run.Checks, api.HostCheck{ID: c.GetId(), Status: c.GetStatus(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), Detail: c.GetDetail(), Remedy: c.GetRemedy()})
 		}
 		switch out.Record.RollbackState() {
@@ -332,10 +359,7 @@ func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []en
 	if h.s.web == nil || !h.s.web.HostDeployReady() {
 		return none, "host_not_deployable", ""
 	}
-	if actor == "" {
-		actor = "api"
-	}
-	review, err := h.s.web.UpdatePull(r.Context(), stack, "api: "+actor, logins, rollback, removeSnapshots)
+	review, err := h.s.web.UpdatePull(r.Context(), stack, apiActor(actor), logins, rollback, removeSnapshots)
 	if err != nil {
 		return none, apiRefusalReason(h.s.web, err), apiRefusalWords(h.s.web, stack, err)
 	}
@@ -344,7 +368,7 @@ func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []en
 	if err != nil {
 		return none, "plan_refused", ""
 	}
-	out := api.HostUpdate{RequestID: rec.RequestID, Pulled: rec.PulledFirst(), NotPulled: review.Pulls.NotPulled, Platform: review.Pulls.Platform, Plan: json.RawMessage(rec.Plan)}
+	out := api.HostUpdate{RequestID: rec.RequestID, Pulled: rec.PulledFirst(), NotPulled: review.Pulls.NotPulled, Platform: review.Pulls.Platform, Plan: planShown(r.Context(), rec.Plan, plan)}
 	if out.Pulled {
 		out.Images = review.Pulls.Refs()
 		out.UpToDate = nothingToDo(plan) && !review.Unsettled
@@ -378,11 +402,7 @@ func (h hostStacks) Remove(r *http.Request, stack, actor, confirm string) api.Ho
 		run.Refused = "host_not_deployable"
 		return run
 	}
-	name := actor
-	if name == "" {
-		name = "api"
-	}
-	out, err := h.s.web.RemoveForDelete(r.Context(), stack, "api: "+name, confirm)
+	out, err := h.s.web.RemoveForDelete(r.Context(), stack, apiActor(actor), confirm)
 	if err != nil && !out.Sent {
 		run.Refused, run.Words = apiRefusalReason(h.s.web, err), apiRefusalWords(h.s.web, stack, err)
 		return run
@@ -391,10 +411,7 @@ func (h hostStacks) Remove(r *http.Request, stack, actor, confirm string) api.Ho
 		run.RequestID = out.Record.RequestID
 		run.ByLabels = out.Record.Fallback != ""
 	}
-	_, run.Outcome, _, run.Reason = hostOutcome(out)
-	if run.Outcome == "unavailable" { // declined by the host: nothing ran
-		run.Outcome = "failure"
-	}
+	run.Outcome, run.Reason = outcomeTold(out)
 	return run
 }
 
@@ -423,18 +440,41 @@ func (h hostStacks) Plan(r *http.Request, stack, actor string) (json.RawMessage,
 	if h.s.web == nil || !h.s.web.HostDeployReady() {
 		return nil, "host_not_deployable", ""
 	}
-	name := actor
-	if name == "" {
-		name = "api"
-	}
-	out, err := h.s.web.AutomateHostDeploy(r.Context(), stack, "api: "+name, "up", "", false, nil)
+	out, err := h.s.web.AutomateHostDeploy(r.Context(), stack, apiActor(actor), "up", "", false, nil)
 	if err != nil {
 		return nil, apiRefusalReason(h.s.web, err), apiRefusalWords(h.s.web, stack, err)
 	}
 	if out.Record == nil || len(out.Record.Plan) == 0 {
 		return nil, "plan_refused", ""
 	}
-	return json.RawMessage(out.Record.Plan), "", ""
+	plan, err := hostdeploy.PlanOf(out.Record)
+	if err != nil {
+		return nil, "plan_refused", ""
+	}
+	return planShown(r.Context(), out.Record.Plan, plan), "", ""
+}
+
+// planShown is a plan's own JSON, sent, as ctx's request may see it.
+func planShown(ctx context.Context, sent json.RawMessage, plan *agentapi.DeployPlan) json.RawMessage {
+	if _, bound := auth.Bounds(ctx); !bound {
+		return sent
+	}
+	for _, c := range plan.GetChecks().GetItems() {
+		checkShown(ctx, c)
+	}
+	out, err := protojson.Marshal(plan)
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+// checkShown takes out of c what may name a container of another stack, which a
+// token for chosen stacks is not told.
+func checkShown(ctx context.Context, c *agentapi.PlanCheck) {
+	if _, bound := auth.Bounds(ctx); bound && c.GetStatus() != string(host.CheckPass) && (c.GetId() == host.CheckPort || c.GetId() == host.CheckData) {
+		c.Detail, c.Remedy = "The stack's page says what is in the way.", ""
+	}
 }
 
 // RunAcceptData is Run for accepting data a restore left unknown.

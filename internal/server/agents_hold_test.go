@@ -86,7 +86,7 @@ func (rig *holdRig) held(why string) {
 			rig.t.Errorf("%s: %+v", tr.Name, got)
 		}
 	}
-	for _, way := range []string{"POST up", "POST start", "POST stop", "POST restart", "POST down", "POST update/pull", "GET plan"} {
+	for _, way := range []string{"POST up", "POST start", "POST stop", "POST restart", "POST down", "POST update/pull", "POST plan", "GET plan"} {
 		method, path, _ := strings.Cut(way, " ")
 		var body any
 		if method == "POST" {

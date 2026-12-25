@@ -310,6 +310,9 @@ func main() {
 		if err := authn.EnablePeople(dir); err != nil {
 			log.Fatal(err)
 		}
+		if err := authn.EnableLimitedTokens(dir); err != nil {
+			log.Fatal(err)
+		}
 		if err := enableFixtureAgents(webHandler, fixtureStacks, dir); err != nil {
 			log.Fatal(err)
 		}

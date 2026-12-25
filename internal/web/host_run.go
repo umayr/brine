@@ -1,7 +1,7 @@
 package web
 
-// What a run's step does with a stack that is started by hand: the stack's own
-// plan and apply, without its review page.
+// What a run's step that is started by hand, and the API, do with a stack: the
+// stack's own plan and apply, without its review page.
 
 import (
 	"context"
@@ -9,9 +9,9 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
-// PlanRunStep plans an update or restart of a stack as its page would, and
-// saves it to be applied by ApplyRunStep. An update pulls the images first, and
-// rolls back where the host can; it deletes no snapshot and removes no service.
+// PlanRunStep plans a deploy, update or restart of a stack as its page would, and
+// saves it to be applied by ApplyRunStep. An update pulls the images first. It
+// rolls back where the host can, deletes no snapshot and removes no service.
 // What would need a person's word on the stack's page is refused.
 func (h *Handler) PlanRunStep(ctx context.Context, name, actor, action string) (UpdateReview, error) {
 	var out UpdateReview
@@ -34,6 +34,9 @@ func (h *Handler) PlanRunStep(ctx context.Context, name, actor, action string) (
 		if err != nil {
 			return out, err
 		}
+		if action == hostdeploy.ActionUp {
+			chooseRollback(&in, "")
+		}
 		if rec, err = h.hostDeploy.Plan(ctx, in); err != nil {
 			return out, err
 		}
@@ -53,17 +56,35 @@ func (h *Handler) PlanRunStep(ctx context.Context, name, actor, action string) (
 // ApplyRunStep sends what PlanRunStep saved, unless the stack's files or secret
 // bindings changed since, and waits for the answer.
 func (h *Handler) ApplyRunStep(ctx context.Context, name, actor, action, requestID string) (hostdeploy.AutomateResult, error) {
-	var none hostdeploy.AutomateResult
-	in, err := h.automateInput(ctx, name, actor, action, "", nil)
-	if err != nil {
-		return none, err
-	}
 	rec, err := h.hostDeploy.Store.Load(name, requestID)
 	if err != nil {
-		return none, err
+		return hostdeploy.AutomateResult{}, err
+	}
+	return h.applyPlanned(ctx, rec, actor, action, false)
+}
+
+// SendPlanned is ApplyRunStep for the plan of a deploy or update, and returns
+// once it is sent.
+func (h *Handler) SendPlanned(ctx context.Context, name, actor, requestID string) (hostdeploy.AutomateResult, error) {
+	rec, err := h.hostDeploy.Store.Load(name, requestID)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	action := rec.ActionName()
+	if action != hostdeploy.ActionUp && action != hostdeploy.ActionUpdate {
+		return hostdeploy.AutomateResult{}, hostdeploy.ErrNotReviewed
+	}
+	return h.applyPlanned(ctx, rec, actor, action, true)
+}
+
+func (h *Handler) applyPlanned(ctx context.Context, rec *hostdeploy.Record, actor, action string, sentOnly bool) (hostdeploy.AutomateResult, error) {
+	in, err := h.automateInput(ctx, rec.Stack, actor, action, "", nil)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
 	}
 	if err := h.hostDeploy.StillOfStack(ctx, rec); err != nil {
-		return none, err
+		return hostdeploy.AutomateResult{}, err
 	}
-	return h.hostDeploy.ApplyReviewed(ctx, in, requestID)
+	in.SentOnly = sentOnly
+	return h.hostDeploy.ApplyReviewed(ctx, in, rec.RequestID)
 }

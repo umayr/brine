@@ -128,7 +128,7 @@ func TestCreateProposeTokenRefusals(t *testing.T) {
 		})
 		return err
 	}
-	many := make([]BoundStack, maxProposalStacks+1)
+	many := make([]BoundStack, maxBoundStacks+1)
 	for i := range many {
 		many[i] = BoundStack{"s" + strings.Repeat("x", i), made}
 	}
