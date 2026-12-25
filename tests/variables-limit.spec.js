@@ -32,9 +32,10 @@ test.afterAll(() => {
 test('a save past the limit of all variables says what the limit is', async ({ page }) => {
   await page.goto(base + '/variables');
   const add = async (name, value) => {
-    await page.getByLabel('Name', { exact: true }).fill(name);
-    await page.getByLabel('Value', { exact: true }).fill(value);
-    await page.getByRole('button', { name: 'Add variable' }).click();
+    const form = page.locator('form.set-var-add');
+    await form.locator('[name=name]').fill(name);
+    await form.locator('[name=value]').fill(value);
+    await form.getByRole('button', { name: 'Add variable' }).click();
   };
   await add('DOMAIN', 'example.test');
   await expect(page.getByText('BRINE_VAR_DOMAIN', { exact: true })).toBeVisible();
