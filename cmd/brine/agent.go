@@ -227,7 +227,7 @@ func deployOpener(dir, secrets, pkl, engineName, socket string, bindRoot func(st
 		fetch := func(ctx context.Context, entrypoint string) {
 			schemas.FetchSchema(ctx, host.ValidateOptions{PklPath: pklPath, PklCacheDir: folders["pkl-cache"]}, entrypoint)
 		}
-		return &agenthost.Deploying{Deployer: h, Snapshots: folders["snapshots"], BindRoot: bindRoot, BindPath: bindPath(dir), ShipBinds: ship, FetchSchema: fetch, Mover: h, Storage: h}, nil
+		return &agenthost.Deploying{Deployer: h, Snapshots: folders["snapshots"], BindRoot: bindRoot, BindPath: bindPath(dir), ShipBinds: ship, FetchSchema: fetch, Mover: h, Storage: h, Files: h}, nil
 	}
 	return open, func() {
 		mu.Lock()

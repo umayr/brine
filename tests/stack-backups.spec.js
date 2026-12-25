@@ -83,3 +83,56 @@ test('saving the schedule and backing up keep the keyboard where it was', async 
   await panel.getByRole('button', { name: 'Refresh' }).press('Enter');
   await expect(panel.getByRole('button', { name: 'Refresh' })).toBeFocused();
 });
+
+for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 900 }], ['light', 'mobile', { width: 390, height: 850 }]]) {
+  test(`a destination is saved in Settings and chosen on a stack: ${theme} ${label}`, async ({ page }, testInfo) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.emulateMedia({ colorScheme: theme });
+    await page.setViewportSize(size);
+    const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
+    const name = 'nas-' + label;
+    await page.goto(root + '/settings/backup');
+    const form = page.locator('#dest-title ~ form');
+    await form.getByLabel('Name').fill(name);
+    await form.getByLabel('Address').fill('rest:http://app:hunter2@nas:8000/app');
+    await form.getByRole('button', { name: 'Save destination' }).click();
+    await expect(form.getByRole('status')).toContainText('must hold no password');
+    await expect(form.getByRole('status')).not.toContainText('hunter2');
+    await form.getByLabel('Address').fill('rest:http://nas:8000/app');
+    await form.getByText('Environment variables for restic').press('Enter');
+    await form.getByRole('textbox', { name: 'Variable' }).first().fill('AWS_SECRET_ACCESS_KEY');
+    await form.getByRole('button', { name: 'Save destination' }).press('Enter');
+    const saved = page.locator(`[data-destination="${name}"]`);
+    await expect(saved).toContainText('backup-aws-secret-access-key');
+    await expect(saved).toContainText('No stack uses it.');
+    await fits();
+    await saved.getByLabel('Change ' + name).press('Enter');
+    await fits();
+    await page.screenshot({ path: testInfo.outputPath(`destinations-${theme}-${label}.png`), fullPage: true });
+
+    await page.goto(root + '/stacks/homepage?tab=backups');
+    const panel = page.locator('[data-backup-destination]');
+    await panel.getByText(`What choosing ${name} sets`).press('Enter');
+    await expect(panel.locator(`[data-destination-sets="${name}"]`)).toContainText('BACKUP_ADDRESS = rest:http://nas:8000/app');
+    await panel.getByLabel('Destination').selectOption(name);
+    await panel.getByRole('button', { name: 'Choose' }).press('Enter');
+    await expect(page.locator('[data-stack-backups]')).toContainText('Press Plan to see what they change.');
+    await expect(panel.locator('[data-destination-chosen]')).toContainText(name);
+    await fits();
+    await page.screenshot({ path: testInfo.outputPath(`destination-chosen-${theme}-${label}.png`), fullPage: true });
+
+    await page.goto(root + '/settings/backup');
+    await expect(saved.locator('[data-destination-uses]')).toContainText('homepage');
+    await saved.getByRole('button', { name: `Remove ${name}` }).click();
+    await page.locator('#confirm-modal').getByRole('button', { name: 'Remove destination' }).click();
+    await expect(saved).toHaveCount(0);
+
+    await page.goto(root + '/stacks/homepage?tab=backups');
+    await expect(panel.locator('[data-destination-differs]')).toContainText('no longer in Settings');
+    await panel.getByLabel('Destination').selectOption('');
+    await panel.getByRole('button', { name: 'Choose' }).click();
+    await expect(panel).toContainText('No destination is chosen.');
+    expect(errors).toEqual([]);
+  });
+}

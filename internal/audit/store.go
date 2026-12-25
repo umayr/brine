@@ -40,10 +40,14 @@ const (
 	FileName      = "audit.jsonl"
 	OlderFileName = FileName + ".1"
 
-	// maxLine is the largest encoded entry: one that names deleted volumes.
-	// Every other entry is under usualLine.
+	// maxLine is the largest encoded entry: one that names deleted volumes, or a
+	// long path. Every other entry is under usualLine.
 	maxLine   = 8 << 10
 	usualLine = 1 << 10
+	// maxObject and maxDataPath are the longest object of an entry: that of one
+	// about files in a stack's data is a path.
+	maxObject   = 160
+	maxDataPath = 1024
 	// reserve is the room kept for one entry plus a recovery marker.
 	reserve = 2 * usualLine
 	// anonymousShare is the largest share (percent) of a file that entries
@@ -101,7 +105,7 @@ type Entry struct {
 	// Op links the started and result entries of one operation-starting request.
 	Op string `json:"op,omitempty"`
 	// Count is how many requests alike this entry stands for, when it is not
-	// one alone. Only an agent's entries have it; see Repeats.
+	// one alone; see Repeats.
 	Count int `json:"count,omitempty"`
 
 	// Untrusted marks an entry with no authenticated actor. Such entries are rate
@@ -249,7 +253,11 @@ func encode(e Entry) ([]byte, error) {
 	if e.Actor == "" {
 		e.Actor = Anonymous
 	}
-	e.Via, e.Action, e.Object = clean(e.Via, 16), clean(e.Action, 64), clean(e.Object, 160)
+	object := maxObject
+	if strings.HasPrefix(e.Action, "stack.data.") {
+		object = maxDataPath
+	}
+	e.Via, e.Action, e.Object = clean(e.Via, 16), clean(e.Action, 64), clean(e.Object, object)
 	e.Host, e.Stack, e.Revision = clean(e.Host, 64), clean(e.Stack, 128), clean(e.Revision, 80)
 	options := make([]string, 0, len(e.Options))
 	for _, o := range e.Options {

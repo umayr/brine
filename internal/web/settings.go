@@ -16,6 +16,10 @@ func (h *Handler) settingsLiveUpdates(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "settings/live-updates.html", &pageData{Page: "settings"})
 }
 
+func (h *Handler) settingsLogs(w http.ResponseWriter, r *http.Request) {
+	h.render(w, r, "settings/logs.html", &pageData{Page: "settings"})
+}
+
 type sourceHistorySettingsData struct {
 	pageData
 	Available, Enabled bool

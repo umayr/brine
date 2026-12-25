@@ -131,6 +131,12 @@ func planMessage(p host.Plan) *agentapi.DeployPlan {
 			})
 		}
 	}
+	if p.Action == host.Up || p.Action == host.Job {
+		out.Commands = &agentapi.PlanCommands{LeftOut: uint32(p.CommandsLeftOut)}
+		for _, c := range p.Commands {
+			out.Commands.Items = append(out.Commands.Items, &agentapi.PlannedCommand{Job: c.Job, Service: c.Service, Name: c.Name, Before: c.Before, After: c.After, Cut: c.Cut})
+		}
+	}
 	for _, step := range p.Snapshots {
 		m := &agentapi.PlannedSnapshot{Service: step.Service, Action: string(step.Action), Detail: step.Detail,
 			WhileRunning: step.WhileRunning, SharedWith: step.SharedWith, Kind: string(step.Kind),

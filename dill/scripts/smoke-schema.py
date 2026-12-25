@@ -34,10 +34,12 @@ if archive_digest != data['packageZipChecksums']['sha256'] or archive_digest != 
 with tempfile.TemporaryDirectory() as td:
     module = Path(td) / 'smoke.pkl'
     module.write_text(f'''amends "package://pkg.ushd.ca/dill@{version}#/dill.pkl"
+import "package://pkg.ushd.ca/dill@{version}#/restic.pkl"
+local offsite = (restic) {{ address = "/repo" }}
 config {{
   name = "smoke"
   engine = "docker"
-  services {{ ["web"] {{ image = "nginx:alpine" }} }}
+  services {{ ["web"] {{ image = "nginx:alpine"; snapshot = offsite.snapshot }} }}
 }}
 ''')
     subprocess.run([os.environ.get('PKL', 'pkl'), 'eval', '--cache-dir', str(Path(td) / 'cache'), str(module)], check=True, stdout=subprocess.DEVNULL)

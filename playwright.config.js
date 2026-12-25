@@ -38,6 +38,7 @@ process.env.BRINE_RECIPES_BASE_URL ||= testURL(97);
 process.env.BRINE_AGENTS_BASE_URL ||= testURL(99);
 process.env.BRINE_BRING_BASE_URL ||= testURL(100);
 process.env.BRINE_NEWER_BASE_URL ||= testURL(102);
+process.env.BRINE_FILES_BASE_URL ||= testURL(116);
 // By name: a passkey belongs to one, never to a number.
 process.env.BRINE_FACTORS_BASE_URL ||= testURL(130).replace('127.0.0.1', 'localhost');
 process.env.BRINE_CREDENTIAL_FIXTURE_PORT ||=String(testPort(85));
@@ -59,6 +60,8 @@ module.exports = defineConfig({
     fixture('--scenario compose --synthetic-local-deploys --synthetic-recipes', 100, ''),
     // Its own: it adds a catalog, and accepting takes a signed-in browser.
     fixture('--auth --synthetic-recipes', 102),
+    // Its own: it opens the stacks' data, which takes a signed-in browser.
+    fixture('--auth --synthetic-local-deploys', 116),
     // Its own: it makes and removes networks.
     fixture('--auth --synthetic-local-deploys --synthetic-networks', 131),
     fixture('--synthetic-factors', 130),

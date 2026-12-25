@@ -22,6 +22,7 @@ var contractReasons = []string{
 	"unhealthy", "unsupported", "bind_conflict", "update_interrupted",
 	"check_failed", "images_unknown",
 	"stack_moving", "move_state", "copy_failed", "copy_differs",
+	"file_refused", "read_failed",
 }
 
 func TestReasonCodesAreAContract(t *testing.T) {

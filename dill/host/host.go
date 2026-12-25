@@ -44,8 +44,9 @@ type Options struct {
 	// was set back to zero stay until a teardown.
 	KeepImages int
 	// MoveImage names a local image with GNU tar and findutils, which copies
-	// data when a stack moves. Its error says why there is none. Unset, this
-	// Host moves no stack.
+	// data when a stack moves, and with this version of dill, which reads it for
+	// [Host.ListFiles]. Its error says why there is none. Unset, this Host does
+	// neither.
 	MoveImage func(context.Context) (string, error) `json:"-"`
 }
 
@@ -161,6 +162,8 @@ type Info struct {
 	// Moves reports that a stack can be moved from and to this host with its
 	// data, see [Host.SurveyMove].
 	Moves bool
+	// Files reports that a stack's data can be looked into, see [Host.FilePlaces].
+	Files bool
 	// Storage reports that containers are held back until their storage is
 	// there, and that [Host.Storage] looks for it.
 	Storage bool

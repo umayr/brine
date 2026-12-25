@@ -1,0 +1,203 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/store"
+)
+
+// stackLogEngine answers with the lines set for each container, at once, and
+// ends; a container without any cannot be read.
+type stackLogEngine struct {
+	engine.Engine
+	mu         sync.Mutex
+	containers []engine.ContainerInfo
+	logs       map[string]string
+	asked      []engine.LogOptions
+}
+
+func (e *stackLogEngine) ListContainers(context.Context) ([]engine.ContainerInfo, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.containers, nil
+}
+
+func (e *stackLogEngine) ReadTimedLogs(_ context.Context, id string, o engine.LogOptions) (io.ReadCloser, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.asked = append(e.asked, o)
+	text, ok := e.logs[id]
+	if !ok {
+		return nil, errors.New("synthetic private daemon detail")
+	}
+	return io.NopCloser(strings.NewReader(text)), nil
+}
+
+func logRig(t *testing.T, eng *stackLogEngine) http.Handler {
+	t.Helper()
+	stacks, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stacks.Create("web", "x = 1\n"); err != nil {
+		t.Fatal(err)
+	}
+	h := &Handler{agent: agent.NewLocalAgent(eng, nil), store: stacks}
+	r := chi.NewRouter()
+	r.Get("/web/stacks/{name}/logs", h.stackLogs)
+	r.Post("/web/stacks/{name}/logs/save", h.stackLogsSave)
+	return r
+}
+
+func logContainer(stack, name, service string) engine.ContainerInfo {
+	return engine.ContainerInfo{ID: name + "-id", Name: name, Stack: stack, State: "running", Labels: map[string]string{"dill.service": service}}
+}
+
+func twoServices() *stackLogEngine {
+	return &stackLogEngine{
+		containers: []engine.ContainerInfo{logContainer("web", "web-app", "app"), logContainer("web", "web-db", "db"), logContainer("web", "web-broken", "broken"), logContainer("other", "other-app", "app")},
+		logs: map[string]string{
+			"web-app-id":   "2026-01-02T00:00:01Z app one\n2026-01-02T00:00:03Z app two\n",
+			"web-db-id":    "2026-01-02T00:00:02Z db one\n",
+			"other-app-id": "2026-01-02T00:00:00Z another stack\n",
+		},
+	}
+}
+
+func TestStackLogsMergeByTime(t *testing.T) {
+	eng := twoServices()
+	h := logRig(t, eng)
+	get := func(query string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "/web/stacks/web/logs"+query, nil))
+		return w
+	}
+	body := get("?follow=0&tail=100").Body.String()
+	one, two, three := strings.Index(body, "app one"), strings.Index(body, "db one"), strings.Index(body, "app two")
+	if one < 0 || two < one || three < two || !strings.Contains(body, "event: done") || !strings.Contains(body, "Cannot be read now.") {
+		t.Fatalf("merged: %s", body)
+	}
+	if strings.Contains(body, "another stack") || strings.Contains(body, "synthetic private") || strings.Contains(body, "other-app") {
+		t.Fatalf("not this stack's, or not to be said: %s", body)
+	}
+	// The lines at first are shared between the containers.
+	if eng.asked[0].Tail != 34 {
+		t.Errorf("tail: %+v", eng.asked[0])
+	}
+	if body := get("?follow=0&hide=db").Body.String(); strings.Contains(body, "db one") || !strings.Contains(body, "app one") {
+		t.Fatalf("hidden: %s", body)
+	}
+	if body := get("?follow=0&container=web-db").Body.String(); !strings.Contains(body, "db one") || strings.Contains(body, "app one") {
+		t.Fatalf("one container: %s", body)
+	}
+	for query, code := range map[string]int{"?container=other-app": http.StatusNotFound, "?tail=0": http.StatusBadRequest} {
+		if w := get(query); w.Code != code {
+			t.Errorf("%s: %d", query, w.Code)
+		}
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/web/stacks/missing/logs", nil))
+	if w.Code != http.StatusNotFound {
+		t.Errorf("missing stack: %d", w.Code)
+	}
+}
+
+// A follow goes on past the end of a container's stream: it is read again from
+// where it got to, and a new one joins. Past 30 the rest are named.
+func TestStackLogsFollowJoinsAndIsBounded(t *testing.T) {
+	eng := &stackLogEngine{logs: map[string]string{}}
+	for i := range maxFollowed + 2 {
+		name := fmt.Sprintf("web-%02d", i)
+		eng.containers = append(eng.containers, logContainer("web", name, name))
+		eng.logs[name+"-id"] = "2026-01-02T00:00:01Z from " + name + "\n"
+	}
+	h := logRig(t, eng)
+	ctx, cancel := context.WithTimeout(t.Context(), logScanEvery+2*time.Second)
+	defer cancel()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequestWithContext(ctx, "GET", "/web/stacks/web/logs", nil))
+	body := w.Body.String()
+	if !strings.Contains(body, `"label":"web-30","name":"web-30","service":"web-30","unfollowed":true`) {
+		t.Fatalf("the rest are not named: %s", body)
+	}
+	if got := strings.Count(body, "from web-00"); got != 1 {
+		t.Errorf("a line was sent %d times", got)
+	}
+	again := false
+	for _, o := range eng.asked {
+		again = again || !o.Since.IsZero()
+	}
+	if !again {
+		t.Error("a running container whose stream ended was not read again")
+	}
+}
+
+func TestSavedStackLogs(t *testing.T) {
+	eng := twoServices()
+	h := logRig(t, eng)
+	save := func(stack string, form url.Values) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest("POST", "/web/stacks/"+stack+"/logs/save", strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		h.ServeHTTP(w, r)
+		return w
+	}
+	span := url.Values{"what": {"span"}, "span": {"range"}, "from": {"2026-01-02T00:00:00Z"}, "to": {"2026-01-03T00:00:00Z"}, "service": {"app", "db"}}
+	w := save("web", span)
+	want := "2026-01-02T00:00:01Z app | app one\n2026-01-02T00:00:02Z db | db one\n2026-01-02T00:00:03Z app | app two\n# End of logs: 3 lines.\n"
+	if w.Code != 200 || w.Body.String() != want || !strings.HasPrefix(w.Header().Get("Content-Disposition"), "attachment; filename=\"web-logs-") {
+		t.Fatalf("file: %d %v %s", w.Code, w.Header(), w.Body)
+	}
+	all := url.Values{"what": {"span"}, "span": {"1h"}}
+	if body := save("web", all).Body.String(); !strings.HasSuffix(body, "# NOT WHOLE: broken could not be read to the end. 3 lines.\n") || strings.Contains(body, "synthetic private") {
+		t.Fatalf("a container that cannot be read: %s", body)
+	}
+	defer func(was int) { maxSavedLog = was }(maxSavedLog)
+	maxSavedLog = 4<<10 + 50
+	if body := save("web", span).Body.String(); !strings.Contains(body, "app one") || strings.Contains(body, "app two") || !strings.Contains(body, "# NOT WHOLE: stopped at the") {
+		t.Fatalf("at the limit: %s", body)
+	}
+	if w := save("web", url.Values{"what": {"shown"}}); w.Code != http.StatusNoContent {
+		t.Errorf("shown: %d", w.Code)
+	}
+	if w := save("missing", span); w.Code != http.StatusNotFound {
+		t.Errorf("missing stack: %d", w.Code)
+	}
+	for name, form := range map[string]url.Values{
+		"nothing":  {},
+		"no span":  {"what": {"span"}},
+		"backward": {"what": {"span"}, "span": {"range"}, "from": {"2026-01-03T00:00:00Z"}, "to": {"2026-01-02T00:00:00Z"}},
+	} {
+		if w := save("web", form); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d", name, w.Code)
+		}
+	}
+}
+
+// More than can wait for the browser is dropped, oldest first, and said.
+func TestStackLogsSayWhatWasSkipped(t *testing.T) {
+	var text strings.Builder
+	for i := range maxQueuedLines + 100 {
+		fmt.Fprintf(&text, "2026-01-02T00:00:01Z line %d\n", i)
+	}
+	eng := &stackLogEngine{containers: []engine.ContainerInfo{logContainer("web", "web-app", "app")}, logs: map[string]string{"web-app-id": text.String()}}
+	w := httptest.NewRecorder()
+	logRig(t, eng).ServeHTTP(w, httptest.NewRequest("GET", "/web/stacks/web/logs?follow=0", nil))
+	if body := w.Body.String(); !strings.Contains(body, `"skipped":100`) || strings.Contains(body, `"line 99"`) || !strings.Contains(body, `"line 100"`) {
+		t.Fatalf("skipped: %.300s", body)
+	}
+}

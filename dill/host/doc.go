@@ -745,6 +745,14 @@
 // which on the new host deletes what the move wrote and on the old one only the
 // mark. After a failure or a restart, ask [Host.MoveStatus] and repeat the call.
 //
+// # Looking into a stack's data
+//
+// Where [Info.Files] is set, [Host.FilePlaces] lists the volumes and folders that
+// a stack's containers have mounted, [Host.ListFiles] a folder in one and
+// [Host.ReadFile] reads a file, or a folder as an archive. Nothing is changed and
+// no link is followed. Files can hold secrets, and one that is written meanwhile
+// can be read half old, half new.
+//
 // # Reasons for an invalid recipe
 //
 // A recipe that loads but cannot be used is refused with [ReasonInvalidConfig],

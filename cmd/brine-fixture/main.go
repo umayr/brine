@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/catalog"
 	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
@@ -197,8 +199,8 @@ func main() {
 				(strings.HasPrefix(r.URL.Path, "/web/stacks/homepage/backups") && r.Method == http.MethodPost))
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
 			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && (r.URL.Path == "/stacks/homepage/managed-secrets" || r.URL.Path == "/stacks/homepage/managed-secrets/typed")
-			// Git credentials, registry logins and alert destinations go to temporary folders of the fixture.
-			gitOnly := *syntheticWebhooks && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/settings/git") || strings.HasPrefix(r.URL.Path, "/settings/registries") || strings.HasPrefix(r.URL.Path, "/settings/alerts"))
+			// Git credentials, registry logins and alert and backup destinations go to temporary folders of the fixture.
+			gitOnly := *syntheticWebhooks && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/settings/git") || strings.HasPrefix(r.URL.Path, "/settings/registries") || strings.HasPrefix(r.URL.Path, "/settings/alerts") || strings.HasPrefix(r.URL.Path, "/settings/backup/destinations"))
 			// Validation changes nothing; the synthetic Dill stub reports diagnostics for homepage.
 			validateOnly := r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/validate" || r.URL.Path == "/web/stacks/homepage/validate/saved")
 			// Planning sends nothing: it only saves a review no one applies. An
@@ -221,10 +223,14 @@ func main() {
 			staleOnly := r.Method == http.MethodPut && r.URL.Path == "/web/stacks/observability" && r.PostFormValue("base") == strings.Repeat("0", 64)
 			// The synthetic agent's images are removed only in its answer.
 			diskOnly := *localDeploys && r.Method == http.MethodPost && r.URL.Path == "/web/disk/remove"
+			// Saving logs reads them.
+			logsOnly := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/") && strings.HasSuffix(r.URL.Path, "/logs/save")
+			// Its files are in memory, and the setting is the fixture's own.
+			filesOnly := *localDeploys && r.Method == http.MethodPost && (r.URL.Path == "/settings/files" || strings.HasPrefix(r.URL.Path, "/web/stacks/homepage/data"))
 			// Networks are only kept in the fixture's memory.
 			networksOnly := *syntheticNetworks && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/networks")
 			factorsOnly := *syntheticFactors && (r.URL.Path == "/login/factor" || r.URL.Path == "/settings/second-factor")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !factorsOnly && !networksOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !factorsOnly && !networksOnly && !logsOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -248,6 +254,7 @@ func main() {
 	}
 	webHandler := web.New(ag, fixtureStacks, rs, gr, "docker", *dev, authn, deployTimeout)
 	webHandler.EnableGitCredentials(gitcred.Open(dir))
+	webHandler.EnableFiles(dir)
 	if *syntheticNetworks {
 		webHandler.EnableNetworkRange(filepath.Join(dir, "network-range.json"))
 	}
@@ -257,6 +264,7 @@ func main() {
 	}
 	logins := registrylogin.Open(dir)
 	webHandler.EnableRegistryLogins(logins)
+	webHandler.EnableDestinations(destinations.Open(dir))
 	var manager *secretfiles.Manager
 	if *syntheticManaged {
 		manager = secretfiles.NewManager(secretfiles.NewStore(dir, fixtureStacks))
@@ -552,6 +560,20 @@ func (f *fixtureEngine) ListImages(context.Context) ([]engine.ImageInfo, error) 
 }
 func (*fixtureEngine) ContainerLogs(context.Context, string, bool, int) (io.ReadCloser, error) {
 	return io.NopCloser(strings.NewReader("2025-01-15T12:00:00Z service started\n2025-01-15T12:00:01Z ready\n")), nil
+}
+
+// ReadTimedLogs gives each container the two lines, at its own times, so that a
+// stack's logs have an order.
+func (f *fixtureEngine) ReadTimedLogs(_ context.Context, id string, o engine.LogOptions) (io.ReadCloser, error) {
+	n := slices.IndexFunc(f.all(), func(c engine.ContainerInfo) bool { return c.ID == id || c.Name == id })
+	var out strings.Builder
+	for i, text := range []string{"service started", "ready"} {
+		at := time.Date(2025, 1, 15, 12, 0, i*10+max(n, 0), 0, time.UTC)
+		if at.After(o.Since) && (o.Until.IsZero() || at.Before(o.Until)) {
+			fmt.Fprintf(&out, "%s %s\n", at.Format(time.RFC3339Nano), text)
+		}
+	}
+	return io.NopCloser(strings.NewReader(out.String())), nil
 }
 func (*fixtureEngine) StartContainer(context.Context, string) error {
 	return fmt.Errorf("fixture is read-only")

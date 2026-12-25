@@ -1,0 +1,32 @@
+{{template "layout.html" .}}
+{{define "title"}}Logs — Brine{{end}}
+{{define "header"}}{{end}}
+{{define "content"}}
+<h1 class="sr-only">Settings</h1>
+<div class="ui-settings">{{if .CanOwn}}{{template "ui/settings-nav" (dict "At" "logs" "SSO" .SSO)}}{{else}}{{template "ui/settings-nav-reader" (dict "At" "logs" "Person" .Person)}}{{end}}<div class="ui-settings-body">
+  <h2 class="ui-section-title">Logs</h2>
+  <p class="set-lead">How logs are shown. Saved in this browser.</p>
+  <noscript><p class="ui-note">Log preferences require JavaScript.</p></noscript>
+  <form id="log-settings">
+    <div class="ui-field-row">
+      <div><label for="logs-view" class="ui-field-row-label">A stack's logs</label><div class="ui-field-row-desc">All containers together, or one at a time.</div></div>
+      <select id="logs-view" name="view" class="ui-select set-interval"><option value="all">Together</option><option value="single">One container</option></select>
+    </div>
+    <div class="ui-field-row">
+      <div><label for="logs-tail" class="ui-field-row-label">Lines at first</label><div class="ui-field-row-desc">Shared between the containers shown together.</div></div>
+      <select id="logs-tail" name="tail" class="ui-select set-interval"><option value="100">100</option><option value="500">500</option><option value="1000">1000</option></select>
+    </div>
+    <div class="ui-field-row">
+      <div><label for="logs-times" class="ui-field-row-label">Times</label><div class="ui-field-row-desc">The engine's time of each line.</div></div>
+      <select id="logs-times" name="times" class="ui-select set-interval"><option value="local">Local</option><option value="utc">UTC</option><option value="none">None</option></select>
+    </div>
+    <div class="ui-field-row">
+      <div><label for="logs-wrap" class="ui-field-row-label">Wrap long lines</label></div>
+      <input type="checkbox" class="ui-switch" id="logs-wrap" name="wrap">
+    </div>
+    <div class="set-actions"><button type="button" data-reset class="ui-button ui-button-outline ui-button-sm">Reset logs</button></div>
+  </form>
+  <p id="log-settings-feedback" class="set-note" role="status">Changes apply when logs are next opened.</p>
+</div></div>
+<script src="/static/log-prefs.js" defer></script>
+{{end}}

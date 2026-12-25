@@ -22,6 +22,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 	h.mountUpdateRule(r)
 	h.mountReliability(r)
 	h.mountAgents(r)
+	h.mountFiles(r)
 	h.mountRepositories(r, timeouts)
 	h.mountChanges(r, timeouts)
 	h.mountRuns(r)
@@ -48,6 +49,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 
 	// Log streaming must not be cut by a request timeout.
 	r.Get("/web/containers/{id}/logs", h.containerLogsSSE)
+	r.Get("/web/stacks/{name}/logs", h.stackLogs)
+	r.Post("/web/stacks/{name}/logs/save", h.stackLogsSave)
 	if h.localConsole != nil {
 		r.Post("/web/containers/{id}/console", h.consoleLaunch)
 		r.Get("/web/containers/{id}/console", h.consoleAttach)
@@ -63,6 +66,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Post("/web/stacks/{name}/git/remote", h.stackGitRemoteReview)
 		r.Post("/web/stacks/{name}/git/remote/apply", h.stackGitRemoteApply)
 		r.Post("/settings/backup/run", h.backupRun)
+		r.Post("/settings/backup/destinations", h.destinationSave)
+		r.Post("/settings/backup/destinations/delete", h.destinationDelete)
 		// A check asks a registry for each service, one after the other.
 		r.Post("/web/stacks/{name}/updates", h.stackUpdates)
 		r.Post("/api/stacks/{name}/updates", h.StackUpdates)
@@ -131,6 +136,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			r.Post("/settings/people/remove-waiting", h.changePerson(auth.RemoveAllWaiting))
 		}
 		r.Get("/settings/live-updates", h.settingsLiveUpdates)
+		r.Get("/settings/logs", h.settingsLogs)
 		r.Get("/settings/audit", h.settingsAudit)
 		r.Get("/settings/audit/export", h.settingsAuditExport)
 		r.Get("/settings/source-history", h.settingsSourceHistory)

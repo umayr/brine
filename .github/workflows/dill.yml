@@ -102,6 +102,8 @@ jobs:
         run: scripts/full-checks.sh step private-pull-docker
       - name: Run integration tests
         run: scripts/full-checks.sh step integration-docker
+      - name: Send backups off the machine with restic and rclone
+        run: scripts/full-checks.sh step offsite-docker
       - name: Reboot Docker and Podman with storage that is late
         run: scripts/full-checks.sh step reboot
       - name: Dump Docker state on failure
@@ -139,6 +141,8 @@ jobs:
         run: scripts/ci-registry-mirror.sh podman
       - name: Qualify local privileged approval on rootful Podman
         run: scripts/full-checks.sh step privileged-podman
+      - name: Send backups off the machine with restic and rclone
+        run: scripts/full-checks.sh step offsite-podman
       - name: Start Podman API socket
         run: |
           rm -f /tmp/dill-podman.sock

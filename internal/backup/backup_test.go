@@ -343,6 +343,7 @@ func TestBackupLeavesAgentsOut(t *testing.T) {
 	must(t, os.MkdirAll(filepath.Join(data, "drafts"), 0o700))
 	must(t, os.WriteFile(filepath.Join(data, "drafts", strings.Repeat("a", 32)+".json"), []byte("{}"), 0o600))
 	must(t, os.WriteFile(filepath.Join(data, "agents.json"), []byte(`{"version":1,"on":true,"tools":[]}`), 0o600))
+	must(t, os.WriteFile(filepath.Join(data, "files.json"), []byte(`{"version":1,"on":true,"max_bytes":1,"hosts":[]}`), 0o600))
 	must(t, os.WriteFile(filepath.Join(data, ".agents-1"), []byte("half"), 0o600))
 	destination := filepath.Join(root, "backups")
 	name, err := Take(context.Background(), destination, src)
@@ -350,7 +351,7 @@ func TestBackupLeavesAgentsOut(t *testing.T) {
 	target := filepath.Join(root, "restored")
 	_, err = Restore(filepath.Join(destination, name), target)
 	must(t, err)
-	for _, left := range []string{"drafts", "agents.json", ".agents-1"} {
+	for _, left := range []string{"drafts", "agents.json", ".agents-1", "files.json"} {
 		if _, err := os.Lstat(filepath.Join(target, "data", left)); !os.IsNotExist(err) {
 			t.Errorf("%s was captured: %v", left, err)
 		}

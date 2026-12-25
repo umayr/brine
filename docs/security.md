@@ -139,7 +139,7 @@ image removal (`DELETE /api/images/{id}?force=true`), also on a paired host with
 `?host=<id>`. These are audited with the option.
 
 These need a browser session and refuse the token: credentials and the metrics
-key, source history, managed secret bindings and typed secret values, Git credentials, registry logins, pairing and
+key, source history, [files of a stack](#files-of-a-stack), managed secret bindings and typed secret values, Git credentials, registry logins, pairing and
 revoking hosts, consoles, the stack page's deploy controls (plan, apply, cancel,
 acknowledge, fence, target), a stack's
 [update rule](deploying.md#updates-by-themselves), changes to People, and changes to webhooks. The token does deploy,
@@ -232,6 +232,22 @@ and only the capabilities that file owners need; the old host's data is mounted
 read-only in it. The new host compares a hash of what it wrote with the old
 host's before the stack can start there.
 
+### Files of a stack
+
+[Looking into a stack's data](stack-data.md) is off until an owner turns it on for a
+host. While it is off its addresses answer 404 and no agent is asked. Every request
+needs an owner's browser session and the CSRF token, and carries the path in its
+body, so no path is in an address.
+
+The agent finds what may be opened in the containers' own mounts at each request. A
+container of the kind that copies a moving stack's data reads it: no network, a
+read-only root, the data mounted read-only, no capability but to read files of any
+owner, 256 MiB of memory and 64 processes. It is removed afterwards, or when the agent
+starts again. It opens each part of a path without following links, so a link
+swapped in meanwhile leads nowhere. Files are sent as downloads that a browser never
+runs, and texts are escaped. Brine stores none of it. **What a file holds is not
+checked: a password in one is shown.**
+
 Brine's own agent has deploy access. **Whoever signs in as the owner controls
 every host with deploy access.** The engine socket is host-level control.
 Dill and Pkl run with Brine's file permissions; do not put credentials in project
@@ -245,8 +261,8 @@ after a successful deploy.
 
 ## Backups
 
-Drafts and the settings of the MCP server are not backed up, so it is off after a
-restore. Restoring a backup also restores `people.json`, so **revoked tokens work again**
+Drafts, the settings of the MCP server and those of **Settings → Files** are not
+backed up, so both are off after a restore. Restoring a backup also restores `people.json`, so **revoked tokens work again**
 until you revoke them once more. A backup contains credential hashes, the secret of [one-time codes](sign-in.md#a-second-factor), pairing and agent keys, Git credentials,
 registry logins and the webhook key with its signing secrets. **Treat it as secret** and encrypt it
 before it leaves the host. See [recovery](control-plane-recovery.md). After a

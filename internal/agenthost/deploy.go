@@ -63,6 +63,8 @@ type Deploying struct {
 	ShipBinds bool
 	// Mover moves stacks with their data. Nil leaves that out.
 	Mover Mover
+	// Files reads stacks' data. Nil leaves that out.
+	Files FileReader
 	// Storage checks storage that containers do not start without. Nil leaves
 	// that out.
 	Storage StorageChecker
@@ -77,6 +79,8 @@ type deployState struct {
 	draining bool // the agent is stopping: nothing new starts
 	uploads  counter
 	drafts   counter
+	// files holds the one listing or read of stacks' data that runs.
+	files chan struct{}
 	// unoffered is why Describe last left deploying out, or "".
 	unoffered string
 	snapshot  sync.Mutex // one change to the snapshot folders at a time
@@ -100,6 +104,9 @@ func (s *Service) EnableDeploy(d *Deploying) {
 	s.deploying.mu.Lock()
 	defer s.deploying.mu.Unlock()
 	s.deploying.deploy = d
+	if s.deploying.files == nil {
+		s.deploying.files = make(chan struct{}, 1)
+	}
 }
 
 // deployer returns what deploys, or refuses the call with a reason that says
@@ -150,6 +157,9 @@ func (s *Service) describeDeploy(ctx context.Context, out *agentapi.DescribeResp
 	out.Features = append(out.Features, agentapi.Feature_FEATURE_DEPLOY)
 	if info.Moves && d.Mover != nil {
 		out.Features = append(out.Features, agentapi.Feature_FEATURE_MOVE)
+	}
+	if info.Files && d.Files != nil {
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_FILES)
 	}
 	if info.Storage && d.Storage != nil {
 		out.Features = append(out.Features, agentapi.Feature_FEATURE_STORAGE)

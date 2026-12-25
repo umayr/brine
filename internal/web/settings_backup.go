@@ -55,6 +55,8 @@ type backupPageData struct {
 	CanRun         bool
 	DisabledReason string
 	Outcome        *backupOutcome
+	// Destinations are for the stacks' copies, not Brine's own.
+	Destinations *destinationsData
 }
 
 func backupTrigger(t string) string {
@@ -144,6 +146,7 @@ func (h *Handler) settingsBackup(w http.ResponseWriter, r *http.Request) {
 		data.Outcome = h.takeBackupOutcome(c.Value)
 		http.SetCookie(w, &http.Cookie{Name: backupResultCookie, Path: "/settings/backup", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 	}
+	data.Destinations = h.destinationsPanel(r)
 	h.render(w, r, "settings/backup.html", data)
 }
 

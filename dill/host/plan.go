@@ -131,4 +131,10 @@ type Plan struct {
 	// UncheckedSecrets names the granted secrets of a [Request.Draft] whose
 	// files are missing or not as granted, in name order.
 	UncheckedSecrets []string `json:",omitempty"`
+	// Commands are, of an [Up], those of jobs and snapshot blocks that are not
+	// what this host last deployed or ran, and of a [Job], those of the jobs it
+	// runs. CommandsLeftOut counts those past [MaxPlanCommands]. They are not
+	// part of Digest, which covers the recipe.
+	Commands        []PlanCommand `json:",omitempty"`
+	CommandsLeftOut int           `json:",omitempty"`
 }

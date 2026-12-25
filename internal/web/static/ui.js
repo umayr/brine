@@ -69,10 +69,11 @@
     element.replaceChildren(box);
   }
 
-  function filterLogLines(container, query) {
+  // off says which lines are left out whatever the query.
+  function filterLogLines(container, query, off = () => false) {
     const needle = query.toLowerCase();
     for (const line of container.children) {
-      line.hidden = !line.textContent.toLowerCase().includes(needle);
+      line.hidden = off(line) || !line.textContent.toLowerCase().includes(needle);
     }
   }
 
@@ -107,5 +108,31 @@
       const selection = root.getSelection(); selection.removeAllRanges(); selection.addRange(range);
       label.textContent = 'Selected: copy it with your keyboard';
     }
+  });
+})(typeof window === 'undefined' ? globalThis : window);
+
+// A form that htmx sends is never sent by the browser, which would put its
+// fields in the page address. htmx takes a new form a moment after it is shown:
+// a submit before that is held, then sent through htmx.
+(function (root) {
+  if (!root.document) return;
+  const held = new WeakSet();
+  root.addEventListener('submit', event => {
+    const { target: form, submitter } = event;
+    if (event.defaultPrevented || !form.matches('[hx-post], [hx-put], [hx-patch], [hx-delete]')) return;
+    event.preventDefault();
+    if (held.has(form)) return;
+    held.add(form);
+    const send = () => {
+      if (form.isConnected) {
+        root.htmx.process(form);
+        // How htmx learns which button was pressed.
+        submitter?.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+        form.requestSubmit(submitter);
+      }
+      held.delete(form);
+    };
+    if (root.document.readyState === 'loading') root.addEventListener('DOMContentLoaded', send, { once: true });
+    else setTimeout(send, root.htmx.config.defaultSettleDelay);
   });
 })(typeof window === 'undefined' ? globalThis : window);

@@ -21,6 +21,9 @@ expire. It is bound to the stack's target: after moving the stack, save it again
 The job runs like [Run job](deploying.md#jobs), with current files, variables and
 secrets; the services it depends on must be running.
 
+The [restic and rclone blocks](offsite-backups.md) give a ready-made job that
+does all of the following.
+
 ## What the command must do
 
 - Write to a temporary name, then rename, so a failed run never looks like a

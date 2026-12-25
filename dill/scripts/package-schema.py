@@ -10,6 +10,8 @@ import tempfile
 import zipfile
 
 root = Path(__file__).resolve().parent.parent
+# The schema and the blocks published beside it.
+MODULES = ['dill.pkl', 'offsite.pkl', 'rclone.pkl', 'restic.pkl']
 parser = argparse.ArgumentParser()
 parser.add_argument('--version', required=True)
 parser.add_argument('--output', required=True, type=Path)
@@ -28,9 +30,10 @@ with tempfile.TemporaryDirectory() as td:
     if count != 1:
         raise SystemExit('cannot stamp PklProject version')
     (stage / 'PklProject').write_text(project)
-    shutil.copyfile(root / 'dill.pkl', stage / 'dill.pkl')
+    for module in MODULES:
+        shutil.copyfile(root / module, stage / module)
     subprocess.run([pkl, 'project', 'package', str(stage), '--output-path', str(args.output.resolve()), '--skip-publish-check'], check=True)
 archive = args.output / f'dill@{args.version}.zip'
 with zipfile.ZipFile(archive) as z:
-    if z.namelist() != ['dill.pkl']:
+    if sorted(z.namelist()) != MODULES:
         raise SystemExit(f'unexpected archive contents: {z.namelist()}')

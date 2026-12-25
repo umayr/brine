@@ -70,7 +70,7 @@ func acquireAt(ctx context.Context, dir *os.File, key [32]byte, mode int) (*Lock
 }
 
 func acquire(ctx context.Context, open func(string) (int, error), key [32]byte, mode int, wait bool) (*Lock, error) {
-	name := hex.EncodeToString(key[:]) + ".lock"
+	name := lockName(key)
 	fd, err := open(name)
 	if err != nil {
 		return nil, fmt.Errorf("open stack lock: %w", err)
@@ -140,6 +140,14 @@ func tryAcquireAt(dir *os.File, key [32]byte, mode int) (*Lock, error) {
 		return unix.Openat(int(dir.Fd()), name, unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0600)
 	}, key, mode, false)
 }
+
+// ExistsAt reports whether a lock for key was ever taken in dir.
+func ExistsAt(dir *os.File, key [32]byte) bool {
+	var stat unix.Stat_t
+	return dir != nil && unix.Fstatat(int(dir.Fd()), lockName(key), &stat, unix.AT_SYMLINK_NOFOLLOW) == nil
+}
+
+func lockName(key [32]byte) string { return hex.EncodeToString(key[:]) + ".lock" }
 
 // Release unlocks without removing the persistent lock file. Do not call
 // concurrently or use the lock after release.

@@ -10,6 +10,10 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   restart is not resumed.
 - No prune: only [unused images](containers.md#disk-usage) are removed, after a
   review. Volumes, containers and build cache are not.
+- [Logs](containers.md#logs) can be read only of containers that exist, so a
+  replaced or removed one takes its lines with it. A host with an older agent
+  gives no times: its stacks' lines are in the order they arrive, and no span of
+  time can be saved.
 - [Shared networks](containers.md#shared-networks) are bridge networks with an
   IPv4 subnet of your choice; IPv6 addresses are the engine's. A subnet is
   checked against the host's main route table only: routes that a VPN keeps in a
@@ -57,6 +61,8 @@ after every reboot. Plan warns; use `"always"`
 ([the table](../dill/docs/recipe.md)). The catalog's apps keep `unless-stopped`:
 with `"always"`, Docker would start after a reboot what you stopped.
 
+- The [restic and rclone blocks](offsite-backups.md) need a rootful engine.
+
 ## Bringing a running app in misses some settings
 
 - **You see:** blockers or notes on New stack: more than one copy of a service,
@@ -103,6 +109,18 @@ with `"always"`, Docker would start after a reboot what you stopped.
   `docker start`, and a volume prune can remove it. The agent's own note still
   stops deploys then, but not `dill`.
 - SELinux hosts and Docker with user namespaces are untested (may).
+
+## What the Files tab does not show
+
+- A stack without containers shows nothing: Brine finds the data by what containers
+  have mounted. Data of a stack that was taken down is still there.
+- Volumes with another driver or with options, and single mounted files, cannot be
+  opened.
+- A file that an app writes meanwhile can arrive part old and part new. What is
+  added to it is left out, and one that gets shorter fails.
+- Holes in a file are sent as zeros, and hard links as separate files, so a folder
+  can be larger than on disk.
+- SELinux hosts are untested (may).
 
 ## Pruning deletes what Dill keeps
 

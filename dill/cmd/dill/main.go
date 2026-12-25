@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/datareader"
 	"github.com/umayr/brine/dill/internal/log"
 	"github.com/umayr/brine/dill/internal/schema"
 )
@@ -50,6 +51,10 @@ func main() {
 	// that Dill would otherwise interpret as global verbosity options.
 	if code, handled := runExternalCommand(os.Args[1:]); handled {
 		os.Exit(code)
+	}
+	// Not in the usage text: the helper container that reads a stack's data runs it.
+	if len(os.Args) > 1 && os.Args[1] == datareader.Command {
+		os.Exit(datareader.Main("/data", os.Args[2:], os.Stdout, os.Stderr))
 	}
 	verbosity, remaining := logger.ParseVerbosity(os.Args[1:])
 	logger.Init(verbosity)

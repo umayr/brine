@@ -88,6 +88,13 @@ const (
 	ReasonCopyFailed  Reason = "copy_failed"
 	ReasonCopyDiffers Reason = "copy_differs"
 
+	// ReasonFileRefused is a file of a stack that is not read: a link, a device,
+	// one over the limit or one that changed meanwhile. Detail says which.
+	ReasonFileRefused Reason = "file_refused"
+	// ReasonReadFailed is a listing or a read of a stack's data that did not
+	// complete.
+	ReasonReadFailed Reason = "read_failed"
+
 	// While running.
 	ReasonEngineUnavailable Reason = "engine_unavailable"
 	ReasonEngineError       Reason = "engine_error"

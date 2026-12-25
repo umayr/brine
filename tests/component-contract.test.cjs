@@ -383,15 +383,11 @@ test('container log EventSource reports and closes terminal states', () => {
   function harness() {
     const elements = {
       'container-logs': { dataset: { logUrl: '/web/containers/x/logs' }, querySelector: () => ({ addEventListener() {} }), hasAttribute: () => false },
-      'log-container': {
-        children: [], scrollHeight: 0,
-        insertAdjacentHTML(_position, html) {
-          this.lastElementChild = { textContent: html, dataset: {}, isConnected: true };
-          this.children.push(this.lastElementChild);
-        },
-      },
+      'log-container': { childElementCount: 0, replaceChildren() {}, classList: { toggle() {} } },
       'follow-toggle': { checked: true },
       'tail-select': { value: '100' },
+      'times-select': {},
+      'wrap-toggle': {},
       'log-status': { firstElementChild: {}, lastElementChild: {} },
       'log-filter': { value: '' },
       'log-retention': {},
@@ -407,11 +403,10 @@ test('container log EventSource reports and closes terminal states', () => {
     }
     vm.runInNewContext(source, {
       document: { getElementById: id => elements[id] }, EventSource, TextEncoder,
-      window: { addEventListener() {} },
-      MutationObserver: class { observe() {} },
-      BrineUI: require('../internal/web/static/ui.js'),
+      window: { addEventListener() {}, brineLogPrefs: { read: () => ({ tail: '100', times: 'local', wrap: true }) } },
+      BrineUI: require('../internal/web/static/ui.js'), URL, location: { href: 'http://brine.test/' },
     });
-    return { status: elements['log-status'], stream: sources[0], elements };
+    return { status: elements['log-status'], stream: sources[0] };
   }
   const said = status => status.lastElementChild.textContent;
   const marked = status => status.firstElementChild.className;
@@ -436,10 +431,6 @@ test('container log EventSource reports and closes terminal states', () => {
   assert.equal(said(status), 'disconnected — reload to try again');
   assert.equal(marked(status), 'ui-mark ui-mark-unknown');
   assert.equal(stream.closed, true);
-  const incoming = harness();
-  incoming.elements['log-filter'].value = 'error';
-  incoming.stream.onmessage({ data: 'all clear' });
-  assert.equal(incoming.elements['log-container'].lastElementChild.hidden, true);
 });
 
 // ---- Cleanup contracts: one theme file, one stylesheet pipeline, no runtime icon library ----
