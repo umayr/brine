@@ -127,11 +127,11 @@ recorded**, never zero.
 - The owner can set there how many days are kept: older samples are deleted at
   once and every hour. An older Brine does not know the setting and deletes
   nothing.
-- The owner clears samples older than 7,
-  30, 90 or 180 days or 1 year, per host or all, after a preview. The file does
-  not shrink. API: `GET /api/metrics-history/clear?host=&older_than_days=` to
-  preview, `POST /api/metrics-history/clear` with
-  `{"host":"","older_than_days":90}` (empty `host` is all).
+- The owner clears samples older than 7, 30, 90 or 180 days or 1 year, per host
+  or all, after a preview. The file does not shrink. API:
+  `GET /api/metrics-history/clear?host=&older_than_days=` to preview,
+  `POST /api/metrics-history/clear` with `{"host":"","older_than_days":90}`
+  (empty `host` is all).
 - A host revoked and paired again starts a new history; old samples are kept but
   not shown.
 - The flags take effect at restart. Turning history off keeps the file. A custom
