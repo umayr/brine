@@ -1,7 +1,6 @@
 package web
 
 import (
-	"embed"
 	"io/fs"
 	"net/http"
 
@@ -9,9 +8,6 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/httpx"
 )
-
-//go:embed static
-var staticFS embed.FS
 
 // Mount registers all web routes on r.
 func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
@@ -40,6 +36,9 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		if staticSub, err := fs.Sub(source, "static"); err == nil {
 			staticHandler = http.StripPrefix("/static/", http.FileServer(http.FS(staticSub)))
 		}
+	}
+	if !h.dev {
+		staticHandler = serveEmbedded(staticHandler)
 	}
 	// Require revalidation so a long-running browser session sees updated assets
 	// after a rebuild or upgrade. This applies to embedded and dev files alike.
