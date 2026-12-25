@@ -281,6 +281,9 @@ enum Feature {
   // FEATURE_DESCRIBE_PROJECTS is listed, with deploy access, when the agent
   // serves DescribeProjects.
   FEATURE_DESCRIBE_PROJECTS = 20;
+  // FEATURE_PODMAN_STATS is listed on Podman when GetContainerStats has the CPU
+  // there too. An agent without it lists FEATURE_CONTAINER_STATS all the same.
+  FEATURE_PODMAN_STATS = 21;
 }
 
 message DescribeRequest {}

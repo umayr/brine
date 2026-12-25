@@ -210,6 +210,9 @@ const (
 	// FEATURE_DESCRIBE_PROJECTS is listed, with deploy access, when the agent
 	// serves DescribeProjects.
 	Feature_FEATURE_DESCRIBE_PROJECTS Feature = 20
+	// FEATURE_PODMAN_STATS is listed on Podman when GetContainerStats has the CPU
+	// there too. An agent without it lists FEATURE_CONTAINER_STATS all the same.
+	Feature_FEATURE_PODMAN_STATS Feature = 21
 )
 
 // Enum value maps for Feature.
@@ -236,6 +239,7 @@ var (
 		16: "FEATURE_STORAGE",
 		19: "FEATURE_LOG_TIMES",
 		20: "FEATURE_DESCRIBE_PROJECTS",
+		21: "FEATURE_PODMAN_STATS",
 	}
 	Feature_value = map[string]int32{
 		"FEATURE_UNSPECIFIED":          0,
@@ -259,6 +263,7 @@ var (
 		"FEATURE_STORAGE":              16,
 		"FEATURE_LOG_TIMES":            19,
 		"FEATURE_DESCRIBE_PROJECTS":    20,
+		"FEATURE_PODMAN_STATS":         21,
 	}
 )
 
@@ -13904,7 +13909,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"EngineKind\x12\x1b\n" +
 	"\x17ENGINE_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12ENGINE_KIND_DOCKER\x10\x01\x12\x16\n" +
-	"\x12ENGINE_KIND_PODMAN\x10\x02*\x9c\x04\n" +
+	"\x12ENGINE_KIND_PODMAN\x10\x02*\xb6\x04\n" +
 	"\aFeature\x12\x17\n" +
 	"\x13FEATURE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14FEATURE_HOST_METRICS\x10\x01\x12\x1b\n" +
@@ -13927,7 +13932,8 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\rFEATURE_FILES\x10\x12\x12\x13\n" +
 	"\x0fFEATURE_STORAGE\x10\x10\x12\x15\n" +
 	"\x11FEATURE_LOG_TIMES\x10\x13\x12\x1d\n" +
-	"\x19FEATURE_DESCRIBE_PROJECTS\x10\x14*\x88\x01\n" +
+	"\x19FEATURE_DESCRIBE_PROJECTS\x10\x14\x12\x18\n" +
+	"\x14FEATURE_PODMAN_STATS\x10\x15*\x88\x01\n" +
 	"\x0fContainerChange\x12 \n" +
 	"\x1cCONTAINER_CHANGE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16CONTAINER_CHANGE_START\x10\x01\x12\x19\n" +

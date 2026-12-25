@@ -64,6 +64,39 @@ type metricStats struct {
 	} `json:"networks"`
 }
 
+// cpuWindow is the time between two readings of an engine that compares none.
+// Tests shorten it.
+var cpuWindow = time.Second
+
+// cpuBetween is the CPU a container used between two readings, 100 for one core.
+func cpuBetween(first, later *metricStats) *float64 {
+	passed := later.Read.Sub(first.Read)
+	if first.CPU.Usage.Total == nil || later.CPU.Usage.Total == nil || *later.CPU.Usage.Total < *first.CPU.Usage.Total || passed <= 0 {
+		return nil
+	}
+	value := float64(*later.CPU.Usage.Total-*first.CPU.Usage.Total) / float64(passed) * 100
+	return &value
+}
+
+// readStats is one reading, or nil.
+func (e *DockerEngine) readStats(ctx context.Context, id string) *metricStats {
+	response, err := e.cli.ContainerStats(ctx, id, false)
+	if err != nil {
+		return nil
+	}
+	defer response.Body.Close()
+	const max = 256 * 1024
+	data, err := io.ReadAll(io.LimitReader(response.Body, max+1))
+	if err != nil || len(data) > max {
+		return nil
+	}
+	var s *metricStats
+	if json.Unmarshal(data, &s) != nil {
+		return nil
+	}
+	return s
+}
+
 func (e *DockerEngine) ReadContainerMetrics(ctx context.Context, id string) (ContainerMetrics, error) {
 	if e == nil || !IsSharedRead(ctx) {
 		return e.readContainerMetrics(ctx, id)
@@ -99,19 +132,21 @@ func (e *DockerEngine) readContainerMetrics(ctx context.Context, id string) (Con
 	if !inspected.State.Running || inspected.State.Paused || inspected.State.Restarting || inspected.State.Status != "running" {
 		return m, nil
 	}
-	response, err := e.cli.ContainerStats(ctx, id, false)
-	if err != nil {
+	s := e.readStats(ctx, id)
+	if s == nil {
 		return m, nil
 	}
-	defer response.Body.Close()
-	const max = 256 * 1024
-	data, err := io.ReadAll(io.LimitReader(response.Body, max+1))
-	if err != nil || len(data) > max {
-		return m, nil
-	}
-	var s *metricStats
-	if json.Unmarshal(data, &s) != nil || s == nil {
-		return m, nil
+	if s.Previous.System == nil && s.CPU.Usage.Total != nil && !s.Read.IsZero() {
+		// Podman: one reading has no earlier one to compare with, and its system
+		// total leaves out idle time, so the share is of the time that passed.
+		select {
+		case <-time.After(cpuWindow):
+		case <-ctx.Done():
+		}
+		if later := e.readStats(ctx, id); later != nil {
+			m.CPUPercent = cpuBetween(s, later)
+			s = later
+		}
 	}
 	m.SampleAt = s.Read
 	m.MemoryUsage, m.MemoryLimit = s.Memory.Usage, s.Memory.Limit

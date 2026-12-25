@@ -28,7 +28,8 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   table of its own, as Tailscale does, are not seen.
 - That a stack names a network as external is known from its plans and deploys.
   A recipe never planned on the host does not stop its network being removed.
-- No container stats where the engine reports none (Podman without cgroups).
+- No container stats where the engine reports none (Podman without cgroups), or on
+  a Podman host with an older agent.
 - [Saved registry logins](deploying.md#private-registries) are for deploys,
   updates and update checks. A pull from the **Images** page and the `dill`
   program do not use them. A Docker Hub login is not used to pull where Docker has
