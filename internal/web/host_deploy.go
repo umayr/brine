@@ -770,7 +770,9 @@ func fallbackText(f string) string {
 	return ""
 }
 
-func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordView {
+// recordView is what a page says of rec. records are those of its stack, or nil
+// when they cannot be read, which leaves what changed unsaid.
+func (h *Handler) recordView(rec *hostdeploy.Record, records []*hostdeploy.Record, csrf string) *hostRecordView {
 	v := &hostRecordView{
 		Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, CSRF: csrf,
 		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback),
@@ -783,8 +785,7 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		v.PlannedBy = plannerName(rec)
 	}
 	v.Job, v.Retry = rec.Job()
-	// Records that cannot be read leave the change unsaid.
-	if records, err := h.ownRecords(rec.Stack); err == nil {
+	if records != nil {
 		v.Changes = changesOf(rec, records)
 		v.GoBackName = goBackName(rec, records)
 	}
@@ -1598,7 +1599,8 @@ func (h *Handler) writeRecord(w http.ResponseWriter, r *http.Request, rec *hostd
 		h.hostNotice(w, r, h.hostMessage(err))
 		return
 	}
-	v := h.recordView(rec, h.csrf(r))
+	records, _ := h.ownRecords(rec.Stack)
+	v := h.recordView(rec, records, h.csrf(r))
 	v.limit(mayOf(r))
 	if err != nil {
 		n := h.hostMessage(err)
@@ -1665,6 +1667,10 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	host, _ := h.deployHost(stack)
+	whole := all
+	if unreadable != nil {
+		whole = nil
+	}
 	data := struct {
 		Stack, HostName string
 		Rows            []*hostRecordView
@@ -1695,7 +1701,7 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 			if fresh != nil {
 				rec = fresh
 			}
-			v := h.recordView(rec, h.csrf(r))
+			v := h.recordView(rec, whole, h.csrf(r))
 			if err != nil {
 				n := h.hostMessage(err)
 				v.Unavailable = n.Title + ". " + n.Text
@@ -1707,7 +1713,7 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 			}
 			continue
 		}
-		v := h.recordView(rec, h.csrf(r))
+		v := h.recordView(rec, whole, h.csrf(r))
 		data.Rows = append(data.Rows, v)
 	}
 	refusals, err := h.ruleRefusals(r.Context(), stack)

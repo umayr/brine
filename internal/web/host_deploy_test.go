@@ -687,7 +687,7 @@ func TestKeptResourceIsNotShownAsFailed(t *testing.T) {
 		{Resource: &agentapi.DeployResource{Kind: "network", Name: "web"}, Verb: "remove", State: "kept"},
 	}})
 	rec.Result = res
-	v := r.handler.recordView(rec, "")
+	v := r.handler.recordView(rec, nil, "")
 	if len(v.Resources) != 2 || v.Resources[1].State != "kept" || v.Label != "Succeeded" || v.Action != "Down" {
 		t.Fatalf("%+v", v)
 	}
