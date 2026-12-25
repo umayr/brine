@@ -111,7 +111,8 @@ jobs:
         if: matrix.mode == 'rootful'
         run: |
           python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
-          echo "DILL_PKL_PATH=$RUNNER_TEMP/pkl" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pkl" --version
       - name: Move data between Docker and both Podmans
         if: matrix.mode == 'rootful'
         timeout-minutes: 8
