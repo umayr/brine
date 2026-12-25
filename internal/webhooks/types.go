@@ -104,6 +104,7 @@ type Config struct {
 	AllowPrivateCIDRs []string // Explicit operator egress allowlist, not browser-controlled.
 	MaxPending        int
 	Retention         time.Duration
+	RunTimeout        time.Duration    // how long a request's action may take; 0 is 30 minutes
 	Now               func() time.Time // for tests; nil is the clock
 }
 

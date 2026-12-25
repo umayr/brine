@@ -191,3 +191,37 @@ func TestScheduleTheClocksSkippedLeavesARecord(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// limitDispatcher keeps how long each action was given.
+type limitDispatcher struct {
+	testDispatcher
+	given map[string]time.Duration
+}
+
+func (d *limitDispatcher) Execute(ctx context.Context, t Trigger, r IncomingRequest) TriggerResult {
+	deadline, _ := ctx.Deadline()
+	d.given[t.Action] = time.Until(deadline).Round(time.Minute)
+	return TriggerResult{Status: "completed", Outcome: "success"}
+}
+
+func TestRequestsGetTheDeployLimit(t *testing.T) {
+	ctx, s := context.Background(), testService(t, 10)
+	s.cfg.RunTimeout = 45 * time.Minute
+	now := time.Date(2030, 1, 1, 2, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	saveBackup(t, s, backupSchedule("a", "03:00"))
+	dailyTrigger(t, s, "b", "03:00")
+	now = now.Add(time.Hour)
+	if e := s.queueSchedules(ctx, now); e != nil {
+		t.Fatal(e)
+	}
+	d := &limitDispatcher{given: map[string]time.Duration{}}
+	for range 2 {
+		if ran, e := s.executeOne(ctx, d); !ran || e != nil {
+			t.Fatal(ran, e)
+		}
+	}
+	if d.given["restart"] != 45*time.Minute || d.given[ActionBackup] != backupRunTimeout {
+		t.Fatal(d.given)
+	}
+}

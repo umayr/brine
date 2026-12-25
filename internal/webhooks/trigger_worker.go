@@ -271,7 +271,7 @@ func (s *Service) startOne(ctx context.Context, d TriggerDispatcher) (bool, erro
 // run dispatches one claimed request and records how it ended.
 func (s *Service) run(ctx context.Context, d TriggerDispatcher, r IncomingRequest, t Trigger) {
 	result := TriggerResult{Status: "rejected", Reason: "admission_denied"}
-	timeout := 6 * time.Minute
+	timeout := s.cfg.RunTimeout
 	if t.Action == ActionBackup {
 		timeout = backupRunTimeout
 	}

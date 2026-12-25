@@ -47,6 +47,9 @@ offered. Stop, start and restart need a target that lists them.
 - Deploys follow the stack's
   [automatic rollback](going-back.md#automatic-deploys) setting.
 
+A request may take as long as `--deploy-timeout` (30 minutes), fetching images
+included; a backup, two hours.
+
 Nothing is retried after a refusal. Refusals appear in Activity and the log. Source
 that [an agent wrote](agents.md) is refused (`agent_source_not_planned`) until a
 person's apply of it on the stack's page has succeeded, for every action, a plan and a

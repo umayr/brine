@@ -107,6 +107,9 @@ func Open(cfg Config) (*Service, error) {
 	if cfg.Retention == 0 {
 		cfg.Retention = 7 * 24 * time.Hour
 	}
+	if cfg.RunTimeout == 0 {
+		cfg.RunTimeout = 30 * time.Minute
+	}
 	if cfg.Retention < 24*time.Hour || cfg.Retention > 90*24*time.Hour {
 		return nil, ErrInvalid
 	}
