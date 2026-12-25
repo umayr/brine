@@ -209,8 +209,8 @@ provider.
 
 ## Sign-in
 
-- Cookie is `HttpOnly`, `SameSite=Lax`; add `--secure-cookies` behind TLS. Brine
-  does not terminate TLS.
+- Cookie is `HttpOnly`, `SameSite=Lax`; add `--secure-cookies` behind TLS; an
+  `https` `--public-url` does the same. Brine does not terminate TLS.
 - Passwords need at least 15 characters. **Settings → General** changes user name,
   password, API token and metrics key, each confirming your password. A sign-in
   change signs out all sessions and revokes the metrics key (the token stays).

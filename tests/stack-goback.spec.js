@@ -50,6 +50,14 @@ for (const theme of ['dark', 'light']) {
         const back = page.locator('#stack-host-history').getByRole('button', { name: /^Go back to / });
         await expect(back.first()).toBeVisible();
         expect(await overflow(page)).toBeLessThanOrEqual(0);
+        // A record is one line until its details are asked for, by keyboard too.
+        const record = page.locator('#stack-host-history [data-host-record]').last();
+        const table = record.locator('.stack-host-record-body');
+        await expect(table).toBeHidden();
+        await record.getByRole('button', { name: /^Details/ }).press('Enter');
+        await expect(table).toBeVisible();
+        expect(await overflow(page)).toBeLessThanOrEqual(0);
+        await page.locator('#stack-host-history').screenshot({ path: info.outputPath('history.png') });
         await back.last().click();
         const review = page.locator('[data-host-review]');
         // With volumes, the data warning says it once; the other banner does not repeat it.

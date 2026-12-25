@@ -70,7 +70,7 @@ func TestSeveralAppsAreMadeEachOnItsOwn(t *testing.T) {
 	changed.Containers[0].Inspect.ID = "another"
 	f.engine.Projects["blog"] = changed
 	made := f.send(f.submit(owner, severalMake, all))
-	contains(t, made.Body.String(), `href="/stacks/store/edit?brought=shop"`, "Read it again", "A stack named web exists.", "Bring it in on its own")
+	contains(t, made.Body.String(), `href="/stacks/store?brought=shop"`, "Read it again", "A stack named web exists.", "Bring it in on its own")
 	if f.engine.Calls() != 2 || strings.Contains(made.Body.String(), appSentinel) {
 		t.Fatal(f.engine.Calls(), made.Body)
 	}
@@ -154,7 +154,7 @@ func TestPartOfAnAppIsMadeWithoutTheRest(t *testing.T) {
 	other["service"] = nil
 	contains(t, f.send(f.submit(owner, "/web/compose/running", other)).Body.String(), "Choose at least one service")
 	created := f.send(f.submit(owner, "/web/compose/running/stacks", form))
-	if got := created.Header().Get("HX-Redirect"); got != "/stacks/shop/edit?brought=shop&service=db&service=worker" {
+	if got := created.Header().Get("HX-Redirect"); got != "/stacks/shop?brought=shop&service=db&service=worker" {
 		t.Fatal(got, created.Body)
 	}
 	next := f.send(f.as(owner, false, http.MethodGet, created.Header().Get("HX-Redirect"))).Body.String()
@@ -201,7 +201,7 @@ func TestAppsOfAPairedHostAreBroughtIn(t *testing.T) {
 	for _, found := range regexp.MustCompile(`name="version" value="([0-9a-f]*)"`).FindAllStringSubmatch(review, -1) {
 		all.Add("version", found[1])
 	}
-	contains(t, f.send(f.submit(owner, severalMake, all)).Body.String(), `href="/stacks/blog/edit?brought=blog"`, `href="/stacks/shop/edit?brought=shop"`)
+	contains(t, f.send(f.submit(owner, severalMake, all)).Body.String(), `href="/stacks/blog?brought=blog"`, `href="/stacks/shop?brought=shop"`)
 	for _, name := range []string{"data", "blog", "shop"} {
 		if st, err := f.s.store.Get(name); err != nil || st.Host != host {
 			t.Errorf("%s: %+v %v", name, st, err)

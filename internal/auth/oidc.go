@@ -63,14 +63,17 @@ type OIDCConfig struct {
 	GroupsClaim                                   string
 }
 
-// Set reports whether any of it was given.
-func (c OIDCConfig) Set() bool { return c != (OIDCConfig{}) }
+// Set reports whether any of it was given besides the public address, which
+// Brine uses without a provider too.
+func (c OIDCConfig) Set() bool {
+	c.PublicURL = ""
+	return c != (OIDCConfig{})
+}
 
 type provider struct {
 	cfg              OIDCConfig
 	issuer, redirect string
 	secret           string
-	https            bool // Brine is reached over HTTPS
 	client           *http.Client
 
 	mu      sync.Mutex
@@ -189,6 +192,19 @@ func (b bounded) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
+// SetPublicURL is startup-only: it says which address people open Brine at.
+func (a *Authenticator) SetPublicURL(address string) error {
+	public, err := webAddress("--public-url", address)
+	if err != nil {
+		return err
+	}
+	if public.Path != "" && public.Path != "/" {
+		return errors.New("--public-url is Brine's address without a path")
+	}
+	a.public = public
+	return nil
+}
+
 // EnableOIDC is startup-only: it turns on sign-in through cfg's provider. The
 // provider is not asked anything until someone signs in, so that Brine starts
 // without it.
@@ -199,12 +215,8 @@ func (a *Authenticator) EnableOIDC(cfg OIDCConfig) error {
 	if cfg.PublicURL == "" || cfg.Issuer == "" || cfg.ClientID == "" || cfg.ClientSecretFile == "" {
 		return errors.New("sign-in through a provider needs --public-url, --oidc-issuer, --oidc-client-id and --oidc-client-secret-file")
 	}
-	public, err := webAddress("--public-url", cfg.PublicURL)
-	if err != nil {
+	if err := a.SetPublicURL(cfg.PublicURL); err != nil {
 		return err
-	}
-	if public.Path != "" && public.Path != "/" {
-		return errors.New("--public-url is Brine's address without a path")
 	}
 	issuer, err := webAddress("--oidc-issuer", cfg.Issuer)
 	if err != nil {
@@ -221,9 +233,8 @@ func (a *Authenticator) EnableOIDC(cfg OIDCConfig) error {
 		cfg: cfg,
 		// As given: the provider must name itself with exactly this.
 		issuer:   cfg.Issuer,
-		redirect: public.Scheme + "://" + public.Host + ssoCallbackPath,
+		redirect: a.public.Scheme + "://" + a.public.Host + ssoCallbackPath,
 		secret:   secret,
-		https:    public.Scheme == "https",
 		flows:    map[[sha256.Size]byte]*list.Element{},
 		order:    list.New(),
 	}
@@ -347,7 +358,7 @@ func (p *provider) take(cookie string) *flow {
 }
 
 func (p *provider) flowCookie(value string, secure bool, maxAge int) *http.Cookie {
-	return &http.Cookie{Name: flowCookie, Value: value, Path: ssoStartPath, HttpOnly: true, Secure: secure || p.https, SameSite: http.SameSiteLaxMode, MaxAge: maxAge}
+	return &http.Cookie{Name: flowCookie, Value: value, Path: ssoStartPath, HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, MaxAge: maxAge}
 }
 
 // HandleSSOStart sends the browser to the provider.
@@ -388,7 +399,7 @@ func (a *Authenticator) HandleSSOStart(w http.ResponseWriter, r *http.Request) {
 	}
 	cookie, f := random[0], &flow{state: random[1], nonce: random[2], verifier: oauth2.GenerateVerifier(), next: next, from: network(clientIP(r)), expires: a.now().Add(flowLife)}
 	p.keep(cookie, f)
-	http.SetCookie(w, p.flowCookie(cookie, a.secure, int(flowLife/time.Second)))
+	http.SetCookie(w, p.flowCookie(cookie, a.secureCookies(), int(flowLife/time.Second)))
 	options := []oauth2.AuthCodeOption{oidc.Nonce(f.nonce), oauth2.S256ChallengeOption(f.verifier)}
 	// "Sign in again" asks the provider for the person, not only for its own
 	// memory of them. Whether it did is told by auth_time alone. max_age is not
@@ -436,7 +447,7 @@ func (a *Authenticator) HandleSSOCallback(w http.ResponseWriter, r *http.Request
 		http.Error(w, "too many login attempts, try again later", http.StatusTooManyRequests)
 		return
 	}
-	http.SetCookie(w, p.flowCookie("", a.secure, -1))
+	http.SetCookie(w, p.flowCookie("", a.secureCookies(), -1))
 
 	outcome := func(page, handle, reason string) {
 		if handle != "" {
@@ -479,7 +490,7 @@ func (a *Authenticator) HandleSSOCallback(w http.ResponseWriter, r *http.Request
 	}
 	noteIdentity(r.Context(), "login", handle)
 	noteRole(r.Context(), a.roleOfSession(id))
-	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: id, Path: "/", HttpOnly: true, Secure: a.secure || p.https, SameSite: http.SameSiteLaxMode, MaxAge: int(a.ttl / time.Second)})
+	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: id, Path: "/", HttpOnly: true, Secure: a.secureCookies(), SameSite: http.SameSiteLaxMode, MaxAge: int(a.ttl / time.Second)})
 	http.Redirect(w, r, pending.next, http.StatusSeeOther)
 }
 

@@ -42,10 +42,10 @@ test.describe('deployed revision on the stack status line', () => {
     await expect(ahead(page)).toHaveCount(0);
   });
 
-  test('source ahead of the deployed revision links to Plan', async ({ page }) => {
+  test('source changed since the deploy links to Plan', async ({ page }) => {
     await page.goto(base + '/stacks/homepage');
     await expect(deployed(page)).toHaveText(/^deployed r2/);
-    await expect(ahead(page)).toContainText('r4 not deployed');
+    await expect(ahead(page)).toContainText('Not deployed: the saved source differs from the last deploy');
     await ahead(page).getByRole('button', { name: 'Plan' }).click();
     await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#panel-Plan')).toBeVisible();
@@ -71,13 +71,15 @@ test.describe('deployed revision on the stack status line', () => {
     await page.goto(base + '/stacks/archive');
     await expect(deployed(page)).toHaveText('never deployed');
     await expect(ahead(page)).toHaveCount(0);
+    await expect(page.locator('#stack-not-deployed')).toBeVisible();
+    await expect(page.locator('#host-update-button')).toHaveAttribute('data-tip', 'Nothing to update: this stack was never deployed. Plan it first.');
   });
 
   test('a failed deploy keeps the previous marker and the failure stays visible', async ({ page }) => {
     await page.goto(base + '/stacks/billing');
     await expect(deployed(page)).toHaveText(/^deployed r1/);
-    await expect(ahead(page)).toContainText('r2 not deployed');
-    await expect(page.locator('#stack-news')).toContainText('Last deploy failed');
+    await expect(ahead(page)).toContainText('Not deployed: the saved source differs from the last deploy');
+    await expect(page.locator('#stack-news')).toContainText('Deploy failed');
     await page.locator('#stack-details > summary').click();
     await expect(page.locator('#stack-deploy-facts')).toContainText('last deploy failed');
   });
@@ -90,10 +92,10 @@ test.describe('deployed revision on the stack status line', () => {
     await expect(page.locator('#stack-deployed-note')).toHaveText('last deployed r2');
   });
 
-  test('unretained edits after the deployed revision are not called deployed', async ({ page }) => {
+  test('edits no revision was kept of are not called deployed', async ({ page }) => {
     await page.goto(base + '/stacks/search');
     await expect(deployed(page)).toHaveText(/^deployed r2/);
-    await expect(ahead(page)).toContainText('unretained edits not deployed');
+    await expect(ahead(page)).toContainText('Not deployed: the saved source differs from the last deploy');
   });
 
   test('Git stacks make no claim about a retained revision', async ({ page }) => {

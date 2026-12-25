@@ -220,7 +220,7 @@ func (h *Handler) bringCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	recipe := r.PostFormValue("filecontent")
 	if recipe == "" {
-		refuse("The recipe is empty.")
+		refuse("The stack file is empty.")
 		return
 	}
 	start, why := h.bringStartOf(r)
@@ -252,19 +252,19 @@ func (h *Handler) bringCreate(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// broughtLink is the editor of a stack just made, with what is left to do.
+// broughtLink is the page of a stack just made, with what is left to do.
 func broughtLink(app dill.App, running dill.Running) string {
 	query := url.Values{"brought": {app.Project}}
 	if len(app.Services) < len(running.Services) {
 		query["service"] = app.Services
 	}
-	return "/stacks/" + app.Name + "/edit?" + query.Encode()
+	return "/stacks/" + app.Name + "?" + query.Encode()
 }
 
 var composeService = regexp.MustCompile(`^[a-zA-Z0-9._-]{1,128}$`)
 
 // broughtFrom is the project a stack just made was read from, and the services
-// when it was a part of it, for the editor's next steps.
+// when it was a part of it, for its page's next steps.
 func broughtFrom(r *http.Request) (project, services string) {
 	query := r.URL.Query()
 	project = query.Get("brought")

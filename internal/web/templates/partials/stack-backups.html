@@ -3,7 +3,7 @@
   {{if .Notice}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>{{.Notice}}</span>{{template "ui/alert-close"}}{{end}}
   {{with .Destination}}
   <section class="ui-panel variables-panel" aria-labelledby="backup-destination-title" data-backup-destination>
-    <div class="variables-panel-header"><div><h2 id="backup-destination-title" class="stack-panel-title">Destination</h2><p class="stack-help">For a recipe that uses the <code>restic</code> or <code>rclone</code> blocks. Choosing sets ordinary <a href="/stacks/{{.Stack}}#variables">variables and secret bindings</a>. Nothing is deployed.</p></div></div>
+    <div class="variables-panel-header"><div><h2 id="backup-destination-title" class="stack-panel-title">Destination</h2><p class="stack-help">For a stack file that uses the <code>restic</code> or <code>rclone</code> blocks. Choosing sets ordinary <a href="/stacks/{{.Stack}}#variables">variables and secret bindings</a>. Nothing is deployed.</p></div></div>
     {{if .Unavailable}}<div class="stack-inset">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>{{.Unavailable}}</span>{{template "ui/alert-close"}}</div>
     {{else}}
     <div class="stack-inset">

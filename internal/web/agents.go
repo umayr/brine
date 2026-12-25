@@ -372,9 +372,9 @@ func (h *Handler) draftFindings(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case found.Valid:
 	case found.NeedsNetwork:
-		data.Unchecked = "the recipe needs something from the network"
+		data.Unchecked = "the stack file needs something from the network"
 	default:
-		data.Unchecked = "the recipe is not valid"
+		data.Unchecked = "the stack file is not valid"
 	}
 	for _, n := range found.Asks {
 		ask := askOf(n)
@@ -570,7 +570,7 @@ func (h *Handler) draftAttention(r *http.Request, now time.Time) (items []attent
 			continue
 		}
 		at[d.Stack] = len(items)
-		items = append(items, attentionItem{Sev: attentionWarn, Title: d.Stack, Kind: "Draft to review", Reason: "Saved by " + d.Author + ". It changes nothing until you accept it.",
+		items = append(items, attentionItem{Sev: attentionWarn, Title: d.Stack, Kind: "Draft to review", Reason: "Saved by " + personName(d.Author) + ". It changes nothing until you accept it.",
 			Href: agents.ReviewPath(d.ID), Action: "Review", At: d.Saved, AtLabel: "saved"})
 	}
 	for _, id := range damaged {

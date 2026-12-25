@@ -139,7 +139,7 @@ func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if recipe == "" {
-		refuse("The recipe is empty.")
+		refuse("The stack file is empty.")
 		return
 	}
 	result, err := dill.ConvertCompose(composeRequest(r, name), h.engine)
@@ -166,7 +166,7 @@ func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
 		refuse("The stack was created, but who made it could not be saved.")
 		return
 	}
-	location := "/stacks/" + name + "/edit"
+	location := "/stacks/" + name
 	query := composeNotice(r.PostForm)
 	if lacked := h.lackedSecrets(r.Context(), name).Encode(); lacked != "" {
 		query = strings.TrimPrefix(query+"&"+lacked, "&")
@@ -178,7 +178,7 @@ func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// composeNotice is the query that makes the editor of a stack just made from a
+// composeNotice is the query that makes the page of a stack just made from a
 // Compose file say what is left to do.
 func composeNotice(form url.Values) string {
 	query := url.Values{}

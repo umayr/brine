@@ -249,6 +249,8 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		detail.NewerRecipe = stack.Git == nil && h.recipeOf(stack).State == recipeNewer
 	}
 	detail.NeededSecrets = neededSecrets(r)
+	detail.ComposeProject, detail.ComposeVariables = composeProject(r), composeVariables(r)
+	detail.BroughtProject, detail.BroughtServices = broughtFrom(r)
 	h.addHostTarget(r.Context(), detail, stack)
 	detail.LocalName = h.machineName(r.Context())
 	if auth.IsOwner(r) && auth.CookieAuthenticated(r) {
@@ -398,7 +400,6 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		fileContents[entrypoint] = entrypointContent
 	}
 	byCategory, _ := h.recipes.ListByCategory()
-	brought, broughtServices := broughtFrom(r)
 
 	h.render(w, r, "stacks/editor.html", &stackEditorData{
 		pageData:           pageData{Page: "stacks", ParentHref: "/stacks/" + url.PathEscape(name)},
@@ -422,12 +423,6 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		Snippets:           byCategory,
 		SnippetCompletions: h.snippetCompletions(),
 		EngineAlignment:    h.engineAlignmentFor(stack, fileContents),
-		NeededSecrets:      neededSecrets(r),
-		ComposeProject:     composeProject(r),
-		ComposeVariables:   composeVariables(r),
-		BroughtProject:     brought,
-		BroughtServices:    broughtServices,
-		ManagedSecrets:     h.usesManagedSecrets(name),
 		VariableNames:      h.variableNames(name),
 	})
 }
@@ -597,7 +592,7 @@ func (h *Handler) stackCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	location := "/stacks/" + name + "/edit"
+	location := "/stacks/" + name
 	query := composeNotice(r.PostForm)
 	if lacked := h.lackedSecrets(r.Context(), name).Encode(); lacked != "" {
 		query = strings.TrimPrefix(query+"&"+lacked, "&")

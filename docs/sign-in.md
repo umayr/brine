@@ -13,7 +13,9 @@ has theirs there, and API tokens work without it. Add one in **Settings → Gene
 **A passkey works only at the name it was made for**: that of `--public-url` if it
 is set, else the one you had Brine open at. At any other address use a one-time or
 recovery code. Behind a proxy, have it pass the browser's `Host` header on, port
-included.
+included. `--public-url` works without the provider's flags; with an `https`
+address the session cookie goes over HTTPS only, so nobody can sign in at a plain
+HTTP address any more.
 
 The first factor asks for your password, counts once it was used successfully, and
 ends your other sessions. It gives **ten recovery codes**, each good for one
@@ -42,7 +44,8 @@ factors. In a container, run it the way shown there.
 
 Other people can sign in to Brine through an OpenID Connect provider. The local
 owner's password keeps working, whatever the provider does. Without these flags
-there is no sign-in button and Brine asks no provider anything.
+there is no sign-in button and Brine asks no provider anything (`--public-url`
+alone is for [passkeys](#a-second-factor)).
 
 | Flag | |
 |---|---|

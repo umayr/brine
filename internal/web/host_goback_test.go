@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -318,5 +319,40 @@ func TestGoBackNamesChangedVariables(t *testing.T) {
 	review := r.plan(goBackForm(first))
 	if !strings.Contains(review, "data-host-changed-variables>ADDED</span>") || strings.Contains(review, "synthetic-value") {
 		t.Fatalf("review: %s", review)
+	}
+}
+
+// Images run by ID are told by the tag they were deployed as: in the review
+// beside the ID, and on the containers. History is a line for each record,
+// which counts the kept images.
+func TestGoBackNamesImagesAndHistoryIsShort(t *testing.T) {
+	r, first, _ := goBackRig(t, "paired")
+	named := r.handler.namedImages([]engine.ContainerInfo{
+		{Stack: "web", Image: "sha256:old", Labels: map[string]string{"dill.service": "web"}},
+		{Stack: "web", Image: "sha256:unrecorded", Labels: map[string]string{"dill.service": "web"}},
+	})
+	if named[0].Image != webImage || named[1].Image != "sha256:unrecorded" {
+		t.Fatalf("containers: %+v", named)
+	}
+	r.host.answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
+		return []*agentapi.PlannedChange{{Verb: "recreate", Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"},
+			Fields: []*agentapi.PlannedField{{Name: "image_id", Before: "new", After: "old"}}}}
+	}
+	review := r.plan(goBackForm(first))
+	for _, want := range []string{webImage + " · old", webImage + " · new"} {
+		if !strings.Contains(review, want) {
+			t.Fatalf("review lacks %q: %s", want, review)
+		}
+	}
+	r.host.resources = append(r.host.resources, &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "image", Name: "kept-web"}, Verb: "keep", State: "kept"})
+	r.apply(t, review)
+	history := r.historyPage()
+	for _, want := range []string{"data-details-toggle", "1 image kept"} {
+		if !strings.Contains(history, want) {
+			t.Fatalf("history lacks %q: %s", want, history)
+		}
+	}
+	if strings.Contains(history, "kept-web") {
+		t.Fatalf("a kept image is listed: %s", history)
 	}
 }

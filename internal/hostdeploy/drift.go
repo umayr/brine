@@ -1,10 +1,12 @@
 package hostdeploy
 
 import (
+	"archive/tar"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -170,6 +172,75 @@ func serviceImages(r *Record, service string) []string {
 		}
 	}
 	return out
+}
+
+// Digests name a project's source. Archive is what ArchiveDigest says of it.
+// Files is of the entrypoint and of each file's name, kind and content alone: a
+// Git archive also holds times, by which a file put back as it was differs.
+type Digests struct{ Archive, Files string }
+
+// DigestSource reads the project src uploads, without uploading anything.
+func DigestSource(src Source, entrypoint string) (Digests, error) {
+	if src.Archive == nil {
+		return Digests{}, errors.New("no source")
+	}
+	archive, err := src.Archive()
+	if err != nil {
+		return Digests{}, &SourceError{err}
+	}
+	defer archive.Close()
+	return digests(archive, entrypoint)
+}
+
+func digests(archive io.Reader, entrypoint string) (Digests, error) {
+	whole, files := sha256.New(), sha256.New()
+	fmt.Fprintf(files, "%q\n", entrypoint)
+	read := io.TeeReader(archive, whole)
+	for entries := tar.NewReader(read); ; {
+		h, err := entries.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return Digests{}, &SourceError{err}
+		}
+		if h.Typeflag == tar.TypeDir {
+			continue
+		}
+		content := sha256.New()
+		if _, err := io.Copy(content, entries); err != nil {
+			return Digests{}, &SourceError{err}
+		}
+		fmt.Fprintf(files, "%q %q %t %q %x\n", h.Name, h.Typeflag, h.Mode&0o111 != 0, h.Linkname, content.Sum(nil))
+	}
+	if _, err := io.Copy(io.Discard, read); err != nil {
+		return Digests{}, &SourceError{err}
+	}
+	return Digests{Archive: hex.EncodeToString(whole.Sum(nil)), Files: hex.EncodeToString(files.Sum(nil))}, nil
+}
+
+// noting is src that also sets files to the Digests.Files of what it uploads,
+// or to "" when that cannot be told.
+func (src Source) noting(entrypoint string, files *string) Source {
+	open := src.Archive
+	if open == nil {
+		return src
+	}
+	src.Archive = func() (io.ReadCloser, error) {
+		archive, err := open()
+		file, ok := archive.(io.ReadSeeker)
+		if err != nil || !ok {
+			return archive, err
+		}
+		d, _ := digests(file, entrypoint)
+		*files = d.Files
+		if _, err := file.Seek(0, io.SeekStart); err != nil {
+			archive.Close()
+			return nil, err
+		}
+		return archive, nil
+	}
+	return src
 }
 
 // ArchiveDigest is the SHA-256 the host reports for the project src uploads,

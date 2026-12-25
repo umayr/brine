@@ -64,7 +64,7 @@ test.beforeAll(async ({ browser }) => {
     await page.getByRole('link', { name: /^Use Notes from / }).click();
     await page.getByLabel('Stack name').fill(name);
     await page.getByRole('button', { name: 'Create stack' }).click();
-    await page.waitForURL(`**/stacks/${name}/edit`);
+    await page.waitForURL(`**/stacks/${name}`);
     // The person's own edit, of the line the app changes too.
     const csrf = await page.locator('meta[name=csrf-token]').getAttribute('content');
     const saved = await page.request.put(`${base}/web/stacks/${name}`, {

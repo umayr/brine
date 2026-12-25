@@ -54,7 +54,7 @@ Check it with `curl -fsS http://127.0.0.1:8080/api/health`. Then stop: the
 One folder per stack, holding `compose.pkl`:
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.38.0#/dill.pkl"
+amends "package://pkg.ushd.ca/dill@0.39.0#/dill.pkl"
 
 config {
   name = "notes"          // the stack's name in Brine
@@ -144,7 +144,7 @@ given (`docker --context …`).
 
 ```sh
 docker run --rm -v "$PWD":/w:ro -w /w --entrypoint dill \
-  ghcr.io/umayr/brine:v0.38.0 validate
+  ghcr.io/umayr/brine:v0.39.0 validate
 ```
 
 `compose.pkl is valid` and exit code 0 mean the recipe is well formed. They do not
@@ -236,7 +236,7 @@ Look before you say it works.
 |---|---|
 | `secret_file_unavailable … db-password (missing)` | The person gives that secret a value |
 | `engine_mismatch` | Set `engine` to the target's |
-| `invalid_request` on a stack with secrets | Make `config.name` the stack's name |
+| `invalid_request`, naming `config.name` and the stack | Make `config.name` the stack's name |
 | `port.available` failed | Choose another `published` port |
 | A bind source is missing | Folders outside the stack must exist first; relative ones Brine makes |
 | Image not found | Check the tag and platform in the registry |

@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/pkl"
 )
 
 // catalogServer is Brine with its own agent taking secret files, and variables.
@@ -51,7 +52,7 @@ func TestCatalogAPIListsAndMakes(t *testing.T) {
 		t.Fatal(code, body)
 	}
 	recipe, err := f.st.ReadFile("kuma", "compose.pkl")
-	if err != nil || !strings.Contains(recipe, `name = "kuma"`) {
+	if err != nil || !strings.Contains(recipe, `name = "kuma"`) || !strings.HasPrefix(recipe, `amends "`+pkl.SchemaURI+`"`) {
 		t.Fatal(recipe, err)
 	}
 	if held, err := f.st.AgentUnseen("kuma"); err != nil || held {
@@ -145,7 +146,7 @@ func TestCatalogFormWritesSecrets(t *testing.T) {
 	}
 	form := url.Values{"_csrf": {f.csrf}, "stack": {"reader"}, "input_port": {"8080"}, "input_admin": {"root"}, "input_admin-password": {typedMarker}}
 	code, body, header := f.post("/web/catalog/brine/miniflux", form)
-	if code != http.StatusOK || header.Get("HX-Redirect") != "/stacks/reader/edit" {
+	if code != http.StatusOK || header.Get("HX-Redirect") != "/stacks/reader" {
 		t.Fatal(code, header, body)
 	}
 	sent := f.sent()
@@ -168,7 +169,7 @@ func TestCatalogFormWritesSecrets(t *testing.T) {
 	f.host.refuseWrite = true
 	form.Set("stack", "second")
 	_, _, header = f.post("/web/catalog/brine/miniflux", form)
-	if got := header.Get("HX-Redirect"); got != "/stacks/second/edit?secret=admin-password&secret=db-password" {
+	if got := header.Get("HX-Redirect"); got != "/stacks/second?secret=admin-password&secret=db-password" {
 		t.Fatal(got)
 	}
 
@@ -243,7 +244,7 @@ func TestCatalogFromGit(t *testing.T) {
 		t.Fatal(settings)
 	}
 	_, body, header = f.post("/web/catalog/"+id+"/uptime-kuma", url.Values{"_csrf": {f.csrf}, "stack": {"theirs"}})
-	if header.Get("HX-Redirect") != "/stacks/theirs/edit" {
+	if header.Get("HX-Redirect") != "/stacks/theirs" {
 		t.Fatal(body)
 	}
 	for _, path := range []string{"/refresh", "/remove"} {

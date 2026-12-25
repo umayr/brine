@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,6 +28,17 @@ func hostRun(t *testing.T, s *Server, tr webhooks.Trigger, action string) runs.R
 		t.Fatal(err)
 	}
 	return run
+}
+
+// running deploys the rig's stack once and has its host list it as running, so
+// that an update by a run has a stack to update.
+func running(t *testing.T, d *webhookDispatcher, host *syntheticHost, tr webhooks.Trigger) {
+	t.Helper()
+	tr.Action = "deploy"
+	if got := run(d, tr, "first"); got.Outcome != "success" {
+		t.Fatalf("first deploy: %+v", got)
+	}
+	host.existing, host.applies = []*agentapi.Container{exampleContainer("web", "running", "Up 1 hour")}, 0
 }
 
 // execution is the newest execution of a run once nothing is working on it.
@@ -60,9 +72,14 @@ func startRun(t *testing.T, s *Server, id, plan string) runs.Step {
 // changing anything, then sent once and recorded in the stack's History.
 func TestRunStepIsTheStacksOwnRequest(t *testing.T) {
 	for _, action := range []string{runs.Deploy, runs.Update, runs.Restart, runs.Stop, runs.Start} {
-		s, _, host, tr := hostAutomationRig(t)
+		s, d, host, tr := hostAutomationRig(t)
 		host.actions = []string{"up", "pull", "restart", "stop", "start", "recover"}
 		host.images = &agentapi.PlanImages{}
+		before := 0
+		if action == runs.Update {
+			running(t, d, host, tr)
+			before = 1
+		}
 		run := hostRun(t, s, tr, action)
 		e := planRun(t, s, run.ID)
 		if e.State != runs.Planned || e.Steps[0].State != runs.Planned || e.Steps[0].Host != "edge" || host.applies != 0 {
@@ -73,7 +90,7 @@ func TestRunStepIsTheStacksOwnRequest(t *testing.T) {
 			t.Fatalf("%s: %+v applies=%d", action, step, host.applies)
 		}
 		recs := records(t, s)
-		if len(recs) != 1 || recs[0].RequestID != step.RequestID || !recs[0].Final() {
+		if len(recs) != before+1 || !slices.ContainsFunc(recs, func(r *hostdeploy.Record) bool { return r.RequestID == step.RequestID && r.Final() }) {
 			t.Fatalf("%s records: %+v", action, recs)
 		}
 	}
@@ -110,9 +127,12 @@ func TestRunStepThatMayNotBeSent(t *testing.T) {
 			}
 		}, runs.Waiting, "waiting_for_approval"},
 	} {
-		s, _, host, tr := hostAutomationRig(t)
-		host.actions = []string{"up", "restart"}
+		s, d, host, tr := hostAutomationRig(t)
+		host.actions = []string{"up", "pull", "restart", "recover"}
 		host.images = &agentapi.PlanImages{}
+		if c.action == runs.Update {
+			running(t, d, host, tr)
+		}
 		run := hostRun(t, s, tr, c.action)
 		e := planRun(t, s, run.ID)
 		c.change(s)
@@ -223,7 +243,7 @@ func TestRunRequestsAreChecked(t *testing.T) {
 		t.Errorf("a token set a schedule: %d %s", code, out)
 	}
 
-	if code, out := send(f.post(owner, "/web/runs", url.Values{"name": {"nightly"}, "action": {"restart"}, "stacks": {"web"}})); code != http.StatusSeeOther {
+	if code, out := send(f.post(owner, "/web/runs", url.Values{"name": {"nightly"}, "action": {"restart"}, "stack": {"web"}})); code != http.StatusSeeOther {
 		t.Fatalf("save: %d %s", code, out)
 	}
 	all, err := f.s.runs.List()
@@ -264,6 +284,9 @@ func TestRunsRefuseAHeldStack(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			s, d, host, tr := hostAutomationRig(t)
 			host.actions, host.images = []string{"up", "pull", "restart", "job", "recover"}, &agentapi.PlanImages{}
+			if action == runs.Update {
+				running(t, d, host, tr)
+			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			go s.webhooks.RunTriggers(ctx, d)
@@ -317,8 +340,11 @@ func TestRunsRefuseAHeldStack(t *testing.T) {
 func TestRunsRefuseAMovingStack(t *testing.T) {
 	for _, action := range []string{runs.Update, runs.Restart} {
 		t.Run(action, func(t *testing.T) {
-			s, _, host, tr := hostAutomationRig(t)
+			s, d, host, tr := hostAutomationRig(t)
 			host.actions, host.images = []string{"up", "pull", "restart", "recover"}, &agentapi.PlanImages{}
+			if action == runs.Update {
+				running(t, d, host, tr)
+			}
 			run := hostRun(t, s, tr, action)
 			before := planRun(t, s, run.ID)
 			if before.State != runs.Planned {
@@ -352,5 +378,121 @@ func TestARunSendsNoPlanOfAHeldStack(t *testing.T) {
 	}
 	if step := startRun(t, s, run.ID, e.ID); step.State != runs.Refused || step.Reason != agentHeld || host.applies != 0 {
 		t.Errorf("%+v applies=%d", step, host.applies)
+	}
+}
+
+// An update by a run leaves a stopped stack stopped, at its plan and again
+// right before its turn, on a paired host and on Brine's own machine.
+func TestRunUpdateLeavesAStoppedStack(t *testing.T) {
+	up := exampleContainer("web", "running", "Up 1 hour")
+	stopped := exampleContainer("web", "exited", "Exited (0) 1 hour ago")
+	crashed := exampleContainer("db", "exited", "Exited (1) 1 hour ago")
+	for name, c := range map[string]struct {
+		containers    []*agentapi.Container
+		unlisted      bool
+		state, reason string
+		crashed       bool
+	}{
+		"all stopped":   {containers: []*agentapi.Container{stopped}, state: runs.Skipped, reason: "stopped"},
+		"no containers": {state: runs.Skipped, reason: "no_containers"},
+		"some stopped":  {containers: []*agentapi.Container{up, exampleContainer("db", "exited", "Exited (0) 1 hour ago")}, state: runs.Succeeded},
+		"crashed":       {containers: []*agentapi.Container{stopped, crashed}, state: runs.Succeeded, crashed: true},
+		"not read":      {unlisted: true, state: runs.Refused, reason: "state_unknown"},
+	} {
+		for _, local := range []bool{false, true} {
+			s, d, host, tr := hostAutomationRig(t)
+			if local {
+				s, _, _, host = dispatcherServer(t)
+				d = s.webhookDispatcher.(*webhookDispatcher)
+				stack, err := s.store.Get("example")
+				if err != nil {
+					t.Fatal(err)
+				}
+				tr = webhooks.Trigger{Name: "nightly", StackID: webhookStackID(stack), TargetID: d.BackupTargetID(stack), Enabled: true}
+			}
+			host.actions, host.images = []string{"up", "pull", "recover"}, &agentapi.PlanImages{}
+			running(t, d, host, tr)
+			host.existing, host.unlisted = c.containers, c.unlisted
+			run := hostRun(t, s, tr, runs.Update)
+			e := planRun(t, s, run.ID)
+			planned, applies := c.state, 0
+			if c.state == runs.Succeeded {
+				planned, applies = runs.Planned, 1
+			}
+			if step := e.Steps[0]; step.State != planned || step.Reason != c.reason || step.Crashed != c.crashed {
+				t.Errorf("%s local=%t plan: %+v", name, local, step)
+				continue
+			}
+			scheduled := runSteps{s}
+			if applies == 0 {
+				if got := scheduled.Schedule(t.Context(), run, run.Stacks[0], func(string) {}); got.State != c.state || got.RequestID != "" {
+					t.Errorf("%s local=%t scheduled: %+v", name, local, got)
+				}
+			}
+			if c.state != runs.Refused {
+				step := startRun(t, s, run.ID, e.ID)
+				if step.State != c.state || step.Crashed != c.crashed || execution(t, s, run.ID).State != runs.Done {
+					t.Errorf("%s local=%t: %+v", name, local, step)
+				}
+			}
+			if host.applies != applies {
+				t.Errorf("%s local=%t: applies=%d", name, local, host.applies)
+			}
+		}
+	}
+}
+
+// What changes between the review and a step's turn counts.
+func TestRunUpdateJudgesAgainBeforeItsTurn(t *testing.T) {
+	up := []*agentapi.Container{exampleContainer("web", "running", "Up 1 hour")}
+	stopped := []*agentapi.Container{exampleContainer("web", "exited", "Exited (0) 1 minute ago")}
+	s, d, host, tr := hostAutomationRig(t)
+	host.actions, host.images = []string{"up", "pull", "recover"}, &agentapi.PlanImages{}
+	running(t, d, host, tr)
+	run := hostRun(t, s, tr, runs.Update)
+	deployed := len(records(t, s))
+
+	e := planRun(t, s, run.ID)
+	host.existing = stopped
+	if step := startRun(t, s, run.ID, e.ID); step.State != runs.Skipped || step.RequestID != "" || host.applies != 0 || len(records(t, s)) != deployed {
+		t.Errorf("stopped since: %+v applies=%d", step, host.applies)
+	}
+
+	e = planRun(t, s, run.ID)
+	host.existing = up
+	if step := startRun(t, s, run.ID, e.ID); step.State != runs.Skipped || !strings.Contains(step.Words, "started since") || host.applies != 0 {
+		t.Errorf("started since: %+v applies=%d", step, host.applies)
+	}
+
+	e = planRun(t, s, run.ID)
+	host.unlisted = true
+	if step := startRun(t, s, run.ID, e.ID); step.State != runs.Refused || step.Reason != "state_unknown" || host.applies != 0 {
+		t.Errorf("not read: %+v applies=%d", step, host.applies)
+	}
+}
+
+// So does an update by a schedule or a webhook, with no alert.
+func TestTriggeredUpdateLeavesAStoppedStack(t *testing.T) {
+	for name, c := range map[string]struct {
+		containers []*agentapi.Container
+		unlisted   bool
+		reason     string
+	}{
+		"stopped":       {containers: []*agentapi.Container{exampleContainer("web", "exited", "Exited (143) 1 hour ago")}, reason: webhooks.ReasonStackStopped},
+		"no containers": {reason: webhooks.ReasonStackStopped},
+		"not read":      {unlisted: true, reason: "host_unavailable"},
+		"crashed":       {containers: []*agentapi.Container{exampleContainer("web", "exited", "Exited (1) 1 hour ago")}},
+	} {
+		for _, schedule := range []*webhooks.DailySchedule{nil, {At: "03:00", Zone: "UTC"}} {
+			_, d, host, tr := hostAutomationRig(t)
+			host.actions, host.images = []string{"up", "pull", "recover"}, &agentapi.PlanImages{}
+			running(t, d, host, tr)
+			host.existing, host.unlisted = c.containers, c.unlisted
+			tr.Action, tr.Schedule = webhooks.ActionUpdate, schedule
+			got := run(d, tr, "second")
+			if got.Reason != c.reason || (c.reason == "") != (host.applies == 1) {
+				t.Errorf("%s, schedule %t: %+v, applies %d", name, schedule != nil, got, host.applies)
+			}
+		}
 	}
 }

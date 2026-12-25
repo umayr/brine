@@ -70,10 +70,10 @@ var backupReasons = map[string]string{
 	"host_unavailable":            "The host was not connected.",
 	"host_busy":                   "The host was busy with other uploads.",
 	"host_not_deployable":         "The host does not take deploys. Check its access on the Hosts page.",
-	"engine_mismatch":             "The stack's recipe is for another engine than the host's.",
+	"engine_mismatch":             "The stack file is for another engine than the host's.",
 	"engine_changed":              "The host's engine changed since the stack was deployed.",
 	"source_unavailable":          "The stack's files could not be read.",
-	"project_does_not_evaluate":   "The stack's recipe does not evaluate.",
+	"project_does_not_evaluate":   "The stack file does not evaluate.",
 	"variables_unavailable":       "The stack's variables could not be read.",
 	"secrets_unavailable":         "A secret of the stack could not be provided.",
 	"registry_logins_unreadable":  "The saved registry logins could not be read.",
@@ -466,7 +466,7 @@ func (h *Handler) runStackBackup(w http.ResponseWriter, r *http.Request) {
 		h.renderBackups(w, r, stack, code, "", problem+" Nothing was started.")
 		return
 	}
-	h.renderBackups(w, r, stack, http.StatusOK, "Backup queued. Reload to see its result.", "")
+	h.renderBackups(w, r, stack, http.StatusOK, "Backup queued. Refresh to see its result.", "")
 }
 
 // ---------------------------------------------------------------- API

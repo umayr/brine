@@ -53,7 +53,7 @@
 {{with .Destinations}}
 <section class="set-section dest-list" aria-labelledby="dest-title">
   <h2 id="dest-title" class="ui-section-title">Destinations for stacks</h2>
-  <p class="set-lead">Where the <code>restic</code> and <code>rclone</code> blocks of a recipe send snapshots and backups. Choose one on a stack's Backups tab. Changing a destination here changes no stack: choose it on the stack again.</p>
+  <p class="set-lead">Where the <code>restic</code> and <code>rclone</code> blocks of a stack file send snapshots and backups. Choose one on a stack's Backups tab. Changing a destination here changes no stack: choose it on the stack again.</p>
   {{if .Unavailable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The destinations cannot be read.</span>{{template "ui/alert-close"}}
   {{else}}
     {{if .UsesUnknown}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>Some stacks' variables cannot be read, so which stacks use a destination is not fully known.</span>{{template "ui/alert-close"}}{{end}}

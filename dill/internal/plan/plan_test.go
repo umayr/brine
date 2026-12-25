@@ -458,3 +458,25 @@ func TestDiffConfigs_rotatedSensitiveEnvUpdatesWithoutValues(t *testing.T) {
 		t.Fatalf("diff exposes a value: %+v", diffs[0])
 	}
 }
+
+// A changed port is written the same way on both sides; a changed address shows.
+func TestPortChangeNotation(t *testing.T) {
+	v4, v6 := pb("8092", "80", "tcp", "0.0.0.0"), pb("8092", "80", "tcp", "::")
+	for _, tc := range []struct {
+		desired config.PortBinding
+		live    []config.PortBinding
+		before  string
+		rows    int
+	}{
+		{pb("8093", "80", "tcp", ""), []config.PortBinding{v4}, "8092->80", 1},
+		{pb("8093", "80", "tcp", ""), []config.PortBinding{v4, v6}, "8092->80", 1},
+		{pb("8093", "80", "tcp", ""), []config.PortBinding{v6}, ":::8092->80", 1},
+		{pb("8093", "80", "tcp", ""), []config.PortBinding{pb("8092", "80", "tcp", "127.0.0.1")}, "127.0.0.1:8092->80", 1},
+		{pb("8093", "80", "tcp", "127.0.0.1"), []config.PortBinding{v4}, "0.0.0.0:8092->80", 1},
+	} {
+		diffs := diffPorts([]config.PortBinding{tc.desired}, tc.live)
+		if len(diffs) != tc.rows || diffs[0].Before != tc.before {
+			t.Errorf("%+v over %+v: %+v", tc.desired, tc.live, diffs)
+		}
+	}
+}

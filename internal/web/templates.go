@@ -48,6 +48,7 @@ var funcMap = template.FuncMap{
 	"rawJSON":          rawJSON,
 	"shortID":          shortID,
 	"shortImage":       shortImage,
+	"personName":       personName,
 	"containerClass":   classifyContainer,
 	"containerHealth":  containerHealth,
 	"restartCount":     restartCount,

@@ -517,7 +517,7 @@ func (h *Handler) recipeAccept(w http.ResponseWriter, r *http.Request) {
 	audit.NoteObject(r.Context(), name)
 	location := "/stacks/" + url.PathEscape(name)
 	if unwritten := h.writeSecrets(r, session, name, answers.Secrets); len(unwritten) > 0 {
-		location += "/edit?" + url.Values{"secret": unwritten}.Encode()
+		location += "?" + url.Values{"secret": unwritten}.Encode()
 	}
 	http.Redirect(w, r, checkpointNotice(w, checkpoint, location), http.StatusSeeOther)
 }

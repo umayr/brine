@@ -109,8 +109,15 @@ type stackDetailData struct {
 	CheckpointNotice string
 	Variables        stackVariablesData
 	ManagedSecrets   bool
-	// NeededSecrets names the secrets a stack just made from Git still lacks.
+	// NeededSecrets names the secrets a stack just made still lacks.
 	NeededSecrets []string
+	// ComposeProject and ComposeVariables are set for a stack just made from
+	// a Compose file: the project it still runs under, and what it reads.
+	ComposeProject   string
+	ComposeVariables []string
+	// BroughtProject is set for a stack just made from a running project, and
+	// BroughtServices names the services when it was a part of it.
+	BroughtProject, BroughtServices string
 	// Updates is nil for a stack never deployed.
 	Updates         *updateView
 	UpdateRule      updateRuleView
@@ -133,6 +140,8 @@ type stackDetailData struct {
 	// News is what the stack's records and host have to say.
 	News     []stackAlert
 	Deployed deployedRevision
+	// Undeployed and NotDeployed are those of stackFacts.
+	Undeployed, NotDeployed bool
 	// LastAttempt is the newest request that did not end cleanly, or nil.
 	LastAttempt *lastAttempt
 	// LastDeploy is who deployed last, and Sent is set once any request has
@@ -245,17 +254,6 @@ type stackEditorData struct {
 	Snippets           map[string][]*store.Recipe
 	SnippetCompletions []map[string]string
 	EngineAlignment    engineAlignment
-	// NeededSecrets names the secrets of a stack just made that still lack a
-	// file, and ManagedSecrets says whether Brine can bind them.
-	NeededSecrets  []string
-	ManagedSecrets bool
-	// ComposeProject and ComposeVariables are set for a stack just made from
-	// a Compose file: the project it still runs under, and what it reads.
-	ComposeProject   string
-	ComposeVariables []string
-	// BroughtProject is set for a stack just made from a running project, and
-	// BroughtServices names the services when it was a part of it.
-	BroughtProject, BroughtServices string
 	// VariableNames are the stack's configuration variables, offered inside
 	// read("env:…"). Names only.
 	VariableNames []string

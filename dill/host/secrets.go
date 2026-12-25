@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/secretfiles"
@@ -101,9 +102,17 @@ func (h *Host) SecretRequirements(ctx context.Context, stack string, recipe Reci
 		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "a stack with secrets is named with a lowercase letter followed by up to 62 lowercase letters, digits or '-'"}
 	}
 	if cfg.Name != "" && cfg.Name != stack {
-		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "the recipe names another stack"}
+		return nil, &Error{Reason: ReasonInvalidRequest, Detail: otherName(cfg.Name, stack, recipe.Variables)}
 	}
 	return grants, err
+}
+
+// otherName says that a recipe with secrets is not of the stack it is sent for,
+// whose secret files it would take under the wrong name. A name that comes from
+// a variable is not shown.
+func otherName(recipe, stack string, variables map[string]string) string {
+	return detail(fmt.Sprintf("the recipe's config.name is %q but the stack is named %q; with secrets the two must be the same", recipe, stack),
+		knownValues(variables, nil, stack))
 }
 
 // secretGrants are the files a configuration's services need, sorted by name.

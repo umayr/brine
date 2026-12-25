@@ -145,7 +145,7 @@ def open_engine(docker_context=None, podman_socket=None, runner=subprocess.run):
         if docker_context.strip().lower() in FORBIDDEN_CONTEXTS:
             raise Refused(f"the Docker context {docker_context!r} is refused: it may run live services")
         p = runner(["docker", "context", "inspect", docker_context, "--format", "{{.Endpoints.docker.Host}}"],
-                   capture_output=True, text=True, timeout=60)
+                   stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
         if p.returncode:
             raise Refused(f"no Docker context {docker_context!r}")
         if "orbstack" in p.stdout.lower():

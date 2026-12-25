@@ -24,8 +24,8 @@ type deployedRevision struct {
 	State  string
 	Show   bool
 	Number int // deployed rN; 0 unless a revision is known
-	// Label is the status-line text; Ahead is the optional "rM not deployed" text.
-	Label, Ahead string
+	// Label is the status-line text.
+	Label string
 	// Note is visible secondary text (the reason for unknown, or the previous
 	// revision while a deploy is in progress). Qualifier is a visible
 	// "last deploy failed" tag beside a deployed marker.
@@ -76,17 +76,9 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 		return deployedRevision{State: "unavailable", Show: true, Label: "deployed revision unavailable",
 			Note: "Deploy records could not be read. No deployed revision can be stated."}
 	}
-	// Current source: the retained head, and whether files changed since it.
-	head, edited, currentKnown := 0, false, false
 	var lineage []string
 	if view, err := h.sourceHistory.workspace.ReviewSource(ctx, st.Name); err == nil {
 		lineage = view.Revisions
-		head = len(lineage)
-		if head > 0 {
-			if _, changed, err := h.sourceHistory.checkpointHead(view); err == nil {
-				edited, currentKnown = changed, true
-			}
-		}
 	}
 	out := deployedRevision{Show: true, At: d.At}
 	switch d.State {
@@ -99,12 +91,6 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 		}
 		out.State, out.Number, out.ID = "deployed", n, d.Revision
 		out.Label = fmt.Sprintf("deployed r%d", n)
-		switch {
-		case n != head:
-			out.Ahead = fmt.Sprintf("r%d not deployed", head)
-		case currentKnown && edited:
-			out.Ahead = "unretained edits not deployed"
-		}
 	case deployedUnknown:
 		out.State, out.Label, out.Note, out.At = "unknown", "deployed revision unknown", d.Reason, time.Time{}
 	case deployedRemoved:

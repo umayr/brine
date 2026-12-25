@@ -116,7 +116,9 @@ func TestUpdatePullsThenReviewsTheExactChange(t *testing.T) {
 	for _, target := range []string{"paired", "local"} {
 		t.Run(target, func(t *testing.T) {
 			r, _ := updateRig(t, target, newImage())
-			body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+			r.host.existing = []*agentapi.Container{{Id: "c1", Name: "web-app", Stack: "web", State: "running"}}
+			body := r.page("/stacks/web")
+			r.host.existing = nil
 			if b := button(t, body, "host-update-button"); !strings.Contains(b, `"action":"update"`) || !strings.Contains(b, "data-host-plan-button") {
 				t.Fatalf("button: %s", b)
 			}

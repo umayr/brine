@@ -197,7 +197,7 @@ func (h *Handler) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 	if host != "" {
 		defer fmt.Fprintf(w, "\nSecret files and uploaded project files stay on %s."+
 			"\nImages left there stay; Teardown removes them."+
-			"\nSaved data stays where the recipe's save put it.", on)
+			"\nSaved data stays where the stack file's save command put it.", on)
 	}
 	switch {
 	case host == "":
@@ -484,6 +484,9 @@ type hostRecordView struct {
 	CSRF                       string
 	State, Outcome, Reason     string
 	Label, Tone                string
+	// Words and Why are how a request that did not simply succeed ended, as
+	// every page says it, and why.
+	Words, Why string
 	// Done is the line a request that succeeded is told with.
 	Done             string
 	Source, Revision string
@@ -531,6 +534,10 @@ type hostRecordView struct {
 	RemovalNotes []string
 	// Restored says what a restore that worked leaves behind.
 	Restored string
+	// KeptImages counts the images left on purpose, which are not listed.
+	KeptImages int
+	// Compact shows a settled record of the history as one line.
+	Compact bool
 }
 
 type hostNoticeData struct {
@@ -611,6 +618,17 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	}
 	d.Commands, d.CommandsLeftOut = commandsOf(plan), plan.GetCommands().GetLeftOut()
 	d.CommandsUnreported = plan.GetCommands() == nil && (d.Deploys || d.ActionName == hostdeploy.ActionJob)
+	// Records that cannot be read leave the IDs without their tags.
+	records, _ := h.ownRecords(rec.Stack)
+	refs, planned := imageRefs(records), imagesOf(rec)
+	// tagOf is what the service's image with this ID was deployed as.
+	tagOf := func(service, id string) string {
+		short := hostdeploy.ShortImageID(id)
+		if image := planned[service]; short != "" && image.id == short && !bareImage(image.ref) {
+			return image.ref
+		}
+		return refs[[2]string{service, short}]
+	}
 	for _, c := range plan.GetChanges() {
 		if c.GetVerb() == "none" {
 			d.Quiet++
@@ -619,13 +637,22 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		ch := hostChange{Verb: c.GetVerb(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), External: c.GetExternal(), Detail: c.GetDetail()}
 		for _, f := range c.GetFields() {
 			before, after := f.GetBefore(), f.GetAfter()
-			if f.GetName() == "image_id" {
-				before, after = withVersion(rec, before), withVersion(rec, after)
+			switch f.GetName() {
+			case "image_id":
+				before = taggedImage(rec, tagOf(ch.Service, before), before)
+				after = taggedImage(rec, tagOf(ch.Service, after), after)
+			case "image":
+				if ref := tagOf(ch.Service, before); bareImage(before) && ref != "" {
+					before = taggedImage(rec, ref, hostdeploy.ShortImageID(before))
+				}
 			}
 			ch.Fields = append(ch.Fields, hostField{Name: fieldLabel(f.GetName()), Before: before, After: after, Redacted: f.GetRedacted()})
 		}
 		if info := c.GetContainer(); info != nil {
 			ch.Container = &hostContainer{Image: info.GetImage(), ID: info.GetId()}
+			if ref := tagOf(ch.Service, info.GetImage()); bareImage(info.GetImage()) && ref != "" {
+				ch.Container.Image = ref
+			}
 			if info.GetCreated() != nil {
 				ch.Container.Created = info.GetCreated().AsTime()
 			}
@@ -778,11 +805,15 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		v.Detail = res.GetDetail()
 		for _, r := range res.GetResources() {
 			row := hostResourceRow{Kind: r.GetResource().GetKind(), Name: r.GetResource().GetName(), Verb: r.GetVerb(), State: r.GetState(), Reason: r.GetReason(), Detail: r.GetDetail()}
+			if row.Kind == "image" && row.State == "kept" {
+				v.KeptImages++
+				continue
+			}
 			if row.Kind == "snapshot" {
 				row.Name, row.State = r.GetResource().GetService(), hostdeploy.SnapshotWord(row.Verb, row.State)
 				if row.Verb == "keep" && row.State == "kept" {
 					row.Verb, row.State = "expire", "expired"
-					row.Detail = fmt.Sprintf("Snapshot %.8s is older than the recipe keeps. Its data is still stored; it may no longer be restorable.", r.GetResource().GetName())
+					row.Detail = fmt.Sprintf("Snapshot %.8s is older than the stack file keeps. Its data is still stored; it may no longer be restorable.", r.GetResource().GetName())
 				} else if row.Verb == "remove" {
 					row.Detail = strings.TrimSuffix("Snapshot "+r.GetResource().GetName()+". "+row.Detail, " ")
 				}
@@ -841,6 +872,21 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		if slices.ContainsFunc(hostdeploy.SnapshotResults(rec), func(x hostdeploy.SnapshotResult) bool { return x.State == "remove_unknown" }) {
 			v.Label = "Succeeded · snapshot removal unknown"
 		}
+	}
+	v.Words, v.Why = outcomeWords(rec), v.Note
+	switch rec.Outcome {
+	case hostdeploy.OutcomeSucceeded:
+		v.Words += strings.TrimPrefix(v.Label, "Succeeded")
+	case hostdeploy.OutcomeDeclined, hostdeploy.OutcomeFailed, hostdeploy.OutcomeCancelled:
+		if len(v.Checks) == 0 { // they are listed below with what to do
+			v.Why = outcomeReason(rec)
+		}
+	}
+	if v.Note == v.Why {
+		v.Note = ""
+	}
+	if strings.Contains(v.Why, sentence(v.Detail)) {
+		v.Detail = ""
 	}
 	v.SaveNotes, v.ConfirmStopped = saveNotes(rec)
 	v.Restored = RestoredNote(rec)
@@ -948,7 +994,7 @@ func (h *Handler) stackMessage(stack *store.Stack, err error) hostNoticeData {
 	}
 	if what := tooNewFor(refused.Refusal); what != "" {
 		n.Title = "Update this host's agent"
-		n.Text = "The recipe has " + what + ", which the agent on this host is too old for. Update the agent, or take that out of the recipe. Nothing was sent. Reason reported: " + refused.Refusal.GetReason()
+		n.Text = "The stack file has " + what + ", which the agent on this host is too old for. Update the agent, or take that out of the stack file. Nothing was sent. Reason reported: " + refused.Refusal.GetReason()
 	}
 	raw := refused.Refusal.GetDetail()
 	for _, d := range refused.Refusal.GetDiagnostics() {
@@ -978,7 +1024,7 @@ var refusalSentences = map[string]string{
 	"secret_files_unsupported": "Secret files need a rootful engine without user-namespace remapping; this engine is rootless or remapped.",
 	"secret_file_unavailable":  "A secret file this stack needs cannot be used on the host. Give each secret a source in the stack's Secrets panel, a provider binding or a typed value, or fix each file named on the host as its status says, then plan again.",
 	"secret_file_external":     "A secret file on the host was not written by Dill, so Dill will not replace it. Move or delete that file on the host, then plan again.",
-	"secret_unavailable":       "The recipe needs secret configuration or a secret source that is not available on the host.",
+	"secret_unavailable":       "The stack file needs secret configuration or a secret source that is not available on the host.",
 	"update_interrupted":       "An update of this stack was interrupted before it could put the previous containers back or remove them. Recover it by choosing which containers to keep.",
 	"data_unknown":             "A restore left the data of a service unknown, so it is not started. Choose a way on, here or at the top of the stack page.",
 	"snapshot_failed":          "A save did not succeed or an earlier one may still be running, so the service was not replaced. If there is nothing worth saving, as after its volume was deleted, the review can skip the save.",
@@ -1035,8 +1081,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		}
 		n.Diagnostics = append(n.Diagnostics, checkLines(refused.Refusal.GetChecks())...)
 		n.Detail = refused.Refusal.GetDetail()
-		// Which image is gone is in Dill's words, so they are not folded away.
-		if refused.Refusal.GetReason() == "image_unavailable" && n.Detail != "" {
+		// Which image is gone, or what the request got wrong, is in Dill's words
+		// alone, so they are not folded away.
+		if reason := refused.Refusal.GetReason(); (reason == "image_unavailable" || reason == "invalid_request") && n.Detail != "" {
 			n.Text += ". " + sentence(n.Detail)
 			n.Detail = ""
 		}
@@ -1336,7 +1383,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		n.GoBack, n.Remove = goBack, r.PostFormValue("remove")
 		if name := missingExternalNetwork(err); name != "" {
 			n.Network = &missingNetwork{Host: host, Name: name, Action: action, Rollback: rollback}
-			n.Text = "The host has no network " + name + ", which the recipe names as external. Nothing was sent."
+			n.Text = "The host has no network " + name + ", which the stack file names as external. Nothing was sent."
 			n.Diagnostics = nil
 		}
 		h.hostNotice(w, r, n)
@@ -1667,6 +1714,7 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 	data.Refusals, data.RefusalsUnread = refusals, err != nil
 	h.offerGoBack(r.Context(), stack.Name, host, data.Rows)
 	for _, v := range data.Rows {
+		v.Compact = !v.CanAcknowledge
 		v.limit(mayOf(r))
 	}
 	if data.Blocking != nil {

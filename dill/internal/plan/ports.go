@@ -148,12 +148,22 @@ func remainingPortDiffs(desired, live []config.PortBinding, slots []portSlot, ow
 			continue
 		}
 		diff := FieldDiff{Field: "port." + portKey(dp), After: portStr(dp)}
-		for i, lp := range live {
-			if !used[i] && portKey(dp) == portKey(lp) {
-				used[i] = true
-				diff.Before = portStr(lp)
-				break
+		for _, slot := range slots {
+			lp := live[slot.first]
+			if used[slot.first] || portKey(dp) != portKey(lp) {
+				continue
 			}
+			used[slot.first] = true
+			// A default binding reads back as the wildcard address, one or both
+			// families. Saying it would show a change of address that is none.
+			if dp.HostIP == "" && (lp.HostIP == "0.0.0.0" || slot.second >= 0) {
+				lp.HostIP = ""
+				if slot.second >= 0 {
+					used[slot.second] = true
+				}
+			}
+			diff.Before = portStr(lp)
+			break
 		}
 		diffs = append(diffs, diff)
 	}

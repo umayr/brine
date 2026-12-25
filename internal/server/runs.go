@@ -17,6 +17,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -109,6 +110,25 @@ func (r runSteps) backup(ctx context.Context, st *store.Stack) (*webhooks.Trigge
 	return t, ""
 }
 
+// stopped passes over the step of an update whose stack is not to be updated,
+// as it is right now. A state that cannot be read refuses it.
+func (r runSteps) stopped(ctx context.Context, action string, st *store.Stack, step *runs.Step) bool {
+	if action != runs.Update {
+		return false
+	}
+	why, crashed := r.s.web.UpdateState(ctx, st)
+	switch why {
+	case "":
+		step.Crashed = crashed
+		return false
+	case web.StackNotRead:
+		*step = refusedStep(*step, why, "")
+	default:
+		step.State, step.Reason = runs.Skipped, why
+	}
+	return true
+}
+
 // Plan sends nothing and changes nothing the stack runs.
 func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m runs.Member) runs.Step {
 	step := runs.Step{Stack: m.Stack, State: runs.Planned}
@@ -130,6 +150,9 @@ func (r runSteps) Plan(ctx context.Context, who runs.Person, action string, m ru
 	}
 	if !r.s.web.HostDeployReady() {
 		return refusedStep(step, "host_not_deployable", "")
+	}
+	if r.stopped(ctx, action, st, &step) {
+		return step
 	}
 	review, err := r.s.web.PlanRunStep(ctx, st.Name, who.Name, deployAction(action))
 	if err != nil {
@@ -161,9 +184,24 @@ func (r runSteps) Apply(ctx context.Context, who runs.Person, action string, m r
 	if !ok {
 		return refusedStep(step, "stack_gone", "")
 	}
-	done := r.audit(who, action, st)
 	ctx, cancel := context.WithTimeout(ctx, r.s.cfg.DeployTimeout)
 	defer cancel()
+	// Skipped at the review, so there is no plan to send, whatever it is now.
+	if step.State == runs.Skipped {
+		if why, _ := r.s.web.UpdateState(ctx, st); why == "" {
+			step.Words = "It was stopped at the plan and has been started since. Plan the run again to update it."
+		}
+		return step
+	}
+	planned := step.RequestID
+	if r.stopped(ctx, action, st, &step) {
+		if planned != "" {
+			r.s.web.DiscardUpdate(st.Name, planned)
+			step.RequestID, step.Changes = "", nil
+		}
+		return step
+	}
+	done := r.audit(who, action, st)
 	var out runs.Step
 	if action == runs.Backup {
 		out = r.backUp(ctx, st, step, sent)
@@ -288,6 +326,9 @@ func (r runSteps) Schedule(ctx context.Context, run runs.Run, m runs.Member, sen
 		return refusedStep(step, "stack_gone", "")
 	}
 	step.Host = host
+	if r.stopped(ctx, run.Action, st, &step) {
+		return step
+	}
 	if r.s.webhooks == nil {
 		return refusedStep(step, "schedules_off", "")
 	}

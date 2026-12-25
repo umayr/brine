@@ -87,6 +87,105 @@ func TestDriftSaysWhenTheSourceChanged(t *testing.T) {
 	}
 }
 
+// notDeployed is which pages say that the stack's saved source is not deployed.
+func (r *deployRig) notDeployed(t *testing.T, stack string) (out string) {
+	t.Helper()
+	st, err := r.store.Get(stack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.host.existing = []*agentapi.Container{{Id: "c1", Name: stack + "-app", Stack: stack, State: "running", Status: "Up 2 hours"}}
+	if r.handler.undeployed(st) {
+		out = "said"
+	}
+	for _, at := range []struct{ path, says string }{
+		{"/web/dashboard", "not deployed"}, {"/web/stacks", "not deployed"}, {"/stacks/" + stack, `id="stack-ahead"`},
+	} {
+		if got := strings.Contains(r.page(at.path), at.says); got != (out != "") {
+			t.Errorf("%s says %q: %v, want %v", at.path, at.says, got, out != "")
+		}
+	}
+	return out
+}
+
+// A saved change shows on every page until it is deployed or put back, and the
+// lists read the source once per change.
+func TestASavedChangeIsNotDeployed(t *testing.T) {
+	r := deployedRig(t)
+	was, err := r.store.ReadFile("web", "compose.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.notDeployed(t, "web"); got != "" {
+		t.Fatal("just deployed:", got)
+	}
+	for _, step := range []struct{ source, want string }{{was + "// changed\n", "said"}, {was, ""}, {was + "// again\n", "said"}} {
+		if err := r.store.WriteFile("web", "compose.pkl", step.source); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.notDeployed(t, "web"); got != step.want {
+			t.Fatalf("%q: %q, want %q", step.source, got, step.want)
+		}
+	}
+	read := r.handler.sources.by["web"].at
+	r.page("/stacks")
+	if !r.handler.sources.by["web"].at.Equal(read) {
+		t.Error("a list read the source again")
+	}
+
+	// An agent's change has its own notice on the stack page, and only that.
+	if err := r.store.MarkAgentSource("web", ""); err != nil {
+		t.Fatal(err)
+	}
+	if page := r.page("/stacks/web"); !strings.Contains(page, `id="stack-agent-source"`) || strings.Contains(page, `id="stack-ahead"`) {
+		t.Error("an agent's change shows other than its one notice")
+	}
+
+	r.apply(t, r.plan(nil))
+	if got := r.notDeployed(t, "web"); got != "" {
+		t.Fatal("deployed again:", got)
+	}
+}
+
+// Times of a Git checkout are no change, nor is a commit that puts a file back.
+// A record from before FilesDigest cannot tell them apart, and says nothing.
+func TestAGitChangeIsNotDeployed(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	if err := r.store.Delete("web"); err != nil { // never deployed, which the lists say too
+		t.Fatal(err)
+	}
+	push := gitAutoDeployStack(t, r)
+	if _, err := r.handler.AutoDeployGit(context.Background(), "g"); err != nil {
+		t.Fatal(err)
+	}
+	repo, _ := r.store.RepoDir("g")
+	pull := func(body, want string) {
+		t.Helper()
+		push(body)
+		if _, err := r.handler.git.Pull(context.Background(), repo); err != nil {
+			t.Fatal(err)
+		}
+		r.handler.sources.by = nil // as after sourceReread
+		if got := r.notDeployed(t, "g"); got != want {
+			t.Fatalf("%q: %q, want %q", body, got, want)
+		}
+	}
+	pull("amends \"dill.pkl\"\n// two\n", "said")
+	pull("amends \"dill.pkl\"\n", "")
+	pull("amends \"dill.pkl\"\n// three\n", "said")
+	recs, err := r.svc.Store.List("g")
+	if err != nil || len(recs) != 1 {
+		t.Fatalf("%d records: %v", len(recs), err)
+	}
+	recs[0].FilesDigest = ""
+	if err := r.svc.Store.Save(recs[0]); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.notDeployed(t, "g"); got != "" {
+		t.Error("a record that cannot tell:", got)
+	}
+}
+
 // A host that cannot be reached, a refusal and a check that fails are
 // unknown, never a match; files no longer on the host are not compared.
 func TestDriftUnknownSaysWhy(t *testing.T) {

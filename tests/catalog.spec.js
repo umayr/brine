@@ -20,7 +20,7 @@ for (const [label, width] of [['desktop', 1280], ['narrow', 390]]) {
 
     await page.getByLabel('Stack name').fill(name);
     await page.getByLabel('Port').press('Enter');
-    await expect(page).toHaveURL(new URL(`/stacks/${name}/edit`, base).href);
+    await expect(page).toHaveURL(new URL(`/stacks/${name}`, base).href);
 
     // The same name again is refused on the form, which keeps what was typed.
     await page.goto(new URL('/catalog/brine/uptime-kuma', base).href);

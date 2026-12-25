@@ -139,7 +139,7 @@ func TestOpenStreamsEndWithTheirToken(t *testing.T) {
 		ended = make(chan error, 1)
 		refused := make(chan int, 1)
 		go func() {
-			refused <- rig.bearer(secret, func(r *http.Request) {
+			code := rig.bearer(secret, func(r *http.Request) {
 				close(started)
 				select {
 				case <-r.Context().Done():
@@ -148,6 +148,9 @@ func TestOpenStreamsEndWithTheirToken(t *testing.T) {
 					ended <- nil
 				}
 			})
+			if code != http.StatusOK {
+				refused <- code
+			}
 		}()
 		select {
 		case <-started:
@@ -156,6 +159,10 @@ func TestOpenStreamsEndWithTheirToken(t *testing.T) {
 		}
 		return ended
 	}
+	// Admission goes by a clock that stands still, as making a token can take
+	// longer than this one lasts. The stream's own end is in real time.
+	now := time.Now()
+	rig.a.now = func() time.Time { return now }
 	expiring, err := rig.create("short", RoleViewer, 200*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)

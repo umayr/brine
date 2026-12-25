@@ -46,7 +46,7 @@ The engine keeps the record: each job's last container stays, stopped, as `dill-
 | running (Ctrl-C, `--timeout` or lost connection leave it running) | refused | no | Wait, or `docker stop NAME` (then it is failed) |
 | unknown (no exit code or labels), or created but never started | only with `--retry` | no | Check what it changed, fix, then `dill job NAME --retry` |
 
-A job that exited successfully counts even if Dill was interrupted before seeing it. A timed-out job is stopped and failed; if the stop fails, it is unknown. `down`, `rm` and `teardown` without service names remove job containers and their records; `up` never does. Two Dill processes are not locked against each other unless a [deploy agent](commands.md#sharing-a-host-with-a-deploy-agent) shares the host.
+A job that exited successfully counts even if Dill was interrupted before seeing it. A timed-out job is stopped and failed; if the stop fails, it is unknown. `down`, `rm` and `teardown` without service names remove job containers and their records, those of a successful `down`'s own hooks included; `up` never does. Two Dill processes are not locked against each other unless a [deploy agent](commands.md#sharing-a-host-with-a-deploy-agent) shares the host.
 
 ## Limits
 

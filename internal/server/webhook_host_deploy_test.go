@@ -62,6 +62,7 @@ func (a *applyStream) Recv() (*agentapi.ApplyResponse, error) {
 type syntheticHost struct {
 	agentapi.HostServiceClient
 	existing []*agentapi.Container
+	unlisted bool // the containers cannot be read
 	verb     string
 	outcome  string // what Apply reports; "" ends the stream with no answer
 	reason   string // of the outcome, as is detail
@@ -187,6 +188,9 @@ func (h *syntheticHost) Describe(context.Context, *agentapi.DescribeRequest, ...
 	return &agentapi.DescribeResponse{Features: h.features, Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: h.listed(), SnapshotRemoval: h.removal}}, nil
 }
 func (h *syntheticHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
+	if h.unlisted {
+		return nil, errors.New("not listed")
+	}
 	return &agentapi.ListContainersResponse{Containers: h.existing}, nil
 }
 
@@ -268,6 +272,12 @@ func hostAutomationRig(t *testing.T) (*Server, *webhookDispatcher, *syntheticHos
 	stack, _ := st.Get("example")
 	d := s.webhookDispatcher.(*webhookDispatcher)
 	return s, d, host, webhooks.Trigger{Name: "nightly", StackID: webhookStackID(stack), TargetID: hostTargetID("h1"), Action: "deploy", Enabled: true}
+}
+
+// exampleContainer is one of the rig's stack, as its host lists it.
+func exampleContainer(service, state, status string) *agentapi.Container {
+	return &agentapi.Container{Id: service, Name: "example-" + service, Stack: "example", State: state, Status: status,
+		Labels: map[string]string{"dill.stack": "example", "dill.service": service}}
 }
 
 func records(t *testing.T, s *Server) []*hostdeploy.Record {

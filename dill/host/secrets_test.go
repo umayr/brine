@@ -153,7 +153,8 @@ func TestSecretRequirements(t *testing.T) {
 	const ungranted = `config { name = "app"; engine = "docker"; secrets { new { name = "db" } }; services { ["web"] { image = "busybox" } } }`
 	// Granted, never declared.
 	const undeclared = `config { name = "app"; engine = "docker"; services { ["web"] { image = "busybox"; secrets { new { name = "db"; target = "/run/secrets/db" } } } } }`
-	root := project(t, map[string]string{"main.pkl": amends + stack, "conflict.pkl": amends + conflict, "broken.pkl": amends + "config { name = 1 }", "plain.pkl": amends + plain, "ungranted.pkl": amends + ungranted, "undeclared.pkl": amends + undeclared})
+	root := project(t, map[string]string{"main.pkl": amends + stack, "conflict.pkl": amends + conflict, "broken.pkl": amends + "config { name = 1 }", "plain.pkl": amends + plain, "ungranted.pkl": amends + ungranted, "undeclared.pkl": amends + undeclared,
+		"read.pkl": amends + strings.Replace(stack, `"app"`, `read("env:NAME")`, 1)})
 	requirements := func(name, file string) ([]host.SecretGrant, error) {
 		entrypoint, err := filepath.Rel("/", filepath.Join(root, file))
 		if err != nil {
@@ -186,8 +187,17 @@ func TestSecretRequirements(t *testing.T) {
 	}
 	_, err = requirements("Media_2", "main.pkl")
 	refusedWith(t, err, host.ReasonInvalidRequest)
+	// The refusal says which two names differ, but no variable's value.
 	_, err = requirements("another", "main.pkl")
 	refusedWith(t, err, host.ReasonInvalidRequest)
+	if _, detail := reasonDetail(t, err); !strings.Contains(detail, `config.name is "app" but the stack is named "another"`) {
+		t.Fatal(detail)
+	}
+	_, err = h.SecretRequirements(ctx, "another", host.Recipe{Root: "/", Entrypoint: filepath.Join(below, "read.pkl"), Variables: map[string]string{"NAME": "sentinel-name"}})
+	refusedWith(t, err, host.ReasonInvalidRequest)
+	if _, detail := reasonDetail(t, err); strings.Contains(detail, "sentinel") || !strings.Contains(detail, "config.name") {
+		t.Fatal(detail)
+	}
 	_, err = requirements("App", "main.pkl")
 	refusedWith(t, err, host.ReasonInvalidRequest)
 	_, err = requirements("app", "conflict.pkl")

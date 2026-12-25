@@ -59,6 +59,7 @@ type Authenticator struct {
 	stackMade   func(name string) (time.Time, error) // see SetStacks
 	factors     *factors                             // nil: no second factors
 	oidc        *provider                            // nil: no sign-in through a provider
+	public      *url.URL                             // --public-url; nil: not told
 	routes      chi.Routes                           // see SetRoutes
 
 	noAuth bool
@@ -1026,7 +1027,7 @@ func noteNothing(ctx context.Context) {
 // secureCookies says cookies are only for HTTPS: asked for, or known because
 // --public-url is https.
 func (a *Authenticator) secureCookies() bool {
-	return a.secure || (a.oidc != nil && a.oidc.https)
+	return a.secure || (a.public != nil && a.public.Scheme == "https")
 }
 
 // Get returns the authentication method (cookie, bearer, key or none)

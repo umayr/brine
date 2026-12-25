@@ -18,7 +18,7 @@ func TestDeleteCanRemoveTheSecretFilesBrineWrote(t *testing.T) {
 	f.log(t)
 
 	note := request(f.s, http.MethodGet, "/web/stacks/example/volumes", "", bearer)
-	for _, want := range []string{"\nSecret files and uploaded project files stay on ", "\nImages left there stay; Teardown removes them.", "\nSaved data stays where the recipe's save put it."} {
+	for _, want := range []string{"\nSecret files and uploaded project files stay on ", "\nImages left there stay; Teardown removes them.", "\nSaved data stays where the stack file's save command put it."} {
 		if !strings.Contains(note.Body.String(), want) {
 			t.Errorf("note lacks %q: %s", want, note.Body)
 		}

@@ -119,6 +119,40 @@ test('a lost apply connection reads the host record and is never sent again', as
   expect(applies).toBe(1);
 });
 
+for (const width of [1440, 390]) {
+  test(`at ${width} px a finished plan folds above its result, and Escape closes it before it leaves the page`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const long = review.replace('<form', `<div class="stack-plan-head"><h2 class="ui-section-title" tabindex="-1" data-plan-heading>Plan</h2><span>1 change</span></div>
+      <label><input type="checkbox" data-replan data-action="up"> Roll back if it fails</label><div style="height: 2000px">container web-app</div><form`);
+    await page.route(planRoute, route => route.fulfill({ body: long, contentType: 'text/html' }));
+    await page.route('**/web/stacks/observability/host/apply', route => route.fulfill({ status: 200, headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'applying…\n' }));
+    await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({ contentType: 'text/html', body: '<section data-host-record><span data-host-outcome>Succeeded</span></section>' }));
+    const url = new URL('/stacks/observability', baseURL).href;
+    await page.goto(url);
+    await page.locator('#host-plan-button').click();
+    await page.locator('[data-host-apply-button]').press('Enter');
+    await expect(page.locator('[data-host-final] [data-host-record]')).toBeInViewport();
+    const plan = page.locator('[data-host-reviewed]');
+    await expect(plan.locator('summary')).toHaveText('Plan · 1 change');
+    await expect(plan.locator('summary')).toBeFocused();
+    await expect(plan.getByText('container web-app')).toBeHidden();
+    await page.keyboard.press('Enter');
+    await expect(plan.getByText('container web-app')).toBeVisible();
+    await expect(plan.getByRole('checkbox')).toBeDisabled();
+    await expect(page.locator('[data-host-apply]')).toHaveCount(0);
+
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#panel-Plan')).toBeHidden();
+    expect(page.url()).toContain('/stacks/observability');
+    // An open tooltip takes an Escape of its own.
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.press('Escape');
+    await expect(page).toHaveURL(new URL('/stacks', baseURL).href);
+  });
+}
+
 test('after an apply the stack header is read again', async ({ page }) => {
   await page.route(planRoute, route => route.fulfill({ body: review, contentType: 'text/html' }));
   await page.route('**/web/stacks/observability/host/apply', route => route.fulfill({ status: 200, headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'applying…\n' }));

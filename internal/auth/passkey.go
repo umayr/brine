@@ -91,10 +91,8 @@ func (s *Assertion) proves(publicKey []byte, host string, challenge []byte, addr
 // Brine: that of --public-url first, if there is one, and the request's.
 func (a *Authenticator) addresses(r *http.Request) []string {
 	var out []string
-	if a.oidc != nil {
-		if public, err := url.Parse(a.oidc.cfg.PublicURL); err == nil {
-			out = append(out, public.Host)
-		}
+	if a.public != nil {
+		out = append(out, a.public.Host)
 	}
 	out = append(out, r.Host)
 	for i, host := range out {

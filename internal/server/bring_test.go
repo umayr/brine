@@ -138,7 +138,7 @@ func TestBringingAnAppInShowsNamesAndSavesValues(t *testing.T) {
 	form := bringForm("shop")
 	form.Set("version", versionIn(t, preview.Body.String()))
 	created := f.send(f.submit(owner, "/web/compose/running/stacks", form))
-	if got := created.Header().Get("HX-Redirect"); got != "/stacks/shop/edit?brought=shop" || strings.Contains(created.Body.String(), appSentinel) {
+	if got := created.Header().Get("HX-Redirect"); got != "/stacks/shop?brought=shop" || strings.Contains(created.Body.String(), appSentinel) {
 		t.Fatalf("%q: %s", got, created.Body)
 	}
 	values, err := f.s.agent.Dill().Variables.Values("shop")

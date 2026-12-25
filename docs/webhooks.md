@@ -26,7 +26,9 @@ Actions: **plan**, **deploy**, **update**, **start**, **stop**, **restart**,
 engine has, pulling only missing ones (or all with `pullPolicy = "always"`).
 **Update** fetches newer images first, then deploys as a reviewed update does:
 data is saved before it is replaced, and the stack's rollback setting applies.
-It sends nothing when nothing is newer. A private registry needs a
+It sends nothing when nothing is newer. A stack that is stopped, or has no
+containers, is left as it is (`stack_stopped`), also by a schedule; a crashed one is
+updated. A private registry needs a
 [saved login](deploying.md#private-registries), or one the host has. Down and teardown are never
 offered. Stop, start and restart need a target that lists them.
 

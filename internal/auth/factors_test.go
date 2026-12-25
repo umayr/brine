@@ -404,12 +404,18 @@ func TestAPasskeyIsAddedAndSignsIn(t *testing.T) {
 }
 
 func TestAPasskeyBelongsToThePublicAddress(t *testing.T) {
-	a := &Authenticator{oidc: &provider{cfg: OIDCConfig{PublicURL: "https://Brine.example.com"}}}
+	a := &Authenticator{}
+	if err := a.SetPublicURL("https://Brine.example.com"); err != nil {
+		t.Fatal(err)
+	}
 	r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:8080/", nil)
 	if got := a.passkeyHost(r); got != "brine.example.com" {
 		t.Error("with a public address:", got)
 	}
-	a.oidc = nil
+	if !a.secureCookies() {
+		t.Error("cookies go over plain HTTP although the public address is https")
+	}
+	a.public = nil
 	for host, want := range map[string]string{"127.0.0.1:8080": "", "[::1]:8080": "", "localhost:8080": "localhost", "Brine.lan": "brine.lan"} {
 		r.Host = host
 		if got := a.passkeyHost(r); got != want {

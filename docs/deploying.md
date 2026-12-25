@@ -41,7 +41,8 @@ from a file, use [secrets](secrets.md).
 secrets written in plain text, the variables to set on the Variables tab and
 other notes. If it cannot convert, it lists each problem with its line and what
 to do ([what is not converted](../dill/docs/move-from-compose.md#not-converted)).
-**Create stack** saves the recipe.
+**Create stack** saves the recipe and opens the stack's page, where **Plan** is
+next. So does every other way to make a stack.
 
 For a running stack, then back up, remove the old containers in Compose or
 Portainer **keeping the volumes**, and Plan and Apply. Brine does not stop,
@@ -129,11 +130,20 @@ shows the same choice, and changes there are for those stacks only.
    changes. For Git that is the tracked files plus `.pkl` files made in the
    editor and not yet pushed; other files in the checkout are never read.
 2. Read the review: what changes, the preflight checks and any warnings.
-3. **Apply to …** sends it. Progress is live; errors are in the result below it.
+3. **Apply to …** sends it. The plan folds away, still there to read, and the
+   progress and then the result take its place. Escape closes a plan.
 
 A stack action that could do nothing is off and says why: Start when every
-container runs, and Start, Stop, Restart and Down when the stack has none. When
-its state is not known, all are on.
+container runs, Start, Stop, Restart and Down when the stack has none, and Update
+when it was never deployed either. When its state is not known, all are on.
+
+**Not deployed**, on the dashboard, Stacks and the stack's page, means the saved
+source is not what the last successful deploy ran. Putting the files back as they
+were takes it away. Brine compares hashes and asks neither Dill nor the engine:
+it reads a stack's files again after a change made in Brine, and otherwise at
+most every five minutes. It says nothing when it cannot tell: for a stack Brine
+has not deployed, while a request is open, or for a Git stack last deployed
+before Brine kept this hash.
 
 A plan gives up, storing nothing, after 2 minutes without an answer from the
 host, 10 minutes of upload, or 2 minutes waiting for another request on the
@@ -160,6 +170,9 @@ remove one.
 
 ### When something goes wrong
 
+- **Declined** means nothing was changed, **failed** that it did not finish, and
+  **failed, partly done** that some of it was. Every page says it the same way
+  and why, as the host put it; the reason code is in the stack's History.
 - A lost page connection does not stop a request. The page reads Dill's record.
 - **Cancel** asks Dill to stop; the request may keep running.
 - **Unknown** means Dill cannot tell what happened. The stack is blocked until
@@ -417,6 +430,9 @@ under the rule's name.
   offline or not ready, it is tried again after 1, 2, 4 minutes and so on, for
   about two hours.
 
+A stack that is stopped, or has no containers, is left as it is. **History** says
+so, with no alert.
+
 It stops for a person, and says why in **History** and in one
 [alert](alerts.md), when:
 
@@ -427,7 +443,7 @@ It stops for a person, and says why in **History** and in one
   one;
 - the check cannot tell whether one of its images is newer. A digest without a
   tag and pull policy `never` are left out instead;
-- the recipe does not write the image as one string used by that service alone;
+- the stack file does not write the image as one string used by that service alone;
 - the plan holds more than the update;
 - the host cannot do it: its agent is too old, or it cannot roll back and the
   stack asks for it.
@@ -501,6 +517,9 @@ newest finished ones, plus open ones and those still needed for what runs or for
 saved data. An unreadable record blocks deploys until fixed or removed.
 **Activity** and **Attention** show failures and unknown results across stacks;
 if records cannot be read, they say so.
+
+Each finished request is one line. **Details** opens what it changed and the
+table of what the host did; kept images are counted, not listed.
 
 A deploy also says who started it and what it changed against the deploy before
 it: each service's image, the Git commit or that files changed, and the names of

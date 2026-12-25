@@ -55,7 +55,7 @@ func TestBuiltinApps(t *testing.T) {
 					t.Fatal(problems)
 				}
 				dir := t.TempDir()
-				recipe := strings.Replace(pkl.WithStackName(app.Recipe, "my-stack"), pkl.SchemaURI, "dill.pkl", 1)
+				recipe := strings.Replace(pkl.WithStackName(pkl.AmendingNewest(app.Recipe), "my-stack"), pkl.SchemaURI, "dill.pkl", 1)
 				for name, content := range map[string]string{"dill.pkl": string(schema), RecipeFile: recipe} {
 					if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 						t.Fatal(err)

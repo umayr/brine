@@ -84,7 +84,7 @@ func TestStackBackupsPageAndAPI(t *testing.T) {
 	if w := r.post("/web/stacks/web/backups", form); w.Code != 200 {
 		t.Fatalf("save again: %d %s", w.Code, w.Body.String())
 	}
-	if w := r.post("/web/stacks/web/backups/run", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Queued") {
+	if w := r.post("/web/stacks/web/backups/run", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "queued. Refresh to see its result.") {
 		t.Fatalf("run: %d %s", w.Code, w.Body.String())
 	}
 	if w := r.do("POST", "/api/stacks/web/backup", hostsBearer(), nil); w.Code != http.StatusConflict {

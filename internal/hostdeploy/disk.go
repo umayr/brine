@@ -266,7 +266,7 @@ func keptText(kept string) string {
 	case "snapshot":
 		return "needed to restore data"
 	case "recipe":
-		return "named by a stack's recipe"
+		return "named in a stack file"
 	}
 	return "named by Dill"
 }

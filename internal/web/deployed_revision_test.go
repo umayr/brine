@@ -98,27 +98,25 @@ func TestDeployedRevisionStates(t *testing.T) {
 		src          *fakeSource
 		recs         []*hostdeploy.Record
 		state, label string
-		ahead        string
 		id           string
 	}{
-		{"current", newFakeSource(3, false), []*hostdeploy.Record{ok(3, time.Hour)}, "deployed", "deployed r3", "", revID(3)},
-		{"source ahead", newFakeSource(4, false), []*hostdeploy.Record{ok(2, time.Hour)}, "deployed", "deployed r2", "r4 not deployed", revID(2)},
-		{"unretained edits", newFakeSource(3, true), []*hostdeploy.Record{ok(3, time.Hour)}, "deployed", "deployed r3", "unretained edits not deployed", revID(3)},
-		{"failure keeps previous", newFakeSource(3, false), []*hostdeploy.Record{attempt("up", "failed", revID(3), time.Minute), ok(2, time.Hour)}, "deployed", "deployed r2", "r3 not deployed", revID(2)},
-		{"unknown does not advance", newFakeSource(3, false), []*hostdeploy.Record{attempt("up", "unknown", revID(3), time.Minute), ok(2, time.Hour)}, "unknown", "deployed revision unknown", "", ""},
-		{"lost reply (stale pending)", newFakeSource(3, false), []*hostdeploy.Record{attempt("up", "", revID(3), 48*time.Hour), ok(2, 72*time.Hour)}, "unknown", "deployed revision unknown", "", ""},
-		{"never", newFakeSource(3, false), nil, "never", "never deployed", "", ""},
-		{"removed", newFakeSource(3, false), []*hostdeploy.Record{attempt("teardown", "succeeded", "", time.Minute), ok(2, time.Hour)}, "removed", "not deployed (removed)", "", ""},
-		{"deployed revision left the lineage", newFakeSource(1, false), []*hostdeploy.Record{ok(5, time.Hour)}, "unknown", "deployed revision unknown", "", ""},
-		{"deploy in progress hides the old revision as current", newFakeSource(3, false), []*hostdeploy.Record{attempt("up", "", revID(3), time.Minute), ok(2, time.Hour)}, "progress", "deploy in progress", "", ""},
-		{"failed newest deploy is qualified", newFakeSource(2, false), []*hostdeploy.Record{attempt("up", "failed", revID(2), time.Minute), ok(2, time.Hour)}, "deployed", "deployed r2", "", revID(2)},
-		{"deploy of unretained source", newFakeSource(3, false), []*hostdeploy.Record{attempt("up", "succeeded", "", time.Hour)}, "unknown", "deployed revision unknown", "", ""},
+		{"current", newFakeSource(3, false), []*hostdeploy.Record{ok(3, time.Hour)}, "deployed", "deployed r3", revID(3)},
+		{"source ahead", newFakeSource(4, false), []*hostdeploy.Record{ok(2, time.Hour)}, "deployed", "deployed r2", revID(2)},
+		{"failure keeps previous", newFakeSource(3, false), []*hostdeploy.Record{attempt("up", "failed", revID(3), time.Minute), ok(2, time.Hour)}, "deployed", "deployed r2", revID(2)},
+		{"unknown does not advance", newFakeSource(3, false), []*hostdeploy.Record{attempt("up", "unknown", revID(3), time.Minute), ok(2, time.Hour)}, "unknown", "deployed revision unknown", ""},
+		{"lost reply (stale pending)", newFakeSource(3, false), []*hostdeploy.Record{attempt("up", "", revID(3), 48*time.Hour), ok(2, 72*time.Hour)}, "unknown", "deployed revision unknown", ""},
+		{"never", newFakeSource(3, false), nil, "never", "never deployed", ""},
+		{"removed", newFakeSource(3, false), []*hostdeploy.Record{attempt("teardown", "succeeded", "", time.Minute), ok(2, time.Hour)}, "removed", "not deployed (removed)", ""},
+		{"deployed revision left the lineage", newFakeSource(1, false), []*hostdeploy.Record{ok(5, time.Hour)}, "unknown", "deployed revision unknown", ""},
+		{"deploy in progress hides the old revision as current", newFakeSource(3, false), []*hostdeploy.Record{attempt("up", "", revID(3), time.Minute), ok(2, time.Hour)}, "progress", "deploy in progress", ""},
+		{"failed newest deploy is qualified", newFakeSource(2, false), []*hostdeploy.Record{attempt("up", "failed", revID(2), time.Minute), ok(2, time.Hour)}, "deployed", "deployed r2", revID(2)},
+		{"deploy of unretained source", newFakeSource(3, false), []*hostdeploy.Record{attempt("up", "succeeded", "", time.Hour)}, "unknown", "deployed revision unknown", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h, _ := hostDeployedHandler(t, tc.src, tc.recs...)
 			h.EnableLocalDeploys()
 			got := h.deployedRevision(context.Background(), stack)
-			if !got.Show || got.State != tc.state || got.Label != tc.label || got.Ahead != tc.ahead || got.ID != tc.id {
+			if !got.Show || got.State != tc.state || got.Label != tc.label || got.ID != tc.id {
 				t.Fatalf("got %+v", got)
 			}
 			if (got.State == "unknown" || got.State == "unavailable") && got.Note == "" {
@@ -138,7 +136,7 @@ func TestDeployedRevisionProgressAndFailureDetails(t *testing.T) {
 	}
 	h, _ = hostDeployedHandler(t, newFakeSource(2, false), attempt("up", "failed", revID(2), time.Minute), attempt("up", "succeeded", revID(1), time.Hour))
 	h.EnableLocalDeploys()
-	if got = h.deployedRevision(context.Background(), stack); got.Qualifier != "last deploy failed" || got.Label != "deployed r1" || got.Ahead != "r2 not deployed" {
+	if got = h.deployedRevision(context.Background(), stack); got.Qualifier != "last deploy failed" || got.Label != "deployed r1" {
 		t.Fatalf("failed: %+v", got)
 	}
 }
@@ -216,11 +214,11 @@ func TestStatusLineDeployedMarkers(t *testing.T) {
 		alert, _, _ := strings.Cut(rest, `id="stack-service-news"`)
 		return alert
 	}
-	html := render(&stackDetailData{Stack: stack, HostDeploy: true, Deployed: deployedRevision{Show: true, State: "deployed", Number: 2, Label: "deployed r2", Ahead: "r4 not deployed", Qualifier: "last deploy failed", At: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}})
+	html := render(&stackDetailData{Stack: stack, HostDeploy: true, Undeployed: true, Deployed: deployedRevision{Show: true, State: "deployed", Number: 2, Label: "deployed r2", Qualifier: "last deploy failed", At: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}})
 	if !strings.Contains(ahead(html), `hx-post="/web/stacks/demo/host/plan"`) {
 		t.Error("ahead alert offers no Plan")
 	}
-	for _, want := range []string{`id="stack-deployed"`, "deployed r2", `<time data-relative`, `class="exact-time"`, "2026-01-02 03:04:05 UTC", "last deploy failed", "r4 not deployed"} {
+	for _, want := range []string{`id="stack-deployed"`, "deployed r2", `<time data-relative`, `class="exact-time"`, "2026-01-02 03:04:05 UTC", "last deploy failed", "Not deployed: the saved source differs"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing %q", want)
 		}
@@ -233,8 +231,8 @@ func TestStatusLineDeployedMarkers(t *testing.T) {
 		t.Error("nothing to say must render nothing")
 	}
 	// With Plan disabled the ahead text is not a dead link.
-	html = render(&stackDetailData{Stack: stack, HostDeploy: true, EngineAlignment: engineAlignment{Blocked: true}, Deployed: deployedRevision{Show: true, State: "deployed", Label: "deployed r1", Ahead: "r2 not deployed"}})
-	if strings.Contains(ahead(html), "data-host-plan-button") || !strings.Contains(ahead(html), "r2 not deployed") {
+	html = render(&stackDetailData{Stack: stack, HostDeploy: true, EngineAlignment: engineAlignment{Blocked: true}, Undeployed: true, Deployed: deployedRevision{Show: true, State: "deployed", Label: "deployed r1"}})
+	if strings.Contains(ahead(html), "data-host-plan-button") || !strings.Contains(ahead(html), "Not deployed") {
 		t.Error("ahead text must not offer a disabled Plan")
 	}
 }

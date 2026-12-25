@@ -87,7 +87,7 @@ func newOwnCatalog(t *testing.T) *ownCatalog {
 func (c *ownCatalog) make(name string) {
 	c.t.Helper()
 	_, body, header := c.post("/web/catalog/"+c.id+"/notes", url.Values{"_csrf": {c.csrf}, "stack": {name}, "input_port": {"3000"}})
-	if header.Get("HX-Redirect") != "/stacks/"+name+"/edit" {
+	if header.Get("HX-Redirect") != "/stacks/"+name {
 		c.t.Fatal(body)
 	}
 }

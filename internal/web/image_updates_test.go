@@ -61,10 +61,13 @@ func TestImageUpdatesAreShownAndCheckedNow(t *testing.T) {
 			}
 			deployOnce(t, r)
 			r.handler.EnableMetrics(hostdeploy.NewStore(records))
+			if out := page(); !strings.Contains(out, "Updates: not known, not checked since the last deploy") {
+				t.Fatalf("no reason: %s", out)
+			}
 
 			// An older agent: not known, never up to date.
 			out := r.post("/web/stacks/web/updates", nil).Body.String()
-			if !strings.Contains(out, "Updates: not known") || !strings.Contains(out, "older") || strings.Contains(out, "No newer images") || len(r.host.checked) != 0 {
+			if !strings.Contains(out, "Updates: not known<") || !strings.Contains(out, "older") || strings.Contains(out, "No newer images") || len(r.host.checked) != 0 {
 				t.Fatalf("older agent: %s", out)
 			}
 

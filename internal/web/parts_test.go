@@ -148,7 +148,7 @@ func TestAttentionLevels(t *testing.T) {
 		item attentionItem
 		want string
 	}{
-		{attentionItem{Sev: attentionErr, Kind: "Up failed"}, "wrong"},
+		{attentionItem{Sev: attentionErr, Kind: "Deploy failed"}, "wrong"},
 		{attentionItem{Sev: attentionUnknown, Kind: "Unavailable"}, "unknown"},
 		{attentionItem{Sev: attentionWarn, Kind: "Waiting for approval"}, "waiting"},
 		{attentionItem{Sev: attentionWarn, Kind: "Restarting"}, "wrong"},

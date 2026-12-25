@@ -46,10 +46,10 @@ test('lists every outcome from every source with distinct states', async ({ brow
   // Webhook requests are dated now, so they head the list; sources are named per row.
   await expect(rows(page).first()).toContainText('Webhook');
   // Deploys through Brine's own agent, with Dill's outcome and who started them.
-  await expect(page.locator('[data-activity-row]', { hasText: 'Host deploy' }).first()).toBeVisible();
-  await expect(page.locator('[data-activity-row]', { hasText: 'Host deploy (webhook)' })).toHaveCount(1);
-  await expect(page.locator('[data-activity-row][data-outcome="succeeded"]', { hasText: 'Host deploy (webhook)' })).toContainText('this host');
-  await expect(page.locator('[data-activity-row][data-outcome="failed"]', { hasText: 'Host deploy' }).filter({ hasText: 'edge-docs' })).toHaveCount(1);
+  await expect(page.locator('[data-activity-row]', { hasText: 'Stack action' }).first()).toBeVisible();
+  await expect(page.locator('[data-activity-row]', { hasText: 'Stack action by webhook' })).toHaveCount(1);
+  await expect(page.locator('[data-activity-row][data-outcome="succeeded"]', { hasText: 'Stack action by webhook' })).toContainText('this host');
+  await expect(page.locator('[data-activity-row][data-outcome="failed"]', { hasText: 'Stack action' }).filter({ hasText: 'edge-docs' })).toHaveCount(1);
   await expect(page.getByRole('status').filter({ hasText: /Showing 1–50 of 76/ })).toBeVisible();
   // Nothing is unavailable or off in the full fixture.
   await expect(page.locator('[data-activity-unavailable], [data-activity-off]')).toHaveCount(0);
@@ -88,7 +88,7 @@ test('filters by outcome chip, stack, target and text', async ({ browser }) => {
   // Brine's own deploys, jobs and webhooks all go by the one name.
   await expect(rows(page)).toHaveCount(50);
   for (const target of await rows(page).evaluateAll(list => list.map(r => r.cells[3].textContent.trim()))) expect(target).toBe('this host');
-  await expect(rows(page).filter({ hasText: 'Host deploy (webhook)' }).first()).toBeVisible();
+  await expect(rows(page).filter({ hasText: 'Stack action by webhook' }).first()).toBeVisible();
 
   await page.goto(new URL('/activity', page.url()).href);
   const filter = page.locator('input[data-filter]');
@@ -123,7 +123,7 @@ test('j/k select rows and Enter opens the detail page', async ({ browser }) => {
 
 test('detail shows every recorded field and offers no recovery control', async ({ browser }) => {
   const { page, context } = await open(browser, 'full', '/activity?outcome=unknown&stack=media');
-  await rows(page).filter({ hasText: 'Host deploy' }).first().locator('a').first().click();
+  await rows(page).filter({ hasText: 'Stack action' }).first().locator('a').first().click();
   const detail = page.locator('[data-activity-detail]');
   await expect(detail).toContainText('Unknown');
   await expect(detail.locator('[data-activity-fields]')).toContainText('Request ID');
@@ -135,7 +135,7 @@ test('detail shows every recorded field and offers no recovery control', async (
 
 test('a host deploy record shows its raw values', async ({ browser }) => {
   const { page, context } = await open(browser, 'full', '/activity?stack=homepage&outcome=failed');
-  await rows(page).filter({ hasText: 'Host deploy' }).first().locator('a').first().click();
+  await rows(page).filter({ hasText: 'Stack action' }).first().locator('a').first().click();
   await expect(page.locator('[data-activity-fields]')).toContainText('Source revision');
   await expect(page.locator('[data-activity-fields]')).toContainText('5'.repeat(64));
   await expect(page.locator('[data-activity-fields]')).toContainText('Dill outcome');
@@ -154,19 +154,19 @@ test('invalid and unknown IDs are 404 and never reach a source', async ({ browse
 test('host deploys off is stated, not shown as no activity', async ({ browser }) => {
   const { page, context } = await open(browser, 'off', '/activity');
   const note = page.locator('[data-activity-off="deploys"]');
-  await expect(note).toContainText('Host deploys off');
+  await expect(note).toContainText('Deploys off');
   await expect(page.locator('[data-activity-unavailable]')).toHaveCount(0);
   await expect(page.locator('[data-activity-empty]')).toHaveCount(0);
   await expect(rows(page).first()).toBeVisible(); // other sources still render
-  await expect(page.locator('[data-activity-row]', { hasText: 'Host deploy' })).toHaveCount(0);
+  await expect(page.locator('[data-activity-row]', { hasText: 'Stack action' })).toHaveCount(0);
   await context.close();
 });
 
 test('an unreadable source is listed as unavailable while the others render', async ({ browser }) => {
   const { page, context } = await open(browser, 'unreadable', '/activity');
   await expect(page.locator('[data-activity-row]', { hasText: 'Webhook' }).first()).toBeVisible();
-  await expect(page.locator('[data-activity-unavailable="deploys"]')).toContainText('Host deploys unavailable');
-  await expect(page.locator('[data-activity-row]', { hasText: 'Host deploy' })).toHaveCount(0);
+  await expect(page.locator('[data-activity-unavailable="deploys"]')).toContainText('Deploys unavailable');
+  await expect(page.locator('[data-activity-row]', { hasText: 'Stack action' })).toHaveCount(0);
   // A record of an unreadable source is unavailable, not missing.
   const response = await page.request.get(new URL('/activity/d-' + '1'.repeat(32), unreadable).href);
   expect(response.status()).toBe(503);

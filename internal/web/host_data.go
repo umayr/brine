@@ -500,7 +500,7 @@ type snapshotRow struct {
 // None of them can be restored.
 var removalTexts = map[string]string{
 	"removing":       "Its data is being deleted, so it can no longer be restored.",
-	"removed":        "Its data was deleted by the remove command in the recipe. It cannot be restored.",
+	"removed":        "Its data was deleted by the remove command in the stack file. It cannot be restored.",
 	"remove_failed":  "Deleting its data failed. It may be partly deleted, so it can no longer be restored. A later deploy that deletes expired snapshots tries again.",
 	"remove_unknown": "Whether its data was deleted is unknown, and the remove command may still be running. It can no longer be restored. The next deploy that saves, restores or removes for this service first stops what is left of the command.",
 }
@@ -701,7 +701,7 @@ func RestoredNote(rec *hostdeploy.Record) string {
 	default:
 		note += " The request did not succeed after that, so " + names + " may be down or unhealthy."
 	}
-	return note + " The next plain deploy or update runs the current recipe's image on this data, saving it first where the service has a snapshot block. To stay on the older image, use “Go back” instead."
+	return note + " The next plain deploy or update runs the image in the current stack file on this data, saving it first where the service has a snapshot block. To stay on the older image, use “Go back” instead."
 }
 
 // snapshotFields are the Activity fields of a record's saves, restores and

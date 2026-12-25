@@ -19,7 +19,7 @@
   hx-on::response-error="document.getElementById('bring-create-result').textContent = 'Creation could not be confirmed. Inspect the stacks before retrying.'">
   <input type="hidden" name="version" value="{{.Version}}">
   <div class="nf-panels nf-panel">
-    <p class="ui-filebar">Recipe for <b class="ui-mono">{{.Stack}}</b>: <b>compose.pkl</b></p>
+    <p class="ui-filebar">Stack file for <b class="ui-mono">{{.Stack}}</b>: <b>compose.pkl</b></p>
     <textarea aria-label="Contents of compose.pkl" name="filecontent" data-bring-recipe class="ui-textarea ui-mono nf-textarea" style="min-height: var(--editor-new-min-height);" required>{{.Recipe}}</textarea>
   </div>
   {{with .Start}}{{template "ui/bring-start" .}}{{end}}

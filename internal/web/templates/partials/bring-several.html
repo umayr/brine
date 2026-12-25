@@ -18,7 +18,7 @@
     {{if .Services}}<p class="bring-services-line">Services: {{range $n, $s := .Services}}{{if $n}}, {{end}}{{.Name}}{{if not .Running}} (stopped){{end}}{{end}}</p>{{end}}
     {{template "ui/bring-facts" .}}
     {{if .Recipe}}<details class="bring-file"><summary>compose.pkl</summary><pre>{{.Recipe}}</pre></details>{{end}}
-    <p><a href="{{.Alone}}">{{if .Blocked}}Look at it on its own{{else}}Choose services or edit the recipe{{end}}<span class="sr-only"> of {{.Project}}</span></a></p>
+    <p><a href="{{.Alone}}">{{if .Blocked}}Look at it on its own{{else}}Choose services or edit the stack file{{end}}<span class="sr-only"> of {{.Project}}</span></a></p>
   </section>{{end}}
   {{if .Ready}}{{with .Start}}<section class="bring-app"><h2 class="ui-section-title">These stacks start with</h2>{{template "ui/bring-start" .}}</section>{{end}}{{end}}
   <div class="nf-actions">

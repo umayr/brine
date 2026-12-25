@@ -211,7 +211,7 @@ func TestActivityPageListsSourcesAndDetail(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("status %d: %s", w.Code, body)
 	}
-	for _, want := range []string{`data-outcome="failed"`, "Host deploy", `data-activity-off="webhooks"`} {
+	for _, want := range []string{`data-outcome="failed"`, "Stack action", `data-activity-off="webhooks"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -229,7 +229,7 @@ func TestActivityOffAndUnreadableSourcesAreNotEmpty(t *testing.T) {
 	t.Run("host deploys off", func(t *testing.T) {
 		a := newActivityHarness(t, nil)
 		body := a.session("/activity").Body.String()
-		if !strings.Contains(body, "Host deploys are off.") || !strings.Contains(body, `data-activity-off="deploys"`) {
+		if !strings.Contains(body, "Deploys to hosts are off.") || !strings.Contains(body, `data-activity-off="deploys"`) {
 			t.Error("host deploys off is not stated")
 		}
 	})

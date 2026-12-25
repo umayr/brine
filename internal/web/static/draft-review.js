@@ -15,7 +15,7 @@
     field.value = digest;
     form.append(field);
     accept.textContent = unchecked ? 'Accept without a check' : 'Accept';
-    line.textContent = unchecked ? `Not checked: ${unchecked}.` : 'The check found the recipe valid.';
+    line.textContent = unchecked ? `Not checked: ${unchecked}.` : 'The check found the stack file valid.';
     accept.disabled = false;
   }
   // The answer names the draft it is about, or none when that is another by now.

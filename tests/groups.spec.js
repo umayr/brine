@@ -72,7 +72,8 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
     await expect(page.getByRole('button', { name: 'By group' })).toHaveAttribute('aria-pressed', 'true');
 
     await page.locator('.stacks-group-run').getByRole('link', { name: 'Stop' }).press('Enter');
-    await expect(page.getByLabel('Stacks, one per line, in order')).toHaveValue('shop\nreports');
+    const picked = page.locator('.runs-pick li:has(input:checked) label');
+    await expect(picked).toHaveText(['shop', 'reports']);
     await expect(page.getByLabel('Action')).toHaveValue('stop');
     await noSideScroll(page);
     await snap(page, `groups-run-${theme}-${width}`);

@@ -1,12 +1,11 @@
 {{template "layout.html" .}}
 
 {{define "title"}}Activity — Brine{{end}}
-{{define "header"}}Activity{{end}}
+{{define "header"}}{{end}}
 
 {{define "content"}}
 <div class="inv activity" data-activity-view>
-  {{template "ui/crumbs" (dict "Items" .Crumbs)}}
-  <h1 id="activity-heading" class="sr-only" tabindex="-1">Activity</h1>
+  <div class="ui-head"><h1 id="activity-heading" class="ui-head-title" tabindex="-1">Activity</h1></div>
   <p class="stack-help activity-lede">Recorded operations from every stack and target, newest first. These are Brine’s own records, not live state: nothing here is checked against a target, and an unknown outcome stays unknown. “Reported OK” means a source reported success; Brine did not verify it. Webhook requests keep only the newest 200. Older operations are not listed.</p>
   {{range .Problems}}
   {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "data-activity-unavailable" .Key))}}
@@ -54,9 +53,9 @@
   </div>
   {{else}}
   <div class="ui-table-wrap"><div class="ui-empty activity-empty" role="status" data-activity-empty>
-    {{if .Total}}<h3 class="ui-empty-title">No matching activity</h3><p>Nothing in the {{.Total}} recorded operations matches this filter. <a href="{{.ClearHref}}">Clear filters</a></p>
-    {{else if .Problems}}<h3 class="ui-empty-title">Activity could not be read</h3><p>The sources listed above are unavailable, so this list is incomplete. That is not the same as no activity.</p>
-    {{else}}<h3 class="ui-empty-title">No recorded activity</h3><p>The readable sources hold no operation records yet.</p>{{end}}
+    {{if .Total}}<h2 class="ui-empty-title">No matching activity</h2><p>Nothing in the {{.Total}} recorded operations matches this filter. <a href="{{.ClearHref}}">Clear filters</a></p>
+    {{else if .Problems}}<h2 class="ui-empty-title">Activity could not be read</h2><p>The sources listed above are unavailable, so this list is incomplete. That is not the same as no activity.</p>
+    {{else}}<h2 class="ui-empty-title">No recorded activity</h2><p>The readable sources hold no operation records yet.</p>{{end}}
   </div></div>
   {{end}}
   <div class="inv-foot">

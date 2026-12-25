@@ -98,14 +98,13 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     await editor.press('ControlOrMeta+Home');
     await page.keyboard.type('// Reviewed in the browser');
     await result.getByRole('button', { name: 'Create stack' }).click();
-    await expect(page).toHaveURL(new RegExp(`/stacks/${name}/edit\\?${running ? 'compose=oldshop&' : ''}var=API_TOKEN&var=SHOP_VERSION&secret=api-token$`));
-    await expect(page.getByRole('textbox', { name: /compose\.pkl/ })).toContainText('// Reviewed in the browser');
+    await expect(page).toHaveURL(new RegExp(`/stacks/${name}\\?${running ? 'compose=oldshop&' : ''}var=API_TOKEN&var=SHOP_VERSION&secret=api-token$`));
+    await expect(page.locator('#stack-source')).toContainText('// Reviewed in the browser');
     await expect(page.getByRole('status').filter({ hasText: 'reads these variables' })).toContainText('API_TOKEN, SHOP_VERSION');
     const next = page.getByRole('status').filter({ hasText: 'Next: move from Compose' });
     if (running) {
       await expect(next).toContainText('project oldshop');
       await expect(next).toContainText('Keep the volumes');
-      await expect(next.getByRole('link', { name: 'stack page' })).toHaveAttribute('href', `/stacks/${name}`);
     } else {
       await expect(next).toHaveCount(0);
     }
@@ -166,7 +165,7 @@ for (const [label, width, theme] of [['wide', 1280, 'light'], ['narrow, dark', 3
 
     await result.getByRole('button', { name: 'Create stack' }).click();
     // The fixture's agent says every stack grants a secret, which this one lacks.
-    await expect(page).toHaveURL(new RegExp(`/stacks/${name}/edit\\?secret=api-token$`));
+    await expect(page).toHaveURL(new RegExp(`/stacks/${name}\\?secret=api-token$`));
     expect(page.url()).not.toContain('synthetic');
     await page.goto(new URL(`/stacks/${name}#variables`, base).href);
     const more = page.locator('.stack-more-tabs > summary');

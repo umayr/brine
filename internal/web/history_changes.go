@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
@@ -120,6 +121,72 @@ func changesOf(rec *hostdeploy.Record, records []*hostdeploy.Record) []string {
 		out = []string{"Same images, files and variables"}
 	}
 	return out
+}
+
+// bareImage reports an image named by its ID alone, as the engine names one
+// Dill ran by ID, after a go back or a restore of data.
+func bareImage(image string) bool {
+	return strings.HasPrefix(image, "sha256:") || len(image) == 64 && strings.Trim(image, "0123456789abcdef") == ""
+}
+
+// imageRefs says which reference each service's image ID was deployed as, by
+// service and short ID. The newest deploy that says so wins.
+func imageRefs(records []*hostdeploy.Record) map[[2]string]string {
+	sorted := slices.SortedFunc(slices.Values(records), func(a, b *hostdeploy.Record) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	out := map[[2]string]string{}
+	for _, rec := range sorted {
+		for service, image := range imagesOf(rec) {
+			if image.id != "" && !bareImage(image.ref) {
+				out[[2]string{service, image.id}] = image.ref
+			}
+		}
+	}
+	return out
+}
+
+// namedImages gives containers that are named by an image ID the reference it
+// was deployed as, for the pages to show. What no record names stays as it is.
+func (h *Handler) namedImages(list []engine.ContainerInfo) []engine.ContainerInfo {
+	out := list
+	for i, c := range list {
+		if c.Stack == "" || h.hostDeploy == nil || !bareImage(c.Image) {
+			continue
+		}
+		// Records that cannot be read leave the ID, which is true.
+		if ref := h.refsOf(c.Stack)[[2]string{serviceOf(c, c.Stack), hostdeploy.ShortImageID(c.Image)}]; ref != "" {
+			if &out[0] == &list[0] {
+				out = slices.Clone(list)
+			}
+			out[i].Image = ref
+		}
+	}
+	return out
+}
+
+// refsOf is imageRefs of a stack, read again only when its records changed.
+func (h *Handler) refsOf(stack string) map[[2]string]string {
+	st, err := h.store.Get(stack)
+	if err != nil {
+		return nil
+	}
+	host, ok := h.deployHost(st)
+	if !ok {
+		return nil
+	}
+	read, _ := h.readDeployFacts(st, host)
+	return read.refs
+}
+
+// taggedImage is an image ID in a plan with what names it beside it.
+func taggedImage(rec *hostdeploy.Record, ref, id string) string {
+	shown := withVersion(rec, id)
+	if ref == "" {
+		return shown
+	}
+	if v := rec.Versions[hostdeploy.ShortImageID(id)]; v != "" && strings.HasSuffix(ref, ":"+v) {
+		shown = id
+	}
+	return shortDigestRef(ref) + " · " + shown
 }
 
 // withVersion puts an image's version, where it says one, before its ID.

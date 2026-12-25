@@ -134,7 +134,7 @@ docker run -d --name brine --restart unless-stopped --stop-timeout 200 \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v /var/lib/brine:/var/lib/brine \
   -v /var/lib/dill/secrets:/var/lib/dill/secrets \
-  ghcr.io/umayr/brine:v0.38.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
+  ghcr.io/umayr/brine:v0.39.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
   --webhooks-enabled
 docker logs brine   # the generated password and API token, printed once
 ```
@@ -183,7 +183,7 @@ podman run -d --name brine --restart always --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v "/run/user/$(id -u)/podman/podman.sock:/run/podman/podman.sock" \
   -v /var/lib/brine:/var/lib/brine \
-  ghcr.io/umayr/brine:v0.38.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
+  ghcr.io/umayr/brine:v0.39.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
   --engine podman --engine-socket unix:///run/podman/podman.sock \
   --webhooks-enabled
 ```
@@ -230,7 +230,7 @@ brine --reset-owner-password --data-dir /var/lib/brine
 ```sh
 docker stop brine
 docker run --rm --entrypoint brine -v /var/lib/brine:/var/lib/brine \
-  ghcr.io/umayr/brine:v0.38.0 --reset-owner-password --data-dir /var/lib/brine
+  ghcr.io/umayr/brine:v0.39.0 --reset-owner-password --data-dir /var/lib/brine
 docker start brine
 ```
 
@@ -245,7 +245,7 @@ flag or environment is changed there instead. A
    one ([recipes](docs/recipes.md)).
 
    ```pkl
-   amends "package://pkg.ushd.ca/dill@0.38.0#/dill.pkl"
+   amends "package://pkg.ushd.ca/dill@0.39.0#/dill.pkl"
 
    config {
      name = "my-app"
@@ -300,7 +300,8 @@ Brine keeps everything in `--data-dir`, which must be private: see
 | `--trusted-proxy` | none | Reverse proxy (address or CIDR) whose `X-Forwarded-For` is [believed](docs/security.md#sign-in); repeatable |
 | `--no-auth` | off | No sign-in or CSRF. Loopback only, development only |
 | `--session-ttl` | `12h` | Login lifetime |
-| `--public-url`, `--oidc-…` | off | [Sign-in through a provider](docs/sign-in.md#sign-in-through-a-provider) |
+| `--public-url` | none | The address people open Brine at, for [passkeys](docs/sign-in.md#a-second-factor) and [sign-in through a provider](docs/sign-in.md#sign-in-through-a-provider) |
+| `--oidc-…` | off | [Sign-in through a provider](docs/sign-in.md#sign-in-through-a-provider) |
 | `--request-timeout` | `30s` | Ordinary requests |
 | `--deploy-timeout` | `30m` | Deploy, teardown and Git commands |
 | `--webhooks-enabled` | off | [Webhooks](docs/webhooks.md), schedules and [alerts](docs/alerts.md) |

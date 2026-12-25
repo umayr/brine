@@ -66,7 +66,7 @@ test('A token for an agent is made for chosen stacks', async ({ page }) => {
   await expect(page.getByRole('checkbox', { name: /logs/ })).not.toBeChecked();
   const values = page.getByRole('checkbox', { name: "Read the values of these stacks' variables" });
   await expect(values).not.toBeChecked();
-  await expect(values).toHaveAccessibleDescription(/learn every value its recipes may read/);
+  await expect(values).toHaveAccessibleDescription(/learn every value its stack files may read/);
   await fitsEverywhere(page, 'token');
   await page.getByLabel(/password/i).fill(password);
   await page.getByRole('button', { name: 'Create' }).click();
@@ -139,7 +139,7 @@ test('The stack and Attention lead to a draft, which shows what it asks for and 
   await expect(marks).toContainText('read("\\(page).yaml")');
   check();
   await expect(accept).toBeEnabled();
-  await expect(accept).toHaveAccessibleDescription(/found the recipe valid.*no schedule, trigger or token deploys them/s);
+  await expect(accept).toHaveAccessibleDescription(/found the stack file valid.*no schedule, trigger or token deploys them/s);
   await expect(page.locator('#draft-now')).toContainText('now');
   const asks = page.locator('#draft-asks');
   await expect(asks).toContainText('Newly asks for');
@@ -189,8 +189,8 @@ test('What could not be checked or planned is said', async ({ page }) => {
   await fitsEverywhere(page, 'no-check');
   await page.unroute('**/drafts/*/review');
   await page.reload();
-  await expect(page.locator('#draft-findings')).toContainText('The recipe is not valid');
-  await expect(without).toHaveAccessibleDescription(/Not checked: the recipe is not valid\./);
+  await expect(page.locator('#draft-findings')).toContainText('The stack file is not valid');
+  await expect(without).toHaveAccessibleDescription(/Not checked: the stack file is not valid\./);
   await expect(page.locator('#draft-marks')).toBeVisible();
   await fitsEverywhere(page, 'invalid');
   await page.getByRole('button', { name: 'Discard' }).click();
@@ -214,7 +214,7 @@ test('A draft with nothing to warn of has no warnings', async ({ page }) => {
   const journal = await page.getByRole('main').getByRole('row', { name: /journal/ }).or(page.getByRole('listitem').filter({ hasText: 'journal' })).first().locator('a[href^="/drafts/"]').first().getAttribute('href');
   await page.goto(root + journal);
   await expect(page.getByRole('button', { name: 'Accept', exact: true })).toBeEnabled();
-  await expect(page.locator('#draft-accept-check')).toHaveText('The check found the recipe valid.');
+  await expect(page.locator('#draft-accept-check')).toHaveText('The check found the stack file valid.');
   await expect(page.locator('#draft-warnings')).toHaveCount(0);
   await expect(page.locator('#draft-plan')).toContainText('journal-web');
   await fitsEverywhere(page, 'good');
