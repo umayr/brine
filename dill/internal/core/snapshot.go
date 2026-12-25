@@ -110,6 +110,7 @@ type snapshotNeed struct {
 	running     bool
 	current     string        // the image ID the data was run with
 	grace       time.Duration // of its stop
+	saved       bool
 }
 
 type snapshotRun struct {
@@ -252,10 +253,12 @@ func (r *snapshotRun) save(ctx context.Context, name string) error {
 		return r.restore(ctx, name)
 	}
 	need := r.needs[name]
-	if need == nil {
+	if need == nil || need.saved {
 		return nil
 	}
-	return r.saveNeed(ctx, need)
+	err := r.saveNeed(ctx, need)
+	need.saved = err == nil
+	return err
 }
 
 func (r *snapshotRun) saveNeed(ctx context.Context, need *snapshotNeed) error {

@@ -95,7 +95,7 @@ func (r *cancelledSave) Saved(service, id string, state SnapshotState, detail st
 }
 
 // A consumer that was stopped for its save, and is not removed any more, is
-// started again.
+// started again, and reported back.
 func TestCancelAfterAConsumerIsSaved(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -103,8 +103,23 @@ func TestCancelAfterAConsumerIsSaved(t *testing.T) {
 	var log []string
 	records := &cancelledSave{saveRecords{log: &log}, cancel}
 	err := deployCut(ctx, t, e, map[string]*config.Service{"vpn": {}, "web": {NetworkOwner: "vpn", Snapshot: dump()}}, DeployOptions{Snapshots: records})
-	if !errors.Is(err, context.Canceled) || e.state("vpn") != "old:running" || e.state("web") != "old:running" {
-		t.Errorf("vpn %s, web %s: %v", e.state("vpn"), e.state("web"), err)
+	if !errors.Is(err, context.Canceled) || e.state("vpn") != "old:running" || e.state("web") != "old:running" ||
+		!slices.Equal(records.restarted, []string{"web"}) {
+		t.Errorf("vpn %s, web %s, reported back %v: %v", e.state("vpn"), e.state("web"), records.restarted, err)
+	}
+}
+
+// So is one that the engine does not remove.
+func TestConsumerThatStaysIsStartedAgain(t *testing.T) {
+	e := newStackEngine("vpn", "web")
+	stays := errors.New("in use")
+	e.fails["remove web"] = stays
+	var log []string
+	records := &saveRecords{log: &log}
+	err := deployCut(context.Background(), t, e, map[string]*config.Service{"vpn": {}, "web": {NetworkOwner: "vpn", Snapshot: dump()}}, DeployOptions{Snapshots: records})
+	if !errors.Is(err, stays) || e.state("vpn") != "old:running" || e.state("web") != "old:running" ||
+		!slices.Equal(records.restarted, []string{"web"}) {
+		t.Errorf("vpn %s, web %s, reported back %v: %v", e.state("vpn"), e.state("web"), records.restarted, err)
 	}
 }
 

@@ -552,7 +552,6 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		if err := reading(func(ctx context.Context) error { return saves.save(ctx, r.Service) }); err != nil {
 			return errors.Join(err, saves.restart(ctx))
 		}
-		delete(saves.needs, r.Service)
 	}
 	if err := ctx.Err(); err != nil {
 		return errors.Join(err, saves.restart(ctx))
@@ -561,7 +560,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	defer detached()
 	for _, r := range detach.Resources {
 		if err := dag.RemoveWhole(detaching, engine, detach, r); err != nil {
-			return fmt.Errorf("namespace detach incomplete; inspect retained services: %w", err)
+			return errors.Join(fmt.Errorf("namespace detach incomplete; inspect retained services: %w", err), saves.restart(ctx))
 		}
 		actions[r.Service] = dag.ActionCreate
 		graph.Begun(r.Service)
