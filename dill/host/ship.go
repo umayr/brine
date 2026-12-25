@@ -1058,6 +1058,21 @@ func (h *Host) removeFile(target *os.Root, f shipFile) error {
 	return nil
 }
 
+// keepOwner gives the file to the owner of the one it is to replace, whom
+// somebody chose on the host: a container that is not root may read it as them.
+func keepOwner(target *os.Root, rel string, old fs.FileInfo) error {
+	made, err := target.Lstat(rel)
+	if err != nil {
+		return err
+	}
+	now, ok := made.Sys().(*syscall.Stat_t)
+	was, known := old.Sys().(*syscall.Stat_t)
+	if !ok || !known || now.Uid == was.Uid && now.Gid == was.Gid {
+		return nil
+	}
+	return target.Lchown(rel, int(was.Uid), int(was.Gid))
+}
+
 // replaceFile writes one file beside its place and renames it over. It checks
 // the file once more first: only what the plan saw is replaced.
 func (h *Host) replaceFile(upload, target *os.Root, f shipFile) error {
@@ -1101,6 +1116,12 @@ func (h *Host) replaceFile(upload, target *os.Root, f shipFile) error {
 	if err != nil {
 		cleanup()
 		return fmt.Errorf("%s could not be written", f.rel)
+	}
+	if info != nil {
+		if err := keepOwner(target, tmpName, info); err != nil {
+			cleanup()
+			return fmt.Errorf("%s belongs to another user, and the agent may not leave the new one to them; it was left as it was", f.rel)
+		}
 	}
 	// Readable by the services, never writable by group or others.
 	if err := target.Chmod(tmpName, (f.mode|0o400)&^0o022); err != nil {

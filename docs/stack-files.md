@@ -46,7 +46,7 @@ target:
 On each deploy, before changing containers, Dill:
 
 - copies the bound project files there, and restarts services that bind a changed
-  one;
+  one; a file you gave to another owner there keeps that owner;
 - creates a missing **data folder** (a source not in the project, or an empty
   folder), mode 0755, and never fills or removes it;
 - removes a file it put there that left the project, if unchanged since;
