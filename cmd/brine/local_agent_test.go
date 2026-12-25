@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/host"
-
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/engine"

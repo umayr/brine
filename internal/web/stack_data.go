@@ -16,7 +16,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/dill/host"
-
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"

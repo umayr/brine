@@ -7,11 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/brine/internal/deploys"
-
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 

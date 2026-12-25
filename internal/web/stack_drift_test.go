@@ -8,13 +8,12 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/testutil"
-
-	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/hosts"
 )
 
 // deployedRig is a stack on host h1 that Brine deployed once, successfully.

@@ -6,13 +6,12 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/umayr/brine/internal/hostdeploy"
-
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
 )
 
 // The --synthetic-rollback fixture: "homepage" deploys and fails with its

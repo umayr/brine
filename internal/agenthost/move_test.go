@@ -12,7 +12,6 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/umayr/brine/dill/host"
-
 	"github.com/umayr/brine/internal/agentapi"
 )
 

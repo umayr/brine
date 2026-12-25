@@ -6,11 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/brine/internal/hosttest"
-	"github.com/umayr/brine/internal/testutil"
-
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/testutil"
 )
 
 // Declined, fenced, reviewed, stop, start, restart and job records changed nothing

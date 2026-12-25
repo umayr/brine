@@ -7,11 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/brine/internal/hosttest"
-	"github.com/umayr/brine/internal/testutil"
-
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
