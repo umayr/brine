@@ -377,7 +377,10 @@ day for each image on a host, or with **Check now**.
 Off for every stack. An owner turns it on for one stack under **Details →
 Updates → By itself**, in a browser session: which steps (**same tag**,
 **patch**, **minor**), which days, and from when until when in a named time zone.
-A major version is never made by itself. It needs `--webhooks-enabled`, and
+A major version is never made by itself. **Edit** lists what each service's tag
+can take, by the number of its parts: `1.4.2` patch and minor, `17.2` minor only,
+and `17` or `latest` only a newer image of the same tag. Below 1.0, a minor step
+may break the app. It needs `--webhooks-enabled`, and
 [background checks](#newer-images) on. A [group](groups.md#update-rule-of-a-group)
 can give its stacks a rule.
 
