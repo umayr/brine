@@ -22,10 +22,6 @@ type fleetHost struct {
 	HasImages     bool
 }
 
-// fleetOn is whether the owner's pages include paired hosts. Anyone else keeps
-// this host alone.
-func (h *Handler) fleetOn(r *http.Request) bool { return h.groupsOn(r) }
-
 // snapshot reads one host's containers and images for a count.
 // A read newer than age is used as it is (0: always read).
 func (e *hostEngines) snapshot(ctx context.Context, host hosts.Host, age time.Duration) fleetHost {

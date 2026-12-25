@@ -21,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/groups"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -626,4 +627,18 @@ func (l listGroups) apply(v *stacksView) {
 		gathered = append(gathered, none)
 	}
 	v.Groups, v.TableGroups, v.Gathered = gathered, gathered, true
+}
+
+// groupsInView names the hosts a list of stacks has a head for.
+func (h *groupPages) groupsInView(r *http.Request, scope hostScope) []stackGroup {
+	var out []stackGroup
+	if len(scope.Choices) == 0 {
+		return []stackGroup{{ID: hostdeploy.LocalHost, Name: h.machineName(r.Context()), Here: h.machineIsHere()}}
+	}
+	for _, c := range scope.Choices {
+		if c.ID != "" && scope.Covers(c.ID) {
+			out = append(out, stackGroup{ID: c.ID, Name: c.Name, Here: c.Here})
+		}
+	}
+	return out
 }

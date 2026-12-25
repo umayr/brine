@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"sort"
@@ -125,21 +124,6 @@ func (h *secretPages) variableLosers(values map[string]string) map[string]string
 		}
 	}
 	return out
-}
-
-// variableAuthority holds a browser session open while variables are saved, so
-// that signing out stops the write. It is nil for other requests.
-func (h *Handler) variableAuthority(r *http.Request) func(context.Context) (context.Context, func(), error) {
-	if !auth.CookieAuthenticated(r) {
-		return nil
-	}
-	return func(context.Context) (context.Context, func(), error) {
-		ctx, release, ok := h.Auth.SubmissionLease(r)
-		if !ok {
-			return nil, nil, errVariableSession
-		}
-		return ctx, release, nil
-	}
 }
 
 func (h *secretPages) variablesSave(w http.ResponseWriter, r *http.Request) {

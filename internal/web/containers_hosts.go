@@ -18,13 +18,6 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 )
 
-// groupsOn is whether the Containers page groups its containers by host: only
-// when the owner is signed in and at least one host is paired. Otherwise the
-// page is the one it has always been.
-func (h *Handler) groupsOn(r *http.Request) bool {
-	return h.fleet != nil && auth.IsAccount(r) && len(h.fleet.dir.List()) > 0
-}
-
 // containerGroupsPage builds the groups of the list: this host first, then the
 // paired hosts by name. A group that has not been read yet is a skeleton, which
 // reads itself when it is on screen.
@@ -203,21 +196,6 @@ func (h *containerPages) hostContainerMetrics(w http.ResponseWriter, r *http.Req
 		data = projectContainerMetrics(m, time.Now())
 	}
 	h.render(w, "container-metrics", data)
-}
-
-func (h *logPages) hostContainerLogs(w http.ResponseWriter, r *http.Request) {
-	if !h.hostsReadAllowed(w, r) {
-		return
-	}
-	host, ok := h.containers.remoteHost(w, r, "host")
-	if !ok {
-		return
-	}
-	if !host.Connected {
-		http.Error(w, "Container logs unavailable", http.StatusBadGateway)
-		return
-	}
-	h.streamContainerLogs(w, r, host.ID, func() engine.Engine { return h.fleet.engines.Engine(host.ID) }, chi.URLParam(r, "id"))
 }
 
 // ---------------------------------------------------------------- changes

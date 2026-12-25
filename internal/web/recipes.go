@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/recipes"
+	"github.com/umayr/brine/internal/store"
 )
 
 func (h *catalogPages) recipeList(w http.ResponseWriter, r *http.Request) {
@@ -137,4 +138,15 @@ func (d *recipeListData) Count() int {
 		n += len(blocks)
 	}
 	return n
+}
+
+type recipeListData struct {
+	pageData
+	Recipes    []recipes.Recipe
+	ByCategory map[string][]*store.Recipe
+}
+
+type recipeEditorData struct {
+	pageData
+	Recipe *store.Recipe
 }

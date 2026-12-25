@@ -3,17 +3,12 @@ package web
 import (
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
-	"strconv"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/agent"
-	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
@@ -216,119 +211,18 @@ func attachRestarts(ctx context.Context, eng engine.Engine, c *engine.ContainerI
 	*c = row[0]
 }
 
-// containerLogsSSE streams container logs as Server-Sent Events.
-func (h *logPages) containerLogsSSE(w http.ResponseWriter, r *http.Request) {
-	h.streamContainerLogs(w, r, "", func() engine.Engine { return h.Agent.Engine() }, chi.URLParam(r, "id"))
+type containerListData struct {
+	pageData
+	// Groups is empty unless hosts are paired; the page is then the plain list.
+	Groups []hostGroup
 }
 
-// logOptions reads tail, 1 to 1000 (a paired host's agent refuses "all of
-// it"), and follow.
-//
-// marks is where the page's lost stream had got to.
-func logOptions(r *http.Request) (tail int, follow bool, marks map[string]logMark, query url.Values, problem string) {
-	query, err := url.ParseQuery(r.URL.RawQuery)
-	if err != nil {
-		return 0, false, nil, nil, "invalid log options"
-	}
-	if marks, err = logMarks(query); err != nil {
-		return 0, false, nil, nil, err.Error()
-	}
-	tail, follow = 100, true
-	if values, present := query["tail"]; present {
-		n, err := 0, error(nil)
-		if len(values) == 1 {
-			n, err = strconv.Atoi(values[0])
-		}
-		if err != nil || n < 1 || n > 1000 {
-			return 0, false, nil, nil, "tail must be between 1 and 1000"
-		}
-		tail = n
-	}
-	if values, present := query["follow"]; present {
-		if len(values) != 1 || (values[0] != "0" && values[0] != "1") {
-			return 0, false, nil, nil, "follow must be 0 or 1"
-		}
-		follow = values[0] == "1"
-	}
-	return tail, follow, marks, query, ""
-}
-
-// logContext ends a read of logs after limit, and when the session that asked
-// for it ends.
-func (h *logPages) logContext(w http.ResponseWriter, r *http.Request, limit time.Duration) (context.Context, func(), bool) {
-	ctx, release := r.Context(), func() {}
-	if auth.CookieAuthenticated(r) {
-		live, done, ok := h.Auth.SessionContext(r)
-		if !ok {
-			http.Error(w, "Log session unavailable", http.StatusForbidden)
-			return nil, nil, false
-		}
-		ctx, release = live, done
-	}
-	ctx, cancel := context.WithTimeout(ctx, limit)
-	return ctx, func() { cancel(); release() }, true
-}
-
-func logLimit(follow bool) time.Duration {
-	if follow {
-		return 5 * time.Minute
-	}
-	return 15 * time.Second
-}
-
-// streamContainerLogs streams one container's logs from an engine, this host's
-// (host "") or a paired host's.
-func (h *logPages) streamContainerLogs(w http.ResponseWriter, r *http.Request, host string, eng func() engine.Engine, id string) {
-	tail, follow, marks, _, problem := logOptions(r)
-	if problem != "" {
-		http.Error(w, problem, http.StatusBadRequest)
-		return
-	}
-	ctx, done, ok := h.logContext(w, r, logLimit(follow))
-	if !ok {
-		return
-	}
-	defer done()
-	e := eng()
-	open, timed := logOpener(e, h.timedLogs(host, e))
-	// Opened here, so that a container that cannot be read is an error answer.
-	feed := &logFeed{timed: timed, host: host, budget: &logBudget{}, follow: follow, tail: tail, marks: marks}
-	options := engine.LogOptions{Follow: follow, Tail: tail}
-	if mark, ok := feed.lost(""); ok {
-		options = mark.goOn(follow)
-	}
-	rc, err := open(ctx, id, options)
-	if err != nil {
-		http.Error(w, "Container logs unavailable", http.StatusBadGateway)
-		return
-	}
-	feed.open = func(context.Context, string, engine.LogOptions) (io.ReadCloser, error) { return rc, nil }
-	feed.serve(ctx, w, []logTarget{{ID: id}})
-}
-
-type openLog func(ctx context.Context, id string, o engine.LogOptions) (io.ReadCloser, error)
-
-// logOpener reads e's logs, with times where reader can give them.
-func logOpener(e engine.Engine, reader engine.TimedLogReader) (open openLog, timed bool) {
-	if reader != nil {
-		return reader.ReadTimedLogs, true
-	}
-	return func(ctx context.Context, id string, o engine.LogOptions) (io.ReadCloser, error) {
-		return e.ContainerLogs(ctx, id, o.Follow, o.Tail)
-	}, false
-}
-
-// timedLogs is how to read a log with times on the engine of host, or nil where
-// there is none: an older agent ignores what is asked of it.
-func (h *logPages) timedLogs(host string, e engine.Engine) engine.TimedLogReader {
-	if host != "" {
-		if h.fleet == nil {
-			return nil
-		}
-		if of, ok := h.fleet.dir.Get(host); !ok || !hasFeature(of.Description, agentapi.Feature_FEATURE_LOG_TIMES) {
-			return nil
-		}
-	}
-	reader, _ := engine.As[engine.TimedLogReader](e)
-	return reader
+type containerDetailData struct {
+	pageData
+	Crumbs           []Crumb
+	Container        *engine.ContainerInfo
+	ConsoleAvailable bool
+	MetricsAvailable bool
+	// Remote is set for a container of a paired host.
+	Remote *remoteContainer
 }

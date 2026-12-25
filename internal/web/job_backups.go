@@ -368,21 +368,6 @@ func (h *backupPages) backupChange(w http.ResponseWriter, r *http.Request) (*sto
 	return stack, r, release, ok
 }
 
-// ownerChange admits a change of a stack by a browser session, which it holds
-// until release.
-func (h *Handler) ownerChange(w http.ResponseWriter, r *http.Request) (*store.Stack, *http.Request, func(), bool) {
-	stack, ok := h.backups.backupAccess(w, r, true)
-	if !ok {
-		return nil, r, nil, false
-	}
-	ctx, release, ok := h.Auth.SubmissionLease(r)
-	if !ok {
-		http.Error(w, "Browser session changed; sign in again", http.StatusForbidden)
-		return nil, r, nil, false
-	}
-	return stack, r.WithContext(ctx), release, true
-}
-
 func (h *backupPages) saveStackBackup(w http.ResponseWriter, r *http.Request) {
 	stack, r, release, ok := h.backupChange(w, r)
 	if !ok {

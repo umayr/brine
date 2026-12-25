@@ -297,20 +297,6 @@ func buildStacks(rows []stackRow, unreadable []store.UnreadableStack, groups []s
 	return v
 }
 
-// groupsInView names the hosts a list of stacks has a head for.
-func (h *groupPages) groupsInView(r *http.Request, scope hostScope) []stackGroup {
-	var out []stackGroup
-	if len(scope.Choices) == 0 {
-		return []stackGroup{{ID: hostdeploy.LocalHost, Name: h.machineName(r.Context()), Here: h.machineIsHere()}}
-	}
-	for _, c := range scope.Choices {
-		if c.ID != "" && scope.Covers(c.ID) {
-			out = append(out, stackGroup{ID: c.ID, Name: c.Name, Here: c.Here})
-		}
-	}
-	return out
-}
-
 // ---------------------------------------------------------------- headline
 
 type headline struct {

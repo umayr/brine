@@ -1,7 +1,6 @@
 package web
 
 import (
-	"cmp"
 	"net/http"
 	"strings"
 
@@ -27,28 +26,6 @@ func (h *settingsPages) settingsGit(w http.ResponseWriter, r *http.Request) {
 
 func (h *settingsPages) gitForm(w http.ResponseWriter, r *http.Request) (func(), bool) {
 	return h.credentialForm(w, r, "Sign in with a browser session to manage Git credentials.")
-}
-
-// credentialForm reads a change to saved credentials, which only the owner's
-// browser session may make. The returned function ends the submission.
-func (h *Handler) credentialForm(w http.ResponseWriter, r *http.Request, signIn string) (func(), bool) {
-	w.Header().Set("Cache-Control", "no-store")
-	if !auth.CookieAuthenticated(r) {
-		http.Error(w, signIn, http.StatusForbidden)
-		return nil, false
-	}
-	_, release, ok := h.Auth.SubmissionLease(r)
-	if !ok {
-		http.Error(w, "Session expired", http.StatusForbidden)
-		return nil, false
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-	if r.ParseForm() != nil {
-		release()
-		http.Error(w, "Invalid form", http.StatusBadRequest)
-		return nil, false
-	}
-	return release, true
 }
 
 // gitFingerprint shows the fingerprints of the pasted host keys, for the owner
@@ -112,20 +89,6 @@ func (h *settingsPages) gitDelete(w http.ResponseWriter, r *http.Request) {
 // defaultInterval is git.DefaultPoll as a form shows it.
 const defaultInterval = "5m"
 
-// gitDefaults are the settings for new repositories and Git stacks. With Err
-// they are not known.
-type gitDefaults struct {
-	Interval   string
-	Submodules bool
-	Hosts      []string
-	Err        error
-}
-
-func (h *Handler) gitDefaults() gitDefaults {
-	s, err := h.Git.Settings.Read()
-	return gitDefaults{cmp.Or(s.PollInterval, defaultInterval), s.Submodules, s.SubmoduleHosts, err}
-}
-
 func (h *settingsPages) gitDefaultsSave(w http.ResponseWriter, r *http.Request) {
 	done, ok := h.gitForm(w, r)
 	if !ok {
@@ -140,4 +103,13 @@ func (h *settingsPages) gitDefaultsSave(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	h.renderAlert(w, "success", "Saved")
+}
+
+// gitDefaults are the settings for new repositories and Git stacks. With Err
+// they are not known.
+type gitDefaults struct {
+	Interval   string
+	Submodules bool
+	Hosts      []string
+	Err        error
 }

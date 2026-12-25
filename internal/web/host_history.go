@@ -116,16 +116,6 @@ func (h *Handler) localHost(ctx context.Context) (hosts.Host, bool) {
 	return host, true
 }
 
-// hostDirectory is the paired hosts with Brine's own machine as LocalHost, for
-// the pages that show either: a host page, its metrics stream and its history.
-func (h *Handler) hostDirectory(ctx context.Context) hosts.Directory {
-	d := withLocalHost{h: h, ctx: ctx}
-	if h.fleet != nil {
-		d.paired = h.fleet.dir
-	}
-	return d
-}
-
 type withLocalHost struct {
 	h      *Handler
 	ctx    context.Context

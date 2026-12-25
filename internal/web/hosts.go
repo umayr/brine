@@ -74,17 +74,6 @@ func (h *hostPages) pairingOffReason() string {
 	return h.PairingOff
 }
 
-// hostsReadAllowed lets only the owner read host pages. They show addresses and
-// versions of machines that run Brine's agent.
-func (h *Handler) hostsReadAllowed(w http.ResponseWriter, r *http.Request) bool {
-	w.Header().Set("Cache-Control", "no-store")
-	if h.fleet == nil {
-		http.NotFound(w, r)
-		return false
-	}
-	return hostsOwner(w, r)
-}
-
 // hostsOwner lets only a signed-in account in; the role table says which.
 func hostsOwner(w http.ResponseWriter, r *http.Request) bool {
 	if !auth.Authenticated(r) {

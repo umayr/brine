@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/umayr/brine/internal/deploys"
-	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
@@ -95,25 +94,6 @@ func changesOf(rec *hostdeploy.Record, records []*hostdeploy.Record) []string {
 	}
 	if prev != nil && len(out) == 0 && prev.VariablesDigest == rec.VariablesDigest {
 		out = []string{"Same images, files and variables"}
-	}
-	return out
-}
-
-// namedImages gives containers that are named by an image ID the reference it
-// was deployed as, for the pages to show. What no record names stays as it is.
-func (h *Handler) namedImages(list []engine.ContainerInfo) []engine.ContainerInfo {
-	out := list
-	for i, c := range list {
-		if c.Stack == "" || !deploys.BareImage(c.Image) {
-			continue
-		}
-		// Records that cannot be read leave the ID, which is true.
-		if ref := h.refsOf(c.Stack)[[2]string{deploys.ServiceOf(c, c.Stack), hostdeploy.ShortImageID(c.Image)}]; ref != "" {
-			if &out[0] == &list[0] {
-				out = slices.Clone(list)
-			}
-			out[i].Image = ref
-		}
 	}
 	return out
 }

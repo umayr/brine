@@ -365,14 +365,6 @@ type unknownView struct {
 	ReadOnly bool
 }
 
-// readOnly takes the ways on from an account that is not an owner.
-func readOnly(views []unknownView, m may) []unknownView {
-	for i := range views {
-		views[i].ReadOnly = !m.CanOwn()
-	}
-	return views
-}
-
 // wayOn is the plan request that adds one service's choice to restores and
 // accepts.
 func wayOn(restores map[string]string, accepts, skips []string) string {
@@ -732,4 +724,12 @@ func (h *Handler) DataUnknownNote(name string) string {
 		out = append(out, words)
 	}
 	return strings.Join(out, " ")
+}
+
+// readOnly takes the ways on from an account that is not an owner.
+func readOnly(views []unknownView, m may) []unknownView {
+	for i := range views {
+		views[i].ReadOnly = !m.CanOwn()
+	}
+	return views
 }

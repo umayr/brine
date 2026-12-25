@@ -2,30 +2,19 @@ package web
 
 import (
 	"cmp"
-	"context"
 	"errors"
 	"fmt"
-	"io"
-	"io/fs"
-	"log"
-	"maps"
 	"net/http"
-	"net/url"
-	"path"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/drafts"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/recipes"
 	"github.com/umayr/brine/internal/store"
@@ -310,195 +299,6 @@ func unpushed(files, commits int, err error) string {
 	return "Not pushed: " + strings.Join(parts, " and ") + ". Changes that are not pushed can block pulls."
 }
 
-func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, name)
-	if !admitted {
-		return
-	}
-	defer unlock()
-	stack, err := h.Stacks.Get(name)
-	if err != nil {
-		http.Error(w, "Stack not found", http.StatusNotFound)
-		return
-	}
-
-	// Active file: from query param or entrypoint.
-	activeFile := r.URL.Query().Get("file")
-	if activeFile == "" {
-		if stack.Entrypoint != "" {
-			activeFile = stack.Entrypoint
-		} else {
-			activeFile = "compose.pkl"
-		}
-	}
-
-	change, pending, err := h.repositories.pending(stack)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	typed, changed := change.Files[activeFile]
-	if typed.Deleted {
-		http.Error(w, "The pending change of "+name+" deletes "+activeFile, http.StatusNotFound)
-		return
-	}
-	if stack.Git != nil && !changed && !h.shippedFile(r.Context(), name, activeFile) {
-		http.Error(w, activeFile+" is "+store.ErrNotKept.Error(), http.StatusNotFound)
-		return
-	}
-	// A Git stack's tracked file that is not Pkl, such as a certificate, is read
-	// from the checkout and only shown, never saved.
-	gitFile := false
-	var content string
-	if stack.Git != nil && !store.IsPklFile(path.Base(activeFile)) {
-		var raw []byte
-		raw, err = h.Stacks.ReadGitFile(name, activeFile)
-		content, gitFile = string(raw), true
-	} else {
-		content, err = h.editorReadFile(name, activeFile)
-	}
-	if errors.Is(err, store.ErrNotKept) {
-		http.Error(w, activeFile+" is "+store.ErrNotKept.Error(), http.StatusNotFound)
-		return
-	}
-	if err != nil {
-		http.Error(w, "Unable to read stack file", http.StatusInternalServerError)
-		return
-	}
-	files, err := h.Stacks.Files(name)
-	if err != nil {
-		http.Error(w, "Unable to list stack files", http.StatusInternalServerError)
-		return
-	}
-	files = pendingList(files, change)
-	nested, err := h.Stacks.LocalEditorFiles(name)
-	nestedListWarning := err != nil
-	files = append(files, nested...)
-	entrypoint := stack.Entrypoint
-	if entrypoint == "" {
-		entrypoint = "compose.pkl"
-	}
-	// A read-only repository is only shown, as on the stack page.
-	readOnly := h.readOnly(stack)
-	size := len(content)
-	binary := !store.IsPklFile(path.Base(activeFile)) && store.IsBinary([]byte(content))
-	fileContents := map[string]string{activeFile: content}
-	opened := store.ContentHash([]byte(content))
-	if binary {
-		content, fileContents = "", map[string]string{}
-	}
-	if activeFile != entrypoint || changed { // what is deployed, not what is typed
-		entrypointContent, err := h.Stacks.ReadFile(name, entrypoint)
-		if err != nil {
-			http.Error(w, "Unable to read stack entrypoint", http.StatusInternalServerError)
-			return
-		}
-		fileContents[entrypoint] = entrypointContent
-	}
-	byCategory, _ := h.Recipes.ListByCategory()
-
-	h.render(w, "stacks/editor.html", &stackEditorData{
-		pageData:           h.head(r, "stacks").under("/stacks/" + url.PathEscape(name)),
-		Stack:              stack,
-		ActiveFile:         activeFile,
-		NestedFile:         store.IsNestedModule(activeFile),
-		PlainFile:          !store.IsPklFile(path.Base(activeFile)),
-		BinaryFile:         binary,
-		ReadOnlyFile:       gitFile || readOnly,
-		ReadOnlyStack:      readOnly,
-		Pending:            pending,
-		Changed:            len(change.Files) > 0,
-		FileSize:           size,
-		DownloadURL:        "/web/stacks/" + url.PathEscape(name) + "/download?file=" + url.QueryEscape(activeFile),
-		ActiveFileURL:      url.PathEscape(activeFile),
-		NestedListWarning:  nestedListWarning,
-		PklContent:         content,
-		OpenedHash:         opened,
-		Files:              files,
-		Snippets:           byCategory,
-		SnippetCompletions: h.snippetCompletions(),
-		EngineAlignment:    h.stacks.engineAlignmentFor(stack, fileContents),
-		VariableNames:      h.variableNames(name),
-	})
-}
-
-// variableNames are a stack's variable names, or none when they cannot be read.
-// Values stay on the Variables tab.
-func (h *editorPages) variableNames(stack string) []string {
-	variables, err := h.Agent.Dill().Variables.Effective(stack)
-	if err != nil {
-		return nil
-	}
-	return slices.Sorted(maps.Keys(variables))
-}
-
-func (h *editorPages) snippetCompletions() []map[string]string {
-	items, err := h.Recipes.List()
-	if err != nil {
-		return nil
-	}
-	completions := make([]map[string]string, 0, len(items))
-	for _, item := range items {
-		full, err := h.Recipes.Get(item.Slug)
-		if err != nil {
-			continue
-		}
-		completions = append(completions, map[string]string{
-			"name":        full.Name,
-			"category":    full.Category,
-			"description": full.Description,
-			"body":        full.Body,
-		})
-	}
-	return completions
-}
-
-func (h *editorPages) editorReadFile(name, filename string) (string, error) {
-	if stack, err := h.Stacks.Get(name); err == nil {
-		change, _, err := h.repositories.pending(stack)
-		if err != nil {
-			return "", err
-		}
-		if f, ok := change.Files[filename]; f.Deleted {
-			return "", fs.ErrNotExist
-		} else if ok {
-			return f.Text, nil
-		}
-	}
-	return h.Stacks.ReadEditorFile(name, filename)
-}
-
-// fileHashHeader tells the editor what a save left in the file.
-const fileHashHeader = "Brine-File-Hash"
-
-// refuseStaleSave answers a save made from content the file no longer holds.
-// base, when the form has it, is the hash of what the editor opened. The caller
-// holds the stack, so nothing else writes between this and the save.
-func (h *editorPages) refuseStaleSave(w http.ResponseWriter, r *http.Request, name, filename, content string) bool {
-	if !r.PostForm.Has("base") {
-		return false
-	}
-	current, err := h.editorReadFile(name, filename)
-	gone := errors.Is(err, fs.ErrNotExist)
-	if err != nil && !gone {
-		h.renderAlert(w, "error", "The file could not be read, so nothing was saved: "+err.Error())
-		return true
-	}
-	now := ""
-	if !gone {
-		now = store.ContentHash([]byte(current))
-	}
-	// A repeat of a save whose answer was lost finds its own content there.
-	if now == r.PostForm.Get("base") || (!gone && current == content) {
-		return false
-	}
-	h.render(w, "file-conflict", struct{ Hash, ReloadURL string }{
-		now, "/stacks/" + url.PathEscape(name) + "/edit?file=" + url.QueryEscape(filename),
-	})
-	return true
-}
-
 // --- HTMX partials ---
 
 func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
@@ -569,192 +369,6 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func (h *editorPages) stackUpdate(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
-	if !admitted {
-		return
-	}
-	defer unlock()
-	if err := r.ParseForm(); err != nil {
-		h.renderAlert(w, "error", "Invalid form data")
-		return
-	}
-	pkl := r.FormValue("pkl_content")
-	filename := r.FormValue("active_file")
-	opened := filename
-	if opened == "" {
-		stack, err := h.Stacks.Get(name)
-		if err != nil {
-			h.renderAlert(w, "error", err.Error())
-			return
-		}
-		opened = stack.EffectiveEntrypoint()
-	}
-	if h.refuseStaleSave(w, r, name, opened, pkl) {
-		return
-	}
-	if h.repositories.pendingEdit(w, r, name, "/stacks/"+name, func(st *store.Stack, by string) error {
-		w.Header().Set(fileHashHeader, store.ContentHash([]byte(pkl)))
-		return h.Repos.WriteFile(r.Context(), st, opened, pkl, by)
-	}) {
-		return
-	}
-	made, ok := h.changing(w, r, name)
-	if !ok {
-		return
-	}
-	defer made()
-	if filename != "" {
-		if err := h.Stacks.WriteEditorFile(name, filename, pkl); err != nil {
-			h.renderAlert(w, "error", err.Error())
-			return
-		}
-	} else {
-		if _, err := h.Stacks.Update(name, pkl); err != nil {
-			h.renderAlert(w, "error", err.Error())
-			return
-		}
-	}
-	w.Header().Set(fileHashHeader, store.ContentHash([]byte(pkl)))
-	w.Header().Set("HX-Redirect", "/stacks/"+name)
-	w.WriteHeader(http.StatusOK)
-}
-
-func (h *editorPages) stackValidate(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	release, admitted := h.readStack(w, r, name)
-	if !admitted {
-		return
-	}
-	defer release()
-	stack, err := h.Stacks.Get(name)
-	if err != nil {
-		h.renderAlert(w, "error", "Stack not found")
-		return
-	}
-	if err := r.ParseForm(); err != nil {
-		h.renderAlert(w, "error", "Invalid form data")
-		return
-	}
-	if r.PostFormValue("live") == "1" {
-		h.stackLiveCheck(w, r, stack, release)
-		return
-	}
-	content, submitted := r.Form["pkl_content"]
-	if !submitted {
-		h.validateSaved(w, r, stack, release)
-		return
-	}
-	if store.IsNestedModule(r.FormValue("active_file")) {
-		h.renderAlert(w, "warning", "Nested module drafts cannot be validated directly. Save the module, then validate the saved entrypoint.")
-		return
-	}
-	if f := r.FormValue("active_file"); f != "" && !store.IsPklFile(path.Base(f)) {
-		h.renderAlert(w, "warning", "Only Pkl files are validated. This file is kept as it is.")
-		return
-	}
-	file := filepath.Base(stack.PklPath)
-	if filename := r.FormValue("active_file"); filename != "" {
-		if _, err := h.editorReadFile(name, filename); err != nil {
-			h.renderAlert(w, "error", err.Error())
-			return
-		}
-		file = filename
-	}
-	if err := h.validateCopy(r.Context(), stack, file, &content[0], release); err != nil {
-		h.renderValidationFailure(w, "Draft validation failed:\n", err, filepath.Base(file), true)
-		return
-	}
-	h.renderAlert(w, "success", "Draft validated. Changes are not saved by validation.")
-}
-
-// stackValidateSaved checks what is saved, and reads nothing the request
-// carries: it is the check of those who may not send text to be evaluated.
-func (h *editorPages) stackValidateSaved(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	release, admitted := h.readStack(w, r, name)
-	if !admitted {
-		return
-	}
-	defer release()
-	stack, err := h.Stacks.Get(name)
-	if err != nil {
-		h.renderAlert(w, "error", "Stack not found")
-		return
-	}
-	h.validateSaved(w, r, stack, release)
-}
-
-func (h *editorPages) validateSaved(w http.ResponseWriter, r *http.Request, stack *store.Stack, release func()) {
-	if err := h.validateCopy(r.Context(), stack, "", nil, release); err != nil {
-		h.renderValidationFailure(w, "Saved entrypoint validation failed:\n", err, "", false)
-		return
-	}
-	h.renderAlert(w, "success", "Saved entrypoint validated.")
-}
-
-// validateCopy checks a private copy of the stack's folder, releasing the
-// stack's lock once it is made: what is saved, or text typed for file.
-func (h *editorPages) validateCopy(ctx context.Context, stack *store.Stack, file string, text *string, release func()) error {
-	var copied *dill.Copy
-	var err error
-	if text == nil {
-		copied, err = h.Agent.Dill().Copy(stack.PklPath)
-	} else {
-		copied, err = h.repositories.draftCopy(stack, file)
-	}
-	release()
-	if err != nil {
-		return err
-	}
-	defer copied.Close()
-	return copied.Validate(ctx, text)
-}
-
-func (h *editorPages) stackFmt(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, name)
-	if !admitted {
-		return
-	}
-	defer unlock()
-	stack, err := h.Stacks.Get(name)
-	if err != nil {
-		http.Error(w, "Stack not found", http.StatusNotFound)
-		return
-	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Invalid form data", http.StatusBadRequest)
-		return
-	}
-	activeFile := r.FormValue("active_file")
-	if store.IsNestedModule(activeFile) {
-		http.Error(w, "Nested module formatting is unsupported; save the module, then validate the saved entrypoint", http.StatusUnprocessableEntity)
-		return
-	}
-	if activeFile != "" && !store.IsPklFile(path.Base(activeFile)) {
-		http.Error(w, "Only Pkl files are formatted", http.StatusUnprocessableEntity)
-		return
-	}
-	content := r.FormValue("pkl_content")
-
-	if activeFile != "" {
-		if _, err := h.editorReadFile(name, activeFile); err != nil {
-			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-			return
-		}
-	}
-
-	formatted, err := h.Agent.Dill().Fmt(r.Context(), stack.PklPath, content)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
-		return
-	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	fmt.Fprint(w, formatted)
-}
-
 // stackContainers is the Overview's read of a stack's containers.
 func (h *stackPages) stackContainers(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
@@ -788,122 +402,6 @@ func (h *stackPages) stackContainers(w http.ResponseWriter, r *http.Request) {
 }
 
 // --- Stack file HTMX partials ---
-
-func (h *editorPages) stackFileCreate(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
-	if !admitted {
-		return
-	}
-	defer unlock()
-	if err := r.ParseForm(); err != nil {
-		h.renderAlert(w, "error", "Invalid form data")
-		return
-	}
-	filename := r.FormValue("filename")
-	if filename == "" {
-		h.renderAlert(w, "error", "Filename is required")
-		return
-	}
-	if h.repositories.pendingEdit(w, r, name, "/stacks/"+name+"/edit?file="+url.QueryEscape(filename), func(st *store.Stack, by string) error {
-		if _, err := h.editorReadFile(name, filename); err == nil {
-			return fmt.Errorf("%s is already a file of the stack", filename)
-		}
-		return h.Repos.WriteFile(r.Context(), st, filename, "", by)
-	}) {
-		return
-	}
-	made, ok := h.changing(w, r, name)
-	if !ok {
-		return
-	}
-	defer made()
-	if err := h.Stacks.WriteFile(name, filename, ""); err != nil {
-		h.renderAlert(w, "error", err.Error())
-		return
-	}
-	// Redirect to editor with the new file active.
-	w.Header().Set("HX-Redirect", "/stacks/"+name+"/edit?file="+url.QueryEscape(filename))
-	w.WriteHeader(http.StatusOK)
-}
-
-func (h *editorPages) stackFileUpdate(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
-	if !admitted {
-		return
-	}
-	defer unlock()
-	filename := routeFilename(r)
-	if err := r.ParseForm(); err != nil {
-		h.renderAlert(w, "error", "Invalid form data")
-		return
-	}
-	content := r.FormValue("pkl_content")
-	if h.refuseStaleSave(w, r, name, filename, content) {
-		return
-	}
-	made, ok := h.changing(w, r, name)
-	if !ok {
-		return
-	}
-	defer made()
-	if err := h.Stacks.WriteFile(name, filename, content); err != nil {
-		h.renderAlert(w, "error", err.Error())
-		return
-	}
-	h.renderAlert(w, "success", "Saved")
-}
-
-func (h *editorPages) stackFileDelete(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
-	if !admitted {
-		return
-	}
-	defer unlock()
-	filename := routeFilename(r)
-	if h.repositories.pendingEdit(w, r, name, "/stacks/"+name+"/edit", func(st *store.Stack, by string) error {
-		return h.Repos.DeleteFile(r.Context(), st, filename, by)
-	}) {
-		return
-	}
-	made, ok := h.changing(w, r, name)
-	if !ok {
-		return
-	}
-	defer made()
-	if err := h.Stacks.DeleteFile(name, filename); err != nil {
-		h.renderAlert(w, "error", err.Error())
-		return
-	}
-	w.Header().Set("HX-Redirect", "/stacks/"+name+"/edit")
-	w.WriteHeader(http.StatusOK)
-}
-
-func (h *editorPages) stackSetEntrypoint(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
-	if !admitted {
-		return
-	}
-	defer unlock()
-	if err := r.ParseForm(); err != nil {
-		h.renderAlert(w, "error", "Invalid form data")
-		return
-	}
-	filename := r.FormValue("filename")
-	made, ok := h.changing(w, r, name)
-	if !ok {
-		return
-	}
-	defer made()
-	if err := h.Stacks.SetEntrypoint(name, filename); err != nil {
-		h.renderAlert(w, "error", err.Error())
-		return
-	}
-	h.renderAlert(w, "success", "Entrypoint set to "+filename)
-}
 
 // --- Git HTMX partials ---
 
@@ -970,96 +468,6 @@ func (h *stackPages) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// stackGitPull pulls from origin and shows the result.
-func (h *editorPages) stackGitPull(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
-	if !admitted {
-		return
-	}
-	defer unlock()
-	stack, err := h.Stacks.Get(name)
-	if err != nil || stack.Git == nil {
-		h.renderAlert(w, "error", "Stack not found or not git-backed")
-		return
-	}
-	repoDir, err := h.Stacks.RepoDir(name)
-	if err != nil {
-		h.renderAlert(w, "error", "Repository directory unavailable")
-		return
-	}
-	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
-	defer cancel()
-	if err := h.repositories.fetchRepository(r.Context(), stack); err != nil {
-		h.renderAlert(w, "error", "The repository could not be fetched: "+store.RedactURLs(err.Error()))
-		return
-	}
-	changed, commit, err := gitpkg.PullAndRecord(gitpkg.KeepEdits(ctx), h.Git, h.Stacks, name, repoDir, stack.Git)
-	if errors.Is(err, gitpkg.ErrDiverged) || errors.Is(err, gitpkg.ErrBranchChanged) || errors.Is(err, gitpkg.ErrEditsOverlap) {
-		h.render(w, "git-remote-offer", map[string]any{"Stack": name, "Message": "Git pull: " + err.Error() + "."})
-		return
-	}
-	if err != nil {
-		h.renderAlert(w, "error", "git pull: "+err.Error())
-		return
-	}
-	if commit == "" {
-		h.renderAlert(w, "warning", "Git pull completed, but the current revision is unavailable. Inspect the working tree and revision before deploying.")
-		return
-	}
-	if changed {
-		h.renderAlert(w, "success", fmt.Sprintf("Pulled — now at %s", commit))
-	} else {
-		h.renderAlert(w, "info", fmt.Sprintf("Already up to date (%s)", commit))
-	}
-}
-
-// stackGitUpdateSource saves updated git source settings.
-func (h *editorPages) stackGitUpdateSource(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
-	if !admitted {
-		return
-	}
-	defer unlock()
-	if err := r.ParseForm(); err != nil {
-		h.renderAlert(w, "error", "Invalid form data")
-		return
-	}
-	stack, err := h.Stacks.Get(name)
-	if err != nil || stack.Git == nil {
-		h.renderAlert(w, "error", "Stack not found or not git-backed")
-		return
-	}
-	src := *stack.Git
-	if v := r.FormValue("git_branch"); v != "" {
-		src.Branch = v
-	}
-	src.Folder = r.FormValue("git_folder")
-	src.ReadOnly = r.FormValue("git_read_only") == "on"
-	src.AutoDeploy = r.FormValue("git_auto_deploy") == "on"
-	src.PollInterval = r.FormValue("git_poll_interval")
-	src.Submodules = r.FormValue("git_submodules") == "on"
-	// Its repository decides the rest, so the form sends only auto-deploy.
-	if src.Repository != "" {
-		src = *stack.Git
-		src.AutoDeploy = r.FormValue("git_auto_deploy") == "on"
-	}
-
-	if src.Branch != stack.Git.Branch || src.Folder != stack.Git.Folder || src.Submodules != stack.Git.Submodules {
-		made, ok := h.changing(w, r, name)
-		if !ok {
-			return
-		}
-		defer made()
-	}
-	if err := h.Stacks.UpdateGitSource(name, &src); err != nil {
-		h.renderAlert(w, "error", err.Error())
-		return
-	}
-	h.renderAlert(w, "success", "Git settings saved")
-}
-
 // stackAutoRollback saves whether the stack's automatic deploys roll back. Only
 // the owner, signed in with a browser session, may.
 func (h *stackPages) stackAutoRollback(w http.ResponseWriter, r *http.Request) {
@@ -1085,217 +493,157 @@ func (h *stackPages) stackAutoRollback(w http.ResponseWriter, r *http.Request) {
 	h.renderAlert(w, "success", "Automatic deploy setting saved")
 }
 
-// renderAlert writes what an action did, for an HTMX swap target: an error as
-// an alert, anything else as a line or a waiting alert.
-func (h *Handler) renderAlert(w http.ResponseWriter, alertType, msg string) {
-	if alertType == "error" {
-		audit.Failed(w)
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	switch alertType {
-	case "success":
-		fmt.Fprintf(w, `<p class="ui-okline" role="status"><span class="ui-mark ui-mark-ok" role="img" aria-label="Done"></span><span>%s</span></p>`, htmlEscape(msg))
-	case "error":
-		fmt.Fprintf(w, `%s<p class="ui-alert-text ui-alert-raw">%s</p></div>`, alertStart("wrong"), htmlEscape(msg))
-	case "warning": // what happened could not be confirmed
-		fmt.Fprintf(w, `%s<p class="ui-alert-text ui-alert-raw">%s</p></div>`, alertStart("unknown"), htmlEscape(msg))
-	default:
-		fmt.Fprintf(w, `%s<p class="ui-alert-text ui-alert-raw">%s</p></div>`, alertStart("waiting"), htmlEscape(msg))
-	}
+type unreadableStackData struct {
+	pageData
+	Name      string
+	Removable bool
 }
 
-// alertStart opens an alert written without a template, as ui/alert-open does.
-func alertStart(level string) string {
-	return `<div class="ui-alert ui-alert-` + level + `"><span class="ui-mark ui-mark-` + level + `" role="img" aria-label="` + levelName(level) + `"></span>`
+type stackListData struct {
+	pageData
+	// View is "list" or "table", as the browser chose.
+	View   string
+	Groups listGroups
 }
 
-// renderValidationFailure renders a validation error. When Dill reported
-// per-line diagnostics they follow as a list; entries for editorFile (the file
-// open in the draft editor) are buttons that move the editor caret, all others
-// are plain text with their file name. Everything is escaped.
-func (h *editorPages) renderValidationFailure(w http.ResponseWriter, prefix string, err error, editorFile string, draft bool) {
-	if _, held := hostdeploy.HeldReason(err); held != "" {
-		h.renderAlert(w, "warning", "Not checked: "+held+".")
-		return
-	}
-	var ev *dill.EvaluatorError
-	if !errors.As(err, &ev) || len(ev.Diagnostics) == 0 {
-		h.renderAlert(w, "error", prefix+err.Error())
-		return
-	}
-	var b strings.Builder
-	b.WriteString(alertStart("wrong") + `<p class="ui-alert-text ui-alert-raw">`)
-	b.WriteString(htmlEscape(prefix + ev.Message))
-	b.WriteString(`</p><div class="ui-alert-more"><p class="ui-diag-title">Locations reported by Dill`)
-	if draft {
-		for _, d := range ev.Diagnostics {
-			if d.File == editorFile {
-				b.WriteString(`. F8 in the editor jumps to the next problem`)
-				break
-			}
-		}
-	}
-	b.WriteString(`</p><ol class="ui-diag-list" data-diagnostics>`)
-	for _, d := range ev.Diagnostics {
-		loc := d.File + ":" + strconv.Itoa(d.Line)
-		if d.Column > 0 {
-			loc += ":" + strconv.Itoa(d.Column)
-		}
-		text := `<code class="ui-diag-loc">` + htmlEscape(loc) + `</code> <span class="ui-diag-msg">` + htmlEscape(d.Message) + `</span>`
-		if draft && d.File == editorFile {
-			fmt.Fprintf(&b, `<li><button type="button" class="ui-diag-item" data-diag-line="%d" data-diag-col="%d">%s</button></li>`, d.Line, d.Column, text)
-		} else {
-			b.WriteString(`<li class="ui-diag-item">` + text + `</li>`)
-		}
-	}
-	b.WriteString(`</ol></div></div>`)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = io.WriteString(w, b.String())
+type stackNewData struct {
+	pageData
+	DefaultPkl         string
+	Source             string
+	Snippets           map[string][]*store.Recipe
+	SnippetCompletions []map[string]string
+	Recipes            []recipes.Recipe
+	// LocalDeploys is set when local stacks deploy through Brine's own agent, so
+	// Git auto-deploy runs for them.
+	LocalDeploys bool
+	Defaults     gitDefaults
 }
 
-func htmlEscape(s string) string {
-	replacer := strings.NewReplacer(
-		"&", "&amp;",
-		"<", "&lt;",
-		">", "&gt;",
-		`"`, "&#34;",
-	)
-	return replacer.Replace(s)
+// submodulesView is the submodules at a checkout's commit. With Err they are not
+// known.
+type submodulesView struct {
+	List []gitpkg.Submodule
+	Err  error
 }
 
-// routeFilename is the file named in the route. A path below the top level
-// arrives with its slashes escaped, which the router leaves as they came.
-func routeFilename(r *http.Request) string {
-	name := chi.URLParam(r, "filename")
-	if decoded, err := url.PathUnescape(name); err == nil {
-		return decoded
-	}
-	return name
+type stackDetailData struct {
+	// Owner is set for the signed-in owner, who alone is given deploy history.
+	Owner bool
+	// NewerRecipe is set for an owner when the catalog's app has a newer recipe
+	// than the stack took.
+	NewerRecipe bool
+	// DataFiles is whether the stack has a Files tab, for its containers' data.
+	DataFiles bool
+	pageData
+	Variables      stackVariablesData
+	ManagedSecrets bool
+	// NeededSecrets names the secrets a stack just made still lacks.
+	NeededSecrets []string
+	// ComposeProject and ComposeVariables are set for a stack just made from
+	// a Compose file: the project it still runs under, and what it reads.
+	ComposeProject   string
+	ComposeVariables []string
+	// BroughtProject is set for a stack just made from a running project, and
+	// BroughtServices names the services when it was a part of it.
+	BroughtProject, BroughtServices string
+	// Updates is nil for a stack never deployed.
+	Updates         *updateView
+	UpdateRule      updateRuleView
+	Reliability     *stackReliability
+	GitRevision     string
+	GitModules      submodulesView
+	GitState        string
+	GitStateDetail  string
+	GitUnpushed     string
+	GitCanCommit    bool
+	ReadOnly        bool // nothing of the stack's files is edited here
+	Stack           *store.Stack
+	Files           []string
+	ActiveFile      string
+	FileContents    map[string]string
+	EngineAlignment engineAlignment
+	// Overview is the head and the services as read when the page was built;
+	// the Overview tab reads them again.
+	Overview stackOverview
+	// News is what the stack's records and host have to say.
+	News []stackAlert
+	// Undeployed and NotDeployed are those of stackFacts.
+	Undeployed, NotDeployed bool
+	// LastAttempt is the newest request that did not end cleanly, or nil.
+	LastAttempt *lastAttempt
+	// LastDeploy is who deployed last, and Sent is set once any request has
+	// been sent.
+	Sent       bool
+	LastDeploy *lastDeploy
+	Address    stackAddress
+	Version    string
+	// Silent says why the stack's host cannot be asked to do anything now.
+	Silent string
+	// ShowTarget is set when there are several hosts, and the head names which.
+	ShowTarget bool
+	// DefaultTab is the tab a page opens on without one in its address.
+	DefaultTab string
+	// LocalName is the name of Brine's own machine.
+	LocalName string
+	// HostName is the target host's name for a stack that deploys to one.
+	// HostChoices are the paired hosts it can be given, empty without hosts.
+	HostName    string
+	HostChoices []targetChoice
+	// Movable says that it can move to another host with its data.
+	Movable  bool
+	HostNote string
+	// HostPending is that HostNote speaks of a request with no final answer.
+	HostPending bool
+	// ForgetOffered replaces Delete when the stack's host cannot answer it:
+	// HostGone means it is no longer paired, and ForgetUnresolved that a request
+	// sent to it has no final answer.
+	ForgetOffered, HostGone, ForgetUnresolved bool
+	// HostActions are the actions the host offers beyond deploying, in the words
+	// it uses. HostActionsUnknown is set when the host could not be asked.
+	HostCanUpdate, HostCanStart, HostCanStop, HostCanRestart, HostCanDown, HostCanTeardown bool
+	// HostCanRunJob is set when the host runs jobs.
+	HostCanRunJob      bool
+	HostActionsUnknown bool
+	// HostNoUpdate says why Update is not offered by a host that lists it.
+	HostNoUpdate string
+	// Earlier is set while the host runs a version the operator went back to.
+	Earlier *earlierVersion
+	// SetAside names the containers an interrupted update left set aside, which
+	// HostCanRecover says the host can settle. RecoverBlocked is set while an
+	// unresolved request has to be acknowledged first.
+	SetAside []string
+	// DataUnknown are the services a restore left with unknown data.
+	DataUnknown                    []unknownView
+	HostCanRecover, RecoverBlocked bool
+	// HostDeploy is set when the stack deploys through hostdeploy, and
+	// LocalDeploy when that is Brine's own agent on this machine. A stack on
+	// this machine always has LocalDeploy; LocalDeploysOff then says why it
+	// cannot deploy, when it cannot.
+	HostDeploy, LocalDeploy bool
+	// Drift shows whether the stack still runs what Brine last deployed.
+	Drift bool
+	// LocalDataPath is the folder of a stack on this machine that Delete leaves in
+	// place: its bind-mounted files and what its containers wrote there.
+	LocalDataPath   string
+	LocalDeploysOff string
+	// GitAutoDeploys is set when Git auto-deploy runs for the stack: it is on and
+	// the stack deploys through an agent. GitAutoStatus is its last pass, nil
+	// before the first one since Brine started.
+	GitAutoDeploys bool
+	GitAutoStatus  *autoStatus
+	// AutoRollbackSetting offers the owner the stack's rollback setting for
+	// automatic deploys.
+	AutoRollbackSetting bool
+	// Waiting is set while a plan waits for a second person. ApprovalPassword
+	// asks for one before that setting is turned off, and OnePerson says that
+	// only the local owner can sign in.
+	Waiting          *waitingView
+	Drafts           []drafts.Ref // what agents proposed for it, for the owner
+	ApprovalPassword bool
+	OnePerson        bool
 }
 
-// stackFileUpload keeps an uploaded file, of any bytes, in a workspace stack: a
-// new file under the name given or the one it came with, or the bytes of a file
-// that is already kept.
-func (h *editorPages) stackFileUpload(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	unlock, admitted := h.admitStack(w, r, name)
-	if !admitted {
-		return
-	}
-	defer unlock()
-	// A little more than the limit, so a file one byte over is refused by the
-	// store with its reason, not cut short here.
-	r.Body = http.MaxBytesReader(w, r.Body, store.MaxFileBytes+1<<20)
-	if err := r.ParseMultipartForm(1 << 20); err != nil {
-		h.renderAlert(w, "error", "The upload could not be read; it may be larger than "+strconv.Itoa(store.MaxFileBytes>>20)+" MiB")
-		return
-	}
-	defer r.MultipartForm.RemoveAll()
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		h.renderAlert(w, "error", "Choose a file to upload")
-		return
-	}
-	defer file.Close()
-	data, err := io.ReadAll(io.LimitReader(file, store.MaxFileBytes+1))
-	if err != nil {
-		h.renderAlert(w, "error", "The upload could not be read")
-		return
-	}
-	filename := strings.TrimSpace(r.FormValue("path"))
-	if filename == "" {
-		filename = path.Base(strings.ReplaceAll(header.Filename, "\\", "/"))
-	}
-	made, ok := h.changing(w, r, name)
-	if !ok {
-		return
-	}
-	defer made()
-	if err := h.Stacks.WriteFileBytes(name, filename, data); err != nil {
-		h.renderAlert(w, "error", err.Error())
-		return
-	}
-	audit.NoteObject(r.Context(), name+"/"+filename)
-	w.Header().Set("HX-Redirect", "/stacks/"+name+"/edit?file="+url.QueryEscape(filename))
-	w.WriteHeader(http.StatusOK)
-}
-
-// readOnly reports whether the stack's files are only shown: its repository is
-// read-only and takes no change from Brine.
-func (h *Handler) readOnly(st *store.Stack) bool {
-	return st.Git != nil && st.Git.ReadOnly && !h.Repos.AllowsChanges(st)
-}
-
-func (h *Handler) isGitStack(name string) bool {
-	stack, err := h.Stacks.Get(name)
-	return err == nil && stack.Git != nil
-}
-
-// shippedFile reports whether filename is a file the stack deploys. A workspace
-// stack's store already says so; a Git stack's checkout also holds what a
-// container wrote through a bind, which is neither read nor downloaded.
-func (h *editorPages) shippedFile(ctx context.Context, name, filename string) bool {
-	stack, err := h.Stacks.Get(name)
-	if err != nil {
-		return false
-	}
-	if stack.Git == nil {
-		return true
-	}
-	repo, err := h.Stacks.RepoDir(name)
-	if err != nil {
-		return false
-	}
-	own, _ := h.Stacks.GitSourceFiles(name)
-	return h.Git.Shipped(ctx, repo, stack.Git.Folder, own, filename)
-}
-
-// stackFileDownload sends a kept file as the bytes it holds, never as a page.
-func (h *editorPages) stackFileDownload(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	unlock, admitted := h.readStack(w, r, name)
-	if !admitted {
-		return
-	}
-	defer unlock()
-	filename := r.URL.Query().Get("file")
-	if !h.shippedFile(r.Context(), name, filename) {
-		http.Error(w, "File unavailable", http.StatusNotFound)
-		return
-	}
-	var data []byte
-	var err error
-	if h.isGitStack(name) {
-		data, err = h.Stacks.ReadGitFile(name, filename)
-	} else {
-		data, err = h.Stacks.ReadFileBytes(name, filename)
-	}
-	if err != nil {
-		http.Error(w, "File unavailable", http.StatusNotFound)
-		return
-	}
-	httpx.ServeAttachment(w, path.Base(filename), data)
-}
-
-// changing records the person as one who changed what a plan of the stack reads,
-// every stack's when name is "". It is called before the change, which is not
-// made when that fails, and what it returns once the change is made, so that a
-// plan which read what was there before does not count it as deployed.
-func (h *Handler) changing(w http.ResponseWriter, r *http.Request, name string) (made func(), ok bool) {
-	by := auth.By(r.Context())
-	record := func() error {
-		if name == "" {
-			return h.Stacks.RecordGlobalChange(by)
-		}
-		return h.Stacks.RecordChange(name, by)
-	}
-	if err := record(); err != nil {
-		h.renderAlert(w, "error", "Who is changing the stack could not be saved, so nothing was changed")
-		return nil, false
-	}
-	return func() {
-		if err := record(); err != nil {
-			log.Print("Who changed a stack could not be saved again after the change")
-		}
-	}, true
+type targetChoice struct {
+	ID, Name string
+	Selected bool
 }
