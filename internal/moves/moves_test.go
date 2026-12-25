@@ -301,6 +301,13 @@ func (w *world) Tell(m Move, step Step, why *Reason) {
 	w.told = append(w.told, line)
 }
 
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // open starts Brine, after a kill with what is on disk.
 func (w *world) open() {
 	w.svc = Open(w.dir, w)
@@ -453,9 +460,7 @@ func moveAndReturn(t *testing.T, w *world) {
 		t.Errorf("returned without the name: %v", err)
 	}
 	w.hosts[newHost].Runs = true
-	if err := w.svc.Return(t.Context(), theStack, v.ID, theStack, Person{Name: "ada"}); err != nil {
-		t.Fatal(err)
-	}
+	must(t, w.svc.Return(t.Context(), theStack, v.ID, theStack, Person{Name: "ada"}))
 	v = w.rest()
 	if v.State != Returned || w.hosts[newHost].Runs || !blocks(w.hosts[newHost].State) || len(w.hosts[newHost].Data) != 2 {
 		t.Fatalf("%+v", v)
@@ -480,9 +485,7 @@ func TestCancelOfAReturn(t *testing.T) {
 				return nil
 			}
 			w.mu.Unlock()
-			if err := w.svc.Return(t.Context(), theStack, v.ID, theStack, Person{}); err != nil {
-				t.Fatal(err)
-			}
+			must(t, w.svc.Return(t.Context(), theStack, v.ID, theStack, Person{}))
 			if v = w.rest(); cancelled != nil || v.State != Done {
 				t.Fatalf("%v: %+v", cancelled, v)
 			}
@@ -638,9 +641,7 @@ func copyThatDiffersWaitsForAPerson(t *testing.T, w *world) {
 		t.Errorf("a copy that differs is still shown as one: %+v", v.Items)
 	}
 	w.tells(Survey, Check, Down, Mark, "copy: copy_differs")
-	if err := w.svc.Continue(theStack, v.ID); err != nil {
-		t.Fatal(err)
-	}
+	must(t, w.svc.Continue(theStack, v.ID))
 	if v = w.rest(); v.State != Done {
 		t.Fatalf("%+v", v)
 	}
@@ -730,9 +731,7 @@ func copyThatIsAlwaysCutShortWaits(t *testing.T, w *world) {
 	w.mu.Lock()
 	w.fault = nil
 	w.mu.Unlock()
-	if err := w.svc.Continue(theStack, v.ID); err != nil {
-		t.Fatal(err)
-	}
+	must(t, w.svc.Continue(theStack, v.ID))
 	if v = w.rest(); v.State != Done {
 		t.Fatalf("%+v", v)
 	}
@@ -748,9 +747,7 @@ func unknownDownWaitsForAPerson(t *testing.T, w *world) {
 		t.Fatalf("%+v", v)
 	}
 	// Going on without having settled it asks again and sends nothing.
-	if err := w.svc.Continue(theStack, v.ID); err != nil {
-		t.Fatal(err)
-	}
+	must(t, w.svc.Continue(theStack, v.ID))
 	if v = w.rest(); v.Why == nil || w.sends != 1 {
 		t.Fatalf("%+v, sent %d", v, w.sends)
 	}
@@ -758,9 +755,7 @@ func unknownDownWaitsForAPerson(t *testing.T, w *world) {
 	w.settle = nil
 	w.requests[w.last].Acknowledged = true
 	w.mu.Unlock()
-	if err := w.svc.Continue(theStack, v.ID); err != nil {
-		t.Fatal(err)
-	}
+	must(t, w.svc.Continue(theStack, v.ID))
 	if v = w.rest(); v.State != Done || w.sends != 2 {
 		t.Fatalf("%+v, sent %d", v, w.sends)
 	}
@@ -776,14 +771,10 @@ func TestStartAsksAgain(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			inWorld(t, func(t *testing.T, w *world) {
 				w.open()
-				if err := w.svc.StartReview(w.move()); err != nil {
-					t.Fatal(err)
-				}
+				must(t, w.svc.StartReview(w.move()))
 				r := w.reviewed()
 				change(w)
-				if err := w.svc.Start(t.Context(), StartInput{Stack: theStack, Review: r.ID, Confirm: theStack}); err != nil {
-					t.Fatal(err)
-				}
+				must(t, w.svc.Start(t.Context(), StartInput{Stack: theStack, Review: r.ID, Confirm: theStack}))
 				v := w.rest()
 				if v.State != Refused || v.Why == nil || v.Why.Host == "" || !w.hosts[oldHost].Runs || w.svc.Held(theStack) != nil {
 					t.Fatalf("%+v", v)
@@ -806,9 +797,7 @@ func startNeedsAReviewWithoutRefusals(t *testing.T, w *world) {
 	w.against = []Reason{{Code: "agent_source", Detail: "a"}}
 	w.hosts[oldHost].stops = []*agentapi.MoveReason{{Code: "snapshots_stay", Warning: true}, {Code: "volume_in_use"}}
 	w.hosts[newHost].stops = []*agentapi.MoveReason{{Code: "disk_space"}}
-	if err := w.svc.StartReview(w.move()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, w.svc.StartReview(w.move()))
 	r := w.reviewed()
 	var codes []string
 	for _, why := range r.Reasons {
@@ -821,9 +810,7 @@ func startNeedsAReviewWithoutRefusals(t *testing.T, w *world) {
 		t.Errorf("started a refused move: %v", err)
 	}
 	w.against, w.hosts[oldHost].stops, w.hosts[newHost].stops = nil, nil, nil
-	if err := w.svc.StartReview(w.move()); err != nil {
-		t.Fatal(err)
-	}
+	must(t, w.svc.StartReview(w.move()))
 	if err := start(r.ID, theStack); !errors.Is(err, ErrNotReview) {
 		t.Errorf("started an older review: %v", err)
 	}
@@ -831,9 +818,7 @@ func startNeedsAReviewWithoutRefusals(t *testing.T, w *world) {
 	if err := start(r.ID, "Notes"); !errors.Is(err, ErrConfirm) {
 		t.Errorf("started without the name: %v", err)
 	}
-	if err := start(r.ID, theStack); err != nil {
-		t.Fatal(err)
-	}
+	must(t, start(r.ID, theStack))
 	if err := w.svc.StartReview(w.move()); !errors.Is(err, ErrActive) && w.now().Active() {
 		t.Errorf("a second move was reviewed: %v", err)
 	}
@@ -891,9 +876,7 @@ func cancelWithoutTheNewHost(t *testing.T, w *world) {
 		return nil
 	}
 	w.mu.Unlock()
-	if err := w.svc.Cancel(theStack, v.ID, "", false); err != nil {
-		t.Fatal(err)
-	}
+	must(t, w.svc.Cancel(theStack, v.ID, "", false))
 	w.until(func() bool { return w.now().Trouble != "" })
 	if w.hosts[oldHost].may() || w.now().State != Cancelling {
 		t.Fatal("the old host was freed without the new one's answer")
@@ -901,9 +884,7 @@ func cancelWithoutTheNewHost(t *testing.T, w *world) {
 	if err := w.svc.Cancel(theStack, v.ID, "", true); !errors.Is(err, ErrConfirm) {
 		t.Fatalf("went on without the name: %v", err)
 	}
-	if err := w.svc.Cancel(theStack, v.ID, theStack, true); err != nil {
-		t.Fatal(err)
-	}
+	must(t, w.svc.Cancel(theStack, v.ID, theStack, true))
 	w.until(func() bool { return w.now().State == Cancelled })
 	if v := w.now(); !v.Left || !w.hosts[oldHost].may() || w.svc.Held(theStack) != nil {
 		t.Fatalf("%+v", v)
@@ -928,21 +909,15 @@ func cancelOfAnOlderRecordOfAFinishedMove(t *testing.T, w *world) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := w.svc.Continue(theStack, v.ID); err != nil {
-		t.Fatal(err)
-	}
+	must(t, w.svc.Continue(theStack, v.ID))
 	if v = w.rest(); v.State != Done {
 		t.Fatalf("%+v", v)
 	}
 	w.svc.Stop()
 	w.target = oldHost
-	if err := os.WriteFile(filepath.Join(w.dir, theStack+".json"), saved, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(filepath.Join(w.dir, theStack+".json"), saved, 0o600))
 	w.open()
-	if err := w.svc.Cancel(theStack, v.ID, "", false); err != nil {
-		t.Fatal(err)
-	}
+	must(t, w.svc.Cancel(theStack, v.ID, "", false))
 	if v = w.rest(); v.State != Done {
 		t.Fatalf("%+v", v)
 	}
@@ -963,9 +938,7 @@ func unmark(t *testing.T, w *world) {
 	if err := w.svc.Unmark(t.Context(), theStack, oldHost, ""); !errors.Is(err, ErrConfirm) {
 		t.Errorf("unmarked without the name: %v", err)
 	}
-	if err := w.svc.Unmark(t.Context(), theStack, oldHost, theStack); err != nil {
-		t.Fatal(err)
-	}
+	must(t, w.svc.Unmark(t.Context(), theStack, oldHost, theStack))
 	if v = w.now(); v.State != Returned || !w.hosts[oldHost].may() {
 		t.Fatalf("%+v", v)
 	}
@@ -974,12 +947,8 @@ func unmark(t *testing.T, w *world) {
 func TestUnreadableRecordHoldsTheStack(t *testing.T) { inWorld(t, unreadableRecordHoldsTheStack) }
 
 func unreadableRecordHoldsTheStack(t *testing.T, w *world) {
-	if err := os.MkdirAll(w.dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(w.dir, theStack+".json"), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.MkdirAll(w.dir, 0o700))
+	must(t, os.WriteFile(filepath.Join(w.dir, theStack+".json"), []byte("{"), 0o600))
 	w.open()
 	if err := w.svc.Held(theStack); !errors.Is(err, hostdeploy.ErrMoveUnread) {
 		t.Errorf("held %v", err)
@@ -1033,13 +1002,9 @@ const kept = `{"id":"m1","stack":"notes","stack_id":"born","from":{"id":"local",
 func TestTheRecordIsAsV0400HasIt(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, theStack+".json")
-	if err := os.WriteFile(path, []byte(kept), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(kept), 0o600))
 	s := Open(dir, nil)
-	if err := s.write(s.all[theStack]); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.write(s.all[theStack]))
 	if got, _ := os.ReadFile(path); string(got) != kept {
 		t.Errorf("written again as\n%s", got)
 	}

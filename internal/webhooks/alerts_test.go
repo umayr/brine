@@ -39,9 +39,8 @@ func (f *fakeReceiver) last(t *testing.T) received {
 func alertService(t *testing.T) (*Service, *fakeReceiver, *time.Time) {
 	t.Helper()
 	s := testService(t, 10)
-	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
-	return s, receive(t, s), &now
+	now := clock(s, time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
+	return s, receive(t, s), now
 }
 
 // receive takes all that s sends, whatever the address.
@@ -94,9 +93,7 @@ func deployEvent(id string, outcome Outcome, reason string) Event {
 
 func publish(t *testing.T, s *Service, e Event) {
 	t.Helper()
-	if err := s.Publish(context.Background(), e); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.Publish(context.Background(), e))
 }
 
 // sendDue is startAlert and then the wait for what it started.
@@ -247,12 +244,8 @@ func TestAlertsHostGoneAndBack(t *testing.T) {
 			value.Value = &up
 		}
 		base := Event{Type: "target.connectivity_changed", Target: Resource{ID: "host_1", Name: "nas", Kind: "host"}}
-		if err := s.observeOne(ctx, "nas", base, value); err != nil {
-			t.Fatal(err)
-		}
-		if err := s.ReconcileMetadata(ctx); err != nil {
-			t.Fatal(err)
-		}
+		must(t, s.observeOne(ctx, "nas", base, value))
+		must(t, s.ReconcileMetadata(ctx))
 		*now = now.Add(time.Second)
 	}
 	observe("reported")

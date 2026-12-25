@@ -129,9 +129,7 @@ func TestBrokenAppThatIsStoppedIsNotCalledFine(t *testing.T) {
 	ctx := context.Background()
 	for _, d := range []time.Duration{minute, 5 * minute} {
 		*r.now = r.now.Add(d)
-		if err := r.s.WatchApps(ctx, appTarget, nil); err != nil {
-			t.Fatal(err)
-		}
+		must(t, r.s.WatchApps(ctx, appTarget, nil))
 		r.want(r.sent(), "")
 	}
 	var rows int

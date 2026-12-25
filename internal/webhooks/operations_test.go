@@ -10,9 +10,7 @@ import (
 func TestOperationJournalRecoversWithoutReplay(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
-	ep, _ := testEndpoint(t, s)
-	ep.Events = []string{"operation.accepted", "operation.started", "operation.outcome_unknown", "operation.completed", "operation.rejected"}
-	s.SaveEndpoint(ctx, ep)
+	ep := subscribe(t, s, "operation.accepted", "operation.started", "operation.outcome_unknown", "operation.completed", "operation.rejected")
 	op, e := s.BeginOperation(ctx, testEvent("op_interrupted"))
 	if e != nil {
 		t.Fatal(e)
@@ -20,9 +18,7 @@ func TestOperationJournalRecoversWithoutReplay(t *testing.T) {
 	if _, e = s.BeginOperation(ctx, testEvent("op_interrupted")); !errors.Is(e, ErrConflict) {
 		t.Fatal("duplicate operation admitted")
 	}
-	if e = op.Started(ctx); e != nil {
-		t.Fatal(e)
-	}
+	must(t, op.Started(ctx))
 	cfg := s.cfg
 	cfg.EncryptionKey = bytes.Repeat([]byte{1}, 32)
 	s.Close()
@@ -31,12 +27,8 @@ func TestOperationJournalRecoversWithoutReplay(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer reopened.Close()
-	if e = reopened.reconcileOperations(ctx); e != nil {
-		t.Fatal(e)
-	}
-	if e = reopened.reconcileOperations(ctx); e != nil {
-		t.Fatal(e)
-	}
+	must(t, reopened.reconcileOperations(ctx))
+	must(t, reopened.reconcileOperations(ctx))
 	ds, e := reopened.Deliveries(ctx, ep.ID)
 	if e != nil || len(ds) != 3 {
 		t.Fatalf("lost or duplicated transitions: %+v %v", ds, e)
@@ -54,29 +46,21 @@ func TestOperationJournalRecoversWithoutReplay(t *testing.T) {
 func TestOutcomePersistsWhenDeliveryQueueFull(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 1)
-	ep, _ := testEndpoint(t, s)
-	ep.Events = []string{"operation.accepted", "operation.started", "operation.completed"}
-	s.SaveEndpoint(ctx, ep)
+	ep := subscribe(t, s, "operation.accepted", "operation.started", "operation.completed")
 	op, e := s.BeginOperation(ctx, testEvent("op_queue_full"))
 	if e != nil {
 		t.Fatal(e)
 	}
 	op.Started(ctx)
-	if e = op.Finish(ctx, "operation.completed", "success", "unknown", ""); e != nil {
-		t.Fatal(e)
-	}
-	if e = s.reconcileOperations(ctx); e != nil {
-		t.Fatal(e)
-	}
+	must(t, op.Finish(ctx, "operation.completed", "success", "unknown", ""))
+	must(t, s.reconcileOperations(ctx))
 	ds, _ := s.Deliveries(ctx, ep.ID)
 	if len(ds) != 1 {
 		t.Fatal("capacity bypass")
 	}
 	for i := 0; i < 3; i++ {
 		s.db.Exec("UPDATE deliveries SET status='delivered'")
-		if e = s.deliverWaiting(ctx); e != nil {
-			t.Fatal(e)
-		}
+		must(t, s.deliverWaiting(ctx))
 	}
 	ds, _ = s.Deliveries(ctx, ep.ID)
 	if len(ds) != 3 {

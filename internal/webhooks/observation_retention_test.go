@@ -9,23 +9,14 @@ import (
 func TestRetiredObservationExpiresWithoutLosingCommittedEvent(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
-	now := s.now()
-	s.now = func() time.Time { return now }
+	now := clock(s, s.now())
 	v := "running"
 	base := Event{Type: "container.state_changed", Target: Resource{ID: "target"}}
-	if e := s.observeOne(ctx, "retired", base, Observation{Availability: "reported", Value: &v}); e != nil {
-		t.Fatal(e)
-	}
-	if e := s.Observe(ctx, "target", nil, true); e != nil {
-		t.Fatal(e)
-	}
-	now = now.Add(s.cfg.Retention + time.Hour)
-	if e := s.Observe(ctx, "target", nil, true); e != nil {
-		t.Fatal(e)
-	}
-	if e := s.prune(ctx); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.observeOne(ctx, "retired", base, Observation{Availability: "reported", Value: &v}))
+	must(t, s.Observe(ctx, "target", nil, true))
+	*now = now.Add(s.cfg.Retention + time.Hour)
+	must(t, s.Observe(ctx, "target", nil, true))
+	must(t, s.prune(ctx))
 	var states, intents int
 	s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM observations").Scan(&states)
 	s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata_mutations WHERE kind='observation' AND state='committed'").Scan(&intents)

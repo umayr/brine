@@ -34,9 +34,7 @@ func TestQueueStep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteTrigger(ctx, backup.ID, backup.Version); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.DeleteTrigger(ctx, backup.ID, backup.Version))
 	d.calls = 0
 	if _, err := s.executeOne(ctx, d); err != nil {
 		t.Fatal(err)

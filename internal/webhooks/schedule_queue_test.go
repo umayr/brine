@@ -31,16 +31,13 @@ func TestScheduleMinuteResumesAfterClockRollback(t *testing.T) {
 func TestInterruptedScheduledRunStaysUnknown(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
-	now := time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
+	now := clock(s, time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC))
 	g, _, err := s.SaveTrigger(ctx, Trigger{Name: "daily", Action: "restart", StackID: "p", TargetID: "local", Enabled: true, Schedule: &DailySchedule{"10:01", "UTC"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	now = now.Add(time.Minute)
-	if err = s.with(nil).queueSchedules(ctx, now); err != nil {
-		t.Fatal(err)
-	}
+	*now = now.Add(time.Minute)
+	queueDue(t, s)
 	r, err := s.with(nil).claimIncoming(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -49,9 +46,7 @@ func TestInterruptedScheduledRunStaysUnknown(t *testing.T) {
 		t.Fatal(ok, err)
 	}
 	// Simulate manager interruption after durable admission but before a result is saved.
-	if err = s.recoverIncoming(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.recoverIncoming(ctx))
 	rows, err := s.Requests(ctx, g.ID)
 	if err != nil || len(rows) != 1 {
 		t.Fatal("missing manager row", err)
@@ -74,16 +69,13 @@ func TestUnconfirmedScheduledRunStaysUnknown(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			s := testService(t, 10)
-			now := time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC)
-			s.now = func() time.Time { return now }
+			now := clock(s, time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC))
 			g, _, err := s.SaveTrigger(ctx, Trigger{Name: "daily", Action: "restart", StackID: "p", TargetID: "local", Enabled: true, Schedule: &DailySchedule{"10:01", "UTC"}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			now = now.Add(time.Minute)
-			if err := s.with(nil).queueSchedules(ctx, now); err != nil {
-				t.Fatal(err)
-			}
+			*now = now.Add(time.Minute)
+			queueDue(t, s)
 			if ran, err := s.executeOne(ctx, &testDispatcher{execute: execute}); !ran || err != nil {
 				t.Fatal(ran, err)
 			}
@@ -101,8 +93,7 @@ func TestUnconfirmedScheduledRunStaysUnknown(t *testing.T) {
 func TestDailyQueueAdmission(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
-	now := time.Date(2025, 11, 2, 4, 30, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
+	now := clock(s, time.Date(2025, 11, 2, 4, 30, 0, 0, time.UTC))
 	grant, key, e := s.SaveTrigger(ctx, Trigger{Name: "daily", StackID: "demo", TargetID: "local", Action: "restart", Enabled: true, Schedule: &DailySchedule{"01:30", "America/New_York"}})
 	if e != nil || key != "" {
 		t.Fatal("scheduled credential exposed or invalid", e)
@@ -114,17 +105,13 @@ func TestDailyQueueAdmission(t *testing.T) {
 	if _, e := acceptRequest(s, grant, "guess", `{"id":"manual"}`, d); !errors.Is(e, ErrUnauthorized) {
 		t.Fatal("allowed external admission")
 	}
-	now = now.Add(time.Hour)
-	if e := s.with(nil).queueSchedules(ctx, now); e != nil {
-		t.Fatal(e)
-	}
+	*now = now.Add(time.Hour)
+	queueDue(t, s)
 	if ran, e := s.executeOne(ctx, d); e != nil || !ran || d.calls != 1 {
 		t.Fatal(ran, e, d.calls)
 	}
-	now = now.Add(time.Hour)
-	if e := s.with(nil).queueSchedules(ctx, now); e != nil {
-		t.Fatal(e)
-	}
+	*now = now.Add(time.Hour)
+	queueDue(t, s)
 	if ran, e := s.executeOne(ctx, d); e != nil || ran || d.calls != 1 {
 		t.Fatal("repeated DST dispatch", e)
 	}
@@ -133,11 +120,9 @@ func TestDailyQueueAdmission(t *testing.T) {
 		t.Fatal(rows, e)
 	}
 	// The next day's time, by the zone's new offset, waits too long to run.
-	now = now.Add(24 * time.Hour)
-	if e := s.with(nil).queueSchedules(ctx, now); e != nil {
-		t.Fatal(e)
-	}
-	now = now.Add(LateLimit + time.Minute)
+	*now = now.Add(24 * time.Hour)
+	queueDue(t, s)
+	*now = now.Add(LateLimit + time.Minute)
 	if ran, e := s.executeOne(ctx, d); e != nil || !ran || d.calls != 1 {
 		t.Fatal("late execution", ran, e)
 	}

@@ -8,21 +8,15 @@ import (
 func TestObservationBaselineAndDurableTransitions(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
-	ep, _ := testEndpoint(t, s)
-	ep.Events = []string{"container.state_changed"}
-	s.SaveEndpoint(ctx, ep)
+	ep := subscribe(t, s, "container.state_changed")
 	base := Event{Type: "container.state_changed", Target: Resource{ID: "target"}, Container: &Resource{ID: "container"}}
 	running := "running"
 	exited := "exited"
 	for _, v := range []Observation{{Availability: "reported", Value: &running}, {Availability: "reported", Value: &running}, {Availability: "reported", Value: &exited}, {Availability: "unavailable"}} {
-		if e := s.observeOne(ctx, "container-state", base, v); e != nil {
-			t.Fatal(e)
-		}
+		must(t, s.observeOne(ctx, "container-state", base, v))
 	}
 	for i := 0; i < 2; i++ {
-		if e := s.ReconcileMetadata(ctx); e != nil {
-			t.Fatal(e)
-		}
+		must(t, s.ReconcileMetadata(ctx))
 	}
 	ds, _ := s.Deliveries(ctx, ep.ID)
 	if len(ds) != 2 {
@@ -41,9 +35,7 @@ func TestMissingObservationsInvalidateOnceWithoutInventingRemoval(t *testing.T) 
 	base := Event{Type: "container.state_changed", Target: Resource{ID: "target"}, Container: &Resource{ID: "container"}}
 	s.observeOne(ctx, "state", base, Observation{Availability: "reported", Value: &v})
 	for i := 0; i < 2; i++ {
-		if e := s.Observe(ctx, "target", nil, true); e != nil {
-			t.Fatal(e)
-		}
+		must(t, s.Observe(ctx, "target", nil, true))
 	}
 	var n int
 	s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata_mutations WHERE kind='observation'").Scan(&n)
@@ -59,11 +51,7 @@ func TestSamplingJoinedByClose(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- s.Run(context.Background()) }()
 	<-started
-	if e := s.Close(); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.Close())
 	<-ended
-	if e := <-done; e != nil {
-		t.Fatal(e)
-	}
+	must(t, <-done)
 }

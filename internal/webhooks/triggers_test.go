@@ -138,9 +138,7 @@ func TestExecutionRevalidationAndUnknownRecovery(t *testing.T) {
 	if e != nil || claimed.Status != "running" {
 		t.Fatal("claim failed", e)
 	}
-	if e = s.recoverIncoming(ctx); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.recoverIncoming(ctx))
 	rows, _ := s.Requests(ctx, tr.ID)
 	if rows[0].Status != "unknown" || rows[0].Reason != "restart_requires_inspection" {
 		t.Fatal("crash inferred a result")
@@ -152,9 +150,7 @@ func TestExecutionRevalidationAndUnknownRecovery(t *testing.T) {
 	if _, e := acceptRequest(s, tr, key, `{"id":"blocked-by-unknown"}`, d); !errors.Is(e, ErrBusy) {
 		t.Fatal("unknown binding released", e)
 	}
-	if e := s.ResolveRequest(ctx, rows[0].ID, rows[0].UpdatedAt); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.ResolveRequest(ctx, rows[0].ID, rows[0].UpdatedAt))
 	acceptRequest(s, tr, key, `{"id":"revalidate"}`, d)
 	d.validate = func(Trigger) error { return errors.New("unreadable protected state") }
 	s.executeOne(ctx, d)
@@ -253,8 +249,7 @@ func TestIngressIsNarrowAndHMACOnly(t *testing.T) {
 
 func TestStacksOwnSchedulesAreNotLimitedTogether(t *testing.T) {
 	ctx, s := context.Background(), testService(t, 10)
-	now := time.Date(2030, 1, 1, 1, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
+	now := clock(s, time.Date(2030, 1, 1, 1, 0, 0, 0, time.UTC))
 	const stacks = 60
 	for i := range stacks {
 		stack := fmt.Sprint("stack", i)
@@ -273,10 +268,8 @@ func TestStacksOwnSchedulesAreNotLimitedTogether(t *testing.T) {
 	if all, e := s.Triggers(ctx); e != nil || len(all) != 2*stacks+maxTriggers+1 {
 		t.Fatalf("%d triggers listed, %v", len(all), e)
 	}
-	now = now.Add(2 * time.Hour)
-	if e := s.with(nil).queueSchedules(ctx, now); e != nil {
-		t.Fatal(e)
-	}
+	*now = now.Add(2 * time.Hour)
+	queueDue(t, s)
 	var backups int
 	if e := s.db.QueryRow("SELECT COUNT(*) FROM incoming_requests WHERE status='accepted'").Scan(&backups); e != nil || backups != stacks {
 		t.Fatalf("%d of %d backups queued, %v", backups, stacks, e)

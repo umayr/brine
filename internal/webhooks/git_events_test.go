@@ -10,9 +10,7 @@ func TestGitDerivedEventsRetainReportedChangeAndUnknownAxes(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			ctx := context.Background()
 			s := testService(t, 10)
-			ep, _ := testEndpoint(t, s)
-			ep.Events = []string{"git.sync.started", "git.sync.completed", "git.sync.failed", "git.sync.outcome_unknown"}
-			s.SaveEndpoint(ctx, ep)
+			ep := subscribe(t, s, "git.sync.started", "git.sync.completed", "git.sync.failed", "git.sync.outcome_unknown")
 			event := testEvent("op_git")
 			event.Action = "git-sync"
 			op, e := s.BeginOperation(ctx, event)
@@ -25,9 +23,7 @@ func TestGitDerivedEventsRetainReportedChangeAndUnknownAxes(t *testing.T) {
 			} else {
 				op.Finish(ctx, kind, "unknown", "unknown", "execution_unconfirmed")
 			}
-			if e = s.reconcileOperations(ctx); e != nil {
-				t.Fatal(e)
-			}
+			must(t, s.reconcileOperations(ctx))
 			s.reconcileOperations(ctx)
 			deliveries, e := s.Deliveries(ctx, ep.ID)
 			if e != nil || len(deliveries) != 2 {

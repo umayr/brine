@@ -35,6 +35,36 @@ func openService(t testing.TB, cfg Config) *Service {
 	})
 	return s
 }
+
+func must(t testing.TB, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// clock has s go by the time it returns, which starts at at.
+func clock(s *Service, at time.Time) *time.Time {
+	s.now = func() time.Time { return at }
+	return &at
+}
+
+// queueDue queues the schedules that are due.
+func queueDue(t testing.TB, s *Service) {
+	t.Helper()
+	must(t, s.with(nil).queueSchedules(context.Background(), s.now()))
+}
+
+// subscribe adds an endpoint for these events.
+func subscribe(t *testing.T, s *Service, events ...string) Endpoint {
+	t.Helper()
+	ep, _ := testEndpoint(t, s)
+	ep.Events = events
+	_, _, err := s.SaveEndpoint(context.Background(), ep)
+	must(t, err)
+	return ep
+}
+
 func testEndpoint(t *testing.T, s *Service) (Endpoint, string) {
 	t.Helper()
 	ep, secret, e := s.SaveEndpoint(context.Background(), Endpoint{Name: "Example", URL: "https://hooks.example.com/events", Events: []string{"operation.completed"}, Enabled: true})
@@ -51,12 +81,8 @@ func TestAtomicPublishAndDedupe(t *testing.T) {
 	s := testService(t, 1)
 	ep, _ := testEndpoint(t, s)
 	event := testEvent("evt_one")
-	if e := s.Publish(ctx, event); e != nil {
-		t.Fatal(e)
-	}
-	if e := s.Publish(ctx, event); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.Publish(ctx, event))
+	must(t, s.Publish(ctx, event))
 	changed := event
 	changed.Outcome = "success"
 	if e := s.Publish(ctx, changed); !errors.Is(e, ErrConflict) {
@@ -84,9 +110,7 @@ func TestFullQueueHoldsNoAlertBack(t *testing.T) {
 	}
 	delivered := func() int {
 		t.Helper()
-		if e := s.deliverWaiting(ctx); e != nil {
-			t.Fatal(e)
-		}
+		must(t, s.deliverWaiting(ctx))
 		ds, e := s.Deliveries(ctx, ep.ID)
 		if e != nil {
 			t.Fatal(e)
@@ -129,9 +153,7 @@ func TestEndpointScopeAndVersions(t *testing.T) {
 	if _, _, e = s.SaveEndpoint(ctx, ep); !errors.Is(e, ErrConflict) {
 		t.Fatalf("stale update %v", e)
 	}
-	if e = s.Publish(ctx, testEvent("evt_scope")); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.Publish(ctx, testEvent("evt_scope")))
 	ds, _ := s.Deliveries(ctx, ep.ID)
 	if len(ds) != 0 {
 		t.Fatal("scope ignored")
@@ -139,9 +161,7 @@ func TestEndpointScopeAndVersions(t *testing.T) {
 	if e = s.DeleteEndpoint(ctx, ep.ID, ep.Version); !errors.Is(e, ErrConflict) {
 		t.Fatal("stale deletion accepted")
 	}
-	if e = s.DeleteEndpoint(ctx, ep.ID, updated.Version); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.DeleteEndpoint(ctx, ep.ID, updated.Version))
 }
 func TestURLChangeAndRotationRetireQueuedPayloads(t *testing.T) {
 	ctx := context.Background()
@@ -270,9 +290,7 @@ func TestCountsAndPruneFindTheirRowsByIndex(t *testing.T) {
 		for rows.Next() {
 			var id, parent, unused int
 			var detail string
-			if e := rows.Scan(&id, &parent, &unused, &detail); e != nil {
-				t.Fatal(e)
-			}
+			must(t, rows.Scan(&id, &parent, &unused, &detail))
 			plan += detail + "\n"
 		}
 		rows.Close()

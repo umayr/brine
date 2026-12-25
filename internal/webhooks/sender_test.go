@@ -47,9 +47,7 @@ func TestSignedDeliveryAndAttemptHistory(t *testing.T) {
 	if e != nil || len(as) != 1 || as[0].HTTPStatus != 204 {
 		t.Fatal("attempt not recorded")
 	}
-	if e = s.Redeliver(ctx, ds[0].ID); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.Redeliver(ctx, ds[0].ID))
 	s.sendOne(ctx)
 	ds, _ = s.Deliveries(ctx, ep.ID)
 	if ds[0].Attempts != 2 {
@@ -115,9 +113,7 @@ func TestRunCloseDrain(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- s.Run(context.Background()) }()
 	await(t, "the worker", func() bool { return s.Health().Delivery == "running" })
-	if e := s.Close(); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.Close())
 	select {
 	case e := <-done:
 		if e != nil {

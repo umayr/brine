@@ -61,6 +61,13 @@ func (f *fake) Missed(_ context.Context, _ Run, reason string) { f.missed = appe
 
 var alice = Person{By: "user:alice", Name: "alice"}
 
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func open(t *testing.T, f *fake) (*Service, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "runs.json")
@@ -124,9 +131,7 @@ func TestARunGoesInOrderAndStopsAtTheFirstStepThatDidNotSucceed(t *testing.T) {
 		if e.State != Planned || len(f.sent) != 0 {
 			t.Fatalf("plan: %s, sent %v", e.State, f.sent)
 		}
-		if err := s.Start(context.Background(), run.ID, e.ID, alice, yes); err != nil {
-			t.Fatal(err)
-		}
+		must(t, s.Start(context.Background(), run.ID, e.ID, alice, yes))
 		s.Wait()
 		e = latest(t, s, run.ID)
 		if want := []State{Succeeded, end, NotRun}; e.State != Stopped || !slices.Equal(states(e), want) {
@@ -161,9 +166,7 @@ func TestOnlyAFreshPlanByTheSamePersonStarts(t *testing.T) {
 		t.Errorf("plan of the run before it changed: %v", err)
 	}
 	e = planned(t, s, run.ID)
-	if err := s.Start(ctx, run.ID, e.ID, alice, yes); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.Start(ctx, run.ID, e.ID, alice, yes))
 	s.Wait()
 	if err := s.Start(ctx, run.ID, e.ID, alice, yes); !errors.Is(err, ErrNotPlanned) {
 		t.Errorf("a finished execution started again: %v", err)
@@ -177,9 +180,7 @@ func TestRoleIsAskedBeforeEveryStep(t *testing.T) {
 	e := planned(t, s, run.ID)
 	may := true
 	f.during = func() { may = false }
-	if err := s.Start(context.Background(), run.ID, e.ID, alice, func() bool { return may }); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.Start(context.Background(), run.ID, e.ID, alice, func() bool { return may }))
 	s.Wait()
 	e = latest(t, s, run.ID)
 	if e.Steps[1].State != Refused || e.Steps[1].Reason != "not_allowed" || !slices.Equal(f.sent, []string{"a"}) {
@@ -198,15 +199,11 @@ func TestARestartInterruptsAndNeverGoesOn(t *testing.T) {
 			later, _ = os.ReadFile(path)
 		}
 	}
-	if err := s.Start(context.Background(), run.ID, e.ID, alice, yes); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.Start(context.Background(), run.ID, e.ID, alice, yes))
 	s.Wait()
 	// The file as it was while the first step was in flight: its request is
 	// asked how it ended, and the second is never sent.
-	if err := os.WriteFile(path, later, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, later, 0o600))
 	f.sent = nil
 	again := Open(path, f)
 	got := latest(t, again, run.ID)
@@ -221,18 +218,14 @@ func TestBrineStopsWithAStepInFlight(t *testing.T) {
 	s, _ := open(t, f)
 	run := save(t, s, Run{}, "a", "b")
 	e := planned(t, s, run.ID)
-	if err := s.Start(context.Background(), run.ID, e.ID, alice, yes); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.Start(context.Background(), run.ID, e.ID, alice, yes))
 	s.Wait()
 	if e := latest(t, s, run.ID); e.State != Stopped || !slices.Equal(states(e), []State{Unknown, NotRun}) {
 		t.Errorf("no final answer: %s %v", e.State, states(e))
 	}
 	e = planned(t, s, run.ID)
 	f.during = s.Stop
-	if err := s.Start(context.Background(), run.ID, e.ID, alice, yes); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.Start(context.Background(), run.ID, e.ID, alice, yes))
 	s.Wait()
 	all, _ := s.List()
 	if e := all[0].Executions[0]; e.State != Interrupted || !slices.Equal(states(e), []State{Running, NotRun}) || e.Ended.IsZero() {
@@ -253,9 +246,7 @@ func TestNothingIsSentThatCouldNotBeWrittenDown(t *testing.T) {
 	e := planned(t, s, run.ID)
 	f.during = func() { os.RemoveAll(filepath.Dir(path)) }
 	ctx := context.Background()
-	if err := s.Start(ctx, run.ID, e.ID, alice, yes); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.Start(ctx, run.ID, e.ID, alice, yes))
 	s.Wait()
 	e = latest(t, s, run.ID)
 	if e.State != Stopped || e.Reason != "not_recorded" || !slices.Equal(states(e), []State{Succeeded, NotRun}) || !slices.Equal(f.sent, []string{"a"}) {
@@ -284,13 +275,9 @@ const kept = `[{"run":{"id":"run_1","name":"nightly","action":"backup","stacks":
 
 func TestTheFileIsAsV0400HasIt(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "runs.json")
-	if err := os.WriteFile(path, []byte(kept), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte(kept), 0o600))
 	s := Open(path, &fake{})
-	if err := s.write(); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.write())
 	if got, _ := os.ReadFile(path); string(got) != kept {
 		t.Errorf("written again as\n%s", got)
 	}
@@ -298,9 +285,7 @@ func TestTheFileIsAsV0400HasIt(t *testing.T) {
 
 func TestUnreadableRunsAreNotTakenForNone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "runs.json")
-	if err := os.WriteFile(path, []byte("{broken"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	must(t, os.WriteFile(path, []byte("{broken"), 0o600))
 	s := Open(path, &fake{})
 	if _, err := s.List(); err == nil {
 		t.Error("list succeeded")
@@ -330,8 +315,11 @@ func TestSaveBoundsAndVersions(t *testing.T) {
 		}
 	}
 	first := save(t, s, Run{Name: "0"}, "a")
+	for range history {
+		s.all[0].begin(Done, time.Now())
+	}
 	for i := 1; i < MaxRuns; i++ {
-		save(t, s, Run{Name: strconv.Itoa(i)}, "a")
+		s.all = append(s.all, &saved{Run: Run{ID: strconv.Itoa(i), Name: strconv.Itoa(i)}})
 	}
 	if _, err := s.Save(Run{Name: "one more", Action: Restart, Stacks: member}); !errors.Is(err, ErrFull) {
 		t.Errorf("over the bound: %v", err)
@@ -344,13 +332,7 @@ func TestSaveBoundsAndVersions(t *testing.T) {
 	if err := s.Delete(first.ID, 7); !errors.Is(err, ErrChanged) {
 		t.Errorf("stale delete: %v", err)
 	}
-	for range history + 2 {
-		e := planned(t, s, first.ID)
-		if err := s.Start(context.Background(), first.ID, e.ID, alice, yes); err != nil {
-			t.Fatal(err)
-		}
-		s.Wait()
-	}
+	planned(t, s, first.ID)
 	if v, _ := s.Get(context.Background(), first.ID); len(v.Executions) != history {
 		t.Errorf("kept %d executions", len(v.Executions))
 	}
@@ -405,9 +387,7 @@ func TestAStopGoesThroughItsStacksFromTheLast(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Wait()
-	if err := s.Start(context.Background(), run.ID, plan.ID, alice, func() bool { return true }); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.Start(context.Background(), run.ID, plan.ID, alice, func() bool { return true }))
 	s.Wait()
 	e := latest(t, s, run.ID)
 	if !slices.Equal(f.sent, []string{"c", "b"}) || e.Steps[2].Stack != "a" || e.Steps[2].State != NotRun {

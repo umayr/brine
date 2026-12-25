@@ -74,9 +74,7 @@ func TestResultIsSavedOnceStorageReturns(t *testing.T) {
 	go func() { _, e := s.executeOne(context.Background(), d); done <- e }()
 	await(t, "the failing save", func() bool { return s.incoming.failing.Load() > 0 })
 	refuseWrites(t, s, false)
-	if e := <-done; e != nil {
-		t.Fatal(e)
-	}
+	must(t, <-done)
 	rows, e := s.Requests(context.Background(), tr.ID)
 	if e != nil || len(rows) != 1 || rows[0].Status != "completed" || rows[0].Outcome != "success" || d.calls != 1 {
 		t.Fatal(rows, e, d.calls)
@@ -88,9 +86,7 @@ func TestDeliveryWorkerOutlivesStorageErrors(t *testing.T) {
 	s.incoming.pause, s.delivery.pause = time.Millisecond, time.Millisecond
 	testEndpoint(t, s)
 	s.sink = sinkFunc(func(context.Context, sinkRequest) sinkResult { return sinkResult{status: 204} })
-	if e := s.Publish(context.Background(), testEvent("evt_full_disk")); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.Publish(context.Background(), testEvent("evt_full_disk")))
 	refuseWrites(t, s, true)
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan error, 1)
@@ -123,9 +119,7 @@ func TestResultOfADeliveryThatCannotBeSaved(t *testing.T) {
 		t.Fatal(sent, e)
 	}
 	refuseWrites(t, s, false)
-	if e := s.recoverClaims(ctx); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.recoverClaims(ctx))
 	ds, e := s.Deliveries(ctx, ep.ID)
 	if e != nil || len(ds) != 1 || ds[0].Status != "pending" || ds[0].Attempts != 1 || ds[0].ErrorCategory != "delivery_unconfirmed" {
 		t.Fatalf("%+v %v", ds, e)

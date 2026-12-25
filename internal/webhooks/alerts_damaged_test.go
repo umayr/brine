@@ -50,9 +50,7 @@ func TestDamagedAlertDestination(t *testing.T) {
 			if _, err = s.TestAlert(ctx, broken.ID); !errors.Is(err, ErrInvalid) {
 				t.Fatal(err)
 			}
-			if err = s.DeleteAlertDestination(ctx, broken.ID); err != nil {
-				t.Fatal(err)
-			}
+			must(t, s.DeleteAlertDestination(ctx, broken.ID))
 			if list, _ = s.AlertDestinations(ctx); len(list) != 1 || list[0].Name != "Good" {
 				t.Fatalf("%+v", list)
 			}
@@ -115,9 +113,7 @@ func TestAlertsAutomaticDeployWaiting(t *testing.T) {
 	stack, target := Resource{ID: "stack-1", Name: "blog"}, Resource{ID: "host_1", Name: "nas"}
 	refuse := func(reason string) {
 		t.Helper()
-		if err := s.AutoDeployRefused(ctx, stack, target, reason); err != nil {
-			t.Fatal(err)
-		}
+		must(t, s.AutoDeployRefused(ctx, stack, target, reason))
 		drain(t, s, now)
 	}
 	sends := func(want int, when string) {
@@ -137,9 +133,7 @@ func TestAlertsAutomaticDeployWaiting(t *testing.T) {
 	refuse("stack_busy")
 	sends(1, "busy")
 	*now = now.Add(waitingGrace)
-	if err := s.AutoDeployPassed(ctx, stack.ID); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.AutoDeployPassed(ctx, stack.ID))
 	refuse("stack_busy")
 	sends(1, "busy again after a pass that was not refused")
 	refuse("take_over_needs_review")

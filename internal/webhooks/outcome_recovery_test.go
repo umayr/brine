@@ -15,17 +15,11 @@ func TestPlanRecoveryNeverInventsRuntimeEffects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = op.Started(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.recoverOperations(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must(t, op.Started(ctx))
+	must(t, s.recoverOperations(ctx))
 	var raw []byte
 	var terminal Event
-	if err = s.db.QueryRow("SELECT terminal FROM lifecycle_records WHERE id=?", event.ID).Scan(&raw); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.db.QueryRow("SELECT terminal FROM lifecycle_records WHERE id=?", event.ID).Scan(&raw))
 	if json.Unmarshal(raw, &terminal) != nil || terminal.Outcome != "unknown" || terminal.Effects != "none" {
 		t.Fatal("Plan gained runtime effects", terminal)
 	}
@@ -41,14 +35,10 @@ func TestSentOperationRecoversAsUnknown(t *testing.T) {
 	if _, err := s.BeginSentOperation(ctx, event); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.recoverOperations(ctx); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.recoverOperations(ctx))
 	var raw []byte
 	var terminal Event
-	if err := s.db.QueryRow("SELECT terminal FROM lifecycle_records WHERE id=?", event.ID).Scan(&raw); err != nil {
-		t.Fatal(err)
-	}
+	must(t, s.db.QueryRow("SELECT terminal FROM lifecycle_records WHERE id=?", event.ID).Scan(&raw))
 	if json.Unmarshal(raw, &terminal) != nil || terminal.Type != "operation.outcome_unknown" || terminal.Outcome != "unknown" || terminal.Effects != "unknown" {
 		t.Fatal("interrupted send", terminal)
 	}

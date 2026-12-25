@@ -34,13 +34,8 @@ func written(t *testing.T, s *Service) string {
 func TestIdleRoundsWriteNothing(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
-	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
-	ep, _ := testEndpoint(t, s)
-	ep.Events = []string{"container.state_changed"}
-	if _, _, e := s.SaveEndpoint(ctx, ep); e != nil {
-		t.Fatal(e)
-	}
+	now := clock(s, time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC))
+	subscribe(t, s, "container.state_changed")
 	if _, e := s.SaveAlertDestination(ctx, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/x", Kinds: []string{"app_broke", "host"}}); e != nil {
 		t.Fatal(e)
 	}
@@ -59,16 +54,10 @@ func TestIdleRoundsWriteNothing(t *testing.T) {
 			}
 			readings = append(readings, Reading{fmt.Sprint("c", i), Event{Type: "container.state_changed", Target: Resource{ID: "target"}}, Observation{"reported", &v}})
 		}
-		if e := s.Observe(ctx, "target", readings, true); e != nil {
-			t.Fatal(e)
-		}
-		if e := s.WatchApps(ctx, Resource{ID: "target"}, []AppSample{{Stack: Resource{ID: "stack1"}, Running: []string{"web"}}}); e != nil {
-			t.Fatal(e)
-		}
+		must(t, s.Observe(ctx, "target", readings, true))
+		must(t, s.WatchApps(ctx, Resource{ID: "target"}, []AppSample{{Stack: Resource{ID: "stack1"}, Running: []string{"web"}}}))
 		for _, step := range []func(context.Context) error{s.prune, s.ReconcileMetadata, s.reconcileOperations} {
-			if e := step(ctx); e != nil {
-				t.Fatal(e)
-			}
+			must(t, step(ctx))
 		}
 		if _, e := s.sendOne(ctx); e != nil {
 			t.Fatal(e)
@@ -76,14 +65,12 @@ func TestIdleRoundsWriteNothing(t *testing.T) {
 		if _, e := s.sendDue(ctx); e != nil {
 			t.Fatal(e)
 		}
-		if e := s.with(nil).queueSchedules(ctx, now); e != nil {
-			t.Fatal(e)
-		}
+		queueDue(t, s)
 	}
 	round(0)
 	before := written(t, s)
 	for range 20 {
-		now = now.Add(time.Minute)
+		*now = now.Add(time.Minute)
 		round(0)
 	}
 	if written(t, s) != before {
@@ -100,17 +87,12 @@ func TestIdleRoundsWriteNothing(t *testing.T) {
 func TestUnchangedReadingIsKeptPastTheRetention(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
-	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
+	now := clock(s, time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC))
 	v, base := "running", Event{Type: "container.state_changed", Target: Resource{ID: "target"}}
 	for range 2 * int(s.cfg.Retention/time.Hour) {
-		if e := s.observeOne(ctx, "key", base, Observation{"reported", &v}); e != nil {
-			t.Fatal(e)
-		}
-		if e := s.prune(ctx); e != nil {
-			t.Fatal(e)
-		}
-		now = now.Add(time.Hour)
+		must(t, s.observeOne(ctx, "key", base, Observation{"reported", &v}))
+		must(t, s.prune(ctx))
+		*now = now.Add(time.Hour)
 	}
 	var n int
 	if s.db.QueryRow("SELECT COUNT(*) FROM observations").Scan(&n) != nil || n != 1 {

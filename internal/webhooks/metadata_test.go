@@ -9,9 +9,7 @@ import (
 func TestMetadataRecoveryRequiresReadableExactIdentity(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
-	ep, _ := testEndpoint(t, s)
-	ep.Events = []string{"stack.updated"}
-	s.SaveEndpoint(ctx, ep)
+	ep := subscribe(t, s, "stack.updated")
 	event := testEvent("unused")
 	event.Type = "stack.updated"
 	event.Stack.ID = "stack_example"
@@ -27,9 +25,7 @@ func TestMetadataRecoveryRequiresReadableExactIdentity(t *testing.T) {
 		}
 		return observation, nil
 	}
-	if e = s.ReconcileMetadata(ctx); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.ReconcileMetadata(ctx))
 	ds, _ := s.Deliveries(ctx, ep.ID)
 	if len(ds) != 0 {
 		t.Fatal("unreadable metadata became committed or empty")
@@ -43,9 +39,7 @@ func TestMetadataRecoveryRequiresReadableExactIdentity(t *testing.T) {
 	}
 	observation.StackID = "stack_example"
 	for i := 0; i < 2; i++ {
-		if e = s.ReconcileMetadata(ctx); e != nil {
-			t.Fatal(e)
-		}
+		must(t, s.ReconcileMetadata(ctx))
 	}
 	ds, _ = s.Deliveries(ctx, ep.ID)
 	if len(ds) != 1 || ds[0].Event.Reason != "reconciled_metadata_commit" {
@@ -75,9 +69,7 @@ func TestMetadataPredecessorClosesCallbackWindow(t *testing.T) {
 func TestMetadataDeleteNeedsConfirmedAbsence(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
-	ep, _ := testEndpoint(t, s)
-	ep.Events = []string{"stack.deleted"}
-	s.SaveEndpoint(ctx, ep)
+	ep := subscribe(t, s, "stack.deleted")
 	event := testEvent("unused")
 	event.Type = "stack.deleted"
 	event.Stack.ID = "stack_example"

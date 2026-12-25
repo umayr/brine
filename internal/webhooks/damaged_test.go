@@ -12,13 +12,10 @@ func TestDamagedRecordIsSetAside(t *testing.T) {
 		t.Run(column, func(t *testing.T) {
 			ctx := context.Background()
 			s := testService(t, 10)
-			now := time.Date(2030, 1, 1, 2, 0, 0, 0, time.UTC)
-			s.now = func() time.Time { return now }
+			now := clock(s, time.Date(2030, 1, 1, 2, 0, 0, 0, time.UTC))
 			a, b := dailyTrigger(t, s, "a", "03:00"), dailyTrigger(t, s, "b", "03:00")
-			now = time.Date(2030, 1, 1, 3, 0, 0, 0, time.UTC)
-			if e := s.with(nil).queueSchedules(ctx, now); e != nil {
-				t.Fatal(e)
-			}
+			*now = time.Date(2030, 1, 1, 3, 0, 0, 0, time.UTC)
+			queueDue(t, s)
 			if _, e := s.db.Exec("UPDATE incoming_requests SET "+column+"=CAST('{cut' AS BLOB),created=created-1 WHERE trigger_id=?", a.ID); e != nil {
 				t.Fatal(e)
 			}
@@ -52,19 +49,14 @@ func TestDamagedRunningRecordStaysUnknown(t *testing.T) {
 		t.Run(column, func(t *testing.T) {
 			ctx := context.Background()
 			s := testService(t, 10)
-			now := time.Date(2030, 1, 1, 2, 0, 0, 0, time.UTC)
-			s.now = func() time.Time { return now }
+			now := clock(s, time.Date(2030, 1, 1, 2, 0, 0, 0, time.UTC))
 			a := dailyTrigger(t, s, "a", "03:00")
-			now = time.Date(2030, 1, 1, 3, 0, 0, 0, time.UTC)
-			if e := s.with(nil).queueSchedules(ctx, now); e != nil {
-				t.Fatal(e)
-			}
+			*now = time.Date(2030, 1, 1, 3, 0, 0, 0, time.UTC)
+			queueDue(t, s)
 			if _, e := s.db.Exec("UPDATE incoming_requests SET status='running'," + column + "=CAST('{cut' AS BLOB)"); e != nil {
 				t.Fatal(e)
 			}
-			if e := s.setAsideDamaged(ctx); e != nil {
-				t.Fatal(e)
-			}
+			must(t, s.setAsideDamaged(ctx))
 			rows, _, e := s.UnresolvedRequests(ctx, "")
 			if e != nil || len(rows) != 1 || rows[0].Status != "unknown" || rows[0].Reason != ReasonUnreadable || rows[0].Binding.StackID != a.StackID {
 				t.Fatalf("%+v %v", rows, e)

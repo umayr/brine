@@ -29,9 +29,7 @@ func TestUnresolvedPagesSurviveRetiredTriggerAndRecentTraffic(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	if e := s.DeleteTrigger(ctx, tr.ID, tr.Version); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.DeleteTrigger(ctx, tr.ID, tr.Version))
 	recent, e := s.Requests(ctx, "")
 	if e != nil || len(recent) != 200 {
 		t.Fatal("recent fixture", e, len(recent))
@@ -61,9 +59,7 @@ func TestUnresolvedPagesSurviveRetiredTriggerAndRecentTraffic(t *testing.T) {
 	if _, _, e = s.UnresolvedRequests(ctx, "invalid cursor?"); e != ErrInvalid {
 		t.Fatal("invalid cursor", e)
 	}
-	if e = s.Close(); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.Close())
 	if _, _, e = s.UnresolvedRequests(ctx, ""); e != errStorage {
 		t.Fatal("closed storage inferred empty")
 	}

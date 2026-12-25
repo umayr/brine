@@ -57,9 +57,7 @@ func TestScopeUsesStableIDOnly(t *testing.T) {
 	event := testEvent("evt_collision")
 	event.Stack.ID = "other-id"
 	event.Stack.Name = "subscribed-id"
-	if e := s.Publish(ctx, event); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.Publish(ctx, event))
 	ds, _ := s.Deliveries(ctx, ep.ID)
 	if len(ds) != 0 {
 		t.Fatal("name collision escaped scope")
@@ -76,9 +74,7 @@ func TestCrashReservationsBoundRetries(t *testing.T) {
 		if e != nil || c.Attempts != n {
 			t.Fatalf("reservation %d: %+v %v", n, c, e)
 		}
-		if e = s.recoverClaims(ctx); e != nil {
-			t.Fatal(e)
-		}
+		must(t, s.recoverClaims(ctx))
 	}
 	ds, _ := s.Deliveries(ctx, ep.ID)
 	if ds[0].Status != "exhausted" || ds[0].Attempts != 8 {

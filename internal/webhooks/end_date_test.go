@@ -20,8 +20,7 @@ func TestTriggerEndDate(t *testing.T) {
 	for _, kind := range []string{"signed", "push", "schedule"} {
 		for _, ends := range []bool{false, true} {
 			s := testService(t, 10)
-			now := time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC)
-			s.now = func() time.Time { return now }
+			now := clock(s, time.Date(2030, 1, 1, 10, 0, 0, 0, time.UTC))
 			tr := Trigger{Name: kind, StackID: "demo", TargetID: "local", Action: "deploy", Enabled: true}
 			switch kind {
 			case "push":
@@ -40,7 +39,7 @@ func TestTriggerEndDate(t *testing.T) {
 			if e != nil || tr.NoEndDate == ends || tr.ExpiresAt.IsZero() == ends {
 				t.Fatal(kind, tr, e)
 			}
-			now = time.Date(2090, 1, 1, 10, 5, 0, 0, time.UTC)
+			*now = time.Date(2090, 1, 1, 10, 5, 0, 0, time.UTC)
 			d := &anyPush{}
 			accepted := false
 			switch kind {
@@ -64,9 +63,7 @@ func TestTriggerEndDate(t *testing.T) {
 					t.Fatal(kind, w.Code)
 				}
 			case "schedule":
-				if e := s.with(nil).queueSchedules(ctx, now); e != nil {
-					t.Fatal(e)
-				}
+				queueDue(t, s)
 				rows, e := s.Requests(ctx, tr.ID)
 				if e != nil {
 					t.Fatal(e)

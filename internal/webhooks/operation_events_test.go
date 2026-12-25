@@ -13,27 +13,17 @@ func TestOperationPublishesEachEventOnce(t *testing.T) {
 		t.Run(action, func(t *testing.T) {
 			s := testService(t, 10)
 			ctx := context.Background()
-			ep, _ := testEndpoint(t, s)
-			ep.Events = []string{"operation.accepted", "operation.started", "operation.completed"}
-			if _, _, err := s.SaveEndpoint(ctx, ep); err != nil {
-				t.Fatal(err)
-			}
+			subscribe(t, s, "operation.accepted", "operation.started", "operation.completed")
 			event := testEvent("op_" + action)
 			event.Action = action
 			op, err := s.BeginSentOperation(ctx, event)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = s.reconcileOperations(ctx); err != nil {
-				t.Fatal(err)
-			}
-			if err = op.Finish(ctx, "operation.completed", "success", "unknown", ""); err != nil {
-				t.Fatal(err)
-			}
+			must(t, s.reconcileOperations(ctx))
+			must(t, op.Finish(ctx, "operation.completed", "success", "unknown", ""))
 			for range 2 {
-				if err = s.reconcileOperations(ctx); err != nil {
-					t.Fatal(err)
-				}
+				must(t, s.reconcileOperations(ctx))
 			}
 			rows, err := s.db.Query("SELECT id FROM events ORDER BY id")
 			if err != nil {
@@ -43,9 +33,7 @@ func TestOperationPublishesEachEventOnce(t *testing.T) {
 			var ids []string
 			for rows.Next() {
 				var id string
-				if err = rows.Scan(&id); err != nil {
-					t.Fatal(err)
-				}
+				must(t, rows.Scan(&id))
 				ids = append(ids, id)
 			}
 			want := []string{event.ID + ":accepted", event.ID + ":started", event.ID + ":terminal"}

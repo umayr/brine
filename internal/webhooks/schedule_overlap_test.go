@@ -9,8 +9,7 @@ import (
 func TestScheduleNeverOverlapsAnUnresolvedBinding(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
-	now := time.Date(2026, 8, 1, 11, 59, 0, 0, time.UTC)
-	s.now = func() time.Time { return now }
+	now := clock(s, time.Date(2026, 8, 1, 11, 59, 0, 0, time.UTC))
 	tr, key := testTrigger(t, s)
 	scheduled, _, e := s.SaveTrigger(ctx, Trigger{Name: "maintenance", StackID: tr.StackID, TargetID: tr.TargetID, Action: "restart", Enabled: true, Schedule: &DailySchedule{"12:00", "UTC"}})
 	if e != nil {
@@ -25,10 +24,8 @@ func TestScheduleNeverOverlapsAnUnresolvedBinding(t *testing.T) {
 	if _, e = s.executeOne(ctx, d); e != nil {
 		t.Fatal(e)
 	}
-	now = now.Add(time.Minute)
-	if e = s.with(nil).queueSchedules(ctx, now); e != nil {
-		t.Fatal(e)
-	}
+	*now = now.Add(time.Minute)
+	queueDue(t, s)
 	r, e := s.Requests(ctx, scheduled.ID)
 	if e != nil || len(r) != 1 || r[0].Reason != "schedule_busy" || r[0].Status != "cancelled" {
 		t.Fatal(r, e)

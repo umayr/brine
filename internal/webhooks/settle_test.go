@@ -44,20 +44,14 @@ func TestSentDeployIsSettledAcrossARestart(t *testing.T) {
 	go func() { stopped <- s.RunTriggers(ctx, d) }()
 	await(t, "the deploy's note", func() bool { r := newest(t, s, tr.ID); return r.Status == "running" && r.Deploy != nil })
 	cancel()
-	if e := <-stopped; e != nil {
-		t.Fatal(e)
-	}
+	must(t, <-stopped)
 	// The next one leaves it running, and its operation open, and sends nothing.
 	op, e := s.BeginSentOperation(context.Background(), Event{ID: accepted.ID, Stack: Resource{ID: tr.StackID}, Target: Resource{ID: tr.TargetID}, Action: tr.Action})
 	if e != nil || op == nil {
 		t.Fatal(e)
 	}
-	if e := s.recoverOperations(context.Background()); e != nil {
-		t.Fatal(e)
-	}
-	if e := s.recoverIncoming(context.Background()); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.recoverOperations(context.Background()))
+	must(t, s.recoverIncoming(context.Background()))
 	var open int
 	if e := s.db.QueryRow("SELECT COUNT(*) FROM lifecycle_records WHERE id=? AND terminal IS NULL", accepted.ID).Scan(&open); e != nil || open != 1 {
 		t.Fatal("the operation was closed", open, e)
@@ -86,27 +80,20 @@ func TestSettledRecordReleasesTheStack(t *testing.T) {
 	} {
 		t.Run(want, func(t *testing.T) {
 			ctx, s := context.Background(), testService(t, 10)
-			now := time.Date(2030, 1, 1, 2, 0, 0, 0, time.UTC)
-			s.now = func() time.Time { return now }
+			now := clock(s, time.Date(2030, 1, 1, 2, 0, 0, 0, time.UTC))
 			tr := dailyTrigger(t, s, "a", "03:00")
 			d := &settlingDispatcher{}
 			d.execute = func(Trigger, IncomingRequest) TriggerResult { return unknown }
-			now = now.Add(time.Hour)
-			if e := s.with(nil).queueSchedules(ctx, now); e != nil {
-				t.Fatal(e)
-			}
+			*now = now.Add(time.Hour)
+			queueDue(t, s)
 			if ran, e := s.executeOne(ctx, d); !ran || e != nil {
 				t.Fatal(ran, e)
 			}
 			day := func(status RequestStatus) {
 				t.Helper()
-				now = now.Add(24 * time.Hour)
-				if e := s.with(d).settleUnknown(ctx); e != nil {
-					t.Fatal(e)
-				}
-				if e := s.with(nil).queueSchedules(ctx, now); e != nil {
-					t.Fatal(e)
-				}
+				*now = now.Add(24 * time.Hour)
+				must(t, s.with(d).settleUnknown(ctx))
+				queueDue(t, s)
 				if got := newest(t, s, tr.ID); got.Status != status {
 					t.Fatalf("%+v, want %s", got, status)
 				}

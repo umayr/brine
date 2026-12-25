@@ -8,9 +8,7 @@ import (
 func TestMetadataRecoveryPreservesEventReasonAndReclaimsTerminalJournal(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
-	ep, _ := testEndpoint(t, s)
-	ep.Events = []string{"stack.updated"}
-	s.SaveEndpoint(ctx, ep)
+	ep := subscribe(t, s, "stack.updated")
 	event := Event{Type: "stack.updated", Stack: Resource{ID: "stack_example", Name: "example"}, Reason: "its_own_reason"}
 	id, e := s.BeginMetadataMutation(ctx, "example", "stack_example", "", "write", []Event{event})
 	if e != nil {
@@ -19,9 +17,7 @@ func TestMetadataRecoveryPreservesEventReasonAndReclaimsTerminalJournal(t *testi
 	s.cfg.ObserveMetadata = func(context.Context, string) (MetadataObservation, error) {
 		return MetadataObservation{Exists: true, StackID: "stack_example", Head: id}, nil
 	}
-	if e = s.ReconcileMetadata(ctx); e != nil {
-		t.Fatal(e)
-	}
+	must(t, s.ReconcileMetadata(ctx))
 	ds, _ := s.Deliveries(ctx, ep.ID)
 	if len(ds) != 1 || ds[0].Event.Reason != "its_own_reason" || !ds[0].Event.Reconciled {
 		t.Fatal("recovery overwrote the reason", ds)

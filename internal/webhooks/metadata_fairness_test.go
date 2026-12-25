@@ -11,9 +11,7 @@ import (
 func TestUnreadableMetadataDoesNotStarveRecoverableCommits(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
-	ep, _ := testEndpoint(t, s)
-	ep.Events = []string{"stack.updated"}
-	s.SaveEndpoint(ctx, ep)
+	ep := subscribe(t, s, "stack.updated")
 	now := s.now()
 	head := ""
 	for i := 0; i < 101; i++ {
@@ -36,9 +34,7 @@ func TestUnreadableMetadataDoesNotStarveRecoverableCommits(t *testing.T) {
 		return MetadataObservation{Exists: true, StackID: "stack_100", Head: head}, nil
 	}
 	for i := 0; i < 2; i++ {
-		if e := s.ReconcileMetadata(ctx); e != nil {
-			t.Fatal(e)
-		}
+		must(t, s.ReconcileMetadata(ctx))
 	}
 	ds, _ := s.Deliveries(ctx, ep.ID)
 	if len(ds) != 1 || ds[0].Event.Stack.ID != "stack_100" {
