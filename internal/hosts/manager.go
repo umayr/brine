@@ -43,11 +43,11 @@ const (
 	recheckAfter = 2 * time.Second
 )
 
-// ErrInvalidJoin means a [JoinRequest] cannot be used as it is. Its text can be
+// InvalidJoinError means a [JoinRequest] cannot be used as it is. Its text can be
 // shown to the owner.
-type ErrInvalidJoin string
+type InvalidJoinError string
 
-func (e ErrInvalidJoin) Error() string { return string(e) }
+func (e InvalidJoinError) Error() string { return string(e) }
 
 // savedHost is a paired host in hosts.json.
 type savedHost struct {
@@ -278,14 +278,14 @@ func (m *Manager) unchecked(s *session) bool {
 func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, error) {
 	name := strings.TrimSpace(request.Name)
 	if name == "" || len(name) > 64 || strings.ContainsFunc(name, func(r rune) bool { return !unicode.IsPrint(r) }) {
-		return Join{}, ErrInvalidJoin("Give the host a name of up to 64 characters.")
+		return Join{}, InvalidJoinError("Give the host a name of up to 64 characters.")
 	}
 	secret := make([]byte, sha256.Size)
 	_, _ = rand.Read(secret) // never fails
 	key := m.identity.Fingerprint()
 	code, err := agentlink.EncodeJoinCode(&agentapi.JoinCode{Url: request.BrineURL, BrineKey: key[:], Secret: secret, Access: request.Access})
 	if err != nil {
-		return Join{}, ErrInvalidJoin("Choose an access level, and an address for Brine like https://brine.example.com.")
+		return Join{}, InvalidJoinError("Choose an access level, and an address for Brine like https://brine.example.com.")
 	}
 	command, err := joinCommand(request.Engine, request.Access, request.Rootless, request.Console, m.image, code, request.Replace)
 	if err != nil {
@@ -301,7 +301,7 @@ func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, erro
 		}
 	}
 	if len(m.joins) >= maxPendingJoins {
-		return Join{}, ErrInvalidJoin("Too many unused commands. Wait for one to expire.")
+		return Join{}, InvalidJoinError("Too many unused commands. Wait for one to expire.")
 	}
 	expires := now.Add(joinLifetime)
 	m.joins[sha256.Sum256(secret)] = pendingJoin{name: name, expires: expires}
@@ -327,10 +327,10 @@ func joinCommand(engine agentapi.EngineKind, access agentapi.Access, rootless, c
 	state := "/var/lib/brine-agent"
 	var prepare, run, mount, flags string
 	if rootless && engine != agentapi.EngineKind_ENGINE_KIND_PODMAN {
-		return "", ErrInvalidJoin("Rootless is offered for Podman only.")
+		return "", InvalidJoinError("Rootless is offered for Podman only.")
 	}
 	if console && access != agentapi.Access_ACCESS_DEPLOY {
-		return "", ErrInvalidJoin("A console needs deploy access.")
+		return "", InvalidJoinError("A console needs deploy access.")
 	}
 	switch engine {
 	case agentapi.EngineKind_ENGINE_KIND_DOCKER:
@@ -353,7 +353,7 @@ func joinCommand(engine agentapi.EngineKind, access agentapi.Access, rootless, c
 		}
 		prepare += "mkdir -p " + state + " && "
 	default:
-		return "", ErrInvalidJoin("Choose Docker or Podman.")
+		return "", InvalidJoinError("Choose Docker or Podman.")
 	}
 	if console {
 		flags += " --allow-console"
