@@ -199,7 +199,6 @@ type applyRun struct {
 	unknownReason Reason
 	reason        Reason // overrides the reason of a failed outcome
 	created       map[string]bool
-	wrapErr       error
 }
 
 // with runs f holding the lock. It is the only way to hold it, so that a panic
@@ -375,9 +374,6 @@ func (a *applyRun) release() {
 // gate is step 4: the plan under the locks must be the one reviewed. It is
 // compared before anything is pulled, so a review that changed costs nothing.
 func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
-	if a.wrapErr != nil {
-		return a.wrapErr
-	}
 	var found observed
 	var reviewed Plan
 	err := a.bounded(ctx, func(ctx context.Context) (err error) {

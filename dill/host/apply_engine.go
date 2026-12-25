@@ -13,119 +13,55 @@ import (
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
-// wrap gives the deployment an engine that records what it does. It embeds the
-// concrete engine, so every optional interface the deployment looks for is
-// still there.
-func (a *applyRun) wrap(engine core.DeployEngine) core.DeployEngine {
-	switch e := engine.(type) {
-	case *orchestrator.DockerEngine:
-		return &dockerRecorded{DockerEngine: e, a: a}
-	case *orchestrator.PodmanEngine:
-		return &podmanRecorded{PodmanEngine: e, a: a}
-	}
-	// A test's engine, whose changes go unrecorded.
-	if a.h.engines != nil {
-		return engine
-	}
-	// Not an engine Apply knows: nothing would be recorded and no ID checked.
-	a.wrapErr = &Error{Reason: ReasonInternal}
-	return engine
-}
-
-type dockerRecorded struct {
-	*orchestrator.DockerEngine
+// recorded is the engine a deployment acts through: it records what it does.
+type recorded struct {
+	orchestrator.Engine
 	a *applyRun
 }
 
-type podmanRecorded struct {
-	*orchestrator.PodmanEngine
-	a *applyRun
-}
+func (a *applyRun) wrap(engine core.DeployEngine) core.DeployEngine { return recorded{engine, a} }
 
-func (e *dockerRecorded) PullImage(ctx context.Context, image string, w io.Writer) error {
-	return e.a.pull(ctx, e.DockerEngine, image, w)
+func (e recorded) PullImage(ctx context.Context, image string, w io.Writer) error {
+	return e.a.pull(ctx, e.Engine, image, w)
 }
-func (e *dockerRecorded) EnsureNetwork(ctx context.Context, name string) error {
-	return e.a.ensure(ctx, Network, name, func(c context.Context) error { return e.DockerEngine.EnsureNetwork(c, name) })
+func (e recorded) EnsureNetwork(ctx context.Context, name string) error {
+	return e.a.ensure(ctx, Network, name, func(c context.Context) error { return e.Engine.EnsureNetwork(c, name) })
 }
-func (e *dockerRecorded) EnsureVolume(ctx context.Context, name, stack string) error {
-	return e.a.ensure(ctx, Volume, name, func(c context.Context) error { return e.DockerEngine.EnsureVolume(c, name, stack) })
+func (e recorded) EnsureVolume(ctx context.Context, name, stack string) error {
+	return e.a.ensure(ctx, Volume, name, func(c context.Context) error { return e.Engine.EnsureVolume(c, name, stack) })
 }
-func (e *dockerRecorded) StopService(ctx context.Context, id string) error {
-	return e.a.step(ctx, e.DockerEngine, id, "stop", func(c context.Context) error { return e.DockerEngine.StopService(c, id) })
+func (e recorded) StopService(ctx context.Context, id string) error {
+	return e.a.step(ctx, e.Engine, id, "stop", func(c context.Context) error { return e.Engine.StopService(c, id) })
 }
-func (e *dockerRecorded) RemoveService(ctx context.Context, id string) error {
-	return e.a.step(ctx, e.DockerEngine, id, "remove", func(c context.Context) error { return e.DockerEngine.RemoveService(c, id) })
+func (e recorded) RemoveService(ctx context.Context, id string) error {
+	return e.a.step(ctx, e.Engine, id, "remove", func(c context.Context) error { return e.Engine.RemoveService(c, id) })
 }
-func (e *dockerRecorded) RenameContainer(ctx context.Context, id, name string) error {
-	return e.a.step(ctx, e.DockerEngine, id, "rename", func(c context.Context) error { return e.DockerEngine.RenameContainer(c, id, name) })
+func (e recorded) RenameContainer(ctx context.Context, id, name string) error {
+	return e.a.step(ctx, e.Engine, id, "rename", func(c context.Context) error { return e.Engine.RenameContainer(c, id, name) })
 }
-func (e *dockerRecorded) StartExisting(ctx context.Context, id string) error {
-	return e.a.step(ctx, e.DockerEngine, id, "start", func(c context.Context) error { return e.DockerEngine.StartExisting(c, id) })
+func (e recorded) StartExisting(ctx context.Context, id string) error {
+	return e.a.step(ctx, e.Engine, id, "start", func(c context.Context) error { return e.Engine.StartExisting(c, id) })
 }
-func (e *dockerRecorded) StartService(ctx context.Context, name string, svc *config.Service, stack string) (string, error) {
-	return e.a.create(ctx, e.DockerEngine, name, svc, func(c context.Context) (string, error) { return e.DockerEngine.StartService(c, name, svc, stack) })
+func (e recorded) StartService(ctx context.Context, name string, svc *config.Service, stack string) (string, error) {
+	return e.a.create(ctx, e.Engine, name, svc, func(c context.Context) (string, error) { return e.Engine.StartService(c, name, svc, stack) })
 }
-func (e *dockerRecorded) CreateJob(ctx context.Context, spec orchestrator.JobSpec) (string, error) {
-	return e.a.createJob(ctx, e.DockerEngine, spec, func(c context.Context) (string, error) { return e.DockerEngine.CreateJob(c, spec) })
+func (e recorded) CreateJob(ctx context.Context, spec orchestrator.JobSpec) (string, error) {
+	return e.a.createJob(ctx, e.Engine, spec, func(c context.Context) (string, error) { return e.Engine.CreateJob(c, spec) })
 }
-func (e *dockerRecorded) StartJob(ctx context.Context, id string) error {
-	return e.a.startJob(ctx, id, func(c context.Context) error { return e.DockerEngine.StartJob(c, id) })
+func (e recorded) StartJob(ctx context.Context, id string) error {
+	return e.a.startJob(ctx, id, func(c context.Context) error { return e.Engine.StartJob(c, id) })
 }
-func (e *dockerRecorded) WaitJob(ctx context.Context, id string) (orchestrator.JobResult, error) {
-	return e.a.waitJob(ctx, e.DockerEngine, id, func() (orchestrator.JobResult, error) { return e.DockerEngine.WaitJob(ctx, id) })
+func (e recorded) WaitJob(ctx context.Context, id string) (orchestrator.JobResult, error) {
+	return e.a.waitJob(ctx, e.Engine, id, func() (orchestrator.JobResult, error) { return e.Engine.WaitJob(ctx, id) })
 }
-func (e *dockerRecorded) IsReady(ctx context.Context, name string, health bool) (bool, error) {
-	return retried(e.a, ctx, func() (bool, error) { return e.DockerEngine.IsReady(ctx, name, health) })
+func (e recorded) IsReady(ctx context.Context, name string, health bool) (bool, error) {
+	return retried(e.a, ctx, func() (bool, error) { return e.Engine.IsReady(ctx, name, health) })
 }
-func (e *dockerRecorded) ServiceStatus(ctx context.Context, name string) (*orchestrator.ContainerStatus, error) {
-	return retried(e.a, ctx, func() (*orchestrator.ContainerStatus, error) { return e.DockerEngine.ServiceStatus(ctx, name) })
+func (e recorded) ServiceStatus(ctx context.Context, name string) (*orchestrator.ContainerStatus, error) {
+	return retried(e.a, ctx, func() (*orchestrator.ContainerStatus, error) { return e.Engine.ServiceStatus(ctx, name) })
 }
-func (e *dockerRecorded) InspectConfig(ctx context.Context, name string) (*orchestrator.LiveConfig, error) {
-	return retried(e.a, ctx, func() (*orchestrator.LiveConfig, error) { return e.DockerEngine.InspectConfig(ctx, name) })
-}
-
-func (e *podmanRecorded) PullImage(ctx context.Context, image string, w io.Writer) error {
-	return e.a.pull(ctx, e.PodmanEngine, image, w)
-}
-func (e *podmanRecorded) EnsureNetwork(ctx context.Context, name string) error {
-	return e.a.ensure(ctx, Network, name, func(c context.Context) error { return e.PodmanEngine.EnsureNetwork(c, name) })
-}
-func (e *podmanRecorded) EnsureVolume(ctx context.Context, name, stack string) error {
-	return e.a.ensure(ctx, Volume, name, func(c context.Context) error { return e.PodmanEngine.EnsureVolume(c, name, stack) })
-}
-func (e *podmanRecorded) StopService(ctx context.Context, id string) error {
-	return e.a.step(ctx, e.PodmanEngine, id, "stop", func(c context.Context) error { return e.PodmanEngine.StopService(c, id) })
-}
-func (e *podmanRecorded) RemoveService(ctx context.Context, id string) error {
-	return e.a.step(ctx, e.PodmanEngine, id, "remove", func(c context.Context) error { return e.PodmanEngine.RemoveService(c, id) })
-}
-func (e *podmanRecorded) RenameContainer(ctx context.Context, id, name string) error {
-	return e.a.step(ctx, e.PodmanEngine, id, "rename", func(c context.Context) error { return e.PodmanEngine.RenameContainer(c, id, name) })
-}
-func (e *podmanRecorded) StartExisting(ctx context.Context, id string) error {
-	return e.a.step(ctx, e.PodmanEngine, id, "start", func(c context.Context) error { return e.PodmanEngine.StartExisting(c, id) })
-}
-func (e *podmanRecorded) StartService(ctx context.Context, name string, svc *config.Service, stack string) (string, error) {
-	return e.a.create(ctx, e.PodmanEngine, name, svc, func(c context.Context) (string, error) { return e.PodmanEngine.StartService(c, name, svc, stack) })
-}
-func (e *podmanRecorded) CreateJob(ctx context.Context, spec orchestrator.JobSpec) (string, error) {
-	return e.a.createJob(ctx, e.PodmanEngine, spec, func(c context.Context) (string, error) { return e.PodmanEngine.CreateJob(c, spec) })
-}
-func (e *podmanRecorded) StartJob(ctx context.Context, id string) error {
-	return e.a.startJob(ctx, id, func(c context.Context) error { return e.PodmanEngine.StartJob(c, id) })
-}
-func (e *podmanRecorded) WaitJob(ctx context.Context, id string) (orchestrator.JobResult, error) {
-	return e.a.waitJob(ctx, e.PodmanEngine, id, func() (orchestrator.JobResult, error) { return e.PodmanEngine.WaitJob(ctx, id) })
-}
-func (e *podmanRecorded) IsReady(ctx context.Context, name string, health bool) (bool, error) {
-	return retried(e.a, ctx, func() (bool, error) { return e.PodmanEngine.IsReady(ctx, name, health) })
-}
-func (e *podmanRecorded) ServiceStatus(ctx context.Context, name string) (*orchestrator.ContainerStatus, error) {
-	return retried(e.a, ctx, func() (*orchestrator.ContainerStatus, error) { return e.PodmanEngine.ServiceStatus(ctx, name) })
-}
-func (e *podmanRecorded) InspectConfig(ctx context.Context, name string) (*orchestrator.LiveConfig, error) {
-	return retried(e.a, ctx, func() (*orchestrator.LiveConfig, error) { return e.PodmanEngine.InspectConfig(ctx, name) })
+func (e recorded) InspectConfig(ctx context.Context, name string) (*orchestrator.LiveConfig, error) {
+	return retried(e.a, ctx, func() (*orchestrator.LiveConfig, error) { return e.Engine.InspectConfig(ctx, name) })
 }
 
 func (a *applyRun) pull(ctx context.Context, inner orchestrator.Engine, image string, w io.Writer) error {
@@ -450,7 +386,7 @@ func (it *item) nameOr(service string) string {
 	return service
 }
 
-func (a *applyRun) createJob(ctx context.Context, inner jobReader, spec orchestrator.JobSpec, do func(context.Context) (string, error)) (string, error) {
+func (a *applyRun) createJob(ctx context.Context, inner orchestrator.JobEngine, spec orchestrator.JobSpec, do func(context.Context) (string, error)) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -495,11 +431,6 @@ func (a *applyRun) createJob(ctx context.Context, inner jobReader, spec orchestr
 }
 
 const imageReadDeadline = 30 * time.Second
-
-// jobReader reads a job's container.
-type jobReader interface {
-	InspectJob(context.Context, string) (orchestrator.JobState, error)
-}
 
 // startJob starts a job container. It is a change like any other: not begun
 // after a cancel, seen through once begun, and with no answer unknown.

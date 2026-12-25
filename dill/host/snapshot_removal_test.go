@@ -66,7 +66,10 @@ func (e *removalStack) ServiceStatus(context.Context, string) (*orchestrator.Con
 func (e *removalStack) Logs(context.Context, string, orchestrator.LogOptions, io.Writer) error {
 	return nil
 }
-func (e *removalStack) InspectConfig(context.Context, string) (*orchestrator.LiveConfig, error) {
+func (e *removalStack) InspectConfig(_ context.Context, name string) (*orchestrator.LiveConfig, error) {
+	if name == "service" && e.services > 0 {
+		return &orchestrator.LiveConfig{ImageID: "sha256:" + strings.Repeat("1", 64)}, nil
+	}
 	return nil, orchestrator.ErrNotFound
 }
 func (e *removalStack) ListStack(context.Context, string) ([]string, error) { return nil, nil }

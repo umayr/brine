@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 	"github.com/umayr/brine/dill/internal/plan"
 )
 
@@ -26,6 +27,7 @@ func admitted(t *testing.T, id string) (*applyRun, context.Context) {
 }
 
 type readJob struct {
+	enginetest.Empty
 	image string
 	err   error
 }
