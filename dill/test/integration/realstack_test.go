@@ -1510,8 +1510,8 @@ func realStackEngineRestart(t *testing.T, s *realStack) {
 	for _, stack := range []*realStack{s, database} {
 		stack.eventually("all containers running", func() error {
 			for _, name := range stack.stackContainers() {
-				state, err := runEngineRaw(t, s.engine.name, "inspect", "--format", "{{.State.Status}}", name)
-				if err != nil || state != "running" {
+				state, err := runEngineRaw(t, s.engine.name, "inspect", "--format", "{{.State.Status}} {{.State.ExitCode}} {{.State.Error}}", name)
+				if err != nil || !strings.HasPrefix(state, "running ") {
 					return fmt.Errorf("%s: %v %s", name, err, state)
 				}
 			}
