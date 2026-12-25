@@ -28,42 +28,37 @@ type ApplyInput struct {
 	Actor     string
 	Variables map[string]string
 	TakeOver  bool // the operator confirmed taking over a stack Brine did not deploy
-	// Confirm is the stack name the operator typed. A teardown is sent only
-	// when it is the stack's exact name.
+	// Seen says the plan was on the page this comes from. Only a person's own
+	// press of its button sets it.
+	Seen bool
+	SendOptions
+}
+
+// SendOptions is what a request is sent with.
+type SendOptions struct {
+	// Confirm is the stack name the operator typed. A teardown, restore or
+	// accept is sent only when it is the stack's exact name; a trigger never has
+	// one.
 	Confirm string
 	// RestoreUnrecorded are the IDs of the snapshots the operator confirmed
 	// restoring though no record of this stack saved them.
 	RestoreUnrecorded []string
+	// PerRunVariable marks the plan of a backup job and names the variable that
+	// differs on every run of it.
+	PerRunVariable string
 	// BeforeSend, when set, runs once every check has passed and before the
 	// request is saved as sending. If it fails, nothing is sent.
 	BeforeSend func() error
 	// WriteSource, when set, runs after BeforeSend: it writes the planned files
 	// to the stack, which has them only now. If it fails, nothing is sent.
 	WriteSource func() error
-	// PerRunVariable is PlanInput's.
-	PerRunVariable string
-	// Seen says the plan was on the page this comes from. Only a person's own
-	// press of its button sets it.
-	Seen bool
 }
 
-// Apply sends a reviewed request. It saves the record as sending, durably,
-// before the call and never sends the same ID again. The returned Run follows the
-// output; the outcome is saved when Dill answers.
-func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
-	unlock, err := s.lockCtx(ctx, in.Stack)
+// reviewed is the record in asks to send, with nothing left to confirm or approve. The host is not asked and nothing is written to it. The
+// caller holds the stack's lock.
+func (s *Service) reviewed(ctx context.Context, in ApplyInput) (*Record, error) {
+	born, err := s.mayAct(ctx, in.Stack)
 	if err != nil {
-		return nil, err
-	}
-	defer unlock()
-	born, err := s.known(in.Stack)
-	if err != nil {
-		return nil, err
-	}
-	if !auth.MayStack(ctx, in.Stack, born) {
-		return nil, ErrStackGone
-	}
-	if err := s.NotMoving(ctx, in.Stack); err != nil {
 		return nil, err
 	}
 	rec, err := s.Store.Load(in.Stack, in.RequestID)
@@ -81,23 +76,17 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if rec.State != StateReviewed {
 		return nil, ErrNotReviewed
 	}
-	// Before anything is written to the host.
 	if err := s.agentSource(ctx, rec, in.Seen); err != nil {
 		return nil, err
 	}
-	approver, err := s.mayApply(ctx, rec, in.PerRunVariable)
-	if err != nil {
+	if rec.ApprovedBy, err = s.mayApply(ctx, rec, in.PerRunVariable); err != nil {
 		return nil, err
 	}
 	if rec.Host != in.Host {
 		return nil, errors.New("the stack's host changed since the review")
 	}
-	blocking, err := s.Store.UnresolvedSince(in.Stack, born)
-	if err != nil {
+	if err := s.unblocked(in.Stack, born); err != nil {
 		return nil, err
-	}
-	if blocking != nil {
-		return nil, &BlockedError{blocking}
 	}
 	if !in.TakeOver {
 		if err := rec.NeedsTakeOver(); err != nil {
@@ -111,6 +100,22 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		if !slices.Contains(in.RestoreUnrecorded, u.ID) {
 			return nil, ErrUnrecordedSnapshot
 		}
+	}
+	return rec, nil
+}
+
+// Apply sends a reviewed request. It saves the record as sending, durably,
+// before the call and never sends the same ID again. The returned Run follows the
+// output; the outcome is saved when Dill answers.
+func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
+	unlock, err := s.lockCtx(ctx, in.Stack)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	rec, err := s.reviewed(ctx, in)
+	if err != nil {
+		return nil, err
 	}
 	client, desc, err := s.describe(ctx, rec.Host, rec.ActionName())
 	if err != nil {
@@ -137,13 +142,13 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if req.GetRollback() && !recovers(desc.GetDeploy()) {
 		return nil, ErrRollbackUnsupported
 	}
-	var plan agentapi.DeployPlan
-	if err := protojson.Unmarshal(rec.Plan, &plan); err != nil {
+	plan, err := PlanOf(rec)
+	if err != nil {
 		return nil, ErrUnreadable // nothing was sent
 	}
 	// Read now, not kept from the review: a login changed or removed since is
 	// used as it is.
-	logins, err := s.planLogins(rec.Host, supportOf(desc), &plan)
+	logins, err := s.planLogins(rec.Host, supportOf(desc), plan)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +181,6 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	}
 	rec.State = StateSending
 	rec.Actor = in.Actor
-	rec.ApprovedBy = approver
 	rec.AppliedByPerson = in.Seen && personHere(ctx)
 	sent := time.Now().UTC()
 	rec.SentAt = &sent
@@ -206,11 +210,8 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 // Request rebuilds the request a record was reviewed with, adding the current
 // variables. It fails when they differ from the review.
 func (s *Service) Request(r *Record, vars map[string]string) (*agentapi.DeployRequest, error) {
-	var req agentapi.DeployRequest
-	if err := protojson.Unmarshal(r.Request, &req); err != nil {
-		return nil, ErrUnreadable
-	}
-	if want := protoActions[r.ActionName()]; req.Action != want || (req.Pull != pullPolicy(r.ActionName(), false) && req.Pull != pullPolicy(r.ActionName(), true)) {
+	req := r.request()
+	if want := protoActions[r.ActionName()]; req == nil || req.Action != want || (req.Pull != pullPolicy(r.ActionName(), false) && req.Pull != pullPolicy(r.ActionName(), true)) {
 		return nil, ErrUnreadable
 	}
 	if req.Recipe == nil {
@@ -219,7 +220,7 @@ func (s *Service) Request(r *Record, vars map[string]string) (*agentapi.DeployRe
 		if NeedsProject(r.ActionName()) || len(req.Services) > 0 {
 			return nil, ErrUnreadable
 		}
-		return &req, nil
+		return req, nil
 	}
 	digest, err := s.Store.Digest(vars)
 	if err != nil {
@@ -229,7 +230,7 @@ func (s *Service) Request(r *Record, vars map[string]string) (*agentapi.DeployRe
 		return nil, ErrVariables
 	}
 	req.Recipe.Variables = vars
-	return &req, nil
+	return req, nil
 }
 
 // pinned reports whether the request names the images to run.

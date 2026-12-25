@@ -181,11 +181,11 @@ func TestRecreateIsReviewed(t *testing.T) {
 		t.Fatal("the deploy recreates nothing")
 	}
 	plans := len(r.host.planReqs)
-	if _, err := r.svc.Automate(t.Context(), hostdeploy.PlanInput{Stack: "web", Host: "h1", Recreate: true}, nil); !errors.Is(err, hostdeploy.ErrRecreateRequest) {
+	if _, err := r.svc.Automate(t.Context(), hostdeploy.PlanInput{Stack: "web", Host: "h1", DeployOptions: hostdeploy.DeployOptions{Recreate: true}}, nil); !errors.Is(err, hostdeploy.ErrRecreateRequest) {
 		t.Error("automate:", err)
 	}
 	r.plan(url.Values{"action": {"restart"}, "recreate": {"on"}})
-	if _, err := r.svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: "web", Host: "h1", Recreate: true, Restore: map[string]string{"web": "x"}}); !errors.Is(err, hostdeploy.ErrRecreateRequest) {
+	if _, err := r.svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: "web", Host: "h1", DeployOptions: hostdeploy.DeployOptions{Recreate: true, Restore: map[string]string{"web": "x"}}}); !errors.Is(err, hostdeploy.ErrRecreateRequest) {
 		t.Error("with a restore:", err)
 	}
 	if len(r.host.planReqs) != plans {

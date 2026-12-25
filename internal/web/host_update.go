@@ -382,7 +382,7 @@ func (h *Handler) UpdatePull(ctx context.Context, name, actor string, logins []e
 		if !support.SnapshotRemoval {
 			return UpdateReview{}, hostdeploy.ErrRemovalUnsupported
 		}
-		in.RemoveSnapshots = true
+		in.RemoveSnapshots = hostdeploy.Must
 	}
 	if rollback {
 		actions, err := h.hostDeploy.Actions(ctx, in.Host)
@@ -392,7 +392,7 @@ func (h *Handler) UpdatePull(ctx context.Context, name, actor string, logins []e
 		if !slices.Contains(actions, hostdeploy.ActionRecover) {
 			return UpdateReview{}, hostdeploy.ErrRollbackUnsupported
 		}
-		in.Rollback = true
+		in.Rollback = hostdeploy.Must
 	}
 	if err := probe.ConfirmTakeOver(ctx); err != nil { // nobody here to confirm it, so nothing is pulled either
 		return UpdateReview{}, err
@@ -439,8 +439,8 @@ func (h *Handler) automateUpdate(ctx context.Context, name, actor string, adjust
 	if err != nil {
 		return out, err
 	}
-	in.Rollback, in.RollbackBySetting = stack.AutoRollback, true
-	if in.Rollback {
+	in.Rollback, in.RollbackBySetting = hostdeploy.MustIf(stack.AutoRollback), true
+	if stack.AutoRollback {
 		actions, err := h.hostDeploy.Actions(ctx, in.Host)
 		if err != nil {
 			return out, err
@@ -449,7 +449,7 @@ func (h *Handler) automateUpdate(ctx context.Context, name, actor string, adjust
 			return out, hostdeploy.ErrRollbackUnsupported
 		}
 	}
-	in.RemoveSnapshotsIfSupported, in.SkipUnchanged = true, true
+	in.RemoveSnapshots, in.SkipUnchanged = hostdeploy.IfSupported, true
 	if adjust != nil {
 		if err := adjust(probe, &in, &pulls); err != nil {
 			return out, err
@@ -459,7 +459,7 @@ func (h *Handler) automateUpdate(ctx context.Context, name, actor string, adjust
 		return out, err
 	}
 	out, err = h.hostDeploy.Automate(ctx, in, before)
-	if in.Rollback && !out.Sent && hostdeploy.ReasonOf(err) == hostdeploy.ReasonUnsupported {
+	if stack.AutoRollback && !out.Sent && hostdeploy.ReasonOf(err) == hostdeploy.ReasonUnsupported {
 		err = fmt.Errorf("%w: %w", hostdeploy.ErrRollbackRefused, err)
 	}
 	return out, err
@@ -491,9 +491,13 @@ type hostUpdateData struct {
 	Rollback, Remove, Prune string
 }
 
-// chooseRollback applies the page's choice: "" is on where the host can.
-func chooseRollback(in *hostdeploy.PlanInput, choice string) {
-	in.Rollback, in.RollbackIfSupported = choice == "on", choice == ""
+// chosen reads the page's choice of rollback or of removing expired snapshots: ""
+// is on where the host and the action can, and anything but "on" is off.
+func chosen(choice string) hostdeploy.Choice {
+	if choice == "" {
+		return hostdeploy.IfSupported
+	}
+	return hostdeploy.MustIf(choice == "on")
 }
 
 // pulledAgain is whether an update planned again, to change its rollback, may
@@ -564,9 +568,9 @@ func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *
 		return
 	}
 	rollback := r.PostFormValue("rollback")
-	chooseRollback(&in, rollback)
+	in.Rollback = chosen(rollback)
 	remove := r.PostFormValue("remove")
-	chooseRemoval(&in, remove)
+	in.RemoveSnapshots = chosen(remove)
 	prune := r.PostFormValue("prune")
 	chooseServiceRemoval(&in, prune)
 	if err := dataChoices(r, &in); err != nil {
@@ -687,8 +691,8 @@ func (h *Handler) hostUpdatePull(w http.ResponseWriter, r *http.Request) {
 	in, pulls, _, err := h.updateDiscover(ctx, stack.Name, auth.Identity(r), &notes)
 	rollback := r.PostFormValue("rollback")
 	if err == nil {
-		chooseRollback(&in, rollback)
-		chooseRemoval(&in, r.PostFormValue("remove"))
+		in.Rollback = chosen(rollback)
+		in.RemoveSnapshots = chosen(r.PostFormValue("remove"))
 		chooseServiceRemoval(&in, r.PostFormValue("prune"))
 		rec, err = h.updatePlan(ctx, in, pulls, logins, progress)
 	}

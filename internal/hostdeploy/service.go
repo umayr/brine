@@ -11,6 +11,7 @@ import (
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
@@ -279,6 +280,28 @@ func (s *Service) known(stack string) (born time.Time, err error) {
 	return born, nil
 }
 
+// mayAct refuses, under the stack's lock, a stack Brine no longer has, one ctx
+// may not act on, since the name may be a later stack's by now, and one that is
+// being moved. It answers when the stack was made.
+func (s *Service) mayAct(ctx context.Context, stack string) (born time.Time, err error) {
+	if born, err = s.known(stack); err != nil {
+		return born, err
+	}
+	if !auth.MayStack(ctx, stack, born) {
+		return born, ErrStackGone
+	}
+	return born, s.NotMoving(ctx, stack)
+}
+
+// unblocked refuses a stack with a request that is not resolved.
+func (s *Service) unblocked(stack string, born time.Time) error {
+	blocking, err := s.Store.UnresolvedSince(stack, born)
+	if err == nil && blocking != nil {
+		err = &BlockedError{blocking}
+	}
+	return err
+}
+
 // lockCtx takes the stack's lock, or gives up when ctx ends: a Plan behind
 // one held by a hung engine ends at its own deadline rather than never.
 func (s *Service) lockCtx(ctx context.Context, stack string) (func(), error) {
@@ -352,12 +375,8 @@ func (s *Service) SetTarget(ctx context.Context, stack string, change func() err
 	if err != nil {
 		return err
 	}
-	blocking, err := s.Store.UnresolvedSince(stack, born)
-	if err != nil {
+	if err := s.unblocked(stack, born); err != nil {
 		return err
-	}
-	if blocking != nil {
-		return &BlockedError{blocking}
 	}
 	return change()
 }

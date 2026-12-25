@@ -224,7 +224,7 @@ func BenchmarkIdleUpdatePass50(b *testing.B) {
 			b.Fatal(err)
 		}
 		for range 20 {
-			id, _ := hostdeploy.NewRequestID()
+			id := hostdeploy.NewRequestID()
 			if err := records.Save(&hostdeploy.Record{RequestID: id, Stack: name, Host: hostdeploy.LocalHost, State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeSucceeded, CreatedAt: time.Now(), Plan: plan}); err != nil {
 				b.Fatal(err)
 			}

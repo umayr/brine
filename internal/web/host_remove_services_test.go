@@ -41,7 +41,7 @@ func TestReviewRemovesGoneServicesOnlyWhenAsked(t *testing.T) {
 				t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 			}
 			plans := len(r.host.planReqs)
-			_, err := r.svc.Automate(t.Context(), hostdeploy.PlanInput{Stack: "web", Host: "h1", RemoveServices: true}, nil)
+			_, err := r.svc.Automate(t.Context(), hostdeploy.PlanInput{Stack: "web", Host: "h1", DeployOptions: hostdeploy.DeployOptions{RemoveServices: true}}, nil)
 			if !errors.Is(err, hostdeploy.ErrRemoveServicesRequest) || len(r.host.planReqs) != plans {
 				t.Fatalf("automate: %v", err)
 			}

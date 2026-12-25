@@ -24,8 +24,6 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/protobuf/encoding/protojson"
-
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
@@ -111,12 +109,10 @@ var requestIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 func ValidRequestID(id string) bool { return requestIDPattern.MatchString(id) }
 
 // NewRequestID returns a random request ID.
-func NewRequestID() (string, error) {
+func NewRequestID() string {
 	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b[:]), nil
+	rand.Read(b[:]) // never fails
+	return hex.EncodeToString(b[:])
 }
 
 // Record is everything Brine keeps about one deploy request. It holds no
@@ -293,8 +289,7 @@ func (r *Record) NeedsTakeOver() error {
 // PulledFirst reports whether the record is an update whose images were pulled
 // before it was planned.
 func (r *Record) PulledFirst() bool {
-	var req agentapi.DeployRequest
-	return r.ActionName() == ActionUpdate && protojson.Unmarshal(r.Request, &req) == nil && req.GetPull() == agentapi.PullPolicy_PULL_POLICY_NEVER
+	return r.ActionName() == ActionUpdate && r.request().GetPull() == agentapi.PullPolicy_PULL_POLICY_NEVER
 }
 
 // ActionName is the record's action, up for records made before there were others.
@@ -314,20 +309,16 @@ func (r *Record) Services() []string {
 	default:
 		return nil
 	}
-	var req agentapi.DeployRequest
-	if len(r.Request) == 0 || protojson.Unmarshal(r.Request, &req) != nil {
-		return nil
-	}
-	return req.GetServices()
+	return r.request().GetServices()
 }
 
 // Job is the job a job request runs, and whether it was asked to retry it; ""
 // for another action or a request that cannot be read.
 func (r *Record) Job() (name string, retry bool) {
-	var req agentapi.DeployRequest
-	if r.ActionName() != ActionJob || protojson.Unmarshal(r.Request, &req) != nil {
+	if r.ActionName() != ActionJob {
 		return "", false
 	}
+	req := r.request()
 	return req.GetJobName(), req.GetRetryJob()
 }
 
@@ -408,7 +399,7 @@ func (s *Store) digestKey() ([]byte, error) {
 		}
 		return key, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	// A request that was reviewed with an earlier key cannot be checked without
 	// it, so a missing key beside records means they are unreadable. A stack's
@@ -540,7 +531,7 @@ func (s *Store) read(path, stack, id string) (*Record, error) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	s.cacheMu.Lock()
 	c, ok := s.cache[path]
@@ -553,7 +544,7 @@ func (s *Store) read(path, stack, id string) (*Record, error) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	var r Record
 	if err := json.Unmarshal(data, &r); err != nil || r.Version != 1 || r.RequestID != id || r.Stack != stack {
@@ -586,7 +577,7 @@ func (s *Store) Stamp(stack string) (time.Time, error) {
 		return time.Time{}, err
 	}
 	if err != nil {
-		return time.Time{}, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		return time.Time{}, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	return info.ModTime(), nil
 }
@@ -604,7 +595,7 @@ func (s *Store) List(stack string) ([]*Record, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	var out []*Record
 	var unreadable []string
@@ -749,7 +740,7 @@ func (s *Store) Summary() (map[string][2]int, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	out := map[string][2]int{}
 	for _, e := range entries {

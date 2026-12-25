@@ -134,17 +134,11 @@ func dataChoices(r *http.Request, in *hostdeploy.PlanInput) error {
 	return nil
 }
 
-// chooseRemoval applies the page's choice about expired snapshots: "" is on
-// where the host and the action can, and anything but "on" is off.
-func chooseRemoval(in *hostdeploy.PlanInput, choice string) {
-	in.RemoveSnapshots, in.RemoveSnapshotsIfSupported = choice == "on", choice == ""
-}
-
 // chooseServiceRemoval applies the review's "Also remove", which is off unless
 // ticked. It takes rollback with it: what is removed is not put back.
 func chooseServiceRemoval(in *hostdeploy.PlanInput, choice string) {
 	if choice == "on" {
-		in.RemoveServices, in.Rollback, in.RollbackIfSupported = true, false, false
+		in.RemoveServices, in.Rollback = true, hostdeploy.Never
 	}
 }
 

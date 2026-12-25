@@ -284,7 +284,7 @@ func applyOwn(t *testing.T, svc *hostdeploy.Service, in hostdeploy.PlanInput, ta
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
-	run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Stack, TakeOver: takeOver})
+	run, err := svc.Apply(t.Context(), hostdeploy.ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, TakeOver: takeOver, SendOptions: hostdeploy.SendOptions{Confirm: in.Stack}})
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}

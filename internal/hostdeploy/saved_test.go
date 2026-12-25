@@ -87,25 +87,25 @@ func TestPlansAsSaved(t *testing.T) {
 	}{
 		{"up", func(in *PlanInput) {}},
 		{"up with what the host can", func(in *PlanInput) {
-			in.Action, in.RollbackIfSupported, in.RemoveSnapshotsIfSupported = ActionUp, true, true
+			in.Action, in.Rollback, in.RemoveSnapshots = ActionUp, IfSupported, IfSupported
 		}},
 		{"up with all it can", func(in *PlanInput) {
-			in.Rollback, in.RemoveSnapshots, in.SkipSnapshots, in.Recreate, in.Timeout = true, true, []string{"db"}, true, time.Minute
+			in.Rollback, in.RemoveSnapshots, in.SkipSnapshots, in.Recreate, in.Timeout = Must, Must, []string{"db"}, true, time.Minute
 		}},
-		{"up without what left the recipe", func(in *PlanInput) { in.RemoveServices, in.RollbackIfSupported = true, true }},
-		{"update that pulls as it applies", func(in *PlanInput) { in.Action, in.Rollback = ActionUpdate, true }},
-		{"update that has pulled", func(in *PlanInput) { in.Action, in.Pulled, in.RemoveSnapshotsIfSupported = ActionUpdate, true, true }},
+		{"up without what left the recipe", func(in *PlanInput) { in.RemoveServices, in.Rollback = true, IfSupported }},
+		{"update that pulls as it applies", func(in *PlanInput) { in.Action, in.Rollback = ActionUpdate, Must }},
+		{"update that has pulled", func(in *PlanInput) { in.Action, in.Pulled, in.RemoveSnapshots = ActionUpdate, true, IfSupported }},
 		{"start", func(in *PlanInput) { in.Action, in.Timeout = ActionStart, time.Minute }},
 		{"stop of a service", func(in *PlanInput) { in.Action, in.Services, in.Timeout = ActionStop, []string{"db"}, time.Minute }},
 		{"stop by labels", func(in *PlanInput) { in.Action, in.Source = ActionStop, Source{} }},
 		{"restart", func(in *PlanInput) { in.Action, in.Services = ActionRestart, []string{"db", "web"} }},
-		{"down", func(in *PlanInput) { in.Action, in.RollbackIfSupported = ActionDown, true }},
+		{"down", func(in *PlanInput) { in.Action, in.Rollback = ActionDown, IfSupported }},
 		{"teardown", func(in *PlanInput) { in.Action = ActionTeardown }},
 		{"teardown with its data", func(in *PlanInput) { in.Action, in.DeleteData = ActionTeardown, true }},
 		{"job", func(in *PlanInput) { in.Action, in.Job, in.RetryJob = ActionJob, "backup", true }},
 		{"recover", func(in *PlanInput) { in.Action, in.Recover, in.Source = ActionRecover, RecoverCurrent, Source{} }},
-		{"go back", func(in *PlanInput) { in.GoBack, in.RollbackIfSupported = earlier, true }},
-		{"restore", func(in *PlanInput) { in.Restore, in.RollbackIfSupported = restore, true }},
+		{"go back", func(in *PlanInput) { in.GoBack, in.Rollback = earlier, IfSupported }},
+		{"restore", func(in *PlanInput) { in.Restore, in.Rollback = restore, IfSupported }},
 		{"go back with a restore", func(in *PlanInput) { in.GoBack, in.Restore = earlier, map[string]string{"db": "s2"} }},
 		{"accept", func(in *PlanInput) { in.AcceptData, in.SkipSnapshots = []string{"db"}, []string{"db"} }},
 		{"accept of a service that ran", func(in *PlanInput) { in.AcceptData = []string{"web"} }},

@@ -32,6 +32,15 @@ func (s *Service) describe(ctx context.Context, host string, action Action) (age
 	return c, d, nil
 }
 
+// describeInTime is describe as a phase of a Plan.
+func (s *Service) describeInTime(ctx context.Context, host string, action Action) (c agentapi.HostServiceClient, d *agentapi.DescribeResponse, err error) {
+	_, err = bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (_ any, err error) {
+		c, d, err = s.describe(ctx, host, action)
+		return nil, err
+	})
+	return c, d, err
+}
+
 // notDeployable is why an agent that did not offer deploying does not.
 func notDeployable(d *agentapi.DescribeResponse) error {
 	if d.GetAccess() == agentapi.Access_ACCESS_DEPLOY && (d.GetDeploy() == nil || d.GetEngine().GetId() == "") {

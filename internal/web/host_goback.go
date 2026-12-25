@@ -172,7 +172,7 @@ func (h *Handler) AutomateHostGoBack(ctx context.Context, name, actor, earlier s
 	if err != nil {
 		return out, ErrHostVariables
 	}
-	in := hostdeploy.PlanInput{Stack: name, Host: host, Actor: actor, Variables: vars, GoBack: earlier, RollbackIfSupported: true}
+	in := hostdeploy.PlanInput{Stack: name, Host: host, Actor: actor, Variables: vars, DeployOptions: hostdeploy.DeployOptions{GoBack: earlier, Rollback: hostdeploy.IfSupported}}
 	if pause && h.GitAutoDeploys(stack) {
 		in.BeforeSend = func() error {
 			err := h.pauseAutoDeploy(name)

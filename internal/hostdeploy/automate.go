@@ -40,7 +40,7 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	var out AutomateResult
 	// A restore or an accept is only ever a person's: a trigger, a Git deploy
 	// and a retry name no stack to confirm it.
-	if len(in.Restore)+len(in.AcceptData) > 0 && (in.Confirm == "" || in.Confirm != in.Stack) {
+	if in.data() && (in.Confirm == "" || in.Confirm != in.Stack) {
 		return out, ErrConfirmStack
 	}
 	// Deleting data is never automatic, whatever confirms the request.
@@ -85,9 +85,9 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	// containers, and an older Dill that of any changed one. A setting that asks
 	// for a rollback is not to hold the deploy back.
 	var refused *Refused
-	if in.RollbackBySetting && in.Rollback && errors.As(err, &refused) && refused.Reason() == ReasonUnsupported &&
+	if in.RollbackBySetting && in.Rollback == Must && errors.As(err, &refused) && refused.Reason() == ReasonUnsupported &&
 		strings.HasPrefix(refused.Refusal.GetDetail(), host.RollbackChangesFile) {
-		in.Rollback, in.noRollback = false, "Deployed without rollback: "+refused.Refusal.GetDetail()+"."
+		in.Rollback, in.noRollback = Never, "Deployed without rollback: "+refused.Refusal.GetDetail()+"."
 		rec, err = s.Plan(ctx, in)
 	}
 	if err != nil {
@@ -200,7 +200,7 @@ func (s *Service) notSent(stack string, rec *Record, why error) {
 // answer. A plan it could not send is discarded, unless it waits for approval.
 func (s *Service) send(ctx context.Context, in PlanInput, out AutomateResult) (AutomateResult, error) {
 	rec := out.Record
-	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Confirm, TakeOver: TakeOverVolumes(ctx) != nil, RestoreUnrecorded: in.RestoreUnrecorded, BeforeSend: in.BeforeSend, WriteSource: in.WriteSource, PerRunVariable: in.PerRunVariable})
+	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, TakeOver: TakeOverVolumes(ctx) != nil, SendOptions: in.SendOptions})
 	if err != nil {
 		// Apply saves the record as sending only after every check passed, so an
 		// error before that leaves a review nobody asked to keep. Records are only

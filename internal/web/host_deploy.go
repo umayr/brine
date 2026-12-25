@@ -1335,17 +1335,13 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 			src = hostdeploy.Source{}
 		}
 	}
-	// A deploy rolls back unless the review turned it off, or the host cannot.
-	rollback := r.PostFormValue("rollback")
-	isDeploy := hostdeploy.IsDeploy(action)
 	// Each phase of the Plan has its own bound (hostdeploy.PlanAnswerTimeout,
 	// PlanUploadTimeout); the page's request is not bounded again here.
 	in := hostdeploy.PlanInput{
 		Stack: stack.Name, Host: host, Actor: auth.Identity(r), Entrypoint: stack.EffectiveEntrypoint(),
 		Variables: vars, Source: src, Action: action,
 		Job: strings.TrimSpace(r.PostFormValue("job")), RetryJob: r.PostFormValue("retry_job") == "on",
-		Rollback: isDeploy && rollback == "on", RollbackIfSupported: isDeploy && rollback == "",
-		Recover: hostdeploy.RecoverChoice(r.PostFormValue("recover")), GoBack: goBack,
+		Recover: hostdeploy.RecoverChoice(r.PostFormValue("recover")),
 		// Only this review asks to delete data, and only a teardown can.
 		DeleteData: r.PostFormValue("volumes") == "delete",
 		// A stop or down does without source that is held.
@@ -1355,11 +1351,13 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: sentence(err.Error()) + ". Nothing was sent."})
 		return
 	}
-	// A restore or an accept runs an earlier deploy, which has no rollback.
-	if len(in.Restore)+len(in.AcceptData) > 0 {
-		in.Rollback, in.RollbackIfSupported = false, false
+	in.GoBack = goBack
+	// A deploy rolls back unless the review turned it off, or the host cannot. A
+	// restore or an accept runs an earlier deploy, which has no rollback.
+	if hostdeploy.IsDeploy(action) && len(in.Restore)+len(in.AcceptData) == 0 {
+		in.Rollback = chosen(r.PostFormValue("rollback"))
 	}
-	chooseRemoval(&in, r.PostFormValue("remove"))
+	in.RemoveSnapshots = chosen(r.PostFormValue("remove"))
 	chooseServiceRemoval(&in, r.PostFormValue("prune"))
 	in.Recreate = r.PostFormValue("recreate") == "on"
 	rec, err := h.hostDeploy.Plan(r.Context(), in)
@@ -1373,7 +1371,8 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		if job := strings.TrimSpace(r.PostFormValue("job")); hostdeploy.NeedsRetry(err, job) {
 			n.RetryJob = job
 		}
-		if isDeploy && rollback != "off" {
+		rollback := r.PostFormValue("rollback")
+		if hostdeploy.IsDeploy(action) && rollback != "off" {
 			offerWithoutRollback(&n, action, err)
 		}
 		n.GoBack, n.Remove = goBack, r.PostFormValue("remove")
@@ -1469,7 +1468,7 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 	in := hostdeploy.ApplyInput{
 		Stack: stack.Name, RequestID: r.PostFormValue("request"), Host: host,
 		Actor: auth.Identity(r), Variables: vars, TakeOver: r.PostFormValue("take_over") == "on",
-		Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"], Seen: true,
+		Seen: true, SendOptions: hostdeploy.SendOptions{Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"]},
 	}
 	// Auto-deploy is turned off before a go back or a restore is sent, so that
 	// it cannot deploy the new version over it.
@@ -1800,12 +1799,12 @@ func (h *Handler) AutomateUnattendedDeploy(ctx context.Context, name, actor stri
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
-	in.Rollback, in.RollbackBySetting = stack.AutoRollback, true
+	in.Rollback, in.RollbackBySetting = hostdeploy.MustIf(stack.AutoRollback), true
 	// It deletes expired snapshots too, which takes the recipe's own remove
 	// command; the setting says so.
-	in.RemoveSnapshotsIfSupported = true
+	in.RemoveSnapshots = hostdeploy.IfSupported
 	out, err := h.hostDeploy.Automate(ctx, in, before)
-	if in.Rollback && !out.Sent && hostdeploy.ReasonOf(err) == hostdeploy.ReasonUnsupported {
+	if stack.AutoRollback && !out.Sent && hostdeploy.ReasonOf(err) == hostdeploy.ReasonUnsupported {
 		err = fmt.Errorf("%w: %w", hostdeploy.ErrRollbackRefused, err)
 	}
 	return out, err
@@ -1951,7 +1950,7 @@ func (h *Handler) AutomateHostUp(ctx context.Context, name, actor string, rollba
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
-	in.Rollback, in.RemoveSnapshots = rollback, removeSnapshots
+	in.Rollback, in.RemoveSnapshots = hostdeploy.MustIf(rollback), hostdeploy.MustIf(removeSnapshots)
 	return h.hostDeploy.Automate(ctx, in, nil)
 }
 
@@ -2012,7 +2011,7 @@ func (h *Handler) automateInput(ctx context.Context, name, actor string, action 
 	}
 	return hostdeploy.PlanInput{
 		Stack: name, Host: host, Actor: actor, Entrypoint: stack.EffectiveEntrypoint(),
-		Variables: vars, Source: src, Action: action, Confirm: confirm, Services: services,
+		Variables: vars, Source: src, Action: action, Services: services, SendOptions: hostdeploy.SendOptions{Confirm: confirm},
 	}, nil
 }
 

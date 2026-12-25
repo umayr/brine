@@ -161,9 +161,7 @@ func (s *Service) RewriteSecrets(ctx context.Context, in PlanInput) error {
 	if err != nil {
 		return err
 	}
-	req := request(&in, ActionUp, upload.GetSnapshotId())
-	req.Recipe.Variables = in.Variables
-	_, err = s.writeSecrets(ctx, c, desc, in.Stack, in.Host, req.Recipe)
+	_, err = s.writeSecrets(ctx, c, desc, in.Stack, in.Host, in.recipe(upload))
 	return err
 }
 
@@ -206,6 +204,11 @@ func (s *Service) Requirements(ctx context.Context, in PlanInput) ([]secretfiles
 	return s.requirements(ctx, c, in)
 }
 
+// recipe is the uploaded project with the variables' values.
+func (in *PlanInput) recipe(upload *agentapi.UploadProjectResponse) *agentapi.DeployRecipe {
+	return &agentapi.DeployRecipe{SnapshotId: upload.GetSnapshotId(), Entrypoint: in.Entrypoint, Variables: in.Variables}
+}
+
 func (s *Service) requirements(ctx context.Context, c agentapi.HostServiceClient, in PlanInput) ([]secretfiles.Requirement, error) {
 	if held := s.AgentSourceHeld(in.Stack); held != nil {
 		return s.heldRequirements(ctx, in.Stack, held)
@@ -214,9 +217,7 @@ func (s *Service) requirements(ctx context.Context, c agentapi.HostServiceClient
 	if err != nil {
 		return nil, err
 	}
-	req := request(&in, ActionUp, upload.GetSnapshotId())
-	req.Recipe.Variables = in.Variables
-	return secretRequirements(ctx, c, in.Stack, req.Recipe)
+	return secretRequirements(ctx, c, in.Stack, in.recipe(upload))
 }
 
 // prepareSecrets writes the files again just before the request is sent, so the

@@ -24,7 +24,7 @@ func (h *Handler) PlanRunStep(ctx context.Context, name, actor string, action ho
 		if err := probe.ConfirmTakeOver(ctx); err != nil {
 			return out, err
 		}
-		chooseRollback(&in, "")
+		in.Rollback = hostdeploy.IfSupported
 		if rec, err = h.updatePlan(ctx, in, pulls, nil, func(string) {}); err != nil {
 			return out, err
 		}
@@ -35,7 +35,7 @@ func (h *Handler) PlanRunStep(ctx context.Context, name, actor string, action ho
 			return out, err
 		}
 		if action == hostdeploy.ActionUp {
-			chooseRollback(&in, "")
+			in.Rollback = hostdeploy.IfSupported
 		}
 		if rec, err = h.hostDeploy.Plan(ctx, in); err != nil {
 			return out, err

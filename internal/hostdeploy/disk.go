@@ -444,7 +444,7 @@ func recordImages(r *Record) (planned, used []string, err error) {
 	if len(r.Plan) > 0 {
 		plan, err := PlanOf(r)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+			return nil, nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 		}
 		for _, image := range plan.GetImages().GetItems() {
 			add(&planned, image.GetId())
@@ -469,7 +469,7 @@ func (s *Store) Stacks() ([]string, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	var out []string
 	for _, e := range entries {
@@ -653,11 +653,11 @@ func (s *Store) LastRemoval(host string) (*Removal, error) {
 	for _, path := range slices.Backward(names) {
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+			return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 		}
 		var r Removal
 		if err := json.Unmarshal(data, &r); err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+			return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 		}
 		if r.Host == host {
 			return &r, nil

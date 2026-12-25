@@ -557,23 +557,35 @@ func SnapshotOrigin(own, all []*Record, host string, x *agentapi.DataSnapshot) s
 	return OriginNoRecord
 }
 
-// prepareData turns a restore or an accept into the request that does it: which
-// action, which earlier deploy gives the files and images, and which image each
-// restored or accepted service runs. With no earlier deploy recorded, the
-// current source is deployed. The caller holds the stack's lock.
-func (s *Service) prepareData(ctx context.Context, in *PlanInput, action Action) (Action, map[string]string, error) {
+// dataChoice is the request that does a restore or an accept.
+type dataChoice struct {
+	// start says it is a start, of a container that may have written: an up
+	// would replace it.
+	start bool
+	// base is the earlier deploy that gives the files and images, or "" for the
+	// current source where none is recorded, and images what each restored or
+	// accepted service runs.
+	base   string
+	images map[string]string
+	// unrecorded are the restored snapshots this stack did not save.
+	unrecorded []Unrecorded
+}
+
+// prepareData turns a restore or an accept into the request that does it. The
+// caller holds the stack's lock.
+func (s *Service) prepareData(ctx context.Context, in *PlanInput) (out dataChoice, err error) {
 	// Nothing of a deleted stack of this name is restored or run again.
 	born, err := s.known(in.Stack)
 	if err != nil {
-		return action, nil, err
+		return out, err
 	}
 	records, err := s.Store.ListSince(in.Stack, born)
 	if err != nil {
-		return action, nil, err
+		return out, err
 	}
 	noted, err := s.Store.Noted(in.Stack)
 	if err != nil {
-		return action, nil, err
+		return out, err
 	}
 	unknown := noted.With(DataUnknown(records, in.Host), records, in.Host, born)
 	entry := func(service string) (Unknown, bool) {
@@ -604,13 +616,13 @@ func (s *Service) prepareData(ctx context.Context, in *PlanInput, action Action)
 	}
 	c, err := s.Dir.Client(in.Host)
 	if err != nil {
-		return action, nil, err
+		return out, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, PlanAnswerTimeout)
 	defer cancel()
 	list, err := listSnapshots(ctx, c, in.Stack)
 	if err != nil {
-		return action, nil, err
+		return out, err
 	}
 	find := func(service, id string) *agentapi.DataSnapshot {
 		for _, x := range list {
@@ -622,10 +634,9 @@ func (s *Service) prepareData(ctx context.Context, in *PlanInput, action Action)
 	}
 	all, err := s.Store.List(in.Stack)
 	if err != nil {
-		return action, nil, err
+		return out, err
 	}
-	images := map[string]string{}
-	in.unrecorded = nil
+	out.images = map[string]string{}
 	for _, service := range slices.Sorted(maps.Keys(in.Restore)) {
 		id := in.Restore[service]
 		x := find(service, id)
@@ -633,39 +644,37 @@ func (s *Service) prepareData(ctx context.Context, in *PlanInput, action Action)
 		case x == nil:
 			for _, other := range list {
 				if other.GetId() == id {
-					return action, nil, fmt.Errorf("%w: it is a snapshot of service %s, not %s", ErrSnapshotGone, other.GetService(), service)
+					return out, fmt.Errorf("%w: it is a snapshot of service %s, not %s", ErrSnapshotGone, other.GetService(), service)
 				}
 			}
-			return action, nil, ErrSnapshotGone
+			return out, ErrSnapshotGone
 		case !Restorable(x):
-			return action, nil, fmt.Errorf("%w: its state is %s", ErrSnapshotGone, x.GetState())
+			return out, fmt.Errorf("%w: its state is %s", ErrSnapshotGone, x.GetState())
 		case x.GetImageId() == "":
-			return action, nil, fmt.Errorf("%w: the host did not record the image it was taken with", ErrSnapshotGone)
+			return out, fmt.Errorf("%w: the host did not record the image it was taken with", ErrSnapshotGone)
 		}
 		if origin := SnapshotOrigin(records, all, in.Host, x); origin != "" {
 			if in.GoBack != "" {
-				return action, nil, ErrForeignSnapshot
+				return out, ErrForeignSnapshot
 			}
 			u := Unrecorded{Service: service, ID: id, Origin: origin, ImageID: x.GetImageId()}
 			if x.GetCreated() != nil {
 				u.Created = x.GetCreated().AsTime()
 			}
-			in.unrecorded = append(in.unrecorded, u)
+			out.unrecorded = append(out.unrecorded, u)
 		}
-		images[service] = x.GetImageId()
+		out.images[service] = x.GetImageId()
 	}
 	for _, service := range in.AcceptData {
 		u, ok := entry(service)
 		if !ok {
-			return action, nil, ErrNotUnknown
+			return out, ErrNotUnknown
 		}
-		// A container that may have written is started as it is: an up would
-		// replace it.
 		if u.ServiceCreated {
 			if len(in.Restore) > 0 {
-				return action, nil, fmt.Errorf("%w: use the data of %s as it is first", ErrDataRequest, service)
+				return out, fmt.Errorf("%w: use the data of %s as it is first", ErrDataRequest, service)
 			}
-			return ActionStart, nil, nil
+			return dataChoice{start: true}, nil
 		}
 		// The data is that of the image it was last run with.
 		id := u.SafetyID
@@ -673,11 +682,11 @@ func (s *Service) prepareData(ctx context.Context, in *PlanInput, action Action)
 			id = u.SnapshotID
 		}
 		if x := find(service, id); x.GetImageId() != "" {
-			images[service] = x.GetImageId()
+			out.images[service] = x.GetImageId()
 		}
 	}
-	in.base = base
-	return ActionUp, images, nil
+	out.base = base
+	return out, nil
 }
 
 // snapshotPlanError says which of a request's data fields the host cannot take.

@@ -446,7 +446,7 @@ func TestHostTriggerBusyAndReplacedReviewsSendNothing(t *testing.T) {
 func TestHostTriggerBusyOnlyWhileThisBrineDrivesTheRequest(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
 	hs := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys"))
-	id, _ := hostdeploy.NewRequestID()
+	id := hostdeploy.NewRequestID()
 	if err := hs.Save(&hostdeploy.Record{Version: 1, RequestID: id, Stack: "example", Host: "h1", CreatedAt: time.Now().UTC(), State: hostdeploy.StateSending, Source: "workspace"}); err != nil {
 		t.Fatal(err)
 	}
