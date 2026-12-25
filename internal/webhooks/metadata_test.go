@@ -3,7 +3,9 @@ package webhooks
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
+	"time"
 )
 
 func TestMetadataRecoveryRequiresReadableExactIdentity(t *testing.T) {
@@ -91,5 +93,69 @@ func TestMetadataDeleteNeedsConfirmedAbsence(t *testing.T) {
 	ds, _ = s.Deliveries(ctx, ep.ID)
 	if len(ds) != 1 {
 		t.Fatal("confirmed deletion lost")
+	}
+}
+
+func TestUnreadableMetadataDoesNotStarveRecoverableCommits(t *testing.T) {
+	ctx := context.Background()
+	s := testService(t, 10)
+	ep := subscribe(t, s, "stack.updated")
+	now := s.now()
+	head := ""
+	for i := 0; i < 101; i++ {
+		at := now.Add(time.Duration(i) * time.Millisecond)
+		s.now = func() time.Time { return at }
+		name, sid := fmt.Sprintf("m%03d", i), fmt.Sprintf("stack_%03d", i)
+		id, e := s.BeginMetadataMutation(ctx, name, sid, "", "write", []Event{{Type: "stack.updated", Stack: Resource{ID: sid, Name: name}}})
+		if e != nil {
+			t.Fatal(e)
+		}
+		if i == 100 {
+			head = id
+		}
+	}
+	s.now = func() time.Time { return now.Add(time.Hour) }
+	s.cfg.ObserveMetadata = func(_ context.Context, name string) (MetadataObservation, error) {
+		if name != "m100" {
+			return MetadataObservation{}, errors.New("unreadable")
+		}
+		return MetadataObservation{Exists: true, StackID: "stack_100", Head: head}, nil
+	}
+	for i := 0; i < 2; i++ {
+		must(t, s.ReconcileMetadata(ctx))
+	}
+	ds, _ := s.Deliveries(ctx, ep.ID)
+	if len(ds) != 1 || ds[0].Event.Stack.ID != "stack_100" {
+		t.Fatal("older unreadable records starved authoritative recovery", ds)
+	}
+}
+
+func TestMetadataRecoveryPreservesEventReasonAndReclaimsTerminalJournal(t *testing.T) {
+	ctx := context.Background()
+	s := testService(t, 10)
+	ep := subscribe(t, s, "stack.updated")
+	event := Event{Type: "stack.updated", Stack: Resource{ID: "stack_example", Name: "example"}, Reason: "its_own_reason"}
+	id, e := s.BeginMetadataMutation(ctx, "example", "stack_example", "", "write", []Event{event})
+	if e != nil {
+		t.Fatal(e)
+	}
+	s.cfg.ObserveMetadata = func(context.Context, string) (MetadataObservation, error) {
+		return MetadataObservation{Exists: true, StackID: "stack_example", Head: id}, nil
+	}
+	must(t, s.ReconcileMetadata(ctx))
+	ds, _ := s.Deliveries(ctx, ep.ID)
+	if len(ds) != 1 || ds[0].Event.Reason != "its_own_reason" || !ds[0].Event.Reconciled {
+		t.Fatal("recovery overwrote the reason", ds)
+	}
+	if _, e = s.BeginMetadataMutation(ctx, "example", "stack_example", id, "write", []Event{event}); e != nil {
+		t.Fatal(e)
+	}
+	var count int
+	if e = s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM metadata_mutations").Scan(&count); e != nil || count != 1 {
+		t.Fatal("published journal rows retained against active mutation capacity", count, e)
+	}
+	ds, _ = s.Deliveries(ctx, ep.ID)
+	if len(ds) != 1 {
+		t.Fatal("journal reclamation removed immutable delivery evidence")
 	}
 }
