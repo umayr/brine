@@ -254,3 +254,27 @@ func TestThisMachineCachesAFailedDescribe(t *testing.T) {
 		t.Fatalf("Describe asked %d times", n)
 	}
 }
+
+type describesUntilCancelled struct{ agentapi.HostServiceClient }
+
+func (describesUntilCancelled) Describe(ctx context.Context, _ *agentapi.DescribeRequest, _ ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
+	return &agentapi.DescribeResponse{}, ctx.Err()
+}
+
+type localClient struct{ client agentapi.HostServiceClient }
+
+func (d localClient) Client(string) (agentapi.HostServiceClient, error) { return d.client, nil }
+
+// A page left while this machine is described does not leave it shown as not
+// connected to those that come after.
+func TestThisMachineIsDescribedForAReaderThatLeft(t *testing.T) {
+	rig := newHostsRig(t, false)
+	rig.handler.EnableHostDeploys(localService(localClient{describesUntilCancelled{}}, hostdeploy.NewStore(t.TempDir()), nil))
+	rig.handler.EnableLocalDeploys()
+	left, leave := context.WithCancel(t.Context())
+	leave()
+	rig.handler.localHost(left)
+	if host, _ := rig.handler.localHost(t.Context()); !host.Connected {
+		t.Error("the next reader is told that this machine is not connected")
+	}
+}
