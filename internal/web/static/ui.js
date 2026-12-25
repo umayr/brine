@@ -180,6 +180,16 @@
   for (const [type, key] of [['beforeRequest', 'tellBusy'], ['sendError', 'tellLost'], ['timeout', 'tellLate'], ['responseError', 'tellFailed']]) {
     document.addEventListener('htmx:' + type, event => tell(event, key));
   }
+  // htmx tells an answer to the element that asked. If a list was drawn again meanwhile, that one is gone and nobody
+  // hears it, not even of a failure: then the page is told.
+  const told = new WeakSet();
+  document.addEventListener('htmx:afterRequest', event => told.add(event.detail.xhr), true);
+  document.addEventListener('htmx:beforeRequest', event => {
+    const { elt, xhr } = event.detail;
+    xhr.addEventListener('loadend', () => {
+      if (!told.has(xhr)) document.body.dispatchEvent(new CustomEvent('htmx:afterRequest', { bubbles: true, detail: { ...event.detail, elt } }));
+    });
+  });
   document.addEventListener('htmx:afterRequest', event => { if (event.detail.successful) tell(event, 'tellDone'); });
 
   // A list with data-failed-template="id" shows that template when it could not

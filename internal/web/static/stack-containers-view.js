@@ -106,7 +106,7 @@
     const button = event.detail.elt;
     if (button.matches(acts)) acted = button.matches(':focus-visible') ? { row: button.getAttribute('aria-describedby'), name: button.textContent } : null;
   });
-  inventory.addEventListener('htmx:afterRequest', event => { if (acted && event.detail.elt.matches(acts)) acted.done = true; });
+  document.addEventListener('htmx:afterRequest', event => { if (acted && event.detail.elt.matches(acts)) acted.done = true; });
   function refocus() {
     if (!acted?.done) return;
     const { row, name } = acted;
