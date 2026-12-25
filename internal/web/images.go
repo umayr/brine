@@ -42,7 +42,7 @@ func (h *objectPages) imageList(w http.ResponseWriter, r *http.Request) {
 		pageData:            h.head(r, "images"),
 		RegistryCredentials: engine.Offers[engine.RegistryCredentialPuller](h.Agent.Engine()),
 	}
-	if h.groupsOn(r) {
+	if h.fleetOn(r) {
 		groups, choices, ok := h.containers.groupsPage(w, r, kindImages)
 		if !ok {
 			return

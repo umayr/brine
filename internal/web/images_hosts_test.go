@@ -27,7 +27,7 @@ func TestImagesAndResourcesPagesAreUnchangedWithoutPairedHosts(t *testing.T) {
 	}
 	// A page for an owner with hosts off, and a signed-out request, is the same.
 	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(hosttest.NewEngine("e"), nil)})
-	if h.groupsOn(nil) {
+	if h.fleetOn(nil) {
 		t.Error("groups on without hosts")
 	}
 }

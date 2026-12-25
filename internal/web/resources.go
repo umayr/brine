@@ -20,7 +20,7 @@ func (h *objectPages) resourceInventory(w http.ResponseWriter, r *http.Request) 
 	// Do not cache observations about live engine resources or their usage.
 	w.Header().Set("Cache-Control", "no-store")
 	data := &resourceInventoryData{pageData: h.head(r, "resources")}
-	if h.groupsOn(r) {
+	if h.fleetOn(r) {
 		groups, choices, ok := h.containers.groupsPage(w, r, kindResources)
 		if !ok {
 			return

@@ -163,7 +163,7 @@ func (h *objectPages) networkForm(w http.ResponseWriter, r *http.Request) {
 	var err error
 	data.Range, err = h.readNetworkRange()
 	data.RangeUnreadable = err != nil
-	if query.Get("host") == "" && h.groupsOn(r) {
+	if query.Get("host") == "" && h.fleetOn(r) {
 		names := h.hostNames(r.Context())
 		data.Hosts = []scopeChoice{{ID: hostdeploy.LocalHost, Name: names[hostdeploy.LocalHost]}}
 		for _, paired := range h.fleet.dir.List() {

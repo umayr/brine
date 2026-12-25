@@ -165,14 +165,9 @@ func (h *Handler) hostDirectory(ctx context.Context) hosts.Directory {
 	return d
 }
 
-// fleetOn is whether the owner's pages include paired hosts. Anyone else keeps
-// this host alone.
-func (h *Handler) fleetOn(r *http.Request) bool { return h.groupsOn(r) }
-
-// groupsOn is whether the Containers page groups its containers by host: only
-// when the owner is signed in and at least one host is paired. Otherwise the
-// page is the one it has always been.
-func (h *Handler) groupsOn(r *http.Request) bool {
+// fleetOn is whether the pages show the paired hosts: only when the owner is
+// signed in and at least one is paired. Otherwise they are about this host alone.
+func (h *Handler) fleetOn(r *http.Request) bool {
 	return h.fleet != nil && auth.IsAccount(r) && len(h.fleet.dir.List()) > 0
 }
 

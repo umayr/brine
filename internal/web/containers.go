@@ -40,7 +40,7 @@ func (h *containerPages) containerList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := &containerListData{pageData: h.head(r, "containers")}
-	if h.groupsOn(r) && !h.containerGroupsPage(w, r, data) {
+	if h.fleetOn(r) && !h.containerGroupsPage(w, r, data) {
 		return
 	}
 	h.render(w, "containers/index.html", data)
