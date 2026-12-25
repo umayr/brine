@@ -13,6 +13,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/umayr/brine/internal/auth/rounds"
 )
 
 func useCredentialSession(t *testing.T, a *Authenticator) (*http.Request, string) {
@@ -193,7 +195,7 @@ func TestAnOldHashIsRenewedAtSignIn(t *testing.T) {
 	// As Brine 0.39 left it.
 	a.delay = 0
 	old := passwordHash{Salt: a.login.Salt}
-	if old.Key, err = pbkdf2.Key(sha256.New, creds.Password, old.Salt, oldPasswordIterations, passwordKeyLength); err != nil {
+	if old.Key, err = pbkdf2.Key(sha256.New, creds.Password, old.Salt, rounds.OldPassword, passwordKeyLength); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.management.rewrite(func(stored *storedCredentials) error { stored.Password = old; return nil }); err != nil {
@@ -222,7 +224,7 @@ func TestAnOldHashIsRenewedAtSignIn(t *testing.T) {
 	}
 	after := stored()
 	renewed := loginCredential{user: creds.User, passwordHash: after.Password}
-	if renewed.iterations(creds.User, creds.Password) != passwordIterations || bytes.Equal(after.Password.Salt, old.Salt) {
+	if renewed.iterations(creds.User, creds.Password) != rounds.Password || bytes.Equal(after.Password.Salt, old.Salt) {
 		t.Fatal("the hash was not renewed")
 	}
 	if after.User != before.User || !bytes.Equal(after.APIToken, before.APIToken) {

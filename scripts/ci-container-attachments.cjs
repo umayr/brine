@@ -35,7 +35,7 @@ async function main() {
     const address = inspection.NetworkSettings.Networks[name].IPAddress;
     assert.ok(address, 'fixture must have a reported IPv4 address');
     brine = docker('run', '-d', '-p', '127.0.0.1::8080',
-      '-v', '/var/run/docker.sock:/var/run/docker.sock', 'brine:ci',
+      '-v', '/var/run/docker.sock:/var/run/docker.sock', '--tmpfs', '/data:mode=0700', 'brine:ci',
       '--bind', '0.0.0.0', '--auth-user', 'operator',
       '--auth-password', 'synthetic-browser-only', '--api-token', 'synthetic-api-only');
     const host = docker('port', brine, '8080/tcp');

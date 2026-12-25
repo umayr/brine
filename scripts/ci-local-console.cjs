@@ -29,7 +29,7 @@ async function main() {
     const fixture = (...flags) => docker('run', '-d', '--network', 'none', ...flags, 'busybox:1.37.0', 'sleep', '180');
     target = fixture('--label', 'dill.stack=synthetic-console');
     privileged = fixture('--privileged');
-    brine = docker('run', '-d', '-p', `${new URL(base).host}:8080`, '-v', '/var/run/docker.sock:/var/run/docker.sock',
+    brine = docker('run', '-d', '-p', `${new URL(base).host}:8080`, '-v', '/var/run/docker.sock:/var/run/docker.sock', '--tmpfs', '/data:mode=0700',
       'brine:ci', '--bind', '0.0.0.0', '--console',
       '--auth-user', 'operator', '--auth-password', 'synthetic-browser-only', '--api-token', 'synthetic-api-only');
     await expect.poll(async () => {
