@@ -2,11 +2,13 @@ package webhooks
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -14,6 +16,73 @@ import (
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// sendOne claims one delivery and sends it, and says whether it did either.
+func (s *Service) sendOne(ctx context.Context) (bool, error) {
+	c, e := s.claim(ctx)
+	switch {
+	case errors.Is(e, errDeliveryExpired):
+		return true, nil
+	case errors.Is(e, sql.ErrNoRows):
+		return false, nil
+	case e != nil:
+		return false, e
+	}
+	return true, s.send(ctx, c)
+}
+
+func TestASlowReceiverHoldsUpNoOther(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	s := testService(t, 10)
+	slow, _ := testEndpoint(t, s)
+	quick, _, e := s.SaveEndpoint(ctx, Endpoint{Name: "Quick", URL: "https://quick.example.com/events", Events: []string{"operation.completed"}, Enabled: true})
+	if e != nil {
+		t.Fatal(e)
+	}
+	release := make(chan struct{})
+	var atSlow, most atomic.Int32
+	s.sink = sinkFunc(func(_ context.Context, r sinkRequest) sinkResult {
+		if r.url == slow.URL {
+			most.Store(max(most.Load(), atSlow.Add(1)))
+			defer atSlow.Add(-1)
+			<-release
+		}
+		return sinkResult{status: 204}
+	})
+	for _, id := range []string{"evt_a", "evt_b", "evt_c"} {
+		if e := s.Publish(ctx, testEvent(id)); e != nil {
+			t.Fatal(e)
+		}
+	}
+	delivered := func(id string) (n int) {
+		all, e := s.Deliveries(ctx, id)
+		if e != nil {
+			t.Fatal(e)
+		}
+		for _, d := range all {
+			if d.Status == "delivered" && d.Attempts == 1 {
+				n++
+			}
+		}
+		return n
+	}
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx) }()
+	await(t, "the quick receiver", func() bool { return delivered(quick.ID) == 3 })
+	if delivered(slow.ID) != 0 {
+		t.Fatal("the slow receiver was not waited for")
+	}
+	close(release)
+	await(t, "the slow receiver", func() bool { return delivered(slow.ID) == 3 })
+	if most.Load() != 1 {
+		t.Fatalf("%d deliveries at once to one receiver", most.Load())
+	}
+	cancel()
+	if e := <-done; e != nil {
+		t.Fatal(e)
+	}
+}
+
 func TestSignedDeliveryAndAttemptHistory(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)

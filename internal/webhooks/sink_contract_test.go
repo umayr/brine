@@ -9,7 +9,7 @@ import (
 )
 
 // The EventSink contract: a sink reports only the transport result, and
-// sendOne alone turns it into stored delivery and attempt state.
+// send alone turns it into stored delivery and attempt state.
 
 type sinkFunc func(context.Context, sinkRequest) sinkResult
 

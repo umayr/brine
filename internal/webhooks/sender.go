@@ -14,6 +14,10 @@ import (
 	"time"
 )
 
+// maxSending is how many receivers are sent to at once, one delivery each, so
+// that a slow one holds up no other.
+const maxSending = 8
+
 func (s *Service) Run(ctx context.Context) error {
 	s.lifecycle.Lock()
 	if s.closed || !s.running.CompareAndSwap(false, true) {
@@ -30,17 +34,36 @@ func (s *Service) Run(ctx context.Context) error {
 	}
 	stopSampling := s.startSampling(ctx)
 	defer stopSampling()
+	alerts := make(chan struct{})
+	go func() { defer close(alerts); s.sendAllAlerts(ctx) }()
+	defer func() { s.cancel(); <-alerts }()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	lastPrune := time.Time{}
+	sending, results := 0, make(chan error, maxSending)
+	defer func() {
+		for ; sending > 0; sending-- {
+			<-results
+		}
+	}()
 	// A send whose result was not saved, by this process or an earlier one,
 	// is read as unconfirmed before anything else is sent.
-	stranded, sent := true, false
+	stranded := true
+	var unsaved error
+	landed := func(e error) { sending--; unsaved = errors.Join(unsaved, e) }
 	pass := func() error {
-		if stranded {
+		for len(results) > 0 {
+			landed(<-results)
+		}
+		if e := unsaved; e != nil {
+			stranded, unsaved = true, nil
+			return e
+		}
+		if stranded && sending == 0 {
 			if e := s.recoverClaims(ctx); e != nil {
 				return e
 			}
+			stranded = false
 		}
 		// One step that fails does not keep the others from running.
 		var pruned error
@@ -51,23 +74,33 @@ func (s *Service) Run(ctx context.Context) error {
 		}
 		metadata := s.ReconcileMetadata(ctx)
 		operations := s.reconcileOperations(ctx)
-		var send error
-		sent, send = s.sendOne(ctx)
-		stranded = send != nil
-		told := s.runAlerts(ctx)
-		sent = sent || told
-		return errors.Join(pruned, metadata, operations, send)
+		var claim error
+		for !stranded && sending < maxSending {
+			c, e := s.claim(ctx)
+			if errors.Is(e, errDeliveryExpired) {
+				continue
+			}
+			if errors.Is(e, sql.ErrNoRows) {
+				break
+			}
+			if e != nil {
+				claim, stranded = e, true
+				break
+			}
+			sending++
+			go func() { results <- s.send(ctx, c) }()
+		}
+		return errors.Join(pruned, metadata, operations, claim)
 	}
 	for {
 		if ctx.Err() != nil || s.untilStored(ctx, &s.deliveryFailing, pass) != nil {
 			return nil
 		}
-		if sent {
-			continue
-		}
 		select {
 		case <-ctx.Done():
 			return nil
+		case e := <-results:
+			landed(e)
 		case <-ticker.C:
 		}
 	}
@@ -88,8 +121,9 @@ func (s *Service) claim(ctx context.Context) (claimedDelivery, error) {
 		return c, errStorage
 	}
 	defer tx.Rollback()
-	// Paused endpoints retain their backlog without blocking other receivers.
-	query := "SELECT " + deliveryColumns + ",d.url,d.secret FROM deliveries d JOIN events e ON e.id=d.event_id JOIN endpoints ep ON ep.id=d.endpoint_id WHERE d.status='pending' AND d.attempts<100 AND d.next_at<=? AND json_extract(CAST(ep.config AS TEXT),'$.enabled')=1 AND d.url=json_extract(CAST(ep.config AS TEXT),'$.url') AND d.secret=ep.secret ORDER BY d.next_at,d.id LIMIT 1"
+	// Paused endpoints retain their backlog without blocking other receivers. An
+	// endpoint being sent to gets its next delivery after that one.
+	query := "SELECT " + deliveryColumns + ",d.url,d.secret FROM deliveries d JOIN events e ON e.id=d.event_id JOIN endpoints ep ON ep.id=d.endpoint_id WHERE d.status='pending' AND d.attempts<100 AND d.next_at<=? AND json_extract(CAST(ep.config AS TEXT),'$.enabled')=1 AND d.url=json_extract(CAST(ep.config AS TEXT),'$.url') AND d.secret=ep.secret AND d.endpoint_id NOT IN (SELECT endpoint_id FROM deliveries WHERE status='sending') ORDER BY d.next_at,d.id LIMIT 1"
 	var status, category string
 	var next, created, updated int64
 	e = tx.QueryRowContext(ctx, query, encodeTime(s.now())).Scan(&c.ID, &c.EndpointID, &c.payload, &status, &c.Attempts, &c.HTTPStatus, &category, &next, &created, &updated, &c.url, &c.secret)
@@ -123,7 +157,7 @@ func (s *Service) claim(ctx context.Context) (claimedDelivery, error) {
 }
 
 // sink is the EventSink contract: it reports only the transport result.
-// Claiming, signing-key custody, retry policy and storage stay in sendOne.
+// Claiming, signing-key custody, retry policy and storage stay in claim and send.
 // deliver must not retain the key, which is cleared when it returns. Only
 // package tests may replace the built-in sink.
 type sink interface {
@@ -177,17 +211,8 @@ func (h httpSink) deliver(ctx context.Context, r sinkRequest) sinkResult {
 	return result
 }
 
-func (s *Service) sendOne(ctx context.Context) (bool, error) {
-	c, e := s.claim(ctx)
-	if errors.Is(e, errDeliveryExpired) {
-		return true, nil
-	}
-	if errors.Is(e, sql.ErrNoRows) {
-		return false, nil
-	}
-	if e != nil {
-		return false, e
-	}
+// send delivers what was claimed and saves the result. Its error is storage's.
+func (s *Service) send(ctx context.Context, c claimedDelivery) error {
 	started := s.now()
 	var result sinkResult
 	key, e := s.unseal(c.secret)
@@ -221,27 +246,27 @@ func (s *Service) sendOne(ctx context.Context) (bool, error) {
 	defer cancel()
 	tx, e := s.db.BeginTx(saveCtx, nil)
 	if e != nil {
-		return true, errStorage
+		return errStorage
 	}
 	defer tx.Rollback()
 	if _, e = tx.ExecContext(saveCtx, "UPDATE attempts SET at=?,duration=?,http_status=?,error_category=? WHERE delivery_id=? AND number=?", encodeTime(at), at.Sub(started).Milliseconds(), status, category, c.ID, attempt); e != nil {
-		return true, errStorage
+		return errStorage
 	}
 	var current int
 	if tx.QueryRowContext(saveCtx, "SELECT COUNT(*) FROM endpoints WHERE id=? AND json_extract(CAST(config AS TEXT),'$.url')=? AND secret=?", c.EndpointID, c.url, c.secret).Scan(&current) != nil {
-		return true, errStorage
+		return errStorage
 	}
 	if current == 0 {
 		state = "cancelled"
 		category = "endpoint_retired"
 	}
 	if _, e = tx.ExecContext(saveCtx, "UPDATE deliveries SET status=?,attempts=?,http_status=?,error_category=?,next_at=?,updated=? WHERE id=?", state, attempt, status, category, encodeTime(next), encodeTime(at), c.ID); e != nil {
-		return true, errStorage
+		return errStorage
 	}
 	if tx.Commit() != nil {
-		return true, errStorage
+		return errStorage
 	}
-	return true, nil
+	return nil
 }
 
 func extractEventID(body []byte) string {

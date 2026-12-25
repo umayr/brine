@@ -284,8 +284,24 @@ func (s *Service) TestAlert(ctx context.Context, id string) (string, error) {
 	return result.category, nil
 }
 
-// runAlerts is sendAlerts for the delivery worker: a failure of the alert
-// tables waits a minute and never holds up the worker's other steps.
+// sendAllAlerts sends what is due, until ctx ends. It is beside the delivery
+// worker, so neither waits for the other's receivers.
+func (s *Service) sendAllAlerts(ctx context.Context) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		if s.runAlerts(ctx) {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+		case <-ticker.C:
+		}
+	}
+}
+
+// runAlerts is sendAlerts, but after a failure of the alert tables it waits a
+// minute.
 func (s *Service) runAlerts(ctx context.Context) bool {
 	if s.now().Before(s.alertPause) {
 		return false
