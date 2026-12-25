@@ -46,8 +46,9 @@ func TestMain(m *testing.M) {
 func TestKilled(t *testing.T) {
 	t.Parallel()
 	data := t.TempDir()
-	total := 0
-	for round := range 40 {
+	const rounds = 40
+	total, read := 0, 0 // read is the newest version that an earlier round has read
+	for round := range rounds {
 		cmd := exec.Command(os.Args[0])
 		cmd.Env = append(os.Environ(), "HISTORY_TEST_SAVES="+data)
 		out, err := cmd.StdoutPipe()
@@ -82,9 +83,16 @@ func TestKilled(t *testing.T) {
 			if v.Number != list[0].Number-i {
 				t.Fatalf("round %d: %+v", round, list)
 			}
+			// The last round reads those of every round again, as they were left.
+			if v.Number <= read && i < len(list)-1 && round < rounds-1 {
+				continue
+			}
 			if _, _, err := h.Read(t.Context(), web, v.Number); err != nil {
 				t.Fatalf("round %d, version %d: %v", round, v.Number, err)
 			}
+		}
+		if len(list) > 0 {
+			read = list[0].Number
 		}
 		if len(list) > 0 && kept > 0 && list[len(list)-1].Number > max(cleared, 1) && cleared > 0 {
 			t.Fatalf("round %d: cleared at %d, and the oldest is %d", round, cleared, list[len(list)-1].Number)
