@@ -775,35 +775,6 @@ function setActionStatus(status, text, kind) {
 </script>
 <span id="stack-busy-reason" class="sr-only">Another stack action is running. Wait for it to finish.</span>
 
-<script>window.Prism = { manual: true };</script>
-<script src="/static/vendor/prism.js"></script>
-<script>
-Prism.languages.pkl = {
-  comment: [
-    { pattern: /\/\*[\s\S]*?\*\//, greedy: true },
-    { pattern: /\/\/.*/, greedy: true }
-  ],
-  string: [
-    { pattern: /"""[\s\S]*?"""/, greedy: true },
-    { pattern: /"(?:[^"\\]|\\.)*"/, greedy: true }
-  ],
-  annotation: { pattern: /@[a-zA-Z]\w*/ },
-  keyword: /\b(?:amends|module|class|extends|import|let|function|external|local|abstract|hidden|fixed|const|typealias|new|as|is|if|else|for|in|when|this|null|true|false|unknown|nothing|open|override)\b/,
-  'class-name': /\b[A-Z][a-zA-Z0-9_]*\b/,
-  boolean: /\b(?:true|false)\b/,
-  number: /\b0x[\da-fA-F]+\b|\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b/,
-  punctuation: /[{}[\](),.:<>?!|&]/,
-  operator: /=|->|\.\.\./
-};
-// One span per line so the code block can number lines and mark a diagnostic line.
-function highlightSource() {
-  document.querySelectorAll('pre.pk-panel > code').forEach(code => {
-    const lines = code.textContent.replace(/\n$/, '').split('\n');
-    code.innerHTML = lines.map(line => '<span class="ui-code-line">' + (Prism.highlight(line, Prism.languages.pkl, 'pkl') || ' ') + '</span>').join('');
-  });
-}
-highlightSource();
-</script>
 <script>
 // CPU and memory are read only while the Overview is on screen. With Live
 // Updates off they are read once, and again on Refresh.
