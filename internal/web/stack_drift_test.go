@@ -155,7 +155,7 @@ func TestAGitChangeIsNotDeployed(t *testing.T) {
 		t.Fatal(err)
 	}
 	push := gitAutoDeployStack(t, r)
-	if _, err := r.handler.AutoDeployGit(context.Background(), "g"); err != nil {
+	if _, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); err != nil {
 		t.Fatal(err)
 	}
 	repo, _ := r.store.RepoDir("g")

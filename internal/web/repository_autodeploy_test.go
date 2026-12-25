@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/store"
@@ -83,7 +84,7 @@ func (r *repoDeployRig) pass(sends int) {
 	if _, err := r.service.Sync(context.Background(), r.repo); err != nil {
 		r.t.Fatal(err)
 	}
-	if _, err := r.handler.AutoDeployGit(context.Background(), "g"); err != nil || r.host.applies != sends {
+	if _, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); err != nil || r.host.applies != sends {
 		r.t.Fatalf("applies %d, want %d: %v", r.host.applies, sends, err)
 	}
 }
@@ -126,7 +127,7 @@ func TestRepositoryStackAutoDeploy(t *testing.T) {
 	if _, err := service.Sync(ctx, r.repo); err == nil {
 		t.Fatal("a repository that is not there was synchronised")
 	}
-	if _, err := r.handler.AutoDeployGit(ctx, "g"); !errors.Is(err, ErrGitPull) || r.host.applies != 3 {
+	if _, err := r.handler.deploys.AutoDeployGit(ctx, "g"); !errors.Is(err, deploys.ErrGitPull) || r.host.applies != 3 {
 		t.Fatal(err, r.host.applies)
 	}
 }
@@ -188,7 +189,7 @@ func TestMovedRepositoryWaitsForAPerson(t *testing.T) {
 		if _, err := r.service.Sync(ctx, r.repo); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := r.handler.AutoDeployGit(ctx, "g"); !errors.Is(err, hostdeploy.ErrMovedSource) || r.host.applies != 1 {
+		if _, err := r.handler.deploys.AutoDeployGit(ctx, "g"); !errors.Is(err, hostdeploy.ErrMovedSource) || r.host.applies != 1 {
 			t.Fatal(err, r.host.applies)
 		}
 		if _, err := r.handler.deploys.Backup(ctx, "g", "save", "id", nil); !errors.Is(err, hostdeploy.ErrMovedSource) {

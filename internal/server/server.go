@@ -243,7 +243,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	defer stopWorkers()
 	// Made before the webhook worker, which runs passes for push triggers.
 	if s.web != nil && s.git != nil {
-		s.gitDeployer = newGitAutoDeployer(s.web, s.deploys, s.store)
+		s.gitDeployer = newGitAutoDeployer(s.deploys, s.store)
 		s.gitDeployer.tell = s.alertAutoDeploy
 	}
 	// Also before it, as an update rule acts on what the checks found.

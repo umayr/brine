@@ -8,15 +8,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
 )
 
 type fakeAutoDeployWeb struct {
 	mu      sync.Mutex
 	passes  map[string]int
-	noted   map[string]web.GitAutoDeployStatus
+	noted   map[string]deploys.AutoDeployStatus
 	block   chan struct{}
 	err     error
 	commit  string
@@ -28,11 +28,11 @@ func (f *fakeAutoDeployWeb) AutoDeploys(st *store.Stack) bool {
 	return st.Git != nil && st.Git.AutoDeploy
 }
 
-func (f *fakeAutoDeployWeb) AutoDeployGit(ctx context.Context, name string) (web.GitAutoDeployResult, error) {
+func (f *fakeAutoDeployWeb) AutoDeployGit(ctx context.Context, name string) (deploys.AutoDeployResult, error) {
 	f.mu.Lock()
 	f.passes[name]++
 	block, started := f.block, f.started
-	out := web.GitAutoDeployResult{Commit: f.commit, Deploy: hostdeploy.AutomateResult{Sent: f.sent}}
+	out := deploys.AutoDeployResult{Commit: f.commit, Deploy: hostdeploy.AutomateResult{Sent: f.sent}}
 	err := f.err
 	f.mu.Unlock()
 	if started != nil {
@@ -44,11 +44,11 @@ func (f *fakeAutoDeployWeb) AutoDeployGit(ctx context.Context, name string) (web
 	return out, err
 }
 
-func (f *fakeAutoDeployWeb) NoteGitAutoDeploy(name string, s web.GitAutoDeployStatus) {
+func (f *fakeAutoDeployWeb) NoteAutoDeploy(name string, s deploys.AutoDeployStatus) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.noted == nil {
-		f.noted = map[string]web.GitAutoDeployStatus{}
+		f.noted = map[string]deploys.AutoDeployStatus{}
 	}
 	if s.State == "" {
 		delete(f.noted, name)
@@ -197,18 +197,18 @@ func TestGitAutoStatusSaysWhatAPassCameTo(t *testing.T) {
 		return &hostdeploy.Record{State: hostdeploy.StateRecorded, Outcome: outcome, Reason: why, SentAt: &sentAt}
 	}
 	for name, c := range map[string]struct {
-		out  web.GitAutoDeployResult
+		out  deploys.AutoDeployResult
 		err  error
-		want web.GitAutoDeployStatus
+		want deploys.AutoDeployStatus
 		ok   bool
 	}{
-		"refused":       {web.GitAutoDeployResult{Commit: "abc1234"}, errors.New("x"), web.GitAutoDeployStatus{Commit: "abc1234", State: "refused", Reason: "plan_refused", At: now}, true},
-		"pull failed":   {web.GitAutoDeployResult{}, web.ErrGitPull, web.GitAutoDeployStatus{State: "refused", Reason: "plan_refused", At: now}, true},
-		"off":           {web.GitAutoDeployResult{}, web.ErrGitAutoDeployOff, web.GitAutoDeployStatus{}, false},
-		"succeeded":     {web.GitAutoDeployResult{Commit: "abc1234", Deploy: hostdeploy.AutomateResult{Sent: true, Record: final(hostdeploy.OutcomeSucceeded, "")}}, nil, web.GitAutoDeployStatus{Commit: "abc1234", State: "succeeded", At: now}, true},
-		"failed":        {web.GitAutoDeployResult{Commit: "abc1234", Deploy: hostdeploy.AutomateResult{Sent: true, Record: final(hostdeploy.OutcomeFailed, "engine_error")}}, nil, web.GitAutoDeployStatus{Commit: "abc1234", State: "failed", Reason: "engine_error", At: now}, true},
-		"sent, unknown": {web.GitAutoDeployResult{Commit: "abc1234", Deploy: hostdeploy.AutomateResult{Sent: true, Record: &hostdeploy.Record{State: hostdeploy.StateSending}}}, context.Canceled, web.GitAutoDeployStatus{Commit: "abc1234", State: "unknown", Reason: "plan_refused", At: now}, true},
-		"already sent":  {web.GitAutoDeployResult{Commit: "abc1234", AlreadySent: true, Sent: final(hostdeploy.OutcomeFailed, "")}, nil, web.GitAutoDeployStatus{Commit: "abc1234", State: "failed", Reason: "failed", At: sentAt}, true},
+		"refused":       {deploys.AutoDeployResult{Commit: "abc1234"}, errors.New("x"), deploys.AutoDeployStatus{Commit: "abc1234", State: "refused", Reason: "plan_refused", At: now}, true},
+		"pull failed":   {deploys.AutoDeployResult{}, deploys.ErrGitPull, deploys.AutoDeployStatus{State: "refused", Reason: "plan_refused", At: now}, true},
+		"off":           {deploys.AutoDeployResult{}, deploys.ErrAutoDeployOff, deploys.AutoDeployStatus{}, false},
+		"succeeded":     {deploys.AutoDeployResult{Commit: "abc1234", Deploy: hostdeploy.AutomateResult{Sent: true, Record: final(hostdeploy.OutcomeSucceeded, "")}}, nil, deploys.AutoDeployStatus{Commit: "abc1234", State: "succeeded", At: now}, true},
+		"failed":        {deploys.AutoDeployResult{Commit: "abc1234", Deploy: hostdeploy.AutomateResult{Sent: true, Record: final(hostdeploy.OutcomeFailed, "engine_error")}}, nil, deploys.AutoDeployStatus{Commit: "abc1234", State: "failed", Reason: "engine_error", At: now}, true},
+		"sent, unknown": {deploys.AutoDeployResult{Commit: "abc1234", Deploy: hostdeploy.AutomateResult{Sent: true, Record: &hostdeploy.Record{State: hostdeploy.StateSending}}}, context.Canceled, deploys.AutoDeployStatus{Commit: "abc1234", State: "unknown", Reason: "plan_refused", At: now}, true},
+		"already sent":  {deploys.AutoDeployResult{Commit: "abc1234", AlreadySent: true, Sent: final(hostdeploy.OutcomeFailed, "")}, nil, deploys.AutoDeployStatus{Commit: "abc1234", State: "failed", Reason: "failed", At: sentAt}, true},
 	} {
 		got, ok := gitAutoStatus(c.out, c.err, reason, now)
 		if got != c.want || ok != c.ok {
@@ -219,7 +219,7 @@ func TestGitAutoStatusSaysWhatAPassCameTo(t *testing.T) {
 
 // A lock that stayed busy is not reported as a failed pull.
 func TestGitAutoDeployReasonOfABusyStack(t *testing.T) {
-	for err, want := range map[error]string{web.ErrGitStackBusy: "stack_busy", web.ErrGitPull: "git_pull_failed"} {
+	for err, want := range map[error]string{deploys.ErrGitBusy: "stack_busy", deploys.ErrGitPull: "git_pull_failed"} {
 		if got := gitAutoDeployReason(nil, fmt.Errorf("%w: x", err)); got != want {
 			t.Errorf("%v: %s, want %s", err, got, want)
 		}
@@ -260,7 +260,7 @@ func TestGitAutoDeployRunNowAfterStopping(t *testing.T) {
 	}
 	g.run(ctx)
 	pushes.Wait()
-	if _, err := g.runNow(context.Background(), "late"); !errors.Is(err, web.ErrGitStackBusy) || f.count("late") != 0 {
+	if _, err := g.runNow(context.Background(), "late"); !errors.Is(err, deploys.ErrGitBusy) || f.count("late") != 0 {
 		t.Fatalf("a pass after stopping: %d, %v", f.count("late"), err)
 	}
 }
@@ -308,7 +308,7 @@ func TestGitAutoDeployOwesAPush(t *testing.T) {
 	<-f.started
 	gaveUp, cancel := context.WithCancel(ctx)
 	cancel()
-	if _, err := g.runNow(gaveUp, "a"); !errors.Is(err, web.ErrGitStackBusy) {
+	if _, err := g.runNow(gaveUp, "a"); !errors.Is(err, deploys.ErrGitBusy) {
 		t.Fatal(err)
 	}
 	step0 := f.count("a")

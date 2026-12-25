@@ -5,9 +5,9 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -132,12 +132,12 @@ func (d *webhookDispatcher) executePush(ctx context.Context, t webhooks.Trigger,
 
 // runNow is a pass outside the schedule. It waits for one already running for
 // the stack, whose pull may be older than what was pushed.
-func (g *gitAutoDeployer) runNow(ctx context.Context, name string) (web.GitAutoDeployResult, error) {
+func (g *gitAutoDeployer) runNow(ctx context.Context, name string) (deploys.AutoDeployResult, error) {
 	for {
 		g.mu.Lock()
 		if g.stopped {
 			g.mu.Unlock()
-			return web.GitAutoDeployResult{}, web.ErrGitStackBusy
+			return deploys.AutoDeployResult{}, deploys.ErrGitBusy
 		}
 		busy := g.running[name]
 		if busy == nil {
@@ -156,7 +156,7 @@ func (g *gitAutoDeployer) runNow(ctx context.Context, name string) (web.GitAutoD
 		case <-busy:
 		case <-ctx.Done():
 			g.owe(name)
-			return web.GitAutoDeployResult{}, web.ErrGitStackBusy
+			return deploys.AutoDeployResult{}, deploys.ErrGitBusy
 		}
 	}
 }

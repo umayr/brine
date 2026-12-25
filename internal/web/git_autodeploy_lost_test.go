@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
@@ -21,7 +22,7 @@ func lostRig(t *testing.T) (r *deployRig, push func(string), restart func()) {
 	restart = func() {
 		r.svc = hostdeploy.New(&localDir{host: r.host}, hostdeploy.NewStore(dir), nil)
 		enableDeploys(t, r.handler, r.svc, true)
-		r.handler.NoteGitAutoDeploy("g", GitAutoDeployStatus{})
+		r.handler.deploys.NoteAutoDeploy("g", deploys.AutoDeployStatus{})
 	}
 	restart()
 	return r, gitAutoDeployStack(t, r), restart
@@ -43,21 +44,21 @@ func TestGitAutoDeployNeverSendsALostRequestAgain(t *testing.T) {
 				want := 1
 				if declinedFirst {
 					r.host.applyRefusal = &agentapi.Refusal{Reason: "stack_busy"}
-					if out, err := r.handler.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent {
+					if out, err := r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent {
 						t.Fatalf("declined: %+v %v", out, err)
 					}
 					r.host.applyRefusal, want = nil, 2
 				}
 				lose(r.host)
 				// The pass may report the loss as an error; what counts is the send.
-				_, _ = r.handler.AutoDeployGit(ctx, "g")
+				_, _ = r.handler.deploys.AutoDeployGit(ctx, "g")
 				if r.host.applies != want {
 					t.Fatalf("applies = %d", r.host.applies)
 				}
 				// The host answers again, and would take a request now.
 				r.host.applyErr, r.host.noResult, r.host.outcome = nil, false, ""
 				again := func(when string) {
-					out, err := r.handler.AutoDeployGit(ctx, "g")
+					out, err := r.handler.deploys.AutoDeployGit(ctx, "g")
 					if r.host.applies != want || out.Deploy.Sent {
 						t.Fatalf("%s: sent again (applies %d): %+v %v", when, r.host.applies, out, err)
 					}
@@ -72,7 +73,7 @@ func TestGitAutoDeployNeverSendsALostRequestAgain(t *testing.T) {
 				again("after another restart")
 
 				push("amends \"dill.pkl\"\n// newer\n")
-				if out, err := r.handler.AutoDeployGit(ctx, "g"); r.host.applies != want || out.Deploy.Sent {
+				if out, err := r.handler.deploys.AutoDeployGit(ctx, "g"); r.host.applies != want || out.Deploy.Sent {
 					t.Fatalf("newer commit while unanswered (applies %d): %+v %v", r.host.applies, out, err)
 				}
 			})
@@ -85,18 +86,18 @@ func TestGitAutoDeployReplacesAWaitingCommit(t *testing.T) {
 	r, push, restart := lostRig(t)
 	ctx := context.Background()
 	r.host.applyRefusal = &agentapi.Refusal{Reason: "stack_busy"}
-	first, err := r.handler.AutoDeployGit(ctx, "g")
+	first, err := r.handler.deploys.AutoDeployGit(ctx, "g")
 	if err != nil || !first.Deploy.Sent {
 		t.Fatalf("%+v %v", first, err)
 	}
 	push("amends \"dill.pkl\"\n// newer\n")
 	restart()
 	r.host.applyRefusal = nil
-	next, err := r.handler.AutoDeployGit(ctx, "g")
+	next, err := r.handler.deploys.AutoDeployGit(ctx, "g")
 	if err != nil || !next.Deploy.Sent || next.Commit == first.Commit || next.Deploy.Record.Revision != next.Commit || r.host.applies != 2 {
 		t.Fatalf("newer: %+v %v (applies %d)", next, err, r.host.applies)
 	}
-	if out, err := r.handler.AutoDeployGit(ctx, "g"); err != nil || !out.AlreadySent || r.host.applies != 2 {
+	if out, err := r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.AlreadySent || r.host.applies != 2 {
 		t.Fatalf("after: %+v %v (applies %d)", out, err, r.host.applies)
 	}
 }

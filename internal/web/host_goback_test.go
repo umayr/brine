@@ -1,9 +1,9 @@
 package web
 
 import (
-	"github.com/umayr/brine/internal/deploys"
 	"context"
 	"errors"
+	"github.com/umayr/brine/internal/deploys"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -299,7 +299,7 @@ func TestAutoDeployPausedWhilePlanningSendsNothing(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	if _, err := r.handler.AutoDeployGit(context.Background(), "g"); !errors.Is(err, ErrGitAutoDeployOff) || r.host.applies != 0 {
+	if _, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); !errors.Is(err, deploys.ErrAutoDeployOff) || r.host.applies != 0 {
 		t.Fatalf("%v, %d applies", err, r.host.applies)
 	}
 }

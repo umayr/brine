@@ -73,7 +73,7 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 	if err := st.SetHost("example", "h1"); err != nil {
 		t.Fatal(err)
 	}
-	s.gitDeployer = newGitAutoDeployer(s.web, s.deploys, st)
+	s.gitDeployer = newGitAutoDeployer(s.deploys, st)
 	tr.Action, tr.StackID = webhooks.ActionGitPush, webhookStackID(stack)
 	if d.Validate(ctx, tr) == nil {
 		t.Fatal("accepted while auto-deploy is off")
@@ -225,7 +225,7 @@ func TestGitPushRefusedAsBusyIsOwed(t *testing.T) {
 	if err := st.SetHost("example", "h1"); err != nil {
 		t.Fatal(err)
 	}
-	s.gitDeployer = newGitAutoDeployer(s.web, s.deploys, st)
+	s.gitDeployer = newGitAutoDeployer(s.deploys, st)
 	tr.Action, tr.StackID = webhooks.ActionGitPush, webhookStackID(stack)
 	d.Deferred(context.Background(), tr)
 	if !s.gitDeployer.owed["example"] {

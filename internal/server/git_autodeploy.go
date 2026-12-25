@@ -13,7 +13,6 @@ import (
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
 )
 
 const (
@@ -61,16 +60,13 @@ type gitAutoDeployer struct {
 
 type gitAutoDeployWeb interface {
 	AutoDeploys(*store.Stack) bool
-	AutoDeployGit(ctx context.Context, name string) (web.GitAutoDeployResult, error)
-	NoteGitAutoDeploy(name string, s web.GitAutoDeployStatus)
+	AutoDeployGit(ctx context.Context, name string) (deploys.AutoDeployResult, error)
+	NoteAutoDeploy(name string, s deploys.AutoDeployStatus)
 }
 
-func newGitAutoDeployer(w *web.Handler, s *deploys.Service, stacks store.StackStore) *gitAutoDeployer {
+func newGitAutoDeployer(s *deploys.Service, stacks store.StackStore) *gitAutoDeployer {
 	return &gitAutoDeployer{
-		web: struct {
-			*web.Handler
-			*deploys.Service
-		}{w, s}, stacks: stacks, now: time.Now, logf: log.Printf, reason: func(err error) string { return gitAutoDeployReason(s, err) },
+		web: s, stacks: stacks, now: time.Now, logf: log.Printf, reason: func(err error) string { return gitAutoDeployReason(s, err) },
 		due: map[string]time.Time{}, logged: map[string]string{}, running: map[string]chan struct{}{}, owed: map[string]bool{},
 	}
 }
@@ -83,7 +79,7 @@ func (g *gitAutoDeployer) owe(name string) {
 }
 
 // foundBusy reports whether a pass deployed nothing because the stack was busy.
-func (g *gitAutoDeployer) foundBusy(out web.GitAutoDeployResult, err error) bool {
+func (g *gitAutoDeployer) foundBusy(out deploys.AutoDeployResult, err error) bool {
 	if r := out.Deploy.Record; r != nil && r.Outcome == hostdeploy.OutcomeDeclined && r.Reason == "stack_busy" {
 		return true
 	}
@@ -160,18 +156,18 @@ func (g *gitAutoDeployer) poll(ctx context.Context) {
 			delete(g.due, name)
 			delete(g.logged, name)
 			delete(g.owed, name)
-			g.web.NoteGitAutoDeploy(name, web.GitAutoDeployStatus{})
+			g.web.NoteAutoDeploy(name, deploys.AutoDeployStatus{})
 		}
 	}
 }
 
 // pass runs one stack's auto-deploy; the caller marked it running.
-func (g *gitAutoDeployer) pass(ctx context.Context, name string) (out web.GitAutoDeployResult, err error) {
+func (g *gitAutoDeployer) pass(ctx context.Context, name string) (out deploys.AutoDeployResult, err error) {
 	defer g.workers.Done()
 	out, err = g.web.AutoDeployGit(ctx, name)
 	// Told once the lock is free: it reads the stack and writes the store.
 	defer func() {
-		if g.tell == nil || ctx.Err() != nil || errors.Is(err, web.ErrGitAutoDeployOff) {
+		if g.tell == nil || ctx.Err() != nil || errors.Is(err, deploys.ErrAutoDeployOff) {
 			return
 		}
 		reason := ""
@@ -185,7 +181,7 @@ func (g *gitAutoDeployer) pass(ctx context.Context, name string) (out web.GitAut
 	close(g.running[name])
 	delete(g.running, name)
 	if status, ok := gitAutoStatus(out, err, g.reason, g.now()); ok {
-		g.web.NoteGitAutoDeploy(name, status)
+		g.web.NoteAutoDeploy(name, status)
 	}
 	var msg string
 	switch {
@@ -224,14 +220,14 @@ func (g *gitAutoDeployer) note(name, commit, msg string) bool {
 // gitAutoStatus is what a pass came to, for the stack's pages, and whether there
 // is anything to show. A refusal and a pull that failed sent nothing; a deploy
 // that was sent, now or by an earlier pass or a person, is read from its record.
-func gitAutoStatus(out web.GitAutoDeployResult, err error, reason func(error) string, now time.Time) (web.GitAutoDeployStatus, bool) {
+func gitAutoStatus(out deploys.AutoDeployResult, err error, reason func(error) string, now time.Time) (deploys.AutoDeployStatus, bool) {
 	switch {
-	case errors.Is(err, web.ErrGitAutoDeployOff):
-		return web.GitAutoDeployStatus{}, false
+	case errors.Is(err, deploys.ErrAutoDeployOff):
+		return deploys.AutoDeployStatus{}, false
 	case out.Waiting || errors.Is(err, hostdeploy.ErrNeedsApproval):
-		return web.GitAutoDeployStatus{Commit: out.Commit, State: "waiting", At: now}, true
+		return deploys.AutoDeployStatus{Commit: out.Commit, State: "waiting", At: now}, true
 	case err != nil && !out.Deploy.Sent:
-		return web.GitAutoDeployStatus{Commit: out.Commit, State: "refused", Reason: reason(err), At: now}, true
+		return deploys.AutoDeployStatus{Commit: out.Commit, State: "refused", Reason: reason(err), At: now}, true
 	case out.Deploy.Sent:
 		s := recordStatus(out.Deploy.Record)
 		if err != nil && s.State == "unknown" {
@@ -247,22 +243,22 @@ func gitAutoStatus(out web.GitAutoDeployResult, err error, reason func(error) st
 		}
 		return s, true
 	}
-	return web.GitAutoDeployStatus{}, false
+	return deploys.AutoDeployStatus{}, false
 }
 
 // recordStatus reads a sent deploy's outcome from its record.
-func recordStatus(r *hostdeploy.Record) web.GitAutoDeployStatus {
+func recordStatus(r *hostdeploy.Record) deploys.AutoDeployStatus {
 	switch {
 	case r == nil || !r.Final():
-		return web.GitAutoDeployStatus{State: "unknown"}
+		return deploys.AutoDeployStatus{State: "unknown"}
 	case r.Outcome == hostdeploy.OutcomeSucceeded:
-		return web.GitAutoDeployStatus{State: "succeeded"}
+		return deploys.AutoDeployStatus{State: "succeeded"}
 	}
 	reason := cmp.Or(string(r.Reason), string(r.Outcome))
 	if r.RollbackState() == hostdeploy.RolledBack {
 		reason = "rolled_back"
 	}
-	return web.GitAutoDeployStatus{State: "failed", Reason: reason}
+	return deploys.AutoDeployStatus{State: "failed", Reason: reason}
 }
 
 // gitAutoDeployReason names why a pass deployed nothing, in a fixed word as the
@@ -273,7 +269,7 @@ func gitAutoDeployReason(s *deploys.Service, err error) string {
 	switch {
 	case held != "":
 		return held
-	case errors.Is(err, web.ErrGitStackBusy):
+	case errors.Is(err, deploys.ErrGitBusy):
 		return "stack_busy"
 	case errors.Is(err, gitpkg.ErrSignIn):
 		return "git_sign_in_failed"
@@ -283,11 +279,11 @@ func gitAutoDeployReason(s *deploys.Service, err error) string {
 		return "git_branch_changed"
 	case errors.Is(err, gitpkg.ErrNoBranch):
 		return "git_branch_missing"
-	case errors.Is(err, web.ErrGitPull):
+	case errors.Is(err, deploys.ErrGitPull):
 		return "git_pull_failed"
-	case errors.Is(err, web.ErrGitRevision):
+	case errors.Is(err, deploys.ErrGitRevision):
 		return "revision_unavailable"
-	case errors.Is(err, web.ErrGitAutoDeployOff):
+	case errors.Is(err, deploys.ErrAutoDeployOff):
 		return "auto_deploy_off"
 	}
 	return hostRefusalReason(s, err)

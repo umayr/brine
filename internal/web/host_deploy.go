@@ -1739,7 +1739,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	d.GitAutoDeploys = h.deploys.AutoDeploys(stack)
 	d.DataUnknown = readOnly(h.unknownData(stack, nil, nil, nil), mayOfContext(ctx))
 	d.Earlier = h.earlierVersionOf(ctx, stack, id)
-	d.GitAutoStatus = h.gitAutoStatusFor(stack)
+	d.GitAutoStatus = h.autoStatusOf(stack)
 	d.HostName = h.hostName(id)
 	// Only what the host lists is offered. If it cannot be asked, nothing beyond
 	// Plan is offered and the page says why.

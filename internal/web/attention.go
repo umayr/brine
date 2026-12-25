@@ -187,7 +187,7 @@ type attentionInput struct {
 	// changed outside Brine, and AutoFailed a failed or unknown auto-deploy.
 	Stopped    map[string]bool
 	Changed    []string
-	AutoFailed map[string]GitAutoDeployStatus
+	AutoFailed map[string]autoStatus
 	// LocalName is Brine's own host's name, set when more than one is shown.
 	LocalName  string
 	Stacks     []*store.Stack
@@ -852,12 +852,12 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 		snap.Containers = nil
 	}
 	in.Stacks, in.Containers = snap.Stacks, snap.Containers
-	in.Stopped, in.AutoFailed = map[string]bool{}, map[string]GitAutoDeployStatus{}
+	in.Stopped, in.AutoFailed = map[string]bool{}, map[string]autoStatus{}
 	for _, s := range in.Stacks {
 		if h.stoppedByBrine(s) {
 			in.Stopped[s.Name] = true
 		}
-		if st := h.gitAutoStatusFor(s); st != nil && (st.State == "failed" || st.State == "unknown") && (s.Git == nil || s.Git.SyncError == "") {
+		if st := h.autoStatusOf(s); st != nil && (st.State == "failed" || st.State == "unknown") && (s.Git == nil || s.Git.SyncError == "") {
 			in.AutoFailed[s.Name] = *st
 		}
 	}

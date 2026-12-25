@@ -47,7 +47,7 @@ func TestRewrittenRemoteIsTakenOnlyByTheOwnerAfterReview(t *testing.T) {
 	if page := r.do("GET", "/stacks/g", r.session, nil).Body.String(); !strings.Contains(page, "data-git-remote-offer") {
 		t.Fatal("the stack's page does not offer the remote's version")
 	}
-	if _, err := r.handler.AutoDeployGit(context.Background(), "g"); !errors.Is(err, gitpkg.ErrDiverged) || head() != before || r.host.applies != 0 {
+	if _, err := r.handler.deploys.AutoDeployGit(context.Background(), "g"); !errors.Is(err, gitpkg.ErrDiverged) || head() != before || r.host.applies != 0 {
 		t.Fatalf("auto-deploy: %v (applies %d)", err, r.host.applies)
 	}
 

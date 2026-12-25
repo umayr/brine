@@ -317,7 +317,6 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, ag agent.Agent
 				}
 			}
 		}
-		h.NoteGitAutoDeploy(localAutoDeployStack, web.GitAutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
 	}
 	access := func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
 	host := fixtureAgent{rollback: rollback, written: &sync.Map{}, Service: &agenthost.Service{Version: "fixture", Access: access, Engine: agentEngine{eng}, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}, access: access}
@@ -349,6 +348,7 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, ag agent.Agent
 		return nil, nil, err
 	}
 	h.EnableDeploys(service)
+	service.NoteAutoDeploy(localAutoDeployStack, deploys.AutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
 	if rollback || eng.scenario == "compose" {
 		h.EnableImageUpdates(filepath.Join(dir, "update-checks.json"))
 		since := time.Now().Add(-12 * time.Minute)

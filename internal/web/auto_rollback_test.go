@@ -34,11 +34,11 @@ func TestGitAutoDeployRollsBackAndDoesNotResend(t *testing.T) {
 			}
 			r.host.outcome, r.host.resources = "failed", []*agentapi.ResourceResult{result("container", "g-app", "restored")}
 			ctx := context.Background()
-			out, err := r.handler.AutoDeployGit(ctx, "g")
+			out, err := r.handler.deploys.AutoDeployGit(ctx, "g")
 			if err != nil || !out.Deploy.Sent || !r.host.applied.GetRequest().GetRollback() || out.Deploy.Record.RollbackState() != hostdeploy.RolledBack {
 				t.Fatalf("%+v %v", out, err)
 			}
-			if out, err = r.handler.AutoDeployGit(ctx, "g"); err != nil || !out.AlreadySent || r.host.applies != 1 {
+			if out, err = r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.AlreadySent || r.host.applies != 1 {
 				t.Fatalf("resent: %+v %v (applies %d)", out, err, r.host.applies)
 			}
 		})
@@ -64,14 +64,14 @@ func TestGitAutoDeployNeverDropsRollback(t *testing.T) {
 				t.Fatal(err)
 			}
 			ctx := context.Background()
-			out, err := r.handler.AutoDeployGit(ctx, "g")
+			out, err := r.handler.deploys.AutoDeployGit(ctx, "g")
 			if !errors.Is(err, tc.want) || out.Deploy.Sent || r.host.applies != 0 {
 				t.Fatalf("%+v %v (applies %d)", out, err, r.host.applies)
 			}
 			if err := r.store.SetAutoRollback("g", false); err != nil {
 				t.Fatal(err)
 			}
-			if out, err = r.handler.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.applied.GetRequest().GetRollback() {
+			if out, err = r.handler.deploys.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.applied.GetRequest().GetRollback() {
 				t.Fatalf("off: %+v %v", out, err)
 			}
 		})
@@ -87,7 +87,7 @@ func TestGitAutoDeployReplacingABoundFileGoesWithoutRollback(t *testing.T) {
 	if err := r.store.SetHost("g", "h1"); err != nil {
 		t.Fatal(err)
 	}
-	out, err := r.handler.AutoDeployGit(context.Background(), "g")
+	out, err := r.handler.deploys.AutoDeployGit(context.Background(), "g")
 	if err != nil || !out.Deploy.Sent || r.host.applied.GetRequest().GetRollback() {
 		t.Fatalf("%+v %v", out, err)
 	}

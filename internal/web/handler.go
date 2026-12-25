@@ -97,10 +97,6 @@ type Handler struct {
 	// Brine listens on this computer only.
 	pairingOff   string
 	loopbackOnly bool
-	// gitAuto is the last Git auto-deploy pass of each stack, as the poller
-	// noted it; gitAutoMu guards it.
-	gitAutoMu sync.Mutex
-	gitAuto   map[string]GitAutoDeployStatus
 
 	mu sync.RWMutex
 	ts *templateSet // cached template set (nil in dev mode)

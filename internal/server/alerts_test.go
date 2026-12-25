@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/backup"
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -152,9 +152,9 @@ func TestGitAutoDeployRefusalIsAnAlert(t *testing.T) {
 	}
 	var told []string
 	answers := []struct {
-		out web.GitAutoDeployResult
+		out deploys.AutoDeployResult
 		err error
-	}{{err: web.ErrGitRevision}, {}}
+	}{{err: deploys.ErrGitRevision}, {}}
 	g := &gitAutoDeployer{web: &answering{}, now: time.Now, logf: func(string, ...any) {}, reason: func(error) string { return "revision_unavailable" },
 		logged: map[string]string{}, running: map[string]chan struct{}{}}
 	g.tell = func(ctx context.Context, name, reason string) {
@@ -177,12 +177,12 @@ func TestGitAutoDeployRefusalIsAnAlert(t *testing.T) {
 }
 
 type answering struct {
-	out web.GitAutoDeployResult
+	out deploys.AutoDeployResult
 	err error
 }
 
-func (*answering) AutoDeploys(*store.Stack) bool                     { return true }
-func (*answering) NoteGitAutoDeploy(string, web.GitAutoDeployStatus) {}
-func (a *answering) AutoDeployGit(context.Context, string) (web.GitAutoDeployResult, error) {
+func (*answering) AutoDeploys(*store.Stack) bool                   { return true }
+func (*answering) NoteAutoDeploy(string, deploys.AutoDeployStatus) {}
+func (a *answering) AutoDeployGit(context.Context, string) (deploys.AutoDeployResult, error) {
 	return a.out, a.err
 }

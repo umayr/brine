@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -55,6 +56,10 @@ type Service struct {
 	repos    *repos.Service
 	engine   string
 	timeout  time.Duration
+
+	// last is what the last Git auto-deploy pass of each stack came to.
+	lastMu sync.Mutex
+	last   map[string]AutoDeployStatus
 }
 
 // New returns a Service, and gives d.Requests and d.Dill the rules that need to
@@ -68,7 +73,7 @@ func New(d Deps) (*Service, error) {
 	case d.Hosts == nil:
 		return nil, errors.New("deploys need the hosts")
 	}
-	s := &Service{Requests: d.Requests, hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, engine: d.Engine, timeout: d.Timeout}
+	s := &Service{Requests: d.Requests, hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, engine: d.Engine, timeout: d.Timeout, last: map[string]AutoDeployStatus{}}
 	r := d.Requests
 	r.Approval = func(stack string) (*store.Approval, error) {
 		st, err := s.stacks.Get(stack)
