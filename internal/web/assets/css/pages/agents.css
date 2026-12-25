@@ -13,10 +13,14 @@
 .agent-copy { display: flex; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-2); }
 .agent-copy > code { flex: 1; min-width: 0; padding: var(--space-2); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-control); overflow-wrap: anywhere; }
 
-/* The stacks and choices show only while the role is Agent. */
-.agent-scope { grid-column: 1 / -1; display: grid; gap: var(--space-4); }
-.ui-form:not(:has(#token-role option[value="propose"]:checked)) .agent-scope { display: none; }
-.agent-stacks { max-height: 15rem; overflow: auto; }
+/* The stacks and choices show only while the role is Agent or Limited. */
+.agent-scope, .limit-scope { grid-column: 1 / -1; display: grid; gap: var(--space-4); }
+.token-stacks { grid-column: 1 / -1; max-height: 15rem; overflow: auto; }
+.ui-form:not(:has(#token-role option[value="propose"]:checked)) :is(.agent-scope, .agent-only),
+.ui-form:not(:has(#token-role option[value="limited"]:checked)) .limit-scope,
+.ui-form:not(:has(#token-role option:is([value="propose"], [value="limited"]):checked)) .token-stacks,
+.ui-form:has(#token-role option[value="limited"]:checked):has([name="all_stacks"]:checked) .token-stacks { display: none; }
+.limit-all, .token-days { display: flex; align-items: center; gap: var(--space-2); }
 
 .draft-page { display: grid; gap: var(--space-4); }
 .draft-page > * { min-width: 0; }

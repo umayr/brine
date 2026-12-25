@@ -75,6 +75,7 @@ var routeClasses = map[string]string{
 	"GET /settings/tokens":         "owner",
 	"POST /settings/tokens":        "owner",
 	"POST /settings/tokens/revoke": "owner",
+	"POST /settings/tokens/days":   "owner",
 	"GET /login":                   "public",
 	"POST /login":                  "public",
 	"GET /login/factor":            "public",

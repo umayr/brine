@@ -27,6 +27,7 @@ var Routes = map[string]Rule{
 	"POST /settings/general":       {"credentials.update", nil},
 	"POST /settings/tokens":        {"token.create", nil},
 	"POST /settings/tokens/revoke": {"token.revoke", nil},
+	"POST /settings/tokens/days":   {"token.default-days", nil},
 
 	// Agents. The object is the tool, which the handler notes: what a call holds
 	// is never recorded.

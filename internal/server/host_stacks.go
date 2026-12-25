@@ -8,8 +8,12 @@ import (
 	"slices"
 	"strings"
 
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/api"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
@@ -236,6 +240,7 @@ func (h hostStacks) run(r *http.Request, stack, actor string, automate func(ctx 
 			run.Snapshots = append(run.Snapshots, x.Operation+" "+name+": "+x.State)
 		}
 		for _, c := range hostdeploy.ResultOf(out.Record).GetChecks() {
+			checkShown(r.Context(), c)
 			run.Checks = append(run.Checks, api.HostCheck{ID: c.GetId(), Status: c.GetStatus(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), Detail: c.GetDetail(), Remedy: c.GetRemedy()})
 		}
 		switch out.Record.RollbackState() {
@@ -344,7 +349,7 @@ func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []en
 	if err != nil {
 		return none, "plan_refused", ""
 	}
-	out := api.HostUpdate{RequestID: rec.RequestID, Pulled: rec.PulledFirst(), NotPulled: review.Pulls.NotPulled, Platform: review.Pulls.Platform, Plan: json.RawMessage(rec.Plan)}
+	out := api.HostUpdate{RequestID: rec.RequestID, Pulled: rec.PulledFirst(), NotPulled: review.Pulls.NotPulled, Platform: review.Pulls.Platform, Plan: planShown(r.Context(), rec.Plan, plan)}
 	if out.Pulled {
 		out.Images = review.Pulls.Refs()
 		out.UpToDate = nothingToDo(plan) && !review.Unsettled
@@ -434,7 +439,34 @@ func (h hostStacks) Plan(r *http.Request, stack, actor string) (json.RawMessage,
 	if out.Record == nil || len(out.Record.Plan) == 0 {
 		return nil, "plan_refused", ""
 	}
-	return json.RawMessage(out.Record.Plan), "", ""
+	plan, err := hostdeploy.PlanOf(out.Record)
+	if err != nil {
+		return nil, "plan_refused", ""
+	}
+	return planShown(r.Context(), out.Record.Plan, plan), "", ""
+}
+
+// planShown is a plan's own JSON, sent, as ctx's request may see it.
+func planShown(ctx context.Context, sent json.RawMessage, plan *agentapi.DeployPlan) json.RawMessage {
+	if _, bound := auth.Bounds(ctx); !bound {
+		return sent
+	}
+	for _, c := range plan.GetChecks().GetItems() {
+		checkShown(ctx, c)
+	}
+	out, err := protojson.Marshal(plan)
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+// checkShown takes out of c what may name a container of another stack, which a
+// token for chosen stacks is not told.
+func checkShown(ctx context.Context, c *agentapi.PlanCheck) {
+	if _, bound := auth.Bounds(ctx); bound && c.GetStatus() != string(host.CheckPass) && (c.GetId() == host.CheckPort || c.GetId() == host.CheckData) {
+		c.Detail, c.Remedy = "The stack's page says what is in the way.", ""
+	}
 }
 
 // RunAcceptData is Run for accepting data a restore left unknown.

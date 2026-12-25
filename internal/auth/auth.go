@@ -1,7 +1,7 @@
 // Package auth provides Brine's authentication and roles: a login form with
 // server-side sessions, CSRF protection for cookie-authenticated requests, the
-// owner's API token, personal tokens with a role and an end date, and a
-// read-only key for metrics.
+// owner's API token, personal tokens with a role and an end date, tokens limited
+// to stacks, and a read-only key for metrics.
 package auth
 
 import (
@@ -54,10 +54,12 @@ type Authenticator struct {
 	tokenHash   []byte
 	metricsHash []byte // nil: no metrics key
 	management  *credentialManagement
-	people      *people    // nil: no personal tokens
-	factors     *factors   // nil: no second factors
-	oidc        *provider  // nil: no sign-in through a provider
-	routes      chi.Routes // see SetRoutes
+	people      *people                              // nil: no personal tokens
+	limited     *limitedTokens                       // nil: no limited tokens
+	stackMade   func(name string) (time.Time, error) // see SetStacks
+	factors     *factors                             // nil: no second factors
+	oidc        *provider                            // nil: no sign-in through a provider
+	routes      chi.Routes                           // see SetRoutes
 
 	noAuth bool
 	secure bool
@@ -112,6 +114,8 @@ type requestInfo struct {
 	holder string
 	// proposer is set for a token that only proposes changes.
 	proposer *Proposer
+	// limit is set for a limited token.
+	limit *Limit
 }
 
 // New creates an Authenticator. In NoAuth mode all requests are allowed and
@@ -248,6 +252,17 @@ func (a *Authenticator) serveToken(w http.ResponseWriter, r *http.Request, next 
 		next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "key", user: metricsActor})))
 		return
 	}
+	if info, expires, revoked, ok := a.limitedToken(token); ok {
+		if status, why := a.permitsLimited(r, info.limit); status != 0 {
+			noteIdentity(r.Context(), "bearer", info.user)
+			noteRole(r.Context(), info.role)
+			noteRefusal(r.Context())
+			writeJSONError(w, status, why)
+			return
+		}
+		serveBearer(w, r, next, info, expires, revoked)
+		return
+	}
 	actor, holder, role, proposer, expires, revoked, ok := a.personalToken(token)
 	if !ok {
 		noteRefusal(r.Context())
@@ -258,7 +273,13 @@ func (a *Authenticator) serveToken(w http.ResponseWriter, r *http.Request, next 
 		refuseRole(w, r, "bearer", actor, role)
 		return
 	}
-	ctx := withInfo(r.Context(), requestInfo{method: "bearer", user: actor, role: role, holder: holder, proposer: proposer})
+	serveBearer(w, r, next, requestInfo{method: "bearer", user: actor, role: role, holder: holder, proposer: proposer}, expires, revoked)
+}
+
+// serveBearer serves an admitted request of a token that ends at expires, or
+// with revoked.
+func serveBearer(w http.ResponseWriter, r *http.Request, next http.Handler, info requestInfo, expires time.Time, revoked context.Context) {
+	ctx := withInfo(r.Context(), info)
 	// A stream ends with its token. A change that was admitted finishes.
 	if !requiresCSRF(r.Method) {
 		ctx2, cancel := context.WithDeadline(ctx, expires)

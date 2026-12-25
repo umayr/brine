@@ -360,6 +360,9 @@ func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 	if err := authn.EnablePeople(cfg.DataDir); err != nil {
 		log.Printf("personal API tokens are not accepted and nobody can sign in through a provider: %v", err)
 	}
+	if err := authn.EnableLimitedTokens(cfg.DataDir); err != nil {
+		log.Printf("tokens limited to stacks are not accepted: %v", err)
+	}
 	if err := authn.EnableFactors(cfg.DataDir); err != nil {
 		log.Printf("nobody can sign in with the local password: %v: inspect the file, or stop Brine and remove the second factors with brine --reset-second-factor --data-dir %s", err, cfg.DataDir)
 	}

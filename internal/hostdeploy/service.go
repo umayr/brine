@@ -661,6 +661,10 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	if err != nil {
 		return nil, err
 	}
+	// Asked again under the lock: the name may be a later stack's by now.
+	if !auth.MayStack(ctx, in.Stack, born) {
+		return nil, ErrStackGone
+	}
 	if err := s.NotMoving(ctx, in.Stack); err != nil {
 		return nil, err
 	}
@@ -1600,6 +1604,9 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	born, err := s.known(in.Stack)
 	if err != nil {
 		return nil, err
+	}
+	if !auth.MayStack(ctx, in.Stack, born) {
+		return nil, ErrStackGone
 	}
 	if err := s.NotMoving(ctx, in.Stack); err != nil {
 		return nil, err

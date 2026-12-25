@@ -13,6 +13,7 @@ route it does not list is the owner's.
 | The metrics key | `GET /metrics` only, no query string ([metrics](metrics.md)) |
 | A viewer | What is running, logs, deploy history, saved-data lists, [runs](runs.md) and update notices. No source, variables, secrets or label values |
 | A deployer | Also: source, plan, deploy, update, start, stop, restart, down, jobs, backups now, planning and starting a run, Git pull, checking for newer images. A go back can also pause Git auto-deploy |
+| A limited token | The API routes [below](#limited-tokens), for the stacks it was made for. Nothing else |
 | An agent's token | `/api/agent/*` and, when switched on, `/mcp`, for the stacks it was made for ([below](#agents)). Nothing else |
 | The owner | Everything, including alerts, checks of unsaved text and starting from a Compose file, by browser session or owner API token |
 
@@ -47,6 +48,36 @@ Changing the sign-in does not revoke it. If `people.json` is damaged, unreadable
 or changed while Brine runs, no personal token is accepted, nobody signs in
 through the provider and Brine does not rewrite it, until it is restarted; the
 password, the API token and the metrics key still work.
+
+### Limited tokens
+
+A token of the kind **Limited** is for a script: chosen stacks, or all, and one
+right.
+
+| Right | Allows |
+| --- | --- |
+| read | The stacks and their containers, image updates found, snapshots, backups and runs |
+| plan | Also: plan, which shows the values a deploy would change, and check for newer images |
+| deploy | Also: update, start, stop, restart and run jobs |
+
+- It reaches only the routes listed in `internal/auth/limited.go`; any other is
+  refused, also one added later. So it never reads source, variables, secrets,
+  settings, hosts, images, metrics or the audit log, and never makes a token,
+  approves for a second person or accepts an agent's draft.
+- A stack is known by when it was made, not only by its name: one deleted and made
+  again is not in the token. Another stack gets the same `404` as one that does not
+  exist. Lists leave out other stacks, and runs that hold one. Where a plan finds a
+  port taken, a token for chosen stacks is not told by what.
+- What a host itself says when it refuses is passed on as it is, and can name what is
+  in the way.
+- It does no more than whoever made it may do now, and everything said of personal
+  tokens above holds for it. The list shows the day and hour it was last used.
+- The hashes are in `<data-dir>/limited-tokens.json`. If that is damaged, unreadable
+  or changed while Brine runs, only limited tokens stop. An older Brine does not read
+  the file, so it accepts none of them and keeps the others.
+
+An owner sets on the same page how long a new token is offered to last: 90 days
+unless changed, a year at most.
 
 ### Agents
 
@@ -246,7 +277,7 @@ after a successful deploy.
 ## Backups
 
 Drafts and the settings of the MCP server are not backed up, so it is off after a
-restore. Restoring a backup also restores `people.json`, so **revoked tokens work again**
+restore. Restoring a backup also restores `people.json` and `limited-tokens.json`, so **revoked tokens work again**
 until you revoke them once more. A backup contains credential hashes, the secret of [one-time codes](sign-in.md#a-second-factor), pairing and agent keys, Git credentials,
 registry logins and the webhook key with its signing secrets. **Treat it as secret** and encrypt it
 before it leaves the host. See [recovery](control-plane-recovery.md). After a

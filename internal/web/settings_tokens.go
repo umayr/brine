@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/umayr/brine/internal/auth"
@@ -14,32 +15,36 @@ type tokenSettingsData struct {
 	Tokens         []tokenRow
 	// Unreadable says people.json cannot be used, so whether there are tokens is
 	// unknown.
-	Unreadable  bool
-	Secret      string // a token just made, shown this once
-	SecretName  string
-	Error, Done string
+	Unreadable bool
+	// LimitedUnreadable says the same of the limited tokens.
+	LimitedUnreadable bool
+	Secret            string // a token just made, shown this once
+	SecretName        string
+	Error, Done       string
 	// Holders is set for an owner where others have tokens. CanMake is whether
 	// this session may make one now, and Password whether it must give one.
 	Holders, CanMake, Password bool
-	// Stacks are those a token for an agent can be for.
+	// Stacks are those a limited token, or one for an agent, can be for.
 	Stacks []tokenStack
+	// Days is how long a new token is offered to last, and Limited whether one
+	// is listed, whose last use is known.
+	Days    int
+	Limited bool
 }
 
 type tokenRow struct {
 	ID, Name, Role, Ends, Whose string
-	Scope                       string // of a token for an agent
+	Scope                       string // of a limited token, or one for an agent
+	Used                        string // of a limited token
 	Expired                     bool
 }
-
-// tokenLives are the end dates a new token is offered, in days.
-var tokenLives = map[string]int{"30": 30, "90": 90, "365": 365}
 
 func (h *Handler) tokenPage(w http.ResponseWriter, r *http.Request, status int, data *tokenSettingsData) {
 	data.pageData = pageData{Page: "settings"}
 	data.BrowserSession = auth.CookieAuthenticated(r)
 	if data.BrowserSession {
 		tokens, err := h.auth.Tokens(r)
-		data.Unreadable = err != nil
+		data.Unreadable, data.LimitedUnreadable, data.Days = err != nil, h.auth.LimitedUnreadable(), h.auth.TokenDays()
 		for _, t := range tokens {
 			whose := t.Person
 			if whose == "" {
@@ -47,13 +52,20 @@ func (h *Handler) tokenPage(w http.ResponseWriter, r *http.Request, status int, 
 			} else if auth.RoleOf(r) == auth.RoleOwner {
 				data.Holders = true
 			}
-			data.Tokens = append(data.Tokens, tokenRow{ID: t.ID, Name: t.Name, Role: tokenRole(t), Scope: tokenScope(t.Proposal), Ends: t.Expires.UTC().Format("2 Jan 2006"), Expired: t.Expired, Whose: whose})
+			row := tokenRow{ID: t.ID, Name: t.Name, Role: tokenRole(t), Scope: tokenScope(t), Ends: t.Expires.UTC().Format("2 Jan 2006"), Expired: t.Expired, Whose: whose, Used: "not recorded"}
+			if t.Limit != nil {
+				data.Limited, row.Used = true, "never"
+				if !t.Used.IsZero() {
+					row.Used = t.Used.UTC().Format("2 Jan 2006, 15:00 UTC")
+				}
+			}
+			data.Tokens = append(data.Tokens, row)
 		}
 		person, fresh := h.auth.Person(r) != "", h.auth.FreshSignIn(r)
 		// Someone without the owner password signs in again instead.
 		data.Password = !person || (!fresh && auth.RoleOf(r) == auth.RoleOwner)
 		data.CanMake = !person || fresh || data.Password
-		if data.CanMake && auth.RoleOf(r) == auth.RoleOwner {
+		if data.CanMake {
 			data.Stacks = h.tokenStacks()
 		}
 	}
@@ -72,13 +84,19 @@ func (h *Handler) settingsTokens(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
 	name := r.PostFormValue("name")
 	role, _ := auth.ParseRole(r.PostFormValue("role"))
-	days := tokenLives[r.PostFormValue("days")]
+	days, _ := strconv.Atoi(r.PostFormValue("days"))
+	if days > 365 { // refused below, before it can overflow
+		days = 0
+	}
 	life := time.Duration(days) * 24 * time.Hour
 	var secret string
 	var err error
-	if r.PostFormValue("role") == "propose" {
+	switch r.PostFormValue("role") {
+	case "propose":
 		secret, err = h.createAgentToken(r, name, life)
-	} else {
+	case "limited":
+		secret, err = h.createLimitedToken(r, name, life)
+	default:
 		secret, err = h.auth.CreateToken(r, r.PostFormValue("password"), name, role, life)
 	}
 	if err != nil {
@@ -86,6 +104,39 @@ func (h *Handler) createToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.tokenPage(w, r, http.StatusOK, &tokenSettingsData{Secret: secret, SecretName: name})
+}
+
+func (h *Handler) createLimitedToken(r *http.Request, name string, life time.Duration) (string, error) {
+	right, _ := auth.ParseRight(r.PostFormValue("right"))
+	limit := auth.Limit{Right: right, All: r.PostFormValue("all_stacks") == "on"}
+	if !limit.All {
+		var ok bool
+		if limit.Stacks, ok = h.boundStacks(r.PostForm["stack"]); !ok {
+			return "", auth.ErrLimit
+		}
+	}
+	return h.auth.CreateLimitedToken(r, r.PostFormValue("password"), name, limit, life)
+}
+
+// boundStacks are the stacks of those names as they are now.
+func (h *Handler) boundStacks(names []string) (out []auth.BoundStack, ok bool) {
+	for _, name := range names {
+		st, err := h.store.Get(name)
+		if err != nil {
+			return nil, false
+		}
+		out = append(out, auth.BoundStack{Name: st.Name, Made: st.CreatedAt})
+	}
+	return out, true
+}
+
+func (h *Handler) saveTokenDays(w http.ResponseWriter, r *http.Request) {
+	days, _ := strconv.Atoi(r.PostFormValue("days"))
+	if err := h.auth.SetTokenDays(r, days); err != nil {
+		h.tokenPage(w, r, tokenStatus(err), &tokenSettingsData{Error: sentence(err.Error()) + "."})
+		return
+	}
+	h.tokenPage(w, r, http.StatusOK, &tokenSettingsData{Done: "Saved."})
 }
 
 func (h *Handler) revokeToken(w http.ResponseWriter, r *http.Request) {
@@ -100,7 +151,7 @@ func tokenStatus(err error) int {
 	switch {
 	case errors.Is(err, auth.ErrCredentialSession), errors.Is(err, auth.ErrCredentialPassword), errors.Is(err, auth.ErrSignInAgain):
 		return http.StatusForbidden
-	case errors.Is(err, auth.ErrTokenInput), errors.Is(err, auth.ErrProposal), errors.Is(err, auth.ErrTokenLimit):
+	case errors.Is(err, auth.ErrTokenInput), errors.Is(err, auth.ErrProposal), errors.Is(err, auth.ErrLimit), errors.Is(err, auth.ErrTokenDays), errors.Is(err, auth.ErrTokenLimit):
 		return http.StatusBadRequest
 	case errors.Is(err, auth.ErrTokenNotFound):
 		return http.StatusNotFound

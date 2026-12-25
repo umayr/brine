@@ -107,12 +107,17 @@ func (h *stackHandler) list(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Stack list unavailable; check local stack storage")
 		return
 	}
-	metadata := slices.Clone(stacks)
-	for i, stack := range stacks {
-		metadata[i] = stackReadMetadata(stack)
+	metadata := slices.Clone(stacks)[:0]
+	for _, stack := range stacks {
+		if auth.MayStack(r.Context(), stack.Name, stack.CreatedAt) {
+			metadata = append(metadata, stackReadMetadata(stack))
+		}
 	}
+	// Which stack an unreadable one is, is not known, so a token for chosen
+	// stacks is not told of any.
+	_, bound := auth.Bounds(r.Context())
 	unreadable, ok := h.store.(store.UnreadableStacks)
-	if !ok {
+	if !ok || bound {
 		writeJSON(w, http.StatusOK, metadata)
 		return
 	}
