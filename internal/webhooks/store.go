@@ -168,7 +168,8 @@ func Open(cfg Config) (*Service, error) {
 		return nil, errStorage
 	}
 	f.Close()
-	u := url.URL{Scheme: "file", Path: path}
+	pragmas := []string{"busy_timeout(5000)", "journal_mode(WAL)", "synchronous(FULL)", "foreign_keys(ON)"}
+	u := url.URL{Scheme: "file", Path: path, RawQuery: url.Values{"_pragma": pragmas}.Encode()}
 	db, e := sql.Open("sqlite", u.String())
 	if e != nil {
 		fail()
@@ -267,10 +268,6 @@ func (s *Service) Close() error {
 }
 
 const schema = `
-PRAGMA journal_mode=WAL;
-PRAGMA synchronous=FULL;
-PRAGMA foreign_keys=ON;
-PRAGMA busy_timeout=5000;
 CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY,value BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS endpoints(id TEXT PRIMARY KEY, config BLOB NOT NULL, secret BLOB NOT NULL);
 CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY, payload BLOB NOT NULL, created INTEGER NOT NULL);

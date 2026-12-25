@@ -3,6 +3,7 @@ package webhooks
 import (
 	"bytes"
 	"context"
+	"database/sql/driver"
 	"errors"
 	"os"
 	"path/filepath"
@@ -214,5 +215,24 @@ func TestStorageRejectsSymlinksAndPermissions(t *testing.T) {
 				t.Fatal("unsafe path accepted")
 			}
 		})
+	}
+}
+
+// database/sql opens another connection when it gives one up.
+func TestAnotherConnectionIsSetUpAlike(t *testing.T) {
+	s := testService(t, 10)
+	conn, e := s.db.Conn(context.Background())
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = conn.Raw(func(any) error { return driver.ErrBadConn }); !errors.Is(e, driver.ErrBadConn) {
+		t.Fatal(e)
+	}
+	conn.Close()
+	for pragma, want := range map[string]string{"foreign_keys": "1", "synchronous": "2", "busy_timeout": "5000", "journal_mode": "wal"} {
+		var got string
+		if e := s.db.QueryRow("PRAGMA " + pragma).Scan(&got); e != nil || got != want {
+			t.Errorf("%s is %q, want %q (%v)", pragma, got, want, e)
+		}
 	}
 }
