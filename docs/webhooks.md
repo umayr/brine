@@ -61,9 +61,9 @@ repository](git.md#another-address-branch-or-folder) (`repository_moved`). **A s
 
 A time is queued when it comes and **may start up to an hour late**; one request
 per stack at a time, two stacks at a time on each target (backups aside). A time
-missed while Brine was down runs if Brine returns within the hour; after that, or
-on a clock jump forward, it is recorded as not run. A repeated autumn hour runs
-once, and after a long outage only the newest missed time is recorded. A queued
+missed while Brine was down runs if Brine returns within the hour; after that it
+is recorded as not run. One in the hour the clocks skip in spring runs right after
+it, a repeated autumn hour runs once, and after a long outage only the newest missed time is recorded. A queued
 request not started within an hour is never sent later. Disabled or expired
 triggers record nothing. See also [stack backups](stack-backups.md),
 [runs](runs.md) and [updates by themselves](deploying.md#updates-by-themselves),

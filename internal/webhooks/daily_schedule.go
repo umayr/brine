@@ -8,8 +8,8 @@ import (
 )
 
 // DailySchedule runs in a named IANA zone. A time may start up to LateLimit
-// late; a minute the clocks skip is never made up. Both occurrences of a
-// repeated DST minute share one durable local-date key.
+// late; one the clocks skip is the first minute after the gap. Both occurrences
+// of a repeated DST minute share one durable local-date key.
 type DailySchedule struct {
 	At   string `json:"at"`
 	Zone string `json:"zone"`
@@ -38,22 +38,31 @@ func (s DailySchedule) location() (*time.Location, error) {
 	return loc, nil
 }
 
-// Latest is the newest of the daily times that is not after now. skipped means
-// the clocks went forward over that day's time, so it has no such minute.
-func (s DailySchedule) Latest(now time.Time) (slot time.Time, skipped bool, e error) {
+// Latest is the newest of the daily times that is not after now.
+func (s DailySchedule) Latest(now time.Time) (time.Time, error) {
 	loc, e := s.location()
 	if e != nil {
-		return slot, false, e
+		return time.Time{}, e
 	}
 	at, e := time.Parse("15:04", s.At)
 	if e != nil {
-		return slot, false, ErrInvalid
+		return time.Time{}, ErrInvalid
 	}
 	local := now.In(loc)
 	for day := local.Day(); ; day-- {
-		slot = time.Date(local.Year(), local.Month(), day, at.Hour(), at.Minute(), 0, 0, loc)
+		slot := time.Date(local.Year(), local.Month(), day, at.Hour(), at.Minute(), 0, 0, loc)
+		// Where the day has no such minute, Date gives one before or after the
+		// change of the clocks.
+		if slot.Format("15:04") != s.At {
+			start, end := slot.ZoneBounds()
+			if slot.Sub(start) < 24*time.Hour {
+				slot = start
+			} else {
+				slot = end
+			}
+		}
 		if !slot.After(now) {
-			return slot, slot.Format("15:04") != s.At, nil
+			return slot, nil
 		}
 	}
 }

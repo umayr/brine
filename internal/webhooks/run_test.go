@@ -174,7 +174,7 @@ func TestScheduleTimeThatPassedUnseen(t *testing.T) {
 	}
 }
 
-func TestScheduleTheClocksSkippedLeavesARecord(t *testing.T) {
+func TestScheduleTheClocksSkippedRunsAfterTheGap(t *testing.T) {
 	ctx := context.Background()
 	s := testService(t, 10)
 	now := time.Date(2030, 3, 9, 12, 0, 0, 0, time.UTC)
@@ -187,7 +187,7 @@ func TestScheduleTheClocksSkippedLeavesARecord(t *testing.T) {
 	if e := s.queueSchedules(ctx, now); e != nil {
 		t.Fatal(e)
 	}
-	if got := newest(t, s, tr.ID); got.Status != "cancelled" || got.Reason != "schedule_clock_skipped" {
+	if got := newest(t, s, tr.ID); got.Status != "accepted" || got.Reason != "schedule_due" {
 		t.Fatalf("%+v", got)
 	}
 }

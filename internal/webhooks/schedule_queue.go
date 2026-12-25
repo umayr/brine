@@ -53,7 +53,7 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 			}
 			continue
 		}
-		slot, skipped, e := t.Schedule.Latest(now)
+		slot, e := t.Schedule.Latest(now)
 		if e != nil {
 			return errStorage
 		}
@@ -82,8 +82,6 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 		}
 		r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: key, Status: "cancelled", Binding: t, CreatedAt: slot.UTC(), UpdatedAt: now}
 		switch {
-		case skipped:
-			r.Reason = "schedule_clock_skipped"
 		case now.Sub(slot) > LateLimit:
 			r.Reason = "schedule_missed"
 		case unresolved > 0:

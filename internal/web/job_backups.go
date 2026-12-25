@@ -61,7 +61,6 @@ var backupReasons = map[string]string{
 	"schedule_busy":               "An earlier request for this stack has no confirmed outcome.",
 	"schedule_missed":             "Brine was not running, or not watching, within an hour of the scheduled time.",
 	"queued_too_long":             "It could not start within an hour, so it was not sent.",
-	"schedule_clock_skipped":      "The clocks went forward over the scheduled time.",
 	"schedule_queue_full":         "Too many requests were queued.",
 	"trigger_changed":             "The schedule changed before it ran.",
 	"trigger_revoked":             "The schedule changed before it ran.",

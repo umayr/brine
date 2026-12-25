@@ -654,15 +654,13 @@ func (s *Service) due(ctx context.Context) {
 		if r.Run.Schedule == nil {
 			continue
 		}
-		slot, clock, err := r.Run.Schedule.Latest(now)
+		slot, err := r.Run.Schedule.Latest(now)
 		key := slot.Format("2006-01-02")
 		if err != nil || !r.Run.UpdatedAt.Before(slot) || r.Slot >= key {
 			continue
 		}
 		e := s.execution(r, true, Person{})
 		switch {
-		case clock:
-			e.Reason = "schedule_clock_skipped"
 		case now.Sub(slot) > webhooks.LateLimit:
 			e.Reason = "schedule_missed"
 		case r.view().Active():

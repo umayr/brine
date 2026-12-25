@@ -112,7 +112,7 @@ func inOrder(all, given []string) ([]string, bool) {
 // One that ends no later than it begins ends the next day, and its day is the
 // one it began on.
 func (t Trigger) window(now time.Time) (start time.Time, open bool) {
-	start, _, e := t.Schedule.Latest(now)
+	start, e := t.Schedule.Latest(now)
 	until, parsed := time.Parse("15:04", t.Until)
 	if e != nil || parsed != nil {
 		return start, false
