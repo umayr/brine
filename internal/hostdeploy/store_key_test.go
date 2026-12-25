@@ -52,10 +52,14 @@ func TestNoKeyIsMadeBesideRecords(t *testing.T) {
 	}
 }
 
-// Removing images leaves its own records in the folder, which need no key.
-func TestTheKeyIsMadeBesideImageRemovals(t *testing.T) {
+// What is there before the first record needs no key: the images removed, and
+// what a host noted of a stack.
+func TestTheKeyIsMadeBesideWhatIsNoRecord(t *testing.T) {
 	s := NewStore(t.TempDir())
 	if err := os.MkdirAll(s.removalDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.saveNoted("web", Noted{Items: []Unknown{{}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Digest(nil); err != nil {

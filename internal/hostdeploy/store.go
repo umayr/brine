@@ -374,9 +374,16 @@ func (s *Store) digestKey() ([]byte, error) {
 		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
 	}
 	// A request that was reviewed with an earlier key cannot be checked without
-	// it, so a missing key beside records means they are unreadable.
-	if stacks, err := s.Stacks(); err != nil || len(stacks) > 0 {
+	// it, so a missing key beside records means they are unreadable. A stack's
+	// folder can come before its first record, for what its host notes there.
+	stacks, err := s.Summary()
+	if err != nil {
 		return nil, ErrUnreadable
+	}
+	for _, records := range stacks {
+		if records[0] > 0 {
+			return nil, ErrUnreadable
+		}
 	}
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
