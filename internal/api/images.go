@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	cerrdefs "github.com/containerd/errdefs"
@@ -99,31 +98,11 @@ func (h *imageHandler) pull(w http.ResponseWriter, r *http.Request) {
 // streamPull sends the pull's progress as events, then a done event, or a
 // stream-error event when the progress broke off.
 func streamPull(w http.ResponseWriter, rc io.Reader, broken string) {
-
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-
-	flusher, canFlush := w.(http.Flusher)
-
-	scanner := bufio.NewScanner(rc)
-	for scanner.Scan() {
-		line := scanner.Text()
-		fmt.Fprintf(w, "data: %s\n\n", line)
-		if canFlush {
-			flusher.Flush()
-		}
-	}
-	if scanner.Err() != nil {
+	if err := streamLines(w, rc); err != nil {
 		fmt.Fprintf(w, "event: stream-error\ndata: %s\n\n", broken)
-	} else {
-		fmt.Fprint(w, "event: done\ndata: pull complete\n\n")
+		return
 	}
-	if canFlush {
-		flusher.Flush()
-	}
+	fmt.Fprint(w, "event: done\ndata: pull complete\n\n")
 }
 
 func (h *imageHandler) remove(w http.ResponseWriter, r *http.Request) {
