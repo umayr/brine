@@ -411,8 +411,15 @@ func (h *Handler) UpdatePull(ctx context.Context, name, actor string, logins []e
 // the stack's host, saves data as a review would, and applies, with rollback as
 // the stack's setting chooses. An image that needs a login Brine has not saved
 // stops it, as there is nobody to give one. It sends nothing when nothing is
-// newer.
+// newer, or when the stack is stopped.
 func (h *Handler) AutomateUnattendedUpdate(ctx context.Context, name, actor string, before func() error) (hostdeploy.AutomateResult, error) {
+	st, err := h.store.Get(name)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	if err := h.leaveStopped(ctx, st); err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
 	return h.automateUpdate(ctx, name, actor, nil, before)
 }
 

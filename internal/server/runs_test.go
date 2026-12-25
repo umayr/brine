@@ -470,3 +470,29 @@ func TestRunUpdateJudgesAgainBeforeItsTurn(t *testing.T) {
 		t.Errorf("not read: %+v applies=%d", step, host.applies)
 	}
 }
+
+// So does an update by a schedule or a webhook, with no alert.
+func TestTriggeredUpdateLeavesAStoppedStack(t *testing.T) {
+	for name, c := range map[string]struct {
+		containers []*agentapi.Container
+		unlisted   bool
+		reason     string
+	}{
+		"stopped":       {containers: []*agentapi.Container{exampleContainer("web", "exited", "Exited (143) 1 hour ago")}, reason: webhooks.ReasonStackStopped},
+		"no containers": {reason: webhooks.ReasonStackStopped},
+		"not read":      {unlisted: true, reason: "host_unavailable"},
+		"crashed":       {containers: []*agentapi.Container{exampleContainer("web", "exited", "Exited (1) 1 hour ago")}},
+	} {
+		for _, schedule := range []*webhooks.DailySchedule{nil, {At: "03:00", Zone: "UTC"}} {
+			_, d, host, tr := hostAutomationRig(t)
+			host.actions, host.images = []string{"up", "pull", "recover"}, &agentapi.PlanImages{}
+			running(t, d, host, tr)
+			host.existing, host.unlisted = c.containers, c.unlisted
+			tr.Action, tr.Schedule = webhooks.ActionUpdate, schedule
+			got := run(d, tr, "second")
+			if got.Reason != c.reason || (c.reason == "") != (host.applies == 1) {
+				t.Errorf("%s, schedule %t: %+v, applies %d", name, schedule != nil, got, host.applies)
+			}
+		}
+	}
+}

@@ -29,6 +29,7 @@ func TestUnattendedUpdatePullsThenApplies(t *testing.T) {
 			r.post("/web/stacks/web/host/apply", url.Values{"request": {all[0].RequestID}, "take_over": {"on"}})
 		}
 		r.host.pulled = nil
+		r.host.existing = []*agentapi.Container{{Id: "web", Name: "web-web", Stack: "web", State: "running", Status: "Up 1 hour", Labels: map[string]string{"dill.stack": "web", "dill.service": "web"}}}
 		return r
 	}
 	for _, target := range []string{"paired", "local"} {

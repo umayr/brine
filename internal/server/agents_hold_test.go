@@ -56,6 +56,14 @@ func newHoldRig(t *testing.T) *holdRig {
 }
 
 func (rig *holdRig) execute(tr webhooks.Trigger) webhooks.TriggerResult {
+	// An update leaves a stopped stack alone, which is not what is asked here.
+	if tr.Action == webhooks.ActionUpdate {
+		up := exampleContainer("web", "running", "Up 1 hour")
+		up.Name, up.Stack, up.Labels["dill.stack"] = "app-web", "app", "app"
+		before := rig.host.existing
+		rig.host.existing = []*agentapi.Container{up}
+		defer func() { rig.host.existing = before }()
+	}
 	rig.calls++
 	id := fmt.Sprint("run-", rig.calls)
 	return rig.d.Execute(rig.t.Context(), tr, webhooks.IncomingRequest{ID: id, TriggerID: tr.ID, IdempotencyKey: id, BackupID: id})

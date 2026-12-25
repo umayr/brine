@@ -1,12 +1,13 @@
 package web
 
-// An update that nobody asked of this one stack, by a run or a rule, leaves a
-// stopped stack stopped.
+// An update that nobody pressed on the stack's page, by a run, a rule, a schedule
+// or a webhook, leaves a stopped stack stopped.
 
 import (
 	"context"
 
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // Why such an update passes a stack over.
@@ -53,4 +54,15 @@ func (h *Handler) UpdateState(ctx context.Context, st *store.Stack) (why string,
 		return StackNotRead, false
 	}
 	return "", crashed
+}
+
+// leaveStopped refuses an unattended update of a stack that is not to be updated.
+func (h *Handler) leaveStopped(ctx context.Context, st *store.Stack) error {
+	switch why, _ := h.UpdateState(ctx, st); why {
+	case StackNotRead:
+		return ruleStop("host_unavailable")
+	case StackStopped, StackNoContainers:
+		return ruleStop(webhooks.ReasonStackStopped)
+	}
+	return nil
 }

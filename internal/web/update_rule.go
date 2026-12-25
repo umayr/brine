@@ -253,11 +253,8 @@ func (h *Handler) AutomateRuleUpdate(ctx context.Context, name, actor string, ru
 	case change.Step == webhooks.StepUnclear:
 		return none, ruleStop("check_cannot_tell")
 	}
-	switch why, _ := h.UpdateState(ctx, st); why {
-	case StackNotRead:
-		return none, ruleStop("host_unavailable")
-	case StackStopped, StackNoContainers:
-		return none, ruleStop(webhooks.ReasonStackStopped)
+	if err := h.leaveStopped(ctx, st); err != nil {
+		return none, err
 	}
 	// A tag that moved since the check has not waited, so it is asked once more.
 	// A host or a registry that does not answer is tried again in the same
