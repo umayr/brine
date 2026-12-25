@@ -255,6 +255,20 @@ func TestRewrittenHistoryWaits(t *testing.T) {
 	if repo, _ := r.s.Get(id); !repo.Rewritten || strings.Contains(r.read("web", "compose.pkl"), "rewritten") {
 		t.Fatalf("%+v", repo)
 	}
+	// While the remote does not answer nothing is taken, so the stack goes on
+	// deploying by itself.
+	if err := os.Rename(r.origin, r.origin+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.UseRemote(context.Background(), id); err == nil {
+		t.Fatal("a remote that is away was taken")
+	}
+	if st, _ := r.stacks.Get("web"); !st.Git.AutoDeploy {
+		t.Error("auto-deploy was turned off though nothing was taken")
+	}
+	if err := os.Rename(r.origin+".away", r.origin); err != nil {
+		t.Fatal(err)
+	}
 	if err := r.s.UseRemote(context.Background(), id); err != nil {
 		t.Fatal(err)
 	}

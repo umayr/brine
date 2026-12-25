@@ -359,6 +359,20 @@ func (s *Service) fetch(ctx context.Context, id string, again bool) (Repository,
 // UseRemote takes a branch whose history was replaced. The stacks added from
 // the repository stop deploying by themselves, so that a person looks first.
 func (s *Service) UseRemote(ctx context.Context, id string) error {
+	defer s.hold(id)()
+	r, err := s.Get(id)
+	if err != nil {
+		return err
+	}
+	dir := s.checkout(id)
+	review, err := s.git.ReviewRemote(ctx, dir, r.Branch)
+	if err == nil {
+		_, err = s.git.UseRemote(fetching(ctx, &r, true), dir, r.Branch, review.Token, func() error { return s.stopAutoDeploys(id) })
+	}
+	return s.fetched(ctx, &r, true, err)
+}
+
+func (s *Service) stopAutoDeploys(id string) error {
 	using, err := s.Using(id)
 	if err != nil {
 		return err
@@ -373,17 +387,7 @@ func (s *Service) UseRemote(ctx context.Context, id string) error {
 			return fmt.Errorf("auto-deploy of %s could not be turned off, so nothing was taken", st.Name)
 		}
 	}
-	defer s.hold(id)()
-	r, err := s.Get(id)
-	if err != nil {
-		return err
-	}
-	dir := s.checkout(id)
-	review, err := s.git.ReviewRemote(ctx, dir, r.Branch)
-	if err == nil {
-		_, err = s.git.UseRemote(fetching(ctx, &r, true), dir, r.Branch, review.Token, nil)
-	}
-	return s.fetched(ctx, &r, true, err)
+	return nil
 }
 
 // fetched records what a fetch came to. The caller holds the repository.
