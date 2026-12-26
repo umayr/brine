@@ -169,7 +169,7 @@ func (p *PodmanEngine) openProbe(probe, stack string) openArchive {
 		if podmanNotFound(err) {
 			if m.Type == "volume" {
 				// The probe has an empty stand-in for a volume that does not exist.
-				if v, err := podmanvolumes.Inspect(p.operationContext(ctx), m.EngineName(stack), nil); podmanNotFound(err) {
+				if v, err := podmanvolumes.Inspect(p.operationContext(ctx), m.EngineName(stack), nil); podmanNoVolume(err) {
 					return nil, errNoMarker
 				} else if err != nil {
 					return nil, err
