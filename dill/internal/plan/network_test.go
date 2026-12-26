@@ -285,6 +285,26 @@ func TestHostnameAliasIsNotDrift(t *testing.T) {
 	}
 }
 
+// The container's own name is left out of what the engine lists, unless the
+// recipe asks for it as an alias.
+func TestTheContainersNameAsAnAlias(t *testing.T) {
+	const name = netStack + "_web"
+	for _, tc := range []struct {
+		asked, live []string
+		want        ChangeKind
+	}{
+		{[]string{name, "api"}, []string{name, "api"}, KindNoop},
+		{[]string{"api"}, []string{name, "api"}, KindNoop},
+		{[]string{name, "api"}, []string{"api"}, KindRecreate},
+	} {
+		cfg := netCfg(config.NetworkAttachment{Network: "shared", Aliases: tc.asked})
+		p := planFor(t, cfg, &networkEngine{live: liveFor(t, cfg, att("lab-shared", tc.live...))})
+		if p.Changes[0].Kind != tc.want {
+			t.Errorf("asked %q, live %q: want %v, got %+v", tc.asked, tc.live, tc.want, p.Changes[0])
+		}
+	}
+}
+
 func TestFixedAddressPlan(t *testing.T) {
 	lan := []config.NetworkDeclaration{{Name: "back", Ownership: config.NetworkManaged,
 		IPv4: &config.Subnet{Subnet: "10.0.0.0/24", Gateway: "10.0.0.1"}}}
