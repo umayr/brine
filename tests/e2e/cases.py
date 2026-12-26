@@ -783,7 +783,8 @@ def upgrade(case):
     def schema_of(image):
         """the schema that a Brine gives its new stacks, as an owner's recipe names it"""
         return case.engine.run("run", "--rm", "--network", "none", image, "--print-schema")
-    dual = case.engine.kind == "docker" or bool(case.options.paired)
+
+    dual =case.engine.kind == "docker" or bool(case.options.paired)
     brine = Brine(case, previous, agents=dual)
     brine.start()
     stacks, host = [], None
