@@ -83,13 +83,18 @@ func TestHostApplySteps(t *testing.T) {
 	check("unhealthy", up(runs(stays, health("false"))), host.OutcomeFailed, "boot [redacted]",
 		"checking done", "replacing web done", "health web failed unhealthy", "returning web done")
 
-	check("exits", up(runs("echo dying of $K; exit 3", "")), host.OutcomeFailed, "dying of [redacted]",
-		"checking done", "replacing web done", "waiting web failed exited 3", "returning web done")
+	// Its health check is still to pass when it ends: without one it could be seen
+	// running first, which is all that it would be waited for.
+	unsettled := strings.Replace(health("false"), "retries = 2", "retries = 60", 1)
+	check("exits", up(runs("echo dying of $K; exit 3", unsettled)), host.OutcomeFailed, "dying of [redacted]",
+		"checking done", "replacing web done", "health web failed exited 3", "returning web done")
 
-	// Its health check is still to pass when it is killed.
-	hungry := strings.Replace(health("false"), "retries = 2", "retries = 60", 1)
-	check("out of memory", up(runs("echo dying; exec tail /dev/zero", "memLimit = 16.mib; "+hungry)), host.OutcomeFailed, "dying",
-		"checking done", "replacing web done", "health web failed out_of_memory 137", "returning web done")
+	killed, why := up(runs("echo dying; exec tail /dev/zero", "memLimit = 16.mib; "+unsettled)), "out_of_memory 137"
+	if f.bin == "podman" && slices.Contains(saidSteps(killed.Steps), "health web failed exited 137") {
+		why = "exited 137" // Podman does not always notice what killed it.
+	}
+	check("out of memory", killed, host.OutcomeFailed, "dying",
+		"checking done", "replacing web done", "health web failed "+why, "returning web done")
 
 	check("no image", up(strings.Replace(runs(stays, ""), applyImage, "127.0.0.1:1/none:1", 1)), host.OutcomeDeclined, "",
 		"checking done", "pulling failed image_unavailable")
@@ -102,8 +107,8 @@ func TestHostApplySteps(t *testing.T) {
 		return r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/rename") && !strings.Contains(r.URL.Query().Get("name"), "previous")
 	}, true, 0)
 	cut.armed.Store(true)
-	lost := up(runs("exit 5", ""))
+	lost := up(runs("exit 5", unsettled))
 	cut.armed.Store(false)
 	check("lost", lost, host.OutcomeUnknown, "",
-		"checking done", "replacing web done", "waiting web failed exited 5", "returning web unknown engine_unavailable")
+		"checking done", "replacing web done", "health web failed exited 5", "returning web unknown engine_unavailable")
 }

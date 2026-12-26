@@ -35,7 +35,7 @@ func TestHostStackOverviewShowsTheHostsEngine(t *testing.T) {
 	if !strings.Contains(body, "This Pkl declares docker, but edge runs podman.") || !strings.Contains(body, "Plan is disabled until the file matches the host's engine.") {
 		t.Fatalf("docker stack on a podman host: %s", body)
 	}
-	if !strings.Contains(body, "update config.engine to match the host's engine first.") {
+	if !strings.Contains(body, "change the recipe's engine to the host's first.") {
 		t.Fatalf("screen-reader reason: %s", body)
 	}
 	plan := body[strings.Index(body, `id="host-plan-button"`):]

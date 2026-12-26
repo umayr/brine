@@ -20,7 +20,6 @@ var version = "dev"
 const starterConfig = `
 
 name = "myapp"
-engine = "podman" // or "docker"
 services {
   ["web"] {
     image = "docker.io/library/nginx:alpine"

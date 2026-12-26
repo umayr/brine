@@ -288,8 +288,8 @@ flag or environment is changed there instead. A
    }
    ```
 
-   `engine` must be the target's engine, or Brine refuses to plan. Keep
-   `config.name` equal to the stack's name: Brine deploys under the stack's name
+   `engine` can be left out; Brine refuses to plan one that is not the target's.
+   Keep `name` equal to the stack's name: Brine deploys under the stack's name
    either way, but refuses a different one when the stack has secrets. Change
    `published` if Brine is on port 8080.
 

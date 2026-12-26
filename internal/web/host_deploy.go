@@ -707,7 +707,7 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 	rec, err := h.Deploys.Review(r.Context(), stack, in, &notes)
 	switch timeout := (*hostdeploy.TimeoutError)(nil); {
 	case errors.Is(err, deploys.ErrEngine):
-		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: h.hostEngineAlignment(stack).Warning + " Update config.engine before planning. Nothing was sent."})
+		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: h.hostEngineAlignment(stack).Warning + " Change the recipe's engine before planning. Nothing was sent."})
 		return
 	case errors.Is(err, deploys.ErrVariables):
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Variables unavailable", Text: "Nothing was sent."})
