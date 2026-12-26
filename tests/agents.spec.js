@@ -170,7 +170,8 @@ test('The stack and Attention lead to a draft, which shows what it asks for and 
   await expect(page.locator('#plan-result')).toContainText('An agent wrote this stack\'s files');
   await expect(page.locator('#plan-result')).toContainText('found the stack\'s containers by their labels');
   await fitsEverywhere(page, 'stop while held');
-  // The other draft was made from the files before.
+  // The other draft was made from the files before; Overview still says so.
+  await page.getByRole('tab', { name: 'Overview' }).click();
   await expect(alert).toContainText('Draft to review');
   await alert.getByRole('link', { name: 'Review' }).click();
   await expect(page.locator('#draft-blocked')).toContainText('Cannot be accepted');
