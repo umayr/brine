@@ -164,9 +164,8 @@ test('an unreadable source is listed as unavailable while the others render', as
 
 test('reachable from the nav, the palette and the stack page', async ({ browser }) => {
   const { page, context } = await open(browser, 'full', '/stacks/media');
-  await expect(page.locator('#stack-activity-link')).toHaveText('All activity for this stack');
-  await page.locator('#stack-details > summary').click();
-  await page.locator('#stack-activity-link').click();
+  await page.locator('h1 .ui-opens').click();
+  await page.getByRole('link', { name: 'All activity for this stack' }).click();
   await expect(page).toHaveURL(/\/activity\?stack=media$/);
   await page.getByRole('button', { name: 'Other pages' }).or(page.locator('summary[aria-label="Other pages"]')).first().click();
   await expect(page.getByRole('navigation', { name: 'Other pages' }).getByRole('link', { name: 'Activity' })).toHaveAttribute('aria-current', 'page');

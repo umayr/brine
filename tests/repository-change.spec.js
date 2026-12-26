@@ -109,7 +109,7 @@ test('what is typed waits as a pending change', async () => {
   await expect(page.getByRole('button', { name: 'Set as entrypoint' })).toHaveCount(0);
   await type('\n// mine\n');
   const news = page.locator('#stack-change');
-  await expect(news).toContainText('Pending change, not in the repository yet');
+  await expect(news).toContainText('Change not pushed');
   await expect(page.locator('#stack-source')).not.toContainText('// mine');
   await fits('stack');
   await page.goto(base + '/stacks/web/edit');

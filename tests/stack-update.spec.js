@@ -71,14 +71,12 @@ for (const theme of ['dark', 'light']) {
       return route.fulfill({ contentType: 'text/html', body: '<div>Automatic deploy setting saved</div>' });
     });
     await open(page);
-    await page.locator('#stack-details > summary').click();
-    const section = page.locator('dd', { has: page.locator('#stack-auto-deploys-now') });
-    await section.getByRole('button', { name: /if they fail/ }).click();
-    const box = section.getByRole('checkbox', { name: 'Put the old containers back if an automatic deploy fails' });
-    const save = section.getByRole('button', { name: 'Save rollback setting' });
+    await page.locator('h1 .ui-opens').click();
+    await page.getByRole('button', { name: 'Change updates' }).click();
+    const section = page.locator('#auto-rollback');
+    const box = section.getByRole('checkbox', { name: 'Roll back a failed automatic deploy' });
     for (const on of [true, false]) {
       await box.setChecked(on);
-      await save.click();
       await expect.poll(() => posts.length).toBe(on ? 1 : 2);
       await expect(section.getByRole('status')).toHaveText('Automatic deploy setting saved');
     }
