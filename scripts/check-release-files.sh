@@ -10,9 +10,11 @@ cp "/dist/brine-linux-$arch" /usr/local/bin/brine
 export HOME=/root
 
 uri=$(brine --print-schema)
+# The name is for a module; the files are read by the package's own address.
+package=package://pkg.ushd.ca/dill@${uri#dill:schema@}
 same=true
 for file in /schema/*.pkl; do
-  same+=" && read(\"${uri%#*}#/${file##*/}\").bytes.sha256 == \"$(sha256sum <"$file" | cut -d ' ' -f 1)\""
+  same+=" && read(\"$package#/${file##*/}\").bytes.sha256 == \"$(sha256sum <"$file" | cut -d ' ' -f 1)\""
 done
 recipe="amends \"$uri\"
 config { name = \"alone\"; engine = \"docker\"; services { [\"app\"] { image = if ($same) \"busybox\" else throw(\"not the published schema\") } } }"
