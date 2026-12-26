@@ -214,7 +214,7 @@ func TestNamedEngineDecides(t *testing.T) {
 	}
 }
 
-// plan, diff, up --dry-run and status say which engine was taken, and nothing
+// plan, diff, up and status say which engine was taken, and nothing
 // when the recipe names it.
 func TestTakenEngineIsSaid(t *testing.T) {
 	here(t, "docker", "")
@@ -227,7 +227,7 @@ func TestTakenEngineIsSaid(t *testing.T) {
 		return &cfg, nil
 	}
 	const said = "Engine: docker (the recipe names none)\n"
-	for _, args := range [][]string{{"plan"}, {"diff"}, {"up", "--dry-run"}, {"status"}} {
+	for _, args := range [][]string{{"plan"}, {"diff"}, {"up", "--dry-run"}, {"up"}, {"status"}} {
 		for _, named := range []string{"", "docker"} {
 			recipe.Engine = named
 			out, _, err := captureCommand(t, "", func() error { return run(args) })

@@ -123,6 +123,9 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	if err != nil {
 		return err
 	}
+	if taken != "" && !opts.DryRun && !opts.Quiet {
+		fmt.Printf("Engine: %s (the recipe names none)\n", taken)
+	}
 	err = core.Deploy(ctx, cfg, core.DeployOptions{
 		Stack: resolveStackNameWithOptions(cfg, opts), Timeout: opts.Timeout, Open: open,
 		AllowPrivileged: opts.allowPrivileged, DryRun: opts.DryRun,
