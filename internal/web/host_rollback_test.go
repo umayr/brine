@@ -70,13 +70,15 @@ func TestFailedDeployWithRollbackSaysRestored(t *testing.T) {
 			if !strings.Contains(review, "Roll back if it fails") || !strings.Contains(review, `data-set='{"rollback":"off"}' checked`) || !r.lastPlanned().GetRollback() {
 				t.Fatalf("review: %s", review)
 			}
-			r.host.Outcome, r.host.Resources = "failed", []*agentapi.ResourceResult{result("container", "web-app", "restored")}
+			back := result("container", "web-app", "restored")
+			back.Detail = "the previous container is back: port 8080 is already in use; rolled back: web restored"
+			r.host.Outcome, r.host.Resources = "failed", []*agentapi.ResourceResult{back}
 			rec := r.apply(t, review)
 			if rec.RollbackState() != hostdeploy.RolledBack {
 				t.Fatalf("record: %s %s", rec.State, rec.Outcome)
 			}
 			history := r.history()
-			for _, want := range []string{"Deploy failed, rolled back", "the previous containers are back", "Data is not restored"} {
+			for _, want := range []string{"Deploy failed, rolled back", "Port 8080 is already in use. The update failed and the previous containers are back.", "Data is not restored"} {
 				if !strings.Contains(history, want) {
 					t.Fatalf("history lacks %q: %s", want, history)
 				}

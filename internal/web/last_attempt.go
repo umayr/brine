@@ -141,7 +141,7 @@ func whatIsLeft(rec *hostdeploy.Record) string {
 func outcomeReason(rec *hostdeploy.Record) string {
 	switch rec.RollbackState() {
 	case hostdeploy.RolledBack:
-		return strings.TrimSpace(courseOf(rec).Reason + " " + rolledBackNote(rec))
+		return strings.TrimSpace(cmp.Or(courseOf(rec).Reason, restoredReason(rec)) + " " + rolledBackNote(rec))
 	case hostdeploy.RollbackUncertain:
 		return rollbackUncertainNote(rec)
 	}
@@ -172,4 +172,17 @@ func outcomeReason(rec *hostdeploy.Record) string {
 		return "The host refused the request before changing anything."
 	}
 	return cmp.Or(courseOf(rec).Reason, "No reason was given.")
+}
+
+// restoredReason is what the host said of the failure that had it put a
+// container back, or "". Dill puts it in that container's detail, between words
+// that rolledBackNote already says.
+func restoredReason(rec *hostdeploy.Record) string {
+	for _, r := range hostdeploy.ResultOf(rec).GetResources() {
+		if said, ok := strings.CutPrefix(r.GetDetail(), "the previous container is back: "); ok {
+			said, _, _ = strings.Cut(said, "; rolled back: ")
+			return strings.TrimSuffix(sentence(said), ".") + "."
+		}
+	}
+	return ""
 }

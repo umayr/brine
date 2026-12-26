@@ -10,7 +10,7 @@
     {{- template "ui/alert-buttons"}}
     {{- if .CanCancel}}<button type="button" id="{{$id}}-cancel" class="ui-button ui-button-outline ui-button-sm" hx-post="{{$at}}/cancel?{{$ask}}" hx-vals='{"request":"{{.RequestID}}"}' hx-target="#{{$id}}" hx-swap="outerHTML" hx-sync="#{{$id}}:replace" hx-disabled-elt="this">Cancel</button>
     {{- else if eq .Level "unknown"}}<button type="button" id="{{$id}}-ask" class="ui-button ui-button-outline ui-button-sm" hx-get="{{$at}}/status?{{$ask}}" hx-target="#{{$id}}" hx-swap="outerHTML" hx-sync="#{{$id}}:replace" hx-disabled-elt="this">Ask again</button>
-    {{- else if and (eq .Level "wrong") .Course.Reported}}<a class="ui-button ui-button-outline ui-button-sm" href="/stacks/{{.Stack}}?tab=logs" data-open-logs="">Logs</a>{{end}}
+    {{- else if and (eq .Level "wrong") .HasLogs}}<a class="ui-button ui-button-outline ui-button-sm" href="/stacks/{{.Stack}}?tab=logs" data-open-logs="">Logs</a>{{end}}
     {{- template "ui/alert-end"}}{{end}}
   <div class="stack-record-more" id="{{$id}}-more" hidden>
     {{with .Why}}<p class="stack-break" data-host-why>{{.}}</p>{{end}}
