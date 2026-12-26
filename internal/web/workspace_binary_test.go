@@ -52,6 +52,7 @@ func (r *deployRig) upload(path, filename, from string, data []byte, header map[
 // exact bytes, replaced, shipped in the archive and deleted; nothing about it
 // is ever treated as text or as a page.
 func TestWorkspaceBinaryFileEndToEnd(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	recipes := testutil.Recipes(t, "")
 	r.handler.Recipes = recipes

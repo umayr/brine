@@ -12,6 +12,7 @@ import (
 // A review names what left the recipe and removes it only when asked, which no
 // automatic deploy can.
 func TestReviewRemovesGoneServicesOnlyWhenAsked(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"local", "paired"} {
 		t.Run(target, func(t *testing.T) {
 			r := rollbackRig(t, target)

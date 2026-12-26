@@ -107,6 +107,7 @@ func requestID(t *testing.T, body string) string {
 }
 
 func TestHostStackPlansAppliesAndReadsStatus(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	if w := r.post("/web/stacks/web/host", url.Values{"host": {"h1"}}); w.Code != 200 || !strings.Contains(w.Body.String(), "Target changed") {
 		t.Fatalf("set target: %d %s", w.Code, w.Body.String())
@@ -135,6 +136,7 @@ func TestHostStackPlansAppliesAndReadsStatus(t *testing.T) {
 }
 
 func TestHostStackFirstDeployedOutsideBrineNamesWhatChanges(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.host.Verb = "recreate"
 	r.store.SetHost("web", "h1")
@@ -155,6 +157,7 @@ func TestHostStackFirstDeployedOutsideBrineNamesWhatChanges(t *testing.T) {
 }
 
 func TestHostRoutesNeedTheOwnersBrowserSession(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	for _, path := range []string{"plan", "apply", "update-pull", "cancel", "acknowledge", "fence", "discard"} {
@@ -171,6 +174,7 @@ func TestHostRoutesNeedTheOwnersBrowserSession(t *testing.T) {
 }
 
 func TestHostTargetIsRefusedWhileContainersAreThere(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	local := hosttest.NewEngine("local-engine", engine.ContainerInfo{Name: "web-app", State: "running", Stack: "web"})
 	r.handler.Agent = hosttest.Local(t, agent.NewLocalAgent(local, nil), r.handler.Stacks, t.TempDir())
@@ -202,6 +206,7 @@ func TestHostTargetIsRefusedWhileContainersAreThere(t *testing.T) {
 // Git auto-deploy runs for host stacks too, so it does not hold a stack on this
 // machine; an unresolved request does.
 func TestHostTargetKeepsAutoDeployAndRefusesAnUnresolvedRequest(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	repo, _ := r.store.RepoDir("gitstack")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x\n")
@@ -232,6 +237,7 @@ func TestHostTargetKeepsAutoDeployAndRefusesAnUnresolvedRequest(t *testing.T) {
 }
 
 func TestHostRoutesAreOffWithoutHostDeploys(t *testing.T) {
+	t.Parallel()
 	rig := newHostsRig(t, true)
 	s := rig.session()
 	if w := rig.do("POST", "/web/stacks/web/host/plan", s, nil); w.Code != 404 {
@@ -242,6 +248,7 @@ func TestHostRoutesAreOffWithoutHostDeploys(t *testing.T) {
 // A host stack's containers are on its host: the tab reads them there, links to
 // the host's pages, and never asks this machine's Dill or engine.
 func TestHostStackContainersComeFromItsHost(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	r.host.Existing = []*agentapi.Container{{Id: strings.Repeat("a", 64), Name: "web-app", Image: "nginx:1", State: "running", Status: "Up 1 hour", Stack: "web"}}
@@ -261,6 +268,7 @@ func TestHostStackContainersComeFromItsHost(t *testing.T) {
 
 // A review that something else replaced is refused in plain words, and sends nothing.
 func TestHostApplyOfAReplacedReviewSaysSo(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	first := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
@@ -274,6 +282,7 @@ func TestHostApplyOfAReplacedReviewSaysSo(t *testing.T) {
 // A host stack's page offers Git auto-deploy, says where it deploys, and says it
 // is on once it is.
 func TestHostGitStackOffersAutoDeploy(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	repo, _ := r.store.RepoDir("g")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x\n")
@@ -298,6 +307,7 @@ func TestHostGitStackOffersAutoDeploy(t *testing.T) {
 // Without an agent to deploy through, a local stack's page keeps auto-deploy
 // paused and says so.
 func TestLocalGitStackShowsAutoDeployPausedWithoutBrinesOwnAgent(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	repo, _ := r.store.RepoDir("g")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x\n")
@@ -315,6 +325,7 @@ func TestLocalGitStackShowsAutoDeployPausedWithoutBrinesOwnAgent(t *testing.T) {
 
 // Stop and down are reviewed like a deploy, and applied once.
 func TestHostStackStopAndDownAreOfferedPlannedAndApplied(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	page := func() string { return r.do("GET", "/stacks/web", r.session, nil).Body.String() }
@@ -348,6 +359,7 @@ func TestHostStackStopAndDownAreOfferedPlannedAndApplied(t *testing.T) {
 
 // A network Dill kept on purpose is shown as kept, not as a failure.
 func TestKeptResourceIsNotShownAsFailed(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "succeeded", Action: "down"}
 	res, _ := protojson.Marshal(&agentapi.DeployResult{Outcome: "succeeded", Resources: []*agentapi.ResourceResult{
@@ -369,6 +381,7 @@ func TestKeptResourceIsNotShownAsFailed(t *testing.T) {
 // A stop or down planned or applied from a browser session without its CSRF
 // token is refused before the host hears of it.
 func TestHostStopAndDownNeedTheCSRFToken(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	noToken := map[string]string{"Cookie": r.session["Cookie"]}
@@ -389,6 +402,7 @@ func TestHostStopAndDownNeedTheCSRFToken(t *testing.T) {
 // the host, which the engine then cannot mount as a file: the review says so
 // before anything is applied, and leaves a folder for data alone.
 func TestHostReviewWarnsOfAFolderNamedLikeAFile(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	r.host.Folders = []string{"nginx.conf", "data"}
@@ -446,6 +460,7 @@ func TestHostPlanThatRunsOutOfTimeSaysWhere(t *testing.T) {
 // A refused host says why where a plan or an action would say it is not
 // connected, and that nothing was sent.
 func TestARefusedHostIsNamedNotCalledDisconnected(t *testing.T) {
+	t.Parallel()
 	h := newHandler(t, Deps{})
 	n := h.hostMessage(&hosts.RefusedError{Reason: "Agent runs v0.9.0; upgrade the agent."})
 	if n.Title != "Host refused" || !strings.Contains(n.Text, "upgrade the agent") || !strings.Contains(n.Text, "Nothing was sent") || strings.Contains(n.Text, "not connected") {
@@ -462,6 +477,7 @@ func TestARefusedHostIsNamedNotCalledDisconnected(t *testing.T) {
 // One record that cannot be read is named beside the others, and still blocks a
 // deploy.
 func TestHostHistoryNamesAnUnreadableRecord(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	dir := t.TempDir()
@@ -480,6 +496,7 @@ func TestHostHistoryNamesAnUnreadableRecord(t *testing.T) {
 
 // A stack of a revoked host is not shown with the host's ID as its name.
 func TestStackOfARemovedHostDoesNotShowItsID(t *testing.T) {
+	t.Parallel()
 	r := deployedRig(t)
 	const gone = "6907e24abab09f84"
 	testutil.OK(t, r.store.SetHost("web", gone))
@@ -500,6 +517,7 @@ func TestStackOfARemovedHostDoesNotShowItsID(t *testing.T) {
 // The review names the engine by its kind. The engine's ID and the upload's
 // digest are kept as reported, under Details.
 func TestReviewKeepsIDsOutOfTheFacts(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	testutil.OK(t, r.store.SetHost("web", "h1"))
 	body := r.post("/web/stacks/web/host/plan", nil).Body.String()
@@ -516,6 +534,7 @@ func TestReviewKeepsIDsOutOfTheFacts(t *testing.T) {
 
 // The review shows the commands a plan reports, folded and as text.
 func TestHostReviewShowsCommands(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.post("/web/stacks/web/host", url.Values{"host": {"h1"}})
 	review := func() string {

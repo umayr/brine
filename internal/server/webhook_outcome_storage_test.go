@@ -8,6 +8,7 @@ import (
 )
 
 func TestReceivedOutcomeSurvivesTerminalJournalFailure(t *testing.T) {
+	t.Parallel()
 	s, fs, _, _ := dispatcherServer(t)
 	stack, err := fs.Get("example")
 	if err != nil {

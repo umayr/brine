@@ -9,6 +9,7 @@ import (
 )
 
 func TestScheduledRunSeesOtherWorkOnItsStack(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	tr.Action = "backup"
 	if d.Busy(t.Context(), tr) {
@@ -35,6 +36,7 @@ func TestScheduledRunSeesOtherWorkOnItsStack(t *testing.T) {
 }
 
 func TestBusyHostIsTriedAgain(t *testing.T) {
+	t.Parallel()
 	tries := 0
 	_, err := retryHostBusy(t.Context(), time.Millisecond, func() (hostdeploy.AutomateResult, error) {
 		if tries++; tries < 3 {

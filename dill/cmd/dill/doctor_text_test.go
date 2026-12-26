@@ -21,6 +21,7 @@ func (w *doctorFailOnceWriter) Write(p []byte) (int, error) {
 }
 
 func TestDoctorTextWriteFailure(t *testing.T) {
+	t.Parallel()
 	want := errors.New("synthetic stdout failure")
 	for _, tc := range []struct {
 		name   string
@@ -39,6 +40,7 @@ func TestDoctorTextWriteFailure(t *testing.T) {
 }
 
 func TestDoctorTextOutput(t *testing.T) {
+	t.Parallel()
 	var out bytes.Buffer
 	checks := []doctorCheck{{Name: "pkl", OK: true, Detail: "synthetic"}}
 	if err := renderDoctorText(&out, checks); err != nil || out.String() != "ok         pkl (synthetic)\n" {

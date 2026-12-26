@@ -18,6 +18,7 @@ import (
 // A scheduled backup is one job run on the stack's target with the run's ID, and
 // is never reported as more than the host said.
 func TestStackBackupRunsItsJobOnTheHost(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	ctx := context.Background()
 	tr.Action, tr.Job = webhooks.ActionBackup, "backup"

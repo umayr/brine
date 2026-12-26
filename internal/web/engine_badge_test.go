@@ -10,6 +10,7 @@ import (
 // The header says nothing of an engine that works, and never takes one whose
 // agent does not answer for one that does.
 func TestEngineBadgeState(t *testing.T) {
+	t.Parallel()
 	r, dir := newLocalDeployRig(t)
 	state := func() string {
 		r.handler.localCache.at = time.Time{}

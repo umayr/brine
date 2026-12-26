@@ -13,6 +13,7 @@ import (
 // of a store. Deploying afterwards still works: the key requests are checked
 // with was made before that record, not left to the first deploy.
 func TestFirstRecordWithoutARecipeLeavesTheStoreUsable(t *testing.T) {
+	t.Parallel()
 	s := NewStore(t.TempDir())
 	id := NewRequestID()
 	testutil.OK(t, s.Save(&Record{RequestID: id, Stack: "g", Host: LocalHost, Action: ActionStop, Fallback: FallbackSource}))
@@ -24,6 +25,7 @@ func TestFirstRecordWithoutARecipeLeavesTheStoreUsable(t *testing.T) {
 // A missing key must not let a request through unchecked, so none is made beside
 // records.
 func TestNoKeyIsMadeBesideRecords(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	s := NewStore(dir)
 	id := NewRequestID()
@@ -43,6 +45,7 @@ func TestNoKeyIsMadeBesideRecords(t *testing.T) {
 // What is there before the first record needs no key: the images removed, and
 // what a host noted of a stack.
 func TestTheKeyIsMadeBesideWhatIsNoRecord(t *testing.T) {
+	t.Parallel()
 	s := NewStore(t.TempDir())
 	testutil.OK(t, os.MkdirAll(s.removalDir(), 0o700))
 	testutil.OK(t, s.saveNoted("web", Noted{Items: []Unknown{{}}}))

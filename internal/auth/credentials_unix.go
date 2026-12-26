@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/umayr/brine/internal/durable"
 )
 
 const maxCredentialDocumentBytes = 64 * 1024
@@ -115,7 +117,12 @@ func lockCredentialState(path string, startup bool) (*credentialState, error) {
 	return &credentialState{name: "credentials.json", dir: os.NewFile(uintptr(fd), "credential state")}, nil
 }
 
-func (s *credentialState) close() { s.dir.Close() }
+// close unlocks before it closes: a program that is just being started holds a
+// copy of every open file until it runs, and would keep the lock that long.
+func (s *credentialState) close() {
+	_ = unix.Flock(int(s.dir.Fd()), unix.LOCK_UN)
+	s.dir.Close()
+}
 
 func credentialFileSafe(st *unix.Stat_t) bool {
 	return st.Mode&unix.S_IFMT == unix.S_IFREG && st.Mode&07777 == 0600 && st.Uid == uint32(os.Geteuid()) && st.Nlink == 1
@@ -196,7 +203,7 @@ func (s *credentialState) write(data []byte) error {
 	} else if unix.Renameat(dir, name, dir, s.name) != nil {
 		return ErrCredentialState
 	}
-	if unix.Fsync(dir) != nil {
+	if durable.Fsync(dir) != nil {
 		return errCredentialDurability
 	}
 	return nil
@@ -216,7 +223,7 @@ func writeCredentialTemporary(f *os.File, data []byte) error {
 	if unix.Fchmod(fd, 0600) != nil || unix.Fstat(fd, &st) != nil || !credentialFileSafe(&st) || !credentialACLSafe(fd) {
 		return ErrCredentialState
 	}
-	if _, err := f.Write(data); err != nil || f.Sync() != nil {
+	if _, err := f.Write(data); err != nil || durable.Sync(f) != nil {
 		return ErrCredentialState
 	}
 	return nil

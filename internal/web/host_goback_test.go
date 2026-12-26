@@ -43,6 +43,7 @@ func goBackForm(rec *hostdeploy.Record) url.Values {
 // Going back is a reviewed up of the earlier deploy's files and image IDs,
 // which uploads nothing, leaves the source alone and is shown as that version.
 func TestGoBackToAnEarlierVersion(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r, first, second := goBackRig(t, target)
@@ -87,6 +88,7 @@ func TestGoBackToAnEarlierVersion(t *testing.T) {
 // A go back whose saved data cannot be read says so, and one that was read and
 // has nothing to offer does not.
 func TestGoBackSaysSavedDataCouldNotBeRead(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r, first, _ := goBackRig(t, target)
@@ -105,6 +107,7 @@ func TestGoBackSaysSavedDataCouldNotBeRead(t *testing.T) {
 // Nothing is offered or sent without the files, the image IDs, the same engine
 // or a CSRF token.
 func TestGoBackRefusals(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		break_ func(*deployRig, *hostdeploy.Record)
 		want   string
@@ -138,6 +141,7 @@ func TestGoBackRefusals(t *testing.T) {
 
 // A deploy of a deleted stack of the same name is neither offered nor planned.
 func TestGoBackNeverCrossesADeletedStack(t *testing.T) {
+	t.Parallel()
 	r, first, _ := goBackRig(t, "paired")
 	r.svc.Known = func(name string) (time.Time, error) {
 		stack, err := r.store.Get(name)
@@ -160,6 +164,7 @@ func TestGoBackNeverCrossesADeletedStack(t *testing.T) {
 
 // Nothing of another host or engine is gone back to.
 func TestGoBackStaysOnItsHostAndEngine(t *testing.T) {
+	t.Parallel()
 	for want, change := range map[string]func(*hostdeploy.Record){
 		"another host":   func(r *hostdeploy.Record) { r.Host = "h2" },
 		"engine changed": func(r *hostdeploy.Record) { r.EngineID = "docker:two" },
@@ -242,6 +247,7 @@ func TestGoBackPausesAutoDeployBeforeSending(t *testing.T) {
 
 // Changed variables are named as the Variables pages name them, without values.
 func TestGoBackNamesChangedVariables(t *testing.T) {
+	t.Parallel()
 	r, first, _ := goBackRig(t, "paired")
 	vars, err := configvars.New(t.TempDir(), r.store)
 	if err != nil {
@@ -262,6 +268,7 @@ func TestGoBackNamesChangedVariables(t *testing.T) {
 // beside the ID, and on the containers. History is a line for each record,
 // which counts the kept images.
 func TestGoBackNamesImagesAndHistoryIsShort(t *testing.T) {
+	t.Parallel()
 	r, first, _ := goBackRig(t, "paired")
 	named := r.handler.namedImages([]engine.ContainerInfo{
 		{Stack: "web", Image: "sha256:old", Labels: map[string]string{"dill.service": "web"}},

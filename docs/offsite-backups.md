@@ -1,8 +1,8 @@
 # Off-machine backups with restic and rclone
 
-Ready-made Pkl blocks, `restic.pkl` and `rclone.pkl`, that send
+Ready-made Pkl blocks, `dill:restic` and `dill:rclone`, that send
 [snapshots](snapshots.md) and [scheduled backups](stack-backups.md) to another
-machine. They come with `dill@0.40.0`. The commands are ordinary shell in your
+machine. The commands are ordinary shell in your
 recipe's package: Brine runs them and knows nothing else about your data.
 
 **Needs a rootful engine.** Credentials are [secret files](secrets.md), which
@@ -12,9 +12,9 @@ rootless Podman does not get.
 ## A restic recipe
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.42.0#/dill.pkl"
-import "package://pkg.ushd.ca/dill@0.42.0#/dill.pkl"
-import "package://pkg.ushd.ca/dill@0.42.0#/restic.pkl"
+amends "dill:schema@0.43.0"
+import "dill:schema@0.43.0" as dill
+import "dill:restic@0.43.0" as restic
 
 local offsite = (restic) {
   name = "app" // the stack's name
@@ -76,7 +76,7 @@ through `secretEnvironment`, such as `AWS_SECRET_ACCESS_KEY` (the secret
 
 ## rclone
 
-The same, with `rclone.pkl`, `(rclone)`, `address = "nas:backups"` and no
+The same, with `dill:rclone`, `(rclone)`, `address = "nas:backups"` and no
 `secretEnvironment`. The secret `backup-rclone` holds the `rclone.conf` that
 defines `nas`. `init` marks the folder; a destination without the mark is
 refused.

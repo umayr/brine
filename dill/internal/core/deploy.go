@@ -449,7 +449,7 @@ func (d *deployment) pull(ctx context.Context) error {
 		for name, s := range always {
 			group.Go(func() (err error) {
 				if d.RecoverPanics {
-					defer dag.Recover(&err)
+					defer dag.Recover(name, &err)
 				}
 				if err := d.run.Pull(ctx, name, s); err != nil {
 					return fmt.Errorf("service %q: pulling %s: %w", name, s.Image, err)

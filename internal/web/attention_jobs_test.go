@@ -11,6 +11,7 @@ import (
 // A job's finished container is named by its stack and job, and is not a second
 // item beside the failed request that ran it.
 func TestAttentionNamesJobContainers(t *testing.T) {
+	t.Parallel()
 	job := func(id, stack, name string) engine.ContainerInfo {
 		return engine.ContainerInfo{ID: id, Name: "dill-job-" + id, Image: "app:1", State: "exited", Status: "Exited (1) 2 minutes ago",
 			Labels: map[string]string{"dill.job-stack": stack, "dill.job-name": name}}

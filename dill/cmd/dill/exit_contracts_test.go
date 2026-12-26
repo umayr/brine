@@ -214,7 +214,7 @@ func TestExitContractsValid(t *testing.T) {
 				}
 			case planning && mode.format == "json":
 				var got map[string]any
-				if json.Unmarshal([]byte(stdout), &got) != nil || len(got) != 2 {
+				if json.Unmarshal([]byte(stdout), &got) != nil || len(got) != 3 || got["engine"] != "docker" {
 					t.Fatalf("stdout = %q", stdout)
 				}
 				changes, ok := got["changes"].([]any)

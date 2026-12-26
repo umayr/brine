@@ -6,6 +6,7 @@ import (
 )
 
 func TestImageString(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, content string
 		one           bool

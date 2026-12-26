@@ -15,6 +15,7 @@ import (
 // If-Match is optional; when sent, a save of content made from something else
 // is refused.
 func TestAPIRefusesAStaleSave(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "a")
 	r := chi.NewRouter()

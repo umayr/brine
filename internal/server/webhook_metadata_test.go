@@ -23,6 +23,7 @@ func metadataEndpoint(t *testing.T, s *Server) webhooks.Endpoint {
 	return ep
 }
 func TestAuthoritativeMetadataEventsAreNotCoalescedOrLeaked(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, st, _, _ := dispatcherServer(t)
 	ep := metadataEndpoint(t, s)
@@ -77,6 +78,7 @@ func TestAuthoritativeMetadataEventsAreNotCoalescedOrLeaked(t *testing.T) {
 	}
 }
 func TestStagedGitCreatePublishesOnlyFinalRegistration(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, st, _, _ := dispatcherServer(t)
 	ep := metadataEndpoint(t, s)
@@ -106,6 +108,7 @@ func TestStagedGitCreatePublishesOnlyFinalRegistration(t *testing.T) {
 	}
 }
 func TestMetadataCommitRecoveredWithoutCallbackOrReplay(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, st, _, _ := dispatcherServer(t)
 	ep := metadataEndpoint(t, s)
@@ -146,6 +149,7 @@ func TestMetadataCommitRecoveredWithoutCallbackOrReplay(t *testing.T) {
 	}
 }
 func TestSourceCapacityFailurePrecedesFileMutation(t *testing.T) {
+	t.Parallel()
 	s, st, _, _ := dispatcherServer(t)
 	moduleDir := filepath.Join(s.Config.DataDir, "stacks", "example", "modules")
 	if e := os.MkdirAll(moduleDir, 0700); e != nil {

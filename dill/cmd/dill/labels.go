@@ -58,15 +58,21 @@ func resolveLabelStack(ctx context.Context, opts commandOptions) (*labelStack, e
 	if opts.StackName == "" {
 		return nil, fmt.Errorf("%w\nhint: pass -p (and --engine if needed) to operate from container labels", err)
 	}
-	if opts.Engine == "" {
-		logger.Warn("config unavailable; assuming podman", "hint", "pass --engine docker if the stack uses docker")
-	}
 	logger.Debug("config unavailable; operating from container labels", "err", err)
 	return &labelStack{Name: opts.StackName, Engine: opts.Engine}, nil
 }
 
-// open opens the stack's engine.
+// open opens the stack's engine, which is chosen now if nothing names it.
 func (s *labelStack) open(ctx context.Context, opts commandOptions) (orchestrator.Engine, error) {
+	if s.Engine == "" {
+		var err error
+		if s.Engine, err = chooseEngine(ctx, s.Name, opts); err != nil {
+			return nil, err
+		}
+		if s.Config != nil {
+			s.Config.Engine = s.Engine
+		}
+	}
 	var files *config.SecretFiles
 	if s.Config != nil {
 		files = s.Config.Files

@@ -210,7 +210,8 @@ func (g *AutoDeployer) note(name, commit, msg string) {
 
 // gitAutoStatus is what a pass came to, for the stack's pages, and whether there
 // is anything to show. A refusal and a pull that failed sent nothing; a deploy
-// that was sent, now or by an earlier pass or a person, is read from its record.
+// that was sent, now or by an earlier pass or a person, is read from its record,
+// unless another commit was deployed after it.
 func gitAutoStatus(out AutoDeployResult, err error, reason func(error) string, now time.Time) (AutoDeployStatus, bool) {
 	switch {
 	case errors.Is(err, ErrAutoDeployOff):
@@ -226,6 +227,8 @@ func gitAutoStatus(out AutoDeployResult, err error, reason func(error) string, n
 		}
 		s.Commit, s.At = out.Commit, now
 		return s, true
+	case out.Sent != nil && out.Since != nil:
+		return AutoDeployStatus{Commit: out.Commit, State: "superseded", Last: out.Since.Revision, At: out.Since.Sent()}, true
 	case out.Sent != nil:
 		s := recordStatus(out.Sent)
 		s.Commit, s.At = out.Commit, now

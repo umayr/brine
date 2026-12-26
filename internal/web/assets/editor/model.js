@@ -1,6 +1,6 @@
 // What the schema says about a place in a file.
 const amends = /^\s*amends\s+"([^"]*)"/m;
-const imported = /^\s*import\s+"[^"]*dill\.pkl"(?:\s+as\s+([A-Za-z_]\w*))?/gm;
+const imported = /^\s*import\s+"(?:[^"]*dill\.pkl|dill:schema(?:@[^"]*)?)"(?:\s+as\s+([A-Za-z_]\w*))?/gm;
 
 const bare = t => (t || '').replace(/\?$/, '');
 
@@ -11,7 +11,7 @@ export function baseOf(text) {
   const base = amends.exec(text)?.[1];
   const aliases = new Set([...text.matchAll(imported)].map(m => m[1] || 'dill'));
   const foreign = /^(package:|https:|@).*dill\.pkl$/.test(base) && !base.startsWith('package://pkg.ushd.ca/dill@');
-  return { base, stack: !!base, foreign, whole: !!base && /(^|\/)dill\.pkl$/.test(base), aliases };
+  return { base, stack: !!base, foreign, whole: !!base && /(^|\/)dill\.pkl$|^dill:schema(@|$)/.test(base), aliases };
 }
 
 export function createModel(data) {

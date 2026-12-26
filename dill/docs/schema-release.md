@@ -25,9 +25,9 @@ cd dill && PKL=/path/to/pkl python3 scripts/smoke-schema.py VERSION
 
 ## Versions a release reads
 
-Each program holds the schema of its source tree and reads recipes written for `Oldest` in `dill/internal/schema/schema.go` up to its own version with it. Additions need nothing. After any other change raise `Oldest` and say in the release notes what recipes have to change.
+Each program holds the schema of its source tree and reads recipes written for `Oldest` in `dill/internal/schema/schema.go` up to its own version with it. Every version a recipe names is a one-line module that amends the package inside the program, `dill@VERSION-bundled`, so that files written for different versions have the same types. Additions need nothing. After any other change raise `Oldest` and say in the release notes what recipes have to change.
 
-`dill init`, `dill-import` and Brine's new stacks name the program's version. A build after a release names that release, and one without a version names `Oldest` and refuses nothing as too new. Nothing has to be edited after a release.
+`dill init`, `dill-import` and Brine's new stacks name the program's version, as `dill:schema@VERSION`. A build after a release names that release, and one without a version names `Oldest` and refuses nothing as too new. Nothing has to be edited after a release.
 
 ## Pkl version
 

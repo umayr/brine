@@ -705,6 +705,9 @@ func (e *FallbackError) Error() string {
 	return "the project could not be used (" + string(e.Fallback) + "), so the request would run by labels; it needs a person to review it"
 }
 
+// Unwrap says that nothing was sent.
+func (e *FallbackError) Unwrap() error { return NewNotSent(e.Error()) }
+
 // PlanAnswerTimeout bounds each wait in a Plan for an answer: the stack's lock,
 // the local checks that read the engine, and each call to the host.
 // PlanUploadTimeout bounds the project's upload, which can be large and slow.

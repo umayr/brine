@@ -6,6 +6,7 @@ import (
 )
 
 func TestValidateRuntimeDuplicateContainerName(t *testing.T) {
+	t.Parallel()
 	cfg := &DillConfig{Services: map[string]*Service{"a": {ContainerName: "same"}, "b": {ContainerName: "same"}}}
 	if err := ValidateRuntime(cfg); err == nil || !strings.Contains(err.Error(), `service "b" containerName "same" duplicates service "a"`) {
 		t.Fatalf("unexpected error: %v", err)
@@ -13,6 +14,7 @@ func TestValidateRuntimeDuplicateContainerName(t *testing.T) {
 }
 
 func TestValidateGraph(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		services map[string]*Service

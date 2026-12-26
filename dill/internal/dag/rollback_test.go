@@ -183,6 +183,7 @@ func runRollback(ctx context.Context, t *testing.T, e *renameEngine, services ma
 }
 
 func TestRollbackRemovesPreviousWhenReady(t *testing.T) {
+	t.Parallel()
 	e := newRenameEngine("web")
 	if err := runRollback(context.Background(), t, e, map[string]*config.Service{"web": {}}, map[string]Action{"web": ActionRecreate}); err != nil {
 		t.Fatal(err)
@@ -194,6 +195,7 @@ func TestRollbackRemovesPreviousWhenReady(t *testing.T) {
 
 // A later service that fails takes back the earlier one, which was ready.
 func TestRollbackRestoresEveryReplacedContainer(t *testing.T) {
+	t.Parallel()
 	services := func() map[string]*config.Service {
 		return map[string]*config.Service{"db": {}, "web": {DependsOn: []string{"db"}}}
 	}
@@ -223,6 +225,7 @@ func TestRollbackRestoresEveryReplacedContainer(t *testing.T) {
 
 // A cancel must not leave a half-made update behind.
 func TestRollbackOnCancel(t *testing.T) {
+	t.Parallel()
 	e := newRenameEngine("web")
 	want := e.state()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -239,6 +242,7 @@ func TestRollbackOnCancel(t *testing.T) {
 }
 
 func TestRollbackReportsWhatItCouldNotDo(t *testing.T) {
+	t.Parallel()
 	services := map[string]*config.Service{"web": {}}
 	actions := map[string]Action{"web": ActionRecreate}
 
@@ -261,6 +265,7 @@ func TestRollbackReportsWhatItCouldNotDo(t *testing.T) {
 }
 
 func TestRecoverUpdate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	interrupted := func(replacement bool) *renameEngine {
 		e := newRenameEngine("web")
@@ -297,6 +302,7 @@ func TestRecoverUpdate(t *testing.T) {
 // A save stops the service before the graph reaches its replacement: what was
 // noted first is put back, unless something may still be writing its data.
 func TestRollbackObservedFirst(t *testing.T) {
+	t.Parallel()
 	for name, test := range map[string]struct {
 		err  error
 		want string

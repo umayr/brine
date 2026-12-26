@@ -39,6 +39,7 @@ func (j *readJob) InspectJob(context.Context, string) (orchestrator.JobState, er
 // A job's result has the container it ran in and its image, its last one, and
 // none that could not be read. Reading it never fails the job.
 func TestJobImageID(t *testing.T) {
+	t.Parallel()
 	a, ctx := admitted(t, strings.Repeat("c", 32))
 	it := &item{res: ResourceResult{Resource: Resource{Kind: JobRun, Name: "seed"}, Verb: VerbRun, State: ResourceNotAttempted}}
 	a.items, a.byKey, a.jobIDs = []*item{it}, map[string]*item{key(JobRun, "seed"): it}, map[string]string{}
@@ -76,6 +77,7 @@ func TestJobImageID(t *testing.T) {
 // A declined request keeps the checks that failed, whatever its reason, and
 // Status and a repeat of the request give them back.
 func TestDeclinedKeepsChecks(t *testing.T) {
+	t.Parallel()
 	for i, reason := range []Reason{ReasonCheckFailed, ReasonDataUnknown} {
 		a, ctx := admitted(t, strings.Repeat(string(rune('d'+i)), 32))
 		a.failed = []Check{{ID: CheckSnapshot, Status: CheckFail, Detail: "why it is refused",
@@ -106,6 +108,7 @@ func (localImages) LocalImageID(_ context.Context, reference string, _ string) (
 // An image only a snapshot's container runs is not one its service runs, and
 // the digest still covers which it is.
 func TestPlanImagesOfSnapshots(t *testing.T) {
+	t.Parallel()
 	cfg := &config.DillConfig{Services: map[string]*config.Service{
 		"db":    {Image: "postgres", Snapshot: &config.Snapshot{Image: "tool", Save: []string{"dump"}}},
 		"cache": {Image: "redis", Snapshot: &config.Snapshot{Image: "redis", Save: []string{"dump"}, PullPolicy: "missing"}},

@@ -7,6 +7,7 @@ import (
 )
 
 func TestAttentionSaysStorageIsFailing(t *testing.T) {
+	t.Parallel()
 	for health, want := range map[webhooks.Health]int{
 		{Incoming: "running", Delivery: "running"}: 0,
 		{Incoming: "failing", Delivery: "running"}: 1,

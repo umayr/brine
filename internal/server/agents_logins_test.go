@@ -44,6 +44,7 @@ func (rig *proposeRig) spoilLogins() {
 // names, none, or none that can be read; and checking and planning the draft,
 // for the agent or for a person, sends the host no login.
 func TestAnAgentLearnsOfNoSavedLogin(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	rig.host.features = []agentapi.Feature{agentapi.Feature_FEATURE_SAVED_HUB_LOGIN}
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), Logs: true, New: true})
@@ -108,6 +109,7 @@ func TestAnAgentLearnsOfNoSavedLogin(t *testing.T) {
 
 // The person who reviews a draft is told which images it would pull with a login.
 func TestTheReviewNamesTheSavedLogin(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
 	id := rig.saveDraft(token, draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`"` + agentRegistry + `/web:2"`)}))
@@ -137,6 +139,7 @@ func TestTheReviewNamesTheSavedLogin(t *testing.T) {
 // Until a person has applied its plan, nothing is pulled for what an agent wrote,
 // with a login or without: an update pulls first, so the page refuses it too.
 func TestAHeldStackPullsNothingWithALogin(t *testing.T) {
+	t.Parallel()
 	rig := newHoldRig(t)
 	rig.savesLogin()
 	rig.host.pull = agentRegistry + "/web:2"

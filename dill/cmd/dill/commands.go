@@ -24,7 +24,7 @@ type command struct {
 var commands = []command{
 	{name: "diagnostics", does: "Export a local private support bundle; application logs are opt-in", run: runDiagnostics, secretFiles: true},
 	{name: "lock", does: "Pin project images; --update NAME refreshes a service or job", run: runLock},
-	{name: "up", does: "Start all services (default)", run: runUp, secretFiles: true},
+	{name: "up", does: "Start all services", run: runUp, secretFiles: true},
 	{name: "down", does: "Stop and remove services; retain networks", run: runDown, secretFiles: true},
 	{name: "teardown", does: "Remove containers, images and networks; --delete-volumes also deletes data", run: runTeardown, secretFiles: true},
 	{name: "stop", does: "Stop services without removing containers", run: runStop, secretFiles: true},
@@ -91,7 +91,7 @@ func usage(fs *flag.FlagSet) {
 			fmt.Fprintf(os.Stderr, "  %-13s %s\n", c.name, c.does)
 		}
 	}
-	fmt.Fprint(os.Stderr, "  import        Convert a Compose file with dill-import, if it is on PATH\n\nFlags:\n")
+	fmt.Fprint(os.Stderr, "  import        Convert Compose or Quadlet files with dill-import, if it is on PATH\n\nFlags:\n")
 	printFlags(fs)
 	fmt.Fprint(os.Stderr, "  -v/-vv/-vvv/-vvvv\n    \tVerbosity level\n")
 }

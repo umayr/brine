@@ -12,6 +12,7 @@ import (
 )
 
 func TestOrdinaryUpCoreParity(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []string{"docker", "podman"} {
 		t.Run(engine, func(t *testing.T) {
 			cfg := func() *config.DillConfig {

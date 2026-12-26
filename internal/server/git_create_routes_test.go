@@ -36,6 +36,7 @@ func gitServer(t *testing.T, d Deps) http.Handler {
 }
 
 func TestGitCreateRoutes(t *testing.T) {
+	t.Parallel()
 	for _, route := range []string{"api", "web"} {
 		for _, scenario := range []string{"slow-success", "cancel", "expiry", "conflict"} {
 			t.Run(route+"/"+scenario, func(t *testing.T) {
@@ -124,6 +125,7 @@ func TestGitCreateRoutes(t *testing.T) {
 // A Git stack whose maker cannot be saved is taken back, and the page says that
 // there is none.
 func TestGitCreateTakesBackAStackWithoutItsMaker(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	st := testutil.Stacks(t, root)
 	testutil.Forgetful(st)
@@ -143,6 +145,7 @@ func TestGitCreateTakesBackAStackWithoutItsMaker(t *testing.T) {
 }
 
 func TestGitCreateWaitsOnRegularStackLock(t *testing.T) {
+	t.Parallel()
 	for _, route := range []string{"api", "web"} {
 		for _, mode := range []string{"release", "cancel", "deadline"} {
 			t.Run(route+"/"+mode, func(t *testing.T) {

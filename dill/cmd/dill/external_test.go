@@ -52,6 +52,7 @@ func TestExternalCommandCannotOverrideBuiltins(t *testing.T) {
 }
 
 func TestExternalCommandNames(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"serve", "import", "a-b1"} {
 		if !externalCommandName(name) {
 			t.Errorf("expected valid %q", name)

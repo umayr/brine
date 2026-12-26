@@ -8,6 +8,7 @@ import (
 )
 
 func TestLocalEngineAdmissionMatrixIsNotRuntimeQualification(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []string{"docker", "podman"} {
 		t.Run(engine, func(t *testing.T) {
 			s, fs, _, _ := dispatcherServerOn(t, engine)

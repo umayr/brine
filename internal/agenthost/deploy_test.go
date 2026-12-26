@@ -233,6 +233,7 @@ func uploadSummed(t *testing.T, c agentapi.HostServiceClient, stack string, data
 }
 
 func TestDescribeSaysDeployOnlyOnceDillIsOpen(t *testing.T) {
+	t.Parallel()
 	c, _, service := connect(t)
 	described, err := c.Describe(t.Context(), &agentapi.DescribeRequest{})
 	if err != nil || described.GetDeploy() != nil {
@@ -278,6 +279,7 @@ func TestDescribeSaysDeployOnlyOnceDillIsOpen(t *testing.T) {
 // Brine answers "not ready" while Describe leaves deploying out. The agent's log
 // says why, once for each change and not for each Describe.
 func TestDescribeLogsWhyDeployingIsNotOffered(t *testing.T) {
+	t.Parallel()
 	c, _, service := connect(t)
 	var mu sync.Mutex
 	var lines []string
@@ -310,6 +312,7 @@ func TestDescribeLogsWhyDeployingIsNotOffered(t *testing.T) {
 // A caller that leaves while Dill asks the engine says nothing about the engine:
 // nothing is logged, and deploying is not noted as no longer offered.
 func TestDescribeOfACallerThatLeftIsNotAFailure(t *testing.T) {
+	t.Parallel()
 	_, _, service := connect(t)
 	var lines []string
 	service.Logf = func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
@@ -342,6 +345,7 @@ func TestDescribeOfACallerThatLeftIsNotAFailure(t *testing.T) {
 }
 
 func TestOurEngineIDIsDills(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		kind      host.EngineKind
 		agentKind agentapi.EngineKind
@@ -361,6 +365,7 @@ func TestOurEngineIDIsDills(t *testing.T) {
 }
 
 func TestRefusalsAreValuesAndOtherFailuresAreErrors(t *testing.T) {
+	t.Parallel()
 	c, fake, _, dir := deploying(t)
 	good := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
 	request := func() *agentapi.PlanRequest {
@@ -434,6 +439,7 @@ func applyRequest(snapshot, id string) *agentapi.ApplyRequest {
 const requestID = "0123456789abcdef0123456789abcdef"
 
 func TestDroppedApplyStreamDoesNotCancelAndCancelDoes(t *testing.T) {
+	t.Parallel()
 	c, fake, _, _ := deploying(t)
 	snapshot := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
 
@@ -479,6 +485,7 @@ func TestDroppedApplyStreamDoesNotCancelAndCancelDoes(t *testing.T) {
 }
 
 func TestApplyStreamsEventsThenTheResult(t *testing.T) {
+	t.Parallel()
 	c, fake, _, _ := deploying(t)
 	snapshot := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
 	stream, err := c.Apply(t.Context(), applyRequest(snapshot, requestID))
@@ -514,6 +521,7 @@ func TestApplyStreamsEventsThenTheResult(t *testing.T) {
 
 // A request Dill refuses before it recorded anything is a refusal, not a result.
 func TestApplyRefusedBeforeItWasRecorded(t *testing.T) {
+	t.Parallel()
 	c, fake, _, _ := deploying(t)
 	fake.refuse = &host.Error{Reason: host.ReasonInvalidRequest, Detail: "RequestID is 32 lowercase hexadecimal characters"}
 	stream, err := c.Apply(t.Context(), &agentapi.ApplyRequest{RequestId: "bad", Request: &agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_STOP, Stack: "app"}})
@@ -530,6 +538,7 @@ func TestApplyRefusedBeforeItWasRecorded(t *testing.T) {
 }
 
 func TestFenceAndAcknowledgeKeepDillsAnswers(t *testing.T) {
+	t.Parallel()
 	c, _, _, _ := deploying(t)
 	fenced, err := c.Fence(t.Context(), &agentapi.FenceRequest{RequestId: requestID})
 	if err != nil || fenced.GetAnswer().GetResult().GetOutcome() != "declined" || fenced.GetAnswer().GetResult().GetReason() != "fenced" {
@@ -549,6 +558,7 @@ func TestFenceAndAcknowledgeKeepDillsAnswers(t *testing.T) {
 // has them: a step that ended nowhere has no end, and lines that cannot be shown
 // are not lines that are missing.
 func TestStepsAndFailedOutputKeepDillsAnswers(t *testing.T) {
+	t.Parallel()
 	c, fake, _, _ := deploying(t)
 	at, code := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC), 137
 	web := host.Resource{Kind: host.Container, Name: "app-web", Service: "web"}
@@ -584,6 +594,7 @@ func TestStepsAndFailedOutputKeepDillsAnswers(t *testing.T) {
 }
 
 func TestSecretCallsKeepDillsAnswers(t *testing.T) {
+	t.Parallel()
 	c, _, _, _ := deploying(t)
 	snapshot := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
 	needs, err := c.SecretRequirements(t.Context(), &agentapi.SecretRequirementsRequest{Stack: "app", Recipe: &agentapi.DeployRecipe{SnapshotId: snapshot, Entrypoint: "main.pkl"}})
@@ -605,6 +616,7 @@ func TestSecretCallsKeepDillsAnswers(t *testing.T) {
 }
 
 func TestSnapshotsAreKeptWhileTheyAreUsed(t *testing.T) {
+	t.Parallel()
 	c, fake, _, dir := deploying(t)
 	one := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "one"}))
 	again := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "one"}))
@@ -687,6 +699,7 @@ func TestSnapshotsAreKeptWhileTheyAreUsed(t *testing.T) {
 }
 
 func TestUploadRefusesWhatDoesNotMatch(t *testing.T) {
+	t.Parallel()
 	c, _, _, dir := deploying(t)
 	data := archive(t, [2]string{"main.pkl", "x"})
 	// No digest, a wrong digest and a bad stack.
@@ -720,6 +733,7 @@ func TestUploadRefusesWhatDoesNotMatch(t *testing.T) {
 }
 
 func TestUnpack(t *testing.T) {
+	t.Parallel()
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "secret"), []byte("outside"), 0o600); err != nil {
 		t.Fatal(err)
@@ -952,6 +966,7 @@ func TestAFailedCallIsNotAnEmptyRefusal(t *testing.T) {
 // A cancel that finds nothing running asks Dill, which may have a record: the
 // request ended a moment ago, or the agent restarted.
 func TestCancelOfARequestNotRunningHereReadsDillsRecord(t *testing.T) {
+	t.Parallel()
 	c, fake, _, _ := deploying(t)
 	fake.results[requestID] = host.Result{RequestID: requestID, Stack: "app", Outcome: host.OutcomeSucceeded}
 	cancelled, err := c.Cancel(t.Context(), &agentapi.CancelRequest{RequestId: requestID})
@@ -961,6 +976,7 @@ func TestCancelOfARequestNotRunningHereReadsDillsRecord(t *testing.T) {
 }
 
 func TestEnablingDeployClearsWhatACrashLeft(t *testing.T) {
+	t.Parallel()
 	_, _, service := connect(t)
 	dir := t.TempDir()
 	stale := filepath.Join(dir, ".incoming", "archive-1")
@@ -979,6 +995,7 @@ func TestEnablingDeployClearsWhatACrashLeft(t *testing.T) {
 // On SIGTERM the agent cancels running deploys, waits for them, and goes on
 // answering reads so that Brine can see how they ended.
 func TestShutdownCancelsAndKeepsAnswering(t *testing.T) {
+	t.Parallel()
 	c, fake, service, _ := deploying(t)
 	snapshot := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
 	stream, err := c.Apply(t.Context(), applyRequest(snapshot, requestID))
@@ -1024,6 +1041,7 @@ func TestShutdownCancelsAndKeepsAnswering(t *testing.T) {
 
 // A deploy that does not end in time is left as Dill records it.
 func TestShutdownGivesUpAtItsBound(t *testing.T) {
+	t.Parallel()
 	c, fake, service, _ := deploying(t)
 	fake.ignoreCancel = true
 	snapshot := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
@@ -1048,6 +1066,7 @@ func TestShutdownGivesUpAtItsBound(t *testing.T) {
 // When Brine stops, its own agent takes no new work and lets the running deploy
 // finish, rather than cancelling it, and says what it waits for.
 func TestDrainLetsTheRunningDeployFinish(t *testing.T) {
+	t.Parallel()
 	c, fake, service, _ := deploying(t)
 	snapshot := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
 	stream, err := c.Apply(t.Context(), applyRequest(snapshot, requestID))
@@ -1094,6 +1113,7 @@ func TestDrainLetsTheRunningDeployFinish(t *testing.T) {
 
 // A deploy still running when the drain's wait runs out is cancelled.
 func TestDrainCancelsAtItsBound(t *testing.T) {
+	t.Parallel()
 	c, fake, service, _ := deploying(t)
 	snapshot := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "x"}))
 	if _, err := c.Apply(t.Context(), applyRequest(snapshot, requestID)); err != nil {
@@ -1113,6 +1133,7 @@ func TestDrainCancelsAtItsBound(t *testing.T) {
 
 // With nothing running, the drain returns at once and logs nothing.
 func TestDrainWithNothingRunning(t *testing.T) {
+	t.Parallel()
 	_, _, service, _ := deploying(t)
 	if !service.Drain(time.Minute, func(format string, args ...any) { t.Errorf("logged: "+format, args...) }) {
 		t.Fatal("nothing was running")
@@ -1122,6 +1143,7 @@ func TestDrainWithNothingRunning(t *testing.T) {
 // An agent that owns the stack's bind folder has Dill ship into it on an up, and
 // only on an up; one that does not, never asks for shipping.
 func TestShipBindsFollowsTheAgentsOwnFolderAndTheUpAction(t *testing.T) {
+	t.Parallel()
 	for _, owned := range []bool{true, false} {
 		c, _, service := connect(t)
 		fake, dir := newFakeDeployer(), t.TempDir()
@@ -1146,6 +1168,7 @@ func TestShipBindsFollowsTheAgentsOwnFolderAndTheUpAction(t *testing.T) {
 }
 
 func TestUploadNeverReusesAFolderThatWasWrittenInto(t *testing.T) {
+	t.Parallel()
 	c, _, _, dir := deploying(t)
 	project := archive(t, [2]string{"main.pkl", "one"}, [2]string{"nginx.conf", "server {}"})
 	first := mustUpload(t, c, "app", project)
@@ -1197,6 +1220,7 @@ func touch(t *testing.T, dir, stack, id string, change func(folder string)) {
 }
 
 func TestUploadNoticesWhatElseChangedInAStoredSnapshot(t *testing.T) {
+	t.Parallel()
 	project := archive(t, [2]string{"main.pkl", "one"}, [2]string{"conf/", ""}, [2]string{"conf/app.conf", "a"}, [2]string{"link", "->main.pkl"})
 	changes := map[string]func(folder string){
 		"a link pointed elsewhere": func(f string) {
@@ -1247,6 +1271,7 @@ func TestUploadNoticesWhatElseChangedInAStoredSnapshot(t *testing.T) {
 }
 
 func TestUploadStopsAtTheCopyLimit(t *testing.T) {
+	t.Parallel()
 	c, _, _, dir := deploying(t)
 	project := archive(t, [2]string{"main.pkl", "one"})
 	seen := map[string]bool{}
@@ -1277,6 +1302,7 @@ func TestUploadStopsAtTheCopyLimit(t *testing.T) {
 }
 
 func TestUploadGoesAroundAFolderItCannotRead(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() == 0 {
 		t.Skip("root reads everything")
 	}
@@ -1295,6 +1321,7 @@ func TestUploadGoesAroundAFolderItCannotRead(t *testing.T) {
 }
 
 func TestUploadReplacesOnlyWhatIsNotThere(t *testing.T) {
+	t.Parallel()
 	c, _, _, dir := deploying(t)
 	project := archive(t, [2]string{"main.pkl", "one"})
 	sum := sha256.Sum256(project)
@@ -1335,6 +1362,7 @@ func TestUploadReplacesOnlyWhatIsNotThere(t *testing.T) {
 
 // An update reaches Dill as an up that always pulls and recreates nothing more.
 func TestHostRequestCarriesTheUpdatesPullPolicy(t *testing.T) {
+	t.Parallel()
 	got, err := (&Service{}).hostRequest(&Deploying{}, &agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_UP, Stack: "app", Pull: agentapi.PullPolicy_PULL_POLICY_ALWAYS})
 	if err != nil || got.Action != host.Up || got.Pull != host.PullAlways || got.ForceRecreate {
 		t.Fatalf("%+v %v", got, err)
@@ -1344,6 +1372,7 @@ func TestHostRequestCarriesTheUpdatesPullPolicy(t *testing.T) {
 // Power loss can leave a snapshot's metadata cut off. A new upload of the same
 // project replaces it, and still removes nothing from a folder that differs.
 func TestUploadReplacesADamagedCopy(t *testing.T) {
+	t.Parallel()
 	c, _, _, dir := deploying(t)
 	project := archive(t, [2]string{"main.pkl", "one"})
 	id := mustUpload(t, c, "app", project)
@@ -1375,6 +1404,7 @@ func TestUploadReplacesADamagedCopy(t *testing.T) {
 // Which snapshot is current cannot be told from a damaged record, so nothing
 // is removed and nothing is listed as unused.
 func TestSnapshotsAreKeptWhenTheirStateCannotBeRead(t *testing.T) {
+	t.Parallel()
 	c, _, _, dir := deploying(t)
 	id := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "one"}))
 	if err := os.WriteFile(filepath.Join(dir, "app", "state.json"), []byte(`{"current":`), 0o600); err != nil {
@@ -1392,6 +1422,7 @@ func TestSnapshotsAreKeptWhenTheirStateCannotBeRead(t *testing.T) {
 // A stack with a damaged record still deploys, and no snapshot can be removed
 // until an up of the whole stack succeeds: then its snapshot is the current one.
 func TestADamagedStateIsKnownAgainAfterADeploy(t *testing.T) {
+	t.Parallel()
 	c, fake, service, dir := deploying(t)
 	one := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "one"}))
 	two := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "two"}))

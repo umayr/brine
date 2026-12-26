@@ -89,6 +89,7 @@ func onWeb(right Right) Limit {
 }
 
 func TestALimitedTokenReachesItsRightsOfItsStacksOnly(t *testing.T) {
+	t.Parallel()
 	rig := newLimitedRig(t)
 	for right := RightRead; right <= RightDeploy; right++ {
 		bound, all := rig.must(right.String(), onWeb(right)), rig.must(right.String()+"-all", Limit{Right: right, All: true})
@@ -127,6 +128,7 @@ func TestALimitedTokenReachesItsRightsOfItsStacksOnly(t *testing.T) {
 }
 
 func TestALimitedTokenStaysWithItsStackNotItsName(t *testing.T) {
+	t.Parallel()
 	rig := newLimitedRig(t)
 	token := rig.must("ci", onWeb(RightDeploy))
 	rig.stacks["web"] = webMade.Add(time.Nanosecond)
@@ -141,6 +143,7 @@ func TestALimitedTokenStaysWithItsStackNotItsName(t *testing.T) {
 }
 
 func TestLimitedTokenIsKeptAsAHashAndNamedOnce(t *testing.T) {
+	t.Parallel()
 	rig := newLimitedRig(t)
 	token := rig.must("ci", onWeb(RightPlan))
 	if doc := rig.file(); strings.Contains(doc, strings.TrimPrefix(token, TokenPrefix)) {
@@ -202,6 +205,7 @@ func (rig *peopleRig) bearerOn(token, path string, do func(*http.Request)) int {
 }
 
 func TestLimitedTokenEndsAndIsRevokedAtOnce(t *testing.T) {
+	t.Parallel()
 	rig := newLimitedRig(t)
 	token := rig.must("ci", onWeb(RightRead))
 	started, ended := make(chan struct{}), make(chan error, 1)
@@ -239,6 +243,7 @@ func TestLimitedTokenEndsAndIsRevokedAtOnce(t *testing.T) {
 }
 
 func TestLastUseIsKeptByTheHour(t *testing.T) {
+	t.Parallel()
 	rig := newLimitedRig(t)
 	token := rig.must("ci", onWeb(RightRead))
 	now := time.Now().UTC().Truncate(time.Hour).Add(10 * time.Minute)
@@ -270,6 +275,7 @@ func TestLastUseIsKeptByTheHour(t *testing.T) {
 }
 
 func TestDefaultTokenDays(t *testing.T) {
+	t.Parallel()
 	rig := newLimitedRig(t)
 	set := func(days int) (err error) {
 		rig.serve(rig.request(http.MethodPost, "/settings/tokens"), func(r *http.Request) { err = rig.a.SetTokenDays(r, days) })
@@ -292,6 +298,7 @@ func TestDefaultTokenDays(t *testing.T) {
 // know, so that file has to stay exactly what it was: a limited token is in no
 // file such a Brine reads.
 func TestLimitedTokensLeavePeopleJSONAlone(t *testing.T) {
+	t.Parallel()
 	rig := newLimitedRig(t)
 	personal, err := rig.create("mine", RoleOwner, time.Hour)
 	if err != nil {
@@ -330,6 +337,7 @@ func TestLimitedTokensLeavePeopleJSONAlone(t *testing.T) {
 }
 
 func TestDamagedLimitedDocument(t *testing.T) {
+	t.Parallel()
 	for name, damage := range map[string]func(path, good string) error{
 		"not JSON": func(p, _ string) error { return os.WriteFile(p, []byte("{"), 0600) },
 		"unknown field": func(p, good string) error {

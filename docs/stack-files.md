@@ -99,5 +99,3 @@ exclude it.
 On Podman, `expect` on a volume with a `device`, such as an NFS export, fails: Podman
 reads one only while a running container has it mounted. Mount the storage on the
 host and use a folder on it.
-
-Needs `dill@0.32.0` or later in the recipe's `amends` line.

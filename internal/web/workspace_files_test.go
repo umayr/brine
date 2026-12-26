@@ -17,6 +17,7 @@ import (
 // A workspace stack keeps a config it binds, the editor leaves it as text, and
 // the archive sent to a host carries it beside the Pkl files.
 func TestWorkspaceStackFilesCarryABoundConfig(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	recipes := testutil.Recipes(t, "")
 	r.handler.Recipes = recipes
@@ -86,6 +87,7 @@ func TestWorkspaceStackFilesCarryABoundConfig(t *testing.T) {
 // A name in the stack's folder that the editor did not make is not found by the
 // editor, and says so, rather than failing as if the stack were broken.
 func TestEditorSaysAFileThatIsNotTheStacksIsNotFound(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	recipes := testutil.Recipes(t, "")
 	r.handler.Recipes = recipes
@@ -100,6 +102,7 @@ func TestEditorSaysAFileThatIsNotTheStacksIsNotFound(t *testing.T) {
 // A folder of container data too big to search for modules is skipped, and the
 // review says so, instead of the deploy failing or the omission going unseen.
 func TestHostReviewSaysWhatTheSearchForModulesLeftOut(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	stack, _ := r.store.Get("web")
@@ -118,6 +121,7 @@ func TestHostReviewSaysWhatTheSearchForModulesLeftOut(t *testing.T) {
 // created, edited and deleted through its escaped path, shown as plain text, and
 // sent in the archive, and what a container wrote beside it is not.
 func TestWorkspaceStackFilesCarryANestedConfig(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	recipes := testutil.Recipes(t, "")
 	r.handler.Recipes = recipes

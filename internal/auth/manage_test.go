@@ -36,6 +36,7 @@ func useCredentialSession(t *testing.T, a *Authenticator) (*http.Request, string
 }
 
 func TestManagedCredentialsPersistAndInvalidate(t *testing.T) {
+	t.Parallel()
 	dir := credentialTestDir(t)
 	a, creds, _, err := NewWithCredentials(Config{}, dir)
 	if err != nil {
@@ -95,6 +96,7 @@ func TestManagedCredentialsPersistAndInvalidate(t *testing.T) {
 }
 
 func TestCredentialOwnershipAndUnavailableState(t *testing.T) {
+	t.Parallel()
 	dir := credentialTestDir(t)
 	_, base, path, err := NewWithCredentials(Config{}, dir)
 	if err != nil {
@@ -167,6 +169,7 @@ func TestCredentialOwnershipAndUnavailableState(t *testing.T) {
 }
 
 func TestCredentialReauthenticationSharesLoginRateLimit(t *testing.T) {
+	t.Parallel()
 	a, _, _, err := NewWithCredentials(Config{}, credentialTestDir(t))
 	if err != nil {
 		t.Fatal(err)
@@ -187,6 +190,7 @@ func TestCredentialReauthenticationSharesLoginRateLimit(t *testing.T) {
 }
 
 func TestAnOldHashIsRenewedAtSignIn(t *testing.T) {
+	t.Parallel()
 	dir := credentialTestDir(t)
 	a, creds, path, err := NewWithCredentials(Config{}, dir)
 	if err != nil {

@@ -17,6 +17,7 @@ import (
 )
 
 func TestVariablesRoutes(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	st := testutil.Stacks(t, dir)
 	testutil.Create(t, st, "app", "config {}")
@@ -95,6 +96,7 @@ func TestVariablesRoutes(t *testing.T) {
 }
 
 func TestVariablesAuthAndCSRF(t *testing.T) {
+	t.Parallel()
 	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "test-only-password"})
 	router := chi.NewRouter()
 	router.Use(authn.Middleware)

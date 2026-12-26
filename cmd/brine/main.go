@@ -153,8 +153,8 @@ func parseFlags() (*config.Config, *offline, error) {
 	})
 
 	flag.StringVar(&cfg.AuthUser, "auth-user", cfg.AuthUser, "admin username (default: stored or admin)")
-	flag.StringVar(&cfg.AuthPassword, "auth-password", cfg.AuthPassword, "admin password (default: generated and persisted)")
-	flag.StringVar(&cfg.APIToken, "api-token", cfg.APIToken, "bearer token for API clients (default: generated and persisted)")
+	secretFlag(&cfg.AuthPassword, "auth-password", "admin `password` (default: BRINE_AUTH_PASSWORD, or generated and persisted)")
+	secretFlag(&cfg.APIToken, "api-token", "bearer `token` for API clients (default: BRINE_API_TOKEN, or generated and persisted)")
 	flag.BoolVar(&cfg.NoAuth, "no-auth", false, "disable authentication (local development only)")
 	flag.BoolVar(&cfg.SecureCookies, "secure-cookies", false, "mark session cookies Secure (enable when serving over TLS)")
 	flag.Func("trusted-proxy", "address or CIDR of a reverse proxy in front of Brine, whose X-Forwarded-For says who sent a request; repeatable", func(value string) error {
@@ -198,6 +198,15 @@ func parseFlags() (*config.Config, *offline, error) {
 		return nil, nil, fmt.Errorf("--keep-images must be 0 or more")
 	}
 	return cfg, asked, nil
+}
+
+// secretFlag is a text flag whose value from the environment the help, which
+// prints every other default, does not show.
+func secretFlag(value *string, name, usage string) {
+	flag.Func(name, usage, func(given string) error {
+		*value = given
+		return nil
+	})
 }
 
 // offline is what the flags ask for instead of a server.

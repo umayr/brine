@@ -16,12 +16,13 @@ import (
 // Evidence for #16 (logs at every level). Every logger call in the module may
 // carry only these structured keys. They hold names, identifiers, endpoints and
 // error text; none of them is an environment value, label value or secret.
+// "type" and "trace" are a recovered panic's type and stack, never its value.
 // A new key, or a message built at run time, fails this test so the call site
 // is reviewed for configuration-derived data before it ships.
 var allowedKeys = map[string]bool{
 	"err": true, "socket": true, "stack": true, "name": true, "service": true, "image": true,
 	"dep": true, "dependency": true, "status": true, "id": true, "services": true, "engine": true,
-	"version": true, "to": true, "path": true, "hint": true,
+	"version": true, "to": true, "path": true, "hint": true, "type": true, "trace": true,
 }
 
 func TestLoggerCallSitesCarryNoConfigurationValues(t *testing.T) {

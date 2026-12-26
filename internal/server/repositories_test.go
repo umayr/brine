@@ -16,6 +16,7 @@ import (
 )
 
 func TestRepositoryFromConnectToPull(t *testing.T) {
+	t.Parallel()
 	f := newClassFixture(t)
 	origin := filepath.Join(t.TempDir(), "homelab")
 	run := func(args ...string) {

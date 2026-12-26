@@ -27,6 +27,18 @@ func (e recorded) PullImage(ctx context.Context, image string, o orchestrator.Pu
 func (e recorded) EnsureNetwork(ctx context.Context, name string) error {
 	return e.a.ensure(ctx, Network, name, func(c context.Context) error { return e.Engine.EnsureNetwork(c, name) })
 }
+
+// EnsureAddressedNetworks makes one network at a time, so that each is recorded.
+func (e recorded) EnsureAddressedNetworks(ctx context.Context, stack string, nets []config.ResolvedNetwork) error {
+	for i, n := range nets {
+		if err := e.a.ensure(ctx, Network, n.EngineName, func(c context.Context) error {
+			return e.Engine.EnsureAddressedNetworks(c, stack, nets[i:i+1])
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 func (e recorded) EnsureVolume(ctx context.Context, name, stack string) error {
 	return e.a.ensure(ctx, Volume, name, func(c context.Context) error { return e.Engine.EnsureVolume(c, name, stack) })
 }

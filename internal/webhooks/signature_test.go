@@ -17,6 +17,7 @@ func referenceSignature(key []byte, message string) string {
 }
 
 func TestSign(t *testing.T) {
+	t.Parallel()
 	key := []byte("0123456789abcdef0123456789abcdef")
 	body := []byte("\x00raw.body\xff\n")
 	want := referenceSignature(key, "1700000000.\x00raw.body\xff\n")
@@ -31,6 +32,7 @@ func TestSign(t *testing.T) {
 }
 
 func TestVerify(t *testing.T) {
+	t.Parallel()
 	key := []byte("0123456789abcdef0123456789abcdef")
 	const timestamp, body = "1700000000", "\x00raw.body\xff\n"
 	now := time.Unix(1700000000, 0)
@@ -62,6 +64,7 @@ func TestVerify(t *testing.T) {
 }
 
 func TestVerifyTimestamp(t *testing.T) {
+	t.Parallel()
 	key := []byte("0123456789abcdef0123456789abcdef")
 	for _, tt := range []struct {
 		name      string

@@ -900,9 +900,8 @@
           "doc": "The containers of the stack, by service name."
         },
         "engine": {
-          "type": "\"podman\"|\"docker\"",
-          "doc": "Specify the container engine to use for this deployment",
-          "def": "podman"
+          "type": "\"podman\"|\"docker\"?",
+          "doc": "The engine the stack runs on. Omitted: the one the host has, or of two the\none that has the stack."
         }
       }
     }

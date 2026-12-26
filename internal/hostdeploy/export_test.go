@@ -39,6 +39,7 @@ func (noAgents) AgentSourceSeen(string, time.Time) error { return nil }
 
 // A service that lacks one of its rules is not made.
 func TestAServiceNeedsItsRules(t *testing.T) {
+	t.Parallel()
 	whole := Bare(t, dir{}, NewStore(t.TempDir()), nil).Deps
 	for name, without := range map[string]func(*Deps){
 		"Dir": func(d *Deps) { d.Dir = nil }, "Store": func(d *Deps) { d.Store = nil }, "Known": func(d *Deps) { d.Known = nil },

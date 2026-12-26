@@ -497,14 +497,14 @@ func (k *keeper) restart(a *keptApp) {
 		return
 	}
 	// Counted first: a Brine that ends meanwhile does not try it once more.
+	before := kept
 	kept.Restarts, kept.At = kept.Restarts+1, now
 	if !k.keep(s, kept, "", "", nil) {
 		return
 	}
 	sent, err := k.request(s, hostdeploy.ActionRestart, due)
 	if !sent {
-		kept.Restarts--
-		k.keep(s, kept, "", "", nil)
+		k.keep(s, before, "", "", nil) // with its time: nothing was tried
 		return
 	}
 	if err != nil {

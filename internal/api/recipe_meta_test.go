@@ -18,6 +18,7 @@ import (
 )
 
 func TestRecipeMetadataUpdateWithUnavailableBody(t *testing.T) {
+	t.Parallel()
 	for _, damage := range []string{"missing", "directory", "permission denied"} {
 		t.Run(damage, func(t *testing.T) {
 			rs, dir := newRecipeMetadataFixture(t)
@@ -55,6 +56,7 @@ func TestRecipeMetadataUpdateWithUnavailableBody(t *testing.T) {
 }
 
 func TestRecipeMetadataUpdatePreservesEmptyBody(t *testing.T) {
+	t.Parallel()
 	rs, dir := newRecipeMetadataFixture(t)
 	bodyPath := filepath.Join(dir, "body.pkl")
 	testutil.OK(t, os.WriteFile(bodyPath, nil, 0600))
@@ -73,6 +75,7 @@ func TestRecipeMetadataUpdatePreservesEmptyBody(t *testing.T) {
 }
 
 func TestRecipeMetadataUpdateNotFound(t *testing.T) {
+	t.Parallel()
 	rs, _ := newRecipeMetadataFixture(t)
 	for _, slug := range []string{"missing", "invalid.slug"} {
 		w := patchRecipeMetadata(t, rs, slug)

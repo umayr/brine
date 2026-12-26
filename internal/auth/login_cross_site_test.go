@@ -9,6 +9,7 @@ import (
 )
 
 func TestLoginRejectsCrossSiteSubmission(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{})
 	post := func(fetchSite string) *http.Response {
 		form := url.Values{"user": {"admin"}, "password": {"secret"}}
