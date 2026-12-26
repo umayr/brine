@@ -74,7 +74,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	}
 	// failed is a deploy that did not end well, which its own line says
 	// (ui/host-record): that the source is not deployed follows from it.
-	failed := d.LastAttempt != nil && hostdeploy.IsDeploy(d.LastAttempt.ActionName()) && !h.running(d.LastAttempt)
+	failed := d.LastAttempt != nil && hostdeploy.IsDeploy(d.LastAttempt.ActionName()) && !h.atWork(d.LastAttempt)
 	held := h.Deploys.Requests.AgentSourceHeld(stack.Name)
 	if held != nil {
 		const until = " Nothing deploys it on its own until a person has applied its plan and that succeeded: "
@@ -123,8 +123,8 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	return out
 }
 
-// running is whether a request that was sent is still taken to be at work.
-func (h *stackPages) running(rec *hostdeploy.Record) bool {
+// atWork is whether a request that was sent is still taken to be at work.
+func (h *stackPages) atWork(rec *hostdeploy.Record) bool {
 	return !rec.Fenced && (rec.Outcome == "" || rec.Outcome == hostdeploy.OutcomeRunning) && time.Since(rec.Sent()) <= h.Deploys.PendingAfter()
 }
 
@@ -134,7 +134,7 @@ func (h *stackPages) attemptNews(rec *hostdeploy.Record) []stackAlert {
 	switch {
 	case rec == nil:
 		return nil
-	case h.running(rec):
+	case h.atWork(rec):
 		return []stackAlert{{Level: levelRunning, Text: capitalize(actionWord(recordAction(rec))) + " running"}}
 	case rec.Unresolved() || rec.Outcome == hostdeploy.OutcomeUnknown:
 		return []stackAlert{{Level: levelUnknown, Text: outcomeWords(rec)}}
