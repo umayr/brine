@@ -1271,7 +1271,7 @@ func realStackTakeover(t *testing.T, s *realStack) {
 		t.Fatalf("dill-import: %v\n%s", err, stderr.String())
 	}
 	recipe := filepath.Join(s.dir, "imported.pkl")
-	// The importer names no engine, and the default is Podman.
+	// The importer names no engine, and more than one may answer here.
 	body = bytes.Replace(body, []byte("config {\n"), []byte(fmt.Sprintf("config {\n  engine = %q\n", s.engine.name)), 1)
 	if err := os.WriteFile(recipe, body, 0o644); err != nil {
 		t.Fatal(err)
