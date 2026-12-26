@@ -1,5 +1,5 @@
 {{/* "Insert block": the button goes on the file bar, the list after the bar. */}}
-{{define "ui/insert-block-button"}}<button type="button" class="ui-button ui-button-ghost ui-button-xs ed-blocks" data-blocks-button aria-expanded="false" aria-controls="ed-blockmenu">{{icon "plus"}}<span>Insert block</span></button>{{end}}
+{{define "ui/insert-block-button"}}<button type="button" data-bar class="ui-button ui-button-ghost ed-blocks" data-blocks-button aria-expanded="false" aria-controls="ed-blockmenu">{{icon "plus"}}<span>Insert block</span></button>{{end}}
 
 {{define "ui/insert-block-menu"}}<div id="ed-blockmenu" class="ed-blockmenu" data-blocks-menu role="group" aria-label="Building blocks" hidden>
   <input type="search" class="ui-input ui-input-sm" aria-label="Filter building blocks" placeholder="Filter building blocks" autocomplete="off">

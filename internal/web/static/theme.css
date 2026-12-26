@@ -307,7 +307,7 @@
   --editor-border: var(--line-default);
   --editor-min-height: 28rem;
   --editor-new-min-height: 24rem;
-  --editor-edit-min-height: 30rem;
+  --editor-edit-height: max(20rem, calc(100dvh - 25rem));
   --editor-snippet-min-height: 18rem;
   --editor-active-line: color-mix(in srgb, var(--n-9) 5%, transparent);
   --editor-selection: color-mix(in srgb, var(--pal-accent) 22%, transparent);

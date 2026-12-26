@@ -3,11 +3,12 @@
 // behaviour only. Nothing here mutates server state: the palette navigates or clicks a
 // control the page already exposes (data-palette-action).
 
-import './bar.js';
+import { reason } from './bar.js';
 import './tip.js';
 import { toggle } from './opens.js';
 import './highlight.js';
 import './entries.js';
+import { rank, typed } from './rank.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
@@ -17,6 +18,7 @@ const palette = $('#palette');
 const input = $('#palette-input');
 const list = $('#palette-list');
 const status = $('#palette-status');
+const note = $('#palette-note');
 const keysDialog = $('#keys-dialog');
 const hint = $('#chord-hint');
 
@@ -145,6 +147,15 @@ document.addEventListener('click', event => {
   if (press) document.getElementById(press.dataset.press)?.click();
 });
 
+// Ahead of the button's own handlers: pressing one that is off says why.
+document.addEventListener('click', event => {
+  const button = event.target.closest?.('[data-idle]');
+  if (!button) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  window.showToast?.(button.dataset.idle);
+}, true);
+
 // A live region says only what changes, so what the page was loaded with is kept from
 // screen readers for a moment. Nothing moves on the page.
 for (const part of $$('#main-content :is([role="alert"], .ui-alert[role="status"]):not([hidden]) > :not([aria-hidden])')) {
@@ -244,9 +255,8 @@ function showChord(on) {
 
 // ---------------------------------------------------------------- command palette
 
-const GROUPS = ['Actions on this page', 'Go to', 'Stacks', 'Containers', 'Settings', 'Help'];
-const EMPTY_QUERY_CAP = { Stacks: 8, Containers: 8 };
-const RESULT_CAP = 80;
+const RESULT_CAP = 50;
+const RECENT_CAP = 5;
 
 let data = null; // last /web/palette payload for this open
 let paletteState = 'idle'; // loading | ready | failed | expired
@@ -254,103 +264,184 @@ let openSeq = 0;
 let items = [];
 let selected = 0;
 
+const capital = word => word[0].toUpperCase() + word.slice(1);
+const stackOf = path => {
+  const found = /^\/stacks\/([^/]+)$/.exec(path);
+  return found && found[1] !== 'new' ? decodeURIComponent(found[1]) : '';
+};
+
+// ---- what was opened last, in this browser
+
+const RECENT = 'brine-recent';
+function recent() {
+  try { return JSON.parse(localStorage.getItem(RECENT)) || []; }
+  catch { return []; }
+}
+function remember(href) {
+  try { localStorage.setItem(RECENT, JSON.stringify([href, ...recent().filter(other => other !== href)].slice(0, 2 * RECENT_CAP))); }
+  catch { /* storage is off: nothing is recent */ }
+}
+if (stackOf(location.pathname) || /\/containers\/[^/]+$/.test(location.pathname)) remember(location.pathname);
+
+// ---- running an action
+
+// An action is a press of its own button, so it has that button's checks, dialogs and
+// refusals. The palette sends nothing by a way of its own.
+const BUTTONS = {
+  plan: '#host-plan-button', update: '#host-update-button', restart: '#host-restart-button', stop: '#host-stop-button',
+  start: '#host-start-button', down: '#host-down-button', logs: '#tab-Logs', pair: '[data-host-open]',
+  teardown: '#host-teardown-button', delete: '#stack-delete-button',
+};
+// These are never pressed from here: the stack's page is opened, with the button focused
+// where it has one. Emergency stop is a container's own button.
+const SHOWN_ONLY = ['teardown', 'delete', 'emergency stop'];
+
+function press(verb) {
+  const button = $(BUTTONS[verb]);
+  if (!button) { window.showToast?.(`${capital(verb)} is not offered here`, 'error'); return; }
+  if (SHOWN_ONLY.includes(verb)) {
+    if (button.closest('.ui-sheet')) $('[data-sheet="actions-sheet"]')?.click();
+    button.focus();
+    return;
+  }
+  const why = reason(button);
+  if (why) window.showToast?.(why, 'error');
+  else button.click();
+}
+
+// The press waits for the page it is for. Only this origin can leave one, so no link
+// from elsewhere presses anything.
+const PRESS = 'brine-palette-press';
+function pressOn(path, verb) {
+  if (path === location.pathname) { press(verb); return; }
+  sessionStorage.setItem(PRESS, JSON.stringify({ path, verb, at: Date.now() }));
+  location.assign(path);
+}
+// After load, when htmx and the page's own scripts listen to the button.
+window.addEventListener('load', () => {
+  let left;
+  try {
+    left = JSON.parse(sessionStorage.getItem(PRESS));
+    sessionStorage.removeItem(PRESS);
+  } catch { return; }
+  if (left?.path === location.pathname && Date.now() - left.at < 30000) press(left.verb);
+});
+
+// ---- what is listed
+
 function fallbackPages() {
-  return $$('.ui-shell-nav a, .ui-shell-more a').map(a => ({ label: a.textContent.trim(), href: a.getAttribute('href'), group: 'Go to' }));
+  return $$('.ui-shell-nav a, .ui-shell-more a').map(a => ({ label: a.textContent.trim(), href: a.getAttribute('href'), group: 'page' }));
+}
+
+const visit = href => () => { remember(href); location.assign(navHref(href)); };
+
+function things() {
+  const current = stackOf(location.pathname);
+  const actions = pageActions().map(el => ({
+    name: el.dataset.paletteAction, kind: 'action', hint: current || 'action', stack: current,
+    keys: el.dataset.key ? [el.dataset.key] : [], run: () => el.click(),
+  }));
+  const covered = new Set(actions.map(action => action.name));
+  const stacks = (data?.stacks || []).map(stack => ({ name: stack.name, kind: 'stack', stack: stack.name, href: stack.href, run: visit(stack.href) }));
+  const containers = (data?.containers || []).map(c => ({
+    name: c.name, kind: 'container', hint: c.host ? `container · ${c.host}` : 'container', stack: c.stack, also: `${c.stack} ${c.host || ''}`, href: c.href, run: visit(c.href),
+  }));
+  const pages = (data?.pages || fallbackPages()).filter(page => !covered.has(page.label)).map(page => ({
+    name: page.label, kind: page.group, also: page.also, keys: page.keys, href: page.href, run: visit(page.href),
+  }));
+  const commands = [];
+  const command = (name, also, run, keys) => commands.push({ name, kind: 'action', also, run, keys });
+  if (data?.actions?.includes('pair') && !covered.has('Pair a host')) command('Pair a host', 'add host', () => pressOn('/hosts', 'pair'));
+  command('Switch theme', 'dark light mode color', () => window.setBrineTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
+  const signOut = $('form[action="/logout"]');
+  if (signOut) command('Sign out', 'log out logout', () => signOut.requestSubmit());
+  // No key hints at phone width or on touch.
+  if (!matchMedia('(max-width: 680px), (hover: none)').matches) command('Keyboard shortcuts', 'help keys', openKeys, ['?']);
+  return { current, actions, stacks, containers, pages, commands };
+}
+
+// "restart media": one entry for each stack that matches, pressed on that stack's page.
+function typedActions(query, { current, actions, stacks }) {
+  const meant = typed(query, data?.actions?.filter(verb => verb !== 'pair') || []);
+  if (!meant) return { rest: false, list: [] };
+  const offered = new Set(actions.map(action => action.name.toLowerCase()));
+  const list = rank(stacks, meant.stack, current).flatMap(stack => meant.verbs
+    // On the page one is on, what has no button there is not offered, nor listed twice.
+    .filter(verb => stack.name !== current || ($(BUTTONS[verb]) && (meant.stack || !offered.has(verb))))
+    .map(verb => ({
+      name: `${capital(verb)} ${stack.name}`, kind: 'action',
+      hint: SHOWN_ONLY.includes(verb) ? 'opens the stack' : 'action',
+      run: BUTTONS[verb] ? () => pressOn(stack.href, verb) : visit(stack.href),
+    })));
+  return { rest: Boolean(meant.stack), list };
 }
 
 function buildItems(query) {
-  const all = [];
-  for (const el of pageActions()) {
-    all.push({ group: 'Actions on this page', label: el.dataset.paletteAction, keys: el.dataset.key ? [el.dataset.key] : [], run: () => el.click() });
+  const all = things();
+  const listed = [...all.actions, ...all.stacks, ...all.containers, ...all.pages, ...all.commands];
+  if (!query.trim()) {
+    const byHref = new Map([...all.stacks, ...all.containers].map(thing => [thing.href, thing]));
+    let last = recent().filter(href => href !== location.pathname).map(href => byHref.get(href)).filter(Boolean);
+    if (!last.length) last = all.stacks.filter(stack => stack.name !== all.current);
+    return [...last.slice(0, RECENT_CAP), ...all.actions, ...all.pages.filter(page => page.keys?.length)];
   }
-  const actionLabels = new Set(all.map(item => item.label));
-  for (const page of data?.pages || fallbackPages()) {
-    if (actionLabels.has(page.label)) continue; // the page's own action already covers it
-    all.push({ group: page.group, label: page.label, keys: page.keys || [], href: page.href });
-  }
-  for (const stack of data?.stacks || []) all.push({ group: 'Stacks', label: stack.name, sub: stack.state, href: stack.href });
-  for (const container of data?.containers || []) all.push({ group: 'Containers', label: container.name, sub: [container.stack, container.host].filter(Boolean).join(' · '), href: container.href });
-  // No key hints at phone width or on touch.
-  const hints = !matchMedia('(max-width: 680px), (hover: none)').matches;
-  if (hints) all.push({ group: 'Help', label: 'Keyboard shortcuts', keys: ['?'], run: openKeys });
-
-  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const seen = {};
-  return all
-    .filter(item => {
-      const haystack = `${item.label} ${item.sub || ''} ${item.group}`.toLowerCase();
-      if (!terms.every(term => haystack.includes(term))) return false;
-      if (!terms.length && EMPTY_QUERY_CAP[item.group]) {
-        seen[item.group] = (seen[item.group] || 0) + 1;
-        return seen[item.group] <= EMPTY_QUERY_CAP[item.group];
-      }
-      return true;
-    })
-    .sort((a, b) => GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group))
-    .slice(0, RESULT_CAP);
+  const found = rank(listed, query, all.current);
+  const { rest, list } = typedActions(query, all);
+  // With a stack typed after it, the action is what was asked for.
+  return (rest ? [...list, ...found] : [...found, ...list]).slice(0, RESULT_CAP);
 }
 
-function note(text) {
-  const li = document.createElement('li');
-  li.setAttribute('role', 'presentation');
-  li.className = 'ui-palette-group';
-  li.textContent = text;
-  return li;
+function span(text, className) {
+  const el = document.createElement('span');
+  el.textContent = text;
+  if (className) el.className = className;
+  return el;
+}
+
+function notes() {
+  const out = [];
+  if (paletteState === 'loading') out.push('Loading…');
+  if (paletteState === 'failed') out.push('Stacks and containers not loaded');
+  if (paletteState === 'expired') out.push('Signed out. Reload the page.');
+  for (const name of data?.unavailable || []) out.push(`${capital(name)} unavailable`);
+  return out;
 }
 
 function renderPalette() {
   items = buildItems(input.value);
   selected = Math.min(selected, Math.max(0, items.length - 1));
-  const nodes = [];
-  let group = '';
-  items.forEach((item, index) => {
-    if (item.group !== group) {
-      group = item.group;
-      const heading = document.createElement('li');
-      heading.setAttribute('role', 'presentation');
-      heading.className = 'ui-palette-group';
-      heading.textContent = group;
-      nodes.push(heading);
-    }
+  list.replaceChildren(...items.map((item, index) => {
     const li = document.createElement('li');
     li.className = 'ui-palette-item';
     li.id = `palette-option-${index}`;
     li.setAttribute('role', 'option');
     li.setAttribute('aria-selected', String(index === selected));
     li.dataset.index = String(index);
-    const label = document.createElement('span');
-    label.textContent = item.label;
-    li.append(label);
-    if (item.sub) {
-      const sub = document.createElement('span');
-      sub.className = 'ui-palette-sub';
-      sub.textContent = item.sub;
-      li.append(sub);
-    }
+    li.append(span(item.name, 'ui-palette-name'), ' ', span(item.hint || item.kind, 'ui-palette-sub'));
     if (item.keys?.length) {
-      const right = document.createElement('span');
-      right.className = 'ui-palette-right';
-      for (const key of item.keys) {
-        const cap = document.createElement('kbd');
-        cap.className = 'ui-kbd';
-        cap.textContent = key;
-        right.append(cap);
-      }
+      const right = span('', 'ui-palette-right');
+      right.append(...item.keys.map(key => Object.assign(document.createElement('kbd'), { className: 'ui-kbd', textContent: key })));
       li.append(right);
     }
-    nodes.push(li);
-  });
-  if (!items.length) nodes.push(note('No matches'));
-  if (paletteState === 'loading') nodes.push(note('Loading stacks and containers…'));
-  if (paletteState === 'failed') nodes.push(note('Stacks and containers could not be loaded. Pages and page actions still work.'));
-  if (paletteState === 'expired') nodes.push(note('Session expired. Reload the page to sign in again.'));
-  for (const name of data?.unavailable || []) nodes.push(note(`${name[0].toUpperCase()}${name.slice(1)} unavailable. The list could not be read, so it may not be empty.`));
-  list.replaceChildren(...nodes);
-  const active = items.length ? `palette-option-${selected}` : '';
-  if (active) input.setAttribute('aria-activedescendant', active);
+    return li;
+  }));
+  if (items.length) input.setAttribute('aria-activedescendant', `palette-option-${selected}`);
   else input.removeAttribute('aria-activedescendant');
+  input.setAttribute('aria-expanded', String(Boolean(items.length)));
   $('[aria-selected="true"]', list)?.scrollIntoView({ block: 'nearest' });
-  status.textContent = items.length ? `${items.length} results` : 'No results';
+  const said = notes();
+  if (!items.length && paletteState === 'ready') said.unshift('No matches');
+  note.replaceChildren(...said.map(text => span(text)));
+  status.textContent = [items.length ? `${items.length} results` : 'No results', ...said].join('. ');
+}
+
+// Arrows move the mark alone; the rows stay.
+function movePalette(step) {
+  if (!items.length) return;
+  selected = Math.min(items.length - 1, Math.max(0, selected + step));
+  [...list.children].forEach((li, index) => li.setAttribute('aria-selected', String(index === selected)));
+  input.setAttribute('aria-activedescendant', `palette-option-${selected}`);
+  list.children[selected].scrollIntoView({ block: 'nearest' });
 }
 
 async function openPalette() {
@@ -365,6 +456,7 @@ async function openPalette() {
   renderPalette();
   palette.showModal();
   input.focus();
+  // One read for each opening; typing asks nothing.
   try {
     const response = await fetch('/web/palette', { headers: { Accept: 'application/json' }, credentials: 'same-origin', cache: 'no-store' });
     if (response.status === 401) throw Object.assign(new Error('expired'), { expired: true });
@@ -384,14 +476,7 @@ function runItem(index) {
   const item = items[index];
   if (!item) return;
   palette.close();
-  if (item.href) location.assign(navHref(item.href));
-  else if (item.run) setTimeout(item.run, 0);
-}
-
-function movePalette(step) {
-  if (!items.length) return;
-  selected = Math.min(items.length - 1, Math.max(0, selected + step));
-  renderPalette();
+  setTimeout(item.run, 0);
 }
 
 if (palette) {

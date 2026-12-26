@@ -11,8 +11,7 @@ import { createBrinePklEditor } from '/static/vendor/editor.js';
 document.addEventListener('DOMContentLoaded', () => {
   const ta = document.getElementById('recipe-body');
   if (!ta) return;
-  const view = createBrinePklEditor(ta, { minHeight: 'var(--editor-snippet-min-height)', fragment: true, schema: '{{dillSchema}}' });
-  view.contentDOM.setAttribute('aria-describedby', ta.getAttribute('aria-describedby'));
+  createBrinePklEditor(ta, { minHeight: 'var(--editor-snippet-min-height)', fragment: true, schema: '{{dillSchema}}' });
 });
 </script>
 {{template "ui/crumbs" (dict "Items" (crumbs "Building blocks" "/recipes" (or (and .Recipe .Recipe.Name) "New") ""))}}
@@ -35,11 +34,8 @@ document.addEventListener('DOMContentLoaded', () => {
   </div>
 
   <div class="ui-field">
-    <div class="ui-label">
-      <label for="recipe-body" class="ui-label-text">Pkl body</label>
-      <span id="recipe-body-hint" class="ui-label-hint">Fragment to insert into a stack</span>
-    </div>
-    <textarea id="recipe-body" aria-label="Pkl body" aria-describedby="recipe-body-hint" name="body" class="ui-textarea ui-mono nf-textarea"
+    <label for="recipe-body" class="ui-label"><span class="ui-label-text">Pkl fragment</span></label>
+    <textarea id="recipe-body" aria-label="Pkl fragment" name="body" class="ui-textarea ui-mono nf-textarea"
       placeholder='["web"] {
   image = "docker.io/library/nginx:alpine"
   ports {
@@ -48,7 +44,7 @@ document.addEventListener('DOMContentLoaded', () => {
 }' required>{{if .Recipe}}{{.Recipe.Body}}{{end}}</textarea>
   </div>
 
-  <div class="nf-actions">
+  <div class="ui-actions">
     <button id="recipe-submit" type="submit" class="ui-button ui-button-primary">{{if .Recipe}}Save{{else}}Create building block{{end}}</button>
     {{if .Recipe}}
     <button id="recipe-delete" type="button" class="ui-button ui-button-ghost ui-button-sm lib-danger"
@@ -56,7 +52,7 @@ document.addEventListener('DOMContentLoaded', () => {
       data-tell="recipe-result" data-tell-lost="The deletion could not be confirmed. Check the list before retrying."
       data-ask="Delete building block" hx-confirm="Delete building block {{.Recipe.Name}}?">{{icon "trash-2"}}<span>Delete</span></button>
     {{end}}
-    <div class="nf-actions-end"><a href="/recipes" class="ui-button ui-button-ghost">Cancel</a></div>
+    <a href="/recipes" class="ui-button ui-button-ghost">Cancel</a>
   </div>
 
   <div id="recipe-result" role="status"></div>

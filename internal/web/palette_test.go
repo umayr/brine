@@ -104,7 +104,7 @@ func TestPaletteShape(t *testing.T) {
 	w := getPalette(t, router, bearer)
 	var raw map[string]json.RawMessage
 	testutil.OK(t, json.Unmarshal(w.Body.Bytes(), &raw))
-	for _, key := range []string{"pages", "stacks", "containers", "unavailable"} {
+	for _, key := range []string{"pages", "stacks", "containers", "unavailable", "actions"} {
 		if _, ok := raw[key]; !ok {
 			t.Fatalf("missing %q in %s", key, w.Body.String())
 		}
@@ -113,15 +113,8 @@ func TestPaletteShape(t *testing.T) {
 	if len(out.Unavailable) != 0 {
 		t.Fatalf("unavailable %v", out.Unavailable)
 	}
-	if len(out.Stacks) != 3 || out.Stacks[0] != (paletteStack{Name: "alpha", State: "mixed", Href: "/stacks/alpha"}) {
+	if len(out.Stacks) != 3 || out.Stacks[0] != (paletteStack{Name: "alpha", Href: "/stacks/alpha"}) {
 		t.Fatalf("stacks %+v", out.Stacks)
-	}
-	states := map[string]string{}
-	for _, s := range out.Stacks {
-		states[s.Name] = s.State
-	}
-	if states["beta"] != "none observed" || states["gamma"] != "none observed" {
-		t.Fatalf("stack states %v", states)
 	}
 	if len(out.Containers) != 3 || out.Containers[0] != (paletteContainer{Name: "web-1", Stack: "alpha", Href: "/containers/id1"}) {
 		t.Fatalf("containers %+v", out.Containers)
@@ -130,7 +123,7 @@ func TestPaletteShape(t *testing.T) {
 	for _, p := range out.Pages {
 		labels[p.Label] = p
 	}
-	for _, want := range []string{"Dashboard", "Stacks", "Containers", "Images", "Settings", "Appearance", "Variables", "Recipes", "Networks & volumes"} {
+	for _, want := range []string{"Dashboard", "Stacks", "Containers", "Images", "Settings", "Appearance", "Variables", "Building blocks", "Networks & volumes"} {
 		if _, ok := labels[want]; !ok {
 			t.Errorf("missing page %q", want)
 		}
@@ -138,7 +131,7 @@ func TestPaletteShape(t *testing.T) {
 	if labels["Hosts"].Href != "/hosts" || strings.Join(labels["Hosts"].Keys, " ") != "g h" {
 		t.Errorf("Hosts entry %+v: this machine is a host, so it is listed without pairing", labels["Hosts"])
 	}
-	if labels["Variables"].Href != "/variables" || labels["Variables"].Group != "Settings" {
+	if labels["Variables"].Href != "/variables" || labels["Variables"].Group != "settings" {
 		t.Errorf("Variables entry %+v", labels["Variables"])
 	}
 }
@@ -157,8 +150,8 @@ func TestPaletteSurvivesUnavailableEngine(t *testing.T) {
 	if len(out.Containers) != 0 || len(out.Pages) == 0 {
 		t.Fatalf("containers %v pages %d", out.Containers, len(out.Pages))
 	}
-	// Runtime state is unknown, not "none observed".
-	if len(out.Stacks) != 1 || out.Stacks[0].State != "unavailable" {
+	// The stacks are still listed; the containers are unavailable, not none.
+	if len(out.Stacks) != 1 {
 		t.Fatalf("stacks %+v", out.Stacks)
 	}
 }

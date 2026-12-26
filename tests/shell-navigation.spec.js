@@ -28,7 +28,7 @@ test('mobile Settings is discoverable in the named main navigation landmark', as
   expect(box.x + box.width).toBeLessThanOrEqual(bar.x + bar.width + 1);
 });
 
-test('mobile More sheet lists Recipes and Networks and volumes and closes with Escape', async ({ page }, testInfo) => {
+test('mobile More sheet lists Building blocks and Networks and volumes and closes with Escape', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 850 });
   await page.goto(base + '/recipes');
   const more = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'More' });
@@ -38,7 +38,7 @@ test('mobile More sheet lists Recipes and Networks and volumes and closes with E
   await expect(sheet).toBeHidden();
   await more.focus();
   await page.keyboard.press('Enter');
-  const recipes = sheet.getByRole('link', { name: 'Recipes', exact: true });
+  const recipes = sheet.getByRole('link', { name: 'Building blocks', exact: true });
   await expect(recipes).toBeVisible();
   await expect(recipes).toHaveAttribute('aria-current', 'page');
   await expect(recipes).toHaveAttribute('href', '/recipes');

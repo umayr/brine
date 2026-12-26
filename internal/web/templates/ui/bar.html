@@ -13,7 +13,7 @@
     <a class="ui-sheet-row" href="/images" {{if eq .Page "images"}}aria-current="page"{{end}}>Images</a>
     <a class="ui-sheet-row" href="/settings" {{if or (eq .Page "settings") (eq .Page "variables")}}aria-current="page"{{end}}>Settings</a>
     {{if .AuthEnabled}}<a class="ui-sheet-row" href="/activity" {{if eq .Page "activity"}}aria-current="page"{{end}}>Activity</a>{{end}}
-    {{if .CanOwn}}<a class="ui-sheet-row" href="/recipes" {{if eq .Page "recipes"}}aria-current="page"{{end}}>Recipes</a>{{end}}
+    {{if .CanOwn}}<a class="ui-sheet-row" href="/recipes" {{if eq .Page "recipes"}}aria-current="page"{{end}}>Building blocks</a>{{end}}
     <a class="ui-sheet-row" href="/resources" {{if eq .Page "resources"}}aria-current="page"{{end}}>Networks and volumes</a>
     <a class="ui-sheet-row" href="/runs" {{if eq .Page "runs"}}aria-current="page"{{end}}>Runs</a>
     <hr>

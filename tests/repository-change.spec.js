@@ -115,7 +115,7 @@ test('what is typed waits as a pending change', async () => {
   await page.goto(base + '/stacks/web/edit');
   await expect(page.locator('.cm-content')).toContainText('// mine');
   await page.getByRole('button', { name: 'Add file' }).click();
-  await page.getByLabel('Filename').fill('extra.pkl');
+  await page.getByRole('textbox', { name: 'Name' }).fill('extra.pkl');
   await page.keyboard.press('Enter');
   await page.waitForURL('**/edit?file=extra.pkl');
   await type('extra = 1\n');

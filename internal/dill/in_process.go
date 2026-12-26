@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/umayr/brine/dill/host"
@@ -29,7 +30,7 @@ func (r *Runner) stackOf(pklPath string) (string, map[string]string, error) {
 }
 
 // evaluate checks the copy with Dill's host package inside Brine. Its messages
-// name the folder that was copied, not where the copy is.
+// name the project's files within it, and never where the copy is.
 //
 // The project is the file's own folder, the one Brine uploads to an agent, and
 // evaluation is confined to it as an agent's is: an import from outside the
@@ -44,9 +45,10 @@ func (c *Copy) evaluate(ctx context.Context, text *string, noNetwork bool) (host
 	if err != nil {
 		return result, inFolder(err, c.root, c.folder)
 	}
-	result.Detail = strings.ReplaceAll(result.Detail, c.root, c.folder)
+	inside := strings.NewReplacer("file://"+(&url.URL{Path: c.root}).EscapedPath()+"/", "", "file://"+c.root+"/", "", c.root+"/", "", c.root, c.folder)
+	result.Detail = inside.Replace(result.Detail)
 	for i := range result.Diagnostics {
-		result.Diagnostics[i].Message = strings.ReplaceAll(result.Diagnostics[i].Message, c.root, c.folder)
+		result.Diagnostics[i].Message = inside.Replace(result.Diagnostics[i].Message)
 	}
 	return result, nil
 }

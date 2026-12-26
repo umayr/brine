@@ -35,8 +35,9 @@ selected service is ready, and put back if one fails, times out or is cancelled.
 ### Automatic deploys
 
 Git auto-deploy, triggers and schedules follow the stack's **Put the old
-containers back if an automatic deploy fails** setting, under **Git settings**
-(Git stacks) or **Automatic deploys**. Owner only. It is **on for new stacks**.
+containers back if an automatic deploy fails** setting, on **Overview** under
+**Details**, beside **Automatic deploys**. Owner only. It is **on for new
+stacks**.
 
 - If it is on and Dill cannot roll the project back, **nothing is deployed**
   (`rollback_unsupported`). Turn it off to deploy without it.

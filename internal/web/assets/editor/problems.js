@@ -3,6 +3,7 @@
 import { Facet, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, hoverTooltip, keymap, ViewPlugin } from '@codemirror/view';
 import { check } from './checks.js';
+import { button, element, opens, partId, sayLine } from './dom.js';
 import { read } from './scan.js';
 import { fileOf, modelOf, setModel } from './state.js';
 
@@ -29,23 +30,25 @@ function moved(list, changes) {
 }
 
 export const problemState = StateField.define({
-  // typing is the line being written on: nothing is marked there.
-  create: () => ({ quick: [], dill: [], typing: 0, checked: false }),
+  // typing is the line being written on: nothing is marked there. output is
+  // Dill's own report of what it did not accept.
+  create: () => ({ quick: [], dill: [], output: '', typing: 0, checked: false }),
   update(value, tr) {
-    let { quick, dill, typing, checked } = value;
+    let { quick, dill, output, typing, checked } = value;
     if (tr.docChanged) {
       quick = moved(quick, tr.changes);
       // Dill's answer is about the text it was given.
       dill = [];
+      output = '';
       if (tr.isUserEvent('input') || tr.isUserEvent('delete')) typing = lineOf(tr.state.doc, tr.state.selection.main.head);
     } else if (tr.selection && typing && lineOf(tr.state.doc, tr.state.selection.main.head) !== typing) {
       typing = 0;
     }
     for (const effect of tr.effects) {
       if (effect.is(setQuick)) { quick = effect.value; checked = true; }
-      else if (effect.is(setDill)) dill = effect.value;
+      else if (effect.is(setDill)) ({ found: dill, output = '' } = effect.value);
     }
-    return quick === value.quick && dill === value.dill && typing === value.typing && checked === value.checked ? value : { quick, dill, typing, checked };
+    return quick === value.quick && dill === value.dill && typing === value.typing && checked === value.checked ? value : { quick, dill, output, typing, checked };
   },
 });
 
@@ -59,13 +62,6 @@ export function visible(state) {
 export function runChecks(state) {
   return check(state.doc.toString(), read(state.doc), state.field(modelOf), state.field(fileOf));
 }
-
-const element = (tag, className, text) => {
-  const el = document.createElement(tag);
-  if (className) el.className = className;
-  if (text !== undefined) el.textContent = text;
-  return el;
-};
 
 function applyFix(view, problem) {
   const { from, to, insert, cursor } = problem.fix;
@@ -102,6 +98,8 @@ function fixHere(view) {
   return !!found;
 }
 
+const fixButton = (view, problem) => button('ui-button ui-button-xs ui-button-outline', problem.fix.title, () => applyFix(view, problem));
+
 const underline = EditorView.decorations.compute([problemState, 'selection'], state =>
   Decoration.set(visible(state).filter(p => p.from != null && p.to > p.from).map(p => Decoration.mark({ class: 'cm-brine-problem' }).range(p.from, p.to)), true));
 
@@ -116,80 +114,76 @@ const tooltip = hoverTooltip((view, pos) => {
       const dom = element('div', 'ed-marks');
       for (const problem of found) {
         const row = dom.appendChild(element('p', '', problem.message));
-        if (problem.fix && !readOnly) {
-          const button = row.appendChild(element('button', 'ui-button ui-button-xs ui-button-ghost', problem.fix.title));
-          button.type = 'button';
-          button.addEventListener('click', () => applyFix(view, problem));
-        }
+        if (problem.fix && !readOnly) row.append(fixButton(view, problem));
       }
       return { dom };
     },
   };
 });
 
-// The count and the list under the editor.
+// Under the editor: the first problem, and the others and Dill's own report
+// behind it. line takes what stands beside the first, and host what opens.
 const panels = new WeakMap();
-export function problemPanel(view, host, keys) {
-  const status = host.appendChild(element('div', 'ed-status'));
-  const count = status.appendChild(element('p', 'ed-count'));
+export function problemPanel(view, line, host) {
+  const count = line.appendChild(element('p', 'sr-only'));
   count.setAttribute('role', 'status');
+  const first = line.appendChild(element('ol', 'ed-problems'));
+  first.setAttribute('aria-label', 'First problem');
+  first.hidden = true;
   // What Dill's check is doing. Only its answers are read out.
-  const checking = status.appendChild(element('p', 'ed-checking'));
+  const checking = line.appendChild(element('p', 'ed-checking'));
   checking.hidden = true;
-  checking.append(element('span', 'ui-spinner ui-spinner-xs'), 'Checking with Dill…');
+  checking.append(element('span', 'ui-spinner ui-spinner-xs'), 'Checking');
   checking.firstChild.setAttribute('aria-hidden', 'true');
-  const dill = status.appendChild(element('p', 'ed-dill'));
-  dill.setAttribute('role', 'status');
-  status.append(keys);
-  const list = host.appendChild(element('ol', 'ed-problems'));
-  list.setAttribute('aria-label', 'Problems');
-  list.hidden = true;
-  panels.set(view, { count, list, checking, dill, shown: '' });
+  const rest = host.appendChild(element('div', 'ed-rest'));
+  rest.id = partId();
+  rest.hidden = true;
+  const others = rest.appendChild(element('ol', 'ed-problems'));
+  others.setAttribute('aria-label', 'Other problems');
+  const output = rest.appendChild(element('pre', 'ui-raw'));
+  panels.set(view, { count, first, others, output, more: opens(rest.id, ''), checking, say: sayLine(line, 'ed-dill'), shown: '' });
   render(view);
 }
 
-// The line that says where Dill's check stands; retry adds a way to ask again.
-export function dillLine(view, text, { checking = false, retry } = {}) {
+// Where Dill's check stands.
+export function dillLine(view, words, { checking = false, ...rest } = {}) {
   const panel = panels.get(view);
   if (!panel) return;
   panel.checking.hidden = !checking;
-  if (panel.dill.textContent === text && !retry) return;
-  panel.dill.textContent = text;
-  if (!retry) return;
-  const button = element('button', 'ui-button ui-button-xs ui-button-ghost', 'Try again');
-  button.type = 'button';
-  button.addEventListener('click', retry);
-  panel.dill.append(' ', button);
+  panel.say(words, rest);
+}
+
+function problemRow(view, problem) {
+  const row = element('li', 'ed-row');
+  const at = row.appendChild(problem.from == null ? element('p', 'ui-diag-item') : button('ui-diag-item', '', () => goTo(view, problem)));
+  const where = problem.where || (problem.from == null ? '' : `line ${lineOf(view.state.doc, problem.from)}`);
+  if (where) at.append(element('code', 'ui-diag-loc', where), ' ');
+  at.append(element('span', 'ui-diag-msg', problem.message));
+  if (problem.fix && !view.state.facet(problemSettings).readOnly) row.append(fixButton(view, problem));
+  return row;
 }
 
 function render(view) {
   const panel = panels.get(view);
   if (!panel) return;
   const found = visible(view.state);
-  const readOnly = view.state.facet(problemSettings).readOnly;
-  const where = p => p.where || (p.from == null ? 'no line' : `line ${lineOf(view.state.doc, p.from)}`);
-  const shown = JSON.stringify(found.map(p => [where(p), p.message, !readOnly && p.fix?.title]));
+  const { output } = view.state.field(problemState);
+  const [first, ...others] = found.map(problem => problemRow(view, problem));
+  first?.prepend(element('span', 'ui-mark ui-mark-wrong'));
+  const shown = [first, ...others].map(row => row?.textContent).join('\n') + output;
   if (shown === panel.shown) return;
   panel.shown = shown;
   const text = found.length ? `${found.length} ${found.length === 1 ? 'problem' : 'problems'}` : '';
   // Written only when it changes, so that it is read out once.
   if (panel.count.textContent !== text) panel.count.textContent = text;
-  panel.list.hidden = !found.length;
-  panel.list.replaceChildren(...found.map(problem => {
-    const row = element('li', 'ed-row');
-    const at = row.appendChild(element(problem.from == null ? 'p' : 'button', 'ui-diag-item'));
-    if (problem.from != null) {
-      at.type = 'button';
-      at.addEventListener('click', () => goTo(view, problem));
-    }
-    at.append(element('code', 'ui-diag-loc', where(problem)), ' ', element('span', 'ui-diag-msg', problem.message));
-    if (problem.fix && !readOnly) {
-      const button = row.appendChild(element('button', 'ui-button ui-button-xs ui-button-ghost', problem.fix.title));
-      button.type = 'button';
-      button.addEventListener('click', () => applyFix(view, problem));
-    }
-    return row;
-  }));
+  panel.first.hidden = !first;
+  if (others.length || output) {
+    panel.more.firstChild.textContent = others.length ? `${others.length} more` : 'Output';
+    first?.append(panel.more);
+  }
+  panel.first.replaceChildren(...(first ? [first] : []));
+  panel.others.replaceChildren(...others);
+  panel.output.textContent = output;
 }
 
 // Checks on opening, and after a pause in typing. Nothing runs while idle.
@@ -228,8 +222,8 @@ export function problems(settings) {
   ];
 }
 
-// Dill's located messages, as problems of the file in the editor. A line of
-// another file is listed with its name and cannot be gone to.
+// What Dill found, as problems of the file in the editor. A line of another
+// file is listed with its name and cannot be gone to.
 export function fromDill(state, found) {
   return found.map(({ message, line, file }) => {
     if (file || !line || line > state.doc.lines) return { message, where: file ? `${file}:${line}` : undefined };

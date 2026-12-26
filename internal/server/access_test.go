@@ -130,11 +130,11 @@ func TestDeployerCannotEvaluateTheirOwnPkl(t *testing.T) {
 		t.Errorf("a deployer's draft made Brine open %d connection(s)", n)
 	}
 	// The saved recipe is what validate is for.
-	if w := f.send(f.submit(deployer, "/web/stacks/web/validate/saved", url.Values{"live": {"1"}, "pkl_content": {drafts[0]}})); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Saved entrypoint") {
+	if w := f.send(f.submit(deployer, "/web/stacks/web/validate/saved", url.Values{"live": {"1"}, "pkl_content": {drafts[0]}})); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "data-problem") {
 		t.Errorf("a deployer's saved entrypoint: %d %.300s", w.Code, w.Body.String())
 	}
 	// An owner's draft is still evaluated.
-	if w := f.send(f.submit(f.owner, "/web/stacks/web/validate", url.Values{"pkl_content": {drafts[0]}})); !strings.Contains(w.Body.String(), "Draft validation failed") {
+	if w := f.send(f.submit(f.owner, "/web/stacks/web/validate", url.Values{"pkl_content": {drafts[0]}})); !strings.Contains(w.Body.String(), "data-problem") {
 		t.Errorf("an owner's draft: %d %.300s", w.Code, w.Body.String())
 	}
 }

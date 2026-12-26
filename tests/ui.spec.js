@@ -40,7 +40,7 @@ test('stream status recognizes markers split at every position', async ({ page }
 
 test('editor warns about unsaved changes and clears warning after save', async ({ page }) => {
   await page.setContent(`<form id="editor-form"><input type="hidden" name="base" value="opened"><textarea id="pkl-editor">original</textarea></form>
-    <span id="editor-dirty" hidden></span><button id="validate-btn"></button><button id="fmt-btn"></button><div id="edit-result"></div>`);
+    <span id="editor-dirty" hidden></span><button id="editor-save" disabled></button><button id="validate-btn"></button><button id="fmt-btn"></button><div id="edit-result"></div>`);
   const template = fs.readFileSync(path.resolve(__dirname, '../internal/web/templates/stacks/editor.html'), 'utf8');
   const script = template.split('<script>\nconst snippetCache = {};')[1].split('</script>')[0];
   const errors = [];
@@ -50,6 +50,7 @@ test('editor warns about unsaved changes and clears warning after save', async (
   const dirty = page.locator('#editor-dirty');
   await page.locator('#pkl-editor').fill('modified');
   await expect(dirty).not.toHaveAttribute('hidden', '');
+  await expect(page.locator('#editor-save')).toBeEnabled();
   expect(await page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
   await page.evaluate(() => {
     const form = document.querySelector('#editor-form');

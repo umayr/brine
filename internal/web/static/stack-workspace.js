@@ -106,7 +106,7 @@
   // the parts that change can have moved. A read that fails leaves them as they
   // are.
   function keepCurrent() {
-    const status = ['#stack-head-name', '#stack-news', '#stack-deploy-facts', '#host-update-button'];
+    const status = ['#stack-head-name', '#stack-news', '#stack-deploy-facts', '#stack-auto-deploys-now', '#host-update-button'];
     const source = [...status, '#stack-fact-revision', '#stack-fact-synced', '#stack-source', '#git-flags', '#git-state-values', '#git-commit-slot', '#git-sync-state', '#git-auto-deploy-last'];
     const wanted = new Set();
     let reading = false;
@@ -182,14 +182,6 @@
       }
     }
   }
-  // Ahead of the button's own handlers: pressing one that is off says why.
-  document.addEventListener('click', event => {
-    const button = event.target.closest?.('[data-idle]');
-    if (!button) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    window.showToast?.(button.dataset.idle);
-  }, true);
   // The state is replaced by inventory reads and by whole-page reads.
   new MutationObserver(apply).observe(head.parentElement, { childList: true, subtree: true });
   apply();

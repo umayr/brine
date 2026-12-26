@@ -100,7 +100,7 @@ test('a name from the file is offered inside its quotes', async ({ page }) => {
   await expect(rows(page)).toHaveText([/web/]);
 });
 
-test('Insert block is a button on the file bar, used with the keyboard alone', async ({ page }) => {
+test('Insert block is a button beside Format, used with the keyboard alone', async ({ page }) => {
   await page.route('**/api/recipes/*', route => route.fulfill({ json: { body: '// fixture block' } }));
   await open(page);
   const button = page.getByRole('button', { name: 'Insert block' });
@@ -118,7 +118,6 @@ test('Insert block is a button on the file bar, used with the keyboard alone', a
   await expect(menu).toBeHidden();
   await expect(page.locator('.cm-content')).toContainText('// fixture block');
   await expect(page.locator('.cm-content')).toBeFocused();
-  await expect(page.locator('.nf-snippets')).toHaveCount(0);
 });
 
 for (const theme of ['dark', 'light']) {
@@ -181,7 +180,8 @@ const BROKEN = `${HEAD}config {
   }
 }
 `;
-const problems = page => page.getByRole('list', { name: 'Problems' }).getByRole('listitem');
+// All of them, also those that wait behind the first.
+const problems = page => page.locator('.ed-problems > li');
 
 test('problems are underlined and listed, with fixes', async ({ page }) => {
   await open(page);
@@ -191,6 +191,9 @@ test('problems are underlined and listed, with fixes', async ({ page }) => {
   await expect(problems(page).nth(0)).toContainText('line 9');
   await expect(problems(page).nth(0)).toContainText('Did you mean restart?');
   await expect(page.locator('.cm-brine-problem')).toHaveCount(4);
+  await expect(problems(page).nth(1)).toBeHidden();
+  await page.getByRole('button', { name: '3 more' }).press('Enter');
+  await expect(problems(page).nth(3)).toBeVisible();
   await shot(page, 'problems');
   await problems(page).nth(0).getByRole('button', { name: 'Change to restart' }).click();
   await problems(page).filter({ hasText: 'needs a unit' }).getByRole('button', { name: 'Add .mib' }).click();
@@ -251,10 +254,10 @@ test('390 px holds the list and the touch buttons', async ({ browser }) => {
   await open(page);
   await draft(page, '|' + BROKEN);
   await expect(problems(page)).toHaveCount(4);
-  await page.getByRole('button', { name: 'Next problem' }).tap();
+  await problems(page).first().getByRole('button', { name: 'line 9' }).tap();
   expect(await line(page)).toContain('restrat');
   expect(await fits(page)).toBe(true);
-  await page.getByRole('list', { name: 'Problems' }).scrollIntoViewIfNeeded();
+  await problems(page).first().scrollIntoViewIfNeeded();
   await shot(page, 'problems-390');
   await context.close();
 });
@@ -267,12 +270,14 @@ test('suggestions follow the version the file amends, and say when they cannot',
   await open(page);
   const clean = () => expect(page.locator('.ed-dill')).toHaveText('Checked by Dill: no problems.');
   const version = page.locator('.ed-version');
+  await page.getByRole('button', { name: 'Help' }).click();
   const misspelt = service('image = "nginx"\n      restrat = "always"|');
   await draft(page, misspelt.replace('@0.32.0', '@0.23.0'));
-  await expect(version).toHaveText(/^This file uses schema 0\.23\.0\. Suggestions follow it\./);
+  await expect(page.locator('.ed-schema')).toHaveText(/^Schema 0\.23\.0, newest /);
+  await expect(version).toBeEmpty();
   await expect(problems(page)).toHaveCount(1);
   await draft(page, misspelt.replace('@0.32.0', '@9.9.9'));
-  await expect(version).toContainText('Schema 9.9.9 could not be read');
+  await expect(version).toContainText('Schema not read');
   await clean();
   await expect(problems(page)).toHaveCount(0);
   await draft(page, misspelt.replace('pkg.ushd.ca', 'packages.example.test'));
@@ -292,7 +297,7 @@ test('New stack has suggestions and quick checks in its Pkl files, and sends no 
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Backspace');
   await page.keyboard.insertText(service('image = "nginx"\n      restrat = "always"'));
-  const found = page.locator('.nf-panel').first().getByRole('list', { name: 'Problems' }).getByRole('listitem');
+  const found = page.locator('.nf-panel').first().locator('.ed-problems > li');
   await expect(found).toHaveCount(1);
   await found.getByRole('button', { name: /restart/ }).last().press('Enter');
   await expect(found).toHaveCount(0);

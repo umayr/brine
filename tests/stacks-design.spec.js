@@ -160,7 +160,10 @@ test('Plan keyboard shortcut and palette actions exist; the other actions have n
   await expect(plan).toHaveAttribute('data-palette-action', 'Plan');
   // The visible key hint must not leak into the accessible name.
   await expect(page.getByRole('button', { name: 'Plan', exact: true })).toHaveAttribute('id', 'host-plan-button');
-  for (const id of ['start', 'stop', 'restart', 'down', 'teardown']) {
+  // Teardown is never run from the palette.
+  await expect(page.locator('#host-teardown-button')).not.toHaveAttribute('data-palette-action', /.+/);
+  await expect(page.locator('#host-teardown-button')).not.toHaveAttribute('data-key', /.+/);
+  for (const id of ['start', 'stop', 'restart', 'down']) {
     const button = page.locator(`#host-${id}-button`);
     await expect(button).not.toHaveAttribute('data-key', /.+/);
     await expect(button).toHaveAttribute('data-palette-action', id[0].toUpperCase() + id.slice(1));
