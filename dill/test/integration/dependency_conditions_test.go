@@ -40,7 +40,7 @@ func TestCompletionDependencyOnRealEngine(t *testing.T) {
 name = %q
  engine = %q
  services {
- ["migration"] { command = new Listing { "sh"; "-c"; "exit %d" } }
+ ["migration"] { restart = "no"; command = new Listing { "sh"; "-c"; "exit %d" } }
  ["app"] { command = new Listing { "sleep"; "300" } }
  }`, stack, env.engine, exit)
 		if err := os.WriteFile(cfg, []byte(s), 0600); err != nil {

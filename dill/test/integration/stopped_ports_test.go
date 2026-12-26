@@ -62,7 +62,7 @@ func TestPublishedPortsInEveryState(t *testing.T) {
 	}
 	fixed := func(target int, more string) string { return port(strconv.Itoa(freePort(t)), target, more) }
 	network := func(alias string) string {
-		return `networks = new Listing { ["back"] { aliases { "` + alias + `" } } }`
+		return `networks = new Mapping { ["back"] { aliases { "` + alias + `" } } }`
 	}
 	ports := fixed(80, "") + port("0", 80, "") + fixed(81, `; hostIp = "127.0.0.1"`) + port("0", 82, `; hostIp = "127.0.0.1"`) +
 		fixed(83, `; hostIp = "0.0.0.0"`) + fixed(84, `; hostIp = "::1"`) + fixed(8000, "") + fixed(8001, "") +

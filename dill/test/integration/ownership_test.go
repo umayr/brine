@@ -114,8 +114,8 @@ func TestDillUpNoPruneKeepsOmittedService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := fmt.Sprintf("  services {\n    [\"other\"] { image = %q; restart = \"no\"; command { \"sleep\"; \"300\" } }\n", ownershipImage)
-	if err := os.WriteFile(cfg, []byte(strings.Replace(string(one), "  services {\n", other, 1)), 0o644); err != nil {
+	other := fmt.Sprintf("services {\n    [\"other\"] { image = %q; restart = \"no\"; command { \"sleep\"; \"300\" } }\n", ownershipImage)
+	if err := os.WriteFile(cfg, []byte(strings.Replace(string(one), "services {\n", other, 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	runDill(t, true, bin, "-f", cfg, "up")

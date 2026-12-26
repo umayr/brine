@@ -21,7 +21,7 @@ func TestRelabelledBind(t *testing.T) {
 	cleanupStack(t, bin, f.cfg, f.stack)
 	src := t.TempDir()
 	mount := func(source, relabel string) {
-		f.write(t, fmt.Sprintf("      mounts { new BindMount { source = %q; target = \"/data\"%s } }", source, relabel))
+		f.write(t, fmt.Sprintf("      mounts { [\"/data\"] = new BindMount { source = %q%s } }", source, relabel))
 	}
 	mount(src, `; relabel = "private"`)
 	runDill(t, true, bin, "-f", f.cfg, "--timeout", testTimeout(), "up")

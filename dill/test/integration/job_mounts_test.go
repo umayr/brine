@@ -85,7 +85,6 @@ func TestJobMountsVolumeAndBind(t *testing.T) {
 		t.Helper()
 		s.write(t, `volumes { ["state"] = new Volume {} }`, fmt.Sprintf(`   ["seed"] {
      image = "docker.io/library/busybox:1.36"
-     restart = "no"
      command { "sh"; "-c"; "cat /data/in > /state/out" }
      mounts {
        ["/state"] { volume = "state" }
@@ -94,7 +93,6 @@ func TestJobMountsVolumeAndBind(t *testing.T) {
    }
    ["check"] {
      image = "docker.io/library/busybox:1.36"
-     restart = "no"
      trigger = "manual"
      command { "sh"; "-c"; "test \"$(cat /state/out)\" = bound" }
      mounts { ["/state"] { volume = "state" } }
@@ -130,7 +128,6 @@ func TestJobMountsSecret(t *testing.T) {
 	t.Setenv("DILL_SECRETS_DIR", secrets)
 	s.write(t, `secrets { "token" }`, fmt.Sprintf(`   ["seed"] {
      image = "docker.io/library/busybox:1.36"
-     restart = "no"
      command { "sh"; "-c"; "test \"$(cat /run/secrets/token)\" = secret" }
      secrets { ["token"] { uid = %d; gid = %d } }
    }`, os.Getuid(), os.Getgid()))
