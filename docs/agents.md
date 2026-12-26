@@ -145,7 +145,7 @@ given (`docker --context …`).
 
 ```sh
 docker run --rm -v "$PWD":/w:ro -w /w --entrypoint dill \
-  ghcr.io/umayr/brine:v0.43.0 validate
+  ghcr.io/umayr/brine:v0.44.0 validate
 ```
 
 `compose.pkl is valid` and exit code 0 mean the recipe is well formed. They do not
