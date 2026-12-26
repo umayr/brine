@@ -266,7 +266,7 @@ func serve(cfg *config.Config) error {
 	defer instance.Close()
 	log.Printf("warning: container engine socket access can grant host-level privileges; use an isolated target")
 
-	d := server.Deps{Config: cfg, Git: git.New(), Hosts: &deploys.Hosts{}}
+	d := server.Deps{Config: cfg, Git: git.Open(cfg.DataDir), Hosts: &deploys.Hosts{}}
 	if d.Auth, err = buildAuth(cfg, os.Stderr); err != nil {
 		return err
 	}
@@ -352,11 +352,10 @@ func serve(cfg *config.Config) error {
 
 // localRunner reads and checks the stacks on this machine, with their variables.
 func localRunner(cfg *config.Config, engineHost string, stacks *store.FSStore) (*dill.Runner, error) {
-	runner := dill.New()
-	runner.Engine = cfg.Engine
-	runner.Socket = strings.TrimPrefix(engineHost, "unix://")
-	runner.ResolveStack = stackPathResolver(stacks)
-	runner.CheckSource = stackSourceCheck(stacks)
+	runner := &dill.Runner{
+		Engine: cfg.Engine, Socket: strings.TrimPrefix(engineHost, "unix://"),
+		ResolveStack: stackPathResolver(stacks), CheckSource: stackSourceCheck(stacks),
+	}
 	var err error
 	if runner.Variables, err = configvars.New(cfg.DataDir, stacks); err != nil {
 		return nil, fmt.Errorf("init configuration variables: %w", err)

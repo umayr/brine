@@ -25,7 +25,6 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/git"
-	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hosts"
@@ -123,7 +122,6 @@ func New(d Deps) (_ *Server, err error) {
 			_ = s.close()
 		}
 	}()
-	d.Git.Credentials, d.Git.Settings = gitcred.Open(cfg.DataDir), git.OpenSettings(cfg.DataDir)
 	s.versions = history.Open(context.Background(), cfg.DataDir, d.Stacks, d.Git)
 	if err := s.openSecretSources(); err != nil {
 		return nil, err
