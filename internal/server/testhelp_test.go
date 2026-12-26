@@ -44,7 +44,7 @@ func whole(t testing.TB, d Deps) Deps {
 		testutil.OK(t, err)
 	}
 	if d.Git == nil {
-		d.Git = git.New()
+		d.Git = git.Open(d.Config.DataDir)
 	}
 	if d.Hosts == nil {
 		d.Hosts = &deploys.Hosts{}

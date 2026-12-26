@@ -238,7 +238,7 @@ func jobRig(t *testing.T, paired bool) (*jobEngine, *hostdeploy.Service, string)
 		t.Cleanup(local.Close)
 		dir = oneHost{local.Client()}
 	} else {
-		manager, err := hosts.Open(t.TempDir(), "image", t.Logf)
+		manager, err := hosts.Open(t.TempDir(), hosts.Options{Image: "image", Logf: t.Logf})
 		if err != nil {
 			t.Fatal(err)
 		}
