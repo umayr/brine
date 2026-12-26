@@ -42,7 +42,7 @@ func (s *Service) planStep(ctx context.Context, name, by string, action hostdepl
 	if err != nil {
 		return UpdateReview{}, err
 	}
-	return s.review(ctx, rec, hostdeploy.UpdatePulls{})
+	return s.review(rec, hostdeploy.UpdatePulls{}, nil)
 }
 
 // ApplyStep sends what PlanStep saved, unless the stack's files or secret

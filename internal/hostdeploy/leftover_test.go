@@ -348,8 +348,7 @@ func TestDeclinedDeployStillAsksOnAPairedHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait(t, run)
-	ctx := WithTakeOverVolumes(context.Background(), []string{"web_data"})
-	testutil.OK(t, mustPlan(t, s, in).ConfirmTakeOver(ctx))
+	testutil.OK(t, mustPlan(t, s, in).ConfirmTakeOver([]string{"web_data"}))
 }
 
 // The volumes and files that a stack's own move wrote are not an earlier

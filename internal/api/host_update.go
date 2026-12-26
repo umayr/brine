@@ -100,7 +100,6 @@ func (h *stackHandler) updatePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	r = confirmTakeOver(r, body.TakeOverVolumes)
 	const unchanged = "Nothing was recreated."
 	if !h.Deploys.Ready() {
 		refuse(w, "update", "host_not_deployable", "", unchanged)
@@ -108,7 +107,7 @@ func (h *stackHandler) updatePull(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	review, err := h.Deploys.UpdatePull(ctx, stack.Name, apiActor(r), logins, body.Rollback, body.RemoveSnapshots)
+	review, err := h.Deploys.UpdatePull(ctx, stack.Name, apiActor(r), logins, body.Rollback, body.RemoveSnapshots, body.TakeOverVolumes...)
 	if err != nil {
 		h.refuseFor(w, "update", stack.Name, unchanged, err)
 		return
@@ -146,8 +145,7 @@ func (h *stackHandler) updateApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	r = confirmTakeOver(r, body.TakeOverVolumes)
 	writeHostRun(w, "update", h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
-		return h.Deploys.ApplyUpdate(ctx, stack.Name, by, body.Request)
+		return h.Deploys.ApplyUpdate(ctx, stack.Name, by, body.Request, body.TakeOverVolumes...)
 	}))
 }

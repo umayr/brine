@@ -57,6 +57,10 @@ type PlanInput struct {
 	// DeleteData asks a teardown to delete the stack's volumes too. Only a
 	// person's review sets it, and applying needs the stack's name.
 	DeleteData bool
+	// TakeOverVolumes confirms taking over exactly these existing volumes, which
+	// the caller read in a refusal. Only the API's owner routes have names to
+	// send, from a field of the request. No names confirm nothing.
+	TakeOverVolumes []string
 
 	SendOptions
 	// Check, when set, is asked by Automate about the plan it made. What it
@@ -197,7 +201,7 @@ func (in *PlanInput) check(ctx context.Context) error {
 		return ErrRecreateRequest
 	case in.DeleteData && in.Action != ActionTeardown:
 		return ErrDeleteDataRequest
-	case (in.Action == ActionTeardown || data || len(in.SkipSnapshots)+len(in.RestoreUnrecorded) > 0 || TakeOverVolumes(ctx) != nil) && !auth.OwnerAct(ctx):
+	case (in.Action == ActionTeardown || data || len(in.SkipSnapshots)+len(in.RestoreUnrecorded) > 0 || len(in.TakeOverVolumes) > 0) && !auth.OwnerAct(ctx):
 		return ErrOwnerOnly
 	case in.RemoveSnapshots == Must && !in.canRemove():
 		return ErrRemovalRequest

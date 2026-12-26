@@ -150,9 +150,8 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 	if h.refuseUnreachable(w, stack) {
 		return
 	}
-	r = confirmTakeOver(r, in.TakeOverVolumes)
 	writeHostRun(w, "restore", h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
-		return h.Deploys.Restore(ctx, stack.Name, by, in.Service, in.Snapshot, in.Confirm, in.Unrecorded, in.Pause == nil || *in.Pause)
+		return h.Deploys.Restore(ctx, stack.Name, by, in.Service, in.Snapshot, in.Confirm, in.Unrecorded, in.Pause == nil || *in.Pause, in.TakeOverVolumes...)
 	}))
 }
 
@@ -211,11 +210,10 @@ func (h *stackHandler) job(w http.ResponseWriter, r *http.Request) {
 	if h.refuseUnreachable(w, stack) {
 		return
 	}
-	r = confirmTakeOver(r, in.TakeOverVolumes)
 	var last *hostdeploy.Record
 	var refusal error
 	run := h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
-		out, err := h.Deploys.Job(ctx, stack.Name, by, in.Job, in.RetryJob)
+		out, err := h.Deploys.Job(ctx, stack.Name, by, in.Job, in.RetryJob, in.TakeOverVolumes...)
 		last, refusal = out.Record, err
 		return out, err
 	})
@@ -407,8 +405,7 @@ func (h *stackHandler) acceptData(w http.ResponseWriter, r *http.Request) {
 	if h.refuseUnreachable(w, stack) {
 		return
 	}
-	r = confirmTakeOver(r, in.TakeOverVolumes)
 	writeHostRun(w, "accept data", h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
-		return h.Deploys.Accept(ctx, stack.Name, by, in.Services, in.Confirm, in.MayBeWriting, in.StartFresh)
+		return h.Deploys.Accept(ctx, stack.Name, by, in.Services, in.Confirm, in.MayBeWriting, in.StartFresh, in.TakeOverVolumes...)
 	}))
 }

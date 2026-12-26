@@ -710,12 +710,6 @@ func decodeUpOptions(w http.ResponseWriter, r *http.Request) (opts upOptions, ok
 	return opts, true
 }
 
-// confirmTakeOver carries the volumes an owner route's request named to the
-// plan it makes. Only these routes call it, after the owner check.
-func confirmTakeOver(r *http.Request, volumes []string) *http.Request {
-	return r.WithContext(hostdeploy.WithTakeOverVolumes(r.Context(), volumes))
-}
-
 // up takes {"rollback": true} to put the previous containers back if the deploy
 // fails, and {"remove_snapshots": true} to delete expired snapshots once it has
 // succeeded. Without them it does neither, as before.
@@ -726,14 +720,9 @@ func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	r = confirmTakeOver(r, opts.TakeOverVolumes)
-	if !opts.Rollback && !opts.RemoveSnapshots {
-		h.lifecycle(w, r, "up")
-		return
-	}
 	h.withStack(w, r, func(stack *store.Stack) {
 		writeHostRun(w, "up", h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
-			return h.Deploys.Up(ctx, stack.Name, by, opts.Rollback, opts.RemoveSnapshots)
+			return h.Deploys.Up(ctx, stack.Name, by, opts.Rollback, opts.RemoveSnapshots, opts.TakeOverVolumes...)
 		}))
 	})
 }
