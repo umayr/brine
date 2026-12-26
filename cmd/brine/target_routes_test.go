@@ -97,7 +97,7 @@ func testTargetRoutes(t *testing.T, kind string) {
 	}
 	defer eng.Close()
 	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-target-password", APIToken: "synthetic-target-token"})
-	srv, err := server.New(server.Deps{Config: cfg, Agent: agent.NewLocalAgent(eng, runner), Stacks: st, Recipes: recipes, Git: git.New(), Auth: authn, Hosts: &deploys.Hosts{}})
+	srv, err := server.New(server.Deps{Config: cfg, Agent: agent.NewLocalAgent(eng, runner), Stacks: st, Recipes: recipes, Git: git.Open(cfg.DataDir), Auth: authn, Hosts: &deploys.Hosts{}})
 	if err != nil {
 		t.Fatal(err)
 	}

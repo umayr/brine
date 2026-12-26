@@ -13,7 +13,7 @@ import (
 
 // ErrNoTakeOver refuses a request that names volumes to take over where the
 // host asks for no take-over: what the caller saw is not what is there now.
-var ErrNoTakeOver = NewNotSent("the host has no existing volumes to take over now")
+var ErrNoTakeOver = NamedForAPI("take_over_not_needed", NewNotSent("the host has no existing volumes to take over now"))
 
 // ConfirmTakeOver is NeedsTakeOver, passed where named is exactly the volumes
 // the record would take over, in any order. Volumes that could not be read are

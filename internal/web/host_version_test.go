@@ -16,8 +16,7 @@ import (
 func TestAnAgentOfAnotherVersionIsSaidEverywhere(t *testing.T) {
 	t.Parallel()
 	for _, agentVersion := range []string{"v0.41.0", "v0.43.0"} {
-		rig := newGroupsRig(t)
-		rig.lab.Manager().SetBrineVersion("v0.42.0")
+		rig := newGroupsRig(t, "v0.42.0")
 		st := testutil.Stacks(t, "")
 		useStacks(t, rig.handler, st)
 		enableDeploys(t, rig.handler, hosttest.Requests(rig.lab.Manager(), hostdeploy.NewStore(t.TempDir())), false)

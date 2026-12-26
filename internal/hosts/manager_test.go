@@ -88,7 +88,7 @@ func (l *testLog) text() string {
 
 func openManager(t *testing.T, dir string) *Manager {
 	t.Helper()
-	m, err := Open(dir, "example/brine:test", (&testLog{t: t}).logf)
+	m, err := Open(dir, Options{Image: "example/brine:test", Logf: (&testLog{t: t}).logf})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -513,7 +513,7 @@ func TestLostAcceptanceCanBeRepeated(t *testing.T) {
 func TestSilentConnectionsAreLimited(t *testing.T) {
 	t.Parallel()
 	log := &testLog{t: t}
-	m, err := Open(t.TempDir(), "x", log.logf)
+	m, err := Open(t.TempDir(), Options{Image: "x", Logf: log.logf})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -587,7 +587,7 @@ func TestPanicFreesItsPlace(t *testing.T) {
 func TestReplacingALiveConnectionFromElsewhereIsLogged(t *testing.T) {
 	t.Parallel()
 	log := &testLog{t: t}
-	m, err := Open(t.TempDir(), "x", log.logf)
+	m, err := Open(t.TempDir(), Options{Image: "x", Logf: log.logf})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -619,7 +619,7 @@ func TestLostOrExposedKeysAreRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	open := map[string]func() error{
-		filepath.Join(dir, "brine.key"):      func() error { _, err := Open(dir, "x", t.Logf); return err },
+		filepath.Join(dir, "brine.key"):      func() error { _, err := Open(dir, Options{Image: "x", Logf: t.Logf}); return err },
 		filepath.Join(agentDir, "agent.key"): func() error { _, err := agentlink.OpenAgent(agentDir, code, t.Logf); return err },
 	}
 	for path, try := range open {
@@ -676,7 +676,7 @@ func TestDamagedFilesAreKept(t *testing.T) {
 		if err := os.WriteFile(path, []byte("damaged"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Open(dir, "x", t.Logf); err == nil {
+		if _, err := Open(dir, Options{Image: "x", Logf: t.Logf}); err == nil {
 			t.Errorf("%s: opened", name)
 		}
 		if data, _ := os.ReadFile(path); string(data) != "damaged" {

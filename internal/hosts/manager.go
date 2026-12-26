@@ -125,37 +125,39 @@ type Manager struct {
 	joins  map[[sha256.Size]byte]pendingJoin
 	closed bool
 
-	// own describes the engine Brine's own agent serves, or is nil when there
-	// is none to compare with. Set at startup.
-	own func(context.Context) (OwnEngine, error)
-	// version is this Brine's version. When set, a host is not used until its
-	// agent has described itself and passed the version check.
+	// own and version are Options.OwnEngine and Options.Version. With either,
+	// a host is not used until its agent has described itself and passed.
+	own     func(context.Context) (OwnEngine, error)
 	version string
 }
-
-// SetOwnEngine makes every connecting host be checked against the engine
-// Brine's own agent serves: a host on that engine is refused. It is
-// startup-only, before the manager serves connections.
-func (m *Manager) SetOwnEngine(own func(context.Context) (OwnEngine, error)) { m.own = own }
-
-// SetBrineVersion makes every connecting host be checked against this Brine's
-// version: an agent of another version is refused, with a message naming both. It is startup-only, before the manager serves connections.
-func (m *Manager) SetBrineVersion(v string) { m.version = v }
 
 var (
 	_ Directory = (*Manager)(nil)
 	_ Pairing   = (*Manager)(nil)
 )
 
+// Options are what a Manager is made with besides its folder.
+type Options struct {
+	// Image is the Brine image that join commands run.
+	Image string
+	// Version, when set, is this Brine's: an agent of another version is refused,
+	// with a message naming both.
+	Version string
+	// OwnEngine, when set, describes the engine Brine's own agent serves: a host
+	// on that engine is refused.
+	OwnEngine func(context.Context) (OwnEngine, error)
+	Logf      func(format string, args ...any)
+}
+
 // Open loads the paired hosts from dir, a private directory. It also holds the
 // key that agents know Brine by: if that is lost, every host must be paired
-// again. image is the Brine image that join commands run.
-func Open(dir, image string, logf func(format string, args ...any)) (*Manager, error) {
+// again.
+func Open(dir string, o Options) (*Manager, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("hosts folder: %w", err)
 	}
 	m := &Manager{
-		dir: dir, image: image, logf: logf, now: time.Now,
+		dir: dir, image: o.Image, version: o.Version, own: o.OwnEngine, logf: o.Logf, now: time.Now,
 		handshakes: map[string]int{},
 		status:     map[string]Host{},
 		live:       map[string]*session{},

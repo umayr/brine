@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/deploys"
+	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
@@ -47,7 +48,7 @@ func newDeployRig(t testing.TB, stacks *store.FSStore) *deployRig {
 	}
 	var err error
 	d.service, err = deploys.New(deploys.Deps{Stacks: stacks, Requests: hosttest.Requests(nil, d.records),
-		Hosts: &deploys.Hosts{Local: d, Paired: everyHost{d}}, Git: git.New()})
+		Hosts: &deploys.Hosts{Local: d, Paired: everyHost{d}}, Dill: dill.New(), Git: git.New()})
 	testutil.OK(t, err)
 	return d
 }

@@ -19,20 +19,32 @@ import (
 
 // Runner shells out to the system git binary.
 type Runner struct {
-	Binary      string              // path to git, default "git"
-	ObservePull PullObserverFactory // optional startup-only event journal
-	Credentials *gitcred.Store      // what clone, fetch and push sign in with
-	Settings    *SettingsFile       // where submodules may come from
+	Binary      string         // path to git, default "git"
+	Credentials *gitcred.Store // what clone, fetch and push sign in with
+	Settings    *SettingsFile  // where submodules may come from
+	// ObservePull is an optional event journal. The server sets it at startup,
+	// where webhooks are on: their store opens after the runner is in use.
+	ObservePull PullObserverFactory
 	// Shared names the files that the recipe of a stack's copy imports from
-	// outside its folder, by their path in the repository. Set at startup.
+	// outside its folder, by their path in the repository. deploys.New sets it:
+	// what answers is made with this runner.
 	Shared func(ctx context.Context, repoDir string) ([]string, error)
 
 	shared sync.Map // of a copy, its sharedFiles
 }
 
-// New returns a Runner using the system git binary.
+// New returns a Runner using the system git binary, with no saved credentials or
+// settings.
 func New() *Runner {
 	return &Runner{Binary: "git"}
+}
+
+// Open is New with the credentials and settings kept in dataDir. It reads and
+// creates nothing there.
+func Open(dataDir string) *Runner {
+	r := New()
+	r.Credentials, r.Settings = gitcred.Open(dataDir), OpenSettings(dataDir)
+	return r
 }
 
 // Clone performs a shallow clone of url at branch into destDir.
