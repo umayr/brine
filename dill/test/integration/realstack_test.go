@@ -1382,19 +1382,25 @@ func realStackUpgrade(t *testing.T, s *realStack) {
 		s.vars["RS_ONE_NETWORK"] = "yes"
 	}
 
-	// The released binary reads the recipe with its published schema, the
-	// current build with the one inside it. The recipe does not change.
+	// The released binary cannot read this build's recipe form: it reads the
+	// same stack from upgrade-released.pkl, with its published schema, and the
+	// current build reads upgrade.pkl with the one inside it. Delete that file
+	// once releasedDillVersion reads upgrade.pkl.
 	recipe := filepath.Join(s.dir, "upgrade.pkl")
 	body, err := os.ReadFile(recipe)
 	if err != nil {
 		t.Fatal(err)
 	}
+	old, err := os.ReadFile(filepath.Join("realstack", "upgrade-released.pkl"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	const local = `amends "dill.pkl"`
 	published := fmt.Sprintf(`amends "package://pkg.ushd.ca/dill@%s#/dill.pkl"`, releasedDillVersion)
-	if !bytes.Contains(body, []byte(local)) {
-		t.Fatalf("upgrade.pkl does not say %s", local)
+	if !bytes.Contains(old, []byte(local)) {
+		t.Fatalf("upgrade-released.pkl does not say %s", local)
 	}
-	if err := os.WriteFile(recipe, bytes.Replace(body, []byte(local), []byte(published), 1), 0o644); err != nil {
+	if err := os.WriteFile(recipe, bytes.Replace(old, []byte(local), []byte(published), 1), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	s.runner = released
@@ -1415,6 +1421,9 @@ func realStackUpgrade(t *testing.T, s *realStack) {
 	}
 
 	s.runner = current
+	if err := os.WriteFile(recipe, body, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	s.expectPlan(nil)
 	s.up()
 	s.assertSame(before)
