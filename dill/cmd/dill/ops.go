@@ -123,6 +123,12 @@ func runDoctor(ctx context.Context, opts commandOptions, args []string) error {
 	}
 
 	pkl, err := loader.FindPkl(ctx)
+	if err == nil {
+		var version string
+		if version, err = loader.Version(ctx, pkl); err == nil {
+			pkl = version + " at " + pkl
+		}
+	}
 	add("pkl", err, pkl)
 
 	cfg, err := loadConfig(ctx, opts)

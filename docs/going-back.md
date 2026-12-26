@@ -5,6 +5,7 @@
 | A failing deploy to undo itself | [Rollback](#rollback) | yes | no | no |
 | To finish an update that was cut off | [Recover](#recover) | yes | no | no |
 | To run an earlier successful deploy again | [Go back to this version](#go-back-to-this-version) | yes | no (optional restore) | no |
+| The stack's files as they were | [Restore](source-history.md#restore) | no | no | yes |
 | A service's saved data back | [Restore data](snapshots.md#restore) | yes | **yes, later writes are lost** | no |
 
 None of these restores a database or volume except **Restore data**, which only
@@ -30,8 +31,6 @@ selected service is ready, and put back if one fails, times out or is cancelled.
 - Dill refuses rollback for some projects (lifecycle jobs or a shared network,
   for example). Brine shows why and offers a review without it. If that fails,
   new containers stay as they are and services not reached keep the old ones.
-  An agent of v0.32.0 or older removes the new containers instead.
-- An agent without rollback support says the old containers are not put back.
 
 ### Automatic deploys
 
@@ -39,14 +38,13 @@ Git auto-deploy, triggers and schedules follow the stack's **Put the old
 containers back if an automatic deploy fails** setting, under **Git settings**
 (Git stacks) or **Automatic deploys**. Owner only. It is **on for new stacks**.
 
-- If it is on and the host or Dill cannot roll back, **nothing is deployed**
-  (`rollback_unsupported`). Update the agent or turn it off.
+- If it is on and Dill cannot roll the project back, **nothing is deployed**
+  (`rollback_unsupported`). Turn it off to deploy without it.
 - A changed bound file goes back with its container: the host keeps the old
   file (content, owner, mode) before writing the new one, and replaces the
   container instead of restarting it.
-- Exception: where the old file cannot be kept (missing on the host, over
-  64 MiB in all, or an agent of v0.34.0 or older), the update deploys
-  **without** rollback. The record says so.
+- Exception: where the old file cannot be kept (missing on the host, or over
+  64 MiB in all), the update deploys **without** rollback. The record says so.
 - A rolled-back deploy is a failure (`rolled_back`); Git auto-deploy does not
   send that commit again.
 

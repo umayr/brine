@@ -35,8 +35,13 @@ func TestContainerTreeGroupsByStackAndPutsProblemsFirst(t *testing.T) {
 		t.Fatalf("other tools: %v", got)
 	}
 	zulu := tree.Mine[0]
-	if !zulu.Open || zulu.Level != levelWrong || zulu.Href != "/stacks/zulu" || len(zulu.Words) != 1 || zulu.Words[0].Text != "1 crashed" || zulu.Members[0].Name != "z-db" {
+	if !zulu.Open || zulu.Level != levelWrong || zulu.Href != "/stacks/zulu" || len(zulu.Words) != 1 || zulu.Words[0].Text != "1 killed" || zulu.Members[0].Name != "z-db" {
 		t.Fatalf("zulu: %+v", zulu)
+	}
+	list[2].Killed = engine.KilledByStop
+	zulu = containerTree(localGroupID, "pantry", list, []*store.Stack{{Name: "zulu"}}, false).Mine[0]
+	if zulu.Open || zulu.Level != levelOff || zulu.Words[0].Text != "1 stopped" || zulu.Members[0].Label != "Stopped" {
+		t.Fatalf("zulu, stopped: %+v", zulu)
 	}
 	if media := tree.Others[0]; media.Open || media.Level != levelOff || media.Href != "" {
 		t.Fatalf("media: %+v", media)

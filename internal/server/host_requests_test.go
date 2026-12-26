@@ -38,7 +38,7 @@ func (rig *proposeRig) refusedWith(why, token, path string, body any) {
 
 func TestAPlanIsAppliedOnceByItsIDAndFollowed(t *testing.T) {
 	rig := newLimitedRig(t)
-	rig.host.actions, rig.host.outcome, rig.host.images, rig.host.existing = []string{"up", "pull", "recover"}, "succeeded", &agentapi.PlanImages{}, nil
+	rig.host.outcome, rig.host.images, rig.host.existing = "succeeded", &agentapi.PlanImages{}, nil
 	reads, plans, deploys := rig.limited("r", auth.RightRead, "app"), rig.limited("p", auth.RightPlan, "app"), rig.limited("d", auth.RightDeploy, "app")
 	const planned, apply = "/api/stacks/app/plan", "/api/stacks/app/apply"
 	plan := func() map[string]any {
@@ -112,7 +112,7 @@ func TestAPlanIsAppliedOnceByItsIDAndFollowed(t *testing.T) {
 // An answer that was lost is asked for, and never called a failure.
 func TestALostAnswerIsUnconfirmedUntilTheHostSays(t *testing.T) {
 	rig := newLimitedRig(t)
-	rig.host.actions, rig.host.outcome, rig.host.existing = []string{"up", "recover"}, "", nil
+	rig.host.outcome, rig.host.existing = "", nil
 	token := rig.limited("d", auth.RightDeploy, "app")
 	id := rig.ok(token, "POST", "/api/stacks/app/plan", nil)["request_id"].(string)
 	if w := rig.do(token, "POST", "/api/stacks/app/apply", map[string]any{"request": id}); w.Code != http.StatusAccepted {

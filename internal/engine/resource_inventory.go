@@ -23,9 +23,6 @@ type ResourceInventory struct {
 	Networks            []NetworkResource `json:"networks"`
 	Volumes             []VolumeResource  `json:"volumes"`
 	AttachmentsComplete bool              `json:"attachments_complete"`
-	// StacksReported says that each volume's Stack was read from its labels, so
-	// an empty one means the volume is not a stack's.
-	StacksReported bool `json:"-"`
 }
 
 type NetworkResource struct {
@@ -216,10 +213,9 @@ func (e *DockerEngine) readResourceInventory(ctx context.Context) ResourceInvent
 			}
 		}
 		out.Volumes = make([]VolumeResource, 0, len(volumes.Volumes))
-		out.StacksReported = true
 		for _, v := range volumes.Volumes {
 			if v == nil || v.Name == "" {
-				out.Volumes, out.StacksReported = nil, false
+				out.Volumes = nil
 				break
 			}
 			r := VolumeResource{Name: v.Name, Driver: v.Driver, Scope: v.Scope, Containers: uniqueSorted(volNames[v.Name]), ComposeProject: v.Labels["com.docker.compose.project"]}

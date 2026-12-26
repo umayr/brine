@@ -26,7 +26,6 @@ func TestUnreadableLocalStackIsRecoveredByLabelsThroughTheAgent(t *testing.T) {
 	for _, kind := range []string{"missing", "symlink"} {
 		t.Run(kind, func(t *testing.T) {
 			r, _ := newLocalDeployRig(t)
-			r.host.Actions = []string{"up", "stop", "down"}
 			r.host.Existing = []*agentapi.Container{{Stack: "g"}}
 			// Neither a missing entrypoint nor a link out of the folder is a project
 			// Brine can read, so neither is uploaded.
@@ -144,7 +143,6 @@ func TestUnreadablePairedStackIsRefusedAndStoppedByLabels(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	r := newDeployRig(t)
-	r.host.Actions = []string{"up", "stop", "down"}
 	repo := testutil.Repo(t, r.store, "g")
 	testutil.OK(t, os.MkdirAll(repo, 0o700))
 	outside := filepath.Join(t.TempDir(), "outside")
@@ -184,7 +182,6 @@ func TestUnreadablePairedStackIsRefusedAndStoppedByLabels(t *testing.T) {
 // run by labels, as for any source that cannot be read.
 func TestWorkspaceStackWithAnUnreadableFileIsNotSentWithoutIt(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
-	r.host.Actions = []string{"up", "stop", "down"}
 	r.host.Existing = []*agentapi.Container{{Stack: "web"}}
 	stack, err := r.store.Get("web")
 	if err != nil {

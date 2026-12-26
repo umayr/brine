@@ -51,7 +51,6 @@ func (d logDir) Client(string) (agentapi.HostServiceClient, error) { return d.ho
 // from the host for that answer and keeps nowhere.
 func TestAPIFailedJobCarriesItsOutput(t *testing.T) {
 	s, _, host, _ := hostAutomationRig(t)
-	host.actions = []string{"up", "job"}
 	logs := &logHost{jobHost: &jobHost{syntheticHost: host}, output: "starting\r\n\x1b[31mno such table\x1b[0m\n[brine:done] job complete\n"}
 	lab, err := hosttest.NewLab(t.TempDir())
 	if err != nil {

@@ -9,7 +9,6 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"time"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/distribution/reference"
@@ -66,37 +65,11 @@ func (e *PullError) Error() string {
 // image the update pulls. Nothing is pulled.
 var ErrRegistryLogin = errors.New("registry credentials need a registry named by one of the images, a username and a password or token; Docker Hub is not accepted")
 
-// PlatformNeverError refuses an update that could only pull as it applies, for
-// a service's platform, while another service must never be pulled: that pull
-// policy would be overridden for every service.
-type PlatformNeverError struct{ Platform, Never []string }
-
-func (e *PlatformNeverError) Error() string {
-	return "platform set by " + strings.Join(e.Platform, ", ") + "; pull policy never on " + strings.Join(e.Never, ", ")
-}
-
-// PlatformLoginError refuses an update that could only pull as it applies, for
-// a service's platform, while an image needs a login: an agent that cannot pull
-// a platform is older than saved logins, so a review of it could never be
-// applied.
-type PlatformLoginError struct{ Platform, Login []string }
-
-func (e *PlatformLoginError) Error() string {
-	return "platform set by " + strings.Join(e.Platform, ", ") + "; registry login needed by " + strings.Join(e.Login, ", ") +
-		"; pull the images on the host first, then deploy"
-}
-
 // pull fetches the images of an update, unless it has them already, before its
-// plan, which then pulls nothing. Where the agent cannot pull a platform the
-// project sets, nothing is pulled beforehand: the plan pulls when it is applied,
-// unless a service's policy is never or an image needs a login, which refuse the
-// update.
+// plan, which then pulls nothing.
 func (s *Service) pull(ctx context.Context, u *Update, logins []engine.RegistryPullCredentials, progress func(string)) error {
 	if u.In.Pulled {
 		return nil
-	}
-	if len(u.Pulls.Platform) > 0 && len(u.Pulls.Kept) > 0 {
-		return &PlatformNeverError{Platform: u.Pulls.Platform, Never: u.Pulls.Kept}
 	}
 	if err := checkLogins(u.Pulls.Refs(), logins); err != nil {
 		return err
@@ -105,16 +78,6 @@ func (s *Service) pull(ctx context.Context, u *Update, logins []engine.RegistryP
 		progress = func(string) {}
 	}
 	host := hostengine.New(s.Requests.Dir, u.In.Host)
-	if len(u.Pulls.Platform) > 0 {
-		if need := loginNeeded(ctx, host, u.Pulls, logins); len(need) > 0 {
-			return &PlatformLoginError{Platform: u.Pulls.Platform, Login: need}
-		}
-		// A login for an image that needs none has nothing to be used for.
-		if len(logins) > 0 {
-			return ErrRegistryLogin
-		}
-		return nil
-	}
 	support, err := s.Requests.Supports(ctx, u.In.Host)
 	if err != nil {
 		return err
@@ -168,9 +131,6 @@ func (s *Service) logins(host string, support hostdeploy.Support, refs []string,
 	return out, nil
 }
 
-// imageAccessTimeout bounds each question about whether an image needs a login.
-const imageAccessTimeout = 30 * time.Second
-
 // Registries are, of the images an update pulls, those pulled from with a login
 // saved in Brine, and those that can take one given for this update.
 func (s *Service) Registries(ctx context.Context, u *Update) (saved, open []string, err error) {
@@ -197,24 +157,6 @@ func (s *Service) Registries(ctx context.Context, u *Update) (saved, open []stri
 		}
 	}
 	return saved, open, nil
-}
-
-// loginNeeded names the services and jobs whose image the host's engine cannot
-// read without a login. An image nothing clear is known about counts only when
-// a login was given for its registry.
-func loginNeeded(ctx context.Context, host *hostengine.Engine, pulls hostdeploy.UpdatePulls, logins []engine.RegistryPullCredentials) []string {
-	var out []string
-	for _, ref := range pulls.Refs() {
-		probe, cancel := context.WithTimeout(ctx, imageAccessTimeout)
-		access := host.CheckImageAccess(probe, ref)
-		cancel()
-		given := slices.ContainsFunc(logins, func(c engine.RegistryPullCredentials) bool { return c.Registry == registryOf(ref) })
-		if access == engine.ImageAccessLoginRequired || (access == engine.ImageAccessUnknown && given) {
-			out = append(out, pulls.Users[ref]...)
-		}
-	}
-	slices.Sort(out)
-	return slices.Compact(out)
 }
 
 func registryOf(ref string) string {

@@ -14,7 +14,6 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/testutil"
@@ -35,7 +34,7 @@ func (h *countingHost) Describe(ctx context.Context, _ *agentapi.DescribeRequest
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: []string{"up", "stop", "down"}}}, nil
+	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{}}, nil
 }
 
 type countingDir map[string]*countingHost
@@ -111,7 +110,7 @@ func TestWebhookOptionsAskEachHostOnce(t *testing.T) {
 		t.Fatalf("offered %d host stacks, want %d: %v", len(got), 3*perHost, got)
 	}
 	for name, actions := range got {
-		want := "plan,deploy,update,stop"
+		want := "plan,deploy,update,start,stop,restart"
 		if strings.HasPrefix(name, "slow-") {
 			want = "plan,deploy,update"
 		}

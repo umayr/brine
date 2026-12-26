@@ -86,7 +86,7 @@ func TestConnectTakesTheDefaults(t *testing.T) {
 	r := newRig(t, map[string]string{"web/compose.pkl": recipe})
 	runner := gitpkg.New()
 	runner.Settings = gitpkg.OpenSettings(r.data)
-	r.s = New(r.data, r.stacks, runner, r.s.lock)
+	r.s = New(r.data, r.stacks, runner, nil, r.s.lock)
 	if err := runner.Settings.Save(gitpkg.Settings{PollInterval: "12m", Submodules: true}); err != nil {
 		t.Fatal(err)
 	}

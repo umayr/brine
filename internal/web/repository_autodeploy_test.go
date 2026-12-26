@@ -34,7 +34,6 @@ func newRepoDeployRig(t *testing.T) *repoDeployRig {
 	t.Helper()
 	local, _ := newLocalDeployRig(t)
 	r := &repoDeployRig{deployRig: local, t: t, origin: filepath.Join(t.TempDir(), "origin")}
-	r.host.Actions = []string{"up", "recover"}
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
 	r.commit(r.origin, "g/compose.pkl", repoRecipe)
@@ -44,7 +43,7 @@ func newRepoDeployRig(t *testing.T) *repoDeployRig {
 	if r.at, err = r.store.RepoDir("g"); err != nil { // <data>/stacks/g/repo
 		t.Fatal(err)
 	}
-	r.service = repos.New(filepath.Dir(filepath.Dir(filepath.Dir(r.at))), r.store, r.handler.Git, r.handler.Deploys.Lock)
+	r.service = repos.New(filepath.Dir(filepath.Dir(filepath.Dir(r.at))), r.store, r.handler.Git, nil, r.handler.Deploys.Lock)
 	r.handler.Repos = r.service
 	r.remake(t)
 	repo, err := r.service.Connect(ctx, repos.Spec{URL: "file://" + r.origin})
@@ -151,7 +150,6 @@ func (r *repoDeployRig) apply(sends int) {
 // approving has the stack need a second person, and backs it up with the job
 // "save". What was sent before counts as approved.
 func (r *repoDeployRig) approving() (backup func() error) {
-	r.host.Actions = append(r.host.Actions, "job")
 	set := &store.Approval{Required: true, By: "alice", At: time.Now().UTC()}
 	r.svc.Approval = func(string) (*store.Approval, error) { return set, nil }
 	return func() error {

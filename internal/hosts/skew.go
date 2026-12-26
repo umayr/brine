@@ -1,76 +1,45 @@
 package hosts
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
-	"strconv"
+	"slices"
+
+	"github.com/umayr/brine/internal/agentapi"
 )
 
-// MinAgentVersion is the oldest Brine release whose agent this Brine works
-// with. Raise it in the release that changes the agent API in a way an older
-// agent would answer wrongly or half answer. v0.15.0 is the first release with
-// the agent's deploy calls, and the later additions to them are optional fields.
-const MinAgentVersion = "v0.15.0"
+// Brine and its agents are released together, and a release of Brine uses only
+// an agent of that same release: neither carries code for an older or newer
+// one. A development build has no release to compare and uses any agent.
 
-var releaseTag = regexp.MustCompile(`^v([0-9]+)\.([0-9]+)\.([0-9]+)$`)
+var releaseTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
 
-func parseRelease(v string) (n [3]int, ok bool) {
-	m := releaseTag.FindStringSubmatch(v)
-	if m == nil {
-		return n, false
+// IsRelease reports whether v names a release and not a development build.
+func IsRelease(v string) bool { return releaseTag.MatchString(v) }
+
+// refusedVersion says why the Brine running as brine does not use an agent that
+// reports agent, in full and in a few words, or is empty.
+func refusedVersion(brine, agent string) (why, note string) {
+	if agent == brine || !IsRelease(brine) {
+		return "", ""
 	}
-	for i := range n {
-		var err error
-		if n[i], err = strconv.Atoi(m[i+1]); err != nil {
-			return n, false
-		}
-	}
-	return n, true
+	agent = cmp.Or(agent, "(no version)")
+	return fmt.Sprintf("Its agent runs Brine %s and this Brine is %s: both have to run the same version. It stays paired and its apps keep running. Upgrade the agent, and it is used again.", agent, brine),
+		fmt.Sprintf("Agent %s, Brine %s", agent, brine)
 }
 
-// IsRelease reports whether v names a release, which can be compared; a
-// development build or an unsaid version cannot.
-func IsRelease(v string) bool {
-	_, ok := parseRelease(v)
-	return ok
-}
-
-// refusedAgentVersion says why an agent that reports agent is too old for the
-// Brine running as brine, or is empty. A version that is not a release (a
-// development build, or one that did not say) is not judged: nothing can be
-// compared.
-func refusedAgentVersion(brine, agent string) string {
-	have, ok := parseRelease(agent)
-	if !ok {
+// upgradeCommand replaces the agent that describes itself as d with one of this
+// Brine's version, or is "" when its engine or the image is not known. The agent
+// keeps its pairing in its folder, so the command holds no code.
+func (m *Manager) upgradeCommand(d *agentapi.DescribeResponse) string {
+	if m.image == "" {
 		return ""
 	}
-	min, _ := parseRelease(MinAgentVersion)
-	if !less(have, min) {
+	console := slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_CONSOLE)
+	command, err := joinCommand(d.GetEngine().GetKind(), d.GetAccess(), d.GetEngine().GetRootless(), console, m.image, "", true)
+	if err != nil {
 		return ""
 	}
-	return fmt.Sprintf("This host's agent runs Brine %s, but this Brine (%s) needs an agent of %s or later, so it cannot be used; upgrade the agent: replace its container with the image of this Brine version, with the same folders.", agent, brineLabel(brine), MinAgentVersion)
-}
-
-// OlderRelease reports whether both versions are releases and the agent's is
-// the older one.
-func OlderRelease(agent, brine string) bool {
-	have, ok := parseRelease(agent)
-	current, known := parseRelease(brine)
-	return ok && known && less(have, current)
-}
-
-func brineLabel(v string) string {
-	if v == "" {
-		return "version unknown"
-	}
-	return v
-}
-
-func less(a, b [3]int) bool {
-	for i := range a {
-		if a[i] != b[i] {
-			return a[i] < b[i]
-		}
-	}
-	return false
+	return command
 }

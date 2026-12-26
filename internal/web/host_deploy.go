@@ -199,8 +199,7 @@ type hostHook struct {
 type hostOtherVolume struct{ Name, Project string }
 
 // goneService is a service that left the recipe and still has a container on
-// the host. Shares names the recipe's services that mount what it mounts, which
-// only a host with a newer agent reports.
+// the host. Shares names the recipe's services that mount what it mounts.
 type goneService struct {
 	Name   string
 	Shares []string
@@ -217,13 +216,9 @@ type hostReviewData struct {
 	// Kept are resources the host leaves in place on purpose: those it plans
 	// as keep, and the networks of a down.
 	Kept []hostChange
-	// Commands are of jobs and snapshot blocks, and CommandsUnreported that
-	// the host of an up or a job run says nothing of them.
-	Commands           []hostCommands
-	CommandsLeftOut    uint32
-	CommandsUnreported bool
-	// TeardownRemovesNetworks lets a down's review say what would remove them.
-	TeardownRemovesNetworks bool
+	// Commands are of jobs and snapshot blocks.
+	Commands        []hostCommands
+	CommandsLeftOut uint32
 	// Gone are the services a deploy's review names as no longer in the recipe,
 	// and RemovesGone says it removes their containers.
 	Gone        []goneService
@@ -257,13 +252,12 @@ type hostReviewData struct {
 	Retry    bool
 	Removal  bool
 	Teardown bool
-	// DeleteDataSupported offers a teardown to delete the stack's volumes.
-	// DeletesData says this one does, and DeletedVolumes names them.
-	DeleteDataSupported, DeletesData bool
-	DeletedVolumes                   []string
+	// DeletesData is a teardown that deletes the stack's volumes, and
+	// DeletedVolumes names them.
+	DeletesData    bool
+	DeletedVolumes []string
 	// Update is a deploy of fresh images. Pulled says they were pulled before
-	// the plan; otherwise applying pulls them and the plan cannot say what that
-	// will bring, so it is always offered to apply.
+	// the plan. A review of any other is always offered to apply.
 	Update, Pulled bool
 	// GoBack names the deploy whose version this goes back to, and GoBackWhat
 	// says which. HasData warns that storage stays as it is; PauseAutoDeploy
@@ -275,9 +269,8 @@ type hostReviewData struct {
 	// ChangedKnown is false when Brine cannot tell.
 	Changed      []string
 	ChangedKnown bool
-	// NeverPulled and PlatformServices name the services an update did not pull
-	// for, and why it pulls at apply.
-	NeverPulled, PlatformServices []string
+	// NeverPulled names the services an update did not pull for.
+	NeverPulled []string
 	// FileFolders names the folders this plan makes that are named like a file,
 	// such as nginx.conf: a bound config that is not in the project, which the
 	// host makes as an empty folder and the engine then refuses to mount.
@@ -298,10 +291,9 @@ type hostReviewData struct {
 	AgentSource bool
 
 	// Deploys is a deploy or update, ActionName its action word. Rollback is
-	// whether it puts the previous containers back if it fails, and
-	// RollbackSupported whether the host can.
-	Deploys, Rollback, RollbackSupported bool
-	ActionName                           hostdeploy.Action
+	// whether it puts the previous containers back if it fails.
+	Deploys, Rollback bool
+	ActionName        hostdeploy.Action
 	// Recover is "previous" or "current" for a recover's review.
 	Recover hostdeploy.RecoverChoice
 	// Checked is that the host's plan of a deploy reports its checks. Checks are
@@ -360,16 +352,9 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	d.SavedLogins = rec.SavedLogins
 	d.Approval = h.deploys.approvalOf(ctx, rec)
 	d.Job, d.Retry = rec.Job()
-	d.DeleteDataSupported, d.DeletesData, d.DeletedVolumes = rec.DeleteDataSupported, rec.DeletesData(), rec.DeletedVolumes()
-	if rec.ActionName() == hostdeploy.ActionDown {
-		// The teardown of an agent that deletes no volumes keeps networks too.
-		if c, err := h.Deploys.Requests.Dir.Client(rec.Host); err == nil {
-			desc, err := c.Describe(ctx, &agentapi.DescribeRequest{})
-			d.TeardownRemovesNetworks = err == nil && desc.GetDeploy().GetDeleteVolumes()
-		}
-	}
+	d.DeletesData, d.DeletedVolumes = rec.DeletesData(), rec.DeletedVolumes()
 	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
-	d.Rollback, d.RollbackSupported = rec.Rollback(), rec.RollbackSupported
+	d.Rollback = rec.Rollback()
 	d.RemovesGone, d.Recreates = rec.RemovesServices(), rec.Recreates()
 	d.Volumes, d.VolumesUnknown = rec.TakeOverVolumes, rec.VolumesUnknown
 	for _, name := range d.Volumes {
@@ -386,7 +371,6 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		d.Changed, d.ChangedKnown = h.Deploys.ChangedSince(rec)
 	}
 	d.Commands, d.CommandsLeftOut = commandsOf(plan), plan.GetCommands().GetLeftOut()
-	d.CommandsUnreported = plan.GetCommands() == nil && (d.Deploys || d.ActionName == hostdeploy.ActionJob)
 	// Records that cannot be read leave the IDs without their tags.
 	records, _ := h.Deploys.Records(rec.Stack)
 	refs, planned := deploys.ImageRefs(records), deploys.ImagesOf(rec)
@@ -431,10 +415,9 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		if d.Deploys && ch.Kind == "container" && (ch.Verb == "keep" || ch.Verb == "remove") {
 			d.Gone = append(d.Gone, goneService{Name: cmp.Or(ch.Service, ch.Name), Shares: c.GetServices()})
 		}
-		// keep is retained on purpose. A down never removes a network either,
-		// though an older host lists the stack's as one to remove. A recover's
-		// kept containers are its choice, and are listed with the rest.
-		if (ch.Verb == "keep" && d.Recover == "") || (d.ActionName == hostdeploy.ActionDown && ch.Verb == "remove" && ch.Kind == "network") {
+		// keep is retained on purpose. A recover's kept containers are its choice,
+		// and are listed with the rest.
+		if ch.Verb == "keep" && d.Recover == "" {
 			d.Kept = append(d.Kept, ch)
 			continue
 		}
@@ -556,10 +539,6 @@ func (h *deployPages) stackMessage(stack *store.Stack, err error) hostNoticeData
 	if refused.Reason() == hostdeploy.ReasonDataUnknown {
 		n.Unknown = h.unknownData(stack, nil, nil, nil)
 	}
-	if what := tooNewFor(refused.Refusal); what != "" {
-		n.Title = "Update this host's agent"
-		n.Text = "The stack file has " + what + ", which the agent on this host is too old for. Update the agent, or take that out of the stack file. Nothing was sent. Reason reported: " + refused.Refusal.GetReason()
-	}
 	raw := refused.Refusal.GetDetail()
 	for _, d := range refused.Refusal.GetDiagnostics() {
 		if dill.IsOutsideFolder(d.GetMessage()) && !dill.IsOutsideFolder(raw) {
@@ -622,18 +601,12 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 			// The reason as reported stays beside the sentence.
 			n.Text = sentence + " Nothing was sent. Reason reported: " + refused.Refusal.GetReason()
 		}
-		if refused.Upgrade != "" {
-			n.Text += ". " + refused.Upgrade
-		}
 		if refused.Refusal.GetReason() == "bind_conflict" {
 			// Dill's detail names the paths, relative to the stack's folder on the host.
 			n.Title = "Files on the host would be overwritten"
 			n.Text += ". Nothing was changed. Move or delete the files named below on the host, then try again"
 		}
-		// An agent from before Dill v0.29.0 reports this as invalid_config, and
-		// only its wording says what it is.
-		if reason := refused.Refusal.GetReason(); reason == "data_left_behind" ||
-			reason == "invalid_config" && strings.Contains(refused.Refusal.GetDetail(), "move the data first") {
+		if refused.Refusal.GetReason() == "data_left_behind" {
 			n.Title = "Data would be left behind"
 			n.Text += ". Nothing was changed. Move the data to the new path on the host, then try again"
 		}
@@ -691,10 +664,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		n.Text = "Its agent has not yet said that it can. It may still be starting, or its engine did not answer in time. Nothing was sent; try again."
 	case errors.Is(err, hostdeploy.ErrNotDeployable):
 		n.Title = "This host cannot deploy right now"
-		n.Text = "It has read-only access, its engine is unreachable, or its agent does not support this version of deploying."
-	case errors.Is(err, hostdeploy.ErrActionUnavailable):
-		n.Title = "The host does not offer that"
-		n.Text = "Its agent does not list this action, so it was not sent."
+		n.Text = "It has read-only access or its engine is unreachable."
 	case errors.Is(err, hostdeploy.ErrNotFound):
 		n.Title = "The review changed"
 		n.Text = "This review was replaced by a newer one or no longer exists, so nothing was sent. Plan again to review the current state."
@@ -709,12 +679,12 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed),
 		errors.Is(err, hostdeploy.ErrConfirmStack),
 		errors.Is(err, hostdeploy.ErrStackGone), errors.Is(err, hostdeploy.ErrJobName),
-		errors.Is(err, hostdeploy.ErrRollbackUnsupported), errors.Is(err, hostdeploy.ErrRollbackAction), errors.Is(err, hostdeploy.ErrRecoverChoice), errors.Is(err, hostdeploy.ErrNothingToRecover),
-		errors.Is(err, hostdeploy.ErrSnapshotsUnsupported), errors.Is(err, hostdeploy.ErrRestoreUnsupported), errors.Is(err, hostdeploy.ErrSnapshotGone),
+		errors.Is(err, hostdeploy.ErrRollbackAction), errors.Is(err, hostdeploy.ErrRecoverChoice), errors.Is(err, hostdeploy.ErrNothingToRecover),
+		errors.Is(err, hostdeploy.ErrSnapshotGone),
 		errors.Is(err, hostdeploy.ErrImageMissing), errors.Is(err, hostdeploy.ErrNotUnknown), errors.Is(err, hostdeploy.ErrForeignSnapshot),
 		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest), errors.Is(err, hostdeploy.ErrHostBusy),
-		errors.Is(err, hostdeploy.ErrRemovalUnsupported), errors.Is(err, hostdeploy.ErrRemovalRequest),
-		errors.Is(err, hostdeploy.ErrDeleteDataUnsupported), errors.Is(err, hostdeploy.ErrDeleteDataRequest),
+		errors.Is(err, hostdeploy.ErrRemovalRequest),
+		errors.Is(err, hostdeploy.ErrDeleteDataRequest),
 		errors.Is(err, hostdeploy.ErrRemoveServicesRequest), errors.Is(err, hostdeploy.ErrRecreateRequest), errors.Is(err, hostdeploy.ErrOwnerOnly):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
@@ -852,8 +822,7 @@ func (h *deployPages) hostPlan(w http.ResponseWriter, r *http.Request) {
 // silently.
 func offerWithoutRollback(n *hostNoticeData, action hostdeploy.Action, err error) {
 	var refused *hostdeploy.Refused
-	unsupported := errors.As(err, &refused) && refused.Reason() == hostdeploy.ReasonUnsupported
-	if !unsupported && !errors.Is(err, hostdeploy.ErrRollbackUnsupported) {
+	if !errors.As(err, &refused) || refused.Reason() != hostdeploy.ReasonUnsupported {
 		return
 	}
 	if n.WithoutRollback = action; action == "" {
@@ -861,7 +830,7 @@ func offerWithoutRollback(n *hostNoticeData, action hostdeploy.Action, err error
 	}
 	// The offer says that nothing was sent.
 	n.Text = strings.TrimSuffix(n.Text, " Nothing was sent.")
-	if unsupported && refused.Refusal.GetDetail() != "" {
+	if refused.Refusal.GetDetail() != "" {
 		n.Text += ". " + sentence(refused.Refusal.GetDetail())
 		n.Detail = ""
 	}

@@ -57,13 +57,16 @@ rootless agents keep their key in different folders, so switching between them
 pairs a **new** host of the same name: change your stacks' target to it, then
 revoke the old one.
 
-**Upgrade**: replace the agent's container with the image of your Brine version,
-with the same folders. No new command is needed. Keep
-`/var/lib/brine-agent` (`~/brine-agent` rootless): it holds the key. Brine
-refuses agents older than v0.15.0 (the host shows **Refused** and keeps its
-pairing; the agent keeps retrying). An agent older than Brine may refuse newer
-recipe settings, and Brine says to upgrade it. Development builds are not
-version-checked.
+**Upgrade**: Brine and its agents must run the **same version**. After an upgrade
+of Brine each host shows **Refused** with both versions, and its page has the
+command that replaces its agent. Run it there: it holds no code or secret. Or put
+the new image in the Compose file you started the agent with, on the same folders:
+`/var/lib/brine-agent` (`~/brine-agent` rootless) holds the key.
+
+Until then the host stays paired and its apps keep running, but Brine reads,
+deploys and checks nothing there. A request that was running stays unknown and is
+settled when the agent is back. A Brine you built yourself without a release
+version uses an agent of any version, so keep them alike yourself.
 
 **Move a stack to another target.** Normally, **Details → Target → Set target**.
 It moves and removes nothing; to take the data along, use **Move to another host**
@@ -96,7 +99,7 @@ until they expire. Stacks bound to it can only be moved or forgotten.
 | `--engine` | `docker` | `docker` or `podman` |
 | `--engine-socket` | `/var/run/docker.sock` or `/run/podman/podman.sock` | Absolute socket path |
 | `--deploy-dir` | `<state-dir>/deploy` | Dill's state, secret files, uploaded projects |
-| `--pkl` | `pkl` | Pkl program |
+| `--pkl` | `DILL_PKL_PATH`, else the one inside `brine` | Pkl program |
 | `--allow-console` | off | Allow consoles |
 | `--keep-images` | `2` | Replaced images kept per service |
 | `--shutdown-wait` | `3m` | Wait for running deploys on SIGTERM |
@@ -110,6 +113,11 @@ until they expire. Stacks bound to it can only be moved or forgotten.
   cancels running deploys, lets the service being replaced finish and answers
   status. One still running at the limit is **unknown**. A second signal exits at
   once.
+
+To run the agent without a container, use the released
+[`brine`](../README.md#systemd) with the join command's `BRINE_JOIN=…`
+and `brine agent`, `--engine` and, rootless, `--engine-socket` and
+`--state-dir`, which also gets its Pkl. Moving data between hosts still pulls the Brine image there.
 
 ## What leaves the host
 

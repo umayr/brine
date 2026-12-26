@@ -3,7 +3,6 @@ package deploys
 import (
 	"cmp"
 	"context"
-	"slices"
 
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -63,11 +62,7 @@ func (s *Service) Discover(ctx context.Context, name, by string, notes *[]string
 	if err != nil {
 		return nil, err
 	}
-	support, err := s.Requests.Supports(ctx, in.Host)
-	if err != nil {
-		return nil, err
-	}
-	pulls, err := hostdeploy.PullsOf(plan, support.PullPlatform)
+	pulls, err := hostdeploy.PullsOf(plan)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +86,7 @@ func (s *Service) PlanUpdate(ctx context.Context, u *Update, logins []engine.Reg
 // KeepPulled has an update that is planned again, to change a choice, keep to
 // the images pulled for the review it replaces.
 func (s *Service) KeepPulled(u *Update, request string) {
-	if request == "" || len(u.Pulls.Platform) > 0 {
+	if request == "" {
 		return
 	}
 	rec, err := s.Requests.Store.Load(u.In.Stack, request)
@@ -102,37 +97,19 @@ func (s *Service) KeepPulled(u *Update, request string) {
 // plan, and save the plan to be applied by its request ID. A plan that needs a
 // take-over confirmation is discarded. rollback makes the plan put the previous
 // containers back if it fails, and remove makes it delete the expired snapshots
-// it lists; a host that cannot do what is asked is refused before any pull.
+// it lists.
 func (s *Service) UpdatePull(ctx context.Context, name, by string, logins []engine.RegistryPullCredentials, rollback, remove bool) (UpdateReview, error) {
 	u, err := s.Discover(ctx, name, by, nil)
 	if err != nil {
 		return UpdateReview{}, err
 	}
 	if remove {
-		support, err := s.Requests.Supports(ctx, u.In.Host)
-		if err != nil {
-			return UpdateReview{}, err
-		}
-		if !support.SnapshotRemoval {
-			return UpdateReview{}, hostdeploy.ErrRemovalUnsupported
-		}
 		u.In.RemoveSnapshots = hostdeploy.Must
 	}
 	if rollback {
-		if err := s.canRollBack(ctx, u.In.Host); err != nil {
-			return UpdateReview{}, err
-		}
 		u.In.Rollback = hostdeploy.Must
 	}
 	return s.reviewUpdate(ctx, u, logins)
-}
-
-func (s *Service) canRollBack(ctx context.Context, host string) error {
-	actions, err := s.Requests.Actions(ctx, host)
-	if err == nil && !slices.Contains(actions, hostdeploy.ActionRecover) {
-		err = hostdeploy.ErrRollbackUnsupported
-	}
-	return err
 }
 
 // reviewUpdate pulls and plans an update that nobody sees the review of. There
@@ -197,11 +174,6 @@ func (s *Service) unattendedUpdate(ctx context.Context, name, by string, adjust 
 	}
 	if err := u.probe.ConfirmTakeOver(ctx); err != nil {
 		return none, err
-	}
-	if u.stack.AutoRollback {
-		if err := s.canRollBack(ctx, u.In.Host); err != nil {
-			return none, err
-		}
 	}
 	u.In.SkipUnchanged = true
 	if adjust != nil {

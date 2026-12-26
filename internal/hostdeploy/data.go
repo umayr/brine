@@ -21,20 +21,16 @@ import (
 // API call that names the stack, sends one.
 
 var (
-	ErrSnapshotsUnsupported = errors.New("this host's agent does not run snapshots; update the agent")
-	ErrRestoreUnsupported   = errors.New("this host's agent cannot restore saved data; update the agent")
-	ErrSnapshotGone         = errors.New("the host has no saved or expired snapshot of that service with that ID")
-	ErrForeignSnapshot      = errors.New("a go back restores only snapshots that Brine recorded this stack saving")
-	ErrUnrecordedSnapshot   = errors.New("Brine has no record of this stack saving a snapshot being restored; confirm that snapshot separately")
-	ErrRestoreBase          = errors.New("the deploy to restore onto cannot be run again")
-	ErrImageMissing         = errors.New("the host does not have the image")
-	ErrNotUnknown           = errors.New("Brine has no record that this service's data is unknown")
-	ErrDataRequest          = errors.New("a restore, accepted data or a skipped save cannot go with this action")
-	ErrRemovalUnsupported   = errors.New("this host's agent cannot delete expired snapshots; update the agent")
-	ErrRemovalRequest       = errors.New("expired snapshots are deleted only by a deploy or update, never together with going back, a restore or accepted data")
+	ErrSnapshotGone       = errors.New("the host has no saved or expired snapshot of that service with that ID")
+	ErrForeignSnapshot    = errors.New("a go back restores only snapshots that Brine recorded this stack saving")
+	ErrUnrecordedSnapshot = errors.New("Brine has no record of this stack saving a snapshot being restored; confirm that snapshot separately")
+	ErrRestoreBase        = errors.New("the deploy to restore onto cannot be run again")
+	ErrImageMissing       = errors.New("the host does not have the image")
+	ErrNotUnknown         = errors.New("Brine has no record that this service's data is unknown")
+	ErrDataRequest        = errors.New("a restore, accepted data or a skipped save cannot go with this action")
+	ErrRemovalRequest     = errors.New("expired snapshots are deleted only by a deploy or update, never together with going back, a restore or accepted data")
 
-	ErrDeleteDataUnsupported = errors.New("this host's agent cannot delete a stack's data; update the agent")
-	ErrDeleteDataRequest     = errors.New("a stack's data is deleted only by a teardown that a person reviews")
+	ErrDeleteDataRequest = errors.New("a stack's data is deleted only by a teardown that a person reviews")
 
 	ErrRecreateRequest       = errors.New("only a person's deploy of the whole stack recreates every container")
 	ErrRemoveServicesRequest = errors.New("only a deploy of the whole stack removes what left the stack file")
@@ -452,24 +448,13 @@ func (s *Service) askUnknown(ctx context.Context, c agentapi.HostServiceClient, 
 }
 
 // Snapshots lists what the host has recorded as saved of a stack's data, newest
-// first. supported is false for an agent that does not report snapshots, which
-// is asked nothing. An error is never an empty list.
-func (s *Service) Snapshots(ctx context.Context, stack, host string) (items []*agentapi.DataSnapshot, supported, restores bool, err error) {
-	c, d, err := s.connect(ctx, host)
+// first. An error is never an empty list.
+func (s *Service) Snapshots(ctx context.Context, stack, host string) ([]*agentapi.DataSnapshot, error) {
+	c, _, err := s.describe(ctx, host)
 	if err != nil {
-		return nil, false, false, err
+		return nil, err
 	}
-	// Without deploying, as while its engine is down, the agent reports
-	// nothing of it, which is not a no.
-	// Asking again can be answered where the agent may deploy.
-	if d.GetDeploy() == nil {
-		return nil, false, false, notDeployable(d)
-	}
-	if !d.GetDeploy().GetSnapshots() {
-		return nil, false, false, nil
-	}
-	items, err = listSnapshots(ctx, c, stack)
-	return items, true, d.GetDeploy().GetRestore(), err
+	return listSnapshots(ctx, c, stack)
 }
 
 func listSnapshots(ctx context.Context, c agentapi.HostServiceClient, stack string) ([]*agentapi.DataSnapshot, error) {
@@ -683,23 +668,6 @@ func (s *Service) prepareData(ctx context.Context, in *PlanInput) (out dataChoic
 	}
 	out.base = base
 	return out, nil
-}
-
-// snapshotPlanError says which of a request's data fields the host cannot take.
-func snapshotPlanError(info *agentapi.DeployInfo, req *agentapi.DeployRequest) error {
-	if len(req.GetSkipSnapshots()) > 0 && !info.GetSnapshots() {
-		return ErrSnapshotsUnsupported
-	}
-	if len(req.GetRestore())+len(req.GetAcceptData()) > 0 && !info.GetRestore() {
-		return ErrRestoreUnsupported
-	}
-	if req.GetRemoveSnapshots() && !info.GetSnapshotRemoval() {
-		return ErrRemovalUnsupported
-	}
-	if req.GetDeleteVolumes() && !info.GetDeleteVolumes() {
-		return ErrDeleteDataUnsupported
-	}
-	return nil
 }
 
 // DeletesData reports whether the record's request deletes the stack's volumes.

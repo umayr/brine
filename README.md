@@ -112,10 +112,14 @@ propose changes with a token or over MCP; only a person deploys them.
 
 ## Requirements
 
-- Docker or Podman. Deploying needs a local `unix://` engine socket; with any
-  other address Brine only reads, and logs why.
-- Pkl and `git`, both in the container image. The image also holds the `dill`
-  program.
+- Docker 26 or newer, or Podman 4.9 or newer, on every host. Deploying needs a
+  local `unix://` engine socket; with any other address Brine only reads, and logs
+  why.
+- Pkl and `git` (2.36 or later for the [versions of a stack's
+  files](docs/source-history.md)). The released `brine` and the image hold Pkl
+  (`brine licenses` prints its
+  [licence and notice texts](dill/internal/loader/licenses/)); the image holds
+  `git` and the `dill` program too.
 - To build from source: Go 1.26+, Node.js 22+ and npm.
 
 **Access to the engine socket is root access to the host.** Read the
@@ -134,7 +138,7 @@ docker run -d --name brine --restart unless-stopped --stop-timeout 200 \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v /var/lib/brine:/var/lib/brine \
   -v /var/lib/dill/secrets:/var/lib/dill/secrets \
-  ghcr.io/umayr/brine:v0.40.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
+  ghcr.io/umayr/brine:v0.41.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
   --webhooks-enabled
 docker logs brine   # the generated password and API token, printed once
 ```
@@ -184,7 +188,7 @@ podman run -d --name brine --restart always --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v "/run/user/$(id -u)/podman/podman.sock:/run/podman/podman.sock" \
   -v /var/lib/brine:/var/lib/brine \
-  ghcr.io/umayr/brine:v0.40.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
+  ghcr.io/umayr/brine:v0.41.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
   --engine podman --engine-socket unix:///run/podman/podman.sock \
   --webhooks-enabled
 ```
@@ -197,15 +201,30 @@ Rootless Podman cannot use [secret files](docs/secrets.md).
 
 ## systemd
 
-Releases hold no `brine` binary, so build it: `make build`. You also need Pkl.
+From v0.42.0 a release has `brine-<os>-<arch>` for linux and darwin, amd64 and
+arm64: one file, with the Pkl it uses inside. You also need Docker, `git` and
+`ca-certificates`. Pkl needs glibc: on Alpine and other systems without it, use
+the [image](#docker).
 
 ```sh
+version=v0.42.0   # the release to install
+arch=amd64        # or arm64
+release=https://github.com/umayr/brine/releases/download/$version
+source=https://raw.githubusercontent.com/umayr/brine/$version/packaging
+curl -fsSL --remote-name-all $release/brine-linux-$arch $release/SHA256SUMS \
+  $source/brine.service $source/brine.env.example
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+Only if that says `OK`:
+
+```sh
+sudo install -m 0755 brine-linux-$arch /usr/local/bin/brine
 sudo useradd --system --home /var/lib/brine --shell /usr/sbin/nologin brine
 sudo usermod -aG docker brine
-sudo install -m 0755 bin/brine bin/dill /path/to/pkl /usr/local/bin/
-sudo install -m 0644 packaging/brine.service /etc/systemd/system/
+sudo install -m 0644 brine.service /etc/systemd/system/
 sudo install -d -m 0750 /etc/brine
-sudo install -m 0600 packaging/brine.env.example /etc/brine/brine.env
+sudo install -m 0600 brine.env.example /etc/brine/brine.env
 sudo editor /etc/brine/brine.env   # your own password, or leave it
 sudo systemctl daemon-reload
 sudo systemctl enable --now brine
@@ -215,6 +234,12 @@ sudo journalctl -u brine   # the generated password and API token, printed once
 The unit runs Brine as an ordinary user with data in `/var/lib/brine`. It cannot
 write root-owned secret files, so use the container for stacks with secrets.
 For Podman, edit `User`, `Group`, `ExecStart` and the socket.
+
+At its first start `brine` unpacks its Pkl to `<data-dir>/pkl`, which must allow
+programs to run. `DILL_PKL_PATH` names another `pkl`. The log says which is used.
+
+On macOS the file needs `chmod +x`; downloaded with `curl`, it then starts as it
+is.
 
 ## First login
 
@@ -232,7 +257,7 @@ brine --reset-owner-password --data-dir /var/lib/brine
 ```sh
 docker stop brine
 docker run --rm --entrypoint brine -v /var/lib/brine:/var/lib/brine \
-  ghcr.io/umayr/brine:v0.40.0 --reset-owner-password --data-dir /var/lib/brine
+  ghcr.io/umayr/brine:v0.41.0 --reset-owner-password --data-dir /var/lib/brine
 docker start brine
 ```
 
@@ -247,7 +272,7 @@ flag or environment is changed there instead. A
    one ([recipes](docs/recipes.md)).
 
    ```pkl
-   amends "package://pkg.ushd.ca/dill@0.40.0#/dill.pkl"
+   amends "package://pkg.ushd.ca/dill@0.41.0#/dill.pkl"
 
    config {
      name = "my-app"
@@ -328,8 +353,9 @@ wrote. See [upgrading and going back](docs/upgrading.md).
 | `--dev` | off | Serve templates and static files from the repository |
 | `--version`, `--print-schema` | | Print the version, or the schema new stacks amend |
 
-**Source history is out for now** (it was in v0.39 and before). Before you
-upgrade, take `--source-history-dir`, `--source-history-key`,
+**The source history of v0.39 and before is gone.** The
+[versions](docs/source-history.md) that replace it need no flags and start empty.
+Before you upgrade, take `--source-history-dir`, `--source-history-key`,
 `--source-history-max-objects`, `--source-history-max-bytes` and
 `--init-source-history` out of your command, or Brine does not start. Your archive
 folder and key are left as they are. If an interrupted restore left a

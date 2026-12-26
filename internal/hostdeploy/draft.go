@@ -9,15 +9,9 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 )
 
-var (
-	// ErrDraftsUnsupported is a host whose agent cannot promise that planning a
-	// draft uses no network, writes no secret file and changes nothing. Nothing
-	// of the draft was sent to it.
-	ErrDraftsUnsupported = errors.New("this host's agent cannot plan drafts; upgrade it to this Brine's release")
-	// ErrStackOnHost refuses a draft of a new stack whose name containers on the
-	// host already carry. What they run is not told.
-	ErrStackOnHost = errors.New("containers of a stack with this name are already on the host; choose another name")
-)
+// ErrStackOnHost refuses a draft of a new stack whose name containers on the
+// host already carry. What they run is not told.
+var ErrStackOnHost = errors.New("containers of a stack with this name are already on the host; choose another name")
 
 // DraftInput is a project nobody has accepted.
 type DraftInput struct {
@@ -32,26 +26,14 @@ type DraftInput struct {
 // records nothing, delivers no secret file and leaves nothing on the host, and
 // its plan has no digest, so nothing can apply it.
 func (s *Service) PlanDraft(ctx context.Context, in DraftInput) (*agentapi.DeployPlan, error) {
-	type described struct {
-		client agentapi.HostServiceClient
-		desc   *agentapi.DescribeResponse
-	}
-	d, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (described, error) {
-		c, desc, err := s.describe(ctx, in.Host, ActionUp)
-		return described{c, desc}, err
-	})
+	client, _, err := s.describeInTime(ctx, in.Host)
 	if err != nil {
 		return nil, err
 	}
-	if !d.desc.GetDeploy().GetPlanDrafts() {
-		return nil, ErrDraftsUnsupported
-	}
 	answer, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (*agentapi.PlanDraftResponse, error) {
-		return sendDraft(ctx, d.client, in)
+		return sendDraft(ctx, client, in)
 	})
 	switch {
-	case agentapi.ReasonOf(err) == agentapi.ReasonUnsupported:
-		return nil, ErrDraftsUnsupported
 	case agentapi.ReasonOf(err) == agentapi.ReasonBusy:
 		return nil, ErrHostBusy
 	case err != nil:

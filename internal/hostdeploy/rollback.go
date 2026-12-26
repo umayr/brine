@@ -28,9 +28,6 @@ var protoChoices = map[RecoverChoice]agentapi.RecoverChoice{
 }
 
 var (
-	// ErrRollbackUnsupported refuses a rollback for an agent that does not
-	// report it. Such an agent ignores the field and would update without it.
-	ErrRollbackUnsupported = errors.New("this host's agent does not support rollback; update the agent, or review without rollback")
 	// ErrRollbackRefused marks Dill's refusal to roll back this recipe, for a
 	// deploy no one is there to review without.
 	ErrRollbackRefused = errors.New("the host cannot roll back this deploy")
@@ -40,11 +37,6 @@ var (
 	// to read the review.
 	ErrNothingToRecover = errors.New("no interrupted update left anything to settle")
 )
-
-// recovers reports whether the agent knows recover, and with it rollback: both
-// came in the same release of Dill and of the protocol, and an older agent
-// ignores the fields it does not know.
-func recovers(info *agentapi.DeployInfo) bool { return offers(info, ActionRecover) }
 
 func (r *Record) request() *agentapi.DeployRequest {
 	var req agentapi.DeployRequest

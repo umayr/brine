@@ -30,6 +30,7 @@ type pairedHosts struct {
 	dir     hosts.Directory
 	open    func(id string) engine.Engine
 	timeout time.Duration
+	marked  func(host string, list []engine.ContainerInfo) []engine.ContainerInfo
 }
 
 // remote is a paired host a request names, with its engine.
@@ -179,7 +180,7 @@ func (p *pairedHosts) listContainers(w http.ResponseWriter, r *http.Request, rm 
 		p.readFailure(w, rm, "the containers", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, shown(r, list))
+	writeJSON(w, http.StatusOK, shown(r, p.marked(rm.host.ID, list)))
 }
 
 func (p *pairedHosts) inspectContainer(w http.ResponseWriter, r *http.Request, rm *remote, id string) {
@@ -189,7 +190,7 @@ func (p *pairedHosts) inspectContainer(w http.ResponseWriter, r *http.Request, r
 		p.readFailure(w, rm, "the container", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, shownOne(r, c))
+	writeJSON(w, http.StatusOK, shownOne(r, &p.marked(rm.host.ID, []engine.ContainerInfo{*c})[0]))
 }
 
 func (p *pairedHosts) listImages(w http.ResponseWriter, r *http.Request, rm *remote) {

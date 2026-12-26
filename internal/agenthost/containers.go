@@ -50,7 +50,7 @@ func containerMessage(c engine.ContainerInfo) *agentapi.Container {
 		Ports: c.Ports, Labels: c.Labels, Stack: c.Stack,
 		HealthStatus: c.HealthStatus, HealthConfigured: c.HealthConfigured,
 		RestartCount: c.RestartCount, CreatedAt: timestamp(c.Created), HoldsStorage: c.HoldsStorage,
-		ImageId: c.ImageID, ImageMounts: c.ImageMounts,
+		ImageId: c.ImageID, ImageMounts: c.ImageMounts, Killed: c.Killed,
 	}
 }
 

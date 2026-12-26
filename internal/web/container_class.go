@@ -13,7 +13,7 @@ import (
 // dashboard attention queue. The raw Status text is always shown beside it and is
 // never rewritten.
 type containerClassification struct {
-	Class string // running unhealthy restarting failed paused stopped completed unknown
+	Class string // see deploys.ContainerClass
 	Group string // running problems stopped unknown (the list filter chips)
 	Tone  string // ui/state tone: ok warn err unknown neutral
 	Label string
@@ -37,6 +37,7 @@ var containerClasses = map[string]containerClassification{
 	"restarting": {Group: "problems", Tone: "warn", Label: "Restarting"},
 	"waiting":    {Group: "problems", Tone: "warn", Label: "Waiting for storage"},
 	"failed":     {Group: "problems", Tone: "err", Label: "Exited"},
+	"killed":     {Group: "problems", Tone: "err", Label: "Killed"},
 	"aside":      {Group: "stopped", Tone: "warn", Label: "Set aside by update"},
 	"paused":     {Group: "stopped", Tone: "warn", Label: "Paused"},
 	"stopped":    {Group: "stopped", Tone: "neutral", Label: "Stopped"},

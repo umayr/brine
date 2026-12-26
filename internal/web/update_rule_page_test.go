@@ -248,7 +248,7 @@ func TestUpdateRuleRefusalIsInHistory(t *testing.T) {
 
 func TestEveryRuleStopHasWords(t *testing.T) {
 	for _, reason := range []string{"approval_needed", "from_git", "undeployed_changes", "last_deploy_failed", "went_back", "check_cannot_tell",
-		"registry_unavailable", "image_not_plain", "plan_has_more", "image_not_pulled", webhooks.ReasonStackStopped} {
+		"registry_unavailable", "image_not_plain", "plan_has_more", webhooks.ReasonStackStopped} {
 		if ruleReasons[reason] == "" {
 			t.Errorf("no words for %s", reason)
 		}

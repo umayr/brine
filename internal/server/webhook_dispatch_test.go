@@ -47,7 +47,7 @@ func dispatcherServerOn(t *testing.T, engine string) (*Server, *store.FSStore, *
 		return current.Name, nil
 	}
 	runner.CheckSource = func(path string) error { _, e := st.ReadFile("example", filepath.Base(path)); return e }
-	host := &syntheticHost{outcome: "succeeded", actions: []string{"up", "start", "stop", "restart", "down", "teardown", "recover"}}
+	host := &syntheticHost{outcome: "succeeded"}
 	d.Agent, d.Hosts = agent.NewLocalAgent(labelEngine{}, runner), &deploys.Hosts{Local: host}
 	return newServer(t, d), st, runner, host
 }
@@ -144,14 +144,5 @@ func TestDispatcherSupportsLocalActions(t *testing.T) {
 				t.Fatalf("Brine's own agent applied %d times", logPath.appliesNow())
 			}
 		})
-	}
-}
-
-// An older agent that cannot read a stack's file is said to need upgrading,
-// which takes this Brine's release.
-func TestDeploysKnowThisBrinesRelease(t *testing.T) {
-	s := remake(t, webhookServer(t), func(d *Deps) { d.Config.Version = "v0.20.0" })
-	if got := s.deploys.Requests.BrineVersion; got != "v0.20.0" {
-		t.Fatalf("%q", got)
 	}
 }

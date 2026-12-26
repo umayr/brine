@@ -34,6 +34,7 @@ type noAgents struct{}
 
 func (noAgents) AgentUnseen(string) (bool, error)        { return false, nil }
 func (noAgents) SourceMoved(string) (bool, error)        { return false, nil }
+func (noAgents) SourceRestored(string) (bool, error)     { return false, nil }
 func (noAgents) AgentSourceSeen(string, time.Time) error { return nil }
 
 // Requester is a service made of Requests.

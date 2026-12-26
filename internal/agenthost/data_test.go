@@ -13,12 +13,7 @@ import (
 func TestSavedDataGoesToBrineAsDillRecordsIt(t *testing.T) {
 	c, fake, _, _ := deploying(t)
 	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
-	fake.info.Snapshots, fake.info.Restore = true, true
 	fake.saved = []host.SnapshotRecord{{ID: "a1", Service: "db", State: host.SnapshotExpired, Created: at, ImageID: "sha256:1", Kind: host.SnapshotSafety}}
-	d, err := c.Describe(t.Context(), &agentapi.DescribeRequest{})
-	if err != nil || !d.GetDeploy().GetSnapshots() || !d.GetDeploy().GetRestore() {
-		t.Fatal(d.GetDeploy(), err)
-	}
 	out, err := c.ListDataSnapshots(t.Context(), &agentapi.ListDataSnapshotsRequest{Stack: "media"})
 	if err != nil {
 		t.Fatal(err)
@@ -61,20 +56,6 @@ func TestSnapshotRequestFieldsAndPlanReachDill(t *testing.T) {
 
 func TestSnapshotRemovalReachesDillAndBrine(t *testing.T) {
 	c, fake, _, _ := deploying(t)
-	describe := func() *agentapi.DeployInfo {
-		d, err := c.Describe(t.Context(), &agentapi.DescribeRequest{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return d.GetDeploy()
-	}
-	if describe().GetSnapshotRemoval() {
-		t.Fatal("removal is reported though Dill does not have it")
-	}
-	fake.info.SnapshotRemoval = true
-	if !describe().GetSnapshotRemoval() {
-		t.Fatal("removal is not reported")
-	}
 	for _, asked := range []bool{false, true} {
 		request, err := (&Service{}).hostRequest(&Deploying{}, &agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_UP, Stack: "media", RemoveSnapshots: asked})
 		if err != nil || request.RemoveSnapshots != asked {

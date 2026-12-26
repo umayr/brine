@@ -111,7 +111,7 @@ func TestPairedHostDeploys(t *testing.T) {
 	}
 
 	described, err := c.Describe(t.Context(), &agentapi.DescribeRequest{})
-	if err != nil || described.GetDeploy().GetApi() != host.APIVersion || described.GetEngine().GetId() == "" {
+	if err != nil || described.GetDeploy() == nil || described.GetEngine().GetId() == "" {
 		t.Fatalf("describe: %v %v", described, err)
 	}
 	if want, _ := opened.Info(t.Context()); described.GetEngine().GetId() != want.EngineID {

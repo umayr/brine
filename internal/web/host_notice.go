@@ -56,8 +56,7 @@ func timeoutText(d time.Duration) string {
 
 // readFailed is a read's error, marked as a timeout when the read's own
 // deadline has passed. The agent gets the same deadline and can notice it
-// first: an older agent then answers that its engine is not answering, which
-// must not make a slow engine look down.
+// first, which must not make a slow engine look down.
 func readFailed(ctx context.Context, err error) error {
 	if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && !hostengine.TimedOut(err) {
 		return errors.Join(ctx.Err(), err)

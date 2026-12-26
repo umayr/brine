@@ -29,8 +29,8 @@ type registrySettingsData struct {
 	BrowserSession, Available bool
 	Logins                    []savedRegistry
 	Hosts                     []registryHost
-	// Without are the hosts whose agent takes no saved login, and Mirrored
-	// those whose engine would show one for Docker Hub to its mirrors too.
+	// Without are the hosts that may not deploy and so take no saved login, and
+	// Mirrored those whose engine would show one for Docker Hub to its mirrors too.
 	Without, Mirrored []string
 }
 
@@ -74,7 +74,7 @@ func (h *settingsPages) settingsRegistries(w http.ResponseWriter, r *http.Reques
 		known, ok := directory.Get(host.ID)
 		switch {
 		case !ok || known.Description == nil:
-		case !hasFeature(known.Description, agentapi.Feature_FEATURE_SAVED_LOGINS):
+		case known.Description.GetAccess() != agentapi.Access_ACCESS_DEPLOY:
 			d.Without = append(d.Without, host.Name)
 		case !hasFeature(known.Description, agentapi.Feature_FEATURE_SAVED_HUB_LOGIN):
 			d.Mirrored = append(d.Mirrored, host.Name)
@@ -158,8 +158,8 @@ func (h *settingsPages) tryRegistryLogin(ctx context.Context, registry, host str
 	if err != nil {
 		return "warning", unasked
 	}
-	if !support.SavedLogins {
-		return "warning", "Could not ask: the agent on " + name + " takes no saved logins. It is older, or may not deploy."
+	if !support.Deploy {
+		return "warning", "Could not ask: the agent on " + name + " has no deploy access."
 	}
 	client, err := h.Deploys.Client(host)
 	if err != nil {

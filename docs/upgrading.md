@@ -16,7 +16,7 @@ drop what it does not know when it saves.
 2. Copy the data folder, here `/var/lib/brine`:
 
    ```sh
-   sudo sh -c 'umask 077; tar -C /var/lib/brine --exclude=./local-agent/stacks -cpf /root/brine-before.tar .'
+   sudo sh -c 'umask 077; tar -C /var/lib/brine --exclude=./local-agent/stacks --exclude=./pkl -cpf /root/brine-before.tar .'
    ```
 
    It holds passwords' hashes, keys and saved logins, so keep it private.
@@ -36,13 +36,18 @@ is restored as that page says.
 | Docker or Podman | `docker rm brine`, then your `run` command with the new tag. Same flags and mounts |
 | Compose | Change the tag, then `docker compose up -d` |
 | Unraid | Change the tag in the template and apply |
-| systemd | Build the new version, install `bin/brine` and `bin/dill` over the old ones, and the Pkl version the [Dockerfile](../Dockerfile) names, then `sudo systemctl start brine` |
+| systemd | Download the new `brine` and [check its sum](../README.md#systemd), install it over the old one with the same command, then `sudo systemctl start brine` |
+
+From a build of your own to the released file, also remove
+`Environment=DILL_PKL_PATH=…` from your unit (`sudo systemctl daemon-reload`),
+or Brine keeps using that `pkl` and not its own.
 
 Then look at Brine's log: a file it cannot read is named there with what is off.
 Sign in, and check that stacks and history are there.
 
 Upgrade the [agents of other hosts](hosts.md#change-upgrade-move-remove) after
-Brine, one at a time. Until then they work, without what is new.
+Brine: it does not use an agent of another version. Until then their apps keep
+running, and Brine shows those hosts as **Refused**, with the command to run.
 
 A stack keeps the schema version its recipe names. Nothing is deployed again.
 
@@ -74,6 +79,10 @@ one has: they hash it with fewer rounds. Set a new one with
 What was saved in Brine since the copy is gone from it: stacks, edits, tokens and
 revocations. Containers are not rolled back. **Before deploying, check on the
 engine what runs**: a stack deployed after the copy is reviewed as unrecorded.
+
+The released `brine` leaves its Pkl in `<data-dir>/pkl`. A newer version removes
+it once nothing runs it. An older Brine ignores the folder but puts it in its
+backups (about 100 MB); you can delete it.
 
 ## Brine does not start, or names a file
 

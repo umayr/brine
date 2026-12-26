@@ -36,12 +36,11 @@ type Running struct {
 	Blockers []string
 	// Volumes and Folders are those the recipe uses as they are.
 	Volumes, Folders []string
-	// Services are all of the project's, and none from an older agent, which
-	// cannot bring in part of one. They are there too beside an error.
+	// Services are all of the project's. They are there too beside an error.
 	Services []*agentapi.ProjectService
 	// Shared is what the stack has in common with containers outside it.
 	Shared []*agentapi.SharedPart
-	// Version changes when the app does. It is "" from an older agent.
+	// Version changes when the app does.
 	Version string
 }
 
@@ -67,9 +66,8 @@ const MaxApps = agentapi.MaxDescribedProjects
 
 // describer is a host that can describe its projects.
 type describer struct {
-	client   agentapi.HostServiceClient
-	engine   string
-	features []agentapi.Feature
+	client agentapi.HostServiceClient
+	engine string
 }
 
 func reach(ctx context.Context, agents HostAgents, hostID string) (describer, error) {
@@ -91,50 +89,18 @@ func reach(ctx context.Context, agents HostAgents, hostID string) (describer, er
 		return describer{}, refused("This host is read-only, so its apps cannot be brought in. Allow deploys on the host first.")
 	case engine == "":
 		return describer{}, refused("The host's container engine is not answering.")
-	case !slices.Contains(about.GetFeatures(), agentapi.Feature_FEATURE_DESCRIBE_PROJECT):
-		return describer{}, refused("This host's Brine agent is too old to bring apps in. Update it first.")
 	}
-	return describer{client, engine, about.GetFeatures()}, nil
-}
-
-func (d describer) several() bool {
-	return slices.Contains(d.features, agentapi.Feature_FEATURE_DESCRIBE_PROJECTS)
+	return describer{client, engine}, nil
 }
 
 // FromHost asks a host to describe a Compose project and makes the recipe for a
 // stack. It stores and changes nothing. Its error is a [RunningError].
 func FromHost(ctx context.Context, agents HostAgents, hostID string, app App) (Running, error) {
-	if !validProject(app.Project) {
-		return Running{}, refused("That is not a Compose project name.")
-	}
-	ctx, cancel := context.WithTimeout(ctx, DescribeTimeout)
-	defer cancel()
-	d, err := reach(ctx, agents, hostID)
+	read, err := SeveralFromHost(ctx, agents, hostID, []App{app})
 	if err != nil {
 		return Running{}, err
 	}
-	if d.several() {
-		read, err := d.read(ctx, []App{app})
-		if err != nil {
-			return Running{}, err
-		}
-		return read[0].Running, read[0].Err
-	}
-	if len(app.Services) > 0 {
-		return Running{}, refused("This host's Brine agent is too old to bring in part of an app. Update it first.")
-	}
-	described, err := d.client.DescribeProject(ctx, &agentapi.DescribeProjectRequest{Project: app.Project, Stack: app.Name})
-	switch {
-	case agentapi.ReasonOf(err) == agentapi.ReasonNotFound:
-		return Running{}, refusal(agentapi.ProjectRefusal_PROJECT_REFUSAL_NOT_FOUND, app.Project)
-	case agentapi.ReasonOf(err) == agentapi.ReasonUnsupported:
-		return Running{}, refusal(agentapi.ProjectRefusal_PROJECT_REFUSAL_OWN, app.Project)
-	case agentapi.ReasonOf(err) == agentapi.ReasonLimitExceeded:
-		return Running{}, refusal(agentapi.ProjectRefusal_PROJECT_REFUSAL_TOO_LARGE, app.Project)
-	case err != nil:
-		return Running{}, refused("The host could not read the project. Nothing was changed.")
-	}
-	return convertDescription(described, app.Name, d.engine)
+	return read[0].Running, read[0].Err
 }
 
 // Read is one app of SeveralFromHost: Err says why it cannot be brought in.
@@ -160,13 +126,6 @@ func SeveralFromHost(ctx context.Context, agents HostAgents, hostID string, apps
 	if err != nil {
 		return nil, err
 	}
-	if !d.several() {
-		return nil, refused("This host's Brine agent is too old to read several apps at once. Update it, or bring them in one at a time.")
-	}
-	return d.read(ctx, apps)
-}
-
-func (d describer) read(ctx context.Context, apps []App) ([]Read, error) {
 	request := &agentapi.DescribeProjectsRequest{}
 	for _, app := range apps {
 		request.Projects = append(request.Projects, &agentapi.ProjectChoice{Project: app.Project, Stack: app.Name, Services: app.Services})

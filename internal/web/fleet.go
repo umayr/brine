@@ -95,6 +95,9 @@ func hostAttention(in attentionInput) []attentionItem {
 		case host.Description != nil && host.Description.GetEngine().GetId() == "":
 			item.Sev, item.Kind = attentionErr, "Engine unavailable"
 			item.Reason = "The agent is connected but its container engine is not answering."
+			if why := host.Description.GetEngine().GetRefused(); why != "" {
+				item.Reason = why + "."
+			}
 			item.AtLabel = "last answered"
 		default:
 			read := in.HostContainers[host.ID]
@@ -107,7 +110,7 @@ func hostAttention(in attentionInput) []attentionItem {
 			}
 			if read.Read && !in.StacksUnavailable {
 				items = append(items, containerAttention(read.Rows, known[host.ID], containerPlace{
-					Host: host.Name, Told: in.toldJobs, Ours: in.ours, Stopped: in.Stopped,
+					Host: host.Name, Told: in.toldJobs, Ours: in.ours,
 					Href: func(c engine.ContainerInfo) string { return "/hosts/" + host.ID + "/containers/" + c.ID },
 				})...)
 			}
@@ -211,7 +214,7 @@ func (h *hostPages) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 	}
 	snap := h.fleet.engines.snapshot(r.Context(), host, 0)
 	if snap.HasContainers {
-		s.Containers, s.ContainersKnown = containersSummary(snap.Containers), true
+		s.Containers, s.ContainersKnown = containersSummary(h.containers.marked(host.ID, h.containers.brineStacks(), snap.Containers)), true
 	}
 	if snap.HasImages {
 		s.Images, s.ImagesKnown = plural(snap.Images, "image", "images"), true

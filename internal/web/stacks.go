@@ -280,12 +280,6 @@ func unpushed(files, commits int, err error) string {
 	if err != nil {
 		return "Whether there are changes that are not pushed is unknown."
 	}
-	count := func(n int, what string) string {
-		if n == 1 {
-			return "1 " + what
-		}
-		return fmt.Sprintf("%d %ss", n, what)
-	}
 	var parts []string
 	if files > 0 {
 		parts = append(parts, count(files, "file"))
@@ -357,6 +351,7 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	h.created(r, name)
 	location := "/stacks/" + name
 	query := composeNotice(r.PostForm)
 	if lacked := h.catalog.lackedSecrets(r.Context(), name).Encode(); lacked != "" {
@@ -598,13 +593,11 @@ type stackDetailData struct {
 	// HostGone means it is no longer paired, and ForgetUnresolved that a request
 	// sent to it has no final answer.
 	ForgetOffered, HostGone, ForgetUnresolved bool
-	// HostActions are the actions the host offers beyond deploying, in the words
-	// it uses. HostActionsUnknown is set when the host could not be asked.
+	// HostCan are the actions the page offers beyond deploying.
+	// HostActionsUnknown is set when the host could not be asked.
 	HostCanUpdate, HostCanStart, HostCanStop, HostCanRestart, HostCanDown, HostCanTeardown bool
-	// HostCanRunJob is set when the host runs jobs.
-	HostCanRunJob      bool
-	HostActionsUnknown bool
-	// HostNoUpdate says why Update is not offered by a host that lists it.
+	HostCanRunJob, HostActionsUnknown                                                      bool
+	// HostNoUpdate says why Update is not offered.
 	HostNoUpdate string
 	// Earlier is set while the host runs a version the operator went back to.
 	Earlier *earlierVersion

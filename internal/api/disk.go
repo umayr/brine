@@ -36,7 +36,7 @@ func diskFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, hostdeploy.ErrReadOnlyHost):
 		writeError(w, http.StatusForbidden, err.Error())
-	case errors.Is(err, hostdeploy.ErrDiskUnsupported), errors.Is(err, hostdeploy.ErrReviewGone):
+	case errors.Is(err, hostdeploy.ErrReviewGone):
 		writeError(w, http.StatusConflict, err.Error())
 	default:
 		writeError(w, http.StatusBadGateway, "The host did not answer; its disk usage is unknown and nothing was removed")

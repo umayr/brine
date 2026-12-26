@@ -45,10 +45,7 @@ func (s *Service) SavedData(ctx context.Context, name string) ([]*agentapi.DataS
 	if !ok {
 		return nil, nil, hostdeploy.ErrNotDeployable
 	}
-	items, supported, _, err := s.Requests.Snapshots(ctx, name, host)
-	if err == nil && !supported {
-		err = hostdeploy.ErrSnapshotsUnsupported
-	}
+	items, err := s.Requests.Snapshots(ctx, name, host)
 	if err != nil || len(items) == 0 {
 		return items, nil, err
 	}

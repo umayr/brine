@@ -59,6 +59,8 @@ GET /api/stacks/{name}/snapshots	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/stacks/{name}/update-rule	viewer	-	POST:405 PATCH:405
 GET /api/stacks/{name}/updates	viewer	-	PUT:405 PATCH:405 DELETE:405
 GET /api/stacks/{name}/validate	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{name}/versions	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /api/stacks/{name}/versions/{number}	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/webhooks/	owner	-	POST:/api/webhooks PUT:/api/webhooks PATCH:/api/webhooks DELETE:/api/webhooks
 GET /api/webhooks/deliveries/{id}/attempts	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /api/webhooks/requests	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
@@ -119,6 +121,7 @@ GET /stacks/{name}/change	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /stacks/{name}/edit	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /stacks/{name}/move	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /stacks/{name}/recipe	owner	-	PUT:405 PATCH:405 DELETE:405
+GET /stacks/{name}/restore	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /stacks/{name}/variables	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /variables	owner	-	PUT:405 PATCH:405 DELETE:405
 GET /web/attention/count	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
@@ -157,6 +160,7 @@ GET /web/stacks/{name}/logs	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{name}/managed-secrets	owner	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{name}/move	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{name}/usage	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
+GET /web/stacks/{name}/versions/{number}	deployer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 GET /web/stacks/{name}/volumes	viewer	-	POST:405 PUT:405 PATCH:405 DELETE:405
 PATCH /api/recipes/{slug}/	owner	csrf	POST:/api/recipes/{slug}
 PATCH /api/stacks/{name}/git	owner	csrf	POST:405 PUT:405 DELETE:405
@@ -270,6 +274,7 @@ POST /stacks/{name}/managed-secrets/typed	owner	csrf	GET:405 PUT:405 PATCH:405 D
 POST /stacks/{name}/recipe	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /stacks/{name}/recipe/accept	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /stacks/{name}/recipe/skip	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /stacks/{name}/restore	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /stacks/{name}/variables	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /variables	owner	csrf	PUT:405 PATCH:405 DELETE:405
 POST /web/catalog/{source}/{app}	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
@@ -354,6 +359,7 @@ POST /web/stacks/{name}/updates	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:4
 POST /web/stacks/{name}/validate	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{name}/validate/saved	deployer	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
 POST /web/stacks/{name}/version	owner	csrf	GET:405 PUT:405 PATCH:405 DELETE:405
+POST /web/stacks/{name}/versions/clear	owner	csrf	GET:/web/stacks/{name}/versions/{number} PUT:405 PATCH:405 DELETE:405
 PUT /api/agent/drafts/{id}	nobody	-	POST:405 PATCH:405
 PUT /api/groups/{id}	owner	csrf	GET:405 POST:405 PATCH:405
 PUT /api/recipes/{slug}/	owner	csrf	POST:/api/recipes/{slug}

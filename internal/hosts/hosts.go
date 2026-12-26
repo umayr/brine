@@ -51,12 +51,14 @@ type Host struct {
 	DescribedAt time.Time
 
 	// Refused says why the host was refused when it last connected, or is
-	// empty. A host on the engine Brine itself uses, or whose agent is too old
-	// for this Brine, is refused on every connection; its pairing is kept, so it
-	// can be revoked.
+	// empty. A host on the engine Brine itself uses, or whose agent runs
+	// another version, is refused on every connection; its pairing is kept.
 	Refused string
 	// RefusedNote is Refused in a few words, for a list.
 	RefusedNote string
+	// Upgrade is the command that gives a host refused for its version an agent
+	// of this Brine's, or empty.
+	Upgrade string
 	// Checking is set while Brine cannot yet tell whether the host is on its
 	// own engine. The host is not used until it can.
 	Checking bool

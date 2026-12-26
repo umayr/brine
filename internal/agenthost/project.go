@@ -9,32 +9,8 @@ import (
 	"github.com/umayr/brine/internal/composeproject"
 )
 
-// DescribeProject reads one Compose project as Compose data. Its answer holds
-// environment values, so it is never logged.
-func (s *Service) DescribeProject(ctx context.Context, request *agentapi.DescribeProjectRequest) (*agentapi.DescribeProjectResponse, error) {
-	described, err := s.describeProjects(ctx, []*agentapi.ProjectChoice{{Project: request.GetProject(), Stack: request.GetStack()}})
-	if err != nil {
-		return nil, err
-	}
-	d := described[0]
-	switch d.GetRefusal() {
-	case agentapi.ProjectRefusal_PROJECT_REFUSAL_UNSPECIFIED:
-	case agentapi.ProjectRefusal_PROJECT_REFUSAL_OWN:
-		return nil, agentapi.NewError(agentapi.ReasonUnsupported, "this project runs Brine or its agent")
-	case agentapi.ProjectRefusal_PROJECT_REFUSAL_TOO_LARGE:
-		return nil, agentapi.NewError(agentapi.ReasonLimitExceeded, "the project has too many containers")
-	default:
-		return nil, agentapi.NewError(agentapi.ReasonNotFound, "the project has no service on this host")
-	}
-	// A caller of this method knows nothing of shared parts.
-	for _, part := range d.GetShared() {
-		d.Description.Notes = append(d.Description.Notes, part.GetName()+": "+part.GetText())
-	}
-	return fit(d.GetDescription())
-}
-
-// DescribeProjects is DescribeProject for several projects, or for some
-// services of them. Its answer is never logged either.
+// DescribeProjects reads Compose projects, or some services of them, as Compose
+// data. Its answer holds environment values, so it is never logged.
 func (s *Service) DescribeProjects(ctx context.Context, request *agentapi.DescribeProjectsRequest) (*agentapi.DescribeProjectsResponse, error) {
 	described, err := s.describeProjects(ctx, request.GetProjects())
 	if err != nil {

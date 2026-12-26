@@ -12,7 +12,6 @@ A declared property behaves the same on both engines, is rejected before anythin
 | Device permissions without both `r` and `w` | rootless Podman, which cannot hold a container to them |
 | More than one network on a service | Podman before 5 |
 | `macvlan`, `ipvlan` | rootless engines; Podman before 5 |
-| `macAddress` | Docker before 25 |
 
 ## Rootful and rootless
 

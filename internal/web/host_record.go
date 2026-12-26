@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -259,25 +260,6 @@ func refusedSecretFiles(r *agentapi.Refusal) string {
 	return strings.Join(names, ", ")
 }
 
-// tooNewFor says what of the recipe an older agent refuses, or "": its Dill
-// answers a property from after it as an unknown one, in these words.
-func tooNewFor(r *agentapi.Refusal) string {
-	if hostdeploy.Reason(r.GetReason()).Base() != "invalid_config" {
-		return ""
-	}
-	for property, what := range map[string]string{
-		"remove": "a remove command for expired snapshots",
-		"gpus":   "a service with GPUs",
-	} {
-		words := fmt.Sprintf("unknown property %q", property)
-		if strings.Contains(r.GetDetail(), words) ||
-			slices.ContainsFunc(r.GetDiagnostics(), func(d *agentapi.Diagnostic) bool { return strings.Contains(d.GetMessage(), words) }) {
-			return what
-		}
-	}
-	return ""
-}
-
 func (h *deployPages) hostStatus(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, false)
 	if !ok {
@@ -365,6 +347,18 @@ func (h *deployPages) hostRecordAction(action string) http.HandlerFunc {
 	}
 }
 
+// historyEntry is a line of the History tab: a request that was sent, or a version
+// of the files.
+type historyEntry struct {
+	At      time.Time
+	Request *hostRecordView
+	Version *versionRow
+}
+
+// historyPage is how many entries the History tab shows, and adds with each
+// "Show older".
+const historyPage = 50
+
 func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, false)
 	if !ok {
@@ -390,6 +384,12 @@ func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 		// Refusals are the updates the stack's rule left to a person.
 		Refusals       []ruleRefusal
 		RefusalsUnread bool
+		// Entries are the newest of Rows and of Versions, and Older how many to ask
+		// for to see more. Versions is nil where the account is not shown any.
+		Entries  []historyEntry
+		Older    int
+		Versions *versionList
+		CanClear bool
 	}{Stack: stack.Name, HostName: h.hostName(host)}
 	if unreadable != nil {
 		data.Unreadable = h.hostMessage(err).Text
@@ -435,6 +435,21 @@ func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	if data.Blocking != nil {
 		data.Blocking.limit(mayOf(r))
+	}
+	for _, v := range data.Rows {
+		data.Entries = append(data.Entries, historyEntry{At: v.CreatedAt, Request: v})
+	}
+	if stack.Git == nil && mayOf(r).CanRun() {
+		versions := h.versions.versionsOf(r, stack, hostdeploy.RunningNow(whole), unreadable == nil)
+		for i, v := range versions.Rows {
+			data.Entries = append(data.Entries, historyEntry{At: v.At, Version: &versions.Rows[i]})
+		}
+		data.Versions, data.CanClear = &versions, versions.Clearable && mayOf(r).CanOwn()
+	}
+	slices.SortStableFunc(data.Entries, func(a, b historyEntry) int { return b.At.Compare(a.At) })
+	show, _ := strconv.Atoi(r.URL.Query().Get("show"))
+	if show = max(show, historyPage); len(data.Entries) > show {
+		data.Entries, data.Older = data.Entries[:show], show+historyPage
 	}
 	h.render(w, "host-history", data)
 }

@@ -2,11 +2,11 @@ package web
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"slices"
 	"strconv"
 
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -71,16 +71,13 @@ func (h *filePages) fileHosts(ctx context.Context, now hostdeploy.FileSettings) 
 	names := h.hostNames(ctx)
 	for _, host := range list {
 		f := fileHost{ID: host.ID, Name: names[host.ID], Here: host.ID == hostdeploy.LocalHost, On: slices.Contains(now.Hosts, host.ID)}
-		err := hostdeploy.CanOpenFiles(host.Description)
 		switch {
 		case host.Refused != "" || host.Description == nil:
 			f.Why = "Not connected, so whether it can is not known."
-		case errors.Is(err, hostdeploy.ErrFilesUnsupported):
-			f.Why = "Its agent cannot do this. Update it first."
-		case errors.Is(err, hostdeploy.ErrNotReady):
-			f.Why = "Its agent or engine is not ready."
-		case err != nil:
+		case host.Description.GetAccess() != agentapi.Access_ACCESS_DEPLOY:
 			f.Why = "Its agent has no deploy access."
+		case host.Description.GetDeploy() == nil:
+			f.Why = "Its agent or engine is not ready."
 		}
 		out = append(out, f)
 	}

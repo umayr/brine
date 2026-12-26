@@ -30,6 +30,11 @@ func (h *containerPages) brineStacks() []*store.Stack {
 	return stacks
 }
 
+// marked is what one host's engine said, with what Brine knows in it.
+func (h *containerPages) marked(host string, stacks []*store.Stack, list []engine.ContainerInfo) []engine.ContainerInfo {
+	return h.namedImages(h.Deploys.MarkedOn(host, stacks, list))
+}
+
 type ctrTree struct {
 	// Host is "local" or a paired host's ID, and HostName what the pages call it.
 	Host, HostName string
@@ -70,8 +75,8 @@ type ctrMember struct {
 
 // ctrClassWords is how a group counts its members that are not fine.
 var ctrClassWords = map[string]string{
-	"unhealthy": "unhealthy", "restarting": "restarting", "failed": "crashed", "aside": "set aside",
-	"stopped": "stopped", "completed": "stopped", "paused": "paused", "unknown": "not known",
+	"unhealthy": "unhealthy", "restarting": "restarting", "failed": "crashed", "killed": "killed", "aside": "set aside",
+	"waiting": "waiting for storage", "stopped": "stopped", "completed": "stopped", "paused": "paused", "unknown": "not known",
 }
 
 // containerTree groups a host's containers. stale marks them as the last ones a
@@ -159,11 +164,7 @@ func ctrGroupOf(host, name string, other bool, list []engine.ContainerInfo, stal
 		m.Search = strings.ToLower(strings.Join(append([]string{c.Name, c.Image, name, c.Status, cl.Label, c.ID}, c.Ports...), " "))
 		g.Members = append(g.Members, m)
 
-		state := map[string]string{"running": "run", "unhealthy": "warn", "restarting": "warn", "failed": "err", "unknown": "unknown"}[cl.Class]
-		if stale {
-			state = "stale"
-		}
-		dots = append(dots, pip{State: cmp.Or(state, "stop"), Name: c.Name})
+		dots = append(dots, pip{State: pipState(c, stale), Name: c.Name})
 		if !stale && counted[c.ID] && cl.Class != "running" {
 			w := ctrWord{Level: m.Level, Text: ctrClassWords[cl.Class]}
 			if count[w] == 0 {

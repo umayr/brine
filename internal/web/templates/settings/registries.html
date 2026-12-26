@@ -28,7 +28,7 @@
         <div id="reg-result-{{$i}}" role="status" aria-live="polite"></div>{{end}}
       </article>{{else}}<p class="set-empty">No logins saved.</p>{{end}}
     {{end}}
-    {{if .Without}}<p class="set-note" data-reg-without>Not used on {{range $i, $n := .Without}}{{if $i}}, {{end}}{{$n}}{{end}}: the agent there is older, or may not deploy.</p>{{end}}
+    {{if .Without}}<p class="set-note" data-reg-without>Not used on {{range $i, $n := .Without}}{{if $i}}, {{end}}{{$n}}{{end}}: the agent there has no deploy access.</p>{{end}}
     {{if .Mirrored}}<p class="set-note" data-reg-mirrored>A Docker Hub login is not used to pull on {{range $i, $n := .Mirrored}}{{if $i}}, {{end}}{{$n}}{{end}}: Docker there has registry mirrors, which would see it.</p>{{end}}
   </section>
   {{if not .BrowserSession}}<p class="ui-note">Sign in with a browser session to change logins.</p>

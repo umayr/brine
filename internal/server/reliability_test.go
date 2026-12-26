@@ -15,8 +15,6 @@ import (
 // waited, with its record in History and the audit log.
 func TestAnAppIsStartedOnceItsStorageIsBack(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
-	host.actions = []string{"up", "start", "stop", "restart", "recover"}
-	host.features = []agentapi.Feature{agentapi.Feature_FEATURE_STORAGE}
 	if got := run(d, tr, "first"); got.Outcome != "success" {
 		t.Fatalf("deploy: %+v", got)
 	}

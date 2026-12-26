@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/groups"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/httpx"
@@ -77,6 +78,8 @@ type Deps struct {
 	Backup       BackupControl
 	// History is what the host pages chart over time.
 	History metricshistory.History
+	// Versions keeps the versions of workspace stacks' files.
+	Versions *history.History
 	// Metrics serves the Prometheus page.
 	Metrics bool
 }
@@ -115,6 +118,7 @@ type Handler struct {
 	settings     *settingsPages
 	accounts     *accountPages
 	metrics      *metricPages
+	versions     *versionPages
 }
 
 // New returns a Handler, or an error that names what d must have and has not.
@@ -126,7 +130,7 @@ func New(d Deps) (*Handler, error) {
 		{"Agent", d.Agent == nil}, {"Stacks", d.Stacks == nil}, {"Recipes", d.Recipes == nil}, {"Git", d.Git == nil}, {"Auth", d.Auth == nil},
 		{"Audit", d.Audit == nil}, {"Deploys", d.Deploys == nil}, {"Secrets", d.Secrets == nil}, {"RegistryLogins", d.RegistryLogins == nil},
 		{"Destinations", d.Destinations == nil}, {"Repos", d.Repos == nil}, {"Catalogs", d.Catalogs == nil}, {"Agents", d.Agents == nil},
-		{"Groups", d.Groups == nil}, {"Runs", d.Runs == nil}, {"Moves", d.Moves == nil}, {"RepositoryMoved", d.RepositoryMoved == nil}, {"DataDir", d.DataDir == ""},
+		{"Groups", d.Groups == nil}, {"Versions", d.Versions == nil}, {"Runs", d.Runs == nil}, {"Moves", d.Moves == nil}, {"RepositoryMoved", d.RepositoryMoved == nil}, {"DataDir", d.DataDir == ""},
 	} {
 		if need.missing {
 			return nil, errors.New("the pages need " + need.what)
@@ -139,7 +143,7 @@ func New(d Deps) (*Handler, error) {
 	h.catalog, h.bring = &catalogPages{h}, &bringPages{h, filepath.Join(d.DataDir, "brought-in.json")}
 	h.hosts, h.containers, h.logs, h.console = &hostPages{Handler: h}, &containerPages{h}, &logPages{Handler: h}, &consolePages{Handler: h}
 	h.objects, h.files = &objectPages{h, filepath.Join(d.DataDir, "network-range.json")}, &filePages{h, &hostdeploy.FileSettingsStore{Dir: d.DataDir}}
-	h.settings, h.accounts, h.metrics = &settingsPages{h}, &accountPages{h}, &metricPages{Handler: h}
+	h.settings, h.accounts, h.metrics, h.versions = &settingsPages{h}, &accountPages{h}, &metricPages{Handler: h}, &versionPages{h}
 	if d.Paired != nil && d.Pairing != nil {
 		h.fleet = h.hosts.newHostsAccess(d.Paired, d.Pairing)
 	}

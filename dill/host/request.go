@@ -179,8 +179,7 @@ type Request struct {
 	// [ValidateOptions.MemoryLimit], and a secret file that is missing or not
 	// as granted is listed in [Plan.UncheckedSecrets] instead of refusing the
 	// plan. The plan has no Digest, so nothing can apply it. It takes neither
-	// recorded images nor a restore, a rollback or a removal of snapshots. A
-	// Host that does not report [Info.Drafts] does not know the field.
+	// recorded images nor a restore, a rollback or a removal of snapshots.
 	Draft bool `json:",omitempty"`
 
 	// Timeout bounds waiting for health and jobs, and the engine reads before

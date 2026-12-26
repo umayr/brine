@@ -77,6 +77,7 @@ Most commands also accept the first five after the command name.
 | `cutover` | `--compose-project NAME`, `--format` | [Check a move from Compose](move-from-compose.md) |
 | `secrets requirements\|status\|write\|remove` | see [secrets](secrets.md) | Secret files |
 | `coordination inspect\|acknowledge` | see [below](#host-deploy-records) | Old operation records |
+| `licenses` | | Licence and notice texts of the Pkl Dill runs |
 | `version` | `--format` | |
 
 `dill NAME` runs an executable `dill-NAME` from `PATH` if there is no built-in command of that name. It must be the first argument, gets no global flags, and runs with your permissions: install only what you trust.
@@ -152,4 +153,6 @@ dill coordination acknowledge --state-dir DIR --daemon-id ID --stack STACK \
 | `DILL_SECRETS_DIR` | Root of secret files |
 | `DILL_PKL_PATH` | Pkl binary to use; not version-checked |
 
-Without `DILL_PKL_PATH`, Dill uses `pkl` on `PATH`, else downloads its pinned version (checksum verified) to `$XDG_DATA_HOME/dill/<version>/pkl` (default `~/.local/share`). `DILL_PKL_SHA256*` and `DILL_ALLOW_UNVERIFIED_PKL_DOWNLOAD` are errors. An `--env-file` cannot set `DILL_PKL_PATH`.
+A released `dill` holds its pinned Pkl. Without `DILL_PKL_PATH` it uses that one and nothing else: it is unpacked to `$XDG_DATA_HOME/dill/<version>/pkl` (default `~/.local/share`), checked against the pinned sum at every start, and written again if it differs. Copies of older versions that `dill` unpacked there are removed once no `dill` runs them. The folder must allow programs to run.
+
+A `dill` built from source uses `pkl` on `PATH`, else downloads the pinned version (checksum verified) to the same place. `dill doctor` names the Pkl in use. `DILL_PKL_SHA256*` and `DILL_ALLOW_UNVERIFIED_PKL_DOWNLOAD` are errors. An `--env-file` cannot set `DILL_PKL_PATH`.

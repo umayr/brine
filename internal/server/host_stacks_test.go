@@ -17,7 +17,6 @@ import (
 // before they are sent, and what a person would have to read first is refused.
 func TestAPILifecycleOfAHostStackRunsThroughTheHost(t *testing.T) {
 	s, _, host, _ := hostAutomationRig(t)
-	host.actions = []string{"up", "stop", "down"}
 	hs := hostStacks{s}
 	run := func(action string) (string, string, string) {
 		r := httptest.NewRequest("POST", "/api/stacks/example/"+action, nil)
@@ -42,11 +41,12 @@ func TestAPILifecycleOfAHostStackRunsThroughTheHost(t *testing.T) {
 			t.Fatalf("record: %+v", rec)
 		}
 	}
-	// An action the host does not list is refused and nothing is sent.
-	host.actions = []string{"up"}
-	if refused, _, _ := run("stop"); refused != "action_unavailable" || host.applies != 3 {
-		t.Fatalf("unlisted stop: %q applies=%d", refused, host.applies)
+	// A host without deploy access is sent nothing.
+	host.readOnly = true
+	if refused, _, _ := run("stop"); refused == "" || host.applies != 3 {
+		t.Fatalf("read-only host: %q applies=%d", refused, host.applies)
 	}
+	host.readOnly = false
 	// A stack that is gone is refused, and nothing is sent.
 	if out := hs.Run(httptest.NewRequest("POST", "/", nil), "missing", "owner", "stop", ""); out.Refused == "" || host.applies != 3 {
 		t.Fatalf("missing stack: %+v applies=%d", out, host.applies)
@@ -57,7 +57,6 @@ func TestAPILifecycleOfAHostStackRunsThroughTheHost(t *testing.T) {
 // stop of it is not: a down removes whatever carries the stack's name.
 func TestAPIDownOfAStackBrineDidNotDeployIsRefused(t *testing.T) {
 	s, _, host, _ := hostAutomationRig(t)
-	host.actions = []string{"up", "stop", "down"}
 	hs := hostStacks{s}
 	r := httptest.NewRequest("POST", "/api/stacks/example/down", nil)
 	if out := hs.Run(r, "example", "owner", "down", ""); out.Refused != "not_deployed_by_brine" || host.applies != 0 {
@@ -79,7 +78,6 @@ func TestAPIDownOfAStackBrineDidNotDeployIsRefused(t *testing.T) {
 // is checked again here whatever the route checked.
 func TestAPITeardownOfAHostStackNeedsTheExactName(t *testing.T) {
 	s, _, host, _ := hostAutomationRig(t)
-	host.actions = []string{"up", "stop", "down", "teardown"}
 	hs := hostStacks{s}
 	r := httptest.NewRequest("POST", "/api/stacks/example/teardown", nil)
 	if out := hs.Run(r, "example", "owner", "up", ""); out.Refused != "" || out.Outcome != "success" {

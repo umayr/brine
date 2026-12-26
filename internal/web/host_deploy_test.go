@@ -41,7 +41,7 @@ type deployRig struct {
 // and paired hosts, and Brine's own agent when local is set.
 func enableDeploys(t testing.TB, h *Handler, requests hostdeploy.Deps, local bool, with ...func(*deploys.Deps)) *hostdeploy.Service {
 	t.Helper()
-	d := deploys.Deps{Stacks: h.Stacks, Dill: h.Agent.Dill(), Requests: requests, Hosts: &deploys.Hosts{}, Git: h.Git, Repos: h.Repos, Engine: h.Engine, Timeout: h.DeployTimeout, Webhooks: func() *webhooks.Service { return h.Webhooks }}
+	d := deploys.Deps{Stacks: h.Stacks, Dill: h.Agent.Dill(), Requests: requests, Hosts: &deploys.Hosts{}, Git: h.Git, Repos: h.Repos, Versions: h.Versions, Engine: h.Engine, Timeout: h.DeployTimeout, Webhooks: func() *webhooks.Service { return h.Webhooks }}
 	d.Here = func(ctx context.Context) ([]engine.ContainerInfo, error) { return h.Agent.Engine().ListContainers(ctx) }
 	if h.fleet != nil {
 		d.Hosts.Paired = h.fleet.dir
@@ -313,19 +313,11 @@ func TestLocalGitStackShowsAutoDeployPausedWithoutBrinesOwnAgent(t *testing.T) {
 	}
 }
 
-// Stop and down are planned on the host's own list of actions, reviewed like a
-// deploy, and applied once.
+// Stop and down are reviewed like a deploy, and applied once.
 func TestHostStackStopAndDownAreOfferedPlannedAndApplied(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	page := func() string { return r.do("GET", "/stacks/web", r.session, nil).Body.String() }
-	if body := page(); strings.Contains(body, `id="host-stop-button"`) || strings.Contains(body, `id="host-down-button"`) {
-		t.Fatal("stop or down offered although the host lists only up")
-	}
-	if w := r.post("/web/stacks/web/host/plan", url.Values{"action": {"stop"}}); w.Code != 200 || !strings.Contains(w.Body.String(), "does not offer that") || len(r.host.PlanReqs) != 0 {
-		t.Fatalf("stop on a host that lists only up: %d %s", w.Code, w.Body.String())
-	}
-	r.host.Actions = []string{"up", "stop", "down"}
 	body := page()
 	if !strings.Contains(body, `id="host-stop-button"`) || !strings.Contains(body, `id="host-down-button"`) {
 		t.Fatalf("stop and down missing although listed: %s", body)
@@ -379,7 +371,6 @@ func TestKeptResourceIsNotShownAsFailed(t *testing.T) {
 func TestHostStopAndDownNeedTheCSRFToken(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
-	r.host.Actions = []string{"up", "stop", "down"}
 	noToken := map[string]string{"Cookie": r.session["Cookie"]}
 	for _, action := range []string{"stop", "down"} {
 		if w := r.do("POST", "/web/stacks/web/host/plan", noToken, url.Values{"action": {action}}); w.Code != 403 {
@@ -521,8 +512,7 @@ func TestReviewKeepsIDsOutOfTheFacts(t *testing.T) {
 	}
 }
 
-// The review shows the commands a plan reports, folded and as text, and says of
-// an agent that reports none that it does not, never that there are none.
+// The review shows the commands a plan reports, folded and as text.
 func TestHostReviewShowsCommands(t *testing.T) {
 	r := newDeployRig(t)
 	r.post("/web/stacks/web/host", url.Values{"host": {"h1"}})
@@ -533,9 +523,6 @@ func TestHostReviewShowsCommands(t *testing.T) {
 			t.Fatal(w.Code, w.Body)
 		}
 		return w.Body.String()
-	}
-	if body := review(); !strings.Contains(body, "data-host-commands-unreported") || strings.Contains(body, "data-host-commands>") {
-		t.Fatalf("an older agent: %s", body)
 	}
 	r.host.Commands = &agentapi.PlanCommands{LeftOut: 3, Items: []*agentapi.PlannedCommand{
 		{Job: "backup", Name: "command", Before: "sh -c old", After: "sh -c echo one\necho <two>", Cut: true},
@@ -549,7 +536,7 @@ func TestHostReviewShowsCommands(t *testing.T) {
 			t.Fatalf("review lacks %q: %s", want, body)
 		}
 	}
-	if strings.Contains(body, "data-host-commands-unreported") || strings.Count(body, "data-host-commands>") != 2 {
+	if strings.Count(body, "data-host-commands>") != 2 {
 		t.Fatal(body)
 	}
 }

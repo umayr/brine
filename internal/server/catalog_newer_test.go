@@ -193,6 +193,10 @@ func TestCatalogNewerRecipe(t *testing.T) {
 	if got := c.file("notes"); got != want {
 		t.Fatalf("%q", got)
 	}
+	// Its first version, the edit by hand and the accepted recipe.
+	if got := saves(t, c.s, "notes"); len(got) != 3 || got[1] != "outside" || got[2] != "browser local" {
+		t.Fatal(got)
+	}
 	values, err := c.runner.Variables.Values("notes")
 	if err != nil || values["PORT"] != "3000" || values["TITLE"] != "Mine" {
 		t.Fatal(values, err)

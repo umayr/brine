@@ -31,16 +31,24 @@ func TestRealBrokenApp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	command := func(args ...string) *exec.Cmd {
+		if cli == "podman" {
+			// By the socket Brine reads: these tests have a home of their own, where
+			// podman alone would keep other containers.
+			args = append([]string{"--url", os.Getenv("DOCKER_HOST")}, args...)
+		}
+		return exec.Command(cli, args...)
+	}
 	run := func(args ...string) {
 		t.Helper()
-		if out, err := exec.Command(cli, args...).CombinedOutput(); err != nil {
+		if out, err := command(args...).CombinedOutput(); err != nil {
 			t.Fatal(args, err, string(out))
 		}
 	}
 	name := func(service string) string { return "brine-appalert-" + service }
 	start := func(service, script string, options ...string) {
 		t.Helper()
-		t.Cleanup(func() { _ = exec.Command(cli, "rm", "-f", name(service)).Run() })
+		t.Cleanup(func() { _ = command("rm", "-f", name(service)).Run() })
 		args := append([]string{"run", "-d", "--name", name(service), "--label", "dill.managed=true", "--label", "dill.stack=example", "--label", "dill.service=" + service}, options...)
 		run(append(args, "docker.io/library/busybox:latest", "sh", "-c", script)...)
 	}
@@ -97,6 +105,7 @@ func TestRealBrokenApp(t *testing.T) {
 	start("steady", serve)
 	start("person", serve, "--restart", "unless-stopped")
 	start("asked", "trap 'exit 143' TERM; while :; do sleep 1; done", "--restart", "always")
+	start("stubborn", "trap '' TERM; while :; do sleep 1; done", "--restart", "unless-stopped")
 	start("sick", serve, "--health-cmd", "test ! -f /tmp/sick", "--health-interval", "1s", "--health-retries", "1")
 	if got := watch(3 * time.Minute); len(got) != 0 {
 		t.Fatal("nothing is wrong:", got)
@@ -105,6 +114,7 @@ func TestRealBrokenApp(t *testing.T) {
 	// One a person stops is not broken.
 	run("stop", name("person"))
 	run("stop", name("asked"))
+	run("stop", "-t", "1", name("stubborn")) // ends with 137
 	if got := watch(5 * time.Minute); len(got) != 0 {
 		t.Fatal("stopped by a person:", got)
 	}

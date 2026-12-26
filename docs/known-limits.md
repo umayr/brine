@@ -19,9 +19,7 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   the recipe. An image pulled for a job or a snapshot command stays too: nothing
   records who pulled it.
 - [Logs](containers.md#logs) can be read only of containers that exist, so a
-  replaced or removed one takes its lines with it. A host with an older agent
-  gives no times: its stacks' lines are in the order they arrive, and no span of
-  time can be saved.
+  replaced or removed one takes its lines with it.
 - [Shared networks](containers.md#shared-networks) are bridge networks with an
   IPv4 subnet of your choice; IPv6 addresses are the engine's. A subnet is
   checked against the host's main route table only: routes that a VPN keeps in a
@@ -29,8 +27,7 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - That a stack names a network as external is known from its plans and deploys.
   A recipe never planned on the host does not stop its network being removed.
 - Live host figures work with up to 128 hosts on a page.
-- No container stats where the engine reports none (Podman without cgroups), or on
-  a Podman host with an older agent.
+- No container stats where the engine reports none (Podman without cgroups).
 - [Saved registry logins](deploying.md#private-registries) are for deploys,
   updates and update checks. A pull from the **Images** page and the `dill`
   program do not use them. A Docker Hub login is not used to pull where Docker has
@@ -38,10 +35,6 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   written with `docker.io/`. The host asks the registry before it hands a login to
   the engine, but the engine then asks again by itself, so a registry that answers
   the two differently could still lead the login elsewhere.
-- A container that ended with exit 137 counts as crashed unless Brine stopped the
-  stack: a kill cannot be told from a `docker stop` of a program that ignores it,
-  or from an emergency stop. [Alerts](alerts.md#an-app-broke) and Needs attention
-  both say so.
 - A version is judged by its number, not by when it was published. An old tag
   with a higher number is offered as newer: check the plan and release notes. An
   [update rule](deploying.md#updates-by-themselves) would take it.
@@ -55,6 +48,28 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   in a stack's folder.
 - Git LFS files are not fetched, and a stack's folder cannot be inside a
   [submodule](git.md#submodules).
+
+## Stopped or killed
+
+A container left at exit code 137 was killed. Brine tells a stop from a crash
+[by what the engine knows](containers.md#stopped-crashed-or-killed), and shows it
+as wrong when in doubt:
+
+- On Docker, one that you stopped by hand, that ignored the stop and has the restart
+  policy `no` or `on-failure`, says **was killed**: Docker does not say who did it.
+- Podman 5 forgets at a reboot who stopped a container, so one that you stopped
+  before it says **was killed** afterwards. Podman 6 remembers.
+- A program that ends with an error code when it is stopped, such as 1, says
+  **crashed**.
+
+One crash is missed. A signal sent through the engine, even `docker kill -s HUP` to
+reload a program, counts as a stop to the engine from then on, and it does not
+start that container again. If something outside the engine later kills it, it says
+**Stopped**. This holds on Docker for the policies `always` and `unless-stopped`,
+and on Podman for all.
+
+After a reboot, Podman can give code 0 for a container that ran until then and did
+not come back: it says **Stopped**.
 
 ## Secret files do not work on rootless Podman
 
@@ -229,9 +244,9 @@ with `"always"`, Docker would start after a reboot what you stopped.
 
 - **You see:** "Not checked" or "Not planned" on a draft.
 - **Why:** a draft is evaluated without the network, so a package that is not
-  downloaded yet stops it. A paired host with an older agent plans none.
-- **Do:** update the host's agent. For a package, accept the draft only after
-  reading it, then plan the stack: that may download.
+  downloaded yet stops it.
+- **Do:** accept the draft only after reading it, then plan the stack: that may
+  download.
 
 A recipe can learn where it is evaluated and act by it, so a draft's check and plan
 say what it gives now, not what it gives later. The plan before a deploy counts.

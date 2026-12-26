@@ -23,6 +23,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/pkl"
@@ -45,6 +46,8 @@ type Deps struct {
 	// Git and Repos are nil where no stack comes from Git.
 	Git   *git.Runner
 	Repos *repos.Service
+	// Versions keeps the versions of workspace stacks' files, or is nil.
+	Versions *history.History
 	// Engine is the kind of this machine's engine, docker when empty.
 	Engine string
 	// Waits names the services of a stack that wait for storage, and since when.
@@ -71,6 +74,7 @@ type Service struct {
 	dill     *dill.Runner
 	git      *git.Runner
 	repos    *repos.Service
+	versions *history.History
 	engine   string
 	timeout  time.Duration
 	waits    func(*store.Stack) ([]string, time.Time)
@@ -95,7 +99,7 @@ func New(d Deps) (*Service, error) {
 	case d.Hosts == nil:
 		return nil, errors.New("deploys need the hosts")
 	}
-	s := &Service{hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, engine: d.Engine, timeout: d.Timeout, waits: d.Waits, here: d.Here, webhooks: d.Webhooks, last: map[string]AutoDeployStatus{}}
+	s := &Service{hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, versions: d.Versions, engine: d.Engine, timeout: d.Timeout, waits: d.Waits, here: d.Here, webhooks: d.Webhooks, last: map[string]AutoDeployStatus{}}
 	r := d.Requests
 	if r.Dir == nil {
 		r.Dir = d.Hosts
@@ -275,12 +279,12 @@ func (s *Service) Lock(ctx context.Context, name string) (func(), error) {
 	return s.dill.LockStackContext(ctx, name)
 }
 
-// Actions is what the host offers, or an error when it cannot be asked.
-func (s *Service) Actions(ctx context.Context, host string) ([]hostdeploy.Action, error) {
+// Deployable says why the host cannot deploy now, or nil.
+func (s *Service) Deployable(ctx context.Context, host string) error {
 	if !s.Ready() {
-		return nil, hostdeploy.ErrNotDeployable
+		return hostdeploy.ErrNotDeployable
 	}
-	return s.Requests.Actions(ctx, host)
+	return s.Requests.Deployable(ctx, host)
 }
 
 // Following reports whether this process is still driving a request. One that is

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -11,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostengine"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/httpx"
@@ -20,10 +22,12 @@ import (
 // Deps is what the API is made of. Everything but Paired and LocalOff must be
 // there.
 type Deps struct {
-	Agent         agent.Agent
-	Stacks        *store.FSStore
-	Recipes       store.RecipeStore
-	Git           *git.Runner
+	Agent   agent.Agent
+	Stacks  *store.FSStore
+	Recipes store.RecipeStore
+	Git     *git.Runner
+	// Versions keeps the versions of workspace stacks' files.
+	Versions      *history.History
 	Timeouts      httpx.Timeouts
 	DeployTimeout time.Duration
 	// Engine is the engine of this machine, which a converted recipe names.
@@ -46,6 +50,9 @@ type Deps struct {
 	// host, and OnDeleted a deleted stack's schedules and triggers.
 	RemoveSecretFiles func(context.Context, *store.Stack) error
 	OnDeleted         func(context.Context, *store.Stack) error
+	// Marked puts what Brine's records say of the containers of one host's
+	// stacks into what its engine said.
+	Marked func(host string, stacks []*store.Stack, list []engine.ContainerInfo) []engine.ContainerInfo
 }
 
 // API answers the /api/* routes.
@@ -60,9 +67,10 @@ func New(d Deps) (*API, error) {
 		what    string
 		missing bool
 	}{
-		{"Agent", d.Agent == nil}, {"Stacks", d.Stacks == nil}, {"Recipes", d.Recipes == nil}, {"Git", d.Git == nil},
+		{"Agent", d.Agent == nil}, {"Stacks", d.Stacks == nil}, {"Recipes", d.Recipes == nil}, {"Git", d.Git == nil}, {"Versions", d.Versions == nil},
 		{"Deploys", d.Deploys == nil}, {"Disk", d.Disk == nil}, {"Agents", d.Agents == nil}, {"Fetch", d.Fetch == nil},
 		{"RemoveSecretFiles", d.RemoveSecretFiles == nil}, {"OnDeleted", d.OnDeleted == nil},
+		{"Marked", d.Marked == nil},
 	} {
 		if need.missing {
 			return nil, errors.New("the API needs " + need.what)
@@ -70,9 +78,18 @@ func New(d Deps) (*API, error) {
 	}
 	a := &API{Deps: d}
 	if d.Paired != nil {
-		a.paired = &pairedHosts{dir: d.Paired, open: func(id string) engine.Engine { return hostengine.New(d.Paired, id) }, timeout: hostReadTimeout}
+		a.paired = &pairedHosts{dir: d.Paired, open: func(id string) engine.Engine { return hostengine.New(d.Paired, id) }, timeout: hostReadTimeout, marked: a.marked}
 	}
 	return a, nil
+}
+
+// marked are one host's containers as the pages show them.
+func (a *API) marked(host string, list []engine.ContainerInfo) []engine.ContainerInfo {
+	stacks, err := a.Stacks.List()
+	if err != nil {
+		slog.Warn("containers: stacks not read", "error", err)
+	}
+	return a.Marked(host, stacks, list)
 }
 
 // Mount registers all /api/* routes on r.
@@ -140,6 +157,8 @@ func (a *API) Mount(r chi.Router) {
 
 					// Multi-file management
 					r.Get("/files", sh.listFiles)
+					r.Get("/versions", sh.listVersions)
+					r.Get("/versions/{number}", sh.getVersion)
 					r.Post("/entrypoint", sh.setEntrypoint)
 					r.Route("/files/{filename}", func(r chi.Router) {
 						r.Get("/", sh.getFile)

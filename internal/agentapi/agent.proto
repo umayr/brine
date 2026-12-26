@@ -15,14 +15,15 @@ syntax = "proto3";
 //   - engine_id says which engine installation answered. If it differs from the
 //     last one Brine saw, earlier records do not describe this engine.
 //   - Environment values go only two ways: variables to the host for a deploy,
-//     and DescribeProject and DescribeProjects from a host that allows deploys,
-//     for an owner who is bringing an app into Brine. Brine neither logs nor
-//     stores that answer.
+//     and DescribeProjects from a host that allows deploys, for an owner who is
+//     bringing an app into Brine. Brine neither logs nor stores that answer.
 //   - The agent decides what Brine may do. Brine cannot raise its own access
 //     over this connection. See access.go for what each call needs.
-//   - Raise hosts.MinAgentVersion when a change breaks older agents: an agent
-//     older than it is refused when it connects. Adding an optional field never
-//     does.
+//   - Brine uses an agent only if both run the same release, so a change here
+//     needs no care for older agents. Describe is the exception: it is how Brine
+//     learns which release an agent is, so DescribeResponse keeps the numbers of
+//     agent_version, access, features and engine. Stored records hold
+//     DeployRequest, DeployPlan and DeployResult: never take a field from those.
 package brine.agent.v1;
 
 import "google/protobuf/duration.proto";
@@ -46,25 +47,20 @@ service HostService {
   rpc RemoveImage(RemoveImageRequest) returns (RemoveImageResponse);
   // GetDiskUsage asks the engine what takes up its disk, which is slow on a big
   // engine: Brine calls it only when a person looks. Calls that arrive while one
-  // runs share its answer. Served when FEATURE_DISK_USAGE is listed.
+  // runs share its answer.
   rpc GetDiskUsage(GetDiskUsageRequest) returns (GetDiskUsageResponse);
   // RemoveUnusedImage removes one image after a review, without force, if it is
-  // still unused and nothing keeps it. Needs deploy. Served when
-  // FEATURE_DISK_USAGE is listed.
+  // still unused and nothing keeps it. Needs deploy.
   rpc RemoveUnusedImage(RemoveUnusedImageRequest) returns (RemoveUnusedImageResponse);
-  // CheckImageAccess asks the registry, through the engine and without a login,
-  // whether an image can be read. It downloads nothing. Needs deploy.
-  rpc CheckImageAccess(CheckImageAccessRequest) returns (CheckImageAccessResponse);
   // CheckImageUpdate asks the registry whether it has another image under the
   // tag of a service than the one that runs. It downloads nothing and changes
-  // nothing. Needs deploy. Served when FEATURE_IMAGE_UPDATES is listed.
+  // nothing. Needs deploy.
   rpc CheckImageUpdate(CheckImageUpdateRequest) returns (CheckImageUpdateResponse);
   // CheckRegistryLogin tries a login against its registry, from this host. It
-  // changes nothing. Needs deploy. Served when FEATURE_SAVED_LOGINS is listed.
+  // changes nothing. Needs deploy.
   rpc CheckRegistryLogin(CheckRegistryLoginRequest) returns (CheckRegistryLoginResponse);
   // CheckImageVersions lists the registry's tags for a service's image and
   // picks the later versions of its tag. It changes nothing. Needs deploy.
-  // Served when FEATURE_IMAGE_VERSIONS is listed.
   rpc CheckImageVersions(CheckImageVersionsRequest) returns (CheckImageVersionsResponse);
 
   // Console opens an interactive shell in one container. The first request is
@@ -77,22 +73,17 @@ service HostService {
 
   rpc ListResources(ListResourcesRequest) returns (ListResourcesResponse);
   // CreateNetwork makes a bridge network labelled as made by Brine, after
-  // refusing one that overlaps a network or a route of the host. Served when
-  // FEATURE_NETWORKS is listed.
+  // refusing one that overlaps a network or a route of the host.
   rpc CreateNetwork(CreateNetworkRequest) returns (CreateNetworkResponse);
   // RemoveNetwork removes one network, if no container is attached and it is
-  // not the engine's, Brine's or a stack's. Served when FEATURE_NETWORKS is
-  // listed.
+  // not the engine's, Brine's or a stack's.
   rpc RemoveNetwork(RemoveNetworkRequest) returns (RemoveNetworkResponse);
 
-  // DescribeProject reads the containers of one Compose project, running or
-  // not, and describes them as Compose data for Brine's converter. It changes
-  // nothing. Needs deploy. Served when FEATURE_DESCRIBE_PROJECT is listed.
-  rpc DescribeProject(DescribeProjectRequest) returns (DescribeProjectResponse);
-  // DescribeProjects does that for up to 20 projects, or for some services of
-  // one, from one list of the host's containers. A project that cannot be
-  // described says why and does not fail the others. It changes nothing. Needs
-  // deploy. Served when FEATURE_DESCRIBE_PROJECTS is listed.
+  // DescribeProjects reads the containers of up to 20 Compose projects, or of
+  // some services of one, running or not, from one list of the host's containers,
+  // and describes them as Compose data for Brine's converter. A project that
+  // cannot be described says why and does not fail the others. It changes
+  // nothing. Needs deploy.
   rpc DescribeProjects(DescribeProjectsRequest) returns (DescribeProjectsResponse);
 
   // StreamHostMetrics samples the host only while the call is open.
@@ -112,8 +103,7 @@ service HostService {
   // PlanDraft plans an up of a project nobody has accepted: without the network,
   // in a private folder that is gone when the call ends. It stores nothing,
   // writes no secret file, and its plan has no digest, so nothing can apply it.
-  // It is a call of its own so that an agent that does not know it refuses it
-  // and never plans a draft as a normal request. Needs deploy.
+  // Needs deploy.
   rpc PlanDraft(stream PlanDraftRequest) returns (PlanDraftResponse);
   // Apply runs a plan. Needs deploy. Brine never repeats it by itself.
   rpc Apply(ApplyRequest) returns (stream ApplyResponse);
@@ -133,7 +123,7 @@ service HostService {
   rpc ListSnapshots(ListSnapshotsRequest) returns (ListSnapshotsResponse);
   rpc RemoveSnapshot(RemoveSnapshotRequest) returns (RemoveSnapshotResponse);
   // ListDataSnapshots lists what was saved of a stack's data, as Dill records
-  // it. It changes nothing. Served when DeployInfo.snapshots is set.
+  // it. It changes nothing.
   rpc ListDataSnapshots(ListDataSnapshotsRequest) returns (ListDataSnapshotsResponse);
 
   // Secret files, for stacks that declare them. All need deploy, because they
@@ -143,8 +133,8 @@ service HostService {
   rpc WriteSecret(WriteSecretRequest) returns (WriteSecretResponse);
   rpc RemoveSecret(RemoveSecretRequest) returns (RemoveSecretResponse);
 
-  // Moving a stack to another host with its data. Served when FEATURE_MOVE is
-  // listed; all need deploy. See "Moving a stack" below for the order.
+  // Moving a stack to another host with its data. All need deploy. See "Moving a
+  // stack" below for the order.
 
   // SurveyMove looks, on the old host, at what a move would copy and at every
   // reason not to. It changes nothing and does not need the app to stop. It
@@ -185,8 +175,8 @@ service HostService {
   // and is also how a person returns to the old copy later. Repeating it is safe.
   rpc CancelMove(CancelMoveRequest) returns (CancelMoveResponse);
 
-  // Looking into a stack's data, for an owner. Served when FEATURE_FILES is
-  // listed; all need deploy. They change nothing. What can be opened is what the
+  // Looking into a stack's data, for an owner. All need deploy. They change
+  // nothing. What can be opened is what the
   // stack's containers have mounted: volumes, and folders in the stack's own data
   // folder. No link is followed. One listing or read runs at a time on a host;
   // another waits a moment and is then refused as BUSY.
@@ -201,8 +191,7 @@ service HostService {
   // CheckStorage looks whether the storage is there without which containers of
   // a stack do not start. It starts nothing and evaluates no recipe, but it
   // makes and removes a container for each storage. One check of a stack runs at
-  // a time; another is refused as busy. Needs deploy. Served when
-  // FEATURE_STORAGE is listed.
+  // a time; another is refused as busy. Needs deploy.
   rpc CheckStorage(CheckStorageRequest) returns (CheckStorageResponse);
 }
 
@@ -218,14 +207,14 @@ enum EngineKind {
   ENGINE_KIND_PODMAN = 2;
 }
 
-// Feature names an optional part of this API. Brine offers only what the agent
-// lists, and treats a value it does not know as absent.
+// Feature is what this host allows or its engine can do, beyond its access.
 enum Feature {
+  reserved 1 to 4, 7 to 10, 12 to 21;
+  reserved "FEATURE_HOST_METRICS", "FEATURE_CONTAINER_STATS", "FEATURE_RESOURCES", "FEATURE_REGISTRY_CREDENTIALS";
+  reserved "FEATURE_CONSOLE_RESIZE", "FEATURE_PULL_PLATFORM", "FEATURE_IMAGE_UPDATES", "FEATURE_SAVED_LOGINS";
+  reserved "FEATURE_DESCRIBE_PROJECT", "FEATURE_DISK_USAGE", "FEATURE_IMAGE_VERSIONS", "FEATURE_MOVE", "FEATURE_STORAGE";
+  reserved "FEATURE_NETWORKS", "FEATURE_FILES", "FEATURE_LOG_TIMES", "FEATURE_DESCRIBE_PROJECTS", "FEATURE_PODMAN_STATS";
   FEATURE_UNSPECIFIED = 0;
-  FEATURE_HOST_METRICS = 1;
-  FEATURE_CONTAINER_STATS = 2;
-  FEATURE_RESOURCES = 3;
-  FEATURE_REGISTRY_CREDENTIALS = 4;
   // FEATURE_DEPLOY is listed only when the agent has deploy access and has opened
   // Dill's host package for its engine. See DescribeResponse.deploy.
   FEATURE_DEPLOY = 5;
@@ -234,56 +223,10 @@ enum Feature {
   // the agent will open a shell in a running container, unless it is privileged,
   // shares a host namespace or mounts the engine socket.
   FEATURE_CONSOLE = 6;
-  // FEATURE_CONSOLE_RESIZE is listed with FEATURE_CONSOLE when the agent accepts
-  // ConsoleRequest.size. An agent without it ends a console that is sent one.
-  FEATURE_CONSOLE_RESIZE = 7;
-  // FEATURE_PULL_PLATFORM is listed when the agent pulls the platform that
-  // PullImageRequest.platform names. An agent without it ignores the field and
-  // pulls the engine's own, so Brine never sends it one.
-  FEATURE_PULL_PLATFORM = 8;
-  // FEATURE_IMAGE_UPDATES is listed, with deploy access, when the agent serves
-  // CheckImageUpdate. Without it, whether a service has an update is not known.
-  FEATURE_IMAGE_UPDATES = 9;
-  // FEATURE_SAVED_LOGINS is listed, with deploy access, when the agent takes
-  // RegistryCredentials with saved set: in ApplyRequest, PullImageRequest and
-  // CheckImageUpdateRequest, and serves CheckRegistryLogin. An older agent would
-  // ignore them and pull without.
-  FEATURE_SAVED_LOGINS = 10;
-  // FEATURE_SAVED_HUB_LOGIN is listed with FEATURE_SAVED_LOGINS unless the
-  // engine has mirrors of Docker Hub, to which it would send the login too.
-  // Without it a docker.io login is sent for no pull.
+  // FEATURE_SAVED_HUB_LOGIN is listed, with deploy access, unless the engine has
+  // mirrors of Docker Hub, to which it would send the login too. Without it a
+  // docker.io login is sent for no pull.
   FEATURE_SAVED_HUB_LOGIN = 11;
-  // FEATURE_DESCRIBE_PROJECT is listed, with deploy access, when the agent
-  // serves DescribeProject.
-  FEATURE_DESCRIBE_PROJECT = 12;
-  // FEATURE_DISK_USAGE is listed when the agent serves GetDiskUsage and
-  // RemoveUnusedImage.
-  FEATURE_DISK_USAGE = 13;
-  // FEATURE_IMAGE_VERSIONS is listed, with deploy access, when the agent serves
-  // CheckImageVersions.
-  FEATURE_IMAGE_VERSIONS = 14;
-  // FEATURE_NETWORKS is listed when the agent serves CreateNetwork and
-  // RemoveNetwork and fills in what Network says of owners.
-  FEATURE_NETWORKS = 17;
-  // FEATURE_MOVE is listed with FEATURE_DEPLOY when the agent serves SurveyMove
-  // and the other calls of a move. Both hosts need it.
-  FEATURE_MOVE = 15;
-  // FEATURE_FILES is listed with FEATURE_DEPLOY when the agent serves
-  // ListFilePlaces, ListFiles and ReadFiles.
-  FEATURE_FILES = 18;
-  // FEATURE_STORAGE is listed with FEATURE_DEPLOY when the agent serves
-  // CheckStorage and fills Container.holds_storage. Its Dill also gives the
-  // containers it makes what they are held back by.
-  FEATURE_STORAGE = 16;
-  // FEATURE_LOG_TIMES is listed when StreamContainerLogs takes timestamps,
-  // since and until.
-  FEATURE_LOG_TIMES = 19;
-  // FEATURE_DESCRIBE_PROJECTS is listed, with deploy access, when the agent
-  // serves DescribeProjects.
-  FEATURE_DESCRIBE_PROJECTS = 20;
-  // FEATURE_PODMAN_STATS is listed on Podman when GetContainerStats has the CPU
-  // there too. An agent without it lists FEATURE_CONTAINER_STATS all the same.
-  FEATURE_PODMAN_STATS = 21;
 }
 
 message DescribeRequest {}
@@ -304,38 +247,13 @@ message DescribeResponse {
   DeployInfo deploy = 7;
 }
 
-// DeployInfo is host.Info of Dill. Brine checks it instead of guessing from how
-// a call fails.
+// DeployInfo is what Dill says of deploying to this engine.
 message DeployInfo {
-  // api is host.APIVersion, such as "dill.host/1". Brine deploys only through an
-  // api it was tested with and shows any other as unsupported.
-  string api = 1;
-  // actions are the host.Action values Apply runs, such as "up". Brine offers
-  // only these.
-  repeated string actions = 2;
+  reserved 1, 2, 4 to 10;
+  reserved "api", "actions", "pinned_images", "plan_images", "snapshots", "restore", "snapshot_removal", "delete_volumes", "plan_drafts";
   // secret_files is whether this engine can run stacks with secret files.
   // Rootless and user-namespace engines cannot.
   bool secret_files = 3;
-  // pinned_images is host.Info.PinnedImages: an up takes DeployRequest.images.
-  // An agent that does not report it ignores them and runs what the tags name.
-  bool pinned_images = 4;
-  // plan_images says a plan of an up has DeployPlan.images.
-  bool plan_images = 5;
-  // snapshots is host.Info.Snapshots: an up saves what a snapshot block says,
-  // DeployPlan.snapshots lists those saves, DeployRequest.skip_snapshots is
-  // taken and ListDataSnapshots answers.
-  bool snapshots = 6;
-  // restore is host.Info.Restore: an up takes DeployRequest.restore, and an up
-  // or start DeployRequest.accept_data.
-  bool restore = 7;
-  // snapshot_removal is host.Info.SnapshotRemoval: an up takes
-  // DeployRequest.remove_snapshots, and its plan has DeployPlan.removals.
-  bool snapshot_removal = 8;
-  // delete_volumes is host.Info.DeleteVolumes: a teardown takes
-  // DeployRequest.delete_volumes.
-  bool delete_volumes = 9;
-  // plan_drafts says that PlanDraft answers.
-  bool plan_drafts = 10;
 }
 
 message HostInfo {
@@ -354,12 +272,15 @@ message EngineInfo {
   // id is the engine_id used in other messages. It is host.Info.EngineID from
   // Dill's host.EngineIdentity ("docker:<daemon id>", or "podman:<hash of graph
   // root and rootless uid>"), so Brine and Dill agree on which engine this is.
-  // When the agent cannot work out an id, engine is unset.
+  // When the agent cannot work out an id, engine is unset, but for refused.
   string id = 3;
   // rootless is whether the engine runs as an ordinary user, as the engine
   // reports it ("name=rootless" in its security options). Brine uses it to
   // pair the host again the same way.
   bool rootless = 4;
+  // refused is why the agent does not use this engine: it is too old. It names
+  // both versions, and version and id are then empty.
+  string refused = 5;
 }
 
 message ListContainersRequest {}
@@ -389,15 +310,17 @@ message Container {
   // created_at is unset when the engine did not report it.
   google.protobuf.Timestamp created_at = 12;
   // self is the agent's own container, which it refuses to stop or restart.
-  // An older agent does not say.
   bool self = 13;
   // holds_storage says that the container does not start while storage it needs
-  // is missing. See CheckStorage. An older agent does not say.
+  // is missing. See CheckStorage.
   bool holds_storage = 14;
   // image_id is the full ID of the image the container was made from, and
-  // image_mounts are the images mounted into it. An older agent says neither.
+  // image_mounts are the images mounted into it.
   string image_id = 15;
   repeated string image_mounts = 16;
+  // killed says why a container that ended with exit code 137 was killed: "stop"
+  // when someone stopped it, "out_of_memory", or empty when that is not known.
+  string killed = 17;
 }
 
 message InspectContainerRequest {
@@ -448,8 +371,7 @@ message StreamContainerLogsRequest {
   bool follow = 3;
   // timestamps puts the engine's own time before every line, as RFC 3339 and a
   // space. since and until limit the lines to a span of time, and with since
-  // tail may be 0 for all of them. An agent without FEATURE_LOG_TIMES ignores
-  // all three, so Brine never sends it one.
+  // tail may be 0 for all of them.
   bool timestamps = 4;
   google.protobuf.Timestamp since = 5;
   google.protobuf.Timestamp until = 6;
@@ -505,7 +427,7 @@ message Image {
   int64 size_bytes = 3;
   google.protobuf.Timestamp created_at = 4;
   // version is what the image's own org.opencontainers.image.version label
-  // says, or empty. An older agent does not say.
+  // says, or empty.
   string version = 5;
 }
 
@@ -515,7 +437,7 @@ message PullImageRequest {
   // them, and refuses them unless registry matches the one in reference.
   RegistryCredentials credentials = 2;
   // platform, such as "linux/arm64", is the one to pull. Empty is the engine's
-  // own. Send it only to an agent that lists FEATURE_PULL_PLATFORM.
+  // own.
   string platform = 3;
 }
 
@@ -542,8 +464,7 @@ message ConsoleRequest {
     ConsoleOpen open = 1;
     // input is at most ConsoleFrameBytes, and ConsoleMaxInputBytes over the call.
     bytes input = 2;
-    // size resizes the shell's terminal. Send it only to an agent that lists
-    // FEATURE_CONSOLE_RESIZE. It counts as ConsoleSizeBytes of input.
+    // size resizes the shell's terminal. It counts as ConsoleSizeBytes of input.
     ConsoleSize size = 3;
   }
 }
@@ -665,7 +586,6 @@ message Network {
   repeated string containers = 6;
   // unused_candidate is the engine's hint, not permission to delete.
   optional bool unused_candidate = 7;
-  // The rest is filled in by an agent that lists FEATURE_NETWORKS.
   // made_by_brine says that CreateNetwork made it.
   bool made_by_brine = 8;
   // stacks are the dill.stack labels of the containers attached to it.
@@ -712,10 +632,9 @@ message RemoveNetworkResponse {
 }
 
 message Volumes {
+  reserved 2;
+  reserved "stacks_reported";
   repeated Volume items = 1;
-  // stacks_reported says that each item's stack was read from the volume's
-  // labels. Without it, as from an older agent, the owners are unknown.
-  bool stacks_reported = 2;
 }
 
 message Volume {
@@ -734,14 +653,6 @@ message Volume {
   string move_id = 8;
 }
 
-message DescribeProjectRequest {
-  // project is the com.docker.compose.project label.
-  string project = 1;
-  // stack is the name of the stack to be made, which decides the names of what
-  // it creates.
-  string stack = 2;
-}
-
 message DescribeProjectResponse {
   // compose is the project as a Compose file without environment values. Its
   // other settings can hold secrets too.
@@ -758,9 +669,11 @@ message DescribeProjectsRequest {
   repeated ProjectChoice projects = 1;
 }
 
-// ProjectChoice is a project as in DescribeProjectRequest.
 message ProjectChoice {
+  // project is the com.docker.compose.project label.
   string project = 1;
+  // stack is the name of the stack to be made, which decides the names of what
+  // it creates.
   string stack = 2;
   // services are those to describe; empty means all.
   repeated string services = 3;
@@ -817,21 +730,6 @@ message SharedPart {
 
 message ServiceEnvironment {
   map<string, string> values = 1 [debug_redact = true];
-}
-
-message CheckImageAccessRequest {
-  string reference = 1;
-}
-
-enum ImageAccess {
-  // The engine gave no clear answer.
-  IMAGE_ACCESS_UNSPECIFIED = 0;
-  IMAGE_ACCESS_OPEN = 1;
-  IMAGE_ACCESS_LOGIN_REQUIRED = 2;
-}
-
-message CheckImageAccessResponse {
-  ImageAccess access = 1;
 }
 
 message CheckImageUpdateRequest {
@@ -1057,8 +955,7 @@ enum DeployAction {
   DEPLOY_ACTION_REMOVE = 6;
   DEPLOY_ACTION_TEARDOWN = 7;
   DEPLOY_ACTION_JOB = 8;
-  // Recover settles an up with rollback that was killed. Only an agent whose
-  // DeployInfo.actions lists "recover" knows it.
+  // Recover settles an up with rollback that was killed.
   DEPLOY_ACTION_RECOVER = 9;
 }
 
@@ -1099,39 +996,29 @@ message DeployRequest {
   // allow_broker_removal lets a stop, down or teardown of a stack whose
   // containers carry Dill's secret broker or secret-enabled labels go ahead.
   // It is bound by the plan's digest. The agent refuses it on any other action.
-  // An agent that does not know the field ignores it and so still refuses such
-  // a stack.
   bool allow_broker_removal = 14;
   // rollback keeps the containers an up replaces until every service is ready,
-  // and puts them back if one fails. It restores containers, not data. An agent
-  // that does not know the field ignores it and so updates without rollback:
-  // Brine sends it only to an agent whose DeployInfo.actions lists "recover",
-  // which came with it.
+  // and puts them back if one fails. It restores containers, not data.
   bool rollback = 15;
   // recover is the choice a recover needs, and no other action takes. There is
   // no default.
   RecoverChoice recover = 16;
   // images makes an up run recorded images: service name to a whole local image
-  // ID. job_images is the same for jobs. Send them only to an agent whose
-  // DeployInfo.pinned_images is set.
+  // ID. job_images is the same for jobs.
   map<string, string> images = 17;
   map<string, string> job_images = 18;
-  // skip_snapshots names services an up replaces without saving. Send it only
-  // to an agent whose DeployInfo.snapshots is set: one that does not know it
-  // saves.
+  // skip_snapshots names services an up replaces without saving.
   repeated string skip_snapshots = 19;
   // restore puts snapshots back: service name to DataSnapshot.id, on an up.
   // accept_data names services to run on data a restore left unknown, on an up
-  // or a start. Send them only to an agent whose DeployInfo.restore is set.
+  // or a start.
   map<string, string> restore = 20;
   repeated string accept_data = 21;
   // remove_snapshots deletes, once an up has succeeded, the expired snapshots
-  // that DeployPlan.removals lists, by the recipe's own remove commands. Send it
-  // only to an agent whose DeployInfo.snapshot_removal is set.
+  // that DeployPlan.removals lists, by the recipe's own remove commands.
   bool remove_snapshots = 22;
   // delete_volumes is host.Request.DeleteVolumes: a teardown also deletes the
-  // volumes its plan lists to remove. Send it only to an agent whose
-  // DeployInfo.delete_volumes is set: one that does not know it keeps them.
+  // volumes its plan lists to remove.
   bool delete_volumes = 23;
 }
 
@@ -1182,8 +1069,7 @@ message Refusal {
   // the receiver does not know is still a refusal, shown with its detail.
   // "secret_unavailable" (the recipe's secret configuration or source is
   // unavailable) and "data_left_behind" (a bind source would move away from
-  // data) are kinds of "invalid_config" that an agent from Dill v0.29.0 reports
-  // with codes of their own; an older agent reports them as "invalid_config".
+  // data) are kinds of "invalid_config" with codes of their own.
   string reason = 1;
   // detail is engine or evaluator text for people. It can contain configuration
   // values, which Dill removes when it knows them, so treat it as sensitive.
@@ -1399,8 +1285,7 @@ message ApplyRequest {
   string digest = 3;
   // logins sign in the pulls of this request. They are not part of request, so
   // that neither the agent's journal nor the digest has them: the agent keeps
-  // them in memory while the request runs, and logs none. Send them only to an
-  // agent that lists FEATURE_SAVED_LOGINS.
+  // them in memory while the request runs, and logs none.
   repeated RegistryCredentials logins = 4;
 }
 
@@ -1474,8 +1359,7 @@ message ResourceResult {
   // stopped and restarted are of a snapshot resource, a save or a restore.
   // stopped: nothing of its command is left running. restarted: the service was
   // stopped for it, it failed, and the service's old container is confirmed
-  // running again. Each is true only when proven; false or absent, as from an
-  // older agent, is not known.
+  // running again. Each is true only when proven; false is not known.
   bool stopped = 8;
   bool restarted = 9;
 }

@@ -10,7 +10,6 @@ Type=simple
 User=brine
 Group=docker
 EnvironmentFile=-/etc/brine/brine.env
-Environment=DILL_PKL_PATH=/usr/local/bin/pkl
 ExecStart=/usr/local/bin/brine --data-dir /var/lib/brine --engine docker --webhooks-enabled
 Restart=on-failure
 RestartSec=5s

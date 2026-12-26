@@ -69,6 +69,7 @@ Git tokens and SSH keys, registry logins, and the webhook database **with its ke
 | Path in the snapshot | Holds |
 |---|---|
 | `files/data` | Stacks and Git clones, recipes, added catalogs and which app each stack was made from, variables, credentials, paired `hosts`, `host-deploys`, `local-agent` (Dill journal, identity key, uploaded projects) |
+| `files/data/history` | The [versions](source-history.md) of stacks' files |
 | `files/data/audit` or `files/audit` | Audit log, one file for each [journal](audit-log.md#storage) |
 | `files/data/webhooks` | Webhook database, lock and key, with [alert](alerts.md) keys |
 | `files/data/git-credentials.json` | Git credentials |
@@ -83,6 +84,7 @@ Git tokens and SSH keys, registry logins, and the webhook database **with its ke
 
 **Not included:** containers, volumes and databases; `local-agent/stacks` (what
 your containers keep in [relative binds](stack-files.md#relative-bind-mounts));
+`pkl` (Brine unpacks it from itself again);
 paired hosts' own state; `--secrets-dir`; external keys, token files, the
 provider policy, flags and environment; Git remotes.
 

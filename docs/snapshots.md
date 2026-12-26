@@ -2,8 +2,7 @@
 
 A service with a `snapshot` block has its data saved before an update replaces
 it, and can have it put back. You write the save and restore commands; Dill runs
-them in a container. It works on Brine's own host and on paired hosts whose agent
-reports it.
+them in a container. It works on Brine's own host and on paired hosts.
 
 **A snapshot is not a backup.** Data goes where your command puts it, often the
 same disk. To send it to another machine, use the
@@ -13,7 +12,7 @@ same disk. To send it to another machine, use the
 ## The recipe
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.40.0#/dill.pkl"
+amends "package://pkg.ushd.ca/dill@0.41.0#/dill.pkl"
 
 config {
   services {
@@ -136,8 +135,7 @@ remove = List("sh", "-c", "cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && rm -f \
 - The service's own volumes are read-only to it, so keep copies elsewhere. On a
   share, add a [storage marker](stack-files.md#storage-markers), or an unmounted
   share looks like "already gone".
-- Needs `dill@0.32.0`+ in `amends` and an agent v0.32.0+; an older one refuses
-  the recipe.
+- Needs `dill@0.32.0`+ in `amends`.
 
 **When:** after a successful deploy or update, at most 10 at a time; never after
 a failed or rolled-back one, a restore or Go back. The review lists them: untick

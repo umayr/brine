@@ -417,7 +417,7 @@ func TestPushAndStop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(data, stacks, &gitpkg.Runner{Binary: os.Getenv("BRINE_TEST_PUSH_GIT")}, func(context.Context, string) (func(), error) { return func() {}, nil })
+	s := New(data, stacks, &gitpkg.Runner{Binary: os.Getenv("BRINE_TEST_PUSH_GIT")}, nil, func(context.Context, string) (func(), error) { return func() {}, nil })
 	st, err := stacks.Get("web")
 	if err != nil {
 		t.Fatal(err)

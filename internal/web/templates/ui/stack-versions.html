@@ -19,7 +19,6 @@
 {{define "stack-versions-list"}}
 <div id="stack-versions" class="stack-versions"{{if .OOB}} hx-swap-oob="true"{{end}}>
   {{$current := false}}{{$said := false}}
-  {{if .NoVersions}}<p>Newer versions: not available, the host’s agent is older.</p>{{end}}
   {{range $s := .Services}}{{with $s.Versions}}
     {{if .Newer}}{{$said = true}}<div class="stack-version">
       <span>{{$s.Service}}</span><span class="stack-mono stack-break">{{$s.Image}}</span>

@@ -15,28 +15,18 @@ func (s *Server) appSamples(targetID string, stacks map[string]*store.Stack, con
 	samples := make([]webhooks.AppSample, 0, len(stacks))
 	for name, st := range stacks {
 		sample := webhooks.AppSample{Stack: webhooks.Resource{ID: webhookStackID(st), Name: name, Kind: "stack"}}
-		var stopped *bool
 		var waits []string // told as an app that waits, not as a broken one
 		if s.keeper != nil {
 			waits, _ = s.keeper.waiting(targetID, sample.Stack.ID)
 		}
-		for i, c := range containers[name] {
+		for i, c := range s.deploys.Marked(st, containers[name]) {
 			h := health[name][i]
 			if c.State == "running" && c.HealthStatus == nil {
 				c.HealthStatus = h.Value
 			}
-			service, broken, unknown, running, ok := deploys.AppContainer(c, name, false)
+			service, broken, unknown, running, ok := deploys.AppContainer(c, name)
 			if !ok {
 				continue
-			}
-			// Only a broken one can turn out to have been stopped, so the
-			// records are read for no other.
-			if broken {
-				if stopped == nil {
-					v := s.deploys.StoppedByBrine(st)
-					stopped = &v
-				}
-				_, broken, _, _, _ = deploys.AppContainer(c, name, *stopped)
 			}
 			switch {
 			case slices.Contains(waits, service):

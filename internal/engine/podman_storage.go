@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -16,13 +15,7 @@ import (
 // API reports the user, not the Docker-compatible one. An empty graph root
 // means it was not reported.
 func (e *DockerEngine) ReadPodmanStorage(ctx context.Context) (string, uint32, error) {
-	dial := e.cli.Dialer()
-	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx) }, DisableKeepAlives: true}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://podman/v4.0.0/libpod/info", nil)
-	if err != nil {
-		return "", 0, err
-	}
-	response, err := (&http.Client{Transport: transport}).Do(request)
+	response, err := e.podmanGet(ctx, "info")
 	if err != nil {
 		return "", 0, cerrdefs.ErrUnavailable.WithMessage("podman did not answer")
 	}

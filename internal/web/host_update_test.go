@@ -217,46 +217,9 @@ func TestUpdatePullCredentialsDoNotLeak(t *testing.T) {
 	}
 }
 
-// An agent that cannot pull for a platform is not asked to: nothing is pulled
-// beforehand and the update pulls as it applies, saying so. That would override
-// pull policy never, so a project with both is refused.
-func TestUpdateWithAPlatformOrNeverPolicy(t *testing.T) {
-	platformed := func() *agentapi.PlannedImage {
-		image := hosttest.PlannedImage(webImage, "web")
-		image.Platform = "linux/arm64"
-		return image
-	}
+// An update leaves a service with pull policy never as it is.
+func TestUpdateLeavesANeverPolicy(t *testing.T) {
 	r, _ := updateRig(t, "local", hosttest.NewImage())
-	r.host.Images[0] = platformed()
-	review := r.post("/web/stacks/web/host/plan", url.Values{"action": {"update"}}).Body.String()
-	for _, want := range []string{"cannot pull for the platform set by web", "may still be recreated", "data-host-apply-button"} {
-		if !strings.Contains(review, want) {
-			t.Fatalf("review lacks %q: %s", want, review)
-		}
-	}
-	if len(r.host.Pulled) != 0 || r.host.PlanReqs[len(r.host.PlanReqs)-1].GetRequest().GetPull() != agentapi.PullPolicy_PULL_POLICY_ALWAYS {
-		t.Fatalf("pulled %v", r.host.Pulled)
-	}
-
-	r, _ = updateRig(t, "local", hosttest.NewImage())
-	r.host.Images[0], r.host.Images[1].Pull = platformed(), "never"
-	for _, out := range []string{
-		r.post("/web/stacks/web/host/plan", url.Values{"action": {"update"}}).Body.String(),
-		r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String(),
-	} {
-		if !strings.Contains(out, "platform set by web") || !strings.Contains(out, "would also pull db") || strings.Contains(out, "data-host-apply-button") {
-			t.Fatalf("mixed: %s", out)
-		}
-	}
-	var mixed *deploys.PlatformNeverError
-	if _, err := r.handler.Deploys.UpdatePull(context.Background(), "web", "api: k", nil, false, false); !errors.As(err, &mixed) {
-		t.Fatalf("mixed over the API: %v", err)
-	}
-	if len(r.host.Pulled) != 0 || reviewed(t, r) != 0 {
-		t.Fatalf("mixed: %d pulls, %d reviews", len(r.host.Pulled), reviewed(t, r))
-	}
-
-	r, _ = updateRig(t, "local", hosttest.NewImage())
 	r.host.Images[1].Pull = "never"
 	first := r.post("/web/stacks/web/host/plan", url.Values{"action": {"update"}}).Body.String()
 	if !strings.Contains(first, "pull policy never: db") || strings.Contains(first, dbImage) {
@@ -268,30 +231,13 @@ func TestUpdateWithAPlatformOrNeverPolicy(t *testing.T) {
 	}
 }
 
-// An agent that pulls a platform is asked for the service's.
 func TestUpdatePullsTheServicesPlatform(t *testing.T) {
 	r, _ := updateRig(t, "paired", hosttest.NewImage())
-	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_PULL_PLATFORM}
 	r.host.Images[0].Platform = "linux/arm64"
 	r.host.Images[1].Pull = "never"
 	out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
 	if len(r.host.Pulled) != 1 || r.host.Pulled[0].GetPlatform() != "linux/arm64" || !strings.Contains(out, "data-host-apply-button") {
 		t.Fatalf("pulled %v: %s", r.host.Pulled, out)
-	}
-}
-
-// An agent that reports no image list is not offered Update, and one asked for
-// anyway pulls nothing.
-func TestUpdateNeedsTheAgentsImageList(t *testing.T) {
-	r, _ := updateRig(t, "paired", hosttest.NewImage())
-	r.host.NoImages = true
-	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if b := button(t, body, "host-update-button"); !strings.Contains(b, `aria-disabled="true"`) || !strings.Contains(b, "data-off") || strings.Contains(b, "hx-") || !strings.Contains(b, `data-tip="Update is not offered`) {
-		t.Fatalf("page: %s", body)
-	}
-	out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
-	if len(r.host.Pulled) != 0 || reviewed(t, r) != 0 || !strings.Contains(out, "update the agent") {
-		t.Fatalf("%v: %s", r.host.Pulled, out)
 	}
 }
 
@@ -406,7 +352,6 @@ func TestAHostsWordsStayProgress(t *testing.T) {
 	if out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String(); strings.Contains(out, "<img") || !strings.Contains(out, "no valid image name") || len(r.host.Pulled) != 0 {
 		t.Fatalf("%d pulls: %s", len(r.host.Pulled), out)
 	}
-	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_PULL_PLATFORM}
 	r.host.Images = []*agentapi.PlannedImage{{Reference: webImage, Platform: "linux/amd64\r\x1b[2K" + said, Pull: "missing", Services: []string{"web"}}}
 	w := r.post("/web/stacks/web/host/update-pull", url.Values{})
 	lines, page, found := pullAnswer(w)

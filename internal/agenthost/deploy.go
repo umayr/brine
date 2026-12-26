@@ -144,27 +144,11 @@ func (s *Service) describeDeploy(ctx context.Context, out *agentapi.DescribeResp
 		return
 	}
 	s.noteOffer(err)
-	if err != nil || info.API == "" {
+	if err != nil {
 		return
 	}
-	actions := make([]string, 0, len(info.Actions))
-	for _, action := range info.Actions {
-		actions = append(actions, string(action))
-	}
-	// Dill reports no flag for Plan.Images: it came with the Dill this agent is
-	// built with.
-	out.Deploy = &agentapi.DeployInfo{Api: info.API, Actions: actions, SecretFiles: info.SecretFiles, PinnedImages: info.PinnedImages, PlanImages: true,
-		Snapshots: info.Snapshots, Restore: info.Restore, SnapshotRemoval: info.SnapshotRemoval, DeleteVolumes: info.DeleteVolumes, PlanDrafts: info.Drafts && d.canPlanDrafts()}
+	out.Deploy = &agentapi.DeployInfo{SecretFiles: info.SecretFiles}
 	out.Features = append(out.Features, agentapi.Feature_FEATURE_DEPLOY)
-	if info.Moves && d.Mover != nil {
-		out.Features = append(out.Features, agentapi.Feature_FEATURE_MOVE)
-	}
-	if info.Files && d.Files != nil {
-		out.Features = append(out.Features, agentapi.Feature_FEATURE_FILES)
-	}
-	if info.Storage && d.Storage != nil {
-		out.Features = append(out.Features, agentapi.Feature_FEATURE_STORAGE)
-	}
 	// Dill and Brine must agree on which engine this is.
 	if out.Engine != nil && info.EngineID != "" {
 		if out.Engine.Id != info.EngineID && s.Logf != nil {

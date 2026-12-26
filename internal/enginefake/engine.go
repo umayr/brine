@@ -3,6 +3,7 @@
 package enginefake
 
 import (
+	"cmp"
 	"encoding/binary"
 	"encoding/json"
 	"io"
@@ -28,6 +29,7 @@ var versionPrefix = regexp.MustCompile(`^/v[0-9.]+`)
 type Engine struct {
 	mu         sync.Mutex
 	Down       bool
+	API        string // the API version, when not a current one
 	ID         string
 	Changes    []string
 	Pull       string
@@ -59,6 +61,7 @@ func (f *Engine) Set(change func(*Engine)) {
 
 func (f *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
+	api := cmp.Or(f.API, "1.47")
 	down, id, images, pull := f.Down, f.ID, f.Images, f.Pull
 	rootless, uid, noUser := f.Rootless, f.UID, f.NoUser
 	hung, hangs, stopHangs, pullStatus := f.Hung, f.PullHangs, f.StopHangs, f.PullStatus
@@ -90,7 +93,7 @@ func (f *Engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case path == "/_ping":
-		w.Header().Set("Api-Version", "1.47")
+		w.Header().Set("Api-Version", api)
 	case path == "/info":
 		reply(map[string]any{"ID": id, "Name": "nas", "OperatingSystem": "Debian 13", "OSVersion": "13", "Architecture": "x86_64", "NCPU": 4, "MemTotal": 8 << 30, "DockerRootDir": "/var/lib/docker"})
 	case path == "/libpod/info":

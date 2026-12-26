@@ -54,8 +54,8 @@ const (
 )
 
 var (
-	// ErrUnsupported is a host whose agent cannot check: it is older, or may
-	// not deploy.
+	// ErrUnsupported is a host whose agent may not deploy, and so asks no
+	// registry.
 	ErrUnsupported = errors.New("the host's agent cannot check for updates")
 	// ErrHost is a host that could not be asked.
 	ErrHost = errors.New("the host could not be asked")
@@ -124,10 +124,8 @@ type Result struct {
 	Checked time.Time `json:"checked"`
 	Due     time.Time `json:"due"`
 	// Note says why nothing is known of the stack's services.
-	Note string `json:"note,omitempty"`
-	// NoVersions says the host's agent cannot look for later versions.
-	NoVersions bool      `json:"no_versions,omitempty"`
-	Services   []Service `json:"services,omitempty"`
+	Note     string    `json:"note,omitempty"`
+	Services []Service `json:"services,omitempty"`
 	// Notified are the digests and versions an event was published for.
 	Notified []string `json:"notified,omitempty"`
 }
@@ -268,7 +266,7 @@ func (c *Checker) Result(s Stack) (Result, bool) {
 	defer c.mu.Unlock()
 	for i, service := range r.Services {
 		at := slices.IndexFunc(d.Images, func(image Image) bool { return image.Service == service.Service })
-		if at >= 0 && service.State != NotRunning && !r.NoVersions {
+		if at >= 0 && service.State != NotRunning {
 			r.Services[i].Versions = c.attach(s.Host, d.Images[at])
 		}
 	}
@@ -446,7 +444,7 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 				return ctx.Err() // a stopping Brine learns nothing
 			}
 			if errors.Is(err, ErrUnsupported) {
-				r.Note, r.Services = "The host's agent cannot check for updates. It is older, or may not deploy.", nil
+				r.Note, r.Services = "The host's agent has no deploy access, so it cannot check for updates.", nil
 				return c.keep(s, r, turned)
 			}
 			if errors.Is(err, ErrLogins) {
@@ -488,8 +486,8 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 			first = *next.Since
 		}
 		c.see(image.Reference, next.Digest, first)
-		if next.State != NotRunning && !r.NoVersions {
-			r.NoVersions = !c.versions(ctx, s, d.Host, image, wait, asked, turned, refused)
+		if next.State != NotRunning {
+			c.versions(ctx, s, d.Host, image, wait, asked, turned, refused)
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -617,7 +615,7 @@ func (c *Checker) publish(ctx context.Context, s Stack, images []Image, r *Resul
 
 // publishVersions tells of each later version once.
 func (c *Checker) publishVersions(ctx context.Context, s Stack, images []Image, r *Result) {
-	if c.PublishVersion == nil || r.NoVersions {
+	if c.PublishVersion == nil {
 		return
 	}
 	for _, image := range images {

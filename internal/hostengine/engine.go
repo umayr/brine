@@ -79,9 +79,8 @@ func containerInfo(c *agentapi.Container) engine.ContainerInfo {
 		Ports: c.GetPorts(), Labels: c.GetLabels(), Stack: c.GetStack(),
 		HealthStatus: c.HealthStatus, HealthConfigured: c.HealthConfigured, RestartCount: c.RestartCount,
 		Created: at(c.GetCreatedAt()), Self: c.GetSelf(), HoldsStorage: c.GetHoldsStorage(), ImageID: c.GetImageId(), ImageMounts: c.GetImageMounts(),
+		Killed: c.GetKilled(),
 	}
-	// An older agent reports a container between restarts as running.
-	engine.SettleState(&info)
 	// The local engine reports empty lists here, never nil ones.
 	if info.Ports == nil {
 		info.Ports = []string{}
@@ -200,9 +199,7 @@ func (e *Engine) ContainerLogs(ctx context.Context, ref string, follow bool, tai
 	return e.logs(ctx, ref, &agentapi.StreamContainerLogsRequest{Follow: follow}, tail)
 }
 
-// ReadTimedLogs implements engine.TimedLogReader. An agent without
-// FEATURE_LOG_TIMES ignores what it asks for, so the caller asks only one that
-// lists it.
+// ReadTimedLogs implements engine.TimedLogReader.
 func (e *Engine) ReadTimedLogs(ctx context.Context, ref string, o engine.LogOptions) (io.ReadCloser, error) {
 	if o.Tail < 0 || o.Tail == 0 && o.Since.IsZero() {
 		return nil, refused(agentapi.ReasonInvalidArgument)
@@ -252,26 +249,6 @@ func (e *Engine) PullImage(ctx context.Context, ref string) (io.ReadCloser, erro
 	return e.pull(ctx, &agentapi.PullImageRequest{Reference: ref})
 }
 
-// CheckImageAccess asks the host what the registry answers without a login. An
-// agent that cannot be asked, an older one among them, is unknown.
-func (e *Engine) CheckImageAccess(ctx context.Context, ref string) engine.ImageAccess {
-	client, err := e.client()
-	if err != nil {
-		return engine.ImageAccessUnknown
-	}
-	response, err := client.CheckImageAccess(ctx, &agentapi.CheckImageAccessRequest{Reference: ref})
-	if err != nil {
-		return engine.ImageAccessUnknown
-	}
-	switch response.GetAccess() {
-	case agentapi.ImageAccess_IMAGE_ACCESS_OPEN:
-		return engine.ImageAccessOpen
-	case agentapi.ImageAccess_IMAGE_ACCESS_LOGIN_REQUIRED:
-		return engine.ImageAccessLoginRequired
-	}
-	return engine.ImageAccessUnknown
-}
-
 // PullImageWithRegistryCredentials pulls with credentials for this pull only.
 // They go in this one request and are not kept. The same check the agent makes
 // runs first, so credentials for another registry never leave Brine.
@@ -282,9 +259,7 @@ func (e *Engine) PullImageWithRegistryCredentials(ctx context.Context, ref strin
 	return e.pull(ctx, &agentapi.PullImageRequest{Reference: ref, Credentials: credentials(c)})
 }
 
-// PullImagePlatform pulls one platform of ref. An agent without
-// FEATURE_PULL_PLATFORM ignores the platform and pulls the engine's own, so the
-// caller asks only one that lists it.
+// PullImagePlatform pulls one platform of ref.
 func (e *Engine) PullImagePlatform(ctx context.Context, ref, platform string, c *engine.RegistryPullCredentials) (io.ReadCloser, error) {
 	request := &agentapi.PullImageRequest{Reference: ref, Platform: platform}
 	if c != nil {
@@ -479,7 +454,6 @@ func (e *Engine) ReadResourceInventory(ctx context.Context) engine.ResourceInven
 	}
 	if volumes := response.GetVolumes(); volumes != nil {
 		out.Volumes = make([]engine.VolumeResource, 0, len(volumes.GetItems()))
-		out.StacksReported = volumes.GetStacksReported()
 		for _, v := range volumes.GetItems() {
 			out.Volumes = append(out.Volumes, engine.VolumeResource{Name: v.GetName(), Driver: v.GetDriver(), Scope: v.GetScope(), Containers: list(v.GetContainers()), UnusedCandidate: v.UnusedCandidate, Stack: v.GetStack()})
 		}

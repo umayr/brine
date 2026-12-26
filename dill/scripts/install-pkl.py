@@ -17,10 +17,11 @@ if len(sys.argv) == 2 and sys.argv[1] == '--version':
     sys.exit(0)
 osname = {'Linux': 'linux', 'Darwin': 'macos', 'Windows': 'windows'}.get(platform.system())
 arch = {'x86_64': 'amd64', 'AMD64': 'amd64', 'arm64': 'aarch64', 'aarch64': 'aarch64'}.get(platform.machine())
-asset = f'pkl-{osname}-{arch}' + ('.exe' if osname == 'windows' else '')
+# ASSET names another system's program, for a program built here for that system.
+asset = sys.argv[2] if len(sys.argv) == 3 else f'pkl-{osname}-{arch}' + ('.exe' if osname == 'windows' else '')
 digest = manifest['sha256'].get(asset)
-if not digest or len(sys.argv) != 2:
-    sys.exit(f'usage: {sys.argv[0]} DESTINATION (unsupported platform or missing destination: {asset})')
+if not digest or len(sys.argv) not in (2, 3):
+    sys.exit(f'usage: {sys.argv[0]} DESTINATION [ASSET] (unsupported platform or missing destination: {asset})')
 dest = Path(sys.argv[1])
 dest.parent.mkdir(parents=True, exist_ok=True)
 url = f'https://github.com/apple/pkl/releases/download/{version}/{asset}'

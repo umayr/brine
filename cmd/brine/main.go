@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
@@ -105,6 +106,10 @@ func run() error {
 	if len(os.Args) > 1 && os.Args[1] == "agent" {
 		return runAgent(os.Args[2:])
 	}
+	if len(os.Args) > 1 && os.Args[1] == "licenses" {
+		fmt.Print(host.PklLicenses())
+		return nil
+	}
 	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
 		// The image's HEALTHCHECK: asks the running Brine where it said it
 		// listens, whatever --port and --bind it was given.
@@ -180,7 +185,7 @@ func parseFlags() (*config.Config, *offline, error) {
 	flag.StringVar(&asked.restoreDrill, "restore-drill", "", "restore this snapshot into --restore-drill-dir, load it, report what matched and exit")
 	flag.StringVar(&asked.restoreDrillDir, "restore-drill-dir", "", "new or empty private directory for --restore-drill")
 
-	flag.BoolVar(&asked.version, "version", false, "print version and exit")
+	flag.BoolVar(&asked.version, "version", false, "print the version and the Pkl in use, and exit")
 	flag.BoolVar(&asked.printSchema, "print-schema", false, "print the Dill schema that new stacks amend and exit")
 	flag.BoolVar(&asked.resetPassword, "reset-owner-password", false, "offline: give the owner a new password, print it once, then exit")
 	flag.BoolVar(&asked.resetFactors, "reset-second-factor", false, "offline: remove the local login's second factors and recovery codes, then exit")
@@ -209,7 +214,11 @@ func (o *offline) do(cfg *config.Config) (done bool, err error) {
 	case o.resetFactors:
 		return true, resetSecondFactor(flag.CommandLine, cfg, os.Stdout)
 	case o.version:
-		fmt.Println(version)
+		data, err := filepath.Abs(cfg.DataDir)
+		if err != nil {
+			return true, fmt.Errorf("invalid data directory")
+		}
+		fmt.Printf("%s\n%s\n", version, host.AboutPkl(context.Background(), pklFolder(data)))
 		return true, nil
 	case o.printSchema:
 		fmt.Println(pkl.SchemaURI)

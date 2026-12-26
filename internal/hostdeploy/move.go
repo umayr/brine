@@ -3,7 +3,6 @@ package hostdeploy
 import (
 	"context"
 	"errors"
-	"slices"
 
 	"github.com/umayr/brine/internal/agentapi"
 )
@@ -16,8 +15,6 @@ var (
 	ErrStackMoving = errors.New("the stack is being moved to another host, and nothing else is done with it until that has ended; open its move")
 	// ErrMoveUnread refuses it while the record of its move cannot be read.
 	ErrMoveUnread = errors.New("whether the stack is being moved cannot be read, so nothing is done with it")
-	// ErrMoveUnsupported is a host whose agent cannot move stacks.
-	ErrMoveUnsupported = errors.New("the host's agent cannot move stacks; update this host's agent")
 )
 
 type moveKey struct{}
@@ -79,7 +76,7 @@ func (s *Service) CheckMoveTarget(ctx context.Context, in PlanInput, survey *age
 
 // moveRecipe uploads the project to in.Host for a survey or its check.
 func (s *Service) moveRecipe(ctx context.Context, in PlanInput) (agentapi.HostServiceClient, *agentapi.DeployRecipe, error) {
-	client, err := s.mover(ctx, in.Host)
+	client, _, err := s.describe(ctx, in.Host)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -88,23 +85,6 @@ func (s *Service) moveRecipe(ctx context.Context, in PlanInput) (agentapi.HostSe
 		return nil, nil, err
 	}
 	return client, &agentapi.DeployRecipe{SnapshotId: upload.GetSnapshotId(), Entrypoint: in.Entrypoint, Variables: in.Variables}, nil
-}
-
-func (s *Service) mover(ctx context.Context, host string) (agentapi.HostServiceClient, error) {
-	client, desc, err := s.describe(ctx, host, ActionDown)
-	if err != nil {
-		return nil, err
-	}
-	if !slices.Contains(desc.GetFeatures(), agentapi.Feature_FEATURE_MOVE) {
-		return nil, ErrMoveUnsupported
-	}
-	return client, nil
-}
-
-// MayMove says why a stack cannot move from or to the host, or nil.
-func (s *Service) MayMove(ctx context.Context, host string) error {
-	_, err := s.mover(ctx, host)
-	return err
 }
 
 // NeverDeployed reports whether Brine has no record of having deployed the stack

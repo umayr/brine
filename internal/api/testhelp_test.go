@@ -6,7 +6,9 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
 )
@@ -29,6 +31,7 @@ func whole(t testing.TB, d Deps) *API {
 	if d.Git == nil {
 		d.Git = git.New()
 	}
+	d.Versions = history.Open(t.Context(), t.TempDir(), d.Stacks, d.Git)
 	if d.Deploys == nil {
 		d.Deploys = &fakeHostStacks{}
 	}
@@ -40,6 +43,7 @@ func whole(t testing.TB, d Deps) *API {
 	}
 	nothing := func(context.Context, *store.Stack) error { return nil }
 	d.Fetch, d.RemoveSecretFiles, d.OnDeleted = func(context.Context, string) error { return nil }, nothing, nothing
+	d.Marked = func(_ string, _ []*store.Stack, list []engine.ContainerInfo) []engine.ContainerInfo { return list }
 	a, err := New(d)
 	if err != nil {
 		t.Fatal(err)

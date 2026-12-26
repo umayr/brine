@@ -6,15 +6,15 @@ machine. They come with `dill@0.40.0`. The commands are ordinary shell in your
 recipe's package: Brine runs them and knows nothing else about your data.
 
 **Needs a rootful engine.** Credentials are [secret files](secrets.md), which
-rootless Podman does not get. A host or agent too old for a recipe refuses it.
+rootless Podman does not get.
 `dill` run by hand takes no snapshots.
 
 ## A restic recipe
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.40.0#/dill.pkl"
-import "package://pkg.ushd.ca/dill@0.40.0#/dill.pkl"
-import "package://pkg.ushd.ca/dill@0.40.0#/restic.pkl"
+amends "package://pkg.ushd.ca/dill@0.41.0#/dill.pkl"
+import "package://pkg.ushd.ca/dill@0.41.0#/dill.pkl"
+import "package://pkg.ushd.ca/dill@0.41.0#/restic.pkl"
 
 local offsite = (restic) {
   name = "app" // the stack's name

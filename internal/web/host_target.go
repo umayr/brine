@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -139,42 +138,16 @@ func (h *deployPages) addHostTarget(ctx context.Context, d *stackDetailData, sta
 	d.Earlier = h.earlierVersionOf(ctx, stack, id)
 	d.GitAutoStatus = h.stacks.autoStatusOf(stack)
 	d.HostName = h.hostName(id)
-	// Only what the host lists is offered. If it cannot be asked, nothing beyond
-	// Plan is offered and the page says why.
+	// If the host cannot be asked, nothing beyond Plan is offered and the page
+	// says why.
 	askCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	actions, aerr := h.Deploys.Requests.Actions(askCtx, id)
-	cancel()
-	if aerr != nil {
+	if err := h.Deploys.Requests.Deployable(askCtx, id); err != nil {
 		d.HostActionsUnknown = true
+	} else {
+		d.HostCanUpdate, d.HostCanStart, d.HostCanStop, d.HostCanRestart, d.HostCanDown = true, true, true, true, true
+		d.HostCanTeardown, d.HostCanRunJob, d.HostCanRecover = true, true, true
 	}
-	for _, a := range actions {
-		switch a {
-		case hostdeploy.ActionUpdate:
-			d.HostCanUpdate = true
-		case hostdeploy.ActionStart:
-			d.HostCanStart = true
-		case hostdeploy.ActionStop:
-			d.HostCanStop = true
-		case hostdeploy.ActionRestart:
-			d.HostCanRestart = true
-		case hostdeploy.ActionDown:
-			d.HostCanDown = true
-		case hostdeploy.ActionTeardown:
-			d.HostCanTeardown = true
-		case hostdeploy.ActionJob:
-			d.HostCanRunJob = true
-		}
-	}
-	d.HostCanRecover = slices.Contains(actions, hostdeploy.ActionRecover)
-	if d.HostCanUpdate {
-		// An update pulls what the host's plan lists, so it needs the list.
-		askCtx, cancel = context.WithTimeout(ctx, 3*time.Second)
-		support, err := h.Deploys.Requests.Supports(askCtx, id)
-		cancel()
-		if err != nil || !support.PlanImages {
-			d.HostCanUpdate, d.HostNoUpdate = false, "Update is not offered: this host's agent does not report the stack's images. Update the agent. "
-		}
-	}
+	cancel()
 	if all, err := h.Deploys.Containers(ctx, id); err == nil {
 		d.SetAside = setAsideNames(all[stack.Name])
 	}

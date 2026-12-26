@@ -21,8 +21,8 @@ type Reason string
 
 const (
 	// ReasonUnknown means there is no recognised reason: the connection broke,
-	// or a newer agent sent a code this build does not know. For a call that
-	// changes something, the result is unknown too.
+	// or this build does not know the code. For a call that changes something,
+	// the result is unknown too.
 	ReasonUnknown Reason = ""
 
 	ReasonInvalidArgument   Reason = "INVALID_ARGUMENT"

@@ -268,6 +268,15 @@ func (e *Engine) RestartContainer(ctx context.Context, id string) error {
 
 // ContainerLogs gives a few lines, and with follow one more every 200 ms.
 func (e *Engine) ContainerLogs(ctx context.Context, ref string, follow bool, tail int) (io.ReadCloser, error) {
+	return e.logs(ctx, ref, follow, tail, func() string { return "" })
+}
+
+// ReadTimedLogs is ContainerLogs with the time before every line.
+func (e *Engine) ReadTimedLogs(ctx context.Context, ref string, o engine.LogOptions) (io.ReadCloser, error) {
+	return e.logs(ctx, ref, o.Follow, o.Tail, func() string { return time.Now().UTC().Format(time.RFC3339Nano) + " " })
+}
+
+func (e *Engine) logs(ctx context.Context, ref string, follow bool, tail int, stamp func() string) (io.ReadCloser, error) {
 	e.mu.Lock()
 	e.logTails = append(e.logTails, tail)
 	i := e.find(ref)
@@ -281,7 +290,7 @@ func (e *Engine) ContainerLogs(ctx context.Context, ref string, follow bool, tai
 	}
 	var lines strings.Builder
 	for n := 1; n <= 3; n++ {
-		fmt.Fprintf(&lines, "synthetic log line %d from %s\n", n, name)
+		fmt.Fprintf(&lines, "%ssynthetic log line %d from %s\n", stamp(), n, name)
 	}
 	reader, writer := io.Pipe()
 	go func() {
@@ -298,7 +307,7 @@ func (e *Engine) ContainerLogs(ctx context.Context, ref string, follow bool, tai
 				_ = writer.CloseWithError(ctx.Err())
 				return
 			case <-tick.C:
-				if _, err := fmt.Fprintf(writer, "synthetic log line %d from %s\n", n, name); err != nil {
+				if _, err := fmt.Fprintf(writer, "%ssynthetic log line %d from %s\n", stamp(), n, name); err != nil {
 					return
 				}
 			}

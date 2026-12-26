@@ -42,7 +42,7 @@ func fixtureMoves(d *web.Deps) (func(), error) {
 			return nil, err
 		}
 		stops = append(stops, end)
-		if _, err := lab.Pair(host, deploy, &hosttest.Service{Description: describe("Debian 12", 4, 8*gib, engDocker, "27.3.1", "docker-"+host, false), Engine: hosttest.NewEngine("docker-" + host)}); err != nil {
+		if _, err := lab.Pair(host, deploy, &hosttest.Service{Description: describe("Debian 12", 4, 8*gib, engDocker, "27.3.1", "docker-"+host), Engine: hosttest.NewEngine("docker-" + host)}); err != nil {
 			stop()
 			return nil, err
 		}

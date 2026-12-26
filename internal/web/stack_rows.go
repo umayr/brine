@@ -152,14 +152,14 @@ func (h *stackPages) stackRows(r *http.Request, stacks []*store.Stack, read map[
 
 // stackRowOf is one stack's row from one reading of the host it is on.
 func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName string, history bool) stackRow {
+	containers, stale := h.Deploys.Marked(stack, on.by[stack.Name]), false
 	row := stackRow{Stack: stack, AutoDeploys: h.Deploys.AutoDeploys(stack), AutoStatus: h.autoStatusOf(stack),
-		StackSummary: summarizeStack(stack.Name, on.by[stack.Name], on.known)}
+		StackSummary: summarizeStack(stack.Name, containers, on.known)}
 	row.Updates, row.PinOutdated = h.updates.updateCounts(stack)
 	row.HostID, row.HostName, row.Here = id, cmp.Or(hostName, "its removed host"), stack.Host == "" && h.machineIsHere()
 
-	containers, stale := on.by[stack.Name], false
 	if !on.known {
-		containers, stale, row.ReadAt = on.stale[stack.Name], true, on.staleAt
+		containers, stale, row.ReadAt = h.Deploys.Marked(stack, on.stale[stack.Name]), true, on.staleAt
 	}
 	var said []saying
 	row.Reading = on.reading
@@ -169,12 +169,11 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	case !on.known:
 		said = append(said, saying{levelUnknown, on.words})
 	}
-	containers = h.namedImages(h.Deploys.MarkWaiting(stack, deploys.ServiceContainers(stack.Name, containers)))
-	stopped := h.Deploys.StoppedByBrine(stack)
-	row.Pips, said = pipsOf(stack.Name, containers, stale, stopped, said)
+	containers = h.namedImages(deploys.ServiceContainers(stack.Name, containers))
+	row.Pips, said = pipsOf(stack.Name, containers, stale, said)
 	var running []saying
 	if on.known {
-		running = runningSayings(containers, stopped)
+		running = runningSayings(containers)
 	}
 	row.Address = addressOf(containers)
 	if main, ok := mainContainer(containers); ok {
@@ -291,8 +290,8 @@ type saying struct{ level, words string }
 
 // containerSays is deploys.ContainerSays with how bad it is, empty when nothing
 // is wrong.
-func containerSays(c engine.ContainerInfo, stopped bool) (state, level, words string) {
-	state, words = deploys.ContainerSays(c, stopped)
+func containerSays(c engine.ContainerInfo) (state, level, words string) {
+	state, words = deploys.ContainerSays(c)
 	switch {
 	case state == "unknown":
 		level = levelUnknown
@@ -304,12 +303,12 @@ func containerSays(c engine.ContainerInfo, stopped bool) (state, level, words st
 
 // saidOfOne is what is wrong with one container, after its name.
 var saidOfOne = map[string]string{
-	"unhealthy": "is unhealthy", "restarting": "is restarting", "crashed": "crashed", "waiting for storage": "waits for its storage", "not known": "state not known",
+	"unhealthy": "is unhealthy", "restarting": "is restarting", "crashed": "crashed", "killed": "was killed", "waiting for storage": "waits for its storage", "not known": "state not known",
 }
 
 func saidRank(s saying) int {
 	switch {
-	case s.words == "crashed":
+	case s.words == "crashed", s.words == "killed":
 		return 0
 	case s.level == levelWrong:
 		return 1
@@ -319,13 +318,13 @@ func saidRank(s saying) int {
 
 // pipsOf is one pip per container, and what its containers have to say that is
 // wrong or not known.
-func pipsOf(stack string, containers []engine.ContainerInfo, stale, stopped bool, said []saying) ([]stackPip, []saying) {
+func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []saying) ([]stackPip, []saying) {
 	var pips []stackPip
 	bad := map[string][]string{} // words to the services they are said of
 	var order []saying
 	for _, c := range containers {
 		service := deploys.ServiceOf(c, stack)
-		state, level, words := containerSays(c, stopped)
+		state, level, words := containerSays(c)
 		label := service + " " + cmp.Or(words, map[string]string{"run": "running", "stop": "stopped"}[state])
 		if stale {
 			state, label = "stale", "last reported: "+label
@@ -353,10 +352,10 @@ func pipsOf(stack string, containers []engine.ContainerInfo, stale, stopped bool
 }
 
 // runningSayings says what is off: a stack with nothing running, or part of it.
-func runningSayings(containers []engine.ContainerInfo, stopped bool) []saying {
+func runningSayings(containers []engine.ContainerInfo) []saying {
 	off := 0
 	for _, c := range containers {
-		if state, level, _ := containerSays(c, stopped); state == "stop" && level == "" {
+		if state, level, _ := containerSays(c); state == "stop" && level == "" {
 			off++
 		}
 	}

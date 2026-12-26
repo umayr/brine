@@ -9,6 +9,7 @@ import (
 	"github.com/umayr/brine/internal/brinetest"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
@@ -54,7 +55,7 @@ func newHandler(t testing.TB, d Deps) *Handler {
 		d.Audit = p.Audit
 	}
 	d.Secrets, d.RegistryLogins, d.Destinations, d.Repos, d.Catalogs = p.Secrets, p.RegistryLogins, p.Destinations, p.Repos, p.Catalogs
-	d.Agents, d.Groups, d.Runs, d.Moves, d.RepositoryMoved = p.Agents, p.Groups, p.Runs, p.Moves, func(string) {}
+	d.Agents, d.Groups, d.Runs, d.Moves, d.Versions, d.RepositoryMoved = p.Agents, p.Groups, p.Runs, p.Moves, p.Versions, func(string) {}
 	h, err := New(d)
 	fail(err)
 	return h
@@ -64,4 +65,5 @@ func newHandler(t testing.TB, d Deps) *Handler {
 func useStacks(t testing.TB, h *Handler, st *store.FSStore) {
 	t.Helper()
 	h.Stacks, h.Agent = st, hosttest.Local(t, agent.NewLocalAgent(h.Agent.Engine(), nil), st, t.TempDir())
+	h.Versions = history.Open(t.Context(), t.TempDir(), st, h.Git)
 }

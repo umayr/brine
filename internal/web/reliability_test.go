@@ -15,13 +15,10 @@ import (
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-// reliabilityRig is a stack on a paired host whose agent checks storage.
+// reliabilityRig is a stack on a paired host.
 func reliabilityRig(t *testing.T) (*deployRig, *webhooks.Service) {
 	t.Helper()
 	r := rollbackRig(t, "paired")
-	r.host.Actions = []string{"up", "start", "stop", "restart", "recover"}
-	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_STORAGE}
-	r.dir.Listed[0].Description = &agentapi.DescribeResponse{Features: r.host.Features}
 	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
 	if err != nil {
 		t.Fatal(err)

@@ -60,7 +60,7 @@ func TestMoveAStackOffALostHost(t *testing.T) {
 		t.Fatalf("still blocked: %v %v", got, err)
 	}
 	// The history still lists what went to the old host, so it names none.
-	if body := r.do("GET", "/web/stacks/web/host/history", r.session, nil).Body.String(); !strings.Contains(body, ">Requests</h3>") {
+	if body := r.do("GET", "/web/stacks/web/host/history", r.session, nil).Body.String(); !strings.Contains(body, ">Versions and requests</h3>") {
 		t.Fatalf("history: %s", body)
 	}
 	if content, err := r.store.ReadPkl("web"); err != nil || content == "" {

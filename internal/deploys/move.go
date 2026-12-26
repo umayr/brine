@@ -117,7 +117,7 @@ func (w MoveWork) Against(ctx context.Context, m moves.Move) (out []moves.Reason
 	}
 	asked = held == nil
 	for _, host := range []moves.Host{m.From, m.To} {
-		if why := moveHostReason(s.Requests.MayMove(ctx, host.ID)); why != nil {
+		if why := moveHostReason(s.Requests.Deployable(ctx, host.ID)); why != nil {
 			why.Host = host.Name
 			out, asked = append(out, *why), false
 		}
@@ -139,9 +139,7 @@ func moveHostReason(err error) *moves.Reason {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, hostdeploy.ErrMoveUnsupported):
-		return &moves.Reason{Code: "agent_too_old", Detail: "its agent cannot move stacks", Remedy: "update this host's agent"}
-	case errors.Is(err, hostdeploy.ErrNotDeployable), errors.Is(err, hostdeploy.ErrActionUnavailable):
+	case errors.Is(err, hostdeploy.ErrNotDeployable):
 		return &moves.Reason{Code: "no_deploy_access", Detail: "its agent has no deploy access", Remedy: "allow it on the host"}
 	case errors.Is(err, hosts.ErrNotFound):
 		return &moves.Reason{Code: "host_gone", Detail: "it is no longer paired"}

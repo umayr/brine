@@ -162,7 +162,7 @@ func TestAHostOnBrinesOwnEngineIsRefused(t *testing.T) {
 	if _, err := m.Client(h.ID); !errors.Is(err, ErrNotConnected) {
 		t.Fatalf("client after reconnecting: %v", err)
 	}
-	if n := strings.Count(log.text(), "refused: its agent runs on the engine Brine itself uses"); n != 1 {
+	if n := strings.Count(log.text(), "This host's agent runs on the container engine Brine itself uses"); n != 1 {
 		t.Fatalf("refusal logged %d times:\n%s", n, log.text())
 	}
 	if err := m.Revoke(context.Background(), h.ID); err != nil {
@@ -249,7 +249,7 @@ func TestACheckThatCannotDecideKeepsAHostInUse(t *testing.T) {
 	if verdict != ownUndecided {
 		t.Fatalf("verdict %v", verdict)
 	}
-	m.recordOwn(h.ID, s, service.describe, verdict, "")
+	m.recordOwn(h.ID, s, service.describe, verdict, "", "")
 	if h, _ := hostNamed(m, "edge"); h.Checking || h.Refused != "" {
 		t.Fatalf("host %+v", h)
 	}

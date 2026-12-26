@@ -101,8 +101,7 @@ func (s *consoleStream) Write(p []byte) (int, error) {
 	return written, nil
 }
 
-// ResizeConsole sends the terminal size to the agent. Only an agent that lists
-// FEATURE_CONSOLE_RESIZE accepts it; the caller checks before using it.
+// ResizeConsole sends the terminal size to the agent.
 func (s *consoleStream) ResizeConsole(_ context.Context, columns, rows uint) error {
 	if columns > agentapi.ConsoleMaxColumns || rows > agentapi.ConsoleMaxRows || !agentapi.ValidConsoleSize(uint32(columns), uint32(rows)) {
 		return errConsole

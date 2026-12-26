@@ -36,8 +36,6 @@ var reasons = []struct {
 	{"registry_credentials_unused", is(ErrRegistryLogin), true},
 	{"no_such_snapshot", is(hostdeploy.ErrSnapshotGone), true},
 	{"unrecorded_snapshot_not_confirmed", is(hostdeploy.ErrUnrecordedSnapshot), true},
-	{"restore_unsupported", is(hostdeploy.ErrRestoreUnsupported, hostdeploy.ErrSnapshotsUnsupported), true},
-	{"snapshot_removal_unsupported", is(hostdeploy.ErrRemovalUnsupported), true},
 	{"project_images_unavailable", is(hostdeploy.ErrNoImages, hostdeploy.ErrImageName), true},
 	{"auto_deploy_not_paused", is(ErrPauseAutoDeploy), true},
 	{"files_changed", is(hostdeploy.ErrFilesChanged), true},
@@ -64,8 +62,6 @@ var reasons = []struct {
 	{"host_unavailable", is(hosts.ErrNotConnected), false},
 	{"host_not_ready", is(hostdeploy.ErrNotReady), false},
 	{"host_not_deployable", is(hostdeploy.ErrNotDeployable), false},
-	{"action_unavailable", is(hostdeploy.ErrActionUnavailable), false},
-	{"rollback_unsupported", is(hostdeploy.ErrRollbackUnsupported), false},
 	{"nothing_to_recover", is(hostdeploy.ErrNothingToRecover), false},
 	{"confirmation_mismatch", is(hostdeploy.ErrConfirmStack), false},
 	{"deploy_state_unreadable", is(hostdeploy.ErrUnreadable), false},
@@ -128,8 +124,6 @@ func (s *Service) reason(err error, api bool) string {
 func (s *Service) ReasonInFull(err error) string {
 	var (
 		takeOver    *hostdeploy.TakeOverError
-		login       *PlatformLoginError
-		mixed       *PlatformNeverError
 		pull        *PullError
 		missing     *hostdeploy.GoBackError
 		secret      *secretfiles.Error
@@ -149,10 +143,6 @@ func (s *Service) ReasonInFull(err error) string {
 		return reason
 	case errors.As(err, &takeOver) && takeOver.Unknown:
 		return "take_over_needs_review: volumes unknown"
-	case errors.As(err, &login):
-		return "platform_with_registry_login: " + login.Error()
-	case errors.As(err, &mixed):
-		return "platform_with_pull_never: " + mixed.Error()
 	case errors.As(err, &pull):
 		switch {
 		case pull.Login:
@@ -181,9 +171,6 @@ func (s *Service) ReasonInFull(err error) string {
 			return refused.Refusal.GetReason()
 		case "image_unavailable": // which of a go back's images are gone
 			return refused.Refusal.GetReason() + ": " + refused.Refusal.GetDetail()
-		}
-		if refused.Upgrade != "" {
-			return "plan_refused: " + refused.Upgrade
 		}
 	}
 	return s.reason(err, true)

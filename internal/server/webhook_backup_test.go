@@ -30,11 +30,12 @@ func TestStackBackupRunsItsJobOnTheHost(t *testing.T) {
 		return d.Execute(ctx, tr, webhooks.IncomingRequest{ID: "req-" + id, IdempotencyKey: id, BackupID: id})
 	}
 
-	// A host without the job action is sent nothing.
-	if got := execute("unlisted"); got.Status != "rejected" || got.Reason != "action_unavailable" || host.applies != 0 {
+	// A host without deploy access is sent nothing.
+	host.readOnly = true
+	if got := execute("read-only"); got.Status != "rejected" || host.applies != 0 {
 		t.Fatalf("%+v applies=%d", got, host.applies)
 	}
-	host.actions = []string{"up", "job"}
+	host.readOnly = false
 	got := execute("20300101T100000Z-abc")
 	req := host.last
 	if got.Status != "completed" || got.Outcome != "success" || host.applies != 1 || req.GetAction() != agentapi.DeployAction_DEPLOY_ACTION_JOB ||

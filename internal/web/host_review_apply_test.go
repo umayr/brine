@@ -59,25 +59,20 @@ func TestHostReviewWithNothingToChangeOffersNoApply(t *testing.T) {
 // and a network left alone is not a reason to apply.
 func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 	r := newDeployRig(t)
-	body := renderReview(t, r, hostdeploy.ActionDown, false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("remove", "container", "web-app"), change("remove", "network", "web")}})
-	if !strings.Contains(body, "1 change · 1 kept") || !strings.Contains(body, "data-host-kept") || !strings.Contains(body, "Down keeps it.") || strings.Contains(body, "Teardown removes it.") || !strings.Contains(body, "data-host-apply-button") {
+	body := renderReview(t, r, hostdeploy.ActionDown, false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("remove", "container", "web-app"), change("keep", "network", "web")}})
+	if !strings.Contains(body, "1 change · 1 kept") || !strings.Contains(body, "data-host-kept") || !strings.Contains(body, "Down keeps it. Teardown removes it.") || !strings.Contains(body, "data-host-apply-button") {
 		t.Fatalf("down review:\n%s", body)
 	}
 	if strings.Count(body, ">remove<") != 1 {
 		t.Fatalf("the network is still listed as removed:\n%s", body)
 	}
-	// A host whose teardown removes networks is said to.
-	r.host.Deletes = true
-	if body := renderReview(t, r, hostdeploy.ActionDown, false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("keep", "network", "web")}}); !strings.Contains(body, "Down keeps it. Teardown removes it.") {
-		t.Fatalf("down review on a current host:\n%s", body)
-	}
-	only := renderReview(t, r, hostdeploy.ActionDown, false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("remove", "network", "web")}})
+	only := renderReview(t, r, hostdeploy.ActionDown, false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("keep", "network", "web")}})
 	if strings.Contains(only, "data-host-apply-button") || !strings.Contains(only, "data-host-kept") {
 		t.Fatalf("a down that would only keep the network offers apply:\n%s", only)
 	}
 	// A down of a stack Brine never deployed, with only the network left, says
 	// there is nothing to do rather than pointing at containers it does not list.
-	raw, _ := protojson.Marshal(&agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("remove", "network", "web")}})
+	raw, _ := protojson.Marshal(&agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("keep", "network", "web")}})
 	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("c", 32), Stack: "web", Host: "h1", State: hostdeploy.StateReviewed, Action: hostdeploy.ActionDown, NotDeployedByBrine: true, Plan: raw}
 	d, err := reviewView(t.Context(), r.handler, rec, "")
 	if err != nil {

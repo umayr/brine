@@ -11,10 +11,6 @@ import (
 	"github.com/umayr/brine/dill/internal/secretfiles"
 )
 
-// APIVersion names the contract of this package. It changes when a caller
-// written for the previous version could misread a result.
-const APIVersion = "dill.host/1"
-
 // EngineKind is a supported container engine.
 type EngineKind string
 
@@ -119,10 +115,8 @@ func Open(ctx context.Context, options Options) (*Host, error) {
 // contexts and wait for Apply to return first.
 func (h *Host) Close() error { return h.state.Close() }
 
-// Info is what a Host can do. Callers check it instead of guessing from how an
-// operation fails.
+// Info is the engine a Host is on, and what that engine cannot do.
 type Info struct {
-	API    string     // APIVersion
 	Engine EngineKind // as opened
 	// EngineID tells engines apart. It decides which stack an unknown outcome
 	// blocks, and the review digest includes it. It is [EngineIdentity] of what
@@ -133,38 +127,7 @@ type Info struct {
 	// podman system reset, and two machines set up alike share it. Without a
 	// daemon ID or graph root, Info fails with [ReasonEngineUnavailable].
 	EngineID string
-	// Actions are those [Host.Apply] runs.
-	Actions []Action
 	// SecretFiles reports whether this engine can run stacks with secret
 	// files. Rootless and user-namespace engines cannot.
 	SecretFiles bool
-	// Checks reports that an Up is planned with [Plan.Checks] and applied only
-	// if none fails. A Plan without checks from a host that does not report it
-	// says nothing about them.
-	Checks bool
-	// PinnedImages reports that an Up takes [Request.Images] and that
-	// [Options.KeepImages] is honoured. An ID recorded on one engine means
-	// nothing on another: see EngineID.
-	PinnedImages bool
-	// Snapshots reports that an Up saves what a snapshot block says, and that
-	// [Request.SkipSnapshots] and [Host.Snapshots] are there.
-	Snapshots bool
-	// Restore reports that an Up takes [Request.Restore] and an Up or Start
-	// [Request.AcceptData].
-	Restore bool
-	// SnapshotRemoval reports that an Up takes [Request.RemoveSnapshots] and
-	// lists [Plan.Removals].
-	SnapshotRemoval bool
-	// DeleteVolumes reports that a Teardown takes [Request.DeleteVolumes].
-	DeleteVolumes bool
-	// Drafts reports that Plan takes [Request.Draft].
-	Drafts bool
-	// Moves reports that a stack can be moved from and to this host with its
-	// data, see [Host.SurveyMove].
-	Moves bool
-	// Files reports that a stack's data can be looked into, see [Host.FilePlaces].
-	Files bool
-	// Storage reports that containers are held back until their storage is
-	// there, and that [Host.Storage] looks for it.
-	Storage bool
 }

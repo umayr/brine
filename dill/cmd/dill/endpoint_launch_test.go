@@ -128,7 +128,7 @@ func TestDockerCommandsLaunchWithSDKEndpointAndID(t *testing.T) {
 	unsetEngineSocket(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/_ping") {
-			w.Header().Set("API-Version", "1.43")
+			w.Header().Set("API-Version", "1.45")
 			fmt.Fprint(w, "OK")
 			return
 		}

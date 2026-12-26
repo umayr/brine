@@ -15,9 +15,9 @@ import (
 	"github.com/umayr/brine/internal/testutil"
 )
 
-// lifecycleHost lists every action Dill's host package offers from v0.27.0 on.
+// lifecycleHost also takes secret files.
 func lifecycleHost() *fakeHost {
-	f := removalHost("up", "start", "stop", "restart", "down", "teardown")
+	f := removalHost()
 	f.deploy.SecretFiles = true
 	return f
 }
@@ -42,20 +42,6 @@ func (oneValue) Acquire(context.Context, secrets.Selector) (secrets.Value, error
 }
 func (oneValue) ManagedConnections() []secretproviders.Connection {
 	return []secretproviders.Connection{{ID: "vault", Kind: "Vault KV v2"}}
-}
-
-func TestEveryListedActionIsOffered(t *testing.T) {
-	s, _ := setup(t, lifecycleHost())
-	got, err := s.Actions(context.Background(), "h1")
-	want := []Action{ActionUp, ActionUpdate, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown}
-	if err != nil || len(got) != len(want) {
-		t.Fatalf("actions: %v %v", got, err)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("actions: %v", got)
-		}
-	}
 }
 
 // Start, restart and teardown send the project: Dill refuses them without it,

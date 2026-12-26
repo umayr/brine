@@ -51,7 +51,9 @@ type serviceRow struct {
 	ID, Name, Service, Image, Tag string
 	Ports                         []string
 	Mark, MarkLabel, Raw          string
-	Href, LogsHref                string
+	// Says is what is wrong, after the service's name: "was killed".
+	Says           string
+	Href, LogsHref string
 	// State is the reported state, and Restarts empty when not reported.
 	State, Restarts string
 	// Base is where start, stop and restart are posted; empty when the row
@@ -127,20 +129,21 @@ func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hos
 		containers, v.Stale, v.StaleAt = on.stale[name], on.stale != nil, on.staleAt
 		v.StaleText = on.words
 	}
-	containers = h.namedImages(h.Deploys.MarkWaiting(stack, containers))
+	containers = h.namedImages(h.Deploys.Marked(stack, containers))
 	prefix := ""
 	if stack.Host != "" {
 		prefix = "/hosts/" + url.PathEscape(stack.Host)
 	}
-	stopped := h.Deploys.StoppedByBrine(stack)
 	toRow := func(c engine.ContainerInfo) serviceRow {
 		cv := newContainerView(c, name)
 		id := url.PathEscape(c.ID)
 		out := serviceRow{ID: c.ID, Name: strings.TrimPrefix(c.Name, "/"), Service: cv.Service, Image: c.Image, Tag: imageTag(c.Image),
-			Ports: c.Ports, Running: cv.Running, Problem: cv.Problem && serviceMark(c, stopped) != levelOff, Stale: v.Stale, State: c.State, Restarts: cv.Restarts,
+			Ports: c.Ports, Running: cv.Running, Problem: cv.Problem, Stale: v.Stale, State: c.State, Restarts: cv.Restarts,
 			Href: prefix + "/containers/" + id, LogsHref: "/stacks/" + url.PathEscape(name) + "?tab=logs&service=" + url.QueryEscape(strings.TrimPrefix(c.Name, "/"))}
 		cl := classifyContainer(c)
-		out.Mark = serviceMark(c, stopped)
+		out.Mark = serviceMark(c)
+		_, _, words := containerSays(c)
+		out.Says = saidOfOne[words]
 		out.MarkLabel = out.Service + " " + strings.ToLower(cl.Label)
 		if cl.Class != "running" || v.Stale {
 			out.Raw = strings.TrimSpace(cmp.Or(c.Status, c.State) + healthNote(c) + restartNote(c))
@@ -167,7 +170,7 @@ func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hos
 			v.Services = append(v.Services, serviceView{Name: row.Service})
 		}
 		v.Services[i].Rows = append(v.Services[i].Rows, row)
-		pipList = append(pipList, pip{State: pipState(c, v.Stale, stopped), Name: row.Service})
+		pipList = append(pipList, pip{State: pipState(c, v.Stale), Name: row.Service})
 	}
 	for _, c := range containers {
 		if !slices.ContainsFunc(shown, func(s engine.ContainerInfo) bool { return s.ID == c.ID }) {
@@ -229,11 +232,11 @@ func (h *stackPages) stackOverviewOf(r *http.Request, stack *store.Stack, on hos
 }
 
 // pipState is containerSays' reading, or stale.
-func pipState(c engine.ContainerInfo, stale, stopped bool) string {
+func pipState(c engine.ContainerInfo, stale bool) string {
 	if stale {
 		return "stale"
 	}
-	state, _, _ := containerSays(c, stopped)
+	state, _, _ := containerSays(c)
 	return state
 }
 
@@ -247,7 +250,7 @@ func serviceNews(v stackOverview) []stackAlert {
 	more := 0
 	for _, s := range v.Services {
 		i := slices.IndexFunc(s.Rows, func(r serviceRow) bool { return r.Mark == levelWrong || r.Mark == levelUnknown })
-		if i < 0 || strings.HasSuffix(s.Rows[i].MarkLabel, " set aside") {
+		if i < 0 || s.Rows[i].Says == "" {
 			continue
 		}
 		if len(out) == serviceAlerts {
@@ -255,18 +258,7 @@ func serviceNews(v stackOverview) []stackAlert {
 			continue
 		}
 		row := s.Rows[i]
-		text := strings.TrimPrefix(row.MarkLabel, row.Service+" ")
-		switch text {
-		case "unhealthy", "restarting":
-			text = "is " + text
-		case "failed":
-			text = "crashed"
-		case "unknown":
-			text = "state not known"
-		case "waiting for storage":
-			text = "waits for its storage"
-		}
-		a := stackAlert{Level: row.Mark, Subject: s.Name, Href: row.Href, Text: text, Tip: row.Raw,
+		a := stackAlert{Level: row.Mark, Subject: s.Name, Href: row.Href, Text: row.Says, Tip: row.Raw,
 			Links: []alertAction{{Label: "Logs", Href: row.LogsHref, Aria: "Logs of " + s.Name}}}
 		if row.Base != "" {
 			a.Buttons = []alertButton{{Kind: "restart", Label: "Restart", URL: row.Base + "/restart", Aria: "Restart " + row.Name}}
@@ -307,7 +299,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 			a := stackAlert{Level: levelUnknown, ID: "stack-host-silent", Subject: host.Name, Href: hostPage, Text: "does not answer", Tip: hostDownText(host) + " What is shown is what it last reported.",
 				Links: []alertAction{{Label: "Ask again", Href: "/stacks/" + url.PathEscape(stack.Name)}, {Label: "Host", Href: hostPage}}}
 			if host.Refused != "" {
-				a.Text = "was refused"
+				a.Text = "was refused: " + host.RefusedNote
 			} else {
 				a.At, a.AtLabel = host.LastSeen, "last seen"
 			}
@@ -317,7 +309,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 		}
 	}
 	if d.HostActionsUnknown && d.Silent == "" && d.CanRun() {
-		out = append(out, stackAlert{Level: levelUnknown, Subject: d.HostName, Text: "could not be asked what it offers, so only Plan is shown"})
+		out = append(out, stackAlert{Level: levelUnknown, Subject: d.HostName, Text: "cannot deploy now or could not be asked, so only Plan is shown"})
 	}
 	// A note of an unresolved request is what the last attempt's alert says.
 	if d.HostNote != "" && !(d.HostPending && d.LastAttempt != nil && d.LastAttempt.record.Unresolved()) {
@@ -359,6 +351,8 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 			Tip: "Triggers, schedules, auto-deploy, updates, jobs and tokens are refused until then, a scheduled stop too, so the app keeps running. A change of the files after Plan needs another one. Stop here still works.", Buttons: planButtons("plan", "Plan")}
 		if errors.Is(held, hostdeploy.ErrMovedSource) {
 			a.ID, a.Text = "stack-moved-source", "Its repository has another address, branch or folder. Nothing deploys it on its own until a person has applied its plan and that succeeded."
+		} else if errors.Is(held, hostdeploy.ErrRestoredSource) {
+			a.ID, a.Text = "stack-restored-source", "An earlier version of its files was restored. Nothing deploys it on its own until a person has applied its plan and that succeeded."
 		} else if !errors.Is(held, hostdeploy.ErrAgentSource) {
 			a.Level, a.Text = levelUnknown, "Whether an agent wrote its source cannot be read, so nothing deploys it on its own."
 		}

@@ -146,7 +146,7 @@ func secretRequirements(ctx context.Context, c agentapi.HostServiceClient, stack
 // before a deploy, and starts nothing: a reboot clears the files of stacks on
 // this machine while their containers come back.
 func (s *Service) RewriteSecrets(ctx context.Context, in PlanInput) error {
-	c, desc, err := s.describe(ctx, in.Host, ActionUp)
+	c, desc, err := s.describe(ctx, in.Host)
 	if err != nil {
 		return err
 	}
@@ -177,7 +177,7 @@ func (s *Service) TypeSecret(ctx context.Context, in PlanInput, name string, rev
 		return secretfiles.ErrBusy
 	}
 	defer unlock()
-	c, desc, err := s.describe(ctx, in.Host, ActionUp)
+	c, desc, err := s.describe(ctx, in.Host)
 	if err != nil {
 		return err
 	}
@@ -287,7 +287,7 @@ func (s *Service) RemoveSecretFiles(ctx context.Context, stack, host string) err
 	if n, err := s.SecretFilesWritten(stack, host); err != nil || n == 0 {
 		return err
 	}
-	c, desc, err := s.describe(ctx, host, ActionDown)
+	c, desc, err := s.describe(ctx, host)
 	if err != nil {
 		return err
 	}

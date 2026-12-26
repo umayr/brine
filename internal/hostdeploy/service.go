@@ -9,16 +9,11 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 )
-
-// DeployAPI is the only host.Info API version Brine has been tested with.
-const DeployAPI = "dill.host/1"
 
 // Errors that the pages show in their own words.
 var (
@@ -39,8 +34,8 @@ var (
 	ErrNeedsTakeOver      = errors.New("this stack was not deployed by Brine; confirm taking it over")
 	ErrTakeOverLabel      = errors.New("the running containers use Dill's secret broker or secret-enabled labels; taking them over is not supported")
 	ErrNotReviewed        = errors.New("the request was already sent or no longer exists")
-	// ErrActionUnavailable means the host does not list the action, so Brine does not offer it.
-	ErrActionUnavailable = errors.New("this host does not offer that action")
+	// ErrActionUnavailable refuses an action Brine does not know.
+	ErrActionUnavailable = errors.New("there is no such action")
 	// ErrConfirmStack refuses a teardown, restore or other change of data without
 	// the stack's exact name typed. It is checked here, on the server, for every caller.
 	ErrConfirmStack = errors.New("the stack's exact name must be typed to confirm this")
@@ -64,9 +59,6 @@ var protoActions = map[Action]agentapi.DeployAction{
 	ActionJob:      agentapi.DeployAction_DEPLOY_ACTION_JOB,
 	ActionRecover:  agentapi.DeployAction_DEPLOY_ACTION_RECOVER,
 }
-
-// offeredActions is the order the actions are offered in.
-var offeredActions = []Action{ActionUp, ActionUpdate, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown, ActionJob, ActionRecover}
 
 // IsDeploy reports whether the action deploys the project: up, or an update.
 // Both are Dill's up, so they need the same files, checks and review, and a
@@ -131,20 +123,7 @@ func (e *BlockedError) Error() string {
 }
 
 // Refused is Dill's refusal, as a value.
-type Refused struct {
-	Refusal *agentapi.Refusal
-	// Upgrade says, when the recipe was refused by an agent of an older
-	// release than this Brine, that upgrading it may be what is needed.
-	Upgrade string
-}
-
-// upgradeHint is Refused.Upgrade for a refusal to read the recipe.
-func upgradeHint(reason Reason, agent, brine string) string {
-	if reason != host.ReasonInvalidConfig && reason != host.ReasonEvaluationFailed || !hosts.OlderRelease(agent, brine) {
-		return ""
-	}
-	return "This host's agent runs Brine " + agent + ", older than this Brine (" + brine + "), and may not know everything in the stack file: upgrade the agent"
-}
+type Refused struct{ Refusal *agentapi.Refusal }
 
 // Reason is Dill's code for the refusal.
 func (e *Refused) Reason() Reason { return Reason(e.Refusal.GetReason()) }
@@ -208,8 +187,6 @@ type Deps struct {
 	// The rest is nil where a Brine has none of it.
 
 	Secrets *secretfiles.Manager
-	// BrineVersion is this Brine's release, to say when an agent is older.
-	BrineVersion string
 	// Journal hears each request Apply sends.
 	Journal Journal
 	// BackupJob is the job of the stack's backup schedule, "" without one.

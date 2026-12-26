@@ -99,7 +99,7 @@ func TestImageRowsUsedBy(t *testing.T) {
 		{"matched by tag or ID, stacks deduplicated", containers, nil, []string{">shop<", "scratch", "unused"}, []string{"Unavailable"}},
 		{"an image Docker names in short", []engine.ContainerInfo{{Name: "long", Image: "docker.io/example/idle:1"}, {Name: "bare", Image: "example/app"}}, nil, []string{"long", "bare", "unused"}, []string{"Unavailable"}},
 		{"an image named by its digest", []engine.ContainerInfo{byID}, nil, []string{"pinned", "unused"}, []string{"Unavailable"}},
-		{"an older host's container of an unknown image", append(containers, pinned), nil, []string{">shop<", "Unavailable"}, []string{"unused"}},
+		{"a container of an unknown image", append(containers, pinned), nil, []string{">shop<", "Unavailable"}, []string{"unused"}},
 		{"unreadable containers never mean unused", nil, errors.New("down"), []string{"Unavailable"}, []string{"unused"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

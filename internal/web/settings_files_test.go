@@ -10,33 +10,32 @@ import (
 )
 
 func TestWhichHostsCanOpenFiles(t *testing.T) {
-	described := func(access agentapi.Access, deploy bool, features ...agentapi.Feature) *agentapi.DescribeResponse {
-		d := &agentapi.DescribeResponse{Access: access, Features: features, Engine: &agentapi.EngineInfo{Id: "docker:x"}}
+	described := func(access agentapi.Access, deploy bool) *agentapi.DescribeResponse {
+		d := &agentapi.DescribeResponse{Access: access, Engine: &agentapi.EngineInfo{Id: "docker:x"}}
 		if deploy {
-			d.Deploy = &agentapi.DeployInfo{Api: hostdeploy.DeployAPI}
+			d.Deploy = &agentapi.DeployInfo{}
 		}
 		return d
 	}
-	const deploy, files = agentapi.Access_ACCESS_DEPLOY, agentapi.Feature_FEATURE_FILES
+	const deploy = agentapi.Access_ACCESS_DEPLOY
 	dir := &hosttest.DeployDir{Listed: []hosts.Host{
-		{ID: "new", Description: described(deploy, true, files)},
-		{ID: "old", Description: described(deploy, true)},
+		{ID: "new", Description: described(deploy, true)},
 		{ID: "reads", Description: described(agentapi.Access_ACCESS_READ_ONLY, false)},
 		{ID: "starting", Description: described(deploy, false)},
 		{ID: "unseen"},
-		{ID: "refused", Refused: "it is Brine's own", Description: described(deploy, true, files)},
+		{ID: "refused", Refused: "it is Brine's own", Description: described(deploy, true)},
 	}}
 	h := newHandler(t, Deps{})
 	h.fleet = h.hosts.newHostsAccess(dir, nil)
 	enableDeploys(t, h, hosttest.Requests(nil, hostdeploy.NewStore(t.TempDir())), false)
-	want := map[string]string{"new": "", "old": "Its agent cannot do this. Update it first.", "reads": "Its agent has no deploy access.", "starting": "Its agent or engine is not ready.",
+	want := map[string]string{"new": "", "reads": "Its agent has no deploy access.", "starting": "Its agent or engine is not ready.",
 		"unseen": "Not connected, so whether it can is not known.", "refused": "Not connected, so whether it can is not known."}
-	got := h.files.fileHosts(t.Context(), hostdeploy.FileSettings{Hosts: []string{"old"}})
+	got := h.files.fileHosts(t.Context(), hostdeploy.FileSettings{Hosts: []string{"new"}})
 	if len(got) != len(want) {
 		t.Fatal(got)
 	}
 	for _, host := range got {
-		if host.Why != want[host.ID] || host.On != (host.ID == "old") {
+		if host.Why != want[host.ID] || host.On != (host.ID == "new") {
 			t.Errorf("%+v", host)
 		}
 	}

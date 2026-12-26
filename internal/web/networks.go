@@ -5,7 +5,6 @@ import (
 	"log"
 	"net/http"
 	"net/netip"
-	"slices"
 	"strings"
 	"time"
 
@@ -47,8 +46,6 @@ func networksOff(h hosts.Host) string {
 	switch {
 	case !h.Connected:
 		return "This host is not connected."
-	case !slices.Contains(h.Description.GetFeatures(), agentapi.Feature_FEATURE_NETWORKS):
-		return "Update this host's agent to make or remove networks."
 	case h.Description.GetAccess() != agentapi.Access_ACCESS_DEPLOY:
 		return "This host's agent is read-only."
 	}
@@ -64,7 +61,7 @@ func (h *objectPages) localNetworks(r *http.Request, inv *engine.ResourceInvento
 		list.Off = "Networks can be changed only through Brine's own agent, which is not running."
 		return list
 	}
-	if local.Connected && slices.Contains(local.Description.GetFeatures(), agentapi.Feature_FEATURE_NETWORKS) {
+	if local.Connected {
 		read := hostengine.New(h.Deploys.Requests.Dir, hostdeploy.LocalHost).ReadResourceInventory(r.Context())
 		inv.Networks, inv.AttachmentsComplete = read.Networks, read.AttachmentsComplete && inv.AttachmentsComplete
 	}

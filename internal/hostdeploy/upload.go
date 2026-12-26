@@ -5,8 +5,6 @@ import (
 	"crypto/sha256"
 	"io"
 
-	"google.golang.org/grpc/status"
-
 	"github.com/umayr/brine/internal/agentapi"
 )
 
@@ -35,7 +33,7 @@ func (s *Service) planUpload(ctx context.Context, c agentapi.HostServiceClient, 
 
 func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in PlanInput) (_ *agentapi.UploadProjectResponse, err error) {
 	defer func() {
-		if uploadBusy(err) {
+		if agentapi.ReasonOf(err) == agentapi.ReasonBusy {
 			err = ErrHostBusy
 		}
 	}()
@@ -84,18 +82,6 @@ func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in P
 }
 
 const chunkSize = 256 << 10
-
-// uploadBusy reports whether an agent refused an upload because others are
-// running. Releases up to v0.19 say so as a limit, by these words.
-func uploadBusy(err error) bool {
-	switch agentapi.ReasonOf(err) {
-	case agentapi.ReasonBusy:
-		return true
-	case agentapi.ReasonLimitExceeded:
-		return status.Convert(err).Message() == "too many uploads are running"
-	}
-	return false
-}
 
 // uploadError prefers the agent's own answer to the bare end of the stream.
 func uploadError(stream agentapi.HostService_UploadProjectClient, sendErr error) error {

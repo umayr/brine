@@ -132,7 +132,7 @@ func TestGoBackNeedsTheImages(t *testing.T) {
 	record := &Record{Host: "h1", EngineID: "e", State: StateRecorded, Outcome: OutcomeSucceeded, SnapshotID: "s", ArchiveDigest: "d",
 		Plan:   encode(&agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Services: []string{"web"}}}}}),
 		Result: encode(&agentapi.DeployResult{Resources: []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Service: "web"}, State: "done", ImageId: "sha256:ran"}}})}
-	g := &GoBacks{host: "h1", engine: "e", support: Support{PinnedImages: true}, snapshots: map[string]string{"s": "d"}}
+	g := &GoBacks{host: "h1", engine: "e", snapshots: map[string]string{"s": "d"}}
 	for _, images := range []ImagePresence{nil, {"ran": true}} {
 		g.images = images
 		if _, _, err := g.Images(record); err != nil {

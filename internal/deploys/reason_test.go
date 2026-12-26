@@ -24,8 +24,6 @@ func TestReasons(t *testing.T) {
 			"pull_login_required: example.com/a:1 (example.com refused it, and no saved login was used)"},
 		{&PullError{Image: "example.com/a:1", Login: true, Registry: "example.com", Saved: true}, "deploy_refused",
 			"pull_login_required: example.com/a:1 (example.com refused the saved login, or it has no access to this image)"},
-		{&PlatformLoginError{Platform: []string{"db"}, Login: []string{"web"}}, "deploy_refused",
-			"platform_with_registry_login: platform set by db; registry login needed by web; pull the images on the host first, then deploy"},
 		{hostdeploy.ErrHostBusy, "host_busy", "host_busy: the host is busy with other uploads; try again"},
 		{hostdeploy.ErrNotReady, "host_not_ready", "host_not_ready: try again"},
 		{hosts.ErrChecking, "host_unavailable", "host_not_ready: try again"},

@@ -249,8 +249,7 @@ func (h *consolePages) attachConsole(w http.ResponseWriter, r *http.Request, id,
 	}
 	defer log.Printf("%s attachment closed actor=%q container=%s", what, actor, id)
 	// "ready resizable" lets the browser fit the terminal to its box and send its
-	// size; after a plain "ready" (an agent older than resizing) the browser keeps
-	// the shell's fixed 80x24.
+	// size; after a plain "ready" the browser keeps the shell's fixed 80x24.
 	ready := "ready"
 	if _, ok := stream.(engine.ConsoleResizer); ok {
 		ready = "ready resizable"

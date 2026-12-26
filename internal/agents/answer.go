@@ -232,7 +232,7 @@ func refusal(err error) (why, detail string) {
 	switch {
 	case errors.As(err, &problem):
 		return problem.Why, ""
-	case errors.Is(err, hostdeploy.ErrDraftsUnsupported), errors.Is(err, hostdeploy.ErrStackOnHost), errors.Is(err, hostdeploy.ErrHostBusy):
+	case errors.Is(err, hostdeploy.ErrStackOnHost), errors.Is(err, hostdeploy.ErrHostBusy):
 		return err.Error(), ""
 	case errors.As(err, &refused):
 		switch reason := refused.Refusal.GetReason(); host.Reason(reason) {

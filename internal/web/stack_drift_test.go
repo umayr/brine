@@ -254,7 +254,6 @@ func TestDriftWhileADeployRuns(t *testing.T) {
 // drift: Dill would start the stack again because Brine stopped it.
 func TestDriftAfterABrineStop(t *testing.T) {
 	r := deployedRig(t)
-	r.host.Actions = []string{"up", "stop"}
 	r.host.Verb = "none"
 	if body := r.drift(t, ""); !strings.Contains(body, `data-drift="matches"`) {
 		t.Fatalf("before: %s", body)

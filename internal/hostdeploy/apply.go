@@ -117,7 +117,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, desc, err := s.describe(ctx, rec.Host, rec.ActionName())
+	client, desc, err := s.describe(ctx, rec.Host)
 	if err != nil {
 		return nil, err
 	}
@@ -127,20 +127,6 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	req, err := s.Request(rec, in.Variables)
 	if err != nil {
 		return nil, err
-	}
-	// Likewise the images: without them it would deploy by tag.
-	if pinned(req) && !supportOf(desc).PinnedImages {
-		return nil, ErrPinnedUnsupported
-	}
-	// Likewise what it saves, restores, accepts or removes: an older agent
-	// ignores them.
-	if err := snapshotPlanError(desc.GetDeploy(), req); err != nil {
-		return nil, err
-	}
-	// Asked again: the agent may have been replaced by an older one since the
-	// review, and it would run this without the rollback.
-	if req.GetRollback() && !recovers(desc.GetDeploy()) {
-		return nil, ErrRollbackUnsupported
 	}
 	plan, err := PlanOf(rec)
 	if err != nil {
@@ -231,11 +217,6 @@ func (s *Service) Request(r *Record, vars map[string]string) (*agentapi.DeployRe
 	}
 	req.Recipe.Variables = vars
 	return req, nil
-}
-
-// pinned reports whether the request names the images to run.
-func pinned(req *agentapi.DeployRequest) bool {
-	return len(req.GetImages())+len(req.GetJobImages()) > 0
 }
 
 func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack string, apply *agentapi.ApplyRequest, run *Run, done func(*Record)) {

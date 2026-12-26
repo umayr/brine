@@ -51,6 +51,7 @@ step() {
     grep -c -- '--- PASS: TestBrinesOwnAgent' "$log"
     rm -f "$log"
     ;;
+  release-files) release_files ;; # Docker only runs them; VERSION names them
   e2e-harness) python3 -m unittest discover -s tests/e2e -v ;;
   e2e-docker)
     python3 tests/e2e/run.py --docker-context "$E2E_CONTEXT" --logs "$E2E_LOGS" \
@@ -76,6 +77,19 @@ step() {
   *) echo "no step $1" >&2 && return 2 ;;
   esac
 }
+
+# What a release attaches, and that this machine's programs work alone: in a
+# container with nothing in it and no network.
+release_files() (
+  make dist
+  arch=$(go env GOARCH)
+  version=$("bin/dist/dill-linux-$arch" version)
+  test "$version" != dev
+  test "$version" = "${VERSION:-$version}"
+  docker run --rm --network none -v "$PWD/bin/dist:/dist:ro" -v "$PWD/scripts/check-release-files.sh:/check.sh:ro" \
+    debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 \
+    bash /check.sh "$arch" "$version" "$(python3 dill/scripts/install-pkl.py --version)"
+)
 
 # The image's own health check follows --port, not 8080.
 health_follows_port() (

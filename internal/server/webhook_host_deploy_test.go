@@ -72,10 +72,10 @@ type syntheticHost struct {
 	// gate, when set, holds Apply's answer until it is closed.
 	gate chan struct{}
 	mu   sync.Mutex
-	// actions is what Describe lists; up, with recover and so rollback, when
-	// empty.
-	actions []string
-	last    *agentapi.DeployRequest
+	last *agentapi.DeployRequest
+	// readOnly is a host without deploy access, and refused one that Brine does
+	// not use, as an agent of another version.
+	readOnly, refused bool
 	// features are what Describe lists, pull is an image every plan pulls, and
 	// logins are those the last Apply came with.
 	features []agentapi.Feature
@@ -89,8 +89,6 @@ type syntheticHost struct {
 	volumes     []*agentapi.Volume
 	// resources are what Apply's result says of each.
 	resources []*agentapi.ResourceResult
-	// removal says the host deletes expired snapshots.
-	removal bool
 	// images are the plan's; without them the agent is one that reports none.
 	images *agentapi.PlanImages
 	// status is the outcome Status reports; "" has no record of the request.
@@ -168,7 +166,7 @@ func TestTriggeredDeployStillRunningIsNotUnknown(t *testing.T) {
 }
 
 func (h *syntheticHost) ListResources(context.Context, *agentapi.ListResourcesRequest, ...grpc.CallOption) (*agentapi.ListResourcesResponse, error) {
-	return &agentapi.ListResourcesResponse{Volumes: &agentapi.Volumes{Items: h.volumes, StacksReported: true}}, nil
+	return &agentapi.ListResourcesResponse{Volumes: &agentapi.Volumes{Items: h.volumes}}, nil
 }
 
 func (h *syntheticHost) ListDataSnapshots(context.Context, *agentapi.ListDataSnapshotsRequest, ...grpc.CallOption) (*agentapi.ListDataSnapshotsResponse, error) {
@@ -177,15 +175,12 @@ func (h *syntheticHost) ListDataSnapshots(context.Context, *agentapi.ListDataSna
 
 func (h *syntheticHost) appliesNow() int { h.mu.Lock(); defer h.mu.Unlock(); return h.applies }
 
-func (h *syntheticHost) listed() []string {
-	if len(h.actions) == 0 {
-		return []string{"up", "recover"}
-	}
-	return h.actions
-}
-
 func (h *syntheticHost) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
-	return &agentapi.DescribeResponse{Features: h.features, Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: h.listed(), SnapshotRemoval: h.removal}}, nil
+	d := &agentapi.DescribeResponse{Access: agentapi.Access_ACCESS_DEPLOY, Features: h.features, Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{}}
+	if h.readOnly {
+		d.Access, d.Deploy = agentapi.Access_ACCESS_READ_ONLY, nil
+	}
+	return d, nil
 }
 func (h *syntheticHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
 	if h.unlisted {
@@ -253,6 +248,9 @@ func (d syntheticDir) Client(id string) (agentapi.HostServiceClient, error) {
 	if id != "h1" {
 		return nil, hosts.ErrNotFound
 	}
+	if d.host.refused {
+		return nil, &hosts.RefusedError{Reason: "another version"}
+	}
 	return d.host, nil
 }
 
@@ -303,7 +301,7 @@ func TestHostTriggerDeploysThroughTheReviewedPath(t *testing.T) {
 	for _, o := range opts {
 		if o.TargetID == tr.TargetID && o.TargetName == "edge" {
 			found = true
-			if strings.Join(o.Actions, ",") != "plan,deploy,update" {
+			if strings.Join(o.Actions, ",") != "plan,deploy,update,start,stop,restart" {
 				t.Fatalf("actions: %v", o.Actions)
 			}
 		}
@@ -495,7 +493,6 @@ func TestHostTriggerRefusesAnEngineMismatch(t *testing.T) {
 		t.Fatalf("mismatch: %+v plans=%d applies=%d", got, host.plans, host.applies)
 	}
 	// Stop is not gated, as locally: a wrong recipe can still be stopped.
-	host.actions = []string{"up", "stop", "down"}
 	tr.Action = "stop"
 	if got := run(d, tr, "two"); got.Reason == "engine_mismatch" || got.Status != "completed" || host.applies != 1 {
 		t.Fatalf("stop on a mismatch: %+v applies=%d", got, host.applies)
@@ -523,8 +520,8 @@ func TestHostTriggerRefusesUnknownActionsAndStaleTargets(t *testing.T) {
 	}
 }
 
-// Stop is offered, and runs, only when the host lists it.
-func TestHostTriggerStopFollowsTheHostsList(t *testing.T) {
+// Stop, start and restart are offered, and run, only where the host allows deploys.
+func TestHostTriggerLifecycleFollowsTheHostsAccess(t *testing.T) {
 	_, d, host, tr := hostAutomationRig(t)
 	ctx := context.Background()
 	tr.Action = "stop"
@@ -543,34 +540,22 @@ func TestHostTriggerStopFollowsTheHostsList(t *testing.T) {
 		}
 		return nil
 	}
+	host.readOnly = true
 	if got := strings.Join(options(), ","); got != "plan,deploy,update" {
-		t.Fatalf("options for a host that lists up only: %s", got)
+		t.Fatalf("options for a read-only host: %s", got)
 	}
-	if got := run(d, tr, "unlisted"); got.Status != "rejected" || got.Reason != "action_unavailable" || host.plans != 0 || host.applies != 0 {
-		t.Fatalf("unlisted stop: %+v plans=%d applies=%d", got, host.plans, host.applies)
+	if got := run(d, tr, "read-only"); got.Status != "rejected" || host.plans != 0 || host.applies != 0 {
+		t.Fatalf("stop on a read-only host: %+v plans=%d applies=%d", got, host.plans, host.applies)
 	}
-	host.actions = []string{"up", "stop", "down"}
-	if got := strings.Join(options(), ","); got != "plan,deploy,update,stop" {
-		t.Fatalf("options for a host that lists stop: %s", got)
-	}
-	got := run(d, tr, "listed")
-	if got.Status != "completed" || got.Outcome != "success" || host.applies != 1 || host.last.GetAction() != agentapi.DeployAction_DEPLOY_ACTION_STOP {
-		t.Fatalf("listed stop: %+v applies=%d last=%v", got, host.applies, host.last)
-	}
-	// Start and restart follow the list the same way.
-	tr.Action = "start"
-	if got := run(d, tr, "unlisted-start"); got.Status != "rejected" || got.Reason != "action_unavailable" || host.applies != 1 {
-		t.Fatalf("unlisted start: %+v applies=%d", got, host.applies)
-	}
-	host.actions = []string{"up", "start", "stop", "restart", "down", "teardown"}
+	host.readOnly = false
 	if got := strings.Join(options(), ","); got != "plan,deploy,update,start,stop,restart" {
-		t.Fatalf("options for a host that lists start and restart: %s", got)
+		t.Fatalf("options: %s", got)
 	}
-	for i, action := range []string{"start", "restart"} {
+	for i, action := range []string{"stop", "start", "restart"} {
 		tr.Action = action
-		got := run(d, tr, "listed-"+action)
-		if got.Status != "completed" || host.applies != 2+i || host.last.GetAction().String() != "DEPLOY_ACTION_"+strings.ToUpper(action) {
-			t.Fatalf("listed %s: %+v applies=%d last=%v", action, got, host.applies, host.last.GetAction())
+		got := run(d, tr, action)
+		if got.Status != "completed" || got.Outcome != "success" || host.applies != 1+i || host.last.GetAction().String() != "DEPLOY_ACTION_"+strings.ToUpper(action) {
+			t.Fatalf("%s: %+v applies=%d last=%v", action, got, host.applies, host.last.GetAction())
 		}
 	}
 }

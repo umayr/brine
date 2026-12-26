@@ -52,7 +52,7 @@ func TestDockerCLITrimsSocketHostWhitespace(t *testing.T) {
 	var hits atomic.Int32
 	endpoint := fakeUnixEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		hits.Add(1)
-		w.Header().Set("API-Version", "1.43")
+		w.Header().Set("API-Version", "1.45")
 		fmt.Fprint(w, "OK")
 	}))
 	for _, suffix := range []string{" ", "\u00a0", "\u2003"} {
@@ -130,7 +130,7 @@ func TestExplicitSocketPinsSDKAndSubprocesses(t *testing.T) {
 				w.Header().Set("Content-Type", "application/json")
 				switch {
 				case strings.HasSuffix(r.URL.Path, "/_ping"):
-					w.Header().Set("API-Version", "1.43")
+					w.Header().Set("API-Version", "1.45")
 					w.Header().Set("Libpod-API-Version", "5.0.0")
 					fmt.Fprint(w, "OK")
 				case strings.HasSuffix(r.URL.Path, "/containers/json"):
@@ -249,7 +249,7 @@ func TestEngineCLIIsStoppedWithDill(t *testing.T) {
 			t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
 			selected := fakeUnixEngine(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				w.Header().Set("API-Version", "1.43")
+				w.Header().Set("API-Version", "1.45")
 				w.Header().Set("Libpod-API-Version", "5.0.0")
 				if strings.HasSuffix(r.URL.Path, "/containers/custom/json") {
 					fmt.Fprint(w, `{"Id":"immutable-id","Name":"/custom","Config":{"Image":"image","Labels":{"dill.managed":"true","dill.stack":"stack","dill.service":"app"}},"State":{"Running":true,"Status":"running"},"HostConfig":{},"NetworkSettings":{"Ports":{}}}`)

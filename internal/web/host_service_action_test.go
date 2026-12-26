@@ -39,7 +39,7 @@ func managedService(name, service string, labels map[string]string) engine.Conta
 	return c
 }
 
-func newServiceRig(t *testing.T, access agentapi.Access, actions []string) *serviceRig {
+func newServiceRig(t *testing.T, access agentapi.Access) *serviceRig {
 	t.Helper()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", managedService("app-web", "web", nil))
@@ -50,7 +50,7 @@ func newServiceRig(t *testing.T, access agentapi.Access, actions []string) *serv
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "app", "amends \"x\"\n")
 	testutil.OK(t, st.SetHost("app", id))
-	dh := &hosttest.DeployHost{Actions: actions}
+	dh := &hosttest.DeployHost{}
 	dir := &hosttest.DeployDir{Host: dh, Listed: []hosts.Host{{ID: id, Name: "alpha", Connected: true}}}
 	useStacks(t, rig.handler, st)
 	enableDeploys(t, rig.handler, hosttest.Requests(dir, hostdeploy.NewStore(t.TempDir())), false)
@@ -62,7 +62,7 @@ func newServiceRig(t *testing.T, access agentapi.Access, actions []string) *serv
 // host's agent for its one service, planned and applied as the stack's own
 // actions are. The emergency stop still goes to the engine, and nothing else does.
 func TestManagedContainerOnAHostGoesThroughTheAgent(t *testing.T) {
-	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY, allActions)
+	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY)
 	for container, verb := range map[string]string{r.web: "restart", r.old: "start"} {
 		detail := r.detail(r.id, container)
 		if !strings.Contains(detail, `hx-post="/web/hosts/`+r.id+`/containers/`+container+`/`+verb+`?view=state"`) || strings.Contains(detail, ">"+textManaged+"<") {
@@ -103,14 +103,13 @@ func TestManagedContainerOnAHostStaysDillsUnlessBrineDeploysItThere(t *testing.T
 		code    int
 		text    string
 	}{
-		"the agent does not list the action": {func(r *serviceRig) { r.deploy.Actions = []string{"up", "stop"} }, http.StatusConflict, "Nothing was sent"},
-		"the agent refuses the plan":         {func(r *serviceRig) { r.deploy.Refusal = &agentapi.Refusal{Reason: "stack_busy"} }, http.StatusConflict, "stack_busy"},
-		"the stack deploys to another host":  {func(r *serviceRig) { _ = r.store.SetHost("app", "elsewhere") }, http.StatusConflict, textManaged},
-		"the stack deploys to this machine":  {func(r *serviceRig) { _ = r.store.SetHost("app", "") }, http.StatusConflict, textManaged},
-		"the stack is not Brine's":           {func(r *serviceRig) { _ = r.store.Delete("app") }, http.StatusConflict, textManaged},
+		"the agent refuses the plan":        {func(r *serviceRig) { r.deploy.Refusal = &agentapi.Refusal{Reason: "stack_busy"} }, http.StatusConflict, "stack_busy"},
+		"the stack deploys to another host": {func(r *serviceRig) { _ = r.store.SetHost("app", "elsewhere") }, http.StatusConflict, textManaged},
+		"the stack deploys to this machine": {func(r *serviceRig) { _ = r.store.SetHost("app", "") }, http.StatusConflict, textManaged},
+		"the stack is not Brine's":          {func(r *serviceRig) { _ = r.store.Delete("app") }, http.StatusConflict, textManaged},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY, allActions)
+			r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY)
 			tc.prepare(r)
 			w := r.post(action(r.id, r.web, "restart"), nil)
 			if w.Code != tc.code || !strings.Contains(w.Body.String(), tc.text) || r.deploy.Applies != 0 || len(r.eng.Changes()) != 0 {
@@ -125,7 +124,7 @@ func TestManagedContainerOnAHostStaysDillsUnlessBrineDeploysItThere(t *testing.T
 		"an invalid service": {"dill.service": "../x"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY, allActions)
+			r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY)
 			c := managedService("odd", "web", labels)
 			c.Stack = labels["dill.stack"]
 			if c.Stack == "" {
@@ -143,7 +142,7 @@ func TestManagedContainerOnAHostStaysDillsUnlessBrineDeploysItThere(t *testing.T
 // Only the owner's browser session, on a host with deploy access that is
 // connected, may run a service action; a denied request sends nothing.
 func TestManagedContainerOnAHostKeepsItsDenials(t *testing.T) {
-	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY, allActions)
+	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY)
 	path := action(r.id, r.web, "restart")
 	for name, header := range map[string]map[string]string{"an API token": hostsBearer(), "nobody": nil} {
 		if w := r.do("POST", path, header, nil); w.Code == http.StatusOK || r.deploy.Applies != 0 {
@@ -153,7 +152,7 @@ func TestManagedContainerOnAHostKeepsItsDenials(t *testing.T) {
 	if w := r.do("GET", path, r.session, nil); w.Code == http.StatusOK || r.deploy.Applies != 0 {
 		t.Errorf("a GET: %d", w.Code)
 	}
-	ro := newServiceRig(t, agentapi.Access_ACCESS_READ_ONLY, allActions)
+	ro := newServiceRig(t, agentapi.Access_ACCESS_READ_ONLY)
 	if w := ro.post(action(ro.id, ro.web, "restart"), nil); w.Code != http.StatusForbidden || ro.deploy.Applies != 0 {
 		t.Errorf("a read-only host: %d %s applies=%d", w.Code, w.Body, ro.deploy.Applies)
 	}
@@ -170,7 +169,7 @@ func TestManagedContainerOnAHostKeepsItsDenials(t *testing.T) {
 // answer says so, whatever the container reads as now, and no success notice is
 // sent.
 func TestManagedContainerOnAHostWithNoFinalRecordIsUnknown(t *testing.T) {
-	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY, allActions)
+	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY)
 	r.deploy.NoResult = true
 	w := r.post(action(r.id, r.web, "restart"), nil)
 	notice := w.Header().Get("HX-Trigger")
@@ -193,7 +192,7 @@ func TestManagedContainerOnAHostWithNoFinalRecordIsUnknown(t *testing.T) {
 
 // A service action that did not succeed is not shown as one.
 func TestManagedContainerOnAHostSaysWhenItDidNotSucceed(t *testing.T) {
-	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY, allActions)
+	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY)
 	r.deploy.Outcome = "failed"
 	w := r.post(action(r.id, r.web, "restart"), nil)
 	notice := w.Header().Get("HX-Trigger")

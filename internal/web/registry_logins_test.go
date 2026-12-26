@@ -14,13 +14,11 @@ import (
 	"github.com/umayr/brine/internal/registrylogin"
 )
 
-var takesLogins = []agentapi.Feature{agentapi.Feature_FEATURE_SAVED_LOGINS, agentapi.Feature_FEATURE_SAVED_HUB_LOGIN}
-
 // loginRig is updateRig with a login for the web image's registry saved.
-func loginRig(t *testing.T, features []agentapi.Feature, allHosts bool, only ...string) *deployRig {
+func loginRig(t *testing.T, allHosts bool, only ...string) *deployRig {
 	t.Helper()
 	r, _ := updateRig(t, "paired", hosttest.NewImage())
-	r.host.Features = features
+	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_SAVED_HUB_LOGIN}
 	store := registrylogin.Open(t.TempDir())
 	login, err := registrylogin.New("registry.example.com", "reader", "saved-password", allHosts, only)
 	if err != nil || store.Save(login) != nil {
@@ -32,21 +30,19 @@ func loginRig(t *testing.T, features []agentapi.Feature, allHosts bool, only ...
 }
 
 // A deploy carries the saved login of a registry it pulls from, to a host that
-// may use it and whose agent takes it, and to no other.
+// may use it, and to no other.
 func TestADeployCarriesTheSavedLogin(t *testing.T) {
 	for name, c := range map[string]struct {
-		features []agentapi.Feature
-		all      bool
-		only     []string
-		want     bool
+		all  bool
+		only []string
+		want bool
 	}{
-		"all hosts":    {takesLogins, true, nil, true},
-		"this host":    {takesLogins, false, []string{"h1"}, true},
-		"another host": {takesLogins, false, []string{"h2"}, false},
-		"older agent":  {nil, true, nil, false},
+		"all hosts":    {true, nil, true},
+		"this host":    {false, []string{"h1"}, true},
+		"another host": {false, []string{"h2"}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := loginRig(t, c.features, c.all, c.only...)
+			r := loginRig(t, c.all, c.only...)
 			r.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
 				return []*agentapi.PlannedChange{hosttest.PullChange(webImage, "web"), hosttest.PullChange(dbImage, "db")}
 			}
@@ -65,7 +61,7 @@ func TestADeployCarriesTheSavedLogin(t *testing.T) {
 
 // Logins that cannot be read stop a pull before anything is sent.
 func TestUnreadableLoginsStopAPull(t *testing.T) {
-	r := loginRig(t, takesLogins, true)
+	r := loginRig(t, true)
 	r.svc.Login = func(string, string) (*agentapi.RegistryCredentials, error) {
 		return nil, registrylogin.ErrUnreadable
 	}
@@ -83,7 +79,7 @@ func TestUnreadableLoginsStopAPull(t *testing.T) {
 }
 
 func TestAnUpdatePullsWithTheSavedLogin(t *testing.T) {
-	r := loginRig(t, takesLogins, true)
+	r := loginRig(t, true)
 	form := r.post("/web/stacks/web/host/plan", url.Values{"action": {"update"}}).Body.String()
 	if !strings.Contains(form, "with the saved login for registry.example.com.") || strings.Contains(form, `name="registry_password"`) {
 		t.Errorf("the form: %s", form)
@@ -130,10 +126,10 @@ func TestAnUpdatePullsWithTheSavedLogin(t *testing.T) {
 }
 
 func TestTheRegistriesPageSaysWhereALoginIsNotUsed(t *testing.T) {
-	r := loginRig(t, nil, false, "h2")
+	r := loginRig(t, false, "h2")
 	r.dir.Listed = []hosts.Host{
 		{ID: "h1", Name: "edge", Connected: true, Description: &agentapi.DescribeResponse{}},
-		{ID: "h2", Name: "spare", Connected: true, Description: &agentapi.DescribeResponse{Features: takesLogins[:1]}},
+		{ID: "h2", Name: "spare", Connected: true, Description: &agentapi.DescribeResponse{Access: agentapi.Access_ACCESS_DEPLOY}},
 		{ID: "h3", Name: "silent"},
 	}
 	page := r.do("GET", "/settings/registries", r.session, nil).Body.String()
@@ -145,40 +141,24 @@ func TestTheRegistriesPageSaysWhereALoginIsNotUsed(t *testing.T) {
 	if strings.Contains(page, "saved-password") || strings.Contains(page, `value="reader"`) {
 		t.Error("the page shows the login")
 	}
-	// An older agent and a host the login is not for are not asked.
-	for host, want := range map[string]string{"h1": "No login is saved that this host may use.", "h2": "takes no saved logins"} {
-		if out := r.post("/settings/registries/test", url.Values{"registry": {"registry.example.com"}, "host": {host}}).Body.String(); !strings.Contains(out, want) {
-			t.Errorf("%s: %s", host, out)
-		}
-	}
 }
 
-// A listing of tags is sent the saved login as an update check is, and only to
-// a host whose agent takes one.
+// A listing of tags is sent the saved login as an update check is.
 func TestListingTagsSendsTheSavedLogin(t *testing.T) {
-	for name, c := range map[string]struct {
-		features []agentapi.Feature
-		want     string
-	}{"takes logins": {takesLogins, "saved-password"}, "older agent": {nil, ""}} {
-		r := loginRig(t, append([]agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS}, c.features...), true)
-		r.checks(t, filepath.Join(t.TempDir(), "checks.json"))
-		deployOnce(t, r)
-		page := r.post("/web/stacks/web/updates", nil).Body.String()
-		if len(r.host.Asked) != 2 {
-			t.Fatalf("%s: %d listings: %s", name, len(r.host.Asked), page)
+	r := loginRig(t, true)
+	r.checks(t, filepath.Join(t.TempDir(), "checks.json"))
+	deployOnce(t, r)
+	page := r.post("/web/stacks/web/updates", nil).Body.String()
+	if len(r.host.Asked) != 2 {
+		t.Fatalf("%d listings: %s", len(r.host.Asked), page)
+	}
+	// The web service is the one on the registry with a saved login.
+	for _, ask := range r.host.Asked {
+		if (ask.GetLogin().GetPassword() == "saved-password") != (ask.GetService() == "web") {
+			t.Errorf("wrong login for %s", ask.GetService())
 		}
-		// The web service is the one on the registry with a saved login.
-		for _, ask := range r.host.Asked {
-			want := ""
-			if ask.GetService() == "web" {
-				want = c.want
-			}
-			if ask.GetLogin().GetPassword() != want {
-				t.Errorf("%s: wrong login for %s", name, ask.GetService())
-			}
-		}
-		if strings.Contains(page, "saved-password") {
-			t.Errorf("%s: the page holds the password", name)
-		}
+	}
+	if strings.Contains(page, "saved-password") {
+		t.Error("the page holds the password")
 	}
 }

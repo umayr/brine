@@ -337,6 +337,9 @@ func (r *Runner) runWriter(ctx context.Context, workDir string, w io.Writer, arg
 	err := runCmd(ctx, cmd)
 	stdout.flush()
 	stderr.flush()
+	if errors.Is(err, ErrNoGit) {
+		return err
+	}
 	if err != nil {
 		msg := strings.TrimSpace(errBuf.String())
 		if msg == "" {
@@ -389,7 +392,9 @@ func (r *Runner) output(ctx context.Context, workDir string, args ...string) (st
 	var out, errBuf bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errBuf
-	if err := runCmd(ctx, cmd); err != nil {
+	if err := runCmd(ctx, cmd); errors.Is(err, ErrNoGit) {
+		return "", err
+	} else if err != nil {
 		msg := strings.TrimSpace(errBuf.String())
 		if msg == "" {
 			msg = err.Error()
@@ -437,6 +442,9 @@ func runCmd(ctx context.Context, cmd *exec.Cmd) error {
 		}
 	}()
 	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+		if errors.Is(err, exec.ErrNotFound) {
+			return ErrNoGit
+		}
 		return err
 	}
 	return nil

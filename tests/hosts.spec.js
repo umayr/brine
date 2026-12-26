@@ -58,7 +58,7 @@ test('the list shows every state as its own thing', async ({ browser }) => {
   await expect(row(page, 'node-b')).not.toContainText('read-only');
   await expect(row(page, 'node-b')).toContainText('Docker 27.3.1');
   await expect(row(page, 'nas')).toContainText('read-only');
-  await expect(row(page, 'nas').locator('[data-tip="This host\'s agent does not report metrics"]')).toHaveText('metrics off');
+  await expect(row(page, 'attic')).toContainText('Agent v0.41.0, Brine v0.42.0');
   await expect(row(page, 'lab-1')).toContainText('engine unavailable');
   await expect(mark('lab-1')).toHaveAttribute('aria-label', /cannot reach its container engine/);
   await expect(mark('node-c')).toHaveAttribute('aria-label', /^Disconnected/);
@@ -191,17 +191,34 @@ test('detail page: disconnected shows what it last reported, labelled', async ({
   await context.close();
 });
 
-test('detail page: metrics off and not seen since Brine started', async ({ browser }) => {
+test('detail page: not seen since Brine started', async ({ browser }) => {
   const { page, context } = await open(browser, '/hosts');
-  const nas = await hostId(page, 'nas'), spare = await hostId(page, 'spare');
-  await page.goto(new URL('/hosts/' + nas, base).href);
-  await expect(page.locator('.ui-chart-na')).toContainText('Metrics are off on nas');
+  const spare = await hostId(page, 'spare');
   await page.goto(new URL('/hosts/' + spare, base).href);
   await expect(page.locator('.ui-statusline')).toContainText('Not seen since Brine started');
   await expect(page.locator('.ui-statusline')).toContainText('Paired');
   await expect(page.locator('.ui-statusline')).toContainText('Access unknown');
   await expect(page.locator('.hosts-meta [title="not reported"]').first()).toHaveText('—');
   await expect(page.locator('.ui-statusline')).not.toContainText('Never');
+  await context.close();
+});
+
+test('an agent of another version is refused wherever the host is met, with the command that upgrades it', async ({ browser }) => {
+  const { page, context } = await open(browser, '/hosts');
+  await expect(row(page, 'attic').locator('.ui-host-name [role="img"]')).toHaveAttribute('aria-label', /^Refused/);
+  await page.goto(new URL('/hosts/' + await hostId(page, 'attic'), base).href);
+  await expect(page.locator('.ui-statusline')).toContainText('Refused');
+  await expect(page.getByRole('alert').first()).toContainText('Its agent runs Brine v0.41.0 and this Brine is v0.42.0');
+  const upgrade = page.locator('[data-host-upgrade]');
+  await expect(upgrade.locator('pre')).toContainText('brine-agent');
+  await expect(upgrade.locator('pre')).not.toContainText('BRINE_JOIN');
+  await expect(upgrade.getByRole('button', { name: 'Copy the command' })).toHaveAttribute('data-copy', await upgrade.locator('pre').textContent());
+  await page.goto(new URL('/stacks/photos', base).href);
+  await expect(page.locator('.ui-alert', { hasText: 'was refused: Agent v0.41.0, Brine v0.42.0' })).toBeVisible();
+  // One thing to do, for both stacks there.
+  await page.goto(new URL('/attention', base).href);
+  await expect(page.locator('.ui-alert', { hasText: 'v0.41.0' })).toHaveCount(1);
+  await expect(page.locator('.ui-alert', { hasText: 'v0.41.0' })).toContainText('attic');
   await context.close();
 });
 

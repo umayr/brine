@@ -35,7 +35,6 @@ func (d jobDir) Client(string) (agentapi.HostServiceClient, error) { return d.jo
 // caller can act on. It never sets a retry itself.
 func TestAPIJobOfAHostStack(t *testing.T) {
 	s, _, host, _ := hostAutomationRig(t)
-	host.actions = []string{"up", "job"}
 	job := &jobHost{syntheticHost: host}
 	lab, err := hosttest.NewLab(t.TempDir())
 	if err != nil {

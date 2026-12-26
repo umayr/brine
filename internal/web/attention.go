@@ -175,9 +175,8 @@ type attentionInput struct {
 	Now time.Time
 
 	StacksUnavailable, ContainersUnavailable bool
-	// Stopped is the stacks Brine's records say were stopped, Changed those
-	// changed outside Brine, and AutoFailed a failed or unknown auto-deploy.
-	Stopped    map[string]bool
+	// Changed is the stacks changed outside Brine, and AutoFailed a failed or
+	// unknown auto-deploy.
 	Changed    []string
 	AutoFailed map[string]autoStatus
 	// LocalName is Brine's own host's name, set when more than one is shown.
@@ -320,7 +319,7 @@ func buildAttention(in attentionInput) []attentionItem {
 		}
 		items = append(items, containerAttention(in.Containers, known, containerPlace{
 			Href: func(c engine.ContainerInfo) string { return "/containers/" + url.PathEscape(c.ID) },
-			Told: in.toldJobs, Ours: in.ours, Stopped: in.Stopped, Named: in.LocalName,
+			Told: in.toldJobs, Ours: in.ours, Named: in.LocalName,
 		})...)
 	}
 
@@ -459,8 +458,8 @@ type containerProblem struct {
 
 // problemOf reports whether a container belongs in the queue: what containerSays
 // finds wrong or not known. One that was stopped is no problem.
-func problemOf(c engine.ContainerInfo, stopped bool) (containerProblem, bool) {
-	_, level, words := containerSays(c, stopped)
+func problemOf(c engine.ContainerInfo) (containerProblem, bool) {
+	state, level, words := containerSays(c)
 	p := containerProblem{Name: c.Name, Status: c.Status + healthNote(c) + restartNote(c), Since: since(c), Words: saidOfOne[words]}
 	if level == "" {
 		return p, false
@@ -468,7 +467,7 @@ func problemOf(c engine.ContainerInfo, stopped bool) (containerProblem, bool) {
 	cl := classifyContainer(c)
 	p.Sev, p.Kind = attentionWarn, cl.Label
 	switch {
-	case cl.Class == "failed":
+	case state == "err":
 		p.Sev = attentionErr
 	case level == levelUnknown:
 		p.Sev = attentionUnknown
@@ -499,8 +498,6 @@ type containerPlace struct {
 	// Named is this host's name, set when more than one host is shown.
 	Named string
 	Href  func(engine.ContainerInfo) string
-	// Stopped is the stacks Brine's records say were stopped.
-	Stopped map[string]bool
 	// Told is each stack and job, joined by a NUL, that a request's own item
 	// already names.
 	Told map[string]bool
@@ -510,6 +507,12 @@ type containerPlace struct {
 }
 
 func (p containerPlace) other(stack string) bool { return p.Ours != nil && !p.Ours[stack] }
+
+// past reports an end with an error that is a week old and not of a stack of
+// Brine's. Only the Containers page goes on showing it.
+func (p containerPlace) past(c engine.ContainerInfo, stack string, problem containerProblem) bool {
+	return problem.Sev == attentionErr && p.other(stack) && engine.EndedAgo(c.Status) >= 7*24*time.Hour
+}
 
 // containerAttention is an item for each stack with a container problem, in the
 // words of the stack's row, and for each other container with one. known names
@@ -538,9 +541,9 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 			continue
 		}
 		if stack, job := c.Labels["dill.job-stack"], c.Labels["dill.job-name"]; stack != "" && job != "" {
-			if p, ok := problemOf(c, false); ok && !place.Told[stack+"\x00"+job] {
+			if p, ok := problemOf(c); ok && !place.Told[stack+"\x00"+job] && !place.past(c, stack, p) {
 				kind := "Job " + strings.ToLower(p.Kind)
-				if classifyContainer(c).Class == "failed" {
+				if p.Sev == attentionErr {
 					kind = "Job failed"
 				}
 				add(attentionItem{Sev: p.Sev, Title: stack, Kind: kind, Reason: p.Status, Since: p.Since, Href: place.Href(c), Action: "Inspect", Other: place.other(stack)}, "Job "+job)
@@ -560,8 +563,8 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 				sp.running++
 			}
 		}
-		p, ok := problemOf(c, managedKnown && place.Stopped[c.Stack])
-		if !ok {
+		p, ok := problemOf(c)
+		if !ok || place.past(c, c.Stack, p) {
 			continue
 		}
 		if managedKnown {
@@ -592,12 +595,12 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 		}
 		shown := deploys.ServiceContainers(name, sp.containers)
 		reason += fmt.Sprintf(". %d of %d running", sp.running, len(shown))
-		_, said := pipsOf(name, shown, false, place.Stopped[name], nil)
+		_, said := pipsOf(name, shown, false, nil)
 		_, kind, more := verdict(said)
 		// Since when is said only of the container the words name.
 		ended := ""
 		for _, c := range shown {
-			if _, level, _ := containerSays(c, place.Stopped[name]); level != "" && strings.HasPrefix(kind, deploys.ServiceOf(c, name)+" ") {
+			if _, level, _ := containerSays(c); level != "" && strings.HasPrefix(kind, deploys.ServiceOf(c, name)+" ") {
 				ended = since(c)
 				break
 			}
@@ -838,11 +841,8 @@ func (h *homePages) readAttention(r *http.Request, reading ...string) attentionS
 		snap.Containers = nil
 	}
 	in.Stacks, in.Containers = snap.Stacks, snap.Containers
-	in.Stopped, in.AutoFailed = map[string]bool{}, map[string]autoStatus{}
+	in.AutoFailed = map[string]autoStatus{}
 	for _, s := range in.Stacks {
-		if h.Deploys.StoppedByBrine(s) {
-			in.Stopped[s.Name] = true
-		}
 		if st := h.stacks.autoStatusOf(s); st != nil && (st.State == "failed" || st.State == "unknown") && (s.Git == nil || s.Git.SyncError == "") {
 			in.AutoFailed[s.Name] = *st
 		}
@@ -864,13 +864,10 @@ func (h *homePages) readAttention(r *http.Request, reading ...string) attentionS
 		}
 	}
 
-	for _, s := range in.Stacks {
-		if s.Host == "" {
-			in.Containers = h.Deploys.MarkWaiting(s, in.Containers)
-		} else if on, ok := in.HostContainers[s.Host]; ok {
-			on.Rows = h.Deploys.MarkWaiting(s, on.Rows)
-			in.HostContainers[s.Host] = on
-		}
+	in.Containers = h.Deploys.MarkedOn(hostdeploy.LocalHost, in.Stacks, in.Containers)
+	for id, on := range in.HostContainers {
+		on.Rows = h.Deploys.MarkedOn(id, in.Stacks, on.Rows)
+		in.HostContainers[id] = on
 	}
 
 	if auth.CookieAuthenticated(r) {

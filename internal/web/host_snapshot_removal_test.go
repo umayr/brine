@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"errors"
 	"net/url"
 	"strings"
 	"testing"
@@ -27,7 +26,6 @@ func removalRig(t *testing.T, target string) *deployRig {
 }
 
 func withRemovals(r *deployRig) {
-	r.host.Removal, r.host.Saves = true, true
 	r.host.Removals = []*agentapi.PlannedRemoval{
 		{Service: "web", Waiting: 2, Why: "1 was saved with other mounts", Snapshots: []*agentapi.RemovableSnapshot{
 			{Id: expiredID, Kind: "update", ImageId: "sha256:old", Created: timestamppb.New(time.Date(2026, 3, 4, 5, 6, 0, 0, time.UTC))},
@@ -92,51 +90,6 @@ func TestRemovalTurnedOffDeletesNothing(t *testing.T) {
 		if r.host.Applied.GetRequest().GetRemoveSnapshots() {
 			t.Fatal("asked for removal")
 		}
-	}
-}
-
-// An older agent is sent nothing about removal. Its refusal of a recipe with a
-// remove command says to update it.
-func TestOlderAgentIsNeverAskedToRemove(t *testing.T) {
-	for _, target := range bothTargets {
-		t.Run(target, func(t *testing.T) {
-			r := removalRig(t, target)
-			r.host.Removal, r.host.Removals = false, nil
-			review := r.plan(nil)
-			hasNone(t, "review", review, "data-host-removals", "data-host-remove-choice")
-			if r.lastPlanned().GetRemoveSnapshots() {
-				t.Fatal("asked an older agent")
-			}
-			plans := len(r.host.PlanReqs)
-			if out := r.plan(url.Values{"remove": {"on"}}); strings.Contains(out, "data-host-apply-button") || len(r.host.PlanReqs) != plans {
-				t.Fatalf("asked for: %s", out)
-			}
-			ctx := context.Background()
-			if _, err := r.handler.Deploys.Up(ctx, "web", "api: k", false, true); !errors.Is(err, hostdeploy.ErrRemovalUnsupported) || r.host.Applies != 0 {
-				t.Fatalf("API up: %v", err)
-			}
-			if _, err := r.handler.Deploys.UpdatePull(ctx, "web", "api: k", nil, false, true); !errors.Is(err, hostdeploy.ErrRemovalUnsupported) || len(r.host.Pulled) != 0 {
-				t.Fatalf("API update: %v", err)
-			}
-			for detail, what := range map[string]string{
-				`snapshot: unknown property "remove"`:    "a remove command",
-				`service "web": unknown property "gpus"`: "a service with GPUs",
-			} {
-				r.host.Refusal = &agentapi.Refusal{Reason: "invalid_config", Detail: detail}
-				hasAll(t, "refusal", r.plan(nil), "Update this host", "The stack file has "+what)
-			}
-		})
-	}
-}
-
-// The agent lost the ability after the review: nothing is sent.
-func TestRemovalIsNotAppliedToAnAgentThatLostIt(t *testing.T) {
-	r := removalRig(t, "paired")
-	id := requestID(t, r.plan(nil))
-	r.host.Removal = false
-	r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}})
-	if r.host.Applies != 0 {
-		t.Fatal("sent")
 	}
 }
 
@@ -214,23 +167,21 @@ func TestAPIDeletesOnlyWhenAsked(t *testing.T) {
 	}
 }
 
-// An automatic deploy asks where the agent can. What that deletes is what the
-// plan lists, which is nothing for a recipe without a remove command.
-func TestUnattendedDeployAsksWhereItCan(t *testing.T) {
+// An automatic deploy asks. What that deletes is what the plan lists, which is
+// nothing for a recipe without a remove command.
+func TestUnattendedDeployAsks(t *testing.T) {
 	for _, target := range bothTargets {
-		for name, can := range map[string]bool{"supported": true, "older agent": false} {
-			t.Run(target+"/"+name, func(t *testing.T) {
-				r := removalRig(t, target)
-				r.host.Removal, r.host.Removals = can, nil
-				out, err := r.handler.Deploys.Unattended(context.Background(), "web", "webhook: nightly", nil)
-				if err != nil || !out.Sent || r.host.Applied.GetRequest().GetRemoveSnapshots() != can {
-					t.Fatalf("%+v %v", out, err)
-				}
-				if plan, err := hostdeploy.PlanOf(out.Record); err != nil || len(plan.GetRemovals()) != 0 {
-					t.Fatalf("removals without a remove command: %v %v", plan.GetRemovals(), err)
-				}
-			})
-		}
+		t.Run(target, func(t *testing.T) {
+			r := removalRig(t, target)
+			r.host.Removals = nil
+			out, err := r.handler.Deploys.Unattended(context.Background(), "web", "webhook: nightly", nil)
+			if err != nil || !out.Sent || !r.host.Applied.GetRequest().GetRemoveSnapshots() {
+				t.Fatalf("%+v %v", out, err)
+			}
+			if plan, err := hostdeploy.PlanOf(out.Record); err != nil || len(plan.GetRemovals()) != 0 {
+				t.Fatalf("removals without a remove command: %v %v", plan.GetRemovals(), err)
+			}
+		})
 	}
 }
 
@@ -387,7 +338,6 @@ func TestRefusedJobShowsItsStorageCheck(t *testing.T) {
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := rollbackRig(t, target)
-			r.host.Actions = []string{"up", "job"}
 			review := r.plan(url.Values{"action": {"job"}, "job": {"seed"}})
 			r.host.Outcome = hostdeploy.OutcomeFailed
 			r.host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "job", Name: "seed"}, Verb: "run", State: "failed", Detail: "the storage marker of /mnt/nas/photos is missing"}}

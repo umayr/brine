@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/testutil"
@@ -45,7 +46,6 @@ func versionRig(t *testing.T, content func(string) string) (*deployRig, func() s
 	r, _ := updateRig(t, "paired", hosttest.Unchanged())
 	r.checks(t, filepath.Join(t.TempDir(), "checks.json"))
 	deployOnce(t, r)
-	r.host.Features = []agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS}
 	r.host.Newer = []*agentapi.NewerTag{{Step: "minor", Tag: "9.9", Digest: "sha256:next"}}
 	stack, err := r.handler.Stacks.Get("web")
 	if err != nil {
@@ -95,6 +95,10 @@ func TestChangeVersionWritesOnlyTheImageString(t *testing.T) {
 	}
 	if r.host.Applies != applies {
 		t.Fatal("a change of version deployed")
+	}
+	stack, _ := r.store.Get("web")
+	if v, err := r.handler.Versions.List(t.Context(), stack, 0, 1); err != nil || len(v) != 1 || v[0].How != history.Browser || v[0].Changed != 1 {
+		t.Fatalf("%+v %v", v, err)
 	}
 	// The deploy it was offered for no longer matches the file.
 	if _, location, body = askVersion(r, r.session, "web", "9.9"); location != "" || !strings.Contains(body, "change it by hand") || read() != want {
@@ -162,7 +166,7 @@ func TestChangeVersionOfARepositorysStackIsPending(t *testing.T) {
 		}
 	}
 	data := filepath.Dir(filepath.Dir(filepath.Dir(repo)))
-	service := repos.New(data, r.store, gitpkg.New(), r.handler.Deploys.Lock)
+	service := repos.New(data, r.store, gitpkg.New(), nil, r.handler.Deploys.Lock)
 	r.handler.Repos = service
 	r.remake(t)
 	at := filepath.Join(data, "repositories", "homelab")

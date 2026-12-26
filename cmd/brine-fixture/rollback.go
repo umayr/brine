@@ -86,6 +86,12 @@ func (a fixtureAgent) Apply(in *agentapi.ApplyRequest, stream grpc.ServerStreami
 			Resources: []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "library-web", Service: "web"}, Verb: "recreate", State: "done", ImageId: req.GetImages()["web"]}, {Resource: &agentapi.DeployResource{Kind: "container", Name: "library-db", Service: "db"}, Verb: "none", State: "done", ImageId: "sha256:" + hexRun("a", 64)}},
 		}}})
 	}
+	if req.GetStack() == versionsStack {
+		return stream.Send(&agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{
+			RequestId: in.GetRequestId(), Stack: req.GetStack(), Action: "up", EngineId: "docker:fixture", Outcome: "succeeded",
+			Resources: []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "fixture-web", Service: "fixture-web"}, Verb: "recreate", State: "done"}},
+		}}})
+	}
 	return stream.Send(&agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{
 		RequestId: in.GetRequestId(), Stack: req.GetStack(), Action: "up", EngineId: "docker:fixture", Outcome: "failed", Reason: "health_failed",
 		Resources: []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "fixture-web", Service: "fixture-web"}, Verb: "recreate", State: "restored"}},
@@ -93,6 +99,10 @@ func (a fixtureAgent) Apply(in *agentapi.ApplyRequest, stream grpc.ServerStreami
 }
 
 const rollbackRefusedStack = "reports"
+
+// versionsStack is the one whose files --synthetic-versions lets change, and whose
+// deploys succeed.
+const versionsStack = "wiki"
 
 // earlierStack has two deploys, so the earlier one can be gone back to. Its
 // plan of the source fails a preflight check.

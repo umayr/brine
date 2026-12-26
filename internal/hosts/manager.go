@@ -139,8 +139,7 @@ type Manager struct {
 func (m *Manager) SetOwnEngine(own func(context.Context) (OwnEngine, error)) { m.own = own }
 
 // SetBrineVersion makes every connecting host be checked against this Brine's
-// version: an agent too old to work with it is refused, with a message naming
-// both versions. It is startup-only, before the manager serves connections.
+// version: an agent of another version is refused, with a message naming both. It is startup-only, before the manager serves connections.
 func (m *Manager) SetBrineVersion(v string) { m.version = v }
 
 var (
@@ -308,7 +307,8 @@ func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, erro
 	return Join{Command: command, CreatedAt: now, ExpiresAt: expires}, nil
 }
 
-// joinCommand is what the owner runs on the host. The agent's folder has the
+// joinCommand is what the owner runs on the host, or without a code, what gives a
+// paired host another agent. The agent's folder has the
 // same path inside and outside the container, so that the engine can find files
 // the agent puts there. The image's health check is for the server.
 //
@@ -358,8 +358,12 @@ func joinCommand(engine agentapi.EngineKind, access agentapi.Access, rootless, c
 	if console {
 		flags += " --allow-console"
 	}
-	return prepare + fmt.Sprintf("%s=%s %s -d --name brine-agent --restart unless-stopped --stop-timeout %s --no-healthcheck -e %s -v %s -v %s --entrypoint brine %s agent%s",
-		agentlink.JoinVariable, code, run, stopTimeout, agentlink.JoinVariable, sameInside(mount), sameInside(state), image, flags), nil
+	pass := ""
+	if code != "" {
+		run, pass = agentlink.JoinVariable+"="+code+" "+run, " -e "+agentlink.JoinVariable
+	}
+	return prepare + fmt.Sprintf("%s -d --name brine-agent --restart unless-stopped --stop-timeout %s --no-healthcheck%s -v %s -v %s --entrypoint brine %s agent%s",
+		run, stopTimeout, pass, sameInside(mount), sameInside(state), image, flags), nil
 }
 
 // sameInside mounts a host path at the same path in the container. A quoted
@@ -550,7 +554,7 @@ func (m *Manager) drop(id string, s *session) {
 // recordOwn saves what a host described and what checking it against Brine's
 // own engine found. It reports whether s is still the host's connection, and
 // whether it was cleared and refused before.
-func (m *Manager) recordOwn(id string, s *session, description *agentapi.DescribeResponse, verdict ownVerdict, why string) (current, wasCleared, wasRefused bool) {
+func (m *Manager) recordOwn(id string, s *session, description *agentapi.DescribeResponse, verdict ownVerdict, why, note string) (current, wasCleared, wasRefused bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	current = m.live[id] == s
@@ -563,15 +567,15 @@ func (m *Manager) recordOwn(id string, s *session, description *agentapi.Describ
 	status.LastSeen = status.DescribedAt
 	// A host already cleared stays in use when one check cannot decide: a
 	// failed inspect does not take a working host away.
-	status.Refused, status.RefusedNote = "", ""
+	status.Refused, status.RefusedNote, status.Upgrade = "", "", ""
 	switch verdict {
 	case ownOther:
 		s.cleared = true
-	case ownSame, agentTooOld:
+	case ownSame, otherVersion:
 		s.cleared = false
-		status.Refused, status.RefusedNote = why, "On the engine Brine itself uses"
-		if verdict == agentTooOld {
-			status.RefusedNote = "Agent too old for this Brine"
+		status.Refused, status.RefusedNote = why, note
+		if verdict == otherVersion {
+			status.Upgrade = m.upgradeCommand(description)
 		}
 	}
 	m.status[id] = status
@@ -598,7 +602,7 @@ func (m *Manager) checkOwn(service agentapi.HostServiceClient, description *agen
 }
 
 // follow asks the agent to describe itself now and then, until the connection
-// ends. A host on Brine's own engine, or whose agent is too old, is refused:
+// ends. A host on Brine's own engine, or whose agent runs another version, is refused:
 // following ends, and with it the connection.
 func (m *Manager) follow(id string, s *session, done <-chan struct{}) {
 	service := agentapi.NewHostServiceClient(s.client)
@@ -608,21 +612,20 @@ func (m *Manager) follow(id string, s *session, done <-chan struct{}) {
 		description, err := service.Describe(ctx, &agentapi.DescribeRequest{})
 		cancel()
 		if err == nil {
-			skew := refusedAgentVersion(m.version, description.GetAgentVersion())
-			verdict, why := agentTooOld, skew
-			if skew == "" {
+			verdict := otherVersion
+			why, note := refusedVersion(m.version, description.GetAgentVersion())
+			if why == "" {
+				note = "On the engine Brine itself uses"
 				verdict, why = m.checkOwn(service, description)
 			}
-			current, wasCleared, wasRefused := m.recordOwn(id, s, description, verdict, why)
+			current, wasCleared, wasRefused := m.recordOwn(id, s, description, verdict, why, note)
 			inUse = inUse || wasCleared || verdict == ownOther
 			switch {
 			case !current:
-			case verdict == ownSame || verdict == agentTooOld:
+			case verdict == ownSame || verdict == otherVersion:
 				// Logged once, not on every reconnect while it stays refused.
-				if !wasRefused && skew != "" {
-					m.logf("host %s refused: %s", id, skew)
-				} else if !wasRefused {
-					m.logf("host %s refused: its agent runs on the engine Brine itself uses", id)
+				if !wasRefused {
+					m.logf("host %s refused: %s", id, why)
 				}
 				return
 			case verdict == ownOther && why != "" && !wasCleared:

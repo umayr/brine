@@ -28,8 +28,6 @@ const savedID, safetyID = "snap-before", "snap-safety"
 func dataRig(t *testing.T, target string) *deployRig {
 	t.Helper()
 	r := rollbackRig(t, target)
-	r.host.Actions = []string{"up", "start", "recover"}
-	r.host.Pinned, r.host.Saves, r.host.Restoring = true, true, true
 	r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(webImage, "web")}
 	r.host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}, Verb: "create", State: "done", ImageId: "sha256:new"}}
 	r.host.Steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "save"}}
@@ -259,8 +257,7 @@ func TestRestoreIsReviewedAndConfirmedByName(t *testing.T) {
 	}
 }
 
-// Nothing is offered or sent to an agent that does not report it, and nothing
-// without a person restores.
+// Nothing restores without a person, nor a snapshot the host does not list.
 func TestRestoreRefusals(t *testing.T) {
 	r := dataRig(t, "paired")
 	plans := len(r.host.PlanReqs)
@@ -269,20 +266,6 @@ func TestRestoreRefusals(t *testing.T) {
 	}
 	if _, err := r.handler.Deploys.Restore(context.Background(), "web", "api", "web", savedID, "", false, true); !errors.Is(err, hostdeploy.ErrConfirmStack) {
 		t.Fatalf("automated without the name: %v", err)
-	}
-
-	review := r.plan(restorePlan())
-	applies := r.host.Applies
-	r.host.Restoring = false // replaced by an older agent
-	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "confirm": {"web"}}); w.Code != 409 || r.host.Applies != applies {
-		t.Fatalf("apply on an older agent: %d %s", w.Code, w.Body.String())
-	}
-	plans = len(r.host.PlanReqs)
-	if out := r.plan(restorePlan()); strings.Contains(out, "data-host-apply-button") || len(r.host.PlanReqs) != plans {
-		t.Fatalf("plan on an older agent: %s", out)
-	}
-	if page := r.savedPage(); strings.Contains(page, "data-snapshot-restore") {
-		t.Fatalf("offered: %s", page)
 	}
 }
 
@@ -362,7 +345,6 @@ func TestUnknownRestoreOffersThreeWaysOn(t *testing.T) {
 // The choice to skip a save on an Update's review plans again without pulling.
 func TestUpdateReviewKeepsTheSkip(t *testing.T) {
 	r, _ := updateRig(t, "paired", hosttest.NewImage())
-	r.host.Saves = true
 	r.host.Steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "save"}}
 	out := r.post("/web/stacks/web/host/update-pull", pullForm("registry.example.com", "", "")).Body.String()
 	pulls := len(r.host.Pulled)

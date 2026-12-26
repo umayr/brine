@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/store"
@@ -76,6 +77,29 @@ func (h *Handler) changing(w http.ResponseWriter, r *http.Request, name string) 
 			log.Print("Who changed a stack could not be saved again after the change")
 		}
 	}, true
+}
+
+// saving is changing for a save of a workspace stack's files, of which it keeps
+// the versions before and after.
+func (h *Handler) saving(w http.ResponseWriter, r *http.Request, name string) (made func(), ok bool) {
+	changed, ok := h.changing(w, r, name)
+	if !ok {
+		return nil, false
+	}
+	saved := h.Versions.Saving(r.Context(), name, auth.By(r.Context()), howOf(r))
+	return func() { changed(); saved() }, true
+}
+
+// created keeps the first version of a stack that r made.
+func (h *Handler) created(r *http.Request, name string) {
+	h.Versions.Saved(r.Context(), name, auth.By(r.Context()), howOf(r))
+}
+
+func howOf(r *http.Request) history.How {
+	if _, token, _ := auth.Who(r.Context()); token {
+		return history.API
+	}
+	return history.Browser
 }
 
 func (h *Handler) isGitStack(name string) bool {

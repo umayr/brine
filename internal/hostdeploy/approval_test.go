@@ -187,7 +187,6 @@ func TestAutomaticDeploysPlanAndWait(t *testing.T) {
 	if all, err := s.WaitingPlans(in.Stack); err != nil || len(all) != 2 || all[0].PlannedBy != AutomaticPlanner || all[1].RequestID != mine.RequestID {
 		t.Fatalf("both should wait: %v %+v", err, all)
 	}
-	f.deploy.Actions = append(f.deploy.Actions, "restart")
 	restart := in
 	restart.Action = ActionRestart
 	planAs(t, s, person, restart)
@@ -199,7 +198,6 @@ func TestAutomaticDeploysPlanAndWait(t *testing.T) {
 func TestBackupRunsOnlyOnWhatWasApproved(t *testing.T) {
 	f := newFake()
 	f.apply = done()
-	f.deploy.Actions = append(f.deploy.Actions, "job")
 	s, in, set := protect(t, f)
 	s.BackupJob = func(context.Context, string) (string, error) { return "backup", nil }
 	ctx := context.Background()
@@ -381,7 +379,6 @@ func TestChangersThatCannotBeReadPlanNothing(t *testing.T) {
 func TestAnotherJobNamedAsTheBackupWaits(t *testing.T) {
 	f := newFake()
 	f.apply = done()
-	f.deploy.Actions = append(f.deploy.Actions, "job")
 	s, in, _ := protect(t, f)
 	configured := "backup"
 	s.BackupJob = func(context.Context, string) (string, error) { return configured, nil }
@@ -436,7 +433,6 @@ func TestAnothersWaitingPlanIsNotReplaced(t *testing.T) {
 func TestAnotherBackupJobNamedWhileThePlanWaitsIsNotApproved(t *testing.T) {
 	f := newFake()
 	f.apply = done()
-	f.deploy.Actions = append(f.deploy.Actions, "job")
 	s, in, _ := protect(t, f)
 	configured := "backup"
 	s.BackupJob = func(context.Context, string) (string, error) { return configured, nil }

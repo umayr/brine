@@ -14,11 +14,11 @@
     <span class="ui-host-name" role="cell">{{template "ui/mark" (dict "Kind" .Kind "Label" .Sentence)}}<span class="ui-host-text">
       <a class="hosts-name" id="host-open-{{.ID}}" href="{{.Href}}"{{if .RemoteAddr.Known}} data-tip="Connected from {{.RemoteAddr.Text}}. A proxy in front of Brine can change it."{{else if .Socket}} data-tip="Engine socket {{.Socket}}"{{end}}><bdi>{{.Title}}</bdi></a>{{if .Here}} {{template "ui/here"}}{{end}}
       {{with .Word}}<span class="ui-host-word ui-word ui-word-{{$.WordKind}}"{{if $.HasLastSeen}} data-tip="Last seen {{$.LastSeen.Exact}}"{{end}}>{{.}}</span>{{end}}
+      {{if eq .Label "Refused"}}{{with .Note}}<span class="ui-host-note">{{.}}</span>{{end}}{{end}}
       {{with .Location}}<span class="ui-host-note">{{.}}</span>{{end}}
       <span class="ui-host-note" data-live-note hidden></span>
     </span></span>
-    {{if eq .Metrics "off"}}<span class="ui-host-nofig" role="cell" data-tip="{{.MetricsNote}}">metrics off</span>
-    {{else if eq .Metrics "waiting"}}<span class="ui-host-nofig" role="cell"><span class="ui-skeleton" aria-hidden="true"></span> not measured yet</span>
+    {{if eq .Metrics "waiting"}}<span class="ui-host-nofig" role="cell"><span class="ui-skeleton" aria-hidden="true"></span> not measured yet</span>
     {{else if eq .Metrics "live"}}
     <span class="ui-fig" role="cell" data-fig="cpu"><span class="ui-fig-spark" data-spark="cpu"></span>{{template "ui/fig-live" "CPU"}}</span>
     <span class="ui-fig" role="cell" data-fig="mem"><span class="ui-fig-spark" data-spark="mem"></span>{{template "ui/fig-live" "Memory"}}</span>

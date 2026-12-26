@@ -40,6 +40,10 @@ func (e *sentinelLogEngine) ContainerLogs(_ context.Context, id string, _ bool, 
 	return &sentinelLogReader{Reader: strings.NewReader("synthetic-deployment-engine-stdout\nsynthetic-deployment-engine-stderr\n"), closed: func() { e.closes++ }}, nil
 }
 
+func (e *sentinelLogEngine) ReadTimedLogs(ctx context.Context, id string, _ engine.LogOptions) (io.ReadCloser, error) {
+	return e.ContainerLogs(ctx, id, false, 0)
+}
+
 // Producer-to-sink sentinel matrix (all synthetic; paired package tests):
 //
 // Producer / value class         Sink                          Expected

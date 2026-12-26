@@ -38,7 +38,6 @@ type holdRig struct {
 
 func newHoldRig(t *testing.T) *holdRig {
 	rig := &holdRig{proposeRig: newProposeRig(t)}
-	rig.host.actions = []string{"up", "start", "stop", "restart", "down", "job", "recover"}
 	rig.host.outcome, rig.host.existing = "succeeded", nil
 	rig.d = rig.withTriggers()
 	daily := &webhooks.DailySchedule{At: "03:00", Zone: "UTC"}
@@ -251,6 +250,7 @@ type unreadableAgents struct{}
 
 func (unreadableAgents) AgentUnseen(string) (bool, error)        { return false, errors.New("synthetic") }
 func (unreadableAgents) SourceMoved(string) (bool, error)        { return false, errors.New("synthetic") }
+func (unreadableAgents) SourceRestored(string) (bool, error)     { return false, errors.New("synthetic") }
 func (unreadableAgents) AgentSourceSeen(string, time.Time) error { return errors.New("synthetic") }
 
 // Not knowing whether an agent wrote it is no permission.

@@ -24,6 +24,7 @@ All `{name}` routes start with `/api/stacks/{name}`.
 | `GET .../containers/{container}/logs` | A container of the stack, by name or ID: its logs as [events](containers.md), `?tail=100&follow=true` |
 | `GET .../requests`, `/{id}` | [Requests to the host](#plan-then-apply) |
 | `GET .../files`, `GET/PUT/DELETE .../files/{file}` (a `PUT` of `{"content":"…"}` also makes a new file), `POST .../entrypoint` | Stack files. A `PUT` of a file or stack accepts `If-Match` with the SHA-256 of the old content and answers `412` if it changed |
+| `GET .../versions?skip=&limit=`, `GET .../versions/{number}` | The kept [versions](source-history.md) of the files, newest first, and one with its files. `"more"` says there are older ones; `limit` is 50, at most 200. `503` with `history_off` when none are kept, `500` with `history_unreadable`, `409` for a Git stack |
 | `GET/PATCH .../git`, `POST .../git/pull` | [Git](git.md). `submodule_commits` lists each submodule's `path`, `commit` and `error` |
 | `GET/POST /api/repositories` | [Repositories](git.md#a-repository-with-many-stacks). Connect with `{"url":"…","branch":"…","folder":"…","poll_interval":"5m","submodules":false}`; only `url` is required. Owner |
 | `GET/DELETE /api/repositories/{id}` | Its folders, each `added`, `not added`, `gone` or `unknown`; or remove it |
@@ -58,7 +59,8 @@ and `/down` included, and so are `GET .../plan` and `GET .../validate`:
 `agent_source_not_planned` until a person's apply of it on the stack's page has
 succeeded, and `agent_source_unknown` when that cannot be read. After a repository's
 [address changed](git.md#another-address-branch-or-folder), a stack that has other files
-there is refused the same way, with `repository_moved`. Only `/recover` and
+there is refused the same way, with `repository_moved`, and one whose files were
+[restored](source-history.md#restore) with `source_restored`. Only `/recover` and
 deleting the stack by its typed name still work.
 On a paired host `up`, `down` and `teardown` are refused for a stack Brine did not
 deploy. While a stack is [being moved](moving-a-stack.md#with-brine), everything
@@ -69,7 +71,7 @@ that would act on it is refused with `stack_moving`.
 | `.../plan`, `.../apply` | [Plan, then apply](#plan-then-apply) |
 | `.../up` | Optional `"rollback": true`, `"remove_snapshots": true` (both off when omitted) |
 | `.../teardown` | `{"confirm":"<stack name>"}` |
-| `.../update/pull` | Optional `{"credentials":[{"registry":"…","username":"…","password":"…"}]}` (signed-in session only), `rollback`, `remove_snapshots`. Returns `request_id` (empty when up to date), `up_to_date`, `pulled`, `images`, `not_pulled`, `platform` and `plan` |
+| `.../update/pull` | Optional `{"credentials":[{"registry":"…","username":"…","password":"…"}]}` (signed-in session only), `rollback`, `remove_snapshots`. Returns `request_id` (empty when up to date), `up_to_date`, `pulled`, `images`, `not_pulled` and `plan` |
 | `.../update` | `{"request":"<request_id>"}` |
 | `.../job` | `{"job":"name"}`, `"retry_job": true` to retry. Errors `job_retry_required`, `unknown_job` |
 | `.../recover` | `{"choice":"previous"}` or `"current"` ([recover](going-back.md#recover)) |
@@ -114,7 +116,7 @@ the recipe's digest has to be edited: an update does not fetch `digest`.
 `known: false` does not mean up to date. A service with a version tag also has
 `versions` ([later versions](deploying.md#later-versions)): `state`, `reason`,
 `newer` (`step`, `tag`, `digest`), `release_notes` and `checked_at`. No
-`versions`, or `no_versions: true` for an older agent, does not mean there is
+`versions` does not mean there is
 none. `POST .../updates` checks now and answers the same.
 
 `GET .../update-rule` answers the stack's [rule](deploying.md#updates-by-themselves):
@@ -189,6 +191,9 @@ Owner only; the metrics key gets `403`.
 - A host read waits 5 seconds (`504` timeout, `503` disconnected, `502` engine
   down). A change on a read-only host is `403`, on a disconnected one `503`, with
   nothing sent.
+- `killed` says why a container that ended with exit code 137 was killed: `stop` or
+  `out_of_memory`. It is absent when
+  [that is not known](containers.md#stopped-crashed-or-killed).
 - An unconfirmed change is `202` with `"status":"unknown"`. Check the host before
   retrying.
 - A pull with `?host=` accepts `registry`, `registry_user` and
