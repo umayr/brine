@@ -106,6 +106,11 @@ func TestHostMessageForSecretConfigurationThatIsUnavailable(t *testing.T) {
 	if !strings.Contains(n.Text, "invalid request. The recipe names another stack") || n.Detail != "" {
 		t.Errorf("invalid_request: %+v", n)
 	}
+	// So is what holds a container's name.
+	n = h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "ownership_conflict", Detail: `"systemd-web" is run by systemd unit "web.service"`}})
+	if !strings.Contains(n.Text, `systemd unit "web.service"`) || n.Detail != "" {
+		t.Errorf("ownership_conflict: %+v", n)
+	}
 	// A code this build does not know is a refusal with its reason and detail.
 	n = h.hostMessage(&hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "a_code_from_the_future", Detail: "why"}})
 	if n.Title != "The host refused the request" || n.Code != "a_code_from_the_future" || n.Detail != "why" {

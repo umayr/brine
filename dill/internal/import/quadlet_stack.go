@@ -324,14 +324,11 @@ func (q *quadlet) convert(schema string) (Result, error) {
 	}
 	stack := q.opts.Name
 	if stack == "" {
-		var pods []string
+		// A pod that holds every container names the stack.
 		for _, u := range q.units {
-			if u.kind == "pod" {
-				pods = append(pods, u.base)
+			if u.kind == "pod" && !slices.ContainsFunc(q.containers, func(c *unitFile) bool { return c.value("Container", "Pod") != u.name }) {
+				stack = u.base
 			}
-		}
-		if len(pods) == 1 {
-			stack = pods[0]
 		}
 	}
 	options := Options{Name: stack, Engine: q.opts.Engine, VariablePrefix: q.opts.VariablePrefix, Environment: q.envValues,

@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"reflect"
 	"strconv"
@@ -186,5 +187,17 @@ func TestPodmanComposeMountsOfAGoneContainer(t *testing.T) {
 				t.Fatalf("mounts: %+v %v", mounts, err)
 			}
 		})
+	}
+}
+
+// The message for a name a systemd unit's container holds names the unit.
+func TestAConflictWithASystemdContainerNamesItsUnit(t *testing.T) {
+	for unit, want := range map[string]string{
+		"db.service": `is run by systemd unit "db.service"`, "podman-compose@app.service": "remove the conflicting container", "": "remove the conflicting container",
+	} {
+		err := CheckOwnership("systemd-db", "shop", "db", &LiveConfig{UserLabels: map[string]string{systemdUnitLabel: unit}})
+		if !errors.Is(err, ErrOwnershipConflict) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v", unit, err)
+		}
 	}
 }

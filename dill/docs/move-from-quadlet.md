@@ -16,6 +16,8 @@ dill-import quadlet --pin-volumes ~/.config/containers/systemd/shop > compose.pk
 
 Give folders or files. A folder is read with the folders in it. Add `--pin-volumes` when the units run now: volumes and networks then keep their engine names, containers keep theirs, and the command that stops the units is printed. It needs the folder the files are in on the engine's host. That is known when they are read from a folder systemd reads; for a copy, add `--project-dir /full/path`.
 
+A pod that holds every container names the stack. Otherwise add `name = "shop"` inside `config`, or Dill derives a name from the file's path.
+
 Env files named by `EnvironmentFile=` are read from beside the units; in Brine, **Convert** asks for each.
 
 ## What converts
@@ -68,6 +70,6 @@ dill --env-file env -f compose.pkl plan
 dill --env-file env -f compose.pkl up
 ```
 
-Plan fails while the container of a service's unit still runs and writes to a volume or folder of that service.
+Plan fails while a unit still runs one of the containers, and names the unit.
 
 **Roll back:** `dill down`, move the files back, run `systemctl daemon-reload` and start the units. Never run both against the same data.
