@@ -22,7 +22,7 @@ config {
         ["ADMIN_PASSWORD_FILE"] = "/run/secrets/admin-password"
       }
       ports {
-        new Port { target = 8080; published = (read?("env:BRINE_VAR_PORT") ?? "8080").toInt() }
+        new Port { target = 8080; published = (read?("env:BRINE_VAR_PORT") ?? "8083").toInt() }
       }
       secrets {
         new SecretGrant { name = "admin-password"; target = "/run/secrets/admin-password"; uid = 65534; gid = 65534 }
