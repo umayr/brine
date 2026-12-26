@@ -331,6 +331,7 @@ type Facts struct {
 	Deploy      *hostdeploy.Record // newest deploy or update sent
 	Last        *hostdeploy.Record // see Deployed.Last
 	Stopped     bool               // see Deployed.Stopped
+	Same        hostdeploy.SameSource
 	// DriftKey changes when a check of what runs is of another deploy.
 	DriftKey string
 	Refs     map[[2]string]string // see ImageRefs
@@ -366,7 +367,7 @@ func (s *Service) Facts(st *store.Stack, host string) (Facts, error) {
 	if err != nil {
 		return Facts{}, err
 	}
-	out := Facts{host: host, born: st.CreatedAt, stamp: stamp, Refs: ImageRefs(recs), Images: deployedImages(recs, host)}
+	out := Facts{host: host, born: st.CreatedAt, stamp: stamp, Same: records.SameSource(st.Name), Refs: ImageRefs(recs), Images: deployedImages(recs, host)}
 	for _, r := range recs {
 		if r.Host != host || r.State == hostdeploy.StateReviewed || r.ActionName() == hostdeploy.ActionJob {
 			continue
