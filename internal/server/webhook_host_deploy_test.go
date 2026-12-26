@@ -495,7 +495,7 @@ func TestHostTriggerNeverTakesOverAStack(t *testing.T) {
 func TestHostTriggerRefusesAnEngineMismatch(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
 	host.engine = agentapi.EngineKind_ENGINE_KIND_PODMAN
-	if _, err := s.Stacks.Update("example", "amends \"x\"\nconfig {\n  engine = \"docker\"\n}\n"); err != nil {
+	if _, err := s.Stacks.Update("example", "amends \"x\"\nengine = \"docker\"\n"); err != nil {
 		t.Fatal(err)
 	}
 	got := run(d, tr, "one")

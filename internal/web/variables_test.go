@@ -19,7 +19,7 @@ import (
 func TestVariablesRoutes(t *testing.T) {
 	dir := t.TempDir()
 	st := testutil.Stacks(t, dir)
-	testutil.Create(t, st, "app", "config {}")
+	testutil.Create(t, st, "app", "")
 	v, err := configvars.New(dir, st)
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestVariablesRoutes(t *testing.T) {
 		}
 	}
 	got, err := v.Effective("app")
-	if err != nil || got["BRINE_VAR_DOMAIN"] != "local" {
+	if err != nil || got["DILL_VAR_DOMAIN"] != "local" {
 		t.Fatalf("override %v %v", got, err)
 	}
 	if w := post("/variables", url.Values{"name": {"REGION"}, "value": {"north"}, "action": {"save"}}); w.Code != http.StatusSeeOther {
@@ -52,13 +52,13 @@ func TestVariablesRoutes(t *testing.T) {
 	}
 	w := httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/stacks/app", nil))
-	for _, want := range []string{"BRINE_VAR_DOMAIN", "local", `aria-label="Delete stack value for DOMAIN"`, "Shared: shared", "BRINE_VAR_REGION", "north", "Shared variables"} {
+	for _, want := range []string{"<code>DOMAIN</code>", "local", `aria-label="Delete stack value for DOMAIN"`, "Shared: shared", "<code>REGION</code>", "north", "Shared variables"} {
 		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 			t.Fatalf("stack page missing %q: %d %s", want, w.Code, w.Body.String())
 		}
 	}
 	body := w.Body.String()
-	if strings.Index(body, "BRINE_VAR_REGION") >= strings.Index(body, "BRINE_VAR_DOMAIN") {
+	if strings.Index(body, "<code>REGION</code>") >= strings.Index(body, "<code>DOMAIN</code>") {
 		t.Fatal("inherited variables should precede stack variables")
 	}
 	if !strings.Contains(body, `aria-label="Shared value for REGION" value="north" disabled>`) {
@@ -66,25 +66,25 @@ func TestVariablesRoutes(t *testing.T) {
 	}
 	w = httptest.NewRecorder()
 	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/variables", nil))
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "BRINE_VAR_DOMAIN") || !strings.Contains(w.Body.String(), `href="/variables" aria-current="page"`) {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "DOMAIN") || !strings.Contains(w.Body.String(), `href="/variables" aria-current="page"`) {
 		t.Fatalf("shared page: %d %s", w.Code, w.Body.String())
 	}
 	for _, want := range []string{
-		`data-confirm="Delete BRINE_VAR_DOMAIN? The value is not kept. No stack loses it: each has its own value."`,
-		`data-confirm="Delete BRINE_VAR_REGION? The value is not kept. Stacks that lose it: app."`,
+		`data-confirm="Delete DOMAIN? The value is not kept. No stack loses it: each has its own value."`,
+		`data-confirm="Delete REGION? The value is not kept. Stacks that lose it: app."`,
 	} {
 		if !strings.Contains(w.Body.String(), want) {
 			t.Fatalf("shared page missing %q", want)
 		}
 	}
-	if w = post("/stacks/app/variables", url.Values{"name": {"invalid-name"}, "value": {"x"}, "action": {"save"}}); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "name must start") || !strings.Contains(w.Body.String(), "BRINE_VAR_REGION") {
+	if w = post("/stacks/app/variables", url.Values{"name": {"invalid-name"}, "value": {"x"}, "action": {"save"}}); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "name must start") || !strings.Contains(w.Body.String(), "REGION") {
 		t.Fatalf("invalid stack variable: %d", w.Code)
 	}
 	if w = post("/stacks/app/variables", url.Values{"name": {"DOMAIN"}, "action": {"delete"}}); w.Code != 303 {
 		t.Fatal(w.Code)
 	}
 	got, _ = v.Effective("app")
-	if got["BRINE_VAR_DOMAIN"] != "shared" {
+	if got["DILL_VAR_DOMAIN"] != "shared" {
 		t.Fatal("shared fallback missing")
 	}
 	w = httptest.NewRecorder()

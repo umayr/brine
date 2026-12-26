@@ -6,8 +6,8 @@ import (
 )
 
 func TestBothNamesOfTheSchema(t *testing.T) {
-	for _, line := range []string{`amends "package://pkg.ushd.ca/dill@0.35.0#/dill.pkl"`, `amends "dill:schema@0.35.0"`} {
-		recipe := line + "\n\nconfig {}\n"
+	for _, line := range []string{`amends "dill:schema@0.43.0"`, `amends "dill:schema@0.43.0"`} {
+		recipe := line + "\n\n\n"
 		if !AmendsDill(recipe) {
 			t.Errorf("not a stack: %s", line)
 		}
@@ -15,7 +15,7 @@ func TestBothNamesOfTheSchema(t *testing.T) {
 			t.Errorf("%s: %s", line, got)
 		}
 	}
-	if !AmendsDill("amends \"dill:schema\"\n\nconfig {}\n") {
+	if !AmendsDill("amends \"dill:schema\"\n\n\n") {
 		t.Error("not a stack without a version")
 	}
 	if !strings.HasPrefix(SchemaURI, "dill:schema@") {

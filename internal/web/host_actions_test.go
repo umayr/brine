@@ -90,7 +90,7 @@ func TestHostTeardownNeedsTheExactStackName(t *testing.T) {
 func TestHostStartRestartAndTeardownFollowTheEngineGate(t *testing.T) {
 	r := newDeployRig(t)
 	r.dir.Listed[0].Description = describedAs(agentapi.EngineKind_ENGINE_KIND_PODMAN)
-	testutil.Create(t, r.store, "dock", "amends \"x\"\nconfig {\n  engine = \"docker\"\n}\n")
+	testutil.Create(t, r.store, "dock", "amends \"x\"\nengine = \"docker\"\n")
 	testutil.OK(t, r.store.SetHost("dock", "h1"))
 	body := r.do("GET", "/stacks/dock", r.session, nil).Body.String()
 	for _, id := range []string{"host-start-button", "host-restart-button", "host-teardown-button"} {

@@ -85,7 +85,7 @@ func testTargetRoutes(t *testing.T, kind string) {
 	testutil.OK(t, cfg.Validate())
 	st := testutil.Stacks(t, cfg.DataDir)
 	// Recipe name must never replace the store's demo alias as deployment identity.
-	testutil.Create(t, st, "demo", `config { engine = "`+kind+`"; name = "wrong-recipe-target" }`)
+	testutil.Create(t, st, "demo", "engine = \""+kind+"\"\nname = \"wrong-recipe-target\"")
 	recipes := testutil.Recipes(t, cfg.DataDir)
 	runner, err := localRunner(cfg, effectiveEngineHost(cfg), st)
 	if err != nil {

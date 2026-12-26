@@ -171,7 +171,7 @@ func TestTheWarningsNeedNoCheck(t *testing.T) {
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
 	testutil.OK(t, rig.stacks.WriteFile("app", "old.pkl", "import \"pkl:reflect\"\nx = read(\"old\" + \".txt\")\n"))
 	const (
-		reads   = "Reads something, or has the word"
+		reads   = "Reads something, or has a word that reads"
 		imports = "Imports by an address it does not write out"
 		place   = "Can learn the folder it runs in"
 		script  = "Begins with a line that Pkl skips"
@@ -183,7 +183,7 @@ func TestTheWarningsNeedNoCheck(t *testing.T) {
 	}{
 		"reflects":  {"extra.pkl", "\nimport \"pkl:reflect\"\n", place, 2},
 		"worked":    {"extra.pkl", "a = 1\n\nx = read(\"a\" + \"b\")\n", reads, 3},
-		"dressed":   {"extra.pkl", "x = read?;(\"env:BRINE_VAR_\" + \"UNREAD\")\n", reads, 1},
+		"dressed":   {"extra.pkl", "x = read?;(\"env:DILL_VAR_\" + \"UNREAD\")\n", reads, 1},
 		"uri":       {"extra.pkl", "x = read(\"schema.pkl\").uri\n", place, 1},
 		"resource":  {"extra.pkl", "x = \"\\(read(\"schema.pkl\"))\"\n", reads, 1},
 		"comment":   {"extra.pkl", "// read this\n", reads, 1},
@@ -211,7 +211,7 @@ func TestTheWarningsNeedNoCheck(t *testing.T) {
 	}
 	// One of its own files is said, and no warning; so is a variable it is not
 	// given.
-	id := rig.saveDraft(token, draftOf("app", map[string]string{"extra.pkl": "x = read(\"schema.pkl\").text\ny = read?(\"env:BRINE_VAR_UNREAD\")\n"}))
+	id := rig.saveDraft(token, draftOf("app", map[string]string{"extra.pkl": "x = read(\"schema.pkl\").text\ny = read?(\"env:DILL_VAR_UNREAD\")\n"}))
 	page := rig.page("GET", "/drafts/"+id, nil).Body.String()
 	if strings.Contains(page, "draft-marks") || !strings.Contains(page, `id="draft-own-files"`) || !strings.Contains(page, `id="draft-not-given"`) || !strings.Contains(page, "<code>UNREAD</code>") {
 		t.Error(page)
@@ -239,7 +239,7 @@ func TestAnAgentLearnsNoValueOfAVariable(t *testing.T) {
 	for name, value := range map[string]string{"PORT": "84437", "FLAG": "false", "RATE": "2.75"} {
 		testutil.OK(t, rig.s.Agent.Dill().Variables.Set("app", name, value, false))
 	}
-	all := `read("env:BRINE_VAR_IMAGE") + ":" + read("env:BRINE_VAR_PORT") + ":" + read("env:BRINE_VAR_FLAG") + ":" + read("env:BRINE_VAR_RATE")`
+	all := `read("env:DILL_VAR_IMAGE") + ":" + read("env:DILL_VAR_PORT") + ":" + read("env:DILL_VAR_FLAG") + ":" + read("env:DILL_VAR_RATE")`
 	testutil.OK(t, rig.stacks.WriteFile("app", "compose.pkl", proposeRecipe(all)))
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), Logs: true, New: true})
 	may := rig.agent("may", auth.Proposal{Stacks: rig.bound("app"), Values: true})
@@ -248,9 +248,9 @@ func TestAnAgentLearnsNoValueOfAVariable(t *testing.T) {
 	for name, image := range map[string]string{
 		"as it is":  `(` + all + `)`,
 		"reversed":  `(` + all + `).reverse()`,
-		"cut":       `read("env:BRINE_VAR_IMAGE").take(5) + "|"`,
+		"cut":       `read("env:DILL_VAR_IMAGE").take(5) + "|"`,
 		"in error":  `throw((` + all + `).reverse())`,
-		"as number": `read("env:BRINE_VAR_PORT").toInt().toString()`,
+		"as number": `read("env:DILL_VAR_PORT").toInt().toString()`,
 	} {
 		draft := draftOf("app", map[string]string{"compose.pkl": proposeRecipe(image)})
 		w := rig.do(token, "POST", "/api/agent/check", draft)
@@ -292,7 +292,7 @@ func TestAnAgentLearnsNoValueOfAVariable(t *testing.T) {
 	if plan := rig.ok(may, "POST", "/api/agent/drafts/"+id+"/plan", nil); plan["planned"] != true {
 		t.Error(plan)
 	}
-	if n := len(rig.host.sent); n == 0 || rig.host.sent[n-1].Variables["BRINE_VAR_PORT"] != "84437" {
+	if n := len(rig.host.sent); n == 0 || rig.host.sent[n-1].Variables["DILL_VAR_PORT"] != "84437" {
 		t.Error("the plan was not made with the real values")
 	}
 	// So does the owner's page, whoever wrote the draft.
@@ -300,7 +300,7 @@ func TestAnAgentLearnsNoValueOfAVariable(t *testing.T) {
 	if page := rig.findings(id, rig.digest(id)); !strings.Contains(page, "now-"+givenValue) {
 		t.Error("the owner's page does not use the real values:", page)
 	}
-	if n := len(rig.host.sent); rig.host.sent[n-1].Variables["BRINE_VAR_PORT"] != "84437" {
+	if n := len(rig.host.sent); rig.host.sent[n-1].Variables["DILL_VAR_PORT"] != "84437" {
 		t.Error("the owner's plan was not made with the real values")
 	}
 }
@@ -317,7 +317,7 @@ func TestAPlanWithoutValuesIsGivenNone(t *testing.T) {
 		t.Fatal(got, rig.host.sent)
 	}
 	// One that could read them unseen is not.
-	for _, image := range []string{`read?("env:BRINE_VAR_" + "IMAGE") ?? "x"`, `"x\(read*("env:*").length)"`, `read("env:%42RINE_VAR_IMAGE")`} {
+	for _, image := range []string{`read?("env:DILL_VAR_" + "IMAGE") ?? "x"`, `"x\(read*("env:*").length)"`, `read("env:%42RINE_VAR_IMAGE")`} {
 		if got := plan(image); got["planned"] != false {
 			t.Errorf("%s: %v", image, got)
 		}

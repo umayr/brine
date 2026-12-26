@@ -14,12 +14,14 @@ const port = { name: 'port', label: 'Port', type: 'port', variable: 'PORT', defa
 const title = { name: 'title', label: 'Title', type: 'text', variable: 'TITLE', default: 'My notes', required: true };
 const recipe = (image, extra = '') => `amends "package://github.com/umayr/dill/releases/download/dill@0.20.0/dill@0.20.0#/Compose.pkl"
 
-config { name = "my-app" }
+import "dill:helpers" as dill
+
+name = "my-app"
 
 services {
   ["app"] {
     image = "${image}"
-    ports { new { target = 80; published = read("env:BRINE_VAR_PORT").toInt() } }
+    ports { ["web"] { target = 80; published = dill.required("PORT").toInt() } }
     restart = "unless-stopped"
   }
 }

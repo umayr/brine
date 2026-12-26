@@ -203,5 +203,5 @@ func seedEarlierDeploys(records *hostdeploy.Store) error {
 }
 
 func fixturePkl(name string) string {
-	return "amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nconfig {\n  name = \"" + name + "\"\n  engine = \"docker\"\n}\n"
+	return "amends \"dill:schema@0.43.0\"\n\nname = \"" + name + "\"\nengine = \"docker\"\n"
 }

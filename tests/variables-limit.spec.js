@@ -38,8 +38,8 @@ test('a save past the limit of all variables says what the limit is', async ({ p
     await form.getByRole('button', { name: 'Add variable' }).click();
   };
   await add('DOMAIN', 'example.test');
-  await expect(page.getByText('BRINE_VAR_DOMAIN', { exact: true })).toBeVisible();
+  await expect(page.getByText('DOMAIN', { exact: true })).toBeVisible();
   await add('NOTE', 'x'.repeat(16384));
   await expect(page.getByRole('alert')).toContainText('the variables of all stacks together can take 8 MiB; remove or shorten some first');
-  await expect(page.getByText('BRINE_VAR_NOTE', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('NOTE', { exact: true })).toHaveCount(0);
 });

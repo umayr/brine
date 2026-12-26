@@ -27,7 +27,7 @@ func TestWebhookGitSyncUsesExistingFastForwardAndStatus(t *testing.T) {
 		}
 	}
 	runGit("init", "-b", "main", origin)
-	os.WriteFile(filepath.Join(origin, "compose.pkl"), []byte("config { engine = \"docker\" }\n"), 0600)
+	os.WriteFile(filepath.Join(origin, "compose.pkl"), []byte("engine = \"docker\"\n"), 0600)
 	runGit("-C", origin, "add", ".")
 	runGit("-C", origin, "commit", "-m", "fixture initial")
 	if e := st.Delete("example"); e != nil {
@@ -43,7 +43,7 @@ func TestWebhookGitSyncUsesExistingFastForwardAndStatus(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	os.WriteFile(filepath.Join(origin, "compose.pkl"), []byte("config { engine = \"docker\" }\n// next fixture revision\n"), 0600)
+	os.WriteFile(filepath.Join(origin, "compose.pkl"), []byte("engine = \"docker\"\n// next fixture revision\n"), 0600)
 	runGit("-C", origin, "add", ".")
 	runGit("-C", origin, "commit", "-m", "fixture next")
 	d := s.webhookDispatcher.(*webhookDispatcher)

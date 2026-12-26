@@ -54,7 +54,7 @@ func seedFixtureAgents(service *agents.Service, dir string) error {
 				"compose.pkl": recipe("homepage", "  local page = \"links\"\n  local links = read(\"\\(page).yaml\").text\n  services {\n    [\"web\"] {\n      image = \"registry.example.com/synthetic/homepage-with-a-long-name:2.0.0\"\n      ports { \"8080:80\" }\n      volumes { \"/var/run/docker.sock:/var/run/docker.sock:ro\" }\n    }\n  }\n"),
 				"links.yaml":  "- Synthetic:\n    href: https://example.test\n",
 			}},
-		{Stack: "status", Files: map[string]string{"compose.pkl": recipe("status", "  // not valid\n  local token = read(\"env:BRINE_VAR_\" + \"TOKEN\")\n")}},
+		{Stack: "status", Files: map[string]string{"compose.pkl": recipe("status", "  // not valid\n  local token = read(\"env:DILL_VAR_\" + \"TOKEN\")\n")}},
 		{Stack: "journal", New: true, Files: map[string]string{"compose.pkl": recipe("journal", "  services { [\"web\"] { image = \"example/journal:1\" } }\n")}},
 		{Stack: "wiki", New: true, Files: map[string]string{"compose.pkl": recipe("wiki", "  services { [\"web\"] { image = \"example/wiki:1\" } }\n")}},
 	} {

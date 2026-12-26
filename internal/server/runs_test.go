@@ -115,7 +115,7 @@ func TestRunStepThatMayNotBeSent(t *testing.T) {
 		reason string
 	}{
 		"files changed": {runs.Restart, func(s *Server) {
-			if err := s.Stacks.WriteFile("example", "compose.pkl", "config { engine = \"docker\" }\n// edited\n"); err != nil {
+			if err := s.Stacks.WriteFile("example", "compose.pkl", "engine = \"docker\"\n// edited\n"); err != nil {
 				panic(err)
 			}
 		}, runs.Refused, "files_changed"},
@@ -303,7 +303,7 @@ func TestRunsRefuseAHeldStack(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			testutil.OK(t, errors.Join(agents.MarkAgentSource("example", digest), s.Stacks.WriteFile("example", "compose.pkl", "config { engine = \"docker\" } // agent\n")))
+			testutil.OK(t, errors.Join(agents.MarkAgentSource("example", digest), s.Stacks.WriteFile("example", "compose.pkl", "engine = \"docker\" // agent\n")))
 			asked := host.sent()
 			refused := func(when string, step runs.Step, reason string) {
 				t.Helper()

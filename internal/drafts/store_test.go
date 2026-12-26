@@ -12,7 +12,7 @@ import (
 )
 
 func draft(stack string) Draft {
-	return Draft{Stack: stack, Made: "made", Base: "base", Files: map[string]string{"compose.pkl": "config {}\n"}, Author: "token:ci", AuthorID: "one", Maker: "ada"}
+	return Draft{Stack: stack, Made: "made", Base: "base", Files: map[string]string{"compose.pkl": "\n"}, Author: "token:ci", AuthorID: "one", Maker: "ada"}
 }
 
 func save(t *testing.T, s *Store, d Draft) Draft {
@@ -116,7 +116,7 @@ func TestAReplacedDraftKeepsItsEndAndItsAuthor(t *testing.T) {
 	d := save(t, s, draft("web"))
 	now = now.Add(time.Hour)
 	next := draft("web")
-	next.ID, next.Files = d.ID, map[string]string{"compose.pkl": "config { }\n"}
+	next.ID, next.Files = d.ID, map[string]string{"compose.pkl": "\n"}
 	got := save(t, s, next)
 	if !got.Expires.Equal(d.Expires) || got.Digest() == d.Digest() {
 		t.Fatalf("%+v", got)

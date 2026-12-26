@@ -116,7 +116,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	plain, gitName := "b4d-plain-"+suffix, "b4d-git-"+suffix
 	t.Cleanup(func() { hosttest.RemoveStacks(t, address, plain, gitName) })
 	project := func(secs string) string {
-		return fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = \"docker\"\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", %q)\n    }\n  }\n}\n", secs)
+		return fmt.Sprintf("amends \"dill.pkl\"\nengine = \"docker\"\nservices {\n  [\"web\"] {\n    image = \"docker.io/library/alpine:3.22\"\n    command { \"sleep\"; %q }\n  }\n}\n", secs)
 	}
 
 	// A workspace stack.

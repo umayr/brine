@@ -39,7 +39,7 @@ func TestBuiltinApps(t *testing.T) {
 	for _, app := range Builtin() {
 		for _, all := range []bool{false, true} {
 			t.Run(app.ID+map[bool]string{false: "/required", true: "/all"}[all], func(t *testing.T) {
-				answers, problems := app.Answer("podman", func(name string) string {
+				answers, problems := app.Answer(func(name string) string {
 					i := slices.IndexFunc(app.Inputs, func(in Input) bool { return in.Name == name })
 					in := app.Inputs[i]
 					switch {
@@ -65,34 +65,29 @@ func TestBuiltinApps(t *testing.T) {
 				cmd := exec.Command(bin, "eval", "-f", "json", filepath.Join(dir, RecipeFile))
 				cmd.Env = []string{"HOME=" + dir, "PATH=" + os.Getenv("PATH")}
 				for k, v := range answers.Variables {
-					cmd.Env = append(cmd.Env, "BRINE_VAR_"+k+"="+v)
+					cmd.Env = append(cmd.Env, "DILL_VAR_"+k+"="+v)
 				}
 				out, err := cmd.Output()
 				if err != nil {
 					t.Fatalf("%v\n%s", err, err.(*exec.ExitError).Stderr)
 				}
-				var got struct {
-					Config struct {
-						Name, Engine string
-						Secrets      []struct{ Name string }
-						Services     map[string]struct {
-							Image       string
-							Privileged  bool
-							Healthcheck map[string]any
-						}
+				var c struct {
+					Name     string
+					Secrets  []string
+					Services map[string]struct {
+						Image       string
+						Privileged  bool
+						Healthcheck map[string]any
 					}
 				}
-				if err := json.Unmarshal(out, &got); err != nil {
+				if err := json.Unmarshal(out, &c); err != nil {
 					t.Fatal(err)
 				}
-				c := got.Config
-				if c.Name != "my-stack" || c.Engine != "podman" {
-					t.Errorf("name %q, engine %q", c.Name, c.Engine)
+				if c.Name != "my-stack" {
+					t.Errorf("name %q", c.Name)
 				}
 				var secrets []string
-				for _, s := range c.Secrets {
-					secrets = append(secrets, s.Name)
-				}
+				secrets = append(secrets, c.Secrets...)
 				want := app.SecretNames()
 				slices.Sort(secrets)
 				slices.Sort(want)
@@ -110,7 +105,8 @@ func TestBuiltinApps(t *testing.T) {
 	}
 }
 
-const goodRecipe = `config { name = "my-app"; x = read?("env:BRINE_VAR_PORT") }`
+const goodRecipe = `import "dill:helpers" as dill
+name = "my-app"; x = dill.optional("PORT")`
 
 func folder(meta, recipe string) fstest.MapFS {
 	return fstest.MapFS{
@@ -129,19 +125,20 @@ const portInput = `{"name":"port","label":"Port","type":"port","variable":"PORT"
 func TestReadRefuses(t *testing.T) {
 	long := strings.Repeat("a", 300)
 	for name, files := range map[string]fstest.MapFS{
-		"unknown format":   folder(`{"format":2,"name":"App","new":true}`, goodRecipe),
-		"unknown key":      folder(`{"format":1,"name":"App","run":"x","inputs":[]}`, goodRecipe),
-		"no recipe":        {"app/app.json": {Data: []byte(meta(portInput))}},
-		"long name":        folder(`{"format":1,"name":"`+long+`"}`, goodRecipe),
-		"two lines":        folder(`{"format":1,"name":"a\nb"}`, goodRecipe),
-		"script website":   folder(`{"format":1,"name":"A","website":"javascript:alert(1)"}`, goodRecipe),
-		"unnamed read":     folder(meta(""), goodRecipe),
-		"file read":        folder(meta(portInput), goodRecipe+` y = read("file:/etc/passwd")`),
-		"computed read":    folder(meta(portInput), goodRecipe+` y = read("env:" + "HOME")`),
-		"glob read":        folder(meta(portInput), goodRecipe+` y = read*("env:**")`),
-		"other env":        folder(meta(portInput), goodRecipe+` y = read("env:HOME")`),
-		"fixed name":       folder(meta(portInput), `config { name = "other"; x = read("env:BRINE_VAR_PORT") }`),
-		"reserved":         folder(meta(`{"name":"e","label":"E","type":"text","variable":"ENGINE"}`), goodRecipe),
+		"unknown format": folder(`{"format":2,"name":"App","new":true}`, goodRecipe),
+		"unknown key":    folder(`{"format":1,"name":"App","run":"x","inputs":[]}`, goodRecipe),
+		"no recipe":      {"app/app.json": {Data: []byte(meta(portInput))}},
+		"long name":      folder(`{"format":1,"name":"`+long+`"}`, goodRecipe),
+		"two lines":      folder(`{"format":1,"name":"a\nb"}`, goodRecipe),
+		"script website": folder(`{"format":1,"name":"A","website":"javascript:alert(1)"}`, goodRecipe),
+		"unnamed read":   folder(meta(""), goodRecipe),
+		"file read":      folder(meta(portInput), goodRecipe+` y = read("file:/etc/passwd")`),
+		"computed read":  folder(meta(portInput), goodRecipe+` y = read("env:" + "HOME")`),
+		"glob read":      folder(meta(portInput), goodRecipe+` y = read*("env:**")`),
+		"other env":      folder(meta(portInput), goodRecipe+` y = read("env:HOME")`),
+		"fixed name": folder(meta(portInput), `import "dill:helpers" as dill
+name = "other"; x = dill.required("PORT")`),
+		"hidden read":      folder(meta(portInput), goodRecipe+` y = dill.required /* c */ ("OTHER")`),
 		"unknown type":     folder(meta(`{"name":"e","label":"E","type":"script","variable":"PORT"}`), goodRecipe),
 		"secret default":   folder(meta(portInput+`,{"name":"s","label":"S","type":"secret","secret":"s","default":"x","required":true}`), goodRecipe),
 		"secret variable":  folder(meta(`{"name":"s","label":"S","type":"secret","variable":"PORT","required":true}`), goodRecipe),
@@ -172,21 +169,21 @@ func TestAnswer(t *testing.T) {
 		{Name: "password", Label: "Password", Type: TypeSecret, Secret: "password", Required: true},
 	}}
 	values := map[string]string{"port": " 8080 ", "password": " p w "}
-	got, problems := app.Answer("docker", func(n string) string { return values[n] }, true)
-	if len(problems) > 0 || got.Variables["PORT"] != "8080" || got.Variables[EngineVariable] != "docker" || len(got.Variables) != 2 {
+	got, problems := app.Answer(func(n string) string { return values[n] }, true)
+	if len(problems) > 0 || got.Variables["PORT"] != "8080" || len(got.Variables) != 1 {
 		t.Fatal(got.Variables, problems)
 	}
 	if len(got.Secrets) != 2 || len(got.Secrets[0].Value) != 43 || string(got.Secrets[1].Value) != " p w " {
 		t.Fatal(len(got.Secrets))
 	}
 	// Without secrets none is read or made up.
-	got, _ = app.Answer("docker", func(n string) string { return values[n] }, false)
+	got, _ = app.Answer(func(n string) string { return values[n] }, false)
 	if len(got.Secrets) != 2 || got.Secrets[0].Value != nil || got.Secrets[1].Value != nil {
 		t.Fatal("a secret was taken")
 	}
 	// Every refused value is reported, and none is repeated.
 	bad := map[string]string{"port": "70000", "media": "../x", "url": "https://u:hunter2@host"}
-	_, problems = app.Answer("docker", func(n string) string { return bad[n] }, true)
+	_, problems = app.Answer(func(n string) string { return bad[n] }, true)
 	if len(problems) != 4 || strings.Contains(fmt.Sprint(problems), "hunter2") {
 		t.Fatal(problems)
 	}

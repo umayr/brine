@@ -461,7 +461,7 @@ func TestStackNameThatCannotUseSecrets(t *testing.T) {
 	f := secretsServer(t)
 	cookie, csrf := secretsLogin(t, f.s)
 	for _, name := range []string{"my_app", "2048"} {
-		if _, err := f.st.Create(name, "config {}\n"); err != nil {
+		if _, err := f.st.Create(name, "\n"); err != nil {
 			t.Fatal(err)
 		}
 		panel := request(f.s, http.MethodGet, "/web/stacks/"+name+"/managed-secrets", "", map[string]string{"Cookie": cookie})
@@ -480,7 +480,7 @@ func TestRecreatedStackDoesNotInheritBindings(t *testing.T) {
 	f := secretsServer(t)
 	f.bind(t)
 	testutil.OK(t, f.st.Delete("example"))
-	if _, err := f.st.Create("example", "config { engine = \"docker\" }\n"); err != nil {
+	if _, err := f.st.Create("example", "engine = \"docker\"\n"); err != nil {
 		t.Fatal(err)
 	}
 	snapshot, err := f.s.secrets.Store.Load("example")

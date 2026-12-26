@@ -205,7 +205,7 @@ func TestCatalogFromGit(t *testing.T) {
 		testutil.Write(t, filepath.Join(repo, name), content)
 	}
 	write("uptime-kuma/app.json", `{"format":1,"name":"Uptime Kuma","about":"<script>alert(1)</script>","inputs":[]}`)
-	write("uptime-kuma/compose.pkl", `config { name = "my-app" }`)
+	write("uptime-kuma/compose.pkl", `name = "my-app"`)
 	write("broken/app.json", `{"format":9}`)
 	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "apps"}} {
 		if out, err := exec.Command(bin, append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {

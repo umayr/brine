@@ -18,7 +18,7 @@ import (
 // Closing the browser must neither cancel the operation nor start a second one.
 func TestClientDisconnectDoesNotCancelOrRepeatOperation(t *testing.T) {
 	st := testutil.Stacks(t, "")
-	testutil.Create(t, st, "demo", "config {}")
+	testutil.Create(t, st, "demo", "")
 	var runs atomic.Int32
 	started, release, finished := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
