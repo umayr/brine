@@ -1,6 +1,7 @@
 /* Runs: quiet rows, one line each, stacked on a phone. */
 .runs { display: flex; flex-direction: column; gap: var(--space-4); }
 .runs .ui-head { margin-bottom: 0; }
+.runs > section + .ui-lines { margin-top: var(--space-4); }
 .runs-steps, .runs-order { list-style: none; margin: 0; padding: 0; }
 .runs-step { display: grid; grid-template-columns: minmax(8rem, 1fr) 2fr minmax(10rem, max-content); gap: var(--space-1) var(--space-4); align-items: baseline; padding: var(--space-2) 0; }
 .runs-plan { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); }
@@ -15,8 +16,11 @@
 /* The times here start a line, so the exact one opens to the right. */
 #run-panel .exact-time { left: 0; right: auto; }
 /* The stacks of the form: a number on each ticked one, and arrows to order them. */
-.runs-pick { counter-reset: pick; }
-.runs-pick label { flex: 0 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.runs-pick { width: 100%; counter-reset: pick; }
+.runs-pick label { display: flex; align-items: center; gap: var(--space-2); flex: 0 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 .runs-pick li:has(:checked) .group-position::before { counter-increment: pick; content: counter(pick); }
 .runs-pick li:not(:has(:checked)) button { visibility: hidden; }
-@media (max-width: 680px) { .runs-step { grid-template-columns: 1fr; } }
+@media (max-width: 680px) {
+  .runs-step { grid-template-columns: 1fr; }
+  .runs-pick label { min-height: 2.75rem; }
+}

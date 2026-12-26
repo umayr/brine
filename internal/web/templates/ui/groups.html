@@ -1,5 +1,5 @@
 {{/* ui/groups: the links that make a run of a group on the runs page. Data: the group's ID. */ -}}
-{{define "group-run-links"}}<span class="group-run-links"><a href="/runs?group={{.}}&amp;action=deploy">Plan</a> <a href="/runs?group={{.}}&amp;action=update">Update</a> <a href="/runs?group={{.}}&amp;action=restart">Restart</a> <a href="/runs?group={{.}}&amp;action=stop">Stop</a> <a href="/runs?group={{.}}&amp;action=start">Start</a></span>{{end}}
+{{define "group-run-links"}}<span class="group-run-links"><a class="ui-button ui-button-ghost ui-button-sm" href="/runs?group={{.}}&amp;action=deploy">Plan</a> <a class="ui-button ui-button-ghost ui-button-sm" href="/runs?group={{.}}&amp;action=update">Update</a> <a class="ui-button ui-button-ghost ui-button-sm" href="/runs?group={{.}}&amp;action=restart">Restart</a> <a class="ui-button ui-button-ghost ui-button-sm" href="/runs?group={{.}}&amp;action=stop">Stop</a> <a class="ui-button ui-button-ghost ui-button-sm" href="/runs?group={{.}}&amp;action=start">Start</a></span>{{end}}
 
 {{define "group-card"}}
 <article class="set-item group-card" id="group-{{.ID}}" aria-label="{{.Name}}">
