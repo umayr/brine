@@ -161,7 +161,7 @@ test('deleting says that the history goes too', async ({ page }) => {
 
 test('a stack from Git has no versions here', async ({ page }) => {
   await open(page, '/stacks/media?tab=history');
-  await expect(page.locator('#stack-host-history')).toContainText('Requests');
+  await expect(page.locator('#stack-host-history')).toContainText('Nothing deployed yet');
   await expect(page.locator('#stack-host-history')).not.toContainText('Versions');
   await expect(page.locator('#stack-restore-button')).toHaveCount(0);
 });
