@@ -39,8 +39,9 @@ import (
 const (
 	proposeSchema = `module schema
 class Service { image: String }
-class Config { name: String = "app"; engine: String = "docker"; services: Mapping<String, Service> = new {} }
-config: Config
+name: String = "app"
+engine: String = "docker"
+services: Mapping<String, Service> = new {}
 output { renderer = new JsonRenderer {} }
 `
 	givenValue = "value-given-to-app"

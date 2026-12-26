@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -28,6 +29,11 @@ func TestBuiltinApps(t *testing.T) {
 	bin, err := exec.LookPath("pkl")
 	if err != nil {
 		t.Skip("pkl is not installed")
+	}
+	// The command has no reader for dill:helpers, so the file is named.
+	helpers, err := filepath.Abs("../../dill/helpers.pkl")
+	if err != nil {
+		t.Fatal(err)
 	}
 	schema, err := os.ReadFile("../../dill/dill.pkl")
 	if err != nil {
@@ -57,6 +63,7 @@ func TestBuiltinApps(t *testing.T) {
 				}
 				dir := t.TempDir()
 				recipe := strings.Replace(pkl.WithStackName(pkl.AmendingNewest(app.Recipe), "my-stack"), pkl.SchemaURI, "dill.pkl", 1)
+				recipe = strings.Replace(recipe, `"dill:helpers"`, strconv.Quote(helpers), 1)
 				for name, content := range map[string]string{"dill.pkl": string(schema), RecipeFile: recipe} {
 					if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
 						t.Fatal(err)
