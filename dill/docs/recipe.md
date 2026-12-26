@@ -3,7 +3,7 @@
 A recipe is a Pkl file that amends Dill's schema and sets `config`. Dill reads `compose.pkl` unless `-f` names another file.
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.41.0#/dill.pkl"
+amends "package://pkg.ushd.ca/dill@0.42.0#/dill.pkl"
 
 config {
   name = "web"
