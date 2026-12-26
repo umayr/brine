@@ -14,9 +14,13 @@ async function expectResources(page, { container, network, volume, unusedNetwork
     await expect(line(list, used).locator('.ui-lines-more')).toContainText(container);
     await expect(line(list, unused).locator('.ui-word')).toHaveText('probably unused');
   }
-  // Only a network that nothing uses can be removed.
-  const removes = page.getByRole('button', { name: /prune|remove|delete/i });
+  // Only a network that nothing uses can be removed. A narrow screen shows a
+  // row's actions once it is open, so the hidden ones are counted too. A control
+  // starts with its verb; a row's own button can carry one in the resource's name.
+  await line('Networks', unusedNetwork).locator('.ui-opens-row').click();
+  const removes = page.locator('main').getByRole('button', { name: /^(prune|remove|delete)\b/i, includeHidden: true });
   await expect(removes).toHaveCount(1);
+  await expect(removes).toBeVisible();
   await expect(removes).toHaveAccessibleName(`Remove network ${unusedNetwork}`);
 }
 
