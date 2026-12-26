@@ -30,7 +30,7 @@ let dir, bin, brine;
 async function start(settings) {
   brine = spawn(bin, ['--settings', settings, '--port', String(testPort(290)), '--data-dir', path.join(dir, 'data'),
     '--secrets-dir', path.join(dir, 'secrets'), '--engine-socket', `unix://${dir}/no-engine.sock`],
-  { stdio: 'ignore', env: { ...process.env, BRINE_AUTH_PASSWORD: password } });
+  { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, BRINE_AUTH_PASSWORD: password } });
   await expect.poll(() => fetch(base + '/api/health').then(r => r.ok, () => false), { timeout: 30000 }).toBe(true);
 }
 
