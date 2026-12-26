@@ -14,29 +14,27 @@ same disk. To send it to another machine, use the
 ```pkl
 amends "dill:schema@0.43.0"
 
-config {
-  services {
-    ["app"] {
-      image = "docker.io/library/nginx:1.29"
-      mounts { new VolumeMount { volume = "data"; target = "/data" } }
-      snapshot {
-        image = "docker.io/library/alpine:3.22"
-        // The archive gets its name only once it and its checksum are written.
-        save = List("sh", "-c", "cd /backups && f=$DILL_SNAPSHOT_ID.tar && tar -cf $f.tmp -C /data . && sha256sum < $f.tmp > $f.sha256 && mv $f.tmp $f")
-        // Check the whole archive before anything is deleted.
-        restore = List("sh", "-c", "cd /backups && f=$DILL_SNAPSHOT_ID.tar && sha256sum < $f | cmp -s - $f.sha256 && find /data -mindepth 1 -delete && tar -xf $f -C /data")
-        mounts {
-          new VolumeMount { volume = "data"; target = "/data" }
-          new VolumeMount { volume = "backups"; target = "/backups" }
-        }
-        keep { count = 5 }
+services {
+  ["app"] {
+    image = "docker.io/library/nginx:1.29"
+    mounts { ["/data"] { volume = "data" } }
+    snapshot {
+      image = "docker.io/library/alpine:3.22"
+      // The archive gets its name only once it and its checksum are written.
+      save { "sh"; "-c"; "cd /backups && f=$DILL_SNAPSHOT_ID.tar && tar -cf $f.tmp -C /data . && sha256sum < $f.tmp > $f.sha256 && mv $f.tmp $f" }
+      // Check the whole archive before anything is deleted.
+      restore { "sh"; "-c"; "cd /backups && f=$DILL_SNAPSHOT_ID.tar && sha256sum < $f | cmp -s - $f.sha256 && find /data -mindepth 1 -delete && tar -xf $f -C /data" }
+      mounts {
+        ["/data"] { volume = "data" }
+        ["/backups"] { volume = "backups" }
       }
+      keep { count = 5 }
     }
   }
-  volumes {
-    ["data"] {}
-    ["backups"] {}
-  }
+}
+volumes {
+  ["data"] {}
+  ["backups"] {}
 }
 ```
 
@@ -126,7 +124,7 @@ docker rmi localhost/dill-snapshot/STACK/SERVICE:ID
 `remove` command:
 
 ```pkl
-remove = List("sh", "-c", "cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && rm -f \"$f\" \"$f.sha256\"")
+remove { "sh"; "-c"; "cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && rm -f \"$f\" \"$f.sha256\"" }
 ```
 
 - Keep the quotes and `:?`: without an ID the command fails instead of deleting.
