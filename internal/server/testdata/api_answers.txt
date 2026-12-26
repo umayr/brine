@@ -1,0 +1,569 @@
+== back to an earlier deploy and its data
+POST /api/stacks/paired/up
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id1>\n\n[brine:done] up complete\n"
+POST /api/stacks/paired/goback {"request":"$first"}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id2>\n[brine] Containers and configuration are restored, not data. Variables changed since that deploy, and the current values were used: GREETING.\n\n[brine:done] goback complete\n"
+POST /api/stacks/paired/restore-data {"service":"db","snapshot":"s1","confirm":"paired","restore_unrecorded":true}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id3>\n\n[brine:done] restore complete\n"
+== data a restore left unknown
+POST /api/stacks/paired/up
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id1>\n\n[brine:done] up complete\n"
+POST /api/stacks/paired/accept-data {"services":["db"],"confirm":"paired"}
+  409 "application/json" "no-store"
+  "{\"error\":\"accept data was refused (restore_may_still_be_writing). The restore command may still be writing; check the host, then send may_be_writing. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/accept-data {"services":["db"],"confirm":"paired","may_be_writing":true}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id2>\n\n[brine:done] accept data complete\n"
+== nothing to change
+POST /api/stacks/paired/up
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id1>\n\n[brine:done] up complete\n"
+POST /api/stacks/paired/plan
+  200 "application/json" "no-store"
+  "{\"up_to_date\":true,\"rollback\":true,\"plan\":{\"digest\":\"d\",\"changes\":[{\"resource\":{\"kind\":\"container\",\"name\":\"web-app\"},\"verb\":\"none\"}],\"images\":{}}}\n"
+POST /api/stacks/paired/update/pull
+  200 "application/json" "no-store"
+  "{\"up_to_date\":true,\"pulled\":true,\"plan\":{\"digest\":\"d\",\"changes\":[{\"resource\":{\"kind\":\"container\",\"name\":\"web-app\"},\"verb\":\"none\"}],\"images\":{}}}\n"
+GET /api/stacks/paired/requests
+  200 "application/json" "no-store"
+  "[{\"id\":\"<id1>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}]\n"
+== succeeded
+POST /api/stacks/paired/up
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id1>\n\n[brine:done] up complete\n"
+POST /api/stacks/paired/up {"rollback":true}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id2>\n\n[brine:done] up complete\n"
+POST /api/stacks/paired/up {"remove_snapshots":true}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id3>\n\n[brine:done] up complete\n"
+POST /api/stacks/paired/stop
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id4>\n\n[brine:done] stop complete\n"
+POST /api/stacks/paired/start
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id5>\n\n[brine:done] start complete\n"
+POST /api/stacks/paired/restart
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id6>\n\n[brine:done] restart complete\n"
+POST /api/stacks/paired/down
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id7>\n\n[brine:done] down complete\n"
+POST /api/stacks/paired/teardown {"confirm":"paired"}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id8>\n\n[brine:done] teardown complete\n"
+POST /api/stacks/paired/job {"job":"seed"}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id9>\n\n[brine:done] job complete\n"
+POST /api/stacks/paired/job {"job":"seed","retry_job":true}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id10>\n\n[brine:done] job complete\n"
+POST /api/stacks/paired/recover {"choice":"previous"}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id11>\n\n[brine:done] recover complete\n"
+POST /api/stacks/paired/recover {"choice":"current"}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id12>\n\n[brine:done] recover complete\n"
+GET /api/stacks/paired/plan
+  200 "application/json" "no-store"
+  "{\"target\":\"host\",\"host\":\"h1\",\"action\":\"up\",\"plan\":{\"digest\":\"d\",\"changes\":[{\"resource\":{\"kind\":\"container\",\"name\":\"web-app\"},\"verb\":\"create\"}],\"images\":{}}}\n"
+GET /api/stacks/paired/snapshots
+  200 "application/json" "no-store"
+  "[{\"id\":\"s1\",\"service\":\"db\",\"state\":\"saved\",\"kind\":\"save\",\"image_id\":\"sha256:gone\",\"image_missing\":true}]\n"
+POST /api/stacks/paired/restore-data {"service":"db","snapshot":"s1","confirm":"paired","restore_unrecorded":true}
+  409 "application/json" "no-store"
+  "{\"error\":\"restore was refused (cannot_go_back: the host no longer has the files of that deploy). The host no longer has the files of that deploy. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/accept-data {"services":["db"],"confirm":"paired"}
+  409 "application/json" "no-store"
+  "{\"error\":\"accept data was refused (deploy_refused). Brine has no record that this service's data is unknown. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/plan
+  200 "application/json" "no-store"
+  "{\"request_id\":\"<id13>\",\"up_to_date\":false,\"rollback\":true,\"plan\":{\"digest\":\"d\",\"changes\":[{\"resource\":{\"kind\":\"container\",\"name\":\"web-app\"},\"verb\":\"create\"}],\"images\":{}}}\n"
+POST /api/stacks/paired/apply {"request":"$last"}
+  202 "application/json" "no-store"
+  "{\"id\":\"<id13>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"running\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}\n"
+GET /api/stacks/paired/requests
+  200 "application/json" "no-store"
+  "[{\"id\":\"<id13>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id12>\",\"action\":\"recover\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id11>\",\"action\":\"recover\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id10>\",\"action\":\"job\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id9>\",\"action\":\"job\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id8>\",\"action\":\"teardown\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id7>\",\"action\":\"down\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id6>\",\"action\":\"restart\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id5>\",\"action\":\"start\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id4>\",\"action\":\"stop\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id3>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id2>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id1>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}]\n"
+GET /api/stacks/paired/requests/$last
+  200 "application/json" "no-store"
+  "{\"id\":\"<id13>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}\n"
+GET /api/stacks/paired/requests/absent
+  404 "application/json" "no-store"
+  "{\"error\":\"the stack has no such request\"}\n"
+POST /api/stacks/paired/update/pull
+  200 "application/json" "no-store"
+  "{\"request_id\":\"<id14>\",\"up_to_date\":false,\"pulled\":true,\"plan\":{\"digest\":\"d\",\"changes\":[{\"resource\":{\"kind\":\"container\",\"name\":\"web-app\"},\"verb\":\"create\"}],\"images\":{}}}\n"
+POST /api/stacks/paired/update {"request":"$last"}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id14>\n\n[brine:done] update complete\n"
+POST /api/stacks/paired/goback {"request":"$first"}
+  409 "application/json" "no-store"
+  "{\"error\":\"goback was refused (cannot_go_back: the host no longer has the files of that deploy). The host no longer has the files of that deploy. Nothing was sent. No operation was started.\"}\n"
+== succeeded on this machine
+POST /api/stacks/local/up
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id1>\n\n[brine:done] up complete\n"
+POST /api/stacks/local/up {"rollback":true}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id2>\n\n[brine:done] up complete\n"
+POST /api/stacks/local/up {"remove_snapshots":true}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id3>\n\n[brine:done] up complete\n"
+POST /api/stacks/local/stop
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id4>\n\n[brine:done] stop complete\n"
+POST /api/stacks/local/start
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id5>\n\n[brine:done] start complete\n"
+POST /api/stacks/local/restart
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id6>\n\n[brine:done] restart complete\n"
+POST /api/stacks/local/down
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id7>\n\n[brine:done] down complete\n"
+POST /api/stacks/local/teardown {"confirm":"local"}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id8>\n\n[brine:done] teardown complete\n"
+POST /api/stacks/local/job {"job":"seed"}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id9>\n\n[brine:done] job complete\n"
+POST /api/stacks/local/job {"job":"seed","retry_job":true}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id10>\n\n[brine:done] job complete\n"
+POST /api/stacks/local/recover {"choice":"previous"}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id11>\n\n[brine:done] recover complete\n"
+POST /api/stacks/local/recover {"choice":"current"}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id12>\n\n[brine:done] recover complete\n"
+GET /api/stacks/local/plan
+  200 "application/json" "no-store"
+  "{\"target\":\"host\",\"host\":\"local\",\"action\":\"up\",\"plan\":{\"digest\":\"d\",\"changes\":[{\"resource\":{\"kind\":\"container\",\"name\":\"web-app\"},\"verb\":\"create\"}],\"images\":{}}}\n"
+GET /api/stacks/local/snapshots
+  200 "application/json" "no-store"
+  "[{\"id\":\"s1\",\"service\":\"db\",\"state\":\"saved\",\"kind\":\"save\",\"image_id\":\"sha256:gone\",\"image_missing\":true}]\n"
+POST /api/stacks/local/restore-data {"service":"db","snapshot":"s1","confirm":"local","restore_unrecorded":true}
+  409 "application/json" "no-store"
+  "{\"error\":\"restore was refused (cannot_go_back: the host no longer has the files of that deploy). The host no longer has the files of that deploy. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/local/accept-data {"services":["db"],"confirm":"local"}
+  409 "application/json" "no-store"
+  "{\"error\":\"accept data was refused (deploy_refused). Brine has no record that this service's data is unknown. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/local/plan
+  200 "application/json" "no-store"
+  "{\"request_id\":\"<id13>\",\"up_to_date\":false,\"rollback\":true,\"plan\":{\"digest\":\"d\",\"changes\":[{\"resource\":{\"kind\":\"container\",\"name\":\"web-app\"},\"verb\":\"create\"}],\"images\":{}}}\n"
+POST /api/stacks/local/apply {"request":"$last"}
+  202 "application/json" "no-store"
+  "{\"id\":\"<id13>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"running\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}\n"
+GET /api/stacks/local/requests
+  200 "application/json" "no-store"
+  "[{\"id\":\"<id13>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id12>\",\"action\":\"recover\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id11>\",\"action\":\"recover\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id10>\",\"action\":\"job\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id9>\",\"action\":\"job\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id8>\",\"action\":\"teardown\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id7>\",\"action\":\"down\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id6>\",\"action\":\"restart\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id5>\",\"action\":\"start\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id4>\",\"action\":\"stop\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id3>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id2>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"},{\"id\":\"<id1>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}]\n"
+GET /api/stacks/local/requests/$last
+  200 "application/json" "no-store"
+  "{\"id\":\"<id13>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"success\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}\n"
+GET /api/stacks/local/requests/absent
+  404 "application/json" "no-store"
+  "{\"error\":\"the stack has no such request\"}\n"
+POST /api/stacks/local/update/pull
+  200 "application/json" "no-store"
+  "{\"request_id\":\"<id14>\",\"up_to_date\":false,\"pulled\":true,\"plan\":{\"digest\":\"d\",\"changes\":[{\"resource\":{\"kind\":\"container\",\"name\":\"web-app\"},\"verb\":\"create\"}],\"images\":{}}}\n"
+POST /api/stacks/local/update {"request":"$last"}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id14>\n\n[brine:done] update complete\n"
+POST /api/stacks/local/goback {"request":"$first"}
+  409 "application/json" "no-store"
+  "{\"error\":\"goback was refused (cannot_go_back: the host no longer has the files of that deploy). The host no longer has the files of that deploy. Nothing was sent. No operation was started.\"}\n"
+POST /api/containers/8c50faa5c1e9888b2979b219cad4431340891767e7c48a9a841f2a0ce19712d3/restart
+  200 "application/json" ""
+  "{\"request\":\"<id15>\",\"status\":\"restarted\"}\n"
+POST /api/containers/8c50faa5c1e9888b2979b219cad4431340891767e7c48a9a841f2a0ce19712d3/stop
+  200 "application/json" ""
+  "{\"request\":\"<id16>\",\"status\":\"stopped\"}\n"
+DELETE /api/stacks/local {"remove_containers":true,"confirm":"local"}
+  204 "" ""
+  ""
+== read-only host
+POST /api/stacks/paired/up
+  503 "application/json" "no-store"
+  "{\"error\":\"up was refused (host_not_deployable). It has read-only access or its engine is unreachable. No operation was started.\"}\n"
+POST /api/stacks/paired/up {"rollback":true}
+  503 "application/json" "no-store"
+  "{\"error\":\"up was refused (host_not_deployable). It has read-only access or its engine is unreachable. No operation was started.\"}\n"
+POST /api/stacks/paired/up {"remove_snapshots":true}
+  503 "application/json" "no-store"
+  "{\"error\":\"up was refused (host_not_deployable). It has read-only access or its engine is unreachable. No operation was started.\"}\n"
+POST /api/stacks/paired/stop
+  503 "application/json" "no-store"
+  "{\"error\":\"stop was refused (host_not_deployable). It has read-only access or its engine is unreachable. No operation was started.\"}\n"
+POST /api/stacks/paired/start
+  503 "application/json" "no-store"
+  "{\"error\":\"start was refused (host_not_deployable). It has read-only access or its engine is unreachable. No operation was started.\"}\n"
+POST /api/stacks/paired/restart
+  503 "application/json" "no-store"
+  "{\"error\":\"restart was refused (host_not_deployable). It has read-only access or its engine is unreachable. No operation was started.\"}\n"
+POST /api/stacks/paired/down
+  503 "application/json" "no-store"
+  "{\"error\":\"down was refused (host_not_deployable). It has read-only access or its engine is unreachable. No operation was started.\"}\n"
+POST /api/stacks/paired/teardown {"confirm":"paired"}
+  503 "application/json" "no-store"
+  "{\"error\":\"teardown was refused (host_not_deployable). It has read-only access or its engine is unreachable. No operation was started.\"}\n"
+POST /api/stacks/paired/job {"job":"seed"}
+  503 "application/json" "no-store"
+  "{\"error\":\"job was refused (host_not_deployable). It has read-only access or its engine is unreachable. No operation was started.\"}\n"
+POST /api/stacks/paired/job {"job":"seed","retry_job":true}
+  503 "application/json" "no-store"
+  "{\"error\":\"job was refused (host_not_deployable). It has read-only access or its engine is unreachable. No operation was started.\"}\n"
+POST /api/stacks/paired/recover {"choice":"previous"}
+  503 "application/json" "no-store"
+  "{\"error\":\"recover was refused (host_not_deployable). It has read-only access or its engine is unreachable. No operation was started.\"}\n"
+POST /api/stacks/paired/recover {"choice":"current"}
+  503 "application/json" "no-store"
+  "{\"error\":\"recover was refused (host_not_deployable). It has read-only access or its engine is unreachable. No operation was started.\"}\n"
+GET /api/stacks/paired/plan
+  503 "application/json" "no-store"
+  "{\"error\":\"plan was refused (host_not_deployable). It has read-only access or its engine is unreachable. No operation was started.\"}\n"
+GET /api/stacks/paired/snapshots
+  503 "application/json" "no-store"
+  "{\"error\":\"the snapshots are unavailable (host_not_deployable).\"}\n"
+POST /api/stacks/paired/restore-data {"service":"db","snapshot":"s1","confirm":"paired","restore_unrecorded":true}
+  409 "application/json" "no-store"
+  "{\"error\":\"restore was refused (no_such_snapshot). The host has no saved or expired snapshot of that service with that ID. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/accept-data {"services":["db"],"confirm":"paired"}
+  503 "application/json" "no-store"
+  "{\"error\":\"accept data was refused (host_not_deployable). It has read-only access or its engine is unreachable. No operation was started.\"}\n"
+POST /api/stacks/paired/plan
+  503 "application/json" "no-store"
+  "{\"error\":\"plan was refused (host_not_deployable). It has read-only access or its engine is unreachable. No operation was started.\"}\n"
+POST /api/stacks/paired/apply {"request":"$last"}
+  409 "application/json" "no-store"
+  "{\"error\":\"apply was refused (review_replaced). This review was replaced by a newer one or no longer exists, so nothing was sent. Plan again to review the current state. No operation was started.\"}\n"
+GET /api/stacks/paired/requests
+  200 "application/json" "no-store"
+  "[]\n"
+GET /api/stacks/paired/requests/$last
+  404 "application/json" "no-store"
+  "{\"error\":\"the stack has no such request\"}\n"
+GET /api/stacks/paired/requests/absent
+  404 "application/json" "no-store"
+  "{\"error\":\"the stack has no such request\"}\n"
+POST /api/stacks/paired/update/pull
+  503 "application/json" "no-store"
+  "{\"error\":\"update was refused (host_not_deployable). It has read-only access or its engine is unreachable. Nothing was recreated.\"}\n"
+POST /api/stacks/paired/update {"request":"$last"}
+  409 "application/json" "no-store"
+  "{\"error\":\"update was refused (review_replaced). This review was replaced by a newer one or no longer exists, so nothing was sent. Plan again to review the current state. No operation was started.\"}\n"
+POST /api/stacks/paired/goback {"request":"$first"}
+  409 "application/json" "no-store"
+  "{\"error\":\"goback was refused (cannot_go_back: only a deploy can go back to an earlier one). Only a deploy can go back to an earlier one. Nothing was sent. No operation was started.\"}\n"
+POST /api/containers/8c50faa5c1e9888b2979b219cad4431340891767e7c48a9a841f2a0ce19712d3/restart
+  503 "application/json" ""
+  "{\"error\":\"restart of web was refused (host_not_deployable). It has read-only access or its engine is unreachable. Nothing was sent.\"}\n"
+POST /api/containers/8c50faa5c1e9888b2979b219cad4431340891767e7c48a9a841f2a0ce19712d3/stop
+  503 "application/json" ""
+  "{\"error\":\"stop of web was refused (host_not_deployable). It has read-only access or its engine is unreachable. Nothing was sent.\"}\n"
+DELETE /api/stacks/local {"remove_containers":true,"confirm":"local"}
+  503 "application/json" ""
+  "{\"code\":\"not_deleted\",\"error\":\"The containers were not removed (host_not_deployable). It has read-only access or its engine is unreachable. Nothing was sent and the stack was not deleted.\"}\n"
+== the host refuses to plan
+POST /api/stacks/paired/up
+  409 "application/json" "no-store"
+  "{\"error\":\"up was refused (unsupported). Reason: unsupported. Reason reported: unsupported. No operation was started.\"}\n"
+POST /api/stacks/paired/up {"rollback":true}
+  409 "application/json" "no-store"
+  "{\"error\":\"up was refused (unsupported). Reason: unsupported. Reason reported: unsupported. No operation was started.\"}\n"
+POST /api/stacks/paired/up {"remove_snapshots":true}
+  409 "application/json" "no-store"
+  "{\"error\":\"up was refused (unsupported). Reason: unsupported. Reason reported: unsupported. No operation was started.\"}\n"
+POST /api/stacks/paired/stop
+  409 "application/json" "no-store"
+  "{\"error\":\"stop was refused (unsupported). Reason: unsupported. Reason reported: unsupported. No operation was started.\"}\n"
+POST /api/stacks/paired/start
+  409 "application/json" "no-store"
+  "{\"error\":\"start was refused (unsupported). Reason: unsupported. Reason reported: unsupported. No operation was started.\"}\n"
+POST /api/stacks/paired/restart
+  409 "application/json" "no-store"
+  "{\"error\":\"restart was refused (unsupported). Reason: unsupported. Reason reported: unsupported. No operation was started.\"}\n"
+POST /api/stacks/paired/down
+  409 "application/json" "no-store"
+  "{\"error\":\"down was refused (unsupported). Reason: unsupported. Reason reported: unsupported. No operation was started.\"}\n"
+POST /api/stacks/paired/teardown {"confirm":"paired"}
+  409 "application/json" "no-store"
+  "{\"error\":\"teardown was refused (unsupported). Reason: unsupported. Reason reported: unsupported. No operation was started.\"}\n"
+POST /api/stacks/paired/job {"job":"seed"}
+  409 "application/json" "no-store"
+  "{\"error\":\"job was refused (unsupported). Reason: unsupported. Reason reported: unsupported. No operation was started.\"}\n"
+POST /api/stacks/paired/job {"job":"seed","retry_job":true}
+  409 "application/json" "no-store"
+  "{\"error\":\"job was refused (unsupported). Reason: unsupported. Reason reported: unsupported. No operation was started.\"}\n"
+POST /api/stacks/paired/recover {"choice":"previous"}
+  409 "application/json" "no-store"
+  "{\"error\":\"recover was refused (unsupported). Reason: unsupported. Reason reported: unsupported. No operation was started.\"}\n"
+POST /api/stacks/paired/recover {"choice":"current"}
+  409 "application/json" "no-store"
+  "{\"error\":\"recover was refused (unsupported). Reason: unsupported. Reason reported: unsupported. No operation was started.\"}\n"
+GET /api/stacks/paired/plan
+  409 "application/json" "no-store"
+  "{\"error\":\"plan was refused (unsupported). Reason: unsupported. Reason reported: unsupported. No operation was started.\"}\n"
+GET /api/stacks/paired/snapshots
+  200 "application/json" "no-store"
+  "[]\n"
+POST /api/stacks/paired/restore-data {"service":"db","snapshot":"s1","confirm":"paired","restore_unrecorded":true}
+  409 "application/json" "no-store"
+  "{\"error\":\"restore was refused (no_such_snapshot). The host has no saved or expired snapshot of that service with that ID. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/accept-data {"services":["db"],"confirm":"paired"}
+  409 "application/json" "no-store"
+  "{\"error\":\"accept data was refused (unsupported). Reason: unsupported. Reason reported: unsupported. No operation was started.\"}\n"
+POST /api/stacks/paired/plan
+  409 "application/json" "no-store"
+  "{\"error\":\"plan was refused (unsupported). Reason: unsupported. Reason reported: unsupported. No operation was started.\"}\n"
+POST /api/stacks/paired/apply {"request":"$last"}
+  409 "application/json" "no-store"
+  "{\"error\":\"apply was refused (review_replaced). This review was replaced by a newer one or no longer exists, so nothing was sent. Plan again to review the current state. No operation was started.\"}\n"
+GET /api/stacks/paired/requests
+  200 "application/json" "no-store"
+  "[]\n"
+GET /api/stacks/paired/requests/$last
+  404 "application/json" "no-store"
+  "{\"error\":\"the stack has no such request\"}\n"
+GET /api/stacks/paired/requests/absent
+  404 "application/json" "no-store"
+  "{\"error\":\"the stack has no such request\"}\n"
+POST /api/stacks/paired/update/pull
+  409 "application/json" "no-store"
+  "{\"error\":\"update was refused (unsupported). Reason: unsupported. Reason reported: unsupported. Nothing was recreated.\"}\n"
+POST /api/stacks/paired/update {"request":"$last"}
+  409 "application/json" "no-store"
+  "{\"error\":\"update was refused (review_replaced). This review was replaced by a newer one or no longer exists, so nothing was sent. Plan again to review the current state. No operation was started.\"}\n"
+POST /api/stacks/paired/goback {"request":"$first"}
+  409 "application/json" "no-store"
+  "{\"error\":\"goback was refused (cannot_go_back: only a deploy can go back to an earlier one). Only a deploy can go back to an earlier one. Nothing was sent. No operation was started.\"}\n"
+POST /api/containers/8c50faa5c1e9888b2979b219cad4431340891767e7c48a9a841f2a0ce19712d3/restart
+  409 "application/json" ""
+  "{\"error\":\"restart of web was refused (unsupported). Reason: unsupported. Reason reported: unsupported. Nothing was sent.\"}\n"
+POST /api/containers/8c50faa5c1e9888b2979b219cad4431340891767e7c48a9a841f2a0ce19712d3/stop
+  409 "application/json" ""
+  "{\"error\":\"stop of web was refused (unsupported). Reason: unsupported. Reason reported: unsupported. Nothing was sent.\"}\n"
+DELETE /api/stacks/local {"remove_containers":true,"confirm":"local"}
+  409 "application/json" ""
+  "{\"code\":\"not_deleted\",\"error\":\"The containers were not removed (unsupported). Reason: unsupported. Reason reported: unsupported. Nothing was sent and the stack was not deleted.\"}\n"
+== the host refuses to apply
+POST /api/stacks/paired/up
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id1>\n[brine] Nothing was changed. The host said: busy\n\n[brine:error] up failed: target_declined\n"
+POST /api/stacks/paired/plan
+  200 "application/json" "no-store"
+  "{\"request_id\":\"<id2>\",\"up_to_date\":false,\"rollback\":true,\"plan\":{\"digest\":\"d\",\"changes\":[{\"resource\":{\"kind\":\"container\",\"name\":\"web-app\"},\"verb\":\"create\"}],\"images\":{}}}\n"
+POST /api/stacks/paired/apply {"request":"$last"}
+  202 "application/json" "no-store"
+  "{\"id\":\"<id2>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"running\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}\n"
+POST /api/containers/8c50faa5c1e9888b2979b219cad4431340891767e7c48a9a841f2a0ce19712d3/restart
+  502 "application/json" ""
+  "{\"error\":\"Dill restart of web failed (target_declined); open the stack's History for the reason\"}\n"
+POST /api/containers/8c50faa5c1e9888b2979b219cad4431340891767e7c48a9a841f2a0ce19712d3/stop
+  502 "application/json" ""
+  "{\"error\":\"Dill stop of web failed (target_declined); open the stack's History for the reason\"}\n"
+DELETE /api/stacks/local {"remove_containers":true,"confirm":"local"}
+  502 "application/json" ""
+  "{\"code\":\"not_deleted\",\"error\":\"The containers' removal failed, so the stack was not deleted. Open its History for the reason.\"}\n"
+== failed
+POST /api/stacks/paired/up
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id1>\n[brine] output job seed failed: \n[brine] output job seed | synthetic line\n[brine] Saving db failed, so the update stopped. It is not running. If there is nothing worth saving, as after its volume was deleted, the review on the stack's page can skip the save. Deleting the expired snapshot s0 of db failed. It may be partly deleted, so it can no longer be restored. A later deploy that deletes expired snapshots tries again.\n[brine] save db: failed\n[brine] remove db s0: remove_failed\n\n[brine:error] up failed: execution_failed\n"
+POST /api/stacks/paired/job {"job":"seed"}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id2>\n[brine] job seed: failed\n[brine] output job seed failed: \n[brine] output job seed | synthetic line\n[brine] Saving db failed, so the update stopped. It is not running. If there is nothing worth saving, as after its volume was deleted, the review on the stack's page can skip the save. Deleting the expired snapshot s0 of db failed. It may be partly deleted, so it can no longer be restored. A later deploy that deletes expired snapshots tries again.\n[brine] save db: failed\n[brine] remove db s0: remove_failed\n\n[brine:error] job failed: execution_failed\n"
+POST /api/stacks/paired/plan
+  200 "application/json" "no-store"
+  "{\"request_id\":\"<id3>\",\"up_to_date\":false,\"rollback\":true,\"plan\":{\"digest\":\"d\",\"changes\":[{\"resource\":{\"kind\":\"container\",\"name\":\"web-app\"},\"verb\":\"create\"}],\"images\":{}}}\n"
+POST /api/stacks/paired/apply {"request":"$last"}
+  202 "application/json" "no-store"
+  "{\"id\":\"<id3>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"running\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}\n"
+GET /api/stacks/paired/requests/$last
+  200 "application/json" "no-store"
+  "{\"id\":\"<id3>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"ended\",\"outcome\":\"failure\",\"reason\":\"execution_failed\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\",\"note\":\"Saving db failed, so the update stopped. It is not running. If there is nothing worth saving, as after its volume was deleted, the review on the stack's page can skip the save. Deleting the expired snapshot s0 of db failed. It may be partly deleted, so it can no longer be restored. A later deploy that deletes expired snapshots tries again.\",\"jobs\":[\"seed: failed\"],\"snapshots\":[\"save db: failed\",\"remove db s0: remove_failed\"],\"output\":[\"job seed failed: \",\"job seed | synthetic line\"]}\n"
+POST /api/containers/8c50faa5c1e9888b2979b219cad4431340891767e7c48a9a841f2a0ce19712d3/restart
+  502 "application/json" ""
+  "{\"error\":\"Dill restart of web failed (execution_failed); open the stack's History for the reason\"}\n"
+POST /api/containers/8c50faa5c1e9888b2979b219cad4431340891767e7c48a9a841f2a0ce19712d3/stop
+  502 "application/json" ""
+  "{\"error\":\"Dill stop of web failed (execution_failed); open the stack's History for the reason\"}\n"
+DELETE /api/stacks/local {"remove_containers":true,"confirm":"local"}
+  502 "application/json" ""
+  "{\"code\":\"not_deleted\",\"error\":\"The containers' removal failed, so the stack was not deleted. Open its History for the reason.\"}\n"
+== a check failed
+POST /api/stacks/paired/up
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id1>\n[brine] check {\"id\":\"ports\",\"status\":\"failed\",\"kind\":\"container\",\"name\":\"web-app\",\"service\":\"web\",\"detail\":\"synthetic detail\",\"remedy\":\"synthetic remedy\"}\n\n[brine:error] up failed: check_failed\n"
+POST /api/stacks/paired/job {"job":"seed"}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id2>\n[brine] check {\"id\":\"ports\",\"status\":\"failed\",\"kind\":\"container\",\"name\":\"web-app\",\"service\":\"web\",\"detail\":\"synthetic detail\",\"remedy\":\"synthetic remedy\"}\n\n[brine:error] job failed: check_failed\n"
+DELETE /api/stacks/local {"remove_containers":true,"confirm":"local"}
+  502 "application/json" ""
+  "{\"code\":\"not_deleted\",\"error\":\"The containers' removal failed, so the stack was not deleted. Open its History for the reason.\"}\n"
+== declined
+POST /api/stacks/paired/up
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id1>\n[brine] Nothing was changed. The host said: stale: synthetic detail\n\n[brine:error] up failed: target_declined\n"
+DELETE /api/stacks/local {"remove_containers":true,"confirm":"local"}
+  502 "application/json" ""
+  "{\"code\":\"not_deleted\",\"error\":\"The containers' removal failed, so the stack was not deleted. Open its History for the reason.\"}\n"
+== no result
+POST /api/stacks/paired/up
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id1>\n\n[brine:unknown] up outcome unknown: execution_unconfirmed\n"
+POST /api/stacks/paired/stop
+  409 "application/json" "no-store"
+  "{\"error\":\"stop was refused (unresolved_request). Request <short> has no final answer yet. Settle it on the stack's Overview first. No operation was started.\"}\n"
+POST /api/stacks/paired/job {"job":"seed"}
+  409 "application/json" "no-store"
+  "{\"error\":\"job was refused (unresolved_request). Request <short> has no final answer yet. Settle it on the stack's Overview first. No operation was started.\"}\n"
+POST /api/stacks/paired/update/pull
+  409 "application/json" "no-store"
+  "{\"error\":\"update was refused (unresolved_request). Request <short> has no final answer yet. Settle it on the stack's Overview first. Nothing was recreated.\"}\n"
+GET /api/stacks/paired/requests
+  200 "application/json" "no-store"
+  "[{\"id\":\"<id1>\",\"action\":\"up\",\"actor\":\"api: admin\",\"state\":\"unconfirmed\",\"planned_at\":\"<time>\",\"sent_at\":\"<time>\"}]\n"
+DELETE /api/stacks/paired
+  409 "application/json" ""
+  "{\"code\":\"not_deleted\",\"error\":\"A request for this stack on edge is not resolved yet. Open its History first. Nothing was deleted.\"}\n"
+POST /api/containers/8c50faa5c1e9888b2979b219cad4431340891767e7c48a9a841f2a0ce19712d3/restart
+  202 "application/json" ""
+  "{\"error\":\"Dill restart outcome could not be confirmed; inspect the stack before retrying\",\"request\":\"<id2>\",\"status\":\"unknown\"}\n"
+POST /api/containers/8c50faa5c1e9888b2979b219cad4431340891767e7c48a9a841f2a0ce19712d3/stop
+  409 "application/json" ""
+  "{\"error\":\"stop of web was refused (unresolved_request). Request <short> has no final answer yet. Settle it on the stack's Overview first. Nothing was sent.\"}\n"
+DELETE /api/stacks/local {"remove_containers":true,"confirm":"local"}
+  409 "application/json" ""
+  "{\"code\":\"not_deleted\",\"error\":\"The containers were not removed (unresolved_request). Request <short> has no final answer yet. Settle it on the stack's Overview first. Nothing was sent and the stack was not deleted.\"}\n"
+== a connection lost
+POST /api/stacks/paired/up
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id1>\n\n[brine:unknown] up outcome unknown: execution_unconfirmed\n"
+POST /api/stacks/paired/stop
+  409 "application/json" "no-store"
+  "{\"error\":\"stop was refused (unresolved_request). Request <short> has no final answer yet. Settle it on the stack's Overview first. No operation was started.\"}\n"
+DELETE /api/stacks/local {"remove_containers":true,"confirm":"local"}
+  502 "application/json" ""
+  "{\"code\":\"not_deleted\",\"error\":\"The containers' removal could not be confirmed, so the stack was not deleted. Open its History before retrying.\"}\n"
+== no answer to a restart
+POST /api/containers/8c50faa5c1e9888b2979b219cad4431340891767e7c48a9a841f2a0ce19712d3/restart
+  202 "application/json" ""
+  "{\"error\":\"Dill restart outcome could not be confirmed; inspect the stack before retrying\",\"request\":\"<id1>\",\"status\":\"unknown\"}\n"
+POST /api/containers/8c50faa5c1e9888b2979b219cad4431340891767e7c48a9a841f2a0ce19712d3/restart
+  409 "application/json" ""
+  "{\"error\":\"restart of web was refused (unresolved_request). Request <short> has no final answer yet. Settle it on the stack's Overview first. Nothing was sent.\"}\n"
+== volumes to take over, none named
+POST /api/stacks/paired/up {}
+  409 "application/json" "no-store"
+  "{\"error\":\"up was refused (take_over_needs_review: existing volumes paired_data). This stack was not deployed by Brine; confirm taking it over; volumes with existing data: paired_data. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/up {"rollback":true}
+  409 "application/json" "no-store"
+  "{\"error\":\"up was refused (take_over_needs_review: existing volumes paired_data). This stack was not deployed by Brine; confirm taking it over; volumes with existing data: paired_data. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/job {"job":"seed"}
+  409 "application/json" "no-store"
+  "{\"error\":\"job was refused (take_over_needs_review: existing volumes paired_data). This stack was not deployed by Brine; confirm taking it over; volumes with existing data: paired_data. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/update/pull {}
+  409 "application/json" "no-store"
+  "{\"error\":\"update was refused (take_over_needs_review: existing volumes paired_data). This stack was not deployed by Brine; confirm taking it over; volumes with existing data: paired_data. Nothing was sent. Nothing was recreated.\"}\n"
+POST /api/stacks/paired/update {"request":"$last"}
+  409 "application/json" "no-store"
+  "{\"error\":\"update was refused (review_replaced). This review was replaced by a newer one or no longer exists, so nothing was sent. Plan again to review the current state. No operation was started.\"}\n"
+POST /api/stacks/paired/goback {"request":"$first"}
+  409 "application/json" "no-store"
+  "{\"error\":\"goback was refused (cannot_go_back: only a deploy can go back to an earlier one). Only a deploy can go back to an earlier one. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/restore-data {"service":"db","snapshot":"s1","confirm":"paired","restore_unrecorded":true}
+  409 "application/json" "no-store"
+  "{\"error\":\"restore was refused (take_over_needs_review: existing volumes paired_data). This stack was not deployed by Brine; confirm taking it over; volumes with existing data: paired_data. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/accept-data {"services":["db"],"confirm":"paired"}
+  409 "application/json" "no-store"
+  "{\"error\":\"accept data was refused (deploy_refused). Brine has no record that this service's data is unknown. Nothing was sent. No operation was started.\"}\n"
+== volumes to take over, named
+POST /api/stacks/paired/up {"take_over_volumes":["paired_data"]}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id1>\n\n[brine:done] up complete\n"
+POST /api/stacks/paired/up {"rollback":true,"take_over_volumes":["paired_data"]}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id1>\n\n[brine:done] up complete\n"
+POST /api/stacks/paired/job {"job":"seed","take_over_volumes":["paired_data"]}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id1>\n\n[brine:done] job complete\n"
+POST /api/stacks/paired/update/pull {"take_over_volumes":["paired_data"]}
+  200 "application/json" "no-store"
+  "{\"request_id\":\"<id1>\",\"up_to_date\":false,\"pulled\":true,\"plan\":{\"digest\":\"d\",\"changes\":[{\"resource\":{\"kind\":\"container\",\"name\":\"web-app\"},\"verb\":\"create\"}],\"images\":{}}}\n"
+POST /api/stacks/paired/update {"request":"$last","take_over_volumes":["paired_data"]}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id1>\n\n[brine:done] update complete\n"
+POST /api/stacks/paired/goback {"request":"$first","take_over_volumes":["paired_data"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"goback was refused (cannot_go_back: the host no longer has the files of that deploy). The host no longer has the files of that deploy. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/restore-data {"service":"db","snapshot":"s1","confirm":"paired","restore_unrecorded":true,"take_over_volumes":["paired_data"]}
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id1>\n\n[brine:done] restore complete\n"
+POST /api/stacks/paired/accept-data {"services":["db"],"confirm":"paired","take_over_volumes":["paired_data"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"accept data was refused (deploy_refused). Brine has no record that this service's data is unknown. Nothing was sent. No operation was started.\"}\n"
+== volumes to take over, others named
+POST /api/stacks/paired/up {"take_over_volumes":["other"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"up was refused (take_over_needs_review: existing volumes paired_data). This stack was not deployed by Brine; confirm taking it over; volumes with existing data: paired_data. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/up {"rollback":true,"take_over_volumes":["other"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"up was refused (take_over_needs_review: existing volumes paired_data). This stack was not deployed by Brine; confirm taking it over; volumes with existing data: paired_data. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/job {"job":"seed","take_over_volumes":["other"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"job was refused (take_over_needs_review: existing volumes paired_data). This stack was not deployed by Brine; confirm taking it over; volumes with existing data: paired_data. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/update/pull {"take_over_volumes":["other"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"update was refused (take_over_needs_review: existing volumes paired_data). This stack was not deployed by Brine; confirm taking it over; volumes with existing data: paired_data. Nothing was sent. Nothing was recreated.\"}\n"
+POST /api/stacks/paired/update {"request":"$last","take_over_volumes":["other"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"update was refused (review_replaced). This review was replaced by a newer one or no longer exists, so nothing was sent. Plan again to review the current state. No operation was started.\"}\n"
+POST /api/stacks/paired/goback {"request":"$first","take_over_volumes":["other"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"goback was refused (cannot_go_back: only a deploy can go back to an earlier one). Only a deploy can go back to an earlier one. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/restore-data {"service":"db","snapshot":"s1","confirm":"paired","restore_unrecorded":true,"take_over_volumes":["other"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"restore was refused (take_over_needs_review: existing volumes paired_data). This stack was not deployed by Brine; confirm taking it over; volumes with existing data: paired_data. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/accept-data {"services":["db"],"confirm":"paired","take_over_volumes":["other"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"accept data was refused (deploy_refused). Brine has no record that this service's data is unknown. Nothing was sent. No operation was started.\"}\n"
+== no volumes, some named
+POST /api/stacks/paired/up {"take_over_volumes":["paired_data"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"up was refused (take_over_not_needed). The host has no existing volumes to take over now. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/up {"rollback":true,"take_over_volumes":["paired_data"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"up was refused (take_over_not_needed). The host has no existing volumes to take over now. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/job {"job":"seed","take_over_volumes":["paired_data"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"job was refused (take_over_not_needed). The host has no existing volumes to take over now. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/update/pull {"take_over_volumes":["paired_data"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"update was refused (take_over_not_needed). The host has no existing volumes to take over now. Nothing was sent. Nothing was recreated.\"}\n"
+POST /api/stacks/paired/update {"request":"$last","take_over_volumes":["paired_data"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"update was refused (review_replaced). This review was replaced by a newer one or no longer exists, so nothing was sent. Plan again to review the current state. No operation was started.\"}\n"
+POST /api/stacks/paired/goback {"request":"$first","take_over_volumes":["paired_data"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"goback was refused (cannot_go_back: only a deploy can go back to an earlier one). Only a deploy can go back to an earlier one. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/restore-data {"service":"db","snapshot":"s1","confirm":"paired","restore_unrecorded":true,"take_over_volumes":["paired_data"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"restore was refused (take_over_not_needed). The host has no existing volumes to take over now. Nothing was sent. No operation was started.\"}\n"
+POST /api/stacks/paired/accept-data {"services":["db"],"confirm":"paired","take_over_volumes":["paired_data"]}
+  409 "application/json" "no-store"
+  "{\"error\":\"accept data was refused (deploy_refused). Brine has no record that this service's data is unknown. Nothing was sent. No operation was started.\"}\n"
+== a job of the stack has no known exit
+POST /api/stacks/paired/job {"job":"seed"}
+  409 "application/json" "no-store"
+  "{\"error\":\"job was refused (plan_refused). Reason: job retry required. Reason reported: job_retry_required. No operation was started.\"}\n"
+== deleted
+DELETE /api/stacks/paired
+  204 "" ""
+  ""
+DELETE /api/stacks/local {"remove_containers":true,"confirm":"local"}
+  204 "" ""
+  ""
