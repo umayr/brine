@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"net/http"
-	"path"
 	"slices"
 	"strings"
 
@@ -200,8 +199,9 @@ func (a *Authenticator) permits(r *http.Request, role Role) bool {
 	if role >= RoleOwner {
 		return true
 	}
-	// Signing out is served before and without the router.
-	if r.Method == http.MethodPost && path.Clean(r.URL.Path) == "/logout" {
+	// Signing out is served before and without the router. Only the address
+	// itself is it; any other spelling is the route table's to judge.
+	if r.Method == http.MethodPost && r.URL.RawPath == "" && r.URL.Path == "/logout" {
 		return role >= RoleViewer
 	}
 	route, ok := a.route(r)

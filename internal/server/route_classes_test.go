@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -664,6 +665,92 @@ func TestEveryRouteIsClassified(t *testing.T) {
 
 		check("metrics key", withToken(f.metricsKey, method, path), class == "metrics")
 	}
+}
+
+// A parameter's value may hold encoded slashes and dots. The route that the
+// request is for still decides who may send it, whatever the path spells once
+// decoded.
+func TestAParameterDoesNotMakeARouteSigningOut(t *testing.T) {
+	t.Parallel()
+	f := newClassFixture(t)
+	roles := []auth.Role{auth.RoleViewer, auth.RoleDeployer}
+	sessions, tokens := map[auth.Role]principal{}, map[auth.Role]string{}
+	for _, role := range roles {
+		sessions[role] = f.session(t, "sso:"+role.String(), role)
+		tokens[role] = f.token(t, role.String()+"-token", role)
+	}
+
+	checked := 0
+	for _, route := range walkRoutes(t, f.s) {
+		method, pattern, _ := strings.Cut(route, " ")
+		if routeClasses[route] != "owner" || !mutatingMethod(method) || !strings.HasSuffix(pattern, "}") {
+			continue
+		}
+		checked++
+		plain := routePath(pattern)
+		odd := plain[:strings.LastIndex(plain, "/")+1] + "x" + strings.Repeat("%2F..", strings.Count(plain, "/")) + "%2Flogout"
+		if got := path.Clean(fixtureRequest(method, odd, "").URL.Path); got != "/logout" {
+			t.Fatalf("%s: %s cleans to %s", route, odd, got)
+		}
+		for _, role := range roles {
+			for who, r := range map[string]*http.Request{"session": f.as(sessions[role], true, method, odd), "token": withToken(tokens[role], method, odd)} {
+				w := httptest.NewRecorder()
+				f.s.router.ServeHTTP(w, r)
+				if w.Code != http.StatusForbidden {
+					t.Errorf("%s %s %s %s: %d, want 403", role, who, method, odd, w.Code)
+				}
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no route was checked")
+	}
+}
+
+func TestEveryoneSignedInCanSignOut(t *testing.T) {
+	t.Parallel()
+	f := newClassFixture(t)
+	signOut := func(who string, p principal) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		f.s.router.ServeHTTP(w, f.as(p, true, http.MethodPost, "/logout"))
+		if w.Code != http.StatusSeeOther {
+			t.Errorf("%s: %d, want 303", who, w.Code)
+		}
+		if f.admits(f.as(p, true, http.MethodPost, "/logout")) {
+			t.Errorf("%s is still signed in", who)
+		}
+	}
+	for _, role := range []auth.Role{auth.RoleViewer, auth.RoleDeployer} {
+		signOut(role.String(), f.session(t, "sso:"+role.String(), role))
+	}
+
+	// The password's login, once it must have a second factor and has none.
+	testutil.OK(t, f.authn.EnableFactors(f.s.Config.DataDir))
+	if _, status := f.factor(t, auth.FactorChange{Action: auth.RequireFactor, Password: f.password}); status != http.StatusOK {
+		t.Fatal("require a factor:", status)
+	}
+	// Only the page that adds one tells this login its CSRF token.
+	in := httptest.NewRecorder()
+	f.authn.HandleLogin(in, fixtureRequest(http.MethodPost, "/login", url.Values{"user": {"admin"}, "password": {f.password}}.Encode()))
+	var without principal
+	for _, c := range in.Result().Cookies() {
+		if c.Name == auth.SessionCookie {
+			without.cookie = c
+		}
+	}
+	if without.cookie == nil {
+		t.Fatal("sign-in failed:", in.Code)
+	}
+	r := fixtureRequest(http.MethodGet, "/settings/second-factor", "")
+	r.AddCookie(without.cookie)
+	f.authn.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		without.csrf = f.authn.CSRFFor(r)
+	})).ServeHTTP(httptest.NewRecorder(), r)
+	if f.admits(f.as(without, true, http.MethodGet, "/stacks")) {
+		t.Fatal("a login without its factor opens the stacks")
+	}
+	signOut("a login without its factor", without)
 }
 
 // session signs in as a person of a role.
