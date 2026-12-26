@@ -273,13 +273,11 @@ func TestOneReadAtATimeForAHost(t *testing.T) {
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	var wg sync.WaitGroup
 	for range 6 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if w := rig.get("/web/host-groups/" + id); !strings.Contains(w.Body.String(), `data-host-state="rows"`) {
 				t.Errorf("group: %s", w.Body)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if n := eng.Lists(); n != 1 {

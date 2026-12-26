@@ -245,8 +245,7 @@ func (c *Copy) Validate(ctx context.Context, text *string) error {
 	if err == nil || !c.partial {
 		return err
 	}
-	var evaluation *EvaluatorError
-	if errors.As(err, &evaluation) {
+	if evaluation, ok := errors.AsType[*EvaluatorError](err); ok {
 		return &EvaluatorError{Message: evaluation.Message + partialNote, Diagnostics: evaluation.Diagnostics}
 	}
 	return errors.New(err.Error() + partialNote)

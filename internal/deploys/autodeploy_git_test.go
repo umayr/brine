@@ -423,11 +423,10 @@ func TestAutoDeployTurnedOnAfterAGoBack(t *testing.T) {
 			applies := r.host.Applies
 			for pass := range 3 {
 				out, err := r.AutoDeployGit(ctx, "g")
-				var blocked *hostdeploy.BlockedError
 				switch _, open := tc.err.(*hostdeploy.BlockedError); {
 				case pass > 0:
 				case open:
-					if !errors.As(err, &blocked) {
+					if _, ok := errors.AsType[*hostdeploy.BlockedError](err); !ok {
 						t.Fatalf("%+v %v", out, err)
 					}
 				case !errors.Is(err, tc.err):

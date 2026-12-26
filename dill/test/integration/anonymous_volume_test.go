@@ -154,7 +154,7 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 	listener := stack + "-listener"
 	t.Cleanup(func() { _, _ = runEngineRaw(t, env.engine, "rm", "-f", listener) })
 	runEngine(t, env.engine, "run", "-d", "--name", listener, "--stop-timeout", "1", "-p", "80", "docker.io/library/busybox:1.36", "sleep", "300")
-	address := strings.Split(runEngine(t, env.engine, "port", listener, "80"), "\n")[0]
+	address, _, _ := strings.Cut(runEngine(t, env.engine, "port", listener, "80"), "\n")
 	_, port, err := net.SplitHostPort(address)
 	if err != nil {
 		t.Fatal(address, err)

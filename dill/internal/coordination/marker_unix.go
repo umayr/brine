@@ -38,8 +38,7 @@ func (s *State) WaitStack(ctx context.Context, engine, stack string, busy func()
 // WaitStack returned.
 func (s *State) Unresolved(ctx context.Context, engine, stack string) (string, error) {
 	err := s.checkBlocked(ctx, engine, stack)
-	var blocked *BlockedError
-	if errors.As(err, &blocked) {
+	if blocked, ok := errors.AsType[*BlockedError](err); ok {
 		return blocked.RequestID, nil
 	}
 	return "", err

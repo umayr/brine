@@ -6,11 +6,9 @@ import (
 	"testing"
 )
 
-func ptr[T any](v T) *T { return &v }
-
 func TestDiffConfigsResourceDrift(t *testing.T) {
 	shares, pids := 512, 100
-	svc := &config.Service{Image: "app:latest", MemLimit: ptr(int64(512 << 20)), MemReservation: ptr(int64(128 << 20)), CPUs: ptr(0.123456789), CPUShares: &shares, PidsLimit: &pids}
+	svc := &config.Service{Image: "app:latest", MemLimit: new(int64(512 << 20)), MemReservation: new(int64(128 << 20)), CPUs: new(0.123456789), CPUShares: &shares, PidsLimit: &pids}
 	hash, err := config.ServiceConfigHash("stack", "app", svc)
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +89,7 @@ func TestDiffConfigsResourceDefaults(t *testing.T) {
 }
 
 func TestDiffConfigsResourceRemoval(t *testing.T) {
-	old := &config.Service{Image: "app:latest", MemLimit: ptr(int64(512 << 20))}
+	old := &config.Service{Image: "app:latest", MemLimit: new(int64(512 << 20))}
 	hash, err := config.ServiceConfigHash("stack", "app", old)
 	if err != nil {
 		t.Fatal(err)

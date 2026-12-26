@@ -357,8 +357,7 @@ func (a *applyRun) conclude(ctx context.Context, err error, started bool, saveEr
 		if pullFailed && ctx.Err() == nil {
 			return OutcomeDeclined, ReasonImageUnavailable, a.text(err)
 		}
-		var planned *Error
-		if errors.As(planError(ctx, err, a.valuesOrNil()), &planned) {
+		if planned, ok := errors.AsType[*Error](planError(ctx, err, a.valuesOrNil())); ok {
 			return refusal(planned.Reason), planned.Reason, planned.Detail
 		}
 		return OutcomeDeclined, ReasonInternal, ""

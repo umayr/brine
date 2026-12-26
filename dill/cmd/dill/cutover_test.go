@@ -153,16 +153,15 @@ func TestProbeCoversEveryMutator(t *testing.T) {
 		"CheckNetworkAttachments": true, "CheckNetworkAddressing": true, "CheckDevices": true, "PlanVolume": true, "PlanNetwork": true,
 		"SecretFilesSupported": true, "StartsUnlessStopped": true}
 	probe := newProbe()
-	typ := reflect.TypeOf((*orchestrator.Engine)(nil)).Elem()
-	for i := 0; i < typ.NumMethod(); i++ {
-		method := typ.Method(i)
+	typ := reflect.TypeFor[orchestrator.Engine]()
+	for method := range typ.Methods() {
 		if reads[method.Name] {
 			continue
 		}
 		args := make([]reflect.Value, method.Type.NumIn())
 		for j := range args {
 			in := method.Type.In(j)
-			if in == reflect.TypeOf((*context.Context)(nil)).Elem() {
+			if in == reflect.TypeFor[context.Context]() {
 				args[j] = reflect.ValueOf(context.Background())
 			} else {
 				args[j] = reflect.Zero(in)

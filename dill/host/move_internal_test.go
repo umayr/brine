@@ -223,8 +223,7 @@ func (h *moveHost) mark(t *testing.T, role MoveRole, items ...MoveItem) {
 }
 
 func reasonText(err error) string {
-	var failure *Error
-	if errors.As(err, &failure) {
+	if failure, ok := errors.AsType[*Error](err); ok {
 		return string(failure.Reason) + ": " + failure.Detail
 	}
 	return fmt.Sprint(err)

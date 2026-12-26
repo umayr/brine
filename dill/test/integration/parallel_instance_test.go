@@ -85,7 +85,7 @@ type parallelInventory struct {
 func inventory(t *testing.T, engine string, in parallelInstance) parallelInventory {
 	t.Helper()
 	inv := parallelInventory{containers: map[string]string{}, started: map[string]string{}}
-	for _, line := range strings.Fields(runEngine(t, engine, "ps", "-a", "--no-trunc", "--filter", "label=dill.stack="+in.stack, "--format", "{{.Names}}|{{.ID}}")) {
+	for line := range strings.FieldsSeq(runEngine(t, engine, "ps", "-a", "--no-trunc", "--filter", "label=dill.stack="+in.stack, "--format", "{{.Names}}|{{.ID}}")) {
 		name, id, _ := strings.Cut(line, "|")
 		inv.containers[name] = id
 		inv.started[name] = runEngine(t, engine, "inspect", "--format", "{{.State.StartedAt}}", name)
@@ -132,7 +132,6 @@ func TestDillParallelInstanceIsolation(t *testing.T) {
 		b.port = freeHostPort(t)
 	}
 	for _, in := range []parallelInstance{a, b} {
-		in := in
 		// Disposable synthetic resources: remove them by label and name.
 		t.Cleanup(func() {
 			eng := engineBinaryName(env.engine)

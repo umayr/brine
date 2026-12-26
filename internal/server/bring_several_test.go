@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -87,7 +88,7 @@ func TestSeveralAppsAreMadeEachOnItsOwn(t *testing.T) {
 	}
 	// Each is in the audit log, with what became of it.
 	results := map[string]string{}
-	for _, line := range strings.Split(auditFile(t, f.s), "\n") {
+	for line := range strings.SplitSeq(auditFile(t, f.s), "\n") {
 		var e struct{ Action, Object, Result string }
 		if json.Unmarshal([]byte(line), &e) == nil && e.Action == "stack.create" && e.Result != "started" {
 			results[e.Object] = e.Result
@@ -146,9 +147,7 @@ func TestPartOfAnAppIsMadeWithoutTheRest(t *testing.T) {
 	form.Set("version", versionIn(t, review))
 	// Another choice than the one reviewed.
 	other := url.Values{}
-	for k, v := range form {
-		other[k] = v
-	}
+	maps.Copy(other, form)
 	other["service"] = []string{"db"}
 	contains(t, f.send(f.submit(owner, "/web/compose/running/stacks", other)).Body.String(), "Read it again")
 	other["service"] = nil

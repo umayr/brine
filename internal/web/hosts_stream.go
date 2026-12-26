@@ -117,11 +117,9 @@ func (h *hostPages) hostsStream(w http.ResponseWriter, r *http.Request) {
 	events := make(chan hostEvent, hostStreamQueue)
 	var wg sync.WaitGroup
 	for _, id := range ids {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			relayHost(ctx, dir, id, interval, once, events)
-		}()
+		})
 	}
 	go func() { wg.Wait(); close(events) }()
 

@@ -45,7 +45,7 @@ func runConfig(ctx context.Context, opts commandOptions, args []string) error {
 	case "json":
 		// already marshalled
 	case "yaml":
-		var v interface{}
+		var v any
 		if err := json.Unmarshal(out, &v); err != nil {
 			return fmt.Errorf("unmarshalling for yaml: %w", err)
 		}

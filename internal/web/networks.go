@@ -135,8 +135,7 @@ type missingNetwork struct{ Host, Name, Action, Rollback string }
 
 // missingExternalNetwork is the external network a Plan was refused for, or "".
 func missingExternalNetwork(err error) string {
-	var refused *hostdeploy.Refused
-	if errors.As(err, &refused) {
+	if refused, ok := errors.AsType[*hostdeploy.Refused](err); ok {
 		for _, c := range refused.Refusal.GetChecks() {
 			if c.GetId() == host.CheckExternalNetwork {
 				return c.GetResource().GetName()

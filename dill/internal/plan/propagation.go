@@ -2,6 +2,7 @@ package plan
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/umayr/brine/dill/internal/config"
@@ -47,13 +48,7 @@ func PropagateReplacements(p *Plan, services map[string]*config.Service, selecte
 			if svc == nil {
 				continue
 			}
-			depends := false
-			for _, dep := range svc.DependsOn {
-				if dep == owner {
-					depends = true
-					break
-				}
-			}
+			depends := slices.Contains(svc.DependsOn, owner)
 			if !depends {
 				continue
 			}

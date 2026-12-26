@@ -7,6 +7,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -131,7 +132,7 @@ func says(records []*Record, noted Noted) string {
 	for _, r := range records {
 		hosts[r.Host] = append(hosts[r.Host], r)
 	}
-	var out string
+	var out strings.Builder
 	for _, host := range slices.Sorted(maps.Keys(hosts)) {
 		mine := hosts[host]
 		var stuck []string
@@ -145,10 +146,10 @@ func says(records []*Record, noted Noted) string {
 		onHost := slices.ContainsFunc(mine, func(r *Record) bool { return r.State != StateReviewed && r.StackOnHost })
 		// A host whose last records go says nothing, as one that never had any.
 		if len(unknown) > 0 || len(stuck) > 0 || deployed || onHost {
-			out += fmt.Sprintf("%q %+v %v %t %t\n", host, unknown, stuck, deployed, onHost)
+			out.WriteString(fmt.Sprintf("%q %+v %v %t %t\n", host, unknown, stuck, deployed, onHost))
 		}
 	}
-	return out
+	return out.String()
 }
 
 // keepSaved keeps the records whose request saved data the host still has: they

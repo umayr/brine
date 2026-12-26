@@ -42,8 +42,7 @@ var (
 // object, and it never repeats values or evaluator diagnostics.
 func runSecretFiles(ctx context.Context, opts commandOptions, args []string, in io.Reader, out io.Writer) error {
 	result, err := secretFiles(ctx, opts, args, in)
-	var usage usageError
-	if errors.As(err, &usage) {
+	if _, ok := errors.AsType[usageError](err); ok {
 		return err
 	}
 	if err != nil {

@@ -144,8 +144,8 @@ func remember(past, listed []Newer, asked []string) []Newer {
 		}
 	}
 	count := map[string]int{}
-	for i := len(out) - 1; i >= 0; i-- {
-		if count[out[i].Step]++; count[out[i].Step] > maxPast {
+	for i, o := range slices.Backward(out) {
+		if count[o.Step]++; count[o.Step] > maxPast {
 			out = slices.Delete(out, i, i+1)
 		}
 	}

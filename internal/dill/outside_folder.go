@@ -22,14 +22,15 @@ func OutsideFolder(message, folder string) (string, bool) {
 	if loc == nil {
 		return "", false
 	}
-	text := "The recipe reads a file outside its stack's folder, " + folder
-	for _, line := range strings.Split(message[loc[1]:], "\n") {
+	var text strings.Builder
+	text.WriteString("The recipe reads a file outside its stack's folder, " + folder)
+	for line := range strings.SplitSeq(message[loc[1]:], "\n") {
 		if m := sourceLine.FindStringSubmatch(line); m != nil {
-			text += ", in: " + strings.TrimSpace(m[1])
+			text.WriteString(", in: " + strings.TrimSpace(m[1]))
 			break
 		}
 	}
-	return text + ". Move the file into that folder and import it from there; a stack from Git can also import the .pkl files of its repository", true
+	return text.String() + ". Move the file into that folder and import it from there; a stack from Git can also import the .pkl files of its repository", true
 }
 
 // IsOutsideFolder reports whether message is Pkl's refusal of a file outside

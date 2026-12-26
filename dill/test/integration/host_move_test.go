@@ -168,7 +168,7 @@ image = "`+applyImage+`"; pullPolicy = "missing"
 				_, _ = s.try("rm", "-f", c)
 			}
 			left, _ := s.try("ps", "-aq", "--filter", "label=dill.stack="+f.stack)
-			for _, id := range strings.Fields(left) {
+			for id := range strings.FieldsSeq(left) {
 				_, _ = s.try("rm", "-f", id)
 			}
 			// Files of other owners go with a container's rights.

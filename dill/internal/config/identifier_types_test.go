@@ -91,11 +91,10 @@ func TestIdentifierTypesActualPkl(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := load(body)
-			var evaluator *EvaluatorError
 			if err == nil {
 				t.Fatal("accepted; want a Pkl evaluation error")
 			}
-			if !errors.As(err, &evaluator) {
+			if _, ok := errors.AsType[*EvaluatorError](err); !ok {
 				t.Fatalf("error = %v; want a Pkl evaluation error", err)
 			}
 			if msg := err.Error(); !strings.Contains(msg, "\nat dill#") && !strings.Contains(msg, "Duplicate definition") {

@@ -124,7 +124,7 @@ func TestIncomingWorkerHardCrashDoesNotReplay(t *testing.T) {
 	if e = child.Wait(); e == nil {
 		t.Fatal("worker exited normally rather than being hard-killed")
 	}
-	for boot := 0; boot < 2; boot++ {
+	for boot := range 2 {
 		func() {
 			reopened, e := OpenExisting(cfg)
 			if e != nil {

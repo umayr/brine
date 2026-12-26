@@ -53,7 +53,7 @@ func TestAuthoritativeMetadataEventsAreNotCoalescedOrLeaked(t *testing.T) {
 	if e = st.Delete("observed"); e != nil {
 		t.Fatal(e)
 	}
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		if e = s.webhooks.ReconcileMetadata(ctx); e != nil {
 			t.Fatal(e)
 		}

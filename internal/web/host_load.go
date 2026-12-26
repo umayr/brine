@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -83,8 +84,8 @@ func (h *hostPages) recordedLast(ctx context.Context, id string) loadSample {
 	if err != nil {
 		return out
 	}
-	for i := len(points) - 1; i >= 0; i-- {
-		if p := points[i]; p.CPU != nil || p.Memory != nil || p.Disk != nil {
+	for _, p := range slices.Backward(points) {
+		if p.CPU != nil || p.Memory != nil || p.Disk != nil {
 			out = loadSample{cpu: p.CPU, memory: p.Memory, disk: p.Disk, at: p.Start}
 			break
 		}

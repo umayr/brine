@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"errors"
+	"maps"
 	"net/url"
 	"strings"
 	"testing"
@@ -65,9 +66,7 @@ func TestReliabilitySettings(t *testing.T) {
 	}
 	for name, value := range map[string]string{"minutes": "0", "tries": "11", "alert_minutes": "many"} {
 		bad := url.Values{}
-		for k, v := range form {
-			bad[k] = v
-		}
+		maps.Copy(bad, form)
 		bad.Set(name, value)
 		if w := r.post(all, bad); !strings.Contains(w.Body.String(), "Nothing was changed") {
 			t.Errorf("%s %s: %s", name, value, w.Body.String())

@@ -2,6 +2,7 @@ package composeproject
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,12 +23,8 @@ import (
 func member(service string, base dockerspec.DockerOCIImageConfig, cfg container.Config, hc container.HostConfig) Container {
 	id := strings.Repeat(service[:1], 64)
 	labels := map[string]string{ProjectLabel: "app", serviceLabel: service, numberLabel: "1", "io.portainer.accesscontrol": "x"}
-	for k, v := range base.Labels {
-		labels[k] = v
-	}
-	for k, v := range cfg.Labels {
-		labels[k] = v
-	}
+	maps.Copy(labels, base.Labels)
+	maps.Copy(labels, cfg.Labels)
 	cfg.Labels = labels
 	cfg.Hostname = id[:12]
 	cfg.Env = append(slices.Clone(base.Env), cfg.Env...)

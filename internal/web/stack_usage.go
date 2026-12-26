@@ -193,9 +193,7 @@ func readStackUsage(ctx context.Context, name string, eng engine.Engine) stackUs
 			continue
 		}
 		asked++
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			select {
 			case slots <- struct{}{}:
 				defer func() { <-slots }()
@@ -205,7 +203,7 @@ func readStackUsage(ctx context.Context, name string, eng engine.Engine) stackUs
 			if m, err := reader.ReadContainerMetrics(ctx, c.ID); err == nil {
 				samples[i] = &m
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	view.Services = sumUsage(name, mine, samples)

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/url"
 	"os"
 	"slices"
@@ -41,8 +42,7 @@ func mustStack(t *testing.T, r *deployRig) *store.Stack {
 }
 
 func stopReason(err error) string {
-	var stop *deploys.RuleStop
-	if errors.As(err, &stop) {
+	if stop, ok := errors.AsType[*deploys.RuleStop](err); ok {
 		return stop.Reason
 	}
 	return ""
@@ -161,9 +161,7 @@ func TestARuleWaitsForAVersionToBeOut(t *testing.T) {
 
 	// A rule's own days win over the default.
 	form := url.Values{"wait": {"20"}}
-	for k, v := range waitForm {
-		form[k] = v
-	}
+	maps.Copy(form, waitForm)
 	if w := r.post("/web/stacks/web/update-rule", form); !strings.Contains(w.Body.String(), "waits 20 days<") {
 		t.Fatal(w.Body.String())
 	}

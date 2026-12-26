@@ -28,7 +28,7 @@ func TestComposeTextCannotLeaveAComment(t *testing.T) {
 			t.Logf("%s: refused: %v", name, err)
 			continue
 		}
-		for _, line := range strings.Split(string(out), "\n") {
+		for line := range strings.SplitSeq(string(out), "\n") {
 			code := strings.TrimSpace(line)
 			if strings.HasPrefix(code, planted) {
 				t.Errorf("%s: the recipe mounts / of the host, from text that was inside a comment:\n%s", name, out)

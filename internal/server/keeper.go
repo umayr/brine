@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -238,16 +239,14 @@ func (a *keptApp) health(now time.Time) {
 // start runs do for an app that nothing else runs for. The lock is held.
 func (k *keeper) start(a *keptApp, do func()) {
 	a.busy = true
-	k.workers.Add(1)
-	go func() {
-		defer k.workers.Done()
+	k.workers.Go(func() {
 		defer func() {
 			k.mu.Lock()
 			a.busy = false
 			k.mu.Unlock()
 		}()
 		do()
-	}()
+	})
 }
 
 // request sends a start or restart, unless as many run as may.
@@ -451,9 +450,7 @@ func (k *keeper) restart(a *keptApp) {
 	k.mu.Lock()
 	s, well, gone := a.keptSample, a.well, a.gone
 	ill := map[string]time.Time{}
-	for service, since := range a.ill {
-		ill[service] = since
-	}
+	maps.Copy(ill, a.ill)
 	k.mu.Unlock()
 	now := k.now()
 	settings, err := k.work.Settings(k.ctx, s.res.ID)

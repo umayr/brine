@@ -1275,7 +1275,7 @@ func TestUploadStopsAtTheCopyLimit(t *testing.T) {
 	c, _, _, dir := deploying(t)
 	project := archive(t, [2]string{"main.pkl", "one"})
 	seen := map[string]bool{}
-	for i := 0; i < maxSnapshotCopies; i++ {
+	for i := range maxSnapshotCopies {
 		id := mustUpload(t, c, "app", project)
 		if seen[id] {
 			t.Fatalf("copy %d reused %s", i, id)

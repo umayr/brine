@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"io"
 	"iter"
+	"slices"
 	"strings"
 	"time"
 )
@@ -74,9 +75,9 @@ func byTime[T any](sequences []iter.Seq[T], first func(a, b T) bool) iter.Seq[T]
 // is what a line must hold to be decoded at all.
 func newest(parts []part, filter string, failed *error) iter.Seq[Entry] {
 	return func(yield func(Entry) bool) {
-		for i := len(parts) - 1; i >= 0; i-- {
+		for _, part := range slices.Backward(parts) {
 			more := true
-			err := reverseLines(parts[i].f, parts[i].info.Size(), func(line []byte) bool {
+			err := reverseLines(part.f, part.info.Size(), func(line []byte) bool {
 				if filter != "" && !strings.Contains(searchable(string(line)), filter) {
 					return true
 				}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -30,8 +31,8 @@ func fixtureMoves(d *web.Deps) (func(), error) {
 	work := &fixtureMove{stacks: stacks, hosts: map[string]*hosttest.MoveHost{}, clients: map[string]agentapi.HostServiceClient{}, sent: map[string]*hostdeploy.Record{}}
 	stops := []func(){lab.Close}
 	stop := func() {
-		for i := len(stops) - 1; i >= 0; i-- {
-			stops[i]()
+		for _, stop := range slices.Backward(stops) {
+			stop()
 		}
 	}
 	for host, stack := range map[string]string{"attic": "notes", "barn": "", "cabin": "wiki", "dock": "ledger"} {

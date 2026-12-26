@@ -218,11 +218,11 @@ func TestPlanEvidenceResolvedImageUnderPullAlways(t *testing.T) {
 // A changed limit and a changed reservation each get a field entry next to the
 // hash entry when the container was created from the previous configuration.
 func TestPlanEvidenceResourceLimitAndReservationChange(t *testing.T) {
-	old := &config.Service{Image: "app:1", MemLimit: ptr(int64(512 << 20)), MemReservation: ptr(int64(128 << 20))}
+	old := &config.Service{Image: "app:1", MemLimit: new(int64(512 << 20)), MemReservation: new(int64(128 << 20))}
 	live := liveFrom(t, old)
 	live.Resources, _ = config.NormalizeResources(old)
 	src := &evidenceSource{live: live, imageID: "sha256:aaaaaaaaaaaaaaaa"}
-	desired := &config.Service{Image: "app:1", MemLimit: ptr(int64(1024 << 20)), MemReservation: ptr(int64(256 << 20)), CPUs: ptr(1.5)}
+	desired := &config.Service{Image: "app:1", MemLimit: new(int64(1024 << 20)), MemReservation: new(int64(256 << 20)), CPUs: new(1.5)}
 	_, c := evidenceChange(t, desired, src)
 	if c.Kind != KindRecreate || fieldDiff(c, "config_hash") == nil {
 		t.Fatalf("resource change: %+v", c)

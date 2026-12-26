@@ -3,6 +3,7 @@
 package web
 
 import (
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -33,9 +34,7 @@ func managedService(name, service string, labels map[string]string) engine.Conta
 	c := running(name)
 	c.Stack = "app"
 	c.Labels = map[string]string{"dill.managed": "true", "dill.stack": "app", "dill.service": service}
-	for k, v := range labels {
-		c.Labels[k] = v
-	}
+	maps.Copy(c.Labels, labels)
 	return c
 }
 

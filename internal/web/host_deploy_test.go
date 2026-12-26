@@ -98,11 +98,11 @@ func (r *deployRig) post(path string, form url.Values) *httptest.ResponseRecorde
 func requestID(t *testing.T, body string) string {
 	t.Helper()
 	const mark = `data-request="`
-	i := strings.Index(body, mark)
-	if i < 0 {
+	_, after, ok := strings.Cut(body, mark)
+	if !ok {
 		t.Fatalf("no review in: %s", body)
 	}
-	rest := body[i+len(mark):]
+	rest := after
 	return rest[:strings.Index(rest, `"`)]
 }
 

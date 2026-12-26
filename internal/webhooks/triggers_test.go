@@ -181,17 +181,15 @@ func TestConcurrentDeliveryQueuesExactlyOnce(t *testing.T) {
 	d := &testDispatcher{}
 	var wg sync.WaitGroup
 	ids := make(chan string, 12)
-	for i := 0; i < 12; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 12 {
+		wg.Go(func() {
 			r, e := acceptRequest(s, tr, key, `{"id":"shared-key"}`, d)
 			if e != nil {
 				t.Error(e)
 				return
 			}
 			ids <- r.ID
-		}()
+		})
 	}
 	wg.Wait()
 	close(ids)
@@ -448,7 +446,7 @@ func TestUnresolvedPagesSurviveRetiredTriggerAndRecentTraffic(t *testing.T) {
 	tr, _ := testTrigger(t, s)
 	ctx := context.Background()
 	old := s.now().Add(-48 * time.Hour)
-	for i := 0; i < 455; i++ {
+	for i := range 455 {
 		status := RequestStatus("unknown")
 		if i >= 205 {
 			status = "completed"

@@ -98,8 +98,7 @@ func warn(code string, resource Resource, text string) MoveReason {
 // asReason turns a refusal into a reason. Losing the engine or the caller is
 // none: it stays an error.
 func asReason(ctx context.Context, err error, values []string) (MoveReason, error) {
-	var image *missingImage
-	if errors.As(err, &image) {
+	if image, ok := errors.AsType[*missingImage](err); ok {
 		return stop(MoveHelperImage, Resource{Kind: Image, Name: image.name}, image.Error(), "pull it"), nil
 	}
 	err = planError(ctx, err, values)

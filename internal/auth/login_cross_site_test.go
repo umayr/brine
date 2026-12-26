@@ -23,7 +23,7 @@ func TestLoginRejectsCrossSiteSubmission(t *testing.T) {
 		return rec.Result()
 	}
 
-	for i := 0; i < maxAttempts+1; i++ {
+	for i := range maxAttempts + 1 {
 		res := post("Cross-Site")
 		if res.StatusCode != http.StatusForbidden {
 			t.Fatalf("cross-site attempt %d status = %d, want 403", i, res.StatusCode)

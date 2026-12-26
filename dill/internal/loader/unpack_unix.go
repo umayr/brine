@@ -153,7 +153,7 @@ func removeOlder(root string) {
 func older(name, than string) bool {
 	numbers := func(version string) []int {
 		var out []int
-		for _, part := range strings.Split(version, ".") {
+		for part := range strings.SplitSeq(version, ".") {
 			n, err := strconv.Atoi(part)
 			if err != nil {
 				return nil

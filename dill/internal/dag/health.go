@@ -106,7 +106,6 @@ func resolveImages(ctx context.Context, o Options, changing []*node) error {
 	pulls, pullCtx := errgroup.WithContext(ctx)
 	pulls.SetLimit(maxConcurrentStarts)
 	for _, n := range changing {
-		n := n
 		pulls.Go(func() (err error) {
 			if o.RecoverPanics {
 				defer Recover(n.name, &err)
@@ -123,8 +122,7 @@ func resolveImages(ctx context.Context, o Options, changing []*node) error {
 func probeSpecs(ctx context.Context, o Options, changing []*node) error {
 	for _, n := range changing {
 		if err := o.Engine.ProbeService(ctx, n.name, n.svc, o.Stack, o.Start); err != nil {
-			var rejected *orchestrator.ProbeError
-			if errors.As(err, &rejected) {
+			if _, ok := errors.AsType[*orchestrator.ProbeError](err); ok {
 				return err // already names the service
 			}
 			if errors.As(err, new(*orchestrator.StorageError)) {

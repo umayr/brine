@@ -164,8 +164,7 @@ const mailLimit = time.Minute
 // mailFailure says in words what an answer to a step means. It never repeats
 // what the server said. A 5xx is final; all else is tried again.
 func mailFailure(e error, refused string) sinkResult {
-	var answer *textproto.Error
-	if errors.As(e, &answer) {
+	if answer, ok := errors.AsType[*textproto.Error](e); ok {
 		return sinkResult{category: refused, retry: answer.Code < 500}
 	}
 	var network net.Error
@@ -176,8 +175,7 @@ func mailFailure(e error, refused string) sinkResult {
 }
 
 func tlsFailure(e error) sinkResult {
-	var certificate *tls.CertificateVerificationError
-	if errors.As(e, &certificate) {
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](e); ok {
 		return sinkResult{category: "The mail server's certificate could not be verified.", retry: true}
 	}
 	var network net.Error
@@ -242,8 +240,7 @@ func (s *alerts) sendMail(ctx context.Context, d savedDestination, m alertMessag
 		}
 		step()
 		if e := c.StartTLS(secure); e != nil {
-			var answer *textproto.Error
-			if errors.As(e, &answer) {
+			if _, ok := errors.AsType[*textproto.Error](e); ok {
 				return mailFailure(e, "The mail server refused STARTTLS.")
 			}
 			return tlsFailure(e)

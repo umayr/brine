@@ -191,8 +191,7 @@ func convertDescription(d *agentapi.DescribeProjectResponse, name, engine string
 		compose, out.Blockers = rest, append(out.Blockers, dropped...)
 		result, err = host.ConvertCompose(compose, pkl.SchemaURI, options)
 	}
-	var problems host.ComposeProblems
-	if errors.As(err, &problems) {
+	if problems, ok := errors.AsType[host.ComposeProblems](err); ok {
 		var said []string
 		for _, p := range problems {
 			said = append(said, strings.TrimPrefix(p.Service+": "+p.Field+": "+p.Message, ": "))

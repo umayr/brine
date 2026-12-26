@@ -19,27 +19,27 @@ func sortedJSONKeys(m map[string]json.RawMessage) []string {
 // Nullable fields mirror the current dill.pkl, independently of Go zero values.
 func nullableSchemaField(t reflect.Type, name string) bool {
 	switch t {
-	case reflect.TypeOf(DillConfig{}):
+	case reflect.TypeFor[DillConfig]():
 		return name == "name"
-	case reflect.TypeOf(Service{}):
+	case reflect.TypeFor[Service]():
 		return name != "image" && name != "restart" && name != "pullPolicy" && name != "secrets"
-	case reflect.TypeOf(VolumeDeclaration{}):
+	case reflect.TypeFor[VolumeDeclaration]():
 		return name != "ownership"
-	case reflect.TypeOf(Job{}):
+	case reflect.TypeFor[Job]():
 		return name == "user" || name == "environment" || name == "volumes" || name == "mounts" || name == "dependsOn" || name == "afterJobs" || name == "capDrop" || name == "timeout" || name == "entrypoint"
-	case reflect.TypeOf(NetworkDeclaration{}):
+	case reflect.TypeFor[NetworkDeclaration]():
 		return name == "engineName" || name == "driver" || name == "parent" || name == "mode" || name == "ipv4" || name == "ipv6"
-	case reflect.TypeOf(NetworkAttachment{}):
+	case reflect.TypeFor[NetworkAttachment]():
 		return name == "ipv4Address" || name == "ipv6Address" || name == "macAddress"
-	case reflect.TypeOf(Subnet{}):
+	case reflect.TypeFor[Subnet]():
 		return name == "ipRange"
-	case reflect.TypeOf(Port{}):
+	case reflect.TypeFor[Port]():
 		return name == "published" || name == "hostIp"
-	case reflect.TypeOf(Mount{}):
+	case reflect.TypeFor[Mount]():
 		return name == "volume" || name == "source" || name == "size" || name == "mode" || name == "expect" || name == "owner"
-	case reflect.TypeOf(Logging{}):
+	case reflect.TypeFor[Logging]():
 		return name != "driver"
-	case reflect.TypeOf(HealthCheck{}):
+	case reflect.TypeFor[HealthCheck]():
 		return name != "test"
 	}
 	return false

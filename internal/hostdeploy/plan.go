@@ -758,8 +758,7 @@ func bounded[T any](ctx context.Context, d time.Duration, phase Phase, fn func(c
 	if err == nil {
 		return v, nil
 	}
-	var refused *Refused
-	if errors.As(err, &refused) {
+	if _, ok := errors.AsType[*Refused](err); ok {
 		return v, err
 	}
 	if errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded || errors.Is(ctx.Err(), context.DeadlineExceeded) {

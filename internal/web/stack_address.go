@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -88,10 +89,8 @@ func mainContainer(containers []engine.ContainerInfo) (engine.ContainerInfo, boo
 		}
 	}
 	for _, c := range containers {
-		for _, p := range c.Ports {
-			if publishedPort.MatchString(p) {
-				return c, true
-			}
+		if slices.ContainsFunc(c.Ports, publishedPort.MatchString) {
+			return c, true
 		}
 	}
 	return containers[0], true

@@ -160,8 +160,7 @@ func TestRunOnAReadOnlyHost(t *testing.T) {
 func TestRunStepsThroughTheQueue(t *testing.T) {
 	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	go s.webhooks.RunTriggers(ctx, d)
 
 	stack, err := s.Stacks.Get("example")

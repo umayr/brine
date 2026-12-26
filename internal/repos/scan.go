@@ -118,7 +118,7 @@ func (s *Service) search(dir, folder string) (found []Folder, partial string, er
 // plainPath reports an error unless name is there and no part of it is a link.
 func plainPath(root *os.Root, name string) error {
 	at := ""
-	for _, part := range strings.Split(name, "/") {
+	for part := range strings.SplitSeq(name, "/") {
 		at = path.Join(at, part)
 		info, err := root.Lstat(at)
 		if err != nil {

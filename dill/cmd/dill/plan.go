@@ -138,16 +138,13 @@ func failureObject(err error, valid *bool) map[string]any {
 }
 
 func failureKind(err error) string {
-	var usage usageError
-	if errors.As(err, &usage) {
+	if _, ok := errors.AsType[usageError](err); ok {
 		return "invalid_input"
 	}
-	var evaluator *config.EvaluatorError
-	if errors.As(err, &evaluator) {
+	if _, ok := errors.AsType[*config.EvaluatorError](err); ok {
 		return "evaluator_failure"
 	}
-	var invalid *config.InvalidError
-	if errors.As(err, &invalid) {
+	if _, ok := errors.AsType[*config.InvalidError](err); ok {
 		return "invalid_input"
 	}
 	return "operational_failure"

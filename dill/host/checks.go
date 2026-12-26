@@ -154,7 +154,7 @@ func readListeners(dir string) ([]listener, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, line := range strings.Split(string(data), "\n") {
+		for line := range strings.SplitSeq(string(data), "\n") {
 			fields := strings.Fields(line)
 			if len(fields) < 4 || fields[3] != table.state {
 				continue
@@ -363,7 +363,7 @@ func within(base, path string) (string, bool) {
 // it elsewhere.
 func missingAsShown(base, rel string) bool {
 	path := base
-	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+	for part := range strings.SplitSeq(rel, string(filepath.Separator)) {
 		path = filepath.Join(path, part)
 		info, err := os.Lstat(path)
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {

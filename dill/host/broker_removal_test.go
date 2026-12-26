@@ -121,8 +121,7 @@ func brokerRig(t *testing.T) *brokerFixture {
 }
 
 func detailOf(err error) string {
-	var failure *host.Error
-	if errors.As(err, &failure) {
+	if failure, ok := errors.AsType[*host.Error](err); ok {
 		return failure.Detail
 	}
 	return ""

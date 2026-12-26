@@ -122,8 +122,7 @@ engine = "` + env.engine + `"; services { ["app"] {
 		return out.String(), e, err
 	}
 	reason := func(err error) host.Reason {
-		var failure *host.Error
-		if errors.As(err, &failure) {
+		if failure, ok := errors.AsType[*host.Error](err); ok {
 			return failure.Reason
 		}
 		return ""

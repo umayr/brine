@@ -108,7 +108,7 @@ services {
 		var outs []string
 		for _, q := range []string{name + ".", name} {
 			out, _ := runEngineRaw(t, env.engine, "exec", from, "nslookup", q)
-			for _, line := range strings.Split(out, "\n") {
+			for line := range strings.SplitSeq(out, "\n") {
 				if strings.HasPrefix(strings.TrimSpace(line), "Name:") {
 					return true
 				}
@@ -121,7 +121,7 @@ services {
 	// Engine DNS (notably aardvark-dns on Podman 4) can lag a container
 	// replacement briefly, so positive lookups retry; negative ones do not.
 	resolvesEventually := func(from, name string) bool {
-		for i := 0; i < 15; i++ {
+		for range 15 {
 			if resolves(from, name) {
 				return true
 			}

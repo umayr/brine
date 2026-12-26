@@ -220,8 +220,7 @@ func (s *Service) takeReview(id, host string) (review, error) {
 }
 
 func whyNoRecords(err error) string {
-	var stray strayRecords
-	if errors.As(err, &stray) {
+	if stray, ok := errors.AsType[strayRecords](err); ok {
 		return stray.Error()
 	}
 	return "Brine could not read its own stacks and deploy records"

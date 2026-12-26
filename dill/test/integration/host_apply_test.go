@@ -115,8 +115,7 @@ func (f *applyFixture) plan(r host.Request) host.Plan {
 }
 
 func failureDetail(err error) string {
-	var failure *host.Error
-	if errors.As(err, &failure) {
+	if failure, ok := errors.AsType[*host.Error](err); ok {
 		return string(failure.Reason) + ": " + failure.Detail
 	}
 	return ""

@@ -153,7 +153,7 @@ func TestNestedWritesNeverFollowOrTouchWhatBrineDoesNotKeep(t *testing.T) {
 
 func TestNestedFilesCountTowardsTheLimits(t *testing.T) {
 	st, _ := newBoundStore(t)
-	for i := 0; i < 127; i++ {
+	for i := range 127 {
 		if err := st.WriteFile("web", "d/"+strings.Repeat("a", 1)+string(rune('a'+i%26))+string(rune('a'+i/26))+".conf", "x"); err != nil {
 			t.Fatalf("file %d: %v", i, err)
 		}

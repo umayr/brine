@@ -108,7 +108,7 @@ func TestDiffPorts_fixedAndDynamicDualStackPermutations(t *testing.T) {
 	var permute func(int)
 	permute = func(n int) {
 		if n == len(live) {
-			for pass := 0; pass < 2; pass++ {
+			for range 2 {
 				if diffs := diffPorts(desired, live); len(diffs) != 0 {
 					t.Fatalf("desired=%+v live=%+v diffs=%+v", desired, live, diffs)
 				}

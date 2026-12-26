@@ -295,7 +295,7 @@ func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 	t.Parallel()
 	var many []engine.ContainerInfo
 	var stacks []*store.Stack
-	for i := 0; i < 8; i++ {
+	for i := range 8 {
 		name := "crashed-" + string(rune('a'+i))
 		many = append(many, engine.ContainerInfo{ID: string(rune('a' + i)), Name: name, State: "exited", Status: "Exited (1) now", Stack: name})
 		stacks = append(stacks, &store.Stack{Name: name})

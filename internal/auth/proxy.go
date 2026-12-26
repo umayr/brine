@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 )
 
@@ -47,8 +48,8 @@ func TrustProxies(proxies []netip.Prefix, next http.Handler) http.Handler {
 		}
 		client := peer.Unmap().WithZone("")
 		sent := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
-		for i := len(sent) - 1; i >= 0; i-- {
-			one := strings.TrimSpace(sent[i])
+		for _, s := range slices.Backward(sent) {
+			one := strings.TrimSpace(s)
 			addr, err := netip.ParseAddr(one)
 			if err != nil {
 				with, portErr := netip.ParseAddrPort(one)

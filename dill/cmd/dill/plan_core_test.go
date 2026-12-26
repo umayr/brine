@@ -55,7 +55,7 @@ func TestPlanTextAlignsLongFieldNames(t *testing.T) {
 			t.Fatalf("expected plan drift, got %v", err)
 		}
 		columns := make(map[string]int)
-		for _, line := range strings.Split(out, "\n") {
+		for line := range strings.SplitSeq(out, "\n") {
 			for _, field := range []string{"env.MODE", "env.APPLICATION_LOG_LEVEL"} {
 				if strings.Contains(line, field+" ") && strings.HasSuffix(line, "[unset] → [redacted]") {
 					columns[field] = strings.Index(line, "[unset]")

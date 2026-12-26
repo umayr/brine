@@ -212,8 +212,7 @@ func TestRollbackRestoresEveryReplacedContainer(t *testing.T) {
 			arrange(e)
 			want := e.state()
 			err := runRollback(context.Background(), t, e, services(), actions)
-			var back *RolledBackError
-			if !errors.As(err, &back) {
+			if _, ok := errors.AsType[*RolledBackError](err); !ok {
 				t.Fatalf("not rolled back: %v", err)
 			}
 			if got := e.state(); got != want {

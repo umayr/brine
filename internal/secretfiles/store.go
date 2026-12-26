@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -192,9 +193,7 @@ func (s *Store) Load(stack string) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	out := Snapshot{Revision: entry.Revision, Bindings: map[string]Binding{}}
-	for name, b := range entry.Bindings {
-		out.Bindings[name] = b
-	}
+	maps.Copy(out.Bindings, entry.Bindings)
 	return out, nil
 }
 

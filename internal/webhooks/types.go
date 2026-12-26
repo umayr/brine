@@ -89,7 +89,7 @@ type Delivery struct {
 	Attempts      int            `json:"attempts"`
 	HTTPStatus    int            `json:"http_status,omitempty"`
 	ErrorCategory string         `json:"error_category,omitempty"`
-	NextAttemptAt time.Time      `json:"next_attempt_at,omitempty"`
+	NextAttemptAt time.Time      `json:"next_attempt_at"`
 	CreatedAt     time.Time      `json:"created_at"`
 	UpdatedAt     time.Time      `json:"updated_at"`
 }

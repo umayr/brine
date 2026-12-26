@@ -58,9 +58,9 @@ func sourceLineOf(text, kind, prefix string) sourceLine {
 func compareLines(old, next []string) []sourceLine {
 	width := len(next) + 1
 	sub := make([]uint16, (len(old)+1)*width)
-	for i := len(old) - 1; i >= 0; i-- {
-		for j := len(next) - 1; j >= 0; j-- {
-			if old[i] == next[j] {
+	for i, o := range slices.Backward(old) {
+		for j, n := range slices.Backward(next) {
+			if o == n {
 				sub[i*width+j] = 1 + sub[(i+1)*width+j+1]
 			} else {
 				sub[i*width+j] = max(sub[(i+1)*width+j], sub[i*width+j+1])

@@ -131,8 +131,7 @@ func (s *Service) Findings(ctx context.Context, id, digest string) (*Findings, e
 // PlanProblem is why a draft was not planned, for a person.
 func PlanProblem(err error) (why, detail string) {
 	why, detail = refusal(err)
-	var refused *hostdeploy.Refused
-	if errors.As(err, &refused) {
+	if refused, ok := errors.AsType[*hostdeploy.Refused](err); ok {
 		return "the host refused the plan", refused.Refusal.GetDetail()
 	}
 	return why, detail

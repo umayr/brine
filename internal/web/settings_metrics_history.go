@@ -291,8 +291,7 @@ func (h *hostPages) clearFailed(w http.ResponseWriter, err error) {
 }
 
 func clearStatus(err error) int {
-	var bad metricshistory.BadScope
-	if errors.As(err, &bad) {
+	if _, ok := errors.AsType[metricshistory.BadScope](err); ok {
 		return http.StatusBadRequest
 	}
 	return http.StatusInternalServerError

@@ -40,7 +40,7 @@ func TestSubmoduleThatFailsHoldsBackItsStack(t *testing.T) {
 		r.commit(map[string]string{".gitmodules": "", "web/lib": "", "web/compose.pkl": recipe + text})
 	}
 	names := func(why string) bool { return strings.Contains(why, "web/lib") && strings.Contains(why, "https") }
-	on := PlaceChange{Submodules: ptr(true)}
+	on := PlaceChange{Submodules: new(true)}
 
 	// While they are not fetched, a stack without one of them goes on.
 	link("// one\n")
@@ -94,7 +94,7 @@ func TestConnectTakesTheDefaults(t *testing.T) {
 	if !repo.Submodules || repo.PollInterval != "12m" {
 		t.Fatal(repo)
 	}
-	repo, err := r.s.Connect(context.Background(), Spec{URL: "file://" + r.origin, Folder: "web", PollInterval: "3m", Submodules: ptr(false)})
+	repo, err := r.s.Connect(context.Background(), Spec{URL: "file://" + r.origin, Folder: "web", PollInterval: "3m", Submodules: new(false)})
 	if err != nil || repo.Submodules || repo.PollInterval != "3m" {
 		t.Fatal(repo, err)
 	}

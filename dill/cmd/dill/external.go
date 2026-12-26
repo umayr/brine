@@ -35,8 +35,7 @@ func runExternalCommand(args []string) (int, bool) {
 	endWith(cmd)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
+		if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 			if code := exit.ExitCode(); code >= 0 {
 				return code, true
 			}

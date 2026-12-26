@@ -250,17 +250,14 @@ func (p *PodmanEngine) ListPublishedPorts(ctx context.Context) ([]PublishedPort,
 			if m.HostPort == 0 {
 				continue
 			}
-			span := int(m.Range)
-			if span < 1 {
-				span = 1
-			}
-			protocols := strings.Split(m.Protocol, ",")
-			for _, proto := range protocols {
+			span := max(int(m.Range), 1)
+			protocols := strings.SplitSeq(m.Protocol, ",")
+			for proto := range protocols {
 				proto = strings.ToLower(strings.TrimSpace(proto))
 				if proto == "" {
 					proto = "tcp"
 				}
-				for i := 0; i < span; i++ {
+				for i := range span {
 					out = append(out, PublishedPort{Container: name, Labels: c.Labels, HostIP: m.HostIP, Port: int(m.HostPort) + i, Protocol: proto})
 				}
 			}

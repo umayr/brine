@@ -306,7 +306,7 @@ func (d *deployment) open(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("initialising engine: %w", err)
 	}
-	if engine == nil || (reflect.ValueOf(engine).Kind() == reflect.Ptr && reflect.ValueOf(engine).IsNil()) {
+	if engine == nil || (reflect.ValueOf(engine).Kind() == reflect.Pointer && reflect.ValueOf(engine).IsNil()) {
 		return errors.New("initialising engine: nil engine")
 	}
 	d.opened, d.engine = engine, engine

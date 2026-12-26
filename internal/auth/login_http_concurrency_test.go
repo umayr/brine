@@ -18,10 +18,8 @@ func TestConcurrentLoginOverHTTP(t *testing.T) {
 	var admitted, limited, busy, other atomic.Int32
 	var wg sync.WaitGroup
 	start := make(chan struct{})
-	for i := 0; i < 80; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 80 {
+		wg.Go(func() {
 			<-start
 			r, err := server.Client().PostForm(server.URL+"/login", url.Values{"user": {"admin"}, "password": {"wrong"}})
 			if err != nil {
@@ -40,7 +38,7 @@ func TestConcurrentLoginOverHTTP(t *testing.T) {
 			default:
 				other.Add(1)
 			}
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()

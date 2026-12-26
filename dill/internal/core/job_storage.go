@@ -83,8 +83,7 @@ func (r *jobRun) pullMounting(ctx context.Context, names []string) error {
 func (r *jobRun) probeMounting(ctx context.Context, names []string) error {
 	return r.mounting(names, func(n string, j *config.Job) error {
 		err := r.engine.ProbeService(ctx, n, j.Workload(), r.stack, orchestrator.StartOptions{Files: r.cfg.Files.ForJob(n)})
-		var rejected *orchestrator.ProbeError
-		if errors.As(err, &rejected) {
+		if rejected, ok := errors.AsType[*orchestrator.ProbeError](err); ok {
 			rejected.Job = true
 			return rejected
 		}

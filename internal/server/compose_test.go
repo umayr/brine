@@ -84,9 +84,7 @@ func (f *composeFixture) private() {
 
 func (f *composeFixture) post(path string, form url.Values) (int, string) {
 	headers := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
-	for k, v := range f.owner {
-		headers[k] = v
-	}
+	maps.Copy(headers, f.owner)
 	w := request(f.s, http.MethodPost, path, form.Encode(), headers)
 	return w.Code, w.Body.String()
 }

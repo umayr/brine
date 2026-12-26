@@ -407,7 +407,7 @@ func (f activityFilter) match(r activityRecord) bool {
 	}
 	if q := strings.ToLower(strings.TrimSpace(f.Q)); q != "" {
 		text := strings.ToLower(strings.Join([]string{r.Stack, r.Target, r.Action, r.Source, r.Actor, r.Label}, " "))
-		for _, term := range strings.Fields(q) {
+		for term := range strings.FieldsSeq(q) {
 			if !strings.Contains(text, term) {
 				return false
 			}
@@ -455,17 +455,8 @@ func pageOf(total, want, size int) (start, end, page, pages int) {
 	if pages == 0 {
 		pages = 1
 	}
-	page = want
-	if page < 1 {
-		page = 1
-	}
-	if page > pages {
-		page = pages
-	}
+	page = min(max(want, 1), pages)
 	start = (page - 1) * size
-	end = start + size
-	if end > total {
-		end = total
-	}
+	end = min(start+size, total)
 	return
 }

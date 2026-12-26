@@ -60,8 +60,7 @@ func (c *Copy) evaluate(ctx context.Context, text *string) (host.Validation, err
 // inFolder puts a check that could not run in Brine's words. root is what was
 // evaluated and folder what it stands for.
 func inFolder(err error, root, folder string) error {
-	var failed *host.Error
-	if errors.As(err, &failed) {
+	if failed, ok := errors.AsType[*host.Error](err); ok {
 		failed = &host.Error{Reason: failed.Reason, Detail: strings.ReplaceAll(failed.Detail, root, folder)}
 		if outside, ok := OutsideFolder(failed.Detail, folder); ok {
 			return errors.New(outside)

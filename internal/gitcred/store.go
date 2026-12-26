@@ -225,7 +225,7 @@ func HostKeys(text string) (lines, fingerprints []string, err error) {
 	if len(text) > 16<<10 {
 		return nil, nil, bad
 	}
-	for _, line := range strings.Split(text, "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -264,8 +264,7 @@ func NewSSH(typedHost, key, hostKeys, confirmed string) (Entry, error) {
 		return Entry{}, errors.New("the private key is too large")
 	}
 	if _, err := ssh.ParsePrivateKey([]byte(key)); err != nil {
-		var locked *ssh.PassphraseMissingError
-		if errors.As(err, &locked) {
+		if _, ok := errors.AsType[*ssh.PassphraseMissingError](err); ok {
 			return Entry{}, errors.New("the private key has a passphrase; use a key without one")
 		}
 		return Entry{}, errors.New("that is not an SSH private key")

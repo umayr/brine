@@ -104,8 +104,7 @@ func (s *ingress) servePush(w http.ResponseWriter, r *http.Request, id string, d
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPushBody))
 	if err != nil {
-		var large *http.MaxBytesError
-		if errors.As(err, &large) {
+		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 			reply(413, map[string]string{"error": "request body too large"})
 		} else {
 			reply(400, map[string]string{"error": "request body could not be read"})

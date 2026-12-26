@@ -106,11 +106,9 @@ func (h *homePages) attentionHosts(w http.ResponseWriter, r *http.Request) {
 		if host.Refused != "" || !host.Connected || (host.Description != nil && host.Description.GetEngine().GetId() == "") {
 			continue
 		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			_, _ = h.fleet.engines.readWithin(r.Context(), host.ID, kindContainers, attentionReread)
-		}()
+		})
 	}
 	wg.Wait()
 	q := h.scopedQueue(h.readAttention(r), scope)

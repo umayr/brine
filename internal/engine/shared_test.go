@@ -37,13 +37,11 @@ func TestShare(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for range 10 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			if v, err := Share(&reads, context.Background(), "k", slow); v != 1 || err != nil {
 				t.Errorf("shared read: %d %v", v, err)
 			}
-		}()
+		})
 	}
 	close(release)
 	wg.Wait()

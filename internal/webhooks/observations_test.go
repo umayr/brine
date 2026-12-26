@@ -24,7 +24,7 @@ func TestObservationBaselineAndDurableTransitions(t *testing.T) {
 	for _, v := range []Observation{{Availability: "reported", Value: &running}, {Availability: "reported", Value: &running}, {Availability: "reported", Value: &exited}, {Availability: "unavailable"}} {
 		testutil.OK(t, s.observeOne(ctx, "container-state", base, v))
 	}
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		testutil.OK(t, s.ReconcileMetadata(ctx))
 	}
 	ds, _ := s.Deliveries(ctx, ep.ID)
@@ -44,7 +44,7 @@ func TestMissingObservationsInvalidateOnceWithoutInventingRemoval(t *testing.T) 
 	v := "running"
 	base := Event{Type: "container.state_changed", Target: Resource{ID: "target"}, Container: &Resource{ID: "container"}}
 	s.observeOne(ctx, "state", base, Observation{Availability: "reported", Value: &v})
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		testutil.OK(t, s.Observe(ctx, "target", nil, true))
 	}
 	var n int

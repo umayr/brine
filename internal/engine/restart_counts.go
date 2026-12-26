@@ -135,9 +135,7 @@ func (e *DockerEngine) ReadRestartCounts(ctx context.Context, containers []Conta
 	var mu sync.Mutex
 	ids := make(chan string)
 	for w := 0; w < min(restartInspectWorkers, len(todo)); w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for id := range ids {
 				inspected, raw, err := e.cli.ContainerInspectWithRaw(ctx, id, false)
 				if err != nil || inspected.ContainerJSONBase == nil || !strings.HasPrefix(inspected.ID, id) {
@@ -156,7 +154,7 @@ func (e *DockerEngine) ReadRestartCounts(ctx context.Context, containers []Conta
 				e.restartCache[id] = restartSample{count: *body.Count, at: time.Now()}
 				e.restartMu.Unlock()
 			}
-		}()
+		})
 	}
 	for _, c := range todo {
 		ids <- c.id

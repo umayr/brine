@@ -47,7 +47,7 @@ func TestRealRemoval(t *testing.T) {
 		t.Cleanup(func() {
 			_ = exec.Command(cli, "rmi", name).Run()
 			// The step before the last stays behind on Podman, without a name.
-			for _, id := range strings.Fields(run("image", "ls", "-aq", "--filter", "label=brine.test="+name)) {
+			for id := range strings.FieldsSeq(run("image", "ls", "-aq", "--filter", "label=brine.test="+name)) {
 				_ = exec.Command(cli, "rmi", id).Run()
 			}
 		})

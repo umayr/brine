@@ -2,7 +2,6 @@ package agenthost
 
 import (
 	"github.com/umayr/brine/dill/host"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -213,7 +212,7 @@ func resultMessage(r host.Result) *agentapi.DeployResult {
 			m.End = timestamppb.New(step.End)
 		}
 		if step.ExitCode != nil {
-			m.ExitCode = proto.Int32(int32(*step.ExitCode))
+			m.ExitCode = new(int32(*step.ExitCode))
 		}
 		out.Steps = append(out.Steps, m)
 	}

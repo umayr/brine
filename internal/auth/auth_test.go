@@ -274,7 +274,7 @@ func TestSessionPruneAtDeadline(t *testing.T) {
 func TestLoginRateLimit(t *testing.T) {
 	t.Parallel()
 	a := newTestAuth(t, Config{})
-	for i := 0; i < maxAttempts; i++ {
+	for i := range maxAttempts {
 		if res := doLogin(t, a, "admin", "wrong", ""); res.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("attempt %d status = %d", i, res.StatusCode)
 		}
@@ -296,15 +296,13 @@ func TestConcurrentAttemptAdmissionAndReset(t *testing.T) {
 	var admitted atomic.Int32
 	var wg sync.WaitGroup
 	start := make(chan struct{})
-	for i := 0; i < 200; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 200 {
+		wg.Go(func() {
 			<-start
 			if a.allowAttempt("client") {
 				admitted.Add(1)
 			}
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()
@@ -337,7 +335,7 @@ func TestAFullAttemptTableRefusesNobodyNew(t *testing.T) {
 		}
 	}
 	now = now.Add(time.Second)
-	for i := 0; i < maxAttempts; i++ {
+	for range maxAttempts {
 		if !a.allowAttempt("0") {
 			t.Fatal("existing address rejected before its budget was used")
 		}
@@ -376,7 +374,7 @@ func TestLoginSuccessDoesNotResetBudget(t *testing.T) {
 func TestLoginBusyAndForwardedHeaders(t *testing.T) {
 	t.Parallel()
 	a := newTestAuth(t, Config{})
-	for i := 0; i < maxConcurrentDerivations; i++ {
+	for range maxConcurrentDerivations {
 		a.derivations <- struct{}{}
 	}
 	if got := doLogin(t, a, "admin", "wrong", "").StatusCode; got != http.StatusServiceUnavailable {
@@ -385,7 +383,7 @@ func TestLoginBusyAndForwardedHeaders(t *testing.T) {
 	if len(a.attempts) != 0 {
 		t.Fatal("busy request consumed admission")
 	}
-	for i := 0; i < maxConcurrentDerivations; i++ {
+	for range maxConcurrentDerivations {
 		<-a.derivations
 	}
 	r := httptest.NewRequest(http.MethodPost, "/login", nil)
