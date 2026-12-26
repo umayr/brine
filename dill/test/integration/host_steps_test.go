@@ -37,7 +37,7 @@ func TestHostApplySteps(t *testing.T) {
 	f, proxy := proxied(t)
 	const secret = "planted-step-value"
 	runs := func(command, extra string) string {
-		return `image = "` + applyImage + `"; pullPolicy = "missing"; command { "sh"; "-c"; "` + command + `" }; environment { ["K"] = read("env:VALUE") } ` + extra
+		return `image = "` + applyImage + `"; pullPolicy = "missing"; restart = "no"; command { "sh"; "-c"; "` + command + `" }; environment { ["K"] = read("env:VALUE") } ` + extra
 	}
 	const stays = "echo boot $K; trap 'exit 0' TERM; while true; do sleep 1; done"
 	health := func(argv string) string {

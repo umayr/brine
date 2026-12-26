@@ -170,8 +170,8 @@ func TestHostApplyDownNetworkOwner(t *testing.T) {
 func TestHostApplyNetworkOwnerLeftTheRecipe(t *testing.T) {
 	f := newApplyFixture(t)
 	engine := &ownerStack{t: t, engine: integrationEnv(t).engine, stack: f.stack}
-	vpn := sleeper(`dependsOn { new Dependency { service = "db" } }`)
-	all := map[string]string{"db": sleeper(""), "vpn": vpn, "web": sleeper(`networkOwner = "vpn"`)}
+	vpn := sleeper(`dependsOn { ["db"] {} }`)
+	all := map[string]string{"db": sleeper(""), "vpn": vpn, "web": sleeper(`network { service = "vpn" }`)}
 	apply := func(request host.Request) {
 		t.Helper()
 		if res, err := f.apply(request, f.plan(request)); err != nil || res.Outcome != host.OutcomeSucceeded {
@@ -745,7 +745,7 @@ func TestHostApplyDownHookFails(t *testing.T) {
 func TestHostApplyForgetsJobsThatLeftTheRecipe(t *testing.T) {
 	f := newApplyFixture(t)
 	job := func(name, command string) string {
-		return `["` + name + `"] { image = "` + applyImage + `"; command = List("` + command + `"); trigger = "manual" }`
+		return `["` + name + `"] { image = "` + applyImage + `"; command { "` + command + `" }; trigger = "manual" }`
 	}
 	services := map[string]string{"web": sleeper("")}
 	f.recipeWith("jobs {\n"+job("stays", "true")+"\n"+job("gone", "true")+"\n"+job("bad", "false")+"\n}", services)

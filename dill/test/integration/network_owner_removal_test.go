@@ -33,11 +33,11 @@ func newOwnerStack(t *testing.T) *ownerStack {
 // image and the command.
 func (s *ownerStack) write(services ...[2]string) {
 	s.t.Helper()
-	body := fmt.Sprintf("amends %q\nconfig { name = %q; engine = %q; services {\n", filepath.Join(s.root, "dill.pkl"), s.stack, s.engine)
+	body := fmt.Sprintf("amends %q\nname = %q; engine = %q; services {\n", filepath.Join(s.root, "dill.pkl"), s.stack, s.engine)
 	for _, svc := range services {
-		body += fmt.Sprintf("[%q] { image = \"docker.io/library/busybox:1.36\"; command = List(\"sh\", \"-c\", \"trap 'exit 0' TERM; while true; do sleep 1; done\"); %s }\n", svc[0], svc[1])
+		body += fmt.Sprintf("[%q] { image = \"docker.io/library/busybox:1.36\"; restart = \"no\"; command { \"sh\"; \"-c\"; \"trap 'exit 0' TERM; while true; do sleep 1; done\" }; %s }\n", svc[0], svc[1])
 	}
-	if err := os.WriteFile(s.fi, []byte(body+"} }\n"), 0o600); err != nil {
+	if err := os.WriteFile(s.fi, []byte(body+"}\n"), 0o600); err != nil {
 		s.t.Fatal(err)
 	}
 }
@@ -90,7 +90,7 @@ func (s *ownerStack) before(since time.Time, consumer, owner string) {
 
 func TestNetworkOwnerPrunedRealEngine(t *testing.T) {
 	s := newOwnerStack(t)
-	s.write([2]string{"vpn", ""}, [2]string{"web", `networkOwner = "vpn"`})
+	s.write([2]string{"vpn", ""}, [2]string{"web", `network { service = "vpn" }`})
 	if _, err := s.dill("--timeout", testTimeout(), "up"); err != nil {
 		t.Fatal(err)
 	}
@@ -113,10 +113,10 @@ func TestNetworkOwnerPrunedRealEngine(t *testing.T) {
 // edge, so it orders the removal.
 func TestNetworkOwnerUndeclaredRemovedRealEngine(t *testing.T) {
 	s := newOwnerStack(t)
-	db, vpn := [2]string{"db", ""}, [2]string{"vpn", `dependsOn { new Dependency { service = "db" } }`}
+	db, vpn := [2]string{"db", ""}, [2]string{"vpn", `dependsOn { ["db"] {} }`}
 	up := func() {
 		t.Helper()
-		s.write(db, vpn, [2]string{"web", `networkOwner = "vpn"`})
+		s.write(db, vpn, [2]string{"web", `network { service = "vpn" }`})
 		if _, err := s.dill("--timeout", testTimeout(), "up"); err != nil {
 			t.Fatal(err)
 		}
