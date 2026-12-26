@@ -15,6 +15,7 @@ import (
 // A rule's run sends nothing that the last check did not find, nothing to a
 // stack that moved, and cannot be made in the trigger settings.
 func TestUpdateRuleRunsOnlyWhatTheCheckFound(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	ctx := context.Background()
 	tr.Action, tr.Steps, tr.Days, tr.Until = webhooks.ActionAutoUpdate, []string{webhooks.StepPatch}, webhooks.UpdateDays, "02:00"

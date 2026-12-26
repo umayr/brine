@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -15,6 +14,7 @@ import (
 )
 
 func TestAdmissionHonorsEarlierRequestDeadline(t *testing.T) {
+	t.Parallel()
 	runner := dill.New()
 	h := stackHandler{whole(t, Deps{Agent: agent.NewLocalAgent(nil, runner)})}
 	unlock := runner.LockStack("demo")
@@ -40,23 +40,24 @@ func TestAdmissionHonorsEarlierRequestDeadline(t *testing.T) {
 }
 
 func TestAdmittedLifecycleSurvivesRequestCancellation(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "old")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	called := false
-	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
-	fake.onRun = func(r *http.Request) {
+	host := newDeployRig(t, st)
+	host.onPlan = func(run context.Context) {
 		called = true
 		cancel()
-		if r.Context().Err() != nil {
+		if run.Err() != nil {
 			t.Error("admitted execution inherited browser cancellation")
 		}
-		if _, ok := r.Context().Deadline(); !ok {
+		if at, ok := run.Deadline(); !ok || time.Until(at) > time.Second {
 			t.Error("execution lost deadline")
 		}
 	}
-	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "demo")
 	r := httptest.NewRequest("POST", "/", nil).WithContext(context.WithValue(ctx, chi.RouteCtxKey, route))

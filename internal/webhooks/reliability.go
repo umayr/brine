@@ -75,7 +75,8 @@ func (r Reliability) Over(o StackReliability) Reliability {
 // Reliability is the setting for all stacks.
 func (s *apps) Reliability(ctx context.Context) (Reliability, error) {
 	out := reliabilityDefaults()
-	return out, s.readReliability(ctx, "", &out)
+	err := s.readReliability(ctx, "", &out)
+	return out.fromFile(s.file), err
 }
 
 // StackReliability is the stack's own part of it.
@@ -102,7 +103,9 @@ func (s *apps) SetReliability(ctx context.Context, r Reliability) error {
 	if !between(r.AlertMinutes, 1, MaxReliabilityMinutes) || !between(r.Minutes, 1, MaxReliabilityMinutes) || !between(r.Tries, 1, MaxReliabilityTries) {
 		return ErrInvalid
 	}
-	return s.writeReliability(ctx, "", r)
+	saved := reliabilityDefaults()
+	_ = s.readReliability(ctx, "", &saved) // what cannot be read is replaced
+	return s.writeReliability(ctx, "", r.keepSaved(saved, s.file))
 }
 
 func (s *apps) SetStackReliability(ctx context.Context, stackID string, r StackReliability) error {

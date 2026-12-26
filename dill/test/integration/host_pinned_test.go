@@ -56,8 +56,8 @@ func TestHostApplyRecordedImages(t *testing.T) {
 	version := func(v string) string {
 		return build("FROM " + applyImage + "\nCOPY stamp /stamp\nENV V=" + v + "\n")
 	}
-	web := strings.Replace(sleeper(`hooks { beforeUp { new { job = "seed" } } }`), applyImage, tag, 1)
-	f.recipeWith(fmt.Sprintf(`jobs { ["seed"] { image = %q; command = List("true") } }`, tag), map[string]string{"web": web})
+	web := strings.Replace(sleeper(`hooks { beforeUp { ["seed"] {} } }`), applyImage, tag, 1)
+	f.recipeWith(fmt.Sprintf(`jobs { ["seed"] { image = %q; command { "true" } } }`, tag), map[string]string{"web": web})
 	request := f.request()
 	request.Recipe.Variables = map[string]string{"VALUE": "x"}
 

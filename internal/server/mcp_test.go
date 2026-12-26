@@ -22,6 +22,7 @@ import (
 // The server is off until an owner turned it on, and whenever its settings are
 // missing, damaged or not private to Brine.
 func TestMCPIsOffUnlessItsSettingsSayOn(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
 	file := filepath.Join(rig.dir, agents.SettingsFile)
@@ -106,6 +107,7 @@ func (rig *proposeRig) tools(token string) (names []string) {
 
 // The guide is the same for every Brine, so its answer says what this one uses.
 func TestTheGuideNamesThisBrinesSchema(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{New: true})
 	rig.mcpOn("guide")
@@ -116,6 +118,7 @@ func TestTheGuideNamesThisBrinesSchema(t *testing.T) {
 
 // A tool that is off is not listed and cannot be called.
 func TestAToolThatIsOffIsNotThere(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), Logs: true})
 	args := map[string]any{
@@ -160,6 +163,7 @@ func TestAToolThatIsOffIsNotThere(t *testing.T) {
 
 // Only a token that proposes gets in; everyone else is refused, on or off.
 func TestMCPTakesNoOtherCredential(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	rig.mcpOn(allTools()...)
 	body := `{"jsonrpc":"2.0","id":1,"method":"initialize"}`
@@ -185,6 +189,7 @@ func TestMCPTakesNoOtherCredential(t *testing.T) {
 }
 
 func TestMCPProtocol(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	rig.mcpOn(allTools()...)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})

@@ -191,7 +191,7 @@ export function createBrinePklEditor(textarea, options = {}) {
         highlightSelectionMatches(),
         // A plain file has no help; a read-only one has problems and no suggestions.
         options.plain ? [] : [fileOf, fragment.of(!!options.fragment), help, problems({ readOnly: !!options.readOnly }),
-          options.readOnly ? [] : suggestions({ variables: options.variables || [], snippets, schema: options.schema }),
+          options.readOnly ? [] : suggestions({ variables: options.variables || [], snippets, schema: options.schema, template: options.template || [] }),
           options.check && !options.readOnly ? serverCheck(options.check) : []],
         EditorState.readOnly.of(!!options.readOnly),
         keymap.of([

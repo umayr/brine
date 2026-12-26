@@ -31,11 +31,12 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 - [Guide for coding agents](agents.md): how an agent writes a stack and hands it over.
 - [Webhooks and schedules](webhooks.md): triggers, events, signatures.
 - [Apps that come back by themselves](reliability.md): late storage, unhealthy apps.
-- [Alerts](alerts.md): ntfy, Pushover, Discord, Slack.
+- [Alerts](alerts.md): ntfy, Pushover, Discord, Slack, e-mail.
 - [Upgrading Brine](upgrading.md): what to copy first, and how to go back.
 - [Backing up Brine](control-plane-recovery.md): snapshots and restore.
 - [Security](security.md): who reaches what, credentials, data folder.
 - [Signing in](sign-in.md): a second factor, or a provider (OpenID Connect) and People.
+- [Settings as a file](settings-file.md): keep Brine's settings in one Pkl file.
 - [Audit log](audit-log.md): what is recorded.
 - [Metrics](metrics.md): Prometheus page, alerts and host charts.
 - [Known limits](known-limits.md): symptoms and fixes.

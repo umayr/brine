@@ -31,8 +31,8 @@ Brine starts what waited, in the recipe's order. Between stacks it follows
   minutes. Nothing is stopped.
 - Brine must run when the storage comes back, and on a paired host its agent. If
   not, the app stays down until Brine is back, or until you run `dill start`.
-- Not held back: a stack with a `privileged` service or a `networkOwner`, and
-  volumes on Podman before 5.4.
+- Not held back: a stack with a `privileged` service or one that shares
+  another's network, and volumes on Podman before 5.4.
 
 ## Restarting an unhealthy app
 

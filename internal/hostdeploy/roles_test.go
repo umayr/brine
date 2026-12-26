@@ -38,6 +38,7 @@ func signedIn(t *testing.T, role auth.Role) context.Context {
 // What destroys, overrides or takes over is the owner's, though planning and
 // applying are a deployer's.
 func TestDeployerCannotAskForOwnerActs(t *testing.T) {
+	t.Parallel()
 	deployer := signedIn(t, auth.RoleDeployer)
 	for name, ask := range map[string]func(*PlanInput){
 		"teardown":          func(in *PlanInput) { in.Action = ActionTeardown },
@@ -46,15 +47,11 @@ func TestDeployerCannotAskForOwnerActs(t *testing.T) {
 		"accept data":       func(in *PlanInput) { in.AcceptData = []string{"web"} },
 		"skip a save":       func(in *PlanInput) { in.SkipSnapshots = []string{"web"} },
 		"unrecorded":        func(in *PlanInput) { in.RestoreUnrecorded = []string{"snapshot"} },
-		"take-over volumes": func(*PlanInput) {},
+		"take-over volumes": func(in *PlanInput) { in.TakeOverVolumes = []string{"web_data"} },
 	} {
 		s, in := setup(t, newFake())
 		ask(&in)
-		ctx := deployer
-		if name == "take-over volumes" {
-			ctx = WithTakeOverVolumes(ctx, []string{"web_data"})
-		}
-		if _, err := s.Plan(ctx, in); !errors.Is(err, ErrOwnerOnly) {
+		if _, err := s.Plan(deployer, in); !errors.Is(err, ErrOwnerOnly) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

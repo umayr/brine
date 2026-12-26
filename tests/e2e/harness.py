@@ -270,7 +270,7 @@ NOT_READY = "This host is not ready to deploy yet"
 def applied(status, body, sent, record=""):
     """what a reviewed apply answered. Only a request that was sent and whose
     record says it succeeded counts: the stream before it is only progress."""
-    ok = status == 200 and sent == "sent" and re.match(r"Succeeded\b", record) is not None
+    ok = status == 200 and sent == "sent" and re.match(r"done\b", record) is not None
     return {"outcome": "success" if ok else "not-success", "status": status, "sent": sent,
             "raw": " | ".join(body.strip().splitlines()[-6:] + [record])[-800:]}
 
@@ -395,42 +395,41 @@ else test -d /bak/$DILL_SNAPSHOT_ID && rm -f /data/* && cp -a /bak/$DILL_SNAPSHO
 
 
 def mount(volume, target=None):
-    return f'new VolumeMount {{ volume = "{volume}"; target = "{target or "/" + volume}" }}'
+    return f'["{target or "/" + volume}"] {{ volume = "{volume}" }}'
 
 
-def recipe(name, engine_kind, image, snapshot=False, health=None, jobs="", pull="never"):
+def recipe(name, engine_kind, image, snapshot=False, health=None, jobs="", pull="never", schema="dill.pkl"):
     data, ctl = mount("data"), mount("ctl")
     parts = []
     if isinstance(snapshot, str):  # a case's own block
         parts.append(snapshot)
     elif snapshot:
-        parts.append(f'''snapshot = new ContainerSnapshot {{
+        parts.append(f'''snapshot {{
         image = "{BUSYBOX}"
-        save = List("sh", "-c", #"""
-{SNAPSHOT_SCRIPT}"""#)
+        save {{ "sh"; "-c"; #"""
+{SNAPSHOT_SCRIPT}"""# }}
         restore = save
         keep {{ count = 5 }}
         mounts {{ {data} {mount("bak")} {ctl} }}
       }}''')
     if health:
         test, timing = health
-        parts.append(f'healthcheck {{ test = new ExecTest {{ argv {{ "sh" "-c" "{test}" }} }} {timing} }}')
+        parts.append(f'healthcheck {{ test {{ "sh"; "-c"; "{test}" }} startPeriod = null {timing} }}')
     extra = "\n      ".join(parts)
-    return f'''amends "dill.pkl"
+    return f'''amends "{schema}"
 
-config {{
-  name = "{name}"
-  engine = "{engine_kind}"
-  volumes {{ ["data"] {{}} ["bak"] {{}} ["ctl"] {{}} }}
-  {jobs}
-  services {{
-    ["app"] {{
-      image = "{image}"
-      pullPolicy = "{pull}"
-      stopGracePeriod = 1.s
-      mounts {{ {data} {ctl} }}
-      {extra}
-    }}
+name = "{name}"
+engine = "{engine_kind}"
+volumes {{ ["data"] {{}} ["bak"] {{}} ["ctl"] {{}} }}
+{jobs}
+services {{
+  ["app"] {{
+    image = "{image}"
+    pullPolicy = "{pull}"
+    restart = "no"
+    stopGracePeriod = 1.s
+    mounts {{ {data} {ctl} }}
+    {extra}
   }}
 }}
 '''
@@ -477,10 +476,12 @@ class Stack:
         image = self.options.pop("image", self.image)
         return recipe(self.name, self.engine.kind, image, **self.options)
 
-    def create(self, dill_pkl, host=None, **options):
-        status, body = self.brine.api("POST", "/api/stacks", {"name": self.name, "pkl_content": self.recipe(**options)})
+    def create(self, dill_pkl, host=None, text=None, **options):
+        """with text, a recipe that brings its own schema's address"""
+        status, body = self.brine.api("POST", "/api/stacks", {"name": self.name, "pkl_content": text or self.recipe(**options)})
         ensure(status == 201, "created the stack", (status, body))
-        self.schema(dill_pkl)
+        if dill_pkl:
+            self.schema(dill_pkl)
         if host:
             status, body, _ = self.brine.post(f"/web/stacks/{self.name}/host", {"host": host})
             ensure(status in (200, 204), "gave the stack to the paired host", (status, page_text(body)[:300]))
@@ -535,10 +536,16 @@ class Stack:
         return wait_for(answered, 90, f"the host of {self.name} to be ready to apply")
 
     def record(self, request):
-        """what the page shows of a request that was sent, once it has ended; it starts with the outcome"""
+        """what the page shows of a request that was sent, once it has ended; it starts with the record's level, which is "done" only for one that succeeded"""
         def ended():
-            text = page_text(self.brine.get(f"/web/stacks/{self.name}/host/status?request={request}"))
-            return None if re.match(r"(Running|Sent, no answer yet)\b", text) else text
+            body = self.brine.get(f"/web/stacks/{self.name}/host/status?request={request}")
+            found = re.search(r'data-host-record="[^"]*" data-level="([^"]*)"(?:[^>]*? data-result="([^"]*)")?', body)
+            ensure(found, "the page shows the request's record", page_text(body)[:300])
+            level, result = found.groups()
+            # The host has not ended it, or has not answered at all.
+            if level == "running" or (level == "unknown" and result in (None, "running")):
+                return None
+            return f"{level} {page_text(body)}"
         return wait_for(ended, 90, f"the request of {self.name} to end")
 
     def review(self, confirm=True, extra=None, **form):
@@ -566,6 +573,9 @@ class Stack:
     def history(self):
         return page_text(self.brine.get(f"/web/stacks/{self.name}/host/history"))
 
+    def succeeded_in_history(self):
+        return 'data-level="done"' in self.brine.get(f"/web/stacks/{self.name}/host/history")
+
     def snapshots(self):
         def answered():
             status, body = self.brine.api("GET", f"/api/stacks/{self.name}/snapshots")
@@ -584,7 +594,7 @@ class Stack:
         """acknowledge every request that offers it; there must be one"""
         def offered():
             body = self.brine.get(f"/web/stacks/{self.name}/host/history")
-            return re.findall(r"""/host/acknowledge" hx-vals='\{"request":"([^"]+)"\}""", body)
+            return re.findall(r"""/host/acknowledge\?[^"]*" hx-vals='\{"request":"([^"]+)"\}""", body)
         for request in wait_for(offered, 30, "a request to acknowledge"):
             self.brine.post(f"/web/stacks/{self.name}/host/acknowledge", {"request": request})
 
@@ -742,8 +752,11 @@ class Paired:
             self.runner = self.engine
 
     def connected(self, host=None):
-        """Brine's page says Connected while it is still checking the host, too. A fine host has the word on its mark only; releases up to v0.35.0 print it"""
+        """The host's page has data-connected also while Brine has yet to read the host or is checking it, which data-host-state says. Releases up to v0.42.0, which upgrade starts from, mark it "Connected" instead"""
         body = self.brine.get(f"/hosts/{host or self.host}")
+        tag = re.search(r'data-hosts-page="detail"[^>]*>', body)
+        if tag and re.search(r"\sdata-connected\b", tag.group(0)):
+            return 'data-host-state="not used yet"' not in body and "data-refused=" not in tag.group(0)
         page = page_text(body)
         return ('aria-label="Connected"' in body or "Connected" in page) and not any(x in page for x in ("Waiting for the agent to describe itself", "Checking whether this host"))
 

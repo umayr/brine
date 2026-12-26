@@ -73,6 +73,9 @@ type composeResponse struct {
 	Blockers []string `json:"blockers,omitempty"`
 	// Shared is what a running app has in common with containers outside it.
 	Shared []composeShared `json:"shared,omitempty"`
+	// Stop is set for Quadlet files whose units run: the command for the host
+	// that stops them, to run before the stack is planned.
+	Stop string `json:"stop,omitempty"`
 }
 
 type composeShared struct {
@@ -82,7 +85,7 @@ type composeShared struct {
 	ByCompose bool   `json:"by_compose"`
 }
 
-// compose converts Compose text into a recipe and what needs attention. It
+// compose converts Compose or Quadlet text into a recipe and what needs attention. It
 // stores nothing, and the text is never logged.
 func (h *stackHandler) compose(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
@@ -118,6 +121,9 @@ func (h *stackHandler) compose(w http.ResponseWriter, r *http.Request) {
 		out.Folders = append([]string{}, converted.Folders...)
 	}
 	out.EnvFiles = composeEnvFiles(result.EnvFiles)
+	if q := result.Quadlet; q != nil {
+		out.Stop, _ = host.QuadletStop(q.Units, q.Files)
+	}
 	for _, v := range result.Variables {
 		out.Variables = append(out.Variables, composeVariable(v))
 	}

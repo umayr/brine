@@ -25,22 +25,21 @@ func TestManualJobOutcomeGatesConsumer(t *testing.T) {
 	write := func(initJob string) {
 		t.Helper()
 		body := fmt.Sprintf(`amends %q
-config {
- name = %q
+name = %q
  engine = %q
  jobs {
-   ["init"] { image = "docker.io/library/busybox:1.36"; trigger = "manual"; dependsOn { "db" }; %s }
+ ["init"] { image = "docker.io/library/busybox:1.36"; trigger = "manual"; dependsOn { "db" }; %s }
  }
  services {
-   ["db"] { image = "docker.io/library/busybox:1.36"; command = List("sleep", "300") }
-   ["app"] {
-     image = "docker.io/library/busybox:1.36"
-     command = List("sleep", "300")
-     dependsOn { new Dependency { service = "db" } }
-     hooks { beforeUp { new { job = "init" } } }
-   }
+ ["db"] { image = "docker.io/library/busybox:1.36"; restart = "no"; stopGracePeriod = 1.s; command { "sleep"; "300" } }
+ ["app"] {
+   image = "docker.io/library/busybox:1.36"
+   restart = "no"
+   stopGracePeriod = 1.s; command { "sleep"; "300" }
+   dependsOn { ["db"] {} }
+   hooks { beforeUp { ["init"] {} } }
  }
-}
+ }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine, initJob)
 		if err := os.WriteFile(cfg, []byte(body), 0600); err != nil {
 			t.Fatal(err)
@@ -63,7 +62,7 @@ config {
 		}
 	}
 
-	write(`command = List("sleep", "300"); timeout = 3.s`)
+	write(`command = new Listing { "sleep"; "300" }; timeout = 3.s`)
 	cleanupStack(t, bin, cfg, stack)
 	runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up", "db")
 	expectFailure("dill job init", "up")
@@ -72,7 +71,7 @@ config {
 	expectFailure("last: failed", "up")
 
 	// Cancelling Dill leaves the job running: no outcome, and no second run.
-	write(`command = List("sleep", "300")`)
+	write(`command = new Listing { "sleep"; "300" }`)
 	expectFailure("outcome unknown", "--timeout", "20s", "job", "init")
 	expectFailure("still running", "job", "init", "--retry")
 	expectFailure("last: running", "up")
@@ -80,9 +79,9 @@ config {
 	runEngine(t, env.engine, "stop", "-t", "0", job)
 
 	// A job that never starts stays unknown until the operator asks for a retry.
-	write(`command = List("/no-such-command")`)
+	write(`command = new Listing { "/no-such-command" }`)
 	expectFailure("outcome unknown", "job", "init")
-	write(`command = List("true")`)
+	write(`command = new Listing { "true" }`)
 	expectFailure("--retry", "job", "init")
 	expectFailure("--retry", "up")
 	appAbsent()

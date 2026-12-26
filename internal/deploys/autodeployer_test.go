@@ -76,6 +76,7 @@ func newDeployer(t *testing.T, f *passes, intervals map[string]string, now *time
 
 // Each stack is pulled on its own interval, only while auto-deploy is on.
 func TestGitAutoDeployPollsEachStackOnItsInterval(t *testing.T) {
+	t.Parallel()
 	f := &passes{}
 	now := time.Unix(1_700_000_000, 0)
 	var logs []string
@@ -106,6 +107,7 @@ func TestGitAutoDeployPollsEachStackOnItsInterval(t *testing.T) {
 }
 
 func TestGitPollIntervalHasADefaultAndAFloor(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]time.Duration{"": 5 * time.Minute, "soon": 5 * time.Minute, "-1m": 5 * time.Minute, "10s": time.Minute, " 15m ": 15 * time.Minute} {
 		if got := gitPollInterval(&store.GitSource{PollInterval: in}); got != want {
 			t.Errorf("%q: %v, want %v", in, got, want)
@@ -115,6 +117,7 @@ func TestGitPollIntervalHasADefaultAndAFloor(t *testing.T) {
 
 // A pass still running is not started again, however long it takes.
 func TestGitAutoDeployRunsOnePassPerStackAtATime(t *testing.T) {
+	t.Parallel()
 	f := &passes{block: make(chan struct{}), started: make(chan string, 4)}
 	now := time.Unix(1_700_000_000, 0)
 	var logs []string
@@ -139,6 +142,7 @@ func TestGitAutoDeployRunsOnePassPerStackAtATime(t *testing.T) {
 // The same refusal is tried again every interval, since nothing was sent, but
 // is logged once, in a fixed word; a new commit or reason is logged again.
 func TestGitAutoDeployLogsARepeatedRefusalOnce(t *testing.T) {
+	t.Parallel()
 	f := &passes{commit: "abc1234", err: errors.New("dill's own words")}
 	now := time.Unix(1_700_000_000, 0)
 	var logs []string
@@ -163,6 +167,7 @@ func TestGitAutoDeployLogsARepeatedRefusalOnce(t *testing.T) {
 
 // run returns once its context ends and the passes in flight finish.
 func TestGitAutoDeployStopsWithItsContext(t *testing.T) {
+	t.Parallel()
 	f := &passes{block: make(chan struct{}), started: make(chan string, 1)}
 	now := time.Unix(1_700_000_000, 0)
 	var logs []string
@@ -184,6 +189,7 @@ func TestGitAutoDeployStopsWithItsContext(t *testing.T) {
 // What a pass came to, for the stack's pages: a refusal in a fixed word, a sent
 // deploy from its record, and nothing when auto-deploy is off.
 func TestGitAutoStatusSaysWhatAPassCameTo(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_700_000_000, 0)
 	sentAt := now.Add(-time.Hour)
 	final := func(outcome hostdeploy.Outcome, why hostdeploy.Reason) *hostdeploy.Record {
@@ -213,6 +219,7 @@ func TestGitAutoStatusSaysWhatAPassCameTo(t *testing.T) {
 // The poller hands each pass to the pages, and forgets a stack that turned
 // auto-deploy off.
 func TestGitAutoDeployNotesEachPassAndForgetsAStackTurnedOff(t *testing.T) {
+	t.Parallel()
 	f := &passes{commit: "abc1234", err: errors.New("x")}
 	now := time.Unix(1_700_000_000, 0)
 	var logs []string
@@ -231,6 +238,7 @@ func TestGitAutoDeployNotesEachPassAndForgetsAStackTurnedOff(t *testing.T) {
 
 // A push that arrives while Brine stops adds no pass to the ones waited for.
 func TestGitAutoDeployRunNowAfterStopping(t *testing.T) {
+	t.Parallel()
 	f := &passes{}
 	now := time.Unix(1_700_000_000, 0)
 	var logs []string
@@ -251,6 +259,7 @@ func TestGitAutoDeployRunNowAfterStopping(t *testing.T) {
 // A push that could not be deployed at once is pulled on the next tick, however
 // long the stack's interval, and again while the stack is still busy.
 func TestGitAutoDeployOwesAPush(t *testing.T) {
+	t.Parallel()
 	f := &passes{}
 	now := time.Unix(1_700_000_000, 0)
 	var logs []string

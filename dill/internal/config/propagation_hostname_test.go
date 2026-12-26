@@ -12,6 +12,7 @@ func bindService(mount string) *Service {
 }
 
 func TestBindPropagationNormalization(t *testing.T) {
+	t.Parallel()
 	for _, p := range BindPropagations {
 		vms, err := NormalizeVolumes([]json.RawMessage{json.RawMessage(`{"type":"bind","source":"/a","target":"/b","propagation":"` + p + `"}`)}, "/b")
 		if err != nil || vms[0].Propagation != p || vms[0].EffectivePropagation() != p {
@@ -40,6 +41,7 @@ func TestBindPropagationNormalization(t *testing.T) {
 // The golden hash was computed before propagation and hostname existed, so it
 // proves existing services keep their hash.
 func TestPropagationAndHostnameHashStability(t *testing.T) {
+	t.Parallel()
 	const golden = "44293b1f969a77c5d4596e3c95ce200d5af23e16ef6f9a97dbca4a198fdf4437"
 	base := `{"type":"bind","source":"/srv/data","target":"/data","readOnly":true}`
 	if got := hashOf(t, bindService(base)); got != golden {
@@ -76,6 +78,7 @@ func TestPropagationAndHostnameHashStability(t *testing.T) {
 }
 
 func TestValidateHostname(t *testing.T) {
+	t.Parallel()
 	label := strings.Repeat("a", 63)
 	for _, tc := range []struct {
 		name string
@@ -108,14 +111,15 @@ func TestValidateHostname(t *testing.T) {
 }
 
 func TestPropagationAndHostnameActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
 	svc, err := pklService(t, `
     hostname = "Web-1.lan"
     mounts {
-      new BindMount { source = "/"; target = "/host"; readOnly = true; propagation = "rslave" }
-      new BindMount { source = "/srv"; target = "/srv" }
+      ["/host"] = new BindMount { source = "/"; readOnly = true; propagation = "rslave" }
+      ["/srv"] = new BindMount { source = "/srv" }
     }`)
 	if err != nil {
 		t.Fatal(err)
@@ -128,26 +132,26 @@ func TestPropagationAndHostnameActualPkl(t *testing.T) {
 		t.Fatal("rslave must not need --allow-privileged")
 	}
 	for name, body := range map[string]string{
-		"propagation unknown":    `mounts { new BindMount { source = "/a"; target = "/b"; propagation = "bogus" } }`,
-		"propagation upper":      `mounts { new BindMount { source = "/a"; target = "/b"; propagation = "RSLAVE" } }`,
-		"propagation unbind":     `mounts { new BindMount { source = "/a"; target = "/b"; propagation = "rbind" } }`,
-		"propagation bool":       `mounts { new BindMount { source = "/a"; target = "/b"; propagation = true } }`,
-		"propagation on volume":  `mounts { new VolumeMount { volume = "v"; target = "/b"; propagation = "rslave" } }`,
-		"propagation on tmpfs":   `mounts { new TmpfsMount { target = "/b"; propagation = "rslave" } }`,
+		"propagation unknown":    `mounts { ["/b"] = new BindMount { source = "/a"; propagation = "bogus" } }`,
+		"propagation upper":      `mounts { ["/b"] = new BindMount { source = "/a"; propagation = "RSLAVE" } }`,
+		"propagation unbind":     `mounts { ["/b"] = new BindMount { source = "/a"; propagation = "rbind" } }`,
+		"propagation bool":       `mounts { ["/b"] = new BindMount { source = "/a"; propagation = true } }`,
+		"propagation on volume":  `mounts { ["/b"] { volume = "v"; propagation = "rslave" } }`,
+		"propagation on tmpfs":   `mounts { ["/b"] = new TmpfsMount { propagation = "rslave" } }`,
 		"hostname empty":         `hostname = ""`,
 		"hostname underscore":    `hostname = "a_b"`,
 		"hostname leading dash":  `hostname = "-a"`,
 		"hostname label 64":      `hostname = "` + strings.Repeat("a", 64) + `"`,
 		"hostname 65 chars":      `hostname = "` + strings.Repeat("a", 63) + `.cc"`,
 		"hostname int":           `hostname = 1`,
-		"hostname with host net": `hostname = "web"` + "\n    " + `networkMode = "host"`,
-		"hostname with owner":    `hostname = "web"` + "\n    " + `networkOwner = "other"`,
+		"hostname with host net": `hostname = "web"` + "\n    " + `network = "host"`,
+		"hostname with owner":    `hostname = "web"` + "\n    " + `network { service = "other" }`,
 	} {
 		if svc, err := pklService(t, body); err == nil {
 			t.Errorf("%s accepted: %+v", name, svc)
 		}
 	}
-	if _, err := pklService(t, `hostname = "web"`+"\n    "+`networkMode = "none"`); err != nil {
+	if _, err := pklService(t, `hostname = "web"`+"\n    "+`network = "none"`); err != nil {
 		t.Errorf("hostname with networkMode none rejected: %v", err)
 	}
 }

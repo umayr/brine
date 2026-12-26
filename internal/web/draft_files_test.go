@@ -3,6 +3,7 @@ package web
 import "testing"
 
 func TestHidesText(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		text string
 		want bool
@@ -40,6 +41,7 @@ func TestHidesText(t *testing.T) {
 
 // Every way to compare gives back both texts, less the lines they share.
 func TestDraftLinesLoseNothing(t *testing.T) {
+	t.Parallel()
 	big := func(line string) (out string) {
 		for range 2100 {
 			out += line + "\n"

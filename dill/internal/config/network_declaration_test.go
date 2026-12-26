@@ -29,18 +29,19 @@ var (
 )
 
 func TestNetworkValidationErrors(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		cfg  *DillConfig
 		want string
 	}{
 		{"unknown reference", netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "nope"}), `unknown network "nope"`},
-		{"duplicate declaration", netConfig([]NetworkDeclaration{managedBack, managedBack}), `duplicate network declaration "back"`},
-		{"duplicate attachment", netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "back"}, NetworkAttachment{Network: "back"}), `duplicate attachment to network "back"`},
+		{"duplicate declaration", netConfig([]NetworkDeclaration{managedBack, managedBack}), `network "back" is declared twice`},
+		{"duplicate attachment", netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "back"}, NetworkAttachment{Network: "back"}), `attaches to network "back" twice`},
 		{"unknown driver", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkManaged, Driver: "overlay"}}), `unsupported driver "overlay"`},
 		{"external with driver", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkExternal, Driver: "bridge"}}), `must not set a driver`},
 		{"internal on external", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkExternal, Internal: true}}), `internal is only valid for managed`},
-		{"reserved default declaration", netConfig([]NetworkDeclaration{{Name: "default", Ownership: NetworkManaged}}), `reserved for the implicit stack network`},
+		{"reserved default declaration", netConfig([]NetworkDeclaration{{Name: "default", Ownership: NetworkManaged}}), `is the stack's own`},
 		{"managed built-in engine name", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkManaged, EngineName: "host"}}), `built-in engine network`},
 		{"managed invalid engine name", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkManaged, EngineName: "a/b"}}), `invalid engineName`},
 		{"managed engine name duplicates external", netConfig([]NetworkDeclaration{{Name: "a", Ownership: NetworkExternal, EngineName: "same"}, {Name: "b", Ownership: NetworkManaged, EngineName: "same"}}), `duplicates network "a"`},
@@ -49,7 +50,7 @@ func TestNetworkValidationErrors(t *testing.T) {
 		{"built-in bridge network", netConfig([]NetworkDeclaration{{Name: "x", Ownership: NetworkExternal, EngineName: "bridge"}}), `built-in engine network`},
 		{"duplicate external engine name", netConfig([]NetworkDeclaration{{Name: "a", Ownership: NetworkExternal, EngineName: "same"}, {Name: "b", Ownership: NetworkExternal, EngineName: "same"}}), `duplicates network "a"`},
 		{"bad ownership", netConfig([]NetworkDeclaration{{Name: "a", Ownership: "borrowed"}}), `invalid ownership`},
-		{"invalid name", netConfig([]NetworkDeclaration{{Name: "a/b", Ownership: NetworkManaged}}), `invalid network name`},
+		{"invalid name", netConfig([]NetworkDeclaration{{Name: "a/b", Ownership: NetworkManaged}}), `invalid name`},
 		{"invalid alias", netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "back", Aliases: []string{"bad alias"}}), `invalid alias`},
 		{"duplicate alias", netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "back", Aliases: []string{"a", "a"}}), `duplicate alias "a"`},
 	} {
@@ -69,7 +70,7 @@ func TestNetworkValidationErrors(t *testing.T) {
 			c.Services["vpn"] = &Service{Image: "vpn"}
 			mutate(c.Services["web"])
 			err := bindAndValidate(c)
-			if err == nil || !strings.Contains(err.Error(), "cannot be combined with networkMode or networkOwner") {
+			if err == nil || !strings.Contains(err.Error(), "cannot be combined with network") {
 				t.Fatalf("error = %v", err)
 			}
 		})
@@ -83,6 +84,7 @@ func TestNetworkValidationErrors(t *testing.T) {
 }
 
 func TestResolveNetworks(t *testing.T) {
+	t.Parallel()
 	c := netConfig([]NetworkDeclaration{managedBack, externalNet},
 		NetworkAttachment{Network: "shared", Aliases: []string{"api"}}, NetworkAttachment{Network: "back", Aliases: []string{"db"}})
 	if err := bindAndValidate(c); err != nil {
@@ -118,6 +120,7 @@ func hashFor(t *testing.T, c *DillConfig) string {
 }
 
 func TestNetworkAttachmentHash(t *testing.T) {
+	t.Parallel()
 	decls := []NetworkDeclaration{managedBack, externalNet}
 	base := hashFor(t, netConfig(decls, NetworkAttachment{Network: "back"}))
 	for name, c := range map[string]*DillConfig{
@@ -145,6 +148,7 @@ func TestNetworkAttachmentHash(t *testing.T) {
 }
 
 func TestLegacyHashIgnoresNetworks(t *testing.T) {
+	t.Parallel()
 	svc := &Service{Image: "app:1"}
 	payload, err := serviceHashPayload("lab", "web", svc)
 	if err != nil {
@@ -163,6 +167,7 @@ func TestLegacyHashIgnoresNetworks(t *testing.T) {
 }
 
 func TestNetworksActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
@@ -172,7 +177,7 @@ func TestNetworksActualPkl(t *testing.T) {
 	}
 	load := func(body string) (*DillConfig, error) {
 		path := filepath.Join(t.TempDir(), "compose.pkl")
-		src := fmt.Sprintf("amends \"file://%s\"\nconfig {\n%s\n}\n", schema, body)
+		src := fmt.Sprintf("amends \"file://%s\"\n%s\n", schema, body)
 		if err := os.WriteFile(path, []byte(src), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -180,18 +185,19 @@ func TestNetworksActualPkl(t *testing.T) {
 	}
 	cfg, err := load(`
   networks {
-    new Network { name = "back" }
-    new Network { name = "shared"; ownership = "external"; engineName = "lab-shared" }
+    ["back"] {}
+    ["shared"] { ownership = "external"; engineName = "lab-shared" }
   }
   services {
     ["web"] {
       image = "nginx"
-      networks = new Listing {
-        new NetworkAttachment { network = "back"; aliases { "db"; "primary" } }
-        new NetworkAttachment { network = "shared" }
+      restart = "no"
+      networks {
+        ["back"] { aliases { "db"; "primary" } }
+        ["shared"] {}
       }
     }
-    ["legacy"] { image = "nginx" }
+    ["legacy"] { image = "nginx"; restart = "no" }
   }`)
 	if err != nil {
 		t.Fatal(err)
@@ -204,16 +210,16 @@ func TestNetworksActualPkl(t *testing.T) {
 		t.Fatal("legacy service gained attachments")
 	}
 	for name, tc := range map[string]struct{ body, want string }{
-		"unknown ref": {`networks { new Network { name = "a" } }
-  services { ["web"] { image = "x"; networks = new Listing { new NetworkAttachment { network = "b" } } } }`, `unknown network "b"`},
-		"duplicate decl": {`networks { new Network { name = "a" }; new Network { name = "a" } }
-  services { ["web"] { image = "x" } }`, `duplicate network declaration "a"`},
-		"bad driver": {`networks { new Network { name = "a"; driver = "macvlan" } }
-  services { ["web"] { image = "x" } }`, `"macvlan"`},
-		"with mode": {`networks { new Network { name = "a" } }
-  services { ["web"] { image = "x"; networkMode = "host"; networks = new Listing { new NetworkAttachment { network = "a" } } } }`, `cannot be combined`},
-		"bad ownership": {`networks { new Network { name = "a"; ownership = "other" } }
-  services { ["web"] { image = "x" } }`, `ownership`},
+		"unknown ref": {`networks { ["a"] {} }
+  services { ["web"] { image = "x"; restart = "no"; networks { ["b"] {} } } }`, `unknown network "b"`},
+		"duplicate decl": {`networks { ["a"] {}; ["a"] {} }
+  services { ["web"] { image = "x"; restart = "no" } }`, "Duplicate definition of member `\"a\"`"},
+		"bad driver": {`networks { ["a"] { driver = "macvlan" } }
+  services { ["web"] { image = "x"; restart = "no" } }`, `"macvlan"`},
+		"with mode": {`networks { ["a"] {} }
+  services { ["web"] { image = "x"; restart = "no"; network = "host"; networks { ["a"] {} } } }`, `cannot be combined`},
+		"bad ownership": {`networks { ["a"] { ownership = "other" } }
+  services { ["web"] { image = "x"; restart = "no" } }`, `ownership`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := load(tc.body)
@@ -225,6 +231,7 @@ func TestNetworksActualPkl(t *testing.T) {
 }
 
 func TestNetworkJSONBoundaries(t *testing.T) {
+	t.Parallel()
 	decl := `{"name":"a","ownership":"managed"`
 	for _, tc := range []struct{ name, raw, want string }{
 		{"nullable engineName and driver", `{"networks":[` + decl + `,"engineName":null,"driver":null}],"services":{"s":{"image":"x"}}}`, ""},
@@ -260,6 +267,7 @@ func TestNetworkJSONBoundaries(t *testing.T) {
 }
 
 func TestHostAndNoneNetworkModes(t *testing.T) {
+	t.Parallel()
 	port := []byte(`{"target":80}`)
 	for _, mode := range []string{"host", "none"} {
 		ok := &DillConfig{Engine: "docker", Services: map[string]*Service{"web": {Image: "web", NetworkMode: mode}}}
@@ -289,6 +297,7 @@ func TestHostAndNoneNetworkModes(t *testing.T) {
 }
 
 func TestDefaultNetworkAttachment(t *testing.T) {
+	t.Parallel()
 	c := netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "back"}, NetworkAttachment{Network: "default", Aliases: []string{"edge"}})
 	if err := bindAndValidate(c); err != nil {
 		t.Fatal(err)
@@ -308,7 +317,7 @@ func TestDefaultNetworkAttachment(t *testing.T) {
 	if err := bindAndValidate(netConfig(nil, NetworkAttachment{Network: "default"})); err != nil {
 		t.Fatalf("undeclared default: %v", err)
 	}
-	if err := bindAndValidate(netConfig(nil, NetworkAttachment{Network: "default"}, NetworkAttachment{Network: "default"})); err == nil || !strings.Contains(err.Error(), "duplicate attachment") {
+	if err := bindAndValidate(netConfig(nil, NetworkAttachment{Network: "default"}, NetworkAttachment{Network: "default"})); err == nil || !strings.Contains(err.Error(), "attaches to network \"default\" twice") {
 		t.Fatalf("duplicate default: %v", err)
 	}
 	if hashFor(t, netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "back"})) == hashFor(t, netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "back"}, NetworkAttachment{Network: "default"})) {
@@ -317,6 +326,7 @@ func TestDefaultNetworkAttachment(t *testing.T) {
 }
 
 func TestManagedEngineNameAndInternal(t *testing.T) {
+	t.Parallel()
 	fixed := NetworkDeclaration{Name: "back", Ownership: NetworkManaged, EngineName: "authelia"}
 	c := netConfig([]NetworkDeclaration{fixed}, NetworkAttachment{Network: "back"})
 	if err := bindAndValidate(c); err != nil {
@@ -340,6 +350,7 @@ func TestManagedEngineNameAndInternal(t *testing.T) {
 }
 
 func TestUsesStackNetwork(t *testing.T) {
+	t.Parallel()
 	declared, own := NetworkAttachment{Network: "back"}, NetworkAttachment{Network: DefaultNetwork}
 	snapshot := &Snapshot{Image: "tool"}
 	for name, tc := range map[string]struct {

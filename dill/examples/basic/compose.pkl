@@ -1,19 +1,18 @@
 amends "../../dill.pkl"
 
-config {
-  name = "basic"
-  engine = "docker"
-  services {
-    ["web"] {
-      image = "nginx:alpine"
-      ports {
-        new Port { target = 80; published = 8080 }
-      }
-      memLimit = 512.mib
-      memReservation = 128.mib
-      cpus = 0.5
-      cpuShares = 512
-      pidsLimit = 100
+name = "basic"
+engine = "docker"
+services {
+  ["web"] {
+    image = "nginx:alpine"
+    restart = "no"
+    ports {
+      ["web"] { target = 80; published = 8080 }
     }
+    memLimit = 512.mib
+    memReservation = 128.mib
+    cpus = 0.5
+    cpuShares = 512
+    pidsLimit = 100
   }
 }

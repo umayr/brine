@@ -12,16 +12,17 @@ import (
 )
 
 const cutRecipe = `amends "../dill.pkl"
-config { engine = "docker"; services {
-  ["b"] { image = "busybox:" + read("env:VERSION") }
-  ["later"] { image = "busybox:" + read("env:VERSION"); dependsOn { new { service = "b" } } }
-  when (read("env:VERSION") == "2") { ["a"] { image = "busybox" } }
-} }
+engine = "docker"; services {
+["b"] { image = "busybox:" + read("env:VERSION"); restart = "no" }
+["later"] { image = "busybox:" + read("env:VERSION"); restart = "no"; dependsOn { ["b"] {} } }
+when (read("env:VERSION") == "2") { ["a"] { image = "busybox"; restart = "no" } }
+}
 `
 
 // A service whose stop has begun is replaced though the deploy fails or is
 // cancelled meanwhile, and the result says what was done to each.
 func TestUpCutShortNamesWhatItDid(t *testing.T) {
+	t.Parallel()
 	for _, cancelled := range []bool{false, true} {
 		t.Run(map[bool]string{false: "another service fails", true: "cancelled"}[cancelled], func(t *testing.T) {
 			r := newUpRig(t, cutRecipe, nil)

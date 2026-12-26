@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/umayr/brine/internal/durable"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
 )
@@ -82,7 +83,8 @@ type Requests interface {
 	Unresolved(stack string) (bool, error)
 }
 
-// SetRequests is startup-only.
+// SetRequests is startup-only. It is not given to New, as what answers is made
+// with the Service: deploys ask it whether a repository has settled.
 func (s *Service) SetRequests(r Requests) { s.requests = r }
 
 func (s *Service) next(id string) string { return filepath.Join(s.root, id, "next") }
@@ -451,7 +453,7 @@ func (s *Service) take(ctx context.Context, review *PlaceReview, by string) erro
 		err = s.save(review.stage, r)
 	}
 	if err == nil {
-		unix.Sync() // all of it is on the disk before it counts
+		durable.Everything() // all of it is on the disk before it counts
 		err = os.Rename(review.stage, s.next(r.ID))
 	}
 	if err != nil {

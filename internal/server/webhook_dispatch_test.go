@@ -33,7 +33,7 @@ func dispatcherServerOn(t *testing.T, engine string) (*Server, *store.FSStore, *
 	d := webhookDeps(t)
 	st := d.Stacks
 	d.Config.Engine = engine
-	if _, e := st.Create("example", "config { engine = \"docker\" }\n"); e != nil {
+	if _, e := st.Create("example", "engine = \"docker\"\n"); e != nil {
 		t.Fatal(e)
 	}
 	runner := dill.New()
@@ -52,6 +52,7 @@ func dispatcherServerOn(t *testing.T, engine string) (*Server, *store.FSStore, *
 	return newServer(t, d), st, runner, host
 }
 func TestSignedRequestUsesRealAdmissionAndRunnerOnce(t *testing.T) {
+	t.Parallel()
 	s, st, _, logPath := dispatcherServer(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -102,6 +103,7 @@ func TestSignedRequestUsesRealAdmissionAndRunnerOnce(t *testing.T) {
 	}
 }
 func TestDispatcherDeniesChangedBindings(t *testing.T) {
+	t.Parallel()
 	s, st, _, logPath := dispatcherServer(t)
 	d := s.webhookDispatcher.(*webhookDispatcher)
 	stack, _ := st.Get("example")
@@ -114,14 +116,14 @@ func TestDispatcherDeniesChangedBindings(t *testing.T) {
 	if d.Validate(context.Background(), bad) == nil {
 		t.Fatal("target override")
 	}
-	if _, e := st.Update("example", "config { engine = \"podman\" }\n"); e != nil {
+	if _, e := st.Update("example", "engine = \"podman\"\n"); e != nil {
 		t.Fatal(e)
 	}
 	if d.Validate(context.Background(), grant) == nil {
 		t.Fatal("engine mismatch")
 	}
 	st.Delete("example")
-	st.Create("example", "config { engine = \"docker\" }\n")
+	st.Create("example", "engine = \"docker\"\n")
 	if d.Validate(context.Background(), grant) == nil {
 		t.Fatal("recreated stack inherited grant")
 	}
@@ -130,6 +132,7 @@ func TestDispatcherDeniesChangedBindings(t *testing.T) {
 	}
 }
 func TestDispatcherSupportsLocalActions(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"deploy", "start", "stop", "restart"} {
 		t.Run(action, func(t *testing.T) {
 			s, st, _, logPath := dispatcherServer(t)

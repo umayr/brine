@@ -3,34 +3,34 @@ amends "dill.pkl"
 local stack = read("env:RS_STACK")
 local stackEngine = read("env:RS_ENGINE") as "docker" | "podman"
 local busybox = "docker.io/library/busybox:1.36"
-local forever = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
+local forever = new Listing { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
 
 // `up` waits on the first service's health, which leaves time to kill it.
-config {
-  name = stack
-  engine = stackEngine
-  volumes { ["data"] {} }
-  services {
-    ["first"] {
-      image = busybox
-      command =
-        List(
-          "sh",
-          "-c",
-          "sleep 8; touch /tmp/ready; trap 'exit 0' TERM; while true; do sleep 1; done",
-        )
-      mounts { new VolumeMount { volume = "data"; target = "/data" } }
-      healthcheck {
-        test = new ShellTest { script = "test -f /tmp/ready" }
-        interval = 1.s
-        timeout = 1.s
-        retries = 60
-      }
+name = stack
+engine = stackEngine
+volumes { ["data"] {} }
+services {
+  ["first"] {
+    image = busybox
+    restart = "no"
+    command {
+      "sh"
+      "-c"
+      "sleep 8; touch /tmp/ready; trap 'exit 0' TERM; while true; do sleep 1; done"
     }
-    ["second"] {
-      image = busybox
-      command = forever
-      dependsOn { new Dependency { service = "first"; condition = "healthy" } }
+    mounts { ["/data"] { volume = "data" } }
+    healthcheck {
+      test = "test -f /tmp/ready"
+      startPeriod = null
+      interval = 1.s
+      timeout = 1.s
+      retries = 60
     }
+  }
+  ["second"] {
+    image = busybox
+    restart = "no"
+    command = forever
+    dependsOn { ["first"] { condition = "healthy" } }
   }
 }

@@ -63,7 +63,7 @@ func (e *PullError) Error() string {
 
 // ErrRegistryLogin refuses credentials that are not for the registry of an
 // image the update pulls. Nothing is pulled.
-var ErrRegistryLogin = errors.New("registry credentials need a registry named by one of the images, a username and a password or token; Docker Hub is not accepted")
+var ErrRegistryLogin = hostdeploy.NamedForAPI("registry_credentials_unused", hostdeploy.NewNotSent("registry credentials need a registry named by one of the images, a username and a password or token; Docker Hub is not accepted"))
 
 // pull fetches the images of an update, unless it has them already, before its
 // plan, which then pulls nothing.

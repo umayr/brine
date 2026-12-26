@@ -11,7 +11,7 @@ import (
 
 func TestCreateStackIsAllOrNothing(t *testing.T) {
 	s, stacks := fixture(t)
-	files := map[string]string{"compose.pkl": "config {}"}
+	files := map[string]string{"compose.pkl": ""}
 	create := func(name string, values map[string]string) error {
 		_, err := s.CreateStack(context.Background(), name, "compose.pkl", files, values, nil)
 		return err
@@ -66,7 +66,7 @@ func TestCreateStackIsAllOrNothing(t *testing.T) {
 	if err := create("whole", map[string]string{"A": "1", "B": ""}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.Effective("whole"); err != nil || !maps.Equal(got, map[string]string{"BRINE_VAR_A": "1", "BRINE_VAR_B": ""}) {
+	if got, err := s.Effective("whole"); err != nil || !maps.Equal(got, map[string]string{"DILL_VAR_A": "1", "DILL_VAR_B": ""}) {
 		t.Fatalf("%v %v", got, err)
 	}
 	if err := create("whole", map[string]string{"A": "2"}); err == nil {

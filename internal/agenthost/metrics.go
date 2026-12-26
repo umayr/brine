@@ -82,14 +82,20 @@ func (h *metricsHub) join(interval time.Duration, read func(context.Context) hos
 	if h.stop == nil {
 		ctx, stop := context.WithCancel(context.Background())
 		h.stop, h.wake = stop, make(chan struct{}, 1)
-		go h.run(ctx, h.wake, read)
+		go h.run(ctx, h.wake, read) // which begins with a reading
+		return samples, h.leave(samples)
 	}
 	// A new stream gets a reading at once.
 	select {
 	case h.wake <- struct{}{}:
 	default:
 	}
-	return samples, func() {
+	return samples, h.leave(samples)
+}
+
+// leave is what a stream calls when it ends. The last one stops the hub.
+func (h *metricsHub) leave(samples chan hostSample) func() {
+	return func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		delete(h.streams, samples)

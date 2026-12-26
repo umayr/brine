@@ -63,7 +63,7 @@ func TestAddresses(t *testing.T) {
 		}
 		cmd := exec.Command(pkl, "eval", "--no-project", module)
 		cmd.Env = []string{"HOME=" + dir}
-		cmd.Args = append(cmd.Args[:2], append([]string{"--env-var", "ADDRESS=" + c.address, "--env-var", "BRINE_VAR_BACKUP_SECRETS="}, cmd.Args[2:]...)...)
+		cmd.Args = append(cmd.Args[:2], append([]string{"--env-var", "ADDRESS=" + c.address, "--env-var", "DILL_VAR_BACKUP_SECRETS="}, cmd.Args[2:]...)...)
 		out, err := cmd.CombinedOutput()
 		if (err == nil) != c.ok {
 			t.Errorf("block %s %q: taken %v: %s", c.kind, c.address, err == nil, out)

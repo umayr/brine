@@ -109,7 +109,8 @@ agent; they are sent marked as data.
 - **Checking and planning one** uses a private copy, reads no file
   outside that copy, writes no secret file and changes nothing. It takes at most 45
   seconds. It is given only the variables that the stack's saved files have as
-  `read("env:BRINE_VAR_NAME")` or `read?(…)`, in a comment too; others are named,
+  `dill.variable("NAME", …)`, `dill.required("NAME")` or `dill.optional("NAME")`,
+  in a comment too; others are named,
   not given.
 - **Its memory is not bounded well.** On Linux Pkl gets a data limit of 512 MB.
   Many small objects stop there (475 MB measured), but one large allocation does

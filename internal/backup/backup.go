@@ -26,6 +26,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/umayr/brine/internal/durable"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -317,7 +318,7 @@ func copyFile(source, destination string) (int64, string, error) {
 	if err != nil {
 		return 0, "", errors.New("copy failed")
 	}
-	if out != nil && errors.Join(out.Sync(), out.Close()) != nil {
+	if out != nil && errors.Join(durable.Sync(out), out.Close()) != nil {
 		return 0, "", errors.New("cannot write the snapshot")
 	}
 	return size, hex.EncodeToString(hash.Sum(nil)), nil
@@ -373,16 +374,8 @@ func capture(ctx context.Context, src Source, destination string) ([]Entry, erro
 	return entries, nil
 }
 
-// Take writes one verified snapshot below destination and returns its name.
-func Take(ctx context.Context, destination string, src Source) (string, error) {
-	destination, lock, err := openDestination(destination, src)
-	if err != nil {
-		return "", err
-	}
-	defer lock.Close()
-	return take(ctx, destination, src)
-}
-
+// take writes one verified snapshot below destination and returns its name. The
+// caller holds the destination's lock.
 func take(ctx context.Context, destination string, src Source) (string, error) {
 	// The destination lock proves any earlier staging directory was abandoned.
 	stale, err := filepath.Glob(filepath.Join(destination, ".partial-*"))
@@ -472,7 +465,7 @@ func writeFile(path string, data []byte) error {
 		return errors.New("cannot write the snapshot")
 	}
 	_, err = f.Write(data)
-	if errors.Join(err, f.Sync(), f.Close()) != nil {
+	if errors.Join(err, durable.Sync(f), f.Close()) != nil {
 		return errors.New("cannot write the snapshot")
 	}
 	return nil
@@ -483,7 +476,7 @@ func syncDir(path string) error {
 	if err != nil {
 		return errors.New("cannot sync the snapshot")
 	}
-	if errors.Join(d.Sync(), d.Close()) != nil {
+	if errors.Join(durable.Sync(d), d.Close()) != nil {
 		return errors.New("cannot sync the snapshot")
 	}
 	return nil

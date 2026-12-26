@@ -41,10 +41,6 @@ const (
 	metaFile   = "app.json"
 )
 
-// EngineVariable is given to every app's recipe: the engine of the host the
-// stack is made for. No input names it.
-const EngineVariable = "ENGINE"
-
 // The types of an input.
 const (
 	TypeText    = "text"
@@ -248,8 +244,8 @@ func (a App) check() error {
 				return bad("a secret is required unless Brine may make it up")
 			}
 		default:
-			if !configvars.ValidName(in.Variable) || in.Variable == EngineVariable || variables[in.Variable] || in.Generate {
-				return bad("bad, reserved or repeated variable")
+			if !configvars.ValidName(in.Variable) || variables[in.Variable] || in.Generate {
+				return bad("bad or repeated variable")
 			}
 			variables[in.Variable] = true
 		}
@@ -272,27 +268,21 @@ func (a App) check() error {
 	return a.checkRecipe(variables)
 }
 
-var (
-	// Any read of the recipe, and the one kind an app may make.
-	anyRead = regexp.MustCompile(`\bread[?*]?\s*\(`)
-	envRead = regexp.MustCompile(`\bread\??\s*\(\s*"env:BRINE_VAR_([A-Z0-9_]{0,128})"\s*\)`)
-)
-
 // checkRecipe refuses a recipe that reads anything no input names, or whose
 // stack name could not be given.
 func (a App) checkRecipe(variables map[string]bool) error {
-	reads := envRead.FindAllStringSubmatch(a.Recipe, -1)
-	if len(reads) != len(anyRead.FindAllString(a.Recipe, -1)) {
-		return errors.New(`compose.pkl may read only variables, written as read("env:BRINE_VAR_NAME")`)
+	reads, only := pkl.Variables(a.Recipe)
+	if !only {
+		return errors.New(`compose.pkl may read only variables, written as dill.variable("NAME", default)`)
 	}
-	for _, m := range reads {
-		if m[1] != EngineVariable && !variables[m[1]] {
-			return fmt.Errorf("compose.pkl reads %s, which no input names", m[1])
+	for _, name := range reads {
+		if !variables[name] {
+			return fmt.Errorf("compose.pkl reads %s, which no input names", name)
 		}
 	}
 	const probe = "catalog-probe"
 	if !strings.Contains(pkl.WithStackName(a.Recipe, probe), `"`+probe+`"`) {
-		return errors.New(`compose.pkl needs config { name = "my-app" }, which becomes the stack's name`)
+		return errors.New(`compose.pkl needs name = "my-app", which becomes the stack's name`)
 	}
 	return nil
 }
@@ -367,12 +357,11 @@ type Problem struct{ Input, Label, Why string }
 
 func (p Problem) String() string { return p.Label + ": " + p.Why }
 
-// Answer checks a submitted form and returns the variables of a stack for an
-// engine of "docker" or "podman", and its secrets. Every refused value is
-// reported, and no problem repeats a value. With secrets false none is read or
-// made up.
-func (a App) Answer(engine string, value func(input string) string, secrets bool) (Answers, []Problem) {
-	out := Answers{Variables: map[string]string{EngineVariable: engine}}
+// Answer checks a submitted form and returns the variables and secrets of a
+// stack. Every refused value is reported, and no problem repeats a value. With
+// secrets false none is read or made up.
+func (a App) Answer(value func(input string) string, secrets bool) (Answers, []Problem) {
+	out := Answers{Variables: map[string]string{}}
 	var problems []Problem
 	refuse := func(in Input, why string) { problems = append(problems, Problem{in.Name, in.Label, why}) }
 	for _, in := range a.Inputs {

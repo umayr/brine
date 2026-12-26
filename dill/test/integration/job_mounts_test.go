@@ -52,21 +52,20 @@ func (s jobStack) file(t *testing.T, path, body string) {
 func (s jobStack) write(t *testing.T, declarations, jobs string) {
 	t.Helper()
 	body := fmt.Sprintf(`amends %q
-config {
- name = %q
+name = %q
  engine = %q
  %s
  jobs {
 %s
  }
  services {
-   ["app"] {
-     image = "docker.io/library/busybox:1.36"
-     command = List("sleep", "300")
-     hooks = new { beforeUp { new { job = "seed" } } }
-   }
+ ["app"] {
+   image = "docker.io/library/busybox:1.36"
+   restart = "no"
+   stopGracePeriod = 1.s; command { "sleep"; "300" }
+   hooks = new { beforeUp { ["seed"] {} } }
  }
-}
+ }
 `, s.schema, s.stack, s.engine, declarations, jobs)
 	if err := os.WriteFile(s.cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
@@ -86,17 +85,17 @@ func TestJobMountsVolumeAndBind(t *testing.T) {
 		t.Helper()
 		s.write(t, `volumes { ["state"] = new Volume {} }`, fmt.Sprintf(`   ["seed"] {
      image = "docker.io/library/busybox:1.36"
-     command = List("sh", "-c", "cat /data/in > /state/out")
+     command { "sh"; "-c"; "cat /data/in > /state/out" }
      mounts {
-       new VolumeMount { volume = "state"; target = "/state" }
-       new BindMount { source = %q; target = "/data"; readOnly = true }
+       ["/state"] { volume = "state" }
+       ["/data"] = new BindMount { source = %q; readOnly = true }
      }
    }
    ["check"] {
      image = "docker.io/library/busybox:1.36"
      trigger = "manual"
-     command = List("sh", "-c", "test \"$(cat /state/out)\" = bound")
-     mounts { new VolumeMount { volume = "state"; target = "/state" } }
+     command { "sh"; "-c"; "test \"$(cat /state/out)\" = bound" }
+     mounts { ["/state"] { volume = "state" } }
    }`, source))
 	}
 	write("./missing")
@@ -127,10 +126,10 @@ func TestJobMountsSecret(t *testing.T) {
 	secrets := filepath.Join(s.dir, "secrets")
 	s.file(t, filepath.Join(secrets, s.stack, "token"), "secret")
 	t.Setenv("DILL_SECRETS_DIR", secrets)
-	s.write(t, `secrets { new { name = "token" } }`, fmt.Sprintf(`   ["seed"] {
+	s.write(t, `secrets { "token" }`, fmt.Sprintf(`   ["seed"] {
      image = "docker.io/library/busybox:1.36"
-     command = List("sh", "-c", "test \"$(cat /run/secrets/token)\" = secret")
-     secrets { new { name = "token"; target = "/run/secrets/token"; uid = %d; gid = %d } }
+     command { "sh"; "-c"; "test \"$(cat /run/secrets/token)\" = secret" }
+     secrets { ["token"] { uid = %d; gid = %d } }
    }`, os.Getuid(), os.Getgid()))
 	cleanupStack(t, s.bin, s.cfg, s.stack)
 
@@ -151,13 +150,13 @@ func TestJobOnlyVolumeIsTheStacks(t *testing.T) {
 	volume := s.stack + "_backups"
 	s.write(t, `volumes { ["backups"] = new Volume {} }`, `   ["seed"] {
      image = "docker.io/library/busybox:1.36"
-     command = List("true")
+     command { "true" }
    }
    ["backup"] {
      image = "docker.io/library/busybox:1.36"
      trigger = "manual"
-     command = List("sh", "-c", "date > /backups/last")
-     mounts { new VolumeMount { volume = "backups"; target = "/backups" } }
+     command { "sh"; "-c"; "date > /backups/last" }
+     mounts { ["/backups"] { volume = "backups" } }
    }`)
 	// Registered first, so it runs once the containers are gone.
 	t.Cleanup(func() { _ = exec.Command(engineBinaryName(s.engine), "volume", "rm", volume).Run() })

@@ -52,15 +52,17 @@ func TestPublishedPortsInEveryState(t *testing.T) {
 		t.Fatal(err)
 	}
 	const image = "docker.io/library/busybox:1.36"
+	named := 0
 	port := func(published string, target int, more string) string {
+		named++
 		if published != "" {
 			published = "published = " + published + "; "
 		}
-		return fmt.Sprintf("new { %starget = %d%s }\n", published, target, more)
+		return fmt.Sprintf("[\"p%d\"] { %starget = %d%s }\n", named, published, target, more)
 	}
 	fixed := func(target int, more string) string { return port(strconv.Itoa(freePort(t)), target, more) }
 	network := func(alias string) string {
-		return `networks = new Listing { new NetworkAttachment { network = "back"; aliases { "` + alias + `" } } }`
+		return `networks = new { ["back"] { aliases { "` + alias + `" } } }`
 	}
 	ports := fixed(80, "") + port("0", 80, "") + fixed(81, `; hostIp = "127.0.0.1"`) + port("0", 82, `; hostIp = "127.0.0.1"`) +
 		fixed(83, `; hostIp = "0.0.0.0"`) + fixed(84, `; hostIp = "::1"`) + fixed(8000, "") + fixed(8001, "") +
@@ -86,30 +88,29 @@ func TestPublishedPortsInEveryState(t *testing.T) {
 	keeper, declared := "", ""
 	if unseen == nil && !rootless {
 		stopped = append(stopped, "keeper")
-		declared = `secrets { new { name = "api" } }`
-		keeper = fmt.Sprintf(`["keeper"] { image = %q; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); secrets { new { name = "api"; target = "/run/secrets/api"; uid = %d; gid = %d } } }`,
+		declared = `secrets { "api" }`
+		keeper = fmt.Sprintf(`["keeper"] { image = %q; restart = "no"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; secrets { ["api"] { uid = %d; gid = %d } } }`,
 			image, os.Getuid(), os.Getgid())
 	} else {
 		t.Log("secret mount not covered", rootless, unseen)
 	}
 	body := fmt.Sprintf(`amends "dill.pkl"
-config {
-  name = %q
-  engine = %q
-  networks { new Network { name = "back" } }
-  volumes { ["data"] {} }
+name = %q
+engine = %q
+networks { ["back"] {} }
+volumes { ["data"] {} }
+%s
+services {
   %s
-  services {
-    %s
-    ["web"] {
-      image = %q; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); %s
-      ports { %s }
-      mounts { new VolumeMount { volume = "data"; target = "/data" }; new BindMount { source = "/etc/hostname"; target = "/mounted" }; new TmpfsMount { target = "/a" }; new TmpfsMount { target = "/b" } }
-    }
-    ["loop"] {
-      image = %q; command = List("sh", "-c", "sleep 1; exit 1"); restart = "always"; %s
-      ports { %s }
-    }
+  ["web"] {
+    image = %q
+    restart = "no"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; %s
+    ports { %s }
+    mounts { ["/data"] { volume = "data" }; ["/mounted"] = new BindMount { source = "/etc/hostname" }; ["/a"] = new TmpfsMount {}; ["/b"] = new TmpfsMount {} }
+  }
+  ["loop"] {
+    image = %q; command { "sh"; "-c"; "sleep 1; exit 1" }; restart = "always"; %s
+    ports { %s }
   }
 }
 `, stack, env.engine, declared, keeper, image, network("www"), ports, image, network("looper"), port("0", 80, "")+unpublished(81))

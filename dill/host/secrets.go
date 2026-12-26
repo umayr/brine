@@ -111,7 +111,7 @@ func (h *Host) SecretRequirements(ctx context.Context, stack string, recipe Reci
 // whose secret files it would take under the wrong name. A name that comes from
 // a variable is not shown.
 func otherName(recipe, stack string, variables map[string]string) string {
-	return detail(fmt.Sprintf("the recipe's config.name is %q but the stack is named %q; with secrets the two must be the same", recipe, stack),
+	return detail(fmt.Sprintf("the recipe's name is %q but the stack is named %q; with secrets the two must be the same", recipe, stack),
 		config.KnownValues(variables, nil, stack))
 }
 

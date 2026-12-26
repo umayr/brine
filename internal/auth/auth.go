@@ -58,6 +58,7 @@ type Authenticator struct {
 	management  *credentialManagement
 	people      *people                              // nil: no personal tokens
 	limited     *limitedTokens                       // nil: no limited tokens
+	tokenDays   int                                  // of the settings file, or 0
 	stackMade   func(name string) (time.Time, error) // see SetStacks
 	factors     *factors                             // nil: no second factors
 	oidc        *provider                            // nil: no sign-in through a provider
@@ -234,7 +235,8 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 }
 
 // SetPages is startup-only: what draws the plain errors a signed-in browser is
-// answered with as pages. It runs around the check of the role.
+// answered with as pages. It runs around the check of the role. It is not given
+// to New, as the pages are made with the Authenticator.
 func (a *Authenticator) SetPages(pages func(http.Handler) http.Handler) { a.pages = pages }
 
 func (a *Authenticator) inPages(next http.Handler) http.Handler {

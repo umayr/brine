@@ -52,7 +52,7 @@ func Open(cfg Config) (*Service, error) {
 	if len(cfg.EncryptionKey) != 32 || cfg.Directory == "" || !between(cfg.MaxPending, 1, 100000) || cfg.Retention < 24*time.Hour || cfg.Retention > 90*24*time.Hour {
 		return nil, ErrInvalid
 	}
-	client, e := NewDeliveryClient(cfg.AllowPrivateCIDRs)
+	network, e := newDeliveryNetwork(cfg.AllowPrivateCIDRs)
 	if e != nil {
 		return nil, e
 	}
@@ -76,7 +76,9 @@ func Open(cfg Config) (*Service, error) {
 	if cfg.Now != nil {
 		d.now = cfg.Now
 	}
-	out := &senders{client: client, privateClient: (&deliveryNetwork{private: true}).client(), sending: map[string]bool{}, sent: make(chan struct{}, 1)}
+	home := &deliveryNetwork{private: true}
+	// client makes the dialer ready, which e-mail uses too.
+	out := &senders{client: network.client(), privateClient: home.client(), mailDial: network.dialContext, privateMailDial: home.dialContext, sending: map[string]bool{}, sent: make(chan struct{}, 1)}
 	s := &Service{database: d, senders: out, lock: lock}
 	s.alerts = &alerts{database: d, senders: out}
 	s.outbox = &outbox{database: d, senders: out, alerts: s.alerts}
@@ -85,7 +87,7 @@ func Open(cfg Config) (*Service, error) {
 	s.triggers = &triggers{d}
 	s.requests = &requests{database: d, journal: s.journal}
 	s.ingress = &ingress{requests: s.requests, admission: make(chan struct{}, 1), waiters: make(chan struct{}, 64), pushReads: make(chan struct{}, maxPushReads)}
-	s.apps = &apps{database: d, outbox: s.outbox}
+	s.apps = &apps{database: d, outbox: s.outbox, file: cfg.Reliability}
 	s.sampler.sample = cfg.Sample
 	s.delivery.pause, s.incoming.pause = time.Second, time.Second
 	ctx := context.Background()

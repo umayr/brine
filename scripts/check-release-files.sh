@@ -10,12 +10,17 @@ cp "/dist/brine-linux-$arch" /usr/local/bin/brine
 export HOME=/root
 
 uri=$(brine --print-schema)
+# The name is for a module. So is the version's own address, where a line amends
+# the schema; the files themselves are read under the program's name for them.
+package=package://pkg.ushd.ca/dill@${uri#dill:schema@}-bundled
 same=true
 for file in /schema/*.pkl; do
-  same+=" && read(\"${uri%#*}#/${file##*/}\").bytes.sha256 == \"$(sha256sum <"$file" | cut -d ' ' -f 1)\""
+  same+=" && read(\"$package#/${file##*/}\").bytes.sha256 == \"$(sha256sum <"$file" | cut -d ' ' -f 1)\""
 done
 recipe="amends \"$uri\"
-config { name = \"alone\"; engine = \"docker\"; services { [\"app\"] { image = if ($same) \"busybox\" else throw(\"not the published schema\") } } }"
+name = \"alone\"
+engine = \"docker\"
+services { [\"app\"] { image = if ($same) \"busybox\" else throw(\"not the published schema\") } }"
 printf '%s\n' "$recipe" >/tmp/compose.pkl
 
 test "$(dill version)" = "$version"

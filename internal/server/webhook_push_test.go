@@ -18,6 +18,7 @@ import (
 )
 
 func TestRepositoryAddressesMatch(t *testing.T) {
+	t.Parallel()
 	const want = "forge.example.test/owner/repo"
 	for _, address := range []string{
 		"https://forge.example.test/Owner/Repo.git", "https://forge.example.test/owner/repo",
@@ -37,6 +38,7 @@ func TestRepositoryAddressesMatch(t *testing.T) {
 // A forge's signed push starts the stack's Git auto-deploy, once for each
 // delivery, and only for its repository and branch.
 func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	st := s.Stacks
 	ctx := context.Background()
@@ -52,7 +54,7 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 		}
 	}
 	runGit("init", "-b", "main", origin)
-	testutil.Write(t, filepath.Join(origin, "compose.pkl"), "config { engine = \"docker\" }\n")
+	testutil.Write(t, filepath.Join(origin, "compose.pkl"), "engine = \"docker\"\n")
 	runGit("-C", origin, "add", ".")
 	runGit("-C", origin, "commit", "-m", "initial")
 	testutil.OK(t, st.Delete("example"))
@@ -165,7 +167,7 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 		t.Fatalf("%+v applies=%d", result, host.applies)
 	}
 	// A commit whose deploy gets no answer is unknown, never success.
-	testutil.Write(t, filepath.Join(origin, "compose.pkl"), "config { engine = \"docker\" }\n// next\n")
+	testutil.Write(t, filepath.Join(origin, "compose.pkl"), "engine = \"docker\"\n// next\n")
 	runGit("-C", origin, "commit", "-am", "next")
 	host.outcome = ""
 	for range 2 {
@@ -186,11 +188,12 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 // A push refused because the stack already has a queued request is still owed a
 // pass.
 func TestGitPushRefusedAsBusyIsOwed(t *testing.T) {
+	t.Parallel()
 	s, d, _, tr := hostAutomationRig(t)
 	st := s.Stacks
 	testutil.OK(t, st.Delete("example"))
 	repo := testutil.Repo(t, st, "example")
-	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "config {}\n")
+	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "\n")
 	stack, err := st.CreateFromGit("example", &store.GitSource{URL: "https://forge.example.test/owner/repo.git", Branch: "main", AutoDeploy: true}, "compose.pkl")
 	if err != nil {
 		t.Fatal(err)

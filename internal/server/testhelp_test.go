@@ -20,8 +20,10 @@ import (
 func whole(t testing.TB, d Deps) Deps {
 	t.Helper()
 	var err error
+	// The default data folder is the home folder's, which every test would share.
 	if d.Config == nil {
 		d.Config = config.Default()
+		d.Config.DataDir = ""
 	}
 	if !filepath.IsAbs(d.Config.DataDir) {
 		d.Config.DataDir = t.TempDir()
@@ -42,7 +44,10 @@ func whole(t testing.TB, d Deps) Deps {
 		testutil.OK(t, err)
 	}
 	if d.Git == nil {
-		d.Git = git.New()
+		d.Git = git.Open(d.Config.DataDir)
+	}
+	if d.Git.Settings == nil {
+		d.Git.Settings = git.OpenSettings(d.Config.DataDir)
 	}
 	if d.Hosts == nil {
 		d.Hosts = &deploys.Hosts{}

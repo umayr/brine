@@ -4,17 +4,19 @@ module restic
 
 extends "offsite.pkl"
 
+import "dill.pkl"
+
 /// A restic repository address, such as `rest:http://nas:8000/app`,
 /// `s3:https://host/bucket`, `sftp:user@host:/path` or a folder that [mounts]
 /// holds.
 address: String =
-  if ((read?("env:BRINE_VAR_BACKUP_KIND") ?? "restic") != "restic")
+  if ((read?("env:DILL_VAR_BACKUP_KIND") ?? "restic") != "restic")
     throw("The backup destination chosen for this stack is not a restic one.")
   else
-    read("env:BRINE_VAR_BACKUP_ADDRESS")
+    read("env:DILL_VAR_BACKUP_ADDRESS")
 
 /// The secret that holds the repository's password.
-password: String = "backup-password"
+passwordSecret: dill.SecretName = "backup-password"
 
 image = "docker.io/restic/restic:0.18.1"
 
@@ -30,11 +32,11 @@ local checked: String =
   else
     address
 
-ownSecret = password
+ownSecret = passwordSecret
 ownEnvironment =
   Map(
     "RESTIC_REPOSITORY", checked,
-    "RESTIC_PASSWORD_FILE", "/run/secrets/\(password)",
+    "RESTIC_PASSWORD_FILE", "/run/secrets/\(passwordSecret)",
   )
 program = "restic"
 programPath = "/usr/bin/restic"

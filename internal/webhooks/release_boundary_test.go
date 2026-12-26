@@ -12,6 +12,7 @@ import (
 )
 
 func TestReleaseBoundaryDestinationExclusions(t *testing.T) {
+	t.Parallel()
 	n := deliveryNetwork{allowed: []netip.Prefix{netip.MustParsePrefix("fc00::/7")}}
 	for _, raw := range []string{"::127.0.0.1", "::8.8.8.8", "fec0::1", "fd00:ec2::23", "3fff::1"} {
 		if n.permits(netip.MustParseAddr(raw)) {
@@ -20,6 +21,7 @@ func TestReleaseBoundaryDestinationExclusions(t *testing.T) {
 	}
 }
 func TestReleaseBoundaryExactIncomingID(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{`{"ID":"upper"}`, `{"id":"first","id":"last"}`, `{"id":"first","ID":"last"}`} {
 		s := testService(t, 10)
 		tr, key := testTrigger(t, s)
@@ -29,6 +31,7 @@ func TestReleaseBoundaryExactIncomingID(t *testing.T) {
 	}
 }
 func TestReleaseBoundarySaturatedAdmissionDoesNotWait(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
 	for i := 0; i < cap(s.waiters); i++ {
@@ -83,6 +86,7 @@ func TestReleaseBoundarySaturatedAdmissionDoesNotWait(t *testing.T) {
 	}
 }
 func TestReleaseBoundarySerialWaitCleanup(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
 	s.admission <- struct{}{}
@@ -111,6 +115,7 @@ func TestReleaseBoundarySerialWaitCleanup(t *testing.T) {
 	}
 }
 func TestReleaseBoundaryValidationTimeoutIsNotPolicyDenial(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
 	_, e := acceptRequest(s, tr, key, `{"id":"timeout"}`, &testDispatcher{validate: func(Trigger) error { return context.DeadlineExceeded }})
@@ -119,6 +124,7 @@ func TestReleaseBoundaryValidationTimeoutIsNotPolicyDenial(t *testing.T) {
 	}
 }
 func TestReleaseBoundaryRotationDuringValidationIsRevoked(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
 	d := &testDispatcher{validate: func(Trigger) error { _, e := s.RotateTriggerSecret(context.Background(), tr.ID, tr.Version); return e }}

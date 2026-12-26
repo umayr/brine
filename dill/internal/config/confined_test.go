@@ -12,6 +12,7 @@ import (
 
 // What a project confined to its directory may and may not read.
 func TestConfinedProjectCannotLeaveItsRoot(t *testing.T) {
+	t.Parallel()
 	pkl, err := loader.FindPkl(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -37,7 +38,7 @@ func TestConfinedProjectCannotLeaveItsRoot(t *testing.T) {
 	write(filepath.Join(stage, "lib", "image.txt"), "busybox")
 	entry := filepath.Join(stage, "app", "compose.pkl")
 	evaluate := func(imports, image string) (*DillConfig, error) {
-		write(entry, imports+"\noutput { renderer = new JsonRenderer {} }\nconfig = new Dynamic {\n  name = \"app\"\n  engine = \"docker\"\n  services = new Mapping { [\"web\"] = new Dynamic { image = "+image+" } }\n}\n")
+		write(entry, imports+"\noutput { renderer = new JsonRenderer {} }\nconfig = new Dynamic {\n  name = \"app\"\n  engine = \"docker\"\n  services = new Mapping { [\"web\"] = new Dynamic { image =  "+image+" } }\n}\n")
 		return (&Confined{Pkl: pkl, Root: stage, Variables: map[string]string{}}).Load(context.Background(), entry)
 	}
 

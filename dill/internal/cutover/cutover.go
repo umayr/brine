@@ -255,7 +255,7 @@ func (b *builder) volumes(ctx context.Context, cfg *config.DillConfig, stack str
 		}
 		b.add(KindUnreferencedComposeVol, compose, StatusAction,
 			fmt.Sprintf("declared volume %q resolves to %s, not the existing Compose volume", k, engine),
-			fmt.Sprintf("existing Compose volume %s would not be used; a new empty volume %s would be created. Pin it: ownership = \"external\"; name = %q (or run dill-import --pin-volumes)", compose, engine, compose))
+			fmt.Sprintf("existing Compose volume %s would not be used; a new empty volume %s would be created. Pin it: ownership = \"external\"; engineName = %q (or run dill-import --pin-volumes)", compose, engine, compose))
 	}
 	return nil
 }
@@ -284,7 +284,7 @@ func (b *builder) volume(stack, n string, m config.VolumeMount, info *orchestrat
 			}
 			b.add(KindVolumeConflict, n, StatusAction,
 				fmt.Sprintf("volume exists but dill up would refuse it: %s", why),
-				fmt.Sprintf("if it holds data to keep, pin it: ownership = \"external\"; name = %q; otherwise remove or rename it after verifying its data", n))
+				fmt.Sprintf("if it holds data to keep, pin it: ownership = \"external\"; engineName = %q; otherwise remove or rename it after verifying its data", n))
 			return
 		}
 		b.add(KindVolume, n, StatusOK, "managed volume exists with this stack's labels and settings; reused", "")

@@ -4,17 +4,17 @@ With no `networks`, every service joins one bridge network named after the stack
 
 ```pkl
 networks {
-  new Network { name = "backend" }                                            // <stack>_backend, created by Dill
-  new Network { name = "edge"; ownership = "external"; engineName = "proxy" } // must exist
-  new Network { name = "db"; internal = true }                                // no outside connectivity
+  ["backend"] {}                                            // <stack>_backend, created by Dill
+  ["edge"] { ownership = "external"; engineName = "proxy" } // must exist
+  ["db"] { internal = true }                                // no outside connectivity
 }
 services {
   ["api"] {
     image = "example.com/api:1"
     networks {
-      new NetworkAttachment { network = "backend"; aliases { "api-internal" } }
-      new NetworkAttachment { network = "edge"; aliases { "api" } }
-      new NetworkAttachment { network = "default" }                           // also the stack network
+      ["backend"] { aliases { "api-internal" } }
+      ["edge"] { aliases { "api" } }
+      ["default"] {}                           // also the stack network
     }
   }
 }
@@ -33,7 +33,7 @@ Properties: [recipe reference](recipe.md#network). Example: [`examples/networks`
 - `down` and `rm` keep networks. `teardown` removes the stack's managed ones when nothing is attached, never external ones.
 - Not supported: driver options, declaring `bridge`, `host` or `none`.
 
-`networkMode = "host"` or `"none"` cannot be combined with `ports`, `networks` or `networkOwner`.
+A service may set `network` in place of `networks`: `"bridge"`, `"host"` or `"none"` of the engine. `"host"` and `"none"` cannot be combined with `ports`.
 
 ## Give a container its own address at home
 
@@ -41,8 +41,7 @@ A `macvlan` network puts containers on the network of a host interface, each wit
 
 ```pkl
 networks {
-  new Network {
-    name = "lan"
+  ["lan"] {
     driver = "macvlan"
     parent = "eth0"                     // the host's interface
     ipv4 {
@@ -55,7 +54,7 @@ networks {
 services {
   ["dns"] {
     image = "example.com/dns:1"
-    networks { new NetworkAttachment { network = "lan"; ipv4Address = "192.168.1.53" } }
+    networks { ["lan"] { ipv4Address = "192.168.1.53" } }
   }
 }
 ```
@@ -77,10 +76,11 @@ Know this first:
 
 ## Share another service's network
 
-Set `networkOwner = "vpn"` (a service name) on the consumer, and publish ports on the owner. Dill adds a required dependency and attaches the consumer to the owner's container.
+Set `network { service = "vpn" }` on the consumer, and publish ports on the owner, here `vpn`. Dill adds a required dependency and attaches the consumer to the owner's container.
 
-- The consumer cannot set ports, networks or `networkMode`. Neither side can be privileged or have hooks. The owner cannot itself share a network.
+- The consumer cannot set ports or networks. Neither side can be privileged or have hooks. The owner cannot itself share a network.
 - Replacing the owner, also for a changed [secret](secrets.md), replaces every consumer, so expect downtime. A selection that leaves out a live consumer is refused.
+- `up`, `rm`, `down` and `teardown` also go by the networks the containers use now, so a consumer goes before its owner even if the recipe no longer says they share one. A container that uses the owner's network and is not removed or replaced with it (another stack's, one not selected, or one kept without `--prune`) stops the command before it changes anything. `rm` keeps the owner of a consumer that runs.
 - If the engine or process fails after consumers are removed, the stack stays incomplete: run `plan`, then `up`.
 - `start` and `restart` refuse the owner and its consumers; use `up`. `stop` and `down` take consumers first.
 - Do not restart, rename or attach containers to the owner by hand during a deploy.

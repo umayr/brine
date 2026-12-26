@@ -5,6 +5,7 @@ package integration
 import (
 	"net/http"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -97,8 +98,8 @@ func TestHostApplyStopDown(t *testing.T) {
 // Down without a recipe also removes the container a job left.
 func TestHostApplyDownJobs(t *testing.T) {
 	f := newApplyFixture(t)
-	jobs := `jobs { ["seed"] { image = "` + applyImage + `"; command = List("true") } }`
-	f.recipeWith(jobs, map[string]string{"web": sleeper(`hooks { afterUp { new { job = "seed" } } }`)})
+	jobs := `jobs { ["seed"] { image = "` + applyImage + `"; command { "true" } } }`
+	f.recipeWith(jobs, map[string]string{"web": sleeper(`hooks { afterUp { ["seed"] {} } }`)})
 	f.up(t)
 	down := f.removal(host.Down, false)
 	p := f.plan(down)
@@ -143,7 +144,7 @@ func TestHostApplyStopServices(t *testing.T) {
 // engine says and not by a recipe.
 func TestHostApplyDownNetworkOwner(t *testing.T) {
 	f := newApplyFixture(t)
-	f.recipe(map[string]string{"vpn": sleeper(""), "web": sleeper(`networkOwner = "vpn"`)})
+	f.recipe(map[string]string{"vpn": sleeper(""), "web": sleeper(`network { service = "vpn" }`)})
 	f.up(t)
 	down := f.removal(host.Down, false)
 	events := &recordedEvents{}
@@ -162,6 +163,48 @@ func TestHostApplyDownNetworkOwner(t *testing.T) {
 	if len(order) != 2 || order[0] != "web" {
 		t.Fatal("order", order)
 	}
+}
+
+// The recipe no longer names web, or vpn, while web runs on vpn's network. The
+// host removes web first either way, and its plan lists a down in that order.
+func TestHostApplyNetworkOwnerLeftTheRecipe(t *testing.T) {
+	f := newApplyFixture(t)
+	engine := &ownerStack{t: t, engine: integrationEnv(t).engine, stack: f.stack}
+	vpn := sleeper(`dependsOn { ["db"] {} }`)
+	all := map[string]string{"db": sleeper(""), "vpn": vpn, "web": sleeper(`network { service = "vpn" }`)}
+	apply := func(request host.Request) {
+		t.Helper()
+		if res, err := f.apply(request, f.plan(request)); err != nil || res.Outcome != host.OutcomeSucceeded {
+			t.Fatal(request.Action, err, failureDetail(err), res)
+		}
+	}
+
+	f.recipe(all)
+	f.up(t)
+	f.recipe(map[string]string{"db": all["db"], "vpn": vpn})
+	down := f.removal(host.Down, true)
+	var listed []string
+	for _, c := range f.plan(down).Changes {
+		if c.Resource.Kind == host.Container {
+			listed = append(listed, c.Resource.Service)
+		}
+	}
+	if !slices.Equal(listed, []string{"web", "vpn", "db"}) {
+		t.Fatalf("the plan lists %v", listed)
+	}
+	since := time.Now()
+	apply(down)
+	engine.before(since, "web", "vpn")
+	engine.before(since, "vpn", "db")
+
+	f.recipe(all)
+	f.up(t)
+	f.recipe(map[string]string{"web": sleeper("")})
+	up := f.request()
+	up.Prune, up.Recipe.Variables = true, map[string]string{"VALUE": "x"}
+	since = time.Now()
+	apply(up)
+	engine.before(since, "web", "vpn")
 }
 
 // A container that took the place of a reviewed one is not touched.
@@ -285,7 +328,7 @@ func TestHostApplyTeardown(t *testing.T) {
 	runEngine(t, f.env, "commit", maker, image)
 	runEngine(t, f.env, "rm", maker)
 	t.Cleanup(func() { _ = exec.Command(engineBinaryName(f.env), "rmi", image).Run() })
-	f.recipe(map[string]string{"web": `image = "` + image + `"; pullPolicy = "never"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); environment { ["K"] = read("env:VALUE") }`})
+	f.recipe(map[string]string{"web": `image = "` + image + `"; pullPolicy = "never"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; environment { ["K"] = read("env:VALUE") }`})
 	up := f.up(t)
 	web := serviceResult(up, "web").ContainerID
 
@@ -348,7 +391,7 @@ func (f *applyFixture) madeImage(t *testing.T, tag string) string {
 }
 
 func (f *applyFixture) recipeOf(image string) {
-	f.recipe(map[string]string{"web": `image = "` + image + `"; pullPolicy = "never"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); environment { ["K"] = read("env:VALUE") }`})
+	f.recipe(map[string]string{"web": `image = "` + image + `"; pullPolicy = "never"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; environment { ["K"] = read("env:VALUE") }`})
 }
 
 // A tag that moved since the review is a changed review, forced or not: nothing
@@ -502,7 +545,7 @@ func TestHostApplyStartRestart(t *testing.T) {
 	f := newApplyFixture(t)
 	f.recipe(map[string]string{
 		"db":  sleeper(""),
-		"web": sleeper(`dependsOn { new Dependency { service = "db"; condition = "started" } }`),
+		"web": sleeper(`dependsOn { ["db"] { condition = "started" } }`),
 	})
 	up := f.up(t)
 	web, db := serviceResult(up, "web").ContainerID, serviceResult(up, "db").ContainerID
@@ -576,7 +619,7 @@ func TestHostApplyStartRefusals(t *testing.T) {
 // A network owner and its consumers are for up.
 func TestHostApplyStartNetworkOwner(t *testing.T) {
 	f := newApplyFixture(t)
-	f.recipe(map[string]string{"vpn": sleeper(""), "web": sleeper(`networkOwner = "vpn"`)})
+	f.recipe(map[string]string{"vpn": sleeper(""), "web": sleeper(`network { service = "vpn" }`)})
 	f.up(t)
 	// Both go together at the end: the engine removes an owner only after its consumers.
 	t.Cleanup(func() {
@@ -602,9 +645,9 @@ func (f *applyFixture) jobRequest(name string) host.Request {
 func TestHostApplyJob(t *testing.T) {
 	f := newApplyFixture(t)
 	jobs := `jobs {
-  ["first"] { image = "` + applyImage + `"; command = List("true"); trigger = "manual" }
-  ["second"] { image = "` + applyImage + `"; command = List("true"); trigger = "manual"; afterJobs { "first" } }
-  ["bad"] { image = "` + applyImage + `"; command = List("false"); trigger = "manual" }
+  ["first"] { image = "` + applyImage + `"; command { "true" }; trigger = "manual" }
+  ["second"] { image = "` + applyImage + `"; command { "true" }; trigger = "manual"; afterJobs { "first" } }
+  ["bad"] { image = "` + applyImage + `"; command { "false" }; trigger = "manual" }
 }`
 	f.recipeWith(jobs, map[string]string{"web": sleeper("")})
 	f.up(t)
@@ -646,10 +689,10 @@ func TestHostApplyJob(t *testing.T) {
 func TestHostApplyDownHooks(t *testing.T) {
 	f := newApplyFixture(t)
 	job := func(command string) string {
-		return `image = "` + applyImage + `"; command = List("sh", "-c", "` + command + `")`
+		return `image = "` + applyImage + `"; command { "sh"; "-c"; "` + command + `" }`
 	}
-	jobs := `jobs { ["bye"] { ` + job("true") + ` } ["after"] { ` + job("true") + ` } }`
-	f.recipeWith(jobs, map[string]string{"web": sleeper(`hooks { beforeDown { new { job = "bye" } } afterDown { new { job = "after" } } }`)})
+	jobs := `jobs { ["bye"] { ` + job("true") + ` }; ["after"] { ` + job("true") + ` } }`
+	f.recipeWith(jobs, map[string]string{"web": sleeper(`hooks { beforeDown { "bye" } afterDown { "after" } }`)})
 	f.up(t)
 	down := f.removal(host.Down, true)
 	p := f.plan(down)
@@ -681,8 +724,8 @@ func TestHostApplyDownHooks(t *testing.T) {
 
 func TestHostApplyDownHookFails(t *testing.T) {
 	f := newApplyFixture(t)
-	jobs := `jobs { ["bye"] { image = "` + applyImage + `"; command = List("false") } }`
-	f.recipeWith(jobs, map[string]string{"web": sleeper(`hooks { beforeDown { new { job = "bye" } } }`)})
+	jobs := `jobs { ["bye"] { image = "` + applyImage + `"; command { "false" } } }`
+	f.recipeWith(jobs, map[string]string{"web": sleeper(`hooks { beforeDown { "bye" } }`)})
 	web := serviceResult(f.up(t), "web").ContainerID
 	down := f.removal(host.Down, true)
 	res, err := f.apply(down, f.plan(down))
@@ -695,4 +738,39 @@ func TestHostApplyDownHookFails(t *testing.T) {
 	// Its hooks would run again on any down, and the job still fails: remove the
 	// container by hand, so that the test's cleanup finds no hooks.
 	t.Cleanup(func() { runEngine(t, f.env, "rm", "-f", web) })
+}
+
+// An Up removes what a job that left the recipe ran, when it succeeded. A failed
+// one stays for its log, and a job the recipe has keeps its container.
+func TestHostApplyForgetsJobsThatLeftTheRecipe(t *testing.T) {
+	f := newApplyFixture(t)
+	job := func(name, command string) string {
+		return `["` + name + `"] { image = "` + applyImage + `"; command { "` + command + `" }; trigger = "manual" }`
+	}
+	services := map[string]string{"web": sleeper("")}
+	f.recipeWith("jobs {\n"+job("stays", "true")+"\n"+job("gone", "true")+"\n"+job("bad", "false")+"\n}", services)
+	f.up(t)
+	for _, name := range []string{"stays", "gone", "bad"} {
+		request := f.jobRequest(name)
+		res, err := f.apply(request, f.plan(request))
+		if res.Outcome == "" || (res.Outcome == host.OutcomeSucceeded) != (name != "bad") {
+			t.Fatal(name, err, res)
+		}
+	}
+	left := func() []string {
+		var jobs []string
+		for _, name := range strings.Fields(runEngine(t, f.env, "ps", "-a", "--filter", "label=dill.job-stack="+f.stack, "--format", "{{.Names}}")) {
+			jobs = append(jobs, runEngine(t, f.env, "inspect", "--format", `{{index .Config.Labels "dill.job-name"}}`, name))
+		}
+		slices.Sort(jobs)
+		return jobs
+	}
+	if got := left(); !slices.Equal(got, []string{"bad", "gone", "stays"}) {
+		t.Fatal("jobs:", got)
+	}
+	f.recipeWith("jobs {\n"+job("stays", "true")+"\n}", services)
+	f.up(t)
+	if got := left(); !slices.Equal(got, []string{"bad", "stays"}) {
+		t.Fatal("left:", got)
+	}
 }

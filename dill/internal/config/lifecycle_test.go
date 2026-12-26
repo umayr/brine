@@ -5,6 +5,7 @@ import "testing"
 // Pkl refuses most of these before Dill sees them. A caller that builds its own
 // configuration is told the same.
 func TestLifecycleRefusals(t *testing.T) {
+	t.Parallel()
 	job := func(change func(*Job)) *DillConfig {
 		j := &Job{Image: "tool", Command: []string{"true"}}
 		change(j)

@@ -24,6 +24,7 @@ func jsonAs(f *classFixture, p principal, csrf bool, method, path, body string) 
 
 // Who may see and change groups, and what a list of stacks does with them.
 func TestGroupRequestsAreChecked(t *testing.T) {
+	t.Parallel()
 	f := withStack(t)
 	for _, name := range []string{"db", "alone"} {
 		testutil.Create(t, f.s.Stacks, name, "// "+sourceSentinel+"\n")
@@ -121,6 +122,7 @@ type apiGroupAnswer struct {
 
 // A group's rule is each stack's unless it has its own, and none of two.
 func TestGroupRulesReachEachStack(t *testing.T) {
+	t.Parallel()
 	s, _, _, tr := hostAutomationRig(t)
 	ctx := context.Background()
 	g := s.groups

@@ -13,6 +13,7 @@ import (
 // temporary root replaced by @ROOT@. package-frame.stderr is constraint.stderr
 // with the dill.pkl frame rewritten to the package URI Pkl prints for it.
 func TestParsePklDiagnosticsGolden(t *testing.T) {
+	t.Parallel()
 	names, err := filepath.Glob("../../testdata/pkl-diagnostics/*.stderr")
 	if err != nil || len(names) < 8 {
 		t.Fatalf("fixtures: %v %v", names, err)
@@ -58,6 +59,7 @@ func TestParsePklDiagnosticsGolden(t *testing.T) {
 }
 
 func TestParsePklDiagnosticsBounds(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	var b strings.Builder
 	b.WriteString("–– Pkl Error ––\n" + strings.Repeat("é", 400) + "\n\n")
@@ -77,6 +79,7 @@ func TestParsePklDiagnosticsBounds(t *testing.T) {
 }
 
 func TestParsePklDiagnosticsAbsolutePathsAndEscapedRoots(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join(t.TempDir(), "my project")
 	if err := os.Mkdir(root, 0o755); err != nil {
 		t.Fatal(err)

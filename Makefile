@@ -67,14 +67,17 @@ proto:
 schema:
 	PKL=$(PKL) go test ./internal/editorschema -run Matches -count=1 -update
 
+# The example that names the schema as a user does, which only Dill can read.
+SHORT_EXAMPLE := dill/examples/remote/compose.pkl
+
 ## validate: check and package Dill's schema and examples (PKL=<the pinned pkl>)
 validate:
 	cd dill && PKL=$(PKL) python3 scripts/package-schema.py --version 0.0.0 --output /tmp/dill-out
-	@cd dill && set -e; for f in examples/*/compose.pkl examples/overrides/my-server.pkl; do \
+	@set -e; for f in $(filter-out $(SHORT_EXAMPLE),$(wildcard dill/examples/*/compose.pkl)) dill/examples/overrides/my-server.pkl $(wildcard dill/examples/templates/*/compose.pkl); do \
 		echo "eval $$f"; \
 		$(PKL) eval "$$f" > /dev/null; \
 	done
-	cd dill && PKL=$(PKL) python3 docs/design/check_examples.py
+	DILL_PKL_PATH="$$(command -v $(PKL))" go run ./dill/cmd/dill -f $(SHORT_EXAMPLE) validate
 	cd dill && PKL=$(PKL) python3 -m unittest discover -s scripts -p 'test_*.py'
 	PKL=$(PKL) go test ./internal/editorschema -count=1
 

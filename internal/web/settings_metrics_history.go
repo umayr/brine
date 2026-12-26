@@ -82,6 +82,11 @@ func (h *hostPages) settingsMetricsHistoryKeep(w http.ResponseWriter, r *http.Re
 		http.Error(w, "Metrics history is off", http.StatusNotFound)
 		return
 	}
+	if h.File.MetricsHistory.Keep != nil {
+		w.WriteHeader(http.StatusConflict)
+		h.metricsHistoryPage(w, r, &metricsHistorySettingsData{Error: setByFile})
+		return
+	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	if r.ParseForm() != nil || !r.PostForm.Has("days") {
 		http.Error(w, "Invalid form", http.StatusBadRequest)

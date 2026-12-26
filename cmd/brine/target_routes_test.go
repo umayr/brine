@@ -85,7 +85,7 @@ func testTargetRoutes(t *testing.T, kind string) {
 	testutil.OK(t, cfg.Validate())
 	st := testutil.Stacks(t, cfg.DataDir)
 	// Recipe name must never replace the store's demo alias as deployment identity.
-	testutil.Create(t, st, "demo", `config { engine = "`+kind+`"; name = "wrong-recipe-target" }`)
+	testutil.Create(t, st, "demo", "engine = \""+kind+"\"\nname = \"wrong-recipe-target\"")
 	recipes := testutil.Recipes(t, cfg.DataDir)
 	runner, err := localRunner(cfg, effectiveEngineHost(cfg), st)
 	if err != nil {
@@ -97,7 +97,7 @@ func testTargetRoutes(t *testing.T, kind string) {
 	}
 	defer eng.Close()
 	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-target-password", APIToken: "synthetic-target-token"})
-	srv, err := server.New(server.Deps{Config: cfg, Agent: agent.NewLocalAgent(eng, runner), Stacks: st, Recipes: recipes, Git: git.New(), Auth: authn, Hosts: &deploys.Hosts{}})
+	srv, err := server.New(server.Deps{Config: cfg, Agent: agent.NewLocalAgent(eng, runner), Stacks: st, Recipes: recipes, Git: git.Open(cfg.DataDir), Auth: authn, Hosts: &deploys.Hosts{}})
 	if err != nil {
 		t.Fatal(err)
 	}

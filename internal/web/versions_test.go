@@ -47,6 +47,7 @@ const notYet = "The files as they are now are not a version yet. The next save, 
 // Versions and requests are one list by time, which says what is newest and what
 // is deployed.
 func TestHistoryTabListsVersionsAndRequests(t *testing.T) {
+	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	see := func(want string, wantNotes ...string) string {
 		t.Helper()
@@ -93,6 +94,7 @@ func TestHistoryTabListsVersionsAndRequests(t *testing.T) {
 }
 
 func TestHistoryTabShowsOlderOnesWhenAsked(t *testing.T) {
+	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	for i := range historyPage + 5 {
 		stack, err := r.store.Get("web")
@@ -114,6 +116,7 @@ func TestHistoryTabShowsOlderOnesWhenAsked(t *testing.T) {
 
 // A history that is off or cannot be read is said in the tab, and saves go on.
 func TestHistoryTabSaysWhyThereAreNoVersions(t *testing.T) {
+	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	r.saves(t, "// one\n")
 	dir := t.TempDir()
@@ -145,6 +148,7 @@ func TestHistoryTabSaysWhyThereAreNoVersions(t *testing.T) {
 
 // Changes are the lines, against the version before or the files now.
 func TestVersionChanges(t *testing.T) {
+	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	r.saves(t, "// one\n")
 	r.saves(t, "// <two>\n")

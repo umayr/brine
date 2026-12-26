@@ -70,7 +70,7 @@ func newRig(t *testing.T) *rig {
 	}
 	r.local = open()
 
-	manager, err := hosts.Open(t.TempDir(), "image", t.Logf)
+	manager, err := hosts.Open(t.TempDir(), hosts.Options{Image: "image", Logf: t.Logf})
 	if err != nil {
 		t.Fatal(err)
 	}

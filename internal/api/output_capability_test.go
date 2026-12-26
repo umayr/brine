@@ -19,11 +19,13 @@ type shortOutput struct{ *deadlineRecorder }
 
 func (w shortOutput) Write(p []byte) (int, error) { return w.deadlineRecorder.Write(p[:len(p)-1]) }
 func TestObserverRejectsNonflushingWriter(t *testing.T) {
+	t.Parallel()
 	if _, err := newOutputObserver(nonflushingOutput{}); err == nil {
 		t.Fatal("missing flush capability accepted")
 	}
 }
 func TestObserverShortWriteNeverReportsDone(t *testing.T) {
+	t.Parallel()
 	w := shortOutput{&deadlineRecorder{httptest.NewRecorder()}}
 	o, err := newOutputObserver(w)
 	if err != nil {

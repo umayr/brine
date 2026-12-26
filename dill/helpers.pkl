@@ -1,0 +1,44 @@
+/// What a recipe may call: the stack's variables, and the backup blocks.
+///
+/// ```
+/// import "dill:helpers" as dill
+/// ```
+@ModuleInfo { minPklVersion = "0.31.0" }
+module dill.helpers
+
+import "rclone.pkl" as rcloneBlocks
+import "restic.pkl" as resticBlocks
+
+/// Name of a variable, as it is set on the stack: without `DILL_VAR_`.
+typealias VariableName = String(matches(Regex("[A-Z][A-Z0-9_]*")))
+
+/// The variable [name] of the stack, or [otherwise] when it is not set.
+///
+/// The result is of the type of [otherwise]: `variable("PORT", 8080)` is a whole
+/// number, and a value that is none is refused.
+const function variable(
+  name: VariableName,
+  otherwise: String | Int | Boolean,
+): String | Int | Boolean =
+  let (value = optional(name))
+    if (value == null)
+      otherwise
+    else if (otherwise is Int)
+      value.toIntOrNull() ?? throw("The variable \(name) must be a whole number.")
+    else if (otherwise is Boolean)
+      value.toBooleanOrNull() ?? throw("The variable \(name) must be true or false.")
+    else
+      value
+
+/// The variable [name] of the stack, which must be set.
+const function required(name: VariableName): String =
+  optional(name) ?? throw("The stack needs the variable \(name).")
+
+/// The variable [name] of the stack, or null when it is not set.
+const function optional(name: VariableName): String? = read?("env:DILL_VAR_\(name)")
+
+/// Backup blocks that keep data in a restic repository.
+const restic: resticBlocks = resticBlocks
+
+/// Backup blocks that keep data with rclone.
+const rclone: rcloneBlocks = rcloneBlocks

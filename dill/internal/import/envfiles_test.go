@@ -80,8 +80,8 @@ func TestEnvFilesBecomeVariables(t *testing.T) {
 	// The first service keeps a name; one that gets another value is named after
 	// itself. TAG is what ${TAG} reads, from .env, and the worker's is another.
 	for service, wants := range map[string][]string{
-		web:    {`["FIXED"] = "stays"`, `["SHARED"] = read("env:SHARED")`, `["TAG"] = read("env:TAG")`, `["MODE"] = read("env:MODE")`},
-		worker: {`["SHARED"] = read("env:SHARED")`, `["TAG"] = read("env:WORKER_TAG")`, `["MODE"] = read("env:WORKER_MODE")`, `["Tz"] = read("env:TZ")`},
+		web:    {`["FIXED"] = "stays"`, `["SHARED"] = dill.required("SHARED")`, `["TAG"] = dill.required("TAG")`, `["MODE"] = dill.required("MODE")`},
+		worker: {`["SHARED"] = dill.required("SHARED")`, `["TAG"] = dill.required("WORKER_TAG")`, `["MODE"] = dill.required("WORKER_MODE")`, `["Tz"] = dill.required("TZ")`},
 	} {
 		for _, want := range wants {
 			if !strings.Contains(service, want) {
@@ -116,7 +116,7 @@ func TestEnvFileValueDoesNotFillAVariableOfTheComposeFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !maps.Equal(out.Values, map[string]string{"A_TAG": "from-file"}) || !strings.Contains(string(out.Pkl), `read("env:A_TAG")`) {
+	if !maps.Equal(out.Values, map[string]string{"A_TAG": "from-file"}) || !strings.Contains(string(out.Pkl), `dill.required("A_TAG")`) {
 		t.Fatalf("%q\n%s", out.Values, out.Pkl)
 	}
 }
@@ -150,7 +150,7 @@ func TestEnvFileProblems(t *testing.T) {
 
 func TestVariableNames(t *testing.T) {
 	long := strings.Repeat("a", 80)
-	for in, want := range map[string]string{"Tz": "TZ", "_x": "V__X", "1A": "V_1A", "smtp_host": "SMTP_HOST", "BRINE_VAR_x": "V_BRINE_VAR_X", long: strings.Repeat("A", 64)} {
+	for in, want := range map[string]string{"Tz": "TZ", "_x": "V__X", "1A": "V_1A", "smtp_host": "SMTP_HOST", "DILL_VAR_x": "V_DILL_VAR_X", long: strings.Repeat("A", 64)} {
 		if got := variableFor(in); got != want {
 			t.Errorf("%s: %s", in, got)
 		}

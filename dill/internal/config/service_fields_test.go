@@ -12,6 +12,7 @@ import (
 )
 
 func TestCpusetDecodeCanonical(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		`[0]`:                  "0",
 		`[0,2,"4-7"]`:          "0,2,4-7",
@@ -36,6 +37,7 @@ func TestCpusetDecodeCanonical(t *testing.T) {
 }
 
 func TestCpusetMarshalRoundTrip(t *testing.T) {
+	t.Parallel()
 	var c Cpuset
 	if err := json.Unmarshal([]byte(`[0,2,"4-7"]`), &c); err != nil {
 		t.Fatal(err)
@@ -47,6 +49,7 @@ func TestCpusetMarshalRoundTrip(t *testing.T) {
 }
 
 func TestCanonicalCpuset(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{"0-1": "0-1", "1,0": "0-1", "0,2-5": "0,2-5", "3,1,2": "1-3", "0-1,1-4": "0-4"} {
 		if got, err := CanonicalCpuset(in); err != nil || got != want {
 			t.Errorf("%q: got %q, %v; want %q", in, got, err, want)
@@ -60,6 +63,7 @@ func TestCanonicalCpuset(t *testing.T) {
 }
 
 func TestDeviceNormalizedAndValidation(t *testing.T) {
+	t.Parallel()
 	d := Device{HostPath: "/dev/dri/card0"}.Normalized()
 	if d.ContainerPath != "/dev/dri/card0" || d.Permissions != "rwm" {
 		t.Fatalf("defaults: %+v", d)
@@ -82,6 +86,7 @@ func TestDeviceNormalizedAndValidation(t *testing.T) {
 }
 
 func TestValidateServiceFields(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		svc  Service
 		want string
@@ -110,6 +115,7 @@ func TestValidateServiceFields(t *testing.T) {
 }
 
 func TestRequiresPrivilege(t *testing.T) {
+	t.Parallel()
 	for _, c := range Capabilities {
 		svc := &Service{CapAdd: []string{c}}
 		if got, want := svc.RequiresPrivilege(), IsDangerousCapability(c); got != want {
@@ -138,7 +144,7 @@ func pklService(t *testing.T, body string) (*Service, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := fmt.Sprintf("amends \"file://%s\"\nconfig {\n  services { [\"web\"] {\n    image = \"nginx\"\n%s\n  } }\n}\n", schema, body)
+	source := fmt.Sprintf("amends \"file://%s\"\nservices { [\"web\"] {\n  image = \"nginx\"\n%s\n} }\n", schema, body)
 	path := filepath.Join(t.TempDir(), "compose.pkl")
 	if err := os.WriteFile(path, []byte(source), 0600); err != nil {
 		t.Fatal(err)
@@ -151,6 +157,7 @@ func pklService(t *testing.T, body string) (*Service, error) {
 }
 
 func TestStrictResourceTypesActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}

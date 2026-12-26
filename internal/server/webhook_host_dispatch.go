@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -55,34 +56,52 @@ func (d *webhookDispatcher) localAgentTrigger(t webhooks.Trigger) bool {
 	return id != "" && t.TargetID == id && d.localViaAgent() && slices.Contains(agentActions, t.Action)
 }
 
-// hostStack returns the stack of a trigger when the trigger still matches the
-// host the stack deploys to. For a trigger of this machine's own target, that
-// is a stack that has no host.
-func (d *webhookDispatcher) hostStack(ctx context.Context, t webhooks.Trigger) (*store.Stack, error) {
-	if !d.s.deploys.Ready() {
+// agentTrigger is whether a trigger runs through an agent: a paired host's, or
+// Brine's own.
+func (d *webhookDispatcher) agentTrigger(t webhooks.Trigger) bool {
+	return strings.HasPrefix(t.TargetID, hostTargetPrefix) || d.localAgentTrigger(t)
+}
+
+// targets refuses a trigger whose stack deploys to another target than the
+// trigger's. A sync for this machine is of the checkout, which lives here
+// wherever the stack deploys.
+func targets(t webhooks.Trigger, st *store.Stack) error {
+	if host, ok := strings.CutPrefix(t.TargetID, hostTargetPrefix); ok {
+		if st.Host != "" && st.Host == host {
+			return nil
+		}
+	} else if st.Host == "" || t.Action == "git-sync" {
+		return nil
+	}
+	return webhooks.ErrHostStack
+}
+
+// admitsTarget is targets for a request that is refused here, which it logs.
+func admitsTarget(t webhooks.Trigger, st *store.Stack) error {
+	err := targets(t, st)
+	if err != nil {
+		log.Printf("webhooks: %s on stack %q refused: %s", t.Action, st.Name, HostStackAutomationReason)
+	}
+	return err
+}
+
+// agentStack returns the stack of a trigger that runs through an agent. Whether
+// it still deploys to the trigger's target is for targets to say.
+func (d *webhookDispatcher) agentStack(ctx context.Context, t webhooks.Trigger) (*store.Stack, error) {
+	if !d.s.deploys.Ready() || !d.agentTrigger(t) {
 		return nil, webhooks.ErrUnsupported
 	}
-	st, err := d.findStack(ctx, t.StackID)
-	if err != nil {
-		return nil, err
-	}
-	if d.localAgentTrigger(t) {
-		if st.Host != "" {
-			return nil, webhooks.ErrHostStack
-		}
-		return st, nil
-	}
-	if st.Host == "" || hostTargetID(st.Host) != t.TargetID {
-		return nil, webhooks.ErrHostStack
-	}
-	return st, nil
+	return d.findStack(ctx, t.StackID)
 }
 
 // validateHost admits a trigger without calling the host: the stack, its target
 // and the source rules. What the host can do right now is the run's to find out.
 func (d *webhookDispatcher) validateHost(ctx context.Context, t webhooks.Trigger) error {
-	st, err := d.hostStack(ctx, t)
+	st, err := d.agentStack(ctx, t)
 	if err != nil {
+		return err
+	}
+	if err := admitsTarget(t, st); err != nil {
 		return err
 	}
 	if err := d.hostAdmits(st, t.Action); err != nil {
@@ -168,78 +187,19 @@ func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Sta
 	return out, partial
 }
 
-func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger, request webhooks.IncomingRequest) webhooks.TriggerResult {
-	result := webhooks.TriggerResult{Status: "rejected", Reason: "admission_denied", OperationID: request.ID}
-	local := d.localAgentTrigger(t)
-	targetKind := "host"
-	if local {
-		targetKind = "local"
-	}
-	st, lookupErr := d.hostStack(ctx, t)
-	source, name, hostName := "unknown", "", ""
-	if lookupErr == nil {
-		name, source = st.Name, "workspace"
-		if st.Git != nil {
-			source = "git"
-		}
-		hostName = d.s.web.HostName(st.Host)
-		if local {
-			hostName = ""
-		}
-	} else if cur, err := d.findStack(ctx, t.StackID); err == nil {
-		name = cur.Name
-	}
-	op, err := d.s.webhooks.BeginOperation(ctx, webhooks.Event{ID: request.ID, Stack: webhooks.Resource{ID: t.StackID, Name: name, Kind: "stack"}, Source: webhooks.Resource{Kind: source}, Target: webhooks.Resource{ID: t.TargetID, Name: hostName, Kind: targetKind}, Action: t.EventAction()})
-	if err != nil {
-		if errors.Is(err, webhooks.ErrCapacity) || errors.Is(err, webhooks.ErrInvalid) {
-			return webhooks.TriggerResult{Status: "rejected", Reason: "operation_journal_capacity", OperationID: request.ID}
-		}
-		return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
-	}
-	finish := func(kind string, outcome webhooks.Outcome, effects, reason string) {
-		saveCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer cancel()
-		if op.Finish(saveCtx, kind, outcome, effects, reason) != nil {
-			result.Status, result.Reason = "unknown", "operation_history_unavailable"
-			if result.Outcome == "" {
-				result.Outcome = "unknown"
-			}
-		}
-	}
-	refuse := func(reason string) webhooks.TriggerResult {
-		left := ""
-		if t.Action == "stop" {
-			left = "; it was not stopped"
-		}
-		log.Printf("webhooks: %s on host stack %q refused: %s%s", t.Action, name, reason, left)
-		result.Reason = reason
-		finish("operation.rejected", "unavailable", "none", reason)
-		return result
-	}
-	if lookupErr != nil {
-		if errors.Is(lookupErr, webhooks.ErrHostStack) {
-			return refuse(HostStackAutomationReason)
-		}
-		return refuse("admission_denied")
-	}
-	if d.validateHost(ctx, t) != nil {
-		return refuse("admission_denied")
-	}
-	if t.Action == "git-sync" {
-		// The operation is already open, so the pull does not open another.
-		ctx = context.WithValue(ctx, webhookObservedOperationKey{}, true)
-		return d.gitSync(ctx, st, op, request, finish, &result)
-	}
+// executeHost runs an admitted trigger through the agent of the stack's target.
+func (d *webhookDispatcher) executeHost(ctx context.Context, st *store.Stack, request webhooks.IncomingRequest, run *webhookRun) webhooks.TriggerResult {
+	t := run.trigger
 	action := hostdeploy.ActionUp
 	switch t.Action {
 	case "start", "stop", "restart":
 		action = hostdeploy.Action(t.Action) // the same words as hostdeploy's
 	}
 	// A deploy on this machine is not cancelled when Brine stops: Brine waits
-	// for it (see Server.SetShutdownDrain), so the request waits for it too and
+	// for it (see Deps.Drain), so the request waits for it too and
 	// reports its outcome, within the request's own deadline.
 	runCtx := ctx
-	if local {
+	if d.localAgentTrigger(t) {
 		var cancel context.CancelFunc
 		if deadline, ok := ctx.Deadline(); ok {
 			runCtx, cancel = context.WithDeadline(context.WithoutCancel(ctx), deadline)
@@ -248,11 +208,9 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		}
 		defer cancel()
 	}
-	// The operation is already open, so the deploy it sends does not open another.
-	runCtx = context.WithValue(runCtx, webhookObservedOperationKey{}, true)
 	actor := triggerActor(t)
 	before := func() error {
-		if e := op.Started(runCtx); e != nil {
+		if e := run.op.Started(runCtx); e != nil {
 			return errHostHistory
 		}
 		return nil
@@ -277,26 +235,22 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		return d.s.deploys.Run(runCtx, st.Name, actor, action, "", before)
 	})
 	if errors.Is(err, hostdeploy.ErrNothingToUpdate) {
-		result.Status, result.Outcome, result.Reason = "completed", "success", ""
-		finish("operation.completed", "success", "none", "")
-		return result
+		return run.succeed()
 	}
 	if errors.Is(err, errHostHistory) {
-		return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
+		return run.unrecorded()
 	}
 	if t.Action == "plan" {
 		if err != nil {
-			return refuse(d.s.deploys.Reason(err))
+			return run.refuse(d.s.deploys.Reason(err))
 		}
-		result.Status, result.Outcome, result.Reason = "completed", "success", ""
-		finish("operation.completed", "success", "none", "")
-		return result
+		return run.succeed()
 	}
 	if !out.Sent && err != nil {
 		if t.Action == webhooks.ActionBackup {
-			return refuse(d.backupRefusal(err, t.Job))
+			return run.refuse(d.backupRefusal(err, t.Job))
 		}
-		return refuse(d.s.deploys.Reason(err))
+		return run.refuse(d.s.deploys.Reason(err))
 	}
 	// The operation stays open until the record says how the deploy ended.
 	if sent, ok := sentResult(st.Name, out); ok {
@@ -304,13 +258,13 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	}
 	d.settleRule(runCtx, t, request, out.Record)
 	ended, kind, outcome, effects, reason := recordResult(out.Record)
-	result.Status, result.Outcome, result.Reason = ended.Status, ended.Outcome, ended.Reason
+	run.result.Status, run.result.Outcome, run.result.Reason = ended.Status, ended.Outcome, ended.Reason
 	if out.Sent && out.Record != nil {
-		result.Deploy = &webhooks.DeployRef{Stack: st.Name, ID: out.Record.RequestID}
+		run.result.Deploy = &webhooks.DeployRef{Stack: st.Name, ID: out.Record.RequestID}
 	}
-	op.Report(eventVersion(out.Record), eventSnapshots(out.Record))
-	finish(kind, outcome, effects, reason)
-	return result
+	run.op.Report(eventVersion(out.Record), eventSnapshots(out.Record))
+	run.finish(kind, outcome, effects, reason)
+	return run.result
 }
 
 func triggerActor(t webhooks.Trigger) string {
@@ -398,58 +352,3 @@ func eventSnapshots(rec *hostdeploy.Record) []webhooks.EventSnapshot {
 }
 
 var errHostHistory = errors.New("operation history unavailable")
-
-// hostOutcome turns what Dill answered into the operation's words. It never
-// reports more than Dill said: anything but a final outcome is unknown.
-func hostOutcome(out hostdeploy.AutomateResult) (kind string, outcome webhooks.Outcome, effects, reason string) {
-	unknown := func() (string, webhooks.Outcome, string, string) {
-		return "operation.outcome_unknown", "unknown", "unknown", "execution_unconfirmed"
-	}
-	rec := out.Record
-	if rec == nil || !rec.Final() {
-		return unknown()
-	}
-	// A rolled-back update is a failure that says the previous containers are
-	// back.
-	if rec.RollbackState() == hostdeploy.RolledBack {
-		return "operation.completed", "failure", "unknown", "rolled_back"
-	}
-	switch rec.Outcome {
-	case hostdeploy.OutcomeSucceeded:
-		return "operation.completed", "success", "unknown", ""
-	case hostdeploy.OutcomeFailed:
-		return "operation.completed", "failure", "unknown", "execution_failed"
-	case hostdeploy.OutcomeCancelled:
-		return "operation.completed", "failure", "unknown", "cancelled"
-	case hostdeploy.OutcomeDeclined:
-		// A failed preflight check is one Dill word worth keeping: it says what
-		// to fix. It is not retried.
-		if rec.Reason == "check_failed" {
-			return "operation.rejected", "unavailable", "none", string(rec.Reason)
-		}
-		return "operation.rejected", "unavailable", "none", "target_declined"
-	}
-	return unknown()
-}
-
-// validateLocalAgent admits a plan, deploy or stop for a stack on this machine
-// that runs through Brine's own agent. It is the host rules, plus what a stack
-// here needs to be a stack of this target: the runner can resolve it.
-func (d *webhookDispatcher) validateLocalAgent(ctx context.Context, t webhooks.Trigger) error {
-	runner := d.s.Agent.Dill()
-	if runner == nil || runner.ResolveStack == nil {
-		return webhooks.ErrUnsupported
-	}
-	st, err := d.findStack(ctx, t.StackID)
-	if err != nil {
-		return err
-	}
-	if st.Host != "" {
-		log.Printf("webhooks: %s on stack %q refused: %s", t.Action, st.Name, HostStackAutomationReason)
-		return webhooks.ErrHostStack
-	}
-	if err := d.hostAdmits(st, t.Action); err != nil {
-		return err
-	}
-	return d.localAdmits(st, t.Action)
-}

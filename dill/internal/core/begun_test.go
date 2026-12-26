@@ -16,7 +16,10 @@ import (
 	"github.com/umayr/brine/dill/internal/orchestrator/enginetest"
 )
 
-type stackBox struct{ id, service, network, state string }
+type stackBox struct {
+	id, service, network, state string
+	foreign                     bool // not of the stack
+}
 
 // stackEngine is a stack whose containers all differ from any recipe. Like a
 // real engine it finishes a stop whose caller has gone away, after the caller
@@ -134,12 +137,32 @@ func (e *stackEngine) IsReady(ctx context.Context, ref string, _ bool) (bool, er
 	status, err := e.ServiceStatus(ctx, ref)
 	return err == nil && status.State == "running", err
 }
+func (e *stackEngine) NetworkConsumers(context.Context) ([]orchestrator.NetworkConsumer, error) {
+	if err := e.fails["consumers"]; err != nil {
+		return nil, err
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	var out []orchestrator.NetworkConsumer
+	for name, b := range e.boxes {
+		if owner, ok := strings.CutPrefix(b.network, "container:"); ok {
+			c := orchestrator.NetworkConsumer{ID: b.id, Name: name, Owner: owner}
+			if !b.foreign {
+				c.Labels = map[string]string{"dill.managed": "true", "dill.stack": "app", "dill.service": b.service}
+			}
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
 func (e *stackEngine) ListStack(context.Context, string) ([]string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	var out []string
-	for name := range e.boxes {
-		out = append(out, name)
+	for name, b := range e.boxes {
+		if !b.foreign {
+			out = append(out, name)
+		}
 	}
 	slices.Sort(out)
 	return out, nil

@@ -18,9 +18,10 @@ func describedAs(kind agentapi.EngineKind) *agentapi.DescribeResponse {
 // A stack that deploys to a Podman host is checked against that host's engine,
 // not the engine Brine itself runs on.
 func TestHostStackOverviewShowsTheHostsEngine(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.dir.Listed[0].Description = describedAs(agentapi.EngineKind_ENGINE_KIND_PODMAN)
-	testutil.Create(t, r.store, "pod", "amends \"x\"\nconfig {\n  engine = \"podman\"\n}\n")
+	testutil.Create(t, r.store, "pod", "amends \"x\"\nengine = \"podman\"\n")
 	testutil.OK(t, r.store.SetHost("pod", "h1"))
 	body := r.do("GET", "/stacks/pod", r.session, nil).Body.String()
 	if !strings.Contains(body, `<dt>Engine</dt><dd>podman</dd>`) || strings.Contains(body, "Engine mismatch") || strings.Contains(body, "Deploy unavailable") {
@@ -28,13 +29,13 @@ func TestHostStackOverviewShowsTheHostsEngine(t *testing.T) {
 	}
 
 	// The file says docker, the host runs podman: Plan is off, with the host named.
-	testutil.Create(t, r.store, "dock", "amends \"x\"\nconfig {\n  engine = \"docker\"\n}\n")
+	testutil.Create(t, r.store, "dock", "amends \"x\"\nengine = \"docker\"\n")
 	testutil.OK(t, r.store.SetHost("dock", "h1"))
 	body = r.do("GET", "/stacks/dock", r.session, nil).Body.String()
 	if !strings.Contains(body, "This Pkl declares docker, but edge runs podman.") || !strings.Contains(body, "Plan is disabled until the file matches the host's engine.") {
 		t.Fatalf("docker stack on a podman host: %s", body)
 	}
-	if !strings.Contains(body, "update config.engine to match the host's engine first.") {
+	if !strings.Contains(body, "change the recipe's engine to the host's first.") {
 		t.Fatalf("screen-reader reason: %s", body)
 	}
 	plan := body[strings.Index(body, `id="host-plan-button"`):]
@@ -74,6 +75,7 @@ func TestHostStackOverviewShowsTheHostsEngine(t *testing.T) {
 
 // Dill names the files behind secret_file_unavailable; the page shows them.
 func TestHostRefusalNamesTheSecretFiles(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	testutil.OK(t, r.store.SetHost("web", "h1"))
 	r.host.Refusal = &agentapi.Refusal{Reason: "secret_file_unavailable", Secrets: []*agentapi.SecretState{
@@ -96,6 +98,7 @@ func TestHostRefusalNamesTheSecretFiles(t *testing.T) {
 // Each coded refusal about secrets says what to fix, beside the reason as
 // reported.
 func TestSecretRefusalsSayWhatToFix(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	testutil.OK(t, r.store.SetHost("web", "h1"))
 	for _, tc := range []struct {
@@ -115,6 +118,7 @@ func TestSecretRefusalsSayWhatToFix(t *testing.T) {
 }
 
 func TestAPIWordsKeepAFileNameAsItIs(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	words := r.handler.RefusalWords("web", &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "evaluation_failed",
 		Diagnostics: []*agentapi.Diagnostic{{File: "compose.pkl", Line: 6, Message: "Expected a number."}}}})

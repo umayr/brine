@@ -12,11 +12,10 @@ import (
 
 func renameRecipe(service string) string {
 	return `amends "../dill.pkl"
-config { engine = "docker"
-  volumes { ["data"] {} }
-  services { ["` + service + `"] { image = "postgres"
-    mounts { new VolumeMount { volume = "data";target = "/var/lib/data" } } } }
-}
+engine = "docker"
+volumes { ["data"] {} }
+services { ["` + service + `"] { image = "postgres"
+    mounts { ["/var/lib/data"] { volume = "data" } } } }
 `
 }
 
@@ -32,6 +31,7 @@ func keptChange(t *testing.T, plan host.Plan) host.Change {
 // A renamed service leaves its old container running on the same volume. The
 // review says so, by name, and removes it only when that is chosen.
 func TestRenamedServiceIsNamedAndRemovedOnlyWhenChosen(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, renameRecipe("db"), nil)
 	r.up()
 	r.write("app/main.pkl", renameRecipe("postgres"))

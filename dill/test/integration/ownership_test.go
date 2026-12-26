@@ -21,16 +21,15 @@ func writeOwnershipConfig(t *testing.T, path, root, engine, stack, containerName
 		nameProperty = fmt.Sprintf("containerName = %q", containerName)
 	}
 	body := fmt.Sprintf(`amends %q
-config {
-  name = %q
-  engine = %q
-  services {
-    ["app"] {
-      image = %q
-      %s
-      pullPolicy = %q
-      command = List("sleep", %q)
-    }
+name = %q
+engine = %q
+services {
+  ["app"] {
+    image = %q
+    restart = "no"
+    %s
+    pullPolicy = %q
+    stopGracePeriod = 1.s; command { "sleep"; %q }
   }
 }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, engine, ownershipImage, nameProperty, pullPolicy, duration)
@@ -115,8 +114,8 @@ func TestDillUpNoPruneKeepsOmittedService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := fmt.Sprintf("  services {\n    [\"other\"] { image = %q; command = List(\"sleep\", \"300\") }\n", ownershipImage)
-	if err := os.WriteFile(cfg, []byte(strings.Replace(string(one), "  services {\n", other, 1)), 0o644); err != nil {
+	other := fmt.Sprintf("services {\n    [\"other\"] { image = %q; restart = \"no\"; stopGracePeriod = 1.s; command { \"sleep\"; \"300\" } }\n", ownershipImage)
+	if err := os.WriteFile(cfg, []byte(strings.Replace(string(one), "services {\n", other, 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	runDill(t, true, bin, "-f", cfg, "up")

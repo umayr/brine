@@ -101,7 +101,7 @@ async function main() {
   const containers = () => (dockerMaybe('ps', '-aq', '--filter', `label=dill.stack=${name}`) || '').split(/\s+/).filter(Boolean);
 
   await start();
-  const project = `amends "dill.pkl"\nconfig {\n name = "${name}"\n engine = "docker"\n services {\n  ["web"] {\n   image = "docker.io/library/alpine:3.22"\n   pullPolicy = "never"\n   command = List("sh", "-c", "sleep 600")\n  }\n }\n}\n`;
+  const project = `amends "dill.pkl"\nname = "${name}"\nengine = "docker"\nservices {\n ["web"] {\n  image = "docker.io/library/alpine:3.22"\n  pullPolicy = "never"\n  command { "sh"; "-c"; "sleep 600" }\n }\n}\n`;
   assert.equal((await api('POST', '/api/stacks/', { name, pkl_content: project })).status, 201);
   assert.ok((await api('PUT', `/api/stacks/${name}/files/dill.pkl`, { content: schema })).ok);
 
@@ -138,7 +138,9 @@ async function main() {
   // 3. Plan and deploy are refused, and nothing reaches the engine.
   const before = mutations.length;
   await page.goto(`${base}/stacks/${name}`);
-  await page.locator('#host-plan-button').click();
+  await expect(page.locator('#host-plan-button')).toBeDisabled();
+  // The page offers no plan; asked for one anyway, the server refuses too.
+  await page.evaluate(url => window.htmx.ajax('POST', url, { target: '#plan-result' }), `/web/stacks/${name}/host/plan`);
   await expect(page.locator('#plan-result')).toContainText('Blocked by an earlier request');
   const refused = await api('POST', `/api/stacks/${name}/up`, undefined, 30000);
   assert.ok(refused.status >= 400, `deploy was not refused: HTTP ${refused.status}`);

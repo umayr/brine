@@ -143,6 +143,7 @@ func TestPullAcceptsGrantsWithoutFiles(t *testing.T) {
 // meaning: a flag is an ordinary unknown flag (exit 2) and the environment is
 // ignored. The static helper panics if config or an engine is touched.
 func TestRemovedSecretSelectorsAreOrdinaryUnknowns(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{
 		{"--secret-target=", "up"},
 		{"--secret-bindings=", "up"},

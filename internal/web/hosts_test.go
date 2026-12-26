@@ -35,7 +35,7 @@ type hostsRig struct {
 	lab     *hosttest.Lab
 }
 
-func newHostsRig(t *testing.T, enable bool) *hostsRig {
+func newHostsRig(t *testing.T, enable bool, version ...string) *hostsRig {
 	t.Helper()
 	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password", APIToken: hostsToken})
 	h := newHandler(t, Deps{Auth: authn})
@@ -44,7 +44,7 @@ func newHostsRig(t *testing.T, enable bool) *hostsRig {
 	router.Post("/login", authn.HandleLogin)
 	h.Timeouts = httpx.Timeouts{Default: 5 * time.Second}
 	h.Mount(router)
-	lab, err := hosttest.NewLab(t.TempDir())
+	lab, err := hosttest.NewLab(t.TempDir(), version...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,6 +132,7 @@ func engineID(id string) func(int) *string { return func(int) *string { return h
 // Without paired hosts the list still shows this machine and says why none can
 // be paired; no paired host's page answers.
 func TestHostsWithoutPairing(t *testing.T) {
+	t.Parallel()
 	rig := newHostsRig(t, false)
 	for _, p := range []string{"/hosts/abc", "/web/hosts/stream?host=abc&interval=5"} {
 		if w := rig.do("GET", p, hostsBearer(), nil); w.Code != http.StatusNotFound {
@@ -159,6 +160,7 @@ func TestHostsWithoutPairing(t *testing.T) {
 // A Brine that cannot pair says what to change, offers no command and creates
 // none. A loopback address is mentioned only while nothing is paired.
 func TestHostsSayWhatPairingNeeds(t *testing.T) {
+	t.Parallel()
 	rig := newHostsRig(t, true)
 	session := rig.session()
 	rig.handler.LoopbackOnly = true
@@ -182,6 +184,7 @@ func TestHostsSayWhatPairingNeeds(t *testing.T) {
 }
 
 func TestHostsPagesShowEveryState(t *testing.T) {
+	t.Parallel()
 	rig := newHostsRig(t, true)
 	// Seen once, then Brine restarts and the host does not come back.
 	unseen, err := rig.lab.Pair("unseen", agentapi.Access_ACCESS_READ_ONLY, service(engineID("eng-1"), false))
@@ -346,6 +349,7 @@ func (r *hostsRig) stream(query string) *http.Response {
 }
 
 func TestHostStreamSamplesAndStates(t *testing.T) {
+	t.Parallel()
 	rig := newHostsRig(t, true)
 	swap := service(func(n int) *string {
 		if n < 3 {
@@ -443,6 +447,7 @@ func TestHostStreamSamplesAndStates(t *testing.T) {
 }
 
 func TestHostStreamRefusesBadRequests(t *testing.T) {
+	t.Parallel()
 	rig := newHostsRig(t, true)
 	for _, q := range []string{"", "host=a", "host=a&interval=7", "host=a&interval=0"} {
 		if w := rig.do("GET", "/web/hosts/stream?"+q, hostsBearer(), nil); w.Code != http.StatusBadRequest {
@@ -562,6 +567,7 @@ func TestJoinNeedsTheOwnersBrowserSession(t *testing.T) {
 }
 
 func TestRevokeNeedsTheTypedName(t *testing.T) {
+	t.Parallel()
 	rig := newHostsRig(t, true)
 	if _, err := rig.lab.Pair("media", agentapi.Access_ACCESS_READ_ONLY, service(engineID("eng-1"), false)); err != nil {
 		t.Fatal(err)
@@ -592,6 +598,7 @@ func TestRevokeNeedsTheTypedName(t *testing.T) {
 }
 
 func TestJoinThroughTheRealManagerWaitsForTheHost(t *testing.T) {
+	t.Parallel()
 	rig := newHostsRig(t, true)
 	session := rig.session()
 	form := url.Values{"name": {"new box"}, "access": {"deploy"}, "engine": {"podman"}, "brine_url": {"https://brine.example.test"}}
@@ -613,6 +620,7 @@ func TestJoinThroughTheRealManagerWaitsForTheHost(t *testing.T) {
 }
 
 func TestJoinCommandAllowsConsolesOnlyWhereTheyCanRun(t *testing.T) {
+	t.Parallel()
 	rig := newHostsRig(t, true)
 	session := rig.session()
 	form := func(access, engine string, console bool) url.Values {
@@ -639,6 +647,7 @@ func TestJoinCommandAllowsConsolesOnlyWhereTheyCanRun(t *testing.T) {
 }
 
 func TestBuildHostViewUnknownValuesAreNotZero(t *testing.T) {
+	t.Parallel()
 	v := buildHostView(hosts.Host{ID: "a", Name: "x", Connected: true, Description: &agentapi.DescribeResponse{
 		Host: &agentapi.HostInfo{OperatingSystem: "Debian"}, Engine: &agentapi.EngineInfo{Kind: agentapi.EngineKind_ENGINE_KIND_PODMAN},
 	}})
@@ -653,6 +662,7 @@ func TestBuildHostViewUnknownValuesAreNotZero(t *testing.T) {
 // A host on the engine Brine itself uses shows why it was refused, connected
 // or not, and a host being checked says it is not used yet.
 func TestBuildHostViewRefusedAndChecking(t *testing.T) {
+	t.Parallel()
 	described := &agentapi.DescribeResponse{Access: agentapi.Access_ACCESS_DEPLOY, Engine: &agentapi.EngineInfo{Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}}
 	for _, connected := range []bool{true, false} {
 		v := buildHostView(hosts.Host{ID: "a", Name: "mirror", Connected: connected, Description: described, Refused: "synthetic reason", RefusedNote: "On the engine Brine itself uses"})
@@ -673,6 +683,7 @@ func TestBuildHostViewRefusedAndChecking(t *testing.T) {
 
 // Revoking names the stacks still bound to the host before it is confirmed.
 func TestRevokeDialogNamesBoundStacks(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	const id = "h1"
 	page := func() string {

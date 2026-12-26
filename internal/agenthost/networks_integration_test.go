@@ -21,6 +21,7 @@ import (
 )
 
 func TestRealNetworks(t *testing.T) {
+	t.Parallel()
 	kindName := os.Getenv("BRINE_TEST_NETWORKS")
 	if kindName == "" {
 		t.Skip("set BRINE_TEST_NETWORKS to docker or podman, on a disposable engine")

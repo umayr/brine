@@ -44,7 +44,7 @@ func defaultEngineFactory(ctx context.Context, engineName, endpoint string) (orc
 			return orchestrator.NewDockerEngineAt(endpoint)
 		}
 		return orchestrator.NewDockerEngine()
-	case "podman", "":
+	case "podman":
 		if endpoint != "" {
 			return orchestrator.NewPodmanEngine(ctx, endpoint)
 		}
@@ -55,15 +55,28 @@ func defaultEngineFactory(ctx context.Context, engineName, endpoint string) (orc
 }
 
 func newPodmanEngine(ctx context.Context) (orchestrator.Engine, error) {
-	socket := os.Getenv("PODMAN_SOCKET")
-	if socket == "" {
-		socket = podmanSocket(ctx)
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
+	socket, err := podmanEndpoint(ctx)
+	if err != nil {
+		return nil, err
 	}
 	logger.Debug("connecting to podman", "socket", socket)
 	return orchestrator.NewPodmanEngine(ctx, socket)
+}
+
+// podmanEndpoint is where Podman is on this machine, or nothing if it has no
+// socket.
+func podmanEndpoint(ctx context.Context) (string, error) {
+	if socket := os.Getenv("PODMAN_SOCKET"); socket != "" {
+		return socket, nil
+	}
+	socket, err := podmanSocket(ctx)
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if host := os.Getenv("CONTAINER_HOST"); socket == "" && host != "" {
+		return host, nil
+	}
+	return socket, err
 }
 
 // ownedServiceID resolves the configured name, verifies labels, and binds the

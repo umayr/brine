@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
@@ -26,6 +28,7 @@ func (pairedOnly) Client(id string) (agentapi.HostServiceClient, error) {
 // Hosts answers local with Brine's own agent and every other ID
 // through the paired hosts, and says not connected for whichever is missing.
 func TestHostsRoutesLocalAndPairedHosts(t *testing.T) {
+	t.Parallel()
 	d := &Hosts{}
 	for _, id := range []string{hostdeploy.LocalHost, "h1"} {
 		if _, err := d.Client(id); !errors.Is(err, hosts.ErrNotConnected) {
@@ -50,18 +53,21 @@ func TestHostsRoutesLocalAndPairedHosts(t *testing.T) {
 
 // A Service without what it must have is refused, by name, when it is made.
 func TestNewRefusesWhatMustNotBeMissing(t *testing.T) {
+	t.Parallel()
 	stacks := testutil.Stacks(t, "")
 	requests := hosttest.Requests(nil, hostdeploy.NewStore(t.TempDir()))
 	for missing, d := range map[string]Deps{
 		"stacks": {Requests: requests, Hosts: &Hosts{}},
-		"Store":  {Stacks: stacks, Hosts: &Hosts{}},
+		"Store":  {Stacks: stacks, Hosts: &Hosts{}, Dill: dill.New(), Git: git.New()},
 		"hosts":  {Stacks: stacks, Requests: requests},
+		"runner": {Stacks: stacks, Requests: requests, Hosts: &Hosts{}, Git: git.New()},
+		"Git":    {Stacks: stacks, Requests: requests, Hosts: &Hosts{}, Dill: dill.New()},
 	} {
 		if s, err := New(d); s != nil || err == nil || !strings.Contains(err.Error(), missing) {
 			t.Errorf("without %s: %v %v", missing, s, err)
 		}
 	}
-	if _, err := New(Deps{Stacks: stacks, Requests: requests, Hosts: &Hosts{}}); err != nil {
+	if _, err := New(Deps{Stacks: stacks, Requests: requests, Hosts: &Hosts{}, Dill: dill.New(), Git: git.New()}); err != nil {
 		t.Fatal(err)
 	}
 }

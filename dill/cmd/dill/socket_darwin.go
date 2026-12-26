@@ -1,24 +1,30 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os/exec"
 	"strings"
 )
 
-// podmanSocket returns the Podman socket URI for macOS.
-// It asks the running Podman machine for its socket path via `podman machine inspect`.
-// If that fails (machine not running, podman not installed), returns an empty string
-// so the constructor may use an explicit CONTAINER_HOST or report an error.
-func podmanSocket(ctx context.Context) string {
+// podmanSocket returns the Podman socket URI for macOS, as the default Podman
+// machine says. It is empty without Podman or without a machine; after any other
+// failure Podman may be there.
+func podmanSocket(ctx context.Context) (string, error) {
 	out, err := exec.CommandContext(ctx, "podman", "machine", "inspect",
 		"--format", "{{.ConnectionInfo.PodmanSocket.Path}}").Output()
-	if err != nil {
-		return ""
+	var exit *exec.ExitError
+	switch {
+	case errors.Is(err, exec.ErrNotFound), errors.As(err, &exit) && bytes.Contains(exit.Stderr, []byte("VM does not exist")):
+		return "", nil
+	case err != nil:
+		return "", fmt.Errorf("podman machine inspect: %w", err)
 	}
 	path := strings.TrimSpace(string(out))
 	if path == "" {
-		return ""
+		return "", nil
 	}
-	return "unix://" + path
+	return "unix://" + path, nil
 }

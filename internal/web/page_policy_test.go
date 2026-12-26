@@ -10,6 +10,7 @@ import (
 // The policy of a page runs neither what an attribute holds nor a script that
 // arrives later, so no template may count on either.
 func TestTemplatesRunNothingThePolicyStops(t *testing.T) {
+	t.Parallel()
 	attribute := regexp.MustCompile(`\son[a-z]+=|hx-on|hx-trigger="[^"]*\[|hx-(?:vals|vars|headers)=["']js:|javascript:`)
 	err := fs.WalkDir(templateFS, "templates", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {

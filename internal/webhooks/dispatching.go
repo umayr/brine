@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"runtime/debug"
 	"slices"
 	"time"
 )
@@ -153,7 +154,9 @@ var unconfirmed = TriggerResult{Status: StatusUnknown, Reason: ReasonUnconfirmed
 
 func safeExecute(ctx context.Context, d TriggerDispatcher, t Trigger, r IncomingRequest) (result TriggerResult) {
 	defer func() {
-		if recover() != nil {
+		// The value is not logged: it can hold configuration.
+		if value := recover(); value != nil {
+			log.Printf("webhooks: recovered a panic while running %s for request %s: %T\n%s", t.Action, r.ID, value, debug.Stack())
 			result = unconfirmed
 		}
 	}()

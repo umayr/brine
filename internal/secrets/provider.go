@@ -87,7 +87,8 @@ type Value struct {
 
 const redacted = "[REDACTED]"
 
-// NewValue constructs a bounded detached value for compiled-in adapters.
+// NewValue makes a value of a copy of data. Only tests call it: those of other
+// packages have no other way to stand in for a provider.
 func NewValue(data []byte) (Value, error) {
 	if len(data) > MaxValueBytes {
 		return Value{}, ErrTooLarge

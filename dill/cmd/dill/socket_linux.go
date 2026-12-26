@@ -7,8 +7,8 @@ import (
 )
 
 // podmanSocket returns the Podman socket URI for Linux.
-func podmanSocket(_ context.Context) string {
-	return podmanSocketOf(os.Geteuid(), os.Getenv("XDG_RUNTIME_DIR"))
+func podmanSocket(_ context.Context) (string, error) {
+	return podmanSocketOf(os.Geteuid(), os.Getenv("XDG_RUNTIME_DIR")), nil
 }
 
 // podmanSocketOf is the system's socket for root, whose XDG_RUNTIME_DIR sudo may

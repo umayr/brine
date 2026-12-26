@@ -33,6 +33,7 @@ func runningRows(n int) []engine.ContainerInfo {
 }
 
 func TestBuildAttention(t *testing.T) {
+	t.Parallel()
 	stack := func(name string) *store.Stack { return &store.Stack{Name: name} }
 	unhealthy := "unhealthy"
 	syncedAt := attentionNow.Add(-time.Hour)
@@ -211,6 +212,7 @@ func TestBuildAttention(t *testing.T) {
 }
 
 func TestBuildAttentionCarriesReportedText(t *testing.T) {
+	t.Parallel()
 	items := buildAttention(attentionInput{Now: attentionNow, Stacks: []*store.Stack{{Name: "media"}}, Containers: []engine.ContainerInfo{
 		{ID: "1", Name: "web", State: "running", Status: "Up", Stack: "media"},
 		{ID: "2", Name: "indexer", State: "exited", Status: "Exited (137) 18 minutes ago", Stack: "media"},
@@ -226,6 +228,7 @@ func TestBuildAttentionCarriesReportedText(t *testing.T) {
 }
 
 func TestTriggerAttention(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	items := triggerAttention(attentionInput{Now: now, Triggers: []webhooks.Trigger{
 		{Name: "past", ExpiresAt: now.Add(-time.Hour)},
@@ -246,6 +249,7 @@ func attentionHandler(t *testing.T, containers []engine.ContainerInfo, stacks ..
 }
 
 func TestAttentionCountFragment(t *testing.T) {
+	t.Parallel()
 	problems := []engine.ContainerInfo{
 		{ID: "1", Name: "crashed", State: "exited", Status: "Exited (1) now", Stack: "a"},
 		{ID: "2", Name: "slow", State: "restarting", Status: "Restarting", Stack: "b"},
@@ -288,6 +292,7 @@ func TestAttentionCountFragment(t *testing.T) {
 }
 
 func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
+	t.Parallel()
 	var many []engine.ContainerInfo
 	var stacks []*store.Stack
 	for i := 0; i < 8; i++ {
@@ -324,6 +329,7 @@ func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 // A failed container of another tool is listed under its own heading, on both
 // pages, and nothing is said to need the reader.
 func TestOtherContainersAreListedApart(t *testing.T) {
+	t.Parallel()
 	var list []engine.ContainerInfo
 	for i := range attentionPanelLimit + 2 {
 		list = append(list, engine.ContainerInfo{ID: string(rune('a' + i)), Name: "tool-" + string(rune('a'+i)), State: "exited", Status: "Exited (1) now"})
@@ -349,6 +355,7 @@ func TestOtherContainersAreListedApart(t *testing.T) {
 
 // While the stacks cannot be read, no container is said to be another tool's.
 func TestUnreadStacksKeepEveryContainerCounted(t *testing.T) {
+	t.Parallel()
 	crashed := []engine.ContainerInfo{{ID: "1", Name: "db", State: "exited", Status: "Exited (1) now", Stack: "shop"}}
 	for name, in := range map[string]attentionInput{
 		"no stack could be listed":    {Now: attentionNow, StacksUnavailable: true, Containers: crashed},
@@ -365,6 +372,7 @@ func TestUnreadStacksKeepEveryContainerCounted(t *testing.T) {
 // An unhealthy container's reason says so whether the engine put the health
 // in Status (Docker) or reported it apart (Podman), and says it once.
 func TestUnhealthyReasonCarriesTheHealth(t *testing.T) {
+	t.Parallel()
 	unhealthy := "unhealthy"
 	for status, want := range map[string]string{
 		"Up 42 seconds":             "Up 42 seconds (unhealthy)",

@@ -3,15 +3,20 @@
 ## Variables
 
 Set values shared by all stacks under **Variables** (in Settings), and a stack's
-own on its **Variables** tab; the stack's win. Read them in Pkl with a prefix:
+own on its **Variables** tab; the stack's win. Read them in Pkl with Dill's helpers:
 
 ```pkl
-local domain = read("env:BRINE_VAR_APP_DOMAIN")
-local level = read?("env:BRINE_VAR_LOG_LEVEL") ?? "info"
+import "dill:helpers" as dill
+
+local port = dill.variable("PORT", 8080)
+local domain = dill.required("APP_DOMAIN")
+local level = dill.optional("LOG_LEVEL") ?? "info"
 ```
 
-Names are upper-case letters, digits and `_`, starting with a letter; enter
-`APP_DOMAIN`, not the prefix.
+`variable` has a default, `required` fails when the variable is not set, and
+`optional` is then null. Names are upper-case letters, digits and `_`, starting
+with a letter. The **Variables** tab offers those a stack reads and nobody has
+set.
 
 **Variables are not secrets.** They are stored in plain files and can appear in
 plans, output and container inspection. Use [secrets](secrets.md). Saving a
@@ -82,8 +87,8 @@ printf nas-photos > /mnt/nas/photos/.dill-storage
 and require it, on an absolute bind or a volume declaration:
 
 ```pkl
-new BindMount {
-  source = "/mnt/nas/photos"; target = "/data"
+["/data"] = new BindMount {
+  source = "/mnt/nas/photos"
   expect = new StorageMarker { id = "nas-photos" }
 }
 ```
@@ -99,5 +104,3 @@ exclude it.
 On Podman, `expect` on a volume with a `device`, such as an NFS export, fails: Podman
 reads one only while a running container has it mounted. Mount the storage on the
 host and use a folder on it.
-
-Needs `dill@0.32.0` or later in the recipe's `amends` line.

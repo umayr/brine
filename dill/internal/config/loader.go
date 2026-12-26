@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/loader"
@@ -120,8 +121,8 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 			return nil, err
 		}
 	} else if bounded {
-		_, err = schema.Evaluate(path, func(cache, packages string) (report string, err error) {
-			out, report, err = privatePklOutput(ctx, pkl, slices.Concat([]string{"eval"}, offline(cache, packages, "file:"), []string{path}))
+		_, err = schema.Evaluate(path, []string{"eval"}, func(from schema.Source, command []string) (report string, err error) {
+			out, report, err = privatePklOutput(ctx, pkl, slices.Concat(command, offline(from, "file:"), []string{path}))
 			return report, err
 		})
 		if err != nil {
@@ -132,9 +133,9 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 		}
 	} else {
 		var report string
-		report, err = schema.Evaluate(path, func(cache, packages string) (string, error) {
+		report, err = schema.Evaluate(path, []string{"eval"}, func(from schema.Source, command []string) (string, error) {
 			var stderr bytes.Buffer
-			cmd := exec.CommandContext(ctx, pkl, slices.Concat([]string{"eval"}, offline(cache, packages, "file:"), []string{path})...)
+			cmd := exec.CommandContext(ctx, pkl, slices.Concat(command, offline(from, "file:"), []string{path})...)
 			cmd.Stderr = &stderr
 			var err error
 			out, err = cmd.Output()
@@ -148,6 +149,9 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 			if errors.As(err, &exitErr) {
 				if plain, ok := missingImage([]byte(report)); ok {
 					return nil, &EvaluatorError{Err: errors.New(plain)}
+				}
+				if missing, ok := missingSetting([]byte(report), path, filepath.Base(path)); ok {
+					return nil, missing
 				}
 				values := KnownValues(readVariables(path, []byte(report)), nil)
 				report = plainReport(report)
@@ -167,7 +171,11 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 	if len(r["config"]) == 0 || string(r["config"]) == "null" {
 		return nil, &InvalidError{Err: fmt.Errorf("pkl output missing 'config' field")}
 	}
-	normalized, conditions, err := decodeDependencies(r["config"])
+	normalized, err := decodeNetworkKey(r["config"])
+	if err != nil {
+		return nil, &InvalidError{Err: err}
+	}
+	normalized, conditions, err := decodeDependencies(normalized)
 	if err != nil {
 		return nil, &InvalidError{Err: err}
 	}
@@ -242,14 +250,24 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 
 var readVariable = regexp.MustCompile(`env:([A-Za-z_][A-Za-z0-9_]*)`)
 
-// readVariables is the variables of the environment that a recipe file and the
-// source lines Pkl quotes in a report say they read.
+// variablePrefix begins the environment name of a stack's variable.
+// dill:helpers reads it by a name that no recipe file has to spell out.
+const variablePrefix = "DILL_VAR_"
+
+// readVariables is the variables of the environment whose values are not to be
+// shown: every variable of the stack that is set, and those that a recipe file
+// and the source lines Pkl quotes in a report say they read.
 func readVariables(path string, report []byte) map[string]string {
 	source, _ := os.ReadFile(path)
 	read := map[string]string{}
 	for _, text := range [][]byte{source, report} {
 		for _, m := range readVariable.FindAllSubmatch(text, -1) {
 			read[string(m[1])] = os.Getenv(string(m[1]))
+		}
+	}
+	for _, entry := range os.Environ() {
+		if name, value, _ := strings.Cut(entry, "="); strings.HasPrefix(name, variablePrefix) {
+			read[name] = value
 		}
 	}
 	return read

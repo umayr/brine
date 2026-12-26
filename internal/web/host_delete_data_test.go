@@ -35,6 +35,7 @@ func teardownRig(t *testing.T, target string) *deployRig {
 }
 
 func TestTeardownDeletesDataOnlyWhenTheReviewAsks(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"local", "paired"} {
 		t.Run(target, func(t *testing.T) {
 			r := teardownRig(t, target)
@@ -84,6 +85,7 @@ func TestTeardownDeletesDataOnlyWhenTheReviewAsks(t *testing.T) {
 }
 
 func TestTeardownDataDeletionIsRefused(t *testing.T) {
+	t.Parallel()
 	r := teardownRig(t, "paired")
 	// Only a teardown takes it.
 	for _, action := range []string{"up", "down"} {
@@ -102,6 +104,7 @@ func TestTeardownDataDeletionIsRefused(t *testing.T) {
 }
 
 func TestDeletingAProtectedStackIsRefusedBeforeTheDialog(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	testutil.OK(t, r.store.SetApproval("web", true, "local"))
@@ -112,6 +115,7 @@ func TestDeletingAProtectedStackIsRefusedBeforeTheDialog(t *testing.T) {
 }
 
 func TestDeletingAStackSaysWhichVolumesStay(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	note := func() string {
@@ -144,6 +148,7 @@ func TestDeletingAStackSaysWhichVolumesStay(t *testing.T) {
 // The review says what it cannot know, puts a warning beside the volume it is
 // about, and promises nothing it then does not keep.
 func TestTeardownReviewWarnings(t *testing.T) {
+	t.Parallel()
 	r := teardownRig(t, "paired")
 	answer := r.host.Answer
 	r.host.Answer = func(req *agentapi.DeployRequest) []*agentapi.PlannedChange {

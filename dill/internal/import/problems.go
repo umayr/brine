@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -19,8 +20,10 @@ type Problem struct {
 	Field   string // the Compose key it is in, if any
 	Message string
 	Advice  string // what to do instead
-	// File is the env file the problem is in, and Line then counts in it.
-	File string
+	// File is the env file the problem is in, and Line then counts in it. With
+	// Quadlet it is the Quadlet file.
+	File    string
+	Quadlet bool
 	// Needs is an env file that is named and whose contents were not given.
 	Needs string
 
@@ -28,6 +31,16 @@ type Problem struct {
 }
 
 func (p *Problem) Error() string {
+	if p.Quadlet {
+		where := cmp.Or(p.File, "quadlet")
+		if p.Line > 0 {
+			where += fmt.Sprintf(" line %d", p.Line)
+		}
+		if p.Field != "" {
+			where += " (" + p.Field + ")"
+		}
+		return where + ": " + p.Message
+	}
 	if p.File != "" {
 		return fmt.Sprintf("env file %s line %d: %s", p.File, p.Line, p.Message)
 	}

@@ -35,11 +35,11 @@ volumes:
 `
 
 func TestConvertReport(t *testing.T) {
-	got, err := ConvertReport(strings.NewReader(shopCompose), "./dill.pkl", Options{Name: "shop", Engine: "docker", PinVolumes: true})
+	got, err := convertChecked(t, strings.NewReader(shopCompose), "./dill.pkl", Options{Name: "shop", Engine: "docker", PinVolumes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"name = \"shop\"\n", "engine = \"docker\"\n", `name = "shop_dbdata"`, `ownership = "external"`} {
+	for _, want := range []string{"name = \"shop\"\n", "engine = \"docker\"\n", `engineName = "shop_dbdata"`, `ownership = "external"`} {
 		if !strings.Contains(string(got.Pkl), want) {
 			t.Errorf("recipe lacks %q:\n%s", want, got.Pkl)
 		}
@@ -71,7 +71,7 @@ func TestConvertReportNames(t *testing.T) {
 		{named, "", "old_data"},
 		{strings.TrimPrefix(named, "name: old\n"), "", "new_data"},
 	} {
-		got, err := ConvertReport(strings.NewReader(tc.input), "./dill.pkl", Options{Name: "new", Project: tc.project, PinVolumes: true})
+		got, err := convertChecked(t, strings.NewReader(tc.input), "./dill.pkl", Options{Name: "new", Project: tc.project, PinVolumes: true})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +108,7 @@ services:
 volumes:
   bad: {driver: ""}
 `
-	got, err := ConvertReport(strings.NewReader(input), "./dill.pkl", Options{Name: "shop"})
+	got, err := convertChecked(t, strings.NewReader(input), "./dill.pkl", Options{Name: "shop"})
 	var problems Problems
 	if !errors.As(err, &problems) || got.Pkl != nil {
 		t.Fatalf("got %v, recipe %q", err, got.Pkl)
@@ -145,7 +145,7 @@ volumes:
 }
 
 func TestConvertBadYAMLNamesTheLine(t *testing.T) {
-	_, err := ConvertReport(strings.NewReader("services:\n  a:\n   image: hidden-value\n  b: [\n"), "./dill.pkl", Options{})
+	_, err := convertChecked(t, strings.NewReader("services:\n  a:\n   image: hidden-value\n  b: [\n"), "./dill.pkl", Options{})
 	var problems Problems
 	if !errors.As(err, &problems) || len(problems) != 1 || problems[0].Line == 0 || strings.Contains(err.Error(), "hidden-value") {
 		t.Fatalf("got %v", err)
@@ -154,7 +154,7 @@ func TestConvertBadYAMLNamesTheLine(t *testing.T) {
 
 func TestConvertBoundsProblems(t *testing.T) {
 	input := "services:\n  a:\n    image: a\n    ports:\n" + strings.Repeat("      - \"0\"\n", 5000)
-	_, err := ConvertReport(strings.NewReader(input), "./dill.pkl", Options{})
+	_, err := convertChecked(t, strings.NewReader(input), "./dill.pkl", Options{})
 	var problems Problems
 	if !errors.As(err, &problems) || len(problems) != MaxProblems {
 		t.Fatalf("got %d problems", len(problems))

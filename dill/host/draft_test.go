@@ -14,14 +14,14 @@ import (
 )
 
 const draftRecipe = `amends "../dill.pkl"
-config { name = "app"; engine = "docker"; secrets { new { name = "db" } }
-  services {
-    ["web"] {
-      image = "busybox:" + read("env:VERSION")
-      privileged = true
-      mounts { new BindMount { source = "./data"; target = "/data" } }
-      secrets { new { name = "db"; target = "/run/secrets/db" } }
-    }
+name = "app"; engine = "docker"; secrets { "db" }
+services {
+  ["web"] {
+    image = "busybox:" + read("env:VERSION")
+    restart = "no"
+    privileged = true
+    mounts { ["/data"] = new BindMount { source = "./data" } }
+    secrets { ["db"] {} }
   }
 }
 `
@@ -29,6 +29,7 @@ config { name = "app"; engine = "docker"; secrets { new { name = "db" } }
 // Planning a draft names the secret file that is missing, gives nothing to
 // apply, and changes neither the engine nor the host.
 func TestPlanDraft(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, draftRecipe, nil)
 	request := r.request()
 	request.AllowPrivileged = true
@@ -65,8 +66,9 @@ func TestPlanDraft(t *testing.T) {
 // Another stack's container is refused by its name alone: nothing of what it
 // runs is in the answer.
 func TestPlanDraftOfAnotherStacksContainer(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, `amends "../dill.pkl"
-config { engine = "docker"; services { ["web"] { image = "busybox:planted"; containerName = "shared"; labels { ["planted"] = "label-value" } } } }
+engine = "docker"; services { ["web"] { image = "busybox:planted"; restart = "no"; containerName = "shared"; labels { ["planted"] = "label-value" } } }
 `, nil)
 	r.up()
 	request := r.request()
@@ -79,8 +81,9 @@ config { engine = "docker"; services { ["web"] { image = "busybox:planted"; cont
 }
 
 func TestPlanDraftRefusals(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, `amends "../dill.pkl"
-config { engine = "docker"; services { ["web"] { image = read("https://127.0.0.1:1/x").text } } }
+engine = "docker"; services { ["web"] { image = read("https://127.0.0.1:1/x").text; restart = "no" } }
 `, nil)
 	draft := func(change func(*host.Request)) error {
 		request := r.request()
@@ -107,6 +110,7 @@ config { engine = "docker"; services { ["web"] { image = read("https://127.0.0.1
 }
 
 func TestValidateListsNeeds(t *testing.T) {
+	t.Parallel()
 	contents, err := os.ReadFile("../dill.pkl")
 	if err != nil {
 		t.Fatal(err)
@@ -127,35 +131,35 @@ func TestValidateListsNeeds(t *testing.T) {
 		}
 		return out
 	}
-	got := needs(`config { name = "app"; engine = "docker"
-  secrets { new { name = "db" } }
-  volumes {
-    ["plain"] {}
-    ["theirs"] { ownership = "external"; name = "other_data" }
-    ["nfs"] { driver = "local"; driverOptions { ["type"] = "none"; ["o"] = "bind"; ["device"] = "/etc" } }
-  }
-  jobs { ["migrate"] { image = "job:1"; command { "sh"; "-c"; "true" } } }
-  services {
-    ["host"] { image = "a:1"; networkMode = "host"; pidMode = "host"; privileged = true }
-    ["web"] {
-      image = "b:1"
-      capAdd { "SYS_ADMIN" }
-      devices { new { hostPath = "/dev/dri" } }
-      gpus { "0" }
-      ports { new Port { target = 80; published = 8080 }; new Port { target = 81; published = 81; hostIp = "127.0.0.1" }; new Port { target = 82; published = 0 }; new Port { target = 83 } }
-      hooks { beforeUp { new { job = "migrate" } } }
-      secrets { new { name = "db"; target = "/run/secrets/db" } }
-      mounts {
-        new BindMount { source = "/var/run/docker.sock"; target = "/a" }
-        new BindMount { source = "../../../../run/docker.sock"; target = "/b"; readOnly = true }
-        new BindMount { source = "/var/run"; target = "/c" }
-        new BindMount { source = "./data"; target = "/d" }
-        new BindMount { source = "../other"; target = "/e"; readOnly = true }
-        new BindMount { source = "/srv/media"; target = "/f" }
-        new VolumeMount { volume = "plain"; target = "/g" }
-        new VolumeMount { volume = "theirs"; target = "/h" }
-        new VolumeMount { volume = "nfs"; target = "/i" }
-      }
+	got := needs(`name = "app"; engine = "docker"
+secrets { "db" }
+volumes {
+  ["plain"] {}
+  ["theirs"] { ownership = "external"; engineName = "other_data" }
+  ["nfs"] { driver = "local"; driverOptions { ["type"] = "none"; ["o"] = "bind"; ["device"] = "/etc" } }
+}
+jobs { ["migrate"] { image = "job:1"; command { "sh"; "-c"; "true" } } }
+services {
+  ["host"] { image = "a:1"; restart = "no"; network = "host"; pidMode = "host"; privileged = true }
+  ["web"] {
+    image = "b:1"
+    restart = "no"
+    capAdd { "SYS_ADMIN" }
+    devices { new { hostPath = "/dev/dri" } }
+    gpus { "0" }
+    ports { ["web"] { target = 80; published = 8080 }; ["port-81"] { target = 81; published = 81; hostIp = "127.0.0.1" }; ["port-82"] { target = 82; published = 0 }; ["port-83"] { target = 83 } }
+    hooks { beforeUp { ["migrate"] {} } }
+    secrets { ["db"] {} }
+    mounts {
+      ["/a"] = new BindMount { source = "/var/run/docker.sock" }
+      ["/b"] = new BindMount { source = "../../../../run/docker.sock"; readOnly = true }
+      ["/c"] = new BindMount { source = "/var/run" }
+      ["/d"] = new BindMount { source = "./data" }
+      ["/e"] = new BindMount { source = "../other"; readOnly = true }
+      ["/f"] = new BindMount { source = "/srv/media" }
+      ["/g"] { volume = "plain" }
+      ["/h"] { volume = "theirs" }
+      ["/i"] { volume = "nfs" }
     }
   }
 }`)
@@ -187,7 +191,7 @@ func TestValidateListsNeeds(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	if got := needs(`config { engine = "docker"; services { ["web"] { image = "b:1" } } }`); !slices.Equal(got, []string{"image|web|b:1"}) {
+	if got := needs(`engine = "docker"; services { ["web"] { image = "b:1"; restart = "no" } }`); !slices.Equal(got, []string{"image|web|b:1"}) {
 		t.Fatal(got)
 	}
 }

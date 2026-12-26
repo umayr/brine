@@ -32,6 +32,37 @@ var (
 // ValidComposeProject reports whether Compose takes name for a project.
 func ValidComposeProject(name string) bool { return importer.ComposeProjectName.MatchString(name) }
 
+// What [ConvertQuadlet] takes and returns besides.
+type (
+	QuadletFile = importer.QuadletFile
+	Quadlet     = importer.Quadlet
+)
+
+// ErrQuadletInvalid reports Quadlet files that convert to a recipe Dill does
+// not take.
+var ErrQuadletInvalid = importer.ErrQuadletInvalid
+
+// IsQuadlet reports whether text is one or more Quadlet files and not Compose.
+func IsQuadlet(text string) bool { return importer.IsQuadlet(text) }
+
+// SplitQuadlet takes apart text that holds several Quadlet files, each under a
+// line with its name.
+func SplitQuadlet(text string) []QuadletFile { return importer.SplitQuadlet(text) }
+
+// QuadletStop is the command for the host that stops units and keeps systemd
+// from starting them again, or false for names it will not put in a command.
+func QuadletStop(units, files []string) (string, bool) { return importer.QuadletStop(units, files) }
+
+// ConvertQuadlet translates a set of Quadlet files into a recipe, as
+// ConvertCompose does a Compose file. PinVolumes says their units run now, and
+// ProjectDir is their folder on the host.
+func ConvertQuadlet(files []QuadletFile, schemaURI string, options ComposeOptions) (ComposeResult, error) {
+	if schemaURI == "" {
+		schemaURI = schema.URI()
+	}
+	return importer.ConvertQuadlet(files, schemaURI, options)
+}
+
 // ConvertCompose translates the text of one Compose file into a recipe, as
 // dill-import does. It reads no file, needs no engine and runs no program, and
 // its time is bounded by the size of the text and the limits on its structure.

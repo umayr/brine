@@ -11,6 +11,7 @@ import (
 // Every field of the configuration that names an image is in ImageRefs: each is
 // filled here, found by walking the types, and must be listed.
 func TestImageRefsKnowsEveryImageField(t *testing.T) {
+	t.Parallel()
 	var cfg DillConfig
 	var filled []string
 	seen := map[reflect.Type]bool{}
@@ -64,8 +65,9 @@ func TestImageRefsKnowsEveryImageField(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Service, Job and ContainerSnapshot.
-	if n := strings.Count(string(schema), ": ImageReference"); n != 3 {
-		t.Errorf("the schema names an image in %d places: add the new one to ImageRefs and here", n)
+	// The image of Container, which Service, Job and ContainerSnapshot are.
+	images, containers := strings.Count(string(schema), ": ImageReference"), strings.Count(string(schema), "extends Container {")
+	if images != 1 || containers != 3 {
+		t.Errorf("the schema names %d images in %d containers: add the new one to ImageRefs and here", images, containers)
 	}
 }

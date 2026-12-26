@@ -12,7 +12,7 @@ import (
 // with the container, and the plan after the deploy lists nothing to change.
 func TestHostPlanListsWhatItCreates(t *testing.T) {
 	f := newApplyFixture(t)
-	f.recipeWith(`volumes { ["data"] {} }`, map[string]string{"web": sleeper(`mounts { new VolumeMount { volume = "data"; target = "/data" } }`)})
+	f.recipeWith(`volumes { ["data"] {} }`, map[string]string{"web": sleeper(`mounts { ["/data"] { volume = "data" } }`)})
 	r := f.request()
 	r.Recipe.Variables = map[string]string{"VALUE": "x"}
 	t.Cleanup(func() { runEngineRaw(t, f.env, "volume", "rm", f.stack+"_data") })

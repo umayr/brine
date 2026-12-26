@@ -18,7 +18,7 @@ import (
 
 // ErrPauseAutoDeploy means Git auto-deploy could not be turned off, so the go
 // back that asked for it was not sent.
-var ErrPauseAutoDeploy = errors.New("Git auto-deploy could not be paused")
+var ErrPauseAutoDeploy = hostdeploy.NamedForAPI("auto_deploy_not_paused", errors.New("Git auto-deploy could not be paused"))
 
 // PauseAutoDeploy turns Git auto-deploy off.
 func (s *Service) PauseAutoDeploy(name string) error {
@@ -52,19 +52,19 @@ func (s *Service) AutoDeploys(stack *store.Stack) bool {
 // ErrAutoDeployOff means the stack has no Git auto-deploy to run: it is not a
 // Git stack, auto-deploy is off, or it does not deploy through an agent (a local
 // stack while local deploys are off).
-var ErrAutoDeployOff = errors.New("Git auto-deploy does not run for this stack")
+var ErrAutoDeployOff = hostdeploy.Named("auto_deploy_off", hostdeploy.NewNotSent("Git auto-deploy does not run for this stack"))
 
 // ErrGitPull means the checkout could not be pulled, so nothing was deployed.
 // The pull's own words go to the stack's Git status, as a person's pull does.
-var ErrGitPull = errors.New("the checkout could not be pulled")
+var ErrGitPull = hostdeploy.Named("git_pull_failed", hostdeploy.NewNotSent("the checkout could not be pulled"))
 
 // ErrGitBusy means something else held the stack's lock for as long as a
 // pass waits, so nothing was pulled or deployed.
-var ErrGitBusy = errors.New("the stack stayed busy")
+var ErrGitBusy = hostdeploy.Named("stack_busy", errors.New("the stack stayed busy"))
 
 // ErrGitRevision means the checkout's revision could not be read after the pull,
 // so nothing was deployed.
-var ErrGitRevision = errors.New("the checkout's revision is unavailable")
+var ErrGitRevision = hostdeploy.Named("revision_unavailable", hostdeploy.NewNotSent("the checkout's revision is unavailable"))
 
 // AutoDeployResult is what one Git auto-deploy pass did.
 type AutoDeployResult struct {
@@ -77,7 +77,11 @@ type AutoDeployResult struct {
 	// deploy's record.
 	AlreadySent bool
 	Sent        *hostdeploy.Record
-	Deploy      hostdeploy.AutomateResult
+	// Since is set beside Sent when another commit was deployed after it, by a
+	// go back or a person, so that Sent does not say what runs. Commit then
+	// waits for a person, who can turn auto-deploy off and on again.
+	Since  *hostdeploy.Record
+	Deploy hostdeploy.AutomateResult
 }
 
 // AutoDeployStatus is what the last Git auto-deploy pass of a stack came to.
@@ -88,8 +92,12 @@ type AutoDeployStatus struct {
 	// Commit is the checkout's revision; empty when the pull failed.
 	Commit string
 	// State is succeeded, failed, refused (nothing was sent), waiting (planned,
-	// for a person to approve) or unknown (sent, with no final outcome).
+	// for a person to approve), unknown (sent, with no final outcome) or
+	// superseded (sent, but another commit was deployed since).
 	State string
+	// Last is the revision deployed last where State is superseded, empty when
+	// its record names none.
+	Last string
 	// Reason is a fixed word: why it was refused, or Dill's reason for a
 	// failure.
 	Reason string
@@ -138,7 +146,7 @@ func (s *Service) AutoDeployGit(ctx context.Context, name string) (AutoDeployRes
 	if err != nil {
 		return out, err
 	}
-	if !s.AutoDeploys(stack) || s.git == nil {
+	if !s.AutoDeploys(stack) {
 		return out, ErrAutoDeployOff
 	}
 	// Before anything is pulled. It is not a failure: the move turns it off.
@@ -177,7 +185,7 @@ func (s *Service) AutoDeployGit(ctx context.Context, name string) (AutoDeployRes
 	if out.Commit == "" {
 		return out, ErrGitRevision
 	}
-	if out.Sent, err = s.gitCommitSent(stack, host, out.Commit); err != nil || out.Sent != nil {
+	if out.Sent, out.Since, err = s.gitCommitSent(stack, host, out.Commit); err != nil || out.Sent != nil {
 		out.AlreadySent = out.Sent != nil
 		return out, err
 	}
@@ -234,15 +242,31 @@ const gitCommitTries = 3
 // the next deploy waits for a new commit or a person. The exception is one
 // auto-deploy sent itself that the host declined, so changed nothing, for a
 // passing reason every time, fewer than gitCommitTries times.
-func (s *Service) gitCommitSent(stack *store.Stack, host, commit string) (*hostdeploy.Record, error) {
+//
+// since is the newest deploy of another commit after it, unless that one left
+// the containers as they were. Turning auto-deploy on after since has commit
+// sent as one that is new: what was sent before since no longer counts.
+func (s *Service) gitCommitSent(stack *store.Stack, host, commit string) (sent, since *hostdeploy.Record, err error) {
 	records, err := s.Records(stack.Name)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", hostdeploy.ErrUnreadable, err)
+		return nil, nil, fmt.Errorf("%w: %v", hostdeploy.ErrUnreadable, err)
 	}
 	var newest *hostdeploy.Record
 	tries, again := 0, true
 	for _, r := range records { // newest first
-		if r.Host != host || !hostdeploy.IsDeploy(r.ActionName()) || !stack.AtCommit(r.Revision, commit) || r.SentAt == nil {
+		if r.Host != host || !hostdeploy.IsDeploy(r.ActionName()) || r.SentAt == nil {
+			continue
+		}
+		if !stack.AtCommit(r.Revision, commit) {
+			if r.LeftNoChange() {
+				continue
+			}
+			if on := stack.Git.AutoDeployOn; on != nil && r.Sent().Before(*on) {
+				break
+			}
+			if newest == nil && since == nil {
+				since = r
+			}
 			continue
 		}
 		if newest == nil {
@@ -252,9 +276,29 @@ func (s *Service) gitCommitSent(stack *store.Stack, host, commit string) (*hostd
 		again = again && strings.HasPrefix(r.Actor, GitActor) && declinedInPassing(r)
 	}
 	if again && tries < gitCommitTries {
-		return nil, nil
+		return nil, nil, nil
 	}
-	return newest, nil
+	return newest, since, nil
+}
+
+// TurnsOnWith reports whether turning auto-deploy on now would deploy commit,
+// which the stack's checkout is at. It says no when it cannot tell.
+func (s *Service) TurnsOnWith(stack *store.Stack, commit string) bool {
+	if stack.Git == nil || stack.Git.AutoDeploy || commit == "" {
+		return false
+	}
+	host, ok := s.Host(stack)
+	if !ok {
+		return false
+	}
+	if open, err := s.Requests.Store.UnresolvedSince(stack.Name, stack.CreatedAt); err != nil || open != nil {
+		return false
+	}
+	now, src, on := time.Now(), *stack.Git, *stack
+	src.AutoDeploy, src.AutoDeployOn = true, &now
+	on.Git = &src
+	sent, _, err := s.gitCommitSent(&on, host, commit)
+	return err == nil && sent == nil
 }
 
 // declinedInPassing reports whether the host declined the request, so changed

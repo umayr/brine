@@ -86,7 +86,8 @@ type Recipe struct {
 	// first. Only Up takes it; any other action refuses it. It needs BindRoot.
 	ShipBinds bool
 	// Variables are the only environment the configuration can read with
-	// read("env:NAME"). Names starting with DILL_ are refused.
+	// read("env:NAME"). Names starting with DILL_ are refused, except those
+	// starting with DILL_VAR_, which dill:helpers reads.
 	Variables map[string]string
 }
 

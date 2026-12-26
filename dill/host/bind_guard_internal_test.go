@@ -16,6 +16,7 @@ import (
 // A plan is refused when a bind source would move away from data to a path
 // that is missing or empty, and allowed otherwise.
 func TestStrandedBinds(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	full := filepath.Join(dir, "full")
 	empty := filepath.Join(dir, "empty")
@@ -97,6 +98,7 @@ func TestStrandedBinds(t *testing.T) {
 // entrypoint's directory, unless BindRoot is set: then against BindRoot joined
 // with that directory's place inside Root. ../ is resolved, not refused.
 func TestBindRootResolution(t *testing.T) {
+	t.Parallel()
 	pkl := os.Getenv("DILL_PKL_PATH")
 	if pkl == "" {
 		if pkl, _ = exec.LookPath("pkl"); pkl == "" {
@@ -116,8 +118,9 @@ func TestBindRootResolution(t *testing.T) {
 		t.Fatal(err)
 	}
 	recipe := `amends "../dill.pkl"
-config { services { ["web"] { image = "busybox"
-  mounts { new BindMount { source = "./data"; target = "/data" } new BindMount { source = "../shared"; target = "/shared" } new BindMount { source = "/srv/abs"; target = "/abs" } } } } }
+services { ["web"] { image = "busybox"
+restart = "no"
+mounts { ["/data"] = new BindMount { source = "./data" }; ["/shared"] = new BindMount { source = "../shared" }; ["/abs"] = new BindMount { source = "/srv/abs" } } } }
 `
 	for name, body := range map[string]string{"dill.pkl": string(schema), "app/main.pkl": recipe} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0o700); err != nil {

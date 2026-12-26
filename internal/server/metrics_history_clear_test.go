@@ -15,6 +15,7 @@ import (
 // of them. It is owner-only, audited with the scope and the count, refuses bad
 // input, and reports a failed clear as a failure.
 func TestMetricsHistoryClearAPI(t *testing.T) {
+	t.Parallel()
 	const hostA, hostB = "aa00aa00aa00aa00", "bb00bb00bb00bb00"
 	s := remake(t, auditServer(t), func(d *Deps) { d.Config.MetricsHistoryEnabled = true })
 	store := s.history.(*metricshistory.Store)

@@ -25,7 +25,7 @@ Without `--rollback`, `up` removes none of the containers it started, so you can
 
 Run `up` again. `plan` compares configuration only and may show no change for an unready container; `up` still starts stopped ones, reruns a failed `completed` dependency and waits for readiness. A service that never gets ready fails until you change the recipe or pass `--force-recreate`. `afterUp` jobs that were skipped are not run later: use `dill job`.
 
-Cancelling with Ctrl-C or SIGTERM leaves the same state: new containers stay, running or not. It can take a stop's grace period and up to two minutes more, because what is stopped by then is started first. With `networkOwner`, that is the owner, its consumers and what they depend on.
+Cancelling with Ctrl-C or SIGTERM leaves the same state: new containers stay, running or not. It can take a stop's grace period and up to two minutes more, because what is stopped by then is started first. Where services share a network, that is the owner, its consumers and what they depend on.
 
 The error ends with "left without a running container" and the names if a service could not be started again.
 
@@ -33,8 +33,9 @@ The error ends with "left without a running container" and the names if a servic
 
 Replaced containers are stopped and renamed `NAME.dill-previous`, kept until every selected service is ready. If one fails, the timeout passes or you interrupt, the new containers are removed and the previous ones put back, with their settings and anonymous volumes. The command still fails.
 
+- Putting the previous containers back gets the time the recipe's stop grace periods and health checks add up to: at least two minutes, and beyond that at most `--timeout`. "rollback incomplete" names the services that are back and those not confirmed back.
 - **Data is not restored.** A migrated database stays migrated. Back up first.
-- Refused, before any change: with `--prune`, with a `networkOwner` relationship among replaced services, or with lifecycle jobs.
+- Refused, before any change: with `--prune`, with a shared network among replaced services, or with lifecycle jobs.
 - "Ready" means a passing health check, or just running if none. Declare one.
 - `plan` still shows the update as pending afterwards. The old image is not removed.
 

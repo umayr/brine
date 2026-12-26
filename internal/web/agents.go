@@ -97,6 +97,17 @@ func (h *accountPages) saveAgents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now, err := h.Agents.Settings.Load()
+	named, file := map[string][]string{}, h.File.Agents
+	if file.Enabled != nil {
+		named["on"] = checkbox(now.On)
+	}
+	if file.Tools != nil {
+		named["tool"] = now.Tools
+	}
+	if !byFile(r.PostForm, named) {
+		h.agentSettings(w, r, http.StatusConflict, &agentSettingsData{Error: setByFile})
+		return
+	}
 	next := agents.Settings{On: r.PostForm.Get("on") == "on", Tools: r.PostForm["tool"]}
 	more := err != nil || (next.On && !now.On) || slices.ContainsFunc(next.Tools, func(t string) bool { return !now.Has(t) })
 	if more {
@@ -220,10 +231,11 @@ type draftWarning struct {
 }
 
 var warningWords = map[string]string{
-	drafts.MarkReads:   "Reads something, or has the word",
+	drafts.MarkReads:   "Reads something, or has a word that reads",
 	drafts.MarkImports: "Imports by an address it does not write out",
 	drafts.MarkPlace:   "Can learn the folder it runs in, and act by it",
 	drafts.MarkScript:  "Begins with a line that Pkl skips",
+	drafts.MarkName:    "Uses the name dill, which may not mean Dill's helpers",
 	drafts.MarkFile:    "Reads",
 }
 

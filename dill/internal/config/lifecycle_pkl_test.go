@@ -12,6 +12,7 @@ import (
 )
 
 func TestLifecycleActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
@@ -20,10 +21,8 @@ func TestLifecycleActualPkl(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := fmt.Sprintf(`amends "file://%s"
-config {
-  jobs { ["prepare"] { image = "alpine"; command = List("true") } }
-  services { ["web"] { image = "nginx"; hooks { beforeUp { new { job = "prepare" } } } } }
-}
+jobs { ["prepare"] { image = "alpine"; command { "true" } } }
+services { ["web"] { image = "nginx"; restart = "no"; hooks { beforeUp { ["prepare"] {} } } } }
 `, schema)
 	path := filepath.Join(t.TempDir(), "compose.pkl")
 	if err := os.WriteFile(path, []byte(source), 0600); err != nil {
@@ -39,6 +38,7 @@ config {
 }
 
 func TestLifecycleCombinedCycle(t *testing.T) {
+	t.Parallel()
 	cfg := &DillConfig{Services: map[string]*Service{"web": {Hooks: &LifecycleHooks{BeforeUp: []Hook{{Job: "one"}}}}, "db": {DependsOn: []string{"web"}}}, Jobs: map[string]*Job{"one": {Image: "alpine", Command: []string{"true"}, AfterJobs: []string{"two"}}, "two": {Image: "alpine", Command: []string{"true"}, DependsOn: []string{"db"}}}}
 	if err := validateLifecycle(cfg); err == nil || !strings.Contains(err.Error(), "cycle") {
 		t.Fatalf("expected cycle, got %v", err)
@@ -46,6 +46,7 @@ func TestLifecycleCombinedCycle(t *testing.T) {
 }
 
 func TestHookMissingJob(t *testing.T) {
+	t.Parallel()
 	var h LifecycleHooks
 	if err := decodeStrict([]byte(`{"beforeUp":[{}]}`), &h); err == nil {
 		t.Fatal("missing job accepted")
@@ -53,6 +54,7 @@ func TestHookMissingJob(t *testing.T) {
 }
 
 func TestOldBasicExampleActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
@@ -62,6 +64,7 @@ func TestOldBasicExampleActualPkl(t *testing.T) {
 }
 
 func TestJobFieldsActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
@@ -69,13 +72,19 @@ func TestJobFieldsActualPkl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A job run before or after the start has settings; one around the stop has
+	// none, and is its name alone.
+	hook := func(phase string) string {
+		if strings.HasSuffix(phase, "Up") {
+			return phase + ` { ["prepare"] {} }`
+		}
+		return phase + ` { "prepare" }`
+	}
 	load := func(job, hooks string) (*DillConfig, error) {
 		source := fmt.Sprintf(`amends "file://%s"
-config {
-  jobs { ["prepare"] { image = "alpine"; command = List("true"); %s } }
-  services { ["web"] { image = "nginx"; hooks { %s { new { job = "prepare" } } } } }
-}
-`, schema, job, hooks)
+jobs { ["prepare"] { image = "alpine"; command { "true" }; %s } }
+services { ["web"] { image = "nginx"; restart = "no"; hooks { %s } } }
+`, schema, job, hook(hooks))
 		path := filepath.Join(t.TempDir(), "compose.pkl")
 		if err := os.WriteFile(path, []byte(source), 0600); err != nil {
 			t.Fatal(err)

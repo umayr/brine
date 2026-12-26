@@ -11,7 +11,6 @@ import (
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/pkl"
 )
 
@@ -170,7 +169,7 @@ func refusal(why agentapi.ProjectRefusal, project string) error {
 
 func convertDescription(d *agentapi.DescribeProjectResponse, name, engine string) (Running, error) {
 	var none Running
-	options := host.ComposeOptions{Name: name, Engine: engine, VariablePrefix: configvars.Prefix,
+	options := host.ComposeOptions{Name: name, Engine: engine,
 		Environment: map[string]map[string]string{}, Comments: d.GetNotes()}
 	for service, values := range d.GetEnvironment() {
 		options.Environment[service] = values.GetValues()

@@ -23,6 +23,7 @@ func button(t *testing.T, body, id string) string {
 // Start, restart and teardown of a host stack are offered when the host lists
 // them, and each is planned on the host and reviewed before it is sent.
 func TestHostStackStartRestartAndTeardownAreReviewed(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
@@ -51,6 +52,7 @@ func TestHostStackStartRestartAndTeardownAreReviewed(t *testing.T) {
 
 // A down's review says what it removes and what it keeps.
 func TestHostDownSaysWhatItKeeps(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	review := r.post("/web/stacks/web/host/plan", url.Values{"action": {"down"}}).Body.String()
@@ -62,6 +64,7 @@ func TestHostDownSaysWhatItKeeps(t *testing.T) {
 // A teardown is sent only with the stack's exact name typed in the review, and
 // the server checks it, whatever the page does.
 func TestHostTeardownNeedsTheExactStackName(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	w := r.post("/web/stacks/web/host/plan", url.Values{"action": {"teardown"}})
@@ -88,9 +91,10 @@ func TestHostTeardownNeedsTheExactStackName(t *testing.T) {
 // Start, restart and teardown use the project, so they are gated on the engine
 // as deploying is; stop and down are not.
 func TestHostStartRestartAndTeardownFollowTheEngineGate(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.dir.Listed[0].Description = describedAs(agentapi.EngineKind_ENGINE_KIND_PODMAN)
-	testutil.Create(t, r.store, "dock", "amends \"x\"\nconfig {\n  engine = \"docker\"\n}\n")
+	testutil.Create(t, r.store, "dock", "amends \"x\"\nengine = \"docker\"\n")
 	testutil.OK(t, r.store.SetHost("dock", "h1"))
 	body := r.do("GET", "/stacks/dock", r.session, nil).Body.String()
 	for _, id := range []string{"host-start-button", "host-restart-button", "host-teardown-button"} {
@@ -108,6 +112,7 @@ func TestHostStartRestartAndTeardownFollowTheEngineGate(t *testing.T) {
 // A local stack, with local deploys on, reviews start, restart and teardown
 // through Brine's own agent and runs none of them on the dill program.
 func TestLocalStackStartRestartAndTeardownGoThroughTheAgent(t *testing.T) {
+	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	r.host.Existing = []*agentapi.Container{{Id: "c1", Name: "web-app", Stack: "web", State: "running"}}
 	body := r.page("/stacks/web")

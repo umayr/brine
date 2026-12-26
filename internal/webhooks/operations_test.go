@@ -12,6 +12,7 @@ import (
 )
 
 func TestOperationJournalRecoversWithoutReplay(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	ep := subscribe(t, s, "operation.accepted", "operation.started", "operation.outcome_unknown", "operation.completed", "operation.rejected")
@@ -48,6 +49,7 @@ func TestOperationJournalRecoversWithoutReplay(t *testing.T) {
 	}
 }
 func TestOutcomePersistsWhenDeliveryQueueFull(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 1)
 	ep := subscribe(t, s, "operation.accepted", "operation.started", "operation.completed")
@@ -80,6 +82,7 @@ func TestOutcomePersistsWhenDeliveryQueueFull(t *testing.T) {
 // However often the journal is reconciled, an operation publishes one accepted,
 // one started and one terminal event, whatever its action is named.
 func TestOperationPublishesEachEventOnce(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"update", "job", "an-action-no-one-listed"} {
 		t.Run(action, func(t *testing.T) {
 			s := testService(t, 10)
@@ -116,6 +119,7 @@ func TestOperationPublishesEachEventOnce(t *testing.T) {
 }
 
 func TestRecoveryPreservesDurablyKnownOutcome(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
@@ -142,6 +146,7 @@ func TestRecoveryPreservesDurablyKnownOutcome(t *testing.T) {
 	}
 }
 func TestAdmissionDenialHasDurableLifecycleEvent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	ep := subscribe(t, s, "operation.rejected")
@@ -162,6 +167,7 @@ func TestAdmissionDenialHasDurableLifecycleEvent(t *testing.T) {
 }
 
 func TestPlanRecoveryNeverInventsRuntimeEffects(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	ctx := context.Background()
 	event := testEvent("op_plan_interrupted")
@@ -183,6 +189,7 @@ func TestPlanRecoveryNeverInventsRuntimeEffects(t *testing.T) {
 // A sent request is journaled as started in one write, so a restart before its
 // outcome is unknown, never rejected.
 func TestSentOperationRecoversAsUnknown(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	ctx := context.Background()
 	event := testEvent("op_sent_interrupted")
@@ -200,6 +207,7 @@ func TestSentOperationRecoversAsUnknown(t *testing.T) {
 }
 
 func TestUnknownQueueDispositionPreservesReceivedOutcome(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
 	d := &testDispatcher{execute: func(Trigger, IncomingRequest) TriggerResult {
@@ -222,6 +230,7 @@ func TestUnknownQueueDispositionPreservesReceivedOutcome(t *testing.T) {
 }
 
 func TestGitDerivedEventsRetainReportedChangeAndUnknownAxes(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"operation.completed", "operation.outcome_unknown"} {
 		t.Run(kind, func(t *testing.T) {
 			ctx := context.Background()

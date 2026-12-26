@@ -15,6 +15,7 @@ import (
 // A failed check is part of a Plan and declines its Apply, and a repeated
 // request ID says what failed.
 func TestApplyDeclinesAFailedCheck(t *testing.T) {
+	t.Parallel()
 	engine := newFakeEngine(t)
 	engine.set(func() {
 		engine.containers = []any{map[string]any{
@@ -29,7 +30,7 @@ func TestApplyDeclinesAFailedCheck(t *testing.T) {
 	root := project(t, map[string]string{
 		"dill.pkl": string(schema),
 		"main.pkl": `amends "dill.pkl"
-config { services { ["web"] { image = "busybox"; ports { new { target = 80; published = 8080 } } } } }
+services { ["web"] { image = "busybox"; restart = "no"; ports { ["web"] { target = 80; published = 8080 } } } }
 `,
 	})
 	pkl := pklOptions(t)

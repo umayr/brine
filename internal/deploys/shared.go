@@ -17,7 +17,7 @@ import (
 // repository is dill.Runner.Repository.
 func (s *Service) repository(ctx context.Context, name string) (*dill.Repository, error) {
 	stack, err := s.stacks.Get(name)
-	if err != nil || stack.Git == nil || stack.Git.Folder == "" || s.git == nil {
+	if err != nil || stack.Git == nil || stack.Git.Folder == "" {
 		return nil, err
 	}
 	repo, err := s.stacks.RepoDir(name)
@@ -62,9 +62,6 @@ func (s *Service) shared(ctx context.Context, stack *store.Stack, repo string, f
 	if !leaves {
 		return nil, own, nil
 	}
-	if s.dill == nil {
-		return nil, nil, errors.New("the files it imports from its repository cannot be listed")
-	}
 	shared, err = s.dill.Shared(ctx, stack.PklPath)
 	return shared, own, err
 }
@@ -94,4 +91,36 @@ func (s *Service) sharedNames(ctx context.Context, repo string) ([]string, error
 		}
 	}
 	return slices.Sorted(maps.Keys(shared)), nil
+}
+
+// RepositoryModules are Modules, and those that the stack's recipe imports from
+// its repository outside its folder, such as a template: each by its path from
+// the top of the repository. folder is the stack's there. Where what it imports
+// cannot be listed, modules holds the folder's, with the error. Nothing is
+// evaluated.
+func (s *Service) RepositoryModules(ctx context.Context, name string, read func(stack, file string) (string, error)) (modules map[string]string, folder string, err error) {
+	stack, err := s.stacks.Get(name)
+	if err != nil {
+		return nil, "", err
+	}
+	own, err := Modules(s.stacks, name, read)
+	if err != nil {
+		return nil, "", err
+	}
+	if stack.Git == nil || stack.Git.Folder == "" {
+		return own, "", nil
+	}
+	folder, modules = stack.Git.Folder, map[string]string{}
+	for file, text := range own {
+		modules[path.Join(folder, file)] = text
+	}
+	repo, err := s.stacks.RepoDir(name)
+	if err != nil {
+		return modules, folder, err
+	}
+	shared, _, err := s.shared(ctx, stack, repo, slices.Collect(maps.Keys(own)))
+	for at, text := range shared {
+		modules[at] = string(text)
+	}
+	return modules, folder, err
 }

@@ -95,7 +95,7 @@ func (f *applyFixture) recipeWith(extra string, services map[string]string) {
 	for name, service := range services {
 		body = append(body, fmt.Sprintf("[%q] { %s }", name, service))
 	}
-	text := "amends \"dill.pkl\"\nconfig { engine = \"" + f.env + "\"; " + extra + " services {\n" + strings.Join(body, "\n") + "\n} }\n"
+	text := "amends \"dill.pkl\"\nengine = \"" + f.env + "\"; " + extra + " services {\n" + strings.Join(body, "\n") + "\n}\n"
 	if err := os.WriteFile(filepath.Join(f.root, "main.pkl"), []byte(text), 0o600); err != nil {
 		f.t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func serviceResult(res host.Result, service string) *host.ResourceResult {
 const applyImage = "docker.io/library/busybox:1.36"
 
 func sleeper(extra string) string {
-	return `image = "` + applyImage + `"; pullPolicy = "missing"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"); environment { ["K"] = read("env:VALUE") } ` + extra
+	return `image = "` + applyImage + `"; pullPolicy = "missing"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }; environment { ["K"] = read("env:VALUE") } ` + extra
 }
 
 // Apply runs a reviewed up on a real engine and records what it did.
@@ -279,7 +279,7 @@ func TestHostApplyFailures(t *testing.T) {
 
 	// A service that never becomes healthy fails the request. The service
 	// started before it stays, as dill up leaves it.
-	f.recipe(map[string]string{"web": sleeper(""), "sick": sleeper(`healthcheck { test = new ExecTest { argv { "false" } }; interval = 1.s; retries = 1 }`)})
+	f.recipe(map[string]string{"web": sleeper(""), "sick": sleeper(`healthcheck { test { "false" }; timeout = null; startPeriod = null; interval = 1.s; retries = 1 }`)})
 	r.Timeout = 8 * time.Second
 	p = f.plan(r)
 	res, err = f.h.Apply(f.ctx, host.ApplyRequest{RequestID: f.id(), Request: r, Digest: p.Digest}, nil)

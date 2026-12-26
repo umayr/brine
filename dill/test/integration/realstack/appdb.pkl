@@ -3,63 +3,59 @@ amends "dill.pkl"
 local stack = read("env:RS_STACK")
 local stackEngine = read("env:RS_ENGINE") as "docker" | "podman"
 local busybox = "docker.io/library/busybox:1.36"
-local forever = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
+local forever = new Listing { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
 
 local postgres = "docker.io/library/postgres:17-alpine"
 
-local function sql(statement: String): List<String> =
-  List(
-    "sh",
-    "-c",
-    "until pg_isready -q -h db -U postgres; do sleep 1; done; psql -h db -U postgres -v ON_ERROR_STOP=1 -c '\(statement)'",
-  )
+local function sql(statement: String): Listing<String> = new Listing {
+  "sh"
+  "-c"
+  "until pg_isready -q -h db -U postgres; do sleep 1; done; psql -h db -U postgres -v ON_ERROR_STOP=1 -c '\(statement)'"
+}
 
-config {
-  name = stack
-  engine = stackEngine
-  volumes {
-    ["pgdata"] {}
-    ["appdata"] { name = "\(stack)-appdata" }
+name = stack
+engine = stackEngine
+volumes {
+  ["pgdata"] {}
+  ["appdata"] { engineName = "\(stack)-appdata" }
+}
+jobs {
+  ["init"] {
+    image = postgres
+    dependsOn { "db" }
+    environment { ["PGPASSWORD"] = "synthetic-only" }
+    command =
+      sql(
+        "create table if not exists init_runs (at timestamptz default now()); insert into init_runs default values",
+      )
   }
-  jobs {
-    ["init"] {
-      image = postgres
-      dependsOn { "db" }
-      environment { ["PGPASSWORD"] = "synthetic-only" }
-      command =
-        sql(
-          "create table if not exists init_runs (at timestamptz default now()); insert into init_runs default values",
-        )
-    }
-    ["migrate"] {
-      image = postgres
-      trigger = "manual"
-      dependsOn { "db" }
-      environment { ["PGPASSWORD"] = "synthetic-only" }
-      command = sql("create table if not exists notes (body text)")
+  ["migrate"] {
+    image = postgres
+    trigger = "manual"
+    dependsOn { "db" }
+    environment { ["PGPASSWORD"] = "synthetic-only" }
+    command = sql("create table if not exists notes (body text)")
+  }
+}
+services {
+  ["db"] {
+    image = postgres
+    environment { ["POSTGRES_PASSWORD"] = "synthetic-only" }
+    mounts { ["/var/lib/postgresql/data"] { volume = "pgdata" } }
+    healthcheck {
+      test { "pg_isready"; "-h"; "127.0.0.1"; "-U"; "postgres" }
+      startPeriod = null
+      interval = 1.s
+      timeout = 3.s
+      retries = 60
     }
   }
-  services {
-    ["db"] {
-      image = postgres
-      environment { ["POSTGRES_PASSWORD"] = "synthetic-only" }
-      mounts { new VolumeMount { volume = "pgdata"; target = "/var/lib/postgresql/data" } }
-      restart = "unless-stopped"
-      healthcheck {
-        test = new ExecTest { argv { "pg_isready"; "-h"; "127.0.0.1"; "-U"; "postgres" } }
-        interval = 1.s
-        timeout = 3.s
-        retries = 60
-      }
-    }
-    ["app"] {
-      image = busybox
-      command = forever
-      environment { ["APP_VERSION"] = read?("env:RS_VERSION") ?? "one" }
-      mounts { new VolumeMount { volume = "appdata"; target = "/data" } }
-      restart = "unless-stopped"
-      dependsOn { new Dependency { service = "db"; condition = "healthy" } }
-      hooks { beforeUp { new { job = "init" }; new { job = "migrate" } } }
-    }
+  ["app"] {
+    image = busybox
+    command = forever
+    environment { ["APP_VERSION"] = read?("env:RS_VERSION") ?? "one" }
+    mounts { ["/data"] { volume = "appdata" } }
+    dependsOn { ["db"] { condition = "healthy" } }
+    hooks { beforeUp { ["init"] {}; ["migrate"] {} } }
   }
 }

@@ -39,9 +39,13 @@ import (
 const (
 	proposeSchema = `module schema
 class Service { image: String }
-class Config { name: String = "app"; engine: String = "docker"; services: Mapping<String, Service> = new {} }
-config: Config
-output { renderer = new JsonRenderer {} }
+name: String = "app"
+engine: String = "docker"
+services: Mapping<String, Service> = new {}
+output {
+  value = new Dynamic { config = new Dynamic { name = module.name; engine = module.engine; services = module.services } }
+  renderer = new JsonRenderer {}
+}
 `
 	givenValue = "value-given-to-app"
 	otherValue = "value-of-another-stack"
@@ -50,7 +54,7 @@ output { renderer = new JsonRenderer {} }
 )
 
 func proposeRecipe(image string) string {
-	return "amends \"schema.pkl\"\nconfig { services { [\"web\"] { image = " + image + " } } }\n"
+	return "amends \"schema.pkl\"\nservices { [\"web\"] { image = " + image + " } }\n"
 }
 
 // proposeHost is a host with containers of two stacks that plans drafts.
@@ -138,7 +142,7 @@ func newProposeRigWith(t *testing.T, prepare func(*classFixture)) *proposeRig {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"app", "other"} {
-		if _, err := rig.stacks.CreateFiles(name, "compose.pkl", map[string]string{"compose.pkl": proposeRecipe(`read("env:BRINE_VAR_IMAGE")`), "schema.pkl": proposeSchema}); err != nil {
+		if _, err := rig.stacks.CreateFiles(name, "compose.pkl", map[string]string{"compose.pkl": proposeRecipe(`read("env:DILL_VAR_IMAGE")`), "schema.pkl": proposeSchema}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -303,6 +307,7 @@ func draftOf(stack string, files map[string]string) map[string]any {
 
 // A draft goes from the agent to the host's plan and changes nothing on the way.
 func TestAnAgentReadsSavesChecksAndPlans(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), Logs: true})
 	before := treeOf(t, filepath.Join(rig.dir, "stacks"))
@@ -330,7 +335,7 @@ func TestAnAgentReadsSavesChecksAndPlans(t *testing.T) {
 		t.Fatal(logs)
 	}
 
-	files := map[string]string{"compose.pkl": proposeRecipe(`read("env:BRINE_VAR_IMAGE")`) + "// " + draftText + "\n"}
+	files := map[string]string{"compose.pkl": proposeRecipe(`read("env:DILL_VAR_IMAGE")`) + "// " + draftText + "\n"}
 	in := draftOf("app", files)
 	in["source_digest"], in["note"] = read.Digest, "a note"
 	if got := rig.ok(token, "POST", "/api/agent/check", in); got["valid"] != true || strings.Contains(fmt.Sprint(got), givenValue) || !strings.Contains(fmt.Sprint(got["asks_for"]), "<IMAGE>") {
@@ -406,6 +411,7 @@ func treeOf(t *testing.T, dir string) string {
 // Every way to another stack is refused alike: by its name, by a draft for it
 // and by its container, over REST and over MCP.
 func TestAnAgentReachesNoOtherStack(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	rig.mcpOn(allTools()...)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), Logs: true})
@@ -485,6 +491,7 @@ func TestAnAgentReachesNoOtherStack(t *testing.T) {
 
 // Logs are allowed twice: by the token, and for MCP by the tool's switch.
 func TestReadingLogsNeedsTheTokensRight(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	rig.mcpOn(allTools()...)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
@@ -511,6 +518,7 @@ func TestReadingLogsNeedsTheTokensRight(t *testing.T) {
 
 // Whatever a draft tries to reach stays out of every answer.
 func TestADraftReachesNothing(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
 	outside := filepath.Join(t.TempDir(), "secret")
@@ -526,13 +534,13 @@ func TestADraftReachesNothing(t *testing.T) {
 		"file":               `read("file://` + outside + `").text`,
 		"optional file":      `read?("file://` + outside + `")?.text ?? "none"`,
 		"parent":             `read("../../../../../../../../../../` + outside + `").text`,
-		"another variable":   `read("env:BRINE_VAR_UNREAD")`,
-		"a global variable":  `read?("env:BRINE_VAR_GLOBAL") ?? "none"`,
+		"another variable":   `read("env:DILL_VAR_UNREAD")`,
+		"a global variable":  `read?("env:DILL_VAR_GLOBAL") ?? "none"`,
 		"the server's":       `read?("env:HOME") ?? "none"`,
 		"all variables":      `read*("env:**").toString()`,
-		"package by a value": `import*("package://` + address + `/x@1.0.0#/*.pkl").toString() + read("env:BRINE_VAR_IMAGE")`,
-		"import from value":  `read("package://` + address + `/\(read("env:BRINE_VAR_IMAGE"))@1.0.0#/x").text`,
-		"error text":         `throw("it is " + read("env:BRINE_VAR_IMAGE"))`,
+		"package by a value": `import*("package://` + address + `/x@1.0.0#/*.pkl").toString() + read("env:DILL_VAR_IMAGE")`,
+		"import from value":  `read("package://` + address + `/\(read("env:DILL_VAR_IMAGE"))@1.0.0#/x").text`,
+		"error text":         `throw("it is " + read("env:DILL_VAR_IMAGE"))`,
 		"a property":         `read?("prop:pkl.outputFormat") ?? "none"`,
 	} {
 		in := draftOf("app", map[string]string{"compose.pkl": proposeRecipe(image)})
@@ -555,7 +563,7 @@ func TestADraftReachesNothing(t *testing.T) {
 	default:
 	}
 	// A variable the saved source does not read is named, never given.
-	got := rig.ok(token, "POST", "/api/agent/check", draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`read("env:BRINE_VAR_UNREAD")`)}))
+	got := rig.ok(token, "POST", "/api/agent/check", draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`read("env:DILL_VAR_UNREAD")`)}))
 	if got["valid"] != false || fmt.Sprint(got["variables_not_given"]) != "[UNREAD]" {
 		t.Error(got)
 	}
@@ -570,6 +578,7 @@ func TestADraftReachesNothing(t *testing.T) {
 // A waiting draft is in nothing that deploys: not in the stack's source, nor in
 // what a deploy sends, nor in the list of stacks.
 func TestAWaitingDraftIsNoSource(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), New: true})
 	read := func() string {
@@ -635,6 +644,7 @@ func TestAWaitingDraftIsNoSource(t *testing.T) {
 // The log names the token, the call and the stack, and holds nothing of what was
 // sent or answered.
 func TestAgentCallsAreRecordedWithoutContents(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	rig.mcpOn(allTools()...)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), Logs: true})
@@ -677,6 +687,7 @@ func TestAgentCallsAreRecordedWithoutContents(t *testing.T) {
 }
 
 func TestAgentLimits(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
 	big := strings.Repeat("x", drafts.MaxBytes)

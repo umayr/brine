@@ -33,11 +33,9 @@ func TestImageLockCLIContract(t *testing.T) {
 	}
 	projectWith := func(image string) {
 		write(project, fmt.Sprintf(`amends %q
-config {
- name = "lock-test"
- services { ["web"] { image = %q } }
- jobs { ["check"] { image = %q; command = List("true") } }
-}
+name = "lock-test"
+ services { ["web"] { image = %q; restart = "no" } }
+ jobs { ["check"] { image = %q; command { "true" } } }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), image, job))
 	}
 	projectWith(web)

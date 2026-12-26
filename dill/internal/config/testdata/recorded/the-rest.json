@@ -1,0 +1,636 @@
+{
+  "volumes": {
+    "state": {
+      "ownership": "managed"
+    }
+  },
+  "networks": [
+    {
+      "name": "lan",
+      "ownership": "managed",
+      "driver": "macvlan",
+      "parent": "eth0",
+      "mode": "bridge",
+      "ipv4": {
+        "subnet": "192.168.7.0/24",
+        "gateway": "192.168.7.1",
+        "ipRange": "192.168.7.128/25"
+      },
+      "ipv6": {
+        "subnet": "fd00:7::/64",
+        "gateway": "fd00:7::1"
+      }
+    },
+    {
+      "name": "vlan",
+      "ownership": "managed",
+      "driver": "ipvlan",
+      "parent": "eth0.20",
+      "mode": "l2",
+      "ipv4": {
+        "subnet": "10.20.0.0/16",
+        "gateway": "10.20.0.1"
+      }
+    },
+    {
+      "name": "plain",
+      "ownership": "managed",
+      "engineName": "rest-plain",
+      "driver": "bridge"
+    }
+  ],
+  "name": "rest",
+  "secrets": [
+    {
+      "name": "token"
+    }
+  ],
+  "services": {
+    "bridged": {
+      "hooks": null,
+      "secrets": [],
+      "image": "busybox",
+      "containerName": "",
+      "restart": "no",
+      "restartRetries": null,
+      "pullPolicy": "missing",
+      "environment": null,
+      "mounts": null,
+      "ports": [
+        {
+          "target": 443,
+          "published": 8443,
+          "protocol": "tcp",
+          "hostIp": "127.0.0.1"
+        }
+      ],
+      "labels": null,
+      "dependsOn": null,
+      "command": null,
+      "networkMode": "bridge",
+      "healthcheck": null,
+      "user": "",
+      "init": null,
+      "capAdd": null,
+      "devices": null,
+      "gpus": null,
+      "cpuset": null,
+      "memLimit": null,
+      "memReservation": null,
+      "cpus": null,
+      "cpuShares": null,
+      "pidsLimit": null,
+      "readOnlyRootFilesystem": false,
+      "groupAdd": null,
+      "platform": "",
+      "workingDir": "",
+      "extraHosts": null,
+      "logging": null,
+      "capDrop": null,
+      "noNewPrivileges": false,
+      "pidMode": "",
+      "hostname": "",
+      "stopSignal": "",
+      "stopGracePeriod": null,
+      "ulimits": null,
+      "sysctls": null,
+      "tty": false,
+      "stdinOpen": false,
+      "shmSize": null,
+      "dns": null,
+      "dnsSearch": null,
+      "dnsOptions": null
+    },
+    "guest": {
+      "hooks": null,
+      "secrets": [],
+      "image": "busybox",
+      "containerName": "",
+      "restart": "no",
+      "restartRetries": null,
+      "pullPolicy": "missing",
+      "environment": null,
+      "mounts": null,
+      "ports": null,
+      "labels": null,
+      "command": null,
+      "networkOwner": "owner",
+      "networkMode": "",
+      "healthcheck": null,
+      "user": "",
+      "init": null,
+      "capAdd": null,
+      "devices": null,
+      "gpus": [
+        "0",
+        "1"
+      ],
+      "cpuset": [
+        "0-1",
+        4
+      ],
+      "memLimit": null,
+      "memReservation": null,
+      "cpus": null,
+      "cpuShares": null,
+      "pidsLimit": null,
+      "readOnlyRootFilesystem": false,
+      "groupAdd": null,
+      "platform": "",
+      "workingDir": "",
+      "extraHosts": null,
+      "logging": null,
+      "capDrop": null,
+      "noNewPrivileges": false,
+      "pidMode": "",
+      "hostname": "",
+      "stopSignal": "",
+      "stopGracePeriod": null,
+      "ulimits": null,
+      "sysctls": null,
+      "tty": false,
+      "stdinOpen": false,
+      "shmSize": null,
+      "dns": null,
+      "dnsSearch": null,
+      "dnsOptions": null,
+      "dependsOn": [
+        {
+          "onReplace": "recreate",
+          "service": "owner",
+          "condition": "ready"
+        }
+      ]
+    },
+    "hooked": {
+      "hooks": {
+        "beforeUp": [
+          {
+            "job": "second",
+            "onChange": "createOrReplace"
+          },
+          {
+            "job": "first",
+            "onChange": "create"
+          }
+        ],
+        "afterUp": [
+          {
+            "job": "after",
+            "onChange": "replace"
+          },
+          {
+            "job": "first",
+            "onChange": "createOrReplace"
+          }
+        ],
+        "beforeDown": [
+          {
+            "job": "after"
+          },
+          {
+            "job": "first"
+          }
+        ],
+        "afterDown": [
+          {
+            "job": "first"
+          }
+        ]
+      },
+      "secrets": [],
+      "image": "busybox",
+      "containerName": "",
+      "restart": "no",
+      "restartRetries": null,
+      "pullPolicy": "missing",
+      "environment": null,
+      "mounts": [
+        {
+          "type": "bind",
+          "source": "../shared",
+          "target": "/shared",
+          "readOnly": false,
+          "relabel": "private",
+          "owner": {
+            "uid": 10,
+            "gid": 11
+          }
+        },
+        {
+          "type": "bind",
+          "source": "/srv/marked",
+          "target": "/marked",
+          "readOnly": false,
+          "relabel": "shared",
+          "expect": {
+            "id": "disk",
+            "file": ".mark"
+          }
+        },
+        {
+          "type": "tmpfs",
+          "target": "/run",
+          "mode": 1023,
+          "noexec": false,
+          "nosuid": false,
+          "nodev": false
+        }
+      ],
+      "ports": null,
+      "labels": null,
+      "dependsOn": null,
+      "command": null,
+      "networkMode": "",
+      "networks": [
+        {
+          "network": "lan",
+          "aliases": [],
+          "ipv4Address": "192.168.7.10",
+          "ipv6Address": "fd00:7::10",
+          "macAddress": "02:42:ac:11:00:02"
+        },
+        {
+          "network": "vlan",
+          "aliases": [],
+          "ipv4Address": "10.20.0.5"
+        },
+        {
+          "network": "plain",
+          "aliases": []
+        }
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "true"
+        ],
+        "interval": null,
+        "timeout": null,
+        "retries": null,
+        "startPeriod": null
+      },
+      "user": "",
+      "init": null,
+      "capAdd": null,
+      "devices": null,
+      "gpus": "all",
+      "cpuset": null,
+      "memLimit": null,
+      "memReservation": null,
+      "cpus": null,
+      "cpuShares": null,
+      "pidsLimit": null,
+      "readOnlyRootFilesystem": false,
+      "groupAdd": null,
+      "platform": "",
+      "workingDir": "",
+      "extraHosts": null,
+      "logging": {
+        "driver": "journald",
+        "maxSize": null,
+        "maxFile": null,
+        "compress": null
+      },
+      "capDrop": null,
+      "noNewPrivileges": false,
+      "pidMode": "",
+      "hostname": "",
+      "stopSignal": "",
+      "stopGracePeriod": {
+        "value": 0,
+        "unit": "s"
+      },
+      "ulimits": null,
+      "sysctls": null,
+      "tty": false,
+      "stdinOpen": false,
+      "shmSize": null,
+      "dns": null,
+      "dnsSearch": null,
+      "dnsOptions": null
+    },
+    "owner": {
+      "hooks": null,
+      "snapshot": {
+        "image": "busybox",
+        "save": [
+          "save"
+        ],
+        "restore": [
+          "restore"
+        ],
+        "remove": [
+          "remove",
+          ""
+        ],
+        "user": "1000",
+        "pullPolicy": "always",
+        "environment": {
+          "WHERE": "there"
+        },
+        "mounts": [
+          {
+            "type": "volume",
+            "volume": "state",
+            "target": "/state",
+            "readOnly": false
+          }
+        ],
+        "secrets": [
+          {
+            "name": "token",
+            "target": "/run/secrets/key",
+            "uid": 5,
+            "gid": 6,
+            "mode": 288
+          }
+        ],
+        "saveWhile": "stopped",
+        "keep": {
+          "age": {
+            "value": 172800,
+            "unit": "s"
+          }
+        }
+      },
+      "secrets": [],
+      "image": "busybox",
+      "containerName": "",
+      "restart": "always",
+      "restartRetries": null,
+      "pullPolicy": "missing",
+      "environment": null,
+      "mounts": null,
+      "ports": [
+        {
+          "target": 5000,
+          "published": 0,
+          "protocol": "sctp",
+          "hostIp": "::1"
+        },
+        {
+          "target": 80,
+          "published": 8080,
+          "protocol": "tcp"
+        }
+      ],
+      "labels": null,
+      "dependsOn": null,
+      "command": null,
+      "networkMode": "",
+      "healthcheck": {
+        "test": [
+          "NONE"
+        ],
+        "interval": null,
+        "timeout": null,
+        "retries": null,
+        "startPeriod": null
+      },
+      "user": "",
+      "init": null,
+      "capAdd": null,
+      "devices": null,
+      "gpus": null,
+      "cpuset": null,
+      "memLimit": null,
+      "memReservation": null,
+      "cpus": null,
+      "cpuShares": null,
+      "pidsLimit": null,
+      "readOnlyRootFilesystem": false,
+      "groupAdd": null,
+      "platform": "",
+      "workingDir": "",
+      "extraHosts": null,
+      "logging": null,
+      "capDrop": null,
+      "noNewPrivileges": false,
+      "pidMode": "",
+      "hostname": "",
+      "stopSignal": "",
+      "stopGracePeriod": null,
+      "ulimits": null,
+      "sysctls": null,
+      "tty": false,
+      "stdinOpen": false,
+      "shmSize": null,
+      "dns": null,
+      "dnsSearch": null,
+      "dnsOptions": null
+    },
+    "quiet": {
+      "hooks": null,
+      "secrets": [],
+      "image": "busybox",
+      "containerName": "",
+      "restart": "no",
+      "restartRetries": null,
+      "pullPolicy": "missing",
+      "environment": null,
+      "mounts": null,
+      "ports": null,
+      "labels": null,
+      "dependsOn": null,
+      "command": [
+        "sh",
+        "-c",
+        ""
+      ],
+      "networkMode": "none",
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "true"
+        ],
+        "interval": null,
+        "timeout": {
+          "value": 2,
+          "unit": "min"
+        },
+        "retries": null,
+        "startPeriod": null
+      },
+      "user": "",
+      "init": null,
+      "capAdd": null,
+      "devices": null,
+      "gpus": 2,
+      "cpuset": null,
+      "memLimit": null,
+      "memReservation": null,
+      "cpus": null,
+      "cpuShares": null,
+      "pidsLimit": null,
+      "readOnlyRootFilesystem": false,
+      "groupAdd": null,
+      "platform": "",
+      "workingDir": "",
+      "extraHosts": null,
+      "logging": {
+        "driver": "none",
+        "maxSize": null,
+        "maxFile": null,
+        "compress": null
+      },
+      "capDrop": null,
+      "noNewPrivileges": false,
+      "pidMode": "",
+      "hostname": "",
+      "stopSignal": "",
+      "stopGracePeriod": null,
+      "ulimits": null,
+      "sysctls": null,
+      "tty": false,
+      "stdinOpen": false,
+      "shmSize": null,
+      "dns": null,
+      "dnsSearch": null,
+      "dnsOptions": null
+    }
+  },
+  "jobs": {
+    "after": {
+      "image": "busybox",
+      "command": [
+        "true"
+      ],
+      "environment": {
+        "A": "1",
+        "Z": "26"
+      },
+      "volumes": null,
+      "user": "1:1",
+      "pullPolicy": "missing",
+      "dependsOn": [
+        "owner"
+      ],
+      "afterJobs": null,
+      "capDrop": [
+        "ALL"
+      ],
+      "noNewPrivileges": true,
+      "timeout": {
+        "value": 30,
+        "unit": "s"
+      },
+      "mounts": [
+        {
+          "type": "volume",
+          "volume": "state",
+          "target": "/state",
+          "readOnly": true
+        },
+        {
+          "type": "bind",
+          "source": "/srv/in",
+          "target": "/in",
+          "readOnly": true,
+          "propagation": "rslave",
+          "expect": {
+            "id": "in",
+            "file": ".dill-storage"
+          }
+        },
+        {
+          "type": "tmpfs",
+          "target": "/tmp",
+          "size": 4194304,
+          "mode": 448,
+          "noexec": true,
+          "nosuid": true,
+          "nodev": true
+        }
+      ],
+      "secrets": [
+        {
+          "name": "token",
+          "target": "/run/secrets/token",
+          "uid": 0,
+          "gid": 7,
+          "mode": 256
+        }
+      ]
+    },
+    "first": {
+      "image": "busybox",
+      "command": [
+        "true"
+      ],
+      "environment": null,
+      "volumes": null,
+      "user": "",
+      "pullPolicy": "never",
+      "dependsOn": null,
+      "afterJobs": null
+    },
+    "second": {
+      "image": "busybox",
+      "command": [
+        "echo",
+        ""
+      ],
+      "entrypoint": [
+        "sh",
+        "-c"
+      ],
+      "environment": {
+        "A": "1",
+        "B": "2"
+      },
+      "volumes": null,
+      "user": "",
+      "pullPolicy": "missing",
+      "dependsOn": null,
+      "afterJobs": [
+        "first"
+      ],
+      "trigger": "manual",
+      "successExitCodes": [
+        0,
+        2
+      ],
+      "attempts": 3,
+      "mounts": [
+        {
+          "type": "tmpfs",
+          "target": "/scratch",
+          "size": 8388608,
+          "noexec": true,
+          "nosuid": true,
+          "nodev": true
+        },
+        {
+          "type": "bind",
+          "source": "./data",
+          "target": "/data",
+          "readOnly": true
+        },
+        {
+          "type": "volume",
+          "volume": "state",
+          "target": "/state",
+          "readOnly": true
+        }
+      ],
+      "secrets": [
+        {
+          "name": "token",
+          "target": "/run/secrets/token",
+          "uid": 0,
+          "gid": 0,
+          "mode": 256
+        }
+      ]
+    }
+  }
+}
+{
+  "bridged": "9039bd7a6cc9d9f7bd5133d3c283c82d08008468f0c096e789211df2f825b2f1",
+  "guest": "84ef402b51cf6108a3aff3edb0ba661cd0d92c2bb460ad6d2170f551ffc8cd98",
+  "hooked": "7cb6d1469b237c64bbc267392ffc0908f43f409fe4f30e54646d151b72a9f686",
+  "owner": "7e248236eaeee90414899cf5ca4bf552bd036f9e3815bc8e354dc55bd2d8df67",
+  "quiet": "be0401f0b40951eb4ca41dd12811d947e56ff53f864b3f800f811102df25e4a1"
+}
+dill.down-hooks-sha256 of hooked: d890aa34e02d17313c2a98f2d11dfff76f9bfcac59bd2f3e1613510831c70ca2

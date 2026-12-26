@@ -42,20 +42,19 @@ func (s probeStack) change(t *testing.T, app string) {
 func (s probeStack) write(t *testing.T, app, dep, top string) {
 	t.Helper()
 	body := fmt.Sprintf(`amends %q
-config {
-  name = %q
-  engine = %q
-  %s
-  services {
-    ["dep"] {
-      image = "docker.io/library/busybox:1.36"; pullPolicy = "missing"; command = List("sleep", "300")
-      %s
-    }
-    ["app"] {
-      command = List("sleep", "300")
-      dependsOn { new Dependency { service = "dep" } }
-      %s
-    }
+name = %q
+engine = %q
+%s
+services {
+  ["dep"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"; stopGracePeriod = 1.s; command { "sleep"; "300" }
+    %s
+  }
+  ["app"] {
+    stopGracePeriod = 1.s; command = new Listing { "sleep"; "300" }
+    dependsOn { ["dep"] {} }
+    %s
   }
 }
 `, filepath.ToSlash(filepath.Join(s.root, "dill.pkl")), s.stack, s.engine, top, dep, app)
@@ -111,10 +110,10 @@ func TestConformanceMissingBindSourceStopsBeforeDisruption(t *testing.T) {
 	source := filepath.Join(s.dir, "absent")
 	image := volumeImage(t, s.engine)
 	// The change also needs a new network, which a refused up must not create.
-	s.write(t, fmt.Sprintf(`image = %q; pullPolicy = "never"; mounts { new BindMount { source = %q; target = "/data" } }; networks { new NetworkAttachment { network = "newnet" } }`, image, source),
-		"", `networks { new Network { name = "newnet" } }`)
+	s.write(t, fmt.Sprintf(`image = %q; pullPolicy = "never"; mounts { ["/data"] = new BindMount { source = %q } }; networks { ["newnet"] {} }`, image, source),
+		"", `networks { ["newnet"] {} }`)
 	out := s.refused(t)
-	if !strings.Contains(out, "the engine rejected mounts[0]") || !strings.Contains(out, "app") || strings.Contains(out, source) {
+	if !strings.Contains(out, "the engine rejected mounts[") || !strings.Contains(out, "app") || strings.Contains(out, source) {
 		t.Fatalf("want the service and field without the path: %s", out)
 	}
 	if _, err := os.Stat(source); !os.IsNotExist(err) {
@@ -155,9 +154,9 @@ func TestConformanceProbeLeavesVolumesAlone(t *testing.T) {
 	}
 	const volumes = `volumes { ["kept"] {}; ["fresh"] {} }`
 	// /etc has content in the image, which a create would copy into an empty volume.
-	const mounts = `new VolumeMount { volume = "kept"; target = "/etc" }; new VolumeMount { volume = "fresh"; target = "/fresh"; readOnly = true }`
+	const mounts = `["/etc"] { volume = "kept" }; ["/fresh"] { volume = "fresh"; readOnly = true }`
 	const image = `image = "docker.io/library/busybox:1.36"; `
-	bad := fmt.Sprintf(`new BindMount { source = %q; target = "/absent" }`, filepath.Join(s.dir, "absent"))
+	bad := fmt.Sprintf(`["/absent"] = new BindMount { source = %q }`, filepath.Join(s.dir, "absent"))
 
 	// app is probed successfully, then dep is rejected.
 	s.write(t, image+"mounts { "+mounts+" }", "mounts { "+bad+" }", volumes)

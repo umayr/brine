@@ -14,6 +14,7 @@ import (
 // This test records that fact; it does not endorse it. Changing it changes
 // every deployed hash (see docs/config-hash-policy.md).
 func TestConfigHashIsUnsaltedSHA256OverEnvironmentValues(t *testing.T) {
+	t.Parallel()
 	const value = "SENTINEL-HASH-5d3e8a17c4f2"
 	svc := &Service{Image: "app:1", Environment: map[string]string{"DB_PASSWORD": value, "MODE": "prod"}}
 	payload, err := serviceHashPayload("stack", "web", svc)
@@ -49,6 +50,7 @@ func TestConfigHashIsUnsaltedSHA256OverEnvironmentValues(t *testing.T) {
 // path and ownership on the host never enter the label hash, and the revision
 // does. The environment is still covered, as for any service.
 func TestSecretServiceConfigHashCoversReferencesNotContentOrHostPath(t *testing.T) {
+	t.Parallel()
 	svc := &Service{Image: "app:1", Secrets: []SecretGrant{{Name: "db", Target: "/run/secrets/db", Mode: 256}}}
 	ref := ResolvedSecret{Name: "db", Source: "db-prod", Revision: "r1", Target: "/run/secrets/db", Mode: 256, HostPath: "/private/one", HostUID: 1, HostGID: 1, HostMode: 256}
 	base, err := SecretServiceConfigHash("stack", "web", svc, "lab", []ResolvedSecret{ref})

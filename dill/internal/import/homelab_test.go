@@ -78,7 +78,7 @@ func TestHomelabFiles(t *testing.T) {
 				{Name: name, Engine: "podman"},
 				{Name: name, Engine: "docker", PinVolumes: true, ProjectDir: "/srv/" + name},
 			} {
-				side.EnvFiles, side.VariablePrefix = envFiles(t, name), "BRINE_VAR_"
+				side.EnvFiles = envFiles(t, name)
 				result, err := importer.ConvertReport(strings.NewReader(string(compose)), "dill.pkl", side)
 				var problems importer.Problems
 				if err != nil && !errors.As(err, &problems) {
@@ -139,14 +139,17 @@ func evaluate(t *testing.T, pkl, cache string, schema []byte, result importer.Re
 	variables := map[string]string{}
 	for _, v := range result.Variables {
 		if v.Required {
-			variables["BRINE_VAR_"+v.Name] = "synthetic"
+			variables["DILL_VAR_"+v.Name] = "synthetic"
 		}
 	}
 	for name, value := range result.Values {
-		variables["BRINE_VAR_"+name] = value
+		variables["DILL_VAR_"+name] = value
 		if strings.Contains(string(result.Pkl), value) && strings.Contains(value, "made-up") {
 			t.Errorf("the value of %s is in the recipe", name)
 		}
+	}
+	if out, err := exec.Command(pkl, "format", filepath.Join(dir, "compose.pkl")).CombinedOutput(); err != nil {
+		t.Errorf("pkl format changes the recipe: %v\n%s\nwritten:\n%s", err, out, result.Pkl)
 	}
 	got, err := host.Validate(context.Background(), host.ValidateOptions{PklPath: pkl},
 		host.Recipe{Root: dir, Entrypoint: "compose.pkl", Variables: variables}, nil)

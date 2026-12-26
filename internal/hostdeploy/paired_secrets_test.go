@@ -91,6 +91,7 @@ func containerCount(t *testing.T, address, stack string) int {
 // are bind-mounted from the agent's folder. Set the same variables as
 // TestPairedHostFlow, and BRINE_DEPLOY_TEST_SECRETS=1.
 func TestPairedSecretFiles(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("BRINE_DEPLOY_TEST_SECRETS") == "" {
 		t.Skip("set BRINE_DEPLOY_TEST_SECRETS=1 on the engine's own machine")
 	}
@@ -117,16 +118,15 @@ func TestPairedSecretFiles(t *testing.T) {
 	svc := hostdeploy.Bare(t, rig.manager, hostdeploy.NewStore(t.TempDir()), manager)
 
 	main := fmt.Sprintf(`amends "dill.pkl"
-config {
-  engine = %q
-  name = %q
-  secrets { new { name = "db-password" } }
-  services {
-    ["web"] {
-      image = "docker.io/library/alpine:3.22"
-      command = List("sh", "-c", "cat /run/secrets/db-password; echo; sleep 3600")
-      secrets { new { name = "db-password"; target = "/run/secrets/db-password" } }
-    }
+engine = %q
+name = %q
+secrets { "db-password" }
+services {
+  ["web"] {
+    image = "docker.io/library/alpine:3.22"
+    restart = "no"
+    command { "sh"; "-c"; "cat /run/secrets/db-password; echo; sleep 3600" }
+    secrets { ["db-password"] {} }
   }
 }
 `, rig.kindName, stack)
@@ -239,8 +239,8 @@ config {
 	provider.value.Store(value)
 
 	// A write while a request on the stack runs is refused as busy by Dill.
-	waitMain := strings.Replace(main, `secrets { new { name = "db-password" } }`, "", 1)
-	waitMain = strings.Replace(waitMain, `secrets { new { name = "db-password"; target = "/run/secrets/db-password" } }`, "healthcheck {\n        test = new ExecTest { argv { \"false\" } }\n        interval = 1.s\n        retries = 1000\n      }", 1)
+	waitMain := strings.Replace(main, `secrets { "db-password" }`, "", 1)
+	waitMain = strings.Replace(waitMain, `secrets { ["db-password"] {} }`, "healthcheck {\n        test { \"false\" }\n        timeout = null\n        startPeriod = null\n        interval = 1.s\n        retries = 1000\n      }", 1)
 	waitRec, err := svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: busy, Host: rig.hostID, Actor: "owner", Entrypoint: "main.pkl", Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {
 		files := map[string]string{"dill.pkl": string(schema), "main.pkl": waitMain}
 		return hostdeploy.ArchiveFiles([]string{"dill.pkl", "main.pkl"}, func(n string) (string, error) { return files[n], nil })

@@ -92,12 +92,46 @@ jobs:
       - name: Build
         run: go build ./...
 
+  # Which browser tests to run: all of them in three jobs, unless a pull request
+  # changes nothing that a page is made of, or only the tests themselves.
+  choose:
+    name: Choose browser tests
+    runs-on: ubuntu-24.04
+    outputs:
+      specs: ${{ steps.choose.outputs.specs }} # empty means all
+      shards: ${{ steps.choose.outputs.shards }} # empty means none
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 2 # a pull request's merge commit and its base
+      - name: Choose
+        id: choose
+        run: |
+          set -euo pipefail
+          specs='' shards='["1/3","2/3","3/3"]'
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            changed=$(git diff --name-only HEAD^1 HEAD)
+            pages=$(grep -vE '\.md$|_test\.go$|^LICENSE$|^packaging/|^dill/(cmd|examples|test|scripts)/' <<< "$changed" || true)
+            if [ -z "$pages" ]; then
+              shards=
+            elif ! grep -qvE '^tests/[A-Za-z0-9._-]+\.spec\.js$' <<< "$pages"; then
+              specs=$(git diff --name-only --diff-filter=d HEAD^1 HEAD -- 'tests/*.spec.js' | paste -sd ' ' -)
+              shards=${specs:+'["1/1"]'}
+            fi
+          fi
+          printf '%s\n' "specs=$specs" "shards=$shards" | tee -a "$GITHUB_OUTPUT"
+
   browser:
     name: Browser tests
+    needs: choose
     # Not again after a merge: main takes a pull request only when it was tested
     # on top of what main holds.
-    if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+    if: needs.choose.outputs.shards != '' && (github.event_name != 'push' || github.ref != 'refs/heads/main')
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.choose.outputs.shards) }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
@@ -112,7 +146,15 @@ jobs:
         run: |
           npm ci
           npm run build:web
+      - name: Install Pkl
+        run: |
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pkl" --version
       - name: Browser regression tests
+        env:
+          SPECS: ${{ needs.choose.outputs.specs }}
+          SHARD: ${{ matrix.shard }}
         run: |
           npx playwright install --with-deps chromium
           fixture=$(sudo mktemp -d /brine-browser-creds.XXXXXXXX)
@@ -120,17 +162,25 @@ jobs:
           # Brine keeps no sign-ins below a folder that others can write to, as /tmp.
           tmp=$(sudo mktemp -d /brine-browser-tmp.XXXXXXXX)
           sudo chown "$(id -u):$(id -g)" "$tmp"
-          TMPDIR="$tmp" BRINE_CREDENTIAL_FIXTURE_DIR="$fixture" npm run test:ui
+          TMPDIR="$tmp" BRINE_CREDENTIAL_FIXTURE_DIR="$fixture" npm run test:ui -- --shard="$SHARD" $SPECS
 
   go:
     name: Go tests
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/2", "2/2"]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
           cache: true
+          # A cache of its own: the other jobs' has nothing built with -race.
+          cache-dependency-path: |
+            go.sum
+            scripts/ci-test-go.sh
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
@@ -142,14 +192,17 @@ jobs:
       - name: Test
         # Dill's own tests run in dill.yml. Credential fixtures require ACL-free
         # canonical ancestry, not runner HOME.
+        env:
+          PART: ${{ matrix.part }}
         run: bash scripts/ci-test-go.sh
 
-  # The check main requires. It fails unless every job above passed; on main
-  # itself the browser tests do not run.
+  # The check main requires. It fails unless every job above passed. The browser
+  # tests may be skipped on main itself, and where "choose" said that there is
+  # nothing to run.
   test:
     name: Build and test
     if: always()
-    needs: [checks, browser, go]
+    needs: [checks, choose, browser, go]
     runs-on: ubuntu-24.04
     steps:
       - name: Check the results
@@ -158,7 +211,9 @@ jobs:
           MERGED: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e --argjson merged "$MERGED" 'all(to_entries[]; .value.result == "success" or ($merged and .key == "browser" and .value.result == "skipped"))' <<< "$NEEDS"
+          jq -e --argjson merged "$MERGED" '
+            ($merged or (.choose.outputs.shards // "") == "") as $may_skip
+            | all(to_entries[]; .value.result == "success" or ($may_skip and .key == "browser" and .value.result == "skipped"))' <<< "$NEEDS"
 
   docker:
     name: Docker image

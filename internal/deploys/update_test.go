@@ -13,6 +13,7 @@ import (
 // A trigger's update pulls the images on the stack's host and deploys what
 // changed; with nothing newer it sends nothing.
 func TestUnattendedUpdatePullsThenApplies(t *testing.T) {
+	t.Parallel()
 	deployed := func(t *testing.T, target string, after *agentapi.PlannedChange) *rig {
 		r := newRig(t)
 		r.host.RunsTwoImages(after)

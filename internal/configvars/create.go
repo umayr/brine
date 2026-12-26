@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 
+	"github.com/umayr/brine/internal/durable"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -64,7 +65,7 @@ func (s *Store) CreateStack(ctx context.Context, name, entrypoint string, files,
 			return errors.New("variable store unavailable")
 		}
 		defer dir.Close()
-		if err := dir.Sync(); err != nil {
+		if err := durable.Sync(dir); err != nil {
 			return errors.New("variable store unavailable")
 		}
 		return nil

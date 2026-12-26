@@ -43,8 +43,8 @@ func TestPlanImportedComposeInterpolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, k := range []string{"DT_IMPORT_A", "DT_IMPORT_B", "DT_IMPORT_C", "DT_IMPORT_PW"} {
-		t.Setenv(k, "")
-		os.Unsetenv(k)
+		t.Setenv("DILL_VAR_"+k, "")
+		os.Unsetenv("DILL_VAR_" + k)
 	}
 	unsetEngineSocket(t)
 	oldFactory := engineFactory
@@ -60,7 +60,7 @@ func TestPlanImportedComposeInterpolation(t *testing.T) {
 		return p
 	}
 
-	good := write("good.env", "DT_IMPORT_A=alpha\nDT_IMPORT_B=bravo\nDT_IMPORT_PW=hunter2-secret\n")
+	good := write("good.env", "DILL_VAR_DT_IMPORT_A=alpha\nDILL_VAR_DT_IMPORT_B=bravo\nDILL_VAR_DT_IMPORT_PW=hunter2-secret\n")
 	out, _, err := captureCommand(t, "", func() error { return run([]string{"-p", "app", "-f", pkl, "--env-file", good, "plan"}) })
 	if !errors.Is(err, errPlanHasChanges) {
 		t.Fatalf("expected plan changes, got %v\n%s", err, out)
@@ -78,9 +78,9 @@ func TestPlanImportedComposeInterpolation(t *testing.T) {
 
 	// Missing B fails closed before any engine access, naming the variable.
 	for _, k := range []string{"DT_IMPORT_A", "DT_IMPORT_B", "DT_IMPORT_PW"} {
-		os.Unsetenv(k)
+		os.Unsetenv("DILL_VAR_" + k)
 	}
-	missing := write("missing.env", "DT_IMPORT_A=alpha\nDT_IMPORT_PW=hunter2-secret\n")
+	missing := write("missing.env", "DILL_VAR_DT_IMPORT_A=alpha\nDILL_VAR_DT_IMPORT_PW=hunter2-secret\n")
 	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) {
 		t.Fatal("engine opened although configuration failed")
 		return nil, nil
@@ -90,7 +90,7 @@ func TestPlanImportedComposeInterpolation(t *testing.T) {
 	if err != nil {
 		text += err.Error()
 	}
-	if err == nil || errors.Is(err, errPlanHasChanges) || !strings.Contains(text, "DT_IMPORT_B") || !strings.Contains(text, "need B") || strings.Contains(text, "hunter2-secret") {
+	if err == nil || errors.Is(err, errPlanHasChanges) || !strings.Contains(text, "DT_IMPORT_B") || strings.Contains(text, "hunter2-secret") {
 		t.Fatalf("expected closed failure naming B without values, got err=%v out=%s", err, out)
 	}
 }

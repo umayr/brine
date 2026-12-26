@@ -51,15 +51,12 @@ type Confined struct {
 }
 
 // offline are the options of every Pkl that reads a recipe: it loads files, and
-// of all packages only Dill's schema, from the cache. files is the pattern of the
+// of all else only Dill's schema, from this program. files is the pattern of the
 // files it may read. The proxy, where nothing listens, is in case an address is
 // ever reached anyway.
-func offline(cache, schema, files string) []string {
-	modules, resources := "pkl:,repl:,file:,modulepath:", "env:,prop:,modulepath:,"+files
-	if schema != "" { // to Pkl an empty pattern is every address
-		modules, resources = modules+","+schema, resources+","+schema
-	}
-	return []string{"--cache-dir", cache, "--http-proxy", "http://127.0.0.1:1",
+func offline(from schema.Source, files string) []string {
+	modules, resources := "pkl:,repl:,file:,modulepath:,"+from.Modules+","+from.Packages, "env:,prop:,modulepath:,"+files+","+from.Packages
+	return []string{"--cache-dir", from.Cache, from.Reader, "--http-proxy", "http://127.0.0.1:1",
 		"--allowed-modules", modules, "--allowed-resources", resources}
 }
 
@@ -182,9 +179,9 @@ func (c *Confined) pkl(ctx context.Context, path string, command ...string) ([]b
 		args = append(args, "--no-project")
 	}
 	var stdout, stderr *limitedBuffer
-	report, err := schema.Evaluate(path, func(cache, packages string) (string, error) {
+	report, err := schema.Evaluate(path, command, func(from schema.Source, command []string) (string, error) {
 		var cmd *exec.Cmd
-		cmd, stdout, stderr = c.command(ctx, filepath.Dir(path), slices.Concat(command, offline(cache, packages, files), args, []string{path})...)
+		cmd, stdout, stderr = c.command(ctx, filepath.Dir(path), slices.Concat(command, offline(from, files), args, []string{path})...)
 		err := c.run(cmd)
 		return stderr.String(), err
 	})
@@ -201,6 +198,13 @@ func (c *Confined) pkl(ctx context.Context, path string, command ...string) ([]b
 		}
 		if plain, ok := missingImage([]byte(report)); ok {
 			return nil, &EvaluatorError{Err: errors.New(plain)}
+		}
+		file := c.Name
+		if rel, err := filepath.Rel(c.Root, path); file == "" && err == nil {
+			file = filepath.ToSlash(rel)
+		}
+		if missing, ok := missingSetting([]byte(report), path, file); ok {
+			return nil, missing
 		}
 		values := KnownValues(c.Variables, nil)
 		message := plainReport(report)

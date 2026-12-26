@@ -5,13 +5,11 @@
 ///   dill -f examples/overrides/my-server.pkl up
 amends "base.pkl"
 
-config {
-  services {
-    ["database"] {
-      environment {
-        ["POSTGRES_USER"] = read?("env:DB_USER") ?? "app"
-        ["POSTGRES_PASSWORD"] = read?("env:DB_PASSWORD") ?? "devpassword"
-      }
+services {
+  ["database"] {
+    environment {
+      ["POSTGRES_USER"] = read?("env:DB_USER") ?? "app"
+      ["POSTGRES_PASSWORD"] = read?("env:DB_PASSWORD") ?? "devpassword"
     }
   }
 }

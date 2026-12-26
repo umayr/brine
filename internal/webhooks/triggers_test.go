@@ -48,6 +48,7 @@ func acceptRequest(s *Service, tr Trigger, key, body string, d TriggerDispatcher
 }
 
 func TestAuthenticatedIdempotentAcceptance(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
 	d := &testDispatcher{}
@@ -92,6 +93,7 @@ func TestAuthenticatedIdempotentAcceptance(t *testing.T) {
 	}
 }
 func TestRevocationAndRebinding(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"disable", "delete", "rotate", "rebind"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
@@ -132,6 +134,7 @@ func TestRevocationAndRebinding(t *testing.T) {
 	}
 }
 func TestExecutionRevalidationAndUnknownRecovery(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
@@ -172,6 +175,7 @@ func TestExecutionRevalidationAndUnknownRecovery(t *testing.T) {
 	}
 }
 func TestConcurrentDeliveryQueuesExactlyOnce(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
 	d := &testDispatcher{}
@@ -206,6 +210,7 @@ func TestConcurrentDeliveryQueuesExactlyOnce(t *testing.T) {
 	}
 }
 func TestRateExpiryAndUnsupported(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
@@ -228,6 +233,7 @@ func TestRateExpiryAndUnsupported(t *testing.T) {
 	}
 }
 func TestIngressIsNarrowAndHMACOnly(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
 	handler := s.Ingress(&testDispatcher{})
@@ -251,6 +257,7 @@ func TestIngressIsNarrowAndHMACOnly(t *testing.T) {
 }
 
 func TestStacksOwnSchedulesAreNotLimitedTogether(t *testing.T) {
+	t.Parallel()
 	ctx, s := context.Background(), testService(t, 10)
 	now := clock(s, time.Date(2030, 1, 1, 1, 0, 0, 0, time.UTC))
 	const stacks = 60
@@ -280,6 +287,7 @@ func TestStacksOwnSchedulesAreNotLimitedTogether(t *testing.T) {
 }
 
 func TestRevocationDuringValidationPreventsDispatch(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"disable", "delete", "expiry"} {
 		t.Run(mode, func(t *testing.T) {
 			s := testService(t, 10)
@@ -321,6 +329,7 @@ func TestRevocationDuringValidationPreventsDispatch(t *testing.T) {
 	}
 }
 func TestRebindingCannotReadPriorReceipts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
@@ -339,6 +348,7 @@ func TestRebindingCannotReadPriorReceipts(t *testing.T) {
 	}
 }
 func TestValidationWorkIsRateLimited(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
 	tr.RequestsPerMinute = 1
@@ -362,6 +372,7 @@ func (*anyPush) Matches(context.Context, Trigger, Push) (bool, error) { return t
 
 // Each kind of trigger, without an end date and with one.
 func TestTriggerEndDate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, kind := range []string{"signed", "push", "schedule"} {
 		for _, ends := range []bool{false, true} {
@@ -425,12 +436,14 @@ func TestTriggerEndDate(t *testing.T) {
 
 // A missing date alone is not "no end date".
 func TestMissingEndDateIsExpired(t *testing.T) {
+	t.Parallel()
 	if !(Trigger{}).Expired(time.Now()) {
 		t.Fatal("a trigger with neither date nor NoEndDate runs")
 	}
 }
 
 func TestUnresolvedPagesSurviveRetiredTriggerAndRecentTraffic(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	tr, _ := testTrigger(t, s)
 	ctx := context.Background()
@@ -492,6 +505,7 @@ func TestUnresolvedPagesSurviveRetiredTriggerAndRecentTraffic(t *testing.T) {
 // a backup step needs the schedule it names to stand, and an outcome nobody
 // knows holds the stack.
 func TestQueueStep(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	step := Trigger{ID: "run_1", Name: "nightly", StackID: "demo", TargetID: "local", Action: "restart", Enabled: true, NoEndDate: true}

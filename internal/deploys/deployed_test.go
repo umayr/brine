@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/store"
@@ -15,6 +17,7 @@ import (
 // Declined, fenced, reviewed, stop, start, restart and job records changed nothing
 // that counts, and records for another host are not this stack's.
 func TestHostAttemptsInLedgerTerms(t *testing.T) {
+	t.Parallel()
 	ws := func(action hostdeploy.Action, outcome hostdeploy.Outcome, ago time.Duration, result string) *hostdeploy.Record {
 		return hosttest.Record("local", action, outcome, "workspace", "", ago, result)
 	}
@@ -84,6 +87,7 @@ func TestHostAttemptsInLedgerTerms(t *testing.T) {
 
 // The state is read from the deploy records of this stack on one host.
 func TestDeployStateReadsTheDeployRecords(t *testing.T) {
+	t.Parallel()
 	stack := &store.Stack{Name: "demo", CreatedAt: time.Now().Add(-24 * time.Hour)}
 	dir := t.TempDir()
 	records := hostdeploy.NewStore(dir)
@@ -92,7 +96,7 @@ func TestDeployStateReadsTheDeployRecords(t *testing.T) {
 		testutil.OK(t, records.Save(rec))
 	}
 	stacks := testutil.Stacks(t, "")
-	s, err := New(Deps{Stacks: stacks, Requests: hosttest.Requests(nil, records), Hosts: &Hosts{}})
+	s, err := New(Deps{Stacks: stacks, Requests: hosttest.Requests(nil, records), Hosts: &Hosts{}, Dill: dill.New(), Git: git.New()})
 	if err != nil {
 		t.Fatal(err)
 	}

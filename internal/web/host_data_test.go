@@ -41,6 +41,7 @@ func dataRig(t *testing.T, target string) *deployRig {
 // A snapshot this stack did not save, which the host lists by the stack's name,
 // is restored only when that snapshot is confirmed on its own.
 func TestUnrecordedSnapshotTakesItsOwnConfirmation(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := dataRig(t, target)
@@ -74,6 +75,7 @@ func TestUnrecordedSnapshotTakesItsOwnConfirmation(t *testing.T) {
 
 // The API's restore sends it only with its own field.
 func TestUnrecordedSnapshotOverTheAPI(t *testing.T) {
+	t.Parallel()
 	r := dataRig(t, "paired")
 	r.host.Saved[0].RequestId = ""
 	applies := r.host.Applies
@@ -91,6 +93,7 @@ func TestUnrecordedSnapshotOverTheAPI(t *testing.T) {
 // After a stack was deleted and created again no deploy of it is recorded, so
 // the restore deploys the current source, on the images the host has.
 func TestRestoreWithNoEarlierDeployDeploysTheCurrentSource(t *testing.T) {
+	t.Parallel()
 	r := dataRig(t, "paired")
 	born := time.Now()
 	r.svc.Known = func(string) (time.Time, error) { return born, nil }
@@ -117,6 +120,7 @@ func TestRestoreWithNoEarlierDeployDeploysTheCurrentSource(t *testing.T) {
 
 // What stops a restore is named.
 func TestRestoreSaysWhatIsMissing(t *testing.T) {
+	t.Parallel()
 	r := dataRig(t, "paired")
 	out := r.plan(url.Values{"action": {"up"}, "restore": {"db:" + savedID}})
 	if !strings.Contains(out, "snapshot of service web, not db") {
@@ -129,6 +133,7 @@ func TestRestoreSaysWhatIsMissing(t *testing.T) {
 }
 
 func TestSnapshotOrigin(t *testing.T) {
+	t.Parallel()
 	record := &hostdeploy.Record{Host: "h", State: hostdeploy.StateRecorded, RequestID: "a"}
 	all := []*hostdeploy.Record{record}
 	for name, c := range map[string]struct {
@@ -157,6 +162,7 @@ func restorePlan() url.Values {
 // A restore's review says which deploy's files it runs, and when the current
 // source is no longer those.
 func TestRestoreReviewSaysWhatItRedeploys(t *testing.T) {
+	t.Parallel()
 	r := dataRig(t, "paired")
 	out := r.plan(restorePlan())
 	for _, want := range []string{"data-host-redeploys", "from the workspace files of the deploy", "has the same files"} {
@@ -172,6 +178,7 @@ func TestRestoreReviewSaysWhatItRedeploys(t *testing.T) {
 
 // Only a stack with an enabled deploy trigger is told that triggers go on.
 func TestRestoreReviewSaysTriggersAreNotPaused(t *testing.T) {
+	t.Parallel()
 	r := dataRig(t, "paired")
 	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
 	if err != nil {
@@ -197,6 +204,7 @@ func TestRestoreReviewSaysTriggersAreNotPaused(t *testing.T) {
 // A review says what is saved, and a save is skipped only by the choice made on
 // it, which plans again.
 func TestReviewShowsSavesAndSkipsOnlyByChoice(t *testing.T) {
+	t.Parallel()
 	r := dataRig(t, "paired")
 	if out := r.plan(nil); strings.Contains(out, "data-host-snapshots") || len(r.lastPlanned().GetSkipSnapshots()) > 0 {
 		t.Fatalf("review without snapshot steps: %s", out)
@@ -219,6 +227,7 @@ func TestReviewShowsSavesAndSkipsOnlyByChoice(t *testing.T) {
 }
 
 func TestRestoreIsReviewedAndConfirmedByName(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := dataRig(t, target)
@@ -259,6 +268,7 @@ func TestRestoreIsReviewedAndConfirmedByName(t *testing.T) {
 
 // Nothing restores without a person, nor a snapshot the host does not list.
 func TestRestoreRefusals(t *testing.T) {
+	t.Parallel()
 	r := dataRig(t, "paired")
 	plans := len(r.host.PlanReqs)
 	if out := r.plan(url.Values{"action": {"up"}, "restore": {"web:gone"}}); strings.Contains(out, "data-host-apply-button") || len(r.host.PlanReqs) != plans {
@@ -270,6 +280,7 @@ func TestRestoreRefusals(t *testing.T) {
 }
 
 func TestUnavailableSavedDataIsNotEmpty(t *testing.T) {
+	t.Parallel()
 	r := dataRig(t, "paired")
 	r.host.SavedErr = errors.New("the agent did not answer")
 	if page := r.savedPage(); !strings.Contains(page, "data-snapshots-unavailable") || strings.Contains(page, "data-snapshots-empty") {
@@ -280,6 +291,7 @@ func TestUnavailableSavedDataIsNotEmpty(t *testing.T) {
 // The safety copy of a restore only the host knows of is offered when its list
 // can be read, and said to be unread when it cannot.
 func TestUnreadSafetyCopyIsNotNone(t *testing.T) {
+	t.Parallel()
 	for _, readable := range []bool{true, false} {
 		r := dataRig(t, "paired")
 		r.host.DataUnknown = []*agentapi.UnknownData{{Service: "web", SnapshotId: savedID, RequestId: safetyID}}
@@ -297,6 +309,7 @@ func TestUnreadSafetyCopyIsNotNone(t *testing.T) {
 // A restore with no known outcome leaves the data unknown, with three ways on,
 // and accepting it says the command may still be writing.
 func TestUnknownRestoreOffersThreeWaysOn(t *testing.T) {
+	t.Parallel()
 	r := dataRig(t, "paired")
 	review := r.plan(restorePlan())
 	r.host.Outcome = hostdeploy.OutcomeUnknown
@@ -344,6 +357,7 @@ func TestUnknownRestoreOffersThreeWaysOn(t *testing.T) {
 
 // The choice to skip a save on an Update's review plans again without pulling.
 func TestUpdateReviewKeepsTheSkip(t *testing.T) {
+	t.Parallel()
 	r, _ := updateRig(t, "paired", hosttest.NewImage())
 	r.host.Steps = []*agentapi.PlannedSnapshot{{Service: "web", Action: "save"}}
 	out := r.post("/web/stacks/web/host/update-pull", pullForm("registry.example.com", "", "")).Body.String()
@@ -357,6 +371,7 @@ func TestUpdateReviewKeepsTheSkip(t *testing.T) {
 // A save with no known outcome says the service stays stopped, and asks the
 // person to confirm that the command is no longer running.
 func TestUnknownSaveAsksForTheCommandToBeConfirmedStopped(t *testing.T) {
+	t.Parallel()
 	r := dataRig(t, "paired")
 	review := r.plan(nil)
 	r.host.Outcome = hostdeploy.OutcomeUnknown
@@ -374,6 +389,7 @@ func TestUnknownSaveAsksForTheCommandToBeConfirmedStopped(t *testing.T) {
 // worded as inspecting the host and going on, and the page warns before the
 // choice.
 func TestLostRestoreAnswerSaysTheCommandMayStillWrite(t *testing.T) {
+	t.Parallel()
 	r := dataRig(t, "paired")
 	id := requestID(t, r.plan(restorePlan()))
 	r.host.Outcome, r.host.Resources = hostdeploy.OutcomeUnknown, nil
@@ -395,6 +411,7 @@ func TestLostRestoreAnswerSaysTheCommandMayStillWrite(t *testing.T) {
 // Skipping a save on a review that accepts data plans the accept again, not an
 // ordinary update.
 func TestSkipKeepsTheAcceptedData(t *testing.T) {
+	t.Parallel()
 	r := dataRig(t, "paired")
 	r.host.Outcome = hostdeploy.OutcomeFailed
 	r.host.DataUnknown = []*agentapi.UnknownData{{Service: "web"}}
@@ -408,6 +425,7 @@ func TestSkipKeepsTheAcceptedData(t *testing.T) {
 
 // Data can only be accepted where Brine knows it is unknown.
 func TestAcceptNeedsUnknownData(t *testing.T) {
+	t.Parallel()
 	r := dataRig(t, "paired")
 	plans := len(r.host.PlanReqs)
 	if out := r.plan(url.Values{"action": {"up"}, "accept": {"web"}}); strings.Contains(out, "data-host-apply-button") || len(r.host.PlanReqs) != plans {
@@ -417,6 +435,7 @@ func TestAcceptNeedsUnknownData(t *testing.T) {
 
 // A host's name for a service stays one value of what a button sends.
 func TestAHostsServiceNameAddsNothingToAPlan(t *testing.T) {
+	t.Parallel()
 	r := dataRig(t, "paired")
 	r.host.Saved[0].Service = `web","remove":"on`
 	page := r.savedPage()

@@ -35,7 +35,7 @@ func TestDillBindPropagationAndHostname(t *testing.T) {
 		if propagation != "" {
 			p = fmt.Sprintf("; propagation = %q", propagation)
 		}
-		fmt.Fprintf(&b, "      mounts { new BindMount { source = %q; target = \"/data\"%s } }", src, p)
+		fmt.Fprintf(&b, "      mounts { [\"/data\"] = new BindMount { source = %q%s } }", src, p)
 		return b.String()
 	}
 

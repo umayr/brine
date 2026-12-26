@@ -9,26 +9,26 @@ import (
 )
 
 const shipJobRecipe = `amends "../dill.pkl"
-config { engine = "docker"
-  jobs {
-    ["seed"] { image = "busybox"; command = List("true")
-      mounts { new BindMount { source = "./seed"; target = "/seed" } } }
-    ["first"] { image = "busybox"; command = List("true")
-      mounts { new BindMount { source = "./first"; target = "/first" } } }
-    ["then"] { image = "busybox"; command = List("true"); afterJobs { "first" } }
-    ["report"] { image = "busybox"; command = List("true"); trigger = "manual"
-      mounts { new BindMount { source = "./report"; target = "/report" } } }
-  }
-  services {
-    ["web"] { image = "busybox"; hooks = new { beforeUp { new { job = "then" } } } }
-    ["db"] { image = "busybox"; hooks = new { beforeDown { new { job = "seed" } } } }
-  }
+engine = "docker"
+jobs {
+  ["seed"] { image = "busybox"; command { "true" }
+    mounts { ["/seed"] = new BindMount { source = "./seed" } } }
+  ["first"] { image = "busybox"; command { "true" }
+    mounts { ["/first"] = new BindMount { source = "./first" } } }
+  ["then"] { image = "busybox"; command { "true" }; afterJobs { "first" } }
+  ["report"] { image = "busybox"; command { "true" }; trigger = "manual"
+    mounts { ["/report"] = new BindMount { source = "./report" } } }
+}
+services {
+  ["web"] { image = "busybox"; restart = "no"; hooks = new { beforeUp { ["then"] {} } } }
+  ["db"] { image = "busybox"; restart = "no"; hooks = new { beforeDown { "seed" } } }
 }
 `
 
 // A whole-stack Up ships the binds of every job; one with Services those of the
 // jobs their hooks reach. A job's file never restarts anything.
 func TestShipBindsOfJobs(t *testing.T) {
+	t.Parallel()
 	r := newShipRig(t, map[string]string{"app/seed/a": "A", "app/first/b": "B", "app/report/c": "C"})
 	r.write(r.root, "app/main.pkl", shipJobRecipe)
 	for name, tc := range map[string]struct {
@@ -60,6 +60,7 @@ func TestShipBindsOfJobs(t *testing.T) {
 // A job run says which folders it binds, so that a caller can tell whether the
 // engine sees them. A missing one does not fail: it declines nothing.
 func TestJobPlanChecksItsBinds(t *testing.T) {
+	t.Parallel()
 	r := newShipRig(t, map[string]string{"app/report/c": "C"})
 	r.write(r.root, "app/main.pkl", shipJobRecipe)
 	request := r.request()

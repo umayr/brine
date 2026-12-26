@@ -18,10 +18,11 @@ import (
 )
 
 func TestGitActionsRejectUnavailableRepository(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	st := testutil.Stacks(t, filepath.Join(base, "data"))
 	repo := testutil.Repo(t, st, "demo")
-	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "config {}")
+	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "")
 	if _, err := st.CreateFromGit("demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -47,12 +48,13 @@ func TestGitActionsRejectUnavailableRepository(t *testing.T) {
 }
 
 func TestGitWorkspaceSymlinksCannotExposeOrOverwriteExternalFiles(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	st := testutil.Stacks(t, filepath.Join(base, "data"))
 	repo := testutil.Repo(t, st, "demo")
 	testutil.OK(t, os.MkdirAll(repo, 0700))
 	compose := filepath.Join(repo, "compose.pkl")
-	testutil.Write(t, compose, "config {}")
+	testutil.Write(t, compose, "")
 	for _, item := range []struct{ name, content string }{{"preview.json", "synthetic-private-proof"}, {"proof-key", "synthetic-private-key"}, {"policy.json", "synthetic-private-policy"}} {
 		target := filepath.Join(base, item.name)
 		testutil.Write(t, target, item.content)
@@ -103,6 +105,7 @@ func TestGitWorkspaceSymlinksCannotExposeOrOverwriteExternalFiles(t *testing.T) 
 }
 
 func TestGitPullCanRepairMissingOrSymlinkedEntrypoint(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"missing", "symlink"} {
 		t.Run(kind, func(t *testing.T) {
 			base := t.TempDir()

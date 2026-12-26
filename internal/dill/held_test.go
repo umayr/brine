@@ -13,15 +13,14 @@ import (
 )
 
 const heldRecipe = `amends "dill.pkl"
-config {
-  name = "p"
-  engine = "docker"
-  secrets { new { name = "db" } }
-  services {
-    ["web"] {
-      image = %s
-      secrets { new { name = "db"; target = "/run/secrets/db"; uid = 7 } }
-    }
+name = "p"
+engine = "docker"
+secrets { "db" }
+services {
+  ["web"] {
+    image = %s
+    restart = "no"
+    secrets { ["db"] { uid = 7 } }
   }
 }
 `
@@ -55,7 +54,7 @@ func TestHeldSourceIsOnlyEvaluatedConfined(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Create(inProcessStack, "config {}"); err != nil {
+	if _, err := st.Create(inProcessStack, ""); err != nil {
 		t.Fatal(err)
 	}
 	if r.Variables, err = configvars.New(data, st); err != nil {
@@ -71,7 +70,7 @@ func TestHeldSourceIsOnlyEvaluatedConfined(t *testing.T) {
 		}
 		return held
 	}
-	plain := recipe(`"busybox:\(read("env:BRINE_VAR_N").toInt())"`)
+	plain := recipe(`"busybox:\(read("env:DILL_VAR_N").toInt())"`)
 	text := "x = 1\n"
 	_, jobs := r.Jobs(t.Context(), plain)
 	_, copied := r.Copy(t.Context(), plain)
@@ -84,8 +83,8 @@ func TestHeldSourceIsOnlyEvaluatedConfined(t *testing.T) {
 		t.Errorf("got %+v, %v", got, err)
 	}
 	for name, image := range map[string]string{
-		"network": `read("https://` + ln.Addr().String() + `/" + read("env:BRINE_VAR_KEY")).text`,
-		"value":   `throw("it is " + read("env:BRINE_VAR_KEY"))`,
+		"network": `read("https://` + ln.Addr().String() + `/" + read("env:DILL_VAR_KEY")).text`,
+		"value":   `throw("it is " + read("env:DILL_VAR_KEY"))`,
 	} {
 		if _, err := r.ConfinedSecrets(t.Context(), recipe(image)); err == nil || strings.Contains(err.Error(), value) {
 			t.Errorf("%s: %v", name, err)

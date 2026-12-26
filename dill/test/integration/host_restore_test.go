@@ -16,7 +16,7 @@ import (
 	"github.com/umayr/brine/dill/host"
 )
 
-const restoreData = copyData + `; restore = List("sh", "-c", "cp /backups/$DILL_SNAPSHOT_ID /data/f")`
+const restoreData = copyData + `; restore { "sh"; "-c"; "cp /backups/$DILL_SNAPSHOT_ID /data/f" }`
 
 func (f snapshotFixture) write(value string) {
 	f.t.Helper()
@@ -154,7 +154,7 @@ func TestHostApplyRestoreFails(t *testing.T) {
 			f.removeVolumes()
 			f.removeMarks()
 			first := updated(t, f)
-			broken := copyData + `; restore = List("sh", "-c", "echo half > /data/f; exit 3")`
+			broken := copyData + `; restore { "sh"; "-c"; "echo half > /data/f; exit 3" }`
 			r := f.restore(first, broken)
 			res, err := f.apply(r, f.plan(r))
 			if err == nil || res.Outcome != host.OutcomeFailed || res.Reason != host.ReasonSnapshotFailed {
@@ -191,7 +191,7 @@ func TestHostApplyRestoreFailsThenDown(t *testing.T) {
 			f.removeVolumes()
 			f.removeMarks()
 			first := updated(t, f)
-			broken := copyData + `; restore = List("sh", "-c", "echo half > /data/f; exit 3")`
+			broken := copyData + `; restore { "sh"; "-c"; "echo half > /data/f; exit 3" }`
 			r := f.restore(first, broken)
 			failed, err := f.apply(r, f.plan(r))
 			if reasonOf(t, err) != host.ReasonSnapshotFailed {

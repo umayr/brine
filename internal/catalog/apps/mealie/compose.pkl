@@ -1,33 +1,27 @@
-amends "package://pkg.ushd.ca/dill@0.35.0#/dill.pkl"
+amends "dill:schema@0.43.0"
 
-config {
-  name = "my-app"
-  engine = read?("env:BRINE_VAR_ENGINE") ?? "docker"
-  services {
-    ["mealie"] {
-      image = "ghcr.io/mealie-recipes/mealie:v3.33.0"
-      restart = "unless-stopped"
-      environment {
-        when (read?("env:BRINE_VAR_BASE_URL") != null) { ["BASE_URL"] = read("env:BRINE_VAR_BASE_URL") }
-        ["ALLOW_SIGNUP"] = read?("env:BRINE_VAR_ALLOW_SIGNUP") ?? "false"
-        ["TZ"] = read?("env:BRINE_VAR_TZ") ?? "UTC"
-      }
-      ports {
-        new Port { target = 9000; published = (read?("env:BRINE_VAR_PORT") ?? "9925").toInt() }
-      }
-      mounts {
-        new VolumeMount { volume = "data"; target = "/app/data" }
-      }
-      healthcheck {
-        test = new ExecTest { argv = List("/app/healthcheck.sh") }
-        interval = 15.s
-        timeout = 10.s
-        retries = 5
-        startPeriod = 60.s
-      }
+import "dill:helpers" as dill
+
+name = "my-app"
+services {
+  ["mealie"] {
+    image = "ghcr.io/mealie-recipes/mealie:v3.33.0"
+    environment {
+      when (dill.optional("BASE_URL") != null) { ["BASE_URL"] = dill.required("BASE_URL") }
+      ["ALLOW_SIGNUP"] = dill.variable("ALLOW_SIGNUP", "false")
+      ["TZ"] = dill.variable("TZ", "UTC")
+    }
+    ports {
+      ["web"] { target = 9000; published = dill.variable("PORT", 9925) }
+    }
+    mounts {
+      ["/app/data"] { volume = "data" }
+    }
+    healthcheck {
+      test { "/app/healthcheck.sh" }
     }
   }
-  volumes {
-    ["data"] {}
-  }
+}
+volumes {
+  ["data"] {}
 }

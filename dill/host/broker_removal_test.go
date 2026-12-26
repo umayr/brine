@@ -44,6 +44,7 @@ func (e *brokerStack) LocalImageID(context.Context, string, string) (string, err
 // teardown unless the request says so; the permission is part of the review's
 // digest; and up, start, restart and the rest never take it.
 func TestAllowBrokerRemoval(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	rig := brokerRig(t)
 	removal := func(action host.Action, allow bool) host.Request {
@@ -115,7 +116,7 @@ func brokerRig(t *testing.T) *brokerFixture {
 		t.Fatal(err)
 	}
 	root := project(t, map[string]string{"dill.pkl": string(schema),
-		"app/main.pkl": "amends \"../dill.pkl\"\nconfig { engine = \"docker\"; services { [\"web\"] { image = \"busybox\" } } }"})
+		"app/main.pkl": "amends \"../dill.pkl\"\nengine = \"docker\"; services { [\"web\"] { image = \"busybox\" } }"})
 	return &brokerFixture{h: h, root: root}
 }
 
@@ -139,6 +140,7 @@ func reasonDetail(t *testing.T, err error) (host.Reason, string) {
 // A review made with AllowBrokerRemoval is declined as changed when it is
 // applied without it, and the other way round, with nothing changed.
 func TestAllowBrokerRemovalIsBoundByTheReview(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	rig := brokerRig(t)
 	for _, planned := range []bool{true, false} {
@@ -172,6 +174,7 @@ func (keptStack) TaggedImages(context.Context) ([]orchestrator.TaggedImage, erro
 // A teardown drops Dill's tags, before it removes images, and its review binds
 // them. A down keeps them.
 func TestTeardownDropsKeptTags(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	rig := brokerRig(t)
 	for _, action := range []host.Action{host.Down, host.Teardown} {

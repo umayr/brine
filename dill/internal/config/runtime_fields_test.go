@@ -9,6 +9,7 @@ import (
 )
 
 func TestRuntimeFieldsActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
@@ -41,19 +42,19 @@ func TestRuntimeFieldsActualPkl(t *testing.T) {
 		`stopGracePeriod = 1500.ms`: "stopGracePeriod",
 		`stopGracePeriod = -1.s`:    "stopGracePeriod",
 		`ulimits { ["as"] = 1 }`:    "ulimits",
-		`ulimits { ["nofile"] = new Ulimit { soft = 2; hard = 1 } }`:   "soft",
-		`ulimits { ["nofile"] = new Ulimit { soft = -1; hard = 1 } }`:  "soft",
-		`sysctls { ["kernel.panic"] = "1" }`:                           "sysctls",
-		`sysctls { ["vm.swappiness"] = "1" }`:                          "sysctls",
-		`sysctls { ["net.core.somaxconn"] = 1 }`:                       "sysctls",
-		"networkMode = \"host\"\nsysctls { [\"net.ipv4.a\"] = \"1\" }": "sysctls",
-		"networkMode = \"host\"\ndns { \"10.0.0.1\" }":                 "dns",
-		"networkOwner = \"other\"\ndnsSearch { \"a.test\" }":           "dnsSearch",
-		"networkMode = \"host\"\ndnsOptions { \"ndots:1\" }":           "dnsOptions",
-		`dns { "resolver.example" }`:                                   "dns",
-		`dnsSearch { "bad domain" }`:                                   "dnsSearch",
-		`dnsOptions { "a b" }`:                                         "dnsOptions",
-		`shmSize = 0.b`:                                                "shmSize",
+		`ulimits { ["nofile"] = new Ulimit { soft = 2; hard = 1 } }`:  "soft",
+		`ulimits { ["nofile"] = new Ulimit { soft = -1; hard = 1 } }`: "soft",
+		`sysctls { ["kernel.panic"] = "1" }`:                          "sysctls",
+		`sysctls { ["vm.swappiness"] = "1" }`:                         "sysctls",
+		`sysctls { ["net.core.somaxconn"] = 1 }`:                      "sysctls",
+		"network = \"host\"\nsysctls { [\"net.ipv4.a\"] = \"1\" }":    "sysctls",
+		"network = \"host\"\ndns { \"10.0.0.1\" }":                    "dns",
+		"network { service = \"other\" }\ndnsSearch { \"a.test\" }":   "dnsSearch",
+		"network = \"host\"\ndnsOptions { \"ndots:1\" }":              "dnsOptions",
+		`dns { "resolver.example" }`:                                  "dns",
+		`dnsSearch { "bad domain" }`:                                  "dnsSearch",
+		`dnsOptions { "a b" }`:                                        "dnsOptions",
+		`shmSize = 0.b`:                                               "shmSize",
 	} {
 		if _, err := pklService(t, body); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want %q", body, err, want)
@@ -63,6 +64,7 @@ func TestRuntimeFieldsActualPkl(t *testing.T) {
 
 // Configurations that did not come through Pkl get the same checks.
 func TestValidateRuntimeFields(t *testing.T) {
+	t.Parallel()
 	period, size := GracePeriod(-1), int64(0)
 	for want, svc := range map[string]Service{
 		"stopSignal":      {StopSignal: "SIGNOPE"},
@@ -89,6 +91,7 @@ func TestValidateRuntimeFields(t *testing.T) {
 }
 
 func TestRuntimeFieldsHash(t *testing.T) {
+	t.Parallel()
 	hash := func(svc Service) string {
 		svc.Image = "nginx"
 		h, err := ServiceConfigHash("app", "web", &svc)
@@ -117,6 +120,7 @@ func TestRuntimeFieldsHash(t *testing.T) {
 }
 
 func TestRuntimeFieldEncoding(t *testing.T) {
+	t.Parallel()
 	period := GracePeriod(90)
 	type fields struct {
 		StopGracePeriod *GracePeriod
@@ -139,6 +143,7 @@ func TestRuntimeFieldEncoding(t *testing.T) {
 }
 
 func TestCanonicalSignal(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"SIGTERM": "SIGTERM", "term": "SIGTERM", "15": "SIGTERM", "SIGIOT": "SIGABRT", "CLD": "SIGCHLD", "poll": "SIGIO",
 		"rtmin+3": "SIGRTMIN+3", "37": "SIGRTMIN+3", "SIGRTMAX-1": "SIGRTMAX-1", "64": "SIGRTMAX",

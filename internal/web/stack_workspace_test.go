@@ -10,6 +10,7 @@ import (
 )
 
 func TestEndpointLabels(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ socket, label string }{{"/run/docker.sock", "Local"}, {"tcp://example.invalid:2376", "Network endpoint"}, {"", "Unconfirmed"}} {
 		if got := target.Configured("docker", tc.socket).Location(); got != tc.label {
 			t.Fatalf("selector %q: %s", tc.socket, got)
@@ -18,6 +19,7 @@ func TestEndpointLabels(t *testing.T) {
 }
 
 func TestDeployDisabledReasonIsVisibleAndDescribed(t *testing.T) {
+	t.Parallel()
 	templates, err := parseTemplates()
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +34,7 @@ func TestDeployDisabledReasonIsVisibleAndDescribed(t *testing.T) {
 	stack := &store.Stack{Name: "demo"}
 	// A mismatched engine disables Plan with its own visible-to-assistive-tech reason.
 	html := render(&stackDetailData{Stack: stack, EngineAlignment: engineAlignment{Blocked: true}})
-	if !strings.Contains(html, `aria-describedby="engine-disabled-reason"`) || !strings.Contains(html, `id="engine-disabled-reason"`) || !strings.Contains(html, "Unavailable: update config.engine to match the runtime engine first.") {
+	if !strings.Contains(html, `aria-describedby="engine-disabled-reason"`) || !strings.Contains(html, `id="engine-disabled-reason"`) || !strings.Contains(html, "Unavailable: change the recipe's engine to the runtime's first.") {
 		t.Fatal("the engine reason is not linked to Plan")
 	}
 	if html := render(&stackDetailData{Stack: stack}); strings.Contains(html, "engine-disabled-reason") {
@@ -41,6 +43,7 @@ func TestDeployDisabledReasonIsVisibleAndDescribed(t *testing.T) {
 }
 
 func TestGitWorkingTreeStateKeepsRawDetailBehindDisclosure(t *testing.T) {
+	t.Parallel()
 	templates, err := parseTemplates()
 	if err != nil {
 		t.Fatal(err)
@@ -61,6 +64,7 @@ func TestGitWorkingTreeStateKeepsRawDetailBehindDisclosure(t *testing.T) {
 }
 
 func TestStackPageHidesGitURLCredentials(t *testing.T) {
+	t.Parallel()
 	templates, err := parseTemplates()
 	if err != nil {
 		t.Fatal(err)

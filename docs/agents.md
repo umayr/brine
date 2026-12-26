@@ -19,7 +19,7 @@ person reads the plan and deploys it.**
    Brine started for the first time (it prints the password once), or a
    container's environment.
 4. **Ask before what gives a container power over the host**: `privileged`,
-   `capAdd`, `devices`, `gpus`, `networkMode = "host"`, `pidMode`, the engine's
+   `capAdd`, `devices`, `gpus`, `network = "host"`, `pidMode`, the engine's
    socket, or a folder outside the stack's own. Say why the app needs it.
 5. **Do not guess about data.** If the app may already run somewhere, find out
    where its data is first. See [an app that already runs](#an-app-that-already-runs).
@@ -30,7 +30,7 @@ person reads the plan and deploys it.**
 | Question | Why |
 |---|---|
 | Is Brine running, and at what address? | Otherwise [install it](#install-brine) |
-| Docker or Podman, and which host? | `engine` must match the target; the default is `podman` |
+| Docker or Podman, and which host? | `engine` must match the target; without it, Dill takes the one that answers |
 | Do the stacks live in a Git repository? | Then change them there, in the style of the others |
 | Which Brine version? (the tag of its image) | Use the same one in `amends` and in the commands below |
 | Which host ports are free? | Two containers cannot publish one port |
@@ -54,34 +54,34 @@ Check it with `curl -fsS http://127.0.0.1:8080/api/health`. Then stop: the
 One folder per stack, holding `compose.pkl`:
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.42.0#/dill.pkl"
+amends "dill:schema@0.43.0"
 
-config {
-  name = "notes"          // the stack's name in Brine
-  engine = "docker"
-  services {
-    ["web"] {
-      image = "ghcr.io/example/notes:2.4.1"
-      restart = "unless-stopped"
-      memLimit = 512.mib
-      environment {
-        ["TZ"] = read?("env:BRINE_VAR_TZ") ?? "UTC"
-        ["DATABASE_PASSWORD_FILE"] = "/run/secrets/db-password"
-      }
-      ports { new Port { target = 8080; published = 8201 } }
-      mounts { new VolumeMount { volume = "data"; target = "/data" } }
-      secrets { new SecretGrant { name = "db-password"; target = "/run/secrets/db-password" } }
-      healthcheck {
-        test = new ShellTest { script = "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1" }
-        interval = 30.s
-        timeout = 5.s
-        retries = 3
-      }
+import "dill:helpers" as dill
+
+name = "notes" // the stack's name in Brine
+engine = "docker"
+services {
+  ["web"] {
+    image = "ghcr.io/example/notes:2.4.1"
+    restart = "unless-stopped"
+    memLimit = 512.mib
+    environment {
+      ["TZ"] = dill.variable("TZ", "UTC")
+      ["DATABASE_PASSWORD_FILE"] = "/run/secrets/db-password"
+    }
+    ports { ["web"] { target = 8080; published = 8201 } }
+    mounts { ["/data"] { volume = "data" } }
+    secrets { ["db-password"] {} }
+    healthcheck {
+      test = "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"
+      interval = 30.s
+      timeout = 5.s
+      retries = 3
     }
   }
-  volumes { ["data"] {} }
-  secrets { new { name = "db-password" } }
 }
+volumes { ["data"] {} }
+secrets { "db-password" }
 ```
 
 - Every property is in the [recipe reference](../dill/docs/recipe.md). Look it up;
@@ -96,16 +96,17 @@ config {
   under `secrets`.
 - A health check runs **inside** the container: use a program the image has.
 - An app that needs another waits for it with
-  `dependsOn { new Dependency { service = "db"; condition = "healthy" } }`.
+  `dependsOn { ["db"] { condition = "healthy" } }`.
 - Services of a stack reach each other by service name. Publish only the ports
   people use. A published port is open to the network; add
   `hostIp = "127.0.0.1"` when only a proxy on the same host should reach it.
 - Put what goes together in one stack, such as an app and its database. Apps that
   live and die apart are separate stacks.
 
-**Settings** that differ between places are variables: `BRINE_VAR_TZ` in the
-recipe is `TZ` on the stack's **Variables** tab. `read` fails when it is not set,
-`read?` with `??` has a default. Variables are not for secrets.
+**Settings** that differ between places are variables: `dill.variable("TZ", "UTC")`
+in the recipe is `TZ` on the stack's **Variables** tab, and `UTC` while that is
+not set. `dill.required("TZ")` fails when it is not set, and `dill.optional("TZ")`
+is null. Variables are not for secrets.
 
 **Secrets** are files. The person types the value, or binds it to Vault or
 Infisical, on the stack's **Variables** tab ([how](secrets.md)). Prefer an app's
@@ -149,12 +150,12 @@ docker run --rm -v "$PWD":/w:ro -w /w --entrypoint dill \
 
 `compose.pkl is valid` and exit code 0 mean the recipe is well formed. They do not
 mean the image exists or the app works. Give a variable that has no default a
-stand-in with `-e BRINE_VAR_NAME=example`. An error names the line and often the
+stand-in with `-e DILL_VAR_NAME=example`. An error names the line and often the
 right word:
 
 ```text
 Cannot find property `memlimit` in object of type `dill#Service`.
-at bad#config.services["web"] (file:///w/compose.pkl, line 10)
+at bad#services["web"] (file:///w/compose.pkl, line 10)
 Did you mean any of the following?
 memLimit
 ```
@@ -193,10 +194,12 @@ a stack that does not exist yet add `"new":true`. Then give the person the
 
 - **Stand-ins:** unless the token may read variables' values, a check uses made-up
   ones and says so, and a draft that reads variables is planned only for the person.
-- **Say what you read.** Write `read("env:BRINE_VAR_NAME")` or
-  `read?("env:BRINE_VAR_NAME")`, exactly so. The word `read` in any other form, even in
-  a comment, `import(`, `import*`, `uri` and `pkl:reflect` are shown to the person as a
-  warning, and without the right to values the first three also stop your plan.
+- **Say what you read.** Write `dill.variable("NAME", default)`,
+  `dill.required("NAME")` or `dill.optional("NAME")`, the name written out. The
+  words `read`, `variable`, `required` and `optional` in any other form, even in a
+  comment, the name `dill` for anything but `dill:helpers`, `import(`, `import*`,
+  `uri` and `pkl:reflect` are shown to the person as a warning. Without the right
+  to values, all but `uri` and `pkl:reflect` also stop your plan.
 - **A plan is not a deploy.** After the person accepts, nothing deploys, plans or
   stops the stack on its own until their Apply on the stack's page has succeeded.
 - **A recipe is read without the network.** Dill's schema is inside Brine; no other
@@ -236,7 +239,7 @@ Look before you say it works.
 |---|---|
 | `secret_file_unavailable … db-password (missing)` | The person gives that secret a value |
 | `engine_mismatch` | Set `engine` to the target's |
-| `invalid_request`, naming `config.name` and the stack | Make `config.name` the stack's name |
+| `invalid_request`, naming `name` and the stack | Make `name` the stack's name |
 | `port.available` failed | Choose another `published` port |
 | A bind source is missing | Folders outside the stack must exist first; relative ones Brine makes |
 | Image not found | Check the tag and platform in the registry |

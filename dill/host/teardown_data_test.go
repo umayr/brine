@@ -16,6 +16,7 @@ import (
 // A teardown that deletes data lists every volume by name with what happens to
 // it, deletes only those it lists, and only when the review still holds.
 func TestTeardownDeleteVolumes(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []host.EngineKind{host.Docker, host.Podman} {
 		t.Run(string(kind), func(t *testing.T) { testTeardownDeleteVolumes(t, kind) })
 	}
@@ -37,34 +38,32 @@ func testTeardownDeleteVolumes(t *testing.T, kind host.EngineKind) {
 		t.Fatal(err)
 	}
 	root := project(t, map[string]string{"dill.pkl": string(schema), "main.pkl": `amends "dill.pkl"
-config {
-  engine = "` + string(kind) + `"
+engine = "` + string(kind) + `"
   volumes {
     ["data"] {}
     ["used"] {}
     ["backups"] {}
-    ["ext"] { ownership = "external"; name = "app_ext" }
+    ["ext"] { ownership = "external"; engineName = "app_ext" }
   }
   services {
     ["web"] {
       image = "busybox"
       mounts {
-        new VolumeMount { volume = "data"; target = "/data" }
-        new VolumeMount { volume = "used"; target = "/used" }
-        new VolumeMount { volume = "ext"; target = "/ext" }
+        ["/data"] { volume = "data" }
+        ["/used"] { volume = "used" }
+        ["/ext"] { volume = "ext" }
       }
       snapshot {
         image = "busybox"
-        save = List("true")
+        save { "true" }
         keep { count = 1 }
         mounts {
-          new VolumeMount { volume = "data"; target = "/data" }
-          new VolumeMount { volume = "backups"; target = "/backups" }
+          ["/data"] { volume = "data" }
+          ["/backups"] { volume = "backups" }
         }
       }
     }
   }
-}
 `})
 	own := map[string]string{"dill.managed": "true", "dill.stack": "app"}
 	fake.set(func() {

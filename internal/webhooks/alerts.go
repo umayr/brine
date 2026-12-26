@@ -29,6 +29,9 @@ type alerts struct {
 	*senders
 	lost  atomic.Bool
 	pause atomic.Int64 // no alert is sent before this time
+	// fileNames are of the destinations of the settings file. It is set once,
+	// before anything reads it.
+	fileNames map[string]bool
 }
 
 // The kinds of destination.
@@ -37,6 +40,7 @@ const (
 	AlertPushover = "pushover"
 	AlertDiscord  = "discord"
 	AlertSlack    = "slack"
+	AlertEmail    = "email"
 	AlertWebhook  = "webhook"
 )
 
@@ -153,18 +157,25 @@ type AlertDestination struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Kind string `json:"kind"`
-	// Address is shown for ntfy and webhook. The others' addresses are keys.
+	// Address is shown for ntfy, webhook and e-mail, where it is the mail server.
+	// The others' addresses are keys.
 	Address string `json:"address,omitempty"`
 	// Private says the owner allowed this address on this machine or a private
 	// network, also over plain HTTP. Nothing is then sent anywhere else.
-	Private bool     `json:"private,omitempty"`
-	Kinds   []string `json:"kinds"`
+	Private bool `json:"private,omitempty"`
+	// Mail is the rest of an e-mail destination, and nil for every other.
+	Mail  *AlertMail `json:"mail,omitempty"`
+	Kinds []string   `json:"kinds"`
 	// Stacks, by identity, and Groups limit what is told to what is of one of
 	// them. With neither, everything chosen is told.
 	Stacks []string `json:"stacks,omitempty"`
 	Groups []string `json:"groups,omitempty"`
 	// Origin is where the owner reaches Brine, for the links in messages.
 	Origin string `json:"-"`
+	// FromFile says the settings file has the destination.
+	FromFile bool `json:"from_file,omitempty"`
+	// HasKey says a key or password is saved for it.
+	HasKey bool `json:"-"`
 	// Error says why the last message was not delivered, and is empty once
 	// one was.
 	Error string `json:"error,omitempty"`
@@ -175,18 +186,20 @@ type AlertDestination struct {
 	Waiting  int       `json:"waiting"`
 }
 
-var alertLabels = map[string]string{AlertNtfy: "ntfy", AlertPushover: "Pushover", AlertDiscord: "Discord", AlertSlack: "Slack", AlertWebhook: "Webhook"}
+var alertLabels = map[string]string{AlertNtfy: "ntfy", AlertPushover: "Pushover", AlertDiscord: "Discord", AlertSlack: "Slack", AlertEmail: "E-mail", AlertWebhook: "Webhook"}
 
 // AlertLabel is a kind of destination's name.
 func AlertLabel(kind string) string { return alertLabels[kind] }
 
 // AlertInput is what the owner sends. Address is the topic or endpoint URL,
 // the webhook URL of Discord and Slack, or the Pushover user key. Key is the
-// ntfy or webhook access token (optional) or the Pushover API token. When
+// ntfy or webhook access token (optional) or the Pushover API token. For e-mail
+// they are the mail server and the password, and Mail holds the rest. When
 // editing, an empty Address or Key keeps what is saved.
 type AlertInput struct {
 	ID, Name, Kind, Address, Key, Origin string
-	Private                              bool // ntfy and webhook only
+	Private                              bool // ntfy, webhook and e-mail only
+	Mail                                 MailInput
 	Kinds                                []string
 	Stacks, Groups                       []string
 }
@@ -229,10 +242,17 @@ func (in AlertInput) apply(old AlertDestination, secret alertSecret) (AlertDesti
 		return d, secret, AlertInvalid("The name is too long.")
 	}
 	address, key := strings.TrimSpace(in.Address), strings.TrimSpace(in.Key)
-	if !printable(address, 2048) || !printable(key, 512) {
+	// A mail password may hold spaces, and is checked by applyMail.
+	if !printable(address, 2048) || d.Kind != AlertEmail && !printable(key, 512) {
 		return d, secret, AlertInvalid("The address and key may not contain spaces.")
 	}
 	switch d.Kind {
+	case AlertEmail:
+		var e error
+		if d.Mail, secret, e = in.applyMail(old, secret, address); e != nil {
+			return d, secret, e
+		}
+		d.Private = in.Private
 	case AlertPushover:
 		if address != "" {
 			secret.User = address
@@ -260,7 +280,7 @@ func (in AlertInput) apply(old AlertDestination, secret alertSecret) (AlertDesti
 		}
 	}
 	d.Address = ""
-	if d.Kind == AlertNtfy || d.Kind == AlertWebhook {
+	if d.Kind == AlertNtfy || d.Kind == AlertWebhook || d.Kind == AlertEmail {
 		d.Address = secret.URL
 	}
 	d.Kinds = []string{}
@@ -356,7 +376,7 @@ func (s *alerts) destinations(ctx context.Context, q querier) ([]savedDestinatio
 	for _, d := range rows {
 		var c alertConfig
 		parsed := json.Unmarshal(d.config, &c) == nil
-		sound := parsed && destinationID.MatchString(d.id) && c.ID == d.id && alertLabels[c.Kind] != "" && d.attempts >= 0 && d.nextAt >= 0 && d.failed >= 0
+		sound := parsed && destinationID.MatchString(d.id) && c.ID == d.id && alertLabels[c.Kind] != "" && (c.Kind != AlertEmail || c.Mail != nil) && d.attempts >= 0 && d.nextAt >= 0 && d.failed >= 0
 		if sound {
 			plain, e := s.unseal(d.sealed)
 			sound = e == nil && json.Unmarshal(plain, &d.secret) == nil
@@ -365,6 +385,7 @@ func (s *alerts) destinations(ctx context.Context, q querier) ([]savedDestinatio
 		if sound {
 			d.AlertDestination = c.AlertDestination
 			d.Origin, d.Error = c.Origin, d.reason
+			d.HasKey = d.secret.Key != ""
 			if d.failed > 0 {
 				d.FailedAt = time.UnixMilli(d.failed).UTC()
 			}
@@ -378,6 +399,9 @@ func (s *alerts) destinations(ctx context.Context, q querier) ([]savedDestinatio
 			}
 		}
 		d.Waiting = d.waiting
+		if !d.FromFile && s.fileNames[d.Name] {
+			continue
+		}
 		out = append(out, d.savedDestination)
 	}
 	return out, e
@@ -426,9 +450,15 @@ func (s *alerts) SaveAlertDestination(ctx context.Context, in AlertInput) (Alert
 		}
 		old, secret = saved.AlertDestination, saved.secret
 	}
+	if old.FromFile {
+		return old, AlertInvalid("Set by file: change it there.")
+	}
 	d, secret, e := in.apply(old, secret)
 	if e != nil {
 		return d, e
+	}
+	if s.fileNames[d.Name] {
+		return d, AlertInvalid("The settings file has a destination of this name.")
 	}
 	sealed := s.seal(marshal(secret))
 	e = s.inTx(ctx, func(tx *sql.Tx) error {
@@ -446,6 +476,17 @@ func (s *alerts) SaveAlertDestination(ctx context.Context, in AlertInput) (Alert
 
 // DeleteAlertDestination forgets a destination, its keys and what waits for it.
 func (s *alerts) DeleteAlertDestination(ctx context.Context, id string) error {
+	all, e := s.destinations(ctx, s.db)
+	if e != nil {
+		return e
+	}
+	if slices.ContainsFunc(all, func(d savedDestination) bool { return d.ID == id && d.FromFile }) {
+		return AlertInvalid("Set by file: change it there.")
+	}
+	return s.deleteDestination(ctx, id)
+}
+
+func (s *alerts) deleteDestination(ctx context.Context, id string) error {
 	// A damaged row may have no readable ID; it is named by its place.
 	column := "id"
 	if row, ok := strings.CutPrefix(id, "row-"); ok {

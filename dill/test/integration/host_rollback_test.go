@@ -21,10 +21,10 @@ func (f *applyFixture) names() string {
 func TestHostApplyRollback(t *testing.T) {
 	f, proxy := proxied(t)
 	recipe := func(health string) {
-		check := `healthcheck { test = new ExecTest { argv { "` + health + `" } }; interval = 1.s; timeout = 5.s; retries = 2 }`
+		check := `healthcheck { test { "` + health + `" }; interval = 1.s; timeout = 5.s; startPeriod = null; retries = 2 }`
 		f.recipe(map[string]string{
 			"db":  sleeper(""),
-			"web": sleeper(check + ` dependsOn { new Dependency { service = "db" } }`),
+			"web": sleeper(check + ` dependsOn { ["db"] {} }`),
 		})
 	}
 	request := func(value string) host.Request {
@@ -178,7 +178,7 @@ func TestHostApplyRollbackCarriedVolume(t *testing.T) {
 		return runEngine(t, f.env, "inspect", "--format", "{{.Id}} {{.State.Running}} {{range .Mounts}}{{.Name}}{{end}}", f.stack+"_cache")
 	}
 	before := inspect()
-	f.recipe(map[string]string{"cache": service(`entrypoint = List("/no/such/file")`)})
+	f.recipe(map[string]string{"cache": service(`entrypoint { "/no/such/file" }`)})
 	res, err := f.apply(r, f.plan(r))
 	if err == nil {
 		t.Fatal("a container without its entrypoint started")

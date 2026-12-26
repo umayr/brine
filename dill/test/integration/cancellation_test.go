@@ -58,21 +58,18 @@ func TestDillCancelledUpRollsBack(t *testing.T) {
 			stack := fmt.Sprintf("dill-cancel-%s-%d", env.engine, time.Now().UnixNano())
 			cfg := filepath.Join(t.TempDir(), "compose.pkl")
 			body := fmt.Sprintf(`amends %q
-config {
-  name = %q
-  engine = %q
-  services {
-    ["app"] {
-      image = "docker.io/library/busybox:1.36"
-      pullPolicy = "missing"
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-      healthcheck {
-        test = new ShellTest { script = "false" }
-        interval = 30.s
-        timeout = 1.s
-        retries = 10
-        startPeriod = 60.s
-      }
+name = %q
+engine = %q
+services {
+  ["app"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
+    healthcheck {
+      test = "false"
+      interval = 30.s
+      timeout = 1.s
+      retries = 10
     }
   }
 }
@@ -145,16 +142,14 @@ func commandFixture(t *testing.T, engine, root, bin, name, script, extra string)
 	stack := fmt.Sprintf("dill-%s-%s-%d", name, engine, time.Now().UnixNano())
 	cfg = filepath.Join(t.TempDir(), "compose.pkl")
 	body := fmt.Sprintf(`amends %q
-config {
-  name = %q
-  engine = %q
-  services {
-    ["app"] {
-      image = "docker.io/library/busybox:1.36"
-      pullPolicy = "missing"
-      command = List("sh", "-c", %q)
-      %s
-    }
+name = %q
+engine = %q
+services {
+  ["app"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    command { "sh"; "-c"; %q }
+    %s
   }
 }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, engine, script, extra)
@@ -279,9 +274,10 @@ func TestDillCancelledDown(t *testing.T) {
     }
     ["later"] {
       image = "docker.io/library/busybox:1.36"
-      command = List("sh", "-c", %q)
+      restart = "no"
+      command { "sh"; "-c"; %q }
       stopGracePeriod = 5.s
-      dependsOn { new Dependency { service = "app" } }`, script))
+      dependsOn { ["app"] {} }`, script))
 	later := strings.TrimSuffix(app, "app") + "later"
 	runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up")
 	cmd, err := startAndTerminate(t, bin, "removing", "-f", cfg, "down")

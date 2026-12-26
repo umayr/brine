@@ -38,18 +38,29 @@ func engineSnapshot(t *testing.T, engine string) string {
 	} {
 		ids := strings.Fields(runEngine(t, engine, resource.list...))
 		sort.Strings(ids)
-		for _, id := range ids {
-			args := []string{resource.kind, "inspect", id}
-			if resource.kind == "container" {
-				args = []string{"inspect", "--format", "{{.Id}}|{{.State.Status}}|{{.State.StartedAt}}|{{json .Config.Labels}}", id}
+		// One command for all of a kind: a snapshot is taken for every case,
+		// and starting the program for every image made most of its time.
+		var all []string
+		switch resource.kind {
+		case "network": // one at a time, for Podman's below
+			for _, id := range ids {
+				state := runEngine(t, engine, "network", "inspect", id)
+				// Podman synthesizes its built-in network on every read, with a
+				// new creation time each time.
+				if strings.Contains(state, `"name": "podman",`) {
+					state = createdField.ReplaceAllString(state, "")
+				}
+				rows = append(rows, resource.kind+"|"+id+"|"+state)
 			}
-			state := runEngine(t, engine, args...)
-			// Podman synthesizes its built-in network on every read, with a new
-			// creation time each time.
-			if resource.kind == "network" && strings.Contains(state, `"name": "podman",`) {
-				state = createdField.ReplaceAllString(state, "")
-			}
-			rows = append(rows, resource.kind+"|"+id+"|"+state)
+			continue
+		case "container":
+			all = []string{"inspect", "--format", "{{.Id}}|{{.State.Status}}|{{.State.StartedAt}}|{{json .Config.Labels}}"}
+		default:
+			all = []string{resource.kind, "inspect"}
+		}
+		rows = append(rows, resource.kind+"|"+strings.Join(ids, " "))
+		if len(ids) > 0 {
+			rows = append(rows, resource.kind+"|state|"+runEngine(t, engine, append(all, ids...)...))
 		}
 	}
 	sort.Strings(rows)
@@ -93,50 +104,50 @@ const preflightFreshImage = "docker.io/library/busybox:1.35.0"
 
 func preflightConfig(root, engine, stack, freshPull string, tc preflightCase) string {
 	return fmt.Sprintf(`amends %q
-config {
-  name = %q
-  engine = %q
-  volumes { ["new"] {}
+name = %q
+engine = %q
+volumes { ["new"] {}
+%s
+}
+networks { ["newnet"] {}
+%s
+}
+jobs {
+%s
+}
+services {
+  ["app"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    stopGracePeriod = 1.s; command { "sleep"; "301" }
 %s
   }
-  networks { new Network { name = "newnet" }
-%s
+  ["fresh"] {
+    image = %q
+    restart = "no"
+    pullPolicy = %q
+    stopGracePeriod = 1.s; command { "sleep"; "300" }
+    mounts { ["/data"] { volume = "new" } }
+    networks { ["newnet"] {} }
   }
-  jobs {
 %s
-  }
-  services {
-    ["app"] {
-      image = "docker.io/library/busybox:1.36"
-      command = List("sleep", "301")
-%s
-    }
-    ["fresh"] {
-      image = %q
-      pullPolicy = %q
-      command = List("sleep", "300")
-      mounts { new VolumeMount { volume = "new"; target = "/data" } }
-      networks { new NetworkAttachment { network = "newnet" } }
-    }
-%s
-  }
 }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, engine, tc.volumes, tc.networks, tc.jobs, tc.app, preflightFreshImage, freshPull, tc.services)
 }
 
 // The job left running so that a later hook finds no outcome.
-const stuckCommand = `command = List("sleep", "900")`
+const stuckCommand = `command = new Listing { "sleep"; "900" }`
 
 // preflightCases lists every failure Dill promises to report before it changes
 // anything.
 func preflightCases(stack string) []preflightCase {
-	busybox := `image = "docker.io/library/busybox:1.36"; command = List("sleep", "300")`
+	busybox := `image = "docker.io/library/busybox:1.36"; stopGracePeriod = 1.s; command { "sleep"; "300" }`
 	service := func(name, fields string) string {
 		return fmt.Sprintf("    [%q] {\n      %s\n      %s\n    }", name, busybox, fields)
 	}
-	foreignVolume := fmt.Sprintf(`["foreign"] { name = %q }`, stack+"-foreignvol")
-	mountForeign := `mounts { new VolumeMount { volume = "foreign"; target = "/foreign" } }`
-	attach := `networks { new NetworkAttachment { network = "other" } }`
+	foreignVolume := fmt.Sprintf(`["foreign"] { engineName = %q }`, stack+"-foreignvol")
+	mountForeign := `mounts { ["/foreign"] { volume = "foreign" } }`
+	attach := `networks { ["other"] {} }`
 	job := func(name, fields string) string {
 		return fmt.Sprintf(`["%s"] { image = "docker.io/library/busybox:1.36"; %s }`, name, fields)
 	}
@@ -150,15 +161,15 @@ func preflightCases(stack string) []preflightCase {
 		{name: "protected-storage", volumes: `["vault"] { protection = "retain" }`, want: "protection"},
 
 		// Semantic validation.
-		{name: "dependency-cycle", app: `dependsOn { new Dependency { service = "app" } }`, want: "cycle"},
-		{name: "dependency-missing", app: `dependsOn { new Dependency { service = "absent" } }`, want: "absent"},
+		{name: "dependency-cycle", app: `dependsOn { ["app"] {} }`, want: "cycle"},
+		{name: "dependency-missing", app: `dependsOn { ["absent"] {} }`, want: "absent"},
 		{name: "reserved-label", app: `labels { ["dill.stack"] = "other" }`, want: "reserved"},
-		{name: "healthy-dependency-without-check", app: `dependsOn { new Dependency { service = "quiet"; condition = "healthy" } }`,
-			services: service("quiet", `healthcheck { test = new NoTest {} }`), want: "healthcheck"},
-		{name: "undeclared-hook-job", app: `hooks { beforeUp { new { job = "absent" } } }`, want: "absent"},
+		{name: "healthy-dependency-without-check", app: `dependsOn { ["quiet"] { condition = "healthy" } }`,
+			services: service("quiet", `healthcheck = false`), want: "healthcheck"},
+		{name: "undeclared-hook-job", app: `hooks { beforeUp { ["absent"] {} } }`, want: "absent"},
 		{name: "unknown-selection", args: []string{"up", "absent"}, want: "unknown service"},
-		{name: "cycle-selected", app: `dependsOn { new Dependency { service = "app" } }`, args: []string{"up", "app"}, want: "cycle"},
-		{name: "cycle-no-deps", app: `dependsOn { new Dependency { service = "app" } }`, args: []string{"up", "--no-deps", "app"}, want: "cycle"},
+		{name: "cycle-selected", app: `dependsOn { ["app"] {} }`, args: []string{"up", "app"}, want: "cycle"},
+		{name: "cycle-no-deps", app: `dependsOn { ["app"] {} }`, args: []string{"up", "--no-deps", "app"}, want: "cycle"},
 
 		// Privileged monitoring is denied without operator authorization (#41).
 		{name: "privileged", app: `privileged = true`, want: "--allow-privileged"},
@@ -168,38 +179,38 @@ func preflightCases(stack string) []preflightCase {
 		// Foreign ownership and name conflicts.
 		{name: "foreign-container", app: fmt.Sprintf(`containerName = %q`, stack+"-foreignctr"), want: "ownership conflict"},
 		{name: "foreign-volume", volumes: foreignVolume, app: mountForeign, want: "ownership or labels differ"},
-		{name: "foreign-network", networks: fmt.Sprintf(`new Network { name = "other"; engineName = %q }`, stack+"-foreignnet"),
+		{name: "foreign-network", networks: fmt.Sprintf(`["other"] { engineName = %q }`, stack+"-foreignnet"),
 			app: attach, want: "not owned by stack"},
-		{name: "missing-external-volume", volumes: fmt.Sprintf(`["foreign"] { ownership = "external"; name = %q }`, stack+"-absentvol"),
+		{name: "missing-external-volume", volumes: fmt.Sprintf(`["foreign"] { ownership = "external"; engineName = %q }`, stack+"-absentvol"),
 			app: mountForeign, want: "is missing"},
-		{name: "missing-external-network", networks: fmt.Sprintf(`new Network { name = "other"; ownership = "external"; engineName = %q }`, stack+"-absentnet"),
+		{name: "missing-external-network", networks: fmt.Sprintf(`["other"] { ownership = "external"; engineName = %q }`, stack+"-absentnet"),
 			app: attach, want: "does not exist"},
 
 		// Checks that need image metadata.
-		{name: "image-without-healthcheck", app: `dependsOn { new Dependency { service = "quiet"; condition = "healthy" } }`,
+		{name: "image-without-healthcheck", app: `dependsOn { ["quiet"] { condition = "healthy" } }`,
 			services: service("quiet", ""), afterPull: true, resolvesImages: true, want: "HEALTHCHECK"},
-		{name: "locked-image-not-prepared", services: fmt.Sprintf(`    ["locked"] { image = "docker.io/library/busybox@sha256:%s"; pullPolicy = "never" }`, strings.Repeat("0", 64)),
+		{name: "locked-image-not-prepared", services: fmt.Sprintf(`    ["locked"] { image = "docker.io/library/busybox@sha256:%s"; restart = "no"; pullPolicy = "never" }`, strings.Repeat("0", 64)),
 			afterPull: true, want: "not prepared"},
 
 		// Jobs a hook cannot run (#24): never run, or still running.
-		{name: "manual-job-prerequisite", jobs: job("init", `trigger = "manual"; command = List("true")`),
-			app: `hooks { beforeUp { new { job = "init" } } }`, afterPull: true, want: "no successful run"},
+		{name: "manual-job-prerequisite", jobs: job("init", `trigger = "manual"; command = new Listing { "true" }`),
+			app: `hooks { beforeUp { ["init"] {} } }`, afterPull: true, want: "no successful run"},
 		{name: "unfinished-job", jobs: job("stuck", stuckCommand),
-			app: `hooks { beforeUp { new { job = "stuck" } } }`, afterPull: true, want: "still running"},
+			app: `hooks { beforeUp { ["stuck"] {} } }`, afterPull: true, want: "still running"},
 
 		// Unsupported capabilities.
 		{name: "podman-device-colon", onlyOn: "podman", skip: "Docker takes a colon in a device path",
 			app: `devices { new { hostPath = "/dev/a:b" } }`, want: "device path"},
 		{name: "podman-bridge-mode", onlyOn: "podman", skip: "Docker passes network modes to the engine",
-			services: service("moded", `networkMode = "bridge"`), want: "network mode"},
+			services: service("moded", `network = "bridge"`), want: "network mode"},
 		{name: "podman-unpublished-port", onlyOn: "podman", skip: "Docker supports unpublished ports",
-			app: `ports { new Port { target = 80 } }`, want: "unpublished port"},
+			app: `ports { ["web"] { target = 80 } }`, want: "unpublished port"},
 		{name: "podman-local-log-driver", onlyOn: "podman", skip: "Docker has the local log driver",
 			app: `logging = new LocalLogging {}`, want: "log driver"},
 		{name: "podman-log-rotation", onlyOn: "podman", skip: "Docker supports logging maxFile",
 			app: `logging = new JsonFileLogging { maxSize = 10.mib; maxFile = 3 }`, want: "maxFile"},
 		{name: "podman4-multiple-networks", onlyOn: "podman", skip: "Docker has no attachment limit",
-			app: `networks { new NetworkAttachment { network = "default" }; new NetworkAttachment { network = "newnet" } }`, want: "Podman 5"},
+			app: `networks { ["default"] {}; ["newnet"] {} }`, want: "Podman 5"},
 	}
 }
 
@@ -232,14 +243,12 @@ func TestConformancePreflightFailuresMutateNothing(t *testing.T) {
 	// "extra" (removal with --prune) and adds a service with a new image,
 	// volume and network, so a missed preflight has something to mutate.
 	writeBaseline := fmt.Sprintf(`amends %q
-config {
-  name = %q
-  engine = %q
-  jobs { ["stuck"] { image = "docker.io/library/busybox:1.36"; %s } }
-  services {
-    ["app"] { image = "docker.io/library/busybox:1.36"; command = List("sleep", "300") }
-    ["extra"] { image = "docker.io/library/busybox:1.36"; command = List("sleep", "300") }
-  }
+name = %q
+engine = %q
+jobs { ["stuck"] { image = "docker.io/library/busybox:1.36"; %s } }
+services {
+  ["app"] { image = "docker.io/library/busybox:1.36"; restart = "no"; stopGracePeriod = 1.s; command { "sleep"; "300" } }
+  ["extra"] { image = "docker.io/library/busybox:1.36"; restart = "no"; stopGracePeriod = 1.s; command { "sleep"; "300" } }
 }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine, stuckCommand)
 	write := func(body string) {

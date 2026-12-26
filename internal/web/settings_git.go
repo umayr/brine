@@ -96,6 +96,21 @@ func (h *settingsPages) gitDefaultsSave(w http.ResponseWriter, r *http.Request) 
 	}
 	defer done()
 	f := r.PostForm
+	// The store keeps what is saved of what the file names.
+	named, file := map[string][]string{}, h.File.Git
+	if file.PollInterval != nil {
+		named["poll_interval"] = nil
+	}
+	if file.Submodules != nil {
+		named["submodules"] = nil
+	}
+	if file.SubmoduleHosts != nil {
+		named["submodule_hosts"] = nil
+	}
+	if !byFile(f, named) {
+		h.renderAlert(w, "error", setByFile)
+		return
+	}
 	if err := h.Git.Settings.Save(git.Settings{
 		PollInterval: f.Get("poll_interval"), Submodules: f.Get("submodules") == "on", SubmoduleHosts: strings.Fields(f.Get("submodule_hosts")),
 	}); err != nil {

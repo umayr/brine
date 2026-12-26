@@ -106,32 +106,29 @@ the difference, a commit message and **Commit and push**.
 
 ## Files that stacks share
 
-A stack in a folder of its repository can import `.pkl` files from the rest of it:
+A stack in a folder of its repository can import `.pkl` files from the rest of it
+([more on such files, and templates](../dill/docs/recipe.md#files-that-recipes-share)):
 
 ```pkl
 // shared/web.pkl
-import "package://pkg.ushd.ca/dill@0.43.0#/dill.pkl"
+import "dill:schema"
 
-function app(name: String, port: Int, inside: Int): dill.Service = new {
+function app(name: String, port: Int, inside: Int): schema.Service = new {
   image = name
-  restart = "unless-stopped"
-  ports { new { target = inside; published = port } }
+  ports { ["web"] { target = inside; published = port } }
   environment { ["TZ"] = "America/Toronto" }
 }
 ```
 
 ```pkl
 // blog/compose.pkl
-amends "package://pkg.ushd.ca/dill@0.43.0#/dill.pkl"
+amends "dill:schema@0.43.0"
 import "../shared/web.pkl"
 
-config {
-  name = "blog"
-  engine = "docker"
-  services {
-    ["web"] = (web.app("ghost:6", 8080, 2368)) {
-      environment { ["url"] = "https://blog.example.com" }
-    }
+name = "blog"
+services {
+  ["web"] = (web.app("ghost:6", 8080, 2368)) {
+    environment { ["url"] = "https://blog.example.com" }
   }
 }
 ```
@@ -148,6 +145,30 @@ config {
 - [Changes from Brine](#changes-from-brine) are to the stack's own folder. Change a
   shared file in the repository.
 - A stack that is not from Git imports only from its own folder.
+
+### Templates
+
+A repository may hold one template and many short stacks
+([example](../dill/examples/templates)). The template says `open module` and
+`extends "dill:schema"`, and declares what differs as settings, such as
+`hidden appImage: ImageReference`. A stack is then a few lines:
+
+```pkl
+amends "../shared/web.pkl"
+
+name = "blog"
+appImage = "ghost:6"
+inside = 2368
+```
+
+- A recipe is found when it amends Dill's schema, or a file of the repository
+  that reaches it through `amends` and `extends`. A template is not a stack.
+- A commit that changes only a template changes every stack that uses it, as
+  with any shared file.
+- A variable that only the template reads is the stack's: its **Variables** tab
+  lists it until it has a value.
+- The editor completes a template's settings. An image that a shared file names
+  is changed there: Brine says which file, and does not change it for one stack.
 
 ## Private repositories
 
@@ -213,6 +234,11 @@ once, without review, to the stack's target.
 
 - A commit is sent **once**. After success or failure, nothing happens until a
   new commit or a manual deploy (a manual deploy of a commit counts).
+- **Turned on again** after a go back or any deploy of another version, it deploys
+  the branch's newest commit, also one that was sent before, as it does a new
+  commit: once, with the same checks, approval and refusals. The switch names the
+  commit beforehand. Nothing is sent if that commit was the last one deployed, or
+  while a request of the stack has no known outcome.
 - A refusal sends nothing, so it is tried again on the next pull. Cases needing a
   person (take-over, unknown data, a restore) never auto-deploy.
 - If the host declined the request for a reason that passes (busy stack, engine
@@ -222,9 +248,12 @@ once, without review, to the stack's target.
 - Any uncommitted change stops the pull. Untracked files do not, unless a pull
   would overwrite one.
 - **Last auto-deploy** shows the result: Succeeded, Failed, Refused (nothing
-  sent) or Unknown, with commit and reason. The stack list flags refused, failed
-  or unknown. This is kept in memory and reads **None since Brine started** after
-  a restart.
+  sent) or Unknown, with commit and reason. **Waiting for a person** means that
+  the branch's commit was sent before and another version was deployed since, as
+  after a go back with auto-deploy left on; it names that version. To deploy the
+  commit, turn auto-deploy off and on again, or deploy by hand. The stack list
+  flags refused, failed or unknown. This is kept in memory and reads **None since
+  Brine started** after a restart.
 - [Rollback](going-back.md#automatic-deploys) follows the stack's setting.
   Expired snapshots are [deleted](snapshots.md#deleting-expired-snapshots)
   without review.

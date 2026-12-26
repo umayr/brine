@@ -89,6 +89,7 @@ func (e *tagEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // An update is applied only as reviewed: when the tag moves on the host between
 // the review and the apply, Dill refuses the review and changes nothing.
 func TestStaleUpdateReviewIsRefusedWhenTheTagMoves(t *testing.T) {
+	t.Parallel()
 	fake := &tagEngine{image: imageID("b")}
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)
@@ -98,7 +99,7 @@ func TestStaleUpdateReviewIsRefusedWhenTheTagMoves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := map[string]string{"dill.pkl": string(schema), "main.pkl": "amends \"dill.pkl\"\nconfig {\n  engine = \"docker\"\n  services {\n    [\"web\"] { image = \"registry.example.com/web:1\" }\n  }\n}\n"}
+	files := map[string]string{"dill.pkl": string(schema), "main.pkl": "amends \"dill.pkl\"\nengine = \"docker\"\nservices {\n  [\"web\"] { image = \"registry.example.com/web:1\" }\n}\n"}
 	svc := hostdeploy.Bare(t, rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
 	rec, err := svc.Plan(t.Context(), hostdeploy.PlanInput{Stack: "b4b-tag", Host: rig.hostID, Actor: "owner", Entrypoint: "main.pkl",
 		Action: hostdeploy.ActionUpdate, DeployOptions: hostdeploy.DeployOptions{Pulled: true}, Source: hostdeploy.Source{Kind: "workspace", Archive: func() (io.ReadCloser, error) {

@@ -16,6 +16,7 @@ func volumeService(decl VolumeDeclaration) *Service {
 }
 
 func TestServiceConfigHash_stackScopesVolumes(t *testing.T) {
+	t.Parallel()
 	svc := volumeService(VolumeDeclaration{Ownership: VolumeManaged})
 
 	a, err := ServiceConfigHash("stack-a", "web", svc)
@@ -32,6 +33,7 @@ func TestServiceConfigHash_stackScopesVolumes(t *testing.T) {
 }
 
 func TestServiceConfigHash_externalVolumeIsStable(t *testing.T) {
+	t.Parallel()
 	svc := volumeService(VolumeDeclaration{Ownership: VolumeExternal, Name: "shared"})
 
 	a, err := ServiceConfigHash("stack-a", "web", svc)
@@ -48,6 +50,7 @@ func TestServiceConfigHash_externalVolumeIsStable(t *testing.T) {
 }
 
 func TestServiceConfigHash_explicitNameIsStable(t *testing.T) {
+	t.Parallel()
 	svc := volumeService(VolumeDeclaration{Ownership: VolumeManaged, Name: "custom"})
 
 	a, _ := ServiceConfigHash("stack-a", "web", svc)
@@ -64,6 +67,7 @@ func TestServiceConfigHash_explicitNameIsStable(t *testing.T) {
 // tmpfs object; a string-entry dependency list). The object forms must hash
 // identically.
 func TestServiceConfigHashStableAcrossSchemaForms(t *testing.T) {
+	t.Parallel()
 	raw := func(s string) json.RawMessage { return json.RawMessage(s) }
 	retries := 3
 	interval := raw(`{"value":10,"unit":"s"}`)

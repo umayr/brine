@@ -42,6 +42,7 @@ func (r *deployRig) drift(t *testing.T, query string) string {
 // upload, no apply, the deployed snapshot, and only the changes that say the
 // running stack differs.
 func TestDriftIsDillsPlanOfTheLastDeploy(t *testing.T) {
+	t.Parallel()
 	r := deployedRig(t)
 	uploads, applies := r.host.Uploads, r.host.Applies
 	r.host.Verb = "recreate"
@@ -75,6 +76,7 @@ func TestDriftIsDillsPlanOfTheLastDeploy(t *testing.T) {
 
 // An edit after the deploy is a source change, beside what the host says.
 func TestDriftSaysWhenTheSourceChanged(t *testing.T) {
+	t.Parallel()
 	r := deployedRig(t)
 	r.host.Verb = "none"
 	testutil.OK(t, r.store.WriteFile("web", "compose.pkl", "amends \"y\"\n"))
@@ -107,6 +109,7 @@ func (r *deployRig) notDeployed(t *testing.T, stack string) (out string) {
 
 // A saved change shows on every page until it is deployed or put back.
 func TestASavedChangeIsNotDeployed(t *testing.T) {
+	t.Parallel()
 	r := deployedRig(t)
 	was, err := r.store.ReadFile("web", "compose.pkl")
 	if err != nil {
@@ -174,6 +177,7 @@ func TestAGitChangeIsNotDeployed(t *testing.T) {
 // A host that cannot be reached, a refusal and a check that fails are
 // unknown, never a match; files no longer on the host are not compared.
 func TestDriftUnknownSaysWhy(t *testing.T) {
+	t.Parallel()
 	r := deployedRig(t)
 	r.host.Refusal = &agentapi.Refusal{Reason: "secret_file_unavailable"}
 	if body := r.drift(t, "?fresh=1"); !strings.Contains(body, `data-drift="unknown"`) || !strings.Contains(body, "ui-alert-unknown") || !strings.Contains(body, "Give each secret a source") {
@@ -193,6 +197,7 @@ func TestDriftUnknownSaysWhy(t *testing.T) {
 
 // Nothing deployed is nothing to compare with, and the line stays quiet.
 func TestDriftNeedsADeploy(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	testutil.OK(t, r.store.SetHost("web", "h1"))
 	body := r.do("GET", "/web/stacks/web/drift", r.session, nil).Body.String()
@@ -204,6 +209,7 @@ func TestDriftNeedsADeploy(t *testing.T) {
 // The stack page asks for the line only for the owner's browser session, and
 // the route lets nobody else plan on the host.
 func TestDriftIsTheOwnersOnly(t *testing.T) {
+	t.Parallel()
 	r := deployedRig(t)
 	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
 	if !strings.Contains(page, `id="stack-drift"`) || !strings.Contains(page, `hx-trigger="load, stack-drift"`) || !strings.Contains(page, "/static/stack-drift.js") {
@@ -223,6 +229,7 @@ func TestDriftIsTheOwnersOnly(t *testing.T) {
 // A newer deploy whose outcome is unknown leaves nothing settled to compare
 // with, so the host is not asked, even though an older deploy succeeded.
 func TestDriftNeverRunsAfterAnUnknownOutcome(t *testing.T) {
+	t.Parallel()
 	r := deployedRig(t)
 	r.host.Outcome = "unknown"
 	id := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
@@ -238,6 +245,7 @@ func TestDriftNeverRunsAfterAnUnknownOutcome(t *testing.T) {
 
 // While a deploy runs nothing is compared, and the host is not asked.
 func TestDriftWhileADeployRuns(t *testing.T) {
+	t.Parallel()
 	r := deployedRig(t)
 	r.host.Outcome = "running"
 	id := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
@@ -252,6 +260,7 @@ func TestDriftWhileADeployRuns(t *testing.T) {
 // A request sent after a check makes it stale, and a stop through Brine is no
 // drift: Dill would start the stack again because Brine stopped it.
 func TestDriftAfterABrineStop(t *testing.T) {
+	t.Parallel()
 	r := deployedRig(t)
 	r.host.Verb = "none"
 	if body := r.drift(t, ""); !strings.Contains(body, `data-drift="matches"`) {
@@ -272,6 +281,7 @@ func TestDriftAfterABrineStop(t *testing.T) {
 // A check whose request was cancelled is not kept: the next view checks again.
 // A host that fails or times out is kept as unknown.
 func TestDriftCheckCutOffIsNotKept(t *testing.T) {
+	t.Parallel()
 	r := deployedRig(t)
 	r.host.Verb = "none"
 	ctx, cancel := context.WithCancel(context.Background())
@@ -300,6 +310,7 @@ func TestDriftCheckCutOffIsNotKept(t *testing.T) {
 // deploy is enough, whether or not a file reads it. The Variables tab offers
 // the plan.
 func TestDriftNotComparedSaysWhyBesideIt(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	vars, err := configvars.New(t.TempDir(), r.store)
 	if err != nil {

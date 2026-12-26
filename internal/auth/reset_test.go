@@ -13,6 +13,7 @@ import (
 )
 
 func TestFirstStartShowsSecretsOnceAndStoresOnlyHashes(t *testing.T) {
+	t.Parallel()
 	dir := credentialTestDir(t)
 	a, first, path, err := NewWithCredentials(Config{}, dir)
 	if err != nil {
@@ -44,6 +45,7 @@ func TestFirstStartShowsSecretsOnceAndStoresOnlyHashes(t *testing.T) {
 }
 
 func TestOfflineResetGivesANewPasswordAndRevokesTheMetricsKey(t *testing.T) {
+	t.Parallel()
 	dir := credentialTestDir(t)
 	a, first, _, err := NewWithCredentials(Config{}, dir)
 	if err != nil {
@@ -74,6 +76,7 @@ func TestOfflineResetGivesANewPasswordAndRevokesTheMetricsKey(t *testing.T) {
 }
 
 func TestOfflineResetRefusesMissingOrDamagedState(t *testing.T) {
+	t.Parallel()
 	dir := credentialTestDir(t)
 	path := CredentialsPath(dir)
 	refused := func() bool {
@@ -107,6 +110,7 @@ func TestOfflineResetRefusesMissingOrDamagedState(t *testing.T) {
 }
 
 func TestMetricsKeyReadsMetricsAndNothingElse(t *testing.T) {
+	t.Parallel()
 	dir := credentialTestDir(t)
 	a, first, _, err := NewWithCredentials(Config{}, dir)
 	if err != nil {
@@ -179,6 +183,7 @@ func bearerStatus(a *Authenticator, token, method, path string) int {
 }
 
 func TestSignInPageSaysOnlyWhatHelpsNow(t *testing.T) {
+	t.Parallel()
 	const first, reset, given = "First time here?", "--reset-owner-password", "BRINE_AUTH_PASSWORD"
 	page := func(a *Authenticator, password string) string {
 		t.Helper()

@@ -89,6 +89,7 @@ func TestDevReloadsTemplatesAndStaticFiles(t *testing.T) {
 }
 
 func TestProductionUsesEmbeddedAssets(t *testing.T) {
+	t.Parallel()
 	h := newHandler(t, Deps{})
 	h.devFS = fstest.MapFS{
 		"templates/layout.html": {Data: []byte(`{{invalid`)},
@@ -122,6 +123,7 @@ func TestProductionUsesEmbeddedAssets(t *testing.T) {
 }
 
 func TestDevTemplateErrors(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		source fs.FS
@@ -162,6 +164,7 @@ func TestDevTemplateErrors(t *testing.T) {
 }
 
 func TestDevStaticPathsStayUnderStatic(t *testing.T) {
+	t.Parallel()
 	h := devHandler(t, fstest.MapFS{
 		"templates/private.html": {Data: []byte("private template sentinel")},
 		"private.txt":            {Data: []byte("private root sentinel")},
@@ -189,6 +192,7 @@ func TestDevStaticPathsStayUnderStatic(t *testing.T) {
 }
 
 func TestTemplateExecutionErrors(t *testing.T) {
+	t.Parallel()
 	h := devHandler(t, fstest.MapFS{
 		"templates/layout.html":           {Data: []byte(`{{block "body" .}}{{end}}`)},
 		"templates/example.html":          {Data: []byte(`{{define "body"}}prefix{{.Missing}}{{end}}`)},
@@ -222,6 +226,7 @@ func devHandler(t *testing.T, source fs.FS) *Handler {
 }
 
 func TestDevRenderPreservesPageAndPartialData(t *testing.T) {
+	t.Parallel()
 	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "test-password"})
 	h := newHandler(t, Deps{Dev: true, Engine: "podman", Auth: authn})
 	h.devFS = fstest.MapFS{
@@ -270,6 +275,7 @@ type failingDevSubFS struct{ fstest.MapFS }
 func (failingDevSubFS) Sub(string) (fs.FS, error) { return nil, fs.ErrPermission }
 
 func TestDevStaticFilesystemErrors(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		source fs.FS

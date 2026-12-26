@@ -61,10 +61,11 @@ func TestFileSecretStackRefusesBrokerContainers(t *testing.T) {
 
 // Pinning images reads no secret.
 func TestRecipesWithSecretsAreLocked(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "compose.pkl")
 	pinned := "alpine@sha256:" + strings.Repeat("a", 64)
-	source := strings.Replace(exitSource(t, `["a"] { image = "`+pinned+`"; secrets { new { name = "db"; target = "/run/secrets/db" } } }`),
-		"config {", `config { secrets { new { name = "db" } };`, 1)
+	source := strings.Replace(exitSource(t, `["a"] { image = "`+pinned+`"; secrets { ["db"] {} } }`),
+		"services {", `secrets { "db" }; services {`, 1)
 	if err := os.WriteFile(path, []byte(source), 0600); err != nil {
 		t.Fatal(err)
 	}

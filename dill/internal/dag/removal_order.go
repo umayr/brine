@@ -2,6 +2,7 @@ package dag
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 
 	"github.com/umayr/brine/dill/internal/config"
@@ -15,6 +16,7 @@ type RemovalOrder struct {
 	rank        map[string]int
 	byContainer map[string]string
 	retained    map[string]bool
+	owners      map[string][]string // service to those whose network it uses
 }
 
 func NewRemovalOrder(cfg *config.DillConfig, stack string) (*RemovalOrder, error) {
@@ -61,13 +63,61 @@ func (o *RemovalOrder) SortResources(resources []orchestrator.OwnedResource) {
 	}
 }
 
+// Share adds what the engine says of the containers: uses has each consumer's ID
+// with its owner's. The consumer is removed first, whatever the recipe says of
+// the two, and keeps its owner as a dependent does. Resources are reordered
+// where that asks for it. Without any use the order is returned as it is.
+func (o *RemovalOrder) Share(resources []orchestrator.OwnedResource, uses map[string]string) *RemovalOrder {
+	if len(uses) == 0 {
+		return o
+	}
+	if o == nil {
+		o = &RemovalOrder{retained: map[string]bool{}}
+	}
+	o.owners = map[string][]string{}
+	for _, c := range resources {
+		for _, owner := range resources {
+			if uses[c.ID] == owner.ID {
+				o.owners[c.Service] = append(o.owners[c.Service], owner.Service)
+			}
+		}
+	}
+	rest := slices.Clone(resources)
+	// next is the first of the rest that nothing left has to go before.
+	next := func(recipe bool) int {
+		return slices.IndexFunc(rest, func(r orchestrator.OwnedResource) bool {
+			return !slices.ContainsFunc(rest, func(c orchestrator.OwnedResource) bool {
+				return c.ID != r.ID && (uses[c.ID] == r.ID || recipe && o.depends(c.Service, r.Service))
+			})
+		})
+	}
+	for i := range resources {
+		at := next(true)
+		if at < 0 {
+			at = max(next(false), 0) // the recipe says the opposite of the engine
+		}
+		resources[i] = rest[at]
+		rest = slices.Delete(rest, at, at+1)
+	}
+	return o
+}
+
+func (o *RemovalOrder) depends(service, on string) bool {
+	svc := o.services[service]
+	return svc != nil && slices.Contains(svc.DependsOn, on)
+}
+
 // KeepPrerequisites protects even transitive prerequisites after a failed
 // capture, stop or removal. Independent branches can still be cleaned up.
 func (o *RemovalOrder) KeepPrerequisites(service string) {
-	if o == nil || o.services[service] == nil {
+	if o == nil {
 		return
 	}
-	for _, dep := range o.services[service].DependsOn {
+	deps := o.owners[service]
+	if svc := o.services[service]; svc != nil {
+		deps = slices.Concat(deps, svc.DependsOn)
+	}
+	for _, dep := range deps {
 		if !o.retained[dep] {
 			o.retained[dep] = true
 			o.KeepPrerequisites(dep)

@@ -167,6 +167,7 @@ func (e *removalStack) ListJobs(context.Context, string) ([]string, error) {
 // An unknown removal leaves a request that succeeded, with nothing to
 // acknowledge: the next one that removes stops what was left and goes on.
 func TestApplyAfterAnUnknownRemoval(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	schema, err := os.ReadFile("../dill.pkl")
@@ -174,8 +175,9 @@ func TestApplyAfterAnUnknownRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := project(t, map[string]string{"dill.pkl": string(schema), "main.pkl": `amends "dill.pkl"
-config { services { ["db"] { image = "app"
-  snapshot { image = "tool"; save = List("save"); remove = List("forget"); keep { count = 1 } } } } }
+services { ["db"] { image = "app"
+restart = "no"
+snapshot { image = "tool"; save { "save" }; remove { "forget" }; keep { count = 1 } } } }
 `})
 	pkl := pklOptions(t)
 	options := engineOptions(t, host.Docker, newFakeEngine(t).Socket)
@@ -261,8 +263,9 @@ func TestApplyAfterAKilledRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := project(t, map[string]string{"dill.pkl": string(schema), "main.pkl": `amends "dill.pkl"
-config { services { ["db"] { image = "app"
-  snapshot { image = "tool"; save = List("save"); remove = List("forget"); keep { count = 1 } } } } }
+services { ["db"] { image = "app"
+restart = "no"
+snapshot { image = "tool"; save { "save" }; remove { "forget" }; keep { count = 1 } } } }
 `})
 	pkl := pklOptions(t)
 	for _, test := range []struct {
@@ -355,6 +358,7 @@ config { services { ["db"] { image = "app"
 // A save that an earlier removal holds back is declined before anything is
 // changed.
 func TestApplyDeclinedByAnUnsettledRemoval(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	schema, err := os.ReadFile("../dill.pkl")
@@ -362,8 +366,9 @@ func TestApplyDeclinedByAnUnsettledRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := project(t, map[string]string{"dill.pkl": string(schema), "main.pkl": `amends "dill.pkl"
-config { services { ["db"] { image = "app"
-  snapshot { image = "tool"; save = List("save"); keep { count = 3 } } } } }
+services { ["db"] { image = "app"
+restart = "no"
+snapshot { image = "tool"; save { "save" }; keep { count = 3 } } } }
 `})
 	pkl := pklOptions(t)
 	options := engineOptions(t, host.Docker, newFakeEngine(t).Socket)
@@ -408,6 +413,7 @@ config { services { ["db"] { image = "app"
 
 // A running Compose copy of a service fails its plan, and Apply changes nothing.
 func TestApplyDeclinedWhileComposeWritesTheData(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	schema, err := os.ReadFile("../dill.pkl")
@@ -415,9 +421,7 @@ func TestApplyDeclinedWhileComposeWritesTheData(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := project(t, map[string]string{"dill.pkl": string(schema), "main.pkl": `amends "dill.pkl"
-config {
-  services { ["db"] { image = "app"; mounts { new BindMount { source = "/srv/old/data"; target = "/data" } } } }
-}
+services { ["db"] { image = "app"; restart = "no"; mounts { ["/data"] = new BindMount { source = "/srv/old/data" } } } }
 `})
 	pkl := pklOptions(t)
 	options := engineOptions(t, host.Docker, newFakeEngine(t).Socket)

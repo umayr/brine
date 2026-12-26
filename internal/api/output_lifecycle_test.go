@@ -33,13 +33,14 @@ func (w *stalledObserver) Write(p []byte) (int, error) {
 	return 0, os.ErrDeadlineExceeded
 }
 func TestLifecycleCompletesDespiteStalledOutput(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "old")
 	runner := dill.New()
 	ran := make(chan struct{})
-	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
-	fake.onRun = func(*http.Request) { close(ran) }
-	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner), DeployTimeout: time.Second, Deploys: fake})}
+	host := newDeployRig(t, st)
+	host.onApply = func() { close(ran) }
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner), DeployTimeout: time.Second, Deploys: host.service})}
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "demo")
 	r := httptest.NewRequest("POST", "/", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))

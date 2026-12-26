@@ -7,17 +7,21 @@ import { plain } from './help-text.js';
 
 const REFERENCE = 'https://github.com/umayr/brine/blob/main/dill/docs/recipe.md';
 // Where the recipe reference tells of each class.
-const SECTION = { DillConfig: 'config', Service: 'service', Volume: 'volume', Network: 'network', Job: 'job', ContainerSnapshot: 'containersnapshot', Port: 'mounts-ports-networking', VolumeMount: 'mounts-ports-networking', BindMount: 'mounts-ports-networking', TmpfsMount: 'mounts-ports-networking', NetworkAttachment: 'mounts-ports-networking', Device: 'limits-and-privileges' };
+const SECTION = { Recipe: 'stack', Service: 'service', Volume: 'volume', Network: 'network', Job: 'job', ContainerSnapshot: 'containersnapshot', Port: 'mounts-ports-networking', VolumeMount: 'mounts-ports-networking', BindMount: 'mounts-ports-networking', TmpfsMount: 'mounts-ports-networking', NetworkAttachment: 'mounts-ports-networking', Device: 'limits-and-privileges' };
 
 function about(state, token) {
   if (!token || token.t !== 'id') return null;
   const info = read(state.doc);
   const at = info.tokens.indexOf(token);
   const span = { from: token.from, to: token.to, name: token.v };
+  const file = state.field(fileOf);
+  if (info.tokens[at - 1]?.v === '.' && info.tokens[at - 2]?.v === file.helpers && Object.hasOwn(model.helpers, token.v)) {
+    return { ...span, name: `${file.helpers}.${token.v}`, type: 'helper', doc: model.helpers[token.v] };
+  }
   if (info.tokens[at - 1]?.v === 'new' && model.has(token.v)) return { ...span, cls: token.v, type: 'block', doc: model.classes[token.v].doc };
   const block = blockAt(info, token.from);
   if (block.set.get(token.v)?.keyTok.from !== token.from) return null;
-  const cls = model.typeOf(block, state.field(fileOf)).cls;
+  const cls = model.typeOf(block, file).cls;
   const p = cls && model.propOf(cls, token.v);
   return p ? { ...span, cls, type: model.literals(p.type) ? 'text' : model.label(p.type), doc: p.doc, p } : null;
 }

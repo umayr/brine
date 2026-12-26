@@ -63,6 +63,7 @@ func result(kind, name, state string) *agentapi.ResourceResult {
 // Rollback is on by default, and a failed update whose containers are back says
 // so, never as a success.
 func TestFailedDeployWithRollbackSaysRestored(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := rollbackRig(t, target)
@@ -91,6 +92,7 @@ func TestFailedDeployWithRollbackSaysRestored(t *testing.T) {
 }
 
 func TestPartlyRestoredIsUnknown(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		for _, outcome := range []hostdeploy.Outcome{"failed", "unknown"} {
 			t.Run(target+"/"+string(outcome), func(t *testing.T) {
@@ -113,6 +115,7 @@ func TestPartlyRestoredIsUnknown(t *testing.T) {
 // Dill refuses some rollbacks. Brine shows why and offers a review without,
 // which the operator has to ask for.
 func TestUnsupportedRollbackIsOfferedWithoutNotDropped(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := rollbackRig(t, target)
@@ -139,6 +142,7 @@ func aside(service, image, id, verb string) *agentapi.PlannedChange {
 }
 
 func TestInterruptedUpdateIsRecoveredEitherWay(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		for choice, sent := range map[string]agentapi.RecoverChoice{
 			"previous": agentapi.RecoverChoice_RECOVER_CHOICE_PREVIOUS,
@@ -181,6 +185,7 @@ func TestInterruptedUpdateIsRecoveredEitherWay(t *testing.T) {
 }
 
 func TestRecoverWithNothingSetAsideSaysSo(t *testing.T) {
+	t.Parallel()
 	r := rollbackRig(t, "local")
 	r.host.Answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange { return []*agentapi.PlannedChange{} }
 	out := r.plan(url.Values{"action": {"recover"}, "recover": {"previous"}})
@@ -193,6 +198,7 @@ func TestRecoverWithNothingSetAsideSaysSo(t *testing.T) {
 }
 
 func TestRecoverNeedsAChoiceAndACSRFToken(t *testing.T) {
+	t.Parallel()
 	r := rollbackRig(t, "paired")
 	for _, choice := range []string{"", "both"} {
 		if out := r.plan(url.Values{"action": {"recover"}, "recover": {choice}}); strings.Contains(out, "data-host-apply-button") || len(r.host.PlanReqs) != 0 {
@@ -209,6 +215,7 @@ func TestRecoverNeedsAChoiceAndACSRFToken(t *testing.T) {
 // The containers changed between the review and the apply: the host refuses,
 // and nothing is shown as recovered.
 func TestContainersChangedSinceTheReview(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := rollbackRig(t, target)
@@ -229,6 +236,7 @@ func TestContainersChangedSinceTheReview(t *testing.T) {
 // Containers an update set aside are offered for recovery on the stack page,
 // with no default.
 func TestStackPageOffersRecoveryOfSetAsideContainers(t *testing.T) {
+	t.Parallel()
 	r := rollbackRig(t, "paired")
 	r.host.Existing = []*agentapi.Container{{Id: "c1", Name: "web-app.dill-previous", Image: "web:1", State: "exited", Stack: "web", Labels: map[string]string{"dill.stack": "web"}}}
 	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
@@ -241,6 +249,7 @@ func TestStackPageOffersRecoveryOfSetAsideContainers(t *testing.T) {
 
 // Update rolls back too, and planning again to turn it off pulls nothing more.
 func TestUpdateRollbackChoice(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r, _ := updateRig(t, target, hosttest.NewImage())
@@ -263,6 +272,7 @@ func TestUpdateRollbackChoice(t *testing.T) {
 }
 
 func TestUpdateRefusedRollback(t *testing.T) {
+	t.Parallel()
 	r, _ := updateRig(t, "local", hosttest.NewImage())
 	r.host.RollbackRefusal = "the project shares a network"
 	out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
@@ -272,6 +282,7 @@ func TestUpdateRefusedRollback(t *testing.T) {
 }
 
 func TestAPIUpdateRollsBack(t *testing.T) {
+	t.Parallel()
 	r, _ := updateRig(t, "local", hosttest.NewImage())
 	update, err := r.handler.Deploys.UpdatePull(context.Background(), "web", "api: k", nil, true, false)
 	if err != nil || !update.Record.Rollback() {
@@ -282,6 +293,7 @@ func TestAPIUpdateRollsBack(t *testing.T) {
 // A first deploy had no previous containers, and a rootful engine is not
 // rootless Podman: the note speaks of neither.
 func TestUnknownRollbackSpeaksOnlyOfWhatApplies(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		verb           string
 		rootless       bool

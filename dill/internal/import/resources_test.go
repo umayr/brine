@@ -46,13 +46,13 @@ func TestResourceFieldsRender(t *testing.T) {
 		{"cpuset range", "cpuset: \"8-15\"", "cpuset { new CpuRange { first = 8; last = 15 } }"},
 		{"cpuset mixed order", "cpuset: \"8-15,5,0-3\"", "cpuset { new CpuRange { first = 8; last = 15 }; 5; new CpuRange { first = 0; last = 3 } }"},
 		{"cpuset single", "cpuset: \"3\"", "cpuset { 3 }"},
-		{"device dri", "devices: [\"/dev/dri:/dev/dri\"]", `new Device { hostPath = "/dev/dri" }`},
-		{"device kmsg", "devices: [\"/dev/kmsg:/dev/kmsg\"]", `new Device { hostPath = "/dev/kmsg" }`},
-		{"device tun", "devices: [\"/dev/net/tun:/dev/net/tun\"]", `new Device { hostPath = "/dev/net/tun" }`},
-		{"device host only", "devices: [\"/dev/fuse\"]", `new Device { hostPath = "/dev/fuse" }`},
-		{"device remap", "devices: [\"/dev/sda:/dev/xvdc\"]", `new Device { hostPath = "/dev/sda"; containerPath = "/dev/xvdc" }`},
-		{"device perms order", "devices: [\"/dev/sda:/dev/xvdc:mrw\"]", `new Device { hostPath = "/dev/sda"; containerPath = "/dev/xvdc" }`},
-		{"device perms wr", "devices: [\"/dev/sda:/dev/sda:wr\"]", `new Device { hostPath = "/dev/sda"; permissions = "rw" }`},
+		{"device dri", "devices: [\"/dev/dri:/dev/dri\"]", `new { hostPath = "/dev/dri" }`},
+		{"device kmsg", "devices: [\"/dev/kmsg:/dev/kmsg\"]", `new { hostPath = "/dev/kmsg" }`},
+		{"device tun", "devices: [\"/dev/net/tun:/dev/net/tun\"]", `new { hostPath = "/dev/net/tun" }`},
+		{"device host only", "devices: [\"/dev/fuse\"]", `new { hostPath = "/dev/fuse" }`},
+		{"device remap", "devices: [\"/dev/sda:/dev/xvdc\"]", `new { hostPath = "/dev/sda"; containerPath = "/dev/xvdc" }`},
+		{"device perms order", "devices: [\"/dev/sda:/dev/xvdc:mrw\"]", `new { hostPath = "/dev/sda"; containerPath = "/dev/xvdc" }`},
+		{"device perms wr", "devices: [\"/dev/sda:/dev/sda:wr\"]", `new { hostPath = "/dev/sda"; permissions = "rw" }`},
 		{"device CDI", "devices: [\"nvidia.com/gpu=all\"]", `gpus = "all"`},
 		{"device CDI beside a path", "devices: [\"/dev/fuse\", \"nvidia.com/gpu=0\", \"nvidia.com/gpu=1:0\"]", `gpus { "0"; "1:0" }`},
 		{"gpus all", "gpus: all", `gpus = "all"`},
@@ -72,7 +72,7 @@ func TestResourceFieldsRender(t *testing.T) {
 			t.Errorf("%s: %v", tc.name, err)
 			continue
 		}
-		if !strings.Contains(out, tc.want) {
+		if !has(out, tc.want) {
 			t.Errorf("%s: missing %q in\n%s", tc.name, tc.want, out)
 		}
 	}

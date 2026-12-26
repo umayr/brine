@@ -130,6 +130,7 @@ func (rig *dataRig) post(path string, form url.Values) *httptest.ResponseRecorde
 var dataRoutes = []string{"/data", "/data/view", "/data/download"}
 
 func TestStackDataIsForAnOwnersBrowser(t *testing.T) {
+	t.Parallel()
 	rig := newDataRig(t)
 	rig.open()
 	viewer, deployer := rig.session(t, "sso:viewer", auth.RoleViewer), rig.session(t, "sso:deployer", auth.RoleDeployer)
@@ -173,6 +174,7 @@ func TestStackDataIsForAnOwnersBrowser(t *testing.T) {
 }
 
 func TestStackDataIsClosedUntilItIsAllowed(t *testing.T) {
+	t.Parallel()
 	rig := newDataRig(t)
 	closed := func(what, stack string) {
 		t.Helper()
@@ -211,6 +213,7 @@ func TestStackDataIsClosedUntilItIsAllowed(t *testing.T) {
 }
 
 func TestStackDataIsListed(t *testing.T) {
+	t.Parallel()
 	rig := newDataRig(t)
 	rig.open()
 	w := rig.post("/data", url.Values{})
@@ -237,6 +240,7 @@ func TestStackDataIsListed(t *testing.T) {
 }
 
 func TestStackDataIsShownAsText(t *testing.T) {
+	t.Parallel()
 	rig := newDataRig(t)
 	rig.open()
 	rig.host.parts = map[string][]*agentapi.ReadFilesResponse{
@@ -258,6 +262,7 @@ func TestStackDataIsShownAsText(t *testing.T) {
 }
 
 func TestStackDataIsDownloadedWholeOrNotAtAll(t *testing.T) {
+	t.Parallel()
 	rig := newDataRig(t)
 	rig.open()
 	text := strings.Repeat("0123456789", 20000)
@@ -314,6 +319,7 @@ func TestStackDataIsDownloadedWholeOrNotAtAll(t *testing.T) {
 }
 
 func TestLookingIntoAStacksDataIsRecorded(t *testing.T) {
+	t.Parallel()
 	rig := newDataRig(t)
 	rig.open()
 	long := strings.Repeat("long/", 100) + "end"
@@ -355,6 +361,7 @@ func TestLookingIntoAStacksDataIsRecorded(t *testing.T) {
 }
 
 func TestOpeningMoreOfStacksDataNeedsThePassword(t *testing.T) {
+	t.Parallel()
 	rig := newDataRig(t)
 	post := func(status int, on bool, limit, password string, hosts ...string) string {
 		t.Helper()

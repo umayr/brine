@@ -39,6 +39,7 @@ func (f typedFixture) api(body string, headers map[string]string) (int, string) 
 }
 
 func TestCatalogAPIListsAndMakes(t *testing.T) {
+	t.Parallel()
 	f := catalogServer(t)
 	w := request(f.s, http.MethodGet, "/api/catalog", "", bearer)
 	var list struct {
@@ -59,7 +60,7 @@ func TestCatalogAPIListsAndMakes(t *testing.T) {
 	if held, err := f.st.AgentUnseen("kuma"); err != nil || held {
 		t.Error("it is held as an agent's:", err)
 	}
-	if values, err := f.runner.Variables.Values("kuma"); err != nil || values["PORT"] != "3999" || values["ENGINE"] != "docker" || len(values) != 2 {
+	if values, err := f.runner.Variables.Values("kuma"); err != nil || values["PORT"] != "3999" || len(values) != 1 {
 		t.Fatal(values, err)
 	}
 	if calls := f.log(t); calls != "" {
@@ -103,6 +104,7 @@ func TestCatalogAPIListsAndMakes(t *testing.T) {
 
 // A host whose agent takes no secret files offers no app that needs one.
 func TestCatalogNeedsAHostThatTakesSecrets(t *testing.T) {
+	t.Parallel()
 	s, st, runner, _ := dispatcherServer(t)
 	variables, err := configvars.New(s.Config.DataDir, st)
 	if err != nil {
@@ -119,6 +121,7 @@ func TestCatalogNeedsAHostThatTakesSecrets(t *testing.T) {
 }
 
 func TestCatalogDenials(t *testing.T) {
+	t.Parallel()
 	f := withStack(t)
 	const body = `{"source":"brine","app":"uptime-kuma","name":"kuma"}`
 	for _, role := range []auth.Role{auth.RoleViewer, auth.RoleDeployer} {
@@ -140,6 +143,7 @@ func TestCatalogDenials(t *testing.T) {
 
 // A browser's form writes the secrets as typed ones, and keeps none of them.
 func TestCatalogFormWritesSecrets(t *testing.T) {
+	t.Parallel()
 	f := catalogServer(t)
 	code, page, _ := f.get("/web/catalog/brine/miniflux")
 	if code != http.StatusOK || !strings.Contains(page, `name="input_db-password"`) || !strings.Contains(page, "Brine makes one up") {
@@ -194,6 +198,7 @@ func (f typedFixture) get(path string) (int, string, http.Header) {
 // Another's catalog is added from Git, its texts are shown as text and said to
 // be theirs, and removing it keeps the stack.
 func TestCatalogFromGit(t *testing.T) {
+	t.Parallel()
 	bin, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git is not installed")
@@ -205,7 +210,7 @@ func TestCatalogFromGit(t *testing.T) {
 		testutil.Write(t, filepath.Join(repo, name), content)
 	}
 	write("uptime-kuma/app.json", `{"format":1,"name":"Uptime Kuma","about":"<script>alert(1)</script>","inputs":[]}`)
-	write("uptime-kuma/compose.pkl", `config { name = "my-app" }`)
+	write("uptime-kuma/compose.pkl", `name = "my-app"`)
 	write("broken/app.json", `{"format":9}`)
 	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "apps"}} {
 		if out, err := exec.Command(bin, append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
@@ -261,6 +266,7 @@ func TestCatalogFromGit(t *testing.T) {
 }
 
 func TestCatalogPageDenials(t *testing.T) {
+	t.Parallel()
 	f := withStack(t)
 	posts := []string{"/web/catalog/brine/uptime-kuma", "/settings/catalogs", "/settings/catalogs/x/refresh", "/settings/catalogs/x/remove"}
 	for _, role := range []auth.Role{auth.RoleViewer, auth.RoleDeployer} {
@@ -295,6 +301,7 @@ func TestCatalogPageDenials(t *testing.T) {
 
 // Only who may make a stack is asked what to run.
 func TestFirstStartIsTheOwners(t *testing.T) {
+	t.Parallel()
 	f := withStack(t)
 	testutil.OK(t, f.s.Stacks.Delete("web"))
 	for _, role := range []auth.Role{auth.RoleViewer, auth.RoleDeployer, auth.RoleOwner} {

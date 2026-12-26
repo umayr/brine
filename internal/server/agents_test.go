@@ -30,7 +30,7 @@ func agentsServer(t *testing.T, cfg *config.Config) (*Server, *hosts.Manager) {
 
 func openPaired(t *testing.T, dir string) *hosts.Manager {
 	t.Helper()
-	paired, err := hosts.Open(dir, "example/brine:test", t.Logf)
+	paired, err := hosts.Open(dir, hosts.Options{Image: "example/brine:test", Logf: t.Logf})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,6 +80,7 @@ func waitDescribed(t *testing.T, paired *hosts.Manager) hosts.Host {
 
 // An agent has no account, so its one route is open. Nothing else may be.
 func TestAgentsConnectWithoutSigningIn(t *testing.T) {
+	t.Parallel()
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
 	s, paired := agentsServer(t, cfg)
@@ -123,6 +124,7 @@ func TestAgentsConnectWithoutSigningIn(t *testing.T) {
 // Losing the hosts folder means pairing every host again, so a restored backup
 // must be enough for them to come back by themselves.
 func TestBackupKeepsHostsPaired(t *testing.T) {
+	t.Parallel()
 	root := backupTestRoot(t)
 	cfg := config.Default()
 	cfg.DataDir = filepath.Join(root, "data")
@@ -138,12 +140,12 @@ func TestBackupKeepsHostsPaired(t *testing.T) {
 	source := s.backupSource()
 	source.Lock = nil
 	backups := filepath.Join(root, "backups")
-	snapshot, err := backup.Take(t.Context(), backups, source)
+	taken, err := (&backup.Runner{Destination: backups, Keep: 1, Source: source}).Run(t.Context(), "manual")
 	if err != nil {
 		t.Fatal(err)
 	}
 	target := filepath.Join(root, "restored")
-	if _, err := backup.Restore(filepath.Join(backups, snapshot), target); err != nil {
+	if _, err := backup.Restore(filepath.Join(backups, taken.Snapshot), target); err != nil {
 		t.Fatal(err)
 	}
 	found, err := filepath.Glob(filepath.Join(target, "*", "hosts"))

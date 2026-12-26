@@ -15,6 +15,7 @@ import (
 
 // What Plan refuses before it asks the engine anything.
 func TestPlanRefusals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	pkl := pklOptions(t)
 	options := engineOptions(t, host.Docker, newFakeEngine(t).Socket)
@@ -41,10 +42,10 @@ func TestPlanRefusals(t *testing.T) {
 	amends := "amends \"dill.pkl\"\n"
 	root := project(t, map[string]string{
 		"dill.pkl":      string(contents),
-		"main.pkl":      amends + `config { engine = "docker"; services { ["web"] { image = "busybox" } } }`,
-		"broken.pkl":    amends + `config { name = 1 }`,
-		"ungranted.pkl": amends + `config { engine = "docker"; secrets { new { name = "db" } }; services { ["web"] { image = "busybox" } } }`,
-		"secrets.pkl":   amends + `config { name = "app"; engine = "docker"; secrets { new { name = "db" } }; services { ["web"] { image = "busybox"; secrets { new { name = "db"; target = "/run/secrets/db" } } } } }`,
+		"main.pkl":      amends + `engine = "docker"; services { ["web"] { image = "busybox"; restart = "no" } }`,
+		"broken.pkl":    amends + `name = 1`,
+		"ungranted.pkl": amends + `engine = "docker"; secrets { "db" }; services { ["web"] { image = "busybox"; restart = "no" } }`,
+		"secrets.pkl":   amends + `name = "app"; engine = "docker"; secrets { "db" }; services { ["web"] { image = "busybox"; restart = "no"; secrets { ["db"] {} } } }`,
 	})
 	recipe := func(file string) *host.Recipe { return &host.Recipe{Root: root, Entrypoint: file} }
 	up := func(change func(*host.Request)) host.Request {
@@ -68,8 +69,8 @@ func TestPlanRefusals(t *testing.T) {
 		"teardown is whole":     {up(func(r *host.Request) { r.Action, r.Services = host.Teardown, []string{"web"} }), host.ReasonInvalidRequest},
 		"force images on down":  {up(func(r *host.Request) { r.Action, r.ForceImageRemoval = host.Down, true }), host.ReasonInvalidRequest},
 		"stop has no timeout":   {up(func(r *host.Request) { r.Action, r.Timeout = host.Stop, time.Second }), host.ReasonInvalidRequest},
-		"other action":          {up(func(r *host.Request) { r.Action = "bogus" }), host.ReasonInvalidRequest},
-		"no action":             {up(func(r *host.Request) { r.Action = "" }), host.ReasonInvalidRequest},
+		"other action":          {up(func(r *host.Request) { r.Action = "bogus" }), host.ReasonUnsupported},
+		"no action":             {up(func(r *host.Request) { r.Action = "" }), host.ReasonUnsupported},
 		"no recipe":             {up(func(r *host.Request) { r.Recipe = nil }), host.ReasonInvalidRequest},
 		"no stack":              {up(func(r *host.Request) { r.Stack = "" }), host.ReasonInvalidRequest},
 		"job field":             {up(func(r *host.Request) { r.JobName = "x" }), host.ReasonInvalidRequest},

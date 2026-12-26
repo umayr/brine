@@ -23,9 +23,9 @@ func TestHostSecretBesideAnOrdinaryMount(t *testing.T) {
 		t.Fatal(err)
 	}
 	grant := host.SecretGrant{Name: "alerting", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
-	service := sleeper(fmt.Sprintf(`secrets { new { name = "alerting"; target = "/run/secrets/alerting.yaml"; uid = %d; gid = %d } }
-  mounts { new BindMount { source = "./config.yaml"; target = "/run/secrets/config.yaml"; readOnly = true } }`, grant.UID, grant.GID))
-	f.recipeWith(fmt.Sprintf(`name = %q; secrets { new { name = "alerting" } }`, f.stack), map[string]string{"web": service})
+	service := sleeper(fmt.Sprintf(`secrets { ["alerting"] { target = "/run/secrets/alerting.yaml"; uid = %d; gid = %d } }
+  mounts { ["/run/secrets/config.yaml"] = new BindMount { source = "./config.yaml"; readOnly = true } }`, grant.UID, grant.GID))
+	f.recipeWith(fmt.Sprintf(`name = %q; secrets { "alerting" }`, f.stack), map[string]string{"web": service})
 	if err := f.h.WriteSecret(f.ctx, f.stack, grant, []byte("synthetic")); err != nil {
 		t.Fatal(err)
 	}

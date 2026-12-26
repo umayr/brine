@@ -29,6 +29,7 @@ func restoreRecord(t *testing.T, outcome Outcome, state string, host *[]Unknown)
 // The command may still be writing unless Dill says it stopped, whatever the
 // restore's state and the request's outcome.
 func TestMayBeWritingUnlessStoppedIsReported(t *testing.T) {
+	t.Parallel()
 	for _, outcome := range []Outcome{OutcomeFailed, OutcomeUnknown, OutcomeCancelled} {
 		for _, state := range []string{"failed", "done", "unknown", ""} {
 			for _, stopped := range []bool{false, true} {

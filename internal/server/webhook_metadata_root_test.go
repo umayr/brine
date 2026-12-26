@@ -10,6 +10,7 @@ import (
 )
 
 func TestLostInventoryRootDoesNotFabricateStackDeletion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, st, _, _ := dispatcherServer(t)
 	ep := metadataEndpoint(t, s)

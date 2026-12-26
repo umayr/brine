@@ -9,18 +9,17 @@ import (
 )
 
 const mountingJob = `amends "../dill.pkl"
-config { engine = "docker"; volumes { ["data"] {} }
-  jobs { ["before"] { image = "tool"; command = List("true")
-    mounts { new VolumeMount { volume = "data"; target = "/data" } } } }
-  services { ["web"] { image = "busybox:" + read("env:VERSION")
-    hooks = new { beforeUp { new { job = "before" } } } } }
-}
+engine = "docker"; volumes { ["data"] {} }
+jobs { ["before"] { image = "tool"; command { "true" }
+  mounts { ["/data"] { volume = "data" } } } }
+services { ["web"] { image = "busybox:" + read("env:VERSION")
+  restart = "no"
+  hooks = new { beforeUp { ["before"] {} } } } }
 `
 
 const alwaysPulled = `amends "../dill.pkl"
-config { engine = "docker"
-  services { ["web"] { image = "busybox:" + read("env:VERSION"); pullPolicy = "always" } }
-}
+engine = "docker"
+services { ["web"] { image = "busybox:" + read("env:VERSION"); restart = "no"; pullPolicy = "always" } }
 `
 
 // Past the slowest pull a test lets finish, also when it waits for others, and

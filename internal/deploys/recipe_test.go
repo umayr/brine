@@ -6,6 +6,7 @@ import (
 )
 
 func TestImageString(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, content string
 		one           bool
@@ -13,6 +14,9 @@ func TestImageString(t *testing.T) {
 		{"assigned", "services {\n  [\"web\"] {\n    image = \"app:1\"\n  }\n}\n", true},
 		{"local", "local app: String = \"app:1\"\n", true},
 		{"one line", `services { ["web"] { image = "app:1" } }`, true},
+		{"after an address on the line", `services { ["web"] { labels { ["u"] = "https://example.test" }; image = "app:1" } }`, true},
+		{"named entries on one line", `services { ["web"] { image = "app:1" }; ["db"] { image = "db:1" } }`, true},
+		{"commented out after an address", `u = "https://example.test" // image = "app:1"`, false},
 		{"twice", "image = \"app:1\"\nimage = \"app:1\"\n", false},
 		{"and in a comment", "// image = \"app:1\"\nimage = \"app:1\"\n", false},
 		{"only in a comment", "// image = \"app:1\"\n", false},

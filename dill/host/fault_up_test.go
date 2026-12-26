@@ -25,40 +25,42 @@ type faultCase struct {
 }
 
 const faultPlain = `amends "../dill.pkl"
-config { engine = "docker"; services {
-  ["db"] { image = "postgres:" + read("env:VERSION") }
-  ["web"] { image = "busybox"; dependsOn { new { service = "db" } }
-    mounts { new BindMount { source = "./app.conf"; target = "/etc/app.conf" } } }
-} }
+engine = "docker"; services {
+["db"] { image = "postgres:" + read("env:VERSION"); restart = "no" }
+["web"] { image = "busybox"
+  restart = "no"; dependsOn { ["db"] {} }
+  mounts { ["/etc/app.conf"] = new BindMount { source = "./app.conf" } } }
+}
 `
 
 const faultRollback = `amends "../dill.pkl"
-config { engine = "docker"; services {
-  ["db"] { image = "postgres:" + read("env:VERSION") }
-  ["web"] { image = "busybox:" + read("env:VERSION"); dependsOn { new { service = "db" } } }
-} }
+engine = "docker"; services {
+["db"] { image = "postgres:" + read("env:VERSION"); restart = "no" }
+["web"] { image = "busybox:" + read("env:VERSION"); restart = "no"; dependsOn { ["db"] {} } }
+}
 `
 
 const faultSnapshot = `amends "../dill.pkl"
-config { engine = "docker"; volumes { ["data"] {} }; services {
-  ["db"] { image = "postgres:" + read("env:VERSION")
-    mounts { new VolumeMount { volume = "data"; target = "/data" } }
-    snapshot { image = "tool"; save = List("dump"); restore = List("load"); keep { count = 3 }
-      mounts { new VolumeMount { volume = "data"; target = "/data" } } } }
-  ["web"] { image = "busybox"; dependsOn { new { service = "db" } } }
-} }
+engine = "docker"; volumes { ["data"] {} }; services {
+["db"] { image = "postgres:" + read("env:VERSION")
+  restart = "no"
+  mounts { ["/data"] { volume = "data" } }
+  snapshot { image = "tool"; save { "dump" }; restore { "load" }; keep { count = 3 }
+    mounts { ["/data"] { volume = "data" } } } }
+["web"] { image = "busybox"; restart = "no"; dependsOn { ["db"] {} } }
+}
 `
 
 const faultJobs = `amends "../dill.pkl"
-config { engine = "docker"
-  jobs {
-    ["before"] { image = "busybox"; command = List("true") }
-    ["after"] { image = "busybox"; command = List("true") }
-  }
-  services {
-    ["web"] { image = "busybox:" + read("env:VERSION")
-      hooks = new { beforeUp { new { job = "before" } }; afterUp { new { job = "after" } } } }
-  }
+engine = "docker"
+jobs {
+  ["before"] { image = "busybox"; command { "true" } }
+  ["after"] { image = "busybox"; command { "true" } }
+}
+services {
+  ["web"] { image = "busybox:" + read("env:VERSION")
+    restart = "no"
+    hooks = new { beforeUp { ["before"] {} }; afterUp { ["after"] {} } } }
 }
 `
 
@@ -216,6 +218,7 @@ func (r *upRig) run(request host.Request) error {
 // succeeded when it did not, it ends, and another Up works or says what a
 // person has to do.
 func TestUpWithEveryEngineCallFaulted(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("applies once for each engine call")
 	}

@@ -19,9 +19,9 @@ import (
 
 const (
 	snapshotOtherImage = "docker.io/library/busybox:1.35"
-	snapshotVolumes    = `volumes { ["data"] {} ["backups"] {} }`
+	snapshotVolumes    = `volumes { ["data"] {}; ["backups"] {} }`
 	// copyData saves the file the service holds into the backups volume.
-	copyData = `save = List("sh", "-c", "cp /data/f /backups/$DILL_SNAPSHOT_ID"); mounts { new VolumeMount { volume = "data"; target = "/data" }; new VolumeMount { volume = "backups"; target = "/backups" } }`
+	copyData = `save { "sh"; "-c"; "cp /data/f /backups/$DILL_SNAPSHOT_ID" }; mounts { ["/data"] { volume = "data" }; ["/backups"] { volume = "backups" } }`
 )
 
 // snapshotDB is a service serving /data, with a snapshot block run by snapshot.
@@ -29,9 +29,9 @@ func snapshotDB(image, snapshot string) string {
 	if !strings.Contains(snapshot, "keep {") {
 		snapshot = "keep { count = 1 }; " + snapshot
 	}
-	return fmt.Sprintf(`image = %q; command = List("sh", "-c", "trap 'exit 0' TERM; httpd -f -p 8080 -h /data & wait")
+	return fmt.Sprintf(`image = %q; command { "sh"; "-c"; "trap 'exit 0' TERM; httpd -f -p 8080 -h /data & wait" }
 environment { ["K"] = read("env:VALUE") }
-mounts { new VolumeMount { volume = "data"; target = "/data" } }
+mounts { ["/data"] { volume = "data" } }
 snapshot { image = %q; %s }`, image, applyImage, snapshot)
 }
 
@@ -167,8 +167,8 @@ func TestHostApplySnapshot(t *testing.T) {
 	// A command that fails, then one that runs too long, the second with
 	// rollback, which has to start again what the save stopped.
 	for i, snapshot := range []string{
-		`save = List("sh", "-c", "exit 3")`,
-		`save = List("sleep", "300"); timeout = 3.s`,
+		`save { "sh"; "-c"; "exit 3" }`,
+		`save { "sleep"; "300" }; timeout = 3.s`,
 	} {
 		write("kept")
 		before, _ := f.container()
@@ -193,7 +193,7 @@ func TestHostApplySnapshot(t *testing.T) {
 	}
 
 	// Skipped, it is replaced with nothing saved.
-	r = f.use(applyImage, `save = List("sh", "-c", "exit 3")`)
+	r = f.use(applyImage, `save { "sh"; "-c"; "exit 3" }`)
 	r.SkipSnapshots = []string{"db"}
 	before := len(f.records())
 	if step := item(succeed(r)); step == nil || step.State != host.ResourceSkipped || len(f.records()) != before {
@@ -203,7 +203,7 @@ func TestHostApplySnapshot(t *testing.T) {
 	// While running, over the stack network, as a database dump is taken. The
 	// second one saved expires the first.
 	write("served")
-	r = f.use(snapshotOtherImage, `saveWhile = "running"; save = List("sh", "-c", "wget -qO /backups/$DILL_SNAPSHOT_ID http://db:8080/f"); mounts { new VolumeMount { volume = "backups"; target = "/backups" } }`)
+	r = f.use(snapshotOtherImage, `saveWhile = "running"; save { "sh"; "-c"; "wget -qO /backups/$DILL_SNAPSHOT_ID http://db:8080/f" }; mounts { ["/backups"] { volume = "backups" } }`)
 	succeed(r)
 	records = f.records()
 	if records[0].State != host.SnapshotSaved || f.saved(records[0].ID) != "served" {
@@ -225,7 +225,7 @@ func killedSave(t *testing.T) (f snapshotFixture, id string) {
 	f.up(t)
 	runEngine(t, f.env, "exec", f.stack+"_db", "sh", "-c", "echo before > /data/f")
 
-	r := f.use(snapshotOtherImage, `save = List("sleep", "300")`)
+	r := f.use(snapshotOtherImage, `save { "sleep"; "300" }`)
 	p := f.plan(r)
 	held := proxy.add(call(http.MethodPost, pathWait), false, 0)
 	held.armed.Store(true)

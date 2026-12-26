@@ -32,7 +32,7 @@ func TestPairingCommandNamesAnImageThatExists(t *testing.T) {
 			}
 			continue
 		}
-		paired, err := openHosts(cfg)
+		paired, err := openHosts(cfg, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

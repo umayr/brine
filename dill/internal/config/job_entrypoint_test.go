@@ -12,6 +12,7 @@ import (
 )
 
 func TestJobEntrypointActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
@@ -20,21 +21,21 @@ func TestJobEntrypointActualPkl(t *testing.T) {
 		t.Fatal(err)
 	}
 	load := func(job string) (*DillConfig, error) {
-		source := fmt.Sprintf("amends \"file://%s\"\nconfig {\n  jobs { [\"j\"] { image = \"alpine\"; command = List(\"echo hi\")\n%s\n } }\n  services { [\"web\"] { image = \"nginx\" } }\n}\n", schema, job)
+		source := fmt.Sprintf("amends \"file://%s\"\njobs { [\"j\"] { image = \"alpine\"; command { \"echo hi\" }\n%s\n } }\nservices { [\"web\"] { image = \"nginx\"; restart = \"no\" } }\n", schema, job)
 		path := filepath.Join(t.TempDir(), "compose.pkl")
 		if err := os.WriteFile(path, []byte(source), 0600); err != nil {
 			t.Fatal(err)
 		}
 		return Load(context.Background(), path)
 	}
-	cfg, err := load(`entrypoint = List("sh", "-c")`)
+	cfg, err := load(`entrypoint { "sh"; "-c" }`)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := cfg.Jobs["j"].Entrypoint; !slices.Equal(got, []string{"sh", "-c"}) {
 		t.Fatalf("decoded: %q", got)
 	}
-	for _, bad := range []string{`entrypoint = List()`, `entrypoint = List("")`, `entrypoint = "sh"`} {
+	for _, bad := range []string{`entrypoint = new {}`, `entrypoint { "" }`, `entrypoint = "sh"`} {
 		if _, err := load(bad); err == nil {
 			t.Errorf("%s accepted", bad)
 		}
@@ -42,6 +43,7 @@ func TestJobEntrypointActualPkl(t *testing.T) {
 }
 
 func TestJobEntrypoint(t *testing.T) {
+	t.Parallel()
 	job := &Job{Image: "alpine", Command: []string{"true"}}
 	cfg := &DillConfig{Jobs: map[string]*Job{"j": job}}
 	// Unset, it stays out of the serialized job, so down-hook digests are unchanged.

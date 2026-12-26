@@ -74,6 +74,7 @@ func saves(t *testing.T, a *applyRun, request, image string) (*snapshotRecords, 
 // Each save tags its image before the command runs. The tag goes once the
 // record says the save failed, and stays for one saved or unknown.
 func TestSnapshotImageOfASave(t *testing.T) {
+	t.Parallel()
 	a, _ := leftoverRun(t)
 	engine := &taggingEngine{}
 	a.engine = engine
@@ -111,6 +112,7 @@ func TestSnapshotImageOfASave(t *testing.T) {
 }
 
 func TestSnapshotImageCannotBeTagged(t *testing.T) {
+	t.Parallel()
 	a, _ := leftoverRun(t)
 	a.engine = &taggingEngine{tagErr: errors.New("disk full")}
 	next := &applyRun{h: a.h, stack: a.stack, engineID: a.engineID, engine: a.engine, out: newEmitter("f", nil),
@@ -131,6 +133,7 @@ func TestSnapshotImageCannotBeTagged(t *testing.T) {
 // An image that is gone does not fail the save, which says it cannot be
 // restored.
 func TestSnapshotImageGone(t *testing.T) {
+	t.Parallel()
 	a, _ := leftoverRun(t)
 	engine := &taggingEngine{keeperEngine: keeperEngine{gone: map[string]bool{"sha256:gone": true}}}
 	a.engine = engine
@@ -148,6 +151,7 @@ func TestSnapshotImageGone(t *testing.T) {
 // What a request restores or a marked service needs keeps its own, and nothing
 // else is touched.
 func TestSnapshotImageTidy(t *testing.T) {
+	t.Parallel()
 	a, ctx := leftoverRun(t)
 	engine := &taggingEngine{}
 	a.engine = engine
@@ -193,6 +197,39 @@ func TestSnapshotImageTidy(t *testing.T) {
 	}
 }
 
+// The tags of saves that are over go after any request that succeeded, also one
+// that saves nothing, keeps no replaced images and changed nothing. A refused
+// request removes none.
+func TestSnapshotImageTidyWithoutSaves(t *testing.T) {
+	for name, test := range map[string]struct {
+		err  error
+		left int
+	}{"succeeded": {nil, 0}, "refused": {errors.New("refused"), 1}} {
+		t.Run(name, func(t *testing.T) {
+			a, ctx := leftoverRun(t)
+			engine := &taggingEngine{}
+			a.engine = engine
+			a.h.engines = func(context.Context) (orchestrator.Engine, error) { return closable{engine}, nil }
+			a.ev.cfg.Services["db"].Snapshot = nil
+			id := strings.Repeat("5", 32)
+			if err := (&snapshotRecords{a: a}).change(func(f *snapshotFile) {
+				f.Records = []SnapshotRecord{{ID: id, Service: "db", State: SnapshotRemoved}}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			engine.tags = []orchestrator.TaggedImage{{Ref: snapshotTag(id), ID: "one"}}
+			a.tidyKept(ctx, test.err)
+			if got := engine.refs(); len(got) != test.left {
+				t.Fatal("left:", got)
+			}
+		})
+	}
+}
+
+type closable struct{ *taggingEngine }
+
+func (closable) Close() error { return nil }
+
 // oneImage has the image one under every name.
 type oneImage struct{ *taggingEngine }
 
@@ -202,6 +239,7 @@ func (oneImage) LocalImageID(context.Context, string, string) (string, error) { 
 // nor teardown's plan has them. An image one holds is untagged of the recipe's
 // name alone, unless it has another name besides.
 func TestSnapshotImageBesideOtherNames(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, test := range map[string]struct {
 		others []string

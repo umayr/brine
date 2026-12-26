@@ -6,7 +6,7 @@ A declared property behaves the same on both engines, is rejected before anythin
 
 | Request | Refused on |
 |---|---|
-| Unpublished ports, `networkMode = "bridge"` | Podman |
+| Unpublished ports, `network = "bridge"` | Podman |
 | `local` log driver, `maxFile`, `compress` | Podman |
 | A colon in a device path | Podman |
 | Device permissions without both `r` and `w` | rootless Podman, which cannot hold a container to them |

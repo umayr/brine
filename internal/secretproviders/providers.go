@@ -172,3 +172,11 @@ func connectionRows(providers secrets.Config) []Connection {
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
+
+// SecretKind is the kind of the secrets that a managed connection gives.
+func (c Connection) SecretKind() secrets.Kind {
+	if c.Kind == "Vault KV v2" {
+		return secrets.KindVault
+	}
+	return secrets.KindInfisical
+}

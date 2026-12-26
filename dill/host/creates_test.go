@@ -11,17 +11,19 @@ import (
 )
 
 const createsRecipe = `amends "../dill.pkl"
-config { engine = "docker"; volumes { ["data"] {} }; services {
-  ["db"] { image = "postgres:" + read("env:VERSION")
-    mounts { new VolumeMount { volume = "data"; target = "/data" } } }
-  ["web"] { image = "busybox"; mounts { new VolumeMount { volume = "data"; target = "/shared" } } }
-} }
+engine = "docker"; volumes { ["data"] {} }; services {
+["db"] { image = "postgres:" + read("env:VERSION")
+  restart = "no"
+  mounts { ["/data"] { volume = "data" } } }
+["web"] { image = "busybox"; restart = "no"; mounts { ["/shared"] { volume = "data" } } }
+}
 `
 
 // A first plan lists the network and the named volumes that are created with
 // the containers, each once. Once they exist they are not listed, and a plan
 // with nothing else to do has nothing to change.
 func TestPlanListsTheVolumesAndNetworkItCreates(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, createsRecipe, nil)
 	created := func(plan host.Plan) map[string]int {
 		out := map[string]int{}
@@ -62,15 +64,16 @@ func TestPlanListsTheVolumesAndNetworkItCreates(t *testing.T) {
 }
 
 const hashRecipe = `amends "../dill.pkl"
-config { engine = "docker"; services {
-  ["db"] { image = "postgres:" + read("env:VERSION") }
-  ["web"] { image = "busybox"; hostname = if (read("env:VERSION") == "1") "first" else null }
-} }
+engine = "docker"; services {
+["db"] { image = "postgres:" + read("env:VERSION"); restart = "no" }
+["web"] { image = "busybox"; restart = "no"; hostname = if (read("env:VERSION") == "1") "first" else null }
+}
 `
 
 // A plan shows people the hashes only in words, and only for a container that
 // has no other difference to show. Both are still recreated.
 func TestPlanShowsTheHashOnlyAsTheOnlyReason(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, hashRecipe, nil)
 	r.up()
 	r.vars["VERSION"] = "2"
@@ -100,9 +103,10 @@ func TestPlanShowsTheHashOnlyAsTheOnlyReason(t *testing.T) {
 // A stack that nothing joins the network of has none. One an earlier version
 // made is no change, and a service that joins it later gets it.
 func TestStackNetworkOnlyWhenUsed(t *testing.T) {
+	t.Parallel()
 	recipe := func(mode string) string {
 		return `amends "../dill.pkl"
-config { engine = "docker"; services { ["web"] { image = "busybox"; networkMode = ` + mode + ` } } }
+engine = "docker"; services { ["web"] { image = "busybox"; restart = "no"; network = ` + mode + ` } }
 `
 	}
 	networks := func(r *upRig) map[string]map[string]string {

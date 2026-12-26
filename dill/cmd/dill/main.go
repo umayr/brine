@@ -19,16 +19,11 @@ var version = "dev"
 // starterConfig is what `dill init` writes after the line that names the schema.
 const starterConfig = `
 
-config {
-  name   = "myapp"
-  engine = "podman" // or "docker"
-  services {
-    ["web"] {
-      image = "docker.io/library/nginx:alpine"
-      ports {
-        new Port { target = 80; published = 8080 }
-      }
-    }
+name = "myapp"
+services {
+  ["web"] {
+    image = "docker.io/library/nginx:alpine"
+    ports { ["web"] { target = 80; published = 8080 } }
   }
 }
 `
@@ -142,13 +137,19 @@ func run(args []string) (retErr error) {
 	fs.Usage = func() { usage(fs) }
 
 	if err := fs.Parse(args); err != nil {
+		if !errors.Is(err, flag.ErrHelp) {
+			err = fmt.Errorf("%w (a command's own flags come after its name, as in dill up --rollback)", err)
+		}
 		return usageError{err.Error()}
 	}
-
-	name, rest := "up", []string(nil)
-	if fs.NArg() > 0 {
-		name, rest = fs.Arg(0), fs.Args()[1:]
+	switch {
+	case fs.NArg() == 0 && fs.NFlag() == 0:
+		usage(fs)
+		return nil
+	case fs.NArg() == 0:
+		return usageError{"no command is given: to deploy, use dill up (run 'dill --help' for the others)"}
 	}
+	name, rest := fs.Arg(0), fs.Args()[1:]
 	cmd, _ := commandNamed(name)
 	if opts.EnvFile != "" && !cmd.ownEnvFile {
 		if err := loadEnvFile(opts.EnvFile); err != nil {

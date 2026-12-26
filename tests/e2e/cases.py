@@ -61,7 +61,7 @@ def deploy(case):
     s.ok("restart")
     s.expect(1)
     ensure(s.checksums() == data, "the data survives a restart")
-    ensure("Succeeded" in s.history(), "History records the deploy", s.history()[:500])
+    ensure(s.succeeded_in_history(), "History records the deploy", s.history()[:500])
 
 
 def update(case):
@@ -149,10 +149,12 @@ def goback(case):
     at_second = s.checksums()
 
     plan = s.plan(goback=first["request"])
-    offer = re.search(r'data-host-restore-offer="app"><input[^>]*data-restore="([^"]*)"', plan["html"])
+    # The offer's box holds the form fields that ticking it sends.
+    offer = re.search(r'data-host-restore-offer="app"><input[^>]*data-set=\'([^\']*)\'', plan["html"])
     ensure(offer, "go back offers the matching restore", plan["text"][:600])
     ensure("not data" in plan["text"], "without it, the review says data stays", plan["text"][:600])
-    restore = html.unescape(offer.group(1))
+    restore = json.loads(html.unescape(offer.group(1)))["restore"]
+    ensure(restore, "the offer names what it restores", offer.group(1))
     plan = s.plan(goback=first["request"], restore=restore)
     ensure("Restore app from the snapshot" in plan["text"], "the ticked review says data is restored", plan["text"][:600])
     s.refused(plan, "stack's name", confirm=False)
@@ -198,10 +200,10 @@ GUIDE_REMOVE = r'cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && rm -f \"$f\" \"$f
 
 def guide_snapshot(remove=False):
     """the guide's example, keeping one; its remove fails while /ctl/fail is there"""
-    line = f'remove = List("sh", "-c", "test ! -f /ctl/fail && {GUIDE_REMOVE}")' if remove else ""
-    return f'''snapshot = new ContainerSnapshot {{
+    line = f'remove {{ "sh"; "-c"; "test ! -f /ctl/fail && {GUIDE_REMOVE}" }}' if remove else ""
+    return f'''snapshot {{
         image = "{BUSYBOX}"
-        save = List("sh", "-c", "{GUIDE_SAVE}")
+        save {{ "sh"; "-c"; "{GUIDE_SAVE}" }}
         {line}
         keep {{ count = 1 }}
         mounts {{ {mount("data")} {mount("bak", "/backups")} {mount("ctl")} }}
@@ -401,7 +403,7 @@ def job(case):
     brine = brine_of(case)
 
     def one(name, command):
-        return (f'["{name}"] {{ image = "{BUSYBOX}"; trigger = "manual"; command = List("sh", "-c", "{command}") '
+        return (f'["{name}"] {{ image = "{BUSYBOX}"; trigger = "manual"; command {{ "sh"; "-c"; "{command}" }} '
                 f'mounts {{ {mount("data")} {mount("ctl")} }} }}')
     jobs = "jobs { " + " ".join([
         one("ok", "cp /data/blob /ctl/copy"),
@@ -584,11 +586,11 @@ def shared(case):
 
     def module(zone):
         return (f'import "{DILL}"\n\nfunction app(name: String): dill.Service = new {{\n  image = name\n  pullPolicy = "never"\n  stopGracePeriod = 1.s\n'
-                f'  command = List("sleep", "100000")\n  environment {{ ["TZ"] = "{zone}" }}\n}}\n')
+                f'  command {{ "sleep"; "100000" }}\n  environment {{ ["TZ"] = "{zone}" }}\n}}\n')
 
     def recipe_of(s, service, imports=""):
-        return (f'amends "{DILL}"\n{imports}\nconfig {{\n  name = "{s.name}"\n  engine = "{s.engine.kind}"\n'
-                f'  services {{ ["app"] {service} }}\n}}\n')
+        return (f'amends "{DILL}"\n{imports}\nname = "{s.name}"\nengine = "{s.engine.kind}"\n'
+                f'services {{ ["app"] {service} }}\n')
 
     def zones():
         return [s.engine.run("exec", f"{s.name}_app", "printenv", "TZ") for s in (here, there)]
@@ -601,7 +603,7 @@ def shared(case):
     commit({"shared/web.pkl": module("America/Toronto"), "shared/token.txt": "not theirs",
             "here/compose.pkl": recipe_of(here, app, 'import "../shared/web.pkl"'),
             "there/compose.pkl": recipe_of(there, app, 'import "../shared/web.pkl"'),
-            "alone/compose.pkl": recipe_of(alone, f'{{ image = "{BUSYBOX}"; pullPolicy = "never"; stopGracePeriod = 1.s; command = List("sleep", "100000") }}')})
+            "alone/compose.pkl": recipe_of(alone, f'{{ image = "{BUSYBOX}"; pullPolicy = "never"; stopGracePeriod = 1.s; command {{ "sleep"; "100000" }} }}')})
     status, body = brine.api("POST", "/api/repositories", {"url": repo, "branch": "main"})
     ensure(status in (200, 201), "connected the repository", (status, body))
     path = f"/api/repositories/{json.loads(body)['id']}"
@@ -614,7 +616,7 @@ def shared(case):
     for s in (here, there, alone):
         s.ok()
         plan = s.plan()
-        ensure("Nothing to apply" in plan["text"], "a second plan changes nothing", plan["text"][:600])
+        ensure("data-host-nothing" in plan["html"], "a second plan changes nothing", plan["text"][:600])
         ensure(("1 file" in plan["text"] and "../shared/web.pkl" in plan["text"]) == (s is not alone), "the plan names what the recipe imports", plan["text"][:600])
     ensure(zones() == ["America/Toronto"] * 2, "both use the shared file", zones())
     before = started(alone)
@@ -624,10 +626,10 @@ def shared(case):
     ensure(status == 200 and sorted(json.loads(body)["moved"]) == sorted([here.name, there.name]), "the two that import it change", (status, body))
     for s in (here, there):
         plan = s.plan()
-        ensure("Nothing to apply" not in plan["text"] and "env.TZ" in plan["text"], "the plan has the change", plan["text"][:900])
+        ensure("data-host-nothing" not in plan["html"] and "env.TZ" in plan["text"], "the plan has the change", plan["text"][:900])
         s.ok()
-        ensure("Nothing to apply" in s.plan()["text"], "and then nothing is left to change")
-    ensure("Nothing to apply" in alone.plan()["text"] and started(alone) == before, "the other stack is as it was")
+        ensure("data-host-nothing" in s.plan()["html"], "and then nothing is left to change")
+    ensure("data-host-nothing" in alone.plan()["html"] and started(alone) == before, "the other stack is as it was")
     ensure(zones() == ["America/Halifax"] * 2, "both use the new file", zones())
 
     commit({"there/compose.pkl": recipe_of(there, f'{{ image = read("../shared/token.txt").text }}')})
@@ -748,11 +750,40 @@ def recipes(case):
              "the web service to answer")
 
 
+def released_recipe(schema, name, engine_kind, image):
+    """the recipe in the form the released Brine reads, which the new one does not"""
+    return f'''amends "{schema}"
+
+config {{
+  name = "{name}"
+  engine = "{engine_kind}"
+  volumes {{ ["data"] {{}} ["bak"] {{}} ["ctl"] {{}} }}
+  services {{
+    ["app"] {{
+      image = "{image}"
+      pullPolicy = "never"
+      stopGracePeriod = 1.s
+      mounts {{
+        new VolumeMount {{ volume = "data"; target = "/data" }}
+        new VolumeMount {{ volume = "ctl"; target = "/ctl" }}
+      }}
+      healthcheck {{ test = new ExecTest {{ argv {{ "sh" "-c" "true" }} }} interval = 1.s retries = 2 }}
+    }}
+  }}
+}}
+'''
+
+
 def upgrade(case):
     previous = case.options.previous_image
     if not previous:
-        raise Skip("no released image to upgrade from: give --previous-image and --previous-dill-pkl")
+        raise Skip("no released image to upgrade from: give --previous-image")
     case.engine.pull(previous)
+
+    def schema_of(image):
+        """the schema that a Brine gives its new stacks, as an owner's recipe names it"""
+        return case.engine.run("run", "--rm", "--network", "none", image, "--print-schema")
+
     dual = case.engine.kind == "docker" or bool(case.options.paired)
     brine = Brine(case, previous, agents=dual)
     brine.start()
@@ -764,7 +795,7 @@ def upgrade(case):
     for suffix, engine, hid in [("app", case.engine, None)] + ([("paired", host.engine, host.host)] if host else []):
         s = case.stack(brine, suffix, engine)
         s.build(1)
-        s.create(case.options.previous_dill_pkl, host=hid)
+        s.create(None, host=hid, text=released_recipe(schema_of(previous), s.name, engine.kind, s.image))
         s.ok()
         s.expect(1)
         s.seeded()
@@ -778,14 +809,34 @@ def upgrade(case):
         wait_for(host.connected, 120, "the released agent to connect to the new Brine", every=2)
     for s, data, container in stacks:
         ensure(brine.api("GET", f"/api/stacks/{s.name}")[0] == 200, "the stack is still there")
-        ensure("Succeeded" in s.history(), "its history is still there", s.history()[:500])
+        ensure(s.succeeded_in_history(), "its history is still there", s.history()[:500])
         ensure(s.engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}") == container,
                "upgrading Brine recreated nothing")
         ensure(s.checksums() == data, "upgrading Brine changed no data")
     if host:
         host.upgrade_agent(case.options.image)
-    for s, data, _ in stacks:
-        s.schema(case.options.dill_pkl)
+    # What the released recipe left unset stays so only when the new one says it:
+    # restart was "no" and a health check's times were the engine's.
+    kept = dict(schema=schema_of(case.options.image), health=("true", "interval = 1.s timeout = null retries = 2"))
+    for s, data, container in stacks:
+        def untouched(what):
+            now = s.engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}")
+            ensure(now == container and s.on(1) and s.checksums() == data, what, (now, s.service()))
+
+        answer = s.op()
+        ensure(answer["outcome"] != "success" and "Written for Dill" in answer["raw"], "the released recipe is refused in plain words", answer["raw"])
+        untouched("the refusal changed nothing")
+        s.put(**kept)
+        # The new default shows, so a plan without changes says something.
+        status, body = s.brine.api("PUT", f"/api/stacks/{s.name}", {"pkl_content": s.recipe(**kept).replace('    restart = "no"\n', "")})
+        ensure(status == 200, "saved the recipe without its restart line", (status, body))
+        plan = s.plan()
+        ensure(plan["request"] and "data-host-nothing" not in plan["html"] and "restart" in plan["text"], "without it the plan changes the restart policy", plan["text"][:900])
+        s.put(**kept)
+        plan = s.plan()
+        ensure("data-host-nothing" in plan["html"], "the recipe in the new form changes nothing", plan["text"][:1200])
+        s.ok()
+        untouched("deploying it recreated no container")
         s.build(2, writes=False)
         s.ok()
         s.expect(2)
@@ -808,7 +859,7 @@ def backup(case):
               "cp /data/blob /ctl/$ID.tmp && mv /ctl/$ID.tmp /ctl/backup-$ID")
     jobs = (f'jobs {{ ["backup"] {{ image = "{BUSYBOX}"; trigger = "manual" '
             'environment { ["ID"] = read?("env:BRINE_BACKUP_ID") ?? "none" } '
-            f'command = List("sh", "-c", "{script}") mounts {{ {mount("data")} {mount("ctl")} }} }} }}')
+            f'command {{ "sh"; "-c"; "{script}" }} mounts {{ {mount("data")} {mount("ctl")} }} }} }}')
     s, _ = deployed(case, brine, jobs=jobs)
     path = f"/api/stacks/{s.name}/backup"
     # Half a day away, so that only "Back up now" runs it.
@@ -1011,19 +1062,18 @@ def move(case):
     old, new = case.stack(brine), case.stack(brine, engine=host.engine)
     status, body = brine.api("POST", "/api/stacks", {"name": old.name, "pkl_content": f'''amends "dill.pkl"
 
-config {{
-  name = "{old.name}"
-  engine = "{case.engine.kind}"
-  volumes {{ ["data"] {{}} ["bak"] {{}} }}
-  services {{
-    ["app"] {{
-      image = "{POSTGRES}"
-      pullPolicy = "never"
-      environment {{ ["POSTGRES_HOST_AUTH_METHOD"] = "trust" }}
-      mounts {{
-        {mount("data", "/var/lib/postgresql/data")}
-        {mount("bak")}
-      }}
+name = "{old.name}"
+engine = "{case.engine.kind}"
+volumes {{ ["data"] {{}} ["bak"] {{}} }}
+services {{
+  ["app"] {{
+    image = "{POSTGRES}"
+    pullPolicy = "never"
+    restart = "no"
+    environment {{ ["POSTGRES_HOST_AUTH_METHOD"] = "trust" }}
+    mounts {{
+      {mount("data", "/var/lib/postgresql/data")}
+      {mount("bak")}
     }}
   }}
 }}

@@ -40,24 +40,20 @@ it, with no anchors or copied blocks, and its editor plugins know every setting.
 ```pkl
 local webApp: Service = new {
   image = "unset"
-  restart = "unless-stopped"
   memLimit = 256.mib
   noNewPrivileges = true
 }
 
-config {
-  name = "media"
-  engine = "docker"
-  services {
-    ["books"] = (webApp) {
-      image = "ghcr.io/example/books:2.4"
-      ports { new Port { target = 8080; published = 8081 } }
-    }
-    ["comics"] = (webApp) {
-      image = "ghcr.io/example/comics:1.9"
-      memLimit = 1.gib
-      ports { new Port { target = 8080; published = 8082 } }
-    }
+name = "media"
+services {
+  ["books"] = (webApp) {
+    image = "ghcr.io/example/books:2.4"
+    ports { ["web"] { target = 8080; published = 8081 } }
+  }
+  ["comics"] = (webApp) {
+    image = "ghcr.io/example/comics:1.9"
+    memLimit = 1.gib
+    ports { ["web"] { target = 8080; published = 8082 } }
   }
 }
 ```
@@ -256,7 +252,8 @@ is.
 Open <http://localhost:8080>. On first start Brine prints a generated password
 (user `admin`) and API token **once**; only their hashes are kept, in
 `credentials.json` (mode 0600). Change them in **Settings → General**, or set
-`BRINE_AUTH_PASSWORD` and `BRINE_API_TOKEN`.
+`BRINE_AUTH_PASSWORD` and `BRINE_API_TOKEN`. Other settings can also be kept
+[in a file](docs/settings-file.md) that Brine reads when it starts.
 
 **Forgotten password:** stop Brine and reset it as the user that runs it:
 
@@ -282,23 +279,22 @@ flag or environment is changed there instead. A
 
 - **An app from the list** ([catalog](docs/catalog.md)): pick it, fill its short
   form, **Create and plan**.
-- **Paste Compose:** paste the file, name the stack, say whether it runs now,
-  **Convert**, read the recipe, then create it. Compose `secrets` are
+- **Paste Compose:** paste the file or files of a Compose, Portainer or
+  [Quadlet](dill/docs/move-from-quadlet.md) app, name the stack, say whether it
+  runs now, **Convert**, read the recipe, then create it. Compose `secrets` are
   [added by hand](docs/deploying.md#secrets-in-a-compose-file).
+- **Bring in:** take over what runs on the host now.
 - **Clone Git:** take the files from a [repository](docs/git.md).
 - **Write Pkl:** name it, edit the file it starts with, **Create and plan**.
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.42.0#/dill.pkl"
+amends "dill:schema@0.43.0"
 
-config {
-  name = "my-app"
-  engine = "docker"   // or "podman", as the host runs
-  services {
-    ["web"] {
-      image = "docker.io/library/nginx:alpine"
-      ports { new Port { target = 80; published = 8081 } }
-    }
+name = "my-app"
+services {
+  ["web"] {
+    image = "docker.io/library/nginx:alpine"
+    ports { ["web"] { target = 80; published = 8081 } }
   }
 }
 ```
@@ -306,6 +302,7 @@ config {
 Then read the **Plan** and press **Apply** ([deploying](docs/deploying.md)).
 
 - Brine has port 8080, so publish apps on another.
+- `name` is the stack's name, and `engine` can be left out.
 - A plan that fails a check says what to fix. After a failed deploy, press its
   red line on **Overview** to read why.
 - **Restore** puts earlier files back; it deploys nothing.

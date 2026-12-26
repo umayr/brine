@@ -23,25 +23,24 @@ func TestFailedBeforeUpdatePreservesRunningVersion(t *testing.T) {
 	write := func(version, down string) {
 		t.Helper()
 		body := fmt.Sprintf(`amends %q
-config {
- name = %q
+name = %q
  engine = %q
  jobs {
-   ["finish"] { image = "docker.io/library/busybox:1.36"; command = List("true") }
-   ["reject"] {
-     image = "docker.io/library/busybox:1.36"
-     command = List("sh", "-c", "exit 3")
-   }
+ ["finish"] { image = "docker.io/library/busybox:1.36"; command { "true" } }
+ ["reject"] {
+   image = "docker.io/library/busybox:1.36"
+   command { "sh"; "-c"; "exit 3" }
+ }
  }
  services {
-   ["app"] {
-     image = "docker.io/library/busybox:1.36"
-     command = List("sleep", "300")
-     environment { ["PUBLIC"] = %q }
-     hooks { beforeUp { new { job = "reject"; onChange = "replace" } }; beforeDown { new { job = "finish" } }; afterDown { new { job = %q } } }
-   }
+ ["app"] {
+   image = "docker.io/library/busybox:1.36"
+   restart = "no"
+   stopGracePeriod = 1.s; command { "sleep"; "300" }
+   environment { ["PUBLIC"] = %q }
+   hooks { beforeUp { ["reject"] { onChange = "replace" } }; beforeDown { "finish" }; afterDown { %q } }
  }
-}
+ }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine, version, down)
 		if err := os.WriteFile(cfg, []byte(body), 0600); err != nil {
 			t.Fatal(err)

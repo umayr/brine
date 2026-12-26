@@ -1,6 +1,7 @@
 package history
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -74,8 +75,8 @@ func reads(t testing.TB, h *History, stack *store.Stack, number int, files map[s
 	if err != nil || v.Number != number {
 		t.Fatalf("version %d: %+v, %v", number, v, err)
 	}
-	if changes := Compare(files, got); len(changes) > 0 {
-		t.Fatalf("version %d is not as it was kept: %q", number, changes)
+	if !maps.EqualFunc(files, got, func(a, b File) bool { return a.Executable == b.Executable && bytes.Equal(a.Content, b.Content) }) {
+		t.Fatalf("version %d is not as it was kept: %v, want %v", number, got, files)
 	}
 }
 
@@ -139,15 +140,6 @@ func TestVersions(t *testing.T) {
 		if _, _, err := h.Read(t.Context(), web, number); !errors.Is(err, ErrNoVersion) {
 			t.Fatalf("version %d: %v", number, err)
 		}
-	}
-}
-
-func TestCompare(t *testing.T) {
-	before := map[string]File{"a": {}, "b": {Content: []byte("1")}, "c": {}, "d": {}}
-	after := map[string]File{"b": {Content: []byte("2")}, "c": {Executable: true}, "d": {}, "e": {}}
-	want := []Change{{"a", "removed"}, {"b", "changed"}, {"c", "changed"}, {"e", "added"}}
-	if got := Compare(before, after); !reflect.DeepEqual(got, want) {
-		t.Fatal(got)
 	}
 }
 

@@ -18,9 +18,13 @@ import (
 
 const schema = `
 class Service { image: String; environment: Mapping<String, String> = new {}; dependsOn: Listing<String> = new {} }
-class Config { name: String = "app"; engine: String = "docker"; services: Mapping<String, Service> = new {} }
-config: Config
-output { renderer = new JsonRenderer {} }
+name: String = "app"
+engine: String = "docker"
+services: Mapping<String, Service> = new {}
+output {
+  value = new Dynamic { config { name = module.name; engine = module.engine; services = module.services } }
+  renderer = new JsonRenderer {}
+}
 `
 
 func pklOptions(t *testing.T) host.ValidateOptions {
@@ -63,14 +67,14 @@ func validate(t *testing.T, root, entrypoint string, variables map[string]string
 	return got
 }
 
-const valid = `config { services { ["web"] { image = read("env:IMAGE") } } }`
+const valid = `services { ["web"] { image = read("env:IMAGE") } }`
 
 func TestValidateReadsOnlyTheRecipe(t *testing.T) {
 	t.Setenv("HOST_ONLY", "from-the-process")
 	root := project(t, map[string]string{
 		"dill/main.pkl":    "amends \"base.pkl\"\n" + valid,
 		"dill/base.pkl":    schema,
-		"dill/process.pkl": "amends \"base.pkl\"\nconfig { services { [\"web\"] { image = read(\"env:HOST_ONLY\") } } }",
+		"dill/process.pkl": "amends \"base.pkl\"\nservices { [\"web\"] { image = read(\"env:HOST_ONLY\") } }",
 	})
 	variables := map[string]string{"IMAGE": "busybox"}
 	if got := validate(t, root, "dill/main.pkl", variables, nil); !got.Valid {
@@ -87,6 +91,7 @@ func TestValidateReadsOnlyTheRecipe(t *testing.T) {
 }
 
 func TestValidateIgnoresProjectSettingsAndParentProjects(t *testing.T) {
+	t.Parallel()
 	marker := filepath.Join(t.TempDir(), "ran")
 	reader := filepath.Join(t.TempDir(), "reader")
 	if err := os.WriteFile(reader, []byte("#!/bin/sh\ntouch "+marker+"\n"), 0o700); err != nil {
@@ -115,9 +120,10 @@ func TestValidateIgnoresProjectSettingsAndParentProjects(t *testing.T) {
 }
 
 func TestValidateReplacementText(t *testing.T) {
+	t.Parallel()
 	root := project(t, map[string]string{"app/base.pkl": schema, "app/main.pkl": "amends \"base.pkl\"\n" + valid})
 	variables := map[string]string{"IMAGE": "busybox"}
-	broken := "amends \"base.pkl\"\nconfig { name = 1 }\n"
+	broken := "amends \"base.pkl\"\nname = 1\n"
 	got := validate(t, root, "app/main.pkl", variables, &broken)
 	if got.Valid || got.Reason != host.ReasonEvaluationFailed || len(got.Diagnostics) == 0 {
 		t.Fatal(got)
@@ -144,10 +150,11 @@ func TestValidateReplacementText(t *testing.T) {
 }
 
 func TestValidateRedactsKnownValues(t *testing.T) {
+	t.Parallel()
 	root := project(t, map[string]string{
 		"base.pkl":    schema,
-		"thrown.pkl":  "amends \"base.pkl\"\nconfig { name = throw(\"bad \" + read(\"env:TOKEN\")) }",
-		"invalid.pkl": "amends \"base.pkl\"\nconfig { services { [\"web-service\"] { image = \"busybox\"; environment { [\"K\"] = \"web-service\" }; dependsOn { \"other\" } } } }",
+		"thrown.pkl":  "amends \"base.pkl\"\nname = throw(\"bad \" + read(\"env:TOKEN\"))",
+		"invalid.pkl": "amends \"base.pkl\"\nservices { [\"web-service\"] { image = \"busybox\"; environment { [\"K\"] = \"web-service\" }; dependsOn { \"other\" } } }",
 	})
 	got := validate(t, root, "thrown.pkl", map[string]string{"TOKEN": "planted-variable"}, nil)
 	text := got.Detail
@@ -166,6 +173,7 @@ func TestValidateRedactsKnownValues(t *testing.T) {
 }
 
 func TestValidateRefusals(t *testing.T) {
+	t.Parallel()
 	options := pklOptions(t)
 	root := project(t, map[string]string{"base.pkl": schema, "main.pkl": "amends \"base.pkl\""})
 	outside := project(t, map[string]string{"main.pkl": schema})
@@ -194,7 +202,9 @@ func TestValidateRefusals(t *testing.T) {
 		"symlink":       {recipe: host.Recipe{Root: root, Entrypoint: "link.pkl"}, reason: host.ReasonInvalidRequest},
 		"relative root": {recipe: host.Recipe{Root: ".", Entrypoint: "main.pkl"}, reason: host.ReasonInvalidRequest},
 		"reserved":      {recipe: host.Recipe{Root: root, Entrypoint: "main.pkl", Variables: map[string]string{"DILL_X": "1"}}, reason: host.ReasonInvalidRequest},
-		"cancelled":     {ctx: cancelled, recipe: host.Recipe{Root: root, Entrypoint: "main.pkl"}, reason: host.ReasonCancelled},
+		// Only the whole prefix is a variable's.
+		"reserved, near a variable": {recipe: host.Recipe{Root: root, Entrypoint: "main.pkl", Variables: map[string]string{"DILL_VARIABLE": "1"}}, reason: host.ReasonInvalidRequest},
+		"cancelled":                 {ctx: cancelled, recipe: host.Recipe{Root: root, Entrypoint: "main.pkl"}, reason: host.ReasonCancelled},
 		// BindRoot names an existing directory only its owner can write.
 		"relative bind root":   {recipe: host.Recipe{Root: root, Entrypoint: "main.pkl", BindRoot: "binds"}, reason: host.ReasonInvalidRequest},
 		"unclean bind root":    {recipe: host.Recipe{Root: root, Entrypoint: "main.pkl", BindRoot: binds + "/"}, reason: host.ReasonInvalidRequest},
@@ -214,7 +224,18 @@ func TestValidateRefusals(t *testing.T) {
 	}
 }
 
+func TestValidateReadsADillVariable(t *testing.T) {
+	root := project(t, map[string]string{
+		"base.pkl": schema,
+		"main.pkl": "amends \"base.pkl\"\nservices { [\"web\"] { image = read(\"env:DILL_VAR_IMAGE\") } }",
+	})
+	if got := validate(t, root, "main.pkl", map[string]string{"DILL_VAR_IMAGE": "busybox"}, nil); !got.Valid {
+		t.Fatal(got.Reason, got.Detail)
+	}
+}
+
 func TestFormat(t *testing.T) {
+	t.Parallel()
 	options := pklOptions(t)
 	got, err := host.Format(context.Background(), options, "a   =  1\n")
 	if err != nil || got != "a = 1\n" {
@@ -271,32 +292,33 @@ func TestValidateProjectStaysInsideRoot(t *testing.T) {
 // A recipe with secrets says what is wrong with it, like any other. The values
 // it holds are left out.
 func TestValidateSecretRecipeSaysWhy(t *testing.T) {
+	t.Parallel()
 	schema, err := filepath.Abs("../dill.pkl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	const declared = `secrets { new { name = "db" } }; `
-	const granted = `secrets { new { name = "db"; target = "/run/secrets/db" } }`
+	const declared = `secrets { "db" }; `
+	const granted = `secrets { ["db"] {} }`
 	const env = `environment { ["K"] = "planted-value"; ["V"] = read("env:TOKEN") }; `
 	for name, tc := range map[string]struct {
 		body, want string
 		reason     host.Reason
 	}{
-		"dependency": {declared + `services { ["app"] { image = "nginx"; ` + env + `dependsOn { new { service = "missing" } }; ` + granted + ` } }`,
-			`service "app" dependsOn[0]: "missing" is not defined`, host.ReasonInvalidConfig},
-		"volume": {declared + `services { ["app"] { image = "nginx"; ` + env + `mounts { new VolumeMount { volume = "data"; target = "/data" } }; ` + granted + ` } }`,
-			"volume is not declared in volumes", host.ReasonInvalidConfig},
+		"dependency": {declared + `services { ["app"] { image = "nginx"; ` + env + `dependsOn { ["missing"] {} }; ` + granted + ` } }`,
+			`service "app" dependsOn "missing", which is not a service`, host.ReasonInvalidConfig},
+		"volume": {declared + `services { ["app"] { image = "nginx"; ` + env + `mounts { ["/data"] { volume = "data" } }; ` + granted + ` } }`,
+			`volume "data" is not declared in volumes`, host.ReasonInvalidConfig},
 		"undeclared secret": {`services { ["app"] { image = "nginx"; ` + env + granted + ` } }`,
 			`service "app": secret "db" is not declared`, host.ReasonInvalidConfig},
-		"mount over a secret": {declared + `services { ["app"] { image = "nginx"; ` + env + `mounts { new TmpfsMount { target = "/run/secrets" } }; ` + granted + ` } }`,
+		"mount over a secret": {declared + `services { ["app"] { image = "nginx"; ` + env + `mounts { ["/run/secrets"] = new TmpfsMount {} }; ` + granted + ` } }`,
 			`service "app": secret "db" and another mount overlap at /run/secrets/db`, host.ReasonInvalidConfig},
-		"value in the message": {declared + `services { ["app"] { image = "nginx"; ` + env + `dependsOn { new { service = read("env:TOKEN") } }; ` + granted + ` } }`,
+		"value in the message": {declared + `services { ["app"] { image = "nginx"; ` + env + `dependsOn { [read("env:TOKEN")] {} }; ` + granted + ` } }`,
 			`[redacted]`, host.ReasonInvalidConfig},
 		"type": {declared + `services { ["app"] { image = "nginx"; restart = read("env:TOKEN"); ` + granted + ` } }`,
 			"restart", host.ReasonEvaluationFailed},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root := project(t, map[string]string{"main.pkl": "amends \"" + schema + "\"\nconfig {\n name = \"x\"; engine = \"docker\"; " + tc.body + "\n}"})
+			root := project(t, map[string]string{"main.pkl": "amends \"" + schema + "\"\nname = \"x\"; engine = \"docker\"; " + tc.body})
 			entrypoint, err := filepath.Rel("/", filepath.Join(root, "main.pkl"))
 			if err != nil {
 				t.Fatal(err)
@@ -315,6 +337,7 @@ func TestValidateSecretRecipeSaysWhy(t *testing.T) {
 // Pkl quotes a value it refuses, escaped, and cut when it is long. None of
 // these forms may leave in the detail or the diagnostics.
 func TestValidateHidesQuotedValues(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("s3cret-Part/", 40)
 	for name, value := range map[string]string{
 		"plain":      "s3cret-value",
@@ -346,11 +369,12 @@ func TestValidateHidesQuotedValues(t *testing.T) {
 // The planted type error of the masking tests. Without secrets it is reported in
 // full; the values they plant are the variables', which never appear.
 func TestValidateMaskingFixture(t *testing.T) {
+	t.Parallel()
 	schema, err := filepath.Abs("../dill.pkl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := project(t, map[string]string{"compose.pkl": "amends \"" + schema + "\"\nconfig { name = \"s\"; services { [\"a\"] { image = 42 } } }\n"})
+	root := project(t, map[string]string{"compose.pkl": "amends \"" + schema + "\"\nname = \"s\"; services { [\"a\"] { image = 42 } }\n"})
 	entrypoint, err := filepath.Rel("/", filepath.Join(root, "compose.pkl"))
 	if err != nil {
 		t.Fatal(err)
@@ -365,6 +389,7 @@ func TestValidateMaskingFixture(t *testing.T) {
 // them against the request's Stack; otherwise against the recipe's name, or the
 // one dill validate derives from the entrypoint's path when there is none.
 func TestValidateChecksContainerNamesAgainstTheStack(t *testing.T) {
+	t.Parallel()
 	schema, err := os.ReadFile("../dill.pkl")
 	if err != nil {
 		t.Fatal(err)
@@ -388,7 +413,7 @@ func TestValidateChecksContainerNamesAgainstTheStack(t *testing.T) {
 			if container == derived {
 				container = config.DerivedStackName(filepath.Join(root, "main.pkl")) + "_web"
 			}
-			main := "amends \"dill.pkl\"\nconfig {" + tc.name + "\n  services {\n    [\"web\"] { image = \"busybox\" }\n    [\"proxy\"] { image = \"busybox\"; containerName = \"" + container + "\" }\n  }\n}\n"
+			main := "amends \"dill.pkl\"\n" + tc.name + "\n  services {\n    [\"web\"] { image = \"busybox\"; restart = \"no\" }\n    [\"proxy\"] { image = \"busybox\"; restart = \"no\"; containerName = \"" + container + "\" }\n  }\n"
 			if err := os.WriteFile(filepath.Join(root, "main.pkl"), []byte(main), 0o600); err != nil {
 				t.Fatal(err)
 			}
@@ -407,7 +432,8 @@ func TestValidateChecksContainerNamesAgainstTheStack(t *testing.T) {
 
 // A BindRoot that passes its checks changes nothing else about validation.
 func TestValidateAcceptsBindRoot(t *testing.T) {
-	root := project(t, map[string]string{"base.pkl": schema, "app/main.pkl": "amends \"../base.pkl\"\nconfig { services { [\"web\"] { image = \"busybox\" } } }"})
+	t.Parallel()
+	root := project(t, map[string]string{"base.pkl": schema, "app/main.pkl": "amends \"../base.pkl\"\nservices { [\"web\"] { image = \"busybox\" } }"})
 	got, err := host.Validate(context.Background(), pklOptions(t), host.Recipe{Root: root, Entrypoint: "app/main.pkl", BindRoot: t.TempDir()}, nil)
 	if err != nil || !got.Valid {
 		t.Fatal(got, err)

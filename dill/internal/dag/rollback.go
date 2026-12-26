@@ -2,18 +2,49 @@ package dag
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
-// restoreTimeout bounds putting the previous containers back, or removing them
-// after a good update. It is not the deployment's: that one may have run out.
-const restoreTimeout = 2 * time.Minute
+// What the steps of ending a run with Rollback get at least. They are not on
+// the deployment's context: that one may have run out.
+const (
+	teardownTimeout = time.Minute     // removing the new containers
+	restoreTimeout  = 2 * time.Minute // putting the previous ones back, or removing them
+)
+
+// rollbackBound is how long a step may take: what the recipe says it can need,
+// up to the deployment's own limit, and never less than floor.
+func rollbackBound(floor, need, limit time.Duration) time.Duration {
+	return max(floor, min(need, limit))
+}
+
+// healthWait is how long a service's own health check may take to decide, with
+// the engines' defaults where the recipe says nothing.
+func healthWait(svc *config.Service) time.Duration {
+	if !svc.HasHealthCheck() {
+		return 0
+	}
+	hc := svc.HealthCheck
+	or := func(raw *json.RawMessage, otherwise time.Duration) time.Duration {
+		if d, err := config.ParsePklDuration(raw); err == nil && d > 0 {
+			return d
+		}
+		return otherwise
+	}
+	retries := 3
+	if hc.Retries != nil && *hc.Retries > 0 {
+		retries = *hc.Retries
+	}
+	return or(hc.StartPeriod, 0) + time.Duration(retries)*(or(hc.Interval, 30*time.Second)+or(hc.Timeout, 30*time.Second))
+}
 
 // RolledBackError is a failed run after which every replaced container is back.
 type RolledBackError struct {
@@ -28,10 +59,22 @@ func (e *RolledBackError) Unwrap() error { return e.Err }
 
 // RollbackError is a failed run whose previous containers could not all be put
 // back.
-type RollbackError struct{ Err error }
+type RollbackError struct {
+	// Restored and Missing are the services whose previous containers are
+	// back, and those where that is not confirmed.
+	Restored, Missing []string
+	Err               error
+}
 
 func (e *RollbackError) Error() string {
-	return fmt.Sprintf("rollback incomplete; inspect the stack, then run dill recover: %v", e.Err)
+	msg := "rollback incomplete; inspect the stack, then run dill recover"
+	if len(e.Restored) > 0 {
+		msg += "; back: " + strings.Join(e.Restored, ", ")
+	}
+	if len(e.Missing) > 0 {
+		msg += "; not confirmed back: " + strings.Join(e.Missing, ", ")
+	}
+	return fmt.Sprintf("%s: %v", msg, e.Err)
 }
 func (e *RollbackError) Unwrap() error { return e.Err }
 
@@ -62,15 +105,21 @@ func (r replaced) setAside(ctx context.Context, engine orchestrator.Engine) erro
 
 // putBack restores the containers, in the order they were replaced. It goes by
 // what the engine has now, so it also settles a stop, rename or create whose
-// answer was lost.
-func putBack(ctx context.Context, engine orchestrator.Engine, stack string, all []replaced) error {
+// answer was lost. It reports the services that are back and those that are
+// not, both sorted.
+func putBack(ctx context.Context, engine orchestrator.Engine, stack string, all []replaced) (back, missing []string, _ error) {
 	var errs []error
 	for _, r := range all {
 		if err := r.putBack(ctx, engine, stack); err != nil {
+			missing = append(missing, r.service)
 			errs = append(errs, fmt.Errorf("service %q: %w", r.service, err))
+		} else {
+			back = append(back, r.service)
 		}
 	}
-	return errors.Join(errs...)
+	slices.Sort(back)
+	slices.Sort(missing)
+	return back, missing, errors.Join(errs...)
 }
 
 func (r replaced) putBack(ctx context.Context, engine orchestrator.Engine, stack string) error {
@@ -108,28 +157,32 @@ func (r replaced) putBack(ctx context.Context, engine orchestrator.Engine, stack
 }
 
 // settle ends a run that can be rolled back. runErr is why it failed, or nil.
-func settle(ctx context.Context, engine orchestrator.Engine, stack string, all []replaced, runErr error, undo func(context.Context) error) error {
-	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreTimeout)
+func settle(ctx context.Context, engine orchestrator.Engine, stack string, all []replaced, bound time.Duration, runErr error, undo func(context.Context) error) error {
+	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound)
 	defer cancel()
 	if runErr != nil {
 		if undo != nil {
 			// A previous container must not start on what was made for the new one.
 			if err := undo(c); err != nil {
-				return errors.Join(runErr, &RollbackError{err})
+				missing := make([]string, 0, len(all))
+				for _, r := range all {
+					missing = append(missing, r.service)
+				}
+				slices.Sort(missing)
+				return errors.Join(runErr, &RollbackError{Missing: missing, Err: err})
 			}
 		}
 		if len(all) == 0 {
 			return runErr
 		}
-		if err := putBack(c, engine, stack, all); err != nil {
-			return errors.Join(runErr, &RollbackError{err})
+		back, missing, err := putBack(c, engine, stack, all)
+		if err != nil {
+			if c.Err() != nil {
+				err = fmt.Errorf("the rollback ran out of its %s: %w", bound, err)
+			}
+			return errors.Join(runErr, &RollbackError{Restored: back, Missing: missing, Err: err})
 		}
-		services := make([]string, 0, len(all))
-		for _, r := range all {
-			services = append(services, r.service)
-		}
-		slices.Sort(services)
-		return &RolledBackError{Services: services, Err: runErr}
+		return &RolledBackError{Services: back, Err: runErr}
 	}
 	var errs []error
 	for _, r := range all {
@@ -190,7 +243,8 @@ func RecoverUpdate(ctx context.Context, engine orchestrator.Engine, stack string
 		for _, p := range found {
 			all = append(all, replaced{p.Service, p.Name, p.ID, p.Running})
 		}
-		return putBack(ctx, engine, stack, all)
+		_, _, err := putBack(ctx, engine, stack, all)
+		return err
 	}
 	// Check all of them first: without a replacement, the previous container is
 	// the only one the service has.

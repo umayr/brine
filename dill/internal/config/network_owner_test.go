@@ -1,11 +1,13 @@
 package config
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
 
 func TestManagedNamespaceHardEdges(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		mutate func(*DillConfig)
@@ -52,5 +54,31 @@ func TestManagedNamespaceHardEdges(t *testing.T) {
 	s := c.Services["app"]
 	if len(s.DependsOn) != 1 || s.Policies["vpn"].OnReplace != "recreate" || s.Conditions["vpn"] != Started {
 		t.Fatal("missing or duplicate hard edge")
+	}
+}
+
+// A recipe says `network`, and nothing else gets into the two fields of Go.
+func TestDecodeNetworkKey(t *testing.T) {
+	decode := func(service string) (string, error) {
+		out, err := decodeNetworkKey(json.RawMessage(`{"services":{"web":` + service + `}}`))
+		return string(out), err
+	}
+	for in, want := range map[string]string{
+		`{}`:                           `{"services":{"web":{}}}`,
+		`{"network":null}`:             `{"services":{"web":{}}}`,
+		`{"network":"host"}`:           `{"services":{"web":{"networkMode":"host"}}}`,
+		`{"network":{"service":"db"}}`: `{"services":{"web":{"networkOwner":"db"}}}`,
+	} {
+		if got, err := decode(in); err != nil || got != want {
+			t.Errorf("%s: %s %v", in, got, err)
+		}
+	}
+	for _, in := range []string{
+		`{"networkMode":"host"}`, `{"networkOwner":"db"}`, `{"network":""}`, `{"network":{}}`, `{"network":{"service":""}}`,
+		`{"network":{"service":"db","other":1}}`, `{"network":{"Service":"db"}}`, `{"network":1}`, `{"network":["host"]}`,
+	} {
+		if got, err := decode(in); err == nil {
+			t.Errorf("%s accepted: %s", in, got)
+		}
 	}
 }

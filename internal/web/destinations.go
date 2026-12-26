@@ -32,13 +32,6 @@ func (h *backupPages) secretConnections() []secretproviders.Connection {
 	return h.Secrets.Providers.ManagedConnections()
 }
 
-func connectionKind(c secretproviders.Connection) secrets.Kind {
-	if c.Kind == "Vault KV v2" {
-		return secrets.KindVault
-	}
-	return secrets.KindInfisical
-}
-
 // credentialFrom is a credential as a page says it.
 func credentialFrom(c destinations.Credential) string {
 	b := c.Binding()
@@ -170,7 +163,7 @@ func (h *backupPages) destinationFromForm(r *http.Request) (destinations.Destina
 			if at < 0 {
 				return d, errors.New("that secret connection is not configured")
 			}
-			c.Kind, c.Key = connectionKind(connections[at]), key
+			c.Kind, c.Key = connections[at].SecretKind(), key
 			if c.Kind == secrets.KindVault {
 				c.Path = path
 			} else {
@@ -346,7 +339,7 @@ func (h *backupPages) applyDestination(r *http.Request, stack *store.Stack, chos
 			b := c.Binding()
 			if b != nil {
 				bind = true
-				if !slices.ContainsFunc(connections, func(k secretproviders.Connection) bool { return k.ID == b.Connection && connectionKind(k) == b.Kind }) {
+				if !slices.ContainsFunc(connections, func(k secretproviders.Connection) bool { return k.ID == b.Connection && k.SecretKind() == b.Kind }) {
 					return http.StatusConflict, "The destination uses the secret connection " + b.Connection + ", which is not configured. Nothing was changed."
 				}
 			}

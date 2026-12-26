@@ -14,6 +14,7 @@ func raw(s string) json.RawMessage { return json.RawMessage(s) }
 // --- NormalizePorts ---
 
 func TestNormalizePorts_objects(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		in   string
 		want PortBinding
@@ -37,6 +38,7 @@ func TestNormalizePorts_objects(t *testing.T) {
 }
 
 func TestNormalizePorts_invalid(t *testing.T) {
+	t.Parallel()
 	tests := []string{
 		`"8080:80"`,
 		`{}`,
@@ -60,6 +62,7 @@ func TestNormalizePorts_invalid(t *testing.T) {
 // --- NormalizeVolumes ---
 
 func TestNormalizeVolumes_volume(t *testing.T) {
+	t.Parallel()
 	got, err := NormalizeVolumes([]json.RawMessage{raw(`{"type":"volume","volume":"mydata","target":"/data","readOnly":true}`)}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -71,6 +74,7 @@ func TestNormalizeVolumes_volume(t *testing.T) {
 }
 
 func TestNormalizeVolumes_bindAbsolute(t *testing.T) {
+	t.Parallel()
 	got, err := NormalizeVolumes([]json.RawMessage{raw(`{"type":"bind","source":"/host/path","target":"/container"}`)}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -82,6 +86,7 @@ func TestNormalizeVolumes_bindAbsolute(t *testing.T) {
 }
 
 func TestNormalizeVolumes_bindRelative(t *testing.T) {
+	t.Parallel()
 	baseDir := "/project"
 	got, err := NormalizeVolumes([]json.RawMessage{
 		raw(`{"type":"bind","source":"./data","target":"/container"}`),
@@ -96,6 +101,7 @@ func TestNormalizeVolumes_bindRelative(t *testing.T) {
 }
 
 func TestNormalizeVolumes_tmpfs(t *testing.T) {
+	t.Parallel()
 	got, err := NormalizeVolumes([]json.RawMessage{raw(`{"type":"tmpfs","target":"/data"}`)}, "")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -107,6 +113,7 @@ func TestNormalizeVolumes_tmpfs(t *testing.T) {
 }
 
 func TestNormalizeVolumes_invalidMounts(t *testing.T) {
+	t.Parallel()
 	cases := []string{
 		`"mydata:/data"`,
 		`"/data"`,
@@ -144,16 +151,18 @@ func TestNormalizeVolumes_invalidMounts(t *testing.T) {
 }
 
 func TestNormalizeVolumes_distinctTargets(t *testing.T) {
+	t.Parallel()
 	_, err := NormalizeVolumes([]json.RawMessage{
 		raw(`{"type":"tmpfs","target":"/data"}`),
 		raw(`{"type":"bind","source":"/host","target":"/data"}`),
 	}, "")
-	if err == nil || !strings.Contains(err.Error(), "duplicate target") {
+	if err == nil || !strings.Contains(err.Error(), `two mounts at "/data"`) {
 		t.Fatalf("error = %v", err)
 	}
 }
 
 func TestNormalizedVolumes_resolvesDeclarations(t *testing.T) {
+	t.Parallel()
 	svc := &Service{
 		DeclaredVolumes: map[string]VolumeDeclaration{
 			"plain":    {Ownership: VolumeManaged},
@@ -180,6 +189,7 @@ func TestNormalizedVolumes_resolvesDeclarations(t *testing.T) {
 }
 
 func TestHasHealthCheck(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		test string
 		want bool
@@ -199,6 +209,7 @@ func TestHasHealthCheck(t *testing.T) {
 }
 
 func TestNormalizeHealthCheckTest(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		in    string
 		valid bool
@@ -227,6 +238,7 @@ func TestNormalizeHealthCheckTest(t *testing.T) {
 // --- ParsePklDuration ---
 
 func TestParsePklDuration(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		input string
 		want  time.Duration
@@ -253,6 +265,7 @@ func TestParsePklDuration(t *testing.T) {
 }
 
 func TestParsePklDuration_nil(t *testing.T) {
+	t.Parallel()
 	got, err := ParsePklDuration(nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -263,6 +276,7 @@ func TestParsePklDuration_nil(t *testing.T) {
 }
 
 func TestParsePklDuration_unknownUnit(t *testing.T) {
+	t.Parallel()
 	r := json.RawMessage(`{"value":1,"unit":"fortnight"}`)
 	_, err := ParsePklDuration(&r)
 	if err == nil {
@@ -273,6 +287,7 @@ func TestParsePklDuration_unknownUnit(t *testing.T) {
 // --- stack-scoped volumes ---
 
 func TestVolumeEngineName(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		vm    VolumeMount
@@ -296,6 +311,7 @@ func TestVolumeEngineName(t *testing.T) {
 }
 
 func TestResolveVolumes(t *testing.T) {
+	t.Parallel()
 	in := []VolumeMount{
 		{Type: "volume", Source: "data", Target: "/data"},
 		{Type: "bind", Source: "/host", Target: "/hostdata"},

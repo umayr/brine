@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -9,76 +10,14 @@ import (
 	"strings"
 	"time"
 
-	"context"
-
 	"github.com/go-chi/chi/v5"
 
-	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
 )
-
-// HostStacks runs an action of a stack whose target is a paired host. Run plans
-// the action on the host and applies that plan in one call, through the same
-// saved-before-sent, never-resent path as the review page. It returns a
-// HostRun, never an error: a refusal names why nothing was sent.
-type HostStacks interface {
-	// confirm is the stack name a person typed, which a teardown needs.
-	Run(r *http.Request, stack, actor, action, confirm string) HostRun
-	// RunService plans and applies start, stop or restart for one service.
-	RunService(r *http.Request, stack, actor, action, service string) HostRun
-	// RunUp is Run for an up with rollback, or one that deletes the expired
-	// snapshots it lists, or both. A host that cannot is refused.
-	RunUp(r *http.Request, stack, actor string, rollback, removeSnapshots bool) HostRun
-	// RunRecover plans and applies a recover with the caller's choice.
-	RunRecover(r *http.Request, stack, actor string, choice hostdeploy.RecoverChoice) HostRun
-	// RunRestore plans and applies the restore of one snapshot. confirm is the
-	// stack name the caller typed, and pause turns Git auto-deploy off first.
-	// Snapshots lists what the stack's host has saved; refused is as for
-	// HostRun.
-	RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string, unrecorded, pause bool) HostRun
-	// RunAcceptData runs services on data a restore left unknown.
-	RunAcceptData(r *http.Request, stack, actor string, services []string, confirm string, mayBeWriting, fresh bool) HostRun
-	Snapshots(r *http.Request, stack string) (list []HostSnapshot, refused string)
-	// GoBack deploys again the earlier successful deploy with that request ID:
-	// its files and images, never its data. pause turns Git auto-deploy off
-	// first.
-	GoBack(r *http.Request, stack, actor, earlier string, pause bool) HostRun
-	// RunJob plans and runs one job of the stack. retry is the caller's explicit
-	// word to start a job again whose last attempt has no known exit.
-	RunJob(r *http.Request, stack, actor, job string, retry bool) HostRun
-	// Plan asks the host what a deploy would change and saves nothing. plan is
-	// the host's answer as it sent it; refused is as for HostRun.
-	Plan(r *http.Request, stack, actor string) (plan json.RawMessage, refused, words string)
-	// Remove takes down a stack on this machine before it is deleted. confirm is
-	// the stack name the person typed; with it the down may run by labels when
-	// the project cannot be used, and ByLabels says it did.
-	Remove(r *http.Request, stack, actor, confirm string) HostRun
-	// UpdatePull pulls an update's images and saves its plan; UpdateApply
-	// applies the plan it saved. rollback makes that plan put the previous
-	// containers back if it fails, and removeSnapshots delete the expired
-	// snapshots it lists. refused is as for HostRun.
-	UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials, rollback, removeSnapshots bool) (update HostUpdate, refused, words string)
-	UpdateApply(r *http.Request, stack, actor, request string) HostRun
-	// PlanUp plans a deploy as the stack's page would and saves it. SendPlan
-	// sends that plan, or an update's, and returns once it is sent. Request is
-	// one request of the stack, or nil when it has none of that ID, and Requests
-	// are those that were sent, newest first. refused is as for HostRun.
-	PlanUp(r *http.Request, stack, actor string) (plan HostPlan, refused, words string)
-	SendPlan(r *http.Request, stack, actor, request string) (sent *HostRequest, refused, words string)
-	Request(r *http.Request, stack, id string) (*HostRequest, error)
-	Requests(r *http.Request, stack string) ([]HostRequest, error)
-	// Hold keeps any request for the stack from being planned or sent until the
-	// returned func is called.
-	Hold(ctx context.Context, stack string) (func(), error)
-	// Moving refuses a stack that is being moved to another host.
-	Moving(stack string) error
-	// Unresolved reports whether a request the stack sent to its host is still
-	// unresolved. An error means the records could not be read.
-	Unresolved(stack string) (bool, error)
-}
 
 // HostRun is the answer to one action. Refused is a fixed reason word and means
 // nothing was sent; for secret files it goes on to name the secret and its fixed
@@ -211,10 +150,9 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 	if h.refuseUnreachable(w, stack) {
 		return
 	}
-	r = confirmTakeOver(r, in.TakeOverVolumes)
-	h.hostAnswer(w, r, "restore", func(r *http.Request) HostRun {
-		return h.Deploys.RunRestore(r, stack.Name, auth.Identity(r), in.Service, in.Snapshot, in.Confirm, in.Unrecorded, in.Pause == nil || *in.Pause)
-	})
+	writeHostRun(w, "restore", h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
+		return h.Deploys.Restore(ctx, stack.Name, by, in.Service, in.Snapshot, in.Confirm, in.Unrecorded, in.Pause == nil || *in.Pause, in.TakeOverVolumes...)
+	}))
 }
 
 // snapshots lists what the stack's host has saved of its data.
@@ -229,12 +167,19 @@ func (h *stackHandler) snapshots(w http.ResponseWriter, r *http.Request) {
 	if h.refuseUnreachable(w, stack) {
 		return
 	}
-	list, refused := h.Deploys.Snapshots(r, stack.Name)
-	if refused != "" {
-		writeError(w, hostRefusalStatus(refused), fmt.Sprintf("the snapshots are unavailable (%s).", refused))
+	unavailable := func(code string) {
+		writeError(w, hostRefusalStatus(code), fmt.Sprintf("the snapshots are unavailable (%s).", code))
+	}
+	if !h.Deploys.Ready() {
+		unavailable("host_not_deployable")
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	items, images, err := h.Deploys.SavedData(r.Context(), stack.Name)
+	if err != nil {
+		unavailable(h.Deploys.ReasonInFull(err))
+		return
+	}
+	writeJSON(w, http.StatusOK, snapshotsShown(items, images))
 }
 
 // job runs one job of a stack, under the same role and grant checks as a deploy.
@@ -265,30 +210,38 @@ func (h *stackHandler) job(w http.ResponseWriter, r *http.Request) {
 	if h.refuseUnreachable(w, stack) {
 		return
 	}
-	r = confirmTakeOver(r, in.TakeOverVolumes)
-	h.hostAnswer(w, r, "job", func(r *http.Request) HostRun {
-		return h.Deploys.RunJob(r, stack.Name, auth.Identity(r), in.Job, in.RetryJob)
+	var last *hostdeploy.Record
+	var refusal error
+	run := h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
+		out, err := h.Deploys.Job(ctx, stack.Name, by, in.Job, in.RetryJob, in.TakeOverVolumes...)
+		last, refusal = out.Record, err
+		return out, err
 	})
+	// The two refusals a caller can act on have words of their own.
+	switch {
+	case run.Refused == "":
+	case hostdeploy.NeedsRetry(refusal, in.Job):
+		run.Refused = "job_retry_required"
+	case hostdeploy.UnknownJob(refusal):
+		run.Refused = "unknown_job"
+	}
+	if run.Refused == "" && last != nil {
+		run.Jobs = jobsRun(last)
+	}
+	writeHostRun(w, "job", run)
 }
 
 // hostRun plans the action on the stack's host and applies it in one call, and
 // reports the answer as the local routes report theirs.
 func (h *stackHandler) hostRun(w http.ResponseWriter, r *http.Request, stack *store.Stack, action, confirm string) {
-	h.hostAnswer(w, r, action, func(r *http.Request) HostRun {
-		return h.Deploys.Run(r, stack.Name, auth.Identity(r), action, confirm)
-	})
-}
-
-// hostAnswer makes one call that plans and applies, and writes its answer.
-func (h *stackHandler) hostAnswer(w http.ResponseWriter, r *http.Request, action string, call func(*http.Request) HostRun) {
-	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
-	defer cancel()
-	writeHostRun(w, action, call(r.WithContext(ctx)))
+	writeHostRun(w, action, h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
+		return h.Deploys.Run(ctx, stack.Name, by, hostdeploy.Action(action), confirm, nil)
+	}))
 }
 
 func writeHostRun(w http.ResponseWriter, action string, run HostRun) {
 	if run.Refused != "" {
-		writeError(w, hostRefusalStatus(run.Refused), refusalText(action+" was refused", run.Refused, run.Words, "No operation was started."))
+		refuse(w, action, run.Refused, run.Words, noOperation)
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -320,6 +273,14 @@ func writeHostRun(w http.ResponseWriter, action string, run HostRun) {
 	default:
 		fmt.Fprintf(w, "\n[brine:unknown] %s outcome unknown: %s\n", action, run.Reason)
 	}
+}
+
+// noOperation ends the answer of most refusals.
+const noOperation = "No operation was started."
+
+// refuse answers that what was refused for the reason code: nothing was sent.
+func refuse(w http.ResponseWriter, what, code, words, after string) {
+	writeError(w, hostRefusalStatus(code), refusalText(what+" was refused", code, words, after))
 }
 
 // refusalText is a refusal's answer: its fixed code, what the stack page says of
@@ -381,12 +342,23 @@ func (h *stackHandler) hostPlan(w http.ResponseWriter, r *http.Request, stack *s
 	if h.refuseUnreachable(w, stack) {
 		return
 	}
-	id := h.hostTarget(stack)
+	if !h.Deploys.Ready() {
+		refuse(w, "plan", "host_not_deployable", "", noOperation)
+		return
+	}
 	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
 	defer cancel()
-	plan, refused, words := h.Deploys.Plan(r.WithContext(ctx), stack.Name, auth.Identity(r))
-	if refused != "" {
-		writeError(w, hostRefusalStatus(refused), refusalText("plan was refused", refused, words, "No operation was started."))
+	out, err := h.Deploys.Plan(ctx, stack.Name, apiActor(r), hostdeploy.ActionUp)
+	if err != nil {
+		h.refuseFor(w, "plan", stack.Name, noOperation, err)
+		return
+	}
+	var plan *agentapi.DeployPlan
+	if out.Record != nil && len(out.Record.Plan) > 0 {
+		plan, err = hostdeploy.PlanOf(out.Record)
+	}
+	if plan == nil || err != nil {
+		refuse(w, "plan", "plan_refused", "", noOperation)
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {
@@ -394,7 +366,7 @@ func (h *stackHandler) hostPlan(w http.ResponseWriter, r *http.Request, stack *s
 		Host   string          `json:"host"`
 		Action string          `json:"action"`
 		Plan   json.RawMessage `json:"plan"`
-	}{"host", id, "up", plan})
+	}{"host", h.hostTarget(stack), "up", planShown(ctx, out.Record.Plan, plan)})
 }
 
 // acceptData runs services on data a restore left unknown, which may be partly
@@ -433,8 +405,7 @@ func (h *stackHandler) acceptData(w http.ResponseWriter, r *http.Request) {
 	if h.refuseUnreachable(w, stack) {
 		return
 	}
-	r = confirmTakeOver(r, in.TakeOverVolumes)
-	h.hostAnswer(w, r, "accept data", func(r *http.Request) HostRun {
-		return h.Deploys.RunAcceptData(r, stack.Name, auth.Identity(r), in.Services, in.Confirm, in.MayBeWriting, in.StartFresh)
-	})
+	writeHostRun(w, "accept data", h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
+		return h.Deploys.Accept(ctx, stack.Name, by, in.Services, in.Confirm, in.MayBeWriting, in.StartFresh, in.TakeOverVolumes...)
+	}))
 }

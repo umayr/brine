@@ -13,6 +13,7 @@ import (
 // A plan keeps the files it reads, also for a caller that has the stack for its
 // run, and does not wait for one that is being saved.
 func TestAPlanKeepsWhatItReads(t *testing.T) {
+	t.Parallel()
 	locks := dill.New()
 	r := newRig(t, func(d *Deps) { d.Dill = locks })
 	plan := func() time.Duration {

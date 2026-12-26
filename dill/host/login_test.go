@@ -21,16 +21,16 @@ import (
 const secretPassword = "recognisable-pässword&7c21"
 
 const privateImages = `amends "../dill.pkl"
-config { engine = "docker"
-  services {
-    ["web"] { image = "ghcr.io/acme/web:" + read("env:VERSION"); pullPolicy = "always" }
-    ["hub"] { image = "busybox:1"; pullPolicy = "always" }
-    ["other"] { image = "ghcr.io.example.com/acme/web:1"; pullPolicy = "always" }
-  }
+engine = "docker"
+services {
+  ["web"] { image = "ghcr.io/acme/web:" + read("env:VERSION"); restart = "no"; pullPolicy = "always" }
+  ["hub"] { image = "busybox:1"; restart = "no"; pullPolicy = "always" }
+  ["other"] { image = "ghcr.io.example.com/acme/web:1"; restart = "no"; pullPolicy = "always" }
 }
 `
 
 func TestLoginRegistry(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ image, docker, podman string }{
 		// Podman reads these as short names, and asks its search registries.
 		{"docker.io", "docker.io", ""},
@@ -159,6 +159,7 @@ func noSecret(t *testing.T, where, text string, also ...string) {
 }
 
 func TestRefusedPullWithoutALoginSaysSo(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, privateImages, nil)
 	r.engine.pulls = func(image, _ string) string {
 		if strings.HasPrefix(image, "ghcr.io/") {
@@ -176,6 +177,7 @@ func TestRefusedPullWithoutALoginSaysSo(t *testing.T) {
 }
 
 func TestIncompleteLoginIsRefused(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, privateImages, nil)
 	plan, err := r.plan()
 	if err != nil {

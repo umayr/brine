@@ -4,15 +4,17 @@ module rclone
 
 extends "offsite.pkl"
 
+import "dill.pkl"
+
 /// `remote:path`, with a remote that the rclone settings file defines.
 address: String =
-  if ((read?("env:BRINE_VAR_BACKUP_KIND") ?? "rclone") != "rclone")
+  if ((read?("env:DILL_VAR_BACKUP_KIND") ?? "rclone") != "rclone")
     throw("The backup destination chosen for this stack is not an rclone one.")
   else
-    read("env:BRINE_VAR_BACKUP_ADDRESS")
+    read("env:DILL_VAR_BACKUP_ADDRESS")
 
 /// The secret that holds the rclone settings file (`rclone.conf`).
-config: String = "backup-rclone"
+settingsSecret: dill.SecretName = "backup-rclone"
 
 image = "docker.io/rclone/rclone:1.71.2"
 
@@ -27,11 +29,11 @@ local checked: String =
   else
     address
 
-ownSecret = config
+ownSecret = settingsSecret
 ownEnvironment =
   Map(
     "DESTINATION", checked,
-    "RCLONE_CONFIG", "/run/secrets/\(config)",
+    "RCLONE_CONFIG", "/run/secrets/\(settingsSecret)",
   )
 program = "rclone"
 programPath = "/usr/local/bin/rclone"

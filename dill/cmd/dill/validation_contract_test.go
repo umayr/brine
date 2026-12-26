@@ -22,15 +22,15 @@ func TestOfflineValidationEntryPoints(t *testing.T) {
 		t.Fatal(err)
 	}
 	tests := []struct{ name, fields, want string }{
-		{"missing", `dependsOn { new Dependency { service = "missing" } }`, "dependsOn"},
-		{"cycle", `dependsOn { new Dependency { service = "app" } }`, "cycle detected"},
+		{"missing", `dependsOn { ["missing"] {} }`, "dependsOn"},
+		{"cycle", `dependsOn { ["app"] {} }`, "cycle detected"},
 		{"label", `labels { ["dill.owner"] = "x" }`, "reserved"},
-		{"port", `networkMode = "host"; ports { new Port { target = 80; published = 8080 } }`, "ports cannot be published"},
-		{"mount", `mounts { new VolumeMount { volume = "missing"; target = "/data" } }`, "not declared"},
+		{"port", `network = "host"; ports { ["web"] { target = 80; published = 8080 } }`, "ports cannot be published"},
+		{"mount", `mounts { ["/data"] { volume = "missing" } }`, "not declared"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			body := fmt.Sprintf("amends %q\nconfig { services { [\"app\"] { image = \"example\"; %s } } }\n", filepath.ToSlash(schema), tt.fields)
+			body := fmt.Sprintf("amends %q\nservices { [\"app\"] { image = \"example\"; restart = \"no\"; %s } }\n", filepath.ToSlash(schema), tt.fields)
 			path := filepath.Join(t.TempDir(), "compose.pkl")
 			if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 				t.Fatal(err)

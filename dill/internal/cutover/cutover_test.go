@@ -194,7 +194,7 @@ func TestUnreferencedComposeVolume(t *testing.T) {
 	if it == nil || it.Status != StatusAction || it.Resource != "shop_data" || r.Ready {
 		t.Fatalf("%+v", r.Items)
 	}
-	want := `existing Compose volume shop_data would not be used; a new empty volume app_data would be created. Pin it: ownership = "external"; name = "shop_data" (or run dill-import --pin-volumes)`
+	want := `existing Compose volume shop_data would not be used; a new empty volume app_data would be created. Pin it: ownership = "external"; engineName = "shop_data" (or run dill-import --pin-volumes)`
 	if it.Action != want {
 		t.Fatalf("action %q", it.Action)
 	}

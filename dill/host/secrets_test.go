@@ -45,6 +45,7 @@ func refusedWith(t *testing.T, err error, reason host.Reason) {
 }
 
 func TestSecretWriteStatusRemove(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h, options := openHost(t)
 	grant := host.SecretGrant{Name: "db", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
@@ -115,6 +116,7 @@ func TestSecretWriteStatusRemove(t *testing.T) {
 }
 
 func TestSecretRequirements(t *testing.T) {
+	t.Parallel()
 	options := pklOptions(t)
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -131,29 +133,28 @@ func TestSecretRequirements(t *testing.T) {
 		t.Fatal(err)
 	}
 	amends := "amends \"" + schema + "\"\n"
-	const stack = `config {
-  name = "app"
-  engine = "docker"
-  secrets { new { name = "zz" }; new { name = "db" }; new { name = "unused" } }
-  services {
-    ["web"] {
-      image = "busybox"
-      secrets {
-        new { name = "zz"; target = "/run/secrets/zz" }
-        new { name = "db"; target = "/run/secrets/db"; uid = 10; gid = 11; mode = 288 }
-      }
+	const stack = `name = "app"
+engine = "docker"
+secrets { "zz"; "db"; "unused" }
+services {
+  ["web"] {
+    image = "busybox"
+    restart = "no"
+    secrets {
+      ["zz"] {}
+      ["db"] { uid = 10; gid = 11; mode = 288 }
     }
   }
 }`
-	conflict := strings.Replace(stack, "  services {\n", `  services {
-    ["other"] { image = "busybox"; secrets { new { name = "db"; target = "/run/secrets/db" } } }
+	conflict := strings.Replace(stack, "services {\n", `services {
+    ["other"] { image = "busybox"; restart = "no"; secrets { ["db"] {} } }
 `, 1)
-	const plain = `config { name = "app"; engine = "docker"; services { ["web"] { image = "busybox" } } }`
+	const plain = `name = "app"; engine = "docker"; services { ["web"] { image = "busybox"; restart = "no" } }`
 	// Declared but granted to no service.
-	const ungranted = `config { name = "app"; engine = "docker"; secrets { new { name = "db" } }; services { ["web"] { image = "busybox" } } }`
+	const ungranted = `name = "app"; engine = "docker"; secrets { "db" }; services { ["web"] { image = "busybox"; restart = "no" } }`
 	// Granted, never declared.
-	const undeclared = `config { name = "app"; engine = "docker"; services { ["web"] { image = "busybox"; secrets { new { name = "db"; target = "/run/secrets/db" } } } } }`
-	root := project(t, map[string]string{"main.pkl": amends + stack, "conflict.pkl": amends + conflict, "broken.pkl": amends + "config { name = 1 }", "plain.pkl": amends + plain, "ungranted.pkl": amends + ungranted, "undeclared.pkl": amends + undeclared,
+	const undeclared = `name = "app"; engine = "docker"; services { ["web"] { image = "busybox"; restart = "no"; secrets { ["db"] {} } } }`
+	root := project(t, map[string]string{"main.pkl": amends + stack, "conflict.pkl": amends + conflict, "broken.pkl": amends + "name = 1", "plain.pkl": amends + plain, "ungranted.pkl": amends + ungranted, "undeclared.pkl": amends + undeclared,
 		"read.pkl": amends + strings.Replace(stack, `"app"`, `read("env:NAME")`, 1)})
 	requirements := func(name, file string) ([]host.SecretGrant, error) {
 		entrypoint, err := filepath.Rel("/", filepath.Join(root, file))
@@ -190,12 +191,12 @@ func TestSecretRequirements(t *testing.T) {
 	// The refusal says which two names differ, but no variable's value.
 	_, err = requirements("another", "main.pkl")
 	refusedWith(t, err, host.ReasonInvalidRequest)
-	if _, detail := reasonDetail(t, err); !strings.Contains(detail, `config.name is "app" but the stack is named "another"`) {
+	if _, detail := reasonDetail(t, err); !strings.Contains(detail, `the recipe's name is "app" but the stack is named "another"`) {
 		t.Fatal(detail)
 	}
 	_, err = h.SecretRequirements(ctx, "another", host.Recipe{Root: "/", Entrypoint: filepath.Join(below, "read.pkl"), Variables: map[string]string{"NAME": "sentinel-name"}})
 	refusedWith(t, err, host.ReasonInvalidRequest)
-	if _, detail := reasonDetail(t, err); strings.Contains(detail, "sentinel") || !strings.Contains(detail, "config.name") {
+	if _, detail := reasonDetail(t, err); strings.Contains(detail, "sentinel") || !strings.Contains(detail, "the recipe's name") {
 		t.Fatal(detail)
 	}
 	_, err = requirements("App", "main.pkl")
@@ -215,6 +216,7 @@ func TestSecretRequirements(t *testing.T) {
 // While something holds a stack's secrets lock, writing and removing are
 // refused at once and change nothing.
 func TestSecretWriteWhileLocked(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h, options := openHost(t)
 	grant := host.SecretGrant{Name: "db", UID: int64(os.Getuid()), GID: int64(os.Getgid()), Mode: 0o400}
@@ -251,6 +253,7 @@ func TestSecretWriteWhileLocked(t *testing.T) {
 
 // One file that cannot be checked does not hide the others.
 func TestSecretStatusUnavailable(t *testing.T) {
+	t.Parallel()
 	_, options := openHost(t)
 	if err := os.MkdirAll(options.SecretsDir, 0o711); err != nil {
 		t.Fatal(err)
