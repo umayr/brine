@@ -67,7 +67,7 @@ func TestFailedDeployWithRollbackSaysRestored(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			r := rollbackRig(t, target)
 			review := r.plan(nil)
-			if !strings.Contains(review, "Roll back if it fails") || !strings.Contains(review, " checked aria-describedby") || !r.lastPlanned().GetRollback() {
+			if !strings.Contains(review, "Roll back if it fails") || !strings.Contains(review, `data-set='{"rollback":"off"}' checked`) || !r.lastPlanned().GetRollback() {
 				t.Fatalf("review: %s", review)
 			}
 			r.host.Outcome, r.host.Resources = "failed", []*agentapi.ResourceResult{result("container", "web-app", "restored")}
@@ -76,12 +76,12 @@ func TestFailedDeployWithRollbackSaysRestored(t *testing.T) {
 				t.Fatalf("record: %s %s", rec.State, rec.Outcome)
 			}
 			history := r.history()
-			for _, want := range []string{"previous containers restored", "data-rolled-back", "not restored"} {
+			for _, want := range []string{"Deploy failed, rolled back", "the previous containers are back", "Data is not restored"} {
 				if !strings.Contains(history, want) {
 					t.Fatalf("history lacks %q: %s", want, history)
 				}
 			}
-			if strings.Contains(history, "Succeeded") {
+			if strings.Contains(history, `data-level="done"`) {
 				t.Fatalf("history claims success: %s", history)
 			}
 		})
@@ -100,7 +100,7 @@ func TestPartlyRestoredIsUnknown(t *testing.T) {
 					t.Fatalf("state %q", got)
 				}
 				history := r.history()
-				if !strings.Contains(history, "cannot tell whether the previous containers are all back") || !strings.Contains(history, "AppArmor") || strings.Contains(history, "Succeeded") {
+				if !strings.Contains(history, "cannot tell whether the previous containers are all back") || !strings.Contains(history, "AppArmor") || strings.Contains(history, `data-level="done"`) {
 					t.Fatalf("history: %s", history)
 				}
 			})
@@ -120,7 +120,7 @@ func TestUnsupportedRollbackIsOfferedWithoutNotDropped(t *testing.T) {
 				t.Fatalf("%d plans: %s", len(r.host.PlanReqs), out)
 			}
 			review := r.plan(url.Values{"rollback": {"off"}})
-			if r.lastPlanned().GetRollback() || strings.Contains(review, " checked aria-describedby") {
+			if r.lastPlanned().GetRollback() || strings.Contains(review, `data-set='{"rollback":"off"}' checked`) {
 				t.Fatalf("review: %s", review)
 			}
 			r.apply(t, review)
@@ -217,7 +217,7 @@ func TestContainersChangedSinceTheReview(t *testing.T) {
 			r.host.ApplyRefusal = &agentapi.Refusal{Reason: "review_changed"}
 			w := r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, review)}, "take_over": {"on"}})
 			body := w.Body.String() + r.history()
-			if strings.Contains(body, "Succeeded") || strings.Contains(body, "outcome=succeeded") || !strings.Contains(body, "review_changed") {
+			if strings.Contains(body, `data-level="done"`) || strings.Contains(body, "outcome=succeeded") || !strings.Contains(body, "review_changed") {
 				t.Fatalf("%d %s", w.Code, body)
 			}
 		})

@@ -31,14 +31,14 @@ async function signIn(page, at = signedIn) {
   await page.waitForURL(url => url.pathname !== '/login');
 }
 
-const review = `<section class="stack-plan stack-host-review" data-host-review data-stack="observability" data-request="${'a'.repeat(32)}">
-  <div class="stack-plan-head"><h2 class="ui-section-title" tabindex="-1" data-plan-heading>Plan</h2></div>
+const review = `<section class="stack-plan stack-host-review" data-host-review data-stack="observability" data-request="${'a'.repeat(32)}" data-changes="1">
+  <h2 class="sr-only" tabindex="-1" data-plan-heading>Plan</h2>
   <div style="height:1200px">changes</div>
   <form class="stack-host-apply" data-host-apply><input type="hidden" name="request" value="${'a'.repeat(32)}">
     <label>Type observability to confirm <input type="text" name="confirm"></label>
-    <div class="ui-actions ui-bar ui-bar-apply" role="group" aria-label="Plan"><button type="submit" class="ui-button ui-button-primary" data-host-apply-button data-palette-action="Apply" data-key="a"><span>Apply to this machine</span></button><button type="button" class="ui-button ui-button-ghost">Discard</button></div>
-  </form>
-  <p data-host-refusal role="status" hidden></p><pre data-host-log hidden></pre><div data-host-final></div></section>`;
+    <div data-host-refusal role="status"></div>
+    <div class="ui-actions ui-bar ui-bar-apply" role="group" aria-label="Plan"><button type="submit" class="ui-button ui-button-primary" data-host-apply-button data-palette-action="Apply" data-key="a"><span>Apply to this machine</span></button><button type="button" class="ui-button ui-button-ghost" data-host-discard>Discard</button></div>
+  </form></section>`;
 
 // Nothing of the page lies over the middle of the element.
 const uncovered = locator => locator.evaluate(el => {
@@ -190,7 +190,6 @@ for (const [label, size] of [['upright', { width: 390, height: 844 }], ['on its 
     await expect(page.locator('[data-plan-heading]')).toBeFocused();
     await expect(page.locator('.ui-bar-actions')).toBeHidden();
     await expect(page.locator('.ui-bar-nav')).toBeHidden();
-    await expect(page.locator('#plan-tools')).toBeHidden();
     expect(await uncovered(apply)).toBe(true);
     // The last field of the review can be scrolled clear of the bar.
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
@@ -227,7 +226,7 @@ test('a applies a plan by keyboard', async ({ page }) => {
   await page.locator('#host-plan-button').click();
   await expect(page.locator('[data-plan-heading]')).toBeFocused();
   await page.keyboard.press('a');
-  await expect(page.locator('[data-host-refusal]')).toHaveText('Refused for the test');
+  await expect(page.locator('[data-host-refusal]')).toContainText('Refused for the test');
   expect(applied).toBe(1);
 });
 

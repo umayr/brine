@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const parts = require('./host-parts');
+
 // Stacks on this machine deploy through Brine's own agent here, so the page has
 // the agent's Plan and no Deploy button.
 const base = process.env.BRINE_LOCAL_DEPLOY_BASE_URL;
@@ -100,32 +102,26 @@ for (const theme of ['light', 'dark']) {
   });
 }
 
-for (const [name, answer, want, link] of [
-  ['Brine cannot be reached', route => route.abort(), 'Lost connection to Brine; the deploy may still be finishing. Reload to see its result.', ['Reload to see its result', '/stacks/observability?tab=history']],
-  ['Brine answers 503', route => route.fulfill({ status: 503, body: 'stopping' }), 'Lost connection to Brine; the deploy may still be finishing. Reload to see its result.', ['Reload to see its result', '/stacks/observability?tab=history']],
-  ['the session has expired', route => route.fulfill({ status: 401, body: 'Unauthorized' }), "Your session may have expired. Sign in again to see the deploy's result.", ['Sign in again', '/login?next=%2Fstacks%2Fobservability%3Ftab%3Dhistory']],
-  ['Brine answers another 4xx', route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Request not found\n' }), 'Request not found', null],
+for (const [name, answer, words, why, signIn] of [
+  ['Brine cannot be reached', route => route.abort(), 'Connection lost, checking', 'never sent again', null],
+  ['Brine answers 503', route => route.fulfill({ status: 503, body: 'stopping' }), 'Connection lost, checking', 'never sent again', null],
+  ['the session has expired', route => route.fulfill({ status: 401, body: 'Unauthorized' }), 'Signed out', 'Sign in to see how it ended', '/login?next=%2Fstacks%2Fobservability'],
+  ['Brine answers another 4xx', route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'Request not found\n' }), 'Outcome not known', 'Request not found', null],
 ]) {
   test(`when ${name} after an apply is sent, the page says so and never shows success`, async ({ page }) => {
-    await page.route('**/web/stacks/observability/host/apply', route => route.fulfill({
-      status: 200, headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'applying…\n',
-    }));
+    await page.route('**/web/stacks/observability/host/apply', route => route.fulfill(parts.sent));
     await page.route('**/web/stacks/observability/host/status**', answer);
-    // A review with the hooks of partials/host-review.html.
-    await page.route('**/web/stacks/observability/host/plan', route => route.fulfill({
-      status: 200, contentType: 'text/html', body: `<section class="stack-plan ui-panel stack-host-review" data-host-review data-stack="observability" data-request="r-1">
-        <form class="stack-host-apply" data-host-apply><button type="submit" data-host-apply-button>Apply to this host</button></form>
-        <p data-host-refusal role="status" hidden></p><pre data-host-log hidden></pre><div data-host-final></div></section>`,
-    }));
+    await page.route('**/web/stacks/observability/host/plan', route => route.fulfill({ contentType: 'text/html', body: parts.review('observability') }));
     await page.goto(new URL('/stacks/observability', base).href);
     await page.locator('#host-plan-button').click();
-    const review = page.locator('[data-host-review]');
-    await review.locator('[data-host-apply-button]').click();
-    const note = review.locator('[data-host-lost]');
-    await expect(note).toHaveText(want);
-    if (link) await expect(note.getByRole('link', { name: link[0] })).toHaveAttribute('href', link[1]);
-    else await expect(note.getByRole('link')).toHaveCount(0);
-    await expect(review).not.toContainText('Succeeded');
+    await page.locator('[data-host-apply-button]').click();
+    const line = parts.line(page);
+    await expect(line.locator('[data-host-outcome]')).toHaveText(words);
+    await expect(line).toHaveAttribute('data-level', 'unknown');
+    await line.getByRole('button').first().click();
+    await expect(line.locator('[data-host-why]')).toContainText(why);
+    if (signIn) await expect(line.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', signIn);
+    else await expect(line.getByRole('link')).toHaveCount(0);
   });
 }
 
@@ -141,7 +137,7 @@ for (const [name, answer, want] of [
     await page.locator('#host-plan-button').click();
     const result = page.locator('#plan-result');
     await expect(result.locator('[data-host-plan-failed]')).toHaveText(want);
-    await expect(result).not.toContainText('Planning on the host');
+    await expect(result).not.toContainText('Planning');
     await expect(result).not.toContainText('internal detail');
     await expect(page.locator('#host-plan-button')).toBeEnabled();
   });

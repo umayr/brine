@@ -67,7 +67,7 @@ func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
 		}
 	}
 	r.host.Answered = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: "succeeded"}}}
-	if w = r.do("GET", "/web/stacks/web/host/status?request="+id, r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Succeeded") {
+	if w = r.do("GET", "/web/stacks/web/host/status?request="+id, r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), `data-level="done"`) {
 		t.Fatalf("status: %d %s", w.Code, w.Body.String())
 	}
 	if w = r.do("GET", "/web/stacks/web/host/history", r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Versions and requests") {

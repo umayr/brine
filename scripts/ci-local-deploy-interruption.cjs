@@ -126,17 +126,20 @@ async function main() {
   await login(page, `/stacks/${name}`);
   await page.goto(`${base}/stacks/${name}?tab=history`);
   const history = page.locator('#stack-host-history');
-  await expect(history).toContainText('This request has no final answer', { timeout: 30000 });
   const blocking = history.locator('[data-host-record]').first();
-  await expect(blocking).toContainText('Deploy outcome unknown');
-  if (requestId) await expect(blocking).toContainText(requestId.slice(0, 8));
-  await expect(history.getByRole('button', { name: 'I inspected the host' })).toBeVisible();
+  await expect(blocking).toHaveAttribute('data-level', 'unknown', { timeout: 30000 });
+  await expect(blocking).toHaveAttribute('data-blocks', /./);
+  await expect(blocking.locator('[data-host-outcome]')).toHaveText('Deploy outcome not known');
+  if (requestId) await expect(blocking).toHaveAttribute('data-host-record', new RegExp('^' + requestId.slice(0, 8)));
+  const unblock = blocking.getByRole('button', { name: 'Unblock this stack' });
+  await blocking.getByRole('button').first().click();
+  await expect(unblock).toBeVisible({ timeout: 30000 });
 
   // 3. Plan and deploy are refused, and nothing reaches the engine.
   const before = mutations.length;
   await page.goto(`${base}/stacks/${name}`);
   await page.locator('#host-plan-button').click();
-  await expect(page.locator('#plan-result')).toContainText('An earlier request is not resolved');
+  await expect(page.locator('#plan-result')).toContainText('Blocked by an earlier request');
   const refused = await api('POST', `/api/stacks/${name}/up`, undefined, 30000);
   assert.ok(refused.status >= 400, `deploy was not refused: HTTP ${refused.status}`);
   assert.match(await refused.text(), /No operation was started/);
@@ -144,12 +147,14 @@ async function main() {
 
   // 4. Acknowledging records it; the outcome stays unknown.
   await page.goto(`${base}/stacks/${name}?tab=history`);
-  await history.getByRole('button', { name: 'I inspected the host' }).click();
-  await page.locator('#confirm-modal').getByRole('button', { name: 'I inspected the host' }).click();
-  await expect(history).toContainText('Acknowledged: someone inspected the host. The outcome stays unknown.');
+  await blocking.getByRole('button').first().click();
+  await unblock.click();
+  await page.locator('#confirm-modal').getByRole('button', { name: 'Unblock this stack' }).click();
+  await expect(blocking).not.toHaveAttribute('data-blocks', /./);
+  await expect(blocking).toHaveAttribute('data-level', 'unknown');
   await page.reload();
-  await expect(history).toContainText('Acknowledged: someone inspected the host.', { timeout: 30000 });
-  await expect(history).not.toContainText('This request has no final answer');
+  await expect(blocking).toContainText('Someone inspected the host', { timeout: 30000 });
+  await expect(blocking).not.toHaveAttribute('data-blocks', /./);
 
   // 5. The next deploy is reviewed, applied once and succeeds.
   await page.goto(`${base}/stacks/${name}`);
@@ -159,7 +164,7 @@ async function main() {
   const review = page.locator('[data-host-review]');
   await review.waitFor({ state: 'visible' });
   await review.locator('[data-host-apply-button]').click();
-  await expect(review.locator('[data-host-final] [data-host-record]')).toContainText('Succeeded', { timeout: 120000 });
+  await expect(page.locator('#stack-deploy [data-host-record]')).toHaveAttribute('data-level', 'done', { timeout: 120000 });
   assert.equal(applies, 1);
   const ids = containers();
   assert.equal(ids.length, 1, 'expected one Dill-owned service container');

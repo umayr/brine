@@ -57,7 +57,7 @@ type hostRecordView struct {
 	// go on doing so. Follows is whether its output can be read as it comes.
 	Ask, Poll, Follows                  bool
 	CanCancel, CanAcknowledge, CanFence bool
-	Acknowledged, TakeOver              bool
+	Acknowledged, TakeOver, Retry       bool
 	Fallback, NoRollback                string
 	// Changes is what the deploy changed; GoBackName what going back to it goes
 	// to.
@@ -117,6 +117,7 @@ func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.R
 	if plan, err := hostdeploy.PlanOf(rec); err == nil {
 		v.Plan = h.planDiff(rec, plan, records)
 	}
+	_, v.Retry = rec.Job()
 	v.readResult(rec)
 	v.SaveNotes, v.ConfirmStopped = saveNotes(rec)
 	v.RemovalNotes = RemovalNotes(rec)

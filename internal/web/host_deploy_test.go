@@ -129,7 +129,7 @@ func TestHostStackPlansAppliesAndReadsStatus(t *testing.T) {
 	}
 	r.host.Answered = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: "succeeded"}}}
 	w = r.do("GET", "/web/stacks/web/host/status?request="+id, r.session, nil)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Succeeded") || strings.Contains(w.Body.String(), "hx-trigger") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `data-level="done"`) || strings.Contains(w.Body.String(), "every 3s") {
 		t.Fatalf("status: %d %s", w.Code, w.Body.String())
 	}
 }
@@ -470,7 +470,7 @@ func TestHostHistoryNamesAnUnreadableRecord(t *testing.T) {
 	bad := strings.Repeat("f", 32) + ".json"
 	testutil.Write(t, filepath.Join(dir, "web", bad), "{")
 	body := r.do("GET", "/web/stacks/web/host/history", r.session, nil).Body.String()
-	if !strings.Contains(body, filepath.Join("web", bad)) || !strings.Contains(body, "Succeeded") || strings.Contains(body, "No request has been sent") {
+	if !strings.Contains(body, filepath.Join("web", bad)) || !strings.Contains(body, "<b data-host-outcome>Deployed</b>") || strings.Contains(body, "No request has been sent") {
 		t.Fatal(body)
 	}
 	if w := r.post("/web/stacks/web/host/plan", nil); strings.Contains(w.Body.String(), "data-request=") || r.host.Applies != 1 {

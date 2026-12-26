@@ -45,7 +45,7 @@ test('saves and a deploy are one list, with the newest and the deployed marked',
   await open(page, '/stacks/wiki');
   await page.locator('#host-plan-button').click();
   await page.locator('[data-host-review] [data-host-apply-button]').click();
-  await expect(page.locator('[data-host-review] [data-host-final]')).toContainText(/deploy|succeeded/i);
+  await expect(page.locator('#stack-deploy [data-level="done"]')).toBeVisible();
   await save(page, '\n// second ');
   await open(page);
   await expect(version(page, 3).locator('[data-version-newest]')).toBeVisible();

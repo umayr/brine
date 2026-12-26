@@ -43,28 +43,30 @@ for (const theme of ['dark', 'light']) {
         await expect(review.getByLabel(choice)).toBeChecked();
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         await review.locator('[data-host-apply-button]').click();
-        const result = review.locator('[data-host-final]');
-        await expect(result).toContainText('previous containers restored');
-        await expect(result.locator('[data-rolled-back]')).toContainText('not restored');
-        await expect(result).not.toContainText('Succeeded');
+        const result = page.locator('#stack-deploy [data-host-record]');
+        await expect(result.locator('[data-host-outcome]')).toHaveText('Deploy failed, rolled back');
+        await expect(result).toHaveAttribute('data-level', 'wrong');
+        await expect(result.getByRole('list', { name: 'Steps' })).toBeHidden();
+        await result.getByRole('button', { name: 'Deploy failed, rolled back' }).press('Enter');
+        await expect(result.locator('[data-host-why]')).toContainText('Data is not restored');
         // Why, what the container last wrote, and each step with its time.
-        await expect(result.locator('[data-host-cause]')).toHaveText('The health check of fixture-web failed.');
+        await expect(result.locator('[data-host-why]')).toContainText('The health check of fixture-web failed.');
         await expect(result.locator('pre[data-host-output]')).toContainText('schema 7 is newer than 6');
         await expect(result.getByRole('list', { name: 'Steps' }).getByRole('listitem')).toHaveText(
           [/Sent\s*0:00/, /Checked\s*0:01/, /Pulled example\/web:2\s*0:06/, /Replaced fixture-web\s*0:14/, /Fixture-web not healthy\s*1:14/, /Put fixture-web back\s*1:19/]);
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         // The answer's times are relative, with the exact one on hover.
+        await result.getByRole('button', { name: 'What the host said' }).click();
         await expect(result.locator('time[data-relative]').first()).toHaveText(/ago|just now|in /);
         await expect(result.locator('time[data-relative]').first()).toHaveAttribute('title', /\d/);
-        // History keeps the steps, and asks for the output when it is wanted.
+        // History keeps the steps, and asks for the output when the record is opened.
         await page.goto(`${base}/stacks/homepage?tab=history`);
         await page.waitForLoadState('networkidle'); // htmx minds a new button only once it settled
         const record = page.locator('#stack-host-history [data-host-record]').first();
         await expect(record.getByRole('list', { name: 'Steps' })).toBeHidden();
-        await record.getByRole('button', { name: /^Details/ }).press('Enter');
-        await expect(record.getByRole('list', { name: 'Steps' }).getByRole('listitem')).toHaveCount(6);
         await expect(record).not.toContainText('schema 7');
-        await record.getByRole('button', { name: 'Last output' }).press('Enter');
+        await record.getByRole('button', { name: /^Deploy failed, rolled back/ }).press('Enter');
+        await expect(record.getByRole('list', { name: 'Steps' }).getByRole('listitem')).toHaveCount(6);
         await expect(page.locator('#stack-host-history pre[data-host-output]').first()).toContainText('schema 7 is newer than 6');
         expect(await overflow(page)).toBeLessThanOrEqual(0);
       });

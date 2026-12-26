@@ -17,11 +17,11 @@ whose agent supports them.
 
 ## Rollback
 
-**Put the old containers back if this fails** is on by default on a deploy or
-update review; changing it plans again. Replaced containers are kept until every
+**Roll back if it fails, except data** is on by default on a deploy or update
+plan; changing it plans again. Replaced containers are kept until every
 selected service is ready, and put back if one fails, times out or is cancelled.
 
-- The result reads **previous containers restored**. It is not a success and the
+- The result reads **Deploy failed, rolled back**. It is not a success and the
   deployed revision does not advance. **Data is not restored.**
 - If Dill cannot tell whether all containers are back, the result is **unknown**
   and blocks the stack. On rootless Podman, an AppArmor policy that stops Podman

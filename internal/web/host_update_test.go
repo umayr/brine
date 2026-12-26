@@ -117,7 +117,7 @@ func TestUpdatePullsThenReviewsTheExactChange(t *testing.T) {
 				t.Fatalf("applied %v", r.host.Applied)
 			}
 			history := r.do("GET", "/web/stacks/web/host/history", r.session, nil).Body.String()
-			if !strings.Contains(history, "Update") || !strings.Contains(history, "Succeeded") {
+			if !strings.Contains(history, "<b data-host-outcome>Updated</b>") {
 				t.Fatalf("history: %s", history)
 			}
 		})

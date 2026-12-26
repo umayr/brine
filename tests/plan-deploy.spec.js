@@ -1,4 +1,7 @@
 const { test, expect } = require('@playwright/test');
+const parts = require('./host-parts');
+
+const { record, sent, line } = parts;
 
 const baseURL = process.env.BRINE_FIXTURE_BASE_URL;
 test.skip(!baseURL, 'Set BRINE_FIXTURE_BASE_URL to run populated fixture checks');
@@ -6,9 +9,7 @@ test.skip(!baseURL, 'Set BRINE_FIXTURE_BASE_URL to run populated fixture checks'
 // Every stack on this machine is planned, reviewed and applied through Brine's
 // own agent. The server's answers are scripted here; the page script is real.
 const planRoute = '**/web/stacks/observability/host/plan';
-const review = `<section class="stack-plan ui-panel stack-host-review" data-host-review data-stack="observability" data-request="${'a'.repeat(32)}">
-  <form class="stack-host-apply" data-host-apply><input type="hidden" name="request" value="${'a'.repeat(32)}"><button type="submit" data-host-apply-button>Apply to this host</button></form>
-  <p data-host-refusal role="status" hidden></p><pre data-host-log hidden></pre><div data-host-final></div></section>`;
+const review = parts.review('observability');
 
 test('a new plan request shows progress instead of an earlier plan', async ({ page }) => {
   let release, requests = 0;
@@ -21,12 +22,12 @@ test('a new plan request shows progress instead of an earlier plan', async ({ pa
   await page.goto(new URL('/stacks/observability', baseURL).href);
   const plan = page.locator('#host-plan-button');
   await plan.click();
-  await expect(page.locator('#plan-result')).toHaveText('Prior plan');
+  await expect(page.locator('#plan-result')).toContainText('Prior plan');
   await plan.click();
-  await expect(page.locator('#plan-result')).toHaveText('Planning on the host…');
+  await expect(page.locator('#plan-result')).toHaveText('Planning');
   await expect(plan).toBeDisabled();
   release();
-  await expect(page.locator('#plan-result')).toHaveText('Current plan');
+  await expect(page.locator('#plan-result')).toContainText('Current plan');
   await expect(plan).toBeEnabled();
 });
 
@@ -46,15 +47,15 @@ test('a second Plan request while one is pending is dropped, never racing the fi
   await plan.evaluate(el => el.click());
   await page.keyboard.press('p');
   release();
-  await expect(page.locator('#plan-result')).toHaveText('Only plan');
+  await expect(page.locator('#plan-result')).toContainText('Only plan');
   expect(requests).toBe(1);
 });
 
-for (const [outcome, record, label] of [
-  ['success', 'Succeeded', 'Succeeded'],
-  ['failure', 'Failed', 'Failed'],
-  ['an unknown outcome', 'Unknown', 'Unknown'],
-  ['a cancelled run', 'Cancelled', 'Cancelled'],
+for (const [outcome, level, words] of [
+  ['success', 'done', 'Deployed'],
+  ['failure', 'wrong', 'Deploy failed, rolled back'],
+  ['an unknown outcome', 'unknown', 'Deploy outcome not known'],
+  ['a cancelled run', 'wrong', 'Deploy cancelled'],
 ]) {
   test(`apply is sent once and the host's record decides: ${outcome}`, async ({ page }) => {
     let applies = 0, release;
@@ -63,11 +64,9 @@ for (const [outcome, record, label] of [
     await page.route('**/web/stacks/observability/host/apply', async route => {
       applies++;
       await held;
-      return route.fulfill({ status: 200, headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'applying…\n' });
+      return route.fulfill(sent);
     });
-    await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({
-      contentType: 'text/html', body: `<section data-host-record><span data-host-outcome>${record}</span></section>`,
-    }));
+    await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({ contentType: 'text/html', body: record(level, words) }));
     await page.goto(new URL('/stacks/observability', baseURL).href);
     await page.locator('#host-plan-button').click();
     const apply = page.locator('[data-host-apply-button]');
@@ -77,75 +76,102 @@ for (const [outcome, record, label] of [
     await expect(apply).toBeDisabled();
     await expect(page.locator('#host-plan-button')).toBeEnabled();
     release();
-    await expect(page.locator('[data-host-final] [data-host-record]')).toHaveText(label);
-    await expect(page.locator('[data-host-apply]')).toBeHidden();
-    // Only the host's record says how it ended, whatever the log said.
-    if (record !== 'Succeeded') await expect(page.locator('[data-host-final]')).not.toContainText('Succeeded');
+    await expect(line(page)).toHaveAttribute('data-level', level);
+    await expect(line(page).locator('[data-host-outcome]')).toHaveText(words);
+    await expect(page.locator('#stack-deploy-says')).toHaveText(words);
+    await expect(page.locator('[data-host-apply]')).toHaveCount(0);
     expect(applies).toBe(1);
   });
 }
 
-test('an apply refused before anything was sent says so and can be applied again', async ({ page }) => {
+// What the server refuses is told on the plan, which was not sent and stays.
+async function refused(page, headers) {
   let applies = 0;
   await page.route(planRoute, route => route.fulfill({ body: review, contentType: 'text/html' }));
   await page.route('**/web/stacks/observability/host/apply', route => {
     applies++;
-    return route.fulfill({ status: 409, contentType: 'text/plain', body: 'The review is out of date. Plan again. Nothing was sent.' });
+    return route.fulfill({ status: 409, headers: { 'Content-Type': 'text/plain', ...headers }, body: 'The host says no. Nothing was sent.' });
   });
   await page.goto(new URL('/stacks/observability', baseURL).href);
   await page.locator('#host-plan-button').click();
-  const apply = page.locator('[data-host-apply-button]');
-  await apply.click();
-  await expect(page.locator('[data-host-refusal]')).toHaveText('The review is out of date. Plan again. Nothing was sent.');
-  await expect(page.locator('[data-host-log]')).toBeHidden();
-  await expect(page.locator('[data-host-final]')).toBeEmpty();
-  await expect(apply).toBeEnabled();
+  await page.locator('[data-host-apply-button]').click();
+  const why = page.locator('[data-host-refusal]');
+  await why.getByRole('button').click();
+  await expect(why).toContainText('The host says no. Nothing was sent.');
+  await expect(line(page)).toHaveCount(0);
   expect(applies).toBe(1);
+  return why;
+}
+
+test('an apply refused before anything was sent says so and can be applied again', async ({ page }) => {
+  const why = await refused(page, {});
+  await expect(why.getByRole('button')).toHaveText('Not sent');
+  await expect(page.getByRole('button', { name: 'Apply to this host' })).toBeEnabled();
+});
+
+test('a plan that is out of date can only be made again', async ({ page }) => {
+  const why = await refused(page, { 'X-Brine-Plan': 'out-of-date' });
+  await expect(why.getByRole('button')).toHaveText('Plan out of date');
+  await expect(page.getByRole('button', { name: 'Apply to this host' })).toHaveCount(0);
+  let plans = 0;
+  await page.route(planRoute, route => { plans++; return route.fulfill({ body: review, contentType: 'text/html' }); });
+  await page.getByRole('button', { name: 'Plan again' }).click();
+  await expect(page.getByRole('button', { name: 'Apply to this host' })).toBeEnabled();
+  await expect(why).toBeEmpty();
+  expect(plans).toBe(1);
 });
 
 test('a lost apply connection reads the host record and is never sent again', async ({ page }) => {
-  let applies = 0;
+  let applies = 0, away = true;
   await page.route(planRoute, route => route.fulfill({ body: review, contentType: 'text/html' }));
   await page.route('**/web/stacks/observability/host/apply', route => { applies++; return route.abort(); });
-  await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({
-    contentType: 'text/html', body: '<section data-host-record><span data-host-outcome>Unknown</span></section>',
-  }));
+  await page.route('**/web/stacks/observability/host/status**', route => away ? route.abort() : route.fulfill({ contentType: 'text/html', body: record('unknown', 'Deploy outcome not known') }));
   await page.goto(new URL('/stacks/observability', baseURL).href);
   await page.locator('#host-plan-button').click();
   await page.locator('[data-host-apply-button]').click();
-  await expect(page.locator('[data-host-log]')).toContainText('The request is not sent again');
-  await expect(page.locator('[data-host-final] [data-host-record]')).toHaveText('Unknown');
-  await expect(page.locator('[data-host-apply]')).toBeHidden();
+  await expect(line(page).locator('[data-host-outcome]')).toHaveText('Connection lost, checking');
+  await expect(line(page)).toHaveAttribute('data-level', 'unknown');
+  await line(page).getByRole('button').click();
+  await expect(line(page)).toContainText('never sent again');
+  away = false;
+  await expect(line(page).locator('[data-host-outcome]')).toHaveText('Deploy outcome not known');
+  await expect(page.locator('[data-host-apply]')).toHaveCount(0);
   expect(applies).toBe(1);
 });
 
 for (const width of [1440, 390]) {
-  test(`at ${width} px a finished plan folds above its result, and Escape closes it before it leaves the page`, async ({ page }) => {
+  test(`at ${width} px an applied plan gives way to its line, by keyboard alone`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
-    const long = review.replace('<form', `<div class="stack-plan-head"><h2 class="ui-section-title" tabindex="-1" data-plan-heading>Plan</h2><span>1 change</span></div>
-      <label><input type="checkbox" data-replan data-action="up"> Roll back if it fails</label><div style="height: 2000px">container web-app</div><form`);
-    await page.route(planRoute, route => route.fulfill({ body: long, contentType: 'text/html' }));
-    await page.route('**/web/stacks/observability/host/apply', route => route.fulfill({ status: 200, headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'applying…\n' }));
-    await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({ contentType: 'text/html', body: '<section data-host-record><span data-host-outcome>Succeeded</span></section>' }));
-    const url = new URL('/stacks/observability', baseURL).href;
-    await page.goto(url);
+    await page.route(planRoute, route => route.fulfill({ body: review.replace('<form', '<div style="height: 2000px">container web-app</div><form'), contentType: 'text/html' }));
+    await page.route('**/web/stacks/observability/host/apply', route => route.fulfill(sent));
+    await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({ contentType: 'text/html', body: record('done', 'Deployed') }));
+    await page.goto(new URL('/stacks/observability', baseURL).href);
     await page.locator('#host-plan-button').click();
     await page.locator('[data-host-apply-button]').press('Enter');
-    await expect(page.locator('[data-host-final] [data-host-record]')).toBeInViewport();
-    const plan = page.locator('[data-host-reviewed]');
-    await expect(plan.locator('summary')).toHaveText('Plan · 1 change');
-    await expect(plan.locator('summary')).toBeFocused();
-    await expect(plan.getByText('container web-app')).toBeHidden();
+    await expect(line(page).locator('[data-host-outcome]')).toHaveText('Deployed');
+    await expect(line(page)).toBeInViewport();
+    await expect(line(page)).toBeFocused();
+    await expect(page.locator('#panel-Plan')).toBeHidden();
+    await expect(page.locator('#tab-Plan')).toBeHidden();
+    await page.keyboard.press('Tab');
     await page.keyboard.press('Enter');
-    await expect(plan.getByText('container web-app')).toBeVisible();
-    await expect(plan.getByRole('checkbox')).toBeDisabled();
-    await expect(page.locator('[data-host-apply]')).toHaveCount(0);
+    await expect(line(page).locator('[data-host-log]')).toContainText('applying…');
+  });
 
+  test(`at ${width} px closing a plan brings one back to where it was asked for`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.route(planRoute, route => route.fulfill({ body: review, contentType: 'text/html' }));
+    await page.goto(new URL('/stacks/observability?tab=compose', baseURL).href);
+    const plan = page.locator('#host-plan-button');
+    await plan.focus();
     await page.keyboard.press('Enter');
+    await expect(page.locator('#panel-Plan')).toBeVisible();
+    await expect(page.locator('[data-plan-heading]')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page.locator('#panel-Plan')).toBeHidden();
-    expect(page.url()).toContain('/stacks/observability');
-    // An open tooltip takes an Escape of its own.
+    await expect(page.locator('#panel-Compose')).toBeVisible();
+    await expect(plan).toBeFocused();
+    // An Escape with nothing left to close leaves the page.
     await page.mouse.move(0, 0);
     await page.evaluate(() => document.activeElement.blur());
     await page.keyboard.press('Escape');
@@ -155,8 +181,8 @@ for (const width of [1440, 390]) {
 
 test('after an apply the stack header is read again', async ({ page }) => {
   await page.route(planRoute, route => route.fulfill({ body: review, contentType: 'text/html' }));
-  await page.route('**/web/stacks/observability/host/apply', route => route.fulfill({ status: 200, headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'applying…\n' }));
-  await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({ contentType: 'text/html', body: '<section data-host-record><span data-host-outcome>Succeeded</span></section>' }));
+  await page.route('**/web/stacks/observability/host/apply', route => route.fulfill(sent));
+  await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({ contentType: 'text/html', body: record('done', 'Deployed') }));
   const url = new URL('/stacks/observability', baseURL).href;
   await page.goto(url);
   await page.route(url, async route => {

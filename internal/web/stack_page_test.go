@@ -85,7 +85,7 @@ func TestAFailedDeployReadsTheSameEverywhere(t *testing.T) {
 		resources []*agentapi.ResourceResult
 		words     string
 	}{
-		{hostdeploy.OutcomeDeclined, nil, "Deploy declined"},
+		{hostdeploy.OutcomeDeclined, nil, "Deploy failed, nothing changed"},
 		{hostdeploy.OutcomeFailed, resources("failed", "not_attempted"), "Deploy failed"},
 		{hostdeploy.OutcomeFailed, resources("done", "failed"), "Deploy failed, partly done"},
 	} {
@@ -94,10 +94,10 @@ func TestAFailedDeployReadsTheSameEverywhere(t *testing.T) {
 			r.host.Outcome, r.host.Reason, r.host.Detail, r.host.Resources = tc.outcome, "engine_error", "the port 80 is taken", tc.resources
 			r.apply(t, r.plan(nil))
 			const why = "The port 80 is taken."
-			_, news, _ := strings.Cut(r.page("/stacks/web"), `id="stack-news"`)
-			news, _, _ = strings.Cut(news, `id="stack-host-news"`)
-			if !strings.Contains(news, "<span>"+tc.words+"</span>") || !strings.Contains(news, "<p>"+why) || strings.Contains(news, "engine_error") {
-				t.Errorf("stack page: %s", news)
+			page := r.page("/stacks/web")
+			line := deployLine(t, page)
+			if strings.Count(page, ">"+tc.words+"<") != 1 || !strings.Contains(line, `data-host-outcome>`+tc.words+"</b>") || !strings.Contains(line, "data-host-why>"+why) || !strings.Contains(line, `data-level="wrong"`) {
+				t.Errorf("stack page: %s", line)
 			}
 			if queue := r.page("/attention"); !strings.Contains(queue, "<span>"+tc.words+"</span>") || !strings.Contains(queue, why) || strings.Contains(queue, "engine_error") {
 				t.Errorf("attention: %s", queue)
@@ -109,6 +109,17 @@ func TestAFailedDeployReadsTheSameEverywhere(t *testing.T) {
 	}
 }
 
+// deployLine is the stack page's own line about its last request.
+func deployLine(t *testing.T, page string) string {
+	t.Helper()
+	_, line, ok := strings.Cut(page, `id="stack-deploy"`)
+	line, _, end := strings.Cut(line, "</section>")
+	if !ok || !end {
+		t.Fatalf("no line about the deploy: %s", page)
+	}
+	return line
+}
+
 // A request with no final answer is told once, and a running one as running.
 func TestStackPageTellsAnUnresolvedRequestOnce(t *testing.T) {
 	for _, tc := range []struct {
@@ -116,18 +127,17 @@ func TestStackPageTellsAnUnresolvedRequestOnce(t *testing.T) {
 		want, never string
 		age         time.Duration
 	}{
-		{hostdeploy.OutcomeUnknown, "has no final answer.", "ui-alert-wrong", time.Minute},
-		{hostdeploy.OutcomeRunning, "Deploy running</span>", "has no final answer", time.Minute},
+		{hostdeploy.OutcomeUnknown, "Deploy outcome not known", `data-level="wrong"`, time.Minute},
+		{hostdeploy.OutcomeRunning, `data-level="running"`, "not known", time.Minute},
 	} {
 		r, _ := newLocalDeployRig(t)
 		rec := hosttest.Record(hostdeploy.LocalHost, "up", tc.outcome, "workspace", "", -tc.age, "")
 		rec.Stack = "web"
 		testutil.OK(t, r.svc.Store.Save(rec))
 		page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
-		_, news, _ := strings.Cut(page, `id="stack-news"`)
-		news, _, _ = strings.Cut(news, `id="stack-host-news"`)
-		if n := strings.Count(news, "data-stack-news"); n != 1 || !strings.Contains(news, tc.want) || strings.Contains(news, tc.never) || strings.Contains(news, "Open History") || !strings.Contains(news, "data-relative") {
-			t.Errorf("%s: %d alerts: %s", tc.outcome, n, news)
+		line := deployLine(t, page)
+		if n := strings.Count(page, "data-host-outcome"); n != 1 || !strings.Contains(line, tc.want) || strings.Contains(line, tc.never) || !strings.Contains(line, "data-blocks=") {
+			t.Errorf("%s: %d lines: %s", tc.outcome, n, line)
 		}
 	}
 }

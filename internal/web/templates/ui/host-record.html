@@ -41,6 +41,7 @@
         <div><dt>Request</dt><dd class="stack-mono" title="{{.RequestID}}">{{printf "%.8s" .RequestID}}</dd></div>
         <div><dt>Target</dt><dd>{{.HostName}}</dd></div>
         <div><dt>Sent</dt><dd>{{with .Actor}}by <span{{if not $.Row}} data-host-actor{{end}}>{{.}}</span>{{with $.PlannedBy}}, planned by {{.}}{{end}}, {{end}}{{template "ui/time" (stamp .At)}}</dd></div>
+        {{- if .Retry}}<div><dt>Retry</dt><dd>of a job that may already have run</dd></div>{{end}}
         {{- if .TakeOver}}<div><dt>Taken over</dt><dd>from outside Brine</dd></div>{{end}}
         {{- with .KeptImages}}<div><dt>Kept images</dt><dd data-host-kept-images>{{.}}, on purpose</dd></div>{{end}}
       </dl>

@@ -35,7 +35,7 @@ for (const theme of ['dark', 'light']) {
       const review = page.locator('[data-host-review]');
       await expect(review).toContainText('1f0c9a7b44de');
       await expect(review).toContainText('9be2d1c03a5f');
-      await expect(review.locator('[data-host-update-note]')).toHaveText('Pulled images stay on the host even if you cancel.');
+      await expect(review.locator('[data-host-update-note]')).toHaveText('Pulled images stay on the host even if you discard this.');
       await expect(review.getByRole('button', { name: 'Update on this host' })).toBeVisible();
       expect(await overflow(page)).toBeLessThanOrEqual(0);
     });
@@ -47,7 +47,7 @@ test('a failed pull shows why and offers nothing to apply', async ({ page }) => 
   await open(page);
   await page.getByRole('button', { name: 'Update', exact: true }).click();
   await page.getByRole('button', { name: 'Pull images' }).click();
-  await expect(page.locator('#plan-result')).toHaveText('Update stopped');
+  await expect(page.locator('#plan-result')).toContainText('Update stopped');
 });
 
 test('Cancel before pulling pulls nothing', async ({ page }) => {
