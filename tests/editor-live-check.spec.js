@@ -27,7 +27,7 @@ const write = (page, text) => page.evaluate(value => {
 }, text);
 
 const said = page => page.locator('.ed-dill');
-const problems = page => page.getByRole('list', { name: 'Problems' }).locator('li');
+const problems = page => page.locator('.ed-problems > li');
 const shot = async (page, name) => {
   if (!shots) return;
   fs.mkdirSync(shots, { recursive: true });
@@ -78,7 +78,7 @@ test('a problem on the line being written is named, and marked on leaving it', a
   });
   await page.keyboard.press('Enter');
   await page.keyboard.type('restart = "sometimes"');
-  await expect(said(page)).toHaveText('Line 9 has a problem. It is marked when you leave the line.');
+  await expect(said(page)).toHaveText('Line 9 has a problem');
   await expect(problems(page)).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.keyboard.press('ArrowUp');
@@ -106,12 +106,13 @@ test('a check that could not run is never no problems', async ({ page }) => {
   const replies = [{ verdict: 'unchecked', message: 'Dill did not answer within 5s.' }, 'broken', { verdict: 'network' }];
   await open(page, count => replies[count - 1] || { verdict: 'clean' });
   await write(page, GOOD);
-  await expect(said(page)).toContainText('could not run. Dill did not answer within 5s.');
+  await expect(said(page)).toContainText('Dill did not answer within 5s.');
+  await expect(said(page).getByRole('button', { name: 'Not checked' })).toBeVisible();
   await shot(page, 'could-not-check');
   await said(page).getByRole('button', { name: 'Try again' }).press('Enter');
-  await expect(said(page)).toContainText('could not run. The request failed.');
+  await expect(said(page)).toContainText('The request failed.');
   await said(page).getByRole('button', { name: 'Try again' }).click();
-  await expect(said(page)).toContainText('Press Validate');
+  await expect(said(page)).toContainText('only Validate makes');
   await expect(said(page)).not.toContainText('no problems');
   await shot(page, 'needs-validate');
 });
@@ -119,18 +120,18 @@ test('a check that could not run is never no problems', async ({ page }) => {
 test('a slow check stops running by itself', async ({ page }) => {
   const sent = await open(page, () => ({ verdict: 'clean', took: 2600 }));
   await write(page, GOOD);
-  await expect(said(page)).toContainText('no longer runs as you type');
+  await expect(said(page)).toContainText('Not checked as you type');
   await write(page, GOOD.replace('alpine', 'latest'));
   await page.waitForTimeout(2000);
   expect(sent).toHaveLength(1);
-  await expect(said(page)).toHaveText('Dill no longer checks this file as you type: press Validate.');
+  await expect(said(page)).toContainText('Not checked as you type');
 });
 
 test('Validate takes over from a check that is waiting, and other files are not checked', async ({ page }) => {
   const sent = await open(page, () => ({ verdict: 'clean' }));
   await write(page, GOOD);
   await page.getByRole('button', { name: 'Validate', exact: true }).click();
-  await expect(page.locator('#edit-result')).toContainText('Draft validation failed');
+  await expect(problems(page)).toHaveCount(3);
   await page.waitForTimeout(1500);
   expect(sent).toHaveLength(0);
 

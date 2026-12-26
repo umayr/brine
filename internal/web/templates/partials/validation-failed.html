@@ -1,0 +1,6 @@
+{{/* What Dill does not accept: the first problem, which opens to the others and to Dill's own output. Problems
+     (web.foundProblem), Output. The editor takes them into its own list. */ -}}
+{{define "validation-failed"}}{{template "ui/alert-open" (dict "Level" "wrong")}}{{template "ui/opens-start" (dict "ID" "validation-rest")}}{{template "ui/problem" (index .Problems 0)}}</button>{{template "ui/alert-more" "validation-rest"}}
+  {{with slice .Problems 1}}<ol class="ui-diag-list">{{range .}}<li>{{template "ui/problem" .}}</li>{{end}}</ol>{{end}}
+  <pre class="ui-raw" data-output>{{.Output}}</pre>{{template "ui/alert-end"}}{{end}}
+{{define "ui/problem"}}<span data-problem data-file="{{.File}}" data-line="{{.Line}}">{{if .Line}}<code class="ui-diag-loc">{{with .File}}{{.}}:{{else}}line {{end}}{{.Line}}</code> {{end}}<span class="ui-diag-msg">{{.Message}}</span></span>{{end}}

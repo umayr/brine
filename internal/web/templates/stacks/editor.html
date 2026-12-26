@@ -2,119 +2,93 @@
 
 {{define "title"}}{{if .ReadOnlyStack}}Files of{{else}}Edit{{end}} {{.Stack.Name}} — Brine{{end}}
 {{define "header"}}{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" (printf "/stacks/%s" .Stack.Name) "Label" .Stack.Name)}}{{end}}
+
+{{define "editor-files"}}<div class="nf-bar">
+  <div class="nf-tabs" role="group" aria-label="Stack files">
+    {{range .Files}}
+    <a href="/stacks/{{$.Stack.Name}}/edit?file={{. | urlquery}}" class="nf-tab" {{if eq . $.ActiveFile}}aria-current="page"{{end}}>{{.}}{{if and (eq . $.Stack.EffectiveEntrypoint) (gt (len $.Files) 1)}} <small>entrypoint</small>{{end}}{{if eq . $.ActiveFile}}<span id="editor-dirty" class="nf-dot" role="img" aria-label="Not saved" hidden></span>{{end}}</a>
+    {{end}}
+  </div>
+  {{if not .ReadOnlyStack}}<button type="button" class="ui-button ui-button-ghost ui-button-sm ui-button-icon" data-dialog-open="new-file-modal" title="Add file" aria-label="Add file">{{icon "plus"}}</button>{{end}}
+</div>
+{{if .NestedListWarning}}{{template "ui/alert" (dict "Level" "unknown" "Subject" "Files not listed" "Why" "The files in the stack's folders could not be listed. The others are here.")}}{{end}}{{end}}
+
+{{define "editor-delete"}}<button type="button" class="ui-button ui-button-ghost ui-button-sm nf-danger"
+  hx-delete="/web/stacks/{{.Stack.Name}}/files/{{.ActiveFileURL}}" hx-target="#edit-result" hx-swap="innerHTML"
+  data-ask="Delete file" hx-confirm="Delete {{.ActiveFile}}?">{{icon "trash-2"}}<span>Delete file</span></button>{{end}}
+
+{{define "editor-from-git"}}{{template "ui/alert" (dict "Level" "waiting" "Text" "Read only" "Why" "It comes from the stack's repository, so it is changed there.")}}{{end}}
 
 {{define "content"}}
 {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Stack.Name (printf "/stacks/%s" .Stack.Name) (or (and .ReadOnlyStack "Files") "Edit") ""))}}
 <div class="ui-head"><h1 class="ui-head-title">{{.Stack.Name}}</h1></div>
-<div class="nf-layout">
+{{if .EngineAlignment.HasWarning}}{{template "ui/alert" (dict "Level" "wrong" "Subject" "Engine mismatch" "Why" (printf "%s The stack's actions are off until the file matches the engine." .EngineAlignment.Warning))}}{{end}}
 
-  <div class="nf-editor">
-    {{if .EngineAlignment.HasWarning}}
-    {{template "ui/alert-open" (dict "Level" "wrong")}}<b>Engine mismatch</b> <span>{{.EngineAlignment.Warning}} Lifecycle actions are disabled until the file matches the runtime engine.</span>{{template "ui/alert-end"}}
-    {{end}}
-
-    <div class="nf-bar">
-      <div class="nf-tabs" role="group" aria-label="Stack files">
-        {{range .Files}}
-        <a href="/stacks/{{$.Stack.Name}}/edit?file={{. | urlquery}}" class="nf-tab" {{if eq . $.ActiveFile}}aria-current="page"{{end}}>{{if eq . $.Stack.Entrypoint}}<span class="nf-entry" aria-hidden="true"></span>{{end}}{{.}}</a>
-        {{end}}
-      </div>
-      {{if not .ReadOnlyStack}}<button type="button" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" data-dialog-open="new-file-modal" title="Add file" aria-label="Add file">{{icon "plus"}}</button>{{end}}
-      {{if not (or .BinaryFile .ReadOnlyFile)}}{{template "ui/insert-block-button"}}{{end}}
+<div class="nf-editor">
+{{if .BinaryFile}}
+  {{template "editor-files" .}}
+  <div class="nf-plain">
+    <p>{{.FileSize}} bytes, not text</p>
+    {{if .ReadOnlyFile}}{{template "editor-from-git" .}}{{end}}
+    <div class="ui-actions">
+      <a class="ui-button ui-button-outline ui-button-sm" href="{{.DownloadURL}}" download>Download</a>
+      {{if and (not .ReadOnlyFile) (ne .ActiveFile .Stack.EffectiveEntrypoint)}}{{template "editor-delete" .}}{{end}}
     </div>
-    {{if not (or .BinaryFile .ReadOnlyFile)}}{{template "ui/insert-block-menu" .Snippets}}{{end}}
-
-    {{if .NestedListWarning}}{{template "ui/alert-open" (dict "Level" "unknown")}}<span>Nested module list unavailable; root files remain available.</span>{{template "ui/alert-end"}}{{end}}
-    {{if .NestedFile}}{{template "ui/alert-open" (dict "Level" "waiting")}}<span>Save this module, then validate the saved entrypoint on the stack detail page. Draft validation and formatting are unavailable for nested modules.</span>{{template "ui/alert-end"}}{{end}}
-    {{if .BinaryFile}}
-    <div class="nf-binary">
-      <p class="ui-filebar">File: <b><bdi>{{.ActiveFile}}</bdi></b> <span class="set-note">{{.FileSize}} bytes · not text, so it is not shown or edited here</span></p>
-      <div class="nf-actions">
-        <a class="ui-button ui-button-ghost ui-button-sm" href="{{.DownloadURL}}" download>Download</a>
-        {{if not .ReadOnlyFile}}<form id="replace-file-form" hx-post="/web/stacks/{{.Stack.Name}}/files/upload" hx-encoding="multipart/form-data" hx-target="#edit-result" hx-swap="innerHTML" class="nf-replace">
-          <input type="hidden" name="path" value="{{.ActiveFile}}">
-          <label class="ui-label"><span class="ui-label-text">Replace with</span> <input type="file" name="file" required></label>
-          <button type="submit" class="ui-button ui-button-primary ui-button-sm">Replace</button>
-        </form>{{end}}
-        <div class="nf-actions-end">
-          {{if and (not .ReadOnlyFile) (ne .ActiveFile .Stack.Entrypoint)}}
-          <button type="button" class="ui-button ui-button-ghost ui-button-xs nf-danger"
-            hx-delete="/web/stacks/{{.Stack.Name}}/files/{{.ActiveFileURL}}" hx-target="#edit-result" hx-swap="innerHTML"
-            data-ask="Delete file" hx-confirm="Delete {{.ActiveFile}}?">{{icon "trash-2"}}<span>Delete file</span></button>
-          {{end}}
-          <a href="/stacks/{{.Stack.Name}}" class="ui-button ui-button-ghost ui-button-sm">Cancel</a>
-        </div>
-      </div>
-      {{if .ReadOnlyFile}}<p class="set-note">Tracked by Git: it comes from the repository, so it is shown and downloaded here and changed there.</p>{{end}}
-      <div id="edit-result" class="nf-result" role="status" aria-live="polite"></div>
-    </div>
-    {{else if .ReadOnlyFile}}
-    <div class="nf-binary">
-      <p class="ui-filebar">File contents: <b><bdi>{{.ActiveFile}}</bdi></b> <span class="set-note">read only</span></p>
-      <textarea id="pkl-readonly" aria-label="File contents: {{.ActiveFile}}" class="ui-textarea ui-mono nf-textarea" style="min-height: var(--editor-edit-min-height);" readonly>{{.PklContent}}</textarea>
-      <div class="nf-actions">
-        <a class="ui-button ui-button-ghost ui-button-sm" href="{{.DownloadURL}}" download>Download</a>
-        <div class="nf-actions-end"><a href="/stacks/{{.Stack.Name}}" class="ui-button ui-button-ghost ui-button-sm">Cancel</a></div>
-      </div>
-      <p class="set-note">Tracked by Git: it comes from the repository, so it is shown and downloaded here and changed there.</p>
-      <div id="edit-result" class="nf-result" role="status" aria-live="polite"></div>
-    </div>
-    {{else}}
-    <form id="editor-form" hx-put="/web/stacks/{{.Stack.Name}}" hx-target="#edit-result" hx-swap="innerHTML" hx-sync="this:drop" class="nf-form">
-      <input type="hidden" name="active_file" value="{{.ActiveFile}}">
-      <input type="hidden" name="base" value="{{.OpenedHash}}">
-      <p class="ui-filebar">{{if .PlainFile}}File contents{{else}}Pkl file contents{{end}}: <b><bdi>{{.ActiveFile}}</bdi></b></p>
-      <textarea id="pkl-editor" aria-label="{{if .PlainFile}}File contents{{else}}Pkl file contents{{end}}: {{.ActiveFile}}" name="pkl_content" class="ui-textarea ui-mono nf-textarea" style="min-height: var(--editor-edit-min-height);" required>{{.PklContent}}</textarea>
-
-      <div class="nf-actions">
-        <span id="editor-dirty" class="nf-dirty" role="status" hidden>Unsaved changes</span>
-        <button type="submit" class="ui-button ui-button-primary ui-button-sm">{{icon "save"}}<span>Save</span></button>
-        <button type="button" id="validate-btn" class="ui-button ui-button-ghost ui-button-sm"
-          hx-post="/web/stacks/{{.Stack.Name}}/validate" hx-sync="#editor-form:abort" hx-target="#edit-result" hx-swap="innerHTML" hx-include="[name=pkl_content],[name=active_file]"
-          {{if .NestedFile}}disabled title="save and validate the saved entrypoint"{{else if .PlainFile}}disabled title="only Pkl files are validated"{{end}}>Validate</button>
-        <button type="button" id="fmt-btn" class="ui-button ui-button-ghost ui-button-sm"
-          hx-post="/web/stacks/{{.Stack.Name}}/fmt" hx-sync="#editor-form:abort" hx-swap="none" hx-include="[name=pkl_content],[name=active_file]"
-          {{if .NestedFile}}disabled title="stdin formatting unsupported"{{else if .PlainFile}}disabled title="only Pkl files are formatted"{{end}}>Format</button>
-
-        <div class="nf-actions-end">
-          {{if .NestedFile}}
-          <span class="set-note">Nested module</span>
-          {{else if ne .ActiveFile .Stack.Entrypoint}}
-          <button type="button" class="ui-button ui-button-ghost ui-button-xs nf-danger"
-            hx-delete="/web/stacks/{{.Stack.Name}}/files/{{.ActiveFileURL}}" hx-target="#edit-result" hx-swap="innerHTML"
-            data-ask="Delete file" hx-confirm="Delete {{.ActiveFile}}?">{{icon "trash-2"}}<span>Delete file</span></button>
-          {{else}}
-          <span class="set-note nf-entrypoint">{{icon "star"}}entrypoint</span>
-          {{end}}
-          <a href="/stacks/{{.Stack.Name}}" class="ui-button ui-button-ghost ui-button-sm">Cancel</a>
-        </div>
-      </div>
-
-      {{if and (not .NestedFile) (not .PlainFile) (not .Pending) (ne .ActiveFile .Stack.Entrypoint)}}
-      <div class="nf-actions nf-actions-rule">
-        <button type="button" class="ui-button ui-button-ghost ui-button-xs"
-          hx-post="/web/stacks/{{.Stack.Name}}/entrypoint" hx-vals="{{toJSON (dict "filename" .ActiveFile)}}" hx-sync="this:drop" hx-target="#edit-result" hx-swap="innerHTML">{{icon "star"}}<span>Set as entrypoint</span></button>
-      </div>
-      {{end}}
-
-      <p class="set-note">Validate checks this draft with Dill as a configuration, not as a replacement in other files' imports. {{if .Pending}}Save keeps your text as the stack's pending change, which nothing deploys before it is pushed to the repository.{{if .Changed}} <a href="/stacks/{{.Stack.Name}}/change">Review the pending change</a>.{{end}}{{else}}Save does not deploy.{{end}}</p>
-      <div id="edit-result" class="nf-result" role="status" aria-live="polite"></div>
-    </form>
-    {{end}}
+    {{if not .ReadOnlyFile}}<form id="replace-file-form" hx-post="/web/stacks/{{.Stack.Name}}/files/upload" hx-encoding="multipart/form-data" hx-target="#edit-result" hx-swap="innerHTML" class="ui-actions">
+      <input type="hidden" name="path" value="{{.ActiveFile}}">
+      <input type="file" name="file" aria-label="Replace with" required>
+      <button type="submit" class="ui-button ui-button-outline ui-button-sm">Replace</button>
+    </form>{{end}}
   </div>
-
-
+  <div id="edit-result" class="nf-result" role="status" aria-live="polite"></div>
+{{else if .ReadOnlyFile}}
+  {{template "editor-files" .}}
+  <textarea id="pkl-readonly" aria-label="File contents: {{.ActiveFile}}" class="ui-textarea ui-mono nf-textarea" style="min-height: var(--editor-edit-height);" readonly>{{.PklContent}}</textarea>
+  {{template "editor-from-git" .}}
+  <div class="ui-actions"><a class="ui-button ui-button-outline ui-button-sm" href="{{.DownloadURL}}" download>Download</a></div>
+{{else}}
+  <form id="editor-form" hx-put="/web/stacks/{{.Stack.Name}}" hx-target="#edit-result" hx-swap="innerHTML" hx-sync="this:drop">
+    <input type="hidden" name="active_file" value="{{.ActiveFile}}">
+    <input type="hidden" name="base" value="{{.OpenedHash}}">
+    <div class="nf-acts">
+      <div class="ui-actions ui-bar ui-bar-actions" role="group" aria-label="Editor actions">
+        <button type="submit" data-bar id="editor-save" class="ui-button ui-button-primary" disabled>{{icon "save"}}<span>Save</span></button>
+        {{if not .PlainFile}}<button type="button" data-bar id="validate-btn" class="ui-button ui-button-ghost"
+          {{if .NestedFile}}aria-disabled="true" data-idle="{{$why := "Validate checks the entrypoint. Save this file, then validate that one."}}{{$why}}" data-tip="{{$why}}"{{else}}hx-post="/web/stacks/{{.Stack.Name}}/validate" hx-sync="#editor-form:abort" hx-target="#edit-result" hx-swap="innerHTML" hx-include="[name=pkl_content],[name=active_file]"{{end}}>Validate</button>
+        <button type="button" data-bar id="fmt-btn" class="ui-button ui-button-ghost"
+          {{if .NestedFile}}aria-disabled="true" data-idle="{{$why := "Files in folders cannot be formatted here."}}{{$why}}" data-tip="{{$why}}"{{else}}hx-post="/web/stacks/{{.Stack.Name}}/fmt" hx-sync="#editor-form:abort" hx-swap="none" hx-include="[name=pkl_content],[name=active_file]"{{end}}>Format</button>{{end}}
+        {{template "ui/insert-block-button"}}
+      </div>
+      {{template "ui/insert-block-menu" .Snippets}}
+    </div>
+    {{template "editor-files" .}}
+    <textarea id="pkl-editor" aria-label="{{if .PlainFile}}File contents{{else}}Pkl file contents{{end}}: {{.ActiveFile}}" name="pkl_content" class="ui-textarea ui-mono nf-textarea" style="min-height: var(--editor-edit-height);" required>{{.PklContent}}</textarea>
+    <div id="edit-result" class="nf-result" role="status" aria-live="polite"></div>
+    {{if or .Changed (and (not .NestedFile) (ne .ActiveFile .Stack.EffectiveEntrypoint))}}<div class="ui-actions nf-more">
+      {{if .Changed}}<a class="ui-button ui-button-ghost ui-button-sm" href="/stacks/{{.Stack.Name}}/change">Review the pending change</a>{{end}}
+      {{if and (not .NestedFile) (ne .ActiveFile .Stack.EffectiveEntrypoint)}}
+      {{if and (not .PlainFile) (not .Pending)}}<button type="button" class="ui-button ui-button-ghost ui-button-sm"
+        hx-post="/web/stacks/{{.Stack.Name}}/entrypoint" hx-vals="{{toJSON (dict "filename" .ActiveFile)}}" hx-sync="this:drop" hx-target="#edit-result" hx-swap="innerHTML">{{icon "star"}}<span>Set as entrypoint</span></button>{{end}}
+      {{template "editor-delete" .}}
+      {{end}}
+    </div>{{end}}
+  </form>
+{{end}}
 </div>
 
-{{if not .ReadOnlyStack}}<!-- New file modal -->
-<dialog id="new-file-modal" class="ui-dialog" aria-labelledby="new-file-modal-title">
+{{if not .ReadOnlyStack}}<dialog id="new-file-modal" class="ui-dialog" aria-labelledby="new-file-modal-title">
   <div class="ui-dialog-panel">
     <h3 id="new-file-modal-title" class="ui-dialog-title">Add file</h3>
-    <form id="new-file-form" hx-post="/web/stacks/{{.Stack.Name}}/files" hx-target="#new-file-result" hx-swap="innerHTML">
+    {{if not .Pending}}<div class="ui-seg" role="group" aria-label="Add file">
+      <button type="button" aria-pressed="true" data-add="new-file-form">New</button>
+      <button type="button" aria-pressed="false" data-add="upload-file-form">Upload</button>
+    </div>{{end}}
+    <form id="new-file-form" hx-post="/web/stacks/{{.Stack.Name}}/files" hx-target="#new-file-result" hx-swap="innerHTML"
+      data-tell="new-file-result" data-tell-busy="" data-tell-lost="Not confirmed. Check your connection." data-tell-failed="Brine refused it. Reload the page.">
       <div class="ui-field">
-        <label class="ui-label" for="new-file-name"><span class="ui-label-text">Filename</span></label>
-        <input id="new-file-name" type="text" name="filename" class="ui-input ui-mono" placeholder="{{if .Pending}}db.pkl{{else}}nginx.conf or conf/nginx.conf{{end}}" pattern="[a-zA-Z0-9][a-zA-Z0-9._ \-\/]*" maxlength="255" required>
-        <label class="ui-label"><span class="ui-label-hint">{{if .Pending}}A Pkl file in the stack's folder{{else}}A Pkl file, or a text file the stack binds, such as nginx.conf{{end}}</span></label>
+        <label class="ui-label" for="new-file-name"><span class="ui-label-text">Name</span></label>
+        <input id="new-file-name" autofocus type="text" name="filename" class="ui-input ui-mono" placeholder="{{if .Pending}}db.pkl{{else}}conf/nginx.conf{{end}}" pattern="[a-zA-Z0-9][a-zA-Z0-9._ \-\/]*" maxlength="255" required>
       </div>
       <div id="new-file-result" role="status" aria-live="polite"></div>
       <div class="ui-dialog-actions">
@@ -122,30 +96,43 @@
         <button type="submit" class="ui-button ui-button-primary">Create</button>
       </div>
     </form>
-  </div>
-  {{if not .Pending}}<div class="ui-dialog-panel">
-    <h3 class="ui-dialog-title">Upload a file</h3>
-    <form id="upload-file-form" hx-post="/web/stacks/{{.Stack.Name}}/files/upload" hx-encoding="multipart/form-data" hx-target="#upload-file-result" hx-swap="innerHTML">
+    {{if not .Pending}}<form id="upload-file-form" hx-post="/web/stacks/{{.Stack.Name}}/files/upload" hx-encoding="multipart/form-data" hx-target="#upload-file-result" hx-swap="innerHTML" hidden
+      data-tell="upload-file-result" data-tell-busy="" data-tell-lost="Not confirmed. Check your connection." data-tell-failed="Brine refused it. Reload the page.">
       <div class="ui-field">
-        <label class="ui-label" for="upload-file-input"><span class="ui-label-text">File</span></label>
+        <label class="ui-label" for="upload-file-input"><span class="ui-label-text">File</span><span class="ui-label-hint">Up to 4 MiB</span></label>
         <input id="upload-file-input" type="file" name="file" required>
-        <label class="ui-label" for="upload-file-name"><span class="ui-label-text">Name in the stack</span></label>
-        <input id="upload-file-name" type="text" name="path" class="ui-input ui-mono" placeholder="the file's own name" pattern="[a-zA-Z0-9][a-zA-Z0-9._ \-\/]*" maxlength="255">
-        <label class="ui-label"><span class="ui-label-hint">Any file a stack binds, such as a certificate or a keystore. Up to 4 MiB in all.</span></label>
+      </div>
+      <div class="ui-field">
+        <label class="ui-label" for="upload-file-name"><span class="ui-label-text">Name</span></label>
+        <input id="upload-file-name" type="text" name="path" class="ui-input ui-mono" placeholder="the file's own" pattern="[a-zA-Z0-9][a-zA-Z0-9._ \-\/]*" maxlength="255">
       </div>
       <div id="upload-file-result" role="status" aria-live="polite"></div>
-      <div class="ui-dialog-actions"><button type="submit" class="ui-button ui-button-primary">Upload</button></div>
-    </form>
-  </div>{{end}}
+      <div class="ui-dialog-actions">
+        <button type="button" class="ui-button ui-button-ghost" data-dialog-close>Cancel</button>
+        <button type="submit" class="ui-button ui-button-primary">Upload</button>
+      </div>
+    </form>{{end}}
+  </div>
   <form method="dialog" class="ui-dialog-backdrop"><button aria-label="Close dialog">close</button></form>
-</dialog>{{end}}
+</dialog>
+<script>
+document.getElementById('new-file-modal').addEventListener('click', event => {
+  const chosen = event.target.closest('[data-add]');
+  if (!chosen) return;
+  for (const button of chosen.parentElement.children) {
+    button.setAttribute('aria-pressed', String(button === chosen));
+    document.getElementById(button.dataset.add).hidden = button !== chosen;
+  }
+});
+</script>{{end}}
 
 {{if and .ReadOnlyFile (not .BinaryFile) (not .PlainFile)}}<script type="module">
 import { createBrinePklEditor } from '/static/vendor/editor.js';
 
 // Highlighting, help and problems; nothing that writes, and no check by Dill.
 createBrinePklEditor(document.getElementById('pkl-readonly'), {
-  minHeight: 'var(--editor-edit-min-height)',
+  minHeight: 'var(--editor-edit-height)',
+  maxHeight: 'var(--editor-edit-height)',
   readOnly: true,
 });
 </script>
@@ -156,9 +143,11 @@ import { bindBlockMenu, createBrinePklEditor, setEditorDiagnostics, stopEditorCh
 
 const ta = document.getElementById('pkl-editor');
 const view = createBrinePklEditor(ta, {
-  minHeight: 'var(--editor-edit-min-height)',
+  minHeight: 'var(--editor-edit-height)',
+  maxHeight: 'var(--editor-edit-height)',
   snippets: {{toJSON .SnippetCompletions}},
   plain: {{.PlainFile}},
+  answer: document.getElementById('edit-result'),
   variables: {{toJSON .VariableNames}},
   schema: '{{dillSchema}}',
   // Dill's check while typing: the entrypoint only, which is what it evaluates.
@@ -166,50 +155,20 @@ const view = createBrinePklEditor(ta, {
 });
 bindBlockMenu(slug => insertSnippet(slug));
 window._pklView = view;
-// Dill's reported lines for the validated draft: marked in the editor and
-// reachable from the list in the result area. Any edit clears the marks.
+// What Validate found goes to the list under the editor, with Dill's own
+// output. Any edit clears it.
 window._pklDiagnostics = {
   clear: () => { stopEditorCheck(view); setEditorDiagnostics(view, []); },
-  // What Dill located moves to the list under the editor, which holds every
-  // problem; its own report stays where it is.
   take: result => {
-    const found = [...result.querySelectorAll('[data-diagnostics] > li')].map(item => {
-      const line = item.querySelector('button[data-diag-line]')?.dataset.diagLine;
-      const message = item.querySelector('.ui-diag-msg').textContent;
-      if (line) return { line: Number(line), message };
-      const [, file, at] = /^(.*):(\d+)(?::\d+)?$/.exec(item.querySelector('.ui-diag-loc').textContent) || [];
-      return { file, line: Number(at), message };
-    });
-    result.querySelector('[data-diagnostics]')?.remove();
-    result.querySelector('.ui-diag-title')?.remove();
-    if (!found.length && result.querySelector('.ui-alert-wrong')) {
-      // No line: the first words of the report, which stays below in full.
-      const report = result.textContent.split('\n').map(line => line.trim());
-      found.push({ message: report.find(line => line && !line.startsWith('––') && !line.endsWith('failed:')) || 'Dill did not accept the file.' });
-    }
-    setEditorDiagnostics(view, found);
+    const found = [...result.querySelectorAll('[data-problem]')].map(({ dataset, lastElementChild }) => (
+      { file: dataset.file, line: Number(dataset.line), message: lastElementChild.textContent }));
+    if (!found.length) return;
+    setEditorDiagnostics(view, found, result.querySelector('[data-output]').textContent);
+    result.replaceChildren();
   },
 };
 </script>
 {{end}}
-
-<script>
-const newFileForm = document.getElementById('new-file-form');
-const newFileResult = document.getElementById('new-file-result');
-if (newFileForm && newFileResult) {
-  newFileForm.addEventListener('htmx:beforeRequest', () => {
-    newFileResult.textContent = '';
-  });
-  newFileForm.addEventListener('htmx:afterRequest', event => {
-    if (!event.detail.successful) {
-      const status = event.detail.xhr.status;
-      newFileResult.textContent = status
-        ? 'File creation request failed (HTTP ' + status + '). Please try again.'
-        : 'File creation request failed. Check your connection and try again.';
-    }
-  });
-}
-</script>
 
 {{if not (or .BinaryFile .ReadOnlyFile)}}<script>
 const snippetCache = {};
@@ -217,19 +176,26 @@ const editorForm = document.getElementById('editor-form');
 const editorTextarea = document.getElementById('pkl-editor');
 let savedContent = editorTextarea.value;
 let submittedContent = savedContent;
+const result = document.getElementById('edit-result');
+const dirty = () => editorTextarea.value !== savedContent;
 function updateDirtyState() {
-  document.getElementById('editor-dirty').hidden = editorTextarea.value === savedContent;
+  document.getElementById('editor-dirty').hidden = !dirty();
+  document.getElementById('editor-save').disabled = !dirty();
 }
+function notice(level, words, why) {
+  const { box, text } = BrineUI.alert(document, level, '', why);
+  text.textContent = words;
+  result.replaceChildren(box);
+}
+// An answer is never left below the edge of the screen.
+new MutationObserver(() => result.scrollIntoView({ block: 'nearest' })).observe(result, { childList: true });
 editorTextarea.addEventListener('input', () => {
   updateDirtyState();
-  const result = document.getElementById('edit-result');
-  if (result.dataset.diagnostic === 'true') {
-    result.textContent = 'Draft changed since the last check. Validate again for current results.';
-    result.dataset.diagnostic = 'stale';
-  }
+  // It was about the text as it was.
+  if (result.dataset.about === 'text') result.replaceChildren();
 });
 window.addEventListener('beforeunload', (event) => {
-  if (editorTextarea.value !== savedContent) {
+  if (dirty()) {
     event.preventDefault();
     event.returnValue = '';
   }
@@ -250,15 +216,11 @@ editorForm.addEventListener('htmx:beforeRequest', (event) => {
   if (event.target !== editorForm) return;
   submittedContent = editorTextarea.value;
   // A save stops a check or format that is running, and its message goes too.
-  const result = document.getElementById('edit-result');
-  delete result.dataset.diagnostic;
-  result.textContent = '';
+  delete result.dataset.about;
+  result.replaceChildren();
 });
 editorForm.addEventListener('htmx:sendError', (event) => {
-  if (event.target !== editorForm) return;
-  const result = document.getElementById('edit-result');
-  delete result.dataset.diagnostic;
-  result.textContent = 'Save outcome not confirmed. Your draft is still in the editor.';
+  if (event.target === editorForm) notice('unknown', 'Save not confirmed', 'Brine did not answer. Your text is still in the editor: save it again.');
 });
 editorForm.addEventListener('htmx:beforeOnLoad', (event) => {
   if (event.target === editorForm && event.detail.xhr.status >= 200 && event.detail.xhr.status < 300 && event.detail.xhr.getResponseHeader('HX-Redirect')) {
@@ -267,14 +229,14 @@ editorForm.addEventListener('htmx:beforeOnLoad', (event) => {
     updateDirtyState();
     if (editorTextarea.value !== submittedContent) {
       event.preventDefault();
-      document.getElementById('edit-result').textContent = 'Earlier content saved. Newer changes are still unsaved.';
+      result.textContent = 'Earlier text saved';
     }
   }
 });
 
 // The file changed since it was opened, and the person chose to replace it: the
 // save is made from the content that is there now.
-document.getElementById('edit-result').addEventListener('click', event => {
+result.addEventListener('click', event => {
   const over = event.target.closest('button[data-save-over]');
   if (!over) return;
   editorForm.elements.base.value = over.dataset.saveOver;
@@ -316,54 +278,50 @@ async function insertSnippet(slug) {
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
     e.preventDefault();
-    htmx.trigger(document.getElementById('editor-form'), 'submit');
+    if (dirty()) htmx.trigger(editorForm, 'submit');
   }
 });
 
-// Keep requests tied to the exact draft that was submitted.
-for (const [id, label] of [['validate-btn', 'Validating'], ['fmt-btn', 'Formatting']]) {
+// An answer counts only for the text that was sent.
+for (const [id, doing, not] of [['validate-btn', 'Validating…', 'Text changed, not validated'], ['fmt-btn', 'Formatting…', 'Text changed, not formatted']]) {
   const button = document.getElementById(id);
-  let requestedContent;
-  button.addEventListener('htmx:beforeRequest', () => {
-    requestedContent = editorTextarea.value;
-    if (window._pklDiagnostics) window._pklDiagnostics.clear();
+  let sent;
+  button?.addEventListener('htmx:beforeRequest', () => {
+    sent = editorTextarea.value;
+    window._pklDiagnostics?.clear();
     button.disabled = true;
-    document.getElementById('edit-result').textContent = label + ' draft…';
+    result.dataset.about = 'text';
+    result.textContent = doing;
   });
-  button.addEventListener('htmx:beforeOnLoad', event => {
+  button?.addEventListener('htmx:beforeOnLoad', event => {
     // Formatted source is data, not HTMX markup (including out-of-band swaps).
-    if (id === 'fmt-btn') {
-      event.preventDefault();
-    } else if (editorTextarea.value !== requestedContent) {
-      event.preventDefault();
-      document.getElementById('edit-result').textContent = 'Draft changed during validation. Validate again for current results.';
-    }
+    if (id === 'fmt-btn' || editorTextarea.value !== sent) event.preventDefault();
   });
-  button.addEventListener('htmx:afterRequest', event => {
+  button?.addEventListener('htmx:afterRequest', event => {
     button.disabled = false;
-    const result = document.getElementById('edit-result');
-    if (id === 'validate-btn') {
-      result.dataset.diagnostic = editorTextarea.value === requestedContent ? 'true' : 'stale';
-      if (editorTextarea.value !== requestedContent) result.textContent = 'Draft changed during validation. Validate again for current results.';
-      else if (!event.detail.successful) result.textContent = 'Validation request failed. No validation result is available.';
-      else if (window._pklDiagnostics) window._pklDiagnostics.take(result);
-      return;
-    }
-    if (event.detail.xhr.status < 200 || event.detail.xhr.status >= 300) {
-      result.textContent = 'Formatting failed: ' + (event.detail.xhr.responseText || 'No details available.');
-    } else if (editorTextarea.value !== requestedContent) {
-      result.textContent = 'Draft changed during formatting. Formatted output was not applied.';
+    const { xhr } = event.detail;
+    const successful = xhr.status >= 200 && xhr.status < 300;
+    if (editorTextarea.value !== sent) {
+      result.textContent = not;
+    } else if (id === 'validate-btn') {
+      if (successful) window._pklDiagnostics?.take(result);
+      else result.textContent = 'Not validated: no answer';
+    } else if (successful) {
+      replaceText(xhr.responseText);
+      result.textContent = 'Formatted';
     } else {
-      const text = event.detail.xhr.responseText;
-      if (window._pklView) {
-        window._pklView.dispatch({ changes: { from: 0, to: window._pklView.state.doc.length, insert: text } });
-      } else {
-        editorTextarea.value = text;
-        editorTextarea.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-      result.textContent = 'Formatting applied to draft. Save to keep changes.';
+      notice('wrong', 'Not formatted', xhr.responseText || 'Brine did not answer.');
     }
   });
 }
+function replaceText(text) {
+  if (window._pklView) {
+    window._pklView.dispatch({ changes: { from: 0, to: window._pklView.state.doc.length, insert: text } });
+  } else {
+    editorTextarea.value = text;
+    editorTextarea.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+}
 </script>{{end}}
+<script>document.querySelector('.nf-tab[aria-current]').scrollIntoView({ block: 'nearest', inline: 'nearest' });</script>
 {{end}}

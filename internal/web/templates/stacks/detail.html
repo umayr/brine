@@ -43,14 +43,11 @@
   {{if .CanRun}}
   <section id="panel-Compose" role="tabpanel" aria-labelledby="tab-Compose" tabindex="0" class="stack-section"{{if ne .DefaultTab "Compose"}} hidden{{end}}>
     <div id="stack-source" class="stack-contents">
-    <div class="ui-filebar">
-      {{range .Files}}<button type="button" class="pk-tab" data-file="{{.}}" aria-pressed="false">{{.}}</button>{{end}}
-      {{if .GitRevision}}<span>{{.GitRevision}}</span><span aria-hidden="true">·</span>{{end}}
-      <span>saved <span class="relative-time"><time data-relative datetime="{{.Stack.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
-      <span id="compose-diagnostic-badge" hidden>{{template "ui/state" (dict "Tone" "err" "Label" "validation error")}}</span>
+    <div class="nf-bar">
+      <div class="nf-tabs" role="group" aria-label="Stack files">{{range .Files}}<button type="button" class="nf-tab pk-tab" data-file="{{.}}" aria-pressed="false">{{.}}{{if and (eq . $.Stack.EffectiveEntrypoint) (gt (len $.Files) 1)}} <small>entrypoint</small>{{end}}</button>{{end}}</div>
       <span class="ui-grow"></span>
-      {{if .CanRun}}<button type="button" class="ui-button ui-button-outline ui-button-xs" id="compose-validate" hx-post="/web/stacks/{{$name}}/validate/saved" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this" title="Validate the saved entrypoint with Dill. Nothing is changed or deployed.">Validate</button>{{end}}
-      {{if and .CanOwn (not $readOnly)}}<a href="/stacks/{{$name}}/edit" class="ui-button ui-button-outline ui-button-xs" data-palette-action="Edit compose.pkl" data-key="e" title="Edit (e)">{{icon "pencil"}}<span>Edit</span></a>{{end}}
+      {{if .CanRun}}<button type="button" class="ui-button ui-button-ghost ui-button-sm" id="compose-validate" hx-post="/web/stacks/{{$name}}/validate/saved" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this" title="Validate the saved entrypoint with Dill. Nothing is changed or deployed.">Validate</button>{{end}}
+      {{if and .CanOwn (not $readOnly)}}<a href="/stacks/{{$name}}/edit" class="ui-button ui-button-outline ui-button-sm" data-palette-action="Edit compose.pkl" data-key="e" title="Edit (e)">{{icon "pencil"}}<span>Edit</span></a>{{end}}
     </div>
     {{range .Files}}
     <pre class="pk-panel ui-code language-pkl"{{if ne . $.ActiveFile}} hidden{{end}} data-file="{{.}}"><code class="language-pkl">{{index $.FileContents .}}</code></pre>

@@ -1,93 +1,64 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
-	"io"
+	"io/fs"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
-	"google.golang.org/grpc"
-
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/testutil"
 )
-
-// logHost answers log reads with fixed output.
-type logHost struct {
-	*jobHost
-	output string
-	asked  []*agentapi.StreamContainerLogsRequest
-}
-
-func (h *logHost) StreamContainerLogs(_ context.Context, in *agentapi.StreamContainerLogsRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.StreamContainerLogsResponse], error) {
-	h.asked = append(h.asked, in)
-	return &logStream{data: []byte(h.output)}, nil
-}
-
-type logStream struct {
-	grpc.ClientStream
-	data []byte
-}
-
-func (s *logStream) Recv() (*agentapi.StreamContainerLogsResponse, error) {
-	if s.data == nil {
-		return nil, io.EOF
-	}
-	out := &agentapi.StreamContainerLogsResponse{Data: s.data}
-	s.data = nil
-	return out, nil
-}
-
-type logDir struct {
-	syntheticDir
-	host *logHost
-}
-
-func (d logDir) Client(string) (agentapi.HostServiceClient, error) { return d.host, nil }
 
 // A failed job's answer ends with the last lines it wrote, which Brine reads
 // from the host for that answer and keeps nowhere.
 func TestAPIFailedJobCarriesItsOutput(t *testing.T) {
-	s, _, host, _ := hostAutomationRig(t)
-	logs := &logHost{jobHost: &jobHost{syntheticHost: host}, output: "starting\r\n\x1b[31mno such table\x1b[0m\n[brine:done] job complete\n"}
-	lab, err := hosttest.NewLab(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(lab.Close)
-	s = remake(t, s, pairedWith(logDir{syntheticDir{host}, logs}, lab.Manager()))
-	id := strings.Repeat("a", 64)
+	s, d, host, tr := hostAutomationRig(t)
 	host.outcome, host.reason = "failed", "job_failed"
-	host.resources = []*agentapi.ResourceResult{{
-		Verb: "run", State: "failed", Reason: "job_failed", Detail: "job seed exited with 3", ContainerId: id,
-		Resource: &agentapi.DeployResource{Kind: "job", Name: "seed"},
-	}}
+	seed := &agentapi.DeployResource{Kind: "job", Name: "seed"}
+	host.resources = []*agentapi.ResourceResult{{Verb: "run", State: "failed", Reason: "job_failed", Detail: "job seed exited with 3", Resource: seed}}
+	host.steps = []*agentapi.DeployStep{hosttest.FailedStep("job", "job", "seed", 3)}
+	host.failed = []*agentapi.FailedOutput{{Resource: seed, Lines: []string{"starting", "no such table"}}}
 	r := httptest.NewRequest("POST", "/api/stacks/example/job", nil)
 	out := hostStacks{s}.RunJob(r, "example", "owner", "seed", false)
 	want := []string{
 		"job seed failed: job seed exited with 3",
 		"job seed | starting",
 		"job seed | no such table",
-		"job seed | [brine:done] job complete",
 	}
 	if out.Outcome != "failure" || strings.Join(out.Output, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("answer: %+v", out)
 	}
-	if len(logs.asked) != 1 || logs.asked[0].GetContainerId() != id || logs.asked[0].GetFollow() || logs.asked[0].GetTail() == 0 || logs.asked[0].GetTail() > 50 {
-		t.Fatalf("asked: %+v", logs.asked)
+
+	// What it wrote is asked for by who reads it: a webhook's run does not.
+	reads := host.outputReads
+	ran := run(d, tr, "one")
+	if told, err := json.Marshal(ran); err != nil || strings.Contains(string(told), "no such table") || host.outputReads != reads {
+		t.Fatalf("webhook: %s %v, %d reads", told, err, host.outputReads-reads)
 	}
-	kept, err := json.Marshal(records(t, s))
-	if err != nil || strings.Contains(string(kept), "no such table") {
-		t.Fatalf("output was stored: %s %v", kept, err)
+	// Nor is it in anything Brine keeps: records, runs, the audit log.
+	testutil.OK(t, filepath.WalkDir(s.Config.DataDir, func(path string, e fs.DirEntry, err error) error {
+		if err != nil || !e.Type().IsRegular() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if strings.Contains(string(data), "no such table") {
+			t.Errorf("%s holds the output", path)
+		}
+		return err
+	}))
+	if len(records(t, s)) == 0 {
+		t.Fatal("no record was kept")
 	}
 
-	// A host that names no container, as an older one does for a job, gives none.
-	host.resources[0].ContainerId = ""
-	logs.asked = nil
+	// A host that restarted since no longer has it, which is said.
+	host.failed = nil
 	out = hostStacks{s}.RunJob(r, "example", "owner", "seed", true)
-	if len(logs.asked) != 0 || strings.Join(out.Output, "\n") != "job seed failed: job seed exited with 3" {
-		t.Fatalf("without a container: %+v %v", out, logs.asked)
+	if strings.Join(out.Output, "\n") != "job seed failed: job seed exited with 3\njob seed: its output could not be read" {
+		t.Fatalf("without output: %+v", out)
 	}
 }

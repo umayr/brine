@@ -20,16 +20,16 @@ test('an answer picks the data and what is said', () => {
   const old = chosen('0.23.0', { schema, newest: '0.32.0' });
   assert.equal(old.model.strict, true);
   assert.equal(old.model.propOf('Service', 'snapshot'), null);
-  assert.equal(old.note, 'This file uses schema 0.23.0. Suggestions follow it. A new stack would use 0.32.0.');
-  assert.equal(chosen('0.32.0', { schema, newest: '0.32.0' }).note, '');
-  assert.equal(chosen('0.40.0', { schema, newest: '0.32.0' }).note, 'This file uses schema 0.40.0. Suggestions follow it.');
-  assert.equal(chosen('0.32.0', { own: true, newest: '0.32.0' }).note, '');
+  assert.equal(old.note, 'Schema 0.23.0, newest 0.32.0');
+  assert.equal(chosen('0.32.0', { schema, newest: '0.32.0' }).note, 'Schema 0.32.0');
+  assert.equal(chosen('0.40.0', { schema, newest: '0.32.0' }).note, 'Schema 0.40.0');
+  assert.equal(chosen('0.32.0', { own: true, newest: '0.32.0' }).note, 'Schema 0.32.0');
 
   // Nothing to read it with: the built-in data, and no name is called unknown.
   for (const answer of [null, { newest: '0.32.0' }]) {
     const none = chosen('9.9.9', answer);
     assert.equal(none.model.strict, false);
     assert.ok(none.model.propOf('Service', 'image'));
-    assert.match(none.note, /^Schema 9\.9\.9 could not be read/);
+    assert.match(none.why, /^Schema 9\.9\.9 could not be read/);
   }
 });

@@ -324,7 +324,7 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 	// Dill drops the resources of old requests from its journal, so an answer
 	// without them does not replace those kept here.
 	if wasFinal && outcome == r.Outcome && len(res.GetResources()) == 0 {
-		res.Resources = ResultOf(r).GetResources()
+		res.Resources, res.Steps = ResultOf(r).GetResources(), ResultOf(r).GetSteps()
 	}
 	// Dill does not keep why it declined: only the answer of the Apply has it,
 	// and a later Status must not lose it.

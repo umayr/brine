@@ -15,22 +15,27 @@ for (const theme of ['dark', 'light']) {
       await expect(page.locator('.cm-content')).toBeVisible();
       await page.locator('#validate-btn').click();
 
-      const result = page.locator('#edit-result');
-      const problems = page.getByRole('list', { name: 'Problems' });
-      const items = problems.getByRole('listitem').filter({ hasText: 'Type mismatch' });
+      const under = page.locator('.ed-under');
+      const items = under.locator('.ed-problems > li');
       await expect(items).toHaveCount(3);
+      // One line at rest, which opens to the others and Dill's own report.
+      await expect(items.nth(1)).toBeHidden();
+      await expect(page.locator('#edit-result')).toBeEmpty();
+      const more = under.getByRole('button', { name: '2 more' });
+      await more.press('Enter');
+      await expect(more).toHaveAttribute('aria-expanded', 'true');
+      await expect(items.nth(2)).toBeVisible();
       const buttons = items.locator('button.ui-diag-item');
       await expect(buttons).toHaveCount(2);
       // Another file's line comes first, as it has no place in this one.
       await expect(items.nth(0)).toContainText('modules/shared.pkl:2');
-      await expect(items.nth(0).locator('button')).toHaveCount(0);
+      await expect(items.nth(0).locator('button.ui-diag-item')).toHaveCount(0);
       await expect(items.nth(1)).toContainText('line 3');
       await expect(items.nth(2)).toContainText('line 5');
       // Messages come from Pkl: shown as text, never markup.
-      await expect(result).toContainText('<b>not markup</b>');
-      await expect(result).toContainText('<img src=x onerror=window.injected=true>');
-      await expect(result.locator('img, b')).toHaveCount(0);
-      await expect(problems.locator('img, b')).toHaveCount(0);
+      await expect(under.locator('pre')).toContainText('<b>not markup</b>');
+      await expect(items.nth(1)).toContainText('<img src=x onerror=window.injected=true>');
+      await expect(under.locator('img, b')).toHaveCount(0);
       expect(await page.evaluate(() => window.injected)).toBeUndefined();
       await expect(page.locator('.cm-brine-problem')).toHaveCount(2);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -49,7 +54,8 @@ for (const theme of ['dark', 'light']) {
 test('list items are keyboard reachable and F8 steps through marked lines', async ({ page }) => {
   await page.goto(new URL('/stacks/homepage/edit', base()).href);
   await page.locator('#validate-btn').click();
-  const buttons = page.getByRole('list', { name: 'Problems' }).locator('button.ui-diag-item').filter({ hasText: 'Type mismatch' });
+  await page.getByRole('button', { name: '2 more' }).press('Enter');
+  const buttons = page.locator('.ed-problems button.ui-diag-item');
   await expect(buttons).toHaveCount(2);
   await buttons.nth(0).focus();
   await page.keyboard.press('Enter');
@@ -69,29 +75,32 @@ test('list items are keyboard reachable and F8 steps through marked lines', asyn
 
   // The marks describe the validated draft: editing clears them.
   await page.keyboard.type('x');
-  await expect(page.locator('#edit-result')).toContainText('changed since the last check');
-  await expect(page.getByRole('list', { name: 'Problems' }).getByText('Type mismatch')).toHaveCount(0);
+  await expect(page.locator('.ed-under').getByText('Type mismatch')).toHaveCount(0);
 });
 
-test('plain-text failures are listed with no line, and a new run clears marks', async ({ page }) => {
+test('a failure without a place is listed with no line, and a new run clears marks', async ({ page }) => {
   await page.goto(new URL('/stacks/homepage/edit', base()).href);
   await page.locator('#validate-btn').click();
-  const problems = page.getByRole('list', { name: 'Problems' });
-  await expect(problems.getByText('Type mismatch')).toHaveCount(3);
-  await page.route('**/web/stacks/homepage/validate', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<div class="ui-alert ui-alert-wrong"><p class="ui-alert-text ui-alert-raw">Draft validation failed:\nplain words</p></div>' }));
+  const problems = page.locator('.ed-problems > li');
+  await expect(problems).toHaveCount(3);
+  await page.route('**/web/stacks/homepage/validate', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<span data-problem data-file="" data-line="0"><span>plain words</span></span><pre data-output>the whole report</pre>' }));
   await page.locator('#validate-btn').click();
-  await expect(page.locator('#edit-result')).toContainText('plain words');
-  await expect(problems.getByText('Type mismatch')).toHaveCount(0);
-  await expect(problems.getByRole('listitem').first()).toContainText('no line plain words');
+  await expect(problems).toHaveCount(1);
+  await expect(problems.locator('.ui-diag-item')).toHaveText('plain words');
+  await expect(page.locator('.cm-brine-problem')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Output' }).press('Enter');
+  await expect(page.getByText('the whole report')).toBeVisible();
 });
 
 test('saved entrypoint validation lists locations without editor controls', async ({ page }) => {
   await page.goto(new URL('/stacks/homepage?tab=compose', base()).href);
   await page.locator('#compose-validate').click();
-  const list = page.locator('#compose-diagnostic .ui-diag-list > li');
-  await expect(list).toHaveCount(3);
-  await expect(page.locator('#compose-diagnostic')).toContainText('Saved entrypoint validation failed');
-  await expect(list.nth(0)).toContainText('compose.pkl:5');
-  await expect(page.locator('#compose-diagnostic button')).toHaveCount(0);
+  const found = page.locator('#compose-diagnostic [data-problem]');
+  await expect(found).toHaveCount(3);
+  const first = page.locator('#compose-diagnostic').getByRole('button', { name: 'compose.pkl:5' });
+  await expect(found.nth(1)).toBeHidden();
+  await first.press('Enter');
+  await expect(found.nth(1)).toBeVisible();
+  await expect(page.locator('#compose-diagnostic button')).toHaveCount(1);
   await expect(page.locator('#compose-diagnostic img')).toHaveCount(0);
 });

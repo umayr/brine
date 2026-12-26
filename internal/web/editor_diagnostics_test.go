@@ -2,10 +2,12 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -50,10 +52,10 @@ func TestEditorDraftValidationAndFormat(t *testing.T) {
 		return w
 	}
 	w := request(url.Values{"pkl_content": {""}, "active_file": {"other.pkl"}}, false)
-	if body := w.Body.String(); !strings.Contains(body, "Draft validation failed:") || strings.Contains(body, "Draft validated") {
+	if body := w.Body.String(); !strings.Contains(body, "ui-alert-wrong") || strings.Contains(body, "No problems") {
 		t.Fatalf("a draft that could not be checked: %s", body)
 	}
-	if body := request(url.Values{}, false).Body.String(); !strings.Contains(body, "Saved entrypoint validation failed:") || strings.Contains(body, "validated.") {
+	if body := request(url.Values{}, false).Body.String(); !strings.Contains(body, "ui-alert-wrong") || strings.Contains(body, "No problems") {
 		t.Fatalf("a saved entrypoint that could not be checked: %s", body)
 	}
 	w = request(url.Values{"pkl_content": {"draft"}, "active_file": {"modules/nested.pkl"}}, false)
@@ -73,40 +75,50 @@ func TestEditorDraftValidationAndFormat(t *testing.T) {
 	}
 }
 
-// Diagnostics Dill reported are escaped; only entries for the file open in the
-// draft editor are buttons.
+// Diagnostics Dill reported are escaped, and those of the file open in the
+// editor name no other file.
 func TestEditorValidationRendersDillDiagnostics(t *testing.T) {
 	h := newHandler(t, Deps{})
+	render := func(failure error, editorFile string) string {
+		w := httptest.NewRecorder()
+		h.editor.renderValidationFailure(w, failure, editorFile)
+		return w.Body.String()
+	}
 	failure := &dill.EvaluatorError{Message: "bad <b>x</b>", Diagnostics: []dill.Diagnostic{
 		{File: "other.pkl", Line: 3, Message: "oops <img src=x onerror=1>"},
 		{File: "modules/shared.pkl", Line: 7, Message: "referenced from here: y"},
 	}}
-	render := func(prefix, editorFile string, draft bool) string {
-		w := httptest.NewRecorder()
-		h.editor.renderValidationFailure(w, prefix, failure, editorFile, draft)
-		return w.Body.String()
-	}
-	draft := render("Draft validation failed:\n", "other.pkl", true)
+	draft := render(failure, "other.pkl")
 	for _, want := range []string{
-		"Draft validation failed:\nbad &lt;b&gt;x&lt;/b&gt;",
-		`<button type="button" class="ui-diag-item" data-diag-line="3" data-diag-col="0">`,
-		"other.pkl:3",
+		"bad &lt;b&gt;x&lt;/b&gt;",
+		`<span data-problem data-file="" data-line="3">`,
 		"oops &lt;img src=x onerror=1&gt;",
-		`<li class="ui-diag-item"><code class="ui-diag-loc">modules/shared.pkl:7</code>`,
+		`<li><span data-problem data-file="modules/shared.pkl" data-line="7">`,
+		"modules/shared.pkl:7",
 	} {
 		if !strings.Contains(draft, want) {
 			t.Errorf("draft missing %q in %s", want, draft)
 		}
 	}
-	if strings.Contains(draft, "<img") || strings.Contains(draft, "<b>") || strings.Count(draft, "<button") != 1 {
-		t.Fatalf("unescaped or extra markup: %s", draft)
+	if strings.Contains(draft, "<img") || strings.Contains(draft, "<b>") || strings.Contains(draft, "other.pkl") {
+		t.Fatalf("unescaped markup, or the open file named: %s", draft)
 	}
-	// A draft of another file is not marked in the editor: no button.
-	if other := render("Draft validation failed:\n", "", true); strings.Contains(other, "<button") || !strings.Contains(other, "other.pkl:3") {
-		t.Fatalf("entrypoint draft: %s", other)
-	}
-	saved := render("Saved entrypoint validation failed:\n", "", false)
-	if !strings.Contains(saved, "Saved entrypoint validation failed:\nbad &lt;b&gt;x&lt;/b&gt;") || strings.Contains(saved, "<button") || !strings.Contains(saved, "modules/shared.pkl:7") {
+	if saved := render(failure, ""); !strings.Contains(saved, "other.pkl:3") || !strings.Contains(saved, "bad &lt;b&gt;x&lt;/b&gt;") {
 		t.Fatalf("saved: %s", saved)
+	}
+	// Without a place, the report's first words stand for it.
+	if plain := render(errors.New("pkl eval failed:\n–– Pkl Error ––\nplain <i>words</i>\nmore"), ""); !strings.Contains(plain, `data-line="0"><span class="ui-diag-msg">plain &lt;i&gt;words&lt;/i&gt;</span>`) || !strings.Contains(plain, "more") {
+		t.Fatalf("plain: %s", plain)
+	}
+}
+
+func TestEntrypointIsTheFirstFile(t *testing.T) {
+	for _, files := range [][]string{{"compose.pkl", "a.pkl", "z.pkl"}, {"a.pkl", "compose.pkl", "z.pkl"}, {"a.pkl", "z.pkl", "compose.pkl"}} {
+		if got := entrypointFirst(files, "compose.pkl"); !slices.Equal(got, []string{"compose.pkl", "a.pkl", "z.pkl"}) {
+			t.Errorf("got %v", got)
+		}
+	}
+	if got := entrypointFirst([]string{"a.pkl"}, "gone.pkl"); !slices.Equal(got, []string{"a.pkl"}) {
+		t.Errorf("an entrypoint that is gone: %v", got)
 	}
 }

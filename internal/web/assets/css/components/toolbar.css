@@ -28,5 +28,6 @@
   .ui-filter { min-width: 0; flex: 1 1 100%; order: -1; }
   .ui-chips { overflow-x: auto; flex-wrap: nowrap; max-width: 100%; }
   .ui-chip { white-space: nowrap; }
+  .ui-seg { --seg-h: 2.5rem; }
   .ui-live .ui-label-collapse { display: none; }
 }

@@ -226,6 +226,10 @@ func TestSignInThroughProviderOnTheServer(t *testing.T) {
 	if !strings.Contains(palette, "/settings/tokens") || strings.Contains(palette, "/settings/people") {
 		t.Fatal(palette)
 	}
+	// What may be typed follows the person: a viewer is offered nothing that changes.
+	if !strings.Contains(palette, `"actions":["logs"]`) {
+		t.Fatal("a viewer is offered actions", palette)
+	}
 
 	// The owner sees who is listed; what the provider sent is text.
 	page = f.get("/settings/people", &f.owner).Body.String()
@@ -236,6 +240,9 @@ func TestSignInThroughProviderOnTheServer(t *testing.T) {
 	}
 	if strings.Contains(page, `<script>alert`) || strings.Contains(page, "carol") || strings.Contains(page, `name="role"`) {
 		t.Error("People shows too much")
+	}
+	if owner := f.get("/web/palette", &f.owner).Body.String(); !strings.Contains(owner, `"actions":["logs","plan","update","restart","stop","start","down","emergency stop","teardown","delete"`) {
+		t.Error("the owner is not offered the actions", owner)
 	}
 	if !strings.Contains(f.get("/web/palette", &f.owner).Body.String(), "/settings/people") {
 		t.Error("the palette lacks People")

@@ -93,6 +93,11 @@ const (
 	ReasonCancelled         Reason = "cancelled"
 	ReasonInterrupted       Reason = "interrupted" // the process ended
 	ReasonInternal          Reason = "internal"
+
+	// ReasonExited and ReasonOutOfMemory are only the Cause of a [Step]: the
+	// container ended by itself, or the engine says it was killed for its memory.
+	ReasonExited      Reason = "exited"
+	ReasonOutOfMemory Reason = "out_of_memory"
 )
 
 // MaxDetailBytes bounds every Detail field. Longer text is cut.

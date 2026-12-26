@@ -42,7 +42,7 @@ func TestSaveFromAStaleEditorIsRefused(t *testing.T) {
 		}
 		redirect, body := save(opened, "mine\n")
 		now := store.ContentHash([]byte("from another tab\n"))
-		if redirect != "" || read() != "from another tab\n" || !strings.Contains(body, "changed since you opened it") ||
+		if redirect != "" || read() != "from another tab\n" || !strings.Contains(body, "Not saved: file changed") ||
 			!strings.Contains(body, `data-save-over="`+now+`"`) || !strings.Contains(body, "Load the new one") {
 			t.Fatalf("%s: stale save: %q %q %s", name, redirect, read(), body)
 		}

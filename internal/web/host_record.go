@@ -39,6 +39,8 @@ type hostRecordView struct {
 	// Output is what failed jobs and unready containers last wrote. It is set
 	// only when one request is opened, and is stored nowhere.
 	Output []hostdeploy.Output
+	// Course is what the request does or did, step by step, and why it failed.
+	Course deployCourse
 	// Checks and Detail are what Dill declined the request with.
 	Checks                    []hostCheck
 	Detail                    string
@@ -219,7 +221,14 @@ func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.R
 		v.Action = rec.DataAction()
 	}
 	v.Poll = v.Unresolved
+	v.Course = courseOf(rec)
 	return v
+}
+
+// unanswered notes that the host could not be asked about the request just now.
+func (v *hostRecordView) unanswered(n hostNoticeData) {
+	v.Unavailable = n.Title + ". " + n.Text
+	v.Course.lose()
 }
 
 // rolledBackNote says what a request with rollback left when the previous
@@ -295,8 +304,7 @@ func (h *deployPages) writeRecord(w http.ResponseWriter, r *http.Request, rec *h
 	v := h.recordView(rec, records, h.csrf(r))
 	v.limit(mayOf(r))
 	if err != nil {
-		n := h.hostMessage(err)
-		v.Unavailable = n.Title + ". " + n.Text
+		v.unanswered(h.hostMessage(err))
 	}
 	if !rec.Unresolved() {
 		v.Output = h.Deploys.Requests.Output(r.Context(), rec)
@@ -413,8 +421,7 @@ func (h *deployPages) hostHistory(w http.ResponseWriter, r *http.Request) {
 			}
 			v := h.recordView(rec, whole, h.csrf(r))
 			if err != nil {
-				n := h.hostMessage(err)
-				v.Unavailable = n.Title + ". " + n.Text
+				v.unanswered(h.hostMessage(err))
 			}
 			if rec.Unresolved() {
 				data.Blocking = v

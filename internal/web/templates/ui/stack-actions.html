@@ -48,7 +48,7 @@
 
 {{/* stack-action: a button that plans Action, or Opens a form. Every one stays in view: with a host that does not answer
      it says why it is off. Off is what else can keep it from running: deploy, engine or neither. */ -}}
-{{define "stack-action"}}{{$p := .Page}}{{$silent := $p.Silent}}<button type="button" id="{{.ID}}" class="ui-button {{if .Primary}}ui-button-primary{{else}}ui-button-ghost{{end}}{{if .Danger}} stack-quiet{{end}}"{{if .Bar}} data-bar{{end}}{{if .Danger}} data-bar-danger{{end}} data-stack-action{{if .Action}} data-host-plan-button{{end}} data-palette-action="{{.Label}}"{{with .Key}} data-key="{{.}}" aria-keyshortcuts="{{.}}"{{end}}
+{{define "stack-action"}}{{$p := .Page}}{{$silent := $p.Silent}}<button type="button" id="{{.ID}}" class="ui-button {{if .Primary}}ui-button-primary{{else}}ui-button-ghost{{end}}{{if .Danger}} stack-quiet{{end}}"{{if .Bar}} data-bar{{end}}{{if .Danger}} data-bar-danger{{end}} data-stack-action{{if .Action}} data-host-plan-button{{end}}{{if ne .Label "Teardown"}} data-palette-action="{{.Label}}"{{end}}{{with .Key}} data-key="{{.}}" aria-keyshortcuts="{{.}}"{{end}}
   {{- if $silent}} aria-disabled="true" data-off data-idle="{{.Label}} is off: {{$silent}}" data-tip="{{.Label}} is off: {{$silent}}" aria-describedby="actions-off-reason"
   {{- else}} data-tip="{{.Tip}}"
     {{- if .Opens}} aria-expanded="false" aria-controls="{{.Opens}}"{{else}} hx-post="/web/stacks/{{$p.Stack.Name}}/host/plan"{{with .Action}} hx-vals='{"action":"{{.}}"}'{{end}} hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{end}}

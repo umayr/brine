@@ -32,13 +32,11 @@ test('Ctrl/Cmd+K toggles the palette, typing filters and Enter navigates', async
   await open(page, '/');
   await expect(palette(page)).toBeHidden();
   await openPalette(page);
-  // Grouped results with the navigation entries.
-  await expect(palette(page).getByRole('option', { name: /Containers/ }).first()).toBeVisible();
-  await expect(palette(page).locator('.ui-palette-group', { hasText: 'Go to' })).toBeVisible();
+  // Empty, it lists a few things: each option says its name and kind.
+  await expect(palette(page).getByRole('option', { name: /^Containers page/ })).toBeVisible();
   await paletteInput(page).fill('media');
-  await expect(palette(page).locator('.ui-palette-group', { hasText: 'Stacks' })).toBeVisible();
-  // The stack comes first; its containers (filtered by stack name) follow.
-  await expect(palette(page).getByRole('option').first()).toContainText('media');
+  // The stack comes first; its containers (found by the stack's name) follow.
+  await expect(palette(page).getByRole('option').first()).toHaveAccessibleName('media stack');
   await expect(palette(page).getByRole('option').first()).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');
   await landed(page, '/stacks/media');
@@ -73,8 +71,7 @@ test('the palette loads on open, not on page load, and arrows move the selection
 test('page actions come from the DOM: only enabled data-palette-action elements', async ({ page }) => {
   await open(page, '/stacks');
   await openPalette(page);
-  const group = palette(page).locator('.ui-palette-group', { hasText: 'Actions on this page' });
-  await expect(group).toBeVisible();
+  await expect(palette(page).getByRole('option', { name: /^New stack action/ })).toBeVisible();
   await paletteInput(page).fill('new stack');
   await expect(palette(page).getByRole('option')).toHaveCount(1);
   await page.keyboard.press('Enter');
@@ -84,12 +81,49 @@ test('page actions come from the DOM: only enabled data-palette-action elements'
   await page.evaluate(() => { document.getElementById('host-plan-button').disabled = true; });
   await openPalette(page);
   await paletteInput(page).fill('plan');
-  await expect(palette(page).getByRole('option', { name: /Plan/ })).toHaveCount(0);
+  await expect(palette(page).getByRole('option', { name: /^Plan homepage/ })).toHaveCount(1);
+  await expect(palette(page).getByRole('option', { name: 'Plan homepage p' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.evaluate(() => { document.getElementById('host-plan-button').disabled = false; });
   await openPalette(page);
   await paletteInput(page).fill('plan');
-  await expect(palette(page).getByRole('option', { name: /Plan/ })).toHaveCount(1);
+  await expect(palette(page).getByRole('option', { name: 'Plan homepage p' })).toHaveCount(1);
+});
+
+test('an action typed with a stack presses that stack\'s own button; Teardown is only shown', async ({ page }) => {
+  const posts = [];
+  page.on('request', request => { if (request.method() === 'POST') posts.push(new URL(request.url()).pathname); });
+  const run = async typed => {
+    await open(page, '/');
+    await openPalette(page);
+    await paletteInput(page).fill(typed);
+    await expect(palette(page).getByRole('option').first()).toHaveAccessibleName(new RegExp(`^${typed}`, 'i'));
+    await page.keyboard.press('Enter');
+  };
+  await run('restart homepage');
+  await landed(page, '/stacks/homepage?tab=plan');
+  await expect.poll(() => posts).toEqual(['/web/stacks/homepage/host/plan']);
+  // A later load of the page presses nothing again.
+  await page.reload();
+  await shellReady(page);
+  await run('teardown homepage');
+  await landed(page, '/stacks/homepage');
+  await expect(page.locator('#host-teardown-button')).toBeFocused();
+  await run('logs homepage');
+  await landed(page, '/stacks/homepage?tab=logs');
+  await expect(page.locator('#tab-Logs')).toHaveAttribute('aria-selected', 'true');
+  expect(posts).toEqual(['/web/stacks/homepage/host/plan']);
+});
+
+test('the palette switches the theme', async ({ page }) => {
+  // Without the fixed theme of open(), which would hide the change.
+  await page.goto(url('/'));
+  await shellReady(page);
+  const before = await page.locator('html').getAttribute('data-theme');
+  await openPalette(page);
+  await paletteInput(page).fill('switch theme');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', before === 'dark' ? 'light' : 'dark');
 });
 
 test('g then s goes to Stacks and shows a chord hint', async ({ page }) => {
@@ -253,6 +287,7 @@ for (const theme of ['dark', 'light']) {
     const first = palette(page).getByRole('option').first();
     await expect(first).toContainText('observability');
     await expect(first).toHaveAttribute('aria-selected', 'true');
+    expect((await first.boundingBox()).height).toBeGreaterThanOrEqual(44);
     await page.keyboard.press('Enter');
     await landed(page, '/stacks/observability');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

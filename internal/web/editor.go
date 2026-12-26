@@ -104,11 +104,7 @@ func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 	// Active file: from query param or entrypoint.
 	activeFile := r.URL.Query().Get("file")
 	if activeFile == "" {
-		if stack.Entrypoint != "" {
-			activeFile = stack.Entrypoint
-		} else {
-			activeFile = "compose.pkl"
-		}
+		activeFile = stack.EffectiveEntrypoint()
 	}
 
 	change, pending, err := h.repositories.pending(stack)
@@ -152,11 +148,8 @@ func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 	files = pendingList(files, change)
 	nested, err := h.Stacks.LocalEditorFiles(name)
 	nestedListWarning := err != nil
-	files = append(files, nested...)
-	entrypoint := stack.Entrypoint
-	if entrypoint == "" {
-		entrypoint = "compose.pkl"
-	}
+	entrypoint := stack.EffectiveEntrypoint()
+	files = entrypointFirst(append(files, nested...), entrypoint)
 	// A read-only repository is only shown, as on the stack page.
 	readOnly := h.readOnly(stack)
 	size := len(content)
@@ -199,6 +192,14 @@ func (h *editorPages) stackEditor(w http.ResponseWriter, r *http.Request) {
 		EngineAlignment:    h.stacks.engineAlignmentFor(stack, fileContents),
 		VariableNames:      h.variableNames(name),
 	})
+}
+
+// entrypointFirst puts the file a stack is deployed from at the head of its files.
+func entrypointFirst(files []string, entrypoint string) []string {
+	if at := slices.Index(files, entrypoint); at > 0 {
+		files = slices.Insert(slices.Delete(files, at, at+1), 0, entrypoint)
+	}
+	return files
 }
 
 // variableNames are a stack's variable names, or none when they cannot be read.
@@ -371,10 +372,10 @@ func (h *editorPages) stackValidate(w http.ResponseWriter, r *http.Request) {
 		file = filename
 	}
 	if err := h.validateCopy(r.Context(), stack, file, &content[0], release); err != nil {
-		h.renderValidationFailure(w, "Draft validation failed:\n", err, filepath.Base(file), true)
+		h.renderValidationFailure(w, err, filepath.Base(file))
 		return
 	}
-	h.renderAlert(w, "success", "Draft validated. Changes are not saved by validation.")
+	h.renderAlert(w, "success", "No problems")
 }
 
 // stackValidateSaved checks what is saved, and reads nothing the request
@@ -396,10 +397,10 @@ func (h *editorPages) stackValidateSaved(w http.ResponseWriter, r *http.Request)
 
 func (h *editorPages) validateSaved(w http.ResponseWriter, r *http.Request, stack *store.Stack, release func()) {
 	if err := h.validateCopy(r.Context(), stack, "", nil, release); err != nil {
-		h.renderValidationFailure(w, "Saved entrypoint validation failed:\n", err, "", false)
+		h.renderValidationFailure(w, err, "")
 		return
 	}
-	h.renderAlert(w, "success", "Saved entrypoint validated.")
+	h.renderAlert(w, "success", "No problems")
 }
 
 // validateCopy checks a private copy of the stack's folder, releasing the
@@ -420,48 +421,50 @@ func (h *editorPages) validateCopy(ctx context.Context, stack *store.Stack, file
 	return copied.Validate(ctx, text)
 }
 
-// renderValidationFailure renders a validation error. When Dill reported
-// per-line diagnostics they follow as a list; entries for editorFile (the file
-// open in the draft editor) are buttons that move the editor caret, all others
-// are plain text with their file name. Everything is escaped.
-func (h *editorPages) renderValidationFailure(w http.ResponseWriter, prefix string, err error, editorFile string, draft bool) {
+// foundProblem is one thing Dill said is wrong. File is empty for the file in
+// the editor, and Line is 0 where Dill named no place.
+type foundProblem struct {
+	File    string
+	Line    int
+	Message string
+}
+
+// renderValidationFailure shows the first problem, which opens to the rest and
+// to Dill's own output. editorFile is the file open in the editor, which takes
+// the problems into its own list.
+func (h *editorPages) renderValidationFailure(w http.ResponseWriter, err error, editorFile string) {
 	if _, held := hostdeploy.HeldReason(err); held != "" {
 		h.renderAlert(w, "warning", "Not checked: "+held+".")
 		return
 	}
+	output := err.Error()
+	var problems []foundProblem
 	var ev *dill.EvaluatorError
-	if !errors.As(err, &ev) || len(ev.Diagnostics) == 0 {
-		h.renderAlert(w, "error", prefix+err.Error())
-		return
-	}
-	var b strings.Builder
-	b.WriteString(alertStart("wrong") + `<p class="ui-alert-text ui-alert-raw">`)
-	b.WriteString(htmlEscape(prefix + ev.Message))
-	b.WriteString(`</p><div class="ui-alert-more"><p class="ui-diag-title">Locations reported by Dill`)
-	if draft {
+	if errors.As(err, &ev) {
 		for _, d := range ev.Diagnostics {
+			p := foundProblem{File: d.File, Line: d.Line, Message: d.Message}
 			if d.File == editorFile {
-				b.WriteString(`. F8 in the editor jumps to the next problem`)
-				break
+				p.File = ""
 			}
+			problems = append(problems, p)
 		}
 	}
-	b.WriteString(`</p><ol class="ui-diag-list" data-diagnostics>`)
-	for _, d := range ev.Diagnostics {
-		loc := d.File + ":" + strconv.Itoa(d.Line)
-		if d.Column > 0 {
-			loc += ":" + strconv.Itoa(d.Column)
-		}
-		text := `<code class="ui-diag-loc">` + htmlEscape(loc) + `</code> <span class="ui-diag-msg">` + htmlEscape(d.Message) + `</span>`
-		if draft && d.File == editorFile {
-			fmt.Fprintf(&b, `<li><button type="button" class="ui-diag-item" data-diag-line="%d" data-diag-col="%d">%s</button></li>`, d.Line, d.Column, text)
-		} else {
-			b.WriteString(`<li class="ui-diag-item">` + text + `</li>`)
+	if len(problems) == 0 {
+		audit.Failed(w)
+		problems = []foundProblem{{Message: firstLine(output)}}
+	}
+	h.render(w, "validation-failed", map[string]any{"Problems": problems, "Output": output})
+}
+
+// firstLine is the first line of Dill's report that says something.
+func firstLine(report string) string {
+	for line := range strings.Lines(report) {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "––") && !strings.HasSuffix(line, "failed:") {
+			return line
 		}
 	}
-	b.WriteString(`</ol></div></div>`)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = io.WriteString(w, b.String())
+	return "Dill did not accept the file."
 }
 
 func (h *editorPages) stackFmt(w http.ResponseWriter, r *http.Request) {

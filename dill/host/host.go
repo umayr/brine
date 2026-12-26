@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/coordination"
@@ -59,6 +60,9 @@ type Host struct {
 	engines    func(context.Context) (orchestrator.Engine, error)
 	keepImages int
 	moveImage  func(context.Context) (string, error)
+
+	live    sync.Map // request ID to *applyRun, while it runs
+	written writtenOutput
 }
 
 // Open checks the options and connects to the engine. The only change it
