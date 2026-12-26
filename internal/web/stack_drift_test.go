@@ -135,6 +135,25 @@ func TestASavedChangeIsNotDeployed(t *testing.T) {
 	if got := r.notDeployed(t, "web"); got != "" {
 		t.Fatal("deployed again:", got)
 	}
+
+	// Nor does a change that a plan found to change nothing.
+	testutil.OK(t, r.store.WriteFile("web", "compose.pkl", was+"// a word\n"))
+	if got := r.notDeployed(t, "web"); got != "said" {
+		t.Fatal("before a plan:", got)
+	}
+	r.host.Verb = "none"
+	r.plan(nil)
+	if got := r.notDeployed(t, "web"); got != "" {
+		t.Fatal("after one that changes nothing:", got)
+	}
+
+	// An agent's does until a person applies it, whatever its plan says.
+	testutil.OK(t, r.store.WriteFile("web", "compose.pkl", was+"// an agent's word\n"))
+	testutil.OK(t, r.store.MarkAgentSource("web", ""))
+	r.plan(nil)
+	if st, err := r.store.Get("web"); err != nil || !r.handler.Deploys.Undeployed(st) {
+		t.Fatal("an agent's change counts as deployed:", err)
+	}
 }
 
 // Times of a Git checkout are no change, nor is a commit that puts a file back.

@@ -243,8 +243,12 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		}
 	}
 	rec, err := p.record(ctx)
-	if err != nil || in.Transient {
-		return rec, err
+	if err != nil {
+		return nil, err
+	}
+	p.noteSame(rec)
+	if in.Transient {
+		return rec, nil
 	}
 	return p.save(ctx, rec)
 }

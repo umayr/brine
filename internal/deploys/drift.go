@@ -339,7 +339,7 @@ func (s *Service) sourceDigests(st *store.Stack) hostdeploy.Digests {
 }
 
 // Undeployed is whether the stack's saved source differs from what its last
-// deploy that succeeded ran. It is false while a request runs, and whenever the
+// deploy that succeeded ran, and no plan found since that this changes nothing. It is false while a request runs, and whenever the
 // records or the source cannot tell.
 func (s *Service) Undeployed(st *store.Stack) bool {
 	was, now := s.lastAndSaved(st)
@@ -366,7 +366,11 @@ func (s *Service) lastAndSaved(st *store.Stack) (was, now string) {
 		return "", ""
 	}
 	if was := read.Last.FilesDigest; was != "" {
-		return was, s.sourceDigests(st).Files
+		now := s.sourceDigests(st).Files
+		if now != "" && read.Same == (hostdeploy.SameSource{Deploy: read.Last.RequestID, Files: now}) {
+			return now, now
+		}
+		return was, now
 	}
 	// A record from before FilesDigest: only a workspace's archive is the same
 	// for the same files.
