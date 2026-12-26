@@ -1,13 +1,14 @@
 package web
 
 import (
-	"context"
-	"io"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
-	"google.golang.org/grpc"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -15,67 +16,127 @@ import (
 	"github.com/umayr/brine/internal/testutil"
 )
 
-type outputStream struct {
-	grpc.ClientStream
-	data string
-}
-
-func (s *outputStream) Recv() (*agentapi.StreamContainerLogsResponse, error) {
-	if s.data == "" {
-		return nil, io.EOF
-	}
-	out := &agentapi.StreamContainerLogsResponse{Data: []byte(s.data)}
-	s.data = ""
-	return out, nil
-}
-
-type outputHost struct {
-	*hosttest.DeployHost
-	output string
-	err    error
-	reads  int
-}
-
-func (h *outputHost) StreamContainerLogs(context.Context, *agentapi.StreamContainerLogsRequest, ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.StreamContainerLogsResponse], error) {
-	h.reads++
-	return &outputStream{data: h.output}, h.err
-}
-
-type outputDir struct {
-	*hosttest.DeployDir
-	host *outputHost
-}
-
-func (d outputDir) Client(string) (agentapi.HostServiceClient, error) { return d.host, nil }
-
-// An unready container's last lines are read when its request is opened by the
-// owner, escaped, and never saved in the record.
+// A failed container's last lines are read when its request is opened, escaped,
+// and never saved in the record.
 func TestRecordShowsTheOutputOfWhatFailed(t *testing.T) {
 	r := newDeployRig(t)
-	host := &outputHost{DeployHost: r.host, output: "boot\n<script>alert(1)</script>\n"}
-	r.svc.Dir = outputDir{r.dir, host}
+	app := &agentapi.DeployResource{Kind: "container", Name: "web-app"}
+	r.host.Failed = []*agentapi.FailedOutput{{Resource: app, Lines: []string{"boot", "<script>alert(1)</script>"}}}
 	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "failed", Action: "up"}
-	res, _ := protojson.Marshal(&agentapi.DeployResult{Outcome: "failed", Reason: "unhealthy", Resources: []*agentapi.ResourceResult{
-		{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "create", State: "failed", Reason: "unhealthy", ContainerId: strings.Repeat("b", 64)},
-		{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-db"}, Verb: "create", State: "done", ContainerId: strings.Repeat("c", 64)},
-	}})
-	rec.Result = res
+	rec.Result, _ = protojson.Marshal(&agentapi.DeployResult{Outcome: "failed", Reason: "exited",
+		Steps: []*agentapi.DeployStep{hosttest.FailedStep("waiting", "container", "web-app", 3)}})
 	testutil.OK(t, r.svc.Store.Save(rec))
 	path := "/web/stacks/web/host/status?request=" + rec.RequestID
 	w := r.do("GET", path, r.session, nil)
 	body := w.Body.String()
-	if w.Code != 200 || !strings.Contains(body, "Last output of container web-app") || !strings.Contains(body, "boot\n&lt;script&gt;") || host.reads != 1 {
-		t.Fatalf("%d reads=%d %s", w.Code, host.reads, body)
+	if w.Code != 200 || !strings.Contains(body, "Last output of container web-app") || !strings.Contains(body, "boot\n&lt;script&gt;") || r.host.OutputReads != 1 {
+		t.Fatalf("%d reads=%d %s", w.Code, r.host.OutputReads, body)
 	}
 	saved, err := r.svc.Store.Load("web", rec.RequestID)
 	if err != nil || strings.Contains(string(saved.Result), "boot") {
 		t.Fatalf("saved: %v %s", err, saved.Result)
 	}
-	if w := r.do("GET", path, nil, nil); strings.Contains(w.Body.String(), "boot") || w.Code == 200 || host.reads != 1 {
-		t.Fatalf("signed out: %d reads=%d", w.Code, host.reads)
+	if w := r.do("GET", path, nil, nil); strings.Contains(w.Body.String(), "boot") || w.Code == 200 || r.host.OutputReads != 1 {
+		t.Fatalf("signed out: %d reads=%d", w.Code, r.host.OutputReads)
 	}
-	host.err = io.ErrUnexpectedEOF
+	// Another stack's address does not reach it either.
+	if w := r.do("GET", strings.Replace(path, "/web/host", "/other/host", 1), r.session, nil); strings.Contains(w.Body.String(), "boot") || r.host.OutputReads != 1 {
+		t.Fatalf("another stack: %d reads=%d", w.Code, r.host.OutputReads)
+	}
+	r.host.OutputErr = errors.New("away")
 	if body := r.do("GET", path, r.session, nil).Body.String(); !strings.Contains(body, "The output of container web-app could not be read") {
 		t.Fatalf("unreadable: %s", body)
+	}
+	// Nor is output that the host no longer has shown as none.
+	r.host.OutputErr, r.host.Failed = nil, nil
+	if body := r.do("GET", path, r.session, nil).Body.String(); !strings.Contains(body, "The output of container web-app could not be read") {
+		t.Fatalf("gone: %s", body)
+	}
+}
+
+// said is a course as "words state at".
+func said(c deployCourse) (out []string) {
+	for _, s := range c.Steps {
+		out = append(out, strings.TrimSpace(s.Words+" ["+s.State+"] "+s.At))
+	}
+	return out
+}
+
+func TestCourseOfARequest(t *testing.T) {
+	sent := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	hosts := sent.Add(-time.Hour) // its clock is an hour behind
+	web := &agentapi.DeployResource{Kind: "container", Name: "app-web", Service: "web"}
+	step := func(kind, state string, from, to int) *agentapi.DeployStep {
+		s := &agentapi.DeployStep{Kind: kind, State: state, Start: timestamppb.New(hosts.Add(time.Duration(from) * time.Second))}
+		if to >= 0 {
+			s.End = timestamppb.New(hosts.Add(time.Duration(to) * time.Second))
+		}
+		if kind != "checking" {
+			s.Resource = web
+		}
+		return s
+	}
+	course := func(outcome string, steps ...*agentapi.DeployStep) deployCourse {
+		rec := &hostdeploy.Record{State: hostdeploy.StateRecorded, Outcome: hostdeploy.Outcome(outcome), SentAt: &sent}
+		rec.Result, _ = protojson.Marshal(&agentapi.DeployResult{Outcome: outcome, Steps: steps})
+		return courseOf(rec)
+	}
+	check := func(name string, c deployCourse, state, took, now string, want ...string) {
+		t.Helper()
+		present := ""
+		if s := c.Now(); s != nil {
+			present = s.Words
+		}
+		if c.State != state || c.Took != took || present != now || !slices.Equal(said(c), want) {
+			t.Errorf("%s: %s %q now %q\n%q", name, c.State, c.Took, present, said(c))
+		}
+	}
+
+	running := course("running", step("checking", "done", 0, 2), step("replacing", "running", 2, -1))
+	check("running", running, "running", "", "Replacing web", "Sent [done] 0:00", "Checked [done] 0:02", "Replacing web [running]")
+	if at := running.Now().Start; !at.Equal(sent.Add(2 * time.Second)) {
+		t.Errorf("the step began at %s", at)
+	}
+	// A host that cannot be asked: the step may be over, and nothing says so.
+	running.lose()
+	check("lost", running, "checking", "", "Replacing web", "Sent [done] 0:00", "Checked [done] 0:02", "Replacing web [unknown]")
+
+	check("done", course("succeeded", step("checking", "done", 0, 2), step("health", "done", 2, 61)), "done", "1:01", "",
+		"Sent [done] 0:00", "Checked [done] 0:02", "Web healthy [done] 1:01")
+	failing := step("waiting", "failed", 2, 5)
+	failing.Cause, failing.ExitCode = "exited", new(int32)
+	*failing.ExitCode = 3
+	failed := course("failed", step("checking", "done", 0, 2), failing, step("returning", "done", 5, 6))
+	check("failed", failed, "failed", "0:06", "", "Sent [done] 0:00", "Checked [done] 0:02", "Web did not stay up [failed] 0:05", "Put web back [done] 0:06")
+	if failed.Reason != "Web ended with exit code 3." || failed.Cause != "exited" {
+		t.Errorf("reason %q, cause %q", failed.Reason, failed.Cause)
+	}
+	// The end of an unknown step is not known, so neither is how long it took.
+	check("unknown", course("unknown", step("checking", "done", 0, 2), step("starting", "unknown", 2, -1)), "unknown", "", "",
+		"Sent [done] 0:00", "Checked [done] 0:02", "Starting web, outcome not known [unknown]")
+
+	fenced := &hostdeploy.Record{State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeDeclined, Fenced: true, SentAt: &sent}
+	check("fenced", courseOf(fenced), "declined", "", "", "Never arrived [failed]")
+	check("sending", courseOf(&hostdeploy.Record{State: hostdeploy.StateSending, SentAt: &sent}), "sending", "", "Sending", "Sending [running]")
+	if c := courseOf(&hostdeploy.Record{State: hostdeploy.StateReviewed}); c.State != "" || c.Now() != nil {
+		t.Errorf("a plan that was not sent has a course: %+v", c)
+	}
+}
+
+func TestWhyAStepFailed(t *testing.T) {
+	code := int32(137)
+	for want, step := range map[string]*agentapi.DeployStep{
+		"Web ran out of memory and was killed.": {Kind: "waiting", Cause: "out_of_memory", ExitCode: &code},
+		"Web was killed (exit code 137).":       {Kind: "waiting", Cause: "exited", ExitCode: &code},
+		"Web ended by itself.":                  {Kind: "waiting", Cause: "exited"},
+		"The health check of web failed.":       {Kind: "health", Cause: "unhealthy"},
+		"Web was not healthy in time.":          {Kind: "health", Cause: "timeout"},
+		"Web was not up in time.":               {Kind: "waiting", Cause: "timeout"},
+		"The image web could not be pulled.":    {Kind: "pulling", Cause: "image_unavailable"},
+		"":                                      {Kind: "starting", Cause: "a_new_reason"},
+	} {
+		if got := failedWords(step, "web"); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
 	}
 }

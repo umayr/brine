@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -123,7 +124,14 @@ type DeployHost struct {
 	// snapshots are the projects it kept.
 	Snapshots []*agentapi.Snapshot
 	// resources are Apply's per-resource results; ApplyRefusal refuses Apply.
-	Resources    []*agentapi.ResourceResult
+	Resources []*agentapi.ResourceResult
+	// Did are those of Apply's result, and Failed what the host kept of the
+	// containers that failed; OutputErr, when set, is the error of asking for it,
+	// and OutputReads how often it was asked.
+	Did          []*agentapi.DeployStep
+	Failed       []*agentapi.FailedOutput
+	OutputErr    error
+	OutputReads  int
 	ApplyRefusal *agentapi.Refusal
 	// volumes are the host's volumes; VolumesErr, when set, is the listing's error.
 	Volumes    []*agentapi.Volume
@@ -286,7 +294,7 @@ func (d *DeployHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...gr
 	}
 	msgs := []*agentapi.ApplyResponse{
 		{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started", Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "create"}}},
-		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: string(outcome), Reason: d.Reason, Detail: d.Detail, Checks: d.ResultChecks, Resources: d.Resources}}},
+		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: string(outcome), Reason: d.Reason, Detail: d.Detail, Checks: d.ResultChecks, Resources: d.Resources, Steps: d.Did}}},
 	}
 	if d.NoResult {
 		msgs = msgs[:1]
@@ -380,6 +388,20 @@ func NewImage() *agentapi.PlannedChange {
 
 func PlannedImage(ref, service string) *agentapi.PlannedImage {
 	return &agentapi.PlannedImage{Reference: ref, Pull: "missing", Services: []string{service}}
+}
+
+// FailedOutput answers what the containers that failed last wrote.
+func (d *DeployHost) FailedOutput(context.Context, *agentapi.FailedOutputRequest, ...grpc.CallOption) (*agentapi.FailedOutputResponse, error) {
+	d.OutputReads++
+	return &agentapi.FailedOutputResponse{Outputs: d.Failed}, d.OutputErr
+}
+
+// FailedStep is the step of a container that ended with exitCode when it was
+// to run.
+func FailedStep(kind, resource, name string, exitCode int32) *agentapi.DeployStep {
+	now := timestamppb.Now()
+	return &agentapi.DeployStep{Kind: kind, Resource: &agentapi.DeployResource{Kind: resource, Name: name}, State: "failed", Start: now, End: now,
+		Cause: "exited", ExitCode: &exitCode}
 }
 
 // Acknowledge answers that the unknown request has been inspected.

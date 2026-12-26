@@ -24,6 +24,8 @@
   <div class="stack-host-record-body" id="host-details-{{.RequestID}}"{{if .Compact}} hidden{{end}}>
   {{if .Changes}}<ul class="stack-help stack-break" data-host-changes>{{range .Changes}}<li>{{.}}</li>{{end}}</ul>{{end}}
   {{if and .Compact .Why}}<p class="stack-help stack-break">{{.Why}}</p>{{end}}
+  {{with .Course.Reason}}<p class="stack-help stack-break" data-host-cause>{{.}}</p>{{end}}
+  {{if .Course.Steps}}{{template "ui/deploy-steps" .Course}}{{end}}
   {{if .Reason}}<p class="stack-help">Reason reported: <span class="stack-mono">{{.Reason}}</span></p>{{end}}
   {{if .Note}}<p class="stack-help">{{.Note}}</p>{{end}}
   {{if .Checks}}<div class="ui-diff" data-host-record-checks>{{template "ui/host-checks" .Checks}}</div>{{else if .Detail}}<p class="stack-help stack-break">{{.Detail}}</p>{{end}}

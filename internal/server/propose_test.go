@@ -75,6 +75,20 @@ func (h *proposeHost) StreamContainerLogs(_ context.Context, in *agentapi.Stream
 	return &logStream{data: []byte("one\n" + logText + "\n")}, nil
 }
 
+type logStream struct {
+	grpc.ClientStream
+	data []byte
+}
+
+func (s *logStream) Recv() (*agentapi.StreamContainerLogsResponse, error) {
+	if s.data == nil {
+		return nil, io.EOF
+	}
+	out := &agentapi.StreamContainerLogsResponse{Data: s.data}
+	s.data = nil
+	return out, nil
+}
+
 type proposeStream struct {
 	grpc.ClientStream
 	h *proposeHost

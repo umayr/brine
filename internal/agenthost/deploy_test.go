@@ -44,6 +44,7 @@ type fakeDeployer struct {
 	slow         bool  // Status waits for its context to end
 	ignoreCancel bool  // Apply keeps going when its context ends
 	saved        []host.SnapshotRecord
+	output       map[string][]host.FailedOutput // of a request, by its ID
 }
 
 func (f *fakeDeployer) Snapshots(context.Context, string) ([]host.SnapshotRecord, error) {
@@ -130,6 +131,8 @@ func (f *fakeDeployer) record(id string) (host.Result, error) {
 	}
 	return host.Result{}, &host.Error{Reason: host.ReasonNotFound}
 }
+
+func (f *fakeDeployer) FailedOutput(id string) []host.FailedOutput { return f.output[id] }
 
 func (f *fakeDeployer) Status(ctx context.Context, id string) (host.Result, error) {
 	if f.slow {
@@ -539,6 +542,44 @@ func TestFenceAndAcknowledgeKeepDillsAnswers(t *testing.T) {
 	missing, err := c.Status(t.Context(), &agentapi.StatusRequest{RequestId: strings.Repeat("a", 32)})
 	if err != nil || missing.GetAnswer().GetRefusal().GetReason() != "not_found" {
 		t.Fatalf("status: %v %v", missing, err)
+	}
+}
+
+// The steps of a request and the last output of what failed reach Brine as Dill
+// has them: a step that ended nowhere has no end, and lines that cannot be shown
+// are not lines that are missing.
+func TestStepsAndFailedOutputKeepDillsAnswers(t *testing.T) {
+	c, fake, _, _ := deploying(t)
+	at, code := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC), 137
+	web := host.Resource{Kind: host.Container, Name: "app-web", Service: "web"}
+	fake.results[requestID] = host.Result{RequestID: requestID, Outcome: host.OutcomeRunning, Steps: []host.Step{
+		{Kind: host.StepChecking, State: host.StepDone, Start: at, End: at.Add(time.Second)},
+		{Kind: host.StepWaiting, Resource: web, State: host.StepFailed, Start: at, End: at, Cause: host.ReasonOutOfMemory, ExitCode: &code},
+		{Kind: host.StepReturning, Resource: web, State: host.StepRunning, Start: at},
+	}}
+	fake.output = map[string][]host.FailedOutput{requestID: {{Resource: web, Lines: []string{"boot"}}, {Resource: web, Unavailable: true}}}
+
+	status, err := c.Status(t.Context(), &agentapi.StatusRequest{RequestId: requestID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps := status.GetAnswer().GetResult().GetSteps()
+	if len(steps) != 3 || steps[0].Resource != nil || steps[0].ExitCode != nil || !steps[0].GetEnd().AsTime().Equal(at.Add(time.Second)) {
+		t.Fatalf("steps: %v", steps)
+	}
+	if s := steps[1]; s.GetCause() != "out_of_memory" || s.GetExitCode() != 137 || s.GetResource().GetService() != "web" || s.GetState() != "failed" {
+		t.Fatalf("the failed step: %v", s)
+	}
+	if s := steps[2]; s.End != nil || s.GetKind() != "returning" || s.GetState() != "running" {
+		t.Fatalf("the present step: %v", s)
+	}
+
+	said, err := c.FailedOutput(t.Context(), &agentapi.FailedOutputRequest{RequestId: requestID})
+	if err != nil || len(said.GetOutputs()) != 2 || said.GetOutputs()[0].GetLines()[0] != "boot" || !said.GetOutputs()[1].GetUnavailable() {
+		t.Fatalf("output: %v %v", said, err)
+	}
+	if other, err := c.FailedOutput(t.Context(), &agentapi.FailedOutputRequest{RequestId: strings.Repeat("a", 32)}); err != nil || len(other.GetOutputs()) != 0 {
+		t.Fatalf("another request: %v %v", other, err)
 	}
 }
 
