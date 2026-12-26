@@ -46,7 +46,6 @@ type backupPageData struct {
 	Settings       BackupSettings
 	Schedule       string
 	Unavailable    bool
-	Last           *backupRow
 	Rows           []backupRow
 	CanRun         bool
 	DisabledReason string
@@ -129,9 +128,6 @@ func (h *backupPages) backupPage(r *http.Request) *backupPageData {
 		return data
 	}
 	data.Rows = backupRows(records)
-	if len(data.Rows) > 0 {
-		data.Last = &data.Rows[0]
-	}
 	return data
 }
 

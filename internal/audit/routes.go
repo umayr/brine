@@ -66,8 +66,7 @@ var Routes = map[string]Rule{
 	"POST /web/stacks/{name}/logs/save": {"stack.logs.save", []string{"name"}},
 
 	// Checks for newer images.
-	"POST /settings/updates/checks":           {"settings.image-updates", nil},
-	"POST /settings/updates/wait":             {"settings.update-wait", nil},
+	"POST /settings/updates":                  {"settings.image-updates", nil},
 	"POST /settings/general/brought-in":       {"settings.brought-in", nil},
 	"POST /web/stacks/{name}/updates":         {"stack.updates.check", []string{"name"}},
 	"POST /web/stacks/{name}/version":         {"stack.image.version", []string{"name"}},

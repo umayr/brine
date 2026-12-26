@@ -88,7 +88,7 @@ func TestImageUpdatesRefuseWithoutTheOwner(t *testing.T) {
 	checker := deployOnce(t, r)
 	cookie := map[string]string{"Cookie": r.session["Cookie"]}
 	wrong := map[string]string{"Cookie": r.session["Cookie"], "X-CSRF-Token": "nope"}
-	for _, path := range []string{"/web/stacks/web/updates", "/api/stacks/web/updates", "/settings/updates/checks"} {
+	for _, path := range []string{"/web/stacks/web/updates", "/api/stacks/web/updates", "/settings/updates"} {
 		for name, header := range map[string]map[string]string{"nobody": nil, "no csrf": cookie, "wrong csrf": wrong} {
 			if w := r.do("POST", path, header, nil); w.Code == 200 || w.Code == 204 {
 				t.Fatalf("%s %s: %d", name, path, w.Code)
@@ -98,7 +98,7 @@ func TestImageUpdatesRefuseWithoutTheOwner(t *testing.T) {
 	if w := r.do("GET", "/api/stacks/web/updates", nil, nil); w.Code == 200 {
 		t.Fatal(w.Code)
 	}
-	if w := r.do("POST", "/settings/updates/checks", hostsBearer(), nil); w.Code != 403 {
+	if w := r.do("POST", "/settings/updates", hostsBearer(), map[string][]string{"days": {"0"}}); w.Code != 403 {
 		t.Fatal("the token changes the setting", w.Code)
 	}
 	if w := r.post("/web/stacks/nosuch/updates", nil); w.Code != 404 {
@@ -107,14 +107,14 @@ func TestImageUpdatesRefuseWithoutTheOwner(t *testing.T) {
 	if len(r.host.Checked) != 0 || !checker.Enabled() {
 		t.Fatal("a refused request did something", r.host.Checked)
 	}
-	if w := r.post("/settings/updates/checks", nil); w.Code != 204 || checker.Enabled() {
-		t.Fatal("off", w.Code)
+	if w := r.post("/settings/updates", map[string][]string{"days": {"0"}}); !strings.Contains(w.Body.String(), "Saved.") || checker.Enabled() {
+		t.Fatal("off", w.Code, w.Body.String())
 	}
 	body := r.do("GET", "/settings/updates", r.session, nil).Body.String()
 	if !strings.Contains(body, `id="image-updates"`) || strings.Contains(body, `aria-describedby="image-updates-help" checked`) {
 		t.Fatal(body)
 	}
-	if w := r.post("/settings/updates/checks", map[string][]string{"enabled": {"on"}}); w.Code != 204 || !checker.Enabled() {
+	if w := r.post("/settings/updates", map[string][]string{"enabled": {"on"}, "days": {"0"}}); !strings.Contains(w.Body.String(), "Saved.") || !checker.Enabled() {
 		t.Fatal("on", w.Code)
 	}
 }

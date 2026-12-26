@@ -10,7 +10,7 @@ Select `--format json` (default `text`; `config`, `caps` and `catalog` default t
 |---|---|
 | `version` | `{"version":"…"}` |
 | `caps` | adapter limits object |
-| `config` | resolved recipe, also `--format yaml`; JSON has no trailing newline. Env values are `[redacted]` unless `--show-env`; other fields may be sensitive |
+| `config` | resolved recipe (`engine` only if it names one), also `--format yaml`; JSON has no trailing newline. Env values are `[redacted]` unless `--show-env`; other fields may be sensitive |
 | `images` | `[{service,image}]`, sorted |
 | `volumes` | `["name"]` |
 | `ps` | `[{name,id,state,status,image,ports}]`; a failed lookup is `state:"error"` with the message in `status`, not necessarily a failing exit; `ports` may be null |
@@ -39,7 +39,7 @@ Select `--format json` (default `text`; `config`, `caps` and `catalog` default t
 ```
 
 - `kind`: `create`, `recreate`, `restart`, `remove`, `noop`. `diffs` may be null or empty. `summary` has `restart` only when nonzero.
-- Optional, at the top level: `volumes` and `networks` (`{name,action}`), `hooks` (`{phase,job,services,manual?}`), `snapshots` (services with a snapshot block that would be replaced on another image), `orphans` (`plan` only: containers `up` keeps; not in `changes`, `summary` or the exit status. `diff` lists them as `remove`).
+- Optional, at the top level: `engine` (the one that was taken, when the recipe names none), `volumes` and `networks` (`{name,action}`), `hooks` (`{phase,job,services,manual?}`), `snapshots` (services with a snapshot block that would be replaced on another image), `orphans` (`plan` only: containers `up` keeps; not in `changes`, `summary` or the exit status. `diff` lists them as `remove`).
 - Optional, in a change: `keptVolumes` (`{name,target}`, the anonymous volumes a recreated container keeps).
 - Env diffs never carry values: `[redacted]`, or `[unset]` for a key missing live.
 - `plan` exits 1 if anything would change; `diff` exits 0.

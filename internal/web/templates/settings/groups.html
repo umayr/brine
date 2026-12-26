@@ -1,25 +1,18 @@
 {{template "layout.html" .}}
 {{define "title"}}Groups — Brine{{end}}
 {{define "content"}}
-<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "groups" "SSO" .SSO)}}<div class="ui-settings-body">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "groups")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Groups</h1></div>
-  <p class="set-lead">Stacks that belong together, in the order they start.</p>
-  {{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The groups cannot be read.</span>{{template "ui/alert-end"}}
+  {{if .Unreadable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Groups not readable" "Role" "alert")}}
   {{else}}
-  <section class="set-section" aria-label="Saved groups">
-    {{range .Groups}}{{template "group-card" .}}{{else}}<p class="set-empty">No groups.</p>{{end}}
+  <section aria-label="Saved groups">
+    {{range .Groups}}{{template "group-card" .}}{{else}}<p>Stacks that belong together, in the order they start.</p>{{end}}
   </section>
-  <section class="set-section" aria-labelledby="groups-add">
+  <section aria-labelledby="groups-add">
     <h2 id="groups-add" class="ui-section-title">Add a group</h2>
-    <form class="ui-form" hx-post="/settings/groups" hx-target="#group-new-result">
-      {{template "ui/row" (dict "For" "group-new-name" "Label" "Name")}}
-      <input class="ui-input" id="group-new-name" name="name" maxlength="60" required autocomplete="off">
-      {{template "ui/row-end"}}
-      {{template "ui/row" (dict "For" "group-new-note" "Label" "Note")}}
-      <textarea class="ui-textarea" id="group-new-note" name="note" rows="2" maxlength="300" placeholder="Optional"></textarea>
-      {{template "ui/row-end"}}
-      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Add</button></div>
-      <div id="group-new-result" class="ui-form-wide" role="status" aria-live="polite"></div>
+    <form hx-post="/settings/groups" hx-target="#group-new-result">
+      {{template "group-name" (dict "ID" "group-new" "Name" "" "Note" "")}}
+      {{template "ui/save" (dict "Label" "Add" "Answer" "group-new-result")}}
     </form>
   </section>
   {{end}}

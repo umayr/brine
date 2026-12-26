@@ -7,7 +7,7 @@ type settingsPage struct{ Group, ID, Label, Href string }
 // settingsSections is in menu order, the pages of a group together.
 var settingsSections = []settingsPage{
 	{"This browser", "appearance", "Appearance", "/settings"},
-	{"This browser", "live-updates", "Live Updates", "/settings/live-updates"},
+	{"This browser", "live-updates", "Live updates", "/settings/live-updates"},
 	{"This browser", "logs", "Logs", "/settings/logs"},
 	{"Access", "people", "People", "/settings/people"},
 	{"Access", "tokens", "API tokens", "/settings/tokens"},
@@ -23,7 +23,7 @@ var settingsSections = []settingsPage{
 	{"Stacks", "files", "Files", "/settings/files"},
 	{"Watching", "alerts", "Alerts", "/settings/alerts"},
 	{"Watching", "webhooks", "Webhooks", "/settings/webhooks"},
-	{"Watching", "metrics-history", "Metrics History", "/settings/metrics-history"},
+	{"Watching", "metrics-history", "Metrics history", "/settings/metrics-history"},
 	{"Watching", "audit", "Audit log", "/settings/audit"},
 	{"Brine", "general", "General", "/settings/general"},
 	{"Brine", "backup", "Backup", "/settings/backup"},
@@ -40,16 +40,11 @@ type settingsMenuView struct {
 }
 
 // settingsMenu is the menu beside the page at. An account that is not an owner
-// has its browser's pages, and its API tokens if a person signed in. People is
-// there only with a sign-in provider.
-func settingsMenu(at string, owner, sso, person bool) settingsMenuView {
+// has its browser's pages, and its API tokens if a person signed in.
+func settingsMenu(at string, owner, person bool) settingsMenuView {
 	var view settingsMenuView
 	for _, p := range settingsSections {
-		shown := p.ID != "people" || sso
-		if !owner {
-			shown = p.Group == "This browser" || p.ID == "tokens" && person
-		}
-		if !shown {
+		if !owner && p.Group != "This browser" && (p.ID != "tokens" || !person) {
 			continue
 		}
 		if p.ID == at {

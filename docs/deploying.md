@@ -122,7 +122,7 @@ since they are named for the app. Confirming does nothing to them.
 
 ### What these stacks start with
 
-**Settings → General → Apps brought in** holds whether an automatic deploy that
+**Settings → General → Stacks made from running apps** holds whether an automatic deploy that
 fails is [rolled back](going-back.md#rollback) (on) and an
 [update rule](#updates-by-themselves) (off: nothing changes by itself). The review
 shows the same choice, and changes there are for those stacks only.
@@ -518,7 +518,7 @@ Under the stack's name, beside **Compared**:
 | A secret file changed since the last deploy | Only secret files differ, in a stack where Brine writes at least one; Dill does not say which changed, or by whom |
 | No: why | Variables or engine changed, files gone, a request is open, or after a stop |
 
-It is checked when the page opens, under Live Updates (at most every 30
+It is checked when the page opens, under Live updates (at most every 30
 seconds), and with **Refresh**.
 
 ## Brine's own host
@@ -536,7 +536,8 @@ its files](source-history.md). Brine keeps the 20
 newest finished ones, plus open ones and those still needed for what runs or for
 saved data. An unreadable record blocks deploys until fixed or removed.
 **Activity** and **Attention** show failures and unknown results across stacks;
-if records cannot be read, they say so.
+if records cannot be read, they say so. A record opens in place and says how its
+outcome is known. Of webhook requests, the newest 200 are kept.
 
 Each request is one line, which opens like the one on the Overview. Kept images
 are counted, not listed. Only those who may deploy see the changes, as they show

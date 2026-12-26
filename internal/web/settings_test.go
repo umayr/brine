@@ -29,7 +29,7 @@ func TestAppearanceSettingsRoute(t *testing.T) {
 		`href="/settings" aria-current="page"`,
 		`data-pref="theme:dark"`, `data-pref="density:compact"`, `class="ui-seg"`,
 		`data-reset-appearance`, `role="status"`,
-		"examples, not live observations",
+		`class="ui-section-title">Preview</h2>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("settings missing %q", want)

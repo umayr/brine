@@ -16,7 +16,7 @@ func UseVersion(version string) {
 	SchemaURI = host.SchemaURI()
 }
 
-var amendsSchema = regexp.MustCompile(`(?m)^amends "package://pkg\.ushd\.ca/dill@[0-9.]+#/dill\.pkl"`)
+var amendsSchema = regexp.MustCompile(`(?m)^amends "(?:package://pkg\.ushd\.ca/dill@[0-9.]+#/dill\.pkl|dill:schema@[0-9.]+)"`)
 
 // AmendingNewest is recipe amending the version that a new stack does.
 func AmendingNewest(recipe string) string {

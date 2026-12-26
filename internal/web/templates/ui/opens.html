@@ -6,3 +6,6 @@
      is a .ui-line) and </button>. */ -}}
 {{define "ui/opens"}}{{template "ui/opens-start" .}}<span>{{.Text}}</span></button>{{end}}
 {{define "ui/opens-start"}}<button type="button" class="ui-opens{{if .Row}} ui-opens-row{{end}}" aria-expanded="{{if .Open}}true{{else}}false{{end}}" aria-controls="{{.ID}}"{{with .Attr}} {{.}}{{end}}>{{end}}
+{{/* ui/opens-button: a button that opens a part in place, such as the steps of something that is done outside Brine. ID,
+     Text, optional Open. */ -}}
+{{define "ui/opens-button"}}<button type="button" class="ui-button ui-button-outline" data-opens aria-expanded="{{if .Open}}true{{else}}false{{end}}" aria-controls="{{.ID}}"><span>{{.Text}}</span>{{icon "chevron-down"}}</button>{{end}}

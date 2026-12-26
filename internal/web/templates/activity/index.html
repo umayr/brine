@@ -3,68 +3,46 @@
 {{define "title"}}Activity — Brine{{end}}
 
 {{define "content"}}
-<div class="inv activity" data-activity-view>
-  <div class="ui-head"><h1 id="activity-heading" class="ui-head-title" tabindex="-1">Activity</h1></div>
-  <p class="stack-help activity-lede">Recorded operations from every stack and target, newest first. These are Brine’s own records, not live state: nothing here is checked against a target, and an unknown outcome stays unknown. “Reported OK” means a source reported success; Brine did not verify it. Webhook requests keep only the newest 200. Older operations are not listed.</p>
-  {{range .Problems}}
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "data-activity-unavailable" .Key))}}
-    <b>{{.Label}} unavailable</b>{{template "ui/alert-more"}}
-    <span>{{.Reason}} Records from this source are missing from the list below, which is not the same as no activity.</span>
-  {{template "ui/alert-end"}}
-  {{end}}
-  {{range .Notes}}
-  {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr (printf "data-activity-%s" .State) .Key))}}<b>{{.Label}} off</b>{{template "ui/alert-more"}}<span>{{.Reason}} Nothing is recorded for this source, so it does not appear below. This is not the same as no activity.</span>{{template "ui/alert-end"}}
-  {{end}}
-  {{range .Remarks}}
-  {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-activity-note" .Key))}}
-    <b>{{.Label}}</b>{{template "ui/alert-more"}}<span>{{.Reason}}</span>
-  {{template "ui/alert-end"}}
-  {{end}}
-  <form class="ui-toolbar activity-toolbar" method="get" action="/activity" role="search" aria-label="Filter activity">
-    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Filter activity</span><input type="search" name="q" value="{{.Filter.Q}}" data-filter data-activity-search placeholder="Filter by stack, target or action" title="Typing narrows this page. Press Enter to search every page." autocomplete="off" spellcheck="false">{{template "ui/kbd" "/"}}</label>
-    <label class="activity-select"><span class="sr-only">Stack</span><select name="stack" data-activity-select aria-label="Stack"><option value="">All stacks</option>{{range .Stacks}}<option value="{{.}}"{{if eq . $.Filter.Stack}} selected{{end}}>{{.}}</option>{{end}}</select></label>
-    <label class="activity-select"><span class="sr-only">Target</span><select name="target" data-activity-select aria-label="Target"><option value="">All targets</option>{{range .Targets}}<option value="{{.}}"{{if eq . $.Filter.Target}} selected{{end}}>{{.}}</option>{{end}}</select></label>
-    {{if .Filter.Outcome}}<input type="hidden" name="outcome" value="{{.Filter.Outcome}}">{{end}}
-    <button type="submit" class="ui-button ui-button-outline ui-button-sm">Filter</button>
-    {{if or .Filter.Q .Filter.Stack .Filter.Target .Filter.Outcome}}<a class="ui-button ui-button-ghost ui-button-sm" href="{{.ClearHref}}">Clear filters</a>{{end}}
+<div class="activity" data-activity-view>
+  <h1 id="activity-heading" class="sr-only" tabindex="-1">Activity</h1>
+  <form class="ui-toolbar" method="get" action="/activity" role="search" aria-label="Filter activity" hx-get="/activity" hx-trigger="input delay:300ms, submit" hx-target="#activity-results" hx-select="#activity-results" hx-swap="outerHTML" hx-sync="this:replace">
+    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Filter activity by stack, target or action</span><input type="search" name="q" value="{{.Filter.Q}}" data-filter placeholder="Filter activity" autocomplete="off" spellcheck="false">{{template "ui/kbd" "/"}}</label>
+    <select class="ui-select set-short" name="stack" aria-label="Stack"><option value="">All stacks</option>{{range .Stacks}}<option value="{{.}}"{{if eq . $.Filter.Stack}} selected{{end}}>{{.}}</option>{{end}}</select>
+    {{if gt (len .Targets) 1}}<select class="ui-select set-short" name="target" aria-label="Target"><option value="">All targets</option>{{range .Targets}}<option value="{{.}}"{{if eq . $.Filter.Target}} selected{{end}}>{{.}}</option>{{end}}</select>{{end}}
+    {{with .Filter.Outcome}}<input type="hidden" name="outcome" value="{{.}}">{{end}}
   </form>
-  <div class="ui-chips activity-chips" role="group" aria-label="Filter by outcome">
+  {{with .Problems}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}{{template "ui/opens" (dict "ID" "activity-unread" "Text" (printf "%d source%s not readable" (len .) (or (and (ne (len .) 1) "s") "")))}}{{template "ui/alert-more" "activity-unread"}}{{range .}}<p data-activity-unavailable="{{.Key}}">{{.Label}}: {{.Reason}} What is missing here is not the same as no activity.</p>{{end}}{{template "ui/alert-end"}}{{end}}
+  {{range .Remarks}}{{template "ui/alert" (dict "Level" "unknown" "Text" .Label "Why" .Reason "Role" "status" "Attr" (attr "data-activity-note" .Key))}}{{end}}
+  <div id="activity-results">
+  {{if or .Total .Filter.Any}}<div class="ui-chips activity-chips" role="group" aria-label="Filter by outcome">
     {{range .Chips}}<a class="ui-chip" href="{{.Href}}" data-chip="{{if .Key}}{{.Key}}{{else}}all{{end}}" aria-pressed="{{.Pressed}}">{{.Label}}<span class="ui-chip-count">{{.Count}}</span></a>{{end}}
-  </div>
+    {{if .Filter.Any}}<a class="ui-button ui-button-ghost ui-button-sm" href="/activity">Clear filters</a>{{end}}
+  </div>{{end}}
   {{if .Rows}}
-  <div class="ui-table-wrap">
-  <table class="ui-table ui-table-cards inv-table activity-table" aria-labelledby="activity-heading">
-    <thead><tr><th>When</th><th>Operation</th><th>Stack</th><th>Target</th><th>Source</th><th>By</th><th>Outcome</th></tr></thead>
-    <tbody>
-    {{range .Rows}}
-    <tr class="ui-row" data-row data-href="/activity/{{.ID}}" data-activity-row data-outcome="{{.Outcome}}">
-      <td class="ui-cell-muted" data-l="When">{{if .When.IsZero}}<span class="ui-cell-sub" title="This record keeps no time">Time not recorded</span>{{else}}<span class="relative-time"><time data-relative datetime="{{.When.Format "2006-01-02T15:04:05Z07:00"}}">{{.When.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.When.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}</td>
-      <td class="ui-cell-name"><a href="/activity/{{.ID}}">{{.Action}}</a> <span class="ui-cell-sub">{{.RecordKind}}</span></td>
-      <td data-l="Stack">{{.Stack}}</td>
-      <td class="ui-cell-muted" data-l="Target">{{.Target}}</td>
-      <td class="ui-cell-muted" data-l="Source">{{.Source}}</td>
-      <td class="ui-cell-muted" data-l="By">{{if .Actor}}<bdi>{{.Actor}}</bdi>{{else}}<span class="ui-cell-sub" title="No actor was recorded">Not recorded</span>{{end}}</td>
-      <td class="ui-cell-state" data-l="Outcome">{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}</td>
-    </tr>
+  <ul class="ui-lines record-lines" aria-labelledby="activity-heading">
+    {{range .Rows}}<li class="ui-lines-row ui-line" id="record-{{.ID}}" data-row data-activity-row data-outcome="{{.Outcome}}">
+      {{template "ui/mark" (dict "Kind" (markKind .Tone) "Label" (and (eq .Label "Succeeded") .Label))}}
+      {{template "ui/opens-start" (dict "ID" (printf "more-%s" .ID) "Row" true)}}<span class="ui-lines-says"><b>{{.Stack}}</b> <span>{{.Action}}</span>{{if ne .Label "Succeeded"}} <span class="ui-word ui-word-{{markKind .Tone}}">{{.Label}}</span>{{end}}</span></button>
+      <span class="ui-lines-fig ui-lines-wide">{{if gt (len $.Targets) 1}}{{.Target}}{{end}}</span>
+      <span class="ui-lines-fig ui-lines-wide">{{with .Actor}}<bdi>{{.}}</bdi>{{end}}</span>
+      <span class="ui-lines-fig ui-lines-num">{{if .When.IsZero}}no time{{else}}{{template "stack-time" .When}}{{end}}</span>
+      <div class="ui-lines-more" id="more-{{.ID}}" hidden>
+        <p>{{.Note}}</p>
+        <dl class="ui-lines-facts" data-activity-fields>
+          <div><dt>Outcome</dt><dd>{{.Label}}</dd></div>
+          <div><dt>Record</dt><dd>{{.RecordKind}}</dd></div>
+          <div><dt>Source</dt><dd>{{.Source}}</dd></div>
+          <div><dt>Target</dt><dd>{{.Target}}</dd></div>
+          <div><dt>By</dt><dd>{{if .Actor}}<bdi>{{.Actor}}</bdi>{{else}}not recorded{{end}}</dd></div>
+          {{range .Fields}}<div><dt>{{.Label}}</dt><dd class="ui-mono">{{.Value}}</dd></div>{{end}}
+        </dl>
+        <div class="ui-actions" data-activity-links>{{range .Links}}{{if or $.CanOwn (ne .Href "/settings/webhooks")}}<a class="ui-button ui-button-outline ui-button-sm" href="{{.Href}}">{{.Label}}</a>{{end}}{{end}}</div>
+      </div>
+    </li>
     {{end}}
-    </tbody>
-  </table>
+  </ul>
+  {{template "record-pages" .}}
+  {{else if or .Total (not .Problems)}}<div data-activity-empty>{{template "ui/empty" (dict "Icon" "activity" "Title" (or (and .Total "No matching activity") "No activity"))}}</div>{{end}}
   </div>
-  {{else}}
-  <div class="ui-table-wrap"><div class="ui-empty activity-empty" role="status" data-activity-empty>
-    {{if .Total}}<h2 class="ui-empty-title">No matching activity</h2><p>Nothing in the {{.Total}} recorded operations matches this filter. <a href="{{.ClearHref}}">Clear filters</a></p>
-    {{else if .Problems}}<h2 class="ui-empty-title">Activity could not be read</h2><p>The sources listed above are unavailable, so this list is incomplete. That is not the same as no activity.</p>
-    {{else}}<h2 class="ui-empty-title">No recorded activity</h2><p>The readable sources hold no operation records yet.</p>{{end}}
-  </div></div>
-  {{end}}
-  <div class="inv-foot">
-    <p role="status">{{if .Matching}}Showing {{.From}}–{{.To}} of {{.Matching}}{{if ne .Matching .Total}} matching ({{.Total}} recorded){{end}}{{else}}Showing 0 of {{.Total}} recorded{{end}}</p>
-    {{if .PrevHref}}<a class="ui-button ui-button-outline ui-button-sm" rel="prev" href="{{.PrevHref}}">Newer</a>{{end}}
-    {{if .NextHref}}<a class="ui-button ui-button-outline ui-button-sm" rel="next" href="{{.NextHref}}">Older</a>{{end}}
-  </div>
-  <details class="stack-help activity-sources"><summary>Sources read</summary>
-    <ul>{{range .Sources}}<li data-source="{{.Key}}" data-state="{{.State}}"><strong>{{.Label}}</strong>: {{if eq .State "ok"}}read{{else if eq .State "off"}}off ({{.Reason}}){{else}}unavailable ({{.Reason}}){{end}}</li>{{end}}</ul>
-  </details>
 </div>
-<script src="/static/activity.js" defer></script>
 {{end}}

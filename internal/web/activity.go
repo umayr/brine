@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/url"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -32,9 +31,9 @@ const (
 )
 
 var activityOutcomes = []struct{ Key, Label, Tone string }{
-	{outSucceeded, "Reported OK", "ok"},
+	{outSucceeded, "Succeeded", "ok"},
 	{outFailed, "Failed", "err"},
-	{outUnknown, "Unknown", "unknown"},
+	{outUnknown, "Not known", "unknown"},
 	{outPending, "In progress", "run"},
 	{outRefused, "Refused", "warn"},
 }
@@ -62,7 +61,7 @@ const unknownStack = "(unknown stack)"
 
 type activityField struct{ Label, Value string }
 
-type activityLink struct{ Label, Href, Note string }
+type activityLink struct{ Label, Href string }
 
 // activityRecord is one row. ID is opaque: kind letter plus 32 hex characters,
 // derived from the stored record's identity. When is zero when the store keeps no
@@ -87,12 +86,6 @@ func (a activityRecord) Tone() string { return outcomeTone(a.Outcome) }
 type activitySource struct {
 	Key, Label, State, Reason string
 }
-
-// Kinds: w webhooks, d deploys to hosts.
-var activityIDPattern = regexp.MustCompile(`^[wd]-[0-9a-f]{32}$`)
-
-// validActivityID is checked before any lookup; nothing else reaches a source.
-func validActivityID(id string) bool { return activityIDPattern.MatchString(id) }
 
 func hashID(kind, identity string) string {
 	sum := sha256.Sum256([]byte("brine/activity/v1\x00" + kind + "\x00" + identity))
@@ -172,7 +165,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		}
 		stale := now.Sub(when) > pendingAfter
 		unknown := func(note string) {
-			rec.Outcome, rec.Label, rec.Note = outUnknown, "Unknown", note
+			rec.Outcome, rec.Label, rec.Note = outUnknown, "Outcome not known", note
 		}
 		switch {
 		case r.Fenced:
@@ -187,7 +180,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 			rec.Outcome, rec.Label, rec.Note = outFailed, "Declined", outcomeReason(r)
 		case r.Outcome == hostdeploy.OutcomeUnknown && r.Acknowledged:
 			unknown("Dill reported an unknown outcome and an operator acknowledged it. Acknowledging does not say what happened; inspect the target.")
-			rec.Label = "Unknown (acknowledged)"
+			rec.Label = "Outcome not known, acknowledged"
 		case r.Outcome == hostdeploy.OutcomeUnknown:
 			unknown("Dill reported an unknown outcome. Inspect the target before retrying.")
 		case r.Outcome == hostdeploy.OutcomeRunning || r.Outcome == "" && r.State == hostdeploy.StateSending:
@@ -257,8 +250,8 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		addField(&rec.Fields, "Stack source", r.Source)
 		addField(&rec.Fields, "Source revision", r.Revision)
 		rec.Links = append(rec.Links,
-			activityLink{"History for this stack", stackHref(r.Stack) + "?tab=history", ""},
-			activityLink{"Open stack", stackHref(r.Stack), ""})
+			activityLink{"History for this stack", stackHref(r.Stack) + "?tab=history"},
+			activityLink{"Open stack", stackHref(r.Stack)})
 		out = append(out, rec)
 	}
 	return out
@@ -322,11 +315,11 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 		case "completed":
 			switch r.Outcome {
 			case "success":
-				rec.Outcome, rec.Label, rec.Note = outSucceeded, "Reported success", "The request reported success. Brine did not check the target afterwards."
+				rec.Outcome, rec.Label, rec.Note = outSucceeded, "Succeeded", "The request reported success. Brine did not check the target afterwards."
 			case "failure":
 				rec.Outcome, rec.Label, rec.Note = outFailed, "Failed", "The request reported a failure. Effects may be partial."
 			default:
-				rec.Outcome, rec.Label, rec.Note = outUnknown, "Unknown", "The request finished without a recognised outcome."
+				rec.Outcome, rec.Label, rec.Note = outUnknown, "Outcome not known", "The request finished without a recognised outcome."
 			}
 		case "rejected":
 			rec.Outcome, rec.Label, rec.Note = outRefused, "Refused", "Rejected before anything was started."
@@ -348,7 +341,7 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 		case "cancelled":
 			rec.Outcome, rec.Label, rec.Note = outRefused, "Refused", "Cancelled before it started (trigger changed or revoked)."
 		default:
-			rec.Outcome, rec.Label, rec.Note = outUnknown, "Unknown", "Outcome could not be proved. Inspect the target before retrying."
+			rec.Outcome, rec.Label, rec.Note = outUnknown, "Outcome not known", "Outcome could not be proved. Inspect the target before retrying."
 		}
 		addField(&rec.Fields, "Request ID", r.ID)
 		addField(&rec.Fields, "Operation ID", r.OperationID)
@@ -361,9 +354,9 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 		addField(&rec.Fields, "Target ID", b.TargetID)
 		addField(&rec.Fields, "Received", stamp(r.CreatedAt))
 		addField(&rec.Fields, "Last updated", stamp(r.UpdatedAt))
-		rec.Links = append(rec.Links, activityLink{"Webhook requests", "/settings/webhooks", "Requests that need review are resolved here."})
+		rec.Links = append(rec.Links, activityLink{"Webhook requests", "/settings/webhooks"})
 		if stack != unknownStack {
-			rec.Links = append(rec.Links, activityLink{"Open stack", stackHref(stack), ""})
+			rec.Links = append(rec.Links, activityLink{"Open stack", stackHref(stack)})
 		}
 		out = append(out, rec)
 	}
@@ -398,6 +391,9 @@ func mergeActivity(groups ...[]activityRecord) []activityRecord {
 type activityFilter struct {
 	Q, Stack, Target, Outcome string
 }
+
+// Any says something is filtered.
+func (f activityFilter) Any() bool { return f != activityFilter{} }
 
 func (f activityFilter) match(r activityRecord) bool {
 	if f.Stack != "" && r.Stack != f.Stack {

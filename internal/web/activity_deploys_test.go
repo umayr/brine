@@ -55,7 +55,13 @@ func deploysHarness(t *testing.T, recs ...*hostdeploy.Record) (*activityHarness,
 func deploySource(t *testing.T, a *activityHarness) (activitySnapshot, activitySource) {
 	t.Helper()
 	snap := a.handler.activity.readActivity(t.Context(), time.Now().UTC())
-	return snap, snap.source(srcDeploys)
+	for _, src := range snap.Sources {
+		if src.Key == srcDeploys {
+			return snap, src
+		}
+	}
+	t.Fatal("deploys are no source")
+	return snap, activitySource{}
 }
 
 func deployRecs(snap activitySnapshot) map[string]activityRecord {
@@ -85,7 +91,7 @@ func TestActivityDeploysFromLocalAndPairedStacks(t *testing.T) {
 		t.Fatalf("got %d records, want 2 (reviewed is skipped): %+v", len(got), got)
 	}
 	l, p := got[local.RequestID], got[paired.RequestID]
-	if l.Target != "this host" || l.Stack != "demo" || l.Action != "deploy" || l.Source != "Browser" || !strings.HasPrefix(l.ID, "d-") || !validActivityID(l.ID) {
+	if l.Target != "this host" || l.Stack != "demo" || l.Action != "deploy" || l.Source != "Browser" || !strings.HasPrefix(l.ID, "d-") {
 		t.Errorf("local %+v", l)
 	}
 	if p.Target != "box-one" || p.Stack != "other" || p.Action != "down" || p.Outcome != outFailed {
@@ -130,14 +136,14 @@ func TestActivityDeployOutcomeMapping(t *testing.T) {
 		{"failed", mk("failed", time.Hour, nil), outFailed, "Failed"},
 		{"cancelled", mk("cancelled", time.Hour, nil), outFailed, "Cancelled"},
 		{"declined", mk("declined", time.Hour, nil), outFailed, "Declined"},
-		{"unknown", mk("unknown", time.Hour, nil), outUnknown, "Unknown"},
-		{"acknowledged", mk("unknown", time.Hour, func(r *hostdeploy.Record) { r.Acknowledged = true }), outUnknown, "Unknown (acknowledged)"},
+		{"unknown", mk("unknown", time.Hour, nil), outUnknown, "Outcome not known"},
+		{"acknowledged", mk("unknown", time.Hour, func(r *hostdeploy.Record) { r.Acknowledged = true }), outUnknown, "Outcome not known, acknowledged"},
 		{"fenced", mk("failed", time.Hour, func(r *hostdeploy.Record) { r.Fenced = true }), outRefused, "Fenced"},
 		{"running", mk("running", time.Minute, nil), outPending, "In progress"},
-		{"stale running", mk("running", 3*time.Hour, nil), outUnknown, "Unknown"},
+		{"stale running", mk("running", 3*time.Hour, nil), outUnknown, "Outcome not known"},
 		{"sending", mk("", time.Minute, nil), outPending, "In progress"},
-		{"stale sending", mk("", 3*time.Hour, nil), outUnknown, "Unknown"},
-		{"sending without sent time", mk("", 0, func(r *hostdeploy.Record) { r.SentAt = nil; r.CreatedAt = time.Now().Add(-3 * time.Hour) }), outUnknown, "Unknown"},
+		{"stale sending", mk("", 3*time.Hour, nil), outUnknown, "Outcome not known"},
+		{"sending without sent time", mk("", 0, func(r *hostdeploy.Record) { r.SentAt = nil; r.CreatedAt = time.Now().Add(-3 * time.Hour) }), outUnknown, "Outcome not known"},
 	}
 	now := time.Now().UTC()
 	for _, c := range cases {
@@ -195,7 +201,7 @@ func TestActivityDeploysUnavailableWhenTheirFolderCannotBeRead(t *testing.T) {
 	}
 }
 
-func TestActivityDeployDetailRenders(t *testing.T) {
+func TestActivityDeployOpensToItsRecord(t *testing.T) {
 	rec := hosttest.Record("h1", "up", "unknown", "workspace", hosttest.RevID(4), time.Hour, "")
 	rec.Reason = "agent went away"
 	rec.Acknowledged = true
@@ -205,18 +211,15 @@ func TestActivityDeployDetailRenders(t *testing.T) {
 	if !ok {
 		t.Fatal("record missing")
 	}
-	w := a.session("/activity/" + r.ID)
+	w := a.session("/activity?target=box-one")
 	body := w.Body.String()
 	if w.Code != 200 {
 		t.Fatalf("status %d: %s", w.Code, body)
 	}
-	for _, want := range []string{"Stack action", "box-one", "agent went away", rec.RequestID, "Unknown (acknowledged)", "/stacks/demo?tab=history"} {
+	for _, want := range []string{"Stack action", "box-one", "agent went away", rec.RequestID, "Outcome not known, acknowledged", `id="record-` + r.ID + `"`, "/stacks/demo?tab=history"} {
 		if !strings.Contains(body, want) {
-			t.Errorf("detail lacks %q", want)
+			t.Errorf("the record lacks %q", want)
 		}
-	}
-	if w := a.session("/activity?target=box-one"); !strings.Contains(w.Body.String(), "/activity/"+r.ID) {
-		t.Error("list does not show the deploy")
 	}
 }
 

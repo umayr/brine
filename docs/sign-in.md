@@ -21,7 +21,7 @@ The first factor asks for your password, counts once it was used successfully, a
 ends your other sessions. It gives **ten recovery codes**, each good for one
 sign-in, shown once. Every later change asks for a factor or a recovery code.
 
-**The local login must have one** makes a sign-in without a factor open only the
+**Require a second factor** makes a sign-in without a factor open only the
 page that adds one.
 
 After the password there are five minutes and five tries, then the sign-in starts

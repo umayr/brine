@@ -142,6 +142,18 @@ func TestRowPartial(t *testing.T) {
 	assertPart(t, renderPart(t, "ui/row", map[string]any{"For": "theme", "Label": "Theme", "Group": true}), []string{`<span id="theme-label">Theme</span>`}, []string{"<label", "ui-opens"})
 }
 
+func TestSaveAndFlagPartials(t *testing.T) {
+	assertPart(t, renderPart(t, "ui/save", map[string]any{"Label": "Add", "Answer": "git-result"}),
+		[]string{`>Add</button>`, `id="git-result" role="status"`}, []string{"ui-alert"})
+	assertPart(t, renderPart(t, "ui/save", map[string]any{}), []string{`>Save</button>`}, []string{"ui-save-answer"})
+	assertPart(t, renderPart(t, "ui/save", map[string]any{"Error": "Wrong password."}),
+		[]string{"ui-alert-wrong", "Wrong password.", `tabindex="-1" autofocus`}, []string{"hidden"})
+	assertPart(t, renderPart(t, "ui/save", map[string]any{"Title": "Allow it", "Ask": "Allow it?", "AskIf": "[name=on]"}),
+		[]string{`data-confirm-title="Allow it" data-confirm="Allow it?" data-confirm-if="[name=on]"`}, nil)
+	assertPart(t, renderPart(t, "ui/flag", map[string]any{"Label": "Alerts", "Line": "--webhooks-enabled"}),
+		[]string{`<span class="sr-only">Alerts: </span><span>Off</span>`, `aria-expanded="false" aria-controls="alerts-off"`, `id="alerts-off" hidden`, "<code>--webhooks-enabled</code>", "data-copy"}, nil)
+}
+
 func TestNoticeLevel(t *testing.T) {
 	for _, tc := range []struct{ tone, title, want string }{
 		{"error", "Deploy failed", "wrong"},

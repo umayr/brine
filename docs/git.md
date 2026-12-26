@@ -106,11 +106,12 @@ the difference, a commit message and **Commit and push**.
 
 ## Files that stacks share
 
-A stack in a folder of its repository can import `.pkl` files from the rest of it:
+A stack in a folder of its repository can import `.pkl` files from the rest of it
+([more on such files, and templates](../dill/docs/recipe.md#files-that-recipes-share)):
 
 ```pkl
 // shared/web.pkl
-import "package://pkg.ushd.ca/dill@0.43.0#/dill.pkl"
+import "dill:schema" as dill
 
 function app(name: String, port: Int, inside: Int): dill.Service = new {
   image = name
@@ -122,7 +123,7 @@ function app(name: String, port: Int, inside: Int): dill.Service = new {
 
 ```pkl
 // blog/compose.pkl
-amends "package://pkg.ushd.ca/dill@0.43.0#/dill.pkl"
+amends "dill:schema@0.43.0"
 import "../shared/web.pkl"
 
 config {

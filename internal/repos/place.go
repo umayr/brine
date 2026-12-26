@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/umayr/brine/internal/durable"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/store"
 )
@@ -451,7 +452,7 @@ func (s *Service) take(ctx context.Context, review *PlaceReview, by string) erro
 		err = s.save(review.stage, r)
 	}
 	if err == nil {
-		unix.Sync() // all of it is on the disk before it counts
+		durable.Everything() // all of it is on the disk before it counts
 		err = os.Rename(review.stage, s.next(r.ID))
 	}
 	if err != nil {

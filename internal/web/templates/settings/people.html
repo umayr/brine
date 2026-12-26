@@ -2,43 +2,54 @@
 
 {{define "title"}}People — Brine{{end}}
 {{define "content"}}
-<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "people" "SSO" .SSO)}}<div class="ui-settings-body">
-  <div class="ui-head"><h1 class="ui-head-title">People</h1></div>
-  <p class="set-lead">{{if .Groups}}Roles come from your provider’s groups.{{else}}A new person has no access until you give a role.{{end}} Disable stops a person at once.</p>
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "people")}}<div class="ui-settings-body">
+  <div class="ui-head"><h1 class="ui-head-title">People</h1><span class="ui-head-spacer"></span>{{if .BrowserSession}}{{template "ui/opens-button" (dict "ID" "let-in" "Text" "Let others in")}}{{end}}</div>
   {{if not .BrowserSession}}
-  <p class="ui-note">Sign in with a browser session to manage people.</p>
-  {{else if .Unreadable}}
-  {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>people.json cannot be read, so nobody can sign in through the provider. It was not changed. Repair it and restart Brine.</span>{{template "ui/alert-end"}}
+  <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to manage people.{{else}}Sign-in is off, so everyone who reaches Brine is the owner.{{end}}</p>
   {{else}}
-  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}{{end}}
-  {{if .Done}}{{template "ui/okline" .Done}}{{end}}
+  <div class="set-steps" id="let-in" hidden>
+    {{if .SSO}}
+    <p>They sign in with your provider on Brine's sign-in page. {{if .Groups}}Their role comes from the provider's groups.{{else}}They have no access until you give them a role here.{{end}}</p>
+    {{else}}
+    <p>Others sign in through your own provider, such as Authelia, Authentik or Keycloak. <code>docs/sign-in.md</code> has the steps for each.</p>
+    <ol>
+      <li><p>Add Brine there as a client, with the address people open Brine at and this path as the redirect:</p>{{template "ui/copy" (dict "Text" "/login/oidc/callback" "What" "the path")}}</li>
+      <li><p>Put the client secret in a file only Brine can read.</p></li>
+      <li>{{template "ui/start-with" "--public-url https://brine.example.com --oidc-issuer https://auth.example.com --oidc-client-id brine --oidc-client-secret-file /run/secrets/brine-oidc"}}</li>
+      <li><p>Give each person a role here, once they have signed in.</p></li>
+    </ol>
+    {{end}}
+  </div>
+  {{template "ui/answer" .}}
+  {{if .Unreadable}}{{template "ui/alert" (dict "Level" "wrong" "Text" "People not readable" "Why" "Nobody can sign in through the provider while people.json cannot be read. It was not changed. Repair it and restart Brine." "Role" "alert")}}{{end}}
   {{if .Confirm}}
-  <section class="set-section" aria-labelledby="confirm-owner">
+  <section aria-labelledby="confirm-owner">
     <h2 id="confirm-owner" class="ui-section-title">Make {{.Confirm}} an owner</h2>
     {{template "person-who" .ConfirmWho}}
-    <form class="ui-form" method="post" action="/settings/people/role">
+    <form method="post" action="/settings/people/role">
       <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="handle" value="{{.Confirm}}"><input type="hidden" name="subject" value="{{.ConfirmWho.Subject}}"><input type="hidden" name="role" value="owner">
-      <label for="person-password">{{if .Person}}Owner password{{else}}Current password{{end}}</label>
+      {{template "ui/row" (dict "For" "person-password" "Label" (or (and .Person "Owner password") "Current password"))}}
       <input class="ui-input" id="person-password" name="password" type="password" autocomplete="current-password" required autofocus>
-      <div class="ui-form-actions"><button class="ui-button ui-button-primary" type="submit">Give owner role</button>{{if .Person}} <a class="ui-button ui-button-outline" href="/login/oidc?again=1&amp;next=/settings/people">Sign in again</a>{{end}}</div>
+      {{template "ui/row-end"}}
+      <div class="ui-save"><button class="ui-button ui-button-primary" type="submit">Give owner role</button>{{if .Person}} <a class="ui-button ui-button-outline" href="/login/oidc?again=1&amp;next=/settings/people">Sign in again</a>{{end}}</div>
     </form>
   </section>
   {{end}}
   <table class="ui-table ui-table-cards">
     <thead><tr><th>Person</th><th>Role</th><th>Seen</th><th><span class="sr-only">Action</span></th></tr></thead>
     <tbody>
-    <tr class="ui-row"><td class="ui-cell-name">{{.Owner}}<div class="ui-cell-sub">Local password</div></td><td data-l="Role">owner</td><td data-l=""></td><td></td></tr>
-    {{range .People}}<tr class="ui-row">
-      <td class="ui-cell-name">{{.Handle}}{{if .Name}}<div class="ui-cell-sub">{{.Name}}</div>{{end}}{{template "person-who" .}}</td>
-      <td data-l="Role">{{if $.Groups}}{{or .Role "no access"}}{{if .Disabled}} · disabled{{end}}{{else if .Disabled}}{{or .Role "no access"}} · disabled{{else}}<form class="set-actions-inline" method="post" action="/settings/people/role"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><input type="hidden" name="subject" value="{{.Subject}}"><select class="ui-select" name="role" aria-label="Role of {{.Handle}}" required>{{if .Waiting}}<option value="" selected>no access</option>{{end}}<option value="viewer"{{if eq .Role "viewer"}} selected{{end}}>viewer</option><option value="deployer"{{if eq .Role "deployer"}} selected{{end}}>deployer</option><option value="owner"{{if eq .Role "owner"}} selected{{end}}>owner</option></select><button class="ui-button ui-button-outline ui-button-sm" aria-label="Save role of {{.Handle}}">Save</button></form>{{end}}</td>
+    <tr class="ui-row"><td class="ui-cell-name">{{.Owner}}<div class="ui-cell-sub">Local password</div></td><td data-l="Role">owner</td><td></td><td></td></tr>
+    {{range $i, $p := .People}}{{with $p}}{{$who := printf "person-%d" $i}}<tr class="ui-row">
+      <td class="ui-cell-name">{{template "ui/opens" (dict "ID" $who "Text" .Handle)}}{{if and .Email (not .Verified)}}<div class="ui-cell-sub">{{template "ui/mark" (dict "Kind" "unknown")}} E-mail not verified</div>{{end}}<div id="{{$who}}" hidden>{{with .Name}}<div class="ui-cell-sub">{{.}}</div>{{end}}{{template "person-who" .}}</div></td>
+      <td data-l="Role">{{if or $.Groups .Disabled}}{{or .Role "no access"}}{{if .Disabled}} · disabled{{end}}{{else}}<form class="set-item-acts" method="post" action="/settings/people/role"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><input type="hidden" name="subject" value="{{.Subject}}"><select class="ui-select set-short" name="role" aria-label="Role of {{.Handle}}" required>{{if .Waiting}}<option value="" selected>no access</option>{{end}}<option value="viewer"{{if eq .Role "viewer"}} selected{{end}}>viewer</option><option value="deployer"{{if eq .Role "deployer"}} selected{{end}}>deployer</option><option value="owner"{{if eq .Role "owner"}} selected{{end}}>owner</option></select><button class="ui-button ui-button-outline ui-button-sm" aria-label="Save role of {{.Handle}}">Save</button></form>{{end}}</td>
       <td data-l="Seen" class="stack-nowrap"><time data-relative datetime="{{.SeenISO}}">{{.Seen}}</time><span class="exact-time" hidden>{{.Seen}}</span></td>
-      <td class="ui-cell-act">{{if .Disabled}}<form method="post" action="/settings/people/enable"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><button class="ui-button ui-button-outline ui-button-sm" aria-label="Enable {{.Handle}}">Enable</button></form>{{else if and .Waiting (not $.Groups)}}<form method="post" action="/settings/people/remove"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><button class="ui-button ui-button-outline ui-button-sm" aria-label="Remove {{.Handle}}">Remove</button></form>{{else}}<form method="post" action="/settings/people/disable"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><button class="ui-button ui-button-outline ui-button-sm" aria-label="Disable {{.Handle}}" data-confirm-title="Disable person" data-confirm="Disable {{.Handle}}? Their sessions and tokens stop at once.">Disable</button></form>{{end}}</td>
-    </tr>
-    {{end}}
+      <td class="ui-cell-act">{{if .Disabled}}{{template "person-act" (dict "CSRF" $.CSRF "Handle" .Handle "Act" "enable" "Label" "Enable")}}{{else if and .Waiting (not $.Groups)}}{{template "person-act" (dict "CSRF" $.CSRF "Handle" .Handle "Act" "remove" "Label" "Remove")}}{{else}}{{template "person-act" (dict "CSRF" $.CSRF "Handle" .Handle "Act" "disable" "Label" "Disable" "Title" "Disable person" "Ask" (printf "Disable %s? Their sessions and tokens stop at once." .Handle))}}{{end}}</td>
+    </tr>{{end}}{{end}}
     </tbody>
   </table>
   {{if and .AnyWaiting (not .Groups)}}<form method="post" action="/settings/people/remove-waiting"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="ui-button ui-button-outline ui-button-sm" data-confirm-title="Remove everyone who waits" data-confirm="Remove everyone who has no role yet? They can sign up again.">Remove everyone who waits</button></form>{{end}}
   {{end}}
 </div></div>
 {{end}}
+{{define "person-act"}}<form method="post" action="/settings/people/{{.Act}}"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><button class="ui-button ui-button-outline ui-button-sm" aria-label="{{.Label}} {{.Handle}}"{{if .Ask}} data-confirm-title="{{.Title}}" data-confirm="{{.Ask}}"{{end}}>{{.Label}}</button></form>{{end}}
 {{define "person-who"}}<div class="ui-cell-sub set-who">{{if .Email}}<bdi>{{.Email}}</bdi> · {{if .Verified}}verified{{else}}not verified{{end}}{{else}}no e-mail{{end}}</div><div class="ui-cell-sub set-who">Subject <bdi>{{.Subject}}</bdi></div>{{end}}

@@ -276,7 +276,7 @@ type runListData struct {
 	// Unreadable says the saved runs cannot be read, so none is listed.
 	Unreadable bool
 	Form       runForm
-	// Open shows the new run's form, filled from a group.
+	// Open shows the new run's form.
 	Open bool
 }
 
@@ -346,7 +346,7 @@ func (f runForm) typed(in runInput) runForm {
 }
 
 func (h *runPages) renderRunList(w http.ResponseWriter, r *http.Request, code int, problem string, typed *runInput) {
-	d := &runListData{pageData: h.head(r, "runs"), Error: problem}
+	d := &runListData{pageData: h.head(r, "runs"), Error: problem, Open: typed != nil || r.URL.Query().Has("new")}
 	all, err := h.Runs.List()
 	d.Unreadable = err != nil
 	for _, v := range all {

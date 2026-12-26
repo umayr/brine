@@ -8,7 +8,7 @@ test('shared variables have their own navigation and stack panel shows inheritan
   await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Variables', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Settings', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByText('BRINE_VAR_APP_DOMAIN', { exact: true })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Value for APP_DOMAIN' })).toHaveValue('example.test');
+  await expect(page.getByRole('textbox', { name: 'BRINE_VAR_APP_DOMAIN' })).toHaveValue('example.test');
   await page.goto(`${base}/stacks/homepage?tab=variables`);
   const panel = page.locator('#variables');
   await expect(panel.getByRole('heading', { name: 'Variables' })).toBeVisible();

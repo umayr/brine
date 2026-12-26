@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+
+	"github.com/umayr/brine/internal/durable"
 )
 
 // marker is the file in .git that says Brine's Git is writing in the checkout.
@@ -64,7 +66,7 @@ func holdCheckout(ctx context.Context, repoDir string) (context.Context, func(),
 	if _, err := f.WriteAt([]byte("writing\n"), 0); err != nil {
 		return fail(fmt.Errorf("the checkout cannot be written: %w", err))
 	}
-	if err := f.Sync(); err != nil {
+	if err := durable.Sync(f); err != nil {
 		return fail(fmt.Errorf("the checkout cannot be written: %w", err))
 	}
 	h := &hold{file: f}

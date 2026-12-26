@@ -30,7 +30,7 @@ person reads the plan and deploys it.**
 | Question | Why |
 |---|---|
 | Is Brine running, and at what address? | Otherwise [install it](#install-brine) |
-| Docker or Podman, and which host? | `engine` must match the target; the default is `podman` |
+| Docker or Podman, and which host? | `engine` must match the target; without it, Dill takes the one that answers |
 | Do the stacks live in a Git repository? | Then change them there, in the style of the others |
 | Which Brine version? (the tag of its image) | Use the same one in `amends` and in the commands below |
 | Which host ports are free? | Two containers cannot publish one port |
@@ -54,7 +54,7 @@ Check it with `curl -fsS http://127.0.0.1:8080/api/health`. Then stop: the
 One folder per stack, holding `compose.pkl`:
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.42.0#/dill.pkl"
+amends "dill:schema@0.43.0"
 
 config {
   name = "notes"          // the stack's name in Brine

@@ -64,7 +64,7 @@
 .ui-row-groups { margin-inline-start: var(--space-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
 .ui-tv th.ui-tv-group { text-align: start; color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
 .stacks-group .ui-select { max-width: 12rem; }
-.group-run-links { display: inline-flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
+.group-run-links { display: inline-flex; flex-wrap: wrap; }
 .stacks-group-run { margin: 0 0 var(--space-3); color: var(--text-muted); font-size: var(--font-size-sm); }
 @media (max-width: 680px) {
   .ui-tv th.ui-tv-group { display: block; padding-inline: 0; }

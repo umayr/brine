@@ -73,8 +73,18 @@ for (const [name, text, message] of loud) {
 test('unknown names are marked for every version of Dill\'s schema, not for a schema from elsewhere', () => {
   const text = web('newThing = 1\n      restart = "later"');
   const on = base => messages(text.replace(/^amends ".*"/m, `amends "${base}"`)).length;
-  assert.equal(on('package://pkg.ushd.ca/dill@0.33.0#/dill.pkl'), 2);
+  for (const base of ['package://pkg.ushd.ca/dill@0.33.0#/dill.pkl', 'dill:schema@0.33.0', 'dill:schema']) assert.equal(on(base), 2, base);
   for (const base of ['package://example.com/dill@0.33.0#/dill.pkl', 'https://example.com/dill.pkl', '@dill/dill.pkl']) assert.equal(on(base), 0, base);
+});
+
+test('the short name of the schema is known like its long address', () => {
+  const long = web('mounts { new dill.VolumeMount { volume = "data"; target = "/d"; readonly = true } }').replace(HEAD, `${HEAD}import "package://pkg.ushd.ca/dill@0.33.0#/dill.pkl"\n`);
+  const found = messages(long);
+  assert.equal(found.length, 2, found.join('; '));
+  for (const name of ['dill:schema', 'dill:schema@0.43.0']) {
+    const short = long.replace(/^amends ".*"/, 'amends "dill:schema@0.43.0"').replace(/^import ".*"/m, `import "${name}" as dill`);
+    assert.deepEqual(messages(short), found);
+  }
 });
 
 test('a building block is checked as a service', () => {

@@ -33,6 +33,13 @@
   // Keep working in this tab even if browser storage is disabled or full.
   let preferences = readPreferences();
 
+  // The status bar above a home screen app takes the colour of what is under it, known once the stylesheet is in.
+  function colorBar() {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = getComputedStyle(document.documentElement).getPropertyValue(meta.dataset.from).trim();
+  }
+  window.addEventListener('load', colorBar);
+
   function apply() {
     const dark = preferences.theme === 'dark' || (preferences.theme === 'system' && media.matches);
     const root = document.documentElement;
@@ -40,6 +47,7 @@
     root.dataset.accent = preferences.accent;
     root.dataset.density = preferences.density;
     root.style.colorScheme = dark ? 'dark' : 'light';
+    colorBar();
 
     document.querySelectorAll('[data-pref]').forEach(button => {
       const [property, value] = button.dataset.pref.split(':');

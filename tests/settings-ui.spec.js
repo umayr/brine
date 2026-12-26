@@ -5,7 +5,7 @@ test.skip(!baseURL, 'Read-only fixture required');
 const url = route => new URL(route, baseURL).href;
 const noOverflow = page => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
-test('Live Updates shows the interval only while auto-refresh is on and keeps the 5s default', async ({ page }) => {
+test('Live updates shows the interval only while auto-refresh is on and keeps the 5s default', async ({ page }) => {
   await page.goto(url('/settings/live-updates'));
   const auto = page.getByRole('checkbox', { name: 'Auto-refresh' });
   const interval = page.getByLabel('Refresh interval');
@@ -25,7 +25,7 @@ test('Live Updates shows the interval only while auto-refresh is on and keeps th
   await expect(interval).toHaveValue('30');
 });
 
-test('Live Updates switch is keyboard operable', async ({ page }) => {
+test('Live updates switch is keyboard operable', async ({ page }) => {
   await page.goto(url('/settings/live-updates'));
   const auto = page.getByRole('checkbox', { name: 'Auto-refresh' });
   await auto.focus();
@@ -92,7 +92,7 @@ test('settings rows keep label and control reachable on mobile', async ({ page }
   const toggle = page.getByRole('button', { name: 'Settings', exact: true });
   await toggle.focus();
   await page.keyboard.press('Enter');
-  await expect(links).toHaveCount(20);
+  await expect(links).toHaveCount(21);
   await page.keyboard.press('Tab');
   await expect(links.first()).toBeFocused();
   await page.keyboard.press('Escape');

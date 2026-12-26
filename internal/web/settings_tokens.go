@@ -24,10 +24,10 @@ func (h *accountPages) routes(r router) {
 	r.Post("/drafts/{id}/review", h.draftFindings)
 	r.Post("/drafts/{id}/accept", h.draftAccept)
 	r.Post("/drafts/{id}/discard", h.draftDiscard)
+	r.short.Get("/settings/people", h.settingsPeople)
 	if !h.Auth.OIDCEnabled() {
 		return
 	}
-	r.short.Get("/settings/people", h.settingsPeople)
 	// One route each, so that the audit log names what was done.
 	r.short.Post("/settings/people/role", h.changePerson(auth.GiveRole))
 	r.short.Post("/settings/people/disable", h.changePerson(auth.DisablePerson))

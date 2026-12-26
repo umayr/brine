@@ -1,38 +1,37 @@
 {{template "layout.html" .}}
 {{define "title"}}Catalogs — Brine{{end}}
 {{define "content"}}
-<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "catalogs" "SSO" .SSO)}}<div class="ui-settings-body">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "catalogs")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Catalogs</h1></div>
-  <p class="set-lead">Git repositories of apps, one folder each, beside the ones built into Brine. Add only those you trust.</p>
-  <section class="set-section" aria-labelledby="catalogs-added">
+  {{if .Unreadable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Catalogs not readable" "Role" "alert")}}
+  {{else if .Catalogs}}
+  <section aria-labelledby="catalogs-added">
     <h2 id="catalogs-added" class="ui-section-title">Added</h2>
-    {{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The added catalogs cannot be read.</span>{{template "ui/alert-end"}}
-    {{else}}
-      {{range .Catalogs}}<article class="set-provider">
-        <h3>{{.Address}}</h3>
-        <p>Branch {{.Branch}} · {{.Apps}} {{if eq .Apps 1}}app{{else}}apps{{end}} · fetched {{.Fetched}}</p>
-        {{with .Problem}}<p>{{.}}</p>{{end}}{{range .Broken}}<p>{{.ID}}: {{.Why}}</p>{{end}}
-        {{if $.BrowserSession}}<div>
-          <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-post="/settings/catalogs/{{.ID}}/refresh" hx-target="#catalog-change" aria-label="Refresh {{.Address}}">Refresh</button>
-          <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-post="/settings/catalogs/{{.ID}}/remove" hx-target="#catalog-change" data-ask="Remove catalog" hx-confirm="Remove this catalog? Stacks made from it stay." aria-label="Remove {{.Address}}">Remove</button>
-        </div>{{end}}
-      </article>{{else}}<p class="set-empty">No catalogs added.</p>{{end}}
-    {{end}}
+    {{range .Catalogs}}<article class="set-item">
+      <h3>{{.Address}}</h3>
+      <p>Branch {{.Branch}} · {{.Apps}} {{if eq .Apps 1}}app{{else}}apps{{end}} · fetched {{.Fetched}}</p>
+      {{if $.BrowserSession}}<div class="set-item-acts">
+        <button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/settings/catalogs/{{.ID}}/refresh" hx-target="#catalog-change" aria-label="Refresh {{.Address}}">Refresh</button>
+        <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-post="/settings/catalogs/{{.ID}}/remove" hx-target="#catalog-change" data-ask="Remove catalog" hx-confirm="Remove this catalog? Stacks made from it stay." aria-label="Remove {{.Address}}">Remove</button>
+      </div>{{end}}
+      {{with .Problem}}{{template "ui/alert" (dict "Level" "wrong" "Text" .)}}{{end}}
+      {{range .Broken}}{{template "ui/alert" (dict "Level" "wrong" "Subject" .ID "Text" "not usable" "Why" .Why)}}{{end}}
+    </article>{{end}}
     <div id="catalog-change" role="status" aria-live="polite"></div>
   </section>
+  {{end}}
   {{if not .BrowserSession}}<p class="ui-note">Sign in with a browser session to change catalogs.</p>
   {{else}}
-  <section class="set-section" aria-labelledby="catalogs-add">
+  <section aria-labelledby="catalogs-add">
     <h2 id="catalogs-add" class="ui-section-title">Add a catalog</h2>
-    <form class="ui-form" hx-post="/settings/catalogs" hx-target="#catalog-add-result" hx-disabled-elt="find [type=submit]">
-      {{template "ui/row" (dict "For" "catalog-url" "Label" "Git URL")}}
-      <input class="ui-input ui-mono" id="catalog-url" name="url" required maxlength="2048" placeholder="https://github.com/org/apps.git" autocapitalize="off" spellcheck="false">
+    <form hx-post="/settings/catalogs" hx-target="#catalog-add-result" hx-disabled-elt="find [type=submit]" data-ask="Add catalog" hx-confirm="Its apps then stand beside the ones built into Brine, and a stack made from one runs what it says. Add only a catalog you trust.">
+      {{template "ui/row" (dict "For" "catalog-url" "Label" "Git URL" "Help" "A repository with one folder for each app. A private one uses the credential saved for its host under Git.")}}
+      <input class="ui-input ui-mono" id="catalog-url" aria-describedby="catalog-url-help" name="url" required maxlength="2048" placeholder="https://github.com/org/apps.git" autocapitalize="off" spellcheck="false">
       {{template "ui/row-end"}}
-      {{template "ui/row" (dict "For" "catalog-branch" "Label" "Branch" "Help" "A private repository uses the credential saved for its host under Git.")}}
-      <input class="ui-input ui-mono" id="catalog-branch" aria-describedby="catalog-branch-help" name="branch" value="main" maxlength="255" autocapitalize="off" spellcheck="false">
+      {{template "ui/row" (dict "For" "catalog-branch" "Label" "Branch")}}
+      <input class="ui-input ui-mono" id="catalog-branch" name="branch" value="main" maxlength="255" autocapitalize="off" spellcheck="false">
       {{template "ui/row-end"}}
-      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Add catalog</button></div>
-      <div id="catalog-add-result" class="ui-form-wide" role="status" aria-live="polite"></div>
+      {{template "ui/save" (dict "Label" "Add catalog" "Answer" "catalog-add-result")}}
     </form>
   </section>
   {{end}}

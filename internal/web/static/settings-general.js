@@ -13,19 +13,15 @@
   const errorText = get('error-text');
   const warning = get('warning');
   const warningText = get('warning-text');
-  const token = get('token');
   const regenerate = get('regenerate');
-  const copy = get('copy');
-  const hide = get('hide');
   const status = get('api-status');
   const login = '/login?next=%2Fsettings%2Fgeneral';
-  const masked = token?.textContent;
   let request = null;
   let pending = null;
 
   const confirm = (action, fields = {}) => {
     const [title, message, label] = {
-      update: ['Update sign-in?', 'Confirm your current password to update your sign-in. All browser sessions will be signed out.', 'Update'],
+      update: ['Update sign-in?', 'This signs out every browser session and revokes the metrics key. Your API token stays the same.', 'Update'],
       create_metrics_key: ['Create metrics key?', 'Any earlier metrics key stops working.', 'Create key'],
       revoke_metrics_key: ['Revoke metrics key?', 'Prometheus can no longer read /metrics with it.', 'Revoke key'],
       regenerate: ['Regenerate API token?', 'The old token stops working immediately. Update any scripts or integrations that use it.', 'Regenerate'],
@@ -41,17 +37,25 @@
     dialog.showModal();
   };
 
-  const setToken = (value) => {
-    if (!token) return;
-    token.textContent = value || masked;
-    if (value) token.removeAttribute('aria-label');
-    else token.setAttribute('aria-label', 'Token hidden');
-    copy.hidden = hide.hidden = !value;
+  // A key that was just made: shown until it is hidden or the page is left.
+  const secret = (box) => {
+    const show = (value) => {
+      if (!box) return;
+      const copy = box.querySelector('[data-copy]');
+      box.querySelector('code').textContent = copy.dataset.copy = value;
+      copy.querySelector('span').textContent = 'Copy';
+      box.hidden = !value;
+      if (value) copy.focus();
+    };
+    box?.querySelector('[data-hide]').addEventListener('click', () => { show(''); box.closest('.ui-field-row').querySelector('.ui-button').focus(); });
+    return show;
   };
+  const setToken = secret(get('token'));
+  const showKey = secret(get('key'));
 
   if (update) {
     const updateAvailability = () => {
-      update.disabled = (username.readOnly || username.value === username.defaultValue)
+      update.disabled = (!username || username.value === username.defaultValue)
         && !newPassword?.value && !confirmPassword?.value;
     };
     signin.addEventListener('input', updateAvailability);
@@ -64,7 +68,7 @@
         return;
       }
       const fields = {};
-      if (!username.readOnly && username.value !== username.defaultValue) fields.username = username.value;
+      if (username && username.value !== username.defaultValue) fields.username = username.value;
       if (newPassword?.value) fields.new_password = newPassword.value;
       if (Object.keys(fields).length) confirm('update', fields);
     });
@@ -73,29 +77,17 @@
     }
   }
 
-  if (token) {
+  if (regenerate) {
     regenerate.disabled = false;
     regenerate.addEventListener('click', () => confirm('regenerate'));
-    hide.addEventListener('click', () => { setToken(''); regenerate.focus(); });
-    copy.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.writeText(token.textContent);
-        status.textContent = 'Token copied.';
-      } catch {
-        status.textContent = 'Couldn’t copy automatically. Select the token to copy it.';
-      }
-    });
   }
   const createKey = get('create-key');
   const revokeKey = get('revoke-key');
-  const keySecret = get('key-secret');
-  function clearSecret() { if (keySecret) { keySecret.querySelector('code').textContent = ''; keySecret.hidden = true; } }
   function setKey(value) {
-    clearSecret();
-    if (value) { keySecret.querySelector('code').textContent = value; keySecret.hidden = false; }
     if (createKey) createKey.textContent = value ? 'Replace key' : 'Create key';
     revokeKey.hidden = !value;
     get('key-status').textContent = value ? 'Key created.' : 'Key revoked.';
+    showKey(value || '');
   }
   // With /metrics off there is no Create key, only Revoke for a key made earlier.
   if (revokeKey) {
@@ -105,10 +97,9 @@
       createKey.disabled = false;
       createKey.addEventListener('click', () => confirm('create_metrics_key'));
     }
-    keySecret.querySelector('button').addEventListener('click', clearSecret);
   }
   window.addEventListener('pagehide', () => {
-    clearSecret();
+    showKey('');
     pending?.abort();
     setToken('');
     if (dialog.open) dialog.close();
@@ -172,8 +163,7 @@
         setKey(result.token);
       } else if (result.token) {
         setToken(result.token);
-        status.textContent = 'Token regenerated. The old token no longer works.';
-        copy.focus();
+        status.textContent = 'Token regenerated.';
       }
     } catch {
       if (flight.signal.aborted) return;

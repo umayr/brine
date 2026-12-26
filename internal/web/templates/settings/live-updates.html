@@ -1,19 +1,16 @@
 {{template "layout.html" .}}
-{{define "title"}}Live Updates — Brine{{end}}
+{{define "title"}}Live updates — Brine{{end}}
 {{define "content"}}
-<div class="ui-settings">{{if .CanOwn}}{{template "ui/settings-nav" (dict "At" "live-updates" "SSO" .SSO)}}{{else}}{{template "ui/settings-nav-reader" (dict "At" "live-updates" "Person" .Person)}}{{end}}<div class="ui-settings-body">
+<div class="ui-settings">{{if .CanOwn}}{{template "ui/settings-nav" (dict "At" "live-updates")}}{{else}}{{template "ui/settings-nav-reader" (dict "At" "live-updates" "Person" .Person)}}{{end}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Live updates</h1></div>
-  <p class="set-lead">Choose how often Brine reads the stack list and a stack's containers while you view them. Saved in this browser.</p>
-  <noscript><p class="ui-note">Live update preferences require JavaScript.</p></noscript>
-  {{template "ui/row" (dict "For" "auto-refresh" "Label" "Auto-refresh" "Help" "Refresh the visible inventory automatically.")}}
+  <noscript><p class="ui-note">This page needs JavaScript.</p></noscript>
+  {{template "ui/row" (dict "For" "auto-refresh" "Label" "Auto-refresh" "Help" "The stack list and a stack's containers, while you look at them.")}}
     <input type="checkbox" class="ui-switch" id="auto-refresh" aria-describedby="auto-refresh-help" checked>
   {{template "ui/row-end"}}
   {{template "ui/row" (dict "For" "refresh-interval" "Label" "Refresh interval" "Help" "Paused while the tab is hidden or a dialog is open." "Attr" (attr "id" "interval-row"))}}
-    <select id="refresh-interval" aria-describedby="refresh-interval-help" class="ui-select set-interval"><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select>
+    <select id="refresh-interval" aria-describedby="refresh-interval-help" class="ui-select set-short"><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select>
   {{template "ui/row-end"}}
-  <p class="set-note">Only the stack list and the open Containers tab refresh. Use Refresh at any time for a new reading. This preference does not change your stacks or other browsers.</p>
-  <div class="set-actions"><button id="reset-live-updates" class="ui-button ui-button-outline ui-button-sm" type="button">Reset live updates</button></div>
-  <p id="refresh-feedback" class="set-note" role="status">Changes apply immediately in this browser.</p>
+  <div class="ui-save"><button id="reset-live-updates" class="ui-button ui-button-outline" type="button">{{icon "rotate-ccw"}}<span>Reset</span></button><span id="refresh-feedback" class="set-note" role="status"></span></div>
 </div></div>
 <script src="/static/live-updates.js" defer></script>
 {{end}}

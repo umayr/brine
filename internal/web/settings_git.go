@@ -102,7 +102,7 @@ func (h *settingsPages) gitDefaultsSave(w http.ResponseWriter, r *http.Request) 
 		h.renderAlert(w, "error", err.Error())
 		return
 	}
-	h.renderAlert(w, "success", "Saved")
+	h.renderAlert(w, "success", "Saved.")
 }
 
 // gitDefaults are the settings for new repositories and Git stacks. With Err

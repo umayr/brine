@@ -25,7 +25,7 @@ func validateDecodedShape(raw json.RawMessage, cfg *DillConfig) error {
 	if err := required(obj, "services", "config"); err != nil {
 		return err
 	}
-	if _, ok := obj["engine"]; ok && cfg.Engine != "docker" && cfg.Engine != "podman" {
+	if v, ok := obj["engine"]; ok && string(v) != "null" && cfg.Engine != "docker" && cfg.Engine != "podman" {
 		return fmt.Errorf("config.engine: invalid engine %q", cfg.Engine)
 	}
 	if v, ok := obj["secrets"]; ok {

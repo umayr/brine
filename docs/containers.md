@@ -252,8 +252,11 @@ One console at a time on Brine and one per host. It closes after 30 idle minutes
 agent stops. **Closing does not stop what you started.** Only who opened it, on
 what, is recorded.
 
-## Appearance and Live Updates
+## Appearance and Live updates
 
 Both are under **Settings** and stored in your browser. **Appearance**: theme,
-accent, table density. **Live Updates**: polling of the visible inventory, on by
+accent, table density. **Live updates**: polling of the visible inventory, on by
 default every 5 seconds (5, 10, 30, 60 or manual).
+
+Brine can be added to a phone's home screen and then opens full screen; Android
+offers that over HTTPS only. It needs Brine reachable and sends no notifications.
