@@ -188,6 +188,7 @@ func (r *moveRig) start() {
 // While the move waits, everything else that would act on the stack is refused,
 // and its pages say so. Then it goes on, and back.
 func TestMoveOfAStackThroughItsPages(t *testing.T) {
+	t.Parallel()
 	r := newMoveRig(t)
 	st, _ := r.s.Stacks.Get("example")
 	d := r.s.webhookDispatcher.(*webhookDispatcher)
@@ -296,6 +297,7 @@ func TestMoveOfAStackThroughItsPages(t *testing.T) {
 // A move that the new host does not finish still holds the stack, and can be
 // returned from.
 func TestReturnFromAMoveThatWaitsAtItsEnd(t *testing.T) {
+	t.Parallel()
 	r := newMoveRig(t)
 	r.new.noFinish = true
 	r.start()
@@ -315,6 +317,7 @@ func TestReturnFromAMoveThatWaitsAtItsEnd(t *testing.T) {
 }
 
 func TestMoveRefusals(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		set  func(*moveRig)
 		want string
@@ -350,6 +353,7 @@ func TestMoveRefusals(t *testing.T) {
 // Nobody but an owner with a browser session and its CSRF token changes a move,
 // and only an account sees one.
 func TestMoveRoutesDeny(t *testing.T) {
+	t.Parallel()
 	r := newMoveRig(t)
 	review := r.review()
 	viewer, deployer := r.session(t, "vera", auth.RoleViewer), r.session(t, "dan", auth.RoleDeployer)

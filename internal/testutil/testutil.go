@@ -44,7 +44,7 @@ func Stacks(t testing.TB, dir string, stacks ...*store.Stack) *store.FSStore {
 		if s.Git != nil {
 			files = filepath.Join(files, "repo", s.Git.Folder)
 		}
-		Write(t, filepath.Join(files, s.EffectiveEntrypoint()), "config { name = \""+s.Name+"\" }\n")
+		Write(t, filepath.Join(files, s.EffectiveEntrypoint()), "name = \""+s.Name+"\"\n")
 		meta, err := json.Marshal(s)
 		OK(t, err)
 		Write(t, filepath.Join(folder(st, s.Name), "meta.json"), string(meta))

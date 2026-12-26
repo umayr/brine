@@ -19,6 +19,7 @@ import (
 // Every change a person makes to a stack's source, from a page or the API, is
 // recorded as theirs: an automatic plan of it is not theirs to approve.
 func TestSourceChangesAreRecordedAsThePersons(t *testing.T) {
+	t.Parallel()
 	f := withStack(t)
 	send := func(method, path, contentType, body string) {
 		t.Helper()
@@ -90,6 +91,7 @@ func TestSourceChangesAreRecordedAsThePersons(t *testing.T) {
 // Variables are part of what a plan reads: whoever changes one, of a stack or of
 // all of them, is among its changers, and so is whoever saved the files before.
 func TestEveryoneWhoChangedWhatAPlanReadsIsKept(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{"/stacks/web/variables", "/variables"} {
 		f := withStack(t)
 		testutil.OK(t, f.s.Stacks.RecordChange("web", "sso:bob"))
@@ -106,6 +108,7 @@ func TestEveryoneWhoChangedWhatAPlanReadsIsKept(t *testing.T) {
 // A global variable counts on a stack made after it too, until a deploy of that
 // stack is approved; and a set that cannot be read is an error, not nobody.
 func TestChangersOfAGlobalVariable(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	stacks := testutil.Stacks(t, dir)
 	testutil.OK(t, stacks.RecordGlobalChange("sso:alice"))
@@ -127,6 +130,7 @@ func TestChangersOfAGlobalVariable(t *testing.T) {
 // What an account's failing requests leave behind is limited, so that they push
 // out nothing anyone did, its own included; past the limit it starts nothing.
 func TestAFloodOfFailuresPushesNothingOut(t *testing.T) {
+	t.Parallel()
 	f := withStack(t)
 	f.s = remake(t, f.s, func(d *Deps) { d.Config.AuditMaxBytes = audit.MinMaxBytes })
 	dir := f.s.Config.EffectiveAuditDir()
@@ -160,6 +164,7 @@ func TestAFloodOfFailuresPushesNothingOut(t *testing.T) {
 
 // Whoever makes a stack from a recipe is among those who changed it.
 func TestAStackFromARecipeRecordsItsMaker(t *testing.T) {
+	t.Parallel()
 	f := withStack(t)
 	r := f.post(f.owner, "/web/recipe-stacks/postgres", url.Values{"stack": {"pg"}, "port": {"5433"}, "dataVolume": {"pgdata"}, "password": {"pg-password"}})
 	if w := f.send(r); w.Code >= 300 {
@@ -190,6 +195,7 @@ func journals(dir string) string {
 // Failures are limited, not successes: none of the cheap requests that succeed
 // pushes a deploy out of the audit log.
 func TestADeployersSuccessesDoNotPushADeployOut(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ name, path string }{
 		{"validate the saved entrypoint", "/web/stacks/web/validate/saved"},
 		{"discard a review", "/web/stacks/web/host/discard"},

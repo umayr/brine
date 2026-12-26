@@ -22,6 +22,7 @@ func (j *recordingJournal) Begin(_ context.Context, rec *Record) func(*Record) {
 // The journal hears each sent request once, while it is saved as sending, and
 // how its answer ended: final when Dill gave one, nil (unknown) when it did not.
 func TestApplyTellsTheJournalWhenItSendsAndHowItEnds(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		msgs []*agentapi.ApplyResponse

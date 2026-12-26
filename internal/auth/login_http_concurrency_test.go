@@ -11,6 +11,7 @@ import (
 )
 
 func TestConcurrentLoginOverHTTP(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{})
 	server := httptest.NewServer(http.HandlerFunc(a.HandleLogin))
 	defer server.Close()

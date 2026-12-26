@@ -516,7 +516,7 @@ func (f processFields) lines() []line {
 	if f.groupAdd != nil {
 		groups := short("groupAdd")
 		for _, g := range f.groupAdd {
-			value := str(string(g))
+			value := quoted(string(g))
 			if v, err := strconv.ParseUint(string(g), 10, 32); err == nil {
 				value = atom(strconv.FormatUint(v, 10))
 			}

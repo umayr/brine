@@ -89,6 +89,7 @@ func (f *classFixture) submit(p principal, path string, form url.Values) *http.R
 // evaluated with every variable of the stack and every global one, and a value
 // turned around passes what Dill takes out of its errors.
 func TestDeployerCannotEvaluateTheirOwnPkl(t *testing.T) {
+	t.Parallel()
 	f := withRealPkl(t)
 	deployer := f.session(t, "sso:deployer", auth.RoleDeployer)
 	cert, err := tls.X509KeyPair(localCert, localKey)
@@ -142,6 +143,7 @@ func TestDeployerCannotEvaluateTheirOwnPkl(t *testing.T) {
 // A viewer sees "env names only" and no source. Labels are written in the source
 // and carry values: reverse-proxy password hashes, dashboard API keys.
 func TestViewerSeesNoLabelValues(t *testing.T) {
+	t.Parallel()
 	f := withRealPkl(t)
 	viewer, token := f.session(t, "sso:viewer", auth.RoleViewer), f.token(t, "viewer-token", auth.RoleViewer)
 	deployer := f.session(t, "sso:deployer", auth.RoleDeployer)
@@ -165,6 +167,7 @@ func TestViewerSeesNoLabelValues(t *testing.T) {
 
 // No spelling of an address gives a role more than the table does.
 func TestNoSpellingOfAnAddressGivesARoleMore(t *testing.T) {
+	t.Parallel()
 	f := withRealPkl(t)
 	viewer, token := f.session(t, "sso:viewer", auth.RoleViewer), f.token(t, "viewer-token", auth.RoleViewer)
 	owner := f.send(f.as(f.owner, false, http.MethodGet, "/api/stacks/web")).Body.String()
@@ -214,6 +217,7 @@ func TestNoSpellingOfAnAddressGivesARoleMore(t *testing.T) {
 
 // Private answers are not kept by a browser or a proxy.
 func TestPrivatePagesAreNotCached(t *testing.T) {
+	t.Parallel()
 	f := withRealPkl(t)
 	viewer := f.session(t, "sso:viewer", auth.RoleViewer)
 	for _, path := range []string{"/", "/stacks", "/stacks/web", "/containers/c1", "/settings", "/settings/tokens", "/web/palette", "/api/stacks", "/api/containers", "/activity", "/attention"} {
@@ -246,6 +250,7 @@ EKTcWGekdmdDPsHloRNtsiCa697B2O9IFA==
 // The audit log keeps what each role below owner does in files of its own, so
 // that what they send cannot push the owner's out.
 func TestViewerCannotPushTheAuditHistoryOut(t *testing.T) {
+	t.Parallel()
 	f := withStack(t)
 	f.s = remake(t, f.s, func(d *Deps) { d.Config.AuditMaxBytes = audit.MinMaxBytes })
 	viewer := f.session(t, "sso:viewer", auth.RoleViewer)
@@ -277,6 +282,7 @@ func TestViewerCannotPushTheAuditHistoryOut(t *testing.T) {
 
 // A refusal of a signed-in account is recorded whatever strangers have sent.
 func TestRefusalsOfAnAccountAreRecordedThroughAStrangersFlood(t *testing.T) {
+	t.Parallel()
 	f := withStack(t)
 	deployer := f.token(t, "ci", auth.RoleDeployer)
 	for range 25 {
@@ -295,6 +301,7 @@ func TestRefusalsOfAnAccountAreRecordedThroughAStrangersFlood(t *testing.T) {
 // page ends the owner's password session and puts the browser in their SSO
 // account, without a click at the provider.
 func TestCrossSiteLinkCannotSwapTheOwnersSession(t *testing.T) {
+	t.Parallel()
 	f := newSSOServer(t)
 	f.p.Claims = func(c map[string]any) { c["sub"] = "u-own" }
 	f.p.UserInfo = map[string]any{"sub": "u-own", "preferred_username": "me", "groups": []string{"viewers"}}
@@ -320,6 +327,7 @@ func TestCrossSiteLinkCannotSwapTheOwnersSession(t *testing.T) {
 
 // Clearing the waiting list is the owner's, like the rest of People.
 func TestOnlyAnOwnerClearsTheWaitingList(t *testing.T) {
+	t.Parallel()
 	f := newSSOServer(t)
 	deployer := f.session(t, "sso:deployer", auth.RoleDeployer)
 	if w := f.send(f.submit(deployer, "/settings/people/remove-waiting", url.Values{})); w.Code != http.StatusForbidden {
@@ -330,6 +338,7 @@ func TestOnlyAnOwnerClearsTheWaitingList(t *testing.T) {
 // The audit log, like the sign-in limits, sees the address a trusted proxy
 // gives.
 func TestTheAuditLogNamesWhoATrustedProxySays(t *testing.T) {
+	t.Parallel()
 	f := withStack(t)
 	proxy, err := auth.ParseProxy("10.0.0.2")
 	if err != nil {

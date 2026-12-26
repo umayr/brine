@@ -24,7 +24,7 @@ type line struct {
 }
 
 func set(head string, value expr) line { return line{head: head, value: &value} }
-func setString(head, s string) line    { return set(head, str(s)) }
+func setString(head, s string) line    { return set(head, quoted(s)) }
 func item(value expr) line             { return line{value: &value} }
 
 // short is a block that goes on one line when it fits there.
@@ -37,7 +37,7 @@ func open(head string, body ...line) line { return line{head: head, body: body, 
 func list(head string, values []string) line {
 	out := short(head)
 	for _, v := range values {
-		out.body = append(out.body, item(str(v)))
+		out.body = append(out.body, item(quoted(v)))
 	}
 	return out
 }
@@ -68,7 +68,7 @@ type expr struct {
 }
 
 func atom(text string) expr { return expr{text: text} }
-func str(s string) expr     { return atom(pklString(s)) }
+func quoted(s string) expr  { return atom(pklString(s)) }
 
 func call(function string, args ...expr) expr {
 	e := expr{call: function, args: args}
@@ -213,7 +213,7 @@ func (r *recipe) helper(function, variable string, more ...expr) expr {
 	if spelled := r.names[variable]; spelled != "" {
 		variable = spelled
 	}
-	return call("dill."+function, append([]expr{str(variable)}, more...)...)
+	return call("dill."+function, append([]expr{quoted(variable)}, more...)...)
 }
 
 func (r *recipe) required(variable string) expr {
@@ -268,7 +268,7 @@ func (r *recipe) variable(p tmplPart, nested bool) expr {
 		if nested {
 			// Compose puts nothing for an unset one, and an argument is
 			// evaluated whether it is used or not.
-			return r.helper("variable", p.name, str(""))
+			return r.helper("variable", p.name, quoted(""))
 		}
 		return r.required(p.name)
 	case "?", ":?":
@@ -329,7 +329,7 @@ func anyAddress(parts []tmplPart) bool {
 // source is the source of a bind mount.
 func (r *recipe) source(m mount) expr {
 	if !m.variable {
-		return str(m.source)
+		return quoted(m.source)
 	}
 	names, _ := variablesOf(m.source, "")
 	name := names[0]
@@ -338,7 +338,7 @@ func (r *recipe) source(m mount) expr {
 	}
 	r.folder = true
 	defer func() { r.folder = false }()
-	return r.local("folder", str(name), r.value(m.source))
+	return r.local("folder", quoted(name), r.value(m.source))
 }
 
 // declarations are the local functions the recipe calls, as pkl format writes

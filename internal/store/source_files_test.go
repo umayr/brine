@@ -17,7 +17,7 @@ func TestSourceFilesRefusesWhatFilesLeavesOut(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			stack, err := st.Create("demo", "config {}")
+			stack, err := st.Create("demo", "")
 			if err != nil {
 				t.Fatal(err)
 			}

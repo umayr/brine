@@ -25,6 +25,7 @@ import (
 var activityNow = time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
 
 func TestActivityWebhookRecords(t *testing.T) {
+	t.Parallel()
 	req := func(id string, status webhooks.RequestStatus, outcome webhooks.Outcome) webhooks.IncomingRequest {
 		return webhooks.IncomingRequest{ID: id, TriggerID: "trg_1", Status: status, Outcome: outcome, Reason: "r", CreatedAt: activityNow, UpdatedAt: activityNow,
 			Binding: webhooks.Trigger{Name: "nightly", StackID: "s_1", TargetID: "t_local", Action: "deploy"}}
@@ -49,6 +50,7 @@ func TestActivityWebhookRecords(t *testing.T) {
 }
 
 func TestMergeActivityOrderAndPaging(t *testing.T) {
+	t.Parallel()
 	rec := func(id string, ago time.Duration) activityRecord {
 		r := activityRecord{ID: id}
 		if ago >= 0 {
@@ -79,6 +81,7 @@ func TestMergeActivityOrderAndPaging(t *testing.T) {
 }
 
 func TestActivityFilter(t *testing.T) {
+	t.Parallel()
 	recs := []activityRecord{
 		{Stack: "alpha", Target: "Local", Action: "deploy", Outcome: outFailed, Label: "Failed"},
 		{Stack: "beta", Target: "box-1", Action: "stop", Outcome: outUnknown, Label: "Unknown"},
@@ -131,7 +134,7 @@ func newActivityHarness(t *testing.T, mutate func(*Handler, *store.FSStore)) *ac
 	t.Helper()
 	fs := testutil.Stacks(t, "")
 	for _, name := range []string{"alpha", "beta"} {
-		if _, err := fs.Create(name, fmt.Sprintf("config {\n  name = %q\n}\n", name)); err != nil {
+		if _, err := fs.Create(name, fmt.Sprintf("name = %q\n", name)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -190,6 +193,7 @@ func TestActivityPageListsRecordsThatOpenInPlace(t *testing.T) {
 }
 
 func TestActivityUnreadableSourcesAreNotEmpty(t *testing.T) {
+	t.Parallel()
 	t.Run("unreadable deploy record", func(t *testing.T) {
 		deploys, dir := withDeploys(t, hosttest.Record(hostdeploy.LocalHost, "up", "succeeded", "workspace", hosttest.RevID(1), time.Hour, ""))
 		testutil.Write(t, filepath.Join(dir, "alpha", strings.Repeat("f", 32)+".json"), "{")
@@ -211,6 +215,7 @@ func TestActivityUnreadableSourcesAreNotEmpty(t *testing.T) {
 }
 
 func TestActivityFiltersAndPagingOverHTTP(t *testing.T) {
+	t.Parallel()
 	var rows []*hostdeploy.Record
 	for i := 0; i < 120; i++ {
 		outcome := hostdeploy.OutcomeSucceeded
@@ -251,6 +256,7 @@ func TestActivityFiltersAndPagingOverHTTP(t *testing.T) {
 }
 
 func TestActivityDenial(t *testing.T) {
+	t.Parallel()
 	a := newActivityHarness(t, nil)
 	noAuth := testutil.Auth(t, auth.Config{NoAuth: true})
 	local := chi.NewRouter()
@@ -287,6 +293,7 @@ func TestActivityDenial(t *testing.T) {
 }
 
 func TestActivityWebhookSourceStates(t *testing.T) {
+	t.Parallel()
 	open := func(t *testing.T) *webhooks.Service {
 		svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: []byte(strings.Repeat("k", 32))})
 		if err != nil {
@@ -315,6 +322,7 @@ func TestActivityWebhookSourceStates(t *testing.T) {
 }
 
 func TestActivityWordingDoesNotOverclaim(t *testing.T) {
+	t.Parallel()
 	d := deployRecords([]*hostdeploy.Record{hosttest.Record(hostdeploy.LocalHost, "up", "succeeded", "workspace", "", time.Hour, "")}, func(string) string { return "x" }, time.Now().UTC(), time.Hour)[0]
 	if d.Label != "Succeeded" || !strings.Contains(d.Note, "Brine did not check the target afterwards") {
 		t.Errorf("deploy label %q note %q", d.Label, d.Note)
@@ -345,6 +353,7 @@ func (failingNames) ActivityNames() (map[string]string, string, error) {
 }
 
 func TestActivityNameFailureIsNoted(t *testing.T) {
+	t.Parallel()
 	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: []byte(strings.Repeat("k", 32))})
 	if err != nil {
 		t.Fatal(err)
@@ -360,6 +369,7 @@ func TestActivityNameFailureIsNoted(t *testing.T) {
 }
 
 func TestActivityHiddenWithoutSignIn(t *testing.T) {
+	t.Parallel()
 	noAuth, _ := auth.New(auth.Config{NoAuth: true})
 	h := newHandler(t, Deps{Auth: noAuth})
 	for _, p := range h.home.palettePages() {

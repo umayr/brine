@@ -40,7 +40,7 @@ func (e *inventoryEngine) ListContainers(context.Context) ([]engine.ContainerInf
 func stackInventoryFixture(t *testing.T) *store.FSStore {
 	t.Helper()
 	st := testutil.Stacks(t, "")
-	testutil.Create(t, st, "demo", "config { name = \"demo\" }")
+	testutil.Create(t, st, "demo", "name = \"demo\"")
 	return st
 }
 
@@ -79,6 +79,7 @@ func assertInventoryUnavailable(t *testing.T, body string) {
 }
 
 func TestStackContainersInventoryEngineStates(t *testing.T) {
+	t.Parallel()
 	running := engine.ContainerInfo{ID: "abc123", Name: "web", State: "running", Status: "Up", Image: "example:test", Ports: []string{"8080:80"}, Stack: "demo"}
 	for _, tc := range []struct {
 		name string
@@ -116,6 +117,7 @@ func TestStackContainersInventoryEngineStates(t *testing.T) {
 // With Brine's own agent the inventory is what the agent lists; an agent that
 // cannot be reached leaves it unavailable, never empty, and recovers.
 func TestStackContainersInventoryAgentStates(t *testing.T) {
+	t.Parallel()
 	st := stackInventoryFixture(t)
 	host := &hosttest.DeployHost{}
 	dir := &localDir{host: host}
@@ -137,6 +139,7 @@ func TestStackContainersInventoryAgentStates(t *testing.T) {
 }
 
 func TestStackContainersInventoryWorkspaceFailuresAndRecovery(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"missing metadata", "corrupt metadata", "unsafe workspace"} {
 		t.Run(kind, func(t *testing.T) {
 			st := stackInventoryFixture(t)
@@ -187,6 +190,7 @@ func TestStackContainersInventoryWorkspaceFailuresAndRecovery(t *testing.T) {
 }
 
 func TestStackContainersInventoryEngineFailureRecovers(t *testing.T) {
+	t.Parallel()
 	eng := &inventoryEngine{err: errors.New(inventoryDiagnostic)}
 	route := stackInventoryRoute(t, stackInventoryFixture(t), eng)
 	assertInventoryUnavailable(t, requestStackInventory(t, route))

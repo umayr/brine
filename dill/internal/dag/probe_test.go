@@ -44,6 +44,7 @@ func (e *probeEngine) ImageHealthTest(context.Context, string) ([]string, error)
 
 // The health check is cheaper than a probe, so it refuses first.
 func TestPreflightRefusesMissingHealthCheckBeforeProbing(t *testing.T) {
+	t.Parallel()
 	g, err := Build(map[string]*config.Service{
 		"app": {Image: "app", PullPolicy: "never", DependsOn: []string{"db"}, Conditions: map[string]config.DependencyCondition{"db": config.Healthy}},
 		"db":  {Image: "db", PullPolicy: "never"},
@@ -59,6 +60,7 @@ func TestPreflightRefusesMissingHealthCheckBeforeProbing(t *testing.T) {
 }
 
 func TestRunProbesBeforeAnyChange(t *testing.T) {
+	t.Parallel()
 	services := map[string]*config.Service{
 		"app": {Image: "app", PullPolicy: "missing", DependsOn: []string{"db"}},
 		"db":  {Image: "db", PullPolicy: "never"},

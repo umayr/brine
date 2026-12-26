@@ -35,7 +35,7 @@ func diskFailure(w http.ResponseWriter, err error) {
 	case errors.Is(err, hostdeploy.ErrImageSelection):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, hostdeploy.ErrReadOnlyHost):
-		writeError(w, http.StatusForbidden, err.Error())
+		writeError(w, http.StatusForbidden, err.Error()+"; nothing was sent")
 	case errors.Is(err, hostdeploy.ErrReviewGone):
 		writeError(w, http.StatusConflict, err.Error())
 	default:

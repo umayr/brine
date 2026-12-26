@@ -23,6 +23,7 @@ func engineOptions(t *testing.T, kind host.EngineKind, socket string) host.Optio
 // An engine that became too old has a reason of its own, so that nobody waits
 // for it as for one that does not answer.
 func TestAnOldEngineIsRefused(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []host.EngineKind{host.Docker, host.Podman} {
 		engine := newFakeEngine(t)
 		h, err := host.Open(t.Context(), engineOptions(t, kind, engine.Socket))
@@ -40,6 +41,7 @@ func TestAnOldEngineIsRefused(t *testing.T) {
 }
 
 func TestInfoIdentifiesTheEngine(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, kind := range []host.EngineKind{host.Docker, host.Podman} {
 		t.Run(string(kind), func(t *testing.T) {

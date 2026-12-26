@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/testutil"
 )
@@ -22,6 +23,7 @@ import (
 // answers with an error, which is shown as a failure, never as a valid draft or
 // formatted text. Drafts that cannot be checked are refused before any runner.
 func TestEditorDraftValidationAndFormat(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "test", "saved")
 	testutil.OK(t, st.WriteFile("test", "other.pkl", "other"))
@@ -78,6 +80,7 @@ func TestEditorDraftValidationAndFormat(t *testing.T) {
 // Diagnostics Dill reported are escaped, and those of the file open in the
 // editor name no other file.
 func TestEditorValidationRendersDillDiagnostics(t *testing.T) {
+	t.Parallel()
 	h := newHandler(t, Deps{})
 	render := func(failure error, editorFile string) string {
 		w := httptest.NewRecorder()
@@ -112,7 +115,25 @@ func TestEditorValidationRendersDillDiagnostics(t *testing.T) {
 	}
 }
 
+// The editor offers these inside dill.variable("…"), which takes the bare name.
+func TestEditorVariableNamesAreAsARecipeAsksForThem(t *testing.T) {
+	dir := t.TempDir()
+	st := testutil.Stacks(t, dir)
+	testutil.Create(t, st, "app", "saved")
+	v, err := configvars.New(dir, st)
+	testutil.OK(t, err)
+	testutil.OK(t, v.Set("app", "TOKEN", "x", false))
+	testutil.OK(t, v.Set("", "REGION", "y", false))
+	runner := dill.New()
+	runner.Variables = v
+	h := newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner)})
+	if got := h.editor.variableNames("app"); !slices.Equal(got, []string{"REGION", "TOKEN"}) {
+		t.Fatalf("got %v", got)
+	}
+}
+
 func TestEntrypointIsTheFirstFile(t *testing.T) {
+	t.Parallel()
 	for _, files := range [][]string{{"compose.pkl", "a.pkl", "z.pkl"}, {"a.pkl", "compose.pkl", "z.pkl"}, {"a.pkl", "z.pkl", "compose.pkl"}} {
 		if got := entrypointFirst(files, "compose.pkl"); !slices.Equal(got, []string{"compose.pkl", "a.pkl", "z.pkl"}) {
 			t.Errorf("got %v", got)

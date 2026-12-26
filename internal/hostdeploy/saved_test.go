@@ -53,6 +53,7 @@ func fill(t *testing.T, name string, v reflect.Value) {
 
 // A record is read by later and earlier releases, so its file stays as it is.
 func TestRecordFile(t *testing.T) {
+	t.Parallel()
 	var rec Record
 	fill(t, "", reflect.ValueOf(&rec).Elem())
 	rec.RequestID, rec.Stack = strings.Repeat("a", 32), "web"
@@ -77,6 +78,7 @@ func TestRecordFile(t *testing.T) {
 // What each action asks of the host and what Brine saves of the answer, a line
 // each: the request ID and the times are left out.
 func TestPlansAsSaved(t *testing.T) {
+	t.Parallel()
 	const earlier = "0123456789abcdef0123456789abcdef"
 	restore := map[string]string{"db": "s1"}
 	var out bytes.Buffer

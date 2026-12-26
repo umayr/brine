@@ -13,35 +13,33 @@ rootless Podman does not get.
 
 ```pkl
 amends "dill:schema@0.43.0"
-import "dill:schema@0.43.0" as dill
-import "dill:restic@0.43.0" as restic
 
-local offsite = (restic) {
+import "dill:helpers" as dill
+
+local offsite = (dill.restic) {
   name = "app" // the stack's name
   address = "rest:http://nas.lan:8000/app"
   secretEnvironment { "RESTIC_REST_USERNAME"; "RESTIC_REST_PASSWORD" }
-  mounts { new dill.VolumeMount { volume = "data"; target = "/data" } }
+  mounts { ["/data"] { volume = "data" } }
 }
 
-config {
-  secrets = offsite.secrets
-  jobs {
-    ["backup-tools"] = offsite.toolsJob
-    ["init"] = offsite.initJob
-    ["backup"] = offsite.backupJob
+secrets = offsite.secrets
+jobs {
+  ["backup-tools"] = offsite.toolsJob
+  ["init"] = offsite.initJob
+  ["backup"] = offsite.backupJob
+}
+services {
+  ["app"] {
+    image = "docker.io/library/nginx:1.29"
+    mounts { ["/data"] { volume = "data" } }
+    hooks { beforeUp { ["backup-tools"] {} } }
+    snapshot = offsite.snapshot
   }
-  services {
-    ["app"] {
-      image = "docker.io/library/nginx:1.29"
-      mounts { new VolumeMount { volume = "data"; target = "/data" } }
-      hooks { beforeUp { new { job = "backup-tools" } } }
-      snapshot = offsite.snapshot
-    }
-  }
-  volumes {
-    ["data"] {}
-    ["backup-tools"] {}
-  }
+}
+volumes {
+  ["data"] {}
+  ["backup-tools"] {}
 }
 ```
 
@@ -111,7 +109,7 @@ volume on restore. With PostgreSQL:
 ```pkl
 local db = "docker.io/library/postgres:17"
 
-local offsite = (restic) {
+local offsite = (dill.restic) {
   name = "app"
   folder = "/dump"
   snapshotImage = db
@@ -121,37 +119,35 @@ local offsite = (restic) {
     gosu postgres pg_restore --exit-on-error --clean --if-exists --create -h /tmp -U app -d postgres /dump/app.dump
     gosu postgres pg_ctl -D "$PGDATA" -w stop
     """
-  mounts { new dill.VolumeMount { volume = "dump"; target = "/dump" } }
+  mounts { ["/dump"] { volume = "dump" } }
 }
 
-config {
-  secrets = (offsite.secrets) { new { name = "db" } }
-  jobs {
-    ["backup-tools"] = offsite.toolsJob
-    ["init"] = offsite.initJob
-    ["backup"] = (offsite.backupJob) {
-      image = db
-      dependsOn { "db" }
-      secrets { new { name = "db"; target = "/run/secrets/db" } }
-      mounts { offsite.toolsMount }
-    }
+secrets = (offsite.secrets) { "db" }
+jobs {
+  ["backup-tools"] = offsite.toolsJob
+  ["init"] = offsite.initJob
+  ["backup"] = (offsite.backupJob) {
+    image = db
+    dependsOn { "db" }
+    secrets { ["db"] {} }
+    mounts { ...offsite.toolsMounts }
   }
-  services {
-    ["db"] {
-      image = db
-      environment { ["POSTGRES_USER"] = "app"; ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db" }
-      secrets { new { name = "db"; target = "/run/secrets/db" } }
-      mounts { new VolumeMount { volume = "db"; target = "/var/lib/postgresql/data" } }
-      hooks { beforeUp { new { job = "backup-tools" } } }
-      snapshot = (offsite.snapshot) {
-        saveWhile = "running"
-        mounts { new VolumeMount { volume = "db"; target = "/var/lib/postgresql/data" } }
-        secrets { new { name = "db"; target = "/run/secrets/db" } }
-      }
-    }
-  }
-  volumes { ["db"] {}; ["dump"] {}; ["backup-tools"] {} }
 }
+services {
+  ["db"] {
+    image = db
+    environment { ["POSTGRES_USER"] = "app"; ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db" }
+    secrets { ["db"] {} }
+    mounts { ["/var/lib/postgresql/data"] { volume = "db" } }
+    hooks { beforeUp { ["backup-tools"] {} } }
+    snapshot = (offsite.snapshot) {
+      saveWhile = "running"
+      mounts { ["/var/lib/postgresql/data"] { volume = "db" } }
+      secrets { ["db"] {} }
+    }
+  }
+}
+volumes { ["db"] {}; ["dump"] {}; ["backup-tools"] {} }
 ```
 
 ## Restore on another machine

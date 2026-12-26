@@ -10,6 +10,7 @@ import (
 // A request whose session is gone leads to sign-in and back to the page,
 // whatever asked, and nothing behind the check runs.
 func TestSignedOutLeadsBack(t *testing.T) {
+	t.Parallel()
 	a, err := New(Config{User: "admin", Password: "correct-horse-battery"})
 	if err != nil {
 		t.Fatal(err)
@@ -63,6 +64,7 @@ func TestSignedOutLeadsBack(t *testing.T) {
 
 // Pages of a session are not kept, so Back after sign-out asks again.
 func TestSessionPagesAreNotStored(t *testing.T) {
+	t.Parallel()
 	a, err := New(Config{User: "admin", Password: "correct-horse-battery"})
 	if err != nil {
 		t.Fatal(err)

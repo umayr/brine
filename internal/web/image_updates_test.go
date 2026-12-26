@@ -27,6 +27,7 @@ func deployOnce(t *testing.T, r *deployRig) *updates.Checker {
 }
 
 func TestImageUpdatesAreShownAndCheckedNow(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"paired", "local"} {
 		t.Run(target, func(t *testing.T) {
 			r, _ := updateRig(t, target, hosttest.Unchanged())
@@ -74,6 +75,7 @@ func TestImageUpdatesAreShownAndCheckedNow(t *testing.T) {
 
 // A stack that is down was not compared with anything.
 func TestAStackWithNothingRunningIsNotUpToDate(t *testing.T) {
+	t.Parallel()
 	r, _ := updateRig(t, "paired", hosttest.Unchanged())
 	deployOnce(t, r)
 	r.host.UpdateState = agentapi.UpdateState_UPDATE_STATE_NOT_RUNNING
@@ -84,6 +86,7 @@ func TestAStackWithNothingRunningIsNotUpToDate(t *testing.T) {
 }
 
 func TestImageUpdatesRefuseWithoutTheOwner(t *testing.T) {
+	t.Parallel()
 	r, _ := updateRig(t, "paired", hosttest.Unchanged())
 	checker := deployOnce(t, r)
 	cookie := map[string]string{"Cookie": r.session["Cookie"]}
@@ -120,6 +123,7 @@ func TestImageUpdatesRefuseWithoutTheOwner(t *testing.T) {
 }
 
 func TestAnUpdateIsAnEventOncePerDigest(t *testing.T) {
+	t.Parallel()
 	r, _ := updateRig(t, "paired", hosttest.Unchanged())
 	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
 	if err != nil {

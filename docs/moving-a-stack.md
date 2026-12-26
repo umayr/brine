@@ -163,7 +163,7 @@ for B. An image built on A goes over with
 
 **The recipe and B.**
 
-- `config.engine` must be B's engine. Change it in step 6 if not; Podman also
+- `engine` must be B's engine. Change it in step 6 if not; Podman also
   needs full image names (`docker.io/library/...`).
 - A rootless B takes no [managed secrets](secrets.md), and no ports below 1024
   unless the host allows them.

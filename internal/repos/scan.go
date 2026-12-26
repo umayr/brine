@@ -36,8 +36,9 @@ var (
 )
 
 // search lists the folders under folder of the checkout at dir that hold a file
-// amending Dill's schema. It reads those files and evaluates nothing. Links are
-// neither followed nor read, nor are submodules. partial says what it left out.
+// amending Dill's schema, also through templates of the repository. It reads
+// those files and evaluates nothing. Links are neither followed nor read, nor are
+// submodules. partial says what it left out.
 func (s *Service) search(dir, folder string) (found []Folder, partial string, err error) {
 	modules, err := s.git.Submodules(dir, "")
 	if err != nil {
@@ -80,7 +81,7 @@ func (s *Service) search(dir, folder string) (found []Folder, partial string, er
 		if !slices.Contains(recipeNames, d.Name()) || !d.Type().IsRegular() {
 			return nil
 		}
-		amends, large := amendsDill(root, p)
+		amends, large := amendsDill(root, p, submodule)
 		if large {
 			skipped++
 		}
@@ -130,18 +131,30 @@ func plainPath(root *os.Root, name string) error {
 	return nil
 }
 
-func amendsDill(root *os.Root, name string) (amends, large bool) {
-	f, err := root.Open(name)
-	if err != nil {
-		return false, false
-	}
-	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxRecipeSize+1))
-	if err != nil {
-		return false, false
-	}
-	if len(data) > maxRecipeSize {
-		return false, true
-	}
-	return pkl.AmendsDill(string(data)), false
+func amendsDill(root *os.Root, name string, submodule map[string]bool) (amends, large bool) {
+	amends = pkl.AmendsDill(name, func(file string) (string, error) {
+		for at := range submodule {
+			if strings.HasPrefix(file, at+"/") {
+				return "", fs.ErrNotExist
+			}
+		}
+		if err := plainPath(root, file); err != nil {
+			return "", err
+		}
+		if info, err := root.Lstat(file); err != nil || !info.Mode().IsRegular() {
+			return "", fs.ErrNotExist
+		}
+		f, err := root.Open(file)
+		if err != nil {
+			return "", err
+		}
+		defer f.Close()
+		data, err := io.ReadAll(io.LimitReader(f, maxRecipeSize+1))
+		if len(data) > maxRecipeSize {
+			large = true
+			return "", errStop
+		}
+		return string(data), err
+	})
+	return amends, large
 }

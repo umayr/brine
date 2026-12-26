@@ -1,44 +1,87 @@
 // What the stack editor knows about Dill's schema, read with pkl:reflect.
 import "pkl:reflect"
+
 import "../../dill/dill.pkl"
+import "../../dill/helpers.pkl"
 
 local module_ = reflect.Module(dill)
+local helperModule = reflect.Module(helpers).moduleClass
 
-// Only these defaults are safe to read: some others break their own constraint.
+// Only these defaults are safe to read: some others break their own constraint,
+// such as the empty command that `healthcheck.test` would start as.
+local function words(t) =
+  t is reflect.UnionType && t.members.every((m) -> m is reflect.StringLiteralType)
 local function plain(t) =
-  (t is reflect.DeclaredType && List("Boolean", "Int", "String", "DependencyCondition", "UpChange", "NetworkOwnership", "VolumeOwnership", "PosixId").contains(t.referent.name))
-    || t is reflect.UnionType
+  words(t)
+    || (
+      t is reflect.DeclaredType
+        && (
+          List("Boolean", "Int", "String", "PosixId").contains(t.referent.name)
+            || (t.referent is reflect.TypeAlias && words(t.referent.referent))
+        )
+    )
 
 local function show(t) =
   if (t is reflect.DeclaredType)
-    t.referent.name + (if (t.typeArguments.isEmpty) "" else "<" + t.typeArguments.map((x) -> show(x)).join(",") + ">")
-  else if (t is reflect.NullableType) show(t.member) + "?"
-  else if (t is reflect.UnionType) t.members.map((x) -> show(x)).join("|")
-  else if (t is reflect.StringLiteralType) "\"" + t.value + "\""
-  else t.getClass().simpleName
+    t.referent.name
+      + (
+        if (t.typeArguments.isEmpty)
+          ""
+        else
+          "<" + t.typeArguments.map((x) -> show(x)).join(",") + ">"
+      )
+  else if (t is reflect.NullableType)
+    show(t.member) + "?"
+  else if (t is reflect.UnionType)
+    t.members.map((x) -> show(x)).join("|")
+  else if (t is reflect.StringLiteralType)
+    "\"" + t.value + "\""
+  else
+    t.getClass().simpleName
+
+// A class has the settings of the classes it extends, too.
+local function allProperties(c) =
+  let (parent = c.superclass)
+    (
+      if (parent != null && module_.classes.containsKey(parent.name))
+        allProperties(module_.classes[parent.name])
+      else
+        Map()
+    )
+      + c.properties
+
+local function described(c, properties) = new Dynamic {
+  doc = c.docComment
+  props = new Mapping {
+    for (propertyName, p in properties) {
+      [propertyName] = new Dynamic {
+        type = show(p.type)
+        doc = p.docComment
+        def = if (plain(p.type)) p.defaultValue else null
+        `fixed` = if (p.modifiers.contains("fixed")) true else null
+      }
+    }
+  }
+}
 
 output {
   renderer = new JsonRenderer { omitNullProperties = true }
   value = new Dynamic {
     classes = new Mapping {
+      // The top of a recipe is the module itself.
+      ["Recipe"] =
+        described(module_, module_.moduleClass.properties.filter((name, _) -> name != "output"))
       for (name, c in module_.classes) {
-        [name] = new Dynamic {
-          doc = c.docComment
-          props = new Mapping {
-            for (propertyName, p in c.properties) {
-              [propertyName] = new Dynamic {
-                type = show(p.type)
-                doc = p.docComment
-                def = if (plain(p.type)) p.defaultValue else null
-                `fixed` = if (p.modifiers.contains("fixed")) true else null
-              }
-            }
-          }
-        }
+        [name] = described(c, allProperties(c))
       }
     }
     aliases = new Mapping {
       for (name, a in module_.typeAliases) { [name] = show(a.referent) }
+    }
+    // What `dill:helpers` has.
+    helpers = new Mapping {
+      for (name, m in helperModule.methods) { [name] = m.docComment }
+      for (name, p in helperModule.properties) { [name] = p.docComment }
     }
   }
 }

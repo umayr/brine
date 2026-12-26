@@ -11,6 +11,7 @@ import (
 
 // The review says where a volume Dill did not make came from.
 func TestReviewSaysWhereAVolumeCameFrom(t *testing.T) {
+	t.Parallel()
 	r, _ := updateRig(t, "paired", hosttest.NewImage())
 	r.host.Answer = nil
 	r.host.Volumes = []*agentapi.Volume{{Name: "web_pg", ComposeProject: "web"}, {Name: "web_logs"}}

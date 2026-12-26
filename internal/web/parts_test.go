@@ -37,6 +37,7 @@ func assertPart(t *testing.T, out string, want, unwanted []string) {
 
 // A tone nobody mapped is never drawn as fine.
 func TestMarkKinds(t *testing.T) {
+	t.Parallel()
 	for tone, want := range map[string]string{
 		"ok": "ok", "success": "ok", "off": "off", "neutral": "off", "err": "wrong", "error": "wrong", "warn": "wrong",
 		"warning": "wrong", "wrong": "wrong", "waiting": "waiting", "info": "waiting", "run": "waiting",
@@ -49,6 +50,7 @@ func TestMarkKinds(t *testing.T) {
 }
 
 func TestMarkPartial(t *testing.T) {
+	t.Parallel()
 	assertPart(t, renderPart(t, "ui/mark", map[string]any{"Kind": "wrong", "Label": "Failed"}),
 		[]string{`class="ui-mark ui-mark-wrong"`, `role="img"`, `aria-label="Failed"`, `data-tip="Failed"`}, []string{"aria-hidden"})
 	assertPart(t, renderPart(t, "ui/mark", map[string]any{"Kind": "ok"}), []string{`aria-hidden="true"`}, []string{"data-tip", `role="img"`})
@@ -58,6 +60,7 @@ func TestMarkPartial(t *testing.T) {
 }
 
 func TestPipsPartial(t *testing.T) {
+	t.Parallel()
 	if got := strings.TrimSpace(renderPart(t, "ui/pips", pips([]pip{{State: "run", Name: "web"}}))); got != "" {
 		t.Errorf("one container has no pips: %s", got)
 	}
@@ -87,16 +90,19 @@ func TestPipsPartial(t *testing.T) {
 }
 
 func TestMeterPartial(t *testing.T) {
+	t.Parallel()
 	assertPart(t, renderPart(t, "ui/meter", meter(40, "Disk", "40%", false)), []string{`class="ui-meter`, "Disk", "40%", `width="40"`}, []string{"ui-meter-hot", "style="})
 	assertPart(t, renderPart(t, "ui/meter", meter(93, "Disk", "93%", false)), []string{"ui-meter-hot"}, nil)
 	assertPart(t, renderPart(t, "ui/meter", meter(93, "Disk", "93%", true)), []string{"ui-meter-stale"}, nil)
 }
 
 func TestHerePartial(t *testing.T) {
+	t.Parallel()
 	assertPart(t, renderPart(t, "ui/here", nil), []string{`class="ui-here"`, ">here<", "the machine Brine runs on"}, nil)
 }
 
 func TestAlertPartial(t *testing.T) {
+	t.Parallel()
 	attrs, err := attr("data-attention", "err", "hidden", "")
 	if err != nil {
 		t.Fatal(err)
@@ -125,6 +131,7 @@ func TestAlertPartial(t *testing.T) {
 }
 
 func TestOpensPartial(t *testing.T) {
+	t.Parallel()
 	assertPart(t, renderPart(t, "ui/opens", map[string]any{"ID": "why", "Text": "<b>Not</b> connected"}),
 		[]string{`<button type="button" class="ui-opens" aria-expanded="false" aria-controls="why">`, "&lt;b&gt;Not"}, nil)
 	assertPart(t, renderPart(t, "ui/opens", map[string]any{"ID": "why", "Text": "Open", "Open": true}), []string{`aria-expanded="true"`}, nil)
@@ -134,6 +141,7 @@ func TestOpensPartial(t *testing.T) {
 }
 
 func TestRowPartial(t *testing.T) {
+	t.Parallel()
 	row := map[string]any{"For": "tries", "Label": "Tries", "Help": "Then an <alert>."}
 	assertPart(t, renderPart(t, "ui/row", row),
 		[]string{`<label for="tries">Tries</label>`, `aria-controls="tries-help"`, "Tries, help", `id="tries-help" hidden>Then an &lt;alert&gt;.</p>`}, []string{"ui-field-row-wrong"})
@@ -155,6 +163,7 @@ func TestSaveAndFlagPartials(t *testing.T) {
 }
 
 func TestNoticeLevel(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ tone, title, want string }{
 		{"error", "Deploy failed", "wrong"},
 		{"warning", "Outcome unknown", "unknown"},
@@ -171,6 +180,7 @@ func TestNoticeLevel(t *testing.T) {
 }
 
 func TestAttentionLevels(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		item attentionItem
 		want string

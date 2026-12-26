@@ -1,0 +1,10 @@
+[Container]
+Image=docker.io/jellyfin/jellyfin:10.10.0
+Pod=media.pod
+Volume=/srv/media/config:/config
+User=1000
+Group=1000
+AddDevice=/dev/dri
+
+[Service]
+Restart=always

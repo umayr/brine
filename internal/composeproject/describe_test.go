@@ -404,3 +404,41 @@ func TestTheVersionFollowsTheAppAndNotTheStacksName(t *testing.T) {
 		}
 	}
 }
+
+// A systemd unit that runs a container would own it beside Dill.
+func TestASystemdUnitIsNotLeftAsASecondOwner(t *testing.T) {
+	describeUnit := func(unit string, up, rootless bool) Description {
+		t.Helper()
+		web := member("web", base(), container.Config{Labels: map[string]string{unitLabel: unit}}, container.HostConfig{})
+		web.Inspect.State = &container.State{Running: up}
+		in := input(web)
+		in.Podman, in.Rootless = true, rootless
+		out, err := Describe(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out.Compose, unitLabel) {
+			t.Fatal(out.Compose)
+		}
+		return out
+	}
+	for _, c := range []struct {
+		unit         string
+		up, rootless bool
+		blocked      string
+		noted        string
+	}{
+		{"web.service", true, true, "run systemctl --user disable --now web.service first", ""},
+		{"web.service", true, false, "run sudo systemctl disable --now web.service first", ""},
+		{"web.service", false, true, "", "run systemctl --user disable web.service."},
+		{"podman-compose@app.service", true, true, "", "run systemctl --user disable podman-compose@app.service so"},
+		{"x; rm -rf /.service", true, true, "cannot be written here", ""},
+	} {
+		out := describeUnit(c.unit, c.up, c.rootless)
+		blockers, notes := strings.Join(out.Blockers, "\n"), strings.Join(out.Notes, "\n")
+		if (c.blocked == "") != (blockers == "") || !strings.Contains(blockers, c.blocked) || !strings.Contains(notes, c.noted) ||
+			strings.Contains(blockers+notes, "rm -rf") {
+			t.Errorf("%q: blockers %q, notes %q", c.unit, blockers, notes)
+		}
+	}
+}

@@ -1,0 +1,8 @@
+[Container]
+Image=docker.io/linuxserver/prowlarr:1.0.0
+Network=gluetun.container
+Volume=prowlarr.volume:/config
+Environment=API_HINT=100%% PROXY=$${HTTP_PROXY} WHERE=%N
+
+[Service]
+Restart=always

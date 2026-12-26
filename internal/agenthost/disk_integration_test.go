@@ -22,6 +22,7 @@ import (
 )
 
 func TestRealRemoval(t *testing.T) {
+	t.Parallel()
 	cli := os.Getenv("BRINE_TEST_REMOVE_IMAGES")
 	if cli == "" {
 		t.Skip("set BRINE_TEST_REMOVE_IMAGES to docker or podman, on a disposable engine")

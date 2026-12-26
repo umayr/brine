@@ -39,6 +39,7 @@ func flags(result Result) map[string][2]bool {
 // Stopped and Restarted are in the journal as soon as they are known, and are
 // read back the same by Status, after the process, and by a repeated request.
 func TestSnapshotResultFlags(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	dir := t.TempDir()
@@ -171,6 +172,7 @@ func TestSnapshotResultFlags(t *testing.T) {
 
 // A step the process ended in proves nothing.
 func TestSnapshotResultFlagsInterrupted(t *testing.T) {
+	t.Parallel()
 	a := &applyRun{}
 	a.items = []*item{{begun: true, res: ResourceResult{Resource: Resource{Kind: Snapshot}, State: ResourceNotAttempted}}}
 	got := a.records()
@@ -182,6 +184,7 @@ func TestSnapshotResultFlagsInterrupted(t *testing.T) {
 // A record as v0.30.0 wrote it is read, and one of ours that proves nothing has
 // nothing such a version does not know.
 func TestOlderRecord(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	dir := t.TempDir()

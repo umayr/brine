@@ -13,8 +13,9 @@ import (
 // A stack whose host is not there is refused, and never runs on Brine's own host
 // instead: any call to that one's agent panics here, which answers 500.
 func TestAStackOfAnAbsentHostIsNeverRunLocally(t *testing.T) {
+	t.Parallel()
 	s := newServer(t, Deps{Hosts: &deploys.Hosts{Local: struct{ agentapi.HostServiceClient }{}}})
-	testutil.Create(t, s.Stacks, "demo", "config { name = \"demo\" }\n")
+	testutil.Create(t, s.Stacks, "demo", "name = \"demo\"\n")
 	testutil.OK(t, s.Stacks.SetHost("demo", "h1"))
 	for _, c := range [][3]string{
 		{"POST", "/up", `{}`}, {"POST", "/down", `{}`}, {"POST", "/stop", `{}`}, {"POST", "/start", `{}`}, {"POST", "/restart", `{}`},

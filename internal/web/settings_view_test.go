@@ -12,6 +12,7 @@ import (
 )
 
 func TestLiveUpdatesPageUsesSwitchAndHidableInterval(t *testing.T) {
+	t.Parallel()
 	router := chi.NewRouter()
 	newHandler(t, Deps{Engine: "podman"}).Mount(router)
 	response := httptest.NewRecorder()
@@ -35,6 +36,7 @@ func TestLiveUpdatesPageUsesSwitchAndHidableInterval(t *testing.T) {
 }
 
 func TestWebhooksPageLoadsNoSeparateStylesheet(t *testing.T) {
+	t.Parallel()
 	router := chi.NewRouter()
 	newHandler(t, Deps{Engine: "podman", Webhooks: &webhooks.Service{}}).Mount(router)
 	response := httptest.NewRecorder()

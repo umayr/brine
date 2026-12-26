@@ -114,6 +114,12 @@ func TestRecipesEvaluateAgainstTheBundledSchema(t *testing.T) {
 					}
 				}
 				dir := project(t, files)
+				for file := range files {
+					if out, err := exec.Command(pkl, "format", "--diff-name-only", filepath.Join(dir, file)).CombinedOutput(); err != nil {
+						text, _ := exec.Command(pkl, "format", filepath.Join(dir, file)).CombinedOutput()
+						t.Errorf("%s is not formatted: %s%s", file, out, text)
+					}
+				}
 				result, err := host.Validate(context.Background(), host.ValidateOptions{PklPath: pkl, Stack: name},
 					host.Recipe{Root: dir, Entrypoint: MainFile}, nil)
 				if err != nil || !result.Valid {

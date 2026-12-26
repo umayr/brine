@@ -74,7 +74,8 @@ func (v *updateView) offered(service, tag string) (ref, digest string, ok bool) 
 }
 
 // stackVersion writes an offered tag into the recipe. It writes only when the
-// image is one string of the stack's own files, and never for a stack from Git.
+// image is one string of the stack's own files, and never for a stack from Git
+// whose repository does not allow changes. A file that stacks share is named.
 func (h *updatePages) stackVersion(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
@@ -115,6 +116,12 @@ func (h *updatePages) stackVersion(w http.ResponseWriter, r *http.Request) {
 			why = "Other services run this image too, so change it by hand."
 		}
 		if len(places) == 0 {
+			// A template may name it. A shared file is not changed for one stack.
+			if found, err := h.Deploys.SharedImage(r.Context(), st.Name, ref); err == nil && len(found) > 0 {
+				why = "A file that stacks share names this image, so nothing was changed. A change there reaches every stack that uses it."
+				say(versionChange{Why: why, Old: ref, New: next, Places: inRepository(&store.Stack{}, found)})
+				return
+			}
 			// Where the repository is named is the next best thing.
 			_, tag, _ := updates.Tagged(ref)
 			repository, _, _ := strings.Cut(ref, ":"+tag)

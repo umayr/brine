@@ -179,18 +179,17 @@ func (h *stackPages) running(r *http.Request, live *liveRead) []bringHost {
 func defaultStackPkl(engine string) string {
 	return fmt.Sprintf(`amends "%s"
 
-config {
-  name = "my-app"
-  engine = "%s"
-  services {
-    ["web"] {
-      image = "docker.io/library/nginx:alpine"
-      ports {
-        new Port { target = 80; published = 8081 }
-      }
+name = "my-app"
+engine = "%s"
+services {
+  ["web"] {
+    image = "docker.io/library/nginx:alpine"
+    ports {
+      ["web"] { target = 80; published = 8081 }
     }
   }
-}`, pkl.SchemaURI, cmp.Or(engine, "docker"))
+}
+`, pkl.SchemaURI, cmp.Or(engine, "docker"))
 }
 
 // ---------------------------------------------------------------- one app's form

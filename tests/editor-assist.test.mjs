@@ -5,10 +5,12 @@ import { CompletionContext } from '@codemirror/autocomplete';
 import { EditorState } from '@codemirror/state';
 import data from '../internal/editorschema/schema.json' with { type: 'json' };
 import { completionSource, config, nextStep } from '../internal/web/assets/editor/complete.js';
-import { createModel } from '../internal/web/assets/editor/model.js';
+import { helpAt } from '../internal/web/assets/editor/help.js';
+import { baseOf, createModel } from '../internal/web/assets/editor/model.js';
+import { check } from '../internal/web/assets/editor/checks.js';
 import { scan } from '../internal/web/assets/editor/scan.js';
 import { fileOf, fragment } from '../internal/web/assets/editor/state.js';
-import { BLOCKS, COMMON, COMPOSE, ENTRY, PROPERTY, starts, template } from '../internal/web/assets/editor/words.js';
+import { BLOCKS, COMMON, COMPOSE, ENTRY, HELPERS, PROPERTY, REFERS, starts, template } from '../internal/web/assets/editor/words.js';
 
 const schema = 'dill:schema@0.43.0';
 const head = `amends "${schema}"\n\n`;
@@ -21,39 +23,112 @@ function at(marked, { explicit = false, isFragment = false, variables = [] } = {
   return { state, pos, result: completionSource(new CompletionContext(state, pos, explicit)) };
 }
 const labels = (marked, options) => at(marked, options).result?.options.map(o => o.label) ?? [];
-const inService = body => `${head}config {\n  volumes {\n    ["data"] {}\n  }\n  services {\n    ["db"] {\n      image = "postgres"\n    }\n    ["web"] {\n      ${body}\n    }\n  }\n}\n`;
+const inService = body => `${head}volumes {\n  ["data"] {}\n}\nsecrets { "api-key" }\nnetworks { ["back"] {} }\njobs { ["migrate"] { image = "x"; command { "true" } } }\nservices {\n  ["db"] {\n    image = "postgres"\n  }\n  ["web"] {\n    ${body}\n  }\n}\n`;
+
+// What a row leaves behind, with the fields of its template filled by their text.
+function chosen(marked, label, options) {
+  const { state, pos, result } = at(marked, options);
+  const row = result.options.find(o => o.label === label);
+  assert.ok(row, `no ${label} in ${result.options.map(o => o.label)}`);
+  let now = state;
+  const view = { get state() { return now; }, dispatch(...specs) { const tr = specs[0].state ? specs[0] : now.update(...specs); now = tr.state; } };
+  if (typeof row.apply === 'function') row.apply(view, row, result.from, pos);
+  else view.dispatch({ changes: { from: result.from, to: pos, insert: row.apply || row.label } });
+  return now.doc.toString();
+}
 
 test('a service offers what is not set, needed and common first', () => {
   const { result } = at(inService('|'), { explicit: true });
   const byLabel = Object.fromEntries(result.options.map(o => [o.label, o]));
-  assert.equal(byLabel.image.section.name, 'Needed');
+  assert.equal(byLabel.image.section.name, 'Needed', 'inherited settings are there');
   assert.equal(byLabel.ports.section.name, 'Common');
   assert.equal(byLabel.sysctls.section.name, 'More');
   assert.ok(byLabel.image.help, 'each row has its line of help');
-  assert.ok(!labels(inService('image = "nginx"\n      |'), { explicit: true }).includes('image'));
+  assert.ok(byLabel['healthcheck = false']);
+  assert.ok(!labels(inService('image = "nginx"\n    |'), { explicit: true }).includes('image'));
+});
+
+test('the settings of the recipe are offered where it begins', () => {
+  const found = labels(`${head}|`, { explicit: true });
+  for (const name of ['name', 'engine', 'services', 'volumes', 'networks', 'secrets', 'jobs']) assert.ok(found.includes(name), name);
+  assert.ok(!found.includes('config') && !found.includes('output'));
 });
 
 test('an empty row takes no suggestions on its own', () => {
   assert.equal(at(inService('|')).result, null);
 });
 
-test('values, units, blocks and names from the file', () => {
+test('values, units and blocks', () => {
   assert.deepEqual(labels(inService('restart = |')), ['"no"', '"always"', '"on-failure"', '"unless-stopped"']);
   assert.deepEqual(labels(inService('restart = "|"')), ['no', 'always', 'on-failure', 'unless-stopped']);
   assert.deepEqual(labels(inService('init = |')), ['true', 'false']);
   assert.ok(labels(inService('memLimit = 256.|')).includes('mib'));
   assert.ok(labels(inService('memLimit = 256|'), { explicit: true }).includes('256.mib'));
-  assert.deepEqual(labels(inService('ports {\n        new |')), ['Port']);
-  assert.deepEqual(labels(inService('mounts {\n        new |')), ['VolumeMount', 'BindMount', 'TmpfsMount']);
-  assert.deepEqual(labels(inService('mounts {\n        new VolumeMount { volume = "|" }')), ['data']);
-  assert.deepEqual(labels(inService('dependsOn {\n        new Dependency { service = "|" }')), ['db', 'web']);
-  assert.deepEqual(labels(inService('networks {\n        new NetworkAttachment { network = "|" }')), ['default']);
-  assert.ok(labels(inService('capAdd {\n        "|"')).includes('NET_ADMIN'));
-  assert.ok(labels(inService('ulimits {\n        ["|"]')).includes('nofile'));
+  assert.ok(labels(inService('capAdd {\n      "|"')).includes('NET_ADMIN'));
+  assert.ok(labels(inService('capAdd {\n      |'), { explicit: true }).includes('"NET_ADMIN"'));
+  assert.ok(labels(inService('ulimits {\n      ["|"]')).includes('nofile'));
+  assert.deepEqual(labels(inService('devices {\n      new |')), ['Device']);
+  assert.equal(labels(inService('logging = |'), { explicit: true })[0], 'new JsonFileLogging');
+  assert.deepEqual(labels(inService('mounts {\n      ["/x"] = new |')), ['VolumeMount', 'BindMount', 'TmpfsMount']);
+  assert.deepEqual(labels(inService('mounts {\n      ["/x"] = |'), { explicit: true }), ['new VolumeMount', 'new BindMount', 'new TmpfsMount']);
 });
 
-test('stack variables are offered by name inside read', () => {
-  assert.deepEqual(labels(inService('user = read("env:|")'), { variables: ['PUID', 'TZ'] }), ['PUID', 'TZ']);
+test('entries are written by name', () => {
+  assert.match(chosen(inService('ports {\n      |'), '["…"]', { explicit: true }), /\["web"\] \{ target = 80; published = 8080 \}/);
+  assert.deepEqual(labels(inService('mounts {\n      |'), { explicit: true }), ['["…"]', '["…"] = new BindMount', '["…"] = new TmpfsMount']);
+  assert.ok(labels(inService('mounts {\n      ["/data"] {\n        |'), { explicit: true }).includes('volume'));
+});
+
+test('names declared in the recipe are offered, without the service itself', () => {
+  assert.deepEqual(labels(inService('dependsOn {\n      |'), { explicit: true }), ['["db"]']);
+  assert.deepEqual(labels(inService('dependsOn {\n      ["|"]')), ['db']);
+  assert.deepEqual(labels(inService('networks {\n      |'), { explicit: true }), ['["default"]', '["back"]']);
+  assert.deepEqual(labels(inService('secrets {\n      |'), { explicit: true }), ['["api-key"]']);
+  assert.deepEqual(labels(inService('hooks {\n      beforeUp {\n        |'), { explicit: true }), ['["migrate"]']);
+  assert.deepEqual(labels(inService('hooks {\n      beforeDown {\n        "|"')), ['migrate']);
+  assert.deepEqual(labels(inService('mounts {\n      ["/d"] { volume = "|" }')), ['data']);
+  assert.match(chosen(inService('dependsOn {\n      |'), '["db"]', { explicit: true }), /dependsOn \{\n {6}\["db"\] \{\}/);
+});
+
+test('the network is a word, or the network of another service', () => {
+  assert.deepEqual(labels(inService('network = |'), { explicit: true }), ['"bridge"', '"host"', '"none"', '{ service = "db" }']);
+  assert.deepEqual(labels(inService('network = "|"')), ['bridge', 'host', 'none']);
+  assert.match(chosen(inService('network = |'), '{ service = "db" }', { explicit: true }), /\n {4}network \{ service = "db" \}\n/);
+  assert.deepEqual(labels(inService('network { service = "|" }')), ['db']);
+});
+
+test('a health check can be turned off or written', () => {
+  assert.deepEqual(labels(inService('healthcheck = |'), { explicit: true }), ['false', '{ … }']);
+  assert.match(chosen(inService('healthcheck = |'), '{ … }', { explicit: true }), /healthcheck \{\n\s+test = "curl/);
+});
+
+test('dill. offers the helpers, and adds the import when it is missing', () => {
+  const calls = ['variable', 'required', 'optional', 'restic', 'rclone'];
+  assert.deepEqual(labels(inService('user = dill.|')), calls);
+  const added = chosen(inService('user = dill.|'), 'required');
+  assert.ok(added.startsWith(`amends "${schema}"\nimport "dill:helpers" as dill\n\n`), added);
+  assert.match(added, /user = dill\.required\(""\)\n/);
+  const imported = inService('user = dill.|').replace(head, `amends "${schema}"\nimport "dill:helpers" as dill\n\n`);
+  assert.equal(chosen(imported, 'variable').split('import ').length, 2);
+  assert.match(chosen(imported, 'variable'), /dill\.variable\("", "value"\)/);
+  assert.match(chosen(imported.replace('user = ', 'cpuShares = '), 'variable'), /dill\.variable\("", 0\)/);
+  assert.deepEqual(labels(inService('user = other.|')), []);
+});
+
+test('the helpers and the settings have their help', () => {
+  const help = marked => { const { state, pos } = at(marked); return helpAt(state, pos); };
+  const imported = inService('user = dill.requi|red("A")').replace(head, `${head}import "dill:helpers" as dill\n`);
+  assert.equal(help(imported).name, 'dill.required');
+  assert.match(help(imported).doc, /must be set/);
+  assert.equal(help(inService('netw|ork = "host"')).cls, 'Service');
+  assert.match(help(`${head}serv|ices {}\n`).doc, /containers of the stack/);
+});
+
+test('stack variables are offered by name', () => {
+  for (const call of ['variable', 'required', 'optional']) {
+    assert.deepEqual(labels(inService(`user = dill.${call}("|")`), { variables: ['PUID', 'TZ'] }), ['PUID', 'TZ']);
+  }
+  assert.deepEqual(labels(inService('user = read("env:|")'), { variables: ['TZ'] }), ['DILL_VAR_TZ']);
 });
 
 test('a Compose word finds the Dill name', () => {
@@ -69,8 +144,10 @@ test('GPUs start as all of them, and runtime finds them', () => {
 });
 
 test('the next step on an empty row', () => {
-  const { state, pos } = at(inService('image = "nginx"\n      |'));
-  assert.deepEqual(nextStep(state, pos), ['ports', 'environment', 'mounts']);
+  const next = body => { const { state, pos } = at(inService(body)); return nextStep(state, pos); };
+  assert.deepEqual(next('image = "nginx"\n    |'), ['ports', 'environment', 'mounts']);
+  assert.deepEqual(next('ports {\n      |'), ['["…"]']);
+  assert.deepEqual(next('dependsOn {\n      |'), ['["db"]']);
 });
 
 test('a building block is a piece of services', () => {
@@ -82,7 +159,8 @@ test('an empty file offers somewhere to start, and each start is a stack', () =>
   for (const [label, , text] of starts(schema)) {
     const info = scan(text.replace(/\$\{([^}]*)\}/g, '$1'));
     assert.equal(info.unbalanced, false, label);
-    assert.ok(info.blocks.find(b => b.name === 'services'), label);
+    assert.ok(info.blocks.find(b => b.name === 'services' && b.parent === info.root) || label === 'A job', label);
+    assert.deepEqual(check(template(text).replace(/\$\{(?:\d+:)?([^}]*)\}/g, '$1').replace(/""/g, '"x"'), scan(template(text).replace(/\$\{(?:\d+:)?([^}]*)\}/g, '$1')), createModel(data), { ...baseOf(text), fragment: false }).map(p => p.message), [], label);
   }
 });
 
@@ -90,12 +168,14 @@ test('every name written by hand is in the schema', () => {
   const model = createModel(data);
   for (const [cls, names] of Object.entries(COMMON)) for (const name of names) assert.ok(model.propOf(cls, name), `COMMON ${cls}.${name}`);
   for (const [cls, words] of Object.entries(COMPOSE)) for (const [ours] of Object.values(words)) assert.ok(model.propOf(cls, ours), `COMPOSE ${cls}.${ours}`);
+  for (const [cls, names] of Object.entries(REFERS)) for (const name of Object.keys(names)) assert.ok(model.propOf(cls, name), `REFERS ${cls}.${name}`);
   for (const cls of Object.keys(BLOCKS)) assert.ok(model.has(cls), `BLOCKS ${cls}`);
   for (const name of Object.keys(PROPERTY)) assert.ok(model.propOf('Service', name), `PROPERTY ${name}`);
-  for (const name of Object.keys(ENTRY)) assert.ok(model.propOf('Service', name) || model.propOf('DillConfig', name), `ENTRY ${name}`);
+  for (const name of Object.keys(ENTRY)) assert.ok(['Recipe', 'Service', 'LifecycleHooks'].some(cls => model.propOf(cls, name)), `ENTRY ${name}`);
+  assert.deepEqual(Object.keys(HELPERS).sort(), Object.keys(data.helpers).sort());
   // Each template names only classes and settings the schema has.
   const bare = text => template(text).replace(/\$\{(?:\d+:)?([^}]*)\}/g, '$1');
-  for (const text of [...Object.values(BLOCKS).map(b => b[0]), ...Object.values(PROPERTY)]) {
+  for (const text of [...Object.values(BLOCKS).map(b => b[0]), ...Object.values(PROPERTY), ...Object.values(ENTRY).flat().map(e => e[1])]) {
     for (const block of scan(bare(text)).blocks.filter(b => b.type)) {
       assert.ok(model.has(block.type), `${text}: ${block.type}`);
       for (const name of block.set.keys()) assert.ok(model.propOf(block.type, name), `${text}: ${block.type}.${name}`);
@@ -103,9 +183,10 @@ test('every name written by hand is in the schema', () => {
   }
 });
 
-test('an argument list that takes either form is one list of arguments', () => {
+test('lists written as aliases are lists', () => {
   const model = createModel(data);
-  for (const [cls, name] of [['Service', 'command'], ['Job', 'entrypoint'], ['ExecTest', 'argv']]) {
+  for (const [cls, name] of [['Service', 'command'], ['Job', 'entrypoint'], ['ContainerSnapshot', 'save']]) {
     assert.deepEqual(model.container(model.propOf(cls, name).type), { kind: 'list', of: 'Arg' }, `${cls}.${name}`);
   }
+  assert.equal(model.container(model.propOf('Service', 'mounts').type).kind, 'map');
 });

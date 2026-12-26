@@ -149,6 +149,9 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 				if plain, ok := missingImage([]byte(report)); ok {
 					return nil, &EvaluatorError{Err: errors.New(plain)}
 				}
+				if missing, ok := missingSetting([]byte(report), path, filepath.Base(path)); ok {
+					return nil, missing
+				}
 				values := KnownValues(readVariables(path, []byte(report)), nil)
 				report = plainReport(report)
 				return nil, &EvaluatorError{Err: fmt.Errorf("pkl eval failed:\n%s", Redact(report, values)), Diagnostics: ParsePklDiagnostics([]byte(report), filepath.Dir(path), values...)}

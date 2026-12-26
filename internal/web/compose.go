@@ -30,6 +30,10 @@ type composeResult struct {
 	Running bool
 	Recipe  string
 	Result  host.ComposeResult
+	// Defaults are the values the recipe writes out for variables not set.
+	Defaults map[string]string
+	// Quadlet says what was given is Quadlet files, not Compose.
+	Quadlet bool
 	// LocalFolder is where this machine keeps the folders the recipe binds
 	// relatively.
 	LocalFolder string
@@ -42,6 +46,10 @@ type composeResult struct {
 	// Fill are the variables left to set; Filled those the env files give.
 	Fill   []host.ComposeVariable
 	Filled []string
+	// Warnings are shown at once and Groups behind NotesTitle.
+	Warnings   []composeWarning
+	Groups     []composeNotes
+	NotesTitle string
 }
 
 // composeRequest reads the form the New stack page converts and creates from.
@@ -53,10 +61,15 @@ func composeRequest(r *http.Request, name string) dill.ComposeRequest {
 			files[file] = texts[i]
 		}
 	}
-	return dill.ComposeRequest{
+	request := dill.ComposeRequest{
 		Compose: r.PostFormValue("compose"), Name: name, Running: r.PostFormValue("running") == "yes",
 		Project: r.PostFormValue("project"), Folder: r.PostFormValue("folder"), EnvFiles: files,
 	}
+	// The page asks Quadlet files for their folder on its own.
+	if host.IsQuadlet(request.Compose) {
+		request.Folder = r.PostFormValue("quadlet_folder")
+	}
+	return request
 }
 
 // stackCompose converts a Compose file for review. Nothing is stored or sent
@@ -91,7 +104,7 @@ func (h *bringPages) stackCompose(w http.ResponseWriter, r *http.Request) {
 		show(composeResult{Error: err.Error()})
 		return
 	}
-	shown := composeResult{EnvFiles: result.EnvFiles, Ask: true}
+	shown := composeResult{EnvFiles: result.EnvFiles, Ask: true, Quadlet: host.IsQuadlet(request.Compose)}
 	// A file that may be left out still gets its box before the recipe.
 	for _, file := range result.EnvFiles {
 		if _, given := request.EnvFiles[file.Name]; !given {
@@ -107,6 +120,7 @@ func (h *bringPages) stackCompose(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(shown.Problems) == 0 && !shown.Waiting {
 		shown.Stack, shown.Running, shown.Recipe, shown.Result = name, running == "yes", string(result.Pkl), result
+		shown.Defaults = pkl.Defaults(shown.Recipe)
 		for _, v := range result.Variables {
 			if _, filled := result.Values[v.Name]; filled {
 				shown.Filled = append(shown.Filled, v.Name)
@@ -117,6 +131,7 @@ func (h *bringPages) stackCompose(w http.ResponseWriter, r *http.Request) {
 		if h.LocalData != "" {
 			shown.LocalFolder = filepath.Join(h.LocalData, name)
 		}
+		shown.review()
 	}
 	show(shown)
 }
@@ -176,12 +191,24 @@ func composeNotice(form url.Values) url.Values {
 	if project := form.Get("compose_project"); project != "" && host.ValidComposeProject(project) {
 		query.Set("compose", project)
 	}
+	if units, files := form["quadlet_unit"], form["quadlet_file"]; len(units) > 0 {
+		if _, ok := host.QuadletStop(units, files); ok {
+			query["unit"], query["file"] = units, files
+		}
+	}
 	for _, name := range form["compose_var"] {
 		if variableName.MatchString(name) && len(query["var"]) < 50 {
 			query.Add("var", name)
 		}
 	}
 	return query
+}
+
+// quadletStop is the command that composeNotice's units and files make, for a
+// stack made from Quadlet files that systemd still runs, or "".
+func quadletStop(r *http.Request) string {
+	command, _ := host.QuadletStop(r.URL.Query()["unit"], r.URL.Query()["file"])
+	return command
 }
 
 // composeProject and composeVariables read what composeNotice wrote, showing

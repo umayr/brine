@@ -8,6 +8,7 @@ import (
 )
 
 func TestLoadKeyPrivateExternalFile(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"valid", "short", "long", "public", "symlink", "hardlink", "directory", "missing"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := t.TempDir()

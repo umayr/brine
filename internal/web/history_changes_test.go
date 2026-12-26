@@ -24,6 +24,7 @@ func deployedAs(t *testing.T, at time.Duration, revision string, vars map[string
 // A request's row says what differs from the deploy before it: images by
 // service, the commit and the names of the variables, never their values.
 func TestHistorySaysWhatChanged(t *testing.T) {
+	t.Parallel()
 	image := func(service, ref, id string) *agentapi.PlannedImage {
 		return &agentapi.PlannedImage{Reference: ref, Id: id, Services: []string{service}}
 	}
@@ -52,6 +53,7 @@ func TestHistorySaysWhatChanged(t *testing.T) {
 // With no commit or image to name it by, the version is the entry's own, whose
 // time the page shows as it shows every time.
 func TestGoBackNamesNoAbsoluteTime(t *testing.T) {
+	t.Parallel()
 	rec := &hostdeploy.Record{CreatedAt: time.Date(2026, 12, 23, 19, 27, 0, 0, time.UTC)}
 	if got := goBackName(rec, nil); got != "this version" {
 		t.Fatalf("got %q", got)

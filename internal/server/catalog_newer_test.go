@@ -27,17 +27,17 @@ type ownCatalog struct {
 
 const (
 	firstMeta = `{"format":1,"name":"Notes","about":"","inputs":[{"name":"port","label":"Port","type":"port","variable":"PORT","default":"8080","required":true}]}`
-	firstPkl  = "config { name = \"my-app\" }\nport = read(\"env:BRINE_VAR_PORT\")\n\nimage = \"notes:1\"\n\nrestart = \"always\"\n"
+	firstPkl  = "import \"dill:helpers\" as dill\nname = \"my-app\"\nport = dill.required(\"PORT\")\n\nimage = \"notes:1\"\n\nrestart = \"always\"\n"
 	nextMeta  = `{"format":1,"name":"Notes","about":"","inputs":[{"name":"port","label":"Port","type":"port","variable":"PORT","default":"9090","required":true},` +
 		`{"name":"title","label":"Title","type":"text","variable":"TITLE","default":"My notes","required":true},` +
 		`{"name":"password","label":"Password","type":"secret","secret":"db-password","required":false,"generate":true}]}`
-	nextPkl = "config { name = \"my-app\" }\nport = read(\"env:BRINE_VAR_PORT\")\n\nimage = \"notes:2\"\n\nrestart = \"always\"\n\ntitle = read(\"env:BRINE_VAR_TITLE\")\n"
+	nextPkl = "import \"dill:helpers\" as dill\nname = \"my-app\"\nport = dill.required(\"PORT\")\n\nimage = \"notes:2\"\n\nrestart = \"always\"\n\ntitle = dill.required(\"TITLE\")\n"
 )
 
 // publish commits the app and, once added, refreshes the catalog.
 func (c *ownCatalog) publish(meta, pkl string) {
 	c.t.Helper()
-	for name, content := range map[string]string{"notes/app.json": meta, "notes/compose.pkl": pkl, "other/app.json": `{"format":1,"name":"Other","about":"","inputs":[]}`, "other/compose.pkl": `config { name = "other" }`} {
+	for name, content := range map[string]string{"notes/app.json": meta, "notes/compose.pkl": pkl, "other/app.json": `{"format":1,"name":"Other","about":"","inputs":[]}`, "other/compose.pkl": `name = "other"`} {
 		if content == "" {
 			os.Remove(filepath.Join(c.repo, name))
 			continue
@@ -141,6 +141,7 @@ func (c *ownCatalog) form(page string) url.Values {
 }
 
 func TestCatalogNewerRecipe(t *testing.T) {
+	t.Parallel()
 	c := newOwnCatalog(t)
 	c.make("notes")
 	offered := func() bool {
@@ -189,7 +190,7 @@ func TestCatalogNewerRecipe(t *testing.T) {
 	if code != http.StatusSeeOther || header.Get("Location") != "/stacks/notes" {
 		t.Fatal(code, header, body)
 	}
-	want := "config { name = \"notes\" }\nport = read(\"env:BRINE_VAR_PORT\") // mine\n\nimage = \"notes:2\"\n\nrestart = \"always\"\n\ntitle = read(\"env:BRINE_VAR_TITLE\")\n# by hand\n"
+	want := "import \"dill:helpers\" as dill\nname = \"notes\"\nport = dill.required(\"PORT\") // mine\n\nimage = \"notes:2\"\n\nrestart = \"always\"\n\ntitle = dill.required(\"TITLE\")\n# by hand\n"
 	if got := c.file("notes"); got != want {
 		t.Fatalf("%q", got)
 	}
@@ -264,6 +265,7 @@ func TestCatalogNewerRecipe(t *testing.T) {
 }
 
 func TestCatalogNewerRecipeRefused(t *testing.T) {
+	t.Parallel()
 	c := newOwnCatalog(t)
 	for _, name := range []string{"agent", "gone"} {
 		c.make(name)
@@ -292,6 +294,7 @@ func TestCatalogNewerRecipeRefused(t *testing.T) {
 // A stack from Git is not told of a recipe it could only be refused, and a
 // deleted stack leaves no record of its app.
 func TestCatalogNewerRecipeGitAndDeleted(t *testing.T) {
+	t.Parallel()
 	c := newOwnCatalog(t)
 	c.make("notes")
 	c.publish(firstMeta, strings.Replace(firstPkl, "notes:1", "notes:2", 1))
@@ -318,6 +321,7 @@ func TestCatalogNewerRecipeGitAndDeleted(t *testing.T) {
 }
 
 func TestCatalogNewerRecipeDenials(t *testing.T) {
+	t.Parallel()
 	c := newOwnCatalog(t)
 	c.make("notes")
 	c.publish(firstMeta, strings.Replace(firstPkl, "notes:1", "notes:2", 1))

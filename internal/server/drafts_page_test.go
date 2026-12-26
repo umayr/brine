@@ -64,6 +64,7 @@ func (rig *proposeRig) source(stack, name string) string {
 }
 
 func TestAPersonAcceptsADraft(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), New: true})
 	changed := proposeRecipe(`"example.test/web:2"`)
@@ -129,6 +130,7 @@ func TestAPersonAcceptsADraft(t *testing.T) {
 }
 
 func TestNoDraftIsAcceptedForAMovingStack(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
 	changed := proposeRecipe(`"example.test/web:2"`)
@@ -148,6 +150,7 @@ func TestNoDraftIsAcceptedForAMovingStack(t *testing.T) {
 }
 
 func TestADraftIsAcceptedOnlyAsReviewed(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), New: true})
 	id := rig.saveDraft(token, draftOf("app", map[string]string{"compose.pkl": "// one\n", "schema.pkl": "// two\n"}))
@@ -191,6 +194,7 @@ func TestADraftIsAcceptedOnlyAsReviewed(t *testing.T) {
 
 // Two drafts for one source, and one draft twice: one wins each time.
 func TestTwoPeopleAcceptingAtOnce(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app", "other")})
 	race := func(ids []string) (won int) {
@@ -233,6 +237,7 @@ func TestTwoPeopleAcceptingAtOnce(t *testing.T) {
 
 // Every page and act on a draft, and the switches, are an owner's in a browser.
 func TestOnlyAnOwnerInABrowserReviewsDrafts(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), Logs: true, New: true})
 	id := rig.saveDraft(token, draftOf("app", map[string]string{"compose.pkl": "// " + draftText}))
@@ -314,6 +319,7 @@ func TestOnlyAnOwnerInABrowserReviewsDrafts(t *testing.T) {
 
 // All of a draft is shown, and what does not show is said.
 func TestTheReviewHidesNothing(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
 	long := strings.Repeat("// line\n", 9000) + "// the-last-line <script>x</script>\n"
@@ -348,6 +354,7 @@ func TestTheReviewHidesNothing(t *testing.T) {
 }
 
 func TestSwitchingAgentsOnNeedsThePassword(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	store := agents.SettingsStore{Dir: rig.dir}
 	post := func(status int, on bool, password string, tools ...string) string {
@@ -405,6 +412,7 @@ func TestSwitchingAgentsOnNeedsThePassword(t *testing.T) {
 }
 
 func TestTheTokenFormMakesAnAgentsToken(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	create := func(form url.Values) *httptest.ResponseRecorder {
 		form.Set("role", "propose")

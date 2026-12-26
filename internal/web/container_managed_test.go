@@ -39,7 +39,7 @@ func managedWebHandler(t *testing.T) (*Handler, *managedWebEngine) {
 	t.Helper()
 	dir := t.TempDir()
 	st := testutil.Stacks(t, filepath.Join(dir, "stacks"))
-	stack, err := st.Create("demo", `config { engine = "docker" }`)
+	stack, err := st.Create("demo", `engine = "docker"`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,6 +78,7 @@ func webPost(h http.HandlerFunc, form string) *httptest.ResponseRecorder {
 // for a secret-enabled container, with local deploys off, and when the owning
 // stack's identity cannot be confirmed.
 func TestManagedContainerWebRefusals(t *testing.T) {
+	t.Parallel()
 	t.Run("secret-enabled container", func(t *testing.T) {
 		h, eng := managedWebHandler(t)
 		host := managedAgent(t, h)
@@ -107,6 +108,7 @@ func TestManagedContainerWebRefusals(t *testing.T) {
 // What the agent reports is shown as reported: a failed or unknown outcome is
 // never a success, and raw agent output does not reach the page.
 func TestManagedContainerThroughTheAgentFailureAndUnknown(t *testing.T) {
+	t.Parallel()
 	for _, outcome := range []hostdeploy.Outcome{"failed", "unknown"} {
 		h, eng := managedWebHandler(t)
 		host := managedAgent(t, h)
@@ -122,6 +124,7 @@ func TestManagedContainerThroughTheAgentFailureAndUnknown(t *testing.T) {
 }
 
 func TestEmergencyStopButtonsSendExplicitField(t *testing.T) {
+	t.Parallel()
 	for _, f := range []string{"templates/containers/detail.html"} {
 		data, err := os.ReadFile(f)
 		if err != nil || !strings.Contains(string(data), `hx-vals='{"emergency":"1"}'`) {

@@ -140,6 +140,7 @@ func endOf(stream agentapi.HostService_ConsoleClient) error {
 }
 
 func TestConsoleIsOfferedOnlyWhereAllowed(t *testing.T) {
+	t.Parallel()
 	has := func(c agentapi.HostServiceClient) bool {
 		d, err := c.Describe(t.Context(), &agentapi.DescribeRequest{})
 		if err != nil {
@@ -181,6 +182,7 @@ func size(stream agentapi.HostService_ConsoleClient, columns, rows uint32) error
 type fixedConsole struct{ io.ReadWriteCloser }
 
 func TestConsoleResizes(t *testing.T) {
+	t.Parallel()
 	var logs []string
 	shell := newFakeConsole()
 	c, _, _ := connect(t, withConsole(&consoleEngine{console: shell}, &logs))
@@ -217,6 +219,7 @@ func TestConsoleResizes(t *testing.T) {
 }
 
 func TestConsoleRefusals(t *testing.T) {
+	t.Parallel()
 	var logs []string
 	eng := &consoleEngine{console: newFakeConsole()}
 	off, _, _ := connect(t, withConsole(eng, &logs), func(s *Service) { s.AllowConsole = false })
@@ -262,6 +265,7 @@ func TestConsoleRefusals(t *testing.T) {
 }
 
 func TestConsoleRelaysInputAndOutputInSmallFrames(t *testing.T) {
+	t.Parallel()
 	var logs []string
 	shell := newFakeConsole()
 	eng := &consoleEngine{console: shell}
@@ -308,6 +312,7 @@ func TestConsoleRelaysInputAndOutputInSmallFrames(t *testing.T) {
 }
 
 func TestConsoleLimits(t *testing.T) {
+	t.Parallel()
 	var logs []string
 	t.Run("an oversized frame ends it", func(t *testing.T) {
 		shell := newFakeConsole()
@@ -390,6 +395,7 @@ func TestConsoleLimits(t *testing.T) {
 }
 
 func TestOnlyOneConsoleAtATimeAndCancelClosesIt(t *testing.T) {
+	t.Parallel()
 	var logs []string
 	shell := newFakeConsole()
 	c, _, _ := connect(t, withConsole(&consoleEngine{console: shell}, &logs))

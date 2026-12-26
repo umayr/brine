@@ -165,6 +165,13 @@ func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 	if len(doc.Content) != 1 {
 		return none, fmt.Errorf("compose document must be a mapping")
 	}
+	return convertDocument(doc.Content[0], schema, opts, place)
+}
+
+// convertDocument converts the document of a Compose file, or the one that says
+// what a set of Quadlet files says.
+func convertDocument(top *yaml.Node, schema string, opts Options, place bindPlace) (Result, error) {
+	var none Result
 	c := &collector{}
 	var envRefs []envRef
 	failed := func() (Result, error) {
@@ -175,11 +182,10 @@ func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 		})
 		return Result{EnvFiles: listEnvFiles(envRefs)}, c.found
 	}
-	top := doc.Content[0]
 	if !checkNodes(c, top) {
 		return failed()
 	}
-	top, err = (&expander{}).expand(top, 0)
+	top, err := (&expander{}).expand(top, 0)
 	if err != nil {
 		c.add(err, "", "", nil)
 		return failed()

@@ -9,6 +9,7 @@ import (
 )
 
 func TestConvertCompose(t *testing.T) {
+	t.Parallel()
 	const compose = "services:\n  web:\n    image: nginx\n    volumes: ['data:/data']\nvolumes:\n  data:\n"
 	got, err := host.ConvertCompose(compose, "", host.ComposeOptions{Name: "shop", Engine: "podman", PinVolumes: true})
 	if err != nil {

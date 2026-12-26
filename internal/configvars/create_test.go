@@ -11,7 +11,7 @@ import (
 
 func TestCreateStackIsAllOrNothing(t *testing.T) {
 	s, stacks := fixture(t)
-	files := map[string]string{"compose.pkl": "config {}"}
+	files := map[string]string{"compose.pkl": ""}
 	create := func(name string, values map[string]string) error {
 		_, err := s.CreateStack(context.Background(), name, "compose.pkl", files, values, nil)
 		return err

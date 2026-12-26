@@ -14,6 +14,7 @@ import (
 )
 
 func TestStackListDiagnostic(t *testing.T) {
+	t.Parallel()
 	const sentinel = "SYNTHETIC_PRIVATE_STACK_LIST_ERROR"
 	for _, tc := range []struct {
 		name   string

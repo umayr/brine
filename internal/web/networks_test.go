@@ -30,6 +30,7 @@ func networksRig(t *testing.T) (*groupsRig, *hosttest.Engine, string) {
 }
 
 func TestMakeNetwork(t *testing.T) {
+	t.Parallel()
 	rig, eng, id := networksRig(t)
 	post := func(values ...string) (body string, made bool) {
 		t.Helper()
@@ -70,6 +71,7 @@ func TestMakeNetwork(t *testing.T) {
 }
 
 func TestRemoveNetwork(t *testing.T) {
+	t.Parallel()
 	rig, eng, id := networksRig(t)
 	page := rig.get("/web/host-groups/" + id + "?kind=resources").Body.String()
 	for name, offered := range map[string]bool{"bridge": false, "busy": false, "byhand": true, "ours": true} {
@@ -100,6 +102,7 @@ func TestRemoveNetwork(t *testing.T) {
 
 // Which containers are attached must be known before anything is removed.
 func TestRemoveNetworkUnknownAttachments(t *testing.T) {
+	t.Parallel()
 	rig, eng, id := networksRig(t)
 	inv := eng.ReadResourceInventory(t.Context())
 	inv.AttachmentsComplete = false
@@ -111,6 +114,7 @@ func TestRemoveNetworkUnknownAttachments(t *testing.T) {
 }
 
 func TestNetworksOfAReadOnlyAgent(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	stacks := testutil.Stacks(t, "")
 	useStacks(t, rig.handler, stacks)
@@ -123,6 +127,7 @@ func TestNetworksOfAReadOnlyAgent(t *testing.T) {
 }
 
 func TestNetworksNeedSignInAndCSRF(t *testing.T) {
+	t.Parallel()
 	rig, eng, id := networksRig(t)
 	form := url.Values{"host": {id}, "id": {"n4"}, "name": {"ours"}}
 	noCSRF := map[string]string{"Cookie": rig.session["Cookie"]}

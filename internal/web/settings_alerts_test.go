@@ -10,6 +10,7 @@ import (
 // A destination that cannot be read is said on the page and in Attention, and
 // offers only removal.
 func TestUnreadableAlertDestinationIsShown(t *testing.T) {
+	t.Parallel()
 	broken := webhooks.AlertDestination{ID: "row-3", Name: "Home", Broken: true, Error: "Cannot be read; delete it and add it again."}
 	body := renderShellPage(t, "settings/alerts.html", &alertSettingsData{pageData: pageData{Page: "settings"}, On: true, Available: true, BrowserSession: true, Lost: true,
 		Destinations: []alertView{{AlertDestination: broken}}})

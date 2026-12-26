@@ -7,7 +7,7 @@
     {{template "ui/opens" (dict "ID" "variables-note" "Text" "Not for secrets")}}
     <a href="/variables" class="ui-button ui-button-ghost ui-button-sm">Shared variables</a>
   </div>
-  <div id="variables-note" class="stack-help stack-note" hidden><p>Values may appear in plans, logs and container inspection.</p><p>In Pkl, <code>read("env:BRINE_VAR_APP_DOMAIN")</code> reads one. A stack's value goes before the shared one.</p></div>
+  <div id="variables-note" class="stack-help stack-note" hidden><p>Values may appear in plans, logs and container inspection.</p><p>In Pkl, <code>dill.variable("PORT", 8080)</code> reads one, after <code>import "dill:helpers" as dill</code>. A stack's value goes before the shared one.</p></div>
   <div id="stack-variables-ahead"></div>
   <div id="stack-variables-content">
   {{if .Variables.Unavailable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Variables not readable" "Why" "Their file could not be read, so what is set is not known." "Role" "alert")}}
@@ -17,21 +17,29 @@
       {{if .Local}}
       <form method="post" action="/stacks/{{$name}}/variables" class="variables-row">
         <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}">
-        <div class="variables-name"><code>BRINE_VAR_{{.Name}}</code>{{if .HasShared}}<span class="stack-help">Shared: {{if .SharedValue}}{{.SharedValue}}{{else}}(empty){{end}}</span>{{end}}</div>
+        <div class="variables-name"><code>{{.Name}}</code>{{if .HasShared}}<span class="stack-help">Shared: {{if .SharedValue}}{{.SharedValue}}{{else}}(empty){{end}}</span>{{end}}</div>
         <input class="ui-input ui-input-sm ui-mono" aria-label="Value for {{.Name}}" name="value" value="{{.Value}}">
-        <div class="variables-actions"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save" aria-label="Save {{.Name}}">Save</button><button class="ui-button ui-button-ghost ui-button-sm" name="action" value="delete" aria-label="Delete stack value for {{.Name}}" data-confirm-title="Delete stack variable" data-confirm="Delete the value of BRINE_VAR_{{.Name}} for {{$name}}? The value is not kept. {{if .HasShared}}{{$name}} then uses the shared value.{{else}}{{$name}} loses the variable.{{end}}">Delete</button></div>
+        <div class="variables-actions"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save" aria-label="Save {{.Name}}">Save</button><button class="ui-button ui-button-ghost ui-button-sm" name="action" value="delete" aria-label="Delete stack value for {{.Name}}" data-confirm-title="Delete stack variable" data-confirm="Delete the value of {{.Name}} for {{$name}}? The value is not kept. {{if .HasShared}}{{$name}} then uses the shared value.{{else}}{{$name}} loses the variable.{{end}}">Delete</button></div>
       </form>
       {{else}}
       <div class="variables-row">
-        <div class="variables-name"><code>BRINE_VAR_{{.Name}}</code></div>
+        <div class="variables-name"><code>{{.Name}}</code></div>
         <input class="ui-input ui-input-sm ui-mono" aria-label="Shared value for {{.Name}}" value="{{.Value}}" disabled>
         <div class="variables-actions"><span class="ui-cell-muted">Shared</span></div>
       </div>
       {{end}}
-    {{else}}<p class="stack-none">No variables</p>{{end}}
+    {{else}}{{if not .Variables.Offered}}<p class="stack-none">No variables</p>{{end}}{{end}}
+    {{range .Variables.Offered}}
+      <form method="post" action="/stacks/{{$name}}/variables" class="variables-row" data-offered="{{.Name}}">
+        <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}">
+        <div class="variables-name"><code>{{.Name}}</code><span class="stack-help">Not set{{if .HasDefault}} · default {{if .Default}}{{.Default}}{{else}}(empty){{end}}{{end}}</span></div>
+        <input class="ui-input ui-input-sm ui-mono" aria-label="Value for {{.Name}}" name="value" placeholder="{{.Default}}" required>
+        <div class="variables-actions"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save" aria-label="Save {{.Name}}">Save</button></div>
+      </form>
+    {{end}}
     <form method="post" action="/stacks/{{$name}}/variables" class="variables-row variables-add">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
-      <input class="ui-input ui-input-sm ui-mono" aria-label="Name of a new variable, without BRINE_VAR_" name="name" required pattern="[A-Z][A-Z0-9_]{0,63}" title="Capital letters, digits and _, without BRINE_VAR_" placeholder="APP_DOMAIN">
+      <input class="ui-input ui-input-sm ui-mono" aria-label="Name of a new variable" name="name" required pattern="[A-Z][A-Z0-9_]{0,63}" title="Capital letters, digits and _" placeholder="APP_DOMAIN">
       <input class="ui-input ui-input-sm ui-mono" aria-label="Value of the new variable" name="value" placeholder="example.test">
       <div class="variables-actions"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save">Add variable</button></div>
     </form>

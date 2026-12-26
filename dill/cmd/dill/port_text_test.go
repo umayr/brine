@@ -11,6 +11,7 @@ type portTextWriterFunc func([]byte) (int, error)
 func (f portTextWriterFunc) Write(p []byte) (int, error) { return f(p) }
 
 func TestPortTextReturnsFirstWriteError(t *testing.T) {
+	t.Parallel()
 	ports := []string{"0.0.0.0:8080->80/tcp", "0.0.0.0:8443->443/tcp", "0.0.0.0:9090->90/tcp"}
 	var out bytes.Buffer
 	if err := renderPortText(&out, ports); err != nil || out.String() != "0.0.0.0:8080->80/tcp\n0.0.0.0:8443->443/tcp\n0.0.0.0:9090->90/tcp\n" {

@@ -2,7 +2,6 @@ package hostdeploy
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"sort"
 	"strings"
@@ -14,7 +13,7 @@ import (
 
 // ErrNoTakeOver refuses a request that names volumes to take over where the
 // host asks for no take-over: what the caller saw is not what is there now.
-var ErrNoTakeOver = errors.New("the host has no existing volumes to take over now")
+var ErrNoTakeOver = NewNotSent("the host has no existing volumes to take over now")
 
 type takeOverKey struct{}
 

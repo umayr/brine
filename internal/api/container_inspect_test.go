@@ -16,6 +16,7 @@ import (
 )
 
 func TestContainerInspectionDistinguishesAbsenceFromEngineFailure(t *testing.T) {
+	t.Parallel()
 	const upstreamDiagnostic = "SYNTHETIC_PRIVATE_ENGINE_DIAGNOSTIC"
 	for _, tc := range []struct {
 		name           string

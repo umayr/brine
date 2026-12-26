@@ -15,6 +15,7 @@ import (
 
 // The first signal ends the context, and the second one the process.
 func TestSecondInterruptEndsAtOnce(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("DILL_TEST_INTERRUPT") != "" {
 		ctx, stop := interruptible()
 		defer stop()
@@ -55,6 +56,7 @@ func TestSecondInterruptEndsAtOnce(t *testing.T) {
 
 // A prompt nobody answers does not hold an interrupted command.
 func TestInterruptEndsAReadThatWaits(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	silent, _ := io.Pipe()
 	time.AfterFunc(20*time.Millisecond, cancel)

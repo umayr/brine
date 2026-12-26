@@ -91,6 +91,7 @@ func receive[T any](t *testing.T, ch <-chan T) T {
 }
 
 func TestRunDiamondStartsMiddleNodesConcurrentlyWithinLimit(t *testing.T) {
+	t.Parallel()
 	deps := map[string][]string{"root": nil}
 	var middle []string
 	for i := range maxConcurrentStarts + 2 {
@@ -133,6 +134,7 @@ func TestRunDiamondStartsMiddleNodesConcurrentlyWithinLimit(t *testing.T) {
 }
 
 func TestRunChainLongerThanLimit(t *testing.T) {
+	t.Parallel()
 	deps := map[string][]string{"s00": nil}
 	want := []string{"s00"}
 	for i := 1; i < 3*maxConcurrentStarts; i++ {
@@ -150,6 +152,7 @@ func TestRunChainLongerThanLimit(t *testing.T) {
 }
 
 func TestRunDependencyWaitersHoldNoSlot(t *testing.T) {
+	t.Parallel()
 	deps := map[string][]string{"root": nil, "free": nil, "after-free": {"free"}}
 	for i := range 2 * maxConcurrentStarts {
 		deps[fmt.Sprintf("waiter%d", i)] = []string{"root"}
@@ -175,6 +178,7 @@ func TestRunDependencyWaitersHoldNoSlot(t *testing.T) {
 
 // Peers that are only healthy once all have started must not deadlock.
 func TestRunReadinessWaitHoldsNoSlot(t *testing.T) {
+	t.Parallel()
 	deps := map[string][]string{}
 	for i := range maxConcurrentStarts + 2 {
 		deps[fmt.Sprintf("peer%d", i)] = nil
@@ -187,6 +191,7 @@ func TestRunReadinessWaitHoldsNoSlot(t *testing.T) {
 }
 
 func TestRunAbortStartsNoQueuedService(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"failure", "timeout", "cancel"} {
 		t.Run(mode, func(t *testing.T) {
 			deps := map[string][]string{}
@@ -234,6 +239,7 @@ func TestRunAbortStartsNoQueuedService(t *testing.T) {
 }
 
 func TestRollbackRemovesDependentsFirst(t *testing.T) {
+	t.Parallel()
 	e := &startEngine{ready: func(id string) (bool, error) {
 		if id == "web" {
 			return false, errors.New("readiness failed")

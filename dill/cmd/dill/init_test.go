@@ -14,6 +14,7 @@ import (
 // package, and the schema accepts it. The local schema stands in for the
 // package here, so the test needs no network.
 func TestInitWritesARecipeThatWorksAnywhere(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "compose.pkl")
 	if err := runInit(commandOptions{ConfigFile: path, Quiet: true}, nil); err != nil {
 		t.Fatal(err)

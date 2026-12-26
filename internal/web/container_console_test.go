@@ -89,6 +89,7 @@ func consoleLogin(t *testing.T, s *httptest.Server) (*http.Client, string) {
 
 // A console with nothing typed or printed is closed, and says so.
 func TestConsoleIdleIsClosed(t *testing.T) {
+	t.Parallel()
 	s, origin, _ := consoleServer(t, 200*time.Millisecond)
 	client, csrf := consoleLogin(t, s)
 	endpoint := "/web/containers/" + strings.Repeat("a", 64) + "/console"
@@ -127,6 +128,7 @@ func TestConsoleIdleIsClosed(t *testing.T) {
 }
 
 func TestConsoleBrowserSessionBoundary(t *testing.T) {
+	t.Parallel()
 	s, origin, e := consoleServer(t, 0)
 	client, csrf := consoleLogin(t, s)
 	otherSession, _ := consoleLogin(t, s)
@@ -221,6 +223,7 @@ func TestConsoleBrowserSessionBoundary(t *testing.T) {
 }
 
 func TestConsoleOriginIsExact(t *testing.T) {
+	t.Parallel()
 	request := func(host string, origin ...string) *http.Request {
 		r := httptest.NewRequest(http.MethodPost, "http://"+host+"/web/containers/x/console", nil)
 		for _, o := range origin {
@@ -253,6 +256,7 @@ func TestConsoleOriginIsExact(t *testing.T) {
 }
 
 func TestParseConsoleSizeAcceptsOnlyTheBrowsersForm(t *testing.T) {
+	t.Parallel()
 	if size, ok := parseConsoleSize([]byte(`{"columns":500,"rows":200}`)); !ok || size != (consoleSize{500, 200}) {
 		t.Fatalf("the largest size was refused: %v %v", size, ok)
 	}
@@ -273,6 +277,7 @@ func TestParseConsoleSizeAcceptsOnlyTheBrowsersForm(t *testing.T) {
 
 // With --secure-cookies, a launch from a plain HTTP page says why it fails.
 func TestConsoleOverPlainHTTPWithSecureCookiesSaysWhy(t *testing.T) {
+	t.Parallel()
 	h := newHandler(t, Deps{})
 	h.console.local = newLocalConsole(Console{Secure: true}, h.Agent.Engine())
 	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/web/containers/x/console", nil)

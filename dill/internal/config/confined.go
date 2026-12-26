@@ -199,6 +199,13 @@ func (c *Confined) pkl(ctx context.Context, path string, command ...string) ([]b
 		if plain, ok := missingImage([]byte(report)); ok {
 			return nil, &EvaluatorError{Err: errors.New(plain)}
 		}
+		file := c.Name
+		if rel, err := filepath.Rel(c.Root, path); file == "" && err == nil {
+			file = filepath.ToSlash(rel)
+		}
+		if missing, ok := missingSetting([]byte(report), path, file); ok {
+			return nil, missing
+		}
 		values := KnownValues(c.Variables, nil)
 		message := plainReport(report)
 		diagnostics := ParsePklDiagnostics([]byte(message), c.Root, values...)

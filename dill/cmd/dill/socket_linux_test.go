@@ -3,6 +3,7 @@ package main
 import "testing"
 
 func TestPodmanSocketOf(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		uid              int
 		runtimeDir, want string

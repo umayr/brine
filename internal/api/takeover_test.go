@@ -49,6 +49,7 @@ func (f *namedStacks) UpdatePull(r *http.Request, _, _ string, _ []engine.Regist
 // Every owner route that can be refused for a take-over takes the volumes the
 // caller saw in take_over_volumes, and carries none without it.
 func TestTakeOverVolumesPerRoute(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "x")
 	testutil.OK(t, st.SetHost("demo", "h1"))

@@ -48,7 +48,7 @@ type managedFixture struct {
 func newManagedFixture(t *testing.T, run HostRun) *managedFixture {
 	t.Helper()
 	st := testutil.Stacks(t, filepath.Join(t.TempDir(), "stacks"))
-	stack, err := st.Create("demo", `config { engine = "docker" }`)
+	stack, err := st.Create("demo", `engine = "docker"`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,6 +79,7 @@ func (f *managedFixture) post(action, query string) *httptest.ResponseRecorder {
 }
 
 func TestManagedContainerActionsGoThroughTheAgentForOneService(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"start", "stop", "restart"} {
 		t.Run(action, func(t *testing.T) {
 			f := newManagedFixture(t, okRun)
@@ -96,6 +97,7 @@ func TestManagedContainerActionsGoThroughTheAgentForOneService(t *testing.T) {
 // With Brine's own agent unavailable, a managed container's action is refused
 // and neither the agent nor the engine is touched.
 func TestManagedContainerRefusedWhenLocalDeploysAreOff(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"start", "stop", "restart"} {
 		f := newManagedFixture(t, okRun)
 		f.api.LocalOff = "Local deploys are off"
@@ -107,6 +109,7 @@ func TestManagedContainerRefusedWhenLocalDeploysAreOff(t *testing.T) {
 }
 
 func TestManagedContainerEmergencyStopIsDirect(t *testing.T) {
+	t.Parallel()
 	f := newManagedFixture(t, okRun)
 	if w := f.post("stop", "?emergency=true"); w.Code != http.StatusOK || f.eng.stops != 1 || len(f.fake.calls) != 0 {
 		t.Fatalf("emergency stop: %d stops=%d calls=%q", w.Code, f.eng.stops, f.fake.calls)
@@ -121,6 +124,7 @@ func TestManagedContainerEmergencyStopIsDirect(t *testing.T) {
 }
 
 func TestManagedContainerRefusalsDoNotMutate(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		mutate func(*managedFixture)
@@ -147,6 +151,7 @@ func TestManagedContainerRefusalsDoNotMutate(t *testing.T) {
 }
 
 func TestManagedContainerFailureAndUnknownOutcome(t *testing.T) {
+	t.Parallel()
 	f := newManagedFixture(t, HostRun{Outcome: "failure", Reason: "execution_failed", RequestID: "abc"})
 	w := f.post("restart", "")
 	if w.Code != http.StatusBadGateway || f.eng.mutations() != 0 {
@@ -165,6 +170,7 @@ func TestManagedContainerFailureAndUnknownOutcome(t *testing.T) {
 }
 
 func TestUnmanagedContainerKeepsDirectEngine(t *testing.T) {
+	t.Parallel()
 	f := newManagedFixture(t, okRun)
 	f.eng.info = &engine.ContainerInfo{ID: "cid"}
 	for _, action := range []string{"start", "stop", "restart"} {
@@ -181,6 +187,7 @@ func TestUnmanagedContainerKeepsDirectEngine(t *testing.T) {
 // terminal marker, which the browser reports as unknown. A reported failure ends
 // with the error marker, and a clean success with the done marker.
 func TestStackActionMarkersFollowTheReportedOutcome(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, want string
 		run        HostRun

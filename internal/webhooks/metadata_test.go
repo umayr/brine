@@ -11,6 +11,7 @@ import (
 )
 
 func TestMetadataRecoveryRequiresReadableExactIdentity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	ep := subscribe(t, s, "stack.updated")
@@ -51,6 +52,7 @@ func TestMetadataRecoveryRequiresReadableExactIdentity(t *testing.T) {
 	}
 }
 func TestMetadataPredecessorClosesCallbackWindow(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	event := testEvent("unused")
@@ -71,6 +73,7 @@ func TestMetadataPredecessorClosesCallbackWindow(t *testing.T) {
 	}
 }
 func TestMetadataDeleteNeedsConfirmedAbsence(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	ep := subscribe(t, s, "stack.deleted")
@@ -99,6 +102,7 @@ func TestMetadataDeleteNeedsConfirmedAbsence(t *testing.T) {
 }
 
 func TestUnreadableMetadataDoesNotStarveRecoverableCommits(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	ep := subscribe(t, s, "stack.updated")
@@ -133,6 +137,7 @@ func TestUnreadableMetadataDoesNotStarveRecoverableCommits(t *testing.T) {
 }
 
 func TestMetadataRecoveryPreservesEventReasonAndReclaimsTerminalJournal(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	ep := subscribe(t, s, "stack.updated")

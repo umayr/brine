@@ -39,6 +39,7 @@ import (
 // BRINE_DEPLOY_TEST_DILL_DIR to a folder with a copy of dill.pkl. It deploys
 // alpine:3.22 under stacks named b4d-<random> and removes what it made.
 func TestPairedWebhookDeploys(t *testing.T) {
+	t.Parallel()
 	address := os.Getenv("BRINE_DEPLOY_TEST_HOST")
 	if address == "" {
 		t.Skip("set BRINE_DEPLOY_TEST_HOST to a throwaway engine")
@@ -116,7 +117,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 	plain, gitName := "b4d-plain-"+suffix, "b4d-git-"+suffix
 	t.Cleanup(func() { hosttest.RemoveStacks(t, address, plain, gitName) })
 	project := func(secs string) string {
-		return fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = \"docker\"\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", %q)\n    }\n  }\n}\n", secs)
+		return fmt.Sprintf("amends \"dill.pkl\"\nengine = \"docker\"\nservices {\n  [\"web\"] {\n    image = \"docker.io/library/alpine:3.22\"\n    command { \"sleep\"; %q }\n  }\n}\n", secs)
 	}
 
 	// A workspace stack.

@@ -23,6 +23,7 @@ func runPlain(ctx context.Context, t *testing.T, e orchestrator.Engine, timeout 
 
 // db is replaced and ready, web is replaced and is not, and cron is not reached.
 func TestFailedUpLeavesItsContainers(t *testing.T) {
+	t.Parallel()
 	services := map[string]*config.Service{"db": {}, "web": {DependsOn: []string{"db"}}, "cron": {DependsOn: []string{"web"}}}
 	actions := map[string]Action{"db": ActionRecreate, "web": ActionRecreate, "cron": ActionRecreate}
 	for name, want := range map[string]error{
@@ -53,6 +54,7 @@ func TestFailedUpLeavesItsContainers(t *testing.T) {
 
 // The next up finds web's configuration unchanged, and still waits for it.
 func TestUpAfterAFailedUpConverges(t *testing.T) {
+	t.Parallel()
 	services := map[string]*config.Service{"web": {}}
 	noop := map[string]Action{"web": ActionNoop}
 	for _, left := range []string{"running", "exited", "created"} {
@@ -106,6 +108,7 @@ func (e *oneShot) InspectJob(context.Context, string) (orchestrator.JobState, er
 // A dependency that has to complete and failed is run again. One that
 // completed is not, nor one whose exit cannot be read.
 func TestUpRunsAFailedDependencyAgain(t *testing.T) {
+	t.Parallel()
 	services := map[string]*config.Service{"migrate": {}, "web": {DependsOn: []string{"migrate"},
 		Conditions: map[string]config.DependencyCondition{"migrate": config.Completed}}}
 	for name, test := range map[string]struct {

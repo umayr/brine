@@ -227,6 +227,7 @@ func wait(t *testing.T, run *Run) Progress {
 }
 
 func TestPlanThenApplySavesSendingBeforeTheCall(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	rec, err := s.Plan(context.Background(), in)
@@ -270,6 +271,7 @@ func TestPlanThenApplySavesSendingBeforeTheCall(t *testing.T) {
 }
 
 func TestLostStreamKeepsSendingAndBlocksUntilFenced(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
@@ -306,6 +308,7 @@ func TestLostStreamKeepsSendingAndBlocksUntilFenced(t *testing.T) {
 }
 
 func TestStatusAfterLostStreamResolves(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
@@ -327,6 +330,7 @@ func TestStatusAfterLostStreamResolves(t *testing.T) {
 // A step that is under way reads as running, not as Dill's placeholder for a
 // process that ended in it.
 func TestRunningStepIsNotShownInterrupted(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
@@ -346,6 +350,7 @@ func TestRunningStepIsNotShownInterrupted(t *testing.T) {
 }
 
 func TestUnknownBlocksUntilAcknowledged(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
@@ -370,6 +375,7 @@ func TestUnknownBlocksUntilAcknowledged(t *testing.T) {
 }
 
 func TestApplyRefusals(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
@@ -405,6 +411,7 @@ func TestApplyRefusals(t *testing.T) {
 // An agent that may deploy and has not described that yet is asked again; one
 // that may not is not.
 func TestNotReadyToDeploy(t *testing.T) {
+	t.Parallel()
 	ready := &agentapi.DeployInfo{}
 	for _, c := range []struct {
 		name     string
@@ -434,6 +441,7 @@ func TestNotReadyToDeploy(t *testing.T) {
 }
 
 func TestTakeOver(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	f.plan.GetPlan().Changes = []*agentapi.PlannedChange{{Verb: "recreate"}}
 	s, in := setup(t, f)
@@ -460,6 +468,7 @@ func TestTakeOver(t *testing.T) {
 }
 
 func TestTakeOverRefusedForSecretLabels(t *testing.T) {
+	t.Parallel()
 	for _, label := range []string{"dill.secret-enabled", "dill.broker-handle"} {
 		f := newFake()
 		f.containers = []*agentapi.Container{{Stack: "web", Labels: map[string]string{label: "true"}}}
@@ -471,6 +480,7 @@ func TestTakeOverRefusedForSecretLabels(t *testing.T) {
 }
 
 func TestPlanRefusalIsAValue(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	f.plan = &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "invalid_request"}}}
 	s, in := setup(t, f)
@@ -485,6 +495,7 @@ func TestPlanRefusalIsAValue(t *testing.T) {
 }
 
 func TestUnreadableStateBlocks(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
@@ -499,6 +510,7 @@ func writeFile(path, content string) error {
 }
 
 func TestSummaryCountsAndFailsOnDamage(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
@@ -519,6 +531,7 @@ func TestSummaryCountsAndFailsOnDamage(t *testing.T) {
 // A late answer that says running never undoes a final outcome, and the cancel
 // request Brine recorded survives the result.
 func TestAFinalOutcomeIsNeverPutBackToRunning(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
@@ -551,6 +564,7 @@ func TestAFinalOutcomeIsNeverPutBackToRunning(t *testing.T) {
 // The result arriving on the stream is applied to the record as it is on disk,
 // so a cancel saved meanwhile is kept.
 func TestStreamResultKeepsACancelSavedMeanwhile(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
@@ -574,6 +588,7 @@ func TestStreamResultKeepsACancelSavedMeanwhile(t *testing.T) {
 // A success learned through Status, not the stream, still promotes the secret
 // files the request needed.
 func TestSecretsArePromotedWhenSuccessComesFromStatus(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
@@ -597,6 +612,7 @@ func TestSecretsArePromotedWhenSuccessComesFromStatus(t *testing.T) {
 }
 
 func TestFollowChecksTheStack(t *testing.T) {
+	t.Parallel()
 	s := Bare(t, dir{newFake()}, NewStore(t.TempDir()), nil)
 	s.runs["r1"] = newRun("web", "r1")
 	if s.Follow("web", "r1") == nil || s.Follow("other", "r1") != nil {
@@ -605,6 +621,7 @@ func TestFollowChecksTheStack(t *testing.T) {
 }
 
 func TestSetTargetWaitsForTheLockAndRefusesWhileBlocked(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
@@ -623,6 +640,7 @@ func TestSetTargetWaitsForTheLockAndRefusesWhileBlocked(t *testing.T) {
 }
 
 func TestVariablesDigestIsKeyedAndStable(t *testing.T) {
+	t.Parallel()
 	st := NewStore(t.TempDir())
 	v := map[string]string{"A": "1"}
 	a, err := st.Digest(v)
@@ -641,6 +659,7 @@ func TestVariablesDigestIsKeyedAndStable(t *testing.T) {
 }
 
 func TestAPlanThatCannotBeReadSendsNothing(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
@@ -680,6 +699,7 @@ func TestSecretWriteRetriesWhileTheStackIsBusy(t *testing.T) {
 // A Plan waiting behind the stack's lock, held by work on a hung engine, gives
 // up at its own deadline; once the lock is free a Plan goes ahead.
 func TestPlanStopsWaitingForTheStackAtItsDeadline(t *testing.T) {
+	t.Parallel()
 	s, in := setup(t, newFake())
 	unlock := s.lock(in.Stack)
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
@@ -696,6 +716,7 @@ func TestPlanStopsWaitingForTheStackAtItsDeadline(t *testing.T) {
 // Whatever else waits for the stack gives up at its caller's limit as well, so
 // that one hung host does not hold up the round that settles every stack.
 func TestNothingWaitsForTheStackForEver(t *testing.T) {
+	t.Parallel()
 	s, in := setup(t, newFake())
 	rec, err := s.Plan(t.Context(), in)
 	if err != nil {
@@ -729,6 +750,7 @@ func TestNothingWaitsForTheStackForEver(t *testing.T) {
 // Running out of time with no answer is a timeout in its phase; a refusal that
 // arrives as the deadline passes is the host's answer and stays one.
 func TestBoundedTellsATimeoutFromAnAnswer(t *testing.T) {
+	t.Parallel()
 	expired := func(ctx context.Context) (int, error) {
 		<-ctx.Done()
 		return 0, status.FromContextError(ctx.Err()).Err()
@@ -774,6 +796,7 @@ func (h *statusOnly) Status(context.Context, *agentapi.StatusRequest, ...grpc.Ca
 // and saves that answer: it never plans, applies, cancels or fences anything,
 // and refreshing again changes nothing more.
 func TestRefreshOnlyAsksForStatus(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)

@@ -32,6 +32,8 @@ type Result struct {
 	// Values are what EnvFiles give the variables, by name. They are in no
 	// other field and not in the recipe.
 	Values map[string]string
+	// Quadlet is set for a recipe made from Quadlet files.
+	Quadlet *Quadlet
 }
 
 // Variable is a variable the recipe reads. Required is set unless every use of

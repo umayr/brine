@@ -66,6 +66,7 @@ func (r *appRig) want(got, want string) {
 
 // A destination saved before there was such a kind keeps its choices.
 func TestBrokenAppIsToldOnlyToThoseWhoChoseIt(t *testing.T) {
+	t.Parallel()
 	s, f, now := alertService(t)
 	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example/topic", Kinds: []string{"deploy_failed"}})
 	r := &appRig{t: t, s: s, f: f, now: now}
@@ -81,6 +82,7 @@ var (
 const minute = time.Minute
 
 func TestBrokenAppIsToldAfterTwoMinutesAndOnce(t *testing.T) {
+	t.Parallel()
 	r := newAppRig(t)
 	r.want(r.sample(0, broken), "")
 	r.want(r.sample(119*time.Second, broken), "")
@@ -98,6 +100,7 @@ func TestBrokenAppIsToldAfterTwoMinutesAndOnce(t *testing.T) {
 }
 
 func TestBrokenAppIsFineAfterFiveCalmMinutes(t *testing.T) {
+	t.Parallel()
 	r := newAppRig(t)
 	r.sample(0, broken)
 	r.sample(2*minute, broken)
@@ -119,6 +122,7 @@ func TestBrokenAppIsFineAfterFiveCalmMinutes(t *testing.T) {
 }
 
 func TestBrokenAppThatIsStoppedIsNotCalledFine(t *testing.T) {
+	t.Parallel()
 	r := newAppRig(t)
 	r.sample(0, broken)
 	r.sample(2*minute, broken)
@@ -141,6 +145,7 @@ func TestBrokenAppThatIsStoppedIsNotCalledFine(t *testing.T) {
 }
 
 func TestBrokenAppTimesStartAgain(t *testing.T) {
+	t.Parallel()
 	r := newAppRig(t)
 	r.sample(0, broken)
 	// A request on the stack is open.

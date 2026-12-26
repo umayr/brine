@@ -14,6 +14,7 @@ import (
 )
 
 func TestOnlyTheSameReleaseIsUsed(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		brine, agent string
 		used         bool
@@ -44,6 +45,7 @@ func TestOnlyTheSameReleaseIsUsed(t *testing.T) {
 // The command replaces the agent as it is and holds no join code: the pairing is
 // in the agent's folder. Without a known engine or image there is none.
 func TestTheUpgradeCommandKeepsTheAgentsChoices(t *testing.T) {
+	t.Parallel()
 	m := &Manager{image: "example/brine:v0.42.0"}
 	d := describing(podman, "podman:x", "edge-box")
 	d.Access, d.Engine.Rootless, d.Features = deploy, true, []agentapi.Feature{agentapi.Feature_FEATURE_CONSOLE}
@@ -72,6 +74,7 @@ func TestTheUpgradeCommandKeepsTheAgentsChoices(t *testing.T) {
 // An agent of another version is refused when it connects: the host shows why, naming both versions, no client is handed out,
 // and the refusal is logged once however often the agent comes back.
 func TestAnAgentOfAnotherVersionIsRefusedAtConnect(t *testing.T) {
+	t.Parallel()
 	m, log, url := ownManager(t, OwnEngine{ID: ownID})
 	m.SetBrineVersion("v0.17.0")
 	agentDir := t.TempDir()
@@ -108,6 +111,7 @@ func TestAnAgentOfAnotherVersionIsRefusedAtConnect(t *testing.T) {
 
 // Upgrading the agent clears the refusal and the host is used again.
 func TestAnUpgradedAgentIsAccepted(t *testing.T) {
+	t.Parallel()
 	m, _, url := ownManager(t, OwnEngine{ID: ownID})
 	m.SetBrineVersion("v0.17.0")
 	agentDir := t.TempDir()
@@ -147,6 +151,7 @@ func (g *gatedHost) Describe(ctx context.Context, in *agentapi.DescribeRequest) 
 // With only a version set, and no engine of Brine's own to compare with, a
 // host is still not handed out until its agent has described itself and passed.
 func TestWithOnlyAVersionAHostWaitsForItsFirstDescribe(t *testing.T) {
+	t.Parallel()
 	log := &testLog{t: t}
 	m, err := Open(t.TempDir(), "example/brine:test", log.logf)
 	if err != nil {
