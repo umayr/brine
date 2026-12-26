@@ -34,7 +34,7 @@
 
   function setStatus(text, kind) {
     status.firstElementChild.className = 'ui-mark ui-mark-' + kind;
-    status.lastElementChild.className = 'ui-word ui-word-' + kind;
+    status.lastElementChild.className = kind === 'ok' ? 'sr-only' : 'ui-word ui-word-' + kind;
     status.lastElementChild.textContent = text;
   }
   // A blank box says nothing: once a stream has answered without a line, say so.
@@ -181,7 +181,7 @@
     if (!url) return;
     const follow = followToggle.checked;
     if (again) lost = true;
-    else setStatus(follow ? 'connecting' : 'loading snapshot', 'waiting');
+    else setStatus(follow ? 'connecting' : 'reading', 'waiting');
     const stream = new EventSource(address(follow, again));
     const began = Date.now();
     source = stream;
@@ -194,7 +194,7 @@
       if (source !== stream || !follow) return;
       lost = false;
       setStatus('live', 'ok');
-      noLines('No log lines yet.');
+      noLines('No lines yet');
     };
     stream.addEventListener('sources', event => {
       if (source !== stream) return;
@@ -206,8 +206,10 @@
     });
     stream.onmessage = event => { if (source === stream) received(JSON.parse(event.data)); };
     stream.addEventListener('done', () => {
-      if (source === stream) noLines('The engine sent no log lines.');
-      finish(follow ? 'ended — reload to follow' : 'snapshot loaded', 'off');
+      if (source === stream) noLines('No lines');
+      // Nothing is followed any more, so the switch says so; pressing it is the way back.
+      followToggle.checked = false;
+      finish(follow ? 'ended' : '', 'off');
     });
     // Native EventSource retries from the beginning of the tail, which would
     // show lines twice.
@@ -217,13 +219,13 @@
       if (!follow) return finish(text, kind);
       close();
       lost = true;
-      setStatus('disconnected — trying again', 'unknown');
+      setStatus('reconnecting', 'unknown');
       if (Date.now() - began > 30000) tries = 0; // it held for a while
       const wait = Math.min(1000 * 2 ** tries++, 30000);
       if (document.visibilityState === 'visible') retry = setTimeout(connect, wait, true);
     };
-    stream.addEventListener('stream-error', () => cut('stream failed — reload to retry', 'wrong'));
-    stream.onerror = () => cut('disconnected — reload to try again', 'unknown');
+    stream.addEventListener('stream-error', () => cut('not readable', 'wrong'));
+    stream.onerror = () => cut('not connected', 'unknown');
   }
   function restart() {
     marks.clear();
@@ -250,7 +252,7 @@
     if (followToggle.checked) restart();
     else {
       close();
-      setStatus('paused — reload for a snapshot', 'off');
+      setStatus('paused', 'off');
     }
   });
   viewer.querySelector('[data-log-reload]').addEventListener('click', restart);
@@ -378,7 +380,7 @@
     close();
     marks.clear();
     clear();
-    setStatus('closed — reload to view logs', 'off');
+    setStatus('closed', 'off');
   });
 
   window.brineLogs = {
@@ -399,7 +401,7 @@
     stop() {
       if (!source && !lost) return;
       close();
-      setStatus('paused — reload for a snapshot', 'off');
+      setStatus('paused', 'off');
     },
   };
   show();

@@ -11,7 +11,7 @@
   </div>{{end}}
   {{if .MoreAlerts}}<p class="ui-note">{{.MoreAlerts}} more · <a class="ui-button ui-button-link" id="alerts-all" href="/attention">show all</a></p>{{end}}
 
-  {{template "ui/host-rows" (dict "Hosts" .Hosts "History" .History)}}
+  {{template "ui/host-rows" .Hosts}}
 
   {{if .Stacks.Items}}
   <div class="home-tools">

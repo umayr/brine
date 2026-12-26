@@ -192,15 +192,6 @@ func noticeLevel(tone, title string) string {
 	return "wrong"
 }
 
-// hostMark is the mark of a host's state: an agent that only reads is something
-// to wait on, not a fault.
-func hostMark(tone, label string) string {
-	if label == "Read-only" {
-		return "waiting"
-	}
-	return markKind(tone)
-}
-
 // autoTone is the tone of an automatic deploy that did not succeed.
 func autoTone(state string) string {
 	switch state {

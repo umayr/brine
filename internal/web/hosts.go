@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html/template"
 	"log"
 	"net/http"
 	"slices"
@@ -103,22 +102,6 @@ func (h *hostPages) hostsWriteAllowed(w http.ResponseWriter, r *http.Request) bo
 
 // ---------------------------------------------------------------- view models
 
-// fact is one reported value. An unset value is unknown, never zero or empty.
-type fact struct {
-	Text  string
-	Known bool
-}
-
-func known(text string) fact { return fact{Text: text, Known: text != ""} }
-
-// Render shows the value, or a dash that says it was not reported.
-func (f fact) Render() template.HTML {
-	if f.Known {
-		return template.HTML(template.HTMLEscapeString(f.Text))
-	}
-	return `<span class="hosts-unknown" title="not reported">—</span>`
-}
-
 // hostStamp is a time shown relative, with the exact time on hover and focus.
 type hostStamp struct {
 	ISO, Exact string
@@ -131,14 +114,10 @@ func hostStampOf(t time.Time) (hostStamp, bool) {
 	return hostStamp{ISO: t.UTC().Format(time.RFC3339), Exact: t.UTC().Format("2006-01-02 15:04:05 UTC")}, true
 }
 
-// Hosts page state labels. Each is a different situation and keeps its own tone.
-const (
-	hostConnected    = "Connected"
-	hostEngineDown   = "Engine unavailable"
-	hostDisconnected = "Disconnected"
-	hostRefused      = "Refused"
-)
+// hostNotConnected is the words of a host whose agent has no connection.
+const hostNotConnected = "not connected"
 
+// hostView is a host as the pages show it. An empty value was not reported.
 type hostView struct {
 	ID, Name, Href string
 	// Title is Name as lists and headings show it, told apart from another
@@ -147,65 +126,49 @@ type hostView struct {
 	Here  bool
 	// Last is what a silent host last reported, or nil.
 	Last *hostLast
-	// RowHref is where the list's row opens. Socket and Location are of Brine's
-	// own machine; Location is empty when its engine is a local one.
-	RowHref, Socket, Location string
+	// Socket and Location are of Brine's own machine; Location is empty when
+	// its engine is a local one.
+	Socket, Location string
 
-	Tone, Label, Note string
-	// Reason is the full reason a host was refused, for its own page; Note
-	// is the short form the list shows.
-	Reason string
-	// Upgrade is the command that gives a host refused for its version the
-	// right agent.
-	Upgrade   string
-	Connected bool
-	Described bool
+	// Level is the mark, Words what is wrong in a few words, and Why the
+	// reason, known at WhyAt where that matters.
+	Level, Words, Why string
+	WhyAt             hostStamp
+	// Refused is why Brine does not use the host, and Upgrade the command that
+	// gives one refused for its version the right agent.
+	Refused, Upgrade string
+	Connected        bool
 	// LastKnown marks details read from an earlier connection.
 	LastKnown bool
 	// Local is Brine's own machine: it is not paired, so it has no address,
-	// pairing time, Edit or Revoke.
+	// pairing time, Edit or Remove.
 	Local bool
 
-	Access, AccessTone string // "" tone is normal text
-	AccessKnown        bool
+	// Access is "deploy" or "read-only".
+	Access string
+	Engine string
+	// EngineKnown is whether the agent named its engine, and EngineDown
+	// whether it said it has none.
+	EngineKnown, EngineDown bool
 
-	Engine, EngineNote string
-	EngineKnown        bool
-	EngineDown         bool
+	// Metrics says what the figures can show: live, waiting or none.
+	Metrics string
 
-	// Metrics says what the CPU, Memory and Disk cells can show: live,
-	// waiting or none.
-	Metrics     string
-	MetricsNote string
-
-	LastSeen    hostStamp
-	HasLastSeen bool
-	Paired      hostStamp
+	LastSeen hostStamp
+	Paired   hostStamp
 	// Joined is when the host last used a join command, for the dialog that
 	// waits for one to be run.
 	Joined     string
-	HasPaired  bool
-	RemoteAddr fact
+	RemoteAddr string
 
-	// EditAccess and EditEngine prefill the dialog that changes the host. They
-	// fall back to the safe choices when the host has not said.
-	EditAccess, EditEngine string
+	// EditEngine prefills the dialog that changes the host, with the usual
+	// choice when the host has not said.
+	EditEngine string
 	// EditConsole is whether the host's agent offers consoles now.
 	EditConsole bool
 
-	AgentVersion, DillVersion fact
-	OS                        fact
-	CPUs, Memory              fact
-}
-
-func accessView(a agentapi.Access) (label, tone string, ok bool) {
-	switch a {
-	case agentapi.Access_ACCESS_DEPLOY:
-		return "Deploy", "", true
-	case agentapi.Access_ACCESS_READ_ONLY:
-		return "Read-only", "warn", true
-	}
-	return "Unknown", "", false
+	// Agent is the versions of its agent, and System the machine it is on.
+	Agent, System string
 }
 
 func engineName(kind agentapi.EngineKind) string {
@@ -251,23 +214,23 @@ func hostDownText(host hosts.Host) string {
 
 func buildHostView(host hosts.Host) hostView {
 	v := hostView{ID: host.ID, Name: host.Name, Title: host.Name, Href: hostsPath + "/" + host.ID, Connected: host.Connected, Local: host.ID == hostdeploy.LocalHost}
-	v.RowHref = v.Href
 	d := host.Description
-	v.Described = d != nil
 	v.LastKnown = d != nil && !host.Connected
-	v.LastSeen, v.HasLastSeen = hostStampOf(host.LastSeen)
-	v.Paired, v.HasPaired = hostStampOf(host.PairedAt)
-	v.RemoteAddr = known(host.RemoteAddr)
+	v.LastSeen, _ = hostStampOf(host.LastSeen)
+	v.Paired, _ = hostStampOf(host.PairedAt)
+	v.RemoteAddr = host.RemoteAddr
 	if !host.JoinedAt.IsZero() {
 		v.Joined = host.JoinedAt.UTC().Format(time.RFC3339Nano)
 	}
 
-	v.Access, v.AccessTone, v.AccessKnown = "Unknown", "", false
-	v.EditAccess, v.EditEngine = "read-only", "docker"
+	v.EditEngine = "docker"
+	noEngine := ""
 	if d != nil {
-		v.Access, v.AccessTone, v.AccessKnown = accessView(d.GetAccess())
-		if d.GetAccess() == agentapi.Access_ACCESS_DEPLOY {
-			v.EditAccess = "deploy"
+		switch d.GetAccess() {
+		case agentapi.Access_ACCESS_DEPLOY:
+			v.Access = "deploy"
+		case agentapi.Access_ACCESS_READ_ONLY:
+			v.Access = "read-only"
 		}
 		v.EditConsole = hasFeature(d, agentapi.Feature_FEATURE_CONSOLE)
 		if d.GetEngine().GetKind() == agentapi.EngineKind_ENGINE_KIND_PODMAN {
@@ -276,22 +239,27 @@ func buildHostView(host hosts.Host) hostView {
 				v.EditEngine = "podman-rootless"
 			}
 		}
-		v.AgentVersion, v.DillVersion = known(d.GetAgentVersion()), known(d.GetDillVersion())
+		if agent := d.GetAgentVersion(); agent != "" {
+			v.Agent = agent
+		}
+		if dill := d.GetDillVersion(); dill != "" {
+			v.Agent = strings.TrimPrefix(v.Agent+", dill "+dill, ", ")
+		}
 		info := d.GetHost()
-		v.OS = known(info.GetOperatingSystem())
+		var system []string
+		if name := info.GetOperatingSystem(); name != "" {
+			system = append(system, name)
+		}
 		if info != nil && info.CpuCount != nil {
-			v.CPUs = known(fmt.Sprintf("%d CPUs", info.GetCpuCount()))
-			if info.GetCpuCount() == 1 {
-				v.CPUs.Text = "1 CPU"
-			}
+			system = append(system, plural(int(info.GetCpuCount()), "CPU", "CPUs"))
 		}
 		if info != nil && info.MemoryTotalBytes != nil {
-			v.Memory = known(hostBytes(info.GetMemoryTotalBytes()))
+			system = append(system, hostBytes(info.GetMemoryTotalBytes()))
 		}
+		v.System = strings.Join(system, ", ")
 		switch e := d.GetEngine(); {
 		case e.GetRefused() != "":
-			v.EngineDown = true
-			v.Engine, v.EngineNote = "Unavailable", e.GetRefused()+"."
+			noEngine = e.GetRefused() + "."
 		case e != nil:
 			v.EngineKnown = true
 			v.Engine = engineName(e.GetKind())
@@ -302,34 +270,39 @@ func buildHostView(host hosts.Host) hostView {
 				v.Engine += ", rootless"
 			}
 		default:
-			v.EngineDown = true
-			v.Engine, v.EngineNote = "Unavailable", "The agent is connected but cannot reach its container engine."
+			noEngine = "The agent is connected but cannot reach its container engine."
 		}
+		v.EngineDown = noEngine != ""
 	}
 
+	v.Metrics = "none"
 	switch {
 	case host.Refused != "":
-		v.Tone, v.Label, v.Note, v.Reason, v.Upgrade = "err", hostRefused, host.RefusedNote, host.Refused, host.Upgrade
-		v.Metrics, v.MetricsNote = "none", "Refused"
+		v.says(levelWrong, "refused", host.Refused+" Brine does not read or deploy to this host.")
+		v.Refused, v.Upgrade = host.Refused, host.Upgrade
+		return v
 	case !host.Connected:
-		v.Tone, v.Label = "unknown", hostDisconnected
+		why := "Brine has no connection to this host's agent, so its containers and images are not known."
 		if host.LastSeen.IsZero() {
-			v.Note = "Not seen since Brine started."
+			why += " It was not seen since Brine started."
 		}
-		v.Metrics, v.MetricsNote = "none", "Not connected"
+		if v.LastKnown {
+			why += " Its details are what it last reported."
+		}
+		v.says(levelUnknown, hostNotConnected, why)
+		return v
 	case d == nil:
-		v.Tone, v.Label, v.Note = "unknown", hostConnected, "Waiting for the agent to describe itself."
-		v.Metrics, v.MetricsNote = "waiting", "Not reported yet"
+		v.says(levelUnknown, "not used yet", "The agent is connected but has not described itself.")
+		v.Metrics = "waiting"
+		return v
 	case host.Checking:
-		v.Tone, v.Label, v.Note = "unknown", hostConnected, "Checking whether this host's engine is the one Brine itself uses. It is not used until Brine can tell."
+		v.says(levelUnknown, "not used yet", "Brine is checking whether this host's engine is the one it uses itself. It is not used until Brine can tell.")
 	case v.EngineDown:
-		v.Tone, v.Label, v.Note = "err", hostEngineDown, v.EngineNote
+		v.says(levelWrong, "engine unavailable", noEngine)
 	default:
-		v.Tone, v.Label = "ok", hostConnected
+		v.says(levelOK, "", "")
 	}
-	if host.Connected && d != nil && host.Refused == "" {
-		v.Metrics = "live"
-	}
+	v.Metrics = "live"
 	return v
 }
 
@@ -338,19 +311,14 @@ func buildHostView(host hosts.Host) hostView {
 type hostsListData struct {
 	pageData
 	// Hosts lists Brine's own machine first, then the paired hosts.
-	Hosts []hostRow
-	// PairingOff says why no host can be paired, or is empty.
-	PairingOff   string
+	Hosts hostList
+	// PairingOff says why no host can be added, or is empty.
+	PairingOff string
+	// LoopbackOnly is whether Brine listens only on this computer.
 	LoopbackOnly bool
-	// Paired counts the paired hosts.
-	Paired   int
-	Headline string
+	Headline     string
 	// Reading is set when a host has not answered yet: the page asks again.
 	Reading bool
-	// Alerts are the news about hosts.
-	Alerts []dashAlert
-	// History is whether metrics history is on, for the sparklines.
-	History bool
 }
 
 // localRow is Brine's own machine in the list: as its agent describes it, and
@@ -360,9 +328,7 @@ func (h *hostPages) localRow(ctx context.Context) hostView {
 	if local, ok := h.localHost(ctx); ok {
 		v = buildHostView(local)
 	} else {
-		v = hostView{ID: hostdeploy.LocalHost, Name: h.machineName(ctx), Local: true,
-			Tone: "unknown", Label: "Unknown", Note: h.Deploys.LocalOff(),
-			Metrics: "none", MetricsNote: "Brine's own agent is not running"}
+		v = hostView{ID: hostdeploy.LocalHost, Name: h.machineName(ctx), Href: "/containers", Local: true, Metrics: "none"}
 		var err error
 		live := liveOf(ctx)
 		if live != nil {
@@ -374,13 +340,12 @@ func (h *hostPages) localRow(ctx context.Context) hostView {
 		}
 		switch {
 		case live != nil && live.reading:
-			v.Tone, v.Label = "unknown", hostStillReading
+			v.setReading()
 		case err != nil:
-			v.Tone, v.Label = "err", "Unavailable"
+			v.says(levelWrong, "engine unavailable", h.Deploys.LocalOff())
 		default:
-			v.Tone, v.Label = "ok", "Reachable"
+			v.says(levelOK, "", "")
 		}
-		v.Href = "/containers"
 	}
 	if !v.EngineKnown && !v.EngineDown {
 		v.EngineKnown, v.Engine = true, "Docker"
@@ -395,7 +360,7 @@ func (h *hostPages) localRow(ctx context.Context) hostView {
 			v.Location = location
 		}
 	}
-	v.RowHref, v.Title, v.Here = "/containers", v.Name, h.machineIsHere()
+	v.Title, v.Here = v.Name, h.machineIsHere()
 	return v
 }
 
@@ -426,74 +391,23 @@ func (h *hostPages) hostsList(w http.ResponseWriter, r *http.Request) {
 		defer stop()
 		r = withLive(r, h.stacks.readLive(wait, nil))
 	}
-	data := &hostsListData{pageData: h.head(r, "hosts"), PairingOff: h.pairingOffReason(), LoopbackOnly: h.LoopbackOnly}
-	if h.fleet != nil {
-		data.Paired = len(h.fleet.dir.List())
-	}
 	stacks, err := h.Stacks.List()
-	data.Hosts = h.hostRowViews(r, scope, signIn, stacks, err != nil)
-	data.Headline, data.History = hostsHeadline(data.Hosts), h.History != nil
-	data.Reading = slices.ContainsFunc(data.Hosts, func(row hostRow) bool { return row.Kind == levelReading })
-	data.Alerts = h.hostAlerts(r, scope)
+	data := &hostsListData{pageData: h.head(r, "hosts"), PairingOff: h.pairingOffReason(), LoopbackOnly: h.LoopbackOnly,
+		Hosts: hostList{Rows: h.hostRows(r, scope, signIn, stacks, err != nil), Full: true, History: h.History != nil}}
+	data.Headline, data.Reading = hostsHeadline(data.Hosts.Rows), data.Hosts.reading()
 	h.render(w, "hosts/index.html", data)
-}
-
-// hostAlerts is the queue's news about hosts, from what Brine already knows:
-// nothing here asks a host anything.
-func (h *hostPages) hostAlerts(r *http.Request, scope hostScope) []dashAlert {
-	if !h.fleetOn(r) {
-		return nil
-	}
-	in := attentionInput{Now: time.Now().UTC(), Hosts: h.fleet.dir.List(), HostContainers: map[string]hostContainers{}, StacksUnavailable: true}
-	names := h.hostNames(r.Context())
-	for i := range in.Hosts {
-		in.Hosts[i].Name = names[in.Hosts[i].ID]
-		in.HostContainers[in.Hosts[i].ID] = h.fleet.engines.lastContainers(in.Hosts[i])
-	}
-	var out []dashAlert
-	for _, item := range attentionOn(hostAttention(in), scope, nil) {
-		out = append(out, alertOf(item))
-	}
-	return out
-}
-
-// hostRows are the rows of a list of hosts: Brine's own machine first, then the
-// paired hosts, as the filter allows. live is whether the reader may be sent
-// metrics at all.
-func (h *hostPages) hostRows(r *http.Request, scope hostScope, live bool) []hostView {
-	ctx := r.Context()
-	var out []hostView
-	if scope.Covers(hostdeploy.LocalHost) {
-		local := h.localRow(ctx)
-		local.RowHref = pageData{Scope: scope}.At("/containers")
-		if !live {
-			local.Href, local.Metrics, local.MetricsNote = local.RowHref, "none", "Live charts need sign-in"
-		} else if local.Href == "/containers" {
-			local.Href = local.RowHref
-		}
-		out = append(out, local)
-	}
-	// Paired hosts are an account's to see. Without sign-in the Hosts page has
-	// always listed them.
-	if h.fleet != nil && (auth.IsAccount(r) || !h.Auth.Enabled()) {
-		names := h.hostNames(ctx)
-		for _, host := range h.fleet.dir.List() {
-			if scope.Covers(host.ID) {
-				out = append(out, h.pairedView(ctx, host, names))
-			}
-		}
-	}
-	return out
 }
 
 type hostDetailData struct {
 	pageData
 	Host    hostView
 	History historyView
+	// Summary is the links to its inventories, counted once the page is open.
+	Summary hostSummary
 	// PairingOff says why the host cannot be edited, or is empty.
 	PairingOff string
 	Crumbs     []Crumb
-	// Bound names the stacks that deploy to this host, which Revoke would leave
+	// Bound names the stacks that deploy to this host, which Remove would leave
 	// without one. BoundUnknown is set when the stacks cannot be read.
 	Bound        []string
 	BoundUnknown bool
@@ -514,7 +428,8 @@ func (h *hostPages) hostDetail(w http.ResponseWriter, r *http.Request) {
 	if view.Local {
 		view.Title, view.Here = view.Name, h.machineIsHere()
 	}
-	data := &hostDetailData{pageData: h.head(r, "hosts"), Host: view, History: h.historyView(), PairingOff: h.pairingOffReason()}
+	view.tellDisk(h.diskOf(r.Context(), id))
+	data := &hostDetailData{pageData: h.head(r, "hosts"), Host: view, Summary: hostSummary{ID: id}, History: h.historyView(), PairingOff: h.pairingOffReason()}
 	data.Crumbs = []Crumb{{Label: "Hosts", Href: hostsPath}, {Label: view.Title}}
 	stacks, err := h.Stacks.List()
 	data.BoundUnknown = err != nil
@@ -611,7 +526,7 @@ func (h *hostPages) hostRevoke(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	host, ok := h.fleet.dir.Get(id)
 	if !ok {
-		writeHostJSON(w, http.StatusNotFound, map[string]any{"error": "This host is no longer paired."})
+		writeHostJSON(w, http.StatusNotFound, map[string]any{"error": "This host was already removed."})
 		return
 	}
 	if r.PostFormValue("confirm") != host.Name {
@@ -620,7 +535,7 @@ func (h *hostPages) hostRevoke(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := h.fleet.pairing.Revoke(r.Context(), id); err != nil {
 		if errors.Is(err, hosts.ErrNotFound) {
-			writeHostJSON(w, http.StatusNotFound, map[string]any{"error": "This host is no longer paired."})
+			writeHostJSON(w, http.StatusNotFound, map[string]any{"error": "This host was already removed."})
 			return
 		}
 		log.Printf("hosts: could not remove host %s: %v", id, err)

@@ -174,6 +174,10 @@ type attentionInput struct {
 	// HostContainers is Brine's newest read of each host's containers, by host
 	// ID, from reads already made by pages and the background watcher.
 	HostContainers map[string]hostContainers
+	// Disks are the full engine disks by host ID, Brine's own machine's too,
+	// and Machine is what the pages call that one.
+	Disks   map[string]*fullDisk
+	Machine string
 
 	// Deploys are the records of the host that deploys each stack, Brine's own
 	// agent included; reviewed requests that were never sent are left out.
@@ -842,6 +846,13 @@ func (h *homePages) readAttention(r *http.Request, reading ...string) attentionS
 			if !slices.Contains(reading, host.ID) {
 				in.HostContainers[host.ID] = h.fleet.engines.lastContainers(host)
 			}
+		}
+	}
+
+	if h.liveAllowed(r) {
+		in.Machine, in.Disks = h.machineName(r.Context()), map[string]*fullDisk{}
+		for _, id := range append([]string{hostdeploy.LocalHost}, slices.Collect(maps.Keys(in.HostContainers))...) {
+			in.Disks[id] = h.hosts.diskOf(r.Context(), id)
 		}
 	}
 

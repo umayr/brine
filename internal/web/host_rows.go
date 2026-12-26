@@ -3,148 +3,149 @@ package web
 import (
 	"cmp"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
 
-// hostRow is one line of the list of hosts, on the Dashboard and the Hosts page.
+// hostRow is one line of a list of hosts, and what a host's own page says.
 type hostRow struct {
 	hostView
-	// Kind is the mark, Sentence its sentence, and Word the few words said
-	// beside the name when the host is not simply fine.
-	Kind, Sentence, Word, WordKind string
-	// Told is set where a notice on the page already says the word.
+	// Told is set where a notice on the page already says the words.
 	Told bool
-	// Answers is whether Brine hears from the host now.
-	Answers bool
-	// Stacks is how many stacks deploy to the host; StacksKnown is false when
-	// the stacks could not be read.
-	Stacks      int
-	StacksKnown bool
+	// Stacks is how many stacks deploy to the host.
+	Stacks string
 }
 
-func hostRowOf(v hostView, now time.Time) hostRow {
-	r := hostRow{hostView: v, Kind: hostMark(v.Tone, v.Label), Sentence: v.Label, Answers: true}
-	switch {
-	case v.Label == hostStillReading:
-		r.setReading()
-		return r
-	case v.Label == hostRefused:
-		r.Word, r.Answers = "refused", false
-	case v.Label == hostDisconnected:
-		r.Answers = false
-		r.Word = "not seen since Brine started"
-		if v.HasLastSeen {
-			r.Word = "no answer"
-			if seen, err := time.Parse(time.RFC3339, v.LastSeen.ISO); err == nil {
-				r.Word += ", " + shortAge(now.Sub(seen))
-			}
-		}
-		r.Sentence = "Disconnected; " + r.Word
-	case v.Label == hostEngineDown, v.Local && v.Label == "Unavailable":
-		r.Word = "engine unavailable"
-	case v.Tone == "unknown":
-		r.Kind, r.Word = levelUnknown, "state unknown"
-		if v.Label == hostConnected {
-			r.Word = "not used yet"
-		}
+// hostList is the hosts of the Dashboard, whose names are links, or in Full
+// those of the Hosts page, whose lines open.
+type hostList struct {
+	Rows []hostRow
+	Full bool
+	// History is whether metrics history is on, for the sparklines.
+	History bool
+}
+
+// Figures is whether a host has figures, or had: the columns then have heads.
+func (l hostList) Figures() bool {
+	return slices.ContainsFunc(l.Rows, func(r hostRow) bool { return r.Metrics == "live" || r.Last != nil })
+}
+
+func (l hostList) reading() bool {
+	return slices.ContainsFunc(l.Rows, func(r hostRow) bool { return r.Level == levelReading })
+}
+
+// says sets a host's state: words are empty when it is fine.
+func (v *hostView) says(level, words, why string) { v.Level, v.Words, v.Why = level, words, why }
+
+func (v *hostView) setReading() { v.says(levelReading, "reading", "") }
+
+func (v *hostView) setNotRead() {
+	v.says(levelUnknown, "containers not read", readFailedReason[groupFailed])
+}
+
+// tellDisk says that a host which is otherwise fine has a full engine disk.
+func (v *hostView) tellDisk(disk *fullDisk) {
+	if disk != nil && v.Level == levelOK {
+		v.says(levelWrong, disk.words(), diskReason)
+		v.WhyAt, _ = hostStampOf(disk.At)
 	}
-	r.WordKind = r.Kind
-	// Read-only is the owner's choice, so it is said but not flagged.
-	if r.Word == "" && v.AccessKnown && v.AccessTone == "warn" {
-		r.Word, r.WordKind = "read-only", levelOff
+}
+
+// State is the words with how long a host has been silent.
+func (r hostRow) State() string {
+	if seen, err := time.Parse(time.RFC3339, r.LastSeen.ISO); err == nil && r.Words == hostNotConnected {
+		return r.Words + ", " + shortAge(time.Since(seen))
 	}
-	if v.Note != "" {
-		r.Sentence += ". " + v.Note
-	}
-	return r
+	return r.Words
 }
 
-// hostStillReading is the label of a host that has not answered yet.
-const hostStillReading = "Reading"
-
-func (r *hostRow) setReading() {
-	r.Kind, r.Sentence, r.Word, r.WordKind = levelReading, hostStillReading, "reading", levelReading
-}
-
-func (r *hostRow) setNotRead() {
-	r.Kind, r.Sentence, r.Word, r.WordKind = levelUnknown, "Containers not read", "containers not read", levelUnknown
-}
-
-// hostRowViews are hostRows as the lists draw them, with each host's stacks
-// counted.
-func (h *hostPages) hostRowViews(r *http.Request, scope hostScope, live bool, stacks []*store.Stack, stacksUnread bool) []hostRow {
+// hostRows are the rows of a list of hosts: Brine's own machine first, then the
+// paired hosts, as the filter allows. live is whether the reader may be sent
+// metrics at all.
+func (h *hostPages) hostRows(r *http.Request, scope hostScope, live bool, stacks []*store.Stack, stacksUnread bool) []hostRow {
+	ctx := r.Context()
 	count := map[string]int{}
 	for _, s := range stacks {
 		count[cmp.Or(s.Host, hostdeploy.LocalHost)]++
 	}
-	now := time.Now()
 	var out []hostRow
-	for _, v := range h.hostRows(r, scope, live) {
-		row := hostRowOf(v, now)
-		// A host that connects but whose containers were not read is not fine.
-		if h.fleet != nil && !v.Local && row.Kind == levelOK && h.fleet.engines.failing(v.ID) {
-			row.setNotRead()
+	add := func(v hostView) {
+		row := hostRow{hostView: v, Stacks: "unknown"}
+		if live {
+			row.tellDisk(h.diskOf(ctx, v.ID))
 		}
-		row.Stacks, row.StacksKnown = count[v.ID], !stacksUnread
+		if !stacksUnread {
+			row.Stacks = strconv.Itoa(count[v.ID])
+		}
 		out = append(out, row)
+	}
+	if scope.Covers(hostdeploy.LocalHost) {
+		local := h.localRow(ctx)
+		if !live {
+			local.Metrics = "none"
+		}
+		if !live || local.Href == "/containers" {
+			local.Href = pageData{Scope: scope}.At("/containers")
+		}
+		add(local)
+	}
+	// Paired hosts are an account's to see. Without sign-in the Hosts page has
+	// always listed them.
+	if h.fleet != nil && (auth.IsAccount(r) || !h.Auth.Enabled()) {
+		names := h.hostNames(ctx)
+		for _, host := range h.fleet.dir.List() {
+			if !scope.Covers(host.ID) {
+				continue
+			}
+			v := h.pairedView(ctx, host, names)
+			// A host that connects but whose containers were not read is not fine.
+			if v.Level == levelOK && h.fleet.engines.failing(v.ID) {
+				v.setNotRead()
+			}
+			add(v)
+		}
 	}
 	return out
 }
 
-// StacksText is the Stacks column.
-func (r hostRow) StacksText() string {
-	if !r.StacksKnown {
-		return "unknown"
-	}
-	return strconv.Itoa(r.Stacks)
-}
-
-// hostsHeadline is the Hosts page's heading.
+// hostsHeadline is the Hosts page's heading: only what is not fine.
 func hostsHeadline(rows []hostRow) string {
-	text := plural(len(rows), "host", "hosts") + "."
-	silent, wrong, unknown, reading := 0, 0, 0, 0
+	needs, silent, unknown, reading := 0, 0, 0, 0
 	for _, r := range rows {
 		switch {
-		case !r.Answers:
+		case r.Level == levelWrong:
+			needs++
+		case r.Words == hostNotConnected:
 			silent++
-		case r.Kind == levelWrong:
-			wrong++
-		case r.Kind == levelUnknown:
+		case r.Level == levelUnknown:
 			unknown++
-		case r.Kind == levelReading:
+		case r.Level == levelReading:
 			reading++
 		}
 	}
-	verb := func(n int, one, many string) string {
-		if n == 1 {
-			return " 1 " + one + "."
+	var out []string
+	if needs > 0 {
+		out = append(out, plural(needs, "needs you", "need you"))
+	}
+	for _, n := range []struct {
+		count int
+		words string
+	}{{silent, " " + hostNotConnected}, {unknown, " not known"}, {reading, " being read"}} {
+		if n.count > 0 {
+			out = append(out, strconv.Itoa(n.count)+n.words)
 		}
-		return " " + strconv.Itoa(n) + " " + many + "."
 	}
 	switch {
 	case len(rows) == 0:
-		return "No hosts."
-	case silent > 0:
-		text += verb(silent, "does not answer", "do not answer")
+		return "No hosts"
+	case len(out) == 0:
+		return "All fine"
 	}
-	if wrong > 0 {
-		text += verb(wrong, "needs you", "need you")
-	}
-	if unknown > 0 {
-		text += verb(unknown, "is not known", "are not known")
-	}
-	if reading > 0 {
-		text += verb(reading, "is being read", "are being read")
-	}
-	if silent+wrong+unknown+reading == 0 {
-		if len(rows) == 1 {
-			return text + " It answers."
-		}
-		text += " All answer."
-	}
-	return text
+	return strings.Join(out, ", ")
 }

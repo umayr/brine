@@ -362,11 +362,9 @@ type dashboardView struct {
 	// Brine's, and MoreOthers those on the Needs attention page alone.
 	OtherAlerts []attentionItem
 	MoreOthers  int
-	Hosts       []hostRow
+	Hosts       hostList
 	Stacks      stacksView
 	Others      int
-	// History is whether metrics history is on, for the sparklines.
-	History bool
 	// Unread is set when the stacks could not be read, which is not the same as
 	// there being none.
 	Unread bool
@@ -507,7 +505,8 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 	stacks := slices.DeleteFunc(slices.Clone(snap.Stacks), func(s *store.Stack) bool { return !scope.Covers(cmp.Or(s.Host, hostdeploy.LocalHost)) })
 	rows, _ := h.stacks.stackRows(r, stacks, live.hosts)
 	groups := h.groups.groupsInView(r, scope)
-	v := dashboardView{may: role, Unread: in.StacksUnavailable, History: h.History != nil, Hosts: h.hosts.hostRowViews(r, scope, h.liveAllowed(r), snap.Stacks, in.StacksUnavailable)}
+	v := dashboardView{may: role, Unread: in.StacksUnavailable,
+		Hosts: hostList{Rows: h.hosts.hostRows(r, scope, h.liveAllowed(r), snap.Stacks, in.StacksUnavailable), History: h.History != nil}}
 	localReading := live.reading && scope.Covers(hostdeploy.LocalHost)
 	var readingNames []string
 	if localReading {
@@ -520,13 +519,12 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 	v.Reading = len(readingNames) > 0
 	// A host that has not answered is neither fine nor a problem, and Brine's
 	// own does not look fine when its containers were not read.
-	for i := range v.Hosts {
-		if v.Hosts[i].Local && localReading || slices.Contains(reading, v.Hosts[i].ID) {
-			v.Hosts[i].setReading()
-			continue
-		}
-		if v.Hosts[i].Local && in.ContainersUnavailable && v.Hosts[i].Kind == levelOK {
-			v.Hosts[i].setNotRead()
+	for i := range v.Hosts.Rows {
+		host := &v.Hosts.Rows[i]
+		if host.Local && localReading || slices.Contains(reading, host.ID) {
+			host.setReading()
+		} else if host.Local && in.ContainersUnavailable && host.Level == levelOK {
+			host.setNotRead()
 		}
 	}
 	v.Stacks = buildStacks(rows, in.Unreadable, groups, viewOf(r, "dashboard"), role)
@@ -539,8 +537,8 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 		NotRead: queue.NotRead, Reading: readingNames, Items: v.Stacks.Items}
 	v.Alerts, v.MoreAlerts, told, input.Needs, input.Waits = dashboardNews(queue.Items, rows, v.Stacks.Multi, role)
 	v.Stacks.tell(told)
-	for i, host := range v.Hosts {
-		v.Hosts[i].Told = told[host.Title]
+	for i, host := range v.Hosts.Rows {
+		v.Hosts.Rows[i].Told = told[host.Title]
 	}
 	v.OtherAlerts = queue.Others[:min(len(queue.Others), attentionPanelLimit)]
 	v.MoreOthers = len(queue.Others) - len(v.OtherAlerts)
@@ -550,7 +548,7 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 	}
 	v.Others = count.others
 
-	v.Headline = headline{Text: headlineText(input), Behind: behindText(input, v.Hosts, count)}
+	v.Headline = headline{Text: headlineText(input), Behind: behindText(input, v.Hosts.Rows, count)}
 	return v
 }
 
@@ -560,7 +558,7 @@ func behindText(in headlineInput, hostList []hostRow, c containerCount) string {
 	if len(hostList) > 1 && len(in.Reading) == 0 {
 		answer := 0
 		for _, host := range hostList {
-			if host.Answers {
+			if host.Refused == "" && host.Words != hostNotConnected {
 				answer++
 			}
 		}
