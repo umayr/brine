@@ -181,6 +181,9 @@ func (h *activityPages) activityList(w http.ResponseWriter, r *http.Request) {
 	}
 	chips := []activityChip{{Key: "", Label: "All", Count: len(scoped), Href: "/activity" + base.query(1), Pressed: f.Outcome == ""}}
 	for _, o := range activityOutcomes {
+		if counts[o.Key] == 0 && f.Outcome != o.Key {
+			continue
+		}
 		next := base
 		next.Outcome = o.Key
 		chips = append(chips, activityChip{Key: o.Key, Label: o.Label, Count: counts[o.Key], Href: "/activity" + next.query(1), Pressed: f.Outcome == o.Key})

@@ -14,10 +14,10 @@
   {{with .Problems}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}{{template "ui/opens" (dict "ID" "activity-unread" "Text" (printf "%d source%s not readable" (len .) (or (and (ne (len .) 1) "s") "")))}}{{template "ui/alert-more" "activity-unread"}}{{range .}}<p data-activity-unavailable="{{.Key}}">{{.Label}}: {{.Reason}} What is missing here is not the same as no activity.</p>{{end}}{{template "ui/alert-end"}}{{end}}
   {{range .Remarks}}{{template "ui/alert" (dict "Level" "unknown" "Text" .Label "Why" .Reason "Role" "status" "Attr" (attr "data-activity-note" .Key))}}{{end}}
   <div id="activity-results">
-  <div class="ui-chips activity-chips" role="group" aria-label="Filter by outcome">
+  {{if or .Total .Filter.Any}}<div class="ui-chips activity-chips" role="group" aria-label="Filter by outcome">
     {{range .Chips}}<a class="ui-chip" href="{{.Href}}" data-chip="{{if .Key}}{{.Key}}{{else}}all{{end}}" aria-pressed="{{.Pressed}}">{{.Label}}<span class="ui-chip-count">{{.Count}}</span></a>{{end}}
     {{if .Filter.Any}}<a class="ui-button ui-button-ghost ui-button-sm" href="/activity">Clear filters</a>{{end}}
-  </div>
+  </div>{{end}}
   {{if .Rows}}
   <ul class="ui-lines record-lines" aria-labelledby="activity-heading">
     {{range .Rows}}<li class="ui-lines-row ui-line" id="record-{{.ID}}" data-row data-activity-row data-outcome="{{.Outcome}}">
