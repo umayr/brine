@@ -117,6 +117,22 @@ func TestSecretRefusalsSayWhatToFix(t *testing.T) {
 	}
 }
 
+// "Engine error" alone helps no one: the page and the API say what the engine said.
+func TestAnEngineErrorIsSaidInItsOwnWords(t *testing.T) {
+	t.Parallel()
+	r := newDeployRig(t)
+	testutil.OK(t, r.store.SetHost("web", "h1"))
+	r.host.Refusal = &agentapi.Refusal{Reason: "engine_error", Detail: "listing volumes: no such volume"}
+	const want = "Reason: engine error. Listing volumes: no such volume"
+	if body := r.post("/web/stacks/web/host/plan", url.Values{}).Body.String(); !strings.Contains(body, want) {
+		t.Errorf("page: %s", body)
+	}
+	_, err := r.handler.Deploys.Plan(context.Background(), "web", "api: admin", "up")
+	if words := r.handler.RefusalWords("web", err); !strings.Contains(words, want) {
+		t.Errorf("API: %q", words)
+	}
+}
+
 func TestAPIWordsKeepAFileNameAsItIs(t *testing.T) {
 	t.Parallel()
 	r := newDeployRig(t)
