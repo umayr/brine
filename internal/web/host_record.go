@@ -66,6 +66,9 @@ type hostRecordView struct {
 	// to.
 	Changes    []string
 	GoBackName string
+	// changedVariables names the variables that differ. limit adds them to
+	// Changes for an account that may be told.
+	changedVariables []string
 	// CanGoBack offers this deploy's version again; GoBackMissing says why an
 	// earlier successful one cannot be.
 	CanGoBack     bool
@@ -121,7 +124,7 @@ func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.R
 		v.PlannedBy = plannerName(rec)
 	}
 	if records != nil {
-		v.Changes = changesOf(rec, records)
+		v.Changes, v.changedVariables = changesOf(rec, records)
 		v.GoBackName = goBackName(rec, records)
 	}
 	if plan, err := hostdeploy.PlanOf(rec); err == nil {
@@ -283,10 +286,13 @@ func (h *deployPages) hostStatus(w http.ResponseWriter, r *http.Request) {
 
 // limit takes from a record what the account may not do with it: cancelling and
 // going back are a deployer's, as is reading a plan, and settling an unknown
-// outcome is an owner's.
+// outcome is an owner's. It adds what only a deployer is told: the names of the
+// variables that changed.
 func (v *hostRecordView) limit(m may) {
 	if !m.CanRun() {
 		v.Plan = nil // it shows values
+	} else if len(v.changedVariables) > 0 {
+		v.Changes[len(v.Changes)-1] = variablesChanged + ": " + strings.Join(v.changedVariables, ", ")
 	}
 	v.CanCancel = v.CanCancel && m.CanRun()
 	v.CanGoBack = v.CanGoBack && m.CanRun()

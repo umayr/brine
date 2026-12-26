@@ -22,7 +22,7 @@ func deployedAs(t *testing.T, at time.Duration, revision string, vars map[string
 }
 
 // A request's row says what differs from the deploy before it: images by
-// service, the commit and the names of the variables, never their values.
+// service, the commit and that variables differ, with their names apart.
 func TestHistorySaysWhatChanged(t *testing.T) {
 	t.Parallel()
 	image := func(service, ref, id string) *agentapi.PlannedImage {
@@ -34,12 +34,13 @@ func TestHistorySaysWhatChanged(t *testing.T) {
 		image("app", "app:latest", "sha256:bbbbbbbbbbbb1111"), image("db", "postgres:17", "sha256:dddddddddddd1111"))
 	records := []*hostdeploy.Record{second, first}
 
-	if got, want := changesOf(first, records), []string{"Commit 1111111", "app: app:latest", "db: postgres:16"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("first: %q, want %q", got, want)
+	got, names := changesOf(first, records)
+	if want := []string{"Commit 1111111", "app: app:latest", "db: postgres:16"}; !reflect.DeepEqual(got, want) || names != nil {
+		t.Errorf("first: %q %q, want %q", got, names, want)
 	}
-	want := []string{"Commit 1111111 → 2222222", "app: app:latest, image 1.0 → 1.1", "db: postgres:16 → postgres:17", "Variables changed: OLD, TOKEN"}
-	if got := changesOf(second, records); !reflect.DeepEqual(got, want) {
-		t.Errorf("second: %q, want %q", got, want)
+	want := []string{"Commit 1111111 → 2222222", "app: app:latest, image 1.0 → 1.1", "db: postgres:16 → postgres:17", "Variables changed"}
+	if got, names := changesOf(second, records); !reflect.DeepEqual(got, want) || !reflect.DeepEqual(names, []string{"OLD", "TOKEN"}) {
+		t.Errorf("second: %q %q, want %q", got, names, want)
 	}
 	if got := goBackName(first, records); got != "commit 1111111" {
 		t.Errorf("go back: %q", got)
