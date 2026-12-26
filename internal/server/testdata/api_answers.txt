@@ -394,6 +394,10 @@ POST /api/containers/8c50faa5c1e9888b2979b219cad4431340891767e7c48a9a841f2a0ce19
 DELETE /api/stacks/local {"remove_containers":true,"confirm":"local"}
   502 "application/json" ""
   "{\"code\":\"not_deleted\",\"error\":\"The containers' removal failed, so the stack was not deleted. Open its History for the reason.\"}\n"
+== failed, with only the host's words
+POST /api/stacks/paired/up
+  200 "text/plain; charset=utf-8" "no-store"
+  "[brine] request <id1>\n[brine] Synthetic detail.\n\n[brine:error] up failed: execution_failed\n"
 == a check failed
 POST /api/stacks/paired/up
   200 "text/plain; charset=utf-8" "no-store"
