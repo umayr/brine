@@ -35,16 +35,33 @@ func TestScheduledRunSeesOtherWorkOnItsStack(t *testing.T) {
 	}
 }
 
-func TestBusyHostIsTriedAgain(t *testing.T) {
+func TestAHostThatCannotTakeItNowIsAskedAgain(t *testing.T) {
 	t.Parallel()
-	tries := 0
-	_, err := retryHostBusy(t.Context(), time.Millisecond, func() (hostdeploy.AutomateResult, error) {
-		if tries++; tries < 3 {
-			return hostdeploy.AutomateResult{}, hostdeploy.ErrHostBusy
-		}
-		return hostdeploy.AutomateResult{Sent: true}, nil
-	})
-	if err != nil || tries != 3 {
-		t.Fatal(tries, err)
+	for _, tc := range []struct {
+		name     string
+		refusal  error
+		sent     bool // with the refusal
+		refusals int
+		tries    int
+		fails    bool
+	}{
+		{"busy", hostdeploy.ErrHostBusy, false, 2 * notReadyTries, 2*notReadyTries + 1, false},
+		{"not ready for a moment", hostdeploy.ErrNotReady, false, 2, 3, false},
+		{"its engine is down", hostdeploy.ErrNotReady, false, 1000, notReadyTries, true},
+		{"it cannot deploy", hostdeploy.ErrNotDeployable, false, 1000, 1, true},
+		{"already sent", hostdeploy.ErrNotReady, true, 1000, 1, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tries := 0
+			_, err := askAgain(t.Context(), time.Millisecond, func() (hostdeploy.AutomateResult, error) {
+				if tries++; tries <= tc.refusals {
+					return hostdeploy.AutomateResult{Sent: tc.sent}, tc.refusal
+				}
+				return hostdeploy.AutomateResult{Sent: true}, nil
+			})
+			if (err != nil) != tc.fails || tries != tc.tries {
+				t.Fatal(tries, err)
+			}
+		})
 	}
 }
