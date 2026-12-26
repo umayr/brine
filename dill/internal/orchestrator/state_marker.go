@@ -175,7 +175,7 @@ func (p *PodmanEngine) EnsureStateMarker(ctx context.Context, m StateMarker) err
 		inspect: func() (map[string]string, bool, error) {
 			live, err := podmanvolumes.Inspect(ctx, m.Name, nil)
 			switch {
-			case podmanNotFound(err):
+			case podmanNoVolume(err):
 				return nil, false, nil
 			case err != nil:
 				return nil, false, err
