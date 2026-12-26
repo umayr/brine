@@ -6,7 +6,7 @@
 .inv-table .ui-cell-act { white-space: nowrap; }
 .inv-danger { --btn-fg: var(--status-err); }
 .inv .ui-table-empty { text-align: center; }
-.inv .ui-table-empty p { margin: var(--space-1-5) 0 var(--space-2); color: var(--text-muted); overflow-wrap: anywhere; }
+.inv .ui-table-empty p { margin: var(--space-2) 0 var(--space-2); color: var(--text-muted); overflow-wrap: anywhere; }
 .inv-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-3); color: var(--text-dim); font-size: var(--font-size-sm); }
 .inv-foot p { margin: 0; }
 .inv .ui-live { cursor: pointer; }
@@ -27,7 +27,7 @@
 /* A group is a stack: chevron, mark, name, one pip per container and what is wrong. */
 .ctr { --ctr-row: 2.125rem; --ctr-indent: 1.75rem; min-width: 0; }
 :where([data-density="compact"]) .ctr { --ctr-row: 1.75rem; }
-.ctr-label { margin: var(--space-5) 0 var(--space-1); color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
+.ctr-label { margin: var(--space-4) 0 var(--space-1); color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
 .ctr-list, .ctr-members { list-style: none; margin: 0; padding: 0; }
 .ctr-list[hidden], .ctr-group[hidden], .ctr-members[hidden], .ctr-row[hidden] { display: none; }
 .ctr-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--space-2); min-height: var(--ctr-row); min-width: 0; padding-left: calc(var(--ctr-indent) + var(--space-2)); border-radius: var(--radius-control); cursor: pointer; }
@@ -47,7 +47,7 @@
 /* The shell gives every button a touch height; a link in a row is no taller than the row. */
 .ui-app .ctr-act .ui-button { min-block-size: var(--control-height-xs); padding-block: 0; color: var(--text-muted); font-weight: var(--font-weight-normal); }
 .ctr-empty { margin: var(--space-4) 0; color: var(--text-muted); text-align: center; overflow-wrap: anywhere; }
-.ctr-empty p { margin: var(--space-1-5) 0 var(--space-2); }
+.ctr-empty p { margin: var(--space-2) 0 var(--space-2); }
 
 @media (max-width: 680px) {
   .ctr { --ctr-row: 2.75rem; --ctr-indent: 1.75rem; }

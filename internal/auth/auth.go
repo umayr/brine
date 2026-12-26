@@ -63,6 +63,7 @@ type Authenticator struct {
 	oidc        *provider                            // nil: no sign-in through a provider
 	public      *url.URL                             // --public-url; nil: not told
 	routes      chi.Routes                           // see SetRoutes
+	pages       func(http.Handler) http.Handler      // see SetPages
 
 	noAuth bool
 	secure bool
@@ -172,6 +173,7 @@ func (a *Authenticator) Enabled() bool { return a != nil && !a.noAuth }
 func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if a == nil || a.noAuth {
+			next := a.inPages(next)
 			if !localDevRequest(r) {
 				http.Error(w, "no-auth requests require a local host and same origin", http.StatusForbidden)
 				return
@@ -197,9 +199,12 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 				writeJSONError(w, http.StatusForbidden, "invalid or missing CSRF token")
 				return
 			}
+			info := requestInfo{method: "cookie", user: sess.user, csrf: sess.csrf, role: sess.role, person: sess.person}
 			route, _ := a.route(r)
 			if !a.permits(r, sess.role) && !(sess.person != "" && personRoutes[route]) {
-				refuseRole(w, r, "cookie", sess.user, sess.role)
+				a.inPages(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					refuseRole(w, r, "cookie", sess.user, sess.role)
+				})).ServeHTTP(w, r.WithContext(withInfo(r.Context(), info)))
 				return
 			}
 			if a.mustAddFactor(sess) && !addsFactor(r) {
@@ -211,13 +216,7 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 			// Kept nowhere, so that Back after sign-out asks again instead
 			// of redrawing what was on the screen.
 			w.Header().Set("Cache-Control", "no-store")
-			ctx := withInfo(r.Context(), requestInfo{
-				method: "cookie",
-				user:   sess.user,
-				csrf:   sess.csrf,
-				role:   sess.role,
-				person: sess.person,
-			})
+			ctx := withInfo(r.Context(), info)
 			// A stream ends with its session. A change that was admitted
 			// finishes.
 			if !requiresCSRF(r.Method) {
@@ -226,12 +225,23 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 				defer context.AfterFunc(sess.life, cancel)()
 				ctx = live
 			}
-			next.ServeHTTP(w, r.WithContext(ctx))
+			a.inPages(next).ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
 
 		signedOut(w, r)
 	})
+}
+
+// SetPages is startup-only: what draws the plain errors a signed-in browser is
+// answered with as pages. It runs around the check of the role.
+func (a *Authenticator) SetPages(pages func(http.Handler) http.Handler) { a.pages = pages }
+
+func (a *Authenticator) inPages(next http.Handler) http.Handler {
+	if a == nil || a.pages == nil {
+		return next
+	}
+	return a.pages(next)
 }
 
 // serveToken serves a request that carries a bearer token: the owner's API
@@ -478,12 +488,12 @@ func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) 
 	select {
 	case a.derivations <- struct{}{}:
 	default:
-		http.Error(w, "login temporarily busy, try again later", http.StatusServiceUnavailable)
+		a.renderLogin(w, r, "Too many people sign in right now. Try again in a moment.", http.StatusServiceUnavailable)
 		return
 	}
 	if !a.allowAttempt(clientNetwork(r)) {
 		<-a.derivations
-		http.Error(w, "too many login attempts, try again later", http.StatusTooManyRequests)
+		a.renderLogin(w, r, tooManySignIns, http.StatusTooManyRequests)
 		return
 	}
 
@@ -680,6 +690,8 @@ func (a *Authenticator) ClearSessionCookie(w http.ResponseWriter) {
 }
 
 const wrongPassword = "Invalid username or password."
+
+const tooManySignIns = "Too many sign-in attempts. Wait a few minutes, then try again."
 
 // renderLogin shows the sign-in page. It has the way to sign in and nothing else,
 // but for what helps now: why it did not work, and where a password is found.

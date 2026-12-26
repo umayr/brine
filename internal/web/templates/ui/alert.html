@@ -1,15 +1,25 @@
-{{/* ui/alert: one piece of news. Level (wrong|unknown|waiting), Subject, optional Href (of the subject), On ("on attic"),
-     Text (what is wrong, one short line), Since (the engine's "5 minutes ago"), At (time.Time) with AtLabel, Tip (the longer reason; the words on the page must
-     already say the problem), Actions (at most two web.alertAction: the one that fixes first), Role, Attr (from attr). */ -}}
-{{define "ui/alert"}}{{template "ui/alert-open" .}}{{if .Subject}}<b>{{if .Href}}<a href="{{.Href}}">{{.Subject}}</a>{{else}}{{.Subject}}{{end}}</b> {{end}}{{if .On}}<i>{{.On}}</i> {{end}}{{if .Text}}<span>{{.Text}}</span>{{end}}{{if .Since}} <small>{{.Since}}</small>{{end}}{{with .At}}{{if not .IsZero}} <small>{{with $.AtLabel}}{{.}} {{end}}<span class="relative-time"><time data-relative datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></small>{{end}}{{end}}{{if .Tip}}<span class="sr-only">. {{.Tip}}</span>{{end}}</p>{{if .Actions}}<div class="ui-alert-actions">{{range $i, $a := .Actions}}<a class="ui-button ui-button-xs {{if $i}}ui-button-ghost{{else}}ui-button-outline{{end}}" href="{{$a.Href}}"{{if $a.Aria}} aria-label="{{$a.Aria}}"{{end}}>{{$a.Label}}</a>{{end}}</div>{{end}}</div>{{end}}
-{{/* An alert whose words or buttons are markup. Level, Role, Attr, Tip:
-       open, <b>subject</b> and words, then ui/alert-close;
-       or open, <b>subject</b>, ui/alert-more, anything (reasons, lists, buttons), ui/alert-end;
-       or open, <b>subject</b>, ui/alert-buttons, buttons for the action column, ui/alert-end. */ -}}
-{{define "ui/alert-open"}}<div class="ui-alert ui-alert-{{.Level}}{{if .Href}} ui-alert-linked{{end}}"{{if .Role}} role="{{.Role}}"{{end}}{{if .Attr}} {{.Attr}}{{end}}>{{template "ui/mark" (dict "Kind" .Level "Label" (levelName .Level) "Tip" .Tip)}}<p class="ui-alert-text"{{if .Tip}} data-tip="{{.Tip}}"{{end}}>{{end}}
-{{define "ui/alert-close"}}</p></div>{{end}}
-{{define "ui/alert-more"}}</p><div class="ui-alert-more">{{end}}
-{{define "ui/alert-buttons"}}</p><div class="ui-alert-actions">{{end}}
+{{/* ui/alert: the one notice. A mark, two to four words, the reason behind the sign, and what helps.
+     Level: wrong, unknown (never shown as fine or empty), waiting (a person's turn, or news), running, done.
+     Subject and Text are the words (Subject stands out; Href makes it a link), On "on attic", Since or At (time.Time) with
+     AtLabel when. Why is the reason, which opens in place. Actions: at most two web.alertAction, the one that fixes first.
+     Role (alert, status), Attr (from attr).
+       {{template "ui/alert" (dict "Level" "unknown" "Subject" "Not connected" "Why" .Reason "Role" "status")}}
+     Where a button or the reason is markup, in this order, buttons and reason only where there are any:
+       {{template "ui/alert-open" (dict "Level" "wrong")}}{{template "ui/opens" (dict "ID" "why" "Text" "Deploy failed")}}
+       {{template "ui/alert-buttons"}}<button …>Logs</button>{{template "ui/alert-more" "why"}}…{{template "ui/alert-end"}}
+     ui/alert-more without an ID shows what follows from the start. */ -}}
+{{define "ui/alert"}}{{template "ui/alert-open" .}}{{template "ui/alert-head" .}}
+{{- if .Actions}}{{template "ui/alert-buttons"}}{{range $i, $a := .Actions}}<a class="ui-button ui-button-sm {{if $i}}ui-button-ghost{{else}}ui-button-outline{{end}}" href="{{$a.Href}}"{{if $a.Aria}} aria-label="{{$a.Aria}}"{{end}}>{{$a.Label}}</a>{{end}}{{end}}
+{{- template "ui/alert-why" .}}{{template "ui/alert-end"}}{{end}}
+{{/* The words of a notice with their time, and its reason: for a notice whose buttons are markup. */ -}}
+{{define "ui/alert-head"}}{{if .Href}}<b><a href="{{.Href}}">{{.Subject}}</a></b> {{end}}
+{{- if .Why}}{{template "ui/opens-start" (dict "ID" (partID "why" .Subject .On .Text))}}<span>{{template "ui/alert-words" .}}</span></button>{{else}}{{template "ui/alert-words" .}}{{end}}
+{{- with .Since}} <small>{{.}}</small>{{end}}{{with .At}}{{if not .IsZero}} <small>{{with $.AtLabel}}{{.}} {{end}}<span class="relative-time"><time data-relative datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></small>{{end}}{{end}}{{end}}
+{{define "ui/alert-why"}}{{if .Why}}{{template "ui/alert-more" (partID "why" .Subject .On .Text)}}<p>{{.Why}}</p>{{end}}{{end}}
+{{define "ui/alert-words"}}{{if and .Subject (not .Href)}}<b>{{.Subject}}</b> {{end}}{{with .On}}<i>{{.}}</i> {{end}}{{with .Text}}<span>{{.}}</span>{{end}}{{end}}
+{{define "ui/alert-open"}}<div class="ui-alert ui-alert-{{.Level}}{{if .Href}} ui-alert-linked{{end}}"{{if .Role}} role="{{.Role}}"{{end}}{{if .Attr}} {{.Attr}}{{end}}>{{template "ui/mark" (dict "Kind" .Level "Label" (levelName .Level))}}<div class="ui-alert-text">{{end}}
+{{define "ui/alert-buttons"}}</div><div class="ui-alert-actions">{{end}}
+{{define "ui/alert-more"}}</div><div class="ui-alert-more"{{with .}} id="{{.}}" hidden{{end}}>{{end}}
 {{define "ui/alert-end"}}</div></div>{{end}}
-{{/* ui/okline: success is not an alert, only a line with the fine dot. */ -}}
-{{define "ui/okline"}}<p class="ui-okline" role="status">{{template "ui/mark" (dict "Kind" "ok" "Label" "Done")}}<span>{{.}}</span></p>{{end}}
+{{/* ui/okline: something is done, in a few words. */ -}}
+{{define "ui/okline"}}{{template "ui/alert" (dict "Level" "done" "Text" . "Role" "status")}}{{end}}

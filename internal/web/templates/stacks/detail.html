@@ -38,7 +38,7 @@
     {{range .News}}{{template "ui/stack-alert" (dict "Alert" . "Stack" $name)}}{{end}}
     {{with .Drafts}}{{template "ui/stack-drafts" .}}{{end}}
     {{if .NeededSecrets}}{{template "ui/needed-secrets" .}}{{end}}
-    {{if not .CanRun}}{{else if .LocalDeploysOff}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "id" "local-deploys-off-reason"))}}<span>{{.LocalDeploysOff}}. Plan, update, start, stop, restart, down{{if .CanOwn}}, teardown and delete{{end}} are unavailable; the stack's files, Overview and History still work.</span>{{template "ui/alert-close"}}{{end}}
+    {{if not .CanRun}}{{else if .LocalDeploysOff}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "id" "local-deploys-off-reason"))}}<span>{{.LocalDeploysOff}}. Plan, update, start, stop, restart, down{{if .CanOwn}}, teardown and delete{{end}} are unavailable; the stack's files, Overview and History still work.</span>{{template "ui/alert-end"}}{{end}}
     {{with .Earlier}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "stack-earlier-version"))}}<b>Running {{template "ui/earlier-version" (dict "What" .What "At" .WhatAt)}}</b>{{template "ui/alert-more"}}<span>{{if eq .Differs "differs"}}The {{.Source}} source differs from what runs; a deploy of it brings the newer version back.{{else if eq .Differs "same"}}The {{.Source}} files are the same as those that run, but a deploy of them runs what their image tags name now.{{else}}Brine cannot tell whether the {{.Source}} source differs.{{end}}</span>{{template "ui/alert-end"}}{{end}}
     {{range .DataUnknown}}{{template "host-data-unknown" .}}{{end}}
   {{if .SetAside}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "group" "Attr" (attr "id" "update-interrupted" "aria-label" "Interrupted update"))}}
@@ -92,7 +92,7 @@
       {{- if $off}} aria-disabled="true" data-off data-idle="Down is off: {{$off}}" data-tip="Down is off: {{$off}}" aria-describedby="actions-off-reason"
       {{- else}} data-tip="Removes this stack's containers on {{$where}} and runs its down jobs. Keeps images, volumes, networks and files. You review it first." hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"down"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{end}}>{{icon "arrow-down-to-line"}}<span>Down</span><span class="ui-action-does" aria-hidden="true">Remove the containers. Keeps images, volumes, networks and files.</span></button>{{end}}
     {{if or .HostCanTeardown .CanOwn}}<div class="ui-actions-danger">
-      {{if .HostCanTeardown}}<button data-bar-danger type="button" id="host-teardown-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action data-host-plan-button data-palette-action="Teardown"
+      {{if .HostCanTeardown}}<button data-bar-danger type="button" id="host-teardown-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action data-host-plan-button
       {{- if $off}} aria-disabled="true" data-off data-idle="Teardown is off: {{$off}}" data-tip="Teardown is off: {{$off}}" aria-describedby="actions-off-reason"
       {{- else}} data-tip="{{if .EngineAlignment.Blocked}}{{$engineReason}}; teardown is refused on a mismatched engine{{else}}Removes this stack's containers, images and networks on {{$where}}. Keeps volumes and files unless you choose in the review to delete the data. Down jobs do not run.{{end}}" hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"teardown"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}{{end}}>{{icon "trash-2"}}<span>Teardown</span><span class="ui-action-does" aria-hidden="true">Remove containers, images and networks. Asks before any data.</span></button>{{end}}
       {{if .CanOwn}}{{if .Stack.Host}}
@@ -175,7 +175,7 @@
   </details>
   </div>
   <section id="panel-Overview" role="tabpanel" aria-labelledby="tab-Overview" tabindex="0" class="stack-section"{{if ne .DefaultTab "Overview"}} hidden{{end}}>
-    {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "stack-container-action-result" "hidden" ""))}}<span data-notice-text></span>{{template "ui/alert-close"}}
+    {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "stack-container-action-result" "hidden" ""))}}<span data-notice-text></span>{{template "ui/alert-end"}}
     <div class="stack-overview-tools">
       <button type="button" hx-get="/web/stacks/{{$name}}/containers" hx-target="#stack-containers" hx-swap="innerHTML" class="ui-button ui-button-ghost ui-button-xs" id="stack-containers-refresh">{{icon "refresh-cw"}}<span>Refresh</span></button>
     </div>
@@ -211,6 +211,8 @@
           {{with .LastDeploy}}<span data-last-deploy><span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{with .Who}} by <bdi>{{.}}</bdi>{{end}}</span>{{else}}{{if $.Sent}}not known{{else}}none recorded{{end}}{{end}}</dd></div>
         {{if .Drift}}<div><dt>Running</dt><dd>{{template "ui/stack-drift" (dict "Stack" $name "Pending" true "Source" "")}}</dd></div>{{end}}
         {{if or .Updates .UpdateRule.Rule}}<div><dt>Updates</dt><dd>{{with .Updates}}{{template "stack-updates" .}}{{template "stack-versions" .}}{{end}}{{template "stack-update-rule-line" .UpdateRule}}</dd></div>{{end}}
+        {{if .AutoRollbackSetting}}<div><dt>Automatic deploys</dt><dd>{{template "ui/opens-start" (dict "ID" "stack-auto-deploys")}}<span id="stack-auto-deploys-now">{{if .Stack.AutoRollback}}Rolled back if they fail{{else}}Left as they are if they fail{{end}}</span></button>
+          <div id="stack-auto-deploys" hidden>{{template "auto-rollback" .}}</div></dd></div>{{end}}
         {{with .Reliability}}<div><dt>Reliability</dt><dd>{{template "stack-reliability-line" .}}
           {{if .CanHold}}<span class="stack-help">After a reboot this stack may start before its storage is there. <button type="button" class="ui-button ui-button-outline ui-button-xs" data-stack-action data-host-plan-button data-hold-storage hx-post="/web/stacks/{{.Stack}}/host/plan" hx-vals='{"action":"up","recreate":"on"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}'>Hold until storage is there</button></span>{{end}}</dd></div>{{end}}
         <div><dt>Saved</dt><dd><span class="relative-time"><time data-relative datetime="{{.Stack.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></dd></div>
@@ -239,14 +241,11 @@
   {{if .CanRun}}
   <section id="panel-Compose" role="tabpanel" aria-labelledby="tab-Compose" tabindex="0" class="stack-section"{{if ne .DefaultTab "Compose"}} hidden{{end}}>
     <div id="stack-source" class="stack-contents">
-    <div class="ui-filebar">
-      {{range .Files}}<button type="button" class="pk-tab" data-file="{{.}}" aria-pressed="false">{{.}}</button>{{end}}
-      {{if .GitRevision}}<span>{{.GitRevision}}</span><span aria-hidden="true">·</span>{{end}}
-      <span>saved <span class="relative-time"><time data-relative datetime="{{.Stack.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
-      <span id="compose-diagnostic-badge" hidden>{{template "ui/state" (dict "Tone" "err" "Label" "validation error")}}</span>
+    <div class="nf-bar">
+      <div class="nf-tabs" role="group" aria-label="Stack files">{{range .Files}}<button type="button" class="nf-tab pk-tab" data-file="{{.}}" aria-pressed="false">{{.}}{{if and (eq . $.Stack.EffectiveEntrypoint) (gt (len $.Files) 1)}} <small>entrypoint</small>{{end}}</button>{{end}}</div>
       <span class="ui-grow"></span>
-      {{if .CanRun}}<button type="button" class="ui-button ui-button-outline ui-button-xs" id="compose-validate" hx-post="/web/stacks/{{$name}}/validate/saved" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this" title="Validate the saved entrypoint with Dill. Nothing is changed or deployed.">Validate</button>{{end}}
-      {{if and .CanOwn (not $readOnly)}}<a href="/stacks/{{$name}}/edit" class="ui-button ui-button-outline ui-button-xs" data-palette-action="Edit compose.pkl" data-key="e" title="Edit (e)">{{icon "pencil"}}<span>Edit</span></a>{{end}}
+      {{if .CanRun}}<button type="button" class="ui-button ui-button-ghost ui-button-sm" id="compose-validate" hx-post="/web/stacks/{{$name}}/validate/saved" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this" title="Validate the saved entrypoint with Dill. Nothing is changed or deployed.">Validate</button>{{end}}
+      {{if and .CanOwn (not $readOnly)}}<a href="/stacks/{{$name}}/edit" class="ui-button ui-button-outline ui-button-sm" data-palette-action="Edit compose.pkl" data-key="e" title="Edit (e)">{{icon "pencil"}}<span>Edit</span></a>{{end}}
     </div>
     {{range .Files}}
     <pre class="pk-panel ui-code language-pkl"{{if ne . $.ActiveFile}} hidden{{end}} data-file="{{.}}"><code class="language-pkl">{{index $.FileContents .}}</code></pre>
@@ -294,12 +293,12 @@
             <div><div class="ui-field-caption">Current revision</div><div class="stack-mono">{{if .GitRevision}}{{.GitRevision}}{{else}}Unavailable{{end}}</div></div>
             {{if .GitModules.Err}}<div><div class="ui-field-caption">Submodules</div><div class="stack-mono">Unavailable</div></div>{{else if .GitModules.List}}<div id="git-submodules-at"><div class="ui-field-caption">Submodules</div>{{template "ui/submodules" .GitModules.List}}</div>{{end}}
             <div><div class="ui-field-caption">Working tree</div><div class="stack-mono" data-git-state>{{.GitState}}</div>{{if .GitStateDetail}}<details class="git-state-detail stack-help"><summary>Details</summary><pre class="ui-raw">{{.GitStateDetail}}</pre></details>{{end}}</div>
-            {{if .GitUnpushed}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-git-unpushed" ""))}}<span>{{.GitUnpushed}}</span>{{template "ui/alert-close"}}{{end}}
+            {{if .GitUnpushed}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-git-unpushed" ""))}}<span>{{.GitUnpushed}}</span>{{template "ui/alert-end"}}{{end}}
           {{if .Stack.Git.LastCommit}}<div><div class="ui-field-caption">Last synced commit</div><div class="stack-mono">{{.Stack.Git.LastCommit}}</div></div>{{end}}
           {{if .Stack.Git.LastSyncAt}}<div><div class="ui-field-caption">Last synced</div><div class="stack-mono"><span class="relative-time"><time data-relative datetime="{{.Stack.Git.LastSyncAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.Stack.Git.LastSyncAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.Git.LastSyncAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></div></div>{{end}}
           </div>
         </div>
-        <div id="git-sync-state" class="stack-contents">{{if gitDiverged .Stack.Git.SyncError}}<div class="stack-pad">{{template "ui/git-remote-offer" (dict "Stack" $name "Message" (printf "Last pull: %s." .Stack.Git.SyncError))}}</div>{{else if .Stack.Git.SyncError}}<div class="stack-pad">{{template "ui/alert-open" (dict "Level" "wrong")}}<span>{{.Stack.Git.Redacted.SyncError}}</span>{{template "ui/alert-close"}}</div>{{end}}</div>
+        <div id="git-sync-state" class="stack-contents">{{if gitDiverged .Stack.Git.SyncError}}<div class="stack-pad">{{template "ui/git-remote-offer" (dict "Stack" $name "Message" (printf "Last pull: %s." .Stack.Git.SyncError))}}</div>{{else if .Stack.Git.SyncError}}<div class="stack-pad">{{template "ui/alert-open" (dict "Level" "wrong")}}<span>{{.Stack.Git.Redacted.SyncError}}</span>{{template "ui/alert-end"}}</div>{{end}}</div>
         <div id="git-result" class="stack-pad" role="status" aria-live="polite" tabindex="-1"></div>
 
         {{if .CanOwn}}
@@ -336,19 +335,11 @@
               <div class="stack-form-wide"><button id="git-settings-save" type="submit" class="ui-button ui-button-sm ui-button-primary">Save settings</button></div>
               <div id="git-settings-result" class="stack-form-wide" role="status"></div>
             </form>
-            {{if .AutoRollbackSetting}}{{template "auto-rollback" .}}{{end}}
           </details>
         </div>
         {{end}}
       </div>
     </div>
-    {{else if .AutoRollbackSetting}}
-    <div class="ui-panel stack-panel"><div class="stack-pad">
-      <details class="stack-settings">
-        <summary>{{icon "settings"}}Automatic deploys {{icon "chevron-down"}}</summary>
-        {{template "auto-rollback" .}}
-      </details>
-    </div></div>
     {{end}}
   </section>
   {{end}}
@@ -370,9 +361,9 @@
     </div>
     <div id="stack-variables-content">
     {{if .Variables.Unavailable}}
-    <div class="variables-empty">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Variables could not be loaded. No empty configuration has been confirmed.</span>{{template "ui/alert-close"}}</div>
+    <div class="variables-empty">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Variables could not be loaded. No empty configuration has been confirmed.</span>{{template "ui/alert-end"}}</div>
     {{else}}
-      {{if .Variables.Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Variables.Error}}</span>{{template "ui/alert-close"}}{{end}}
+      {{if .Variables.Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Variables.Error}}</span>{{template "ui/alert-end"}}{{end}}
       {{range .Variables.Rows}}
         {{if .Local}}
         <form method="post" action="/stacks/{{$.Stack.Name}}/variables" class="variables-row">
@@ -497,14 +488,6 @@
     button.setAttribute('aria-expanded', String(!expanded));
     const actions = document.getElementById(button.dataset.panelActions || '');
     if (actions) actions.hidden = expanded;
-  });
-  document.addEventListener('click', (event) => {
-    const button = event.target.closest('[data-details-toggle]');
-    if (!button) return;
-    const panel = document.getElementById(button.getAttribute('aria-controls'));
-    const open = button.getAttribute('aria-expanded') !== 'true';
-    button.setAttribute('aria-expanded', String(open));
-    if (panel) panel.hidden = !open;
   });
   document.addEventListener('click', event => {
     const pressed = selector => event.target.closest(selector);

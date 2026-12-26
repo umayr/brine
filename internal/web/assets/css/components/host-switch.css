@@ -1,24 +1,3 @@
-/* The host filter in the shell (ui/host-switch): in the line under the header on a wide page, in the header on a phone.
-   Up to three hosts are all shown on a wide page; more, and every phone, open a menu. */
-.ui-hostswitch { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; }
-.ui-hostswitch-label { color: var(--text-dim); font-size: var(--font-size-xs); letter-spacing: var(--tracking-label); font-weight: var(--font-weight-medium); text-transform: uppercase; }
-.ui-hostswitch-all { display: none; }
-.ui-hostswitch-few .ui-hostswitch-all { display: flex; flex-wrap: wrap; gap: var(--space-0-5); }
-.ui-hostswitch-few .ui-menu { display: none; }
-.ui-hostswitch-all a { display: inline-flex; align-items: center; height: var(--control-height-sm); padding: 0 var(--space-2-5); border-radius: var(--radius-control); color: var(--text-muted); }
-.ui-hostswitch-all a:hover { color: var(--text-default); text-decoration: none; }
-.ui-hostswitch-all a[aria-current] { background: var(--surface-raised); color: var(--text-default); }
-.ui-hostswitch .ui-menu-item { color: var(--text-default); }
-.ui-hostswitch .ui-menu-item:hover { text-decoration: none; }
-.ui-hostswitch .ui-menu-item[aria-current] { font-weight: var(--font-weight-semibold); }
-.ui-hostswitch summary { display: inline-flex; align-items: center; gap: var(--space-1); cursor: pointer; }
-.ui-shell-hosts { display: none; }
-@media (max-width: 680px) {
-  .ui-shell-hosts { display: block; min-width: 0; }
-  .ui-shell:has(.ui-shell-back) .ui-shell-hosts, .ui-app-context > .ui-hostswitch { display: none; }
-  .ui-shell-hosts .ui-hostswitch-label, .ui-shell-hosts .ui-hostswitch-all { display: none; }
-  .ui-shell-hosts .ui-menu { display: block; }
-  .ui-shell-hosts summary { min-height: 2.75rem; }
-  .ui-shell-hosts .ui-menu-pop { left: 0; right: auto; max-height: 70vh; overflow-y: auto; }
-  .ui-shell-hosts .ui-menu-item { min-height: 2.75rem; }
-}
+/* The host filter in the header (ui/host-switch), only with more than one host. */
+.ui-hostswitch { min-width: 0; font-weight: var(--font-weight-medium); }
+@media (min-width: 681px) { .ui-hostswitch .ui-menu-pop { left: 0; right: auto; } }

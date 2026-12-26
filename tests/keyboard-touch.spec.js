@@ -6,9 +6,15 @@ const at = path => new URL(path, base).href;
 test('the way out of the editor is said beside it, and works', async ({ page }) => {
   await page.goto(at('/stacks/observability/edit'));
   const editor = page.locator('.cm-content').first();
-  await editor.focus();
   await expect(editor).toHaveAccessibleDescription('Esc then Tab leaves the editor');
-  await expect(page.locator('.ed-keys').first()).toContainText('Esc then Tab leaves the editor');
+  // Said to who came by keyboard, not to who clicked.
+  const way = page.locator('.ed-leave').first();
+  await editor.click();
+  await expect(way).toBeHidden();
+  await page.getByRole('button', { name: 'Add file' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(editor).toBeFocused();
+  await expect(way).toHaveText('Esc then Tab leaves the editor');
   await page.keyboard.press('Tab');
   await expect(editor).toBeFocused();
   await page.keyboard.press('Escape');
@@ -33,7 +39,7 @@ test('at 390 px nothing to tap is lower than 24 px', async ({ browser }) => {
   for (const path of ['/', '/stacks/observability', '/stacks/observability?tab=logs', '/containers/grafana', '/settings/git']) {
     await page.goto(at(path));
     await page.waitForLoadState('networkidle');
-    const low = await page.locator('summary, .stack-panel-toggle, .ui-meta-toggle').evaluateAll(all =>
+    const low = await page.locator('summary, .stack-panel-toggle, .ui-opens').evaluateAll(all =>
       all.filter(el => el.checkVisibility() && el.getBoundingClientRect().height < 24).map(el => el.textContent.trim()));
     expect(low, path).toEqual([]);
   }

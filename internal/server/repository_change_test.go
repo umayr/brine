@@ -130,14 +130,14 @@ func TestChangeOfARepositorysStackInTheBrowser(t *testing.T) {
 
 	// Off is as it was.
 	f.web(http.MethodGet, "/repositories/homelab", nil, "Allow changes from Brine", "needs write access")
-	f.web(http.MethodGet, "/stacks/web/edit", nil, "read only")
+	f.web(http.MethodGet, "/stacks/web/edit", nil, "Read only")
 	f.says(f.web(http.MethodPut, "/web/stacks/web", save).Body.String(), "ui-alert-wrong")
 	f.web(http.MethodGet, "/stacks/web/change", nil, "no pending change")
 
 	f.web(http.MethodPost, "/web/repositories/homelab/changes", url.Values{"allow_changes": {"on"}}, "Saved")
 	f.web(http.MethodGet, "/repositories/homelab", nil, `name="allow_changes" aria-describedby="repo-changes-note" checked`)
 	f.goes(f.web(http.MethodPut, "/web/stacks/web", save), "/stacks/web")
-	f.web(http.MethodPut, "/web/stacks/web", url.Values{"active_file": {"compose.pkl"}, "pkl_content": {"x"}, "base": {"stale"}}, "changed since you opened it")
+	f.web(http.MethodPut, "/web/stacks/web", url.Values{"active_file": {"compose.pkl"}, "pkl_content": {"x"}, "base": {"stale"}}, "Not saved: file changed")
 	f.goes(f.web(http.MethodPost, "/web/stacks/web/files", url.Values{"filename": {"more.pkl"}}), "/stacks/web/edit?file=more.pkl")
 	f.web(http.MethodPost, "/web/stacks/web/files", url.Values{"filename": {"part.pkl"}}, "already a file")
 	f.web(http.MethodPost, "/web/stacks/web/files", url.Values{"filename": {"../db/compose.pkl"}}, "ui-alert-wrong")

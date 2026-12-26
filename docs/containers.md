@@ -39,7 +39,7 @@ Docker, then none. After a read that failed it waits a minute.
 - A Dill-managed container's Start, Stop and Restart run Dill for its one service
   through the stack, and refuse if the stack or labels cannot be confirmed. An
   unconfirmed result is **unknown**.
-- **Emergency stop** stops it directly in the engine, bypassing Dill. It is
+- **Emergency stop** asks, then stops it directly in the engine, bypassing Dill. It is
   logged.
 - Other containers are controlled directly. Stop and Restart give the program the
   time its container was made with (the engine's `--stop-timeout`, 10 seconds
@@ -201,7 +201,7 @@ A read-only agent reports disk usage and removes nothing.
 ## Other hosts
 
 With paired hosts, **Containers**, **Images** and **Networks & volumes** group by
-host, this one first; pick one in the host selector. A group says what is true:
+host, this one first; pick one in the header. A group says what is true:
 **Disconnected** (count "—", never 0), **Engine unavailable**, **Not answering**
 (no reply in 5 seconds, with Retry), **Stale** (dimmed rows with "Not updated since HH:MM"),
 **Engine changed** and **Read-only**. A list a host could not give is

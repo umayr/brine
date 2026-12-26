@@ -1,6 +1,5 @@
-/* Application frame under the shell header: the page-context bar, engine details and the
-   scrolling main area. Imported last in `pages` so it wins over page rules, as the old
-   frame styles did. */
+/* The frame under the header: one place where every page begins, and one width. Imported last in `pages` so that it wins
+   over page rules. */
 .ui-app-body { min-height: 100vh; background: var(--surface-bg); }
 .ui-app {
   --app-rule: color-mix(in srgb, var(--line-default) 55%, transparent);
@@ -9,32 +8,21 @@
 }
 .ui-app .ui-button { min-block-size: 36px; padding-block: 5px; font-weight: 600; }
 .ui-app .ui-table :is(th, td) { border-color: var(--app-rule); }
-.ui-app-col { display: flex; flex: 1 1 0%; flex-direction: column; min-width: 0; }
-.ui-app-context { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px 18px; padding: 9px var(--app-pad-x); color: var(--text-muted); font-size: var(--font-size-sm); }
-.ui-app-page-context { max-width: 100%; overflow-wrap: anywhere; }
-.ui-app-page-context:empty { display: none; }
-.ui-app-target { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; margin-inline-start: auto; }
-.ui-app-main { flex: 1 1 0%; min-width: 0; overflow: auto; padding: clamp(16px, 2.3vw, 36px) var(--app-pad-x); }
+.ui-app-main { flex: 1 1 0%; min-width: 0; overflow: auto; padding: var(--space-6) var(--app-pad-x); }
+.ui-app-main > * { max-width: var(--width-page); }
 .ui-app-main [role="status"] { overflow-wrap: anywhere; }
-.ui-app-engine { font-family: var(--font-family-code); font-weight: var(--font-weight-semibold); color: var(--text-default); }
-
-.runtime-details { max-width: 100%; min-width: 0; color: var(--status-info); font-size: var(--font-size-xs); }
-.runtime-summary { cursor: pointer; overflow-wrap: anywhere; }
-.runtime-summary > span + span { margin-left: var(--space-1); }
-.runtime-details-body { margin-top: var(--space-2); overflow-wrap: anywhere; color: var(--text-muted); }
-.runtime-label { color: var(--text-dim); font-size: var(--font-size-xs); letter-spacing: var(--tracking-label); font-weight: var(--font-weight-medium); }
 
 /* The screen's cut corners and notch (viewport-fit=cover). */
 .ui-app { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
-/* A phone's frame: room under the page for the bar, and no engine line unless there is something wrong with it. */
+/* A phone's frame: room under the page for the bar. */
 @media (max-width: 680px) {
   :root { scroll-padding-bottom: calc(var(--bar-height) + env(safe-area-inset-bottom) + var(--keyboard) + var(--space-4)); }
-  .ui-app-context[data-engine="ok"] { display: none; }
-  .ui-app .ui-app-main { padding: var(--space-5) var(--space-4) calc(var(--bar-height) + env(safe-area-inset-bottom) + var(--keyboard) + var(--space-8)); }
+  .ui-app .ui-button:not(.ui-line *, .ui-table *) { min-block-size: 2.75rem; }
+  .ui-app .ui-app-main { padding: var(--space-4) var(--space-4) calc(var(--bar-height) + env(safe-area-inset-bottom) + var(--keyboard) + var(--space-8)); }
   .ui-app:has(.ui-shell-back) .ui-app-main .ui-crumbs { display: none; }
   /* No key hints: the list of shortcuts is the one place that is about keys. */
-  .ui-app .ui-kbd, .ed-keys, .ui-palette-foot, #palette .ui-kbd, .ui-dialog-hint { display: none; }
+  .ui-app .ui-kbd, .ed-keys, .ui-palette-foot, #palette .ui-kbd { display: none; }
 }
 @media (hover: none) {
-  .ui-app .ui-kbd, .ed-keys, .ui-palette-foot, #palette .ui-kbd, .ui-dialog-hint { display: none; }
+  .ui-app .ui-kbd, .ed-keys, .ui-palette-foot, #palette .ui-kbd { display: none; }
 }

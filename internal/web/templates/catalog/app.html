@@ -1,7 +1,6 @@
 {{template "layout.html" .}}
 
 {{define "title"}}{{.App.Name}} — Brine{{end}}
-{{define "header"}}{{end}}
 
 {{define "content"}}
 {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" "Catalog" "/catalog" .App.Name ""))}}
@@ -16,8 +15,9 @@
   hx-disabled-elt="#catalog-submit"
   data-tell="catalog-result" data-tell-lost="Creation could not be confirmed. Check the stack list before retrying.">
   <div class="ui-form">
-    <label for="catalog-stack">Stack name</label>
+    {{template "ui/row" (dict "For" "catalog-stack" "Label" "Stack name")}}
     <input id="catalog-stack" type="text" name="stack" value="{{.App.ID}}" class="ui-input" required maxlength="63" {{if .NeedsSecrets}}pattern="[a-z][a-z0-9\-]*" title="Lowercase letters, digits or -, starting with a letter"{{else}}pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit"{{end}}>
+    {{template "ui/row-end"}}
     {{if .Hosts}}<label for="catalog-host">Host</label>
     <select id="catalog-host" name="host" class="ui-input">
       <option value="">This machine</option>

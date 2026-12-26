@@ -41,7 +41,7 @@ var funcMap = template.FuncMap{
 	"pips":             pips,
 	"meter":            meter,
 	"attr":             attr,
-	"statebarSummary":  statebarSummary,
+	"partID":           partID,
 	"formatBytes":      formatBytes,
 	"describePlanPort": describePlanPort,
 	"isPlanPort":       func(field string) bool { return strings.HasPrefix(field, "port.") },
@@ -255,7 +255,7 @@ func (h *Handler) render(w http.ResponseWriter, name string, data any) {
 	_, _ = w.Write(bytes.ReplaceAll(body.Bytes(), []byte(scriptNonce), []byte(nonce)))
 }
 
-// ownEngineState is the header's word for this machine's engine, from what
+// ownEngineState is what the header says of this machine's engine, from what
 // Brine's own agent last described. Without a description it is unknown, never
 // working.
 func (h *Handler) ownEngineState(ctx context.Context) engineState {
@@ -264,8 +264,8 @@ func (h *Handler) ownEngineState(ctx context.Context) engineState {
 		case v.EngineKnown:
 			return engineState{Tone: "ok", Label: "Working"}
 		case v.EngineDown:
-			return engineState{Tone: "err", Label: "Unavailable"}
+			return engineState{Tone: "err", Label: "Unavailable", Why: "Brine's own agent cannot reach the engine."}
 		}
 	}
-	return engineState{Tone: "unknown", Label: "Unknown"}
+	return engineState{Tone: "unknown", Label: "Unknown", Why: "Brine's own agent has not said how the engine is."}
 }

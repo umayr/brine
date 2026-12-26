@@ -12,8 +12,7 @@ const edit = '/stacks/observability/edit?file=' + encodeURIComponent(file);
 
 test('a binary file is described and downloaded, not edited', async ({ page }) => {
   await page.goto(new URL(edit, process.env.BRINE_FIXTURE_BASE_URL).href);
-  await expect(page.getByText('256 bytes')).toBeVisible();
-  await expect(page.getByText('not text, so it is not shown or edited here')).toBeVisible();
+  await expect(page.getByText('256 bytes, not text')).toBeVisible();
   await expect(page.locator('.cm-content')).toHaveCount(0);
   await expect(page.locator('#editor-form')).toHaveCount(0);
   await expect(page.getByRole('link', { name: file })).toHaveAttribute('aria-current', 'page');
@@ -44,9 +43,11 @@ test('upload and replace send the file and follow the redirect; delete asks firs
 
   await page.getByTitle('Add file').click();
   const dialog = page.locator('#new-file-modal');
+  await dialog.getByRole('button', { name: 'Upload' }).click();
+  await expect(dialog.locator('#new-file-form')).toBeHidden();
   await dialog.locator('#upload-file-input').setInputFiles(source);
   await dialog.locator('#upload-file-name').fill('certs/other.bin');
-  await dialog.getByRole('button', { name: 'Upload' }).click();
+  await dialog.locator('#upload-file-form').getByRole('button', { name: 'Upload' }).click();
   await expect.poll(() => seen.length).toBe(2);
   await dialog.locator('#upload-file-name').fill('../x.bin');
   expect(await dialog.locator('#upload-file-name').evaluate(el => el.validity.patternMismatch)).toBe(true);

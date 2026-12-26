@@ -1,6 +1,5 @@
 {{template "layout.html" .}}
 {{define "title"}}{{.Repository.ID}} — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "back"}}{{template "ui/back" (dict "Href" "/repositories" "Label" "Repositories")}}{{end}}
 {{define "content"}}
 {{$repo := .Repository}}{{$hosts := .Hosts}}
@@ -24,7 +23,7 @@
     <span><span class="ui-meta-l">Checked every</span>{{.Every}}</span>
     {{with $repo.LastSyncAt}}<span><span class="ui-meta-l">Last read</span><span class="relative-time"><time data-relative datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>{{end}}
   </div>
-  {{if $repo.SyncError}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Not read, so this list may be out of date: {{$repo.SyncError}}</span>{{template "ui/alert-close"}}{{end}}
+  {{if $repo.SyncError}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Not read, so this list may be out of date: {{$repo.SyncError}}</span>{{template "ui/alert-end"}}{{end}}
   {{with $repo.Partial}}<p class="ui-note">Not everything is listed: {{.}}.</p>{{end}}
   {{if .Modules.Err}}<p class="ui-note">Its submodules cannot be read.</p>{{else if .Modules.List}}<section aria-labelledby="repo-submodules">
     <h2 id="repo-submodules" class="ui-section-title">Submodules</h2>
@@ -49,20 +48,24 @@
   <section class="repo-section" aria-labelledby="repo-place">
     <h2 id="repo-place" class="ui-section-title">Address</h2>
     <form class="ui-form" hx-post="/web/repositories/{{$repo.ID}}/place/review" hx-target="#repo-place-review" hx-disabled-elt="find button">
-      <label for="repo-place-url">Address</label>
+      {{template "ui/row" (dict "For" "repo-place-url" "Label" "Address")}}
       <input class="ui-input ui-mono" id="repo-place-url" name="url" value="{{$repo.URL}}" required autocapitalize="off" spellcheck="false">
-      <label for="repo-place-branch">Branch</label>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "repo-place-branch" "Label" "Branch")}}
       <input class="ui-input ui-mono" id="repo-place-branch" name="branch" value="{{$repo.Branch}}" placeholder="main" autocapitalize="off" spellcheck="false">
-      <label for="repo-place-folder">Folder to look in</label>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "repo-place-folder" "Label" "Folder to look in")}}
       <input class="ui-input ui-mono" id="repo-place-folder" name="folder" value="{{$repo.Folder}}" placeholder="all of it" autocapitalize="off" spellcheck="false">
+      {{template "ui/row-end"}}
       <div class="ui-form-wide repo-check"><input type="hidden" name="submodules" value="off"><label class="repo-pick"><input type="checkbox" class="ui-checkbox ui-checkbox-sm" name="submodules" value="on"{{if $repo.Submodules}} checked{{end}}><span>Fetch submodules</span></label>
       <p class="ui-note">From the repository's own host, and the hosts in <a href="/settings/git">Settings → Git</a>.</p></div>
       <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-outline">Review</button></div>
     </form>
     <div id="repo-place-review" aria-live="polite"></div>
     <form class="ui-form" hx-post="/web/repositories/{{$repo.ID}}/place" hx-target="#repo-interval-result" hx-disabled-elt="find button">
-      <label for="repo-interval">Poll interval</label>
+      {{template "ui/row" (dict "For" "repo-interval" "Label" "Poll interval")}}
       <input class="ui-input ui-mono" id="repo-interval" name="poll_interval" value="{{.Interval}}" placeholder="5m" autocapitalize="off" spellcheck="false">
+      {{template "ui/row-end"}}
       <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-outline">Save interval</button></div>
       <div id="repo-interval-result" class="ui-form-wide" role="status" aria-live="polite"></div>
     </form>
@@ -79,10 +82,12 @@
   {{if and .Workspace $repo.Found}}<section class="repo-section" aria-labelledby="repo-switch">
     <h2 id="repo-switch" class="ui-section-title">Switch a workspace stack to a folder</h2>
     <form class="ui-form" hx-post="/web/repositories/{{$repo.ID}}/switch" hx-target="#repo-switch-review">
-      <label for="repo-switch-stack">Stack</label>
+      {{template "ui/row" (dict "For" "repo-switch-stack" "Label" "Stack")}}
       <select class="ui-select" id="repo-switch-stack" name="stack">{{range .Workspace}}<option>{{.}}</option>{{end}}</select>
-      <label for="repo-switch-folder">Folder</label>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "repo-switch-folder" "Label" "Folder")}}
       <select class="ui-select ui-mono" id="repo-switch-folder" name="folder">{{range $repo.Found}}<option value="{{.Path}}">{{or .Path "(top)"}}</option>{{end}}</select>
+      {{template "ui/row-end"}}
       <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-outline">Show difference</button></div>
     </form>
     <div id="repo-switch-review" aria-live="polite"></div>

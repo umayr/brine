@@ -1,7 +1,6 @@
 {{template "layout.html" .}}
 
 {{define "title"}}{{.Recipe.Title}} — Brine{{end}}
-{{define "header"}}{{end}}
 
 {{define "content"}}
 {{template "ui/crumbs" (dict "Items" (crumbs "Recipes" "/recipes" .Recipe.Title ""))}}

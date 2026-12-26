@@ -1,7 +1,6 @@
 {{template "layout.html" .}}
 
 {{define "title"}}{{.Container.Name}} — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "back"}}{{template "ui/back" (dict "Href" .ParentHref "Label" "Containers")}}{{end}}
 
 {{define "content"}}
@@ -18,7 +17,7 @@
       {{else}}<button type="button" data-bar class="ui-button {{if eq .Verb "start"}}ui-button-primary{{else}}ui-button-outline{{end}} ui-button-sm"
         data-host-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="{{$base}}/{{.Verb}}?view=state"{{if .Emergency}}
-        hx-vals='{"emergency":"1"}'{{end}}
+        hx-vals='{"emergency":"1"}' data-ask="Emergency stop" hx-confirm="Stop {{$.Container.Name}} at once, without Dill? The stack's next deploy or start brings it back."{{end}}
         hx-target="#container-state"
         hx-swap="innerHTML"
       >{{if eq .Verb "start"}}{{icon "play"}}{{else if eq .Verb "stop"}}{{icon "square"}}{{else}}{{icon "rotate-cw"}}{{end}}<span>{{.Label}}</span></button>{{end}}{{end}}
@@ -40,7 +39,7 @@
       <button type="button" data-bar class="ui-button ui-button-outline ui-button-sm"
         data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="/web/containers/{{.Container.ID}}/stop?view=state"{{if .Container.Stack}}
-        hx-vals='{"emergency":"1"}'{{end}}
+        hx-vals='{"emergency":"1"}' data-ask="Emergency stop" hx-confirm="Stop {{.Container.Name}} at once, without Dill? The stack's next deploy or start brings it back."{{end}}
         hx-target="#container-state"
         hx-swap="innerHTML"
       >{{icon "square"}}<span>{{if .Container.Stack}}Emergency stop{{else}}Stop{{end}}</span></button>
@@ -63,10 +62,10 @@
     <span id="container-status" class="ui-mono">{{.Container.Status}}</span>
     <span id="container-run-state" data-state="{{.Container.State}}" hidden></span>
   </div>
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "container-detail-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>Container action could not be confirmed. The displayed state may be stale; inspect the container before retrying. <a href="{{if .Remote}}{{.Remote.Href}}{{else}}/containers/{{.Container.ID}}{{end}}">Reload details</a>.</span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "container-detail-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>Container action could not be confirmed. The displayed state may be stale; inspect the container before retrying. <a href="{{if .Remote}}{{.Remote.Href}}{{else}}/containers/{{.Container.ID}}{{end}}">Reload details</a>.</span>{{template "ui/alert-end"}}
 
   {{if .Remote}}
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "host-action-notice" "hidden" ""))}}<b data-notice-title></b> <span data-notice-text></span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "host-action-notice" "hidden" ""))}}<b data-notice-title></b> <span data-notice-text></span>{{template "ui/alert-end"}}
   {{if .Remote.Why}}<p class="cd-note" id="detail-why">{{.Remote.Why}}</p>{{end}}
   {{end}}
   <div class="ui-meta">
@@ -76,7 +75,7 @@
     {{if .Container.Stack}}<span><span class="ui-meta-l">Stack</span>{{if .Remote}}{{.Container.Stack}}{{else}}<a href="/stacks/{{.Container.Stack}}">{{.Container.Stack}}</a>{{end}}</span>{{end}}
     <span><span class="ui-meta-l">Health</span>{{containerHealth .Container}}</span>
     <span><span class="ui-meta-l">Restarts</span>{{with restartCount .Container.RestartCount}}{{.}}{{else}}Not reported{{end}}</span>
-    <button type="button" class="ui-meta-toggle" aria-expanded="false" aria-controls="container-details" data-details-toggle>Details {{icon "chevron-down"}}</button>
+    {{template "ui/opens" (dict "ID" "container-details" "Text" "Details")}}
   </div>
   <dl id="container-details" class="ui-details" hidden>
     <div><dt>Container ID</dt><dd>{{.Container.ID}}</dd></div>
@@ -202,12 +201,6 @@ document.getElementById('container-state').addEventListener('htmx:afterSwap', ev
   if (event.detail.target === event.currentTarget && event.detail.requestConfig?.elt.matches('[data-detail-action]')) {
     document.getElementById('container-detail-uncertain').hidden = true;
   }
-});
-document.querySelector('[data-details-toggle]').addEventListener('click', event => {
-  const toggle = event.currentTarget;
-  const open = toggle.getAttribute('aria-expanded') !== 'true';
-  toggle.setAttribute('aria-expanded', String(open));
-  document.getElementById(toggle.getAttribute('aria-controls')).hidden = !open;
 });
 </script>
 {{end}}

@@ -1,5 +1,5 @@
 <div class="ctr-empty">
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Containers could not be loaded. Inventory is unavailable.</span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Containers could not be loaded. Inventory is unavailable.</span>{{template "ui/alert-end"}}
   <p>{{.}}</p>
   <button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/containers" hx-target="#containers-body" hx-swap="innerHTML" hx-sync="#containers-body:replace">Retry</button>
 </div>

@@ -282,9 +282,7 @@ func (r *snapshotRecords) finished(service string, state ResourceState, text str
 				r.a.done(it)
 				return
 			}
-			r.a.fail(it, ReasonSnapshotFailed, errors.New(text))
-			it.res.State = state
-			r.a.save()
+			r.a.failAs(it, state, ReasonSnapshotFailed, errors.New(text))
 		}
 	})
 }

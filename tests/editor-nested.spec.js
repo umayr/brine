@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-test('existing nested local module can be browsed with saved validation guidance', async ({ page }) => {
+test('a module in a folder is edited, and Validate and Format say why they are off', async ({ page }) => {
   await page.goto(new URL('/stacks/observability/edit', process.env.BRINE_FIXTURE_BASE_URL).href);
   const file = 'modules/settings & local.pkl';
   const moduleLink = page.getByRole('link', { name: file });
@@ -14,11 +14,16 @@ test('existing nested local module can be browsed with saved validation guidance
   await expect(editor).toBeFocused();
   await expect(editor).toHaveAttribute('role', 'textbox');
   await expect(editor).toHaveAccessibleName(label);
-  await expect(page.getByText(label, { exact: true })).toBeVisible();
-  await expect(page.getByText('Nested module', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Delete file' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Set as entrypoint' })).toHaveCount(0);
-  await expect(page.locator('#validate-btn')).toBeDisabled();
-  await expect(page.locator('#fmt-btn')).toBeDisabled();
-  await expect(page.getByText('Save this module, then validate the saved entrypoint', { exact: false })).toBeVisible();
+  const sent = [];
+  page.on('request', request => { if (request.method() === 'POST') sent.push(request.url()); });
+  for (const [name, why] of [['Validate', 'Save this file, then validate that one.'], ['Format', 'Files in folders cannot be formatted here.']]) {
+    const button = page.getByRole('button', { name, exact: true });
+    await expect(button).toHaveAttribute('aria-disabled', 'true');
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#toasts')).toContainText(why);
+  }
+  expect(sent).toEqual([]);
 });

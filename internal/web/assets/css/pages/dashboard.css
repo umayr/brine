@@ -6,20 +6,18 @@
 .dash .ui-empty { margin-bottom: var(--space-8); }
 .attention-sum span + span { margin-left: var(--space-2); }
 
-.home-top { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-5); }
 .home-new { flex: none; }
 .home-tools { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-3); margin: 0 0 var(--space-2); }
-.stacks-toolbar { align-items: center; margin-bottom: var(--space-5); }
+.stacks-toolbar { align-items: center; margin-bottom: var(--space-4); }
 .stacks-toolbar[hidden], .stacks-toolbar [hidden] { display: none; }
 .home-body .other-containers { margin-top: var(--space-6); }
-.home-foot { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: var(--space-6) 0 0; font-size: var(--font-size-sm); }
+.home-foot { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: var(--space-6) 0 0; font-size: var(--font-size-sm); }
 .home-foot a { color: var(--text-dim); }
 .home-foot-new { display: none; }
 [data-region-error]:not(:empty) { margin-bottom: var(--space-4); }
-[data-stale] .ui-headline-text { color: var(--status-unknown); }
+[data-stale] .ui-head-title { color: var(--status-unknown); }
 
 @media (max-width: 680px) {
-  .home-top { margin-bottom: var(--space-4); }
   .home-new { display: none; }
   .home-tools { margin-bottom: var(--space-2); }
   .home-foot { flex-direction: column; gap: var(--space-1); }

@@ -1,7 +1,6 @@
 {{template "layout.html" .}}
 
 {{define "title"}}{{.Host.Title}} — Hosts — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "back"}}{{template "ui/back" (dict "Href" (.At "/hosts") "Label" "Hosts")}}{{end}}
 
 {{define "content"}}
@@ -27,14 +26,14 @@
       <button type="button" class="ui-button ui-button-outline ui-button-danger ui-button-sm" data-host-revoke-open data-palette-action="Revoke host">Revoke</button>
       {{end}}
     </header>
-    {{if $h.Reason}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span class="hosts-note-line">{{$h.Reason}}</span>{{template "ui/alert-close"}}{{else}}{{with $h.Note}}{{template "ui/alert-open" (dict "Level" (noticeLevel $h.Tone $h.Label))}}<span class="hosts-note-line">{{.}}</span>{{template "ui/alert-close"}}{{end}}{{end}}
+    {{if $h.Reason}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span class="hosts-note-line">{{$h.Reason}}</span>{{template "ui/alert-end"}}{{else}}{{with $h.Note}}{{template "ui/alert-open" (dict "Level" (noticeLevel $h.Tone $h.Label))}}<span class="hosts-note-line">{{.}}</span>{{template "ui/alert-end"}}{{end}}{{end}}
     {{with $h.Upgrade}}<div class="hosts-command-wrap" data-host-upgrade>
       <p class="hosts-note-line">Run this on the host. It replaces the agent and keeps its pairing and access. An agent you started another way, such as with Compose, needs only the new image.</p>
       <pre class="hosts-command" tabindex="0" aria-label="Command that upgrades the agent">{{.}}</pre><button type="button" class="ui-button ui-button-outline ui-button-sm" data-copy="{{.}}"><span>Copy</span><span class="sr-only"> the command</span></button>
     </div>{{end}}
     {{if and .PairingOff (not $h.Local)}}<p class="hosts-note-line">{{.PairingOff}}</p>{{end}}
     <p class="hosts-note-line hosts-live-note" data-live-note hidden></p>
-    {{if $h.LastKnown}}{{template "ui/alert-open" (dict "Level" "unknown")}}<b><bdi>{{$h.Title}}</bdi></b> <span class="hosts-note-line">is not connected. Its details below are the last it reported, not its current state.</span>{{template "ui/alert-close"}}{{end}}
+    {{if $h.LastKnown}}{{template "ui/alert-open" (dict "Level" "unknown")}}<b><bdi>{{$h.Title}}</bdi></b> <span class="hosts-note-line">is not connected. Its details below are the last it reported, not its current state.</span>{{template "ui/alert-end"}}{{end}}
     {{/* The engine's disk, from the live readings: hosts.js shows it from 90% full. */}}
     {{template "ui/alert-open" (dict "Level" "wrong" "Attr" (attr "data-disk-alert" "" "hidden" ""))}}<b><bdi>{{$h.Title}}</bdi></b> <span data-disk-text></span>{{template "ui/alert-buttons"}}<a class="ui-button ui-button-xs ui-button-outline" href="/images?host={{$h.ID}}">Images</a><a class="ui-button ui-button-xs ui-button-ghost" href="#host-charts">Charts</a>{{template "ui/alert-end"}}
     <div class="ui-meta hosts-meta">
@@ -72,7 +71,7 @@
     </div>
   </div>
   {{if not .History.On}}<p class="hosts-foot hosts-history">History is off: start Brine with <code>--metrics-history-enabled</code> to record each host once a minute for the 1 h, 24 h and 7 d charts. Live shows samples received while this page is open.</p>
-  {{else if not .History.Recording}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "history-stopped"))}}<span class="hosts-note-line hosts-history">{{.History.Reason}}</span>{{template "ui/alert-close"}}
+  {{else if not .History.Recording}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "history-stopped"))}}<span class="hosts-note-line hosts-history">{{.History.Reason}}</span>{{template "ui/alert-end"}}
   {{else}}<p class="hosts-foot hosts-history" data-history-foot>Brine records each host once a minute while it runs and the host is connected. A gap reads "not recorded", never zero.</p>{{end}}
   <p class="hosts-live" data-hosts-live role="status"></p>
 

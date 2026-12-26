@@ -1,9 +1,0 @@
-/* A page's heading that says how things are, and the counts it opens into (the Dashboard and Hosts). */
-.ui-headline { min-width: 0; }
-.ui-headline > summary { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; list-style: none; cursor: pointer; }
-.ui-headline > summary::-webkit-details-marker { display: none; }
-.ui-headline > summary svg { flex: none; color: var(--text-dim); transition: transform var(--motion-fast); }
-.ui-headline[open] > summary svg { transform: rotate(180deg); }
-.ui-headline-text { margin: 0; min-width: 0; font-size: var(--font-size-2xl); line-height: var(--line-height-heading); letter-spacing: -0.01em; font-weight: var(--font-weight-semibold); color: var(--text-default); overflow-wrap: anywhere; }
-.ui-headline-behind { margin: var(--space-1-5) 0 0; max-width: 50rem; color: var(--text-muted); font-size: var(--font-size-sm); }
-@media (max-width: 680px) { .ui-headline-text { font-size: var(--font-size-xl); letter-spacing: 0; } }

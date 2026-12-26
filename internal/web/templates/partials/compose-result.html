@@ -7,7 +7,7 @@
   </div>{{end}}
 </div>
 {{end}}
-{{if .Waiting}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>The file reads env files. Paste or choose each one above, then Convert again.</span>{{template "ui/alert-close"}}{{end}}
+{{if .Waiting}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>The file reads env files. Paste or choose each one above, then Convert again.</span>{{template "ui/alert-end"}}{{end}}
 {{if .Error}}
 {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<b>Not converted</b>{{template "ui/alert-more"}}<pre>{{.Error}}</pre>{{template "ui/alert-end"}}
 {{else if .Problems}}

@@ -37,7 +37,7 @@ type alertButton struct{ Kind, Label, URL, Aria string }
 
 // stackAlert is one piece of news on a stack's page.
 type stackAlert struct {
-	Level, Subject, Href, Text, Tip string
+	Level, Subject, Href, Text, Why string
 	At                              time.Time
 	AtLabel                         string
 	ID                              string
@@ -258,7 +258,7 @@ func serviceNews(v stackOverview) []stackAlert {
 			continue
 		}
 		row := s.Rows[i]
-		a := stackAlert{Level: row.Mark, Subject: s.Name, Href: row.Href, Text: row.Says, Tip: row.Raw,
+		a := stackAlert{Level: row.Mark, Subject: s.Name, Href: row.Href, Text: row.Says, Why: row.Raw,
 			Links: []alertAction{{Label: "Logs", Href: row.LogsHref, Aria: "Logs of " + s.Name}}}
 		if row.Base != "" {
 			a.Buttons = []alertButton{{Kind: "restart", Label: "Restart", URL: row.Base + "/restart", Aria: "Restart " + row.Name}}
@@ -294,9 +294,9 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 			out = append(out, stackAlert{Level: levelUnknown, Subject: "Host deploys", Text: "are off, so this stack's host cannot be read"})
 		case h.fleet == nil:
 		case !paired:
-			out = append(out, stackAlert{Level: levelUnknown, Subject: "This stack's host", Text: "has been removed", Tip: "Its host is no longer paired. Containers, volumes and files there stay, and Brine cannot tell what runs."})
+			out = append(out, stackAlert{Level: levelUnknown, Subject: "This stack's host", Text: "has been removed", Why: "Its host is no longer paired. Containers, volumes and files there stay, and Brine cannot tell what runs."})
 		case d.Silent != "":
-			a := stackAlert{Level: levelUnknown, ID: "stack-host-silent", Subject: host.Name, Href: hostPage, Text: "does not answer", Tip: hostDownText(host) + " What is shown is what it last reported.",
+			a := stackAlert{Level: levelUnknown, ID: "stack-host-silent", Subject: host.Name, Href: hostPage, Text: "does not answer", Why: hostDownText(host) + " What is shown is what it last reported.",
 				Links: []alertAction{{Label: "Ask again", Href: "/stacks/" + url.PathEscape(stack.Name)}, {Label: "Host", Href: hostPage}}}
 			if host.Refused != "" {
 				a.Text = "was refused: " + host.RefusedNote
@@ -305,7 +305,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 			}
 			out = append(out, a)
 		case accessOf(host).ReadOnly:
-			out = append(out, stackAlert{Level: levelWaiting, Subject: host.Name, Href: hostPage, Text: "is read-only", Tip: textReadOnly(host.Name)})
+			out = append(out, stackAlert{Level: levelWaiting, Subject: host.Name, Href: hostPage, Text: "is read-only", Why: textReadOnly(host.Name)})
 		}
 	}
 	if d.HostActionsUnknown && d.Silent == "" && d.CanRun() {
@@ -335,7 +335,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 			switch {
 			case r.Unresolved():
 				// It blocks the next deploy: one alert says both.
-				alert.Text, alert.Tip = alert.Text+": the request to "+d.HostName+" has no final answer", item.Reason
+				alert.Text, alert.Why = alert.Text+": the request to "+d.HostName+" has no final answer", item.Reason
 			case a.Tone == attentionUnknown:
 				alert.Level = levelUnknown
 				fallthrough
@@ -348,7 +348,7 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	held := h.Deploys.Requests.AgentSourceHeld(stack.Name)
 	if held != nil {
 		a := stackAlert{Level: levelWaiting, ID: "stack-agent-source", Text: "An agent wrote its source. Nothing deploys it on its own until a person has applied its plan and that succeeded.",
-			Tip: "Triggers, schedules, auto-deploy, updates, jobs and tokens are refused until then, a scheduled stop too, so the app keeps running. A change of the files after Plan needs another one. Stop here still works.", Buttons: planButtons("plan", "Plan")}
+			Why: "Triggers, schedules, auto-deploy, updates, jobs and tokens are refused until then, a scheduled stop too, so the app keeps running. A change of the files after Plan needs another one. Stop here still works.", Buttons: planButtons("plan", "Plan")}
 		if errors.Is(held, hostdeploy.ErrMovedSource) {
 			a.ID, a.Text = "stack-moved-source", "Its repository has another address, branch or folder. Nothing deploys it on its own until a person has applied its plan and that succeeded."
 		} else if errors.Is(held, hostdeploy.ErrRestoredSource) {
@@ -380,19 +380,19 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	}
 	if s := d.GitAutoStatus; s != nil && d.GitAutoDeploys && (s.State == "failed" || s.State == "unknown") {
 		level := map[string]string{"failed": levelWrong, "unknown": levelUnknown}[s.State]
-		out = append(out, stackAlert{Level: level, Text: "Auto-deploy " + s.State, Tip: s.Reason, At: s.At,
+		out = append(out, stackAlert{Level: level, Text: "Auto-deploy " + s.State, Why: s.Reason, At: s.At,
 			Links: []alertAction{{Label: "Git", Href: "/stacks/" + url.PathEscape(stack.Name) + "?tab=compose"}}})
 	}
 	if u := d.Updates; u != nil {
 		if len(u.Available) > 0 {
-			out = append(out, stackAlert{Level: levelWaiting, Text: "Image update waiting", Tip: "A newer image exists for " + strings.Join(u.Available, ", ") + ".",
+			out = append(out, stackAlert{Level: levelWaiting, Text: "Image update waiting", Why: "A newer image exists for " + strings.Join(u.Available, ", ") + ".",
 				Buttons: planButtons("update", "Update")})
 		}
 		if len(u.Newer) > 0 {
-			out = append(out, stackAlert{Level: levelWaiting, Text: "Newer version of " + strings.Join(u.Newer, ", "), Tip: "A later version tag exists. Details offers the change."})
+			out = append(out, stackAlert{Level: levelWaiting, Text: "Newer version of " + strings.Join(u.Newer, ", "), Why: "A later version tag exists. Details offers the change."})
 		}
 		if len(u.Pinned) > 0 {
-			out = append(out, stackAlert{Level: levelWaiting, Text: "Pin outdated", Tip: "The tag has a newer image than the digest the stack file pins. Details has the new digest."})
+			out = append(out, stackAlert{Level: levelWaiting, Text: "Pin outdated", Why: "The tag has a newer image than the digest the stack file pins. Details has the new digest."})
 		}
 	}
 	slices.SortStableFunc(out, func(a, b stackAlert) int {

@@ -5,5 +5,5 @@
 .stack-versions a { color: var(--accent); }
 .stack-versions a:hover { text-decoration: underline; }
 .stack-version { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); }
-.stack-version-step { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); }
+.stack-version-step { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 #stack-version-result:not(:empty) { display: flex; flex-direction: column; gap: var(--space-1); }

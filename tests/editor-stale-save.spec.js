@@ -14,10 +14,11 @@ test('a stale save keeps the text and offers to load or save over', async ({ pag
   await page.keyboard.type('// draft ');
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   const result = page.locator('#edit-result');
-  await expect(result).toContainText('This file changed since you opened it.');
+  const why = result.getByRole('button', { name: 'Not saved: file changed' });
+  await expect(why).toBeVisible();
   await expect(result.getByRole('link', { name: 'Load the new one' })).toBeVisible();
   // The result area keeps raw output's line breaks; a notice must not keep its template's.
-  expect(await result.getByText('This file changed since you opened it.').evaluate(el => getComputedStyle(el).whiteSpace)).toBe('normal');
+  expect(await why.evaluate(el => getComputedStyle(el).whiteSpace)).toBe('normal');
   await expect(page.locator('.cm-content')).toContainText('// draft');
 
   let sent;
@@ -29,4 +30,22 @@ test('a stale save keeps the text and offers to load or save over', async ({ pag
   await expect(result).toHaveText('held');
   expect(sent.get('base')).toBe(opened);
   expect(sent.get('pkl_content')).toContain('// draft');
+});
+
+test('on a phone the buttons of a stale save stay above the bottom bar', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(new URL('/stacks/observability/edit', process.env.BRINE_FIXTURE_BASE_URL).href);
+  await page.locator('#editor-form input[name=base]').evaluate(el => { el.value = '0'.repeat(64); });
+  await page.locator('.cm-content').focus();
+  await page.keyboard.type('// draft ');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  const over = page.locator('#edit-result').getByRole('button', { name: 'Save over it' });
+  await expect(over).toBeVisible();
+  // The check of the text answers later, under the notice.
+  await expect(page.locator('.ed-said')).not.toBeEmpty();
+  await page.waitForTimeout(500);
+  await over.click({ trial: true, timeout: 2000 });
+  const bar = await page.getByRole('group', { name: 'Editor actions' }).boundingBox();
+  const box = await over.boundingBox();
+  expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
 });

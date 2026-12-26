@@ -1,22 +1,19 @@
 /* Settings layout: side navigation + body of label/description rows with a control. */
-.ui-settings { --set-nav: 11.25rem; display: grid; grid-template-columns: var(--set-nav) minmax(0, 1fr); gap: var(--space-7); }
-.ui-settings-body { max-width: 62.5rem; min-width: 0; }
+.ui-settings { --set-nav: 11.25rem; display: grid; grid-template-columns: var(--set-nav) minmax(0, 1fr); gap: var(--space-6); }
+.ui-settings-body { min-width: 0; }
+.ui-settings-body > .ui-section-title:not(.ui-head + *) { margin-top: var(--space-8); }
 .ui-settings-side { min-width: 0; }
-.ui-settings-nav { display: flex; flex-direction: column; gap: var(--space-2); }
-.ui-settings-links { display: flex; flex-direction: column; gap: var(--space-0-5); }
-.ui-settings-heading { display: block; padding: 0 var(--space-2-5) var(--space-0-5); color: var(--text-dim); font-size: var(--font-size-sm); }
+.ui-settings-nav { display: grid; gap: var(--space-6); }
+.ui-settings-group { display: grid; gap: 2px; }
+.ui-settings-heading { padding: 0 var(--space-2) var(--space-1); color: var(--text-default); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); }
 .ui-settings .ui-settings-toggle { display: none; }
-.ui-settings-nav a { padding: var(--space-1) var(--space-2-5); border-radius: var(--radius-control); color: var(--text-muted); }
+.ui-settings-nav a { padding: var(--space-1) var(--space-2); border-radius: var(--radius-control); color: var(--text-muted); }
 .ui-settings-nav a:hover { color: var(--text-default); text-decoration: none; }
 .ui-settings-nav a[aria-current] { background: var(--surface-raised); color: var(--text-default); }
-.ui-field-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); padding: var(--space-3-5) 0; border-top: var(--border-width) solid var(--line-default); max-width: 42.5rem; }
-.ui-field-row:last-child { border-bottom: var(--border-width) solid var(--line-default); }
-.ui-field-row-label { font-weight: var(--font-weight-medium); }
-.ui-field-row-desc { color: var(--text-dim); font-size: var(--font-size-sm); }
 
 /* Switch: <input type=checkbox class=ui-switch> or <button role=switch aria-checked>. */
 .ui-switch {
-  --sw-w: var(--space-8); --sw-h: var(--space-5); --sw-pad: var(--space-0-5); --sw-bg: var(--surface-raised); --sw-line: var(--line-default);
+  --sw-w: 2rem; --sw-h: 1.25rem; --sw-pad: 2px; --sw-bg: var(--surface-raised); --sw-line: var(--line-control);
   --sw-knob: var(--text-muted); --sw-bg-on: var(--accent); --sw-knob-on: var(--text-on-accent);
   appearance: none; width: var(--sw-w); height: var(--sw-h); border: var(--border-width) solid var(--sw-line); border-radius: var(--radius-pill);
   background: var(--sw-bg); cursor: pointer; position: relative; flex: none; padding: 0;
@@ -26,17 +23,14 @@
 .ui-switch:is(:checked, [aria-checked="true"]) { background: var(--sw-bg-on); border-color: var(--sw-bg-on); }
 .ui-switch:is(:checked, [aria-checked="true"])::before { transform: translateX(calc(var(--sw-w) - var(--sw-h))); background: var(--sw-knob-on); }
 .ui-switch-accent { --sw-bg-on: var(--accent); }
-.ui-switch-xs { --sw-w: var(--space-7); --sw-h: var(--space-4); }
 @media (max-width: 900px) {
-  .ui-field-row { flex-wrap: wrap; }
   .ui-settings { grid-template-columns: 1fr; gap: var(--space-4); }
-  /* The menu is one button until opened; its links then wrap beside their group's name. */
+  /* The menu is one button until opened. */
   .ui-settings .ui-settings-toggle { display: inline-flex; }
   .ui-settings-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
   .ui-settings-toggle[aria-expanded="false"] + .ui-settings-nav { display: none; }
-  .ui-settings-nav { margin-top: var(--space-2); gap: var(--space-1); }
-  .ui-settings-group { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: start; }
-  .ui-settings-heading { padding: var(--space-1-5) 0; }
-  .ui-settings-links { flex-direction: row; flex-wrap: wrap; gap: var(--space-0-5) var(--space-1); }
-  .ui-settings-nav a { padding-block: var(--space-1-5); white-space: nowrap; }
+  .ui-settings-nav { margin-top: var(--space-2); gap: var(--space-4); }
+  .ui-settings-group { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }
+  .ui-settings-heading { grid-column: 1 / -1; }
+  .ui-settings-nav a { display: flex; align-items: center; min-height: 2.75rem; }
 }

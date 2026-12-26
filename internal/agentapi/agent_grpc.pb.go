@@ -70,6 +70,7 @@ const (
 	HostService_Apply_FullMethodName                = "/brine.agent.v1.HostService/Apply"
 	HostService_Cancel_FullMethodName               = "/brine.agent.v1.HostService/Cancel"
 	HostService_Status_FullMethodName               = "/brine.agent.v1.HostService/Status"
+	HostService_FailedOutput_FullMethodName         = "/brine.agent.v1.HostService/FailedOutput"
 	HostService_Fence_FullMethodName                = "/brine.agent.v1.HostService/Fence"
 	HostService_Acknowledge_FullMethodName          = "/brine.agent.v1.HostService/Acknowledge"
 	HostService_ListSnapshots_FullMethodName        = "/brine.agent.v1.HostService/ListSnapshots"
@@ -165,6 +166,10 @@ type HostServiceClient interface {
 	Cancel(ctx context.Context, in *CancelRequest, opts ...grpc.CallOption) (*CancelResponse, error)
 	// Status looks up a request by ID, also after the agent restarted. Needs read.
 	Status(ctx context.Context, in *StatusRequest, opts ...grpc.CallOption) (*StatusResponse, error)
+	// FailedOutput is the last lines of the containers that failed in a request.
+	// They are no part of its record, and only for those who may read the stack's
+	// logs. The agent has them until the stack's next change or its own restart.
+	FailedOutput(ctx context.Context, in *FailedOutputRequest, opts ...grpc.CallOption) (*FailedOutputResponse, error)
 	// Fence makes sure a request ID Dill has not seen can never run. Needs deploy.
 	Fence(ctx context.Context, in *FenceRequest, opts ...grpc.CallOption) (*FenceResponse, error)
 	// Acknowledge records that someone inspected the target after an unknown
@@ -548,6 +553,16 @@ func (c *hostServiceClient) Status(ctx context.Context, in *StatusRequest, opts 
 	return out, nil
 }
 
+func (c *hostServiceClient) FailedOutput(ctx context.Context, in *FailedOutputRequest, opts ...grpc.CallOption) (*FailedOutputResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FailedOutputResponse)
+	err := c.cc.Invoke(ctx, HostService_FailedOutput_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *hostServiceClient) Fence(ctx context.Context, in *FenceRequest, opts ...grpc.CallOption) (*FenceResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(FenceResponse)
@@ -878,6 +893,10 @@ type HostServiceServer interface {
 	Cancel(context.Context, *CancelRequest) (*CancelResponse, error)
 	// Status looks up a request by ID, also after the agent restarted. Needs read.
 	Status(context.Context, *StatusRequest) (*StatusResponse, error)
+	// FailedOutput is the last lines of the containers that failed in a request.
+	// They are no part of its record, and only for those who may read the stack's
+	// logs. The agent has them until the stack's next change or its own restart.
+	FailedOutput(context.Context, *FailedOutputRequest) (*FailedOutputResponse, error)
 	// Fence makes sure a request ID Dill has not seen can never run. Needs deploy.
 	Fence(context.Context, *FenceRequest) (*FenceResponse, error)
 	// Acknowledge records that someone inspected the target after an unknown
@@ -1033,6 +1052,9 @@ func (UnimplementedHostServiceServer) Cancel(context.Context, *CancelRequest) (*
 }
 func (UnimplementedHostServiceServer) Status(context.Context, *StatusRequest) (*StatusResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Status not implemented")
+}
+func (UnimplementedHostServiceServer) FailedOutput(context.Context, *FailedOutputRequest) (*FailedOutputResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method FailedOutput not implemented")
 }
 func (UnimplementedHostServiceServer) Fence(context.Context, *FenceRequest) (*FenceResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Fence not implemented")
@@ -1528,6 +1550,24 @@ func _HostService_Status_Handler(srv interface{}, ctx context.Context, dec func(
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_FailedOutput_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FailedOutputRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).FailedOutput(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_FailedOutput_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).FailedOutput(ctx, req.(*FailedOutputRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _HostService_Fence_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(FenceRequest)
 	if err := dec(in); err != nil {
@@ -1967,6 +2007,10 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Status",
 			Handler:    _HostService_Status_Handler,
+		},
+		{
+			MethodName: "FailedOutput",
+			Handler:    _HostService_FailedOutput_Handler,
 		},
 		{
 			MethodName: "Fence",

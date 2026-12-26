@@ -507,7 +507,7 @@ func (h *hostPages) hostDetail(w http.ResponseWriter, r *http.Request) {
 	host, ok := h.hostDirectory(r.Context()).Get(id)
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
-		h.render(w, "hosts/missing.html", &missingHostData{pageData: h.head(r, "hosts"), Back: hostsPath})
+		h.render(w, "refused.html", h.missingHost(r, "hosts", hostsPath))
 		return
 	}
 	view := h.pairedView(r.Context(), host, h.hostNames(r.Context()))

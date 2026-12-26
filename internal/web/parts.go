@@ -16,7 +16,7 @@ import (
 // A tone that is not known is never shown as fine.
 func markKind(tone string) string {
 	switch tone {
-	case "ok", "off", "wrong", "waiting", "unknown", "reading":
+	case "ok", "off", "wrong", "waiting", "unknown", "reading", "running", "done":
 		return tone
 	case "success":
 		return "ok"
@@ -30,7 +30,7 @@ func markKind(tone string) string {
 	return "unknown"
 }
 
-// levelName is what an alert's mark is called.
+// levelName is what a notice's mark is called.
 func levelName(level string) string {
 	switch level {
 	case "wrong":
@@ -39,6 +39,10 @@ func levelName(level string) string {
 		return "Waiting"
 	case "reading":
 		return "Reading"
+	case "running":
+		return "Working"
+	case "done":
+		return "Done"
 	}
 	return "Not known"
 }
@@ -142,6 +146,15 @@ func meter(percent float64, label, value string, stale bool) meterView {
 // alertAction is one button of an alert. Aria says more than Label when a
 // screen reader needs it.
 type alertAction struct{ Label, Href, Aria string }
+
+// partID is the ID of a part that opens in place, from the words it belongs to, so
+// that it is the same each time live updates draw it.
+func partID(words ...any) string {
+	words = slices.DeleteFunc(words, func(word any) bool { return word == nil })
+	return strings.Trim(notID.ReplaceAllString(strings.ToLower(fmt.Sprintln(words...)), "-"), "-")
+}
+
+var notID = regexp.MustCompile(`[^a-z0-9]+`)
 
 var attrName = regexp.MustCompile(`^(data-[a-z0-9-]+|aria-[a-z]+|id|tabindex|hidden|autofocus)$`)
 

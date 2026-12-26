@@ -26,7 +26,7 @@
 /* ===================== TIER 1: PRIMITIVES ===================== */
 
 /* Dark (default). Neutral ladder: 0 page, 1 panel, 2 overlay, 3 raised, 4/5/6 lines
-   (subtle/default/strong), 7 dim text, 8 muted text, 9 text, 10 strong text. */
+   (subtle/default/strong), control the edge of a field, 7 dim text, 8 muted text, 9 text, 10 strong text. */
 :root,
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -37,6 +37,7 @@
   --n-4: #2a2a2a;
   --n-5: #333333;
   --n-6: #4a4a4a;
+  --n-control: #6b6b6b;
   --n-7: #8a8a8a;
   --n-8: #a3a3a3;
   --n-9: #ededed;
@@ -82,6 +83,7 @@
   --n-4: #e3e3e3;
   --n-5: #d4d4d4;
   --n-6: #b5b5b5;
+  --n-control: #8a8a8a;
   --n-7: #616161;
   --n-8: #525252;
   --n-9: #171717;
@@ -144,7 +146,6 @@
 
   /* text */
   --text-default: var(--n-9);
-  --text-strong: var(--n-10);
   --text-muted: var(--n-8);
   --text-dim: var(--n-7);
   --text-on-accent: var(--n-on-accent);
@@ -154,18 +155,16 @@
   --line-subtle: var(--n-4);
   --line-default: var(--n-5);
   --line-strong: var(--n-6);
+  --line-control: var(--n-control); /* the edge of a field, box or switch: 3:1 on every surface */
 
   /* accent and focus */
   --accent: var(--pal-accent);
   --accent-fill: color-mix(in srgb, var(--pal-accent) 10%, transparent);
-  --accent-line: color-mix(in srgb, var(--pal-accent) 45%, transparent);
   --focus-ring: var(--pal-accent);
   --focus-width: 2px;
   --focus-offset: 3px;
 
   /* status: solid, translucent fill and outline per state. Never tied to the accent. */
-  --status-fill: 10%;
-  --status-outline: 45%;
   --status-ok: var(--hue-ok);
   --status-warn: var(--hue-warn);
   --status-err: var(--hue-err);
@@ -185,6 +184,7 @@
   --status-neutral-line: color-mix(in srgb, var(--n-8) 45%, transparent);
   --status-unknown-line: color-mix(in srgb, var(--n-8) 45%, transparent);
   --status-icon-size: 0.875rem;
+  --symbol-opens: url("/static/icons/chevron-down.svg");
   --symbol-ok: url("/static/icons/circle-check.svg");
   --symbol-warn: url("/static/icons/triangle-alert.svg");
   --symbol-err: url("/static/icons/circle-x.svg");
@@ -193,9 +193,7 @@
   --symbol-unknown: url("/static/icons/circle-help.svg");
   --symbol-run: url("/static/icons/circle-play.svg");
   --symbol-progress: url("/static/icons/loader-circle.svg");
-  --symbol-queued: url("/static/icons/clock-3.svg");
   --mix-hover: 60%;
-  --mix-tint: 4%;
   --mix-wash: 9%;
 
   /* code */
@@ -219,60 +217,31 @@
   --font-family: var(--font-stack-ui); /* names and sentences */
   --font-family-code: var(--font-stack-mono); /* code, images, ports, versions, logs, raw status, diffs */
   --font-size-root: 16px;
-  --font-size-2xs: 0.6875rem;
   --font-size-xs: 0.75rem;
   --font-size-sm: 0.8125rem;
   --font-size-base: 0.875rem;
-  --font-size-lg: 0.9375rem;
-  --font-size-xl: 1.125rem;
-  --font-size-2xl: 1.625rem;
-  --font-size-3xl: 1.875rem;
+  --font-size-lg: 1rem;
+  --font-size-xl: 1.375rem;
   --font-weight-normal: 400;
   --font-weight-medium: 500;
   --font-weight-semibold: 600;
   --line-height: 1.65;
   --line-height-heading: 1.35;
-  --tracking-heading: -0.04em;
   --tracking-title: -0.02em;
   --tracking-label: 0.05em;
 
   /* spacing */
-  --space-0-5: 0.125rem;
   --space-1: 0.25rem;
-  --space-1-5: 0.375rem;
   --space-2: 0.5rem;
-  --space-2-5: 0.625rem;
   --space-3: 0.75rem;
-  --space-3-5: 0.875rem;
   --space-4: 1rem;
-  --space-4-5: 1.125rem;
-  --space-5: 1.25rem;
   --space-6: 1.5rem;
-  --space-7: 1.75rem;
   --space-8: 2rem;
-  --space-9: 2.25rem;
-  --space-10: 2.5rem;
-  --space-11: 2.75rem;
   --space-12: 3rem;
-  --space-14: 3.5rem;
-  --space-16: 4rem;
-  --space-20: 5rem;
-  --space-24: 6rem;
-  --space-28: 7rem;
-  --space-32: 8rem;
-  --space-40: 10rem;
-  --space-48: 12rem;
-  --space-52: 13rem;
-  --space-56: 14rem;
-  --space-64: 16rem;
-  --space-72: 18rem;
-  --space-80: 20rem;
-  --space-96: 24rem;
 
   /* radius, borders, controls */
   --radius-sm: 0.1875rem;
   --radius-control: 0.25rem;
-  --radius-md: 0.25rem;
   --radius-lg: 0.3125rem;
   --radius-xl: 0.4375rem;
   --radius-panel: 0.3125rem;
@@ -284,15 +253,13 @@
   --control-height: 2.25rem;
   --control-height-sm: 2rem;
   --control-height-xs: 1.75rem;
-  --control-padding-x: var(--space-3-5);
+  --control-padding-x: var(--space-3);
   --control-hover-mix: 88%;
-  --icon-size: 1.125rem;
   --icon-size-sm: 0.875rem;
   --icon-stroke: 1.6;
 
   /* motion */
   --motion-fast: 120ms;
-  --motion-base: 200ms;
   --motion-skeleton: 1400ms;
   --ease-standard: ease;
   --spinner-duration: 900ms;
@@ -306,29 +273,20 @@
   --z-palette: 70;
 
   /* shadows */
-  --shadow-panel: 0 0 var(--pal-shadow-none);
   --shadow-menu: 0 12px 30px var(--pal-shadow);
   --shadow-dialog: 0 24px 80px var(--pal-shadow-strong);
   --shadow-toast: 0 12px 40px var(--pal-shadow);
 
-  /* layout and feature sizes */
-  --sidebar-width: 13.625rem;
-  --header-height: 4.375rem;
-  --content-padding: var(--space-12);
-  --content-padding-mobile: var(--space-4);
-  --row-pad-y: var(--space-2-5);
+  /* layout: two widths, both from the left edge */
+  --first-line: 2.25rem; /* the title or toolbar a page begins with */
+  --width-page: 70rem; /* lists, tables, notices, tabs */
+  --width-text: 42.5rem; /* forms and reading */
   --table-padding-x: var(--space-4);
-  --table-padding-y: var(--space-4);
-  --table-padding-y-sm: var(--space-2-5);
+  --table-padding-y: var(--space-3);
+  --table-padding-y-sm: var(--space-2);
   --table-padding-y-compact: var(--space-2);
-  --table-padding-y-sm-compact: var(--space-1-5);
+  --table-padding-y-sm-compact: var(--space-1);
   --table-hover-fill: 3%;
-  --appearance-accent-min-width: 9rem;
-  --appearance-accent-min-height: 6.5rem;
-  --appearance-swatch-size: 1.625rem;
-  --appearance-preview-min-width: 12rem;
-  --appearance-status-preview-width: 26rem;
-  --appearance-control-max-width: 9rem;
   --login-width: 25rem;
   --toast-width: 28rem;
   --dialog-width: 32.5rem;
@@ -342,13 +300,10 @@
   --editor-border: var(--line-default);
   --editor-min-height: 28rem;
   --editor-new-min-height: 24rem;
-  --editor-edit-min-height: 30rem;
+  --editor-edit-height: max(20rem, calc(100dvh - 25rem));
   --editor-snippet-min-height: 18rem;
   --editor-active-line: color-mix(in srgb, var(--n-9) 5%, transparent);
   --editor-selection: color-mix(in srgb, var(--pal-accent) 22%, transparent);
   --editor-snippet: color-mix(in srgb, var(--pal-accent) 8%, transparent);
   --editor-diag-line: color-mix(in srgb, var(--status-err) 12%, transparent);
 }
-
-/* Table spacing preference (data-density is set by theme.js). */
-:root[data-density="compact"] { --row-pad-y: var(--space-1-5); }

@@ -23,7 +23,7 @@
   <header class="ui-shell">
     {{block "back" .}}{{end}}
     <a href="{{.At "/"}}" class="ui-shell-brand" aria-label="Brine home"><span class="ui-shell-mark" aria-hidden="true">b.</span><span>brine</span></a>
-    <div class="ui-shell-hosts">{{template "ui/host-switch" .}}</div>
+    {{template "ui/host-switch" .}}
     <div class="ui-shell-navrow">
       <nav class="ui-shell-nav" aria-label="Main navigation">
         <a href="{{.At "/"}}" data-nav-to="/" title="Dashboard (g d)" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
@@ -33,59 +33,36 @@
         <a href="{{.At "/hosts"}}" data-nav-to="/hosts" data-nav="hosts" title="Hosts (g h)" {{if eq .Page "hosts"}}aria-current="page"{{end}}>Hosts</a>
         <a href="/settings" title="Settings (g ,)" {{if or (eq .Page "settings") (eq .Page "variables")}}aria-current="page"{{end}}>Settings</a>
       </nav>
-      <details class="ui-menu ui-shell-more" data-shell-more>
-        <summary class="ui-button ui-button-ghost ui-button-icon" aria-label="Other pages" title="Other pages">{{icon "ellipsis"}}</summary>
-        <nav class="ui-menu-pop" aria-label="Other pages">
-          {{if .AuthEnabled}}<a class="ui-menu-item" href="/activity" title="Activity (g y)" {{if eq .Page "activity"}}aria-current="page"{{end}}>Activity</a>{{end}}
-          {{if .CanOwn}}<a class="ui-menu-item" href="/recipes" {{if eq .Page "recipes"}}aria-current="page"{{end}}>Recipes</a>{{end}}
-          <a class="ui-menu-item" href="/resources" {{if eq .Page "resources"}}aria-current="page"{{end}}>Networks &amp; volumes</a>
-          <a class="ui-menu-item" href="/runs" {{if eq .Page "runs"}}aria-current="page"{{end}}>Runs</a>
+      <div class="ui-menu ui-shell-more">
+        <button type="button" class="ui-button ui-button-ghost ui-button-icon" data-opens aria-expanded="false" aria-controls="shell-more" aria-label="More">{{icon "ellipsis"}}</button>
+        <nav class="ui-menu-pop" aria-label="More pages" id="shell-more" hidden>
+          {{template "ui/more-pages" (dict "Of" . "Class" "ui-menu-item")}}
+          <hr>
+          <button type="button" class="ui-menu-item" data-theme-toggle>Light or dark</button>
         </nav>
-      </details>
+      </div>
     </div>
     <div class="ui-shell-right">
+      {{if and .ShowsEngine (ne .EngineState.Tone "ok")}}<div class="ui-menu ui-shell-engine">
+        {{template "ui/opens-start" (dict "ID" "shell-engine")}}{{template "ui/mark" (dict "Kind" (markKind .EngineState.Tone) "Label" .EngineState.Label)}}<span>{{.RuntimeEngine}}</span></button>
+        <div class="ui-menu-pop" id="shell-engine" hidden><p>{{.EngineState.Why}}</p><p>Socket: <span class="ui-mono">{{.Target.Socket}}</span></p></div>
+      </div>{{end}}
       <a id="attention-pill" class="ui-count" href="/" data-count="0" hidden></a>
       <button type="button" class="ui-shell-search" data-palette-open aria-label="Search or run a command" aria-keyshortcuts="Control+K Meta+K">
         {{icon "search"}}<span class="ui-shell-search-label">Search or run…</span>{{template "ui/kbd" "⌘K"}}
       </button>
-      <button type="button" class="ui-button ui-button-ghost ui-button-icon ui-shell-theme" data-desk-theme aria-label="Toggle color scheme" title="Toggle color scheme">{{icon "sun" "ui-icon-sun"}}{{icon "moon" "ui-icon-moon"}}</button>
-      {{if .AuthEnabled}}
-      <form method="post" action="/logout" class="ui-shell-signout">
-        <input type="hidden" name="_csrf" value="{{.CSRF}}">
-        <button type="submit" class="ui-button ui-button-ghost ui-button-sm ui-shell-signout-btn" title="Sign out {{.User}}" aria-label="Sign out {{.User}}">
-          {{icon "log-out"}}
-          <span>Sign out</span>
-          <span class="ui-shell-signout-user">· {{.User}}</span>
-        </button>
-      </form>
-      {{end}}
+      {{if .AuthEnabled}}<div class="ui-menu ui-shell-account">
+        {{template "ui/opens-start" (dict "ID" "shell-account")}}<span><span class="sr-only">Account </span>{{.User}}</span></button>
+        <form method="post" action="/logout" class="ui-menu-pop" id="shell-account" hidden>
+          <input type="hidden" name="_csrf" value="{{.CSRF}}">
+          <button type="submit" class="ui-menu-item">Sign out</button>
+        </form>
+      </div>{{end}}
     </div>
   </header>
-  <div class="ui-app-col">
-    <header class="ui-app-context" data-engine="{{.EngineState.Tone}}">
-      <div class="ui-app-page-context">{{block "header" .}}{{end}}</div>
-      <div class="ui-app-target">
-        {{if .ShowsEngine}}
-        <details class="runtime-details">
-          <summary class="runtime-summary">
-            <span class="runtime-label">ENGINE</span>
-            <span class="ui-app-engine">{{.RuntimeEngine}}</span>
-            {{template "ui/state" (dict "Tone" .EngineState.Tone "Label" .EngineState.Label)}}
-          </summary>
-          <div class="runtime-details-body">
-            <div>Socket: <span class="ui-mono">{{.Target.Socket}}</span></div>
-          </div>
-        </details>
-        {{end}}
-        {{block "header-actions" .}}{{end}}
-      </div>
-      {{template "ui/host-switch" .}}
-    </header>
-
-    <main id="main-content" tabindex="-1" class="ui-app-main"{{with .ParentHref}} data-parent-href="{{.}}"{{end}}>
-      {{block "content" .}}{{end}}
-    </main>
-  </div>
+  <main id="main-content" tabindex="-1" class="ui-app-main"{{with .ParentHref}} data-parent-href="{{.}}"{{end}}>
+    {{block "content" .}}{{end}}
+  </main>
   {{template "ui/bar" .}}
 </div>
 
@@ -93,7 +70,7 @@
 
 <dialog id="confirm-modal" class="ui-dialog" aria-labelledby="modal-title" aria-describedby="modal-message">
   <div class="ui-dialog-panel">
-    <h3 class="ui-dialog-heading" id="modal-title">Confirm</h3>
+    <h3 class="ui-dialog-heading" id="modal-title"></h3>
     <p class="ui-dialog-message" id="modal-message"></p>
     <div id="modal-checkbox-wrap" class="ui-field ui-dialog-field" hidden>
       <label class="ui-label ui-dialog-check">
@@ -107,8 +84,8 @@
       <div id="modal-name-error" role="alert"></div>
     </div>
     <div class="ui-dialog-actions">
-      <button class="ui-button ui-button-ghost ui-button-sm" data-dialog-close>Cancel</button>
-      <button class="ui-button ui-button-danger ui-button-sm" id="modal-confirm-btn">Confirm</button>
+      <button class="ui-button ui-button-ghost ui-button-sm" id="modal-keep" data-dialog-close>Cancel</button>
+      <button class="ui-button ui-button-danger ui-button-sm" id="modal-confirm-btn"></button>
     </div>
   </div>
   <form method="dialog" class="ui-dialog-backdrop"><button aria-label="Close dialog">close</button></form>
@@ -118,15 +95,11 @@
   <div class="ui-dialog-panel ui-palette">
     <div class="ui-palette-query">
       {{icon "search"}}
-      <input id="palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-label="Search or run a command" placeholder="Search stacks, containers, actions…" autocomplete="off" spellcheck="false">
+      <input id="palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="palette-list" aria-autocomplete="list" aria-label="Search or run a command" placeholder="Search or run…" autocomplete="off" spellcheck="false">
     </div>
     <ul id="palette-list" class="ui-palette-list" role="listbox" aria-label="Results"></ul>
+    <p id="palette-note" class="ui-palette-note" aria-hidden="true"></p>
     <p id="palette-status" class="sr-only" role="status" aria-live="polite"></p>
-    <div class="ui-palette-foot">
-      <span>{{template "ui/kbd" "↑"}}{{template "ui/kbd" "↓"}} move</span>
-      <span>{{template "ui/kbd" "↵"}} run</span>
-      <span>{{template "ui/kbd" "esc"}} close</span>
-    </div>
   </div>
   <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>
 </dialog>
@@ -144,6 +117,7 @@
       <div class="ui-keys-row"><span>Containers</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "c"}}</span></div>
       <div class="ui-keys-row"><span>Images</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "i"}}</span></div>
       <div class="ui-keys-row"><span>Hosts</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "h"}}</span></div>
+      {{if .AuthEnabled}}<div class="ui-keys-row"><span>Activity</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" "y"}}</span></div>{{end}}
       <div class="ui-keys-row"><span>Settings</span><span>{{template "ui/kbd" "g"}}{{template "ui/kbd" ","}}</span></div>
       <h4 class="ui-keys-group">Lists</h4>
       <div class="ui-keys-row"><span>Next / previous row</span><span>{{template "ui/kbd" "j"}}{{template "ui/kbd" "k"}}</span></div>
@@ -201,28 +175,6 @@
     document.addEventListener('DOMContentLoaded', () => formatTimes(document));
   })();
 
-  const themeButton = document.querySelector('[data-desk-theme]');
-  function labelTheme() {
-    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    themeButton.setAttribute('aria-label', 'Switch to ' + next + ' mode');
-    themeButton.title = 'Switch to ' + next + ' mode';
-  }
-  labelTheme();
-  window.addEventListener('brine:theme', labelTheme);
-  themeButton.addEventListener('click', () =>
-    setBrineTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
-
-  const more = document.querySelector('[data-shell-more]');
-  more.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && more.open) {
-      more.open = false;
-      more.querySelector('summary').focus();
-    }
-  });
-  document.addEventListener('click', event => {
-    if (more.open && !more.contains(event.target)) more.open = false;
-  });
-
   // Attach the CSRF token to every HTMX request and expose a helper for fetch().
   function csrfToken() {
     const meta = document.querySelector('meta[name="csrf-token"]');
@@ -239,14 +191,30 @@
     if (token) e.detail.headers['X-CSRF-Token'] = token;
   });
 
-  function showToast(msg, type = 'info') {
-    const div = document.createElement('div');
-    div.className = `ui-notice ui-notice-${type}`;
-    const span = document.createElement('span');
-    span.textContent = msg; // never interpret server output as HTML
-    div.appendChild(span);
-    document.getElementById('toasts').appendChild(div);
-    setTimeout(() => div.remove(), BrineUI.duration('--toast-duration', 4000));
+  // A notice that leaves by itself; one with a reason (why) stays until its cross is pressed.
+  function showToast(msg, type = 'info', why = '') {
+    const { box, text } = BrineUI.alert(document, { error: 'wrong', success: 'done' }[type] || 'waiting', '', why);
+    text.textContent = msg; // never interpret server output as HTML
+    for (const other of document.querySelectorAll('[data-toast]')) if (other.dataset.toast === msg) other.remove();
+    box.dataset.toast = msg;
+    if (why) {
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'ui-button ui-button-ghost ui-button-sm';
+      close.textContent = 'Close';
+      close.onclick = () => box.remove();
+      const actions = document.createElement('div');
+      actions.className = 'ui-alert-actions';
+      actions.append(close);
+      box.append(actions);
+    } else setTimeout(() => box.remove(), BrineUI.duration('--toast-duration', 4000));
+    // An open dialog covers the page, so what happens in it is said in it.
+    const dialog = document.querySelector('dialog[open] .ui-dialog-panel');
+    if (!dialog) document.getElementById('toasts').append(box);
+    else {
+      box.setAttribute('role', 'alert');
+      dialog.append(box);
+    }
   }
 
   function confirmAction(title, message, onConfirm, opts = {}) {
@@ -270,7 +238,8 @@
     typed.value = '';
     BrineUI.tell(mismatch, '');
     const btn = document.getElementById('modal-confirm-btn');
-    btn.textContent = opts.confirmLabel || 'Confirm';
+    btn.textContent = opts.confirmLabel || title;
+    document.getElementById('modal-keep').textContent = opts.keepLabel || 'Cancel';
     btn.onclick = () => {
       if (opts.name && typed.value !== opts.name) {
         BrineUI.tell(mismatch, `That is not the ${opts.noun || 'stack name'}. Nothing was changed.`);
@@ -296,7 +265,7 @@
     confirmAction(button.dataset.confirmTitle, button.dataset.confirm, () => {
       button.dataset.confirmed = 'yes';
       button.form.requestSubmit(button);
-    });
+    }, { keepLabel: button.dataset.confirmKeep });
   });
 
   // An hx-confirm on an element with data-ask (its title and button) is asked
@@ -309,7 +278,7 @@
     confirmAction(elt.dataset.ask, question, answer => {
       if (elt.dataset.askName) elt.querySelector('[name="confirm"]').value = answer;
       issueRequest(true);
-    }, { confirmLabel: elt.dataset.ask, name: elt.dataset.askName, noun: 'name' });
+    }, { name: elt.dataset.askName, noun: 'name' });
   });
 
   // What a delete question says of the stack's volumes. Anything but Brine's
@@ -328,8 +297,15 @@
       });
   }
 
-  document.addEventListener('htmx:responseError', (e) => {
-    showToast('Request failed — ' + e.detail.xhr.status, 'error');
+  // What was refused, by the name of what was pressed, and why. Where the page says it in its own place, not here too.
+  document.addEventListener('htmx:responseError', event => {
+    const { elt, xhr, requestConfig } = event.detail;
+    if (elt.closest('[data-tell], [data-failed-template]')) return;
+    const pressed = requestConfig.triggeringEvent?.submitter || (requestConfig.triggeringEvent?.isTrusted ? elt : null);
+    const name = pressed && (elt.dataset.ask || pressed.getAttribute('aria-label') || pressed.innerText || '').trim();
+    const said = /^text\/plain/.test(xhr.getResponseHeader('Content-Type')) ? xhr.responseText.trim() : '';
+    showToast(name ? name + ' failed' : 'Not refreshed', 'error',
+      (xhr.status < 500 ? 'Brine refused it' : 'Brine could not do it') + (said ? ': ' + said : ', and gave no reason.'));
   });
 </script>
 </body>

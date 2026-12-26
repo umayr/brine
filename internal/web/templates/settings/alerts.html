@@ -1,26 +1,24 @@
 {{template "layout.html" .}}
 {{define "title"}}Alerts — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "content"}}
-<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "alerts" "SSO" .SSO)}}<div class="ui-settings-body">
-  <h2 class="ui-section-title">Alerts</h2>
+  <div class="ui-head"><h1 class="ui-head-title">Alerts</h1></div>
   <p class="set-lead">A short message when something needs you. Keys are never shown again.</p>
-  {{if not .On}}{{template "ui/alert-open" (dict "Level" "waiting")}}<span>Alerts are off. Start Brine with <code>--webhooks-enabled</code>.</span>{{template "ui/alert-close"}}
+  {{if not .On}}{{template "ui/alert-open" (dict "Level" "waiting")}}<span>Alerts are off. Start Brine with <code>--webhooks-enabled</code>.</span>{{template "ui/alert-end"}}
   {{else}}
-  {{if .Lost}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>An alert could not be recorded or sent. Check Brine's log.</span>{{template "ui/alert-close"}}{{end}}
+  {{if .Lost}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>An alert could not be recorded or sent. Check Brine's log.</span>{{template "ui/alert-end"}}{{end}}
   <section class="set-section" aria-labelledby="alerts-saved">
-    <h3 id="alerts-saved" class="set-subhead">Destinations</h3>
-    {{if not .Available}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The destinations cannot be read.</span>{{template "ui/alert-close"}}
+    <h2 id="alerts-saved" class="ui-section-title">Destinations</h2>
+    {{if not .Available}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The destinations cannot be read.</span>{{template "ui/alert-end"}}
     {{else}}{{range $d := .Destinations}}<article class="set-provider" aria-label="{{$d.Name}}">
       <h3><bdi>{{$d.Name}}</bdi></h3>
-      {{if $d.Broken}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span class="set-alert-error">{{$d.Error}}</span>{{template "ui/alert-close"}}
+      {{if $d.Broken}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span class="set-alert-error">{{$d.Error}}</span>{{template "ui/alert-end"}}
       {{if $.BrowserSession}}<form hx-post="/settings/alerts/{{$d.ID}}/delete" hx-target="#alert-result-{{$d.ID}}" data-ask="Remove destination" hx-confirm="Remove {{$d.Name}}?"><button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove {{$d.Name}}">Remove</button></form>
       <div id="alert-result-{{$d.ID}}" role="status" aria-live="polite"></div>{{end}}
       {{else}}
       {{if or (ne $d.Name $d.Label) $d.Address}}<p>{{$d.Label}}{{if $d.Address}} · <bdi>{{$d.Address}}</bdi>{{if $d.Private}} · private network{{end}}{{end}}</p>{{end}}
       {{if or $d.Stacks $d.Groups}}<p>Only about {{range $d.Limits.Groups}}{{if .Checked}}<span class="set-only">{{.Label}}</span> {{end}}{{end}}{{range $d.Limits.Stacks}}{{if .Checked}}<span class="set-only">{{.Label}}</span> {{end}}{{end}}</p>{{end}}
-      {{if $d.Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "status")}}<span class="set-alert-error">Not delivered: {{$d.Error}} <span class="relative-time"><time data-relative datetime="{{$d.FailedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{$d.FailedAt.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{$d.FailedAt.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>{{template "ui/alert-close"}}{{end}}
+      {{if $d.Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "status")}}<span class="set-alert-error">Not delivered: {{$d.Error}} <span class="relative-time"><time data-relative datetime="{{$d.FailedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{$d.FailedAt.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{$d.FailedAt.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>{{template "ui/alert-end"}}{{end}}
       {{if $.BrowserSession}}
       <div class="set-actions-inline">
         <form hx-post="/settings/alerts/{{$d.ID}}/test" hx-target="#alert-result-{{$d.ID}}" hx-disabled-elt="find button"><button type="submit" class="ui-button ui-button-outline ui-button-sm" aria-label="Send a test to {{$d.Name}}">Send a test</button></form>
@@ -47,15 +45,17 @@
   {{if not .BrowserSession}}<p class="ui-note">Sign in with a browser session to change destinations.</p>
   {{else if .Available}}
   <section class="set-section" aria-labelledby="alerts-add">
-    <h3 id="alerts-add" class="set-subhead">Add a destination</h3>
+    <h2 id="alerts-add" class="ui-section-title">Add a destination</h2>
     <form class="ui-form" hx-post="/settings/alerts" hx-target="#alert-new-result">
-      <label for="alert-new-kind">Kind</label>
+      {{template "ui/row" (dict "For" "alert-new-kind" "Label" "Kind")}}
       <select class="ui-select" id="alert-new-kind" name="kind" autocomplete="off" hx-get="/settings/alerts/fields" hx-target="#alert-new-fields">
         <option value="ntfy">ntfy</option><option value="pushover">Pushover</option><option value="discord">Discord</option><option value="slack">Slack</option><option value="webhook">Webhook</option>
       </select>
+      {{template "ui/row-end"}}
       <div id="alert-new-fields" class="set-alert-fields ui-form-wide">{{template "ui/alert-fields" (dict "Kind" "ntfy" "ID" "alert-new" "Saved" false "Address" "" "Private" false)}}</div>
-      <label for="alert-new-name">Name</label>
+      {{template "ui/row" (dict "For" "alert-new-name" "Label" "Name")}}
       <input class="ui-input" id="alert-new-name" name="name" placeholder="Optional" maxlength="60" autocomplete="off">
+      {{template "ui/row-end"}}
       <fieldset class="set-checks ui-form-wide"><legend>Tell me when</legend>
         {{range .New}}<label><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="kinds" value="{{.ID}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>{{end}}
       </fieldset>

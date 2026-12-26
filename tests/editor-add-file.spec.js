@@ -10,11 +10,11 @@ test('add file keeps validation and server errors visible in the dialog', async 
     return route.fulfill({ status: 200, contentType: 'text/html', body: '<div>Unable to create file</div>' });
   });
   await page.getByTitle('Add file').click();
-  await dialog.getByRole('button', { name: 'Create' }).click();
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(dialog).toBeVisible();
   expect(await filename.evaluate(el => el.validity.valueMissing)).toBe(true);
   await filename.fill('.hidden');
-  await dialog.getByRole('button', { name: 'Create' }).click();
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(dialog).toBeVisible();
   expect(await filename.evaluate(el => el.validity.patternMismatch)).toBe(true);
   expect(requests).toBe(0);
@@ -23,7 +23,7 @@ test('add file keeps validation and server errors visible in the dialog', async 
   await filename.fill('conf/nginx.conf');
   expect(await filename.evaluate(el => el.validity.valid)).toBe(true);
   await filename.fill('shared.pkl');
-  await dialog.getByRole('button', { name: 'Create' }).click();
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(dialog.locator('#new-file-result')).toHaveText('Unable to create file');
   await expect(dialog).toBeVisible();
   expect(requests).toBe(1);
@@ -43,12 +43,12 @@ test('HTTP and network failures are visible without rendering response HTML', as
   });
   await page.getByTitle('Add file').click();
   await dialog.locator('[name=filename]').fill('shared.pkl');
-  await dialog.getByRole('button', { name: 'Create' }).click();
-  await expect(dialog.locator('#new-file-result')).toContainText('HTTP 403');
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(dialog.locator('#new-file-result')).toHaveText('Brine refused it. Reload the page.');
   await expect(dialog.locator('#new-file-result img')).toHaveCount(0);
   expect(await page.evaluate(() => window.injected)).toBeUndefined();
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: 'Create' }).click();
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
   await expect(dialog.locator('#new-file-result')).toContainText('Check your connection');
   await expect(dialog.locator('[name=filename]')).toHaveValue('shared.pkl');
   await expect(dialog).toBeVisible();

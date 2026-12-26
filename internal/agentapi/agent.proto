@@ -112,6 +112,10 @@ service HostService {
   rpc Cancel(CancelRequest) returns (CancelResponse);
   // Status looks up a request by ID, also after the agent restarted. Needs read.
   rpc Status(StatusRequest) returns (StatusResponse);
+  // FailedOutput is the last lines of the containers that failed in a request.
+  // They are no part of its record, and only for those who may read the stack's
+  // logs. The agent has them until the stack's next change or its own restart.
+  rpc FailedOutput(FailedOutputRequest) returns (FailedOutputResponse);
   // Fence makes sure a request ID Dill has not seen can never run. Needs deploy.
   rpc Fence(FenceRequest) returns (FenceResponse);
   // Acknowledge records that someone inspected the target after an unknown
@@ -1343,6 +1347,46 @@ message DeployResult {
   // for a declined request. A later Status has neither: Dill does not keep them.
   repeated PlanCheck checks = 10;
   string detail = 11;
+  // steps are what the request did, in the order it ended, and then what it is
+  // doing: the present step is the last one.
+  repeated DeployStep steps = 12;
+}
+
+// DeployStep is host.Step.
+message DeployStep {
+  // kind is checking, pulling, saving, restoring, job, replacing, starting,
+  // restarting, stopping, removing, waiting, health or returning.
+  string kind = 1;
+  // resource is unset for checking.
+  DeployResource resource = 2;
+  // state is running, done, failed, cancelled or unknown.
+  string state = 3;
+  // start and end are by the host's clock. end is unset while the step runs and
+  // when it is not known.
+  google.protobuf.Timestamp start = 4;
+  google.protobuf.Timestamp end = 5;
+  // cause is why a failed step failed: a reason of Dill's.
+  string cause = 6;
+  // exit_code is what the container of a failed step ended with, if it ended.
+  optional int32 exit_code = 7;
+}
+
+message FailedOutputRequest {
+  string request_id = 1;
+}
+
+message FailedOutputResponse {
+  repeated FailedOutput outputs = 1;
+}
+
+// FailedOutput is host.FailedOutput. An app can print secrets that no one
+// knows of, so it is never saved or logged.
+message FailedOutput {
+  DeployResource resource = 1;
+  // lines are 20 at most and 4 KB, without the values Dill knows.
+  repeated string lines = 2;
+  // unavailable means the lines could not be read, which is not the same as none.
+  bool unavailable = 3;
 }
 
 message ResourceResult {

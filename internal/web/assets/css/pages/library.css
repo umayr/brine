@@ -1,12 +1,12 @@
 /* Snippets and Networks & volumes. */
-.lib-section { margin-bottom: var(--space-7); }
-.ui-table + .ui-section-title { margin-top: var(--space-7); }
+.lib-section { margin-bottom: var(--space-6); }
+.ui-table + .ui-section-title { margin-top: var(--space-6); }
 .lib-scroll { overflow-x: auto; }
 .lib-scroll:focus-visible { outline-offset: -2px; }
 .lib-toolbar { margin-top: var(--space-4); }
 .lib-danger { color: var(--status-err); }
-.lib-form { max-width: 52rem; }
-.lib-form > .ui-field { margin-bottom: var(--space-5); }
+.lib-form { max-width: var(--width-text); }
+.lib-form > .ui-field { margin-bottom: var(--space-4); }
 .lib-table tr.ui-row { cursor: default; }
 .lib-table th[scope="row"] { font-weight: var(--font-weight-medium); text-align: left; color: var(--text-default); }
 @media (max-width: 680px) {

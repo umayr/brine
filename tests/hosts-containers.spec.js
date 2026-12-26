@@ -118,8 +118,9 @@ test('?host= shows and contacts only that host', async ({ browser }) => {
   await expect(page.locator('[data-host-group]')).toHaveCount(1);
   expect(asked.every(p => p.endsWith(id))).toBe(true);
   const hosts = page.getByRole('navigation', { name: 'Host' });
-  await expect(hosts.locator('summary')).toHaveText('beta');
-  await hosts.locator('summary').click();
+  const opener = page.locator('[aria-controls="shell-hosts"]');
+  await expect(opener).toHaveText(/beta$/);
+  await opener.click();
   await expect(hosts.locator('a[aria-current="true"]:visible')).toHaveText('beta');
   await hosts.getByRole('link', { name: /^synthetic/ }).click();
   await expect(page).toHaveURL(/host=local/);
@@ -265,6 +266,7 @@ test('a Dill-managed container offers the emergency stop and nothing else', asyn
   await snap(page, 'detail-managed-dark-1440');
   await back('tempo');
   await button('Emergency stop').click();
+  await page.locator('#confirm-modal').getByRole('button', { name: 'Emergency stop' }).click();
   await expect(page.locator('#container-state')).toContainText(/Stopped|Completed/);
   await expect(button('Start')).toHaveAttribute('aria-disabled', 'true');
   await context.close();
@@ -288,7 +290,7 @@ for (const theme of ['dark', 'light']) {
     await settled(page, 'alpha', 'rows');
     await settled(page, 'slow', 'timeout');
     await noOverflow(page);
-    await expect(page.getByRole('navigation', { name: 'Host' })).toBeVisible();
+    await expect(page.locator('[aria-controls="shell-hosts"]')).toBeVisible();
     await snap(page, `list-${theme}-390`);
     await detail(page, 'alpha', 'web');
     await expect(actions(page).getByRole('button', { name: 'Restart', exact: true })).toBeInViewport({ ratio: 1 });
@@ -332,7 +334,7 @@ test('the filter is kept by the links between pages, and an unknown host says so
   for (const [link, url] of [['Stacks', /\/stacks\?host=local$/], ['Hosts', /\/hosts\?host=local$/], ['Dashboard', /\/\?host=local$/], ['Containers', /\/containers\?host=local$/]]) {
     await nav.getByRole('link', { name: link, exact: true }).click();
     await expect(page).toHaveURL(url);
-    await expect(page.getByRole('navigation', { name: 'Host' }).locator('a[aria-current="true"]').first()).toHaveAttribute('href', /[?&]host=local$/);
+    await expect(page.locator('[data-host-filter] a[aria-current="true"]')).toHaveAttribute('href', /[?&]host=local$/);
   }
   const answer = await page.goto(new URL('/stacks?host=nope', page.url()).href);
   expect(answer.status()).toBe(404);

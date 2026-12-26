@@ -25,8 +25,8 @@ only 1 MiB, so with more than that [go back](upgrading.md#go-back) with a copy.
 
 A workspace stack can hold plain files beside its Pkl files, such as
 `nginx.conf`, and bind them with `./nginx.conf`. Add or upload them in the editor
-(**Add file**); non-text files can be downloaded and replaced. A Git stack takes
-them from the repository.
+(**+** beside the files); non-text files can be downloaded and replaced. A Git
+stack takes them from the repository.
 
 - Names: up to 8 folder levels, 255 bytes; no `..`, absolute paths or leading
   dots; no `meta.json` at the top. 128 files and 4 MiB per stack, including

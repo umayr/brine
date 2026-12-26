@@ -1,5 +1,5 @@
 /* Runs: quiet rows, one line each, stacked on a phone. */
-.runs { display: flex; flex-direction: column; gap: var(--space-4); max-width: 56rem; }
+.runs { display: flex; flex-direction: column; gap: var(--space-4); }
 .runs-list, .runs-steps, .runs-order { list-style: none; margin: 0; padding: 0; }
 .runs-row, .runs-step { display: grid; grid-template-columns: minmax(8rem, 1fr) 2fr minmax(10rem, max-content); gap: var(--space-1) var(--space-4); align-items: baseline; padding: var(--space-2) 0; }
 .runs-order { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); counter-reset: runs; }
@@ -23,7 +23,7 @@
 .runs-pick li:not(:has(:checked)) button { visibility: hidden; }
 .runs-pick button[aria-disabled="true"] { opacity: 0.35; cursor: default; }
 /* New run sits at the top right; open, its form takes the line below. */
-.runs .ui-head { margin-bottom: 0; align-items: center; }
+.runs .ui-head { margin-bottom: 0; }
 .runs-new > summary { display: flex; width: fit-content; margin-left: auto; }
 .runs-new[open] { flex-basis: 100%; }
 @media (max-width: 680px) {

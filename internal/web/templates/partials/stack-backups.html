@@ -1,14 +1,14 @@
-  {{template "ui/alert-open" (dict "Level" "waiting" "Attr" (attr "data-backup-unproven" ""))}}<span>Not proven: no restore has been tested.</span>{{template "ui/alert-close"}}
-  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}{{end}}
-  {{if .Notice}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>{{.Notice}}</span>{{template "ui/alert-close"}}{{end}}
+  {{template "ui/alert-open" (dict "Level" "waiting" "Attr" (attr "data-backup-unproven" ""))}}<span>Not proven: no restore has been tested.</span>{{template "ui/alert-end"}}
+  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}{{end}}
+  {{if .Notice}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>{{.Notice}}</span>{{template "ui/alert-end"}}{{end}}
   {{with .Destination}}
   <section class="ui-panel variables-panel" aria-labelledby="backup-destination-title" data-backup-destination>
     <div class="variables-panel-header"><div><h2 id="backup-destination-title" class="stack-panel-title">Destination</h2><p class="stack-help">For a stack file that uses the <code>restic</code> or <code>rclone</code> blocks. Choosing sets ordinary <a href="/stacks/{{.Stack}}#variables">variables and secret bindings</a>. Nothing is deployed.</p></div></div>
-    {{if .Unavailable}}<div class="stack-inset">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>{{.Unavailable}}</span>{{template "ui/alert-close"}}</div>
+    {{if .Unavailable}}<div class="stack-inset">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>{{.Unavailable}}</span>{{template "ui/alert-end"}}</div>
     {{else}}
     <div class="stack-inset">
       <p class="stack-help" data-destination-chosen>{{if .Chosen}}Chosen: <span class="stack-mono">{{.Chosen}}</span>{{else}}No destination is chosen.{{end}}</p>
-      {{if .Differs}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-destination-differs" ""))}}<span>{{.Differs}}</span>{{template "ui/alert-close"}}{{end}}
+      {{if .Differs}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-destination-differs" ""))}}<span>{{.Differs}}</span>{{template "ui/alert-end"}}{{end}}
       {{if .Values}}<ul class="stack-help" data-destination-values>{{range $name, $value := .Values}}<li class="stack-break"><span class="stack-mono">{{$name}}</span> = <span class="stack-mono">{{$value}}</span></li>{{end}}</ul>{{end}}
     </div>
     {{if or .Options .Chosen}}
@@ -25,7 +25,7 @@
     {{end}}
   </section>
   {{end}}
-  {{if .Off}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-backup-off" ""))}}<span>{{.Off}}</span>{{template "ui/alert-close"}}
+  {{if .Off}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-backup-off" ""))}}<span>{{.Off}}</span>{{template "ui/alert-end"}}
   {{else}}
   <section class="ui-panel variables-panel" aria-labelledby="backup-last-title">
     <div class="variables-panel-header">
@@ -48,7 +48,7 @@
       {{if $.Why}}<p class="stack-help">{{$.Why}}</p>{{end}}
       {{if and $.BlockedByUnsure $.CanOwn}}<p class="stack-help">An unresolved request holds later runs. Inspect the target, then mark it in <a href="/settings/webhooks#unresolved">unresolved requests</a>, and acknowledge it in History if it is listed there.</p>{{end}}
       {{else}}<p class="stack-help">No run is recorded.</p>{{end}}
-      {{if .ConcernKind}}{{template "ui/alert-open" (dict "Level" (noticeLevel .ConcernTone .ConcernKind) "Role" "status" "Attr" (attr "data-backup-attention" ""))}}<b>{{.ConcernKind}}.</b> <span>{{.ConcernReason}}</span>{{template "ui/alert-close"}}{{end}}
+      {{if .ConcernKind}}{{template "ui/alert-open" (dict "Level" (noticeLevel .ConcernTone .ConcernKind) "Role" "status" "Attr" (attr "data-backup-attention" ""))}}<b>{{.ConcernKind}}.</b> <span>{{.ConcernReason}}</span>{{template "ui/alert-end"}}{{end}}
     </div>
     {{end}}
   </section>

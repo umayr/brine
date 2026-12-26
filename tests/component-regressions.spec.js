@@ -13,7 +13,8 @@ test('default text and semantic status palettes have readable contrast in both t
       const contrast=(a,b)=>{const x=luminance(a),y=luminance(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
       const out={};
       for(const fg of ['--text-default','--text-muted','--text-dim'])for(const bg of ['--surface-bg','--surface-panel'])out[fg+' on '+bg]=contrast(channels(fg),channels(bg));
-      for(const name of ['ok','warn','err','info']){const fg=channels('--status-'+name),panel=channels('--surface-panel'),mix=parseFloat(css.getPropertyValue('--status-fill'))/100;out[name+' badge']=contrast(fg,fg.map((v,i)=>v*mix+panel[i]*(1-mix)));}
+      for(const name of ['ok','warn','err','info']){const fg=channels('--status-'+name),panel=channels('--surface-panel'),mix=.1;out[name+' badge']=contrast(fg,fg.map((v,i)=>v*mix+panel[i]*(1-mix)));}
+      out['a field\'s border']=contrast(channels('--line-control'),channels('--surface-bg'))*1.5; // 3:1 is enough for a line
       return out;
     });
     for(const[role,ratio]of Object.entries(ratios))expect(ratio,theme+' '+role).toBeGreaterThanOrEqual(4.5);
@@ -54,8 +55,58 @@ test('toast duration is controlled by the theme and messages stay plain text',as
     document.documentElement.style.setProperty('--toast-duration','500ms');
     showToast('<img src=x onerror="window.injected=true">','info');
   });
-  await expect(page.locator('#toasts .ui-notice-info')).toContainText('<img');
+  await expect(page.locator('#toasts .ui-alert-waiting')).toContainText('<img');
   await expect(page.locator('#toasts img')).toHaveCount(0);
   expect(await page.evaluate(()=>window.injected)).toBeUndefined();
-  await expect(page.locator('#toasts .ui-notice')).toHaveCount(0,{timeout:2000});
+  await expect(page.locator('#toasts .ui-alert')).toHaveCount(0,{timeout:2000});
+});
+
+test('what opens in place keeps its state when the page is drawn again, and works by keyboard',async({page})=>{
+  await page.goto(new URL('/settings',baseURL).href);
+  const sign=page.getByRole('button',{name:'Theme, help'}),help=page.locator('#theme-help');
+  await expect(help).toBeHidden();
+  await sign.click();
+  await expect(sign).toHaveAttribute('aria-expanded','true');
+  await expect(help).toBeVisible();
+  // Live updates draw the same part again, closed as the server writes it.
+  await page.evaluate(()=>{
+    const row=document.getElementById('theme-help').parentElement,again=row.cloneNode(true);
+    again.querySelector('.ui-opens').setAttribute('aria-expanded','false');again.querySelector('#theme-help').hidden=true;
+    row.replaceWith(again);
+  });
+  await expect(sign).toHaveAttribute('aria-expanded','true');
+  await expect(help).toBeVisible();
+  await sign.press('Escape');
+  await expect(help).toBeHidden();
+  await expect(sign).toBeFocused();
+  await sign.press('Enter');
+  await expect(help).toBeVisible();
+  await sign.press('Space');
+  await expect(help).toBeHidden();
+});
+
+test('an entry the browser refuses opens its own help',async({page})=>{
+  await page.goto(new URL('/settings',baseURL).href);
+  await page.evaluate(()=>{
+    document.getElementById('theme-help').parentElement.insertAdjacentHTML('beforeend','<form><input id="theme" required><button>Send</button></form>');
+  });
+  await page.getByRole('button',{name:'Send'}).click();
+  await expect(page.locator('#theme-help')).toBeVisible();
+});
+
+test('a refused request says what failed, and why in its place',async({page})=>{
+  await page.goto(baseURL);
+  await page.route('**/refused',route=>route.fulfill({status:403,contentType:'text/plain; charset=utf-8',body:'Only an owner may do this.\n'}));
+  await page.evaluate(()=>{
+    document.getElementById('main-content').insertAdjacentHTML('beforeend','<button id="refused" hx-post="/refused" hx-swap="none">Prune</button>');
+    htmx.process(document.getElementById('refused'));
+  });
+  for(let i=0;i<2;i++)await page.locator('#refused').click();
+  const notice=page.locator('#toasts .ui-alert-wrong');
+  await expect(notice).toHaveCount(1);
+  await expect(notice).not.toContainText('403');
+  await notice.getByRole('button',{name:'Prune failed'}).click();
+  await expect(notice.getByText('Brine refused it: Only an owner may do this.')).toBeVisible();
+  await notice.getByRole('button',{name:'Close'}).click();
+  await expect(notice).toHaveCount(0);
 });

@@ -1,34 +1,4 @@
-/* Operation progress strip (.ui-progress > .ui-step) and step list (.ui-steplist > li).
-   State is a modifier: ui-st-ok|failed|unknown|running|queued|skipped|cancelled. */
-.ui-st-ok { --step-tone: var(--status-ok); --step-symbol: var(--symbol-ok); }
-.ui-st-failed { --step-tone: var(--status-err); --step-symbol: var(--symbol-err); }
-.ui-st-unknown { --step-tone: var(--status-unknown); --step-symbol: var(--symbol-unknown); }
-.ui-st-running { --step-tone: var(--status-info); --step-symbol: var(--symbol-progress); }
-.ui-st-queued { --step-tone: var(--text-dim); --step-symbol: var(--symbol-queued); }
-.ui-st-skipped, .ui-st-cancelled { --step-tone: var(--text-dim); --step-symbol: var(--symbol-neutral); }
-.ui-step-icon { display: inline-block; width: 0.75rem; height: 0.75rem; flex: none; background: var(--step-tone, var(--text-dim)); -webkit-mask: var(--step-symbol) center / contain no-repeat; mask: var(--step-symbol) center / contain no-repeat; }
-.ui-st-running .ui-step-icon { animation: ui-spin 1.2s linear infinite; }
-
-.ui-progress {
-  --prog-tone: var(--status-info);
-  display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-2-5) var(--space-3); margin: 0 0 var(--space-3-5); border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--prog-tone) 8%, var(--surface-panel)); border: var(--border-width) solid color-mix(in srgb, var(--prog-tone) 30%, transparent);
-}
-.ui-progress-title { color: var(--prog-tone); font-weight: var(--font-weight-semibold); }
-.ui-step { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-muted); font-size: var(--font-size-sm); }
-.ui-step + .ui-step::before { content: ""; width: 0.875rem; height: 1px; background: var(--line-strong); margin-right: var(--space-0-5); }
-.ui-step.ui-st-running { color: var(--text-default); }
-
-.ui-steplist { list-style: none; margin: 0 0 var(--space-6); padding: 0; }
-.ui-steplist > li { display: grid; grid-template-columns: 1.125rem 6.875rem 1fr auto; gap: var(--space-3); align-items: baseline; padding: var(--space-2) 0; border-top: var(--border-width) solid var(--line-default); }
-.ui-steplist .ui-step-icon { width: 0.875rem; height: 0.875rem; align-self: center; }
-.ui-step-name { font-weight: var(--font-weight-medium); }
-.ui-step-detail { color: var(--text-muted); }
-.ui-step-time { color: var(--text-dim); font-size: var(--font-size-sm); }
-.ui-steplist > li:is(.ui-st-skipped, .ui-st-queued) .ui-step-name { color: var(--text-dim); font-weight: var(--font-weight-normal); }
-@media (max-width: 680px) {
-  .ui-steplist > li { grid-template-columns: 1.125rem 1fr auto; }
-  .ui-steplist .ui-step-detail { grid-column: 2 / -1; }
-  .ui-progress { font-size: var(--font-size-sm); }
-}
-@media (prefers-reduced-motion: reduce) { .ui-st-running .ui-step-icon { animation: none; } }
+/* What a request did, one step a line (ui/deploy-steps): its mark, the words and the clock. */
+.ui-steplist { list-style: none; margin: 0 0 var(--space-4); padding: 0; }
+.ui-steplist > li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--space-2); align-items: center; padding: var(--space-1) 0; overflow-wrap: anywhere; }
+.ui-steplist time { color: var(--text-dim); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }

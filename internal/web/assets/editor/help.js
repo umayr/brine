@@ -1,5 +1,6 @@
 // The schema's words about a name: on hover, with F1, or from the Help button.
 import { hoverTooltip, keymap, ViewPlugin } from '@codemirror/view';
+import { element, opens, partId } from './dom.js';
 import { blockAt, read, tokenAt } from './scan.js';
 import { fileOf, modelOf } from './state.js';
 import { plain } from './help-text.js';
@@ -36,13 +37,6 @@ export function helpAt(state, pos, anywhere) {
   return null;
 }
 
-const element = (tag, className, text) => {
-  const el = document.createElement(tag);
-  if (className) el.className = className;
-  if (text) el.textContent = text;
-  return el;
-};
-
 export function helpDom(state, { name, cls, type, doc, p }) {
   const model = state.field(modelOf);
   const box = element('div', 'ed-help');
@@ -61,43 +55,48 @@ export function helpDom(state, { name, cls, type, doc, p }) {
   return box;
 }
 
-// The panel under the editor. It follows the cursor while it is open.
+// The Help button and what it opens under the editor: the words about the
+// setting at the cursor, which follow it, the keys and the schema's version.
 const panels = new WeakMap();
-export function helpPanel(view, host) {
+export function helpPanel(view, tools, host, keys) {
   const panel = host.appendChild(element('div', 'ed-helppanel'));
+  panel.id = partId();
   panel.hidden = true;
   panel.setAttribute('role', 'region');
   panel.setAttribute('aria-label', 'Help');
-  panel.setAttribute('aria-live', 'polite');
-  panel.addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return;
-    panel.hidden = true;
-    view.focus();
-  });
-  panels.set(view, panel);
+  const words = panel.appendChild(element('div'));
+  words.setAttribute('aria-live', 'polite');
+  const list = panel.appendChild(element('p', 'ed-keys'));
+  for (const [key, what] of keys) {
+    const item = list.appendChild(element('span'));
+    item.append(element('kbd', 'ui-kbd', key), ` ${what}`);
+  }
+  const note = panel.appendChild(element('p', 'ed-schema'));
+  const toggle = tools.appendChild(opens(panel.id, 'Help'));
+  // Filled before the page's own handler shows it.
+  toggle.addEventListener('click', () => fill(view));
+  panels.set(view, { panel, words, note, toggle });
 }
 
-function show(view) {
-  const panel = panels.get(view);
+export function schemaNote(view, text) {
+  const at = panels.get(view);
+  if (at) at.note.textContent = text;
+}
+
+function fill(view) {
   const help = helpAt(view.state, view.state.selection.main.head, true);
-  panel.replaceChildren(help ? helpDom(view.state, help) : element('p', 'ed-help', 'No help here. Put the cursor on a setting.'));
-  panel.hidden = false;
-  panel.scrollIntoView({ block: 'nearest' });
+  panels.get(view).words.replaceChildren(help ? helpDom(view.state, help) : element('p', 'ed-help', 'No help here. Put the cursor on a setting.'));
 }
 
-export function toggleHelp(view) {
-  const panel = panels.get(view);
-  if (!panel) return false;
-  if (panel.hidden) show(view); else panel.hidden = true;
+function toggleHelp(view) {
+  const at = panels.get(view);
+  if (!at) return false;
+  at.toggle.click();
+  if (!at.panel.hidden) at.panel.scrollIntoView({ block: 'nearest' });
   return true;
 }
 
-function closeHelp(view) {
-  const panel = panels.get(view);
-  if (!panel || panel.hidden) return false;
-  panel.hidden = true;
-  return true;
-}
+const closeHelp = view => !panels.get(view)?.panel.hidden && toggleHelp(view);
 
 export const help = [
   hoverTooltip((view, pos) => {
@@ -112,7 +111,7 @@ export const help = [
     update(update) {
       if (!update.selectionSet && !update.docChanged) return;
       const { view } = update;
-      if (panels.get(view) && !panels.get(view).hidden) queueMicrotask(() => show(view));
+      if (panels.get(view)?.panel.hidden === false) queueMicrotask(() => fill(view));
     }
   }),
 ];

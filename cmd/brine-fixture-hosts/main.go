@@ -105,6 +105,7 @@ func main() {
 		log.Fatal(err)
 	}
 	handler.Mount(r)
+	authn.SetPages(handler.Pages)
 
 	listener, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", *port))
 	if err != nil {

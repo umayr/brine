@@ -29,16 +29,16 @@ func (h *Handler) renderAlert(w http.ResponseWriter, alertType, msg string) {
 		audit.Failed(w)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	level := "waiting"
 	switch alertType {
 	case "success":
-		fmt.Fprintf(w, `<p class="ui-okline" role="status"><span class="ui-mark ui-mark-ok" role="img" aria-label="Done"></span><span>%s</span></p>`, htmlEscape(msg))
+		level = "done"
 	case "error":
-		fmt.Fprintf(w, `%s<p class="ui-alert-text ui-alert-raw">%s</p></div>`, alertStart("wrong"), htmlEscape(msg))
+		level = "wrong"
 	case "warning": // what happened could not be confirmed
-		fmt.Fprintf(w, `%s<p class="ui-alert-text ui-alert-raw">%s</p></div>`, alertStart("unknown"), htmlEscape(msg))
-	default:
-		fmt.Fprintf(w, `%s<p class="ui-alert-text ui-alert-raw">%s</p></div>`, alertStart("waiting"), htmlEscape(msg))
+		level = "unknown"
 	}
+	fmt.Fprintf(w, `%s<p class="ui-alert-text ui-alert-raw">%s</p></div>`, alertStart(level), htmlEscape(msg))
 }
 
 // alertStart opens an alert written without a template, as ui/alert-open does.

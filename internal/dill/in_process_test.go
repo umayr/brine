@@ -188,6 +188,10 @@ func TestInProcessValidation(t *testing.T) {
 		if !slices.ContainsFunc(evaluation.Diagnostics, func(d Diagnostic) bool { return d.File == "compose.pkl" && d.Line == 6 }) {
 			t.Fatalf("diagnostics %+v", evaluation.Diagnostics)
 		}
+		// The report names the stack's own files, not the copy it was evaluated in.
+		if report := fmt.Sprint(evaluation, evaluation.Diagnostics); strings.Contains(report, "file://") || strings.Contains(report, os.TempDir()) {
+			t.Fatalf("the copy's folder is named: %s", report)
+		}
 		entries, _ := os.ReadDir(filepath.Dir(path))
 		if len(entries) != 2 {
 			t.Fatalf("files left beside the entrypoint: %v", entries)

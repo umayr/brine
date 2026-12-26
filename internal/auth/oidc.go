@@ -362,7 +362,7 @@ func (a *Authenticator) HandleSSOStart(w http.ResponseWriter, r *http.Request) {
 	}
 	// Its own budget, so that it cannot use up the password's.
 	if !a.allowStart(clientNetwork(r)) {
-		http.Error(w, "too many login attempts, try again later", http.StatusTooManyRequests)
+		a.renderLogin(w, r, tooManySignIns, http.StatusTooManyRequests)
 		return
 	}
 	found, err := p.discover(r.Context())
@@ -429,7 +429,7 @@ func (a *Authenticator) HandleSSOCallback(w http.ResponseWriter, r *http.Request
 	}
 	// Anyone can send a callback that no sign-in waits for, so those are counted.
 	if pending == nil && !a.allowStart(clientNetwork(r)) {
-		http.Error(w, "too many login attempts, try again later", http.StatusTooManyRequests)
+		a.renderLogin(w, r, tooManySignIns, http.StatusTooManyRequests)
 		return
 	}
 	http.SetCookie(w, p.flowCookie("", a.secureCookies(), -1))

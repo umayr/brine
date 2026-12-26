@@ -11,7 +11,7 @@
 .ui-sheet-title { margin: var(--space-1) 0 var(--space-2); font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
 .ui-sheet-title span, .ui-sheet-note { color: var(--text-dim); font-weight: var(--font-weight-normal); }
 .ui-sheet-note { margin: var(--space-1) 0; font-size: var(--font-size-sm); overflow-wrap: anywhere; }
-.ui-sheet-row { display: flex; align-items: center; width: 100%; min-height: 3.25rem; padding: var(--space-1-5) 0; border: 0; background: none; color: var(--text-default); font-family: inherit; font-size: var(--font-size-base); font-weight: var(--font-weight-medium); text-align: left; cursor: pointer; }
+.ui-sheet-row { display: flex; align-items: center; width: 100%; min-height: 3.25rem; padding: var(--space-2) 0; border: 0; background: none; color: var(--text-default); font-family: inherit; font-size: var(--font-size-base); font-weight: var(--font-weight-medium); text-align: left; cursor: pointer; }
 .ui-sheet-row:hover { text-decoration: none; }
 .ui-sheet-row[aria-current="page"] { color: var(--accent); }
 .ui-sheet form { margin: 0; }
@@ -20,7 +20,7 @@
 /* A page's action in the sheet: icon, word, and one line under it saying what it does or why it cannot. */
 .ui-app .ui-sheet [data-sheet-actions] > .ui-button {
   display: grid; grid-template-columns: 1.125rem minmax(0, 1fr); justify-content: stretch; align-items: center; column-gap: var(--space-3); width: 100%;
-  min-height: 3.25rem; padding: var(--space-1-5) 0; border: 0; border-radius: 0; background: none; color: var(--text-default);
+  min-height: 3.25rem; padding: var(--space-2) 0; border: 0; border-radius: 0; background: none; color: var(--text-default);
   font-size: var(--font-size-base); font-weight: var(--font-weight-medium); text-align: left; white-space: normal;
 }
 .ui-app .ui-sheet [data-sheet-actions] > .ui-button > svg { grid-column: 1; grid-row: 1 / span 2; width: 1.125rem; height: 1.125rem; color: var(--text-dim); }

@@ -35,13 +35,13 @@ func TestWorkspaceStackFilesCarryABoundConfig(t *testing.T) {
 
 	w = r.do("GET", "/stacks/web/edit?file=nginx.conf", r.session, nil)
 	body := w.Body.String()
-	if w.Code != 200 || !strings.Contains(body, "File contents: <b><bdi>nginx.conf") ||
-		!strings.Contains(body, `disabled title="only Pkl files are validated"`) || !strings.Contains(body, `disabled title="only Pkl files are formatted"`) {
+	if w.Code != 200 || !strings.Contains(body, `aria-label="File contents: nginx.conf"`) ||
+		strings.Contains(body, `id="validate-btn"`) || strings.Contains(body, `id="fmt-btn"`) {
 		t.Fatalf("editor: %d %s", w.Code, body)
 	}
 	w = r.do("GET", "/stacks/web/edit?file=compose.pkl", r.session, nil)
-	if strings.Contains(w.Body.String(), "only Pkl files are") {
-		t.Fatal("a Pkl file's Validate or Format is disabled")
+	if body := w.Body.String(); !strings.Contains(body, `hx-post="/web/stacks/web/validate"`) || !strings.Contains(body, `hx-post="/web/stacks/web/fmt"`) {
+		t.Fatal("a Pkl file has no Validate or Format")
 	}
 
 	form := url.Values{"pkl_content": {"server {}\n"}, "active_file": {"nginx.conf"}}
@@ -130,8 +130,8 @@ func TestWorkspaceStackFilesCarryANestedConfig(t *testing.T) {
 	}
 	w = r.do("GET", "/stacks/web/edit?file=conf%2Fnginx.conf", r.session, nil)
 	body := w.Body.String()
-	if w.Code != 200 || !strings.Contains(body, "File contents: <b><bdi>conf/nginx.conf") || !strings.Contains(body, "server {}") ||
-		!strings.Contains(body, `disabled title="only Pkl files are validated"`) || strings.Contains(body, "Nested module") ||
+	if w.Code != 200 || !strings.Contains(body, `aria-label="File contents: conf/nginx.conf"`) || !strings.Contains(body, "server {}") ||
+		strings.Contains(body, `id="validate-btn"`) || strings.Contains(body, `id="fmt-btn"`) ||
 		!strings.Contains(body, `hx-delete="/web/stacks/web/files/conf%2Fnginx.conf"`) {
 		t.Fatalf("editor: %d %s", w.Code, body)
 	}
