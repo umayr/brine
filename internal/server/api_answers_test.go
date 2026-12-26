@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,15 +36,17 @@ var updateAnswers = flag.Bool("update-answers", false, "rewrite testdata/api_ans
 // answerHost is a DeployHost whose answer to Apply waits for gate, when set.
 type answerHost struct {
 	*hosttest.DeployHost
-	gate chan struct{}
+	// A plan is sent after the route answered, so this is read while it is set.
+	gate atomic.Pointer[chan struct{}]
 }
 
 func (h *answerHost) Apply(ctx context.Context, in *agentapi.ApplyRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {
 	stream, err := h.DeployHost.Apply(ctx, in, opts...)
-	if err != nil || h.gate == nil {
+	gate := h.gate.Load()
+	if err != nil || gate == nil {
 		return stream, err
 	}
-	return gatedApply{stream, h.gate}, nil
+	return gatedApply{stream, *gate}, nil
 }
 
 type gatedApply struct {
@@ -133,8 +136,9 @@ func (rig *answerRig) call(line string) {
 	path, body, _ := strings.Cut(rest, " ")
 	// A plan that is sent is answered while it runs.
 	followed := strings.HasSuffix(path, "/apply")
+	gate := make(chan struct{})
 	if followed {
-		rig.host.gate = make(chan struct{})
+		rig.host.gate.Store(&gate)
 	}
 	w := rig.send(method, path, body)
 	for _, id := range requestIDs.FindAllString(w.Body.String(), -1) {
@@ -148,8 +152,8 @@ func (rig *answerRig) call(line string) {
 	if !followed {
 		return
 	}
-	close(rig.host.gate)
-	rig.host.gate = nil
+	close(gate)
+	rig.host.gate.Store(nil)
 	if w.Code != http.StatusAccepted {
 		return
 	}

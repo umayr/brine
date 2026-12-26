@@ -471,7 +471,6 @@ func TestHostStackJobRoute(t *testing.T) {
 // Going back takes the earlier request's ID, pauses auto-deploy unless told
 // not to, and the checks a host declined it over are in the answer.
 func TestAPIGoBack(t *testing.T) {
-	t.Parallel()
 	st := testutil.Stacks(t, "")
 	hosttest.GitStack(t, st)
 	host := newDeployRig(t, st)
