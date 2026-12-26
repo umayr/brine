@@ -138,7 +138,7 @@ config {
     }
     ["app"] {
       image = "docker.io/library/busybox:1.36"
-      command = List("sleep", "300")
+      stopGracePeriod = 1.s; command = List("sleep", "300")
       dependsOn { new Dependency { service = "prep"; condition = "completed" } }
     }
   }

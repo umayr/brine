@@ -62,7 +62,7 @@ config {
  services {
    ["app"] {
      image = "docker.io/library/busybox:1.36"
-     command = List("sleep", "300")
+     stopGracePeriod = 1.s; command = List("sleep", "300")
      hooks = new { beforeUp { new { job = "seed" } } }
    }
  }

@@ -29,7 +29,7 @@ config {
       image = %q
       %s
       pullPolicy = %q
-      command = List("sleep", %q)
+      stopGracePeriod = 1.s; command = List("sleep", %q)
     }
   }
 }
@@ -115,7 +115,7 @@ func TestDillUpNoPruneKeepsOmittedService(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other := fmt.Sprintf("  services {\n    [\"other\"] { image = %q; command = List(\"sleep\", \"300\") }\n", ownershipImage)
+	other := fmt.Sprintf("  services {\n    [\"other\"] { image = %q; stopGracePeriod = 1.s; command = List(\"sleep\", \"300\") }\n", ownershipImage)
 	if err := os.WriteFile(cfg, []byte(strings.Replace(string(one), "  services {\n", other, 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}

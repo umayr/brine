@@ -40,7 +40,7 @@ func TestCutoverReportRealEngine(t *testing.T) {
 config {
   name = %q; engine = %q
   volumes { ["data"] %s }
-  services { ["app"] { image = %q; command = List("sleep", "300"); mounts { new VolumeMount { volume = "data"; target = "/data" } } } }
+  services { ["app"] { image = %q; stopGracePeriod = 1.s; command = List("sleep", "300"); mounts { new VolumeMount { volume = "data"; target = "/data" } } } }
 }
 `, filepath.Join(root, "dill.pkl"), stack, env.engine, volume, image)
 		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
