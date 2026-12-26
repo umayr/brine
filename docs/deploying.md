@@ -46,6 +46,34 @@ other way to make a stack does. Where something is left to do first, such as
 variables to set or an old app to stop, the button is **Create stack** and the page
 says what is next.
 
+### Secrets in a Compose file
+
+`secrets` are not converted. Remove them from the file, convert it, then declare
+each in the recipe and grant it to its service. A name takes lowercase letters,
+digits and `-`, so `api_key` becomes `api-key`.
+
+```pkl
+config {
+  secrets {
+    new { name = "api-key" }
+  }
+  services {
+    ["web"] {
+      secrets {
+        new SecretGrant { name = "api-key"; target = "/run/secrets/api-key" }
+      }
+    }
+  }
+}
+```
+
+Type the value on the stack's **Variables** tab, under **Secrets**: press the
+name, then **Type value**. Plan refuses until it is there. An app that reads
+another path, or runs as another user, needs `target`, `uid` and `gid` to
+match ([secrets](secrets.md)).
+
+### A stack that runs
+
 For a running stack, then back up, remove the old containers in Compose or
 Portainer **keeping the volumes**, and Plan and Apply. Brine does not stop,
 remove or adopt them. Plan fails while a Compose container of the same service

@@ -119,7 +119,7 @@ volumes:
 		advice         string
 	}
 	want := []at{
-		{1, "", "secrets", "secret files"},
+		{1, "", "secrets", "grant it to its service"},
 		{5, "web", "build", "registry"},
 		{6, "web", "env_file", "environment"},
 		{8, "web", "ports", "HOST:CONTAINER"},
