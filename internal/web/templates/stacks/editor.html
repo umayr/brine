@@ -146,6 +146,7 @@ const view = createBrinePklEditor(ta, {
   maxHeight: 'var(--editor-edit-height)',
   snippets: {{toJSON .SnippetCompletions}},
   plain: {{.PlainFile}},
+  answer: document.getElementById('edit-result'),
   variables: {{toJSON .VariableNames}},
   schema: '{{dillSchema}}',
   // Dill's check while typing: the entrypoint only, which is what it evaluates.

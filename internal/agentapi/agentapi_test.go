@@ -75,6 +75,8 @@ func TestReadOnlyAgentRefusesEveryChange(t *testing.T) {
 		HostService_ListFiles_FullMethodName:      true,
 		HostService_ReadFiles_FullMethodName:      true,
 		HostService_CheckStorage_FullMethodName:   true,
+		// Its answer holds what an app printed as it was deployed.
+		HostService_FailedOutput_FullMethodName: true,
 		// They change nothing, but their answers hold environment values.
 		HostService_DescribeProjects_FullMethodName: true,
 	}

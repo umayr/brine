@@ -85,6 +85,20 @@ type RequestResource struct {
 	Restarted bool `json:"restarted,omitempty"`
 }
 
+// RequestStep is one thing a request did, in the words of its caller. It holds
+// no text of the engine's or an app's.
+type RequestStep struct {
+	Kind     string    `json:"kind"`
+	Resource string    `json:"resource,omitempty"` // its kind
+	Name     string    `json:"name,omitempty"`
+	Service  string    `json:"service,omitempty"`
+	State    string    `json:"state"`
+	Start    time.Time `json:"start"`
+	End      time.Time `json:"end,omitzero"`
+	Cause    string    `json:"cause,omitempty"`
+	ExitCode *int      `json:"exitCode,omitempty"`
+}
+
 // RequestRecord is the journal entry of one request. It must never hold a
 // variable or secret value.
 type RequestRecord struct {
@@ -100,6 +114,7 @@ type RequestRecord struct {
 	Outcome      string            `json:"outcome,omitempty"`
 	Reason       string            `json:"reason,omitempty"`
 	Resources    []RequestResource `json:"resources,omitempty"`
+	Steps        []RequestStep     `json:"steps,omitempty"`
 	Events       uint64            `json:"events,omitempty"`
 	Acknowledged bool              `json:"acknowledged,omitempty"`
 }
@@ -375,6 +390,9 @@ func (p *PendingRequest) Start() error {
 	return nil
 }
 
+// SetSteps is what the next Update or Finish saves as the request's steps.
+func (p *PendingRequest) SetSteps(steps []RequestStep) { p.record.Steps = steps }
+
 // Update saves the progress of a running request.
 func (p *PendingRequest) Update(resources []RequestResource, events uint64) error {
 	if p.lock == nil || p.record.Phase != PhaseRunning {
@@ -409,8 +427,8 @@ func (p *PendingRequest) Finish(outcome, reason string, resources []RequestResou
 	return r, nil
 }
 
-// trim drops the resources of a stack's old resolved requests, which are what
-// makes the journal grow, and the lock files of all such requests: whoever
+// trim drops the resources and steps of a stack's old resolved requests, which
+// are what makes the journal grow, and the lock files of all such requests: whoever
 // takes the lock of a finished request finds its record and does nothing. Their
 // ID, fingerprint and outcome stay for good, so that a repeated ID is still
 // seen however late it comes, and Lookup never denies what ran. A request that
@@ -446,7 +464,7 @@ func (s *State) trim(engine, stack string) {
 		if err != nil || r.Phase != PhaseFinished || r.Outcome == OutcomeUnknown && !r.Acknowledged {
 			continue
 		}
-		if len(r.Resources) == 0 {
+		if len(r.Resources)+len(r.Steps) == 0 {
 			s.spent(id)
 			continue
 		}
@@ -457,7 +475,7 @@ func (s *State) trim(engine, stack string) {
 	slices.SortFunc(all, func(a, b old) int { return cmp.Compare(b.modified, a.modified) })
 	for i := keptRequests; i < len(all); i++ {
 		r := all[i].record
-		r.Resources = nil
+		r.Resources, r.Steps = nil, nil
 		if s.writeRequest(r) != nil {
 			return
 		}

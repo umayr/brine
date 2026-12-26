@@ -420,11 +420,11 @@ func (a *applyRun) removeOne(ctx context.Context, engine orchestrator.Engine, se
 		case result.State == core.RemovalNotStarted:
 			a.settled(it, ResourceKept, "not removed: "+text)
 		default:
-			a.fail(it, ReasonSnapshotFailed, errors.New(text))
+			state := ResourceFailed
 			if result.State == core.RemovalUnknown {
-				it.res.State = ResourceUnknown
-				a.save()
+				state = ResourceUnknown
 			}
+			a.failAs(it, state, ReasonSnapshotFailed, errors.New(text))
 		}
 	})
 	if result.State == core.RemovalDone && err == nil {

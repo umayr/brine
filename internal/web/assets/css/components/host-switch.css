@@ -1,3 +1,3 @@
 /* The host filter in the header (ui/host-switch), only with more than one host. */
 .ui-hostswitch { min-width: 0; font-weight: var(--font-weight-medium); }
-.ui-hostswitch .ui-menu-pop { left: 0; right: auto; }
+@media (min-width: 681px) { .ui-hostswitch .ui-menu-pop { left: 0; right: auto; } }

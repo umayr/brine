@@ -47,5 +47,6 @@ func result(r coordination.RequestRecord, err error) (Result, error) {
 			Stopped: item.Stopped, Restarted: item.Restarted,
 		})
 	}
+	out.Steps = recordedSteps(r.Steps, out.Outcome == OutcomeRunning)
 	return out, nil
 }

@@ -31,6 +31,7 @@ func (a *applyRun) addItem(res Resource, verb Verb) *item {
 // settled ends a step whose state is not simply done. a.mu is held.
 func (a *applyRun) settled(it *item, state ResourceState, text string) {
 	it.res.State, it.res.Detail = state, text
+	a.did.drop(it.res.Resource)
 	a.out.emit(EventResourceFinished, a.resource(it), it.res.Verb, "", text)
 	a.save()
 }

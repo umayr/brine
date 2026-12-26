@@ -23,6 +23,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/docker/docker/pkg/stdcopy"
+
 	"github.com/umayr/brine/dill/host"
 )
 
@@ -58,6 +60,15 @@ type upEngine struct {
 	// pulls, if set, gets each pull's image and login header, and returns the
 	// error the engine reports of it, if any.
 	pulls func(image, auth string) string
+	// ends, if set, is what a starting container of the stack ends with at
+	// once, or nil for one that stays up, and logs is what a container wrote.
+	ends func(*upContainer) *upEnd
+	logs string
+}
+
+type upEnd struct {
+	code int
+	oom  bool
 }
 
 type fault string
@@ -83,6 +94,7 @@ type upContainer struct {
 	status    string // created, running, exited
 	startedAt string
 	starts    int
+	end       *upEnd
 	// read is what the container saw of the files at its last start.
 	read string
 }
@@ -279,6 +291,9 @@ func (e *upEngine) serve(w http.ResponseWriter, r *http.Request, body []byte) {
 				}
 			}
 			reply(map[string]any{"StatusCode": c.exit()})
+		case verb == "logs":
+			w.Header().Set("Content-Type", "application/vnd.docker.multiplexed-stream")
+			stdcopy.NewStdWriter(w, stdcopy.Stdout).Write([]byte(e.logs))
 		case verb == "rename":
 			c.name = r.URL.Query().Get("name")
 			w.WriteHeader(http.StatusNoContent)
@@ -378,11 +393,18 @@ func (e *upEngine) start(c *upContainer) {
 	// A job or snapshot container ends by itself.
 	if strings.HasPrefix(c.name, "dill-") || c.labels["dill.job"] != "" || c.labels["dill.managed"] != "true" {
 		c.status = "exited"
+	} else if e.ends != nil {
+		if c.end = e.ends(c); c.end != nil {
+			c.status = "exited"
+		}
 	}
 }
 
 // exit is what the container's command ends with: only false fails.
 func (c *upContainer) exit() int {
+	if c.end != nil {
+		return c.end.code
+	}
 	if string(c.config["Cmd"]) == `["false"]` {
 		return 1
 	}
@@ -407,7 +429,7 @@ func (e *upEngine) inspect(c *upContainer) map[string]any {
 		networks = map[string]json.RawMessage{}
 	}
 	return map[string]any{"Id": c.id, "Name": "/" + c.name, "Created": "2030-01-01T00:00:00Z", "Image": c.imageID,
-		"State":  map[string]any{"Status": c.status, "Running": c.status == "running", "StartedAt": c.startedAt, "ExitCode": c.exit()},
+		"State":  map[string]any{"Status": c.status, "Running": c.status == "running", "StartedAt": c.startedAt, "ExitCode": c.exit(), "OOMKilled": c.end != nil && c.end.oom},
 		"Config": config, "HostConfig": hostConfig, "Mounts": e.mounts(c),
 		"NetworkSettings": map[string]any{"Networks": networks}}
 }
@@ -464,6 +486,11 @@ func newUpRig(t *testing.T, recipe string, files map[string]string) *upRig {
 	engine := newUpEngine(t)
 	options := engineOptions(t, host.Docker, engine.Socket)
 	options.PklPath, options.PklCacheDir = pkl.PklPath, pkl.PklCacheDir
+	secrets, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	options.SecretsDir = filepath.Join(secrets, "files")
 	h, err := host.Open(context.Background(), options)
 	if err != nil {
 		t.Fatal(err)

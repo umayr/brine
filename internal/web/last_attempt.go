@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -107,7 +108,7 @@ func outcomeWords(rec *hostdeploy.Record) string {
 }
 
 // outcomeReason is why a request ended without success: what the host said of
-// it, or of the first check or resource that failed. A reason it gave only as a
+// it, or of the first check, resource or step that failed. A reason it gave only as a
 // code is not repeated here; the request's record has it.
 func outcomeReason(rec *hostdeploy.Record) string {
 	switch rec.RollbackState() {
@@ -142,5 +143,5 @@ func outcomeReason(rec *hostdeploy.Record) string {
 	case rec.Outcome == hostdeploy.OutcomeDeclined:
 		return "The host refused the request before changing anything."
 	}
-	return "The host did not say why in words. Inspect the stack before trying again."
+	return cmp.Or(courseOf(rec).Reason, "No reason was given.")
 }

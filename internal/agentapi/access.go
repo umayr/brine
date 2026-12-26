@@ -64,6 +64,7 @@ var requiredAccess = map[string]Access{
 	HostService_RemoveSnapshot_FullMethodName:       Access_ACCESS_DEPLOY,
 	HostService_Cancel_FullMethodName:               Access_ACCESS_DEPLOY,
 	HostService_Status_FullMethodName:               Access_ACCESS_READ_ONLY,
+	HostService_FailedOutput_FullMethodName:         Access_ACCESS_DEPLOY,
 	HostService_ChangeContainerState_FullMethodName: Access_ACCESS_DEPLOY,
 	HostService_UploadProject_FullMethodName:        Access_ACCESS_DEPLOY,
 	HostService_Apply_FullMethodName:                Access_ACCESS_DEPLOY,

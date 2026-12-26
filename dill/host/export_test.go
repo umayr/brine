@@ -128,3 +128,9 @@ func (h *Host) SeedSnapshots(ctx context.Context, request Request, engineID stri
 	}
 	return h.state.WriteSnapshots(engineID, ev.stack, data)
 }
+
+// RemoveSecretFileForTest removes a secret file without the lock that a running
+// request holds.
+func (h *Host) RemoveSecretFileForTest(stack, name string) (bool, error) {
+	return h.secrets.Remove(stack, name)
+}
