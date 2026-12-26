@@ -3,48 +3,33 @@ package pkl
 import "testing"
 
 func TestWithStackName(t *testing.T) {
-	cases := []struct {
-		name string
-		src  string
-		want string
-	}{
-		{
-			name: "replaces starter placeholder",
-			src:  "config {\n  name   = \"my-app\"\n  services {\n  }\n}\n",
-			want: "config {\n  name   = \"immich\"\n  services {\n  }\n}\n",
+	t.Parallel()
+	const head = "amends \"dill:schema@0.43.0\"\n\nimport \"dill:helpers\" as dill\n"
+	for name, tc := range map[string]struct{ src, want string }{
+		"the placeholder": {
+			head + "\nname = \"my-app\"\nservices {}\n",
+			head + "\nname = \"immich\"\nservices {}\n",
 		},
-		{
-			name: "keeps an explicit name",
-			src:  "config {\n  name = \"custom\"\n}\n",
-			want: "config {\n  name = \"custom\"\n}\n",
+		"an empty name": {
+			head + "\nname   = \"\"\n",
+			head + "\nname = \"immich\"\n",
 		},
-		{
-			name: "inserts when missing",
-			src:  "config {\n  services {\n  }\n}\n",
-			want: "config {\n  name = \"immich\"\n\n  services {\n  }\n}\n",
+		"a chosen name": {
+			head + "\nname = \"custom\"\n",
+			head + "\nname = \"custom\"\n",
 		},
-		{
-			name: "ignores name in nested blocks",
-			src:  "config {\n  services {\n    [\"web\"] {\n      labels {\n        name = \"x\"\n      }\n    }\n  }\n}\n",
-			want: "config {\n  name = \"immich\"\n\n  services {\n    [\"web\"] {\n      labels {\n        name = \"x\"\n      }\n    }\n  }\n}\n",
+		"none, and one in a block": {
+			head + "\nservices {\n  [\"web\"] {\n    labels {\n      name = \"x\"\n    }\n  }\n}\n",
+			head + "\nname = \"immich\"\n\nservices {\n  [\"web\"] {\n    labels {\n      name = \"x\"\n    }\n  }\n}\n",
 		},
-		{
-			name: "ignores braces in strings and comments",
-			src:  "// config { name = \"fake\" }\nconfig {\n  name = \"my-app\"\n  services { [\"web\"] { command = List(\"sh\", \"-c\", \"echo }\") } }\n}\n",
-			want: "// config { name = \"fake\" }\nconfig {\n  name = \"immich\"\n  services { [\"web\"] { command = List(\"sh\", \"-c\", \"echo }\") } }\n}\n",
+		"nothing after the first line": {
+			"amends \"../web.pkl\"",
+			"amends \"../web.pkl\"\n\nname = \"immich\"",
 		},
-		{
-			name: "no config block",
-			src:  "services { }\n",
-			want: "services { }\n",
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := WithStackName(tc.src, "immich"); got != tc.want {
-				t.Errorf("WithStackName() =\n%q\nwant\n%q", got, tc.want)
-			}
-		})
+		"not a recipe": {"services {}\n", "services {}\n"},
+	} {
+		if got := WithStackName(tc.src, "immich"); got != tc.want {
+			t.Errorf("%s:\n%q\nwant\n%q", name, got, tc.want)
+		}
 	}
 }

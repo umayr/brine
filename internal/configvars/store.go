@@ -16,10 +16,12 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/umayr/brine/internal/ownerfile"
+	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 )
 
-const Prefix = "BRINE_VAR_"
+// Prefix begins a variable's name where a recipe reads it.
+const Prefix = pkl.VariablePrefix
 
 // maxSize is for the variables of all stacks, which share one file.
 const maxSize = 8 << 20
@@ -69,7 +71,7 @@ func ValidName(name string) bool {
 
 func validate(name, value string) error {
 	if !ValidName(name) {
-		return errors.New("name must start with an uppercase letter and contain only uppercase letters, digits and underscores; omit BRINE_VAR_")
+		return errors.New("name must start with an uppercase letter and contain only uppercase letters, digits and underscores; omit DILL_VAR_")
 	}
 	if strings.ContainsRune(value, 0) || len(value) > MaxValueBytes {
 		return errors.New("invalid or oversized value")

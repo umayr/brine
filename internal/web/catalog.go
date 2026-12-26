@@ -187,7 +187,7 @@ func (h *catalogPages) makeFromApp(w http.ResponseWriter, r *http.Request, sourc
 			return refuse("host", "This app needs secrets. "+target.NoSecrets)
 		}
 	}
-	answers, wrong := app.Answer(target.Engine, value, typed)
+	answers, wrong := app.Answer(value, typed)
 	if len(wrong) > 0 {
 		for _, p := range wrong {
 			problems = append(problems, entryProblem{"input_" + p.Input, p.Label, p.Why})
