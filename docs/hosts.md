@@ -73,7 +73,7 @@ beside **Target**, and **Set target**. It moves and removes nothing; to take the
 data along, use **Move with its data** there ([how](moving-a-stack.md)). Git
 auto-deploy, if on, follows the stack to the new target. The change is refused
 while the stack has containers on its current target or a request with no final
-answer. The new host needs deploy access, and `config.engine` must match its
+answer. The new host needs deploy access, and `engine` must match its
 engine.
 
 **When the host cannot be reached** (not connected, refused or removed), the

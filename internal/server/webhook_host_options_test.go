@@ -74,7 +74,7 @@ func TestWebhookOptionsAskEachHostOnce(t *testing.T) {
 	for _, host := range []string{"slow", "fast1", "fast2"} {
 		for i := range perHost {
 			name := fmt.Sprintf("%s-%02d", host, i)
-			testutil.Create(t, st, name, "config { engine = \"docker\" }\n")
+			testutil.Create(t, st, name, "engine = \"docker\"\n")
 			testutil.OK(t, st.SetHost(name, host))
 		}
 	}

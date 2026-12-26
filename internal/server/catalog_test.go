@@ -60,7 +60,7 @@ func TestCatalogAPIListsAndMakes(t *testing.T) {
 	if held, err := f.st.AgentUnseen("kuma"); err != nil || held {
 		t.Error("it is held as an agent's:", err)
 	}
-	if values, err := f.runner.Variables.Values("kuma"); err != nil || values["PORT"] != "3999" || values["ENGINE"] != "docker" || len(values) != 2 {
+	if values, err := f.runner.Variables.Values("kuma"); err != nil || values["PORT"] != "3999" || len(values) != 1 {
 		t.Fatal(values, err)
 	}
 	if calls := f.log(t); calls != "" {
@@ -210,7 +210,7 @@ func TestCatalogFromGit(t *testing.T) {
 		testutil.Write(t, filepath.Join(repo, name), content)
 	}
 	write("uptime-kuma/app.json", `{"format":1,"name":"Uptime Kuma","about":"<script>alert(1)</script>","inputs":[]}`)
-	write("uptime-kuma/compose.pkl", `config { name = "my-app" }`)
+	write("uptime-kuma/compose.pkl", `name = "my-app"`)
 	write("broken/app.json", `{"format":9}`)
 	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "."}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "apps"}} {
 		if out, err := exec.Command(bin, append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {

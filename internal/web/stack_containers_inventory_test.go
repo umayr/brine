@@ -40,7 +40,7 @@ func (e *inventoryEngine) ListContainers(context.Context) ([]engine.ContainerInf
 func stackInventoryFixture(t *testing.T) *store.FSStore {
 	t.Helper()
 	st := testutil.Stacks(t, "")
-	testutil.Create(t, st, "demo", "config { name = \"demo\" }")
+	testutil.Create(t, st, "demo", "name = \"demo\"")
 	return st
 }
 

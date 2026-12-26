@@ -22,7 +22,7 @@ func TestGitActionsRejectUnavailableRepository(t *testing.T) {
 	base := t.TempDir()
 	st := testutil.Stacks(t, filepath.Join(base, "data"))
 	repo := testutil.Repo(t, st, "demo")
-	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "config {}")
+	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "")
 	if _, err := st.CreateFromGit("demo", &store.GitSource{URL: "synthetic"}, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestGitWorkspaceSymlinksCannotExposeOrOverwriteExternalFiles(t *testing.T) 
 	repo := testutil.Repo(t, st, "demo")
 	testutil.OK(t, os.MkdirAll(repo, 0700))
 	compose := filepath.Join(repo, "compose.pkl")
-	testutil.Write(t, compose, "config {}")
+	testutil.Write(t, compose, "")
 	for _, item := range []struct{ name, content string }{{"preview.json", "synthetic-private-proof"}, {"proof-key", "synthetic-private-key"}, {"policy.json", "synthetic-private-policy"}} {
 		target := filepath.Join(base, item.name)
 		testutil.Write(t, target, item.content)

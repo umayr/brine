@@ -37,29 +37,27 @@ does all of the following.
 ## Example: Postgres
 
 ```pkl
-config {
-  secrets { new { name = "db" } }
-  jobs {
-    ["backup"] {
-      trigger = "manual"
-      image = "docker.io/library/postgres:17"
-      dependsOn { "db" }
-      environment {
-        ["BACKUP_ID"] = read?("env:BRINE_BACKUP_ID") ?? "manual"
-      }
-      secrets { new { name = "db"; target = "/run/secrets/db" } }
-      command = List("sh", "-c", """
-        set -eu
-        test -f /backups/.mounted
-        export PGPASSWORD="$(cat /run/secrets/db)"
-        pg_dump -h db -U app -Fc -f "/backups/app-$BACKUP_ID.tmp" app
-        mv "/backups/app-$BACKUP_ID.tmp" "/backups/app-$BACKUP_ID.dump"
-        find /backups -name 'app-*.dump' -mtime +14 -delete
-        find /backups -name 'app-*.tmp' -mtime +1 -delete
-        """)
-      mounts {
-        new BindMount { source = "/mnt/nas/backups/app"; target = "/backups" }
-      }
+secrets { "db" }
+jobs {
+  ["backup"] {
+    trigger = "manual"
+    image = "docker.io/library/postgres:17"
+    dependsOn { "db" }
+    environment {
+      ["BACKUP_ID"] = read?("env:BRINE_BACKUP_ID") ?? "manual"
+    }
+    secrets { ["db"] {} }
+    command { "sh"; "-c"; """
+      set -eu
+      test -f /backups/.mounted
+      export PGPASSWORD="$(cat /run/secrets/db)"
+      pg_dump -h db -U app -Fc -f "/backups/app-$BACKUP_ID.tmp" app
+      mv "/backups/app-$BACKUP_ID.tmp" "/backups/app-$BACKUP_ID.dump"
+      find /backups -name 'app-*.dump' -mtime +14 -delete
+      find /backups -name 'app-*.tmp' -mtime +1 -delete
+      """ }
+    mounts {
+      ["/backups"] = new BindMount { source = "/mnt/nas/backups/app" }
     }
   }
 }

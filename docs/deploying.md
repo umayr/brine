@@ -5,7 +5,7 @@ To stop, tear down or delete a stack, see [removing stacks](removing.md).
 Every action on a stack is planned on the target, reviewed, then sent once. The
 **target** is Brine's own host or a [paired host](hosts.md) (under the stack's name);
 it is separate from the **source**, a workspace or [Git](git.md). The target
-needs deploy access, and `config.engine` must match its engine (not checked for a
+needs deploy access, and `engine` must match its engine (not checked for a
 host that has not reported its engine since Brine started). Brine never falls
 back to running `dill` or to its own host.
 

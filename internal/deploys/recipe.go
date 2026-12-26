@@ -27,6 +27,9 @@ type Place struct {
 	Line int
 }
 
+// wholeString is a string on one line, which may have // in it, as an address does.
+var wholeString = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
+
 // assigns matches what stands before a string that is assigned to something,
 // such as `image = ` or `hidden db: ImageReference = `, and not in a line comment.
 var assigns = regexp.MustCompile(`(^|[\s{;])[A-Za-z_]\w*(\s*:\s*[A-Z]\w*\??)?\s*=\s*$`)
@@ -44,7 +47,7 @@ func FindImage(files map[string]string, ref string) (places []Place, one bool) {
 				}
 				at += from
 				places = append(places, Place{name, i + 1})
-				if before := line[:at]; assigns.MatchString(before) && !strings.Contains(before, "//") {
+				if before := line[:at]; assigns.MatchString(before) && !strings.Contains(wholeString.ReplaceAllString(before, ""), "//") {
 					assigned++
 				}
 				from = at + len(quoted)
@@ -71,7 +74,7 @@ func Retag(ref, tag, digest string) (string, bool) {
 // SharedImage finds where the files that the stack shares with others of its
 // repository write the image as a whole string, by their path there.
 func (s *Service) SharedImage(ctx context.Context, name, ref string) ([]Place, error) {
-	modules, folder, err := s.Modules(ctx, name)
+	modules, folder, err := s.RepositoryModules(ctx, name, s.stacks.ReadEditorFile)
 	if err != nil || folder == "" {
 		return nil, err
 	}

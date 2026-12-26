@@ -10,7 +10,7 @@ const { testPort, testURL } = require('./helpers/ports.cjs');
 const root = path.resolve(__dirname, '..');
 const base = testURL(101);
 const password = 'fixture-only-not-a-secret';
-const recipe = 'amends "package://pkg.ushd.ca/dill@0.35.0#/dill.pkl"\n\nconfig {\n  name = "web"\n}\n';
+const recipe = 'amends "dill:schema@0.43.0"\n\nname = "web"\n';
 let dir, bare, work, brine, page;
 
 const git = (at, ...args) => execFileSync('git', ['-C', at, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args]).toString().trim();

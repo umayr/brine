@@ -11,7 +11,6 @@ import (
 	"slices"
 
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -97,58 +96,34 @@ func (s *Service) sharedNames(ctx context.Context, repo string) ([]string, error
 	return slices.Sorted(maps.Keys(shared)), nil
 }
 
-// Modules are the Pkl files of the stack's folder, and those that its recipe
-// imports from its repository, such as a template: each by its path from the top
-// of the repository. folder is the stack's there. Nothing is evaluated.
-func (s *Service) Modules(ctx context.Context, name string) (modules map[string]string, folder string, err error) {
+// RepositoryModules are Modules, and those that the stack's recipe imports from
+// its repository outside its folder, such as a template: each by its path from
+// the top of the repository. folder is the stack's there. Where what it imports
+// cannot be listed, modules holds the folder's, with the error. Nothing is
+// evaluated.
+func (s *Service) RepositoryModules(ctx context.Context, name string, read func(stack, file string) (string, error)) (modules map[string]string, folder string, err error) {
 	stack, err := s.stacks.Get(name)
 	if err != nil {
 		return nil, "", err
 	}
-	files, err := s.stacks.SourceFiles(name)
+	own, err := Modules(s.stacks, name, read)
 	if err != nil {
 		return nil, "", err
 	}
-	if stack.Git != nil {
-		folder = stack.Git.Folder
+	if stack.Git == nil || stack.Git.Folder == "" {
+		return own, "", nil
 	}
-	modules = map[string]string{}
-	for _, file := range files {
-		if path.Ext(file) != ".pkl" {
-			continue
-		}
-		if modules[path.Join(folder, file)], err = s.stacks.ReadSourceFile(name, file); err != nil {
-			return nil, "", err
-		}
+	folder, modules = stack.Git.Folder, map[string]string{}
+	for file, text := range own {
+		modules[path.Join(folder, file)] = text
 	}
-	if stack.Git != nil {
-		repo, err := s.stacks.RepoDir(name)
-		if err != nil {
-			return nil, "", err
-		}
-		shared, _, err := s.shared(ctx, stack, repo, files)
-		if err != nil {
-			return nil, "", err
-		}
-		for at, text := range shared {
-			modules[at] = string(text)
-		}
-	}
-	return modules, folder, nil
-}
-
-// RecipeVariables names, without their prefix, the variables that the stack's
-// Modules read.
-func (s *Service) RecipeVariables(ctx context.Context, name string) ([]string, error) {
-	modules, _, err := s.Modules(ctx, name)
+	repo, err := s.stacks.RepoDir(name)
 	if err != nil {
-		return nil, err
+		return modules, folder, err
 	}
-	var names []string
-	for _, text := range modules {
-		found, _ := pkl.Variables(text)
-		names = append(names, found...)
+	shared, _, err := s.shared(ctx, stack, repo, slices.Collect(maps.Keys(own)))
+	for at, text := range shared {
+		modules[at] = string(text)
 	}
-	slices.Sort(names)
-	return slices.Compact(names), nil
+	return modules, folder, err
 }

@@ -119,7 +119,7 @@ test('add one stack of a template, set its variable and plan', async ({ page }) 
   await table.getByRole('link', { name: 'blog', exact: true }).click();
 
   await page.locator('#tab-Variables').click();
-  const unset = page.locator('[data-unset-variable="DOMAIN"]');
+  const unset = page.locator('[data-offered="DOMAIN"]');
   await unset.locator('[name="value"]').fill('blog.example.test');
   await unset.locator('[name="value"]').press('Enter');
   await page.locator('#tab-Variables').click();

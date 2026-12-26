@@ -215,8 +215,8 @@ func readsMore(files map[string]string) string {
 		return strings.Join(shortNames(names), ", ")
 	}
 	for _, m := range drafts.Marks(files, slices.Collect(maps.Keys(files))) {
-		if m.Kind == drafts.MarkReads || m.Kind == drafts.MarkImports {
-			return "the word read or import in " + m.File + ", line " + strconv.Itoa(m.Line)
+		if m.Kind == drafts.MarkReads || m.Kind == drafts.MarkImports || m.Kind == drafts.MarkName {
+			return "what may read more in " + m.File + ", line " + strconv.Itoa(m.Line)
 		}
 	}
 	return ""

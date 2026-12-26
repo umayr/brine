@@ -134,7 +134,7 @@ func newActivityHarness(t *testing.T, mutate func(*Handler, *store.FSStore)) *ac
 	t.Helper()
 	fs := testutil.Stacks(t, "")
 	for _, name := range []string{"alpha", "beta"} {
-		if _, err := fs.Create(name, fmt.Sprintf("config {\n  name = %q\n}\n", name)); err != nil {
+		if _, err := fs.Create(name, fmt.Sprintf("name = %q\n", name)); err != nil {
 			t.Fatal(err)
 		}
 	}

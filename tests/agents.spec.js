@@ -189,7 +189,7 @@ test('What could not be checked or planned is said', async ({ page }) => {
   const without = page.getByRole('button', { name: 'Accept without a check' });
   await expect(without).toBeEnabled();
   await expect(without).toHaveAccessibleDescription(/Not checked: Brine did not answer\./);
-  await expect(page.locator('#draft-marks')).toContainText('"env:BRINE_VAR_" + "TOKEN"');
+  await expect(page.locator('#draft-marks')).toContainText('"env:DILL_VAR_" + "TOKEN"');
   await fitsEverywhere(page, 'no-check');
   await page.unroute('**/drafts/*/review');
   await page.reload();
