@@ -277,6 +277,9 @@ func (a *Authenticator) LimitedUnreadable() bool {
 func (a *Authenticator) TokenDays() int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.tokenDays > 0 {
+		return a.tokenDays
+	}
 	if a.limited == nil {
 		return DefaultTokenDays
 	}

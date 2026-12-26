@@ -249,3 +249,11 @@ func (f *File) Mistake(section, entry string, err error) error {
 
 // ErrSet refuses a change to what the file sets.
 var ErrSet = errors.New("set by the settings file: change it there")
+
+// Or is what the file names, or else saved.
+func Or[T any](file *T, saved T) T {
+	if file != nil {
+		return *file
+	}
+	return saved
+}

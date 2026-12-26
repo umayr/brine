@@ -58,6 +58,7 @@ type Authenticator struct {
 	management  *credentialManagement
 	people      *people                              // nil: no personal tokens
 	limited     *limitedTokens                       // nil: no limited tokens
+	tokenDays   int                                  // of the settings file, or 0
 	stackMade   func(name string) (time.Time, error) // see SetStacks
 	factors     *factors                             // nil: no second factors
 	oidc        *provider                            // nil: no sign-in through a provider

@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/umayr/brine/internal/settingsfile"
 )
 
 var (
@@ -118,6 +120,8 @@ type Config struct {
 	Sample func(context.Context) error
 	// GroupStacks are the stacks of a group, by identity.
 	GroupStacks func(group string) ([]string, error)
+	// Reliability is what the settings file names of it.
+	Reliability settingsfile.Reliability
 }
 
 // Publisher persists an idempotently identified event before returning success.

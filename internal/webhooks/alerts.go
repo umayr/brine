@@ -29,6 +29,9 @@ type alerts struct {
 	*senders
 	lost  atomic.Bool
 	pause atomic.Int64 // no alert is sent before this time
+	// fileNames are of the destinations of the settings file. It is set once,
+	// before anything reads it.
+	fileNames map[string]bool
 }
 
 // The kinds of destination.
@@ -169,6 +172,8 @@ type AlertDestination struct {
 	Groups []string `json:"groups,omitempty"`
 	// Origin is where the owner reaches Brine, for the links in messages.
 	Origin string `json:"-"`
+	// FromFile says the settings file has the destination.
+	FromFile bool `json:"from_file,omitempty"`
 	// Error says why the last message was not delivered, and is empty once
 	// one was.
 	Error string `json:"error,omitempty"`
@@ -391,6 +396,9 @@ func (s *alerts) destinations(ctx context.Context, q querier) ([]savedDestinatio
 			}
 		}
 		d.Waiting = d.waiting
+		if !d.FromFile && s.fileNames[d.Name] {
+			continue
+		}
 		out = append(out, d.savedDestination)
 	}
 	return out, e
@@ -439,9 +447,15 @@ func (s *alerts) SaveAlertDestination(ctx context.Context, in AlertInput) (Alert
 		}
 		old, secret = saved.AlertDestination, saved.secret
 	}
+	if old.FromFile {
+		return old, AlertInvalid("Set by file: change it there.")
+	}
 	d, secret, e := in.apply(old, secret)
 	if e != nil {
 		return d, e
+	}
+	if s.fileNames[d.Name] {
+		return d, AlertInvalid("The settings file has a destination of this name.")
 	}
 	sealed := s.seal(marshal(secret))
 	e = s.inTx(ctx, func(tx *sql.Tx) error {
@@ -459,6 +473,17 @@ func (s *alerts) SaveAlertDestination(ctx context.Context, in AlertInput) (Alert
 
 // DeleteAlertDestination forgets a destination, its keys and what waits for it.
 func (s *alerts) DeleteAlertDestination(ctx context.Context, id string) error {
+	all, e := s.destinations(ctx, s.db)
+	if e != nil {
+		return e
+	}
+	if slices.ContainsFunc(all, func(d savedDestination) bool { return d.ID == id && d.FromFile }) {
+		return AlertInvalid("Set by file: change it there.")
+	}
+	return s.deleteDestination(ctx, id)
+}
+
+func (s *alerts) deleteDestination(ctx context.Context, id string) error {
 	// A damaged row may have no readable ID; it is named by its place.
 	column := "id"
 	if row, ok := strings.CutPrefix(id, "row-"); ok {
