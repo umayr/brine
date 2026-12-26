@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,6 +33,8 @@ func TestShortNameMeansTheSame(t *testing.T) {
 		amending("0.42.0") + strings.Replace(rest, "RESTIC", "package://pkg.ushd.ca/dill@0.42.0#/restic.pkl", 1),
 		short("0.42.0") + strings.Replace(rest, "RESTIC", "dill:restic@0.42.0", 1),
 		short("0.43.0") + strings.Replace(rest, "RESTIC", "dill:restic@0.41.0", 1),
+		"amends \"dill:schema\"\n" + strings.Replace(rest, "RESTIC", "dill:restic", 1),
+		short("0.42.0") + strings.Replace(rest, "RESTIC", "dill:restic", 1),
 	} {
 		c := confinedIn(t, map[string]string{"compose.pkl": text})
 		cfg, err := c.Load(t.Context(), filepath.Join(c.Root, "compose.pkl"))
@@ -41,7 +44,7 @@ func TestShortNameMeansTheSame(t *testing.T) {
 		cfg.Services["web"].BaseDir = ""
 		results = append(results, resultOf(t, cfg))
 	}
-	if results[0] != results[1] || results[0] != results[2] {
+	if len(slices.Compact(slices.Clone(results))) != 1 {
 		t.Errorf("the forms differ:\n%s", strings.Join(results, "\n"))
 	}
 }
@@ -56,15 +59,19 @@ func TestVersionsWorkTogether(t *testing.T) {
 	}
 	const uses = "import \"shared.pkl\"\nconfig { name = \"app\"; engine = \"docker\"; services { [\"web\"] = shared.service(\"busybox\"); [\"db\"] { image = \"busybox\"; healthcheck = shared.health } } }\n"
 	for name, uris := range map[string][3]string{ // of the recipe or its template, and the shared file
-		"short and short":             {short42, "", short41},
-		"long and long":               {long42, "", long41},
-		"long and short":              {long42, "", short41},
-		"short and long":              {short42, "", long41},
-		"no version":                  {short42, "", "dill:schema"},
-		"long and no version":         {long41, "", "dill:schema"},
-		"template":                    {short42, "template", short41},
-		"long template":               {long41, "template", short42},
-		"template, types without one": {long41, "template", "dill:schema"},
+		"short and short":              {short42, "", short41},
+		"long and long":                {long42, "", long41},
+		"long and short":               {long42, "", short41},
+		"short and long":               {short42, "", long41},
+		"short and no version":         {short42, "", "dill:schema"},
+		"long and no version":          {long41, "", "dill:schema"},
+		"no version and short":         {"dill:schema", "", short41},
+		"no version and long":          {"dill:schema", "", long41},
+		"no version in either":         {"dill:schema", "", "dill:schema"},
+		"template":                     {short42, "template", short41},
+		"long template":                {long41, "template", short42},
+		"long template and no version": {long41, "template", "dill:schema"},
+		"template without a version":   {"dill:schema", "template", short41},
 	} {
 		t.Run(name, func(t *testing.T) {
 			files := map[string]string{"shared.pkl": shared(uris[2]), "compose.pkl": "amends \"" + uris[0] + "\"\n" + uses}
@@ -87,8 +94,7 @@ func TestShortNamesThatAreRefused(t *testing.T) {
 	const (
 		tooNew   = "Written for Dill 0.44. This is 0.43: upgrade Brine."
 		tooOld   = "Written for Dill 0.32. This one reads 0.33 and later: change that to 0.43.0 and check the plan."
-		noSchema = `This needs the full version of Dill it is written for: amends "dill:schema@0.43.0"`
-		noRestic = `This needs the full version of Dill it is written for: import "dill:restic@0.43.0" as restic`
+		notAName = "Dill has only dill:schema, dill:restic and dill:rclone, each as it is or with a full version, as in dill:schema@0.43.0."
 		built    = "config { name = \"app\"; services { [\"web\"] { image = \"busybox\" } } }\n"
 	)
 	importing := func(text string) map[string]string {
@@ -102,19 +108,18 @@ func TestShortNamesThatAreRefused(t *testing.T) {
 	}{
 		"too new":              {map[string]string{"compose.pkl": short("0.44.0") + built}, "compose.pkl", 1, tooNew},
 		"too old":              {map[string]string{"compose.pkl": short("0.32.0") + built}, "compose.pkl", 1, tooOld},
-		"no version":           {map[string]string{"compose.pkl": "amends \"dill:schema\"\n" + built}, "compose.pkl", 1, noSchema},
-		"half a version":       {map[string]string{"compose.pkl": "amends \"dill:schema@0.43\"\n" + built}, "compose.pkl", 1, noSchema},
-		"restic, no version":   {importing("\nimport \"dill:restic\" as restic\nimage = (restic) { address = \"/r\" }.image\n"), "shared.pkl", 2, noRestic},
-		"unknown name":         {map[string]string{"compose.pkl": "amends \"dill:other@0.43.0\"\n" + built}, "compose.pkl", 1, "Dill has no dill:other, only dill:schema, dill:restic and dill:rclone."},
+		"half a version":       {map[string]string{"compose.pkl": "amends \"dill:schema@0.43\"\n" + built}, "compose.pkl", 1, notAName},
+		"an empty version":     {map[string]string{"compose.pkl": "amends \"dill:schema@\"\n" + built}, "compose.pkl", 1, notAName},
+		"unknown name":         {map[string]string{"compose.pkl": "amends \"dill:other\"\n" + built}, "compose.pkl", 1, notAName},
+		"restic, too new":      {importing("\nimport \"dill:restic@0.44.0\" as restic\nimage = (restic) { address = \"/r\" }.image\n"), "shared.pkl", 2, tooNew},
 		"shared":               {importing("\nimport \"dill:schema@0.44.0\" as dill\nlocal s = new dill.Service { image = \"busybox\" }\nimage = s.image\n"), "shared.pkl", 2, tooNew},
 		"shared, long":         {importing("\nimport \"package://pkg.ushd.ca/dill@0.44.0#/dill.pkl\" as dill\nlocal s = new dill.Service { image = \"busybox\" }\nimage = s.image\n"), "shared.pkl", 2, tooNew},
 		"shared, unused":       {importing("// first\n\nimport \"dill:schema@0.44.0\" as dill\nimage = \"busybox\"\n"), "shared.pkl", 3, tooNew},
 		"shared, unused, long": {importing("import \"package://pkg.ushd.ca/dill@0.32.0#/dill.pkl\" as dill\nimage = \"busybox\"\n"), "shared.pkl", 1, tooOld},
-		// The shared file may do without a version, and the template may not.
-		"template, no version": {map[string]string{
-			"compose.pkl":  "amends \"template.pkl\"\nimport \"shared.pkl\"\nconfig { name = \"app\"; services { [\"web\"] = shared.web } }\n",
-			"template.pkl": "\namends \"dill:schema\"\n",
-			"shared.pkl":   "import \"dill:schema\" as dill\nweb: dill.Service = new { image = \"busybox\" }\n"}, "template.pkl", 2, noSchema},
+		// A recipe without a version does not take the check from the others.
+		"shared, recipe without a version": {map[string]string{
+			"compose.pkl": "amends \"dill:schema\"\nimport \"shared.pkl\"\nconfig { name = \"app\"; services { [\"web\"] { image = shared.image } } }\n",
+			"shared.pkl":  "import \"dill:schema@0.44.0\" as dill\nimage = \"busybox\"\n"}, "shared.pkl", 1, tooNew},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := confinedIn(t, test.files)
@@ -132,7 +137,7 @@ func TestShortNamesReachNothingElse(t *testing.T) {
 	asRelease(t, "v0.43.0")
 	for _, uri := range []string{"dill:/etc/hosts", "dill:../secret.pkl", "dill:schema@0.43.0/../x", "dill:https://example.org/x.pkl", "dill:schema@0.43.0?x"} {
 		c := confinedIn(t, map[string]string{"compose.pkl": short("0.43.0") + "import \"" + uri + "\" as x\nconfig { name = x.name; services {} }\n"})
-		if _, err := c.Load(t.Context(), filepath.Join(c.Root, "compose.pkl")); err == nil || !strings.Contains(err.Error(), "full version of Dill") {
+		if _, err := c.Load(t.Context(), filepath.Join(c.Root, "compose.pkl")); err == nil || !strings.Contains(err.Error(), "Dill has only dill:schema") {
 			t.Errorf("%s: %v", uri, err)
 		}
 	}

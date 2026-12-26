@@ -21,18 +21,18 @@ const readerCommand = "read-dill-names"
 // modules are what the short names stand for.
 var modules = map[string]string{"schema": "dill.pkl", "restic": "restic.pkl", "rclone": "rclone.pkl"}
 
-var shortName = regexp.MustCompile(`^` + scheme + `:([a-z]+)@([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})$`)
+var shortName = regexp.MustCompile(`^` + scheme + `:([a-z]+)(?:@([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}))?$`)
 
 // Pkl runs the program that evaluates again, as the reader. It is answered here
 // and not in main, so that every program with Dill in it is one: another would
 // begin its own work anew, and a test binary all of its tests.
 func init() {
-	if len(os.Args) != 4 || os.Args[1] != readerCommand {
+	if len(os.Args) != 3 || os.Args[1] != readerCommand {
 		return
 	}
 	name, version, _ := strings.Cut(os.Args[2], "@")
 	UseRelease(name, "v"+version)
-	if err := answer(os.Stdin, os.Stdout, os.Args[3] == "strict"); err != nil {
+	if err := answer(os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "reading a dill: name:", err)
 		os.Exit(1)
 	}
@@ -40,52 +40,29 @@ func init() {
 }
 
 // readerOption is the option that has Pkl ask this program for the short names.
-// Pkl starts it only for a recipe that uses one. strict is as for module.
-func readerOption(strict bool) (string, error) {
+// Pkl starts it only for a recipe that uses one.
+func readerOption() (string, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return "", fmt.Errorf("this program's own path: %w", err)
 	}
 	quoted := "'" + strings.ReplaceAll(self, "'", `'\''`) + "'"
-	mode := "types"
-	if strict {
-		mode = "strict"
-	}
-	return fmt.Sprintf("--external-module-reader=%s=%s %s %s@%s %s", scheme, quoted, readerCommand, program, release, mode), nil
+	return fmt.Sprintf("--external-module-reader=%s=%s %s %s@%s", scheme, quoted, readerCommand, program, release), nil
 }
 
-// module is the text of the module that a short name stands for.
-//
-// dill:schema without a version is for files that take only types from it, and so
-// belong to the recipe that imports them. What amends it fails when its output is
-// made; strict refuses the name itself, which has Pkl name the file and the line.
-func module(uri string, strict bool) (string, error) {
+// module is the text of the module that a short name stands for. Without a
+// version that is the schema of whichever program reads it.
+func module(uri string) (string, error) {
 	m := shortName.FindStringSubmatch(uri)
-	if m == nil {
-		if uri == scheme+":schema" && !strict {
-			return standIn(modules["schema"]) + fmt.Sprintf("output { text = throw(#\"%s\"#) }\n", needsVersion("schema")), nil
+	if m == nil || modules[m[1]] == "" {
+		return "", fmt.Errorf("Dill has only %s:schema, %[1]s:restic and %[1]s:rclone, each as it is or with a full version, as in %s.", scheme, URI())
+	}
+	if m[2] != "" {
+		if why := whyUnreadable(m[2]); why != "" {
+			return "", errors.New(why)
 		}
-		name, _, _ := strings.Cut(strings.TrimPrefix(uri, scheme+":"), "@")
-		return "", errors.New(needsVersion(name))
 	}
-	file := modules[m[1]]
-	if file == "" {
-		return "", fmt.Errorf("Dill has no %s:%s, only %[1]s:schema, %[1]s:restic and %[1]s:rclone.", scheme, m[1])
-	}
-	if why := whyUnreadable(m[2]); why != "" {
-		return "", errors.New(why)
-	}
-	return standIn(file), nil
-}
-
-// needsVersion says which line to write in place of a short name without a full
-// version.
-func needsVersion(name string) string {
-	line := fmt.Sprintf("amends %q", URI())
-	if name != "schema" && modules[name] != "" {
-		line = fmt.Sprintf("import %q as %s", scheme+":"+name+"@"+Version(), name)
-	}
-	return "This needs the full version of Dill it is written for: " + line
+	return standIn(modules[m[1]]), nil
 }
 
 // The messages of Pkl's external readers: each is an array of its code and a map.
@@ -99,7 +76,7 @@ const (
 )
 
 // answer answers Pkl until it closes the reader.
-func answer(in io.Reader, out io.Writer, strict bool) error {
+func answer(in io.Reader, out io.Writer) error {
 	r := bufio.NewReader(in)
 	for {
 		code, fields, err := readMessage(r)
@@ -122,7 +99,7 @@ func answer(in io.Reader, out io.Writer, strict bool) error {
 			reply = append(reply, readModuleResponse, 0x83)
 			reply = append(appendText(reply, "requestId"), fields["requestId"].raw...)
 			reply = append(appendText(reply, "evaluatorId"), fields["evaluatorId"].raw...)
-			if text, err := module(fields["uri"].text, strict); err != nil {
+			if text, err := module(fields["uri"].text); err != nil {
 				reply = appendText(appendText(reply, "error"), err.Error())
 			} else {
 				reply = appendText(appendText(reply, "contents"), text)

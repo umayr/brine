@@ -26,7 +26,8 @@ Unknown properties and duplicate keys are errors. A recipe may have `local` valu
 - From **0.33.0** up to the program's own version: read, and a deployed stack stays as it is.
 - Newer: refused with "Written for Dill 0.45. This is 0.43: upgrade Dill."
 - Older: refused. Change it to the version the message names, then check the plan.
-- No version, or half of one: refused with the line to write.
+
+`dill:schema` without a version works too, and means the schema of whichever Dill reads the recipe. Write the version anyway: only then can an older Dill say that the recipe was written for a newer one, instead of naming a field it does not know.
 
 New settings work with an old version, but only in a Dill that has them: raise the version when you use one.
 
@@ -38,7 +39,7 @@ The long address `package://pkg.ushd.ca/dill@0.43.0#/dill.pkl` means exactly the
 
 Files written for different versions, by short name or long address, work together: all get the same schema. Every version that the recipe or a file it imports names must be one this Dill reads, also in an import that nothing uses.
 
-**Pieces to import**: values, functions and types. Such a file belongs to the recipe that imports it, so it may leave the version out.
+**Pieces to import**: values, functions and types. Such a file belongs to the recipe that imports it, so it can do without a version.
 
 ```pkl
 // shared/web.pkl
@@ -67,7 +68,7 @@ config {
 }
 ```
 
-**A template to amend**: a recipe with parts left to fill in. It names the version, and what amends it does not.
+**A template to amend**: a recipe with parts left to fill in. Its version is that of the recipes that amend it.
 
 ```pkl
 // shared/site.pkl

@@ -15,6 +15,9 @@ func TestBothNamesOfTheSchema(t *testing.T) {
 			t.Errorf("%s: %s", line, got)
 		}
 	}
+	if !AmendsDill("amends \"dill:schema\"\n\nconfig {}\n") {
+		t.Error("not a stack without a version")
+	}
 	if !strings.HasPrefix(SchemaURI, "dill:schema@") {
 		t.Error(SchemaURI)
 	}

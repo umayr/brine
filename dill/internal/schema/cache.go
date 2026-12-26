@@ -74,24 +74,18 @@ func Evaluate(path string, command []string, run func(from Source, command []str
 	if command[0] == "eval" && slices.ContainsFunc(builtOn.FindAllStringSubmatch(string(text), -1), func(m []string) bool { return !ownName.MatchString(m[1]) }) {
 		// An evaluation passes over an import that nothing uses, whatever version
 		// that names. All else is for the evaluation to say.
-		if report, unreadable, err := c.run([]string{"analyze", "imports"}, false, run); unreadable {
+		if report, unreadable, err := c.run([]string{"analyze", "imports"}, run); unreadable {
 			return report, err
 		}
 	}
-	report, _, err := c.run(command, false, run)
-	if err != nil && strings.Contains(report, "\n"+needsVersion("schema")) {
-		// Pkl reads what a recipe amends before what it imports, so this ends at
-		// the line that amends.
-		report, _, err = c.run(command, true, run)
-	}
+	report, _, err := c.run(command, run)
 	return report, err
 }
 
 // run has do run Pkl until no file names a version that the cache could have and
 // does not. unreadable is whether it ended at one that this program cannot read.
-// strict refuses a short name without a version everywhere.
-func (c *cache) run(command []string, strict bool, do func(Source, []string) (string, error)) (report string, unreadable bool, err error) {
-	reader, err := readerOption(strict)
+func (c *cache) run(command []string, do func(Source, []string) (string, error)) (report string, unreadable bool, err error) {
+	reader, err := readerOption()
 	if err != nil {
 		return "", false, err
 	}
