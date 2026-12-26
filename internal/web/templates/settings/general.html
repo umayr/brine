@@ -56,7 +56,7 @@
   <section aria-labelledby="api-heading">
     <h2 id="api-heading" class="ui-section-title">API access</h2>
     {{if .Managed.APIToken}}
-    {{template "ui/row" (dict "For" "general-regenerate" "Label" "API token" "Help" "For your scripts: it may do all that an owner may. It is shown only when it is made, so make a new one if you lost it.")}}
+    {{template "ui/row" (dict "For" "general-regenerate" "Group" true "Label" "API token" "Help" "For your scripts: it may do all that an owner may. It is shown only when it is made, so make a new one if you lost it.")}}
       <button class="ui-button ui-button-outline" id="general-regenerate" type="button" aria-describedby="general-regenerate-help" disabled>Regenerate</button>
       <span id="general-api-status" role="status"></span>
       {{template "general-secret" (dict "ID" "general-token" "What" "the token")}}

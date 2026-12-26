@@ -57,6 +57,7 @@ test.beforeAll(async ({ browser }) => {
   await page.goto(`${base}/settings/catalogs`);
   await page.getByLabel('Git URL').fill(repo);
   await page.getByRole('button', { name: 'Add catalog' }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Add catalog' }).click();
   await expect(page.getByText(repo).first()).toBeVisible();
   for (const [theme, width] of variants) {
     const name = `newer-${theme}-${width}`;
