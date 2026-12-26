@@ -205,7 +205,7 @@ func (h *settingsPages) alertSave(w http.ResponseWriter, r *http.Request) {
 	if private {
 		audit.NoteOption(r.Context(), "private-network")
 	}
-	_, err := h.Webhooks.SaveAlertDestination(r.Context(), webhooks.AlertInput{ID: chi.URLParam(r, "id"), Name: f.Get("name"), Kind: f.Get("kind"), Address: f.Get("address"), Key: f.Get("key"), Private: private, Kinds: f["kinds"], Stacks: f["stacks"], Groups: f["groups"], Origin: browserOrigin(r)})
+	_, err := h.Webhooks.SaveAlertDestination(r.Context(), webhooks.AlertInput{ID: chi.URLParam(r, "id"), Name: f.Get("name"), Kind: f.Get("kind"), Address: f.Get("address"), Key: f.Get("key"), Private: private, Mail: webhooks.MailInput{Port: f.Get("port"), Encryption: f.Get("encryption"), User: f.Get("user"), From: f.Get("from"), To: f.Get("to")}, Kinds: f["kinds"], Stacks: f["stacks"], Groups: f["groups"], Origin: browserOrigin(r)})
 	if err != nil {
 		h.alertError(w, err)
 		return

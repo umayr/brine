@@ -8,6 +8,7 @@
 <input type="checkbox" class="ui-switch" id="{{$private}}" name="private" aria-describedby="{{$private}}-help"{{if .Private}} checked{{end}}>
 {{template "ui/row-end"}}
 {{template "alert-key" (dict "ID" $key "Label" "Access token" "Saved" .Saved "Optional" true)}}
+{{else if eq .Kind "email"}}{{template "alert-mail" .}}
 {{else if eq .Kind "pushover"}}
 {{template "alert-key" (dict "ID" $address "Name" "address" "Label" "User key" "Saved" .Saved)}}
 {{template "alert-key" (dict "ID" $key "Label" "API token" "Saved" .Saved)}}
@@ -19,3 +20,35 @@
 {{define "alert-key"}}{{template "ui/row" (dict "For" .ID "Label" .Label "Help" "Not shown again.")}}
 <input class="ui-input" id="{{.ID}}" type="password" name="{{or .Name "key"}}" aria-describedby="{{.ID}}-help" {{if .Saved}}placeholder="Unchanged"{{else if .Optional}}placeholder="Optional"{{else}}required{{end}} maxlength="{{if .Long}}2048{{else}}512{{end}}" autocomplete="new-password">
 {{template "ui/row-end"}}{{end}}
+{{/* alert-mail: the rows of an e-mail destination. The connection is folded away unless it was changed. */ -}}
+{{define "alert-mail"}}{{$server := printf "%s-address" .ID}}{{$user := printf "%s-user" .ID}}{{$key := printf "%s-key" .ID}}{{$from := printf "%s-from" .ID}}{{$to := printf "%s-to" .ID}}{{$more := printf "%s-connection" .ID}}{{$encryption := printf "%s-encryption" .ID}}{{$port := printf "%s-port" .ID}}{{$private := printf "%s-private" .ID}}
+{{$m := .Mail}}{{$name := ""}}{{$sender := ""}}{{$recipients := ""}}{{$number := ""}}{{$how := "starttls"}}{{with $m}}{{$name = .User}}{{$sender = .From}}{{$recipients = .ToList}}{{$number = .PortField}}{{$how = .Encryption}}{{end}}
+{{$open := or .Private $number (ne $how "starttls")}}
+{{template "ui/row" (dict "For" $server "Label" "Mail server")}}
+<input class="ui-input ui-mono" id="{{$server}}" name="address" {{if not .Saved}}required{{else}}value="{{.Address}}"{{end}} placeholder="smtp.example.com" maxlength="253" autocomplete="off" autocapitalize="none" spellcheck="false">
+{{template "ui/row-end"}}
+{{template "ui/row" (dict "For" $user "Label" "User name" "Help" "Leave the user name and password empty for a server that asks for no sign-in.")}}
+<input class="ui-input" id="{{$user}}" name="user" value="{{$name}}" aria-describedby="{{$user}}-help" maxlength="320" autocomplete="off" autocapitalize="none" spellcheck="false">
+{{template "ui/row-end"}}
+{{template "alert-key" (dict "ID" $key "Label" "Password" "Saved" (ne $name "") "Optional" true)}}
+{{template "ui/row" (dict "For" $from "Label" "From")}}
+<input class="ui-input" id="{{$from}}" type="email" name="from" value="{{$sender}}" required maxlength="254" autocomplete="off">
+{{template "ui/row-end"}}
+{{template "ui/row" (dict "For" $to "Label" "To" "Help" "Several addresses are separated by commas.")}}
+<input class="ui-input" id="{{$to}}" type="email" multiple name="to" value="{{$recipients}}" aria-describedby="{{$to}}-help" required maxlength="4096" autocomplete="off">
+{{template "ui/row-end"}}
+{{template "ui/opens" (dict "ID" $more "Text" "Connection" "Open" $open)}}
+<div id="{{$more}}"{{if not $open}} hidden{{end}}>
+{{template "ui/row" (dict "For" $encryption "Label" "Encryption")}}
+<select class="ui-select" id="{{$encryption}}" name="encryption" autocomplete="off">
+  <option value="starttls"{{if eq $how "starttls"}} selected{{end}}>STARTTLS</option><option value="tls"{{if eq $how "tls"}} selected{{end}}>TLS from the start</option><option value="none"{{if eq $how "none"}} selected{{end}}>None, this machine only</option>
+</select>
+{{template "ui/row-end"}}
+{{template "ui/row" (dict "For" $port "Label" "Port" "Help" "Left empty: 587 with STARTTLS, 465 with TLS, 25 with none.")}}
+<input class="ui-input ui-mono" id="{{$port}}" name="port" value="{{$number}}" placeholder="Usual" aria-describedby="{{$port}}-help" inputmode="numeric" maxlength="5" autocomplete="off">
+{{template "ui/row-end"}}
+{{template "ui/row" (dict "For" $private "Label" "On this machine or a private network" "Help" "The server may then have a private or loopback address. Nothing is sent to a public one.")}}
+<input type="checkbox" class="ui-switch" id="{{$private}}" name="private" aria-describedby="{{$private}}-help"{{if .Private}} checked{{end}}>
+{{template "ui/row-end"}}
+</div>
+{{end}}
