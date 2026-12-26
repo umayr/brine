@@ -1,30 +1,40 @@
-{{define "stack-update-rule-line"}}
-<div id="stack-update-rule" class="stack-update-rule">
-  <span>By itself: <span data-update-rule>{{if .Rule}}{{.Rule.Text}}{{if .Wait}}; waits {{.Wait}} day{{if ne .Wait 1}}s{{end}}{{if not .Rule.WaitDays}}, as in Settings{{end}}{{end}}{{else}}off{{end}}</span></span>
-  {{with .Group}}<span class="stack-help" data-update-rule-group>from the group <bdi>{{.}}</bdi></span>{{end}}
-  {{if .GroupsUnread}}<span class="stack-help">The stack's groups cannot be read.</span>{{end}}
-  {{if .Choices}}<span class="stack-help" data-update-rule-choices>This stack is in more than one group with a rule{{if not .Rule}}, so it has none until you choose{{end}}: {{range $i, $c := .Choices}}{{if $i}}, {{end}}<bdi>{{$c.Name}}</bdi>{{end}}.</span>
-    {{if .CanOwn}}<form class="stack-rule-choice" hx-post="/web/stacks/{{.Stack}}/update-rule/group" hx-target="#stack-update-rule" hx-swap="outerHTML" hx-disabled-elt="find button">{{range .Choices}}{{if not .Chosen}}<button type="submit" name="group" value="{{.ID}}" class="ui-button ui-button-outline ui-button-xs">Use the rule from {{.Name}}</button>{{end}}{{end}}</form>{{end}}{{end}}
-  {{with .Off}}<span class="stack-help">{{.}}</span>{{end}}
-  {{with .Idle}}<span class="stack-help" data-update-rule-idle>{{.}}</span>{{end}}
-  {{range .Waiting}}<span class="stack-help stack-update-waiting" data-update-waiting>{{.Service}}: {{with .Tag}}<span class="stack-mono">{{.}}</span>{{else}}a newer image{{end}}, first seen <span class="relative-time"><time data-relative datetime="{{.Since.Format "2006-01-02T15:04:05Z07:00"}}">{{.Since.Format "2006-01-02 15:04 UTC"}}</time><span class="exact-time" hidden>{{.Since.Format "2006-01-02 15:04 UTC"}}</span></span>, waits until <time datetime="{{.Until.Format "2006-01-02T15:04:05Z07:00"}}">{{.Until.Format "2006-01-02 15:04 UTC"}}</time>
-    {{if .Tag}}{{if $.CanOwn}}<form data-change-version hx-post="/web/stacks/{{$.Stack}}/version" hx-target="#stack-version-result" hx-swap="innerHTML" hx-disabled-elt="find button"><input type="hidden" name="service" value="{{.Service}}"><input type="hidden" name="tag" value="{{.Tag}}"><button type="submit" class="ui-button ui-button-ghost ui-button-xs" aria-label="Update {{.Service}} to {{.Tag}} now">Update now</button></form>{{end}}
-    {{else if $.CanRun}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" data-press="host-update-button" aria-label="Update {{.Service}} now">Update now</button>{{end}}</span>{{end}}
-  {{with .LastWhy}}<span class="stack-help" data-update-rule-last>{{.}}{{with $.Last}} <span class="relative-time"><time data-relative datetime="{{.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}{{if and $.CanOwn $.Last}}{{if eq $.Last.Status "unknown"}} Inspect the target, then mark it in <a href="/settings/webhooks#unresolved">unresolved requests</a>.{{end}}{{end}}</span>{{end}}
-  {{if and .CanOwn (or .Rule (not .Off))}}<details class="stack-update-rule-edit"{{if .Error}} open{{end}}>
-    <summary class="ui-button ui-button-ghost ui-button-xs" aria-label="Edit when this stack updates by itself"{{if .Saved}} autofocus{{end}}>Edit</summary>
-    <form hx-post="/web/stacks/{{.Stack}}/update-rule" hx-target="#stack-update-rule" hx-swap="outerHTML" hx-disabled-elt="find button">
-      {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}{{end}}
-      {{if .Group}}<p class="stack-help">Saving gives this stack its own rule, in place of the group's.</p>{{end}}
-      {{if .Tags}}<p class="stack-help">What each tag can take: {{range $i, $t := .Tags}}{{if $i}} {{end}}<span data-rule-tag><bdi>{{$t.Service}}</bdi> <span class="stack-mono">{{$t.Tag}}</span>: {{$t.Text}}.</span>{{end}}</p>
-      {{else}}<p class="stack-help">Which steps its tags can take is not known until Brine has deployed the stack.</p>{{end}}
-      {{template "ui/update-rule-fields" .}}
-      <p class="stack-help">An update starts in these hours, saves data first when the stack file says how, and one under way is not cut off. Patch and minor also change the stack file. A major version is always yours to make.</p>
-      <div class="ui-actions"><button type="submit" class="ui-button ui-button-primary ui-button-sm">Save</button>{{if and .Rule (not .Group)}}<button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-post="/web/stacks/{{.Stack}}/update-rule/off" hx-target="#stack-update-rule" hx-swap="outerHTML" hx-disabled-elt="this">Turn off</button>{{end}}</div>
-    </form>
-  </details>{{end}}
-</div>
-{{end}}
+{{/* How a stack is updated, as a web.updateRuleView: its fact under the stack's name, which opens to all there is to say
+     of it, and the form in the dialog of Change. A save answers with both. */ -}}
+{{define "stack-update-rule-line"}}<dd id="stack-update-rule"{{if .OOB}} hx-swap-oob="true"{{end}}>
+  {{if or .Rule .Unread .Choices .GroupsUnread}}{{template "ui/opens-start" (dict "ID" "stack-update-more" "Attr" (attr "data-update-rule" ""))}}<span class="ui-word ui-word-{{.Level}}">{{.Line}}</span></button>{{else}}<span data-update-rule>{{.Line}}</span>{{end}}
+  {{if .CanOwn}}<button type="button" class="ui-button ui-button-link" data-dialog-open="stack-updates-dialog" aria-label="Change updates">Change</button>{{end}}
+  <div class="stack-fact-more" id="stack-update-more" hidden>
+    {{with .Rule}}<p data-update-rule-text>{{.Text}}{{if $.Wait}}; waits {{$.Wait}} day{{if ne $.Wait 1}}s{{end}}{{if not .WaitDays}}, as in Settings{{end}}{{end}}</p>{{end}}
+    {{with .Group}}<p data-update-rule-group>From the group <bdi>{{.}}</bdi></p>{{end}}
+    {{if .GroupsUnread}}<p>The stack's groups cannot be read.</p>{{end}}
+    {{if .Choices}}<p data-update-rule-choices>In more than one group with a rule{{if not .Rule}}, so it has none until you choose{{end}}: {{range $i, $c := .Choices}}{{if $i}}, {{end}}<bdi>{{$c.Name}}</bdi>{{end}}.</p>{{end}}
+    {{if .Unread}}<p>{{.Off}}</p>{{end}}
+    {{with .Idle}}<p data-update-rule-idle>{{.}}</p>{{end}}
+    {{range .Waiting}}<p data-update-waiting>{{.Service}}: {{with .Tag}}<span class="stack-mono">{{.}}</span>{{else}}a newer image{{end}}, first seen <span class="relative-time"><time data-relative datetime="{{.Since.Format "2006-01-02T15:04:05Z07:00"}}">{{.Since.Format "2006-01-02 15:04 UTC"}}</time><span class="exact-time" hidden>{{.Since.Format "2006-01-02 15:04 UTC"}}</span></span>, waits until <time datetime="{{.Until.Format "2006-01-02T15:04:05Z07:00"}}">{{.Until.Format "2006-01-02 15:04 UTC"}}</time>
+      {{if .Tag}}{{if $.CanOwn}}{{template "stack-change-version" (dict "Stack" $.Stack "Service" .Service "Tag" .Tag "Text" "Update now" "Aria" (printf "Update %s to %s now" .Service .Tag))}}{{end}}
+      {{else if $.CanRun}}<button type="button" class="ui-button ui-button-link" data-press="host-update-button" aria-label="Update {{.Service}} now">Update now</button>{{end}}</p>{{end}}
+    {{with .LastWhy}}<p data-update-rule-last>{{.}}{{with $.Last}} <span class="relative-time"><time data-relative datetime="{{.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}{{if and $.CanOwn $.Last}}{{if eq $.Last.Status "unknown"}} Inspect the target, then mark it in <a href="/settings/webhooks#unresolved">unresolved requests</a>.{{end}}{{end}}</p>{{end}}
+  </div>
+</dd>{{end}}
+
+{{define "stack-update-rule-form"}}<div id="stack-update-rule-form"{{if .Saved}} data-saved{{end}}>
+  {{if .Error}}{{template "ui/alert" (dict "Level" "wrong" "Role" "alert" "Text" .Error)}}{{end}}
+  {{if .Choices}}<form class="stack-rule-choice" hx-post="/web/stacks/{{.Stack}}/update-rule/group" hx-target="#stack-update-rule-form" hx-swap="outerHTML" hx-disabled-elt="find button">{{range .Choices}}{{if not .Chosen}}<button type="submit" name="group" value="{{.ID}}" class="ui-button ui-button-outline ui-button-sm">Use the rule from {{.Name}}</button>{{end}}{{end}}</form>{{end}}
+  {{if and .Off (not .Rule)}}<p class="ui-dialog-text">{{.Off}}</p>
+  {{else}}<form hx-post="/web/stacks/{{.Stack}}/update-rule" hx-target="#stack-update-rule-form" hx-swap="outerHTML" hx-disabled-elt="find button">
+    {{if .Group}}<p class="ui-dialog-text">Saving gives this stack its own rule, in place of the group's.</p>{{end}}
+    <div class="stack-update-rule-edit">{{template "ui/update-rule-fields" .}}</div>
+    <p class="stack-help">An update starts in these hours, saves data first when the stack file says how, and one under way is not cut off. Patch and minor also change the stack file. A major version is always yours to make.</p>
+    {{template "ui/opens" (dict "ID" "stack-rule-tags" "Text" "What its tags can take")}}
+    <div id="stack-rule-tags" class="stack-help" hidden>{{range .Tags}}<p data-rule-tag><bdi>{{.Service}}</bdi> <span class="stack-mono">{{.Tag}}</span>: {{.Text}}.</p>{{else}}<p>Not known until Brine has deployed the stack.</p>{{end}}</div>
+    <div class="ui-dialog-actions">{{if and .Rule (not .Group)}}<button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/update-rule/off" hx-target="#stack-update-rule-form" hx-swap="outerHTML" hx-disabled-elt="this">Turn off</button>{{end}}<button type="submit" class="ui-button ui-button-primary">Save</button></div>
+  </form>{{end}}
+</div>{{end}}
+
+{{/* stack-change-version writes an offered version into the stack file; its plan follows (stack-page.js). Stack, Service,
+     Tag, Text, Aria. */ -}}
+{{define "stack-change-version"}}<form data-change-version hx-post="/web/stacks/{{.Stack}}/version" hx-target="#stack-version-result" hx-swap="innerHTML" hx-disabled-elt="find button"><input type="hidden" name="service" value="{{.Service}}"><input type="hidden" name="tag" value="{{.Tag}}"><button type="submit" class="ui-button ui-button-link" aria-label="{{.Aria}}">{{.Text}}</button></form>{{end}}
+
 {{/* ui/update-rule-fields: when a stack updates by itself. Data: what has a Form
      (web.updateRuleForm) and a DefaultWait. */ -}}
 {{define "ui/update-rule-fields"}}<fieldset><legend>Update</legend>{{range .Form.StepChoices}}{{template "stack-update-rule-choice" .}}{{end}}</fieldset>

@@ -1,0 +1,86 @@
+{{/* The top of a stack's page, from web.stackDetailData: its mark, its name, which opens to the facts, and its address. */ -}}
+{{define "ui/stack-head"}}{{$name := .Stack.Name}}<div class="stack-head">
+  <span class="stack-head-name" id="stack-head-name">
+    <span id="stack-state">{{template "ui/stack-head-mark" .Overview.Head}}</span>
+    <h1 class="ui-head-title">{{template "ui/opens-start" (dict "ID" "stack-facts" "Attr" (attr "data-key" "i" "aria-keyshortcuts" "i" "data-tip" "Target, source, last deploy (i)"))}}<span>{{$name}}</span></button></h1>
+  </span>
+  {{if .Address.URL}}<a class="stack-address" href="{{.Address.URL}}" target="_blank" rel="noopener noreferrer" data-key="o" data-tip="Open the app (o)">{{.Address.Text}}{{icon "external-link"}}</a>{{end}}
+</div>
+<dl class="stack-fact-grid" id="stack-facts" hidden>
+  <div><dt>Target</dt><dd id="stack-target"><a href="/hosts/{{or .Stack.Host "local"}}">{{or .HostName .LocalName}}</a>{{if and (not .Stack.Host) (ne .Target.Location "Local")}} {{.Target.Location}}{{end}}
+    {{if .HostChoices}}<button type="button" class="ui-button ui-button-link" data-dialog-open="stack-target-dialog" aria-label="Change target">Change</button>{{end}}</dd></div>
+  <div><dt>Source</dt><dd>{{if .Stack.Git}}Git · {{.Stack.Git.Branch}}{{else}}Workspace{{end}}</dd></div>
+  <div><dt>Engine</dt><dd>{{.EngineAlignment.RuntimeEngine}}</dd></div>
+  <div id="stack-deploy-facts"><dt>Deployed</dt><dd>
+    {{- with .LastDeploy}}<span data-last-deploy>{{template "ui/time" (stamp .At)}}{{with .Who}} by <bdi>{{.}}</bdi>{{end}}</span>{{else}}{{if $.Sent}}not known{{else}}never{{end}}{{end}}</dd></div>
+  {{with .Backup}}<div><dt>Backup</dt><dd id="stack-backup"><a href="/stacks/{{$name}}?tab=backups">{{with .Text}}<span class="ui-word ui-word-{{$.Backup.Level}}">{{.}}</span>{{end}}{{if not .At.IsZero}} {{template "ui/time" (stamp .At)}}{{end}}</a></dd></div>{{end}}
+  {{if .UpdateRule.Stack}}<div><dt>Updates</dt>{{template "stack-update-rule-line" .UpdateRule}}</div>{{end}}
+  {{with .Reliability}}<div><dt>Reliability</dt>{{template "stack-reliability-line" .}}</div>{{end}}
+  {{$needs := and .Stack.Approval .Stack.Approval.Required}}
+  {{if or .AutoRollbackSetting .Stack.Approval}}<div><dt>Approval</dt><dd id="stack-approval">
+    {{if .Stack.Approval}}{{template "ui/opens" (dict "ID" "stack-approval-more" "Text" (or (and $needs "On") "Off"))}}{{else}}Off{{end}}
+    {{if .AutoRollbackSetting}}<button type="button" class="ui-button ui-button-link" data-dialog-open="stack-approval-dialog" aria-label="Change approval">Change</button>{{end}}
+    {{with .Stack.Approval}}<div class="stack-fact-more" id="stack-approval-more" hidden><p>{{if .Required}}{{template "stack-approval-text" $}}{{else}}Turned off{{end}}</p><p>Set by {{.By}} {{template "ui/time" (stamp .At)}}</p></div>{{end}}</dd></div>{{end}}
+  {{if .Stack.Entrypoint}}{{if ne .Stack.Entrypoint "compose.pkl"}}<div><dt>Entrypoint</dt><dd class="stack-mono">{{.Stack.Entrypoint}}</dd></div>{{end}}{{end}}
+  {{if .NewerRecipe}}<div id="stack-recipe"><dt>Catalog</dt><dd>Newer recipe <a href="/stacks/{{$name}}/recipe" aria-label="Review the newer recipe">Review</a></dd></div>{{end}}
+  {{if .Drift}}<div id="stack-drift-fact"></div>{{end}}
+  <div><dt>Created</dt><dd>{{template "ui/time" (stamp .Stack.CreatedAt)}}</dd></div>
+  <div><dt>Activity</dt><dd><a href="/activity?stack={{$name | urlquery}}" id="stack-activity-link" aria-label="All activity for this stack">All</a></dd></div>
+</dl>
+{{if .HostChoices}}{{template "stack-target-dialog" .}}{{end}}
+{{if .CanOwn}}{{if .UpdateRule.Stack}}{{template "stack-updates-dialog" .}}{{end}}{{with .Reliability}}{{if not .Off}}{{template "stack-reliability-dialog" .}}{{end}}{{end}}{{end}}
+{{if .AutoRollbackSetting}}{{template "stack-approval-dialog" .}}{{end}}{{end}}
+
+{{define "stack-approval-text"}}Nobody applies a plan they made. Stop, start and restart stay free, and a restart reads changed secrets. An owner can turn this off. It checks who planned, not who wrote the change, and the local password and a provider account count as two people.{{if .OnePerson}} Only the local owner can sign in here, so your own plans could never be applied.{{end}}{{end}}
+
+{{define "stack-target-dialog"}}{{$name := .Stack.Name}}<dialog id="stack-target-dialog" class="ui-dialog" aria-labelledby="stack-target-title">
+  <div class="ui-dialog-panel">
+    <h2 id="stack-target-title" class="ui-dialog-title">Target</h2>
+    <p class="ui-dialog-text">This changes only where the stack deploys, not its data. It is refused while the stack has containers on its current target.</p>
+    <form hx-post="/web/stacks/{{$name}}/host" hx-target="#host-target-result" hx-swap="innerHTML">
+      {{template "ui/row" (dict "For" "host-target" "Label" "Deploys to")}}<select id="host-target" name="host" class="ui-select"><option value=""{{if not .Stack.Host}} selected{{end}}>{{.LocalName}}</option>{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>{{template "ui/row-end"}}
+      <div id="host-target-result" role="status"></div>
+      <div class="ui-dialog-actions">{{if .Movable}}<a class="ui-button ui-button-ghost ui-dialog-hint" id="stack-move-link" href="/stacks/{{$name}}/move">Move with its data</a>{{end}}<button type="button" class="ui-button ui-button-ghost" data-dialog-close>Cancel</button><button type="submit" class="ui-button ui-button-primary">Set target</button></div>
+    </form>
+  </div>
+</dialog>{{end}}
+
+{{define "stack-updates-dialog"}}<dialog id="stack-updates-dialog" class="ui-dialog" aria-labelledby="stack-updates-title">
+  <div class="ui-dialog-panel">
+    <h2 id="stack-updates-title" class="ui-dialog-title">Updates</h2>
+    {{with .Updates}}{{template "stack-updates" .}}{{end}}
+    {{template "stack-update-rule-form" .UpdateRule}}
+    {{if .AutoRollbackSetting}}<form id="auto-rollback" class="stack-dialog-part" hx-post="/web/stacks/{{.Stack.Name}}/auto-rollback" hx-trigger="change" hx-target="#auto-rollback-result" hx-swap="innerHTML" hx-sync="this:drop"
+      data-tell="auto-rollback-result" data-tell-busy="Saving…"
+      data-tell-lost="Whether the setting was saved is unknown. Reload before relying on it."
+      data-tell-failed="The setting may not be saved. Reload before relying on it.">
+      {{template "ui/row" (dict "For" "auto-rollback-on" "Label" "Roll back a failed automatic deploy" "Help" "For Git auto-deploy, incoming triggers and schedules. The old containers are put back; data is not restored. If the host cannot roll back this deploy, nothing is deployed. Every automatic deploy also deletes expired snapshots, for good, where the stack file has a remove command.")}}<input type="checkbox" class="ui-switch" id="auto-rollback-on" name="auto_rollback" aria-describedby="auto-rollback-on-help"{{if .Stack.AutoRollback}} checked{{end}}>{{template "ui/row-end"}}
+      <div id="auto-rollback-result" role="status"></div>
+    </form>{{end}}
+  </div>
+  <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>
+</dialog>{{end}}
+
+{{define "stack-reliability-dialog"}}<dialog id="stack-reliability-dialog" class="ui-dialog" aria-labelledby="stack-reliability-title">
+  <div class="ui-dialog-panel">
+    <h2 id="stack-reliability-title" class="ui-dialog-title">Reliability</h2>
+    {{if .CanHold}}<div class="stack-dialog-part"><p class="ui-dialog-text">After a reboot this stack may start before its storage is there.</p><button type="button" class="ui-button ui-button-outline ui-button-sm" data-dialog-close data-stack-action data-host-plan-button data-hold-storage hx-post="/web/stacks/{{.Stack}}/host/plan" hx-vals='{"action":"up","recreate":"on"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}'>Hold until storage is there</button></div>{{end}}
+    {{template "stack-reliability-form" .}}
+  </div>
+  <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>
+</dialog>{{end}}
+
+{{define "stack-approval-dialog"}}{{$needs := and .Stack.Approval .Stack.Approval.Required}}<dialog id="stack-approval-dialog" class="ui-dialog" aria-labelledby="stack-approval-title">
+  <div class="ui-dialog-panel">
+    <h2 id="stack-approval-title" class="ui-dialog-title">{{if $needs}}Stop needing a second person{{else}}Need a second person{{end}}</h2>
+    <p class="ui-dialog-text">{{template "stack-approval-text" .}}</p>
+    <form hx-post="/web/stacks/{{.Stack.Name}}/approval/{{if $needs}}off{{else}}on{{end}}" hx-swap="none" hx-disabled-elt="find button[type=submit]"
+      data-tell="approval-result" data-tell-busy=""
+      data-tell-lost="Whether the setting was saved is unknown. Reload before relying on it."
+      data-tell-answer>
+      {{if and $needs .ApprovalPassword}}{{template "ui/row" (dict "For" "approval-password" "Label" "Owner password")}}<input class="ui-input" id="approval-password" name="password" type="password" autocomplete="current-password" required>{{if .Person}}<a class="ui-button ui-button-ghost" href="/login/oidc?again=1&amp;next=/stacks/{{.Stack.Name}}">Sign in again</a>{{end}}{{template "ui/row-end"}}{{end}}
+      <div id="approval-result" role="alert"></div>
+      <div class="ui-dialog-actions"><button type="button" class="ui-button ui-button-ghost" data-dialog-close>Cancel</button><button type="submit" class="ui-button ui-button-primary">{{if $needs}}Turn off{{else}}Turn on{{end}}</button></div>
+    </form>
+  </div>
+</dialog>{{end}}

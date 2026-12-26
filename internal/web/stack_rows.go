@@ -24,11 +24,13 @@ const (
 	levelWaiting = "waiting"
 	// levelReading is a host that has not answered yet.
 	levelReading = "reading"
+	// levelRunning is something under way, with nothing wrong.
+	levelRunning = "running"
 	levelOff     = "off"
 	levelOK      = "ok"
 )
 
-var levelRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelReading: 1, levelWaiting: 2, levelOff: 3, levelOK: 4}
+var levelRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelReading: 1, levelWaiting: 2, levelRunning: 2, levelOff: 3, levelOK: 4}
 
 // stackPip is one container of a stack: run, warn, err, stop, unknown or stale
 // (last reported by a host that does not answer).

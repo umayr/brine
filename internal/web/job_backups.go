@@ -225,6 +225,36 @@ func (h *backupPages) readStackBackup(ctx context.Context, stack *store.Stack) (
 	return h.stackBackupOf(ctx, stack, *t)
 }
 
+// backupFact is a stack's last backup as a fact under its name: when, and in
+// words what is wrong or not known.
+type backupFact struct {
+	Level, Text string
+	At          time.Time
+}
+
+func (h *backupPages) fact(ctx context.Context, stack *store.Stack) *backupFact {
+	if h.Webhooks == nil {
+		return nil
+	}
+	b, err := h.readStackBackup(ctx, stack)
+	if err != nil {
+		return &backupFact{Level: levelUnknown, Text: "Not known"}
+	}
+	if b == nil {
+		return nil
+	}
+	if sev, kind, _, at, ok := stackBackupConcern(*b, time.Now()); ok {
+		return &backupFact{Level: noticeLevel(sev, kind), Text: capitalize(strings.TrimPrefix(strings.TrimPrefix(kind, "Backup "), "backup ")), At: at}
+	}
+	if b.Last == nil {
+		return &backupFact{Level: levelOff, Text: "None yet"}
+	}
+	if tone, label, _ := backupResult(b.Last); tone != "ok" {
+		return &backupFact{Level: levelRunning, Text: label, At: b.Last.CreatedAt}
+	}
+	return &backupFact{At: b.Last.CreatedAt}
+}
+
 func (h *backupPages) stackBackupOf(ctx context.Context, stack *store.Stack, t webhooks.Trigger) (*stackBackup, error) {
 	last, err := h.Webhooks.LastBackup(ctx, t.ID)
 	if err != nil {
@@ -262,6 +292,7 @@ type backupPanel struct {
 	Stack string
 	// Off says why backups cannot be shown or set; nothing else is then known.
 	Off      string
+	Unread   bool // Off because the records could not be read
 	Notice   string
 	Error    string
 	Schedule *webhooks.Trigger
@@ -272,7 +303,6 @@ type backupPanel struct {
 	// Last is nil when no run is recorded.
 	Last            *webhooks.IncomingRequest
 	Tone, Label     string
-	Why             string
 	ConcernKind     string
 	ConcernReason   string
 	ConcernTone     string
@@ -317,7 +347,7 @@ func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stac
 	if h.Webhooks == nil {
 		p.Off = backupsOff
 	} else if b, err := h.readStackBackup(r.Context(), stack); err != nil {
-		p.Off = "The backup schedule and its records cannot be read, so nothing is known about backups."
+		p.Off, p.Unread = "The backup schedule and its records cannot be read, so nothing is known about backups.", true
 	} else {
 		if p.CanOwn() {
 			p.Jobs = h.deploys.knownJobs(stack.Name)
@@ -327,7 +357,7 @@ func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stac
 			p.Schedule, p.Job, p.At, p.Zone, p.MaxAge = &t, t.Job, t.Schedule.At, t.Schedule.Zone, t.MaxAgeHours
 			if b.Last != nil {
 				p.Last = b.Last
-				p.Tone, p.Label, p.Why = backupResult(b.Last)
+				p.Tone, p.Label, _ = backupResult(b.Last)
 				p.BlockedByUnsure = b.Last.Status == "unknown" || b.Last.Reason == "schedule_busy"
 			}
 			if sev, kind, why, _, ok := stackBackupConcern(*b, time.Now()); ok {

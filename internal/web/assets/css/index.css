@@ -27,7 +27,6 @@
 @import "./components/menu.css" layer(components);
 @import "./components/meta.css" layer(components);
 @import "./components/statusline.css" layer(components);
-@import "./components/versions.css" layer(components);
 @import "./components/dialog.css" layer(components);
 @import "./components/palette.css" layer(components);
 @import "./components/kbd.css" layer(components);

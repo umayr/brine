@@ -17,7 +17,7 @@ import (
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-// Settings, Reliability, and a stack's own choice on its Details. An owner's
+// Settings, Reliability, and a stack's own choice on its page. An owner's
 // browser session sets both.
 
 type reliabilitySettingsData struct {
@@ -77,7 +77,7 @@ func reliabilityProblem(err error) string {
 	return "The settings could not be saved. Nothing was changed."
 }
 
-// stackReliability is what a stack's Details say of it.
+// stackReliability is what a stack's page says of it.
 type stackReliability struct {
 	Stack string
 	Off   string // why it cannot be told or set
@@ -91,6 +91,31 @@ type stackReliability struct {
 	Since time.Time
 	// CanHold offers to recreate the stack so that it waits for its storage.
 	CanHold bool
+	// OOB renders the fact to replace the page's.
+	OOB bool
+	// Level and offLine are of a setting that is Off.
+	Level   string
+	offLine string
+}
+
+// Line is the setting in a few words.
+func (v stackReliability) Line() string {
+	now := v.Now()
+	restarts := "Restarts, " + strconv.Itoa(now.Tries) + " tries"
+	if now.Tries == 1 {
+		restarts = "Restarts, 1 try"
+	}
+	switch {
+	case v.Off != "":
+		return v.offLine
+	case now.Restart && now.StartHeld:
+		return restarts + "; starts with its storage"
+	case now.Restart:
+		return restarts
+	case now.StartHeld:
+		return "Starts with its storage"
+	}
+	return "Off"
 }
 
 func (v stackReliability) Now() webhooks.Reliability { return v.All.Over(v.Own) }
@@ -115,18 +140,18 @@ func (v stackReliability) OnOff(on bool) string { return onOff(on) }
 func (h *updatePages) stackReliabilityOf(ctx context.Context, st *store.Stack) stackReliability {
 	v := stackReliability{Stack: st.Name, may: mayOfContext(ctx)}
 	if h.Webhooks == nil {
-		v.Off = "Brine starts and restarts nothing by itself: it is not started with --webhooks-enabled."
+		v.Off, v.offLine, v.Level = "Brine starts and restarts nothing by itself: it is not started with --webhooks-enabled.", "Off", levelOff
 		return v
 	}
 	var err, ownErr error
 	v.All, err = h.Webhooks.Reliability(ctx)
 	v.Own, ownErr = h.Webhooks.StackReliability(ctx, webhooks.StackID(st.Name, st.CreatedAt))
 	if err != nil || ownErr != nil {
-		v.Off = "The setting cannot be read, so Brine starts and restarts nothing by itself."
+		v.Off, v.offLine, v.Level = "The setting cannot be read, so Brine starts and restarts nothing by itself.", "Not known", levelUnknown
 		return v
 	}
 	if h.readOnlyHost(ctx, st) {
-		v.Off = "Not done: the agent on this stack's host has no deploy access."
+		v.Off, v.offLine, v.Level = "The agent on this stack's host has no deploy access, so nothing is started or restarted.", "Not done", levelWrong
 	}
 	v.Waits, v.Since = h.Deploys.Waits(st)
 	return v
@@ -185,7 +210,7 @@ func (h *updatePages) saveStackReliability(w http.ResponseWriter, r *http.Reques
 		audit.Failed(w)
 	}
 	v := h.stackReliabilityOf(r.Context(), st)
-	v.Error, v.Saved = problem, problem == ""
+	v.Error, v.Saved, v.OOB = problem, problem == "", true
 	h.render(w, "stack-reliability", v)
 }
 

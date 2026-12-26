@@ -1,12 +1,11 @@
+{{/* What the last check for newer images came to, as a web.updateView, in the dialog of Updates. The rows of the containers
+     name what is newer. */ -}}
 {{define "stack-updates"}}
-<div id="stack-updates" class="stack-updates" role="status">
-  {{if .Available}}{{template "ui/state" (dict "Tone" "warn" "Mark" "waiting" "Label" "update available")}}<span>{{range $i, $s := .Available}}{{if $i}}, {{end}}{{$s}}{{end}}</span>
-  {{else if not .Known}}<span>Updates: not known{{if not .Note}}, {{if .Enabled}}not checked since the last deploy{{else}}checks are off{{end}}{{end}}</span>
-  {{else if not (or .Unclear .Pinned)}}<span>{{if .Current}}No newer images{{else}}Updates: nothing running to check{{end}}</span>{{end}}
-  {{range .Pinned}}{{template "ui/state" (dict "Tone" "warn" "Mark" "waiting" "Label" "pin outdated")}}<span>{{.Service}}: the tag has a newer image. Update will not fetch it; edit the digest in the stack file to</span><code class="stack-mono stack-break">{{.Digest}}</code><button type="button" class="ui-button ui-button-ghost ui-button-xs" data-copy="{{.Digest}}" aria-label="Copy the new digest of {{.Service}}"><span>Copy</span></button>{{end}}
-  {{range $i, $s := .Unclear}}{{if or $i $.Available $.Pinned}}{{end}}<span>{{$s.Service}}: cannot tell, {{$s.Reason}}</span>{{end}}
-  {{with .Note}}<span>{{.}}</span>{{end}}
-  {{with .Checked}}<span>checked <span class="relative-time"><time data-relative datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>{{end}}
-  {{if .MayCheck}}<button type="button" id="stack-updates-check" class="ui-button ui-button-ghost ui-button-xs" hx-post="/web/stacks/{{.Stack}}/updates" hx-target="#stack-updates" hx-swap="outerHTML" hx-disabled-elt="this">{{icon "refresh-cw"}}<span>Check now</span></button>{{end}}
+<div id="stack-updates" class="stack-dialog-part stack-updates" role="status">
+  <span>{{if .Note}}<span class="ui-word ui-word-unknown">Check failed</span> {{.Note}}
+  {{- else if .Known}}{{if or .Available .Newer .Pinned}}Newer: {{range $i, $s := .Found}}{{if $i}}, {{end}}{{$s}}{{end}}{{else if .Current}}Nothing newer{{else}}Nothing running to check{{end}}{{if .Unclear}}. Not known: {{range $i, $s := .Unclear}}{{if $i}}, {{end}}{{$s.Service}} ({{$s.Reason}}){{end}}{{end}}
+  {{- else if .Enabled}}Not checked since the last deploy{{else}}Checks are off{{end}}</span>
+  {{with .Checked}}<span class="stack-help">checked {{template "ui/time" (stamp .)}}</span>{{end}}
+  {{if .MayCheck}}<button type="button" id="stack-updates-check" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{.Stack}}/updates" hx-target="#stack-updates" hx-swap="outerHTML" hx-disabled-elt="this">Check now</button>{{end}}
 </div>
 {{end}}
