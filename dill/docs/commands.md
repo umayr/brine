@@ -4,7 +4,7 @@
 dill [global flags] <command> [command flags] [services]
 ```
 
-With no command, Dill runs `up`. Put command flags before service names: parsing stops at the first one (`job` also takes them after the name).
+`dill` alone prints the help and changes nothing. Put command flags before service names: parsing stops at the first one (`job` also takes them after the name).
 
 ## Global flags
 
