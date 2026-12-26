@@ -48,9 +48,13 @@ func (h *Host) Plan(ctx context.Context, request Request) (Plan, error) {
 	}
 	plan, _, known := actionSteps(request.Action)
 	if !known {
-		return Plan{}, &Error{Reason: ReasonInvalidRequest, Detail: "unknown action"}
+		return Plan{}, errUnknownAction()
 	}
 	return plan(h, ctx, request)
+}
+
+func errUnknownAction() error {
+	return &Error{Reason: ReasonUnsupported, Detail: "this version knows up, stop, down, rm, teardown, start, restart, job and recover only"}
 }
 
 // actionSteps is what plans an action and what applies it. It is the one list of

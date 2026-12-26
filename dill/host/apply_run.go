@@ -50,7 +50,7 @@ func (h *Host) Apply(ctx context.Context, request ApplyRequest, events func(Even
 	case !requestIDPattern.MatchString(request.RequestID):
 		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "RequestID is 32 lowercase hexadecimal characters"}
 	case !known:
-		return Result{}, &Error{Reason: ReasonUnsupported, Detail: "this version applies up, stop, down, rm, teardown, start, restart, job and recover only"}
+		return Result{}, errUnknownAction()
 	case r.Stack == "" || request.Digest == "":
 		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "Stack and Digest are required"}
 	case r.Draft:
