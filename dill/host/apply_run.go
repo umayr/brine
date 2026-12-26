@@ -45,10 +45,11 @@ var requestIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 // for the last call to return.
 func (h *Host) Apply(ctx context.Context, request ApplyRequest, events func(Event)) (res Result, err error) {
 	r := request.Request
+	_, apply, known := actionSteps(r.Action)
 	switch {
 	case !requestIDPattern.MatchString(request.RequestID):
 		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "RequestID is 32 lowercase hexadecimal characters"}
-	case r.Action != Up && !removes(r.Action) && !starts(r.Action) && r.Action != Job && r.Action != Recover:
+	case !known:
 		return Result{}, &Error{Reason: ReasonUnsupported, Detail: "this version applies up, stop, down, rm, teardown, start, restart, job and recover only"}
 	case r.Stack == "" || request.Digest == "":
 		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "Stack and Digest are required"}
@@ -94,11 +95,11 @@ func (h *Host) Apply(ctx context.Context, request ApplyRequest, events func(Even
 	}
 	defer images()
 	defer func() {
-		// A panic in run unwinds run's own defers first, so the qualified
+		// A panic unwinds the action's own defers first, so the qualified
 		// journal's lock and the secrets lock are already released when it is
 		// recorded here; the request's own lock and the stack's are held until
 		// Close. That is harmless: Deploy recovers the panics of its goroutines,
-		// and a panic in run itself comes before Start, so the outcome is
+		// and a panic outside them comes before Start, so the outcome is
 		// declined. Its value is neither kept nor logged: it can hold
 		// configuration.
 		if value := recover(); value != nil {
@@ -106,7 +107,7 @@ func (h *Host) Apply(ctx context.Context, request ApplyRequest, events func(Even
 			res, err = a.finish(ctx, &dag.PanicError{})
 		}
 	}()
-	res, err = a.run(ctx)
+	res, err = apply(a, ctx)
 	if res.Outcome == OutcomeSucceeded && a.ev != nil {
 		a.noteCommands()
 	}
@@ -219,21 +220,9 @@ func (a *applyRun) text(err error) string {
 	return detail(err.Error(), a.ev.values)
 }
 
-// run is steps 2 to 14.
-func (a *applyRun) run(ctx context.Context) (Result, error) {
+// runUp is steps 2 to 14 of an up.
+func (a *applyRun) runUp(ctx context.Context) (Result, error) {
 	h, r := a.h, a.req.Request
-	if starts(r.Action) {
-		return a.runStart(ctx)
-	}
-	if r.Action == Recover {
-		return a.runRecover(ctx)
-	}
-	if r.Action == Job {
-		return a.runJob(ctx)
-	}
-	if r.Action != Up {
-		return a.runRemoval(ctx)
-	}
 	ev, err := h.evaluate(ctx, r)
 	if err != nil {
 		return a.finish(ctx, err)
