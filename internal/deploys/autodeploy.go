@@ -146,7 +146,7 @@ func (s *Service) AutoDeployGit(ctx context.Context, name string) (AutoDeployRes
 	if err != nil {
 		return out, err
 	}
-	if !s.AutoDeploys(stack) || s.git == nil {
+	if !s.AutoDeploys(stack) {
 		return out, ErrAutoDeployOff
 	}
 	// Before anything is pulled. It is not a failure: the move turns it off.

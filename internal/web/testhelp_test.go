@@ -38,11 +38,11 @@ func newHandler(t testing.TB, d Deps) *Handler {
 		d.Auth, err = auth.New(auth.Config{NoAuth: true})
 		fail(err)
 	}
-	if d.Git == nil {
-		d.Git = git.New()
-	}
 	if d.DataDir == "" {
 		d.DataDir = t.TempDir()
+	}
+	if d.Git == nil {
+		d.Git = git.Open(d.DataDir)
 	}
 	d.Agent = hosttest.Local(t, d.Agent, d.Stacks, d.DataDir)
 	if d.Deploys == nil {

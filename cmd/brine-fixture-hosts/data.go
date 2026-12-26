@@ -69,7 +69,7 @@ func fixtureHosts(d *web.Deps, history bool) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	lab, err := hosttest.NewLab(root)
+	lab, err := hosttest.NewLab(root, release)
 	if err != nil {
 		return nil, err
 	}
@@ -85,8 +85,6 @@ func fixtureHosts(d *web.Deps, history bool) (func(), error) {
 	if err := lab.Restart(); err != nil {
 		return fail(err)
 	}
-
-	lab.Manager().SetBrineVersion(release)
 
 	const backfill, step = 180, 5 * time.Second
 	outdated := describe("Debian 13", 4, 8*gib, engDocker, "27.4.0", "eng-attic")

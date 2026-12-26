@@ -75,8 +75,7 @@ func TestTheUpgradeCommandKeepsTheAgentsChoices(t *testing.T) {
 // and the refusal is logged once however often the agent comes back.
 func TestAnAgentOfAnotherVersionIsRefusedAtConnect(t *testing.T) {
 	t.Parallel()
-	m, log, url := ownManager(t, OwnEngine{ID: ownID})
-	m.SetBrineVersion("v0.17.0")
+	m, log, url := ownManager(t, OwnEngine{ID: ownID}, "v0.17.0")
 	agentDir := t.TempDir()
 	old := describing(docker, "docker:ELSEWHERE", "edge-box")
 	old.AgentVersion = "v0.9.0"
@@ -112,8 +111,7 @@ func TestAnAgentOfAnotherVersionIsRefusedAtConnect(t *testing.T) {
 // Upgrading the agent clears the refusal and the host is used again.
 func TestAnUpgradedAgentIsAccepted(t *testing.T) {
 	t.Parallel()
-	m, _, url := ownManager(t, OwnEngine{ID: ownID})
-	m.SetBrineVersion("v0.17.0")
+	m, _, url := ownManager(t, OwnEngine{ID: ownID}, "v0.17.0")
 	agentDir := t.TempDir()
 	old := describing(docker, "docker:ELSEWHERE", "edge-box")
 	old.AgentVersion = "v0.9.0"
@@ -153,12 +151,11 @@ func (g *gatedHost) Describe(ctx context.Context, in *agentapi.DescribeRequest) 
 func TestWithOnlyAVersionAHostWaitsForItsFirstDescribe(t *testing.T) {
 	t.Parallel()
 	log := &testLog{t: t}
-	m, err := Open(t.TempDir(), "example/brine:test", log.logf)
+	m, err := Open(t.TempDir(), Options{Image: "example/brine:test", Version: "v0.17.0", Logf: log.logf})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(m.Close)
-	m.SetBrineVersion("v0.17.0")
 	ts := httptest.NewServer(&swapServer{h: m})
 	t.Cleanup(ts.Close)
 	current := describing(docker, "docker:ELSEWHERE", "edge-box")

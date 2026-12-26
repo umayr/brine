@@ -230,12 +230,9 @@ func (a *Authenticator) EnableLimitedTokens(dir string) error {
 }
 
 // SetStacks is startup-only: how to tell when the stack of a name was made.
-// Without it a token limited to chosen stacks reaches none.
-func (a *Authenticator) SetStacks(made func(name string) (time.Time, error)) {
-	if a != nil {
-		a.stackMade = made
-	}
-}
+// Without it a token limited to chosen stacks reaches none. It is not given to
+// New, as Brine reads its sign-in before it opens the stacks.
+func (a *Authenticator) SetStacks(made func(name string) (time.Time, error)) { a.stackMade = made }
 
 // changeLimitedLocked is changePeopleLocked for the limited tokens.
 func (a *Authenticator) changeLimitedLocked(change func(*storedLimited) error) error {
