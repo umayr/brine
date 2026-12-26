@@ -100,7 +100,7 @@ func (p *PodmanEngine) ListComposeMounts(ctx context.Context) ([]ComposeMount, e
 			continue
 		}
 		// The list gives only where a container's mounts are.
-		data, err := containers.Inspect(p.operationContext(ctx), c.ID, nil)
+		data, err := p.inspectListed(ctx, c.ID)
 		if podmanNotFound(err) {
 			continue // gone since the list, so it writes nothing
 		}

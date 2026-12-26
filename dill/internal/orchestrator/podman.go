@@ -61,6 +61,22 @@ func (p *PodmanEngine) listVolumes(ctx context.Context, opts *podmanvolumes.List
 	}
 }
 
+// podmanContainerTries bounds how often a container is inspected again.
+const podmanContainerTries = 10
+
+// inspectListed inspects a container of a list. When another program removes it
+// while Podman reads it, Podman says "no such container" as a server error, so
+// it is read again: one that is gone is then podmanNotFound.
+func (p *PodmanEngine) inspectListed(ctx context.Context, id string) (*define.InspectContainerData, error) {
+	for try := 1; ; try++ {
+		data, err := containers.Inspect(p.operationContext(ctx), id, nil)
+		var apiErr *errorhandling.ErrorModel
+		if try == podmanContainerTries || podmanNotFound(err) || !errors.As(err, &apiErr) || apiErr.Because != define.ErrNoSuchCtr.Error() {
+			return data, err
+		}
+	}
+}
+
 type PodmanEngine struct {
 	conn      context.Context
 	socket    string
