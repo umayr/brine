@@ -143,8 +143,9 @@ func (p *readOnlyProbe) ListComposeContainers(context.Context, string) ([]orches
 // TestProbeCoversEveryMutator keeps the no-mutation evidence honest: any new
 // Engine method must be classified as a read or be recorded by the probe.
 func TestProbeCoversEveryMutator(t *testing.T) {
+	t.Parallel()
 	reads := map[string]bool{"ImageExists": true, "LocalImageID": true, "ImageHealthTest": true, "IsReady": true, "ServiceStatus": true, "Logs": true,
-		"InspectConfig": true, "ListStack": true, "ListStacks": true, "ListStackVolumes": true, "ListStackNetworks": true, "Close": true,
+		"InspectConfig": true, "ListStack": true, "ListStacks": true, "NetworkConsumers": true, "ListStackVolumes": true, "ListStackNetworks": true, "Close": true,
 		"TaggedImages": true, "RunState": true, "ImageUser": true, "WaitJob": true, "InspectJob": true, "ListJobs": true,
 		"StateMarkers": true, "Identity": true, "HostIdentity": true, "EngineName": true, "CLIEndpoint": true, "DiagnosticVersion": true,
 		"InspectVolume": true, "InspectNetwork": true, "ListSnapshotMarkers": true, "VolumeState": true, "NetworkState": true,
@@ -367,6 +368,7 @@ func TestCutoverJSONFailureIsJSON(t *testing.T) {
 }
 
 func TestCutoverExitCodeMapping(t *testing.T) {
+	t.Parallel()
 	if exitCodeFor(errCutoverActionRequired) != 3 || exitCodeFor(fmt.Errorf("wrapped: %w", errCutoverActionRequired)) != 3 {
 		t.Fatal("errCutoverActionRequired must exit 3")
 	}

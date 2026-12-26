@@ -13,8 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/protobuf/encoding/protojson"
-
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/runs"
@@ -71,6 +69,7 @@ func newLimitedRig(t *testing.T) *proposeRig {
 }
 
 func TestALimitedTokenReachesNoRouteThatIsNotListed(t *testing.T) {
+	t.Parallel()
 	rig := newLimitedRig(t)
 	routes := walkRoutes(t, rig.s)
 	for route := range limitedTokenRoutes {
@@ -125,6 +124,7 @@ func TestALimitedTokenReachesNoRouteThatIsNotListed(t *testing.T) {
 }
 
 func TestListsLeaveOutWhatIsNotTheTokens(t *testing.T) {
+	t.Parallel()
 	rig := newLimitedRig(t)
 	member := func(name string) runs.Member {
 		made := rig.bound(name)[0].Made
@@ -177,24 +177,19 @@ func TestListsLeaveOutWhatIsNotTheTokens(t *testing.T) {
 
 // What stops a port can be another stack's container.
 func TestAPlanNamesNoOtherStacksContainer(t *testing.T) {
+	t.Parallel()
 	rig := newLimitedRig(t)
 	plan := &agentapi.DeployPlan{Checks: &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{
 		{Id: "port.available", Status: "fail", Resource: &agentapi.DeployResource{Kind: "port", Name: "0.0.0.0:80/tcp"}, Detail: "other-web publishes it", Remedy: "stop other-web"},
 		{Id: "bind.source", Status: "fail", Detail: "/srv/app is not there"},
 	}}}
-	sent, err := protojson.Marshal(plan)
-	if err != nil {
-		t.Fatal(err)
-	}
+	rig.host.checks = plan.Checks
 	for name, c := range map[string]struct {
 		token string
 		named bool
 	}{"chosen": {rig.limited("ci", auth.RightPlan, "app"), false}, "all": {rig.limited("ci-all", auth.RightPlan), true}, "owner": {rig.ownerToken, true}} {
-		var got string
-		r := withToken(c.token, "GET", "/api/stacks/app/plan")
-		rig.authn.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-			got = string(planShown(r.Context(), sent, plan))
-		})).ServeHTTP(httptest.NewRecorder(), r)
+		w := rig.do(c.token, "GET", "/api/stacks/app/plan", nil)
+		got := w.Body.String()
 		if strings.Contains(got, "other-web") != c.named || !strings.Contains(got, "/srv/app") || !strings.Contains(got, "0.0.0.0:80/tcp") || !strings.Contains(got, "fail") {
 			t.Errorf("%s: %s", name, got)
 		}
@@ -204,6 +199,7 @@ func TestAPlanNamesNoOtherStacksContainer(t *testing.T) {
 // A token never stands in for the second person, nor for one who has read what
 // an agent wrote.
 func TestALimitedTokenApprovesNothing(t *testing.T) {
+	t.Parallel()
 	rig := newLimitedRig(t)
 	rig.host.outcome, rig.host.images = "succeeded", &agentapi.PlanImages{}
 	token := rig.limited("ci", auth.RightDeploy, "app")
@@ -220,6 +216,7 @@ func TestALimitedTokenApprovesNothing(t *testing.T) {
 }
 
 func TestTheTokenFormMakesALimitedToken(t *testing.T) {
+	t.Parallel()
 	rig := newLimitedRig(t)
 	create := func(form url.Values) *httptest.ResponseRecorder {
 		form.Set("role", "limited")

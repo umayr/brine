@@ -12,6 +12,7 @@ import (
 // Deleting a stack deletes its schedules and triggers. One whose stack is gone
 // already is named as such, so that it can be deleted.
 func TestDeletedStackKeepsNoTriggers(t *testing.T) {
+	t.Parallel()
 	s := webhookServer(t)
 	ctx := t.Context()
 	save := func(name, stackID string) webhooks.Trigger {

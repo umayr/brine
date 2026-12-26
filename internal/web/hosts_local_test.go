@@ -38,6 +38,7 @@ func localEngineHandler(t *testing.T, eng containerListEngine) *Handler {
 
 // Without Brine's own agent the row is what one container listing observed.
 func TestThisMachineRow(t *testing.T) {
+	t.Parallel()
 	row, body := thisMachineRow(t, localEngineHandler(t, containerListEngine{}))
 	for _, want := range []string{`data-href="/containers"`, ">this host<", "Docker", "unix:///synthetic/docker.sock", "ui-mark-ok", `aria-label="Connected"`, `href="/containers"`, "stacks on Brine&#39;s own host cannot deploy"} {
 		if !strings.Contains(row, want) {
@@ -52,6 +53,7 @@ func TestThisMachineRow(t *testing.T) {
 }
 
 func TestThisMachineIsNeverAssumedReachable(t *testing.T) {
+	t.Parallel()
 	row, _ := thisMachineRow(t, localEngineHandler(t, containerListEngine{err: errors.New("private engine detail")}))
 	if !strings.Contains(row, "ui-mark-wrong") || !strings.Contains(row, ">engine unavailable<") || strings.Contains(row, "Connected") || strings.Contains(row, "private engine detail") {
 		t.Fatalf("unavailable engine: %s", row)

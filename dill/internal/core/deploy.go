@@ -150,10 +150,14 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	}
 	defer d.opened.Close()
 	phases := []func(context.Context) error{d.authorize, d.review, d.pull, d.decide}
-	if !d.DryRun {
+	if d.DryRun {
+		phases = append(phases, func(ctx context.Context) error { // refuses what up would
+			return d.reading(ctx, d.prepareNamespaceReplacement)
+		})
+	} else {
 		phases = append(phases,
 			d.preflight, d.observe, // the last that can refuse with the stack untouched
-			d.removeOrphans, d.detachConsumers, d.apply)
+			d.takeAway, d.apply, d.forgetJobs)
 	}
 	for _, phase := range phases {
 		if err := phase(ctx); err != nil {
@@ -182,9 +186,12 @@ type deployment struct {
 	jobs     *jobRun
 	saves    *snapshotRun
 	orphans  *orchestrator.RemovalIntent
-	// consumers are removed before the owner of their network is replaced.
-	consumers *orchestrator.RemovalIntent
-	clock     *dag.Clock // of apply
+	// consumers are removed before the owner of their network is replaced or
+	// pruned; detachEarly says that one of those owners is an orphan.
+	consumers   *orchestrator.RemovalIntent
+	detachEarly bool
+	orphanOrder *dag.RemovalOrder // of the orphans that use one another's network
+	clock       *dag.Clock        // of apply
 
 	mu      sync.Mutex
 	created []string // services
@@ -442,7 +449,7 @@ func (d *deployment) pull(ctx context.Context) error {
 		for name, s := range always {
 			group.Go(func() (err error) {
 				if d.RecoverPanics {
-					defer dag.Recover(&err)
+					defer dag.Recover(name, &err)
 				}
 				if err := d.run.Pull(ctx, name, s); err != nil {
 					return fmt.Errorf("service %q: pulling %s: %w", name, s.Image, err)
@@ -588,8 +595,7 @@ func (d *deployment) observe(ctx context.Context) error {
 		if err := orchestrator.CheckSnapshotIdle(ctx, d.opened, d.Stack, idle...); err != nil {
 			return err
 		}
-		d.consumers, d.run.NetworkOwners, err = prepareNamespaceReplacement(ctx, d.engine, d.Stack, d.own, d.plan)
-		return err
+		return d.prepareNamespaceReplacement(ctx)
 	})
 }
 
@@ -598,10 +604,19 @@ func (d *deployment) observe(ctx context.Context) error {
 func (d *deployment) removeOrphans(ctx context.Context) error {
 	var errs []error
 	for _, r := range d.orphans.Resources {
+		// One whose consumer stayed stays too.
+		if err := d.orphanOrder.Check(r.Service); err != nil {
+			errs = append(errs, err)
+			continue
+		}
 		if d.Progress != nil {
 			d.Progress(strings.TrimPrefix(r.Name, d.Stack+"_"), "removing orphan")
 		}
-		errs = append(errs, dag.RemoveWhole(ctx, d.engine, d.orphans, r))
+		err := dag.RemoveWhole(ctx, d.engine, d.orphans, r)
+		if err != nil {
+			d.orphanOrder.KeepPrerequisites(r.Service)
+		}
+		errs = append(errs, err)
 	}
 	return errors.Join(errs...)
 }

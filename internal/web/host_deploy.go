@@ -524,12 +524,11 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	var secret *secretfiles.Error
 	var refusedHost *hosts.RefusedError
 	var source *hostdeploy.SourceError
+	var timeout *hostdeploy.TimeoutError
 	_, held := hostdeploy.HeldReason(err)
 	switch {
 	case errors.Is(err, hostdeploy.ErrNeedsApproval):
 		n.Title = "Waiting for approval"
-		n.Text = approvalWhy(err) + " Nothing was sent."
-	case errors.Is(err, hostdeploy.ErrApprovalOff):
 		n.Text = approvalWhy(err) + " Nothing was sent."
 	case held != "":
 		n.Text = sentence(held) + ". Nothing was sent."
@@ -559,9 +558,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		}
 		n.Diagnostics = append(n.Diagnostics, checkLines(refused.Refusal.GetChecks())...)
 		n.Detail = refused.Refusal.GetDetail()
-		// Which image is gone, or what the request got wrong, is in Dill's words
-		// alone, so they are not folded away.
-		if reason := refused.Refusal.GetReason(); (reason == "image_unavailable" || reason == "invalid_request") && n.Detail != "" {
+		// Which image is gone, what holds a container's name, or what the request
+		// got wrong is in Dill's words alone, so they are not folded away.
+		if reason := refused.Refusal.GetReason(); slices.Contains([]string{"image_unavailable", "invalid_request", "ownership_conflict"}, reason) && n.Detail != "" {
 			n.Text += ". " + sentence(n.Detail)
 			n.Detail = ""
 		}
@@ -588,6 +587,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		// asked: this is not a failed call.
 		n.Title, n.Tone = "The source cannot be read", "err"
 		n.Text = safeError(source) + ". Nothing was sent."
+	case errors.Is(err, deploys.ErrSource):
+		n.Title, n.Tone = "The source cannot be read", "err"
+		n.Text = sentence(safeError(err)) + ". Nothing was sent."
 	case errors.As(err, &refusedHost):
 		n.Title, n.Tone = "Host refused", "err"
 		n.Text = refusedHost.Reason + " Nothing was sent."
@@ -615,18 +617,11 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		if unreadable := (*hostdeploy.UnreadableError)(nil); errors.As(err, &unreadable) {
 			n.Text = "Cannot read " + strings.Join(unreadable.Files, ", ") + ". It may be a request that is not resolved, so Brine will not deploy this stack until it can be read or is removed."
 		}
-	case errors.Is(err, hostdeploy.ErrEngineChanged), errors.Is(err, hostdeploy.ErrVariables), errors.Is(err, hostdeploy.ErrNeedsTakeOver),
-		errors.Is(err, hostdeploy.ErrFilesChanged), errors.Is(err, hostdeploy.ErrBindingsChanged),
-		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed),
-		errors.Is(err, hostdeploy.ErrConfirmStack),
-		errors.Is(err, hostdeploy.ErrStackGone), errors.Is(err, hostdeploy.ErrJobName),
-		errors.Is(err, hostdeploy.ErrRollbackAction), errors.Is(err, hostdeploy.ErrRecoverChoice), errors.Is(err, hostdeploy.ErrNothingToRecover),
-		errors.Is(err, hostdeploy.ErrSnapshotGone),
-		errors.Is(err, hostdeploy.ErrImageMissing), errors.Is(err, hostdeploy.ErrNotUnknown), errors.Is(err, hostdeploy.ErrForeignSnapshot),
-		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest), errors.Is(err, hostdeploy.ErrHostBusy),
-		errors.Is(err, hostdeploy.ErrRemovalRequest),
-		errors.Is(err, hostdeploy.ErrDeleteDataRequest),
-		errors.Is(err, hostdeploy.ErrRemoveServicesRequest), errors.Is(err, hostdeploy.ErrRecreateRequest), errors.Is(err, hostdeploy.ErrOwnerOnly):
+	case errors.Is(err, hostdeploy.ErrNotReviewed):
+		n.Text = sentence(err.Error()) + ". Nothing was sent now."
+	case errors.As(err, &timeout):
+		n.Title, n.Text = planTimeoutTitles[timeout.Phase], "Nothing was planned; try again."
+	case errors.As(err, new(*hostdeploy.NotSent)):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:

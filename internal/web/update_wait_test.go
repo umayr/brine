@@ -108,6 +108,7 @@ func offered(changes []webhooks.UpdateChange) (out []string) {
 }
 
 func TestARuleWaitsForAVersionToBeOut(t *testing.T) {
+	t.Parallel()
 	r, svc := waitRig(t)
 	// Checked while no rule waits, which records when this was first seen.
 	r.host.UpdateState = agentapi.UpdateState_UPDATE_STATE_AVAILABLE
@@ -182,6 +183,7 @@ func TestARuleWaitsForAVersionToBeOut(t *testing.T) {
 // The newest version that has waited is taken: an earlier offer, asked about
 // again, while the newest is too new.
 func TestARuleTakesTheNewestThatHasWaited(t *testing.T) {
+	t.Parallel()
 	r, _ := waitRig(t)
 	testutil.OK(t, r.handler.Deploys.Updates().SetDefaultWait(3))
 	r.post("/web/stacks/web/update-rule", waitForm)
@@ -218,6 +220,7 @@ func TestARuleTakesTheNewestThatHasWaited(t *testing.T) {
 // Of the same tags only what has waited is pulled, and a tag that moved since
 // the check is left.
 func TestAWaitedUpdateOfTheSameTag(t *testing.T) {
+	t.Parallel()
 	r, _ := waitRig(t)
 	testutil.OK(t, r.handler.Deploys.Updates().SetDefaultWait(3))
 	r.post("/web/stacks/web/update-rule", waitForm)
@@ -262,6 +265,7 @@ func TestAWaitedUpdateOfTheSameTag(t *testing.T) {
 }
 
 func TestTheDefaultWaitIsTheOwnersToSet(t *testing.T) {
+	t.Parallel()
 	r, _ := waitRig(t)
 	checker := r.handler.Deploys.Updates()
 	const at = "/settings/updates"

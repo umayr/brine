@@ -137,6 +137,15 @@ func (n *deliveryNetwork) dialContext(ctx context.Context, network, address stri
 }
 
 func NewDeliveryClient(allowedCIDRs []string) (*http.Client, error) {
+	n, e := newDeliveryNetwork(allowedCIDRs)
+	if e != nil {
+		return nil, e
+	}
+	return n.client(), nil
+}
+
+// newDeliveryNetwork is the public addresses and the allowed private ones.
+func newDeliveryNetwork(allowedCIDRs []string) (*deliveryNetwork, error) {
 	n := &deliveryNetwork{}
 	for _, raw := range allowedCIDRs {
 		p, e := netip.ParsePrefix(raw)
@@ -158,7 +167,7 @@ func NewDeliveryClient(allowedCIDRs []string) (*http.Client, error) {
 		}
 		n.allowed = append(n.allowed, p)
 	}
-	return n.client(), nil
+	return n, nil
 }
 
 func (n *deliveryNetwork) client() *http.Client {

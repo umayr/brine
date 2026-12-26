@@ -7,6 +7,7 @@ import (
 )
 
 func TestParentInterfaceIsUnknownWhereItCannotBeSeen(t *testing.T) {
+	t.Parallel()
 	cfg := &config.DillConfig{Networks: []config.NetworkDeclaration{{Name: "lan", Ownership: config.NetworkManaged, Parent: "eth0"}}}
 	create := []Change{{Resource: Resource{Kind: Network, Name: "app_lan"}, Verb: VerbCreate}}
 	if got := parentChecks(cfg, "app", create, false); len(got) != 1 || got[0].ID != CheckParentInterface || got[0].Status != CheckUnknown {

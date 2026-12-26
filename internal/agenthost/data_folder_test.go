@@ -23,6 +23,7 @@ func (o ownMounts) InspectContainer(context.Context, string) (*engine.ContainerI
 // A review that would mount from a data folder the engine has elsewhere fails
 // a check; one that cannot tell does not.
 func TestUnseenDataFolder(t *testing.T) {
+	t.Parallel()
 	mount := func(source, destination string) engine.MountAttachment {
 		return engine.MountAttachment{Source: source, Destination: destination}
 	}
@@ -65,6 +66,7 @@ func TestUnseenDataFolder(t *testing.T) {
 // An automatic deploy applies without a review, so Apply refuses too, before
 // Dill's Apply is called.
 func TestApplyRefusesUnseenDataFolder(t *testing.T) {
+	t.Parallel()
 	client, fake, service, dir := deploying(t)
 	service.OwnDataFolder, service.Self = true, "me"
 	service.Engine = ownMounts{mounts: []engine.MountAttachment{{Source: "/var/lib/docker/volumes/brine-data/_data", Destination: "/data"}}}

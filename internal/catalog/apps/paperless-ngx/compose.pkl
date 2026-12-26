@@ -1,4 +1,4 @@
-amends "package://pkg.ushd.ca/dill@0.35.0#/dill.pkl"
+amends "dill:schema@0.35.0"
 
 config {
   name = "my-app"

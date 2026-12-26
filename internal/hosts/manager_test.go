@@ -159,6 +159,7 @@ func described(m *Manager, name string) func() bool {
 }
 
 func TestPairCallAndReconnect(t *testing.T) {
+	t.Parallel()
 	for name, start := range map[string]func(http.Handler) *httptest.Server{
 		"plain HTTP":              httptest.NewServer,
 		"self-signed certificate": httptest.NewTLSServer,
@@ -218,6 +219,7 @@ func TestPairCallAndReconnect(t *testing.T) {
 
 // A TLS proxy in front of Brine must not need any setup.
 func TestBehindTLSProxy(t *testing.T) {
+	t.Parallel()
 	m := openManager(t, t.TempDir())
 	brine := httptest.NewServer(m)
 	defer brine.Close()
@@ -229,6 +231,7 @@ func TestBehindTLSProxy(t *testing.T) {
 }
 
 func TestReadOnlyHostRefusesChanges(t *testing.T) {
+	t.Parallel()
 	m := openManager(t, t.TempDir())
 	ts := httptest.NewServer(m)
 	defer ts.Close()
@@ -266,6 +269,7 @@ func TestReadOnlyHostRefusesChanges(t *testing.T) {
 }
 
 func TestJoinCodeWorksOnceAndExpires(t *testing.T) {
+	t.Parallel()
 	m := openManager(t, t.TempDir())
 	ts := httptest.NewServer(m)
 	defer ts.Close()
@@ -294,6 +298,7 @@ func TestJoinCodeWorksOnceAndExpires(t *testing.T) {
 // Someone who takes over Brine's address, or sits in between, has another key.
 // The agent must not serve them or give them its join secret.
 func TestAgentRefusesAnotherBrine(t *testing.T) {
+	t.Parallel()
 	real, other := openManager(t, t.TempDir()), openManager(t, t.TempDir())
 	ts := httptest.NewTLSServer(other)
 	defer ts.Close()
@@ -331,6 +336,7 @@ func TestAgentRefusesAnotherBrine(t *testing.T) {
 }
 
 func TestRevokeEndsTheConnectionForGood(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	m := openManager(t, dir)
 	ts := httptest.NewServer(m)
@@ -364,6 +370,7 @@ func TestRevokeEndsTheConnectionForGood(t *testing.T) {
 // Running a second command on a paired host changes its name and access
 // without pairing it twice.
 func TestSecondCommandUpdatesTheHost(t *testing.T) {
+	t.Parallel()
 	m := openManager(t, t.TempDir())
 	ts := httptest.NewServer(m)
 	defer ts.Close()
@@ -385,6 +392,7 @@ func TestSecondCommandUpdatesTheHost(t *testing.T) {
 }
 
 func TestNewConnectionReplacesTheOldOne(t *testing.T) {
+	t.Parallel()
 	m := openManager(t, t.TempDir())
 	ts := httptest.NewServer(m)
 	defer ts.Close()
@@ -411,6 +419,7 @@ func TestNewConnectionReplacesTheOldOne(t *testing.T) {
 
 // An old, used or mistyped command must not break a host that works.
 func TestBadSecondCommandKeepsThePairing(t *testing.T) {
+	t.Parallel()
 	m := openManager(t, t.TempDir())
 	ts := httptest.NewServer(m)
 	defer ts.Close()
@@ -451,6 +460,7 @@ func TestBadSecondCommandKeepsThePairing(t *testing.T) {
 // While nothing answers, the agent cannot tell whether a new code is bad, so it
 // must not lose the code.
 func TestNewCodeSurvivesAnOutage(t *testing.T) {
+	t.Parallel()
 	m := openManager(t, t.TempDir())
 	down := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "down", http.StatusBadGateway) })
 	server := &swapServer{h: m}
@@ -473,6 +483,7 @@ func TestNewCodeSurvivesAnOutage(t *testing.T) {
 
 // Brine accepted the host, but the agent never heard it and asks again.
 func TestLostAcceptanceCanBeRepeated(t *testing.T) {
+	t.Parallel()
 	m := openManager(t, t.TempDir())
 	code, err := agentlink.DecodeJoinCode(join(t, m, "http://brine.test", "nas", readOnly))
 	if err != nil {
@@ -500,6 +511,7 @@ func TestLostAcceptanceCanBeRepeated(t *testing.T) {
 // Anyone can open connections and say nothing. That must not use up every
 // place, or fill the log.
 func TestSilentConnectionsAreLimited(t *testing.T) {
+	t.Parallel()
 	log := &testLog{t: t}
 	m, err := Open(t.TempDir(), "x", log.logf)
 	if err != nil {
@@ -557,6 +569,7 @@ type panickingWriter struct{ http.ResponseWriter }
 func (panickingWriter) Header() http.Header { panic("synthetic") }
 
 func TestPanicFreesItsPlace(t *testing.T) {
+	t.Parallel()
 	m := openManager(t, t.TempDir())
 	func() {
 		defer func() {
@@ -572,6 +585,7 @@ func TestPanicFreesItsPlace(t *testing.T) {
 }
 
 func TestReplacingALiveConnectionFromElsewhereIsLogged(t *testing.T) {
+	t.Parallel()
 	log := &testLog{t: t}
 	m, err := Open(t.TempDir(), "x", log.logf)
 	if err != nil {
@@ -597,6 +611,7 @@ func TestReplacingALiveConnectionFromElsewhereIsLogged(t *testing.T) {
 }
 
 func TestLostOrExposedKeysAreRefused(t *testing.T) {
+	t.Parallel()
 	dir, agentDir := t.TempDir(), t.TempDir()
 	m := openManager(t, dir)
 	code := join(t, m, "http://brine.test", "nas", readOnly)
@@ -630,6 +645,7 @@ func TestLostOrExposedKeysAreRefused(t *testing.T) {
 }
 
 func TestInvalidHostsAreRefused(t *testing.T) {
+	t.Parallel()
 	a, b := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	one, two := "00000000000000a1", "00000000000000b2"
 	for name, hosts := range map[string][]savedHost{
@@ -653,6 +669,7 @@ func TestInvalidHostsAreRefused(t *testing.T) {
 }
 
 func TestDamagedFilesAreKept(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"hosts.json", "brine.key"} {
 		dir := t.TempDir()
 		path := filepath.Join(dir, name)
@@ -670,6 +687,7 @@ func TestDamagedFilesAreKept(t *testing.T) {
 
 // These exact commands were run on Docker 29 and rootful Podman 6.2.
 func TestJoinCommands(t *testing.T) {
+	t.Parallel()
 	for engine, want := range map[agentapi.EngineKind]string{
 		agentapi.EngineKind_ENGINE_KIND_DOCKER: "BRINE_JOIN=CODE docker run -d --name brine-agent --restart unless-stopped --stop-timeout 200 --no-healthcheck -e BRINE_JOIN -v /var/run/docker.sock:/var/run/docker.sock -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent",
 		agentapi.EngineKind_ENGINE_KIND_PODMAN: "mkdir -p /var/lib/brine-agent && BRINE_JOIN=CODE podman run --security-opt label=disable -d --name brine-agent --restart unless-stopped --stop-timeout 200 --no-healthcheck -e BRINE_JOIN -v /run/podman:/run/podman -v /var/lib/brine-agent:/var/lib/brine-agent --entrypoint brine IMAGE agent --engine podman",
@@ -690,6 +708,7 @@ func TestJoinCommands(t *testing.T) {
 }
 
 func TestJoinCommandCanAllowConsoles(t *testing.T) {
+	t.Parallel()
 	got, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_DOCKER, agentapi.Access_ACCESS_DEPLOY, false, true, "IMAGE", "CODE", false)
 	if err != nil || !strings.HasSuffix(got, " --entrypoint brine IMAGE agent --allow-console") {
 		t.Errorf("%v %s", err, got)
@@ -707,6 +726,7 @@ func TestJoinCommandCanAllowConsoles(t *testing.T) {
 
 // This command was run as an ordinary user on rootless Podman 5.8.
 func TestRootlessPodmanJoinCommand(t *testing.T) {
+	t.Parallel()
 	const want = `mkdir -p "$HOME/brine-agent" && BRINE_JOIN=CODE podman run --security-opt label=disable -d --name brine-agent --restart unless-stopped --stop-timeout 200 --no-healthcheck -e BRINE_JOIN -v "/run/user/$(id -u)/podman:/run/user/$(id -u)/podman" -v "$HOME/brine-agent:$HOME/brine-agent" --entrypoint brine IMAGE agent --engine podman --engine-socket "/run/user/$(id -u)/podman/podman.sock" --state-dir "$HOME/brine-agent"`
 	if got, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_PODMAN, agentapi.Access_ACCESS_DEPLOY, true, false, "IMAGE", "CODE", false); err != nil || got != want {
 		t.Errorf("%v\n got %s\nwant %s", err, got, want)
@@ -721,6 +741,7 @@ func TestRootlessPodmanJoinCommand(t *testing.T) {
 }
 
 func TestCreateJoinChecksItsInput(t *testing.T) {
+	t.Parallel()
 	m := openManager(t, t.TempDir())
 	good := JoinRequest{Name: "nas", Access: readOnly, Engine: agentapi.EngineKind_ENGINE_KIND_DOCKER, BrineURL: "https://brine.example.com"}
 	for name, change := range map[string]func(*JoinRequest){
@@ -752,6 +773,7 @@ func TestCreateJoinChecksItsInput(t *testing.T) {
 // The pages wait for JoinedAt to know a command was run, so a second command
 // with the same name and access must move it and a reconnect must not.
 func TestOnlyACommandMovesJoinedAt(t *testing.T) {
+	t.Parallel()
 	m := openManager(t, t.TempDir())
 	ts := httptest.NewServer(m)
 	defer ts.Close()

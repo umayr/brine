@@ -119,6 +119,7 @@ func (f *ssoServer) entries(t *testing.T) []audit.Entry {
 }
 
 func TestProviderRoutesExistOnlyWithAProvider(t *testing.T) {
+	t.Parallel()
 	plain := newClassFixture(t)
 	without := walkRoutes(t, plain.s)
 	f := newSSOServer(t)
@@ -170,6 +171,7 @@ func TestProviderRoutesExistOnlyWithAProvider(t *testing.T) {
 }
 
 func TestPeopleAreOnlyTheOwners(t *testing.T) {
+	t.Parallel()
 	f := newSSOServer(t)
 	person, _ := f.sso(t, "u-v", "vic", "viewers")
 	viewer, deployer := f.session(t, "sso:x", auth.RoleViewer), f.session(t, "sso:y", auth.RoleDeployer)
@@ -197,6 +199,7 @@ func TestPeopleAreOnlyTheOwners(t *testing.T) {
 }
 
 func TestSignInThroughProviderOnTheServer(t *testing.T) {
+	t.Parallel()
 	f := newSSOServer(t)
 	person, w := f.sso(t, "u-v", "vic", "viewers")
 	if w.Code != http.StatusSeeOther || person.cookie == nil {

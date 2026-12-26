@@ -10,6 +10,7 @@ import (
 )
 
 func TestShutdownBoundedForUncooperativeLocalHandler(t *testing.T) {
+	t.Parallel()
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { close(entered); <-release }))

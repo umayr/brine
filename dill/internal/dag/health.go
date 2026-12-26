@@ -109,7 +109,7 @@ func resolveImages(ctx context.Context, o Options, changing []*node) error {
 		n := n
 		pulls.Go(func() (err error) {
 			if o.RecoverPanics {
-				defer Recover(&err)
+				defer Recover(n.name, &err)
 			}
 			if err := o.pullAsConfigured(pullCtx, n.name, n.svc); err != nil {
 				return fmt.Errorf("service %q: %w", n.name, err)

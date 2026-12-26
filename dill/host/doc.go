@@ -145,7 +145,7 @@
 // the engine succeeds, and its Detail says that it cannot be restored. A save
 // that is unknown keeps its tag. The tag is removed, never forced, when the
 // save fails or the snapshot expires; one left behind goes after a later
-// successful Up of the stack. A tag Dill has no record of, as after the state
+// successful Up, Stop, Down or Teardown of the stack. A tag Dill has no record of, as after the state
 // folder is lost, is never removed. An expired snapshot can still be restored
 // only while its image is on the engine by other means.
 //
@@ -441,7 +441,10 @@
 // removed and the previous ones put back, also after a cancel, which otherwise
 // leaves containers as they are. The outcome says why the update ended, and
 // [ResourceRestored] what is back. Data the new version wrote stays. If a
-// previous container cannot be put back, the outcome is unknown.
+// previous container cannot be put back, the outcome is unknown, and those that
+// are back are still [ResourceRestored]. Putting them back gets the time the
+// recipe's stop grace periods and health checks add up to: at least two
+// minutes, and beyond that at most the request's Timeout.
 //
 // The files [Recipe.ShipBinds] replaces go back with the containers. Before the
 // first is written, the content, owner and mode of each file the Up replaces or
@@ -625,9 +628,17 @@
 // it is part of what the digest binds, reads no secret file, and a Down whose
 // recipe has hooks is refused with it. Up, Start, Restart and Job never take it.
 //
-// Found by labels, with no recipe, Remove cannot keep what a running container
-// depends on: no dependency edges are known, so a stopped dependency of a
-// running service is removed. Nothing that runs is affected.
+// Down, Remove, Teardown and an up with [Request.Prune] go by the networks the
+// containers use now, whether or not the recipe still names either side: a
+// consumer is removed before the owner of its network, and Remove keeps the
+// owner of one that it leaves. A container that uses the network of one that is
+// to be removed or replaced, and is not removed or replaced with it, declines
+// the request before anything changes, with [ReasonOwnershipConflict] if it is
+// not the stack's. So does a container whose network the engine cannot read.
+//
+// Found by labels, with no recipe, Remove knows of no other dependency edges:
+// it removes a stopped dependency of a running service, unless that runs on its
+// network. Nothing that runs is affected.
 //
 // [Stop] and [Down] stop, and for Down remove, the containers of a stack. Plan
 // lists each by the ID it read, and Apply acts on those IDs only: a container

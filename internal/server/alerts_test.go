@@ -18,6 +18,7 @@ import (
 // Only the owner's browser session, with a CSRF token, changes alert
 // destinations, and no page, API answer or audit entry repeats a key.
 func TestAlertDestinationsAreWriteOnly(t *testing.T) {
+	t.Parallel()
 	s := webhookServer(t)
 	ctx := t.Context()
 	owner := (&classFixture{authn: s.Auth}).signIn(t, "admin", "fixture-only-password")
@@ -90,6 +91,24 @@ func TestAlertDestinationsAreWriteOnly(t *testing.T) {
 		t.Fatal(string(log), err)
 	}
 	testutil.OK(t, s.webhooks.DeleteAlertDestination(ctx, list()[2].ID))
+	// E-mail goes through the same paths, and its password is never answered.
+	password := "synthetic-mail-password"
+	mail := url.Values{"kind": {"email"}, "address": {"127.0.0.1"}, "port": {"1"}, "encryption": {"tls"}, "private": {"on"}, "user": {"brine"}, "key": {password}, "from": {"brine@example.com"}, "to": {"me@example.com"}, "kinds": {"host"}}.Encode()
+	for name, change := range map[string]func(*http.Request){"nobody": nobody, "no CSRF": session(false), "API token": bearer} {
+		if w := send(http.MethodPost, "/settings/alerts", mail, change); !refused(w.Code) || len(list()) != 2 {
+			t.Fatalf("%s added a mail server: %d", name, w.Code)
+		}
+	}
+	if w := send(http.MethodPost, "/settings/alerts", mail, session(true)); w.Header().Get("HX-Redirect") == "" || len(list()) != 3 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	mailed := send(http.MethodPost, "/settings/alerts/"+list()[2].ID+"/test", "", session(true)).Body.String()
+	mailed += send(http.MethodGet, "/api/alerts", "", bearer).Body.String() + send(http.MethodGet, "/settings/alerts", "", session(false)).Body.String()
+	trail, err := os.ReadFile(s.audit.Path())
+	if err != nil || strings.Contains(mailed+string(trail), password) || !strings.Contains(mailed, "Cannot connect to the mail server.") || !strings.Contains(mailed, `"to":["me@example.com"]`) {
+		t.Fatal(mailed, err)
+	}
+	testutil.OK(t, s.webhooks.DeleteAlertDestination(ctx, list()[2].ID))
 	// A refusal repeats nothing that was typed.
 	bad := url.Values{"kind": {"slack"}, "address": {"http://slack.example.invalid/" + secret}, "kinds": {"host"}}.Encode()
 	answers += send(http.MethodPost, "/settings/alerts", bad, session(true)).Body.String()
@@ -126,6 +145,7 @@ func TestAlertDestinationsAreWriteOnly(t *testing.T) {
 
 // A refused pass of Git auto-deploy is an alert, and one that was not is none.
 func TestGitAutoDeployRefusalIsAnAlert(t *testing.T) {
+	t.Parallel()
 	s := webhookServer(t)
 	ctx := t.Context()
 	if _, err := s.webhooks.SaveAlertDestination(ctx, webhooks.AlertInput{Kind: webhooks.AlertNtfy, Address: "https://ntfy.example.invalid/a", Kinds: []string{"auto_deploy_waiting"}}); err != nil {

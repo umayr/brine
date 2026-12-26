@@ -120,8 +120,8 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 			return nil, err
 		}
 	} else if bounded {
-		_, err = schema.Evaluate(path, func(cache, packages string) (report string, err error) {
-			out, report, err = privatePklOutput(ctx, pkl, slices.Concat([]string{"eval"}, offline(cache, packages, "file:"), []string{path}))
+		_, err = schema.Evaluate(path, []string{"eval"}, func(from schema.Source, command []string) (report string, err error) {
+			out, report, err = privatePklOutput(ctx, pkl, slices.Concat(command, offline(from, "file:"), []string{path}))
 			return report, err
 		})
 		if err != nil {
@@ -132,9 +132,9 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 		}
 	} else {
 		var report string
-		report, err = schema.Evaluate(path, func(cache, packages string) (string, error) {
+		report, err = schema.Evaluate(path, []string{"eval"}, func(from schema.Source, command []string) (string, error) {
 			var stderr bytes.Buffer
-			cmd := exec.CommandContext(ctx, pkl, slices.Concat([]string{"eval"}, offline(cache, packages, "file:"), []string{path})...)
+			cmd := exec.CommandContext(ctx, pkl, slices.Concat(command, offline(from, "file:"), []string{path})...)
 			cmd.Stderr = &stderr
 			var err error
 			out, err = cmd.Output()

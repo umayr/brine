@@ -22,6 +22,7 @@ func (e *startupObservationEngine) ListContainers(context.Context) ([]engine.Con
 	return []engine.ContainerInfo{}, nil
 }
 func TestProductionWebhookStartupStartsAndJoinsRuntimeSampling(t *testing.T) {
+	t.Parallel()
 	runtime := &startupObservationEngine{called: make(chan struct{})}
 	runner := dill.New()
 	runner.Engine = "docker"

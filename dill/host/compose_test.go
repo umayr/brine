@@ -9,13 +9,14 @@ import (
 )
 
 func TestConvertCompose(t *testing.T) {
+	t.Parallel()
 	const compose = "services:\n  web:\n    image: nginx\n    volumes: ['data:/data']\nvolumes:\n  data:\n"
 	got, err := host.ConvertCompose(compose, "", host.ComposeOptions{Name: "shop", Engine: "podman", PinVolumes: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	recipe := string(got.Pkl)
-	for _, want := range []string{`amends "package://`, `name = "shop"`, `engine = "podman"`, `name = "shop_data"`} {
+	for _, want := range []string{`amends "dill:schema@`, `name = "shop"`, `engine = "podman"`, `name = "shop_data"`} {
 		if !strings.Contains(recipe, want) {
 			t.Errorf("recipe lacks %q:\n%s", want, recipe)
 		}

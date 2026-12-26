@@ -7,6 +7,7 @@ import (
 )
 
 func TestALongPathKeepsItsEnd(t *testing.T) {
+	t.Parallel()
 	s := Open(t.TempDir(), 0)
 	path := strings.Repeat("é/", 1000) + "end"
 	for _, action := range []string{"stack.data.view", "stack.create"} {

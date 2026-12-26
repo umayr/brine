@@ -2,7 +2,6 @@ package hostdeploy
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"maps"
@@ -26,7 +25,7 @@ const AutomaticPlanner = "automatic"
 
 // ErrNeedsApproval is a plan that waits for another person. Nothing was sent
 // and the plan stays.
-var ErrNeedsApproval = errors.New("waiting for approval")
+var ErrNeedsApproval = Named("waiting_for_approval", NewNotSent("waiting for approval"))
 
 var (
 	ErrOwnPlan     = fmt.Errorf("%w: you planned this, so another person has to approve it", ErrNeedsApproval)
@@ -36,12 +35,12 @@ var (
 	ErrPlanExpired = fmt.Errorf("%w: this plan waited more than 7 days; plan again", ErrNeedsApproval)
 	ErrNoPlanner   = fmt.Errorf("%w: this plan does not say who made it; plan again", ErrNeedsApproval)
 	// The plan that is approved is the plan of what the stack is now.
-	ErrFilesChanged    = errors.New("the stack's files changed since this was planned; plan again")
-	ErrBindingsChanged = errors.New("the stack's secret bindings changed since this was planned; plan again")
-	ErrApprovalOff     = errors.New("needing a second person was turned off after this was planned; plan again")
-	ErrBackupWaits     = errors.New("the backup was skipped: the stack's files or variables are not those last approved and deployed")
-	ErrBackupChanged   = errors.New("the backup schedule names another job than when this was planned, so plan again")
-	errApprovalUnread  = errors.New("whether this stack needs a second person cannot be read")
+	ErrFilesChanged    = NamedForAPI("files_changed", NewNotSent("the stack's files changed since this was planned; plan again"))
+	ErrBindingsChanged = NamedForAPI("bindings_changed", NewNotSent("the stack's secret bindings changed since this was planned; plan again"))
+	ErrApprovalOff     = Named("approval_turned_off", NewNotSent("needing a second person was turned off after this was planned; plan again"))
+	ErrBackupWaits     = Named("backup_source_not_approved", NewNotSent("the backup was skipped: the stack's files or variables are not those last approved and deployed"))
+	ErrBackupChanged   = NewNotSent("the backup schedule names another job than when this was planned, so plan again")
+	errApprovalUnread  = NewNotSent("whether this stack needs a second person cannot be read")
 )
 
 // NeedsSecondPerson reports whether the request deploys or removes anything.

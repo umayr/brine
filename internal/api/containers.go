@@ -17,7 +17,6 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/httpx"
 )
 
 type containerHandler struct {
@@ -107,9 +106,7 @@ func (h *containerHandler) managed(w http.ResponseWriter, r *http.Request, id, a
 	if h.refuseUnreachable(w, stack) {
 		return true
 	}
-	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
-	defer cancel()
-	run := h.Deploys.RunService(r.WithContext(ctx), t.Stack, auth.Identity(r), action, t.Service)
+	run := h.runService(r, t.Stack, action, t.Service)
 	serviceRunResponse(w, run, action, t.Service, done)
 	return true
 }
@@ -146,9 +143,7 @@ func (h *containerHandler) hostServiceRun(w http.ResponseWriter, r *http.Request
 	if err != nil || st == nil || st.Name != stackName || st.Host != rm.host.ID {
 		return false
 	}
-	ctx, cancel := httpx.Detached(r.Context(), h.DeployTimeout)
-	defer cancel()
-	run := h.Deploys.RunService(r.WithContext(ctx), stackName, auth.Identity(r), verb, service)
+	run := h.runService(r, stackName, verb, service)
 	serviceRunResponse(w, run, verb, service, done)
 	return true
 }

@@ -1,0 +1,22 @@
+[Unit]
+Description=VPN
+
+[Container]
+Image=docker.io/qmcgaw/gluetun:v3.40.0
+AddCapability=NET_ADMIN
+AddDevice=/dev/net/tun:/dev/net/tun
+PublishPort=8080:8080
+PublishPort=6881:6881/udp
+Environment=VPN_SERVICE_PROVIDER=custom VPN_TYPE=wireguard
+Secret=wireguard-key,type=env,target=WIREGUARD_PRIVATE_KEY
+HealthCmd=CMD /gluetun-entrypoint healthcheck
+HealthInterval=30s
+HealthRetries=3
+Notify=healthy
+Sysctl=net.ipv6.conf.all.disable_ipv6=1
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

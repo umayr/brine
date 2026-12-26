@@ -1,0 +1,12 @@
+[Unit]
+After=player.container
+
+[Container]
+Image=docker.io/linuxserver/sonarr:4.0.0
+Pod=media.pod
+Environment=PUID=1000 PGID=1000
+ShmSize=64m
+Ulimit=nofile=1024:4096
+
+[Service]
+Restart=on-failure

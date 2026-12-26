@@ -3,6 +3,7 @@ package config
 import "testing"
 
 func TestServiceConfigHashResources(t *testing.T) {
+	t.Parallel()
 	hash := func(svc *Service) string {
 		t.Helper()
 		h, err := ServiceConfigHash("stack", "app", svc)
@@ -33,6 +34,7 @@ func TestServiceConfigHashResources(t *testing.T) {
 }
 
 func TestServiceConfigHashSecurityFields(t *testing.T) {
+	t.Parallel()
 	hash := func(svc *Service) string {
 		t.Helper()
 		h, err := ServiceConfigHash("stack", "app", svc)

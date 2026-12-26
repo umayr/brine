@@ -35,6 +35,7 @@ import (
 // podman, and have pkl on the path. The test deploys alpine:3.22 under stacks
 // named b4a-<random> and removes what it made.
 func TestPairedHostDeploys(t *testing.T) {
+	t.Parallel()
 	address, kindName := os.Getenv("BRINE_DEPLOY_TEST_HOST"), os.Getenv("BRINE_DEPLOY_TEST_KIND")
 	if address == "" {
 		t.Skip("set BRINE_DEPLOY_TEST_HOST to a throwaway engine")

@@ -27,6 +27,7 @@ func (l listedHosts) List() []hosts.Host { return l.list }
 
 // The recorder follows Brine's own agent and every connected paired host.
 func TestHistoryRecordsLocalAndConnectedHosts(t *testing.T) {
+	t.Parallel()
 	d := &deploys.Hosts{Paired: listedHosts{list: []hosts.Host{
 		{ID: "00000000000000a1", Connected: true, Description: &agentapi.DescribeResponse{}},
 		{ID: "00000000000000a3", Connected: false, Description: &agentapi.DescribeResponse{}},
@@ -51,6 +52,7 @@ func historyServer(t *testing.T) *Server {
 // History opens in the data folder, stops with the server, and is in backups,
 // also when a later run has it off.
 func TestMetricsHistoryRunsAndIsBackedUp(t *testing.T) {
+	t.Parallel()
 	s := historyServer(t)
 	stop := s.recordMetricsHistory()
 	file := filepath.Join(s.Config.DataDir, metricshistory.FileName)
@@ -98,6 +100,7 @@ func TestMetricsHistoryRunsAndIsBackedUp(t *testing.T) {
 
 // A history that cannot be opened does not stop Brine.
 func TestAHistoryThatCannotOpenDoesNotStopBrine(t *testing.T) {
+	t.Parallel()
 	cfg := config.Default()
 	cfg.DataDir, cfg.MetricsHistoryEnabled = t.TempDir(), true
 	testutil.OK(t, os.Mkdir(filepath.Join(cfg.DataDir, metricshistory.FileName), 0o700))

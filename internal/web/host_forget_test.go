@@ -20,6 +20,7 @@ func forgetPage(t *testing.T, r *deployRig) string {
 
 // Forget replaces Delete only while the stack's host cannot answer one.
 func TestStackPageOffersForgetOnlyWithoutItsHost(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	testutil.OK(t, r.store.SetHost("web", "h1"))
 	offered := func() bool { return strings.Contains(forgetPage(t, r), "<span>Forget this stack</span>") }
@@ -51,6 +52,7 @@ func TestStackPageOffersForgetOnlyWithoutItsHost(t *testing.T) {
 
 // A forgotten stack's request does not block a new stack of the same name.
 func TestAForgottenStacksRequestDoesNotBlockItsName(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	if err := r.svc.Store.Save(&hostdeploy.Record{RequestID: "0123456789abcdef0123456789abcdef", Stack: "web", Host: "h1",
 		State: hostdeploy.StateSending, CreatedAt: time.Now().Add(-time.Hour).UTC()}); err != nil {

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -26,6 +25,7 @@ import (
 
 // Git auto-deploy runs for host stacks, so the API turns it on for one.
 func TestHostStackTurnsOnGitAutoDeploy(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	repo, _ := st.RepoDir("g")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "x\n")
@@ -47,126 +47,17 @@ func TestHostStackTurnsOnGitAutoDeploy(t *testing.T) {
 	}
 }
 
-type fakeHostStacks struct {
-	calls []string
-	run   HostRun
-	// unresolved and unresolvedErr answer Unresolved.
-	unresolved    bool
-	unresolvedErr error
-	holdErr       error
-	// onRun, when set, runs inside Run with the request the agent would get.
-	onRun func(*http.Request)
-}
-
-func (f *fakeHostStacks) Remove(_ *http.Request, stack, actor, confirm string) HostRun {
-	f.calls = append(f.calls, "remove:"+stack+":"+confirm)
-	return f.run
-}
-
-func (f *fakeHostStacks) Moving(string) error { return nil }
-
-func (f *fakeHostStacks) Hold(_ context.Context, stack string) (func(), error) {
-	f.calls = append(f.calls, "hold:"+stack)
-	return func() { f.calls = append(f.calls, "release:"+stack) }, f.holdErr
-}
-
-func (f *fakeHostStacks) Unresolved(stack string) (bool, error) {
-	f.calls = append(f.calls, "unresolved:"+stack)
-	return f.unresolved, f.unresolvedErr
-}
-
-func (f *fakeHostStacks) Plan(_ *http.Request, stack, actor string) (json.RawMessage, string, string) {
-	f.calls = append(f.calls, "plan:"+stack)
-	if f.run.Refused != "" {
-		return nil, f.run.Refused, f.run.Words
-	}
-	return json.RawMessage(`{"stack":"demo","changes":[{"verb":"create"}]}`), "", ""
-}
-
-func (f *fakeHostStacks) UpdatePull(_ *http.Request, stack, _ string, logins []engine.RegistryPullCredentials, rollback, removeSnapshots bool) (HostUpdate, string, string) {
-	call := fmt.Sprintf("update/pull:%s:%d", stack, len(logins))
-	if rollback {
-		call += ":rollback"
-	}
-	if removeSnapshots {
-		call += ":remove"
-	}
-	f.calls = append(f.calls, call)
-	if f.run.Refused != "" {
-		return HostUpdate{}, f.run.Refused, f.run.Words
-	}
-	return HostUpdate{RequestID: f.run.RequestID, Pulled: true, Plan: json.RawMessage(`{}`)}, "", ""
-}
-
-func (f *fakeHostStacks) UpdateApply(_ *http.Request, stack, _, request string) HostRun {
-	f.calls = append(f.calls, "update:"+stack+":"+request)
-	return f.run
-}
-
-func (f *fakeHostStacks) Run(r *http.Request, stack, actor, action, confirm string) HostRun {
-	call := action + ":" + stack
-	if confirm != "" {
-		call += ":" + confirm
-	}
-	f.calls = append(f.calls, call)
-	if f.onRun != nil {
-		f.onRun(r)
-	}
-	return f.run
-}
-
-func (f *fakeHostStacks) PlanUp(_ *http.Request, stack, _ string) (HostPlan, string, string) {
-	f.calls = append(f.calls, "plan-up:"+stack)
-	return HostPlan{RequestID: "r1", Plan: json.RawMessage(`{}`)}, f.run.Refused, f.run.Words
-}
-
-func (f *fakeHostStacks) SendPlan(_ *http.Request, stack, _, request string) (*HostRequest, string, string) {
-	f.calls = append(f.calls, "send:"+stack+":"+request)
-	return &HostRequest{ID: request, State: RequestRunning}, f.run.Refused, f.run.Words
-}
-
-func (f *fakeHostStacks) Request(_ *http.Request, stack, id string) (*HostRequest, error) {
-	f.calls = append(f.calls, "request:"+stack+":"+id)
-	if id != "r1" {
-		return nil, nil
-	}
-	return &HostRequest{ID: id, State: RequestEnded, Outcome: "success"}, nil
-}
-
-func (f *fakeHostStacks) Requests(_ *http.Request, stack string) ([]HostRequest, error) {
-	f.calls = append(f.calls, "requests:"+stack)
-	return []HostRequest{{ID: "r1"}}, nil
-}
-
-func (f *fakeHostStacks) RunJob(r *http.Request, stack, actor, job string, retry bool) HostRun {
-	return f.Run(r, stack, actor, "job "+job+map[bool]string{true: " retry"}[retry], "")
-}
-
-func (f *fakeHostStacks) RunService(r *http.Request, stack, actor, action, service string) HostRun {
-	f.calls = append(f.calls, "service:"+action+":"+stack+":"+service)
-	if f.onRun != nil {
-		f.onRun(r)
-	}
-	return f.run
-}
-
-func (f *fakeHostStacks) RunUp(r *http.Request, stack, actor string, rollback, removeSnapshots bool) HostRun {
-	return f.Run(r, stack, actor, map[bool]string{true: "rollback "}[rollback]+map[bool]string{true: "remove "}[removeSnapshots]+"up", "")
-}
-
-func (f *fakeHostStacks) RunRecover(r *http.Request, stack, actor string, choice hostdeploy.RecoverChoice) HostRun {
-	return f.Run(r, stack, actor, "recover "+string(choice), "")
-}
-
 // Rollback is asked for in the body of up and update/pull, and recover needs a
 // choice. Without them nothing changes. Expired snapshots are deleted only when
 // the call says so.
 func TestAPIRollbackAndRecover(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "x")
 	testutil.OK(t, st.SetHost("demo", "h1"))
-	fake := &fakeHostStacks{run: HostRun{Outcome: "failure", Reason: "rolled_back", Note: "the previous containers are back"}}
-	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
+	host := newDeployRig(t, st)
+	host.Outcome, host.Resources = "failed", []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "recreate", State: "restored"}}
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
 	do := func(handler http.HandlerFunc, body string) *httptest.ResponseRecorder {
 		route := chi.NewRouteContext()
 		route.URLParams.Add("name", "demo")
@@ -198,32 +89,37 @@ func TestAPIRollbackAndRecover(t *testing.T) {
 		{h.recover, "", 400, ""},
 		{h.recover, `{"choice":"both"}`, 400, ""},
 	} {
-		fake.calls = nil
+		host.calls = nil
 		w := do(tc.handler, tc.body)
-		if got := strings.Join(fake.calls, ","); w.Code != tc.status || got != tc.call {
+		if got := strings.Join(host.calls, ","); w.Code != tc.status || got != tc.call {
 			t.Errorf("%q: %d %q, want %d %q", tc.body, w.Code, got, tc.status, tc.call)
 		}
-		if tc.status == 200 && (!strings.Contains(w.Body.String(), "[brine] the previous containers are back") || strings.Contains(w.Body.String(), "[brine:done]")) {
+		rolledBack := strings.HasPrefix(tc.call, "rollback")
+		if tc.status == 200 && (rolledBack != strings.Contains(w.Body.String(), "the previous containers are back") || strings.Contains(w.Body.String(), "[brine:done]")) {
 			t.Errorf("%q: %s", tc.body, w.Body.String())
 		}
 	}
 	// An update chooses when it plans; the apply takes the plan as it is.
-	for body, call := range map[string]string{"": "update/pull:demo:0", `{"rollback":true}`: "update/pull:demo:0:rollback", `{"remove_snapshots":true}`: "update/pull:demo:0:remove"} {
-		fake.calls, fake.run = nil, HostRun{RequestID: "abc"}
+	for body, want := range map[string]struct{ rollback, remove bool }{"": {}, `{"rollback":true}`: {rollback: true}, `{"remove_snapshots":true}`: {remove: true}} {
+		host.calls, host.PlanReqs = nil, nil
 		w := do(h.updatePull, body)
-		if got := strings.Join(fake.calls, ","); w.Code != 200 || got != call {
-			t.Errorf("%q: %d %q, want %q", body, w.Code, got, call)
+		if w.Code != 200 || len(host.calls) != 0 || len(host.PlanReqs) == 0 {
+			t.Fatalf("%q: %d %s %v", body, w.Code, w.Body, host.calls)
+		}
+		if got := host.PlanReqs[len(host.PlanReqs)-1].GetRequest(); got.GetRollback() != want.rollback || got.GetRemoveSnapshots() != want.remove {
+			t.Errorf("%q: planned %v", body, got)
 		}
 	}
 }
 
 // Up, down and stop of a host stack go to the host, and nothing else does.
 func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "x")
 	testutil.OK(t, st.SetHost("demo", "h1"))
-	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
-	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
+	host := newDeployRig(t, st)
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
 	do := func(action string, header map[string]string) *httptest.ResponseRecorder {
 		route := chi.NewRouteContext()
 		route.URLParams.Add("name", "demo")
@@ -240,31 +136,35 @@ func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
 			t.Errorf("%s: %d %s", action, w.Code, w.Body.String())
 		}
 	}
-	if got := strings.Join(fake.calls, ","); got != "up:demo,down:demo,stop:demo,start:demo,restart:demo" {
+	if got := strings.Join(host.calls, ","); got != "up:demo,down:demo,stop:demo,start:demo,restart:demo" {
 		t.Fatalf("calls: %s", got)
 	}
 	// Teardown goes to the host only with the stack's exact name, checked here
 	// and passed on for hostdeploy to check again.
-	if w := teardown(t, &h, "Demo"); w.Code != 409 || len(fake.calls) != 5 {
-		t.Errorf("teardown with the wrong name: %d calls=%v", w.Code, fake.calls)
+	if w := teardown(t, &h, "Demo"); w.Code != 409 || len(host.calls) != 5 {
+		t.Errorf("teardown with the wrong name: %d calls=%v", w.Code, host.calls)
 	}
-	if w := teardown(t, &h, "demo"); w.Code != 200 || fake.calls[len(fake.calls)-1] != "teardown:demo:demo" {
-		t.Errorf("teardown: %d %s calls=%v", w.Code, w.Body.String(), fake.calls)
+	if w := teardown(t, &h, "demo"); w.Code != 200 || host.calls[len(host.calls)-1] != "teardown:demo" {
+		t.Errorf("teardown: %d %s calls=%v", w.Code, w.Body.String(), host.calls)
 	}
-	fake.calls = fake.calls[:3]
 	// What the host answers is reported as the local routes report theirs.
-	fake.run = HostRun{Outcome: "failure", Reason: "execution_failed", RequestID: "abc"}
+	host.Outcome = "failed"
 	if w := do("stop", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "[brine:error] stop failed") {
 		t.Errorf("failure: %d %s", w.Code, w.Body.String())
 	}
-	fake.run = HostRun{Outcome: "unknown", Reason: "execution_unconfirmed"}
+	host.NoResult = true
 	if w := do("down", nil); !strings.Contains(w.Body.String(), "[brine:unknown] down outcome unknown") || strings.Contains(w.Body.String(), "[brine:done]") {
 		t.Errorf("unknown: %s", w.Body.String())
 	}
 	// A refusal sends nothing and says why, with a status for each kind.
+	sent := len(host.calls)
+	if w := do("stop", nil); w.Code != 409 || !strings.Contains(w.Body.String(), "unresolved_request") || !strings.Contains(w.Body.String(), "No operation was started") || len(host.calls) != sent {
+		t.Errorf("unresolved: %d %s", w.Code, w.Body.String())
+	}
 	for reason, status := range map[string]int{"stack_busy": 409, "unresolved_request": 409, "engine_mismatch": 409, "host_unavailable": 503, "admission_denied": 404} {
-		fake.run = HostRun{Refused: reason}
-		if w := do("stop", nil); w.Code != status || !strings.Contains(w.Body.String(), reason) || !strings.Contains(w.Body.String(), "No operation was started") {
+		w := httptest.NewRecorder()
+		writeHostRun(w, "stop", HostRun{Refused: reason})
+		if w.Code != status || !strings.Contains(w.Body.String(), reason) || !strings.Contains(w.Body.String(), "No operation was started") {
 			t.Errorf("%s: %d %s", reason, w.Code, w.Body.String())
 		}
 	}
@@ -273,11 +173,12 @@ func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
 // A host stack's plan is the host's, returned as it came and saving nothing; its
 // refusals are the same words as an action's.
 func TestHostStackPlanIsTheHostsPlan(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "x")
 	testutil.OK(t, st.SetHost("demo", "h1"))
-	fake := &fakeHostStacks{}
-	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
+	host := newDeployRig(t, st)
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "demo")
 	do := func() *httptest.ResponseRecorder {
@@ -294,13 +195,14 @@ func TestHostStackPlanIsTheHostsPlan(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != 200 || got.Target != "host" || got.Host != "h1" || got.Action != "up" || len(got.Plan.Changes) != 1 || got.Plan.Changes[0].Verb != "create" {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
-	fake.run = HostRun{Refused: "engine_mismatch"}
-	if w := do(); w.Code != 409 || !strings.Contains(w.Body.String(), "engine_mismatch") {
+	// A refusal carries the words the page shows beside its code.
+	host.Refusal = &agentapi.Refusal{Reason: "synthetic"}
+	h.Words = func(string, error) string { return "Secret files the host cannot use: db-password (missing)." }
+	if w := do(); w.Code != 409 || !strings.Contains(w.Body.String(), "plan was refused (plan_refused). Secret files the host cannot use: db-password (missing). No operation was started.") {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
-	// A refusal carries the words the page shows beside its code.
-	fake.run = HostRun{Refused: "plan_refused", Words: "Secret files the host cannot use: db-password (missing)."}
-	if w := do(); w.Code != 409 || !strings.Contains(w.Body.String(), "plan was refused (plan_refused). Secret files the host cannot use: db-password (missing). No operation was started.") {
+	host.unanswered(t, "demo", "h1")
+	if w := do(); w.Code != 409 || !strings.Contains(w.Body.String(), "unresolved_request") {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 }
@@ -308,6 +210,7 @@ func TestHostStackPlanIsTheHostsPlan(t *testing.T) {
 // A host stack's containers come from that host's engine, never this machine's,
 // even when a local container carries the same stack label.
 func TestHostStackContainersAreReadFromItsHost(t *testing.T) {
+	t.Parallel()
 	rig := newHostsAPIRigWithStore(t)
 	remoteWeb := engine.ContainerInfo{Name: "remote-web", Stack: "demo", Image: "nginx:1", State: "running", Labels: map[string]string{"dill.service": "web"}}
 	id, _ := rig.pair("edge", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("e1", remoteWeb, engine.ContainerInfo{Name: "remote-other", Stack: "other", State: "running"}))
@@ -340,6 +243,7 @@ func TestHostStackContainersAreReadFromItsHost(t *testing.T) {
 // With unreadable stack metadata the containers route answers an error, never
 // this machine's containers for what may be a host stack.
 func TestContainersNeverFallBackToTheLocalEngineOnAStoreError(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "", &store.Stack{Name: "demo"})
 	testutil.Unreadable(t, st, "demo", "meta.json")
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(hosttest.NewEngine("local", engine.ContainerInfo{Name: "local-demo", Stack: "demo"}), dill.New()), DeployTimeout: time.Second})}
@@ -356,10 +260,11 @@ func TestContainersNeverFallBackToTheLocalEngineOnAStoreError(t *testing.T) {
 // With local deploys on, a local stack's lifecycle, teardown and plan go
 // through Brine's own agent. With them off, every action is refused.
 func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "x")
-	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
-	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
+	host := newDeployRig(t, st)
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
 	route := chi.NewRouteContext()
 	route.URLParams.Add("name", "demo")
 	request := func(method string) *http.Request {
@@ -378,7 +283,7 @@ func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
 	if w := teardown(t, &h, "demo"); w.Code != 200 {
 		t.Errorf("teardown: %d %s", w.Code, w.Body.String())
 	}
-	if got := strings.Join(fake.calls, ","); got != "up:demo,down:demo,stop:demo,start:demo,restart:demo,teardown:demo:demo" {
+	if got := strings.Join(host.calls, ","); got != "up:demo,down:demo,stop:demo,start:demo,restart:demo,teardown:demo" {
 		t.Fatalf("through the agent: %s", got)
 	}
 	w := httptest.NewRecorder()
@@ -393,7 +298,7 @@ func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
 	}
 
 	// With local deploys off, every local action is refused and nothing runs.
-	h.LocalOff, fake.calls = "Brine's own agent did not start", nil
+	h.LocalOff, host.calls = "Brine's own agent did not start", nil
 	for _, action := range []string{"up", "down", "stop", "start", "restart"} {
 		if w := do(action); w.Code != 503 || !strings.Contains(w.Body.String(), `"local_deploys_off"`) || !strings.Contains(w.Body.String(), "Nothing was run.") {
 			t.Errorf("%s with local deploys off: %d %s", action, w.Code, w.Body.String())
@@ -407,8 +312,8 @@ func TestLocalStackLifecycleThroughBrinesOwnAgent(t *testing.T) {
 	if pw.Code != 503 || !strings.Contains(pw.Body.String(), "local_deploys_off") {
 		t.Errorf("plan with local deploys off: %d %s", pw.Code, pw.Body.String())
 	}
-	if len(fake.calls) != 0 {
-		t.Fatalf("local deploys off: agent %v", fake.calls)
+	if len(host.calls) != 0 {
+		t.Fatalf("local deploys off: agent %v", host.calls)
 	}
 }
 
@@ -438,11 +343,12 @@ func teardown(t *testing.T, h *stackHandler, confirm string) *httptest.ResponseR
 // through Brine's own agent with the typed name. A refusal or an unconfirmed
 // removal leaves the stack in place; a removal by labels is said in the answer.
 func TestLocalDeleteWithContainersThroughBrinesOwnAgent(t *testing.T) {
-	setup := func(run HostRun) (*stackHandler, *fakeHostStacks, *store.FSStore) {
+	t.Parallel()
+	setup := func() (*stackHandler, *deployRig, *store.FSStore) {
 		st := testutil.Stacks(t, "")
 		testutil.Create(t, st, "demo", "x")
-		fake := &fakeHostStacks{run: run}
-		return &stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}, fake, st
+		host := newDeployRig(t, st)
+		return &stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}, host, st
 	}
 	del := func(h *stackHandler, body string) *httptest.ResponseRecorder {
 		route := chi.NewRouteContext()
@@ -454,33 +360,41 @@ func TestLocalDeleteWithContainersThroughBrinesOwnAgent(t *testing.T) {
 	}
 	exists := func(st *store.FSStore) bool { _, err := st.Get("demo"); return err == nil }
 
-	h, fake, st := setup(HostRun{Outcome: "success"})
-	if w := del(h, `{"remove_containers":true,"confirm":"demo"}`); w.Code != 204 || exists(st) || strings.Join(fake.calls, ",") != "remove:demo:demo" {
-		t.Fatalf("delete: %d %s calls=%v", w.Code, w.Body.String(), fake.calls)
+	h, host, st := setup()
+	if w := del(h, `{"remove_containers":true,"confirm":"demo"}`); w.Code != 204 || exists(st) || strings.Join(host.calls, ",") != "down:demo" {
+		t.Fatalf("delete: %d %s calls=%v", w.Code, w.Body.String(), host.calls)
 	}
 
-	h, _, st = setup(HostRun{Outcome: "success", ByLabels: true})
+	h, host, st = setup()
+	host.Unevaluable = true
 	w := del(h, `{"remove_containers":true,"confirm":"demo"}`)
 	if w.Code != 200 || exists(st) || !strings.Contains(w.Body.String(), `"containers":"stopped by labels, recipe unreadable"`) {
 		t.Fatalf("delete by labels: %d %s", w.Code, w.Body.String())
 	}
 
-	for _, run := range []HostRun{{Refused: "source_unavailable"}, {Outcome: "unknown"}, {Outcome: "failure"}} {
-		h, _, st = setup(run)
+	for name, answer := range map[string]func(*deployRig){
+		"refused": func(d *deployRig) { d.ReadOnly = true },
+		"unknown": func(d *deployRig) { d.NoResult = true },
+		"failed":  func(d *deployRig) { d.Outcome = "failed" },
+	} {
+		h, host, st = setup()
+		answer(host)
 		w := del(h, `{"remove_containers":true}`)
 		if w.Code < 400 || !exists(st) || !strings.Contains(w.Body.String(), `"code":"not_deleted"`) {
-			t.Fatalf("%+v: %d %s", run, w.Code, w.Body.String())
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body.String())
 		}
 	}
 
 	// Without a typed name, a project that cannot be used points to the stack
 	// page, where the name lets the down run by labels.
-	h, _, _ = setup(HostRun{Refused: "project_does_not_evaluate"})
+	h, host, _ = setup()
+	host.Unevaluable = true
 	if w := del(h, `{"remove_containers":true}`); !strings.Contains(w.Body.String(), "from the stack page") {
 		t.Fatalf("no pointer to the stack page: %s", w.Body.String())
 	}
-	h, _, _ = setup(HostRun{Refused: "stack_busy"})
-	if w := del(h, `{"remove_containers":true}`); strings.Contains(w.Body.String(), "from the stack page") {
+	h, host, _ = setup()
+	host.unanswered(t, "demo", hostdeploy.LocalHost)
+	if w := del(h, `{"remove_containers":true}`); !strings.Contains(w.Body.String(), "unresolved_request") || strings.Contains(w.Body.String(), "from the stack page") {
 		t.Fatalf("a busy stack points to the stack page: %s", w.Body.String())
 	}
 
@@ -504,14 +418,17 @@ func TestLocalDeleteWithContainersThroughBrinesOwnAgent(t *testing.T) {
 		{name: "a request with no answer", eng: stackInventoryEngine{}, unresolved: true, status: 409, says: "no final answer"},
 		{name: "both", body: `{"remove_containers":true,"keep_containers":true}`, eng: stackInventoryEngine{}, status: 400},
 	} {
-		h, fake, st = setup(HostRun{Outcome: "success"})
-		h.Agent, fake.unresolved = agent.NewLocalAgent(tc.eng, dill.New()), tc.unresolved
+		h, host, st = setup()
+		h.Agent = agent.NewLocalAgent(tc.eng, dill.New())
+		if tc.unresolved {
+			host.unanswered(t, "demo", hostdeploy.LocalHost)
+		}
 		w := del(h, tc.body)
 		if w.Code != tc.status || exists(st) != (tc.status != 204) || !strings.Contains(w.Body.String(), tc.says) {
 			t.Errorf("%s: %d %s, kept %v", tc.name, w.Code, w.Body, exists(st))
 		}
-		if calls := strings.Join(fake.calls, ","); strings.Contains(calls, "remove:") || strings.Contains(calls, "hold:") != strings.Contains(calls, "release:") {
-			t.Errorf("%s: calls %s", tc.name, calls)
+		if len(host.calls) != 0 || host.held("demo") {
+			t.Errorf("%s: calls %v, held %v", tc.name, host.calls, host.held("demo"))
 		}
 	}
 }
@@ -519,10 +436,11 @@ func TestLocalDeleteWithContainersThroughBrinesOwnAgent(t *testing.T) {
 // The job route takes a job name and the caller's explicit retry, and nothing
 // else; per job it reports what Dill did.
 func TestHostStackJobRoute(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "x")
-	fake := &fakeHostStacks{run: HostRun{Outcome: "unknown", Reason: "execution_unconfirmed", RequestID: "abc", Jobs: []string{"seed: unknown"}}}
-	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
+	host := newDeployRig(t, st)
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
 	do := func(body string) *httptest.ResponseRecorder {
 		route := chi.NewRouteContext()
 		route.URLParams.Add("name", "demo")
@@ -532,110 +450,117 @@ func TestHostStackJobRoute(t *testing.T) {
 		return w
 	}
 	for _, body := range []string{``, `{}`, `{"job":""}`, `{"job":"seed","prune":true}`, `{"job":"seed"}{}`, `{"job":"seed","retry_job":"yes"}`} {
-		if w := do(body); w.Code != 400 || len(fake.calls) != 0 {
-			t.Errorf("%q: %d calls=%v", body, w.Code, fake.calls)
+		if w := do(body); w.Code != 400 || len(host.calls) != 0 {
+			t.Errorf("%q: %d calls=%v", body, w.Code, host.calls)
 		}
 	}
+	do(`{"job":"seed"}`)
+	do(`{"job":"seed","retry_job":true}`)
+	if got := strings.Join(host.calls, ","); got != "job seed:demo,job seed retry:demo" {
+		t.Errorf("calls: %s", got)
+	}
+	host.Outcome, host.Resources = hostdeploy.OutcomeUnknown, []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "job", Name: "seed"}, State: "unknown"}}
 	w := do(`{"job":"seed"}`)
 	for _, want := range []string{"[brine] job seed: unknown", "[brine:unknown] job outcome unknown"} {
 		if w.Code != 200 || !strings.Contains(w.Body.String(), want) || strings.Contains(w.Body.String(), "[brine:done]") {
 			t.Errorf("%d %s", w.Code, w.Body.String())
 		}
 	}
-	do(`{"job":"seed","retry_job":true}`)
-	if got := strings.Join(fake.calls, ","); got != "job seed:demo,job seed retry:demo" {
-		t.Errorf("calls: %s", got)
-	}
-}
-
-func (f *fakeHostStacks) RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string, unrecorded, _ bool) HostRun {
-	if unrecorded {
-		service = "unrecorded " + service
-	}
-	return f.Run(r, stack, actor, "restore "+service+" "+snapshot, confirm)
-}
-
-func (f *fakeHostStacks) Snapshots(_ *http.Request, stack string) ([]HostSnapshot, string) {
-	f.calls = append(f.calls, "snapshots:"+stack)
-	return []HostSnapshot{}, ""
-}
-
-func (f *fakeHostStacks) GoBack(_ *http.Request, stack, _, earlier string, pause bool) HostRun {
-	f.calls = append(f.calls, fmt.Sprintf("goback:%s:%s:%t", stack, earlier, pause))
-	return f.run
 }
 
 // Going back takes the earlier request's ID, pauses auto-deploy unless told
 // not to, and the checks a host declined it over are in the answer.
 func TestAPIGoBack(t *testing.T) {
 	st := testutil.Stacks(t, "")
-	testutil.Create(t, st, "demo", "x")
-	testutil.OK(t, st.SetHost("demo", "h1"))
-	fake := &fakeHostStacks{run: HostRun{Outcome: "failure", Reason: "check_failed", RequestID: "abc", Checks: []HostCheck{
-		{ID: "port.available", Status: "fail", Kind: "port", Name: "0.0.0.0:80/tcp", Service: "web", Detail: "in use", Remedy: "free it"},
-	}}}
-	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
-	do := func(body string) *httptest.ResponseRecorder {
+	hosttest.GitStack(t, st)
+	host := newDeployRig(t, st)
+	host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(hosttest.WebImage, "web")}
+	host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}, Verb: "create", State: "created", ImageId: "sha256:web"}}
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
+	do := func(handler http.HandlerFunc, body string) *httptest.ResponseRecorder {
 		route := chi.NewRouteContext()
-		route.URLParams.Add("name", "demo")
+		route.URLParams.Add("name", "g")
 		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
 		w := httptest.NewRecorder()
-		h.goBack(w, r)
+		handler(w, r)
 		return w
 	}
-	w := do(`{"request":"r1"}`)
+	do(h.up, "")
+	records, err := host.records.List("g")
+	testutil.OK(t, err)
+	earlier := records[0]
+	host.Snapshots = []*agentapi.Snapshot{{Stack: "g", SnapshotId: earlier.SnapshotID, Digest: earlier.ArchiveDigest}}
+	autoDeploys := func() bool { return host.service.AutoDeploys(mustGet(t, st, "g")) }
+
+	w := do(h.goBack, `{"request":"`+earlier.RequestID+`","pause_auto_deploy":false}`)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "[brine:done] goback complete") || !autoDeploys() {
+		t.Fatalf("%d %s, auto-deploys %v", w.Code, w.Body.String(), autoDeploys())
+	}
+	host.Outcome, host.Reason = "declined", "check_failed"
+	host.ResultChecks = []*agentapi.PlanCheck{{Id: "port.available", Status: "fail", Detail: "in use", Remedy: "free it",
+		Resource: &agentapi.DeployResource{Kind: "port", Name: "0.0.0.0:80/tcp", Service: "web"}}}
+	w = do(h.goBack, `{"request":"`+earlier.RequestID+`"}`)
 	want := `[brine] check {"id":"port.available","status":"fail","kind":"port","name":"0.0.0.0:80/tcp","service":"web","detail":"in use","remedy":"free it"}`
-	if w.Code != 200 || !strings.Contains(w.Body.String(), want) || !strings.Contains(w.Body.String(), "[brine:error] goback failed: check_failed") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), want) || !strings.Contains(w.Body.String(), "[brine:error] goback failed: check_failed") || autoDeploys() {
+		t.Fatalf("%d %s, auto-deploys %v", w.Code, w.Body.String(), autoDeploys())
+	}
+	if w := do(h.goBack, `{"request":"r2"}`); w.Code != 409 || !strings.Contains(w.Body.String(), "cannot_go_back") {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
-	fake.run = HostRun{Refused: "cannot_go_back: the host no longer has the files of that deploy"}
-	if w := do(`{"request":"r2","pause_auto_deploy":false}`); w.Code != 409 || !strings.Contains(w.Body.String(), "cannot_go_back") {
-		t.Fatalf("%d %s", w.Code, w.Body.String())
-	}
+	sent := len(host.calls)
 	for _, body := range []string{"", "{}", `{"request":"r1","more":1}`} {
-		if w := do(body); w.Code != 400 {
+		if w := do(h.goBack, body); w.Code != 400 {
 			t.Errorf("%q: %d", body, w.Code)
 		}
 	}
-	if got := strings.Join(fake.calls, ","); got != "goback:demo:r1:true,goback:demo:r2:false" {
-		t.Fatal(got)
+	if len(host.calls) != sent || sent != 3 {
+		t.Fatal(host.calls)
 	}
 }
 
 // A restore carries the confirmation of an unrecorded snapshot only when the
 // body says so in its own field.
 func TestRestoreDataPassesTheUnrecordedConfirmation(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "x")
-	fake := &fakeHostStacks{}
-	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
-	for _, extra := range []string{``, `,"restore_unrecorded":false`, `,"restore_unrecorded":true`} {
+	host := newDeployRig(t, st)
+	host.Saved, host.EngineImages = []*agentapi.DataSnapshot{{Id: "s1", Service: "db", State: "saved", Kind: "save", ImageId: "sha256:db"}}, []string{"sha256:db"}
+	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
+	for extra, sent := range map[string]bool{``: false, `,"restore_unrecorded":false`: false, `,"restore_unrecorded":true`: true} {
 		route := chi.NewRouteContext()
 		route.URLParams.Add("name", "demo")
 		body := `{"service":"db","snapshot":"s1","confirm":"demo"` + extra + `}`
 		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
-		h.restoreData(httptest.NewRecorder(), r)
+		host.calls = nil
+		w := httptest.NewRecorder()
+		h.restoreData(w, r)
+		if sent != (len(host.calls) == 1) || sent && host.Applied.GetRequest().GetRestore()["db"] != "s1" {
+			t.Errorf("%q: %d %s calls=%v", extra, w.Code, w.Body, host.calls)
+		}
 	}
-	if got := strings.Join(fake.calls, ","); got != "restore db s1:demo:demo,restore db s1:demo:demo,restore unrecorded db s1:demo:demo" {
-		t.Errorf("calls: %s", got)
-	}
-}
-
-func (f *fakeHostStacks) RunAcceptData(r *http.Request, stack, actor string, services []string, confirm string, mayBeWriting, fresh bool) HostRun {
-	return f.Run(r, stack, actor, fmt.Sprintf("accept %s writing=%t fresh=%t", strings.Join(services, "+"), mayBeWriting, fresh), confirm)
 }
 
 // Accepting data takes the stack's name, the services and, to pass on, the
 // caller's word that the restore command may still be writing.
 func TestAcceptDataRoute(t *testing.T) {
-	st := testutil.Stacks(t, "")
-	testutil.Create(t, st, "demo", "x")
-	fake := &fakeHostStacks{}
-	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: fake})}
+	t.Parallel()
+	var host *deployRig
+	var h stackHandler
 	do := func(body string) int {
+		st := testutil.Stacks(t, "")
+		testutil.Create(t, st, "demo", "x")
+		host = newDeployRig(t, st)
+		host.DataUnknown = []*agentapi.UnknownData{{Service: "db"}, {Service: "web"}}
+		host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(hosttest.WebImage, "web")}
+		h = stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, dill.New()), DeployTimeout: time.Second, Deploys: host.service})}
 		route := chi.NewRouteContext()
 		route.URLParams.Add("name", "demo")
 		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+		if body == "" {
+			h.lifecycle(&deadlineRecorder{httptest.NewRecorder()}, r, "up")
+			return 0
+		}
 		w := httptest.NewRecorder()
 		h.acceptData(w, r)
 		return w.Code
@@ -644,13 +569,22 @@ func TestAcceptDataRoute(t *testing.T) {
 		`{}`: 400, `{"services":[],"confirm":"demo"}`: 400, `{"services":[""],"confirm":"demo"}`: 400,
 		`{"services":["db"],"confirm":"demo","force":true}`: 400, `{"services":["db"]}`: 409, `{"services":["db"],"confirm":"Demo"}`: 409,
 	} {
-		if got := do(body); got != want || len(fake.calls) != 0 {
-			t.Errorf("%s: %d calls=%v", body, got, fake.calls)
+		if got := do(body); got != want || len(host.PlanReqs) != 0 {
+			t.Errorf("%s: %d plans=%d", body, got, len(host.PlanReqs))
 		}
 	}
-	do(`{"services":["db","web"],"confirm":"demo","may_be_writing":true}`)
-	do(`{"services":["db"],"confirm":"demo","start_fresh":true}`)
-	if got := strings.Join(fake.calls, ","); got != "accept db+web writing=true fresh=false:demo:demo,accept db writing=false fresh=true:demo:demo" {
-		t.Errorf("calls: %s", got)
+	// Without the word that it may still be writing, nothing is sent.
+	if got := do(`{"services":["db","web"],"confirm":"demo"}`); got != 409 || len(host.calls) != 0 {
+		t.Errorf("%d %v", got, host.calls)
+	}
+	for body, want := range map[string]struct{ accepted, fresh string }{
+		`{"services":["db","web"],"confirm":"demo","may_be_writing":true}`:              {accepted: "db+web"},
+		`{"services":["db"],"confirm":"demo","may_be_writing":true,"start_fresh":true}`: {"db", "db"},
+	} {
+		do(body)
+		got := host.Applied.GetRequest()
+		if len(host.calls) != 1 || strings.Join(got.GetAcceptData(), "+") != want.accepted || strings.Join(got.GetSkipSnapshots(), "+") != want.fresh {
+			t.Errorf("%s: %v %v", body, host.calls, got)
+		}
 	}
 }

@@ -16,6 +16,7 @@ import (
 // A plan is refused when a bind source would move away from data to a path
 // that is missing or empty, and allowed otherwise.
 func TestStrandedBinds(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	full := filepath.Join(dir, "full")
 	empty := filepath.Join(dir, "empty")
@@ -97,6 +98,7 @@ func TestStrandedBinds(t *testing.T) {
 // entrypoint's directory, unless BindRoot is set: then against BindRoot joined
 // with that directory's place inside Root. ../ is resolved, not refused.
 func TestBindRootResolution(t *testing.T) {
+	t.Parallel()
 	pkl := os.Getenv("DILL_PKL_PATH")
 	if pkl == "" {
 		if pkl, _ = exec.LookPath("pkl"); pkl == "" {

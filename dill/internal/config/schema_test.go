@@ -71,7 +71,7 @@ func TestSchemaVersionsThatAreRefused(t *testing.T) {
 	for version, want := range map[string]string{
 		"9.9.9":  "Written for Dill 9.9.9. This is 0.43: upgrade Brine.",
 		"0.44.0": "Written for Dill 0.44. This is 0.43: upgrade Brine.",
-		"0.32.0": "Written for Dill 0.32. This one reads 0.33 and later: change the first line to dill@0.43.0 and check the plan.",
+		"0.32.0": "Written for Dill 0.32. This one reads 0.33 and later: change that to 0.43.0 and check the plan.",
 	} {
 		c := confinedIn(t, map[string]string{"compose.pkl": amending(version) + oneService})
 		_, err := c.Load(t.Context(), filepath.Join(c.Root, "compose.pkl"))
@@ -86,6 +86,7 @@ func TestSchemaVersionsThatAreRefused(t *testing.T) {
 // recreated, because Dill was upgraded. The expected result is what 0.33.0 made
 // of the recipe: correct the schema when this fails, not the file.
 func TestOldRecipeMeansTheSame(t *testing.T) {
+	t.Parallel()
 	recipe, err := os.ReadFile("testdata/written-for-0.33.pkl")
 	if err != nil {
 		t.Fatal(err)

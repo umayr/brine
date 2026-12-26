@@ -31,6 +31,7 @@ func TestDisabledDeclaredSecretsBeforeEngine(t *testing.T) {
 }
 
 func TestDisabledHistoryCannotBecomeOrdinaryUp(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"demo_app", "old-custom-name"} {
 		for _, marker := range []string{"true", "false", "malformed"} {
 			t.Run(name+"/"+marker, func(t *testing.T) {
@@ -61,6 +62,7 @@ func TestDisabledDeclaredRequirementWithoutGrant(t *testing.T) {
 }
 
 func TestDisabledUnknownSecretClassificationNeverFallsBack(t *testing.T) {
+	t.Parallel()
 	for _, command := range []string{"down", "stop", "up", "doctor"} {
 		out, stderr, code := secretMain(t, "disabled-unknown", false, "-p", "demo", "--engine", "docker", command)
 		if code != 1 || out != "" || stderr != config.ErrSecretUnavailable.Error()+"\n" {
@@ -84,6 +86,7 @@ func (s unreadableOrphan) InspectConfig(ctx context.Context, name string) (*orch
 	return s.secretSpy.InspectConfig(ctx, name)
 }
 func TestDisabledUnknownOrphanCannotBePruned(t *testing.T) {
+	t.Parallel()
 	s := newSecretSpy()
 	cfg := &config.DillConfig{Name: "demo", Engine: "docker", Services: map[string]*config.Service{"app": {Image: "image", PullPolicy: "always"}}}
 	err := runUpConfig(context.Background(), commandOptions{Quiet: true}, cfg, nil, false, "", func(context.Context, *config.DillConfig) (orchestrator.Engine, error) {
@@ -95,6 +98,7 @@ func TestDisabledUnknownOrphanCannotBePruned(t *testing.T) {
 }
 
 func TestUnknownOrphanInspectionErrorClassification(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		err  error
 		want string

@@ -17,14 +17,15 @@ import (
 )
 
 func TestLifecycleNonreadingTCPClient(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "old")
 	runner := dill.New()
 	h := stackHandler{whole(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner), DeployTimeout: 5 * time.Second})}
-	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
+	host := newDeployRig(t, st)
 	effect := make(chan struct{})
-	fake.onRun = func(*http.Request) { close(effect) }
-	h.Deploys = fake
+	host.onApply = func() { close(effect) }
+	h.Deploys = host.service
 	joined := make(chan struct{})
 	router := chi.NewRouter()
 	router.Post("/api/stacks/{name}/stop", func(w http.ResponseWriter, r *http.Request) {

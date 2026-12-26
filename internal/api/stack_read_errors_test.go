@@ -29,6 +29,7 @@ func unreadableDemo(t *testing.T, stack *store.Stack) *store.FSStore {
 }
 
 func TestStackReadDistinguishesMissingFromUnavailableMetadata(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	stack, err := st.Create("unavailable", "// synthetic\n")
 	if err != nil {
@@ -82,6 +83,7 @@ func TestStackReadDistinguishesMissingFromUnavailableMetadata(t *testing.T) {
 // refusal carries no private diagnostic. Lifecycle routes no longer read the
 // configuration here; with Brine's own agent off they are refused outright.
 func TestStackLifecycleRefusalRedactsConfigurationReadFailure(t *testing.T) {
+	t.Parallel()
 	for _, route := range []struct{ method, suffix string }{
 		{http.MethodPost, "/up"},
 		{http.MethodGet, "/plan"},
@@ -104,6 +106,7 @@ func TestStackLifecycleRefusalRedactsConfigurationReadFailure(t *testing.T) {
 }
 
 func TestStackReadAndUpdateErrors(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		method, body string
 		stack        store.Stack

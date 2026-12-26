@@ -33,8 +33,12 @@ func whole(t testing.TB, d Deps) *API {
 	}
 	d.Versions = history.Open(t.Context(), t.TempDir(), d.Stacks, d.Git)
 	if d.Deploys == nil {
-		d.Deploys = &fakeHostStacks{}
+		d.Deploys = newDeployRig(t, d.Stacks).service
 	}
+	if d.Words == nil {
+		d.Words = func(string, error) string { return "" }
+	}
+	d.DataUnknownNote = func(string) string { return "" }
 	if d.Disk == nil {
 		d.Disk = noDisk{}
 	}

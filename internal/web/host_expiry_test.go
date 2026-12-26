@@ -13,6 +13,7 @@ import (
 // Dill reports a snapshot passing the keep rule as "keep … kept", which Brine
 // words as the expiry it is, in Activity and the events alike.
 func TestOldSnapshotExpiryIsWorded(t *testing.T) {
+	t.Parallel()
 	result, err := protojson.Marshal(&agentapi.DeployResult{Outcome: "succeeded", Resources: []*agentapi.ResourceResult{
 		{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: "0123456789abcdef", Service: "web"}, Verb: "keep", State: "kept", Detail: "expired, still stored"}}})
 	if err != nil {

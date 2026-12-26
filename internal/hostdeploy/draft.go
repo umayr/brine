@@ -11,7 +11,7 @@ import (
 
 // ErrStackOnHost refuses a draft of a new stack whose name containers on the
 // host already carry. What they run is not told.
-var ErrStackOnHost = errors.New("containers of a stack with this name are already on the host; choose another name")
+var ErrStackOnHost = NewNotSent("containers of a stack with this name are already on the host; choose another name")
 
 // DraftInput is a project nobody has accepted.
 type DraftInput struct {

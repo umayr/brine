@@ -87,6 +87,8 @@ type syntheticHost struct {
 	// evaluate it.
 	unevaluable bool
 	volumes     []*agentapi.Volume
+	// checks are the plan's.
+	checks *agentapi.PlanChecks
 	// resources are what Apply's result says of each.
 	resources []*agentapi.ResourceResult
 	// steps are those of Apply's result, failed is what the host kept of the
@@ -136,6 +138,7 @@ func settled(t *testing.T, d *webhookDispatcher, tr webhooks.Trigger, id string,
 // A deploy that outlasts the request's time limit, or whose answer was lost, is
 // waited for and never recorded as unknown while the host says it runs.
 func TestTriggeredDeployStillRunningIsNotUnknown(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	host.gate = make(chan struct{})
 	host.outcome, host.status = "", "running"
@@ -215,7 +218,7 @@ func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...g
 	if verb == "" {
 		verb = "create"
 	}
-	plan := &agentapi.DeployPlan{Digest: "d", Images: h.images, Changes: []*agentapi.PlannedChange{
+	plan := &agentapi.DeployPlan{Digest: "d", Images: h.images, Checks: h.checks, Changes: []*agentapi.PlannedChange{
 		{Verb: verb, Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}},
 	}}
 	if h.pull != "" {
@@ -300,6 +303,7 @@ func run(d *webhookDispatcher, tr webhooks.Trigger, id string) webhooks.TriggerR
 }
 
 func TestHostTriggerDeploysThroughTheReviewedPath(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	ctx := context.Background()
 	testutil.OK(t, d.Validate(ctx, tr))
@@ -334,6 +338,7 @@ func TestHostTriggerDeploysThroughTheReviewedPath(t *testing.T) {
 
 // A schedule is a trigger with a time, so a host stack can be scheduled too.
 func TestHostTriggerCanBeScheduled(t *testing.T) {
+	t.Parallel()
 	s, _, _, tr := hostAutomationRig(t)
 	tr.Schedule = &webhooks.DailySchedule{At: "03:00", Zone: "UTC"}
 	saved, _, err := s.webhooks.SaveTrigger(context.Background(), tr)
@@ -343,6 +348,7 @@ func TestHostTriggerCanBeScheduled(t *testing.T) {
 }
 
 func TestHostTriggerPlanChangesNothing(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	tr.Action = "plan"
 	got := run(d, tr, "one")
@@ -358,6 +364,7 @@ func TestHostTriggerPlanChangesNothing(t *testing.T) {
 // deploy trigger that replaces it makes the person's later confirmation fail
 // visibly, with nothing sent.
 func TestHostTriggerAndAReviewAPersonHasOpen(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	store := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys"))
 	svc := hosttest.Requester(t, syntheticDir{host}, store)
@@ -388,6 +395,7 @@ func TestHostTriggerAndAReviewAPersonHasOpen(t *testing.T) {
 // An answer Dill never gave is unknown. It blocks the stack, and the next run
 // refuses, visibly, without queueing, retrying or sending anything.
 func TestHostTriggerUnknownBlocksTheNextRun(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	host.outcome = "unknown"
 	got := run(d, tr, "one")
@@ -418,6 +426,7 @@ func TestHostTriggerUnknownBlocksTheNextRun(t *testing.T) {
 // A review that
 // someone replaced between the trigger's plan and its send was never sent.
 func TestHostTriggerBusyAndReplacedReviewsSendNothing(t *testing.T) {
+	t.Parallel()
 	s, d, host, _ := hostAutomationRig(t)
 	hs := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys"))
 	svc := hosttest.Requester(t, syntheticDir{host}, hs)
@@ -448,6 +457,7 @@ func TestHostTriggerBusyAndReplacedReviewsSendNothing(t *testing.T) {
 // A request left sending by a Brine that restarted is nobody's to wait for: it
 // refuses as unresolved. One this Brine is still driving is busy.
 func TestHostTriggerBusyOnlyWhileThisBrineDrivesTheRequest(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	hs := hostdeploy.NewStore(filepath.Join(s.Config.DataDir, "host-deploys"))
 	id := hostdeploy.NewRequestID()
@@ -458,6 +468,7 @@ func TestHostTriggerBusyOnlyWhileThisBrineDrivesTheRequest(t *testing.T) {
 }
 
 func TestHostTriggerBusyWhileThisBrineIsDrivingARequest(t *testing.T) {
+	t.Parallel()
 	_, d, host, tr := hostAutomationRig(t)
 	host.gate = make(chan struct{})
 	done := make(chan webhooks.TriggerResult, 1)
@@ -478,6 +489,7 @@ func TestHostTriggerBusyWhileThisBrineIsDrivingARequest(t *testing.T) {
 }
 
 func TestHostTriggerNeverTakesOverAStack(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	host.verb = "recreate"
 	host.existing = []*agentapi.Container{{Stack: "example"}}
@@ -493,6 +505,7 @@ func TestHostTriggerNeverTakesOverAStack(t *testing.T) {
 // A trigger, like the review page, sends nothing for a stack whose
 // config.engine names another engine than its host's.
 func TestHostTriggerRefusesAnEngineMismatch(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	host.engine = agentapi.EngineKind_ENGINE_KIND_PODMAN
 	if _, err := s.Stacks.Update("example", "amends \"x\"\nconfig {\n  engine = \"docker\"\n}\n"); err != nil {
@@ -510,6 +523,7 @@ func TestHostTriggerRefusesAnEngineMismatch(t *testing.T) {
 }
 
 func TestHostTriggerRefusesUnknownActionsAndStaleTargets(t *testing.T) {
+	t.Parallel()
 	_, d, host, tr := hostAutomationRig(t)
 	ctx := context.Background()
 	for _, action := range []string{"teardown", "down"} {
@@ -532,6 +546,7 @@ func TestHostTriggerRefusesUnknownActionsAndStaleTargets(t *testing.T) {
 
 // Stop, start and restart are offered, and run, only where the host allows deploys.
 func TestHostTriggerLifecycleFollowsTheHostsAccess(t *testing.T) {
+	t.Parallel()
 	_, d, host, tr := hostAutomationRig(t)
 	ctx := context.Background()
 	tr.Action = "stop"
@@ -571,6 +586,7 @@ func TestHostTriggerLifecycleFollowsTheHostsAccess(t *testing.T) {
 }
 
 func TestSignedRequestDeploysToAHost(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -612,6 +628,7 @@ func TestSignedRequestDeploysToAHost(t *testing.T) {
 
 // A trigger does not use an earlier stack's volumes.
 func TestHostTriggerRefusesLeftoverVolumes(t *testing.T) {
+	t.Parallel()
 	_, d, host, tr := hostAutomationRig(t)
 	host.volumes = []*agentapi.Volume{{Name: "example_data", Stack: "example"}}
 	got := run(d, tr, "one")
@@ -621,6 +638,7 @@ func TestHostTriggerRefusesLeftoverVolumes(t *testing.T) {
 }
 
 func TestEventVersionIsOfFilesAndImages(t *testing.T) {
+	t.Parallel()
 	rec := func(files, image string) *hostdeploy.Record {
 		return &hostdeploy.Record{FilesDigest: files, Plan: []byte(`{"images":{"items":[{"reference":"nginx:1","id":"` + image + `"}]}}`)}
 	}

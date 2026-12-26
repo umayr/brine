@@ -43,7 +43,6 @@ var evaluators = map[string]string{
 	"deploys.Service.automate":             refused + ": a trigger, a schedule, a token, one container's button, and what Brine starts by itself; a recover takes nothing of the source",
 	"deploys.Service.unattended":           refused,
 	"deploys.Service.Backup":               refused,
-	"server.hostStacks.Plan":               refused,
 	"server.webhookDispatcher.executeHost": refused,
 	"deploys.Service.GoBack":               refused,
 	"deploys.Service.Restore":              refused,
@@ -135,6 +134,7 @@ const (
 )
 
 func TestEveryEvaluatorSaysWhatItDoesWhileHeld(t *testing.T) {
+	t.Parallel()
 	brine := &brineTypes{root: "../..", fset: token.NewFileSet(), done: map[string]*typedPackage{}}
 	found := map[string][]string{}
 	for _, dir := range []string{"internal", "cmd"} {
@@ -184,6 +184,7 @@ func TestEveryEvaluatorSaysWhatItDoesWhileHeld(t *testing.T) {
 // However a caller names its receiver, and whether it calls or passes on, it is
 // found; a field of the same name is not one.
 func TestEvaluatorsAreFoundByType(t *testing.T) {
+	t.Parallel()
 	brine := &brineTypes{root: "../..", fset: token.NewFileSet(), done: map[string]*typedPackage{}}
 	file, err := parser.ParseFile(brine.fset, "x.go", `package x
 import (

@@ -94,7 +94,7 @@ func (g *Graph) Run(ctx context.Context, o Options) error {
 
 func (r *run) protected(n *node) (err error) {
 	if r.RecoverPanics {
-		defer Recover(&err)
+		defer Recover(n.name, &err)
 	}
 	return r.service(n)
 }
@@ -544,15 +544,25 @@ func (r *run) finishRollback(ctx context.Context, err error) error {
 		err = errors.Join(r.failures...)
 	}
 	if err == nil {
-		return settle(ctx, r.Engine, r.Stack, r.previous, nil, nil)
+		return settle(ctx, r.Engine, r.Stack, r.previous, restoreTimeout, nil, nil)
 	}
 	logger.Warn("deployment failed, tearing down started services", "err", err)
-	teardownCtx, teardownCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
+	// The new containers are stopped one after another, and each previous one
+	// may need its replacement stopped and its health check's time.
+	var stops, restores time.Duration
+	for _, service := range r.created {
+		stops += StopGrace(r.index[service].svc, nil)
+	}
+	for _, p := range r.previous {
+		svc := r.index[p.service].svc
+		restores += StopGrace(svc, nil) + healthWait(svc)
+	}
+	teardownCtx, teardownCancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackBound(teardownTimeout, stops, r.Timeout))
 	defer teardownCancel()
 	// Creation order is prerequisite-first; remove dependents first.
 	slices.Reverse(r.started)
 	if err := teardown(teardownCtx, r.Engine, r.started, nil); err != nil {
 		r.failures = append(r.failures, &TeardownError{err})
 	}
-	return settle(ctx, r.Engine, r.Stack, r.previous, errors.Join(r.failures...), r.Undo)
+	return settle(ctx, r.Engine, r.Stack, r.previous, rollbackBound(restoreTimeout, restores, r.Timeout), errors.Join(r.failures...), r.Undo)
 }

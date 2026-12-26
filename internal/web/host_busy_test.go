@@ -13,6 +13,7 @@ import (
 // An upload refused because others are running says the host is busy, and
 // nothing is applied.
 func TestBusyHostSaysToTryAgain(t *testing.T) {
+	t.Parallel()
 	r := rollbackRig(t, "paired")
 	r.host.UploadRefusal = agentapi.NewError(agentapi.ReasonBusy, "the host is busy with other uploads; try again")
 	_, err := r.handler.Deploys.Run(context.Background(), "web", "api: k", hostdeploy.ActionUp, "", nil)

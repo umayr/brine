@@ -10,7 +10,7 @@ import { scan } from '../internal/web/assets/editor/scan.js';
 import { fileOf, fragment } from '../internal/web/assets/editor/state.js';
 import { BLOCKS, COMMON, COMPOSE, ENTRY, PROPERTY, starts, template } from '../internal/web/assets/editor/words.js';
 
-const schema = 'package://pkg.ushd.ca/dill@0.32.0#/dill.pkl';
+const schema = 'dill:schema@0.43.0';
 const head = `amends "${schema}"\n\n`;
 
 // `|` marks the cursor.

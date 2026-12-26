@@ -5,7 +5,8 @@ package coordination
 // The request journal keeps one record per caller-chosen request ID, forever,
 // beside the coordination journal in the same state directory, so that an ID
 // never runs twice. What became of each resource is kept only for the newest
-// requests of a stack and for those that are unresolved (see trim). A request holds
+// requests of a stack and for those that are unresolved (see trim); the other
+// records share files (see retire). A request holds
 // its own lock while it is live, which is how an interrupted one is told from a
 // running one, and its stack's lock while it works.
 //
@@ -143,17 +144,37 @@ func (s *State) readRequest(id string) (RequestRecord, error) {
 	var r RequestRecord
 	data, err := s.readFile(recordName(id), maxRequestRecord)
 	if errors.Is(err, os.ErrNotExist) {
-		return r, ErrRequestNotFound
+		all, err := s.readRetired(retiredName(id))
+		if err != nil {
+			return r, err
+		}
+		r, found := all[id]
+		if !found {
+			return r, ErrRequestNotFound
+		}
+		if !r.valid(id) || r.Phase != PhaseFinished {
+			return RequestRecord{}, ErrRequestState
+		}
+		return r, nil
 	}
-	if err != nil {
-		return r, ErrRequestState
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&r) != nil || decoder.Decode(new(any)) != io.EOF || !r.valid(id) {
+	if err != nil || decodeRecords(data, &r) != nil || !r.valid(id) {
 		return RequestRecord{}, ErrRequestState
 	}
 	return r, nil
+}
+
+// decodeRecords reads one record or a file of them, and nothing this version
+// does not know.
+func decodeRecords(data []byte, into any) error {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(into); err != nil {
+		return err
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return ErrRequestState
+	}
+	return nil
 }
 
 func (s *State) writeRequest(r RequestRecord) error {
@@ -235,6 +256,11 @@ func (s *State) claim(ctx context.Context, id string) (*stacklock.Lock, RequestR
 			r, err = s.settle(r)
 		}
 		if lock != nil {
+			// A finished request's lock guards nothing, and retire may have
+			// been here before it was made.
+			if err == nil && r.Phase == PhaseFinished {
+				_ = stacklock.RemoveAt(s.dir, s.requestKey(id))
+			}
 			lock.Release()
 		}
 		return nil, r, err
@@ -349,19 +375,24 @@ func (s *State) checkBlocked(ctx context.Context, engine, stack string) error {
 	if err != nil || json.Unmarshal(data, &h) != nil || !hexID(h.RequestID, 32) {
 		return ErrRequestState
 	}
-	ctx, cancel := context.WithTimeout(ctx, requestWait)
-	defer cancel()
-	lock, err := stacklock.AcquireAt(ctx, s.dir, s.requestKey(h.RequestID))
-	if err != nil {
-		return ErrRequestState
-	}
-	defer lock.Release()
 	r, err := s.readRequest(h.RequestID)
 	if err != nil {
 		return ErrRequestState
 	}
-	if r, err = s.settle(r); err != nil {
-		return err
+	if r.Phase != PhaseFinished {
+		ctx, cancel := context.WithTimeout(ctx, requestWait)
+		defer cancel()
+		lock, err := stacklock.AcquireAt(ctx, s.dir, s.requestKey(h.RequestID))
+		if err != nil {
+			return ErrRequestState
+		}
+		defer lock.Release()
+		if r, err = s.readRequest(h.RequestID); err != nil {
+			return ErrRequestState
+		}
+		if r, err = s.settle(r); err != nil {
+			return err
+		}
 	}
 	if r.Outcome == OutcomeUnknown && !r.Acknowledged {
 		return &BlockedError{r.ID}
@@ -428,11 +459,10 @@ func (p *PendingRequest) Finish(outcome, reason string, resources []RequestResou
 }
 
 // trim drops the resources and steps of a stack's old resolved requests, which
-// are what makes the journal grow, and the lock files of all such requests: whoever
-// takes the lock of a finished request finds its record and does nothing. Their
-// ID, fingerprint and outcome stay for good, so that a repeated ID is still
-// seen however late it comes, and Lookup never denies what ran. A request that
-// is live or has an unaccepted unknown outcome is left whole, as is a record
+// are what makes the journal grow, and retires every resolved request with none.
+// A request's ID, fingerprint and outcome stay for good, so that a repeated ID is
+// still seen however late it comes, and Lookup never denies what ran. A request
+// that is live or has an unaccepted unknown outcome is left whole, as is a record
 // that cannot be read. It is best effort: what fails is tried again after the
 // next request. The caller holds the stack's lock.
 func (s *State) trim(engine, stack string) {
@@ -445,6 +475,7 @@ func (s *State) trim(engine, stack string) {
 		modified int64
 	}
 	var all []old
+	var done []RequestRecord
 	for _, name := range entries {
 		id, isRequest := strings.CutPrefix(name, "request-")
 		id, isJSON := strings.CutSuffix(id, ".json")
@@ -455,20 +486,13 @@ func (s *State) trim(engine, stack string) {
 		if unix.Fstatat(int(s.dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil {
 			continue
 		}
-		// A record with nothing left to drop is only looked at, not read, so
-		// that old requests do not make each new one slower.
-		if st.Mtim.Nano() == 0 && !stacklock.ExistsAt(s.dir, s.requestKey(id)) {
-			continue
-		}
 		r, err := s.readRequest(id)
 		if err != nil || r.Phase != PhaseFinished || r.Outcome == OutcomeUnknown && !r.Acknowledged {
 			continue
 		}
 		if len(r.Resources)+len(r.Steps) == 0 {
-			s.spent(id)
-			continue
-		}
-		if r.Engine == engine && r.Stack == stack {
+			done = append(done, r)
+		} else if r.Engine == engine && r.Stack == stack {
 			all = append(all, old{r, st.Mtim.Nano()})
 		}
 	}
@@ -476,19 +500,9 @@ func (s *State) trim(engine, stack string) {
 	for i := keptRequests; i < len(all); i++ {
 		r := all[i].record
 		r.Resources, r.Steps = nil, nil
-		if s.writeRequest(r) != nil {
-			return
-		}
-		s.spent(r.ID)
+		done = append(done, r)
 	}
-}
-
-// spent marks a record that trim has no more use for, by a time no write gives
-// a file, and removes its lock. A later write of the record removes the mark.
-// Best effort.
-func (s *State) spent(id string) {
-	_ = unix.UtimesNanoAt(int(s.dir.Fd()), recordName(id), []unix.Timespec{{}, {}}, unix.AT_SYMLINK_NOFOLLOW)
-	_ = stacklock.RemoveAt(s.dir, s.requestKey(id))
+	s.retire(done)
 }
 
 // names lists the state directory through a descriptor of its own: btrfs lists

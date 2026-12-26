@@ -45,3 +45,31 @@ func TestTheImageNeedsADataFolder(t *testing.T) {
 		}
 	}
 }
+
+// The help is also what a mistyped flag prints, into the container's log.
+func TestTheHelpShowsNoSecretOfTheEnvironment(t *testing.T) {
+	t.Setenv("BRINE_AUTH_PASSWORD", "synthetic-password")
+	t.Setenv("BRINE_API_TOKEN", "synthetic-token")
+	args, flags := os.Args, flag.CommandLine
+	t.Cleanup(func() { os.Args, flag.CommandLine = args, flags })
+	parse := func(arg ...string) (*config.Config, string) {
+		var said strings.Builder
+		flag.CommandLine = flag.NewFlagSet("brine", flag.ContinueOnError)
+		flag.CommandLine.SetOutput(&said)
+		os.Args = append([]string{"brine"}, arg...)
+		cfg, _, err := parseFlags()
+		testutil.OK(t, err)
+		return cfg, said.String()
+	}
+	for _, arg := range []string{"--help", "--auth-pasword"} {
+		if _, said := parse(arg); !strings.Contains(said, "-auth-password") || strings.Contains(said, "synthetic") {
+			t.Errorf("%s: %s", arg, said)
+		}
+	}
+	if cfg, _ := parse(); cfg.AuthPassword != "synthetic-password" || cfg.APIToken != "synthetic-token" {
+		t.Error("the environment was not used")
+	}
+	if cfg, _ := parse("--auth-password=typed", "--api-token="); cfg.AuthPassword != "typed" || cfg.APIToken != "" {
+		t.Error("a flag did not win over the environment")
+	}
+}

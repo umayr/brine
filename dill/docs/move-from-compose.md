@@ -1,6 +1,6 @@
 # Move a Compose stack to Dill
 
-Works for any Compose or Portainer stack. The existing named volumes are reused in place. Dill never adopts a running container: you remove the Compose containers yourself, and there is downtime between that and `dill up`.
+Works for any Compose or Portainer stack; for Podman units see [Quadlet](move-from-quadlet.md). The existing named volumes are reused in place. Dill never adopts a running container: you remove the Compose containers yourself, and there is downtime between that and `dill up`.
 
 In [Brine](../../README.md), **Stacks → New stack → From Compose** does the import (steps 1 to 3) in the browser; [back up and switch](#5-switch) as below.
 
@@ -29,7 +29,7 @@ If the import fails, it lists every problem it can find with its line. Edit a co
 The output can contain plaintext values from the Compose file: protect it.
 
 1. Add `name = "shop"` inside `config`, unless it is already there (it is only copied from a top-level `name:`). Without it, Dill derives a name from the file path.
-2. Add `engine = "docker"` if the stack runs on Docker. The default is Podman.
+2. Add `engine = "docker"` or `engine = "podman"` if the host has both. Without it, Dill takes [the one that answers](commands.md#which-engine-dill-talks-to).
 3. If something outside the stack refers to a container by name (`shop-web-1`), set `containerName`; Dill's default is `shop_web`.
 4. If other stacks join Compose's `shop_default` network, know that Dill's stack network is named `shop`. Declare a network with `engineName = "shop_default"` (external once it exists) and attach it.
 5. Move secrets to [secret files](secrets.md) later, not during the move.

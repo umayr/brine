@@ -157,6 +157,7 @@ func (e mirrorEngine) ReadHostDetails(context.Context) (engine.HostDetails, erro
 
 // An engine with mirrors would send them the Docker Hub login.
 func TestDescribeSaysWhereTheHubLoginGoes(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		access  agentapi.Access
 		mirrors bool

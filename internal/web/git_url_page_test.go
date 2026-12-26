@@ -10,6 +10,7 @@ import (
 )
 
 func TestStackPageNamesTheSSHUser(t *testing.T) {
+	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	repo := testutil.Repo(t, r.store, "g")
 	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "amends \"dill.pkl\"\n")
@@ -24,6 +25,7 @@ func TestStackPageNamesTheSSHUser(t *testing.T) {
 // The editor page of a read-only repository offers no editing, as the stack
 // page does not.
 func TestReadOnlyGitStackIsNotEdited(t *testing.T) {
+	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	recipes := testutil.Recipes(t, "")
 	r.handler.Recipes = recipes

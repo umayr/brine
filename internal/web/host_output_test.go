@@ -19,6 +19,7 @@ import (
 // A failed container's last lines are read when its request is opened, escaped,
 // and never saved in the record.
 func TestRecordShowsTheOutputOfWhatFailed(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	sent := time.Now()
 	app := &agentapi.DeployResource{Kind: "container", Name: "web-app"}
@@ -62,6 +63,7 @@ func TestRecordShowsTheOutputOfWhatFailed(t *testing.T) {
 // A host that cannot be asked while a deploy runs is a lost connection and not
 // an unknown outcome: the page keeps asking, and shows what it knew last.
 func TestRecordOfALostConnectionKeepsAsking(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	now := time.Now()
 	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("a", 32), Stack: "web", Host: "h1", State: hostdeploy.StateSending, Action: "up", SentAt: &now}
@@ -97,6 +99,7 @@ func said(c deployCourse) (out []string) {
 }
 
 func TestCourseOfARequest(t *testing.T) {
+	t.Parallel()
 	sent := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	hosts := sent.Add(-time.Hour) // its clock is an hour behind
 	web := &agentapi.DeployResource{Kind: "container", Name: "app-web", Service: "web"}
@@ -158,6 +161,7 @@ func TestCourseOfARequest(t *testing.T) {
 }
 
 func TestWhyAStepFailed(t *testing.T) {
+	t.Parallel()
 	code := int32(137)
 	for want, step := range map[string]*agentapi.DeployStep{
 		"Web ran out of memory and was killed.": {Kind: "waiting", Cause: "out_of_memory", ExitCode: &code},

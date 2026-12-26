@@ -25,6 +25,7 @@ func removalHost() *fakeHost {
 }
 
 func TestStopUsesTheProjectWhenItCanBeRead(t *testing.T) {
+	t.Parallel()
 	f := removalHost()
 	s, in := setup(t, f)
 	in.Action = ActionStop
@@ -45,6 +46,7 @@ func TestStopUsesTheProjectWhenItCanBeRead(t *testing.T) {
 // Without a readable project, and when the host cannot evaluate it, stop and
 // down find the stack by its labels. The review says so.
 func TestRemovalFallsBackToLabelsAndSaysWhy(t *testing.T) {
+	t.Parallel()
 	t.Run("source unreadable", func(t *testing.T) {
 		f := removalHost()
 		s, in := setup(t, f)
@@ -120,6 +122,7 @@ func TestRemovalFallsBackToLabelsAndSaysWhy(t *testing.T) {
 // A stop or down needs no take-over and no secret files, is saved before it is
 // sent and is never sent twice.
 func TestDownIsSavedBeforeItIsSentAndNotSentTwice(t *testing.T) {
+	t.Parallel()
 	f := removalHost()
 	s, in := setup(t, f)
 	in.Action = ActionDown
@@ -156,6 +159,7 @@ func TestDownIsSavedBeforeItIsSentAndNotSentTwice(t *testing.T) {
 // Taking a stack down does not make Brine its owner: a later deploy of a stack
 // Brine never deployed still needs the confirmation.
 func TestStopAndDownDoNotCountAsDeployingTheStack(t *testing.T) {
+	t.Parallel()
 	f := removalHost()
 	s, in := setup(t, f)
 	in.Action = ActionDown
@@ -183,6 +187,7 @@ func TestStopAndDownDoNotCountAsDeployingTheStack(t *testing.T) {
 // say it. It asks for no take-over, and once Brine has deployed the stack the
 // mark is gone.
 func TestRemovalOfAStackBrineDidNotDeployIsMarkedNotBlocked(t *testing.T) {
+	t.Parallel()
 	f := removalHost()
 	s, in := setup(t, f)
 	in.Action = ActionDown
@@ -208,6 +213,7 @@ func TestRemovalOfAStackBrineDidNotDeployIsMarkedNotBlocked(t *testing.T) {
 // the host could not evaluate them. The host refusing or dropping the upload is
 // its own answer and is returned.
 func TestHostRefusingTheUploadIsNotAnUnreadableProject(t *testing.T) {
+	t.Parallel()
 	f := removalHost()
 	f.uploadErr = errors.New("snapshot store is full")
 	s, in := setup(t, f)
@@ -222,6 +228,7 @@ func TestHostRefusingTheUploadIsNotAnUnreadableProject(t *testing.T) {
 
 // A trigger has nobody to read "without the project", so it sends nothing.
 func TestAutomatedRemovalByLabelsIsRefused(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		prepare  func(*fakeHost, *PlanInput)
@@ -267,6 +274,7 @@ func TestAutomatedRemovalByLabelsIsRefused(t *testing.T) {
 }
 
 func TestRequestRefusesARecordWhoseActionDiffersFromItsRequest(t *testing.T) {
+	t.Parallel()
 	f := removalHost()
 	s, in := setup(t, f)
 	in.Action = ActionStop
@@ -284,6 +292,7 @@ func TestRequestRefusesARecordWhoseActionDiffersFromItsRequest(t *testing.T) {
 // person's open review alone; an unattended stop of it is allowed, as it removes
 // nothing.
 func TestUnattendedDownOfAStackBrineDidNotDeployIsRefused(t *testing.T) {
+	t.Parallel()
 	f := removalHost()
 	s, in := setup(t, f)
 	mine := in

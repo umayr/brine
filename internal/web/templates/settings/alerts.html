@@ -3,7 +3,7 @@
 {{define "content"}}
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "alerts")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Alerts</h1></div>
-  {{if not .On}}{{template "ui/flag" (dict "Label" "Alerts" "Line" "--webhooks-enabled" "Does" "A short message to ntfy, Pushover, Discord, Slack or your own address when something needs you.")}}
+  {{if not .On}}{{template "ui/flag" (dict "Label" "Alerts" "Line" "--webhooks-enabled" "Does" "A short message to ntfy, Pushover, Discord, Slack, e-mail or your own address when something needs you.")}}
   {{else}}
   {{if .Lost}}{{template "ui/alert" (dict "Level" "wrong" "Text" "An alert was lost" "Why" "It could not be recorded or sent. Brine's log says why." "Role" "alert")}}{{end}}
   {{if not .Available}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Destinations not readable" "Role" "alert")}}
@@ -12,7 +12,7 @@
     <h2 id="alerts-saved" class="ui-section-title">Destinations</h2>
     {{range $d := .Destinations}}<article class="set-item" aria-label="{{$d.Name}}">
       <h3><bdi>{{$d.Name}}</bdi></h3>
-      {{if not $d.Broken}}<p>{{if ne $d.Name $d.Label}}{{$d.Label}}{{end}}{{if $d.Address}}{{if ne $d.Name $d.Label}} · {{end}}<bdi>{{$d.Address}}</bdi>{{if $d.Private}} · private network{{end}}{{end}}</p>{{end}}
+      {{if not $d.Broken}}<p>{{if ne $d.Name $d.Label}}{{$d.Label}}{{end}}{{if $d.Address}}{{if ne $d.Name $d.Label}} · {{end}}<bdi>{{$d.Address}}</bdi>{{if $d.Private}} · private network{{end}}{{end}}{{with $d.Mail}} · to <bdi>{{.ToList}}</bdi>{{end}}</p>{{end}}
       {{if $.BrowserSession}}<div class="set-item-acts">
         {{if not $d.Broken}}<form hx-post="/settings/alerts/{{$d.ID}}/test" hx-target="#alert-result-{{$d.ID}}" hx-disabled-elt="find button"><button type="submit" class="ui-button ui-button-outline ui-button-sm" aria-label="Send a test to {{$d.Name}}">Send a test</button></form>
         <button type="button" class="ui-button ui-button-ghost ui-button-sm" data-opens aria-expanded="false" aria-controls="{{$d.ID}}-edit" aria-label="Edit {{$d.Name}}">Edit</button>{{end}}
@@ -25,7 +25,7 @@
         {{template "ui/row" (dict "For" (printf "%s-name" $d.ID) "Label" "Name")}}
         <input class="ui-input" id="{{$d.ID}}-name" name="name" value="{{$d.Name}}" maxlength="60" autocomplete="off">
         {{template "ui/row-end"}}
-        {{template "ui/alert-fields" (dict "Kind" $d.Kind "ID" $d.ID "Saved" true "Address" $d.Address "Private" $d.Private)}}
+        {{template "ui/alert-fields" (dict "Kind" $d.Kind "ID" $d.ID "Saved" true "Address" $d.Address "Private" $d.Private "Mail" $d.Mail)}}
         {{template "alert-about" (dict "ID" $d.ID "Kinds" $d.Choice "Limits" $d.Limits)}}
         {{template "ui/save" (dict "Answer" (printf "alert-edit-%s" $d.ID))}}
       </form>{{end}}{{end}}
@@ -39,7 +39,7 @@
     <form hx-post="/settings/alerts" hx-target="#alert-new-result">
       {{template "ui/row" (dict "For" "alert-new-kind" "Label" "Kind")}}
       <select class="ui-select" id="alert-new-kind" name="kind" autocomplete="off" hx-get="/settings/alerts/fields" hx-target="#alert-new-fields">
-        <option value="ntfy">ntfy</option><option value="pushover">Pushover</option><option value="discord">Discord</option><option value="slack">Slack</option><option value="webhook">Webhook</option>
+        <option value="ntfy">ntfy</option><option value="pushover">Pushover</option><option value="discord">Discord</option><option value="slack">Slack</option><option value="email">E-mail</option><option value="webhook">Webhook</option>
       </select>
       {{template "ui/row-end"}}
       <div id="alert-new-fields">{{template "ui/alert-fields" (dict "Kind" "ntfy" "ID" "alert-new" "Saved" false "Address" "" "Private" false)}}</div>

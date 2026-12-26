@@ -15,6 +15,7 @@ import (
 // Declined, fenced, reviewed, stop, start, restart and job records changed nothing
 // that counts, and records for another host are not this stack's.
 func TestHostAttemptsInLedgerTerms(t *testing.T) {
+	t.Parallel()
 	ws := func(action hostdeploy.Action, outcome hostdeploy.Outcome, ago time.Duration, result string) *hostdeploy.Record {
 		return hosttest.Record("local", action, outcome, "workspace", "", ago, result)
 	}
@@ -84,6 +85,7 @@ func TestHostAttemptsInLedgerTerms(t *testing.T) {
 
 // The state is read from the deploy records of this stack on one host.
 func TestDeployStateReadsTheDeployRecords(t *testing.T) {
+	t.Parallel()
 	stack := &store.Stack{Name: "demo", CreatedAt: time.Now().Add(-24 * time.Hour)}
 	dir := t.TempDir()
 	records := hostdeploy.NewStore(dir)

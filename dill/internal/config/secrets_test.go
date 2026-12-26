@@ -10,6 +10,7 @@ func secretFixture() *DillConfig {
 	return &DillConfig{Name: "demo", Secrets: []SecretRequirement{{Name: "db"}}, Services: map[string]*Service{"app": {Image: "img", Secrets: []SecretGrant{{Name: "db", Target: "/run/secrets/db", UID: 1000, GID: 1000, Mode: 256}}}}}
 }
 func TestValidateSecrets(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		change func(*DillConfig)
@@ -44,6 +45,7 @@ func TestValidateSecrets(t *testing.T) {
 	}
 }
 func TestSecretServiceConfigHash(t *testing.T) {
+	t.Parallel()
 	c := secretFixture()
 	r := map[string][]ResolvedSecret{"app": {{Name: "db", Source: "db-prod", Revision: "r2", Target: "/run/secrets/db", UID: 1000, GID: 1000, Mode: 256, HostPath: "/srv/secrets/db-r2", HostUID: 1000, HostGID: 1000, HostMode: 256}}}
 	svc := c.Services["app"]
@@ -75,6 +77,7 @@ func TestSecretServiceConfigHash(t *testing.T) {
 }
 
 func TestSecretHashOrderAndGrantChanges(t *testing.T) {
+	t.Parallel()
 	c := secretFixture()
 	svc := c.Services["app"]
 	svc.Secrets = append(svc.Secrets, SecretGrant{Name: "api", Target: "/run/secrets/api", UID: 1, GID: 2, Mode: 288})
@@ -103,6 +106,7 @@ func TestSecretHashOrderAndGrantChanges(t *testing.T) {
 	}
 }
 func TestSecretJSONShape(t *testing.T) {
+	t.Parallel()
 	raw := []byte(`{"name":"demo","services":{"app":{"image":"alpine","secrets":[{"name":"db","target":"/run/secrets/db"}]}},"secrets":[{"name":"db"}]}`)
 	var c DillConfig
 	if err := decodeStrict(raw, &c); err != nil {
@@ -131,6 +135,7 @@ func TestSecretJSONShape(t *testing.T) {
 
 // A job's grants are held to a service's rules, and count as using a secret.
 func TestValidateJobSecrets(t *testing.T) {
+	t.Parallel()
 	job := func() *DillConfig {
 		c := secretFixture()
 		c.Jobs = map[string]*Job{"migrate": {Image: "img", Command: []string{"true"}, Secrets: c.Services["app"].Secrets}}

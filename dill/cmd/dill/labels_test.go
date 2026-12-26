@@ -64,6 +64,7 @@ func TestResolveLabelStackUsesConfig(t *testing.T) {
 }
 
 func TestLabelStackRequireConfig(t *testing.T) {
+	t.Parallel()
 	if err := (&labelStack{}).requireConfig("down"); err == nil {
 		t.Fatal("expected an error for a command that needs the config")
 	}

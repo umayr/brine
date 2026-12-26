@@ -7,6 +7,7 @@ import (
 )
 
 func TestNoAuthBrowserBoundary(t *testing.T) {
+	t.Parallel()
 	a, err := New(Config{NoAuth: true})
 	if err != nil {
 		t.Fatal(err)

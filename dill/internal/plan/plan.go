@@ -139,6 +139,8 @@ type NetworkAction struct {
 type Plan struct {
 	jobVolumes map[string][]VolumeAction // by job
 
+	// Engine is the one that was taken for a recipe that names none.
+	Engine   string          `json:"engine,omitempty"`
 	Volumes  []VolumeAction  `json:"volumes,omitempty"`
 	Networks []NetworkAction `json:"networks,omitempty"`
 	Hooks    []HookStep      `json:"hooks,omitempty"`
