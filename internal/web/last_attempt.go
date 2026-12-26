@@ -135,10 +135,10 @@ func whatIsLeft(rec *hostdeploy.Record) string {
 	return ""
 }
 
-// outcomeReason is why a request ended without success: what the host said of
+// OutcomeReason is why a request ended without success: what the host said of
 // it, or of the first check, resource or step that failed. A reason it gave only as a
 // code is not repeated here; the request's record has it.
-func outcomeReason(rec *hostdeploy.Record) string {
+func OutcomeReason(rec *hostdeploy.Record) string {
 	switch rec.RollbackState() {
 	case hostdeploy.RolledBack:
 		return strings.TrimSpace(cmp.Or(courseOf(rec).Reason, restoredReason(rec)) + " " + rolledBackNote(rec))

@@ -161,13 +161,13 @@ func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.R
 			}
 		}
 	case rec.Outcome == hostdeploy.OutcomeUnknown:
-		v.Level, v.Why, v.CanAcknowledge = levelUnknown, outcomeReason(rec), !rec.Acknowledged
+		v.Level, v.Why, v.CanAcknowledge = levelUnknown, OutcomeReason(rec), !rec.Acknowledged
 		if rec.Unresolved() {
 			v.Blocks = notKnown
 			v.Why += " " + stillBlocked
 		}
 	default:
-		v.Why = outcomeReason(rec)
+		v.Why = OutcomeReason(rec)
 		if rec.Reason == hostdeploy.Reason("check_failed") && len(v.Checks) > 0 { // they are listed with what to do
 			v.Why = "A check failed on the host, so nothing was changed. Images may have been pulled."
 		}

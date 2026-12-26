@@ -130,7 +130,7 @@ func deployAttention(d stackDeploy, now time.Time, pendingAfter time.Duration) (
 		item.Sev, item.Kind, item.At = attentionUnknown, outcomeWords(r), d.Record.Sent()
 		item.Reason = "No outcome was received from " + d.HostName + ". Open the stack's history to ask again before retrying."
 	case hostdeploy.OutcomeUnknown:
-		item.Sev, item.Kind, item.Reason = attentionUnknown, outcomeWords(r), outcomeReason(r)
+		item.Sev, item.Kind, item.Reason = attentionUnknown, outcomeWords(r), OutcomeReason(r)
 		if r.Acknowledged {
 			item.Reason += " The outcome was acknowledged."
 		}
@@ -138,7 +138,7 @@ func deployAttention(d stackDeploy, now time.Time, pendingAfter time.Duration) (
 		if r.Fenced {
 			return item, false
 		}
-		item.Sev, item.Kind, item.Reason = attentionErr, outcomeWords(r), outcomeReason(r)
+		item.Sev, item.Kind, item.Reason = attentionErr, outcomeWords(r), OutcomeReason(r)
 	}
 	return item, true
 }
