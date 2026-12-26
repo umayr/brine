@@ -344,7 +344,7 @@ func rowWords(c engine.ContainerInfo) (words, why string) {
 	case "restarting":
 		return "restarting", "It ends, and the engine starts it again."
 	case "waiting":
-		return "waits for storage", "It starts when its storage is there."
+		return "waiting for storage", "It starts when its storage is there."
 	case "aside":
 		return "set aside", "An update was interrupted."
 	case "unknown":

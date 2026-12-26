@@ -76,7 +76,7 @@ test('an app that waits for its storage says so, and has its own setting', async
   const edit = page.getByRole('button', { name: 'Change reliability' });
   const dialog = page.getByRole('dialog', { name: 'Reliability' });
   await looks(page, 'waiting', info, async () => {
-    await expect(page.locator('#container-photos-web')).toContainText('waits for storage');
+    await expect(page.locator('#container-photos-web')).toContainText('waiting for storage');
     await page.locator('h1 .ui-opens').press('Enter');
     await expect(line).toContainText('Waiting for storage: web');
     await edit.focus();
