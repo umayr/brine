@@ -434,14 +434,14 @@ type dashboardView struct {
 }
 
 type dashAlert struct {
-	Level, Subject, Href, On, Text, Tip, AtLabel, Sev string
+	Level, Subject, Href, On, Text, Why, AtLabel, Sev string
 	Since                                             string
 	At                                                time.Time
 	Actions                                           []alertAction
 }
 
 func alertOf(i attentionItem) dashAlert {
-	return dashAlert{Level: i.Level(), Subject: i.Title, Href: i.Href, On: i.Meta, Text: i.Kind, Tip: i.Reason, AtLabel: i.AtLabel, Sev: i.Sev, Since: i.Since, At: i.At, Actions: i.Actions()}
+	return dashAlert{Level: i.Level(), Subject: i.Title, Href: i.Href, On: i.Meta, Text: i.Kind, Why: i.Reason, AtLabel: i.AtLabel, Sev: i.Sev, Since: i.Since, At: i.At, Actions: i.Actions()}
 }
 
 var alertRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelWaiting: 2}

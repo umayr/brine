@@ -31,7 +31,7 @@ func TestAuthenticatedAppearanceAndPublicAssets(t *testing.T) {
 		"/static/vendor/brine.css", "/static/vendor/editor.js",
 		"/static/fonts/IBMPlexMono-Regular.ttf", "/static/fonts/IBMPlexMono-Medium.ttf",
 		"/static/fonts/IBMPlexMono-SemiBold.ttf", "/static/fonts/OFL.txt",
-		"/static/icons/circle-check.svg", "/static/icons/circle-x.svg",
+		"/static/icons/chevron-down.svg", "/static/icons/circle-check.svg", "/static/icons/circle-x.svg",
 		"/static/icons/circle-help.svg", "/static/icons/circle-minus.svg",
 		"/static/icons/clock-3.svg", "/static/icons/info.svg",
 		"/static/icons/loader-circle.svg", "/static/icons/circle-play.svg", "/static/icons/triangle-alert.svg", "/static/icons/LICENSE",

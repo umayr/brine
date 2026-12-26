@@ -10,12 +10,11 @@
   {{if not .Available}}<p class="ui-note" role="status">Nothing checks for newer images on this server.</p>{{else}}
   <section class="set-section" aria-labelledby="checks-heading">
     <h3 id="checks-heading" class="set-subhead">Checks</h3>
-    <div class="ui-field-row">
-      <div><label for="image-updates" class="ui-field-row-label">Check for newer images</label><div id="image-updates-desc" class="ui-field-row-desc">Asks each stack’s host every few hours, and for later version tags daily. Nothing is pulled.</div></div>
-      <input type="checkbox" class="ui-switch" id="image-updates" name="enabled" aria-describedby="image-updates-desc" {{if .On}}checked{{end}}{{if .Unreadable}} disabled{{end}}
+    {{template "ui/row" (dict "For" "image-updates" "Label" "Check for newer images" "Help" "Asks each stack’s host every few hours, and for later version tags daily. Nothing is pulled.")}}
+      <input type="checkbox" class="ui-switch" id="image-updates" name="enabled" aria-describedby="image-updates-help" {{if .On}}checked{{end}}{{if .Unreadable}} disabled{{end}}
         hx-post="/settings/updates/checks" hx-trigger="change" hx-swap="none"
         data-tell="image-updates-status" data-tell-done="Saved." data-tell-lost="The setting may not be saved. Reload before relying on it.">
-    </div>
+    {{template "ui/row-end"}}
     <p id="image-updates-status" class="set-note" role="status">{{if .Unreadable}}The saved update checks cannot be read, so nothing is checked.{{end}}</p>
   </section>
   {{if not .Unreadable}}
@@ -23,10 +22,9 @@
     <h3 id="wait-heading" class="set-subhead">Updates by themselves</h3>
     <form hx-post="/settings/updates/wait" hx-swap="none" hx-disabled-elt="find button"
       data-tell="wait-status" data-tell-done="Saved." data-tell-answer data-tell-lost="The setting may not be saved. Reload before relying on it.">
-      <div class="ui-field-row">
-        <div><label for="wait-days" class="ui-field-row-label">Days a new version waits</label><div id="wait-days-desc" class="ui-field-row-desc">A rule takes a version this long after Brine first saw it, so that one withdrawn the next day is not taken. 0 is no wait; 3 is a good start. Each rule can have its own.</div></div>
-        <input class="ui-input set-days" type="number" id="wait-days" name="days" min="0" max="30" required inputmode="numeric" value="{{.Days}}" aria-describedby="wait-days-desc">
-      </div>
+      {{template "ui/row" (dict "For" "wait-days" "Label" "Days a new version waits" "Help" "A rule takes a version this long after Brine first saw it, so that one withdrawn the next day is not taken. 0 is no wait; 3 is a good start. Each rule can have its own.")}}
+        <input class="ui-input set-days" type="number" id="wait-days" name="days" min="0" max="30" required inputmode="numeric" value="{{.Days}}" aria-describedby="wait-days-help">
+      {{template "ui/row-end"}}
       <div class="set-actions"><button type="submit" class="ui-button ui-button-primary ui-button-sm">Save</button><span id="wait-status" class="set-note" role="status"></span></div>
     </form>
   </section>

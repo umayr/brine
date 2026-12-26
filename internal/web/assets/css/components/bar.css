@@ -7,7 +7,7 @@
   .ui-app .ui-bar {
     position: fixed; left: 0; right: 0; bottom: var(--keyboard); z-index: var(--z-header);
     display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--space-1); min-height: var(--bar-height); margin: 0;
-    padding: var(--space-1-5) max(var(--space-2), env(safe-area-inset-right)) calc(var(--space-1-5) + env(safe-area-inset-bottom)) max(var(--space-2), env(safe-area-inset-left));
+    padding: var(--space-2) max(var(--space-2), env(safe-area-inset-right)) calc(var(--space-2) + env(safe-area-inset-bottom)) max(var(--space-2), env(safe-area-inset-left));
     background: var(--surface-bg); border-top: var(--border-width) solid var(--line-default);
   }
   .ui-app .ui-bar[hidden] { display: none; }

@@ -24,7 +24,7 @@
     <span><span class="ui-meta-l">Checked every</span>{{.Every}}</span>
     {{with $repo.LastSyncAt}}<span><span class="ui-meta-l">Last read</span><span class="relative-time"><time data-relative datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>{{end}}
   </div>
-  {{if $repo.SyncError}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Not read, so this list may be out of date: {{$repo.SyncError}}</span>{{template "ui/alert-close"}}{{end}}
+  {{if $repo.SyncError}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Not read, so this list may be out of date: {{$repo.SyncError}}</span>{{template "ui/alert-end"}}{{end}}
   {{with $repo.Partial}}<p class="ui-note">Not everything is listed: {{.}}.</p>{{end}}
   {{if .Modules.Err}}<p class="ui-note">Its submodules cannot be read.</p>{{else if .Modules.List}}<section aria-labelledby="repo-submodules">
     <h2 id="repo-submodules" class="ui-section-title">Submodules</h2>

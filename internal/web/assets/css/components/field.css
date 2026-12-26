@@ -1,22 +1,22 @@
 /* Text inputs, selects, textareas, field labels and checkboxes. */
 .ui-input, .ui-select, .ui-textarea {
   display: block; width: 100%; min-width: 0; min-height: var(--control-height);
-  padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--line-default);
+  padding: var(--space-2) var(--space-3); border: var(--border-width) solid var(--line-control);
   border-radius: var(--radius-control); background: var(--surface-bg); color: var(--text-default);
   font-size: var(--font-size-sm); line-height: var(--line-height);
 }
 .ui-select { appearance: auto; padding-right: var(--space-3); }
 .ui-input::placeholder, .ui-textarea::placeholder { color: var(--text-dim); opacity: 1; }
 .ui-input-sm { min-height: var(--control-height-sm); padding-block: var(--space-1); }
-.ui-input-xs { min-height: var(--control-height-xs); padding-block: var(--space-0-5); font-size: var(--font-size-xs); }
-.ui-textarea { min-height: var(--space-28); resize: vertical; }
-.ui-field { display: flex; flex-direction: column; min-width: 0; gap: var(--space-1-5); }
+.ui-input-xs { min-height: var(--control-height-xs); padding-block: var(--space-1); font-size: var(--font-size-xs); }
+.ui-textarea { min-height: 7rem; resize: vertical; }
+.ui-field { display: flex; flex-direction: column; min-width: 0; gap: var(--space-2); }
 .ui-label { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding-block: var(--space-1); }
 .ui-label-text { color: var(--text-default); font-size: var(--font-size-sm); }
 .ui-label-hint { color: var(--text-muted); font-size: var(--font-size-xs); }
 .ui-field-caption { font-size: var(--font-size-xs); text-transform: uppercase; letter-spacing: var(--tracking-label); color: var(--text-dim); font-weight: var(--font-weight-medium); }
 .ui-checkbox { width: var(--space-4); height: var(--space-4); appearance: auto; accent-color: var(--accent); flex: none; }
-.ui-checkbox-sm { width: var(--space-3-5); height: var(--space-3-5); }
+.ui-checkbox-sm { width: var(--space-3); height: var(--space-3); }
 .ui-checkbox-accent { accent-color: var(--accent); }
 .ui-checkbox-danger { accent-color: var(--status-err); }
 .ui-checkbox-warning { accent-color: var(--status-warn); }

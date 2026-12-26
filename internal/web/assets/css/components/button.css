@@ -5,7 +5,7 @@
   --btn-fg: var(--text-default);
   --btn-line: var(--line-default);
   --btn-min-h: var(--control-height);
-  --btn-pad-y: var(--space-1-5);
+  --btn-pad-y: var(--space-2);
   --btn-pad-x: var(--control-padding-x);
   --btn-font-size: var(--font-size-sm);
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
@@ -17,7 +17,7 @@
 }
 .ui-button:hover { background: var(--btn-bg-hover); text-decoration: none; }
 .ui-button svg { flex: none; }
-.ui-button .ui-kbd { margin-left: var(--space-0-5); }
+.ui-button .ui-kbd { margin-left: var(--space-1); }
 /* On a filled button the hint takes the label's colour: the dim one vanishes into the fill. */
 .ui-button-primary .ui-kbd, .ui-button-danger:not(.ui-button-outline) .ui-kbd { --kbd-fg: currentColor; --kbd-line: currentColor; }
 
@@ -42,7 +42,7 @@
 }
 .ui-button-link:hover { text-decoration: underline; }
 .ui-button-sm { --btn-min-h: var(--control-height-sm); --btn-pad-y: var(--space-1); --btn-pad-x: var(--space-3); }
-.ui-button-xs { --btn-min-h: var(--control-height-xs); --btn-pad-y: var(--space-0-5); --btn-pad-x: var(--space-2); --btn-font-size: var(--font-size-xs); }
+.ui-button-xs { --btn-min-h: var(--control-height-xs); --btn-pad-y: var(--space-1); --btn-pad-x: var(--space-2); --btn-font-size: var(--font-size-xs); }
 .ui-button-icon { --btn-pad-x: 0; width: var(--btn-min-h); }
 .ui-button[aria-disabled="true"], .ui-button:disabled { pointer-events: none; opacity: var(--disabled-opacity); }
 /* One that says why it is off still takes the pointer, to show and say it. */

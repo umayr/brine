@@ -370,7 +370,7 @@ func (h *repositoryPages) changeAlert(st *store.Stack) *stackAlert {
 		return nil
 	}
 	a := &stackAlert{Level: levelWaiting, ID: "stack-change", Text: "Pending change, not in the repository yet", At: c.At,
-		Tip: "Plans and deploys use the repository's files until it is pushed."}
+		Why: "Plans and deploys use the repository's files until it is pushed."}
 	switch {
 	case err != nil:
 		a.Level, a.Text = levelUnknown, sentence(err.Error())

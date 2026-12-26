@@ -5,7 +5,7 @@
 <article class="set-provider group-card" id="group-{{.ID}}" aria-label="{{.Name}}">
   <h3><bdi>{{.Name}}</bdi></h3>
   {{with .Note}}<p class="group-note"><bdi>{{.}}</bdi></p>{{end}}
-  {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
+  {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-end"}}{{end}}
   <p class="set-note" role="status">{{.Saved}}</p>
   {{if .Members}}<ol class="group-members">
     {{range .Members}}<li>

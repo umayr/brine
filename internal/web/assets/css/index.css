@@ -17,6 +17,7 @@
 @import "./components/meter.css" layer(components);
 @import "./components/here.css" layer(components);
 @import "./components/tip.css" layer(components);
+@import "./components/opens.css" layer(components);
 @import "./components/alert.css" layer(components);
 @import "./components/count.css" layer(components);
 @import "./components/statebar.css" layer(components);

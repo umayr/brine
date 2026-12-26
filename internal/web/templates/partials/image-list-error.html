@@ -1,5 +1,5 @@
 <tr><td colspan="5" class="ui-table-empty">
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Images could not be loaded. Inventory is unavailable.</span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Images could not be loaded. Inventory is unavailable.</span>{{template "ui/alert-end"}}
   <p>{{.}}</p>
   <button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/images" hx-target="#images-body" hx-swap="innerHTML" hx-sync="#images-body:replace">Retry</button>
 </td></tr>

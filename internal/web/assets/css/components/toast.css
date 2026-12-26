@@ -1,21 +1,5 @@
-/* Notice (inline message and toast body) and the toast stack. API unchanged. */
-.ui-notice {
-  --notice-tone: var(--status-info); --notice-symbol: var(--symbol-info);
-  display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-4);
-  border: var(--border-width) solid var(--line-default); border-left: var(--border-emphasis) solid var(--notice-tone);
-  border-radius: var(--radius-control); background: var(--surface-panel); color: var(--notice-tone);
-  font-size: var(--font-size-sm); overflow-wrap: anywhere;
-}
-.ui-notice::before {
-  content: ""; display: inline-block; flex: none; width: var(--status-icon-size); height: var(--status-icon-size); margin-top: var(--space-1);
-  background: currentColor; -webkit-mask: var(--notice-symbol) center / contain no-repeat; mask: var(--notice-symbol) center / contain no-repeat;
-}
-.ui-notice-info { --notice-tone: var(--status-info); --notice-symbol: var(--symbol-info); }
-.ui-notice-error, .ui-notice-err { --notice-tone: var(--status-err); --notice-symbol: var(--symbol-err); }
-.ui-notice-success, .ui-notice-ok { --notice-tone: var(--status-ok); --notice-symbol: var(--symbol-ok); }
-.ui-notice > svg { display: none; }
-.ui-notice > :not(svg) { min-width: 0; }
+/* Notices that come from an action and leave by themselves: the one notice, on a surface of its own. */
 .ui-toasts { position: fixed; z-index: var(--z-toast); display: flex; flex-direction: column; gap: var(--space-3); width: min(var(--toast-width), calc(100vw - var(--space-8))); pointer-events: none; }
-.ui-toasts > * { pointer-events: auto; box-shadow: var(--shadow-toast); max-width: 24rem; }
+.ui-toasts > .ui-alert { max-width: 24rem; margin: 0; padding-inline: var(--space-3) var(--space-2); border: var(--border-width) solid var(--line-default); background: linear-gradient(var(--alert-fill), var(--alert-fill)) var(--surface-panel); box-shadow: var(--shadow-toast); pointer-events: auto; }
 .ui-toasts-top { top: var(--space-4); }
 .ui-toasts-end { right: var(--space-4); }

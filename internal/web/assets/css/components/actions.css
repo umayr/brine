@@ -1,14 +1,14 @@
 /* Action bar: primary actions, a gap, lifecycle actions, then a danger group on the right.
    Disabled controls keep their reason in title and aria-describedby (set by the page).
    On a phone a group that is also a bar (.ui-bar, bar.css) is the bar at the bottom. */
-.ui-actions { display: flex; align-items: center; gap: var(--space-0-5); flex-wrap: wrap; margin: var(--space-4) 0 var(--space-3-5); }
-.ui-actions-gap { width: var(--space-2-5); }
-.ui-actions-danger { display: flex; align-items: center; gap: var(--space-1-5); flex-wrap: wrap; }
-.ui-actions-rule { align-self: stretch; inline-size: var(--border-width); margin-inline: var(--space-1-5); background: var(--line-default); }
-.ui-action-note { display: flex; align-items: flex-start; gap: var(--space-1-5); margin: 0 0 var(--space-3); color: var(--text-muted); font-size: var(--font-size-sm); }
-.ui-action-note svg { flex: none; margin-block-start: var(--space-0-5); }
+.ui-actions { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; margin: var(--space-4) 0 var(--space-3); }
+.ui-actions-gap { width: var(--space-2); }
+.ui-actions-danger { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.ui-actions-rule { align-self: stretch; inline-size: var(--border-width); margin-inline: var(--space-2); background: var(--line-default); }
+.ui-action-note { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0 0 var(--space-3); color: var(--text-muted); font-size: var(--font-size-sm); }
+.ui-action-note svg { flex: none; margin-block-start: var(--space-1); }
 @media (max-width: 680px) {
-  .ui-actions { gap: var(--space-0-5) 0; margin-top: var(--space-3); }
+  .ui-actions { gap: var(--space-1) 0; margin-top: var(--space-3); }
   .ui-actions > .ui-grow { display: none; }
   .ui-actions .ui-button { --btn-pad-x: var(--space-2); }
 }

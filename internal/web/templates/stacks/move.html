@@ -8,7 +8,7 @@
 <div class="move">
   {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Panel.Stack (print "/stacks/" .Panel.Stack) "Move" ""))}}
   <h1 class="ui-head-title">Move {{.Panel.Stack}} to another host</h1>
-  {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
+  {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-end"}}{{end}}
   {{template "move-panel" .Panel}}
 </div>
 {{end}}

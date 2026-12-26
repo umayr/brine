@@ -31,7 +31,7 @@
       <span class="ui-form-label">Runtime engine</span>
       <span class="nf-engine"><span class="ui-mono">{{.RuntimeEngine}}</span><span class="set-note">selected when Brine started</span></span>
     </div>
-    {{template "ui/alert-open" (dict "Level" "wrong" "Attr" (attr "id" "local-engine-warning" "hidden" ""))}}<b>Engine mismatch</b> <span id="local-engine-warning-text"></span>{{template "ui/alert-close"}}
+    {{template "ui/alert-open" (dict "Level" "wrong" "Attr" (attr "id" "local-engine-warning" "hidden" ""))}}<b>Engine mismatch</b> <span id="local-engine-warning-text"></span>{{template "ui/alert-end"}}
 
     <div class="nf-layout">
       <div class="nf-editor">
@@ -147,22 +147,19 @@ config {
     </div>
 
     <div class="nf-options">
-      <div class="ui-field-row">
-        <div><label for="git-read-only" class="ui-field-row-label">Read-only</label><div class="ui-field-row-desc">Brine will not allow editing files or pushing changes.</div></div>
-        <input type="checkbox" id="git-read-only" name="git_read_only" class="ui-switch">
-      </div>
-      <div class="ui-field-row">
-        <div><label for="git-submodules" class="ui-field-row-label">Submodules</label><div class="ui-field-row-desc">Fetch the submodules in the folder too, from the repository's own host and the hosts in Settings → Git.</div></div>
-        <input type="checkbox" id="git-submodules" name="git_submodules" class="ui-switch"{{if .Defaults.Submodules}} checked{{end}}>
-      </div>
-      <div class="ui-field-row">
-        <div><label for="git-auto-deploy" class="ui-field-row-label">Auto-deploy</label><div class="ui-field-row-desc">{{if .LocalDeploys}}Pull on the interval and deploy each new commit once, unattended, like a webhook's deploy. It also deletes expired snapshots, for good, where the stack file has a remove command.{{else}}Save this preference for later. Local Git auto-deploy is paused; pull, review, and deploy manually.{{end}}</div></div>
-        <input type="checkbox" id="git-auto-deploy" name="git_auto_deploy" class="ui-switch">
-      </div>
-      <div id="poll-row" class="ui-field-row" hidden>
-        <div><label for="git-poll" class="ui-field-row-label">Poll interval</label></div>
+      {{template "ui/row" (dict "For" "git-read-only" "Label" "Read-only" "Help" "Brine will not allow editing files or pushing changes.")}}
+        <input type="checkbox" id="git-read-only" aria-describedby="git-read-only-help" name="git_read_only" class="ui-switch">
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "git-submodules" "Label" "Submodules" "Help" "Fetch the submodules in the folder too, from the repository's own host and the hosts in Settings → Git.")}}
+        <input type="checkbox" id="git-submodules" aria-describedby="git-submodules-help" name="git_submodules" class="ui-switch"{{if .Defaults.Submodules}} checked{{end}}>
+      {{template "ui/row-end"}}
+      {{$gitAutoDeploy := "Save this preference for later. Local Git auto-deploy is paused; pull, review, and deploy manually."}}{{if .LocalDeploys}}{{$gitAutoDeploy = "Pull on the interval and deploy each new commit once, unattended, like a webhook's deploy. It also deletes expired snapshots, for good, where the stack file has a remove command."}}{{end}}
+      {{template "ui/row" (dict "For" "git-auto-deploy" "Label" "Auto-deploy" "Help" $gitAutoDeploy)}}
+        <input type="checkbox" id="git-auto-deploy" aria-describedby="git-auto-deploy-help" name="git_auto_deploy" class="ui-switch">
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "git-poll" "Label" "Poll interval" "Attr" (attr "id" "poll-row" "hidden" ""))}}
         <input id="git-poll" type="text" name="git_poll_interval" class="ui-input ui-input-sm ui-mono nf-poll" value="{{.Defaults.Interval}}" placeholder="5m">
-      </div>
+      {{template "ui/row-end"}}
     </div>
 
     <div class="nf-actions">

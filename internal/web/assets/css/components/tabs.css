@@ -1,10 +1,10 @@
 /* Tabs: <div class="ui-tabs" role="tablist"> with button[role=tab][aria-selected]. */
 .ui-tabs {
-  --tab-h: 2.375rem; --tab-gap: var(--space-5);
+  --tab-h: 2.375rem; --tab-gap: var(--space-4);
   --tab-fg: var(--text-muted); --tab-fg-active: var(--text-default); --tab-bar: var(--accent); --tab-line: var(--line-subtle);
-  display: flex; align-items: center; gap: var(--tab-gap); border-bottom: var(--border-width) solid var(--tab-line); margin-bottom: var(--space-4-5);
+  display: flex; align-items: center; gap: var(--tab-gap); border-bottom: var(--border-width) solid var(--tab-line); margin-bottom: var(--space-4);
 }
-.ui-tabs [role="tab"] { position: relative; height: var(--tab-h); padding: 0; border: 0; background: none; color: var(--tab-fg); display: inline-flex; align-items: center; gap: var(--space-1-5); white-space: nowrap; }
+.ui-tabs [role="tab"] { position: relative; height: var(--tab-h); padding: 0; border: 0; background: none; color: var(--tab-fg); display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
 .ui-tabs [role="tab"]:hover { color: var(--tab-fg-active); }
 .ui-tabs [role="tab"][aria-selected="true"] { color: var(--tab-fg-active); }
 .ui-tabs [role="tab"][aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: calc(var(--border-width) * -1); height: var(--border-emphasis); background: var(--tab-bar); }

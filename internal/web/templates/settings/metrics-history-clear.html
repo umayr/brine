@@ -11,12 +11,12 @@
       <p><a href="/settings/metrics-history">Back to Metrics History</a></p>
     {{else}}
       <h3 id="metrics-history-clear-result" class="set-subhead">Review</h3>
-      <dl class="bak-facts">
-        <div class="ui-field-row"><div><dt class="ui-field-row-label">Host</dt><dd class="ui-field-row-desc">{{.Review.Scope}}</dd></div></div>
-        <div class="ui-field-row"><div><dt class="ui-field-row-label">Older than</dt><dd class="ui-field-row-desc">{{.Review.Days}} days: before <time datetime="{{.Review.Before.Format "2006-01-02T15:04:05Z07:00"}}">{{.Review.Before.Format "2006-01-02 15:04 UTC"}}</time></dd></div></div>
-        <div class="ui-field-row"><div><dt class="ui-field-row-label">Samples</dt><dd class="ui-field-row-desc" id="metrics-history-clear-samples">{{.Review.Samples}}</dd></div></div>
-        <div class="ui-field-row"><div><dt class="ui-field-row-label">Time range</dt><dd class="ui-field-row-desc">{{if .Review.Samples}}{{.Review.From.Format "2006-01-02 15:04 UTC"}} to {{.Review.To.Format "2006-01-02 15:04 UTC"}}{{else}}None{{end}}</dd></div></div>
-        <div class="ui-field-row"><div><dt class="ui-field-row-label">Database size</dt><dd class="ui-field-row-desc">{{.Review.Size}}. The file does not shrink; freed space is reused by new samples.</dd></div></div>
+      <dl class="ui-rows">
+        <div><dt>Host</dt><dd>{{.Review.Scope}}</dd></div>
+        <div><dt>Older than</dt><dd>{{.Review.Days}} days: before <time datetime="{{.Review.Before.Format "2006-01-02T15:04:05Z07:00"}}">{{.Review.Before.Format "2006-01-02 15:04 UTC"}}</time></dd></div>
+        <div><dt>Samples</dt><dd id="metrics-history-clear-samples">{{.Review.Samples}}</dd></div>
+        <div><dt>Time range</dt><dd>{{if .Review.Samples}}{{.Review.From.Format "2006-01-02 15:04 UTC"}} to {{.Review.To.Format "2006-01-02 15:04 UTC"}}{{else}}None{{end}}</dd></div>
+        <div><dt>Database size</dt><dd>{{.Review.Size}}. The file does not shrink; freed space is reused by new samples.</dd></div>
       </dl>
       {{if .Review.Samples}}
         <form class="set-actions" method="post" action="/settings/metrics-history/clear">

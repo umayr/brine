@@ -8,22 +8,18 @@
   <p class="set-lead">How logs are shown. Saved in this browser.</p>
   <noscript><p class="ui-note">Log preferences require JavaScript.</p></noscript>
   <form id="log-settings">
-    <div class="ui-field-row">
-      <div><label for="logs-view" class="ui-field-row-label">A stack's logs</label><div class="ui-field-row-desc">All containers together, or one at a time.</div></div>
-      <select id="logs-view" name="view" class="ui-select set-interval"><option value="all">Together</option><option value="single">One container</option></select>
-    </div>
-    <div class="ui-field-row">
-      <div><label for="logs-tail" class="ui-field-row-label">Lines at first</label><div class="ui-field-row-desc">Shared between the containers shown together.</div></div>
-      <select id="logs-tail" name="tail" class="ui-select set-interval"><option value="100">100</option><option value="500">500</option><option value="1000">1000</option></select>
-    </div>
-    <div class="ui-field-row">
-      <div><label for="logs-times" class="ui-field-row-label">Times</label><div class="ui-field-row-desc">The engine's time of each line.</div></div>
-      <select id="logs-times" name="times" class="ui-select set-interval"><option value="local">Local</option><option value="utc">UTC</option><option value="none">None</option></select>
-    </div>
-    <div class="ui-field-row">
-      <div><label for="logs-wrap" class="ui-field-row-label">Wrap long lines</label></div>
+    {{template "ui/row" (dict "For" "logs-view" "Label" "A stack's logs" "Help" "All containers together, or one at a time.")}}
+      <select id="logs-view" aria-describedby="logs-view-help" name="view" class="ui-select set-interval"><option value="all">Together</option><option value="single">One container</option></select>
+    {{template "ui/row-end"}}
+    {{template "ui/row" (dict "For" "logs-tail" "Label" "Lines at first" "Help" "Shared between the containers shown together.")}}
+      <select id="logs-tail" aria-describedby="logs-tail-help" name="tail" class="ui-select set-interval"><option value="100">100</option><option value="500">500</option><option value="1000">1000</option></select>
+    {{template "ui/row-end"}}
+    {{template "ui/row" (dict "For" "logs-times" "Label" "Times" "Help" "The engine's time of each line.")}}
+      <select id="logs-times" aria-describedby="logs-times-help" name="times" class="ui-select set-interval"><option value="local">Local</option><option value="utc">UTC</option><option value="none">None</option></select>
+    {{template "ui/row-end"}}
+    {{template "ui/row" (dict "For" "logs-wrap" "Label" "Wrap long lines")}}
       <input type="checkbox" class="ui-switch" id="logs-wrap" name="wrap">
-    </div>
+    {{template "ui/row-end"}}
     <div class="set-actions"><button type="button" data-reset class="ui-button ui-button-outline ui-button-sm">Reset logs</button></div>
   </form>
   <p id="log-settings-feedback" class="set-note" role="status">Changes apply when logs are next opened.</p>

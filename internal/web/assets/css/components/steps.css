@@ -11,12 +11,12 @@
 
 .ui-progress {
   --prog-tone: var(--status-info);
-  display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-2-5) var(--space-3); margin: 0 0 var(--space-3-5); border-radius: var(--radius-lg);
+  display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; padding: var(--space-2) var(--space-3); margin: 0 0 var(--space-3); border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--prog-tone) 8%, var(--surface-panel)); border: var(--border-width) solid color-mix(in srgb, var(--prog-tone) 30%, transparent);
 }
 .ui-progress-title { color: var(--prog-tone); font-weight: var(--font-weight-semibold); }
 .ui-step { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-muted); font-size: var(--font-size-sm); }
-.ui-step + .ui-step::before { content: ""; width: 0.875rem; height: 1px; background: var(--line-strong); margin-right: var(--space-0-5); }
+.ui-step + .ui-step::before { content: ""; width: 0.875rem; height: 1px; background: var(--line-strong); margin-right: var(--space-1); }
 .ui-step.ui-st-running { color: var(--text-default); }
 
 .ui-steplist { list-style: none; margin: 0 0 var(--space-6); padding: 0; }

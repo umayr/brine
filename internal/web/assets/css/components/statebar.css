@@ -11,8 +11,8 @@
 .ui-seg-run { background: var(--status-info); }
 .ui-seg-neutral { background: var(--line-strong); }
 .ui-seg-unknown { background: repeating-linear-gradient(45deg, var(--text-dim) 0 2px, transparent 2px 4px); }
-.ui-statebar-legend { display: inline-flex; gap: var(--space-3-5); flex-wrap: wrap; margin-left: var(--space-3); color: var(--text-muted); font-size: var(--font-size-sm); }
-.ui-statebar-legend > span { display: inline-flex; align-items: center; gap: var(--space-1-5); }
+.ui-statebar-legend { display: inline-flex; gap: var(--space-3); flex-wrap: wrap; margin-left: var(--space-3); color: var(--text-muted); font-size: var(--font-size-sm); }
+.ui-statebar-legend > span { display: inline-flex; align-items: center; gap: var(--space-2); }
 .ui-sw { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: var(--radius-sm); }
 @media (max-width: 680px) {
   .ui-statebar { --sb-w: 5.625rem; }

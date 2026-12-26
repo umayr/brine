@@ -2,7 +2,7 @@
 .cd { min-width: 0; }
 .cd-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .cd .ui-meta { margin-top: var(--space-3); }
-.cd .ui-head { align-items: center; column-gap: var(--space-2-5); }
+.cd .ui-head { align-items: center; column-gap: var(--space-2); }
 .cd .ui-head-title { min-width: 0; overflow-wrap: anywhere; }
 .cd-status > #container-state:empty { display: none; }
 /* Running is only said to screen readers: its empty box takes no room in the line. */
@@ -12,12 +12,12 @@
 .cd-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin-bottom: var(--space-4); }
 .cd-panel { min-width: 0; border: var(--border-width) solid var(--line-default); border-radius: var(--radius-panel); background: var(--surface-panel); }
 .cd-wide { margin-bottom: var(--space-4); }
-.cd-panel-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2-5); padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--line-subtle); }
+.cd-panel-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--line-subtle); }
 .cd-panel-head h2 { margin: 0; font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }
 .cd-panel-body { padding: var(--space-3) var(--space-4); }
 .cd-scroll { max-height: 14rem; overflow-y: auto; }
 .cd-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); font-family: var(--font-family-code); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
-.cd-pairs { display: grid; gap: var(--space-1-5); margin: 0; font-family: var(--font-family-code); font-size: var(--font-size-sm); }
+.cd-pairs { display: grid; gap: var(--space-2); margin: 0; font-family: var(--font-family-code); font-size: var(--font-size-sm); }
 .cd-pairs > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .cd-pairs dt { color: var(--text-dim); overflow-wrap: anywhere; }
 .cd-pairs dd { margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
@@ -33,7 +33,7 @@
 .cd-logs { overflow: hidden; }
 .cd-logs-head { gap: var(--space-3); }
 .cd-log-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-.cd-log-field { display: inline-flex; align-items: center; gap: var(--space-1-5); color: var(--text-muted); font-size: var(--font-size-sm); }
+.cd-log-field { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-muted); font-size: var(--font-size-sm); }
 .cd-log-field .ui-input { width: 11rem; min-height: var(--control-height-sm); }
 .cd-log-field .ui-select { width: auto; min-height: var(--control-height-sm); }
 .cd-log-button { min-width: 1.5rem; min-height: 1.5rem; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-muted); font-size: var(--font-size-sm); }

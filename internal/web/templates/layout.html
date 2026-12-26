@@ -93,7 +93,7 @@
 
 <dialog id="confirm-modal" class="ui-dialog" aria-labelledby="modal-title" aria-describedby="modal-message">
   <div class="ui-dialog-panel">
-    <h3 class="ui-dialog-heading" id="modal-title">Confirm</h3>
+    <h3 class="ui-dialog-heading" id="modal-title"></h3>
     <p class="ui-dialog-message" id="modal-message"></p>
     <div id="modal-checkbox-wrap" class="ui-field ui-dialog-field" hidden>
       <label class="ui-label ui-dialog-check">
@@ -107,8 +107,8 @@
       <div id="modal-name-error" role="alert"></div>
     </div>
     <div class="ui-dialog-actions">
-      <button class="ui-button ui-button-ghost ui-button-sm" data-dialog-close>Cancel</button>
-      <button class="ui-button ui-button-danger ui-button-sm" id="modal-confirm-btn">Confirm</button>
+      <button class="ui-button ui-button-ghost ui-button-sm" id="modal-keep" data-dialog-close>Cancel</button>
+      <button class="ui-button ui-button-danger ui-button-sm" id="modal-confirm-btn"></button>
     </div>
   </div>
   <form method="dialog" class="ui-dialog-backdrop"><button aria-label="Close dialog">close</button></form>
@@ -239,14 +239,30 @@
     if (token) e.detail.headers['X-CSRF-Token'] = token;
   });
 
-  function showToast(msg, type = 'info') {
-    const div = document.createElement('div');
-    div.className = `ui-notice ui-notice-${type}`;
-    const span = document.createElement('span');
-    span.textContent = msg; // never interpret server output as HTML
-    div.appendChild(span);
-    document.getElementById('toasts').appendChild(div);
-    setTimeout(() => div.remove(), BrineUI.duration('--toast-duration', 4000));
+  // A notice that leaves by itself; one with a reason (why) stays until its cross is pressed.
+  function showToast(msg, type = 'info', why = '') {
+    const { box, text } = BrineUI.alert(document, { error: 'wrong', success: 'done' }[type] || 'waiting', '', why);
+    text.textContent = msg; // never interpret server output as HTML
+    for (const other of document.querySelectorAll('[data-toast]')) if (other.dataset.toast === msg) other.remove();
+    box.dataset.toast = msg;
+    if (why) {
+      const close = document.createElement('button');
+      close.type = 'button';
+      close.className = 'ui-button ui-button-ghost ui-button-sm';
+      close.textContent = 'Close';
+      close.onclick = () => box.remove();
+      const actions = document.createElement('div');
+      actions.className = 'ui-alert-actions';
+      actions.append(close);
+      box.append(actions);
+    } else setTimeout(() => box.remove(), BrineUI.duration('--toast-duration', 4000));
+    // An open dialog covers the page, so what happens in it is said in it.
+    const dialog = document.querySelector('dialog[open] .ui-dialog-panel');
+    if (!dialog) document.getElementById('toasts').append(box);
+    else {
+      box.setAttribute('role', 'alert');
+      dialog.append(box);
+    }
   }
 
   function confirmAction(title, message, onConfirm, opts = {}) {
@@ -270,7 +286,8 @@
     typed.value = '';
     BrineUI.tell(mismatch, '');
     const btn = document.getElementById('modal-confirm-btn');
-    btn.textContent = opts.confirmLabel || 'Confirm';
+    btn.textContent = opts.confirmLabel || title;
+    document.getElementById('modal-keep').textContent = opts.keepLabel || 'Cancel';
     btn.onclick = () => {
       if (opts.name && typed.value !== opts.name) {
         BrineUI.tell(mismatch, `That is not the ${opts.noun || 'stack name'}. Nothing was changed.`);
@@ -296,7 +313,7 @@
     confirmAction(button.dataset.confirmTitle, button.dataset.confirm, () => {
       button.dataset.confirmed = 'yes';
       button.form.requestSubmit(button);
-    });
+    }, { keepLabel: button.dataset.confirmKeep });
   });
 
   // An hx-confirm on an element with data-ask (its title and button) is asked
@@ -309,7 +326,7 @@
     confirmAction(elt.dataset.ask, question, answer => {
       if (elt.dataset.askName) elt.querySelector('[name="confirm"]').value = answer;
       issueRequest(true);
-    }, { confirmLabel: elt.dataset.ask, name: elt.dataset.askName, noun: 'name' });
+    }, { name: elt.dataset.askName, noun: 'name' });
   });
 
   // What a delete question says of the stack's volumes. Anything but Brine's
@@ -328,8 +345,15 @@
       });
   }
 
-  document.addEventListener('htmx:responseError', (e) => {
-    showToast('Request failed — ' + e.detail.xhr.status, 'error');
+  // What was refused, by the name of what was pressed, and why. Where the page says it in its own place, not here too.
+  document.addEventListener('htmx:responseError', event => {
+    const { elt, xhr, requestConfig } = event.detail;
+    if (elt.closest('[data-tell], [data-failed-template]')) return;
+    const pressed = requestConfig.triggeringEvent?.submitter || (requestConfig.triggeringEvent?.isTrusted ? elt : null);
+    const name = pressed && (elt.dataset.ask || pressed.getAttribute('aria-label') || pressed.innerText || '').trim();
+    const said = /^text\/plain/.test(xhr.getResponseHeader('Content-Type')) ? xhr.responseText.trim() : '';
+    showToast(name ? name + ' failed' : 'Not refreshed', 'error',
+      (xhr.status < 500 ? 'Brine refused it' : 'Brine could not do it') + (said ? ': ' + said : ', and gave no reason.'));
   });
 </script>
 </body>

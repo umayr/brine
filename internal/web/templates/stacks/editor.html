@@ -10,7 +10,7 @@
 
   <div class="nf-editor">
     {{if .EngineAlignment.HasWarning}}
-    {{template "ui/alert-open" (dict "Level" "wrong")}}<b>Engine mismatch</b> <span>{{.EngineAlignment.Warning}} Lifecycle actions are disabled until the file matches the runtime engine.</span>{{template "ui/alert-close"}}
+    {{template "ui/alert-open" (dict "Level" "wrong")}}<b>Engine mismatch</b> <span>{{.EngineAlignment.Warning}} Lifecycle actions are disabled until the file matches the runtime engine.</span>{{template "ui/alert-end"}}
     {{end}}
 
     <div class="nf-bar">
@@ -24,8 +24,8 @@
     </div>
     {{if not (or .BinaryFile .ReadOnlyFile)}}{{template "ui/insert-block-menu" .Snippets}}{{end}}
 
-    {{if .NestedListWarning}}{{template "ui/alert-open" (dict "Level" "unknown")}}<span>Nested module list unavailable; root files remain available.</span>{{template "ui/alert-close"}}{{end}}
-    {{if .NestedFile}}{{template "ui/alert-open" (dict "Level" "waiting")}}<span>Save this module, then validate the saved entrypoint on the stack detail page. Draft validation and formatting are unavailable for nested modules.</span>{{template "ui/alert-close"}}{{end}}
+    {{if .NestedListWarning}}{{template "ui/alert-open" (dict "Level" "unknown")}}<span>Nested module list unavailable; root files remain available.</span>{{template "ui/alert-end"}}{{end}}
+    {{if .NestedFile}}{{template "ui/alert-open" (dict "Level" "waiting")}}<span>Save this module, then validate the saved entrypoint on the stack detail page. Draft validation and formatting are unavailable for nested modules.</span>{{template "ui/alert-end"}}{{end}}
     {{if .BinaryFile}}
     <div class="nf-binary">
       <p class="ui-filebar">File: <b><bdi>{{.ActiveFile}}</bdi></b> <span class="set-note">{{.FileSize}} bytes · not text, so it is not shown or edited here</span></p>

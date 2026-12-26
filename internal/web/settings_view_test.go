@@ -21,7 +21,7 @@ func TestLiveUpdatesPageUsesSwitchAndHidableInterval(t *testing.T) {
 	for _, want := range []string{
 		`<h1 class="sr-only">Settings</h1>`,
 		`<h2 class="ui-section-title">Live updates</h2>`,
-		`type="checkbox" class="ui-switch" id="auto-refresh" checked`,
+		`type="checkbox" class="ui-switch" id="auto-refresh" aria-describedby="auto-refresh-help" checked`,
 		`id="interval-row"`, `id="refresh-interval"`,
 		`<option value="5">5 seconds</option>`, `id="reset-live-updates"`,
 		`/static/live-updates.js`,

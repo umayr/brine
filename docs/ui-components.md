@@ -18,6 +18,8 @@ DaisyUI or runtime icon library. Token tiers, themes and adding components are i
   `-ghost`, `-outline`, `-danger`; `ui-input`,
   `ui-field`, `ui-table`, `ui-dialog`, `ui-toasts`). There are no utility
   classes.
+- What a page says, and the parts for it (`ui/opens`, `ui/alert`, `ui/row`,
+  `ui/empty`), is in `internal/web/assets/css/README.md`.
 - Say a state with `ui/state` (a mark, and words unless fine) and news with
   `ui/alert`; `ui/pips`, `ui/meter`, `ui/here` and a `data-tip` tooltip are the
   other shared parts. Each template under `templates/ui/` says how to call it.

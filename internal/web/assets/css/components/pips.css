@@ -6,4 +6,4 @@
 .ui-pip-err { width: 0.5625rem; height: 0.5625rem; border-radius: 0; background: linear-gradient(45deg, transparent 42%, var(--pip-err) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--pip-err) 42% 58%, transparent 58%); }
 .ui-pip-warn { width: 0.5625rem; height: 0.5rem; border-radius: 0; background: var(--pip-err); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 .ui-pip-stale { border: 1.5px dotted var(--pip-stale); }
-.ui-pip-more { font-style: normal; font-size: var(--font-size-2xs); color: var(--text-dim); }
+.ui-pip-more { font-style: normal; font-size: var(--font-size-xs); color: var(--text-dim); }

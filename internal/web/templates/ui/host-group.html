@@ -20,15 +20,15 @@
   <div class="ui-host-group-body" role="status"><span class="sr-only">Reading {{.Name}}…</span>
     <span class="ui-skeleton ui-host-group-skeleton"></span><span class="ui-skeleton ui-host-group-skeleton"></span><span class="ui-skeleton ui-host-group-skeleton"></span></div>
   {{else if eq .State "refused"}}
-  {{template "ui/alert-open" (dict "Level" "wrong" "Role" "status" "Attr" (attr "data-group-news" .State))}}<b>{{.Name}}</b> <span>was refused: {{.Message}}</span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "wrong" "Role" "status" "Attr" (attr "data-group-news" .State))}}<b>{{.Name}}</b> <span>was refused: {{.Message}}</span>{{template "ui/alert-end"}}
   {{else if eq .State "disconnected"}}
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "data-group-news" .State))}}<b>{{.Name}}</b> <span>is disconnected · {{if .HasSeen}}last seen <time data-relative datetime="{{.LastSeen.ISO}}">{{.LastSeen.Exact}}</time><span class="exact-time" hidden>{{.LastSeen.Exact}}</span>{{else}}{{.Message}}{{end}}. {{.Label}} can't be read.</span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "data-group-news" .State))}}<b>{{.Name}}</b> <span>is disconnected · {{if .HasSeen}}last seen <time data-relative datetime="{{.LastSeen.ISO}}">{{.LastSeen.Exact}}</time><span class="exact-time" hidden>{{.LastSeen.Exact}}</span>{{else}}{{.Message}}{{end}}. {{.Label}} can't be read.</span>{{template "ui/alert-end"}}
   {{else if eq .State "unavailable"}}
   {{template "ui/alert-open" (dict "Level" "wrong" "Role" "status" "Attr" (attr "data-group-news" .State))}}<span>{{if .Local}}This host's container engine isn't available.{{else}}{{.Name}}'s container engine isn't answering.{{end}} {{.Label}} can't be read.</span>{{template "ui/alert-more"}}{{template "ui/host-group-retry" .}}{{template "ui/alert-end"}}
   {{else if eq .State "timeout"}}
   {{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "data-group-news" .State))}}<b>{{.Name}}</b> <span>didn't answer in {{.Timeout}} s.</span>{{template "ui/alert-more"}}{{template "ui/host-group-retry" .}}{{template "ui/alert-end"}}
   {{else if eq .State "changed"}}
-  {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-group-news" .State))}}<span>A different engine answered; reloading</span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-group-news" .State))}}<span>A different engine answered; reloading</span>{{template "ui/alert-end"}}
   {{else if eq .State "failed"}}
   {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "data-group-news" .State))}}<b>{{.Name}}</b> <span>could not be read{{if .Message}}: {{.Message}}{{end}}.</span>{{template "ui/alert-more"}}{{template "ui/host-group-retry" .}}{{template "ui/alert-end"}}
   {{else}}
@@ -75,7 +75,7 @@
 {{/* ui/host-group-resources: one host's networks and volumes. A list the host did
      not give is unavailable, which is not the same as empty. */ -}}
 {{define "ui/host-group-resources"}}{{$g := .}}{{$inv := .Resources}}
-  {{if not $inv.AttachmentsComplete}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>Container attachments may be incomplete.</span>{{template "ui/alert-close"}}{{end}}
+  {{if not $inv.AttachmentsComplete}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>Container attachments may be incomplete.</span>{{template "ui/alert-end"}}{{end}}
   <section class="ui-host-group-sub" aria-labelledby="hg-{{.ID}}-networks">
     <h3 id="hg-{{.ID}}-networks" class="ui-host-group-subtitle">Networks{{if $inv.Networks}}<span class="ui-section-count">{{len $inv.Networks}}</span>{{end}}</h3>
     {{if eq $inv.Networks nil}}<p class="ui-host-group-state" role="status">Network inventory unavailable.</p>
