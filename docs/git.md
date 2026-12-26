@@ -150,6 +150,30 @@ config {
   shared file in the repository.
 - A stack that is not from Git imports only from its own folder.
 
+### Templates
+
+A repository may hold one template and many short stacks
+([example](../dill/examples/templates)). The template says `open module` and
+`extends "dill:schema"`, and declares what differs as settings, such as
+`hidden appImage: ImageReference`. A stack is then a few lines:
+
+```pkl
+amends "../shared/web.pkl"
+
+name = "blog"
+appImage = "ghost:6"
+inside = 2368
+```
+
+- A recipe is found when it amends Dill's schema, or a file of the repository
+  that reaches it through `amends` and `extends`. A template is not a stack.
+- A commit that changes only a template changes every stack that uses it, as
+  with any shared file.
+- A variable that only the template reads is the stack's: its **Variables** tab
+  lists it until it has a value.
+- The editor completes a template's settings. An image that a shared file names
+  is changed there: Brine says which file, and does not change it for one stack.
+
 ## Private repositories
 
 Save a credential under **Settings → Git**: a user name and token for HTTPS, or

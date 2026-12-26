@@ -1,6 +1,7 @@
 /// One web app behind a port: what its stacks have in common.
 /// A stack amends this file and says what differs.
 open module web
+
 extends "../../../dill.pkl"
 
 import "../../../helpers.pkl" as dill

@@ -73,7 +73,7 @@ SHORT_EXAMPLE := dill/examples/remote/compose.pkl
 ## validate: check and package Dill's schema and examples (PKL=<the pinned pkl>)
 validate:
 	cd dill && PKL=$(PKL) python3 scripts/package-schema.py --version 0.0.0 --output /tmp/dill-out
-	@set -e; for f in $(filter-out $(SHORT_EXAMPLE),$(wildcard dill/examples/*/compose.pkl)) dill/examples/overrides/my-server.pkl; do \
+	@set -e; for f in $(filter-out $(SHORT_EXAMPLE),$(wildcard dill/examples/*/compose.pkl)) dill/examples/overrides/my-server.pkl $(wildcard dill/examples/templates/*/compose.pkl); do \
 		echo "eval $$f"; \
 		$(PKL) eval "$$f" > /dev/null; \
 	done
