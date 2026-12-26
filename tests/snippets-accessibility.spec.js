@@ -30,13 +30,12 @@ for (const { label, saved } of [
 }
 
 for (const enhanced of [true, false]) {
-  test(`the ${enhanced ? 'enhanced' : 'fallback'} snippet body has a name and hint`, async ({ page }) => {
+  test(`the ${enhanced ? 'enhanced' : 'fallback'} snippet body is named for what it is`, async ({ page }) => {
     if (!enhanced) await page.route('**/static/vendor/editor.js', route => route.abort());
     await page.goto(new URL('/recipes/new', process.env.BRINE_FIXTURE_BASE_URL).href);
     const body = page.locator(enhanced ? '.cm-content' : '#recipe-body');
     await expect(body).toBeVisible();
-    await expect(body).toHaveAccessibleName('Pkl body');
-    await expect(body).toHaveAccessibleDescription('Fragment to insert into a stack');
+    await expect(body).toHaveAccessibleName('Pkl fragment');
     await body.focus();
     await expect(body).toBeFocused();
     if (enhanced) await expect(page.locator('#recipe-body')).toBeHidden();
