@@ -390,9 +390,11 @@ func diffNetworks(name string, svc *config.Service, live *orchestrator.LiveConfi
 	for _, a := range live.Attachments {
 		var aliases []string
 		for _, alias := range a.Aliases {
-			if alias == live.ID || (len(live.ID) >= 12 && alias == live.ID[:12]) || alias == live.InspectedName || (alias == name && !external[a.Network]) ||
-				// Docker adds a configured hostname as an alias on every network.
-				(svc.Hostname != "" && alias == svc.Hostname && !slices.Contains(explicit[a.Network], alias)) {
+			// What the recipe asks for counts, also when an engine adds it by itself:
+			// a container's name and ID, and in Docker its hostname.
+			if !slices.Contains(explicit[a.Network], alias) &&
+				(alias == live.ID || (len(live.ID) >= 12 && alias == live.ID[:12]) || alias == live.InspectedName ||
+					(alias == name && !external[a.Network]) || (svc.Hostname != "" && alias == svc.Hostname)) {
 				continue
 			}
 			aliases = append(aliases, alias)
