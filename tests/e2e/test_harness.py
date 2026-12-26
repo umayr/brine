@@ -203,6 +203,15 @@ class Cleanup(unittest.TestCase):
         self.assertIn("in use", " ".join(case.output))
 
 
+class Features(unittest.TestCase):
+    def test_each_has_a_job_on_each_engine(self):
+        with open(os.path.join(run.ROOT, ".github", "workflows", "e2e.yml")) as f:
+            self.assertEqual(f.read().count(f"feature: [{', '.join(cases.FEATURES)}]"), 2)
+
+    def test_one_stands_for_its_cases(self):
+        self.assertEqual(run.parse(["data", "git"]).cases, [*cases.FEATURES["data"], "git"])
+
+
 class Running(unittest.TestCase):
     def results(self, *functions):
         table = {f"c{i}": f for i, f in enumerate(functions)}

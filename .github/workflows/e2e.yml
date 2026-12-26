@@ -10,11 +10,12 @@ permissions:
 
 jobs:
   docker:
-    name: Docker on ${{ matrix.runner }}
+    name: Docker on ${{ matrix.runner }} / ${{ matrix.feature }}
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
+        feature: [deploys, data]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
     steps:
@@ -37,6 +38,7 @@ jobs:
         env:
           E2E_CONTEXT: brine-e2e
           E2E_LOGS: ${{ runner.temp }}/e2e-logs
+          E2E_FEATURE: ${{ matrix.feature }}
         run: scripts/full-checks.sh step e2e-docker
       - name: Show the results
         if: always()
@@ -45,16 +47,17 @@ jobs:
         if: failure() || cancelled()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: e2e-docker-${{ matrix.runner }}
+          name: e2e-docker-${{ matrix.runner }}-${{ matrix.feature }}
           path: ${{ runner.temp }}/e2e-logs
           if-no-files-found: ignore
 
   podman:
-    name: Podman ${{ matrix.mode }}
+    name: Podman ${{ matrix.mode }} / ${{ matrix.feature }}
     strategy:
       fail-fast: false
       matrix:
         mode: [rootful, rootless]
+        feature: [deploys, data]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -108,19 +111,20 @@ jobs:
             echo "PAIRED_SOCKET=$paired"
           } >> "$GITHUB_ENV"
       - name: Install Pkl
-        if: matrix.mode == 'rootful'
+        if: matrix.mode == 'rootful' && matrix.feature == 'data'
         run: |
           python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pkl" --version
       - name: Move data between Docker and both Podmans
-        if: matrix.mode == 'rootful'
+        if: matrix.mode == 'rootful' && matrix.feature == 'data'
         timeout-minutes: 8
         run: scripts/full-checks.sh step move
       - name: Run the suite
         timeout-minutes: 30
         env:
           E2E_LOGS: ${{ runner.temp }}/e2e-logs
+          E2E_FEATURE: ${{ matrix.feature }}
         run: scripts/full-checks.sh step e2e-podman
       - name: Show the results
         if: always()
@@ -129,6 +133,6 @@ jobs:
         if: failure() || cancelled()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: e2e-podman-${{ matrix.mode }}
+          name: e2e-podman-${{ matrix.mode }}-${{ matrix.feature }}
           path: ${{ runner.temp }}/e2e-logs
           if-no-files-found: ignore

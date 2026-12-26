@@ -5,6 +5,7 @@ A real Brine on a real engine. It decides whether a build can be released; pull 
 ```sh
 python3 tests/e2e/run.py --docker-context NAME              # every case
 python3 tests/e2e/run.py --docker-context NAME git goback   # some cases
+python3 tests/e2e/run.py --docker-context NAME data         # the cases of one feature
 python3 tests/e2e/run.py --podman-socket unix:///run/user/1000/podman/podman.sock
 python3 -m unittest discover -s tests/e2e                   # the harness, no engine
 ```

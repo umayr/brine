@@ -20,7 +20,7 @@ import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from cases import CASES  # noqa: E402
+from cases import CASES, FEATURES  # noqa: E402
 from harness import BUSYBOX, Case, Refused, Skip, open_engine, redact  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -29,7 +29,7 @@ RELEASE_IMAGE = "ghcr.io/umayr/brine"
 
 def parse(argv):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("cases", nargs="*", metavar="case", help="default: all. One of: " + ", ".join(CASES))
+    p.add_argument("cases", nargs="*", metavar="case", help=f"default: all. A feature ({', '.join(FEATURES)}) or one of: " + ", ".join(CASES))
     p.add_argument("--docker-context")
     p.add_argument("--podman-socket")
     p.add_argument("--paired-podman-socket", help="a second Podman engine for the paired agent, e.g. rootless beside rootful")
@@ -41,6 +41,7 @@ def parse(argv):
     # Below Linux's ports for outgoing connections (32768 up), which can be taken.
     p.add_argument("--port-base", type=int, default=int(os.environ.get("BRINE_TEST_PORT_BASE") or 22000))
     args = p.parse_args(argv)
+    args.cases = [case for name in args.cases for case in FEATURES.get(name, [name])]
     unknown = [c for c in args.cases if c not in CASES]
     if unknown:
         p.error("no such case: " + ", ".join(unknown))

@@ -16,7 +16,8 @@ export GOFLAGS=${GOFLAGS:--tags=containers_image_openpgp,exclude_graphdriver_dev
 # ---- the steps: the only place their commands are written
 #
 # A step takes its engine from the environment: DOCKER_HOST, PODMAN_SOCKET,
-# PAIRED_SOCKET, E2E_CONTEXT, E2E_LOGS and E2E_PORT_BASE.
+# PAIRED_SOCKET, E2E_CONTEXT, E2E_LOGS and E2E_PORT_BASE. E2E_FEATURE picks
+# the cases of one feature.
 
 build_dill() { [[ -n ${DILL_PREBUILT:-} ]] || make dill; }
 
@@ -56,11 +57,11 @@ step() {
   e2e-harness) python3 -m unittest discover -s tests/e2e -v ;;
   e2e-docker)
     python3 tests/e2e/run.py --docker-context "$E2E_CONTEXT" --logs "$E2E_LOGS" \
-      ${E2E_PORT_BASE:+--port-base "$E2E_PORT_BASE"}
+      ${E2E_PORT_BASE:+--port-base "$E2E_PORT_BASE"} ${E2E_FEATURE:+"$E2E_FEATURE"}
     ;;
   e2e-podman)
     python3 tests/e2e/run.py --podman-socket "$PODMAN_SOCKET" --paired-podman-socket "$PAIRED_SOCKET" \
-      --logs "$E2E_LOGS" ${E2E_PORT_BASE:+--port-base "$E2E_PORT_BASE"}
+      --logs "$E2E_LOGS" ${E2E_PORT_BASE:+--port-base "$E2E_PORT_BASE"} ${E2E_FEATURE:+"$E2E_FEATURE"}
     ;;
   image-smoke) # of brine:ci, built with VERSION=ci
     docker run --rm brine:ci --version
