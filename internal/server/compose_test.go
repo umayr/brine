@@ -120,8 +120,9 @@ func TestComposePageConvertsAndCreatesNothing(t *testing.T) {
 		t.Fatalf("%d: %s", code, body)
 	}
 	contains(t, body, `name = &#34;shop&#34;`, `shop_dbdata`, `ownership = &#34;external&#34;`,
-		`<span class="ui-mono">db</span> · <span class="ui-mono">POSTGRES_PASSWORD</span> (line 17`,
-		`<span class="ui-mono">DATABASE_URL</span>`, `>API_TOKEN</span>`, `(has a default)`, `Pins the existing Compose volume shop_dbdata`,
+		`Secrets in plain text:`, `db · POSTGRES_PASSWORD (line 17)`, `web · DATABASE_URL (line `, `docs/secrets.md`,
+		`>API_TOKEN</span>`, `These variables have a default`, `Pins the existing Compose volume shop_dbdata`,
+		`Compose still runs this app`, `aria-controls="compose-notes"`, `notes on the conversion`, `<div id="compose-notes" hidden>`,
 		`name="compose_project" value="shop"`, `name="compose_var" value="API_TOKEN"`)
 	if strings.Contains(body, "<script>sentinel") {
 		t.Error("a value of the file is not escaped")
@@ -337,7 +338,7 @@ func TestComposeEnvFilesPage(t *testing.T) {
 		t.Errorf("a recipe before every file had its box:\n%s", body)
 	}
 	_, body = f.post("/web/compose", envForm(composeEnv))
-	contains(t, body, `hx-post="/web/compose/stacks"`, `>DB_PASSWORD</span>, <span class="ui-mono">TAG</span>, <span class="ui-mono">TZ</span>, <span class="ui-mono">WORKER_DB_PASSWORD</span>.`, `name="compose_var" value="OWN"`, "DILL_VAR_WORKER_DB_PASSWORD")
+	contains(t, body, `hx-post="/web/compose/stacks"`, `values from the env files: DB_PASSWORD, TAG, TZ, WORKER_DB_PASSWORD.`, `name="compose_var" value="OWN"`, "DILL_VAR_WORKER_DB_PASSWORD")
 	if strings.Contains(body, "sentinel") || strings.Contains(body, `name="compose_var" value="TAG"`) {
 		t.Errorf("review:\n%s", body)
 	}
@@ -494,6 +495,54 @@ func TestComposeCreateDenied(t *testing.T) {
 				t.Errorf("%s %s: a value is shown", route.path, who)
 			}
 			f.nothing(route.path + " " + who)
+		}
+	}
+	f.private()
+}
+
+// Quadlet files go through the same page and route. A running app's are asked
+// for their folder, and what is left to do names the command that stops them.
+func TestQuadletPageAndAPI(t *testing.T) {
+	f := newComposeFixture(t)
+	const files = "# db.container\n[Container]\nImage=postgres:16\nVolume=db.volume:/var/lib/postgresql/data\nEnvironment=POSTGRES_PASSWORD=sentinel-db\n\n# db.volume\n[Volume]\n"
+	form := composeForm(strings.ReplaceAll(files, "\n", "\r\n"), "yes")
+	// The Compose folder is not the Quadlet files' one.
+	form.Set("folder", "/srv/app")
+	_, body := f.post("/web/compose", form)
+	contains(t, body, "Not converted", "Give the folder these Quadlet files are in")
+	form.Set("quadlet_folder", "/etc/containers/systemd")
+	_, body = f.post("/web/compose", form)
+	contains(t, body, `systemd-db`, "systemd still runs these containers", "These are Podman&#39;s files", "db · POSTGRES_PASSWORD (line 4)",
+		`name="quadlet_unit" value="db.service"`, `name="quadlet_file" value="/etc/containers/systemd/db.container"`, "Create stack")
+	if strings.Contains(body, "compose_project") {
+		t.Errorf("a Compose project for Quadlet files:\n%s", body)
+	}
+
+	raw, _ := json.Marshal(map[string]any{"name": "shop", "compose": files, "running": true, "folder": "/etc/containers/systemd"})
+	w := request(f.s, http.MethodPost, "/api/compose", string(raw), map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + auditToken})
+	contains(t, w.Body.String(), `"recipe":"amends`, `systemctl stop db.service`, `daemon-reload`)
+	if f.stacks() != 0 {
+		t.Error("converting stored a stack")
+	}
+
+	w = request(f.s, http.MethodPost, "/web/stacks", url.Values{
+		"name": {"shop"}, "filename": {"compose.pkl"}, "filecontent": {"config { name = \"shop\" }"},
+		"quadlet_unit": {"db.service"}, "quadlet_file": {"/etc/containers/systemd/db.container"},
+	}.Encode(), map[string]string{"Authorization": "Bearer " + auditToken, "Content-Type": "application/x-www-form-urlencoded"})
+	location := w.Header().Get("HX-Redirect")
+	body = request(f.s, http.MethodGet, location, "", f.owner).Body.String()
+	contains(t, body, "Next: move from Quadlet", "systemctl stop db.service", "mv /etc/containers/systemd/db.container")
+
+	// Nobody can put a command of their own on the page.
+	for _, query := range []url.Values{
+		{"unit": {"db.service;sentinel-cmd"}, "file": {"/etc/containers/systemd/db.container"}},
+		{"unit": {"db.service"}, "file": {"/etc/containers/systemd/$(sentinel-cmd).container"}},
+		{"unit": {"db.service"}, "file": {"/etc/passwd"}},
+		{"unit": {"db.service"}},
+	} {
+		body = request(f.s, http.MethodGet, "/stacks/shop?"+query.Encode(), "", f.owner).Body.String()
+		if strings.Contains(body, "move from Quadlet") || strings.Contains(body, "sentinel-cmd") {
+			t.Errorf("%v is shown", query)
 		}
 	}
 	f.private()

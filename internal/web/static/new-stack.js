@@ -81,12 +81,61 @@ async function readFile(input, area) {
   }
 }
 
+// Quadlet files go into one box, each under a line with its name, which is how
+// the server tells them apart. As the server does, the first line that is not
+// blank or a comment says whether the text is Quadlet.
+const quadletName = /\.(container|pod|volume|network|kube|build|image|timer)$/i;
+const isQuadlet = text => /^\[(Unit|Container|Pod|Volume|Network|Kube|Build|Image|Artifact|Service|Install|Quadlet|Timer)\]\s*$|^==> .+ <==$/.test(
+  text.split('\n').map(line => line.trim()).find(line => line && !'#;'.includes(line[0])) ?? '');
+
+async function readSources(files) {
+  const area = byId('compose-text');
+  if (!files.some(file => quadletName.test(file.name))) {
+    if (files.length === 1) return readFile({ files }, area);
+    if (!files.length) return;
+    converted.textContent = '';
+    note.textContent = 'Choose one Compose file, or Quadlet files.';
+    return;
+  }
+  converted.textContent = '';
+  if (files.length > 100 || files.reduce((size, file) => size + file.size, 0) > 1 << 20) {
+    note.textContent = 'The files are more than 100 or larger than 1 MiB together, and were not read.';
+    return;
+  }
+  try {
+    const texts = await Promise.all(files.map(async file => `# ${file.name}\n${(await file.text()).replace(/\n*$/, '\n')}`));
+    area.value = texts.join('\n');
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+    note.textContent = files.length === 1 ? `Read ${files[0].name}.` : `Read ${files.length} files.`;
+  } catch {
+    note.textContent = 'The files could not be read.';
+  }
+}
+
+// The form asks a running stack what it was made with.
+function askFor() {
+  const quadlet = isQuadlet(byId('compose-text').value);
+  const running = compose.elements.running.value === 'yes';
+  compose.querySelector('[data-compose-project]').hidden = quadlet || !running;
+  compose.querySelector('[data-quadlet-folder]').hidden = !quadlet || !running;
+  for (const part of compose.querySelectorAll('[data-compose-only]')) part.hidden = quadlet;
+  for (const part of compose.querySelectorAll('[data-quadlet-only]')) part.hidden = !quadlet;
+  compose.querySelector('label[for="compose-text"]').textContent = quadlet ? 'Quadlet files' : 'Compose file';
+}
+
 // A recipe shown is of what was converted; a change above takes it away.
-compose.addEventListener('input', () => { converted.textContent = ''; });
-compose.addEventListener('change', () => {
-  compose.querySelector('[data-compose-project]').hidden = compose.elements.running.value !== 'yes';
+compose.addEventListener('input', () => { converted.textContent = ''; askFor(); });
+compose.addEventListener('change', askFor);
+byId('compose-file').addEventListener('change', event => readSources([...event.target.files]));
+const source = compose.querySelector('[data-compose-source]');
+source.addEventListener('dragover', event => {
+  if (event.dataTransfer.types.includes('Files')) event.preventDefault();
 });
-byId('compose-file').addEventListener('change', event => readFile(event.target, byId('compose-text')));
+source.addEventListener('drop', event => {
+  if (!event.dataTransfer.files.length) return;
+  event.preventDefault();
+  readSources([...event.dataTransfer.files]);
+});
 boxes.addEventListener('change', event => {
   if (event.target.matches('[data-env-choose]')) readFile(event.target, event.target.closest('[data-env-file]').querySelector('textarea'));
 });

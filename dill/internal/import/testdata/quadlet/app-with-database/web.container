@@ -1,0 +1,30 @@
+[Unit]
+Requires=db.service
+After=db.service
+
+[Container]
+Image=docker.io/library/ghost:5
+ContainerName=blog-web
+Network=blog.network
+PublishPort=127.0.0.1:2368:2368
+Volume=./content:/var/lib/ghost/content:Z
+Volume=%h/themes:/var/lib/ghost/themes:ro
+Environment=database__client=postgres
+Environment=database__connection__host=systemd-db
+Environment=url=https://example.org TZ=Europe/Berlin
+Label=traefik.enable=true "traefik.http.routers.blog.rule=Host(`example.org`)"
+AutoUpdate=registry
+AddCapability=CAP_NET_BIND_SERVICE
+DropCapability=all
+NoNewPrivileges=true
+Memory=512m
+PidsLimit=200
+ReadOnly=true
+Tmpfs=/tmp:size=64m
+
+[Service]
+Restart=on-failure
+ExecStartPre=/usr/bin/mkdir -p %h/themes
+
+[Install]
+WantedBy=default.target
