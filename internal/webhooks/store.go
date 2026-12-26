@@ -72,7 +72,7 @@ func Open(cfg Config) (*Service, error) {
 	block, _ := aes.NewCipher(cfg.EncryptionKey)
 	crypt, _ := cipher.NewGCM(block)
 	cfg.EncryptionKey = nil // Do not retain an additional cleartext copy.
-	d := &database{db, crypt, cfg, func() time.Time { return time.Now().UTC() }}
+	d := &database{db: db, crypt: crypt, cfg: cfg, now: func() time.Time { return time.Now().UTC() }}
 	if cfg.Now != nil {
 		d.now = cfg.Now
 	}
@@ -109,7 +109,7 @@ func (s *Service) Run(ctx context.Context) error {
 		return e
 	}
 	defer end()
-	s.delivery.beside.Go(func() { s.sampler.run(ctx) })
+	s.delivery.beside.Go(func() { s.sampler.run(ctx, s.sampleLater) })
 	defer s.sends.Wait()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -143,14 +143,21 @@ func (s *Service) Run(ctx context.Context) error {
 		started = started || told
 		return errors.Join(pruned, metadata, operations, waiting, send)
 	}
-	for ctx.Err() == nil && s.delivery.untilStored(ctx, pass) == nil {
+	for s.awaitOn(ctx) && s.delivery.untilStored(ctx, pass) == nil {
 		if started {
 			continue
+		}
+		tick, wake := ticker.C, s.changes()
+		if s.resting(ctx) {
+			tick = nil
+		} else {
+			wake = nil
 		}
 		select {
 		case <-ctx.Done():
 		case <-s.sent:
-		case <-ticker.C:
+		case <-wake:
+		case <-tick:
 		}
 	}
 	return nil
