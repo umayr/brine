@@ -526,7 +526,8 @@ its files](source-history.md). Brine keeps the 20
 newest finished ones, plus open ones and those still needed for what runs or for
 saved data. An unreadable record blocks deploys until fixed or removed.
 **Activity** and **Attention** show failures and unknown results across stacks;
-if records cannot be read, they say so.
+if records cannot be read, they say so. A record opens in place and says how its
+outcome is known. Of webhook requests, the newest 200 are kept.
 
 Each finished request is one line. **Details** opens what it changed and the
 table of what the host did; kept images are counted, not listed.
