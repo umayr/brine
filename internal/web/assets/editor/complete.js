@@ -6,7 +6,7 @@ import { Decoration, EditorView, keymap, ViewPlugin, WidgetType } from '@codemir
 import { blockAt, read, tokenAt } from './scan.js';
 import { namesIn } from './model.js';
 import { model, fileOf } from './state.js';
-import { BLOCKS, COMMON, COMPOSE, ENTRY, PROPERTY, starts, template } from './words.js';
+import { BLOCKS, COMMON, COMPOSE, ENTRY, HELPERS, PROPERTY, REFERS, starts, template } from './words.js';
 import { helpText } from './help-text.js';
 import { listLook } from './look.js';
 
@@ -18,15 +18,16 @@ const UNITS = {
 };
 const SAMPLES = { DataSize: ['128.mib', '256.mib', '512.mib', '1.gib'], Duration: ['10.s', '30.s', '1.min', '5.min'] };
 
-function namesFor(cls, prop) {
-  if (cls === 'VolumeMount' && prop === 'volume') return ['volumes', 'declared volume'];
-  if (cls === 'NetworkAttachment' && prop === 'network') return ['networks', 'declared network'];
-  if ((cls === 'Dependency' && prop === 'service') || prop === 'networkOwner' || (cls === 'Job' && prop === 'dependsOn')) return ['services', 'service in this file'];
-  if (((cls === 'UpHook' || cls === 'DownHook') && prop === 'job') || prop === 'afterJobs') return ['jobs', 'job in this file'];
-  if (cls === 'SecretGrant' && prop === 'name') return ['secrets', 'declared secret'];
-  return null;
-}
+const NUMBERS = new Set(['Int', 'UInt', 'PosixId', 'Number']);
 const namesOf = (names, kind) => kind === 'networks' ? ['default', ...names.networks] : names[kind];
+// The section a block's entries are names of.
+const refers = (model, block, file) => block.parent && block.kind === 'prop' ? REFERS[model.typeOf(block.parent, file).cls]?.[block.name] : undefined;
+// The service a block is in, which cannot name itself.
+function serviceOf(block, file) {
+  let b = block;
+  while (b.parent && !(file.fragment ? !b.parent.parent : b.parent.name === 'services' && b.parent.parent && !b.parent.parent.parent)) b = b.parent;
+  return b.parent ? b.name : null;
+}
 
 // Insert a template, and open the next list where there is something to pick.
 function snippetOption(text, option, then) {
@@ -45,32 +46,41 @@ function blockOption(cls, prefix) {
   return snippetOption(prefix ? text : text.replace(/^new /, ''), { label: prefix ? `new ${cls}` : cls, type: 'class', detail });
 }
 
-function settingText(model, name, p) {
+// How a setting starts, and whether there is then something to pick.
+function setting(model, cls, name, p) {
   const kind = model.container(p.type);
-  if (PROPERTY[name] && !model.literals(p.type)) return PROPERTY[name];
   const expanded = model.expand(p.type);
-  if (kind?.kind === 'map' || kind && !/^List</.test(expanded)) return `${name} {\n\t\${}\n}`;
-  if (kind) return `${name} = List("\${}")`;
-  if (model.classesOf(p.type).length === 1 && !expanded.includes('|')) return `${name} {\n\t\${}\n}`;
-  if (model.literals(p.type) || /String|Reference|Name|Path|Target|User|Hostname/.test(expanded)) return `${name} = "\${}"`;
-  return `${name} = \${}`;
+  const words = model.choices(p.type);
+  if (PROPERTY[name] && !model.literals(p.type)) return [PROPERTY[name], false];
+  if (kind) {
+    const free = kind.kind === 'list' && /^(Arg|String)$/.test(kind.of);
+    return [`${name} {\n\t${free ? '"${}"' : '${}'}\n}`, !free];
+  }
+  if (model.literals(p.type)) return [`${name} = "\${}"`, true];
+  const classes = model.classesOf(p.type).length;
+  if (words.length || /^Boolean/.test(expanded) || classes > 1) return [`${name} = \${}`, true];
+  if (classes === 1) return [`${name} {\n\t\${}\n}`, true];
+  if (/String|Reference|Name|Path|Target|User|Hostname/.test(expanded)) return [`${name} = "\${}"`, !!REFERS[cls]?.[name]];
+  return [`${name} = \${}`, false];
 }
 
 // The settings of a block that are not written yet.
 function settings(model, file, cls, block, typed, word) {
   const common = COMMON[cls] || [], out = [];
   const written = name => block.set.has(name) && block.set.get(name).keyTok.from !== typed;
-  const inherits = block.partial || block.spread || (cls === 'DillConfig' && !file.whole);
+  const inherits = block.partial || block.spread || (cls === 'Recipe' && !file.whole);
   for (const [name, p] of Object.entries(model.propsOf(cls))) {
     if (p.fixed || written(name)) continue;
     const required = !inherits && model.required(p), at = common.indexOf(name);
-    const kind = model.container(p.type);
-    const then = !!model.literals(p.type) || p.type.startsWith('Boolean') || (kind?.kind === 'list' && !!model.classesOf(kind.of).length);
-    out.push(snippetOption(settingText(model, name, p), {
+    const [text, then] = setting(model, cls, name, p);
+    out.push(snippetOption(text, {
       label: name, type: 'property', detail: (required ? 'needed · ' : '') + model.label(p.type), help: helpText(p),
       section: required ? { name: 'Needed', rank: 0 } : at >= 0 ? { name: 'Common', rank: 1 } : { name: 'More', rank: 2 },
       boost: at >= 0 ? 60 - at * 3 : required ? 70 : 0,
     }, then));
+  }
+  if (cls === 'Service' && !written('healthcheck')) {
+    out.push(snippetOption('healthcheck = false', { label: 'healthcheck = false', type: 'property', detail: 'turn the image’s check off', section: { name: 'More', rank: 2 } }));
   }
   // Compose words, once someone has started to type one.
   if (word.length >= 3) {
@@ -101,6 +111,29 @@ function statementAt(info, state, pos) {
   return out;
 }
 
+// The calls of dill:helpers after its name, adding the import line when the
+// file has none.
+function helperOptions(model, file, p) {
+  const number = p && NUMBERS.has(model.expand(p.type));
+  return Object.entries(HELPERS).map(([name, text], i) => {
+    const option = snippetOption(text(number ? '${0}' : '"${value}"'), { label: name, type: 'function', help: helpText({ doc: model.helpers[name] }), boost: 9 - i }, /\(/.test(text('')));
+    if (file.helpers) return option;
+    return {
+      ...option,
+      detail: 'adds the import',
+      apply: (view, completion, from, to) => {
+        const head = view.state.doc.sliceString(0, 8000);
+        const last = [...head.matchAll(/^[ \t]*(?:amends|extends|import)[ \t]+"[^"\n]*".*$/gm)].at(-1);
+        const at = last ? last.index + last[0].length : 0;
+        const line = 'import "dill:helpers" as dill';
+        const insert = last ? '\n' + line : line + '\n';
+        view.dispatch({ changes: { from: at, insert }, userEvent: 'input.complete' });
+        option.apply(view, completion, from + insert.length, to + insert.length);
+      },
+    };
+  });
+}
+
 export function completionSource(context) {
   const { state, pos } = context;
   const options = state.facet(config);
@@ -114,31 +147,45 @@ export function completionSource(context) {
   const equals = statement.findIndex(x => x.v === '=');
   const prop = equals === 1 && statement[0].t === 'id' ? statement[0].v : null;
   const p = prop && t.cls ? model.propOf(t.cls, prop) : null;
+  // `["name"] = …`, an entry of a mapping.
+  const entryValue = t.map && equals >= 0 && statement[0].v === '[' ? t.map.of : null;
   const before = state.sliceDoc(state.doc.lineAt(pos).from, pos);
   const inString = around?.t === 'str' && pos > around.from && (pos < around.to || !around.closed);
-  // In a listing, the value is an element; in `x = List("…")` too.
-  const element = t.list?.of || (p && model.container(p.type)?.of);
-  const listName = t.list ? block.name : p && model.container(p.type) ? prop : null;
+  const listed = refers(model, block, file);
+  const named = kind => {
+    const self = kind === 'services' ? serviceOf(block, file) : null;
+    return namesOf(namesIn(info), kind).filter(n => n !== self);
+  };
+  const detailOf = kind => `${kind === 'networks' || kind === 'volumes' || kind === 'secrets' ? 'declared ' + kind.slice(0, -1) : kind.slice(0, -1) + ' in this file'}`;
+  const variables = (from, prefix) => ({ from, options: (options.variables || []).map(v => value(prefix + v, { detail: 'stack variable' })), validFor: /^\w*$/ });
 
   if (inString) {
     const from = around.from + around.v.indexOf('"') + 1;
+    const written = state.sliceDoc(state.doc.lineAt(pos).from, from);
+    if (/\b(?:variable|required|optional)\(\s*"$/.test(written)) return variables(from, '');
     const env = /env:(\w*)$/.exec(state.sliceDoc(from, pos));
-    if (env) return { from: pos - env[1].length, options: (options.variables || []).map(v => value(v, { detail: 'stack variable' })), validFor: /^\w*$/ };
+    if (env) return variables(pos - env[1].length, 'DILL_VAR_');
     if (statement[0]?.v === 'amends' || statement[0]?.v === 'import') return null;
-    const names = namesIn(info);
     const pick = (list, detail) => ({ from, options: list.map((n, i) => value(n, { detail, boost: 20 - Math.min(i, 19) })), validFor: /^[\w.+/-]*$/ });
-    // A mapping key with a fixed set of names.
-    if (statement[0]?.v === '[' && t.map) {
-      const keys = model.literals(t.map.key);
-      return keys && pick(keys.filter(k => !block.set.has(k)), '');
+    // The name of an entry.
+    if (statement[0]?.v === '[' && equals < 0 && t.map) {
+      const keys = model.literals(t.map.key) || (listed && named(listed));
+      return keys ? pick(keys.filter(k => !block.set.has(k)), listed ? detailOf(listed) : '') : null;
     }
-    const literal = model.literals(p && !model.container(p.type) ? p.type : element || '');
-    if (literal) return { from, options: literal.map((l, i) => value(l, { detail: l === p?.def ? 'default' : '', boost: 20 - Math.min(i, 19) })), validFor: /^[\w.+-]*$/ };
-    const named = prop && !listName ? namesFor(t.cls, prop) : listName ? namesFor(model.typeOf(block.parent || block, file).cls, listName) : null;
-    return named ? pick(namesOf(names, named[0]), named[1]) : null;
+    const type = entryValue || (p ? p.type : t.list?.of) || '';
+    const words = model.choices(type);
+    if (words.length) return { from, options: words.map((l, i) => value(l, { detail: l === p?.def ? 'default' : '', boost: 20 - Math.min(i, 19) })), validFor: /^[\w.+-]*$/ };
+    const kind = prop ? REFERS[t.cls]?.[prop] : t.list ? listed : null;
+    return kind ? pick(named(kind), detailOf(kind)) : null;
   }
 
-  const unit = /(\d[\d_.]*)\.(\w*)$/.exec(before);
+  // What follows the name of dill:helpers.
+  const called = /(?<![\w.])([A-Za-z_]\w*)\.(\w*)$/.exec(before);
+  if (called && called[1] === (file.helpers || (!file.aliases.has('dill') && !file.fragment && 'dill'))) {
+    return { from: pos - called[2].length, options: helperOptions(model, file, p), validFor: /^\w*$/ };
+  }
+
+  const unit = /(\d[\d_]*)\.(\w*)$/.exec(before);
   if (unit && p && UNITS[model.expand(p.type)]) {
     return { from: pos - unit[2].length, options: UNITS[model.expand(p.type)].map(([u, d], i) => value(u, { detail: d, boost: 9 - i })), validFor: /^\w*$/ };
   }
@@ -147,24 +194,31 @@ export function completionSource(context) {
   const from = pos - word.length;
   const made = statement.findLast(x => x.t === 'id' && x.from < from);
   if (made?.v === 'new') {
-    const type = element || p?.type;
+    const type = entryValue || p?.type || t.list?.of;
     return { from, options: model.classesOf(type || '').map(c => blockOption(c, false)) };
   }
   if (equals >= 0) {
-    if (!p || statement.length > equals + 2) return null;
+    if (statement.length > equals + 2) return null;
+    if (entryValue) {
+      const list = model.classesOf(entryValue);
+      return list.length ? { from, options: list.map(c => blockOption(c, true)) } : null;
+    }
+    if (!p) return null;
     const expanded = model.expand(p.type);
-    const literal = model.literals(p.type);
-    if (literal) return { from, options: literal.map((l, i) => value(`"${l}"`, { detail: l === p.def ? 'default' : '', boost: 20 - Math.min(i, 19) })) };
-    if (expanded === 'Boolean') return { from, options: ['true', 'false'].map(l => value(l, { detail: String(p.def) === l ? 'default' : '' })) };
     if (UNITS[expanded]) {
       const number = /(\d+)$/.exec(before)?.[1];
       if (number) return { from: pos - number.length, options: UNITS[expanded].map(([u, d], i) => value(`${number}.${u}`, { detail: d, boost: 9 - i })), validFor: /^\d+(\.\w*)?$/ };
       return { from, options: SAMPLES[expanded].map((s, i) => value(s, { boost: 9 - i })) };
     }
-    const named = namesFor(t.cls, prop);
-    if (named && !model.container(p.type)) return { from, options: namesOf(namesIn(info), named[0]).map(n => value(`"${n}"`, { detail: named[1] })) };
-    const list = model.classesOf(p.type);
-    return list.length ? { from, options: list.map(c => blockOption(c, true)) } : null;
+    const kind = REFERS[t.cls]?.[prop];
+    if (kind && !model.container(p.type)) return { from, options: named(kind).map(n => value(`"${n}"`, { detail: detailOf(kind) })) };
+    const out = model.choices(p.type).map((l, i) => value(`"${l}"`, { detail: l === p.def ? 'default' : '', boost: 20 - Math.min(i, 19) }));
+    if (expanded === 'Boolean') out.push(...['true', 'false'].map(l => value(l, { detail: String(p.def) === l ? 'default' : '' })));
+    else if (/\bBoolean\b/.test(expanded)) out.push(value('false', { detail: 'off' }));
+    const classes = model.classesOf(p.type);
+    if (classes.length > 1) out.push(...classes.map(c => blockOption(c, true)));
+    else if (classes.length) out.push(...blockRows(classes[0], statement[0], named));
+    return out.length ? { from, options: out } : null;
   }
 
   if (!word && !context.explicit) return null;
@@ -173,20 +227,44 @@ export function completionSource(context) {
   const blocks = word ? (options.snippets || []).map(s => ({ label: s.name, type: 'text', detail: 'block', help: s.description, apply: s.body, section: { name: 'Blocks', rank: 3 } })) : [];
   const result = list => list.length ? { from, options: list, validFor: word ? /^[\w]*$/ : undefined } : null;
 
-  if (t.cls === 'module') {
-    if (!state.doc.toString().trim() || !word && context.explicit && state.doc.length === 0) {
-      return result(starts(options.schema).map(([label, detail, text], i) => snippetOption(text, { label, detail, type: 'class', boost: 9 - i })));
-    }
-    if (block.set.has('config')) return result(blocks);
-    return result([snippetOption('config {\n\tname = "${my-stack}"\n\tengine = "${docker}"\n\tservices {\n\t\t${}\n\t}\n}', { label: 'config', type: 'property', detail: 'the stack' }), ...blocks]);
+  if (!block.parent && !file.fragment && !state.doc.toString().trim()) {
+    return result(starts(options.schema).map(([label, detail, text], i) => snippetOption(text, { label, detail, type: 'class', boost: 9 - i })));
   }
   if (t.cls) return result([...settings(model, file, t.cls, block, typed, word), ...blocks]);
-  if (t.list) return result([...model.classesOf(t.list.of).map(c => blockOption(c, true)), ...blocks]);
-  if (t.map && ENTRY[t.name]) {
+  if (t.list) {
+    const written = new Set(block.items.map(i => i.value?.[0]?.value));
+    const words = listed ? named(listed) : model.choices(t.list.of);
+    const rows = words.filter(w => !written.has(w)).map(w => value(`"${w}"`, { detail: listed ? detailOf(listed) : '' }));
+    if (block.name === 'secrets' && !listed) rows.push(snippetOption('"${db-password}"', { label: '"…"', type: 'property', detail: 'a secret' }));
+    return result([...rows, ...model.classesOf(t.list.of).map(c => blockOption(c, true)), ...blocks]);
+  }
+  if (t.map) {
     const used = [...block.set.keys()];
-    return result([snippetOption(ENTRY[t.name][0], { label: '["…"]', type: 'property', detail: ENTRY[t.name][1], help: used.length ? 'Already here: ' + used.join(', ') : '' }), ...blocks]);
+    const free = (listed ? named(listed) : []).filter(n => !block.set.has(n));
+    const keys = model.literals(t.map.key);
+    let rows = free.map((n, i) => snippetOption(`["${n}"] {}`, { label: `["${n}"]`, type: 'property', detail: detailOf(listed), boost: 20 - Math.min(i, 19) }));
+    if (keys) rows = keys.filter(k => !block.set.has(k)).map(k => snippetOption(`["${k}"] = \${}`, { label: `["${k}"]`, type: 'property', detail: '' }));
+    else if (!rows.length) {
+      rows = (ENTRY[t.name] || []).map(([label, text, note], i) => snippetOption(text, { label, type: 'property', detail: note, help: used.length ? 'Already here: ' + used.join(', ') : '', boost: 9 - i }));
+    }
+    return result([...rows, ...blocks]);
   }
   return result(blocks);
+}
+
+// A block in place of `name = `: Pkl writes it without the sign.
+function blockRows(cls, name, named) {
+  const at = (label, text, detail) => {
+    const apply = snippet(template(text));
+    return { label, type: 'class', detail, apply: (view, completion, from, to) => apply(view, completion, name.to, to) };
+  };
+  if (cls === 'ServiceNetwork') {
+    const others = named('services');
+    if (others.length) return others.map(s => at(`{ service = "${s}" }`, ` { service = "${s}" }`, 'share its network'));
+    return [at('{ service = "…" }', ' { service = "${db}" }', 'share a service’s network')];
+  }
+  const text = PROPERTY[name.v]?.slice(name.v.length) || ' {\n\t${}\n}';
+  return [at('{ … }', text, 'a block')];
 }
 
 // What usually comes next on an empty row.
@@ -194,13 +272,19 @@ export function nextStep(state, pos) {
   const file = state.field(fileOf);
   if (!state.doc.length) return [];
   const block = blockAt(read(state.doc), pos), t = model.typeOf(block, file);
-  if (t.cls && t.cls !== 'module') {
-    const inherits = block.partial || block.spread || (t.cls === 'DillConfig' && !file.whole);
+  if (t.cls && (t.cls !== 'Recipe' || file.stack)) {
+    const inherits = block.partial || block.spread || (t.cls === 'Recipe' && !file.whole);
     const needed = inherits ? [] : Object.entries(model.propsOf(t.cls)).filter(([, p]) => model.required(p)).map(([n]) => n);
     const known = (COMMON[t.cls] || []).filter(n => model.propOf(t.cls, n));
     return [...new Set([...needed, ...known])].filter(n => !block.set.has(n)).slice(0, 3);
   }
   if (t.list) return model.classesOf(t.list.of).map(c => 'new ' + c).slice(0, 2);
+  if (t.map) {
+    const kind = refers(model, block, file);
+    const free = kind ? namesOf(namesIn(read(state.doc)), kind).filter(n => !block.set.has(n) && n !== serviceOf(block, file)) : [];
+    if (free.length) return free.slice(0, 3).map(n => `["${n}"]`);
+    return ENTRY[t.name] ? ['["…"]'] : [];
+  }
   return [];
 }
 

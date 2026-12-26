@@ -1,17 +1,20 @@
 // What the schema says about a place in a file.
-const amends = /^\s*amends\s+"([^"]*)"/m;
+const based = /^\s*(amends|extends)\s+"([^"]*)"/m;
 const imported = /^\s*import\s+"(?:[^"]*dill\.pkl|dill:schema(?:@[^"]*)?)"(?:\s+as\s+([A-Za-z_]\w*))?/gm;
+const helping = /^\s*import\s+"(?:[^"]*helpers\.pkl|dill:helpers(?:@[^"]*)?)"(?:\s+as\s+([A-Za-z_]\w*))?/m;
 
 const bare = t => (t || '').replace(/\?$/, '');
 
 // What the file is built on. A file that amends another file gets settings and
 // names from it, so nothing written there can be called missing. A foreign one is
 // built on a schema that may not be Dill's, so none of its names is called unknown.
+// helpers is the name dill:helpers is imported under, if it is.
 export function baseOf(text) {
-  const base = amends.exec(text)?.[1];
+  const [, how, base] = based.exec(text) || [];
   const aliases = new Set([...text.matchAll(imported)].map(m => m[1] || 'dill'));
+  const helpers = helping.exec(text);
   const foreign = /^(package:|https:|@).*dill\.pkl$/.test(base) && !base.startsWith('package://pkg.ushd.ca/dill@');
-  return { base, stack: !!base, foreign, whole: !!base && /(^|\/)dill\.pkl$|^dill:schema(@|$)/.test(base), aliases };
+  return { base, stack: !!base, foreign, whole: how === 'amends' && /(^|\/)dill\.pkl$|^dill:schema(@|$)/.test(base), aliases, helpers: helpers && (helpers[1] || 'helpers') };
 }
 
 export function createModel(data) {
@@ -26,11 +29,10 @@ export function createModel(data) {
     let t = bare(type);
     while (has(aliases, t)) {
       const to = aliases[t];
-      if (!(to.includes('|') || to.startsWith('"') || has(classes, to) || has(aliases, to))) break;
+      if (!(to.includes('|') || to.startsWith('"') || /^(Listing|List|Mapping)</.test(to) || has(classes, to) || has(aliases, to))) break;
       t = bare(to);
     }
-    // A list that takes either form is offered as the shorter one.
-    return t.replace(/^Listing<(.+)>\|List<\1>$/, 'List<$1>');
+    return t;
   }
   function literals(type) {
     const e = expand(type);
@@ -50,27 +52,39 @@ export function createModel(data) {
     const i = m[2].indexOf(',');
     return { kind: 'map', key: m[2].slice(0, i), of: m[2].slice(i + 1) };
   }
-  const classesOf = type => expand(type).split('|').map(bare).filter(c => has(classes, c));
+  // The forms a value can take, apart from a mapping or a listing as a whole.
+  const forms = type => (container(type) ? [] : expand(type).split('|').map(bare));
+  const classesOf = type => forms(type).filter(c => has(classes, c));
+  const quoted = form => (form.startsWith('"') ? [form.slice(1, -1)] : (has(aliases, form) && literals(form)) || []);
+  // The words a value can be, among other forms.
+  const choices = type => forms(type).flatMap(quoted);
+  // The only texts a value can be, or null when other text goes too.
+  function textChoices(type) {
+    const other = form => has(classes, form) || /^(Int|Boolean|Listing<.*>)$/.test(form);
+    const words = choices(type);
+    return words.length && forms(type).every(f => quoted(f).length || other(f)) ? words : null;
+  }
 
   function ofType(type, made) {
     if (!type) return {};
     const c = container(type);
     if (c) return c.kind === 'map' ? { map: c, type } : { list: c, type };
     const union = classesOf(type);
-    const cls = made && union.includes(made) ? made : union.length === 1 ? union[0] : null;
-    return { cls, union, type };
+    // A mount that does not say what it is, is of a volume.
+    const assumed = !(made && union.includes(made)) && union.length > 1 && union[0] === 'VolumeMount';
+    const cls = made && union.includes(made) ? made : union.length === 1 || assumed ? union[0] : null;
+    return { cls, union, type, assumed };
   }
 
   // What a block is: a class with settings, a mapping or a listing.
   function typeOf(block, file) {
-    if (!block.parent) return file.fragment ? { map: { kind: 'map', of: 'Service' }, name: 'services' } : { cls: 'module' };
+    if (!block.parent) return file.fragment ? { map: { kind: 'map', of: 'Service' }, name: 'services' } : { cls: 'Recipe' };
     const up = typeOf(block.parent, file);
     if (block.kind === 'same') return up;
     // A block of a class from another module is not Dill's.
     const made = block.type && (!block.module || file.aliases.has(block.module)) && has(classes, block.type) ? block.type : null;
     let type = null;
-    if (up.cls === 'module') type = block.name === 'config' ? 'DillConfig' : null;
-    else if (up.cls && block.kind === 'prop') type = propOf(up.cls, block.name)?.type;
+    if (up.cls && block.kind === 'prop') type = propOf(up.cls, block.name)?.type;
     else if (up.map && block.kind === 'entry') type = up.map.of;
     else if (up.map && block.name === 'default') type = up.map.of;
     else if (up.list && block.kind === 'element') type = up.list.of;
@@ -81,12 +95,14 @@ export function createModel(data) {
     return result;
   }
 
-  // Needed: no default, and not allowed to be left out.
-  const required = p => !p.fixed && !p.type.endsWith('?') && p.def === undefined && !/^(Listing|Mapping)</.test(p.type) && p.type !== 'LifecycleHooks';
+  // Needed: no default, and not allowed to be left out. The path of a secret is
+  // given to it by the container it is mounted in.
+  const required = p => !p.fixed && !p.type.endsWith('?') && p.def === undefined && !/^(Listing|Mapping)</.test(p.type) && !['LifecycleHooks', 'SecretTarget'].includes(p.type);
 
   function label(type) {
     const lit = literals(type);
     if (lit) return lit.length > 4 ? `one of ${lit.length}` : lit.join(' · ');
+    if (choices(type).length && classesOf(type).length) return choices(type).join(' · ');
     const c = container(type);
     if (c) return c.kind === 'map' ? 'names and values' : 'list';
     const e = expand(type);
@@ -94,28 +110,24 @@ export function createModel(data) {
     return words[e] || (classesOf(type).length ? 'block' : 'text');
   }
 
-  return { classes, has: cls => has(classes, cls), propsOf, propOf, expand, literals, container, classesOf, typeOf, required, label };
+  return { classes, helpers: data.helpers || {}, has: cls => has(classes, cls), propsOf, propOf, expand, literals, choices, textChoices, container, classesOf, typeOf, required, label };
 }
 
 // Names written in the file itself.
 export function namesIn(info) {
   const names = { services: [], volumes: [], jobs: [], networks: [], secrets: [] };
   const open = new Set(); // sections whose names cannot all be read
-  const config = info.root.set.get('config');
-  const section = info.blocks.filter(b => b.parent === config?.block && b.kind === 'prop');
-  for (const b of section) {
-    if (['services', 'volumes', 'jobs'].includes(b.name)) names[b.name].push(...[...b.set.keys()].filter(k => k !== 'default'));
-    if (['networks', 'secrets'].includes(b.name)) {
-      for (const item of b.items) {
-        const v = item.block?.set.get('name')?.value;
-        if (v?.length === 1 && v[0].t === 'str' && !v[0].computed) names[b.name].push(v[0].value);
+  for (const b of info.blocks) {
+    if (b.parent !== info.root || b.kind !== 'prop' || !(b.name in names)) continue;
+    if (b.name === 'secrets') {
+      for (const { value } of b.items) {
+        if (value.length === 1 && value[0].t === 'str' && !value[0].computed) names.secrets.push(value[0].value);
         else open.add(b.name);
       }
-    }
+    } else names[b.name].push(...[...b.set].filter(([, e]) => e.keyTok.t === 'str').map(([k]) => k));
     if (b.partial || b.spread) open.add(b.name);
   }
   // A section set to a value of its own, such as a local, is not readable.
-  for (const [name, entry] of config?.block?.set || []) if (name in names && !entry.block) open.add(name);
-  if (!config?.block || config.block.partial || config.block.spread) Object.keys(names).forEach(n => open.add(n));
+  for (const [name, entry] of info.root.set) if (name in names && !entry.block) open.add(name);
   return { ...names, open };
 }

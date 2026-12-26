@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/testutil"
 )
@@ -109,6 +110,23 @@ func TestEditorValidationRendersDillDiagnostics(t *testing.T) {
 	// Without a place, the report's first words stand for it.
 	if plain := render(errors.New("pkl eval failed:\n–– Pkl Error ––\nplain <i>words</i>\nmore"), ""); !strings.Contains(plain, `data-line="0"><span class="ui-diag-msg">plain &lt;i&gt;words&lt;/i&gt;</span>`) || !strings.Contains(plain, "more") {
 		t.Fatalf("plain: %s", plain)
+	}
+}
+
+// The editor offers these inside dill.variable("…"), which takes the bare name.
+func TestEditorVariableNamesAreAsARecipeAsksForThem(t *testing.T) {
+	dir := t.TempDir()
+	st := testutil.Stacks(t, dir)
+	testutil.Create(t, st, "app", "saved")
+	v, err := configvars.New(dir, st)
+	testutil.OK(t, err)
+	testutil.OK(t, v.Set("app", "TOKEN", "x", false))
+	testutil.OK(t, v.Set("", "REGION", "y", false))
+	runner := dill.New()
+	runner.Variables = v
+	h := newHandler(t, Deps{Stacks: st, Agent: agent.NewLocalAgent(nil, runner)})
+	if got := h.editor.variableNames("app"); !slices.Equal(got, []string{"REGION", "TOKEN"}) {
+		t.Fatalf("got %v", got)
 	}
 }
 
