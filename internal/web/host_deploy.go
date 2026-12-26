@@ -560,9 +560,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		}
 		n.Diagnostics = append(n.Diagnostics, checkLines(refused.Refusal.GetChecks())...)
 		n.Detail = refused.Refusal.GetDetail()
-		// Which image is gone, or what the request got wrong, is in Dill's words
-		// alone, so they are not folded away.
-		if reason := refused.Refusal.GetReason(); (reason == "image_unavailable" || reason == "invalid_request") && n.Detail != "" {
+		// Which image is gone, what holds a container's name, or what the request
+		// got wrong is in Dill's words alone, so they are not folded away.
+		if reason := refused.Refusal.GetReason(); slices.Contains([]string{"image_unavailable", "invalid_request", "ownership_conflict"}, reason) && n.Detail != "" {
 			n.Text += ". " + sentence(n.Detail)
 			n.Detail = ""
 		}

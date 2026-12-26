@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"reflect"
 	"strconv"
@@ -130,6 +131,32 @@ func TestCutoverReadsAreReadOnlyAndDecode(t *testing.T) {
 	}
 }
 
+// A container a systemd unit runs writes as one of Compose does. Dill's own and
+// one nothing runs are not listed.
+func TestMountsOfSystemdContainers(t *testing.T) {
+	const mounts = `[{"Type":"volume","Name":"systemd-data","RW":true}]`
+	list := func(of string) string {
+		return `[{"Id":"abc","Names":["systemd-db"],"Labels":{"PODMAN_SYSTEMD_UNIT":"db.service"},"State":"running","Mounts":` + of + `},
+{"Id":"own","Names":["a"],"Labels":{"PODMAN_SYSTEMD_UNIT":"x.service","dill.project":"s"},"State":"running"},
+{"Id":"man","Names":["b"],"Labels":{},"State":"running"}]`
+	}
+	for _, name := range []string{"docker", "podman"} {
+		adapters, _ := cutoverAdapters(t, func(path string) (int, string) {
+			switch {
+			case strings.HasSuffix(path, "/containers/abc/json"):
+				return 200, `{"Id":"abc","Mounts":` + mounts + `}`
+			case name == "podman": // its list gives only where mounts are
+				return 200, list(`["/data"]`)
+			}
+			return 200, list(mounts)
+		})
+		want := []ComposeMount{{Container: "systemd-db", Unit: "db.service", Service: "db", Type: "volume", Name: "systemd-data"}}
+		if got, err := adapters[name].ListComposeMounts(context.Background()); err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
+	}
+}
+
 // Podman's containers are read one at a time: one that went is left out, and any
 // other failure fails the read.
 func TestPodmanComposeMountsOfAGoneContainer(t *testing.T) {
@@ -160,5 +187,17 @@ func TestPodmanComposeMountsOfAGoneContainer(t *testing.T) {
 				t.Fatalf("mounts: %+v %v", mounts, err)
 			}
 		})
+	}
+}
+
+// The message for a name a systemd unit's container holds names the unit.
+func TestAConflictWithASystemdContainerNamesItsUnit(t *testing.T) {
+	for unit, want := range map[string]string{
+		"db.service": `is run by systemd unit "db.service"`, "podman-compose@app.service": "remove the conflicting container", "": "remove the conflicting container",
+	} {
+		err := CheckOwnership("systemd-db", "shop", "db", &LiveConfig{UserLabels: map[string]string{systemdUnitLabel: unit}})
+		if !errors.Is(err, ErrOwnershipConflict) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v", unit, err)
+		}
 	}
 }
