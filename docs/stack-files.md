@@ -20,7 +20,8 @@ set.
 
 **Variables are not secrets.** They are stored in plain files and can appear in
 plans, output and container inspection. Use [secrets](secrets.md). Saving a
-variable deploys nothing. Shared variables are visible to every stack.
+variable deploys nothing. Shared variables are visible to every stack, and their
+values are [sent to every host](security.md#hosts) that runs one.
 
 A value can be 16 KiB, and the variables of all stacks together 8 MiB. Past that
 a save is refused and says so: remove or shorten some. Brine 0.39 and older read
