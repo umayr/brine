@@ -218,46 +218,45 @@ func (h *stackHandler) update(w http.ResponseWriter, r *http.Request) {
 
 const maxStackActionOptionsBytes = 4096
 
-// decodeStackActionOption accepts an omitted body, an empty object, or an
-// object with exactly one canonical option of the expected scalar type.
-// Unknown or repeated keys must not silently fall back to default options.
-func decodeStackActionOption[T bool | string](w http.ResponseWriter, r *http.Request, option string, limit int64) (T, bool) {
-	var zero, result T
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+// decodeOptions reads an action's optional body into the targets of its keys: an
+// empty body, or one object with each key at most once, spelled exactly, with a
+// value of its target's type and never null, and nothing after it. An unknown
+// or repeated key must not fall back to a default.
+func decodeOptions(w http.ResponseWriter, r *http.Request, targets map[string]any) bool {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
 	if err != nil || !utf8.Valid(body) {
-		return zero, false
+		return false
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	tok, err := dec.Token()
 	if err == io.EOF {
-		return zero, true
+		return true
 	}
 	if err != nil || tok != json.Delim('{') {
-		return zero, false
+		return false
 	}
-
-	tok, err = dec.Token()
-	if key, ok := tok.(string); err == nil && ok && key == option {
-		value, valueErr := dec.Token()
-		optionValue, ok := value.(T)
-		if valueErr != nil || !ok {
-			return zero, false
+	for dec.More() {
+		tok, err := dec.Token()
+		key, _ := tok.(string)
+		target, known := targets[key]
+		delete(targets, key) // a second of its name is as unknown as any other
+		var value json.RawMessage
+		if err != nil || !known || dec.Decode(&value) != nil || string(value) == "null" || json.Unmarshal(value, target) != nil {
+			return false
 		}
-		result = optionValue
-		tok, err = dec.Token()
 	}
-	if err != nil || tok != json.Delim('}') {
-		return zero, false
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return false
 	}
-	if _, err := dec.Token(); err != io.EOF {
-		return zero, false
-	}
-	return result, true
+	_, err = dec.Token()
+	return err == io.EOF
 }
 
 func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
-	opts, ok := decodeDeleteOptions(w, r)
-	if !ok {
+	var opts deleteOptions
+	ok := decodeOptions(w, r, map[string]any{"remove_containers": &opts.RemoveContainers, "keep_containers": &opts.KeepContainers,
+		"confirm": &opts.Confirm, "forget": &opts.Forget, "remove_secret_files": &opts.RemoveSecretFiles})
+	if !ok || opts.RemoveContainers && opts.KeepContainers {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -558,77 +557,14 @@ func (h *stackHandler) forgetStack(w http.ResponseWriter, r *http.Request, stack
 // person typed, which a removal of its containers by labels needs, as does
 // Forget.
 type deleteOptions struct {
-	RemoveContainers bool `json:"remove_containers"`
+	RemoveContainers bool
 	// KeepContainers deletes a stack on Brine's own host whose containers remain
 	// there, or may.
-	KeepContainers bool   `json:"keep_containers"`
-	Confirm        string `json:"confirm"`
-	Forget         bool   `json:"forget"`
+	KeepContainers bool
+	Confirm        string
+	Forget         bool
 	// RemoveSecretFiles also removes the files Brine wrote on the host.
-	RemoveSecretFiles bool `json:"remove_secret_files"`
-}
-
-// decodeDeleteOptions reads a delete's body as strictly as the other actions'
-// options: an empty body, or one object with each of these keys at most once,
-// spelled exactly, with a value of its own type.
-func decodeDeleteOptions(w http.ResponseWriter, r *http.Request) (deleteOptions, bool) {
-	var opts, none deleteOptions
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
-	if err != nil || !utf8.Valid(body) {
-		return none, false
-	}
-	dec := json.NewDecoder(bytes.NewReader(body))
-	tok, err := dec.Token()
-	if err == io.EOF {
-		return opts, true
-	}
-	if err != nil || tok != json.Delim('{') {
-		return none, false
-	}
-	seen := map[string]bool{}
-	for dec.More() {
-		tok, err := dec.Token()
-		key, ok := tok.(string)
-		if err != nil || !ok || seen[key] {
-			return none, false
-		}
-		seen[key] = true
-		value, err := dec.Token()
-		if err != nil {
-			return none, false
-		}
-		switch key {
-		case "remove_containers":
-			if opts.RemoveContainers, ok = value.(bool); !ok {
-				return none, false
-			}
-		case "keep_containers":
-			if opts.KeepContainers, ok = value.(bool); !ok {
-				return none, false
-			}
-		case "remove_secret_files":
-			if opts.RemoveSecretFiles, ok = value.(bool); !ok {
-				return none, false
-			}
-		case "confirm":
-			if opts.Confirm, ok = value.(string); !ok {
-				return none, false
-			}
-		case "forget":
-			if opts.Forget, ok = value.(bool); !ok {
-				return none, false
-			}
-		default:
-			return none, false
-		}
-	}
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
-		return none, false
-	}
-	if _, err := dec.Token(); err != io.EOF || opts.RemoveContainers && opts.KeepContainers {
-		return none, false
-	}
-	return opts, true
+	RemoveSecretFiles bool
 }
 
 // lifecycle centralizes the shared authorization, locking, history, and streaming
@@ -651,78 +587,20 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 	h.hostLifecycle(w, r, stack, action)
 }
 
-// upOptions is up's optional body.
-type upOptions struct {
-	Rollback        bool
-	RemoveSnapshots bool
-	TakeOverVolumes []string
-}
-
-// decodeUpOptions reads it as strictly as the other actions' options: an empty
-// body, or one object with each of these keys at most once, spelled exactly,
-// with a value of its own type.
-func decodeUpOptions(w http.ResponseWriter, r *http.Request) (opts upOptions, ok bool) {
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
-	if err != nil || !utf8.Valid(body) {
-		return upOptions{}, false
-	}
-	dec := json.NewDecoder(bytes.NewReader(body))
-	tok, err := dec.Token()
-	if err == io.EOF {
-		return opts, true
-	}
-	if err != nil || tok != json.Delim('{') {
-		return upOptions{}, false
-	}
-	seen := map[string]bool{}
-	for dec.More() {
-		tok, err := dec.Token()
-		key, isKey := tok.(string)
-		if err != nil || !isKey || seen[key] {
-			return upOptions{}, false
-		}
-		seen[key] = true
-		var value json.RawMessage
-		if err := dec.Decode(&value); err != nil || string(value) == "null" {
-			return upOptions{}, false
-		}
-		var target any
-		switch key {
-		case "rollback":
-			target = &opts.Rollback
-		case "remove_snapshots":
-			target = &opts.RemoveSnapshots
-		case "take_over_volumes":
-			target = &opts.TakeOverVolumes
-		default:
-			return upOptions{}, false
-		}
-		if json.Unmarshal(value, target) != nil {
-			return upOptions{}, false
-		}
-	}
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
-		return upOptions{}, false
-	}
-	if _, err := dec.Token(); err != io.EOF {
-		return upOptions{}, false
-	}
-	return opts, true
-}
-
 // up takes {"rollback": true} to put the previous containers back if the deploy
 // fails, and {"remove_snapshots": true} to delete expired snapshots once it has
 // succeeded. Without them it does neither, as before.
 func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) {
-	opts, ok := decodeUpOptions(w, r)
-	if !ok {
+	var rollback, removeSnapshots bool
+	var takeOver []string
+	if !decodeOptions(w, r, map[string]any{"rollback": &rollback, "remove_snapshots": &removeSnapshots, "take_over_volumes": &takeOver}) {
 		privateResponse(w)
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
 	h.withStack(w, r, func(stack *store.Stack) {
 		writeHostRun(w, "up", h.run(r, stack.Name, func(ctx context.Context, by string) (hostdeploy.AutomateResult, error) {
-			return h.Deploys.Up(ctx, stack.Name, by, opts.Rollback, opts.RemoveSnapshots, opts.TakeOverVolumes...)
+			return h.Deploys.Up(ctx, stack.Name, by, rollback, removeSnapshots, takeOver...)
 		}))
 	})
 }
@@ -730,9 +608,8 @@ func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) {
 // recover settles an interrupted update with rollback, keeping the previous or
 // the current containers. There is no default. It needs no project.
 func (h *stackHandler) recover(w http.ResponseWriter, r *http.Request) {
-	option, ok := decodeStackActionOption[string](w, r, "choice", maxStackActionOptionsBytes)
-	choice := hostdeploy.RecoverChoice(option)
-	if !ok || (choice != hostdeploy.RecoverPrevious && choice != hostdeploy.RecoverCurrent) {
+	var choice hostdeploy.RecoverChoice
+	if !decodeOptions(w, r, map[string]any{"choice": &choice}) || (choice != hostdeploy.RecoverPrevious && choice != hostdeploy.RecoverCurrent) {
 		privateResponse(w)
 		writeError(w, http.StatusBadRequest, `choice must be "previous" or "current"`)
 		return
@@ -770,8 +647,8 @@ func (h *stackHandler) restart(w http.ResponseWriter, r *http.Request) { h.lifec
 
 func (h *stackHandler) teardown(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
-	confirmation, ok := decodeStackActionOption[string](w, r, "confirm", maxStackActionOptionsBytes)
-	if !ok {
+	var confirmation string
+	if !decodeOptions(w, r, map[string]any{"confirm": &confirmation}) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
