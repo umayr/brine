@@ -99,7 +99,12 @@ func (a *applyRun) runRemoval(ctx context.Context) (Result, error) {
 	if applyHook != nil {
 		applyHook("started")
 	}
-	return a.finish(ctx, found.Run(ctx, engine, a.wrap(engine), removalSteps{a}))
+	err = found.Run(ctx, engine, a.wrap(engine), removalSteps{a})
+	// No later Up may come to remove the tags of saves that are over.
+	if err == nil {
+		a.tidySnapshotImages(ctx, engine)
+	}
+	return a.finish(ctx, err)
 }
 
 // buildRemoval lists what the request does. a.mu is held.

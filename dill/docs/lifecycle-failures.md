@@ -33,6 +33,7 @@ The error ends with "left without a running container" and the names if a servic
 
 Replaced containers are stopped and renamed `NAME.dill-previous`, kept until every selected service is ready. If one fails, the timeout passes or you interrupt, the new containers are removed and the previous ones put back, with their settings and anonymous volumes. The command still fails.
 
+- Putting the previous containers back gets the time the recipe's stop grace periods and health checks add up to: at least two minutes, and beyond that at most `--timeout`. "rollback incomplete" names the services that are back and those not confirmed back.
 - **Data is not restored.** A migrated database stays migrated. Back up first.
 - Refused, before any change: with `--prune`, with a shared network among replaced services, or with lifecycle jobs.
 - "Ready" means a passing health check, or just running if none. Declare one.

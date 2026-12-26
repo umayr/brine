@@ -157,7 +157,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	} else {
 		phases = append(phases,
 			d.preflight, d.observe, // the last that can refuse with the stack untouched
-			d.takeAway, d.apply)
+			d.takeAway, d.apply, d.forgetJobs)
 	}
 	for _, phase := range phases {
 		if err := phase(ctx); err != nil {
