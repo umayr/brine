@@ -420,6 +420,8 @@ func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve credentials in %s: %w%s", cfg.DataDir, err, dataDirRule(err))
 	}
+	// Each file is loaded by its own call: one that cannot be read turns off only
+	// what it keeps, and Brine starts.
 	if err := authn.EnablePeople(cfg.DataDir); err != nil {
 		log.Printf("personal API tokens are not accepted and nobody can sign in through a provider: %v. %s", err, config.StateAdvice)
 	}

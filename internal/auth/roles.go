@@ -187,12 +187,9 @@ var personRoutes = map[string]bool{
 }
 
 // SetRoutes is startup-only: the router whose patterns name the request's route.
-// Without it every route is the owner's.
-func (a *Authenticator) SetRoutes(routes chi.Routes) {
-	if a != nil {
-		a.routes = routes
-	}
-}
+// Without it every route is the owner's. It is not given to New, as the router
+// is made with the Authenticator's Middleware.
+func (a *Authenticator) SetRoutes(routes chi.Routes) { a.routes = routes }
 
 // permits reports whether role reaches the route r asks for. The path is read
 // as the router reads it, so a spelling it routes elsewhere is judged as that.
