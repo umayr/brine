@@ -43,7 +43,9 @@
 .set-steps p { margin: 0 0 var(--space-2); }
 
 .set-empty { padding: var(--space-4) 0; border-top: var(--border-width) solid var(--line-default); color: var(--text-muted); }
-.dest-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--space-2) var(--space-3); margin-block: var(--space-3); }
+/* What a destination's stacks sign in with. Where it is read from is asked once a secret connection is chosen. */
+.dest-row { flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--space-2) var(--space-3); margin-bottom: var(--space-3); }
+.dest-row:has(option[value=""]:checked) .ui-field:has(:is([name="path"], [name="key"], [name="version"]):placeholder-shown) { display: none; }
 
 /* Groups; the form of a run has the same list. */
 .group-note { white-space: pre-line; }

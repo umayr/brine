@@ -60,7 +60,7 @@
       {{if $.Destinations.BrowserSession}}<div id="dest-result-{{$i}}" role="status" aria-live="polite"></div>
       <div id="{{$edit}}" hidden>{{template "destination-form" $d.Form}}</div>{{end}}
     </article>{{end}}
-    {{if .BrowserSession}}<h2 class="ui-section-title">Add a destination</h2>{{template "destination-form" .Add}}
+    {{if .BrowserSession}}{{if .List}}<h2 class="ui-section-title">Add a destination</h2>{{end}}{{template "destination-form" .Add}}
     {{else}}<p class="ui-note">Sign in with a browser session to change destinations.</p>{{end}}
   {{end}}
 </section>
@@ -90,8 +90,8 @@
     <div class="dest-row" role="group" aria-label="{{if $i}}Environment variable {{$i}}{{else}}Password or settings file{{end}}">
       {{if $i}}<label class="ui-field"><span class="ui-label-text">Variable</span><input class="ui-input ui-mono" name="variable" value="{{$c.Variable}}" maxlength="56" placeholder="AWS_SECRET_ACCESS_KEY" autocomplete="off" spellcheck="false"></label>{{else}}<input type="hidden" name="variable" value="">{{end}}
       <label class="ui-field"><span class="ui-label-text">Connection</span><select class="ui-select" name="connection"><option value="">Typed on each stack</option>{{range $f.Connections}}<option value="{{.ID}}"{{if eq .ID $c.Connection}} selected{{end}}>{{.ID}} — {{.Kind}}</option>{{end}}</select></label>
-      <label class="ui-field"><span class="ui-label-text">Vault path or Infisical folder</span><input class="ui-input ui-mono" name="path" value="{{or $c.Path $c.Folder}}" autocomplete="off" spellcheck="false"></label>
-      <label class="ui-field"><span class="ui-label-text">Property or key</span><input class="ui-input ui-mono" name="key" value="{{$c.Key}}" autocomplete="off" spellcheck="false"></label>
+      <label class="ui-field"><span class="ui-label-text">Vault path or Infisical folder</span><input class="ui-input ui-mono" name="path" placeholder=" " value="{{or $c.Path $c.Folder}}" autocomplete="off" spellcheck="false"></label>
+      <label class="ui-field"><span class="ui-label-text">Property or key</span><input class="ui-input ui-mono" name="key" placeholder=" " value="{{$c.Key}}" autocomplete="off" spellcheck="false"></label>
       <label class="ui-field"><span class="ui-label-text">Version</span><input class="ui-input ui-mono" name="version" value="{{if $c.Version}}{{$c.Version}}{{end}}" inputmode="numeric" placeholder="current"></label>
     </div>
   {{end}}
