@@ -6,7 +6,6 @@
 .ui-palette-list { list-style: none; margin: 0; padding: var(--space-1-5); max-height: 50dvh; overflow: auto; }
 .ui-palette-item { display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-1-5) var(--space-2-5); border-radius: var(--radius-control); cursor: pointer; }
 .ui-palette-item[aria-selected="true"] { background: var(--surface-raised); }
-.ui-palette-item-danger { color: var(--status-err); }
 .ui-palette-name { overflow-wrap: anywhere; min-width: 0; }
 .ui-palette-sub { color: var(--text-dim); font-size: var(--font-size-sm); }
 .ui-palette-right { margin-left: auto; display: flex; gap: var(--space-1); align-items: center; }

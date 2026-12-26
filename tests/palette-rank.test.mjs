@@ -35,11 +35,12 @@ test('the order: how the name matches, then stacks, containers, actions, pages',
 });
 
 test('an action and a stack are read from what is typed', () => {
-  const verbs = ['logs', 'plan', 'stop', 'start', 'down'];
+  const verbs = ['logs', 'plan', 'stop', 'start', 'down', 'emergency stop'];
   for (const [query, want] of [
     ['stop media', { verbs: ['stop'], stack: 'media' }],
     ['st media', { verbs: ['stop', 'start'], stack: 'media' }],
     ['Lo  obs', { verbs: ['logs'], stack: 'obs' }],
+    ['emergency stop media', { verbs: ['emergency stop'], stack: 'media' }],
     ['stop', { verbs: ['stop'], stack: '' }],
     ['stop ', { verbs: ['stop'], stack: '' }],
     ['st', null],

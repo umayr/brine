@@ -45,10 +45,14 @@ export function rank(things, query, current = '') {
 // "<action> <stack>" as typed: the actions meant and what is typed of the stack. An
 // action may be shortened once something follows it; alone it must be whole.
 export function typed(query, verbs) {
-  const [first = '', ...rest] = query.toLowerCase().trimStart().split(/\s+/);
-  const stack = rest.join(' ').trim();
-  const meant = rest.length
-    ? verbs.filter(verb => first.length > 1 && verb.startsWith(first))
-    : verbs.filter(verb => verb === first);
+  const words = query.toLowerCase().trimStart().split(/\s+/);
+  let stack = '';
+  const meant = verbs.filter(verb => {
+    const size = verb.split(' ').length;
+    const head = words.slice(0, size).join(' ');
+    const found = words.length > size ? head.length > 1 && verb.startsWith(head) : head === verb;
+    if (found) stack = words.slice(size).join(' ').trim();
+    return found;
+  });
   return meant.length ? { verbs: meant, stack } : null;
 }

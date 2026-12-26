@@ -241,7 +241,7 @@ func TestSignInThroughProviderOnTheServer(t *testing.T) {
 	if strings.Contains(page, `<script>alert`) || strings.Contains(page, "carol") || strings.Contains(page, `name="role"`) {
 		t.Error("People shows too much")
 	}
-	if owner := f.get("/web/palette", &f.owner).Body.String(); !strings.Contains(owner, `"actions":["logs","plan","update","restart","stop","start","down","teardown","delete"`) {
+	if owner := f.get("/web/palette", &f.owner).Body.String(); !strings.Contains(owner, `"actions":["logs","plan","update","restart","stop","start","down","emergency stop","teardown","delete"`) {
 		t.Error("the owner is not offered the actions", owner)
 	}
 	if !strings.Contains(f.get("/web/palette", &f.owner).Body.String(), "/settings/people") {

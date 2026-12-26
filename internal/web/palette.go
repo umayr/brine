@@ -84,7 +84,7 @@ func (h *homePages) paletteActions(r *http.Request) []string {
 	actions := []string{"logs"}
 	may := mayOf(r)
 	if may.CanRun() {
-		actions = append(actions, "plan", "update", "restart", "stop", "start", "down")
+		actions = append(actions, "plan", "update", "restart", "stop", "start", "down", "emergency stop")
 	}
 	if may.CanOwn() {
 		actions = append(actions, "teardown", "delete")

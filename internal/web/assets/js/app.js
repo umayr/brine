@@ -3,10 +3,9 @@
 // behaviour only. Nothing here mutates server state: the palette navigates or clicks a
 // control the page already exposes (data-palette-action).
 
-import './bar.js';
+import { reason } from './bar.js';
 import './tip.js';
 import './highlight.js';
-import { reason } from './bar.js';
 import { rank, typed } from './rank.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -280,8 +279,9 @@ const BUTTONS = {
   start: '#host-start-button', down: '#host-down-button', logs: '#tab-Logs', pair: '[data-host-open]',
   teardown: '#host-teardown-button', delete: '#stack-delete-button',
 };
-// These are never pressed from here: the page is opened with the button focused.
-const SHOWN_ONLY = ['teardown', 'delete'];
+// These are never pressed from here: the stack's page is opened, with the button focused
+// where it has one. Emergency stop is a container's own button.
+const SHOWN_ONLY = ['teardown', 'delete', 'emergency stop'];
 
 function press(verb) {
   const button = $(BUTTONS[verb]);
@@ -320,21 +320,21 @@ function fallbackPages() {
   return $$('.ui-shell-nav a, .ui-shell-more a').map(a => ({ label: a.textContent.trim(), href: a.getAttribute('href'), group: 'page' }));
 }
 
-const open = href => () => { remember(href); location.assign(navHref(href)); };
+const visit = href => () => { remember(href); location.assign(navHref(href)); };
 
 function things() {
   const current = stackOf(location.pathname);
   const actions = pageActions().map(el => ({
     name: el.dataset.paletteAction, kind: 'action', hint: current || 'action', stack: current,
-    keys: el.dataset.key ? [el.dataset.key] : [], run: () => el.click(), here: true,
+    keys: el.dataset.key ? [el.dataset.key] : [], run: () => el.click(),
   }));
   const covered = new Set(actions.map(action => action.name));
-  const stacks = (data?.stacks || []).map(stack => ({ name: stack.name, kind: 'stack', stack: stack.name, href: stack.href, run: open(stack.href) }));
+  const stacks = (data?.stacks || []).map(stack => ({ name: stack.name, kind: 'stack', stack: stack.name, href: stack.href, run: visit(stack.href) }));
   const containers = (data?.containers || []).map(c => ({
-    name: c.name, kind: 'container', hint: c.host ? `container · ${c.host}` : 'container', stack: c.stack, also: `${c.stack} ${c.host || ''}`, href: c.href, run: open(c.href),
+    name: c.name, kind: 'container', hint: c.host ? `container · ${c.host}` : 'container', stack: c.stack, also: `${c.stack} ${c.host || ''}`, href: c.href, run: visit(c.href),
   }));
   const pages = (data?.pages || fallbackPages()).filter(page => !covered.has(page.label)).map(page => ({
-    name: page.label, kind: page.group, also: page.also, keys: page.keys, href: page.href, run: open(page.href),
+    name: page.label, kind: page.group, also: page.also, keys: page.keys, href: page.href, run: visit(page.href),
   }));
   const commands = [];
   const command = (name, also, run, keys) => commands.push({ name, kind: 'action', also, run, keys });
@@ -355,7 +355,11 @@ function typedActions(query, { current, actions, stacks }) {
   const list = rank(stacks, meant.stack, current).flatMap(stack => meant.verbs
     // On the page one is on, what has no button there is not offered, nor listed twice.
     .filter(verb => stack.name !== current || ($(BUTTONS[verb]) && (meant.stack || !offered.has(verb))))
-    .map(verb => ({ name: `${capital(verb)} ${stack.name}`, kind: 'action', hint: SHOWN_ONLY.includes(verb) ? 'opens the stack' : 'action', run: () => pressOn(stack.href, verb) })));
+    .map(verb => ({
+      name: `${capital(verb)} ${stack.name}`, kind: 'action',
+      hint: SHOWN_ONLY.includes(verb) ? 'opens the stack' : 'action',
+      run: BUTTONS[verb] ? () => pressOn(stack.href, verb) : visit(stack.href),
+    })));
   return { rest: Boolean(meant.stack), list };
 }
 
