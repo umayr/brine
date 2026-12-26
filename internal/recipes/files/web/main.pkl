@@ -8,6 +8,8 @@ services {
   ["web"] {
     image = inputs.image
     // Set hostIp to "0.0.0.0" to reach the service from other machines.
-    ports { ["web"] { target = inputs.containerPort; published = inputs.port; hostIp = "127.0.0.1" } }
+    ports {
+      ["web"] { target = inputs.containerPort; published = inputs.port; hostIp = "127.0.0.1" }
+    }
   }
 }

@@ -15,6 +15,7 @@
 /// What has a name is an entry under it, so a recipe that amends another can change it:
 /// `services { ["web"] { ports { ["web"] { published = 9090 } } } }`.
 /// In a list, `{ "a" }` adds and `= new Listing { "a" }` replaces.
+/// `services { default { restart = "always" } }` sets what every service has.
 ///
 /// A template with settings of its own `extends` this module and declares them `hidden`.
 @ModuleInfo { minPklVersion = "0.31.0" }
@@ -419,7 +420,7 @@ typealias Mount = *VolumeMount | BindMount | TmpfsMount
 typealias Mounts = Mapping<MountTarget, Mount>
 
 /// "ready": wait until the service is healthy if it has an enabled healthcheck,
-/// otherwise (including `NoTest`) until it is started. "started": wait until it is
+/// otherwise (including `healthcheck = false`) until it is started. "started": wait until it is
 /// running. "healthy": wait until its healthcheck passes: the declared one, or
 /// without one the image's HEALTHCHECK.
 /// Deployment refuses, before changing containers, if neither is enabled.

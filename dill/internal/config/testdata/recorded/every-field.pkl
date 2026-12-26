@@ -119,7 +119,13 @@ services {
     image = "redis:8"
     restart = "no"
     command { "redis-server"; "--save"; "" }
-    healthcheck { test = "redis-cli ping"; interval = null; timeout = null; retries = null; startPeriod = null }
+    healthcheck {
+      test = "redis-cli ping"
+      interval = null
+      timeout = null
+      retries = null
+      startPeriod = null
+    }
     logging = new LocalLogging { maxSize = 5.mib }
   }
   ["host"] {

@@ -11,7 +11,11 @@ services {
   ["miniflux"] {
     image = "docker.io/miniflux/miniflux:2.3.7"
     // The database password reaches Miniflux without being on a command line.
-    command { "sh"; "-c"; #"PGPASSWORD="$(cat /run/secrets/db-password)" && export PGPASSWORD && exec /usr/bin/miniflux"# }
+    command {
+      "sh"
+      "-c"
+      #"PGPASSWORD="$(cat /run/secrets/db-password)" && export PGPASSWORD && exec /usr/bin/miniflux"#
+    }
     dependsOn { ["db"] { condition = "healthy" } }
     environment {
       ["DATABASE_URL"] = "host=db user=miniflux dbname=miniflux sslmode=disable"

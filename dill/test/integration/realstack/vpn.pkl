@@ -25,7 +25,7 @@ services {
       "sh"
       "-c"
       read?("env:RS_OWNER_COMMAND")
-          ?? "mkdir -p /www; echo owner > /www/index.html; exec httpd -f -p 8080 -h /www"
+        ?? "mkdir -p /www; echo owner > /www/index.html; exec httpd -f -p 8080 -h /www"
     }
     capAdd { "NET_ADMIN" }
     devices { new { hostPath = "/dev/net/tun" } }

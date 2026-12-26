@@ -10,7 +10,11 @@ services {
   ["linkding"] {
     image = "docker.io/sissbruecker/linkding:1.47.0"
     // Linkding takes the password only from its environment, so it is read into it here.
-    command { "sh"; "-c"; #"LD_SUPERUSER_PASSWORD="$(cat /run/secrets/admin-password)" && export LD_SUPERUSER_PASSWORD && exec ./bootstrap.sh"# }
+    command {
+      "sh"
+      "-c"
+      #"LD_SUPERUSER_PASSWORD="$(cat /run/secrets/admin-password)" && export LD_SUPERUSER_PASSWORD && exec ./bootstrap.sh"#
+    }
     environment {
       ["LD_SUPERUSER_NAME"] = dill.variable("ADMIN_USERNAME", "admin")
     }

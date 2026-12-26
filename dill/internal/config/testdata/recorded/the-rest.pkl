@@ -4,12 +4,16 @@ amends "dill:schema@0.43.0"
 name = "rest"
 networks {
   ["lan"] {
-    driver = "macvlan"; parent = "eth0"; mode = "bridge"
+    driver = "macvlan"
+    parent = "eth0"
+    mode = "bridge"
     ipv4 { subnet = "192.168.7.0/24"; gateway = "192.168.7.1"; ipRange = "192.168.7.128/25" }
     ipv6 { subnet = "fd00:7::/64"; gateway = "fd00:7::1" }
   }
   ["vlan"] {
-    driver = "ipvlan"; parent = "eth0.20"; mode = "l2"
+    driver = "ipvlan"
+    parent = "eth0.20"
+    mode = "l2"
     ipv4 { subnet = "10.20.0.0/16"; gateway = "10.20.0.1" }
   }
   ["plain"] { driver = "bridge"; engineName = "rest-plain" }
@@ -34,7 +38,12 @@ jobs {
     secrets { ["token"] { gid = 7 } }
     mounts {
       ["/state"] { volume = "state"; readOnly = true }
-      ["/in"] = new BindMount { source = "/srv/in"; readOnly = true; propagation = "rslave"; expect { id = "in" } }
+      ["/in"] = new BindMount {
+        source = "/srv/in"
+        readOnly = true
+        propagation = "rslave"
+        expect { id = "in" }
+      }
       ["/tmp"] = new TmpfsMount { size = 4.mib; mode = 0o700 }
     }
   }
@@ -101,16 +110,34 @@ services {
       afterDown { "first" }
     }
     networks {
-      ["lan"] { ipv4Address = "192.168.7.10"; ipv6Address = "fd00:7::10"; macAddress = "02:42:ac:11:00:02" }
+      ["lan"] {
+        ipv4Address = "192.168.7.10"
+        ipv6Address = "fd00:7::10"
+        macAddress = "02:42:ac:11:00:02"
+      }
       ["vlan"] { ipv4Address = "10.20.0.5" }
       ["plain"] {}
     }
-    healthcheck { test { "true" }; interval = null; timeout = null; retries = null; startPeriod = null }
+    healthcheck {
+      test { "true" }
+      interval = null
+      timeout = null
+      retries = null
+      startPeriod = null
+    }
     logging = new JournaldLogging {}
     gpus = "all"
     mounts {
-      ["/shared"] = new BindMount { source = "../shared"; relabel = "private"; owner { uid = 10; gid = 11 } }
-      ["/marked"] = new BindMount { source = "/srv/marked"; relabel = "shared"; expect { id = "disk"; file = ".mark" } }
+      ["/shared"] = new BindMount {
+        source = "../shared"
+        relabel = "private"
+        owner { uid = 10; gid = 11 }
+      }
+      ["/marked"] = new BindMount {
+        source = "/srv/marked"
+        relabel = "shared"
+        expect { id = "disk"; file = ".mark" }
+      }
       ["/run"] = new TmpfsMount { mode = 0o1777; noexec = false; nosuid = false; nodev = false }
     }
     stopGracePeriod = 0.s
@@ -122,6 +149,12 @@ services {
     logging = new NoLogging {}
     gpus = 2
     command { "sh"; "-c"; "" }
-    healthcheck { test = "true"; interval = null; retries = null; startPeriod = null; timeout = 2.min }
+    healthcheck {
+      test = "true"
+      interval = null
+      retries = null
+      startPeriod = null
+      timeout = 2.min
+    }
   }
 }

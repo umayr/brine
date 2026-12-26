@@ -24,14 +24,12 @@ A released `dill` holds the Pkl it needs ([licences](internal/loader/licenses/),
 ```pkl
 amends "dill:schema@0.43.0"
 
-config {
-  name = "web"
-  engine = "docker"   // or podman; default: the one that answers
-  services {
-    ["web"] {
-      image = "nginx:alpine"
-      ports { new Port { target = 80; published = 8080 } }
-    }
+name = "web"
+engine = "docker"   // or podman; default: the one that answers
+services {
+  ["web"] {
+    image = "nginx:alpine"
+    ports { ["web"] { target = 80; published = 8080 } }
   }
 }
 ```

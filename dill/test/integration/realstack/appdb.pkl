@@ -7,12 +7,11 @@ local forever = new Listing { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sl
 
 local postgres = "docker.io/library/postgres:17-alpine"
 
-local function sql(statement: String): Listing<String> =
-  new Listing {
-    "sh"
-    "-c"
-    "until pg_isready -q -h db -U postgres; do sleep 1; done; psql -h db -U postgres -v ON_ERROR_STOP=1 -c '\(statement)'"
-  }
+local function sql(statement: String): Listing<String> = new Listing {
+  "sh"
+  "-c"
+  "until pg_isready -q -h db -U postgres; do sleep 1; done; psql -h db -U postgres -v ON_ERROR_STOP=1 -c '\(statement)'"
+}
 
 name = stack
 engine = stackEngine

@@ -9,7 +9,9 @@ services {
     environment {
       ["USER_UID"] = "1000"
       ["USER_GID"] = "1000"
-      when (dill.optional("ROOT_URL") != null) { ["FORGEJO__server__ROOT_URL"] = dill.required("ROOT_URL") }
+      when (dill.optional("ROOT_URL") != null) {
+        ["FORGEJO__server__ROOT_URL"] = dill.required("ROOT_URL")
+      }
       ["FORGEJO__server__SSH_PORT"] = dill.variable("SSH_PORT", "2222")
     }
     ports {

@@ -28,7 +28,7 @@ If the import fails, it lists every problem it can find with its line. Edit a co
 
 The output can contain plaintext values from the Compose file: protect it.
 
-1. Add `name = "shop"` inside `config`, unless it is already there (it is only copied from a top-level `name:`). Without it, Dill derives a name from the file path.
+1. Add `name = "shop"` at the top, unless it is already there (it is only copied from a top-level `name:`). Without it, Dill derives a name from the file path.
 2. Add `engine = "docker"` or `engine = "podman"` if the host has both. Without it, Dill takes [the one that answers](commands.md#which-engine-dill-talks-to).
 3. If something outside the stack refers to a container by name (`shop-web-1`), set `containerName`; Dill's default is `shop_web`.
 4. If other stacks join Compose's `shop_default` network, know that Dill's stack network is named `shop`. Declare a network with `engineName = "shop_default"` (external once it exists) and attach it.
@@ -89,7 +89,7 @@ Then `dill -p copy -f copy.pkl up`, test, `down`. The copy's volumes and network
 - **Ports:** a whole host port, container port or host address, such as `"${PORT:-8080}:80"`. The port must be a number.
 - **Mount sources:** `${DIR}:/data`, `${DIR:-./config}/app:/config` or `./config/${NAME}:/config`. The result must be a path starting with `/` or `./`, without `..`. Compose would take a bare word as a volume name; here it is an error.
 
-In Brine, `${V}` is the variable `V` of the Variables tab (the recipe reads `env:BRINE_VAR_V`), so the name must be one the tab takes: capital letters, digits and `_`. That tab is not for passwords: move those to [secret files](secrets.md).
+In Brine, `${V}` is the variable `V` of the Variables tab (the recipe reads it with [`dill:helpers`](recipe.md#variables)), so the name must be one the tab takes: capital letters, digits and `_`. That tab is not for passwords: move those to [secret files](secrets.md).
 
 | Compose | If unset | If empty |
 |---|---|---|
@@ -119,12 +119,12 @@ Lines are read as `[export ]NAME=value`, unquoted, `'single'` or `"double"` quot
 | A completed one-shot service | **Not rerun** by the next `up` unless it changed. Make per-deploy work a [job](jobs.md) |
 | Missing bind source | **`up` fails**; Compose creates the directory |
 | `restart: on-failure:3` | `restart` and `restartRetries` |
-| `network_mode: service:x` | `networkOwner = "x"` |
-| `network_mode: host`, `none` | `networkMode` |
+| `network_mode: service:x` | `network { service = "x" }` |
+| `network_mode: host`, `none` | `network` |
 | `tmpfs:` | `TmpfsMount` |
 | Number or boolean in `environment` or `labels` | The text Compose passes: `1.10` becomes `1.1` and `0777` becomes `511`, each with a comment |
 | Anchors, aliases, merges (`<<`) | Written out in each place; top-level `x-` blocks are dropped |
-| `healthcheck.disable: true`, `test: ["NONE"]` | `test = new NoTest {}` |
+| `healthcheck.disable: true`, `test: ["NONE"]` | `healthcheck = false` |
 | Relative bind, new stack | Kept relative to the recipe. A missing folder is made empty, so put a file the app reads there first |
 | Relative bind, running stack | An absolute path under `--project-dir` |
 | `~/data` as a bind source | `${HOME_FOLDER}/data`: set `HOME_FOLDER` to that folder's full path on the target |
