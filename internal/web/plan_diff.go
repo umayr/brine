@@ -82,7 +82,8 @@ type planDiff struct {
 	Commands        []hostCommands
 	CommandsLeftOut uint32
 	Hooks           []hostHook
-	Quiet           int
+	// Quiet counts what stays as it is.
+	Quiet int
 }
 
 // planDiff is what plan, the plan of rec, changes. An image is named by its tag

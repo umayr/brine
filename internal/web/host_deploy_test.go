@@ -145,7 +145,7 @@ func TestHostStackFirstDeployedOutsideBrineNamesWhatChanges(t *testing.T) {
 	}
 	id := requestID(t, body)
 	w = r.post("/web/stacks/web/host/apply", url.Values{"request": {id}})
-	if w.Code != 409 || r.host.Applies != 0 {
+	if w.Code != 409 || r.host.Applies != 0 || w.Header().Get("X-Brine-Plan") != "" { // it can be confirmed and sent
 		t.Fatalf("apply without confirmation: %d applies=%d", w.Code, r.host.Applies)
 	}
 	w = r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}})
@@ -266,7 +266,7 @@ func TestHostApplyOfAReplacedReviewSaysSo(t *testing.T) {
 	first := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
 	r.post("/web/stacks/web/host/plan", nil)
 	w := r.post("/web/stacks/web/host/apply", url.Values{"request": {first}})
-	if w.Code != 409 || r.host.Applies != 0 || !strings.Contains(w.Body.String(), "The review changed") {
+	if w.Code != 409 || r.host.Applies != 0 || !strings.Contains(w.Body.String(), "The review changed") || w.Header().Get("X-Brine-Plan") != "out-of-date" {
 		t.Fatalf("%d applies=%d %s", w.Code, r.host.Applies, w.Body.String())
 	}
 }
