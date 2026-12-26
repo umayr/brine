@@ -2,7 +2,6 @@ package pkl
 
 import (
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -30,8 +29,10 @@ var (
 // read as one.
 func Variables(src string) (names []string, only bool) {
 	found := variableRead.FindAllStringSubmatch(src, -1)
+	seen := map[string]bool{}
 	for _, m := range found {
-		if name := m[1] + m[2]; !slices.Contains(names, name) {
+		if name := m[1] + m[2]; !seen[name] {
+			seen[name] = true
 			names = append(names, name)
 		}
 	}
