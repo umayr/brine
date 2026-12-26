@@ -46,6 +46,7 @@ func draftPlan(verb string) *agentapi.PlanDraftResponse {
 }
 
 func TestPlanDraft(t *testing.T) {
+	t.Parallel()
 	h := &draftHost{fakeHost: newFake(), answer: draftPlan("recreate")}
 	s, in := setup(t, h.fakeHost)
 	s.Dir = dir{h}

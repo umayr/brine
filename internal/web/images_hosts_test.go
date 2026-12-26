@@ -18,6 +18,7 @@ func image(tag string, size int64) engine.ImageInfo {
 }
 
 func TestImagesAndResourcesPagesAreUnchangedWithoutPairedHosts(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	for path, want := range map[string]string{"/images": `id="images-body"`, "/resources": `id="resources-lists"`} {
 		page := rig.get(path).Body.String()
@@ -33,6 +34,7 @@ func TestImagesAndResourcesPagesAreUnchangedWithoutPairedHosts(t *testing.T) {
 }
 
 func TestImagesPageGroupsByHostAndOffersPullHosts(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	a, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ea"))
 	b, _ := rig.pair("beta", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("eb"))
@@ -61,6 +63,7 @@ func TestImagesPageGroupsByHostAndOffersPullHosts(t *testing.T) {
 }
 
 func TestImageGroupRowsAndStates(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	same := image("nginx:1", 11<<20)
 	other := image("nginx:1", 22<<20)
@@ -117,6 +120,7 @@ func TestImageGroupRowsAndStates(t *testing.T) {
 }
 
 func TestResourceGroupKeepsUnreadableApartFromEmpty(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	yes := true
 	eng := hosttest.NewEngine("e")
@@ -154,6 +158,7 @@ func TestResourceGroupKeepsUnreadableApartFromEmpty(t *testing.T) {
 func pull(id string) string { return "/web/hosts/" + id + "/images/pull" }
 
 func TestHostImagePullDenials(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e")
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
@@ -180,6 +185,7 @@ func TestHostImagePullDenials(t *testing.T) {
 }
 
 func TestHostImagePullRefusals(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	ro := hosttest.NewEngine("ero")
 	rid, _ := rig.pair("ro", agentapi.Access_ACCESS_READ_ONLY, ro)
@@ -205,6 +211,7 @@ func TestHostImagePullRefusals(t *testing.T) {
 }
 
 func TestHostImagePullOutcomes(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e")
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
@@ -231,6 +238,7 @@ func TestHostImagePullOutcomes(t *testing.T) {
 }
 
 func TestHostImageRemove(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e")
 	img := image("nginx:1", 1<<20)
@@ -288,6 +296,7 @@ func credentialForm(mutate func(url.Values)) url.Values {
 }
 
 func TestHostImagePullWithRegistryCredentials(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e")
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
@@ -315,6 +324,7 @@ func TestHostImagePullWithRegistryCredentials(t *testing.T) {
 }
 
 func TestHostImagePullCredentialDenials(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e")
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
@@ -358,6 +368,7 @@ func TestHostImagePullCredentialDenials(t *testing.T) {
 // A pull whose stream breaks has an unknown result, with or without credentials,
 // and is asked once.
 func TestHostImagePullWithCredentialsIsNeverRetried(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e")
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
@@ -374,6 +385,7 @@ func TestHostImagePullWithCredentialsIsNeverRetried(t *testing.T) {
 // An error the engine reports in its progress is a known failure, with or
 // without credentials, and shows no registry text. A broken stream stays unknown.
 func TestHostImagePullEngineReportedErrorIsKnown(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e")
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)

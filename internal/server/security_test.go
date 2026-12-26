@@ -14,6 +14,7 @@ import (
 )
 
 func TestAllRegisteredRoutesAreGuarded(t *testing.T) {
+	t.Parallel()
 	a := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password"})
 	s := newServer(t, Deps{Auth: a})
 	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=synthetic-password"))
@@ -61,6 +62,7 @@ func TestAllRegisteredRoutesAreGuarded(t *testing.T) {
 }
 
 func TestCookieMutationsRequireCSRF(t *testing.T) {
+	t.Parallel()
 	a := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password"})
 	s := newServer(t, Deps{Auth: a})
 	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=synthetic-password"))
@@ -83,6 +85,7 @@ func TestCookieMutationsRequireCSRF(t *testing.T) {
 }
 
 func TestProtectedRoutesRejectUnauthenticated(t *testing.T) {
+	t.Parallel()
 	a := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password", APIToken: "synthetic-token"})
 	s := newServer(t, Deps{Auth: a})
 	for _, tc := range []struct{ method, path string }{
@@ -103,6 +106,7 @@ func TestProtectedRoutesRejectUnauthenticated(t *testing.T) {
 }
 
 func TestGitCreationRoutesRequireAuthAndCSRF(t *testing.T) {
+	t.Parallel()
 	a := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password"})
 	s := newServer(t, Deps{Auth: a})
 	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=synthetic-password"))

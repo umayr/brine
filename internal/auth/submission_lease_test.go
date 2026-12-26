@@ -8,6 +8,7 @@ import (
 )
 
 func TestSubmissionAndLogoutWaitsAreCancellable(t *testing.T) {
+	t.Parallel()
 	a := newTestAuth(t, Config{})
 	c := doLogin(t, a, "admin", "secret", "").Cookies()[0]
 	sess := sessionFor(t, a, c)

@@ -1,0 +1,21 @@
+[Unit]
+Description=Blog database
+After=network-online.target
+
+[Container]
+Image=docker.io/library/postgres:17
+Network=blog.network
+Volume=blog-db.volume:/var/lib/postgresql/data
+Environment=POSTGRES_USER=blog "POSTGRES_DB=blog posts"
+EnvironmentFile=./db.env
+HealthCmd=pg_isready -U blog
+HealthInterval=10s
+HealthStartPeriod=30s
+Notify=healthy
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=default.target

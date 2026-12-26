@@ -22,6 +22,7 @@ import (
 // A panic while a section holds the lock must not leave it held, or the
 // recording of the panic would wait for ever with the stack locked.
 func TestApplyLockReleasedByPanic(t *testing.T) {
+	t.Parallel()
 	a := &applyRun{}
 	func() {
 		defer func() { _ = recover() }()
@@ -35,6 +36,7 @@ func TestApplyLockReleasedByPanic(t *testing.T) {
 
 // with is the only place the lock is taken.
 func TestApplyLockOnlyThroughWith(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob("apply_*.go")
 	if err != nil || len(files) == 0 {
 		t.Fatal(err, files)
@@ -79,6 +81,7 @@ func TestApplyPanicInBuild(t *testing.T) {
 
 // A job whose result the engine did not give is unknown, not failed.
 func TestApplyUnknownJobResult(t *testing.T) {
+	t.Parallel()
 	a := &applyRun{ev: &evaluated{}, out: newEmitter("id", nil), started: true}
 	it := &item{res: ResourceResult{Resource: Resource{Kind: JobRun, Name: "migrate"}, Verb: VerbRun, State: ResourceNotAttempted}}
 	a.items = []*item{it}
@@ -133,6 +136,7 @@ func TestApplyRetryIsBounded(t *testing.T) {
 // A read that hangs is cut when the request's timeout has passed, and is the
 // engine not answering, not the caller's cancel.
 func TestApplyBoundedReads(t *testing.T) {
+	t.Parallel()
 	a := &applyRun{timeout: 50 * time.Millisecond}
 	err := a.bounded(context.Background(), func(ctx context.Context) error {
 		<-ctx.Done()
@@ -153,6 +157,7 @@ func TestApplyBoundedReads(t *testing.T) {
 // After a write of the journal has failed, a step that has not begun does not
 // begin, and the engine is not called: the resource stays as it was.
 func TestApplyNoChangeAfterAFailedWrite(t *testing.T) {
+	t.Parallel()
 	it := &item{res: ResourceResult{Resource: Resource{Kind: Network, Name: "n"}, State: ResourceNotAttempted}}
 	a := &applyRun{out: newEmitter(strings.Repeat("0", 32), nil), started: true, saveErr: errors.New("disk full"), byKey: map[string]*item{key(Network, "n"): it}}
 	defer a.out.close()
@@ -176,6 +181,7 @@ func TestApplyNoChangeAfterAFailedWrite(t *testing.T) {
 // The final record never says a step was interrupted when the process did not
 // end: every begun step is given its state when the request is settled.
 func TestSettleLeavesNoBegunStepUnsettled(t *testing.T) {
+	t.Parallel()
 	for _, outcome := range []Outcome{OutcomeFailed, OutcomeCancelled, OutcomeUnknown, OutcomeSucceeded} {
 		a := &applyRun{}
 		begun := &item{begun: true, res: ResourceResult{State: ResourceNotAttempted}}
@@ -250,6 +256,7 @@ func (a *applyRun) tearDown(ctx context.Context) error {
 // network the engine keeps is kept: the request has not failed. Any other
 // refusal of the engine is still a failure.
 func TestTeardownKeepsAnImageInUse(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		err       error
@@ -284,6 +291,7 @@ func (replacedEngine) InspectConfig(context.Context, string) (*orchestrator.Live
 // While a container of the stack is left, no volume is touched, and each that
 // was to be deleted is reported as kept.
 func TestTeardownKeepsVolumesWhileAContainerIsLeft(t *testing.T) {
+	t.Parallel()
 	web, volume := leaving(Container, "app_web"), leaving(Volume, "app_data")
 	// The engine panics at any change.
 	a := tearingDown(t, replacedEngine{}, &core.StackRemoval{Owned: []orchestrator.Owned{{Kind: string(Volume), Name: "app_data"}},
@@ -310,6 +318,7 @@ func (startedEngine) ServiceStatus(context.Context, string) (*orchestrator.Conta
 }
 
 func TestRmLeavesAContainerStartedSinceTheReview(t *testing.T) {
+	t.Parallel()
 	// The review reads the state of web once, and rm once more.
 	review, err := core.ReviewRemoval(context.Background(), startedEngine{}, core.RemovalRequest{Action: core.RemovalStopped, Stack: "app",
 		Config: &config.DillConfig{Services: map[string]*config.Service{"web": {}}}, Services: []string{"web"}})
@@ -362,6 +371,7 @@ func (e cancelledAtStop) RemoveService(ctx context.Context, _ string) error { re
 // A container whose stop had begun as the cancel arrived is removed too, and
 // the next one is not begun.
 func TestCancelledDownFinishesTheContainerItIsAt(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	one, two := leaving(Container, "one"), leaving(Container, "two")
 	a := tearingDown(t, cancelledAtStop{cancellingEngine{cancel: cancel}}, &core.StackRemoval{Intent: &orchestrator.RemovalIntent{
@@ -374,6 +384,7 @@ func TestCancelledDownFinishesTheContainerItIsAt(t *testing.T) {
 
 // A restart that stops for a cancel while stopping has not succeeded either.
 func TestRestartStoppedByACancelHasNotSucceeded(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	it := &item{res: ResourceResult{Resource: Resource{Kind: Container, Name: "app_web"}, Verb: VerbRecreate, State: ResourceNotAttempted}}
 	a := &applyRun{out: newEmitter(strings.Repeat("0", 32), nil), stack: "app", ev: &evaluated{},
@@ -389,6 +400,7 @@ func TestRestartStoppedByACancelHasNotSucceeded(t *testing.T) {
 // A teardown that stops for a cancel says so, so that it cannot end as
 // succeeded, and changes nothing after it.
 func TestTeardownStoppedByACancelHasNotSucceeded(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	// The last container is removed as the cancel arrives. The engine panics at
 	// any other change.

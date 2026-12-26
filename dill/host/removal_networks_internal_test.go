@@ -8,6 +8,7 @@ import (
 )
 
 func TestKeptDeclaredNetworkSaysWhy(t *testing.T) {
+	t.Parallel()
 	network := Resource{Kind: Network, Name: "app_front"}
 	a := &applyRun{
 		ev: &evaluated{},

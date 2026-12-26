@@ -21,6 +21,7 @@ type recipeDetailStore struct {
 func (s recipeDetailStore) Get(slug string) (*store.Recipe, error) { return s.get(slug) }
 
 func TestRecipeDetailDiagnostic(t *testing.T) {
+	t.Parallel()
 	const sentinel = "SYNTHETIC_PRIVATE_RECIPE_DETAIL"
 	const slug = "synthetic-snippet"
 	recipe := store.Recipe{Slug: slug, Name: "Synthetic Snippet", Body: "value = 1"}

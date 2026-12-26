@@ -16,6 +16,7 @@ import (
 // A network is named as external by a stack's last deploy that succeeded and by
 // what was planned since, on that engine only.
 func TestExternalNetworks(t *testing.T) {
+	t.Parallel()
 	records := filepath.Join(t.TempDir(), "records")
 	s := Bare(t, dir{}, NewStore(records), nil)
 	n := 0

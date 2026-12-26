@@ -11,6 +11,7 @@ import (
 )
 
 func TestValidateDestination(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{"http://example.com", "https://user:password@example.com", "https://example.com?token=private", "https://example.com?", "https://example.com/#fragment", "https://localhost/a", "https://sub.localhost/a", "https://127.0.0.1/a", "https://[::1]/a", "https://169.254.169.254/", "https://example.com:0/", "https://example.com:65536/", "https://example.com:/", "https:///missing"} {
 		if ValidateDestination(raw) == nil {
 			t.Errorf("accepted %q", raw)
@@ -23,6 +24,7 @@ func TestValidateDestination(t *testing.T) {
 	}
 }
 func TestDestinationIPPolicy(t *testing.T) {
+	t.Parallel()
 	n := deliveryNetwork{allowed: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("fc00::/7")}}
 	for _, ip := range []string{"0.0.0.0", "127.0.0.1", "::1", "169.254.169.254", "::ffff:127.0.0.1", "::ffff:169.254.169.254", "224.0.0.1", "ff02::1", "100.100.100.200", "fd00:ec2::254", "2002:7f00:1::", "64:ff9b::7f00:1", "192.168.1.1"} {
 		if n.permits(netip.MustParseAddr(ip)) {
@@ -36,6 +38,7 @@ func TestDestinationIPPolicy(t *testing.T) {
 	}
 }
 func TestPinnedDNSRejectsMixedAnswers(t *testing.T) {
+	t.Parallel()
 	called := false
 	n := deliveryNetwork{lookup: func(context.Context, string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("127.0.0.1")}, nil
@@ -62,6 +65,7 @@ func TestPinnedDNSRejectsMixedAnswers(t *testing.T) {
 	}
 }
 func TestDeliveryClientPolicy(t *testing.T) {
+	t.Parallel()
 	for _, cidr := range []string{"0.0.0.0/0", "10.0.0.1/0", "127.0.0.0/8", "169.254.0.0/16", "::/0", "invalid", "fd00:ec2::254/128"} {
 		if _, e := NewDeliveryClient([]string{cidr}); e == nil {
 			t.Errorf("accepted allowlist %s", cidr)
@@ -78,6 +82,7 @@ func TestDeliveryClientPolicy(t *testing.T) {
 }
 
 func TestPrivateDestinationsStayPrivate(t *testing.T) {
+	t.Parallel()
 	for _, raw := range []string{"http://192.168.1.5/topic", "https://10.0.0.1:8443/topic", "http://localhost:8080/topic", "http://127.0.0.1/a", "http://[::1]:80/a", "http://nas/topic", "http://nas.lan/topic"} {
 		if e := validateDestination(raw, true); e != nil {
 			t.Errorf("refused %q: %v", raw, e)
@@ -105,6 +110,7 @@ func TestPrivateDestinationsStayPrivate(t *testing.T) {
 }
 
 func TestAlertOverPlainHTTPOnlyWhereAllowed(t *testing.T) {
+	t.Parallel()
 	ctx, s := context.Background(), testService(t, 10)
 	reached := false
 	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))

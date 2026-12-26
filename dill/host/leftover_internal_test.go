@@ -127,6 +127,7 @@ func runningSnapshot() *orchestrator.JobState {
 // Only an acknowledged request's container is stopped, and the service starts
 // only once it is gone.
 func TestLeftoverContainer(t *testing.T) {
+	t.Parallel()
 	a, ctx := leftoverRun(t)
 	for name, test := range map[string]struct {
 		acknowledged, stuck, starts bool
@@ -163,6 +164,7 @@ func (h *Host) one(ctx context.Context, engine orchestrator.Engine) (*leftover, 
 
 // A block that was removed does not free the service of what its save left.
 func TestLeftoverWithoutBlock(t *testing.T) {
+	t.Parallel()
 	a, ctx := leftoverRun(t)
 	a.ev.cfg.Services["db"].Snapshot = nil
 	computed := &plan.Plan{Changes: []plan.Change{{Service: "db", Kind: plan.KindNoop}}}

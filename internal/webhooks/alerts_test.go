@@ -125,6 +125,7 @@ func drain(t *testing.T, s *Service, now *time.Time) {
 }
 
 func TestAlertRequestFormats(t *testing.T) {
+	t.Parallel()
 	const line = "blog on nas: deploy failed. Open the stack's History before retrying."
 	const link = "https://brine.example.com/stacks/blog?tab=history"
 	for name, tc := range map[string]struct {
@@ -187,6 +188,7 @@ func TestAlertRequestFormats(t *testing.T) {
 }
 
 func TestAnotherVersionThatFailsIsToldToo(t *testing.T) {
+	t.Parallel()
 	s, f, now := alertService(t)
 	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{"deploy_failed"}})
 	for i, version := range []string{"a", "a", "b", "b", "a"} {
@@ -201,6 +203,7 @@ func TestAnotherVersionThatFailsIsToldToo(t *testing.T) {
 }
 
 func TestAlertsSayOnceAndGatherBursts(t *testing.T) {
+	t.Parallel()
 	s, f, now := alertService(t)
 	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{"deploy_failed", "rollback", "snapshot_failed"}})
 
@@ -235,6 +238,7 @@ func TestAlertsSayOnceAndGatherBursts(t *testing.T) {
 }
 
 func TestAlertsHostGoneAndBack(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, f, now := alertService(t)
 	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a"})
@@ -273,6 +277,7 @@ func TestAlertsHostGoneAndBack(t *testing.T) {
 }
 
 func TestAlertsRetryAreBoundedAndSurviveRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, f, now := alertService(t)
 	d := addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Key: "tk_secret"})
@@ -319,6 +324,7 @@ func TestAlertsRetryAreBoundedAndSurviveRestart(t *testing.T) {
 }
 
 func TestAlertKeysStayWriteOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, f, _ := alertService(t)
 	d := addDestination(t, s, AlertInput{Kind: AlertDiscord, Address: "https://discord.example.com/api/webhooks/1/super-secret"})
@@ -348,6 +354,7 @@ func TestAlertKeysStayWriteOnly(t *testing.T) {
 }
 
 func TestAlertDestinationsAreChecked(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	ctx := context.Background()
 	for name, in := range map[string]AlertInput{
@@ -371,6 +378,7 @@ func TestAlertDestinationsAreChecked(t *testing.T) {
 
 // The guard is the webhooks' own: a private address needs the operator's word.
 func TestAlertsUseTheGuardedClient(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	d := addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://192.168.1.10/a"})
 	failure, err := s.TestAlert(context.Background(), d.ID)
@@ -414,6 +422,7 @@ func TestEveryEventTypeIsSaidInWords(t *testing.T) {
 }
 
 func TestAlertsSkippedSchedules(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, f, now := alertService(t)
 	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{"schedule_skipped"}})
@@ -434,6 +443,7 @@ func TestAlertsSkippedSchedules(t *testing.T) {
 }
 
 func TestAlertsTellOfAWaitingApprovalOnce(t *testing.T) {
+	t.Parallel()
 	s, f, now := alertService(t)
 	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{approvalWaiting, "auto_deploy_waiting"}})
 	refused := deployEvent("evt_r", "", "waiting_for_approval")
@@ -449,6 +459,7 @@ func TestAlertsTellOfAWaitingApprovalOnce(t *testing.T) {
 }
 
 func TestAlertsTellThatAMoveWaits(t *testing.T) {
+	t.Parallel()
 	s, f, now := alertService(t)
 	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{"deploy_failed"}})
 	waits := deployEvent("evt_m", "", "copy_differs")
@@ -461,6 +472,7 @@ func TestAlertsTellThatAMoveWaits(t *testing.T) {
 }
 
 func TestAlertsAutomaticApprovalInPlainWords(t *testing.T) {
+	t.Parallel()
 	s, f, now := alertService(t)
 	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{"auto_deploy_waiting"}})
 	refused := deployEvent("evt_r", "", "waiting_for_approval")
@@ -475,6 +487,7 @@ func TestAlertsAutomaticApprovalInPlainWords(t *testing.T) {
 // A trigger that was refused while an agent's source is held is told for each
 // action, and what a refused stop leaves is said.
 func TestAlertsTellWhatAHeldStackDidNotDo(t *testing.T) {
+	t.Parallel()
 	s, f, now := alertService(t)
 	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{"auto_deploy_waiting"}})
 	for i, step := range [][2]string{
@@ -495,6 +508,7 @@ func TestAlertsTellWhatAHeldStackDidNotDo(t *testing.T) {
 }
 
 func TestADestinationLimitedToStacksAndGroupsIsToldOfThoseOnly(t *testing.T) {
+	t.Parallel()
 	members := map[string][]string{"g1": {"stack-1"}}
 	var unreadable error
 	for name, c := range map[string]struct {

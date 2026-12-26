@@ -74,6 +74,7 @@ func lookup(t *testing.T, s *State, id string) RequestRecord {
 }
 
 func TestRequestRunsOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := requestState(t, stateDir(t))
 	p := admit(t, s, requestA, "app")
@@ -116,6 +117,7 @@ func TestRequestRunsOnce(t *testing.T) {
 }
 
 func TestRequestStackLocks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := requestState(t, stateDir(t))
 	first := admit(t, s, requestA, "app")
@@ -135,6 +137,7 @@ func TestRequestStackLocks(t *testing.T) {
 }
 
 func TestRequestFence(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := requestState(t, stateDir(t))
 	r, err := s.Fence(ctx, requestA)
@@ -153,6 +156,7 @@ func TestRequestFence(t *testing.T) {
 }
 
 func TestRequestUnknownBlocksUntilAccepted(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := requestState(t, stateDir(t))
 	p := admit(t, s, requestA, "app")
@@ -175,6 +179,7 @@ func TestRequestUnknownBlocksUntilAccepted(t *testing.T) {
 }
 
 func TestRequestDamagedRecord(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, body := range map[string]string{"empty": "", "garbage": "{", "wrong id": `{"version":"dill.request/1","id":"` + requestB + `","phase":"received"}`, "extra": `{"version":"dill.request/1","id":"` + requestA + `","phase":"received","more":1}`} {
 		t.Run(name, func(t *testing.T) {
@@ -201,6 +206,7 @@ func TestRequestDamagedRecord(t *testing.T) {
 
 // TestRequestChild is the other process of the tests below.
 func TestRequestChild(t *testing.T) {
+	t.Parallel()
 	dir := os.Getenv("DILL_TEST_REQUEST_DIR")
 	if dir == "" {
 		t.Skip("helper process")
@@ -239,6 +245,7 @@ func requestChild(dir string, kill int) *exec.Cmd {
 }
 
 func TestRequestTwoProcesses(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := stateDir(t)
 	s := requestState(t, dir)
@@ -283,6 +290,7 @@ func TestRequestTwoProcesses(t *testing.T) {
 // Killed at every step of every write, a request is never left running, and its
 // stack is blocked exactly when its outcome is unknown.
 func TestRequestKilledAtEachWriteStep(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	seen := map[string]bool{}
 	for step := 1; ; step++ {
@@ -319,6 +327,7 @@ func TestRequestKilledAtEachWriteStep(t *testing.T) {
 
 // Status is polled while the record is being replaced.
 func TestRequestLookupDuringWrites(t *testing.T) {
+	t.Parallel()
 	s := requestState(t, stateDir(t))
 	p := admit(t, s, requestA, "app")
 	start(t, p)
@@ -350,6 +359,7 @@ func TestRequestLookupDuringWrites(t *testing.T) {
 }
 
 func TestRequestEngineSetBeforeLock(t *testing.T) {
+	t.Parallel()
 	s := requestState(t, stateDir(t))
 	p, _, err := s.Admit(context.Background(), requestA, "print", "", "app", "up")
 	if err != nil || p == nil {
@@ -376,6 +386,7 @@ func TestRequestEngineSetBeforeLock(t *testing.T) {
 // Only the resources of old resolved requests are dropped: the ID, what it was
 // used for and the outcome stay, and an unresolved request keeps everything.
 func TestRequestJournalIsTrimmed(t *testing.T) {
+	t.Parallel()
 	dir := stateDir(t)
 	s := requestState(t, dir)
 	resources := []RequestResource{{Kind: "container", Name: "web", Verb: "create", State: "done"}}
@@ -492,6 +503,7 @@ func TestRetiredRequests(t *testing.T) {
 // An old record that is not finished keeps its lock: it says that the request
 // is still running.
 func TestTrimKeepsTheLockOfALiveRequest(t *testing.T) {
+	t.Parallel()
 	dir := stateDir(t)
 	s := requestState(t, dir)
 	live := admit(t, s, requestA, "web")
@@ -514,6 +526,7 @@ func TestTrimKeepsTheLockOfALiveRequest(t *testing.T) {
 
 // An unresolved request is never trimmed, however old.
 func TestRequestJournalKeepsUnresolved(t *testing.T) {
+	t.Parallel()
 	dir := stateDir(t)
 	s := requestState(t, dir)
 	resources := []RequestResource{{Kind: "container", Name: "web", Verb: "create", State: "unknown"}}

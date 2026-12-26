@@ -13,6 +13,7 @@ import (
 )
 
 func TestStatusFenceAcknowledge(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	state := t.TempDir()
 	if err := os.Chmod(state, 0700); err != nil {

@@ -74,6 +74,7 @@ func finish(t *testing.T, s ruled, result TriggerResult) IncomingRequest {
 }
 
 func TestRuleIsValidated(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, _ := ruleService(t, &ruleDispatcher{})
 	for name, spoil := range map[string]func(*Trigger){
@@ -110,6 +111,7 @@ func TestRuleIsValidated(t *testing.T) {
 }
 
 func TestRuleWindow(t *testing.T) {
+	t.Parallel()
 	night := rule("p")
 	night.Schedule, night.Until, night.Days = &DailySchedule{At: "22:00", Zone: "Europe/Paris"}, "04:00", []string{"fri"}
 	allDay := rule("p")
@@ -140,6 +142,7 @@ func TestRuleWindow(t *testing.T) {
 }
 
 func TestRuleQueuesOnlyInItsWindow(t *testing.T) {
+	t.Parallel()
 	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1")}}
 	s, now := ruleService(t, d)
 	saved := saveRule(t, s.Service, rule("p"))
@@ -177,6 +180,7 @@ func TestRuleQueuesOnlyInItsWindow(t *testing.T) {
 }
 
 func TestRuleUpdatesOneStackOfAHostAtATime(t *testing.T) {
+	t.Parallel()
 	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1")}}
 	s, now := ruleService(t, d)
 	first, second := saveRule(t, s.Service, rule("p")), saveRule(t, s.Service, rule("q"))
@@ -198,6 +202,7 @@ func TestRuleUpdatesOneStackOfAHostAtATime(t *testing.T) {
 }
 
 func TestRuleTriesAChangeOnceInAWindow(t *testing.T) {
+	t.Parallel()
 	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1"), change("db:1.0.1")}}
 	s, now := ruleService(t, d)
 	saved := saveRule(t, s.Service, rule("p"))
@@ -228,6 +233,7 @@ func TestRuleTriesAChangeOnceInAWindow(t *testing.T) {
 }
 
 func TestRuleTriesAgainAfterARefusalThatPasses(t *testing.T) {
+	t.Parallel()
 	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1")}}
 	s, now := ruleService(t, d)
 	saved := saveRule(t, s.Service, rule("p"))
@@ -261,6 +267,7 @@ func TestRuleTriesAgainAfterARefusalThatPasses(t *testing.T) {
 }
 
 func TestRuleDoesNotRepeatAFailedVersion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1")}}
 	s, now := ruleService(t, d)
@@ -295,6 +302,7 @@ func TestRuleDoesNotRepeatAFailedVersion(t *testing.T) {
 }
 
 func TestChangedRuleCancelsWhatItQueued(t *testing.T) {
+	t.Parallel()
 	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1")}}
 	s, now := ruleService(t, d)
 	saved := saveRule(t, s.Service, rule("p"))

@@ -74,6 +74,7 @@ func saves(t *testing.T, a *applyRun, request, image string) (*snapshotRecords, 
 // Each save tags its image before the command runs. The tag goes once the
 // record says the save failed, and stays for one saved or unknown.
 func TestSnapshotImageOfASave(t *testing.T) {
+	t.Parallel()
 	a, _ := leftoverRun(t)
 	engine := &taggingEngine{}
 	a.engine = engine
@@ -111,6 +112,7 @@ func TestSnapshotImageOfASave(t *testing.T) {
 }
 
 func TestSnapshotImageCannotBeTagged(t *testing.T) {
+	t.Parallel()
 	a, _ := leftoverRun(t)
 	a.engine = &taggingEngine{tagErr: errors.New("disk full")}
 	next := &applyRun{h: a.h, stack: a.stack, engineID: a.engineID, engine: a.engine, out: newEmitter("f", nil),
@@ -131,6 +133,7 @@ func TestSnapshotImageCannotBeTagged(t *testing.T) {
 // An image that is gone does not fail the save, which says it cannot be
 // restored.
 func TestSnapshotImageGone(t *testing.T) {
+	t.Parallel()
 	a, _ := leftoverRun(t)
 	engine := &taggingEngine{keeperEngine: keeperEngine{gone: map[string]bool{"sha256:gone": true}}}
 	a.engine = engine
@@ -148,6 +151,7 @@ func TestSnapshotImageGone(t *testing.T) {
 // What a request restores or a marked service needs keeps its own, and nothing
 // else is touched.
 func TestSnapshotImageTidy(t *testing.T) {
+	t.Parallel()
 	a, ctx := leftoverRun(t)
 	engine := &taggingEngine{}
 	a.engine = engine
@@ -235,6 +239,7 @@ func (oneImage) LocalImageID(context.Context, string, string) (string, error) { 
 // nor teardown's plan has them. An image one holds is untagged of the recipe's
 // name alone, unless it has another name besides.
 func TestSnapshotImageBesideOtherNames(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, test := range map[string]struct {
 		others []string

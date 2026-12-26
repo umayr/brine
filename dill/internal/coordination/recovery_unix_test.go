@@ -15,6 +15,7 @@ import (
 )
 
 func TestSharedResourceCrashBlocksOtherStacks(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	os.Chmod(dir, 0700)
 	s := openState(t, dir)
@@ -51,6 +52,7 @@ func TestSharedResourceCrashBlocksOtherStacks(t *testing.T) {
 	}
 }
 func TestAcknowledgeUsesSameLocksAndCannotClearActiveOperation(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	os.Chmod(dir, 0700)
 	s := openState(t, dir)
@@ -92,6 +94,7 @@ func TestAcknowledgeUsesSameLocksAndCannotClearActiveOperation(t *testing.T) {
 	}
 }
 func TestPartialReservationInstallConservativelyBlocks(t *testing.T) {
+	t.Parallel()
 	for failAt := int32(1); failAt <= 3; failAt++ {
 		dir := t.TempDir()
 		os.Chmod(dir, 0700)
@@ -135,6 +138,7 @@ func TestPartialReservationInstallConservativelyBlocks(t *testing.T) {
 	}
 }
 func TestCommitMarkerLossAndUnsafeInodePairs(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"lost", "copied", "symlink", "third-link", "wrong-inode"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
@@ -180,6 +184,7 @@ func TestCommitMarkerLossAndUnsafeInodePairs(t *testing.T) {
 	}
 }
 func TestMissingIdentityKeyCannotHideUnresolvedState(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	os.Chmod(dir, 0700)
 	ctx, cancel := bounded()
@@ -225,6 +230,7 @@ func TestMissingIdentityKeyCannotHideUnresolvedState(t *testing.T) {
 }
 
 func TestMissingKeyBlocksBothStackAndResourceRecovery(t *testing.T) {
+	t.Parallel()
 	for _, stack := range []string{"original-stack", "different-stack"} {
 		t.Run(stack, func(t *testing.T) {
 			dir := t.TempDir()
@@ -260,6 +266,7 @@ func TestMissingKeyBlocksBothStackAndResourceRecovery(t *testing.T) {
 }
 
 func TestNoGenericHardlinkExemption(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	os.Chmod(dir, 0700)
 	s := openState(t, dir)

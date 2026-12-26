@@ -15,6 +15,7 @@ import (
 )
 
 func TestUpCapabilityRejectionBeforeEngineOpen(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		service *config.Service
@@ -40,6 +41,7 @@ func TestUpCapabilityRejectionBeforeEngineOpen(t *testing.T) {
 }
 
 func TestWithoutDependencies(t *testing.T) {
+	t.Parallel()
 	services := map[string]*config.Service{
 		"app": {Image: "x", DependsOn: []string{"dep"}},
 	}
@@ -92,6 +94,7 @@ func (f *recordingUpEngine) InspectConfig(context.Context, string) (*orchestrato
 }
 
 func TestRunUpConfigPreflight(t *testing.T) {
+	t.Parallel()
 	badDuration := json.RawMessage(`{"value":1,"unit":"bogus"}`)
 	tests := []struct {
 		name                 string
@@ -127,6 +130,7 @@ func TestRunUpConfigPreflight(t *testing.T) {
 }
 
 func TestRunUpConfigOwnershipBeforePullAndCreate(t *testing.T) {
+	t.Parallel()
 	f := &recordingUpEngine{fakeEngine: newFakeEngine()}
 	cfg := &config.DillConfig{Name: "test", Services: map[string]*config.Service{"a": {Image: "a", PullPolicy: "always"}}}
 	err := runUpConfig(context.Background(), commandOptions{Quiet: true, Timeout: time.Second}, cfg, nil, false, "", func(context.Context, *config.DillConfig) (orchestrator.Engine, error) { return f, nil })

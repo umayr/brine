@@ -7,6 +7,7 @@ import (
 )
 
 func TestRelabelIsRefusedForTheSystem(t *testing.T) {
+	t.Parallel()
 	bind := func(source, relabel string) string {
 		return `{"type":"bind","source":"` + source + `","target":"/data","relabel":"` + relabel + `"}`
 	}
@@ -33,6 +34,7 @@ func TestRelabelIsRefusedForTheSystem(t *testing.T) {
 // A new label needs a new container. TestPropagationAndHostnameHashStability
 // proves that a mount without one keeps its hash.
 func TestRelabelIsInTheHash(t *testing.T) {
+	t.Parallel()
 	hashes := map[string]bool{}
 	for _, relabel := range []string{"", `,"relabel":"shared"`, `,"relabel":"private"`} {
 		hashes[hashOf(t, bindService(`{"type":"bind","source":"/srv/data","target":"/data"`+relabel+`}`))] = true

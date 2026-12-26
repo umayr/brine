@@ -51,6 +51,7 @@ func (rig *proposeRig) accepting(id string) url.Values {
 // Every changed line is on the page, the removed ones too, whatever the number
 // of files and their size.
 func TestTheReviewShowsEveryChangedLine(t *testing.T) {
+	t.Parallel()
 	many := func(n int, line string) string {
 		var b strings.Builder
 		for i := range n {
@@ -104,6 +105,7 @@ func TestTheReviewShowsEveryChangedLine(t *testing.T) {
 
 // What cannot be shown cannot be accepted, from the page or without it.
 func TestAnUnshownChangeIsNotAccepted(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		before []byte
 		after  string
@@ -132,6 +134,7 @@ func TestAnUnshownChangeIsNotAccepted(t *testing.T) {
 
 // Findings are of the draft on the page or not at all, and Accept needs them.
 func TestFindingsAreOfTheDraftOnThePage(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
 	id := rig.saveDraft(token, draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`"example.test/harmless:1"`)}))
@@ -166,6 +169,7 @@ func TestFindingsAreOfTheDraftOnThePage(t *testing.T) {
 // The warnings are on the page before anything is checked, so nothing a recipe
 // does to its check takes them away. Each names its file and line.
 func TestTheWarningsNeedNoCheck(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	rig.s.agents.Dill.InProcess.PklPath = filepath.Join(t.TempDir(), "gone")
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
@@ -220,6 +224,7 @@ func TestTheWarningsNeedNoCheck(t *testing.T) {
 
 // After Accept the stack's page leads on to Plan.
 func TestAcceptLeadsToPlan(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
 	id := rig.saveDraft(token, draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`"example.test/web:2"`)}))
@@ -235,6 +240,7 @@ func TestAcceptLeadsToPlan(t *testing.T) {
 // Whatever a recipe does with a variable, an agent without the right is never
 // told its value: not by a check, by an error or by a plan.
 func TestAnAgentLearnsNoValueOfAVariable(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	for name, value := range map[string]string{"PORT": "84437", "FLAG": "false", "RATE": "2.75"} {
 		testutil.OK(t, rig.s.Agent.Dill().Variables.Set("app", name, value, false))
@@ -307,6 +313,7 @@ func TestAnAgentLearnsNoValueOfAVariable(t *testing.T) {
 
 // A draft that reads no variable is planned, and the host is given none.
 func TestAPlanWithoutValuesIsGivenNone(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
 	plan := func(image string) map[string]any {
@@ -330,6 +337,7 @@ func TestAPlanWithoutValuesIsGivenNone(t *testing.T) {
 // What runs now can hold what an agent may not know, so its plan leaves the old
 // values out, but for images and ports.
 func TestAnAgentsPlanLeavesOldValuesOut(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	rig.host.answer.GetPlan().Changes[0].Fields = []*agentapi.PlannedField{
 		{Name: "image", Before: "old-image", After: "new-image"},
@@ -390,6 +398,7 @@ func (rig *proposeRig) trigger(d *webhookDispatcher, t webhooks.Trigger) webhook
 // Whoever made the token and whoever accepted the draft are both its authors:
 // neither is the second person for what a trigger then plans.
 func TestAnAgentIsNoSecondPerson(t *testing.T) {
+	t.Parallel()
 	provider := oidctest.New(t)
 	rig := newProposeRigWith(t, func(f *classFixture) {
 		secret := filepath.Join(t.TempDir(), "client-secret")
@@ -445,6 +454,7 @@ func TestAnAgentIsNoSecondPerson(t *testing.T) {
 // All tokens together have 20 plans of a stack in an hour, unless they may read
 // the values that a plan can confirm.
 func TestPlansThatCanConfirmAGuessAreFew(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	// Each token makes only so many calls at once, and plans one draft of a stack.
 	planner := func(token, stack string) func() (int, string) {
@@ -480,6 +490,7 @@ func TestPlansThatCanConfirmAGuessAreFew(t *testing.T) {
 
 // Two drafts are never evaluated at the same time, whoever asks.
 func TestOneDraftIsEvaluatedAtATime(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	real := rig.s.agents.Dill.InProcess.PklPath
 	dir := t.TempDir()
@@ -541,6 +552,7 @@ func TestOneDraftIsEvaluatedAtATime(t *testing.T) {
 // An agent that reads the same thing over and over leaves one entry, and what
 // it changes or is refused stays in the log.
 func TestAnAgentsReadsDoNotFillTheLog(t *testing.T) {
+	t.Parallel()
 	rig := newProposeRig(t)
 	rig.mcpOn(allTools()...)
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app", "other")})

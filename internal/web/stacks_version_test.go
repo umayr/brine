@@ -10,6 +10,7 @@ import (
 )
 
 func TestDefaultStackPklUsesTheBundledDill(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []string{"", "docker", "podman"} {
 		name := engine
 		if name == "" {
@@ -35,6 +36,7 @@ func TestDefaultStackPklUsesTheBundledDill(t *testing.T) {
 }
 
 func TestNewStackPageUsesCurrentDill(t *testing.T) {
+	t.Parallel()
 	ts, err := parseTemplates()
 	if err != nil {
 		t.Fatal(err)

@@ -80,6 +80,7 @@ func waitDescribed(t *testing.T, paired *hosts.Manager) hosts.Host {
 
 // An agent has no account, so its one route is open. Nothing else may be.
 func TestAgentsConnectWithoutSigningIn(t *testing.T) {
+	t.Parallel()
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
 	s, paired := agentsServer(t, cfg)
@@ -123,6 +124,7 @@ func TestAgentsConnectWithoutSigningIn(t *testing.T) {
 // Losing the hosts folder means pairing every host again, so a restored backup
 // must be enough for them to come back by themselves.
 func TestBackupKeepsHostsPaired(t *testing.T) {
+	t.Parallel()
 	root := backupTestRoot(t)
 	cfg := config.Default()
 	cfg.DataDir = filepath.Join(root, "data")

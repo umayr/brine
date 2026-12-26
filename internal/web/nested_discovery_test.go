@@ -15,6 +15,7 @@ import (
 )
 
 func TestNestedDiscoveryFailureKeepsRootEditor(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	st := testutil.Stacks(t, dir)
 	testutil.Create(t, st, "test", "root content")

@@ -13,6 +13,7 @@ import (
 
 // Every argument list takes both List("a") and a listing, { "a" }.
 func TestArgumentListsActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}

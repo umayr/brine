@@ -19,6 +19,7 @@ import (
 // this machine and on a host: the archive carries lib/x.pkl, and not what a
 // container keeps in a data folder.
 func TestWorkspaceArchiveCarriesNestedModules(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	stack, _ := r.stacks.Get("web")
 	folder := filepath.Dir(stack.PklPath)

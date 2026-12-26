@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // ErrOwnershipConflict means a container name is occupied by a container that
@@ -25,6 +26,13 @@ func CheckOwnership(name, stack, service string, live *LiveConfig) error {
 		live.SystemLabels["dill.stack"] == stack &&
 		live.SystemLabels["dill.service"] == service && service != "" {
 		return nil
+	}
+	// Removing such a container does not help: its unit makes it again.
+	// podman-compose names a unit on every container, installed or not.
+	if live != nil {
+		if unit := live.UserLabels[systemdUnitLabel]; unit != "" && !strings.HasPrefix(unit, "podman-compose@") {
+			return fmt.Errorf("%w: %q is run by systemd unit %q; stop that unit on the host and move its file away, or systemd starts it again", ErrOwnershipConflict, name, unit)
+		}
 	}
 	return fmt.Errorf("%w: %q is not managed by stack %q, service %q; choose a different container name or explicitly remove the conflicting container", ErrOwnershipConflict, name, stack, service)
 }

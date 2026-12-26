@@ -15,6 +15,7 @@ import (
 )
 
 func TestStackFileReadDiagnostic(t *testing.T) {
+	t.Parallel()
 	const sentinel = "SYNTHETIC_PRIVATE_STACK_FILE_READ_ERROR"
 	for _, tc := range []struct {
 		name, content string

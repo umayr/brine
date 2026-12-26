@@ -58,6 +58,7 @@ func TestASlowHostHoldsNoPage(t *testing.T) {
 
 // Brine's own engine says nothing of a list with other hosts in it.
 func TestEngineIsNamedOnlyWithOneHostShown(t *testing.T) {
+	t.Parallel()
 	down := engineState{Tone: "err", Label: "Unavailable", Why: "It cannot be reached."}
 	many := []scopeChoice{{Name: "All hosts", Selected: true}, {ID: localGroupID, Name: "this host"}, {ID: "h1", Name: "alpha"}}
 	for _, tc := range []struct {
@@ -79,6 +80,7 @@ func TestEngineIsNamedOnlyWithOneHostShown(t *testing.T) {
 
 // A host that connects but cannot list its containers is not shown as fine.
 func TestAHostWhoseContainersFailIsNotFine(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e")
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)

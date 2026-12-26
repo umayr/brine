@@ -269,6 +269,7 @@ func send(t *testing.T, old, target *moveHost, item MoveItem, change func([]byte
 }
 
 func TestCopyAgainRemovesTheHelperThatWasLeft(t *testing.T) {
+	t.Parallel()
 	old, target, item := movePair(t)
 	if send(t, old, target, item, func(archive []byte) []byte { return archive[:len(archive)/2] }) == nil {
 		t.Fatal("half an archive was taken")
@@ -283,6 +284,7 @@ func TestCopyAgainRemovesTheHelperThatWasLeft(t *testing.T) {
 }
 
 func TestMoveCopiesAndFinishes(t *testing.T) {
+	t.Parallel()
 	old, target, item := movePair(t)
 	_, err := target.FinishMove(t.Context(), "app", testMove)
 	wantReason(t, "finish without a copy", err, ReasonMoveState)
@@ -331,6 +333,7 @@ func engineIDOf(t *testing.T, h *moveHost) string {
 }
 
 func TestMoveDamagedCopyIsDeleted(t *testing.T) {
+	t.Parallel()
 	old, target, item := movePair(t)
 	none := func(what string) {
 		t.Helper()
@@ -368,6 +371,7 @@ func TestMoveDamagedCopyIsDeleted(t *testing.T) {
 
 // A volume that the move did not make is neither written nor deleted.
 func TestMoveKeepsWhatIsThere(t *testing.T) {
+	t.Parallel()
 	old, target, item := movePair(t)
 	target.engine.add(item.Name, map[string]string{"dill.stack": "app"})
 	target.engine.data[item.Name] = []byte("precious")
@@ -391,6 +395,7 @@ func TestMoveKeepsWhatIsThere(t *testing.T) {
 }
 
 func TestMoveMark(t *testing.T) {
+	t.Parallel()
 	h := newMoveHost(t, "old")
 	item := MoveItem{Kind: Volume, Name: "app_data"}
 	mark := MoveMark{Stack: "app", ID: testMove, Role: MoveSource, OtherHost: "nas", Items: []MoveItem{item}, BindRoot: h.bind}
@@ -466,6 +471,7 @@ func TestMoveMark(t *testing.T) {
 
 // A caller may hand its options to another process as JSON.
 func TestMoveImageIsNotInTheOptionsJSON(t *testing.T) {
+	t.Parallel()
 	if _, err := json.Marshal(Options{MoveImage: func(context.Context) (string, error) { return "", nil }}); err != nil {
 		t.Fatal(err)
 	}
@@ -473,6 +479,7 @@ func TestMoveImageIsNotInTheOptionsJSON(t *testing.T) {
 
 // A host that knows nothing of the move refuses each call, and stays up.
 func TestMoveCallsWithoutARecord(t *testing.T) {
+	t.Parallel()
 	h := newMoveHost(t, "new")
 	ref := refTo(MoveItem{Kind: Volume, Name: "app_data"})
 	for name, call := range map[string]func() error{
@@ -494,6 +501,7 @@ func TestMoveCallsWithoutARecord(t *testing.T) {
 // The volumes of a finished move are the stack's data: its ID cannot come back
 // and take them along in a cancel, not even when the record is gone.
 func TestMoveIDIsNotUsedAgainOverItsVolumes(t *testing.T) {
+	t.Parallel()
 	target := newMoveHost(t, "new")
 	target.engine.add("app_data", map[string]string{orchestrator.MoveLabel: testMove, "dill.stack": "app"})
 	mark := MoveMark{Stack: "app", ID: testMove, Role: MoveTarget, BindRoot: target.bind, Items: []MoveItem{{Kind: Volume, Name: "app_data"}}}
@@ -507,6 +515,7 @@ func TestMoveIDIsNotUsedAgainOverItsVolumes(t *testing.T) {
 }
 
 func TestMoveFinishNeedsTheRecord(t *testing.T) {
+	t.Parallel()
 	_, target, _ := movePair(t)
 	fresh := newMoveHost(t, "new")
 	fresh.engine, fresh.engines = target.engine, target.engines
@@ -534,6 +543,7 @@ func TestMoveStalls(t *testing.T) {
 }
 
 func TestMoveCopiesOneAtATime(t *testing.T) {
+	t.Parallel()
 	old, _, item := movePair(t)
 	_, err := old.ReadMoveData(t.Context(), refTo(item), writerFunc(func(p []byte) (int, error) {
 		_, err := old.ReadMoveData(t.Context(), refTo(item), io.Discard)
@@ -552,6 +562,7 @@ func TestMoveCopiesOneAtATime(t *testing.T) {
 
 // What is written of a folder stays beside its place until the move finishes.
 func TestMoveFolder(t *testing.T) {
+	t.Parallel()
 	old, target := newMoveHost(t, "old"), newMoveHost(t, "new")
 	item := MoveItem{Kind: Folder, Name: "conf/app", Delivered: []string{"main.conf"}}
 	for _, name := range []string{"main.conf", "written"} {
@@ -610,6 +621,7 @@ func TestMoveFolder(t *testing.T) {
 }
 
 func TestMoveCancelDeletesStagedFolders(t *testing.T) {
+	t.Parallel()
 	target := newMoveHost(t, "new")
 	item := MoveItem{Kind: Folder, Name: "data"}
 	target.mark(t, MoveTarget, item)
@@ -685,6 +697,7 @@ func rawMount(v config.VolumeMount) json.RawMessage {
 const oneFile = "0 0 d 8 2 41 \n999 999 f 16 2 41 a\n999 999 f 16 2 41 b\n70 1001 f 8 1 41 c\n"
 
 func TestMoveSurvey(t *testing.T) {
+	t.Parallel()
 	data := config.VolumeMount{Type: "volume", Source: "data", Target: "/data"}
 	external := config.VolumeMount{Type: "volume", Source: "media", Target: "/media", External: true}
 	for name, tc := range map[string]struct {
@@ -761,6 +774,7 @@ func TestMoveSurvey(t *testing.T) {
 }
 
 func TestMoveSurveyFolders(t *testing.T) {
+	t.Parallel()
 	h := newMoveHost(t, "old")
 	bind := func(rel string) config.VolumeMount {
 		return config.VolumeMount{Type: "bind", Source: filepath.Join(h.bind, rel), Target: "/" + rel}
@@ -786,6 +800,7 @@ func TestMoveSurveyFolders(t *testing.T) {
 }
 
 func TestMoveSurveyWarnings(t *testing.T) {
+	t.Parallel()
 	h := newMoveHost(t, "old")
 	h.engine.add("app_backups", map[string]string{"dill.stack": "app"})
 	web := mounting()
@@ -798,6 +813,7 @@ func TestMoveSurveyWarnings(t *testing.T) {
 }
 
 func TestMoveTargetReasons(t *testing.T) {
+	t.Parallel()
 	size, id := uint64(3<<20), uint32(100999)
 	item := MoveItem{Kind: Volume, Name: "app_data", SizeBytes: &size, MaxID: &id}
 	folder := MoveItem{Kind: Folder, Name: "data", SizeBytes: &size, MaxID: &id}
@@ -854,6 +870,7 @@ func TestMoveTargetReasons(t *testing.T) {
 }
 
 func TestMoveMessagesHoldNoUnknownKind(t *testing.T) {
+	t.Parallel()
 	// A device in the archive never gets a hash, so nothing verifies it.
 	old, _, item := movePair(t)
 	old.engine.data[item.Name] = moveArchive(t, func(n string, h *tar.Header, _ []byte) {
@@ -866,6 +883,7 @@ func TestMoveMessagesHoldNoUnknownKind(t *testing.T) {
 }
 
 func TestHighestID(t *testing.T) {
+	t.Parallel()
 	for table, want := range map[string]uint32{
 		"0 0 4294967295":                  4294967294,
 		"0 1000 1\n1 100000 65536":        65536,
@@ -883,6 +901,7 @@ func TestHighestID(t *testing.T) {
 // Opening removes what a process that ended left, and not what runs or what
 // another Dill on the same engine started.
 func TestSweepHelpers(t *testing.T) {
+	t.Parallel()
 	h := newMoveHost(t, "old")
 	h.engine.helpers = map[string]string{"left": "gone", "running": "busy", "other": "elsewhere"}
 	ended, err := h.state.LockMove(engineIDOf(t, h), "gone")

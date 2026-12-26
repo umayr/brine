@@ -69,6 +69,7 @@ func credentialLinuxBaseline(t *testing.T, state string) {
 }
 
 func TestCredentialLinuxAccessAndDefaultACLBoundary(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"state-access", "state-default", "parent-access", "parent-default", "file-access"} {
 		t.Run(kind, func(t *testing.T) {
 			base := credentialTestDir(t)
@@ -115,6 +116,7 @@ func TestCredentialLinuxAccessAndDefaultACLBoundary(t *testing.T) {
 }
 
 func TestCredentialLinuxNewDescriptorACLRecheck(t *testing.T) {
+	t.Parallel()
 	state := credentialTestDir(t)
 	credentialLinuxBaseline(t, state)
 	if err := os.Remove(CredentialsPath(state)); err != nil {

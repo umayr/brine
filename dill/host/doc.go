@@ -628,9 +628,17 @@
 // it is part of what the digest binds, reads no secret file, and a Down whose
 // recipe has hooks is refused with it. Up, Start, Restart and Job never take it.
 //
-// Found by labels, with no recipe, Remove cannot keep what a running container
-// depends on: no dependency edges are known, so a stopped dependency of a
-// running service is removed. Nothing that runs is affected.
+// Down, Remove, Teardown and an up with [Request.Prune] go by the networks the
+// containers use now, whether or not the recipe still names either side: a
+// consumer is removed before the owner of its network, and Remove keeps the
+// owner of one that it leaves. A container that uses the network of one that is
+// to be removed or replaced, and is not removed or replaced with it, declines
+// the request before anything changes, with [ReasonOwnershipConflict] if it is
+// not the stack's. So does a container whose network the engine cannot read.
+//
+// Found by labels, with no recipe, Remove knows of no other dependency edges:
+// it removes a stopped dependency of a running service, unless that runs on its
+// network. Nothing that runs is affected.
 //
 // [Stop] and [Down] stop, and for Down remove, the containers of a stack. Plan
 // lists each by the ID it read, and Apply acts on those IDs only: a container

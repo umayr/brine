@@ -24,6 +24,7 @@ import (
 //
 // Same setup as TestPairedHostFlow.
 func TestPairedStopAndDown(t *testing.T) {
+	t.Parallel()
 	rig := startPaired(t)
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000)
 	names := map[string]string{"a": "b4c-a-" + suffix, "b": "b4c-b-" + suffix, "c": "b4c-c-" + suffix, "d": "b4c-d-" + suffix, "e": "b4c-e-" + suffix}

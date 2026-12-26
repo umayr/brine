@@ -12,6 +12,7 @@ import (
 
 // What a project confined to its directory may and may not read.
 func TestConfinedProjectCannotLeaveItsRoot(t *testing.T) {
+	t.Parallel()
 	pkl, err := loader.FindPkl(context.Background())
 	if err != nil {
 		t.Fatal(err)

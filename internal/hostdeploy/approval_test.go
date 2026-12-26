@@ -47,6 +47,7 @@ func plannedBy(t *testing.T, s *Service, rec *Record, who string) {
 }
 
 func TestApplyAsksForASecondPerson(t *testing.T) {
+	t.Parallel()
 	person := signedIn(t, auth.RoleOwner) // the local owner
 	token := tokenContext(t)
 	for name, c := range map[string]struct {
@@ -99,6 +100,7 @@ func TestApplyAsksForASecondPerson(t *testing.T) {
 }
 
 func TestWhatNeedsASecondPerson(t *testing.T) {
+	t.Parallel()
 	for _, action := range []Action{"", ActionUp, ActionUpdate, ActionDown, ActionTeardown, ActionRecover, ActionJob} {
 		if !(&Record{Action: action}).NeedsSecondPerson() {
 			t.Errorf("%q is free", action)
@@ -115,6 +117,7 @@ func TestWhatNeedsASecondPerson(t *testing.T) {
 }
 
 func TestSettingThatCannotBeReadRefuses(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	person := signedIn(t, auth.RoleOwner)
@@ -126,6 +129,7 @@ func TestSettingThatCannotBeReadRefuses(t *testing.T) {
 }
 
 func TestTurningItOffDoesNotSendWhatWaited(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	f.apply = done()
 	s, in, set := protect(t, f)
@@ -145,6 +149,7 @@ func TestTurningItOffDoesNotSendWhatWaited(t *testing.T) {
 }
 
 func TestAutomaticDeploysPlanAndWait(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	f.apply = done()
 	s, in, _ := protect(t, f)
@@ -196,6 +201,7 @@ func TestAutomaticDeploysPlanAndWait(t *testing.T) {
 }
 
 func TestBackupRunsOnlyOnWhatWasApproved(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	f.apply = done()
 	s, in, set := protect(t, f)
@@ -263,6 +269,7 @@ func tokenContext(t *testing.T) context.Context {
 }
 
 func TestChangedFilesRefuseAnApproval(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	f.apply = done()
 	s, in, _ := protect(t, f)
@@ -294,6 +301,7 @@ func TestChangedFilesRefuseAnApproval(t *testing.T) {
 // since the last approved deploy: editing and then firing a trigger is not two
 // people, whoever saved after.
 func TestAutomaticPlanIsNotAChangersToApprove(t *testing.T) {
+	t.Parallel()
 	person := signedIn(t, auth.RoleOwner) // the local owner
 	for name, c := range map[string]struct {
 		atPlan, since []string
@@ -327,6 +335,7 @@ func TestAutomaticPlanIsNotAChangersToApprove(t *testing.T) {
 
 // Only an approved deploy that succeeded ends who changed the stack.
 func TestAnApprovedDeployClearsTheChangers(t *testing.T) {
+	t.Parallel()
 	person := signedIn(t, auth.RoleOwner)
 	for name, c := range map[string]struct {
 		approval bool
@@ -366,6 +375,7 @@ func TestAnApprovedDeployClearsTheChangers(t *testing.T) {
 }
 
 func TestChangersThatCannotBeReadPlanNothing(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in, _ := protect(t, f)
 	s.Changers = func(string) ([]string, error) { return nil, errors.New("disk") }
@@ -377,6 +387,7 @@ func TestChangersThatCannotBeReadPlanNothing(t *testing.T) {
 // Only the job that was the backup when the last approved deploy was sent runs
 // with nobody asked.
 func TestAnotherJobNamedAsTheBackupWaits(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	f.apply = done()
 	s, in, _ := protect(t, f)
@@ -402,6 +413,7 @@ func TestAnotherJobNamedAsTheBackupWaits(t *testing.T) {
 
 // A person's plan replaces their own waiting plan and leaves another's.
 func TestAnothersWaitingPlanIsNotReplaced(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	f.apply = done()
 	s, in, _ := protect(t, f)
@@ -431,6 +443,7 @@ func TestAnothersWaitingPlanIsNotReplaced(t *testing.T) {
 
 // The job recorded for the deploy is the one its plan was shown with.
 func TestAnotherBackupJobNamedWhileThePlanWaitsIsNotApproved(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	f.apply = done()
 	s, in, _ := protect(t, f)
@@ -466,6 +479,7 @@ func TestAnotherBackupJobNamedWhileThePlanWaitsIsNotApproved(t *testing.T) {
 // A plan a token made was read by nobody, so whoever changed what it reads may
 // not approve it, nor may the token's holder.
 func TestAChangerCannotApproveAPlanATokenMade(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	f.apply = done()
 	s, in, _ := protect(t, f)

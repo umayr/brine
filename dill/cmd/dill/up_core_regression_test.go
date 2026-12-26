@@ -87,6 +87,7 @@ func eventIndex(events []string, event string) int {
 }
 
 func TestOrdinaryDeployRegressionParity(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []string{"docker", "podman"} {
 		for _, direct := range []bool{false, true} {
 			mode := "cli"

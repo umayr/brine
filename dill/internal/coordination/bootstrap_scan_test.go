@@ -12,6 +12,7 @@ import (
 // already read to its end shows the same staleness on any filesystem, so this
 // fails if the bootstrap scan reads through the one it was given.
 func TestBootstrapScanUsesItsOwnDescriptor(t *testing.T) {
+	t.Parallel()
 	path := t.TempDir()
 	dir, err := os.Open(path)
 	if err != nil {

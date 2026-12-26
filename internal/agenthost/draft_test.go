@@ -57,6 +57,7 @@ func tree(t *testing.T, dir string) []string {
 }
 
 func TestPlanDraftLeavesNothingBehind(t *testing.T) {
+	t.Parallel()
 	for _, exists := range []bool{false, true} {
 		c, fake, service, snapshots := deploying(t)
 		base := t.TempDir()
@@ -114,6 +115,7 @@ func TestPlanDraftLeavesNothingBehind(t *testing.T) {
 }
 
 func TestPlanDraftRefusals(t *testing.T) {
+	t.Parallel()
 	c, fake, service, snapshots := deploying(t)
 	d := &draftDeployer{fakeDeployer: fake, plan: func(host.Request) (host.Plan, error) {
 		return host.Plan{}, &host.Error{Reason: host.ReasonEvaluationFailed, Detail: "no such file"}

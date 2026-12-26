@@ -46,6 +46,7 @@ func (e *gateEngine) InspectJob(context.Context, string) (orchestrator.JobState,
 	return orchestrator.JobState{}, errors.New("not used")
 }
 func TestDependencyGates(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		condition config.DependencyCondition
 		result    orchestrator.JobResult
@@ -98,6 +99,7 @@ func TestDependencyGates(t *testing.T) {
 }
 
 func TestOptionalDependencyFailureIsReported(t *testing.T) {
+	t.Parallel()
 	e := &gateEngine{app: make(chan struct{}), checking: make(chan struct{}), release: make(chan struct{}), result: orchestrator.JobResult{Known: true, ExitCode: 3}}
 	close(e.release)
 	g, err := Build(map[string]*config.Service{

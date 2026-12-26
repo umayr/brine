@@ -15,6 +15,7 @@ import (
 // The API puts, lists, describes and downloads a file that is not text without
 // ever showing its bytes as JSON or as a page.
 func TestAPIKeepsAndServesBinaryFiles(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "value = 1")
 	r := chi.NewRouter()

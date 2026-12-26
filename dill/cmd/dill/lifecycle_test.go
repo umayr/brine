@@ -131,6 +131,7 @@ func TestTeardownVolumePromptAndDryRun(t *testing.T) {
 }
 
 func TestOrphanFailuresAbortDeployment(t *testing.T) {
+	t.Parallel()
 	f := &failingLifecycleEngine{fakeEngine: newFakeEngine(), failure: errors.New("orphan failure")}
 	f.statuses["app_old"] = &orchestrator.ContainerStatus{Name: "app_old", State: "exited"}
 	cfg := &config.DillConfig{Name: "app", Services: map[string]*config.Service{"web": {Image: "busybox", PullPolicy: "never"}}}

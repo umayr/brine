@@ -30,6 +30,7 @@ func (l *observerListener) Accept() (net.Conn, error) {
 func (l *observerListener) Close() error   { l.once.Do(func() { close(l.closed) }); return nil }
 func (l *observerListener) Addr() net.Addr { return l.conn.LocalAddr() }
 func TestOutputObserverNonreadingHTTPClient(t *testing.T) {
+	t.Parallel()
 	client, peer := net.Pipe()
 	defer client.Close()
 	defer peer.Close()

@@ -100,6 +100,7 @@ func admitApply(t *testing.T, dir string) (*coordination.State, *coordination.Pe
 }
 
 func TestHostLockWithoutMarkerChangesNothing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	release, err := lockHostStack(ctx, commandOptions{}, &markerEngine{daemonID: "D1"}, "docker", "app")
 	if err != nil {
@@ -235,6 +236,7 @@ func TestHostLockWarnsAboutAnUnknownOutcome(t *testing.T) {
 }
 
 func TestHostLockRefusals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir, marker := agentFolder(t)
 	other, otherMarker := agentFolder(t)

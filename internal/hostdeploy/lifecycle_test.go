@@ -47,6 +47,7 @@ func (oneValue) ManagedConnections() []secretproviders.Connection {
 // Start, restart and teardown send the project: Dill refuses them without it,
 // so they never fall back to the stack's labels.
 func TestStartRestartAndTeardownSendTheProject(t *testing.T) {
+	t.Parallel()
 	for _, action := range []Action{ActionStart, ActionRestart, ActionTeardown} {
 		f := lifecycleHost()
 		s, in := setup(t, f)
@@ -74,6 +75,7 @@ func TestStartRestartAndTeardownSendTheProject(t *testing.T) {
 // A teardown is sent only with the stack's exact name, checked here for every
 // caller; a wrong name leaves the review as it was.
 func TestTeardownNeedsTheExactStackName(t *testing.T) {
+	t.Parallel()
 	f := lifecycleHost()
 	s, in := setup(t, f)
 	in.Action = ActionTeardown
@@ -124,6 +126,7 @@ func TestTeardownNeedsTheExactStackName(t *testing.T) {
 // Automation passes no typed name, so it never tears a stack down, and a
 // teardown of a stack Brine did not deploy is refused even with the name.
 func TestUnattendedTeardownIsRefused(t *testing.T) {
+	t.Parallel()
 	f := lifecycleHost()
 	s, in := setup(t, f)
 	in.Action = ActionTeardown
@@ -152,6 +155,7 @@ func TestUnattendedTeardownIsRefused(t *testing.T) {
 // the program does, without recording them as a deploy's; a broker stack is
 // refused for every action that sends the project.
 func TestStartAndRestartWriteSecretFilesWithoutRecordingADeploy(t *testing.T) {
+	t.Parallel()
 	f := lifecycleHost()
 	s, in := setup(t, f)
 	dataDir := t.TempDir()
@@ -193,6 +197,7 @@ func TestStartAndRestartWriteSecretFilesWithoutRecordingADeploy(t *testing.T) {
 // through the project, so a scoped request always sends it and never runs by
 // labels; services on an action that takes the whole stack are refused.
 func TestServicesSendTheProjectAndNeverRunByLabels(t *testing.T) {
+	t.Parallel()
 	for _, action := range []Action{ActionStart, ActionStop, ActionRestart} {
 		f := lifecycleHost()
 		s, in := setup(t, f)
@@ -228,6 +233,7 @@ func TestServicesSendTheProjectAndNeverRunByLabels(t *testing.T) {
 // A down may run by labels unattended only with the stack's exact name, which a
 // person typed to delete the stack and its containers. Nothing else unlocks it.
 func TestDownByLabelsNeedsTheTypedName(t *testing.T) {
+	t.Parallel()
 	unreadable := func(in *PlanInput) {
 		in.Source.Archive = func() (io.ReadCloser, error) { return nil, errors.New("unreadable") }
 	}
