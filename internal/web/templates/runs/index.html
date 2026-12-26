@@ -6,30 +6,20 @@
 <div class="runs">
   <header class="ui-head">
     <h1 class="ui-head-title">Runs</h1>
-    <span class="ui-head-spacer"></span>
-    {{if and .CanOwn (not .Unreadable)}}
-    <details class="runs-new"{{if or .Error .Open}} open{{end}}>
-      <summary class="ui-button ui-button-primary">{{icon "plus"}}<span>New run</span></summary>
-      {{template "run-form" .Form}}
-    </details>
-    {{end}}
+    {{if and .CanOwn (not .Unreadable) (not .Open)}}<span class="ui-head-spacer"></span><a class="ui-button ui-button-primary" href="/runs?new">New run</a>{{end}}
   </header>
-  <p class="runs-what">One action over several stacks, one after the other.</p>
-  {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-end"}}{{end}}
-  {{if .Unreadable}}
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The saved runs cannot be read.</span>{{template "ui/alert-end"}}
-  {{else if not .Runs}}
-  <p class="runs-what">No runs saved.</p>
-  {{else}}
-  <ul class="runs-list">
-    {{range .Runs}}
-    <li class="runs-row">
-      <a class="runs-name" href="/runs/{{.ID}}">{{.Name}}</a>
-      <span class="runs-what">{{.ActionWord}} {{len .Stacks}} {{if eq (len .Stacks) 1}}stack{{else}}stacks{{end}}{{with .Schedule}} · daily {{.At}} {{.Zone}}{{end}}</span>
-      <span class="runs-last">{{with .Last}}{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}} {{template "stack-time" .At}}{{else}}Never run{{end}}</span>
-    </li>
-    {{end}}
+  {{with .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
+  {{if and .CanOwn .Open}}<section aria-label="New run">{{template "run-form" .Form}}</section>{{end}}
+  {{if .Unreadable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Saved runs not readable" "Role" "alert")}}
+  {{else if .Runs}}
+  <ul class="ui-lines ui-lines-plain record-lines" aria-label="Saved runs">
+    {{range .Runs}}<li class="ui-lines-row" data-row data-href="/runs/{{.ID}}">
+      <span class="ui-lines-says"><b><a href="/runs/{{.ID}}">{{.Name}}</a></b> <span class="ui-lines-version">{{.ActionWord}} {{len .Stacks}} {{if eq (len .Stacks) 1}}stack{{else}}stacks{{end}}</span></span>
+      <span class="ui-lines-fig ui-lines-wide">{{with .Schedule}}Daily {{.At}} {{.Zone}}{{end}}</span>
+      <span class="ui-lines-fig">{{with .Last}}{{template "ui/state" (dict "Tone" .Tone "Label" .Label "Quiet" true)}}{{end}}</span>
+      <span class="ui-lines-fig ui-lines-num">{{with .Last}}{{template "stack-time" .At}}{{end}}</span>
+    </li>{{end}}
   </ul>
-  {{end}}
+  {{else if not .Open}}<p>One action over several stacks, one after the other.</p>{{end}}
 </div>
 {{end}}

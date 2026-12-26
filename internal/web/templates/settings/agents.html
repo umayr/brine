@@ -2,40 +2,39 @@
 
 {{define "title"}}Agents — Brine{{end}}
 {{define "content"}}
-<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "agents" "SSO" .SSO)}}<div class="ui-settings-body">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "agents")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Agents</h1></div>
-  <p class="set-lead">Let a coding agent read the stacks you choose and leave drafts of changes. You review each draft and deploy it yourself: nothing here lets an agent deploy, stop or remove anything.</p>
   {{if not .BrowserSession}}
-  <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to change this.{{else}}Authentication is disabled, so there are no tokens and no agent can connect.{{end}}</p>
+  <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to change this.{{else}}Sign-in is off, so there are no tokens and no agent can connect.{{end}}</p>
   {{else}}
-  {{if .Damaged}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Damaged}} Saving replaces it.</span>{{template "ui/alert-end"}}{{end}}
-  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}{{end}}
-  {{if .Done}}{{template "ui/okline" .Done}}{{end}}
-  <form class="agent-form" method="post" action="/settings/agents" aria-label="MCP server">
+  {{if .Damaged}}{{template "ui/alert" (dict "Level" "wrong" "Text" "Settings not readable" "Why" (printf "%s Saving replaces it." .Damaged) "Role" "alert")}}{{end}}
+  <form method="post" action="/settings/agents" aria-label="MCP server">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
-    <label class="agent-tool agent-main"><input type="checkbox" class="ui-switch ui-switch-accent" name="on"{{if .On}} checked{{end}} aria-describedby="agent-on-note"><span><b>MCP server</b><span class="set-note" id="agent-on-note">Answers agents at the address below, with the tools that are on.</span></span></label>
-    <fieldset class="agent-tools"><legend>Tools</legend>
-      {{range .Tools}}<label class="agent-tool"><input type="checkbox" class="ui-switch ui-switch-accent" name="tool" value="{{.Name}}"{{if .On}} checked{{end}} aria-describedby="agent-{{.Name}}"><span><b>{{.Title}}</b><span class="set-note" id="agent-{{.Name}}">{{.Allows}}</span></span></label>
-      {{end}}
-    </fieldset>
-    <div class="agent-save">
-      {{if .Password}}<label for="agent-password">{{if .Person}}Owner password{{else}}Current password{{end}}</label>
-      <input class="ui-input" id="agent-password" name="password" type="password" autocomplete="current-password" aria-describedby="agent-password-note">
-      <span class="set-note" id="agent-password-note">Needed to switch something on.</span>{{end}}
-      <div><button class="ui-button ui-button-primary" type="submit">Save</button></div>
-    </div>
+    {{template "ui/row" (dict "For" "agent-on" "Label" "MCP server" "Help" "Lets a coding agent read the stacks you choose and leave drafts of changes. You review each draft and deploy it yourself: nothing here lets an agent deploy, stop or remove anything. The same actions are in the API under /api/agent, where the token alone decides, also while this is off.")}}
+      <input type="checkbox" class="ui-switch" id="agent-on" name="on" aria-describedby="agent-on-help"{{if .On}} checked{{end}}>
+    {{template "ui/row-end"}}
+    <h2 class="ui-section-title">Tools</h2>
+    {{range .Tools}}{{$id := printf "agent-%s" .Name}}{{template "ui/row" (dict "For" $id "Label" .Title "Help" .Allows)}}
+      <input type="checkbox" class="ui-switch" id="{{$id}}" name="tool" value="{{.Name}}" aria-describedby="{{$id}}-help"{{if .On}} checked{{end}}>
+    {{template "ui/row-end"}}{{end}}
+    {{template "ui/password" (dict "ID" "agent-password" "Page" . "Help" "Needed to switch something on.")}}
+    {{template "ui/save" (dict "Error" .Error "Done" .Done)}}
   </form>
-  <section class="set-section" aria-labelledby="agent-connect">
+  {{if .On}}
+  <section aria-labelledby="agent-connect">
     <h2 id="agent-connect" class="ui-section-title">Connect an agent</h2>
-    <ol class="agent-steps">
-      <li>Make a token for it under <a href="/settings/tokens#new-token">API tokens</a>, with the role <b>Agent</b> and the stacks it may work on.</li>
-      <li>Give the client this address, with the token as a bearer token.
-        <div class="agent-copy"><code data-agent-origin="{{if .Guessed}}{{.Origin}}{{end}}">{{.Origin}}/mcp</code><button type="button" class="ui-button ui-button-outline ui-button-sm" data-copy="{{.Origin}}/mcp"><span>Copy</span><span class="sr-only"> the address</span></button></div></li>
-      <li>For Claude Code, put the token where <code>YOUR_TOKEN</code> is and run this.
-        <div class="agent-copy"><code data-agent-origin="{{if .Guessed}}{{.Origin}}{{end}}">claude mcp add --transport http brine {{.Origin}}/mcp --header "Authorization: Bearer YOUR_TOKEN"</code><button type="button" class="ui-button ui-button-outline ui-button-sm" data-copy="claude mcp add --transport http brine {{.Origin}}/mcp --header &quot;Authorization: Bearer YOUR_TOKEN&quot;"><span>Copy</span><span class="sr-only"> the command</span></button></div></li>
-    </ol>
-    <p class="set-note">A client that can only sign in through a browser cannot connect. The same actions are in the API under <code>/api/agent</code>. There the token alone decides, whether this server is on or off.</p>
+    {{$origin := ""}}{{if .Guessed}}{{$origin = .Origin}}{{end}}
+    {{template "ui/row" (dict "For" "agent-token" "Group" true "Label" "Token" "Help" "With the role Agent, and the stacks it may work on. A client that can only sign in through a browser cannot connect.")}}
+      <a class="ui-button ui-button-outline" href="/settings/tokens#new-token">New token</a>
+    {{template "ui/row-end"}}
+    {{template "ui/row" (dict "For" "agent-address" "Group" true "Label" "Address" "Help" "Give the client this address, with the token as a bearer token.")}}
+      {{template "ui/copy" (dict "Text" (printf "%s/mcp" .Origin) "What" "the address" "Attr" (attr "data-agent-origin" $origin))}}
+    {{template "ui/row-end"}}
+    {{template "ui/row" (dict "For" "agent-claude" "Group" true "Label" "Claude Code" "Help" "Put the token where YOUR_TOKEN is.")}}
+      {{template "ui/copy" (dict "Text" (printf `claude mcp add --transport http brine %s/mcp --header "Authorization: Bearer YOUR_TOKEN"` .Origin) "What" "the command" "Attr" (attr "data-agent-origin" $origin))}}
+    {{template "ui/row-end"}}
   </section>
+  {{end}}
   {{end}}
 </div></div>
 <script src="/static/agents.js" defer></script>

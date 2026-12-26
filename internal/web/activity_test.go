@@ -103,22 +103,6 @@ func TestActivityFilter(t *testing.T) {
 	}
 }
 
-func TestActivityIDValidation(t *testing.T) {
-	good := hashID("d", "x")
-	if !validActivityID(good) || !validActivityID("w-"+hexOf("0", 32)) {
-		t.Fatal("generated IDs must validate")
-	}
-	for _, bad := range []string{
-		// a- was the retired local attempt ledger's kind.
-		"a-" + hexOf("0", 32), "", "a", "a-", "a-" + hexOf("0", 31), "a-" + hexOf("0", 33), "x-" + hexOf("0", 32), "A-" + hexOf("0", 32), "a-" + hexOf("G", 32),
-		"a-" + hexOf("0", 32) + "\n", " a-" + hexOf("0", 32), "../a-" + hexOf("0", 32), "a-" + hexOf("0", 30) + "..", "a-" + hexOf("0", 30) + "%2e", "a_" + hexOf("0", 32),
-	} {
-		if validActivityID(bad) {
-			t.Errorf("%q must not validate", bad)
-		}
-	}
-}
-
 type activityHarness struct {
 	router  *chi.Mux
 	cookie  *http.Cookie
@@ -188,7 +172,7 @@ func (a *activityHarness) session(path string) *httptest.ResponseRecorder {
 	return a.get(path, func(r *http.Request) { r.AddCookie(a.cookie) })
 }
 
-func TestActivityPageListsSourcesAndDetail(t *testing.T) {
+func TestActivityPageListsRecordsThatOpenInPlace(t *testing.T) {
 	rec := hosttest.Record(hostdeploy.LocalHost, "up", "failed", "workspace", hosttest.RevID(1), time.Hour, "")
 	deploys, _ := withDeploys(t, rec)
 	a := newActivityHarness(t, deploys)
@@ -197,17 +181,13 @@ func TestActivityPageListsSourcesAndDetail(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("status %d: %s", w.Code, body)
 	}
-	for _, want := range []string{`data-outcome="failed"`, "Stack action", `data-activity-off="webhooks"`} {
+	for _, want := range []string{`data-outcome="failed"`, "Stack action", rec.RequestID} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
 	if strings.Contains(body, "data-activity-unavailable") {
 		t.Error("nothing is unavailable here")
-	}
-	d := a.session("/activity/" + a.handler.activity.readActivity(httptest.NewRequest("GET", "/", nil).Context(), time.Now()).Records[0].ID)
-	if d.Code != 200 || !strings.Contains(d.Body.String(), rec.RequestID) {
-		t.Errorf("detail status %d, or it lacks the request ID", d.Code)
 	}
 }
 
@@ -226,20 +206,8 @@ func TestActivityUnreadableSourcesAreNotEmpty(t *testing.T) {
 		breakFolder(t, dir)
 		a := newActivityHarness(t, deploys)
 		body := a.session("/activity").Body.String()
-		if !strings.Contains(body, `data-activity-unavailable="deploys"`) || strings.Contains(body, "No recorded activity") || !strings.Contains(body, "could not be read") {
+		if !strings.Contains(body, `data-activity-unavailable="deploys"`) || strings.Contains(body, "No activity") || !strings.Contains(body, "could not be read") {
 			t.Error("unreadable sources must not render as empty")
-		}
-	})
-	t.Run("detail of an unreadable source is unavailable, not missing", func(t *testing.T) {
-		deploys, dir := withDeploys(t)
-		breakFolder(t, dir)
-		a := newActivityHarness(t, deploys)
-		w := a.session("/activity/d-" + hexOf("0", 32))
-		if w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "not reported as missing") {
-			t.Errorf("status %d", w.Code)
-		}
-		if w := a.session("/activity/w-" + hexOf("0", 32)); w.Code != http.StatusNotFound {
-			t.Errorf("a source that is off without the record is %d, want 404", w.Code)
 		}
 	})
 }
@@ -257,7 +225,7 @@ func TestActivityFiltersAndPagingOverHTTP(t *testing.T) {
 	a := newActivityHarness(t, deploys)
 	count := func(body string) int { return strings.Count(body, "data-activity-row") }
 	first := a.session("/activity").Body.String()
-	if count(first) != activityPageSize || !strings.Contains(first, "Showing 1–50 of 120") || !strings.Contains(first, `rel="next"`) || strings.Contains(first, `rel="prev"`) {
+	if count(first) != activityPageSize || !strings.Contains(first, "1–50 of 120") || !strings.Contains(first, `rel="next"`) || strings.Contains(first, `rel="prev"`) {
 		t.Errorf("first page rows %d", count(first))
 	}
 	last := a.session("/activity?page=3").Body.String()
@@ -286,12 +254,11 @@ func TestActivityFiltersAndPagingOverHTTP(t *testing.T) {
 
 func TestActivityDenial(t *testing.T) {
 	a := newActivityHarness(t, nil)
-	valid := "/activity/" + hashID("d", hexOf("9", 32))
 	noAuth := testutil.Auth(t, auth.Config{NoAuth: true})
 	local := chi.NewRouter()
 	local.Use(noAuth.Middleware)
 	newHandler(t, Deps{Auth: noAuth, Stacks: a.handler.Stacks}).Mount(local)
-	for _, path := range []string{"/activity", valid} {
+	for _, path := range []string{"/activity", "/activity?q=alpha"} {
 		if w := a.get(path, nil); w.Code != http.StatusUnauthorized && w.Code != http.StatusFound && w.Code != http.StatusSeeOther {
 			t.Errorf("anonymous %s: %d", path, w.Code)
 		}
@@ -309,20 +276,14 @@ func TestActivityDenial(t *testing.T) {
 			t.Errorf("no-auth %s: %d", path, w.Code)
 		}
 	}
-	// Nothing but the read-only GET routes exists.
+	// Nothing but the read-only GET route exists.
 	for _, m := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
-		r := httptest.NewRequest(m, "/activity/"+hashID("a", "x"), nil)
+		r := httptest.NewRequest(m, "/activity", nil)
 		r.AddCookie(a.cookie)
 		w := httptest.NewRecorder()
 		a.router.ServeHTTP(w, r)
 		if w.Code != http.StatusMethodNotAllowed && w.Code != http.StatusForbidden && w.Code != http.StatusNotFound {
 			t.Errorf("%s accepted: %d", m, w.Code)
-		}
-	}
-	for _, id := range []string{"..", "%2e%2e", "a-" + hexOf("0", 31), "not-an-id", "a-" + hexOf("Z", 32), "..%2fsettings", "a-" + hexOf("0", 32) + "%00"} {
-		w := a.session("/activity/" + id)
-		if w.Code != http.StatusNotFound && w.Code != http.StatusMovedPermanently {
-			t.Errorf("id %q: %d, want 404", id, w.Code)
 		}
 	}
 }
@@ -340,8 +301,8 @@ func TestActivityWebhookSourceStates(t *testing.T) {
 		defer svc.Close()
 		a := newActivityHarness(t, func(h *Handler, _ *store.FSStore) { h.Webhooks = svc })
 		body := a.session("/activity").Body.String()
-		if strings.Contains(body, `data-activity-off="webhooks"`) || strings.Contains(body, `data-activity-unavailable="webhooks"`) || !strings.Contains(body, `data-source="webhooks" data-state="ok"`) {
-			t.Error("an empty readable webhook store is neither off nor unavailable")
+		if strings.Contains(body, "data-activity-unavailable") || !strings.Contains(body, "data-activity-empty") {
+			t.Error("an empty readable webhook store is not unavailable")
 		}
 	})
 	t.Run("unreadable", func(t *testing.T) {
@@ -361,7 +322,7 @@ func TestActivityWordingDoesNotOverclaim(t *testing.T) {
 		t.Errorf("deploy label %q note %q", d.Label, d.Note)
 	}
 	req := webhooks.IncomingRequest{ID: "r", Status: "completed", Outcome: "success", Binding: webhooks.Trigger{Name: "n"}}
-	if w := webhookRecords([]webhooks.IncomingRequest{req}, activityNames{})[0]; w.Label != "Reported success" || w.Target != "Unknown target" {
+	if w := webhookRecords([]webhooks.IncomingRequest{req}, activityNames{})[0]; w.Label != "Succeeded" || !strings.Contains(w.Note, "Brine did not check the target afterwards") || w.Target != "Unknown target" {
 		t.Errorf("webhook %q target %q", w.Label, w.Target)
 	}
 	onHost := webhooks.IncomingRequest{ID: "h", Status: "completed", Binding: webhooks.Trigger{TargetID: "host_h1"}}
@@ -415,12 +376,5 @@ func TestActivityHiddenWithoutSignIn(t *testing.T) {
 	}
 	if !found {
 		t.Error("palette lacks Activity with sign-in")
-	}
-	// Session is checked before the ID shape: an anonymous caller learns nothing.
-	if w := a.get("/activity/not-an-id", nil); w.Code == http.StatusNotFound {
-		t.Errorf("anonymous bad ID got %d; the session check must come first", w.Code)
-	}
-	if w := a.session("/activity/not-an-id"); w.Code != http.StatusNotFound {
-		t.Errorf("signed-in bad ID got %d", w.Code)
 	}
 }

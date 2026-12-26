@@ -9,7 +9,7 @@ memory, disks and containers use node_exporter and cAdvisor.
 ## Turn it on
 
 1. Start with `--metrics` (needs sign-in; answers `404` while off).
-2. **Settings → General → Metrics key → Create key.** It is shown once and opens
+2. **Settings → General → API access → Create key.** It is shown once and opens
    `GET /metrics` only, until replaced, revoked or your sign-in changes (then
    `up == 0`).
 3. Put it alone in a file only Prometheus can read.
@@ -119,7 +119,7 @@ Brine's own included, into `metrics-history.db` in the data folder (or
 `--metrics-history-dir`), and adds 1 h, 24 h and 7 d charts. A gap reads **not
 recorded**, never zero.
 
-- About 0.85 MB per host per week. **Settings → Metrics History** shows the size.
+- About 0.85 MB per host per week. **Settings → Metrics history** shows the size.
 - **Nothing is deleted to make room.** On a full disk, at
   `--metrics-history-max-pages` or when a write fails, the pages say why nothing
   is recorded, and recording goes on by itself once there is room.

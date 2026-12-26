@@ -1,56 +1,56 @@
 {{template "layout.html" .}}
 {{define "title"}}Registries — Brine{{end}}
 {{define "content"}}
-<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "registries" "SSO" .SSO)}}<div class="ui-settings-body">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "registries")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Registries</h1></div>
-  <p class="set-lead">Logins for private registries. Each is used only for images of its own registry, and is never shown again.</p>
-  <section class="set-section" aria-labelledby="reg-saved">
-    <h2 id="reg-saved" class="ui-section-title">Saved</h2>
-    {{if not .Available}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The saved logins cannot be read.</span>{{template "ui/alert-end"}}
-    {{else}}
-      {{range $i, $l := .Logins}}<article class="set-provider">
-        <h3>{{$l.Registry}}</h3>
-        <p>{{if $l.AllHosts}}All hosts{{else}}{{range $n, $host := $l.Only}}{{if $n}}, {{end}}{{$host.Name}}{{if $host.Here}}{{template "ui/here"}}{{end}}{{end}}{{end}}</p>
-        {{if $.BrowserSession}}<div class="set-actions-inline">
-          {{if $l.Test}}<form class="set-actions-inline" hx-post="/settings/registries/test" hx-target="#reg-result-{{$i}}" hx-disabled-elt="find button">
-            <input type="hidden" name="registry" value="{{$l.Registry}}">
-            {{if eq (len $l.Test) 1}}<input type="hidden" name="host" value="{{(index $l.Test 0).ID}}">
-            {{else}}<select class="ui-select reg-from" name="host" aria-label="Test {{$l.Registry}} from">{{range $l.Test}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>{{end}}
-            <button type="submit" class="ui-button ui-button-outline ui-button-sm" aria-label="Test {{$l.Registry}}">Test</button>
-          </form>{{end}}
-          <form hx-post="/settings/registries/delete" hx-target="#reg-result-{{$i}}" data-ask="Remove login" hx-confirm="Remove the login for {{$l.Registry}}?">
-            <input type="hidden" name="registry" value="{{$l.Registry}}">
-            <button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove {{$l.Registry}}">Remove</button>
-          </form>
-        </div>
-        <div id="reg-result-{{$i}}" role="status" aria-live="polite"></div>{{end}}
-      </article>{{else}}<p class="set-empty">No logins saved.</p>{{end}}
-    {{end}}
-    {{if .Without}}<p class="set-note" data-reg-without>Not used on {{range $i, $n := .Without}}{{if $i}}, {{end}}{{$n}}{{end}}: the agent there has no deploy access.</p>{{end}}
-    {{if .Mirrored}}<p class="set-note" data-reg-mirrored>A Docker Hub login is not used to pull on {{range $i, $n := .Mirrored}}{{if $i}}, {{end}}{{$n}}{{end}}: Docker there has registry mirrors, which would see it.</p>{{end}}
+  {{if not .Available}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Logins not readable" "Role" "alert")}}
+  {{else if .Logins}}
+  <section aria-labelledby="reg-saved">
+    <h2 id="reg-saved" class="ui-section-title">Logins</h2>
+    {{range $i, $l := .Logins}}<article class="set-item">
+      <h3>{{$l.Registry}}</h3>
+      <p>{{if $l.AllHosts}}All hosts{{else}}{{range $n, $host := $l.Only}}{{if $n}}, {{end}}{{$host.Name}}{{if $host.Here}}{{template "ui/here"}}{{end}}{{end}}{{end}}</p>
+      {{if $.BrowserSession}}<div class="set-item-acts">
+        {{if $l.Test}}<form class="set-item-acts" hx-post="/settings/registries/test" hx-target="#reg-result-{{$i}}" hx-disabled-elt="find button">
+          <input type="hidden" name="registry" value="{{$l.Registry}}">
+          {{if eq (len $l.Test) 1}}<input type="hidden" name="host" value="{{(index $l.Test 0).ID}}">
+          {{else}}<select class="ui-select set-short" name="host" aria-label="Test {{$l.Registry}} from">{{range $l.Test}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>{{end}}
+          <button type="submit" class="ui-button ui-button-outline ui-button-sm" aria-label="Test {{$l.Registry}}">Test</button>
+        </form>{{end}}
+        <form hx-post="/settings/registries/delete" hx-target="#reg-result-{{$i}}" data-ask="Remove login" hx-confirm="Remove the login for {{$l.Registry}}?">
+          <input type="hidden" name="registry" value="{{$l.Registry}}">
+          <button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove {{$l.Registry}}">Remove</button>
+        </form>
+      </div>
+      <div id="reg-result-{{$i}}" role="status" aria-live="polite"></div>{{end}}
+    </article>{{end}}
+    {{range .Without}}{{template "ui/alert" (dict "Level" "waiting" "Text" (printf "Not used on %s" .) "Why" "The agent there has no deploy access." "Attr" (attr "data-reg-without" ""))}}{{end}}
+    {{range .Mirrored}}{{template "ui/alert" (dict "Level" "waiting" "Text" (printf "Docker Hub login not used on %s" .) "Why" "Docker there has registry mirrors, which would see it. Images from Docker Hub are pulled without it." "Attr" (attr "data-reg-mirrored" ""))}}{{end}}
   </section>
+  {{end}}
   {{if not .BrowserSession}}<p class="ui-note">Sign in with a browser session to change logins.</p>
   {{else}}
-  <section class="set-section" aria-labelledby="reg-add">
+  <section aria-labelledby="reg-add">
     <h2 id="reg-add" class="ui-section-title">Add a login</h2>
     {{/* method keeps the password out of the address if htmx has not loaded. */ -}}
-    <form class="ui-form" method="post" hx-post="/settings/registries" hx-target="#reg-add-result">
+    <form method="post" hx-post="/settings/registries" hx-target="#reg-add-result">
       {{template "ui/row" (dict "For" "reg-registry" "Label" "Address")}}
       <input class="ui-input ui-mono" id="reg-registry" name="registry" placeholder="ghcr.io" required maxlength="259" autocomplete="off" autocapitalize="off" spellcheck="false">
       {{template "ui/row-end"}}
-      {{template "ui/row" (dict "For" "reg-user" "Label" "User name")}}
+      {{template "ui/row" (dict "For" "reg-user" "Label" "Username")}}
       <input class="ui-input" id="reg-user" name="username" required maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false">
       {{template "ui/row-end"}}
-      {{template "ui/row" (dict "For" "reg-password" "Label" "Password or token" "Help" "A token that can only read is enough. Saving replaces the login already saved for this address.")}}
+      {{template "ui/row" (dict "For" "reg-password" "Label" "Password or token" "Help" "A token that can only read is enough. It is used only for images of this registry, and not shown again. It replaces the login saved for this address.")}}
       <input class="ui-input" id="reg-password" aria-describedby="reg-password-help" type="password" name="password" required maxlength="4096" autocomplete="new-password">
       {{template "ui/row-end"}}
-      <fieldset class="set-checks ui-form-wide reg-hosts"><legend>Hosts that may use it</legend>
-        <label data-reg-all><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="all_hosts" checked> All, also those added later</label>
+      {{template "ui/row" (dict "For" "reg-hosts" "Group" true "Label" "Hosts that may use it")}}
+      <div class="set-checks reg-hosts" role="group" aria-labelledby="reg-hosts-label">
+        <label data-reg-all><input type="checkbox" class="ui-checkbox" name="all_hosts" checked> All, also those added later</label>
         <p class="set-note" data-reg-own role="status" hidden>This address is another registry on each host, so choose the hosts.</p>
-        {{range .Hosts}}<label class="reg-host"><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="host" value="{{.ID}}"> {{.Name}}{{if .Here}}{{template "ui/here"}}{{end}}</label>{{end}}
-      </fieldset>
-      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Save login</button></div>
-      <div id="reg-add-result" class="ui-form-wide" role="status" aria-live="polite"></div>
+        {{range .Hosts}}<label class="reg-host"><input type="checkbox" class="ui-checkbox" name="host" value="{{.ID}}"> {{.Name}}{{if .Here}}{{template "ui/here"}}{{end}}</label>{{end}}
+      </div>
+      {{template "ui/row-end"}}
+      {{template "ui/save" (dict "Label" "Save login" "Answer" "reg-add-result")}}
     </form>
   </section>
   {{end}}

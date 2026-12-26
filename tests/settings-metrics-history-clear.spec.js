@@ -34,7 +34,7 @@ const noOverflow = async page => expect(await page.evaluate(() => document.docum
 test('a year of history is reviewed, then cleared after confirmation', async ({ browser }) => {
   const { page, context } = await open(browser, '/settings/metrics-history');
   const section = page.locator('#metrics-history-clear-section');
-  await expect(section).toContainText('Clear History');
+  await expect(section).toContainText('Clear history');
   await expect(section.getByLabel('Host')).toContainText('All hosts');
   await section.getByLabel('Older than').selectOption('365');
   await section.getByRole('button', { name: 'Review' }).click();

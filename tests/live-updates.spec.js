@@ -1,9 +1,9 @@
 const {test,expect}=require('@playwright/test');
 const base=process.env.BRINE_FIXTURE_BASE_URL;
-test('Live Updates is a sibling of Appearance; settings persist and reach open stack tabs',async({page,context})=>{
+test('Live updates is a sibling of Appearance; settings persist and reach open stack tabs',async({page,context})=>{
  await page.goto(base+'/settings');
- await page.getByRole('link',{name:'Live Updates',exact:true}).click();
- await expect(page.getByRole('link',{name:'Live Updates',exact:true})).toHaveAttribute('aria-current','page');
+ await page.getByRole('link',{name:'Live updates',exact:true}).click();
+ await expect(page.getByRole('link',{name:'Live updates',exact:true})).toHaveAttribute('aria-current','page');
  const enabled=page.getByLabel('Auto-refresh'), interval=page.getByLabel('Refresh interval');
  await expect(enabled).toBeChecked();await expect(interval).toHaveValue('5');
  await interval.selectOption('30');await enabled.uncheck();await expect(interval).toBeHidden();
@@ -16,7 +16,7 @@ test('Live Updates is a sibling of Appearance; settings persist and reach open s
  await expect(stack.locator('#stack-containers')).toHaveText('Inventory sample 1');
  await stack.clock.fastForward(60000);expect(reads).toBe(1);
  await stack.getByRole('button',{name:'Refresh',exact:true}).click();await expect(stack.locator('#stack-containers')).toHaveText('Inventory sample 2');
- await page.getByRole('button',{name:'Reset live updates'}).click();await expect(interval).toHaveValue('5');
+ await page.getByRole('button',{name:'Reset',exact:true}).click();await expect(interval).toHaveValue('5');
  await expect.poll(()=>stack.evaluate(()=>localStorage.getItem('brine-live-updates'))).toBe(null);
  await stack.clock.runFor(5200);await expect(stack.locator('#stack-containers')).toHaveText('Inventory sample 3');
  await stack.getByRole('tab',{name:'Compose'}).click();await stack.clock.fastForward(10000);expect(reads).toBe(3);

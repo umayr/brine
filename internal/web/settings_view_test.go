@@ -24,7 +24,7 @@ func TestLiveUpdatesPageUsesSwitchAndHidableInterval(t *testing.T) {
 		`id="interval-row"`, `id="refresh-interval"`,
 		`<option value="5">5 seconds</option>`, `id="reset-live-updates"`,
 		`/static/live-updates.js`,
-		`aria-current="page">Live Updates`,
+		`aria-current="page">Live updates`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("live updates page missing %q", want)

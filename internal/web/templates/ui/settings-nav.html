@@ -1,7 +1,7 @@
 {{/* ui/settings-nav: the Settings menu; At is the ID of the current page in settingsPages. */ -}}
-{{define "ui/settings-nav"}}{{template "ui/settings-menu" (settingsMenu .At true .SSO false)}}{{end}}
+{{define "ui/settings-nav"}}{{template "ui/settings-menu" (settingsMenu .At true false)}}{{end}}
 {{/* ui/settings-nav-reader: the sections of an account that is not an owner. */ -}}
-{{define "ui/settings-nav-reader"}}{{template "ui/settings-menu" (settingsMenu .At false false .Person)}}{{end}}
+{{define "ui/settings-nav-reader"}}{{template "ui/settings-menu" (settingsMenu .At false .Person)}}{{end}}
 {{/* ui/settings-menu: on a narrow screen the button opens and closes the menu. */ -}}
 {{define "ui/settings-menu"}}<div class="ui-settings-side">
 <button type="button" class="ui-button ui-settings-toggle" data-settings-menu aria-expanded="false" aria-controls="settings-nav">{{icon "chevron-right"}}Settings</button>

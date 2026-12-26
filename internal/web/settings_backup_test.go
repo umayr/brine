@@ -90,12 +90,12 @@ var backupNow = time.Now().UTC()
 func TestBackupPageUnconfigured(t *testing.T) {
 	hn := newBackupHarness(t, nil)
 	body := hn.do("GET", "/settings/backup", "cookie", false).Body.String()
-	for _, want := range []string{"Backups are off", "--backup-dir", "--backup-keep", "--backup-interval", `aria-current="page">Backup`} {
+	for _, want := range []string{">Off<", "Brine only, not your apps' data.", "--backup-dir", "--backup-keep", "--backup-interval", `aria-current="page">Backup`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	for _, bad := range []string{"Back up now", "Succeeded", "No backups recorded"} {
+	for _, bad := range []string{"Back up now", "Succeeded", "No backups yet"} {
 		if strings.Contains(body, bad) {
 			t.Errorf("unconfigured page shows %q", bad)
 		}
@@ -113,7 +113,7 @@ func TestBackupPageStates(t *testing.T) {
 	t.Run("success lists newest first with schedule and retention", func(t *testing.T) {
 		hn := newBackupHarness(t, &fakeBackup{settings: settings, records: []backup.Record{older, good}})
 		body := hn.do("GET", "/settings/backup", "cookie", false).Body.String()
-		for _, want := range []string{"Succeeded", "Scheduled", "brine-snap-new", "Every day", "Keep 3 verified snapshots", "/srv/backups", "destination is not writable", "Back up now", "Latest attempt", "--restore-drill"} {
+		for _, want := range []string{"Succeeded", "Scheduled", "brine-snap-new", "Every day", "3 snapshots", "/srv/backups", "destination is not writable", "Back up now"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("missing %q", want)
 			}
@@ -128,17 +128,17 @@ func TestBackupPageStates(t *testing.T) {
 	t.Run("empty history is not success", func(t *testing.T) {
 		hn := newBackupHarness(t, &fakeBackup{settings: BackupSettings{Destination: "/d", Keep: 1}})
 		body := hn.do("GET", "/settings/backup", "cookie", false).Body.String()
-		if !strings.Contains(body, "No backup has been recorded yet") || !strings.Contains(body, "Manual only") || strings.Contains(body, "Succeeded") {
+		if !strings.Contains(body, "No backups yet") || !strings.Contains(body, "Manual only") || strings.Contains(body, "Succeeded") {
 			t.Error("empty state wrong")
 		}
 	})
 	t.Run("unreadable history is unavailable, never success or empty", func(t *testing.T) {
 		hn := newBackupHarness(t, &fakeBackup{settings: settings, records: []backup.Record{good}, histErr: errors.New("boom")})
 		body := hn.do("GET", "/settings/backup", "cookie", false).Body.String()
-		if !strings.Contains(body, "History unavailable") || !strings.Contains(body, "Unavailable") {
+		if !strings.Contains(body, "History not readable") {
 			t.Error("unavailable state missing")
 		}
-		for _, bad := range []string{"Succeeded", "No backup has been recorded", "No backups recorded", "brine-snap-new", "boom"} {
+		for _, bad := range []string{"Succeeded", "No backups yet", "brine-snap-new", "boom"} {
 			if strings.Contains(body, bad) {
 				t.Errorf("unavailable page shows %q", bad)
 			}

@@ -47,7 +47,7 @@ test('Alert destinations are added, tested, edited and removed; keys are never s
   await home.getByLabel('Topic address').fill('http://192.168.77.1/alerts');
   await home.getByRole('button', { name: 'Save' }).click();
   await expect(home).toContainText('Enter an https address');
-  await home.getByRole('checkbox', { name: 'It is on this machine or a private network' }).focus();
+  await home.getByRole('checkbox', { name: 'On this machine or a private network' }).focus();
   await page.keyboard.press('Space');
   await Promise.all([page.waitForEvent('load'), home.getByRole('button', { name: 'Save' }).click()]);
   await expect(home).toContainText('http://192.168.77.1/alerts · private network');
@@ -72,5 +72,5 @@ test('Alert destinations are added, tested, edited and removed; keys are never s
     await page.locator('#confirm-modal').getByRole('button', { name: 'Remove destination' }).click();
     await expect(saved.getByRole('article', { name })).toHaveCount(0);
   }
-  await expect(saved).toContainText('No destinations.');
+  await expect(saved).toHaveCount(0);
 });

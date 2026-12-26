@@ -28,11 +28,12 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
   test(`a run is saved, planned and run by keyboard (${theme}, ${width}px)`, async ({ browser }) => {
     const { page, context } = await open(browser, theme, width);
     const name = `evening ${width}`;
-    await page.locator('summary', { hasText: 'New run' }).press('Enter');
+    await page.getByRole('link', { name: 'New run' }).press('Enter');
+    await expect(page.getByRole('link', { name: 'New run' })).toHaveCount(0);
     await page.getByLabel('Name').fill(name);
     await page.getByLabel('Action').selectOption('restart');
     // Ticked in this order, then one is moved by its arrow.
-    const pick = page.getByRole('group', { name: 'Stacks, in the order they run' });
+    const pick = page.getByRole('group', { name: 'Stacks, in order' });
     for (const stack of ['reports', 'shop', 'media']) await pick.getByRole('checkbox', { name: stack, exact: true }).press('Space');
     const up = pick.getByRole('button', { name: 'Move shop up', exact: true });
     await up.press('Enter');
@@ -72,7 +73,7 @@ for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
     await snap(page, `runs-list-${theme}-${width}`);
 
     await page.getByRole('link', { name }).press('Enter');
-    await page.locator('summary', { hasText: 'Edit run' }).press('Enter');
+    await page.getByRole('button', { name: 'Edit run' }).press('Enter');
     await page.getByRole('button', { name: 'Delete run' }).press('Enter');
     await page.locator('#confirm-modal').getByRole('button', { name: 'Delete run' }).press('Enter');
     await expect(page).toHaveURL(new URL('/runs', base).href);

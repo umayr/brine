@@ -1,48 +1,35 @@
 {{template "layout.html" .}}
-{{define "title"}}Metrics History — Brine{{end}}
+{{define "title"}}Metrics history — Brine{{end}}
 {{define "content"}}
-<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "metrics-history" "SSO" .SSO)}}<div class="ui-settings-body">
-  <div class="ui-head"><h1 class="ui-head-title">Metrics History</h1></div>
-  <section class="set-section" aria-labelledby="metrics-history-heading" id="metrics-history">
-    <h2 id="metrics-history-heading" class="ui-section-title">Recording</h2>
-    {{if not .On}}
-      <p><strong>Off.</strong> Host pages chart only what arrives while they are open.</p>
-      <p class="set-lead">Start Brine with <code>--metrics-history-enabled</code> to record the CPU, memory, disk and load of Brine's own host and every connected host once a minute, for the 1 h, 24 h and 7 d charts on each host page. A week of one host takes about 1 MB. It changes only at restart; turning it off keeps what was recorded.</p>
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "metrics-history")}}<div class="ui-settings-body">
+  <div class="ui-head"><h1 class="ui-head-title">Metrics history</h1></div>
+  {{if not .On}}{{template "ui/flag" (dict "Label" "Recording" "Line" "--metrics-history-enabled" "Does" "Records the CPU, memory, disk and load of every host once a minute, for the 1 h, 24 h and 7 d charts on its page. A week of one host takes about 1 MB. Without it, a chart shows only what arrives while its page is open.")}}
+  {{else}}
+  {{if not .Recording}}{{template "ui/alert" (dict "Level" "wrong" "Text" "Not recording" "Why" .Reason "Role" "alert" "Attr" (attr "id" "metrics-history-stopped"))}}{{end}}
+  <dl class="ui-rows" id="metrics-history">
+    <div><dt>File</dt><dd><code>{{.Path}}</code></dd></div>
+    <div><dt>Size</dt><dd id="metrics-history-size">{{if .SizeKnown}}{{.Size}}{{else}}not known{{end}}</dd></div>
+  </dl>
+  <form method="post" action="/settings/metrics-history/keep" id="metrics-history-keep">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    {{template "ui/row" (dict "For" "keep-days" "Label" "Keep history for" "Help" "Older samples are deleted every hour. Empty keeps everything. A week of one host takes about 1 MB, and nothing is recorded while there is no room.")}}
+    <input class="ui-input set-number" id="keep-days" name="days" type="number" min="1" max="{{.MaxDays}}" value="{{with .KeepDays}}{{.}}{{end}}" aria-describedby="keep-days-unit keep-days-help"> <span id="keep-days-unit">days</span>
+    {{template "ui/row-end"}}
+    {{template "ui/save" (dict "Error" .Error "Done" .Done "Title" "Save how long history is kept" "Ask" "Samples older than the days you set are deleted now, and every hour from then on. This cannot be undone.")}}
+  </form>
+  <section aria-labelledby="metrics-history-clear-heading" id="metrics-history-clear-section">
+    <h2 id="metrics-history-clear-heading" class="ui-section-title">Clear history</h2>
+    {{if .ClearError}}{{template "ui/alert" (dict "Level" "unknown" "Text" "History not readable" "Why" .ClearError "Role" "alert")}}
     {{else}}
-      {{if .Recording}}<p><strong>Recording</strong> Brine's own host and every connected host once a minute.</p>
-      {{else}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "metrics-history-stopped"))}}<b>Not recording.</b> <span>{{.Reason}}</span>{{template "ui/alert-end"}}{{end}}
-      <dl class="ui-rows">
-        <div><dt>File</dt><dd><code>{{.Path}}</code></dd></div>
-        <div><dt>Size</dt><dd id="metrics-history-size">{{if .SizeKnown}}{{.Size}}{{else}}<span title="The file could not be read">—</span>{{end}}, about 1 MB a week for each host</dd></div>
-        <div><dt>Backups</dt><dd>Included, copied consistently while Brine records</dd></div>
-      </dl>
-      <p class="set-lead">While the disk is full or a write fails, nothing is recorded, and this page says why. A host that is revoked and paired again starts a new history; its old samples are kept but not shown until cleared below.</p>
-    {{end}}
-  </section>
-  {{if .On}}
-  <section class="set-section" aria-labelledby="metrics-history-keep-heading" id="metrics-history-keep">
-    <h2 id="metrics-history-keep-heading" class="ui-section-title">How long it is kept</h2>
-    {{if .Done}}{{template "ui/okline" .Done}}{{end}}
-    {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-end"}}{{end}}
-    <p class="set-lead" id="keep-days-hint">Older samples are deleted every hour. Empty keeps everything; nothing is recorded while there is no room.</p>
-    <form class="ui-form" method="post" action="/settings/metrics-history/keep">
-      <input type="hidden" name="_csrf" value="{{.CSRF}}">
-      <label for="keep-days">Keep history for</label>
-      <span class="token-days"><input class="ui-input set-days" id="keep-days" name="days" type="number" min="1" max="{{.MaxDays}}" value="{{with .KeepDays}}{{.}}{{end}}" aria-describedby="keep-days-unit keep-days-hint"> <span id="keep-days-unit">days</span></span>
-      <div class="ui-form-actions"><button class="ui-button ui-button-outline" type="submit" data-confirm-title="Save how long history is kept" data-confirm="Samples older than the days you set are deleted now, and every hour from then on. This cannot be undone.">Save</button></div>
+    <form method="get" action="/settings/metrics-history/clear">
+      {{template "ui/row" (dict "For" "clear-host" "Label" "Host" "Help" "A host that was removed and paired again starts a new history. Its old samples stay until they are cleared here.")}}
+      <select class="ui-select" id="clear-host" name="host" aria-describedby="clear-host-help">{{range .Hosts}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "clear-days" "Label" "Older than")}}
+      <select class="ui-select" id="clear-days" name="days">{{range .Ages}}<option value="{{.Value}}"{{if eq .Value "30"}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+      {{template "ui/row-end"}}
+      <div class="ui-save"><button class="ui-button ui-button-outline" type="submit">Review</button></div>
     </form>
-  </section>
-  <section class="set-section" aria-labelledby="metrics-history-clear-heading" id="metrics-history-clear-section">
-    <h2 id="metrics-history-clear-heading" class="ui-section-title">Clear History</h2>
-    <p class="set-lead">Delete the samples older than an age you choose, for one host or all hosts, including hosts that are no longer paired. Nothing is deleted until you confirm the review, which shows the time range, the number of samples and the file's size first.</p>
-    {{if .ClearError}}
-      {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.ClearError}}</span>{{template "ui/alert-end"}}
-    {{else}}
-      <form class="set-actions" method="get" action="/settings/metrics-history/clear">
-        <label class="ui-field"><span class="ui-label-text">Host</span><select class="ui-select" name="host">{{range .Hosts}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
-        <label class="ui-field"><span class="ui-label-text">Older than</span><select class="ui-select" name="days">{{range .Ages}}<option value="{{.Value}}"{{if eq .Value "30"}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
-        <button class="ui-button ui-button-outline" type="submit">Review</button>
-      </form>
     {{end}}
   </section>
   {{end}}

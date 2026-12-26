@@ -10,9 +10,7 @@ test('A registry login is saved, tested, never shown again and removed, by keybo
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL('**/settings/registries');
   const saved = page.getByRole('region', { name: 'Saved' });
-  await expect(saved).toContainText('No logins saved.');
-  // The fixture's engine is one with registry mirrors.
-  await expect(saved).toContainText('A Docker Hub login is not used to pull on');
+  await expect(saved).toHaveCount(0);
 
   const type = async (address, user) => {
     await page.getByLabel('Address', { exact: true }).focus();
@@ -90,5 +88,5 @@ test('A registry login is saved, tested, never shown again and removed, by keybo
     await page.locator('#confirm-modal').getByRole('button', { name: 'Remove login' }).press('Enter');
     await expect(remove).toHaveCount(0);
   }
-  await expect(saved).toContainText('No logins saved.');
+  await expect(saved).toHaveCount(0);
 });

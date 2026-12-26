@@ -7,8 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
@@ -18,7 +16,6 @@ type activityPages struct{ *Handler }
 
 func (h *activityPages) routes(r router) {
 	r.short.Get("/activity", h.activityList)
-	r.short.Get("/activity/{id}", h.activityDetail)
 	r.short.Get("/settings/audit", h.settingsAudit)
 	r.short.Get("/settings/audit/export", h.settingsAuditExport)
 }
@@ -51,15 +48,6 @@ type activitySnapshot struct {
 	Remarks []activitySource
 }
 
-func (s activitySnapshot) source(key string) activitySource {
-	for _, src := range s.Sources {
-		if src.Key == key {
-			return src
-		}
-	}
-	return activitySource{Key: key, State: "unavailable"}
-}
-
 func (h *activityPages) readActivity(ctx context.Context, now time.Time) activitySnapshot {
 	pendingAfter := h.Deploys.PendingAfter()
 	var snap activitySnapshot
@@ -82,7 +70,7 @@ func (h *activityPages) readActivity(ctx context.Context, now time.Time) activit
 			}
 		}
 		if !resolved {
-			snap.Remarks = append(snap.Remarks, activitySource{"webhook-names", "Webhook stack names", "note", "Stack and target names for webhook requests could not be resolved, so those rows show an unknown stack or target and are left out of the stack filter."})
+			snap.Remarks = append(snap.Remarks, activitySource{"webhook-names", "Some names not known", "note", "Stack and target names for webhook requests could not be resolved, so those rows show an unknown stack or target and are left out of the stack filter."})
 		}
 		add(srcWebhooks, "Webhook requests", "ok", "", webhookRecords(reqs, names))
 	}
@@ -120,17 +108,14 @@ type activityChip struct {
 
 type activityPageData struct {
 	pageData
-	Rows                     []activityRecord
-	Filter                   activityFilter
-	Chips                    []activityChip
-	Stacks, Targets          []string
-	Sources, Problems, Notes []activitySource
-	Remarks                  []activitySource
-	Total, Matching          int
-	From, To                 int
-	PageNo, Pages            int
-	PrevHref, NextHref       string
-	ClearHref                string
+	Rows               []activityRecord
+	Filter             activityFilter
+	Chips              []activityChip
+	Stacks, Targets    []string
+	Problems, Remarks  []activitySource
+	Total, Matching    int
+	From, To           int
+	PrevHref, NextHref string
 }
 
 func activityFilterFrom(r *http.Request) activityFilter {
@@ -207,19 +192,14 @@ func (h *activityPages) activityList(w http.ResponseWriter, r *http.Request) {
 		Rows:     matching[start:end], Filter: f, Chips: chips,
 		Stacks:  distinct(snap.Records, func(a activityRecord) string { return a.Stack }),
 		Targets: distinct(snap.Records, func(a activityRecord) string { return a.Target }),
-		Total:   len(snap.Records), Matching: len(matching), From: start + 1, To: end, PageNo: page, Pages: pages,
-		ClearHref: "/activity",
+		Total:   len(snap.Records), Matching: len(matching), From: start + 1, To: end,
 	}
 	if len(matching) == 0 {
 		data.From = 0
 	}
 	for _, s := range snap.Sources {
-		data.Sources = append(data.Sources, s)
-		switch s.State {
-		case "unavailable":
+		if s.State == "unavailable" {
 			data.Problems = append(data.Problems, s)
-		case "off":
-			data.Notes = append(data.Notes, s)
 		}
 	}
 	data.Remarks = snap.Remarks
@@ -229,60 +209,8 @@ func (h *activityPages) activityList(w http.ResponseWriter, r *http.Request) {
 	if page < pages {
 		data.NextHref = "/activity" + f.query(page+1)
 	}
-	w.Header().Set("Cache-Control", "no-store")
+	if r.Header.Get("HX-Request") != "" { // the filter, as it is typed
+		w.Header().Set("HX-Replace-Url", "/activity"+f.query(page))
+	}
 	h.render(w, "activity/index.html", data)
-}
-
-type activityDetailData struct {
-	pageData
-	Crumbs []Crumb
-	Rec    activityRecord
-	Source activitySource
-}
-
-type activityMissingData struct {
-	pageData
-	Crumbs []Crumb
-	Source activitySource
-}
-
-func (h *activityPages) activityDetail(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	r, release, ok := h.activitySession(w, r)
-	if !ok {
-		return
-	}
-	defer release()
-	// Only <kind>-<32 hex> is accepted; nothing else reaches a source.
-	if !validActivityID(id) {
-		http.NotFound(w, r)
-		return
-	}
-	snap := h.readActivity(r.Context(), time.Now().UTC())
-	if r.Context().Err() != nil {
-		return
-	}
-	for _, rec := range snap.Records {
-		if rec.ID == id {
-			w.Header().Set("Cache-Control", "no-store")
-			h.render(w, "activity/detail.html", &activityDetailData{
-				pageData: h.head(r, "activity").under("/activity"),
-				Crumbs:   []Crumb{{Label: "Activity", Href: "/activity"}, {Label: rec.Action + " " + rec.Stack}},
-				Rec:      rec, Source: snap.source(rec.Kind),
-			})
-			return
-		}
-	}
-	// A record whose source could not be read is unavailable, not missing.
-	key := map[byte]string{'w': srcWebhooks, 'd': srcDeploys}[id[0]]
-	if src := snap.source(key); src.State == "unavailable" {
-		w.WriteHeader(http.StatusServiceUnavailable)
-		h.render(w, "activity/missing.html", &activityMissingData{
-			pageData: h.head(r, "activity").under("/activity"),
-			Crumbs:   []Crumb{{Label: "Activity", Href: "/activity"}, {Label: "Unavailable"}},
-			Source:   src,
-		})
-		return
-	}
-	http.NotFound(w, r)
 }

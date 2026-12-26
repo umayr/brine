@@ -2,11 +2,17 @@
 {{define "group-run-links"}}<span class="group-run-links"><a href="/runs?group={{.}}&amp;action=deploy">Plan</a> <a href="/runs?group={{.}}&amp;action=update">Update</a> <a href="/runs?group={{.}}&amp;action=restart">Restart</a> <a href="/runs?group={{.}}&amp;action=stop">Stop</a> <a href="/runs?group={{.}}&amp;action=start">Start</a></span>{{end}}
 
 {{define "group-card"}}
-<article class="set-provider group-card" id="group-{{.ID}}" aria-label="{{.Name}}">
+<article class="set-item group-card" id="group-{{.ID}}" aria-label="{{.Name}}">
   <h3><bdi>{{.Name}}</bdi></h3>
+  <div class="set-item-acts">{{if .Members}}{{template "group-run-links" .ID}}{{end}}
+    <form hx-post="/settings/groups/{{.ID}}/delete" hx-target="#group-{{.ID}}" hx-swap="outerHTML" data-ask="Remove group" hx-confirm="{{.RemoveQuestion}}">
+      <input type="hidden" name="version" value="{{.Version}}">
+      <button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove group {{.Name}}">Remove</button>
+    </form>
+  </div>
   {{with .Note}}<p class="group-note"><bdi>{{.}}</bdi></p>{{end}}
-  {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-end"}}{{end}}
-  <p class="set-note" role="status">{{.Saved}}</p>
+  {{with .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
+  <div role="status">{{with .Saved}}{{template "ui/alert" (dict "Level" "done" "Text" .)}}{{end}}</div>
   {{if .Members}}<ol class="group-members">
     {{range .Members}}<li>
       <span class="group-position">{{.Position}}</span><a href="/stacks/{{.Stack}}">{{.Stack}}</a>
@@ -17,47 +23,50 @@
       </form>
       {{with .Note}}<span class="group-member-note">{{.}}</span>{{end}}
     </li>{{end}}
-  </ol>
-  <p class="group-run">Run: {{template "group-run-links" .ID}}</p>
-  {{else}}<p class="set-empty">No stacks in this group.</p>{{end}}
+  </ol>{{end}}
 
-  <details id="group-choose-{{.ID}}"><summary>Choose stacks</summary>
-    <form hx-post="/settings/groups/{{.ID}}/stacks" hx-target="#group-{{.ID}}" hx-swap="outerHTML">
-      <input type="hidden" name="version" value="{{.Version}}">
-      <fieldset class="set-checks"><legend>Stacks in {{.Name}}</legend>
-        {{range .Members}}<label><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="stack" value="{{.Stack}}" checked> {{.Stack}}</label>{{end}}
-        {{range .Others}}<label><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="stack" value="{{.}}"> {{.}}</label>{{end}}
-      </fieldset>
-      <button type="submit" class="ui-button ui-button-outline ui-button-sm">Save stacks</button>
-    </form>
-  </details>
+  <div>
+  {{template "ui/opens" (dict "ID" (printf "group-choose-%s" .ID) "Text" "Choose stacks" "Open" (not .Members))}}
+  <form id="group-choose-{{.ID}}"{{if .Members}} hidden{{end}} hx-post="/settings/groups/{{.ID}}/stacks" hx-target="#group-{{.ID}}" hx-swap="outerHTML">
+    <input type="hidden" name="version" value="{{.Version}}">
+    <div class="set-checks" role="group" aria-label="Stacks in {{.Name}}">
+      {{range .Members}}<label><input type="checkbox" class="ui-checkbox" name="stack" value="{{.Stack}}" checked> {{.Stack}}</label>{{end}}
+      {{range .Others}}<label><input type="checkbox" class="ui-checkbox" name="stack" value="{{.}}"> {{.}}</label>{{end}}
+    </div>
+    {{template "ui/save" (dict "Label" "Save stacks")}}
+  </form>
+  </div>
 
-  <details id="group-rule-{{.ID}}"><summary>Update rule{{if .Rule}}: {{.RuleForm.Form.Text}}{{else}}: none{{end}}</summary>
-    {{if .RulesOff}}<p class="set-note">{{.RulesOff}}</p>{{end}}
-    <p class="set-note">Each stack in the group has this rule unless it has its own, also one added later. A stack that two groups with a rule hold has none until you choose on its page.</p>
+  <div>
+  {{template "ui/opens-start" (dict "ID" (printf "group-rule-%s" .ID))}}<span>Update rule{{if .Rule}}: {{.RuleForm.Form.Text}}{{end}}</span></button>
+  <div id="group-rule-{{.ID}}" hidden>
+    {{if .RulesOff}}{{template "ui/alert" (dict "Level" "waiting" "Text" .RulesOff)}}{{end}}
+    <p>Each stack in the group has this rule unless it has its own, also one added later. A stack that two groups with a rule hold has none until you choose on its page.</p>
     <form class="group-rule" hx-post="/settings/groups/{{.ID}}/rule" hx-target="#group-{{.ID}}" hx-swap="outerHTML">
       <input type="hidden" name="version" value="{{.Version}}">
       {{template "ui/update-rule-fields" .RuleForm}}
-      <div class="set-actions-inline">
-        <button type="submit" class="ui-button ui-button-outline ui-button-sm">Save rule</button>
-        {{if .Rule}}<button type="submit" name="off" value="1" class="ui-button ui-button-ghost ui-button-sm" formnovalidate>Remove rule</button>{{end}}
+      <div class="ui-actions">
+        <button type="submit" class="ui-button ui-button-primary">Save rule</button>
+        {{if .Rule}}<button type="submit" name="off" value="1" class="ui-button ui-button-ghost" formnovalidate>Remove rule</button>{{end}}
       </div>
     </form>
-  </details>
+  </div>
+  </div>
 
-  <details id="group-name-{{.ID}}"><summary>Name and note</summary>
-    <form class="ui-form" hx-post="/settings/groups/{{.ID}}" hx-target="#group-{{.ID}}" hx-swap="outerHTML">
-      <input type="hidden" name="version" value="{{.Version}}">
-      <label for="group-{{.ID}}-name">Name</label>
-      <input class="ui-input" id="group-{{.ID}}-name" name="name" value="{{.Name}}" maxlength="60" required autocomplete="off">
-      <label for="group-{{.ID}}-note">Note</label>
-      <textarea class="ui-textarea" id="group-{{.ID}}-note" name="note" rows="2" maxlength="300">{{.Note}}</textarea>
-      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Save</button></div>
-    </form>
-  </details>
-  <form hx-post="/settings/groups/{{.ID}}/delete" hx-target="#group-{{.ID}}" hx-swap="outerHTML" data-ask="Remove group" hx-confirm="{{.RemoveQuestion}}">
+  <div>
+  {{template "ui/opens" (dict "ID" (printf "group-name-%s" .ID) "Text" "Name and note")}}
+  <form id="group-name-{{.ID}}" hidden hx-post="/settings/groups/{{.ID}}" hx-target="#group-{{.ID}}" hx-swap="outerHTML">
     <input type="hidden" name="version" value="{{.Version}}">
-    <button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove group {{.Name}}">Remove group</button>
+    {{template "group-name" (dict "ID" (printf "group-%s" .ID) "Name" .Name "Note" .Note)}}
+    {{template "ui/save" (dict)}}
   </form>
+  </div>
 </article>
 {{end}}
+{{/* group-name: the rows of a group's form. ID, Name, Note. */ -}}
+{{define "group-name"}}{{template "ui/row" (dict "For" (printf "%s-name" .ID) "Label" "Name")}}
+<input class="ui-input" id="{{.ID}}-name" name="name" value="{{.Name}}" maxlength="60" required autocomplete="off">
+{{template "ui/row-end"}}
+{{template "ui/row" (dict "For" (printf "%s-note" .ID) "Label" "Note")}}
+<textarea class="ui-textarea" id="{{.ID}}-note" name="note" rows="2" maxlength="300" placeholder="Optional">{{.Note}}</textarea>
+{{template "ui/row-end"}}{{end}}

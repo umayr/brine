@@ -1,72 +1,65 @@
 {{template "layout.html" .}}
 {{define "title"}}Backup — Brine{{end}}
 {{define "content"}}
-<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "backup" "SSO" .SSO)}}<div class="ui-settings-body">
-<div class="bak">
-  <div class="ui-head"><h1 class="ui-head-title">Backup</h1></div>
-  <p class="set-lead">Snapshots of Brine's own state: stacks, history, targets and keys. Workloads, volumes and databases of your stacks are not included.</p>
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "backup")}}<div class="ui-settings-body">
+  <div class="ui-head"><h1 class="ui-head-title">Backup</h1>{{if .Configured}}<span class="ui-head-spacer"></span>
+    <form method="post" action="/settings/backup/run" hx-post="/settings/backup/run" hx-target="#backup-result" hx-swap="innerHTML" hx-disabled-elt="find button">
+      <input type="hidden" name="_csrf" value="{{.CSRF}}">
+      <button class="ui-button ui-button-primary" type="submit" data-palette-action="Back up now"{{if not .CanRun}} disabled aria-describedby="backup-disabled"{{end}}>Back up now</button>
+    </form>{{end}}</div>
+  <p>Brine only, not your apps' data.</p>
   {{if not .Configured}}
-  {{template "ui/empty" (dict "Title" "Backups are off" "Icon" "archive" "Text" "Start Brine with --backup-dir (an absolute private directory) and --backup-keep to enable snapshots. Add --backup-interval for a schedule; without it backups run only when started here or through the API.")}}
+  {{template "ui/flag" (dict "Label" "Backups" "Line" "--backup-dir /srv/brine-backups --backup-keep 7 --backup-interval 24h" "Does" "Snapshots of Brine's own state: stacks, history, hosts and keys. The folder is an absolute path that only Brine can read. Without an interval, a backup runs only when it is started here or through the API.")}}
   {{else}}
+  {{if not .CanRun}}<p class="ui-note" id="backup-disabled">{{.DisabledReason}}</p>{{end}}
+  <div id="backup-result" role="status" aria-live="polite">{{with .Outcome}}<div id="backup-outcome">{{if eq .Tone "ok"}}{{template "ui/okline" (printf "%s. %s" .Title .Text)}}{{else}}{{template "ui/alert-open" (dict "Level" (noticeLevel .Tone .Title))}}<b>{{.Title}}</b>{{template "ui/alert-more"}}<p>{{.Text}}</p>{{template "ui/alert-end"}}{{end}}</div>{{end}}</div>
   <dl class="ui-rows">
-    <div><dt>Latest attempt</dt><dd>
-      {{if .Unavailable}}{{template "ui/state" (dict "Tone" "unknown" "Label" "Unavailable")}} The history could not be read. No result is assumed.
-      {{else if .Last}}{{with .Last}}{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span> · {{.Trigger}}{{with .Snapshot}} · <code>{{.}}</code>{{end}}{{with .Reason}}<br><span class="bak-reason">{{.}}</span>{{end}}{{end}}
-      {{else}}No backup has been recorded yet.{{end}}
-    </dd></div>
-    <div><dt>Schedule</dt><dd>{{.Schedule}}</dd></div>
-    <div><dt>Retention</dt><dd>Keep {{.Settings.Keep}} verified snapshot{{if ne .Settings.Keep 1}}s{{end}}</dd></div>
-    <div><dt>Destination</dt><dd><code>{{.Settings.Destination}}</code></dd></div>
+    <div><dt>Folder</dt><dd><code>{{.Settings.Destination}}</code></dd></div>
+    <div><dt>Runs</dt><dd>{{.Schedule}}</dd></div>
+    <div><dt>Keeps</dt><dd>{{.Settings.Keep}} snapshot{{if ne .Settings.Keep 1}}s{{end}}</dd></div>
   </dl>
-  <form class="set-actions" method="post" action="/settings/backup/run" hx-post="/settings/backup/run" hx-target="#backup-result" hx-swap="innerHTML" hx-disabled-elt="find button">
-    <input type="hidden" name="_csrf" value="{{.CSRF}}">
-    <button class="ui-button ui-button-outline" type="submit" data-palette-action="Back up now"{{if not .CanRun}} disabled aria-describedby="backup-disabled"{{end}}>{{icon "archive"}}<span>Back up now</span></button>
-    {{if not .CanRun}}<span class="set-note" id="backup-disabled">{{.DisabledReason}}</span>{{end}}
-  </form>
-  <div id="backup-result" role="status" aria-live="polite">{{with .Outcome}}{{if eq .Tone "ok"}}<div id="backup-outcome">{{template "ui/okline" (printf "%s. %s" .Title .Text)}}</div>{{else}}{{template "ui/alert-open" (dict "Level" (noticeLevel .Tone .Title) "Attr" (attr "id" "backup-outcome"))}}<b>{{.Title}}</b>{{template "ui/alert-more"}}<p>{{.Text}}</p>{{template "ui/alert-end"}}{{end}}{{end}}</div>
-
   <h2 class="ui-section-title">History</h2>
   {{if .Unavailable}}
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<b>History unavailable</b>{{template "ui/alert-more"}}<span>The recorded outcomes could not be read. Snapshots may exist at the destination; none is reported here.</span><a class="ui-button ui-button-outline ui-button-sm" href="/settings/backup">Retry</a>{{template "ui/alert-end"}}
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}{{template "ui/opens" (dict "ID" "backup-unreadable" "Text" "History not readable")}}{{template "ui/alert-buttons"}}<a class="ui-button ui-button-outline ui-button-sm" href="/settings/backup">Retry</a>{{template "ui/alert-more" "backup-unreadable"}}<p>Whether the last backup worked is not known. Snapshots may be in the folder.</p>{{template "ui/alert-end"}}
   {{else if not .Rows}}
-  {{template "ui/empty" (dict "Title" "No backups recorded" "Icon" "archive" "Text" "Use Back up now, or wait for the schedule, to take the first snapshot.")}}
+  {{template "ui/empty" (dict "Title" "No backups yet" "Icon" "archive")}}
   {{else}}
-  <table class="ui-table ui-table-cards bak-table" aria-label="Backup history, newest first">
-    <thead><tr><th>When</th><th>Result</th><th>Trigger</th><th>Snapshot</th></tr></thead>
+  <table class="ui-table ui-table-cards" aria-label="Backup history, newest first">
+    <thead><tr><th>When</th><th>Result</th><th>Started</th><th>Snapshot</th></tr></thead>
     <tbody>
     {{range .Rows}}
       <tr class="ui-row" data-row>
-        <td class="ui-cell-name"><span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></td>
-        <td class="ui-cell-state">{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}</td>
-        <td class="ui-cell-muted" data-l="Trigger">{{.Trigger}}</td>
-        <td class="ui-cell-muted bak-snap" data-l="">{{with .Snapshot}}<code>{{.}}</code>{{else}}No snapshot{{end}}{{with .Reason}}<div class="ui-cell-sub bak-reason">{{.}}</div>{{end}}</td>
+        <td class="ui-cell-name">{{template "stack-time" .At}}</td>
+        <td class="ui-cell-state">{{template "ui/state" (dict "Tone" .Tone "Label" .Label "Quiet" true)}}</td>
+        <td class="ui-cell-muted" data-l="Started">{{.Trigger}}</td>
+        <td class="ui-cell-muted set-who">{{with .Snapshot}}<code>{{.}}</code>{{end}}{{with .Reason}}<div class="ui-cell-sub">{{.}}</div>{{end}}</td>
       </tr>
     {{end}}
     </tbody>
   </table>
   {{end}}
-  <p class="set-note bak-foot">Restore drill: run <code>brine --restore-drill &lt;snapshot&gt; --restore-drill-dir &lt;empty-dir&gt;</code> from the command line; it is not available in the browser. See <code>docs/control-plane-recovery.md</code>.</p>
   {{end}}
-</div>
 {{with .Destinations}}
-<section class="set-section dest-list" aria-labelledby="dest-title">
+<section aria-labelledby="dest-title">
   <h2 id="dest-title" class="ui-section-title">Destinations for stacks</h2>
-  <p class="set-lead">Where the <code>restic</code> and <code>rclone</code> blocks of a stack file send snapshots and backups. Choose one on a stack's Backups tab. Changing a destination here changes no stack: choose it on the stack again.</p>
-  {{if .Unavailable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The destinations cannot be read.</span>{{template "ui/alert-end"}}
+  {{if .Unavailable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Destinations not readable" "Role" "alert")}}
   {{else}}
-    {{if .UsesUnknown}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>Some stacks' variables cannot be read, so which stacks use a destination is not fully known.</span>{{template "ui/alert-end"}}{{end}}
-    {{range $i, $d := .List}}<article class="set-provider" data-destination="{{$d.Name}}">
+    {{if .UsesUnknown}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Use not fully known" "Why" "Some stacks' variables cannot be read, so a stack that uses a destination may be missing here." "Role" "status")}}{{end}}
+    {{range $i, $d := .List}}{{$edit := printf "dest-%d-edit" $i}}{{$keys := printf "dest-%d-secrets" $i}}<article class="set-item" data-destination="{{$d.Name}}">
       <h3>{{$d.Name}}</h3>
       <p>{{$d.Kind}} · <code class="stack-break">{{$d.Address}}</code> · keeps {{$d.Keep}} · reads back every {{$d.ReadDays}} day{{if ne $d.ReadDays 1}}s{{end}}</p>
-      <ul class="set-note">{{range $d.Secrets}}<li>Secret <code>{{.Name}}</code>: {{.From}}</li>{{end}}</ul>
-      <p class="set-note" data-destination-uses>{{if $d.Stacks}}Used by {{range $n, $s := $d.Stacks}}{{if $n}}, {{end}}<a href="/stacks/{{$s}}#backups">{{$s}}</a>{{end}}.{{else if $.Destinations.UsesUnknown}}Stacks that use it: unknown.{{else}}No stack uses it.{{end}}</p>
-      {{if $.Destinations.BrowserSession}}<details class="dest-change"><summary class="ui-button ui-button-outline ui-button-sm" aria-label="Change {{$d.Name}}">Change</summary>{{template "destination-form" $d.Form}}</details>
-      <form class="set-actions-inline" hx-post="/settings/backup/destinations/delete" hx-target="#dest-result-{{$i}}" data-ask="Remove destination" hx-confirm="Remove the destination {{$d.Name}}? Stacks keep the variables and secrets it gave them, and nothing stored there is deleted.">
-        <input type="hidden" name="name" value="{{$d.Name}}">
-        <button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove {{$d.Name}}">Remove</button>
-      </form>
-      <div id="dest-result-{{$i}}" role="status" aria-live="polite"></div>{{end}}
-    </article>{{else}}<p class="set-empty">No destinations saved.</p>{{end}}
+      {{if $.Destinations.BrowserSession}}<div class="set-item-acts">
+        <button type="button" class="ui-button ui-button-outline ui-button-sm" data-opens aria-expanded="false" aria-controls="{{$edit}}" aria-label="Change {{$d.Name}}">Change</button>
+        <form hx-post="/settings/backup/destinations/delete" hx-target="#dest-result-{{$i}}" data-ask="Remove destination" hx-confirm="Remove the destination {{$d.Name}}? Stacks keep the variables and secrets it gave them, and nothing stored there is deleted.">
+          <input type="hidden" name="name" value="{{$d.Name}}">
+          <button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove {{$d.Name}}">Remove</button>
+        </form>
+      </div>{{end}}
+      <p data-destination-uses>{{if $d.Stacks}}Used by {{range $n, $s := $d.Stacks}}{{if $n}}, {{end}}<a href="/stacks/{{$s}}#backups">{{$s}}</a>{{end}}{{else if $.Destinations.UsesUnknown}}Use not known{{end}}</p>
+      {{if $d.Secrets}}<div>{{template "ui/opens" (dict "ID" $keys "Text" (printf "%d secret%s" (len $d.Secrets) (or (and (ne (len $d.Secrets) 1) "s") "")))}}<ul id="{{$keys}}" hidden>{{range $d.Secrets}}<li><code>{{.Name}}</code>: {{.From}}</li>{{end}}</ul></div>{{end}}
+      {{if $.Destinations.BrowserSession}}<div id="dest-result-{{$i}}" role="status" aria-live="polite"></div>
+      <div id="{{$edit}}" hidden>{{template "destination-form" $d.Form}}</div>{{end}}
+    </article>{{end}}
     {{if .BrowserSession}}<h2 class="ui-section-title">Add a destination</h2>{{template "destination-form" .Add}}
     {{else}}<p class="ui-note">Sign in with a browser session to change destinations.</p>{{end}}
   {{end}}
@@ -74,35 +67,36 @@
 {{end}}
 </div></div>
 {{end}}
-{{define "destination-form"}}{{$f := .}}{{$d := .Destination}}
-<form class="ui-form" method="post" hx-post="/settings/backup/destinations" hx-target="#dest-{{.ID}}-result">
-  <label for="dest-{{.ID}}-name">Name</label>
-  <input class="ui-input ui-mono" id="dest-{{.ID}}-name" name="name" value="{{$d.Name}}"{{if $d.Name}} readonly{{end}} required maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false">
-  <label for="dest-{{.ID}}-kind">Kind</label>
-  <select class="ui-select" id="dest-{{.ID}}-kind" name="kind"><option value="restic"{{if eq $d.Kind "restic"}} selected{{end}}>restic</option><option value="rclone"{{if eq $d.Kind "rclone"}} selected{{end}}>rclone</option></select>
-  <label for="dest-{{.ID}}-address">Address</label>
-  <input class="ui-input ui-mono" id="dest-{{.ID}}-address" name="address" value="{{$d.Address}}" required maxlength="1024" placeholder="rest:https://nas:8000/app or remote:path" autocomplete="off" autocapitalize="off" spellcheck="false">
-  <p class="ui-form-hint">No password in it: restic takes it from a secret, and rclone's remote is in its settings file.</p>
-  <label for="dest-{{.ID}}-keep">Keep</label>
-  <input class="ui-input" type="number" id="dest-{{.ID}}-keep" name="keep" value="{{$d.Keep}}" min="1" max="1000" required>
-  <label for="dest-{{.ID}}-read">Read back every (days)</label>
-  <input class="ui-input" type="number" id="dest-{{.ID}}-read" name="read_days" value="{{$d.ReadDays}}" min="1" max="3650" required>
-  <fieldset class="ui-form-wide dest-secrets"><legend>Secret references</legend>
-    <p class="set-note">The restic password, or the <code>rclone.conf</code> file. Leave the connection empty to type the value on each stack. References only: Brine reads the value when it writes the stack's secret file.</p>
-    {{if not $f.Connections}}<p class="set-note">No secret providers are configured, so values are typed on each stack.</p>{{end}}
-    {{range $i, $c := $f.Rows}}
-      {{if eq $i 1}}<details class="dest-more"{{if $c.Variable}} open{{end}}><summary>Environment variables for restic, such as <code>AWS_SECRET_ACCESS_KEY</code></summary>{{end}}
-      <div class="dest-row" role="group" aria-label="{{if $i}}Environment variable {{$i}}{{else}}Password or settings file{{end}}">
-        {{if $i}}<label class="ui-field"><span class="ui-label-text">Variable</span><input class="ui-input ui-mono" name="variable" value="{{$c.Variable}}" maxlength="56" autocomplete="off" spellcheck="false"></label>{{else}}<input type="hidden" name="variable" value="">{{end}}
-        <label class="ui-field"><span class="ui-label-text">Connection</span><select class="ui-select" name="connection"><option value="">Typed on each stack</option>{{range $f.Connections}}<option value="{{.ID}}"{{if eq .ID $c.Connection}} selected{{end}}>{{.ID}} — {{.Kind}}</option>{{end}}</select></label>
-        <label class="ui-field"><span class="ui-label-text">Vault path or Infisical folder</span><input class="ui-input ui-mono" name="path" value="{{or $c.Path $c.Folder}}" autocomplete="off" spellcheck="false"></label>
-        <label class="ui-field"><span class="ui-label-text">Property or key</span><input class="ui-input ui-mono" name="key" value="{{$c.Key}}" autocomplete="off" spellcheck="false"></label>
-        <label class="ui-field"><span class="ui-label-text">Version</span><input class="ui-input ui-mono" name="version" value="{{if $c.Version}}{{$c.Version}}{{end}}" inputmode="numeric" placeholder="current"></label>
-      </div>
-    {{end}}
-    </details>
-  </fieldset>
-  <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Save destination</button></div>
-  <div id="dest-{{.ID}}-result" class="ui-form-wide" role="status" aria-live="polite"></div>
+{{define "destination-form"}}{{$f := .}}{{$d := .Destination}}{{$id := printf "dest-%s" .ID}}{{$more := printf "%s-more" $id}}
+<form method="post" hx-post="/settings/backup/destinations" hx-target="#{{$id}}-result">
+  {{template "ui/row" (dict "For" (printf "%s-name" $id) "Label" "Name" "Help" (or (and $d.Name "A change here changes no stack: choose the destination on the stack again.") "The restic and rclone blocks of a stack file send their snapshots and backups here, once you choose it on the stack's Backups tab."))}}
+  <input class="ui-input ui-mono" id="{{$id}}-name" name="name" value="{{$d.Name}}"{{if $d.Name}} readonly{{end}} required maxlength="63" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="{{$id}}-name-help">
+  {{template "ui/row-end"}}
+  {{template "ui/row" (dict "For" (printf "%s-kind" $id) "Label" "Kind")}}
+  <select class="ui-select" id="{{$id}}-kind" name="kind"><option value="restic"{{if eq $d.Kind "restic"}} selected{{end}}>restic</option><option value="rclone"{{if eq $d.Kind "rclone"}} selected{{end}}>rclone</option></select>
+  {{template "ui/row-end"}}
+  {{template "ui/row" (dict "For" (printf "%s-address" $id) "Label" "Address" "Help" "No password in it: restic takes it from a secret, and rclone's remote is in its settings file.")}}
+  <input class="ui-input ui-mono" id="{{$id}}-address" name="address" value="{{$d.Address}}" required maxlength="1024" placeholder="rest:https://nas:8000/app or remote:path" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="{{$id}}-address-help">
+  {{template "ui/row-end"}}
+  {{template "ui/row" (dict "For" (printf "%s-keep" $id) "Label" "Keep")}}
+  <input class="ui-input set-number" type="number" id="{{$id}}-keep" name="keep" value="{{$d.Keep}}" min="1" max="1000" required>
+  {{template "ui/row-end"}}
+  {{template "ui/row" (dict "For" (printf "%s-read" $id) "Label" "Read back every")}}
+  <input class="ui-input set-number" type="number" id="{{$id}}-read" name="read_days" value="{{$d.ReadDays}}" min="1" max="3650" required aria-describedby="{{$id}}-read-unit"> <span id="{{$id}}-read-unit">days</span>
+  {{template "ui/row-end"}}
+  {{template "ui/row" (dict "For" (printf "%s-secrets" $id) "Group" true "Label" "Password or settings file" "Help" (printf "The restic password, or the rclone.conf file. It is typed on each stack, or read from a secret provider when Brine writes the stack's secret file.%s" (or (and $f.Connections "") " No provider is set up under Secrets.")))}}
+  {{range $i, $c := $f.Rows}}
+    {{if eq $i 1}}{{template "ui/opens" (dict "ID" $more "Text" "Environment variables for restic" "Open" $c.Variable)}}<div id="{{$more}}"{{if not $c.Variable}} hidden{{end}}>{{end}}
+    <div class="dest-row" role="group" aria-label="{{if $i}}Environment variable {{$i}}{{else}}Password or settings file{{end}}">
+      {{if $i}}<label class="ui-field"><span class="ui-label-text">Variable</span><input class="ui-input ui-mono" name="variable" value="{{$c.Variable}}" maxlength="56" placeholder="AWS_SECRET_ACCESS_KEY" autocomplete="off" spellcheck="false"></label>{{else}}<input type="hidden" name="variable" value="">{{end}}
+      <label class="ui-field"><span class="ui-label-text">Connection</span><select class="ui-select" name="connection"><option value="">Typed on each stack</option>{{range $f.Connections}}<option value="{{.ID}}"{{if eq .ID $c.Connection}} selected{{end}}>{{.ID}} — {{.Kind}}</option>{{end}}</select></label>
+      <label class="ui-field"><span class="ui-label-text">Vault path or Infisical folder</span><input class="ui-input ui-mono" name="path" value="{{or $c.Path $c.Folder}}" autocomplete="off" spellcheck="false"></label>
+      <label class="ui-field"><span class="ui-label-text">Property or key</span><input class="ui-input ui-mono" name="key" value="{{$c.Key}}" autocomplete="off" spellcheck="false"></label>
+      <label class="ui-field"><span class="ui-label-text">Version</span><input class="ui-input ui-mono" name="version" value="{{if $c.Version}}{{$c.Version}}{{end}}" inputmode="numeric" placeholder="current"></label>
+    </div>
+  {{end}}
+  </div>
+  {{template "ui/row-end"}}
+  {{template "ui/save" (dict "Label" "Save destination" "Answer" (printf "%s-result" $id))}}
 </form>
 {{end}}

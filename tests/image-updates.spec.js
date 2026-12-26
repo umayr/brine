@@ -55,7 +55,8 @@ test('checks can be turned off and on by keyboard', async ({ page }, info) => {
   for (const on of [false, true]) {
     await toggle.focus();
     await page.keyboard.press('Space');
-    await expect(page.locator('#image-updates-status')).toHaveText('Saved.');
+    await page.getByRole('button', { name: 'Save', exact: true }).press('Enter');
+    await expect(page.locator('#updates-result')).toContainText('Saved.');
     await page.reload();
     await expect(toggle).toBeChecked({ checked: on });
   }

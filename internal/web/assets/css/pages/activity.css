@@ -1,24 +1,8 @@
-/* Activity list and detail. Reuses the inventory list layout (.inv). */
-.activity { min-width: 0; }
-p.activity-lede { margin: 0 0 var(--space-4); max-width: var(--width-text); }
-.activity-toolbar .ui-filter { min-width: 18rem; }
-.activity-select select { height: var(--control-height-sm); max-width: 14rem; padding: 0 var(--space-2); background: var(--surface-panel); color: var(--text-default); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-control); }
+/* Lists of records, newest first: Activity, the audit log and runs. A line opens to the record. */
+.record-lines { --lines-figs: auto auto auto; }
+.record-lines .ui-lines-num { overflow: visible; }
+.record-lines + .record-pages { margin-top: var(--space-4); }
+@media (max-width: 680px) { .record-lines { --lines-figs: auto; } }
+.record-pages { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); color: var(--text-dim); font-size: var(--font-size-sm); }
 .activity-chips { flex-wrap: wrap; margin-bottom: var(--space-3); }
 .activity-chips a.ui-chip { display: inline-flex; align-items: center; text-decoration: none; }
-.activity-table .ui-cell-name { white-space: normal; overflow-wrap: anywhere; }
-.activity-table .ui-cell-name .ui-cell-sub { display: block; }
-.activity-table td { overflow-wrap: anywhere; }
-.activity-table tr[hidden] { display: none; }
-.activity-empty { text-align: center; padding: var(--space-6) var(--space-4); }
-.activity-sources { margin-top: var(--space-4); }
-.activity-sources ul { margin: var(--space-2) 0; padding-left: var(--space-4); }
-.activity-detail { min-width: 0; }
-.activity-detail .ui-statusline { align-items: center; }
-.activity-fields { margin-bottom: var(--space-4); }
-.activity-links { margin: 0 0 var(--space-4); padding-left: var(--space-4); }
-.activity-links li { margin-bottom: var(--space-2); }
-@media (max-width: 680px) {
-  .activity-toolbar .ui-filter { min-width: 0; flex: 1 1 100%; }
-  .activity-select { flex: 1 1 40%; }
-  .activity-select select { width: 100%; max-width: none; }
-}

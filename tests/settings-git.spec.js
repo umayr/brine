@@ -56,7 +56,7 @@ test('Git credentials are saved, never shown again, and removed', async ({ page 
     await page.locator('#confirm-modal').getByRole('button', { name: 'Remove credential' }).click();
     await expect(page.getByRole('button', { name: `Remove git.example.test ${kind}` })).toHaveCount(0);
   }
-  await expect(saved).toContainText('No credentials saved.');
+  await expect(saved).toHaveCount(0);
 
   // The defaults for new repositories, and back again: others use this server.
   const defaults = page.getByRole('region', { name: 'New repositories and Git stacks' });
@@ -87,12 +87,12 @@ test('Git credentials are saved, never shown again, and removed', async ({ page 
 test('A Git push trigger shows what to paste into the forge', async ({ page }) => {
   await signIn(page, '/settings/webhooks');
   await page.goto(`${root}/settings/webhooks#incoming`);
-  await page.getByRole('button', { name: '+ Create trigger' }).click();
+  await page.getByRole('button', { name: 'Add trigger' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Forge push');
-  await page.getByLabel('Allowed action').selectOption({ label: 'Git push' });
-  await expect(page.locator('#hooks-permission')).toContainText('Git auto-deploy');
-  await expect(page.getByLabel('Local time')).toBeHidden();
-  await page.getByRole('button', { name: 'Review trigger' }).click();
+  await page.getByLabel('Action', { exact: true }).selectOption({ label: 'Git push' });
+  await expect(page.getByLabel('Daily at')).toBeHidden();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText('Git auto-deploy');
   await page.getByRole('button', { name: 'Save trigger' }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('heading', { name: 'Add this webhook to your forge' })).toBeVisible();
@@ -103,13 +103,14 @@ test('A Git push trigger shows what to paste into the forge', async ({ page }) =
   await expect(page.locator('#hooks-view')).toContainText('Git push');
 
   // No end date by default; one can be set and taken away again.
-  const row = page.getByRole('row', { name: /^Forge push/ });
-  await expect(row).toContainText('Never');
-  for (const [date, shown] of [['2090-01-01T00:00', '2089|2090'], ['', 'Never']]) {
+  const row = page.getByRole('article', { name: 'Forge push' });
+  await expect(row).not.toContainText('Ends');
+  for (const [date, ends] of [['2090-01-01T00:00', true], ['', false]]) {
     await row.getByRole('button', { name: 'Edit' }).click();
-    await page.getByLabel('End date', { exact: true }).fill(date);
-    await page.getByRole('button', { name: 'Review trigger' }).click();
+    await page.getByLabel('Ends', { exact: true }).fill(date);
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByRole('button', { name: 'Save trigger' }).click();
-    await expect(row).toContainText(new RegExp(shown));
+    if (ends) await expect(row).toContainText(/Ends .*20(89|90)/);
+    else await expect(row).not.toContainText('Ends');
   }
 });

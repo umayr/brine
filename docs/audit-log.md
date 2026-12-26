@@ -4,7 +4,8 @@ Brine records every state-changing request (POST, PUT, PATCH, DELETE), refused
 ones included. The one exception is the editor's
 [check while typing](editor.md#checks): an accepted one is not recorded. It is always on. Read and export it under **Settings → Audit log**
 (owner session or API token; `GET /settings/audit/export` gives JSON lines).
-Filter by actor, action, object, host, stack or revision.
+Filter by actor, action, object, host, stack or revision; an entry opens to all
+that was recorded.
 
 ## Fields
 

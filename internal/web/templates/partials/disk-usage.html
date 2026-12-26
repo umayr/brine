@@ -43,7 +43,7 @@
 {{define "disk-name"}}<span class="disk-name">{{if .Names}}{{index .Names 0}}{{else}}untagged {{shortImage .ID}}{{end}}</span>{{end}}
 
 {{define "disk-choice"}}{{with .Image}}<label class="disk-choice">
-  <input type="checkbox" name="image" value="{{.ID}}"{{if $.Checked}} checked{{end}}>
+  <input type="checkbox" class="ui-checkbox" name="image" value="{{.ID}}"{{if $.Checked}} checked{{end}}>
   {{template "disk-name" .}}
   <span class="disk-size">{{formatBytes .Size}}</span>
 </label>{{end}}{{end}}

@@ -119,7 +119,7 @@ since they are named for the app. Confirming does nothing to them.
 
 ### What these stacks start with
 
-**Settings → General → Apps brought in** holds whether an automatic deploy that
+**Settings → General → Stacks made from running apps** holds whether an automatic deploy that
 fails is [rolled back](going-back.md#rollback) (on) and an
 [update rule](#updates-by-themselves) (off: nothing changes by itself). The review
 shows the same choice, and changes there are for those stacks only.

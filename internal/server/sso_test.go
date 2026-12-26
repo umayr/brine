@@ -20,7 +20,7 @@ import (
 )
 
 var providerRoutes = []string{
-	"GET /login/oidc", "GET /login/oidc/callback", "GET /settings/people",
+	"GET /login/oidc", "GET /login/oidc/callback",
 	"POST /settings/people/disable", "POST /settings/people/enable", "POST /settings/people/remove", "POST /settings/people/remove-waiting", "POST /settings/people/role",
 }
 
@@ -153,14 +153,19 @@ func TestProviderRoutesExistOnlyWithAProvider(t *testing.T) {
 	if strings.Contains(w.Body.String(), "/login/oidc") {
 		t.Fatal("a provider button without a provider")
 	}
-	for _, path := range []string{"/settings", "/settings/tokens"} {
-		r := fixtureRequest(http.MethodGet, path, "")
-		r.AddCookie(plain.owner.cookie)
-		w := httptest.NewRecorder()
-		plain.s.router.ServeHTTP(w, r)
-		if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "/settings/people") {
-			t.Fatal(path, w.Code, "offers People")
+	// People then lists the owner, and says how others get in.
+	r := fixtureRequest(http.MethodGet, "/settings/people", "")
+	r.AddCookie(plain.owner.cookie)
+	w = httptest.NewRecorder()
+	plain.s.router.ServeHTTP(w, r)
+	page := w.Body.String()
+	for _, want := range []string{"Local password", `aria-controls="let-in"`, "--oidc-issuer"} {
+		if w.Code != http.StatusOK || !strings.Contains(page, want) {
+			t.Error(w.Code, "People lacks", want)
 		}
+	}
+	if strings.Contains(page, "not readable") || strings.Contains(page, `action="/settings/people/`) {
+		t.Error("without a provider People is unreadable, or offers a change")
 	}
 }
 
