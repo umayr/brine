@@ -9,6 +9,8 @@
 .ui-field-row-control { grid-area: 1 / 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
 /* A field with buttons of its own keeps them on its line. */
 .ui-field-row-control > .ui-input:has(~ .ui-button) { flex: 1 1 9rem; width: auto; }
+/* What opens in a control stands under the words that open it. */
+.ui-field-row-control > .ui-opens ~ div { flex: 1 1 100%; }
 .ui-field-row-help, .ui-field-row-wrong { grid-column: 2; margin: var(--space-1) 0 0; font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .ui-field-row-help { color: var(--text-muted); }
 .ui-field-row-wrong { color: var(--status-err); }
