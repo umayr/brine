@@ -50,7 +50,7 @@ func TestQuadletRecipes(t *testing.T) {
 		name, files string
 		options     importer.Options
 		want, not   []string
-		asks        bool // for a path, which the check cannot make up
+		asks        bool // for paths, which the check is then given
 	}{
 		{name: "one file without a name takes the stack's", files: image, options: importer.Options{Name: "shop"},
 			want: []string{`["shop"] {`, `image = "example.org/app:1"`}, not: []string{"containerName"}},
@@ -135,9 +135,10 @@ func TestQuadletRecipes(t *testing.T) {
 					t.Errorf("%q in\n%s", not, result.Pkl)
 				}
 			}
-			if !c.asks {
-				check(t, result)
+			if c.asks {
+				result.Values = map[string]string{"HOME_FOLDER": "/home/sam", "RUNTIME_FOLDER": "/run/user/1000"}
 			}
+			check(t, result)
 		})
 	}
 }
