@@ -14,7 +14,6 @@
     const more = footer?.querySelector('[data-inventory-more]');
     const search = controls.querySelector('[data-inventory-search]');
     const chips = Array.from(controls.querySelectorAll('[data-chip]'));
-    const count = view.querySelector('[data-inventory-count]');
     const tree = view.dataset.inventoryView === 'containers';
     // The grouped list (paired hosts) keeps one table or list in each host's group.
     const grouped = body.hasAttribute('data-groups');
@@ -36,12 +35,10 @@
         finds.forEach(part => { part.hidden = !loading; });
         if (footer) footer.hidden = true;
         summary.textContent = '';
-        if (count) count.textContent = '';
         return;
       }
       finds.forEach(part => { part.hidden = false; });
       if (footer) footer.hidden = !rows.length;
-      if (count) count.textContent = String(rows.length);
       if (tree) search.placeholder = `Filter ${rows.length} ${rows.length === 1 ? 'container' : 'containers'}`;
       for (const button of chips) {
         const name = button.dataset.chip;
