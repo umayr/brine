@@ -50,11 +50,7 @@ func TestSettingsFile(t *testing.T) {
 		Agents:       settingsfile.Agents{Enabled: &no},
 		Tokens:       settingsfile.Tokens{EndAfter: &every},
 	}
-	// People's files need a private folder that no link leads to.
-	people, err := filepath.EvalSymlinks(s.Config.DataDir)
-	if err != nil || os.Chmod(people, 0o700) != nil {
-		t.Fatal(err)
-	}
+	people := backupTestRoot(t)
 	if err := s.Auth.EnablePeople(people); err != nil {
 		t.Fatal(err)
 	}

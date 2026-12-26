@@ -51,8 +51,8 @@ async function signIn(page) {
 
 test.beforeAll(async () => {
   test.setTimeout(180000);
-  // Without links: Brine keeps no sign-in behind one.
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'brine-settings-file-')));
+  // Brine keeps no sign-in behind a link or below a folder others can write to.
+  dir = fs.mkdtempSync(path.join(fs.realpathSync(os.homedir()), '.brine-settings-file-test-'));
   bin = path.join(dir, 'brine');
   execFileSync('go', ['build', '-o', bin, './cmd/brine'], { cwd: path.resolve(__dirname, '..'), stdio: 'inherit' });
 });
