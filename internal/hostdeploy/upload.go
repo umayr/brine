@@ -25,6 +25,9 @@ func (e *SourceError) Error() string { return e.err.Error() }
 
 func (e *SourceError) Unwrap() error { return e.err }
 
+// Is answers WordOf.
+func (e *SourceError) Is(target error) bool { return tells(target, "source_unavailable", false) }
+
 func (s *Service) planUpload(ctx context.Context, c agentapi.HostServiceClient, in PlanInput) (*agentapi.UploadProjectResponse, error) {
 	return bounded(ctx, PlanUploadTimeout, PhaseUpload, func(ctx context.Context) (*agentapi.UploadProjectResponse, error) {
 		return s.upload(ctx, c, in)

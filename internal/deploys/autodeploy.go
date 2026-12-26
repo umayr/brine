@@ -18,7 +18,7 @@ import (
 
 // ErrPauseAutoDeploy means Git auto-deploy could not be turned off, so the go
 // back that asked for it was not sent.
-var ErrPauseAutoDeploy = errors.New("Git auto-deploy could not be paused")
+var ErrPauseAutoDeploy = hostdeploy.ForAPI(hostdeploy.NewWorded("auto_deploy_not_paused", "Git auto-deploy could not be paused"))
 
 // PauseAutoDeploy turns Git auto-deploy off.
 func (s *Service) PauseAutoDeploy(name string) error {
@@ -52,19 +52,19 @@ func (s *Service) AutoDeploys(stack *store.Stack) bool {
 // ErrAutoDeployOff means the stack has no Git auto-deploy to run: it is not a
 // Git stack, auto-deploy is off, or it does not deploy through an agent (a local
 // stack while local deploys are off).
-var ErrAutoDeployOff = errors.New("Git auto-deploy does not run for this stack")
+var ErrAutoDeployOff = hostdeploy.NewNotSent("auto_deploy_off", "Git auto-deploy does not run for this stack")
 
 // ErrGitPull means the checkout could not be pulled, so nothing was deployed.
 // The pull's own words go to the stack's Git status, as a person's pull does.
-var ErrGitPull = errors.New("the checkout could not be pulled")
+var ErrGitPull = hostdeploy.NewNotSent("git_pull_failed", "the checkout could not be pulled")
 
 // ErrGitBusy means something else held the stack's lock for as long as a
 // pass waits, so nothing was pulled or deployed.
-var ErrGitBusy = errors.New("the stack stayed busy")
+var ErrGitBusy = hostdeploy.NewWorded("stack_busy", "the stack stayed busy")
 
 // ErrGitRevision means the checkout's revision could not be read after the pull,
 // so nothing was deployed.
-var ErrGitRevision = errors.New("the checkout's revision is unavailable")
+var ErrGitRevision = hostdeploy.NewNotSent("revision_unavailable", "the checkout's revision is unavailable")
 
 // AutoDeployResult is what one Git auto-deploy pass did.
 type AutoDeployResult struct {

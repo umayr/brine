@@ -2,7 +2,6 @@ package hostdeploy
 
 import (
 	"context"
-	"errors"
 
 	"github.com/umayr/brine/internal/agentapi"
 )
@@ -12,9 +11,9 @@ import (
 
 var (
 	// ErrStackMoving refuses a request for a stack that is being moved.
-	ErrStackMoving = errors.New("the stack is being moved to another host, and nothing else is done with it until that has ended; open its move")
+	ErrStackMoving = NewNotSent("stack_moving", "the stack is being moved to another host, and nothing else is done with it until that has ended; open its move")
 	// ErrMoveUnread refuses it while the record of its move cannot be read.
-	ErrMoveUnread = errors.New("whether the stack is being moved cannot be read, so nothing is done with it")
+	ErrMoveUnread = NewNotSent("move_unreadable", "whether the stack is being moved cannot be read, so nothing is done with it")
 )
 
 type moveKey struct{}

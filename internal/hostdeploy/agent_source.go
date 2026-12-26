@@ -19,34 +19,20 @@ import (
 // the same way, and so is one whose files were restored: ErrMovedSource and
 // ErrRestoredSource are ErrAgentSource.
 
-type movedSource struct{}
-
-func (movedSource) Error() string {
-	return "this stack's repository has another address, branch or folder, and nobody has applied a plan of the stack since; open the stack and press Plan"
-}
-
-func (movedSource) Is(target error) bool { return target == ErrAgentSource }
-
-type restoredSource struct{}
-
-func (restoredSource) Error() string {
-	return "an earlier version of this stack's files was restored, and nobody has applied a plan of it yet; open the stack and press Plan"
-}
-
-func (restoredSource) Is(target error) bool { return target == ErrAgentSource }
-
 // ErrMovedSource and ErrRestoredSource are ErrAgentSource for a stack that is not
 // held for an agent's draft.
 var (
-	ErrMovedSource    error = movedSource{}
-	ErrRestoredSource error = restoredSource{}
+	ErrMovedSource error = alsoError{NewNotSent("repository_moved",
+		"this stack's repository has another address, branch or folder, and nobody has applied a plan of the stack since; open the stack and press Plan"), ErrAgentSource}
+	ErrRestoredSource error = alsoError{NewNotSent("source_restored",
+		"an earlier version of this stack's files was restored, and nobody has applied a plan of it yet; open the stack and press Plan"), ErrAgentSource}
 )
 
 var (
 	// ErrAgentSource refuses automation, runs and tokens. Nothing was sent.
-	ErrAgentSource = errors.New("an agent wrote this stack's source, and nobody has applied a plan of it yet; open the stack and press Plan")
+	ErrAgentSource = NewNotSent("agent_source_not_planned", "an agent wrote this stack's source, and nobody has applied a plan of it yet; open the stack and press Plan")
 	// ErrAgentSourceUnknown refuses them while the mark cannot be read.
-	ErrAgentSourceUnknown = errors.New("whether an agent wrote this stack's source cannot be read, so nothing deploys it on its own")
+	ErrAgentSourceUnknown = NewNotSent("agent_source_unknown", "whether an agent wrote this stack's source cannot be read, so nothing deploys it on its own")
 )
 
 // AgentSources is what the service asks of the stack store.
@@ -80,19 +66,11 @@ func (s *Service) AgentSourceHeld(stack string) error {
 // HeldReason is the reason code of either refusal, or of one over a move, and its
 // words, or "" for another error.
 func HeldReason(err error) (code, words string) {
-	switch {
-	case errors.Is(err, ErrMovedSource):
-		return "repository_moved", ErrMovedSource.Error()
-	case errors.Is(err, ErrRestoredSource):
-		return "source_restored", ErrRestoredSource.Error()
-	case errors.Is(err, ErrAgentSource):
-		return "agent_source_not_planned", ErrAgentSource.Error()
-	case errors.Is(err, ErrAgentSourceUnknown):
-		return "agent_source_unknown", ErrAgentSourceUnknown.Error()
-	case errors.Is(err, ErrStackMoving):
-		return "stack_moving", ErrStackMoving.Error()
-	case errors.Is(err, ErrMoveUnread):
-		return "move_unreadable", ErrMoveUnread.Error()
+	// The first two are ErrAgentSource too, so they are asked before it.
+	for _, held := range []error{ErrMovedSource, ErrRestoredSource, ErrAgentSource, ErrAgentSourceUnknown, ErrStackMoving, ErrMoveUnread} {
+		if errors.Is(err, held) {
+			return WordOf(held, false), held.Error()
+		}
 	}
 	return "", ""
 }

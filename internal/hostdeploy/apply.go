@@ -83,7 +83,7 @@ func (s *Service) reviewed(ctx context.Context, in ApplyInput) (*Record, error) 
 		return nil, err
 	}
 	if rec.Host != in.Host {
-		return nil, NewNotSent("the stack's host changed since the review")
+		return nil, NewNotSent("", "the stack's host changed since the review")
 	}
 	if err := s.unblocked(in.Stack, born); err != nil {
 		return nil, err
