@@ -284,6 +284,19 @@ func TestSplitQuadlet(t *testing.T) {
 	if want := []string{"a.container", "db.container", "a.env"}; !slices.Equal(names, want) {
 		t.Errorf("%q, want %q", names, want)
 	}
+	// A comment that names a file does not cut a unit in two.
+	for _, unit := range []string{
+		"[Container]\nImage=x\n# web.env\nEnvironmentFile=web.env\n", "[Container]\nImage=x\n\n# a.timer\nExec=a\n",
+		"[Container]\nImage=x\n# web.env\n\n[Service]\nRestart=always\n",
+	} {
+		if files := importer.SplitQuadlet(unit); len(files) != 1 {
+			t.Errorf("%q is %d files", unit, len(files))
+		}
+	}
+	result, err := importer.ConvertQuadlet(set("# a.container\n[Container]\nImage=x\n# old.env\nKEY=v\n"), "dill.pkl", importer.Options{})
+	if err != nil || !strings.Contains(strings.Join(result.Notes, "\n"), "old.env is left out") {
+		t.Errorf("an env file nothing names: %q %v", result.Notes, err)
+	}
 }
 
 func TestQuadletLimits(t *testing.T) {

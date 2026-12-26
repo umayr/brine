@@ -22,6 +22,9 @@ var (
 	sectionLine = regexp.MustCompile(`^\[(Unit|Container|Pod|Volume|Network|Kube|Build|Image|Artifact|Service|Install|Quadlet|Timer)\][ \t]*$`)
 	// headLine is what `head` and `tail -n +1` write above each file.
 	headLine = regexp.MustCompile(`^==> (.+) <==$`)
+	// unitKey is a key in capitals and small letters, as a unit's are and the
+	// environment's names rarely are.
+	unitKey = regexp.MustCompile(`^([A-Z]+[a-z0-9]+)+[A-Z]*[ \t]*=`)
 	// nameLine is a comment that is only a file's name.
 	nameLine = regexp.MustCompile(`^# ?([^\s=\[\]]+\.(container|pod|volume|network|kube|build|image|artifact|timer|conf|env))$`)
 )
@@ -56,6 +59,20 @@ func SplitQuadlet(text string) []QuadletFile {
 		}
 		return false
 	}
+	// A comment that names a file without sections starts one unless what
+	// follows belongs to a unit: a section, or a key written as Quadlet's are.
+	within := func(rest []string) bool {
+		for _, line := range rest {
+			line = strings.TrimSpace(line)
+			if nameLine.MatchString(line) || headLine.MatchString(line) {
+				return false
+			}
+			if line != "" && line[0] != '#' && line[0] != ';' {
+				return sectionLine.MatchString(line) || unitKey.MatchString(line)
+			}
+		}
+		return false
+	}
 	var files []QuadletFile
 	var name string
 	var held []string
@@ -72,7 +89,7 @@ func SplitQuadlet(text string) []QuadletFile {
 		if m := headLine.FindStringSubmatch(trimmed); m != nil {
 			next = m[1]
 		} else if m := nameLine.FindStringSubmatch(trimmed); m != nil {
-			if ext := m[2]; ext == "env" || ext == "timer" || ext == "conf" || opens(lines[i+1:]) {
+			if m[2] == "env" && !within(lines[i+1:]) || m[2] != "env" && opens(lines[i+1:]) {
 				next = m[1]
 			}
 		}

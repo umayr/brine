@@ -66,7 +66,7 @@ func ConvertCompose(r ComposeRequest, engine string) (host.ComposeResult, error)
 		}
 	}
 	if quadlet && r.Running && options.Engine == "docker" {
-		options.Comments = []string{"these files run under Podman, and this stack is for Docker, which does not have their volumes."}
+		options.Comments = []string{"These files run under Podman, and this stack is for Docker, which does not have their volumes."}
 	}
 	var result host.ComposeResult
 	var err error

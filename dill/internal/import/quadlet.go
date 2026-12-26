@@ -100,6 +100,11 @@ func ConvertQuadlet(files []QuadletFile, schema string, opts Options) (Result, e
 	for _, u := range q.containers {
 		q.container(u)
 	}
+	for _, name := range slices.Sorted(maps.Keys(q.others)) {
+		if !q.said["env "+path.Base(name)] {
+			q.notes = append(q.notes, name+" is left out: no EnvironmentFile= names it.")
+		}
+	}
 	q.pods()
 	q.dependencies()
 	return q.convert(schema)
@@ -1184,6 +1189,7 @@ func (q *quadlet) environmentFiles(u *unitFile, s *yaml.Node) {
 // envText finds an env file by its name as written: among those given for it,
 // then among the files of the set.
 func (q *quadlet) envText(u *unitFile, name string) (string, bool) {
+	q.said["env "+path.Base(name)] = true
 	if text := q.opts.EnvFiles[name]; text != "" {
 		return text, true
 	}
