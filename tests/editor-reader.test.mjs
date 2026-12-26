@@ -39,7 +39,8 @@ for (const [name, text] of stacks) {
     const { state } = highlight(text);
     assert.deepEqual([state.comment, state.string, state.depth], [false, null, 0]);
     assert.equal(pklLanguage.parser.parse(text).length, text.length);
-    assert.ok(info.root.set.has('services'), 'services is found');
+    // A stack of a template writes only what differs.
+    if (!name.startsWith('templates/')) assert.ok(info.root.set.has('services'), 'services is found');
   });
 }
 
