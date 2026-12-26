@@ -18,7 +18,7 @@
       {{else}}<button type="button" data-bar class="ui-button {{if eq .Verb "start"}}ui-button-primary{{else}}ui-button-outline{{end}} ui-button-sm"
         data-host-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="{{$base}}/{{.Verb}}?view=state"{{if .Emergency}}
-        hx-vals='{"emergency":"1"}'{{end}}
+        hx-vals='{"emergency":"1"}' data-ask="Emergency stop" hx-confirm="Stop {{$.Container.Name}} at once, without Dill? The stack's next deploy or start brings it back."{{end}}
         hx-target="#container-state"
         hx-swap="innerHTML"
       >{{if eq .Verb "start"}}{{icon "play"}}{{else if eq .Verb "stop"}}{{icon "square"}}{{else}}{{icon "rotate-cw"}}{{end}}<span>{{.Label}}</span></button>{{end}}{{end}}
@@ -40,7 +40,7 @@
       <button type="button" data-bar class="ui-button ui-button-outline ui-button-sm"
         data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="/web/containers/{{.Container.ID}}/stop?view=state"{{if .Container.Stack}}
-        hx-vals='{"emergency":"1"}'{{end}}
+        hx-vals='{"emergency":"1"}' data-ask="Emergency stop" hx-confirm="Stop {{.Container.Name}} at once, without Dill? The stack's next deploy or start brings it back."{{end}}
         hx-target="#container-state"
         hx-swap="innerHTML"
       >{{icon "square"}}<span>{{if .Container.Stack}}Emergency stop{{else}}Stop{{end}}</span></button>

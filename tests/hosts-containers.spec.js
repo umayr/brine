@@ -265,6 +265,7 @@ test('a Dill-managed container offers the emergency stop and nothing else', asyn
   await snap(page, 'detail-managed-dark-1440');
   await back('tempo');
   await button('Emergency stop').click();
+  await page.locator('#confirm-modal').getByRole('button', { name: 'Emergency stop' }).click();
   await expect(page.locator('#container-state')).toContainText(/Stopped|Completed/);
   await expect(button('Start')).toHaveAttribute('aria-disabled', 'true');
   await context.close();

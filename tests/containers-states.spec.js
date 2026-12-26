@@ -74,6 +74,7 @@ test('a failed container action is reported as unconfirmed', async ({ page }) =>
   await page.goto(new URL(containerPage, baseURL).href);
   const stop = page.getByRole('button', { name: 'Emergency stop', exact: true });
   await stop.click();
+  await page.locator('#confirm-modal').getByRole('button', { name: 'Emergency stop' }).click();
   await expect(page.locator('#container-detail-uncertain')).toBeVisible();
   await expect(page.locator('#container-detail-uncertain')).toContainText('could not be confirmed');
   await expect(stop).toBeVisible();
@@ -89,6 +90,7 @@ test('a refused container action is not also reported as unconfirmed', async ({ 
     });
   });
   await stop.click();
+  await page.locator('#confirm-modal').getByRole('button', { name: 'Emergency stop' }).click();
   expect(await page.evaluate(() => window.actionFinished)).toBe(409);
   await page.waitForTimeout(200);
   await expect(page.locator('#container-detail-uncertain')).toBeHidden();
@@ -100,6 +102,13 @@ test('a lost action response stays unconfirmed, with a way to read the container
   await page.route('**/web/containers/*/stop*', route => { requests++; return route.abort(); });
   await page.goto(new URL(containerPage, baseURL).href);
   await page.getByRole('button', { name: 'Emergency stop', exact: true }).click();
+  const ask = page.locator('#confirm-modal');
+  await expect(ask).toContainText('without Dill');
+  await ask.getByRole('button', { name: 'Cancel' }).click();
+  await expect(ask).toBeHidden();
+  expect(requests).toBe(0);
+  await page.getByRole('button', { name: 'Emergency stop', exact: true }).click();
+  await page.locator('#confirm-modal').getByRole('button', { name: 'Emergency stop' }).click();
   const warning = page.locator('#container-detail-uncertain');
   await expect(warning).toBeVisible();
   await expect(warning).toContainText('may be stale');

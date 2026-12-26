@@ -39,7 +39,7 @@ Docker, then none. After a read that failed it waits a minute.
 - A Dill-managed container's Start, Stop and Restart run Dill for its one service
   through the stack, and refuse if the stack or labels cannot be confirmed. An
   unconfirmed result is **unknown**.
-- **Emergency stop** stops it directly in the engine, bypassing Dill. It is
+- **Emergency stop** asks, then stops it directly in the engine, bypassing Dill. It is
   logged.
 - Other containers are controlled directly. Stop and Restart give the program the
   time its container was made with (the engine's `--stop-timeout`, 10 seconds
