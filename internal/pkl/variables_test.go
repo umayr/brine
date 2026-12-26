@@ -27,7 +27,9 @@ func TestVariables(t *testing.T) {
 		`dill.variable("A", read("b"))`: {[]string{"A"}, false},
 		`dill.variable /* x */ ("A")`:   {nil, false},
 		`read /* x */ ("env:HOME")`:     {nil, false},
-		`local f = dill.required`:       {nil, false},
+		`read?;("env:HOME")`:            {nil, false},
+		"dill.`optional`(\"A\")":        {nil, false},
+		`// read this: it is optional`:  {nil, true},
 	} {
 		if names, only := Variables(src); !slices.Equal(names, want.names) || only != want.only {
 			t.Errorf("%s: %v %v, want %v %v", src, names, only, want.names, want.only)

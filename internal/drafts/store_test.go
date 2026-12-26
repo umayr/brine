@@ -116,7 +116,7 @@ func TestAReplacedDraftKeepsItsEndAndItsAuthor(t *testing.T) {
 	d := save(t, s, draft("web"))
 	now = now.Add(time.Hour)
 	next := draft("web")
-	next.ID, next.Files = d.ID, map[string]string{"compose.pkl": "\n"}
+	next.ID, next.Files = d.ID, map[string]string{"compose.pkl": "\n\n"}
 	got := save(t, s, next)
 	if !got.Expires.Equal(d.Expires) || got.Digest() == d.Digest() {
 		t.Fatalf("%+v", got)
