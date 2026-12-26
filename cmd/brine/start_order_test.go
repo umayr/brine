@@ -26,7 +26,7 @@ func TestBrineStartsInOrderAndTakesThePortBeforeTheServer(t *testing.T) {
 	_, port, err := net.SplitHostPort(taken.Addr().String())
 	testutil.OK(t, err)
 
-	root := t.TempDir()
+	root := privateDir(t)
 	dir, binary := filepath.Join(root, "data"), filepath.Join(root, "brine")
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

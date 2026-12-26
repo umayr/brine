@@ -420,6 +420,22 @@ func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve credentials in %s: %w%s", cfg.DataDir, err, dataDirRule(err))
 	}
+	if path != "" {
+		log.Printf("auth enabled: using credentials from %s", path)
+	} else {
+		log.Printf("auth enabled: using credentials from flags/env")
+	}
+	// Before anything below can stop the start: they are saved by now.
+	if generated.Password != "" || generated.APIToken != "" {
+		fmt.Fprintf(out, "\nSave these now. Brine stores only hashes and will not show them again.\n  username:  %s\n", generated.User)
+		if generated.Password != "" {
+			fmt.Fprintf(out, "  password:  %s\n", generated.Password)
+		}
+		if generated.APIToken != "" {
+			fmt.Fprintf(out, "  API token: %s\n", generated.APIToken)
+		}
+		fmt.Fprintln(out)
+	}
 	// Each file is loaded by its own call: one that cannot be read turns off only
 	// what it keeps, and Brine starts.
 	if err := authn.EnablePeople(cfg.DataDir); err != nil {
@@ -441,21 +457,6 @@ func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 		if err := authn.SetPublicURL(cfg.OIDC.PublicURL); err != nil {
 			return nil, err
 		}
-	}
-	if path != "" {
-		log.Printf("auth enabled: using credentials from %s", path)
-	} else {
-		log.Printf("auth enabled: using credentials from flags/env")
-	}
-	if generated.Password != "" || generated.APIToken != "" {
-		fmt.Fprintf(out, "\nSave these now. Brine stores only hashes and will not show them again.\n  username:  %s\n", generated.User)
-		if generated.Password != "" {
-			fmt.Fprintf(out, "  password:  %s\n", generated.Password)
-		}
-		if generated.APIToken != "" {
-			fmt.Fprintf(out, "  API token: %s\n", generated.APIToken)
-		}
-		fmt.Fprintln(out)
 	}
 	return authn, nil
 }
