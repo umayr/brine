@@ -1,0 +1,63 @@
+{{/* A stack's containers, from web.stackOverview: one line each, which opens to the rest. The page draws them, and the
+     read of the containers draws them again, with what the page's head, its host and its Logs tab take from it. */ -}}
+{{define "ui/stack-containers"}}
+{{- if .Failure}}{{template "ui/stack-alert" (dict "Alert" .Failure "Stack" .Name "Role" "alert" "Retry" true)}}
+{{- else}}<div data-inventory data-total="{{.Head.Total}}" data-up="{{.Head.Up}}">
+  {{if .Services}}
+  {{if .Measured}}<div class="stack-rows-head" aria-hidden="true"><span>CPU</span><span>Memory</span></div>{{end}}
+  <ul class="stack-rows" aria-label="Containers">{{range .Services}}{{if eq (len .Rows) 1}}{{range .Rows}}{{template "stack-row" (dict "Row" . "Name" .Service "Stack" $.Name "Service" .Service)}}{{end}}{{else}}{{template "stack-row-group" (dict "Service" . "Stack" $.Name)}}{{end}}{{end}}</ul>
+  {{else if .NotDeployed}}<p class="stack-empty" id="stack-not-deployed">Not deployed</p>
+  {{else}}<p class="stack-empty">No containers</p>{{end}}
+  {{if .Jobs}}{{template "ui/opens" (dict "ID" "stack-jobs" "Text" "Finished jobs")}}
+  <ul class="stack-rows" id="stack-jobs" aria-label="Finished jobs" hidden>{{range .Jobs}}{{template "stack-row" (dict "Row" . "Name" .Name "Stack" $.Name)}}{{end}}</ul>{{end}}
+</div>{{end}}
+{{- /* Last: a reply that begins with a template is parsed into the head, and htmx drops it. */}}
+<template data-inventory-head>
+  <span data-head-mark>{{template "ui/stack-head-mark" .Head}}</span>
+  <div data-head-silent>{{if not .Failure}}{{with .Silent}}{{template "ui/stack-alert" (dict "Alert" . "Stack" $.Name)}}{{end}}{{end}}</div>
+  <div data-head-logs>{{template "ui/stack-log-options" .}}</div>
+</template>{{end}}
+
+{{define "stack-row-group"}}{{$s := .Service}}{{$id := printf "service-%s" $s.Name}}<li class="stack-row ui-line" id="{{$id}}" data-row data-group="{{$s.Name}}" data-usage-service="{{$s.Name}}">
+  {{template "ui/mark" (dict "Kind" $s.Mark "Label" (or (and (not $s.Words) "Running") ""))}}
+  {{template "ui/opens-start" (dict "ID" (printf "%s-more" $id) "Row" true "Open" $s.Open)}}<span class="stack-row-says"><b>{{$s.Name}}</b> <span class="stack-row-version">×{{len $s.Rows}}</span>{{with $s.Words}} <span class="stack-row-words ui-word-{{$s.Mark}}">{{.}}</span>{{end}}</span></button>
+  {{template "stack-row-figures"}}
+  <ul class="stack-rows stack-row-more" id="{{$id}}-more" aria-label="Containers of {{$s.Name}}"{{if not $s.Open}} hidden{{end}}>{{range $s.Rows}}{{template "stack-row" (dict "Row" . "Name" .Name "Stack" $.Stack)}}{{end}}</ul>
+</li>{{end}}
+
+{{define "stack-row-figures"}}<span class="stack-row-fig" data-usage="cpu"></span><span class="stack-row-fig" data-usage="memory"></span>{{end}}
+
+{{define "stack-row"}}{{$r := .Row}}{{$id := printf "container-%s" $r.Name}}{{$wrong := eq $r.Mark "wrong"}}<li class="stack-row ui-line{{if $wrong}} stack-row-wrong{{end}}" id="{{$id}}" data-row data-href="{{$r.Href}}" data-service="{{$r.Service}}"{{with .Service}} data-usage-service="{{.}}"{{end}}>
+  {{template "ui/mark" (dict "Kind" $r.Mark "Label" (or (and (not $r.Words) "Running") ""))}}
+  {{template "ui/opens-start" (dict "ID" (printf "%s-more" $id) "Row" true)}}<span class="stack-row-says"><b>{{.Name}}</b>{{with $r.Version}} <span class="stack-row-version">{{.}}</span>{{end}}{{with $r.Update}}{{with .To}} <span class="stack-row-newer">{{icon "arrow-right"}}<span class="sr-only">newer: </span><b>{{.}}</b></span>{{end}}{{end}}{{with $r.Words}} <span class="stack-row-words ui-word-{{$r.Mark}}" data-tip="{{$r.Status}}">{{.}}</span>{{end}}</span></button>
+  {{template "stack-row-figures"}}
+  <span class="stack-row-acts"><a class="ui-button ui-button-ghost ui-button-xs" href="{{$r.LogsHref}}" aria-label="Logs of {{$r.Name}}" data-open-logs="{{$r.Name}}">Logs</a>
+    {{- if $r.Base}}{{if or (eq $r.State "running") (eq $r.State "restarting")}}{{template "stack-row-act" (dict "Row" $r "Do" "restart" "Label" "Restart" "Stands" $wrong)}}{{template "stack-row-act" (dict "Row" $r "Do" "stop" "Label" "Stop")}}
+    {{- else if $wrong}}{{template "stack-row-act" (dict "Row" $r "Do" "restart" "Label" "Restart" "Stands" true)}}
+    {{- else}}{{template "stack-row-act" (dict "Row" $r "Do" "start" "Label" "Start")}}{{end}}{{end}}</span>
+  <div class="stack-row-more" id="{{$id}}-more" hidden>
+    {{with $r.Why}}<p>{{.}}</p>{{end}}
+    {{with $r.Lines}}<pre class="ui-log stack-row-log" data-last-lines="{{.}}" aria-label="Last log lines of {{$r.Name}}" hidden></pre>{{end}}
+    <dl class="stack-row-facts">
+      <div><dt>Image</dt><dd class="stack-mono">{{$r.Image}}</dd></div>
+      {{with $r.Ports}}<div><dt>Port{{if gt (len .) 1}}s{{end}}</dt><dd class="stack-mono">{{range $i, $p := .}}{{if $i}}, {{end}}{{$p}}{{end}}</dd></div>{{end}}
+      {{if and $r.Up (not $r.Stale)}}<div><dt>Up</dt><dd>{{$r.Up}}</dd></div>{{else}}<div><dt>Status</dt><dd>{{$r.Status}}</dd></div>{{end}}
+      {{with $r.Health}}<div><dt>Health</dt><dd>{{.}}</dd></div>{{end}}
+      {{with $r.Restarts}}<div><dt>Restarts</dt><dd>{{.}}</dd></div>{{end}}
+      {{with $r.Deployed}}<div><dt>Deployed</dt><dd>{{template "ui/time" (stamp .At)}}</dd></div>{{end}}
+      {{if $.Service}}<div class="stack-row-phone"><dt>CPU</dt><dd data-usage="cpu"></dd></div><div class="stack-row-phone"><dt>Memory</dt><dd data-usage="memory"></dd></div>{{end}}
+      {{with $r.Update}}{{template "stack-row-update" .}}{{end}}
+      <div><dt>Container</dt><dd><a href="{{$r.Href}}">{{$r.Name}}</a></dd></div>
+    </dl>
+    {{if $wrong}}<a class="ui-button ui-button-outline stack-row-phone" href="{{$r.LogsHref}}" aria-label="All logs of {{$r.Name}}" data-open-logs="{{$r.Name}}">Logs</a>{{end}}
+  </div>
+</li>{{end}}
+
+{{define "stack-row-act"}}<button type="button" class="ui-button {{if .Stands}}ui-button-outline ui-button-sm{{else}}ui-button-ghost ui-button-xs{{end}}" aria-label="{{.Label}} {{.Row.Name}}" data-stack-action data-stack-container-action hx-post="{{.Row.Base}}/{{.Do}}" hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'>{{.Label}}</button>{{end}}
+
+{{define "stack-row-update"}}{{$u := .}}
+  {{- with .Versions}}{{range .Newer}}<div><dt>Newer</dt><dd><span class="stack-mono">{{.Tag}}</span>, {{.Step}}{{if $u.MayChange}} {{template "stack-change-version" (dict "Stack" $u.Stack "Service" $u.Service.Service "Tag" .Tag "Text" "Change version" "Aria" (printf "Change %s to %s" $u.Service.Service .Tag))}}{{end}}</dd></div>{{end}}
+  {{- if and .Newer .Source}}<div><dt>Releases</dt><dd><a href="{{.Source}}" target="_blank" rel="noopener noreferrer">Release notes</a></dd></div>{{end}}{{end}}
+  {{- if not .Seen.IsZero}}<div><dt>New image</dt><dd>found {{template "ui/time" (stamp .Seen)}}</dd></div>{{end}}
+  {{- with .Pinned}}<div><dt>Pinned</dt><dd>Update does not fetch it. Put this digest in the stack file: <code class="stack-mono">{{.}}</code> <button type="button" class="ui-button ui-button-link" data-copy="{{.}}" aria-label="Copy the new digest of {{$u.Service.Service}}"><span>Copy</span></button></dd></div>{{end}}
+  {{- with .Unclear}}<div><dt>Newer</dt><dd>cannot tell: {{.}}</dd></div>{{end}}{{end}}

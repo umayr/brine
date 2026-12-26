@@ -131,6 +131,12 @@ func hostStampOf(t time.Time) (hostStamp, bool) {
 	return hostStamp{ISO: t.UTC().Format(time.RFC3339), Exact: t.UTC().Format("2006-01-02 15:04:05 UTC")}, true
 }
 
+// timeStamp is t for ui/time, where templates call it stamp.
+func timeStamp(t time.Time) hostStamp {
+	out, _ := hostStampOf(t)
+	return out
+}
+
 // Hosts page state labels. Each is a different situation and keeps its own tone.
 const (
 	hostConnected    = "Connected"

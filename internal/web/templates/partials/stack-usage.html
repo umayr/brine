@@ -1,5 +1,7 @@
 <div data-stack-usage-result{{if .Note}} data-failed{{end}}>
-{{if .Empty}}<p class="stack-help">This stack has no containers.</p>{{end}}
-{{if .Note}}{{template "ui/alert-open" (dict "Level" "unknown" "Attr" (attr "data-usage-note" ""))}}<span>{{.Note}} CPU and memory are not available.</span>{{template "ui/alert-end"}}{{end}}
-{{range .Services}}<div data-usage-for="{{.Service}}" hidden>{{if .Running}}<span data-figure="cpu">{{with .CPUMeter}}{{template "ui/meter" .}}{{else}}{{template "ui/state" (dict "Tone" "unknown" "Label" "not available")}}{{end}}</span><span data-figure="memory">{{if .MemoryMeter}}<span title="{{.MemoryExact}}">{{template "ui/meter" .MemoryMeter}}</span>{{else if .Memory}}<span title="{{.MemoryExact}}">{{.Memory}}</span>{{else}}{{template "ui/state" (dict "Tone" "unknown" "Label" "not available")}}{{end}}</span>{{end}}</div>{{end}}
+{{if .Note}}{{template "ui/alert-open" (dict "Level" "unknown" "Attr" (attr "data-usage-note" ""))}}{{template "ui/alert-head" (dict "Text" "CPU and memory not readable" "Why" .Note)}}{{template "ui/alert-why" (dict "Text" "CPU and memory not readable" "Why" .Note)}}{{template "ui/alert-end"}}{{end}}
+{{range .Services}}{{if .Running}}<div data-usage-for="{{.Service}}" hidden>
+  <span data-figure="cpu">{{template "stack-figure" (dict "Value" .CPU "Meter" .CPUMeter "Name" "CPU")}}</span>
+  <span data-figure="memory">{{template "stack-figure" (dict "Value" .Memory "Meter" .MemoryMeter "Name" "Memory" "Exact" .MemoryExact)}}</span></div>{{end}}{{end}}
 </div>
+{{define "stack-figure"}}{{if .Value}}<span class="sr-only">{{.Name}} </span><span{{with .Meter}}{{if .Hot}} class="stack-figure-hot"{{end}} data-tip="{{.Label}}"{{else}}{{with .Exact}} data-tip="{{.}}"{{end}}{{end}}>{{.Value}}</span>{{else}}{{template "ui/mark" (dict "Kind" "unknown" "Label" (printf "%s not available" .Name))}}{{end}}{{end}}

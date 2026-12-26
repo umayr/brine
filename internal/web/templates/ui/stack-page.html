@@ -1,15 +1,17 @@
 {{/* ui/stack-head-mark: the mark of a stack's page (web.stackHead) and what bar.js and the idle rule read of its
      containers: how many there are and how many run, only when they were read now. */ -}}
 {{define "ui/stack-head-mark"}}{{template "ui/mark" (dict "Kind" .Level "Label" .Sentence)}}<span data-observed{{if .Known}} data-total="{{.Total}}" data-up="{{.Up}}"{{end}} hidden></span>{{end}}
-{{/* ui/stack-alert: one web.stackAlert with .Stack, the stack's name. */ -}}
+{{/* ui/stack-alert: one web.stackAlert with .Stack, the stack's name, optional Role, and Retry where it is that the
+     containers cannot be read. */ -}}
 {{define "ui/stack-alert"}}{{$a := .Alert}}{{$name := .Stack}}{{$words := dict "Subject" $a.Subject "Href" $a.Href "Text" $a.Text "Why" $a.Why "At" $a.At "AtLabel" $a.AtLabel}}
-{{- if $a.ID}}{{template "ui/alert-open" (dict "Level" $a.Level "Role" "status" "Attr" (attr "id" $a.ID "data-stack-news" ""))}}{{else}}{{template "ui/alert-open" (dict "Level" $a.Level "Role" "status" "Attr" (attr "data-stack-news" ""))}}{{end -}}
-{{template "ui/alert-head" $words}}
-{{- if or $a.Buttons $a.Links}}{{template "ui/alert-buttons"}}
+{{- $attr := attr "data-stack-news" ""}}{{with $a.ID}}{{$attr = attr "id" . "data-stack-news" ""}}{{end -}}
+{{template "ui/alert-open" (dict "Level" $a.Level "Role" (or .Role "status") "Href" $a.Href "Attr" $attr)}}{{template "ui/alert-head" $words}}
+{{- if or $a.Buttons $a.Links .Retry}}{{template "ui/alert-buttons"}}
+{{- if .Retry}}<button type="button" id="stack-containers-retry" class="ui-button ui-button-outline ui-button-xs" hx-get="/web/stacks/{{$name}}/containers" hx-target="#stack-containers" hx-swap="innerHTML" hx-sync="#stack-containers:replace" hx-request='{"timeout":10000}' hx-disabled-elt="this" aria-label="Retry reading the containers">Retry</button>{{end}}
 {{- range $a.Buttons}}
-{{- if eq .Kind "restart"}}<button type="button" class="ui-button ui-button-outline ui-button-xs" aria-label="{{.Aria}}" data-stack-action data-stack-container-action hx-post="{{.URL}}" hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'>{{.Label}}</button>
-{{- else if eq .Kind "review"}}<a class="ui-button ui-button-outline ui-button-xs" href="?review=waiting" hx-get="/web/stacks/{{$name}}/host/review" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="#plan-result:replace" data-host-waiting>{{.Label}}</a>
-{{- else}}<button type="button" class="ui-button ui-button-outline ui-button-xs" data-stack-action data-host-plan-button{{if eq .Kind "update"}} hx-vals='{"action":"update"}'{{end}} hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{.Label}}</button>
-{{- end}}{{end}}
+{{- if eq .Kind "review"}}<a class="ui-button ui-button-outline ui-button-xs" href="?review=waiting" hx-get="/web/stacks/{{$name}}/host/review" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="#plan-result:replace" data-host-waiting>{{.Label}}</a>
+{{- else}}{{template "ui/stack-plan" (dict "Stack" $name "Label" .Label)}}{{end}}{{end}}
 {{- range $a.Links}}<a class="ui-button ui-button-ghost ui-button-xs" href="{{.Href}}"{{if .Aria}} aria-label="{{.Aria}}"{{end}}>{{.Label}}</a>{{end}}{{end}}
 {{- template "ui/alert-why" $words}}{{template "ui/alert-end"}}{{end}}
+{{/* ui/stack-plan: a notice's button that plans .Stack. */ -}}
+{{define "ui/stack-plan"}}<button type="button" class="ui-button ui-button-outline ui-button-xs" data-stack-action data-host-plan-button hx-post="/web/stacks/{{.Stack}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{or .Label "Plan"}}</button>{{end}}

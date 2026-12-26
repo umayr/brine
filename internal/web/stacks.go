@@ -245,16 +245,12 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	detail.BroughtProject, detail.BroughtServices = broughtFrom(r)
 	h.deploys.addHostTarget(r.Context(), detail, stack)
 	detail.LocalName = h.machineName(r.Context())
-	if auth.IsOwner(r) && auth.CookieAuthenticated(r) {
-		detail.Updates = h.updates.shownUpdates(stack)
-		if detail.Updates != nil {
-			detail.Updates.MayCheck, detail.Updates.MayChange = mayOf(r).CanRun(), mayOf(r).CanOwn()
-		}
-	}
+	detail.Updates = h.updates.updatesFor(r, stack)
 	if auth.IsAccount(r) {
 		detail.UpdateRule = h.updates.updateRuleView(r.Context(), stack)
 		reliability := h.updates.stackReliabilityOf(r.Context(), stack)
 		detail.Reliability = &reliability
+		detail.Backup = h.backups.fact(r.Context(), stack)
 	}
 	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	detail.DataFiles = h.files.dataFilesOpen(r, stack)
@@ -372,26 +368,17 @@ func (h *stackPages) stackContainers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	// Return a swappable partial even on failure so polling and manual refresh
-	// remain recoverable. Never expose subprocess output or workspace paths.
-	unavailable := func(message string) {
-		h.render(w, "stack-containers-error", struct {
-			Name    string
-			Message string
-		}{name, message})
-	}
+	// Answer a part even on failure, so that a later read can recover. Never
+	// expose subprocess output or workspace paths.
 	stack, err := h.Stacks.Get(name)
 	if err != nil || stack == nil {
-		unavailable("Stack metadata could not be loaded. The stack may have been removed or its workspace may be unavailable.")
+		h.render(w, "stack-containers", stackOverview{Name: name, Failure: &stackAlert{Level: levelUnknown, Text: "Containers not readable",
+			Why: "Stack metadata could not be loaded. The stack may have been removed or its workspace may be unavailable."}})
 		return
 	}
 	unlock()
 	on, failure := h.stackReading(r.Context(), stack)
-	if failure != "" {
-		unavailable(failure)
-		return
-	}
-	view := h.stackOverviewOf(r, stack, on, h.pageRow(r, stack, on))
+	view := h.stackOverviewOf(r, stack, on, failure, h.pageRow(r, stack, on))
 	view.head(h.newsOfRecords(r, stack))
 	h.render(w, "stack-containers", view)
 }
@@ -571,11 +558,10 @@ type stackDetailData struct {
 	Sent       bool
 	LastDeploy *lastDeploy
 	Address    stackAddress
-	Version    string
+	// Backup is the last scheduled backup, nil without a schedule.
+	Backup *backupFact
 	// Silent says why the stack's host cannot be asked to do anything now.
 	Silent string
-	// ShowTarget is set when there are several hosts, and the head names which.
-	ShowTarget bool
 	// DefaultTab is the tab a page opens on without one in its address.
 	DefaultTab string
 	// LocalName is the name of Brine's own machine.

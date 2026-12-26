@@ -129,5 +129,5 @@ func outcomeReason(rec *hostdeploy.Record) string {
 	case rec.Outcome == hostdeploy.OutcomeDeclined:
 		return "The host refused the request before changing anything."
 	}
-	return "The host did not say why in words. Inspect the stack before trying again."
+	return "No reason was given."
 }

@@ -1,4 +1,4 @@
-<p>{{.Why}}</p>
+{{template "ui/alert-open" (dict "Level" "wrong")}}<b>Version not changed</b>{{template "ui/alert-more"}}<p>{{.Why}}</p>
 {{if .New}}<p>Change <code class="stack-mono stack-break">{{.Old}}</code> to <code class="stack-mono stack-break">{{.New}}</code>
-  <button type="button" class="ui-button ui-button-ghost ui-button-xs" data-copy="{{.New}}" aria-label="Copy the new image"><span>Copy</span></button></p>
-{{with .Places}}<p class="stack-mono stack-break">{{range $i, $p := .}}{{if $i}}, {{end}}{{$p.File}}:{{$p.Line}}{{end}}</p>{{end}}{{end}}
+  <button type="button" class="ui-button ui-button-link" data-copy="{{.New}}" aria-label="Copy the new image"><span>Copy</span></button></p>
+{{with .Places}}<p class="stack-mono stack-break">{{range $i, $p := .}}{{if $i}}, {{end}}{{$p.File}}:{{$p.Line}}{{end}}</p>{{end}}{{end}}{{template "ui/alert-end"}}

@@ -1,0 +1,28 @@
+{{/* The Overview of a stack, from web.stackDetailData: one line for each thing that is wrong or waits, then the
+     containers. */ -}}
+{{define "ui/stack-overview"}}{{$name := .Stack.Name}}<div id="stack-news" class="ui-alerts">
+  {{range .News}}{{template "ui/stack-alert" (dict "Alert" . "Stack" $name)}}{{end}}
+  {{with .Drafts}}{{template "ui/stack-drafts" .}}{{end}}
+  {{if .NeededSecrets}}{{template "ui/needed-secrets" .}}{{end}}
+  {{if and .CanRun .LocalDeploysOff}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "id" "local-deploys-off-reason"))}}{{template "ui/opens" (dict "ID" "local-deploys-off-more" "Text" "Nothing can be deployed")}}{{template "ui/alert-more" "local-deploys-off-more"}}<p>{{.LocalDeploysOff}}. Plan, update, start, stop, restart, down{{if .CanOwn}}, teardown and delete{{end}} are unavailable; the stack's files, Overview and History still work.</p>{{template "ui/alert-end"}}{{end}}
+  {{with .Earlier}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "stack-earlier-version"))}}{{template "ui/opens-start" (dict "ID" "stack-earlier-more")}}<b>Running {{template "ui/earlier-version" (dict "What" .What "At" .WhatAt)}}</b></button>{{template "ui/alert-more" "stack-earlier-more"}}<p>{{if eq .Differs "differs"}}The {{.Source}} source differs from what runs; a deploy of it brings the newer version back.{{else if eq .Differs "same"}}The {{.Source}} files are the same as those that run, but a deploy of them runs what their image tags name now.{{else}}Brine cannot tell whether the {{.Source}} source differs.{{end}}</p>{{template "ui/alert-end"}}{{end}}
+  {{range .DataUnknown}}{{template "host-data-unknown" .}}{{end}}
+  {{if .SetAside}}{{template "stack-set-aside" .}}{{end}}
+  {{if .EngineAlignment.HasWarning}}{{template "ui/alert-open" (dict "Level" "wrong")}}{{template "ui/opens" (dict "ID" "stack-engine-more" "Text" "Engine mismatch")}}{{template "ui/alert-more" "stack-engine-more"}}<p>{{.EngineAlignment.Warning}} {{if .EngineAlignment.Host}}Plan is disabled until the file matches the host's engine.{{else}}Deploy, start, restart and plan are disabled until the file matches the runtime engine.{{end}}</p>{{template "ui/alert-end"}}{{end}}
+  {{if .CanOwn}}{{template "ui/compose-steps" .}}{{if .BroughtProject}}{{template "ui/bring-steps" .}}{{end}}{{end}}
+</div>
+{{if .Drift}}{{template "ui/stack-drift" (dict "Stack" $name "Pending" true "Source" "")}}{{end}}
+<div id="stack-host-news">{{if not .Overview.Failure}}{{with .Overview.Silent}}{{template "ui/stack-alert" (dict "Alert" . "Stack" $name)}}{{end}}{{end}}</div>
+{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "stack-container-action-result" "hidden" ""))}}<span data-notice-text></span>{{template "ui/alert-end"}}
+<div id="stack-version-result" role="status"></div>
+<div id="stack-containers" hx-get="/web/stacks/{{$name}}/containers" hx-trigger="stack-inventory" hx-request='{"timeout":10000}' hx-swap="innerHTML">{{template "ui/stack-containers" .Overview}}</div>
+<div id="stack-usage" hx-get="/web/stacks/{{$name}}/usage" hx-trigger="usage-read" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":10000}'></div>{{end}}
+
+{{define "stack-set-aside"}}{{$name := .Stack.Name}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "group" "Attr" (attr "id" "update-interrupted" "aria-label" "Interrupted update"))}}
+  {{- template "ui/opens" (dict "ID" "update-interrupted-more" "Text" "An update was interrupted" "Open" true)}}</div><div class="ui-alert-more" id="update-interrupted-more">
+  <p>Containers it replaced are still set aside: <span class="stack-mono stack-break">{{range $i, $c := .SetAside}}{{if $i}}, {{end}}{{$c}}{{end}}</span>. {{if .RecoverBlocked}}First acknowledge the interrupted request in <a href="/stacks/{{$name}}?tab=history">History</a>.{{else if not .HostCanRecover}}This host's agent does not support recovery. Update the agent, or run <span class="stack-mono">dill recover</span> on the host.{{else if .CanRun}}Choose which containers to keep. Nothing changes until you review and apply. Data is not restored.{{end}}</p>
+  {{if and .HostCanRecover (not .RecoverBlocked)}}<div class="ui-actions">
+    <button type="button" class="ui-button ui-button-outline" data-stack-action data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"recover","recover":"previous"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "history"}}<span>Recover previous containers</span></button>
+    <button type="button" class="ui-button ui-button-outline" data-stack-action data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"recover","recover":"current"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "check"}}<span>Recover current containers</span></button>
+  </div>{{end}}
+{{template "ui/alert-end"}}{{end}}

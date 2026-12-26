@@ -225,6 +225,36 @@ func (h *backupPages) readStackBackup(ctx context.Context, stack *store.Stack) (
 	return h.stackBackupOf(ctx, stack, *t)
 }
 
+// backupFact is a stack's last backup as a fact under its name: when, and in
+// words what is wrong or not known.
+type backupFact struct {
+	Level, Text string
+	At          time.Time
+}
+
+func (h *backupPages) fact(ctx context.Context, stack *store.Stack) *backupFact {
+	if h.Webhooks == nil {
+		return nil
+	}
+	b, err := h.readStackBackup(ctx, stack)
+	if err != nil {
+		return &backupFact{Level: levelUnknown, Text: "Not known"}
+	}
+	if b == nil {
+		return nil
+	}
+	if sev, kind, _, at, ok := stackBackupConcern(*b, time.Now()); ok {
+		return &backupFact{Level: noticeLevel(sev, kind), Text: capitalize(strings.TrimPrefix(strings.TrimPrefix(kind, "Backup "), "backup ")), At: at}
+	}
+	if b.Last == nil {
+		return &backupFact{Level: levelOff, Text: "None yet"}
+	}
+	if tone, label, _ := backupResult(b.Last); tone != "ok" {
+		return &backupFact{Level: levelRunning, Text: label, At: b.Last.CreatedAt}
+	}
+	return &backupFact{At: b.Last.CreatedAt}
+}
+
 func (h *backupPages) stackBackupOf(ctx context.Context, stack *store.Stack, t webhooks.Trigger) (*stackBackup, error) {
 	last, err := h.Webhooks.LastBackup(ctx, t.ID)
 	if err != nil {

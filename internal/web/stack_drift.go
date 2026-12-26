@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -13,11 +14,32 @@ import (
 // driftView is a check of deploys.Drift, in the page's words.
 type driftView struct {
 	Stack string
+	may
 	deploys.Drift
 	Changes []string
 	More    int
 	Why     string
-	What    string
+	// Ahead is what changed of the source besides its files, which the page
+	// says itself (pageNews).
+	Ahead string
+}
+
+// VariablesAhead is whether a variable changed since the last deploy.
+func (v driftView) VariablesAhead() bool { return slices.Contains(v.What, "variables") }
+
+// Quiet is why there was nothing to compare, or what another notice explains.
+func (v driftView) Quiet() string {
+	switch v.Running {
+	case "restored":
+		return "Runs the restored image"
+	case "secret_files":
+		return "A secret file changed since the last deploy"
+	case "rolledback":
+		return "The last update was rolled back"
+	case "unchecked":
+		return "No: " + v.Unchecked
+	}
+	return ""
 }
 
 // maxDriftChanges is how many changes the page lists.
@@ -35,18 +57,21 @@ func (h *deployPages) stackDrift(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	view := h.driftView(stack.Name, h.Deploys.Drift(r.Context(), stack, host, r.URL.Query().Get("fresh") == "1"))
-	if !mayOf(r).CanRun() {
+	view := h.driftView(mayOf(r), stack.Name, h.Deploys.Drift(r.Context(), stack, host, r.URL.Query().Get("fresh") == "1"))
+	if !view.CanRun() {
 		// What a plan would change, and why it failed, can quote the source.
 		view.Changes, view.More, view.Why = nil, 0, ""
 	}
 	h.render(w, "stack-drift", view)
 }
 
-func (h *deployPages) driftView(stack string, d deploys.Drift) driftView {
-	v := driftView{Stack: stack, Drift: d, What: joinWords(d.What), More: max(0, len(d.Changes)-maxDriftChanges)}
+func (h *deployPages) driftView(who may, stack string, d deploys.Drift) driftView {
+	v := driftView{Stack: stack, may: who, Drift: d, More: max(0, len(d.Changes)-maxDriftChanges)}
 	for _, c := range d.Changes[:len(d.Changes)-v.More] {
 		v.Changes = append(v.Changes, driftChange(c))
+	}
+	if d.Source == "changed" && !slices.Contains(d.What, "files") {
+		v.Ahead = joinWords(d.What)
 	}
 	switch {
 	case d.Err == nil:
