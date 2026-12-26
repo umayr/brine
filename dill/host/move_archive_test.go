@@ -44,6 +44,7 @@ func moveArchive(t *testing.T, change func(name string, h *tar.Header, content [
 }
 
 func TestArchiveSumSeesEveryDifference(t *testing.T) {
+	t.Parallel()
 	whole := moveArchive(t, nil)
 	want, err := archiveSum(bytes.NewReader(whole))
 	if err != nil {
@@ -80,6 +81,7 @@ func TestArchiveSumSeesEveryDifference(t *testing.T) {
 
 // However many bytes arrive, only a whole archive has a hash.
 func TestArchiveSumRefusesACutArchive(t *testing.T) {
+	t.Parallel()
 	whole := moveArchive(t, nil)
 	for n := range len(whole) {
 		if sum, err := archiveSum(bytes.NewReader(whole[:n])); err == nil {
@@ -96,6 +98,7 @@ func TestArchiveSumRefusesACutArchive(t *testing.T) {
 }
 
 func TestArchiveSumRefusesDevices(t *testing.T) {
+	t.Parallel()
 	_, err := archiveSum(bytes.NewReader(moveArchive(t, func(n string, h *tar.Header, _ []byte) {
 		if n == "./c" {
 			h.Typeflag, h.Linkname = tar.TypeChar, ""

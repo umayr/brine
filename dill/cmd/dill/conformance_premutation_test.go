@@ -47,6 +47,7 @@ func (e *preMutationEngine) RemoveImage(context.Context, string, bool) error {
 }
 
 func TestConformanceUpFailureBeforeMutation(t *testing.T) {
+	t.Parallel()
 	negative := -1
 	cases := []struct {
 		name string
@@ -118,6 +119,7 @@ func TestConformanceUpFailureBeforeMutation(t *testing.T) {
 // The client may not share a filesystem with the engine, so a bind source it
 // cannot see is neither refused nor rewritten: it is the engine's to check.
 func TestUpLeavesBindSourcesToTheEngine(t *testing.T) {
+	t.Parallel()
 	const source = "/mnt/dill-only-on-the-engine-host"
 	if _, err := os.Lstat(source); !os.IsNotExist(err) {
 		t.Fatalf("fixture path must not exist here: %v", err)

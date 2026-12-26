@@ -14,6 +14,7 @@ import (
 )
 
 func TestStackInventoryStates(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name   string
 		stacks []*store.Stack
@@ -44,6 +45,7 @@ func TestStackInventoryStates(t *testing.T) {
 }
 
 func TestStackInventoryControlIDsAreUnique(t *testing.T) {
+	t.Parallel()
 	h := newHandler(t, Deps{Stacks: testutil.Stacks(t, "", &store.Stack{Name: "foo"}, &store.Stack{Name: "edit-foo"}, &store.Stack{Name: "new"}, &store.Stack{Name: "a_b-9"})})
 	w := httptest.NewRecorder()
 	h.stacks.stackInventory(w, httptest.NewRequest("GET", "/web/stacks", nil))

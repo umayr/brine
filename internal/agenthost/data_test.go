@@ -11,6 +11,7 @@ import (
 )
 
 func TestSavedDataGoesToBrineAsDillRecordsIt(t *testing.T) {
+	t.Parallel()
 	c, fake, _, _ := deploying(t)
 	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	fake.saved = []host.SnapshotRecord{{ID: "a1", Service: "db", State: host.SnapshotExpired, Created: at, ImageID: "sha256:1", Kind: host.SnapshotSafety}}
@@ -31,6 +32,7 @@ func TestSavedDataGoesToBrineAsDillRecordsIt(t *testing.T) {
 }
 
 func TestSnapshotRequestFieldsAndPlanReachDill(t *testing.T) {
+	t.Parallel()
 	d := &Deploying{}
 	s := &Service{}
 	request, err := s.hostRequest(d, &agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_UP, Stack: "media",
@@ -55,6 +57,7 @@ func TestSnapshotRequestFieldsAndPlanReachDill(t *testing.T) {
 }
 
 func TestSnapshotRemovalReachesDillAndBrine(t *testing.T) {
+	t.Parallel()
 	c, fake, _, _ := deploying(t)
 	for _, asked := range []bool{false, true} {
 		request, err := (&Service{}).hostRequest(&Deploying{}, &agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_UP, Stack: "media", RemoveSnapshots: asked})

@@ -14,6 +14,7 @@ import (
 )
 
 func TestWebhookGitSyncUsesExistingFastForwardAndStatus(t *testing.T) {
+	t.Parallel()
 	s, st, _, logPath := dispatcherServer(t)
 	home := t.TempDir()
 	origin := filepath.Join(t.TempDir(), "origin")

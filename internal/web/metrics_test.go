@@ -62,6 +62,7 @@ func (r *deployRig) record(t *testing.T, id string, age time.Duration, host stri
 }
 
 func TestMetricsAreOffUnlessEnabled(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	rec := httptest.NewRecorder()
 	r.handler.ServeMetrics(rec, httptest.NewRequest("GET", "/metrics", nil), "v1.2.0")
@@ -77,6 +78,7 @@ func TestMetricsAreOffUnlessEnabled(t *testing.T) {
 }
 
 func TestMetricsReportADeployAndItsDriftAsLastChecked(t *testing.T) {
+	t.Parallel()
 	r := deployedRig(t)
 	r.handler.Metrics = true
 	body := r.scrape()
@@ -112,6 +114,7 @@ func TestMetricsReportADeployAndItsDriftAsLastChecked(t *testing.T) {
 }
 
 func TestMetricsReportWaitingRequestsAndSaves(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	r.handler.Metrics = true
@@ -155,6 +158,7 @@ func TestMetricsReportWaitingRequestsAndSaves(t *testing.T) {
 // Each expired snapshot counts by the newest thing known of its removal, until
 // a later request has removed it.
 func TestMetricsCountUnfinishedRemovals(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	r.handler.Metrics = true
@@ -188,6 +192,7 @@ func TestMetricsCountUnfinishedRemovals(t *testing.T) {
 }
 
 func TestMetricsOmitWhatCannotBeRead(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
 	dir := t.TempDir()
@@ -200,6 +205,7 @@ func TestMetricsOmitWhatCannotBeRead(t *testing.T) {
 }
 
 func TestMetricsInterruptedUpdateOnEitherMachine(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.handler.Metrics = true
 	r.local.Add(engine.ContainerInfo{ID: "1", Name: "web-app-brine-old", Stack: "web"})
@@ -214,6 +220,7 @@ func TestMetricsInterruptedUpdateOnEitherMachine(t *testing.T) {
 }
 
 func TestMetricsHostsAreNamedOnceAndGoWithTheirStacks(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	r.handler.Metrics = true
 	describe := func(v string) *agentapi.DescribeResponse { return &agentapi.DescribeResponse{AgentVersion: v} }

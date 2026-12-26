@@ -19,8 +19,8 @@ var (
 // DueUpdates is what the last check of the rule's stack offers it. A stack that
 // is gone, or deploys elsewhere now, has none.
 func (d *webhookDispatcher) DueUpdates(ctx context.Context, t webhooks.Trigger) []webhooks.UpdateChange {
-	st, err := d.hostStack(ctx, t)
-	if err != nil {
+	st, err := d.agentStack(ctx, t)
+	if err != nil || targets(t, st) != nil {
 		return nil
 	}
 	return d.s.deploys.Offers(st, t).Due

@@ -20,6 +20,7 @@ func (folderProviders) ManagedConnections() []secretproviders.Connection {
 // A granted secret is bound from its own row, and a stack that still lacks one
 // says so after it is made and when a plan is refused for it.
 func TestGrantedSecretsAreBoundWhereTheyAreNamed(t *testing.T) {
+	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	recipes := testutil.Recipes(t, "")
 	r.handler.Recipes = recipes

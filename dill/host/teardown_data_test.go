@@ -16,6 +16,7 @@ import (
 // A teardown that deletes data lists every volume by name with what happens to
 // it, deletes only those it lists, and only when the review still holds.
 func TestTeardownDeleteVolumes(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []host.EngineKind{host.Docker, host.Podman} {
 		t.Run(string(kind), func(t *testing.T) { testTeardownDeleteVolumes(t, kind) })
 	}

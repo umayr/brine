@@ -22,6 +22,7 @@ func (e ownerEngine) ServiceStatus(context.Context, string) (*orchestrator.Conta
 }
 
 func TestWaitOwner(t *testing.T) {
+	t.Parallel()
 	always := func(s orchestrator.ContainerStatus) ownerEngine {
 		return ownerEngine{status: func() orchestrator.ContainerStatus { return s }}
 	}
@@ -78,6 +79,7 @@ func (runEngine) IsReady(context.Context, string, bool) (bool, error) { return t
 
 // An up that replaces nothing on an owner's network does not wait for it.
 func TestUnchangedConsumerDoesNotWaitForItsOwner(t *testing.T) {
+	t.Parallel()
 	graph, err := Build(map[string]*config.Service{
 		"vpn": {Restart: "always"},
 		"web": {NetworkOwner: "vpn", DependsOn: []string{"vpn"}},

@@ -38,6 +38,7 @@ func (e *registryWebEngine) PullImageWithRegistryCredentials(_ context.Context, 
 }
 
 func TestWebRegistryPullRequiresSessionAndCSRFHeader(t *testing.T) {
+	t.Parallel()
 	const (
 		registry = "registry.example.test"
 		ref      = registry + "/team/test:v1"
@@ -132,6 +133,7 @@ func TestWebRegistryPullRequiresSessionAndCSRFHeader(t *testing.T) {
 // An engine that cannot pull with credentials, such as another host's, must not
 // be offered them. The lifecycle guard around it claims that it can.
 func TestImagesPageAsksForCredentialsOnlyWhereTheyWork(t *testing.T) {
+	t.Parallel()
 	a := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-login-only", APIToken: "synthetic-api-only"})
 	for _, c := range []struct {
 		engine engine.Engine

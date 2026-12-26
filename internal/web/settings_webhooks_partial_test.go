@@ -18,6 +18,7 @@ func (hooksPartialDispatcher) WebhookOptions(context.Context) ([]WebhookOption, 
 	return []WebhookOption{{StackID: "valid-local", TargetID: "local", StackName: "Eligible local", TargetName: "Local", Actions: []string{"plan"}}}, webhooks.ErrPartialInventory
 }
 func TestHooksPartialDiscoveryRetainsValidOptions(t *testing.T) {
+	t.Parallel()
 	s, e := webhooks.Open(webhooks.Config{Directory: filepath.Join(t.TempDir(), "hooks"), EncryptionKey: bytes.Repeat([]byte{1}, 32)})
 	if e != nil {
 		t.Fatal(e)
@@ -40,6 +41,7 @@ func TestHooksPartialDiscoveryRetainsValidOptions(t *testing.T) {
 // A trigger's stack with no current choice is named from local inventory, and
 // only the stacks the triggers name are listed.
 func TestHooksInventoryNamesTriggerStacks(t *testing.T) {
+	t.Parallel()
 	s, e := webhooks.Open(webhooks.Config{Directory: filepath.Join(t.TempDir(), "hooks"), EncryptionKey: bytes.Repeat([]byte{1}, 32)})
 	if e != nil {
 		t.Fatal(e)

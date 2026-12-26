@@ -36,6 +36,7 @@ func orphanedEngine() *preMutationEngine {
 }
 
 func TestFullUpNoPruneRetainsOmittedServices(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []string{"docker", "podman"} {
 		for _, noPrune := range []bool{false, true} {
 			t.Run(engine+map[bool]string{false: "/prune", true: "/no-prune"}[noPrune], func(t *testing.T) {
@@ -55,6 +56,7 @@ func TestFullUpNoPruneRetainsOmittedServices(t *testing.T) {
 }
 
 func TestNoPruneStillRejectsForeignDesiredContainer(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []string{"docker", "podman"} {
 		e := orphanedEngine()
 		e.live["test_app"] = &orchestrator.LiveConfig{ID: "foreign"}

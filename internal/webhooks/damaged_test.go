@@ -12,6 +12,7 @@ import (
 
 // One record that does not read must not stop the queue.
 func TestDamagedRecordIsSetAside(t *testing.T) {
+	t.Parallel()
 	for _, column := range []string{"record", "binding"} {
 		t.Run(column, func(t *testing.T) {
 			ctx := context.Background()
@@ -49,6 +50,7 @@ func TestDamagedRecordIsSetAside(t *testing.T) {
 
 // One that may have run goes on holding its stack.
 func TestDamagedRunningRecordStaysUnknown(t *testing.T) {
+	t.Parallel()
 	for _, column := range []string{"record", "binding"} {
 		t.Run(column, func(t *testing.T) {
 			ctx := context.Background()
@@ -72,6 +74,7 @@ func TestDamagedRunningRecordStaysUnknown(t *testing.T) {
 // Whatever one column holds, the event is stored, the other destination is
 // told, and the damaged one can be deleted.
 func TestDamagedAlertDestination(t *testing.T) {
+	t.Parallel()
 	for _, column := range []string{"id", "config", "secret", "attempts", "next_at", "error", "failed"} {
 		t.Run(column, func(t *testing.T) {
 			ctx := context.Background()
@@ -121,6 +124,7 @@ func TestDamagedAlertDestination(t *testing.T) {
 
 // A damaged line or state holds up nothing.
 func TestDamagedAlertLines(t *testing.T) {
+	t.Parallel()
 	for _, damage := range []string{"alert_items.destination", "alert_items.subject", "alert_items.body", "alert_items.due", "alert_items.claimed", "alert_state.destination", "alert_state.subject", "alert_state.state"} {
 		t.Run(damage, func(t *testing.T) {
 			s, f, now := alertService(t)
@@ -145,6 +149,7 @@ func TestDamagedAlertLines(t *testing.T) {
 
 // Tables that fail do not take the event, or its webhooks, with them.
 func TestFailingAlertTablesKeepTheEvent(t *testing.T) {
+	t.Parallel()
 	for _, table := range []string{"alert_destinations", "alert_items", "alert_state"} {
 		t.Run(table, func(t *testing.T) {
 			ctx := context.Background()
@@ -168,6 +173,7 @@ func TestFailingAlertTablesKeepTheEvent(t *testing.T) {
 }
 
 func TestAlertsAutomaticDeployWaiting(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, f, now := alertService(t)
 	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{"auto_deploy_waiting", "deploy_failed"}})
@@ -231,6 +237,7 @@ func TestAlertsAutomaticDeployWaiting(t *testing.T) {
 }
 
 func TestAlertKindWaitingIsDefault(t *testing.T) {
+	t.Parallel()
 	for _, k := range AlertKinds() {
 		if k.ID == "auto_deploy_waiting" && k.Default && k.Label == "An automatic deploy is waiting for you" {
 			return

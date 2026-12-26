@@ -25,6 +25,7 @@ var contractReasons = []string{
 }
 
 func TestReasonCodesAreAContract(t *testing.T) {
+	t.Parallel()
 	source, err := os.ReadFile("errors.go")
 	if err != nil {
 		t.Fatal(err)

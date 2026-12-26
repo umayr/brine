@@ -15,6 +15,7 @@ import (
 
 // With its port taken Brine ends before it is made.
 func TestATakenPortIsSaid(t *testing.T) {
+	t.Parallel()
 	taken, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -29,6 +30,7 @@ func TestATakenPortIsSaid(t *testing.T) {
 
 // Nothing works in the background before Run.
 func TestAServerThatIsOnlyMadeDoesNothing(t *testing.T) {
+	t.Parallel()
 	if s := webhookServer(t); len(s.workers.started) != 0 {
 		t.Fatal(s.workers.started)
 	}
@@ -37,6 +39,7 @@ func TestAServerThatIsOnlyMadeDoesNothing(t *testing.T) {
 // A live page that is open does not hold a stopping Brine up, and a request that
 // changes something still ends by itself.
 func TestStoppingEndsLivePagesAndNotChanges(t *testing.T) {
+	t.Parallel()
 	s := webhookServer(t)
 	reached := make(chan struct{}, 2)
 	s.router = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -93,6 +96,7 @@ func TestStoppingEndsLivePagesAndNotChanges(t *testing.T) {
 // A stopping server runs its drain first, before HTTP shuts down, and returns
 // once the drain has.
 func TestRunDrainsBeforeHTTPShutsDown(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	drained := make(chan struct{})
 	s := newServer(t, Deps{Drain: func() time.Time { close(drained); <-release; return time.Now().Add(time.Second) }})
@@ -126,6 +130,7 @@ func TestRunDrainsBeforeHTTPShutsDown(t *testing.T) {
 // A worker that does not end keeps Brine answering only until the time the drain
 // gave, and not at all in a Brine without its own agent.
 func TestAStuckWorkerKeepsBrineAnsweringOnlyUntilTheDrainsDeadline(t *testing.T) {
+	t.Parallel()
 	for name, drain := range map[string]func() time.Time{
 		"deadline passed": func() time.Time { return time.Now().Add(-time.Second) },
 		"no drain":        nil,

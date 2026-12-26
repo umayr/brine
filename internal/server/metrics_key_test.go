@@ -9,6 +9,7 @@ import (
 
 // No metrics key is made while /metrics is off: it would read nothing.
 func TestNoMetricsKeyWhileMetricsAreOff(t *testing.T) {
+	t.Parallel()
 	s := auditServer(t)
 	login := request(s, http.MethodPost, "/login", "user=admin&password=synthetic-password", map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
 	var cookie string

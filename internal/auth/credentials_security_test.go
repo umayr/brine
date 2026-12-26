@@ -61,6 +61,7 @@ func storedAt(t *testing.T, dir string) storedCredentials {
 }
 
 func TestCredentialStateRejectsUnsafeFilesBeforeReading(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"symlink", "symlink-missing-secret", "hardlink", "directory", "fifo", "permissive", "malformed", "oversize"} {
 		t.Run(kind, func(t *testing.T) {
 			base := credentialTestDir(t)
@@ -129,6 +130,7 @@ func TestCredentialStateRejectsUnsafeFilesBeforeReading(t *testing.T) {
 }
 
 func TestCredentialStateRejectsUnsafeDirectories(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"state-symlink", "parent-symlink", "writable-parent", "permissive-state", "sticky-parent"} {
 		t.Run(kind, func(t *testing.T) {
 			base := credentialTestDir(t)
@@ -195,6 +197,7 @@ func TestCredentialStateRejectsUnsafeDirectories(t *testing.T) {
 }
 
 func TestCredentialStateOwnershipChecks(t *testing.T) {
+	t.Parallel()
 	st := unix.Stat_t{Mode: unix.S_IFREG | 0600, Uid: uint32(os.Geteuid()), Nlink: 1}
 	if !credentialFileSafe(&st) {
 		t.Fatal("normal file rejected")
@@ -211,6 +214,7 @@ func TestCredentialStateOwnershipChecks(t *testing.T) {
 }
 
 func TestCredentialMissingSecretFillAndOverrides(t *testing.T) {
+	t.Parallel()
 	password, token := mustHash("synthetic-password"), hashToken("synthetic-token")
 	for _, partial := range []storedCredentials{{Password: password}, {APIToken: token}} {
 		state := credentialTestDir(t)
@@ -262,6 +266,7 @@ func TestCredentialMissingSecretFillAndOverrides(t *testing.T) {
 }
 
 func TestCredentialConcurrentCreateAndFill(t *testing.T) {
+	t.Parallel()
 	for _, fill := range []bool{false, true} {
 		state := filepath.Join(credentialTestDir(t), "state")
 		if fill {
@@ -301,6 +306,7 @@ func TestCredentialConcurrentCreateAndFill(t *testing.T) {
 // Exercise the OS lock across processes as well as goroutines. The child only
 // writes its result to a private test fixture, never to test/service output.
 func TestCredentialProcessLock(t *testing.T) {
+	t.Parallel()
 	if state := os.Getenv("BRINE_TEST_CREDENTIAL_PROCESS_STATE"); state != "" {
 		g, _, err := startOn(state, "", "", "")
 		if err != nil {
@@ -376,6 +382,7 @@ func TestCredentialStartupNamesAHeldLock(t *testing.T) {
 }
 
 func TestCredentialDescriptorPinsDirectoryAndRejectsChangedEntry(t *testing.T) {
+	t.Parallel()
 	base := credentialTestDir(t)
 	path := filepath.Join(base, "state")
 	s, err := openCredentialState(path)

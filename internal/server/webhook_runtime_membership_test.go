@@ -10,6 +10,7 @@ import (
 )
 
 func TestUnavailableMembershipInvalidatesHealth(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, st, _, _ := dispatcherServer(t)
 	runtime := &observationEngine{state: "running", health: "healthy"}

@@ -89,6 +89,7 @@ func dataRef() *agentapi.FileRef {
 }
 
 func TestFilesNeedDill(t *testing.T) {
+	t.Parallel()
 	c, _, service := reading(t)
 	service.EnableDeploy(&Deploying{Deployer: newFakeDeployer(), Snapshots: t.TempDir()})
 	_, err := c.ListFilePlaces(t.Context(), &agentapi.ListFilePlacesRequest{Stack: "app"})
@@ -96,6 +97,7 @@ func TestFilesNeedDill(t *testing.T) {
 }
 
 func TestFilesPassThrough(t *testing.T) {
+	t.Parallel()
 	c, files, _ := reading(t)
 	places, err := c.ListFilePlaces(t.Context(), &agentapi.ListFilePlacesRequest{Stack: "app"})
 	if err != nil || files.root != "/data/app" || len(places.GetPlaces()) != 1 || places.GetPlaces()[0].GetMounts()[0].GetTarget() != "/srv" || places.GetPlaces()[0].GetClosed() != "closed" {

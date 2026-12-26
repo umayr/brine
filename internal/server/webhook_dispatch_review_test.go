@@ -11,6 +11,7 @@ import (
 )
 
 func TestDispatcherNeverAdmitsUsingAnEmptyLockIdentity(t *testing.T) {
+	t.Parallel()
 	s, st, _, logPath := dispatcherServer(t)
 	stack, _ := st.Get("example")
 	testutil.Unlisted(t, st)
@@ -24,6 +25,7 @@ func TestDispatcherNeverAdmitsUsingAnEmptyLockIdentity(t *testing.T) {
 	}
 }
 func TestOperationJournalCapacityRejectsBeforeExecution(t *testing.T) {
+	t.Parallel()
 	s, st, _, logPath := dispatcherServer(t)
 	db, e := sql.Open("sqlite", filepath.Join(s.Config.WebhooksDir(), "webhooks.db"))
 	if e != nil {

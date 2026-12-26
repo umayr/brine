@@ -11,6 +11,7 @@ import (
 )
 
 func TestParseTemplates(t *testing.T) {
+	t.Parallel()
 	ts, err := parseTemplates()
 	if err != nil {
 		t.Fatalf("parseTemplates: %v", err)
@@ -40,6 +41,7 @@ func TestParseTemplates(t *testing.T) {
 }
 
 func TestProductionPagesExecute(t *testing.T) {
+	t.Parallel()
 	ts, err := parseTemplates()
 	if err != nil {
 		t.Fatal(err)
@@ -75,6 +77,7 @@ func TestProductionPagesExecute(t *testing.T) {
 }
 
 func TestImageRowsUntagged(t *testing.T) {
+	t.Parallel()
 	ts, err := parseTemplates()
 	if err != nil {
 		t.Fatalf("parseTemplates: %v", err)

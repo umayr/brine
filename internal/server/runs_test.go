@@ -70,6 +70,7 @@ func startRun(t *testing.T, s *Server, id, plan string) runs.Step {
 // A step started by hand is the stack's own reviewed request: planned without
 // changing anything, then sent once and recorded in the stack's History.
 func TestRunStepIsTheStacksOwnRequest(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{runs.Deploy, runs.Update, runs.Restart, runs.Stop, runs.Start} {
 		s, d, host, tr := hostAutomationRig(t)
 		host.images = &agentapi.PlanImages{}
@@ -96,6 +97,7 @@ func TestRunStepIsTheStacksOwnRequest(t *testing.T) {
 
 // Nothing but a reported success counts as one.
 func TestRunStepOutcomes(t *testing.T) {
+	t.Parallel()
 	for outcome, want := range map[string]runs.State{"failed": runs.Failed, "unknown": runs.Unknown} {
 		s, _, host, tr := hostAutomationRig(t)
 		host.outcome = outcome
@@ -108,6 +110,7 @@ func TestRunStepOutcomes(t *testing.T) {
 }
 
 func TestRunStepThatMayNotBeSent(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		action string
 		change func(s *Server)
@@ -142,6 +145,7 @@ func TestRunStepThatMayNotBeSent(t *testing.T) {
 
 // A host without deploy access says so at the plan, and nothing is sent.
 func TestRunOnAReadOnlyHost(t *testing.T) {
+	t.Parallel()
 	s, _, host, tr := hostAutomationRig(t)
 	host.readOnly = true
 	run := hostRun(t, s, tr, runs.Restart)
@@ -154,6 +158,7 @@ func TestRunOnAReadOnlyHost(t *testing.T) {
 // A backup step is "Back up now" by hand, and a scheduled one is queued with the
 // stack's own backup schedule. A scheduled restart goes through the same queue.
 func TestRunStepsThroughTheQueue(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -201,6 +206,7 @@ func TestRunStepsThroughTheQueue(t *testing.T) {
 
 // Who may save, plan and start a run.
 func TestRunRequestsAreChecked(t *testing.T) {
+	t.Parallel()
 	f := withStack(t)
 	owner := f.owner
 	deployer := f.session(t, "sso:deployer", auth.RoleDeployer)
@@ -275,6 +281,7 @@ func TestRunRequestsAreChecked(t *testing.T) {
 // While an agent's source is held a run does nothing with the stack: not at its
 // plan, not at the start of one made before, and not by its schedule.
 func TestRunsRefuseAHeldStack(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{runs.Update, runs.Restart, runs.Backup} {
 		t.Run(action, func(t *testing.T) {
 			s, d, host, tr := hostAutomationRig(t)
@@ -331,6 +338,7 @@ func TestRunsRefuseAHeldStack(t *testing.T) {
 
 // A run does nothing with a stack that is being moved to another host.
 func TestRunsRefuseAMovingStack(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{runs.Update, runs.Restart} {
 		t.Run(action, func(t *testing.T) {
 			s, d, host, tr := hostAutomationRig(t)
@@ -361,6 +369,7 @@ func TestRunsRefuseAMovingStack(t *testing.T) {
 // Nor does a run send a plan of what an agent wrote, whoever made the plan: a
 // person presses Apply on the stack's page.
 func TestARunSendsNoPlanOfAHeldStack(t *testing.T) {
+	t.Parallel()
 	s, _, host, tr := hostAutomationRig(t)
 	run := hostRun(t, s, tr, runs.Restart)
 	e := planRun(t, s, run.ID)
@@ -374,6 +383,7 @@ func TestARunSendsNoPlanOfAHeldStack(t *testing.T) {
 // An update by a run leaves a stopped stack stopped, at its plan and again
 // right before its turn, on a paired host and on Brine's own machine.
 func TestRunUpdateLeavesAStoppedStack(t *testing.T) {
+	t.Parallel()
 	up := exampleContainer("web", "running", "Up 1 hour")
 	stopped := exampleContainer("web", "exited", "Exited (0) 1 hour ago")
 	crashed := exampleContainer("db", "exited", "Exited (1) 1 hour ago")
@@ -440,6 +450,7 @@ func TestRunUpdateLeavesAStoppedStack(t *testing.T) {
 
 // What changes between the review and a step's turn counts.
 func TestRunUpdateJudgesAgainBeforeItsTurn(t *testing.T) {
+	t.Parallel()
 	up := []*agentapi.Container{exampleContainer("web", "running", "Up 1 hour")}
 	stopped := []*agentapi.Container{exampleContainer("web", "exited", "Exited (0) 1 minute ago")}
 	s, d, host, tr := hostAutomationRig(t)
@@ -469,6 +480,7 @@ func TestRunUpdateJudgesAgainBeforeItsTurn(t *testing.T) {
 
 // So does an update by a schedule or a webhook, with no alert.
 func TestTriggeredUpdateLeavesAStoppedStack(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		containers []*agentapi.Container
 		unlisted   bool

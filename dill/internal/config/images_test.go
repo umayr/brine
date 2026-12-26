@@ -11,6 +11,7 @@ import (
 // Every field of the configuration that names an image is in ImageRefs: each is
 // filled here, found by walking the types, and must be listed.
 func TestImageRefsKnowsEveryImageField(t *testing.T) {
+	t.Parallel()
 	var cfg DillConfig
 	var filled []string
 	seen := map[reflect.Type]bool{}

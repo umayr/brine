@@ -27,7 +27,7 @@ type FileSettings struct {
 func (s FileSettings) Allows(host string) bool { return s.On && slices.Contains(s.Hosts, host) }
 
 // ErrFileSettings is a file that is there and cannot be used.
-var ErrFileSettings = errors.New("files.json is damaged or unreadable, so no stack's data can be opened")
+var ErrFileSettings = NewNotSent("files.json is damaged or unreadable, so no stack's data can be opened")
 
 // FileSettingsStore reads the file each time it is asked, so that removing it
 // closes everything at once.

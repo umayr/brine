@@ -111,6 +111,7 @@ func (r *watchRig) want(step string, events ...string) {
 }
 
 func TestPairedHostHealthChangeSendsOneEvent(t *testing.T) {
+	t.Parallel()
 	r := newWatchRig(t)
 	r.want("first sight")
 	r.want("nothing changed")
@@ -126,6 +127,7 @@ func TestPairedHostHealthChangeSendsOneEvent(t *testing.T) {
 }
 
 func TestPairedHostStackRules(t *testing.T) {
+	t.Parallel()
 	r := newWatchRig(t)
 	// A stack that is not deployed to this host does not own its containers.
 	testutil.OK(t, r.st.SetHost("example", "0000000000000000"))
@@ -135,6 +137,7 @@ func TestPairedHostStackRules(t *testing.T) {
 }
 
 func TestPairedHostDisconnectAndReconnect(t *testing.T) {
+	t.Parallel()
 	r := newWatchRig(t)
 	r.want("first sight")
 	r.agent.Stop()
@@ -156,6 +159,7 @@ func TestPairedHostDisconnectAndReconnect(t *testing.T) {
 }
 
 func TestRevokedHostIsNotReadOrReported(t *testing.T) {
+	t.Parallel()
 	r := newWatchRig(t)
 	r.want("first sight")
 	lists := r.engine.Lists()
@@ -170,6 +174,7 @@ func TestRevokedHostIsNotReadOrReported(t *testing.T) {
 // Run starts the background reader where paired hosts are enabled, and returns
 // with it stopped.
 func TestRunReadsPairedHostsAndStops(t *testing.T) {
+	t.Parallel()
 	r := newWatchRig(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)

@@ -19,6 +19,7 @@ func validateJSONFixture(raw string) error {
 }
 
 func TestCurrentSchemaJSONBoundaries(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ name, fields, want string }{
 		{"command null element", `"command":[null]`, `command[0]`},
 		{"dependsOn null element", `"dependsOn":[null]`, `dependsOn[0]`},
@@ -123,6 +124,7 @@ func TestCurrentSchemaJSONBoundaries(t *testing.T) {
 }
 
 func TestDurationJSONRange(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		raw   string
 		valid bool

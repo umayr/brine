@@ -15,6 +15,7 @@ import (
 // Automation never runs a host stack on this machine. It refuses, with a
 // reason that stays in the request's record.
 func TestWebhookOnHostStackRefusesAndRunsNothingLocally(t *testing.T) {
+	t.Parallel()
 	s, st, _, logPath := dispatcherServer(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

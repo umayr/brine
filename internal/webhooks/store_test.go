@@ -76,6 +76,7 @@ func testEvent(id string) Event {
 	return Event{ID: id, SchemaVersion: 1, Type: "operation.completed", OccurredAt: time.Date(2026, 11, 26, 16, 0, 0, 0, time.UTC), Stack: Resource{ID: "example", Name: "example", Kind: "stack"}, Source: Resource{Kind: "git"}, Target: Resource{ID: "local", Kind: "local"}, Action: "deploy", Outcome: "unknown"}
 }
 func TestAtomicPublishAndDedupe(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 1)
 	ep, _ := testEndpoint(t, s)
@@ -96,6 +97,7 @@ func TestAtomicPublishAndDedupe(t *testing.T) {
 // A dead endpoint's queue is full: what comes then waits for room, and is told
 // as an alert at once.
 func TestFullQueueHoldsNoAlertBack(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, f, now := alertService(t)
 	s.cfg.MaxPending = 1
@@ -128,6 +130,7 @@ func TestFullQueueHoldsNoAlertBack(t *testing.T) {
 }
 
 func TestEventNobodyReadsIsNotStored(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	testEndpoint(t, s) // takes operation.completed only
 	up, down := "running", "exited"
@@ -141,6 +144,7 @@ func TestEventNobodyReadsIsNotStored(t *testing.T) {
 	}
 }
 func TestEndpointScopeAndVersions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	ep, _ := testEndpoint(t, s)
@@ -163,6 +167,7 @@ func TestEndpointScopeAndVersions(t *testing.T) {
 	testutil.OK(t, s.DeleteEndpoint(ctx, ep.ID, updated.Version))
 }
 func TestURLChangeAndRotationRetireQueuedPayloads(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	ep, key := testEndpoint(t, s)
@@ -195,6 +200,7 @@ func TestURLChangeAndRotationRetireQueuedPayloads(t *testing.T) {
 	}
 }
 func TestEncryptedStorageAndRestartRecovery(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	ep, key := testEndpoint(t, s)
@@ -227,6 +233,7 @@ func TestEncryptedStorageAndRestartRecovery(t *testing.T) {
 	}
 }
 func TestStorageRejectsSymlinksAndPermissions(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"directory-symlink", "db-symlink", "public-dir", "public-db"} {
 		t.Run(kind, func(t *testing.T) {
 			root := t.TempDir()
@@ -253,6 +260,7 @@ func TestStorageRejectsSymlinksAndPermissions(t *testing.T) {
 
 // database/sql opens another connection when it gives one up.
 func TestAnotherConnectionIsSetUpAlike(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	conn, e := s.db.Conn(context.Background())
 	if e != nil {
@@ -273,6 +281,7 @@ func TestAnotherConnectionIsSetUpAlike(t *testing.T) {
 // Without them each reads all that is kept, for every request or removed event,
 // and everything else waits.
 func TestCountsAndPruneFindTheirRowsByIndex(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	for _, c := range []struct {
 		query, index string

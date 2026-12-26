@@ -9,6 +9,7 @@ import (
 )
 
 func TestHoldQualifiedExcludesTheQualifiedJournal(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := openState(t, stateDir(t))
 	release, err := s.HoldQualified(ctx, "daemon-0001", "app", nil)
