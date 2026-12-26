@@ -1,9 +1,10 @@
 # Apps that come back by themselves
 
-**Settings → Reliability** says what Brine does by itself for an app in trouble.
-A stack can differ: on its page, press its name, then **Change** beside
-**Reliability**. An owner's browser session changes both. It needs `--webhooks-enabled`, and works on this
-machine and on paired hosts, with Docker and Podman.
+**Settings → Reliability** says what Brine does by itself for an app in
+trouble. A stack can differ: on its page, press its name, then **Change** beside
+**Reliability**. An owner's browser session changes both. It needs
+`--webhooks-enabled`, and works on this machine and on paired hosts, with Docker
+and Podman.
 
 | Setting | Default |
 |---|---|
@@ -21,8 +22,9 @@ Brine starts what waited, in the recipe's order. Between stacks it follows
 [their groups](groups.md#order-when-a-host-starts).
 
 - **A stack from before this version** is not held back yet. If its recipe
-  expects a marker, **Change** beside **Reliability** offers **Hold until storage
-  is there**: a plan that recreates its containers. An ordinary deploy that recreates them does it too.
+  expects a marker, **Change** beside **Reliability** offers **Hold until
+  storage is there**: a plan that recreates its containers. An ordinary deploy
+  that recreates them does it too.
 - **Alert:** when an app still waits after the time you set, or its storage is back
   but it did not start (it is tried 5 times).
 - **Storage that disappears while an app runs** gives an alert, within about 15

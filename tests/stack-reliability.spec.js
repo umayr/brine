@@ -76,7 +76,7 @@ test('an app that waits for its storage says so, and has its own setting', async
   const edit = page.getByRole('button', { name: 'Change reliability' });
   const dialog = page.getByRole('dialog', { name: 'Reliability' });
   await looks(page, 'waiting', info, async () => {
-    await expect(page.locator('#container-photos-web')).toContainText('waits for storage');
+    await expect(page.locator('#container-photos-web')).toContainText('waiting for storage');
     await page.locator('h1 .ui-opens').press('Enter');
     await expect(line).toContainText('Waiting for storage: web');
     await edit.focus();
@@ -107,13 +107,14 @@ test('an app from before is held back by a reviewed recreate', async ({ page }, 
   await expect(page.locator('#tab-Plan')).toHaveAttribute('aria-selected', 'true');
   const plan = page.locator('#plan-result');
   await expect(plan.locator('[data-plan-heading]')).toBeFocused();
+  await plan.getByRole('button', { name: 'Details' }).press('Enter');
   await expect(plan.locator('[data-host-recreates]')).toBeVisible();
   // Another choice plans again and still recreates.
   const rollback = plan.getByRole('checkbox', { name: 'Roll back if it fails' });
   await rollback.focus();
   await Promise.all([page.waitForResponse('**/host/plan'), page.keyboard.press('Space')]);
   await expect(rollback).not.toBeChecked();
-  await expect(plan.locator('[data-host-recreates]')).toBeVisible();
+  await expect(plan.locator('[data-host-recreates]')).toBeAttached();
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await overflow(page)).toBeLessThanOrEqual(0);

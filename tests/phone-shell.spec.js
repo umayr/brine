@@ -16,7 +16,7 @@ const more = page => page.locator('.ui-bar-actions .ui-bar-more');
 const sheet = page => page.locator('#actions-sheet');
 // A container read would put the fixture's own state back, so it is waited for.
 const observe = async (page, total, up) => {
-  await page.locator('#stack-containers table').waitFor({ state: 'attached' });
+  await page.locator('#stack-containers [data-row]').first().waitFor({ state: 'attached' });
   await page.evaluate(([total, up]) => {
     const span = total === null ? '<span data-observed>state unknown</span>' : `<span data-observed data-total="${total}" data-up="${up}">x</span>`;
     document.getElementById('stack-state').innerHTML = span;

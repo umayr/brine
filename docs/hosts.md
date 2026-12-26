@@ -68,12 +68,13 @@ deploys and checks nothing there. A request that was running stays unknown and i
 settled when the agent is back. A Brine you built yourself without a release
 version uses an agent of any version, so keep them alike yourself.
 
-**Move a stack to another target.** Press the stack's name, then **Change** beside
-**Target**, and **Set target**. It moves and removes nothing; to take the data
-along, use **Move with its data** there ([how](moving-a-stack.md)). Git auto-deploy, if on, follows the stack to the
-new target. The change is refused while the stack has containers on its current
-target or a request with no final answer. The new host needs deploy access, and
-`config.engine` must match its engine.
+**Move a stack to another target.** Press the stack's name, then **Change**
+beside **Target**, and **Set target**. It moves and removes nothing; to take the
+data along, use **Move with its data** there ([how](moving-a-stack.md)). Git
+auto-deploy, if on, follows the stack to the new target. The change is refused
+while the stack has containers on its current target or a request with no final
+answer. The new host needs deploy access, and `config.engine` must match its
+engine.
 
 **When the host cannot be reached** (not connected, refused or revoked), the
 stack page offers, after you type the stack's name:

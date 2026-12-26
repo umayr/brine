@@ -141,12 +141,12 @@ container runs, Start, Stop, Restart and Down when the stack has none, and Updat
 when it was never deployed either. When its state is not known, all are on.
 
 **Not deployed**, on the dashboard and Stacks, and **Changes not deployed**, on
-the stack's page, mean the saved source is not what the last successful deploy ran. Putting the files back as they
-were takes it away. Brine compares hashes and asks neither Dill nor the engine:
-it reads a stack's files again after a change made in Brine, and otherwise at
-most every five minutes. It says nothing when it cannot tell: for a stack Brine
-has not deployed, while a request is open, or for a Git stack last deployed
-before Brine kept this hash.
+the stack's page, mean the saved source is not what the last successful deploy
+ran. Putting the files back as they were takes it away. Brine compares hashes
+and asks neither Dill nor the engine: it reads a stack's files again after a
+change made in Brine, and otherwise at most every five minutes. It says nothing
+when it cannot tell: for a stack Brine has not deployed, while a request is
+open, or for a Git stack last deployed before Brine kept this hash.
 
 A plan gives up, storing nothing, after 2 minutes without an answer from the
 host, 10 minutes of upload, or 2 minutes waiting for another request on the
@@ -216,8 +216,8 @@ already uses an address.
 ## Needs a second person
 
 An owner turns this on for a stack, under its name, with **Change** beside
-**Approval**. Whoever applies a plan must then not be whoever made it, owners included: the review says **Approve and
-deploy**.
+**Approval**. Whoever applies a plan must then not be whoever made it, owners
+included: the review says **Approve and deploy**.
 
 - It covers deploy, update, go back, recover, jobs, down, teardown, restore and
   accept data. A stack that has it on cannot be deleted.
@@ -356,9 +356,10 @@ that runs: on the stack list and stack page, in
 ## Later versions
 
 For a tag that is a version, the container's row on the Overview also says when
-the registry has a later one (11.4 → 11.5). The row opens to at most the newest
-**patch**, **minor** and **major** step. The same check, setting and host are used, but a repository's tags are listed only once a
-day for each image on a host, or with **Check now**.
+the registry has a later one (11.4 → 11.5). The row opens to at most the
+newest **patch**, **minor** and **major** step. The same check, setting and host
+are used, but a repository's tags are listed only once a day for each image on a
+host, or with **Check now**.
 
 - Only tags of the same shape are compared: the same `v` or `version-` prefix,
   the same number of parts and the same suffix. `16-alpine` is compared with
@@ -386,13 +387,13 @@ day for each image on a host, or with **Check now**.
 
 Off for every stack. An owner turns it on for one stack under its name, with
 **Change** beside **Updates**, in a browser session: which steps (**same tag**,
-**patch**, **minor**), which days, and from when until when in a named time zone.
-A major version is never made by itself. **What its tags can take** there lists it
-for each service, by the number of its parts: `1.4.2` patch and minor, `17.2` minor only,
-and `17` or `latest` only a newer image of the same tag. Below 1.0, a minor step
-may break the app. It needs `--webhooks-enabled`, and
-[background checks](#newer-images) on. A [group](groups.md#update-rule-of-a-group)
-can give its stacks a rule.
+**patch**, **minor**), which days, and from when until when in a named time
+zone. A major version is never made by itself. **What its tags can take** there
+lists it for each service, by the number of its parts: `1.4.2` patch and minor,
+`17.2` minor only, and `17` or `latest` only a newer image of the same tag.
+Below 1.0, a minor step may break the app. It needs `--webhooks-enabled`, and
+[background checks](#newer-images) on. A
+[group](groups.md#update-rule-of-a-group) can give its stacks a rule.
 
 ### Waiting before a new version
 

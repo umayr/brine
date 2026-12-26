@@ -30,10 +30,11 @@ catalog's app keeps the version it is written with.
 
 A stack keeps which app it was made from, and that app's recipe and inputs as
 they were, with no value or secret. When the catalog's differ, the stack's page
-says **Newer recipe** under its name, with **Review**. Built-in apps change with a new Brine, added catalogs when you press
-**Refresh**; apps have no version, so "newer" only means different. Nothing is
-said of an app or catalog that is gone or to a stack that is now from Git, and
-stacks made before Brine kept this are never told.
+says **Newer recipe** under its name, with **Review**. Built-in apps change with
+a new Brine, added catalogs when you press **Refresh**; apps have no version, so
+"newer" only means different. Nothing is said of an app or catalog that is gone
+or to a stack that is now from Git, and stacks made before Brine kept this are
+never told.
 
 **Review** puts what the app changed onto the stack's entrypoint, line by line
 (`git merge-file`). Where your edits and the app's overlap, you keep yours or take

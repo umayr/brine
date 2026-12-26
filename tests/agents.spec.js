@@ -172,6 +172,7 @@ test('The stack and Attention lead to a draft, which shows what it asks for and 
   await fitsEverywhere(page, 'stop while held');
   // The other draft was made from the files before.
   await expect(alert).toContainText('Draft to review');
+  await page.getByRole('tab', { name: 'Overview', exact: true }).click();
   await alert.getByRole('link', { name: 'Review' }).click();
   await expect(page.locator('#draft-blocked')).toContainText('Cannot be accepted');
   await expect(page.getByRole('button', { name: 'Accept' })).toHaveCount(0);

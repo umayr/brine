@@ -206,7 +206,8 @@ test('what a Git remote says is no end of a push', () => {
 // The push of the stack page (stack-push.js), run against the elements of context.
 async function pushStack(context) {
   const source = read('internal/web/static/stack-push.js');
-  Object.assign(context, {name: 'test', byId: context.document.getElementById, holdStackActions: () => () => {}});
+  Object.assign(context, {name: 'test', byId: context.document.getElementById, holdStackActions: () => () => {}, Event});
+  context.document.dispatchEvent = () => {}; // an open plan closes
   vm.createContext(context);
   vm.runInContext(source.slice(source.indexOf('function setActionStatus('), source.lastIndexOf('})();')), context);
   await context.pushStack('{}');

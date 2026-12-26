@@ -102,7 +102,7 @@ for (const theme of ['dark', 'light']) {
         await expect(banner.getByRole('button', { name: 'Recover current containers' })).toBeInViewport();
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         for (const [kept, verb] of [['previous', 'restore'], ['current', 'keep']]) {
-          await page.getByRole('tab', { name: 'Overview' }).click();
+          await page.getByRole('tab', { name: 'Overview', exact: true }).click();
           await banner.getByRole('button', { name: `Recover ${kept} containers` }).click();
           const review = page.locator('[data-host-review]');
           await expect(review.getByRole('button', { name: `Recover ${kept} on this host` })).toBeVisible();

@@ -186,8 +186,8 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	newer.Stack = "web"
 	testutil.OK(t, r.svc.Store.Save(newer))
 	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if !strings.Contains(page, "<span>Restart failed</span>") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) {
-		t.Fatalf("the newer failed request is not in an alert: %s", page)
+	if line := deployLine(t, page); !strings.Contains(line, "<b data-host-outcome>Restart failed</b>") || strings.Contains(page, failed) {
+		t.Fatalf("the newer failed request is not the one line: %s", line)
 	}
 	// Once something later succeeds, no earlier failure is news any more.
 	later := hosttest.Record(hostdeploy.LocalHost, "down", "succeeded", "workspace", "", -4*time.Minute, "")

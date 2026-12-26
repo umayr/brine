@@ -29,8 +29,8 @@ type serviceRow struct {
 	// ago", and Why is the reason, where one is known.
 	Words, Why string
 	// Status and State are what the engine reported. Up is how long one that
-	// runs has done so, Health its check's answer, and Restarts how often the
-	// engine started it again; each is empty when not reported.
+	// runs has done so and Health its check's answer, empty when not reported.
+	// Restarts is how often the engine started it again, empty for never.
 	Status, State, Up, Health, Restarts string
 	Href, LogsHref                      string
 	// Lines is where the last log lines of one that is wrong are read.
@@ -374,7 +374,7 @@ func rowWords(c engine.ContainerInfo) (words, why string) {
 	case "restarting":
 		return "restarting", "It ends, and the engine starts it again."
 	case "waiting":
-		return "waits for storage", "It starts when its storage is there."
+		return "waiting for storage", "It starts when its storage is there."
 	case "aside":
 		return "set aside", "An update was interrupted."
 	case "unknown":

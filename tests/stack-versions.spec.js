@@ -49,7 +49,7 @@ test('saves and a deploy are one list, with the newest and the deployed marked',
   await save(page, '\n// second ');
   await open(page);
   await expect(version(page, 3).locator('[data-version-newest]')).toBeVisible();
-  await expect(version(page, 3)).toContainText('Saved by admin');
+  await expect(version(page, 3)).toContainText(/Saved\s+newest\s+admin/);
   await expect(version(page, 3)).toContainText('1 file changed');
   await expect(version(page, 2).locator('[data-version-deployed]')).toBeVisible();
   await expect(version(page, 1)).toContainText('As Brine first kept it');
@@ -129,6 +129,7 @@ for (const width of [1440, 390]) {
     await expect(version(page, made)).toContainText(`Version ${from} restored`);
     await expect(version(page, made).locator('[data-version-newest]')).toBeVisible();
     await expect(page.locator('#stack-host-history [data-host-record]')).toHaveCount(1);
+    await page.getByRole('tab', { name: 'Overview', exact: true }).click();
     const held = page.locator('#stack-restored-source');
     await expect(held).toBeVisible();
     expect(await overflow(page)).toBeLessThanOrEqual(0);
