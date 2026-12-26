@@ -395,42 +395,41 @@ else test -d /bak/$DILL_SNAPSHOT_ID && rm -f /data/* && cp -a /bak/$DILL_SNAPSHO
 
 
 def mount(volume, target=None):
-    return f'new VolumeMount {{ volume = "{volume}"; target = "{target or "/" + volume}" }}'
+    return f'["{target or "/" + volume}"] {{ volume = "{volume}" }}'
 
 
-def recipe(name, engine_kind, image, snapshot=False, health=None, jobs="", pull="never"):
+def recipe(name, engine_kind, image, snapshot=False, health=None, jobs="", pull="never", schema="dill.pkl"):
     data, ctl = mount("data"), mount("ctl")
     parts = []
     if isinstance(snapshot, str):  # a case's own block
         parts.append(snapshot)
     elif snapshot:
-        parts.append(f'''snapshot = new ContainerSnapshot {{
+        parts.append(f'''snapshot {{
         image = "{BUSYBOX}"
-        save = List("sh", "-c", #"""
-{SNAPSHOT_SCRIPT}"""#)
+        save {{ "sh"; "-c"; #"""
+{SNAPSHOT_SCRIPT}"""# }}
         restore = save
         keep {{ count = 5 }}
         mounts {{ {data} {mount("bak")} {ctl} }}
       }}''')
     if health:
         test, timing = health
-        parts.append(f'healthcheck {{ test = new ExecTest {{ argv {{ "sh" "-c" "{test}" }} }} {timing} }}')
+        parts.append(f'healthcheck {{ test {{ "sh"; "-c"; "{test}" }} startPeriod = null {timing} }}')
     extra = "\n      ".join(parts)
-    return f'''amends "dill.pkl"
+    return f'''amends "{schema}"
 
-config {{
-  name = "{name}"
-  engine = "{engine_kind}"
-  volumes {{ ["data"] {{}} ["bak"] {{}} ["ctl"] {{}} }}
-  {jobs}
-  services {{
-    ["app"] {{
-      image = "{image}"
-      pullPolicy = "{pull}"
-      stopGracePeriod = 1.s
-      mounts {{ {data} {ctl} }}
-      {extra}
-    }}
+name = "{name}"
+engine = "{engine_kind}"
+volumes {{ ["data"] {{}} ["bak"] {{}} ["ctl"] {{}} }}
+{jobs}
+services {{
+  ["app"] {{
+    image = "{image}"
+    pullPolicy = "{pull}"
+    restart = "no"
+    stopGracePeriod = 1.s
+    mounts {{ {data} {ctl} }}
+    {extra}
   }}
 }}
 '''
@@ -477,10 +476,12 @@ class Stack:
         image = self.options.pop("image", self.image)
         return recipe(self.name, self.engine.kind, image, **self.options)
 
-    def create(self, dill_pkl, host=None, **options):
-        status, body = self.brine.api("POST", "/api/stacks", {"name": self.name, "pkl_content": self.recipe(**options)})
+    def create(self, dill_pkl, host=None, text=None, **options):
+        """with text, a recipe that brings its own schema's address"""
+        status, body = self.brine.api("POST", "/api/stacks", {"name": self.name, "pkl_content": text or self.recipe(**options)})
         ensure(status == 201, "created the stack", (status, body))
-        self.schema(dill_pkl)
+        if dill_pkl:
+            self.schema(dill_pkl)
         if host:
             status, body, _ = self.brine.post(f"/web/stacks/{self.name}/host", {"host": host})
             ensure(status in (200, 204), "gave the stack to the paired host", (status, page_text(body)[:300]))

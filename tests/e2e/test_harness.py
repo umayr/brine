@@ -255,7 +255,7 @@ class Running(unittest.TestCase):
         self.assertIsNone(run.newest_release("verify-x"))
 
     def test_a_release_is_not_upgraded_from_itself(self):
-        args = mock.Mock(previous_image=None, previous_dill_pkl="dill.pkl")
+        args = mock.Mock(previous_image=None)
         with tempfile.TemporaryDirectory() as root, mock.patch.object(run, "ROOT", root):
             for argv in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "one"], ["tag", "v0.1.0"],
                          ["commit", "-q", "--allow-empty", "-m", "two"], ["tag", "v0.2.0"]):
@@ -317,7 +317,7 @@ class Recipes(unittest.TestCase):
     @unittest.skipUnless(shutil.which("pkl") and shutil.which("go"), "pkl and go are needed to evaluate recipes")
     def test_recipes_evaluate_against_dill(self):
         health = ("test ! -f /tmp/bad", "interval = 1.s retries = 2")
-        jobs = 'jobs { ["j"] { image = "x"; trigger = "manual"; command = List("true") mounts { ' + harness.mount("data") + " } } }"
+        jobs = 'jobs { ["j"] { image = "x"; trigger = "manual"; command { "true" } mounts { ' + harness.mount("data") + " } } }"
         with tempfile.TemporaryDirectory() as tmp:
             shutil.copy(run.dill_pkl(), os.path.join(tmp, "dill.pkl"))
             for i, text in enumerate([harness.recipe("a", "docker", "x"),

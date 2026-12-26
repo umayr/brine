@@ -12,7 +12,7 @@ python3 -m unittest discover -s tests/e2e                   # the harness, no en
 **Use a disposable engine.** Brine gets its socket, and the paired and move cases run a privileged Docker-in-Docker container. You must name the engine; the Docker contexts `orbstack` and `default` are refused.
 
 - Ports from `BRINE_TEST_PORT_BASE` (`--port-base`, 22000) are published on 127.0.0.1, which must be reachable from where you run. Keep them below your outgoing-port range.
-- The run builds this checkout's image unless `--image` names one. It needs git history and Go to find the previous release's `dill.pkl`.
+- The run builds this checkout's image unless `--image` names one. It needs git history to find the previous release.
 - Cases run three at a time (`--jobs`). Each has its own Brine, stacks and images, removed by name afterwards; pulled base images stay.
 - Skipped cases are listed with a reason. On Podman the paired agent needs `--paired-podman-socket` (the rootless socket beside a rootful one, or the reverse); without it that case and `move` are skipped and the upgrade case does not cover pairing.
 - Podman needs `localhost:22001` and `localhost:22003` (port base + 1 and + 3) configured as insecure registries, and `localhost:22002` must not be.

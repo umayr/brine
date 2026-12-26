@@ -9,7 +9,6 @@ when one failed, 2 when the run was refused or could not be prepared."""
 
 import argparse
 import concurrent.futures
-import json
 import os
 import re
 import secrets
@@ -37,7 +36,6 @@ def parse(argv):
     p.add_argument("--image", help="Brine image under test, already on the engine (default: build this checkout)")
     p.add_argument("--previous-image", help="released image to upgrade from (default: the newest v*.*.* tag's)")
     p.add_argument("--dill-pkl", help="dill.pkl of the image under test (default: this checkout's)")
-    p.add_argument("--previous-dill-pkl", help="dill.pkl of the released image's Dill (default: asked of git and go)")
     p.add_argument("--logs", default=None, help="folder for the logs (default: a new temporary one)")
     p.add_argument("--jobs", type=int, default=3, help="cases run side by side")
     # Below Linux's ports for outgoing connections (32768 up), which can be taken.
@@ -57,18 +55,6 @@ def dill_pkl():
     return os.path.join(ROOT, "dill", "dill.pkl")
 
 
-def released_dill_pkl(tag, folder):
-    """dill.pkl of the Dill in a release: a Go module of its own before v0.32.0"""
-    found = re.search(r"github\.com/umayr/dill (\S+)", output("git", "show", f"{tag}:go.mod"))
-    if found:
-        module = json.loads(output("go", "mod", "download", "-json", "github.com/umayr/dill@" + found.group(1)))
-        return os.path.join(module["Dir"], "dill.pkl")
-    path = os.path.join(folder, f"dill-{tag}.pkl")
-    with open(path, "w") as f:
-        f.write(output("git", "show", f"{tag}:dill/dill.pkl") + "\n")
-    return path
-
-
 def newest_release(tags):
     return next((t for t in tags.split() if re.fullmatch(r"v\d+\.\d+\.\d+", t)), None)
 
@@ -79,19 +65,12 @@ def markers(engine):
 
 
 def previous_release(args):
-    """fills in the released image and its schema; leaves both unset when unknown"""
-    tag = None
+    """fills in the released image; leaves it unset when unknown"""
     if not args.previous_image:
         # Not the tag this very commit is being released as: its image comes later.
         tag = newest_release(output("git", "tag", "--sort=-v:refname", "--no-contains", "HEAD"))
-        if not tag:
-            return
-        args.previous_image = f"{RELEASE_IMAGE}:{tag}"
-    if not args.previous_dill_pkl:
-        tag = tag or newest_release(args.previous_image.rsplit(":", 1)[-1])
-        if not tag:
-            raise Refused("--previous-image needs --previous-dill-pkl when its tag is not a release")
-        args.previous_dill_pkl = released_dill_pkl(tag, args.logs)
+        if tag:
+            args.previous_image = f"{RELEASE_IMAGE}:{tag}"
 
 
 def run_case(name, engine, run_id, index, args):

@@ -16,7 +16,7 @@ esac
 proj=$(mktemp -d); stack="dillpriv${GITHUB_RUN_ID:-$$}x${GITHUB_RUN_ATTEMPT:-1}"; name="${stack}_probe"
 pidname="${stack}_pidhost"
 trap '"${cli[@]}" rm -f "$name" "$pidname" >/dev/null 2>&1 || :; "${cli[@]}" network rm "$stack" >/dev/null 2>&1 || :; rm -rf "$proj"' EXIT
-printf 'amends "%s/dill.pkl"\nconfig { name = "%s"; engine = "%s"; services { ["probe"] { image = "docker.io/library/busybox:1.36"; privileged = true; entrypoint = List("/bin/sleep"); command = List("300") } } }\n' "$PWD" "$stack" "$engine" > "$proj/compose.pkl"
+printf 'amends "%s/dill.pkl"\nname = "%s"\nengine = "%s"\nservices { ["probe"] { image = "docker.io/library/busybox:1.36"; privileged = true; entrypoint { "/bin/sleep" }; command { "300" } } }\n' "$PWD" "$stack" "$engine" > "$proj/compose.pkl"
 args=(up -f "$proj/compose.pkl" --engine-socket "$socket")
 if "${dill[@]}" "${args[@]}" >"$proj/denial" 2>&1; then exit 1; fi
 grep -q 'privileged deployment requires' "$proj/denial"
@@ -26,7 +26,7 @@ if "${cli[@]}" container inspect "$name" >/dev/null 2>&1; then exit 1; fi
 [[ $("${cli[@]}" inspect --format '{{.HostConfig.Privileged}} {{.State.Running}}' "$name") == 'true true' ]]
 
 # Host PID namespace: refused without the flag, then the container sees the host's PID 1.
-printf 'amends "%s/dill.pkl"\nconfig { name = "%s"; engine = "%s"; services { ["pidhost"] { image = "docker.io/library/busybox:1.36"; pidMode = "host"; entrypoint = List("/bin/sleep"); command = List("300") } } }\n' "$PWD" "$stack" "$engine" > "$proj/pid.pkl"
+printf 'amends "%s/dill.pkl"\nname = "%s"\nengine = "%s"\nservices { ["pidhost"] { image = "docker.io/library/busybox:1.36"; pidMode = "host"; entrypoint { "/bin/sleep" }; command { "300" } } }\n' "$PWD" "$stack" "$engine" > "$proj/pid.pkl"
 pidargs=(up -f "$proj/pid.pkl" --engine-socket "$socket" --no-prune)
 if "${dill[@]}" "${pidargs[@]}" >"$proj/pid-denial" 2>&1; then exit 1; fi
 grep -q 'pidMode' "$proj/pid-denial"
