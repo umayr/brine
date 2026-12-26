@@ -100,9 +100,9 @@ func TestSettingsSideNav(t *testing.T) {
 	}{
 		"settings/alerts.html":          {"alerts", "Alerts", &alertSettingsData{pageData: pageData{Page: "settings"}}},
 		"settings/appearance.html":      {"appearance", "Appearance", pageData{Page: "settings"}},
-		"settings/live-updates.html":    {"live-updates", "Live Updates", pageData{Page: "settings"}},
+		"settings/live-updates.html":    {"live-updates", "Live updates", pageData{Page: "settings"}},
 		"settings/variables.html":       {"variables", "Variables", &variablesData{pageData: pageData{Page: "variables"}}},
-		"settings/metrics-history.html": {"metrics-history", "Metrics History", &metricsHistorySettingsData{pageData: pageData{Page: "settings"}}},
+		"settings/metrics-history.html": {"metrics-history", "Metrics history", &metricsHistorySettingsData{pageData: pageData{Page: "settings"}}},
 	}
 	for name, tc := range pages {
 		body := renderShellPage(t, name, tc.data)

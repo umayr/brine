@@ -508,7 +508,7 @@ asking Dill to plan that deploy again. Nothing is uploaded or written.
 | not compared · why | Variables or engine changed, files gone, a request is open, or after a stop |
 | source changed since the last deploy | What you would send now differs |
 
-It is checked when the page opens, under Live Updates (at most every 30
+It is checked when the page opens, under Live updates (at most every 30
 seconds), and with **Check again**.
 
 ## Brine's own host
