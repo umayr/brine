@@ -40,7 +40,7 @@ func (h *editorPages) stackLiveCheck(w http.ResponseWriter, r *http.Request, sta
 		http.Error(w, "Only a draft of the stack's entrypoint is checked while typing", http.StatusUnprocessableEntity)
 		return
 	}
-	copied, err := h.repositories.draftCopy(stack, entrypoint)
+	copied, err := h.repositories.draftCopy(r.Context(), stack, entrypoint)
 	release()
 	// One entry for every pause in typing would bury the log. A check changes
 	// nothing; refusals are still recorded, and so is the Validate button.

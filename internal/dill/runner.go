@@ -29,6 +29,10 @@ type Runner struct {
 	// startup.
 	InProcess *host.ValidateOptions
 
+	// Repository is the Git repository of a stack that has a folder of its own in
+	// one, and nil for any other. Set at startup.
+	Repository func(ctx context.Context, stack string) (*Repository, error)
+
 	Coordinator secretbindings.Coordinator
 
 	live turns
@@ -88,7 +92,7 @@ func (r *Runner) ValidateContent(ctx context.Context, pklPath, content string) e
 }
 
 func (r *Runner) validate(ctx context.Context, pklPath string, content *string) error {
-	c, err := r.Copy(pklPath)
+	c, err := r.Copy(ctx, pklPath)
 	if err != nil {
 		return err
 	}
@@ -99,7 +103,7 @@ func (r *Runner) validate(ctx context.Context, pklPath string, content *string) 
 // Jobs evaluates the .pkl file and returns the names of its jobs. An error means
 // they are not known, which is not the same as there being none.
 func (r *Runner) Jobs(ctx context.Context, pklPath string) ([]string, error) {
-	c, err := r.Copy(pklPath)
+	c, err := r.Copy(ctx, pklPath)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +118,7 @@ func (r *Runner) Jobs(ctx context.Context, pklPath string) ([]string, error) {
 // ConfinedSecrets are the secret files the services of the .pkl file need, as
 // far as it says with stand-ins for its variables. So it may be asked of source that is held.
 func (r *Runner) ConfinedSecrets(ctx context.Context, pklPath string) ([]host.SecretGrant, error) {
-	c, err := r.copy(pklPath)
+	c, err := r.copy(ctx, pklPath)
 	if err != nil {
 		return nil, err
 	}

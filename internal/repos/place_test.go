@@ -203,6 +203,21 @@ func TestPlaceIsReviewedAndThenChanged(t *testing.T) {
 	if web.Same || !web.Held || !db.Same || db.Held || old.Same || !old.Held {
 		t.Fatalf("%+v", review.Stacks)
 	}
+	// Nor is a stack as it was when its recipe imports from outside a folder that
+	// moves, or may.
+	for _, shared := range []func(context.Context, string) ([]string, error){
+		func(context.Context, string) ([]string, error) { return []string{"shared/web.pkl"}, nil },
+		func(context.Context, string) ([]string, error) { return nil, errors.New("cannot be listed") },
+	} {
+		r.s.git.Shared = shared
+		for _, m := range r.review(r.change()).Stacks {
+			if m.Same || !m.Held {
+				t.Fatalf("%+v", m)
+			}
+		}
+	}
+	r.s.git.Shared = nil
+	review = r.review(r.change())
 	r.open.held = nil
 	if err := r.s.ChangePlace(ctx, r.id, r.change(), review.Token, "owner"); err != nil {
 		t.Fatal(err)

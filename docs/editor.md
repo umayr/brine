@@ -27,7 +27,8 @@ On the stack's entrypoint, **Dill also checks** after a pause in typing, once
 those checks are clean. It never checks a file you have only opened.
 
 - It has no network, [like every other reading of a recipe](../dill/docs/recipe.md#what-a-recipe-may-reach).
-- It evaluates a private copy of the stack's folder, takes at most 5 seconds and
+- It evaluates a private copy of the stack's folder, with the files it
+  [imports from its repository](git.md#files-that-stacks-share), takes at most 5 seconds and
   runs one at a time. After one that takes more than 2 seconds, it stops for
   that page.
 - **Not checked** is not "no problems". It opens to the reason.

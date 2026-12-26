@@ -88,7 +88,8 @@ add `"take_over_volumes":[…]` with exactly the names in the refusal to `/up`,
 `take_over_not_needed` means nothing is left to take over.
 
 **Plan:** `GET .../plan` returns `{"target":"host","host":…,"action":"up","plan":{…}}`,
-also for Brine's own host (host `local`). It saves nothing.
+also for Brine's own host (host `local`). It saves nothing. `imports` in it are the
+files the recipe imports, or `importsUnknown` is true when they could not be listed.
 
 ### Plan, then apply
 

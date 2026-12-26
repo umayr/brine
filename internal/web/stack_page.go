@@ -378,6 +378,9 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	if d.Undeployed && held == nil && d.Earlier == nil {
 		out = append(out, stackAlert{Level: levelWaiting, ID: "stack-ahead", Text: "Not deployed: the saved source differs from the last deploy", Buttons: planButtons("plan", "Plan")})
 	}
+	if d.SourceUnknown {
+		out = append(out, stackAlert{Level: levelUnknown, ID: "stack-source-unknown", Text: "Whether the saved source differs from the last deploy is unknown", Why: "The stack's files, or those its recipe imports, cannot be read. A plan says why.", Buttons: planButtons("plan", "Plan")})
+	}
 	if s := d.GitAutoStatus; s != nil && d.GitAutoDeploys && (s.State == "failed" || s.State == "unknown") {
 		level := map[string]string{"failed": levelWrong, "unknown": levelUnknown}[s.State]
 		out = append(out, stackAlert{Level: level, Text: "Auto-deploy " + s.State, Why: s.Reason, At: s.At,
@@ -426,7 +429,7 @@ func (h *stackPages) newsOfRecords(r *http.Request, stack *store.Stack) []stackA
 	d.Silent = h.silentHost(stack)
 	d.Waiting = h.deploys.waitingOf(stack.Name)
 	if auth.CookieAuthenticated(r) {
-		d.Undeployed = h.Deploys.Undeployed(stack)
+		d.Undeployed, d.SourceUnknown = h.Deploys.Undeployed(stack), h.Deploys.SourceUnknown(stack)
 		d.LastAttempt = h.stackAttempt(stack)
 	}
 	return h.pageNews(d, stack)
@@ -482,7 +485,7 @@ func (h *stackPages) fillStackPage(r *http.Request, d *stackDetailData) {
 		d.Sent = h.sent(stack)
 		d.LastAttempt = h.stackAttempt(stack)
 		d.LastDeploy = row.Deployed
-		d.Undeployed, d.NotDeployed = row.Undeployed, row.NotDeployed
+		d.Undeployed, d.SourceUnknown, d.NotDeployed = row.Undeployed, row.SourceUnknown, row.NotDeployed
 		if d.NotDeployed && d.HostCanUpdate {
 			d.HostCanUpdate, d.HostNoUpdate = false, "Nothing to update: this stack was never deployed. Plan it first."
 		}

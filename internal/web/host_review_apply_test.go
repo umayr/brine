@@ -120,3 +120,19 @@ func TestHostReviewWithNothingToChangeSaysWhoseItIs(t *testing.T) {
 		t.Errorf("the review does not say whose the plan is:\n%s", body)
 	}
 }
+
+func TestHostReviewNamesTheFilesTheRecipeImports(t *testing.T) {
+	r := newDeployRig(t)
+	for body, plan := range map[string]*agentapi.DeployPlan{
+		"<summary>2 files</summary>": {Imports: []string{"../shared/web.pkl", "own.pkl"}},
+		"<summary>1 file</summary>":  {Imports: []string{"own.pkl"}},
+		"could not be listed":        {ImportsUnknown: true},
+	} {
+		if got := renderReview(t, r, "", false, plan); !strings.Contains(got, body) || strings.Contains(got, "<li class=\"stack-mono stack-break\">own.pkl</li>") == plan.ImportsUnknown {
+			t.Errorf("%v:\n%s", plan, got)
+		}
+	}
+	if got := renderReview(t, r, "", false, &agentapi.DeployPlan{}); strings.Contains(got, "data-host-imports") {
+		t.Error("a recipe of one file names others")
+	}
+}

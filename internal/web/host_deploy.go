@@ -219,6 +219,10 @@ type hostReviewData struct {
 	// Commands are of jobs and snapshot blocks.
 	Commands        []hostCommands
 	CommandsLeftOut uint32
+	// Imports are the files the recipe imports, and ImportsUnknown says that they
+	// could not be listed.
+	Imports        []string
+	ImportsUnknown bool
 	// Gone are the services a deploy's review names as no longer in the recipe,
 	// and RemovesGone says it removes their containers.
 	Gone        []goneService
@@ -371,6 +375,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		d.Changed, d.ChangedKnown = h.Deploys.ChangedSince(rec)
 	}
 	d.Commands, d.CommandsLeftOut = commandsOf(plan), plan.GetCommands().GetLeftOut()
+	d.Imports, d.ImportsUnknown = plan.GetImports(), plan.GetImportsUnknown()
 	// Records that cannot be read leave the IDs without their tags.
 	records, _ := h.Deploys.Records(rec.Stack)
 	refs, planned := deploys.ImageRefs(records), deploys.ImagesOf(rec)

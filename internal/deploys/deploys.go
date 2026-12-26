@@ -147,7 +147,10 @@ func New(d Deps) (*Service, error) {
 		return nil, err
 	}
 	if s.dill != nil {
-		s.dill.Held = s.Requests.AgentSourceHeld
+		s.dill.Held, s.dill.Repository = s.Requests.AgentSourceHeld, s.repository
+	}
+	if s.git != nil {
+		s.git.Shared = s.sharedNames
 	}
 	if d.Checks != "" {
 		s.startChecks(d.Checks)
@@ -401,7 +404,12 @@ func (s *Service) Source(ctx context.Context, stack *store.Stack, notes *[]strin
 		if _, err := os.Lstat(filepath.Join(repo, filepath.FromSlash(stack.Git.Folder), filepath.FromSlash(stack.EffectiveEntrypoint()))); err != nil {
 			return nil, missingEntrypoint(stack)
 		}
-		return hostdeploy.ArchiveDir(repo, stack.Git.Folder, append(files, own...))
+		files = append(files, own...)
+		modules, _, err := s.shared(ctx, stack, repo, files)
+		if err != nil {
+			return nil, err
+		}
+		return hostdeploy.ArchiveDir(repo, stack.Git.Folder, files, modules)
 	}}, nil
 }
 

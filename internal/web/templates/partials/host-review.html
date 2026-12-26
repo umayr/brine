@@ -133,6 +133,7 @@
     </div>
     {{end}}
   </div>
+  {{template "ui/plan-imports" .}}
   {{if .CommandsLeftOut}}<p class="ui-action-note" data-host-commands-left-out>{{icon "info"}}<span>{{.CommandsLeftOut}} more commands are not shown.</span></p>{{end}}
   {{if .Hooks}}<h3 class="stack-strong">Hooks</h3><ul class="stack-help">{{range .Hooks}}<li>{{.Phase}} · {{.Job}}{{if .Manual}} · manual{{end}}</li>{{end}}</ul>{{end}}
   {{if or .Deploys .Checked}}<div class="stack-flow" data-host-checks>

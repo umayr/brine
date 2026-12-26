@@ -33,10 +33,14 @@ func (r *Runner) stackOf(pklPath string) (string, map[string]string, error) {
 // name the project's files within it, and never where the copy is.
 //
 // The project is the file's own folder, the one Brine uploads to an agent, and
-// evaluation is confined to it as an agent's is: an import from outside the
-// folder fails here although the dill program allows it.
+// evaluation is confined to it as an agent's is, but for modules of the stack's
+// Git repository: any other import from outside the folder fails here although
+// the dill program allows it.
 func (c *Copy) evaluate(ctx context.Context, text *string) (host.Validation, error) {
-	recipe := host.Recipe{Root: c.root, Entrypoint: c.file, Variables: c.variables}
+	recipe, err := c.recipe(ctx, text)
+	if err != nil {
+		return host.Validation{}, err
+	}
 	// Container names are checked against the name Brine deploys the stack
 	// as, which the dill program gets from -p.
 	options := *c.runner.InProcess

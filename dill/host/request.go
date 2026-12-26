@@ -50,6 +50,10 @@ type Recipe struct {
 	// dill command resolves them, unless BindRoot is set. The engine must see
 	// the folder they resolve to at the same path.
 	Root string
+	// Repository, when set, is an absolute directory around Root from which
+	// modules, and nothing else, may be imported too: ../shared/web.pkl. What
+	// Root means for everything else stays the same.
+	Repository string
 	// Entrypoint is the configuration file, relative to Root.
 	Entrypoint string
 	// BindRoot, when set, is a folder that stays the same from one request to

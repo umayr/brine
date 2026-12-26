@@ -557,6 +557,86 @@ def paired(case):
     wait_for(lambda: s.checksums() == after, 60, "the restore to be undone on the paired host")
 
 
+DILL = "package://pkg.ushd.ca/dill@0.43.0#/dill.pkl"
+
+
+def shared(case):
+    """stacks of one repository that import a file outside their folders, here and on a paired host"""
+    brine = Brine(case, case.options.image, agents=True)
+    host = Paired(case, brine)  # skips where there is no second engine
+    brine.start()
+    host.start()
+    host.pair(case.options.image)
+    case.engine.pull(BUSYBOX)
+    here, there = case.stack(brine, "here"), case.stack(brine, "there", engine=host.engine)
+    alone = case.stack(brine, "alone")
+    repo = f"/data/e2e-repos/{case.short}"
+
+    def commit(files):
+        for name, text in files.items():
+            local = os.path.join(case.options.work, case.short + "-file")
+            with open(local, "w") as f:
+                f.write(text)
+            brine.exec("mkdir", "-p", os.path.dirname(f"{repo}/{name}"))
+            case.engine.run("cp", local, f"{brine.name}:{repo}/{name}")
+        brine.exec("sh", "-c", f"chown -R root:root {repo} && cd {repo} && git add -A && "
+                   "git -c user.name=e2e -c user.email=e2e@invalid commit -qm change")
+
+    def module(zone):
+        return (f'import "{DILL}"\n\nfunction app(name: String): dill.Service = new {{\n  image = name\n  pullPolicy = "never"\n  stopGracePeriod = 1.s\n'
+                f'  command = List("sleep", "100000")\n  environment {{ ["TZ"] = "{zone}" }}\n}}\n')
+
+    def recipe_of(s, service, imports=""):
+        return (f'amends "{DILL}"\n{imports}\nconfig {{\n  name = "{s.name}"\n  engine = "{s.engine.kind}"\n'
+                f'  services {{ ["app"] {service} }}\n}}\n')
+
+    def zones():
+        return [s.engine.run("exec", f"{s.name}_app", "printenv", "TZ") for s in (here, there)]
+
+    def started(s):
+        return s.engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}")
+
+    brine.exec("git", "init", "-q", "-b", "main", repo)
+    app = f'= (web.app("{BUSYBOX}")) {{ environment {{ ["OWN"] = "yes" }} }}'
+    commit({"shared/web.pkl": module("America/Toronto"), "shared/token.txt": "not theirs",
+            "here/compose.pkl": recipe_of(here, app, 'import "../shared/web.pkl"'),
+            "there/compose.pkl": recipe_of(there, app, 'import "../shared/web.pkl"'),
+            "alone/compose.pkl": recipe_of(alone, f'{{ image = "{BUSYBOX}"; pullPolicy = "never"; stopGracePeriod = 1.s; command = List("sleep", "100000") }}')})
+    status, body = brine.api("POST", "/api/repositories", {"url": repo, "branch": "main"})
+    ensure(status in (200, 201), "connected the repository", (status, body))
+    path = f"/api/repositories/{json.loads(body)['id']}"
+    ensure(sorted(f["path"] for f in json.loads(body)["folders"]) == ["alone", "here", "there"], "found the three stacks", body)
+    status, body = brine.api("POST", path + "/stacks", {"stacks": [
+        {"folder": "here", "name": here.name}, {"folder": "there", "name": there.name, "host": host.host},
+        {"folder": "alone", "name": alone.name}]})
+    ensure(status in (200, 201) and '"error"' not in body, "added the stacks", (status, body))
+
+    for s in (here, there, alone):
+        s.ok()
+        plan = s.plan()
+        ensure("Nothing to apply" in plan["text"], "a second plan changes nothing", plan["text"][:600])
+        ensure(("1 file" in plan["text"] and "../shared/web.pkl" in plan["text"]) == (s is not alone), "the plan names what the recipe imports", plan["text"][:600])
+    ensure(zones() == ["America/Toronto"] * 2, "both use the shared file", zones())
+    before = started(alone)
+
+    commit({"shared/web.pkl": module("America/Halifax")})
+    status, body = brine.api("POST", path + "/sync")
+    ensure(status == 200 and sorted(json.loads(body)["moved"]) == sorted([here.name, there.name]), "the two that import it change", (status, body))
+    for s in (here, there):
+        plan = s.plan()
+        ensure("Nothing to apply" not in plan["text"] and "America/Halifax" in plan["text"], "the plan has the change", plan["text"][:900])
+        s.ok()
+        ensure("Nothing to apply" in s.plan()["text"], "and then nothing is left to change")
+    ensure("Nothing to apply" in alone.plan()["text"] and started(alone) == before, "the other stack is as it was")
+    ensure(zones() == ["America/Halifax"] * 2, "both use the new file", zones())
+
+    commit({"there/compose.pkl": recipe_of(there, f'{{ image = read("../shared/token.txt").text }}')})
+    ensure(brine.api("POST", path + "/sync")[0] == 200, "fetched")
+    answer = there.op()
+    ensure(answer["outcome"] != "success" and "not theirs" not in answer["raw"], "a file that is not Pkl stays out of reach", answer["raw"])
+    ensure(zones() == ["America/Halifax"] * 2, "and nothing was deployed", zones())
+
+
 class SecretsBrine(Brine):
     """Brine with a volume of secret files at the path the engine has it at, so
     that both mount the same files"""
@@ -1026,6 +1106,7 @@ CASES = {
     "failed-restore": failed_restore,
     "killed-restore": killed_restore,
     "paired": paired,
+    "shared": shared,
     "move": move,
     "recipes": recipes,
     "remade": remade,

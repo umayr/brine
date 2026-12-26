@@ -74,7 +74,7 @@ func TestHeldSourceIsOnlyEvaluatedConfined(t *testing.T) {
 	plain := recipe(`"busybox:\(read("env:BRINE_VAR_N").toInt())"`)
 	text := "x = 1\n"
 	_, jobs := r.Jobs(t.Context(), plain)
-	_, copied := r.Copy(plain)
+	_, copied := r.Copy(t.Context(), plain)
 	for name, err := range map[string]error{"jobs": jobs, "copy": copied, "validate": r.Validate(t.Context(), plain), "validate a text": r.ValidateContent(t.Context(), plain, text)} {
 		if !errors.Is(err, held) {
 			t.Errorf("%s: %v", name, err)

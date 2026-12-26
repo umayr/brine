@@ -915,6 +915,10 @@ message UploadEnd {
 }
 
 // The chunks are a tar archive of the project, with paths relative to its root.
+// A project from a Git repository that imports modules from elsewhere in it has
+// a global header with BRINE.folder, the path of the stack's folder in the
+// archive. That folder is then the project. Outside it the archive may hold
+// nothing but the .pkl files, which can be imported and not read.
 // The agent unpacks it into a new folder of its own that only root can read,
 // through os.Root, so nothing is written outside that folder, not even through a
 // link in the archive. It refuses an archive with an absolute or parent path, a
@@ -1152,6 +1156,9 @@ message DeployPlan {
   // commands are of an up and a job run. Unset means the host does not report
   // them.
   PlanCommands commands = 12;
+  // imports and imports_unknown are host.Plan's.
+  repeated string imports = 13;
+  bool imports_unknown = 14;
 }
 
 message PlanCommands {

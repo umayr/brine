@@ -5470,6 +5470,10 @@ func (x *UploadEnd) GetSha256() []byte {
 }
 
 // The chunks are a tar archive of the project, with paths relative to its root.
+// A project from a Git repository that imports modules from elsewhere in it has
+// a global header with BRINE.folder, the path of the stack's folder in the
+// archive. That folder is then the project. Outside it the archive may hold
+// nothing but the .pkl files, which can be imported and not read.
 // The agent unpacks it into a new folder of its own that only root can read,
 // through os.Root, so nothing is written outside that folder, not even through a
 // link in the archive. It refuses an archive with an absolute or parent path, a
@@ -6702,9 +6706,12 @@ type DeployPlan struct {
 	UncheckedSecrets []string `protobuf:"bytes,11,rep,name=unchecked_secrets,json=uncheckedSecrets,proto3" json:"unchecked_secrets,omitempty"`
 	// commands are of an up and a job run. Unset means the host does not report
 	// them.
-	Commands      *PlanCommands `protobuf:"bytes,12,opt,name=commands,proto3" json:"commands,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Commands *PlanCommands `protobuf:"bytes,12,opt,name=commands,proto3" json:"commands,omitempty"`
+	// imports and imports_unknown are host.Plan's.
+	Imports        []string `protobuf:"bytes,13,rep,name=imports,proto3" json:"imports,omitempty"`
+	ImportsUnknown bool     `protobuf:"varint,14,opt,name=imports_unknown,json=importsUnknown,proto3" json:"imports_unknown,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *DeployPlan) Reset() {
@@ -6819,6 +6826,20 @@ func (x *DeployPlan) GetCommands() *PlanCommands {
 		return x.Commands
 	}
 	return nil
+}
+
+func (x *DeployPlan) GetImports() []string {
+	if x != nil {
+		return x.Imports
+	}
+	return nil
+}
+
+func (x *DeployPlan) GetImportsUnknown() bool {
+	if x != nil {
+		return x.ImportsUnknown
+	}
+	return false
 }
 
 type PlanCommands struct {
@@ -13381,7 +13402,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x11PlanDraftResponse\x120\n" +
 	"\x04plan\x18\x01 \x01(\v2\x1a.brine.agent.v1.DeployPlanH\x00R\x04plan\x123\n" +
 	"\arefusal\x18\x02 \x01(\v2\x17.brine.agent.v1.RefusalH\x00R\arefusalB\b\n" +
-	"\x06answer\"\xc8\x04\n" +
+	"\x06answer\"\x8b\x05\n" +
 	"\n" +
 	"DeployPlan\x12\x14\n" +
 	"\x05stack\x18\x01 \x01(\tR\x05stack\x12\x16\n" +
@@ -13396,7 +13417,9 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\bremovals\x18\n" +
 	" \x03(\v2\x1e.brine.agent.v1.PlannedRemovalR\bremovals\x12+\n" +
 	"\x11unchecked_secrets\x18\v \x03(\tR\x10uncheckedSecrets\x128\n" +
-	"\bcommands\x18\f \x01(\v2\x1c.brine.agent.v1.PlanCommandsR\bcommands\"_\n" +
+	"\bcommands\x18\f \x01(\v2\x1c.brine.agent.v1.PlanCommandsR\bcommands\x12\x18\n" +
+	"\aimports\x18\r \x03(\tR\aimports\x12'\n" +
+	"\x0fimports_unknown\x18\x0e \x01(\bR\x0eimportsUnknown\"_\n" +
 	"\fPlanCommands\x124\n" +
 	"\x05items\x18\x01 \x03(\v2\x1e.brine.agent.v1.PlannedCommandR\x05items\x12\x19\n" +
 	"\bleft_out\x18\x02 \x01(\rR\aleftOut\"\x90\x01\n" +

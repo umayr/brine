@@ -26,10 +26,11 @@ type Diagnostic struct {
 	Message string // see the package documentation on detail text
 }
 
-// ValidateOptions locates Pkl, which is required. Stack, if set, is the name the recipe is deployed as, as [Request].Stack is for Plan:
-// container names are then checked against it, as Plan and dill validate -p
-// check them. Empty means the recipe's own name, or the one derived from the
-// entrypoint's path, as dill validate does without -p.
+// ValidateOptions locates Pkl, which is required. Stack, if set, is the name the
+// recipe is deployed as, as [Request].Stack is for Plan: container names are then
+// checked against it, as Plan and dill validate -p check them. Empty means the
+// recipe's own name, or the one derived from the entrypoint's path, as dill
+// validate does without -p.
 type ValidateOptions struct {
 	PklPath string
 	Stack   string
@@ -65,8 +66,8 @@ type Validation struct {
 }
 
 // Validate evaluates a recipe and checks the configuration, as dill validate
-// does, without the network. It needs no engine, takes no lock and writes no state, so it does not
-// check what only an engine can.
+// does, without the network. It needs no engine, takes no lock and writes no
+// state, so it does not check what only an engine can.
 //
 // A non-nil entrypointText is evaluated in place of the entrypoint file's
 // contents, confined to Root like the file, which is not written. Dill writes
@@ -114,6 +115,30 @@ func Validate(ctx context.Context, options ValidateOptions, recipe Recipe, entry
 	}
 
 	return invalidity(ctx, err, recipe, evaluator)
+}
+
+// Imports names the files that a recipe imports, directly or through others,
+// relative to Root and with slashes, without the entrypoint. Those outside Root
+// start with ../ and are inside Repository. It evaluates nothing.
+func Imports(ctx context.Context, options ValidateOptions, recipe Recipe) ([]string, error) {
+	evaluator, path, err := prepare(options, recipe)
+	if err != nil {
+		return nil, err
+	}
+	files, err := evaluator.Imports(ctx, path)
+	if err != nil {
+		return nil, recipeError(ctx, err, recipe, evaluator)
+	}
+	return files, nil
+}
+
+// recipeError is invalidity as an error.
+func recipeError(ctx context.Context, err error, recipe Recipe, evaluator *config.Confined) error {
+	found, err := invalidity(ctx, err, recipe, evaluator)
+	if err != nil {
+		return err
+	}
+	return &Error{Reason: found.Reason, Detail: found.Detail, Diagnostics: found.Diagnostics}
 }
 
 // invalidity says why loading a recipe failed: an invalid recipe is a
@@ -198,7 +223,17 @@ func prepare(options ValidateOptions, recipe Recipe) (*config.Confined, string, 
 	if inside, err := filepath.Rel(root, path); err != nil || !filepath.IsLocal(inside) {
 		return refuse("Entrypoint leads outside Root")
 	}
-	confined := &config.Confined{Pkl: options.PklPath, Root: root, Variables: recipe.Variables, MemoryLimit: options.MemoryLimit}
+	repository := ""
+	if recipe.Repository != "" {
+		repository, err = filepath.EvalSymlinks(recipe.Repository)
+		if err != nil || !cleanAbsolute(recipe.Repository) {
+			return refuse("Repository must be a clean absolute path that can be read")
+		}
+		if within, err := filepath.Rel(repository, root); err != nil || !filepath.IsLocal(within) {
+			return refuse("Root is not inside Repository")
+		}
+	}
+	confined := &config.Confined{Pkl: options.PklPath, Repository: repository, Root: root, Variables: recipe.Variables, MemoryLimit: options.MemoryLimit}
 	if recipe.BindRoot != "" {
 		if !cleanAbsolute(recipe.BindRoot) {
 			return refuse("BindRoot must be a clean absolute path")

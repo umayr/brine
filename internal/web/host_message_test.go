@@ -42,7 +42,7 @@ func TestStackMessageRewritesTheOutsideFolderRefusal(t *testing.T) {
 		{File: "compose.pkl", Line: 3, Message: "referenced from here"},
 	}}}
 	n := h.deploys.stackMessage(&store.Stack{Name: "web", PklPath: "/data/stacks/web/compose.pkl"}, err)
-	want := `Reason: evaluation_failed. The recipe reads a file outside its stack's folder, /data/stacks/web, in: import "../shared.pkl". Only that folder is evaluated, so move the file into it and import it from there.`
+	want := `Reason: evaluation_failed. The recipe reads a file outside its stack's folder, /data/stacks/web, in: import "../shared.pkl". Move the file into that folder and import it from there; a stack from Git can also import the .pkl files of its repository.`
 	if n.Text != want {
 		t.Fatalf("text %q", n.Text)
 	}

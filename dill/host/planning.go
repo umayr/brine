@@ -78,6 +78,9 @@ func (h *Host) Plan(ctx context.Context, request Request) (Plan, error) {
 	if err != nil {
 		return Plan{}, err
 	}
+	// The plan stands without the list: it only tells where the recipe comes from.
+	prepared.plan.Imports, err = Imports(ctx, h.evaluation(request), *request.Recipe)
+	prepared.plan.ImportsUnknown = err != nil
 	return prepared.plan, nil
 }
 
@@ -121,25 +124,26 @@ func (h *Host) evaluate(ctx context.Context, request Request) (*evaluated, error
 	return h.evaluateRecipe(ctx, request)
 }
 
-// evaluateRecipe evaluates and validates the recipe of a request that has been
-// checked for its action.
-func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated, error) {
-	recipe := *request.Recipe
+// evaluation is how the recipe of a request is read.
+func (h *Host) evaluation(request Request) ValidateOptions {
 	options := h.pkl
 	if request.Draft {
 		options.MemoryLimit = DraftMemoryLimit
 	}
-	evaluator, path, err := prepare(options, recipe)
+	return options
+}
+
+// evaluateRecipe evaluates and validates the recipe of a request that has been
+// checked for its action.
+func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated, error) {
+	recipe := *request.Recipe
+	evaluator, path, err := prepare(h.evaluation(request), recipe)
 	if err != nil {
 		return nil, err
 	}
 	cfg, err := evaluator.Load(ctx, path)
 	if err != nil {
-		found, err := invalidity(ctx, err, recipe, evaluator)
-		if err != nil {
-			return nil, err
-		}
-		return nil, &Error{Reason: found.Reason, Detail: found.Detail, Diagnostics: found.Diagnostics}
+		return nil, recipeError(ctx, err, recipe, evaluator)
 	}
 	// As with --engine, the engine here wins over the recipe's.
 	cfg.Engine = string(h.kind)

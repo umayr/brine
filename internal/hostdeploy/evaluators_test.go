@@ -110,6 +110,7 @@ var evaluators = map[string]string{
 	"dill.Copy.CheckLive":                  "evaluates a copy that Runner.Copy gave",
 	"dill.Copy.evaluate":                   "evaluates a copy that Runner.Copy gave, or confined",
 	"dill.Runner.ConfinedSecrets":          confined,
+	"dill.Runner.Shared":                   "lists what it imports and evaluates nothing",
 	"hostdeploy.Service.planUpload":        "goes through Service.upload",
 	"hostdeploy.Service.plan":              "names a project that Service.upload sent, or none",
 	"hostdeploy.secretRequirements":        "names a project that Service.upload sent",

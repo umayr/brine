@@ -57,7 +57,8 @@ func (r *Runner) CopiedRecipe(ctx context.Context, repoDir string) string {
 }
 
 // FolderChanged reports whether source's HEAD holds other files in the folder of
-// the copy at repoDir than the copy does. Where that cannot be told, it did.
+// the copy at repoDir than the copy does, or others where its recipe imports from
+// outside it. Where that cannot be told, it did.
 func (r *Runner) FolderChanged(ctx context.Context, source, repoDir string) bool {
 	folder := path.Dir(r.CopiedRecipe(ctx, repoDir))
 	mine, err := r.tree(ctx, repoDir, "HEAD", folder)
@@ -70,7 +71,7 @@ func (r *Runner) FolderChanged(ctx context.Context, source, repoDir string) bool
 	}
 	have, err := r.Submodules(repoDir, "")
 	want, e := r.Submodules(source, folder)
-	return err != nil || e != nil || !sameModules(have, want)
+	return err != nil || e != nil || !sameModules(have, want) || !r.SharedSame(ctx, repoDir, source, "HEAD")
 }
 
 // tree names the content of folder at revision.
@@ -83,8 +84,8 @@ func (r *Runner) tree(ctx context.Context, repoDir, revision, folder string) (st
 	return strings.TrimSpace(out), err
 }
 
-// pullCopy moves a stack's copy to what its origin now holds, when the folder
-// differs there. The caller holds the checkout.
+// pullCopy moves a stack's copy to what its origin now holds, when the folder or
+// a file its recipe imports differs there. The caller holds the checkout.
 func (r *Runner) pullCopy(ctx context.Context, repoDir, recipe, before string) (bool, error) {
 	if err := r.run(ctx, repoDir, "fetch", "--quiet", "origin"); err != nil {
 		return false, err
@@ -119,7 +120,7 @@ func (r *Runner) pullCopy(ctx context.Context, repoDir, recipe, before string) (
 	}
 	was, err := r.tree(ctx, repoDir, before, path.Dir(recipe))
 	if err == nil && sameModules(have, modules) {
-		if is, err := r.tree(ctx, repoDir, target, path.Dir(recipe)); err == nil && is == was {
+		if is, err := r.tree(ctx, repoDir, target, path.Dir(recipe)); err == nil && is == was && r.SharedSame(ctx, repoDir, repoDir, target) {
 			return false, nil
 		}
 	}

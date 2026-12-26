@@ -92,6 +92,7 @@ func (c *Copy) CheckLive(ctx context.Context, text string) (checked Checked, err
 	if _, err = answer(result, c.folder); err == nil {
 		return Checked{Verdict: VerdictClean}, nil
 	}
+	err = c.explained(err)
 	// A file that was left out can make a good recipe look bad.
 	if c.partial {
 		return Checked{Verdict: VerdictUnchecked, Message: "Not every file in the stack's folder can be copied for this check."}, nil
