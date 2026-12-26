@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime/debug"
 	"slices"
 	"time"
 
@@ -184,15 +185,18 @@ func Build(services map[string]*config.Service) (*Graph, error) {
 	return g, nil
 }
 
-// PanicError is a recovered panic. The value is left out of its text.
-type PanicError struct{ Value any }
+// PanicError is a recovered panic. It does not keep the value, which can hold
+// configuration.
+type PanicError struct{}
 
 func (*PanicError) Error() string { return "internal panic" }
 
-// Recover turns a panic into *err. It is for deferring in a goroutine.
-func Recover(err *error) {
+// Recover turns a panic of a service's work into *err, and logs where it
+// happened. It is for deferring in a goroutine.
+func Recover(service string, err *error) {
 	if value := recover(); value != nil {
-		*err = &PanicError{value}
+		logger.Error("recovered a panic", "service", service, "type", fmt.Sprintf("%T", value), "trace", string(debug.Stack()))
+		*err = &PanicError{}
 	}
 }
 
