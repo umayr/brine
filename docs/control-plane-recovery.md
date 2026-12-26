@@ -68,7 +68,7 @@ sudo install -d -m 0700 /var/lib/brine-drill
 docker run --rm --entrypoint brine \
   -v /var/lib/brine-damaged/backups:/backups:ro \
   -v /var/lib/brine-drill:/var/lib/brine-drill \
-  ghcr.io/umayr/brine:v0.42.0 \
+  ghcr.io/umayr/brine:v0.43.0 \
   --restore-drill /backups/brine-20260101T000000.000000000Z \
   --restore-drill-dir /var/lib/brine-drill
 ```

@@ -65,7 +65,7 @@ test('the list shows every state as its own thing', async ({ browser }) => {
     await expect(row(page, name)).toHaveAttribute('data-level', level);
     await expect(says(name)).toContainText(words);
   }
-  await expect(facts('attic')).toContainText('v0.41.0');
+  await expect(facts('attic')).toContainText('v0.42.0');
   await expect(facts('lab-1')).toContainText('engine');
   await expect(facts('node-c')).toContainText('Last seen');
   await expect(facts('node-c')).toContainText('Podman 5.3.0');
@@ -204,7 +204,7 @@ test('an agent of another version is refused wherever the host is met, with the 
   await expect(row(page, 'attic').locator('.ui-lines-says')).toContainText('refused');
   await page.goto(new URL('/hosts/' + await hostId(page, 'attic'), base).href);
   await expect(page.locator('[data-host-state="refused"]')).toHaveClass(/ui-alert-wrong/);
-  await expect(page.getByRole('alert').first()).toContainText('Its agent runs Brine v0.41.0 and this Brine is v0.42.0');
+  await expect(page.getByRole('alert').first()).toContainText('Its agent runs Brine v0.42.0 and this Brine is v0.43.0');
   const upgrade = page.locator('[data-host-upgrade]');
   await expect(upgrade.locator('pre')).toContainText('brine-agent');
   await expect(upgrade.locator('pre')).not.toContainText('BRINE_JOIN');
@@ -212,11 +212,11 @@ test('an agent of another version is refused wherever the host is met, with the 
   await page.goto(new URL('/stacks/photos', base).href);
   const refused = page.getByRole('alert').filter({ has: page.getByRole('link', { name: 'attic' }) });
   await refused.getByRole('button', { name: 'was refused' }).click();
-  await expect(refused.getByText('Its agent runs Brine v0.41.0 and this Brine is v0.42.0')).toBeVisible();
+  await expect(refused.getByText('Its agent runs Brine v0.42.0 and this Brine is v0.43.0')).toBeVisible();
   // One thing to do, for both stacks there.
   await page.goto(new URL('/attention', base).href);
-  await expect(page.locator('.ui-alert', { hasText: 'v0.41.0' })).toHaveCount(1);
-  await expect(page.locator('.ui-alert', { hasText: 'v0.41.0' })).toContainText('attic');
+  await expect(page.locator('.ui-alert', { hasText: 'v0.42.0' })).toHaveCount(1);
+  await expect(page.locator('.ui-alert', { hasText: 'v0.42.0' })).toContainText('attic');
   await context.close();
 });
 

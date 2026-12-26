@@ -19,7 +19,7 @@ const (
 	engPodman = agentapi.EngineKind_ENGINE_KIND_PODMAN
 
 	// The release that Brine and its agents run here, and the one before it.
-	release, earlier = "v0.42.0", "v0.41.0"
+	release, earlier = "v0.43.0", "v0.42.0"
 )
 
 func disk(used float64, total uint64) *agentapi.DiskUsage {
