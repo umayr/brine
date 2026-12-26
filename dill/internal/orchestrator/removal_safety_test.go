@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,7 +25,8 @@ type prefixVolumes struct {
 	also    string // goes along with whatever is deleted
 	deletes []string
 	// lost makes the listing fail after a DELETE.
-	lost bool
+	lost  bool
+	cause string // of a DELETE's failure; an input/output error when empty
 }
 
 func (f *prefixVolumes) resolve(name string) string {
@@ -67,7 +69,10 @@ func (f *prefixVolumes) serve(docker bool) contextTransport {
 			if f.status == 0 {
 				return nil, errors.New("connection reset by peer")
 			}
-			return contextResponse(r, f.status, `{"message":"input/output error","cause":"input/output error","response":500}`), nil
+			cause := cmp.Or(f.cause, "input/output error")
+			failed := contextResponse(r, f.status, `{"message":"`+cause+`","cause":"`+cause+`","response":500}`)
+			failed.Header.Set("Content-Type", "application/json")
+			return failed, nil
 		case name == "" || name == "json" && !docker:
 			if f.lost && len(f.deletes) > 0 {
 				return contextResponse(r, 500, `{"message":"no","response":500}`), nil
@@ -150,6 +155,16 @@ func TestVolumeRemovalActsOnOneName(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// Podman finds a volume and then fails to remove it, as a server error, when
+// another program removes it in between: it is gone all the same.
+func TestPodmanVolumeRemovedInBetween(t *testing.T) {
+	fake := prefixVolumes{names: []string{"app_data", "other"}, status: 500, cause: "no such volume"}
+	kept, err := fake.engine(t, "podman").(*PodmanEngine).DeleteVolume(context.Background(), "app_data")
+	if kept != "" || err != nil || !slices.Equal(fake.names, []string{"other"}) {
+		t.Errorf("kept %q, err %v, left %v", kept, err, fake.names)
 	}
 }
 
