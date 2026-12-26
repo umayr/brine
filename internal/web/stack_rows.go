@@ -67,6 +67,8 @@ type stackFacts struct {
 	NotDeployed bool
 	// Undeployed is set when the saved source is not what was deployed last.
 	Undeployed bool
+	// SourceUnknown is set when the saved source cannot be compared with it.
+	SourceUnknown bool
 	// ReadAt is when the containers were read, set only when they are the last
 	// ones a silent host reported.
 	ReadAt time.Time
@@ -180,6 +182,8 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 		row.Deployed, row.Recorded, said = h.deployFacts(stack, row.HostName, said)
 		if row.Undeployed = h.Deploys.Undeployed(stack); row.Undeployed {
 			said = append(said, saying{levelWaiting, "changes not deployed"})
+		} else if row.SourceUnknown = h.Deploys.SourceUnknown(stack); row.SourceUnknown {
+			said = append(said, saying{levelUnknown, "source cannot be read"})
 		}
 	}
 	// Nothing running and nothing ever sent: there is nothing to miss.

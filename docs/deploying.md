@@ -143,10 +143,12 @@ when it was never deployed either. When its state is not known, all are on.
 **Not deployed**, on the dashboard and Stacks, and **Changes not deployed**, on
 the stack's page, mean the saved source is not what the last successful deploy
 ran. Putting the files back as they were takes it away. Brine compares hashes
-and asks neither Dill nor the engine: it reads a stack's files again after a
-change made in Brine, and otherwise at most every five minutes. It says nothing
-when it cannot tell: for a stack Brine has not deployed, while a request is
-open, or for a Git stack last deployed before Brine kept this hash.
+and does not ask the engine: it reads a stack's files again after a change made
+in Brine, and otherwise at most every five minutes. When it cannot read them, or
+cannot list what the recipe [imports from its repository](git.md#files-that-stacks-share),
+it says that this is unknown. It says nothing for a stack Brine has not deployed,
+while a request is open, or for a Git stack last deployed before Brine kept this
+hash.
 
 A plan gives up, storing nothing, after 2 minutes without an answer from the
 host, 10 minutes of upload, or 2 minutes waiting for another request on the

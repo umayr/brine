@@ -128,6 +128,11 @@ type Plan struct {
 	// Images are those the recipe of an [Up] uses, unchanged services
 	// included, and those of the jobs a [Job] runs. They are not part of Digest.
 	Images []PlanImage
+	// Imports are the files the recipe of an [Up] imports, as the function
+	// [Imports] names them. ImportsUnknown says that they could not be listed.
+	// They are not part of Digest, which covers what the recipe gives.
+	Imports        []string `json:",omitempty"`
+	ImportsUnknown bool     `json:",omitempty"`
 	// UncheckedSecrets names the granted secrets of a [Request.Draft] whose
 	// files are missing or not as granted, in name order.
 	UncheckedSecrets []string `json:",omitempty"`

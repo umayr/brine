@@ -44,20 +44,26 @@ var snapshotPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 // validStack is Brine's rule for a stack's name.
 func validStack(name string) bool { return store.ValidateStackName(name) == nil }
 
-// snapshotPath is the folder of a snapshot of a stack. The snapshot must exist
-// and belong to the stack, so a request can name nothing else on the host.
-func (d *Deploying) snapshotPath(stack, id string) (string, error) {
+// snapshotPath is the folder of a snapshot of a stack, and that of the project in
+// it. The snapshot must exist and belong to the stack, so a request can name
+// nothing else on the host.
+func (d *Deploying) snapshotPath(stack, id string) (dir, project string, err error) {
 	if !validStack(stack) {
-		return "", agentapi.NewError(agentapi.ReasonInvalidArgument, "the stack name is not valid")
+		return "", "", agentapi.NewError(agentapi.ReasonInvalidArgument, "the stack name is not valid")
 	}
 	if !snapshotPattern.MatchString(id) {
-		return "", agentapi.NewError(agentapi.ReasonInvalidArgument, "the snapshot ID is not valid")
+		return "", "", agentapi.NewError(agentapi.ReasonInvalidArgument, "the snapshot ID is not valid")
 	}
-	dir := filepath.Join(d.Snapshots, stack, id)
+	dir = filepath.Join(d.Snapshots, stack, id)
 	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return "", agentapi.NewError(agentapi.ReasonNotFound, "that snapshot does not exist for this stack")
+		return "", "", agentapi.NewError(agentapi.ReasonNotFound, "that snapshot does not exist for this stack")
 	}
-	return dir, nil
+	// A snapshot whose record is gone says nothing of a folder in it.
+	meta, err := readMeta(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", "", agentapi.NewError(agentapi.ReasonInternal, "the agent cannot read the record of that snapshot")
+	}
+	return dir, filepath.Join(dir, filepath.FromSlash(meta.Folder)), nil
 }
 
 // snapshotMeta is kept beside a snapshot, not in it, so that the project stays
@@ -67,6 +73,9 @@ type snapshotMeta struct {
 	Files    uint32    `json:"files"`
 	Bytes    uint64    `json:"bytes"`
 	Uploaded time.Time `json:"uploaded"`
+	// Folder is the project's path in the snapshot, when that holds modules of its
+	// repository as well.
+	Folder string `json:"folder,omitempty"`
 }
 
 // stackState says which snapshots a stack needs kept: the one its last deploy
@@ -124,10 +133,11 @@ func (s *Service) UploadProject(stream agentapi.HostService_UploadProjectServer)
 		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
 	}
 	defer os.RemoveAll(staging)
-	files, size, err := unpack(archive, staging)
+	files, size, folder, err := unpack(archive, staging)
 	if err != nil {
 		return err
 	}
+	meta := snapshotMeta{Digest: hex.EncodeToString(digest), Files: files, Bytes: size, Uploaded: time.Now().UTC(), Folder: folder}
 	// The same project again is the same snapshot, but only while its folder
 	// still holds exactly what was uploaded: a container bound into it may have
 	// written there. Such a folder is never removed or reused. The project
@@ -153,7 +163,6 @@ func (s *Service) UploadProject(stream agentapi.HostService_UploadProjectServer)
 			if !matchesStaged(staged, final) {
 				continue
 			}
-			meta := snapshotMeta{Digest: hex.EncodeToString(digest), Files: files, Bytes: size, Uploaded: time.Now().UTC()}
 			if err := writeJSON(final+".json", meta); err != nil {
 				return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
 			}
@@ -173,7 +182,6 @@ func (s *Service) UploadProject(stream agentapi.HostService_UploadProjectServer)
 		if err := os.Rename(staging, final); err != nil {
 			return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
 		}
-		meta := snapshotMeta{Digest: hex.EncodeToString(digest), Files: files, Bytes: size, Uploaded: time.Now().UTC()}
 		if err := writeJSON(final+".json", meta); err != nil {
 			_ = os.RemoveAll(final)
 			return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
@@ -367,13 +375,15 @@ func invalidArchive(format string, args ...any) error {
 // that nothing is written outside it, not even by following a link of the
 // archive. It accepts regular files, folders and relative symbolic links, and
 // afterwards resolves every link: one that leaves the folder, is missing or
-// loops refuses the whole archive.
-func unpack(archive io.Reader, dest string) (files uint32, size uint64, err error) {
+// loops refuses the whole archive. folder is what the archive names as the
+// project's place in it, or empty: around that nothing but modules is accepted.
+func unpack(archive io.Reader, dest string) (files uint32, size uint64, folder string, err error) {
 	root, err := os.OpenRoot(dest)
 	if err != nil {
-		return 0, 0, agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+		return 0, 0, "", agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
 	}
 	defer root.Close()
+	outside := func(name string) bool { return folder != "" && !strings.HasPrefix(name, folder+"/") }
 	type entry struct {
 		name string
 		mode fs.FileMode
@@ -388,21 +398,27 @@ func unpack(archive io.Reader, dest string) (files uint32, size uint64, err erro
 			break
 		}
 		if err != nil {
-			return 0, 0, invalidArchive("it cannot be read")
+			return 0, 0, "", invalidArchive("it cannot be read")
 		}
 		if header.Typeflag == tar.TypeXGlobalHeader {
+			if named, ok := header.PAXRecords[agentapi.ArchiveFolder]; ok {
+				if clean, ok := cleanName(named); !ok || clean != named || named == "." || folder != "" || entries > 0 {
+					return 0, 0, "", invalidArchive("the project's folder in it is not valid")
+				}
+				folder = named
+			}
 			continue
 		}
 		if entries++; entries > maxArchiveFiles {
-			return 0, 0, agentapi.NewError(agentapi.ReasonLimitExceeded, "the project has too many files")
+			return 0, 0, "", agentapi.NewError(agentapi.ReasonLimitExceeded, "the project has too many files")
 		}
 		name, ok := cleanName(header.Name)
 		if !ok {
-			return 0, 0, invalidArchive("a path leaves the project or is not valid")
+			return 0, 0, "", invalidArchive("a path leaves the project or is not valid")
 		}
 		if name == "." {
 			if header.Typeflag != tar.TypeDir {
-				return 0, 0, invalidArchive("a path leaves the project or is not valid")
+				return 0, 0, "", invalidArchive("a path leaves the project or is not valid")
 			}
 			continue
 		}
@@ -410,59 +426,72 @@ func unpack(archive io.Reader, dest string) (files uint32, size uint64, err erro
 		switch header.Typeflag {
 		case tar.TypeDir:
 			if err := root.MkdirAll(name, 0o700); err != nil {
-				return 0, 0, invalidArchive("a folder cannot be made")
+				return 0, 0, "", invalidArchive("a folder cannot be made")
 			}
 			folders = append(folders, entry{name, mode})
 		case tar.TypeReg:
+			if outside(name) && path.Ext(name) != ".pkl" {
+				return 0, 0, "", invalidArchive("a file outside the project is not a module")
+			}
 			if size += uint64(max(header.Size, 0)); size > maxUnpackedBytes {
-				return 0, 0, agentapi.NewError(agentapi.ReasonLimitExceeded, "the project is too large")
+				return 0, 0, "", agentapi.NewError(agentapi.ReasonLimitExceeded, "the project is too large")
 			}
 			if err := makeParent(root, name); err != nil {
-				return 0, 0, err
+				return 0, 0, "", err
 			}
 			file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 			if err != nil {
-				return 0, 0, invalidArchive("a file cannot be made, or is there twice")
+				return 0, 0, "", invalidArchive("a file cannot be made, or is there twice")
 			}
 			_, copyErr := io.Copy(file, io.LimitReader(reader, header.Size))
 			closeErr := file.Close()
 			if copyErr != nil || closeErr != nil {
-				return 0, 0, invalidArchive("a file is cut short")
+				return 0, 0, "", invalidArchive("a file is cut short")
 			}
 			if err := root.Chmod(name, mode); err != nil {
-				return 0, 0, agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+				return 0, 0, "", agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
 			}
 			files++
 		case tar.TypeSymlink:
+			if outside(name) {
+				return 0, 0, "", invalidArchive("a link is outside the project")
+			}
 			if header.Linkname == "" || path.IsAbs(header.Linkname) || strings.ContainsRune(header.Linkname, 0) {
-				return 0, 0, invalidArchive("a link is absolute or empty")
+				return 0, 0, "", invalidArchive("a link is absolute or empty")
 			}
 			if err := makeParent(root, name); err != nil {
-				return 0, 0, err
+				return 0, 0, "", err
 			}
 			if err := root.Symlink(header.Linkname, name); err != nil {
-				return 0, 0, invalidArchive("a link cannot be made, or is there twice")
+				return 0, 0, "", invalidArchive("a link cannot be made, or is there twice")
 			}
 			links = append(links, name)
 		default:
-			return 0, 0, invalidArchive("it holds something that is not a file, folder or link")
+			return 0, 0, "", invalidArchive("it holds something that is not a file, folder or link")
 		}
 	}
-	// Every link must lead to something inside. Root.Stat follows links, and
-	// fails on one that leaves, is missing or loops.
+	// Every link must lead to something inside the project. Root.Stat follows
+	// links, and fails on one that leaves, is missing or loops.
+	project := root
+	if folder != "" {
+		if project, err = root.OpenRoot(folder); err != nil {
+			return 0, 0, "", invalidArchive("it does not hold the project's folder")
+		}
+		defer project.Close()
+	}
 	for _, link := range links {
-		if _, err := root.Stat(link); err != nil {
-			return 0, 0, invalidArchive("a link leaves the project, is missing or loops")
+		if _, err := project.Stat(strings.TrimPrefix(link, folder+"/")); err != nil {
+			return 0, 0, "", invalidArchive("a link leaves the project, is missing or loops")
 		}
 	}
 	// Modes of folders last, so that a read-only folder is still filled.
 	sort.Slice(folders, func(i, j int) bool { return len(folders[i].name) > len(folders[j].name) })
 	for _, folder := range folders {
 		if err := root.Chmod(folder.name, folder.mode|0o700); err != nil {
-			return 0, 0, agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+			return 0, 0, "", agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
 		}
 	}
-	return files, size, nil
+	return files, size, folder, nil
 }
 
 // cleanName is an archive path made plain, or false if it is absolute, leaves

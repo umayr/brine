@@ -110,6 +110,7 @@ var evaluators = map[string]string{
 	"dill.Copy.CheckLive":                  "evaluates a copy that Runner.Copy gave",
 	"dill.Copy.evaluate":                   "evaluates a copy that Runner.Copy gave, or confined",
 	"dill.Runner.ConfinedSecrets":          confined,
+	"dill.Runner.Shared":                   "lists what it imports and evaluates nothing",
 	"hostdeploy.Service.planUpload":        "goes through Service.upload",
 	"hostdeploy.Service.plan":              "names a project that Service.upload sent, or none",
 	"hostdeploy.secretRequirements":        "names a project that Service.upload sent",
@@ -128,9 +129,9 @@ var evaluators = map[string]string{
 const (
 	refused     = "is refused"
 	unevaluated = "says that it is held and evaluates nothing"
-	confined    = "evaluates it in Brine without the network and with stand-ins for its variables"
+	confined    = "evaluates it in Brine with stand-ins for its variables"
 	lastDeploy  = "takes the list of the last deploy that succeeded and evaluates nothing"
-	draft       = "evaluates the draft without the network, whether its stack is held or not"
+	draft       = "evaluates the draft, whether its stack is held or not"
 )
 
 func TestEveryEvaluatorSaysWhatItDoesWhileHeld(t *testing.T) {

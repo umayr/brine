@@ -18,7 +18,7 @@ func TestPlanRefusals(t *testing.T) {
 	ctx := context.Background()
 	pkl := pklOptions(t)
 	options := engineOptions(t, host.Docker, newFakeEngine(t).Socket)
-	options.PklPath, options.PklCacheDir = pkl.PklPath, pkl.PklCacheDir
+	options.PklPath = pkl.PklPath
 	// No component of the secrets directory may be a symlink.
 	dir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

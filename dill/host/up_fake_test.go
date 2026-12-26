@@ -485,7 +485,7 @@ func newUpRig(t *testing.T, recipe string, files map[string]string) *upRig {
 	pkl := pklOptions(t)
 	engine := newUpEngine(t)
 	options := engineOptions(t, host.Docker, engine.Socket)
-	options.PklPath, options.PklCacheDir = pkl.PklPath, pkl.PklCacheDir
+	options.PklPath = pkl.PklPath
 	secrets, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

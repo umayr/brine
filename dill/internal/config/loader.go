@@ -8,9 +8,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/loader"
@@ -120,8 +120,8 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 			return nil, err
 		}
 	} else if bounded {
-		_, err = schema.Evaluate(userCache(), path, func(cache, packages string) (report string, err error) {
-			out, report, err = privatePklOutput(ctx, pkl, append(evalCommand(cache, network+packages), path))
+		_, err = schema.Evaluate(path, func(cache, packages string) (report string, err error) {
+			out, report, err = privatePklOutput(ctx, pkl, slices.Concat([]string{"eval"}, offline(cache, packages, "file:"), []string{path}))
 			return report, err
 		})
 		if err != nil {
@@ -132,9 +132,9 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 		}
 	} else {
 		var report string
-		report, err = schema.Evaluate(userCache(), path, func(cache, packages string) (string, error) {
+		report, err = schema.Evaluate(path, func(cache, packages string) (string, error) {
 			var stderr bytes.Buffer
-			cmd := exec.CommandContext(ctx, pkl, append(evalCommand(cache, network+packages), path)...)
+			cmd := exec.CommandContext(ctx, pkl, slices.Concat([]string{"eval"}, offline(cache, packages, "file:"), []string{path})...)
 			cmd.Stderr = &stderr
 			var err error
 			out, err = cmd.Output()
@@ -238,16 +238,6 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 		}
 	}
 	return &cfg, nil
-}
-
-// userCache is the package cache of the user's own pkl, which Pkl finds without
-// asking HOME.
-func userCache() string {
-	home, _ := os.UserHomeDir()
-	if u, err := user.Current(); err == nil {
-		home = u.HomeDir
-	}
-	return filepath.Join(home, ".pkl", "cache")
 }
 
 var readVariable = regexp.MustCompile(`env:([A-Za-z_][A-Za-z0-9_]*)`)

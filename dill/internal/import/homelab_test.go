@@ -148,7 +148,7 @@ func evaluate(t *testing.T, pkl, cache string, schema []byte, result importer.Re
 			t.Errorf("the value of %s is in the recipe", name)
 		}
 	}
-	got, err := host.Validate(context.Background(), host.ValidateOptions{PklPath: pkl, PklCacheDir: cache},
+	got, err := host.Validate(context.Background(), host.ValidateOptions{PklPath: pkl},
 		host.Recipe{Root: dir, Entrypoint: "compose.pkl", Variables: variables}, nil)
 	if err != nil || !got.Valid {
 		t.Fatalf("%v %s %s %+v\n%s", err, got.Reason, got.Detail, got.Diagnostics, result.Pkl)

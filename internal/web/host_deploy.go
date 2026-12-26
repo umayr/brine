@@ -161,6 +161,10 @@ type hostReviewData struct {
 	SavedLogins []string
 	// Destination is where the stack's variables send its copies.
 	Destination *stackDestination
+	// Imports are the files the recipe imports, and ImportsUnknown says that they
+	// could not be listed.
+	Imports        []string
+	ImportsUnknown bool
 	// Gone are the services a deploy's review names as no longer in the recipe,
 	// and RemovesGone says it removes their containers.
 	Gone        []goneService
@@ -338,6 +342,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record) (*hostR
 		d.HasData = hasData(plan)
 		d.Changed, d.ChangedKnown = h.Deploys.ChangedSince(rec)
 	}
+	d.Imports, d.ImportsUnknown = plan.GetImports(), plan.GetImportsUnknown()
 	// Records that cannot be read leave the IDs without their tags.
 	records, _ := h.Deploys.Records(rec.Stack)
 	d.planDiff = *h.deploys.planDiff(rec, plan, records)

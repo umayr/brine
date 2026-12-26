@@ -491,8 +491,8 @@ type stackDetailData struct {
 	Overview stackOverview
 	// News is what the stack's records and host have to say.
 	News []stackAlert
-	// Undeployed and NotDeployed are those of stackFacts.
-	Undeployed, NotDeployed bool
+	// Undeployed, SourceUnknown and NotDeployed are those of stackFacts.
+	Undeployed, SourceUnknown, NotDeployed bool
 	// LastAttempt is the newest request that did not end cleanly, or nil, and
 	// Deploy what the page says of it.
 	LastAttempt *hostdeploy.Record

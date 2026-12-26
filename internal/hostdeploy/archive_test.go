@@ -54,7 +54,7 @@ func TestArchiveDirKeepsLinksAndSkipsGit(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "compose.pkl"), []byte("x"), 0o644)
 	os.WriteFile(filepath.Join(root, "conf", "a.env"), []byte("A=1"), 0o600)
 	os.Symlink("conf/a.env", filepath.Join(root, "link"))
-	r, err := ArchiveDir(root, "", everything(root, ""))
+	r, err := ArchiveDir(root, "", everything(root, ""), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestArchiveDirSkipsGitAtAnyDepth(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "sub", "a.pkl"), []byte("x"), 0o644)
 	os.WriteFile(filepath.Join(root, "sub", "inner", "b.pkl"), []byte("x"), 0o644)
 	os.WriteFile(filepath.Join(root, "sub", "z.pkl"), []byte("x"), 0o644)
-	r, err := ArchiveDir(root, "", everything(root, ""))
+	r, err := ArchiveDir(root, "", everything(root, ""), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestArchiveDirRefusesOddFiles(t *testing.T) {
 	if err := mkfifo(filepath.Join(root, "pipe")); err != nil {
 		t.Skip(err)
 	}
-	if _, err := ArchiveDir(root, "", everything(root, "")); err == nil {
+	if _, err := ArchiveDir(root, "", everything(root, ""), nil); err == nil {
 		t.Fatal("a named pipe was packed")
 	}
 }
@@ -123,7 +123,7 @@ func TestArchiveDirRefusesAFolderThatGoesThroughALink(t *testing.T) {
 	os.MkdirAll(filepath.Join(repo, "real"), 0o755)
 	os.Symlink(outside, filepath.Join(repo, "real", "deeper"))
 	for _, folder := range []string{"stacks", "stacks/x", "real/deeper", "../x", "/stacks"} {
-		if r, err := ArchiveDir(repo, folder, everything(repo, folder)); err == nil {
+		if r, err := ArchiveDir(repo, folder, everything(repo, folder), nil); err == nil {
 			r.Close()
 			t.Fatalf("folder %q was packed", folder)
 		}
@@ -131,14 +131,14 @@ func TestArchiveDirRefusesAFolderThatGoesThroughALink(t *testing.T) {
 	// A folder that is a plain path inside the repository still works, unless a
 	// file in it is a link the agent would refuse.
 	os.WriteFile(filepath.Join(repo, "real", "compose.pkl"), []byte("x"), 0o644)
-	if r, err := ArchiveDir(repo, "real", everything(repo, "real")); err == nil || !strings.Contains(err.Error(), "deeper") {
+	if r, err := ArchiveDir(repo, "real", everything(repo, "real"), nil); err == nil || !strings.Contains(err.Error(), "deeper") {
 		if r != nil {
 			r.Close()
 		}
 		t.Fatalf("a link out of the folder was packed: %v", err)
 	}
 	os.Remove(filepath.Join(repo, "real", "deeper"))
-	r, err := ArchiveDir(repo, "real", everything(repo, "real"))
+	r, err := ArchiveDir(repo, "real", everything(repo, "real"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestArchiveDirNeverReadsThroughLinks(t *testing.T) {
 	os.Symlink(data, filepath.Join(repo, "data"))
 	os.Symlink(filepath.Join(data, "credentials.json"), filepath.Join(repo, "cred"))
 	os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("x"), 0o644)
-	r, err := ArchiveDir(repo, "", everything(repo, ""))
+	r, err := ArchiveDir(repo, "", everything(repo, ""), nil)
 	if err == nil {
 		r.Close()
 		t.Fatal("a link out of the project was packed")
@@ -178,7 +178,7 @@ func TestArchiveDirRefusesASwapDuringThePack(t *testing.T) {
 		os.Symlink(filepath.Join(outside, "secret"), filepath.Join(repo, p))
 	}
 	defer func() { beforeOpen = nil }()
-	if r, err := ArchiveDir(repo, "", everything(repo, "")); err == nil {
+	if r, err := ArchiveDir(repo, "", everything(repo, ""), nil); err == nil {
 		body, _ := io.ReadAll(r)
 		r.Close()
 		t.Fatalf("a swapped file was packed: %d bytes", len(body))
@@ -219,7 +219,7 @@ func TestArchiveDirPacksOnlyTheNamedFiles(t *testing.T) {
 	// Tracked but deleted in the checkout, and a folder that became a link.
 	os.Symlink(t.TempDir(), filepath.Join(app, "moved"))
 	tracked := []string{"main.pkl", "conf/db.env", "env", "gone.pkl", "moved/a.pkl", "../escape", "/abs"}
-	r, err := ArchiveDir(repo, "apps/db", tracked)
+	r, err := ArchiveDir(repo, "apps/db", tracked, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func TestArchiveDirPacksOnlyTheNamedFiles(t *testing.T) {
 	if strings.Contains(string(body), "ROWS") {
 		t.Fatal("container data was packed")
 	}
-	r2, _ := ArchiveDir(repo, "apps/db", tracked)
+	r2, _ := ArchiveDir(repo, "apps/db", tracked, nil)
 	got := names(t, r2)
 	want := map[string]byte{"main.pkl": tar.TypeReg, "conf/": tar.TypeDir, "conf/db.env": tar.TypeReg, "env": tar.TypeSymlink}
 	if len(got) != len(want) {
@@ -241,7 +241,7 @@ func TestArchiveDirPacksOnlyTheNamedFiles(t *testing.T) {
 	}
 	// A named file that is not a file or a link is still refused.
 	if err := mkfifo(filepath.Join(app, "named.pipe")); err == nil {
-		if r, err := ArchiveDir(repo, "apps/db", []string{"main.pkl", "named.pipe"}); err == nil {
+		if r, err := ArchiveDir(repo, "apps/db", []string{"main.pkl", "named.pipe"}, nil); err == nil {
 			r.Close()
 			t.Fatal("a named pipe was packed")
 		}
@@ -261,7 +261,7 @@ func TestArchiveDirRefusesLinksTheAgentRefuses(t *testing.T) {
 			root := t.TempDir()
 			os.WriteFile(filepath.Join(root, "compose.pkl"), []byte("x"), 0o644)
 			testutil.OK(t, os.Symlink(target, filepath.Join(root, "bad.pkl")))
-			_, err := ArchiveDir(root, "", everything(root, ""))
+			_, err := ArchiveDir(root, "", everything(root, ""), nil)
 			if err == nil || !strings.Contains(err.Error(), "bad.pkl") || strings.Contains(err.Error(), "synthetic") || strings.Contains(err.Error(), "/etc") {
 				t.Fatalf("got %v", err)
 			}

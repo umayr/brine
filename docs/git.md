@@ -28,8 +28,8 @@ Tick folders, name each, choose its host and **Add**. Nothing is deployed and
 auto-deploy is off. Then:
 
 - The repository is fetched once per interval for all its stacks. A stack changes
-  only when a file in its folder does, and deploys only if you turn auto-deploy
-  on for it. A failed fetch is tried less often, down to once an hour.
+  only when a file in its folder does, or one [it imports](#files-that-stacks-share),
+  and deploys only if you turn auto-deploy on for it. A failed fetch is tried less often, down to once an hour.
 - The stacks are **read-only**: change them in the repository, or
   [from Brine](#changes-from-brine). Each takes the repository's address and
   branch.
@@ -60,7 +60,8 @@ refuses if anything did since the review.
 - Stacks keep their name, variables, secrets, history, host and settings, and
   **nothing is deployed**. The review says of each stack which of these it is:
   - **Goes on as before**: its files there are exactly those it has, by name, content
-    and mode, and so are its submodules' commits. Backups, schedules, update rule and
+    and mode, and so are its submodules' commits and the files it imports from outside
+    its folder. Backups, schedules, update rule and
     auto-deploy go on as set, and auto-deploy does not send the same files again.
   - **Held until you apply its plan**: anything differs, cannot be compared or is
     gone, or the stack was held already. Auto-deploy, schedules, triggers, backups,
@@ -102,6 +103,51 @@ the difference, a commit message and **Commit and push**.
   discarded. Deleting the stack forgets it.
 - Only `.pkl` files directly in the stack's folder can be changed. An
   agent's draft, an update rule and another entrypoint stay refused.
+
+## Files that stacks share
+
+A stack in a folder of its repository can import `.pkl` files from the rest of it:
+
+```pkl
+// shared/web.pkl
+import "package://pkg.ushd.ca/dill@0.43.0#/dill.pkl"
+
+function app(name: String, port: Int, inside: Int): dill.Service = new {
+  image = name
+  restart = "unless-stopped"
+  ports { new { target = inside; published = port } }
+  environment { ["TZ"] = "America/Toronto" }
+}
+```
+
+```pkl
+// blog/compose.pkl
+amends "package://pkg.ushd.ca/dill@0.43.0#/dill.pkl"
+import "../shared/web.pkl"
+
+config {
+  name = "blog"
+  engine = "docker"
+  services {
+    ["web"] = (web.app("ghost:6", 8080, 2368)) {
+      environment { ["url"] = "https://blog.example.com" }
+    }
+  }
+}
+```
+
+- The files come from the stack's own commit, and go to its host with the stack's
+  folder. The plan lists what the recipe imports.
+- A change to a shared file is a change to each stack that imports it, and to no
+  other: those show **Not deployed**, and auto-deploy deploys those that have it on.
+- If what a stack imports cannot be listed, or it imports by a pattern (`import*`,
+  `".../x.pkl"`), every new commit counts as a change to it.
+- Only an `import` of a `.pkl` file that Git tracks works: not `read("../x")`, a
+  link, a file of a submodule or another repository. Everything else a recipe
+  names, such as a relative bind mount, is still in the stack's own folder.
+- [Changes from Brine](#changes-from-brine) are to the stack's own folder. Change a
+  shared file in the repository.
+- A stack that is not from Git imports only from its own folder.
 
 ## Private repositories
 

@@ -51,9 +51,5 @@ func fixtureValidateOptions(dir string, withJobs bool) (*host.ValidateOptions, e
 			return nil, err
 		}
 	}
-	cache := filepath.Join(dir, "pkl-cache")
-	if err := os.Mkdir(cache, 0o700); err != nil {
-		return nil, err
-	}
-	return &host.ValidateOptions{PklPath: bin, PklCacheDir: cache}, nil
+	return &host.ValidateOptions{PklPath: bin}, nil
 }

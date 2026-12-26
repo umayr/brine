@@ -835,7 +835,7 @@ func (h *stackHandler) validate(w http.ResponseWriter, r *http.Request) {
 		writeStackLookupError(w, name, err)
 		return
 	}
-	copied, err := h.Agent.Dill().Copy(stack.PklPath)
+	copied, err := h.Agent.Dill().Copy(r.Context(), stack.PklPath)
 	release()
 	if held, words := hostdeploy.HeldReason(err); held != "" {
 		writeError(w, http.StatusConflict, refusalText("not checked", held, words+".", "Nothing was evaluated."))

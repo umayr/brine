@@ -89,6 +89,7 @@
     </dl>
     {{- if .Recreates}}<p class="stack-help" data-host-recreates>Every container is recreated, so that after a reboot none starts before its storage is there. Data in volumes and folders stays.</p>{{end}}
     {{- if and .Update .Pulled}}<p class="stack-help" data-host-update-note>Pulled images stay on the host even if you discard this.</p>{{end}}
+    {{- template "ui/plan-imports" .}}
     {{- if .Passed}}<ul class="stack-help" data-host-checks-passed aria-label="Checks that passed">{{range .Passed}}<li class="stack-break">{{.Kind}} {{.Name}}: {{.Detail}}</li>{{end}}</ul>{{else if and .Checked (not .Checks)}}<p class="stack-help">The host found nothing to check.</p>{{end}}
   </div></div>
   {{if .Nothing}}

@@ -191,7 +191,7 @@ func deployOpener(dir, secrets, pkl, pklDir, engineName, socket string, bindRoot
 	}
 	log.Printf("using %s at %s", pklVersion, pklPath)
 	folders := map[string]string{"secrets": secrets}
-	for _, name := range []string{"state", "secrets", "pkl-cache", "snapshots"} {
+	for _, name := range []string{"state", "secrets", "snapshots"} {
 		if folders[name] != "" {
 			continue
 		}
@@ -213,7 +213,7 @@ func deployOpener(dir, secrets, pkl, pklDir, engineName, socket string, bindRoot
 	open = func(ctx context.Context) (*agenthost.Deploying, error) {
 		h, err := host.Open(ctx, host.Options{
 			Engine: kind, Socket: "unix://" + socket, StateDir: folders["state"], SecretsDir: folders["secrets"],
-			PklPath: pklPath, PklCacheDir: folders["pkl-cache"], KeepImages: keepImages, MoveImage: image,
+			PklPath: pklPath, KeepImages: keepImages, MoveImage: image,
 		})
 		if err != nil {
 			return nil, err

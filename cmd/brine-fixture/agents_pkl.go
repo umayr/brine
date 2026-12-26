@@ -34,5 +34,5 @@ func fixtureDraftOptions(dir string) (*host.ValidateOptions, error) {
 	if err := os.WriteFile(bin, []byte(fakeDraftPkl), 0o700); err != nil {
 		return nil, err
 	}
-	return &host.ValidateOptions{PklPath: bin, PklCacheDir: dir}, nil
+	return &host.ValidateOptions{PklPath: bin}, nil
 }

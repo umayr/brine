@@ -14,7 +14,7 @@ import (
 )
 
 // CheckDraft evaluates files nobody has accepted as the project of a stack,
-// without the network and with little memory, in a private folder that is gone
+// with little memory, in a private folder that is gone
 // when it returns. It is given the variables passed here and no others. A draft
 // that is invalid is an answer; the error is for a check that could not run.
 func (r *Runner) CheckDraft(ctx context.Context, stack, entrypoint string, files, variables map[string]string) (host.Validation, error) {
@@ -51,7 +51,7 @@ func (r *Runner) CheckDraft(ctx context.Context, stack, entrypoint string, files
 		}
 	}
 	options := *r.InProcess
-	options.Stack, options.NoNetwork, options.MemoryLimit = stack, true, host.DraftMemoryLimit
+	options.Stack, options.MemoryLimit = stack, host.DraftMemoryLimit
 	result, err := host.Validate(ctx, options, host.Recipe{Root: folder, Entrypoint: entrypoint, Variables: variables}, nil)
 	if err != nil {
 		return result, inFolder(err, folder, stack)

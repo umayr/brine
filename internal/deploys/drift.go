@@ -342,23 +342,36 @@ func (s *Service) sourceDigests(st *store.Stack) hostdeploy.Digests {
 // deploy that succeeded ran. It is false while a request runs, and whenever the
 // records or the source cannot tell.
 func (s *Service) Undeployed(st *store.Stack) bool {
+	was, now := s.lastAndSaved(st)
+	return now != "" && now != was
+}
+
+// SourceUnknown is whether Undeployed cannot tell because the source, or what
+// its recipe imports, cannot be read.
+func (s *Service) SourceUnknown(st *store.Stack) bool {
+	was, now := s.lastAndSaved(st)
+	return was != "" && now == ""
+}
+
+// lastAndSaved are the digests of what the stack's last deploy that succeeded ran
+// and of its source as it is, the one empty where the records cannot tell and the
+// other where the source cannot be read.
+func (s *Service) lastAndSaved(st *store.Stack) (was, now string) {
 	host, hosted := s.Host(st)
 	if !hosted {
-		return false
+		return "", ""
 	}
 	read, err := s.Facts(st, host)
 	if err != nil || read.Last == nil || read.Newest.Unresolved() {
-		return false
+		return "", ""
 	}
 	if was := read.Last.FilesDigest; was != "" {
-		now := s.sourceDigests(st).Files
-		return now != "" && now != was
+		return was, s.sourceDigests(st).Files
 	}
 	// A record from before FilesDigest: only a workspace's archive is the same
 	// for the same files.
 	if was := read.Last.ArchiveDigest; was != "" && read.Last.Source == "workspace" && st.Git == nil {
-		now := s.sourceDigests(st).Archive
-		return now != "" && now != was
+		return was, s.sourceDigests(st).Archive
 	}
-	return false
+	return "", ""
 }

@@ -431,15 +431,15 @@ func (h *repositoryPages) pendingEdit(w http.ResponseWriter, r *http.Request, na
 
 // draftCopy is what a check of text typed for one of the stack's files is made
 // on: the stack's folder, with its change.
-func (h *repositoryPages) draftCopy(st *store.Stack, file string) (*dill.Copy, error) {
+func (h *repositoryPages) draftCopy(ctx context.Context, st *store.Stack, file string) (*dill.Copy, error) {
 	c, on, err := h.pending(st)
 	if err != nil {
 		return nil, err
 	}
 	if !on {
-		return h.Agent.Dill().Copy(filepath.Join(filepath.Dir(st.PklPath), file))
+		return h.Agent.Dill().Copy(ctx, filepath.Join(filepath.Dir(st.PklPath), file))
 	}
-	copied, err := h.Agent.Dill().Copy(st.PklPath)
+	copied, err := h.Agent.Dill().Copy(ctx, st.PklPath)
 	if err != nil {
 		return nil, err
 	}

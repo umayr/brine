@@ -110,6 +110,9 @@ func (h *stackPages) pageNews(d *stackDetailData, stack *store.Stack) []stackAle
 	if d.Undeployed && !failed && held == nil && d.Earlier == nil {
 		add(stackAlert{Level: levelWaiting, ID: "stack-ahead", Text: "Changes not deployed", Why: "The saved source differs from the last deploy.", Buttons: planButtons()})
 	}
+	if d.SourceUnknown {
+		add(stackAlert{Level: levelUnknown, ID: "stack-source-unknown", Text: "Source not readable", Why: "The stack's files, or those its recipe imports, cannot be read, so Brine cannot say whether they differ from the last deploy. A plan says why.", Buttons: planButtons()})
+	}
 	if s := d.GitAutoStatus; s != nil && d.GitAutoDeploys && (s.State == "failed" || s.State == "unknown") {
 		// A pass that sent a deploy has that deploy's alert.
 		if !(failed && s.Commit != "" && !s.At.Before(d.LastAttempt.Sent())) {
@@ -167,7 +170,7 @@ func (h *stackPages) newsOfRecords(r *http.Request, stack *store.Stack) []stackA
 	d.Silent = h.silentHost(stack)
 	d.Waiting = h.deploys.waitingOf(stack.Name)
 	if auth.CookieAuthenticated(r) {
-		d.Undeployed = h.Deploys.Undeployed(stack)
+		d.Undeployed, d.SourceUnknown = h.Deploys.Undeployed(stack), h.Deploys.SourceUnknown(stack)
 		d.LastAttempt = h.stackAttempt(stack)
 	}
 	return slices.Concat(h.pageNews(d, stack), h.attemptNews(d.LastAttempt), h.driftNews(r, stack))
@@ -236,7 +239,7 @@ func (h *stackPages) fillStackPage(r *http.Request, d *stackDetailData) {
 			d.Deploy.Ask, d.Deploy.ReadOutput = d.LastAttempt.Unresolved(), d.Deploy.Course.Wrote
 		}
 		d.LastDeploy = row.Deployed
-		d.Undeployed, d.NotDeployed = row.Undeployed, row.NotDeployed
+		d.Undeployed, d.SourceUnknown, d.NotDeployed = row.Undeployed, row.SourceUnknown, row.NotDeployed
 		if d.NotDeployed && d.HostCanUpdate {
 			d.HostCanUpdate, d.HostNoUpdate = false, "Nothing to update: this stack was never deployed. Plan it first."
 		}
