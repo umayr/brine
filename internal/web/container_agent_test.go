@@ -46,7 +46,7 @@ func TestManagedContainerThroughTheAgentSaysWhatWasRefused(t *testing.T) {
 	host := &hosttest.DeployHost{}
 	enableDeploys(t, h, hosttest.Requests(&localDir{host: host}, hostdeploy.NewStore(t.TempDir())), true)
 	host.Refusal = &agentapi.Refusal{Reason: "stack_busy"}
-	if w := webPost(h.containers.containerStop, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "stack_busy") || host.Applies != 0 {
+	if w := webPost(h.containers.containerStop, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "Reason: stack busy. Nothing was sent.") || host.Applies != 0 {
 		t.Fatalf("a refused plan: %d %s", w.Code, w.Body)
 	}
 }

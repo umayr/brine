@@ -26,13 +26,13 @@ func (r *deployRig) saves(t *testing.T, content string) {
 }
 
 var (
-	entryMark = regexp.MustCompile(`data-version="\d+"|panel" data-host-record|data-version-(?:deployed|newest)`)
+	entryMark = regexp.MustCompile(`data-version="\d+"|data-host-record="|data-version-(?:deployed|newest)`)
 	noteMark  = regexp.MustCompile(`data-versions-note>([^<]*)<`)
 )
 
 // entries are the lines of the History tab with their marks, in order.
 func entries(body string) string {
-	return strings.NewReplacer(`data-version="`, "v", `panel" data-host-record`, "request", `"`, "", "data-version-", "").Replace(strings.Join(entryMark.FindAllString(body, -1), " "))
+	return strings.NewReplacer(`data-version="`, "v", `data-host-record="`, "request", `"`, "", "data-version-", "").Replace(strings.Join(entryMark.FindAllString(body, -1), " "))
 }
 
 func notes(body string) (all []string) {

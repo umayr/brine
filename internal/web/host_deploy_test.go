@@ -498,17 +498,19 @@ func TestStackOfARemovedHostDoesNotShowItsID(t *testing.T) {
 }
 
 // The review names the engine by its kind. The engine's ID and the upload's
-// digest are kept as reported, under IDs.
+// digest are kept as reported, under Details.
 func TestReviewKeepsIDsOutOfTheFacts(t *testing.T) {
 	r := newDeployRig(t)
 	testutil.OK(t, r.store.SetHost("web", "h1"))
 	body := r.post("/web/stacks/web/host/plan", nil).Body.String()
-	facts, ids, ok := strings.Cut(body, "data-host-ids")
-	if !ok || !strings.Contains(facts, `<span class="ui-meta-l">Engine</span>docker<`) || strings.Contains(facts, "docker:one") || strings.Contains(facts, ">Upload<") {
-		t.Fatalf("facts: %s", body)
+	shown, details, ok := strings.Cut(body, "data-plan-details hidden>")
+	if !ok || strings.Contains(shown, "docker:one") || strings.Contains(shown, ">Upload<") {
+		t.Fatalf("shown: %s", body)
 	}
-	if ids, _, _ = strings.Cut(ids, "</details>"); !strings.Contains(ids, "docker:one") || !strings.Contains(ids, ">Upload<") {
-		t.Fatalf("ids: %s", ids)
+	for _, want := range []string{"<dt>Engine</dt><dd>docker</dd>", "docker:one", "<dt>Upload</dt>"} {
+		if !strings.Contains(details, want) {
+			t.Errorf("details lack %q: %s", want, details)
+		}
 	}
 }
 
@@ -531,7 +533,7 @@ func TestHostReviewShowsCommands(t *testing.T) {
 	}}
 	body := review()
 	for _, want := range []string{"job backup", "snapshot of service db", "save, remove", "sh -c old", "sh -c echo one\necho &lt;two&gt;",
-		"only the start of the command", "3 more commands are not shown", `<details class="ui-diff-commands">`} {
+		"only the start of the command", "3 more commands are not shown", `class="ui-diff-commands" id="plan-`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("review lacks %q: %s", want, body)
 		}

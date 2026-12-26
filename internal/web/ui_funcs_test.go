@@ -70,7 +70,7 @@ func TestUIComponentsRender(t *testing.T) {
 	}{
 		{"ui/state", map[string]any{"Tone": "ok", "Label": "Running"}, []string{`class="ui-state ui-state-ok"`, "ui-mark-ok", "Running"}},
 		{"ui/state", map[string]any{"Tone": "unknown", "Label": "<b>x</b>"}, []string{"ui-state-unknown", "ui-mark-unknown", "&lt;b&gt;x&lt;/b&gt;"}},
-		{"ui/deploy-steps", deployCourse{State: "running", Steps: []deployStep{{Kind: "checking", State: "done", Words: "Checked", At: "0:02"}, {Kind: "starting", State: "running", Words: "Starting <b>"}}}, []string{`aria-label="Steps" data-deploy-steps="running"`, `data-step="checking" data-state="done"`, "ui-mark-ok", "<time>0:02</time>", "ui-mark-waiting", "Starting &lt;b&gt;</span></li>"}},
+		{"ui/deploy-steps", deployCourse{State: "running", Steps: []deployStep{{Kind: "checking", State: "done", Words: "Checked", At: "0:02"}, {Kind: "starting", State: "running", Words: "Starting <b>"}}}, []string{`aria-label="Steps" data-deploy-steps="running"`, `data-step="checking" data-state="done"`, "ui-mark-ok", "<time>0:02</time>", "ui-mark-running", "Starting &lt;b&gt;</span></li>"}},
 		{"ui/kbd", "G", []string{`<kbd class="ui-kbd">G</kbd>`}},
 		{"ui/kbd-hint", "p", []string{`<kbd class="ui-kbd" aria-hidden="true">p</kbd>`}},
 		{"ui/stack-head-mark", stackHead{Level: "unknown", Sentence: "Container inventory unavailable; the last state is unknown."}, []string{"ui-mark-unknown", "Container inventory unavailable; the last state is unknown.", "<span data-observed hidden>"}},

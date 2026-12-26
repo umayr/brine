@@ -66,7 +66,7 @@ func TestReviewListsExactlyWhatIsDeleted(t *testing.T) {
 			review := r.plan(nil)
 			hasAll(t, "review", review, `data-removal="`+expiredID+`"`, `data-removal="`+retriedID+`"`, "2026-03-04 05:06 UTC", "sha256:old",
 				"a safety copy", "Tried before without success", "2 more of web wait for a later deploy", "1 was saved with other mounts",
-				"the backup storage is not mounted", "This cannot be undone", `data-remove="off"`)
+				"the backup storage is not mounted", "This cannot be undone", `data-host-remove-choice data-set='{"remove":"off"}' checked`)
 			if !r.lastPlanned().GetRemoveSnapshots() {
 				t.Fatal("not planned")
 			}
@@ -84,7 +84,7 @@ func TestRemovalTurnedOffDeletesNothing(t *testing.T) {
 	r := removalRig(t, "paired")
 	for _, form := range []url.Values{{"remove": {"off"}}, {"remove": {"yes"}}} {
 		review := r.plan(form)
-		hasAll(t, "review", review, "4 of web could be deleted. This deletes none.", `data-remove="on"`, `data-remove="off"`, "data-host-remove-choice")
+		hasAll(t, "review", review, "4 of web could be deleted. This deletes none.", `data-host-remove-choice data-set='{"remove":"on"}'>`, `&#34;remove&#34;:&#34;off&#34;`)
 		hasNone(t, "review", review, "data-host-removal-warning", "data-removal=\"")
 		r.apply(t, review)
 		if r.host.Applied.GetRequest().GetRemoveSnapshots() {
@@ -246,7 +246,7 @@ func TestDeferredStorageCheckIsNeutral(t *testing.T) {
 			r.host.Checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{storageCheck("deferred", "read when deploying")}}
 			review := r.plan(nil)
 			hasAll(t, "review", review, `ui-word-waiting">checked when deploying<`, "data-host-apply-button")
-			hasNone(t, "review", review, "data-host-checks-passed", "A preflight check failed", "data-host-apply-button disabled")
+			hasNone(t, "review", review, "data-host-checks-passed", "A check failed", "data-host-apply-button disabled")
 		})
 	}
 }
@@ -268,7 +268,7 @@ func TestPlanSaysAnEarlierRemovalIsUnsettled(t *testing.T) {
 				r.host.Checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{check}}
 				review := r.plan(form)
 				hasAll(t, "review", review, "has to be proven ended", "To fix: deploy: the host stops what is left", "see on the host that the remove command has ended", "data-host-apply-button")
-				hasNone(t, "review", review, "A preflight check failed", "data-host-checks-passed")
+				hasNone(t, "review", review, "A check failed", "data-host-checks-passed")
 			})
 		}
 	}

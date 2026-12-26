@@ -135,6 +135,8 @@ func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.R
 		v.Words, v.Why = "Not sent", "Brine has the plan and has not sent it. Plan again to apply it."
 	case rec.Fenced:
 		v.Why = "The host refuses this request from now on. It changed nothing."
+	case rec.HostGone && !rec.Final():
+		v.Level, v.Why = levelUnknown, "The stack was moved off this host before it answered, so how it ended stays unknown."
 	case rec.Outcome == "" && !v.Follows:
 		v.Level, v.Blocks = levelUnknown, notKnown
 		v.Why = "Brine sent the request and has no answer of the host to it. It is not sent again. " + stillBlocked

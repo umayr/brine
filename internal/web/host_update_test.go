@@ -129,7 +129,7 @@ func TestUpdateWithNoChangeSaysUpToDate(t *testing.T) {
 	// one is Brine's own.
 	r, _ := updateRig(t, "local", hosttest.Unchanged())
 	out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
-	if !strings.Contains(out, "The stack is already up to date.") || strings.Contains(out, "data-host-apply-button") || len(r.host.Pulled) != 2 {
+	if !strings.Contains(out, "data-host-nothing>Up to date<") || strings.Contains(out, "data-host-apply-button") || len(r.host.Pulled) != 2 {
 		t.Fatalf("%s", out)
 	}
 }
@@ -222,7 +222,7 @@ func TestUpdateLeavesANeverPolicy(t *testing.T) {
 	r, _ := updateRig(t, "local", hosttest.NewImage())
 	r.host.Images[1].Pull = "never"
 	first := r.post("/web/stacks/web/host/plan", url.Values{"action": {"update"}}).Body.String()
-	if !strings.Contains(first, "pull policy never: db") || strings.Contains(first, dbImage) {
+	if !strings.Contains(first, "<dt>Never pulled</dt><dd>db</dd>") || strings.Contains(first, dbImage) {
 		t.Fatalf("pull step: %s", first)
 	}
 	r.post("/web/stacks/web/host/update-pull", url.Values{})

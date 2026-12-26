@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -18,7 +19,8 @@ import (
 // was to change, on every page that shows a deploy.
 func TestAViewerReadsADeployWithoutItsPlan(t *testing.T) {
 	rig := newDataRig(t)
-	rec := hosttest.Record(hostdeploy.LocalHost, hostdeploy.ActionUp, hostdeploy.OutcomeFailed, "workspace", "", 0, "")
+	// Later than the stack was made: an earlier one would be another stack's.
+	rec := hosttest.Record(hostdeploy.LocalHost, hostdeploy.ActionUp, hostdeploy.OutcomeFailed, "workspace", "", -2*time.Minute, "")
 	rec.Stack = "app"
 	rec.Plan, _ = protojson.Marshal(&agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{{Verb: "recreate",
 		Resource: &agentapi.DeployResource{Kind: "container", Name: "app-web", Service: "web"},
