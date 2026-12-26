@@ -41,7 +41,8 @@ step() {
   realstack-podman) DILL_TEST_ENGINE=podman DILL_TEST_TIMEOUT=2m make realstack-test ;;
   agent)
     pkl --version
-    docker --host unix:///var/run/docker.sock pull docker.io/library/alpine:3.22
+    docker --host unix:///var/run/docker.sock image inspect docker.io/library/alpine:3.22 >/dev/null 2>&1 ||
+      docker --host unix:///var/run/docker.sock pull docker.io/library/alpine:3.22
     local log
     log=$(mktemp)
     BRINE_DEPLOY_TEST_HOST=unix:///var/run/docker.sock BRINE_DEPLOY_TEST_KIND=docker \
@@ -176,6 +177,13 @@ rootless=$run/rootless/podman.sock
 # plain-HTTP registries on their port base plus 1 and plus 3.
 cat >"$run/registries.conf" <<'EOF'
 unqualified-search-registries = ["docker.io"]
+# Google's public copy of Docker Hub first, and Docker Hub when it cannot serve
+# an image: Docker Hub limits how much is pulled without an account.
+[[registry]]
+prefix = "docker.io"
+location = "docker.io"
+[[registry.mirror]]
+location = "mirror.gcr.io"
 [[registry]]
 location = "localhost:23001"
 insecure = true
@@ -283,6 +291,9 @@ done
 # bind mount then cannot follow the host's.
 if [[ $used == *r* && $(podman unshare awk '$5 == "/" {print $7}' /proc/self/mountinfo) == - ]]; then
   refuse "rootless Podman sees / as private: run 'sudo mount --make-rshared /', then 'podman system migrate'"
+fi
+if [[ $used == *d* && $(docker info --format '{{json .RegistryConfig.Mirrors}}') != *mirror.gcr.io* ]]; then
+  echo "full-checks: Docker has no mirror, so Docker Hub's pull limit can fail this run; see docs/full-checks.md" >&2
 fi
 
 # The rootful tests call "podman" themselves. Some serve a Podman of their own,

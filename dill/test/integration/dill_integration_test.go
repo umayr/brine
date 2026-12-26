@@ -967,6 +967,13 @@ func containerState(t *testing.T, engine, name string) string {
 func runEngine(t *testing.T, engine string, args ...string) string {
 	t.Helper()
 	bin := engineBinaryName(engine)
+	// The tests pull fixed tags, only to have them. One the engine has is not
+	// pulled again: a registry limits how often it is asked.
+	if args[0] == "pull" {
+		if _, err := runEngineRaw(t, engine, "image", "inspect", args[len(args)-1]); err == nil {
+			return ""
+		}
+	}
 	for try := 1; ; try++ {
 		cmd := exec.Command(bin, args...)
 		cmd.Env = os.Environ()
