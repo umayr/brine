@@ -624,7 +624,7 @@ def shared(case):
     ensure(status == 200 and sorted(json.loads(body)["moved"]) == sorted([here.name, there.name]), "the two that import it change", (status, body))
     for s in (here, there):
         plan = s.plan()
-        ensure("Nothing to apply" not in plan["text"] and "America/Halifax" in plan["text"], "the plan has the change", plan["text"][:900])
+        ensure("Nothing to apply" not in plan["text"] and "env.TZ" in plan["text"], "the plan has the change", plan["text"][:900])
         s.ok()
         ensure("Nothing to apply" in s.plan()["text"], "and then nothing is left to change")
     ensure("Nothing to apply" in alone.plan()["text"] and started(alone) == before, "the other stack is as it was")
