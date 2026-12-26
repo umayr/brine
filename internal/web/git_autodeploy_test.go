@@ -28,19 +28,18 @@ func TestGitAutoDeployStatusShowsOnTheStackPages(t *testing.T) {
 			t.Fatalf("missing %q: %s", want, body)
 		}
 	}
-	if body = list(); !strings.Contains(body, ">auto-deploy refused<") || !strings.Contains(body, "Last auto-deploy: abc1234 Refused (plan_refused), 2026-12-19 10:00:00 UTC") {
+	if body = list(); !strings.Contains(body, ">auto-deploy refused<") {
 		t.Fatalf("list: %s", body)
 	}
-	if !strings.Contains(body, `data-level="waiting"`) || strings.Contains(body, `data-level="wrong"`) {
-		t.Fatalf("refused tone: %s", body)
+	if !strings.Contains(body, `data-level="wrong"`) {
+		t.Fatalf("refused level: %s", body)
 	}
-	// A failure has the error tone, as on the stack page.
 	r.handler.Deploys.NoteAutoDeploy("g", deploys.AutoDeployStatus{Commit: "abc1234", State: "failed", Reason: "engine_error", At: at})
-	if body = list(); !strings.Contains(body, "Last auto-deploy: abc1234 Failed (engine_error), 2026-12-19 10:00:00 UTC") || !strings.Contains(body, `data-level="wrong"`) || !strings.Contains(body, ">auto-deploy failed<") {
+	if body = list(); !strings.Contains(body, `data-level="wrong"`) || !strings.Contains(body, ">auto-deploy failed<") {
 		t.Fatalf("failed: %s", body)
 	}
 	r.handler.Deploys.NoteAutoDeploy("g", deploys.AutoDeployStatus{Commit: "def5678", State: "succeeded", At: at})
-	if body = list(); !strings.Contains(body, "Last auto-deploy: def5678 Succeeded") || strings.Contains(body, "auto-deploy refused") || strings.Contains(body, "auto-deploy failed") {
+	if body = list(); strings.Contains(body, "auto-deploy") || strings.Contains(body, `data-level="wrong"`) {
 		t.Fatalf("succeeded: %s", body)
 	}
 	// With auto-deploy off, an earlier pass is not shown.

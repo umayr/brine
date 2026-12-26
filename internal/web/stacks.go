@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -16,7 +17,6 @@ import (
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/pkl"
-	"github.com/umayr/brine/internal/recipes"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -99,44 +99,6 @@ func (h *stackPages) unreadableStackPage(w http.ResponseWriter, r *http.Request,
 	h.render(w, "stacks/unreadable.html", &unreadableStackData{
 		pageData: h.head(r, "stacks").under("/stacks"), Name: name, Removable: removable,
 	})
-}
-
-func (h *stackPages) stackNew(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Query().Has("project") {
-		h.bring.bringPage(w, r)
-		return
-	}
-	byCategory, _ := h.Recipes.ListByCategory()
-	h.render(w, "stacks/new.html", &stackNewData{
-		pageData:           h.head(r, "stacks").under("/stacks"),
-		DefaultPkl:         defaultStackPkl(h.Engine),
-		Source:             r.URL.Query().Get("source"), // "local" | "git" | "gitops"
-		Snippets:           byCategory,
-		SnippetCompletions: h.editor.snippetCompletions(),
-		Recipes:            recipes.All(),
-		LocalDeploys:       h.Deploys.LocalOn(),
-		Defaults:           h.gitDefaults(),
-	})
-}
-
-func defaultStackPkl(engine string) string {
-	if engine == "" {
-		engine = "docker"
-	}
-	return fmt.Sprintf(`amends "%s"
-
-config {
-  name = "my-app"
-  engine = "%s"
-  services {
-    ["web"] {
-      image = "docker.io/library/nginx:alpine"
-      ports {
-        new Port { target = 80; published = 8081 }
-      }
-    }
-  }
-}`, pkl.SchemaURI, engine)
 }
 
 func (h *stackPages) stackDetail(w http.ResponseWriter, r *http.Request) {
@@ -243,16 +205,12 @@ func (h *stackPages) stackDetailWithVariableError(w http.ResponseWriter, r *http
 	detail.BroughtProject, detail.BroughtServices = broughtFrom(r)
 	h.deploys.addHostTarget(r.Context(), detail, stack)
 	detail.LocalName = h.machineName(r.Context())
-	if auth.IsOwner(r) && auth.CookieAuthenticated(r) {
-		detail.Updates = h.updates.shownUpdates(stack)
-		if detail.Updates != nil {
-			detail.Updates.MayCheck, detail.Updates.MayChange = mayOf(r).CanRun(), mayOf(r).CanOwn()
-		}
-	}
+	detail.Updates = h.updates.updatesFor(r, stack)
 	if auth.IsAccount(r) {
 		detail.UpdateRule = h.updates.updateRuleView(r.Context(), stack)
 		reliability := h.updates.stackReliabilityOf(r.Context(), stack)
 		detail.Reliability = &reliability
+		detail.Backup = h.backups.fact(r.Context(), stack)
 	}
 	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	detail.DataFiles = h.files.dataFilesOpen(r, stack)
@@ -299,6 +257,10 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.FormValue("name")
+	if err := store.ValidateNewStackName(name); err != nil {
+		h.refuseEntries(w, "Stack not created", nameProblem("name", name, err))
+		return
+	}
 
 	// Multi-file form sends filename[] + filecontent[]; fall back to legacy pkl_content.
 	filenames := r.Form["filename"]
@@ -311,8 +273,8 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 		entrypointContent = r.FormValue("pkl_content")
 	}
 
-	if name == "" || entrypointContent == "" {
-		h.renderAlert(w, "error", "Name and config are required")
+	if entrypointContent == "" {
+		h.renderAlert(w, "error", "The stack file is empty")
 		return
 	}
 
@@ -324,7 +286,7 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 	entrypointContent = pkl.WithStackName(entrypointContent, name)
 
 	if _, err := h.Stacks.Create(name, entrypointContent); err != nil {
-		h.renderAlert(w, "error", err.Error())
+		h.refuseEntries(w, "Stack not created", nameProblem("name", name, err))
 		return
 	}
 
@@ -350,15 +312,9 @@ func (h *stackPages) stackCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.created(r, name)
-	location := "/stacks/" + name
-	query := composeNotice(r.PostForm)
-	if lacked := h.catalog.lackedSecrets(r.Context(), name).Encode(); lacked != "" {
-		query = strings.TrimPrefix(query+"&"+lacked, "&")
-	}
-	if query != "" {
-		location += "?" + query
-	}
-	w.Header().Set("HX-Redirect", location)
+	left := composeNotice(r.PostForm)
+	maps.Copy(left, h.catalog.lackedSecrets(r.Context(), name))
+	w.Header().Set("HX-Redirect", madeLocation(r, name, left))
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -370,26 +326,17 @@ func (h *stackPages) stackContainers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
-	// Return a swappable partial even on failure so polling and manual refresh
-	// remain recoverable. Never expose subprocess output or workspace paths.
-	unavailable := func(message string) {
-		h.render(w, "stack-containers-error", struct {
-			Name    string
-			Message string
-		}{name, message})
-	}
+	// Answer a part even on failure, so that a later read can recover. Never
+	// expose subprocess output or workspace paths.
 	stack, err := h.Stacks.Get(name)
 	if err != nil || stack == nil {
-		unavailable("Stack metadata could not be loaded. The stack may have been removed or its workspace may be unavailable.")
+		h.render(w, "stack-containers", stackOverview{Name: name, Failure: &stackAlert{Level: levelUnknown, Text: "Containers not readable",
+			Why: "Stack metadata could not be loaded. The stack may have been removed or its workspace may be unavailable."}})
 		return
 	}
 	unlock()
 	on, failure := h.stackReading(r.Context(), stack)
-	if failure != "" {
-		unavailable(failure)
-		return
-	}
-	view := h.stackOverviewOf(r, stack, on, h.pageRow(r, stack, on))
+	view := h.stackOverviewOf(r, stack, on, failure, h.pageRow(r, stack, on))
 	view.head(h.newsOfRecords(r, stack))
 	h.render(w, "stack-containers", view)
 }
@@ -415,12 +362,12 @@ func (h *stackPages) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 	readOnly := r.FormValue("git_read_only") == "on"
 	pollInterval := r.FormValue("git_poll_interval")
 
-	if name == "" || gitURL == "" {
-		h.renderAlert(w, "error", "Name and Git URL are required")
+	if err := store.ValidateNewStackName(name); err != nil {
+		h.refuseEntries(w, "Stack not created", nameProblem("name", name, err))
 		return
 	}
-	if err := store.ValidateNewStackName(name); err != nil {
-		h.renderAlert(w, "error", err.Error())
+	if gitURL == "" {
+		h.refuseEntries(w, "Stack not created", entryProblem{Entry: "git_url", Why: "is needed"})
 		return
 	}
 	if branch == "" {
@@ -446,18 +393,14 @@ func (h *stackPages) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	if _, err := gitpkg.CreateStack(ctx, h.Stacks, h.Git, name, src, entrypoint); err != nil {
-		h.renderAlert(w, "error", gitpkg.CreateFailure(err))
+		h.refuseEntries(w, "Stack not created", gitProblem(name, err))
 		return
 	}
 	if err := h.Stacks.RecordMaker(name, auth.By(r.Context())); err != nil {
 		h.renderAlert(w, "error", sentence(err.Error()))
 		return
 	}
-	location := "/stacks/" + name
-	if lacked := h.catalog.lackedSecrets(r.Context(), name).Encode(); lacked != "" {
-		location += "?" + lacked
-	}
-	w.Header().Set("HX-Redirect", location)
+	w.Header().Set("HX-Redirect", madeLocation(r, name, h.catalog.lackedSecrets(r.Context(), name)))
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -498,19 +441,6 @@ type stackListData struct {
 	// View is "list" or "table", as the browser chose.
 	View   string
 	Groups listGroups
-}
-
-type stackNewData struct {
-	pageData
-	DefaultPkl         string
-	Source             string
-	Snippets           map[string][]*store.Recipe
-	SnippetCompletions []map[string]string
-	Recipes            []recipes.Recipe
-	// LocalDeploys is set when local stacks deploy through Brine's own agent, so
-	// Git auto-deploy runs for them.
-	LocalDeploys bool
-	Defaults     gitDefaults
 }
 
 // submodulesView is the submodules at a checkout's commit. With Err they are not
@@ -561,20 +491,21 @@ type stackDetailData struct {
 	Overview stackOverview
 	// News is what the stack's records and host have to say.
 	News []stackAlert
-	// Undeployed and NotDeployed are those of stackFacts.
-	Undeployed, NotDeployed bool
-	// LastAttempt is the newest request that did not end cleanly, or nil.
-	LastAttempt *lastAttempt
+	// Undeployed, SourceUnknown and NotDeployed are those of stackFacts.
+	Undeployed, SourceUnknown, NotDeployed bool
+	// LastAttempt is the newest request that did not end cleanly, or nil, and
+	// Deploy what the page says of it.
+	LastAttempt *hostdeploy.Record
+	Deploy      *hostRecordView
 	// LastDeploy is who deployed last, and Sent is set once any request has
 	// been sent.
 	Sent       bool
 	LastDeploy *lastDeploy
 	Address    stackAddress
-	Version    string
+	// Backup is the last scheduled backup, nil without a schedule.
+	Backup *backupFact
 	// Silent says why the stack's host cannot be asked to do anything now.
 	Silent string
-	// ShowTarget is set when there are several hosts, and the head names which.
-	ShowTarget bool
 	// DefaultTab is the tab a page opens on without one in its address.
 	DefaultTab string
 	// LocalName is the name of Brine's own machine.

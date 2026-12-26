@@ -25,8 +25,8 @@ func TestAnothersWaitingPlanIsDiscardedOnlyKnowingWhose(t *testing.T) {
 			t.Fatalf("%s: %v %s", name, err, body)
 		}
 	}
-	body := r.post("/web/stacks/web/host/discard", url.Values{"request": {rec.RequestID}, "planned_by": {"sso:bob"}}).Body.String()
-	if _, err := r.handler.Deploys.Requests.Store.Load("web", rec.RequestID); err == nil || !strings.Contains(body, "Review discarded") {
-		t.Fatalf("not discarded: %v %s", err, body)
+	w := r.post("/web/stacks/web/host/discard", url.Values{"request": {rec.RequestID}, "planned_by": {"sso:bob"}})
+	if _, err := r.handler.Deploys.Requests.Store.Load("web", rec.RequestID); err == nil || w.Code != 204 || w.Header().Get("HX-Trigger") != "brine:plan-discarded" {
+		t.Fatalf("not discarded: %v %d %s", err, w.Code, w.Body)
 	}
 }

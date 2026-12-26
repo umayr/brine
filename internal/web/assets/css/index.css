@@ -19,6 +19,7 @@
 @import "./components/tip.css" layer(components);
 @import "./components/opens.css" layer(components);
 @import "./components/alert.css" layer(components);
+@import "./components/lines.css" layer(components);
 @import "./components/count.css" layer(components);
 @import "./components/table.css" layer(components);
 @import "./components/tabs.css" layer(components);
@@ -26,7 +27,6 @@
 @import "./components/menu.css" layer(components);
 @import "./components/meta.css" layer(components);
 @import "./components/statusline.css" layer(components);
-@import "./components/versions.css" layer(components);
 @import "./components/dialog.css" layer(components);
 @import "./components/palette.css" layer(components);
 @import "./components/kbd.css" layer(components);
@@ -57,6 +57,7 @@
 @import "./pages/webhooks.css" layer(pages);
 @import "./pages/compose-editor.css" layer(pages);
 @import "./pages/editor-assist.css" layer(pages);
+@import "./pages/new-stack.css" layer(pages);
 @import "./pages/library.css" layer(pages);
 @import "./pages/login.css" layer(pages);
 @import "./pages/dashboard.css" layer(pages);

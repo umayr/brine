@@ -8,7 +8,10 @@
   {{template "ui/crumbs" (dict "Items" .Crumbs)}}
   <header class="ui-head">
     {{$k := containerClass .Container}}<span id="container-mark">{{template "ui/mark" (dict "Kind" $k.Mark "Label" $k.Label)}}</span>
-    <h1 class="ui-head-title">{{.Container.Name}}</h1>
+    <h1 class="ui-head-title">{{template "ui/opens" (dict "ID" "container-details" "Text" .Container.Name)}}</h1>
+    {{if .Container.Stack}}<span class="cd-stack">{{if .Remote}}{{.Container.Stack}}{{else}}<a href="/stacks/{{.Container.Stack}}">{{.Container.Stack}}</a>{{end}}</span>{{end}}
+    <span id="container-status" class="ui-lines-version">{{.Container.Status}}</span>
+    <span id="container-run-state" data-state="{{.Container.State}}" hidden></span>
     <span class="ui-head-spacer"></span>
 {{if .Remote}}
     <div id="container-detail-actions" class="cd-actions ui-bar ui-bar-actions" role="group" aria-label="Container actions">
@@ -57,110 +60,49 @@
     </div>
 {{end}}
   </header>
-  <div class="ui-statusline cd-status">
-    <div id="container-state" role="status">{{template "ui/container-state" .Container}}</div>
-    <span id="container-status" class="ui-mono">{{.Container.Status}}</span>
-    <span id="container-run-state" data-state="{{.Container.State}}" hidden></span>
-  </div>
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "container-detail-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>Container action could not be confirmed. The displayed state may be stale; inspect the container before retrying. <a href="{{if .Remote}}{{.Remote.Href}}{{else}}/containers/{{.Container.ID}}{{end}}">Reload details</a>.</span>{{template "ui/alert-end"}}
-
+  <div id="container-state" role="status">{{template "ui/container-state" .Container}}</div>
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "container-detail-uncertain" "hidden" ""))}}{{template "ui/opens" (dict "ID" "container-uncertain-why" "Text" "Not confirmed")}}{{template "ui/alert-buttons"}}<a class="ui-button ui-button-outline ui-button-sm" href="{{if .Remote}}{{.Remote.Href}}{{else}}/containers/{{.Container.ID}}{{end}}">Reload</a>{{template "ui/alert-more" "container-uncertain-why"}}<p>The result is not known, and what is shown may be out of date. Read the container again before trying again.</p>{{template "ui/alert-end"}}
   {{if .Remote}}
   {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "host-action-notice" "hidden" ""))}}<b data-notice-title></b> <span data-notice-text></span>{{template "ui/alert-end"}}
-  {{if .Remote.Why}}<p class="cd-note" id="detail-why">{{.Remote.Why}}</p>{{end}}
+  {{if .Remote.Why}}{{template "ui/opens" (dict "ID" "detail-why" "Text" "No changes here")}}<p class="ui-note" id="detail-why" hidden>{{.Remote.Why}}</p>{{end}}
   {{end}}
-  <div class="ui-meta">
-    {{if .Remote}}<span><span class="ui-meta-l">Host</span>{{.Remote.HostName}}</span>{{end}}
-    <span><span class="ui-meta-l">Image</span>{{template "ui/image-ref" .Container.Image}}</span>
-    <span><span class="ui-meta-l">ID</span><span title="{{.Container.ID}}">{{shortID .Container.ID}}</span></span>
-    {{if .Container.Stack}}<span><span class="ui-meta-l">Stack</span>{{if .Remote}}{{.Container.Stack}}{{else}}<a href="/stacks/{{.Container.Stack}}">{{.Container.Stack}}</a>{{end}}</span>{{end}}
-    <span><span class="ui-meta-l">Health</span>{{containerHealth .Container}}</span>
-    <span><span class="ui-meta-l">Restarts</span>{{with restartCount .Container.RestartCount}}{{.}}{{else}}Not reported{{end}}</span>
-    {{template "ui/opens" (dict "ID" "container-details" "Text" "Details")}}
+  <div id="container-details" class="cd-details" hidden>
+    <dl class="ui-lines-facts">
+      {{if .Remote}}<div><dt>Host</dt><dd>{{.Remote.HostName}}</dd></div>{{end}}
+      <div><dt>Image</dt><dd class="ui-mono">{{template "ui/image-ref" .Container.Image}}</dd></div>
+      <div><dt>State</dt><dd>{{.Container.State}}</dd></div>
+      {{with restartCount .Container.RestartCount}}<div><dt>Restarts</dt><dd>{{.}}</dd></div>{{end}}
+      {{with .Container.Ports}}<div><dt>Ports</dt><dd class="ui-mono">{{join .}}</dd></div>{{end}}
+      <div><dt>ID</dt><dd class="ui-mono">{{.Container.ID}}</dd></div>
+    </dl>
+    {{if eq .Container.Networks nil}}<p class="ui-word ui-word-unknown">Networks not read</p>
+    {{else if .Container.Networks}}<h2 class="ui-section-title">Networks</h2>
+    <dl class="cd-pairs">{{range .Container.Networks}}<div><dt>{{.Name}}</dt><dd>{{with .IPv4}}{{.}} {{end}}{{.IPv6}}</dd></div>{{end}}</dl>{{end}}
+    {{if eq .Container.Mounts nil}}<p class="ui-word ui-word-unknown">Mounts not read</p>
+    {{else if .Container.Mounts}}<h2 class="ui-section-title">Mounts</h2>
+    <dl class="cd-pairs">{{range .Container.Mounts}}<div><dt>{{.Destination}}</dt><dd>{{or .Volume .Type}}{{if not .Writable}}, read-only{{end}}</dd></div>{{end}}</dl>{{end}}
+    {{if .Container.Labels}}<h2 class="ui-section-title">Labels</h2>
+    <dl class="cd-pairs">{{range $key, $value := .Container.Labels}}<div><dt>{{$key}}</dt><dd>{{$value}}</dd></div>{{end}}</dl>{{end}}
+    {{if and .Remote (not .ConsoleAvailable)}}<p class="ui-note" id="console-remote-note">No console here. It needs a running container, a host that allows consoles and changes, and Brine opened over HTTPS.</p>{{end}}
   </div>
-  <dl id="container-details" class="ui-details" hidden>
-    <div><dt>Container ID</dt><dd>{{.Container.ID}}</dd></div>
-    <div><dt>Reported state</dt><dd>{{.Container.State}}</dd></div>
-    <div><dt>Reported status</dt><dd>{{.Container.Status}}</dd></div>
-    <div><dt>Image</dt><dd>{{template "ui/image-ref" .Container.Image}}</dd></div>
-  </dl>
 
-  <!-- Logs -->
+  {{if .MetricsAvailable}}
+  {{$metrics := printf "/web/containers/%s/metrics" .Container.ID}}{{if .Remote}}{{$metrics = .Remote.MetricsURL}}{{end}}
+  <section id="container-metrics-panel" class="cd-metrics" aria-label="Live resource usage">
+    <div id="container-metrics" hx-get="{{$metrics}}" hx-trigger="stack-inventory" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false"></div>
+    <button id="container-metrics-refresh" type="button" class="ui-live" hx-get="{{$metrics}}" hx-target="#container-metrics" hx-sync="#container-metrics:replace">{{icon "refresh-cw"}}<span>Refresh<span class="sr-only"> metrics</span></span></button>
+  </section>
+  <script src="/static/live-updates.js" defer></script>
+  {{end}}
+
   {{$logs := printf "/web/containers/%s/logs" .Container.ID}}{{if .Remote}}{{$logs = .Remote.LogsURL}}{{end}}
   {{template "ui/log-viewer" (dict "URL" $logs "Label" (printf "Container logs for %s" .Container.Name))}}
 
-  <div class="cd-grid">
-    <section class="cd-panel" aria-labelledby="container-ports-heading">
-      <header class="cd-panel-head"><h2 id="container-ports-heading">Ports</h2><span class="ui-section-count">{{len .Container.Ports}}</span></header>
-      <div class="cd-panel-body">
-        {{if .Container.Ports}}
-        <ul class="cd-list">{{range .Container.Ports}}<li>{{.}}</li>{{end}}</ul>
-        {{else}}
-        <p class="cd-empty">No published ports.</p>
-        {{end}}
-      </div>
-    </section>
-
-    <section class="cd-panel" aria-labelledby="container-labels-heading">
-      <header class="cd-panel-head"><h2 id="container-labels-heading">Labels</h2><span class="ui-section-count">{{len .Container.Labels}}</span></header>
-      <div class="cd-panel-body cd-scroll">
-        {{if .Container.Labels}}
-        <dl class="cd-pairs">{{range $key, $value := .Container.Labels}}<div><dt>{{$key}}</dt><dd>{{$value}}</dd></div>{{end}}</dl>
-        {{else}}
-        <p class="cd-empty">No labels.</p>
-        {{end}}
-      </div>
-    </section>
-
-    <section class="cd-panel" aria-labelledby="container-networks-heading">
-      <header class="cd-panel-head"><h2 id="container-networks-heading">Network attachments</h2></header>
-      <div class="cd-panel-body">
-        {{if eq .Container.Networks nil}}
-        <p class="cd-empty">Network attachments unavailable.</p>
-        {{else if .Container.Networks}}
-        <ul class="cd-list">
-          {{range .Container.Networks}}
-          <li><strong>{{.Name}}</strong>{{if .IPv4}} · IPv4 {{.IPv4}}{{end}}{{if .IPv6}} · IPv6 {{.IPv6}}{{end}}{{if not (or .IPv4 .IPv6)}} · No address reported{{end}}</li>
-          {{end}}
-        </ul>
-        {{else}}<p class="cd-empty">No network attachments reported.</p>{{end}}
-      </div>
-    </section>
-    <section class="cd-panel" aria-labelledby="container-mounts-heading">
-      <header class="cd-panel-head"><h2 id="container-mounts-heading">Mount attachments</h2></header>
-      <div class="cd-panel-body">
-        {{if eq .Container.Mounts nil}}
-        <p class="cd-empty">Mount attachments unavailable.</p>
-        {{else if .Container.Mounts}}
-        <ul class="cd-list">
-          {{range .Container.Mounts}}
-          <li><strong>{{.Destination}}</strong>{{if .Type}} · {{.Type}}{{end}}{{if .Volume}} · {{.Volume}}{{end}} · {{if .Writable}}Read/write{{else}}Read-only{{end}}</li>
-          {{end}}
-        </ul>
-        {{else}}<p class="cd-empty">No mount attachments reported.</p>{{end}}
-      </div>
-    </section>
-  </div>
-
-  {{if and .Remote (not .ConsoleAvailable)}}<p class="cd-note" id="console-remote-note">No console here. It needs a running container, a host that allows consoles and changes, and Brine opened over HTTPS.</p>{{end}}
   {{if .Remote}}
   <script src="/static/host-containers.js" defer></script>{{end}}
 
   {{if and .ConsoleAvailable .CSRF}}{{template "ui/console-dialog"}}{{end}}
 
-  {{if .MetricsAvailable}}
-  <section id="container-metrics-panel" class="cd-panel cd-wide" aria-labelledby="container-metrics-heading">
-    <header class="cd-panel-head">
-      <h2 id="container-metrics-heading">Live resource usage</h2>
-      <span class="ui-head-spacer"></span>
-      <button id="container-metrics-refresh" type="button" class="ui-button ui-button-outline ui-button-sm"
-        hx-get="{{if .Remote}}{{.Remote.MetricsURL}}{{else}}/web/containers/{{.Container.ID}}/metrics{{end}}" hx-target="#container-metrics" hx-sync="#container-metrics:replace">{{icon "refresh-cw"}}<span>Refresh metrics</span></button>
-    </header>
-    <div id="container-metrics" class="cd-panel-body" hx-get="{{if .Remote}}{{.Remote.MetricsURL}}{{else}}/web/containers/{{.Container.ID}}/metrics{{end}}" hx-trigger="stack-inventory" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false">
-      <p class="cd-empty" role="status">Metrics load when visible, or choose Refresh metrics.</p>
-    </div>
-  </section>
-  <script src="/static/live-updates.js" defer></script>
-  {{end}}
 </div>
 
 <script src="/static/log-prefs.js" defer></script>

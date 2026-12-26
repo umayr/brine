@@ -19,6 +19,7 @@
         document.getElementById(item.getAttribute('aria-controls')).hidden = !selected;
       }
       showMore(next);
+      document.getElementById('stack-containers-refresh').hidden = name !== 'Overview';
       const url = new URL(location.href);
       if (name === list.dataset.defaultTab) url.searchParams.delete('tab');
       else url.searchParams.set('tab', name.toLowerCase());
@@ -106,8 +107,8 @@
   // the parts that change can have moved. A read that fails leaves them as they
   // are.
   function keepCurrent() {
-    const status = ['#stack-head-name', '#stack-news', '#stack-deploy-facts', '#stack-auto-deploys-now', '#host-update-button'];
-    const source = [...status, '#stack-fact-revision', '#stack-fact-synced', '#stack-source', '#git-flags', '#git-state-values', '#git-commit-slot', '#git-sync-state', '#git-auto-deploy-last'];
+    const status = ['#stack-head-name', '#stack-news', '#stack-deploy-facts', '#host-update-button'];
+    const source = [...status, '#stack-source', '#stack-saved', '#git-flags', '#git-state-values', '#git-commit-slot', '#git-sync-state', '#git-auto-deploy-last'];
     const wanted = new Set();
     let reading = false;
     async function read() {
@@ -145,10 +146,6 @@
     const want = parts => { parts.forEach(part => wanted.add(part)); read(); };
     document.body.addEventListener('git-refresh', () => want(source));
     document.body.addEventListener('brine:stack-changed', () => want(status));
-    // A record that goes on reading itself replaces itself when it changes.
-    document.addEventListener('htmx:afterSwap', event => {
-      if (event.detail.requestConfig?.elt?.matches?.('[data-host-record]')) want(status);
-    });
   }
 
   if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', init, { once: true });
@@ -163,13 +160,16 @@
   // Start and restart create no container, so none leaves all four nothing to do.
   const idle = { start: 'start', stop: 'stop', restart: 'restart', down: 'remove' };
   function apply() {
+    // While a request is not settled, nothing else can be planned.
+    const busy = document.querySelector('#stack-deploy [data-blocks]')?.dataset.blocks;
     const observed = document.querySelector('#stack-state [data-observed]');
     const { total, up } = observed?.dataset || {};
-    for (const [action, verb] of Object.entries(idle)) {
+    for (const action of ['plan', 'update', 'job', 'teardown', ...Object.keys(idle)]) {
       const button = document.getElementById(`host-${action}-button`);
+      const verb = idle[action];
       // One that is off for its host stays off whatever the containers say.
       if (!button || button.hasAttribute('data-off')) continue;
-      const why = total === '0' ? `Nothing to ${verb}: this stack has no containers.`
+      const why = busy ? busy : !verb ? '' : total === '0' ? `Nothing to ${verb}: this stack has no containers.`
         : action === 'start' && total !== undefined && total === up ? 'Every container is already running.' : '';
       button.dataset.does ??= button.dataset.tip || '';
       button.dataset.tip = why || button.dataset.does;
@@ -183,6 +183,6 @@
     }
   }
   // The state is replaced by inventory reads and by whole-page reads.
-  new MutationObserver(apply).observe(head.parentElement, { childList: true, subtree: true });
+  for (const part of [head.parentElement, document.getElementById('stack-deploy')]) new MutationObserver(apply).observe(part, { childList: true, subtree: true });
   apply();
 })();

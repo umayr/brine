@@ -56,6 +56,7 @@ test('a binding can be added and removed', async ({ page }) => {
   await form.getByRole('button', { name: 'Save binding' }).click();
   // The panel loads when it scrolls into view, which the redirect does not do.
   await panel.scrollIntoViewIfNeeded();
+  await panel.getByRole('button', { name: 'api-token', exact: true }).press('Enter');
   await expect(panel.getByText('Infisical · / / API_TOKEN · current version')).toBeVisible();
   await panel.getByRole('button', { name: 'Remove binding for api-token' }).click();
   await panel.scrollIntoViewIfNeeded();
@@ -96,8 +97,9 @@ test('a value is typed, hidden, saved as typed and removed, by keyboard alone', 
 
   await panel.getByRole('button', { name: 'Remove typed value for api-token' }).focus();
   await page.keyboard.press('Enter');
-  await expect(panel.getByText('Its file goes at the next Plan or Deploy.')).toBeVisible();
   await expect(panel.getByText('Removed', { exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: 'api-token', exact: true }).press('Enter');
+  await expect(panel.getByText('Brine’s file goes at the next Plan or Deploy.', { exact: true })).toBeVisible();
 });
 
 test('a save that fails shows an empty field and no success', async ({ page }) => {

@@ -86,7 +86,7 @@ func TestHostPlanUp(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	h, err := host.Open(ctx, host.Options{Engine: host.EngineKind(env.engine), Socket: socket, StateDir: state,
-		SecretsDir: "/run/dill/secrets", PklPath: pkl, PklCacheDir: t.TempDir()})
+		SecretsDir: "/run/dill/secrets", PklPath: pkl})
 	if err != nil {
 		var failure *host.Error
 		errors.As(err, &failure)

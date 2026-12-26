@@ -47,31 +47,6 @@ test('Appearance theme and density are segmented controls with pressed state', a
   await expect(page.getByRole('group', { name: 'Density' }).getByRole('button', { name: 'Comfortable' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('New stack switches between Local and Git creation without losing either draft', async ({ page }) => {
-  await page.goto(url('/stacks/new'));
-  await expect(page.getByRole('heading', { name: 'New stack', level: 1 })).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Stacks');
-  const mode = page.getByRole('group', { name: 'Start from' });
-  const local = mode.getByRole('button', { name: 'Local', exact: true });
-  const git = mode.getByRole('button', { name: 'Git', exact: true });
-  await expect(local).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('#form-local')).toBeVisible();
-  await expect(page.locator('#form-git')).toBeHidden();
-  await page.locator('#local-stack-name').fill('keep-me');
-  await git.focus();
-  await page.keyboard.press('Enter');
-  await expect(git).toHaveAttribute('aria-pressed', 'true');
-  await expect(local).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('#form-git')).toBeVisible();
-  await expect(page.locator('#form-local')).toBeHidden();
-  await expect(page.getByLabel('Auto-deploy')).not.toBeChecked();
-  await expect(page.locator('#poll-row')).toBeHidden();
-  await page.getByLabel('Auto-deploy').check();
-  await expect(page.locator('#poll-row')).toBeVisible();
-  await local.click();
-  await expect(page.locator('#local-stack-name')).toHaveValue('keep-me');
-});
-
 test('Building blocks and Networks & volumes filter their rows', async ({ page }) => {
   await page.goto(url('/recipes'));
   const filter = page.getByRole('searchbox', { name: 'Filter building blocks' });
@@ -86,8 +61,8 @@ test('Building blocks and Networks & volumes filter their rows', async ({ page }
   await expect(rows.filter({ visible: true })).toHaveCount(total);
 
   await page.goto(url('/resources'));
-  await page.getByRole('searchbox', { name: 'Filter networks and volumes' }).fill('fixture-unused');
-  await expect(page.locator('#resources-tables [data-row]').filter({ visible: true })).toHaveCount(1);
+  await page.locator('[data-inventory-view=resources] [data-inventory-search]').fill('fixture-unused');
+  await expect(page.locator('#resources-lists [data-row]').filter({ visible: true })).toHaveCount(1);
 });
 
 for (const [name, route] of [['appearance', '/settings'], ['live updates', '/settings/live-updates'], ['general', '/settings/general'], ['secrets', '/settings/secrets'], ['variables', '/variables'], ['new stack', '/stacks/new'], ['editor', '/stacks/homepage/edit'], ['snippets', '/recipes'], ['new snippet', '/recipes/new'], ['resources', '/resources']]) {

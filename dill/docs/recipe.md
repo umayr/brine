@@ -19,6 +19,33 @@ config {
 
 Unknown properties and duplicate keys are errors. Your module may have extra top-level properties (for variables), and Pkl loops and `read("env:NAME")` work. Omitted optional properties leave the engine or image default. Removing a property from a deployed service recreates its container. [`dill.pkl`](../dill.pkl) is the source of this page.
 
+## The version in the first line
+
+`dill@0.42.0` says which version of Dill the recipe was **written for**. Dill always reads it with the one schema inside the program; the package is never downloaded or taken from Pkl's cache.
+
+- From **0.33.0** up to the program's own version: read, and a deployed stack stays as it is.
+- Newer: refused with "Written for Dill 0.45. This is 0.43: upgrade Dill."
+- Older: refused. Change the first line to the version it names, then check the plan.
+
+New settings work with an old first line, but only in a Dill that has them: raise the version when you use one. The package is still published for editors and for `pkl` without Dill.
+
+## What a recipe may reach
+
+Reading a recipe never uses the network. No option turns that on.
+
+| | |
+|---|---|
+| Files, by `import` and `read` | yes. In Brine only those in the stack's folder |
+| `.pkl` files elsewhere in the stack's Git repository, by `import` | yes. In Brine only those [Git tracks](../../docs/git.md#files-that-stacks-share), at the stack's commit |
+| Variables, by `read("env:NAME")` | yes. In Brine only the stack's own |
+| Dill's schema, and Pkl's own modules (`pkl:math`) | yes, they are inside the program |
+| `https:` and `http:` | no |
+| Any other package | no, also when Pkl has it in its cache |
+
+What is refused is named with its line. Copy the file into the stack's folder, or into its Git repository, and import it from there.
+
+A `PklProject` beside the recipe may name Dill's schema (`import "@dill/dill.pkl"`). Its other dependencies are refused when the recipe imports them, a folder given by path too (import its files by path instead), and its `allowedModules`, `allowedResources`, `moduleCacheDir`, proxy and external readers have no effect.
+
 ## Value formats
 
 | Type | Format |

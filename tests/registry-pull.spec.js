@@ -20,7 +20,7 @@ test('one-time pull sends credentials in the POST body and clears the dialog', a
   });
   await page.getByRole('button', { name: 'Pull image', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Pull image' });
-  await dialog.getByText('Private registry credentials').click();
+  await dialog.getByText('Private registry').click();
   await dialog.getByLabel('Image reference').fill(`${registry}/team/image:v1`);
   await dialog.getByLabel('Registry host').fill(registry);
   await dialog.getByLabel('Registry username').fill('fixture-user');

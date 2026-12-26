@@ -114,7 +114,7 @@ func TestRecipesEvaluateAgainstTheBundledSchema(t *testing.T) {
 					}
 				}
 				dir := project(t, files)
-				result, err := host.Validate(context.Background(), host.ValidateOptions{PklPath: pkl, PklCacheDir: t.TempDir(), Stack: name},
+				result, err := host.Validate(context.Background(), host.ValidateOptions{PklPath: pkl, Stack: name},
 					host.Recipe{Root: dir, Entrypoint: MainFile}, nil)
 				if err != nil || !result.Valid {
 					t.Fatalf("Dill: %v %+v", err, result)
@@ -242,7 +242,7 @@ func TestBuildRefusesBadValues(t *testing.T) {
 					}
 					return ""
 				})
-				if files != nil || secrets != nil || len(problems) != 1 || !strings.Contains(problems[0], f.Label) {
+				if files != nil || secrets != nil || len(problems) != 1 || problems[0].Field != f.Name || !strings.Contains(problems[0].Why, f.Label) {
 					t.Errorf("%s %s=%q: %v %v", r.ID, f.Name, value, problems, files)
 				}
 			}

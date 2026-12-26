@@ -5,7 +5,7 @@ import { Facet, Prec, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType } from '@codemirror/view';
 import { blockAt, read, tokenAt } from './scan.js';
 import { namesIn } from './model.js';
-import { modelOf, fileOf } from './state.js';
+import { model, fileOf } from './state.js';
 import { BLOCKS, COMMON, COMPOSE, ENTRY, PROPERTY, starts, template } from './words.js';
 import { helpText } from './help-text.js';
 import { listLook } from './look.js';
@@ -104,7 +104,7 @@ function statementAt(info, state, pos) {
 export function completionSource(context) {
   const { state, pos } = context;
   const options = state.facet(config);
-  const model = state.field(modelOf), file = state.field(fileOf);
+  const file = state.field(fileOf);
   const info = read(state.doc);
   const around = tokenAt(info, pos);
   if (around?.t === 'comment' && (pos < around.to || !around.closed)) return null;
@@ -191,7 +191,7 @@ export function completionSource(context) {
 
 // What usually comes next on an empty row.
 export function nextStep(state, pos) {
-  const model = state.field(modelOf), file = state.field(fileOf);
+  const file = state.field(fileOf);
   if (!state.doc.length) return [];
   const block = blockAt(read(state.doc), pos), t = model.typeOf(block, file);
   if (t.cls && t.cls !== 'module') {

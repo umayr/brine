@@ -1,29 +1,22 @@
-{{/* ui/container-tree: one host's containers by stack. Data: web.ctrTree. A group with a problem is open; the page's
-     script keeps what the reader opened or closed across reads (data-ctr-key). */ -}}
-{{define "ui/container-tree"}}{{if .Mine}}<ul class="ctr-list" aria-label="Stacks on {{.HostName}}">{{range .Mine}}{{template "ui/container-group" .}}{{end}}</ul>{{end}}{{if .Others}}<h3 class="ctr-label">Other tools on {{.HostName}}</h3>
-{{if .Several}}<form id="bring-{{.Host}}" class="ctr-several" action="/stacks/new" data-bring-several>
-  <input type="hidden" name="host" value="{{.Host}}">
-  <button type="submit" class="ui-button ui-button-outline ui-button-xs" disabled>Review</button>
-  <span>Tick apps to bring in several at once.</span>
-</form>{{end}}
-<ul class="ctr-list" aria-label="Other tools on {{.HostName}}">{{range .Others}}{{template "ui/container-group" .}}{{end}}</ul>{{end}}{{end}}
+{{/* ui/container-tree: one host's containers by stack. Data: web.ctrTree. A group with a problem is open. */ -}}
+{{define "ui/container-tree"}}{{if .Mine}}<ul class="ui-lines" data-ctr-list aria-label="Stacks on {{.HostName}}">{{range .Mine}}{{template "ui/container-group" .}}{{end}}</ul>{{end}}{{if .Others}}<h3 class="ctr-label">Other tools</h3>
+<ul class="ui-lines" data-ctr-list aria-label="Other tools on {{.HostName}}">{{range .Others}}{{template "ui/container-group" .}}{{end}}</ul>{{end}}{{end}}
 
-{{define "ui/container-group"}}<li class="ctr-group">
-  <div class="ctr-head" id="{{.ID}}-head" data-row data-ctr-head data-expand-target="{{.ID}}"{{if .Href}} data-href="{{.Href}}"{{end}}>
-    <button type="button" class="ctr-chev" data-ctr-chev data-ctr-key="{{.Key}}" aria-expanded="{{.Open}}" aria-controls="{{.ID}}" aria-label="Show the containers of {{.Name}}">{{icon "chevron-right"}}</button>
-    {{template "ui/mark" (dict "Kind" .Level "Label" .Mark)}}
-    {{if .Href}}<a class="ctr-name" href="{{.Href}}">{{.Name}}</a>{{else}}<b class="ctr-name">{{.Name}}</b>{{end}}
-    {{template "ui/pips" .Pips}}
-    {{range .Words}}<span class="ui-word ui-word-{{.Level}}">{{.Text}}</span>{{end}}
-    {{if .Tick}}<label class="ctr-tick"><input type="checkbox" class="ui-checkbox ui-checkbox-sm" name="project" value="{{.Name}}" form="bring-{{.HostID}}" aria-label="Choose {{.Name}}"></label>{{end}}
-    {{if .Bring}}<a class="ui-button ui-button-ghost ui-button-xs ctr-bring" href="{{.Bring}}" aria-label="Bring {{.Name}} into Brine">Bring into Brine</a>{{end}}
-  </div>
-  <ul class="ctr-members" id="{{.ID}}"{{if not .Open}} hidden{{end}}>{{range .Members}}
-    <li class="ctr-row" id="{{.RowID}}" data-row data-inventory-row data-href="{{.Href}}" data-name="{{.Name}}" data-group="{{.Filter}}" data-tags="{{.Filter}} {{if .Other}}other{{else}}brine{{end}}" data-search="{{.Search}}">
-      <span class="ctr-row-name">{{template "ui/mark" (dict "Kind" .Level "Label" .Label)}}<a href="{{.Href}}">{{.Name}}</a></span>
-      <span class="ctr-status{{if .Stale}} ctr-stale{{else if ne .Level "ok"}} ui-word-{{.Level}}{{end}}">{{.Status}}</span>
-      <span class="ctr-what">{{template "ui/image-ref" .Image}}{{range .Ports}} · {{.}}{{end}}</span>
-      <span class="ctr-act">{{if ne .Level "ok"}}<a class="ui-button ui-button-ghost ui-button-xs" href="{{.Href}}#container-logs" aria-label="Logs for {{.Name}}">Logs</a>{{end}}</span>
+{{define "ui/container-group"}}<li class="ui-lines-row ui-line" id="{{.ID}}-head" data-row{{if .Href}} data-href="{{.Href}}"{{end}}>
+  {{template "ui/mark" (dict "Kind" .Level "Label" (and (not .Words) .Mark))}}
+  {{template "ui/opens-start" (dict "ID" .ID "Row" true "Open" .Open "Attr" (attr "data-ctr-open" ""))}}<span class="ui-lines-says"><b>{{.Name}}</b>{{if gt (len .Members) 1}} <span class="ui-lines-version">×{{len .Members}}</span>{{end}}{{range .Words}} <span class="ui-word ui-word-{{.Level}}">{{.Text}}</span>{{end}}</span></button>
+  <span class="ui-lines-acts">{{if .Href}}<a class="ui-button ui-button-ghost ui-button-xs" href="{{.Href}}" aria-label="Open the stack {{.Name}}">Open</a>{{end}}{{if .Bring}}<a class="ui-button ui-button-ghost ui-button-xs" href="{{.Bring}}" aria-label="Bring {{.Name}} into Brine">Bring in</a>{{end}}</span>
+  <ul class="ui-lines-more ui-lines" id="{{.ID}}" aria-label="Containers of {{.Name}}"{{if not .Open}} hidden{{end}}>{{range .Members}}{{$m := .}}
+    <li class="ui-lines-row ui-line" id="{{.RowID}}" data-row data-inventory-row data-href="{{.Href}}" data-name="{{.Name}}" data-group="{{.Filter}}" data-tags="{{.Filter}} {{if .Other}}other{{else}}brine{{end}}" data-search="{{.Search}}">
+      {{template "ui/mark" (dict "Kind" .Level "Label" (and (not .Words) .Label))}}
+      {{template "ui/opens-start" (dict "ID" (printf "%s-more" .RowID) "Row" true)}}<span class="ui-lines-says"><b>{{.Name}}</b>{{with .Version}} <span class="ui-lines-version">{{.}}</span>{{end}}{{with .Words}} <span class="ui-word ui-word-{{$m.Level}}">{{.}}</span>{{end}}</span></button>
+      <span class="ui-lines-acts"><a class="ui-button {{if eq .Level "wrong"}}ui-button-outline ui-button-sm{{else}}ui-button-ghost ui-button-xs{{end}}" href="{{.Href}}#container-logs" aria-label="Logs for {{.Name}}">Logs</a></span>
+      <div class="ui-lines-more" id="{{.RowID}}-more" hidden><dl class="ui-lines-facts">
+        <div><dt>Status</dt><dd{{if .Stale}} class="ctr-stale"{{end}}>{{.Said}}</dd></div>
+        <div><dt>Image</dt><dd class="ui-mono">{{template "ui/image-ref" .Image}}</dd></div>
+        {{if .Ports}}<div><dt>Port{{if gt (len .Ports) 1}}s{{end}}</dt><dd class="ui-mono">{{join .Ports}}</dd></div>{{end}}
+        <div><dt>Container</dt><dd><a href="{{.Href}}">{{.Name}}</a></dd></div>
+      </dl></div>
     </li>{{end}}
   </ul>
 </li>{{end}}

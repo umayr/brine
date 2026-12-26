@@ -369,17 +369,17 @@ func (h *repositoryPages) changeAlert(st *store.Stack) *stackAlert {
 	if errors.Is(err, repos.ErrNoChange) {
 		return nil
 	}
-	a := &stackAlert{Level: levelWaiting, ID: "stack-change", Text: "Pending change, not in the repository yet", At: c.At,
+	a := &stackAlert{Level: levelWaiting, ID: "stack-change", Text: "Change not pushed", At: c.At,
 		Why: "Plans and deploys use the repository's files until it is pushed."}
 	switch {
 	case err != nil:
-		a.Level, a.Text = levelUnknown, sentence(err.Error())
+		a.Level, a.Text, a.Why = levelUnknown, "Pending change not readable", sentence(err.Error())
 	case c.Taken:
-		a.Text = "Its change is pushed, but could not be fetched yet"
+		a.Text, a.Why = "Pushed, not fetched yet", "Plans and deploys use the repository's files until the change is fetched."
 	case c.Sent != "":
-		a.Level, a.Text = levelUnknown, "Whether its pushed change arrived is not known"
+		a.Level, a.Text, a.Why = levelUnknown, "Push outcome not known", "Whether the pushed change arrived is not known. "+a.Why
 	case c.Lost:
-		a.Level, a.Text = levelWrong, "The push of its change did not arrive"
+		a.Level, a.Text = levelWrong, "Push did not arrive"
 	}
 	return a
 }
@@ -431,15 +431,15 @@ func (h *repositoryPages) pendingEdit(w http.ResponseWriter, r *http.Request, na
 
 // draftCopy is what a check of text typed for one of the stack's files is made
 // on: the stack's folder, with its change.
-func (h *repositoryPages) draftCopy(st *store.Stack, file string) (*dill.Copy, error) {
+func (h *repositoryPages) draftCopy(ctx context.Context, st *store.Stack, file string) (*dill.Copy, error) {
 	c, on, err := h.pending(st)
 	if err != nil {
 		return nil, err
 	}
 	if !on {
-		return h.Agent.Dill().Copy(filepath.Join(filepath.Dir(st.PklPath), file))
+		return h.Agent.Dill().Copy(ctx, filepath.Join(filepath.Dir(st.PklPath), file))
 	}
-	copied, err := h.Agent.Dill().Copy(st.PklPath)
+	copied, err := h.Agent.Dill().Copy(ctx, st.PklPath)
 	if err != nil {
 		return nil, err
 	}

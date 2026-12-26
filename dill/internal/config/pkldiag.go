@@ -148,12 +148,27 @@ var (
 	configRE   = regexp.MustCompile(`(?m)^at [\w.-]+#config\..* \(`)
 	propertyRE = regexp.MustCompile(`(?m)^at [\w.-]+#(?:.*\.)?(\w+)(?:\[[^\n]*\])? \(`)
 	ownFrameRE = regexp.MustCompile(`(?m)(^.+\n)*^at pkl\..*\n*`)
+	importRE   = regexp.MustCompile("(?mi)^(?:Refusing to load module|No module loader is registered for module) `(?:https?|(?:project)?package):.*$")
+	readRE     = regexp.MustCompile("(?mi)^Refusing to read resource `(?:https?|(?:project)?package):.*$")
+	fileRE     = regexp.MustCompile("(?m)^Refusing to read resource `file:[^`]*` because it does not match any entry.*$")
+)
+
+// What a recipe that asks for the network, or for a file of its repository that
+// is not Pkl, is told in place of Pkl's own words.
+const (
+	importRefused = "A recipe is read without the network: copy this file into the stack's folder, or into its Git repository, and import it from there."
+	readRefused   = "A recipe is read without the network: copy this file into the stack's folder and read it from there."
+	fileRefused   = "From outside the stack's folder a recipe can only import .pkl files of its Git repository: copy this file into the folder and read it from there."
 )
 
 // plainReport is a report without what only somebody who works on Pkl can use,
 // and with the commonest constraints in words.
 func plainReport(report string) string {
+	// The one frame of an analysis that names the recipe looks like Pkl's own.
+	report = strings.ReplaceAll(report, "at pkl.analyze#importGraph (", "at import (")
 	report = ownFrameRE.ReplaceAllString(withoutDrawing(report), "")
+	report = importRE.ReplaceAllString(report, importRefused)
+	report = fileRE.ReplaceAllString(readRE.ReplaceAllString(report, readRefused), fileRefused)
 	property := propertyRE.FindStringSubmatch(report)
 	if property == nil {
 		return report

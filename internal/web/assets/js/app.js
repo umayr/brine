@@ -7,6 +7,7 @@ import { reason } from './bar.js';
 import './tip.js';
 import { toggle } from './opens.js';
 import './highlight.js';
+import './entries.js';
 import { rank, typed } from './rank.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -64,6 +65,7 @@ function rowHref(row) {
 }
 
 function expandControl(row) {
+  if (row?.matches('.ui-opens')) return row;
   if (!row?.hasAttribute('data-expand-target')) return row && $('.ui-opens-row', row);
   return row.hasAttribute('aria-expanded') ? row : $('[aria-expanded]', row);
 }
@@ -73,7 +75,7 @@ function toggleRow(row, force) {
   if (!control) return false;
   const next = force ?? control.getAttribute('aria-expanded') !== 'true';
   if (control.getAttribute('aria-expanded') === String(next)) return true;
-  if (control.matches('.ui-opens')) { toggle(control, next); return true; }
+  if (control.matches('.ui-opens')) { control.click(); return true; }
   control.setAttribute('aria-expanded', String(next));
   const target = row.dataset.expandTarget && document.getElementById(row.dataset.expandTarget);
   if (target) target.hidden = !next;
@@ -315,6 +317,12 @@ function pressOn(path, verb) {
   sessionStorage.setItem(PRESS, JSON.stringify({ path, verb, at: Date.now() }));
   location.assign(path);
 }
+document.addEventListener('click', event => {
+  const link = event.target.closest?.('a[data-press]');
+  if (!link || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  pressOn(link.pathname, link.dataset.press);
+});
 // After load, when htmx and the page's own scripts listen to the button.
 window.addEventListener('load', () => {
   let left;
@@ -550,7 +558,7 @@ document.addEventListener('keydown', event => {
     case 'ArrowLeft': if (!inWidget && !control && row && toggleRow(row, false)) event.preventDefault(); return;
     case 'Escape': {
       if (target.closest?.('details[open]')) return;
-      if ($('#panel-Plan:not([hidden])')) { event.preventDefault(); $('#dismiss-plan').click(); return; }
+      if ($('#panel-Plan:not([hidden])')) { event.preventDefault(); document.dispatchEvent(new Event('brine:close-plan')); return; }
       if (row && expandControl(row)?.getAttribute('aria-expanded') === 'true') { toggleRow(row, false); return; }
       const parent = $('main[data-parent-href]')?.dataset.parentHref;
       if (parent) location.assign(parent);

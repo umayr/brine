@@ -8,10 +8,10 @@ import (
 	"github.com/umayr/brine/dill/internal/schema"
 )
 
-func TestDefaultSchemaIsThePublishedOne(t *testing.T) {
+func TestDefaultSchemaIsThisVersions(t *testing.T) {
 	var out, stderr bytes.Buffer
 	code := run([]string{"compose", "-"}, strings.NewReader("services: {web: {image: nginx}}"), &out, &stderr)
-	if code != 0 || !strings.HasPrefix(firstAmends(out.String()), `amends "`+schema.URI+`"`) {
+	if code != 0 || !strings.HasPrefix(firstAmends(out.String()), `amends "`+schema.URI()+`"`) {
 		t.Fatalf("exit %d, output %q, stderr %q", code, out.String(), stderr.String())
 	}
 }

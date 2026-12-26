@@ -21,21 +21,21 @@ function stackPollAllowed() {
   const filter = toolbar?.querySelector('input[data-filter]');
   const chips = toolbar ? [...toolbar.querySelectorAll('[data-stack-chip]')] : [];
   let chip = 'all';
-  let sort = { key: 'state', dir: 1 };
+  let sort = null; // as the server sent them: the worst first
   let last = null;
-  let openParts = [];
 
   const list = () => root.querySelector('[data-stack-list]');
 
   // ------------------------------------------------------------ sort
 
-  const numeric = { state: true, deployed: true };
+  const numeric = { deployed: true };
   function sortRows() {
     const table = root.querySelector('table.ui-tv');
     if (!table) return;
     const heads = [...table.querySelectorAll('th button[data-sort]')];
-    if (!heads.some(b => b.dataset.sort === sort.key)) sort = { key: 'state', dir: 1 };
-    for (const button of heads) button.closest('th').setAttribute('aria-sort', button.dataset.sort === sort.key ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none');
+    if (!heads.some(b => b.dataset.sort === sort?.key)) sort = null;
+    for (const button of heads) button.closest('th').setAttribute('aria-sort', button.dataset.sort === sort?.key ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none');
+    if (!sort) return;
     const column = heads.findIndex(b => b.dataset.sort === sort.key);
     // Gathered by group, each group's rows sort among themselves.
     for (const body of [...table.tBodies].filter(body => !body.hasAttribute('data-group-head'))) sortBody(body, column);
@@ -61,7 +61,7 @@ function stackPollAllowed() {
     const stacks = list();
     sortRows();
     if (!toolbar) return;
-    toolbar.hidden = !stacks;
+    for (const part of toolbar.querySelectorAll('.ui-filter, .ui-chips, .ui-view')) part.hidden = !stacks && !root.querySelector('.ui-lines-wait');
     if (!stacks) return;
     const total = Number(stacks.dataset.total);
     filter.placeholder = `Filter ${total} stack${total === 1 ? '' : 's'}`;
@@ -122,10 +122,10 @@ function stackPollAllowed() {
     if (errorBox && !errorBox.childElementCount) {
       errorBox.append(template.content.cloneNode(true));
     }
-    // Nothing was ever shown: the loading row must not stay.
-    root.querySelector('.stacks-state .ui-spinner')?.closest('.stacks-state').remove();
+    // Nothing was ever shown: the loading rows must not stay.
+    root.querySelector('.ui-lines-wait')?.remove();
     const headline = root.querySelector('.ui-head-title');
-    if (headline) headline.textContent = 'Could not refresh. What is shown may be old.';
+    if (headline) headline.textContent = list() ? 'Not refreshed, may be old' : 'Not readable';
   }
 
   const own = event => event.detail.elt === root;
@@ -151,11 +151,9 @@ function stackPollAllowed() {
       return;
     }
     last = event.detail.serverResponse;
-    openParts = [...root.querySelectorAll('details[open][id]')].map(node => node.id);
   });
   root.addEventListener('htmx:afterSwap', event => {
     if (event.detail.target !== root) return;
-    for (const id of openParts) document.getElementById(id)?.setAttribute('open', '');
     apply();
     quick = false;
     if (root.querySelector('[data-still-reading]')) setTimeout(() => htmx.trigger(root, 'refresh-stacks'), 0);
@@ -167,8 +165,11 @@ function stackPollAllowed() {
     if (event.target.closest('[data-refresh]')) { reread(); return; }
     const head = event.target.closest('th button[data-sort]');
     if (head) {
-      sort = { key: head.dataset.sort, dir: sort.key === head.dataset.sort ? -sort.dir : 1 };
-      sortRows();
+      // Up, down, and back to the worst first.
+      const again = sort?.key === head.dataset.sort;
+      const worstFirst = again && sort.dir < 0;
+      sort = worstFirst ? null : { key: head.dataset.sort, dir: again ? -1 : 1 };
+      if (worstFirst) reread(); else sortRows();
       return;
     }
     const choice = event.target.closest('[data-view-choice]');

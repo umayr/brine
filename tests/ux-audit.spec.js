@@ -4,7 +4,7 @@ const authBase = process.env.BRINE_VISUAL_BASE_URL;
 const password = process.env.BRINE_VISUAL_PASSWORD;
 
 for (const width of [390, 1440]) {
-  test(`stack Delete is an outlined danger action separated from Teardown at ${width}px`, async ({ page }) => {
+  test(`stack Delete is quiet, in sight and separated from Teardown at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(new URL('/stacks/homepage', base).href);
     const actions = page.getByRole('group', { name: 'Stack actions' });
@@ -15,20 +15,19 @@ for (const width of [390, 1440]) {
     const del = within.getByRole('button', { name: 'Delete' });
     await expect(teardown).toBeInViewport();
     await expect(del).toBeInViewport();
-    await expect(del).toHaveClass(/ui-button-outline/);
-    await expect(del).toHaveClass(/ui-button-danger/);
-    const deploy = await actions.locator('#host-plan-button').evaluate(el => getComputedStyle(el).backgroundColor);
-    expect(await del.evaluate(el => getComputedStyle(el).backgroundColor), 'Delete is not filled like Plan').not.toBe(deploy);
+    const style = (button, name) => button.evaluate((el, name) => getComputedStyle(el)[name], name);
+    const plan = actions.locator('#host-plan-button');
+    expect(await style(del, 'backgroundColor'), 'Delete is not filled like Plan').not.toBe(await style(plan, 'backgroundColor'));
+    expect(await style(del, 'color'), 'Both are written alike').toBe(await style(teardown, 'color'));
     if (phone) {
-      // In the sheet a line sets what removes apart, and Delete is red words under Teardown.
+      // In the sheet a line sets what removes apart, and Delete is under Teardown.
       const [t, r, d] = await Promise.all([teardown.boundingBox(), within.locator('[data-sheet-actions] > hr').boundingBox(), del.boundingBox()]);
       expect(r.y).toBeLessThan(t.y);
       expect(d.y).toBeGreaterThanOrEqual(t.y + t.height);
-      const red = await teardown.evaluate(el => getComputedStyle(el).color);
-      await expect(del).toHaveCSS('color', red);
-      expect(await actions.locator('#host-plan-button').evaluate(el => getComputedStyle(el).color)).not.toBe(red);
       return;
     }
+    const restart = actions.locator('#host-restart-button');
+    expect(await style(del, 'color'), 'Delete is quieter than Restart').not.toBe(await style(restart, 'color'));
     // What removes stands apart at the far end, and Delete apart from Teardown.
     const [t, r, d] = await Promise.all([teardown.boundingBox(), actions.locator('#host-restart-button').boundingBox(), del.boundingBox()]);
     expect(t.x - (r.x + r.width)).toBeGreaterThan(100);
@@ -66,7 +65,8 @@ test('the settings menu opens on phones without clipping', async ({ page }) => {
 test('container console controls and stack Compose edit link have 24px touch targets', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(new URL('/containers/grafana', base).href);
-  for (const name of ['reload', 'clear']) {
+  await page.getByRole('button', { name: 'Options' }).click();
+  for (const name of ['Reload', 'Clear']) {
     const box = await page.getByRole('button', { name, exact: true }).boundingBox();
     expect(box.width).toBeGreaterThanOrEqual(24);
     expect(box.height).toBeGreaterThanOrEqual(24);
@@ -78,7 +78,7 @@ test('container console controls and stack Compose edit link have 24px touch tar
 });
 
 test('stack editor, new stack and snippets pages have a level-one heading', async ({ page }) => {
-  for (const [route, name] of [['/stacks/new', 'New stack'], ['/stacks/homepage/edit', 'homepage'], ['/recipes', 'Recipes']]) {
+  for (const [route, name] of [['/stacks/new', 'New stack'], ['/stacks/homepage/edit', 'homepage'], ['/recipes', 'Building blocks']]) {
     await page.goto(new URL(route, base).href);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
   }

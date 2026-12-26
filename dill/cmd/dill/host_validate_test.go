@@ -29,7 +29,7 @@ func TestHostMatchesValidateAndFmt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	options := host.ValidateOptions{PklPath: pkl, PklCacheDir: t.TempDir()}
+	options := host.ValidateOptions{PklPath: pkl}
 	variables := map[string]string{"DB_USER": "tester", "DB_PASSWORD": "tester-password"}
 	for name, value := range variables {
 		t.Setenv(name, value)

@@ -25,14 +25,14 @@ func TestReviewRemovesGoneServicesOnlyWhenAsked(t *testing.T) {
 				return []*agentapi.PlannedChange{old}
 			}
 			plain := r.plan(url.Values{"action": {"up"}})
-			hasAll(t, "review", plain, "data-host-gone", "db shares data with postgres", "Also remove db", `data-prune="on"`,
+			hasAll(t, "review", plain, "data-host-gone", "db shares data with postgres", "Also remove db", `"prune":"on"}'`,
 				"Kept: the recipe no longer has service db; it is still running")
-			hasNone(t, "review", plain, " checked aria-describedby=\"host-gone", "turns rollback off")
+			hasNone(t, "review", plain, "\"prune\":\"off\"}' checked", "turns rollback off")
 			if r.lastPlanned().GetPrune() {
 				t.Fatal("removing was on by default")
 			}
 			chosen := r.plan(url.Values{"action": {"up"}, "prune": {"on"}, "rollback": {"on"}})
-			hasAll(t, "review", chosen, "this deploy removes the container", "turns rollback off", `data-prune="off" checked`)
+			hasAll(t, "review", chosen, "this deploy removes the container", "turns rollback off", `"prune":"off"}' checked`)
 			hasNone(t, "review", chosen, "data-host-rollback>")
 			if got := r.lastPlanned(); !got.GetPrune() || got.GetRollback() {
 				t.Fatalf("planned %v", got)

@@ -12,12 +12,13 @@ COPY scripts/build-icons.mjs ./scripts/build-icons.mjs
 # The icon build scans templates, UI scripts and Go fragments, not just assets.
 COPY internal/web ./internal/web
 COPY internal/auth ./internal/auth
+COPY internal/catalog/apps ./internal/catalog/apps
+COPY internal/recipes/files ./internal/recipes/files
 COPY internal/editorschema/schema.json ./internal/editorschema/schema.json
 # Fail the image if the stylesheet lost its layer order or the component layer.
 RUN npm ci && npm run build:web \
  && grep -Fq '@layer base,components,pages' internal/web/static/vendor/brine.css \
- && grep -Fq '.ui-button{' internal/web/static/vendor/brine.css \
- && grep -Fq '.ui-statebar{' internal/web/static/vendor/brine.css
+ && grep -Fq '.ui-button{' internal/web/static/vendor/brine.css
 
 # --- brine and dill ---------------------------------------------------------
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build

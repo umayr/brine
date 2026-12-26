@@ -109,7 +109,7 @@ func TestBringingAnAppInShowsNamesAndSavesValues(t *testing.T) {
 	owner := f.session(t, "sso:owner", auth.RoleOwner)
 
 	containers := f.send(f.as(owner, false, http.MethodGet, "/web/containers")).Body.String()
-	contains(t, containers, "Bring into Brine", `/stacks/new?host=local&amp;project=shop`)
+	contains(t, containers, "Bring shop into Brine", `/stacks/new?host=local&amp;project=shop`)
 	contains(t, f.send(f.as(owner, false, http.MethodGet, bringPagePath)).Body.String(), `/web/compose/running`)
 	if f.engine.Calls() != 0 {
 		t.Error("opening a page read the project")

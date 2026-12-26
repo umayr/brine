@@ -127,7 +127,7 @@ def deploy(case, brine, app, spec, port, media):
     ports = spec.get("ports", ["port"])
     form = {"stack": stack}
     # The form's own defaults, as a browser would send them.
-    page = brine.get(f"/catalog/brine/{app}")
+    page = brine.get(f"/web/catalog/brine/{app}")
     for name, value in re.findall(r'<input id="catalog-input-[^"]*" name="(input_[^"]+)" value="([^"]*)"', page):
         form[name] = value
     for name, options in re.findall(r'<select id="catalog-input-[^"]*" name="(input_[^"]+)"[^>]*>([\s\S]*?)</select>', page):

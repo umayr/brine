@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,9 +10,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/loader"
+	"github.com/umayr/brine/dill/internal/schema"
 )
 
 // InvalidError identifies invalid evaluated configuration independently of operational failures.
@@ -117,7 +120,10 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 			return nil, err
 		}
 	} else if bounded {
-		out, err = privatePklOutput(ctx, pkl, path)
+		_, err = schema.Evaluate(path, func(cache, packages string) (report string, err error) {
+			out, report, err = privatePklOutput(ctx, pkl, slices.Concat([]string{"eval"}, offline(cache, packages, "file:"), []string{path}))
+			return report, err
+		})
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -125,24 +131,30 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 			return nil, &EvaluatorError{Err: err}
 		}
 	} else {
-		cmd := exec.CommandContext(ctx, pkl, "eval", path)
-		out, err = cmd.Output()
+		var report string
+		report, err = schema.Evaluate(path, func(cache, packages string) (string, error) {
+			var stderr bytes.Buffer
+			cmd := exec.CommandContext(ctx, pkl, slices.Concat([]string{"eval"}, offline(cache, packages, "file:"), []string{path})...)
+			cmd.Stderr = &stderr
+			var err error
+			out, err = cmd.Output()
+			return stderr.String(), err
+		})
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, fmt.Errorf("pkl eval: %w", ctx.Err())
 			}
 			var exitErr *exec.ExitError
 			if errors.As(err, &exitErr) {
-				if plain, ok := missingImage(exitErr.Stderr); ok {
+				if plain, ok := missingImage([]byte(report)); ok {
 					return nil, &EvaluatorError{Err: errors.New(plain)}
 				}
-				values := KnownValues(readVariables(path, exitErr.Stderr), nil)
-				report := plainReport(string(exitErr.Stderr))
+				values := KnownValues(readVariables(path, []byte(report)), nil)
+				report = plainReport(report)
 				return nil, &EvaluatorError{Err: fmt.Errorf("pkl eval failed:\n%s", Redact(report, values)), Diagnostics: ParsePklDiagnostics([]byte(report), filepath.Dir(path), values...)}
 			}
 			return nil, fmt.Errorf("pkl eval: %w", err)
 		}
-
 	}
 
 	if err := rejectDuplicateKeys(out); err != nil {

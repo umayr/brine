@@ -1,8 +1,7 @@
 {{with .Problem}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-end"}}{{end}}
 {{with .Removal}}<section class="disk-section" aria-labelledby="disk-result" tabindex="-1" autofocus>
-  <h2 id="disk-result" class="ui-section-title">Removal finished</h2>
+  <h2 id="disk-result" class="ui-section-title">Removed</h2>
   {{template "disk-results" .}}
-  <p class="disk-note">Press Refresh to read the disk again.</p>
 </section>{{end}}
 {{with .Usage}}
 <table class="ui-table disk-table" aria-label="Disk usage on {{$.HostName}}">
@@ -15,7 +14,7 @@
     <tr><th scope="row">Build cache</th>{{template "disk-amount" .BuildCache}}</tr>
   </tbody>
 </table>
-{{with .NothingRemovable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>No image can be removed now: {{.}}.</span>{{template "ui/alert-end"}}{{end}}
+{{with .NothingRemovable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}{{template "ui/opens" (dict "ID" "disk-none-why" "Text" "No image can be removed now")}}{{template "ui/alert-more" "disk-none-why"}}<p>{{.}}</p>{{template "ui/alert-end"}}{{end}}
 
 {{if and $.CanOwn .Review (or $.Ours $.Others)}}
 <form class="disk-section" hx-post="/web/disk/remove" hx-target="#disk-usage" hx-swap="innerHTML" hx-disabled-elt="find button" data-ask="Remove images" hx-confirm="Remove the chosen images from {{$.HostName}}? This cannot be undone.">
@@ -23,7 +22,6 @@
   <input type="hidden" name="review" value="{{.Review}}">
   {{if $.Ours}}<fieldset><legend class="ui-section-title">Unused images</legend>{{range $.Ours}}{{template "disk-choice" (dict "Image" . "Checked" true)}}{{end}}</fieldset>{{end}}
   {{if $.Others}}<fieldset><legend class="ui-section-title">Not run by a stack here</legend>{{range $.Others}}{{template "disk-choice" (dict "Image" . "Checked" false)}}{{end}}</fieldset>{{end}}
-  <p class="disk-note">Shared layers mean a removal frees up to these sizes.</p>
   <button type="submit" class="ui-button ui-button-outline ui-button-danger">Remove chosen images</button>
 </form>
 {{else if not .NothingRemovable}}{{if not (or $.Ours $.Others)}}<p class="disk-note">No image can be removed.</p>{{end}}{{end}}

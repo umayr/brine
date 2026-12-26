@@ -83,7 +83,7 @@ async function main() {
     await expect(output).toContainText(/The image was not pulled\. The registry refused access/);
     assert.equal(hasRef(), false, 'unauthenticated pull must not install the private tag');
 
-    await dialog.getByText('Private registry credentials').click();
+    await dialog.getByText('Private registry').click();
     const enter = async value => {
       await dialog.getByLabel('Registry host').fill(host);
       await dialog.getByLabel('Registry username').fill(user);

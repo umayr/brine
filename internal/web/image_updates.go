@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -52,8 +53,6 @@ type updateView struct {
 	MayCheck bool `json:"-"`
 	// MayChange is whether to offer editing the recipe, which is an owner's.
 	MayChange bool `json:"-"`
-	// OOB renders the versions to replace those of the page.
-	OOB bool `json:"-"`
 	// Enabled is whether checks run in the background.
 	Enabled bool `json:"enabled"`
 	// Known is false until the stack's current deploy has been checked.
@@ -110,6 +109,16 @@ func (h *updatePages) updateViewOf(st *store.Stack) *updateView {
 	return v
 }
 
+// Found names the services with something newer, once each.
+func (v *updateView) Found() []string {
+	out := slices.Concat(v.Available, v.Newer)
+	for _, s := range v.Pinned {
+		out = append(out, s.Service)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // shownUpdates is updateViewOf for a stack that has been deployed, else nil:
 // there is nothing to say of one that never was.
 func (h *updatePages) shownUpdates(st *store.Stack) *updateView {
@@ -120,6 +129,19 @@ func (h *updatePages) shownUpdates(st *store.Stack) *updateView {
 		return nil
 	}
 	return h.updateViewOf(st)
+}
+
+// updatesFor is shownUpdates for an owner's browser session, which alone is
+// shown them, else nil.
+func (h *updatePages) updatesFor(r *http.Request, st *store.Stack) *updateView {
+	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
+		return nil
+	}
+	v := h.shownUpdates(st)
+	if v != nil {
+		v.MayCheck, v.MayChange = mayOf(r).CanRun(), mayOf(r).CanOwn()
+	}
+	return v
 }
 
 // updateCounts are how many of the stack's services have an update, and a tag
@@ -189,6 +211,6 @@ func (h *updatePages) stackUpdates(w http.ResponseWriter, r *http.Request) {
 	if failed {
 		v.Note = "The check could not be saved."
 	}
-	v.MayCheck, v.MayChange, v.OOB = true, mayOf(r).CanOwn(), true // the route is a deployer's
+	v.MayCheck = true // the route is a deployer's
 	h.render(w, "stack-updates-check", v)
 }

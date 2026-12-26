@@ -1,4 +1,5 @@
 const { defineConfig } = require('@playwright/test');
+const { neededServers } = require('./tests/helpers/needed-servers.cjs');
 const { testPort, testURL } = require('./tests/helpers/ports.cjs');
 
 // Ports are BRINE_TEST_PORT_BASE (default 18000) plus the offset given here, so
@@ -38,6 +39,7 @@ process.env.BRINE_RECIPES_BASE_URL ||= testURL(97);
 process.env.BRINE_AGENTS_BASE_URL ||= testURL(99);
 process.env.BRINE_BRING_BASE_URL ||= testURL(100);
 process.env.BRINE_BRING_SEVERAL_BASE_URL ||= testURL(118);
+process.env.BRINE_FIRST_BASE_URL ||= testURL(103);
 process.env.BRINE_NEWER_BASE_URL ||= testURL(102);
 process.env.BRINE_FILES_BASE_URL ||= testURL(116);
 // By name: a passkey belongs to one, never to a number.
@@ -51,7 +53,7 @@ const hosts = (flags, offset) => server(['go run ./cmd/brine-fixture-hosts', fla
 module.exports = defineConfig({
   testDir: './tests',
   testMatch: '**/*.spec.js',
-  webServer: [
+  webServer: neededServers([
     fixture('--synthetic-big-stack', 87, ''),
     fixture('--synthetic-local-deploys', 94, ''),
     fixture('--auth --synthetic-local-deploys', 95),
@@ -61,6 +63,8 @@ module.exports = defineConfig({
     fixture('--scenario compose --synthetic-local-deploys --synthetic-recipes', 100, ''),
     // Its own: it saves settings, which take a signed-in browser.
     fixture('--auth --scenario compose --synthetic-local-deploys --synthetic-recipes', 118),
+    // Its own: it has no stacks.
+    fixture('--auth --no-stacks --scenario compose --synthetic-local-deploys --synthetic-recipes', 103),
     // Its own: it adds a catalog, and accepting takes a signed-in browser.
     fixture('--auth --synthetic-recipes', 102),
     // Its own: it opens the stacks' data, which takes a signed-in browser.
@@ -92,7 +96,7 @@ module.exports = defineConfig({
       fixture('--synthetic-webhooks', 98),
       fixture('--auth', 83),
     ] : []),
-  ],
+  ], process.argv.slice(2), testPort(0)),
   use: {
     browserName: 'chromium',
     ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH

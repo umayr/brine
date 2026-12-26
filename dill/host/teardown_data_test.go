@@ -26,7 +26,7 @@ func testTeardownDeleteVolumes(t *testing.T, kind host.EngineKind) {
 	pkl := pklOptions(t)
 	fake := newFakeEngine(t)
 	options := engineOptions(t, kind, fake.Socket)
-	options.PklPath, options.PklCacheDir = pkl.PklPath, pkl.PklCacheDir
+	options.PklPath = pkl.PklPath
 	h, err := host.Open(ctx, options)
 	if err != nil {
 		t.Fatal(err)

@@ -19,12 +19,12 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 - [Groups](groups.md): stacks that belong together, with an order.
 - [Secrets](secrets.md): Vault, Infisical and your own files.
 - [Containers, images and console](containers.md): inventory, logs, API.
-- [Recipes](recipes.md): ready-made stacks and snippets.
+- [Recipes](recipes.md): ready-made stacks and building blocks.
 - [App catalog](catalog.md): choose an app, fill in a form, get a stack.
 
 ## Operate
 
-- [Other hosts](hosts.md): pair, upgrade, move, revoke, proxy.
+- [Other hosts](hosts.md): add, upgrade, move, remove, proxy.
 - [Move a stack to another host](moving-a-stack.md): with its volumes and folders.
 - [Command line](command-line.md): plan, apply, update, logs and runs from a script.
 - [REST API](api.md): routes and request bodies.

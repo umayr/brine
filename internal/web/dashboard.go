@@ -18,8 +18,7 @@ const attentionPanelLimit = 6
 
 // attentionQueue is the queue as the Attention page shows it.
 type attentionQueue struct {
-	Items   []attentionItem
-	Summary attentionSummary
+	Items []attentionItem
 	// Others are listed under their own heading and not counted.
 	Others []attentionItem
 	// NotRead names the paired hosts whose containers were not read, as
@@ -31,7 +30,7 @@ type attentionQueue struct {
 }
 
 func queueOf(snap attentionSnapshot) attentionQueue {
-	return attentionQueue{Items: snap.Items, Others: snap.Others, Summary: summarizeAttention(snap.Items), NotRead: andWords(snap.NotRead), Reread: snap.Reread}
+	return attentionQueue{Items: snap.Items, Others: snap.Others, NotRead: andWords(snap.NotRead), Reread: snap.Reread}
 }
 
 // andWords is "a", "a and b" or "a, b and c".

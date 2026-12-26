@@ -110,7 +110,7 @@ func TestGroupRequestsAreChecked(t *testing.T) {
 	if media < 0 || none < media || strings.Index(gathered, `data-stack="alone"`) < none {
 		t.Error("the list is not gathered with those of no group last")
 	}
-	if gone := get("/stacks?group=grp_gone"); !strings.Contains(gone, "That group no longer exists") {
+	if gone := get("/stacks?group=grp_gone"); !strings.Contains(gone, "Group gone") {
 		t.Error("a group that is gone is not said")
 	}
 }

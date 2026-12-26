@@ -24,11 +24,13 @@ const (
 	levelWaiting = "waiting"
 	// levelReading is a host that has not answered yet.
 	levelReading = "reading"
+	// levelRunning is something under way, with nothing wrong.
+	levelRunning = "running"
 	levelOff     = "off"
 	levelOK      = "ok"
 )
 
-var levelRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelReading: 1, levelWaiting: 2, levelOff: 3, levelOK: 4}
+var levelRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelReading: 1, levelWaiting: 2, levelRunning: 2, levelOff: 3, levelOK: 4}
 
 // stackPip is one container of a stack: run, warn, err, stop, unknown or stale
 // (last reported by a host that does not answer).
@@ -44,10 +46,8 @@ type lastDeploy struct {
 // was not read is unknown, never fine.
 type stackFacts struct {
 	Level string
-	// Words says the worst thing in a few words, and More how many other things
-	// there are to say. Words is empty for a stack that is fine.
+	// Words says the worst thing in a few words, empty for a stack that is fine.
 	Words string
-	More  int
 	Pips  []stackPip
 	// HostID is "local" for Brine's own machine, HostName what the pages call
 	// it, and Here whether it is the machine Brine runs on.
@@ -60,14 +60,15 @@ type stackFacts struct {
 	// is not given deploy history.
 	Deployed *lastDeploy
 	// Recorded is whether the deploy records were read for this reader, so that
-	// no Deployed means never deployed. Running is the action under way.
+	// no Deployed means never deployed.
 	Recorded bool
-	Running  string
 	// NotDeployed is set for a stack that never had a deploy and has no
 	// containers.
 	NotDeployed bool
 	// Undeployed is set when the saved source is not what was deployed last.
 	Undeployed bool
+	// SourceUnknown is set when the saved source cannot be compared with it.
+	SourceUnknown bool
 	// ReadAt is when the containers were read, set only when they are the last
 	// ones a silent host reported.
 	ReadAt time.Time
@@ -87,8 +88,6 @@ type stackRow struct {
 	// Updates counts the services with a newer image, PinOutdated those
 	// whose tag moved past the pinned digest.
 	Updates, PinOutdated int
-	// Moving is set while the stack is being moved to another host.
-	Moving bool
 }
 
 // hostReading is one host's containers by stack, or what is left of them when
@@ -180,9 +179,11 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 		row.Version, row.Image = imageTag(main.Image), main.Image
 	}
 	if history {
-		row.Deployed, row.Recorded, row.Running, said = h.deployFacts(stack, row.HostName, said)
+		row.Deployed, row.Recorded, said = h.deployFacts(stack, row.HostName, said)
 		if row.Undeployed = h.Deploys.Undeployed(stack); row.Undeployed {
-			said = append(said, saying{levelWaiting, "not deployed"})
+			said = append(said, saying{levelWaiting, "changes not deployed"})
+		} else if row.SourceUnknown = h.Deploys.SourceUnknown(stack); row.SourceUnknown {
+			said = append(said, saying{levelUnknown, "source cannot be read"})
 		}
 	}
 	// Nothing running and nothing ever sent: there is nothing to miss.
@@ -192,13 +193,10 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	said = append(said, running...)
 	switch m, err := h.moves.moveOf(stack); {
 	case err != nil:
-		row.Moving = true
 		said = append(said, saying{levelUnknown, "its move cannot be read"})
 	case m != nil && m.Waits():
-		row.Moving = true
 		said = append(said, saying{levelWrong, "move waits for you"})
 	case m != nil && m.Active():
-		row.Moving = true
 		said = append(said, saying{levelWaiting, "moving to " + m.To.Name})
 	}
 	if row.Updates > 0 {
@@ -213,7 +211,7 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	if s := row.AutoStatus; s != nil && row.AutoDeploys && s.State != "succeeded" {
 		level := levelWaiting
 		switch s.State {
-		case "failed":
+		case "failed", "refused":
 			level = levelWrong
 		case "unknown":
 			level = levelUnknown
@@ -223,7 +221,7 @@ func (h *stackPages) stackRowOf(stack *store.Stack, on hostReading, id, hostName
 	if autoPaused(row) {
 		said = append(said, saying{levelWaiting, "auto-deploy paused"})
 	}
-	row.Level, row.Words, row.More = verdict(said)
+	row.Level, row.Words = verdict(said)
 	return row
 }
 
@@ -301,6 +299,9 @@ func containerSays(c engine.ContainerInfo) (state, level, words string) {
 	return state, level, words
 }
 
+// downWords are what is said of a container that does not run as it should.
+var downWords = []string{"crashed", "killed", "restarting"}
+
 // saidOfOne is what is wrong with one container, after its name.
 var saidOfOne = map[string]string{
 	"unhealthy": "is unhealthy", "restarting": "is restarting", "crashed": "crashed", "killed": "was killed", "waiting for storage": "waits for its storage", "not known": "state not known",
@@ -317,7 +318,8 @@ func saidRank(s saying) int {
 }
 
 // pipsOf is one pip per container, and what its containers have to say that is
-// wrong or not known.
+// wrong or not known: one saying for all that is wrong, and one for all that is
+// not known.
 func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []saying) ([]stackPip, []saying) {
 	var pips []stackPip
 	bad := map[string][]string{} // words to the services they are said of
@@ -338,14 +340,27 @@ func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []
 	}
 	// What ended with an error is named before what still runs badly.
 	slices.SortStableFunc(order, func(a, b saying) int { return saidRank(a) - saidRank(b) })
-	for _, s := range order {
-		switch services := bad[s.words]; {
-		case len(services) > 1:
-			said = append(said, saying{s.level, fmt.Sprintf("%d %s", len(services), s.words)})
-		case s.words == "set aside":
-			said = append(said, saying{s.level, "update interrupted"})
+	if _, aside := bad["set aside"]; aside {
+		order = slices.DeleteFunc(order, func(s saying) bool { return s.words == "set aside" })
+		said = append(said, saying{levelWrong, "update interrupted"})
+	}
+	for _, level := range []string{levelWrong, levelUnknown} {
+		of := slices.DeleteFunc(slices.Clone(order), func(s saying) bool { return s.level != level })
+		n, down := 0, true
+		for _, s := range of {
+			n += len(bad[s.words])
+			down = down && slices.Contains(downWords, s.words)
+		}
+		switch {
+		case n == 0:
+		case n == 1:
+			said = append(said, saying{level, bad[of[0].words][0] + " " + saidOfOne[of[0].words]})
+		case down:
+			said = append(said, saying{level, fmt.Sprintf("%d down", n)})
+		case len(of) == 1:
+			said = append(said, saying{level, fmt.Sprintf("%d %s", n, of[0].words)})
 		default:
-			said = append(said, saying{s.level, services[0] + " " + saidOfOne[s.words]})
+			said = append(said, saying{level, fmt.Sprintf("%d failing", n)})
 		}
 	}
 	return pips, said
@@ -388,31 +403,25 @@ func (h *stackPages) changedStacks(stacks []*store.Stack) (out []string) {
 // autoPaused is set when a stack asks for auto-deploy and none runs.
 func autoPaused(row stackRow) bool { return row.Git != nil && row.Git.AutoDeploy && !row.AutoDeploys }
 
-// verdict is the worst level said, its words, and how many more things there
-// are to say.
-func verdict(said []saying) (level, words string, more int) {
+// verdict is the worst level said and its words.
+func verdict(said []saying) (level, words string) {
 	if len(said) == 0 {
-		return levelOK, "", 0
+		return levelOK, ""
 	}
-	slices.SortStableFunc(said, func(a, b saying) int { return levelRank[a.level] - levelRank[b.level] })
-	for _, s := range said[1:] {
-		if s.level != levelOff {
-			more++
-		}
-	}
-	return said[0].level, said[0].words, more
+	worst := slices.MinFunc(said, func(a, b saying) int { return levelRank[a.level] - levelRank[b.level] })
+	return worst.level, worst.words
 }
 
 // deployFacts is the stack's last deploy, and what its records and last check
 // have to say. Records that cannot be read say the state is not known.
-func (h *stackPages) deployFacts(st *store.Stack, hostName string, said []saying) (last *lastDeploy, recorded bool, running string, out []saying) {
+func (h *stackPages) deployFacts(st *store.Stack, hostName string, said []saying) (last *lastDeploy, recorded bool, out []saying) {
 	host, hosted := h.Deploys.Host(st)
 	if !hosted {
-		return nil, false, "", said
+		return nil, false, said
 	}
 	read, err := h.Deploys.Facts(st, host)
 	if err != nil {
-		return nil, false, "", append(said, saying{levelUnknown, "history not read"})
+		return nil, false, append(said, saying{levelUnknown, "history not read"})
 	}
 	if r := read.Newest; r != nil {
 		now := time.Now()
@@ -420,8 +429,7 @@ func (h *stackPages) deployFacts(st *store.Stack, hostName string, said []saying
 			level := map[string]string{attentionErr: levelWrong, attentionUnknown: levelUnknown}[item.Sev]
 			said = append(said, saying{cmp.Or(level, levelWaiting), strings.ToLower(item.Kind[:1]) + item.Kind[1:]})
 		} else if !r.Fenced && (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) {
-			running = recordAction(r)
-			said = append(said, saying{levelWaiting, running + " running"})
+			said = append(said, saying{levelRunning, underWay(r)})
 		}
 	}
 	if v, ok := h.Deploys.LastDrift(st.Name, read.DriftKey); ok && v.Running == "changed" {
@@ -430,5 +438,5 @@ func (h *stackPages) deployFacts(st *store.Stack, hostName string, said []saying
 	if r := read.Deploy; r != nil {
 		last = &lastDeploy{Who: r.Actor, At: r.Sent(), Outcome: string(r.Outcome)}
 	}
-	return last, true, running, said
+	return last, true, said
 }

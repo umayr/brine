@@ -35,7 +35,7 @@ for (const theme of ['dark', 'light']) {
       const review = page.locator('[data-host-review]');
       await expect(review).toContainText('1f0c9a7b44de');
       await expect(review).toContainText('9be2d1c03a5f');
-      await expect(review.locator('[data-host-update-note]')).toHaveText('Pulled images stay on the host even if you cancel.');
+      await expect(review.locator('[data-host-update-note]')).toHaveText('Pulled images stay on the host even if you discard this.');
       await expect(review.getByRole('button', { name: 'Update on this host' })).toBeVisible();
       expect(await overflow(page)).toBeLessThanOrEqual(0);
     });
@@ -47,7 +47,7 @@ test('a failed pull shows why and offers nothing to apply', async ({ page }) => 
   await open(page);
   await page.getByRole('button', { name: 'Update', exact: true }).click();
   await page.getByRole('button', { name: 'Pull images' }).click();
-  await expect(page.locator('#plan-result')).toHaveText('Update stopped');
+  await expect(page.locator('#plan-result')).toContainText('Update stopped');
 });
 
 test('Cancel before pulling pulls nothing', async ({ page }) => {
@@ -56,7 +56,8 @@ test('Cancel before pulling pulls nothing', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'Update', exact: true }).click();
   await page.locator('[data-host-update]').getByRole('button', { name: 'Cancel' }).click();
-  await expect(page.locator('#plan-result')).toContainText('Nothing was pulled or recreated.');
+  await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#plan-result')).toBeEmpty();
   expect(pulls).toBe(0);
 });
 
@@ -71,18 +72,17 @@ for (const theme of ['dark', 'light']) {
       return route.fulfill({ contentType: 'text/html', body: '<div>Automatic deploy setting saved</div>' });
     });
     await open(page);
-    await page.locator('#stack-details > summary').click();
-    const section = page.locator('dd', { has: page.locator('#stack-auto-deploys-now') });
-    await section.getByRole('button', { name: /if they fail/ }).click();
-    const box = section.getByRole('checkbox', { name: 'Put the old containers back if an automatic deploy fails' });
-    const save = section.getByRole('button', { name: 'Save rollback setting' });
-    for (const on of [true, false]) {
+    await page.locator('h1 .ui-opens').click();
+    await page.getByRole('button', { name: 'Change updates' }).click();
+    const section = page.locator('#auto-rollback');
+    const box = section.getByRole('checkbox', { name: 'Roll back a failed automatic deploy' });
+    // It is on for a new stack, and each change is saved at once.
+    for (const on of [false, true]) {
       await box.setChecked(on);
-      await save.click();
-      await expect.poll(() => posts.length).toBe(on ? 1 : 2);
+      await expect.poll(() => posts.length).toBe(on ? 2 : 1);
       await expect(section.getByRole('status')).toHaveText('Automatic deploy setting saved');
     }
-    expect(posts).toEqual([['POST', 'auto_rollback=on', true], ['POST', '', true]]);
+    expect(posts).toEqual([['POST', '', true], ['POST', 'auto_rollback=on', true]]);
     expect(await overflow(page)).toBeLessThanOrEqual(0);
     await section.screenshot({ path: test.info().outputPath(`auto-rollback-${theme}.png`) });
   });

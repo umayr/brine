@@ -19,7 +19,7 @@ func Example() {
 	recipe := host.Recipe{Root: "/srv/app", Entrypoint: "compose.pkl", Variables: map[string]string{"TAG": "1.4"}}
 
 	// Checking a project needs Pkl only: no engine and no Host.
-	pkl := host.ValidateOptions{PklPath: "/usr/local/bin/pkl", PklCacheDir: "/var/lib/dill/pkl-cache"}
+	pkl := host.ValidateOptions{PklPath: "/usr/local/bin/pkl"}
 	if validation, err := host.Validate(ctx, pkl, recipe, nil); err == nil {
 		for _, d := range validation.Diagnostics {
 			fmt.Println(d.File, d.Line, d.Message)
@@ -27,12 +27,11 @@ func Example() {
 	}
 
 	h, err := host.Open(ctx, host.Options{
-		Engine:      host.Docker,
-		Socket:      "unix:///var/run/docker.sock",
-		StateDir:    "/var/lib/dill/state",
-		SecretsDir:  "/var/lib/dill/secrets",
-		PklPath:     pkl.PklPath,
-		PklCacheDir: pkl.PklCacheDir,
+		Engine:     host.Docker,
+		Socket:     "unix:///var/run/docker.sock",
+		StateDir:   "/var/lib/dill/state",
+		SecretsDir: "/var/lib/dill/secrets",
+		PklPath:    pkl.PklPath,
 	})
 	if err != nil {
 		fmt.Println(err)

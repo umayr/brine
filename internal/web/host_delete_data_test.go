@@ -40,7 +40,7 @@ func TestTeardownDeletesDataOnlyWhenTheReviewAsks(t *testing.T) {
 			r := teardownRig(t, target)
 			store := audit.Open(t.TempDir(), audit.MinMaxBytes)
 			plain := r.plan(url.Values{"action": {"teardown"}})
-			hasAll(t, "review", plain, "data-host-delete-data", "Also delete this stack's data", `data-volumes="delete"`, "all volumes")
+			hasAll(t, "review", plain, "data-host-delete-data", "Also delete this stack's data", `data-set='{"volumes":"delete"}'`, "all volumes")
 			hasNone(t, "review", plain, " checked", "data-host-delete-warning", "cannot be undone")
 			if r.lastPlanned().GetDeleteVolumes() {
 				t.Fatal("data deletion was on by default")

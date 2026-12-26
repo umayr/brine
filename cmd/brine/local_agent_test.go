@@ -153,7 +153,7 @@ func TestBrinesOwnAgentFolders(t *testing.T) {
 		t.Fatal(err)
 	}
 	closeDeploy()
-	for _, name := range []string{"state", "pkl-cache", "snapshots"} {
+	for _, name := range []string{"state", "snapshots"} {
 		info, err := os.Stat(filepath.Join(data, "local-agent", name))
 		if err != nil || info.Mode().Perm() != 0o700 {
 			t.Fatalf("%s: %v %v", name, info, err)
@@ -184,23 +184,14 @@ func TestBrinesOwnAgentWithoutAUnixSocketOnlyReads(t *testing.T) {
 	}
 }
 
-// Validating in Brine's process uses the Pkl on Brine's path and the Pkl cache
-// of Brine's own agent, which is private.
+// Validating in Brine's process uses the Pkl on Brine's path.
 func TestLocalValidateOptions(t *testing.T) {
 	bin := t.TempDir()
 	testutil.OK(t, os.WriteFile(filepath.Join(bin, "pkl"), []byte("#!/bin/sh\nexit 0\n"), 0o700))
 	t.Setenv("PATH", bin)
-	data := t.TempDir()
-	options, err := localValidateOptions(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cache := filepath.Join(data, "local-agent", "pkl-cache")
-	if options.PklPath != filepath.Join(bin, "pkl") || options.PklCacheDir != cache {
-		t.Fatalf("options %+v", options)
-	}
-	if info, err := os.Stat(cache); err != nil || info.Mode().Perm() != 0o700 {
-		t.Fatalf("cache folder: %v, %v", info, err)
+	options, err := localValidateOptions(t.TempDir())
+	if err != nil || options.PklPath != filepath.Join(bin, "pkl") {
+		t.Fatalf("options %+v: %v", options, err)
 	}
 	t.Setenv("PATH", t.TempDir())
 	if _, err := localValidateOptions(t.TempDir()); err == nil {

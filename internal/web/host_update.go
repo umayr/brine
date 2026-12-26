@@ -64,7 +64,7 @@ func (h *deployPages) updateFailure(stack *store.Stack, err error) hostNoticeDat
 }
 
 func (h *deployPages) renderUpdateReview(w http.ResponseWriter, r *http.Request, stack *store.Stack, rec *hostdeploy.Record, pulls hostdeploy.UpdatePulls, notes []string) {
-	d, err := reviewView(r.Context(), h.Handler, rec, h.csrf(r))
+	d, err := reviewView(r.Context(), h.Handler, rec)
 	if err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It was stored but could not be read back."})
 		return

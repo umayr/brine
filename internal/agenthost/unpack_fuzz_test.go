@@ -49,7 +49,7 @@ func FuzzUnpack(f *testing.F) {
 				return nil
 			})
 		})
-		_, _, err := unpack(bytes.NewReader(archive), dest)
+		_, _, _, err := unpack(bytes.NewReader(archive), dest)
 		if beside, readErr := os.ReadDir(parent); readErr != nil || len(beside) != 1 {
 			t.Fatalf("something was written beside the folder: %v %v", beside, readErr)
 		}

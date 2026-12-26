@@ -242,12 +242,6 @@ with `"always"`, Docker would start after a reboot what you stopped.
 
 ## What an agent's draft cannot do
 
-- **You see:** "Not checked" or "Not planned" on a draft.
-- **Why:** a draft is evaluated without the network, so a package that is not
-  downloaded yet stops it.
-- **Do:** accept the draft only after reading it, then plan the stack: that may
-  download.
-
 A recipe can learn where it is evaluated and act by it, so a draft's check and plan
 say what it gives now, not what it gives later. The plan before a deploy counts.
 

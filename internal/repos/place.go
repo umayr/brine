@@ -369,6 +369,8 @@ func (s *Service) reviewPlace(ctx context.Context, from, to Repository, stage st
 			}
 			if !m.Same {
 				m.Note = "only file modes or submodule commits differ"
+			} else if m.From != m.Folder && s.git.ImportsShared(ctx, repo) || !s.git.SharedSame(ctx, repo, checkout, "HEAD") {
+				m.Same, m.Note = false, "a file its recipe imports from outside its folder differs, or cannot be compared"
 			}
 		}
 		held, err := s.stacks.AgentUnseen(st.Name)

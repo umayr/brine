@@ -16,7 +16,8 @@ func TestHostStackDeleteDialogsSayWhatStaysOnTheHost(t *testing.T) {
 	detail := r.do("GET", "/stacks/web", r.session, nil).Body.String()
 	for _, want := range []string{
 		"Brine deletes it only if",
-		"(volumes, secrets)",
+		"Nothing on the host is changed.",
+		"This changes only where the stack deploys, not its data.",
 	} {
 		if !strings.Contains(detail, want) {
 			t.Errorf("stack page does not say %q", want)

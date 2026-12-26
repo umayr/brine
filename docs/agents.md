@@ -119,7 +119,7 @@ Infisical, on the stack's **Variables** tab ([how](secrets.md)). Prefer an app's
 
 ## From a Compose file
 
-In Brine, **New stack → From Compose** converts it. Over the API,
+In Brine, **New stack → Paste Compose** converts it. Over the API,
 `POST /api/compose` answers with `recipe`, `variables`, `secrets` and `notes`, or
 with `problems`, each with its line and what to do; it stores nothing and needs an
 owner's token. Without Brine, write the recipe by hand with the
@@ -199,9 +199,9 @@ a stack that does not exist yet add `"new":true`. Then give the person the
   warning, and without the right to values the first three also stop your plan.
 - **A plan is not a deploy.** After the person accepts, nothing deploys, plans or
   stops the stack on its own until their Apply on the stack's page has succeeded.
-- **Checks have no network.** A package Brine has not downloaded cannot be used: keep
-  the stack's own `amends` line. For a new stack Brine gets the schema of its own
-  version, so name that one.
+- **A recipe is read without the network.** Dill's schema is inside Brine; no other
+  package or address can be imported or read. Keep the stack's own `amends` line,
+  and give a new stack the one that the guide names.
 - `409`: the files changed, so read the stack again. `429`: wait, then try again.
 
 **With another token.** [The API](api.md) takes `Authorization: Bearer <token>`. The

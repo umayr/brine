@@ -1,39 +1,35 @@
 {{/* ui/log-viewer: the one log viewer, filled by static/log-viewer.js (after static/log-prefs.js). Label names the log
      box. URL is the stream it opens with; with Manual the page chooses the stream (window.brineLogs.show) once the
      viewer is on screen. Stack names the stack whose logs can be saved. */ -}}
-{{define "ui/log-viewer"}}<section id="container-logs" class="cd-panel cd-wide cd-logs" aria-labelledby="container-logs-heading"{{if .URL}} data-log-url="{{.URL}}"{{end}}{{if .Manual}} data-log-manual{{end}}>
-    <header class="cd-panel-head cd-logs-head">
-      <h2 id="container-logs-heading">Logs</h2>
+{{define "ui/log-viewer"}}<section id="container-logs" class="cd-logs" aria-labelledby="container-logs-heading"{{if .URL}} data-log-url="{{.URL}}"{{end}}{{if .Manual}} data-log-manual{{end}}>
+    <header class="cd-logs-head">
+      <h2 id="container-logs-heading" class="sr-only">Logs</h2>
+      <label class="ui-filter">{{icon "search"}}<span class="sr-only">Filter logs</span><input id="log-filter" type="search" placeholder="Filter logs" autocomplete="off"></label>
+      <label class="cd-log-field"><span>Follow</span><input type="checkbox" class="ui-switch ui-switch-accent" id="follow-toggle" checked></label>
       <span id="log-status" class="ui-state" role="status"><span class="ui-mark ui-mark-waiting" aria-hidden="true"></span><span class="ui-word ui-word-waiting">connecting</span></span>
       <span class="ui-head-spacer"></span>
-      <div class="cd-log-tools">
-        <label class="cd-log-field"><span>filter</span><input id="log-filter" type="search" class="ui-input" placeholder="Filter logs"></label>
-        <label class="cd-log-field"><span>tail</span>
-          <select id="tail-select" class="ui-select">
-            <option value="100" selected>100</option>
-            <option value="500">500</option>
-            <option value="1000">1000</option>
-          </select>
-        </label>
-        <label class="cd-log-field"><span>times</span>
-          <select id="times-select" class="ui-select">
-            <option value="local" selected>local</option>
-            <option value="utc">UTC</option>
-            <option value="none">none</option>
-          </select>
-        </label>
-        <label class="cd-log-field"><span>wrap</span><input type="checkbox" class="ui-switch ui-switch-accent" id="wrap-toggle" checked></label>
-        <label class="cd-log-field"><span>follow</span><input type="checkbox" class="ui-switch ui-switch-accent" id="follow-toggle" checked></label>
-        <button type="button" data-log-reload class="cd-log-button">reload</button>
-        <button type="button" data-log-clear class="cd-log-button">clear</button>
-      </div>
+      {{template "ui/opens" (dict "ID" "log-options" "Text" "Options")}}
     </header>
-    {{if .Stack}}
-    <div id="log-services" class="cd-log-services" role="group" aria-label="Services shown" hidden></div>
-    <details class="cd-log-save">
-      <summary>Save to a file</summary>
-      <form id="log-save" data-stack="{{.Stack}}">
-        <label class="cd-log-field"><span>save</span>
+    <div id="log-options" class="cd-log-options" hidden>
+      <label class="cd-log-field"><span>Lines</span>
+        <select id="tail-select" class="ui-select">
+          <option value="100" selected>100</option>
+          <option value="500">500</option>
+          <option value="1000">1000</option>
+        </select>
+      </label>
+      <label class="cd-log-field"><span>Times</span>
+        <select id="times-select" class="ui-select">
+          <option value="local" selected>local</option>
+          <option value="utc">UTC</option>
+          <option value="none">none</option>
+        </select>
+      </label>
+      <label class="cd-log-field"><span>Wrap</span><input type="checkbox" class="ui-switch ui-switch-accent" id="wrap-toggle" checked></label>
+      <button type="button" data-log-reload class="ui-button ui-button-outline ui-button-sm">{{icon "refresh-cw"}}<span>Reload</span></button>
+      <button type="button" data-log-clear class="ui-button ui-button-outline ui-button-sm">{{icon "x"}}<span>Clear</span></button>
+      {{if .Stack}}<form id="log-save" class="cd-log-save" data-stack="{{.Stack}}">
+        <label class="cd-log-field"><span>Save</span>
           <select name="span" class="ui-select">
             <option value="shown">the lines shown</option>
             <option value="15m">the last 15 minutes</option>
@@ -43,18 +39,18 @@
           </select>
         </label>
         <span data-log-range hidden>
-          <label class="cd-log-field"><span>from</span><input type="datetime-local" name="from" step="1" class="ui-input"></label>
-          <label class="cd-log-field"><span>to</span><input type="datetime-local" name="to" step="1" class="ui-input"></label>
+          <label class="cd-log-field"><span>From</span><input type="datetime-local" name="from" step="1" class="ui-input"></label>
+          <label class="cd-log-field"><span>To</span><input type="datetime-local" name="to" step="1" class="ui-input"></label>
           <span class="cd-log-zone"></span>
         </span>
         <fieldset data-log-chosen hidden><legend>Services</legend></fieldset>
         <button type="submit" class="ui-button ui-button-outline ui-button-sm">Save</button>
       </form>
-      <p id="log-save-status" class="cd-log-note" role="status"></p>
-    </details>
-    {{end}}
+      <p id="log-save-status" class="cd-log-note" role="status"></p>{{end}}
+    </div>
+    {{if .Stack}}<div id="log-services" class="cd-log-services" role="group" aria-label="Services shown" hidden></div>{{end}}
     <p id="log-unfollowed" class="cd-log-note" role="status" hidden></p>
-    <p id="log-retention" class="cd-log-note" role="status" hidden>Showing the most recent lines within the viewer limit. Earlier text was discarded.</p>
+    <p id="log-retention" class="cd-log-note" role="status" hidden>Earlier lines are not shown.</p>
     <p id="log-empty" class="cd-log-note" role="status" hidden></p>
     <div id="log-container" class="cd-log-body" aria-label="{{.Label}}" role="region" tabindex="0"></div>
   </section>{{end}}

@@ -69,7 +69,7 @@ func newApplyFixtureOn(t *testing.T, change func(socket string, o *host.Options)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	t.Cleanup(cancel)
 	options := host.Options{Engine: host.EngineKind(env.engine), Socket: socket, StateDir: state,
-		SecretsDir: "/run/dill/secrets", PklPath: pkl, PklCacheDir: t.TempDir()}
+		SecretsDir: "/run/dill/secrets", PklPath: pkl}
 	if change != nil {
 		change(socket, &options)
 	}

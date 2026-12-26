@@ -113,7 +113,7 @@ test('after a pull the files and the header are read again', async ({ page }) =>
     const response = await route.fetch();
     const body = (await response.text())
       .replace('class="language-pkl">', 'class="language-pkl">// pulled\n')
-      .replace('<dt>Last deploy</dt>', '<dt>Last deploy, read again</dt>');
+      .replace('<dt>Deployed</dt>', '<dt>Deployed, read again</dt>');
     return route.fulfill({ response, body });
   });
   await page.getByRole('button', { name: 'Pull latest' }).click();

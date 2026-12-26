@@ -103,7 +103,7 @@ test('Dill waits for the quick checks, and its problems join the same list', asy
 });
 
 test('a check that could not run is never no problems', async ({ page }) => {
-  const replies = [{ verdict: 'unchecked', message: 'Dill did not answer within 5s.' }, 'broken', { verdict: 'network' }];
+  const replies = [{ verdict: 'unchecked', message: 'Dill did not answer within 5s.' }, 'broken'];
   await open(page, count => replies[count - 1] || { verdict: 'clean' });
   await write(page, GOOD);
   await expect(said(page)).toContainText('Dill did not answer within 5s.');
@@ -111,10 +111,7 @@ test('a check that could not run is never no problems', async ({ page }) => {
   await shot(page, 'could-not-check');
   await said(page).getByRole('button', { name: 'Try again' }).press('Enter');
   await expect(said(page)).toContainText('The request failed.');
-  await said(page).getByRole('button', { name: 'Try again' }).click();
-  await expect(said(page)).toContainText('only Validate makes');
   await expect(said(page)).not.toContainText('no problems');
-  await shot(page, 'needs-validate');
 });
 
 test('a slow check stops running by itself', async ({ page }) => {

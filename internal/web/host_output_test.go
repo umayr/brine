@@ -34,7 +34,7 @@ func TestRecordShowsTheOutputOfWhatFailed(t *testing.T) {
 	if strings.Count(body, "Web-app ended with exit code 3.") != 1 || strings.Contains(body, "No reason") {
 		t.Fatalf("reason: %s", body)
 	}
-	if w.Code != 200 || !strings.Contains(body, "Last output of container web-app") || !strings.Contains(body, "boot\n&lt;script&gt;") || r.host.OutputReads != 1 {
+	if w.Code != 200 || !strings.Contains(body, `aria-label="Last output of container web-app"`) || !strings.Contains(body, "boot\n&lt;script&gt;") || r.host.OutputReads != 1 {
 		t.Fatalf("%d reads=%d %s", w.Code, r.host.OutputReads, body)
 	}
 	saved, err := r.svc.Store.Load("web", rec.RequestID)
@@ -71,12 +71,12 @@ func TestRecordOfALostConnectionKeepsAsking(t *testing.T) {
 	r.host.Answered = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: running}}
 	path := "/web/stacks/web/host/status?request=" + rec.RequestID
 	read := func() string { return r.do("GET", path, r.session, nil).Body.String() }
-	if body := read(); !strings.Contains(body, "<span>Replacing web</span>") || strings.Contains(body, "data-host-unanswered") || !strings.Contains(body, `hx-trigger="every 3s"`) {
+	if body := read(); !strings.Contains(body, "<span>Replacing web</span>") || strings.Contains(body, "Connection lost") || !strings.Contains(body, `every 3s"`) {
 		t.Fatalf("running: %s", body)
 	}
 	r.host.StatusErr = errors.New("away")
 	body := read()
-	for _, want := range []string{"Connection lost, checking.", `data-deploy-steps="checking"`, "Replacing web, outcome not known", `hx-trigger="every 3s"`} {
+	for _, want := range []string{`data-words="Connection lost, checking"`, `data-level="unknown"`, `data-deploy-steps="checking"`, "Replacing web, outcome not known", `every 3s"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q in %s", want, body)
 		}

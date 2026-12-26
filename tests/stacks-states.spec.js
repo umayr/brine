@@ -12,13 +12,13 @@ test('stack inventory loading, empty, network failure and retry', async ({ page 
   });
   await page.goto(new URL('/stacks', baseURL).href);
   const inventory = page.locator('#stack-inventory');
-  await expect(inventory.getByRole('status')).toHaveText('Loading stacks…');
+  await expect(inventory.getByRole('status')).toHaveText('Loading stacks');
   release();
-  await expect(inventory.getByRole('button')).toHaveText(['Name', 'State', 'Address', 'Version', 'Deployed']);
+  await expect(inventory.getByRole('button')).toHaveText(['Name', 'Address', 'Deployed']);
   await expect(inventory.locator('[data-stack] a').first()).toBeVisible();
   await page.evaluate(() => htmx.trigger('#stack-inventory', 'refresh-stacks'));
   const alert = page.locator('#stack-region-error').getByRole('alert');
-  await expect(alert).toContainText('Inventory is unavailable');
+  await expect(alert).toContainText('Stacks not readable');
   // What was read before stays, marked as old.
   await expect(inventory).toHaveAttribute('data-stale', '');
   await expect(inventory.locator('[data-stack] a').first()).toBeVisible();
@@ -41,7 +41,7 @@ test('stack HTTP failure and retry supersede an in-flight poll', async ({ page }
   const inventory = page.locator('#stack-inventory');
   const retry = page.locator('#stack-region-error').getByRole('button', { name: 'Retry' });
   await expect(retry).toBeVisible();
-  await expect(inventory.locator('.ui-spinner')).toHaveCount(0);
+  await expect(inventory.locator('.ui-lines-wait')).toHaveCount(0);
   await page.evaluate(() => htmx.trigger('#stack-inventory', 'refresh-stacks'));
   await started;
   await retry.click();
@@ -61,7 +61,7 @@ test('a stack deleted from its page leaves a message and an empty list', async (
   await expect(page).toHaveURL(new URL('/stacks', baseURL).href);
   await expect(page.getByText('Deleted homepage')).toBeVisible();
   await expect(page.locator('#stack-inventory')).toContainText('No stacks yet');
-  await expect(page.locator('[data-stack-toolbar]')).toBeHidden();
+  await expect(page.getByRole('textbox', { name: 'Filter stacks' })).toBeHidden();
   await expect(page.locator('#main-content')).toBeFocused();
 });
 

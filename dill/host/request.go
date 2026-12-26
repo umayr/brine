@@ -50,6 +50,10 @@ type Recipe struct {
 	// dill command resolves them, unless BindRoot is set. The engine must see
 	// the folder they resolve to at the same path.
 	Root string
+	// Repository, when set, is an absolute directory around Root from which
+	// modules, and nothing else, may be imported too: ../shared/web.pkl. What
+	// Root means for everything else stays the same.
+	Repository string
 	// Entrypoint is the configuration file, relative to Root.
 	Entrypoint string
 	// BindRoot, when set, is a folder that stays the same from one request to
@@ -174,9 +178,8 @@ type Request struct {
 	AcceptData []string `json:",omitempty"`
 
 	// Draft plans a recipe that nobody has accepted yet: Up only, and only
-	// Plan takes it. The recipe is evaluated without the network, as
-	// [ValidateOptions.NoNetwork] says, and on Linux with [DraftMemoryLimit] as its
-	// [ValidateOptions.MemoryLimit], and a secret file that is missing or not
+	// Plan takes it. The recipe is evaluated on Linux with [DraftMemoryLimit] as
+	// its [ValidateOptions.MemoryLimit], and a secret file that is missing or not
 	// as granted is listed in [Plan.UncheckedSecrets] instead of refusing the
 	// plan. The plan has no Digest, so nothing can apply it. It takes neither
 	// recorded images nor a restore, a rollback or a removal of snapshots.

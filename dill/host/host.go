@@ -34,8 +34,6 @@ type Options struct {
 	SecretsDir string
 	// PklPath is the absolute path of the Pkl executable.
 	PklPath string
-	// PklCacheDir is the absolute directory Pkl keeps downloaded packages in.
-	PklCacheDir string
 	// KeepImages is how many replaced images an Up keeps for each service, by
 	// a tag of Dill's. Zero makes none and removes none: tags made before it
 	// was set back to zero stay until a teardown.
@@ -78,7 +76,7 @@ type Host struct {
 // seconds, so a program that starts before its engine retries Open itself.
 func Open(ctx context.Context, options Options) (*Host, error) {
 	socket, isUnix := strings.CutPrefix(options.Socket, "unix://")
-	paths := []string{socket, options.StateDir, options.SecretsDir, options.PklPath, options.PklCacheDir}
+	paths := []string{socket, options.StateDir, options.SecretsDir, options.PklPath}
 	for _, path := range paths {
 		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 			return nil, &Error{Reason: ReasonInvalidRequest}
@@ -100,7 +98,7 @@ func Open(ctx context.Context, options Options) (*Host, error) {
 		return nil, journalError(err)
 	}
 	h := &Host{keepImages: options.KeepImages, moveImage: options.MoveImage, state: state, stateDir: options.StateDir, kind: options.Engine, socket: options.Socket, secrets: secrets,
-		pkl: ValidateOptions{PklPath: options.PklPath, PklCacheDir: options.PklCacheDir}}
+		pkl: ValidateOptions{PklPath: options.PklPath}}
 	if _, err := h.Info(ctx); err != nil {
 		state.Close()
 		return nil, err

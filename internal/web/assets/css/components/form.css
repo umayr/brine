@@ -1,5 +1,6 @@
 /* One setting or form entry (ui/row): label, control, and under it the help that opens from the label. Facts that are
-   only read take the same columns: <dl class="ui-rows"><div><dt>File</dt><dd>…</dd></div></dl>. */
+   only read take the same columns: <dl class="ui-rows"><div><dt>File</dt><dd>…</dd></div></dl>. In a dialog, and in
+   .ui-stacked, the label stands above its control. */
 .ui-field-row, .ui-rows > div { display: grid; grid-template-columns: 14rem minmax(0, 1fr); column-gap: var(--space-4); align-items: center; max-width: var(--width-text); padding-block: var(--space-2); }
 .ui-field-row-label { grid-area: 1 / 1; align-self: start; display: flex; align-items: center; gap: var(--space-1); min-height: var(--control-height); }
 .ui-rows { margin: 0; }
@@ -8,8 +9,8 @@
 .ui-field-row-help, .ui-field-row-wrong { grid-column: 2; margin: var(--space-1) 0 0; font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .ui-field-row-help { color: var(--text-muted); }
 .ui-field-row-wrong { color: var(--status-err); }
-.ui-dialog .ui-field-row:not(:has(.ui-switch)) { grid-template-columns: minmax(0, 1fr); }
-.ui-dialog .ui-field-row:not(:has(.ui-switch)) > :not(.ui-field-row-label) { grid-column: 1; grid-row: auto; }
+.ui-dialog .ui-field-row:not(:has(.ui-switch)), .ui-stacked .ui-field-row { grid-template-columns: minmax(0, 1fr); }
+.ui-dialog .ui-field-row:not(:has(.ui-switch)) > :not(.ui-field-row-label), .ui-stacked .ui-field-row > :not(.ui-field-row-label) { grid-column: 1; grid-row: auto; }
 .ui-form > .ui-field-row { grid-column: 1 / -1; padding-block: 0; }
 @media (max-width: 680px) {
   .ui-field-row { grid-template-columns: minmax(0, 1fr) auto; }

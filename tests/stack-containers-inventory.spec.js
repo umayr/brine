@@ -18,32 +18,49 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function settledRetry(inventory) {
-  const retry = inventory.getByRole('button', { name: 'Retry stack container inventory' });
+  const retry = inventory.getByRole('button', { name: 'Retry reading the containers' });
   await expect(retry).toHaveAttribute('data-inventory-settled', 'true');
   return retry;
 }
 
 // Every stack is unavailable in the down fixture. Failure cases below
 // use the actual route/partial for errors and intercept successful recovery.
-const empty = '<div class="px-5 py-8 text-center text-dim">No containers in this stack.</div>';
-const populated = '<table><tbody><tr><td>recovered-web</td><td>running</td></tr></tbody></table>';
+const empty = '<p class="stack-empty">No containers</p>';
+const populated = '<ul class="stack-rows"><li class="stack-row" data-row>recovered-web running</li></ul>';
+const containers = page => page.locator('#stack-containers').getByRole('list', { name: 'Containers', exact: true });
 
-test('the populated stack Overview has a named table of services', async ({ page }) => {
+test('the stack Overview has a named list of containers, each with its state in words', async ({ page }) => {
   await page.goto(new URL('/stacks/homepage', baseURL).href);
-  const table = page.locator('#stack-containers').getByRole('table');
-  await expect(table.getByRole('link', { name: 'homepage', exact: true })).toBeVisible();
-  await expect(table).toHaveAccessibleName('Services');
+  const row = containers(page).locator('#container-homepage');
+  await expect(row.getByRole('button', { name: /^homepage/, expanded: false })).toBeVisible();
+  await expect(row.getByRole('img', { name: 'Running' })).toBeVisible();
 });
 
 for (const [action, stack, target] of [['Stop', 'homepage', 'homepage'], ['Start', 'media', 'jellyfin']]) {
-  test(`the stack Overview ${action} button describes its target`, async ({ page }) => {
+  test(`the stack Overview ${action} button names its target`, async ({ page }) => {
     await page.goto(new URL(`/stacks/${stack}`, baseURL).href);
-    const table = page.locator('#stack-containers').getByRole('table', { name: 'Services', exact: true });
-    const button = table.getByRole('button', { name: action, exact: true });
-    await expect(button).toBeVisible();
-    await expect(button).toHaveAccessibleDescription(target);
+    await expect(containers(page).getByRole('button', { name: `${action} ${target}`, exact: true })).toBeVisible();
   });
 }
+
+test('a crashed container says so, and its last log lines are read once it is opened', async ({ page }) => {
+  const reads = [];
+  page.on('request', request => { if (request.url().includes('/logs?follow=0')) reads.push(request.url()); });
+  await page.goto(new URL('/stacks/sandbox', process.env.BRINE_BIG_FIXTURE_BASE_URL).href);
+  const row = containers(page).locator('.stack-row-wrong');
+  await expect(row.locator('.ui-word-wrong')).toHaveText(/^crashed .+ ago$/);
+  await expect(row.getByRole('button', { name: /^Restart / })).toBeVisible();
+  expect(reads).toEqual([]);
+  await row.locator('.ui-opens-row').focus();
+  await page.keyboard.press('Enter');
+  await expect(row.getByText('Exit 1.', { exact: true })).toBeVisible();
+  await expect(row.locator('.stack-row-log')).toHaveText('service started\nready');
+  expect(reads).toHaveLength(1);
+  // A later read of the containers keeps it open and does not read the log again.
+  await page.locator('#stack-containers-refresh').click();
+  await expect(row.locator('.stack-row-log')).toBeVisible();
+  expect(reads).toHaveLength(1);
+});
 
 test('unavailable stack inventory has bounded keyboard retry and can recover to confirmed empty', async ({ page }) => {
   let requests = 0;
@@ -57,8 +74,8 @@ test('unavailable stack inventory has bounded keyboard retry and can recover to 
   });
   await page.goto(new URL('/stacks/observability', downURL).href);
   const inventory = page.locator('#stack-containers');
-  await expect(inventory.getByRole('alert').locator('.ui-alert-text > b')).toHaveText('Stack container inventory is unavailable.');
-  await expect(inventory).not.toContainText('No containers in this stack.');
+  await expect(inventory.getByRole('alert').getByRole('button', { name: 'Containers not readable', expanded: false })).toBeVisible();
+  await expect(inventory).not.toContainText('No containers');
   await expect(inventory).not.toContainText('/nonexistent-brine-fixture-dill');
   await expect(inventory).not.toContainText('lifecycle requires an explicit local engine endpoint');
   const retry = await settledRetry(inventory);
@@ -70,9 +87,9 @@ test('unavailable stack inventory has bounded keyboard retry and can recover to 
   await page.keyboard.press('Enter');
   expect(requests).toBe(2);
   release();
-  await expect(inventory).toContainText('No containers in this stack.');
+  await expect(inventory).toContainText('No containers');
   await expect(inventory.getByRole('alert')).toHaveCount(0);
-  await expect(inventory.getByRole('button', { name: 'Retry stack container inventory' })).toHaveCount(0);
+  await expect(inventory.getByRole('button', { name: 'Retry reading the containers' })).toHaveCount(0);
 });
 
 test('a timed-out retry becomes usable again without claiming the stack is empty', async ({ page }) => {
@@ -103,8 +120,8 @@ test('a timed-out retry becomes usable again without claiming the stack is empty
     // Exercise the production ten-second bound, not a shortened test override.
     await expect.poll(() => page.evaluate(() => window.inventoryTimedOut), { timeout: 12000 }).toBe(true);
     await expect(retry).toBeEnabled();
-    await expect(inventory.getByRole('alert')).toContainText('inventory is unavailable');
-    await expect(inventory).not.toContainText('No containers in this stack.');
+    await expect(inventory.getByRole('alert')).toContainText('Containers not readable');
+    await expect(inventory).not.toContainText('No containers');
     recovered = true;
     await settledRetry(inventory);
     await retry.click();
@@ -123,11 +140,11 @@ test('stack inventory refresh and polling retain an honest failure and recover t
   });
   await page.goto(new URL('/stacks/observability', downURL).href);
   const inventory = page.locator('#stack-containers');
-  await expect(inventory.getByRole('alert')).toContainText('inventory is unavailable');
+  await expect(inventory.getByRole('alert')).toContainText('Containers not readable');
   // The existing five-second HTMX poll must still work after an error swap.
   await expect.poll(() => requests, { timeout: 8000 }).toBeGreaterThanOrEqual(2);
   await expect(inventory.getByRole('alert')).toBeVisible();
-  await expect(inventory).not.toContainText('No containers in this stack.');
+  await expect(inventory).not.toContainText('No containers');
   mode = 'populated';
   await page.locator('#stack-containers-refresh').click();
   await expect(inventory).toContainText('recovered-web');
@@ -136,8 +153,8 @@ test('stack inventory refresh and polling retain an honest failure and recover t
   // A later source/target failure must not regress back to empty success.
   mode = 'unavailable';
   await page.locator('#stack-containers-refresh').click();
-  await expect(inventory.getByRole('alert')).toContainText('inventory is unavailable');
-  await expect(inventory).not.toContainText('No containers in this stack.');
+  await expect(inventory.getByRole('alert')).toContainText('Containers not readable');
+  await expect(inventory).not.toContainText('No containers');
   mode = 'populated';
   await (await settledRetry(inventory)).click();
   await expect(inventory).toContainText('recovered-web');
@@ -147,7 +164,7 @@ test('stack inventory refresh and polling retain an honest failure and recover t
 // which left the mark, the alerts and the Logs picker as the page was drawn.
 test('a read of the containers brings the head and the Logs picker up to date', async ({ page }) => {
   await page.goto(new URL('/stacks/homepage', baseURL).href);
-  await expect(page.locator('#stack-containers').getByRole('table')).toBeVisible();
+  await expect(containers(page)).toBeVisible();
   const options = page.locator('#stack-logs-container option');
   const count = await options.count();
   expect(count).toBeGreaterThan(0);

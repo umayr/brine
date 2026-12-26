@@ -50,11 +50,11 @@ for (const theme of ['dark', 'light']) {
         const back = page.locator('#stack-host-history').getByRole('button', { name: /^Go back to / });
         await expect(back.first()).toBeVisible();
         expect(await overflow(page)).toBeLessThanOrEqual(0);
-        // A record is one line until its details are asked for, by keyboard too.
+        // A record is one line until it is opened, by keyboard too.
         const record = page.locator('#stack-host-history [data-host-record]').last();
-        const table = record.locator('.stack-host-record-body');
+        const table = record.locator('.stack-record-more');
         await expect(table).toBeHidden();
-        await record.getByRole('button', { name: /^Details/ }).press('Enter');
+        await record.getByRole('button').first().press('Enter');
         await expect(table).toBeVisible();
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         await page.locator('#stack-host-history').screenshot({ path: info.outputPath('history.png') });
@@ -81,7 +81,7 @@ test('going back is applied and the stack says an earlier version runs', async (
   await page.locator('#stack-host-history').getByRole('button', { name: /^Go back to / }).last().click();
   const review = page.locator('[data-host-review]');
   await review.locator('[data-host-apply-button]').click();
-  await expect(review.locator('[data-host-final]')).toContainText('Deploy of revision a1b2c3d');
+  await expect(page.locator('#stack-deploy [data-host-outcome]')).toHaveText('Went back to revision a1b2c3d');
   await page.reload();
   await expect(page.locator('#stack-earlier-version')).toContainText('revision a1b2c3d');
   expect(await overflow(page)).toBeLessThanOrEqual(0);

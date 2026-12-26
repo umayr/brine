@@ -41,16 +41,16 @@ func TestHostSummaryCountsAreReadOnceAndNeverZeroWhenUnread(t *testing.T) {
 		t.Errorf("the summary is not loaded once on open")
 	}
 	body := rig.get("/web/hosts/" + id + "/summary").Body.String()
-	for _, want := range []string{"3 running · 1 stopped · 1 unhealthy", "2 images", "1 network · 0 volumes", `href="/containers?host=` + id + `"`, `href="/images?host=` + id + `"`, `href="/resources?host=` + id + `"`} {
+	for _, want := range []string{"Containers <b>3 running, 1 stopped, 1 unhealthy</b>", "Images <b>2</b>", "Networks <b>1</b>", "Volumes <b>0</b>", `href="/containers?host=` + id + `"`, `href="/images?host=` + id + `"`, `href="/resources?host=` + id + `"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q in %s", want, body)
 		}
 	}
-	// Unreadable: dashes.
+	// Unreadable: said, never 0.
 	eng.SetDown(true)
 	body = rig.get("/web/hosts/" + id + "/summary").Body.String()
-	if strings.Contains(body, "running") || strings.Contains(body, "0 images") || strings.Count(body, ">—<") < 3 {
-		t.Errorf("an unread count is not a dash: %s", body)
+	if strings.Contains(body, "running") || strings.Contains(body, "<b>") || strings.Count(body, "not read") != 4 {
+		t.Errorf("an unread count is not said to be so: %s", body)
 	}
 	eng.SetDown(false)
 	handle.Stop()
@@ -60,7 +60,8 @@ func TestHostSummaryCountsAreReadOnceAndNeverZeroWhenUnread(t *testing.T) {
 		}
 	}
 	body = rig.get("/web/hosts/" + id + "/summary").Body.String()
-	if strings.Count(body, ">—<") != 3 || !strings.Contains(body, "disconnected") {
+	// Not connected, which the page says at its top: no count at all.
+	if strings.Contains(body, "<b>") || strings.Contains(body, "running") {
 		t.Errorf("disconnected: %s", body)
 	}
 	// Only the owner.
@@ -84,7 +85,9 @@ func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
 			break
 		}
 	}
-	// The page says it is reading, and shows no host counts of its own.
+	// The page says it is reading, and shows no host counts of its own. Without a
+	// stack it asks what to run.
+	testutil.Create(t, rig.handler.Stacks, "web", "// web\n")
 	page := rig.get("/").Body.String()
 	if !strings.Contains(page, `hx-get="/web/dashboard" hx-trigger="load, refresh-stacks`) || !strings.Contains(page, "Reading your stacks") || strings.Contains(page, "hosts answer") {
 		t.Errorf("dashboard: %s", page)
@@ -104,7 +107,7 @@ func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
 		t.Errorf("all silent: %s", all)
 	}
 	att := rig.get("/attention").Body.String()
-	for _, want := range []string{`href="/hosts/` + off + `"`, "Host disconnected"} {
+	for _, want := range []string{`href="/hosts/` + off + `"`, "Not connected"} {
 		if !strings.Contains(att, want) {
 			t.Errorf("attention: missing %q in %s", want, att)
 		}
@@ -125,6 +128,8 @@ func TestPillAttentionAndDashboardNeverAskAHost(t *testing.T) {
 	e1.AddImage(image("nginx:1", 1<<20))
 	rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, e1)
 	rig.pair("beta", agentapi.Access_ACCESS_DEPLOY, e2)
+	// The first page of a Brine without stacks does: it names what runs there.
+	testutil.Create(t, rig.handler.Stacks, "web", "// web\n")
 	before := e1.Calls() + e2.Calls()
 	for _, p := range []string{"/web/attention/count", "/attention", "/"} {
 		if w := rig.get(p); w.Code != http.StatusOK {
@@ -230,7 +235,7 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 
 	before := eng.Calls()
 	page := rig.get("/attention").Body.String()
-	if strings.Contains(page, "sick") || !strings.Contains(page, `hx-get="/web/attention/hosts" hx-trigger="load"`) || !strings.Contains(page, "Reading the containers on alpha") {
+	if strings.Contains(page, "sick") || !strings.Contains(page, `hx-get="/web/attention/hosts" hx-trigger="load"`) || !strings.Contains(page, "Reading alpha") {
 		t.Fatalf("before a read: %s", page)
 	}
 	if pill := rig.get("/web/attention/count").Body.String(); !strings.Contains(pill, `data-count="0"`) || eng.Calls() != before {
@@ -265,7 +270,7 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 	now := time.Now
 	rig.handler.fleet.engines.now = func() time.Time { return now().Add(attentionHostFresh + time.Second) }
 	page = rig.get("/attention").Body.String()
-	if strings.Contains(page, "sick") || !strings.Contains(page, "Reading the containers on alpha") {
+	if strings.Contains(page, "sick") || !strings.Contains(page, "Reading alpha") {
 		t.Errorf("an old read is used: %s", page)
 	}
 	// The Dashboard reads the host again, and does not use the old read.
@@ -301,13 +306,13 @@ func TestHostAttentionTellsAHostFromItsContainers(t *testing.T) {
 	for _, item := range hostAttention(in) {
 		got[item.Title] = item
 	}
-	if it := got["refused"]; it.Kind != "Host refused" || it.Sev != attentionErr || !strings.Contains(it.Reason, "On the engine Brine itself uses.") {
+	if it := got["refused"]; it.Kind != "Refused" || it.Sev != attentionErr || !strings.Contains(it.Reason, "On the engine Brine itself uses.") {
 		t.Errorf("refused: %+v", it)
 	}
 	if it := got["old"]; it.Kind != "Engine unavailable" || it.Reason != "Docker 25 is too old." {
 		t.Errorf("engine too old: %+v", it)
 	}
-	if it := got["off"]; it.Kind != "Host disconnected" {
+	if it := got["off"]; it.Kind != "Not connected" {
 		t.Errorf("disconnected: %+v", it)
 	}
 	if it := got["failed"]; it.Kind != "Containers not read" || it.Sev != attentionUnknown || !strings.Contains(it.Reason, "timed out") {

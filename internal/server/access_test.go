@@ -68,7 +68,7 @@ func withRealPkl(t *testing.T) *classFixture {
 	runner := dill.New()
 	runner.Variables = variables
 	runner.ResolveStack = func(string) (string, error) { return "web", nil }
-	runner.InProcess = &host.ValidateOptions{PklPath: pkl, PklCacheDir: t.TempDir()}
+	runner.InProcess = &host.ValidateOptions{PklPath: pkl}
 	cfg := config.Default()
 	cfg.DataDir = dataDir
 	f.s = newServer(t, Deps{Config: cfg, Agent: agent.NewLocalAgent(labelEngine{}, runner), Stacks: stacks, Auth: f.authn})

@@ -37,17 +37,17 @@ func TestImageUpdatesAreShownAndCheckedNow(t *testing.T) {
 			}
 			deployOnce(t, r)
 			r.handler.Metrics = true
-			if out := page(); !strings.Contains(out, "Updates: not known, not checked since the last deploy") {
+			if out := page(); !strings.Contains(out, "Not checked since the last deploy") {
 				t.Fatalf("no reason: %s", out)
 			}
 
 			out := r.post("/web/stacks/web/updates", nil).Body.String()
-			for _, want := range []string{"update available", "web", "db: cannot tell, the registry needs a login", "checked "} {
+			for _, want := range []string{"Newer: web", "Not known: db (the registry needs a login", "checked "} {
 				if !strings.Contains(out, want) {
 					t.Fatalf("missing %q: %s", want, out)
 				}
 			}
-			if !strings.Contains(page(), "update available") {
+			if !strings.Contains(page(), "Newer: web") {
 				t.Fatal("the page does not say it")
 			}
 			if list := r.do("GET", "/web/stacks", r.session, nil).Body.String(); !strings.Contains(list, "data-stack-update") {
@@ -78,7 +78,7 @@ func TestAStackWithNothingRunningIsNotUpToDate(t *testing.T) {
 	deployOnce(t, r)
 	r.host.UpdateState = agentapi.UpdateState_UPDATE_STATE_NOT_RUNNING
 	out := r.post("/web/stacks/web/updates", nil).Body.String()
-	if !strings.Contains(out, "nothing running to check") || strings.Contains(out, "No newer images") {
+	if !strings.Contains(out, "Nothing running to check") || strings.Contains(out, "Nothing newer") {
 		t.Fatal(out)
 	}
 }

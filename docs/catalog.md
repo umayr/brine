@@ -1,9 +1,10 @@
 # App catalog
 
-**Stacks → New stack → choose an app from the catalog** (`/catalog`): pick an
-app, fill in its form, and you get an ordinary stack with that recipe, its
-variables and its secrets. **Nothing is deployed.** Edit, **Plan** and deploy it
-as any other stack. Only an owner can use the catalog.
+**Stacks → New stack** shows the apps. Press one, fill in its short form and press
+**Create and plan**: you get an ordinary stack with that recipe, its variables and
+its secrets, and its plan. **Nothing is deployed** until you apply it. What the
+form fills in by itself, such as the name and port, opens under the button. Only
+an owner can use the catalog.
 
 Built in: Actual Budget, Forgejo, FreshRSS, Homepage, Jellyfin, Linkding,
 Mealie, Miniflux (with PostgreSQL), n8n, Paperless-ngx, Uptime Kuma and
@@ -19,8 +20,8 @@ catalog's app keeps the version it is written with.
 - Miniflux, Linkding and Paperless-ngx use secrets. They need a rootful engine
   without user-namespace remapping, sign-in, and a stack name of lowercase
   letters, digits and `-`. A host that cannot take secrets refuses them and no
-  stack is made. If a write fails after the stack was made, its page names the
-  secrets to type.
+  stack is made: the form says **Cannot store secrets**. If a write fails after the
+  stack was made, its page names the secrets to type.
 - A paired host must be connected: Brine asks which engine it has.
 - A volume or secret file left by an earlier stack of the same name is found
   again. A new database password does not open an old database.
@@ -28,12 +29,12 @@ catalog's app keeps the version it is written with.
 ## A newer recipe
 
 A stack keeps which app it was made from, and that app's recipe and inputs as
-they were, with no value or secret. When the catalog's differ, the stack's
-**Details** say **The catalog has a newer recipe for this app**, with
-**Review**. Built-in apps change with a new Brine, added catalogs when you press
-**Refresh**; apps have no version, so "newer" only means different. Nothing is
-said of an app or catalog that is gone or to a stack that is now from Git, and
-stacks made before Brine kept this are never told.
+they were, with no value or secret. When the catalog's differ, the stack's page
+says **Newer recipe** under its name, with **Review**. Built-in apps change with
+a new Brine, added catalogs when you press **Refresh**; apps have no version, so
+"newer" only means different. Nothing is said of an app or catalog that is gone
+or to a stack that is now from Git, and stacks made before Brine kept this are
+never told.
 
 **Review** puts what the app changed onto the stack's entrypoint, line by line
 (`git merge-file`). Where your edits and the app's overlap, you keep yours or take
@@ -42,7 +43,7 @@ difference to your file, and asks new settings in the form. A value the stack
 already has stays, also when the app's default changed.
 
 - **Accept** saves the file, the new variables and secrets, and deploys nothing.
-- **Skip this one** hides the offer until the recipe changes again.
+- **Skip until it changes** hides the offer.
 - It is refused for a stack from Git, one whose entrypoint is gone, and one with
   [an agent's source](security.md#agents) nobody has applied.
 - New secrets need the same host as making the stack does.
@@ -94,6 +95,10 @@ An input has a `variable`, or a `secret` the recipe grants. `type` is `text`,
 `choice` (with `choices`), `yesno` (`"true"` or `"false"`) or `secret`. A secret
 has no default; `"generate": true` lets Brine make it up, and only then may it be
 not required. An optional variable left empty is not set.
+
+`"icon"`, next to `name`, is optional: the name of one of the icons Brine carries
+([list](../internal/web/static/vendor/icons.json)). Without it, or with a name
+Brine does not have, the app shows its first letter. Brine never fetches a logo.
 
 ## Test the built-in apps
 

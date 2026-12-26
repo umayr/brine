@@ -1,70 +1,58 @@
-  {{template "ui/alert-open" (dict "Level" "waiting" "Attr" (attr "data-backup-unproven" ""))}}<span>Not proven: no restore has been tested.</span>{{template "ui/alert-end"}}
-  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-end"}}{{end}}
-  {{if .Notice}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>{{.Notice}}</span>{{template "ui/alert-end"}}{{end}}
-  {{with .Destination}}
-  <section class="ui-panel variables-panel" aria-labelledby="backup-destination-title" data-backup-destination>
-    <div class="variables-panel-header"><div><h2 id="backup-destination-title" class="stack-panel-title">Destination</h2><p class="stack-help">For a stack file that uses the <code>restic</code> or <code>rclone</code> blocks. Choosing sets ordinary <a href="/stacks/{{.Stack}}#variables">variables and secret bindings</a>. Nothing is deployed.</p></div></div>
-    {{if .Unavailable}}<div class="stack-inset">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>{{.Unavailable}}</span>{{template "ui/alert-end"}}</div>
-    {{else}}
-    <div class="stack-inset">
-      <p class="stack-help" data-destination-chosen>{{if .Chosen}}Chosen: <span class="stack-mono">{{.Chosen}}</span>{{else}}No destination is chosen.{{end}}</p>
-      {{if .Differs}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-destination-differs" ""))}}<span>{{.Differs}}</span>{{template "ui/alert-end"}}{{end}}
-      {{if .Values}}<ul class="stack-help" data-destination-values>{{range $name, $value := .Values}}<li class="stack-break"><span class="stack-mono">{{$name}}</span> = <span class="stack-mono">{{$value}}</span></li>{{end}}</ul>{{end}}
+{{with .Error}}{{template "ui/alert" (dict "Level" "wrong" "Text" . "Role" "alert")}}{{end}}
+{{with .Notice}}{{template "ui/okline" .}}{{end}}
+{{if .Off}}{{if .Unread}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Backups not readable" "Why" .Off "Role" "status" "Attr" (attr "data-backup-off" ""))}}{{else}}{{template "ui/alert" (dict "Level" "waiting" "Text" "Scheduled backups are off" "Why" .Off "Role" "status" "Attr" (attr "data-backup-off" ""))}}{{end}}
+{{else}}
+<section class="stack-part" aria-labelledby="backup-last-title">
+  <div class="stack-section-head">
+    <h2 id="backup-last-title" class="ui-section-title">Last backup</h2>
+    <div class="ui-actions">
+      <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-get="/web/stacks/{{.Stack}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">Refresh</button>
+      {{if and .Schedule .CanRun}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-backup-now hx-post="/web/stacks/{{.Stack}}/backups/run" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="this">Back up now</button>{{end}}
     </div>
-    {{if or .Options .Chosen}}
-    <form class="variables-add-form" hx-post="/web/stacks/{{.Stack}}/backups/destination" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="find button">
-      <label class="ui-field"><span class="ui-label-text">Destination</span><select class="ui-select" name="destination">{{range .Options}}<option value="{{.Name}}"{{if eq .Name $.Destination.Chosen}} selected{{end}}>{{.Name}} — {{.Kind}}</option>{{end}}<option value=""{{if not .Chosen}} selected{{end}}>None</option></select></label>
-      <button class="ui-button ui-button-primary">Choose</button>
-    </form>
-    {{range .Options}}<details class="stack-inset" data-destination-sets="{{.Name}}"><summary class="stack-help">What choosing {{.Name}} sets</summary><ul class="stack-help">
-      {{range $name, $value := .Values}}<li class="stack-break"><span class="stack-mono">{{$name}}</span> = <span class="stack-mono">{{$value}}</span></li>{{end}}
-      {{range .Secrets}}<li class="stack-break">Secret <span class="stack-mono">{{.Name}}</span>: {{.From}}</li>{{end}}
-    </ul></details>{{end}}
-    {{end}}
-    {{if not .Options}}<div class="variables-panel-footer stack-help">Add one in <a href="/settings/backup">Settings → Backup</a>.</div>{{end}}
-    {{end}}
-  </section>
-  {{end}}
-  {{if .Off}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-backup-off" ""))}}<span>{{.Off}}</span>{{template "ui/alert-end"}}
+  </div>
+  {{if .Schedule}}
+  {{if .ConcernKind}}{{template "ui/alert-open" (dict "Level" (noticeLevel .ConcernTone .ConcernKind) "Role" "status" "Attr" (attr "data-backup-attention" ""))}}{{template "ui/opens" (dict "ID" "backup-why" "Text" .ConcernKind)}}{{template "ui/alert-more" "backup-why"}}<p>{{.ConcernReason}}</p>
+    {{if and .BlockedByUnsure .CanOwn}}<p>An unresolved request holds later runs. Inspect the target, then mark it in <a href="/settings/webhooks#unresolved">unresolved requests</a>, and acknowledge it in History if it is listed there.</p>{{end}}{{template "ui/alert-end"}}
+  {{else if eq .Tone "ok"}}{{template "ui/alert" (dict "Level" "waiting" "Text" "Not proven" "Why" "No restore has been tested." "Attr" (attr "data-backup-unproven" ""))}}{{end}}
+  <dl class="ui-rows" data-backup-last>
+    {{with .Last}}
+    <div><dt>Result</dt><dd>{{template "ui/state" (dict "Tone" $.Tone "Label" $.Label)}} {{template "ui/time" (stamp .CreatedAt)}}</dd></div>
+    <div><dt>Backup ID</dt><dd class="stack-mono stack-break">{{if .BackupID}}{{.BackupID}}{{else}}none: it did not start{{end}}</dd></div>
+    {{else}}<div><dt>Result</dt><dd>No run yet</dd></div>{{end}}
+    {{with .Schedule}}<div data-backup-schedule><dt>Schedule</dt><dd><span class="stack-mono stack-break">{{.Job}}</span> daily at {{.Schedule.At}} ({{.Schedule.Zone}})</dd></div>{{end}}
+  </dl>
+  {{else}}<p class="stack-none" data-backup-schedule>No backup scheduled</p>{{end}}
+</section>
+{{if .CanOwn}}
+<section class="stack-part" aria-labelledby="backup-schedule-title">
+  <h2 id="backup-schedule-title" class="ui-section-title">Schedule</h2>
+  <form hx-post="/web/stacks/{{.Stack}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">
+    {{template "ui/row" (dict "For" "backup-job" "Label" "Job" "Help" "One of the stack's manual jobs. It reads BRINE_BACKUP_ID, writes to a temporary name and renames it, and deletes its own old backups. Brine only knows whether it succeeded.")}}<input class="ui-input ui-mono" id="backup-job" name="job" required maxlength="256" value="{{.Job}}" list="backup-jobs" placeholder="backup" aria-describedby="backup-job-help"><datalist id="backup-jobs">{{range .Jobs}}<option value="{{.}}"></option>{{end}}</datalist>{{template "ui/row-end"}}
+    {{template "ui/row" (dict "For" "backup-at" "Label" "Daily at" "Help" "A run may start up to an hour late. One that does not run is recorded with the reason. One with an unknown outcome is never sent again.")}}<input class="ui-input" id="backup-at" type="time" name="at" required value="{{.At}}" aria-describedby="backup-at-help">{{template "ui/row-end"}}
+    {{template "ui/row" (dict "For" "backup-zone" "Label" "Time zone")}}<input class="ui-input" id="backup-zone" name="zone" required maxlength="100" value="{{.Zone}}" placeholder="Europe/London">{{template "ui/row-end"}}
+    {{template "ui/row" (dict "For" "backup-age" "Label" "Overdue after (hours)")}}<input class="ui-input" id="backup-age" type="number" name="max_age_hours" required min="1" max="8784" value="{{.MaxAge}}">{{template "ui/row-end"}}
+    <div class="stack-buttons"><button class="ui-button ui-button-primary">Save schedule</button>{{if .Schedule}}<button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/backups/remove" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" data-ask="Remove schedule" hx-confirm="Remove the backup schedule? No data is deleted.">Remove</button>{{end}}</div>
+  </form>
+</section>
+{{end}}
+{{end}}
+{{with .Destination}}
+<section class="stack-part" aria-labelledby="backup-destination-title" data-backup-destination>
+  <h2 id="backup-destination-title" class="ui-section-title">Destination</h2>
+  {{if .Unavailable}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Destination not readable" "Why" .Unavailable "Role" "alert")}}
   {{else}}
-  <section class="ui-panel variables-panel" aria-labelledby="backup-last-title">
-    <div class="variables-panel-header">
-      <div><h2 id="backup-last-title" class="stack-panel-title">Last backup</h2>
-        {{with .Schedule}}<p class="stack-help" data-backup-schedule>Runs the job <span class="stack-mono stack-break">{{.Job}}</span> daily at {{.Schedule.At}} ({{.Schedule.Zone}}).</p>{{else}}<p class="stack-help" data-backup-schedule>No backup is scheduled.</p>{{end}}
-      </div>
-      <div class="ui-actions">
-        <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-get="/web/stacks/{{.Stack}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">Refresh</button>
-        {{if and .Schedule .CanRun}}<button type="button" class="ui-button ui-button-primary ui-button-sm" data-backup-now hx-post="/web/stacks/{{.Stack}}/backups/run" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="this">Back up now</button>{{end}}
-      </div>
-    </div>
-    {{if .Schedule}}
-    <div class="stack-inset" data-backup-last>
-      {{with .Last}}
-      <div class="ui-meta">
-        <span><span class="ui-meta-l">Result</span>{{template "ui/state" (dict "Tone" $.Tone "Label" $.Label)}}</span>
-        <span><span class="ui-meta-l">Time</span><span class="relative-time"><time data-relative datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
-        <span><span class="ui-meta-l">Backup ID</span><span class="stack-mono stack-break">{{if .BackupID}}{{.BackupID}}{{else}}none: it did not start{{end}}</span></span>
-      </div>
-      {{if $.Why}}<p class="stack-help">{{$.Why}}</p>{{end}}
-      {{if and $.BlockedByUnsure $.CanOwn}}<p class="stack-help">An unresolved request holds later runs. Inspect the target, then mark it in <a href="/settings/webhooks#unresolved">unresolved requests</a>, and acknowledge it in History if it is listed there.</p>{{end}}
-      {{else}}<p class="stack-help">No run is recorded.</p>{{end}}
-      {{if .ConcernKind}}{{template "ui/alert-open" (dict "Level" (noticeLevel .ConcernTone .ConcernKind) "Role" "status" "Attr" (attr "data-backup-attention" ""))}}<b>{{.ConcernKind}}.</b> <span>{{.ConcernReason}}</span>{{template "ui/alert-end"}}{{end}}
-    </div>
-    {{end}}
-  </section>
-  {{if .CanOwn}}
-  <section class="ui-panel variables-panel" aria-labelledby="backup-schedule-title">
-    <div class="variables-panel-header"><div><h2 id="backup-schedule-title" class="stack-panel-title">Schedule</h2><p class="stack-help">Name one of the stack's manual jobs. Brine only knows whether it succeeded, not where or how data is kept: the job must write to a temporary name and rename it, and delete its own old backups. The job reads <code>BRINE_BACKUP_ID</code>.</p></div></div>
-    <form class="variables-add-form" hx-post="/web/stacks/{{.Stack}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">
-      <label class="ui-field"><span class="ui-label-text">Job</span><input class="ui-input ui-mono" name="job" required maxlength="256" value="{{.Job}}" list="backup-jobs" placeholder="backup"></label>
-      <datalist id="backup-jobs">{{range .Jobs}}<option value="{{.}}"></option>{{end}}</datalist>
-      <label class="ui-field"><span class="ui-label-text">Daily at</span><input class="ui-input" type="time" name="at" required value="{{.At}}"></label>
-      <label class="ui-field"><span class="ui-label-text">Time zone</span><input class="ui-input" name="zone" required maxlength="100" value="{{.Zone}}" placeholder="Europe/London"></label>
-      <label class="ui-field"><span class="ui-label-text">Attention after (hours)</span><input class="ui-input" type="number" name="max_age_hours" required min="1" max="8784" value="{{.MaxAge}}"></label>
-      <button class="ui-button ui-button-primary">Save schedule</button>
-      {{if .Schedule}}<button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/backups/remove" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" data-ask="Remove schedule" hx-confirm="Remove the backup schedule? No data is deleted.">Remove</button>{{end}}
-    </form>
-    <div class="variables-panel-footer stack-help">A run may start up to an hour late. One that does not run is recorded with the reason. A run with an unknown outcome is never sent again.</div>
-  </section>
+  {{if .Differs}}{{template "ui/alert" (dict "Level" "waiting" "Text" "Not what was chosen" "Why" .Differs "Role" "status" "Attr" (attr "data-destination-differs" ""))}}{{end}}
+  {{if .Values}}<dl class="ui-rows" data-destination-values>{{range $name, $value := .Values}}<div><dt class="stack-mono stack-break">{{$name}}</dt><dd class="stack-mono stack-break">{{$value}}</dd></div>{{end}}</dl>{{end}}
+  {{if or .Options .Chosen}}
+  <form hx-post="/web/stacks/{{.Stack}}/backups/destination" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="find button">
+    {{template "ui/row" (dict "For" "backup-destination" "Label" "Destination" "Help" "For a stack file with the restic or rclone block. Choosing sets variables and secret bindings of the stack; nothing is deployed.")}}<select class="ui-select" id="backup-destination" name="destination" aria-describedby="backup-destination-help">{{range .Options}}<option value="{{.Name}}"{{if eq .Name $.Destination.Chosen}} selected{{end}}>{{.Name}} — {{.Kind}}</option>{{end}}<option value=""{{if not .Chosen}} selected{{end}}>None</option></select><button class="ui-button ui-button-outline">Choose</button>{{template "ui/row-end"}}
+  </form>
+  {{range .Options}}{{$sets := partID "destination-sets" .Name}}<div data-destination-sets="{{.Name}}">{{template "ui/opens" (dict "ID" $sets "Text" (printf "What %s sets" .Name))}}<ul class="stack-help" id="{{$sets}}" hidden>
+    {{range $name, $value := .Values}}<li class="stack-break"><span class="stack-mono">{{$name}}</span> = <span class="stack-mono">{{$value}}</span></li>{{end}}
+    {{range .Secrets}}<li class="stack-break">Secret <span class="stack-mono">{{.Name}}</span>: {{.From}}</li>{{end}}
+  </ul></div>{{end}}
   {{end}}
+  {{if not .Options}}<p class="stack-none">No destinations <a class="ui-button ui-button-outline ui-button-sm" href="/settings/backup">Add in Settings</a></p>{{end}}
   {{end}}
+</section>
+{{end}}

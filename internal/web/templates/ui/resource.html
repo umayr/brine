@@ -1,37 +1,55 @@
-{{/* Shared by Networks & volumes, local and grouped. */ -}}
-{{define "resource-observations"}}
-{{if .}}{{range $index, $value := .}}{{if $index}}, {{end}}{{$value}}{{end}}{{else}}<span class="ui-cell-muted">None reported</span>{{end}}
-{{end}}
+{{/* ui/resource-lines: one host's networks and volumes, and what may be done to them. Data: web.networkList. A list the
+     host did not give is not readable, which is not the same as empty. */ -}}
+{{define "ui/resource-lines"}}{{$l := .}}
+{{if not .AttachmentsComplete}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Use not fully known" "On" (printf "on %s" .HostName) "Why" "Not every container could be read, so more of them may use what is listed." "Role" "status")}}{{end}}
+<section class="resource-lines" aria-labelledby="networks-{{.Host}}">
+  <h3 id="networks-{{.Host}}" class="ui-section-title">Networks{{if .Rows}} <span class="ui-section-count">{{len .Rows}}</span>{{end}}</h3>
+  {{if eq .Rows nil}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Networks not readable" "Role" "status")}}
+  {{else if not .Rows}}{{template "ui/empty" (dict "Icon" "network" "Title" "No networks")}}
+  {{else}}<ul class="ui-lines ui-lines-plain" aria-labelledby="networks-{{.Host}}">
+    <li class="ui-lines-head ui-lines-wide" aria-hidden="true"><span></span><span>Containers</span></li>
+    {{range .Rows}}{{$id := partID "net" $l.Host .Name}}
+    <li class="ui-lines-row ui-line" id="{{$id}}" data-row data-inventory-row data-network="{{.Name}}" data-search="{{.Search}}">
+      {{template "ui/opens-start" (dict "ID" (printf "%s-more" $id) "Row" true)}}<span class="ui-lines-says"><b>{{.Name}}</b>{{template "resource-use" .UsageSignal}}</span></button>
+      <span class="ui-lines-fig ui-lines-wide">{{join .Containers}}</span>
+      <span class="ui-lines-acts">{{if .Removable}}<form hx-post="/web/networks/remove" hx-target="#network-notice" hx-swap="innerHTML" hx-disabled-elt="find button" data-ask="Remove network" hx-confirm="Remove the network {{.Name}} from {{$l.HostName}}?{{if not .MadeByBrine}} Brine did not make it.{{end}}"{{if not .MadeByBrine}} data-ask-name="{{.Name}}"{{end}}>
+        <input type="hidden" name="host" value="{{$l.Host}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="confirm" value="">
+        <button type="submit" class="ui-button ui-button-ghost ui-button-xs" aria-label="Remove network {{.Name}}">Remove</button>
+      </form>{{end}}</span>
+      <div class="ui-lines-more" id="{{$id}}-more" hidden>{{template "resource-why" .UsageSignal}}<dl class="ui-lines-facts">
+        {{with .Containers}}<div class="ui-lines-phone"><dt>Containers</dt><dd>{{join .}}</dd></div>{{end}}
+        {{if .UsedBy}}<div><dt>Stack{{if gt (len .UsedBy) 1}}s{{end}}</dt><dd>{{range $i, $s := .UsedBy}}{{if $i}}, {{end}}<a href="/stacks/{{$s}}">{{$s}}</a>{{end}}</dd></div>{{end}}
+        {{if .External}}<div><dt>Named by</dt><dd>{{range $i, $s := .External}}{{if $i}}, {{end}}<a href="/stacks/{{$s}}">{{$s}}</a>{{end}}</dd></div>{{else if not $l.NamedKnown}}<div><dt>Named by</dt><dd>not known</dd></div>{{end}}
+        {{with .Subnets}}<div><dt>Subnet{{if gt (len .) 1}}s{{end}}</dt><dd class="ui-mono">{{join .}}</dd></div>{{end}}
+        {{template "resource-kind" .}}
+        <div><dt>ID</dt><dd class="ui-mono">{{shortID .ID}}</dd></div>
+        {{if .MadeByBrine}}<div><dt>Made by</dt><dd>Brine</dd></div>{{end}}
+        {{with or .Fixed (and $l.CanOwn $l.Off)}}<div><dt>Remove</dt><dd>{{.}}</dd></div>{{end}}
+      </dl></div>
+    </li>{{end}}
+  </ul>{{end}}
+</section>
+<section class="resource-lines" aria-labelledby="volumes-{{.Host}}">
+  <h3 id="volumes-{{.Host}}" class="ui-section-title">Volumes{{if .Volumes}} <span class="ui-section-count">{{len .Volumes}}</span>{{end}}</h3>
+  {{if eq .Volumes nil}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Volumes not readable" "Role" "status")}}
+  {{else if not .Volumes}}{{template "ui/empty" (dict "Icon" "hard-drive" "Title" "No volumes")}}
+  {{else}}<ul class="ui-lines ui-lines-plain" aria-labelledby="volumes-{{.Host}}">
+    <li class="ui-lines-head ui-lines-wide" aria-hidden="true"><span></span><span>Containers</span></li>
+    {{range .Volumes}}{{$id := partID "vol" $l.Host .Name}}
+    <li class="ui-lines-row ui-line" id="{{$id}}" data-row data-inventory-row data-search="{{volumeSearch .}}">
+      {{template "ui/opens-start" (dict "ID" (printf "%s-more" $id) "Row" true)}}<span class="ui-lines-says"><b>{{.Name}}</b>{{template "resource-use" .UsageSignal}}</span></button>
+      <span class="ui-lines-fig ui-lines-wide">{{join .Containers}}</span>
+      <div class="ui-lines-more" id="{{$id}}-more" hidden>{{template "resource-why" .UsageSignal}}<dl class="ui-lines-facts">
+        {{with .Containers}}<div class="ui-lines-phone"><dt>Containers</dt><dd>{{join .}}</dd></div>{{end}}
+        {{template "resource-kind" .}}
+      </dl></div>
+    </li>{{end}}
+  </ul>{{end}}
+</section>{{end}}
 
-{{define "resource-usage"}}
-{{if eq . "unavailable"}}{{template "ui/state" (dict "Tone" "unknown" "Label" "Unavailable")}}
-{{else if eq . "unused-candidate"}}{{template "ui/state" (dict "Tone" "warn" "Mark" "waiting" "Label" "Unused candidate")}}
-{{else}}<span class="ui-cell-muted">Not flagged</span>{{end}}
-{{end}}
-
-{{/* resource-networks: one host's networks and what may be done to them. Data:
-     web.networkList. */ -}}
-{{define "resource-networks"}}{{$l := .}}
-<table class="ui-table ui-table-cards inv-table lib-table" aria-label="Networks on {{.HostName}}">
-  <thead><tr><th scope="col">Network</th><th scope="col">Driver / scope</th><th scope="col">Subnets</th><th scope="col">Observed containers</th><th scope="col">Stacks</th><th scope="col">Usage signal</th><th scope="col" class="ui-cell-right"><span class="sr-only">Actions</span></th></tr></thead>
-  <tbody>{{range $l.Rows}}
-    <tr class="ui-row" data-row data-inventory-row data-network="{{.Name}}">
-      <th scope="row"><strong>{{.Name}}</strong><br><span class="ui-mono ui-cell-sub" title="{{.ID}}">{{shortID .ID}}</span>{{if .MadeByBrine}}<div class="ui-cell-sub">made by Brine</div>{{end}}</th>
-      <td class="ui-cell-muted" data-l="">{{if .Driver}}{{.Driver}}{{else}}Not reported{{end}} / {{if .Scope}}{{.Scope}}{{else}}Not reported{{end}}</td>
-      <td class="ui-cell-muted" data-l="Subnets">{{template "resource-observations" .Subnets}}</td>
-      <td class="ui-cell-muted" data-l="Containers">{{template "resource-observations" .Containers}}{{if not $l.AttachmentsComplete}} <span class="ui-cell-sub">may be incomplete</span>{{end}}</td>
-      <td class="ui-cell-muted" data-l="Stacks">{{range $i, $s := .UsedBy}}{{if $i}}, {{end}}<a href="/stacks/{{$s}}">{{$s}}</a>{{end}}{{range .External}}<div>names it: <a href="/stacks/{{.}}">{{.}}</a></div>{{end}}{{if not (or .UsedBy .External)}}{{if $l.NamedKnown}}None reported{{else}}Not known{{end}}{{end}}</td>
-      <td class="ui-cell-state">{{template "resource-usage" .UsageSignal}}</td>
-      <td class="ui-cell-right ui-cell-act">
-        {{if .Removable}}<form hx-post="/web/networks/remove" hx-target="#network-notice" hx-swap="innerHTML" hx-disabled-elt="find button" data-ask="Remove network" hx-confirm="Remove the network {{.Name}} from {{$l.HostName}}?{{if not .MadeByBrine}} Brine did not make it.{{end}}"{{if not .MadeByBrine}} data-ask-name="{{.Name}}"{{end}}>
-          <input type="hidden" name="host" value="{{$l.Host}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="confirm" value="">
-          <button type="submit" class="ui-button ui-button-ghost ui-button-xs inv-danger" aria-label="Remove network {{.Name}}">Remove</button>
-        </form>{{else if .Fixed}}<span class="ui-cell-sub">{{.Fixed}}</span>{{end}}
-      </td>
-    </tr>{{end}}
-  </tbody>
-</table>
-{{end}}
+{{define "resource-use"}}{{if eq . "unavailable"}} <span class="ui-word ui-word-unknown">use not known</span>{{else if eq . "unused-candidate"}} <span class="ui-word ui-word-waiting">probably unused</span>{{end}}{{end}}
+{{define "resource-why"}}{{if eq . "unavailable"}}<p>The engine did not say whether anything uses it.</p>{{else if eq . "unused-candidate"}}<p>The engine sees nothing that uses it now. That can change at any time, and it is not proof that removing it is safe.</p>{{end}}{{end}}
+{{define "resource-kind"}}{{with .Driver}}<div><dt>Driver</dt><dd>{{.}}</dd></div>{{end}}{{with .Scope}}<div><dt>Scope</dt><dd>{{.}}</dd></div>{{end}}{{end}}
 
 {{/* network-slot: where the dialog that makes a network opens. */ -}}
 {{define "network-slot"}}<div id="network-dialog-slot"></div><script src="/static/networks.js" defer></script>{{end}}

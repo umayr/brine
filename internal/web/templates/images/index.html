@@ -3,100 +3,34 @@
 {{define "title"}}Images — Brine{{end}}
 
 {{define "content"}}
-{{if .Groups}}{{template "images-grouped" .}}{{else}}
 <div class="inv" data-inventory-view="images">
-  <header class="ui-head">
-    <h1 id="image-inventory-title" class="sr-only" tabindex="-1">Images<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
-    <span class="ui-head-spacer"></span>
-    {{template "images-disk-link" .}}
-    {{if .CanOwn}}<button type="button" class="ui-button ui-button-outline" aria-label="Pull image" data-palette-action="Pull image" data-dialog-open="pull-modal">{{icon "download"}}<span>Pull</span></button>{{end}}
-  </header>
-
-  {{if .CanOwn}}{{template "images-pull-dialog" .}}{{end}}
-
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "image-action-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>Image removal could not be confirmed. Inventory may be stale; refresh and inspect before retrying.</span>{{template "ui/alert-buttons"}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/images" hx-target="#images-body" hx-swap="innerHTML" hx-sync="#images-body:replace">Refresh images</button>{{template "ui/alert-end"}}
-
-  <div class="ui-toolbar" data-inventory-controls="images-body" hidden>
+  <h1 id="image-inventory-title" class="sr-only" tabindex="-1">Images</h1>
+  <div class="ui-toolbar" data-inventory-controls="{{if .Groups}}images-groups{{else}}images-body{{end}}">
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search images</span><input type="search" data-inventory-search data-filter placeholder="Filter images" autocomplete="off">{{template "ui/kbd" "/"}}</label>
+    <span class="ui-grow"></span>
+    {{if .Groups}}{{template "inventory-live"}}{{end}}
+    <a class="ui-button ui-button-ghost" href="{{.At "/images/disk"}}">Disk usage</a>
+    {{if .CanOwn}}<button type="button" class="ui-button ui-button-outline" aria-label="Pull image" data-palette-action="Pull image" data-dialog-open="pull-modal">{{icon "download"}}<span>Pull</span></button>{{end}}
   </div>
-  <table class="ui-table ui-table-cards inv-table" aria-labelledby="image-inventory-title">
-    <thead>
-      <tr>
-        <th>Image</th>
-        <th>Used by</th>
-        <th>Size</th>
-        <th>Created</th>
-        <th class="ui-cell-right"><span class="sr-only">Actions</span></th>
-      </tr>
-    </thead>
-    <tbody
-      id="images-body"
-      hx-get="/web/images"
-      hx-trigger="load, refresh-images"
-      hx-swap="innerHTML"
-      hx-sync="#images-body:replace"
-      data-failed-template="images-request-error"
-    >
-      <tr>
-        <td colspan="5" class="ui-table-empty">
-          <span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span>
-          <span role="status">Loading images…</span>
-        </td>
-      </tr>
-    </tbody>
-  </table>
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "host-action-notice" "hidden" ""))}}<b data-notice-title></b> <span data-notice-text></span>{{template "ui/alert-end"}}
+  {{if .Groups}}<div id="images-groups" data-groups>
+    {{range .Groups}}{{template "ui/host-group" .}}{{end}}
+  </div>
+  {{else}}<div id="images-body" hx-get="/web/images" hx-trigger="load, inventory-refresh" hx-swap="innerHTML" hx-sync="#images-body:replace" data-failed-template="images-request-error">
+    {{template "ui/lines-wait" "images"}}
+  </div>
+  <template id="images-request-error">{{template "inventory-not-read" (dict "What" "Images" "URL" "/web/images" "Body" "images-body")}}</template>{{end}}
   <div class="inv-foot" data-inventory-result hidden>
     <p role="status" data-inventory-summary></p>
     <button type="button" class="ui-button ui-button-outline ui-button-sm" data-inventory-more hidden>Show more</button>
   </div>
-  <template id="images-loading"><tr><td colspan="5" class="ui-table-empty"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Loading images…</span></td></tr></template>
-  <template id="images-request-error"><tr><td colspan="5" class="ui-table-empty">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Images could not be loaded. Inventory is unavailable.</span>{{template "ui/alert-end"}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/images" hx-target="#images-body" hx-swap="innerHTML" hx-sync="#images-body:replace">Retry</button></td></tr></template>
 </div>
+{{if .CanOwn}}{{template "images-pull-dialog" .}}{{end}}
+<script src="/static/host-containers.js" defer></script>
+<script src="/static/host-images.js" defer></script>
 {{end}}
-<script>
-function clearPullCredentials() {
-  for (const id of ['pull-registry', 'pull-registry-user', 'pull-registry-password']) {
-    const input = document.getElementById(id);
-    if (input) input.value = '';
-  }
-}
-document.getElementById('pull-modal')?.addEventListener('close', clearPullCredentials);
-document.getElementById('pull-form')?.addEventListener('htmx:beforeSend', clearPullCredentials);
-
-document.getElementById('images-body')?.addEventListener('click', event => {
-  const button = event.target.closest('[data-remove-image]');
-  if (button) confirmAction('Remove image', `Remove ${button.closest('tr').dataset.name}?`, () => removeImage(button.dataset.removeImage));
-});
-function removeImage(id) {
-  fetch(`/api/images/${id}`, { method: 'DELETE', headers: brineHeaders() })
-    .then(res => {
-      if (res.ok) {
-        const body = document.getElementById('images-body');
-        body.innerHTML = document.getElementById('images-loading').innerHTML;
-        htmx.trigger(body, 'refresh-images');
-        showToast('Image removed', 'success');
-      } else if (res.status >= 400 && res.status < 500) {
-        // A refusal: nothing was removed, and the answer says why.
-        return res.json().then(body => imageNotRemoved('Not removed', body.error), () => imageNotRemoved());
-      } else {
-        imageNotRemoved();
-      }
-    })
-    .catch(() => imageNotRemoved());
-}
-function imageNotRemoved(title, text) {
-  const banner = document.getElementById('image-action-uncertain');
-  banner.querySelector('[data-notice-title]').textContent = title || 'Not confirmed';
-  banner.querySelector('[data-notice-text]').textContent = text || 'Image removal could not be confirmed. Inventory may be stale; refresh and inspect before retrying.';
-  banner.hidden = false;
-}
-</script>
-{{end}}
-
-{{define "images-disk-link"}}<a class="ui-button ui-button-ghost" href="{{.At "/images/disk"}}">Disk usage</a>{{end}}
 
 {{define "images-pull-dialog"}}
-  <!-- Pull modal -->
   <dialog id="pull-modal" class="ui-dialog" aria-labelledby="pull-modal-title">
     <div class="ui-dialog-panel">
       <h3 id="pull-modal-title" class="ui-dialog-title">Pull image</h3>
@@ -111,8 +45,7 @@ function imageNotRemoved(title, text) {
         {{if .PullHosts}}
         <div class="ui-field">
           <label class="ui-label" for="pull-host"><span class="ui-label-text">Host</span></label>
-          <select id="pull-host" class="ui-select" data-pull-host aria-describedby="pull-host-note">{{range .PullHosts}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}{{if .Why}} disabled{{end}}>{{.Name}}{{if .Why}} · {{.Why}}{{end}}</option>{{end}}</select>
-          <p id="pull-host-note" class="ui-dialog-text">Hosts that are read-only, not answering or of unknown access can't pull; they are listed with the reason.</p>
+          <select id="pull-host" class="ui-select" data-pull-host>{{range .PullHosts}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}{{if .Why}} disabled{{end}}>{{.Name}}{{if .Why}} · {{.Why}}{{end}}</option>{{end}}</select>
         </div>
         {{end}}
         <div class="ui-field">
@@ -120,9 +53,9 @@ function imageNotRemoved(title, text) {
           <input id="pull-ref" type="text" name="ref" class="ui-input" placeholder="nginx:alpine" required>
         </div>
         {{if and .CSRF (or .RegistryCredentials .PullHosts)}}
-        <details class="inv-pull-creds" data-pull-creds data-pull-creds-local="{{if .RegistryCredentials}}yes{{else}}no{{end}}">
-          <summary>Private registry credentials</summary>
-          <p class="ui-dialog-text">Optional, for this pull only. Use a trusted registry host matching the image reference. Credentials go to the engine of the selected host and are not saved by Brine.</p>
+        <div class="inv-pull-creds" data-pull-creds data-pull-creds-local="{{if .RegistryCredentials}}yes{{else}}no{{end}}">
+        {{template "ui/opens" (dict "ID" "pull-credentials" "Text" "Private registry")}}
+        <div id="pull-credentials" hidden>
           <div class="ui-field">
             <label class="ui-label" for="pull-registry"><span class="ui-label-text">Registry host</span></label>
             <input id="pull-registry" type="text" name="registry" class="ui-input" placeholder="registry.example.com:443" maxlength="259" spellcheck="false">
@@ -132,10 +65,10 @@ function imageNotRemoved(title, text) {
             <input id="pull-registry-user" type="text" name="registry_user" class="ui-input" maxlength="256" spellcheck="false">
           </div>
           <div class="ui-field">
-            <label class="ui-label" for="pull-registry-password"><span class="ui-label-text">Registry password or token</span></label>
+            <label class="ui-label" for="pull-registry-password"><span class="ui-label-text">Registry password or token</span> <span class="ui-label-hint">Not saved</span></label>
             <input id="pull-registry-password" type="password" name="registry_password" class="ui-input" autocomplete="new-password" maxlength="4096">
           </div>
-        </details>
+        </div></div>
         {{end}}
         <div class="ui-dialog-actions">
           <button class="ui-button ui-button-ghost" type="button" data-dialog-close>Cancel</button>
@@ -146,36 +79,4 @@ function imageNotRemoved(title, text) {
     </div>
     <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>
   </dialog>
-
-{{end}}
-
-{{define "images-grouped"}}
-<div class="inv" data-inventory-view="images">
-  <header class="ui-head">
-    <h1 id="image-inventory-title" class="sr-only" tabindex="-1">Images<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
-    <span class="ui-head-spacer"></span>
-    {{template "images-disk-link" .}}
-    {{if .CanOwn}}<button type="button" class="ui-button ui-button-outline" aria-label="Pull image" data-palette-action="Pull image" data-dialog-open="pull-modal">{{icon "download"}}<span>Pull</span></button>{{end}}
-  </header>
-  {{if .CanOwn}}{{template "images-pull-dialog" .}}{{end}}
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "host-action-notice" "hidden" ""))}}<b data-notice-title></b> <span data-notice-text></span>{{template "ui/alert-end"}}
-  <div class="ui-toolbar" data-inventory-controls="images-groups">
-    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search images</span><input type="search" data-inventory-search data-filter placeholder="Filter images" autocomplete="off">{{template "ui/kbd" "/"}}</label>
-    <form method="get" action="/images" class="ui-host-select">
-      <select class="ui-select" name="host" aria-label="Host" data-submits>{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
-      <noscript><button type="submit" class="ui-button ui-button-outline ui-button-sm">Show</button></noscript>
-    </form>
-    <span class="ui-grow"></span>
-    <button type="button" class="ui-live" data-live title="Refresh now"><span class="ui-live-pulse" aria-hidden="true"></span><span data-live-label>Live</span></button>
-  </div>
-  <div id="images-groups" class="inv-groups" data-groups>
-    {{range .Groups}}{{template "ui/host-group" .}}{{end}}
-  </div>
-  <div class="inv-foot" data-inventory-result hidden>
-    <p role="status" data-inventory-summary></p>
-    <button type="button" class="ui-button ui-button-outline ui-button-sm" data-inventory-more hidden>Show more</button>
-  </div>
-</div>
-<script src="/static/host-containers.js" defer></script>
-<script src="/static/host-images.js" defer></script>
 {{end}}

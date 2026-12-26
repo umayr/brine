@@ -1,6 +1,9 @@
 package web
 
 import (
+	"cmp"
+	"strings"
+
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/store"
 )
@@ -15,6 +18,14 @@ func (h *stackPages) autoStatusOf(stack *store.Stack) *autoStatus {
 		return &autoStatus{*last}
 	}
 	return nil
+}
+
+// Why is the reason in words, or as it was given.
+func (s autoStatus) Why() string {
+	if s.Reason == "" {
+		return ""
+	}
+	return cmp.Or(refusalSentences[s.Reason], strings.TrimSuffix(sentence(strings.ReplaceAll(s.Reason, "_", " ")), ".")+".")
 }
 
 // Label and Tone are the state in the pages' words.

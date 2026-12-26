@@ -1,0 +1,10 @@
+{{/* A list whose rows read as the stack page's do. The list is a .ui-lines (.ui-lines-plain where its rows have no mark),
+     with --lines-figs as the tracks of its figures; a row is a .ui-lines-row.ui-line of, in order, a ui/mark, a
+     ui/opens-start with Row around a .ui-lines-says, .ui-lines-fig figures, .ui-lines-acts and the .ui-lines-more it
+     opens. In .ui-lines-acts a ghost button comes with the pointer, the keyboard or a tap on the row; an outline one
+     stands, for the one thing that mends what is broken.
+     ui/lines-wait stands where the rows will be. Data: what is read, for a screen reader. */ -}}
+{{define "ui/lines-wait"}}<div class="ui-lines-wait"><span class="sr-only" role="status">Loading {{.}}</span><span class="ui-skeleton"></span><span class="ui-skeleton"></span><span class="ui-skeleton"></span><span class="ui-skeleton"></span><span class="ui-skeleton"></span><span class="ui-skeleton"></span></div>{{end}}
+{{define "inventory-live"}}<button type="button" class="ui-live" data-live title="Refresh now"><span class="ui-live-pulse" aria-hidden="true"></span><span data-live-label>Live</span></button>{{end}}
+{{/* A list that could not be read: What, URL and Body to read it again into, and the reason where there is one. */ -}}
+{{define "inventory-not-read"}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}{{if .Why}}{{template "ui/opens" (dict "ID" (printf "%s-why" .Body) "Text" (printf "%s not readable" .What))}}{{else}}<b>{{.What}} not readable</b>{{end}}{{template "ui/alert-buttons"}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="{{.URL}}" hx-target="#{{.Body}}" hx-swap="innerHTML" hx-sync="#{{.Body}}:replace">Retry</button>{{if .Why}}{{template "ui/alert-more" (printf "%s-why" .Body)}}<p>{{.Why}}</p>{{end}}{{template "ui/alert-end"}}{{end}}

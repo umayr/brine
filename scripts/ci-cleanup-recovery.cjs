@@ -116,22 +116,22 @@ async function main() {
       await review.locator('input[name="confirm"]').fill(name);
     }
     await review.locator('[data-host-apply-button]').click();
-    const record = review.locator('[data-host-final] [data-host-record]');
-    await record.filter({ hasText: /Succeeded|Failed|Unknown|Cancelled/ }).waitFor({ state: 'visible', timeout: 120000 });
+    const record = page.locator('#stack-deploy [data-host-record]:is([data-level="done"], [data-level="wrong"])');
+    await record.waitFor({ state: 'visible', timeout: 120000 });
     await sleep(2000); // a retry, if there were one, would have been sent by now
     assert.equal(posts, 1, 'unexpected retry');
     page.off('request', listener);
-    const outcome = await record.innerText();
-    const failed = /Failed/.test(outcome);
+    const outcome = await record.textContent();
+    const failed = await record.getAttribute('data-level') === 'wrong';
     const keptNetwork = /network[^\n]*\bkept\b/i.test(outcome);
     assert.equal(docker('ps', '-aq', '--filter', `id=${ids[0]}`), '', `${action} service container retained: ${outcome.slice(-2000)}`);
     assert.ok(dockerMaybe('volume', 'inspect', volume), 'volume not retained');
     if (index) {
       // Teardown removes the stack's own network, and no data unless asked.
-      assert.ok(/Succeeded/.test(outcome), `teardown did not succeed: ${outcome.slice(-2000)}`);
+      assert.ok(!failed, `teardown did not succeed: ${outcome.slice(-2000)}`);
       assert.equal(dockerMaybe('network', 'inspect', network), null, 'the network was left behind');
     } else {
-      assert.ok(failed || (/Succeeded/.test(outcome) && keptNetwork), `down reported neither a failure nor a kept network: ${outcome.slice(-2000)}`);
+      assert.ok(failed || keptNetwork, `down reported neither a failure nor a kept network: ${outcome.slice(-2000)}`);
       assert.ok(dockerMaybe('network', 'inspect', network), 'original network not retained');
     }
     console.log(`${action}: ${failed ? 'reported failed' : 'succeeded'}; service removed, volume retained, network ${index ? 'removed' : 'retained'}`);

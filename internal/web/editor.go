@@ -26,15 +26,10 @@ import (
 )
 
 // editorPages change a stack's files, here and with its Git remote.
-type editorPages struct {
-	*Handler
-	schemas schemaCache
-}
+type editorPages struct{ *Handler }
 
 func (h *editorPages) routes(r router) {
 	r.short.Get("/stacks/{name}/edit", h.stackEditor)
-	// What the editor knows of the schema version that a file amends.
-	r.short.Get("/web/editor/schema", h.editorSchema)
 	r.short.Put("/web/stacks/{name}", h.stackUpdate)
 	r.short.Post("/web/stacks/{name}/validate", h.stackValidate)
 	r.short.Post("/web/stacks/{name}/validate/saved", h.stackValidateSaved)
@@ -409,9 +404,9 @@ func (h *editorPages) validateCopy(ctx context.Context, stack *store.Stack, file
 	var copied *dill.Copy
 	var err error
 	if text == nil {
-		copied, err = h.Agent.Dill().Copy(stack.PklPath)
+		copied, err = h.Agent.Dill().Copy(ctx, stack.PklPath)
 	} else {
-		copied, err = h.repositories.draftCopy(stack, file)
+		copied, err = h.repositories.draftCopy(ctx, stack, file)
 	}
 	release()
 	if err != nil {

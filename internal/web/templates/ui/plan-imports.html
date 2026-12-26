@@ -1,0 +1,6 @@
+{{/* ui/plan-imports: the files a plan's recipe imports, by their path from the
+stack's folder. Imports, ImportsUnknown. */ -}}
+{{define "ui/plan-imports"}}{{if .ImportsUnknown}}<p class="stack-help" data-host-imports-unknown>The files the recipe imports could not be listed.</p>
+{{else if .Imports}}<details class="stack-help" data-host-imports><summary>{{len .Imports}} file{{if ne (len .Imports) 1}}s{{end}}</summary>
+  <ul>{{range .Imports}}<li class="stack-mono stack-break">{{.}}</li>{{end}}</ul>
+</details>{{end}}{{end}}

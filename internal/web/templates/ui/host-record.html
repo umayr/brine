@@ -1,53 +1,56 @@
-{{/* ui/host-record: one deploy request to a host, as hostRecordView. */ -}}
-{{define "ui/host-record"}}<section class="stack-host-record ui-panel" data-host-record{{if .RolledBack}} data-rolled-back="{{.RolledBack}}"{{end}} id="host-record-{{.RequestID}}"
-  {{if .Poll}}hx-get="/web/stacks/{{.Stack}}/host/status?request={{.RequestID}}" hx-trigger="every 3s" hx-swap="outerHTML" hx-sync="this:drop"{{end}}>
-  {{if and (not .Compact) (or (eq .Tone "err") (eq .Tone "warn") (eq .Tone "unknown"))}}{{template "ui/alert-open" (dict "Level" (noticeLevel .Tone .Label))}}<b data-host-outcome>{{.Words}}</b>{{with .Why}} <span class="stack-break">{{.}}</span>{{end}}{{template "ui/alert-end"}}{{end}}
-  <div class="stack-plan-head">
-    {{if eq .Tone "ok"}}<span class="sr-only" data-host-outcome>{{.Label}}</span>{{template "ui/okline" .Done}}
-    {{else if not (or (eq .Tone "err") (eq .Tone "warn") (eq .Tone "unknown"))}}<span data-host-outcome>{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}</span>
-    {{else if .Compact}}<span data-host-outcome>{{template "ui/state" (dict "Tone" .Tone "Label" .Words)}}</span>{{end}}
-    <span class="ui-cell-sub stack-break">{{if not (and .Compact (or (eq .Tone "err") (eq .Tone "warn") (eq .Tone "unknown")))}}{{.Action}}{{end}}{{if .Job}} {{.Job}}{{end}}{{if .Retry}} · retry{{end}}</span>
-    <span class="ui-cell-sub stack-mono" title="Request ID">{{printf "%.8s" .RequestID}}</span>
-    <span class="ui-cell-sub">{{.HostName}}</span>
-    {{with .Actor}}<span class="ui-cell-sub stack-break" data-host-actor>by {{.}}{{with $.PlannedBy}}, planned by {{.}}{{end}}</span>{{end}}
-    <span class="ui-grow"></span>
-    <span class="ui-cell-sub"><span class="relative-time"><time data-relative datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
-    {{if .Compact}}{{if .CanGoBack}}{{template "ui/host-go-back" .}}{{end}}
-    <button type="button" class="ui-button ui-button-ghost ui-button-xs" data-opens aria-expanded="false" aria-controls="host-details-{{.RequestID}}">Details<span class="sr-only"> of request {{printf "%.8s" .RequestID}}</span></button>{{end}}
-  </div>
-  {{if .Unavailable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span data-host-unanswered>{{if eq .Course.State "checking"}}<b>Connection lost, checking.</b> {{.Unavailable}}{{else}}Status unavailable just now: {{.Unavailable}} What is shown is the last answer Brine saved.{{end}}</span>{{template "ui/alert-end"}}{{end}}
-  {{if .Cancelling}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>Cancel was requested. The host may still be running; this page keeps reading its record.</span>{{template "ui/alert-end"}}{{end}}
-  {{if .Restored}}{{template "ui/alert-open" (dict "Level" "waiting" "Attr" (attr "data-host-restored" ""))}}<span class="stack-break">{{.Restored}}</span>{{template "ui/alert-end"}}{{end}}
-  {{range .SaveNotes}}{{template "ui/alert-open" (dict "Level" "wrong" "Attr" (attr "data-host-save-note" ""))}}<span class="stack-break">{{.}}</span>{{template "ui/alert-end"}}{{end}}
-  {{range .RemovalNotes}}{{template "ui/alert-open" (dict "Level" "wrong" "Attr" (attr "data-host-removal-note" ""))}}<span class="stack-break">{{.}}</span>{{template "ui/alert-end"}}{{end}}
-  {{with .NoRollback}}{{template "ui/alert-open" (dict "Level" "wrong" "Attr" (attr "data-host-no-rollback" ""))}}<span class="stack-break">{{.}}</span>{{template "ui/alert-end"}}{{end}}
-  <div class="stack-host-record-body" id="host-details-{{.RequestID}}"{{if .Compact}} hidden{{end}}>
-  {{if .Changes}}<ul class="stack-help stack-break" data-host-changes>{{range .Changes}}<li>{{.}}</li>{{end}}</ul>{{end}}
-  {{if and .Compact .Why}}<p class="stack-help stack-break">{{.Why}}</p>{{end}}
-  {{if and .Course.Reason (ne .Course.Reason .Why)}}<p class="stack-help stack-break" data-host-cause>{{.Course.Reason}}</p>{{end}}
-  {{if .Course.Steps}}{{template "ui/deploy-steps" .Course}}{{end}}
-  {{if .Reason}}<p class="stack-help">Reason reported: <span class="stack-mono">{{.Reason}}</span></p>{{end}}
-  {{if .Note}}<p class="stack-help">{{.Note}}</p>{{end}}
-  {{if .Checks}}<div class="ui-diff" data-host-record-checks>{{template "ui/host-checks" .Checks}}</div>{{else if .Detail}}<p class="stack-help stack-break">{{.Detail}}</p>{{end}}
-  {{if .TakeOver}}<p class="stack-help">Taken over from outside Brine.</p>{{end}}
-  {{if .Fallback}}<p class="stack-help">{{.Fallback}}</p>{{end}}
-  {{if .Acknowledged}}<p class="stack-help">Acknowledged: someone inspected the host. The outcome stays unknown.</p>{{end}}
-  {{if .Resources}}<table class="ui-table ui-table-sm"><thead><tr><th>Resource</th><th class="stack-nowrap">Action</th><th class="stack-nowrap">State</th></tr></thead><tbody>
-    {{range .Resources}}<tr{{if eq .Kind "snapshot"}} data-snapshot-result="{{.State}}"{{end}}><td class="stack-break">{{.Kind}} {{.Name}}</td><td class="stack-nowrap">{{.Verb}}</td><td><span class="stack-nowrap">{{if eq .State "kept"}}kept{{else}}{{.State}}{{end}}</span>{{if .Reason}} · <span class="stack-mono stack-break">{{.Reason}}</span>{{end}}</td></tr>
-    {{if or .Detail (eq .State "kept")}}<tr class="stack-host-detail"><td colspan="3" class="stack-help stack-break">{{if and (eq .State "kept") (not (and (eq .Kind "snapshot") (eq .Verb "remove")))}}Left in place on purpose, not a failure.{{end}}{{if .Detail}} {{.Detail}}{{end}}</td></tr>{{end}}{{end}}
-  </tbody></table>{{end}}
-  {{with .KeptImages}}<p class="stack-help" data-host-kept-images>{{.}} image{{if ne . 1}}s{{end}} kept on purpose.</p>{{end}}
-  {{range .Output}}{{if .Unavailable}}<p class="stack-help" data-host-output>The output of {{.Of}} could not be read.</p>{{else if .Lines}}<div class="ui-field-caption">Last output of {{.Of}}</div>
-  <pre class="ui-log" data-host-output tabindex="0" aria-label="Last output of {{.Of}}">{{range .Lines}}{{.}}
-{{end}}</pre>{{end}}{{end}}
-  {{if .GoBackMissing}}<p class="stack-help stack-break" data-host-no-go-back>Cannot go back to this version: {{.GoBackMissing}}.</p>{{end}}
-  <div class="ui-actions">
-    {{if and .CanGoBack (not .Compact)}}{{template "ui/host-go-back" .}}{{end}}
-    {{if .CanCancel}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{.Stack}}/host/cancel" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-record]" hx-swap="outerHTML">Cancel</button>{{end}}
-    {{if .CanFence}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{.Stack}}/host/fence" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-record]" hx-swap="outerHTML" data-ask="It never arrived" hx-confirm="Make the host refuse this request ID from now on? Do this only if the host has no record of it. If it was already running, nothing changes.">It never arrived</button>{{end}}
-    {{if .CanAcknowledge}}<button type="button" class="ui-button ui-button-primary ui-button-sm" hx-post="/web/stacks/{{.Stack}}/host/acknowledge" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-record]" hx-swap="outerHTML" data-ask="{{if .ConfirmStopped}}The command is no longer running{{else}}I inspected the host{{end}}" hx-confirm="{{if .ConfirmStopped}}Confirm that the command is no longer running on {{.HostName}}. A leftover one may be stopped by the next deploy. The outcome stays unknown, and this accepts no data.{{else}}Confirm that you inspected {{.HostName}} and its engine. The outcome stays unknown; the stack can be deployed again.{{end}}">{{if .ConfirmStopped}}The command is no longer running{{else}}I inspected the host{{end}}</button>{{end}}
-    <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-get="/web/stacks/{{.Stack}}/host/status?request={{.RequestID}}" hx-target="closest [data-host-record]" hx-swap="outerHTML" hx-sync="this:drop">{{if and .Compact .Course.Wrote}}Last output{{else}}Read status again{{end}}</button>
-  </div>
+{{/* ui/host-record: one request to a host, as hostRecordView: a line that says how it goes or how it ended, and what the
+     line opens to. It reads itself again while it is not settled (host-deploy.js). */ -}}
+{{define "ui/host-record"}}{{$id := .ID}}{{$at := printf "/web/stacks/%s/host" .Stack}}{{$ask := printf "request=%s" .RequestID}}{{if .In}}{{$ask = printf "%s&in=%s" $ask .In}}{{end}}<section class="stack-record" id="{{$id}}" tabindex="-1" aria-label="Request {{printf "%.8s" .RequestID}}"
+  data-host-record="{{.RequestID}}" data-level="{{.Level}}" data-words="{{.Words}}"{{with .Blocks}} data-blocks="{{.}}"{{end}}
+  hx-get="{{$at}}/status?{{$ask}}" hx-trigger="brine:ask{{if .Ask}}, load{{end}}{{if .Poll}}, every 3s{{end}}" hx-swap="outerHTML" hx-sync="this:drop">
+  {{- if .Row}}<div class="stack-record-row ui-line">{{template "ui/mark" (dict "Kind" .Level "Label" (levelName .Level))}}
+    {{- template "ui/opens-start" (dict "ID" (printf "%s-more" $id) "Row" true)}}<span class="stack-record-says"><b data-host-outcome>{{.Words}}</b>{{with .OnHost}} <i>on {{.}}</i>{{end}} <small>{{with .Actor}}<span data-host-actor>{{.}}</span> {{end}}{{template "ui/time" (stamp .At)}}</small></span></button>
+    {{- if .CanGoBack}}{{template "ui/host-go-back" .}}{{end}}</div>
+  {{- else}}{{template "ui/alert-open" (dict "Level" .Level)}}{{template "ui/opens-start" (dict "ID" (printf "%s-more" $id) "Attr" (attr "id" (printf "%s-line" $id)))}}<span><b data-host-outcome>{{.Words}}</b>{{with .Clock}} <time class="stack-record-clock"{{if not $.Began.IsZero}} data-clock="{{$.Seconds}}"{{end}}>{{.}}</time>{{end}}</span></button>{{if .In}}<small>{{template "ui/time" (stamp .At)}}</small>{{end}}
+    {{- template "ui/alert-buttons"}}
+    {{- if .CanCancel}}<button type="button" id="{{$id}}-cancel" class="ui-button ui-button-outline ui-button-sm" hx-post="{{$at}}/cancel?{{$ask}}" hx-vals='{"request":"{{.RequestID}}"}' hx-target="#{{$id}}" hx-swap="outerHTML" hx-sync="#{{$id}}:replace" hx-disabled-elt="this">Cancel</button>
+    {{- else if eq .Level "unknown"}}<button type="button" id="{{$id}}-ask" class="ui-button ui-button-outline ui-button-sm" hx-get="{{$at}}/status?{{$ask}}" hx-target="#{{$id}}" hx-swap="outerHTML" hx-sync="#{{$id}}:replace" hx-disabled-elt="this">Ask again</button>
+    {{- else if and (eq .Level "wrong") .Course.Reported}}<a class="ui-button ui-button-outline ui-button-sm" href="/stacks/{{.Stack}}?tab=logs" data-open-logs="">Logs</a>{{end}}
+    {{- template "ui/alert-end"}}{{end}}
+  <div class="stack-record-more" id="{{$id}}-more" hidden>
+    {{with .Why}}<p class="stack-break" data-host-why>{{.}}</p>{{end}}
+    {{- with .Course.Reason}}<p class="stack-break" data-host-cause>{{.}}</p>{{end}}
+    {{- with .Restored}}<p class="stack-break" data-host-restored>{{.}}</p>{{end}}
+    {{- range .SaveNotes}}<p class="stack-break" data-host-save-note>{{.}}</p>{{end}}
+    {{- range .RemovalNotes}}<p class="stack-break" data-host-removal-note>{{.}}</p>{{end}}
+    {{- with .NoRollback}}<p class="stack-break" data-host-no-rollback>{{.}}</p>{{end}}
+    {{- if .Acknowledged}}<p>Someone inspected the host, so the stack can be deployed again. The outcome stays unknown.</p>{{end}}
+    {{- if or .CanAcknowledge .CanFence}}<div class="ui-actions">
+      {{- if .CanAcknowledge}}<button type="button" id="{{$id}}-unblock" class="ui-button ui-button-outline ui-button-sm" hx-post="{{$at}}/acknowledge?{{$ask}}" hx-vals='{"request":"{{.RequestID}}"}' hx-target="#{{$id}}" hx-swap="outerHTML" hx-sync="#{{$id}}:replace" data-ask="Unblock this stack" hx-confirm="{{if .ConfirmStopped}}Confirm that the command is no longer running on {{.HostName}}. A leftover one may be stopped by the next deploy. The outcome stays unknown, and this accepts no data.{{else}}Confirm that you inspected {{.HostName}} and its engine. The outcome stays unknown; the stack can be deployed again.{{end}}">Unblock this stack</button>{{end}}
+      {{- if .CanFence}}<button type="button" id="{{$id}}-fence" class="ui-button ui-button-outline ui-button-sm" hx-post="{{$at}}/fence?{{$ask}}" hx-vals='{"request":"{{.RequestID}}"}' hx-target="#{{$id}}" hx-swap="outerHTML" hx-sync="#{{$id}}:replace" data-ask="Mark as not received" hx-confirm="Make {{.HostName}} refuse this request from now on? Do this only if the host has no record of it. If it was already running, nothing changes.">Mark as not received</button>{{end}}</div>{{end}}
+    {{- if .ReadOutput}}<div data-host-outputs hx-get="{{$at}}/status?{{$ask}}" hx-trigger="intersect once" hx-select="#{{$id}} [data-host-outputs]" hx-target="this" hx-swap="outerHTML" hx-sync="this"><p class="stack-help" role="status">Reading the last output…</p></div>
+    {{- else if .Output}}<div data-host-outputs>{{range .Output}}{{if .Unavailable}}<p class="stack-help" data-host-output>The output of {{.Of}} could not be read.</p>{{else if .Lines}}<pre class="ui-log" data-host-output tabindex="0" aria-label="Last output of {{.Of}}">{{range .Lines}}{{.}}
+{{end}}</pre>{{end}}{{end}}</div>{{end}}
+    {{- if or .Course.Reported (eq .Level "running")}}{{template "ui/deploy-steps" .Course}}{{end}}
+    {{- if .Checks}}<div class="ui-diff" data-host-record-checks>{{template "ui/host-checks" .Checks}}</div>{{end}}
+    {{- if and .In .Changes}}<ul class="stack-help stack-break" data-host-changes>{{range .Changes}}<li>{{.}}</li>{{end}}</ul>{{end}}
+    {{- with .Plan}}{{template "ui/plan-diff" .}}{{end}}
+    {{- with .Fallback}}<p class="stack-help">{{.}}</p>{{end}}
+    {{- if .GoBackMissing}}<p class="stack-help stack-break" data-host-no-go-back>Cannot go back to this version: {{.GoBackMissing}}.</p>{{end}}
+    <div data-host-lines{{if not .Follows}} hidden{{end}}>{{template "ui/opens" (dict "ID" (printf "%s-lines" $id) "Text" "Output")}}<pre class="ui-log" id="{{$id}}-lines" data-host-log tabindex="0" aria-label="Output" hidden></pre></div>
+    <div>{{template "ui/opens" (dict "ID" (printf "%s-said" $id) "Text" "What the host said")}}
+    <div class="stack-record-said" id="{{$id}}-said" hidden>
+      <dl class="stack-row-facts">
+        <div><dt>Result</dt><dd class="stack-mono">{{or .Outcome "none yet"}}</dd></div>
+        {{- with or .Reason .Course.Cause}}<div><dt>Reason</dt><dd class="stack-mono">{{.}}</dd></div>{{end}}
+        <div><dt>Request</dt><dd class="stack-mono" title="{{.RequestID}}">{{printf "%.8s" .RequestID}}</dd></div>
+        <div><dt>Target</dt><dd>{{.HostName}}</dd></div>
+        <div><dt>Sent</dt><dd>{{with .Actor}}by <span{{if not $.Row}} data-host-actor{{end}}>{{.}}</span>{{with $.PlannedBy}}, planned by {{.}}{{end}}, {{end}}{{template "ui/time" (stamp .At)}}</dd></div>
+        {{- if .Retry}}<div><dt>Retry</dt><dd>of a job that may already have run</dd></div>{{end}}
+        {{- if .TakeOver}}<div><dt>Taken over</dt><dd>from outside Brine</dd></div>{{end}}
+        {{- with .KeptImages}}<div><dt>Kept images</dt><dd data-host-kept-images>{{.}}, on purpose</dd></div>{{end}}
+      </dl>
+      {{- if and .Detail (not .Checks)}}<p class="stack-break">{{.Detail}}</p>{{end}}
+      {{- if .Resources}}<table class="ui-table ui-table-sm"><thead><tr><th>Resource</th><th class="stack-nowrap">Action</th><th class="stack-nowrap">State</th></tr></thead><tbody>
+        {{range .Resources}}<tr{{if eq .Kind "snapshot"}} data-snapshot-result="{{.State}}"{{end}}><td class="stack-break">{{.Kind}} {{.Name}}</td><td class="stack-nowrap">{{.Verb}}</td><td><span class="stack-nowrap">{{.State}}</span>{{if .Reason}} · <span class="stack-mono stack-break">{{.Reason}}</span>{{end}}</td></tr>
+        {{if or .Detail (eq .State "kept")}}<tr class="stack-host-detail"><td colspan="3" class="stack-help stack-break">{{if and (eq .State "kept") (not (and (eq .Kind "snapshot") (eq .Verb "remove")))}}Left in place on purpose, not a failure.{{end}}{{if .Detail}} {{.Detail}}{{end}}</td></tr>{{end}}{{end}}
+      </tbody></table>{{end}}
+    </div></div>
   </div>
 </section>{{end}}
-{{define "ui/host-go-back"}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-host-plan-button data-host-go-back-button aria-label="Go back to {{.GoBackName}}, request {{printf "%.8s" .RequestID}}" hx-post="/web/stacks/{{.Stack}}/host/plan" hx-vals='{"action":"up","goback":"{{.RequestID}}"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "history"}}<span class="stack-break">Go back to {{.GoBackName}}</span></button>{{end}}
+{{define "ui/host-go-back"}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-host-plan-button data-host-go-back-button aria-label="Go back to {{.GoBackName}}, request {{printf "%.8s" .RequestID}}" hx-post="/web/stacks/{{.Stack}}/host/plan" hx-vals='{"action":"up","goback":"{{.RequestID}}"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "history"}}<span>Go back{{if ne .GoBackName "this version"}}<span class="stack-record-to"> to {{.GoBackName}}</span>{{end}}</span></button>{{end}}

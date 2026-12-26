@@ -9,7 +9,7 @@
        {{template "ui/alert-buttons"}}<button …>Logs</button>{{template "ui/alert-more" "why"}}…{{template "ui/alert-end"}}
      ui/alert-more without an ID shows what follows from the start. */ -}}
 {{define "ui/alert"}}{{template "ui/alert-open" .}}{{template "ui/alert-head" .}}
-{{- if .Actions}}{{template "ui/alert-buttons"}}{{range $i, $a := .Actions}}<a class="ui-button ui-button-sm {{if $i}}ui-button-ghost{{else}}ui-button-outline{{end}}" href="{{$a.Href}}"{{if $a.Aria}} aria-label="{{$a.Aria}}"{{end}}>{{$a.Label}}</a>{{end}}{{end}}
+{{- if .Actions}}{{template "ui/alert-buttons"}}{{range $i, $a := .Actions}}<a class="ui-button ui-button-sm {{if $i}}ui-button-ghost{{else}}ui-button-outline{{end}}" href="{{$a.Href}}"{{if $a.Plan}} data-press="plan"{{end}}{{if $a.Aria}} aria-label="{{$a.Aria}}"{{end}}>{{$a.Label}}</a>{{end}}{{end}}
 {{- template "ui/alert-why" .}}{{template "ui/alert-end"}}{{end}}
 {{/* The words of a notice with their time, and its reason: for a notice whose buttons are markup. */ -}}
 {{define "ui/alert-head"}}{{if .Href}}<b><a href="{{.Href}}">{{.Subject}}</a></b> {{end}}

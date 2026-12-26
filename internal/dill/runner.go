@@ -21,13 +21,17 @@ type Runner struct {
 	CheckSource  func(string) error
 	Variables    *configvars.Store // non-secret evaluation variables
 	// Held, when set, says why nothing may evaluate the stack's source with its
-	// variables or the network, or nil. Set at startup.
+	// variables, or nil. Set at startup.
 	Held func(stack string) error
 
 	// InProcess is how Validate, ValidateContent and Fmt open Dill's host
 	// package. Without it they answer that validation is unavailable. Set at
 	// startup.
 	InProcess *host.ValidateOptions
+
+	// Repository is the Git repository of a stack that has a folder of its own in
+	// one, and nil for any other. Set at startup.
+	Repository func(ctx context.Context, stack string) (*Repository, error)
 
 	Coordinator secretbindings.Coordinator
 
@@ -88,7 +92,7 @@ func (r *Runner) ValidateContent(ctx context.Context, pklPath, content string) e
 }
 
 func (r *Runner) validate(ctx context.Context, pklPath string, content *string) error {
-	c, err := r.Copy(pklPath)
+	c, err := r.Copy(ctx, pklPath)
 	if err != nil {
 		return err
 	}
@@ -99,12 +103,12 @@ func (r *Runner) validate(ctx context.Context, pklPath string, content *string) 
 // Jobs evaluates the .pkl file and returns the names of its jobs. An error means
 // they are not known, which is not the same as there being none.
 func (r *Runner) Jobs(ctx context.Context, pklPath string) ([]string, error) {
-	c, err := r.Copy(pklPath)
+	c, err := r.Copy(ctx, pklPath)
 	if err != nil {
 		return nil, err
 	}
 	defer c.Close()
-	result, err := c.evaluate(ctx, nil, false)
+	result, err := c.evaluate(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -112,10 +116,9 @@ func (r *Runner) Jobs(ctx context.Context, pklPath string) ([]string, error) {
 }
 
 // ConfinedSecrets are the secret files the services of the .pkl file need, as
-// far as it says without the network and with stand-ins for its variables. So
-// it may be asked of source that is held.
+// far as it says with stand-ins for its variables. So it may be asked of source that is held.
 func (r *Runner) ConfinedSecrets(ctx context.Context, pklPath string) ([]host.SecretGrant, error) {
-	c, err := r.copy(pklPath)
+	c, err := r.copy(ctx, pklPath)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +127,7 @@ func (r *Runner) ConfinedSecrets(ctx context.Context, pklPath string) ([]host.Se
 		c.variables[name] = configvars.StandIn(name, value)
 	}
 	c.memory = host.DraftMemoryLimit
-	result, err := c.evaluate(ctx, nil, true)
+	result, err := c.evaluate(ctx, nil)
 	if err != nil {
 		return nil, err
 	}

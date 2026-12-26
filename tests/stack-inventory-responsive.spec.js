@@ -16,7 +16,7 @@ for (const width of [320, 390]) {
     await expect(rows.first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     for (const row of await rows.all()) {
-      for (const selector of ['td.ui-tv-name', '.ui-tv-state .ui-mark', 'td.ui-tv-version', 'td.ui-tv-deployed']) {
+      for (const selector of ['td.ui-tv-name', '.ui-tv-name .ui-mark']) {
         const cell = row.locator(selector);
         await expect(cell).toBeVisible();
         const box = await cell.boundingBox();
@@ -36,7 +36,7 @@ test('desktop keeps the native table with column labels', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 850 });
   await page.goto(new URL('/stacks', baseURL).href);
   const table = page.getByRole('table', { name: 'Stacks' });
-  for (const name of ['Name', 'State', 'Address', 'Version', 'Deployed']) await expect(table.getByRole('columnheader', { name })).toBeVisible();
+  for (const name of ['Name', 'Address', 'Deployed']) await expect(table.getByRole('columnheader', { name })).toBeVisible();
   expect(await table.locator('tbody tr.ui-row').first().evaluate(el => getComputedStyle(el).display)).toBe('table-row');
 });
 

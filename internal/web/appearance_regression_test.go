@@ -95,7 +95,7 @@ func TestDashboardAvailability(t *testing.T) {
 	}{
 		{
 			name:      "empty is not unavailable",
-			want:      []string{"No stacks yet.", "0 of 0 containers run.", "data-stack-empty"},
+			want:      []string{"No stacks yet", "0 of 0 containers run.", "data-stack-empty"},
 			notWanted: []string{"Inventory unavailable", "needs you", "could not be read", "engine unavailable"},
 		},
 		{
@@ -105,18 +105,18 @@ func TestDashboardAvailability(t *testing.T) {
 		},
 		{
 			name: "stack failure is independent", stacksFail: true,
-			want:      []string{"Stacks could not be read.", `aria-label="Open: Stacks Inventory unavailable"`, "0 of 0 containers run."},
-			notWanted: []string{" fine.", "No stacks yet", "data-stack-empty", "containers could not be read"},
+			want:      []string{"Stacks could not be read", `aria-label="Open: Stacks Inventory unavailable"`, "0 of 0 containers run."},
+			notWanted: []string{"All fine", "No stacks yet", "data-stack-empty", "containers could not be read"},
 		},
 		{
 			name: "container failure is independent", containerErr: unavailable,
-			want:      []string{"Containers could not be read.", `aria-label="Open: Containers Inventory unavailable"`, "engine unavailable"},
-			notWanted: []string{" fine.", "containers run.", "Stacks could not be read", "ui-mark-ok"},
+			want:      []string{"Containers could not be read", `aria-label="Open: Containers Inventory unavailable"`, "engine unavailable"},
+			notWanted: []string{"All fine", "containers run.", "Stacks could not be read", "ui-mark-ok"},
 		},
 		{
 			name: "all unavailable", stacksFail: true, containerErr: unavailable,
-			want:      []string{"Stacks could not be read.", "containers could not be read.", `aria-label="Open: Stacks Inventory unavailable"`, `aria-label="Open: Containers Inventory unavailable"`},
-			notWanted: []string{" fine.", "No stacks yet", "data-stack-empty", "0 of 0"},
+			want:      []string{"Stacks could not be read", "containers could not be read.", `aria-label="Open: Stacks Inventory unavailable"`, `aria-label="Open: Containers Inventory unavailable"`},
+			notWanted: []string{"All fine", "No stacks yet", "data-stack-empty", "0 of 0"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -150,26 +150,26 @@ func TestDashboardAvailability(t *testing.T) {
 	}
 }
 
-func TestRecipeRowsEscapeMetadata(t *testing.T) {
+func TestBuildingBlocksEscapeMetadata(t *testing.T) {
 	rs := testutil.Recipes(t, "")
 	if _, err := rs.Create(`A "quoted" <img src=x onerror=alert(1)>`, `<script>alert(2)</script>`, `<svg onload=alert(3)>`, "// body"); err != nil {
 		t.Fatal(err)
 	}
 	h := newHandler(t, Deps{Recipes: rs})
 	response := httptest.NewRecorder()
-	h.catalog.recipeRows(response, httptest.NewRequest(http.MethodGet, "/web/recipes", nil))
+	h.catalog.recipeList(response, httptest.NewRequest(http.MethodGet, "/recipes", nil))
 	body := response.Body.String()
 	if response.Code != http.StatusOK || !strings.Contains(body, "ui-button") {
-		t.Fatalf("recipe rows: %d, body %s", response.Code, body)
+		t.Fatalf("building blocks: %d, body %s", response.Code, body)
 	}
-	for _, raw := range []string{"<img", "<script", "<svg", `hx-confirm="Delete recipe "`} {
+	for _, raw := range []string{"<img", "<script>alert", "<svg onload", `data-name="A "`} {
 		if strings.Contains(body, raw) {
-			t.Errorf("unsafe recipe fragment contains %q", raw)
+			t.Errorf("unsafe page contains %q", raw)
 		}
 	}
 	for _, escaped := range []string{"&lt;img", "&lt;script", "&lt;svg", "&#34;quoted&#34;"} {
 		if !strings.Contains(body, escaped) {
-			t.Errorf("recipe rows missing escaped value %q", escaped)
+			t.Errorf("page missing escaped value %q", escaped)
 		}
 	}
 }

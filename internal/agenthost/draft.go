@@ -85,8 +85,12 @@ func (s *Service) PlanDraft(stream agentapi.HostService_PlanDraftServer) error {
 	if err := errors.Join(os.MkdirAll(project, 0o700), os.Mkdir(empty, 0o700)); err != nil {
 		return failed
 	}
-	if _, _, err := unpack(archive, project); err != nil {
+	_, _, folder, err := unpack(archive, project)
+	if err != nil {
 		return err
+	}
+	if folder != "" {
+		return agentapi.NewError(agentapi.ReasonInvalidArgument, "a draft holds nothing but the project")
 	}
 
 	recipe := host.Recipe{Root: project, Entrypoint: begin.GetEntrypoint(), Variables: begin.GetVariables()}
@@ -101,14 +105,6 @@ func (s *Service) PlanDraft(stream agentapi.HostService_PlanDraftServer) error {
 		// draft: an empty one stands in for it, under its name in the answer.
 		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 			recipe.BindRoot, shown = empty, strings.NewReplacer(project, begin.GetStack(), empty, path)
-		}
-	}
-	if d.FetchSchema != nil {
-		if in, err := os.OpenRoot(project); err == nil {
-			if text, err := in.ReadFile(filepath.FromSlash(begin.GetEntrypoint())); err == nil {
-				d.FetchSchema(ctx, string(text))
-			}
-			_ = in.Close()
 		}
 	}
 	// Whether a privileged service may be deployed is asked when it is. The plan

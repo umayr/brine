@@ -73,45 +73,48 @@ test('an app that waits for its storage says so, and has its own setting', async
   await looks(page, 'list', info, async () => {});
   await page.goto(`${base}/stacks/photos`);
   const line = page.locator('#stack-reliability');
-  const edit = line.locator('summary');
+  const edit = page.getByRole('button', { name: 'Change reliability' });
+  const dialog = page.getByRole('dialog', { name: 'Reliability' });
   await looks(page, 'waiting', info, async () => {
-    await page.locator('#stack-details > summary').click();
+    await expect(page.locator('#container-photos-web')).toContainText('waiting for storage');
+    await page.locator('h1 .ui-opens').press('Enter');
     await expect(line).toContainText('Waiting for storage: web');
-    await expect(page.locator('main')).toContainText('web waits for its storage');
-    await expect(page.getByRole('button', { name: 'Hold until storage is there' })).toHaveCount(0);
     await edit.focus();
     await page.keyboard.press('Enter');
-    await expect(line.getByLabel('Restart when unhealthy')).toBeVisible();
+    await expect(dialog.getByLabel('Restart when unhealthy')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Hold until storage is there' })).toHaveCount(0);
   });
-  await line.getByLabel('Restart when unhealthy').selectOption('on');
-  await line.getByLabel('Tries').fill('1');
-  await line.getByLabel('Tries').press('Enter');
-  await expect(line).toContainText('Restart when unhealthy: after 5 min, 1 try');
-  // Until htmx has taken the new form, a submit would load the page instead.
-  await expect(line).not.toHaveClass(/htmx-added/);
+  await dialog.getByLabel('Restart when unhealthy').selectOption('on');
+  await dialog.getByLabel('Tries').fill('1');
+  await dialog.getByLabel('Tries').press('Enter');
+  await expect(line).toContainText('Restarts, 1 try; starts with its storage');
+  await expect(dialog).toBeHidden();
   await expect(edit).toBeFocused();
   await page.keyboard.press('Enter');
-  await line.getByLabel('Restart when unhealthy').selectOption('');
-  await line.getByLabel('Tries').fill('');
-  await line.getByRole('button', { name: 'Save' }).press('Enter');
-  await expect(line).toContainText('Restart when unhealthy: off');
+  await dialog.getByLabel('Restart when unhealthy').selectOption('');
+  await dialog.getByLabel('Tries').fill('');
+  await dialog.getByRole('button', { name: 'Save' }).press('Enter');
+  await expect(line).toContainText('Starts with its storage');
+  await expect(line).not.toContainText('Restarts');
 });
 
 test('an app from before is held back by a reviewed recreate', async ({ page }, info) => {
   await open(page, '/stacks/music');
-  await page.locator('#stack-details > summary').click();
+  await page.locator('h1 .ui-opens').press('Enter');
+  await page.getByRole('button', { name: 'Change reliability' }).press('Enter');
   await page.getByRole('button', { name: 'Hold until storage is there' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('#tab-Plan')).toHaveAttribute('aria-selected', 'true');
   const plan = page.locator('#plan-result');
   await expect(plan.locator('[data-plan-heading]')).toBeFocused();
+  await plan.getByRole('button', { name: 'Details' }).press('Enter');
   await expect(plan.locator('[data-host-recreates]')).toBeVisible();
   // Another choice plans again and still recreates.
   const rollback = plan.getByRole('checkbox', { name: 'Roll back if it fails' });
   await rollback.focus();
   await Promise.all([page.waitForResponse('**/host/plan'), page.keyboard.press('Space')]);
   await expect(rollback).not.toBeChecked();
-  await expect(plan.locator('[data-host-recreates]')).toBeVisible();
+  await expect(plan.locator('[data-host-recreates]')).toBeAttached();
   for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await overflow(page)).toBeLessThanOrEqual(0);

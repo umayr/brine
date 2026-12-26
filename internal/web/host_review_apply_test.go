@@ -19,7 +19,7 @@ func renderReview(t *testing.T, r *deployRig, action hostdeploy.Action, takeOver
 		t.Fatal(err)
 	}
 	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("b", 32), Stack: "web", Host: "h1", State: hostdeploy.StateReviewed, Action: action, TakeOver: takeOver, Plan: raw}
-	d, err := reviewView(t.Context(), r.handler, rec, "")
+	d, err := reviewView(t.Context(), r.handler, rec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestHostReviewWithNothingToChangeOffersNoApply(t *testing.T) {
 	quiet := []*agentapi.PlannedChange{change("none", "container", "web-app")}
 	for _, action := range []hostdeploy.Action{"", hostdeploy.ActionStop, hostdeploy.ActionDown} {
 		body := renderReview(t, r, action, false, &agentapi.DeployPlan{Changes: quiet})
-		if strings.Contains(body, "data-host-apply-button") || !strings.Contains(body, "Nothing to apply.") || !strings.Contains(body, "/host/discard") || !strings.Contains(body, "nothing to change") {
+		if strings.Contains(body, "data-host-apply-button") || !strings.Contains(body, "data-host-nothing>Nothing to change<") || !strings.Contains(body, "/host/discard") {
 			t.Errorf("action %q with nothing to change:\n%s", action, body)
 		}
 	}
@@ -50,7 +50,7 @@ func TestHostReviewWithNothingToChangeOffersNoApply(t *testing.T) {
 	if body := renderReview(t, r, "", true, &agentapi.DeployPlan{Changes: quiet}); !strings.Contains(body, "data-host-apply-button") || !strings.Contains(body, `name="take_over"`) {
 		t.Errorf("a take-over with no change offers no apply:\n%s", body)
 	}
-	if body := renderReview(t, r, hostdeploy.ActionStop, false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("stop", "container", "web-app")}}); !strings.Contains(body, "data-host-apply-button") || strings.Contains(body, "Nothing to apply.") {
+	if body := renderReview(t, r, hostdeploy.ActionStop, false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("stop", "container", "web-app")}}); !strings.Contains(body, "data-host-apply-button") || strings.Contains(body, "data-host-nothing") {
 		t.Errorf("a stop with a container to stop offers no apply:\n%s", body)
 	}
 }
@@ -60,7 +60,7 @@ func TestHostReviewWithNothingToChangeOffersNoApply(t *testing.T) {
 func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 	r := newDeployRig(t)
 	body := renderReview(t, r, hostdeploy.ActionDown, false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("remove", "container", "web-app"), change("keep", "network", "web")}})
-	if !strings.Contains(body, "1 change · 1 kept") || !strings.Contains(body, "data-host-kept") || !strings.Contains(body, "Down keeps it. Teardown removes it.") || !strings.Contains(body, "data-host-apply-button") {
+	if !strings.Contains(body, `data-changes="1"`) || strings.Count(body, "data-host-kept") != 1 || !strings.Contains(body, "Down keeps it. Teardown removes it.") || !strings.Contains(body, "data-host-apply-button") {
 		t.Fatalf("down review:\n%s", body)
 	}
 	if strings.Count(body, ">remove<") != 1 {
@@ -74,7 +74,7 @@ func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 	// there is nothing to do rather than pointing at containers it does not list.
 	raw, _ := protojson.Marshal(&agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("keep", "network", "web")}})
 	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("c", 32), Stack: "web", Host: "h1", State: hostdeploy.StateReviewed, Action: hostdeploy.ActionDown, NotDeployedByBrine: true, Plan: raw}
-	d, err := reviewView(t.Context(), r.handler, rec, "")
+	d, err := reviewView(t.Context(), r.handler, rec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 	}
 	// A resource the host plans to keep is kept, not a change, in any review.
 	kept := renderReview(t, r, "", false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("keep", "volume", "data")}})
-	if !strings.Contains(kept, "0 changes · 1 kept") || !strings.Contains(kept, "data-host-kept") || strings.Contains(kept, "data-host-apply-button") {
+	if !strings.Contains(kept, `data-changes="0"`) || strings.Count(kept, "data-host-kept") != 1 || strings.Contains(kept, "data-host-apply-button") {
 		t.Fatalf("keep verb:\n%s", kept)
 	}
 	// A deploy that keeps a network is not told to remove it by hand.
@@ -110,13 +110,29 @@ func TestHostReviewWithNothingToChangeSaysWhoseItIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("b", 32), Stack: "web", Host: "h1", State: hostdeploy.StateReviewed, PlannedBy: "sso:bob", Plan: raw}
-	d, err := reviewView(t.Context(), r.handler, rec, "")
+	d, err := reviewView(t.Context(), r.handler, rec)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
 	r.handler.render(w, "host-review", d)
-	if body := w.Body.String(); !strings.Contains(body, "Nothing to apply.") || !strings.Contains(body, "Planned by bob") {
+	if body := w.Body.String(); !strings.Contains(body, "data-host-nothing") || !strings.Contains(body, "Planned by bob") {
 		t.Errorf("the review does not say whose the plan is:\n%s", body)
+	}
+}
+
+func TestHostReviewNamesTheFilesTheRecipeImports(t *testing.T) {
+	r := newDeployRig(t)
+	for body, plan := range map[string]*agentapi.DeployPlan{
+		"<summary>2 files</summary>": {Imports: []string{"../shared/web.pkl", "own.pkl"}},
+		"<summary>1 file</summary>":  {Imports: []string{"own.pkl"}},
+		"could not be listed":        {ImportsUnknown: true},
+	} {
+		if got := renderReview(t, r, "", false, plan); !strings.Contains(got, body) || strings.Contains(got, "<li class=\"stack-mono stack-break\">own.pkl</li>") == plan.ImportsUnknown {
+			t.Errorf("%v:\n%s", plan, got)
+		}
+	}
+	if got := renderReview(t, r, "", false, &agentapi.DeployPlan{}); strings.Contains(got, "data-host-imports") {
+		t.Error("a recipe of one file names others")
 	}
 }

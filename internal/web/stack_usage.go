@@ -50,13 +50,9 @@ type serviceUsage struct {
 }
 
 type stackUsageView struct {
-	Name     string
 	Services []serviceUsage
-	// Note says why readings are not available, and Empty that there are no
-	// containers to read.
-	Note  string
-	Empty bool
-	At    time.Time
+	// Note says why readings are not available.
+	Note string
 }
 
 type usageRead struct {
@@ -152,9 +148,9 @@ func (h *stackPages) stackUsage(w http.ResponseWriter, r *http.Request) {
 	} else {
 		note, unreported = "The engine on "+h.machineName(r.Context())+" does not report container readings.", true
 	}
-	view := stackUsageView{Name: name, Note: note}
+	view := stackUsageView{Note: note}
 	if unreported && h.hasNoContainers(r.Context(), stack) {
-		view = stackUsageView{Name: name, Empty: true}
+		view.Note = ""
 	}
 	if eng != nil {
 		got, ok := h.usage.read(r.Context(), name+"\x00"+host, func(ctx context.Context) stackUsageView {
@@ -180,7 +176,7 @@ func (h *stackPages) hasNoContainers(ctx context.Context, stack *store.Stack) bo
 
 // readStackUsage reads the running containers of one stack, and no others.
 func readStackUsage(ctx context.Context, name string, eng engine.Engine) stackUsageView {
-	view := stackUsageView{Name: name, At: time.Now()}
+	var view stackUsageView
 	all, err := eng.ListContainers(ctx)
 	reader, ok := eng.(engine.ContainerMetricsReader)
 	if err != nil || !ok {

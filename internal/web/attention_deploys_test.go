@@ -61,12 +61,12 @@ func TestAttentionNamesDeploysThatDidNotEndCleanly(t *testing.T) {
 	items := buildAttention(in)
 	got := summarize(items)
 	slices.Sort(got)
-	want := []string{"err:declined:Stop declined", "err:failed:Deploy failed", "unknown:acked:Down outcome unknown", "unknown:lost:Deploy has no outcome yet"}
+	want := []string{"err:declined:Stop failed, nothing changed", "err:failed:Deploy failed", "unknown:acked:Down outcome not known", "unknown:lost:Deploy outcome not known"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 	for _, item := range items {
-		if item.Title == "failed" && (item.Reason != "Pull access denied." || item.Href != "/stacks/failed?tab=history" || item.Meta != "Up · admin · alpha") {
+		if item.Title == "failed" && (item.Reason != "Pull access denied. Sent by admin to alpha." || item.Href != "/stacks/failed?tab=history" || item.Meta != "") {
 			t.Errorf("failed item: %+v", item)
 		}
 		if item.Title == "acked" && !strings.Contains(item.Reason, "acknowledged") {

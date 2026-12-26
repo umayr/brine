@@ -8,6 +8,10 @@ import "time"
 // the send and receive limit of both the gRPC client and server.
 const MaxMessageBytes = 16 << 20
 
+// ArchiveFolder is the record of an uploaded archive that names the stack's folder
+// in it.
+const ArchiveFolder = "BRINE.folder"
+
 // MaxDescribedProjects is how many projects one DescribeProjects takes.
 const MaxDescribedProjects = 20
 

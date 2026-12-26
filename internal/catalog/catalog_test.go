@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -186,7 +187,7 @@ func TestAnswer(t *testing.T) {
 	// Every refused value is reported, and none is repeated.
 	bad := map[string]string{"port": "70000", "media": "../x", "url": "https://u:hunter2@host"}
 	_, problems = app.Answer("docker", func(n string) string { return bad[n] }, true)
-	if len(problems) != 4 || strings.Contains(strings.Join(problems, " "), "hunter2") {
+	if len(problems) != 4 || strings.Contains(fmt.Sprint(problems), "hunter2") {
 		t.Fatal(problems)
 	}
 }

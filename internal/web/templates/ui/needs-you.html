@@ -1,0 +1,4 @@
+{{/* ui/needs-you: what needs a person, at the top of the Dashboard. Data: []web.dashAlert. */ -}}
+{{define "ui/needs-you"}}{{if .}}<div class="ui-alerts" role="list" aria-label="What needs you">
+    {{range $i, $a := .}}{{template "ui/alert" (dict "Level" $a.Level "Subject" $a.Subject "Href" $a.Href "On" $a.On "Text" $a.Text "Since" $a.Since "At" $a.At "AtLabel" $a.AtLabel "Why" $a.Why "Role" "listitem" "Actions" $a.Actions "Attr" (attr "data-attention" $a.Sev "data-row" "" "data-href" $a.Href "id" (printf "alert-%d" $i)))}}{{end}}
+  </div>{{end}}{{end}}

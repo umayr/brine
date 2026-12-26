@@ -67,10 +67,10 @@ func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
 		}
 	}
 	r.host.Answered = &agentapi.RecordAnswer{Answer: &agentapi.RecordAnswer_Result{Result: &agentapi.DeployResult{Outcome: "succeeded"}}}
-	if w = r.do("GET", "/web/stacks/web/host/status?request="+id, r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Succeeded") {
+	if w = r.do("GET", "/web/stacks/web/host/status?request="+id, r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), `data-level="done"`) {
 		t.Fatalf("status: %d %s", w.Code, w.Body.String())
 	}
-	if w = r.do("GET", "/web/stacks/web/host/history", r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Versions and requests") {
+	if w = r.do("GET", "/web/stacks/web/host/history", r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), `data-host-record="`+id+`"`) {
 		t.Fatalf("history: %d %s", w.Code, w.Body.String())
 	}
 	// Moving between targets needs paired hosts.
@@ -172,28 +172,29 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	rec.Stack = "web"
 	testutil.OK(t, r.svc.Store.Save(rec))
 	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if !strings.Contains(page, "<span>Deploy failed. No reason was given") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) || !strings.Contains(page, "failed") {
-		t.Fatalf("the agent's failed deploy is not in an alert: %s", page)
+	const failed = "<b data-host-outcome>Deploy failed</b>"
+	if line := deployLine(t, page); !strings.Contains(line, failed) || !strings.Contains(line, "No reason was given.") || !strings.Contains(line, `data-host-record="`+rec.RequestID) {
+		t.Fatalf("the agent's failed deploy has no line: %s", line)
 	}
 	older := hosttest.Record(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -time.Minute, "")
 	older.Stack = "web"
 	testutil.OK(t, r.svc.Store.Save(older))
-	if page = r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, "<span>Deploy failed. No reason was given") {
+	if page = r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(deployLine(t, page), failed) {
 		t.Fatal("an older failed request hid the agent's newer failure")
 	}
 	newer := hosttest.Record(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -3*time.Minute, "")
 	newer.Stack = "web"
 	testutil.OK(t, r.svc.Store.Save(newer))
 	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if !strings.Contains(page, "<span>Restart failed. No reason was given") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) {
-		t.Fatalf("the newer failed request is not in an alert: %s", page)
+	if line := deployLine(t, page); !strings.Contains(line, "<b data-host-outcome>Restart failed</b>") || strings.Contains(page, failed) {
+		t.Fatalf("the newer failed request is not the one line: %s", line)
 	}
 	// Once something later succeeds, no earlier failure is news any more.
 	later := hosttest.Record(hostdeploy.LocalHost, "down", "succeeded", "workspace", "", -4*time.Minute, "")
 	later.Stack = "web"
 	testutil.OK(t, r.svc.Store.Save(later))
 	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if strings.Contains(page, "<span>Restart failed. No reason was given") || strings.Contains(page, "<span>Deploy failed. No reason was given") {
+	if strings.Contains(page, "<span>Restart failed</span>") || strings.Contains(page, "<span>Deploy failed</span>") {
 		t.Fatalf("a failure from before a success is still in an alert: %s", page)
 	}
 }

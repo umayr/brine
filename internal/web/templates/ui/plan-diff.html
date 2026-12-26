@@ -1,0 +1,57 @@
+{{/* ui/plan-diff: what a plan changes, as planDiff: each resource before and after, what it leaves, the jobs it runs and the
+     commands that differ from the last ones. */ -}}
+{{define "ui/plan-diff"}}{{$d := .}}{{if or .Changes .Hooks .Kept .Commands}}<div class="ui-diff" data-plan-diff>
+    {{- range .Changes}}
+    <div class="ui-diff-svc">
+      <div class="ui-diff-head">
+        <span class="ui-status ui-status-{{if or (eq .Verb "create") (eq .Verb "restore") (eq .Verb "keep")}}success{{else if eq .Verb "recreate"}}warning{{else if eq .Verb "remove"}}error{{else if eq .Verb "pull"}}neutral{{else}}info{{end}}">{{.Verb}}</span>
+        <span class="ui-diff-name">{{.Kind}} {{.Name}}</span>{{if and .Service (ne .Service .Name)}}<span class="ui-cell-sub">{{.Service}}</span>{{end}}{{if .External}}<span class="ui-cell-sub">external</span>{{end}}{{if .Detail}}<span class="ui-cell-sub" data-host-change-note>{{.Detail}}</span>{{end}}
+      </div>
+      {{- with .Container}}<div class="ui-diff-body"><div class="ui-meta" data-host-container>
+        <span><span class="ui-meta-l">Image</span><span class="stack-mono stack-break">{{if .Image}}{{template "ui/image-ref" .Image}}{{else}}not reported{{end}}</span></span>
+        <span><span class="ui-meta-l">ID</span><span class="stack-mono" title="{{.ID}}">{{printf "%.12s" .ID}}</span></span>
+        <span><span class="ui-meta-l">Created</span>{{if .Created.IsZero}}not reported{{else}}{{template "ui/time" (stamp .Created)}}{{end}}</span>
+      </div></div>{{end}}
+      {{- if .Fields}}{{$of := printf "%s %s" .Kind .Name}}<div class="ui-diff-body">
+        {{- range .Fields}}<div class="ui-diff-field"><span class="ui-diff-label">{{.Name}}</span>
+          <div class="ui-diff-lines">
+            {{- if .Redacted}}<div class="ui-diff-note">Value hidden by the host; it changes.</div>{{end}}
+            {{- template "plan-diff-lines" .}}
+            {{- if .IDs}}{{$ids := partID $d.ID $of .Name}}{{template "ui/opens" (dict "ID" $ids "Text" "ID")}}<div class="ui-diff-ids" id="{{$ids}}" hidden>{{range .IDs}}<div>{{.}}</div>{{end}}</div>{{end}}
+          </div></div>{{end}}
+      </div>{{end}}
+    </div>{{end}}
+    {{- range .Hooks}}
+    <div class="ui-diff-svc" data-plan-hook="{{.Phase}}">
+      <div class="ui-diff-head">
+        <span class="ui-status ui-status-neutral">{{if .First}}run first{{else}}run after{{end}}</span>
+        <span class="ui-diff-name">job {{.Job}}</span>{{if .Manual}}<span class="ui-cell-sub">manual</span>{{end}}
+      </div>
+    </div>{{end}}
+    {{- range .Kept}}
+    <div class="ui-diff-svc" data-host-kept>
+      <div class="ui-diff-head">
+        <span class="ui-status ui-status-neutral">{{if eq .Kind "job"}}required{{else}}kept{{end}}</span>
+        <span class="ui-diff-name">{{.Kind}} {{.Name}}</span><span class="ui-cell-sub">{{if .Detail}}Kept: {{.Detail}}.{{else if and (eq $d.Action "down") (eq .Kind "network")}}Down keeps it. Teardown removes it.{{else if eq .Kind "job"}}A manual job that has already succeeded. It is not run again.{{else}}Left in place on purpose, not a failure.{{end}}</span>
+      </div>
+    </div>{{end}}
+    {{- range .Commands}}{{$ids := partID $d.ID .Title}}
+    <div class="ui-diff-svc" data-host-commands>
+      <div class="ui-diff-head">
+        <span class="ui-status ui-status-info">commands</span>
+        <span class="ui-diff-name">{{.Title}}</span>
+      </div>
+      <div class="ui-diff-body">
+        {{template "ui/opens-start" (dict "ID" $ids)}}<span>{{range $i, $c := .Items}}{{if $i}}, {{end}}{{$c.Name}}{{end}}</span></button>
+        <div class="ui-diff-commands" id="{{$ids}}" hidden>{{range .Items}}<div class="ui-diff-field"><span class="ui-diff-label">{{.Name}}</span>
+          <div class="ui-diff-lines">
+            {{- if .Cut}}<div class="ui-diff-note">Cut: only the start of the command is shown.</div>{{end}}
+            {{- template "plan-diff-lines" .}}
+          </div></div>{{end}}</div>
+      </div>
+    </div>{{end}}
+  </div>{{end}}
+  {{- if .CommandsLeftOut}}<p class="ui-note" data-host-commands-left-out>{{.CommandsLeftOut}} more commands are not shown</p>{{end}}{{end}}
+{{define "plan-diff-lines"}}
+            {{- if .Before}}<div class="ui-diff-line"><span class="ui-diff-sign" aria-hidden="true">−</span><span class="ui-diff-v ui-diff-del"><span class="sr-only">removed: </span>{{.Before}}</span></div>{{end}}
+            {{- if .After}}<div class="ui-diff-line"><span class="ui-diff-sign" aria-hidden="true">+</span><span class="ui-diff-v ui-diff-add"><span class="sr-only">added: </span>{{.After}}</span></div>{{end}}{{end}}

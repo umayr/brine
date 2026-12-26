@@ -151,6 +151,6 @@ test('a workspace stack is switched after its difference is shown', async ({ pag
   await page.screenshot({ path: info.outputPath('phone-switch.png'), fullPage: true });
   await page.getByRole('button', { name: 'Switch to the repository' }).press('Enter');
   await expect(page).toHaveURL(base + '/stacks/notes');
-  await page.getByText('Details', { exact: true }).click();
-  await expect(page.locator('#stack-details').getByRole('link', { name: /homelab/ })).toBeVisible();
+  await page.getByRole('tab', { name: 'Compose' }).click();
+  await expect(page.locator('#panel-Compose').getByRole('link', { name: /homelab/ })).toBeVisible();
 });

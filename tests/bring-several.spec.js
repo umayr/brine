@@ -53,21 +53,14 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
     });
     const shot = (page, name) => page.screenshot({ path: `.shots/bring-${name}-${theme}-${width}.png`, fullPage: true });
 
-    test('several apps are ticked, reviewed and made by keyboard', async ({ page }) => {
-      await open(page, '/containers');
-      const review = page.getByRole('button', { name: /^Review/ });
-      await expect(review).toBeDisabled();
-      for (const app of ['blog', 'lab', 'media', 'shop']) await page.getByRole('checkbox', { name: `Choose ${app}` }).press('Space');
-      await expect(review).toHaveText('Review 4');
-      // A read of the list does not untick them.
-      await page.getByRole('button', { name: 'Live' }).focus();
-      await page.evaluate(() => htmx.trigger('#containers-body', 'inventory-refresh'));
-      await page.waitForResponse(r => r.url().endsWith('/web/containers')).catch(() => {});
-      await expect(review).toHaveText('Review 4');
-      await expect(page.getByRole('checkbox', { name: 'Choose shop' })).toBeChecked();
+    test('several apps are chosen, reviewed and made by keyboard', async ({ page }) => {
+      await open(page, '/stacks/new');
+      await page.getByRole('button', { name: /^Bring in .*running$/ }).press('Enter');
+      const what = page.getByRole('region', { name: 'Bring in what runs' });
+      for (const app of ['blog', 'lab', 'media', 'shop']) await expect(what.getByRole('checkbox', { name: app })).toBeChecked();
       expect(await fits(page)).toBe(true);
       await shot(page, 'list');
-      await review.press('Enter');
+      await what.getByRole('button', { name: 'Review 4' }).press('Enter');
 
       const shop = page.getByRole('region', { name: 'shop', exact: true });
       const lab = page.getByRole('region', { name: 'lab Blocked' });
@@ -77,7 +70,7 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
       await expect(shop).toContainText('POSTGRES_PASSWORD');
       await expect(page.locator('body')).not.toContainText('synthetic-fixture-password');
       await expect(shop.locator('pre')).toBeHidden();
-      await shop.locator('summary').press('Enter');
+      await shop.getByRole('button', { name: 'compose.pkl' }).press('Enter');
       await expect(shop.locator('pre')).toContainText('name = "shop"');
       // What Settings hold is offered here.
       await expect(page.getByLabel('Update by itself')).toBeChecked();
@@ -99,12 +92,13 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
       await made.getByRole('link', { name: `blog-${width}` }).press('Enter');
       await expect(page.getByRole('status').filter({ hasText: 'Next: move the app over' })).toContainText('docker compose -p blog stop');
       await page.goto(`${base}/stacks/blog-${width}`);
-      await expect(page.locator('[data-update-rule]')).toContainText('Europe/London');
-      await expect(page.locator('[data-update-rule]')).toContainText('waits 3 days');
+      await expect(page.locator('[data-update-rule-text]')).toContainText('Europe/London');
+      await expect(page.locator('[data-update-rule-text]')).toContainText('waits 3 days');
     });
 
     test('part of an app is chosen by keyboard, and says what it shares', async ({ page }) => {
       await open(page, '/containers');
+      await page.locator('#containers-body').getByRole('button', { name: /^shop/ }).press('Enter');
       await page.getByRole('link', { name: 'Bring shop into Brine' }).press('Enter');
       const result = page.locator('#bring-result');
       const services = result.getByRole('group', { name: 'Services for this stack' });

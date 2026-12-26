@@ -23,6 +23,11 @@ type Runner struct {
 	ObservePull PullObserverFactory // optional startup-only event journal
 	Credentials *gitcred.Store      // what clone, fetch and push sign in with
 	Settings    *SettingsFile       // where submodules may come from
+	// Shared names the files that the recipe of a stack's copy imports from
+	// outside its folder, by their path in the repository. Set at startup.
+	Shared func(ctx context.Context, repoDir string) ([]string, error)
+
+	shared sync.Map // of a copy, its sharedFiles
 }
 
 // New returns a Runner using the system git binary.

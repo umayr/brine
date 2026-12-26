@@ -34,13 +34,14 @@ func TestStackBackupsPageAndAPI(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = svc.Close() })
 	get := func() string { return r.do("GET", "/web/stacks/web/backups", r.session, nil).Body.String() }
-	const unproven = "Not proven: no restore has been tested."
-	if body := get(); !strings.Contains(body, unproven) || !strings.Contains(body, "data-backup-off") {
+	// There is nothing to prove, or to warn of, before a backup succeeded.
+	const unproven = "data-backup-unproven"
+	if body := get(); strings.Contains(body, unproven) || !strings.Contains(body, "data-backup-off") {
 		t.Fatalf("without webhooks: %s", body)
 	}
 	d := &backupFixtureDispatcher{}
 	r.handler.Webhooks, r.handler.Triggers = svc, d
-	if body := get(); !strings.Contains(body, unproven) || !strings.Contains(body, "No backup is scheduled") || strings.Contains(body, "data-backup-now") {
+	if body := get(); strings.Contains(body, unproven) || !strings.Contains(body, "No backup scheduled") || strings.Contains(body, "data-backup-now") {
 		t.Fatalf("unset: %s", body)
 	}
 
@@ -78,7 +79,7 @@ func TestStackBackupsPageAndAPI(t *testing.T) {
 		t.Fatalf("bad time: %d", w.Code)
 	}
 
-	if w := r.post("/web/stacks/web/backups", form); w.Code != 200 || !strings.Contains(w.Body.String(), "Schedule saved") || !strings.Contains(w.Body.String(), "No run is recorded") {
+	if w := r.post("/web/stacks/web/backups", form); w.Code != 200 || !strings.Contains(w.Body.String(), "Schedule saved") || !strings.Contains(w.Body.String(), "No run yet") {
 		t.Fatalf("save: %d %s", w.Code, w.Body.String())
 	}
 	if w := r.post("/web/stacks/web/backups", form); w.Code != 200 {
@@ -97,7 +98,7 @@ func TestStackBackupsPageAndAPI(t *testing.T) {
 		}
 	}
 
-	if w := r.post("/web/stacks/web/backups/remove", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "No backup is scheduled") {
+	if w := r.post("/web/stacks/web/backups/remove", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "No backup scheduled") {
 		t.Fatalf("remove: %d %s", w.Code, w.Body.String())
 	}
 }
