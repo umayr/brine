@@ -3,15 +3,21 @@
 This covers Brine's own state, not your applications' data. See
 [stack backups](stack-backups.md) and [snapshots](snapshots.md) for those.
 
-## Turn on snapshots
+## Snapshots
 
-Start Brine, with sign-in on, with:
+With sign-in on, Brine takes a snapshot a day and keeps seven, in `backups` in the
+data folder. **That is the same disk as what they hold.** An owner changes how
+often and how many, or turns them off, in **Settings → Backup**. These flags, or
+the [settings file](settings-file.md), fix it instead:
 
 | Flag | Meaning |
 |---|---|
-| `--backup-dir` | Absolute folder outside every state folder. Created 0700; an existing one must be 0700 and Brine's. No group- or world-writable parent (not under `/tmp`), no extended ACL |
-| `--backup-keep` | Required, at least 1 |
-| `--backup-interval` | `0` (default) is manual only; else at least `1m`, such as `24h`. An overdue run starts at startup; a failed one is tried again after 10 minutes, then after twice as long each time, up to the interval |
+| `--backup-dir` | Another folder, absolute and outside every state folder. Created 0700; an existing one must be 0700 and Brine's. No group- or world-writable parent (not under `/tmp`), no extended ACL. `""` turns snapshots off |
+| `--backup-keep` | At least 1 |
+| `--backup-interval` | At least `1m`, or `0` for by hand only. With `--backup-dir` and `--backup-keep` and no interval, by hand only |
+
+An overdue run starts at startup; a failed one is tried again after 10 minutes,
+then after twice as long each time, up to the interval.
 
 **Back up now** is on **Settings → Backup** (browser session only), or:
 
@@ -28,7 +34,8 @@ and `history.json` in the backup folder (newest 100) say why.
 
 ## Restore
 
-1. Stop Brine. Keep the damaged state aside.
+1. Stop Brine. Keep the damaged state aside. Snapshots in the data folder move
+   with it: read them from its `backups` there.
 2. On the target machine, as Brine's user, run the [drill](#restore-drill) into an
    empty folder. It must pass.
 3. Move each `<target>/<role>` folder back to **its original path** (`sources` in
@@ -37,6 +44,7 @@ and `history.json` in the backup folder (newest 100) say why.
    **The snapshot does not hold `local-agent/stacks`**, what your apps keep in
    [relative binds](stack-files.md#relative-bind-mounts). If the folder you set
    aside has it, move it into the restored data folder before you start.
+   To keep the older snapshots, move its `backups` there too.
 4. Start the same Brine version. Check sign-in and that stacks and history read.
 5. **Before deploying, check on the engine what actually runs.** Containers are
    not rolled back, only Brine's records and its agent's Dill journal. A stack
@@ -58,12 +66,14 @@ docker stop brine
 sudo mv /var/lib/brine /var/lib/brine-damaged
 sudo install -d -m 0700 /var/lib/brine-drill
 docker run --rm --entrypoint brine \
-  -v /var/lib/brine-backups:/var/lib/brine-backups \
+  -v /var/lib/brine-damaged/backups:/backups:ro \
   -v /var/lib/brine-drill:/var/lib/brine-drill \
   ghcr.io/umayr/brine:v0.42.0 \
-  --restore-drill /var/lib/brine-backups/brine-20260101T000000.000000000Z \
+  --restore-drill /backups/brine-20260101T000000.000000000Z \
   --restore-drill-dir /var/lib/brine-drill
 ```
+
+With a `--backup-dir` of your own, mount that folder at `/backups` instead.
 
 Only if it exits without an error:
 
@@ -73,6 +83,9 @@ sudo rmdir /var/lib/brine-drill
 # Your apps' data, if there is any:
 sudo test ! -d /var/lib/brine-damaged/local-agent/stacks ||
   sudo mv /var/lib/brine-damaged/local-agent/stacks /var/lib/brine/local-agent/
+# The older snapshots, if they were in the data folder:
+sudo test ! -d /var/lib/brine-damaged/backups ||
+  sudo mv /var/lib/brine-damaged/backups /var/lib/brine/
 docker start brine
 ```
 
@@ -109,11 +122,11 @@ Git tokens and SSH keys, registry logins, and the webhook database **with its ke
 | `files/data/people.json` | [Personal token](security.md#personal-tokens) hashes and [who signed in](sign-in.md). A restore brings revoked tokens and disabled people back |
 | `files/data/limited-tokens.json` | [Limited token](security.md#limited-tokens) hashes. A restore brings revoked ones back |
 | `files/data/factors.json` | [Second factors](sign-in.md#a-second-factor), with the secret of one-time codes. A restore brings back removed factors and used recovery codes |
-| `files/data/metrics-history.db` or `files/metrics-history` | Metrics history. A custom `--metrics-history-dir` is left out once history is off |
+| `files/data/metrics-history.db` or `files/metrics-history` | Metrics history. |
 
 `manifest.json` lists every file, mode, size and SHA-256.
 
-**Not included:** containers, volumes and databases; `local-agent/stacks` (what
+**Not included:** the snapshots themselves; containers, volumes and databases; `local-agent/stacks` (what
 your containers keep in [relative binds](stack-files.md#relative-bind-mounts));
 `pkl` (Brine unpacks it from itself again);
 paired hosts' own state; `--secrets-dir`; external keys, token files, the

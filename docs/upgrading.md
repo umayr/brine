@@ -62,6 +62,12 @@ in its first line. Read the first plan after that. A service without `restart`
 now gets `unless-stopped`, where it had `no`: write `restart = "no"` to leave it
 as it was, or let the plan recreate it.
 
+**From 0.42 or older: more is on without options.** Webhooks and alerts, metrics
+history and a daily snapshot are on unless an option or the settings file says
+otherwise, and an owner switches each one in Settings. Triggers and schedules set
+up while `--webhooks-enabled` was on act again. Options you give mean what they
+did.
+
 ## Go back
 
 1. Stop Brine and, in a container, remove it (`docker rm brine`).
@@ -72,6 +78,9 @@ as it was, or let the plan recreate it.
    sudo install -d -m 0700 /var/lib/brine
    sudo tar -C /var/lib/brine -xpf /root/brine-before.tar
    ```
+
+   Snapshots in the data folder, its `backups`, are aside now too: keep them
+   there until you no longer need them.
 
 3. If `/var/lib/brine-newer/local-agent/stacks` exists, move it back. It is your
    apps' data, and the newest there is:

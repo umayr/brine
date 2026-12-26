@@ -8,7 +8,8 @@ memory, disks and containers use node_exporter and cAdvisor.
 
 ## Turn it on
 
-1. Start with `--metrics` (needs sign-in; answers `404` while off).
+1. Turn on **Settings → General → Prometheus metrics**, or start with
+   `--metrics`. It needs sign-in, is off at first and answers `404` while off.
 2. **Settings → General → API access → Create key.** It is shown once and opens
    `GET /metrics` only, until replaced, revoked or your sign-in changes (then
    `up == 0`).
@@ -114,10 +115,10 @@ Rotating a secret sets `secret_files` until the next deploy, so it is not in
 
 ## Metrics history
 
-Off by default. `--metrics-history-enabled` records one sample a minute per host,
-Brine's own included, into `metrics-history.db` in the data folder (or
-`--metrics-history-dir`), and adds 1 h, 24 h and 7 d charts. A gap reads **not
-recorded**, never zero.
+On by default; **Settings → Metrics history** turns it off and on. It records one
+sample a minute per host, Brine's own included, into `metrics-history.db` in the
+data folder (or `--metrics-history-dir`), and adds 1 h, 24 h and 7 d charts. A gap
+reads **not recorded**, never zero.
 
 - About 0.85 MB per host per week. **Settings → Metrics history** shows the size.
 - **Nothing is deleted to make room.** On a full disk, at
@@ -133,5 +134,4 @@ recorded**, never zero.
   (empty `host` is all).
 - A host removed and added again starts a new history; old samples are kept but
   not shown.
-- The flags take effect at restart. Turning history off keeps the file. A custom
-  `--metrics-history-dir` is then left out of Brine's backups.
+- Turning history off keeps what was recorded.

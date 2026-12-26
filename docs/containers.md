@@ -235,7 +235,7 @@ without a current one is named, never counted as fine.
 A shell in a running container (`bash`, or `sh`), as the container's user. **Off
 by default**, set per machine:
 
-- Brine's own host: `--console`;
+- Brine's own host: the switch in **Settings → General**, or `--console`;
 - a host: tick **Allow consoles** in Add or Edit host and run the new command
   (needs deploy access).
 

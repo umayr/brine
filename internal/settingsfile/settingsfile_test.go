@@ -45,7 +45,7 @@ func TestExampleInDocs(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !*f.Updates.Check || *f.Updates.WaitDays != 3 || *f.Backup.Keep != 7 || f.Backup.Every.Days() != 1 ||
-		len(f.Groups["home"]) != 2 || f.Alerts["phone"].TokenFile != "/run/secrets/ntfy" || !*f.Webhooks || f.Git.SubmoduleHosts != nil || f.Metrics != nil {
+		len(f.Groups["home"]) != 2 || f.Alerts["phone"].TokenFile != "/run/secrets/ntfy" || !*f.Metrics || f.Git.SubmoduleHosts != nil || f.Webhooks != nil {
 		t.Fatalf("read %+v", f)
 	}
 }
