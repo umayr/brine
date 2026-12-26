@@ -13,6 +13,7 @@ import (
 // The mark alone holds a stack still, as when dill or a new state folder meets
 // it: nothing starts it, and nothing deletes its data. It can still be stopped.
 func TestMovingStackStaysDown(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, faultJobs, nil)
 	r.up()
 	engineCalls := func() []string {

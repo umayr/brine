@@ -29,6 +29,7 @@ services {
 // Planning a draft names the secret file that is missing, gives nothing to
 // apply, and changes neither the engine nor the host.
 func TestPlanDraft(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, draftRecipe, nil)
 	request := r.request()
 	request.AllowPrivileged = true
@@ -65,6 +66,7 @@ func TestPlanDraft(t *testing.T) {
 // Another stack's container is refused by its name alone: nothing of what it
 // runs is in the answer.
 func TestPlanDraftOfAnotherStacksContainer(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, `amends "../dill.pkl"
 engine = "docker"; services { ["web"] { image = "busybox:planted"; restart = "no"; containerName = "shared"; labels { ["planted"] = "label-value" } } }
 `, nil)
@@ -79,6 +81,7 @@ engine = "docker"; services { ["web"] { image = "busybox:planted"; restart = "no
 }
 
 func TestPlanDraftRefusals(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, `amends "../dill.pkl"
 engine = "docker"; services { ["web"] { image = read("https://127.0.0.1:1/x").text; restart = "no" } }
 `, nil)
@@ -107,6 +110,7 @@ engine = "docker"; services { ["web"] { image = read("https://127.0.0.1:1/x").te
 }
 
 func TestValidateListsNeeds(t *testing.T) {
+	t.Parallel()
 	contents, err := os.ReadFile("../dill.pkl")
 	if err != nil {
 		t.Fatal(err)

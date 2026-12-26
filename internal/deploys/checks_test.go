@@ -19,6 +19,7 @@ import (
 // An update applies with pull policy never, which is not the recipe's: after
 // one, only what the recipe itself keeps is left unchecked.
 func TestAnUpdateDoesNotSwitchTheChecksOff(t *testing.T) {
+	t.Parallel()
 	at := time.Now()
 	record := func(action hostdeploy.Action, pull agentapi.PullPolicy, age time.Duration, images ...*agentapi.PlannedImage) *hostdeploy.Record {
 		request, err := protojson.Marshal(&agentapi.DeployRequest{Pull: pull})

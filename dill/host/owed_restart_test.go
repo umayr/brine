@@ -30,6 +30,7 @@ func planned(plan host.Plan, service string) host.Verb {
 // A file that was delivered and not yet read owes its service a restart, also
 // when the run that delivered it ended before the restart.
 func TestRestartOwedAfterAnEarlierRunDeliveredTheFile(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, owedRecipe, map[string]string{"app/app.conf": "one"})
 	r.up()
 	r.write("app/app.conf", "two")

@@ -11,6 +11,7 @@ import (
 )
 
 func TestExistingStorageNeverSilentlyReinitializes(t *testing.T) {
+	t.Parallel()
 	cfg := Config{Directory: filepath.Join(t.TempDir(), "state")}
 	if s, e := OpenExisting(cfg); e == nil {
 		s.Close()
@@ -46,6 +47,7 @@ func TestExistingStorageNeverSilentlyReinitializes(t *testing.T) {
 	}
 }
 func TestIncomingReceiptPreservesImmutableBinding(t *testing.T) {
+	t.Parallel()
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
 	r, e := acceptRequest(s, tr, key, `{"id":"immutable-binding"}`, &testDispatcher{})

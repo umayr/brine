@@ -91,6 +91,7 @@ func containerCount(t *testing.T, address, stack string) int {
 // are bind-mounted from the agent's folder. Set the same variables as
 // TestPairedHostFlow, and BRINE_DEPLOY_TEST_SECRETS=1.
 func TestPairedSecretFiles(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("BRINE_DEPLOY_TEST_SECRETS") == "" {
 		t.Skip("set BRINE_DEPLOY_TEST_SECRETS=1 on the engine's own machine")
 	}

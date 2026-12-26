@@ -20,6 +20,7 @@ func (*networkStack) ListStackNetworks(context.Context, string) ([]string, error
 // A down names every network it keeps and no network removal; a stop
 // touches none.
 func TestRemovalPlanNamesKeptNetworks(t *testing.T) {
+	t.Parallel()
 	rig := brokerRig(t)
 	for action, want := range map[host.Action][]string{
 		host.Down: {"app keep", "app_back keep", "app_front keep"},
@@ -45,6 +46,7 @@ func TestRemovalPlanNamesKeptNetworks(t *testing.T) {
 // hooks run. A down of one service keeps them, as the stack's records, and so
 // does one whose last hook fails.
 func TestDownLeavesNoJobContainers(t *testing.T) {
+	t.Parallel()
 	for name, services := range map[string][]string{"stack": nil, "failed": nil, "service": {"web"}} {
 		t.Run(name, func(t *testing.T) {
 			last := map[bool]string{true: "false", false: "true"}[name == "failed"]

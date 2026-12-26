@@ -30,6 +30,7 @@ services {
 `
 
 func TestLoginRegistry(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ image, docker, podman string }{
 		// Podman reads these as short names, and asks its search registries.
 		{"docker.io", "docker.io", ""},
@@ -158,6 +159,7 @@ func noSecret(t *testing.T, where, text string, also ...string) {
 }
 
 func TestRefusedPullWithoutALoginSaysSo(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, privateImages, nil)
 	r.engine.pulls = func(image, _ string) string {
 		if strings.HasPrefix(image, "ghcr.io/") {
@@ -175,6 +177,7 @@ func TestRefusedPullWithoutALoginSaysSo(t *testing.T) {
 }
 
 func TestIncompleteLoginIsRefused(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, privateImages, nil)
 	plan, err := r.plan()
 	if err != nil {

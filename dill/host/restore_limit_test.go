@@ -24,6 +24,7 @@ engine = "docker"; volumes { ["data"] {} }; services {
 // A restore that takes longer than the request's Timeout is not cut short by
 // it: it has a limit of its own, which the plan names.
 func TestRestoreIsNotBoundByTheDeploymentsTimeout(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, restoreLimitRecipe, nil)
 	r.up()
 	r.vars["VERSION"] = "2"

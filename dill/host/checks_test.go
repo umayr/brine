@@ -15,6 +15,7 @@ import (
 // A failed check is part of a Plan and declines its Apply, and a repeated
 // request ID says what failed.
 func TestApplyDeclinesAFailedCheck(t *testing.T) {
+	t.Parallel()
 	engine := newFakeEngine(t)
 	engine.set(func() {
 		engine.containers = []any{map[string]any{

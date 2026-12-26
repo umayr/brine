@@ -9,6 +9,7 @@ import (
 )
 
 func TestPartialRemovalPreservesTransitiveOrderAndSelection(t *testing.T) {
+	t.Parallel()
 	cfg := &config.DillConfig{Services: map[string]*config.Service{
 		"api": {DependsOn: []string{"worker"}}, "worker": {DependsOn: []string{"db"}}, "db": {}, "independent": {},
 	}}

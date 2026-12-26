@@ -30,6 +30,7 @@ func describing(kind agentapi.EngineKind, id, hostname string) *agentapi.Describ
 }
 
 func TestCheckOwnEngine(t *testing.T) {
+	t.Parallel()
 	found := func(context.Context, string) error { return nil }
 	missing := func(context.Context, string) error {
 		return agentapi.NewError(agentapi.ReasonNotFound, "not found on this host")
@@ -139,6 +140,7 @@ func hostNamed(m *Manager, name string) (Host, bool) {
 // connection. Its pairing is kept, so it can be revoked, and the refusal is
 // logged once.
 func TestAHostOnBrinesOwnEngineIsRefused(t *testing.T) {
+	t.Parallel()
 	m, log, url := ownManager(t, OwnEngine{ID: ownID, Hostname: ownHostname})
 	agentDir := t.TempDir()
 	service := &engineHost{describe: describing(docker, ownID, ownHostname)}
@@ -173,6 +175,7 @@ func TestAHostOnBrinesOwnEngineIsRefused(t *testing.T) {
 // A host on another engine is used as before, and so is a Podman host set up
 // like Brine's own when Brine's container is not on it.
 func TestAHostOnAnotherEngineIsUsed(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		own     OwnEngine
 		service *engineHost
@@ -203,6 +206,7 @@ func TestAHostOnAnotherEngineIsUsed(t *testing.T) {
 // Podman alike, Brine's container found through the joining agent: refused.
 // When the agent cannot look, the host is not used until Brine can tell.
 func TestAPodmanHostAlikeIsCheckedForBrinesContainer(t *testing.T) {
+	t.Parallel()
 	t.Run("found", func(t *testing.T) {
 		m, _, url := ownManager(t, OwnEngine{ID: podmanID, Container: ownBrine})
 		service := &engineHost{describe: describing(podman, podmanID, "elsewhere"), inspect: func(id string) error {
@@ -230,6 +234,7 @@ func TestAPodmanHostAlikeIsCheckedForBrinesContainer(t *testing.T) {
 
 // A host already in use stays in use when one check cannot decide.
 func TestACheckThatCannotDecideKeepsAHostInUse(t *testing.T) {
+	t.Parallel()
 	m, _, url := ownManager(t, OwnEngine{ID: podmanID, Container: ownBrine})
 	var failing atomic.Bool
 	service := &engineHost{describe: describing(podman, podmanID, "elsewhere"), inspect: func(string) error {
@@ -261,6 +266,7 @@ func TestACheckThatCannotDecideKeepsAHostInUse(t *testing.T) {
 // A host that reconnects is not used before its new connection is checked, and
 // says so instead of looking ready with what the earlier one described.
 func TestAReconnectedHostIsCheckingUntilItsFirstCheck(t *testing.T) {
+	t.Parallel()
 	m, _, url := ownManager(t, OwnEngine{ID: podmanID, Container: ownBrine})
 	nowhere := func(string) error { return agentapi.NewError(agentapi.ReasonNotFound, "not found on this host") }
 	dir := t.TempDir()
@@ -283,6 +289,7 @@ func TestAReconnectedHostIsCheckingUntilItsFirstCheck(t *testing.T) {
 
 // A first check that decides nothing is made again soon, not after describeEvery.
 func TestAnUndecidedHostIsAskedAgainSoon(t *testing.T) {
+	t.Parallel()
 	m, _, url := ownManager(t, OwnEngine{ID: podmanID, Container: ownBrine})
 	var looked atomic.Int32
 	service := &engineHost{describe: describing(podman, podmanID, "elsewhere"), inspect: func(string) error {
@@ -298,6 +305,7 @@ func TestAnUndecidedHostIsAskedAgainSoon(t *testing.T) {
 // When Brine cannot read its own engine, a new host is not used until it can:
 // it might be on that engine.
 func TestAHostIsNotUsedWhileBrinesOwnEngineCannotBeRead(t *testing.T) {
+	t.Parallel()
 	log := &testLog{t: t}
 	m, err := Open(t.TempDir(), "example/brine:test", log.logf)
 	if err != nil {

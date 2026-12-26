@@ -3,6 +3,7 @@
 package host_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/dill/internal/log"
 )
 
 // Apply refuses, and records that it did, before it changes anything.
@@ -102,8 +104,19 @@ func TestApplyRefusals(t *testing.T) {
 		}
 	})
 	panicked := id()
-	res, err = h.Apply(ctx, host.ApplyRequest{RequestID: panicked, Request: request, Digest: "d"}, nil)
+	var logs bytes.Buffer
+	logger.SetOutput(&logs)
+	t.Cleanup(func() { logger.SetOutput(os.Stderr) })
+	res, err = h.Apply(ctx, host.ApplyRequest{RequestID: panicked, Request: request, Digest: "d"}, func(host.Event) { panic("planted-secret-value") })
 	host.SetApplyHook(nil)
+	for _, want := range []string{panicked, "stack=" + request.Stack, "apply_test.go:", "event callback"} {
+		if !strings.Contains(logs.String(), want) {
+			t.Errorf("the log of a panic lacks %q:\n%s", want, logs.String())
+		}
+	}
+	if strings.Contains(logs.String(), "planted") {
+		t.Error("the log has the panic's value")
+	}
 	if reason(err) != host.ReasonInternal || res.Outcome != host.OutcomeDeclined || strings.Contains(fmt.Sprint(res, err), "planted") {
 		t.Fatal("panic:", err, res)
 	}

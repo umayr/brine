@@ -64,6 +64,7 @@ func newPaletteHandler(t *testing.T, eng containerListEngine, st *store.FSStore)
 }
 
 func TestPaletteRequiresAuthentication(t *testing.T) {
+	t.Parallel()
 	router := paletteRouter(t, newPaletteHandler(t, containerListEngine{}, testutil.Stacks(t, "")))
 	if w := getPalette(t, router, nil); w.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated JSON request: %d, want 401", w.Code)
@@ -79,6 +80,7 @@ func TestPaletteRequiresAuthentication(t *testing.T) {
 }
 
 func TestPaletteIsGETOnlyAndNeedsNoCSRF(t *testing.T) {
+	t.Parallel()
 	router := paletteRouter(t, newPaletteHandler(t, containerListEngine{}, testutil.Stacks(t, "")))
 	// No CSRF header on a GET: still allowed.
 	if w := getPalette(t, router, bearer); w.Code != http.StatusOK {
@@ -94,6 +96,7 @@ func TestPaletteIsGETOnlyAndNeedsNoCSRF(t *testing.T) {
 }
 
 func TestPaletteShape(t *testing.T) {
+	t.Parallel()
 	eng := containerListEngine{containers: []engine.ContainerInfo{
 		{ID: "id1", Name: "web-1", Stack: "alpha", State: "running"},
 		{ID: "id2", Name: "db-1", Stack: "alpha", State: "exited"},
@@ -137,6 +140,7 @@ func TestPaletteShape(t *testing.T) {
 }
 
 func TestPaletteSurvivesUnavailableEngine(t *testing.T) {
+	t.Parallel()
 	private := errors.New("private engine detail")
 	router := paletteRouter(t, newPaletteHandler(t, containerListEngine{err: private}, testutil.Stacks(t, "", &store.Stack{Name: "alpha"})))
 	w := getPalette(t, router, bearer)
@@ -157,6 +161,7 @@ func TestPaletteSurvivesUnavailableEngine(t *testing.T) {
 }
 
 func TestPaletteSurvivesUnavailableStore(t *testing.T) {
+	t.Parallel()
 	eng := containerListEngine{containers: []engine.ContainerInfo{{ID: "id1", Name: "web-1"}}}
 	st := testutil.Stacks(t, "")
 	testutil.Unlisted(t, st)

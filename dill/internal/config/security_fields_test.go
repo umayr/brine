@@ -13,6 +13,7 @@ import (
 )
 
 func TestSecurityFieldsActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
@@ -38,6 +39,7 @@ func TestSecurityFieldsActualPkl(t *testing.T) {
 }
 
 func TestSecurityFieldsRejectedByPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
@@ -66,6 +68,7 @@ func TestSecurityFieldsRejectedByPkl(t *testing.T) {
 }
 
 func TestJobSecurityFieldsActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
@@ -96,6 +99,7 @@ func TestJobSecurityFieldsActualPkl(t *testing.T) {
 }
 
 func TestValidateSecurityFields(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		svc  Service
 		want string
@@ -120,6 +124,7 @@ func TestValidateSecurityFields(t *testing.T) {
 }
 
 func TestSecurityFieldsHash(t *testing.T) {
+	t.Parallel()
 	base := func() *Service { return &Service{Image: "app:1", BaseDir: "/b"} }
 	want := hashOf(t, base())
 	explicit := base()
@@ -155,6 +160,7 @@ func TestSecurityFieldsHash(t *testing.T) {
 }
 
 func TestJobSecurityFields(t *testing.T) {
+	t.Parallel()
 	cfg := &DillConfig{Jobs: map[string]*Job{"j": {Image: "alpine", Command: []string{"true"}, CapDrop: []string{"ALL"}, NoNewPrivileges: true}}}
 	if err := validateLifecycle(cfg); err != nil {
 		t.Fatal(err)

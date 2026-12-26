@@ -195,6 +195,7 @@ func pullServer(t *testing.T) string {
 }
 
 func TestRemoveUnusedImage(t *testing.T) {
+	t.Parallel()
 	s, fake, _ := diskService(t)
 	for _, bad := range []*agentapi.RemoveUnusedImageRequest{
 		{Id: "old:1", ReviewedAt: timestamppb.Now()}, {Id: diskID[7:19], ReviewedAt: timestamppb.Now()}, {Id: diskID},
@@ -212,6 +213,7 @@ func TestRemoveUnusedImage(t *testing.T) {
 }
 
 func TestDiskUsageListsUnusedAndIsReadOnce(t *testing.T) {
+	t.Parallel()
 	s, fake, dill := diskService(t)
 	dill.held = map[string]host.ImageUse{strings.Repeat("d", 64): host.ImageGoBack}
 	fake.images = append(fake.images, engine.ImageInfo{FullID: imageID, Tags: []string{"nginx:1"}, Size: 7})
@@ -252,6 +254,7 @@ func TestDiskUsageListsUnusedAndIsReadOnce(t *testing.T) {
 }
 
 func TestRemoveUnusedImageRefusesAReviewFromTheFuture(t *testing.T) {
+	t.Parallel()
 	s, fake, _ := diskService(t)
 	out, err := s.RemoveUnusedImage(t.Context(), removal(time.Now().Add(time.Hour)))
 	if err != nil || out.GetOutcome() != agentapi.ImageRemoval_IMAGE_REMOVAL_KEPT || len(fake.removed) != 0 {

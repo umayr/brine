@@ -1,8 +1,12 @@
 package host
 
 import (
+	"fmt"
+	"runtime/debug"
 	"sync"
 	"time"
+
+	"github.com/umayr/brine/dill/internal/log"
 )
 
 // emitter hands events to the caller's callback from one goroutine, in order.
@@ -37,9 +41,13 @@ func (e *emitter) deliver(queue <-chan Event) {
 	}
 }
 
-// call recovers a panic of the callback and ignores it.
+// call recovers a panic of the callback: it must not end the operation.
 func (e *emitter) call(event Event) {
-	defer func() { _ = recover() }()
+	defer func() {
+		if value := recover(); value != nil {
+			logger.Error("recovered a panic of the event callback", "id", e.id, "type", fmt.Sprintf("%T", value), "trace", string(debug.Stack()))
+		}
+	}()
 	e.fn(event)
 }
 

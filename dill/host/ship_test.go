@@ -123,6 +123,7 @@ func shipReason(t *testing.T, err error) (host.Reason, string) {
 // Files and folders are shipped, data folders are made, and a second run does
 // nothing.
 func TestShipBindsFirstRunAndRepeat(t *testing.T) {
+	t.Parallel()
 	r := newShipRig(t, map[string]string{"app/conf/app.conf": "listen 80\n", "app/sql/a.sql": "A", "app/sql/sub/b.sql": "B"})
 	changes, restart, err := r.ship(true)
 	if err != nil {
@@ -162,6 +163,7 @@ func TestShipBindsFirstRunAndRepeat(t *testing.T) {
 // A file Dill wrote is updated and its services restart; one changed since is a
 // conflict that changes nothing; data in a data folder is left alone.
 func TestShipBindsUpdateAndConflict(t *testing.T) {
+	t.Parallel()
 	r := newShipRig(t, map[string]string{"app/conf/app.conf": "v1", "app/sql/a.sql": "A"})
 	if _, _, err := r.ship(true); err != nil {
 		t.Fatal(err)
@@ -196,6 +198,7 @@ func TestShipBindsUpdateAndConflict(t *testing.T) {
 // A file that was there before Dill, with other content, is a conflict; the
 // same content is adopted without a write.
 func TestShipBindsForeignFile(t *testing.T) {
+	t.Parallel()
 	r := newShipRig(t, map[string]string{"app/conf/app.conf": "mine", "app/sql/a.sql": "A"})
 	r.write(r.bindRoot, "app/conf/app.conf", "theirs")
 	_, _, err := r.ship(false)
@@ -219,6 +222,7 @@ func TestShipBindsForeignFile(t *testing.T) {
 
 // Links and wrong kinds are refused, and nothing leaves BindRoot.
 func TestShipBindsRefusesLinksAndKinds(t *testing.T) {
+	t.Parallel()
 	outside := t.TempDir()
 	r := newShipRig(t, map[string]string{"app/conf/app.conf": "x", "app/sql/a.sql": "A"})
 	// A link in BindRoot where a file goes.
@@ -277,6 +281,7 @@ func TestShipBindsRefusesLinksAndKinds(t *testing.T) {
 // Content never reaches text, and a request without BindRoot or for another
 // action refuses ShipBinds.
 func TestShipBindsRequestChecks(t *testing.T) {
+	t.Parallel()
 	r := newShipRig(t, map[string]string{"app/conf/app.conf": "super-secret-token", "app/sql/a.sql": "A"})
 	req := r.request()
 	req.Recipe.BindRoot = ""
@@ -300,6 +305,7 @@ func TestShipBindsRequestChecks(t *testing.T) {
 // A crash after the record was written and before the file was renamed leaves
 // nothing that looks foreign: the old file still matches.
 func TestShipBindsStateIsPrivate(t *testing.T) {
+	t.Parallel()
 	r := newShipRig(t, map[string]string{"app/conf/app.conf": "super-secret-token", "app/sql/a.sql": "A"})
 	if _, _, err := r.ship(true); err != nil {
 		t.Fatal(err)
@@ -328,6 +334,7 @@ func TestShipBindsStateIsPrivate(t *testing.T) {
 // A file that changes after the plan, before its write, is left as it was, and
 // the answer does not claim that nothing was changed.
 func TestShipBindsFileChangedBetweenPlanAndWrite(t *testing.T) {
+	t.Parallel()
 	r := newShipRig(t, map[string]string{"app/conf/app.conf": "v1", "app/sql/a.sql": "A"})
 	if _, _, err := r.ship(true); err != nil {
 		t.Fatal(err)
@@ -347,6 +354,7 @@ func TestShipBindsFileChangedBetweenPlanAndWrite(t *testing.T) {
 // A write that finished before its record did leaves the file Dill's: the next
 // run, with new content, updates it instead of calling it foreign.
 func TestShipBindsRecognisesAFileWhoseRecordWasLost(t *testing.T) {
+	t.Parallel()
 	r := newShipRig(t, map[string]string{"app/conf/app.conf": "v1", "app/sql/a.sql": "A"})
 	if _, _, err := r.ship(true); err != nil {
 		t.Fatal(err)

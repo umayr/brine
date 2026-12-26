@@ -12,6 +12,7 @@ import (
 // A browser that is refused, or asks for what is not there, stays in the app:
 // the same status, and nothing of the page it was refused.
 func TestRefusalsAreAPageOnlyForASignedInBrowser(t *testing.T) {
+	t.Parallel()
 	f := newClassFixture(t)
 	viewer, owner := f.session(t, "sso:viewer", auth.RoleViewer), f.session(t, "sso:owner", auth.RoleOwner)
 	ask := func(who *principal, path, accept string, headers ...string) *httptest.ResponseRecorder {

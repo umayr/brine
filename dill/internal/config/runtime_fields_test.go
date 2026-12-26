@@ -9,6 +9,7 @@ import (
 )
 
 func TestRuntimeFieldsActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
@@ -63,6 +64,7 @@ func TestRuntimeFieldsActualPkl(t *testing.T) {
 
 // Configurations that did not come through Pkl get the same checks.
 func TestValidateRuntimeFields(t *testing.T) {
+	t.Parallel()
 	period, size := GracePeriod(-1), int64(0)
 	for want, svc := range map[string]Service{
 		"stopSignal":      {StopSignal: "SIGNOPE"},
@@ -89,6 +91,7 @@ func TestValidateRuntimeFields(t *testing.T) {
 }
 
 func TestRuntimeFieldsHash(t *testing.T) {
+	t.Parallel()
 	hash := func(svc Service) string {
 		svc.Image = "nginx"
 		h, err := ServiceConfigHash("app", "web", &svc)
@@ -117,6 +120,7 @@ func TestRuntimeFieldsHash(t *testing.T) {
 }
 
 func TestRuntimeFieldEncoding(t *testing.T) {
+	t.Parallel()
 	period := GracePeriod(90)
 	type fields struct {
 		StopGracePeriod *GracePeriod
@@ -139,6 +143,7 @@ func TestRuntimeFieldEncoding(t *testing.T) {
 }
 
 func TestCanonicalSignal(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"SIGTERM": "SIGTERM", "term": "SIGTERM", "15": "SIGTERM", "SIGIOT": "SIGABRT", "CLD": "SIGCHLD", "poll": "SIGIO",
 		"rtmin+3": "SIGRTMIN+3", "37": "SIGRTMIN+3", "SIGRTMAX-1": "SIGRTMAX-1", "64": "SIGRTMAX",

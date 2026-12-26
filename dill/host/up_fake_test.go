@@ -321,9 +321,14 @@ func (e *upEngine) serve(w http.ResponseWriter, r *http.Request, body []byte) {
 		var request struct {
 			Name   string
 			Labels map[string]string
+			IPAM   json.RawMessage
 		}
 		json.Unmarshal(body, &request)
 		e.base.networks[request.Name] = request.Labels
+		if e.base.ipam == nil {
+			e.base.ipam = map[string]json.RawMessage{}
+		}
+		e.base.ipam[request.Name] = request.IPAM
 		w.WriteHeader(http.StatusCreated)
 		reply(map[string]any{"Id": "id-" + request.Name})
 	default:

@@ -281,6 +281,7 @@ func jobRig(t *testing.T, paired bool) (*jobEngine, *hostdeploy.Service, string)
 // deployed there, needs the confirmation a first deploy over them needs. This
 // machine's stacks are Brine's own.
 func TestJobOverAStackBrineNeverDeployedNeedsTakeOver(t *testing.T) {
+	t.Parallel()
 	for name, paired := range map[string]bool{"local": false, "paired": true} {
 		t.Run(name, func(t *testing.T) {
 			fake, svc, hostID := jobRig(t, paired)
@@ -329,8 +330,14 @@ func jobSource(t *testing.T) hostdeploy.Source {
 	}}
 }
 
-func TestJobLocal(t *testing.T)  { testJob(t, false) }
-func TestJobPaired(t *testing.T) { testJob(t, true) }
+func TestJobLocal(t *testing.T) {
+	t.Parallel()
+	testJob(t, false)
+}
+func TestJobPaired(t *testing.T) {
+	t.Parallel()
+	testJob(t, true)
+}
 
 // The whole flow with Dill's own plan, apply and words, on Brine's own agent and
 // on a paired host.
@@ -465,6 +472,7 @@ func testJob(t *testing.T, paired bool) {
 // A job name or a retry means nothing on another action, and the job action
 // needs a name: nothing is asked of the host.
 func TestJobFieldsAreRefusedElsewhere(t *testing.T) {
+	t.Parallel()
 	svc := hostdeploy.Bare(t, oneHost{}, hostdeploy.NewStore(t.TempDir()), nil)
 	for _, in := range []hostdeploy.PlanInput{
 		{Stack: "web", Action: hostdeploy.ActionJob},

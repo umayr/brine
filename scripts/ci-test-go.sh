@@ -23,8 +23,9 @@ export HOME="$fixture_home"
 # Retain this synthetic directory until the disposable runner is destroyed.
 # Verbose ACL records make setup failures/skips distinguishable from execution.
 go test -race -count=1 -v ./internal/auth -run '^TestCredentialLinux'
-# Dill's tests have their own job.
-packages=$(go list ./... | grep -v '^github.com/umayr/brine/dill/')
+# Dill's tests have their own job. PART (1/2) takes every second package.
+packages=$(go list ./... | grep -v '^github.com/umayr/brine/dill/' |
+  awk -v part="${PART:-1/1}" 'BEGIN { split(part, p, "/") } NR % p[2] == p[1] % p[2]')
 # internal/web takes close to Go's default 10m limit on a slow runner.
 # shellcheck disable=SC2086 # one argument per package
 go test -race -timeout 20m $packages

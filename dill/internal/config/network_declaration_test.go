@@ -29,6 +29,7 @@ var (
 )
 
 func TestNetworkValidationErrors(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		cfg  *DillConfig
@@ -83,6 +84,7 @@ func TestNetworkValidationErrors(t *testing.T) {
 }
 
 func TestResolveNetworks(t *testing.T) {
+	t.Parallel()
 	c := netConfig([]NetworkDeclaration{managedBack, externalNet},
 		NetworkAttachment{Network: "shared", Aliases: []string{"api"}}, NetworkAttachment{Network: "back", Aliases: []string{"db"}})
 	if err := bindAndValidate(c); err != nil {
@@ -118,6 +120,7 @@ func hashFor(t *testing.T, c *DillConfig) string {
 }
 
 func TestNetworkAttachmentHash(t *testing.T) {
+	t.Parallel()
 	decls := []NetworkDeclaration{managedBack, externalNet}
 	base := hashFor(t, netConfig(decls, NetworkAttachment{Network: "back"}))
 	for name, c := range map[string]*DillConfig{
@@ -145,6 +148,7 @@ func TestNetworkAttachmentHash(t *testing.T) {
 }
 
 func TestLegacyHashIgnoresNetworks(t *testing.T) {
+	t.Parallel()
 	svc := &Service{Image: "app:1"}
 	payload, err := serviceHashPayload("lab", "web", svc)
 	if err != nil {
@@ -163,6 +167,7 @@ func TestLegacyHashIgnoresNetworks(t *testing.T) {
 }
 
 func TestNetworksActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
@@ -226,6 +231,7 @@ func TestNetworksActualPkl(t *testing.T) {
 }
 
 func TestNetworkJSONBoundaries(t *testing.T) {
+	t.Parallel()
 	decl := `{"name":"a","ownership":"managed"`
 	for _, tc := range []struct{ name, raw, want string }{
 		{"nullable engineName and driver", `{"networks":[` + decl + `,"engineName":null,"driver":null}],"services":{"s":{"image":"x"}}}`, ""},
@@ -261,6 +267,7 @@ func TestNetworkJSONBoundaries(t *testing.T) {
 }
 
 func TestHostAndNoneNetworkModes(t *testing.T) {
+	t.Parallel()
 	port := []byte(`{"target":80}`)
 	for _, mode := range []string{"host", "none"} {
 		ok := &DillConfig{Engine: "docker", Services: map[string]*Service{"web": {Image: "web", NetworkMode: mode}}}
@@ -290,6 +297,7 @@ func TestHostAndNoneNetworkModes(t *testing.T) {
 }
 
 func TestDefaultNetworkAttachment(t *testing.T) {
+	t.Parallel()
 	c := netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "back"}, NetworkAttachment{Network: "default", Aliases: []string{"edge"}})
 	if err := bindAndValidate(c); err != nil {
 		t.Fatal(err)
@@ -318,6 +326,7 @@ func TestDefaultNetworkAttachment(t *testing.T) {
 }
 
 func TestManagedEngineNameAndInternal(t *testing.T) {
+	t.Parallel()
 	fixed := NetworkDeclaration{Name: "back", Ownership: NetworkManaged, EngineName: "authelia"}
 	c := netConfig([]NetworkDeclaration{fixed}, NetworkAttachment{Network: "back"})
 	if err := bindAndValidate(c); err != nil {
@@ -341,6 +350,7 @@ func TestManagedEngineNameAndInternal(t *testing.T) {
 }
 
 func TestUsesStackNetwork(t *testing.T) {
+	t.Parallel()
 	declared, own := NetworkAttachment{Network: "back"}, NetworkAttachment{Network: DefaultNetwork}
 	snapshot := &Snapshot{Image: "tool"}
 	for name, tc := range map[string]struct {

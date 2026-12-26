@@ -26,6 +26,7 @@ func (stubBackup) Run(string) (backup.Record, error) {
 // The Backup page's run is audited like /api/backup: a started entry before the
 // snapshot and a result entry after, linked by one operation id.
 func TestWebBackupRunIsAuditedStartedAndResult(t *testing.T) {
+	t.Parallel()
 	s := auditServer(t)
 	s.web.Backup = stubBackup{}
 	login := httptest.NewRequest("POST", "/login", strings.NewReader(url.Values{"user": {"admin"}, "password": {"synthetic-password"}}.Encode()))

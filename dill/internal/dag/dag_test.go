@@ -13,6 +13,7 @@ func svc(deps ...string) *config.Service {
 // --- Build ---
 
 func TestBuild_validGraph(t *testing.T) {
+	t.Parallel()
 	services := map[string]*config.Service{
 		"db":  svc(),
 		"api": svc("db"),
@@ -28,6 +29,7 @@ func TestBuild_validGraph(t *testing.T) {
 }
 
 func TestBuild_unknownDependency(t *testing.T) {
+	t.Parallel()
 	services := map[string]*config.Service{
 		"web": svc("redis"), // redis is not defined
 	}
@@ -38,6 +40,7 @@ func TestBuild_unknownDependency(t *testing.T) {
 }
 
 func TestBuild_selfLoop(t *testing.T) {
+	t.Parallel()
 	services := map[string]*config.Service{
 		"web": svc("web"),
 	}
@@ -48,6 +51,7 @@ func TestBuild_selfLoop(t *testing.T) {
 }
 
 func TestBuild_mutualCycle(t *testing.T) {
+	t.Parallel()
 	services := map[string]*config.Service{
 		"a": svc("b"),
 		"b": svc("a"),
@@ -59,6 +63,7 @@ func TestBuild_mutualCycle(t *testing.T) {
 }
 
 func TestBuild_longerCycle(t *testing.T) {
+	t.Parallel()
 	services := map[string]*config.Service{
 		"a": svc("b"),
 		"b": svc("c"),
@@ -73,6 +78,7 @@ func TestBuild_longerCycle(t *testing.T) {
 // --- detectCycles ---
 
 func TestDetectCycles_linearChain(t *testing.T) {
+	t.Parallel()
 	g, err := Build(map[string]*config.Service{
 		"a": svc(),
 		"b": svc("a"),
@@ -87,6 +93,7 @@ func TestDetectCycles_linearChain(t *testing.T) {
 }
 
 func TestDetectCycles_diamond(t *testing.T) {
+	t.Parallel()
 	// a → b, a → c, b → d, c → d — diamond shape, no cycle
 	g, err := Build(map[string]*config.Service{
 		"a": svc("b", "c"),

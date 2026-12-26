@@ -181,6 +181,7 @@ func TestUnreadablePairedStackIsRefusedAndStoppedByLabels(t *testing.T) {
 // sent without it: deploy refuses, naming the file, and a reviewed stop and down
 // run by labels, as for any source that cannot be read.
 func TestWorkspaceStackWithAnUnreadableFileIsNotSentWithoutIt(t *testing.T) {
+	t.Parallel()
 	r, _ := newLocalDeployRig(t)
 	r.host.Existing = []*agentapi.Container{{Stack: "web"}}
 	stack, err := r.store.Get("web")

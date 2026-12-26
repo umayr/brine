@@ -5,12 +5,14 @@ import (
 	"errors"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/testutil"
 )
 
@@ -307,5 +309,139 @@ func TestAutoDeployPausedWhilePlanningSendsNothing(t *testing.T) {
 	}
 	if _, err := r.AutoDeployGit(context.Background(), "g"); !errors.Is(err, ErrAutoDeployOff) || r.host.Applies != 0 {
 		t.Fatalf("%v, %d applies", err, r.host.Applies)
+	}
+}
+
+// After the remote is rewound, or a person goes back, the branch's commit was
+// sent before and another one runs: the status names that one, and does not say
+// that the commit succeeded. Whether the commit is sent does not change.
+func TestGitAutoDeployDoesNotSayAnEarlierCommitRuns(t *testing.T) {
+	r := newRig(t)
+	push := r.gitRepo(t)
+	ctx := t.Context()
+	first, err := r.AutoDeployGit(ctx, "g")
+	testutil.OK(t, err)
+	push("amends \"dill.pkl\"\n// two\n")
+	second, err := r.AutoDeployGit(ctx, "g")
+	testutil.OK(t, err)
+	repo, _ := r.stacks.RepoDir("g")
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command("git", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("--git-dir="+git("-C", repo, "remote", "get-url", "origin"), "update-ref", "refs/heads/main", git("-C", repo, "rev-parse", "HEAD~1"))
+	remote, err := r.git.ReviewRemote(ctx, repo, "main")
+	testutil.OK(t, err)
+	_, err = r.git.UseRemote(ctx, repo, "main", remote.Token, nil)
+	testutil.OK(t, err)
+
+	status := func(why string) AutoDeployStatus {
+		t.Helper()
+		out, err := r.AutoDeployGit(ctx, "g")
+		if err != nil || !out.AlreadySent || out.Commit != first.Commit || r.host.Applies != 2 {
+			t.Fatalf("%s: %+v %v (applies %d)", why, out, err, r.host.Applies)
+		}
+		got, _ := gitAutoStatus(out, err, r.Reason, time.Now())
+		return got
+	}
+	want := AutoDeployStatus{Commit: first.Commit, State: "superseded", Last: second.Commit, At: second.Deploy.Record.Sent()}
+	if got := status("rewound"); got != want {
+		t.Fatalf("rewound: %+v, want %+v", got, want)
+	}
+	// One the host declined replaced nothing, so the first commit still runs.
+	declined := *second.Deploy.Record
+	declined.Outcome = hostdeploy.OutcomeDeclined
+	testutil.OK(t, r.Requests.Store.Save(&declined))
+	if got := status("declined"); got.State != "succeeded" || got.Last != "" {
+		t.Fatalf("declined: %+v", got)
+	}
+}
+
+// Auto-deploy turned on again after a go back deploys the branch's commit as it
+// does a new one: once, unless that commit runs or a request is open, and with
+// the same refusals.
+func TestAutoDeployTurnedOnAfterAGoBack(t *testing.T) {
+	ctx := t.Context()
+	turn := func(r *rig, on bool) {
+		st, err := r.stacks.Get("g")
+		testutil.OK(t, err)
+		src := *st.Git
+		src.AutoDeploy = on
+		testutil.OK(t, r.stacks.UpdateGitSource("g", &src))
+	}
+	for name, tc := range map[string]struct {
+		back   hostdeploy.Outcome // of the go back
+		lost   bool               // the go back has no known outcome
+		stays  bool               // the go back leaves auto-deploy on
+		before func(r *rig)       // auto-deploy is turned on
+		sends  int                // requests of three passes
+		says   bool               // the switch says that the commit is deployed
+		err    error              // of the first pass
+		state  string             // after the last pass
+	}{
+		"sent once":               {sends: 1, says: true, state: "succeeded"},
+		"it fails":                {before: func(r *rig) { r.host.Outcome = hostdeploy.OutcomeFailed }, sends: 1, says: true, state: "failed"},
+		"the go back failed":      {back: hostdeploy.OutcomeFailed, before: func(r *rig) { r.host.Outcome = "" }, sends: 1, says: true, state: "succeeded"},
+		"the commit runs":         {back: hostdeploy.OutcomeDeclined, before: func(r *rig) { r.host.Outcome = "" }, state: "succeeded"},
+		"no known outcome":        {lost: true, before: func(r *rig) { r.host.NoResult = false }, err: new(hostdeploy.BlockedError), state: "refused"},
+		"it was never turned off": {stays: true, state: "superseded"},
+		"a second person approves": {before: func(r *rig) { testutil.OK(t, r.stacks.SetApproval("g", true, "owner")) },
+			says: true, err: hostdeploy.ErrNeedsApproval, state: "waiting"},
+		"a check refuses it": {before: func(r *rig) {
+			r.host.Existing = []*agentapi.Container{{Stack: "g", Labels: map[string]string{"dill.broker-handle": "x"}}}
+		}, says: true, err: hostdeploy.ErrTakeOverLabel, state: "refused"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			push := r.gitRepo(t)
+			r.host.Images = []*agentapi.PlannedImage{hosttest.PlannedImage(hosttest.WebImage, "web")}
+			r.host.Resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "g-web", Service: "web"}, Verb: "create", State: "done", ImageId: "sha256:old"}}
+			first, err := r.AutoDeployGit(ctx, "g")
+			testutil.OK(t, err)
+			push("amends \"dill.pkl\"\n// two\n")
+			second, err := r.AutoDeployGit(ctx, "g")
+			testutil.OK(t, err)
+			rec := first.Deploy.Record
+			r.host.Snapshots = []*agentapi.Snapshot{{SnapshotId: rec.SnapshotID, Stack: "g", Digest: rec.ArchiveDigest}}
+			r.host.Outcome, r.host.NoResult = tc.back, tc.lost
+			if back, err := r.GoBack(ctx, "g", "api: admin", rec.RequestID, !tc.stays); !back.Sent || back.Paused == tc.stays {
+				t.Fatalf("go back: %+v %v", back, err)
+			}
+			if tc.before != nil {
+				tc.before(r)
+			}
+			st, err := r.stacks.Get("g")
+			testutil.OK(t, err)
+			if got := r.TurnsOnWith(st, second.Commit); got != tc.says {
+				t.Errorf("the switch says so: %v", got)
+			}
+			turn(r, true)
+			applies := r.host.Applies
+			for pass := range 3 {
+				out, err := r.AutoDeployGit(ctx, "g")
+				var blocked *hostdeploy.BlockedError
+				switch _, open := tc.err.(*hostdeploy.BlockedError); {
+				case pass > 0:
+				case open:
+					if !errors.As(err, &blocked) {
+						t.Fatalf("%+v %v", out, err)
+					}
+				case !errors.Is(err, tc.err):
+					t.Fatalf("%+v %v", out, err)
+				}
+				status, _ := gitAutoStatus(out, err, r.Reason, time.Now())
+				if pass == 2 && (status.State != tc.state || out.Commit != second.Commit) {
+					t.Errorf("status: %+v", status)
+				}
+				turn(r, true) // saving the settings again changes nothing
+			}
+			if got := r.host.Applies - applies; got != tc.sends {
+				t.Errorf("sent %d times, want %d", got, tc.sends)
+			}
+		})
 	}
 }

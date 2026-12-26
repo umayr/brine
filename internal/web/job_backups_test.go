@@ -27,6 +27,7 @@ func (d *backupFixtureDispatcher) Validate(context.Context, webhooks.Trigger) er
 func (*backupFixtureDispatcher) BackupTargetID(*store.Stack) string { return "local_fixture" }
 
 func TestStackBackupsPageAndAPI(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
 	if err != nil {
@@ -104,6 +105,7 @@ func TestStackBackupsPageAndAPI(t *testing.T) {
 }
 
 func TestStackBackupAttention(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2030, 1, 10, 0, 0, 0, 0, time.UTC)
 	run := func(status webhooks.RequestStatus, outcome webhooks.Outcome, age time.Duration) *webhooks.IncomingRequest {
 		return &webhooks.IncomingRequest{Status: status, Outcome: outcome, CreatedAt: now.Add(-age)}
@@ -152,6 +154,7 @@ func (d *backupOnceDispatcher) Execute(context.Context, webhooks.Trigger, webhoo
 }
 
 func TestStackBackupMetrics(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 // delays the readings of a slower stream already open, as Brine's recorder
 // is: each one keeps the schedule it joined with.
 func TestAViewerDoesNotShiftAnotherStreamsSamples(t *testing.T) {
+	t.Parallel()
 	var hub metricsHub
 	read := func(context.Context) hostSample { return hostSample{at: time.Now()} }
 	const interval = 200 * time.Millisecond
@@ -63,6 +64,7 @@ func offsets(times []time.Time, start time.Time) []time.Duration {
 // A reading the hub sends a little early is never one the stream then drops:
 // that would put it off a whole interval.
 func TestDueSoonStaysInsideTheDropFilter(t *testing.T) {
+	t.Parallel()
 	for _, interval := range []time.Duration{minMetricsInterval, defaultMetricsInterval, time.Minute, maxMetricsInterval} {
 		// The earliest the hub sends after a reading that came on time, with
 		// some scheduling delay on the one before.
@@ -77,6 +79,7 @@ func TestDueSoonStaysInsideTheDropFilter(t *testing.T) {
 // again at once: it waits for the next reading due after it ended.
 // The clock is the test's own, so a busy machine does not change the gaps.
 func TestASlowReadIsNotFollowedAtOnce(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		var hub metricsHub
 		var reads []time.Time

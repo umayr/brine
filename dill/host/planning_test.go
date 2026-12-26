@@ -15,6 +15,7 @@ import (
 
 // What Plan refuses before it asks the engine anything.
 func TestPlanRefusals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	pkl := pklOptions(t)
 	options := engineOptions(t, host.Docker, newFakeEngine(t).Socket)

@@ -218,6 +218,7 @@ func (r *upRig) run(request host.Request) error {
 // succeeded when it did not, it ends, and another Up works or says what a
 // person has to do.
 func TestUpWithEveryEngineCallFaulted(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("applies once for each engine call")
 	}

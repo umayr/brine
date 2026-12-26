@@ -167,6 +167,7 @@ func (e *removalStack) ListJobs(context.Context, string) ([]string, error) {
 // An unknown removal leaves a request that succeeded, with nothing to
 // acknowledge: the next one that removes stops what was left and goes on.
 func TestApplyAfterAnUnknownRemoval(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	schema, err := os.ReadFile("../dill.pkl")
@@ -357,6 +358,7 @@ snapshot { image = "tool"; save { "save" }; remove { "forget" }; keep { count = 
 // A save that an earlier removal holds back is declined before anything is
 // changed.
 func TestApplyDeclinedByAnUnsettledRemoval(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	schema, err := os.ReadFile("../dill.pkl")
@@ -411,6 +413,7 @@ snapshot { image = "tool"; save { "save" }; keep { count = 3 } } } }
 
 // A running Compose copy of a service fails its plan, and Apply changes nothing.
 func TestApplyDeclinedWhileComposeWritesTheData(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	schema, err := os.ReadFile("../dill.pkl")

@@ -89,6 +89,7 @@ func (e *tagEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // An update is applied only as reviewed: when the tag moves on the host between
 // the review and the apply, Dill refuses the review and changes nothing.
 func TestStaleUpdateReviewIsRefusedWhenTheTagMoves(t *testing.T) {
+	t.Parallel()
 	fake := &tagEngine{image: imageID("b")}
 	server := httptest.NewServer(fake)
 	t.Cleanup(server.Close)

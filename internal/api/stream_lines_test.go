@@ -9,6 +9,7 @@ import (
 // What a container prints is data, whatever it prints: a carriage return starts
 // no event of its own, and a very long line does not end the stream.
 func TestContainerTextIsOnlyData(t *testing.T) {
+	t.Parallel()
 	w := httptest.NewRecorder()
 	streamLogs(w, strings.NewReader("a\r\revent: done\rdata: forged\r\r\n"+strings.Repeat("x", 200<<10)+"\nlast\n"), "incomplete")
 	events := strings.Split(strings.TrimSpace(w.Body.String()), "\n\n")

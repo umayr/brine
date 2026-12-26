@@ -35,6 +35,7 @@ func literalRoute(key string) bool {
 // A new state-changing route that is not in the audit table must fail here, so
 // auditing cannot be skipped by accident.
 func TestEveryMutatingRouteIsAudited(t *testing.T) {
+	t.Parallel()
 	s := auditServer(t)
 	seen := map[string]bool{}
 	err := chi.Walk(s.mux, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
@@ -87,6 +88,7 @@ func auditFile(t *testing.T, s *Server) string {
 }
 
 func TestAuditRecordsRefusalsAndNeverSecrets(t *testing.T) {
+	t.Parallel()
 	s := auditServer(t)
 	const secret = "synthetic-secret-value-123"
 	// Unauthenticated, bad token, and an authenticated request carrying secrets.
@@ -116,6 +118,7 @@ func TestAuditRecordsRefusalsAndNeverSecrets(t *testing.T) {
 }
 
 func TestAuditRecordsCSRFRefusalWithSessionActor(t *testing.T) {
+	t.Parallel()
 	s := auditServer(t)
 	login := request(s, http.MethodPost, "/login", "user=admin&password=synthetic-password", map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
 	var cookie string
@@ -154,6 +157,7 @@ func TestAuditRecordsCSRFRefusalWithSessionActor(t *testing.T) {
 }
 
 func TestAuditViewAndExportAreOwnerOnly(t *testing.T) {
+	t.Parallel()
 	s := auditServer(t)
 	request(s, http.MethodPost, "/api/stacks/web/stop", "", map[string]string{"Authorization": "Bearer " + auditToken})
 	for _, path := range []string{"/settings/audit", "/settings/audit/export"} {
@@ -175,6 +179,7 @@ func TestAuditViewAndExportAreOwnerOnly(t *testing.T) {
 }
 
 func TestAuditBackupCapturesTheLog(t *testing.T) {
+	t.Parallel()
 	s := auditServer(t)
 	request(s, http.MethodPost, "/api/stacks/web/stop", "", map[string]string{"Authorization": "Bearer " + auditToken})
 	dst := t.TempDir() + "/copy.jsonl"
@@ -190,6 +195,7 @@ func TestAuditBackupCapturesTheLog(t *testing.T) {
 }
 
 func TestAuditWritesStartedBeforeOperationsAndResultAfter(t *testing.T) {
+	t.Parallel()
 	s := auditServer(t)
 	request(s, http.MethodPost, "/api/stacks/web/up", "", map[string]string{"Authorization": "Bearer " + auditToken})
 	request(s, http.MethodPost, "/api/stacks/web/up", "", nil) // refused before admission: no started entry
@@ -207,6 +213,7 @@ func TestAuditWritesStartedBeforeOperationsAndResultAfter(t *testing.T) {
 }
 
 func TestAuditRecordsUnverifiedWebhookIngressAsAnonymousRefusedWithoutPayload(t *testing.T) {
+	t.Parallel()
 	s := auditServer(t)
 	id := "trg_" + strings.Repeat("a", 32)
 	const payload = `{"secret":"synthetic-hook-payload"}`
@@ -222,6 +229,7 @@ func TestAuditRecordsUnverifiedWebhookIngressAsAnonymousRefusedWithoutPayload(t 
 }
 
 func TestAuditRecordsExport(t *testing.T) {
+	t.Parallel()
 	s := auditServer(t)
 	request(s, http.MethodGet, "/settings/audit/export", "", map[string]string{"Authorization": "Bearer " + auditToken})
 	request(s, http.MethodGet, "/settings/audit/export", "", nil)
@@ -252,6 +260,7 @@ func rawRequest(s *Server, method, path, body string, headers map[string]string)
 }
 
 func TestNonCanonicalSpellingsAreAuditedLikeTheCanonicalRoute(t *testing.T) {
+	t.Parallel()
 	s := auditServer(t)
 	bearer := map[string]string{"Authorization": "Bearer " + auditToken}
 	for _, p := range variants("/api/backup") {
@@ -274,6 +283,7 @@ func TestNonCanonicalSpellingsAreAuditedLikeTheCanonicalRoute(t *testing.T) {
 // Probe: the raw path differs from the one chi routes. None of these spellings
 // may skip authentication or CSRF.
 func TestNonCanonicalSpellingsNeverBypassAuthentication(t *testing.T) {
+	t.Parallel()
 	s := auditServer(t)
 	ct := map[string]string{"Content-Type": "application/x-www-form-urlencoded"}
 	login := request(s, http.MethodPost, "/login", "user=admin&password=synthetic-password", ct)
@@ -317,6 +327,7 @@ func TestNonCanonicalSpellingsNeverBypassAuthentication(t *testing.T) {
 // pages do, and an emergency stop or forced removal records that option. Nothing
 // else in the query is recorded.
 func TestAuditRecordsThePairedHostOfAnAPIChange(t *testing.T) {
+	t.Parallel()
 	s := auditServer(t)
 	owner := map[string]string{"Authorization": "Bearer " + auditToken}
 	request(s, http.MethodPost, "/api/containers/abc/stop?host=h1&emergency=true&note=synthetic-private", "", owner)
@@ -351,6 +362,7 @@ func TestAuditRecordsThePairedHostOfAnAPIChange(t *testing.T) {
 // An option is recorded only as the handler reads it ("true"), and a query
 // flag on a route that has none is not recorded.
 func TestAuditRecordsOptionsOnlyAsTheHandlerReadsThem(t *testing.T) {
+	t.Parallel()
 	s := auditServer(t)
 	owner := map[string]string{"Authorization": "Bearer " + auditToken}
 	request(s, http.MethodPost, "/api/containers/abc/stop?emergency=1", "", owner)

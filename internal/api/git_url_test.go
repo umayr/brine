@@ -18,6 +18,7 @@ import (
 // No answer about a stack carries the user or password of its Git URL, and the
 // stored URL keeps them.
 func TestGitURLCredentialsAreNeverReturned(t *testing.T) {
+	t.Parallel()
 	const stored = "https://synthetic-user:synthetic-secret@example.invalid/repo.git"
 	st := testutil.Stacks(t, "")
 	dir := testutil.Repo(t, st, "demo")

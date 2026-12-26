@@ -35,6 +35,7 @@ func (imagePullFailingReader) Read([]byte) (int, error) {
 }
 
 func TestImagePullStreamTerminalEvent(t *testing.T) {
+	t.Parallel()
 	const line = "synthetic progress\n"
 	const openError = "SYNTHETIC_PRIVATE_IMAGE_PULL_OPEN_ERROR"
 	for _, tc := range []struct {

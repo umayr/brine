@@ -14,6 +14,7 @@ import (
 // A job runs again with the image its container ran, or without one with the
 // image the plan found for it; a job that pulls each time has no such image.
 func TestRecordedImagesOfJobs(t *testing.T) {
+	t.Parallel()
 	record := func(images []*agentapi.PlannedImage, more ...*agentapi.ResourceResult) *Record {
 		t.Helper()
 		plan, err := protojson.Marshal(&agentapi.DeployPlan{
@@ -55,6 +56,7 @@ func TestRecordedImagesOfJobs(t *testing.T) {
 }
 
 func TestRunningNow(t *testing.T) {
+	t.Parallel()
 	at := func(id string, outcome Outcome, action Action, minute int) *Record {
 		return &Record{RequestID: id, State: StateRecorded, Outcome: outcome, Action: action, CreatedAt: time.Unix(int64(minute)*60, 0)}
 	}
@@ -91,6 +93,7 @@ func TestRunningNow(t *testing.T) {
 // Changed variables are named without their values, and an older record that
 // cannot tell says so.
 func TestChangedVariables(t *testing.T) {
+	t.Parallel()
 	s := NewStore(t.TempDir())
 	record := func(values map[string]string, each bool) *Record {
 		t.Helper()
@@ -129,6 +132,7 @@ func TestChangedVariables(t *testing.T) {
 // Going back needs the images the deploy ran. A list that cannot be read rules
 // nothing out: Dill's plan does that.
 func TestGoBackNeedsTheImages(t *testing.T) {
+	t.Parallel()
 	record := &Record{Host: "h1", EngineID: "e", State: StateRecorded, Outcome: OutcomeSucceeded, SnapshotID: "s", ArchiveDigest: "d",
 		Plan:   encode(&agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Services: []string{"web"}}}}}),
 		Result: encode(&agentapi.DeployResult{Resources: []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Service: "web"}, State: "done", ImageId: "sha256:ran"}}})}

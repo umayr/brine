@@ -47,6 +47,7 @@ func names(t *testing.T, r io.ReadCloser) map[string]byte {
 }
 
 func TestArchiveDirKeepsLinksAndSkipsGit(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, ".git"), 0o755)
 	os.WriteFile(filepath.Join(root, ".git", "HEAD"), []byte("x"), 0o644)
@@ -71,6 +72,7 @@ func TestArchiveDirKeepsLinksAndSkipsGit(t *testing.T) {
 // A submodule's .git is a file and a nested checkout's is a folder; neither is
 // packed, and the files beside them still are.
 func TestArchiveDirSkipsGitAtAnyDepth(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "sub", "inner", ".git", "objects"), 0o755)
 	os.WriteFile(filepath.Join(root, "sub", "inner", ".git", "objects", "o"), []byte("x"), 0o644)
@@ -94,6 +96,7 @@ func TestArchiveDirSkipsGitAtAnyDepth(t *testing.T) {
 }
 
 func TestArchiveDirRefusesOddFiles(t *testing.T) {
+	t.Parallel()
 	root := t.TempDir()
 	if err := mkfifo(filepath.Join(root, "pipe")); err != nil {
 		t.Skip(err)
@@ -104,6 +107,7 @@ func TestArchiveDirRefusesOddFiles(t *testing.T) {
 }
 
 func TestArchiveRemovesItsTemporaryFile(t *testing.T) {
+	t.Parallel()
 	r, err := ArchiveFiles([]string{"compose.pkl"}, func(string) (string, error) { return "x", nil })
 	if err != nil {
 		t.Fatal(err)
@@ -116,6 +120,7 @@ func TestArchiveRemovesItsTemporaryFile(t *testing.T) {
 }
 
 func TestArchiveDirRefusesAFolderThatGoesThroughALink(t *testing.T) {
+	t.Parallel()
 	outside := t.TempDir()
 	os.WriteFile(filepath.Join(outside, "secret"), []byte("hush"), 0o600)
 	repo := t.TempDir()
@@ -151,6 +156,7 @@ func TestArchiveDirRefusesAFolderThatGoesThroughALink(t *testing.T) {
 // A link to a folder outside, such as Brine's own data, is refused, and nothing
 // behind it is read.
 func TestArchiveDirNeverReadsThroughLinks(t *testing.T) {
+	t.Parallel()
 	data := t.TempDir()
 	os.WriteFile(filepath.Join(data, "credentials.json"), []byte("TOPSECRET"), 0o600)
 	repo := t.TempDir()
@@ -188,6 +194,7 @@ func TestArchiveDirRefusesASwapDuringThePack(t *testing.T) {
 // Only the named files are packed. What a container left in the folder through
 // a relative bind mount, a folder nobody can read and a socket, is not read.
 func TestArchiveDirPacksOnlyTheNamedFiles(t *testing.T) {
+	t.Parallel()
 	// Short, so that a socket's path fits (about 104 bytes on macOS).
 	repo, mkErr := os.MkdirTemp("/tmp", "ad")
 	if mkErr != nil {
@@ -251,6 +258,7 @@ func TestArchiveDirPacksOnlyTheNamedFiles(t *testing.T) {
 // A link the agent would refuse is refused here, naming the file in the stack
 // and not where the link points.
 func TestArchiveDirRefusesLinksTheAgentRefuses(t *testing.T) {
+	t.Parallel()
 	for name, target := range map[string]string{
 		"escape":   "../../outside-synthetic",
 		"absolute": "/etc/outside-synthetic",

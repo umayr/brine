@@ -104,6 +104,7 @@ func (w *failOnceStatusWriter) Write(p []byte) (int, error) {
 }
 
 func TestStatusTextReturnsSummaryWriteFailure(t *testing.T) {
+	t.Parallel()
 	out := core.StatusResult{Containers: []*core.ContainerStatus{{Name: "a", State: "error"}}}
 	want := errors.New("synthetic summary write failure")
 	for _, tc := range []struct {

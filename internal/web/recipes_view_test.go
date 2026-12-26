@@ -7,6 +7,7 @@ import (
 )
 
 func TestRecipeListCountSumsEveryCategory(t *testing.T) {
+	t.Parallel()
 	data := &recipeListData{ByCategory: map[string][]*store.Recipe{
 		"Web": {{Slug: "a"}, {Slug: "b"}},
 		"DB":  {{Slug: "c"}},

@@ -296,6 +296,7 @@ func (b *syncBuffer) String() string { b.mu.Lock(); defer b.mu.Unlock(); return 
 // Only the owner's browser session, with a CSRF token, adds, tries or removes a
 // login. The route table refuses other roles; see TestRouteClasses.
 func TestRegistryLoginsAreTheOwnersSessionOnly(t *testing.T) {
+	t.Parallel()
 	s, _, _, _ := dispatcherServer(t)
 	owner := (&classFixture{authn: s.Auth}).signIn(t, "admin", "fixture-only-password")
 	send := func(path string, form url.Values, change func(*http.Request)) *httptest.ResponseRecorder {

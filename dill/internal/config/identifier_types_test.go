@@ -15,6 +15,7 @@ import (
 // users, environment keys, arguments and secrets: each value below is rejected
 // during evaluation, and the valid forms still load.
 func TestIdentifierTypesActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}

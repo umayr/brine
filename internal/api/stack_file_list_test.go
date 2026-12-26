@@ -13,6 +13,7 @@ import (
 )
 
 func TestStackFileListUnavailableDiagnostic(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	for _, name := range []string{"healthy", "unavailable"} {
 		stack, err := st.Create(name, "// synthetic\n")

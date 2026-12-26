@@ -28,6 +28,7 @@ engine = "docker"; services {
 // A delivered file that left the project is removed from a bound folder when it
 // is still as Dill wrote it, and otherwise only named.
 func TestFilesGoneFromTheProject(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, goneFilesRecipe, map[string]string{
 		"app/conf/keep.conf": "k", "app/conf/old.conf": "o", "app/conf/edited.conf": "e", "app/named.conf": "n",
 	})
@@ -112,6 +113,7 @@ engine = "docker"; services {
 
 // An Up of some services says nothing of a file it has no say over.
 func TestFilesGoneFromTheProjectOfAChosenService(t *testing.T) {
+	t.Parallel()
 	r := newUpRig(t, twoFoldersRecipe, map[string]string{
 		"app/web/keep.conf": "k", "app/web/old.conf": "o", "app/web/shared.conf": "s",
 		"app/worker/keep.conf": "k", "app/worker/old.conf": "o",

@@ -13,6 +13,7 @@ import (
 // fails the notification does not change that result, and the notification's
 // retry does not run the request again.
 func TestFailingDestinationDoesNotChangeOrRepeatADeployment(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := testService(t, 10)
 	ep, _ := testEndpoint(t, s)

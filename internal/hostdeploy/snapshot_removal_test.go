@@ -20,6 +20,7 @@ func planOf(removals ...*agentapi.PlannedRemoval) *agentapi.PlanResponse {
 
 // What is asked for depends on what the request is; an explicit wish that cannot be met is refused, never dropped.
 func TestRemovalIsAskedOnlyWhereItCanBe(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		change  func(*PlanInput)
 		asked   bool
@@ -61,6 +62,7 @@ func TestRemovalIsAskedOnlyWhereItCanBe(t *testing.T) {
 
 // What was reviewed is what is sent, with the digest that binds it.
 func TestReviewedRemovalIsWhatIsSent(t *testing.T) {
+	t.Parallel()
 	for _, asked := range []bool{true, false} {
 		f := newFake()
 		f.plan = planOf(&agentapi.PlannedRemoval{Service: "db", Snapshots: []*agentapi.RemovableSnapshot{{Id: "a1"}}})
@@ -87,6 +89,7 @@ func TestReviewedRemovalIsWhatIsSent(t *testing.T) {
 // Without the recipe's own remove command the host lists nothing, and Brine
 // names no snapshot itself: the request carries only the wish.
 func TestAutomaticRemovalNamesNoSnapshot(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	f.plan, f.apply = planOf(), succeeded()
 	s, in := setup(t, f)
@@ -121,6 +124,7 @@ func removalRecord(t *testing.T, id string, minute int, outcome Outcome, plan []
 }
 
 func TestRemovalWords(t *testing.T) {
+	t.Parallel()
 	for state, want := range map[string]string{"running": "removing", "done": "removed", "failed": "remove_failed", "unknown": "remove_unknown", "kept": "kept", "not_attempted": "not attempted"} {
 		got := SnapshotResults(removalRecord(t, "r", 0, OutcomeSucceeded, nil, map[string]string{"a1": state}))
 		if len(got) != 1 || got[0].State != want || got[0].Operation != "remove" || got[0].ID != "a1" || got[0].Service != "db" {
@@ -135,6 +139,7 @@ func TestRemovalWords(t *testing.T) {
 }
 
 func TestStuckRemovals(t *testing.T) {
+	t.Parallel()
 	failed := removalRecord(t, "r1", 0, OutcomeSucceeded, []*agentapi.PlannedRemoval{{Service: "db", Snapshots: []*agentapi.RemovableSnapshot{{Id: "a1"}, {Id: "a2"}, {Id: "a3"}}}},
 		map[string]string{"a1": "failed", "a2": "unknown", "a3": "done"})
 	plain := removalRecord(t, "r2", 1, OutcomeSucceeded, nil, nil)
@@ -176,6 +181,7 @@ func TestStuckRemovals(t *testing.T) {
 // one that saves does. What the host lists after it is what Brine says from then
 // on, whatever the deploy came to; without that answer it stays unknown.
 func TestTheHostSaysWhatAnUnknownRemovalCameTo(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		listed  string
 		outcome Outcome

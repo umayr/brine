@@ -33,6 +33,7 @@ func links(body, landmark string) []string {
 }
 
 func TestShellNavigation(t *testing.T) {
+	t.Parallel()
 	body := renderShellPage(t, "dashboard.html", &dashboardData{pageData: pageData{Page: "dashboard"}})
 	want := []string{"Dashboard /", "Stacks /stacks", "Containers /containers", "Images /images", "Hosts /hosts", "Settings /settings"}
 	if got := links(body, "Main navigation"); strings.Join(got, "|") != strings.Join(want, "|") {
@@ -64,6 +65,7 @@ func TestShellNavigation(t *testing.T) {
 }
 
 func TestShellCurrentSectionForSecondaryPages(t *testing.T) {
+	t.Parallel()
 	current := func(page string) string {
 		body := renderShellPage(t, "settings/appearance.html", pageData{Page: page})
 		wide, phone, _ := strings.Cut(body, `class="ui-bar ui-bar-nav"`)

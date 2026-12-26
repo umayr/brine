@@ -71,6 +71,7 @@ func (r *upRig) keeps() bool {
 // A changed bound file is planned with rollback, and when the new container
 // fails, the previous files are back before the previous container starts.
 func TestRollbackPutsTheBoundFilesBack(t *testing.T) {
+	t.Parallel()
 	r := rollbackFilesRig(t)
 	old := r.container("web")
 	plan, err := r.plan()

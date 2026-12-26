@@ -44,6 +44,7 @@ func commandTexts(plan host.Plan) (out []string) {
 // A plan shows the commands of jobs and snapshot blocks that are not those last
 // deployed or run, as written, as a service's own command is shown.
 func TestPlanCommands(t *testing.T) {
+	t.Parallel()
 	job := `"echo one\necho " + read("env:GREETING")`
 	r := newUpRig(t, commandsRecipe("", job, "tar one"), nil)
 	r.vars["GREETING"] = "a-variable-value"
