@@ -19,6 +19,7 @@
         document.getElementById(item.getAttribute('aria-controls')).hidden = !selected;
       }
       showMore(next);
+      document.getElementById('stack-containers-refresh').hidden = name !== 'Overview';
       const url = new URL(location.href);
       if (name === list.dataset.defaultTab) url.searchParams.delete('tab');
       else url.searchParams.set('tab', name.toLowerCase());
@@ -107,7 +108,7 @@
   // are.
   function keepCurrent() {
     const status = ['#stack-head-name', '#stack-news', '#stack-deploy-facts', '#host-update-button'];
-    const source = [...status, '#stack-fact-revision', '#stack-fact-synced', '#stack-source', '#git-flags', '#git-state-values', '#git-commit-slot', '#git-sync-state', '#git-auto-deploy-last'];
+    const source = [...status, '#stack-source', '#git-flags', '#git-state-values', '#git-commit-slot', '#git-sync-state', '#git-auto-deploy-last'];
     const wanted = new Set();
     let reading = false;
     async function read() {

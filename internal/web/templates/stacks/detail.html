@@ -194,13 +194,14 @@
     <div id="plan-tools" class="stack-plan-tools"><button type="button" id="dismiss-plan" class="ui-button ui-button-ghost ui-button-sm ui-button-icon" aria-label="Close plan" data-tip="Close plan">{{icon "x"}}</button></div>
     <div id="plan-result" role="status" aria-live="polite"></div>
   </section>
+  <span id="stack-busy-reason" class="sr-only">Another stack action is running. Wait for it to finish.</span>
 </div>
 
-<!-- Push modal -->
+{{if .Stack.Git}}<!-- Push modal -->
 <dialog id="push-modal" class="ui-dialog" aria-labelledby="push-modal-title">
   <div class="ui-dialog-panel">
     <h3 id="push-modal-title" class="ui-dialog-title">Commit and push</h3>
-    <p class="stack-help">Pushes to <span class="ui-mono">{{if .Stack.Git}}{{.Stack.Git.Branch}}{{end}}</span>. Files listed are committed first; other untracked and ignored files are left out.</p>
+    <p class="stack-help">Pushes to <span class="ui-mono">{{.Stack.Git.Branch}}</span>. Files listed are committed first; other untracked and ignored files are left out.</p>
     <div class="ui-field" id="push-message-field">
       <label class="ui-label" for="push-message"><span class="ui-label-text">Commit message</span></label>
       <input type="text" id="push-message" class="ui-input" value="chore: update stack via brine" autofocus />
@@ -212,7 +213,7 @@
     </div>
   </div>
   <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>
-</dialog>
+</dialog>{{end}}
 
 <script src="/static/live-updates.js" defer></script>
 {{if .Drift}}<script src="/static/stack-drift.js" defer></script>{{end}}

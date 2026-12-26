@@ -45,7 +45,6 @@
       {{with $r.Health}}<div><dt>Health</dt><dd>{{.}}</dd></div>{{end}}
       {{with $r.Restarts}}<div><dt>Restarts</dt><dd>{{.}}</dd></div>{{end}}
       {{with $r.Deployed}}<div><dt>Deployed</dt><dd>{{template "ui/time" (stamp .At)}}</dd></div>{{end}}
-      {{if $.Service}}<div class="stack-row-phone"><dt>CPU</dt><dd data-usage="cpu"></dd></div><div class="stack-row-phone"><dt>Memory</dt><dd data-usage="memory"></dd></div>{{end}}
       {{with $r.Update}}{{template "stack-row-update" .}}{{end}}
       <div><dt>Container</dt><dd><a href="{{$r.Href}}">{{$r.Name}}</a></dd></div>
     </dl>

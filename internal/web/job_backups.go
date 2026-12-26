@@ -292,6 +292,7 @@ type backupPanel struct {
 	Stack string
 	// Off says why backups cannot be shown or set; nothing else is then known.
 	Off      string
+	Unread   bool // Off because the records could not be read
 	Notice   string
 	Error    string
 	Schedule *webhooks.Trigger
@@ -302,7 +303,6 @@ type backupPanel struct {
 	// Last is nil when no run is recorded.
 	Last            *webhooks.IncomingRequest
 	Tone, Label     string
-	Why             string
 	ConcernKind     string
 	ConcernReason   string
 	ConcernTone     string
@@ -347,7 +347,7 @@ func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stac
 	if h.Webhooks == nil {
 		p.Off = backupsOff
 	} else if b, err := h.readStackBackup(r.Context(), stack); err != nil {
-		p.Off = "The backup schedule and its records cannot be read, so nothing is known about backups."
+		p.Off, p.Unread = "The backup schedule and its records cannot be read, so nothing is known about backups.", true
 	} else {
 		if p.CanOwn() {
 			p.Jobs = h.deploys.knownJobs(stack.Name)
@@ -357,7 +357,7 @@ func (h *backupPages) renderBackups(w http.ResponseWriter, r *http.Request, stac
 			p.Schedule, p.Job, p.At, p.Zone, p.MaxAge = &t, t.Job, t.Schedule.At, t.Schedule.Zone, t.MaxAgeHours
 			if b.Last != nil {
 				p.Last = b.Last
-				p.Tone, p.Label, p.Why = backupResult(b.Last)
+				p.Tone, p.Label, _ = backupResult(b.Last)
 				p.BlockedByUnsure = b.Last.Status == "unknown" || b.Last.Reason == "schedule_busy"
 			}
 			if sev, kind, why, _, ok := stackBackupConcern(*b, time.Now()); ok {
