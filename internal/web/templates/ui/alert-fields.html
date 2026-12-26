@@ -28,7 +28,7 @@
 <input class="ui-input ui-mono" id="{{$server}}" name="address" {{if not .Saved}}required{{else}}value="{{.Address}}"{{end}} placeholder="smtp.example.com" maxlength="253" autocomplete="off" autocapitalize="none" spellcheck="false">
 {{template "ui/row-end"}}
 {{template "ui/row" (dict "For" $user "Label" "User name" "Help" "Leave the user name and password empty for a server that asks for no sign-in.")}}
-<input class="ui-input" id="{{$user}}" name="user" value="{{$name}}" aria-describedby="{{$user}}-help" maxlength="320" autocomplete="off" autocapitalize="none" spellcheck="false">
+<input class="ui-input" id="{{$user}}" name="user" value="{{$name}}" placeholder="Optional" aria-describedby="{{$user}}-help" maxlength="320" autocomplete="off" autocapitalize="none" spellcheck="false">
 {{template "ui/row-end"}}
 {{template "alert-key" (dict "ID" $key "Label" "Password" "Saved" (ne $name "") "Optional" true)}}
 {{template "ui/row" (dict "For" $from "Label" "From")}}
@@ -41,7 +41,7 @@
 <div id="{{$more}}"{{if not $open}} hidden{{end}}>
 {{template "ui/row" (dict "For" $encryption "Label" "Encryption")}}
 <select class="ui-select" id="{{$encryption}}" name="encryption" autocomplete="off">
-  <option value="starttls"{{if eq $how "starttls"}} selected{{end}}>STARTTLS</option><option value="tls"{{if eq $how "tls"}} selected{{end}}>TLS from the start</option><option value="none"{{if eq $how "none"}} selected{{end}}>None, this machine only</option>
+  <option value="starttls"{{if eq $how "starttls"}} selected{{end}}>STARTTLS</option><option value="tls"{{if eq $how "tls"}} selected{{end}}>TLS from the start</option><option value="none"{{if eq $how "none"}} selected{{end}}>None</option>
 </select>
 {{template "ui/row-end"}}
 {{template "ui/row" (dict "For" $port "Label" "Port" "Help" "Left empty: 587 with STARTTLS, 465 with TLS, 25 with none.")}}

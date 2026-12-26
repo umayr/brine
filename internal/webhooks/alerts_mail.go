@@ -24,7 +24,7 @@ import (
 const (
 	MailStartTLS = "starttls"
 	MailTLS      = "tls"  // from the first byte
-	MailPlain    = "none" // this machine only
+	MailPlain    = "none" // a private network only, and a password only to this machine
 )
 
 var mailPorts = map[string]int{MailStartTLS: 587, MailTLS: 465, MailPlain: 25}
@@ -112,8 +112,10 @@ func (in AlertInput) applyMail(old AlertDestination, secret alertSecret, server 
 		return invalid("Enter the name or private address of the mail server, without a port.")
 	case !mailServer(server, false) && !in.Private:
 		return invalid("Enter the name or address of the mail server, without a port. For one on this machine or a private network, say so under Connection.")
-	case m.Encryption == MailPlain && (!in.Private || !thisMachine(server)):
-		return invalid("Without encryption the server is localhost, 127.0.0.1 or ::1, with On this machine or a private network on.")
+	case m.Encryption == MailPlain && !in.Private:
+		return invalid("Without encryption the server has to be on this machine or a private network. Say so under Connection.")
+	case m.Encryption == MailPlain && m.User != "" && !thisMachine(server):
+		return invalid("A password is sent without encryption only to localhost. Choose an encryption, or leave the user name empty.")
 	}
 	if !mailAddress(m.From) {
 		return invalid("Enter one address to send from.")
@@ -188,7 +190,7 @@ func tlsFailure(e error) sinkResult {
 // sendMail hands one message to the destination's mail server.
 func (s *alerts) sendMail(ctx context.Context, d savedDestination, m alertMessage) sinkResult {
 	host, settings := d.secret.URL, d.Mail
-	if !mailServer(host, d.Private) || settings.Encryption == MailPlain && (!d.Private || !thisMachine(host)) || mailPorts[settings.Encryption] == 0 {
+	if !mailServer(host, d.Private) || settings.Encryption == MailPlain && (!d.Private || settings.User != "" && !thisMachine(host)) || mailPorts[settings.Encryption] == 0 {
 		return sinkResult{category: "The address is not allowed."}
 	}
 	ctx, cancel := context.WithTimeout(ctx, mailLimit)
@@ -209,9 +211,9 @@ func (s *alerts) sendMail(ctx context.Context, d savedDestination, m alertMessag
 	defer conn.Close()
 	// Also ends a step that waits when Brine stops or the request ends.
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
-	if settings.Encryption == MailPlain {
+	if settings.Encryption == MailPlain && settings.User != "" {
 		if a, ok := conn.RemoteAddr().(*net.TCPAddr); !ok || !a.IP.IsLoopback() {
-			return sinkResult{category: "Without encryption the mail server has to be on this machine."}
+			return sinkResult{category: "A password is sent without encryption only to this machine."}
 		}
 	}
 	step := func() { _ = conn.SetDeadline(time.Now().Add(mailStep)) }

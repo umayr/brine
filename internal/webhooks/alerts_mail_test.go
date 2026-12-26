@@ -331,7 +331,7 @@ func TestMailInput(t *testing.T) {
 		"metadata":              func(in *AlertInput) { in.Address, in.Private = "169.254.169.254", true },
 		"public, said private":  func(in *AlertInput) { in.Address, in.Private = "8.8.8.8", true },
 		"plain far away":        func(in *AlertInput) { in.Mail.Encryption = MailPlain },
-		"plain on the network":  func(in *AlertInput) { in.Mail.Encryption, in.Address, in.Private = MailPlain, "192.168.1.2", true },
+		"plain with a password": func(in *AlertInput) { in.Mail.Encryption, in.Address, in.Private = MailPlain, "192.168.1.2", true },
 		"plain unsaid":          func(in *AlertInput) { in.Mail.Encryption, in.Address = MailPlain, "127.0.0.1" },
 		"encryption":            func(in *AlertInput) { in.Mail.Encryption = "ssl" },
 		"port":                  func(in *AlertInput) { in.Mail.Port = "70000" },
@@ -349,6 +349,12 @@ func TestMailInput(t *testing.T) {
 		if _, e := s.SaveAlertDestination(ctx, in); e == nil {
 			t.Error("accepted: " + name)
 		}
+	}
+
+	relay := good()
+	relay.Mail.Encryption, relay.Address, relay.Private, relay.Mail.User, relay.Key = MailPlain, "192.168.1.2", true, "", ""
+	if _, e := s.SaveAlertDestination(ctx, relay); e != nil {
+		t.Error("a server at home without encryption or sign-in: ", e)
 	}
 
 	d, e := s.SaveAlertDestination(ctx, good())

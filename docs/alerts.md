@@ -2,9 +2,8 @@
 
 **Settings → Alerts** sends a short message when something needs you: to
 [ntfy](https://ntfy.sh), Pushover, Discord, Slack, [e-mail](#e-mail) or a plain
-webhook. Alerts
-need `--webhooks-enabled`; changing destinations needs a browser session, and
-`GET /api/alerts` lists them without their keys.
+webhook. Alerts need `--webhooks-enabled`; changing destinations needs a browser
+session, and `GET /api/alerts` lists them without their keys.
 
 | Kind | Address | Key |
 |---|---|---|
@@ -41,7 +40,8 @@ Under **Connection**:
 
 - **Encryption**: STARTTLS (the default) or TLS from the start. The server's
   certificate has to be valid for the name you entered. **None** is only for a
-  server on this machine, entered as `localhost`, `127.0.0.1` or `::1`.
+  server on this machine or a private network that asks for no sign-in: a
+  password goes unencrypted only to `localhost`, `127.0.0.1` or `::1`.
 - **Port**: empty is 587 with STARTTLS, 465 with TLS and 25 with none.
 - **On this machine or a private network**: the choice described above, for a
   mail server at home. A self-signed certificate is still refused, unless the
