@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -137,7 +138,7 @@ func Wave(seed, base, amp float64, n int) float64 {
 
 // Lab is a real manager with agents that run in this process.
 type Lab struct {
-	root, dir string
+	root, dir, version string
 
 	mu      sync.Mutex
 	manager *hosts.Manager
@@ -147,10 +148,11 @@ type Lab struct {
 }
 
 // NewLab opens a manager under root, a private folder that also holds the
-// agents' folders, and serves it on a loopback address.
-func NewLab(root string) (*Lab, error) {
-	l := &Lab{root: root, dir: filepath.Join(root, "hosts")}
-	m, err := hosts.Open(l.dir, "example/brine:synthetic", l.logf)
+// agents' folders, and serves it on a loopback address. The manager is of the
+// version given, when one is, as hosts.Options.Version has it.
+func NewLab(root string, version ...string) (*Lab, error) {
+	l := &Lab{root: root, dir: filepath.Join(root, "hosts"), version: strings.Join(version, "")}
+	m, err := l.open()
 	if err != nil {
 		return nil, err
 	}
@@ -166,6 +168,10 @@ func NewLab(root string) (*Lab, error) {
 		m.ServeHTTP(w, r)
 	}))
 	return l, nil
+}
+
+func (l *Lab) open() (*hosts.Manager, error) {
+	return hosts.Open(l.dir, hosts.Options{Image: "example/brine:synthetic", Version: l.version, Logf: l.logf})
 }
 
 func (l *Lab) logf(format string, args ...any) {
@@ -188,7 +194,7 @@ func (l *Lab) Restart() error {
 	old := l.manager
 	l.mu.Unlock()
 	old.Close()
-	m, err := hosts.Open(l.dir, "example/brine:synthetic", l.logf)
+	m, err := l.open()
 	if err != nil {
 		return err
 	}

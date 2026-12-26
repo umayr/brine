@@ -20,9 +20,9 @@ import (
 // API call that names the stack, sends one.
 
 var (
-	ErrSnapshotGone       = NewNotSent("the host has no saved or expired snapshot of that service with that ID")
+	ErrSnapshotGone       = NamedForAPI("no_such_snapshot", NewNotSent("the host has no saved or expired snapshot of that service with that ID"))
 	ErrForeignSnapshot    = NewNotSent("a go back restores only snapshots that Brine recorded this stack saving")
-	ErrUnrecordedSnapshot = NewNotSent("Brine has no record of this stack saving a snapshot being restored; confirm that snapshot separately")
+	ErrUnrecordedSnapshot = NamedForAPI("unrecorded_snapshot_not_confirmed", NewNotSent("Brine has no record of this stack saving a snapshot being restored; confirm that snapshot separately"))
 	ErrRestoreBase        = NewNotSent("the deploy to restore onto cannot be run again")
 	ErrImageMissing       = NewNotSent("the host does not have the image")
 	ErrNotUnknown         = NewNotSent("Brine has no record that this service's data is unknown")
@@ -34,7 +34,7 @@ var (
 	ErrRecreateRequest       = NewNotSent("only a person's deploy of the whole stack recreates every container")
 	ErrRemoveServicesRequest = NewNotSent("only a deploy of the whole stack removes what left the stack file")
 	// ErrOwnerOnly is a deployer asking for what destroys, overrides or takes.
-	ErrOwnerOnly = NewNotSent("only an owner may tear down, delete, restore or accept data, skip a save or take over")
+	ErrOwnerOnly = NamedForAPI("owner_only", NewNotSent("only an owner may tear down, delete, restore or accept data, skip a save or take over"))
 )
 
 // RemovesServices reports whether the request removes the containers of

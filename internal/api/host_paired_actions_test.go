@@ -28,7 +28,6 @@ func TestPairedDillServiceStartAndRestartGoThroughTheReviewedPath(t *testing.T) 
 	t.Parallel()
 	d := newDeleteRig(t)
 	d.eng.Add(managedContainer("demo-web", nil))
-	d.fake.run = HostRun{Outcome: "success", RequestID: "r1"}
 	for _, tc := range []struct{ verb, done string }{{"start", "started"}, {"restart", "restarted"}} {
 		w := d.do("POST", "/api/containers/"+hosttest.ContainerID("demo-web")+"/"+tc.verb+"?host="+d.host, "", true)
 		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"status":"`+tc.done+`"`) {
@@ -50,7 +49,7 @@ func TestPairedDillServiceChangesAreRefusedWhenNotWhole(t *testing.T) {
 		name, container, verb string
 		labels                map[string]string
 		ownStack, stackHost   string
-		run                   HostRun
+		host                  func(*testing.T, *deleteRig)
 		status                int
 		code                  string
 	}{
@@ -58,9 +57,12 @@ func TestPairedDillServiceChangesAreRefusedWhenNotWhole(t *testing.T) {
 		{name: "labels disagree", container: "demo-odd", verb: "start", labels: map[string]string{"dill.managed": "true", "dill.stack": "demo", "dill.service": "web"}, ownStack: "other", status: http.StatusConflict, code: managedText},
 		{name: "secret enabled", container: "demo-web", verb: "start", labels: map[string]string{"dill.managed": "true", "dill.stack": "demo", "dill.service": "web", "dill.secret-enabled": "true"}, status: http.StatusConflict, code: managedText},
 		{name: "stop is not a start", container: "demo-web", verb: "stop", status: http.StatusConflict, code: managedText},
-		{name: "refused by the reviewed path", container: "demo-web", verb: "start", run: HostRun{Refused: "admission_denied"}, status: http.StatusNotFound, code: "was refused (admission_denied)"},
-		{name: "failed", container: "demo-web", verb: "restart", run: HostRun{Outcome: "failure", Reason: "x"}, status: http.StatusBadGateway, code: "failed"},
-		{name: "unknown", container: "demo-web", verb: "restart", run: HostRun{Outcome: "unknown", RequestID: "r2"}, status: http.StatusAccepted, code: `"status":"unknown"`},
+		{name: "refused by the reviewed path", container: "demo-web", verb: "start", host: func(t *testing.T, d *deleteRig) {
+			// Gone between the route's read of the stack and the deploy's.
+			d.api.Deploys = newDeployRig(t, testutil.Stacks(t, "")).service
+		}, status: http.StatusNotFound, code: "was refused (admission_denied)"},
+		{name: "failed", container: "demo-web", verb: "restart", host: func(_ *testing.T, d *deleteRig) { d.fake.Outcome = "failed" }, status: http.StatusBadGateway, code: "failed"},
+		{name: "unknown", container: "demo-web", verb: "restart", host: func(_ *testing.T, d *deleteRig) { d.fake.NoResult = true }, status: http.StatusAccepted, code: `"status":"unknown"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newDeleteRig(t)
@@ -72,7 +74,9 @@ func TestPairedDillServiceChangesAreRefusedWhenNotWhole(t *testing.T) {
 				c.Stack = tc.ownStack
 			}
 			d.eng.Add(c)
-			d.fake.run = tc.run
+			if tc.host != nil {
+				tc.host(t, d)
+			}
 			w := d.do("POST", "/api/containers/"+hosttest.ContainerID(tc.container)+"/"+tc.verb+"?host="+d.host, "", true)
 			if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.code) {
 				t.Fatalf("%d %s; want %d containing %q", w.Code, w.Body, tc.status, tc.code)

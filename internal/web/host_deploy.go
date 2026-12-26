@@ -530,8 +530,6 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.Is(err, hostdeploy.ErrNeedsApproval):
 		n.Title = "Waiting for approval"
 		n.Text = approvalWhy(err) + " Nothing was sent."
-	case errors.Is(err, hostdeploy.ErrApprovalOff):
-		n.Text = approvalWhy(err) + " Nothing was sent."
 	case held != "":
 		n.Text = sentence(held) + ". Nothing was sent."
 	case errors.As(err, &blocked):

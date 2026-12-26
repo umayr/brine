@@ -20,8 +20,9 @@ func TestStackActionsPreserveExplicitOptions(t *testing.T) {
 	runner := dill.New()
 	runner.ResolveStack = func(string) (string, error) { return "demo", nil }
 	router := chi.NewRouter()
-	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
-	mount(t, router, Deps{Deploys: fake, Agent: agent.NewLocalAgent(nil, runner), Stacks: newStackActionTestStore(t), DeployTimeout: 5 * time.Second})
+	st := newStackActionTestStore(t)
+	host := newDeployRig(t, st)
+	mount(t, router, Deps{Deploys: host.service, Agent: agent.NewLocalAgent(nil, runner), Stacks: st, DeployTimeout: 5 * time.Second})
 	do := func(method, path, body string) *deadlineRecorder {
 		w := &deadlineRecorder{httptest.NewRecorder()}
 		router.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
@@ -33,11 +34,11 @@ func TestStackActionsPreserveExplicitOptions(t *testing.T) {
 	}
 	// Deleting with containers asks the agent to remove them, with the name, and a
 	// failure leaves the stack in place.
-	fake.run = HostRun{Outcome: "failure", Reason: "execution_failed"}
+	host.Outcome = "failed"
 	if w := do(http.MethodDelete, "/api/stacks/demo", `{"remove_containers":true,"confirm":"demo"}`); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), `"code":"not_deleted"`) {
 		t.Errorf("delete = %d %q", w.Code, w.Body.String())
 	}
-	if got := strings.Join(fake.calls, ","); got != "teardown:demo:demo,remove:demo:demo" {
+	if got := strings.Join(host.calls, ","); got != "teardown:demo,down:demo" {
 		t.Errorf("calls: %s", got)
 	}
 }

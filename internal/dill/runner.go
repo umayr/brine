@@ -20,17 +20,18 @@ type Runner struct {
 	ResolveStack func(string) (string, error)
 	CheckSource  func(string) error
 	Variables    *configvars.Store // non-secret evaluation variables
-	// Held, when set, says why nothing may evaluate the stack's source with its
-	// variables, or nil. Set at startup.
-	Held func(stack string) error
-
 	// InProcess is how Validate, ValidateContent and Fmt open Dill's host
-	// package. Without it they answer that validation is unavailable. Set at
-	// startup.
+	// package. Without it they answer that validation is unavailable.
 	InProcess *host.ValidateOptions
 
+	// deploys.New sets Held and Repository: what answers them is made with this
+	// runner.
+
+	// Held, when set, says why nothing may evaluate the stack's source with its
+	// variables, or nil.
+	Held func(stack string) error
 	// Repository is the Git repository of a stack that has a folder of its own in
-	// one, and nil for any other. Set at startup.
+	// one, and nil for any other.
 	Repository func(ctx context.Context, stack string) (*Repository, error)
 
 	Coordinator secretbindings.Coordinator

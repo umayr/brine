@@ -280,7 +280,7 @@ func serve(cfg *config.Config, given map[string]bool) error {
 	}
 	log.Printf("warning: container engine socket access can grant host-level privileges; use an isolated target")
 
-	d := server.Deps{Config: cfg, Settings: settings, Git: git.New(), Hosts: &deploys.Hosts{}}
+	d := server.Deps{Config: cfg, Settings: settings, Git: git.Open(cfg.DataDir), Hosts: &deploys.Hosts{}}
 	if d.Auth, err = buildAuth(cfg, os.Stderr); err != nil {
 		return err
 	}
@@ -333,17 +333,13 @@ func serve(cfg *config.Config, given map[string]bool) error {
 	// Paired hosts. An agent has no account and Brine's own sign-in is what
 	// guards adding one, so there are none without it.
 	if !cfg.NoAuth {
-		paired, err := openHosts(cfg)
+		paired, err := openHosts(cfg, own)
 		if err != nil {
 			return err
 		}
 		defer paired.Close()
 		// Agents' connections outlive HTTP shutdown unless they are closed.
 		defer context.AfterFunc(ctx, paired.Close)()
-		// A host on the engine Brine itself uses is refused.
-		if own != nil {
-			paired.SetOwnEngine(own.OwnEngine)
-		}
 		d.Hosts.Paired, d.Pairing, d.Links = paired, paired, paired
 		if agentImage(cfg) == "" {
 			d.PairingOff = "This build of Brine has no published image for hosts: restart it with --agent-image set to one they can pull."
@@ -366,11 +362,10 @@ func serve(cfg *config.Config, given map[string]bool) error {
 
 // localRunner reads and checks the stacks on this machine, with their variables.
 func localRunner(cfg *config.Config, engineHost string, stacks *store.FSStore) (*dill.Runner, error) {
-	runner := dill.New()
-	runner.Engine = cfg.Engine
-	runner.Socket = strings.TrimPrefix(engineHost, "unix://")
-	runner.ResolveStack = stackPathResolver(stacks)
-	runner.CheckSource = stackSourceCheck(stacks)
+	runner := &dill.Runner{
+		Engine: cfg.Engine, Socket: strings.TrimPrefix(engineHost, "unix://"),
+		ResolveStack: stackPathResolver(stacks), CheckSource: stackSourceCheck(stacks),
+	}
 	var err error
 	if runner.Variables, err = configvars.New(cfg.DataDir, stacks); err != nil {
 		return nil, fmt.Errorf("init configuration variables: %w", err)
@@ -401,13 +396,18 @@ func publishedImage() string {
 }
 
 // openHosts opens the paired hosts. They are kept below the data directory, so
-// that Brine's backups include them and the key that agents know Brine by.
-func openHosts(cfg *config.Config) (*hosts.Manager, error) {
-	paired, err := hosts.Open(filepath.Join(cfg.DataDir, "hosts"), agentImage(cfg), log.Printf)
+// that Brine's backups include them and the key that agents know Brine by. A
+// host on the engine that own, Brine's own agent, serves is refused; own is nil
+// where that agent did not start.
+func openHosts(cfg *config.Config, own *localAgent) (*hosts.Manager, error) {
+	o := hosts.Options{Image: agentImage(cfg), Version: version, Logf: log.Printf}
+	if own != nil {
+		o.OwnEngine = own.OwnEngine
+	}
+	paired, err := hosts.Open(filepath.Join(cfg.DataDir, "hosts"), o)
 	if err != nil {
 		return nil, fmt.Errorf("open paired hosts: %w. %s", err, config.StateAdvice)
 	}
-	paired.SetBrineVersion(version)
 	return paired, nil
 }
 
@@ -434,6 +434,24 @@ func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve credentials in %s: %w%s", cfg.DataDir, err, dataDirRule(err))
 	}
+	if path != "" {
+		log.Printf("auth enabled: using credentials from %s", path)
+	} else {
+		log.Printf("auth enabled: using credentials from flags/env")
+	}
+	// Before anything below can stop the start: they are saved by now.
+	if generated.Password != "" || generated.APIToken != "" {
+		fmt.Fprintf(out, "\nSave these now. Brine stores only hashes and will not show them again.\n  username:  %s\n", generated.User)
+		if generated.Password != "" {
+			fmt.Fprintf(out, "  password:  %s\n", generated.Password)
+		}
+		if generated.APIToken != "" {
+			fmt.Fprintf(out, "  API token: %s\n", generated.APIToken)
+		}
+		fmt.Fprintln(out)
+	}
+	// Each file is loaded by its own call: one that cannot be read turns off only
+	// what it keeps, and Brine starts.
 	if err := authn.EnablePeople(cfg.DataDir); err != nil {
 		log.Printf("personal API tokens are not accepted and nobody can sign in through a provider: %v. %s", err, config.StateAdvice)
 	}
@@ -453,21 +471,6 @@ func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 		if err := authn.SetPublicURL(cfg.OIDC.PublicURL); err != nil {
 			return nil, err
 		}
-	}
-	if path != "" {
-		log.Printf("auth enabled: using credentials from %s", path)
-	} else {
-		log.Printf("auth enabled: using credentials from flags/env")
-	}
-	if generated.Password != "" || generated.APIToken != "" {
-		fmt.Fprintf(out, "\nSave these now. Brine stores only hashes and will not show them again.\n  username:  %s\n", generated.User)
-		if generated.Password != "" {
-			fmt.Fprintf(out, "  password:  %s\n", generated.Password)
-		}
-		if generated.APIToken != "" {
-			fmt.Fprintf(out, "  API token: %s\n", generated.APIToken)
-		}
-		fmt.Fprintln(out)
 	}
 	return authn, nil
 }

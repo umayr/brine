@@ -235,7 +235,8 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 }
 
 // SetPages is startup-only: what draws the plain errors a signed-in browser is
-// answered with as pages. It runs around the check of the role.
+// answered with as pages. It runs around the check of the role. It is not given
+// to New, as the pages are made with the Authenticator.
 func (a *Authenticator) SetPages(pages func(http.Handler) http.Handler) { a.pages = pages }
 
 func (a *Authenticator) inPages(next http.Handler) http.Handler {

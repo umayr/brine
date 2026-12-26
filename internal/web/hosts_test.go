@@ -35,7 +35,7 @@ type hostsRig struct {
 	lab     *hosttest.Lab
 }
 
-func newHostsRig(t *testing.T, enable bool) *hostsRig {
+func newHostsRig(t *testing.T, enable bool, version ...string) *hostsRig {
 	t.Helper()
 	authn := testutil.Auth(t, auth.Config{User: "admin", Password: "synthetic-password", APIToken: hostsToken})
 	h := newHandler(t, Deps{Auth: authn})
@@ -44,7 +44,7 @@ func newHostsRig(t *testing.T, enable bool) *hostsRig {
 	router.Post("/login", authn.HandleLogin)
 	h.Timeouts = httpx.Timeouts{Default: 5 * time.Second}
 	h.Mount(router)
-	lab, err := hosttest.NewLab(t.TempDir())
+	lab, err := hosttest.NewLab(t.TempDir(), version...)
 	if err != nil {
 		t.Fatal(err)
 	}

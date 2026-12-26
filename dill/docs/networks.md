@@ -81,6 +81,7 @@ Set `networkOwner = "vpn"` (a service name) on the consumer, and publish ports o
 
 - The consumer cannot set ports, networks or `networkMode`. Neither side can be privileged or have hooks. The owner cannot itself share a network.
 - Replacing the owner, also for a changed [secret](secrets.md), replaces every consumer, so expect downtime. A selection that leaves out a live consumer is refused.
+- `up`, `rm`, `down` and `teardown` also go by the networks the containers use now, so a consumer goes before its owner even if the recipe no longer says they share one. A container that uses the owner's network and is not removed or replaced with it (another stack's, one not selected, or one kept without `--prune`) stops the command before it changes anything. `rm` keeps the owner of a consumer that runs.
 - If the engine or process fails after consumers are removed, the stack stays incomplete: run `plan`, then `up`.
 - `start` and `restart` refuse the owner and its consumers; use `up`. `stop` and `down` take consumers first.
 - Do not restart, rename or attach containers to the owner by hand during a deploy.

@@ -42,10 +42,10 @@ func (p UpdatePulls) Refs() []string {
 
 // ErrNoImages means the host's plan does not say which images the stack runs,
 // so what may be pulled is not known.
-var ErrNoImages = NewNotSent("the host's plan does not say which images the stack runs")
+var ErrNoImages = NamedForAPI("project_images_unavailable", NewNotSent("the host's plan does not say which images the stack runs"))
 
 // ErrImageName refuses a plan that names an image by something no registry has.
-var ErrImageName = NewNotSent("the host's plan has an image with no valid image name")
+var ErrImageName = NamedForAPI("project_images_unavailable", NewNotSent("the host's plan has an image with no valid image name"))
 
 // PullsOf reads the images to pull from a plan made with the project's own pull
 // policies. A service's image is pulled unless its policy is never. A job keeps

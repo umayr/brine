@@ -34,7 +34,7 @@ import (
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-// Deps is what a Service is made of. Stacks and Hosts must be there.
+// Deps is what a Service is made of. Stacks, Hosts, Dill and Git must be there.
 type Deps struct {
 	Stacks *store.FSStore
 	Hosts  *Hosts
@@ -43,7 +43,8 @@ type Deps struct {
 	Requests hostdeploy.Deps
 	// Dill evaluates recipes in Brine and holds the stacks' locks.
 	Dill *dill.Runner
-	// Git and Repos are nil where no stack comes from Git.
+	// Git reads the stacks that come from Git. Repos is nil where there is no
+	// repository.
 	Git   *git.Runner
 	Repos *repos.Service
 	// Versions keeps the versions of workspace stacks' files, or is nil.
@@ -98,6 +99,10 @@ func New(d Deps) (*Service, error) {
 		return nil, errors.New("deploys need the stacks")
 	case d.Hosts == nil:
 		return nil, errors.New("deploys need the hosts")
+	case d.Dill == nil:
+		return nil, errors.New("deploys need the recipes' runner")
+	case d.Git == nil:
+		return nil, errors.New("deploys need Git")
 	}
 	s := &Service{hosts: d.Hosts, stacks: d.Stacks, dill: d.Dill, git: d.Git, repos: d.Repos, versions: d.Versions, engine: d.Engine, timeout: d.Timeout, waits: d.Waits, here: d.Here, webhooks: d.Webhooks, last: map[string]AutoDeployStatus{}}
 	r := d.Requests
@@ -139,19 +144,13 @@ func New(d Deps) (*Service, error) {
 		source, err := s.Source(ctx, st, nil)
 		return source, st.EffectiveEntrypoint(), err
 	}
-	if s.dill != nil {
-		r.Confined = s.confined
-	}
+	r.Confined = s.confined
 	var err error
 	if s.Requests, err = hostdeploy.New(r); err != nil {
 		return nil, err
 	}
-	if s.dill != nil {
-		s.dill.Held, s.dill.Repository = s.Requests.AgentSourceHeld, s.repository
-	}
-	if s.git != nil {
-		s.git.Shared = s.sharedNames
-	}
+	s.dill.Held, s.dill.Repository = s.Requests.AgentSourceHeld, s.repository
+	s.git.Shared = s.sharedNames
 	if d.Checks != "" {
 		s.startChecks(d.Checks)
 	}
@@ -273,12 +272,8 @@ func (s *Service) Hold(ctx context.Context, stack string) (func(), error) {
 	return s.Requests.Hold(ctx, stack)
 }
 
-// Lock takes the stack's own lock, under which its source is read and changed,
-// where this process has one.
+// Lock takes the stack's own lock, under which its source is read and changed.
 func (s *Service) Lock(ctx context.Context, name string) (func(), error) {
-	if s.dill == nil {
-		return func() {}, ctx.Err()
-	}
 	return s.dill.LockStackContext(ctx, name)
 }
 
@@ -302,12 +297,12 @@ func (s *Service) Following(stack, id string) bool {
 var (
 	// ErrEngine means the stack's config.engine names another engine than the
 	// one its host reported, so nothing was sent.
-	ErrEngine = hostdeploy.NewNotSent("config.engine does not match the host's engine")
+	ErrEngine = hostdeploy.Named("engine_mismatch", hostdeploy.NewNotSent("config.engine does not match the host's engine"))
 	// ErrVariables means the stack's variables could not be read, so nothing was
 	// sent.
-	ErrVariables = hostdeploy.NewNotSent("the stack's variables are unavailable")
+	ErrVariables = hostdeploy.Named("variables_unavailable", hostdeploy.NewNotSent("the stack's variables are unavailable"))
 	// ErrSource means the stack's files could not be read for the deploy.
-	ErrSource = errors.New("the stack's source cannot be read")
+	ErrSource = hostdeploy.Named("source_unavailable", hostdeploy.NewNotSent("the stack's source cannot be read"))
 )
 
 // EngineOf is the engine a paired host last reported: "docker", "podman" or
@@ -351,7 +346,7 @@ func (s *Service) EngineBlocked(stack *store.Stack) bool {
 
 // Variables are the stack's variables as a deploy sends them.
 func (s *Service) Variables(stack string) (map[string]string, error) {
-	if s.dill == nil || s.dill.Variables == nil {
+	if s.dill.Variables == nil {
 		return map[string]string{}, nil
 	}
 	return s.dill.Variables.Effective(stack)

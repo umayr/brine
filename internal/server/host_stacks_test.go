@@ -86,9 +86,11 @@ func TestAPITeardownOfAHostStackNeedsTheExactName(t *testing.T) {
 	if out := hs.Run(r, "example", "owner", "up", ""); out.Refused != "" || out.Outcome != "success" {
 		t.Fatalf("up: %+v", out)
 	}
+	// The route refuses another name itself, so ask what is below it.
 	for _, typed := range []string{"", "Example", "other"} {
-		if out := hs.Run(r, "example", "owner", "teardown", typed); out.Refused != "confirmation_mismatch" || host.applies != 1 {
-			t.Fatalf("typed %q: %+v applies=%d", typed, out, host.applies)
+		_, err := s.deploys.Run(context.Background(), "example", "api: owner", hostdeploy.ActionTeardown, typed, nil)
+		if got := s.deploys.ReasonInFull(err); got != "confirmation_mismatch" || host.applies != 1 {
+			t.Fatalf("typed %q: %v applies=%d", typed, err, host.applies)
 		}
 	}
 	if out := hs.Run(r, "example", "owner", "teardown", "example"); out.Refused != "" || out.Outcome != "success" || host.applies != 2 || host.last.GetAction().String() != "DEPLOY_ACTION_TEARDOWN" {

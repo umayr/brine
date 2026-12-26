@@ -25,7 +25,6 @@ import (
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/git"
-	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/groups"
 	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hosts"
@@ -130,7 +129,6 @@ func New(d Deps) (_ *Server, err error) {
 			_ = s.close()
 		}
 	}()
-	d.Git.Credentials, d.Git.Settings = gitcred.Open(cfg.DataDir), git.OpenSettings(cfg.DataDir)
 	s.versions = history.Open(context.Background(), cfg.DataDir, d.Stacks, d.Git)
 	if err := s.openSecretSources(); err != nil {
 		return nil, err
@@ -203,7 +201,7 @@ func (s *Server) route() error {
 	}
 	answers, err := api.New(api.Deps{
 		Agent: s.Agent, Stacks: s.Stacks, Recipes: s.Recipes, Git: s.Git, Versions: s.versions, Timeouts: timeouts, DeployTimeout: cfg.DeployTimeout, Engine: cfg.Engine,
-		Deploys: hostStacks{s}, Disk: s.deploys.Requests, LocalOff: s.deploys.LocalOff(), Paired: s.Hosts.Paired, Agents: s.Hosts,
+		Deploys: s.deploys, Words: s.refusalWords, DataUnknownNote: s.web.DataUnknownNote, Disk: s.deploys.Requests, LocalOff: s.deploys.LocalOff(), Paired: s.Hosts.Paired, Agents: s.Hosts,
 		Fetch:             func(ctx context.Context, id string) error { _, err := s.repos.Fetch(ctx, id); return err },
 		RemoveSecretFiles: s.deploys.RemoveSecretFiles, OnDeleted: s.forgetStack, Marked: s.deploys.MarkedOn,
 	})

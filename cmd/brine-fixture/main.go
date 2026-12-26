@@ -169,13 +169,6 @@ func main() {
 	if *syntheticRollback {
 		eng.extra = append(append(eng.extra, setAsideContainers()...), rollbackContainers()...)
 	}
-	runner := dill.New()
-	runner.Engine = "docker"
-	runner.Socket = filepath.Join(dir, "unused.sock")
-	runner.ResolveStack = func(path string) (string, error) { return filepath.Base(filepath.Dir(path)), nil }
-	if runner.InProcess, err = fixtureValidateOptions(dir, *withAuth); err != nil {
-		log.Fatal(err)
-	}
 	variables, err := configvars.New(dir, st)
 	if err != nil {
 		log.Fatal(err)
@@ -188,12 +181,18 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	runner.Variables = variables
+	runner := &dill.Runner{
+		Engine: "docker", Socket: filepath.Join(dir, "unused.sock"), Variables: variables,
+		ResolveStack: func(path string) (string, error) { return filepath.Base(filepath.Dir(path)), nil },
+	}
+	if runner.InProcess, err = fixtureValidateOptions(dir, *withAuth); err != nil {
+		log.Fatal(err)
+	}
 	if *syntheticWebhooks || *syntheticBackup != "" {
 		*withAuth = true
 	}
 	ag := agent.NewLocalAgent(eng, runner)
-	gr := git.New()
+	gr := git.Open(dir)
 	authn, err := auth.New(auth.Config{NoAuth: !*withAuth, User: "admin", Password: "fixture-only-not-a-secret"})
 	if err != nil {
 		log.Fatal(err)
@@ -268,7 +267,6 @@ func main() {
 		// long as the fixture serves, not turn stale deployTimeout+1m after start.
 		deployTimeout = 24 * time.Hour
 	}
-	gr.Settings = git.OpenSettings(dir)
 	logins := registrylogin.Open(dir)
 	manager := secretfiles.NewManager(secretfiles.NewStore(dir, st))
 	if *syntheticManaged {
@@ -355,7 +353,7 @@ func main() {
 	nothing := func(context.Context, *store.Stack) error { return nil }
 	answers, err := api.New(api.Deps{
 		Agent: ag, Stacks: st, Recipes: rs, Git: gr, Versions: p.Versions, Timeouts: timeouts, DeployTimeout: deployTimeout, Engine: "docker",
-		Deploys: struct{ api.HostStacks }{}, Disk: service.Requests, Agents: &hosttest.DeployDir{},
+		Deploys: service, Words: handler.RefusalWords, DataUnknownNote: handler.DataUnknownNote, Disk: service.Requests, Agents: &hosttest.DeployDir{},
 		Fetch: func(context.Context, string) error { return nil }, RemoveSecretFiles: nothing, OnDeleted: nothing, Marked: service.MarkedOn,
 	})
 	if err != nil {

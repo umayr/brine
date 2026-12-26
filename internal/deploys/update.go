@@ -35,8 +35,9 @@ type UpdateReview struct {
 
 // Discover asks the host, without saving anything, what an update would pull.
 // The plan's checks, an unresolved request among them, apply before any image is
-// fetched. notes is as for Source.
-func (s *Service) Discover(ctx context.Context, name, by string, notes *[]string) (*Update, error) {
+// fetched. notes is as for Source. takeOver is as for
+// hostdeploy.PlanInput.TakeOverVolumes, here and below.
+func (s *Service) Discover(ctx context.Context, name, by string, notes *[]string, takeOver ...string) (*Update, error) {
 	// An update pulls before its plan is seen, and with saved logins, so nothing
 	// that only an agent has named is pulled, for a person neither.
 	held := func() error { return cmp.Or(s.Requests.NotMoving(ctx, name), s.Requests.AgentSourceHeld(name)) }
@@ -47,7 +48,7 @@ func (s *Service) Discover(ctx context.Context, name, by string, notes *[]string
 	if err != nil {
 		return nil, err
 	}
-	in := hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUpdate}
+	in := hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUpdate, TakeOverVolumes: takeOver}
 	if err := s.fill(ctx, stack, &in, notes); err != nil {
 		return nil, err
 	}
@@ -98,8 +99,8 @@ func (s *Service) KeepPulled(u *Update, request string) {
 // take-over confirmation is discarded. rollback makes the plan put the previous
 // containers back if it fails, and remove makes it delete the expired snapshots
 // it lists.
-func (s *Service) UpdatePull(ctx context.Context, name, by string, logins []engine.RegistryPullCredentials, rollback, remove bool) (UpdateReview, error) {
-	u, err := s.Discover(ctx, name, by, nil)
+func (s *Service) UpdatePull(ctx context.Context, name, by string, logins []engine.RegistryPullCredentials, rollback, remove bool, takeOver ...string) (UpdateReview, error) {
+	u, err := s.Discover(ctx, name, by, nil, takeOver...)
 	if err != nil {
 		return UpdateReview{}, err
 	}
@@ -115,20 +116,20 @@ func (s *Service) UpdatePull(ctx context.Context, name, by string, logins []engi
 // reviewUpdate pulls and plans an update that nobody sees the review of. There
 // is nobody to confirm a take-over, so one that needs it is not pulled either.
 func (s *Service) reviewUpdate(ctx context.Context, u *Update, logins []engine.RegistryPullCredentials) (UpdateReview, error) {
-	if err := u.probe.ConfirmTakeOver(ctx); err != nil {
+	if err := u.probe.ConfirmTakeOver(u.In.TakeOverVolumes); err != nil {
 		return UpdateReview{}, err
 	}
 	rec, err := s.PlanUpdate(ctx, u, logins, nil)
 	if err != nil {
 		return UpdateReview{}, err
 	}
-	return s.review(ctx, rec, u.Pulls)
+	return s.review(rec, u.Pulls, u.In.TakeOverVolumes)
 }
 
 // review is a plan that was saved, or why it needs a person; it is then
 // forgotten.
-func (s *Service) review(ctx context.Context, rec *hostdeploy.Record, pulls hostdeploy.UpdatePulls) (UpdateReview, error) {
-	if err := rec.ConfirmTakeOver(ctx); err != nil {
+func (s *Service) review(rec *hostdeploy.Record, pulls hostdeploy.UpdatePulls, takeOver []string) (UpdateReview, error) {
+	if err := rec.ConfirmTakeOver(takeOver); err != nil {
 		s.Discard(rec.Stack, rec.RequestID)
 		return UpdateReview{}, err
 	}
@@ -136,8 +137,8 @@ func (s *Service) review(ctx context.Context, rec *hostdeploy.Record, pulls host
 }
 
 // ApplyUpdate is the second step: it applies the update UpdatePull planned.
-func (s *Service) ApplyUpdate(ctx context.Context, name, by, requestID string) (hostdeploy.AutomateResult, error) {
-	in, _, err := s.input(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUpdate})
+func (s *Service) ApplyUpdate(ctx context.Context, name, by, requestID string, takeOver ...string) (hostdeploy.AutomateResult, error) {
+	in, _, err := s.input(ctx, name, hostdeploy.PlanInput{Actor: by, Action: hostdeploy.ActionUpdate, TakeOverVolumes: takeOver})
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
@@ -172,7 +173,7 @@ func (s *Service) unattendedUpdate(ctx context.Context, name, by string, adjust 
 	if err != nil {
 		return none, err
 	}
-	if err := u.probe.ConfirmTakeOver(ctx); err != nil {
+	if err := u.probe.NeedsTakeOver(); err != nil {
 		return none, err
 	}
 	u.In.SkipUnchanged = true

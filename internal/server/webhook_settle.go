@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -59,7 +60,7 @@ func sentResult(stack string, out hostdeploy.AutomateResult) (webhooks.TriggerRe
 
 // recordResult is a sent deploy's end in a request's words.
 func recordResult(rec *hostdeploy.Record) (result webhooks.TriggerResult, kind string, outcome webhooks.Outcome, effects, reason string) {
-	kind, outcome, effects, reason = hostOutcome(hostdeploy.AutomateResult{Record: rec})
+	kind, outcome, effects, reason = deploys.OperationOutcome(hostdeploy.AutomateResult{Record: rec})
 	result = webhooks.TriggerResult{Status: "completed", Outcome: outcome, Reason: reason}
 	switch kind {
 	case "operation.rejected":
