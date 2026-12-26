@@ -50,13 +50,11 @@ for attempt in {1..30}; do
 done
 cat > "$tmp/compose.pkl" <<EOF
 amends "../dill.pkl"
-config {
-  name = "$id"
-  engine = "docker"
-  services {
-    ["web"] {
-      image = "$repo:latest"
-    }
+name = "$id"
+engine = "docker"
+services {
+  ["web"] {
+    image = "$repo:latest"
   }
 }
 EOF

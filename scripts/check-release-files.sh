@@ -17,7 +17,9 @@ for file in /schema/*.pkl; do
   same+=" && read(\"$package#/${file##*/}\").bytes.sha256 == \"$(sha256sum <"$file" | cut -d ' ' -f 1)\""
 done
 recipe="amends \"$uri\"
-config { name = \"alone\"; engine = \"docker\"; services { [\"app\"] { image = if ($same) \"busybox\" else throw(\"not the published schema\") } } }"
+name = \"alone\"
+engine = \"docker\"
+services { [\"app\"] { image = if ($same) \"busybox\" else throw(\"not the published schema\") } }"
 printf '%s\n' "$recipe" >/tmp/compose.pkl
 
 test "$(dill version)" = "$version"

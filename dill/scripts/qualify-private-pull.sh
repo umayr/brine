@@ -47,7 +47,7 @@ ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "$repo:candidate"
 # Docker is also the registry publisher; remove the synthetic candidate locally.
 docker image rm "$repo:candidate" >/dev/null
 write_project() {
-  printf 'amends "%s/dill.pkl"\nconfig { name = "%s"; engine = "%s"; services { ["app"] { image = "%s"; command = List("sleep", "3600") } } }\n' "$PWD" "$stack" "$engine" "$1" >"$d/compose.pkl"
+  printf 'amends "%s/dill.pkl"\nname = "%s"\nengine = "%s"\nservices { ["app"] { image = "%s"; command { "sleep"; "3600" } } }\n' "$PWD" "$stack" "$engine" "$1" >"$d/compose.pkl"
 }
 write_project docker.io/library/busybox:1.36
 run_dill() { env DOCKER_CONFIG="$d/empty" REGISTRY_AUTH_FILE="$d/empty/config.json" ../bin/dill "$@"; }
