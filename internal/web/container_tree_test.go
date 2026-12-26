@@ -51,7 +51,7 @@ func TestContainerTreeGroupsByStackAndPutsProblemsFirst(t *testing.T) {
 func TestContainerTreeNeverShowsALastReportAsFine(t *testing.T) {
 	list := []engine.ContainerInfo{{ID: "1", Name: "web", Stack: "alpha", State: "running"}, {ID: "2", Name: "db", Stack: "alpha", State: "running"}}
 	g := containerTree("h1", "attic", list, []*store.Stack{{Name: "alpha", Host: "h1"}}, true).Mine[0]
-	if g.Level != levelUnknown || g.Open || g.Words[0].Text != "last reported" || g.Pips.Label != "2 containers, last reported" {
+	if g.Level != levelUnknown || g.Open || g.Words[0].Text != "last reported" {
 		t.Fatalf("group: %+v", g)
 	}
 	for _, m := range g.Members {

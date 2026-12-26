@@ -61,7 +61,7 @@ func TestImageInventoryStates(t *testing.T) {
 		want []string
 	}{
 		{"image-rows", imageRowsData{}, []string{`<h2 class="ui-empty-title">No images</h2>`}},
-		{"image-list-error", "engine <offline>", []string{"Inventory is unavailable", "engine &lt;offline&gt;", "Retry", "colspan=\"5\"", `hx-sync="#images-body:replace"`}},
+		{"image-list-error", "engine <offline>", []string{"Images not readable", "engine &lt;offline&gt;", "Retry", `hx-sync="#images-body:replace"`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var out bytes.Buffer
@@ -96,11 +96,11 @@ func TestImageRowsUsedBy(t *testing.T) {
 		want       []string
 		notWanted  []string
 	}{
-		{"matched by tag or ID, stacks deduplicated", containers, nil, []string{">shop<", "scratch", "unused"}, []string{"Unavailable"}},
-		{"an image Docker names in short", []engine.ContainerInfo{{Name: "long", Image: "docker.io/example/idle:1"}, {Name: "bare", Image: "example/app"}}, nil, []string{"long", "bare", "unused"}, []string{"Unavailable"}},
-		{"an image named by its digest", []engine.ContainerInfo{byID}, nil, []string{"pinned", "unused"}, []string{"Unavailable"}},
-		{"a container of an unknown image", append(containers, pinned), nil, []string{">shop<", "Unavailable"}, []string{"unused"}},
-		{"unreadable containers never mean unused", nil, errors.New("down"), []string{"Unavailable"}, []string{"unused"}},
+		{"matched by tag or ID, stacks deduplicated", containers, nil, []string{">shop<", "scratch", "unused"}, []string{"not known"}},
+		{"an image Docker names in short", []engine.ContainerInfo{{Name: "long", Image: "docker.io/example/idle:1"}, {Name: "bare", Image: "example/app"}}, nil, []string{"long", "bare", "unused"}, []string{"not known"}},
+		{"an image named by its digest", []engine.ContainerInfo{byID}, nil, []string{"pinned", "unused"}, []string{"not known"}},
+		{"a container of an unknown image", append(containers, pinned), nil, []string{">shop<", "use not known"}, []string{"unused"}},
+		{"unreadable containers never mean unused", nil, errors.New("down"), []string{"use not known"}, []string{"unused"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHandler(t, Deps{Agent: agent.NewLocalAgent(imageListEngine{images: images, containers: tc.containers, containerErr: tc.err}, nil)})
@@ -117,8 +117,8 @@ func TestImageRowsUsedBy(t *testing.T) {
 					t.Errorf("unexpected %q in %s", unwanted, body)
 				}
 			}
-			if len(tc.containers) >= len(containers) && strings.Count(body, "shop") != 1 {
-				t.Errorf("stack listed %d times, want once", strings.Count(body, "shop"))
+			if len(tc.containers) >= len(containers) && strings.Contains(body, "shop, shop") {
+				t.Errorf("a stack is listed once for each of its containers: %s", body)
 			}
 		})
 	}

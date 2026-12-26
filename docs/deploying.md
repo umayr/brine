@@ -56,11 +56,11 @@ for the checks and the way back.
 ## Bring in a running app
 
 For an app already running under Compose or Portainer, you do not need its file.
-**Stacks → New stack → Bring in** lists what runs, and **Bring into Brine** on an
-app's group on **Containers** does the same for that app: the recipe is written
+**Stacks → New stack → Bring in** lists what runs, and **Bring in** on an
+app's line on **Containers** does the same for that app: the recipe is written
 from its containers. It needs the owner, a host that allows
 deploys and an up-to-date agent. For [several apps](#several-apps-at-once), tick
-them and press **Review**; for [part of one](#part-of-an-app), choose its
+them on New stack and press **Review**; for [part of one](#part-of-an-app), choose its
 services on New stack.
 
 - It writes what differs from each image's own settings. Existing volumes and

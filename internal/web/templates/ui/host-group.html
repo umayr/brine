@@ -1,101 +1,18 @@
-{{/* ui/host-group: one host's containers on the Containers page. Data: web.hostGroup.
-     The section reads itself again (outerHTML) and is replaced by the same markup. */ -}}
+{{/* ui/host-group: one host's part of the lists of containers, images, or networks and volumes. Data: web.hostGroup.
+     The section reads itself again (outerHTML) and is replaced by the same markup. A host that was not read says so in
+     one notice; it never has a count. */ -}}
 {{define "ui/host-group"}}<section class="ui-host-group" id="hg-{{.ID}}" data-host-group="{{.ID}}" data-host-state="{{.State}}" aria-labelledby="hg-{{.ID}}-name"
   hx-get="{{.URL}}" hx-trigger="{{if .Poll}}load, {{end}}{{if .Reload}}load delay:1s, {{end}}inventory-refresh" hx-swap="outerHTML" hx-sync="this:drop"{{if eq .State "loading"}} aria-busy="true"{{end}}>
-  <header class="ui-host-group-head">
-    <h2 id="hg-{{.ID}}-name" class="ui-host-group-name">{{.Name}}</h2>
-    {{if eq .State "refused"}}{{template "ui/state" (dict "Tone" "err" "Label" "Refused")}}
-    {{else if eq .State "disconnected"}}{{template "ui/state" (dict "Tone" "unknown" "Label" "Disconnected")}}
-    {{else if eq .State "unavailable"}}{{template "ui/state" (dict "Tone" "err" "Label" "Engine unavailable")}}
-    {{else if eq .State "timeout"}}{{template "ui/state" (dict "Tone" "warn" "Mark" "unknown" "Label" "Not answering")}}
-    {{else if eq .State "stale"}}{{template "ui/state" (dict "Tone" "warn" "Mark" "unknown" "Label" "Stale")}}
-    {{else if eq .State "changed"}}{{template "ui/state" (dict "Tone" "warn" "Label" "Engine changed")}}
-    {{else if eq .State "failed"}}{{template "ui/state" (dict "Tone" "err" "Label" "Unavailable")}}
-    {{else if eq .State "loading"}}{{template "ui/state" (dict "Tone" "neutral" "Label" "Reading")}}{{end}}
-    {{if .ReadOnly}}<span data-tip="This host's agent is read-only">{{template "ui/state" (dict "Tone" "warn" "Mark" "waiting" "Label" "Read-only")}}</span>{{end}}
-    <span class="ui-host-group-count"{{if eq .Count "—"}} aria-label="unknown" title="Not counted"{{end}}>{{.Count}}</span>
-    {{if .HasReadAt}}<span class="ui-host-group-read">read <time data-relative datetime="{{.ReadAt.ISO}}">{{.ReadAt.Exact}}</time><span class="exact-time" hidden>{{.ReadAt.Exact}}</span></span>{{end}}
-  </header>
-  {{if eq .State "loading"}}
-  <div class="ui-host-group-body" role="status"><span class="sr-only">Reading {{.Name}}…</span>
-    <span class="ui-skeleton ui-host-group-skeleton"></span><span class="ui-skeleton ui-host-group-skeleton"></span><span class="ui-skeleton ui-host-group-skeleton"></span></div>
-  {{else if eq .State "refused"}}
-  {{template "ui/alert-open" (dict "Level" "wrong" "Role" "status" "Attr" (attr "data-group-news" .State))}}<b>{{.Name}}</b> <span>was refused: {{.Message}}</span>{{template "ui/alert-end"}}
-  {{else if eq .State "disconnected"}}
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "data-group-news" .State))}}<b>{{.Name}}</b> <span>is disconnected · {{if .HasSeen}}last seen <time data-relative datetime="{{.LastSeen.ISO}}">{{.LastSeen.Exact}}</time><span class="exact-time" hidden>{{.LastSeen.Exact}}</span>{{else}}{{.Message}}{{end}}. {{.Label}} can't be read.</span>{{template "ui/alert-end"}}
-  {{else if eq .State "unavailable"}}
-  {{template "ui/alert-open" (dict "Level" "wrong" "Role" "status" "Attr" (attr "data-group-news" .State))}}<span>{{if .Local}}This host's container engine isn't available.{{else}}{{.Name}}'s container engine isn't answering.{{end}} {{.Label}} can't be read.</span>{{template "ui/alert-more"}}{{template "ui/host-group-retry" .}}{{template "ui/alert-end"}}
-  {{else if eq .State "timeout"}}
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "data-group-news" .State))}}<b>{{.Name}}</b> <span>didn't answer in {{.Timeout}} s.</span>{{template "ui/alert-more"}}{{template "ui/host-group-retry" .}}{{template "ui/alert-end"}}
-  {{else if eq .State "changed"}}
-  {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-group-news" .State))}}<span>A different engine answered; reloading</span>{{template "ui/alert-end"}}
-  {{else if eq .State "failed"}}
-  {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "data-group-news" .State))}}<b>{{.Name}}</b> <span>could not be read{{if .Message}}: {{.Message}}{{end}}.</span>{{template "ui/alert-more"}}{{template "ui/host-group-retry" .}}{{template "ui/alert-end"}}
-  {{else}}
-  {{if eq .State "stale"}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "data-group-news" .State))}}<span>Not updated since {{.StaleSince}}. {{.Name}} did not answer the latest read, so these may be out of date.</span>{{template "ui/alert-more"}}{{template "ui/host-group-retry" .}}{{template "ui/alert-end"}}{{end}}
-  <div class="ui-host-group-body{{if eq .State "stale"}} ui-host-group-dim{{end}}">
-  {{if eq .Kind "images"}}{{template "ui/host-group-images" .}}
-  {{else if eq .Kind "resources"}}{{template "ui/host-group-resources" .}}
-  {{else}}
-  {{if or .Tree.Mine .Tree.Others}}{{template "ui/container-tree" .Tree}}{{else}}<p class="ui-host-group-state">No containers on {{.Name}}.</p>{{end}}
-  </div>
-  {{end}}
-  {{end}}
+  <h2 id="hg-{{.ID}}-name" class="ui-host-group-name">{{.Name}}{{if ne .Count "—"}} <span class="ui-host-group-count">{{.Count}}</span>{{end}}</h2>
+  {{- with .News}}
+  {{template "ui/alert-open" (dict "Level" .Level "Role" "status" "Attr" (attr "data-group-news" $.State))}}{{if .Why}}{{template "ui/opens" (dict "ID" (printf "hg-%s-why" $.ID) "Text" .Text)}}{{else}}<b>{{.Text}}</b>{{end}}
+  {{- if .Retry}}{{template "ui/alert-buttons"}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="{{$.URL}}" hx-target="#hg-{{$.ID}}" hx-swap="outerHTML" hx-sync="#hg-{{$.ID}}:drop" aria-label="Retry {{$.Name}}">Retry</button>
+  {{- else if .Open}}{{template "ui/alert-buttons"}}<a class="ui-button ui-button-outline ui-button-sm" href="/hosts/{{$.ID}}" aria-label="Open the host {{$.Name}}">Open</a>{{end}}
+  {{- if .Why}}{{template "ui/alert-more" (printf "hg-%s-why" $.ID)}}<p>{{.Why}}{{if .Seen}} Last seen {{template "ui/time" $.LastSeen}}.{{end}}</p>{{end}}{{template "ui/alert-end"}}{{end}}
+  {{if eq .State "loading"}}{{template "ui/lines-wait" .Name}}
+  {{else if or (eq .State "rows") (eq .State "stale")}}<div{{if eq .State "stale"}} class="ui-host-group-dim"{{end}}>
+  {{if eq .Kind "images"}}{{template "ui/image-lines" .Images}}
+  {{else if eq .Kind "resources"}}{{template "ui/resource-lines" .Net}}
+  {{else if or .Tree.Mine .Tree.Others}}{{template "ui/container-tree" .Tree}}
+  {{else}}{{template "ui/empty" (dict "Icon" "box" "Title" "No containers")}}{{end}}</div>{{end}}
 </section>{{end}}
-
-{{define "ui/host-group-retry"}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="{{.URL}}" hx-target="#hg-{{.ID}}" hx-swap="outerHTML" hx-sync="#hg-{{.ID}}:drop">Retry</button>{{end}}
-
-{{/* ui/host-group-images: one host's images. Data: web.hostGroup. The same image on
-     several hosts is a row in each, with that host's size. */ -}}
-{{define "ui/host-group-images"}}{{$g := .}}{{$d := .Images}}
-  {{if $d.Images}}
-  <table class="ui-table ui-table-cards inv-table" aria-labelledby="hg-{{.ID}}-name">
-    <thead><tr><th>Image</th><th>Used by</th><th>Size</th><th>Created</th><th class="ui-cell-right"><span class="sr-only">Actions</span></th></tr></thead>
-    <tbody>{{range $d.Images}}{{$name := imageName .}}
-      <tr class="ui-row" id="img-{{$g.ID}}-{{.ID}}" data-row data-inventory-row data-name="{{$name}}">
-        <td class="ui-cell-name" id="img-{{$g.ID}}-{{.ID}}-label">
-          {{if .Tags}}{{index .Tags 0}}{{range $i, $tag := .Tags}}{{if $i}}<div class="ui-cell-sub">{{$tag}}</div>{{end}}{{end}}{{else}}<span class="ui-cell-muted">untagged</span>{{end}}
-          <div class="ui-cell-sub">{{.ID}}</div>
-          {{if .Kept}}<div class="ui-cell-sub" data-image-kept>{{.Kept}}</div>{{end}}
-        </td>
-        <td data-l="Used by">{{if .UsedBy}}{{range $i, $who := .UsedBy}}{{if $i}}, {{end}}{{$who}}{{end}}{{else if $d.UsedByUnavailable}}<span class="ui-cell-muted" title="What the containers use could not be read, so this is not known">Unavailable</span>{{else}}<span class="ui-cell-muted">unused</span>{{end}}</td>
-        <td class="ui-cell-muted ui-cell-num" data-l="">{{formatBytes .Size}}</td>
-        <td class="ui-cell-muted" data-l="Created">{{if .Created.IsZero}}<span title="Not reported">—</span>{{else}}<time data-relative datetime="{{.Created.Format "2006-01-02T15:04:05Z07:00"}}">{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}</span>{{end}}</td>
-        <td class="ui-cell-right ui-cell-act">
-          {{if or .Kept (not $d.CanOwn)}}{{else if $d.Remote}}{{if $d.Why}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" aria-disabled="true" aria-describedby="img-{{$g.ID}}-{{.ID}}-why" title="{{$d.Why}}">Remove</button><span id="img-{{$g.ID}}-{{.ID}}-why" class="sr-only">{{$d.Why}}</span>
-          {{else}}<button type="button" class="ui-button ui-button-ghost ui-button-xs inv-danger" data-image-remove data-url="/web/hosts/{{$g.ID}}/images/{{.ID}}/remove" data-method="POST" data-label="{{$name}}" data-host="{{$g.Name}}" aria-describedby="img-{{$g.ID}}-{{.ID}}-label">Remove</button>{{end}}
-          {{else}}<button type="button" class="ui-button ui-button-ghost ui-button-xs inv-danger" data-image-remove data-url="/api/images/{{.ID}}" data-method="DELETE" data-label="{{$name}}" aria-describedby="img-{{$g.ID}}-{{.ID}}-label">Remove</button>{{end}}
-        </td>
-      </tr>{{end}}
-    </tbody>
-  </table>
-  {{else}}<p class="ui-host-group-state">No images on {{.Name}}.</p>{{end}}
-{{end}}
-
-{{/* ui/host-group-resources: one host's networks and volumes. A list the host did
-     not give is unavailable, which is not the same as empty. */ -}}
-{{define "ui/host-group-resources"}}{{$g := .}}{{$inv := .Resources}}
-  {{if not $inv.AttachmentsComplete}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>Container attachments may be incomplete.</span>{{template "ui/alert-end"}}{{end}}
-  <section class="ui-host-group-sub" aria-labelledby="hg-{{.ID}}-networks">
-    <h3 id="hg-{{.ID}}-networks" class="ui-host-group-subtitle">Networks{{if $inv.Networks}}<span class="ui-section-count">{{len $inv.Networks}}</span>{{end}}</h3>
-    {{if eq $inv.Networks nil}}<p class="ui-host-group-state" role="status">Network inventory unavailable.</p>
-    {{else if not $inv.Networks}}<p class="ui-host-group-state">No networks reported.</p>
-    {{else}}{{with $g.Net}}{{if and .Off .CanRun}}<p class="ui-host-group-state">{{.Off}}</p>{{end}}{{template "resource-networks" .}}{{end}}{{end}}
-  </section>
-  <section class="ui-host-group-sub" aria-labelledby="hg-{{.ID}}-volumes">
-    <h3 id="hg-{{.ID}}-volumes" class="ui-host-group-subtitle">Volumes{{if $inv.Volumes}}<span class="ui-section-count">{{len $inv.Volumes}}</span>{{end}}</h3>
-    {{if eq $inv.Volumes nil}}<p class="ui-host-group-state" role="status">Volume inventory unavailable.</p>
-    {{else if not $inv.Volumes}}<p class="ui-host-group-state">No volumes reported.</p>
-    {{else}}<table class="ui-table ui-table-cards inv-table" aria-labelledby="hg-{{.ID}}-volumes">
-      <thead><tr><th scope="col">Volume</th><th scope="col">Driver / scope</th><th scope="col">Observed containers</th><th scope="col">Usage signal</th></tr></thead>
-      <tbody>{{range $inv.Volumes}}
-        <tr class="ui-row" data-row data-inventory-row>
-          <th scope="row">{{.Name}}</th>
-          <td class="ui-cell-muted" data-l="">{{if .Driver}}{{.Driver}}{{else}}Not reported{{end}} / {{if .Scope}}{{.Scope}}{{else}}Not reported{{end}}</td>
-          <td class="ui-cell-muted" data-l="Containers">{{template "resource-observations" .Containers}}{{if not $inv.AttachmentsComplete}} <span class="ui-cell-sub">may be incomplete</span>{{end}}</td>
-          <td class="ui-cell-state">{{template "resource-usage" .UsageSignal}}</td>
-        </tr>{{end}}
-      </tbody>
-    </table>{{end}}
-  </section>
-{{end}}

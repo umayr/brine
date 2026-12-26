@@ -61,10 +61,13 @@ test.describe('what the last deploy left', () => {
 });
 
 test.describe('restart counts', () => {
-  test('a container\'s page shows its count, a real zero, and says when none is reported', async ({ page }) => {
-    for (const [name, count] of [['prometheus', '12'], ['grafana', '0'], ['sonarr', '41'], ['jellyfin', 'Not reported']]) {
+  test('a container\'s page shows its count, a real zero, and none when it is not reported', async ({ page }) => {
+    for (const [name, count] of [['prometheus', '12'], ['grafana', '0'], ['sonarr', '41'], ['jellyfin', '']]) {
       await page.goto(base + '/containers/' + name);
-      await expect(page.locator('.ui-meta > span', { has: page.getByText('Restarts', { exact: true }) }).last()).toHaveText('Restarts' + count);
+      await page.getByRole('heading', { level: 1 }).getByRole('button').click();
+      await expect(page.locator('#container-details')).toContainText('ID');
+      const restarts = page.locator('#container-details div', { has: page.getByText('Restarts', { exact: true }) });
+      await (count ? expect(restarts.locator('dd')).toHaveText(count) : expect(restarts).toHaveCount(0));
     }
   });
 

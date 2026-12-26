@@ -13,9 +13,9 @@ and restarts containers, pulls and removes images and, with deploy access,
 - The host must reach Brine's HTTP port. Brine listens on `127.0.0.1` unless
   `--bind` says otherwise, so use `--bind`, a proxy or a tunnel.
 
-## Pair a host
+## Add a host
 
-Open **Hosts → Pair a host**, choose the access, engine and Brine's address, then
+Open **Hosts → Add a host**, choose the access and engine, then
 run the command in a root shell on the host. Do not just prefix `sudo`: the
 Podman command has two parts.
 
@@ -47,7 +47,7 @@ Choose **Podman, rootless**.
 **Edit** changes the name, access, console or engine. Its command stops and
 removes the running `brine-agent` container and starts a new one; the host keeps
 its key and identity. If Brine refuses the new command, the old pairing stays.
-**Pair a host** never removes a container, so it cannot take over a host paired with
+**Add a host** never removes a container, so it cannot take over a host paired with
 another Brine.
 
 **Changing engine** (say Docker to rootless Podman): the new command cannot
@@ -55,7 +55,7 @@ remove the old agent, so first run the command the dialog shows, such as
 `sudo podman stop -t 200 brine-agent && sudo podman rm brine-agent`. Rootful and
 rootless agents keep their key in different folders, so switching between them
 pairs a **new** host of the same name: change your stacks' target to it, then
-revoke the old one.
+remove the old one.
 
 **Upgrade**: Brine and its agents must run the **same version**. After an upgrade
 of Brine each host shows **Refused** with both versions, and its page has the
@@ -75,7 +75,7 @@ new target. The change is refused while the stack has containers on its current
 target or a request with no final answer. The new host needs deploy access, and
 `config.engine` must match its engine.
 
-**When the host cannot be reached** (not connected, refused or revoked), the
+**When the host cannot be reached** (not connected, refused or removed), the
 stack page offers, after you type the stack's name:
 
 - **Move to another host**: keeps the recipe and files.
@@ -84,10 +84,10 @@ stack page offers, after you type the stack's name:
 Neither sends anything to the old host, so **containers, volumes and files stay
 there and may still be running**; ports, names or data may then be in use twice.
 Moving turns Git auto-deploy off; save triggers and backups again. While the host
-is still paired, an unanswered request blocks both: revoke the host if it is
+is still paired, an unanswered request blocks both: remove the host if it is
 gone for good.
 
-**Revoke** (on the host's page, type its name) ends the connection and the key.
+**Remove host** (on the host's page, type its name) ends the connection and the key.
 It does **not** stop the agent or any container. Join commands already made work
 until they expire. Stacks bound to it can only be moved or forgotten.
 
@@ -151,7 +151,7 @@ proxy must:
 Brine also runs an agent for its own machine, inside its process. It needs no
 pairing and always has deploy access. A paired agent on the **same engine** is
 **Refused**: the two would lock stacks separately and `dill` run by hand would
-be refused. Revoke it. Docker engines are compared by daemon ID. Podman engines
+be refused. Remove it. Docker engines are compared by daemon ID. Podman engines
 whose IDs match are checked for Brine's own container, or by host name when
 Brine is not in a container; until then the host is connected but not used.
 
@@ -199,9 +199,11 @@ again.
 
 ## Hosts and their pages
 
-**Hosts** lists the machine Brine runs on first, then paired hosts, with CPU, memory,
-engine data disk, engine, stacks and agent version. A host that is silent, refused or
-read-only says so beside its name; open it for the rest. Each host goes by name: Brine's own
+**Hosts** lists the machine Brine runs on first, then paired hosts, with CPU, memory
+and engine data disk. A host that is silent, refused or whose disk is 90 % full says so
+beside its name. The line opens with the reason, the engine, access, agent version and
+stacks. A full disk is known from live figures or the
+[metrics history](metrics.md#metrics-history), and also counts on the Dashboard. Each host goes by name: Brine's own
 by the one its engine reports (**this host** until it has), a paired host by the one
 you gave it; two alike are numbered. With more than one host, the dashboard,
 **Stacks**, **Containers** and **Hosts** can show just one. A host page has live charts for

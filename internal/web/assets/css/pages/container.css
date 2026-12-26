@@ -1,43 +1,36 @@
-/* Container detail: head actions, attachments, metrics and the log viewer. */
+/* One container: its facts, figures, and the log viewer, which the stack page has too. */
 .cd { min-width: 0; }
 .cd-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.cd .ui-meta { margin-top: var(--space-3); }
-.cd-status > #container-state:empty { display: none; }
-/* Running is only said to screen readers: its empty box takes no room in the line. */
-.cd-status > #container-state:has(> .sr-only) { position: absolute; }
-.cd-status > #container-state:has(.ui-alert) { flex-basis: 100%; }
-.cd-status .ui-alert { margin-bottom: 0; }
-.cd-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin-bottom: var(--space-4); }
-.cd-panel { min-width: 0; border: var(--border-width) solid var(--line-default); border-radius: var(--radius-panel); background: var(--surface-panel); }
-.cd-wide { margin-bottom: var(--space-4); }
-.cd-panel-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: var(--border-width) solid var(--line-subtle); }
-.cd-panel-head h2 { margin: 0; font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }
-.cd-panel-body { padding: var(--space-3) var(--space-4); }
-.cd-scroll { max-height: 14rem; overflow-y: auto; }
-.cd-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); font-family: var(--font-family-code); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
-.cd-pairs { display: grid; gap: var(--space-2); margin: 0; font-family: var(--font-family-code); font-size: var(--font-size-sm); }
-.cd-pairs > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.cd-stack { color: var(--text-muted); }
+.cd-details { padding-bottom: var(--space-4); }
+.cd-details > :is(p, h2) { margin-top: var(--space-4); }
+.cd-pairs { display: grid; gap: var(--space-1); margin: 0; font-family: var(--font-family-code); font-size: var(--font-size-sm); }
+.cd-pairs > div { display: grid; grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); gap: var(--space-4); }
 .cd-pairs dt { color: var(--text-dim); overflow-wrap: anywhere; }
-.cd-pairs dd { margin: 0; color: var(--text-muted); overflow-wrap: anywhere; }
-.cd-empty { margin: 0; color: var(--text-muted); }
-.cd-metrics > * + * { margin-top: var(--space-3); }
-.cd-measures { margin: 0; padding: 0; background: none; }
+.cd-pairs dd { margin: 0; overflow-wrap: anywhere; }
+/* The figures come after the page: their line has its place from the start. */
+.cd-metrics { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: 2.75rem; margin-bottom: var(--space-4); }
+.cd-metrics .ui-alert { margin: 0; }
+.cd-measures { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-6); margin: 0; }
+.cd-measures > div { display: flex; align-items: baseline; gap: var(--space-2); }
+.cd-measures dt { color: var(--text-dim); font-size: var(--font-size-sm); }
+.cd-measures dd { margin: 0; font-variant-numeric: tabular-nums; }
+.cd-measures.ui-stale > div:not(:last-child) dd { text-decoration: underline dotted var(--status-unknown); text-underline-offset: 3px; }
 /* xterm paints its black on a viewport only as wide as this box, so the box that
    scrolls sideways carries the terminal's background, in both themes. */
 .cd-console-term { overflow-x: auto; margin-top: var(--space-3); background: var(--surface-terminal); }
 /* A console that can be resized fills its box, which follows the browser's height. */
 .cd-console-term[data-resizable] { height: clamp(10rem, 60dvh, 40rem); overflow-y: hidden; }
 
-.cd-logs { overflow: hidden; }
-.cd-logs-head { gap: var(--space-3); }
-.cd-log-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.cd-logs { min-width: 0; margin-bottom: var(--space-4); }
+.cd-logs-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-bottom: var(--space-2); }
+.cd-log-options { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); padding-bottom: var(--space-3); }
+.cd-log-options[hidden] { display: none; }
 .cd-log-field { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-muted); font-size: var(--font-size-sm); }
-.cd-log-field .ui-input { width: 11rem; min-height: var(--control-height-sm); }
-.cd-log-field .ui-select { width: auto; min-height: var(--control-height-sm); }
-.cd-log-button { min-width: 1.5rem; min-height: 1.5rem; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-muted); font-size: var(--font-size-sm); }
-.cd-log-button:hover { color: var(--text-default); background: var(--surface-raised); }
-.cd-log-note { margin: 0; padding: var(--space-2) var(--space-4); color: var(--text-muted); font-size: var(--font-size-sm); }
-.cd-log-body { height: 32rem; overflow-y: auto; background: var(--editor-bg); color: var(--editor-text); font-family: var(--font-family-code); font-size: var(--font-size-sm); line-height: var(--line-height); }
+.cd-log-field :is(.ui-input, .ui-select) { width: auto; min-height: var(--control-height-sm); }
+.cd-log-note { margin: 0; padding: var(--space-2) 0; color: var(--text-muted); font-size: var(--font-size-sm); }
+/* As tall as its lines, up to a good part of the window. */
+.cd-log-body { max-height: 60dvh; overflow-y: auto; border-radius: var(--radius-control); background: var(--editor-bg); color: var(--editor-text); font-family: var(--font-family-code); font-size: var(--font-size-sm); line-height: var(--line-height); }
 .cd-log-body .log-line { display: block; white-space: pre-wrap; overflow-wrap: anywhere; padding-inline: var(--space-4); }
 .cd-log-body .log-line:first-child { padding-top: var(--space-3); }
 .cd-log-body .log-line:last-child { padding-bottom: var(--space-3); }
@@ -53,24 +46,19 @@
 .cd-logs [data-hue="3"] { --service: var(--code-number); }
 .cd-logs [data-hue="4"] { --service: var(--code-type); }
 .log-name { color: var(--service); }
-.cd-log-services { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-4); }
+.cd-log-services { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-bottom: var(--space-2); }
 .cd-log-services[hidden] { display: none; }
 .cd-log-service { min-height: 1.5rem; padding: 0 var(--space-2); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-sm); background: none; color: var(--service); font-family: var(--font-family-code); font-size: var(--font-size-sm); }
 .cd-log-service[aria-pressed="false"] { color: var(--text-muted); text-decoration: line-through; }
-.cd-log-save { padding: var(--space-2) var(--space-4); font-size: var(--font-size-sm); }
-.cd-log-save summary { cursor: pointer; color: var(--text-muted); }
-.cd-log-save form, .cd-log-save [data-log-range], .cd-log-save fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-.cd-log-save form { padding-top: var(--space-2); }
+.cd-log-save, .cd-log-save [data-log-range], .cd-log-save fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.cd-log-save { font-size: var(--font-size-sm); }
 .cd-log-save fieldset { margin: 0; padding: 0; border: 0; }
 .cd-log-save legend { float: left; margin-right: var(--space-2); color: var(--text-muted); }
 .cd-log-save [hidden] { display: none; }
-.cd-log-save .cd-log-note { padding-inline: 0; }
 
-@media (max-width: 900px) { .cd-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 680px) {
-  .cd-log-field .ui-input { width: 100%; }
-  .cd-log-field:has(.ui-input) { flex: 1 1 100%; }
+  .cd-log-service { min-height: 2.75rem; }
+  .cd-log-field { min-height: 2.75rem; }
+  .cd-log-field :is(.ui-input, .ui-select) { min-height: 2.75rem; }
   .cd-pairs > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
-
-.cd-note { margin: 0 0 var(--space-3); color: var(--text-muted); }

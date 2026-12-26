@@ -85,7 +85,7 @@ func TestContainerRowsHandlerStates(t *testing.T) {
 		want   []string
 	}{
 		{"empty", containerListEngine{}, []string{`<h2 class="ui-empty-title">No containers</h2>`}},
-		{"engine error", containerListEngine{err: errors.New("engine <offline>")}, []string{"Inventory is unavailable", "engine &lt;offline&gt;", "Retry", "hx-sync=\"#containers-body:replace\""}},
+		{"engine error", containerListEngine{err: errors.New("engine <offline>")}, []string{"Containers not readable", "engine &lt;offline&gt;", "Retry", "hx-sync=\"#containers-body:replace\""}},
 		{"populated", containerListEngine{containers: []engine.ContainerInfo{{ID: "123", Name: "example", State: "running"}}}, []string{"example", "Running", `href="/containers/123"`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

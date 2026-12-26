@@ -81,7 +81,7 @@ func TestBuildAttention(t *testing.T) {
 				{ID: "2", Name: "indexer", State: "exited", Status: "Exited (137) 18 minutes ago", Stack: "media"},
 				{ID: "3", Name: "cache", State: "restarting", Status: "Restarting", Stack: "media"},
 			}},
-			want: []string{"err:media:indexer was killed, +1"},
+			want: []string{"err:media:2 down"},
 		},
 		{
 			name: "a kill is wrong unless it was the end of a stop",
@@ -220,7 +220,7 @@ func TestBuildAttentionCarriesReportedText(t *testing.T) {
 		t.Fatalf("items %v", summarize(items))
 	}
 	got := items[0]
-	if got.Reason != "indexer: Exited (137) 18 minutes ago (+1 more). 1 of 3 running" || got.Meta != "" || got.Since != "18 minutes ago" || got.Href != "/stacks/media" || got.Action != "Open" {
+	if got.Reason != "indexer: Exited (137) 18 minutes ago. cache: Restarting. 1 of 3 running." || got.Meta != "" || got.Since != "" || got.Href != "/stacks/media" || got.Action != "Open" {
 		t.Fatalf("item %+v", got)
 	}
 }
@@ -238,13 +238,6 @@ func TestTriggerAttention(t *testing.T) {
 	items = triggerAttention(attentionInput{Now: now, TriggersUnavailable: true})
 	if len(items) != 1 || items[0].Sev != attentionUnknown {
 		t.Fatalf("%+v", items)
-	}
-}
-
-func TestSummarizeAttention(t *testing.T) {
-	got := summarizeAttention([]attentionItem{{Sev: attentionErr}, {Sev: attentionUnknown}, {Sev: attentionUnknown}, {Sev: attentionWarn}})
-	if got != (attentionSummary{Err: 1, Unknown: 2, Warn: 1}) {
-		t.Fatalf("summary %+v", got)
 	}
 }
 
@@ -308,7 +301,7 @@ func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 	if n := strings.Count(body, `data-attention="err"`); n != attentionPanelLimit {
 		t.Errorf("dashboard shows %d items, want %d", n, attentionPanelLimit)
 	}
-	for _, want := range []string{"8 things need you.", "2 more", `href="/attention"`, ">show all<"} {
+	for _, want := range []string{"8 need you", "2 more", `href="/attention"`, ">show all<"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("dashboard missing %q", want)
 		}
@@ -323,7 +316,7 @@ func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 
 	w = httptest.NewRecorder()
 	attentionHandler(t, nil).home.attentionPage(w, httptest.NewRequest(http.MethodGet, "/attention", nil))
-	if body := w.Body.String(); !strings.Contains(body, "All clear") || strings.Contains(body, "data-attention=") {
+	if body := w.Body.String(); !strings.Contains(body, "Nothing needs you") || strings.Contains(body, "data-attention=") {
 		t.Errorf("empty attention page: %s", body)
 	}
 }
@@ -349,7 +342,7 @@ func TestOtherContainersAreListedApart(t *testing.T) {
 		t.Error("the dashboard does not list the containers under their heading")
 	}
 	body = page(h.home.attentionPage)
-	if clear, apart, ok := strings.Cut(body, "Other containers"); !ok || !strings.Contains(clear, "All clear in Brine") || strings.Count(apart, "data-attention=") != len(list) {
+	if clear, apart, ok := strings.Cut(body, "Other containers"); !ok || !strings.Contains(clear, "Nothing needs you") || strings.Count(apart, "data-attention=") != len(list) {
 		t.Errorf("attention page: %s", body)
 	}
 }

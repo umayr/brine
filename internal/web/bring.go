@@ -283,21 +283,13 @@ func broughtFrom(r *http.Request) (project, services string) {
 	return project, strings.Join(names, " ")
 }
 
-// offerBring puts Bring into Brine on the groups of other tools that are a
-// Compose project, for an owner.
+// offerBring leaves what brings an app in to the owner.
 func (t *ctrTree) offerBring(m may) {
-	several := 0
-	for i := range t.Others {
-		if !m.CanOwn() {
-			t.Others[i].Bring = ""
-		}
-		if t.Others[i].Bring != "" {
-			several++
-		}
+	if m.CanOwn() {
+		return
 	}
-	t.Several = several > 1
-	for i, g := range t.Others {
-		t.Others[i].Tick, t.Others[i].HostID = t.Several && g.Bring != "", t.Host
+	for i := range t.Others {
+		t.Others[i].Bring = ""
 	}
 }
 

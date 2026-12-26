@@ -110,18 +110,42 @@ func lastMeter(what string, v *float64) *meterView {
 	return &m
 }
 
-// lastLoad is the newer of the two, or nil when nothing was ever seen.
-func (h *hostPages) lastLoad(ctx context.Context, id string) *hostLast {
+// lastSample is the newer of the two, empty when nothing was ever seen.
+func (h *hostPages) lastSample(ctx context.Context, id string) loadSample {
 	recorded := h.recordedLast(ctx, id)
 	h.lastSamples.mu.Lock()
-	s := h.lastSamples.live[id]
-	h.lastSamples.mu.Unlock()
-	if recorded.at.After(s.at) {
-		s = recorded
+	defer h.lastSamples.mu.Unlock()
+	if s := h.lastSamples.live[id]; !recorded.at.After(s.at) {
+		return s
 	}
+	return recorded
+}
+
+// lastLoad is what a silent host last reported, or nil.
+func (h *hostPages) lastLoad(ctx context.Context, id string) *hostLast {
+	s := h.lastSample(ctx, id)
 	if s.cpu == nil && s.memory == nil && s.disk == nil {
 		return nil
 	}
 	at, _ := hostStampOf(s.at)
 	return &hostLast{CPU: lastMeter("CPU", s.cpu), Memory: lastMeter("Memory", s.memory), Disk: lastMeter("Engine disk", s.disk), At: at}
+}
+
+// fullDisk is an engine disk with less than a tenth left, as last reported.
+type fullDisk struct {
+	Used float64 // a ratio
+	At   time.Time
+}
+
+const diskReason = "The disk that holds the engine's images and volumes is nearly full."
+
+func (d fullDisk) words() string { return fmt.Sprintf("disk %.0f%%", d.Used*100) }
+
+// diskOf is a host's engine disk when it is full, or nil.
+func (h *hostPages) diskOf(ctx context.Context, id string) *fullDisk {
+	s := h.lastSample(ctx, id)
+	if s.disk == nil || *s.disk < 0.9 || time.Since(s.at) > lastLoadSpan {
+		return nil
+	}
+	return &fullDisk{*s.disk, s.at}
 }

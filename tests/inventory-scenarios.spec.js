@@ -10,7 +10,7 @@ test.beforeAll(async () => { fixtures = await startScenarios({ busy: testPort(11
 test.afterAll(() => fixtures?.stop());
 
 // The alerts of the Dashboard and of the Needs attention page.
-const alerts = '.attention-needs .ui-alert, [aria-label="What needs you"] .ui-alert';
+const alerts = '[aria-label="Needs attention"] .ui-alert, [aria-label="What needs you"] .ui-alert';
 // The containers of other tools, listed apart on both pages.
 const others = '.other-containers .ui-alert';
 const item = (page, title) => page.locator(alerts).filter({ has: page.locator('.ui-alert-text b', { hasText: title }) });
@@ -21,11 +21,11 @@ test('attention counts the stacks, and lists containers of other tools apart, wr
   await expect(panel).toBeVisible();
   const rows = panel.locator('.ui-alert');
   await expect(rows).toHaveCount(2);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('2 things need you.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^2 need you/);
   expect(await rows.evaluateAll(els => els.map(el => el.dataset.attention))).toEqual(['err', 'warn']);
   // Both are drawn as wrong: a restarting container is.
   await expect(panel.locator('.ui-alert-wrong')).toHaveCount(2);
-  await expect(item(page, 'observability')).toContainText('prometheus was killed, +1 18 minutes ago');
+  await expect(item(page, 'observability')).toContainText('2 failing');
   await expect(item(page, 'observability')).toContainText('prometheus: Exited (137) 18 minutes ago');
 
   // The others stand below the stacks, under their own heading.
@@ -36,9 +36,8 @@ test('attention counts the stacks, and lists containers of other tools apart, wr
   await expect(apart).not.toContainText('adhoc-job');
 
   await page.goto(fixtures.urls.busy + '/attention');
-  await expect(page.getByRole('heading', { name: '2 need attention' })).toBeVisible();
-  await expect(page.locator('.attention-sum')).toHaveText(/1 failing\s*1 warning/);
-  await expect(page.locator('.attention-needs .ui-alert')).toHaveCount(2);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Needs attention\s*2$/);
+  expect(await page.locator(alerts).evaluateAll(els => els.map(el => el.dataset.attention))).toEqual(['err', 'warn']);
   // Unknown is its own level, after what is wrong, with the reported text kept raw.
   const levels = await apart.locator('.ui-alert').evaluateAll(els => els.map(el => el.dataset.attention));
   expect(levels).toEqual(['err', 'err', 'warn', 'warn', 'unknown', 'unknown']);
@@ -70,8 +69,8 @@ test('attention rows open from the keyboard and by click, with one named action 
   await scratch.click();
   await expect(page).toHaveURL(/\/containers\//);
   await page.goBack();
-  await expect(page.getByRole('link', { name: 'Open: observability prometheus was killed, +1' })).toHaveAttribute('href', '/stacks/observability');
-  await expect(page.getByRole('link', { name: 'Inspect: old-cron crashed' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open: observability 2 failing' })).toHaveAttribute('href', '/stacks/observability');
+  await expect(page.getByRole('link', { name: 'Open: old-cron crashed' })).toBeVisible();
 });
 
 test('the header pill counts what is Brine\'s, with error styling when any of it failed', async ({ page }) => {
@@ -91,18 +90,18 @@ test('the header pill counts what is Brine\'s, with error styling when any of it
   await expect(page.locator(others)).toHaveCount(2);
   await expect(pill).toBeHidden();
   await page.goto(fixtures.urls.many + '/attention');
-  await expect(page.getByText('All clear in Brine')).toBeVisible();
+  await expect(page.getByText('Nothing needs you')).toBeVisible();
   await expect(page.locator(others)).toHaveCount(2);
 });
 
-test('a single problem keeps its count; a calm inventory shows All clear and no pill', async ({ page }) => {
+test('a single problem keeps its count; a calm inventory says all is fine and has no pill', async ({ page }) => {
   await page.goto(fixtures.urls.clear + '/');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/ (is|are) fine[.,]/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^(All fine|\d+ stopped)$/);
   await expect(page.locator(alerts)).toHaveCount(0);
   await expect(page.locator('#attention-pill')).toBeHidden();
   await expect(page).toHaveTitle(/^Dashboard/);
   await page.goto(fixtures.urls.clear + '/attention');
-  await expect(page.getByText('All clear')).toBeVisible();
+  await expect(page.getByText('Nothing needs you')).toBeVisible();
 
   await page.goto(fixtures.urls.one + '/');
   const pill = page.locator('#attention-pill');
@@ -110,12 +109,12 @@ test('a single problem keeps its count; a calm inventory shows All clear and no 
   await expect(pill).toHaveAttribute('data-level', 'wrong');
 });
 
-test('an unreadable inventory is an error with the time it was observed, never All clear', async ({ page }) => {
+test('an unreadable inventory is an error with the time it was observed, never fine', async ({ page }) => {
   await page.goto(fixtures.urls.unavailable + '/');
   const panel = page.getByRole('list', { name: 'What needs you' });
   await expect(panel.locator('.ui-alert[data-attention="err"]')).toHaveCount(1);
   await expect(panel).toContainText('Inventory unavailable');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Containers could not be read.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Containers could not be read');
   await page.locator('.ui-head-title .ui-opens').click();
   const counts = page.locator('#headline-behind');
   await expect(counts).toContainText("This machine's containers could not be read.");
@@ -217,41 +216,49 @@ test('attention honours reduced motion and has no animation of its own', async (
 // ---- Containers list on the busy inventory ----
 
 const chip = (page, name) => page.locator('.ui-chip').filter({ hasText: name });
-const rowFor = (page, name) => page.locator('#containers-body [data-inventory-row]').filter({ has: page.getByRole('link', { name, exact: true }) });
+const rowFor = (page, name) => page.locator(`#containers-body [data-inventory-row][data-name="${name}"]`);
+// The line opens in place; what it opens links to the container's page.
+const openRow = async (page, name) => {
+  const line = rowFor(page, name).locator('.ui-opens-row');
+  await line.click();
+  await expect(line).toHaveAttribute('aria-expanded', 'true');
+};
 // Groups with nothing wrong start closed; open them all to read their rows.
 async function openGroups(page) {
   await expect(page.locator('#containers-body [data-inventory-row]').first()).toBeAttached();
-  const closed = page.locator('#containers-body [data-ctr-chev][aria-expanded="false"]');
+  const closed = page.locator('#containers-body [data-ctr-open][aria-expanded="false"]');
   while (await closed.count()) await closed.first().click();
 }
 
-test('containers: groups with a problem come first and open, each state has one mark with the raw status beside it', async ({ page }) => {
+test('containers: groups with a problem come first and open, each state is said once, with the raw status behind the line', async ({ page }) => {
   await page.goto(fixtures.urls.busy + '/containers');
-  await expect(page.locator('[data-inventory-count]')).toHaveText('13');
+  await expect(chip(page, 'All').locator('.ui-chip-count')).toHaveText('13');
   // A group holding something wrong or unknown is open; every other one starts closed.
-  const groups = await page.locator('#containers-body .ctr-group').evaluateAll(els => els.map(el => ({
-    open: el.querySelector('[data-ctr-chev]').getAttribute('aria-expanded') === 'true',
-    bad: !!el.querySelector('.ctr-members .ui-mark-wrong, .ctr-members .ui-mark-unknown'),
+  const groups = await page.locator('#containers-body [data-ctr-list] > li').evaluateAll(els => els.map(el => ({
+    open: el.querySelector('[data-ctr-open]').getAttribute('aria-expanded') === 'true',
+    bad: !!el.querySelector('ul .ui-mark-wrong, ul .ui-mark-unknown'),
   })));
   expect(groups.some(g => g.bad)).toBe(true);
   for (const group of groups) if (group.bad) expect(group.open).toBe(true);
   await openGroups(page);
   const expected = {
-    prometheus: ['Killed', 'Exited (137) 18 minutes ago'],
-    loki: ['Unhealthy', 'Up 3 days (unhealthy)'],
-    sonarr: ['Restarting', 'Restarting (1) 5 seconds ago'],
-    scratch: ['Dead', 'Dead'],
+    prometheus: ['killed', 'Exited (137) 18 minutes ago'],
+    loki: ['unhealthy', 'Up 3 days (unhealthy)'],
+    sonarr: ['restarting', 'Restarting (1) 5 seconds ago'],
+    scratch: ['crashed', 'Dead'],
     // Its stop ended in a kill, so it is no problem here nor on the dashboard.
-    jellyfin: ['Stopped', 'Exited (137) 2 hours ago'],
-    'adhoc-job': ['Completed', 'Exited (0) 4 hours ago'],
+    jellyfin: ['stopped', 'Exited (137) 2 hours ago'],
+    'adhoc-job': ['stopped', 'Exited (0) 4 hours ago'],
     grafana: ['Running', 'Up 3 days'],
-    mystery: ['Exited, code unknown', 'Exited'],
-    edge: ['Unknown', 'Engine did not report a state'],
+    mystery: ['not known', 'Exited'],
+    edge: ['not known', 'Engine did not report a state'],
   };
   for (const [name, [label, status]] of Object.entries(expected)) {
     const row = rowFor(page, name);
-    await expect(row.locator('.ctr-row-name [role="img"]')).toHaveAttribute('aria-label', label);
-    await expect(row.locator('.ctr-status')).toHaveText(status);
+    if (label === 'Running') await expect(row.getByRole('img', { name: label })).toBeVisible();
+    else await expect(row.locator('.ui-word')).toHaveText(label);
+    await openRow(page, name);
+    await expect(row.locator('dd').first()).toHaveText(status);
   }
   await expect(rowFor(page, 'prometheus').locator('.ui-mark')).toHaveClass(/ui-mark-wrong/);
   await expect(rowFor(page, 'edge').locator('.ui-mark')).toHaveClass(/ui-mark-unknown/);
@@ -260,7 +267,7 @@ test('containers: groups with a problem come first and open, each state has one 
 
 test('containers: chips count and filter, unknown is its own chip, and the text filter combines with them', async ({ page }) => {
   await page.goto(fixtures.urls.busy + '/containers');
-  await expect(page.locator('[data-inventory-count]')).toHaveText('13');
+  await expect(chip(page, 'All').locator('.ui-chip-count')).toHaveText('13');
   for (const [name, n] of [['All', 13], ['Problems', 7], ['Stopped', 2], ['Unknown', 2]]) {
     await expect(chip(page, name).locator('.ui-chip-count')).toHaveText(String(n));
   }
@@ -268,7 +275,7 @@ test('containers: chips count and filter, unknown is its own chip, and the text 
   await chip(page, 'Unknown').click();
   await expect(chip(page, 'Unknown')).toHaveAttribute('aria-pressed', 'true');
   await expect(visible).toHaveCount(2);
-  await expect(page.locator('[data-inventory-summary]')).toHaveText('Showing 2 of 2');
+  await expect(page.locator('[data-inventory-summary]')).toHaveText('Showing 2 of 13');
   await chip(page, 'Problems').click();
   await expect(visible).toHaveCount(7);
   await page.getByRole('searchbox', { name: 'Search containers' }).fill('worker');
@@ -285,14 +292,16 @@ test('containers: chips count and filter, unknown is its own chip, and the text 
 test('containers: what the list leaves out is on the container page', async ({ page }) => {
   await page.goto(fixtures.urls.busy + '/containers');
   await openGroups(page);
-  const fact = name => page.locator('.ui-meta > span', { has: page.getByText(name, { exact: true }) }).last();
+  await openRow(page, 'loki');
   await rowFor(page, 'loki').getByRole('link', { name: 'loki', exact: true }).click();
-  await expect(fact('Health')).toHaveText('Healthunhealthy');
-  await expect(fact('ID')).toBeVisible();
+  await expect(page.locator('#container-state')).toContainText('Unhealthy');
+  await page.getByRole('button', { name: 'loki', exact: true }).click();
+  await expect(page.locator('#container-details')).toContainText('ID');
   await page.goBack();
   await openGroups(page);
+  await openRow(page, 'grafana');
   await rowFor(page, 'grafana').getByRole('link', { name: 'grafana', exact: true }).click();
-  await expect(fact('Health')).toHaveText('HealthNot reported');
+  await expect(page.locator('#container-mark').getByRole('img', { name: 'Running' })).toBeVisible();
 });
 
 test('containers: the Live indicator follows the browser preference and Refresh works when it is off', async ({ page }) => {
@@ -311,9 +320,9 @@ test('containers: the Live indicator follows the browser preference and Refresh 
   await expect.poll(() => reads).toBe(1);
 });
 
-test('containers: j/k and Enter work on the groups and rows, and clicking a row opens it', async ({ page }) => {
+test('containers: j/k and Enter work on the groups and rows, and clicking a row opens it in place', async ({ page }) => {
   await page.goto(fixtures.urls.busy + '/containers');
-  await expect(page.locator('[data-inventory-count]')).toHaveText('13');
+  await expect(chip(page, 'All').locator('.ui-chip-count')).toHaveText('13');
   await page.keyboard.press('j');
   const rows = page.locator('#containers-body [data-row]:visible');
   await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
@@ -326,22 +335,29 @@ test('containers: j/k and Enter work on the groups and rows, and clicking a row 
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(fixtures.urls.busy + '/containers');
   await openGroups(page);
-  await rowFor(page, 'grafana').locator('.ctr-what').click();
-  await expect(page).toHaveURL(/\/containers\/a1111/);
+  await openRow(page, 'grafana');
+  await expect(rowFor(page, 'grafana').getByRole('link', { name: 'grafana', exact: true })).toHaveAttribute('href', /\/containers\/a1111/);
+  await expect(page).toHaveURL(fixtures.urls.busy + '/containers');
 });
 
 for (const colorScheme of ['light', 'dark']) {
-  test(`containers on a phone show name, raw status and logs, with actions one tap away: ${colorScheme}`, async ({ page }, testInfo) => {
+  test(`containers on a phone show name, state and the logs of a broken one, with the rest one tap away: ${colorScheme}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme });
     await page.goto(fixtures.urls.busy + '/containers');
     const card = rowFor(page, 'prometheus');
-    await expect(card.locator('.ctr-status')).toBeVisible();
     await card.scrollIntoViewIfNeeded();
-    await expect(card.locator('.ctr-status')).toBeInViewport();
+    await expect(card.locator('.ui-word')).toHaveText('killed');
     await expect(card.getByRole('link', { name: 'Logs for prometheus' })).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('containers-mobile.png'), fullPage: true });
+    // One that is fine has no action until it is tapped.
+    await openGroups(page);
+    const fine = rowFor(page, 'grafana');
+    await expect(fine.getByRole('link', { name: 'Logs for grafana' })).toBeHidden();
+    await openRow(page, 'grafana');
+    await expect(fine.getByRole('link', { name: 'Logs for grafana' })).toBeVisible();
+    await openRow(page, 'prometheus');
     await card.getByRole('link', { name: 'prometheus', exact: true }).click();
     const actions = page.getByRole('group', { name: 'Container actions' });
     await expect(actions.getByRole('button', { name: 'Start', exact: true })).toBeInViewport({ ratio: 1 });
@@ -353,18 +369,18 @@ test('containers: loading, empty and error states keep their messages in both th
     await page.emulateMedia({ colorScheme });
     await page.route('**/web/containers', route => route.fulfill({ status: 503 }));
     await page.goto(fixtures.urls.busy + '/containers');
-    await expect(page.locator('#containers-body').getByRole('alert')).toContainText('Inventory is unavailable');
+    await expect(page.locator('#containers-body').getByRole('alert')).toContainText('Containers not readable');
     await expect(page.locator('#containers-body .ui-alert-unknown .ui-mark-unknown')).toBeVisible();
-    await expect(page.locator('[data-inventory-controls]')).toBeHidden();
+    await expect(page.getByRole('searchbox', { name: 'Search containers' })).toBeHidden();
     await page.unroute('**/web/containers');
   }
   await page.goto(fixtures.urls.unavailable + '/containers');
-  await expect(page.locator('#containers-body').getByRole('alert')).toContainText('Inventory is unavailable');
+  await expect(page.locator('#containers-body').getByRole('alert')).toContainText('Containers not readable');
 });
 
 // ---- Container detail ----
 
-test('container detail: crumbs, status line, visible actions, meta strip and details', async ({ page }) => {
+test('container detail: crumbs, state, visible actions and the facts behind the name', async ({ page }) => {
   await page.goto(fixtures.urls.busy + '/containers/b2000000000000000000000000000000');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('prometheus');
   const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
@@ -375,27 +391,25 @@ test('container detail: crumbs, status line, visible actions, meta strip and det
   await expect(page.locator('#container-status')).toHaveText('Exited (137) 18 minutes ago');
   const actions = page.getByRole('group', { name: 'Container actions' });
   for (const name of ['Start', 'Emergency stop', 'Restart']) await expect(actions.getByRole('button', { name, exact: true })).toBeVisible();
-  const meta = page.locator('.ui-meta');
-  await expect(meta).toContainText('example/prometheus:1');
-  await expect(meta.getByRole('link', { name: 'observability' })).toHaveAttribute('href', '/stacks/observability');
-  const toggle = page.getByRole('button', { name: 'Details' });
+  await expect(page.locator('main').getByRole('link', { name: 'observability', exact: true })).toHaveAttribute('href', '/stacks/observability');
+  const toggle = page.getByRole('heading', { level: 1 }).getByRole('button', { name: 'prometheus' });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('#container-details')).toBeHidden();
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#container-details')).toContainText('b2000000000000000000000000000000');
-  await expect(page.locator('#container-details')).toContainText('Exited (137) 18 minutes ago');
+  await expect(page.locator('#container-details')).toContainText('example/prometheus:1');
 });
 
 for (const colorScheme of ['light', 'dark']) {
-  test(`container detail on a phone keeps lifecycle actions, panels and logs usable: ${colorScheme}`, async ({ page }, testInfo) => {
+  test(`container detail on a phone keeps lifecycle actions and logs usable: ${colorScheme}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme });
     await page.goto(fixtures.urls.busy + '/containers/a1000000000000000000000000000000');
     const actions = page.getByRole('group', { name: 'Container actions' });
     for (const button of await actions.getByRole('button').all()) await expect(button).toBeInViewport({ ratio: 1 });
-    await expect(page.getByRole('heading', { name: 'Logs' })).toBeVisible();
-    await expect(page.getByRole('searchbox', { name: 'filter' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Logs', exact: true })).toBeVisible();
+    await expect(page.getByRole('searchbox', { name: 'Filter logs' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('container-mobile.png'), fullPage: true });
   });

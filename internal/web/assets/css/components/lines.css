@@ -1,0 +1,52 @@
+/* A list of things, read alike on every page: one line each with its mark, name, version and the words of what is
+   wrong, then figures, then actions. The columns are as wide as what is in them, all the way down the list. */
+.ui-lines { --lines-figs: ; display: grid; grid-template-columns: [mark] 0.875rem [says] minmax(0, 1fr) var(--lines-figs) [acts] auto [end]; column-gap: var(--space-3); min-width: 0; margin: 0; padding: 0; list-style: none; }
+.ui-lines-plain { grid-template-columns: [says] minmax(0, 1fr) var(--lines-figs) [acts] auto [end]; }
+.ui-lines-row { --row-height: 2.75rem; grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; min-width: 0; border-radius: var(--radius-control); }
+[data-density="compact"] .ui-lines-row { --row-height: 2.25rem; }
+.ui-lines-row[hidden], .ui-lines[hidden], .ui-lines-more[hidden] { display: none; }
+.ui-lines-row[aria-selected="true"] { background: var(--line-subtle); }
+.ui-lines-head { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; color: var(--text-dim); font-size: var(--font-size-sm); }
+.ui-lines-row > .ui-mark { justify-self: center; }
+.ui-lines-row > .ui-opens-row { grid-column: says; min-height: var(--row-height); }
+.ui-lines-row > .ui-opens-row::before { inset: 0 0 auto; height: var(--row-height); }
+.ui-lines-row > .ui-opens-row:hover::before { background: color-mix(in srgb, var(--text-default) 4%, transparent); }
+.ui-lines-says { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-2); overflow-wrap: anywhere; }
+.ui-lines-says > b { font-weight: var(--font-weight-semibold); }
+.ui-lines-version { color: var(--text-muted); font-family: var(--font-family-code); font-size: var(--font-size-sm); }
+.ui-lines-fig { max-width: 22rem; overflow: hidden; color: var(--text-muted); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.ui-lines-num { text-align: right; }
+.ui-lines-acts { grid-column: acts; display: flex; justify-content: flex-end; align-items: center; gap: 2px; }
+/* What a row offers comes with the pointer or the keyboard; what mends something broken stands. */
+.ui-lines-acts .ui-button-ghost { --btn-fg: var(--text-muted); opacity: 0; }
+.ui-lines-acts .ui-button-ghost:hover { --btn-fg: var(--text-default); }
+.ui-lines-row:is(:hover, :focus-within, :has(> [aria-expanded="true"])) > .ui-lines-acts .ui-button-ghost { opacity: 1; }
+.ui-lines-more { grid-column: says / -1; min-width: 0; padding: 2px 0 var(--space-4); }
+.ui-lines-more > p { max-width: 72ch; margin: 0 0 var(--space-3); }
+.ui-lines-facts { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); margin: 0; }
+.ui-lines-facts > div { min-width: 0; }
+.ui-lines-facts dt { color: var(--text-dim); font-size: var(--font-size-sm); }
+.ui-lines-facts dd { margin: 0; overflow-wrap: anywhere; }
+.ui-lines-phone { display: none; }
+/* While the list is read: lines where its rows will be. */
+.ui-lines-wait { display: grid; }
+.ui-lines-wait > .ui-skeleton { align-self: center; width: 9rem; margin: calc((2.75rem - 0.75rem) / 2) 0; }
+.ui-lines-wait > .ui-skeleton:nth-child(3n) { width: 6rem; }
+.ui-lines-wait > .ui-skeleton:nth-child(4n) { width: 12rem; }
+
+@media (hover: none) { .ui-lines-acts .ui-button-ghost { opacity: 1; } }
+@media (max-width: 680px) {
+  .ui-lines { column-gap: var(--space-2); }
+  .ui-lines-row, [data-density="compact"] .ui-lines-row { --row-height: 3.25rem; }
+  /* At rest a row offers nothing but what mends it; opened, it has its actions at the size of a finger. */
+  .ui-lines-acts { display: none; }
+  .ui-lines-acts:has(.ui-button-outline) { display: flex; }
+  .ui-lines-acts:has(.ui-button-outline) .ui-button-ghost { display: none; }
+  .ui-lines-row:has(> [aria-expanded="true"]) > .ui-lines-acts { grid-column: says / -1; grid-row: 3; display: flex; justify-content: flex-start; flex-wrap: wrap; gap: var(--space-2); padding-bottom: var(--space-4); }
+  .ui-lines-row:has(> [aria-expanded="true"]) > .ui-lines-acts .ui-button { display: inline-flex; }
+  .ui-lines-acts .ui-button { --btn-pad-x: var(--space-3); --btn-line: var(--line-strong); --btn-fg: var(--text-default); }
+  .ui-lines-facts { display: grid; }
+  .ui-lines-facts > div { display: grid; grid-template-columns: 5rem minmax(0, 1fr); gap: var(--space-2); align-items: baseline; }
+  .ui-lines-wide { display: none; }
+  .ui-lines-facts > .ui-lines-phone { display: grid; }
+}

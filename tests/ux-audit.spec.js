@@ -66,7 +66,8 @@ test('the settings menu opens on phones without clipping', async ({ page }) => {
 test('container console controls and stack Compose edit link have 24px touch targets', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(new URL('/containers/grafana', base).href);
-  for (const name of ['reload', 'clear']) {
+  await page.getByRole('button', { name: 'Options' }).click();
+  for (const name of ['Reload', 'Clear']) {
     const box = await page.getByRole('button', { name, exact: true }).boundingBox();
     expect(box.width).toBeGreaterThanOrEqual(24);
     expect(box.height).toBeGreaterThanOrEqual(24);

@@ -317,6 +317,12 @@ function pressOn(path, verb) {
   sessionStorage.setItem(PRESS, JSON.stringify({ path, verb, at: Date.now() }));
   location.assign(path);
 }
+document.addEventListener('click', event => {
+  const link = event.target.closest?.('a[data-press]');
+  if (!link || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  pressOn(link.pathname, link.dataset.press);
+});
 // After load, when htmx and the page's own scripts listen to the button.
 window.addEventListener('load', () => {
   let left;

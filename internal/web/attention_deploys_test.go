@@ -66,7 +66,7 @@ func TestAttentionNamesDeploysThatDidNotEndCleanly(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 	for _, item := range items {
-		if item.Title == "failed" && (item.Reason != "Pull access denied." || item.Href != "/stacks/failed?tab=history" || item.Meta != "Up · admin · alpha") {
+		if item.Title == "failed" && (item.Reason != "Pull access denied. Sent by admin to alpha." || item.Href != "/stacks/failed?tab=history" || item.Meta != "") {
 			t.Errorf("failed item: %+v", item)
 		}
 		if item.Title == "acked" && !strings.Contains(item.Reason, "acknowledged") {

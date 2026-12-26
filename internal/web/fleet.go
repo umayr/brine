@@ -1,9 +1,11 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -83,23 +85,18 @@ func hostAttention(in attentionInput) []attentionItem {
 		known[s.Host][s.Name] = true
 	}
 	for _, host := range in.Hosts {
-		item := attentionItem{Title: host.Name, Href: "/hosts/" + host.ID, Action: "Open", At: host.LastSeen}
+		v := buildHostView(host)
+		item := attentionItem{Title: host.Name, Href: v.Href, Action: "Open", At: host.LastSeen, Kind: capitalize(v.Words), Reason: v.Why}
 		switch {
 		case host.Refused != "":
-			item.Sev, item.Kind = attentionErr, "Host refused"
-			item.Reason = host.Refused + " Brine does not read or deploy to this host."
-			item.At = time.Time{}
+			item.Sev, item.At = attentionErr, time.Time{}
 		case !host.Connected:
-			item.Sev, item.Kind = attentionUnknown, "Host disconnected"
-			item.Reason = "Brine has no connection to this host's agent, so its containers and images are not known."
-			item.AtLabel = "last seen"
+			item.Sev, item.AtLabel = attentionUnknown, "last seen"
 		case host.Description != nil && host.Description.GetEngine().GetId() == "":
-			item.Sev, item.Kind = attentionErr, "Engine unavailable"
-			item.Reason = "The agent is connected but its container engine is not answering."
-			if why := host.Description.GetEngine().GetRefused(); why != "" {
-				item.Reason = why + "."
+			item.Sev, item.AtLabel = attentionErr, "last answered"
+			if !v.EngineDown {
+				item.Kind, item.Reason = "Engine unavailable", "The agent is connected but its container engine is not answering."
 			}
-			item.AtLabel = "last answered"
 		default:
 			read := in.HostContainers[host.ID]
 			if read.Failed != "" {
@@ -115,11 +112,22 @@ func hostAttention(in attentionInput) []attentionItem {
 					Href: func(c engine.ContainerInfo) string { return "/hosts/" + host.ID + "/containers/" + c.ID },
 				})...)
 			}
+			if disk := in.Disks[host.ID]; disk != nil {
+				items = append(items, diskAttention(host.Name, host.ID, *disk))
+			}
 			continue
 		}
 		items = append(items, item)
 	}
+	if disk := in.Disks[hostdeploy.LocalHost]; disk != nil {
+		items = append(items, diskAttention(in.Machine, hostdeploy.LocalHost, *disk))
+	}
 	return items
+}
+
+func diskAttention(name, id string, disk fullDisk) attentionItem {
+	return attentionItem{Sev: attentionErr, Title: name, Kind: capitalize(disk.words()), Reason: diskReason,
+		Href: hostsPath + "/" + id, Action: "Open", At: disk.At, AtLabel: "read"}
 }
 
 // readFailedReason says why a host's containers are not known, by the state
@@ -155,13 +163,10 @@ const attentionReread = time.Minute
 
 // ---------------------------------------------------------------- host summary
 
-// hostSummary is the row of links on a host's page. A count that was not read is
-// "—", never 0.
+// hostSummary is the row of links on a host's page. A count that was not
+// asked for is empty.
 type hostSummary struct {
-	ID                                     string
-	Containers, Images, Resources          string
-	ContainersKnown, ImagesKnown, ResKnown bool
-	Note                                   string
+	ID, Containers, Images, Networks, Volumes string
 }
 
 func plural(n int, one, many string) string {
@@ -171,7 +176,7 @@ func plural(n int, one, many string) string {
 	return strconv.Itoa(n) + " " + many
 }
 
-// containersSummary is "14 running · 2 stopped · 1 unhealthy". Containers that
+// containersSummary is "14 running, 2 stopped, 1 unhealthy". Containers that
 // are neither (restarting, unknown) are counted as "other", not dropped.
 func containersSummary(list []engine.ContainerInfo) string {
 	var running, stopped, unhealthy, other int
@@ -188,14 +193,16 @@ func containersSummary(list []engine.ContainerInfo) string {
 			other++
 		}
 	}
-	text := strconv.Itoa(running) + " running · " + strconv.Itoa(stopped) + " stopped"
-	if unhealthy > 0 {
-		text += " · " + strconv.Itoa(unhealthy) + " unhealthy"
+	var out []string
+	for _, n := range []struct {
+		count int
+		words string
+	}{{running, "running"}, {stopped, "stopped"}, {unhealthy, "unhealthy"}, {other, "other"}} {
+		if n.count > 0 {
+			out = append(out, strconv.Itoa(n.count)+" "+n.words)
+		}
 	}
-	if other > 0 {
-		text += " · " + strconv.Itoa(other) + " other"
-	}
-	return text
+	return cmp.Or(strings.Join(out, ", "), "0")
 }
 
 // hostSummaryPage reads a host's three inventories once, when its page opens.
@@ -207,29 +214,26 @@ func (h *hostPages) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s := hostSummary{ID: host.ID, Containers: "—", Images: "—", Resources: "—"}
+	s := hostSummary{ID: host.ID}
 	if !host.Connected {
-		s.Note = h.hostName(host.ID) + " is disconnected, so nothing was counted."
+		// The page says so already.
 		h.render(w, "host-summary", s)
 		return
 	}
+	s.Containers, s.Images, s.Networks, s.Volumes = "not read", "not read", "not read", "not read"
 	snap := h.fleet.engines.snapshot(r.Context(), host, 0)
 	if snap.HasContainers {
-		s.Containers, s.ContainersKnown = containersSummary(h.containers.marked(host.ID, h.containers.brineStacks(), snap.Containers)), true
+		s.Containers = containersSummary(h.containers.marked(host.ID, h.containers.brineStacks(), snap.Containers))
 	}
 	if snap.HasImages {
-		s.Images, s.ImagesKnown = plural(snap.Images, "image", "images"), true
+		s.Images = strconv.Itoa(snap.Images)
 	}
 	if snap.State != groupUnavailable {
 		if v, err := h.fleet.engines.read(r.Context(), host.ID, kindResources); err == nil {
-			inv := v.(engine.ResourceInventory)
-			if inv.Networks != nil && inv.Volumes != nil {
-				s.Resources, s.ResKnown = plural(len(inv.Networks), "network", "networks")+" · "+plural(len(inv.Volumes), "volume", "volumes"), true
+			if inv := v.(engine.ResourceInventory); inv.Networks != nil && inv.Volumes != nil {
+				s.Networks, s.Volumes = strconv.Itoa(len(inv.Networks)), strconv.Itoa(len(inv.Volumes))
 			}
 		}
-	}
-	if !s.ContainersKnown || !s.ImagesKnown {
-		s.Note = h.hostName(host.ID) + " did not give every count. A dash means not read, not zero."
 	}
 	h.render(w, "host-summary", s)
 }

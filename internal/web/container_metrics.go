@@ -15,11 +15,13 @@ import (
 const maxMetricAge = 90 * time.Second
 
 type containerMetricsData struct {
-	Unavailable, SampleAvailable, Stale bool
-	Runtime, Health, Restarts, When     string
-	WhenExact                           string
-	CPU, Memory, MemoryLimit, RX, TX    string
+	Unavailable, Stale bool
+	// Measures are the figures the engine reported, and no others.
+	Measures []containerMeasure
+	When     hostStamp
 }
+
+type containerMeasure struct{ Name, Value, Exact string }
 
 func (h *containerPages) hasContainerMetrics() bool {
 	return engine.Offers[engine.ContainerMetricsReader](h.Agent.Engine())
@@ -40,41 +42,29 @@ func (h *containerPages) containerMetrics(w http.ResponseWriter, r *http.Request
 }
 
 func projectContainerMetrics(m engine.ContainerMetrics, now time.Time) containerMetricsData {
-	d := containerMetricsData{
-		SampleAvailable: m.SampleAvailable, Runtime: m.State, Health: "Unavailable", Restarts: "Unavailable",
-		CPU: "Unavailable", Memory: metricBytes(m.MemoryUsage), MemoryLimit: metricBytes(m.MemoryLimit),
-		RX: metricBytes(m.NetworkRX), TX: metricBytes(m.NetworkTX),
-	}
-	if d.Runtime == "" {
-		d.Runtime = "Unavailable"
-	}
-	if m.HealthStatus != nil {
-		d.Health = *m.HealthStatus
-	} else if m.HealthConfigured != nil && !*m.HealthConfigured {
-		d.Health = "Not configured"
-	}
-	if m.RestartCount != nil {
-		d.Restarts = strconv.FormatUint(*m.RestartCount, 10)
+	var d containerMetricsData
+	add := func(name string, value *uint64) {
+		if value == nil {
+			return
+		}
+		// Readable first, then the number the engine reported.
+		exact := strconv.FormatUint(*value, 10) + " B"
+		m := containerMeasure{name, exact, ""}
+		if *value >= 1024 && *value <= math.MaxInt64 {
+			m.Value, m.Exact = formatBytes(int64(*value)), exact
+		}
+		d.Measures = append(d.Measures, m)
 	}
 	if m.CPUPercent != nil {
-		d.CPU = fmt.Sprintf("%.2f%%", *m.CPUPercent)
+		d.Measures = append(d.Measures, containerMeasure{"CPU", fmt.Sprintf("%.2f%%", *m.CPUPercent), ""})
 	}
-	if !m.SampleAt.IsZero() {
-		d.When = m.SampleAt.Format(time.RFC3339Nano)
-		d.WhenExact = m.SampleAt.UTC().Format("2006-01-02 15:04:05 UTC")
+	add("Memory", m.MemoryUsage)
+	add("Limit", m.MemoryLimit)
+	add("Received", m.NetworkRX)
+	add("Sent", m.NetworkTX)
+	if when, ok := hostStampOf(m.SampleAt); ok {
+		d.When = when
 		d.Stale = now.Sub(m.SampleAt) > maxMetricAge || m.SampleAt.After(now.Add(5*time.Second))
 	}
 	return d
-}
-
-func metricBytes(value *uint64) string {
-	if value == nil {
-		return "Unavailable"
-	}
-	// Readable first, then the number the engine reported.
-	exact := strconv.FormatUint(*value, 10) + " B"
-	if *value < 1024 || *value > math.MaxInt64 {
-		return exact
-	}
-	return formatBytes(int64(*value)) + " (" + exact + ")"
 }

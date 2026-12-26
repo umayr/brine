@@ -1,24 +1,7 @@
-/* Host group: one host's containers on the Containers page. Header with name, state
-   badge, count and when it was read; then rows, or one state in words. Never a count
-   of 0 for a host that was not read. */
-.ui-host-group { --hg-gap: var(--space-2); --hg-muted: var(--text-muted); margin: 0 0 var(--space-6); min-width: 0; }
-.ui-host-group-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--hg-gap); margin-bottom: var(--space-2); }
-.ui-host-group-name { margin: 0; color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
-.ui-host-group-count { color: var(--text-dim); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
-.ui-host-group-read { color: var(--text-dim); font-size: var(--font-size-sm); margin-left: auto; position: relative; }
-.ui-host-group-state { margin: 0; padding: var(--space-3) var(--space-3); border: var(--border-width) dashed var(--line-strong); border-radius: var(--radius-lg); color: var(--hg-muted); display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); position: relative; }
+/* One host's part of a list: its name with how many it has, then the rows, or one notice why there are none. */
+.ui-host-group { min-width: 0; margin: 0 0 var(--space-6); }
+.ui-host-group-name { margin: 0 0 var(--space-1); color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
+.ui-host-group-count { margin-left: var(--space-1); font-variant-numeric: tabular-nums; }
 .ui-host-group-dim { opacity: var(--disabled-opacity); }
-.ui-host-group-body { display: grid; gap: var(--space-2); min-width: 0; }
-.ui-host-group-sub { min-width: 0; margin-bottom: var(--space-4); }
-.ui-host-group-subtitle { margin: 0 0 var(--space-2); font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); color: var(--hg-muted); }
-.ui-host-group-skeleton { height: 2rem; }
-.ui-host-select select { height: var(--control-height-sm); }
-@media (max-width: 680px) {
-  .ui-host-group-read { margin-left: 0; flex-basis: 100%; }
-  .ui-host-select { flex: 1 1 100%; }
-  .ui-host-select select { width: 100%; }
-}
-/* A button that is off stays focusable and hoverable, so its reason can be read
-   (title, aria-describedby). It does nothing, and the row does not open under it. */
-.ui-host-group .ui-button[aria-disabled="true"], .cd-actions .ui-button[aria-disabled="true"] { pointer-events: auto; cursor: not-allowed; }
-.ui-host-group-subtitle .ui-section-count { margin-left: var(--space-2); }
+/* A button that is off can be reached, so that its reason is read. It does nothing. */
+.cd-actions .ui-button[aria-disabled="true"] { pointer-events: auto; cursor: not-allowed; }

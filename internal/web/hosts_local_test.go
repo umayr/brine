@@ -26,7 +26,7 @@ func thisMachineRow(t *testing.T, h *Handler) (string, string) {
 		t.Fatalf("status %d: %s", w.Code, w.Body.String())
 	}
 	body := w.Body.String()
-	return regexp.MustCompile(`(?s)<div class="ui-host" [^>]*data-host="local".*?\n  </div>`).FindString(body), body
+	return regexp.MustCompile(`(?s)<li class="ui-lines-row[^>]*data-host="local".*?</li>`).FindString(body), body
 }
 
 func localEngineHandler(t *testing.T, eng containerListEngine) *Handler {
@@ -39,7 +39,7 @@ func localEngineHandler(t *testing.T, eng containerListEngine) *Handler {
 // Without Brine's own agent the row is what one container listing observed.
 func TestThisMachineRow(t *testing.T) {
 	row, body := thisMachineRow(t, localEngineHandler(t, containerListEngine{}))
-	for _, want := range []string{`data-href="/containers"`, ">this host<", "Docker", "unix:///synthetic/docker.sock", "ui-mark-ok", "Reachable", `href="/containers"`, "stacks on Brine&#39;s own host cannot deploy"} {
+	for _, want := range []string{`data-href="/containers"`, ">this host<", "Docker", "unix:///synthetic/docker.sock", "ui-mark-ok", `aria-label="Connected"`, `href="/containers"`, "stacks on Brine&#39;s own host cannot deploy"} {
 		if !strings.Contains(row, want) {
 			t.Errorf("row lacks %q: %s", want, row)
 		}
@@ -53,7 +53,7 @@ func TestThisMachineRow(t *testing.T) {
 
 func TestThisMachineIsNeverAssumedReachable(t *testing.T) {
 	row, _ := thisMachineRow(t, localEngineHandler(t, containerListEngine{err: errors.New("private engine detail")}))
-	if !strings.Contains(row, "ui-mark-wrong") || !strings.Contains(row, "Unavailable") || strings.Contains(row, "Reachable") || strings.Contains(row, "private engine detail") {
+	if !strings.Contains(row, "ui-mark-wrong") || !strings.Contains(row, ">engine unavailable<") || strings.Contains(row, "Connected") || strings.Contains(row, "private engine detail") {
 		t.Fatalf("unavailable engine: %s", row)
 	}
 }

@@ -1,8 +1,4 @@
-/* Bringing a running app into Brine: its link on the Containers page and New stack's facts. */
-.ctr-head .ctr-bring { margin-left: auto; }
-.ctr-head .ctr-tick { display: inline-flex; align-items: center; justify-content: center; min-inline-size: var(--control-height-xs); min-block-size: var(--control-height-xs); cursor: pointer; }
-.ctr-several { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin-block: var(--space-1); color: var(--text-dim); font-size: var(--font-size-sm); }
-.ui-app .ctr-head .ctr-bring { min-block-size: var(--control-height-xs); padding-block: 0; }
+/* Bringing a running app into Brine: New stack's facts. */
 .bring-lead { margin: 0 0 var(--space-4); color: var(--text-muted); }
 .bring-lead > p { margin: 0; }
 .bring-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2) var(--space-4); margin: var(--space-4) 0; }

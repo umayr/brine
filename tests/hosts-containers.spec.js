@@ -37,19 +37,20 @@ async function open(browser, url, { theme = 'dark', width = 1440, height = 1000,
 }
 
 const off = { enabled: false, interval: 5 };
-const group = (page, name) => page.locator('[data-host-group]', { has: page.getByRole('heading', { name, exact: true }) });
+const group = (page, name) => page.locator('[data-host-group]', { has: page.locator('.ui-host-group-name', { hasText: new RegExp(`^${name}( \\d+)?$`) }) });
 const settled = async (page, name, st) => expect(group(page, name)).toHaveAttribute('data-host-state', st, { timeout: 15000 });
 const rows = (page, name) => group(page, name).locator('[data-inventory-row]');
-const rowOf = (page, host, name) => rows(page, host).filter({ has: page.getByRole('link', { name, exact: true }) });
+const rowOf = (page, host, name) => group(page, host).locator(`[data-inventory-row][data-name="${name}"]`);
 // Groups with nothing wrong start closed.
 async function openGroups(page, host) {
   await expect(rows(page, host).first()).toBeAttached();
-  const closed = group(page, host).locator('[data-ctr-chev][aria-expanded="false"]');
+  const closed = group(page, host).locator('[data-ctr-open][aria-expanded="false"]');
   while (await closed.count()) await closed.first().click();
 }
 // Actions are on the container's page; this goes there from the list.
 async function detail(page, host, name) {
   await openGroups(page, host);
+  await rowOf(page, host, name).locator('.ui-opens-row').click();
   await rowOf(page, host, name).getByRole('link', { name, exact: true }).click();
   await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
 }
@@ -61,31 +62,32 @@ async function snap(page, name) { if (shots) { fs.mkdirSync(shots, { recursive: 
 
 test('the list is one group for each host, this host first, with no Host column', async ({ browser }) => {
   const { page, context } = await open(browser, '/containers', { prefs: off });
-  const order = await page.locator('[data-host-group] .ui-host-group-name').allTextContents();
+  // The count follows the name once the host has answered.
+  const order = (await page.locator('[data-host-group] .ui-host-group-name').allTextContents()).map(name => name.replace(/ \d+$/, ''));
   expect(order).toEqual(['synthetic', 'alpha', 'beta', 'ephemeral', 'gone', 'never', 'noengine', 'nås-ü 🚀', 'slow']);
   await expect(page.getByRole('columnheader', { name: 'Host' })).toHaveCount(0);
   await settled(page, 'synthetic', 'rows');
   await settled(page, 'alpha', 'rows');
   await expect(group(page, 'alpha').locator('.ui-host-group-count')).toHaveText('8');
   // What is wrong is open without being asked, and comes first.
-  const first = group(page, 'alpha').locator('.ctr-group').first();
-  await expect(first.locator('[data-ctr-chev]')).toHaveAttribute('aria-expanded', 'true');
+  const first = group(page, 'alpha').locator('[data-ctr-list] > li').first();
+  await expect(first.locator('[data-ctr-open]')).toHaveAttribute('aria-expanded', 'true');
   await expect(first.locator('[data-inventory-row]').first()).toBeVisible();
   await expect(rowOf(page, 'alpha', 'api')).toBeVisible();
   await expect(rowOf(page, 'alpha', 'crashloop')).toBeVisible();
-  await expect(group(page, 'alpha').locator('time[data-relative]')).toBeVisible();
-  await expect(group(page, 'beta')).toContainText('Read-only');
   await settled(page, 'gone', 'disconnected');
-  await expect(group(page, 'gone')).toContainText('gone is disconnected · last seen');
-  await expect(group(page, 'gone')).toContainText("Containers can't be read.");
-  await expect(group(page, 'gone').locator('.ui-host-group-count')).toHaveText('—');
+  // One that was not read has no count, and says why behind the words.
+  await expect(group(page, 'gone').locator('.ui-host-group-count')).toHaveCount(0);
+  await group(page, 'gone').getByRole('button', { name: 'Not connected' }).click();
+  await expect(group(page, 'gone')).toContainText('Last seen');
   await settled(page, 'never', 'disconnected');
-  await expect(group(page, 'never')).toContainText('Not seen since Brine started');
+  await expect(group(page, 'never')).toContainText('Not connected');
   await settled(page, 'noengine', 'unavailable');
   await settled(page, 'slow', 'timeout');
-  await expect(group(page, 'slow')).toContainText("slow didn't answer in 5 s");
+  await group(page, 'slow').getByRole('button', { name: 'No answer' }).click();
+  await expect(group(page, 'slow')).toContainText('Nothing came back in 5 s.');
   await expect(group(page, 'slow').getByRole('button', { name: 'Retry' })).toBeVisible();
-  await expect(group(page, 'slow').locator('.ui-host-group-count')).toHaveText('—');
+  await expect(group(page, 'slow').locator('.ui-host-group-count')).toHaveCount(0);
   await snap(page, 'list-dark-1440');
   await context.close();
 });
@@ -130,7 +132,7 @@ test('?host= shows and contacts only that host', async ({ browser }) => {
 
 test('the timer reads only the groups on screen, and one read at a time', async ({ browser }) => {
   const { page, context } = await open(browser, '/containers', { height: 520, prefs: { enabled: true, interval: 5 } });
-  const ids = await page.locator('[data-host-group]').evaluateAll(list => list.map(e => [e.dataset.hostGroup, e.querySelector('.ui-host-group-name').textContent]));
+  const ids = await page.locator('[data-host-group]').evaluateAll(list => list.map(e => [e.dataset.hostGroup, e.querySelector('.ui-host-group-name').firstChild.textContent.trim()]));
   const idOf = Object.fromEntries(ids.map(([id, name]) => [name, id]));
   const asked = {};
   page.on('request', request => {
@@ -160,7 +162,7 @@ test('a read that fails after rows were shown leaves them, dimmed, and says sinc
   await fixture(context, 'down', 'host=alpha&on=1');
   await page.locator('[data-live]').click();
   await settled(page, 'alpha', 'stale');
-  await expect(group(page, 'alpha')).toContainText('Not updated since');
+  await expect(group(page, 'alpha')).toContainText('Not refreshed since');
   await expect(group(page, 'alpha').locator('.ui-host-group-dim')).toBeVisible();
   await expect(rows(page, 'alpha')).toHaveCount(8);
   await snap(page, 'list-stale-dark-1440');
@@ -181,6 +183,7 @@ test('the remote detail page has logs, metrics and no console', async ({ browser
   await expect(crumbs).toContainText('web');
   await expect(page.locator('#log-container')).toContainText('synthetic log line 1 from web', { timeout: 10000 });
   await expect(page.locator('#log-status')).toHaveText('live');
+  await page.getByRole('heading', { level: 1 }).getByRole('button').click();
   await expect(page.getByText(/No console here/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Console' })).toHaveCount(0);
   await page.locator('#container-metrics-refresh').click();
@@ -226,7 +229,8 @@ test('a read-only host shows disabled buttons with the reason, and a forced requ
   await stop.click({ force: true });
   await page.waitForTimeout(300);
   expect(requests).toEqual([]);
-  await expect(page.getByText(reason).first()).toBeVisible();
+  await page.getByRole('button', { name: 'No changes here' }).click();
+  await expect(page.locator('#detail-why')).toHaveText(reason);
   await expect(actions(page).getByRole('button', { name: 'Restart' })).toHaveAttribute('aria-disabled', 'true');
   await snap(page, 'detail-readonly-dark-1440');
   // The server refuses a request made anyway.
@@ -279,7 +283,7 @@ test('a host that goes away becomes disconnected and the others carry on', async
   await page.waitForTimeout(500);
   await page.locator('[data-live]').click();
   await settled(page, 'ephemeral', 'disconnected');
-  await expect(group(page, 'ephemeral')).toContainText('ephemeral is disconnected');
+  await expect(group(page, 'ephemeral')).toContainText('Not connected');
   await settled(page, 'alpha', 'rows');
   await context.close();
 });

@@ -23,16 +23,16 @@ for (const theme of ['dark', 'light']) {
       await expect(table.locator('tbody tr.ui-row:visible')).toHaveCount(1);
       await expect(table).toContainText('media');
       await chip('All').click();
-      await page.getByPlaceholder('Filter 5 stacks').fill('obs');
+      await page.getByRole('textbox', { name: 'Filter stacks' }).fill('obs');
       await expect(table.locator('tbody tr.ui-row:visible')).toHaveCount(1);
-      await page.getByPlaceholder('Filter 5 stacks').fill('nothing-matches');
+      await page.getByRole('textbox', { name: 'Filter stacks' }).fill('nothing-matches');
       await expect(page.getByText('No stacks match the filter.')).toBeVisible();
     });
 
     test('a big stack says what is wrong in its row, which leads to its containers', async ({ page }) => {
       await page.goto(`${big}/stacks`);
       const row = page.locator('#stack-row-ingest');
-      await expect(row.locator('[data-stack-words]')).toContainText('crashed');
+      await expect(row.locator('[data-stack-words]')).toHaveText('2 down');
       await expect(row.getByRole('img', { name: /46 containers/ })).toBeVisible();
       await row.getByRole('link', { name: 'ingest' }).click();
       await expect(page).toHaveURL(/\/stacks\/ingest$/);
@@ -69,9 +69,8 @@ for (const theme of ['dark', 'light']) {
       await page.goto(`${down}/stacks`);
       const row = page.locator('#stack-row-homepage');
       await expect(row).toHaveAttribute('data-level', 'unknown');
-      await expect(row.locator('.ui-tv-state .ui-mark')).toHaveClass(/ui-mark-unknown/);
-      await expect(row.locator('.ui-tv-address')).toHaveText('unknown');
-      await expect(row.locator('.ui-tv-version')).toHaveText('unknown');
+      await expect(row.locator('.ui-mark')).toHaveClass(/ui-mark-unknown/);
+      await expect(row.locator('[data-stack-words]')).toHaveText(/not (read|known)/);
       await expect(row.getByRole('img', { name: 'Running' })).toHaveCount(0);
     });
 

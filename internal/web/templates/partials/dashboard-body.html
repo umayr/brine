@@ -2,14 +2,14 @@
   <header class="ui-head">
     <h1 class="ui-head-title">{{template "ui/opens" (dict "ID" "headline-behind" "Text" .Headline.Text)}}</h1>
     <span class="ui-head-spacer"></span>
-    {{if .CanOwn}}<a href="/stacks/new" class="ui-button ui-button-outline home-new" data-palette-action="New stack" data-key="n">{{icon "plus"}}<span>New stack</span></a>{{end}}
+    {{if .CanOwn}}<a href="/stacks/new" class="ui-button ui-button-outline" data-palette-action="New stack" data-key="n">{{icon "plus"}}<span>New stack</span></a>{{end}}
   </header>
   <p class="ui-note" id="headline-behind" hidden>{{.Headline.Behind}}</p>
 
   {{template "ui/needs-you" .Alerts}}
   {{if .MoreAlerts}}<p class="ui-note">{{.MoreAlerts}} more · <a class="ui-button ui-button-link" id="alerts-all" href="/attention">show all</a></p>{{end}}
 
-  {{template "ui/host-rows" (dict "Hosts" .Hosts "History" .History)}}
+  {{template "ui/host-rows" .Hosts}}
 
   {{if .Stacks.Items}}
   <div class="home-tools">
@@ -21,5 +21,5 @@
 
   {{template "ui/other-containers" (dict "Items" .OtherAlerts "More" .MoreOthers)}}
 
-  {{if or .Others .CanOwn}}<p class="home-foot">{{if .Others}}<a href="/containers" data-tip="{{.Others}} containers made outside Brine. Brine shows them and does not deploy them.">+{{.Others}} from other tools</a>{{end}}{{if .CanOwn}}<a class="home-foot-new" href="/stacks/new">+ New stack</a>{{end}}</p>{{end}}
+  {{if .Others}}<p class="home-foot"><a href="/containers">+{{.Others}} from other tools</a></p>{{end}}
 </div>

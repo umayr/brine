@@ -88,7 +88,7 @@ needs.
 
 ## 1. Check, while the app runs
 
-Pair B first, with [deploy access](hosts.md#pair-a-host). Fix everything here
+Pair B first, with [deploy access](hosts.md#add-a-host). Fix everything here
 before you stop anything.
 
 **CPU.** Both must print the same. If not, do not copy a database's volume: move

@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,7 +22,7 @@ import (
 // Making and removing shared networks. The host checks what it can see of each
 // change; which stacks name a network is Brine's to check.
 
-// networkList is one host's networks, as the Networks page shows them.
+// networkList is one host's networks and volumes, as their page shows them.
 type networkList struct {
 	may
 	Host, HostName string
@@ -30,7 +31,8 @@ type networkList struct {
 	// AttachmentsComplete and NamedKnown say that the containers and the stacks
 	// of each row are all of them.
 	AttachmentsComplete, NamedKnown bool
-	Rows                            []networkRow // nil when unavailable
+	Rows                            []networkRow            // nil when unavailable
+	Volumes                         []engine.VolumeResource // nil when unavailable
 }
 
 type networkRow struct {
@@ -39,6 +41,15 @@ type networkRow struct {
 	// it as external.
 	UsedBy, External []string
 	Removable        bool
+}
+
+// Search is what the filter box matches.
+func (n networkRow) Search() string {
+	return strings.ToLower(strings.Join(slices.Concat([]string{n.Name, n.ID, n.Driver}, n.Subnets, n.Containers, n.UsedBy, n.External), " "))
+}
+
+func volumeSearch(v engine.VolumeResource) string {
+	return strings.ToLower(strings.Join(append([]string{v.Name, v.Driver}, v.Containers...), " "))
 }
 
 // networksOff says why the host's networks cannot be changed, or "".
@@ -69,7 +80,7 @@ func (h *objectPages) localNetworks(r *http.Request, inv *engine.ResourceInvento
 }
 
 func (h *objectPages) newNetworkList(r *http.Request, id, name string, inv engine.ResourceInventory) *networkList {
-	list := &networkList{may: mayOf(r), Host: id, HostName: name, AttachmentsComplete: inv.AttachmentsComplete}
+	list := &networkList{may: mayOf(r), Host: id, HostName: name, AttachmentsComplete: inv.AttachmentsComplete, Volumes: inv.Volumes}
 	if inv.Networks != nil {
 		list.Rows = make([]networkRow, len(inv.Networks))
 		for i, n := range inv.Networks {

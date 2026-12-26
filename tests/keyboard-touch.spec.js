@@ -24,7 +24,7 @@ test('the way out of the editor is said beside it, and works', async ({ page }) 
 
 test('replicas are in the order of their numbers', async ({ page }) => {
   await page.goto(new URL('/containers', bigBase).href);
-  const names = page.locator('#containers-body [data-inventory-row] a', { hasText: /^worker-\d+$|-worker-\d+$/ });
+  const names = page.locator('#containers-body [data-inventory-row] .ui-lines-says b', { hasText: /^worker-\d+$|-worker-\d+$/ });
   await expect(names.first()).toBeAttached();
   const numbers = (await names.allTextContents()).map(name => Number(name.match(/\d+$/)[0]));
   expect(numbers.length).toBeGreaterThan(9);

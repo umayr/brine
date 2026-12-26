@@ -43,11 +43,11 @@ func (h *objectPages) imageList(w http.ResponseWriter, r *http.Request) {
 		RegistryCredentials: engine.Offers[engine.RegistryCredentialPuller](h.Agent.Engine()),
 	}
 	if h.fleetOn(r) {
-		groups, choices, ok := h.containers.groupsPage(w, r, kindImages)
+		groups, ok := h.containers.groupsPage(w, r, kindImages)
 		if !ok {
 			return
 		}
-		data.Groups, data.HostChoices = groups, choices
+		data.Groups = groups
 		data.PullHosts = h.pullHosts(r.Context(), r.URL.Query().Get("host"))
 	}
 	h.render(w, "images/index.html", data)
@@ -65,6 +65,34 @@ type imageRow struct {
 // offer to remove a kept one.
 func (r imageRow) Kept() string { return engine.KeptLabel(r.Tags) }
 
+// Repository and Tag are the parts of the image's name, and OtherTags its
+// further names.
+func (r imageRow) Repository() string {
+	if len(r.Tags) == 0 {
+		return "untagged"
+	}
+	return strings.TrimSuffix(r.Tags[0], ":"+imageTag(r.Tags[0]))
+}
+
+func (r imageRow) Tag() string {
+	if len(r.Tags) == 0 {
+		return r.ID
+	}
+	return imageTag(r.Tags[0])
+}
+
+func (r imageRow) OtherTags() []string {
+	if len(r.Tags) < 2 {
+		return nil
+	}
+	return r.Tags[1:]
+}
+
+// Search is what the filter box matches.
+func (r imageRow) Search() string {
+	return strings.ToLower(strings.Join(slices.Concat([]string{r.ID, r.Kept()}, r.Tags, r.UsedBy), " "))
+}
+
 type imageRowsData struct {
 	// Host is a paired host's ID, set only for the rows of that host.
 	Host, HostName string
@@ -77,6 +105,28 @@ type imageRowsData struct {
 	// use, could not be read. "Unused" would then be a guess, so an image with no
 	// known user is shown as unavailable instead.
 	UsedByUnavailable bool
+}
+
+// Group is the host in the rows' IDs.
+func (d imageRowsData) Group() string { return cmp.Or(d.Host, localGroupID) }
+
+// Removes is whether the page offers to remove the image: nothing uses it, as
+// far as was read, and nothing keeps it.
+func (d imageRowsData) Removes(r imageRow) bool {
+	return d.CanOwn() && d.Why == "" && !d.UsedByUnavailable && len(r.UsedBy) == 0 && r.Kept() == ""
+}
+
+// Stays is why it does not, where the row does not already say it.
+func (d imageRowsData) Stays(r imageRow) string {
+	switch {
+	case r.Kept() != "" || !d.CanOwn() || len(r.UsedBy) > 0:
+		return r.Kept()
+	case d.Why != "":
+		return d.Why
+	case d.UsedByUnavailable:
+		return "Not offered while its use is not known."
+	}
+	return ""
 }
 
 // imageUsers names what uses each image. Managed containers name their stack;
@@ -223,8 +273,7 @@ type imageListData struct {
 	// RegistryCredentials is whether the engine can pull with them.
 	RegistryCredentials bool
 	// Groups is empty unless hosts are paired; the page is then the plain list.
-	Groups      []hostGroup
-	HostChoices []scopeChoice
+	Groups []hostGroup
 	// PullHosts is the Host select of the pull dialog, only when groups are on.
 	PullHosts []pullHost
 }

@@ -8,12 +8,10 @@ import (
 
 type resourceInventoryData struct {
 	pageData
-	Inventory engine.ResourceInventory
-	// Net is Inventory's networks with what may be done to them.
+	// Net is this machine's networks and volumes, with what may be done to them.
 	Net *networkList
 	// Groups is empty unless hosts are paired; the page is then the plain one.
-	Groups      []hostGroup
-	HostChoices []scopeChoice
+	Groups []hostGroup
 }
 
 func (h *objectPages) resourceInventory(w http.ResponseWriter, r *http.Request) {
@@ -21,17 +19,18 @@ func (h *objectPages) resourceInventory(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Cache-Control", "no-store")
 	data := &resourceInventoryData{pageData: h.head(r, "resources")}
 	if h.fleetOn(r) {
-		groups, choices, ok := h.containers.groupsPage(w, r, kindResources)
+		groups, ok := h.containers.groupsPage(w, r, kindResources)
 		if !ok {
 			return
 		}
-		data.Groups, data.HostChoices = groups, choices
+		data.Groups = groups
 		h.render(w, "resources/index.html", data)
 		return
 	}
+	var inventory engine.ResourceInventory
 	if reader, ok := h.Agent.Engine().(engine.ResourceInventoryReader); ok {
-		data.Inventory = reader.ReadResourceInventory(r.Context())
+		inventory = reader.ReadResourceInventory(r.Context())
 	}
-	data.Net = h.localNetworks(r, &data.Inventory)
+	data.Net = h.localNetworks(r, &inventory)
 	h.render(w, "resources/index.html", data)
 }

@@ -242,7 +242,7 @@ func TestMoveOfAStackThroughItsPages(t *testing.T) {
 	}
 	contains(t, r.page("/stacks/example/move"), "Waits for you", "neither host starts it", `id="move-continue"`, `id="move-cancel"`)
 	contains(t, r.page("/stacks/example"), "waits for you", "Open move")
-	contains(t, r.page("/web/stacks"), "move waits for you", `href="/stacks/example/move"`)
+	contains(t, r.page("/web/stacks"), "move waits for you", `href="/stacks/example"`)
 	contains(t, r.page("/attention"), "Move waits for you", `href="/stacks/example/move"`)
 
 	id := r.last().ID

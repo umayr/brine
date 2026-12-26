@@ -29,6 +29,7 @@ test('one container is one choice away, links to it keep working, and the choice
   await expect(lines(page)).toHaveCount(4);
   expect(new URL(page.url()).searchParams.has('service')).toBe(false);
 
+  await page.getByRole('button', { name: 'Options' }).click();
   await page.locator('#times-select').selectOption('utc');
   await expect(lines(page).first().locator('.log-time')).toHaveText('12:00:00.000Z ');
   await page.locator('#wrap-toggle').uncheck();
@@ -55,7 +56,7 @@ test('a log that lost its connection says so and goes on where it was, ', async 
   await expect(status).toHaveText('live');
   const cut = () => page.evaluate(() => window.streams.at(-1).onerror());
   await cut();
-  await expect(status).toHaveText('disconnected — trying again');
+  await expect(status).toHaveText('reconnecting');
   await expect(status).toHaveText('live');
   expect(await page.evaluate(() => new URL(window.streams.at(-1).url).searchParams.getAll('after'))).toEqual([expect.stringMatching(/^2025-01-15T12:00:1\dZ~1~prometheus$/)]);
   // The stream has answered: the two lines are neither repeated nor gone.
@@ -73,13 +74,13 @@ test('the lines shown and a span of time are saved with each line’s time and s
   await page.goto(address(''));
   await expect(lines(page)).toHaveCount(4);
   await page.getByPlaceholder('Filter logs').fill('ready');
-  await page.getByText('Save to a file').click();
+  await page.getByRole('button', { name: 'Options' }).click();
   expect(await saved(page)).toBe('2025-01-15T12:00:10Z grafana | ready\n2025-01-15T12:00:11Z prometheus | ready\n# The 2 lines shown on the page.\n');
 
   await page.locator('#times-select').selectOption('utc');
-  await page.getByLabel('save').selectOption('range');
-  await page.getByLabel('from', { exact: true }).fill('2025-01-15T12:00:00');
-  await page.getByLabel('to', { exact: true }).fill('2025-01-15T12:00:05');
+  await page.locator('#log-save').getByRole('combobox', { name: 'Save' }).selectOption('range');
+  await page.getByLabel('From', { exact: true }).fill('2025-01-15T12:00:00');
+  await page.getByLabel('To', { exact: true }).fill('2025-01-15T12:00:05');
   await page.getByRole('checkbox', { name: 'grafana' }).uncheck();
   expect(await saved(page)).toBe('2025-01-15T12:00:01Z prometheus | service started\n# End of logs: 1 lines.\n');
   await expect(page.locator('#log-save-status')).toContainText('Saved. End of logs');
@@ -91,8 +92,8 @@ for (const colorScheme of ['light', 'dark']) {
       const page = await browser.newPage({ colorScheme, viewport: { width, height } });
       await page.goto(address(''));
       await expect(lines(page)).toHaveCount(4);
-      await page.getByText('Save to a file').click();
-      await page.getByLabel('save').selectOption('range');
+      await page.getByRole('button', { name: 'Options' }).click();
+      await page.locator('#log-save').getByRole('combobox', { name: 'Save' }).selectOption('range');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: `.shots/stack-logs-${colorScheme}-${width}.png`, fullPage: true });
       await page.goto(new URL('/settings/logs', base).href);

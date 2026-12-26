@@ -1,49 +1,35 @@
-/* One line a host: its mark, name and few words, then CPU, memory and engine disk. A wide page draws CPU and memory
-   as sparklines with their number; a phone draws every figure as a number with a short bar. */
-.ui-hosts { display: grid; grid-template-columns: minmax(9rem, max-content) repeat(3, max-content); column-gap: var(--space-8); width: max-content; max-width: 100%; margin: 0 0 var(--space-6); }
-.ui-hosts-full { grid-template-columns: minmax(9rem, max-content) repeat(6, max-content); }
-.ui-host { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; min-height: 1.875rem; border-radius: var(--radius-control); }
-.ui-host[data-href] { cursor: pointer; }
-.ui-host[aria-selected="true"] { background: var(--line-subtle); }
-.ui-hosts-head { min-height: 0; padding-bottom: var(--space-1); color: var(--text-dim); font-size: var(--font-size-sm); }
-.ui-host-name { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
-.ui-host-name > .ui-mark { align-self: center; }
-.ui-host-text { min-width: 0; overflow-wrap: anywhere; }
-.ui-host-text > .hosts-name { color: var(--text-default); font-weight: var(--font-weight-semibold); }
-.ui-host-text > .hosts-name:hover { color: var(--accent); text-decoration: none; }
-.ui-host-word { margin-left: var(--space-2); }
-.ui-host-note { display: block; color: var(--text-dim); font-size: var(--font-size-sm); }
-.ui-host-note[hidden] { display: none; }
+/* The figures of a host's line (ui/host-rows): CPU and memory as a sparkline with its number, the engine's disk as a
+   number with a bar. Their columns are fixed, so nothing moves when the first readings come. */
+.ui-hosts { --lines-figs: 9rem 9rem 6.5rem; margin-bottom: var(--space-6); }
+.ui-hosts .ui-lines-row[data-href] { cursor: pointer; }
+/* The heads come with the first figure; their line is there before, so nothing moves. */
+.ui-hosts:not(:has([data-last], [data-meter]:not([hidden]))) > .ui-lines-head { visibility: hidden; }
+/* A host without figures has the room for its words. */
+.ui-hosts .ui-lines-row:not(:has(> .ui-fig)) > :is(.ui-opens-row, .ui-host-link) { grid-column: says / acts; }
+.ui-host-link { grid-column: says; color: var(--text-default); }
+.ui-host-link:hover { text-decoration: none; }
+.ui-host-link:hover b { color: var(--accent); }
+.ui-lines-row:has(> .ui-host-link) { --row-height: 1.875rem; min-height: var(--row-height); }
 .ui-fig { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+.ui-fig[data-fig="cpu"] { grid-column-start: 3; }
+.ui-fig[data-fig="mem"] { grid-column-start: 4; }
+.ui-fig[data-fig="disk"] { grid-column-start: 5; }
 .ui-fig .ui-meter-fig { flex-direction: row-reverse; }
 .ui-fig .ui-meter-fig[hidden] { display: none; }
 .ui-fig .ui-meter-value { min-width: 2.25rem; }
 .ui-fig:not([data-fig="disk"]) .ui-meter { display: none; }
+.ui-fig[data-fig="disk"] .ui-meter-hot { --meter-fill: var(--status-err); }
+.ui-fig[data-fig="disk"] .ui-meter-hot .ui-meter-value { color: var(--status-err); }
 .ui-fig-spark { display: inline-flex; align-items: center; width: 6rem; height: 1.375rem; line-height: 0; }
-/* A row with no line to draw starts its value under the heading. */
-.ui-fig-spark:empty { display: none; }
 .ui-fig-spark .ui-spark { display: block; overflow: visible; }
 .ui-fig-spark .ui-spark-stale .ui-chart-line { stroke: var(--status-unknown); stroke-dasharray: 2 3; }
 .ui-fig-spark .ui-spark-stale .ui-chart-dot { display: none; }
-.ui-fig-wait { display: inline-block; width: 2.25rem; }
-.ui-fig-wait[hidden] { display: none; }
-.ui-host-nofig { grid-column: span 3; color: var(--text-dim); font-size: var(--font-size-sm); }
-.ui-host-nofig .ui-skeleton { display: inline-block; width: 3rem; height: 0.5rem; margin-right: var(--space-2); }
-.ui-host-more { color: var(--text-dim); font-size: var(--font-size-sm); }
-.ui-narrow { display: none; }
-[data-stale] .ui-host .ui-fig { text-decoration: underline dotted; text-underline-offset: 3px; }
+[data-stale] .ui-hosts .ui-fig { text-decoration: underline dotted; text-underline-offset: 3px; }
 @media (max-width: 680px) {
-  .ui-hosts, .ui-hosts-full { grid-template-columns: minmax(4.25rem, 1fr) repeat(3, max-content); column-gap: var(--space-2); width: auto; margin-bottom: var(--space-6); }
-  .ui-host { min-height: 2.75rem; }
-  .ui-hosts-head { min-height: 0; }
-  .ui-wide, .ui-host-more, .ui-fig-spark { display: none; }
-  .ui-narrow { display: inline; }
-  .ui-fig { gap: var(--space-2); }
-  .ui-fig .ui-meter-fig { flex-direction: row; gap: var(--space-2); }
-  .ui-fig:not([data-fig="disk"]) .ui-meter { display: inline-block; }
-  .ui-fig .ui-meter { width: 1.25rem; }
-  .ui-fig .ui-meter-value { min-width: 2rem; }
-  .ui-host-name { align-items: flex-start; padding: var(--space-2) 0; }
-  .ui-host-name > .ui-mark { align-self: flex-start; margin-top: 0.2em; }
-  .ui-host-word { display: block; margin: 0; line-height: 1.25; }
+  .ui-hosts { --lines-figs: repeat(3, 2.25rem); }
+  .ui-lines-row:has(> .ui-host-link) { --row-height: 2.75rem; }
+  .ui-host-link { display: flex; align-items: center; min-height: var(--row-height); }
+  .ui-fig { justify-content: flex-end; }
+  .ui-fig .ui-meter, .ui-fig-spark { display: none; }
+  .ui-fig .ui-meter-value { min-width: 0; font-size: var(--font-size-sm); }
 }

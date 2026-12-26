@@ -14,13 +14,15 @@ test('a long image reference fits a phone, shows whole on focus and is copied wh
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL(url => !url.pathname.startsWith('/login'));
   await page.goto(`${base}/containers`);
-  // Not by role: in a closed group the link is not in the accessibility tree yet.
-  const link = page.locator('.ctr-row-name a', { hasText: /^local-cron$/ });
-  await expect(link).toBeAttached();
-  const group = page.locator('.ctr-group', { has: link }).locator('[data-ctr-chev][aria-expanded="false"]');
+  // Not by role: in a closed group the row is not in the accessibility tree yet.
+  const row = page.locator('[data-inventory-row][data-name="local-cron"]');
+  await expect(row).toBeAttached();
+  const group = page.locator('[data-ctr-list] > li', { has: row }).locator('[data-ctr-open][aria-expanded="false"]');
   if (await group.count()) await group.click();
-  await link.click();
-  const ref = page.locator('.ui-meta .ui-image-ref').first();
+  await row.locator('.ui-opens-row').click();
+  await row.getByRole('link', { name: 'local-cron', exact: true }).click();
+  await page.getByRole('heading', { level: 1 }).getByRole('button').click();
+  const ref = page.locator('#container-details .ui-image-ref').first();
   const rest = ref.locator('.ui-image-ref-rest');
   const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
   await expect(rest).toHaveCSS('font-size', '0px');

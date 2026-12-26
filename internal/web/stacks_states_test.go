@@ -20,8 +20,8 @@ func TestStackInventoryStates(t *testing.T) {
 		want   []string
 	}{
 		{"empty", nil, []string{"No stacks yet", "New stack"}},
-		{"error", nil, []string{"Inventory is unavailable", "/&lt;offline&gt;/", "Retry", "hx-sync=\"#stack-inventory:replace\""}},
-		{"populated", []*store.Stack{{Name: "example"}}, []string{"example", `data-total="1"`, `href="/stacks/example"`, `data-level="unknown"`, "ui-mark-unknown", ">unknown<"}},
+		{"error", nil, []string{"Stacks not readable", "/&lt;offline&gt;/", "Retry", "data-refresh"}},
+		{"populated", []*store.Stack{{Name: "example"}}, []string{"example", `data-total="1"`, `href="/stacks/example"`, `data-level="unknown"`, "ui-mark-unknown", ">not read<"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := testutil.Stacks(t, filepath.Join(t.TempDir(), "<offline>"), tc.stacks...)

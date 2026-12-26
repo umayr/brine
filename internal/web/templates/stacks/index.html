@@ -5,7 +5,7 @@
 {{define "content"}}
 <div class="stacks-page home">
   <h1 class="sr-only" id="stack-inventory-heading">Stacks</h1>
-  <div class="ui-toolbar stacks-toolbar" data-stack-toolbar hidden>
+  <div class="ui-toolbar stacks-toolbar" data-stack-toolbar>
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Filter stacks</span><input type="text" data-filter placeholder="Filter stacks" autocomplete="off" spellcheck="false">{{template "ui/kbd" "/"}}</label>
     <div class="ui-chips" role="group" aria-label="Show">
       <button type="button" class="ui-chip" data-stack-chip="all" aria-pressed="true">All<span class="ui-chip-count" data-chip-count="all"></span></button>
@@ -20,15 +20,14 @@
     {{template "ui/view-switch" .View}}
     {{if .CanOwn}}<a href="/stacks/new" class="ui-button ui-button-outline home-new" data-palette-action="New stack" data-key="n">{{icon "plus"}}<span>New stack</span></a>{{end}}
   </div>
-  {{if .Groups.Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Groups cannot be read, so every stack is shown.</span>{{template "ui/alert-end"}}{{end}}
-  {{if .Groups.Gone}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>That group no longer exists, so every stack is shown.</span>{{template "ui/alert-end"}}{{end}}
+  {{if .Groups.Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<b>Groups not readable</b> <span>all stacks shown</span>{{template "ui/alert-end"}}{{end}}
+  {{if .Groups.Gone}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<b>Group gone</b> <span>all stacks shown</span>{{template "ui/alert-end"}}{{end}}
   {{with .Groups.Group}}{{if $.CanOwn}}<p class="stacks-group-run">Run {{.Name}}: {{template "group-run-links" .ID}}</p>{{end}}{{end}}
   <div id="stack-region-error" data-region-error></div>
   <div id="stack-inventory" hx-get="{{.At "/web/stacks"}}{{if .Groups.All}}{{if .Scope.ID}}&amp;{{else}}?{{end}}{{.Groups.Query}}{{end}}" hx-trigger="load, refresh-stacks" hx-swap="innerHTML" hx-sync="this:drop">
-    <div class="stacks-state"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Loading stacks…</span></div>
+    {{template "ui/lines-wait" "stacks"}}
   </div>
-  <template id="stacks-request-error"><div data-stack-error>{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Stacks could not be loaded. Inventory is unavailable.</span>{{template "ui/alert-buttons"}}<button class="ui-button ui-button-outline ui-button-xs" type="button" data-refresh>Retry</button>{{template "ui/alert-end"}}</div></template>
-  {{if .CanOwn}}<p class="home-foot"><a class="home-foot-new" href="/stacks/new">+ New stack</a></p>{{end}}
+  <template id="stacks-request-error"><div data-stack-error>{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<b>Stacks not readable</b>{{template "ui/alert-buttons"}}<button class="ui-button ui-button-outline ui-button-sm" type="button" data-refresh>Retry</button>{{template "ui/alert-end"}}</div></template>
 </div>
 <script src="/static/stack-list.js" defer></script>
 <script>

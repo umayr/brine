@@ -24,7 +24,7 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 
 ## Operate
 
-- [Other hosts](hosts.md): pair, upgrade, move, revoke, proxy.
+- [Other hosts](hosts.md): add, upgrade, move, remove, proxy.
 - [Move a stack to another host](moving-a-stack.md): with its volumes and folders.
 - [Command line](command-line.md): plan, apply, update, logs and runs from a script.
 - [REST API](api.md): routes and request bodies.

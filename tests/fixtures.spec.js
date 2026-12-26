@@ -16,7 +16,7 @@ for (const theme of ['light', 'dark']) {
         expect(response.status(), route).toBe(200);
         await expect(page.locator('main')).toBeVisible();
         if (name === 'overview') {
-          await expect(page.getByRole('heading', { level: 1 })).toHaveText('2 are fine, 1 stopped.');
+          await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 stopped');
           await expect(page.getByRole('list', { name: 'What needs you' })).toHaveCount(0);
           await expect(page.locator('#headline-behind')).toContainText('3 of 4 containers run.');
         }

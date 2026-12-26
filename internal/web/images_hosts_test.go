@@ -19,7 +19,7 @@ func image(tag string, size int64) engine.ImageInfo {
 
 func TestImagesAndResourcesPagesAreUnchangedWithoutPairedHosts(t *testing.T) {
 	rig := newGroupsRig(t)
-	for path, want := range map[string]string{"/images": `id="images-body"`, "/resources": "Networks and volumes of the configured local engine"} {
+	for path, want := range map[string]string{"/images": `id="images-body"`, "/resources": `id="resources-lists"`} {
 		page := rig.get(path).Body.String()
 		if !strings.Contains(page, want) || strings.Contains(page, "data-host-group") || strings.Contains(page, "ui-host-select") || strings.Contains(page, "pull-host") {
 			t.Errorf("%s changed without paired hosts", path)
@@ -68,6 +68,9 @@ func TestImageGroupRowsAndStates(t *testing.T) {
 	ea.AddImage(same)
 	eb.AddImage(other)
 	rig.local.AddImage(image("nginx:1", 33<<20))
+	// Only what nothing uses can be removed.
+	ea.AddImage(image("idle:1", 1<<20))
+	rig.local.AddImage(image("idle:1", 1<<20))
 	a, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, ea)
 	b, _ := rig.pair("beta", agentapi.Access_ACCESS_READ_ONLY, eb)
 	get := func(id string) string { return rig.get("/web/host-groups/" + id + "?kind=images").Body.String() }
@@ -79,7 +82,7 @@ func TestImageGroupRowsAndStates(t *testing.T) {
 		}
 	}
 	// ea's image is used by its container; the container has the image name.
-	if !strings.Contains(gb, "Read-only") || !strings.Contains(gb, `aria-disabled="true"`) || strings.Contains(gb, "data-image-remove") {
+	if strings.Contains(gb, "data-image-remove") {
 		t.Errorf("read-only host offers removal: %s", gb)
 	}
 	if !strings.Contains(ga, `data-url="/web/hosts/`+a+`/images/`) || !strings.Contains(gl, `data-url="/api/images/`) {
@@ -91,7 +94,7 @@ func TestImageGroupRowsAndStates(t *testing.T) {
 
 	// Empty is empty, not unavailable.
 	empty, _ := rig.pair("empty", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ee"))
-	if g := get(empty); !strings.Contains(g, "No images on empty.") || !strings.Contains(g, ">0<") {
+	if g := get(empty); !strings.Contains(g, "No images") || strings.Contains(g, "not readable") {
 		t.Errorf("empty: %s", g)
 	}
 	// The engine is down: stale after a good read, unavailable before one.
@@ -100,7 +103,7 @@ func TestImageGroupRowsAndStates(t *testing.T) {
 		t.Errorf("stale: %s", g)
 	}
 	down, _ := rig.pair("down", agentapi.Access_ACCESS_DEPLOY, func() *hosttest.Engine { e := hosttest.NewEngine("ed"); e.SetDown(true); return e }())
-	if g := get(down); !strings.Contains(g, `data-host-state="unavailable"`) || !strings.Contains(g, "Images can't be read.") || strings.Contains(g, ">0<") {
+	if g := get(down); !strings.Contains(g, `data-host-state="unavailable"`) || !strings.Contains(g, "Engine unavailable") || strings.Contains(g, "ui-host-group-count") {
 		t.Errorf("unavailable: %s", g)
 	}
 	// Slow: the read ends at its deadline.
@@ -124,21 +127,21 @@ func TestResourceGroupKeepsUnreadableApartFromEmpty(t *testing.T) {
 	})
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	g := rig.get("/web/host-groups/" + id + "?kind=resources").Body.String()
-	for _, want := range []string{`data-host-state="rows"`, "appnet", "Volume inventory unavailable.", "may be incomplete", "Unused candidate"} {
+	for _, want := range []string{`data-host-state="rows"`, "appnet", "Volumes not readable", "Use not fully known", "probably unused"} {
 		if !strings.Contains(g, want) {
 			t.Errorf("missing %q in %s", want, g)
 		}
 	}
-	if strings.Contains(g, "No volumes reported.") || strings.Contains(g, "delete") || strings.Contains(g, "Remove") {
+	if strings.Contains(g, "No volumes") || strings.Contains(g, "delete") || strings.Contains(g, "Remove") {
 		t.Errorf("an unreadable list is shown as empty, or there is an action: %s", g)
 	}
-	if !strings.Contains(g, `aria-label="unknown"`) {
-		t.Errorf("a count with an unreadable list is unknown: %s", g)
+	if strings.Contains(g, "ui-host-group-count") {
+		t.Errorf("a list that is not whole has a count: %s", g)
 	}
 	// Both empty lists are empty.
 	eng.SetResources(engine.ResourceInventory{Networks: []engine.NetworkResource{}, Volumes: []engine.VolumeResource{}, AttachmentsComplete: true})
 	e2 := rig.get("/web/host-groups/" + id + "?kind=resources").Body.String()
-	if !strings.Contains(e2, "No networks reported.") || !strings.Contains(e2, "No volumes reported.") || strings.Contains(e2, "may be incomplete") {
+	if !strings.Contains(e2, "No networks") || !strings.Contains(e2, "No volumes") || strings.Contains(e2, "not fully known") {
 		t.Errorf("empty: %s", e2)
 	}
 	// Neither list read: the read failed.
@@ -269,7 +272,7 @@ func TestHostImageRemove(t *testing.T) {
 	if w.Code != http.StatusConflict || len(eng.Removed()) != 1 || !strings.Contains(w.Header().Get("HX-Trigger"), "Kept for a snapshot") {
 		t.Errorf("snapshot: %d %v %v %s", w.Code, eng.Removed(), w.Header(), w.Body)
 	}
-	if page := rig.get("/web/host-groups/" + id + "?kind=images").Body.String(); !strings.Contains(page, "data-image-kept>Kept for a snapshot</div>") || strings.Contains(page, hosttest.ImageID(held)+"/remove") {
+	if page := rig.get("/web/host-groups/" + id + "?kind=images").Body.String(); !strings.Contains(page, "<dd>Kept for a snapshot</dd>") || strings.Contains(page, hosttest.ImageID(held)+"/remove") {
 		t.Errorf("page: %s", page)
 	}
 }
