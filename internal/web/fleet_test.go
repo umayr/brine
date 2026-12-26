@@ -49,8 +49,8 @@ func TestHostSummaryCountsAreReadOnceAndNeverZeroWhenUnread(t *testing.T) {
 	// Unreadable: dashes.
 	eng.SetDown(true)
 	body = rig.get("/web/hosts/" + id + "/summary").Body.String()
-	if strings.Contains(body, "running") || strings.Contains(body, "0 images") || strings.Count(body, ">—<") < 3 {
-		t.Errorf("an unread count is not a dash: %s", body)
+	if strings.Contains(body, "running") || strings.Contains(body, "<b>") || strings.Count(body, "not read") != 4 {
+		t.Errorf("an unread count is not said to be so: %s", body)
 	}
 	eng.SetDown(false)
 	handle.Stop()
@@ -60,7 +60,7 @@ func TestHostSummaryCountsAreReadOnceAndNeverZeroWhenUnread(t *testing.T) {
 		}
 	}
 	body = rig.get("/web/hosts/" + id + "/summary").Body.String()
-	if strings.Count(body, ">—<") != 3 || !strings.Contains(body, "disconnected") {
+	if strings.Contains(body, "<b>") || strings.Count(body, "not read") != 4 {
 		t.Errorf("disconnected: %s", body)
 	}
 	// Only the owner.

@@ -172,22 +172,22 @@ func TestThisMachineIsAHost(t *testing.T) {
 
 	list := rig.do("GET", "/hosts", hostsBearer(), nil)
 	body := list.Body.String()
-	if list.Code != http.StatusOK || !strings.Contains(body, `href="/hosts/local"`) || !strings.Contains(body, ">this host<") || !strings.Contains(body, "Pairing needs sign-in") || !strings.Contains(body, `data-href="/hosts/local"`) || !strings.Contains(body, "/static/hosts.js") {
+	if list.Code != http.StatusOK || !strings.Contains(body, `href="/hosts/local"`) || !strings.Contains(body, ">this host<") || !strings.Contains(body, "Cannot add a host") || !strings.Contains(body, `data-href="/hosts/local"`) || !strings.Contains(body, "/static/hosts.js") {
 		t.Fatalf("Hosts index: %d", list.Code)
 	}
-	// Live cells wait visibly for their first sample, not blank.
-	if !strings.Contains(body, `class="ui-fig-wait"`) || !strings.Contains(body, "waiting for the first sample") {
-		t.Error("the live cells have no loading placeholder")
+	// A live figure without a sample yet says so to a screen reader.
+	if !strings.Contains(body, "CPU not reported yet") {
+		t.Error("the live figures do not say that nothing is reported yet")
 	}
 	page := rig.do("GET", "/hosts/local", hostsBearer(), nil)
 	body = page.Body.String()
 	if page.Code != http.StatusOK {
 		t.Fatalf("/hosts/local: %d", page.Code)
 	}
-	if n := strings.Count(body, `<span class="ui-meta-l">Agent</span>`); n != 1 {
+	if n := strings.Count(body, `<dt>Agent</dt>`); n != 1 {
 		t.Errorf("/hosts/local names its agent %d times", n)
 	}
-	for _, want := range []string{">this host<", "Brine's own", "Docker 27.4", `data-host-metrics="live"`, `data-range="24h"`, `href="/containers"`} {
+	for _, want := range []string{">this host<", "Docker 27.4", `data-host-metrics="live"`, `data-range="24h"`, `href="/containers?host=local"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/hosts/local lacks %q", want)
 		}

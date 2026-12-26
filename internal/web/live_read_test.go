@@ -38,12 +38,12 @@ func TestASlowHostHoldsNoPage(t *testing.T) {
 				t.Errorf("%s: missing %q: %s", path, want, body)
 			}
 		}
-		for _, unwanted := range []string{" fine", "need you", "needs you", `data-level="ok"`, `data-level="wrong"`, "data-attention=\"err", "data-attention=\"warn", "data-attention=\"unknown"} {
+		for _, unwanted := range []string{"fine", "need you", "needs you", `data-level="ok"`, `data-level="wrong"`, "data-attention=\"err", "data-attention=\"warn", "data-attention=\"unknown"} {
 			if strings.Contains(body, unwanted) {
 				t.Errorf("%s: unexpected %q while reading: %s", path, unwanted, body)
 			}
 		}
-		if path == "/web/dashboard" && !strings.Contains(body, "Still reading alpha.") {
+		if path == "/web/dashboard" && !strings.Contains(body, "Reading alpha") {
 			t.Errorf("headline: %s", body)
 		}
 	}

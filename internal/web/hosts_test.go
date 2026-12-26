@@ -139,7 +139,7 @@ func TestHostsWithoutPairing(t *testing.T) {
 		}
 	}
 	body := rig.do("GET", "/hosts", hostsBearer(), nil).Body.String()
-	for _, want := range []string{`data-host="local"`, "Pairing needs sign-in: restart Brine without --no-auth.", `data-nav="hosts"`} {
+	for _, want := range []string{`data-host="local"`, "Cannot add a host", `data-nav="hosts"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("list lacks %q", want)
 		}
