@@ -23,7 +23,9 @@ Podman command has two parts.
 - It contains a secret. Don't save or share it. Other users of the host can see
   a `sudo` command line while it starts.
 - **Access** is **Read-only** or **Deploy**. The host keeps and enforces it;
-  Brine cannot raise it. Deploy access is close to root on that host.
+  Brine cannot raise it. Deploy access is close to root on that host. A new
+  command with less access takes effect on the host at once, even if Brine cannot
+  be reached; more access takes effect once Brine accepts the command.
 - **Allow consoles** (needs deploy access) lets the owner open a
   [console](containers.md#console) there.
 - On Podman the API socket must run: `systemctl enable --now podman.socket`.
@@ -46,7 +48,8 @@ Choose **Podman, rootless**.
 
 **Edit** changes the name, access, console or engine. Its command stops and
 removes the running `brine-agent` container and starts a new one; the host keeps
-its key and identity. If Brine refuses the new command, the old pairing stays.
+its key and identity. If Brine refuses the new command, the old pairing stays;
+access that the command lowered stays lowered.
 **Add a host** never removes a container, so it cannot take over a host paired with
 another Brine.
 
