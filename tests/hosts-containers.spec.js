@@ -62,7 +62,8 @@ async function snap(page, name) { if (shots) { fs.mkdirSync(shots, { recursive: 
 
 test('the list is one group for each host, this host first, with no Host column', async ({ browser }) => {
   const { page, context } = await open(browser, '/containers', { prefs: off });
-  const order = await page.locator('[data-host-group] .ui-host-group-name').allTextContents();
+  // The count follows the name once the host has answered.
+  const order = (await page.locator('[data-host-group] .ui-host-group-name').allTextContents()).map(name => name.replace(/ \d+$/, ''));
   expect(order).toEqual(['synthetic', 'alpha', 'beta', 'ephemeral', 'gone', 'never', 'noengine', 'nås-ü 🚀', 'slow']);
   await expect(page.getByRole('columnheader', { name: 'Host' })).toHaveCount(0);
   await settled(page, 'synthetic', 'rows');
