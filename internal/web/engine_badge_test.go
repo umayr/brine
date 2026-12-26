@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// The header says what Brine's own agent reports of its engine, and never that
-// it works when the agent does not answer.
+// The header says nothing of an engine that works, and never takes one whose
+// agent does not answer for one that does.
 func TestEngineBadgeState(t *testing.T) {
 	r, dir := newLocalDeployRig(t)
 	state := func() string {
@@ -19,12 +19,14 @@ func TestEngineBadgeState(t *testing.T) {
 		t.Fatalf("answering agent: %s", got)
 	}
 	w := r.do("GET", "/stacks/web", r.session, nil)
-	if body := w.Body.String(); !strings.Contains(body, `<span class="ui-app-engine">docker</span>`) ||
-		!strings.Contains(body, `<span class="ui-state ui-state-ok"><span class="ui-mark ui-mark-ok" aria-hidden="true"></span><span class="ui-word ui-word-ok">Working</span></span>`) || strings.Contains(body, "configured only") {
+	if body := w.Body.String(); w.Code != 200 || strings.Contains(body, "shell-engine") {
 		t.Fatalf("header: %d %s", w.Code, body)
 	}
 	dir.down = true
 	if got := state(); got != "Unknown" {
 		t.Fatalf("agent not answering: %s", got)
+	}
+	if body := r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(body, `ui-mark-unknown" role="img" aria-label="Unknown"`) || !strings.Contains(body, `<span>docker</span></button>`) || !strings.Contains(body, "has not said how the engine is") {
+		t.Fatalf("header with an engine that is not known: %s", body)
 	}
 }

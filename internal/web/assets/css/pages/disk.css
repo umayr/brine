@@ -1,5 +1,5 @@
 /* Disk usage: one quiet table and plain rows, under Images. */
-.disk { min-width: 0; max-width: 56rem; }
+.disk { min-width: 0; }
 .disk-section { margin-top: var(--space-4); }
 .disk fieldset { border: 0; margin: 0 0 var(--space-4); padding: 0; min-width: 0; }
 .disk-list { list-style: none; margin: 0; padding: 0; }

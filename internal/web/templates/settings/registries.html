@@ -1,13 +1,11 @@
 {{template "layout.html" .}}
 {{define "title"}}Registries — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "content"}}
-<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "registries" "SSO" .SSO)}}<div class="ui-settings-body">
-  <h2 class="ui-section-title">Registries</h2>
+  <div class="ui-head"><h1 class="ui-head-title">Registries</h1></div>
   <p class="set-lead">Logins for private registries. Each is used only for images of its own registry, and is never shown again.</p>
   <section class="set-section" aria-labelledby="reg-saved">
-    <h3 id="reg-saved" class="set-subhead">Saved</h3>
+    <h2 id="reg-saved" class="ui-section-title">Saved</h2>
     {{if not .Available}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The saved logins cannot be read.</span>{{template "ui/alert-end"}}
     {{else}}
       {{range $i, $l := .Logins}}<article class="set-provider">
@@ -34,16 +32,18 @@
   {{if not .BrowserSession}}<p class="ui-note">Sign in with a browser session to change logins.</p>
   {{else}}
   <section class="set-section" aria-labelledby="reg-add">
-    <h3 id="reg-add" class="set-subhead">Add a login</h3>
+    <h2 id="reg-add" class="ui-section-title">Add a login</h2>
     {{/* method keeps the password out of the address if htmx has not loaded. */ -}}
     <form class="ui-form" method="post" hx-post="/settings/registries" hx-target="#reg-add-result">
-      <label for="reg-registry">Address</label>
+      {{template "ui/row" (dict "For" "reg-registry" "Label" "Address")}}
       <input class="ui-input ui-mono" id="reg-registry" name="registry" placeholder="ghcr.io" required maxlength="259" autocomplete="off" autocapitalize="off" spellcheck="false">
-      <label for="reg-user">User name</label>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "reg-user" "Label" "User name")}}
       <input class="ui-input" id="reg-user" name="username" required maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false">
-      <label for="reg-password">Password or token</label>
-      <input class="ui-input" id="reg-password" type="password" name="password" required maxlength="4096" autocomplete="new-password">
-      <p class="ui-form-hint">A token that can only read is enough. Saving replaces the login already saved for this address.</p>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "reg-password" "Label" "Password or token" "Help" "A token that can only read is enough. Saving replaces the login already saved for this address.")}}
+      <input class="ui-input" id="reg-password" aria-describedby="reg-password-help" type="password" name="password" required maxlength="4096" autocomplete="new-password">
+      {{template "ui/row-end"}}
       <fieldset class="set-checks ui-form-wide reg-hosts"><legend>Hosts that may use it</legend>
         <label data-reg-all><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="all_hosts" checked> All, also those added later</label>
         <p class="set-note" data-reg-own role="status" hidden>This address is another registry on each host, so choose the hosts.</p>

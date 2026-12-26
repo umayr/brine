@@ -10,7 +10,7 @@
 .ui-field-row-wrong { color: var(--status-err); }
 .ui-dialog .ui-field-row:not(:has(.ui-switch)) { grid-template-columns: minmax(0, 1fr); }
 .ui-dialog .ui-field-row:not(:has(.ui-switch)) > :not(.ui-field-row-label) { grid-column: 1; grid-row: auto; }
-.ui-form > .ui-field-row { grid-column: 1 / -1; }
+.ui-form > .ui-field-row { grid-column: 1 / -1; padding-block: 0; }
 @media (max-width: 680px) {
   .ui-field-row { grid-template-columns: minmax(0, 1fr) auto; }
   .ui-rows > div { grid-template-columns: minmax(0, 1fr); }
@@ -18,8 +18,7 @@
 }
 /* Form grid: a label column and a control column (New stack, Add variable, credentials).
    Controls keep their existing .ui-input / .ui-select styles. */
-.ui-form { --form-label: 10rem; --form-control: 26.25rem; display: grid; grid-template-columns: var(--form-label) minmax(0, var(--form-control)); gap: var(--space-3) var(--space-4); align-items: center; margin-bottom: var(--space-6); }
-.ui-form > label, .ui-form-label { color: var(--text-muted); }
+.ui-form { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: var(--space-3) var(--space-4); max-width: var(--width-text); align-items: center; margin-bottom: var(--space-6); }
 .ui-form > .ui-seg { justify-self: start; }
 .ui-form-wide { grid-column: 1 / -1; }
 .ui-form-hint { grid-column: 2; margin: calc(var(--space-1) * -1) 0 0; color: var(--text-dim); font-size: var(--font-size-sm); }

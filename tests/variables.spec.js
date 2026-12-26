@@ -85,6 +85,6 @@ test('deleting a variable asks first and names who loses it', async ({ page }) =
   await expect(dialog).toContainText('homepage then uses the shared value.');
   expect(posts).toBe(0);
   const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/stacks/homepage/variables'));
-  await dialog.getByRole('button', { name: 'Confirm' }).click();
+  await dialog.getByRole('button', { name: /^Delete / }).click();
   expect((await sent).postData()).toContain('action=delete');
 });

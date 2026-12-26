@@ -28,7 +28,7 @@ async function open(browser, base, { width = 1440, theme = 'dark' } = {}) {
 
 test('audit log lists entries newest first and filters by actor, action and object', async ({ browser }) => {
   const { context, page } = await open(browser, ok);
-  await expect(page.getByRole('heading', { name: 'Audit log', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Audit log', level: 1 })).toBeVisible();
   const nav = page.getByRole('navigation', { name: 'Settings sections' });
   await expect(nav.getByRole('link', { name: 'Audit log' })).toHaveAttribute('aria-current', 'page');
   const rows = page.locator('#audit-body tr[data-row]');

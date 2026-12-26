@@ -39,7 +39,7 @@ test('at 390 px nothing to tap is lower than 24 px', async ({ browser }) => {
   for (const path of ['/', '/stacks/observability', '/stacks/observability?tab=logs', '/containers/grafana', '/settings/git']) {
     await page.goto(at(path));
     await page.waitForLoadState('networkidle');
-    const low = await page.locator('summary, .stack-panel-toggle, .ui-meta-toggle').evaluateAll(all =>
+    const low = await page.locator('summary, .stack-panel-toggle, .ui-opens').evaluateAll(all =>
       all.filter(el => el.checkVisibility() && el.getBoundingClientRect().height < 24).map(el => el.textContent.trim()));
     expect(low, path).toEqual([]);
   }

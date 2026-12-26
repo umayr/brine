@@ -13,7 +13,7 @@ test.afterAll(() => fixtures?.stop());
 const alerts = '.attention-needs .ui-alert, [aria-label="What needs you"] .ui-alert';
 // The containers of other tools, listed apart on both pages.
 const others = '.other-containers .ui-alert';
-const item = (page, title) => page.locator(alerts).filter({ has: page.locator('.ui-alert-text > b', { hasText: title }) });
+const item = (page, title) => page.locator(alerts).filter({ has: page.locator('.ui-alert-text b', { hasText: title }) });
 
 test('attention counts the stacks, and lists containers of other tools apart, wrong first', async ({ page }) => {
   await page.goto(fixtures.urls.busy + '/');
@@ -42,7 +42,7 @@ test('attention counts the stacks, and lists containers of other tools apart, wr
   // Unknown is its own level, after what is wrong, with the reported text kept raw.
   const levels = await apart.locator('.ui-alert').evaluateAll(els => els.map(el => el.dataset.attention));
   expect(levels).toEqual(['err', 'err', 'warn', 'warn', 'unknown', 'unknown']);
-  const other = name => page.locator(others).filter({ has: page.locator('.ui-alert-text > b', { hasText: name }) });
+  const other = name => page.locator(others).filter({ has: page.locator('.ui-alert-text b', { hasText: name }) });
   await expect(other('mystery')).toContainText('state not known');
   await expect(other('mystery')).toHaveClass(/ui-alert-unknown/);
   await expect(other('edge')).toContainText('Engine did not report a state');
@@ -63,7 +63,11 @@ test('attention rows open from the keyboard and by click, with one named action 
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/stacks\/media$/);
   await page.goBack();
-  await page.locator(others).filter({ hasText: 'scratch' }).locator('.ui-alert-text > i, .ui-alert-text > span:not(.sr-only)').first().click();
+  // The words open the reason; the rest of the line opens the page.
+  const scratch = page.locator(others).filter({ hasText: 'scratch' });
+  await scratch.locator('.ui-opens').click();
+  await expect(scratch.locator('.ui-alert-more')).toBeVisible();
+  await scratch.click();
   await expect(page).toHaveURL(/\/containers\//);
   await page.goBack();
   await expect(page.getByRole('link', { name: 'Open: observability prometheus was killed, +1' })).toHaveAttribute('href', '/stacks/observability');
@@ -112,8 +116,8 @@ test('an unreadable inventory is an error with the time it was observed, never A
   await expect(panel.locator('.ui-alert[data-attention="err"]')).toHaveCount(1);
   await expect(panel).toContainText('Inventory unavailable');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Containers could not be read.');
-  await page.locator('#headline-summary').click();
-  const counts = page.locator('.ui-headline-behind');
+  await page.locator('.ui-head-title .ui-opens').click();
+  const counts = page.locator('#headline-behind');
   await expect(counts).toContainText("This machine's containers could not be read.");
   await expect(counts).not.toContainText('containers run');
   await expect(page.locator('[data-stack]')).toHaveCount(3);

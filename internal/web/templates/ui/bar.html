@@ -1,23 +1,25 @@
 {{/* ui/bar: a phone's bar of places, with the other pages in a sheet behind More (layout.html). Data: the page's data.
      A page takes the bar for its own actions by giving its action group the classes ui-bar and ui-bar-actions (see
      docs/ui-components.md); the places then give way to it. A wide page shows neither this bar nor its sheet. */ -}}
+{{define "ui/more-pages"}}{{$at := .Of.Page}}{{$class := .Class}}
+{{- if .Of.AuthEnabled}}<a class="{{$class}}" href="/activity"{{if eq $at "activity"}} aria-current="page"{{end}}>Activity</a>{{end}}
+{{- if .Of.CanOwn}}<a class="{{$class}}" href="/recipes"{{if eq $at "recipes"}} aria-current="page"{{end}}>Recipes</a>
+<a class="{{$class}}" href="/repositories"{{if eq $at "repositories"}} aria-current="page"{{end}}>Repositories</a>{{end}}
+<a class="{{$class}}" href="/resources"{{if eq $at "resources"}} aria-current="page"{{end}}>Networks and volumes</a>
+<a class="{{$class}}" href="/runs"{{if eq $at "runs"}} aria-current="page"{{end}}>Runs</a>{{end}}
 {{define "ui/bar"}}<nav class="ui-bar ui-bar-nav" aria-label="Main navigation">
   <a href="{{.At "/"}}" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
   <a href="{{.At "/stacks"}}" {{if eq .Page "stacks"}}aria-current="page"{{end}}>Stacks</a>
   <a href="{{.At "/containers"}}" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>
   <a href="{{.At "/hosts"}}" {{if eq .Page "hosts"}}aria-current="page"{{end}}>Hosts</a>
-  <button type="button" data-sheet="places-sheet" aria-haspopup="dialog"{{if or (eq .Page "images") (eq .Page "settings") (eq .Page "variables") (eq .Page "activity") (eq .Page "recipes") (eq .Page "resources") (eq .Page "runs")}} aria-current="true"{{end}}>More</button>
+  <button type="button" data-sheet="places-sheet" aria-haspopup="dialog"{{if or (eq .Page "images") (eq .Page "settings") (eq .Page "variables") (eq .Page "activity") (eq .Page "recipes") (eq .Page "repositories") (eq .Page "resources") (eq .Page "runs")}} aria-current="true"{{end}}>More</button>
 </nav>
 <dialog id="places-sheet" class="ui-sheet" aria-label="More pages">
   <div class="ui-sheet-in" tabindex="-1" autofocus>
     <a class="ui-sheet-row" href="/images" {{if eq .Page "images"}}aria-current="page"{{end}}>Images</a>
     <a class="ui-sheet-row" href="/settings" {{if or (eq .Page "settings") (eq .Page "variables")}}aria-current="page"{{end}}>Settings</a>
-    {{if .AuthEnabled}}<a class="ui-sheet-row" href="/activity" {{if eq .Page "activity"}}aria-current="page"{{end}}>Activity</a>{{end}}
-    {{if .CanOwn}}<a class="ui-sheet-row" href="/recipes" {{if eq .Page "recipes"}}aria-current="page"{{end}}>Recipes</a>{{end}}
-    <a class="ui-sheet-row" href="/resources" {{if eq .Page "resources"}}aria-current="page"{{end}}>Networks and volumes</a>
-    <a class="ui-sheet-row" href="/runs" {{if eq .Page "runs"}}aria-current="page"{{end}}>Runs</a>
+    {{template "ui/more-pages" (dict "Of" . "Class" "ui-sheet-row")}}
     <hr>
-    {{if .ShowsEngine}}<p class="ui-sheet-note" data-sheet-engine>Engine {{.RuntimeEngine}} {{template "ui/state" (dict "Tone" .EngineState.Tone "Label" .EngineState.Label)}}<br>Socket: <span class="ui-mono">{{.Target.Socket}}</span></p>{{end}}
     <button type="button" class="ui-sheet-row" data-theme-toggle>Light or dark</button>
     {{if .AuthEnabled}}
     <form method="post" action="/logout">

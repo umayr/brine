@@ -76,13 +76,6 @@ func dict(pairs ...any) (map[string]any, error) {
 	return m, nil
 }
 
-// StatePart is one segment of a ui/statebar.
-type StatePart struct {
-	Tone  string // ok warn err run neutral unknown
-	Label string
-	N     int
-}
-
 // Crumb is one breadcrumb for ui/crumbs. An empty Href marks the current page.
 type Crumb struct {
 	Label string
@@ -100,20 +93,4 @@ func crumbs(pairs ...string) ([]Crumb, error) {
 		items = append(items, Crumb{Label: pairs[i], Href: pairs[i+1]})
 	}
 	return items, nil
-}
-
-// statebarSummary is the accessible name of a state bar: "2 running, 1 failed of 3".
-func statebarSummary(parts []StatePart) string {
-	total := 0
-	var items []string
-	for _, p := range parts {
-		total += p.N
-		if p.N > 0 {
-			items = append(items, fmt.Sprintf("%d %s", p.N, p.Label))
-		}
-	}
-	if total == 0 {
-		return "none"
-	}
-	return fmt.Sprintf("%s of %d", strings.Join(items, ", "), total)
 }

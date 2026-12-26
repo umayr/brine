@@ -1,14 +1,13 @@
 /* Settings pages (Appearance, Live updates, General, Secrets, Variables).
    Rows come from components/settings.css; this file holds the page-only compositions. */
-.set-lead { margin: calc(var(--space-1) * -1) 0 var(--space-4); color: var(--text-muted); font-size: var(--font-size-sm); max-width: 42.5rem; }
+.set-lead { margin: 0 0 var(--space-4); color: var(--text-muted); font-size: var(--font-size-sm); max-width: var(--width-text); }
 .set-note { color: var(--text-dim); font-size: var(--font-size-sm); }
 .set-who { overflow-wrap: anywhere; }
 h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
-.ui-settings-body > .set-note { max-width: 42.5rem; }
+.ui-settings-body > .set-note { max-width: var(--width-text); }
 .set-link { color: var(--accent); }
-.set-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-4); max-width: 42.5rem; }
-.set-section { max-width: 42.5rem; margin-bottom: var(--space-8); }
-.set-section > .set-lead { margin-top: 0; }
+.set-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-4); max-width: var(--width-text); }
+.set-section { max-width: var(--width-text); margin-bottom: var(--space-8); }
 .set-fieldset { margin: 0; min-width: 0; }
 .set-fieldset > legend { position: absolute; }
 .set-accents { display: flex; flex-wrap: wrap; gap: var(--space-2); }
@@ -17,7 +16,7 @@ h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 .set-accent:has(input:checked) { border-color: var(--accent); background: var(--surface-raised); color: var(--text-default); }
 .set-accent:has(input:focus-visible) { outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset); }
 .set-swatch { --swatch: var(--text-dim); width: 0.875rem; height: 0.875rem; border-radius: 50%; background: var(--swatch); }
-.set-preview { margin-top: var(--space-6); max-width: 42.5rem; }
+.set-preview { margin-top: var(--space-6); max-width: var(--width-text); }
 .appearance-preview { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-bottom: var(--space-3); }
 .appearance-statuses { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); }
 .appearance-table { margin-bottom: var(--space-4); }
@@ -25,7 +24,6 @@ h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 .set-number { width: 6rem; }
 
 /* Stacked forms and lists inside a settings section (General, Variables). */
-.set-subhead { margin: var(--space-6) 0 var(--space-2); font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }
 .set-token { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; min-width: 0; }
 .set-token code { flex: 1 1 14rem; min-width: 0; word-break: break-all; }
 .set-actions-inline { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
@@ -72,7 +70,7 @@ h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 .group-members button[aria-disabled="true"] { opacity: 0.35; cursor: default; }
 .group-position { min-width: 1.5rem; color: var(--text-dim); font-size: var(--font-size-sm); }
 .group-member-note { flex-basis: 100%; padding-inline-start: var(--space-6); color: var(--text-muted); font-size: var(--font-size-sm); }
-.group-rule { display: grid; gap: var(--space-3); max-width: 40rem; }
+.group-rule { display: grid; gap: var(--space-3); max-width: var(--width-text); }
 .group-rule fieldset { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); min-width: 0; margin: 0; padding: 0; border: 0; }
 .group-rule legend { padding: 0 0 var(--space-1); color: var(--text-muted); font-size: var(--font-size-sm); }
 .set-only:not(:last-child)::after { content: ","; }

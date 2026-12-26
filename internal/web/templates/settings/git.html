@@ -1,13 +1,11 @@
 {{template "layout.html" .}}
 {{define "title"}}Git — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "content"}}
-<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "git" "SSO" .SSO)}}<div class="ui-settings-body">
-  <h2 class="ui-section-title">Git</h2>
+  <div class="ui-head"><h1 class="ui-head-title">Git</h1></div>
   <p class="set-lead">Credentials for private repositories. Each is sent only to its own host, and is never shown again.</p>
   <section class="set-section" aria-labelledby="git-saved">
-    <h3 id="git-saved" class="set-subhead">Saved</h3>
+    <h2 id="git-saved" class="ui-section-title">Saved</h2>
     {{if not .Available}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The saved credentials cannot be read.</span>{{template "ui/alert-end"}}
     {{else}}
       {{range .Credentials}}<article class="set-provider">
@@ -24,48 +22,52 @@
   {{if not .BrowserSession}}<p class="ui-note">Sign in with a browser session to change these settings.</p>
   {{else}}
   <section class="set-section" aria-labelledby="git-defaults">
-    <h3 id="git-defaults" class="set-subhead">New repositories and Git stacks</h3>
+    <h2 id="git-defaults" class="ui-section-title">New repositories and Git stacks</h2>
     {{if .Defaults.Err}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>These settings cannot be read. Nothing is added from Git, and no submodule is fetched, until they are saved again.</span>{{template "ui/alert-end"}}{{end}}
     <form class="ui-form" hx-post="/settings/git/defaults" hx-target="#git-defaults-result">
-      <label for="git-default-poll">Poll interval</label>
+      {{template "ui/row" (dict "For" "git-default-poll" "Label" "Poll interval")}}
       <input class="ui-input ui-mono" id="git-default-poll" name="poll_interval" value="{{.Defaults.Interval}}" placeholder="5m" autocapitalize="off" spellcheck="false">
+      {{template "ui/row-end"}}
       <div class="set-checks ui-form-wide"><label><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="submodules"{{if .Defaults.Submodules}} checked{{end}}> Fetch submodules</label></div>
       <p class="ui-form-hint">Those already here keep what they have.</p>
-      <label for="git-submodule-hosts">Submodule hosts</label>
-      <textarea class="ui-textarea ui-mono" id="git-submodule-hosts" name="submodule_hosts" autocapitalize="off" spellcheck="false" maxlength="16384" placeholder="github.com">{{range .Defaults.Hosts}}{{.}}
+      {{template "ui/row" (dict "For" "git-submodule-hosts" "Label" "Submodule hosts" "Help" "One on a line, for every repository. A repository's own host is always allowed.")}}
+      <textarea class="ui-textarea ui-mono" id="git-submodule-hosts" aria-describedby="git-submodule-hosts-help" name="submodule_hosts" autocapitalize="off" spellcheck="false" maxlength="16384" placeholder="github.com">{{range .Defaults.Hosts}}{{.}}
 {{end}}</textarea>
-      <p class="ui-form-hint">One on a line, for every repository. A repository's own host is always allowed.</p>
+      {{template "ui/row-end"}}
       <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Save</button></div>
       <div id="git-defaults-result" class="ui-form-wide" role="status" aria-live="polite"></div>
     </form>
   </section>
   <section class="set-section" aria-labelledby="git-https">
-    <h3 id="git-https" class="set-subhead">Add an HTTPS token</h3>
+    <h2 id="git-https" class="ui-section-title">Add an HTTPS token</h2>
     <form class="ui-form" hx-post="/settings/git" hx-target="#git-https-result">
       <input type="hidden" name="kind" value="https">
-      <label for="git-https-host">Host</label>
+      {{template "ui/row" (dict "For" "git-https-host" "Label" "Host")}}
       <input class="ui-input ui-mono" id="git-https-host" name="host" placeholder="github.com" required maxlength="259" autocapitalize="off" spellcheck="false">
-      <label for="git-https-user">User name</label>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "git-https-user" "Label" "User name")}}
       <input class="ui-input" id="git-https-user" name="username" required maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false">
-      <label for="git-https-token">Token</label>
-      <input class="ui-input" id="git-https-token" type="password" name="token" required maxlength="4096" autocomplete="new-password">
-      <p class="ui-form-hint">Saving replaces the token already saved for this host.</p>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "git-https-token" "Label" "Token" "Help" "Saving replaces the token already saved for this host.")}}
+      <input class="ui-input" id="git-https-token" aria-describedby="git-https-token-help" type="password" name="token" required maxlength="4096" autocomplete="new-password">
+      {{template "ui/row-end"}}
       <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Save token</button></div>
       <div id="git-https-result" class="ui-form-wide" role="status" aria-live="polite"></div>
     </form>
   </section>
   <section class="set-section" aria-labelledby="git-ssh">
-    <h3 id="git-ssh" class="set-subhead">Add an SSH key</h3>
+    <h2 id="git-ssh" class="ui-section-title">Add an SSH key</h2>
     <form class="ui-form" hx-post="/settings/git" hx-target="#git-ssh-result">
       <input type="hidden" name="kind" value="ssh">
-      <label for="git-ssh-host">Host</label>
+      {{template "ui/row" (dict "For" "git-ssh-host" "Label" "Host")}}
       <input class="ui-input ui-mono" id="git-ssh-host" name="host" placeholder="github.com" required maxlength="259" autocapitalize="off" spellcheck="false">
-      <label for="git-ssh-key">Private key</label>
-      <textarea class="ui-textarea ui-mono" id="git-ssh-key" name="key" required autocomplete="off" spellcheck="false" maxlength="16384"></textarea>
-      <p class="ui-form-hint">Without a passphrase. A read-only deploy key is enough unless you push from Brine.</p>
-      <label for="git-ssh-hostkeys">Host key</label>
-      <textarea class="ui-textarea ui-mono" id="git-ssh-hostkeys" name="host_keys" required spellcheck="false" maxlength="16384"></textarea>
-      <p class="ui-form-hint">The output of <code>ssh-keyscan github.com</code>.</p>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "git-ssh-key" "Label" "Private key" "Help" "Without a passphrase. A read-only deploy key is enough unless you push from Brine.")}}
+      <textarea class="ui-textarea ui-mono" id="git-ssh-key" aria-describedby="git-ssh-key-help" name="key" required autocomplete="off" spellcheck="false" maxlength="16384"></textarea>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "git-ssh-hostkeys" "Label" "Host key" "Help" "The output of ssh-keyscan github.com.")}}
+      <textarea class="ui-textarea ui-mono" id="git-ssh-hostkeys" aria-describedby="git-ssh-hostkeys-help" name="host_keys" required spellcheck="false" maxlength="16384"></textarea>
+      {{template "ui/row-end"}}
       <div class="ui-form-actions"><button type="button" class="ui-button ui-button-outline" hx-post="/settings/git/fingerprint" hx-include="#git-ssh-hostkeys" hx-target="#git-fingerprint">Show fingerprint</button></div>
       <div id="git-fingerprint" class="ui-form-wide" aria-live="polite"></div>
       <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Save key</button></div>

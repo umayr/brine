@@ -1,9 +1,8 @@
 {{template "layout.html" .}}
 {{define "title"}}Repositories — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "content"}}
 <div class="inv repo">
-  <h1 class="sr-only">Repositories</h1>
+  <div class="ui-head"><h1 class="ui-head-title">Repositories</h1></div>
   {{if .Repositories}}<table class="ui-table ui-table-cards" aria-label="Repositories">
     <thead><tr><th scope="col">Repository</th><th scope="col">Address</th><th scope="col">Branch</th><th scope="col"><span class="sr-only">State</span></th></tr></thead>
     <tbody>{{range .Repositories}}<tr class="ui-row">
@@ -16,15 +15,18 @@
   <section class="repo-section" aria-labelledby="repo-connect">
     <h2 id="repo-connect" class="ui-section-title">Connect a repository</h2>
     <form class="ui-form" hx-post="/web/repositories" hx-target="#repo-result" hx-disabled-elt="find button">
-      <label for="repo-url">Address</label>
-      <input class="ui-input ui-mono" id="repo-url" name="url" required autocapitalize="off" spellcheck="false" placeholder="https://github.com/you/homelab.git">
-      <p class="ui-form-hint">A private repository uses the credential saved for its host in <a href="/settings/git">Settings → Git</a>.</p>
-      <label for="repo-branch">Branch</label>
+      {{template "ui/row" (dict "For" "repo-url" "Label" "Address" "Help" "A private repository uses the credential saved for its host in Settings → Git.")}}
+      <input class="ui-input ui-mono" id="repo-url" aria-describedby="repo-url-help" name="url" required autocapitalize="off" spellcheck="false" placeholder="https://github.com/you/homelab.git">
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "repo-branch" "Label" "Branch")}}
       <input class="ui-input ui-mono" id="repo-branch" name="branch" placeholder="main" autocapitalize="off" spellcheck="false">
-      <label for="repo-folder">Folder to look in</label>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "repo-folder" "Label" "Folder to look in")}}
       <input class="ui-input ui-mono" id="repo-folder" name="folder" placeholder="all of it" autocapitalize="off" spellcheck="false">
-      <label for="repo-poll">Poll interval</label>
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "repo-poll" "Label" "Poll interval")}}
       <input class="ui-input ui-mono" id="repo-poll" name="poll_interval" value="{{.Defaults.Interval}}" placeholder="5m">
+      {{template "ui/row-end"}}
       <div class="ui-form-wide repo-check"><label class="repo-pick"><input type="checkbox" class="ui-checkbox ui-checkbox-sm" name="submodules" value="on"{{if .Defaults.Submodules}} checked{{end}}><span>Fetch submodules</span></label>
       <p class="ui-note">From the repository's own host, and the hosts in <a href="/settings/git">Settings → Git</a>.</p></div>
       {{if .Defaults.Err}}<p class="ui-form-hint">The defaults in Settings → Git cannot be read.</p>{{end}}

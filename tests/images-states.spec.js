@@ -165,7 +165,7 @@ for (const control of ['Retry', 'Refresh images']) {
     const body = page.locator('#images-body');
     if (control === 'Refresh images') {
       await body.getByRole('button', { name: 'Remove', exact: true }).first().click();
-      await page.getByRole('dialog', { name: 'Remove image' }).getByRole('button', { name: 'Confirm' }).click();
+      await page.getByRole('dialog', { name: 'Remove image' }).getByRole('button', { name: 'Remove image' }).click();
     }
     const refresh = page.getByRole('button', { name: control, exact: true });
     await expect(refresh).toBeVisible();

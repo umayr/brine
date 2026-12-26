@@ -36,7 +36,7 @@ func TestImageRowsHandlerStates(t *testing.T) {
 		engine imageListEngine
 		want   string
 	}{
-		{"empty", imageListEngine{}, "No images found."},
+		{"empty", imageListEngine{}, `<h2 class="ui-empty-title">No images</h2>`},
 		{"engine error", imageListEngine{err: errors.New("engine <offline>")}, "engine &lt;offline&gt;"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -60,7 +60,7 @@ func TestImageInventoryStates(t *testing.T) {
 		data any
 		want []string
 	}{
-		{"image-rows", imageRowsData{}, []string{"No images found.", "configured engine returned no images"}},
+		{"image-rows", imageRowsData{}, []string{`<h2 class="ui-empty-title">No images</h2>`}},
 		{"image-list-error", "engine <offline>", []string{"Inventory is unavailable", "engine &lt;offline&gt;", "Retry", "colspan=\"5\"", `hx-sync="#images-body:replace"`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -1,7 +1,6 @@
 {{template "layout.html" .}}
 
 {{define "title"}}{{if .ReadOnlyStack}}Files of{{else}}Edit{{end}} {{.Stack.Name}} — Brine{{end}}
-{{define "header"}}{{end}}
 {{define "back"}}{{template "ui/back" (dict "Href" (printf "/stacks/%s" .Stack.Name) "Label" .Stack.Name)}}{{end}}
 
 {{define "editor-files"}}<div class="nf-bar">

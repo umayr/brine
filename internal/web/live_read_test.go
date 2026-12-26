@@ -57,16 +57,22 @@ func TestASlowHostHoldsNoPage(t *testing.T) {
 }
 
 // Brine's own engine says nothing of a list with other hosts in it.
-func TestEngineLineStaysOnlyWithOneHostShown(t *testing.T) {
-	rig := newGroupsRig(t)
-	if body := rig.get("/stacks").Body.String(); !strings.Contains(body, "runtime-details") || !strings.Contains(body, "data-sheet-engine") {
-		t.Errorf("one host: %s", body)
-	}
-	rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e"))
-	for path, shown := range map[string]bool{"/stacks": false, "/containers": false, "/stacks?host=local": true} {
-		body := rig.get(path).Body.String()
-		if strings.Contains(body, "runtime-details") != shown || strings.Contains(body, "data-sheet-engine") != shown {
-			t.Errorf("%s: the engine line shown is not %v", path, shown)
+func TestEngineIsNamedOnlyWithOneHostShown(t *testing.T) {
+	down := engineState{Tone: "err", Label: "Unavailable", Why: "It cannot be reached."}
+	many := []scopeChoice{{Name: "All hosts", Selected: true}, {ID: localGroupID, Name: "this host"}, {ID: "h1", Name: "alpha"}}
+	for _, tc := range []struct {
+		scope hostScope
+		state engineState
+		shown bool
+	}{
+		{hostScope{}, down, true},
+		{hostScope{}, engineState{Tone: "ok", Label: "Working"}, false},
+		{hostScope{Choices: many}, down, false},
+		{hostScope{ID: localGroupID, Choices: many}, down, true},
+	} {
+		body := renderShellPage(t, "dashboard.html", &dashboardData{pageData: pageData{Page: "dashboard", RuntimeEngine: "docker", Scope: tc.scope, EngineState: tc.state}})
+		if strings.Contains(body, "shell-engine") != tc.shown {
+			t.Errorf("%+v, %s: the engine shown is not %v", tc.scope, tc.state.Label, tc.shown)
 		}
 	}
 }
