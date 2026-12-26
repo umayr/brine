@@ -69,7 +69,7 @@ func (h *hostPages) noteSample(ev hostEvent) {
 
 // recordedLast is the newest step of the history that has a value.
 func (h *hostPages) recordedLast(ctx context.Context, id string) loadSample {
-	if h.History == nil {
+	if h.history() == nil {
 		return loadSample{}
 	}
 	h.lastSamples.mu.Lock()
@@ -79,7 +79,7 @@ func (h *hostPages) recordedLast(ctx context.Context, id string) loadSample {
 	}
 	var out loadSample
 	to := time.Now().Truncate(metricshistory.Interval).Add(metricshistory.Interval)
-	points, err := h.History.Read(ctx, id, to.Add(-lastLoadSpan), to, metricshistory.Interval)
+	points, err := h.history().Read(ctx, id, to.Add(-lastLoadSpan), to, metricshistory.Interval)
 	if err != nil {
 		return out
 	}

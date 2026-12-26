@@ -37,7 +37,7 @@ func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher)
 }
 
 func (s *dispatching) loop(ctx context.Context) {
-	if ctx.Err() != nil {
+	if !s.awaitOn(ctx) {
 		return
 	}
 	// Each step is tried until storage takes it, so an error here means only
@@ -58,7 +58,7 @@ func (s *dispatching) loop(ctx context.Context) {
 	var lastMinute time.Time
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
-	for ctx.Err() == nil {
+	for s.awaitOn(ctx) {
 		if advanceScheduleMinute(&lastMinute, s.now()) && !retry(func() error {
 			return checked(errors.Join(s.settleUnknown(ctx), s.queueSchedules(ctx, s.now())))
 		}) {
@@ -73,9 +73,16 @@ func (s *dispatching) loop(ctx context.Context) {
 		if started {
 			continue
 		}
+		tick, wake := ticker.C, s.changes()
+		if s.resting(ctx) {
+			tick = nil
+		} else {
+			wake = nil
+		}
 		select {
 		case <-ctx.Done():
-		case <-ticker.C:
+		case <-wake:
+		case <-tick:
 		}
 	}
 }

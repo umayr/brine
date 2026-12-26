@@ -2,8 +2,9 @@
 
 Incoming triggers let a signed request or a daily schedule plan, deploy, start,
 stop or restart a stack, or sync its Git checkout. Outgoing endpoints send signed
-events. Start Brine with `--webhooks-enabled` (not with `--no-auth`). Manage them
-under **Settings → Webhooks**; changes and secrets need a browser session.
+events. They are on by default (never with `--no-auth`). Manage them, and turn
+them off, under **Settings → Webhooks**; changes and secrets need a browser
+session. While off, nothing is sent or started, and what was set up stays.
 
 State is in `<data-dir>/webhooks`, with its encryption key beside the database,
 so **any backup of the data folder holds the signing secrets**. If the key,

@@ -12,7 +12,8 @@ func TestWebhookSettingsFailClosed(t *testing.T) {
 		valid  bool
 	}{
 		{"off", func(*Config) {}, true},
-		{"limit while off", func(c *Config) { c.WebhooksMaxPending = 5 }, false},
+		{"a limit without the switch", func(c *Config) { c.WebhooksMaxPending = 5 }, true},
+		{"a limit without sign-in", func(c *Config) { c.WebhooksMaxPending, c.NoAuth = 5, true }, false},
 		{"one switch", func(c *Config) { c.WebhooksEnabled = true }, true},
 		{"no auth", func(c *Config) { c.WebhooksEnabled, c.NoAuth = true, true }, false},
 		{"retention", func(c *Config) { c.WebhooksEnabled, c.WebhooksRetention = true, time.Hour }, false},

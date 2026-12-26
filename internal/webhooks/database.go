@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -20,6 +21,9 @@ type database struct {
 	crypt cipher.AEAD
 	cfg   Config
 	now   func() time.Time
+
+	changing sync.Mutex
+	changed  chan struct{} // see rest.go
 }
 
 func (s *database) seal(clear []byte) []byte {
@@ -140,10 +144,26 @@ func (s *database) inTx(ctx context.Context, do func(*sql.Tx) error) error {
 		return storage(e)
 	}
 	defer tx.Rollback()
+	// A transaction that changes no row wakes no loop.
+	const rows = "SELECT total_changes()"
+	before, e := count(ctx, tx, rows)
+	if e != nil {
+		return e
+	}
 	if e := do(tx); e != nil {
 		return e
 	}
-	return storage(tx.Commit())
+	after, e := count(ctx, tx, rows)
+	if e != nil {
+		return e
+	}
+	if e := tx.Commit(); e != nil {
+		return storage(e)
+	}
+	if after != before {
+		s.Wake()
+	}
+	return nil
 }
 
 // BackupTo writes a consistent online copy of the database. It runs on the

@@ -121,6 +121,9 @@ func openDestination(path string, src Source) (string, *os.File, error) {
 	}
 	for _, item := range src.Dirs {
 		dir, err := resolve(item.Path)
+		if err == nil && item.Role == "data" && resolved == filepath.Join(dir, ownFolder) {
+			continue
+		}
 		if err != nil || within(resolved, dir) || within(dir, resolved) {
 			return "", nil, fmt.Errorf("backup directory overlaps the %s directory", item.Role)
 		}
@@ -165,6 +168,10 @@ const (
 	fileSettings  = "data/files.json"
 )
 
+// ownFolder is where snapshots go unless another folder is named. It is in the
+// data folder, and no snapshot holds it.
+const ownFolder = "backups"
+
 // pklCopy is the Pkl Brine unpacks from itself, which it writes again from
 // itself wherever it is missing.
 const pklCopy = "data/pkl"
@@ -176,7 +183,7 @@ func temporary(name string) bool {
 	if strings.HasPrefix(name, "data/") && store.IsSaveTemp(path.Base(name)) {
 		return true
 	}
-	for _, pattern := range []string{"data/brine.lock", drafted, agentSettings, "data/.agents-*", fileSettings, "data/.files-*", pklCopy, incomingCopies, "data/stacks/.git-attempt-*", "data/.stack-new-*", "data/repositories/.new-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.global-changes-*", "data/.git-credentials-*", "data/.git-settings-*", "data/.registry-logins-*", "data/.backup-destinations-*", "data/.webhooks-new", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*", "data/.catalogs-*", "data/catalogs/.new-*", "data/catalog-stacks/.tie-*"} {
+	for _, pattern := range []string{"data/brine.lock", "data/" + ownFolder, "data/.switches-*", drafted, agentSettings, "data/.agents-*", fileSettings, "data/.files-*", pklCopy, incomingCopies, "data/stacks/.git-attempt-*", "data/.stack-new-*", "data/repositories/.new-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.global-changes-*", "data/.git-credentials-*", "data/.git-settings-*", "data/.registry-logins-*", "data/.backup-destinations-*", "data/.webhooks-new", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*", "data/.catalogs-*", "data/catalogs/.new-*", "data/catalog-stacks/.tie-*"} {
 		if ok, _ := path.Match(pattern, name); ok {
 			return true
 		}

@@ -22,7 +22,7 @@ import (
 // a rule. Nothing is changed while the groups or the rules cannot be read, or
 // for a stack that cannot be. It reads Brine's own files and database only.
 func (h *Handler) SyncGroupRules(ctx context.Context) {
-	if h.Webhooks == nil {
+	if h.hooks() == nil {
 		return
 	}
 	targets, ok := h.Triggers.(backupTargets)
@@ -35,7 +35,7 @@ func (h *Handler) SyncGroupRules(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	triggers, err := h.Webhooks.Triggers(ctx)
+	triggers, err := h.hooks().Triggers(ctx)
 	if err != nil {
 		return
 	}
@@ -110,7 +110,7 @@ func (h *groupPages) groupRuleProblem(stackID string) string {
 }
 
 func (h *groupPages) dropRule(ctx context.Context, t webhooks.Trigger) {
-	if err := h.Webhooks.DeleteTrigger(ctx, t.ID, t.Version); err != nil {
+	if err := h.hooks().DeleteTrigger(ctx, t.ID, t.Version); err != nil {
 		log.Printf("update rule from a group could not be removed: %v", err)
 	}
 }

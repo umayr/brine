@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -35,7 +36,7 @@ func (s *Server) withWebhookIngress(next http.Handler) http.Handler {
 		return next
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if webhookIngressPath(r) {
+		if webhookIngressPath(r) && s.hooks() != nil {
 			s.webhooks.Ingress(s.webhookDispatcher).ServeHTTP(w, r)
 			return
 		}
@@ -43,10 +44,11 @@ func (s *Server) withWebhookIngress(next http.Handler) http.Handler {
 	})
 }
 
-// openWebhooks opens the webhooks, their alerts and what keeps apps running, where
-// they are on.
+// openWebhooks opens the webhooks, their alerts and what keeps apps running,
+// where they are on or can be switched on.
 func (s *Server) openWebhooks() error {
-	if !s.Config.WebhooksEnabled {
+	state := s.switches.State(switches.Webhooks)
+	if state.Unavailable || state.By != "" && !state.On {
 		return nil
 	}
 	if !s.Auth.Enabled() {
@@ -64,7 +66,8 @@ func (s *Server) openWebhooks() error {
 	d := &webhookDispatcher{s: s}
 	cfg := webhooks.Config{Directory: dir, EncryptionKey: key, AllowPrivateCIDRs: s.Config.WebhooksAllowPrivateCIDRs, MaxPending: s.Config.WebhooksMaxPending, Retention: s.Config.WebhooksRetention, RunTimeout: s.Config.DeployTimeout,
 		ObserveMetadata: observeMetadata(s.Stacks), NameAlert: s.alertName, GroupStacks: s.groups.Identities,
-		Reliability: s.Settings.Reliability}
+		Reliability: s.Settings.Reliability,
+		On:          func() bool { return s.on(switches.Webhooks) }, Watch: s.watchesApps}
 	if d.localTargetID() != "" {
 		cfg.Sample = s.sampleLocalRuntime
 	}
@@ -75,7 +78,15 @@ func (s *Server) openWebhooks() error {
 	s.webhooks, s.webhookDispatcher = svc, d
 	s.observePulls()
 	s.keeper = newKeeper(s.workers.ctx, keeperOf{s})
-	return journalMetadata(s.workers.ctx, s.Stacks, svc)
+	return journalMetadata(s.workers.ctx, s.Stacks, svc, cfg.On)
+}
+
+// closeWebhooks closes what openWebhooks opened.
+func (s *Server) closeWebhooks() {
+	if s.webhooks != nil {
+		_ = s.webhooks.Close()
+	}
+	s.webhooks, s.webhookDispatcher, s.keeper, s.Git.ObservePull = nil, nil, nil, nil
 }
 
 // workWebhooks starts what the webhooks do by themselves.
@@ -91,5 +102,5 @@ func (s *Server) workWebhooks() {
 			log.Print("webhook trigger worker stopped; inspect request records and targets; do not retry uncertain operations")
 		}
 	})
-	s.workers.start("the update rules of groups", s.syncGroupRules)
+	s.workers.start("the update rules of groups", func(ctx context.Context) { s.follow(ctx, switches.Webhooks, s.syncGroupRules) })
 }

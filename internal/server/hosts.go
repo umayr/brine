@@ -9,7 +9,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/webhooks"
+	"github.com/umayr/brine/internal/switches"
 )
 
 // openDeploys makes what deploys stacks, and the repositories they come from. Its records are kept below the data
@@ -22,7 +22,7 @@ func (s *Server) openDeploys() error {
 	requests.Moving = func(stack string) error { return s.moves.Held(stack) }
 	requests.Moved = func(stack, host string) string { return s.moves.Arrived(stack, host) }
 	requests.BackupJob = func(ctx context.Context, stack string) (string, error) {
-		if s.webhooks == nil {
+		if s.hooks() == nil {
 			return "", nil
 		}
 		st, err := s.Stacks.Get(stack)
@@ -38,13 +38,14 @@ func (s *Server) openDeploys() error {
 	deps := deploys.Deps{Stacks: s.Stacks, Requests: requests, Hosts: s.Hosts, Git: s.Git, Repos: s.repos, Versions: s.versions, Engine: s.Config.Engine, Timeout: s.Config.DeployTimeout,
 		Dill: s.Agent.Dill(), Here: s.Agent.Engine().ListContainers, Checks: filepath.Join(s.Config.DataDir, "update-checks.json")}
 	deps.Waits = func(st *store.Stack) ([]string, time.Time) {
-		if s.keeper == nil {
+		if s.keeper == nil || s.hooks() == nil {
 			return nil, time.Time{}
 		}
 		return s.keeper.waiting(s.keptTarget(st), webhookStackID(st))
 	}
-	if s.Config.WebhooksEnabled {
-		deps.Webhooks = func() *webhooks.Service { return s.webhooks }
+	// Opened after this, where they are.
+	if state := s.switches.State(switches.Webhooks); !state.Unavailable && (state.By == "" || state.On) {
+		deps.Webhooks = s.hooks
 	}
 	var err error
 	if s.deploys, err = deploys.New(deps); err != nil {

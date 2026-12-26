@@ -128,16 +128,13 @@ Use a version tag or digest from the
 `ghcr.io/umayr/brine`, for amd64 and arm64.
 
 ```sh
-sudo install -d -m 0700 /var/lib/brine /var/lib/brine-backups
+sudo install -d -m 0700 /var/lib/brine
 docker run -d --name brine --restart unless-stopped --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v /var/lib/brine:/var/lib/brine \
   -v /var/lib/dill/secrets:/var/lib/dill/secrets \
-  -v /var/lib/brine-backups:/var/lib/brine-backups \
-  ghcr.io/umayr/brine:v0.42.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
-  --webhooks-enabled --metrics-history-enabled \
-  --backup-dir /var/lib/brine-backups --backup-keep 7 --backup-interval 24h
+  ghcr.io/umayr/brine:v0.42.0 --bind 0.0.0.0 --data-dir /var/lib/brine
 docker logs brine   # the generated password and API token, printed once
 ```
 
@@ -150,13 +147,13 @@ docker logs brine   # the generated password and API token, printed once
 - The image does not start without a data folder on a mount.
 - `--bind 0.0.0.0` is needed inside the container. Publish only to loopback, or
   put a TLS proxy in front and add `--secure-cookies`.
-- `--webhooks-enabled` turns on schedules, stack backups and
-  [webhooks](docs/webhooks.md). Nothing acts until you make a trigger.
-- `--metrics-history-enabled` keeps a week of [host charts](docs/metrics.md#metrics-history)
-  in about 1 MB a host.
-- The `--backup-` flags keep the last seven daily
-  [snapshots of Brine](docs/control-plane-recovery.md): its stacks and keys, not
-  your apps' data. They are on the same disk, unencrypted: copy them elsewhere.
+- Webhooks and [alerts](docs/alerts.md), a week of
+  [host charts](docs/metrics.md#metrics-history) and a daily
+  [snapshot of Brine](docs/control-plane-recovery.md), keeping seven, are on.
+  Prometheus and the console are off. An owner switches each one in **Settings**.
+- Snapshots hold Brine's stacks and keys, not your apps' data. They are in
+  `backups` in the data folder, on the same disk and unencrypted: copy them
+  elsewhere, or name another disk with `--backup-dir`.
 - `--stop-timeout 200` (Compose: `stop_grace_period: 200s`) lets running deploys
   finish: Brine waits up to about 3 minutes. A deploy cut off is **unknown**.
 - The health check runs `brine healthcheck` and follows `--port` and `--bind`.
@@ -171,9 +168,8 @@ To build your own image: `docker build -t brine .` (build args `VERSION` and
 
 `/` and `/var/lib` are in RAM, so a reboot loses them. Use folders on the pool,
 at the same path inside and outside: for example `/mnt/cache/appdata/brine`
-(mount and `--data-dir`), `/mnt/cache/appdata/brine-secrets` (mount and
-`--secrets-dir`) and `/mnt/cache/appdata/brine-backups` (mount and
-`--backup-dir`). In a paired host's command, move `/var/lib/brine-agent` the
+(mount and `--data-dir`) and `/mnt/cache/appdata/brine-secrets` (mount and
+`--secrets-dir`). In a paired host's command, move `/var/lib/brine-agent` the
 same way and add `--state-dir <folder>`; its secrets are in `deploy` inside it.
 Appdata Backup stops containers while it runs.
 
@@ -187,16 +183,13 @@ Rootless:
 ```sh
 systemctl --user enable --now podman.socket podman-restart.service
 sudo loginctl enable-linger "$USER"
-sudo install -d -m 0700 -o "$(id -u)" /var/lib/brine /var/lib/brine-backups
+sudo install -d -m 0700 -o "$(id -u)" /var/lib/brine
 podman run -d --name brine --restart always --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v "/run/user/$(id -u)/podman/podman.sock:/run/podman/podman.sock" \
   -v /var/lib/brine:/var/lib/brine \
-  -v /var/lib/brine-backups:/var/lib/brine-backups \
   ghcr.io/umayr/brine:v0.42.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
-  --engine podman --engine-socket unix:///run/podman/podman.sock \
-  --webhooks-enabled --metrics-history-enabled \
-  --backup-dir /var/lib/brine-backups --backup-keep 7 --backup-interval 24h
+  --engine podman --engine-socket unix:///run/podman/podman.sock
 ```
 
 Rootful: enable `podman.socket` and `podman-restart.service` without `--user`,
@@ -320,6 +313,9 @@ wrote. See [upgrading and going back](docs/upgrading.md).
 `brine --help` prints them. Paired hosts run `brine agent`, with
 [its own flags](docs/hosts.md#agent-flags).
 
+Where a flag says "Settings", an owner switches it there; a flag or the
+[settings file](docs/settings-file.md) fixes it instead.
+
 | Flag | Default | Meaning |
 |---|---|---|
 | `--port` | `8080` | HTTP port |
@@ -330,7 +326,7 @@ wrote. See [upgrading and going back](docs/upgrading.md).
 | `--secrets-dir` | `/var/lib/dill/secrets` | Where Dill reads [secret files](docs/secrets.md) |
 | `--secret-providers` | none | Absolute path of the provider policy ([secrets](docs/secrets.md)) |
 | `--keep-images` | `2` | Replaced images kept per service for [going back](docs/going-back.md). `0` keeps none; kept ones stay until a teardown |
-| `--console` | off | [Console](docs/containers.md#console) on Brine's own host |
+| `--console` | off, Settings | [Console](docs/containers.md#console) on Brine's own host |
 | `--agent-image` | this release's | Image that paired hosts run |
 | `--auth-user` (`BRINE_AUTH_USER`) | stored, or `admin` | Owner user name |
 | `--auth-password` (`BRINE_AUTH_PASSWORD`) | generated | Owner password |
@@ -343,18 +339,18 @@ wrote. See [upgrading and going back](docs/upgrading.md).
 | `--oidc-…` | off | [Sign-in through a provider](docs/sign-in.md#sign-in-through-a-provider) |
 | `--request-timeout` | `30s` | Ordinary requests |
 | `--deploy-timeout` | `30m` | Deploy, teardown and Git commands |
-| `--webhooks-enabled` | off | [Webhooks](docs/webhooks.md), schedules and [alerts](docs/alerts.md) |
+| `--webhooks-enabled` | on, Settings | [Webhooks](docs/webhooks.md), schedules, [alerts](docs/alerts.md) and [starting apps again](docs/reliability.md) |
 | `--webhooks-max-pending` | `10000` | Pending deliveries, 1–100000 |
 | `--webhooks-retention` | `168h` | History kept, 24h–2160h |
 | `--webhooks-allow-private-cidr` | none | Private receiver subnet; repeatable |
-| `--backup-dir` | off | [Snapshots of Brine](docs/control-plane-recovery.md) |
-| `--backup-interval` | `0` (manual) | At least `1m` |
-| `--backup-keep` | none | Required with `--backup-dir`, at least 1 |
+| `--backup-dir` | `<data-dir>/backups` | Folder for [snapshots of Brine](docs/control-plane-recovery.md). `""` turns them off |
+| `--backup-interval` | `24h`, Settings | At least `1m`; `0` is by hand only. With `--backup-dir` and `--backup-keep`, by hand unless set |
+| `--backup-keep` | `7`, Settings | At least 1 |
 | `--restore-drill`, `--restore-drill-dir` | | [Check a snapshot](docs/control-plane-recovery.md#restore-drill), then exit |
 | `--audit-dir` | `<data-dir>/audit` | [Audit log](docs/audit-log.md) folder |
 | `--audit-max-bytes` | 4 MiB | 64 KiB to 32 MiB |
-| `--metrics` | off | `GET /metrics` for [Prometheus](docs/metrics.md) |
-| `--metrics-history-enabled` | off | [Host charts](docs/metrics.md#metrics-history) |
+| `--metrics` | off, Settings | `GET /metrics` for [Prometheus](docs/metrics.md) |
+| `--metrics-history-enabled` | on, Settings | [Host charts](docs/metrics.md#metrics-history) |
 | `--metrics-history-dir` | data folder | Existing folder for the database |
 | `--metrics-history-max-pages` | no limit | Stop recording while the file is at this many 4 KiB pages |
 | `--reset-owner-password` | | New password, then exit (with `--data-dir` only) |

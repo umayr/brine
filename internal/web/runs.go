@@ -104,7 +104,7 @@ func (h *runPages) saveRun(r *http.Request, id string, in runInput) (runs.Run, e
 	if (run.Schedule != nil || old.Schedule != nil) && !auth.CookieAuthenticated(r) {
 		return run, errRunScheduleSession
 	}
-	if run.Schedule != nil && h.Webhooks == nil {
+	if run.Schedule != nil && h.hooks() == nil {
 		return run, runs.Invalid("A schedule needs webhooks to be enabled in the server configuration.")
 	}
 	if len(in.Stacks) > runs.MaxStacks {
@@ -124,7 +124,7 @@ func (h *runPages) saveRun(r *http.Request, id string, in runInput) (runs.Run, e
 		}
 		if run.Schedule != nil {
 			if run.Action == runs.Backup {
-				if t, err := h.Webhooks.BackupTrigger(ctx, m.StackID); err != nil || t == nil {
+				if t, err := h.hooks().BackupTrigger(ctx, m.StackID); err != nil || t == nil {
 					return run, runs.Invalid(st.Name + " has no backup job set up on its Backups tab.")
 				}
 			} else if h.Triggers == nil || h.Triggers.Validate(ctx, webhooks.Trigger{StackID: m.StackID, TargetID: m.TargetID, Action: run.Action}) != nil {

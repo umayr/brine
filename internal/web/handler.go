@@ -28,6 +28,7 @@ import (
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -83,6 +84,9 @@ type Deps struct {
 	Versions *history.History
 	// Metrics serves the Prometheus page.
 	Metrics bool
+	// Switches say which of Webhooks, History, Backup, Metrics and Console.Local
+	// are on now, and Settings saves them. Nil is all that is given.
+	Switches *switches.Switches
 	// File is what the settings file names; nil is none. Started is what
 	// Brine's options have of the settings, for an export.
 	File    *settingsfile.File
@@ -157,9 +161,35 @@ func New(d Deps) (*Handler, error) {
 	}
 	if d.Console != nil && d.Auth.Enabled() {
 		h.console.local = newLocalConsole(*d.Console, d.Agent.Engine())
+		h.console.local.switches = d.Switches
 	}
 	return h, nil
 }
+
+// hooks, history and backup are what is given of each while it is on, and nil
+// while it is off.
+func (h *Handler) hooks() *webhooks.Service {
+	if !h.Switches.On(switches.Webhooks) {
+		return nil
+	}
+	return h.Webhooks
+}
+
+func (h *Handler) history() metricshistory.History {
+	if !h.Switches.On(switches.MetricsHistory) {
+		return nil
+	}
+	return h.History
+}
+
+func (h *Handler) backup() BackupControl {
+	if !h.Switches.On(switches.Backup) {
+		return nil
+	}
+	return h.Backup
+}
+
+func (h *Handler) metricsOn() bool { return h.Metrics && h.Switches.On(switches.Metrics) }
 
 // ParseTemplates parses the page templates, which the first page does otherwise.
 func ParseTemplates() error {

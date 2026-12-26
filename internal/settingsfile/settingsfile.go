@@ -133,9 +133,10 @@ type SecretReference struct {
 }
 
 type Backup struct {
-	Folder *string  `json:"folder"`
-	Every  *Seconds `json:"every"`
-	Keep   *int     `json:"keep"`
+	Enabled *bool    `json:"enabled"`
+	Folder  *string  `json:"folder"`
+	Every   *Seconds `json:"every"`
+	Keep    *int     `json:"keep"`
 }
 
 type Agents struct {

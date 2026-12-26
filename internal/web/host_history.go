@@ -30,10 +30,10 @@ type historyView struct {
 }
 
 func (h *hostPages) historyView() historyView {
-	if h.History == nil {
+	if h.history() == nil {
 		return historyView{}
 	}
-	st := h.History.Status()
+	st := h.history().Status()
 	return historyView{On: true, Recording: st.Recording, Reason: st.Reason}
 }
 
@@ -44,7 +44,7 @@ func (h *hostPages) hostMetricsHistory(w http.ResponseWriter, r *http.Request) {
 	if !h.hostPageAllowed(w, r, id) {
 		return
 	}
-	if h.History == nil {
+	if h.history() == nil {
 		http.Error(w, "Metrics history is off", http.StatusNotFound)
 		return
 	}
@@ -59,9 +59,9 @@ func (h *hostPages) hostMetricsHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	to := time.Now().Truncate(span.step).Add(span.step)
 	from := to.Add(-span.span)
-	status := h.History.Status()
+	status := h.history().Status()
 	body := map[string]any{"from": from.UTC(), "to": to.UTC(), "step_ms": span.step.Milliseconds(), "recording": status.Recording, "reason": status.Reason}
-	points, err := h.History.Read(r.Context(), id, from, to, span.step)
+	points, err := h.history().Read(r.Context(), id, from, to, span.step)
 	if err != nil {
 		body["error"] = "The metrics history cannot be read."
 		points = []metricshistory.Point{}

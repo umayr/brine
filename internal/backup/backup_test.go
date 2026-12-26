@@ -197,7 +197,7 @@ func TestRefusesUnsafeState(t *testing.T) {
 			return filepath.Join(root, "backups")
 		},
 		"destination inside state": func(src *Source, root string) string {
-			return filepath.Join(src.Dirs[0].Path, "backups")
+			return filepath.Join(src.Dirs[0].Path, "snapshots")
 		},
 		"shared destination": func(src *Source, root string) string {
 			shared := filepath.Join(root, "shared")
@@ -238,7 +238,7 @@ func TestScheduleFollowsNewestSnapshot(t *testing.T) {
 	stopped := make(chan struct{})
 	go func() {
 		defer close(stopped)
-		(&Runner{Destination: destination, Keep: 9, Source: src}).Schedule(ctx, 100*time.Millisecond)
+		(&Runner{Destination: destination, Keep: 9, Source: src}).Schedule(ctx, every(100*time.Millisecond))
 	}()
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
@@ -277,7 +277,7 @@ func TestAFailedScheduledSnapshotIsTriedAgainSoon(t *testing.T) {
 			}
 			return func() {}, nil
 		}
-		(&Runner{Destination: destination, Keep: 9, Source: src}).Schedule(ctx, time.Hour)
+		(&Runner{Destination: destination, Keep: 9, Source: src}).Schedule(ctx, every(time.Hour))
 		want := []time.Duration{0, 10 * time.Minute, 30 * time.Minute, 70 * time.Minute, 130 * time.Minute, 190 * time.Minute}
 		if !slices.Equal(tries, want) {
 			t.Errorf("tried after %v, want %v", tries, want)
@@ -431,6 +431,26 @@ func TestBackupLeavesAgentsOut(t *testing.T) {
 	for _, left := range []string{"drafts", "agents.json", ".agents-1", "files.json"} {
 		if _, err := os.Lstat(filepath.Join(target, "data", left)); !os.IsNotExist(err) {
 			t.Errorf("%s was captured: %v", left, err)
+		}
+	}
+}
+
+func every(interval time.Duration) func() (time.Duration, <-chan struct{}) {
+	return func() (time.Duration, <-chan struct{}) { return interval, nil }
+}
+
+// The folder backups go to unless another is named is in the data folder. No
+// snapshot holds it, whether or not it is where this one goes.
+func TestOwnFolderInDataIsAcceptedAndLeftOut(t *testing.T) {
+	src, root := fixture(t)
+	own := filepath.Join(src.Dirs[0].Path, "backups")
+	first, err := Take(context.Background(), own, src)
+	must(t, err)
+	for _, destination := range []string{own, filepath.Join(root, "elsewhere")} {
+		taken, err := Take(context.Background(), destination, src)
+		must(t, err)
+		if _, err := os.Lstat(filepath.Join(destination, taken, filesName, "data", "backups")); !os.IsNotExist(err) {
+			t.Fatal("a snapshot holds the backups", first, err)
 		}
 	}
 }

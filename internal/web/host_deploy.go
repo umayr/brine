@@ -105,10 +105,10 @@ func (h *deployPages) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 // triggerNote adds what deleting the stack does to its schedules and triggers,
 // when it has any or they cannot be read.
 func (h *deployPages) triggerNote(ctx context.Context, w io.Writer, stack *store.Stack) {
-	if h.Webhooks == nil {
+	if h.hooks() == nil {
 		return
 	}
-	triggers, err := h.Webhooks.Triggers(ctx)
+	triggers, err := h.hooks().Triggers(ctx)
 	id := webhooks.StackID(stack.Name, stack.CreatedAt)
 	if err != nil || slices.ContainsFunc(triggers, func(t webhooks.Trigger) bool { return t.StackID == id }) {
 		fmt.Fprint(w, "\nIts schedules and triggers are deleted too.")

@@ -506,7 +506,7 @@ func (h *homePages) dashboardRead(r *http.Request, scope hostScope) dashboardVie
 	rows, _ := h.stacks.stackRows(r, stacks, live.hosts)
 	groups := h.groups.groupsInView(r, scope)
 	v := dashboardView{may: role, Unread: in.StacksUnavailable,
-		Hosts: hostList{Rows: h.hosts.hostRows(r, scope, h.liveAllowed(r), snap.Stacks, in.StacksUnavailable), History: h.History != nil}}
+		Hosts: hostList{Rows: h.hosts.hostRows(r, scope, h.liveAllowed(r), snap.Stacks, in.StacksUnavailable), History: h.history() != nil}}
 	localReading := live.reading && scope.Covers(hostdeploy.LocalHost)
 	var readingNames []string
 	if localReading {

@@ -106,6 +106,7 @@ var routeClasses = map[string]string{
 	"POST /drafts/{id}/discard":             "owner",
 	"GET /settings/files":                   "owner",
 	"POST /settings/files":                  "owner",
+	"POST /settings/switches/{name}":        "owner",
 	"POST /web/stacks/{name}/data":          "owner",
 	"POST /web/stacks/{name}/data/view":     "owner",
 	"POST /web/stacks/{name}/data/download": "owner",

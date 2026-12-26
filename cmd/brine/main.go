@@ -137,15 +137,15 @@ func parseFlags() (*config.Config, *offline, error) {
 	flag.StringVar(&cfg.SettingsFile, "settings", cfg.SettingsFile, "Pkl file of settings, read at startup, that Settings cannot change (default: BRINE_SETTINGS)")
 	flag.StringVar(&cfg.Engine, "engine", cfg.Engine, "container engine: docker or podman")
 	flag.StringVar(&cfg.EngineSocket, "engine-socket", cfg.EngineSocket, "container engine socket/host, e.g. unix:///var/run/docker.sock")
-	flag.BoolVar(&cfg.Console, "console", false, "let the owner open a shell in the containers on Brine's own host. Needs HTTPS (--secure-cookies) or a loopback address")
+	flag.BoolVar(&cfg.Console, "console", false, "let the owner open a shell in the containers on Brine's own host. Needs HTTPS (--secure-cookies) or a loopback address (default: off, switched in Settings)")
 	flag.StringVar(&cfg.SecretProviders, "secret-providers", "", "absolute private operator policy of secret provider connections (Vault KV v2, Infisical, allowlisted files)")
 	flag.StringVar(&cfg.SecretsDir, "secrets-dir", cfg.SecretsDir, "directory on this host where Dill reads secret files")
 	flag.IntVar(&keepImages, "keep-images", keepImages, keepImagesUsage)
 	flag.BoolVar(&cfg.Dev, "dev", false, "dev mode: serve templates and static files from the repository (run from repo root)")
-	flag.BoolVar(&cfg.Metrics, "metrics", false, "serve GET /metrics for Prometheus, to the metrics key")
+	flag.BoolVar(&cfg.Metrics, "metrics", false, "serve GET /metrics for Prometheus, to the metrics key (default: off, switched in Settings)")
 	flag.StringVar(&cfg.AgentImage, "agent-image", "", "Brine image that other hosts run as their agent (default: this version's published image)")
 	registerMetricsHistoryFlags(flag.CommandLine, cfg)
-	flag.BoolVar(&cfg.WebhooksEnabled, "webhooks-enabled", false, "turn on webhooks; their state and key are kept in <data-dir>/webhooks")
+	flag.BoolVar(&cfg.WebhooksEnabled, "webhooks-enabled", false, "webhooks, alerts and starting apps again; --webhooks-enabled=false turns them off (default: on, switched in Settings)")
 	flag.IntVar(&cfg.WebhooksMaxPending, "webhooks-max-pending", 0, "maximum pending webhook deliveries (0: 10000, maximum 100000)")
 	flag.DurationVar(&cfg.WebhooksRetention, "webhooks-retention", 0, "webhook event/delivery retention (0: 168h; range 24h–2160h)")
 	flag.Func("webhooks-allow-private-cidr", "explicit private receiver subnet; repeatable; metadata, loopback and link-local remain forbidden", func(value string) error {
@@ -180,9 +180,9 @@ func parseFlags() (*config.Config, *offline, error) {
 
 	flag.StringVar(&cfg.AuditDir, "audit-dir", "", "absolute directory for the audit log (default: <data-dir>/audit)")
 	flag.Int64Var(&cfg.AuditMaxBytes, "audit-max-bytes", 0, "audit log size limit in bytes (0: 4 MiB; 64 KiB to 32 MiB); the oldest entries are dropped when full")
-	flag.StringVar(&cfg.BackupDir, "backup-dir", "", "opt-in absolute private directory for snapshots of Brine's own state")
-	flag.DurationVar(&cfg.BackupInterval, "backup-interval", 0, "scheduled snapshot interval, at least 1m (0: manual only)")
-	flag.IntVar(&cfg.BackupKeep, "backup-keep", 0, "verified snapshots to retain; required with --backup-dir")
+	flag.StringVar(&cfg.BackupDir, "backup-dir", "", "absolute private directory for snapshots of Brine's own state (default: <data-dir>/backups)")
+	flag.DurationVar(&cfg.BackupInterval, "backup-interval", 0, "scheduled snapshot interval, at least 1m, 0 for manual only (default: 24h, or manual with --backup-dir and --backup-keep)")
+	flag.IntVar(&cfg.BackupKeep, "backup-keep", 0, "verified snapshots to retain (default: 7)")
 	flag.StringVar(&asked.restoreDrill, "restore-drill", "", "restore this snapshot into --restore-drill-dir, load it, report what matched and exit")
 	flag.StringVar(&asked.restoreDrillDir, "restore-drill-dir", "", "new or empty private directory for --restore-drill")
 
@@ -250,7 +250,7 @@ func (o *offline) do(cfg *config.Config) (done bool, err error) {
 
 // serve opens what Brine is made of, and answers until it is told to stop.
 func serve(cfg *config.Config, given map[string]bool) error {
-	cfg.Version = version
+	cfg.Version, cfg.Given = version, given
 	if err := normalizeDataDir(cfg); err != nil {
 		return err
 	}

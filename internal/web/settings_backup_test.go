@@ -91,7 +91,7 @@ func TestBackupPageUnconfigured(t *testing.T) {
 	t.Parallel()
 	hn := newBackupHarness(t, nil)
 	body := hn.do("GET", "/settings/backup", "cookie", false).Body.String()
-	for _, want := range []string{">Off<", "Brine only, not your apps' data.", "--backup-dir", "--backup-keep", "--backup-interval", `aria-current="page">Backup`} {
+	for _, want := range []string{`id="switch-backup"`, "Brine only, not your apps' data.", `aria-current="page">Backup`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}

@@ -3,7 +3,7 @@
 {{define "content"}}
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "alerts")}}<div class="ui-settings-body">
   <div class="ui-head"><h1 class="ui-head-title">Alerts</h1></div>
-  {{if not .On}}{{template "ui/flag" (dict "Label" "Alerts" "Line" "--webhooks-enabled" "Does" "A short message to ntfy, Pushover, Discord, Slack, e-mail or your own address when something needs you.")}}
+  {{if not .On}}{{template "ui/off" (dict "Label" "Alerts")}}
   {{else}}
   {{if .Lost}}{{template "ui/alert" (dict "Level" "wrong" "Text" "An alert was lost" "Why" "It could not be recorded or sent. Brine's log says why." "Role" "alert")}}{{end}}
   {{if not .Available}}{{template "ui/alert" (dict "Level" "unknown" "Text" "Destinations not readable" "Role" "alert")}}

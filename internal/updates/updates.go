@@ -609,7 +609,7 @@ func (c *Checker) publish(ctx context.Context, s Stack, images []Image, r *Resul
 			continue
 		}
 		if err := c.Publish(ctx, s, service.Digest, pinned); err != nil {
-			log.Printf("update event of %s: %v", s.Name, err)
+			notTold(s, err)
 			continue
 		}
 		r.notified(key)
@@ -639,7 +639,7 @@ func (c *Checker) publishVersions(ctx context.Context, s Stack, images []Image, 
 				continue
 			}
 			if err := c.PublishVersion(ctx, s, version); err != nil {
-				log.Printf("update event of %s: %v", s.Name, err)
+				notTold(s, err)
 				continue
 			}
 			r.notified("version " + version)
@@ -677,4 +677,14 @@ func (c *Checker) save() error {
 		return fmt.Errorf("save update checks: %w", err)
 	}
 	return nil
+}
+
+// ErrNobodyToTell is what Publish and PublishVersion answer while nothing takes
+// events. What was found is told once something does.
+var ErrNobodyToTell = errors.New("nothing takes events now")
+
+func notTold(s Stack, err error) {
+	if !errors.Is(err, ErrNobodyToTell) {
+		log.Printf("update event of %s: %v", s.Name, err)
+	}
 }

@@ -16,16 +16,10 @@ async function open(page, base) {
 const history = page => page.getByRole('table', { name: 'Backup history, newest first' });
 const nowButton = page => page.getByRole('button', { name: 'Back up now', exact: true });
 
-test('Backup is off: the switch opens to the flags, no fabricated data or button', async ({ page }) => {
+test('Backup is off: the switch says so, with no fabricated data or button', async ({ page }) => {
   await open(page, off);
   await expect(page.locator('main')).toContainText("Brine only, not your apps' data.");
-  const lines = page.locator('#backups-off');
-  await expect(lines).toBeHidden();
-  await page.getByRole('button', { name: 'Backups: Off' }).press('Enter');
-  await expect(lines).toBeVisible();
-  await expect(lines).toContainText('--backup-dir');
-  await expect(lines).toContainText('--backup-keep');
-  await expect(lines.getByRole('button', { name: 'Copy the options' })).toBeVisible();
+  await expect(page.locator('#switch-backup')).not.toBeChecked();
   await expect(nowButton(page)).toHaveCount(0);
   await expect(page.locator('main .ui-state')).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Backup' })).toHaveAttribute('aria-current', 'page');

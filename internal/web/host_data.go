@@ -307,12 +307,12 @@ func (h *deployPages) redeploys(ctx context.Context, stack *store.Stack, rec *ho
 // over what a go back or a restore runs: "yes", "" for none, or "unknown" when
 // the triggers cannot be read.
 func (h *deployPages) deployTriggers(ctx context.Context, stack *store.Stack) string {
-	if h.Webhooks == nil {
+	if h.hooks() == nil {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	triggers, err := h.Webhooks.Triggers(ctx)
+	triggers, err := h.hooks().Triggers(ctx)
 	if err != nil {
 		return "unknown"
 	}

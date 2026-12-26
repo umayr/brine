@@ -3,7 +3,7 @@
 A stack can name one of its **manual jobs** as its backup. Brine runs it daily
 and on **Back up now** and records how it ended. This is not
 [Brine's own backup](control-plane-recovery.md) or
-[snapshots](snapshots.md). Needs `--webhooks-enabled`.
+[snapshots](snapshots.md). Needs [webhooks](webhooks.md) on.
 
 **A success means only that the command reported success.** Brine restores and
 tests nothing and does not know where the data is.

@@ -20,6 +20,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/switches"
 )
 
 // consolePages open a shell in a container.
@@ -51,6 +52,8 @@ const (
 // has its own permission. secure is whether Brine is served over HTTPS.
 type localConsole struct {
 	local, secure bool
+	// switches say whether local is on now.
+	switches *switches.Switches
 	// idle closes a console with nothing typed or printed for this long. A
 	// test sets a shorter one before the server starts.
 	idle     time.Duration
@@ -69,6 +72,26 @@ type Console struct {
 func newLocalConsole(c Console, eng engine.Engine) *localConsole {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &localConsole{local: c.Local && engine.Offers[engine.ContainerConsoleOpener](eng), secure: c.Secure, idle: agentapi.ConsoleIdle, ctx: ctx, stop: cancel}
+}
+
+// here is whether there are consoles on Brine's own machine now.
+func (c *localConsole) here() bool { return c != nil && c.local && c.switches.On(switches.Console) }
+
+// whileHere calls end once the console on this machine is switched off, unless
+// ctx ends first.
+func (c *localConsole) whileHere(ctx context.Context, end func()) {
+	for {
+		changed := c.switches.Changed()
+		if !c.here() {
+			end()
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-changed:
+		}
+	}
 }
 
 // CloseLocalConsole cancels hijacked attachments, which HTTP shutdown does not manage.
@@ -116,7 +139,7 @@ func (h *consolePages) consoleShown(r *http.Request, host string) bool {
 		return false
 	}
 	if host == "" {
-		return h.local.local
+		return h.local.here()
 	}
 	if h.fleet == nil {
 		return false
@@ -126,7 +149,7 @@ func (h *consolePages) consoleShown(r *http.Request, host string) bool {
 }
 
 func (h *consolePages) consoleLaunch(w http.ResponseWriter, r *http.Request) {
-	if !h.local.local {
+	if !h.local.here() {
 		http.NotFound(w, r)
 		return
 	}
@@ -186,12 +209,16 @@ func requestConsoleTicket(r *http.Request) string {
 }
 
 func (h *consolePages) consoleAttach(w http.ResponseWriter, r *http.Request) {
-	if !h.local.local {
+	if !h.local.here() {
 		http.NotFound(w, r)
 		return
 	}
 	id := chi.URLParam(r, "id")
-	h.attachConsole(w, r, id, id, "local console", func(ctx context.Context) (io.ReadWriteCloser, error) {
+	// Switching it off ends the consoles that are open.
+	ctx, end := context.WithCancel(r.Context())
+	defer end()
+	go h.local.whileHere(ctx, end)
+	h.attachConsole(w, r.WithContext(ctx), id, id, "local console", func(ctx context.Context) (io.ReadWriteCloser, error) {
 		opener, ok := h.Agent.Engine().(engine.ContainerConsoleOpener)
 		if !ok {
 			return nil, errors.New("no console")

@@ -28,6 +28,11 @@ func whole(t testing.TB, d Deps) Deps {
 	if !filepath.IsAbs(d.Config.DataDir) {
 		d.Config.DataDir = t.TempDir()
 	}
+	// A test says which features are on, as options would: see withSwitches for
+	// one that leaves them to Settings.
+	if d.Config.Given == nil {
+		d.Config.Given = map[string]bool{"webhooks-enabled": true, "metrics-history-enabled": true, "metrics": true, "console": true, "backup-dir": true}
+	}
 	if d.Config.BackupDir != "" {
 		d.Config.BackupKeep = max(d.Config.BackupKeep, 1)
 	}

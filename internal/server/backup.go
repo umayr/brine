@@ -13,6 +13,7 @@ import (
 
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/metricshistory"
+	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -101,6 +102,11 @@ func (s *Server) lockStacksForBackup(ctx context.Context) (func(), error) {
 // backupRoutes exposes the manual trigger and outcome history to the owner.
 // Member sessions and scoped keys are refused by authentication middleware.
 func (s *Server) backupRoutes(w http.ResponseWriter, r *http.Request) {
+	// Off is as without it.
+	if !s.on(switches.Backup) {
+		http.NotFound(w, r)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	reply := func(status int, body any) {
 		w.Header().Set("Content-Type", "application/json")
@@ -128,14 +134,24 @@ func (s *Server) backupRoutes(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// openBackups makes what takes snapshots of Brine's own state, where that is on. It
-// comes after every store there is to snapshot.
+// openBackups makes what takes snapshots of Brine's own state, where that is on or
+// can be switched on. It comes after every store there is to snapshot.
 func (s *Server) openBackups() {
-	if s.Config.BackupDir == "" {
+	if s.switches.State(switches.Backup).Unavailable {
 		return
 	}
-	s.backup = &backup.Runner{Destination: s.Config.BackupDir, Keep: s.Config.BackupKeep, Source: s.backupSource(), Done: s.alertBackup}
+	s.backup = &backup.Runner{Destination: s.Config.BackupFolder(), Retain: s.switches.Retain, Source: s.backupSource(), Done: s.alertBackup}
 	s.backup.Source.Version = s.Config.Version
+}
+
+// nextBackup is how long there is between scheduled backups now, 0 for none, and
+// when to ask again.
+func (s *Server) nextBackup() (time.Duration, <-chan struct{}) {
+	changed := s.switches.Changed()
+	if !s.on(switches.Backup) {
+		return 0, changed
+	}
+	return s.switches.Schedule().Every, changed
 }
 
 // webBackup lets the Backup settings page read and start snapshots through the
@@ -143,7 +159,9 @@ func (s *Server) openBackups() {
 type webBackup struct{ s *Server }
 
 func (b webBackup) Settings() web.BackupSettings {
-	return web.BackupSettings{Destination: b.s.backup.Destination, Keep: b.s.backup.Keep, Interval: b.s.Config.BackupInterval}
+	now := b.s.switches.Schedule()
+	return web.BackupSettings{Destination: b.s.backup.Destination, Keep: now.Keep, Interval: now.Every,
+		SameDisk: b.s.Config.BackupDir == ""}
 }
 func (b webBackup) History() ([]backup.Record, error) { return backup.History(b.s.backup.Destination) }
 func (b webBackup) Run(trigger string) (backup.Record, error) {

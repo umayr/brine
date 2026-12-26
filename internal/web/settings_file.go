@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/destinations"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/settingsfile"
+	"github.com/umayr/brine/internal/switches"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -145,16 +146,17 @@ func (h *settingsPages) presentSettings(ctx context.Context) (*settingsfile.File
 	if n := h.Auth.TokenDays(); n != auth.DefaultTokenDays {
 		f.Tokens.EndAfter = days(n)
 	}
+	h.presentSwitches(f)
 	if h.History != nil {
 		if n := h.History.Status().KeepDays; n > 0 {
 			f.MetricsHistory.Keep = days(n)
 		}
 	}
-	if h.Webhooks == nil {
+	if h.hooks() == nil {
 		return f, nil
 	}
 
-	kept, err := h.Webhooks.Reliability(ctx)
+	kept, err := h.hooks().Reliability(ctx)
 	if err != nil {
 		return nil, errors.New("the reliability settings cannot be read")
 	}
@@ -168,6 +170,28 @@ func (h *settingsPages) presentSettings(ctx context.Context) (*settingsfile.File
 		f.Reliability.UnhealthyFor = minutes(kept.Minutes)
 	}
 	return f, h.exportAlerts(ctx, f)
+}
+
+// presentSwitches puts in f the switches that differ from the defaults.
+func (h *settingsPages) presentSwitches(f *settingsfile.File) {
+	if h.Switches == nil {
+		return
+	}
+	differs := func(name switches.Name) *bool { return changed(h.Switches.On(name), switches.Default(name)) }
+	f.Webhooks, f.MetricsHistory.Enabled = differs(switches.Webhooks), differs(switches.MetricsHistory)
+	f.Metrics, f.Console = differs(switches.Metrics), differs(switches.Console)
+	now := h.Switches.Schedule()
+	f.Backup.Enabled, f.Backup.Keep, f.Backup.Every = differs(switches.Backup), changed(now.Keep, switches.DefaultKeep), nil
+	// A folder and a number to keep in a file are by hand only unless it also
+	// says how often.
+	every := switches.DefaultEvery
+	if f.Backup.Folder != nil && f.Backup.Keep != nil {
+		every = 0
+	}
+	if now.Every != every {
+		seconds := settingsfile.Seconds(now.Every.Seconds())
+		f.Backup.Every = &seconds
+	}
 }
 
 func exportedDestination(d destinations.Destination) settingsfile.Destination {
@@ -190,7 +214,7 @@ func exportedDestination(d destinations.Destination) settingsfile.Destination {
 }
 
 func (h *settingsPages) exportAlerts(ctx context.Context, f *settingsfile.File) error {
-	list, err := h.Webhooks.AlertDestinations(ctx)
+	list, err := h.hooks().AlertDestinations(ctx)
 	if err != nil {
 		return errors.New("the alert destinations cannot be read")
 	}

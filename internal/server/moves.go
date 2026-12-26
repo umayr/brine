@@ -35,7 +35,7 @@ func (w moveWork) Tell(m moves.Move, step moves.Step, why *moves.Reason) {
 		e.Result, e.Status, e.Options = audit.ResultInvalid, http.StatusConflict, []string{why.Code}
 	}
 	w.s.audit.Record(e)
-	if why == nil || w.s.webhooks == nil {
+	if why == nil || w.s.hooks() == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

@@ -3,8 +3,8 @@
 {{define "content"}}
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "webhooks")}}<div class="ui-settings-body">
  <div class="ui-head"><h1 class="ui-head-title">Webhooks</h1>{{if .On}}<span class="ui-head-spacer"></span><button class="ui-button ui-button-outline" id="hooks-refresh" type="button">Refresh</button>{{end}}</div>
- {{if not .On}}{{template "ui/flag" (dict "Label" "Webhooks" "Line" "--webhooks-enabled" "Does" "Sends Brine's events to your own address, and lets a signed request or a daily time start an action on a stack.")}}
- {{else}}
+ {{template "ui/switch" (dict "S" .Switch "Label" "Webhooks, alerts and starting apps again" "Weakens" "off" "Help" "Sends Brine's events to your own address and alerts you, lets a signed request or a daily time start an action on a stack, and starts an app again when it is in trouble.")}}
+ {{if .On}}
  <noscript><p class="ui-note">This page needs JavaScript.</p></noscript>
  <nav class="hooks-tabs" id="hooks-tabs" aria-label="Webhook sections"><a href="#outgoing">Outgoing</a><a href="#incoming">Incoming</a><a href="#deliveries">Deliveries</a></nav>
  <div id="hooks-health"></div>

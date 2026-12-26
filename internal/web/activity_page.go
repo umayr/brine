@@ -57,9 +57,9 @@ func (h *activityPages) readActivity(ctx context.Context, now time.Time) activit
 	}
 
 	// Incoming webhook requests (newest 200 as kept by the webhook store).
-	if h.Webhooks == nil {
+	if h.hooks() == nil {
 		add(srcWebhooks, "Webhook requests", "off", "Webhooks are not configured.", nil)
-	} else if reqs, err := h.Webhooks.Requests(ctx, ""); err != nil {
+	} else if reqs, err := h.hooks().Requests(ctx, ""); err != nil {
 		add(srcWebhooks, "Webhook requests", "unavailable", "The webhook request store could not be read.", nil)
 	} else {
 		names := activityNames{HostNames: h.hostName}

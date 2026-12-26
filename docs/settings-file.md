@@ -27,7 +27,7 @@ groups {
   }
 }
 
-webhooks = true
+metrics = true
 
 alerts {
   ["phone"] {
@@ -51,7 +51,23 @@ read or has a mistake stops the start, and the message names the line.
   place of a saved one of the same name. What the file cannot name of it stays: a
   group's note and update rule, and which stacks an alert is about.
 - An option on the command line wins over the file.
-- **Settings → General → Export** writes the present settings as such a file.
+- **Settings → General → Export** writes the present settings as such a file. Of
+  the switches below it writes those that differ from the default.
+
+## Switches
+
+An option wins over the file, the file over what was saved in Settings, and that
+over the default.
+
+| Setting | Default |
+| --- | --- |
+| `webhooks` (with alerts and starting apps again) | on |
+| `metricsHistory.enabled` | on |
+| `backup.enabled`, `every`, `keep` | on, `24.h`, 7 |
+| `metrics` (the Prometheus page) | off |
+| `console` (on Brine's own host) | off |
+
+`backup.folder` with `keep` and no `every` backs up by hand only.
 
 ## Secrets
 
@@ -75,7 +91,7 @@ where there is none.
 `groups`, `alerts`, `destinations` (backups of stacks), `backup` (Brine's own),
 `agents`, `tokens`, `metricsHistory`, `metrics`, `webhooks`, `console` and
 `signIn`. Pkl's own `pkl eval` does not know `brine:settings`; `brine` does.
-Alerts and reliability need `webhooks`.
+Alerts and reliability need `webhooks` on.
 
 ## What it cannot set
 

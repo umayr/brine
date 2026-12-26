@@ -37,7 +37,12 @@ type Config struct {
 	// Metrics serves GET /metrics for Prometheus.
 	Metrics bool
 
-	// Restart-only metrics history settings. These are not write authorization.
+	// Given are the options on the command line, by flag name.
+	Given map[string]bool
+
+	// MetricsHistoryEnabled, like Metrics, Console, WebhooksEnabled and the
+	// backup settings below, is what an option or the settings file sets. Where
+	// neither does, Settings decides (see internal/switches).
 	MetricsHistoryEnabled  bool
 	MetricsHistoryDir      string
 	MetricsHistoryMaxPages int

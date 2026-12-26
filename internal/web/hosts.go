@@ -399,7 +399,7 @@ func (h *hostPages) hostsList(w http.ResponseWriter, r *http.Request) {
 	}
 	stacks, err := h.Stacks.List()
 	data := &hostsListData{pageData: h.head(r, "hosts"), PairingOff: h.pairingOffReason(), LoopbackOnly: h.LoopbackOnly,
-		Hosts: hostList{Rows: h.hostRows(r, scope, signIn, stacks, err != nil), Full: true, History: h.History != nil}}
+		Hosts: hostList{Rows: h.hostRows(r, scope, signIn, stacks, err != nil), Full: true, History: h.history() != nil}}
 	data.Headline, data.Reading = hostsHeadline(data.Hosts.Rows), data.Hosts.reading()
 	h.render(w, "hosts/index.html", data)
 }

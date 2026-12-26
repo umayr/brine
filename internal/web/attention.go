@@ -208,6 +208,8 @@ type attentionInput struct {
 	Alerts            []webhooks.AlertDestination
 	AlertsUnavailable bool
 	AlertsLost        bool
+	// SwitchesDamaged says the saved switches cannot be used; for the owner only.
+	SwitchesDamaged bool
 	// Observing says alerts are made of the containers of each host.
 	Observing bool
 
@@ -384,6 +386,9 @@ func buildAttention(in attentionInput) []attentionItem {
 			item.Reason = "No delivery detail was recorded."
 		}
 		add(item)
+	}
+	if in.SwitchesDamaged {
+		add(attentionItem{Sev: attentionUnknown, Title: "Settings", Kind: "Switches unreadable", Reason: "switches.json cannot be used, so webhooks, the console and the Prometheus page are off and no backup is removed.", Href: "/settings/general", Action: "Open", At: in.Now})
 	}
 	if in.AlertsLost {
 		add(attentionItem{Sev: attentionUnknown, Title: "Alerts", Kind: "An alert was lost", Reason: "An alert could not be recorded or sent. Check Brine's log.", Href: "/settings/alerts", Action: "Open", At: in.Now})
@@ -871,24 +876,25 @@ func (h *homePages) readAttention(r *http.Request, reading ...string) attentionS
 				noted, unreadable := h.readNoted(snap.Stacks)
 				in.Noted, in.DeploysUnavailable = noted, in.DeploysUnavailable || unreadable
 			}
-			if h.Webhooks != nil && auth.IsAccount(r) {
-				in.Triggers, err = h.Webhooks.Triggers(r.Context())
+			if h.hooks() != nil && auth.IsAccount(r) {
+				in.Triggers, err = h.hooks().Triggers(r.Context())
 				in.TriggersUnavailable = err != nil
 				in.StackBackupsUnavailable = err != nil && !in.StacksUnavailable
 				if err == nil {
 					in.StackBackups, in.StackBackupsUnavailable = h.backups.readStackBackups(r.Context(), snap.Stacks, in.Triggers)
 				}
-				in.Automation = h.Webhooks.Health()
-				in.Alerts, err = h.Webhooks.AlertDestinations(r.Context())
+				in.Automation = h.hooks().Health()
+				in.Alerts, err = h.hooks().AlertDestinations(r.Context())
 				in.AlertsUnavailable = err != nil
-				in.AlertsLost = h.Webhooks.AlertsLost()
+				in.AlertsLost = h.hooks().AlertsLost()
 				in.Observing = true
 			}
 		}
 	}
-	if h.Backup != nil {
-		in.BackupInterval = h.Backup.Settings().Interval
-		in.Backups, err = h.Backup.History()
+	in.SwitchesDamaged = auth.IsOwner(r) && h.Switches.Damaged() != nil
+	if h.backup() != nil {
+		in.BackupInterval = h.backup().Settings().Interval
+		in.Backups, err = h.backup().History()
 		in.BackupsUnavailable = err != nil
 		if err != nil {
 			in.Backups = nil
@@ -901,11 +907,11 @@ func (h *homePages) readAttention(r *http.Request, reading ...string) attentionS
 		st := h.Audit.Status()
 		in.Audit = &st
 	}
-	if h.Webhooks != nil {
-		endpoints, err := h.Webhooks.Endpoints(r.Context())
+	if h.hooks() != nil {
+		endpoints, err := h.hooks().Endpoints(r.Context())
 		var deliveries []webhooks.Delivery
 		if err == nil {
-			deliveries, err = h.Webhooks.Deliveries(r.Context(), "")
+			deliveries, err = h.hooks().Deliveries(r.Context(), "")
 		}
 		if err != nil {
 			in.HooksUnavailable = true

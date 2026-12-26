@@ -25,11 +25,18 @@ func observeMetadata(stacks *store.FSStore) webhooks.MetadataObservationFunc {
 	}
 }
 
-func journalMetadata(ctx context.Context, stacks *store.FSStore, svc *webhooks.Service) error {
-	if e := svc.ReconcileMetadata(ctx); e != nil {
-		return e
+// journalMetadata has every change of a stack told to the webhooks while they
+// are on.
+func journalMetadata(ctx context.Context, stacks *store.FSStore, svc *webhooks.Service, on func() bool) error {
+	if on() {
+		if e := svc.ReconcileMetadata(ctx); e != nil {
+			return e
+		}
 	}
 	stacks.SetMetadataObserver(func(change store.MetadataChange) (store.MetadataCommit, error) {
+		if !on() {
+			return store.MetadataCommit{}, nil
+		}
 		st := change.After
 		if st == nil {
 			st = change.Before

@@ -2,21 +2,32 @@
 {{define "title"}}Backup — Brine{{end}}
 {{define "content"}}
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "backup")}}<div class="ui-settings-body">
-  <div class="ui-head"><h1 class="ui-head-title">Backup</h1>{{if .Configured}}<span class="ui-head-spacer"></span>
+  <div class="ui-head"><h1 class="ui-head-title">Backup</h1>{{if and .Configured .Switch.On}}<span class="ui-head-spacer"></span>
     <form method="post" action="/settings/backup/run" hx-post="/settings/backup/run" hx-target="#backup-result" hx-swap="innerHTML" hx-disabled-elt="find button">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       <button class="ui-button ui-button-primary" type="submit" data-palette-action="Back up now"{{if not .CanRun}} disabled aria-describedby="backup-disabled"{{end}}>Back up now</button>
     </form>{{end}}</div>
   <p>Brine only, not your apps' data.</p>
-  {{if not .Configured}}
-  {{template "ui/flag" (dict "Label" "Backups" "Line" "--backup-dir /srv/brine-backups --backup-keep 7 --backup-interval 24h" "Does" "Snapshots of Brine's own state: stacks, history, hosts and keys. The folder is an absolute path that only Brine can read. Without an interval, a backup runs only when it is started here or through the API.")}}
-  {{else}}
+  <form class="set-switch" method="post" action="/settings/switches/backup" aria-label="Backups" data-weakens="off">
+    <input type="hidden" name="_csrf" value="{{.Switch.CSRF}}">
+    {{template "ui/switch-row" (dict "S" .Switch "Label" "Backups" "Help" "Snapshots of Brine's own state: stacks, history, hosts and keys.")}}
+    {{if and .Configured .Switch.May}}<details class="set-schedule"{{if .Switch.Error}} open{{end}}><summary>Schedule</summary>
+      {{template "ui/row" (dict "For" "backup-every" "Label" "How often")}}
+      <select class="ui-input" id="backup-every" name="every"{{if .EveryBy}} disabled{{end}}>{{range .Every}}<option value="{{.Value}}"{{if .Now}} selected{{end}}>{{.Label}}</option>{{end}}</select>{{template "set-by" .EveryBy}}
+      {{template "ui/row-end"}}
+      {{template "ui/row" (dict "For" "backup-keep" "Label" "Snapshots kept")}}
+      <input class="ui-input set-number" id="backup-keep" name="keep" type="number" min="1" max="1000" value="{{.Settings.Keep}}"{{if .KeepBy}} disabled{{end}}>{{template "set-by" .KeepBy}}
+      {{template "ui/row-end"}}
+    </details>{{end}}
+    {{template "ui/switch-end" (dict "S" .Switch "Save" (or (not .Switch.Fixed) (and .Configured (or (not .EveryBy) (not .KeepBy)))))}}
+  </form>
+  {{if and .Configured (or .Switch.On .Rows .Unavailable)}}
   {{if not .CanRun}}<p class="ui-note" id="backup-disabled">{{.DisabledReason}}</p>{{end}}
   <div id="backup-result" role="status" aria-live="polite">{{with .Outcome}}<div id="backup-outcome">{{if eq .Tone "ok"}}{{template "ui/okline" (printf "%s. %s" .Title .Text)}}{{else}}{{template "ui/alert-open" (dict "Level" (noticeLevel .Tone .Title))}}<b>{{.Title}}</b>{{template "ui/alert-more"}}<p>{{.Text}}</p>{{template "ui/alert-end"}}{{end}}</div>{{end}}</div>
   <dl class="ui-rows">
-    <div><dt>Folder</dt><dd><code>{{.Settings.Destination}}</code>{{if and .File.Backup.Folder (not (index .File.Options "--backup-dir"))}} {{template "ui/by-file"}}{{end}}</dd></div>
-    <div><dt>Runs</dt><dd>{{.Schedule}}{{if and .File.Backup.Every (not (index .File.Options "--backup-interval"))}} {{template "ui/by-file"}}{{end}}</dd></div>
-    <div><dt>Keeps</dt><dd>{{.Settings.Keep}} snapshot{{if ne .Settings.Keep 1}}s{{end}}{{if and .File.Backup.Keep (not (index .File.Options "--backup-keep"))}} {{template "ui/by-file"}}{{end}}</dd></div>
+    <div><dt>Folder</dt><dd><code>{{.Settings.Destination}}</code> {{template "set-by" .FolderBy}}{{if .Settings.SameDisk}} On the same disk as Brine's data.{{end}}</dd></div>
+    <div><dt>Runs</dt><dd>{{.Schedule}} {{template "set-by" .EveryBy}}</dd></div>
+    <div><dt>Keeps</dt><dd>{{.Settings.Keep}} snapshot{{if ne .Settings.Keep 1}}s{{end}} {{template "set-by" .KeepBy}}</dd></div>
   </dl>
   <h2 class="ui-section-title">History</h2>
   {{if .Unavailable}}

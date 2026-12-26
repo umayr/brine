@@ -107,7 +107,7 @@ func TestReliabilityNeedsWebhooks(t *testing.T) {
 	if w := r.post("/settings/reliability", url.Values{"minutes": {"5"}}); w.Code < 300 {
 		t.Errorf("all stacks: %d", w.Code)
 	}
-	if w := r.post("/web/stacks/web/reliability", nil); !strings.Contains(w.Body.String(), "not started with --webhooks-enabled") {
+	if w := r.post("/web/stacks/web/reliability", nil); !strings.Contains(w.Body.String(), "webhooks are off") {
 		t.Errorf("one stack: %s", w.Body.String())
 	}
 }

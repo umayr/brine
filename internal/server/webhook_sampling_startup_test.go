@@ -30,6 +30,10 @@ func TestProductionWebhookStartupStartsAndJoinsRuntimeSampling(t *testing.T) {
 	d := webhookDeps(t)
 	d.Agent = agent.NewLocalAgent(runtime, runner)
 	s := newServer(t, d)
+	// With nothing set up and no stack to start again, nothing is sampled.
+	if _, e := s.Stacks.Create("app", ""); e != nil {
+		t.Fatal(e)
+	}
 	s.workWebhooks()
 	select {
 	case <-runtime.called:
