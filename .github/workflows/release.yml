@@ -166,7 +166,7 @@ jobs:
             echo "Checking $platform Dill $VERSION"
             test "$(docker run --rm --platform "$platform" --entrypoint dill "$image" version)" = "$VERSION"
             echo "Checking $platform writes the schema that this release publishes"
-            test "$(docker run --rm --platform "$platform" "$image" --print-schema)" = "package://pkg.ushd.ca/dill@${VERSION#v}#/dill.pkl"
+            test "$(docker run --rm --platform "$platform" "$image" --print-schema)" = "dill:schema@${VERSION#v}"
             echo "Checking $platform Pkl $pkl_version"
             output=$(docker run --rm --platform "$platform" --entrypoint pkl "$image" --version)
             [[ "$output" == "Pkl $pkl_version "* ]]
