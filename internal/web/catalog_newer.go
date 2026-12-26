@@ -437,11 +437,7 @@ func (h *catalogPages) recipeAccept(w http.ResponseWriter, r *http.Request) {
 	// A browser sends CRLF for each newline.
 	answers, problems := app.Answer("", func(input string) string { return strings.ReplaceAll(r.PostForm.Get("input_"+input), "\r\n", "\n") }, true)
 	if len(problems) > 0 {
-		said := make([]string, len(problems))
-		for i, p := range problems {
-			said[i] = p.String()
-		}
-		again("Nothing was changed.", said...)
+		again("Nothing was changed.", inWords(problems)...)
 		return
 	}
 	defer func() {

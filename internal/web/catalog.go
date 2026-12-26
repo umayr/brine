@@ -376,11 +376,7 @@ func (h *catalogPages) apiCatalogCreate(w http.ResponseWriter, r *http.Request) 
 	switch {
 	case !ok:
 	case len(problems) > 0:
-		said := make([]string, len(problems))
-		for i, p := range problems {
-			said[i] = p.String()
-		}
-		fail(http.StatusBadRequest, "no stack was made", said)
+		fail(http.StatusBadRequest, "no stack was made", inWords(problems))
 	default:
 		writeCatalogJSON(w, http.StatusCreated, made)
 	}

@@ -210,16 +210,13 @@ func shown(s string, limit int) bool {
 	})
 }
 
-var (
-	inputName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
-	iconName  = inputName
-)
+var inputName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 
 func (a App) check() error {
 	if a.Name == "" || !shown(a.Name, maxName) || !shown(a.About, maxAbout) {
 		return fmt.Errorf("name (up to %d characters) and about (up to %d) must be one line", maxName, maxAbout)
 	}
-	if a.Icon != "" && !iconName.MatchString(a.Icon) {
+	if a.Icon != "" && !inputName.MatchString(a.Icon) {
 		return errors.New("icon must be the name of one of Brine's icons, such as film")
 	}
 	if a.Website != "" && (!shown(a.Website, maxAbout) || !webAddress(a.Website)) {

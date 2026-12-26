@@ -90,15 +90,15 @@ func engineHelpFor(kind, socket string, local, contained bool, dial error) engin
 
 // startEngine is the command that starts the engine of a socket.
 func startEngine(kind, socket string) string {
-	switch {
-	case runtime.GOOS == "darwin" && kind == "podman":
-		return "podman machine start"
-	case runtime.GOOS == "darwin":
-		return "open -a Docker"
-	case kind != "podman":
-		return "sudo systemctl start docker"
-	case strings.HasPrefix(socket, "/run/user/"):
-		return "systemctl --user start podman.socket"
+	unit, mac := "docker", "open -a Docker"
+	if kind == "podman" {
+		unit, mac = "podman.socket", "podman machine start"
 	}
-	return "sudo systemctl start podman.socket"
+	switch {
+	case runtime.GOOS == "darwin":
+		return mac
+	case strings.HasPrefix(socket, "/run/user/"):
+		return "systemctl --user start " + unit
+	}
+	return "sudo systemctl start " + unit
 }

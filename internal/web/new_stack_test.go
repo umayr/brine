@@ -92,3 +92,24 @@ func TestNoEngine(t *testing.T) {
 		}
 	}
 }
+
+// Another's catalog may label its inputs as it likes.
+func TestAppFormNamesWhatItKeepsClosed(t *testing.T) {
+	var form appForm
+	for _, label := range []string{"Port", "SMTP host", ", odd", "Élan", "É"} {
+		form.More = append(form.More, newAppField("app", catalog.Input{Name: "x", Label: label}, ""))
+	}
+	for shown, want := range map[int]string{2: "Name, port, SMTP host", 5: "Name, port, SMTP host and 3 more"} {
+		if got := (appForm{More: form.More[:shown]}).MoreLabel(); got != want {
+			t.Errorf("%d: got %q, want %q", shown, got, want)
+		}
+	}
+	for i, want := range []string{"Name, , odd", "Name, élan", "Name, é"} {
+		if got := (appForm{More: form.More[2+i : 3+i]}).MoreLabel(); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	if field := newAppField("app", catalog.Input{Label: "Admin password, at least 6 characters"}, ""); field.Label != "Admin password" || field.Help != "At least 6 characters." {
+		t.Errorf("got %+v", field)
+	}
+}

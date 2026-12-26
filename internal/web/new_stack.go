@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/umayr/brine/internal/audit"
@@ -225,6 +226,9 @@ type appField struct {
 func newAppField(form string, in catalog.Input, value string) appField {
 	// What a label says after its name is help.
 	label, help, _ := strings.Cut(in.Label, ", ")
+	if label == "" {
+		label, help = in.Label, ""
+	}
 	if in.Generate {
 		help = "Leave empty and Brine makes one up. It is not shown."
 	} else if help != "" {
@@ -238,12 +242,21 @@ func (f appForm) MoreLabel() string {
 	const shown = 3
 	names := []string{"Name"}
 	for _, field := range f.More {
-		names = append(names, strings.ToLower(field.Label[:1])+field.Label[1:])
+		names = append(names, midSentence(field.Label))
 	}
 	if len(names) > shown {
 		return strings.Join(names[:shown], ", ") + " and " + fmt.Sprint(len(names)-shown) + " more"
 	}
 	return strings.Join(names, ", ")
+}
+
+// midSentence is a label without its capital, but for one such as "SMTP host".
+func midSentence(label string) string {
+	first, size := utf8.DecodeRuneInString(label)
+	if next, _ := utf8.DecodeRuneInString(label[size:]); unicode.IsUpper(next) {
+		return label
+	}
+	return string(unicode.ToLower(first)) + label[size:]
 }
 
 // freeName is a stack name nothing has yet: the app's own, else with a number.
@@ -269,6 +282,15 @@ func (p entryProblem) String() string {
 		return p.Why
 	}
 	return p.Label + ": " + p.Why
+}
+
+// inWords is each problem as one line, for an answer that is not a form.
+func inWords[P fmt.Stringer](problems []P) []string {
+	said := make([]string, len(problems))
+	for i, p := range problems {
+		said[i] = p.String()
+	}
+	return said
 }
 
 // Words is the problem said beside its entry.
