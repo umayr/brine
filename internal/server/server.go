@@ -36,6 +36,7 @@ import (
 	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/settingsfile"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
@@ -51,6 +52,8 @@ type Deps struct {
 	Auth    *auth.Authenticator
 	// Hosts are Brine's own agent and the paired hosts, each where there is one.
 	Hosts *deploys.Hosts
+	// Settings is what the settings file names; nil is none.
+	Settings *settingsfile.File
 
 	// Pairing adds and removes paired hosts, and Links takes their agents'
 	// connections. PairingOff says why no host can be paired, one sentence that the
@@ -83,6 +86,7 @@ type Server struct {
 	groups         *groups.Service
 	runs           *runs.Service
 	moves          *moves.Service
+	destinations   *destinations.Store
 	agents         *agents.Server // what agents may do; see propose.go
 
 	// Each of these is nil while its flag is off.
@@ -111,6 +115,9 @@ func New(d Deps) (_ *Server, err error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}
+	if d.Settings == nil {
+		d.Settings = &settingsfile.File{}
+	}
 	s := &Server{
 		Deps: d, workers: newWorkers(),
 		audit:          audit.Open(cfg.EffectiveAuditDir(), cfg.AuditMaxBytes),
@@ -135,11 +142,15 @@ func New(d Deps) (_ *Server, err error) {
 	s.runs = runs.Open(filepath.Join(cfg.DataDir, "runs.json"), runSteps{s})
 	s.moves = moves.Open(filepath.Join(cfg.DataDir, "moves"), moveWork{deploys.MoveWork{Deploys: s.deploys}, s})
 	s.agents = s.openAgents()
+	s.destinations = destinations.Open(cfg.DataDir)
 	if err := s.openWebhooks(); err != nil {
 		return nil, err
 	}
 	s.openMetricsHistory()
 	s.openBackups()
+	if err := s.applySettingsFile(); err != nil {
+		return nil, err
+	}
 	return s, s.route()
 }
 
@@ -161,7 +172,7 @@ func (s *Server) route() error {
 	timeouts := httpx.Timeouts{Default: cfg.RequestTimeout, Lifecycle: cfg.DeployTimeout + time.Minute}
 	pages := web.Deps{
 		Agent: s.Agent, Stacks: s.Stacks, Recipes: s.Recipes, Git: s.Git, Auth: authn, Audit: s.audit, Deploys: s.deploys, Secrets: s.secrets,
-		RegistryLogins: s.registryLogins, Destinations: destinations.Open(cfg.DataDir), Repos: s.repos, Catalogs: s.catalogs, Agents: s.agents,
+		RegistryLogins: s.registryLogins, Destinations: s.destinations, Repos: s.repos, Catalogs: s.catalogs, Agents: s.agents,
 		Groups: s.groups, Runs: s.runs, Moves: s.moves, RepositoryMoved: s.gitDeployer.Owe, DataDir: cfg.DataDir,
 		Engine: cfg.Engine, Timeouts: timeouts, DeployTimeout: cfg.DeployTimeout, Dev: cfg.Dev,
 		Paired: s.Hosts.Paired, Pairing: s.Pairing, PairingOff: s.PairingOff, LoopbackOnly: s.Hosts.Paired != nil && net.ParseIP(cfg.Bind).IsLoopback(),

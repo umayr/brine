@@ -1,6 +1,7 @@
 package webhooks
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"database/sql"
@@ -76,7 +77,9 @@ func (s *alerts) FixAlerts(ctx context.Context, file []AlertInput) (name string,
 		}); i >= 0 {
 			old, secret = saved[i].AlertDestination, saved[i].secret
 		}
-		in.ID = ""
+		// The file cannot name which stacks, so the saved limits stay.
+		in.ID, in.Stacks, in.Groups = "", old.Stacks, old.Groups
+		in.Origin = cmp.Or(in.Origin, old.Origin)
 		d, secret, err := in.apply(old, secret)
 		if err != nil {
 			return in.Name, err

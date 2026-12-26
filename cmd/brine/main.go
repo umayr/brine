@@ -125,7 +125,7 @@ func run() error {
 	if done, err := asked.do(cfg); done {
 		return err
 	}
-	return serve(cfg)
+	return serve(cfg, asked.given)
 }
 
 // parseFlags reads the command line.
@@ -134,6 +134,7 @@ func parseFlags() (*config.Config, *offline, error) {
 	flag.StringVar(&cfg.Port, "port", cfg.Port, "HTTP listen port")
 	flag.StringVar(&cfg.Bind, "bind", cfg.Bind, "HTTP listen IP (default loopback)")
 	flag.StringVar(&cfg.DataDir, "data-dir", cfg.DataDir, "directory for storing stack configs")
+	flag.StringVar(&cfg.SettingsFile, "settings", cfg.SettingsFile, "Pkl file of settings, read at startup, that Settings cannot change (default: BRINE_SETTINGS)")
 	flag.StringVar(&cfg.Engine, "engine", cfg.Engine, "container engine: docker or podman")
 	flag.StringVar(&cfg.EngineSocket, "engine-socket", cfg.EngineSocket, "container engine socket/host, e.g. unix:///var/run/docker.sock")
 	flag.BoolVar(&cfg.Console, "console", false, "let the owner open a shell in the containers on Brine's own host. Needs HTTPS (--secure-cookies) or a loopback address")
@@ -190,6 +191,8 @@ func parseFlags() (*config.Config, *offline, error) {
 	flag.BoolVar(&asked.resetPassword, "reset-owner-password", false, "offline: give the owner a new password, print it once, then exit")
 	flag.BoolVar(&asked.resetFactors, "reset-second-factor", false, "offline: remove the local login's second factors and recovery codes, then exit")
 	flag.Parse()
+	asked.given = map[string]bool{}
+	flag.Visit(func(f *flag.Flag) { asked.given[f.Name] = true })
 	// Whatever stands behind a stray word is not read, and could be a flag.
 	if flag.NArg() != 0 {
 		return nil, nil, fmt.Errorf("unexpected argument %q; a flag that is only on or off takes its value as --flag=false", flag.Arg(0))
@@ -213,6 +216,7 @@ func secretFlag(value *string, name, usage string) {
 type offline struct {
 	resetPassword, resetFactors, version, printSchema bool
 	restoreDrill, restoreDrillDir                     string
+	given                                             map[string]bool // the flags on the command line
 }
 
 // do does what was asked, and reports whether anything was.
@@ -245,13 +249,16 @@ func (o *offline) do(cfg *config.Config) (done bool, err error) {
 }
 
 // serve opens what Brine is made of, and answers until it is told to stop.
-func serve(cfg *config.Config) error {
+func serve(cfg *config.Config, given map[string]bool) error {
 	cfg.Version = version
 	if err := normalizeDataDir(cfg); err != nil {
 		return err
 	}
-	if err := cfg.Validate(); err != nil {
-		return err
+	// With a settings file, what it gives is checked with the rest, below.
+	if cfg.SettingsFile == "" {
+		if err := cfg.Validate(); err != nil {
+			return err
+		}
 	}
 	if os.Getenv(server.HealthAddressFileEnv) != "" { // set in the image
 		if err := checkInImage(cfg, "/proc/self/mountinfo", log.Printf); err != nil {
@@ -264,9 +271,16 @@ func serve(cfg *config.Config) error {
 		return err
 	}
 	defer instance.Close()
+	settings, err := loadSettings(cfg, given)
+	if err != nil {
+		return err
+	}
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
 	log.Printf("warning: container engine socket access can grant host-level privileges; use an isolated target")
 
-	d := server.Deps{Config: cfg, Git: git.New(), Hosts: &deploys.Hosts{}}
+	d := server.Deps{Config: cfg, Settings: settings, Git: git.New(), Hosts: &deploys.Hosts{}}
 	if d.Auth, err = buildAuth(cfg, os.Stderr); err != nil {
 		return err
 	}

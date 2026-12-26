@@ -48,8 +48,8 @@ read or has a mistake stops the start, and the message names the line.
 - The saved settings are kept. Take a setting out of the file, restart, and the
   saved one is back.
 - A group, an alert destination or a destination for stacks in the file takes the
-  place of a saved one of the same name. A group from the file has no note and no
-  update rule.
+  place of a saved one of the same name. What the file cannot name of it stays: a
+  group's note and update rule, and which stacks an alert is about.
 - An option on the command line wins over the file.
 - **Settings → General → Export** writes the present settings as such a file.
 

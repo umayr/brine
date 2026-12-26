@@ -31,8 +31,9 @@ func CheckFile(name string, stacks []string) error {
 }
 
 // withFile is saved with the settings file's groups in place of those of their
-// names. One of the file keeps the saved one's ID, so that what names it still
-// does, and has no note and no update rule. Callers hold s.mu.
+// names. One of the file has the saved one's ID, so that what names it still
+// does, and its note and update rule, which the file cannot name. Callers hold
+// s.mu.
 func (s *Service) withFile(saved []Group) []Group {
 	if len(s.file) == 0 {
 		return saved
@@ -41,8 +42,10 @@ func (s *Service) withFile(saved []Group) []Group {
 	for name, stacks := range s.file {
 		sum := sha256.Sum256([]byte(name))
 		g := Group{ID: "grp_" + hex.EncodeToString(sum[:16]), Name: name, Stacks: []Member{}, FromFile: true}
+		var was Group
 		if i := slices.IndexFunc(saved, func(g Group) bool { return g.Name == name }); i >= 0 {
-			g.ID, g.Version = saved[i].ID, saved[i].Version
+			was = saved[i]
+			g.ID, g.Note, g.Rule, g.Version = was.ID, was.Note, was.Rule, was.Version
 		}
 		ids := []string{}
 		for _, stack := range stacks {
@@ -51,7 +54,8 @@ func (s *Service) withFile(saved []Group) []Group {
 				g.Missing = append(g.Missing, stack)
 				continue
 			}
-			g.Stacks = append(g.Stacks, Member{Stack: stack, StackID: id, Unreadable: err != nil})
+			chosen := slices.ContainsFunc(was.Stacks, func(m Member) bool { return m.Stack == stack && m.Chosen })
+			g.Stacks = append(g.Stacks, Member{Stack: stack, StackID: id, Chosen: chosen, Unreadable: err != nil})
 			ids = append(ids, id)
 		}
 		s.resolved[g.ID] = ids

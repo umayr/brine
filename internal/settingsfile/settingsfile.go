@@ -69,8 +69,11 @@ type File struct {
 	SignIn         SignIn                 `json:"signIn"`
 
 	// Path is the file that was read, "" without one.
-	Path   string `json:"-"`
-	source string
+	Path string `json:"-"`
+	// Options are the command-line options that the file names, each with
+	// whether the command line gave it too, and so wins.
+	Options map[string]bool `json:"-"`
+	source  string
 }
 
 type Updates struct {
