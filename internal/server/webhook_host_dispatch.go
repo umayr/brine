@@ -228,7 +228,7 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	if t.Action == "git-sync" {
 		// The operation is already open, so the pull does not open another.
 		ctx = context.WithValue(ctx, webhookObservedOperationKey{}, true)
-		return d.gitSync(ctx, st, op, request, finish, &result)
+		return d.gitSync(ctx, t, op, request, finish, &result)
 	}
 	action := hostdeploy.ActionUp
 	switch t.Action {

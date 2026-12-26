@@ -219,32 +219,12 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 		finish("operation.rejected", "unavailable", "none", "admission_denied")
 		return result
 	}
-	runner := d.s.Agent.Dill()
-	admission, cancel := context.WithTimeout(ctx, 30*time.Second)
-	unlock, e := runner.LockStackContext(admission, stackName)
-	cancel()
-	if e != nil {
-		finish("operation.rejected", "unavailable", "none", "stack_busy")
-		return result
-	}
-	defer unlock()
-	// Identity/source can change while queued; recheck under the same lock used by
-	// API and UI lifecycle paths, then invoke their existing runner methods.
-	if d.Validate(ctx, t) != nil {
-		finish("operation.rejected", "unavailable", "none", "admission_denied")
-		return result
-	}
-	st, e := d.findStack(ctx, t.StackID)
-	if e != nil || st.Name != stackName {
-		finish("operation.rejected", "unavailable", "none", "source_unavailable")
-		return result
-	}
 	if t.Action != "git-sync" && op.Started(ctx) != nil {
 		return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
 	}
 	ctx = context.WithValue(ctx, webhookObservedOperationKey{}, true)
 	if t.Action == "git-sync" {
-		return d.gitSync(ctx, st, op, request, finish, &result)
+		return d.gitSync(ctx, t, op, request, finish, &result)
 	}
 	// Plan, deploy, start, stop and restart on this machine go through Brine's
 	// own agent (executeHost); they reach here only while it cannot deploy.
@@ -278,14 +258,36 @@ func (d *webhookDispatcher) ActivityNames() (map[string]string, string, error) {
 	return names, d.localTargetID(), nil
 }
 
-// gitSync pulls a stack's checkout. It is the same for a stack on this machine
-// and one that deploys to a host: the source lives in Brine either way.
-func (d *webhookDispatcher) gitSync(ctx context.Context, st *store.Stack, op *webhooks.Operation, request webhooks.IncomingRequest, finish func(kind string, outcome webhooks.Outcome, effects, reason string), result *webhooks.TriggerResult) webhooks.TriggerResult {
-	repo, repoErr := d.s.Stacks.RepoDir(st.Name)
-	if repoErr != nil {
-		result.Reason = "source_unavailable"
-		finish("operation.rejected", "unavailable", "none", result.Reason)
+// gitSync pulls a stack's checkout under the stack's lock, as a plan reads it. It
+// is the same for a stack on this machine and one that deploys to a host: the
+// source lives in Brine either way.
+func (d *webhookDispatcher) gitSync(ctx context.Context, t webhooks.Trigger, op *webhooks.Operation, request webhooks.IncomingRequest, finish func(kind string, outcome webhooks.Outcome, effects, reason string), result *webhooks.TriggerResult) webhooks.TriggerResult {
+	refuse := func(reason string) webhooks.TriggerResult {
+		result.Reason = reason
+		finish("operation.rejected", "unavailable", "none", reason)
 		return *result
+	}
+	st, err := d.findStack(ctx, t.StackID)
+	if err != nil {
+		return refuse("source_unavailable")
+	}
+	admission, cancel := context.WithTimeout(ctx, 30*time.Second)
+	unlock, err := d.s.deploys.Lock(admission, st.Name)
+	cancel()
+	if err != nil {
+		return refuse("stack_busy")
+	}
+	defer unlock()
+	// The stack and its source can change while the sync waits.
+	if d.Validate(ctx, t) != nil {
+		return refuse("admission_denied")
+	}
+	if st, err = d.findStack(ctx, t.StackID); err != nil {
+		return refuse("source_unavailable")
+	}
+	repo, err := d.s.Stacks.RepoDir(st.Name)
+	if err != nil {
+		return refuse("source_unavailable")
 	}
 	observed := &webhookLifecycleObserver{op: op, ctx: ctx}
 	pullCtx := gitpkg.WithPullObserver(ctx, &webhookPullObserver{observed})
