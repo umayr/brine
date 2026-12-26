@@ -825,6 +825,30 @@ func startNeedsAReviewWithoutRefusals(t *testing.T, w *world) {
 	w.rest()
 }
 
+// A review that a host could not answer says why in the host's words, or that
+// it did not answer.
+func TestAReviewSaysWhatTheHostSaid(t *testing.T) {
+	for detail, want := range map[string]string{
+		"listing containers: no such container": "listing containers: no such container",
+		"":                                      "it is busy or does not answer in time",
+	} {
+		inWorld(t, func(t *testing.T, w *world) {
+			w.fault = func(_ int, event string) error {
+				if event == "before survey" {
+					return &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "engine_unavailable", Detail: detail}}
+				}
+				return nil
+			}
+			w.open()
+			must(t, w.svc.StartReview(w.move()))
+			r := w.reviewed()
+			if len(r.Reasons) != 1 || r.Reasons[0].Code != "host_unavailable" || r.Reasons[0].Detail != want || r.Reasons[0].Remedy == "" {
+				t.Errorf("%q: %+v", detail, r.Reasons)
+			}
+		})
+	}
+}
+
 // A host takes part in one move at a time, and the later one says which it waits
 // for.
 func TestTwoMovesTakeTurns(t *testing.T) { inWorld(t, twoMovesTakeTurns) }

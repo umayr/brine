@@ -1,10 +1,13 @@
 package moves
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostdeploy"
 )
 
 // reviewLasts is how long a move can be started from its review. The hosts are
@@ -91,11 +94,16 @@ func (s *Service) review(ctx context.Context, r *Review) {
 	r.Least, r.Most = estimate(m.Items)
 }
 
-// from is an error in asking h, as a reason.
+// from is an error in asking h, as a reason, in the host's own words if it has
+// any.
 func from(h Host, err error) Reason {
 	why := *reasonOf(err)
 	if passing(err) {
-		why = Reason{Code: "host_unavailable", Detail: trouble("it", err), Remedy: "review the move again once it answers"}
+		said := ""
+		if errors.As(err, new(*hostdeploy.Refused)) {
+			said = why.Detail
+		}
+		why = Reason{Code: "host_unavailable", Detail: cmp.Or(said, trouble("it", err)), Remedy: "review the move again once it answers"}
 	}
 	why.Host, why.Warning = h.Name, false
 	return why
