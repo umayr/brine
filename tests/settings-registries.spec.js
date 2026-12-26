@@ -26,7 +26,7 @@ test('A registry login is saved, tested, never shown again and removed, by keybo
   await page.keyboard.press('Enter');
   await expect(add).toContainText('Enter the registry\'s address alone');
   await page.getByLabel('Address', { exact: true }).fill('');
-  await page.getByLabel('User name', { exact: true }).fill('');
+  await page.getByLabel('Username', { exact: true }).fill('');
   await page.getByLabel('Password or token', { exact: true }).fill('');
 
   // An address that each host has for itself is not offered to all of them.
@@ -48,7 +48,7 @@ test('A registry login is saved, tested, never shown again and removed, by keybo
   await page.getByLabel('Address', { exact: true }).blur();
   await expect(all).toBeChecked();
   await expect(own).toBeHidden();
-  await page.getByLabel('User name', { exact: true }).fill('');
+  await page.getByLabel('Username', { exact: true }).fill('');
   await page.getByLabel('Password or token', { exact: true }).fill('');
 
   // Single hosts are offered once "All" is off, and one must be chosen.

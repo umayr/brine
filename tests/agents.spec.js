@@ -38,7 +38,7 @@ test('The MCP server and its tools are switched on with the password, by keyboar
   await page.keyboard.press('Tab'); // the help of the next switch
   await page.keyboard.press('Tab');
   await expect(page.getByRole('checkbox').nth(1)).toBeFocused();
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('main').getByRole('status')).toContainText('Nothing was changed');
   await expect(server).not.toBeChecked();
 
@@ -52,7 +52,7 @@ test('The MCP server and its tools are switched on with the password, by keyboar
   await fitsEverywhere(page, 'settings');
 
   await server.uncheck();
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Saved.')).toBeVisible();
   await expect(server).not.toBeChecked();
 });

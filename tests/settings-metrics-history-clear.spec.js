@@ -43,7 +43,7 @@ test('a year of history is reviewed, then cleared after confirmation', async ({ 
   await expect(page).toHaveURL(/\/settings\/metrics-history\/clear\?/);
   await expect(page.locator('#metrics-history-clear-samples')).toHaveText('6');
   await expect(page.locator('#metrics-history-clear')).toContainText('to');
-  await expect(page.locator('#metrics-history-clear')).toContainText('Database size');
+  await expect(page.locator('#metrics-history-clear')).toContainText('MB');
   await expect(page.locator('#metrics-history-clear')).toContainText('does not shrink');
   const confirm = page.getByRole('button', { name: 'Delete 6 samples' });
   await expect(confirm).toBeVisible();

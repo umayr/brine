@@ -25,7 +25,7 @@ test('Git credentials are saved, never shown again, and removed', async ({ page 
   await signIn(page, '/settings/git');  const token = 'synthetic-token-not-a-secret';
   const https = page.getByRole('region', { name: 'Add an HTTPS token' });
   await https.getByLabel('Host', { exact: true }).fill('git.example.test');
-  await https.getByLabel('User name', { exact: true }).fill('bot');
+  await https.getByLabel('Username', { exact: true }).fill('bot');
   await https.getByLabel('Token', { exact: true }).fill(token);
   await https.getByRole('button', { name: 'Save token' }).click();
   const saved = page.getByRole('region', { name: 'Saved' });
