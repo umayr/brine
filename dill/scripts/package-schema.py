@@ -11,7 +11,7 @@ import zipfile
 
 root = Path(__file__).resolve().parent.parent
 # The schema and the blocks published beside it.
-MODULES = ['dill.pkl', 'offsite.pkl', 'rclone.pkl', 'restic.pkl']
+MODULES = ['dill.pkl', 'helpers.pkl', 'offsite.pkl', 'rclone.pkl', 'restic.pkl']
 parser = argparse.ArgumentParser()
 parser.add_argument('--version', required=True)
 parser.add_argument('--output', required=True, type=Path)

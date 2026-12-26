@@ -167,7 +167,11 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 	if len(r["config"]) == 0 || string(r["config"]) == "null" {
 		return nil, &InvalidError{Err: fmt.Errorf("pkl output missing 'config' field")}
 	}
-	normalized, conditions, err := decodeDependencies(r["config"])
+	normalized, err := decodeNetworkKey(r["config"])
+	if err != nil {
+		return nil, &InvalidError{Err: err}
+	}
+	normalized, conditions, err := decodeDependencies(normalized)
 	if err != nil {
 		return nil, &InvalidError{Err: err}
 	}

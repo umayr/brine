@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"fmt"
 	"slices"
 )
@@ -72,4 +73,68 @@ func validateNetworkOwner(cfg *DillConfig, name string, s *Service) error {
 		return fmt.Errorf("service %q: unbound network owner", name)
 	}
 	return nil
+}
+
+// decodeNetworkKey reads the recipe's `network` of each service, a mode of the
+// engine or {"service": name}, into the NetworkMode or NetworkOwner that the
+// strict decoder expects. Those two are no names of a recipe.
+func decodeNetworkKey(raw json.RawMessage) (json.RawMessage, error) {
+	var obj, services map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return nil, err
+	}
+	if obj["services"] == nil {
+		return raw, nil
+	}
+	if err := json.Unmarshal(obj["services"], &services); err != nil {
+		return nil, err
+	}
+	changed := false
+	for _, name := range sortedJSONKeys(services) {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(services[name], &fields); err != nil {
+			return nil, err
+		}
+		path := fmt.Sprintf("config.services[%q]", name)
+		for _, key := range []string{"networkMode", "networkOwner"} {
+			if _, ok := fields[key]; ok {
+				return nil, fmt.Errorf("%s: unknown property %q", path, key)
+			}
+		}
+		network, ok := fields["network"]
+		if !ok {
+			continue
+		}
+		delete(fields, "network")
+		changed = true
+		var value any
+		if err := json.Unmarshal(network, &value); err != nil {
+			return nil, fmt.Errorf("%s.network: %w", path, err)
+		}
+		switch value := value.(type) {
+		case nil:
+		case string:
+			if value == "" {
+				return nil, fmt.Errorf("%s.network: must not be empty", path)
+			}
+			fields["networkMode"] = network
+		default:
+			var of struct {
+				Service string `json:"service"`
+			}
+			if err := decodeStrictAt(network, &of, path+".network"); err != nil {
+				return nil, err
+			}
+			if of.Service == "" {
+				return nil, fmt.Errorf("%s.network: names no service", path)
+			}
+			fields["networkOwner"], _ = json.Marshal(of.Service)
+		}
+		services[name], _ = json.Marshal(fields)
+	}
+	if !changed {
+		return raw, nil
+	}
+	obj["services"], _ = json.Marshal(services)
+	return json.Marshal(obj)
 }

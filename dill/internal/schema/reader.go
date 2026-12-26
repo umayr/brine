@@ -19,7 +19,7 @@ const scheme = "dill"
 const readerCommand = "read-dill-names"
 
 // modules are what the short names stand for.
-var modules = map[string]string{"schema": "dill.pkl", "restic": "restic.pkl", "rclone": "rclone.pkl"}
+var modules = map[string]string{"schema": "dill.pkl", "helpers": "helpers.pkl"}
 
 var shortName = regexp.MustCompile(`^` + scheme + `:([a-z]+)(?:@([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}))?$`)
 
@@ -55,7 +55,7 @@ func readerOption() (string, error) {
 func module(uri string) (string, error) {
 	m := shortName.FindStringSubmatch(uri)
 	if m == nil || modules[m[1]] == "" {
-		return "", fmt.Errorf("Dill has only %s:schema, %[1]s:restic and %[1]s:rclone, each as it is or with a full version, as in %s.", scheme, URI())
+		return "", fmt.Errorf("Dill has only %s:schema and %[1]s:helpers, each as it is or with a full version, as in %s.", scheme, URI())
 	}
 	if m[2] != "" {
 		if why := whyUnreadable(m[2]); why != "" {
