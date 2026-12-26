@@ -22,6 +22,7 @@ config { engine = "docker"; services {
 // A service whose stop has begun is replaced though the deploy fails or is
 // cancelled meanwhile, and the result says what was done to each.
 func TestUpCutShortNamesWhatItDid(t *testing.T) {
+	t.Parallel()
 	for _, cancelled := range []bool{false, true} {
 		t.Run(map[bool]string{false: "another service fails", true: "cancelled"}[cancelled], func(t *testing.T) {
 			r := newUpRig(t, cutRecipe, nil)

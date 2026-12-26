@@ -169,7 +169,8 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	// With webhooks off again the database is still copied, not refused.
 	s.webhooks.Close()
 	s.webhooks, s.Config.WebhooksEnabled = nil, false
-	if _, err := backup.Take(ctx, cfg.BackupDir, s.backupSource()); err != nil {
+	s.backup.Source = s.backupSource()
+	if _, err := s.backup.Run(ctx, "manual"); err != nil {
 		t.Fatal("backup with webhooks off:", err)
 	}
 }

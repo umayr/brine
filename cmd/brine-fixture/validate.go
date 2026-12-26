@@ -29,10 +29,10 @@ case "$last" in
 –– Pkl Error ––
 Type mismatch: expected String, got Int <b>not markup</b> <img src=x onerror=window.injected=true>
 
-4 | engine = 1
+5 | engine = 1
            ^
-at config#engine (file://$last, line 4)
-at config (file://$last, line 3)
+at compose#engine (file://$last, line 5)
+at compose (file://$last, line 3)
 at shared (file://$dir/modules/shared.pkl, line 2)
 ERR
 	exit 1;;

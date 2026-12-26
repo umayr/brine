@@ -19,6 +19,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/deploys"
 	"github.com/umayr/brine/internal/dill"
 	gitpkg "github.com/umayr/brine/internal/git"
@@ -82,7 +83,7 @@ type stackEditorData struct {
 	SnippetCompletions []map[string]string
 	EngineAlignment    engineAlignment
 	// VariableNames are the stack's configuration variables, offered inside
-	// read("env:…"). Names only.
+	// dill.variable("…"). Names only.
 	VariableNames []string
 }
 
@@ -200,14 +201,18 @@ func entrypointFirst(files []string, entrypoint string) []string {
 	return files
 }
 
-// variableNames are a stack's variable names, or none when they cannot be read.
-// Values stay on the Variables tab.
+// variableNames are a stack's variable names, as a recipe asks dill:helpers for
+// them, or none when they cannot be read. Values stay on the Variables tab.
 func (h *editorPages) variableNames(stack string) []string {
 	variables, err := h.Agent.Dill().Variables.Effective(stack)
 	if err != nil {
 		return nil
 	}
-	return slices.Sorted(maps.Keys(variables))
+	names := slices.Sorted(maps.Keys(variables))
+	for i, name := range names {
+		names[i] = strings.TrimPrefix(name, configvars.Prefix)
+	}
+	return names
 }
 
 func (h *editorPages) snippetCompletions() []map[string]string {

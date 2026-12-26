@@ -8,6 +8,7 @@ import (
 )
 
 func TestGPUForms(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]struct{ out, text string }{
 		`"all"`:                           {`"all"`, "all"},
 		`2`:                               {`2`, "2"},
@@ -34,6 +35,7 @@ func TestGPUForms(t *testing.T) {
 
 // The hash of a service without GPUs, taken before gpus was added, stays.
 func TestGPUHash(t *testing.T) {
+	t.Parallel()
 	svc := func(gpus *GPUs) *Service {
 		return &Service{Image: "app", Devices: []Device{{HostPath: "/dev/dri"}}, GPUs: gpus}
 	}
@@ -52,6 +54,7 @@ func TestGPUHash(t *testing.T) {
 }
 
 func TestGPUsActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}

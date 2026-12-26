@@ -32,6 +32,7 @@ func TestGitAutoDeployReplacingABoundFileGoesWithoutRollback(t *testing.T) {
 }
 
 func TestOnlyTheOwnersSessionSetsAutoRollback(t *testing.T) {
+	t.Parallel()
 	r := newDeployRig(t)
 	const path = "/web/stacks/web/auto-rollback"
 	on := func() bool {

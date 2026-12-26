@@ -18,6 +18,7 @@ import (
 )
 
 func TestGitActionsRejectUnavailableRepository(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	st := testutil.Stacks(t, filepath.Join(base, "data"))
 	repo := testutil.Repo(t, st, "demo")
@@ -47,6 +48,7 @@ func TestGitActionsRejectUnavailableRepository(t *testing.T) {
 }
 
 func TestGitWorkspaceSymlinksCannotExposeOrOverwriteExternalFiles(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	st := testutil.Stacks(t, filepath.Join(base, "data"))
 	repo := testutil.Repo(t, st, "demo")
@@ -103,6 +105,7 @@ func TestGitWorkspaceSymlinksCannotExposeOrOverwriteExternalFiles(t *testing.T) 
 }
 
 func TestGitPullCanRepairMissingOrSymlinkedEntrypoint(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"missing", "symlink"} {
 		t.Run(kind, func(t *testing.T) {
 			base := t.TempDir()

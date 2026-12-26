@@ -25,6 +25,7 @@ func managedContainer(name string, labels map[string]string) engine.ContainerInf
 // reviewed path for its one service, as the host's page does; nothing is changed
 // on the host directly.
 func TestPairedDillServiceStartAndRestartGoThroughTheReviewedPath(t *testing.T) {
+	t.Parallel()
 	d := newDeleteRig(t)
 	d.eng.Add(managedContainer("demo-web", nil))
 	d.fake.run = HostRun{Outcome: "success", RequestID: "r1"}
@@ -44,6 +45,7 @@ func TestPairedDillServiceStartAndRestartGoThroughTheReviewedPath(t *testing.T) 
 
 // Each of these is refused or unknown, and the engine is never changed directly.
 func TestPairedDillServiceChangesAreRefusedWhenNotWhole(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, container, verb string
 		labels                map[string]string
@@ -90,6 +92,7 @@ func TestPairedDillServiceChangesAreRefusedWhenNotWhole(t *testing.T) {
 // A pull with registry credentials reaches the host's engine for that one pull,
 // bound to the reference's registry. Nothing stores or echoes them.
 func TestPairedPullCarriesRegistryCredentialsOnceAndNeverEchoesThem(t *testing.T) {
+	t.Parallel()
 	rig := newHostsAPIRig(t, true)
 	eng := hosttest.NewEngine("e1", apiRunning("web"))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
@@ -118,6 +121,7 @@ func TestPairedPullCarriesRegistryCredentialsOnceAndNeverEchoesThem(t *testing.T
 // Each of these is refused before anything is pulled, and the password never
 // appears in the answer.
 func TestPairedPullCredentialRefusals(t *testing.T) {
+	t.Parallel()
 	const secret = "synthetic-registry-token"
 	for _, tc := range []struct {
 		name, body string
@@ -152,6 +156,7 @@ func TestPairedPullCredentialRefusals(t *testing.T) {
 
 // Read-only access is refused before credentials are sent, as any pull is.
 func TestPairedPullWithCredentialsRefusedOnReadOnlyAccess(t *testing.T) {
+	t.Parallel()
 	rig := newHostsAPIRig(t, true)
 	eng := hosttest.NewEngine("e1", apiRunning("web"))
 	id, _ := rig.pair("viewer", agentapi.Access_ACCESS_READ_ONLY, eng)
@@ -167,6 +172,7 @@ func TestPairedPullWithCredentialsRefusedOnReadOnlyAccess(t *testing.T) {
 // A browser session's pull with credentials needs the CSRF header; without it
 // nothing is pulled.
 func TestPairedPullWithCredentialsNeedsCSRFForASession(t *testing.T) {
+	t.Parallel()
 	rig := newHostsAPIRig(t, true)
 	eng := hosttest.NewEngine("e1", apiRunning("web"))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)

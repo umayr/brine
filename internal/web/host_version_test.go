@@ -14,6 +14,7 @@ import (
 // looks after an upgrade of Brine, and is one thing to do, however many stacks
 // it has. The command to upgrade it is on the host's page.
 func TestAnAgentOfAnotherVersionIsSaidEverywhere(t *testing.T) {
+	t.Parallel()
 	for _, agentVersion := range []string{"v0.41.0", "v0.43.0"} {
 		rig := newGroupsRig(t)
 		rig.lab.Manager().SetBrineVersion("v0.42.0")

@@ -74,6 +74,7 @@ func twoServices() *stackLogEngine {
 }
 
 func TestStackLogsMergeByTime(t *testing.T) {
+	t.Parallel()
 	eng := twoServices()
 	h := logRig(t, eng)
 	get := func(query string) *httptest.ResponseRecorder {
@@ -114,6 +115,7 @@ func TestStackLogsMergeByTime(t *testing.T) {
 // A page that lost its stream goes on from what it has: no line twice, none left
 // out, also of those written at the same moment.
 func TestStackLogsGoOnAfterALostStream(t *testing.T) {
+	t.Parallel()
 	eng := &stackLogEngine{
 		containers: []engine.ContainerInfo{logContainer("web", "web-app", "app"), logContainer("web", "web-db", "db")},
 		logs: map[string]string{
@@ -239,6 +241,7 @@ func TestSavedStackLogs(t *testing.T) {
 
 // More than can wait for the browser is dropped, oldest first, and said.
 func TestStackLogsSayWhatWasSkipped(t *testing.T) {
+	t.Parallel()
 	var text strings.Builder
 	for i := range maxQueuedLines + 100 {
 		fmt.Fprintf(&text, "2026-01-02T00:00:01Z line %d\n", i)

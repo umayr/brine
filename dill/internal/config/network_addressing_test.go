@@ -16,6 +16,7 @@ func on(network, ipv4 string) NetworkAttachment {
 }
 
 func TestNetworkAddressingRefusals(t *testing.T) {
+	t.Parallel()
 	declare := func(change func(*NetworkDeclaration), atts ...NetworkAttachment) *DillConfig {
 		d := lan()
 		change(&d)
@@ -58,6 +59,7 @@ func TestNetworkAddressingRefusals(t *testing.T) {
 }
 
 func TestNetworkAddressingChangesHash(t *testing.T) {
+	t.Parallel()
 	hash := func(change func(*NetworkDeclaration, *NetworkAttachment)) string {
 		d, a := lan(), NetworkAttachment{Network: "lan"}
 		change(&d, &a)

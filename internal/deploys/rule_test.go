@@ -61,6 +61,7 @@ func stopReason(err error) string {
 }
 
 func TestDueUpdatesFollowTheRule(t *testing.T) {
+	t.Parallel()
 	r, _, _ := ruleRig(t)
 	r.host.Newer = []*agentapi.NewerTag{{Step: "patch", Tag: "1.0.1"}, {Step: "minor", Tag: "9.9"}, {Step: "major", Tag: "10"}}
 	r.check(t)
@@ -93,6 +94,7 @@ func TestDueUpdatesFollowTheRule(t *testing.T) {
 }
 
 func TestRuleChangesTheRecipeOnlyWithItsDeploy(t *testing.T) {
+	t.Parallel()
 	r, _, _ := ruleRig(t)
 	old, applies := r.recipe(t), r.host.Applies
 	r.host.Pulled = nil
@@ -134,6 +136,7 @@ func TestRuleChangesTheRecipeOnlyWithItsDeploy(t *testing.T) {
 }
 
 func TestRuleStopsForAPerson(t *testing.T) {
+	t.Parallel()
 	other := func(verb, kind string) *agentapi.PlannedChange {
 		return &agentapi.PlannedChange{Verb: verb, Resource: &agentapi.DeployResource{Kind: kind, Name: "other", Service: "db"}}
 	}
@@ -187,6 +190,7 @@ func TestRuleStopsForAPerson(t *testing.T) {
 // The recipe says how many snapshots to keep, so a rule deletes the older ones as
 // every unattended deploy does, for each kind of update.
 func TestRuleDeletesExpiredSnapshots(t *testing.T) {
+	t.Parallel()
 	for _, step := range []string{"minor", "same"} {
 		t.Run(step, func(t *testing.T) {
 			r, _, after := ruleRig(t)
@@ -205,6 +209,7 @@ func TestRuleDeletesExpiredSnapshots(t *testing.T) {
 }
 
 func TestRuleStopsAfterAFailureOrAGoBack(t *testing.T) {
+	t.Parallel()
 	r, _, _ := ruleRig(t)
 	change := r.due(t, "minor")[0]
 	records, err := r.Requests.Store.List("web")
@@ -233,6 +238,7 @@ func TestRuleStopsAfterAFailureOrAGoBack(t *testing.T) {
 }
 
 func TestRuleRefusesAnEditMadeMeanwhile(t *testing.T) {
+	t.Parallel()
 	r, _, _ := ruleRig(t)
 	change, applies := r.due(t, "minor")[0], r.host.Applies
 	var edited string
@@ -252,6 +258,7 @@ func TestRuleRefusesAnEditMadeMeanwhile(t *testing.T) {
 // What an agent wrote is a person's to plan first, also when it is accepted while
 // the rule is at work.
 func TestRuleLeavesAnAgentsSourceAlone(t *testing.T) {
+	t.Parallel()
 	for name, at := range map[string]int{"before": 0, "during the first plan": 1, "during the second": 2} {
 		t.Run(name, func(t *testing.T) {
 			r, _, _ := ruleRig(t)
@@ -282,6 +289,7 @@ func TestRuleLeavesAnAgentsSourceAlone(t *testing.T) {
 }
 
 func TestRulePutsTheRecipeBack(t *testing.T) {
+	t.Parallel()
 	restored := []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}, State: "restored"}}
 	broken := []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}, State: "failed"}}
 	for _, c := range []struct {
@@ -330,6 +338,7 @@ func TestRulePutsTheRecipeBack(t *testing.T) {
 }
 
 func TestRulePutsBackWhatWasNotSent(t *testing.T) {
+	t.Parallel()
 	r, _, _ := ruleRig(t)
 	old, change := r.recipe(t), r.due(t, "minor")[0]
 	edit := recipeEdit{s: r.Service, stack: r.stack(t), change: change, file: "compose.pkl", old: old, new: strings.Replace(old, hosttest.WebImage, hosttest.LaterImage, 1)}
@@ -343,6 +352,7 @@ func TestRulePutsBackWhatWasNotSent(t *testing.T) {
 }
 
 func TestRuleUpdatesTheSameTag(t *testing.T) {
+	t.Parallel()
 	r, _, after := ruleRig(t)
 	r.host.UpdateState = agentapi.UpdateState_UPDATE_STATE_AVAILABLE
 	r.check(t)
@@ -361,6 +371,7 @@ func TestRuleUpdatesTheSameTag(t *testing.T) {
 
 // A rule leaves a stopped stack stopped, whatever the last check found.
 func TestRuleLeavesAStoppedStack(t *testing.T) {
+	t.Parallel()
 	r, _, _ := ruleRig(t)
 	due := r.due(t, "minor")
 	if len(due) != 1 {

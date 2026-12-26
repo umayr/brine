@@ -510,6 +510,7 @@ func TestProviderThatCannotBeReached(t *testing.T) {
 }
 
 func TestWithoutAProviderNothingAnswers(t *testing.T) {
+	t.Parallel()
 	a, err := New(Config{User: "admin", Password: "synthetic-password"})
 	if err != nil {
 		t.Fatal(err)
@@ -532,6 +533,7 @@ func TestWithoutAProviderNothingAnswers(t *testing.T) {
 }
 
 func TestProviderSettings(t *testing.T) {
+	t.Parallel()
 	good := OIDCConfig{PublicURL: "https://brine.example", Issuer: "https://auth.example", ClientID: "brine", ClientSecretFile: secretFile(t, "s3cret-value\n", 0400)}
 	enable := func(c OIDCConfig) error {
 		a, err := New(Config{User: "admin", Password: "synthetic-password"})

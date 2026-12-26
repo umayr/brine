@@ -18,6 +18,7 @@ import (
 )
 
 func TestRepositoryAddressesMatch(t *testing.T) {
+	t.Parallel()
 	const want = "forge.example.test/owner/repo"
 	for _, address := range []string{
 		"https://forge.example.test/Owner/Repo.git", "https://forge.example.test/owner/repo",
@@ -37,6 +38,7 @@ func TestRepositoryAddressesMatch(t *testing.T) {
 // A forge's signed push starts the stack's Git auto-deploy, once for each
 // delivery, and only for its repository and branch.
 func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
+	t.Parallel()
 	s, d, host, tr := hostAutomationRig(t)
 	st := s.Stacks
 	ctx := context.Background()
@@ -186,6 +188,7 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 // A push refused because the stack already has a queued request is still owed a
 // pass.
 func TestGitPushRefusedAsBusyIsOwed(t *testing.T) {
+	t.Parallel()
 	s, d, _, tr := hostAutomationRig(t)
 	st := s.Stacks
 	testutil.OK(t, st.Delete("example"))

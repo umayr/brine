@@ -17,6 +17,7 @@ import (
 
 // Closing the browser must neither cancel the operation nor start a second one.
 func TestClientDisconnectDoesNotCancelOrRepeatOperation(t *testing.T) {
+	t.Parallel()
 	st := testutil.Stacks(t, "")
 	testutil.Create(t, st, "demo", "")
 	var runs atomic.Int32

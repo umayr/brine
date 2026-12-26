@@ -25,6 +25,7 @@ func port(published int, protocol, hostIP string) string {
 }
 
 func TestValidatePublishedPorts(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, a, b string
 		conflict   bool
@@ -57,6 +58,7 @@ func TestValidatePublishedPorts(t *testing.T) {
 }
 
 func TestValidatePublishedPortsOfOneService(t *testing.T) {
+	t.Parallel()
 	const second = `{"target":81,"published":8080,"protocol":"tcp"}`
 	for name, c := range map[string]struct {
 		ports    []string

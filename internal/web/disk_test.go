@@ -9,6 +9,7 @@ import (
 )
 
 func TestDiskUsageOfAnUnknownHost(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	enableDeploys(t, rig.handler, hosttest.Requests(rig.lab.Manager(), hostdeploy.NewStore(t.TempDir())), false)
 	if w := rig.get("/web/disk?host=nope"); w.Code != http.StatusNotFound {

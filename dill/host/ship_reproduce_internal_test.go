@@ -21,6 +21,7 @@ import (
 // the project's own files, or a project file it has rewritten. An identical copy
 // of what is shipped passes.
 func TestStrandedBindsRefuseDataTheShipmentWouldNotReproduce(t *testing.T) {
+	t.Parallel()
 	keyed := func(stack, rel, plain string) string { return stack + "|" + rel + "|" + plain }
 	sum := func(rel, content string) string {
 		h := sha256.Sum256([]byte(content))
@@ -114,6 +115,7 @@ func TestStrandedBindsRefuseDataTheShipmentWouldNotReproduce(t *testing.T) {
 
 // An old path that is missing or an empty folder is not refused, shipped or not.
 func TestStrandedBindsAllowAnEmptyOldPathWhenShipped(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	bindRoot, empty := filepath.Join(dir, "bind"), filepath.Join(dir, "empty")
 	if err := os.Mkdir(empty, 0o700); err != nil {
@@ -134,6 +136,7 @@ func TestStrandedBindsAllowAnEmptyOldPathWhenShipped(t *testing.T) {
 // What a container can put in its own old folder in place of a file, a pipe or a
 // link to a device that never ends, is named and not read.
 func TestStrandedBindsDoNotReadWhatIsNotAFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	bindRoot, had := filepath.Join(dir, "bind"), filepath.Join(dir, "old")
 	for _, d := range []string{filepath.Join(bindRoot, "data"), had} {

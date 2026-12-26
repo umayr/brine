@@ -163,6 +163,7 @@ func (rig *holdRig) restart() {
 const agentHeld = "agent_source_not_planned"
 
 func TestNothingDeploysAnAgentsSourceUnseen(t *testing.T) {
+	t.Parallel()
 	rig := newHoldRig(t)
 	rig.apply(rig.plan())
 	rig.deploys(rig.ci)
@@ -203,6 +204,7 @@ func TestNothingDeploysAnAgentsSourceUnseen(t *testing.T) {
 
 // Nothing the token or a session sends stands in for the button on the page.
 func TestATokenCannotApplyAnAgentsPlan(t *testing.T) {
+	t.Parallel()
 	rig := newHoldRig(t)
 	rig.apply(rig.plan())
 	rig.accept(map[string]string{"compose.pkl": proposeRecipe(`"example.test/web:2"`)})
@@ -221,6 +223,7 @@ func TestATokenCannotApplyAnAgentsPlan(t *testing.T) {
 
 // A person who puts their own files back has replaced it.
 func TestOwnSourceEndsTheHold(t *testing.T) {
+	t.Parallel()
 	rig := newHoldRig(t)
 	rig.apply(rig.plan())
 	own := rig.source("app", "compose.pkl")
@@ -237,6 +240,7 @@ func TestOwnSourceEndsTheHold(t *testing.T) {
 // A draft that changes nothing of what runs has a plan all the same, and a person
 // can apply it.
 func TestAPlanWithoutChangesEndsTheHold(t *testing.T) {
+	t.Parallel()
 	rig := newHoldRig(t)
 	rig.apply(rig.plan())
 	rig.host.verb = "none"
@@ -255,6 +259,7 @@ func (unreadableAgents) AgentSourceSeen(string, time.Time) error { return errors
 
 // Not knowing whether an agent wrote it is no permission.
 func TestAnUnreadableMarkHolds(t *testing.T) {
+	t.Parallel()
 	rig := newHoldRig(t)
 	rig.apply(rig.plan())
 	rig.s.deploys.Requests.Agents = unreadableAgents{}
@@ -270,6 +275,7 @@ func TestAnUnreadableMarkHolds(t *testing.T) {
 // A person's Stop and Down, and deleting the stack, go by the containers' labels:
 // the host is sent nothing an agent wrote, and the review says so.
 func TestAHeldStackCanBeStoppedAndDeleted(t *testing.T) {
+	t.Parallel()
 	rig := newHoldRig(t)
 	rig.host.existing = []*agentapi.Container{{Id: "id-app", Name: "app-web", Stack: "app", State: "running"}}
 	rig.apply(rig.plan())
@@ -304,6 +310,7 @@ func TestAHeldStackCanBeStoppedAndDeleted(t *testing.T) {
 // Only an apply that succeeded ends the hold: not one that deployed nothing, or
 // some of it, or whose end nobody knows, whatever happened to Brine meanwhile.
 func TestOnlyASuccessfulApplyEndsTheHold(t *testing.T) {
+	t.Parallel()
 	for _, outcome := range []string{"declined", "failed", "partial", "unknown", ""} {
 		t.Run("outcome "+outcome, func(t *testing.T) {
 			rig := newHoldRig(t)
@@ -336,6 +343,7 @@ func TestOnlyASuccessfulApplyEndsTheHold(t *testing.T) {
 
 // Nor does an apply that succeeded late end the hold of a draft accepted since.
 func TestALateSuccessIsOfItsOwnSource(t *testing.T) {
+	t.Parallel()
 	rig := newHoldRig(t)
 	rig.apply(rig.plan())
 	rig.accept(map[string]string{"compose.pkl": proposeRecipe(`"example.test/web:2"`)})
@@ -353,6 +361,7 @@ func TestALateSuccessIsOfItsOwnSource(t *testing.T) {
 // Nor does one of a plan of other files than the stack has by then: nobody has
 // planned those.
 func TestAnEditAfterThePlanKeepsTheHold(t *testing.T) {
+	t.Parallel()
 	const wrote, without = "x = 1 // agent\n", "x = 1\n"
 	for name, step := range map[string]struct{ before, after func(rig *holdRig) error }{
 		"the agent's line is saved back": {
@@ -384,6 +393,7 @@ func TestAnEditAfterThePlanKeepsTheHold(t *testing.T) {
 
 // The mark is of the stack, not of the names its files had.
 func TestMovingAnAgentsFileKeepsTheHold(t *testing.T) {
+	t.Parallel()
 	rig := newHoldRig(t)
 	rig.apply(rig.plan())
 	const text = "x = 1\n"
@@ -399,6 +409,7 @@ func TestMovingAnAgentsFileKeepsTheHold(t *testing.T) {
 // While a stack is held it does so for none of these, so what an agent wrote sends
 // no variable anywhere.
 func TestBrineDoesNotEvaluateAHeldSource(t *testing.T) {
+	t.Parallel()
 	rig := newHoldRig(t)
 	runner := rig.s.Agent.Dill()
 	runner.ResolveStack = func(path string) (string, error) { return filepath.Base(filepath.Dir(path)), nil }

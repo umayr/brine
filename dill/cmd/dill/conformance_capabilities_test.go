@@ -12,6 +12,7 @@ import (
 
 // Discovery is static adapter support, not evidence of host/runtime readiness.
 func TestConformanceCapabilityDiscoveryAndSelection(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, message  string
 		svc            *config.Service

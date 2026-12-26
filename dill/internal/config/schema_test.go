@@ -90,6 +90,7 @@ func TestSchemaVersionsThatAreRefused(t *testing.T) {
 // because its recipe was rewritten. Correct the schema when this fails, not the
 // files.
 func TestRewrittenRecipesMeanTheSame(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"every-field", "the-rest"} {
 		t.Run(name, func(t *testing.T) {
 			recipe, err := os.ReadFile("testdata/recorded/" + name + ".pkl")

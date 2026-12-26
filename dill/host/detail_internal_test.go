@@ -10,6 +10,7 @@ import (
 // An environment value that is the name of the stack, of a service or of a
 // container is not hidden in detail text; every other value still is.
 func TestKnownValuesLeaveTheNamesOfTheStack(t *testing.T) {
+	t.Parallel()
 	evaluated := []byte(`{"name":"artifact-server","services":{
 		"artifact-server":{"image":"x","environment":{"CLIENT_ID":"artifact-server","TOKEN":"planted-secret","PEER":"cache","BOX":"artifact-box","services":"not-a-name"}},
 		"cache":{"image":"x","containerName":"artifact-box","environment":{"UPSTREAM":"artifact-server_artifact-server"}}}}`)

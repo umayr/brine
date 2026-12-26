@@ -12,6 +12,7 @@ import (
 // Other programs compute the same IDs and check themselves against this file.
 // Changing a value changes which engine every stored record belongs to.
 func TestEngineIdentity(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("testdata/engine_identity.json")
 	if err != nil {
 		t.Fatal(err)

@@ -55,6 +55,7 @@ func inspection(t *testing.T, s *State, stack string) *Record {
 	return r
 }
 func TestJournalCrashRequiresExactAcknowledgement(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	os.Chmod(dir, 0700)
 	s := openState(t, dir)
@@ -110,6 +111,7 @@ func nameForMust(t *testing.T, s *State, stack string) string {
 	return nameFor(key)
 }
 func TestStackAndResourceConcurrency(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	os.Chmod(dir, 0700)
 	s := openState(t, dir)
@@ -138,6 +140,7 @@ func TestStackAndResourceConcurrency(t *testing.T) {
 	next.Close()
 }
 func TestResourceLockOrderAndCancellation(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	os.Chmod(dir, 0700)
 	s := openState(t, dir)
@@ -162,6 +165,7 @@ func TestResourceLockOrderAndCancellation(t *testing.T) {
 	b.Close()
 }
 func TestTerminalWriteFaultRemainsUnknown(t *testing.T) {
+	t.Parallel()
 	for _, stage := range []string{"created", "written", "synced", "renamed", "committed", "publishing"} {
 		t.Run(stage, func(t *testing.T) {
 			dir := t.TempDir()
@@ -197,6 +201,7 @@ func TestTerminalWriteFaultRemainsUnknown(t *testing.T) {
 	}
 }
 func TestRejectCorruptStaleAndUnsafeState(t *testing.T) {
+	t.Parallel()
 	for _, data := range []string{"", `{"version":"future"}`, "truncated", strings.Repeat("x", maxRecord+1)} {
 		dir := t.TempDir()
 		os.Chmod(dir, 0700)
@@ -241,6 +246,7 @@ func TestRejectCorruptStaleAndUnsafeState(t *testing.T) {
 	}
 }
 func TestStateQualificationAndAliases(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := bounded()
 	defer cancel()
 	for _, mode := range []os.FileMode{0755, 0770, 0777} {
@@ -280,6 +286,7 @@ func TestStateQualificationAndAliases(t *testing.T) {
 	}
 }
 func TestValidateMetadataAndAxes(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	os.Chmod(dir, 0700)
 	s := openState(t, dir)
@@ -307,6 +314,7 @@ func TestValidateMetadataAndAxes(t *testing.T) {
 }
 
 func TestJournalProcessCrash(t *testing.T) {
+	t.Parallel()
 	if mode := os.Getenv("DILL_COORD_CHILD"); mode != "" {
 		ctx, cancel := bounded()
 		defer cancel()

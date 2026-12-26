@@ -15,6 +15,7 @@ import (
 // variables it used, and nothing uploaded; other variables, another engine
 // or a record without files are not planned at all.
 func TestDriftPlanAsksForTheDeployedRequest(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	rec, err := s.Plan(context.Background(), in)
@@ -51,6 +52,7 @@ func TestDriftPlanAsksForTheDeployedRequest(t *testing.T) {
 }
 
 func TestDriftedLeavesOutWhatChangesNothing(t *testing.T) {
+	t.Parallel()
 	plan := &agentapi.DeployPlan{}
 	for _, verb := range []string{"none", "keep", "pull", "create", "recreate", "remove"} {
 		plan.Changes = append(plan.Changes, &agentapi.PlannedChange{Verb: verb})
@@ -63,6 +65,7 @@ func TestDriftedLeavesOutWhatChangesNothing(t *testing.T) {
 // A check never waits for or runs beside a request on the stack: while Brine
 // holds the stack's lock, or a request has no final answer, nothing is asked.
 func TestDriftPlanStandsAsideForADeploy(t *testing.T) {
+	t.Parallel()
 	f := newFake()
 	s, in := setup(t, f)
 	rec, err := s.Plan(context.Background(), in)

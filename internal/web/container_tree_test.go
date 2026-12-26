@@ -16,6 +16,7 @@ func treeNames(groups []ctrGroup) (names []string) {
 }
 
 func TestContainerTreeGroupsByStackAndPutsProblemsFirst(t *testing.T) {
+	t.Parallel()
 	list := []engine.ContainerInfo{
 		{ID: "1", Name: "a-web", Stack: "alpha", State: "running"},
 		{ID: "2", Name: "z-web", Stack: "zulu", State: "running"},
@@ -49,6 +50,7 @@ func TestContainerTreeGroupsByStackAndPutsProblemsFirst(t *testing.T) {
 }
 
 func TestContainerTreeNeverShowsALastReportAsFine(t *testing.T) {
+	t.Parallel()
 	list := []engine.ContainerInfo{{ID: "1", Name: "web", Stack: "alpha", State: "running"}, {ID: "2", Name: "db", Stack: "alpha", State: "running"}}
 	g := containerTree("h1", "attic", list, []*store.Stack{{Name: "alpha", Host: "h1"}}, true).Mine[0]
 	if g.Level != levelUnknown || g.Open || g.Words[0].Text != "last reported" {

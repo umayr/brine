@@ -42,6 +42,7 @@ type failedPullReader struct{}
 func (failedPullReader) Read([]byte) (int, error) { return 0, errors.New("private reader detail") }
 
 func TestWebImagePullOutcomes(t *testing.T) {
+	t.Parallel()
 	const progress = "{\"status\":\"private progress detail\"}\n"
 	for _, tc := range []struct {
 		name   string
@@ -87,6 +88,7 @@ func TestWebImagePullOutcomes(t *testing.T) {
 
 // A pull takes as long as the image needs, not as long as a page may.
 func TestWebImagePullHasTheLongLimit(t *testing.T) {
+	t.Parallel()
 	authn := testutil.Auth(t, auth.Config{NoAuth: true})
 	eng := &webImagePullEngine{reader: strings.NewReader("")}
 	router := chi.NewRouter()
@@ -100,6 +102,7 @@ func TestWebImagePullHasTheLongLimit(t *testing.T) {
 }
 
 func TestWebImagePullValidation(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ form, want string }{
 		{"ref=%ZZ", "Invalid image pull form"},
 		{"ref=++", "Image reference is required"},

@@ -6,6 +6,7 @@ import "testing"
 // addresses: a recipe that uses neither keeps them, so no container is recreated
 // by upgrading.
 func TestNetworkAddressingKeepsHashes(t *testing.T) {
+	t.Parallel()
 	cfg := &DillConfig{Engine: "docker", Networks: []NetworkDeclaration{
 		{Name: "back", Ownership: NetworkManaged},
 		{Name: "db", Ownership: NetworkManaged, Internal: true, Driver: "bridge"},

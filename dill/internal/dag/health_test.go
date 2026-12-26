@@ -117,6 +117,7 @@ func waitStarted(t *testing.T, e *healthEngine, want string) {
 }
 
 func TestImageHealthCheckGatesHealthyEdgeOnly(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		actions map[string]Action
@@ -146,6 +147,7 @@ func TestImageHealthCheckGatesHealthyEdgeOnly(t *testing.T) {
 }
 
 func TestMissingImageHealthCheckFailsBeforeMutation(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		test    []string
@@ -172,6 +174,7 @@ func TestMissingImageHealthCheckFailsBeforeMutation(t *testing.T) {
 }
 
 func TestDeclaredHealthCheckOverridesImage(t *testing.T) {
+	t.Parallel()
 	e := newHealthEngine()
 	e.imageTest = []string{"NONE"}
 	close(e.release)
@@ -185,6 +188,7 @@ func TestDeclaredHealthCheckOverridesImage(t *testing.T) {
 }
 
 func TestNoTestIsReadyWhenRunning(t *testing.T) {
+	t.Parallel()
 	e := newHealthEngine() // never released: waiting for health would time out
 	services := healthServices(&config.HealthCheck{Test: json.RawMessage(`["NONE"]`)})
 	delete(services, "app") // "healthy" edges to NoTest are rejected at load

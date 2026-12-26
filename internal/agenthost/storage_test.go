@@ -26,6 +26,7 @@ func (f *fakeStorage) Storage(context.Context, string) (host.StackStorage, error
 }
 
 func TestCheckStorage(t *testing.T) {
+	t.Parallel()
 	c, _, service := connect(t)
 	ctx := t.Context()
 	check := func(stack string) (*agentapi.CheckStorageResponse, error) {

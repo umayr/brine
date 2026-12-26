@@ -10,6 +10,7 @@ import (
 // The deployment's time stands still while a restore runs, and everything
 // derived from the clock ends with a deadline, not a cancellation.
 func TestClock(t *testing.T) {
+	t.Parallel()
 	clock, stop := NewClock(context.Background(), 200*time.Millisecond)
 	defer stop()
 	child, cancel := context.WithTimeout(clock, time.Hour)

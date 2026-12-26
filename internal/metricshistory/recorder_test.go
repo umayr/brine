@@ -68,6 +68,7 @@ func (d *fakeDirectory) set(hosts ...string) {
 }
 
 func TestRunRecordsEachHostAndStopsRevokedOnesAndOnShutdown(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t, 0)
 	opened, closed, interval := make(chan string, 4), make(chan string, 4), make(chan uint32, 4)
 	dir := &fakeDirectory{byID: map[string]*fakeHost{}}
@@ -112,6 +113,7 @@ func TestRunRecordsEachHostAndStopsRevokedOnesAndOnShutdown(t *testing.T) {
 }
 
 func TestRunEndsWhenRecordingStops(t *testing.T) {
+	t.Parallel()
 	s, _ := openTest(t, 0)
 	opened, closed, interval := make(chan string, 4), make(chan string, 4), make(chan uint32, 4)
 	dir := &fakeDirectory{byID: map[string]*fakeHost{"local": {opened: opened, closed: closed, id: "local", interval: interval}}}

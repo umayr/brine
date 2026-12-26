@@ -60,6 +60,7 @@ func hasNone(t *testing.T, what, page string, unwanted ...string) {
 // The review names each snapshot the deploy deletes, those that wait and why
 // others are left, and what was reviewed is what is sent.
 func TestReviewListsExactlyWhatIsDeleted(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := removalRig(t, target)
@@ -81,6 +82,7 @@ func TestReviewListsExactlyWhatIsDeleted(t *testing.T) {
 // Turned off, a review deletes nothing and says so, and the other choices on it
 // keep it off.
 func TestRemovalTurnedOffDeletesNothing(t *testing.T) {
+	t.Parallel()
 	r := removalRig(t, "paired")
 	for _, form := range []url.Values{{"remove": {"off"}}, {"remove": {"yes"}}} {
 		review := r.plan(form)
@@ -94,6 +96,7 @@ func TestRemovalTurnedOffDeletesNothing(t *testing.T) {
 }
 
 func TestRemovalChoiceNeedsACSRFTokenAndASession(t *testing.T) {
+	t.Parallel()
 	r := removalRig(t, "paired")
 	form := url.Values{"action": {"up"}, "remove": {"on"}}
 	if w := r.do("POST", "/web/stacks/web/host/plan", map[string]string{"Cookie": r.session["Cookie"]}, form); w.Code != 403 {
@@ -109,6 +112,7 @@ func TestRemovalChoiceNeedsACSRFTokenAndASession(t *testing.T) {
 
 // A restore, a go back and an action that is not a deploy delete nothing.
 func TestOnlyDeploysAndUpdatesDelete(t *testing.T) {
+	t.Parallel()
 	r := dataRig(t, "paired")
 	withRemovals(r)
 	review := r.plan(restorePlan())
@@ -128,6 +132,7 @@ func TestOnlyDeploysAndUpdatesDelete(t *testing.T) {
 
 // An update deletes them too, and planning again to turn it off pulls nothing.
 func TestUpdateRemovalChoice(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r, _ := updateRig(t, target, hosttest.NewImage())
@@ -152,6 +157,7 @@ func TestUpdateRemovalChoice(t *testing.T) {
 
 // A person's API call deletes only when it says so.
 func TestAPIDeletesOnlyWhenAsked(t *testing.T) {
+	t.Parallel()
 	r := removalRig(t, "local")
 	ctx := context.Background()
 	for _, remove := range []bool{false, true} {
@@ -170,6 +176,7 @@ func TestAPIDeletesOnlyWhenAsked(t *testing.T) {
 // An automatic deploy asks. What that deletes is what the plan lists, which is
 // nothing for a recipe without a remove command.
 func TestUnattendedDeployAsks(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := removalRig(t, target)
@@ -186,6 +193,7 @@ func TestUnattendedDeployAsks(t *testing.T) {
 }
 
 func TestAutomaticDeploySettingSaysItDeletes(t *testing.T) {
+	t.Parallel()
 	r := removalRig(t, "paired")
 	hasAll(t, "stack page", r.page("/stacks/web"), "deletes expired snapshots, for good, where the stack file has a remove command")
 }
@@ -194,6 +202,7 @@ func TestAutomaticDeploySettingSaysItDeletes(t *testing.T) {
 // never shown as removed, offers no acknowledgement and stays in Attention
 // until a later deploy removes the snapshot.
 func TestFailedAndUnknownRemovalsStayVisible(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		for state, want := range map[string]struct{ label, note, attention string }{
 			"failed":  {"Deployed, expired snapshot not deleted", "Deleting the expired snapshot " + expiredID + " of web failed", "Expired snapshot of web not deleted"},
@@ -224,6 +233,7 @@ func TestFailedAndUnknownRemovalsStayVisible(t *testing.T) {
 // Once a removal was started the snapshot cannot be restored, whatever came of
 // it, and the list says what did. Dill's fingerprint of where it is never shows.
 func TestSnapshotListShowsRemovals(t *testing.T) {
+	t.Parallel()
 	for state, want := range map[string]string{
 		"removing": "is being deleted", "removed": "was deleted by the remove command", "remove_failed": "may be partly deleted", "remove_unknown": "is unknown",
 	} {
@@ -240,6 +250,7 @@ func TestSnapshotListShowsRemovals(t *testing.T) {
 // A storage marker is read by the deploy itself: before it, neither a warning
 // nor a pass, and nothing to confirm.
 func TestDeferredStorageCheckIsNeutral(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := rollbackRig(t, target)
@@ -259,6 +270,7 @@ func storageCheck(status, detail string) *agentapi.PlanCheck {
 // for a save and for a restore, and can still be applied: the host settles it
 // first or declines.
 func TestPlanSaysAnEarlierRemovalIsUnsettled(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		for name, form := range map[string]url.Values{"save": nil, "restore": restorePlan()} {
 			t.Run(target+"/"+name, func(t *testing.T) {
@@ -277,6 +289,7 @@ func TestPlanSaysAnEarlierRemovalIsUnsettled(t *testing.T) {
 // A save or restore declined over an earlier removal changed nothing, and says
 // what holds it back and what to do. A save that itself failed says none of it.
 func TestDeclinedByAnEarlierRemovalSaysWhatToDo(t *testing.T) {
+	t.Parallel()
 	const todo = "the remove command of an earlier deploy may still be running"
 	for _, target := range bothTargets {
 		for what, form := range map[string]url.Values{"replaced": nil, "restored": restorePlan()} {
@@ -304,6 +317,7 @@ func TestDeclinedByAnEarlierRemovalSaysWhatToDo(t *testing.T) {
 // rolled back or is declined, no snapshot is shown as deleted or as one whose
 // deletion went wrong.
 func TestAutomaticRollbackDeletesNothing(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		for name, tc := range map[string]struct {
 			outcome          hostdeploy.Outcome
@@ -335,6 +349,7 @@ func TestAutomaticRollbackDeletesNothing(t *testing.T) {
 
 // A manual job refused for its storage has failed, and says why on its step.
 func TestRefusedJobShowsItsStorageCheck(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := rollbackRig(t, target)
@@ -352,6 +367,7 @@ func TestRefusedJobShowsItsStorageCheck(t *testing.T) {
 // A deploy declined for its storage says which check failed and that nothing
 // was changed.
 func TestDeclinedStorageCheckIsShown(t *testing.T) {
+	t.Parallel()
 	for _, target := range bothTargets {
 		t.Run(target, func(t *testing.T) {
 			r := rollbackRig(t, target)
@@ -370,6 +386,7 @@ func TestDeclinedStorageCheckIsShown(t *testing.T) {
 // anything itself, as an API deploy does before its save, does not stay unknown
 // in Attention or in the metrics.
 func TestSettledRemovalIsNoLongerUnknown(t *testing.T) {
+	t.Parallel()
 	const unknown = "Snapshot removal of web unknown"
 	for _, target := range bothTargets {
 		for settled, want := range map[string]struct{ failed, attention string }{
@@ -400,6 +417,7 @@ func TestSettledRemovalIsNoLongerUnknown(t *testing.T) {
 
 // With nothing expired there is nothing to choose.
 func TestReviewWithNothingExpiredOffersNoRemoval(t *testing.T) {
+	t.Parallel()
 	r := removalRig(t, "paired")
 	r.host.Removals = []*agentapi.PlannedRemoval{{Service: "web"}}
 	hasNone(t, "review", r.plan(nil), "data-host-removals", "data-host-remove-choice", "Expired snapshots")

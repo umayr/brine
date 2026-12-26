@@ -69,6 +69,7 @@ type historyBody struct {
 }
 
 func TestHostHistoryChartsRecordedStepsAndGaps(t *testing.T) {
+	t.Parallel()
 	rig := newHostsRig(t, true)
 	if _, err := rig.lab.Pair("live", agentapi.Access_ACCESS_DEPLOY, service(engineID("eng-1"), true)); err != nil {
 		t.Fatal(err)
@@ -160,6 +161,7 @@ func (d asLocal) Client(id string) (agentapi.HostServiceClient, error) {
 // history through its own agent, even with pairing off; it cannot be edited
 // or revoked.
 func TestThisMachineIsAHost(t *testing.T) {
+	t.Parallel()
 	rig := newHostsRig(t, false)
 	if _, err := rig.lab.Pair("own", agentapi.Access_ACCESS_DEPLOY, service(engineID("eng-own"), true)); err != nil {
 		t.Fatal(err)
@@ -246,6 +248,7 @@ func (d failingLocal) Client(string) (agentapi.HostServiceClient, error) {
 // A local agent that cannot describe itself is asked again only after the
 // cache time, so each Hosts refresh does not wait for its timeout.
 func TestThisMachineCachesAFailedDescribe(t *testing.T) {
+	t.Parallel()
 	rig := newHostsRig(t, false)
 	calls := &atomic.Int32{}
 	enableDeploys(t, rig.handler, hosttest.Requests(failingLocal{calls}, hostdeploy.NewStore(t.TempDir())), true)
@@ -273,6 +276,7 @@ func (d localClient) Client(string) (agentapi.HostServiceClient, error) { return
 // A page left while this machine is described does not leave it shown as not
 // connected to those that come after.
 func TestThisMachineIsDescribedForAReaderThatLeft(t *testing.T) {
+	t.Parallel()
 	rig := newHostsRig(t, false)
 	enableDeploys(t, rig.handler, hosttest.Requests(localClient{describesUntilCancelled{}}, hostdeploy.NewStore(t.TempDir())), true)
 	left, leave := context.WithCancel(t.Context())

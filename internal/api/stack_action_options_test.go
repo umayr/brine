@@ -18,6 +18,7 @@ import (
 )
 
 func TestStackActionsRejectInvalidOptionsWithoutMutation(t *testing.T) {
+	t.Parallel()
 	for _, action := range []struct {
 		method, path, option string
 	}{
@@ -69,6 +70,7 @@ func TestStackActionsRejectInvalidOptionsWithoutMutation(t *testing.T) {
 }
 
 func TestStackActionsAcceptOptionalOptions(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		body func(option string) io.Reader
@@ -95,6 +97,7 @@ func TestStackActionsAcceptOptionalOptions(t *testing.T) {
 }
 
 func TestTeardownRequiresExactStackConfirmationBeforeAdmission(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, body     string
 		status, checks int

@@ -7,6 +7,7 @@ import (
 )
 
 func TestRestartRetriesActualPkl(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable")
 	}
@@ -42,6 +43,7 @@ func TestRestartRetriesActualPkl(t *testing.T) {
 
 // Configurations that did not come through Pkl get the same checks.
 func TestValidateRestartRetries(t *testing.T) {
+	t.Parallel()
 	n := func(v int) *int { return &v }
 	for _, svc := range []Service{{Restart: "on-failure"}, {Restart: "on-failure", RestartRetries: n(0)}, {Restart: "on-failure", RestartRetries: n(3)}} {
 		if err := ValidateServiceFields(&svc); err != nil {
@@ -60,6 +62,7 @@ func TestValidateRestartRetries(t *testing.T) {
 }
 
 func TestRestartRetriesHash(t *testing.T) {
+	t.Parallel()
 	hash := func(retries *int) string {
 		h, err := ServiceConfigHash("app", "web", &Service{Image: "nginx", Restart: "on-failure", RestartRetries: retries})
 		if err != nil {

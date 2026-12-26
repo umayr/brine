@@ -85,6 +85,7 @@ func (f typedFixture) sent() []string {
 }
 
 func TestTypedSecretGoesToTheHostAsTyped(t *testing.T) {
+	t.Parallel()
 	f := typedServer(t)
 	// No provider is configured.
 	f.s.secrets.Providers = nil
@@ -123,6 +124,7 @@ func TestTypedSecretGoesToTheHostAsTyped(t *testing.T) {
 }
 
 func TestTypedSecretSize(t *testing.T) {
+	t.Parallel()
 	f := typedServer(t)
 	for name, value := range map[string]string{"empty": "", "too large": strings.Repeat("a", 65537), "far too large": strings.Repeat("\n", 500000)} {
 		if code, _, _ := f.post(typedPath, f.form(t, "save", value)); code != http.StatusBadRequest {
@@ -138,6 +140,7 @@ func TestTypedSecretSize(t *testing.T) {
 }
 
 func TestTypedSecretDenials(t *testing.T) {
+	t.Parallel()
 	f := typedServer(t)
 	f.log(t)
 	send := func(query string, form url.Values, headers map[string]string) int {
@@ -291,6 +294,7 @@ func TestTypedSecretSurvivesOperations(t *testing.T) {
 
 // A moved stack's typed value is typed for the host it left.
 func TestTypedSecretIsOfOneTarget(t *testing.T) {
+	t.Parallel()
 	f := typedServer(t)
 	f.log(t)
 	if err := f.s.secrets.Type(context.Background(), "example", secretfiles.RemoteTarget("elsewhere"), "db-password", 0, "admin",
@@ -318,6 +322,7 @@ func (stubWriter) Status(context.Context, string, secretfiles.Requirement) (stri
 // Bound and typed are changed explicitly, and removing the typed value removes
 // its file at the next operation.
 func TestTypedSecretAndBindingHaveOneOwner(t *testing.T) {
+	t.Parallel()
 	f := typedServer(t)
 	f.bind(t)
 	f.save(t, "typed")
@@ -351,6 +356,7 @@ func TestTypedSecretAndBindingHaveOneOwner(t *testing.T) {
 }
 
 func TestDeleteRemovesTypedSecretFilesOnlyWhenAsked(t *testing.T) {
+	t.Parallel()
 	f := typedServer(t)
 	f.save(t, "typed")
 	f.log(t)
@@ -391,6 +397,7 @@ func TestTypedSecretValueIsNowhere(t *testing.T) {
 // Where a second person is needed, typing a value counts as changing what a
 // plan reads, as changing a secret binding does.
 func TestTypingASecretCountsForTheSecondPerson(t *testing.T) {
+	t.Parallel()
 	for name, typed := range map[string]bool{"nothing typed": false, "typed after the plan": true, "typed before the plan": true} {
 		t.Run(name, func(t *testing.T) {
 			f := typedServer(t)
@@ -423,6 +430,7 @@ func TestTypingASecretCountsForTheSecondPerson(t *testing.T) {
 // a typed value has to be there before a person can plan the stack. What runs gets
 // its files again by what was last deployed.
 func TestHeldStacksSecretsAskTheHostNothing(t *testing.T) {
+	t.Parallel()
 	pkl, err := exec.LookPath("pkl")
 	if err != nil {
 		t.Skip("pkl is not installed")

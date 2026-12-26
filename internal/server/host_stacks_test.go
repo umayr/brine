@@ -16,6 +16,7 @@ import (
 // The API's up, stop and down of a host stack plan and apply on the host, saved
 // before they are sent, and what a person would have to read first is refused.
 func TestAPILifecycleOfAHostStackRunsThroughTheHost(t *testing.T) {
+	t.Parallel()
 	s, _, host, _ := hostAutomationRig(t)
 	hs := hostStacks{s}
 	run := func(action string) (string, string, string) {
@@ -56,6 +57,7 @@ func TestAPILifecycleOfAHostStackRunsThroughTheHost(t *testing.T) {
 // An API down of a stack Brine never deployed to the host is refused, and a
 // stop of it is not: a down removes whatever carries the stack's name.
 func TestAPIDownOfAStackBrineDidNotDeployIsRefused(t *testing.T) {
+	t.Parallel()
 	s, _, host, _ := hostAutomationRig(t)
 	hs := hostStacks{s}
 	r := httptest.NewRequest("POST", "/api/stacks/example/down", nil)
@@ -77,6 +79,7 @@ func TestAPIDownOfAStackBrineDidNotDeployIsRefused(t *testing.T) {
 // A teardown through the API is sent only with the stack's exact name, which
 // is checked again here whatever the route checked.
 func TestAPITeardownOfAHostStackNeedsTheExactName(t *testing.T) {
+	t.Parallel()
 	s, _, host, _ := hostAutomationRig(t)
 	hs := hostStacks{s}
 	r := httptest.NewRequest("POST", "/api/stacks/example/teardown", nil)
@@ -97,6 +100,7 @@ func TestAPITeardownOfAHostStackNeedsTheExactName(t *testing.T) {
 // agent. When its project cannot be read, the down runs by labels only with
 // the name the person typed, and says so; nothing automated has that name.
 func TestRemoveForDeleteRunsByLabelsOnlyWithTheTypedName(t *testing.T) {
+	t.Parallel()
 	s, _, host, _, enable := localAgentRig(t)
 	enable()
 	host.unevaluable = true
@@ -118,6 +122,7 @@ func TestRemoveForDeleteRunsByLabelsOnlyWithTheTypedName(t *testing.T) {
 
 // A source Brine cannot pack is refused as source_unavailable: nothing was sent.
 func TestUnreadableSourceIsRefusedAsSourceUnavailable(t *testing.T) {
+	t.Parallel()
 	s, _, host, _ := hostAutomationRig(t)
 	svc := hosttest.Requester(t, syntheticDir{host}, hostdeploy.NewStore(t.TempDir()))
 	_, err := svc.Plan(context.Background(), hostdeploy.PlanInput{

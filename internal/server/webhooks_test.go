@@ -45,6 +45,7 @@ func (d *deniedWebhookDispatcher) Execute(context.Context, webhooks.Trigger, web
 	panic("denied action executed")
 }
 func TestProductionWebhookIngressKeepsOtherAuthBoundaries(t *testing.T) {
+	t.Parallel()
 	s := webhookServer(t)
 	d := &deniedWebhookDispatcher{}
 	s.webhookDispatcher = d
@@ -85,6 +86,7 @@ func TestProductionWebhookIngressKeepsOtherAuthBoundaries(t *testing.T) {
 
 // The switch alone makes private state, and a later start uses the same key.
 func TestWebhookStartupMakesItsOwnState(t *testing.T) {
+	t.Parallel()
 	d := webhookDeps(t)
 	dir := d.Config.WebhooksDir()
 	var first []byte
@@ -104,6 +106,7 @@ func TestWebhookStartupMakesItsOwnState(t *testing.T) {
 }
 
 func TestWebhookStartupFailsClosedForLostOrBadState(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"no key", "readable key", "no database"} {
 		t.Run(mode, func(t *testing.T) {
 			d := webhookDeps(t)
@@ -125,6 +128,7 @@ func TestWebhookStartupFailsClosedForLostOrBadState(t *testing.T) {
 	}
 }
 func TestWebhookShutdownDrainsWorkers(t *testing.T) {
+	t.Parallel()
 	s := webhookServer(t)
 	s.workWebhooks()
 	done := make(chan error, 1)

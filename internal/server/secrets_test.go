@@ -242,6 +242,7 @@ func TestSecretsAreWrittenBeforeEveryLocalOperation(t *testing.T) {
 }
 
 func TestStacksWithoutBindingsNeverWriteSecretFiles(t *testing.T) {
+	t.Parallel()
 	f := secretsServer(t)
 	for _, verb := range []string{"up", "start", "restart", "plan"} {
 		operate(t, f.s, verb)
@@ -290,6 +291,7 @@ func TestFailedSecretPreparationStartsNothing(t *testing.T) {
 }
 
 func TestDeletedBindingRemovesManagedFileBeforeNextOperation(t *testing.T) {
+	t.Parallel()
 	f := secretsServer(t)
 	f.bind(t)
 	f.webhook(t, "deploy", "req_before")
@@ -458,6 +460,7 @@ func TestManagedSecretRoutes(t *testing.T) {
 // A stack's name may have '_' or start with a digit, which Dill takes no secret
 // files for. The panel says so instead of offering a binding.
 func TestStackNameThatCannotUseSecrets(t *testing.T) {
+	t.Parallel()
 	f := secretsServer(t)
 	cookie, csrf := secretsLogin(t, f.s)
 	for _, name := range []string{"my_app", "2048"} {
@@ -477,6 +480,7 @@ func TestStackNameThatCannotUseSecrets(t *testing.T) {
 }
 
 func TestRecreatedStackDoesNotInheritBindings(t *testing.T) {
+	t.Parallel()
 	f := secretsServer(t)
 	f.bind(t)
 	testutil.OK(t, f.st.Delete("example"))

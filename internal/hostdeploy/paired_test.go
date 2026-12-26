@@ -117,6 +117,7 @@ func startPairedOn(t *testing.T, address, kindName string) *pairedRig {
 // and BRINE_DEPLOY_TEST_KIND to docker or podman, and have pkl on the path. It
 // deploys alpine:3.22 under stacks named b4b-<random> and removes what it made.
 func TestPairedHostFlow(t *testing.T) {
+	t.Parallel()
 	rig := startPaired(t)
 	address, kindName, hostID, manager := rig.address, rig.kindName, rig.hostID, rig.manager
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano()%1_000_000)

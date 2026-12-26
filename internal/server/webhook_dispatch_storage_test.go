@@ -10,6 +10,7 @@ import (
 )
 
 func TestIncomingLocalSuccessSurvivesTerminalStorageFailure(t *testing.T) {
+	t.Parallel()
 	s, fs, _, log := dispatcherServer(t)
 	stack, _ := fs.Get("example")
 	d := s.webhookDispatcher.(*webhookDispatcher)

@@ -141,6 +141,7 @@ func (c *ownCatalog) form(page string) url.Values {
 }
 
 func TestCatalogNewerRecipe(t *testing.T) {
+	t.Parallel()
 	c := newOwnCatalog(t)
 	c.make("notes")
 	offered := func() bool {
@@ -264,6 +265,7 @@ func TestCatalogNewerRecipe(t *testing.T) {
 }
 
 func TestCatalogNewerRecipeRefused(t *testing.T) {
+	t.Parallel()
 	c := newOwnCatalog(t)
 	for _, name := range []string{"agent", "gone"} {
 		c.make(name)
@@ -292,6 +294,7 @@ func TestCatalogNewerRecipeRefused(t *testing.T) {
 // A stack from Git is not told of a recipe it could only be refused, and a
 // deleted stack leaves no record of its app.
 func TestCatalogNewerRecipeGitAndDeleted(t *testing.T) {
+	t.Parallel()
 	c := newOwnCatalog(t)
 	c.make("notes")
 	c.publish(firstMeta, strings.Replace(firstPkl, "notes:1", "notes:2", 1))
@@ -318,6 +321,7 @@ func TestCatalogNewerRecipeGitAndDeleted(t *testing.T) {
 }
 
 func TestCatalogNewerRecipeDenials(t *testing.T) {
+	t.Parallel()
 	c := newOwnCatalog(t)
 	c.make("notes")
 	c.publish(firstMeta, strings.Replace(firstPkl, "notes:1", "notes:2", 1))

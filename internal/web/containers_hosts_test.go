@@ -86,6 +86,7 @@ func (r *groupsRig) post(path string, form url.Values) *httptest.ResponseRecorde
 }
 
 func TestContainersPageIsUnchangedWithoutPairedHosts(t *testing.T) {
+	t.Parallel()
 	// No hosts directory at all.
 	h := newHandler(t, Deps{Agent: agent.NewLocalAgent(hosttest.NewEngine("e"), nil)})
 	w := httptest.NewRecorder()
@@ -109,6 +110,7 @@ func TestContainersPageIsUnchangedWithoutPairedHosts(t *testing.T) {
 }
 
 func TestContainersPageGroupsByHost(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	a, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ea", running("a-web")))
 	b, _ := rig.pair("beta", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("eb", running("b-web")))
@@ -146,6 +148,7 @@ func TestContainersPageGroupsByHost(t *testing.T) {
 }
 
 func TestGroupPartialStates(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e1", running("web"), managedContainer("db"))
 	id, agentHandle := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
@@ -226,6 +229,7 @@ func TestGroupPartialStates(t *testing.T) {
 }
 
 func TestGroupStatesWithoutAnEngineOrASighting(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	noEngine, _ := rig.pair("noeng", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e"), func(s *hosttest.Service) { s.Description.Engine = nil })
 	w := rig.get("/web/host-groups/" + noEngine)
@@ -262,6 +266,7 @@ func TestGroupStatesWithoutAnEngineOrASighting(t *testing.T) {
 }
 
 func TestOneReadAtATimeForAHost(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"))
 	eng.SetListDelay(300 * time.Millisecond)
@@ -283,6 +288,7 @@ func TestOneReadAtATimeForAHost(t *testing.T) {
 }
 
 func TestGroupDeniesWhoIsNotTheOwner(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", running("web")))
 	for _, p := range []string{"/web/host-groups/" + id, "/hosts/" + id + "/containers/x", "/web/hosts/" + id + "/containers/x/logs"} {
@@ -313,6 +319,7 @@ func action(id, container, verb string) string {
 }
 
 func TestRemoteChangeDenials(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
@@ -342,6 +349,7 @@ func TestRemoteChangeDenials(t *testing.T) {
 }
 
 func TestRemoteChangeStopsAndStarts(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
@@ -370,6 +378,7 @@ func TestRemoteChangeStopsAndStarts(t *testing.T) {
 }
 
 func TestRemoteChangeRefusedEarlyWhenReadOnlyOrUnknown(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"))
 	id, _ := rig.pair("ro", agentapi.Access_ACCESS_READ_ONLY, eng)
@@ -424,6 +433,7 @@ func (u thinksDeploy) Get(id string) (hosts.Host, bool) {
 }
 
 func TestAgentDecidesWhenBrineThoughtDeploy(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"))
 	id, _ := rig.pair("ro", agentapi.Access_ACCESS_READ_ONLY, eng)
@@ -493,6 +503,7 @@ func TestManagedContainersOnAHost(t *testing.T) {
 }
 
 func TestTheAgentsOwnContainerIsNotStoppedFromHere(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("brine-agent"), running("web"))
 	self := hosttest.ContainerID("brine-agent")
@@ -518,6 +529,7 @@ func TestTheAgentsOwnContainerIsNotStoppedFromHere(t *testing.T) {
 }
 
 func TestAChangeThatRunsLongerThanTheReadDeadlineStillSucceeds(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	rig.handler.fleet.engines.timeout = 100 * time.Millisecond
 	eng := hosttest.NewEngine("e", running("web"))
@@ -530,6 +542,7 @@ func TestAChangeThatRunsLongerThanTheReadDeadlineStillSucceeds(t *testing.T) {
 }
 
 func TestAChangeWhoseDeadlinePassesIsUnknownAndReadAgain(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"))
 	eng.ChangeDelay = 500 * time.Millisecond
@@ -553,6 +566,7 @@ func TestAChangeWhoseDeadlinePassesIsUnknownAndReadAgain(t *testing.T) {
 }
 
 func TestAChangeWhoseConnectionDropsIsUnknownAndNeverRetried(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"))
 	id, agentHandle := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
@@ -568,6 +582,7 @@ func TestAChangeWhoseConnectionDropsIsUnknownAndNeverRetried(t *testing.T) {
 }
 
 func TestChangeFailureTexts(t *testing.T) {
+	t.Parallel()
 	host := hosts.Host{Name: "alpha"}
 	plain := &engine.ContainerInfo{}
 	managed := &engine.ContainerInfo{Stack: "app"}
@@ -593,6 +608,7 @@ func TestChangeFailureTexts(t *testing.T) {
 // ---------------------------------------------------------------- detail
 
 func TestRemoteContainerDetail(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"), managedContainer("db"))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
@@ -629,6 +645,7 @@ func TestRemoteContainerDetail(t *testing.T) {
 }
 
 func TestRemoteDetailOfAReadOnlyHost(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	id, _ := rig.pair("ro", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("e", running("web")))
 	body := html.UnescapeString(rig.get("/hosts/" + id + "/containers/" + hosttest.ContainerID("web")).Body.String())
@@ -638,6 +655,7 @@ func TestRemoteDetailOfAReadOnlyHost(t *testing.T) {
 }
 
 func TestRemoteLogsAndMetrics(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	eng := hosttest.NewEngine("e", running("web"))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
@@ -672,6 +690,7 @@ func TestRemoteLogsAndMetrics(t *testing.T) {
 }
 
 func TestTimeoutTextIsWholeSeconds(t *testing.T) {
+	t.Parallel()
 	for d, want := range map[time.Duration]string{5 * time.Second: "5 s", 10 * time.Second: "10 s", time.Minute: "60 s"} {
 		if got := timeoutText(d); got != want {
 			t.Errorf("%v: %q, want %q", d, got, want)
@@ -688,6 +707,7 @@ func (deadlineEngine) InspectContainer(context.Context, string) (*engine.Contain
 }
 
 func TestDetailTimeoutIsAnswerNotReadFailureWhateverSideNoticedFirst(t *testing.T) {
+	t.Parallel()
 	if !hostengine.TimedOut(status.Error(codes.DeadlineExceeded, "x")) || !hostengine.TimedOut(context.DeadlineExceeded) || hostengine.TimedOut(errors.New("x")) || hostengine.TimedOut(status.Error(codes.Unavailable, "x")) {
 		t.Fatal("TimedOut does not classify both deadlines")
 	}
@@ -705,6 +725,7 @@ func TestDetailTimeoutIsAnswerNotReadFailureWhateverSideNoticedFirst(t *testing.
 }
 
 func TestNoticeHeaderIsASCIIAndRoundTrips(t *testing.T) {
+	t.Parallel()
 	for _, text := range []string{"open Hosts → nas → Edit", "nås-ü host", "rocket 🚀 <b>&</b>", "plain"} {
 		w := httptest.NewRecorder()
 		setNotice(w, hostNotice{Title: text, Text: text, Tone: "warn"})
@@ -742,6 +763,7 @@ func (e lateEngine) InspectContainer(ctx context.Context, _ string) (*engine.Con
 }
 
 func TestASlowEngineIsATimeoutNotADownEngine(t *testing.T) {
+	t.Parallel()
 	rig := newGroupsRig(t)
 	id, _ := rig.pair("slow", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", running("web")))
 	rig.handler.fleet.engines.timeout = 50 * time.Millisecond

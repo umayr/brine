@@ -3,7 +3,7 @@ const { test, expect } = require('@playwright/test');
 
 const base = () => process.env.BRINE_FIXTURE_BASE_URL;
 const shots = process.env.BRINE_SHOT_DIR;
-const GOOD = 'amends "package://pkg.ushd.ca/dill@0.32.0#/dill.pkl"\n\nconfig {\n  name = "homepage"\n  engine = "docker"\n  services {\n    ["web"] {\n      image = "nginx:alpine"\n    }\n  }\n}\n';
+const GOOD = 'amends "package://pkg.ushd.ca/dill@0.32.0#/dill.pkl"\n\nname = "homepage"\nengine = "docker"\nservices {\n  ["web"] {\n    image = "nginx:alpine"\n  }\n}\n';
 
 // The checks the page sends; answer stands in for the server when given.
 async function open(page, answer, path = '/stacks/homepage/edit') {
@@ -72,13 +72,13 @@ test('a problem on the line being written is named, and marked on leaving it', a
   await write(page, GOOD);
   await expect(said(page)).toHaveText('Checked by Dill: no problems.');
   await page.evaluate(() => {
-    const view = window._pklView, at = view.state.doc.line(8).to;
+    const view = window._pklView, at = view.state.doc.line(7).to;
     view.dispatch({ selection: { anchor: at } });
     view.focus();
   });
   await page.keyboard.press('Enter');
   await page.keyboard.type('restart = "sometimes"');
-  await expect(said(page)).toHaveText('Line 9 has a problem');
+  await expect(said(page)).toHaveText('Line 8 has a problem');
   await expect(problems(page)).toHaveCount(0);
   await page.keyboard.press('Escape');
   await page.keyboard.press('ArrowUp');
@@ -95,7 +95,7 @@ test('Dill waits for the quick checks, and its problems join the same list', asy
   expect(sent).toHaveLength(0);
   await write(page, GOOD);
   await expect(said(page)).toHaveText('Checked by Dill.');
-  await expect(problems(page).filter({ hasText: 'line 4' })).toContainText('Type mismatch');
+  await expect(problems(page).filter({ hasText: 'line 5' })).toContainText('Type mismatch');
   await expect(problems(page).filter({ hasText: 'modules/shared.pkl:2' })).toHaveCount(1);
   expect(await page.evaluate(() => window.injected)).toBeUndefined();
   expect(sent).toHaveLength(1);
