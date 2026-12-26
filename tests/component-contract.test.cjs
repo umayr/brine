@@ -101,6 +101,7 @@ function themeHarness(initial = {}, { dark = false, failReads = false, failWrite
   const document = {
     documentElement: root,
     getElementById: id => controls[id] || null,
+    querySelector: () => null, // no theme-color tag
     querySelectorAll: selector => (selector === '[data-pref]' ? prefs : radios),
     addEventListener(type, callback) { docListeners[type] = callback; },
   };
