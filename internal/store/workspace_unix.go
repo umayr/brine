@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/umayr/brine/internal/durable"
 )
 
 // Workspace components are opened relative to trusted directory descriptors;
@@ -137,7 +139,7 @@ func writeWorkspaceFile(dir int, dest string, data []byte) error {
 		_, err = f.Write(data)
 	}
 	if err == nil {
-		err = f.Sync()
+		err = durable.Sync(f)
 	}
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
@@ -145,7 +147,7 @@ func writeWorkspaceFile(dir int, dest string, data []byte) error {
 	if err := unix.Renameat(dir, name, dir, dest); err != nil {
 		return err
 	}
-	return unix.Fsync(dir)
+	return durable.Fsync(dir)
 }
 
 // ErrNotKept is a name in a workspace stack's folder that its editor did not

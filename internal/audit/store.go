@@ -25,6 +25,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/umayr/brine/internal/durable"
 )
 
 const (
@@ -414,7 +416,7 @@ func (s *Store) appendLocked(j *journal, line []byte, untrusted bool) (err error
 		j.last = cache{}
 		return errors.Join(err, errors.New("short audit write"))
 	}
-	if err := f.Sync(); err != nil {
+	if err := durable.Sync(f); err != nil {
 		j.last = cache{}
 		return err
 	}
@@ -452,7 +454,7 @@ func syncDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(d.Sync(), d.Close())
+	return errors.Join(durable.Sync(d), d.Close())
 }
 
 // Status inspects the log. It validates every file (cached while a file is
@@ -796,7 +798,7 @@ func writeCopy(destination string, from io.Reader) error {
 	if _, err := io.Copy(out, from); err != nil {
 		return errors.Join(err, out.Close())
 	}
-	return errors.Join(out.Sync(), out.Close())
+	return errors.Join(durable.Sync(out), out.Close())
 }
 
 // reverseLines calls fn for each complete line of the first size bytes, newest

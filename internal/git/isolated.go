@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/umayr/brine/internal/durable"
 )
 
 // isolated are the settings of a repository that only Brine writes. Names are
@@ -15,7 +17,7 @@ import (
 var isolated = []string{
 	"-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null",
 	"-c", "core.ignoreCase=false", "-c", "core.protectHFS=false", "-c", "core.protectNTFS=false",
-	"-c", "core.fsync=all", "-c", "fastimport.unpackLimit=0",
+	"-c", "core.fsync=" + durable.GitFsync(), "-c", "fastimport.unpackLimit=0",
 }
 
 // Isolated runs a Git command in the bare repository at gitDir and returns what
