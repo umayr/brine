@@ -1,6 +1,7 @@
 const { defineConfig } = require('@playwright/test');
 const { neededServers } = require('./tests/helpers/needed-servers.cjs');
 const { testPort, testURL } = require('./tests/helpers/ports.cjs');
+const { startTogether } = require('./tests/helpers/start-servers.cjs');
 
 // Ports are BRINE_TEST_PORT_BASE (default 18000) plus the offset given here, so
 // two checkouts can run the suite at once with different bases. Specs read every
@@ -46,11 +47,11 @@ process.env.BRINE_FILES_BASE_URL ||= testURL(116);
 process.env.BRINE_FACTORS_BASE_URL ||= testURL(130).replace('127.0.0.1', 'localhost');
 process.env.BRINE_CREDENTIAL_FIXTURE_PORT ||=String(testPort(85));
 
-const server = (command, offset, path = '/login') => ({ command: `${command} --port ${testPort(offset)}`, url: testURL(offset, path), reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 });
+const server = (command, offset, path = '/login') => ({ command: `${command} --port ${testPort(offset)}`, url: testURL(offset, path) });
 const fixture = (flags, offset, path) => server(['go run ./cmd/brine-fixture', flags].filter(Boolean).join(' '), offset, path);
 const hosts = (flags, offset) => server(['go run ./cmd/brine-fixture-hosts', flags].filter(Boolean).join(' '), offset);
 
-module.exports = defineConfig({
+module.exports = defineConfig(startTogether({
   testDir: './tests',
   testMatch: '**/*.spec.js',
   webServer: neededServers([
@@ -76,7 +77,7 @@ module.exports = defineConfig({
     fixture('--synthetic-factors', 130),
     fixture('--scenario unavailable', 88, ''),
     fixture('--auth --audit-state unavailable', 90),
-    ...(process.env.BRINE_CREDENTIAL_FIXTURE_DIR ? [{ command: 'bash scripts/credential-browser-fixture.sh', url: `http://127.0.0.1:${process.env.BRINE_CREDENTIAL_FIXTURE_PORT}/login`, reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 }] : []),
+    ...(process.env.BRINE_CREDENTIAL_FIXTURE_DIR ? [{ command: 'bash scripts/credential-browser-fixture.sh', url: `http://127.0.0.1:${process.env.BRINE_CREDENTIAL_FIXTURE_PORT}/login` }] : []),
     ...(!externalFixture ? [fixture('', 82, '')] : []),
     ...(managedAuth ? [
       hosts('', 260),
@@ -103,4 +104,4 @@ module.exports = defineConfig({
       ? { launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } }
       : {}),
   },
-});
+}));
