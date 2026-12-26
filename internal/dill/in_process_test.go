@@ -188,7 +188,7 @@ func TestInProcessValidation(t *testing.T) {
 		if !slices.ContainsFunc(evaluation.Diagnostics, func(d Diagnostic) bool { return d.File == "compose.pkl" && d.Line == 6 }) {
 			t.Fatalf("diagnostics %+v", evaluation.Diagnostics)
 		}
-		// The private copy it was evaluated in is nobody's business.
+		// The report names the stack's own files, not the copy it was evaluated in.
 		if report := fmt.Sprint(evaluation, evaluation.Diagnostics); strings.Contains(report, "file://") || strings.Contains(report, os.TempDir()) {
 			t.Fatalf("the copy's folder is named: %s", report)
 		}

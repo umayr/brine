@@ -29,8 +29,8 @@ import { followVersion, versionLine } from './editor/version.js';
 
 export { bindBlockMenu } from './editor/blocks.js';
 
-// Put what Dill found in the problem list, with its own output; nothing clears
-// them.
+// Put what Dill found in the problem list, with its own output; an empty list
+// clears them.
 export function setEditorDiagnostics(view, found, output) {
   if (view.state.field(problemState, false)) view.dispatch({ effects: setDill.of({ found: fromDill(view.state, found), output }) });
 }
@@ -146,7 +146,7 @@ export function createBrinePklEditor(textarea, options = {}) {
     },
     '.cm-content': {
       minHeight,
-      padding: 'var(--space-3-5) 0',
+      padding: 'var(--space-3) 0',
     },
     '.cm-gutters': {
       backgroundColor: 'var(--editor-bg)',
