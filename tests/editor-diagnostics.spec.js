@@ -7,24 +7,24 @@ test('editor keeps in-flight diagnostics and formatting tied to the submitted dr
   let release;
   await page.route('**/web/stacks/observability/validate', async route => {
     await new Promise(resolve => { release = resolve; });
-    await route.fulfill({status: 200, contentType: 'text/html', body: '<div>Draft validated</div>'});
+    await route.fulfill({status: 200, contentType: 'text/html', body: '<div>No problems</div>'});
   });
   await page.locator('#validate-btn').click();
-  await expect(page.locator('#edit-result')).toHaveText('Validating draft…');
+  await expect(page.locator('#edit-result')).toHaveText('Validating…');
   await expect(page.locator('#validate-btn')).toBeDisabled();
   await editor.click(); await page.keyboard.type('new');
   release();
-  await expect(page.locator('#edit-result')).toContainText('changed during validation');
+  await expect(page.locator('#edit-result')).toHaveText('Text changed, not validated');
   await page.route('**/web/stacks/observability/fmt', async route => {
     await new Promise(resolve => { release = resolve; });
     await route.fulfill({status: 200, contentType: 'text/plain', body: 'formatted'});
   });
   release = null;
   await page.locator('#fmt-btn').click();
-  await expect(page.locator('#edit-result')).toHaveText('Formatting draft…');
+  await expect(page.locator('#edit-result')).toHaveText('Formatting…');
   await editor.click(); await page.keyboard.type('later');
   release();
-  await expect(page.locator('#edit-result')).toContainText('not applied');
+  await expect(page.locator('#edit-result')).toHaveText('Text changed, not formatted');
   await expect(editor).toContainText('later');
 });
 
@@ -35,14 +35,14 @@ test('successful format is source data, marks draft dirty, and diagnostics becom
   await page.locator('#fmt-btn').click();
   await expect(page.locator('.cm-content')).toHaveText(source);
   await expect(page.locator('#editor-dirty')).toBeVisible();
-  await expect(page.locator('#edit-result')).toContainText('Formatting applied');
+  await expect(page.locator('#edit-result')).toHaveText('Formatted');
   await expect(page.locator('#edit-result img')).toHaveCount(0);
   expect(await page.evaluate(() => window.injected)).toBeUndefined();
-  await page.route('**/web/stacks/observability/validate', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<div>Draft validated</div>' }));
+  await page.route('**/web/stacks/observability/validate', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<div>No problems</div>' }));
   await page.locator('#validate-btn').click();
-  await expect(page.locator('#edit-result')).toContainText('Draft validated');
+  await expect(page.locator('#edit-result')).toHaveText('No problems');
   await page.locator('.cm-content').click(); await page.keyboard.type('x');
-  await expect(page.locator('#edit-result')).toContainText('changed since the last check');
+  await expect(page.locator('#edit-result')).toBeEmpty();
 });
 
 test('format errors are plain text and do not replace the draft', async ({ page }) => {
@@ -51,7 +51,8 @@ test('format errors are plain text and do not replace the draft', async ({ page 
   const original = await editor.innerText();
   await page.route('**/web/stacks/observability/fmt', route => route.fulfill({ status: 422, contentType: 'text/plain', body: '<img src=x onerror="window.injected=true">\nline 2' }));
   await page.locator('#fmt-btn').click();
-  await expect(page.locator('#edit-result')).toContainText('<img src=x');
+  await page.locator('#edit-result').getByRole('button', { name: 'Not formatted' }).press('Enter');
+  await expect(page.locator('#edit-result').getByText('<img src=x')).toBeVisible();
   await expect(page.locator('#edit-result')).toContainText('line 2');
   await expect(page.locator('#edit-result img')).toHaveCount(0);
   expect(await editor.innerText()).toBe(original);
@@ -77,7 +78,7 @@ test('save preserves newer edits and serializes editor operations', async ({ pag
   await editor.click(); await page.keyboard.type('second');
   expect(validates).toBe(0); expect(saves).toBe(1);
   release();
-  await expect(page.locator('#edit-result')).toContainText('Earlier content saved');
+  await expect(page.locator('#edit-result')).toHaveText('Earlier text saved');
   await expect(page.locator('#editor-dirty')).toBeVisible();
   await page.locator('#editor-form button[type=submit]').click();
   await expect.poll(() => saves).toBe(2);
@@ -105,7 +106,7 @@ test('a disconnected save announces an unconfirmed outcome and keeps the focused
   });
   await page.keyboard.press('Control+s');
   await expect.poll(() => saves.length).toBe(1);
-  await expect(page.locator('#edit-result[role="status"]')).toHaveText('Save outcome not confirmed. Your draft is still in the editor.');
+  await expect(page.locator('#edit-result[role="status"]')).toContainText('Save not confirmed');
   expect(saves[0].get('active_file')).toBe(file);
   expect(saves[0].get('pkl_content')).toBe(draft);
   expect(saves).toHaveLength(1);
@@ -136,7 +137,7 @@ for (const [button, request] of [['#validate-btn', 'validate'], ['#fmt-btn', 'fm
     await page.keyboard.press('Control+s');
     await expect.poll(() => saves.length).toBe(1);
     expect(saves[0].get('pkl_content')).toBe(draft);
-    await expect(page.locator('#edit-result')).toHaveText('Save outcome not confirmed. Your draft is still in the editor.');
+    await expect(page.locator('#edit-result')).toContainText('Save not confirmed');
     await expect(page.locator(button)).toBeEnabled();
   });
 }

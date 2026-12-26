@@ -3,6 +3,8 @@
 // cannot, the built-in data stands in and no name is marked unknown.
 import { ViewPlugin } from '@codemirror/view';
 import data from '../../../editorschema/schema.json' with { type: 'json' };
+import { sayLine } from './dom.js';
+import { schemaNote } from './help.js';
 import { createModel } from './model.js';
 import { fileOf, setModel } from './state.js';
 
@@ -19,19 +21,22 @@ export function versionOf(base = '') {
 
 const older = (a, b) => a.localeCompare(b, 'en', { numeric: true }) < 0;
 
-// The model to use for an answer, and what to say under the editor.
+const NOT_READ = 'Suggestions may not match this file, and unknown names are not marked.';
+
+// The model to use for an answer, what Help says of it, and the reason where
+// the version could not be read.
 export function chosen(version, answer) {
-  if (answer?.own) return { model: createModel(data), note: '' };
+  if (answer?.own) return { model: createModel(data), note: `Schema ${version}` };
   if (answer?.schema) {
     return {
       model: createModel(answer.schema),
-      note: version === answer.newest ? ''
-        : `This file uses schema ${version}. Suggestions follow it.${older(version, answer.newest) ? ` A new stack would use ${answer.newest}.` : ''}`,
+      note: `Schema ${version}${older(version, answer.newest) ? `, newest ${answer.newest}` : ''}`,
     };
   }
   return {
     model: createModel(data, { strict: false }),
-    note: `Schema ${version} could not be read, so suggestions may not match it and unknown names are not marked.`,
+    note: '',
+    why: `Schema ${version} could not be read. ${NOT_READ}`,
   };
 }
 
@@ -50,12 +55,9 @@ function fetched(version) {
   return answers.get(version);
 }
 
-const notes = new WeakMap();
-export function versionNote(view, host) {
-  const line = host.appendChild(document.createElement('p'));
-  line.className = 'ed-version';
-  line.setAttribute('role', 'status');
-  notes.set(view, line);
+const lines = new WeakMap();
+export function versionLine(view, host) {
+  lines.set(view, sayLine(host, 'ed-version'));
 }
 
 export const followVersion = ViewPlugin.fromClass(class {
@@ -71,11 +73,11 @@ export const followVersion = ViewPlugin.fromClass(class {
   update(update) {
     if (update.startState.field(fileOf).base !== update.state.field(fileOf).base) this.later(PAUSE);
   }
-  use(model, note) {
+  use({ model, note = '', why = '' }) {
     if (this.gone) return;
     this.view.dispatch({ effects: setModel.of(model) });
-    const line = notes.get(this.view);
-    if (line) line.textContent = note;
+    schemaNote(this.view, note);
+    lines.get(this.view)?.(why && 'Schema not read', { why });
   }
   async follow() {
     const { base } = this.view.state.field(fileOf);
@@ -84,16 +86,13 @@ export const followVersion = ViewPlugin.fromClass(class {
     if (key === this.key) return;
     this.key = key;
     if (!version) {
-      this.use(createModel(data, { strict: !unknown }),
-        unknown ? 'Only the published schema package is read, so suggestions may not match this file and unknown names are not marked.' : '');
+      this.use({ model: createModel(data, { strict: !unknown }), why: unknown ? `Only the published schema package is read. ${NOT_READ}` : '' });
       return;
     }
     // Until it is here, nothing is called unknown.
-    this.use(createModel(data, { strict: false }), '');
+    this.use({ model: createModel(data, { strict: false }) });
     const answer = await fetched(version);
-    if (this.key !== key) return;
-    const { model, note } = chosen(version, answer);
-    this.use(model, note);
+    if (this.key === key) this.use(chosen(version, answer));
   }
   destroy() { this.gone = true; clearTimeout(this.timer); }
 });

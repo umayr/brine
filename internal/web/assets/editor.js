@@ -16,20 +16,23 @@ import {
   keymap,
   lineNumbers,
   rectangularSelection,
+  tooltips,
 } from '@codemirror/view';
 import { pkl } from './editor/language.js';
 import { isMac, suggestions, suggestKey } from './editor/complete.js';
+import { button, element } from './editor/dom.js';
 import { fragment, schemaState } from './editor/state.js';
-import { fromDill, nextProblem, problemPanel, problemState, problems, setDill } from './editor/problems.js';
-import { help, helpPanel, toggleHelp } from './editor/help.js';
+import { fromDill, problemPanel, problemState, problems, setDill } from './editor/problems.js';
+import { help, helpPanel } from './editor/help.js';
 import { serverCheck, stopCheck } from './editor/server.js';
-import { followVersion, versionNote } from './editor/version.js';
+import { followVersion, versionLine } from './editor/version.js';
 
 export { bindBlockMenu } from './editor/blocks.js';
 
-// Put Dill's located messages in the problem list; none clears them.
-export function setEditorDiagnostics(view, found) {
-  if (view.state.field(problemState, false)) view.dispatch({ effects: setDill.of(fromDill(view.state, found)) });
+// Put what Dill found in the problem list, with its own output; nothing clears
+// them.
+export function setEditorDiagnostics(view, found, output) {
+  if (view.state.field(problemState, false)) view.dispatch({ effects: setDill.of({ found: fromDill(view.state, found), output }) });
 }
 
 // Stop Dill's check by itself: something else is about to answer for this text.
@@ -73,58 +76,55 @@ function snippetPlugin(snippets) {
   });
 }
 
-const element = (tag, className, text) => {
-  const el = document.createElement(tag);
-  el.className = className;
-  if (text) el.textContent = text;
-  return el;
-};
-
-// Tab indents, so the way out of the editor by keyboard is said beside it.
+// Tab indents, so whoever comes in by Tab is told the way out.
+let tabbed = false;
+document.addEventListener('keydown', event => { tabbed = event.key === 'Tab'; }, true);
+document.addEventListener('pointerdown', () => { tabbed = false; }, true);
 let hints = 0;
 function leaving(view) {
-  const hint = element('span', '');
+  const hint = element('p', 'ed-leave');
   hint.id = `ed-leave-${++hints}`;
+  hint.hidden = true;
   hint.append(element('kbd', 'ui-kbd', 'Esc'), ' then ', element('kbd', 'ui-kbd', 'Tab'), ' leaves the editor');
   view.contentDOM.setAttribute('aria-describedby', hint.id);
+  view.contentDOM.addEventListener('focus', () => { hint.hidden = !tabbed; });
+  view.contentDOM.addEventListener('blur', () => { hint.hidden = true; });
   return hint;
 }
 
-// Under the editor: the touch buttons, the help panel, the count and the keys,
-// and the list of problems.
+// Under the editor: one line with the first problem and Help, and what they open.
 function underBar(view, options) {
   const bar = element('div', 'ed-under');
-  const touch = bar.appendChild(element('div', 'ed-touch'));
-  const button = (label, run) => {
-    const el = touch.appendChild(element('button', 'ui-button ui-button-ghost ui-button-sm', label));
-    el.type = 'button';
-    // The cursor stays where it is.
-    el.addEventListener('pointerdown', event => event.preventDefault());
-    el.addEventListener('click', () => { view.focus(); run(view); });
-  };
-  if (!options.readOnly) button('Suggest', startCompletion);
-  button('Help', toggleHelp);
-  button('Next problem', nextProblem);
-  const keys = element('p', 'ed-keys');
-  const fix = isMac() ? '⌘.' : 'Ctrl+.';
-  for (const [key, what] of options.readOnly ? [['F1', 'help'], ['F8', 'next']] : [[suggestKey(), 'suggest'], ['F1', 'help'], ['F8', 'next'], [fix, 'fix']]) {
-    const item = keys.appendChild(element('span', ''));
-    item.append(element('kbd', 'ui-kbd', key), ' ' + what);
-  }
-  if (!options.readOnly) keys.append(leaving(view));
-  helpPanel(view, bar);
+  const line = bar.appendChild(element('div', 'ed-line'));
+  const said = line.appendChild(element('div', 'ed-said'));
+  if (!options.readOnly) line.append(leaving(view));
+  const tools = line.appendChild(element('div', 'ed-tools'));
+  // The cursor stays where it is.
+  tools.addEventListener('pointerdown', event => event.preventDefault());
+  if (!options.readOnly) tools.append(button('ui-button ui-button-ghost ui-button-sm ed-suggest', 'Suggest', () => { view.focus(); startCompletion(view); }));
+  problemPanel(view, said, bar);
+  versionLine(view, said);
+  helpPanel(view, tools, bar, options.readOnly ? [['F1', 'help'], ['F8', 'next problem']]
+    : [[suggestKey(), 'suggest'], ['F1', 'help'], ['F8', 'next problem'], [isMac() ? '⌘.' : 'Ctrl+.', 'fix'], ['Esc Tab', 'leave']]);
   view.dom.after(bar);
-  problemPanel(view, bar, keys);
-  versionNote(view, bar);
+}
+
+// Lists and help stay beside the text: inside the editor's sides, and above a
+// phone's bar.
+function tooltipSpace(view) {
+  const { left, right } = view.dom.getBoundingClientRect();
+  const bar = [...document.querySelectorAll('.ui-bar')].find(at => at.offsetParent === null && at.getClientRects().length);
+  return { top: 0, left: Math.max(0, left), right: Math.min(innerWidth, right), bottom: bar ? bar.getBoundingClientRect().top : innerHeight };
 }
 
 export function createBrinePklEditor(textarea, options = {}) {
   const snippets = options.snippets || [];
   const colorTheme = new Compartment();
   const minHeight = options.minHeight || 'var(--editor-min-height)';
+  const maxHeight = options.maxHeight || '70vh';
   const theme = EditorView.theme({
     '&': {
-      borderRadius: '0 0 var(--radius-control) var(--radius-control)',
+      borderRadius: 'var(--radius-control)',
       border: 'var(--border-width) solid var(--editor-border)',
       backgroundColor: 'var(--editor-bg)',
       color: 'var(--editor-text)',
@@ -134,7 +134,7 @@ export function createBrinePklEditor(textarea, options = {}) {
     '.cm-scroller': {
       fontFamily: 'var(--font-family-code)',
       minHeight,
-      maxHeight: '70vh',
+      maxHeight,
       overflow: 'auto',
       lineHeight: 'var(--line-height)',
     },
@@ -150,7 +150,7 @@ export function createBrinePklEditor(textarea, options = {}) {
     },
     '.cm-gutters': {
       backgroundColor: 'var(--editor-bg)',
-      borderRight: 'var(--border-width) solid var(--editor-border)',
+      borderRight: '0',
       color: 'var(--editor-muted)',
     },
     '.cm-activeLine, .cm-activeLineGutter': {
@@ -215,6 +215,7 @@ export function createBrinePklEditor(textarea, options = {}) {
         }),
         theme,
         EditorView.lineWrapping,
+        tooltips({ tooltipSpace }),
         snippetPlugin(snippets),
         EditorView.updateListener.of(update => {
           if (update.docChanged) {
@@ -229,10 +230,6 @@ export function createBrinePklEditor(textarea, options = {}) {
 
   textarea.style.display = 'none';
   if (!options.plain) underBar(view, options);
-  else if (!options.readOnly) {
-    const keys = element('p', 'ed-keys');
-    keys.append(leaving(view));
-    view.dom.after(keys);
-  }
+  else if (!options.readOnly) view.dom.after(leaving(view));
   return view;
 }

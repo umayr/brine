@@ -60,9 +60,7 @@ test('Cancel before pulling pulls nothing', async ({ page }) => {
   expect(pulls).toBe(0);
 });
 
-// A workspace stack has no Git settings, so the rollback setting of its
-// automatic deploys has its own section. The fixture is read-only, so the save
-// is answered here.
+// The fixture is read-only, so the save is answered here.
 for (const theme of ['dark', 'light']) {
   test(`the owner saves the automatic-deploy rollback setting (${theme}, 390px)`, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -73,9 +71,9 @@ for (const theme of ['dark', 'light']) {
       return route.fulfill({ contentType: 'text/html', body: '<div>Automatic deploy setting saved</div>' });
     });
     await open(page);
-    await page.getByRole('tab', { name: 'Compose' }).click();
-    const section = page.locator('details.stack-settings', { hasText: 'Automatic deploys' });
-    await section.locator('summary').click();
+    await page.locator('#stack-details > summary').click();
+    const section = page.locator('dd', { has: page.locator('#stack-auto-deploys-now') });
+    await section.getByText('Edit', { exact: true }).click();
     const box = section.getByRole('checkbox', { name: 'Put the old containers back if an automatic deploy fails' });
     const save = section.getByRole('button', { name: 'Save rollback setting' });
     for (const on of [true, false]) {

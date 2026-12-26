@@ -141,6 +141,15 @@ document.addEventListener('click', event => {
   if (press) document.getElementById(press.dataset.press)?.click();
 });
 
+// Ahead of the button's own handlers: pressing one that is off says why.
+document.addEventListener('click', event => {
+  const button = event.target.closest?.('[data-idle]');
+  if (!button) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  window.showToast?.(button.dataset.idle);
+}, true);
+
 // A live region says only what changes, so what the page was loaded with is kept from
 // screen readers for a moment. Nothing moves on the page.
 for (const part of $$('#main-content :is([role="alert"], .ui-okline, .ui-alert[role="status"]):not([hidden]) > :not([aria-hidden])')) {

@@ -206,10 +206,6 @@ details.stack-help .ui-raw { margin-top: var(--space-1-5); }
 }
 
 /* compose */
-.ui-filebar .pk-tab { padding: var(--space-0-5) var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-dim); font-family: var(--font-family-code); font-size: var(--font-size-sm); }
-.ui-filebar .pk-tab:hover { color: var(--text-default); }
-.ui-filebar .pk-tab[aria-pressed="true"] { background: var(--surface-raised); color: var(--text-default); font-weight: var(--font-weight-medium); }
-.ui-filebar { flex-wrap: wrap; }
 .pk-panel { min-height: var(--space-16); white-space: pre; }
 .pk-panel code { font: inherit; color: var(--text-default); }
 .pk-panel .tok-comment { color: var(--code-comment); }

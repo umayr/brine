@@ -29,7 +29,7 @@ test('editor exposes active file and keyboard-accessible add file dialog', async
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Add file' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel('Filename')).toBeFocused();
+  await expect(dialog.getByRole('textbox', { name: 'Name' })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(add).toBeFocused();

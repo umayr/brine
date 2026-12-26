@@ -3,13 +3,15 @@
 // nothing, and nothing runs while the page is idle.
 import { Facet, StateEffect } from '@codemirror/state';
 import { ViewPlugin } from '@codemirror/view';
+import { button } from './dom.js';
 import { dillLine, fromDill, runChecks, setDill, visible } from './problems.js';
 
 export const DILL_PAUSE = 800;
 // Above this, checking by itself costs more than it helps.
 const SLOW = 2000;
 
-const WHEN_FIXED = 'Dill checks when these are fixed.';
+const WELL = { well: true };
+const whenFixed = view => dillLine(view, 'Dill checks when these are fixed.', WELL);
 
 // url and file: where to send the draft, and which file it is.
 const settings = Facet.define({ combine: values => values[0] });
@@ -18,23 +20,17 @@ const settings = Facet.define({ combine: values => values[0] });
 // answer for the same text.
 export const stopCheck = StateEffect.define();
 
-// The first line of Dill's report that says something.
-export const firstLine = report => (report || '').split('\n').map(line => line.trim())
-  .find(line => line && !line.startsWith('––') && !line.endsWith('failed:')) || 'Dill did not accept the file.';
-
 // What to show for an answer: the line under the editor and the problems.
 export function reading(state, answer) {
   switch (answer?.verdict) {
     case 'clean':
-      return { line: 'Checked by Dill: no problems.', found: [] };
-    case 'invalid': {
-      const found = answer.problems?.length ? answer.problems : [{ message: firstLine(answer.message) }];
-      return { line: 'Checked by Dill.', found: fromDill(state, found) };
-    }
+      return { words: 'Checked by Dill: no problems.', well: true, found: [] };
+    case 'invalid':
+      return { words: 'Checked by Dill.', well: true, found: fromDill(state, answer.problems), output: answer.message };
     case 'network':
-      return { line: 'This file needs a download, which only Validate makes. Press Validate to check it.', found: [] };
+      return { words: 'Not checked', why: 'The file needs a download, which only Validate makes.', found: [] };
     default:
-      return { line: `Dill’s check could not run. ${firstLine(answer?.message || 'The request failed.')}`, found: [], retry: true };
+      return { words: 'Not checked', why: answer?.message || 'The request failed.', found: [], retry: true };
   }
 }
 
@@ -49,7 +45,7 @@ const check = ViewPlugin.fromClass(class {
     const stop = update.transactions.some(tr => tr.effects.some(e => e.is(stopCheck)));
     if (this.held && !update.docChanged && visible(update.state).length) {
       this.held = false;
-      queueMicrotask(() => dillLine(this.view, WHEN_FIXED));
+      queueMicrotask(() => whenFixed(this.view));
     }
     if (!update.docChanged && !stop) return;
     this.held = false;
@@ -58,8 +54,13 @@ const check = ViewPlugin.fromClass(class {
     if (edited) this.timer = setTimeout(() => this.ask(), DILL_PAUSE);
     // Written after the update, which may not touch the page.
     // Nothing said about the old text may stand for the new one.
-    const line = stop ? '' : this.slow ? 'Dill no longer checks this file as you type: press Validate.' : 'Dill checks after a pause.';
-    queueMicrotask(() => dillLine(this.view, line));
+    queueMicrotask(() => {
+      if (this.slow && !stop) this.tooSlow();
+      else dillLine(this.view, stop ? '' : 'Dill checks after a pause.', WELL);
+    });
+  }
+  tooSlow() {
+    dillLine(this.view, 'Not checked as you type', { why: 'Checking this file takes too long for that. Press Validate.' });
   }
   cancel() {
     clearTimeout(this.timer);
@@ -74,7 +75,8 @@ const check = ViewPlugin.fromClass(class {
       // With nothing shown, what is wrong is on the line being written.
       const line = view.state.doc.lineAt(quick[0].from ?? 0).number;
       this.held = !visible(view.state).length;
-      dillLine(view, !this.held ? WHEN_FIXED : `Line ${line} has a problem. It is marked when you leave the line.`);
+      if (this.held) dillLine(view, `Line ${line} has a problem`);
+      else whenFixed(view);
       return;
     }
     const { url, file } = view.state.facet(settings);
@@ -96,14 +98,14 @@ const check = ViewPlugin.fromClass(class {
     // An edit, or something else asking, made this answer old.
     if (request.signal.aborted || view.state.doc !== state.doc) return;
     this.request = null;
-    const { line, found, retry } = reading(view.state, answer);
-    view.dispatch({ effects: setDill.of(found) });
+    const { words, found, output, retry, ...how } = reading(view.state, answer);
+    view.dispatch({ effects: setDill.of({ found, output }) });
     if (answer?.took > SLOW) {
       this.slow = true;
-      dillLine(view, `${line} It is slow for this file, so it no longer runs as you type: press Validate.`);
+      this.tooSlow();
       return;
     }
-    dillLine(view, line, retry ? { retry: () => this.ask() } : undefined);
+    dillLine(view, words, { ...how, act: retry && button('ui-button ui-button-sm ui-button-outline', 'Try again', () => this.ask()) });
   }
   destroy() { this.cancel(); }
 });

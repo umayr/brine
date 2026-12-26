@@ -211,6 +211,8 @@
           {{with .LastDeploy}}<span data-last-deploy><span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{with .Who}} by <bdi>{{.}}</bdi>{{end}}</span>{{else}}{{if $.Sent}}not known{{else}}none recorded{{end}}{{end}}</dd></div>
         {{if .Drift}}<div><dt>Running</dt><dd>{{template "ui/stack-drift" (dict "Stack" $name "Pending" true "Source" "")}}</dd></div>{{end}}
         {{if or .Updates .UpdateRule.Rule}}<div><dt>Updates</dt><dd>{{with .Updates}}{{template "stack-updates" .}}{{template "stack-versions" .}}{{end}}{{template "stack-update-rule-line" .UpdateRule}}</dd></div>{{end}}
+        {{if .AutoRollbackSetting}}<div><dt>Automatic deploys</dt><dd class="stack-update-rule"><span id="stack-auto-deploys-now">{{if .Stack.AutoRollback}}Rolled back if they fail{{else}}Left as they are if they fail{{end}}</span>
+          <details class="stack-update-rule-edit"><summary class="ui-button ui-button-ghost ui-button-xs" aria-label="Edit automatic deploys">Edit</summary>{{template "auto-rollback" .}}</details></dd></div>{{end}}
         {{with .Reliability}}<div><dt>Reliability</dt><dd>{{template "stack-reliability-line" .}}
           {{if .CanHold}}<span class="stack-help">After a reboot this stack may start before its storage is there. <button type="button" class="ui-button ui-button-outline ui-button-xs" data-stack-action data-host-plan-button data-hold-storage hx-post="/web/stacks/{{.Stack}}/host/plan" hx-vals='{"action":"up","recreate":"on"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}'>Hold until storage is there</button></span>{{end}}</dd></div>{{end}}
         <div><dt>Saved</dt><dd><span class="relative-time"><time data-relative datetime="{{.Stack.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></dd></div>
@@ -239,14 +241,11 @@
   {{if .CanRun}}
   <section id="panel-Compose" role="tabpanel" aria-labelledby="tab-Compose" tabindex="0" class="stack-section"{{if ne .DefaultTab "Compose"}} hidden{{end}}>
     <div id="stack-source" class="stack-contents">
-    <div class="ui-filebar">
-      {{range .Files}}<button type="button" class="pk-tab" data-file="{{.}}" aria-pressed="false">{{.}}</button>{{end}}
-      {{if .GitRevision}}<span>{{.GitRevision}}</span><span aria-hidden="true">·</span>{{end}}
-      <span>saved <span class="relative-time"><time data-relative datetime="{{.Stack.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
-      <span id="compose-diagnostic-badge" hidden>{{template "ui/state" (dict "Tone" "err" "Label" "validation error")}}</span>
+    <div class="nf-bar">
+      <div class="nf-tabs" role="group" aria-label="Stack files">{{range .Files}}<button type="button" class="nf-tab pk-tab" data-file="{{.}}" aria-pressed="false">{{.}}{{if and (eq . $.Stack.EffectiveEntrypoint) (gt (len $.Files) 1)}} <small>entrypoint</small>{{end}}</button>{{end}}</div>
       <span class="ui-grow"></span>
-      {{if .CanRun}}<button type="button" class="ui-button ui-button-outline ui-button-xs" id="compose-validate" hx-post="/web/stacks/{{$name}}/validate/saved" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this" title="Validate the saved entrypoint with Dill. Nothing is changed or deployed.">Validate</button>{{end}}
-      {{if and .CanOwn (not $readOnly)}}<a href="/stacks/{{$name}}/edit" class="ui-button ui-button-outline ui-button-xs" data-palette-action="Edit compose.pkl" data-key="e" title="Edit (e)">{{icon "pencil"}}<span>Edit</span></a>{{end}}
+      {{if .CanRun}}<button type="button" class="ui-button ui-button-ghost ui-button-sm" id="compose-validate" hx-post="/web/stacks/{{$name}}/validate/saved" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this" title="Validate the saved entrypoint with Dill. Nothing is changed or deployed.">Validate</button>{{end}}
+      {{if and .CanOwn (not $readOnly)}}<a href="/stacks/{{$name}}/edit" class="ui-button ui-button-outline ui-button-sm" data-palette-action="Edit compose.pkl" data-key="e" title="Edit (e)">{{icon "pencil"}}<span>Edit</span></a>{{end}}
     </div>
     {{range .Files}}
     <pre class="pk-panel ui-code language-pkl"{{if ne . $.ActiveFile}} hidden{{end}} data-file="{{.}}"><code class="language-pkl">{{index $.FileContents .}}</code></pre>
@@ -336,19 +335,11 @@
               <div class="stack-form-wide"><button id="git-settings-save" type="submit" class="ui-button ui-button-sm ui-button-primary">Save settings</button></div>
               <div id="git-settings-result" class="stack-form-wide" role="status"></div>
             </form>
-            {{if .AutoRollbackSetting}}{{template "auto-rollback" .}}{{end}}
           </details>
         </div>
         {{end}}
       </div>
     </div>
-    {{else if .AutoRollbackSetting}}
-    <div class="ui-panel stack-panel"><div class="stack-pad">
-      <details class="stack-settings">
-        <summary>{{icon "settings"}}Automatic deploys {{icon "chevron-down"}}</summary>
-        {{template "auto-rollback" .}}
-      </details>
-    </div></div>
     {{end}}
   </section>
   {{end}}

@@ -44,7 +44,7 @@ test('HTTP and network failures are visible without rendering response HTML', as
   await page.getByTitle('Add file').click();
   await dialog.locator('[name=filename]').fill('shared.pkl');
   await dialog.getByRole('button', { name: 'Create' }).click();
-  await expect(dialog.locator('#new-file-result')).toContainText('HTTP 403');
+  await expect(dialog.locator('#new-file-result')).toHaveText('Brine refused it. Reload the page.');
   await expect(dialog.locator('#new-file-result img')).toHaveCount(0);
   expect(await page.evaluate(() => window.injected)).toBeUndefined();
   await expect(dialog).toBeVisible();
