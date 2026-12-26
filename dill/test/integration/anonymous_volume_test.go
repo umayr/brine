@@ -71,7 +71,7 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 		}
 		if r.owner != "" {
 			db += `; network { service = "vpn" }`
-			command := `"sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"`
+			command := `"sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done"`
 			if r.owner == "broken" {
 				command = `"/nonexistent"`
 			}

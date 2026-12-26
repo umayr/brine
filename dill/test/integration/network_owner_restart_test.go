@@ -30,7 +30,7 @@ func TestCrashLoopingNetworkOwner(t *testing.T) {
 	}
 	const image = "docker.io/library/busybox:1.36"
 	// The owner crashes on every start once it has been told to.
-	const owner = `"sh", "-c", "if [ -f /crash ]; then sleep 1; exit 1; fi; trap 'exit 0' TERM; while true; do sleep 1; done"`
+	const owner = `"sh"; "-c"; "if [ -f /crash ]; then sleep 1; exit 1; fi; trap 'exit 0' TERM; while true; do sleep 1; done"`
 	published := freePort(t)
 	recipe := func(name, ownerCommand, value, extra string) string {
 		body := fmt.Sprintf(`amends %q
@@ -164,7 +164,7 @@ services {
 	}
 
 	// A recipe that repairs the owner succeeds.
-	mended := recipe("mended.pkl", `"sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done; :"`, "two", "")
+	mended := recipe("mended.pkl", `"sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done; :"`, "two", "")
 	must(mended, "up")
 
 	// A stopped owner is started and its consumer replaced, as before.
