@@ -19,7 +19,7 @@ func TestSecretsCommandsMaskEvaluatorDiagnostics(t *testing.T) {
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "compose.pkl")
-	src := "amends \"" + filepath.ToSlash(schema) + "\"\nconfig { name = \"s\"; services { [\"a\"] { image = 42 } } }\n"
+	src := "amends \"" + filepath.ToSlash(schema) + "\"\nname = \"s\"; services { [\"a\"] { image = 42 } }\n"
 	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
 		t.Fatal(err)
 	}

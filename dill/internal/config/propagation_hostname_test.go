@@ -118,8 +118,8 @@ func TestPropagationAndHostnameActualPkl(t *testing.T) {
 	svc, err := pklService(t, `
     hostname = "Web-1.lan"
     mounts {
-      new BindMount { source = "/"; target = "/host"; readOnly = true; propagation = "rslave" }
-      new BindMount { source = "/srv"; target = "/srv" }
+      ["/host"] = new BindMount { source = "/"; readOnly = true; propagation = "rslave" }
+      ["/srv"] = new BindMount { source = "/srv" }
     }`)
 	if err != nil {
 		t.Fatal(err)
@@ -132,26 +132,26 @@ func TestPropagationAndHostnameActualPkl(t *testing.T) {
 		t.Fatal("rslave must not need --allow-privileged")
 	}
 	for name, body := range map[string]string{
-		"propagation unknown":    `mounts { new BindMount { source = "/a"; target = "/b"; propagation = "bogus" } }`,
-		"propagation upper":      `mounts { new BindMount { source = "/a"; target = "/b"; propagation = "RSLAVE" } }`,
-		"propagation unbind":     `mounts { new BindMount { source = "/a"; target = "/b"; propagation = "rbind" } }`,
-		"propagation bool":       `mounts { new BindMount { source = "/a"; target = "/b"; propagation = true } }`,
-		"propagation on volume":  `mounts { new VolumeMount { volume = "v"; target = "/b"; propagation = "rslave" } }`,
-		"propagation on tmpfs":   `mounts { new TmpfsMount { target = "/b"; propagation = "rslave" } }`,
+		"propagation unknown":    `mounts { ["/b"] = new BindMount { source = "/a"; propagation = "bogus" } }`,
+		"propagation upper":      `mounts { ["/b"] = new BindMount { source = "/a"; propagation = "RSLAVE" } }`,
+		"propagation unbind":     `mounts { ["/b"] = new BindMount { source = "/a"; propagation = "rbind" } }`,
+		"propagation bool":       `mounts { ["/b"] = new BindMount { source = "/a"; propagation = true } }`,
+		"propagation on volume":  `mounts { ["/b"] { volume = "v"; propagation = "rslave" } }`,
+		"propagation on tmpfs":   `mounts { ["/b"] = new TmpfsMount { propagation = "rslave" } }`,
 		"hostname empty":         `hostname = ""`,
 		"hostname underscore":    `hostname = "a_b"`,
 		"hostname leading dash":  `hostname = "-a"`,
 		"hostname label 64":      `hostname = "` + strings.Repeat("a", 64) + `"`,
 		"hostname 65 chars":      `hostname = "` + strings.Repeat("a", 63) + `.cc"`,
 		"hostname int":           `hostname = 1`,
-		"hostname with host net": `hostname = "web"` + "\n    " + `networkMode = "host"`,
-		"hostname with owner":    `hostname = "web"` + "\n    " + `networkOwner = "other"`,
+		"hostname with host net": `hostname = "web"` + "\n    " + `network = "host"`,
+		"hostname with owner":    `hostname = "web"` + "\n    " + `network { service = "other" }`,
 	} {
 		if svc, err := pklService(t, body); err == nil {
 			t.Errorf("%s accepted: %+v", name, svc)
 		}
 	}
-	if _, err := pklService(t, `hostname = "web"`+"\n    "+`networkMode = "none"`); err != nil {
+	if _, err := pklService(t, `hostname = "web"`+"\n    "+`network = "none"`); err != nil {
 		t.Errorf("hostname with networkMode none rejected: %v", err)
 	}
 }

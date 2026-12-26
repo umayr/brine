@@ -1,6 +1,6 @@
 /// Observability stack: Prometheus + Grafana + Node Exporter.
 ///
-/// Demonstrates: networkMode = "host", capAdd, bind-mounted config files,
+/// Demonstrates: network = "host", capAdd, bind-mounted config files,
 /// computed local paths, dependsOn chains, and label-based organisation.
 ///
 /// Usage:
@@ -8,7 +8,7 @@
 ///   mkdir -p ./data/prometheus ./data/grafana
 ///   dill -f examples/monitoring/compose.pkl up
 ///
-/// Note: networkMode = "host" for node-exporter only works on Linux.
+/// Note: network = "host" for node-exporter only works on Linux.
 /// On macOS/Windows remove that line and expose port 9100:9100 instead.
 amends "../../dill.pkl"
 
@@ -17,102 +17,88 @@ local grafanaPassword = read?("env:GRAFANA_PASSWORD") ?? "admin"
 local prometheusPort = 9090
 local grafanaPort = 3000
 
-config {
-  name = "monitoring"
-  engine = "docker"
+name = "monitoring"
+engine = "docker"
 
-  services {
-    // Scrapes host metrics. Uses host networking so it can see all interfaces
-    // without port mapping. Requires the /proc, /sys, /rootfs bind mounts.
-    ["node-exporter"] {
-      image = "prom/node-exporter:v1.8.1"
-      restart = "unless-stopped"
-      networkMode = "host"
-      capAdd { "SYS_TIME" }
-      mounts {
-        new BindMount { source = "/proc"; target = "/host/proc"; readOnly = true }
-        new BindMount { source = "/sys"; target = "/host/sys"; readOnly = true }
-        new BindMount { source = "/"; target = "/rootfs"; readOnly = true }
+services {
+  // Scrapes host metrics. Uses host networking so it can see all interfaces
+  // without port mapping. Requires the /proc, /sys, /rootfs bind mounts.
+  ["node-exporter"] {
+    image = "prom/node-exporter:v1.8.1"
+    network = "host"
+    capAdd { "SYS_TIME" }
+    mounts {
+      ["/host/proc"] = new BindMount { source = "/proc"; readOnly = true }
+      ["/host/sys"] = new BindMount { source = "/sys"; readOnly = true }
+      ["/rootfs"] = new BindMount { source = "/"; readOnly = true }
+    }
+    labels {
+      ["monitoring.scrape"] = "true"
+      ["monitoring.port"] = "9100"
+    }
+  }
+
+  ["prometheus"] {
+    image = "prom/prometheus:v2.53.0"
+    dependsOn {
+      ["node-exporter"] {}
+    }
+    user = "65534:65534"
+    mounts {
+      ["/etc/prometheus/prometheus.yml"] = new BindMount {
+        source = "./prometheus.yml"
+        readOnly = true
       }
-      labels {
-        ["monitoring.scrape"] = "true"
-        ["monitoring.port"] = "9100"
+      ["/prometheus"] = new BindMount { source = "\(dataDir)/prometheus" }
+    }
+    ports {
+      ["web"] { target = prometheusPort; published = prometheusPort }
+    }
+    healthcheck {
+      test = "wget -qO- http://localhost:\(prometheusPort)/-/ready || exit 1"
+      interval = 10.s
+      timeout = 5.s
+      startPeriod = 15.s
+    }
+    labels {
+      ["monitoring.role"] = "prometheus"
+    }
+  }
+
+  ["grafana"] {
+    image = "grafana/grafana:11.1.0"
+    dependsOn {
+      ["prometheus"] {}
+    }
+    user = "472:472"
+    environment {
+      ["GF_SECURITY_ADMIN_PASSWORD"] = grafanaPassword
+      ["GF_USERS_ALLOW_SIGN_UP"] = "false"
+      ["GF_SERVER_ROOT_URL"] = "http://localhost:\(grafanaPort)"
+      ["GF_ANALYTICS_REPORTING_ENABLED"] = "false"
+    }
+    mounts {
+      ["/var/lib/grafana"] = new BindMount { source = "\(dataDir)/grafana" }
+      ["/etc/grafana/provisioning/datasources"] = new BindMount {
+        source = "./grafana/datasources"
+        readOnly = true
+      }
+      ["/etc/grafana/provisioning/dashboards"] = new BindMount {
+        source = "./grafana/dashboards"
+        readOnly = true
       }
     }
-
-    ["prometheus"] {
-      image = "prom/prometheus:v2.53.0"
-      restart = "unless-stopped"
-      dependsOn {
-        new Dependency { service = "node-exporter" }
-      }
-      user = "65534:65534"
-      mounts {
-        new BindMount {
-          source = "./prometheus.yml"
-          target = "/etc/prometheus/prometheus.yml"
-          readOnly = true
-        }
-        new BindMount { source = "\(dataDir)/prometheus"; target = "/prometheus" }
-      }
-      ports {
-        new Port { target = prometheusPort; published = prometheusPort }
-      }
-      healthcheck {
-        test = new ShellTest {
-          script = "wget -qO- http://localhost:\(prometheusPort)/-/ready || exit 1"
-        }
-        interval = 10.s
-        timeout = 5.s
-        retries = 5
-        startPeriod = 15.s
-      }
-      labels {
-        ["monitoring.role"] = "prometheus"
-      }
+    ports {
+      ["web"] { target = grafanaPort; published = grafanaPort }
     }
-
-    ["grafana"] {
-      image = "grafana/grafana:11.1.0"
-      restart = "unless-stopped"
-      dependsOn {
-        new Dependency { service = "prometheus" }
-      }
-      user = "472:472"
-      environment {
-        ["GF_SECURITY_ADMIN_PASSWORD"] = grafanaPassword
-        ["GF_USERS_ALLOW_SIGN_UP"] = "false"
-        ["GF_SERVER_ROOT_URL"] = "http://localhost:\(grafanaPort)"
-        ["GF_ANALYTICS_REPORTING_ENABLED"] = "false"
-      }
-      mounts {
-        new BindMount { source = "\(dataDir)/grafana"; target = "/var/lib/grafana" }
-        new BindMount {
-          source = "./grafana/datasources"
-          target = "/etc/grafana/provisioning/datasources"
-          readOnly = true
-        }
-        new BindMount {
-          source = "./grafana/dashboards"
-          target = "/etc/grafana/provisioning/dashboards"
-          readOnly = true
-        }
-      }
-      ports {
-        new Port { target = grafanaPort; published = grafanaPort }
-      }
-      healthcheck {
-        test = new ShellTest {
-          script = "wget -qO- http://localhost:\(grafanaPort)/api/health || exit 1"
-        }
-        interval = 10.s
-        timeout = 5.s
-        retries = 5
-        startPeriod = 20.s
-      }
-      labels {
-        ["monitoring.role"] = "grafana"
-      }
+    healthcheck {
+      test = "wget -qO- http://localhost:\(grafanaPort)/api/health || exit 1"
+      interval = 10.s
+      timeout = 5.s
+      startPeriod = 20.s
+    }
+    labels {
+      ["monitoring.role"] = "grafana"
     }
   }
 }

@@ -435,7 +435,7 @@ func (h *catalogPages) recipeAccept(w http.ResponseWriter, r *http.Request) {
 	app := s.App
 	app.Inputs = m.Asked
 	// A browser sends CRLF for each newline.
-	answers, problems := app.Answer("", func(input string) string { return strings.ReplaceAll(r.PostForm.Get("input_"+input), "\r\n", "\n") }, true)
+	answers, problems := app.Answer(func(input string) string { return strings.ReplaceAll(r.PostForm.Get("input_"+input), "\r\n", "\n") }, true)
 	if len(problems) > 0 {
 		again("Nothing was changed.", inWords(problems)...)
 		return
@@ -445,8 +445,6 @@ func (h *catalogPages) recipeAccept(w http.ResponseWriter, r *http.Request) {
 			clear(secret.Value)
 		}
 	}()
-	// The engine was given when the stack was made.
-	delete(answers.Variables, catalog.EngineVariable)
 	audit.NoteTarget(r.Context(), stack.Host, name, "")
 	if len(answers.Secrets) > 0 {
 		target, err := h.catalogHost(r.Context(), stack.Host)

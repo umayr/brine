@@ -23,7 +23,7 @@ func TestStackNetworkIsItsOwn(t *testing.T) {
 	cfg := filepath.Join(t.TempDir(), "compose.pkl")
 	write := func(stack, version, networks, attachment string) {
 		t.Helper()
-		body := fmt.Sprintf("amends %q\nconfig { name = %q; engine = %q; %s; services { [\"web\"] { image = %q; stopGracePeriod = 1.s; command = List(\"sleep\", \"1000\"); environment { [\"V\"] = %q }; %s } } }\n",
+		body := fmt.Sprintf("amends %q\nname = %q; engine = %q; %s; services { [\"web\"] { image = %q; restart = \"no\"; stopGracePeriod = 1.s; command { \"sleep\"; \"1000\" }; environment { [\"V\"] = %q }; %s } }\n",
 			filepath.Join(root, "dill.pkl"), stack, env.engine, networks, image, version, attachment)
 		if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
@@ -50,8 +50,8 @@ func TestStackNetworkIsItsOwn(t *testing.T) {
 	refused("is not owned by stack")
 
 	// Declared as external it is meant.
-	write(stack, "1", fmt.Sprintf(`networks { new Network { name = "shared"; ownership = "external"; engineName = %q } }`, stack),
-		`networks { new NetworkAttachment { network = "shared" } }`)
+	write(stack, "1", fmt.Sprintf(`networks { ["shared"] { ownership = "external"; engineName = %q } }`, stack),
+		`networks { ["shared"] {} }`)
 	cleanupStack(t, bin, cfg, stack)
 	runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up")
 
@@ -77,13 +77,13 @@ func TestStackNetworkOnlyWhenUsed(t *testing.T) {
 	}
 	write := func(services string) {
 		t.Helper()
-		body := fmt.Sprintf("amends %q\nconfig { name = %q; engine = %q; services { %s } }\n", filepath.Join(root, "dill.pkl"), stack, env.engine, services)
+		body := fmt.Sprintf("amends %q\nname = %q; engine = %q; services { %s }\n", filepath.Join(root, "dill.pkl"), stack, env.engine, services)
 		if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	service := func(name, more string) string {
-		return fmt.Sprintf(`[%q] { image = "docker.io/library/busybox:1.36"; command = List("sleep", "1000"); stopGracePeriod = 1.s; %s }; `, name, more)
+		return fmt.Sprintf(`[%q] { image = "docker.io/library/busybox:1.36"; restart = "no"; command { "sleep"; "1000" }; stopGracePeriod = 1.s; %s }; `, name, more)
 	}
 	up := func(services int) {
 		t.Helper()
@@ -91,7 +91,7 @@ func TestStackNetworkOnlyWhenUsed(t *testing.T) {
 		assertNoopPlan(t, bin, cfg, services)
 	}
 	id := func() string { return runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", stack+"_web") }
-	web := service("web", `networkMode = "none"`)
+	web := service("web", `network = "none"`)
 	write(web)
 	cleanupStack(t, bin, cfg, stack)
 	up(1)

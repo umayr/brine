@@ -18,18 +18,18 @@ Every named volume a service or job mounts must be declared:
 ```pkl
 volumes {
   ["cache"] {}                                                            // managed: <stack>_cache
-  ["db"] { ownership = "external"; name = "existing_postgres_data" }      // must exist
+  ["db"] { ownership = "external"; engineName = "existing_postgres_data" }      // must exist
 }
 services {
   ["db"] {
     image = "postgres:17"
-    mounts { new VolumeMount { volume = "db"; target = "/var/lib/postgresql/data" } }
+    mounts { ["/var/lib/postgresql/data"] { volume = "db" } }
   }
 }
 ```
 
 - Dill never creates, labels or removes an external volume, and a missing one stops `up` before it creates anything.
-- A managed volume is created with Dill's labels. One with a `name`, `driver`, `driverOptions` or `labels` is reused only if labels and settings match.
+- A managed volume is created with Dill's labels. One with an `engineName`, `driver`, `driverOptions` or `labels` is reused only if labels and settings match.
 - A plain managed volume that already exists without labels (for example from Compose) is used as it is, stays unlabelled and is never deleted by Dill.
 - Two declarations cannot end up with the same name on the engine; `dill validate` names both.
 - `dill volumes` lists the volumes the stack owns.
@@ -55,8 +55,8 @@ printf nas-photos > /mnt/nas/photos/.dill-storage
 
 ```pkl
 mounts {
-  new BindMount {
-    source = "/mnt/nas/photos"; target = "/data"
+  ["/data"] = new BindMount {
+    source = "/mnt/nas/photos"
     expect = new StorageMarker { id = "nas-photos" }
   }
 }
@@ -68,7 +68,7 @@ A volume declaration takes `expect` too. Before creating or recreating a contain
 
 - A container made before this version has no such file until `up` recreates it (`--force-recreate`). `plan` shows no difference.
 - The engine sees that the file exists, not which ID is in it. `start` checks the ID.
-- Not for a stack with a `privileged` service or a `networkOwner`, which `start` refuses. Not for volumes on Podman before 5.4.
+- Not for a stack with a `privileged` service or one that shares another's network, which `start` refuses. Not for volumes on Podman before 5.4.
 - To make Docker wait for the storage first, add `x-systemd.before=docker.service` and `x-systemd.mount-timeout=1min` to its line in `/etc/fstab`. After that minute Docker starts anyway.
 - Podman reads a volume with a `device`, such as an NFS export, only while a container that runs has it mounted, so `expect` on one fails there. Mount the storage on the host and use a folder on it.
 - No guard while a container runs.
@@ -101,8 +101,8 @@ A `snapshot` block names a command that saves a service's data before an update 
 snapshot {
   image = "postgres:17"
   saveWhile = "running"
-  save = List("sh", "-c", "pg_dumpall -h db -U postgres > \"/backups/${DILL_SNAPSHOT_ID:?}.sql\"")
-  mounts { new VolumeMount { volume = "backups"; target = "/backups" } }
+  save { "sh"; "-c"; "pg_dumpall -h db -U postgres > \"/backups/${DILL_SNAPSHOT_ID:?}.sql\"" }
+  mounts { ["/backups"] { volume = "backups" } }
   keep { count = 5 }
 }
 ```
@@ -120,8 +120,8 @@ A save that fails or times out leaves the service on its old container and fails
 Verify the copy before deleting anything:
 
 ```pkl
-save = List("sh", "-c", "cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && tar -cf \"$f.tmp\" -C /data . && sha256sum < \"$f.tmp\" > \"$f.sha256\" && mv \"$f.tmp\" \"$f\"")
-restore = List("sh", "-c", "cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && sha256sum < \"$f\" | cmp -s - \"$f.sha256\" && find /data -mindepth 1 -delete && tar -xf \"$f\" -C /data")
+save { "sh"; "-c"; "cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && tar -cf \"$f.tmp\" -C /data . && sha256sum < \"$f.tmp\" > \"$f.sha256\" && mv \"$f.tmp\" \"$f\"" }
+restore { "sh"; "-c"; "cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && sha256sum < \"$f\" | cmp -s - \"$f.sha256\" && find /data -mindepth 1 -delete && tar -xf \"$f\" -C /data" }
 ```
 
 ### Remove stored copies
@@ -129,7 +129,7 @@ restore = List("sh", "-c", "cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && sha256
 `keep` only marks old snapshots expired; without `remove`, Dill deletes no saved data. With it, copies of expired snapshots are deleted when a deploy asks. **This cannot be undone.**
 
 ```pkl
-remove = List("sh", "-c", "cd /backups && rm -f \"${DILL_SNAPSHOT_ID:?}.sql\"")
+remove { "sh"; "-c"; "cd /backups && rm -f \"${DILL_SNAPSHOT_ID:?}.sql\"" }
 ```
 
 Exit 0 only when nothing is left of that ID, also if it was already gone. The service's own volumes and binds are read-only to this command, so keep copies elsewhere, and put `expect` on that mount so an unmounted share does not look empty. Only snapshots saved with the block's current mounts and environment are removed.

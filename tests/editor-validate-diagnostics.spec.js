@@ -59,17 +59,17 @@ test('list items are keyboard reachable and F8 steps through marked lines', asyn
   await expect(buttons).toHaveCount(2);
   await buttons.nth(0).focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.cm-activeLine')).toContainText('config {');
+  await expect(page.locator('.cm-activeLine')).toContainText('name = ');
 
   const editor = page.locator('.cm-content');
   await editor.focus();
   await page.keyboard.press('ControlOrMeta+Home');
   await page.keyboard.press('F8');
-  await expect(page.locator('.cm-activeLine')).toContainText('config {');
+  await expect(page.locator('.cm-activeLine')).toContainText('name = ');
   await page.keyboard.press('F8');
   await expect(page.locator('.cm-activeLine')).toContainText('engine');
   await page.keyboard.press('F8');
-  await expect(page.locator('.cm-activeLine')).toContainText('config {');
+  await expect(page.locator('.cm-activeLine')).toContainText('name = ');
   await page.keyboard.press('Shift+F8');
   await expect(page.locator('.cm-activeLine')).toContainText('engine');
 

@@ -1,0 +1,5 @@
+amends "../shared/web.pkl"
+
+name = "blog"
+appImage = "ghost:6"
+inside = 2368

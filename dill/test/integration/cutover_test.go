@@ -37,11 +37,9 @@ func TestCutoverReportRealEngine(t *testing.T) {
 	write := func(name, volume string) string {
 		file := filepath.Join(t.TempDir(), name)
 		body := fmt.Sprintf(`amends %q
-config {
-  name = %q; engine = %q
-  volumes { ["data"] %s }
-  services { ["app"] { image = %q; stopGracePeriod = 1.s; command = List("sleep", "300"); mounts { new VolumeMount { volume = "data"; target = "/data" } } } }
-}
+name = %q; engine = %q
+volumes { ["data"] %s }
+services { ["app"] { image = %q; restart = "no"; stopGracePeriod = 1.s; command { "sleep"; "300" }; mounts { ["/data"] { volume = "data" } } } }
 `, filepath.Join(root, "dill.pkl"), stack, env.engine, volume, image)
 		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
 			t.Fatal(err)
@@ -49,7 +47,7 @@ config {
 		return file
 	}
 	unpinned := write("unpinned.pkl", "{}")
-	pinned := write("pinned.pkl", fmt.Sprintf(`{ ownership = "external"; name = %q }`, composeVolume))
+	pinned := write("pinned.pkl", fmt.Sprintf(`{ ownership = "external"; engineName = %q }`, composeVolume))
 
 	// A stand-in for a Compose deployment, created through the engine directly.
 	runEngine(t, env.engine, "volume", "create", composeVolume)

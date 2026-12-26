@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // validateDecodedShape checks requirements that Go's zero values otherwise erase
@@ -13,20 +14,20 @@ import (
 func validateDecodedShape(raw json.RawMessage, cfg *DillConfig) error {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil {
-		return fmt.Errorf("config: %w", err)
+		return fmt.Errorf("parsing pkl output: %w", err)
 	}
 	required := func(m map[string]json.RawMessage, key, path string) error {
 		v, ok := m[key]
 		if !ok || bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
-			return fmt.Errorf("%s.%s: required value is missing or null", path, key)
+			return fmt.Errorf("%s: required value is missing or null", strings.TrimPrefix(path+"."+key, "."))
 		}
 		return nil
 	}
-	if err := required(obj, "services", "config"); err != nil {
+	if err := required(obj, "services", ""); err != nil {
 		return err
 	}
 	if v, ok := obj["engine"]; ok && string(v) != "null" && cfg.Engine != "docker" && cfg.Engine != "podman" {
-		return fmt.Errorf("config.engine: invalid engine %q", cfg.Engine)
+		return fmt.Errorf("engine: invalid engine %q", cfg.Engine)
 	}
 	if v, ok := obj["secrets"]; ok {
 		var items []json.RawMessage
@@ -41,11 +42,11 @@ func validateDecodedShape(raw json.RawMessage, cfg *DillConfig) error {
 	}
 	var services map[string]json.RawMessage
 	if err := json.Unmarshal(obj["services"], &services); err != nil {
-		return fmt.Errorf("config.services: %w", err)
+		return fmt.Errorf("services: %w", err)
 	}
 	for _, name := range sortedJSONKeys(services) {
 		rawService := services[name]
-		path := fmt.Sprintf("config.services[%q]", name)
+		path := fmt.Sprintf("services[%q]", name)
 		if bytes.Equal(bytes.TrimSpace(rawService), []byte("null")) {
 			return fmt.Errorf("%s: service must not be null", path)
 		}
@@ -89,10 +90,10 @@ func validateDecodedShape(raw json.RawMessage, cfg *DillConfig) error {
 		}
 		var services map[string]json.RawMessage
 		if err := json.Unmarshal(obj["services"], &services); err != nil {
-			return fmt.Errorf("config.services: %w", err)
+			return fmt.Errorf("services: %w", err)
 		}
 		if err := json.Unmarshal(services[name], &service); err != nil {
-			return fmt.Errorf("config.services.%s: %w", name, err)
+			return fmt.Errorf("services[%q]: %w", name, err)
 		}
 		if raw := service.Snapshot.Secrets; raw != nil {
 			if err := validateGrantShape(raw, cfg.Services[name].Snapshot.Secrets); err != nil {
@@ -107,7 +108,7 @@ func validateDecodedShape(raw json.RawMessage, cfg *DillConfig) error {
 		Secrets json.RawMessage `json:"secrets"`
 	}
 	if err := json.Unmarshal(obj["jobs"], &jobs); err != nil {
-		return fmt.Errorf("config.jobs: %w", err)
+		return fmt.Errorf("jobs: %w", err)
 	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.Jobs)) {
 		if job := cfg.Jobs[name]; job != nil && jobs[name].Secrets != nil {

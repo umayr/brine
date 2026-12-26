@@ -12,11 +12,10 @@ import (
 
 func renameRecipe(service string) string {
 	return `amends "../dill.pkl"
-config { engine = "docker"
-  volumes { ["data"] {} }
-  services { ["` + service + `"] { image = "postgres"
-    mounts { new VolumeMount { volume = "data";target = "/var/lib/data" } } } }
-}
+engine = "docker"
+volumes { ["data"] {} }
+services { ["` + service + `"] { image = "postgres"
+    mounts { ["/var/lib/data"] { volume = "data" } } } }
 `
 }
 

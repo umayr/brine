@@ -53,6 +53,7 @@ type quadlet struct {
 	envFiles  []EnvFile
 	secrets   []Secret
 	variables map[string]string // of secrets given as environment, to the secret
+	mounted   []mountedSecret
 	lacks     []string
 }
 
@@ -1208,9 +1209,65 @@ func (q *quadlet) envText(u *unitFile, name string) (string, bool) {
 
 var secretChars = strings.NewReplacer("_", "-", ".", "-")
 
-// secretsOf reads Secret. One given as environment becomes a variable. One
-// mounted as a file has no place in the Compose document, so the report says
-// what to add to the recipe.
+// mountedSecret is a Podman secret that a container reads as a file. The
+// Compose document has no place for one: [quadlet.grants] puts it in the recipe.
+type mountedSecret struct {
+	u      *unitFile
+	line   int
+	podman string
+	grant  grant // without the name the recipe gives it
+}
+
+// secretName makes of a Podman secret's name one that Dill takes.
+func dillSecret(podman string) string {
+	name := strings.ToLower(secretChars.Replace(podman))
+	if name == "" || name[0] < 'a' || name[0] > 'z' {
+		name = "s-" + name
+	}
+	return name[:min(len(name), 63)]
+}
+
+// grants are the mounted secrets, by service. A recipe with secrets must name
+// its stack, so stack is given such a name where it has none.
+func (q *quadlet) grants(stack *string) map[string][]grant {
+	if len(q.mounted) == 0 {
+		return nil
+	}
+	if config.ValidateSecretStackName(*stack) != nil {
+		if q.opts.Name != "" {
+			q.problem(nil, 0, "", "a stack with secrets has a name of lower-case letters, digits and hyphens, starting with a letter", "Give the stack such a name.")
+		}
+		*stack = dillSecret(cmp.Or(*stack, q.mounted[0].u.base))
+		q.once("stack name", fmt.Sprintf("The stack is named %s, as a recipe with secrets must name its stack.", *stack))
+	}
+	out := map[string][]grant{}
+	taken := map[string]string{} // a name in the recipe, to the Podman secret
+	for _, m := range q.mounted {
+		g, name := m.grant, dillSecret(m.podman)
+		for i := 2; taken[name] != "" && taken[name] != m.podman; i++ {
+			suffix := "-" + strconv.Itoa(i)
+			name = dillSecret(m.podman)
+			name = name[:min(len(name), 63-len(suffix))] + suffix
+		}
+		g.name = name
+		if slices.ContainsFunc(out[m.u.base], func(o grant) bool {
+			return o.name == name || strings.HasPrefix(o.target+"/", g.target+"/") || strings.HasPrefix(g.target+"/", o.target+"/")
+		}) {
+			q.once(m.u.name+" secret again "+g.target, fmt.Sprintf("%s: Secret %s on line %d is left out: Dill mounts a secret once in a service, and one at a path.", m.u.name, m.podman, m.line))
+			continue
+		}
+		taken[name] = m.podman
+		out[m.u.base] = append(out[m.u.base], g)
+		if lack := "the value of the secret " + name; !slices.Contains(q.lacks, lack) {
+			q.lacks = append(q.lacks, lack)
+			q.once("secret "+name, fmt.Sprintf("The secret %s is Podman's %s. Give it its value before you deploy (podman secret inspect --showsecret %s shows it). The file is readable by its owner only, and needs a rootful engine.", name, m.podman, m.podman))
+		}
+	}
+	return out
+}
+
+// secretsOf reads Secret. One given as environment becomes a variable, one
+// mounted as a file a secret of the stack.
 func (q *quadlet) secretsOf(u *unitFile, s *yaml.Node) {
 	for _, e := range u.all("Container", "Secret") {
 		words, err := execWords(e.value)
@@ -1251,26 +1308,21 @@ func (q *quadlet) secretsOf(u *unitFile, s *yaml.Node) {
 			if !path.IsAbs(target) {
 				target = "/run/secrets/" + target
 			}
-			own := strings.ToLower(secretChars.Replace(name))
-			if own == "" || own[0] < 'a' || own[0] > 'z' {
-				own = "s-" + own
-			}
-			own = own[:min(len(own), 63)]
-			uid, gid := numericUser(u)
-			grant := fmt.Sprintf("name = %q; target = %q", own, target)
-			for _, id := range [][2]string{{"uid", cmp.Or(options["uid"], uid)}, {"gid", cmp.Or(options["gid"], gid)}} {
-				if _, err := strconv.ParseUint(id[1], 10, 31); err == nil && id[1] != "0" {
-					grant += "; " + id[0] + " = " + id[1]
-				}
-			}
-			q.lacks = append(q.lacks, "the secret "+name+" of "+u.base)
 			if !strings.HasPrefix(target, "/run/secrets/") || path.Clean(target) != target {
+				q.lacks = append(q.lacks, "the secret "+name+" of "+u.base)
 				q.once(u.name+" secret "+name, fmt.Sprintf("%s: Secret %s on line %d is left out: Dill mounts secret files only under /run/secrets/. Add it to the recipe and change where the app reads it.", u.name, name, e.line))
 				continue
 			}
-			q.once(u.name+" secret "+name, fmt.Sprintf(
-				"%s: Secret %s on line %d is NOT in the recipe, and the app will not find it. Add secrets { new { name = %q } } under config and secrets { new { %s } } to service %s, then give it its value (podman secret inspect --showsecret %s shows it). The file is readable by its owner only, and needs a rootful engine.",
-				u.name, name, e.line, own, grant, u.base, name))
+			uid, gid := numericUser(u)
+			number := func(given, otherwise string) int {
+				n, _ := strconv.ParseUint(cmp.Or(given, otherwise), 10, 31)
+				return int(n)
+			}
+			g := grant{target: target, uid: number(options["uid"], uid), gid: number(options["gid"], gid)}
+			if mode, err := strconv.ParseUint(options["mode"], 8, 16); err == nil && mode == 0o440 {
+				g.mode = 0o440
+			}
+			q.mounted = append(q.mounted, mountedSecret{u, e.line, name, g})
 		}
 	}
 }

@@ -33,14 +33,13 @@ func TestDillResourceLimits(t *testing.T) {
       pidsLimit = 100`, memory)
 		}
 		body := fmt.Sprintf(`amends "%s"
-config {
-  name = "%s"
-  engine = "%s"
-  services {
-    ["app"] {
-      image = "docker.io/library/busybox:1.36"
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")%s
-    }
+name = "%s"
+engine = "%s"
+services {
+  ["app"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }%s
   }
 }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine, resources)

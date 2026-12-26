@@ -39,7 +39,7 @@ func managedWebHandler(t *testing.T) (*Handler, *managedWebEngine) {
 	t.Helper()
 	dir := t.TempDir()
 	st := testutil.Stacks(t, filepath.Join(dir, "stacks"))
-	stack, err := st.Create("demo", `config { engine = "docker" }`)
+	stack, err := st.Create("demo", `engine = "docker"`)
 	if err != nil {
 		t.Fatal(err)
 	}

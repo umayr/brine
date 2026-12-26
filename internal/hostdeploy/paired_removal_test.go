@@ -41,7 +41,7 @@ func TestPairedStopAndDown(t *testing.T) {
 			return hostdeploy.ArchiveFiles([]string{"dill.pkl", "main.pkl"}, func(n string) (string, error) { return files[n], nil })
 		}}
 	}
-	good := fmt.Sprintf("amends \"dill.pkl\"\nconfig {\n  engine = %q\n  services {\n    [\"web\"] {\n      image = \"docker.io/library/alpine:3.22\"\n      command = List(\"sleep\", \"3600\")\n    }\n  }\n}\n", rig.kindName)
+	good := fmt.Sprintf("amends \"dill.pkl\"\nengine = %q\nservices {\n  [\"web\"] {\n    image = \"docker.io/library/alpine:3.22\"\n    restart = \"no\"\n    command { \"sleep\"; \"3600\" }\n  }\n}\n", rig.kindName)
 	svc := hostdeploy.Bare(t, rig.manager, hostdeploy.NewStore(t.TempDir()), nil)
 	ctx := t.Context()
 
@@ -166,7 +166,7 @@ func TestPairedStopAndDown(t *testing.T) {
 	}
 	check(names["a"], run(names["a"], "down", project(good)), "")
 	check(names["b"], run(names["b"], "down", unreadable), hostdeploy.FallbackSource)
-	check(names["c"], run(names["c"], "down", project("amends \"dill.pkl\"\nconfig { services { [\"web\"] { image = 1 + \"x\" } } }\n")), hostdeploy.FallbackEvaluate)
+	check(names["c"], run(names["c"], "down", project("amends \"dill.pkl\"\nservices { [\"web\"] { image = 1 + \"x\"; restart = \"no\" } }\n")), hostdeploy.FallbackEvaluate)
 	// The one that was never stopped can be stopped without a project and then
 	// taken down, and the host's record of each is final.
 	if rec := run(names["d"], "stop", unreadable); rec.Outcome != "succeeded" {

@@ -287,10 +287,10 @@ func validateHostname(svc *Service) error {
 		return fmt.Errorf("hostname must be dot-separated RFC 1123 labels of at most %d characters", maxHostnameLength)
 	}
 	if svc.NetworkMode == "host" {
-		return errors.New(`hostname cannot be combined with networkMode "host"`)
+		return errors.New(`hostname cannot be combined with network = "host"`)
 	}
 	if svc.NetworkOwner != "" {
-		return errors.New("hostname cannot be combined with networkOwner")
+		return errors.New("hostname cannot be combined with the network of another service")
 	}
 	return nil
 }
@@ -357,18 +357,18 @@ func validateProcessFields(svc *Service) error {
 		return errors.New("workingDir must be an absolute normalized path")
 	}
 	hosts := map[ExtraHost]bool{}
-	for i, h := range svc.ExtraHosts {
+	for _, h := range svc.ExtraHosts {
 		if !ValidHostname(h.Hostname) {
-			return fmt.Errorf("extraHosts[%d]: hostname is not valid", i)
+			return fmt.Errorf("extraHosts %q: hostname is not valid", h.Hostname)
 		}
 		if h.Address != HostGateway {
 			if _, ok := CanonicalIPAddress(h.Address); !ok {
-				return fmt.Errorf("extraHosts[%d]: address must be an IPv4 or IPv6 address or %q", i, HostGateway)
+				return fmt.Errorf("extraHosts %q: address must be an IPv4 or IPv6 address or %q", h.Hostname, HostGateway)
 			}
 		}
 		n := h.Normalized()
 		if hosts[n] {
-			return fmt.Errorf("extraHosts[%d]: duplicate entry", i)
+			return fmt.Errorf("extraHosts %q: duplicate entry for %s", h.Hostname, h.Address)
 		}
 		hosts[n] = true
 	}

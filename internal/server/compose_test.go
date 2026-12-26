@@ -226,7 +226,7 @@ func TestComposeAPI(t *testing.T) {
 func TestComposeCreateSaysWhatIsNext(t *testing.T) {
 	f := newComposeFixture(t)
 	w := request(f.s, http.MethodPost, "/web/stacks", url.Values{
-		"name": {"shop"}, "filename": {"compose.pkl"}, "filecontent": {"config { name = \"shop\" }"},
+		"name": {"shop"}, "filename": {"compose.pkl"}, "filecontent": {"name = \"shop\""},
 		"compose_project": {"oldshop"}, "compose_var": {"API_TOKEN", "bad name"},
 	}.Encode(), map[string]string{"Authorization": "Bearer " + auditToken, "Content-Type": "application/x-www-form-urlencoded"})
 	location := w.Header().Get("HX-Redirect")
@@ -306,7 +306,7 @@ func envForm(files map[string]string) url.Values {
 func createForm(files map[string]string) url.Values {
 	form := envForm(files)
 	form.Set("filename", "compose.pkl")
-	form.Set("filecontent", "// edited\nconfig {}\n")
+	form.Set("filecontent", "// edited\n\n")
 	form.Add("compose_var", "OWN")
 	return form
 }
@@ -338,7 +338,7 @@ func TestComposeEnvFilesPage(t *testing.T) {
 		t.Errorf("a recipe before every file had its box:\n%s", body)
 	}
 	_, body = f.post("/web/compose", envForm(composeEnv))
-	contains(t, body, `hx-post="/web/compose/stacks"`, `values from the env files: DB_PASSWORD, TAG, TZ, WORKER_DB_PASSWORD.`, `name="compose_var" value="OWN"`, "BRINE_VAR_WORKER_DB_PASSWORD")
+	contains(t, body, `hx-post="/web/compose/stacks"`, `values from the env files: DB_PASSWORD, TAG, TZ, WORKER_DB_PASSWORD.`, `name="compose_var" value="OWN"`, `dill.required(&#34;WORKER_DB_PASSWORD&#34;)`)
 	if strings.Contains(body, "sentinel") || strings.Contains(body, `name="compose_var" value="TAG"`) {
 		t.Errorf("review:\n%s", body)
 	}

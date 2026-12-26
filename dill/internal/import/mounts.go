@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/umayr/brine/dill/internal/config"
 	"gopkg.in/yaml.v3"
 )
 
@@ -147,28 +148,27 @@ func (p bindPlace) bindSource(at *yaml.Node, source string) (mount, error) {
 
 const needsFolder = "a relative path of a running stack needs the folder its Compose file is in"
 
-// sourcePkl renders a mount source.
-func (p bindPlace) sourcePkl(m mount) string {
-	if !m.variable {
-		return pklString(m.source)
+// mount is the entry of a mount, by its path in the container.
+func (r *recipe) mount(m mount, declarations map[string]config.VolumeDeclaration) line {
+	if m.tmpfs != nil {
+		return tmpfsLine(m.target, *m.tmpfs)
 	}
-	names, _ := variablesOf(m.source, "")
-	name := names[0]
-	// A relative value means a folder beside the Compose file.
-	relative := `p0`
-	switch {
-	case p.running && p.projectDir == "":
-		relative = `throw(` + pklString(name+" is a relative path: write the full path, as the stack's Compose folder is not known") + `)`
-	case p.running:
-		relative = pklString(p.projectDir) + ` + p0.drop(1)`
+	var out line
+	if _, ok := declarations[m.source]; ok {
+		out = short(key(m.target), setString("volume", m.source))
+	} else {
+		out = short(key(m.target)+" = new BindMount", set("source", r.source(m)))
 	}
-	// Compose ignores doubled and trailing slashes; a bare word is a volume name,
-	// which a variable cannot choose here.
-	return `(let (p0 = ` + templateExpr(mustParse(m.source), 0) + `.replaceAll(Regex("/{2,}"), "/").replaceAll(Regex("(?<=.)/$"), "")) ` +
-		`if (p0.split("/").any((part) -> part == "..")) throw(` + pklString(name+" must not lead through ..") + `) ` +
-		`else if (p0.startsWith("/")) p0 ` +
-		`else if (p0.startsWith("./")) ` + relative +
-		` else throw(` + pklString(name+" must be a path that starts with / or ./") + `))`
+	if m.readOnly {
+		out.body = append(out.body, set("readOnly", atom("true")))
+	}
+	if m.propagation != "" {
+		out.body = append(out.body, setString("propagation", m.propagation))
+	}
+	if m.relabel != "" {
+		out.body = append(out.body, setString("relabel", m.relabel))
+	}
+	return out
 }
 
 func mustParse(s string) []tmplPart {

@@ -156,7 +156,7 @@ func TestNormalizeVolumes_distinctTargets(t *testing.T) {
 		raw(`{"type":"tmpfs","target":"/data"}`),
 		raw(`{"type":"bind","source":"/host","target":"/data"}`),
 	}, "")
-	if err == nil || !strings.Contains(err.Error(), "duplicate target") {
+	if err == nil || !strings.Contains(err.Error(), `two mounts at "/data"`) {
 		t.Fatalf("error = %v", err)
 	}
 }

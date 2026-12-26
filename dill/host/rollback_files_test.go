@@ -16,13 +16,14 @@ import (
 )
 
 const rollbackFilesRecipe = `amends "../dill.pkl"
-config { engine = "docker"; services {
-  ["web"] { image = "busybox"
-    mounts {
-      new BindMount { source = "./app.conf"; target = "/etc/app.conf" }
-      new BindMount { source = "./conf"; target = "/etc/conf" }
-    } }
-} }
+engine = "docker"; services {
+["web"] { image = "busybox"
+  restart = "no"
+  mounts {
+    ["/etc/app.conf"] = new BindMount { source = "./app.conf" }
+    ["/etc/conf"] = new BindMount { source = "./conf" }
+  } }
+}
 `
 
 // rollbackFilesRig is a deployed stack whose project then changes one bound

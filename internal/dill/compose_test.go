@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/configvars"
+	pkl2 "github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -50,6 +51,16 @@ func TestConvertedRecipeReadsTheStacksVariables(t *testing.T) {
 		t.Fatal("valid before any variable is set")
 	}
 	values := map[string]string{"TAG": "1", "PORT": "8080", "MEDIA": "/mnt/media", "SITE": "home"}
+	// Brine finds in the recipe what the importer says it reads.
+	found, only := pkl2.Variables(recipe)
+	slices.Sort(found)
+	var said []string
+	for _, v := range result.Variables {
+		said = append(said, v.Name)
+	}
+	if !only || !slices.Equal(found, said) {
+		t.Errorf("found %q, only %v; the importer says %q\n%s", found, only, said, recipe)
+	}
 	for _, v := range result.Variables {
 		if err := variables.Set(inProcessStack, v.Name, values[v.Name], false); err != nil {
 			t.Fatal(err)
@@ -61,14 +72,23 @@ func TestConvertedRecipeReadsTheStacksVariables(t *testing.T) {
 }
 
 func TestConvertComposeRefusesVariablesBrineCannotHold(t *testing.T) {
-	_, err := ConvertCompose(ComposeRequest{Name: "shop", Compose: "services:\n  a:\n    image: a:${tag}\n    user: ${BRINE_VAR_U}\n    environment: {B: \"${Fine_1}\", C: \"${FINE}\"}\n"}, "docker")
+	long := strings.Repeat("A", 65)
+	_, err := ConvertCompose(ComposeRequest{Name: "shop", Compose: "services:\n  a:\n    image: a:${" + long + "}\n    user: ${DILL_VAR_U}\n    environment: {C: \"${FINE}\"}\n"}, "docker")
 	if err == nil {
 		t.Fatal("accepted")
 	}
-	for _, name := range []string{"tag", "BRINE_VAR_U", "Fine_1"} {
+	for _, name := range []string{long, "DILL_VAR_U"} {
 		if !strings.Contains(err.Error(), name) {
 			t.Errorf("%s not named: %v", name, err)
 		}
+	}
+}
+
+// A name the recipe cannot read is spelled in capitals.
+func TestConvertComposeSpellsVariables(t *testing.T) {
+	result, err := ConvertCompose(ComposeRequest{Name: "shop", Compose: "services:\n  a:\n    image: a:${tag}\n    user: ${Fine_1}\n"}, "docker")
+	if err != nil || len(result.Variables) != 2 || result.Variables[0].Name != "FINE_1" || result.Variables[1].Name != "TAG" {
+		t.Fatalf("%v %v", result.Variables, err)
 	}
 }
 

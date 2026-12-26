@@ -16,7 +16,7 @@ dill-import quadlet --pin-volumes ~/.config/containers/systemd/shop > compose.pk
 
 Give folders or files. A folder is read with the folders in it. Add `--pin-volumes` when the units run now: volumes and networks then keep their engine names, containers keep theirs, and the command that stops the units is printed. It needs the folder the files are in on the engine's host. That is known when they are read from a folder systemd reads; for a copy, add `--project-dir /full/path`.
 
-A pod that holds every container names the stack. Otherwise add `name = "shop"` inside `config`, or Dill derives a name from the file's path.
+A pod that holds every container names the stack. Otherwise add `name = "shop"`, or Dill derives a name from the file's path.
 
 Env files named by `EnvironmentFile=` are read from beside the units; in Brine, **Convert** asks for each.
 
@@ -28,7 +28,7 @@ Env files named by `EnvironmentFile=` are read from beside the units; in Brine, 
 | `.volume`, and `Volume=data.volume:/data` | A volume. Running: external, `systemd-data` or its `VolumeName`. New: managed |
 | A bare volume name, such as `Volume=data:/data` | An external volume: it must exist |
 | `.network`, and `Network=app.network` | A network. Running: external, by its engine name, unless it is removed with the unit |
-| `Network=vpn.container` | `networkOwner = "vpn"` |
+| `Network=vpn.container` | `network { service = "vpn" }` |
 | `.pod` and `Pod=` | Dill has no pods: one container holds the pod's ports and networks, and the others share its network. A pod's volumes go to all of them |
 | `After=`, `Requires=`, `Wants=`, `BindsTo=` between the files | `dependsOn`. With only `After=` or `Wants=` it is not required |
 | `Notify=healthy` on what is waited for | `healthy` |
@@ -37,15 +37,19 @@ Env files named by `EnvironmentFile=` are read from beside the units; in Brine, 
 | `WantedBy=` without `Restart=` | `unless-stopped` |
 | `Environment=`, `EnvironmentFile=` | `environment`; values of env files become variables |
 | `$NAME`, `${NAME}` | The value from `[Service] Environment=`, else a variable |
+| No `[Service] Restart=` or `WantedBy=` | `restart = "no"`: Dill's default is `unless-stopped` |
+| Health check times left out | `null`, so the image's or engine's own apply |
 | `AutoUpdate=` | Nothing updates by itself: see the note in the recipe |
 
 `%n`, `%N`, `%p` and `%%` are resolved. So is `%h` for a root unit, or when the folder is under a user's `.config/containers/systemd`. Otherwise `%h` becomes the variable `HOME_FOLDER` and `%t` `RUNTIME_FOLDER`.
+
+A [variable](recipe.md#variables) `NAME` of the recipe is `DILL_VAR_NAME` to `dill`: write the `env` file below so.
 
 ## Secrets
 
 `Secret=name,type=env` becomes a variable of the stack. A variable is not a secret: for a password, use [secret files](secrets.md).
 
-A **mounted** `Secret=` is **not in the recipe**. The recipe says which, with the `secrets` lines to add. Add them and [store the secret](secrets.md) before you deploy.
+A **mounted** `Secret=` becomes a [secret file](secrets.md) of the stack, under `/run/secrets/`, with the user, group and `0440` mode it is given. Its value is not in the files: [store it](secrets.md) before you deploy. A recipe with secrets must name its stack, so one without a name takes a container's, and says so. A secret mounted elsewhere, or a second time in one container, is left out, and the recipe says so.
 
 ## What is left out or refused
 

@@ -25,9 +25,9 @@ func TestDillRealEngineDiamondOrder(t *testing.T) {
 	middle := []string{"m1", "m2", "m3", "m4", "m5", "m6"}
 	var services strings.Builder
 	add := func(name string, deps ...string) {
-		fmt.Fprintf(&services, "[%q] { image = \"docker.io/library/busybox:1.36\"; command = List(\"sh\", \"-c\", \"trap 'exit 0' TERM; while true; do sleep 1; done\"); dependsOn {", name)
+		fmt.Fprintf(&services, "[%q] { image = \"docker.io/library/busybox:1.36\"; command { \"sh\"; \"-c\"; \"trap 'exit 0' TERM; while true; do sleep 1; done\" }; dependsOn {", name)
 		for _, dep := range deps {
-			fmt.Fprintf(&services, " new Dependency { service = %q };", dep)
+			fmt.Fprintf(&services, " [%q] {};", dep)
 		}
 		services.WriteString(" } }\n")
 	}
@@ -36,7 +36,7 @@ func TestDillRealEngineDiamondOrder(t *testing.T) {
 		add(name, "base")
 	}
 	add("top", middle...)
-	body := fmt.Sprintf("amends %q\nconfig { name = %q; engine = %q; services {\n%s} }\n", filepath.Join(root, "dill.pkl"), stack, env.engine, services.String())
+	body := fmt.Sprintf("amends %q\nname = %q; engine = %q; services {\n%s}\n", filepath.Join(root, "dill.pkl"), stack, env.engine, services.String())
 	if err := os.WriteFile(cfg, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -23,7 +23,7 @@ func TestDillRuntimeFields(t *testing.T) {
 	// The process ignores its stop signal, so a stop lasts the whole grace period.
 	fields := func(signal string, grace, nofile int, somaxconn string, shm int, domain string) string {
 		return fmt.Sprintf(`
-      entrypoint = List("sh", "-c", "trap 'echo got-stop-signal' USR1; echo ready; while true; do sleep 1; done")
+      entrypoint { "sh"; "-c"; "trap 'echo got-stop-signal' USR1; echo ready; while true; do sleep 1; done" }
       stopSignal = "%s"
       stopGracePeriod = %d.s
       ulimits { ["nofile"] = new Ulimit { soft = %d; hard = 2048 }; ["core"] = 0 }

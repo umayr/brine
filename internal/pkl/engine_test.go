@@ -10,25 +10,19 @@ func TestDeclaredEngine(t *testing.T) {
 	}{
 		{
 			name: "docker",
-			src: `config {
-  engine = "docker"
-}`,
+			src:  `engine = "docker"`,
 			want: "docker",
 		},
 		{
 			name: "podman",
-			src: `config {
-  engine = "podman"
-}`,
+			src:  `engine = "podman"`,
 			want: "podman",
 		},
 		{
 			name: "ignores comments",
 			src: `// engine = "docker"
 /* engine = "podman" */
-config {
-  name = "web"
-}`,
+name = "web"`,
 			want: "",
 		},
 	}

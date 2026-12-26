@@ -19,7 +19,7 @@ func TestEngineValuesBecomeVariables(t *testing.T) {
 		t.Fatal(err)
 	}
 	recipe := string(out.Pkl)
-	if strings.Contains(recipe, "hidden") || !strings.Contains(recipe, `["discovery.type"] = read("env:DISCOVERY_TYPE")`) {
+	if strings.Contains(recipe, "hidden") || !strings.Contains(recipe, `["discovery.type"] = dill.required("DISCOVERY_TYPE")`) {
 		t.Fatal(recipe)
 	}
 	if out.Values["POSTGRES_PASSWORD"] != "hidden-password" || out.Values["WEB_POSTGRES_PASSWORD"] != "hidden-other" || out.Values["SET"] != "" {

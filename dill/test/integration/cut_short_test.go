@@ -14,7 +14,7 @@ import (
 )
 
 // slowStop takes some seconds to stop.
-const slowStop = `image = "docker.io/library/busybox:1.36"; pullPolicy = "missing"; command = List("sh", "-c", "trap 'sleep 3; exit 0' TERM; while true; do sleep 1; done"); environment { ["V"] = "%s" }`
+const slowStop = `image = "docker.io/library/busybox:1.36"; pullPolicy = "missing"; command { "sh"; "-c"; "trap 'sleep 3; exit 0' TERM; while true; do sleep 1; done" }; environment { ["V"] = "%s" }`
 
 // What a deploy or restart has stopped runs again, whatever ends it meanwhile:
 // another service that cannot start, or SIGTERM.
@@ -39,11 +39,11 @@ func TestCutShortLeavesNothingDown(t *testing.T) {
 		old      bool // the first containers are the ones that run
 	}{
 		"another service fails": {args: []string{"up"}, services: []string{"b"},
-			after: fmt.Sprintf(`["a"] { image = "docker.io/library/busybox:1.36"; command = List("sleep", "1000"); ports { new { target = 80; published = %d } } }`, port)},
+			after: fmt.Sprintf(`["a"] { image = "docker.io/library/busybox:1.36"; restart = "no"; command { "sleep"; "1000" }; ports { ["web"] { target = 80; published = %d } } }`, port)},
 		"cancelled":                {args: []string{"up"}, signal: "stopping", services: []string{"b"}},
 		"cancelled, with rollback": {args: []string{"up", "--rollback"}, signal: "stopping", services: []string{"b"}, old: true},
 		"cancelled, shared network": {args: []string{"up"}, signal: "stopping", services: []string{"b", "web"},
-			before: `["web"] { ` + fmt.Sprintf(slowStop, "1") + `; networkOwner = "b" }`},
+			before: `["web"] { ` + fmt.Sprintf(slowStop, "1") + `; network { service = "b" } }`},
 		"restart cancelled": {args: []string{"restart"}, signal: "waiting", services: []string{"b"}, old: true},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -51,7 +51,7 @@ func TestCutShortLeavesNothingDown(t *testing.T) {
 			cfg := filepath.Join(t.TempDir(), "compose.pkl")
 			write := func(version, more string) {
 				t.Helper()
-				body := fmt.Sprintf("amends %q\nconfig { name = %q; engine = %q; services {\n[\"b\"] { %s }\n%s\n%s\n} }\n",
+				body := fmt.Sprintf("amends %q\nname = %q; engine = %q; services {\n[\"b\"] { %s }\n%s\n%s\n}\n",
 					filepath.Join(root, "dill.pkl"), stack, env.engine, fmt.Sprintf(slowStop, version), tc.before, more)
 				if err := os.WriteFile(cfg, []byte(body), 0o644); err != nil {
 					t.Fatal(err)

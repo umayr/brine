@@ -124,3 +124,22 @@ func (s *service) addLinks(n *yaml.Node) error {
 	s.notes = append(s.notes, note+".")
 	return nil
 }
+
+func dependencyLines(edges []dependencyEdge) line {
+	out := open("dependsOn")
+	for _, edge := range edges {
+		entry := short(key(edge.service), setString("condition", string(edge.condition)))
+		if edge.policy.Optional {
+			entry.body = append(entry.body, set("required", atom("false")))
+		}
+		if edge.policy.OnReplace != "" {
+			entry.body = append(entry.body, setString("onReplace", edge.policy.OnReplace))
+		}
+		if edge.restart {
+			entry.note("Compose restart: true also restarts this service on `docker compose restart` of")
+			entry.note("the dependency; Dill only acts when up replaces the dependency.")
+		}
+		out.body = append(out.body, entry)
+	}
+	return out
+}

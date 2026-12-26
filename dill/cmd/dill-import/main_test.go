@@ -46,7 +46,7 @@ func TestImportPinVolumesFlags(t *testing.T) {
 	compose := "services: {web: {image: nginx, volumes: ['data:/d']}}\nvolumes: {data: {}}\n"
 	var out, stderr bytes.Buffer
 	if code := run([]string{"compose", "--pin-volumes", "--compose-project", "shop", "-"}, strings.NewReader(compose), &out, &stderr); code != 0 ||
-		!strings.Contains(out.String(), `name = "shop_data"`) || !strings.Contains(out.String(), `ownership = "external"`) || stderr.Len() != 0 {
+		!strings.Contains(out.String(), `engineName = "shop_data"`) || !strings.Contains(out.String(), `ownership = "external"`) || stderr.Len() != 0 {
 		t.Fatalf("code=%d out=%q stderr=%q", code, out.String(), stderr.String())
 	}
 	for _, tc := range []struct{ args []string }{
@@ -83,7 +83,7 @@ func TestQuadletFolder(t *testing.T) {
 	if code := run([]string{"quadlet", "--schema", "dill.pkl", "--pin-volumes", dir}, strings.NewReader(""), &out, &said); code != 0 {
 		t.Fatalf("exit %d: %s", code, said.String())
 	}
-	for _, want := range []string{`["db"] {`, `source = "` + home + `/data"`, `read("env:TOKEN")`, "drop-in folders are not read"} {
+	for _, want := range []string{`["db"] {`, `"` + home + `/data"`, `dill.required("TOKEN")`, "drop-in folders are not read"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("no %q in\n%s", want, out.String())
 		}

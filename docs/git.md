@@ -111,12 +111,11 @@ A stack in a folder of its repository can import `.pkl` files from the rest of i
 
 ```pkl
 // shared/web.pkl
-import "dill:schema" as dill
+import "dill:schema"
 
-function app(name: String, port: Int, inside: Int): dill.Service = new {
+function app(name: String, port: Int, inside: Int): schema.Service = new {
   image = name
-  restart = "unless-stopped"
-  ports { new { target = inside; published = port } }
+  ports { ["web"] { target = inside; published = port } }
   environment { ["TZ"] = "America/Toronto" }
 }
 ```
@@ -126,13 +125,10 @@ function app(name: String, port: Int, inside: Int): dill.Service = new {
 amends "dill:schema@0.43.0"
 import "../shared/web.pkl"
 
-config {
-  name = "blog"
-  engine = "docker"
-  services {
-    ["web"] = (web.app("ghost:6", 8080, 2368)) {
-      environment { ["url"] = "https://blog.example.com" }
-    }
+name = "blog"
+services {
+  ["web"] = (web.app("ghost:6", 8080, 2368)) {
+    environment { ["url"] = "https://blog.example.com" }
   }
 }
 ```
@@ -149,6 +145,30 @@ config {
 - [Changes from Brine](#changes-from-brine) are to the stack's own folder. Change a
   shared file in the repository.
 - A stack that is not from Git imports only from its own folder.
+
+### Templates
+
+A repository may hold one template and many short stacks
+([example](../dill/examples/templates)). The template says `open module` and
+`extends "dill:schema"`, and declares what differs as settings, such as
+`hidden appImage: ImageReference`. A stack is then a few lines:
+
+```pkl
+amends "../shared/web.pkl"
+
+name = "blog"
+appImage = "ghost:6"
+inside = 2368
+```
+
+- A recipe is found when it amends Dill's schema, or a file of the repository
+  that reaches it through `amends` and `extends`. A template is not a stack.
+- A commit that changes only a template changes every stack that uses it, as
+  with any shared file.
+- A variable that only the template reads is the stack's: its **Variables** tab
+  lists it until it has a value.
+- The editor completes a template's settings. An image that a shared file names
+  is changed there: Brine says which file, and does not change it for one stack.
 
 ## Private repositories
 

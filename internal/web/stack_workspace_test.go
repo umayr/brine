@@ -34,7 +34,7 @@ func TestDeployDisabledReasonIsVisibleAndDescribed(t *testing.T) {
 	stack := &store.Stack{Name: "demo"}
 	// A mismatched engine disables Plan with its own visible-to-assistive-tech reason.
 	html := render(&stackDetailData{Stack: stack, EngineAlignment: engineAlignment{Blocked: true}})
-	if !strings.Contains(html, `aria-describedby="engine-disabled-reason"`) || !strings.Contains(html, `id="engine-disabled-reason"`) || !strings.Contains(html, "Unavailable: update config.engine to match the runtime engine first.") {
+	if !strings.Contains(html, `aria-describedby="engine-disabled-reason"`) || !strings.Contains(html, `id="engine-disabled-reason"`) || !strings.Contains(html, "Unavailable: change the recipe's engine to the runtime's first.") {
 		t.Fatal("the engine reason is not linked to Plan")
 	}
 	if html := render(&stackDetailData{Stack: stack}); strings.Contains(html, "engine-disabled-reason") {

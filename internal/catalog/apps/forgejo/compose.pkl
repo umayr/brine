@@ -1,35 +1,31 @@
-amends "dill:schema@0.35.0"
+amends "dill:schema@0.43.0"
 
-config {
-  name = "my-app"
-  engine = read?("env:BRINE_VAR_ENGINE") ?? "docker"
-  services {
-    ["forgejo"] {
-      image = "codeberg.org/forgejo/forgejo:17.0.5"
-      restart = "unless-stopped"
-      environment {
-        ["USER_UID"] = "1000"
-        ["USER_GID"] = "1000"
-        when (read?("env:BRINE_VAR_ROOT_URL") != null) { ["FORGEJO__server__ROOT_URL"] = read("env:BRINE_VAR_ROOT_URL") }
-        ["FORGEJO__server__SSH_PORT"] = read?("env:BRINE_VAR_SSH_PORT") ?? "2222"
+import "dill:helpers" as dill
+
+name = "my-app"
+services {
+  ["forgejo"] {
+    image = "codeberg.org/forgejo/forgejo:17.0.5"
+    environment {
+      ["USER_UID"] = "1000"
+      ["USER_GID"] = "1000"
+      when (dill.optional("ROOT_URL") != null) {
+        ["FORGEJO__server__ROOT_URL"] = dill.required("ROOT_URL")
       }
-      ports {
-        new Port { target = 3000; published = (read?("env:BRINE_VAR_PORT") ?? "3000").toInt() }
-        new Port { target = 22; published = (read?("env:BRINE_VAR_SSH_PORT") ?? "2222").toInt() }
-      }
-      mounts {
-        new VolumeMount { volume = "data"; target = "/data" }
-      }
-      healthcheck {
-        test = new ExecTest { argv = List("curl", "-fsS", "http://127.0.0.1:3000/api/healthz") }
-        interval = 15.s
-        timeout = 10.s
-        retries = 5
-        startPeriod = 60.s
-      }
+      ["FORGEJO__server__SSH_PORT"] = dill.variable("SSH_PORT", "2222")
+    }
+    ports {
+      ["web"] { target = 3000; published = dill.variable("PORT", 3000) }
+      ["ssh"] { target = 22; published = dill.variable("SSH_PORT", 2222) }
+    }
+    mounts {
+      ["/data"] { volume = "data" }
+    }
+    healthcheck {
+      test { "curl"; "-fsS"; "http://127.0.0.1:3000/api/healthz" }
     }
   }
-  volumes {
-    ["data"] {}
-  }
+}
+volumes {
+  ["data"] {}
 }

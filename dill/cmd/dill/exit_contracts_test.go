@@ -23,7 +23,7 @@ func exitSource(t *testing.T, services string) string {
 		t.Fatal(err)
 	}
 	services = strings.ReplaceAll(services, "IMAGE", `image = "x"; pullPolicy = "always"`)
-	return fmt.Sprintf("amends %q\nconfig { name = \"s\"; services { %s } }\n", filepath.ToSlash(schema), services)
+	return fmt.Sprintf("amends %q\nname = \"s\"; services { %s }\n", filepath.ToSlash(schema), services)
 }
 
 const exitValidServices = `["a"] { IMAGE }`
@@ -32,26 +32,26 @@ const exitValidServices = `["a"] { IMAGE }`
 // selecting only "a" must not get past the check.
 var exitInvalidCases = []struct{ name, services, cause string }{
 	{"dependency-cycle", `["a"] { IMAGE }
-		["b"] { IMAGE; dependsOn { new Dependency { service = "c" } } }
-		["c"] { IMAGE; dependsOn { new Dependency { service = "b" } } }`, "cycle detected"},
+		["b"] { IMAGE; dependsOn { ["c"] {} } }
+		["c"] { IMAGE; dependsOn { ["b"] {} } }`, "cycle detected"},
 	{"unknown-dependency", `["a"] { IMAGE }
-		["b"] { IMAGE; dependsOn { new Dependency { service = "gone" } } }`, `"gone" is not defined`},
+		["b"] { IMAGE; dependsOn { ["gone"] {} } }`, `dependsOn "gone", which is not a service`},
 	{"duplicate-container-name", `["a"] { IMAGE }
 		["b"] { IMAGE; containerName = "same" }
 		["c"] { IMAGE; containerName = "same" }`, "duplicates service"},
 	{"derived-container-name", `["a"] { IMAGE }
 		["b"] { IMAGE; containerName = "s_a" }`, "conflicts with service"},
 	{"volumes-of-one-name", `["a"] { IMAGE } }
-		volumes { ["x"] { name = "data" }; ["y"] { ownership = "external"; name = "data" }`, `volume "y": engine name "data" duplicates volume "x"`},
+		volumes { ["x"] { engineName = "data" }; ["y"] { ownership = "external"; engineName = "data" }`, `volume "y": engine name "data" duplicates volume "x"`},
 	{"derived-volume-name", `["a"] { IMAGE } }
-		volumes { ["x"] {}; ["y"] { name = "s_x" }`, `volume "y": engine name "s_x" duplicates volume "x"`},
+		volumes { ["x"] {}; ["y"] { engineName = "s_x" }`, `volume "y": engine name "s_x" duplicates volume "x"`},
 	{"derived-network-name", `["a"] { IMAGE } }
-		networks { new { name = "x" }; new { name = "y"; engineName = "s_x" }`, `network "y": engine name "s_x" duplicates network "x"`},
+		networks { ["x"] {}; ["y"] { engineName = "s_x" }`, `network "y": engine name "s_x" duplicates network "x"`},
 	{"ports-on-host-network", `["a"] { IMAGE }
-		["b"] { IMAGE; networkMode = "host"; ports { new Port { target = 80; published = 80 } } }`, "ports cannot be published"},
+		["b"] { IMAGE; network = "host"; ports { ["web"] { target = 80; published = 80 } } }`, "ports cannot be published"},
 	{"published-port-conflict", `["a"] { IMAGE }
-		["b"] { IMAGE; ports { new Port { target = 80; published = 8080 } } }
-		["c"] { IMAGE; ports { new Port { target = 81; published = 8080; hostIp = "127.0.0.1" } } }`, `services "b" and "c" both publish host port 8080/tcp`},
+		["b"] { IMAGE; ports { ["web"] { target = 80; published = 8080 } } }
+		["c"] { IMAGE; ports { ["port-81"] { target = 81; published = 8080; hostIp = "127.0.0.1" } } }`, `services "b" and "c" both publish host port 8080/tcp`},
 }
 
 // forbidEngine fails the test if anything tries to open an engine. With no
@@ -242,7 +242,7 @@ func TestExitContractsFailures(t *testing.T) {
 		name, body, cause, kind string
 		exit                    int
 	}
-	cases := []failure{{"evaluator", exitSource(t, `["a"] { image = 42 }`), "Value: 42", "evaluator_failure", 1}}
+	cases := []failure{{"evaluator", exitSource(t, `["a"] { image = 42; restart = "no" }`), "Value: 42", "evaluator_failure", 1}}
 	for _, c := range exitInvalidCases {
 		cases = append(cases, failure{c.name, exitSource(t, c.services), c.cause, "invalid_input", 2})
 	}
@@ -392,9 +392,9 @@ func TestLockAndDiagnosticsConfigFailures(t *testing.T) {
 		{"lock/-f/invalid", exitSource(t, exitInvalidCases[0].services), "Invalid configuration.", 2, func(p string) []string { return []string{"-f", p, "lock"} }},
 		{"lock/--file/invalid", exitSource(t, exitInvalidCases[0].services), "Invalid configuration.", 2, func(p string) []string { return []string{"lock", "--file", p} }},
 		{"lock/both-same/invalid", exitSource(t, exitInvalidCases[0].services), "Invalid configuration.", 2, func(p string) []string { return []string{"-f", p, "lock", "--file", p} }},
-		{"lock/evaluator", exitSource(t, `["a"] { image = 42 }`), "Configuration evaluator failed.", 1, func(p string) []string { return []string{"-f", p, "lock"} }},
+		{"lock/evaluator", exitSource(t, `["a"] { image = 42; restart = "no" }`), "Configuration evaluator failed.", 1, func(p string) []string { return []string{"-f", p, "lock"} }},
 		{"diagnostics/invalid", exitSource(t, exitInvalidCases[0].services), "diagnostics configuration unavailable", 2, func(p string) []string { return []string{"-f", p, "diagnostics", "--output", out} }},
-		{"diagnostics/evaluator", exitSource(t, `["a"] { image = 42 }`), "diagnostics configuration unavailable", 1, func(p string) []string { return []string{"-f", p, "diagnostics", "--output", out} }},
+		{"diagnostics/evaluator", exitSource(t, `["a"] { image = 42; restart = "no" }`), "diagnostics configuration unavailable", 1, func(p string) []string { return []string{"-f", p, "diagnostics", "--output", out} }},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

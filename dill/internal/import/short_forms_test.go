@@ -7,7 +7,7 @@ import (
 
 func convertService(t *testing.T, body string) (string, error) {
 	t.Helper()
-	out, err := Convert(strings.NewReader("services:\n  a:\n    image: nginx\n"+body), "dill.pkl")
+	out, err := Convert(t, strings.NewReader("services:\n  a:\n    image: nginx\n"+body), "dill.pkl")
 	return string(out), err
 }
 
@@ -151,28 +151,29 @@ services:
     image: nginx
     depends_on: [db]
 `
-	out, err := Convert(strings.NewReader(compose), "dill.pkl")
+	out, err := Convert(t, strings.NewReader(compose), "dill.pkl")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`new Port { target = 5432; published = 5432; hostIp = "127.0.0.1" }`,
-		`new Port { target = 53; published = 5353; protocol = "udp" }`,
-		`new VolumeMount { volume = "pg"; target = "/var/lib/postgresql/data"; readOnly = false }`,
-		`new BindMount { source = "/srv/conf"; target = "/conf"; readOnly = true }`,
-		`new Dependency { service = "db"; condition = "healthy" }`,
-		`new Dependency { service = "db"; condition = "started" }`,
-		`test = new ExecTest { argv { "pg_isready"; "-U"; "app" } }`,
-		`test = new ShellTest { script = "pg_isready" }`,
-		"      mounts {\n",
+		`["postgres"] { target = 5432; published = 5432; hostIp = "127.0.0.1" }`,
+		`["dns"] { target = 53; published = 5353; protocol = "udp" }`,
+		`["/var/lib/postgresql/data"] { volume = "pg" }`,
+		`["/conf"] = new BindMount { source = "/srv/conf"; readOnly = true }`,
+		`["db"] { condition = "healthy" }`,
+		`["db"] { condition = "started" }`,
+		`test { "pg_isready"; "-U"; "app" }`,
+		`test = "pg_isready"`,
+		"    mounts {\n",
 	} {
-		if !strings.Contains(string(out), want) {
+		if !has(string(out), want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
 	}
-	for _, old := range []string{"volumes = ", "ports = List", "dependsOn = List", "new Mount"} {
-		if strings.Contains(string(out), old) {
-			t.Errorf("legacy form %q in:\n%s", old, out)
+	// What Dill does by itself is left out.
+	for _, unsaid := range []string{"readOnly = false", `protocol = "tcp"`, "required = true"} {
+		if strings.Contains(string(out), unsaid) {
+			t.Errorf("%q in:\n%s", unsaid, out)
 		}
 	}
 }

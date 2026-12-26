@@ -1,68 +1,31 @@
 package importer
 
 import (
-	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func pinnedPkl(t *testing.T) string {
 	t.Helper()
-	pkl := os.Getenv("PKL")
-	if pkl == "" {
-		pkl = "pkl"
-	}
-	pkl, err := exec.LookPath(pkl)
+	pkl, err := findPkl()
 	if err != nil {
 		if os.Getenv("PKL") != "" {
 			t.Fatal(err)
 		}
-		t.Skip("pinned pkl not installed; set PKL")
-	}
-	pin, err := os.ReadFile(filepath.Join("..", "loader", "pkl-toolchain.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var tc struct{ Version string }
-	if json.Unmarshal(pin, &tc) != nil || tc.Version == "" {
-		t.Fatal("invalid toolchain pin")
-	}
-	v, err := exec.Command(pkl, "--version").Output()
-	if err != nil || !strings.HasPrefix(string(v), "Pkl "+tc.Version+" ") {
-		if os.Getenv("PKL") != "" {
-			t.Fatalf("PKL must match pinned version %s", tc.Version)
-		}
-		t.Skipf("pkl is not pinned version %s", tc.Version)
+		t.Skip(err)
 	}
 	return pkl
 }
 
 func convertFile(t *testing.T, input string) string {
 	t.Helper()
-	schema, err := filepath.Abs(filepath.Join("..", "..", "dill.pkl"))
+	out, err := Convert(t, strings.NewReader(input), "dill.pkl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := Convert(strings.NewReader(input), schema)
-	if err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(t.TempDir(), "compose.pkl")
-	if err := os.WriteFile(file, out, 0600); err != nil {
-		t.Fatal(err)
-	}
-	return file
-}
-
-// evalWith runs pkl with exactly the given environment.
-func evalWith(t *testing.T, pkl, file string, env ...string) ([]byte, error) {
-	cmd := exec.CommandContext(context.Background(), pkl, "eval", file, "-f", "json")
-	cmd.Env = append([]string{"HOME=" + t.TempDir()}, env...)
-	return cmd.CombinedOutput()
+	return writeRecipe(t, out)
 }
 
 const interpolationCompose = `services:
@@ -141,13 +104,14 @@ func TestInterpolationEvaluates(t *testing.T) {
 	if s.Healthcheck.Test[1] != "wget http://localhost:${PORT}/health" {
 		t.Errorf("healthcheck: %q", s.Healthcheck.Test)
 	}
-	// Overrides, empty values and the alternative forms.
-	out, err = evalWith(t, pkl, file, append(base, "TAG=15", "UID_=", "OWNER=", "EXTRA=1", "PLUS=", "DEF=", "DEF2=", "B=bb")...)
+	// Overrides, empty values and the alternative forms. A variable set to
+	// nothing is nothing, where Compose's :- would take the default.
+	out, err = evalWith(t, pkl, file, append(base, "TAG=15", "OWNER=", "EXTRA=1", "PLUS=", "DEF=", "DEF2=", "B=bb")...)
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	s = decodeInterp(t, out)
-	if s.Image != "postgres:15" || s.User != "1000" || s.Labels["owner"] != "" || s.Labels["extra"] != "yes" || s.Labels["plus"] != "set" || s.Environment["DEF"] != "fallback" || s.Environment["DEF2"] != "" {
+	if s.Image != "postgres:15" || s.User != "1000" || s.Labels["owner"] != "" || s.Labels["extra"] != "yes" || s.Labels["plus"] != "set" || s.Environment["DEF"] != "" || s.Environment["DEF2"] != "" {
 		t.Errorf("overrides: %+v", s)
 	}
 }
@@ -157,11 +121,11 @@ func TestInterpolationFailsClosedNamingVariable(t *testing.T) {
 	file := convertFile(t, interpolationCompose)
 	base := []string{"PG_USR=admin", "PASS=topsecretvalue", "NEEDED=n", "NEEDED2=n2", "A=aa"}
 	for _, tc := range []struct{ drop, want string }{
-		{"PASS", "env:PASS"},
-		{"PG_USR", "env:PG_USR"},
-		{"NEEDED", "required variable NEEDED is missing a value: need NEEDED"},
-		{"NEEDED2", "required variable NEEDED2 is missing a value: need two"},
-		{"A", "env:A"},
+		{"PASS", "needs the variable PASS"},
+		{"PG_USR", "needs the variable PG_USR"},
+		{"NEEDED", "needs the variable NEEDED"},
+		{"NEEDED2", "needs the variable NEEDED2"},
+		{"A", "needs the variable A"},
 	} {
 		var env []string
 		for _, e := range base {
@@ -173,11 +137,6 @@ func TestInterpolationFailsClosedNamingVariable(t *testing.T) {
 		if err == nil || !strings.Contains(string(out), tc.want) || strings.Contains(string(out), "topsecretvalue") {
 			t.Errorf("drop %s: err=%v output=%s", tc.drop, err, out)
 		}
-	}
-	// ":?" also rejects an empty value.
-	out, err := evalWith(t, pkl, file, "PG_USR=admin", "PASS=p", "NEEDED=", "NEEDED2=", "A=aa")
-	if err == nil || !strings.Contains(string(out), "NEEDED is missing") {
-		t.Errorf("empty NEEDED accepted: %v %s", err, out)
 	}
 }
 
@@ -209,7 +168,7 @@ func TestInterpolationRejections(t *testing.T) {
 		"escape in port":      "services:\n  a:\n    image: nginx\n    ports: [\"$$1:80\"]\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			out, err := Convert(strings.NewReader(input), "dill.pkl")
+			out, err := Convert(t, strings.NewReader(input), "dill.pkl")
 			if err == nil || out != nil {
 				t.Fatalf("accepted: %s", out)
 			}
@@ -225,20 +184,28 @@ func TestInterpolationRejections(t *testing.T) {
 
 func TestInterpolationPklShapes(t *testing.T) {
 	for in, want := range map[string]string{
-		"${V}":     `read("env:V")`,
-		"$V":       `read("env:V")`,
-		"a$$b":     `"a$b"`,
-		"x-${V}-y": `"x-\(read("env:V"))-y"`,
-		"${V:-d}":  `(let (v0 = read?("env:V")) if (v0 == null || v0.isEmpty) "d" else v0)`,
-		"${V-d}":   `(read?("env:V") ?? "d")`,
-		"${V:?m}":  `(let (v0 = read?("env:V")) if (v0 == null || v0.isEmpty) throw("required variable V is missing a value: m") else v0)`,
-		"${V?m}":   `(read?("env:V") ?? throw("required variable V is missing a value: m"))`,
-		"${V:+a}":  `(let (v0 = read?("env:V")) if (v0 != null && !v0.isEmpty) "a" else "")`,
-		"${V+a}":   `(if (read?("env:V") != null) "a" else "")`,
-		"${V:-$W}": `(let (v0 = read?("env:V")) if (v0 == null || v0.isEmpty) read("env:W") else v0)`,
+		"${V}":           `dill.required("V")`,
+		"$V":             `dill.required("V")`,
+		"a$$b":           `"a$b"`,
+		"x-${V}-y":       `"x-\(dill.required("V"))-y"`,
+		"${V:-d}":        `dill.variable("V", "d")`,
+		"${V-d}":         `dill.variable("V", "d")`,
+		"${V:?m}":        `dill.required("V")`,
+		"${V?m}":         `dill.required("V")`,
+		"${V:+a}":        `whenFilled(dill.optional("V"), "a")`,
+		"${V+a}":         `whenGiven(dill.optional("V"), "a")`,
+		"${V:-$W}":       `dill.variable("V", dill.variable("W", ""))`,
+		"${V:-${W:?m}}":  `dill.optional("V") ?? dill.required("W")`,
+		"${V:-${W:-x}}":  `dill.variable("V", dill.variable("W", "x"))`,
+		"a-${V:-${W?}}":  `"a-\(dill.optional("V") ?? dill.required("W"))"`,
+		"${V:-a-${W:?}}": `dill.optional("V") ?? "a-\(dill.required("W"))"`,
 	} {
-		if got := pklValue(in); got != want {
+		if got := (&recipe{}).value(in).flat(); got != want {
 			t.Errorf("%s:\n got %s\nwant %s", in, got, want)
 		}
+	}
+	// A variable that must be set cannot be in an argument that is always read.
+	if err := checkTemplate("${V+${W:?m}}"); err == nil {
+		t.Error("accepted")
 	}
 }

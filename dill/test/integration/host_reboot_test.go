@@ -115,11 +115,11 @@ func TestHostRebootWithLateStorage(t *testing.T) {
 		r.inside("mkdir -p /mnt/nas && mount -t tmpfs tmpfs /mnt/nas && mkdir -p /mnt/nas/app /mnt/nas/volume && printf nas > /mnt/nas/app/.dill-storage && printf vol > /mnt/nas/volume/which")
 	}
 	attach()
-	volumes, files := "", `new BindMount { source = "/mnt/nas/volume"; target = "/data"; expect = new StorageMarker { id = "vol"; file = "which" } }`
+	volumes, files := "", `["/data"] = new BindMount { source = "/mnt/nas/volume"; expect = new StorageMarker { id = "vol"; file = "which" } }`
 	if r.kind == "docker" {
 		r.run("volume", "create", "-o", "type=none", "-o", "o=bind", "-o", "device=/mnt/nas/volume", "late_files")
-		volumes = `volumes { ["files"] { ownership = "external"; name = "late_files"; expect = new StorageMarker { id = "vol"; file = "which" } } }`
-		files = `new VolumeMount { volume = "files"; target = "/data" }`
+		volumes = `volumes { ["files"] { ownership = "external"; engineName = "late_files"; expect = new StorageMarker { id = "vol"; file = "which" } } }`
+		files = `["/data"] { volume = "files" }`
 	}
 	root := t.TempDir()
 	schema, err := os.ReadFile(filepath.Join(repoRoot(t), "dill.pkl"))
@@ -127,19 +127,18 @@ func TestHostRebootWithLateStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := func(more string) string {
-		return `{ image = "docker.io/library/busybox:1.36"; command = List("sh", "-c", "trap exit TERM; while :; do sleep 1; done"); ` + more + ` }`
+		return `{ image = "docker.io/library/busybox:1.36"; command { "sh"; "-c"; "trap exit TERM; while :; do sleep 1; done" }; ` + more + ` }`
 	}
 	recipe := `amends "dill.pkl"
-config {
-  engine = "` + r.kind + `"
+engine = "` + r.kind + `"
   ` + volumes + `
   services {
-    ["db"] ` + service(`restart = "always"; mounts { new BindMount { source = "/mnt/nas/app"; target = "/data"; expect = new StorageMarker { id = "nas" } } }`) + `
+    ["db"] ` + service(`restart = "always"; mounts { ["/data"] = new BindMount { source = "/mnt/nas/app"; expect = new StorageMarker { id = "nas" } } }`) + `
     ["files"] ` + service(`restart = "unless-stopped"; mounts { `+files+` }`) + `
-    ["web"] ` + service(`restart = "always"; dependsOn { new { service = "db" } }`) + `
+    ["web"] ` + service(`restart = "always"; dependsOn { ["db"] {} }`) + `
     ["other"] ` + service(`restart = "always"`) + `
   }
-}`
+`
 	if err := errors.Join(os.WriteFile(filepath.Join(root, "dill.pkl"), schema, 0o600), os.WriteFile(filepath.Join(root, "main.pkl"), []byte(recipe), 0o600)); err != nil {
 		t.Fatal(err)
 	}

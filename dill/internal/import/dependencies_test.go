@@ -2,7 +2,6 @@ package importer
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -18,7 +17,7 @@ func TestDependsOnRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := Convert(strings.NewReader(`services:
+	out, err := Convert(t, strings.NewReader(`services:
   vpn: {image: v}
   db: {image: d}
   cache: {image: c}
@@ -40,12 +39,12 @@ func TestDependsOnRestart(t *testing.T) {
 	}
 	text := string(out)
 	for _, want := range []string{
-		`new Dependency { service = "db"; condition = "started"; onReplace = "restart" }`,
-		`new Dependency { service = "cache"; condition = "started"; required = false; onReplace = "restart" }`,
-		`new Dependency { service = "queue"; condition = "started" }`,
-		`new Dependency { service = "vpn"; condition = "started"; onReplace = "recreate" }`,
+		`["db"] { condition = "started"; onReplace = "restart" }`,
+		`["cache"] { condition = "started"; required = false; onReplace = "restart" }`,
+		`["queue"] { condition = "started" }`,
+		`["vpn"] { condition = "started"; onReplace = "recreate" }`,
 	} {
-		if !strings.Contains(text, want) {
+		if !has(text, want) {
 			t.Errorf("output lacks %q:\n%s", want, text)
 		}
 	}
@@ -56,10 +55,7 @@ func TestDependsOnRestart(t *testing.T) {
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl unavailable; skipping evaluation of generated module")
 	}
-	path := filepath.Join(t.TempDir(), "compose.pkl")
-	if err := os.WriteFile(path, out, 0600); err != nil {
-		t.Fatal(err)
-	}
+	path := writeRecipe(t, out)
 	cfg, err := config.Load(context.Background(), path)
 	if err != nil {
 		t.Fatalf("generated module failed to load: %v\n%s", err, out)

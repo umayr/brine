@@ -54,7 +54,7 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 		}
 	}
 	runGit("init", "-b", "main", origin)
-	testutil.Write(t, filepath.Join(origin, "compose.pkl"), "config { engine = \"docker\" }\n")
+	testutil.Write(t, filepath.Join(origin, "compose.pkl"), "engine = \"docker\"\n")
 	runGit("-C", origin, "add", ".")
 	runGit("-C", origin, "commit", "-m", "initial")
 	testutil.OK(t, st.Delete("example"))
@@ -167,7 +167,7 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 		t.Fatalf("%+v applies=%d", result, host.applies)
 	}
 	// A commit whose deploy gets no answer is unknown, never success.
-	testutil.Write(t, filepath.Join(origin, "compose.pkl"), "config { engine = \"docker\" }\n// next\n")
+	testutil.Write(t, filepath.Join(origin, "compose.pkl"), "engine = \"docker\"\n// next\n")
 	runGit("-C", origin, "commit", "-am", "next")
 	host.outcome = ""
 	for range 2 {
@@ -193,7 +193,7 @@ func TestGitPushRefusedAsBusyIsOwed(t *testing.T) {
 	st := s.Stacks
 	testutil.OK(t, st.Delete("example"))
 	repo := testutil.Repo(t, st, "example")
-	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "config {}\n")
+	testutil.Write(t, filepath.Join(repo, "compose.pkl"), "\n")
 	stack, err := st.CreateFromGit("example", &store.GitSource{URL: "https://forge.example.test/owner/repo.git", Branch: "main", AutoDeploy: true}, "compose.pkl")
 	if err != nil {
 		t.Fatal(err)

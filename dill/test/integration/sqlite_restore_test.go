@@ -62,11 +62,9 @@ func TestSQLiteOnlineBackupIsolatedRestore(t *testing.T) {
 func writeSQLiteConfig(t *testing.T, path, root, engine, stack, volume string) {
 	t.Helper()
 	body := fmt.Sprintf(`amends %q
-config {
- name = %q; engine = %q
- volumes { ["database"] { ownership = "external"; name = %q } }
- services { ["app"] { image = "docker.io/library/python:3.12-alpine"; command = List("python3", "-c", "import time; time.sleep(3600)"); mounts { new VolumeMount { volume = "database"; target = "/data" } } } }
-}`, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, engine, volume)
+name = %q; engine = %q
+ volumes { ["database"] { ownership = "external"; engineName = %q } }
+ services { ["app"] { image = "docker.io/library/python:3.12-alpine"; restart = "no"; command { "python3"; "-c"; "import time; time.sleep(3600)" }; mounts { ["/data"] { volume = "database" } } } }`, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, engine, volume)
 	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}

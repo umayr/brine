@@ -3,15 +3,13 @@
 A secret is a file on the machine that runs the containers. Dill mounts it read-only into services, jobs and snapshot commands that are granted it, and never talks to a secret provider. Write the files with `dill secrets write`, through Brine, by hand, or with an agent such as Infisical Agent, Vault Agent or sops.
 
 ```pkl
-config {
-  name = "app"   // required: a lowercase letter, then up to 62 of a-z, 0-9, -
-  secrets { new { name = "db-password" } }
-  services {
-    ["db"] {
-      image = "postgres:17"
-      secrets { new { name = "db-password"; target = "/run/secrets/db-password"; uid = 999; gid = 999 } }
-      environment { ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db-password" }
-    }
+name = "app"   // required: a lowercase letter, then up to 62 of a-z, 0-9, -
+secrets { "db-password" }
+services {
+  ["db"] {
+    image = "postgres:17"
+    secrets { ["db-password"] { uid = 999; gid = 999 } }
+    environment { ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db-password" }
   }
 }
 ```

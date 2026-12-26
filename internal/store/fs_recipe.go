@@ -310,7 +310,7 @@ func (s *FSRecipeStore) seed() error {
 			body: `["web"] {
   image = "docker.io/library/nginx:alpine"
   ports {
-    new Port { target = 80; published = 8081 }
+    ["web"] { target = 80; published = 8081 }
   }
 }`,
 		},
@@ -321,13 +321,13 @@ func (s *FSRecipeStore) seed() error {
 			body: `["postgres"] {
   image = "docker.io/library/postgres:16-alpine"
   environment {
-    ["POSTGRES_DB"]       = "mydb"
-    ["POSTGRES_USER"]     = "user"
+    ["POSTGRES_DB"] = "mydb"
+    ["POSTGRES_USER"] = "user"
     ["POSTGRES_PASSWORD"] = "changeme"
   }
-  // Declare the volume in the stack: config { volumes { ["pgdata"] {} } }
+  // Declare the volume beside services: volumes { ["pgdata"] {} }
   mounts {
-    new VolumeMount { volume = "pgdata"; target = "/var/lib/postgresql/data" }
+    ["/var/lib/postgresql/data"] { volume = "pgdata" }
   }
 }`,
 		},
@@ -337,10 +337,10 @@ func (s *FSRecipeStore) seed() error {
 			description: "Redis with AOF persistence enabled",
 			body: `["redis"] {
   image = "docker.io/library/redis:7-alpine"
-  command = List("redis-server", "--appendonly", "yes")
-  // Declare the volume in the stack: config { volumes { ["redisdata"] {} } }
+  command { "redis-server"; "--appendonly"; "yes" }
+  // Declare the volume beside services: volumes { ["redisdata"] {} }
   mounts {
-    new VolumeMount { volume = "redisdata"; target = "/data" }
+    ["/data"] { volume = "redisdata" }
   }
 }`,
 		},
@@ -349,10 +349,10 @@ func (s *FSRecipeStore) seed() error {
 			category:    "Patterns",
 			description: "HTTP health check configuration block",
 			body: `healthcheck {
-  test = new ExecTest { argv { "wget"; "-qO-"; "http://localhost/health" } }
+  test { "wget"; "-qO-"; "http://localhost/health" }
   interval = 30.s
-  timeout  = 5.s
-  retries  = 3
+  timeout = 5.s
+  retries = 3
 }`,
 		},
 		{
@@ -368,11 +368,11 @@ memReservation = 128.mib`,
 			category:    "Networking",
 			description: "Traefik reverse-proxy routing labels",
 			body: "labels {\n" +
-				"  [\"traefik.enable\"]                                         = \"true\"\n" +
-				"  [\"traefik.http.routers.myapp.rule\"]                        = \"Host(`myapp.example.com`)\"\n" +
-				"  [\"traefik.http.routers.myapp.entrypoints\"]                 = \"websecure\"\n" +
-				"  [\"traefik.http.routers.myapp.tls.certresolver\"]            = \"letsencrypt\"\n" +
-				"  [\"traefik.http.services.myapp.loadbalancer.server.port\"]   = \"8080\"\n" +
+				"  [\"traefik.enable\"] = \"true\"\n" +
+				"  [\"traefik.http.routers.myapp.rule\"] = \"Host(`myapp.example.com`)\"\n" +
+				"  [\"traefik.http.routers.myapp.entrypoints\"] = \"websecure\"\n" +
+				"  [\"traefik.http.routers.myapp.tls.certresolver\"] = \"letsencrypt\"\n" +
+				"  [\"traefik.http.services.myapp.loadbalancer.server.port\"] = \"8080\"\n" +
 				"}",
 		},
 	}

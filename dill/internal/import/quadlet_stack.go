@@ -331,7 +331,8 @@ func (q *quadlet) convert(schema string) (Result, error) {
 			}
 		}
 	}
-	options := Options{Name: stack, Engine: q.opts.Engine, VariablePrefix: q.opts.VariablePrefix, Environment: q.envValues,
+	grants := q.grants(&stack)
+	options := Options{Name: stack, Engine: q.opts.Engine, Environment: q.envValues, grants: grants,
 		Comments: append(slices.Clone(q.opts.Comments), q.notes...)}
 	out, err := convertDocument(doc, schema, options, bindPlace{})
 	var problems Problems

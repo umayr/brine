@@ -5,7 +5,6 @@ import (
 	"maps"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
@@ -225,54 +224,50 @@ func (f runtimeFields) apply(s *config.Service) {
 	s.DNS, s.DNSSearch, s.DNSOptions = f.dns, f.dnsSearch, f.dnsOptions
 }
 
-func (f runtimeFields) render(b *strings.Builder) {
+func (f runtimeFields) lines() []line {
+	var out []line
+	add := func(name, value string) { out = append(out, set(name, atom(value))) }
 	if f.stopSignal != "" {
-		fmt.Fprintf(b, "      stopSignal = %s\n", pklString(f.stopSignal))
+		out = append(out, setString("stopSignal", f.stopSignal))
 	}
 	if f.stopGracePeriod != nil {
-		fmt.Fprintf(b, "      stopGracePeriod = %d.s\n", *f.stopGracePeriod)
+		add("stopGracePeriod", fmt.Sprintf("%d.s", *f.stopGracePeriod))
 	}
 	if f.ulimits != nil {
-		b.WriteString("      ulimits {\n")
+		limits := open("ulimits")
 		for _, name := range slices.Sorted(maps.Keys(f.ulimits)) {
 			if u := f.ulimits[name]; u.Soft == u.Hard {
-				fmt.Fprintf(b, "        [%s] = %d\n", pklString(name), u.Soft)
+				limits.body = append(limits.body, set(key(name), atom(fmt.Sprint(u.Soft))))
 			} else {
-				fmt.Fprintf(b, "        [%s] = new Ulimit { soft = %d; hard = %d }\n", pklString(name), u.Soft, u.Hard)
+				limits.body = append(limits.body, short(key(name)+" = new Ulimit",
+					set("soft", atom(fmt.Sprint(u.Soft))), set("hard", atom(fmt.Sprint(u.Hard)))))
 			}
 		}
-		b.WriteString("      }\n")
+		out = append(out, limits)
 	}
 	if f.sysctls != nil {
-		b.WriteString("      sysctls {\n")
+		sysctls := open("sysctls")
 		for _, name := range slices.Sorted(maps.Keys(f.sysctls)) {
-			fmt.Fprintf(b, "        [%s] = %s\n", pklString(name), pklString(f.sysctls[name]))
+			sysctls.body = append(sysctls.body, setString(key(name), f.sysctls[name]))
 		}
-		b.WriteString("      }\n")
+		out = append(out, sysctls)
 	}
 	if f.tty {
-		b.WriteString("      tty = true\n")
+		add("tty", "true")
 	}
 	if f.stdinOpen {
-		b.WriteString("      stdinOpen = true\n")
+		add("stdinOpen", "true")
 	}
 	if f.shmSize != nil {
-		fmt.Fprintf(b, "      shmSize = %s\n", renderMemory(*f.shmSize))
+		add("shmSize", renderMemory(*f.shmSize))
 	}
-	for _, list := range []struct {
+	for _, l := range []struct {
 		name  string
 		items []string
 	}{{"dns", f.dns}, {"dnsSearch", f.dnsSearch}, {"dnsOptions", f.dnsOptions}} {
-		if list.items == nil {
-			continue
+		if l.items != nil {
+			out = append(out, list(l.name, l.items))
 		}
-		b.WriteString("      " + list.name + " {")
-		for i, v := range list.items {
-			if i > 0 {
-				b.WriteByte(';')
-			}
-			b.WriteString(" " + pklString(v))
-		}
-		b.WriteString(" }\n")
 	}
+	return out
 }

@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"path"
@@ -133,7 +134,7 @@ func variableFor(name string) string {
 		}
 		return '_'
 	}, strings.ToUpper(name))
-	if name == "" || name[0] < 'A' || name[0] > 'Z' || strings.HasPrefix(name, "BRINE_VAR_") {
+	if name == "" || name[0] < 'A' || name[0] > 'Z' || strings.HasPrefix(name, "DILL_VAR_") {
 		name = "V_" + name
 	}
 	return name[:min(len(name), maxVariableName)]
@@ -148,7 +149,7 @@ func variableFor(name string) string {
 // filled in by Compose from .env and nothing else of these files, so a name the
 // Compose file reads takes its value from there; a service that gets another
 // value, or one from another file, gets a variable named after it.
-func useValues(order []string, services map[string]service, refs []envRef, read, reported map[string]map[string]string) (map[string]string, []Secret, error) {
+func useValues(order []string, services map[string]service, names map[string]string, refs []envRef, read, reported map[string]map[string]string) (map[string]string, []Secret, error) {
 	values := map[string]string{}
 	var secrets []Secret
 	for name, env := range reported {
@@ -163,10 +164,14 @@ func useValues(order []string, services map[string]service, refs []envRef, read,
 	}
 	// taken holds a variable's value, or nil when the reader has to set it.
 	taken := map[string]*string{}
+	emptyCounts := emptyVariables(services)
 	for _, v := range findVariables(services) {
-		taken[v.Name] = nil
-		if value, ok := read[projectEnvFile][v.Name]; ok {
-			taken[v.Name], values[v.Name] = &value, value
+		name := cmp.Or(names[v.Name], v.Name)
+		taken[name] = nil
+		// An empty value is left unset where the recipe cannot tell the two
+		// apart as Compose does.
+		if value, ok := read[projectEnvFile][v.Name]; ok && (value != "" || emptyCounts[v.Name]) {
+			taken[name], values[name] = &value, value
 		}
 	}
 	for _, name := range order {

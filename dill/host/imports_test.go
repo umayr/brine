@@ -19,11 +19,11 @@ func TestRecipeImportsFromItsRepository(t *testing.T) {
 		"shared/names.pkl":    "image = \"busybox\"\n",
 		"shared/unused.pkl":   "",
 		"shared/token.txt":    "not theirs",
-		"apps/a,b/main.pkl":   "amends \"../../shared/base.pkl\"\nimport \"../../shared/web.pkl\"\nimport \"own.pkl\"\nconfig { services { [own.name] { image = web.image + read(\"tag.txt\").text } } }",
+		"apps/a,b/main.pkl":   "amends \"../../shared/base.pkl\"\nimport \"../../shared/web.pkl\"\nimport \"own.pkl\"\nservices { [own.name] { image = web.image + read(\"tag.txt\").text } }",
 		"apps/a,b/own.pkl":    "name = \"web\"\n",
 		"apps/a,b/tag.txt":    ":1",
-		"apps/a,b/reads.pkl":  "amends \"../../shared/base.pkl\"\nconfig { services { [\"web\"] { image = read(\"../../shared/token.txt\").text } } }",
-		"apps/a,b/broken.pkl": "amends \"../../shared/base.pkl\"\nimport \"../../shared/gone.pkl\"\nconfig {}",
+		"apps/a,b/reads.pkl":  "amends \"../../shared/base.pkl\"\nservices { [\"web\"] { image = read(\"../../shared/token.txt\").text } }",
+		"apps/a,b/broken.pkl": "amends \"../../shared/base.pkl\"\nimport \"../../shared/gone.pkl\"\n",
 	})
 	recipe := host.Recipe{Root: filepath.Join(top, "apps/a,b"), Repository: top, Entrypoint: "main.pkl"}
 	if got, err := host.Validate(t.Context(), options, recipe, nil); err != nil || !got.Valid {

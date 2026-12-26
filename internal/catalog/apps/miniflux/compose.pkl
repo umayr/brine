@@ -1,65 +1,58 @@
-amends "dill:schema@0.35.0"
+amends "dill:schema@0.43.0"
 
-config {
-  name = "my-app"
-  engine = read?("env:BRINE_VAR_ENGINE") ?? "docker"
-  secrets {
-    new { name = "admin-password" }
-    new { name = "db-password" }
-  }
-  services {
-    ["miniflux"] {
-      image = "docker.io/miniflux/miniflux:2.3.7"
-      restart = "unless-stopped"
-      // The database password reaches Miniflux without being on a command line.
-      command = List("sh", "-c", #"PGPASSWORD="$(cat /run/secrets/db-password)" && export PGPASSWORD && exec /usr/bin/miniflux"#)
-      dependsOn { new Dependency { service = "db"; condition = "healthy" } }
-      environment {
-        ["DATABASE_URL"] = "host=db user=miniflux dbname=miniflux sslmode=disable"
-        ["RUN_MIGRATIONS"] = "1"
-        ["CREATE_ADMIN"] = "1"
-        ["ADMIN_USERNAME"] = read?("env:BRINE_VAR_ADMIN_USERNAME") ?? "admin"
-        ["ADMIN_PASSWORD_FILE"] = "/run/secrets/admin-password"
-      }
-      ports {
-        new Port { target = 8080; published = (read?("env:BRINE_VAR_PORT") ?? "8080").toInt() }
-      }
-      secrets {
-        new SecretGrant { name = "admin-password"; target = "/run/secrets/admin-password"; uid = 65534; gid = 65534 }
-        new SecretGrant { name = "db-password"; target = "/run/secrets/db-password"; uid = 65534; gid = 65534 }
-      }
-      healthcheck {
-        test = new ExecTest { argv = List("/usr/bin/miniflux", "-healthcheck", "auto") }
-        interval = 15.s
-        timeout = 10.s
-        retries = 5
-        startPeriod = 60.s
-      }
+import "dill:helpers" as dill
+
+name = "my-app"
+secrets {
+  "admin-password"
+  "db-password"
+}
+services {
+  ["miniflux"] {
+    image = "docker.io/miniflux/miniflux:2.3.7"
+    // The database password reaches Miniflux without being on a command line.
+    command {
+      "sh"
+      "-c"
+      #"PGPASSWORD="$(cat /run/secrets/db-password)" && export PGPASSWORD && exec /usr/bin/miniflux"#
     }
-    ["db"] {
-      image = "docker.io/library/postgres:18.7-alpine"
-      restart = "unless-stopped"
-      environment {
-        ["POSTGRES_USER"] = "miniflux"
-        ["POSTGRES_DB"] = "miniflux"
-        ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db-password"
-      }
-      mounts {
-        new VolumeMount { volume = "db"; target = "/var/lib/postgresql" }
-      }
-      secrets {
-        new SecretGrant { name = "db-password"; target = "/run/secrets/db-password"; uid = 65534; gid = 65534 }
-      }
-      healthcheck {
-        test = new ExecTest { argv = List("pg_isready", "-h", "127.0.0.1", "-U", "miniflux") }
-        interval = 15.s
-        timeout = 10.s
-        retries = 5
-        startPeriod = 60.s
-      }
+    dependsOn { ["db"] { condition = "healthy" } }
+    environment {
+      ["DATABASE_URL"] = "host=db user=miniflux dbname=miniflux sslmode=disable"
+      ["RUN_MIGRATIONS"] = "1"
+      ["CREATE_ADMIN"] = "1"
+      ["ADMIN_USERNAME"] = dill.variable("ADMIN_USERNAME", "admin")
+      ["ADMIN_PASSWORD_FILE"] = "/run/secrets/admin-password"
+    }
+    ports {
+      ["web"] { target = 8080; published = dill.variable("PORT", 8080) }
+    }
+    secrets {
+      ["admin-password"] { uid = 65534; gid = 65534 }
+      ["db-password"] { uid = 65534; gid = 65534 }
+    }
+    healthcheck {
+      test { "/usr/bin/miniflux"; "-healthcheck"; "auto" }
     }
   }
-  volumes {
-    ["db"] {}
+  ["db"] {
+    image = "docker.io/library/postgres:18.7-alpine"
+    environment {
+      ["POSTGRES_USER"] = "miniflux"
+      ["POSTGRES_DB"] = "miniflux"
+      ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db-password"
+    }
+    mounts {
+      ["/var/lib/postgresql"] { volume = "db" }
+    }
+    secrets {
+      ["db-password"] { uid = 65534; gid = 65534 }
+    }
+    healthcheck {
+      test { "pg_isready"; "-h"; "127.0.0.1"; "-U"; "miniflux" }
+    }
   }
+}
+volumes {
+  ["db"] {}
 }

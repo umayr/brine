@@ -65,14 +65,12 @@ Removing a catalog keeps the stacks made from it; they are offered nothing more.
 ## Write an app
 
 `compose.pkl` is an ordinary [recipe](../dill/docs/recipe.md) that Dill can also
-deploy by itself. It needs `config { name = "my-app" }`, which becomes the
-stack's name, and may read only variables, written as
-`read("env:BRINE_VAR_NAME")` or `read?(…) ?? "…"`, each named by an input.
-`BRINE_VAR_ENGINE` is the exception: Brine sets it to `docker` or `podman`.
+deploy by itself. It needs `name = "my-app"`, which becomes the stack's name,
+and may read only variables, each named by an input, with `dill.variable`,
+`dill.required` or `dill.optional` of `dill:helpers`:
 
 ```pkl
-engine = read?("env:BRINE_VAR_ENGINE") ?? "docker"
-ports { new Port { target = 80; published = (read?("env:BRINE_VAR_PORT") ?? "8080").toInt() } }
+ports { ["web"] { target = 80; published = dill.variable("PORT", 8080) } }
 ```
 
 `app.json`, at most 16 KiB, with no other keys:

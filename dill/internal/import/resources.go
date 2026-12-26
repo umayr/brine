@@ -534,81 +534,67 @@ func (f resourceFields) cpusetText() string {
 	return canon
 }
 
-func (f resourceFields) render(b *strings.Builder) {
+func (f resourceFields) lines() []line {
+	var out []line
+	add := func(name, value string) { out = append(out, set(name, atom(value))) }
 	if f.init != nil {
-		fmt.Fprintf(b, "      init = %t\n", *f.init)
+		add("init", strconv.FormatBool(*f.init))
 	}
 	if f.privileged {
-		b.WriteString("      privileged = true\n")
+		add("privileged", "true")
 	}
 	if f.capAdd != nil {
-		b.WriteString("      capAdd {")
-		for i, c := range f.capAdd {
-			if i > 0 {
-				b.WriteByte(';')
-			}
-			b.WriteString(" " + pklString(c))
-		}
-		b.WriteString(" }\n")
+		out = append(out, list("capAdd", f.capAdd))
 	}
 	if f.devices != nil {
-		b.WriteString("      devices {\n")
+		devices := open("devices")
 		for _, d := range f.devices {
-			b.WriteString("        new Device { hostPath = " + pklString(d.HostPath))
+			device := short("new", setString("hostPath", d.HostPath))
 			if d.ContainerPath != "" {
-				b.WriteString("; containerPath = " + pklString(d.ContainerPath))
+				device.body = append(device.body, setString("containerPath", d.ContainerPath))
 			}
 			if d.Permissions != "" {
-				b.WriteString("; permissions = " + pklString(d.Permissions))
+				device.body = append(device.body, setString("permissions", d.Permissions))
 			}
-			b.WriteString(" }\n")
+			devices.body = append(devices.body, device)
 		}
-		b.WriteString("      }\n")
+		out = append(out, devices)
 	}
 	if g := f.gpus; g != nil {
 		switch {
 		case len(g.IDs) > 0:
-			b.WriteString("      gpus {")
-			for i, id := range g.IDs {
-				if i > 0 {
-					b.WriteByte(';')
-				}
-				b.WriteString(" " + pklString(id))
-			}
-			b.WriteString(" }\n")
+			out = append(out, list("gpus", g.IDs))
 		case g.Count == config.AllGPUs:
-			b.WriteString("      gpus = \"all\"\n")
+			out = append(out, setString("gpus", "all"))
 		default:
-			fmt.Fprintf(b, "      gpus = %d\n", g.Count)
+			add("gpus", strconv.Itoa(g.Count))
 		}
 	}
 	if f.cpuset != nil {
-		b.WriteString("      cpuset {")
-		for i, c := range f.cpuset {
-			if i > 0 {
-				b.WriteByte(';')
-			}
+		cpus := short("cpuset")
+		for _, c := range f.cpuset {
+			value := atom(fmt.Sprint(c.first))
 			if c.isRange {
-				fmt.Fprintf(b, " new CpuRange { first = %d; last = %d }", c.first, c.last)
-			} else {
-				fmt.Fprintf(b, " %d", c.first)
+				value = atom(fmt.Sprintf("new CpuRange { first = %d; last = %d }", c.first, c.last))
 			}
+			cpus.body = append(cpus.body, item(value))
 		}
-		b.WriteString(" }\n")
+		out = append(out, cpus)
 	}
 	if f.memLimit != nil {
-		fmt.Fprintf(b, "      memLimit = %s\n", renderMemory(*f.memLimit))
+		add("memLimit", renderMemory(*f.memLimit))
 	}
 	if f.memReservation != nil {
-		fmt.Fprintf(b, "      memReservation = %s\n", renderMemory(*f.memReservation))
+		add("memReservation", renderMemory(*f.memReservation))
 	}
 	if f.cpus != "" {
-		fmt.Fprintf(b, "      cpus = %s\n", f.cpus)
+		add("cpus", f.cpus)
 	}
 	if f.cpuShares != nil {
-		fmt.Fprintf(b, "      cpuShares = %d\n", *f.cpuShares)
+		add("cpuShares", fmt.Sprint(*f.cpuShares))
 	}
 	if f.pidsLimit != nil {
-		fmt.Fprintf(b, "      pidsLimit = %d\n", *f.pidsLimit)
+		add("pidsLimit", fmt.Sprint(*f.pidsLimit))
 	}
+	return out
 }

@@ -34,6 +34,7 @@ const sentinelPkl = `output {
       services = new Mapping {
         ["app"] = new Dynamic {
           image = "busybox"
+          restart = "no"
           environment = new Mapping {
             ["DB_PASSWORD"] = read("env:DILL_SENTINEL_DB_PASSWORD")
             ["DATABASE_URL"] = "postgres://app:" + read("env:DILL_SENTINEL_DB_PASSWORD") + "@db/app"
@@ -279,7 +280,7 @@ func mistypedPkl(t *testing.T) string {
 		t.Fatal(err)
 	}
 	pkl := filepath.Join(t.TempDir(), "compose.pkl")
-	body := "amends \"" + schema + "\"\nconfig {\n  name = \"x\"\n  engine = \"docker\"\n  services { [\"app\"] { image = \"busybox\"\n restart = read(\"env:DILL_SENTINEL_DB_PASSWORD\") } }\n}\n"
+	body := "amends \"" + schema + "\"\nname = \"x\"\nengine = \"docker\"\nservices { [\"app\"] { image = \"busybox\"\n restart = read(\"env:DILL_SENTINEL_DB_PASSWORD\") } }\n"
 	if err := os.WriteFile(pkl, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -308,12 +309,12 @@ func TestSecretRecipeErrorSaysWhy(t *testing.T) {
 	}
 	file := filepath.Join(t.TempDir(), "compose.pkl")
 	body := "amends \"" + schema + `"
-config { name = "x"; secrets { new { name = "db" } }; services { ["app"] {
+name = "x"; secrets { "db" }; services { ["app"] {
   image = "nginx"
   environment { ["PW"] = read("env:DILL_SENTINEL_DB_PASSWORD") }
-  mounts { new VolumeMount { volume = "data"; target = "/data" } }
-  secrets { new { name = "db"; target = "/run/secrets/db" } }
-} } }
+  mounts { ["/data"] { volume = "data" } }
+  secrets { ["db"] {} }
+} }
 `
 	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
@@ -322,7 +323,7 @@ config { name = "x"; secrets { new { name = "db" } }; services { ["app"] {
 		out, _, err := captureCommand(t, "", func() error {
 			return run(append([]string{"-f", file, "--engine", "docker", "--env-file", envFile}, command...))
 		})
-		if err == nil || !strings.Contains(err.Error(), "volume is not declared in volumes") || strings.Contains(out+err.Error(), sentinelEnv) {
+		if err == nil || !strings.Contains(err.Error(), `volume "data" is not declared in volumes`) || strings.Contains(out+err.Error(), sentinelEnv) {
 			t.Fatalf("%v: %v\n%s", command, err, out)
 		}
 	}

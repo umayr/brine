@@ -175,8 +175,9 @@ func TestApplyAfterAnUnknownRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := project(t, map[string]string{"dill.pkl": string(schema), "main.pkl": `amends "dill.pkl"
-config { services { ["db"] { image = "app"
-  snapshot { image = "tool"; save = List("save"); remove = List("forget"); keep { count = 1 } } } } }
+services { ["db"] { image = "app"
+restart = "no"
+snapshot { image = "tool"; save { "save" }; remove { "forget" }; keep { count = 1 } } } }
 `})
 	pkl := pklOptions(t)
 	options := engineOptions(t, host.Docker, newFakeEngine(t).Socket)
@@ -262,8 +263,9 @@ func TestApplyAfterAKilledRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := project(t, map[string]string{"dill.pkl": string(schema), "main.pkl": `amends "dill.pkl"
-config { services { ["db"] { image = "app"
-  snapshot { image = "tool"; save = List("save"); remove = List("forget"); keep { count = 1 } } } } }
+services { ["db"] { image = "app"
+restart = "no"
+snapshot { image = "tool"; save { "save" }; remove { "forget" }; keep { count = 1 } } } }
 `})
 	pkl := pklOptions(t)
 	for _, test := range []struct {
@@ -364,8 +366,9 @@ func TestApplyDeclinedByAnUnsettledRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := project(t, map[string]string{"dill.pkl": string(schema), "main.pkl": `amends "dill.pkl"
-config { services { ["db"] { image = "app"
-  snapshot { image = "tool"; save = List("save"); keep { count = 3 } } } } }
+services { ["db"] { image = "app"
+restart = "no"
+snapshot { image = "tool"; save { "save" }; keep { count = 3 } } } }
 `})
 	pkl := pklOptions(t)
 	options := engineOptions(t, host.Docker, newFakeEngine(t).Socket)
@@ -418,9 +421,7 @@ func TestApplyDeclinedWhileComposeWritesTheData(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := project(t, map[string]string{"dill.pkl": string(schema), "main.pkl": `amends "dill.pkl"
-config {
-  services { ["db"] { image = "app"; mounts { new BindMount { source = "/srv/old/data"; target = "/data" } } } }
-}
+services { ["db"] { image = "app"; restart = "no"; mounts { ["/data"] = new BindMount { source = "/srv/old/data" } } } }
 `})
 	pkl := pklOptions(t)
 	options := engineOptions(t, host.Docker, newFakeEngine(t).Socket)

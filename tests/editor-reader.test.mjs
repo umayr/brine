@@ -39,9 +39,8 @@ for (const [name, text] of stacks) {
     const { state } = highlight(text);
     assert.deepEqual([state.comment, state.string, state.depth], [false, null, 0]);
     assert.equal(pklLanguage.parser.parse(text).length, text.length);
-    const config = info.blocks.find(b => b.name === 'config');
-    assert.ok(config, 'config is found');
-    assert.ok(config.set.has('services'), 'services is found');
+    // A stack of a template writes only what differs.
+    if (!name.startsWith('templates/')) assert.ok(info.root.set.has('services'), 'services is found');
   });
 }
 
@@ -62,14 +61,14 @@ test('broken text still gives an answer', () => {
 });
 
 test('a missing brace ends the block where the indentation does', () => {
-  const text = 'config {\n  services {\n    ["web"] {\n      image = "nginx"\n    ["db"] {\n      image = "postgres"\n    }\n  }\n}\n';
+  const text = 'services {\n  ["web"] {\n    image = "nginx"\n  ["db"] {\n    image = "postgres"\n  }\n}\n';
   const info = scan(text);
   const services = info.blocks.find(b => b.name === 'services');
   assert.deepEqual([...services.set.keys()], ['web', 'db']);
 });
 
 test('strings hold braces, quotes and interpolation', () => {
-  const info = scan('config {\n  name = "a { \\("}" + x["y"]) b"\n  other = #"a " { "#\n  text = """\n    } \n    """\n}\n');
+  const info = scan('labels {\n  name = "a { \\("}" + x["y"]) b"\n  other = #"a " { "#\n  text = """\n    } \n    """\n}\n');
   assert.equal(info.unbalanced, false);
   assert.deepEqual([...info.blocks[1].set.keys()], ['name', 'other', 'text']);
   assert.equal(info.blocks[1].set.get('name').value[0].computed, true);

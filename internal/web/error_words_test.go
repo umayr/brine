@@ -208,7 +208,7 @@ var wordsByError = map[string]errorWords{
 	"deploys.ErrAutoDeployOff":              {"auto_deploy_off", "", hostNoticeData{Tone: "warn", Title: "Not done", Text: "Git auto-deploy does not run for this stack. Nothing was sent."}},
 	"deploys.ErrConfirmName":                {"deploy_refused", "", hostNoticeData{Tone: "err", Title: "Unavailable", Text: "The call to the host failed: the stack's name was not typed. Nothing is known about it from here."}},
 	"deploys.ErrContainersUnread":           {"deploy_refused", "", hostNoticeData{Tone: "err", Title: "Unavailable", Text: "The call to the host failed: the containers on the stack's target cannot be read. Nothing is known about it from here."}},
-	"deploys.ErrEngine":                     {"engine_mismatch", "", hostNoticeData{Tone: "warn", Title: "Not done", Text: "Config.engine does not match the host's engine. Nothing was sent."}},
+	"deploys.ErrEngine":                     {"engine_mismatch", "", hostNoticeData{Tone: "warn", Title: "Not done", Text: "The recipe's engine does not match the host's engine. Nothing was sent."}},
 	"deploys.ErrGitBusy":                    {"stack_busy", "", hostNoticeData{Tone: "err", Title: "Unavailable", Text: "The call to the host failed: the stack stayed busy. Nothing is known about it from here."}},
 	"deploys.ErrGitPull":                    {"git_pull_failed", "", hostNoticeData{Tone: "warn", Title: "Not done", Text: "The checkout could not be pulled. Nothing was sent."}},
 	"deploys.ErrGitRevision":                {"revision_unavailable", "", hostNoticeData{Tone: "warn", Title: "Not done", Text: "The checkout's revision is unavailable. Nothing was sent."}},

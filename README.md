@@ -40,24 +40,20 @@ it, with no anchors or copied blocks, and its editor plugins know every setting.
 ```pkl
 local webApp: Service = new {
   image = "unset"
-  restart = "unless-stopped"
   memLimit = 256.mib
   noNewPrivileges = true
 }
 
-config {
-  name = "media"
-  engine = "docker"
-  services {
-    ["books"] = (webApp) {
-      image = "ghcr.io/example/books:2.4"
-      ports { new Port { target = 8080; published = 8081 } }
-    }
-    ["comics"] = (webApp) {
-      image = "ghcr.io/example/comics:1.9"
-      memLimit = 1.gib
-      ports { new Port { target = 8080; published = 8082 } }
-    }
+name = "media"
+services {
+  ["books"] = (webApp) {
+    image = "ghcr.io/example/books:2.4"
+    ports { ["web"] { target = 8080; published = 8081 } }
+  }
+  ["comics"] = (webApp) {
+    image = "ghcr.io/example/comics:1.9"
+    memLimit = 1.gib
+    ports { ["web"] { target = 8080; published = 8082 } }
   }
 }
 ```
@@ -277,20 +273,17 @@ flag or environment is changed there instead. A
    ```pkl
    amends "dill:schema@0.43.0"
 
-   config {
-     name = "my-app"
-     engine = "docker"
-     services {
-       ["web"] {
-         image = "nginx:alpine"
-         ports { new Port { target = 80; published = 8080 } }
-       }
+   name = "my-app"
+   services {
+     ["web"] {
+       image = "nginx:alpine"
+       ports { ["web"] { target = 80; published = 8080 } }
      }
    }
    ```
 
-   `engine` must be the target's engine, or Brine refuses to plan. Keep
-   `config.name` equal to the stack's name: Brine deploys under the stack's name
+   `engine` can be left out; Brine refuses to plan one that is not the target's.
+   Keep `name` equal to the stack's name: Brine deploys under the stack's name
    either way, but refuses a different one when the stack has secrets. Change
    `published` if Brine is on port 8080.
 

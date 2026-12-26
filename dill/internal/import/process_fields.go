@@ -496,91 +496,79 @@ func (f processFields) apply(s *config.Service) {
 	}
 }
 
-func (f processFields) render(b *strings.Builder) {
+func (f processFields) lines() []line {
+	var out []line
 	if f.hostname != "" {
-		fmt.Fprintf(b, "      hostname = %s\n", pklString(f.hostname))
+		out = append(out, setString("hostname", f.hostname))
 	}
 	if f.capDrop != nil {
-		b.WriteString("      capDrop {")
-		for i, c := range f.capDrop {
-			if i > 0 {
-				b.WriteByte(';')
-			}
-			b.WriteString(" " + pklString(c))
-		}
-		b.WriteString(" }\n")
+		out = append(out, list("capDrop", f.capDrop))
 	}
 	if f.noNewPrivileges {
-		b.WriteString("      noNewPrivileges = true\n")
+		out = append(out, set("noNewPrivileges", atom("true")))
 	}
 	if f.pidHost {
-		b.WriteString("      pidMode = \"host\"\n")
+		out = append(out, setString("pidMode", "host"))
 	}
-	if f.readOnly != nil {
-		fmt.Fprintf(b, "      readOnlyRootFilesystem = %t\n", *f.readOnly)
+	if f.readOnly != nil && *f.readOnly {
+		out = append(out, set("readOnlyRootFilesystem", atom("true")))
 	}
 	if f.groupAdd != nil {
-		b.WriteString("      groupAdd {")
-		for i, g := range f.groupAdd {
-			if i > 0 {
-				b.WriteByte(';')
-			}
+		groups := short("groupAdd")
+		for _, g := range f.groupAdd {
+			value := quoted(string(g))
 			if v, err := strconv.ParseUint(string(g), 10, 32); err == nil {
-				fmt.Fprintf(b, " %d", v)
-			} else {
-				b.WriteString(" " + pklString(string(g)))
+				value = atom(strconv.FormatUint(v, 10))
 			}
+			groups.body = append(groups.body, item(value))
 		}
-		b.WriteString(" }\n")
+		out = append(out, groups)
 	}
 	if f.platform != "" {
-		b.WriteString("      platform = " + pklString(f.platform) + "\n")
+		out = append(out, setString("platform", f.platform))
 	}
 	if f.workingDir != "" {
-		b.WriteString("      workingDir = " + pklString(f.workingDir) + "\n")
+		out = append(out, setString("workingDir", f.workingDir))
 	}
 	if f.extraHosts != nil {
-		b.WriteString("      extraHosts {\n")
+		hosts := open("extraHosts")
 		for _, h := range f.extraHosts {
-			b.WriteString("        new ExtraHost { hostname = " + pklString(h.Hostname) + "; address = " + pklString(h.Address) + " }\n")
+			hosts.body = append(hosts.body, short("new", setString("hostname", h.Hostname), setString("address", h.Address)))
 		}
-		b.WriteString("      }\n")
+		out = append(out, hosts)
 	}
 	if l := f.logging; l != nil {
 		class := map[string]string{"json-file": "JsonFileLogging", "local": "LocalLogging", "journald": "JournaldLogging", "none": "NoLogging"}[l.Driver]
-		b.WriteString("      logging = new " + class + " {")
-		var parts []string
+		logging := short("logging = new " + class)
 		if l.MaxSize != nil {
-			parts = append(parts, "maxSize = "+renderLogSize(*l.MaxSize))
+			logging.body = append(logging.body, set("maxSize", atom(renderLogSize(*l.MaxSize))))
 		}
 		if l.MaxFile != nil {
-			parts = append(parts, fmt.Sprintf("maxFile = %d", *l.MaxFile))
+			logging.body = append(logging.body, set("maxFile", atom(strconv.Itoa(*l.MaxFile))))
 		}
 		if l.Compress != nil {
-			parts = append(parts, fmt.Sprintf("compress = %t", *l.Compress))
+			logging.body = append(logging.body, set("compress", atom(strconv.FormatBool(*l.Compress))))
 		}
-		if len(parts) > 0 {
-			b.WriteString(" " + strings.Join(parts, "; ") + " ")
-		}
-		b.WriteString("}\n")
+		out = append(out, logging)
 	}
+	return out
 }
 
-func renderTmpfsMount(b *strings.Builder, target string, o config.TmpfsOptions) {
-	b.WriteString("        new TmpfsMount { target = " + pklString(target))
+func tmpfsLine(target string, o config.TmpfsOptions) line {
+	out := short(key(target) + " = new TmpfsMount")
 	if o.Size > 0 {
-		b.WriteString("; size = " + renderMemory(o.Size))
+		out.body = append(out.body, set("size", atom(renderMemory(o.Size))))
 	}
 	if o.Mode != nil {
-		fmt.Fprintf(b, "; mode = 0o%o", *o.Mode)
+		out.body = append(out.body, set("mode", atom(fmt.Sprintf("0o%o", *o.Mode))))
 	}
 	for _, f := range []struct {
 		name string
 		on   bool
 	}{{"noexec", o.NoExec}, {"nosuid", o.NoSuid}, {"nodev", o.NoDev}} {
 		if !f.on {
-			b.WriteString("; " + f.name + " = false")
+			out.body = append(out.body, set(f.name, atom("false")))
 		}
 	}
-	b.WriteString(" }\n")
+	return out
 }

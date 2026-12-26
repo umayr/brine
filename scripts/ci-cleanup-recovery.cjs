@@ -75,7 +75,7 @@ async function main() {
     const volume = `${name}-state`;
     assert.equal(dockerMaybe('volume', 'inspect', volume), null, 'volume collision');
     const image = index ? alias : 'docker.io/library/alpine:3.22';
-    const project = `amends "dill.pkl"\nconfig {\n name = "${name}"\n engine = "docker"\n services {\n  ["web"] {\n   image = "${image}"\n${index ? '   pullPolicy = "never"\n' : ''}   command = List("sh", "-c", "sleep 180")\n   mounts { new VolumeMount { volume = "state"; target = "/state" } }\n  }\n }\n volumes { ["state"] { name = "${volume}" } }\n}\n`;
+    const project = `amends "dill.pkl"\nname = "${name}"\nengine = "docker"\nservices {\n ["web"] {\n  image = "${image}"\n${index ? '  pullPolicy = "never"\n' : ''}  command { "sh"; "-c"; "sleep 180" }\n  mounts { ["/state"] { volume = "state" } }\n }\n}\nvolumes { ["state"] { engineName = "${volume}" } }\n`;
     await request(base, '/api/stacks/', 'POST', { name, pkl_content: project });
     await request(base, `/api/stacks/${name}/files/dill.pkl`, 'PUT', { content: schema });
     // Track the unique volume before deployment so partial failures are cleaned too.

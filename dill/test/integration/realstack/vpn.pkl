@@ -3,50 +3,45 @@ amends "dill.pkl"
 local stack = read("env:RS_STACK")
 local stackEngine = read("env:RS_ENGINE") as "docker" | "podman"
 local busybox = "docker.io/library/busybox:1.36"
-local forever = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
 
 local function consumer(script: String): Service = new {
   image = busybox
-  command = List("sh", "-c", script)
-  networkOwner = "vpn"
-  restart = "unless-stopped"
+  command { "sh"; "-c"; script }
+  network { service = "vpn" }
   // As PID 1 these ignore SIGTERM.
   stopGracePeriod = 1.s
-  dependsOn { new Dependency { service = "vpn"; condition = "healthy" } }
+  dependsOn { ["vpn"] { condition = "healthy" } }
   when (read?("env:RS_CONSUMER_VALUE") != null) {
     environment { ["VALUE"] = read("env:RS_CONSUMER_VALUE") }
   }
 }
 
-config {
-  name = stack
-  engine = stackEngine
-  services {
-    ["vpn"] {
-      image = read?("env:RS_OWNER_IMAGE") ?? busybox
-      command =
-        List(
-          "sh",
-          "-c",
-          read?("env:RS_OWNER_COMMAND")
-            ?? "mkdir -p /www; echo owner > /www/index.html; exec httpd -f -p 8080 -h /www",
-        )
-      capAdd { "NET_ADMIN" }
-      devices { new { hostPath = "/dev/net/tun" } }
-      ports {
-        new Port { target = 8080; published = read("env:RS_PORT").toInt(); hostIp = "127.0.0.1" }
-      }
-      restart = "unless-stopped"
-      stopGracePeriod = 1.s
-      healthcheck {
-        test = new ShellTest { script = "wget -qO- http://127.0.0.1:8080/index.html" }
-        interval = 1.s
-        timeout = 2.s
-        retries = 30
-      }
+name = stack
+engine = stackEngine
+services {
+  ["vpn"] {
+    image = read?("env:RS_OWNER_IMAGE") ?? busybox
+    command {
+      "sh"
+      "-c"
+      read?("env:RS_OWNER_COMMAND")
+        ?? "mkdir -p /www; echo owner > /www/index.html; exec httpd -f -p 8080 -h /www"
     }
-    ["downloader"] =
-      consumer("mkdir -p /www; echo downloader > /www/index.html; exec httpd -f -p 8081 -h /www")
-    ["indexer"] = consumer("trap 'exit 0' TERM; while true; do sleep 1; done")
+    capAdd { "NET_ADMIN" }
+    devices { new { hostPath = "/dev/net/tun" } }
+    ports {
+      ["web"] { target = 8080; published = read("env:RS_PORT").toInt(); hostIp = "127.0.0.1" }
+    }
+    stopGracePeriod = 1.s
+    healthcheck {
+      test = "wget -qO- http://127.0.0.1:8080/index.html"
+      startPeriod = null
+      interval = 1.s
+      timeout = 2.s
+      retries = 30
+    }
   }
+  ["downloader"] =
+    consumer("mkdir -p /www; echo downloader > /www/index.html; exec httpd -f -p 8081 -h /www")
+  ["indexer"] = consumer("trap 'exit 0' TERM; while true; do sleep 1; done")
 }

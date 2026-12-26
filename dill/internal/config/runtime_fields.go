@@ -178,14 +178,14 @@ func validateRuntimeFields(svc *Service) error {
 			return fmt.Errorf("sysctl %q needs a value", name)
 		}
 		if sharedNetwork && strings.HasPrefix(name, "net.") {
-			return fmt.Errorf(`sysctl %q cannot be combined with networkMode "host" or networkOwner`, name)
+			return fmt.Errorf(`sysctl %q cannot be combined with network = "host" or the network of another service`, name)
 		}
 	}
 	if svc.ShmSize != nil && *svc.ShmSize <= 0 {
 		return errors.New("shmSize must be positive")
 	}
 	if sharedNetwork && len(svc.DNS)+len(svc.DNSSearch)+len(svc.DNSOptions) > 0 {
-		return errors.New(`dns, dnsSearch and dnsOptions cannot be combined with networkMode "host" or networkOwner`)
+		return errors.New(`dns, dnsSearch and dnsOptions cannot be combined with network = "host" or the network of another service`)
 	}
 	servers := map[string]bool{}
 	for _, a := range svc.DNS {

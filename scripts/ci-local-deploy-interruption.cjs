@@ -101,7 +101,7 @@ async function main() {
   const containers = () => (dockerMaybe('ps', '-aq', '--filter', `label=dill.stack=${name}`) || '').split(/\s+/).filter(Boolean);
 
   await start();
-  const project = `amends "dill.pkl"\nconfig {\n name = "${name}"\n engine = "docker"\n services {\n  ["web"] {\n   image = "docker.io/library/alpine:3.22"\n   pullPolicy = "never"\n   command = List("sh", "-c", "sleep 600")\n  }\n }\n}\n`;
+  const project = `amends "dill.pkl"\nname = "${name}"\nengine = "docker"\nservices {\n ["web"] {\n  image = "docker.io/library/alpine:3.22"\n  pullPolicy = "never"\n  command { "sh"; "-c"; "sleep 600" }\n }\n}\n`;
   assert.equal((await api('POST', '/api/stacks/', { name, pkl_content: project })).status, 201);
   assert.ok((await api('PUT', `/api/stacks/${name}/files/dill.pkl`, { content: schema })).ok);
 

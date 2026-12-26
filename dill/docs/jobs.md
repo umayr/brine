@@ -6,16 +6,16 @@ A job is a one-shot container. It runs from a service's `beforeUp`, `afterUp`, `
 jobs {
   ["migrate"] {
     image = "postgres:17"
-    command = List("sh", "-c", "psql -f /sql/schema.sql")
+    command { "sh"; "-c"; "psql -f /sql/schema.sql" }
     trigger = "manual"
     timeout = 5.min
-    mounts { new BindMount { source = "./sql"; target = "/sql"; readOnly = true } }
+    mounts { ["/sql"] = new BindMount { source = "./sql"; readOnly = true } }
   }
 }
 services {
   ["app"] {
     image = "example.com/app:1"
-    hooks { beforeUp { new UpHook { job = "migrate" } } }
+    hooks { beforeUp { ["migrate"] {} } }
   }
 }
 ```

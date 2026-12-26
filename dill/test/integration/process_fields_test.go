@@ -21,15 +21,13 @@ type processFixture struct {
 func (f processFixture) write(t *testing.T, body string) {
 	t.Helper()
 	src := fmt.Sprintf(`amends "%s"
-config {
-  name = "%s"
-  engine = "%s"
-  services {
-    ["app"] {
-      image = "docker.io/library/busybox:1.36"
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
+name = "%s"
+engine = "%s"
+services {
+  ["app"] {
+    image = "docker.io/library/busybox:1.36"
+    command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
 %s
-    }
   }
 }
 `, filepath.ToSlash(filepath.Join(f.root, "dill.pkl")), f.stack, f.engine, body)
@@ -95,9 +93,9 @@ func TestDillProcessFields(t *testing.T) {
       }
       logging = new JsonFileLogging { maxSize = 10.mib }
       mounts {
-        new TmpfsMount { target = "/scratch"; size = 8.mib; mode = 0o750; noexec = %t }
-        new TmpfsMount { target = "/plain" }
-        new TmpfsMount { target = "/open"; nosuid = false; nodev = false; noexec = false }
+        ["/scratch"] = new TmpfsMount { size = 8.mib; mode = 0o750; noexec = %t }
+        ["/plain"] = new TmpfsMount {}
+        ["/open"] = new TmpfsMount { nosuid = false; nodev = false; noexec = false }
       }`, platform, workingDir, noexec)
 	}
 	cleanupStack(t, bin, f.cfg, f.stack)

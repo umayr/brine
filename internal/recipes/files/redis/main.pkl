@@ -2,38 +2,38 @@ amends "@dill-schema@"
 
 import "inputs.pkl" as inputs
 
-config {
-  name = "my-app"
-  engine = "docker"
-  secrets { new { name = inputs.password } }
-  services {
-    ["redis"] {
-      image = "docker.io/library/redis:7"
-      restart = "unless-stopped"
-      // The password reaches Redis as configuration on standard input, so it is
-      // on no command line, and Redis stays process 1 and gets the stop signal.
-      // Redis does not start without one.
-      command = List("sh", "-c", #"""
-        p=$(cat /run/secrets/password) || { echo "cannot read the password secret" >&2; exit 1; }
-        [ -n "$p" ] || { echo "the password secret is empty" >&2; exit 1; }
-        [ "$(printf %s "$p" | tr -d '\r\n' | wc -c)" -eq "$(printf %s "$p" | wc -c)" ] || { echo "the password secret must be one line" >&2; exit 1; }
-        q=$(printf %s "$p" | sed 's/\\/\\\\/g; s/"/\\"/g') && [ -n "$q" ] || exit 1
-        exec docker-entrypoint.sh redis-server - --appendonly yes <<EOF
-        requirepass "$q"
-        EOF
-        """#)
-      // REDISCLI_AUTH keeps the password off the command line here too.
-      healthcheck {
-        test = new ShellTest { script = #"REDISCLI_AUTH="$(cat /run/secrets/password)" redis-cli ping | grep -qx PONG"# }
-        interval = 10.s
-        timeout = 5.s
-        retries = 5
-        startPeriod = 30.s
-      }
-      ports { new Port { target = 6379; published = inputs.port; hostIp = "127.0.0.1" } }
-      secrets { new { name = inputs.password; target = "/run/secrets/password" } }
-      mounts { new VolumeMount { volume = inputs.dataVolume; target = "/data" } }
+name = "my-app"
+engine = "docker"
+secrets { inputs.password }
+services {
+  ["redis"] {
+    image = "docker.io/library/redis:7"
+    // The password reaches Redis as configuration on standard input, so it is
+    // on no command line, and Redis stays process 1 and gets the stop signal.
+    // Redis does not start without one.
+    command {
+      "sh"
+      "-c"
+      #"""
+      p=$(cat /run/secrets/password) || { echo "cannot read the password secret" >&2; exit 1; }
+      [ -n "$p" ] || { echo "the password secret is empty" >&2; exit 1; }
+      [ "$(printf %s "$p" | tr -d '\r\n' | wc -c)" -eq "$(printf %s "$p" | wc -c)" ] || { echo "the password secret must be one line" >&2; exit 1; }
+      q=$(printf %s "$p" | sed 's/\\/\\\\/g; s/"/\\"/g') && [ -n "$q" ] || exit 1
+      exec docker-entrypoint.sh redis-server - --appendonly yes <<EOF
+      requirepass "$q"
+      EOF
+      """#
     }
+    // REDISCLI_AUTH keeps the password off the command line here too.
+    healthcheck {
+      test = #"REDISCLI_AUTH="$(cat /run/secrets/password)" redis-cli ping | grep -qx PONG"#
+      interval = 10.s
+      timeout = 5.s
+      startPeriod = 30.s
+    }
+    ports { ["redis"] { target = 6379; published = inputs.port; hostIp = "127.0.0.1" } }
+    secrets { [inputs.password] { target = "/run/secrets/password" } }
+    mounts { ["/data"] { volume = inputs.dataVolume } }
   }
-  volumes { [inputs.dataVolume] {} }
 }
+volumes { [inputs.dataVolume] {} }

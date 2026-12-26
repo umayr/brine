@@ -3,7 +3,6 @@ package importer
 import (
 	"fmt"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -201,58 +200,24 @@ func (f serviceFields) apply(s *config.Service) {
 	f.runtime.apply(s)
 }
 
-func (f serviceFields) render(b *strings.Builder) {
-	if f.command != nil {
-		b.WriteString("      command = ")
-		renderStringVector(b, f.command)
-		b.WriteByte('\n')
-	}
-	if f.entrypoint != nil {
-		b.WriteString("      entrypoint = ")
-		renderStringVector(b, f.entrypoint)
-		b.WriteByte('\n')
-	}
-	if f.labels != nil {
-		b.WriteString("      labels = new {\n")
-		keys := make([]string, 0, len(f.labels))
-		for k := range f.labels {
-			keys = append(keys, k)
+// lines are the settings without a place of their own in the service.
+func (f serviceFields) lines(r *recipe) []line {
+	var out []line
+	for _, words := range []struct {
+		name string
+		args []string
+	}{{"entrypoint", f.entrypoint}, {"command", f.command}} {
+		if words.args == nil {
+			continue
 		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			b.WriteString("        [")
-			b.WriteString(pklString(k))
-			b.WriteString("] = ")
-			b.WriteString(pklValue(f.labels[k]))
-			b.WriteByte('\n')
+		l := short(words.name)
+		for _, arg := range words.args {
+			l.body = append(l.body, item(r.value(arg)))
 		}
-		b.WriteString("      }\n")
+		out = append(out, l)
 	}
 	if f.user != "" {
-		b.WriteString("      user = ")
-		b.WriteString(pklValue(f.user))
-		b.WriteByte('\n')
+		out = append(out, set("user", r.value(f.user)))
 	}
-	if f.restart != "" {
-		b.WriteString("      restart = ")
-		b.WriteString(pklString(f.restart))
-		b.WriteByte('\n')
-	}
-	if f.restartRetries != nil {
-		fmt.Fprintf(b, "      restartRetries = %d\n", *f.restartRetries)
-	}
-	f.resources.render(b)
-	f.process.render(b)
-	f.runtime.render(b)
-}
-
-func renderStringVector(b *strings.Builder, a []string) {
-	b.WriteString("List(")
-	for i, s := range a {
-		if i > 0 {
-			b.WriteString(", ")
-		}
-		b.WriteString(pklValue(s))
-	}
-	b.WriteByte(')')
+	return slices.Concat(out, f.resources.lines(), f.process.lines(), f.runtime.lines())
 }

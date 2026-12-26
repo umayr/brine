@@ -51,13 +51,12 @@ func TestDownLeavesNoJobContainers(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			last := map[bool]string{true: "false", false: "true"}[name == "failed"]
 			r := newUpRig(t, `amends "../dill.pkl"
-config { engine = "docker"
-  jobs { ["before"] { image = "busybox"; command = List("true") }; ["after"] { image = "busybox"; command = List("`+last+`") } }
+engine = "docker"
+jobs { ["before"] { image = "busybox"; command { "true" } }; ["after"] { image = "busybox"; command { "`+last+`" } } }
   services {
     ["db"] { image = "busybox" }
-    ["web"] { image = "busybox"; hooks = new { beforeUp { new { job = "before" } }; beforeDown { new { job = "before" } }; afterDown { new { job = "after" } } } }
+    ["web"] { image = "busybox"; hooks { beforeUp { ["before"] {} }; beforeDown { "before" }; afterDown { "after" } } }
   }
-}
 `, nil)
 			r.up()
 			down := r.request()

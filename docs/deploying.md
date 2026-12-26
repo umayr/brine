@@ -5,7 +5,7 @@ To stop, tear down or delete a stack, see [removing stacks](removing.md).
 Every action on a stack is planned on the target, reviewed, then sent once. The
 **target** is Brine's own host or a [paired host](hosts.md) (under the stack's name);
 it is separate from the **source**, a workspace or [Git](git.md). The target
-needs deploy access, and `config.engine` must match its engine (not checked for a
+needs deploy access, and `engine` must match its engine (not checked for a
 host that has not reported its engine since Brine started). Brine never falls
 back to running `dill` or to its own host.
 
@@ -27,7 +27,9 @@ apply and cancel; only an owner can acknowledge an unknown outcome or move a sta
 A new stack keeps relative paths, in its
 [own folder](stack-files.md#relative-bind-mounts); add the files the app reads
 from there, such as a config file, to the stack. `${VAR}` becomes the variable
-`VAR` of the Variables tab, which is [not for passwords](stack-files.md).
+`VAR` of the Variables tab, which is [not for passwords](stack-files.md). Where
+the file says nothing, the recipe says what Compose means:
+[what converts differently](../dill/docs/move-from-compose.md#what-converts-differently).
 
 If the file has `env_file`, **Convert** asks for each file: paste it or choose
 it; one marked `required: false` may be left empty. **Create** then saves the

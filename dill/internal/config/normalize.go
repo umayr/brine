@@ -51,10 +51,10 @@ type VolumeMount struct {
 // the second, once the container before it has been stopped.
 func NormalizePorts(raw []json.RawMessage) ([]PortBinding, error) {
 	out := make([]PortBinding, 0, len(raw))
-	for i, r := range raw {
+	for _, r := range raw {
 		pb, err := normalizePort(r)
 		if err != nil {
-			return nil, fmt.Errorf("port[%d]: %w", i, err)
+			return nil, fmt.Errorf("ports: %w", err)
 		}
 		if pb.Published != "" && pb.Published != "0" && slices.Contains(out, pb) {
 			continue
@@ -71,13 +71,18 @@ func NormalizePorts(raw []json.RawMessage) ([]PortBinding, error) {
 func NormalizeVolumes(raw []json.RawMessage, baseDir string) ([]VolumeMount, error) {
 	out := make([]VolumeMount, 0, len(raw))
 	targets := map[string]bool{}
-	for i, r := range raw {
+	for _, r := range raw {
 		vm, err := normalizeVolume(r, baseDir)
 		if err != nil {
-			return nil, fmt.Errorf("mount[%d]: %w", i, err)
+			// A mount that cannot be read is still named by the path it is at.
+			var at struct{ Target string }
+			if json.Unmarshal(r, &at) != nil || at.Target == "" {
+				return nil, fmt.Errorf("mounts: %w", err)
+			}
+			return nil, fmt.Errorf("mount %q: %w", at.Target, err)
 		}
 		if targets[vm.Target] {
-			return nil, fmt.Errorf("mount[%d]: duplicate target %q", i, vm.Target)
+			return nil, fmt.Errorf("two mounts at %q", vm.Target)
 		}
 		targets[vm.Target] = true
 		out = append(out, vm)

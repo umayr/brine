@@ -68,7 +68,11 @@ func (c *composeResult) review() {
 		if v.Required {
 			required = append(required, v.Name)
 		} else {
-			optional = append(optional, v.Name)
+			name := v.Name
+			if value, ok := c.Defaults[name]; ok && value != "" {
+				name += " (" + value + ")"
+			}
+			optional = append(optional, name)
 		}
 	}
 	if len(required) > 0 {

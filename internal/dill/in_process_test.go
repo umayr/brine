@@ -22,76 +22,65 @@ const inProcessStack = "brine-parity"
 // Synthetic recipes that every validation path must answer alike.
 var inProcessCases = map[string]string{
 	"valid": `amends "dill.pkl"
-config {
-  name = "brine-parity"
-  engine = "docker"
-  services {
-    ["web"] { image = "nginx:alpine" }
-  }
+name = "brine-parity"
+engine = "docker"
+services {
+  ["web"] { image = "nginx:alpine"; restart = "no" }
 }
 `,
 	"syntax": "broken =\n",
 	"type": `amends "dill.pkl"
-config {
-  name = "brine-parity"
-  engine = "docker"
-  services {
-    ["web"] { image = 42 }
-  }
+name = "brine-parity"
+engine = "docker"
+services {
+  ["web"] { image = 42; restart = "no" }
 }
 `,
 	"names": `amends "dill.pkl"
-config {
-  name = "brine-parity"
-  engine = "docker"
-  services {
-    ["a"] { image = "nginx:alpine"; containerName = "same" }
-    ["b"] { image = "nginx:alpine"; containerName = "same" }
-  }
+name = "brine-parity"
+engine = "docker"
+services {
+  ["a"] { image = "nginx:alpine"; restart = "no"; containerName = "same" }
+  ["b"] { image = "nginx:alpine"; restart = "no"; containerName = "same" }
 }
 `,
 	// Container names are checked against the name Brine deploys the stack
 	// as, not the recipe's own name.
 	"stack clash": `amends "dill.pkl"
-config {
-  name = "recipe-name"
-  engine = "docker"
-  services {
-    ["web"] { image = "nginx:alpine" }
-    ["proxy"] { image = "nginx:alpine"; containerName = "brine-parity_web" }
-  }
+name = "recipe-name"
+engine = "docker"
+services {
+  ["web"] { image = "nginx:alpine"; restart = "no" }
+  ["proxy"] { image = "nginx:alpine"; restart = "no"; containerName = "brine-parity_web" }
 }
 `,
 	"recipe name unused": `amends "dill.pkl"
-config {
-  name = "recipe-name"
-  engine = "docker"
-  services {
-    ["web"] { image = "nginx:alpine" }
-    ["proxy"] { image = "nginx:alpine"; containerName = "recipe-name_web" }
-  }
+name = "recipe-name"
+engine = "docker"
+services {
+  ["web"] { image = "nginx:alpine"; restart = "no" }
+  ["proxy"] { image = "nginx:alpine"; restart = "no"; containerName = "recipe-name_web" }
 }
 `,
 	"secrets": `amends "dill.pkl"
-config {
-  name = "brine-parity"
-  engine = "docker"
-  secrets { new { name = "token" } }
-  services {
-    ["web"] {
-      image = "nginx:alpine"
-      secrets { new { name = "token"; target = "/run/secrets/token" } }
-    }
+name = "brine-parity"
+engine = "docker"
+secrets { "token" }
+services {
+  ["web"] {
+    image = "nginx:alpine"
+    restart = "no"
+    secrets { ["token"] {} }
   }
 }
 `,
 	"variable": `amends "dill.pkl"
-config {
-  name = "brine-parity"
-  engine = "docker"
-  services {
-    ["web"] { image = read("env:BRINE_VAR_PARITY_IMAGE") }
-  }
+
+import "dill:helpers" as dill
+name = "brine-parity"
+engine = "docker"
+services {
+  ["web"] { image = dill.required("PARITY_IMAGE"); restart = "no" }
 }
 `,
 }
@@ -165,7 +154,7 @@ func TestInProcessValidation(t *testing.T) {
 		}
 	})
 	t.Run("jobs are listed from the recipe", func(t *testing.T) {
-		text := strings.Replace(inProcessCases["valid"], "config {\n", "config {\n  jobs {\n    [\"seed\"] { image = \"nginx:alpine\"; command = List(\"true\") }\n    [\"backup\"] { image = \"nginx:alpine\"; command = List(\"true\") }\n  }\n", 1)
+		text := strings.Replace(inProcessCases["valid"], "\n", "jobs {\n  [\"seed\"] { image = \"nginx:alpine\"; command { \"true\" } }\n  [\"backup\"] { image = \"nginx:alpine\"; command { \"true\" } }\n}\n", 1)
 		r := inProcessRunner(t, pkl)
 		got, err := r.Jobs(ctx, inProcessProject(t, schema, text))
 		if err != nil || !slices.Equal(got, []string{"backup", "seed"}) {
@@ -185,7 +174,7 @@ func TestInProcessValidation(t *testing.T) {
 		if !errors.As(err, &evaluation) || len(evaluation.Diagnostics) == 0 {
 			t.Fatalf("got %v", err)
 		}
-		if !slices.ContainsFunc(evaluation.Diagnostics, func(d Diagnostic) bool { return d.File == "compose.pkl" && d.Line == 6 }) {
+		if !slices.ContainsFunc(evaluation.Diagnostics, func(d Diagnostic) bool { return d.File == "compose.pkl" && d.Line == 5 }) {
 			t.Fatalf("diagnostics %+v", evaluation.Diagnostics)
 		}
 		// The report names the stack's own files, not the copy it was evaluated in.
@@ -278,7 +267,7 @@ func TestInProcessValidation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.Create(inProcessStack, "config {}"); err != nil {
+		if _, err := st.Create(inProcessStack, ""); err != nil {
 			t.Fatal(err)
 		}
 		vars, err := configvars.New(data, st)
@@ -326,11 +315,11 @@ func TestInProcessValidation(t *testing.T) {
 	t.Run("format", func(t *testing.T) {
 		path := inProcessProject(t, schema, inProcessCases["valid"])
 		r := inProcessRunner(t, pkl)
-		formatted, err := r.Fmt(ctx, path, "config {\n      name = \"x\"\n}\n")
-		if err != nil || formatted != "config {\n  name = \"x\"\n}\n" {
+		formatted, err := r.Fmt(ctx, path, "name = \"x\"\n")
+		if err != nil || formatted != "name = \"x\"\n" {
 			t.Fatalf("formatted %q, %v", formatted, err)
 		}
-		if _, err := r.Fmt(ctx, path, "config {\n"); err == nil {
+		if _, err := r.Fmt(ctx, path, "services {\n"); err == nil {
 			t.Fatal("broken text was formatted")
 		}
 	})
@@ -345,7 +334,7 @@ func TestInProcessValidationKeepsTheChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "compose.pkl")
-	if err := os.WriteFile(path, []byte("config {}\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	refused := errors.New("refused")
@@ -358,14 +347,14 @@ func TestInProcessValidationKeepsTheChecks(t *testing.T) {
 			configure(r)
 			for call, validate := range map[string]func() error{
 				"file":  func() error { return r.Validate(context.Background(), path) },
-				"draft": func() error { return r.ValidateContent(context.Background(), path, "config {}\n") },
+				"draft": func() error { return r.ValidateContent(context.Background(), path, "\n") },
 			} {
 				if err := validate(); err == nil || (name != "stack" && !errors.Is(err, refused)) {
 					t.Errorf("%s: %v", call, err)
 				}
 			}
 			if name == "source" {
-				if _, err := r.Fmt(context.Background(), path, "config {}\n"); !errors.Is(err, refused) {
+				if _, err := r.Fmt(context.Background(), path, "\n"); !errors.Is(err, refused) {
 					t.Errorf("format: %v", err)
 				}
 			}

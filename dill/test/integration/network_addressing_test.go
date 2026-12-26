@@ -48,28 +48,27 @@ func TestNetworkAddressingRealEngine(t *testing.T) {
 					mac = ""
 				}
 				body := fmt.Sprintf(`amends %q
-config {
-  name = %q
-  engine = %q
-  networks {
-    new Network {
-      name = "lan"
-      %s
-      ipv4 { subnet = "%s.0/24"; gateway = "%s"; ipRange = "%s.128/26" }
-      ipv6 { subnet = "%s/64"; gateway = "%s1" }
-    }
+name = %q
+engine = %q
+networks {
+  ["lan"] {
+    %s
+    ipv4 { subnet = "%s.0/24"; gateway = "%s"; ipRange = "%s.128/26" }
+    ipv6 { subnet = "%s/64"; gateway = "%s1" }
   }
-  services {
-    ["app"] {
-      image = %q
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-      networks { new NetworkAttachment { network = "lan"; ipv4Address = "%s"; ipv6Address = "%s10"; %s } }
-    }
-    ["auto"] {
-      image = "docker.io/library/busybox:1.36"
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-      networks { new NetworkAttachment { network = "lan" } }
-    }
+}
+services {
+  ["app"] {
+    image = %q
+    restart = "no"
+    command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
+    networks { ["lan"] { ipv4Address = "%s"; ipv6Address = "%s10"; %s } }
+  }
+  ["auto"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
+    networks { ["lan"] {} }
   }
 }
 `, filepath.Join(root, "dill.pkl"), stack, env.engine, driverLine, subnet, gateway, subnet, six, six, image, address, six, mac)
@@ -168,8 +167,8 @@ func TestHostApplyRecordsANetworkWithSubnets(t *testing.T) {
 	f := newApplyFixture(t)
 	network := f.stack + "_lan"
 	t.Cleanup(func() { runEngineRaw(t, f.env, "network", "rm", network) })
-	f.recipeWith(`networks { new Network { name = "lan"; ipv4 { subnet = "10.213.9.0/24"; gateway = "10.213.9.1" } } }`, map[string]string{
-		"web": `image = "` + applyImage + `"; pullPolicy = "missing"; command = List("/no-such-command"); networks { new NetworkAttachment { network = "lan" } }`,
+	f.recipeWith(`networks { ["lan"] { ipv4 { subnet = "10.213.9.0/24"; gateway = "10.213.9.1" } } }`, map[string]string{
+		"web": `image = "` + applyImage + `"; pullPolicy = "missing"; command { "/no-such-command" }; networks { ["lan"] {} }`,
 	})
 	r := f.request()
 	res, err := f.h.Apply(f.ctx, host.ApplyRequest{RequestID: f.id(), Request: r, Digest: f.plan(r).Digest}, nil)

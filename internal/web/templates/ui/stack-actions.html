@@ -29,7 +29,7 @@
   <button type="button" class="ui-bar-more" data-sheet="actions-sheet" aria-haspopup="dialog">More</button>
 </div>
 {{with .Silent}}<span id="actions-off-reason" class="sr-only">{{.}}</span>{{end}}
-{{if .EngineAlignment.Blocked}}<span id="engine-disabled-reason" class="sr-only">Unavailable: update config.engine to match {{if .EngineAlignment.Host}}the host's engine{{else}}the runtime engine{{end}} first.</span>{{end}}
+{{if .EngineAlignment.Blocked}}<span id="engine-disabled-reason" class="sr-only">Unavailable: change the recipe's engine to {{if .EngineAlignment.Host}}the host's{{else}}the runtime's{{end}} first.</span>{{end}}
 <dialog id="actions-sheet" class="ui-sheet" aria-labelledby="actions-sheet-title">
   <div class="ui-sheet-in" tabindex="-1" autofocus>
     <h2 id="actions-sheet-title" class="ui-sheet-title">{{$name}} <span>on {{.HostName}}</span></h2>

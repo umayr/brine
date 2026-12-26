@@ -1,52 +1,55 @@
 amends "../../../dill.pkl"
 
-config {
-  name = "shop"
-  engine = "docker"
-  networks {
-    new { name = "proxy"; ownership = "external" }
+name = "shop"
+engine = "docker"
+networks {
+  ["proxy"] { ownership = "external" }
+}
+services {
+  ["web"] {
+    image = "nginx:1.27"
+    restart = "no"
+    hostname = "shop.example.internal"
+    networks {
+      ["proxy"] { aliases { "shop-web"; "shop" } }
+      ["default"] {}
+    }
+    ports {
+      ["https"] { target = 443; published = 8443; hostIp = "127.0.0.1" }
+      ["web"] { target = 80; published = 8080 }
+      ["internal"] { target = 9000 }
+    }
+    healthcheck {
+      test { "curl"; "-fu"; "monitor:not-in-the-catalog"; "http://localhost/health" }
+      startPeriod = null
+      interval = 30.s
+      timeout = 500.ms
+      retries = 3
+    }
+    labels {
+      ["catalog.monitor.path"] = "/health"
+      ["com.example.team"] = "not-in-the-catalog"
+    }
+    environment { ["TOKEN"] = read?("env:DILL_CATALOG_TEST_TOKEN") ?? "not-in-the-catalog" }
   }
-  services {
-    ["web"] {
-      image = "nginx:1.27"
-      hostname = "shop.example.internal"
-      networks {
-        new { network = "proxy"; aliases { "shop-web"; "shop" } }
-        new { network = "default" }
-      }
-      ports {
-        new { target = 443; published = 8443; hostIp = "127.0.0.1" }
-        new { target = 80; published = 8080 }
-        new { target = 9000 }
-      }
-      healthcheck {
-        test = new ExecTest {
-          argv { "curl"; "-fu"; "monitor:not-in-the-catalog"; "http://localhost/health" }
-        }
-        interval = 30.s
-        timeout = 500.ms
-        retries = 3
-      }
-      labels {
-        ["catalog.monitor.path"] = "/health"
-        ["com.example.team"] = "not-in-the-catalog"
-      }
-      environment { ["TOKEN"] = read?("env:DILL_CATALOG_TEST_TOKEN") ?? "not-in-the-catalog" }
+  ["dns"] {
+    image = "coredns/coredns:1.12.0"
+    restart = "no"
+    ports {
+      ["dns-udp"] { target = 53; published = 53; protocol = "udp" }
+      ["dns-tcp"] { target = 53; published = 53 }
     }
-    ["dns"] {
-      image = "coredns/coredns:1.12.0"
-      ports {
-        new { target = 53; published = 53; protocol = "udp" }
-        new { target = 53; published = 53 }
-      }
-      healthcheck {
-        test = new ShellTest { script = "echo not-in-the-catalog" }
-        interval = 2.min
-      }
+    healthcheck {
+      test = "echo not-in-the-catalog"
+      timeout = null
+      retries = null
+      startPeriod = null
+      interval = 2.min
     }
-    ["worker"] {
-      image = "busybox"
-      command = List("sleep", "not-in-the-catalog")
-    }
+  }
+  ["worker"] {
+    image = "busybox"
+    restart = "no"
+    command { "sleep"; "not-in-the-catalog" }
   }
 }

@@ -109,6 +109,8 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     const editor = result.getByRole('textbox', { name: 'Contents of compose.pkl' });
     await expect(editor).toBeVisible();
     await expect(editor).toContainText(`name = "${name}"`);
+    await expect(editor).toContainText('import "dill:helpers" as dill');
+    await expect(editor).toContainText('restart = "no"');
     expect(await fits()).toBe(true);
     expect(creations).toBe(0);
 

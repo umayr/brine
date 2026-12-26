@@ -225,7 +225,7 @@ function stripPklComments(src) {
 function warnEngine() {
   const declared = stripPklComments(mainText.value).match(/\bengine\s*=\s*"(docker|podman)"/m)?.[1];
   const other = declared && declared !== page.dataset.engine;
-  if (other) byId('local-engine-warning-text').textContent = `This Pkl declares ${declared}, but Brine is running against ${page.dataset.engine}. Update config.engine before deploying.`;
+  if (other) byId('local-engine-warning-text').textContent = `This Pkl declares ${declared}, but Brine is running against ${page.dataset.engine}. Change the recipe's engine before deploying.`;
   byId('local-engine-warning').hidden = !other;
 }
 mainText.addEventListener('input', warnEngine);
@@ -312,7 +312,7 @@ async function insertBlock(slug) {
   view.focus();
 }
 
-// The starter's config.name follows the stack's name until a person edits it. The server enforces the same rule.
+// The starter's name follows the stack's name until a person edits it. The server enforces the same rule.
 let named = 'my-app';
 byId('local-stack-name').addEventListener('input', event => {
   const view = main.editor;

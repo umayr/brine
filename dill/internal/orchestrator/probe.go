@@ -101,9 +101,10 @@ func rejectedField(svc *config.Service, volumes []config.VolumeMount, err error)
 	if strings.Contains(msg, "no such image") || strings.Contains(msg, "image not known") {
 		return "image"
 	}
-	for i, v := range volumes {
+	// A mount is named by its path, as in the recipe; a device has no name there.
+	for _, v := range volumes {
 		if has(v.Source) {
-			return fmt.Sprintf("mounts[%d].source", i)
+			return fmt.Sprintf("mounts[%q].source", v.Target)
 		}
 	}
 	for i, d := range svc.Devices {
@@ -111,9 +112,9 @@ func rejectedField(svc *config.Service, volumes []config.VolumeMount, err error)
 			return fmt.Sprintf("devices[%d].hostPath", i)
 		}
 	}
-	for i, v := range volumes {
+	for _, v := range volumes {
 		if has(v.Target) {
-			return fmt.Sprintf("mounts[%d]", i)
+			return fmt.Sprintf("mounts[%q]", v.Target)
 		}
 	}
 	for _, f := range []struct{ word, field string }{

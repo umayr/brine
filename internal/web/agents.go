@@ -231,10 +231,11 @@ type draftWarning struct {
 }
 
 var warningWords = map[string]string{
-	drafts.MarkReads:   "Reads something, or has the word",
+	drafts.MarkReads:   "Reads something, or has a word that reads",
 	drafts.MarkImports: "Imports by an address it does not write out",
 	drafts.MarkPlace:   "Can learn the folder it runs in, and act by it",
 	drafts.MarkScript:  "Begins with a line that Pkl skips",
+	drafts.MarkName:    "Uses the name dill, which may not mean Dill's helpers",
 	drafts.MarkFile:    "Reads",
 }
 

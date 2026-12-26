@@ -30,7 +30,7 @@ CMD ["sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"]
 	}
 	request := func(owner string) host.Request {
 		f.recipe(map[string]string{"web": `image = "` + image + `"; pullPolicy = "never"
-  mounts { new BindMount { source = "./data"; target = "/data"; ` + owner + ` } }`})
+  mounts { ["/data"] = new BindMount { source = "./data"; ` + owner + ` } }`})
 		r := f.request()
 		r.Recipe.BindRoot, r.Recipe.ShipBinds = bindRoot, true
 		return r

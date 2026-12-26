@@ -12,10 +12,10 @@
     {{range $name,$value := .Values}}
     <form method="post" action="/variables">
       <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{$name}}">
-      {{template "ui/row" (dict "For" (printf "var-%s" $name) "Label" (printf "BRINE_VAR_%s" $name))}}
+      {{template "ui/row" (dict "For" (printf "var-%s" $name) "Label" $name)}}
         <input class="ui-input ui-mono" id="var-{{$name}}" name="value" value="{{$value}}">
         <button class="ui-button ui-button-outline" name="action" value="save" aria-label="Save {{$name}}">Save</button>
-        <button class="ui-button ui-button-ghost" name="action" value="delete" aria-label="Delete {{$name}}" data-confirm-title="Delete shared variable" data-confirm="Delete BRINE_VAR_{{$name}}? The value is not kept. {{index $.Losers $name}}">Delete</button>
+        <button class="ui-button ui-button-ghost" name="action" value="delete" aria-label="Delete {{$name}}" data-confirm-title="Delete shared variable" data-confirm="Delete {{$name}}? The value is not kept. {{index $.Losers $name}}">Delete</button>
       {{template "ui/row-end"}}
     </form>
     {{end}}
@@ -26,7 +26,7 @@
     <h2 id="add-variable-title" class="ui-section-title">Add a shared variable</h2>
     <form method="post" action="/variables" id="add-variable">
       <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="action" value="save">
-      {{template "ui/row" (dict "For" "add-variable-name" "Label" "Name" "Help" "Uppercase letters, numbers and underscores, without BRINE_VAR_. A stack file reads it with read(\"env:BRINE_VAR_APP_DOMAIN\"), and a stack's own value goes before it.")}}
+      {{template "ui/row" (dict "For" "add-variable-name" "Label" "Name" "Help" "Uppercase letters, numbers and underscores. A stack file reads it with dill.variable(\"PORT\", 8080), and a stack's own value goes before it.")}}
         <input class="ui-input ui-mono" id="add-variable-name" name="name" required pattern="[A-Z][A-Z0-9_]{0,63}" placeholder="APP_DOMAIN" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-describedby="add-variable-name-help">
       {{template "ui/row-end"}}
       {{template "ui/row" (dict "For" "add-variable-value" "Label" "Value")}}

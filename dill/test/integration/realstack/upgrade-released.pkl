@@ -1,0 +1,158 @@
+/// S12b: a stack deployed by the released dill, then handled by the current build.
+///
+/// It combines the app and database stack (S3) with a network owner and its
+/// consumer (S2), and sets the fields most likely to differ between versions.
+amends "dill.pkl"
+
+local stack = read("env:RS_STACK")
+local stackEngine = read("env:RS_ENGINE") as "docker" | "podman"
+local postgres = "docker.io/library/postgres:17-alpine"
+local busybox = "docker.io/library/busybox:1.36"
+// Podman before 5 cannot resolve names across networks, so there every
+// service gets the default network alone.
+local twoNetworks = read?("env:RS_ONE_NETWORK") == null
+
+local function sql(statement: String): List<String> =
+  List(
+    "sh",
+    "-c",
+    "until pg_isready -q -h db -U postgres; do sleep 1; done; psql -h db -U postgres -v ON_ERROR_STOP=1 -c '\(statement)'",
+  )
+
+config {
+  name = stack
+  engine = stackEngine
+  volumes {
+    ["pgdata"] {}
+    ["appdata"] {}
+  }
+  networks {
+    when (twoNetworks) { new { name = "back"; internal = true } }
+  }
+  jobs {
+    ["init"] {
+      image = postgres
+      dependsOn { "db" }
+      environment { ["PGPASSWORD"] = "synthetic-only" }
+      command =
+        sql(
+          "create table if not exists init_runs (at timestamptz default now()); insert into init_runs default values",
+        )
+    }
+    ["migrate"] {
+      image = postgres
+      trigger = "manual"
+      dependsOn { "db" }
+      environment { ["PGPASSWORD"] = "synthetic-only" }
+      command = sql("create table if not exists notes (body text)")
+    }
+  }
+  services {
+    ["db"] {
+      image = postgres
+      environment { ["POSTGRES_PASSWORD"] = "synthetic-only" }
+      mounts { new VolumeMount { volume = "pgdata"; target = "/var/lib/postgresql/data" } }
+      networks {
+        new { network = "default" }
+        when (twoNetworks) { new { network = "back"; aliases { "database" } } }
+      }
+      shmSize = 96.mib
+      stopSignal = "SIGINT"
+      stopGracePeriod = 30.s
+      healthcheck {
+        test = new ExecTest { argv { "pg_isready"; "-h"; "127.0.0.1"; "-U"; "postgres" } }
+        interval = 1.s
+        timeout = 3.s
+        retries = 60
+        startPeriod = 2.s
+      }
+    }
+    ["app"] {
+      image = busybox
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
+      environment {
+        ["APP_VERSION"] = read("env:RS_VERSION")
+        ["EMPTY"] = ""
+      }
+      labels { ["com.example.role"] = "app" }
+      mounts {
+        new VolumeMount { volume = "appdata"; target = "/data" }
+        new BindMount { source = "./config"; target = "/config" }
+        new TmpfsMount { target = "/cache"; size = 16.mib }
+      }
+      dependsOn { new Dependency { service = "db"; condition = "healthy" } }
+      hooks { beforeUp { new { job = "init" }; new { job = "migrate" } } }
+      networks {
+        new { network = "default" }
+        when (twoNetworks) { new { network = "back" } }
+      }
+      restart = "unless-stopped"
+      memLimit = 128.mib
+      memReservation = 32.mib
+      cpus = 0.5
+      cpuShares = 512
+      pidsLimit = 100
+      user = "1000:1000"
+      groupAdd { 2000 }
+      workingDir = "/data"
+      init = true
+      noNewPrivileges = true
+      capDrop { "ALL" }
+      extraHosts { new { hostname = "upstream.example"; address = "192.0.2.10" } }
+      ulimits { ["nofile"] = 2048 }
+      // Podman refuses maxFile.
+      logging = new JsonFileLogging {
+        maxSize = 1.mib
+        when (stackEngine == "docker") { maxFile = 2 }
+      }
+    }
+    ["vpn"] {
+      image = busybox
+      command = List("httpd", "-f", "-p", "8080", "-h", "/srv")
+      // Releases up to 0.37 refuse devices on Podman.
+      when (stackEngine == "docker") { devices { new { hostPath = "/dev/net/tun" } } }
+      capDrop { "ALL" }
+      capAdd { "NET_ADMIN" }
+      ports {
+        new Port { target = 8080; published = read("env:RS_PORT").toInt(); hostIp = "127.0.0.1" }
+        // Every other kind: all addresses, chosen by the engine, udp and, on
+        // Docker, not published at all.
+        new Port { target = 8081; published = read("env:RS_PORT_ALL").toInt() }
+        new Port { target = 8082; published = 0; hostIp = "127.0.0.1" }
+        new Port {
+          target = 5353
+          published = read("env:RS_PORT_UDP").toInt()
+          protocol = "udp"
+          hostIp = "127.0.0.1"
+        }
+        // Podman refuses a port that is not published.
+        when (stackEngine == "docker") { new Port { target = 9000 } }
+      }
+      mounts { new BindMount { source = "./www"; target = "/srv"; readOnly = true } }
+      sysctls { ["net.ipv4.ip_forward"] = "1" }
+      stopGracePeriod = 1.s
+      dns { "192.0.2.53" }
+      restart = "on-failure"
+      restartRetries = 3
+      healthcheck {
+        test = new ShellTest { script = "wget -qO- http://127.0.0.1:8080/index.html" }
+        interval = 1.s
+        timeout = 2.s
+        retries = 30
+      }
+    }
+    ["downloader"] {
+      image = busybox
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
+      networkOwner = "vpn"
+      dependsOn { new Dependency { service = "vpn"; condition = "healthy" } }
+    }
+    // The image declares VOLUME /var/lib/postgresql/data and nothing is
+    // mounted there, so its data lives in an anonymous volume.
+    ["legacy"] {
+      image = postgres
+      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
+      environment { ["LEGACY_VERSION"] = read?("env:RS_LEGACY_VERSION") ?? "one" }
+    }
+  }
+}

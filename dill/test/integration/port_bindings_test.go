@@ -35,21 +35,19 @@ func TestDillPortBindingsConverge(t *testing.T) {
 		}
 	}
 	body := fmt.Sprintf(`amends %q
-config {
-  name = %q
-  engine = %q
-  services {
-    ["app"] {
-      image = "docker.io/library/busybox:1.36"
-      pullPolicy = "missing"
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-      ports {
-        new Port { target = 80; published = %d; hostIp = "127.0.0.1" }
-        new Port { target = 80; published = %d; hostIp = "127.0.0.1" }
-        new Port { target = 81; published = %d }
-        new Port { target = 81; published = 0 }
-        new Port { target = 81; published = %d; hostIp = "127.0.0.1" }
-      }
+name = %q
+engine = %q
+services {
+  ["app"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
+    ports {
+      ["web"] { target = 80; published = %d; hostIp = "127.0.0.1" }
+      ["web-2"] { target = 80; published = %d; hostIp = "127.0.0.1" }
+      ["port-81"] { target = 81; published = %d }
+      ["port-81-2"] { target = 81; published = 0 }
+      ["port-81-3"] { target = 81; published = %d; hostIp = "127.0.0.1" }
     }
   }
 }

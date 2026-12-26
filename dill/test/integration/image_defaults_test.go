@@ -55,7 +55,7 @@ CMD ["trap 'exit 0' TERM; while true; do sleep 1; done"]
 	file := filepath.Join(t.TempDir(), "compose.pkl")
 	cleanupStack(t, bin, file, stack)
 	body := fmt.Sprintf(`amends %q
-config { name = %q; engine = %q; services { ["app"] { image = %q } } }
+name = %q; engine = %q; services { ["app"] { image = %q; restart = "no" } }
 `, filepath.Join(root, "dill.pkl"), stack, env.engine, image)
 	if err := os.WriteFile(file, []byte(body), 0600); err != nil {
 		t.Fatal(err)
@@ -88,9 +88,10 @@ CMD ["sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done"]
 	cleanupStack(t, bin, file, stack)
 	write := func(settings string) {
 		body := fmt.Sprintf(`amends %q
-config { name = %q; engine = %q; volumes { ["data"] {} }; services { ["app"] { image = %q; stopGracePeriod = 1.s
+name = %q; engine = %q; volumes { ["data"] {} }; services { ["app"] { image = %q
+restart = "no"; stopGracePeriod = 1.s
 %s
-} } }
+} }
 `, filepath.Join(root, "dill.pkl"), stack, env.engine, image, settings)
 		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
 			t.Fatal(err)
@@ -98,7 +99,7 @@ config { name = %q; engine = %q; volumes { ["data"] {} }; services { ["app"] { i
 	}
 	write(`environment { ["TOKEN"] = "old-value" }
 labels { ["team"] = "home" }
-mounts { new VolumeMount { volume = "data"; target = "/data" } new TmpfsMount { target = "/scratch" } }`)
+mounts { ["/data"] { volume = "data" }; ["/scratch"] = new TmpfsMount {} }`)
 	runDill(t, true, bin, "-f", file, "--timeout", testTimeout(), "up")
 	write("")
 	out := runDill(t, false, bin, "-f", file, "plan", "--format", "json") // exits 1: something changes

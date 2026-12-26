@@ -87,16 +87,14 @@ func TestDillUpFailsFastOnExitedService(t *testing.T) {
 		stack := fmt.Sprintf("dill-it-%s-exited-%d", env.engine, time.Now().UnixNano())
 		cfg := filepath.Join(t.TempDir(), "compose.pkl")
 		body := fmt.Sprintf(`amends "%s"
-config {
-  name = %q
-  engine = %q
-  services {
-    ["once"] {
-      image = "docker.io/library/busybox:1.36"
-      restart = "no"
-      command = List("sh", "-c", "sleep 2; exit %d")
-      healthcheck { test = new ShellTest { script = "false" }; interval = 300.s; startPeriod = 300.s }
-    }
+name = %q
+engine = %q
+services {
+  ["once"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    command { "sh"; "-c"; "sleep 2; exit %d" }
+    healthcheck { test = "false"; timeout = null; retries = null; interval = 300.s; startPeriod = 300.s }
   }
 }
 `, filepath.Join(root, "dill.pkl"), stack, env.engine, exit)
@@ -127,20 +125,19 @@ func TestDillCompletedDependencyExitsAtOnce(t *testing.T) {
 	stack := fmt.Sprintf("dill-it-%s-prep-%d", env.engine, time.Now().UnixNano())
 	cfg := filepath.Join(t.TempDir(), "compose.pkl")
 	body := fmt.Sprintf(`amends "%s"
-config {
-  name = %q
-  engine = %q
-  services {
-    ["prep"] {
-      image = "docker.io/library/busybox:1.36"
-      restart = "no"
-      command = List("true")
-    }
-    ["app"] {
-      image = "docker.io/library/busybox:1.36"
-      stopGracePeriod = 1.s; command = List("sleep", "300")
-      dependsOn { new Dependency { service = "prep"; condition = "completed" } }
-    }
+name = %q
+engine = %q
+services {
+  ["prep"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    command { "true" }
+  }
+  ["app"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    stopGracePeriod = 1.s; command { "sleep"; "300" }
+    dependsOn { ["prep"] { condition = "completed" } }
   }
 }
 `, filepath.Join(root, "dill.pkl"), stack, env.engine)

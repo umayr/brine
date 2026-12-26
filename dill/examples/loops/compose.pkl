@@ -2,18 +2,15 @@ amends "../../dill.pkl"
 
 local baseCache = new Service {
   image = "redis:alpine"
-  restart = "unless-stopped"
 }
 
-config {
-  name = "cache-cluster"
-  engine = "podman"
-  services {
-    for (i in IntSeq(1, 3)) {
-      ["cache-node-\(i)"] = (baseCache) {
-        ports {
-          new Port { target = 6379; published = 6370 + i }
-        }
+name = "cache-cluster"
+engine = "podman"
+services {
+  for (i in IntSeq(1, 3)) {
+    ["cache-node-\(i)"] = (baseCache) {
+      ports {
+        ["redis"] { target = 6379; published = 6370 + i }
       }
     }
   }

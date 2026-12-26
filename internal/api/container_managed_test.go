@@ -49,7 +49,7 @@ type managedFixture struct {
 func newManagedFixture(t *testing.T) *managedFixture {
 	t.Helper()
 	st := testutil.Stacks(t, filepath.Join(t.TempDir(), "stacks"))
-	stack, err := st.Create("demo", `config { engine = "docker" }`)
+	stack, err := st.Create("demo", `engine = "docker"`)
 	if err != nil {
 		t.Fatal(err)
 	}

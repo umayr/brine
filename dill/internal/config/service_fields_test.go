@@ -144,7 +144,7 @@ func pklService(t *testing.T, body string) (*Service, error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := fmt.Sprintf("amends \"file://%s\"\nconfig {\n  services { [\"web\"] {\n    image = \"nginx\"\n%s\n  } }\n}\n", schema, body)
+	source := fmt.Sprintf("amends \"file://%s\"\nservices { [\"web\"] {\n  image = \"nginx\"\n%s\n} }\n", schema, body)
 	path := filepath.Join(t.TempDir(), "compose.pkl")
 	if err := os.WriteFile(path, []byte(source), 0600); err != nil {
 		t.Fatal(err)

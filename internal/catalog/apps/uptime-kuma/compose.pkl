@@ -1,32 +1,27 @@
-amends "dill:schema@0.35.0"
+amends "dill:schema@0.43.0"
 
-config {
-  name = "my-app"
-  engine = read?("env:BRINE_VAR_ENGINE") ?? "docker"
-  services {
-    ["uptime-kuma"] {
-      image = "docker.io/louislam/uptime-kuma:2.5.13"
-      restart = "unless-stopped"
-      environment {
-        // Without it the first visit asks which database to use.
-        ["UPTIME_KUMA_DB_TYPE"] = "sqlite"
-      }
-      ports {
-        new Port { target = 3001; published = (read?("env:BRINE_VAR_PORT") ?? "3001").toInt() }
-      }
-      mounts {
-        new VolumeMount { volume = "data"; target = "/app/data" }
-      }
-      healthcheck {
-        test = new ExecTest { argv = List("extra/healthcheck") }
-        interval = 15.s
-        timeout = 10.s
-        retries = 5
-        startPeriod = 180.s
-      }
+import "dill:helpers" as dill
+
+name = "my-app"
+services {
+  ["uptime-kuma"] {
+    image = "docker.io/louislam/uptime-kuma:2.5.13"
+    environment {
+      // Without it the first visit asks which database to use.
+      ["UPTIME_KUMA_DB_TYPE"] = "sqlite"
+    }
+    ports {
+      ["web"] { target = 3001; published = dill.variable("PORT", 3001) }
+    }
+    mounts {
+      ["/app/data"] { volume = "data" }
+    }
+    healthcheck {
+      test { "extra/healthcheck" }
+      startPeriod = 180.s
     }
   }
-  volumes {
-    ["data"] {}
-  }
+}
+volumes {
+  ["data"] {}
 }

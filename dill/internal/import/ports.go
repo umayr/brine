@@ -145,26 +145,82 @@ func (p portSpec) variable() bool {
 	return slices.ContainsFunc([]string{p.host, p.published, p.target}, hasVariable)
 }
 
-func portNumberPkl(s string) string {
-	names, _ := variablesOf(s, "")
-	if len(names) == 0 {
-		return cmp.Or(s, "0")
-	}
-	return `(let (p0 = ` + templateExpr(mustParse(s), 0) + `) if (p0.matches(Regex(#"[0-9]{1,5}"#))) p0.toInt() ` +
-		`else throw(` + pklString("the port from "+names[0]+" must be a number") + `))`
-}
-
-func (p portSpec) render(b *strings.Builder) {
-	fmt.Fprintf(b, "        new Port { target = %s; published = %s", portNumberPkl(p.target), portNumberPkl(p.published))
+// line is the entry of a port, under a name to change it by.
+func (p portSpec) line(r *recipe, name string) line {
+	out := short(key(name), set("target", r.number(p.target)), set("published", r.number(p.published)))
 	switch {
 	case hasVariable(p.host):
-		// Compose takes an empty address as every address.
-		fmt.Fprintf(b, `; hostIp = (let (h0 = %s) if (h0.isEmpty) null else h0)`, templateExpr(mustParse(p.host), 0))
+		out.body = append(out.body, set("hostIp", r.address(p.host)))
 	case p.host != "":
-		fmt.Fprintf(b, "; hostIp = %s", pklString(p.host))
+		out.body = append(out.body, setString("hostIp", p.host))
 	}
 	if p.protocol != "tcp" {
-		fmt.Fprintf(b, "; protocol = %s", pklString(p.protocol))
+		out.body = append(out.body, setString("protocol", p.protocol))
 	}
-	b.WriteString(" }\n")
+	return out
+}
+
+// portWords names ports by what their number in the container is used for.
+var portWords = map[string]string{
+	"22": "ssh", "25": "smtp", "53": "dns", "67": "dhcp", "80": "web", "123": "ntp", "143": "imap", "443": "https",
+	"445": "smb", "587": "submission", "993": "imaps", "1883": "mqtt", "3306": "mysql", "5432": "postgres",
+	"5672": "amqp", "6379": "redis", "6881": "torrent", "853": "dns-tls", "8443": "https", "8883": "mqtts",
+	"9443": "https", "22000": "sync", "27017": "mongodb", "51413": "torrent", "51820": "wireguard",
+}
+
+// webNumbers are the usual ports of a web page, the likeliest first.
+var webNumbers = []string{"80", "8080", "8000", "3000", "5000", "9000"}
+
+// webPort is the port that most likely is the service's web page, or -1: one of
+// webNumbers, else the first TCP port from 8000 to 8999 with no other use, else
+// the only one with none.
+func webPort(ports []portSpec) int {
+	unused := func(p portSpec) bool { return p.protocol == "tcp" && portWords[p.target] == "" }
+	for _, number := range webNumbers {
+		if i := slices.IndexFunc(ports, func(p portSpec) bool { return p.protocol == "tcp" && p.target == number }); i >= 0 {
+			return i
+		}
+	}
+	if i := slices.IndexFunc(ports, func(p portSpec) bool { return unused(p) && len(p.target) == 4 && p.target[0] == '8' }); i >= 0 {
+		return i
+	}
+	only := slices.IndexFunc(ports, unused)
+	if slices.ContainsFunc(ports, func(p portSpec) bool { return unused(p) && p.target != ports[only].target }) {
+		return -1
+	}
+	return only
+}
+
+// portNames names each port of a service: web for its web page, else a word for
+// what the number is used for. The names depend only on the ports and their
+// order.
+func portNames(ports []portSpec) []string {
+	web, used := webPort(ports), map[string]bool{}
+	names := make([]string, len(ports))
+	for i, p := range ports {
+		word := portWords[p.target]
+		switch {
+		case web >= 0 && p.protocol == "tcp" && p.target == ports[web].target:
+			word = "web"
+		case word == "" && hasVariable(p.target):
+			word = "port"
+		case word == "":
+			word = "port-" + p.target
+		}
+		if p.protocol == "udp" && slices.ContainsFunc(ports, func(o portSpec) bool { return o.protocol == "tcp" && o.target == p.target }) {
+			word += "-udp"
+		}
+		name := word
+		for n := 2; used[name]; n++ {
+			name = fmt.Sprintf("%s-%d", word, n)
+		}
+		used[name], names[i] = true, name
+	}
+	return names
+}
+
+// plainNumber is whether s is a whole number as Pkl and Compose write it.
+func plainNumber(s string) bool {
+	n, err := strconv.Atoi(s)
+	return err == nil && n >= 0 && strconv.Itoa(n) == s
 }

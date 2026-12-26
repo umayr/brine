@@ -21,10 +21,10 @@ func TestNetworkOwnerSecrets(t *testing.T) {
 	f := newApplyFixtureOn(t, func(_ string, o *host.Options) { o.SecretsDir = filepath.Join(dir, "secrets") })
 	uid, gid := int64(os.Getuid()), int64(os.Getgid())
 	with := func(secret, more string) string {
-		return sleeper(fmt.Sprintf(`secrets { new { name = %q; target = "/run/secrets/key"; uid = %d; gid = %d } }; %s`, secret, uid, gid, more))
+		return sleeper(fmt.Sprintf(`secrets { [%q] { target = "/run/secrets/key"; uid = %d; gid = %d } }; %s`, secret, uid, gid, more))
 	}
-	f.recipeWith(fmt.Sprintf(`name = %q; secrets { new { name = "vpn-key" } new { name = "app-key" } }`, f.stack),
-		map[string]string{"vpn": with("vpn-key", ""), "app": with("app-key", `networkOwner = "vpn"`)})
+	f.recipeWith(fmt.Sprintf(`name = %q; secrets { "vpn-key"; "app-key" }`, f.stack),
+		map[string]string{"vpn": with("vpn-key", ""), "app": with("app-key", `network { service = "vpn" }`)})
 	write := func(secret, value string) {
 		t.Helper()
 		if err := f.h.WriteSecret(f.ctx, f.stack, host.SecretGrant{Name: secret, UID: uid, GID: gid, Mode: 0o400}, []byte(value)); err != nil {

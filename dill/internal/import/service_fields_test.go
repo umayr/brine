@@ -68,17 +68,12 @@ labels: {"dill.internal": value}`,
 	}
 }
 
-func TestParseServiceFieldsRenderSortedLabelsAndIndent(t *testing.T) {
-	f, err := parseServiceFields(serviceFieldNodes(t, `command: [run]
-labels: {z: last, a: first}
-`))
+func TestLabelsAreWrittenSorted(t *testing.T) {
+	out, err := convertService(t, "    command: [run]\n    labels: {z: last, a: first}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var b strings.Builder
-	f.render(&b)
-	got := b.String()
-	if strings.Index(got, `        ["a"]`) > strings.Index(got, `        ["z"]`) || !strings.Contains(got, "      command =") {
-		t.Fatalf("unexpected rendered output:\n%s", got)
+	if !has(out, `labels { ["a"] = "first"; ["z"] = "last" }`) {
+		t.Fatalf("unexpected recipe:\n%s", out)
 	}
 }

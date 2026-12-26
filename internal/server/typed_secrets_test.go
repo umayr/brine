@@ -453,12 +453,10 @@ func TestHeldStacksSecretsAskTheHostNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	const recipe = `amends "dill.pkl"
-config {
-  name = "example"
-  engine = "docker"
-  secrets { new { name = "db-password" } }
-  services { ["web"] { image = "busybox"; secrets { new { name = "db-password"; target = "/run/secrets/db"; uid = 7; gid = 8; mode = 288 } } } }
-}
+name = "example"
+engine = "docker"
+secrets { "db-password" }
+services { ["web"] { image = "busybox"; secrets { ["db-password"] { target = "/run/secrets/db"; uid = 7; gid = 8; mode = 288 } } } }
 `
 	testutil.OK(t, errors.Join(f.st.MarkAgentSource("example", before), f.st.WriteFile("example", "dill.pkl", string(schema)), f.st.WriteFile("example", st.EffectiveEntrypoint(), recipe)))
 	f.runner.InProcess = &host.ValidateOptions{PklPath: pkl}

@@ -35,13 +35,13 @@ func TestVersion(t *testing.T) {
 // Pkl is given a cache with nothing but the schema in it, which is then removed.
 func TestEvaluateGivesTheSchemaAlone(t *testing.T) {
 	recipe := filepath.Join(t.TempDir(), "compose.pkl")
-	if err := os.WriteFile(recipe, []byte("package://pkg.ushd.ca/dill@0.34.0#/dill.pkl"), 0o600); err != nil {
+	if err := os.WriteFile(recipe, []byte("package://pkg.ushd.ca/dill@0.44.0#/dill.pkl"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var used string
 	_, err := Evaluate(recipe, []string{"eval"}, func(from Source, _ []string) (string, error) {
 		used = from.Cache
-		if files, _ := filepath.Glob(filepath.Join(from.Cache, "*", "*", "*", "*")); len(files) != 4 || !slices.Contains(files, filepath.Join(from.Cache, layout, host, "dill@0.34.0", "dill@0.34.0.zip")) {
+		if files, _ := filepath.Glob(filepath.Join(from.Cache, "*", "*", "*", "*")); len(files) != 4 || !slices.Contains(files, filepath.Join(from.Cache, layout, host, "dill@0.44.0", "dill@0.44.0.zip")) {
 			t.Error(files)
 		}
 		return "", nil

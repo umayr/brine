@@ -20,7 +20,7 @@ ENTRYPOINT ["false"]
 		s.write(t, "", fmt.Sprintf(`   ["seed"] {
      image = %q
      %s
-     command = List("exit 0")
+     command { "exit 0" }
    }`, image, entrypoint))
 	}
 	cleanupStack(t, s.bin, s.cfg, s.stack)
@@ -29,7 +29,7 @@ ENTRYPOINT ["false"]
 	if out, err := exec.Command(s.bin, s.args("up")...).CombinedOutput(); err == nil {
 		t.Fatalf("the image's entrypoint was not run: %s", out)
 	}
-	write(`entrypoint = List("sh", "-c")`)
+	write(`entrypoint { "sh"; "-c" }`)
 	runDill(t, true, s.bin, s.args("up")...)
 	runDillDown(t, s.engine, s.stack, s.bin, s.args("down")...)
 }

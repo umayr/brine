@@ -70,11 +70,11 @@ func TestHostFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	recipe := `amends "dill.pkl"
-config { engine = "` + env.engine + `"; services { ["app"] {
+engine = "` + env.engine + `"; services { ["app"] {
   image = "docker.io/library/busybox:1.36"; pullPolicy = "missing"; stopGracePeriod = 1.s
-  command = List("sh", "-c", ` + "#\"\"\"\n" + fillFiles + "\n\"\"\"#" + `)
-  mounts { new VolumeMount { volume = "data"; target = "/data" }; new BindMount { source = "./folder"; target = "/folder" }; new BindMount { source = "/etc"; target = "/host-etc"; readOnly = true } }
-} } volumes { ["data"] {} } }
+  command { "sh"; "-c"; ` + "#\"\"\"\n" + fillFiles + "\n\"\"\"#" + ` }
+  mounts { ["/data"] { volume = "data" }; ["/folder"] = new BindMount { source = "./folder" }; ["/host-etc"] = new BindMount { source = "/etc"; readOnly = true } }
+} } volumes { ["data"] {} }
 `
 	if err := errors.Join(os.Mkdir(root, 0o755), os.MkdirAll(filepath.Join(bind, "folder"), 0o777), os.Chmod(filepath.Join(bind, "folder"), 0o777), os.Mkdir(state, 0o700),
 		os.WriteFile(filepath.Join(root, "dill.pkl"), schema, 0o644), os.WriteFile(filepath.Join(root, "main.pkl"), []byte(recipe), 0o644)); err != nil {

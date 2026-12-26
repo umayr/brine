@@ -21,10 +21,8 @@ func TestLifecycleActualPkl(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := fmt.Sprintf(`amends "file://%s"
-config {
-  jobs { ["prepare"] { image = "alpine"; command = List("true") } }
-  services { ["web"] { image = "nginx"; hooks { beforeUp { new { job = "prepare" } } } } }
-}
+jobs { ["prepare"] { image = "alpine"; command { "true" } } }
+services { ["web"] { image = "nginx"; restart = "no"; hooks { beforeUp { ["prepare"] {} } } } }
 `, schema)
 	path := filepath.Join(t.TempDir(), "compose.pkl")
 	if err := os.WriteFile(path, []byte(source), 0600); err != nil {
@@ -74,13 +72,19 @@ func TestJobFieldsActualPkl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A job run before or after the start has settings; one around the stop has
+	// none, and is its name alone.
+	hook := func(phase string) string {
+		if strings.HasSuffix(phase, "Up") {
+			return phase + ` { ["prepare"] {} }`
+		}
+		return phase + ` { "prepare" }`
+	}
 	load := func(job, hooks string) (*DillConfig, error) {
 		source := fmt.Sprintf(`amends "file://%s"
-config {
-  jobs { ["prepare"] { image = "alpine"; command = List("true"); %s } }
-  services { ["web"] { image = "nginx"; hooks { %s { new { job = "prepare" } } } } }
-}
-`, schema, job, hooks)
+jobs { ["prepare"] { image = "alpine"; command { "true" }; %s } }
+services { ["web"] { image = "nginx"; restart = "no"; hooks { %s } } }
+`, schema, job, hook(hooks))
 		path := filepath.Join(t.TempDir(), "compose.pkl")
 		if err := os.WriteFile(path, []byte(source), 0600); err != nil {
 			t.Fatal(err)

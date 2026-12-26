@@ -77,7 +77,7 @@ func ValidateRuntime(cfg *DillConfig) error {
 		switch svc.NetworkMode {
 		case "", "bridge", "host", "none":
 		default:
-			return fmt.Errorf("service %q: networkMode must be bridge, host or none (use networks or networkOwner otherwise)", name)
+			return fmt.Errorf("service %q: network must be bridge, host, none or { service = … }", name)
 		}
 		if err := distinctNames(svc.DependsOn); err != nil {
 			return fmt.Errorf("service %q dependsOn: %w", name, err)
@@ -212,15 +212,15 @@ func DependencyOrder(services map[string]*Service) ([]string, error) {
 			return fmt.Errorf("service %q is nil", name)
 		}
 		state[name] = 1
-		for i, dep := range svc.DependsOn {
+		for _, dep := range svc.DependsOn {
 			if _, ok := services[dep]; !ok {
 				if svc.Policies[dep].Optional {
 					continue
 				}
-				return fmt.Errorf("service %q dependsOn[%d]: %q is not defined", name, i, dep)
+				return fmt.Errorf("service %q dependsOn %q, which is not a service", name, dep)
 			}
 			if state[dep] == 1 {
-				return fmt.Errorf("cycle detected involving service %q: service %q dependsOn[%d] references %q", dep, name, i, dep)
+				return fmt.Errorf("cycle detected involving service %q: service %q dependsOn %q", dep, name, dep)
 			}
 			if err := visit(dep); err != nil {
 				return err

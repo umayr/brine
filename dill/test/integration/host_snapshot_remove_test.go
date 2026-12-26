@@ -16,7 +16,7 @@ import (
 
 // removeCopy saves the file the service holds into the backups volume, and
 // deletes a copy. The removal exits 9 if it can write the service's volume.
-const removeCopy = copyData + `; remove = List("sh", "-c", "if touch /data/written 2>/dev/null; then exit 9; fi; rm -f /backups/$DILL_SNAPSHOT_ID")`
+const removeCopy = copyData + `; remove { "sh"; "-c"; "if touch /data/written 2>/dev/null; then exit 9; fi; rm -f /backups/$DILL_SNAPSHOT_ID" }`
 
 // Expired copies are deleted only when a request asks, exactly those the plan
 // listed, by a command that cannot write the service's volume.
@@ -124,8 +124,8 @@ func TestHostApplySnapshotRemovalUnmounted(t *testing.T) {
 		}
 	}
 	mark()
-	block := strings.Replace(removeCopy, `new VolumeMount { volume = "backups"; target = "/backups" }`,
-		`new BindMount { source = "`+nas+`"; target = "/backups"; expect = new StorageMarker { id = "nas" } }`, 1)
+	block := strings.Replace(removeCopy, `["/backups"] { volume = "backups" }`,
+		`["/backups"] = new BindMount { source = "`+nas+`"; expect = new StorageMarker { id = "nas" } }`, 1)
 	if block == removeCopy {
 		t.Fatal("the block's mount has changed")
 	}
@@ -203,9 +203,9 @@ func TestHostApplySnapshotRemovalNestedMount(t *testing.T) {
 	}
 	unmount := func() { _ = exec.Command("umount", below).Run() }
 	t.Cleanup(unmount)
-	const data = `new VolumeMount { volume = "data"; target = "/data" }`
-	bind := data + `; new BindMount { source = "` + live + `"; target = "/live" }`
-	block := copyData + `; remove = List("sh", "-c", "if touch /live/top /live/sub/written 2>/dev/null || test -e /live/sub/written; then exit 9; fi; rm -f /backups/$DILL_SNAPSHOT_ID")`
+	const data = `["/data"] { volume = "data" }`
+	bind := data + `; ["/live"] = new BindMount { source = "` + live + `" }`
+	block := copyData + `; remove { "sh"; "-c"; "if touch /live/top /live/sub/written 2>/dev/null || test -e /live/sub/written; then exit 9; fi; rm -f /backups/$DILL_SNAPSHOT_ID" }`
 	use := func(image string) host.Request {
 		t.Helper()
 		r := f.use(image, block)

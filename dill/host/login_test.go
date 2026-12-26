@@ -21,12 +21,11 @@ import (
 const secretPassword = "recognisable-pässword&7c21"
 
 const privateImages = `amends "../dill.pkl"
-config { engine = "docker"
-  services {
-    ["web"] { image = "ghcr.io/acme/web:" + read("env:VERSION"); pullPolicy = "always" }
-    ["hub"] { image = "busybox:1"; pullPolicy = "always" }
-    ["other"] { image = "ghcr.io.example.com/acme/web:1"; pullPolicy = "always" }
-  }
+engine = "docker"
+services {
+  ["web"] { image = "ghcr.io/acme/web:" + read("env:VERSION"); restart = "no"; pullPolicy = "always" }
+  ["hub"] { image = "busybox:1"; restart = "no"; pullPolicy = "always" }
+  ["other"] { image = "ghcr.io.example.com/acme/web:1"; restart = "no"; pullPolicy = "always" }
 }
 `
 

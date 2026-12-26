@@ -50,18 +50,18 @@ func TestQuadletRecipes(t *testing.T) {
 		name, files string
 		options     importer.Options
 		want, not   []string
-		asks        bool // for a path, which the check cannot make up
+		asks        bool // for paths, which the check is then given
 	}{
 		{name: "one file without a name takes the stack's", files: image, options: importer.Options{Name: "shop"},
 			want: []string{`["shop"] {`, `image = "example.org/app:1"`}, not: []string{"containerName"}},
 		{name: "exec, entrypoint and specifiers",
 			files: "# a.container\n" + image + "ContainerName=my-%N\nEntrypoint=[\"/bin/sh\",\"-c\"]\nExec=\"echo 100%% $$HOME %n\" two\\x20words\n",
-			want:  []string{`containerName = "my-a"`, `entrypoint = List("/bin/sh", "-c")`, `command = List("echo 100% $HOME a.service", "two words")`}},
+			want:  []string{`containerName = "my-a"`, `entrypoint { "/bin/sh"; "-c" }`, `command { "echo 100% $HOME a.service"; "two words" }`}},
 		{name: "systemd fills in from [Service]",
 			files: "# a.container\n" + image + "Exec=run ${PORT} $MODE\n[Service]\nEnvironment=PORT=80\n",
-			want:  []string{`command = List("run", "80", read("env:BRINE_VAR_MODE"))`, "systemd fills in $MODE"}},
+			want:  []string{`command { "run"; "80"; dill.required("MODE") }`, "systemd fills in $MODE"}},
 		{name: "a $ inside a word stays", files: "# a.container\n" + image + "Environment=PW=pa$word\n",
-			want: []string{`["PW"] = "pa$word"`}, not: []string{"env:"}},
+			want: []string{`["PW"] = "pa$word"`}, not: []string{"dill:helpers"}},
 		{name: "home of a file under .config",
 			files: "# /home/sam/.config/containers/systemd/a.container\n" + image + "Volume=%h/data:/data\nEnvironment=AT=%h\n",
 			want:  []string{`source = "/home/sam/data"`, `["AT"] = "/home/sam"`}},
@@ -70,34 +70,40 @@ func TestQuadletRecipes(t *testing.T) {
 			want:  []string{`source = "/run/x.sock"`, `["AT"] = "/root"`, `["WHO"] = "root"`}},
 		{name: "home that is not known is asked for", asks: true,
 			files: "# a.container\n" + image + "Volume=%h/data:/data\nVolume=%t/bus:/bus\n",
-			want:  []string{`env:BRINE_VAR_HOME_FOLDER`, `env:BRINE_VAR_RUNTIME_FOLDER`, "set the variable HOME_FOLDER"}},
+			want:  []string{`"HOME_FOLDER"`, `"RUNTIME_FOLDER"`, "set the variable HOME_FOLDER"}},
 		{name: "volumes of a new stack",
 			files: "# a.container\n" + image + "Volume=d.volume:/d:ro\nVolume=plain:/p\n# d.volume\n[Volume]\nVolumeName=kept\nLabel=a=b\n",
-			want:  []string{`["d"] {`, `name = "kept"`, `["a"] = "b"`, `["plain"] {`, `ownership = "external"`, "podman volume create plain"}},
+			want:  []string{`["d"] {`, `engineName = "kept"`, `["a"] = "b"`, `["plain"] {`, `ownership = "external"`, "podman volume create plain"}},
 		{name: "volumes and names of a running stack are kept",
 			files:   "# a.container\n" + image + "Volume=d.volume:/d\nVolume=./conf:/conf\nNetwork=n.network\n# d.volume\n[Volume]\n# n.network\n[Network]\nSubnet=10.1.0.0/24\n",
 			options: importer.Options{PinVolumes: true, ProjectDir: "/srv/q"},
-			want: []string{`name = "systemd-d"`, `containerName = "systemd-a"`, `source = "/srv/q/conf"`,
-				`new Network { name = "n"; ownership = "external"; engineName = "systemd-n" }`},
+			want: []string{`engineName = "systemd-d"`, `containerName = "systemd-a"`, `source = "/srv/q/conf"`,
+				`["n"] { ownership = "external"; engineName = "systemd-n" }`},
 			not: []string{"subnet", "Compose"}},
 		{name: "a new network keeps its settings",
 			files: "# a.container\n" + image + "Network=n.network:ip=10.1.0.5,alias=api\n# n.network\n[Network]\nSubnet=10.1.0.0/24\nGateway=10.1.0.1\nInternal=true\n",
 			want:  []string{`internal = true`, `subnet = "10.1.0.0/24"`, `ipv4Address = "10.1.0.5"`, `aliases { "api" }`}},
 		{name: "networks of the machine and of others",
 			files: "# a.container\n" + image + "Network=host\n# b.container\n" + image + "Network=shared\nNetworkAlias=bee\n# c.container\n" + image + "Network=pasta\n",
-			want:  []string{`networkMode = "host"`, `name = "shared"; ownership = "external"`, `aliases { "bee" }`}},
+			want:  []string{`network = "host"`, `["shared"] { ownership = "external" }`, `aliases { "bee" }`}},
 		{name: "mounts",
 			files: "# a.container\n" + image + "Mount=type=tmpfs,destination=/t,tmpfs-size=1m\nMount=type=volume,src=v.volume,dst=/v,ro\n# v.volume\n[Volume]\n",
-			want:  []string{`target = "/t"`, `volume = "v"; target = "/v"; readOnly = true`}},
+			want:  []string{`["/t"] = new TmpfsMount {`, `["/v"] { volume = "v"; readOnly = true }`}},
 		{name: "an image file is read", files: "# a.container\n[Container]\nImage=i.image\n# i.image\n[Image]\nImage=example.org/i:2\nTLSVerify=false\n",
 			want: []string{`image = "example.org/i:2"`, "i.image: TLSVerify on line 3 is left out"}},
 		{name: "a job that runs first",
 			files: "# a.container\n[Unit]\nRequires=m.service\nAfter=m.service\n" + image + "# m.container\n" + image + "Exec=migrate\n[Service]\nType=oneshot\n",
-			want:  []string{`service = "m"; condition = "completed"`}},
-		{name: "a mounted secret is said, with what to add",
+			want:  []string{`["m"] { condition = "completed" }`}},
+		{name: "a mounted secret is the stack's, which takes a name",
 			files: "# a.container\n" + image + "User=999\nSecret=db_pass\n",
-			want: []string{"Secret db_pass on line 4 is NOT in the recipe", `secrets { new { name = "db-pass" } }`,
-				`new { name = "db-pass"; target = "/run/secrets/db_pass"; uid = 999 }`}},
+			want: []string{`name = "a"`, `secrets { "db-pass" }`, `["db-pass"] { target = "/run/secrets/db_pass"; uid = 999 }`,
+				"Podman's db_pass"}},
+		{name: "secrets whose names become one stay apart",
+			files:   "# a.container\n" + image + "Secret=db_pass\nSecret=db.pass,uid=5,gid=6,mode=0440\nSecret=db_pass,target=again\n# b.container\n" + image + "Secret=db_pass\n",
+			options: importer.Options{Name: "shop"},
+			want: []string{`secrets { "db-pass"; "db-pass-2" }`, `["db-pass-2"] {`, `mode = 0o440`,
+				"a.container: Secret db_pass on line 5 is left out"},
+			not: []string{"/run/secrets/again"}},
 		{name: "what has no counterpart is named",
 			files: "# a.container\n[Unit]\nAfter=other.service\nConditionPathExists=/x\n" + image + "Annotation=a=b\nTimezone=local\n[Service]\nRestartSec=5\nExecStartPre=/bin/true\n" +
 				"# k.kube\n[Kube]\nYaml=k.yml\n# b.build\n[Build]\n# t.timer\n[Timer]\nOnCalendar=daily\n# a.container.d/10-x.conf\n[Container]\nExec=x\n",
@@ -108,13 +114,12 @@ func TestQuadletRecipes(t *testing.T) {
 			files: "# a.container\n" + image + "# job.container\n" + image + "[Service]\nType=oneshot\n# job.timer\n[Timer]\nOnCalendar=daily\n",
 			want:  []string{"job.container is left out: job.timer starts it"}, not: []string{`["job"]`}},
 		{name: "continued lines", files: "# a.container\n[Container]\nImage=example.org/app:1\nExec=one \\\n# said\n  two\n",
-			want: []string{`command = List("one", "two")`}},
-		{name: "a health check that is off", files: "# a.container\n" + image + "HealthCmd=none\n", want: []string{"new NoTest {}"}},
+			want: []string{`command { "one"; "two" }`}},
+		{name: "a health check that is off", files: "# a.container\n" + image + "HealthCmd=none\n", want: []string{"healthcheck = false"}},
 		{name: "what head prints", files: "==> a.container <==\n" + image + "\n==> b.container <==\n" + image,
 			want: []string{`["a"] {`, `["b"] {`}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			c.options.VariablePrefix = "BRINE_VAR_"
 			result, err := importer.ConvertQuadlet(set(c.files), "dill.pkl", c.options)
 			if err != nil {
 				t.Fatal(err)
@@ -130,9 +135,10 @@ func TestQuadletRecipes(t *testing.T) {
 					t.Errorf("%q in\n%s", not, result.Pkl)
 				}
 			}
-			if !c.asks {
-				check(t, result)
+			if c.asks {
+				result.Values = map[string]string{"HOME_FOLDER": "/home/sam", "RUNTIME_FOLDER": "/run/user/1000"}
 			}
+			check(t, result)
 		})
 	}
 }
@@ -159,6 +165,7 @@ func TestQuadletProblems(t *testing.T) {
 		{"running without a name", image, importer.Options{PinVolumes: true}, []string{" 0 "}},
 		{"running without the folder", "# a.container\n" + image + "Volume=./x:/x\n", importer.Options{PinVolumes: true}, []string{"a.container 3 Volume"}},
 		{"not a unit file", "# a.container\n[Container]\nimage\n", importer.Options{}, []string{"a.container 2 "}},
+		{"secrets in a stack whose name cannot have them", "# a.container\n" + image + "Secret=k\n", importer.Options{Name: "My.App"}, []string{" 0 "}},
 		{"an env file that is not given", "# a.container\n" + image + "EnvironmentFile=%h/a.env\n", importer.Options{}, []string{"a.container 3 EnvironmentFile"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -205,16 +212,16 @@ func TestQuadletExamples(t *testing.T) {
 		units  []string
 	}{
 		"app-with-database": {
-			[]string{`service = "db"; condition = "healthy"`, `containerName = "blog-web"`, `hostIp = "127.0.0.1"`, `read("env:BRINE_VAR_POSTGRES_PASSWORD")`,
+			[]string{`["db"] { condition = "healthy" }`, `containerName = "blog-web"`, `hostIp = "127.0.0.1"`, `dill.required("POSTGRES_PASSWORD")`,
 				`["POSTGRES_DB"] = "blog posts"`, `restart = "always"`, `relabel = "private"`, "AutoUpdate", "network-online.target", "TimeoutStartSec", "ExecStartPre"},
 			[]string{"db.service", "web.service"},
 		},
 		"pod": {
-			[]string{`networkOwner = "player"`, "Dill has no pods", `user = "1000:1000"`, `volume = "media"`, `target = 8989`},
+			[]string{`network { service = "player" }`, "Dill has no pods", `user = "1000:1000"`, `volume = "media"`, `target = 8989`},
 			[]string{"media-pod.service", "player.service", "shows.service"},
 		},
 		"vpn": {
-			[]string{`networkOwner = "gluetun"`, `protocol = "udp"`, `read("env:BRINE_VAR_WIREGUARD_PRIVATE_KEY")`, `stopGracePeriod = 60.s`,
+			[]string{`network { service = "gluetun" }`, `protocol = "udp"`, `dill.required("WIREGUARD_PRIVATE_KEY")`, `stopGracePeriod = 60.s`,
 				`["API_HINT"] = "100%"`, `["WHERE"] = "indexer"`, `["PROXY"] = "${HTTP_PROXY}"`, `"/config/my profile"`, `condition = "healthy"`},
 			[]string{"downloads.service", "gluetun.service", "indexer.service"},
 		},
@@ -222,7 +229,7 @@ func TestQuadletExamples(t *testing.T) {
 		for _, running := range []bool{false, true} {
 			t.Run(name+map[bool]string{false: " new", true: " running"}[running], func(t *testing.T) {
 				result, err := importer.ConvertQuadlet(example(t, name, folder), "dill.pkl",
-					importer.Options{Name: name, Engine: "podman", PinVolumes: running, VariablePrefix: "BRINE_VAR_"})
+					importer.Options{Name: name, Engine: "podman", PinVolumes: running})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -313,7 +320,7 @@ func TestQuadletLimits(t *testing.T) {
 func FuzzConvertQuadlet(f *testing.F) {
 	for _, s := range []string{
 		"[Container]\nImage=x\nExec=sh -c 'a \"b' $X ${Y} %h %%\n",
-		"# a.container\n[Unit]\nAfter=b.service\n[Container]\nImage=x\nPod=p.pod\nVolume=v.volume:/v\nSecret=s,type=env\nMount=type=bind,src=./a,dst=/a\n# p.pod\n[Pod]\nPublishPort=80\n# v.volume\n[Volume]\n",
+		"# a.container\n[Unit]\nAfter=b.service\n[Container]\nImage=x\nPod=p.pod\nVolume=v.volume:/v\nSecret=s,type=env\nSecret=1.K,mode=0440\nMount=type=bind,src=./a,dst=/a\n# p.pod\n[Pod]\nPublishPort=80\n# v.volume\n[Volume]\n",
 		"# a.container\n[Container]\nImage=i.image\nNetwork=n.network:ip=1.2.3.4\nHealthCmd=[\"CMD\"]\nUlimit=a=\n# n.network\n[Network]\nSubnet=1.2.3.0/24\nGateway=\n# i.image\n[Image]\n",
 		"==> a.timer <==\n[Timer]\n==> a.container <==\n[Container]\nImage=\\\n", "[", "[]\n=",
 	} {

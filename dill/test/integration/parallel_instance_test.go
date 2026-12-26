@@ -24,23 +24,21 @@ import (
 // directories, then proves the two share no resource and that removing B
 // leaves A as it was.
 const parallelStack = `amends "@SCHEMA@"
-config {
-  engine = "@ENGINE@"
-  volumes { ["data"] {} }
-  services {
-    ["vpn"] {
-      image = "docker.io/library/busybox:1.36"
-      pullPolicy = "missing"
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-      ports { new Port { target = 80; published = read("env:DILL_PARALLEL_PORT").toInt(); hostIp = "127.0.0.1" } }
-    }
-    ["app"] {
-      image = "docker.io/library/busybox:1.36"
-      pullPolicy = "missing"
-      command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-      networkOwner = "vpn"
-      mounts { new VolumeMount { volume = "data"; target = "/data" } }
-    }
+engine = "@ENGINE@"
+volumes { ["data"] {} }
+services {
+  ["vpn"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
+    ports { ["web"] { target = 80; published = read("env:DILL_PARALLEL_PORT").toInt(); hostIp = "127.0.0.1" } }
+  }
+  ["app"] {
+    image = "docker.io/library/busybox:1.36"
+    restart = "no"
+    command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
+    network { service = "vpn" }
+    mounts { ["/data"] { volume = "data" } }
   }
 }
 `

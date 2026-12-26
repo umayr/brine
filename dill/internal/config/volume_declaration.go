@@ -94,7 +94,7 @@ func (s *Service) NormalizedVolumes() ([]VolumeMount, error) {
 		}
 		d, ok := s.DeclaredVolumes[m.Source]
 		if !ok {
-			return nil, fmt.Errorf("mount %q: volume is not declared in volumes", m.Source)
+			return nil, fmt.Errorf("mount %q: volume %q is not declared in volumes", m.Target, m.Source)
 		}
 		m.External = d.Ownership == VolumeExternal
 		m.Name = d.Name

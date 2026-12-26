@@ -18,7 +18,7 @@ func fixture(t *testing.T) (*Store, *store.FSStore) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = stacks.Create("app", "config {}"); err != nil {
+	if _, err = stacks.Create("app", ""); err != nil {
 		t.Fatal(err)
 	}
 	s, err := New(dir, stacks)
@@ -38,7 +38,7 @@ func TestEffectiveAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got["BRINE_VAR_DOMAIN"] != "local" || got["BRINE_VAR_COMMON"] != "global" || got["BRINE_VAR_EMPTY"] != "" {
+	if got["DILL_VAR_DOMAIN"] != "local" || got["DILL_VAR_COMMON"] != "global" || got["DILL_VAR_EMPTY"] != "" {
 		t.Fatalf("bad variables: %#v", got)
 	}
 	reopened, err := New(filepath.Dir(s.dir), stacks)
@@ -53,23 +53,23 @@ func TestEffectiveAndPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err = s.Effective("app")
-	if err != nil || got["BRINE_VAR_DOMAIN"] != "shared" {
+	if err != nil || got["DILL_VAR_DOMAIN"] != "shared" {
 		t.Fatalf("override removal %v %v", got, err)
 	}
-	if _, err := stacks.Create("other", "config {}"); err != nil {
+	if _, err := stacks.Create("other", ""); err != nil {
 		t.Fatal(err)
 	}
 	other, err := s.Effective("other")
-	if err != nil || other["BRINE_VAR_DOMAIN"] != "shared" {
+	if err != nil || other["DILL_VAR_DOMAIN"] != "shared" {
 		t.Fatalf("other stack: %v %v", other, err)
 	}
-	if _, ok := other["BRINE_VAR_EMPTY"]; ok {
+	if _, ok := other["DILL_VAR_EMPTY"]; ok {
 		t.Fatal("stack-local value leaked")
 	}
 	if err := stacks.Delete("app"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := stacks.Create("app", "config {}"); err != nil {
+	if _, err := stacks.Create("app", ""); err != nil {
 		t.Fatal(err)
 	}
 	vals, err = s.Values("app")
@@ -79,7 +79,7 @@ func TestEffectiveAndPersistence(t *testing.T) {
 }
 func TestRejectInvalidAndCorrupt(t *testing.T) {
 	s, _ := fixture(t)
-	for _, name := range []string{"PATH=hack", "bad", "BRINE_VAR_BAD", "bad-name", ""} {
+	for _, name := range []string{"PATH=hack", "bad", "DILL_VAR_BAD", "bad-name", ""} {
 		if err := s.Set("", name, "x", false); err == nil {
 			t.Fatalf("accepted %q", name)
 		}

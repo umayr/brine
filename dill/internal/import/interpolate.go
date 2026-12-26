@@ -2,13 +2,14 @@ package importer
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 )
 
-// Compose interpolation is translated to Pkl that reads the evaluation
-// environment (read("env:NAME")). The importer never reads an env file or
-// resolves a value; the generated module does, at evaluation time.
+// Compose interpolation is translated to Pkl that reads the stack's variables
+// with dill:helpers. The importer never reads an env file or resolves a value;
+// the generated module does, at evaluation time.
 
 const maxInterpolationDepth = 4
 
@@ -141,8 +142,18 @@ func (p *tmplParser) braced() (tmplPart, error) {
 			}
 		}
 	}
+	if strings.HasSuffix(part.op, "+") && demands(arg) {
+		return part, fmt.Errorf("invalid interpolation: ${NAME+...} cannot hold a required variable")
+	}
 	part.arg = arg
 	return part, nil
+}
+
+// demands is whether a word holds ${NAME?...}.
+func demands(parts []tmplPart) bool {
+	return slices.ContainsFunc(parts, func(p tmplPart) bool {
+		return strings.HasSuffix(p.op, "?") || demands(p.arg)
+	})
 }
 
 func checkTemplate(s string) error {
@@ -178,73 +189,6 @@ func samples(in []string) []string {
 		out[i] = sampleValue(s)
 	}
 	return out
-}
-
-// pklValue renders a Compose string (which may interpolate) as a Pkl expression.
-func pklValue(s string) string {
-	if !strings.Contains(s, "$") {
-		return pklString(s)
-	}
-	parts, err := parseTemplate(s)
-	if err != nil {
-		// Unreachable: values are validated at parse time. Fail evaluation.
-		return `throw("invalid interpolation")`
-	}
-	return templateExpr(parts, 0)
-}
-
-func templateExpr(parts []tmplPart, level int) string {
-	if len(parts) == 0 {
-		return `""`
-	}
-	if len(parts) == 1 && parts[0].name != "" {
-		return varExpr(parts[0], level)
-	}
-	var b strings.Builder
-	b.WriteByte('"')
-	for _, p := range parts {
-		if p.name == "" {
-			b.WriteString(pklEscape(p.lit))
-			continue
-		}
-		b.WriteString(`\(` + varExpr(p, level) + `)`)
-	}
-	b.WriteByte('"')
-	return b.String()
-}
-
-func varExpr(p tmplPart, level int) string {
-	read := fmt.Sprintf(`read?("env:%s")`, p.name)
-	v := fmt.Sprintf("v%d", level)
-	arg := func() string { return templateExpr(p.arg, level+1) }
-	switch p.op {
-	case "":
-		return fmt.Sprintf(`read("env:%s")`, p.name)
-	case "-":
-		return fmt.Sprintf(`(%s ?? %s)`, read, arg())
-	case ":-":
-		return fmt.Sprintf(`(let (%[1]s = %[2]s) if (%[1]s == null || %[1]s.isEmpty) %[3]s else %[1]s)`, v, read, arg())
-	case "?":
-		return fmt.Sprintf(`(%s ?? throw(%s))`, read, requiredMessage(p))
-	case ":?":
-		return fmt.Sprintf(`(let (%[1]s = %[2]s) if (%[1]s == null || %[1]s.isEmpty) throw(%[3]s) else %[1]s)`, v, read, requiredMessage(p))
-	case "+":
-		return fmt.Sprintf(`(if (%s != null) %s else "")`, read, arg())
-	default: // ":+"
-		return fmt.Sprintf(`(let (%[1]s = %[2]s) if (%[1]s != null && !%[1]s.isEmpty) %[3]s else "")`, v, read, arg())
-	}
-}
-
-func requiredMessage(p tmplPart) string {
-	var msg strings.Builder
-	for _, a := range p.arg {
-		msg.WriteString(a.lit)
-	}
-	text := "required variable " + p.name + " is missing a value"
-	if msg.Len() > 0 {
-		text += ": " + msg.String()
-	}
-	return pklString(text)
 }
 
 func pklEscape(s string) string {

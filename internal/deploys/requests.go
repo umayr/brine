@@ -157,7 +157,7 @@ func (s *Service) Job(ctx context.Context, name, by, job string, retry bool, tak
 }
 
 // backupIDVariable is what a backup job reads its run's ID from. Stack variables
-// are all prefixed BRINE_VAR_, so none can stand in for it.
+// are all prefixed DILL_VAR_, so none can stand in for it.
 const backupIDVariable = "BRINE_BACKUP_ID"
 
 // BackupActor is who a scheduled or asked-for backup's records say ran it.

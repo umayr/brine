@@ -284,7 +284,7 @@ func planServices(ctx context.Context, cfg *config.DillConfig, engine Source, st
 	for i, c := range changes {
 		if stoppedOwners[c.Service] && c.Kind == KindNoop {
 			changes[i].Kind = KindRecreate
-			changes[i].Diffs = append(changes[i].Diffs, FieldDiff{Field: "networkOwnerState", Before: "stopped", After: "replace before reattaching consumers"})
+			changes[i].Diffs = append(changes[i].Diffs, FieldDiff{Field: "network", Before: "shared with a stopped service", After: "replace that service first"})
 		}
 	}
 	orphans, err := orphanChanges(ctx, engine, stackName, desiredContainers)

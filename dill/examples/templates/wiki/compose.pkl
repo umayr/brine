@@ -1,0 +1,5 @@
+amends "../shared/web.pkl"
+
+name = "wiki"
+appImage = "nginx:alpine"
+inside = 80

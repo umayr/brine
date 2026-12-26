@@ -30,6 +30,8 @@ type composeResult struct {
 	Running bool
 	Recipe  string
 	Result  host.ComposeResult
+	// Defaults are the values the recipe writes out for variables not set.
+	Defaults map[string]string
 	// Quadlet says what was given is Quadlet files, not Compose.
 	Quadlet bool
 	// LocalFolder is where this machine keeps the folders the recipe binds
@@ -118,6 +120,7 @@ func (h *bringPages) stackCompose(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(shown.Problems) == 0 && !shown.Waiting {
 		shown.Stack, shown.Running, shown.Recipe, shown.Result = name, running == "yes", string(result.Pkl), result
+		shown.Defaults = pkl.Defaults(shown.Recipe)
 		for _, v := range result.Variables {
 			if _, filled := result.Values[v.Name]; filled {
 				shown.Filled = append(shown.Filled, v.Name)

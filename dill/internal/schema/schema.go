@@ -13,7 +13,7 @@ import (
 // Oldest is the oldest version of the schema that this one stands in for. Raise
 // it when the schema changes in a way that is not an addition, and say so in the
 // release notes.
-const Oldest = "0.33.0"
+const Oldest = "0.43.0"
 
 const address = "package://pkg.ushd.ca/dill@"
 
@@ -60,8 +60,14 @@ func whyUnreadable(version string) string {
 func bundled() string { return Version() + "-bundled" }
 
 // standIn is the text of a module that is the bundled file with nothing changed.
+// The schema's extends it, since a template can extend no module that amends
+// another. The helpers are not open to be extended, and nothing extends them.
 func standIn(file string) string {
-	return fmt.Sprintf("amends %q\n", address+bundled()+"#/"+file)
+	uri := address + bundled() + "#/" + file
+	if file == modules["schema"] {
+		return fmt.Sprintf("open module dill\nextends %q\n", uri)
+	}
+	return fmt.Sprintf("amends %q\n", uri)
 }
 
 func short(version string) string { return strings.TrimSuffix(version, ".0") }

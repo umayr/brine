@@ -27,7 +27,7 @@ func checksOf(checks []host.Check, id, service string) []host.Check {
 func TestHostApplyChecks(t *testing.T) {
 	holder := newApplyFixture(t)
 	port := freePort(t)
-	published := fmt.Sprintf(`ports { new { target = 8080; published = %d } }`, port)
+	published := fmt.Sprintf(`ports { ["web"] { target = 8080; published = %d } }`, port)
 	holder.recipe(map[string]string{"web": sleeper(published)})
 	request := holder.request()
 	for _, value := range []string{"one", "two"} {
@@ -69,7 +69,7 @@ func TestHostApplyChecks(t *testing.T) {
 	cleanupStack(t, other.bin, "", other.stack)
 	other.recipe(map[string]string{
 		"web": sleeper(published),
-		"db":  sleeper(`mounts { new BindMount { source = "./absent"; target = "/data" } }`),
+		"db":  sleeper(`mounts { ["/data"] = new BindMount { source = "./absent" } }`),
 	})
 	second := other.request()
 	second.Recipe.Variables = map[string]string{"VALUE": "one"}

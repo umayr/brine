@@ -30,10 +30,10 @@ func TestHostBindRootMatchesCommand(t *testing.T) {
 	}
 	// A nested entrypoint, with ./ and ../ sources, as the command resolves them.
 	recipe := `amends "../dill.pkl"
-config { engine = "` + f.env + `"; services {
-["web"] { image = "` + applyImage + `"; pullPolicy = "missing"; command = List("sh", "-c", "trap 'exit 0' TERM; while true; do sleep 1; done")
-  mounts { new BindMount { source = "./data"; target = "/data" } new BindMount { source = "../shared"; target = "/shared"; readOnly = true } } }
-} }
+engine = "` + f.env + `"; services {
+["web"] { image = "` + applyImage + `"; pullPolicy = "missing"; command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
+  mounts { ["/data"] = new BindMount { source = "./data" }; ["/shared"] = new BindMount { source = "../shared"; readOnly = true } } }
+}
 `
 	write(f.root, "app/main.pkl", recipe)
 	write(f.root, "app/data/written", "data the service wrote")
