@@ -28,8 +28,8 @@ type serviceRow struct {
 	// ago", and Why is the reason, where one is known.
 	Words, Why string
 	// Status and State are what the engine reported. Up is how long one that
-	// runs has done so, Health its check's answer, and Restarts how often the
-	// engine started it again; each is empty when not reported.
+	// runs has done so and Health its check's answer, empty when not reported.
+	// Restarts is how often the engine started it again, empty for never.
 	Status, State, Up, Health, Restarts string
 	Href, LogsHref                      string
 	// Lines is where the last log lines of one that is wrong are read.
@@ -295,7 +295,7 @@ func newServiceRow(c engine.ContainerInfo, stack string, stale bool) serviceRow 
 		out.Health = *c.HealthStatus
 	}
 	if cv.Restarts != "0" {
-		out.Restarts = cv.Restarts
+		out.Restarts = cmp.Or(cv.Restarts, "Not reported")
 	}
 	if up, ok := strings.CutPrefix(c.Status, "Up "); ok && c.State == "running" {
 		out.Up, _, _ = strings.Cut(up, " (")

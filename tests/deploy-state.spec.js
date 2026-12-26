@@ -49,6 +49,8 @@ test.describe('what the last deploy left', () => {
   test('never deployed says so', async ({ page }) => {
     await page.goto(base + '/stacks/archive');
     await expect(ahead(page)).toHaveCount(0);
+    // It opens where its source is read before the first Plan.
+    await page.getByRole('tab', { name: 'Overview', exact: true }).click();
     await expect(page.locator('#stack-not-deployed')).toBeVisible();
     await expect(page.locator('#host-update-button')).toHaveAttribute('data-tip', 'Nothing to update: this stack was never deployed. Plan it first.');
   });
