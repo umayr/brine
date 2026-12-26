@@ -25,8 +25,8 @@ func recordAction(rec *hostdeploy.Record) string {
 	return string(rec.ActionName())
 }
 
-// lastHostAttempt is the newest deploy record of the host on for the stack that did not
-// end cleanly, or nil when there is none or the records cannot be read. A
+// lastHostAttempt is the newest deploy record of the stack on one host that did
+// not end cleanly, or nil when there is none or the records cannot be read. A
 // request still waiting for Dill's answer counts: its outcome is not known yet.
 // A request is named until something later succeeds, and one that is still
 // unresolved stays.

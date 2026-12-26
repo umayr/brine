@@ -98,8 +98,12 @@ func fallbackText(f hostdeploy.Fallback) string {
 	return ""
 }
 
-// stillBlocked is said of a request whose outcome is not known.
-const stillBlocked = "Nothing else is deployed here until this is known."
+// notKnown and stillBlocked are said of a request whose outcome is not known:
+// beside the actions that wait for it, and in its own line.
+const (
+	notKnown     = "The outcome of the last deploy is not known."
+	stillBlocked = "Nothing else is deployed here until this is known."
+)
 
 // recordView is what a page says of rec. records are those of its stack, or nil
 // when they cannot be read, which leaves what changed unsaid.
@@ -132,7 +136,7 @@ func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.R
 	case rec.Fenced:
 		v.Why = "The host refuses this request from now on. It changed nothing."
 	case rec.Outcome == "" && !v.Follows:
-		v.Level, v.Blocks = levelUnknown, "The outcome of the last deploy is not known."
+		v.Level, v.Blocks = levelUnknown, notKnown
 		v.Why = "Brine sent the request and has no answer of the host to it. It is not sent again. " + stillBlocked
 		v.CanFence, v.CanCancel = true, true
 	case rec.Outcome == "" || rec.Outcome == hostdeploy.OutcomeRunning:
@@ -154,7 +158,7 @@ func (h *deployPages) recordView(rec *hostdeploy.Record, records []*hostdeploy.R
 	case rec.Outcome == hostdeploy.OutcomeUnknown:
 		v.Level, v.Why, v.CanAcknowledge = levelUnknown, outcomeReason(rec), !rec.Acknowledged
 		if rec.Unresolved() {
-			v.Blocks = "The outcome of the last deploy is not known."
+			v.Blocks = notKnown
 			v.Why += " " + stillBlocked
 		}
 	default:
@@ -217,7 +221,7 @@ func (v *hostRecordView) unanswered(rec *hostdeploy.Record, n hostNoticeData, la
 	default:
 		v.Words = "Connection lost, checking"
 	}
-	v.Why = why + " " + stillBlocked
+	v.Why, v.Blocks = why+" "+stillBlocked, notKnown
 }
 
 // rolledBackNote says what a request with rollback left when the previous
