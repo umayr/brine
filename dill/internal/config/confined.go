@@ -49,21 +49,15 @@ type Confined struct {
 	Output []byte
 }
 
-// evalCommand starts a pkl eval with what every evaluation is given: the cache
-// and packages that schema.Evaluate says, and otherwise Pkl's own allowlists.
-func evalCommand(cache, packages string) []string {
-	return []string{"eval", "--cache-dir", cache,
-		"--allowed-modules", "pkl:,repl:,file:,modulepath:,https:," + packages,
-		"--allowed-resources", "env:,prop:,modulepath:,file:,https:," + packages}
-}
+// network is what evalCommand allows besides, for an evaluation that may use it.
+const network = "https:,"
 
-// Without the network there is no https:, and a proxy where nothing listens in
-// case one is ever reached anyway.
-func noNetwork(command []string) []string {
-	for i := range command {
-		command[i] = strings.Replace(command[i], ",https:,", ",", 1)
-	}
-	return append(command, "--http-proxy", "http://127.0.0.1:1")
+// evalCommand starts a pkl eval with a package cache and Pkl's own allowlists, of
+// which https: and the packages are the caller's to add as allowed.
+func evalCommand(cache, allowed string) []string {
+	return []string{"eval", "--cache-dir", cache,
+		"--allowed-modules", "pkl:,repl:,file:,modulepath:," + allowed,
+		"--allowed-resources", "env:,prop:,modulepath:,file:," + allowed}
 }
 
 // Load is the package's Load, evaluating as c says. The path must be inside
@@ -139,6 +133,11 @@ func (c *Confined) run(cmd *exec.Cmd) error {
 
 func (c *Confined) eval(ctx context.Context, path string) ([]byte, error) {
 	args := []string{"--settings", "pkl:settings", "--root-dir", c.Root, "--omit-project-settings"}
+	allowed := network
+	if c.NoNetwork {
+		// The proxy, where nothing listens, is in case one is ever reached anyway.
+		allowed, args = "", append(args, "--http-proxy", "http://127.0.0.1:1")
+	}
 	if project := c.project(filepath.Dir(path)); project != "" {
 		args = append(args, "--project-dir", project)
 	} else {
@@ -146,12 +145,8 @@ func (c *Confined) eval(ctx context.Context, path string) ([]byte, error) {
 	}
 	var stdout, stderr *limitedBuffer
 	report, err := schema.Evaluate(c.CacheDir, path, func(cache, packages string) (string, error) {
-		command := evalCommand(cache, packages)
-		if c.NoNetwork {
-			command = noNetwork(command)
-		}
 		var cmd *exec.Cmd
-		cmd, stdout, stderr = c.command(ctx, filepath.Dir(path), slices.Concat(command, args, []string{path})...)
+		cmd, stdout, stderr = c.command(ctx, filepath.Dir(path), slices.Concat(evalCommand(cache, allowed+packages), args, []string{path})...)
 		err := c.run(cmd)
 		return stderr.String(), err
 	})

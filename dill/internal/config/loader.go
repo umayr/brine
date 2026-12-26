@@ -121,7 +121,7 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 		}
 	} else if bounded {
 		_, err = schema.Evaluate(userCache(), path, func(cache, packages string) (report string, err error) {
-			out, report, err = privatePklOutput(ctx, pkl, append(evalCommand(cache, packages), path))
+			out, report, err = privatePklOutput(ctx, pkl, append(evalCommand(cache, network+packages), path))
 			return report, err
 		})
 		if err != nil {
@@ -134,7 +134,7 @@ func load(ctx context.Context, path string, how evaluation) (result *DillConfig,
 		var report string
 		report, err = schema.Evaluate(userCache(), path, func(cache, packages string) (string, error) {
 			var stderr bytes.Buffer
-			cmd := exec.CommandContext(ctx, pkl, append(evalCommand(cache, packages), path)...)
+			cmd := exec.CommandContext(ctx, pkl, append(evalCommand(cache, network+packages), path)...)
 			cmd.Stderr = &stderr
 			var err error
 			out, err = cmd.Output()
