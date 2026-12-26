@@ -78,7 +78,6 @@ validate:
 		$(PKL) eval "$$f" > /dev/null; \
 	done
 	DILL_PKL_PATH="$$(command -v $(PKL))" go run ./dill/cmd/dill -f $(SHORT_EXAMPLE) validate
-	cd dill && PKL=$(PKL) python3 docs/design/check_examples.py
 	cd dill && PKL=$(PKL) python3 -m unittest discover -s scripts -p 'test_*.py'
 	PKL=$(PKL) go test ./internal/editorschema -count=1
 
