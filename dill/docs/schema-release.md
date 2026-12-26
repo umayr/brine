@@ -6,7 +6,7 @@ For contributors. The schema is published as `package://pkg.ushd.ca/dill@VERSION
 
 `.github/workflows/release.yml`, after publishing the image:
 
-1. Stages only `PklProject` and `dill.pkl` and checks the zip's contents, checksums and metadata (version, URI, archive URL, digest).
+1. Stages only `PklProject` and the schema's modules, checks that the released programs hold the same ones, and checks the zip's contents, checksums and metadata (version, URI, archive URL, digest).
 2. Compares existing release assets byte for byte, uploads missing ones, and `SHA256SUMS` over the four `dill-<os>-<arch>` binaries.
 3. Only then pushes the discovery metadata to `umayr/pkl-registry` (deploy key `PKL_REGISTRY_DEPLOY_KEY`, write access to that repository only).
 4. Fetches the package over HTTPS and evaluates a module with an empty Pkl cache.
@@ -23,9 +23,11 @@ Check a published version (read-only):
 cd dill && PKL=/path/to/pkl python3 scripts/smoke-schema.py VERSION
 ```
 
-## After a release
+## Versions a release reads
 
-Set `Published` in `dill/internal/schema/schema.go` to the new version; a test fails until then. `dill init`, `dill-import` and Brine's new stacks use it. New stacks in a released Brine amend that release's schema.
+Each program holds the schema of its source tree and reads recipes written for `Oldest` in `dill/internal/schema/schema.go` up to its own version with it. Additions need nothing. After any other change raise `Oldest` and say in the release notes what recipes have to change.
+
+`dill init`, `dill-import` and Brine's new stacks name the program's version. A build after a release names that release, and one without a version names `Oldest` and refuses nothing as too new. Nothing has to be edited after a release.
 
 ## Pkl version
 

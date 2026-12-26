@@ -1,7 +1,6 @@
 // What the stack editor knows about Dill's schema, read with pkl:reflect.
-// {{MODULE}} is the schema to read.
 import "pkl:reflect"
-import "{{MODULE}}" as dill
+import "../../dill/dill.pkl"
 
 local module_ = reflect.Module(dill)
 

@@ -8,9 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/umayr/brine/dill/internal/schema"
 )
 
 const (
@@ -23,7 +26,7 @@ const (
 // settings or the working directory.
 type Confined struct {
 	Pkl      string // absolute path of the binary
-	CacheDir string
+	CacheDir string // of every package but Dill's schema
 	// Root is the project directory, with symlinks resolved. Nothing outside it
 	// can be read or imported.
 	Root      string
@@ -46,12 +49,15 @@ type Confined struct {
 	Output []byte
 }
 
-// The allowlists of an evaluation without the network: Pkl's defaults without
-// https:, and a proxy where nothing listens in case one is ever reached anyway.
-var noNetworkArgs = []string{
-	"--allowed-modules", "pkl:,repl:,file:,modulepath:,package:,projectpackage:",
-	"--allowed-resources", "env:,prop:,modulepath:,file:,package:,projectpackage:",
-	"--http-proxy", "http://127.0.0.1:1",
+// network is what evalCommand allows besides, for an evaluation that may use it.
+const network = "https:,"
+
+// evalCommand starts a pkl eval with a package cache and Pkl's own allowlists, of
+// which https: and the packages are the caller's to add as allowed.
+func evalCommand(cache, allowed string) []string {
+	return []string{"eval", "--cache-dir", cache,
+		"--allowed-modules", "pkl:,repl:,file:,modulepath:," + allowed,
+		"--allowed-resources", "env:,prop:,modulepath:,file:," + allowed}
 }
 
 // Load is the package's Load, evaluating as c says. The path must be inside
@@ -126,17 +132,24 @@ func (c *Confined) run(cmd *exec.Cmd) error {
 }
 
 func (c *Confined) eval(ctx context.Context, path string) ([]byte, error) {
-	args := []string{"eval", "--settings", "pkl:settings", "--cache-dir", c.CacheDir, "--root-dir", c.Root, "--omit-project-settings"}
+	args := []string{"--settings", "pkl:settings", "--root-dir", c.Root, "--omit-project-settings"}
+	allowed := network
 	if c.NoNetwork {
-		args = append(args, noNetworkArgs...)
+		// The proxy, where nothing listens, is in case one is ever reached anyway.
+		allowed, args = "", append(args, "--http-proxy", "http://127.0.0.1:1")
 	}
 	if project := c.project(filepath.Dir(path)); project != "" {
 		args = append(args, "--project-dir", project)
 	} else {
 		args = append(args, "--no-project")
 	}
-	cmd, stdout, stderr := c.command(ctx, filepath.Dir(path), append(args, path)...)
-	err := c.run(cmd)
+	var stdout, stderr *limitedBuffer
+	report, err := schema.Evaluate(c.CacheDir, path, func(cache, packages string) (string, error) {
+		var cmd *exec.Cmd
+		cmd, stdout, stderr = c.command(ctx, filepath.Dir(path), slices.Concat(evalCommand(cache, allowed+packages), args, []string{path})...)
+		err := c.run(cmd)
+		return stderr.String(), err
+	})
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("pkl eval: %w", ctx.Err())
 	}
@@ -145,14 +158,14 @@ func (c *Confined) eval(ctx context.Context, path string) ([]byte, error) {
 		if !errors.As(err, &exit) {
 			return nil, fmt.Errorf("pkl eval: %w", err)
 		}
-		if c.MemoryLimit > 0 && strings.Contains(stderr.String(), "java.lang.OutOfMemoryError") {
+		if c.MemoryLimit > 0 && strings.Contains(report, "java.lang.OutOfMemoryError") {
 			return nil, &EvaluatorError{Err: fmt.Errorf("evaluating it needs more than the %d MB of memory it may use", c.MemoryLimit>>20)}
 		}
-		if plain, ok := missingImage(stderr.Bytes()); ok {
+		if plain, ok := missingImage([]byte(report)); ok {
 			return nil, &EvaluatorError{Err: errors.New(plain)}
 		}
 		values := KnownValues(c.Variables, nil)
-		message := plainReport(stderr.String())
+		message := plainReport(report)
 		diagnostics := ParsePklDiagnostics([]byte(message), c.Root, values...)
 		message = Redact(message, values)
 		if c.Name != "" {

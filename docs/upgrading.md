@@ -49,7 +49,10 @@ Upgrade the [agents of other hosts](hosts.md#change-upgrade-move-remove) after
 Brine: it does not use an agent of another version. Until then their apps keep
 running, and Brine shows those hosts as **Refused**, with the command to run.
 
-A stack keeps the schema version its recipe names. Nothing is deployed again.
+A recipe keeps the version its first line names, and the new Brine reads it with
+its own schema. Nothing is deployed again. When a release no longer reads an old
+version, its notes say so, and Brine names the line to change
+([which versions](../dill/docs/recipe.md#the-version-in-the-first-line)).
 
 ## Go back
 

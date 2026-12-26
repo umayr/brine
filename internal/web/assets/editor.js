@@ -21,11 +21,10 @@ import {
 import { pkl } from './editor/language.js';
 import { isMac, suggestions, suggestKey } from './editor/complete.js';
 import { button, element } from './editor/dom.js';
-import { fragment, schemaState } from './editor/state.js';
+import { fileOf, fragment } from './editor/state.js';
 import { fromDill, problemPanel, problemState, problems, setDill } from './editor/problems.js';
 import { help, helpPanel } from './editor/help.js';
 import { serverCheck, stopCheck } from './editor/server.js';
-import { followVersion, versionLine } from './editor/version.js';
 
 export { bindBlockMenu } from './editor/blocks.js';
 
@@ -103,7 +102,6 @@ function underBar(view, options) {
   tools.addEventListener('pointerdown', event => event.preventDefault());
   if (!options.readOnly) tools.append(button('ui-button ui-button-ghost ui-button-sm ed-suggest', 'Suggest', () => { view.focus(); startCompletion(view); }));
   problemPanel(view, said, bar);
-  versionLine(view, said);
   helpPanel(view, tools, bar, options.readOnly ? [['F1', 'help'], ['F8', 'next problem']]
     : [[suggestKey(), 'suggest'], ['F1', 'help'], ['F8', 'next problem'], [isMac() ? '⌘.' : 'Ctrl+.', 'fix'], ['Esc Tab', 'leave']]);
   // An answer stays right under the text, so that a late check does not push it away.
@@ -192,7 +190,7 @@ export function createBrinePklEditor(textarea, options = {}) {
         highlightActiveLine(),
         highlightSelectionMatches(),
         // A plain file has no help; a read-only one has problems and no suggestions.
-        options.plain ? [] : [schemaState, followVersion, fragment.of(!!options.fragment), help, problems({ readOnly: !!options.readOnly }),
+        options.plain ? [] : [fileOf, fragment.of(!!options.fragment), help, problems({ readOnly: !!options.readOnly }),
           options.readOnly ? [] : suggestions({ variables: options.variables || [], snippets, schema: options.schema }),
           options.check && !options.readOnly ? serverCheck(options.check) : []],
         EditorState.readOnly.of(!!options.readOnly),

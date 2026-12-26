@@ -2,7 +2,7 @@
 import { hoverTooltip, keymap, ViewPlugin } from '@codemirror/view';
 import { element, opens, partId } from './dom.js';
 import { blockAt, read, tokenAt } from './scan.js';
-import { fileOf, modelOf } from './state.js';
+import { fileOf, model } from './state.js';
 import { plain } from './help-text.js';
 
 const REFERENCE = 'https://github.com/umayr/brine/blob/main/dill/docs/recipe.md';
@@ -11,7 +11,7 @@ const SECTION = { DillConfig: 'config', Service: 'service', Volume: 'volume', Ne
 
 function about(state, token) {
   if (!token || token.t !== 'id') return null;
-  const model = state.field(modelOf), info = read(state.doc);
+  const info = read(state.doc);
   const at = info.tokens.indexOf(token);
   const span = { from: token.from, to: token.to, name: token.v };
   if (info.tokens[at - 1]?.v === 'new' && model.has(token.v)) return { ...span, cls: token.v, type: 'block', doc: model.classes[token.v].doc };
@@ -38,7 +38,6 @@ export function helpAt(state, pos, anywhere) {
 }
 
 export function helpDom(state, { name, cls, type, doc, p }) {
-  const model = state.field(modelOf);
   const box = element('div', 'ed-help');
   const head = box.appendChild(element('p', 'ed-help-head'));
   head.append(element('b', '', name), ' ', element('span', '', type));
@@ -56,7 +55,7 @@ export function helpDom(state, { name, cls, type, doc, p }) {
 }
 
 // The Help button and what it opens under the editor: the words about the
-// setting at the cursor, which follow it, the keys and the schema's version.
+// setting at the cursor, which follow it, and the keys.
 const panels = new WeakMap();
 export function helpPanel(view, tools, host, keys) {
   const panel = host.appendChild(element('div', 'ed-helppanel'));
@@ -71,16 +70,10 @@ export function helpPanel(view, tools, host, keys) {
     const item = list.appendChild(element('span'));
     item.append(element('kbd', 'ui-kbd', key), ` ${what}`);
   }
-  const note = panel.appendChild(element('p', 'ed-schema'));
   const toggle = tools.appendChild(opens(panel.id, 'Help'));
   // Filled before the page's own handler shows it.
   toggle.addEventListener('click', () => fill(view));
-  panels.set(view, { panel, words, note, toggle });
-}
-
-export function schemaNote(view, text) {
-  const at = panels.get(view);
-  if (at) at.note.textContent = text;
+  panels.set(view, { panel, words, toggle });
 }
 
 function fill(view) {

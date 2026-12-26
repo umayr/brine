@@ -49,10 +49,6 @@ type Deploying struct {
 	// the same from one upload to the next, so that a redeploy keeps the data.
 	// Nil leaves relative bind mounts inside the uploaded snapshot.
 	BindRoot func(stack string) (string, error)
-	// FetchSchema, when set, has the schema that a draft's entrypoint names, if it
-	// is one of Brine's own, in Pkl's cache before the draft is planned without
-	// the network.
-	FetchSchema func(ctx context.Context, entrypoint string)
 	// BindPath is the path BindRoot answers with, without making the folder. It
 	// is set with BindRoot, and drafts are not planned where only one is.
 	BindPath func(stack string) (string, error)

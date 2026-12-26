@@ -109,8 +109,6 @@ agent; they are sent marked as data.
   seconds. It is given only the variables that the stack's saved files have as
   `read("env:BRINE_VAR_NAME")` or `read?(…)`, in a comment too; others are named,
   not given.
-  Before it, Brine downloads the Dill schema of its own version, once, when the
-  draft names it; nothing of the draft is evaluated for that.
 - **Its memory is not bounded well.** On Linux Pkl gets a data limit of 512 MB.
   Many small objects stop there (475 MB measured), but one large allocation does
   not: it is taken before the limit is noticed. Measured with Pkl 0.31.1: a text of

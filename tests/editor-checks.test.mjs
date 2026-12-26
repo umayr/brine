@@ -10,8 +10,8 @@ import { baseOf, createModel } from '../internal/web/assets/editor/model.js';
 import { scan } from '../internal/web/assets/editor/scan.js';
 
 const model = createModel(data);
-const run = (text, options, fragment = false) => check(text, scan(text), options ? createModel(data, options) : model, { ...baseOf(text), fragment });
-const messages = (text, options) => run(text, options).map(p => p.message);
+const run = (text, fragment = false) => check(text, scan(text), model, { ...baseOf(text), fragment });
+const messages = text => run(text).map(p => p.message);
 
 const HEAD = 'amends "package://pkg.ushd.ca/dill@0.32.0#/dill.pkl"\n';
 const stack = (services, extra = '') => `${HEAD}${extra}config {\n  services {\n${services}\n  }\n}\n`;
@@ -70,12 +70,15 @@ for (const [name, text, message] of loud) {
   });
 }
 
-test('with another schema version unknown names are not marked', () => {
-  assert.deepEqual(messages(web('newThing = 1\n      restart = "later"'), { strict: false }), []);
+test('unknown names are marked for every version of Dill\'s schema, not for a schema from elsewhere', () => {
+  const text = web('newThing = 1\n      restart = "later"');
+  const on = base => messages(text.replace(/^amends ".*"/m, `amends "${base}"`)).length;
+  assert.equal(on('package://pkg.ushd.ca/dill@0.33.0#/dill.pkl'), 2);
+  for (const base of ['package://example.com/dill@0.33.0#/dill.pkl', 'https://example.com/dill.pkl', '@dill/dill.pkl']) assert.equal(on(base), 0, base);
 });
 
 test('a building block is checked as a service', () => {
-  assert.equal(run('["a"] { restrat = "no" }', undefined, true).length, 1);
+  assert.equal(run('["a"] { restrat = "no" }', true).length, 1);
 });
 
 test('4,000 lines are read and checked quickly', () => {

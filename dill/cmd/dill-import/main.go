@@ -12,7 +12,13 @@ import (
 	"github.com/umayr/brine/dill/internal/schema"
 )
 
-func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
+// version is set at build time via -ldflags "-X main.version=<tag>".
+var version = "dev"
+
+func main() {
+	schema.UseRelease("Dill", version)
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "compose" {
@@ -21,7 +27,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	fs := flag.NewFlagSet("compose", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	amends := fs.String("schema", schema.URI, "Pkl schema amends URI or path")
+	amends := fs.String("schema", schema.URI(), "Pkl schema amends URI or path")
 	project := fs.String("compose-project", "", "Compose project name the stack was deployed under (default: the file's top-level name)")
 	pin := fs.Bool("pin-volumes", false, "emit Compose-managed named volumes as external references to the existing <project>_<key> volumes")
 	dir := fs.String("project-dir", "", "with --pin-volumes: the absolute folder of the Compose file on the engine's host, which its relative bind mounts are in")

@@ -86,7 +86,13 @@ release_files() (
   version=$("bin/dist/dill-linux-$arch" version)
   test "$version" != dev
   test "$version" = "${VERSION:-$version}"
-  docker run --rm --network none -v "$PWD/bin/dist:/dist:ro" -v "$PWD/scripts/check-release-files.sh:/check.sh:ro" \
+  # The package a release publishes, and its files to compare with the programs'.
+  rm -rf bin/schema bin/schema-files
+  number=$(grep -xE 'v[0-9]+\.[0-9]+\.[0-9]+' <<<"$version" || echo v0.0.0)
+  python3 dill/scripts/install-pkl.py bin/pkl
+  PKL="$PWD/bin/pkl" python3 dill/scripts/package-schema.py --version "${number#v}" --output bin/schema
+  python3 -m zipfile -e "bin/schema/dill@${number#v}.zip" bin/schema-files
+  docker run --rm --network none -v "$PWD/bin/dist:/dist:ro" -v "$PWD/bin/schema-files:/schema:ro" -v "$PWD/scripts/check-release-files.sh:/check.sh:ro" \
     debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 \
     bash /check.sh "$arch" "$version" "$(python3 dill/scripts/install-pkl.py --version)"
 )
