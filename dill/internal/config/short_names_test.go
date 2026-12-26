@@ -150,7 +150,7 @@ func TestShortNamesThatAreRefused(t *testing.T) {
 	asRelease(t, "v0.43.0")
 	const (
 		tooNew   = "Written for Dill 0.44. This is 0.43: upgrade Brine."
-		tooOld   = "Written for Dill 0.42. This one reads 0.43 and later: change that to 0.43.0 and check the plan."
+		tooOld   = "Written for Dill 0.42. This one reads 0.43 and later, which write recipes another way: change that to 0.43.0 and rewrite the rest as the recipe reference shows."
 		notAName = "Dill has only dill:schema and dill:helpers, each as it is or with a full version, as in dill:schema@0.43.0."
 		built    = "name = \"app\"; services { [\"web\"] { image = \"busybox\" } }\n"
 	)

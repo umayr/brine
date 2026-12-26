@@ -48,7 +48,7 @@ func URI() string { return scheme + ":schema@" + Version() }
 func whyUnreadable(version string) string {
 	switch {
 	case older(version, Oldest):
-		return fmt.Sprintf("Written for Dill %s. This one reads %s and later: change that to %s and check the plan.", short(version), short(Oldest), Version())
+		return fmt.Sprintf("Written for Dill %s. This one reads %s and later, which write recipes another way: change that to %s and rewrite the rest as the recipe reference shows.", short(version), short(Oldest), Version())
 	case release != "" && older(release, version):
 		return fmt.Sprintf("Written for Dill %s. This is %s: upgrade %s.", short(version), short(release), program)
 	}

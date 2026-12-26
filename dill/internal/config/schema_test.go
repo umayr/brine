@@ -73,7 +73,7 @@ func TestSchemaVersionsThatAreRefused(t *testing.T) {
 	for version, want := range map[string]string{
 		"9.9.9":  "Written for Dill 9.9.9. This is 0.43: upgrade Brine.",
 		"0.44.0": "Written for Dill 0.44. This is 0.43: upgrade Brine.",
-		"0.42.0": "Written for Dill 0.42. This one reads 0.43 and later: change that to 0.43.0 and check the plan.",
+		"0.42.0": "Written for Dill 0.42. This one reads 0.43 and later, which write recipes another way: change that to 0.43.0 and rewrite the rest as the recipe reference shows.",
 	} {
 		c := confinedIn(t, map[string]string{"compose.pkl": amending(version) + oneService})
 		_, err := c.Load(t.Context(), filepath.Join(c.Root, "compose.pkl"))
