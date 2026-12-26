@@ -1,4 +1,4 @@
-{"format": 1, "name": "FreshRSS", "about": "A feed reader. Set the account up in the browser; SQLite needs no database.", "website": "https://freshrss.org", "inputs": [
+{"format": 1, "name": "FreshRSS", "icon": "rss", "about": "A feed reader. Set the account up in the browser; SQLite needs no database.", "website": "https://freshrss.org", "inputs": [
     {"name": "port", "label": "Port", "type": "port", "variable": "PORT", "default": "8081", "required": true},
     {"name": "timezone", "label": "Time zone, such as Europe/Berlin", "type": "text", "variable": "TZ", "required": false}
 ]}

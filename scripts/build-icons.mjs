@@ -1,6 +1,7 @@
 // Collects the Lucide icon names Brine uses and writes the inline-SVG data the Go
 // `icon` template function embeds (internal/web/static/vendor/icons.json).
-// Names come from: icon "name" calls, "Icon" "name" dict entries and EXTRA below.
+// Names come from: icon "name" calls, "Icon" "name" dict entries, the "icon" of the built-in apps and ready-made
+// stacks, and EXTRA below.
 // Unknown names fail the build. Lucide is a build-time source only; nothing ships it.
 import { readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -40,6 +41,10 @@ const names = new Set(EXTRA);
 for (const file of new Set(sources)) {
   const text = readFileSync(file, 'utf8');
   for (const pattern of patterns) for (const match of text.matchAll(pattern)) names.add(match[1]);
+}
+
+for (const dir of ['internal/catalog/apps', 'internal/recipes/files']) {
+  for (const file of walk(join(root, dir))) if (file.endsWith('.json')) names.add(JSON.parse(readFileSync(file, 'utf8')).icon);
 }
 
 // Lucide renames icons and keeps the old names as aliases (e.g. check-circle).

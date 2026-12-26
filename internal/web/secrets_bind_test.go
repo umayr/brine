@@ -46,7 +46,7 @@ func TestGrantedSecretsAreBoundWhereTheyAreNamed(t *testing.T) {
 	if location != "/stacks/fresh?secret=db-password" {
 		t.Fatalf("after creating: %q %s", location, w.Body.String())
 	}
-	if body := r.page(location); !strings.Contains(body, `href="/stacks/fresh?tab=variables">Secrets</a>`) {
+	if body := r.page(location); !strings.Contains(body, "1 secret missing") || !strings.Contains(body, `<span class="ui-mono">db-password</span>`) || !strings.Contains(body, `href="/stacks/fresh?tab=variables">Set</a>`) {
 		t.Error("the new stack's page does not say the secret is lacking")
 	}
 

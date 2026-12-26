@@ -1,0 +1,11 @@
+{{/* ui/new-bring: what runs under Compose, by host, to choose from. Data: []web.bringHost. */ -}}
+{{define "ui/new-bring"}}{{$several := gt (len .) 1}}{{range .}}
+{{if .Projects}}<form action="/stacks/new" data-new-bring>
+  <input type="hidden" name="host" value="{{.ID}}">
+  <fieldset class="new-bring">
+    <legend{{if not $several}} class="sr-only"{{end}}>{{.Name}}</legend>
+    {{range .Projects}}<label class="stack-check"><input type="checkbox" class="ui-checkbox" name="project" value="{{.}}" checked><span>{{.}}</span></label>{{end}}
+  </fieldset>
+  <button type="submit" class="ui-button ui-button-primary"><span>Review <span data-count>{{len .Projects}}</span></span>{{if $several}}<span class="sr-only"> on {{.Name}}</span>{{end}}</button>
+</form>{{end}}
+{{if .Unread}}{{template "ui/alert" (dict "Level" "unknown" "Subject" .Name "Text" "not read" "Role" "status")}}{{end}}{{end}}{{end}}

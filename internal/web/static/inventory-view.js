@@ -118,8 +118,8 @@
         boxes.forEach(box => { box.checked = on.has(box.value); });
         const n = boxes.filter(box => box.checked).length;
         const button = form.querySelector('button');
-        button.disabled = n === 0;
-        button.textContent = n ? `Review ${n}` : 'Review';
+        form.hidden = n === 0;
+        button.textContent = `Review ${n}`;
       }
     }
     body.addEventListener('change', event => {

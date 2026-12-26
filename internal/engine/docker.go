@@ -80,6 +80,16 @@ func DefaultHost(kind string) string {
 	}
 }
 
+// InContainer reports whether this process runs in a container.
+func InContainer() bool {
+	for _, mark := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(mark); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // podmanSocket is the system's socket for root, whose XDG_RUNTIME_DIR sudo may
 // have kept from another user, and else the one in the user's runtime folder.
 func podmanSocket(uid int, runtimeDir string) string {

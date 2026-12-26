@@ -1,4 +1,4 @@
-{"format": 1, "name": "n8n", "about": "Workflow automation.", "website": "https://n8n.io", "inputs": [
+{"format": 1, "name": "n8n", "icon": "workflow", "about": "Workflow automation.", "website": "https://n8n.io", "inputs": [
     {"name": "port", "label": "Port", "type": "port", "variable": "PORT", "default": "5678", "required": true},
     {"name": "cookie", "label": "Cookie over HTTPS only. Choose false to sign in over plain HTTP", "type": "choice", "variable": "SECURE_COOKIE", "default": "true", "required": true, "choices": ["true", "false"]},
     {"name": "webhook", "label": "Address webhooks are reached at", "type": "address", "variable": "WEBHOOK_URL", "required": false},
