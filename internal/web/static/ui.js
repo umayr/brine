@@ -146,9 +146,13 @@
   });
 })(typeof window === 'undefined' ? globalThis : window);
 
+// htmx finishes a swap some milliseconds later by default: it moves the focus to
+// what asks for it, away from where a quick key has put it by then.
+if (globalThis.htmx) globalThis.htmx.config.defaultSettleDelay = 0;
+
 // A form that htmx sends is never sent by the browser, which would put its
-// fields in the page address. htmx takes a new form a moment after it is shown:
-// a submit before that is held, then sent through htmx.
+// fields in the page address. htmx takes a form once the page is loaded: a
+// submit before that is held, then sent through htmx.
 (function (root) {
   if (!root.document) return;
   const held = new WeakSet();
@@ -168,7 +172,7 @@
       held.delete(form);
     };
     if (root.document.readyState === 'loading') root.addEventListener('DOMContentLoaded', send, { once: true });
-    else setTimeout(send, root.htmx.config.defaultSettleDelay);
+    else setTimeout(send);
   });
 })(typeof window === 'undefined' ? globalThis : window);
 

@@ -3,5 +3,5 @@
   <div class="stack-record-row ui-line"><span aria-hidden="true"></span>
     {{- template "ui/opens-start" (dict "ID" $id "Row" true)}}<span class="stack-record-says"><b>Version {{.Number}}</b> <i>{{.What}}</i>{{if .Deployed}} <span data-version-deployed>deployed</span>{{end}}{{if .Newest}} <span data-version-newest>newest</span>{{end}} <small>{{with .Who}}{{.}} {{end}}{{template "ui/time" (stamp .At)}} · {{.Files}}</small></span></button>
     {{- if and .CanOwn (not .Same)}}<a class="ui-button ui-button-outline ui-button-sm" href="/stacks/{{.Stack}}/restore?version={{.Number}}" aria-label="Restore version {{.Number}}">{{icon "history"}}<span>Restore</span></a>{{end}}</div>
-  <div class="stack-record-more" id="{{$id}}" hx-get="/web/stacks/{{.Stack}}/versions/{{.Number}}" hx-trigger="intersect once" hx-sync="this" hx-swap="innerHTML settle:0ms" hidden><p class="stack-help" role="status">Reading the files…</p></div>
+  <div class="stack-record-more" id="{{$id}}" hx-get="/web/stacks/{{.Stack}}/versions/{{.Number}}" hx-trigger="intersect once" hx-sync="this" hx-swap="innerHTML" hidden><p class="stack-help" role="status">Reading the files…</p></div>
 </section>{{end}}
