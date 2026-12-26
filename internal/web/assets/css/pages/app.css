@@ -8,7 +8,7 @@
 }
 .ui-app .ui-button { min-block-size: 36px; padding-block: 5px; font-weight: 600; }
 .ui-app .ui-table :is(th, td) { border-color: var(--app-rule); }
-.ui-app-main { flex: 1 1 0%; min-width: 0; overflow: auto; padding: var(--space-6) var(--app-pad-x); }
+.ui-app-main { flex: 1 1 0%; min-width: 0; overflow: auto; padding: var(--space-6) var(--app-pad-x) calc(var(--space-6) + env(safe-area-inset-bottom)); }
 .ui-app-main > * { max-width: var(--width-page); }
 .ui-app-main [role="status"] { overflow-wrap: anywhere; }
 
