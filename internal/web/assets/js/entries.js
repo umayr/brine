@@ -34,13 +34,14 @@ document.addEventListener('invalid', event => {
   const field = event.target;
   if (!entries(field)) return;
   event.preventDefault();
+  // A choice of several is said once, under all of them.
+  if (field.type === 'radio' && field.form.elements[field.name][0] !== field) return;
   say(field, words(field));
   if (field.form.querySelector(':invalid:not(fieldset)') === field) field.focus();
 }, true);
 
 document.addEventListener('input', event => {
   if (!entries(event.target)) return;
-  // A choice of several is said once, under all of them.
   for (const field of event.target.form.elements) if (field.id && field.name === event.target.name) unsay(field);
 });
 

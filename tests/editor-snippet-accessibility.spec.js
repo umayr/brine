@@ -6,6 +6,7 @@ for (const path of ['/stacks/homepage/edit', '/stacks/new']) {
     await page.setViewportSize({ width: 390, height: 850 });
     await page.route('**/api/recipes/*', route => route.fulfill({ json: { body: '// fixture snippet' } }));
     await page.goto(new URL(path, baseURL).href);
+    if (path === '/stacks/new') await page.getByRole('button', { name: 'Write Pkl' }).click();
     await page.getByRole('button', { name: 'Insert block' }).click();
     const insert = page.getByRole('button', { name: 'Insert PostgreSQL Database at cursor' });
     await expect(insert).toBeVisible();

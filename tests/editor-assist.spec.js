@@ -285,6 +285,7 @@ test('New stack has suggestions and quick checks in its Pkl files, and sends no 
   const posted = [];
   page.on('request', request => { if (request.method() === 'POST') posted.push(request.url()); });
   await page.goto(new URL('/stacks/new', base()).href);
+  await page.getByRole('button', { name: 'Write Pkl' }).click();
   const editor = page.locator('.cm-content').first();
   await expect(editor).toBeVisible();
   await editor.click();

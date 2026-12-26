@@ -60,10 +60,13 @@ test.beforeAll(async ({ browser }) => {
   await expect(page.getByText(repo).first()).toBeVisible();
   for (const [theme, width] of variants) {
     const name = `newer-${theme}-${width}`;
-    await page.goto(`${base}/catalog`);
-    await page.getByRole('link', { name: /^Use Notes from / }).click();
-    await page.getByLabel('Stack name').fill(name);
-    await page.getByRole('button', { name: 'Create stack' }).click();
+    await page.goto(`${base}/stacks/new`);
+    // An app that is not Brine's says so before it is opened, and in its form.
+    await page.getByRole('button', { name: /^Notes from / }).click();
+    await expect(page.getByText(/^From .*, not from Brine$/)).toBeVisible();
+    await page.getByRole('button', { name: 'Name, port' }).click();
+    await page.locator('#new-apps').getByLabel('Name', { exact: true }).fill(name);
+    await page.getByRole('button', { name: 'Create and plan' }).click();
     await page.waitForURL(`**/stacks/${name}`);
     // The person's own edit, of the line the app changes too.
     const csrf = await page.locator('meta[name=csrf-token]').getAttribute('content');
@@ -119,17 +122,17 @@ for (const [theme, width] of variants) {
     expect(await overflow(page)).toBeLessThanOrEqual(0);
 
     // An edit by hand is shown before it can be accepted.
-    await page.locator('.recipe-edit > summary').press('Enter');
+    await page.getByRole('button', { name: 'Edit the file by hand' }).press('Enter');
     const file = page.getByLabel('The file as it will be saved');
     await file.focus();
     await file.press('ControlOrMeta+End');
     await page.keyboard.type('// by hand\n');
-    await page.getByRole('button', { name: 'Accept' }).press('Enter');
+    await page.getByRole('button', { name: 'Accept', exact: true }).press('Enter');
     await expect(page.locator('#recipe-note')).toContainText('This is the difference with your edits');
     await expect(page.locator('.ui-diff-src')).toContainText('// by hand');
     await shot('review');
 
-    await page.getByRole('button', { name: 'Accept' }).press('Enter');
+    await page.getByRole('button', { name: 'Accept', exact: true }).press('Enter');
     await page.waitForURL(`**/stacks/${name}`);
     await details();
     await expect(page.locator('#stack-details')).toHaveAttribute('open', '');
