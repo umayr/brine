@@ -1,0 +1,160 @@
+const { test, expect } = require('@playwright/test');
+const { spawn, execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { testPort, testURL } = require('./helpers/ports.cjs');
+
+// A real Brine started with no option that switches a feature on or off.
+const base = testURL(292);
+const password = 'fixture-only-not-a-secret';
+test.use({ actionTimeout: 8000, navigationTimeout: 15000 });
+const pages = { webhooks: 'webhooks', 'metrics-history': 'metrics-history', backup: 'backup', metrics: 'general', console: 'general' };
+// The change of each that asks for the password.
+const asks = { webhooks: false, backup: false, metrics: true, console: true };
+
+let dir, bin, brine;
+
+async function start() {
+  brine = spawn(bin, ['--port', String(testPort(292)), '--data-dir', path.join(dir, 'data'), '--secrets-dir', path.join(dir, 'secrets'),
+    '--engine-socket', `unix://${dir}/no-engine.sock`], { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, BRINE_AUTH_PASSWORD: password } });
+  await expect.poll(() => fetch(base + '/api/health').then(r => r.ok, () => false), { timeout: 30000 }).toBe(true);
+}
+
+async function stop() {
+  if (!brine || brine.exitCode !== null) return;
+  const gone = new Promise(resolve => brine.once('exit', resolve));
+  brine.kill('SIGTERM');
+  await gone;
+}
+
+async function signIn(page) {
+  await page.goto(`${base}/login`);
+  await page.getByLabel('Username', { exact: true }).fill('admin');
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.waitForURL(url => !url.pathname.startsWith('/login'));
+}
+
+const box = (page, name) => page.locator(`#switch-${name}`);
+const secret = (page, name) => page.locator(`#switch-${name}-password`);
+
+// turn sets a switch with the keyboard alone.
+async function turn(page, name, on) {
+  await page.goto(`${base}/settings/${pages[name]}`);
+  await expect(box(page, name)).toBeChecked({ checked: !on });
+  if (name in asks) await expect(secret(page, name)).toBeHidden();
+  await box(page, name).focus();
+  await page.keyboard.press('Space');
+  if (name in asks) {
+    if (asks[name] === on) {
+      await expect(secret(page, name)).toBeVisible();
+      await secret(page, name).focus();
+      await page.keyboard.type(password);
+    } else {
+      await expect(secret(page, name)).toBeHidden();
+    }
+  }
+  await page.locator('form.set-switch').filter({ has: box(page, name) }).locator('button[type="submit"]').focus();
+  await page.keyboard.press('Enter');
+  await page.waitForURL(`**/settings/${pages[name]}?saved=${name}`);
+  await expect(box(page, name)).toBeChecked({ checked: on });
+  await expect(page.locator('main')).toContainText('Saved.');
+}
+
+test.beforeAll(async () => {
+  test.setTimeout(180000);
+  // Without links: Brine keeps no sign-in behind one.
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'brine-switches-')));
+  bin = path.join(dir, 'brine');
+  execFileSync('go', ['build', '-o', bin, './cmd/brine'], { cwd: path.resolve(__dirname, '..'), stdio: 'inherit' });
+});
+
+test.afterAll(async () => {
+  await stop();
+  if (dir) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('each feature is switched off and on at once, and stays so', async ({ page }) => {
+  test.setTimeout(120000);
+  await start();
+  await signIn(page);
+  // The status of an address for this session, or none for the metrics page.
+  const status = address => page.request.get(base + address).then(r => r.status());
+
+  // Webhooks, history and backup are on from the start.
+  await turn(page, 'webhooks', false);
+  await expect(page.locator('#hooks-view')).toHaveCount(0);
+  await page.goto(`${base}/settings/alerts`);
+  await page.getByRole('link', { name: 'Switch on in Webhooks' }).press('Enter');
+  await page.waitForURL('**/settings/webhooks');
+  await turn(page, 'webhooks', true);
+  await expect(page.locator('#hooks-view')).toBeVisible();
+
+  await page.goto(`${base}/settings/metrics-history`);
+  await expect(page.locator('#metrics-history-keep')).toHaveCount(1);
+  await turn(page, 'metrics-history', false);
+  await expect(page.locator('#metrics-history-keep')).toHaveCount(0);
+  await expect(page.locator('#metrics-history-size')).toBeVisible();
+  await turn(page, 'metrics-history', true);
+  await expect(page.locator('#metrics-history-stopped')).toHaveCount(0);
+
+  const now = page.getByRole('button', { name: 'Back up now', exact: true });
+  await page.goto(`${base}/settings/backup`);
+  await expect(page.locator('main')).toContainText("On the same disk as Brine's data.");
+  await expect(page.locator('.ui-rows')).toContainText('Every day');
+  await expect(page.locator('.ui-rows')).toContainText('7 snapshots');
+  // The first is taken at the start.
+  await expect(async () => {
+    await page.reload();
+    await expect(page.locator('tbody tr')).not.toHaveCount(0, { timeout: 500 });
+  }).toPass();
+  await turn(page, 'backup', false);
+  await expect(now).toHaveCount(0);
+  await expect(page.locator('tbody tr')).not.toHaveCount(0);
+  await turn(page, 'backup', true);
+  await expect(now).toBeVisible();
+
+  // The schedule: less often asks for the password, more often does not.
+  await page.locator('.set-schedule > summary').press('Enter');
+  await page.locator('#backup-every').selectOption({ label: 'Every 7 days' });
+  await page.locator('#backup-keep').fill('3');
+  await secret(page, 'backup').fill(password);
+  await page.locator('#backup-keep').press('Enter');
+  await page.waitForURL('**?saved=backup');
+  await expect(page.locator('.ui-rows')).toContainText('Every 7 days');
+  await expect(page.locator('.ui-rows')).toContainText('3 snapshots');
+
+  expect(await status('/metrics')).toBe(404);
+  await turn(page, 'metrics', true);
+  expect(await status('/metrics')).toBe(200);
+  await turn(page, 'metrics', false);
+  expect(await status('/metrics')).toBe(404);
+
+  await turn(page, 'console', true);
+  await turn(page, 'console', false);
+
+  // Each away from its default, then a restart.
+  for (const [name, on] of [['webhooks', false], ['metrics-history', false], ['backup', false], ['metrics', true], ['console', true]]) {
+    await turn(page, name, on);
+  }
+  await stop();
+  await start();
+  await signIn(page);
+  for (const [name, on] of [['webhooks', false], ['metrics-history', false], ['backup', false], ['metrics', true], ['console', true]]) {
+    await page.goto(`${base}/settings/${pages[name]}`);
+    await expect(box(page, name)).toBeChecked({ checked: on });
+  }
+  expect(await status('/metrics')).toBe(200);
+
+  // Narrow, in both themes, nothing is cut off at the side.
+  await page.setViewportSize({ width: 390, height: 800 });
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme });
+    for (const name of ['general', 'webhooks', 'metrics-history', 'backup', 'alerts', 'reliability']) {
+      await page.goto(`${base}/settings/${name}`);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${name}, ${scheme}`).toBeLessThanOrEqual(0);
+      if (process.env.BRINE_SWITCH_SHOTS) await page.screenshot({ path: path.join(process.env.BRINE_SWITCH_SHOTS, `${name}-${scheme}.png`), fullPage: true });
+    }
+  }
+});
