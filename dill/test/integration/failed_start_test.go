@@ -39,14 +39,14 @@ name = "%s"
 ["good"] {
  image = "docker.io/library/busybox:1.36"
  restart = "no"
- command { "sleep"; "300" }
+ stopGracePeriod = 1.s; command { "sleep"; "300" }
 }
 ["bad"] {
  image = "docker.io/library/busybox:1.36"
  restart = "no"
  dependsOn { ["good"] {} }
  ports { ["web"] { target = 8080; published = %s; hostIp = "127.0.0.1" } }
- command { "sleep"; "300" }
+ stopGracePeriod = 1.s; command { "sleep"; "300" }
 }
  }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine, port)

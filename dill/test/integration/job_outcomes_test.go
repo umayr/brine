@@ -31,11 +31,11 @@ name = %q
  ["init"] { image = "docker.io/library/busybox:1.36"; trigger = "manual"; dependsOn { "db" }; %s }
  }
  services {
- ["db"] { image = "docker.io/library/busybox:1.36"; restart = "no"; command { "sleep"; "300" } }
+ ["db"] { image = "docker.io/library/busybox:1.36"; restart = "no"; stopGracePeriod = 1.s; command { "sleep"; "300" } }
  ["app"] {
    image = "docker.io/library/busybox:1.36"
    restart = "no"
-   command { "sleep"; "300" }
+   stopGracePeriod = 1.s; command { "sleep"; "300" }
    dependsOn { ["db"] {} }
    hooks { beforeUp { ["init"] {} } }
  }

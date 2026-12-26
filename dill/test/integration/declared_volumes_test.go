@@ -23,7 +23,7 @@ func TestDeclaredVolumeOwnershipRealEngine(t *testing.T) {
 	body := fmt.Sprintf(`amends %q
 name = %q; engine = %q
  volumes { ["database"] { ownership = "external"; engineName = %q }; ["cache"] { ownership = "managed"; labels { ["testcase"] = "declared" } } }
- services { ["app"] { image = "docker.io/library/busybox:1.36"; restart = "no"; command { "sleep"; "300" }; mounts { ["/db"] { volume = "database" }; ["/cache"] { volume = "cache" } } } }`, filepath.Join(root, "dill.pkl"), stack, env.engine, ext)
+ services { ["app"] { image = "docker.io/library/busybox:1.36"; restart = "no"; stopGracePeriod = 1.s; command { "sleep"; "300" }; mounts { ["/db"] { volume = "database" }; ["/cache"] { volume = "cache" } } } }`, filepath.Join(root, "dill.pkl"), stack, env.engine, ext)
 	if err := os.WriteFile(file, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}

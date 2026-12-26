@@ -123,7 +123,9 @@ async function main() {
     page.off('request', listener);
     const outcome = await record.textContent();
     const failed = await record.getAttribute('data-level') === 'wrong';
-    const keptNetwork = /network[^\n]*\bkept\b/i.test(outcome);
+    // Read cell by cell: as text a row's cells run into one word.
+    const keptNetwork = await record.locator('tbody tr', { has: page.locator('td', { hasText: /^network / }) })
+      .locator('td', { hasText: /^kept/ }).count() > 0;
     assert.equal(docker('ps', '-aq', '--filter', `id=${ids[0]}`), '', `${action} service container retained: ${outcome.slice(-2000)}`);
     assert.ok(dockerMaybe('volume', 'inspect', volume), 'volume not retained');
     if (index) {

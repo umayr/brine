@@ -41,7 +41,7 @@ services {
   ["app"] {
     hooks { beforeDown { "bye" } }
     image = "docker.io/library/busybox:1.36"
-    restart = "no"; command { "sleep"; "300" }
+    restart = "no"; stopGracePeriod = 1.s; command { "sleep"; "300" }
     secrets { ["api"] { uid = %d; gid = %d } }
   }
 }

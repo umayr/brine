@@ -61,7 +61,7 @@ def deploy(case):
     s.ok("restart")
     s.expect(1)
     ensure(s.checksums() == data, "the data survives a restart")
-    ensure("Succeeded" in s.history(), "History records the deploy", s.history()[:500])
+    ensure(s.succeeded_in_history(), "History records the deploy", s.history()[:500])
 
 
 def update(case):
@@ -149,10 +149,12 @@ def goback(case):
     at_second = s.checksums()
 
     plan = s.plan(goback=first["request"])
-    offer = re.search(r'data-host-restore-offer="app"><input[^>]*data-restore="([^"]*)"', plan["html"])
+    # The offer's box holds the form fields that ticking it sends.
+    offer = re.search(r'data-host-restore-offer="app"><input[^>]*data-set=\'([^\']*)\'', plan["html"])
     ensure(offer, "go back offers the matching restore", plan["text"][:600])
     ensure("not data" in plan["text"], "without it, the review says data stays", plan["text"][:600])
-    restore = html.unescape(offer.group(1))
+    restore = json.loads(html.unescape(offer.group(1)))["restore"]
+    ensure(restore, "the offer names what it restores", offer.group(1))
     plan = s.plan(goback=first["request"], restore=restore)
     ensure("Restore app from the snapshot" in plan["text"], "the ticked review says data is restored", plan["text"][:600])
     s.refused(plan, "stack's name", confirm=False)
@@ -614,7 +616,7 @@ def shared(case):
     for s in (here, there, alone):
         s.ok()
         plan = s.plan()
-        ensure("Nothing to apply" in plan["text"], "a second plan changes nothing", plan["text"][:600])
+        ensure("data-host-nothing" in plan["html"], "a second plan changes nothing", plan["text"][:600])
         ensure(("1 file" in plan["text"] and "../shared/web.pkl" in plan["text"]) == (s is not alone), "the plan names what the recipe imports", plan["text"][:600])
     ensure(zones() == ["America/Toronto"] * 2, "both use the shared file", zones())
     before = started(alone)
@@ -624,10 +626,10 @@ def shared(case):
     ensure(status == 200 and sorted(json.loads(body)["moved"]) == sorted([here.name, there.name]), "the two that import it change", (status, body))
     for s in (here, there):
         plan = s.plan()
-        ensure("Nothing to apply" not in plan["text"] and "env.TZ" in plan["text"], "the plan has the change", plan["text"][:900])
+        ensure("data-host-nothing" not in plan["html"] and "env.TZ" in plan["text"], "the plan has the change", plan["text"][:900])
         s.ok()
-        ensure("Nothing to apply" in s.plan()["text"], "and then nothing is left to change")
-    ensure("Nothing to apply" in alone.plan()["text"] and started(alone) == before, "the other stack is as it was")
+        ensure("data-host-nothing" in s.plan()["html"], "and then nothing is left to change")
+    ensure("data-host-nothing" in alone.plan()["html"] and started(alone) == before, "the other stack is as it was")
     ensure(zones() == ["America/Halifax"] * 2, "both use the new file", zones())
 
     commit({"there/compose.pkl": recipe_of(there, f'{{ image = read("../shared/token.txt").text }}')})
@@ -778,7 +780,7 @@ def upgrade(case):
         wait_for(host.connected, 120, "the released agent to connect to the new Brine", every=2)
     for s, data, container in stacks:
         ensure(brine.api("GET", f"/api/stacks/{s.name}")[0] == 200, "the stack is still there")
-        ensure("Succeeded" in s.history(), "its history is still there", s.history()[:500])
+        ensure(s.succeeded_in_history(), "its history is still there", s.history()[:500])
         ensure(s.engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}") == container,
                "upgrading Brine recreated nothing")
         ensure(s.checksums() == data, "upgrading Brine changed no data")

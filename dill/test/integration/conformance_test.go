@@ -38,18 +38,29 @@ func engineSnapshot(t *testing.T, engine string) string {
 	} {
 		ids := strings.Fields(runEngine(t, engine, resource.list...))
 		sort.Strings(ids)
-		for _, id := range ids {
-			args := []string{resource.kind, "inspect", id}
-			if resource.kind == "container" {
-				args = []string{"inspect", "--format", "{{.Id}}|{{.State.Status}}|{{.State.StartedAt}}|{{json .Config.Labels}}", id}
+		// One command for all of a kind: a snapshot is taken for every case,
+		// and starting the program for every image made most of its time.
+		var all []string
+		switch resource.kind {
+		case "network": // one at a time, for Podman's below
+			for _, id := range ids {
+				state := runEngine(t, engine, "network", "inspect", id)
+				// Podman synthesizes its built-in network on every read, with a
+				// new creation time each time.
+				if strings.Contains(state, `"name": "podman",`) {
+					state = createdField.ReplaceAllString(state, "")
+				}
+				rows = append(rows, resource.kind+"|"+id+"|"+state)
 			}
-			state := runEngine(t, engine, args...)
-			// Podman synthesizes its built-in network on every read, with a new
-			// creation time each time.
-			if resource.kind == "network" && strings.Contains(state, `"name": "podman",`) {
-				state = createdField.ReplaceAllString(state, "")
-			}
-			rows = append(rows, resource.kind+"|"+id+"|"+state)
+			continue
+		case "container":
+			all = []string{"inspect", "--format", "{{.Id}}|{{.State.Status}}|{{.State.StartedAt}}|{{json .Config.Labels}}"}
+		default:
+			all = []string{resource.kind, "inspect"}
+		}
+		rows = append(rows, resource.kind+"|"+strings.Join(ids, " "))
+		if len(ids) > 0 {
+			rows = append(rows, resource.kind+"|state|"+runEngine(t, engine, append(all, ids...)...))
 		}
 	}
 	sort.Strings(rows)
@@ -108,14 +119,14 @@ services {
   ["app"] {
     image = "docker.io/library/busybox:1.36"
     restart = "no"
-    command { "sleep"; "301" }
+    stopGracePeriod = 1.s; command { "sleep"; "301" }
 %s
   }
   ["fresh"] {
     image = %q
     restart = "no"
     pullPolicy = %q
-    command { "sleep"; "300" }
+    stopGracePeriod = 1.s; command { "sleep"; "300" }
     mounts { ["/data"] { volume = "new" } }
     networks { ["newnet"] {} }
   }
@@ -130,7 +141,7 @@ const stuckCommand = `command = new Listing { "sleep"; "900" }`
 // preflightCases lists every failure Dill promises to report before it changes
 // anything.
 func preflightCases(stack string) []preflightCase {
-	busybox := `image = "docker.io/library/busybox:1.36"; command { "sleep"; "300" }`
+	busybox := `image = "docker.io/library/busybox:1.36"; stopGracePeriod = 1.s; command { "sleep"; "300" }`
 	service := func(name, fields string) string {
 		return fmt.Sprintf("    [%q] {\n      %s\n      %s\n    }", name, busybox, fields)
 	}
@@ -236,8 +247,8 @@ name = %q
 engine = %q
 jobs { ["stuck"] { image = "docker.io/library/busybox:1.36"; %s } }
 services {
-  ["app"] { image = "docker.io/library/busybox:1.36"; restart = "no"; command { "sleep"; "300" } }
-  ["extra"] { image = "docker.io/library/busybox:1.36"; restart = "no"; command { "sleep"; "300" } }
+  ["app"] { image = "docker.io/library/busybox:1.36"; restart = "no"; stopGracePeriod = 1.s; command { "sleep"; "300" } }
+  ["extra"] { image = "docker.io/library/busybox:1.36"; restart = "no"; stopGracePeriod = 1.s; command { "sleep"; "300" } }
 }
 `, filepath.ToSlash(filepath.Join(root, "dill.pkl")), stack, env.engine, stuckCommand)
 	write := func(body string) {

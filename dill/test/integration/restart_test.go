@@ -136,7 +136,7 @@ services {
   ["app"] {
     image = "docker.io/library/busybox:1.36"
     restart = "no"
-    command { "sleep"; "300" }
+    stopGracePeriod = 1.s; command { "sleep"; "300" }
     dependsOn { ["prep"] { condition = "completed" } }
   }
 }

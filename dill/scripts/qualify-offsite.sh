@@ -7,7 +7,9 @@ cd "$(dirname "$0")/../.."
 [[ ${BRINE_DISPOSABLE_ENGINE:-} == yes || ( ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ) ]] || exit 2
 case ${1:-} in
 docker) socket=DOCKER_HOST=unix:///var/run/docker.sock ;;
-podman) sudo systemctl start podman.socket && socket=PODMAN_SOCKET=unix:///run/podman/podman.sock ;;
+podman) # The system's service, unless the caller serves its own.
+  [[ -n ${PODMAN_SOCKET:-} ]] || { sudo systemctl start podman.socket && PODMAN_SOCKET=unix:///run/podman/podman.sock; }
+  socket=PODMAN_SOCKET=$PODMAN_SOCKET ;;
 *) exit 2 ;;
 esac
 d=$(mktemp -d)

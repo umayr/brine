@@ -39,7 +39,7 @@ func TestCutoverReportRealEngine(t *testing.T) {
 		body := fmt.Sprintf(`amends %q
 name = %q; engine = %q
 volumes { ["data"] %s }
-services { ["app"] { image = %q; restart = "no"; command { "sleep"; "300" }; mounts { ["/data"] { volume = "data" } } } }
+services { ["app"] { image = %q; restart = "no"; stopGracePeriod = 1.s; command { "sleep"; "300" }; mounts { ["/data"] { volume = "data" } } } }
 `, filepath.Join(root, "dill.pkl"), stack, env.engine, volume, image)
 		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
 			t.Fatal(err)

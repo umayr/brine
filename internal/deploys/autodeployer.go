@@ -123,13 +123,12 @@ func (g *AutoDeployer) Poll(ctx context.Context) {
 		delete(g.owed, st.Name)
 		g.due[st.Name] = now.Add(gitPollInterval(st.Git))
 		g.running[st.Name] = make(chan struct{})
-		g.workers.Add(1)
-		go func() {
+		g.workers.Go(func() {
 			out, err := g.pass(ctx, st.Name)
 			if owed && g.foundBusy(out, err) {
 				g.Owe(st.Name)
 			}
-		}()
+		})
 	}
 	// A stack that turned auto-deploy off, or is gone, starts afresh when it
 	// turns it on, and its pages show no earlier pass.
@@ -153,9 +152,9 @@ func (g *AutoDeployer) Poll(ctx context.Context) {
 	}
 }
 
-// pass runs one stack's auto-deploy; the caller marked it running.
+// pass runs one stack's auto-deploy; the caller marked it running, and counts it
+// in workers until it has also noted a push that is still owed.
 func (g *AutoDeployer) pass(ctx context.Context, name string) (out AutoDeployResult, err error) {
-	defer g.workers.Done()
 	out, err = g.deploy(ctx, name)
 	// Told once the lock is free: it reads the stack and writes the store.
 	defer func() {
@@ -268,6 +267,7 @@ func (g *AutoDeployer) Now(ctx context.Context, name string) (AutoDeployResult, 
 		if busy == nil {
 			g.running[name] = make(chan struct{})
 			g.workers.Add(1)
+			defer g.workers.Done()
 			delete(g.owed, name)
 			g.mu.Unlock()
 			out, err := g.pass(ctx, name)

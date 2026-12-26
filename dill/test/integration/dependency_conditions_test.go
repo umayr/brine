@@ -41,7 +41,7 @@ name = %q
  engine = %q
  services {
  ["migration"] { restart = "no"; command = new Listing { "sh"; "-c"; "exit %d" } }
- ["app"] { command = new Listing { "sleep"; "300" } }
+ ["app"] { stopGracePeriod = 1.s; command = new Listing { "sleep"; "300" } }
  }`, stack, env.engine, exit)
 		if err := os.WriteFile(cfg, []byte(s), 0600); err != nil {
 			t.Fatal(err)

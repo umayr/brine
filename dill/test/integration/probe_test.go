@@ -48,11 +48,11 @@ engine = %q
 services {
   ["dep"] {
     image = "docker.io/library/busybox:1.36"
-    restart = "no"; command { "sleep"; "300" }
+    restart = "no"; stopGracePeriod = 1.s; command { "sleep"; "300" }
     %s
   }
   ["app"] {
-    command = new Listing { "sleep"; "300" }
+    stopGracePeriod = 1.s; command = new Listing { "sleep"; "300" }
     dependsOn { ["dep"] {} }
     %s
   }
