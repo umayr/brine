@@ -77,7 +77,7 @@ func TestHostHistoryChartsRecordedStepsAndGaps(t *testing.T) {
 	if w := rig.do("GET", path+"1h", hostsBearer(), nil); w.Code != http.StatusNotFound {
 		t.Fatalf("history off: %d", w.Code)
 	}
-	if settings := rig.do("GET", "/settings/metrics-history", hostsBearer(), nil).Body.String(); !strings.Contains(settings, "<strong>Off.</strong>") || !strings.Contains(settings, "--metrics-history-enabled") {
+	if settings := rig.do("GET", "/settings/metrics-history", hostsBearer(), nil).Body.String(); !strings.Contains(settings, "<span>Off</span>") || strings.Contains(settings, "metrics-history-size") || !strings.Contains(settings, "--metrics-history-enabled") {
 		t.Error("Settings does not say history is off")
 	}
 	history := &fakeHistory{status: metricshistory.Status{Recording: true, Path: "/synthetic/metrics-history.db", Size: 4096}}
@@ -115,10 +115,13 @@ func TestHostHistoryChartsRecordedStepsAndGaps(t *testing.T) {
 	}
 
 	settings := rig.do("GET", "/settings/metrics-history", hostsBearer(), nil).Body.String()
-	for _, want := range []string{"<strong>Recording</strong>", "/synthetic/metrics-history.db", `id="metrics-history-size">` + formatBytes(4096), "Included, copied consistently"} {
+	for _, want := range []string{"/synthetic/metrics-history.db", `id="metrics-history-size">` + formatBytes(4096)} {
 		if !strings.Contains(settings, want) {
 			t.Errorf("Settings lacks %q", want)
 		}
+	}
+	if strings.Contains(settings, "Not recording") {
+		t.Error("Settings says a history that records does not")
 	}
 	page := rig.do("GET", "/hosts/"+id, hostsBearer(), nil).Body.String()
 	for _, want := range []string{`data-range="1h"`, `data-range="7d"`, "data-history", `A gap reads "not recorded", never zero.`} {

@@ -133,7 +133,7 @@ func TestTheRegistriesPageSaysWhereALoginIsNotUsed(t *testing.T) {
 		{ID: "h3", Name: "silent"},
 	}
 	page := r.do("GET", "/settings/registries", r.session, nil).Body.String()
-	for _, want := range []string{"registry.example.com", "Not used on edge:", "not used to pull on spare:"} {
+	for _, want := range []string{"registry.example.com", "Not used on edge", "Docker Hub login not used on spare"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("no %q: %s", want, page)
 		}

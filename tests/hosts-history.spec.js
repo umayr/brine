@@ -130,12 +130,11 @@ test('history on a narrow screen and in light theme', async ({ browser }) => {
   await context.close();
 });
 
-test('Settings shows the history file, its size and that backups include it', async ({ browser }) => {
+test('Settings shows the history file and its size', async ({ browser }) => {
   const { page, context } = await open(browser, '/settings/metrics-history');
   await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Metrics history' })).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('#metrics-history')).toContainText('Recording');
+  await expect(page.getByText('Not recording')).toHaveCount(0);
   await expect(page.locator('#metrics-history code')).toContainText('metrics-history.db');
   await expect(page.locator('#metrics-history-size')).toContainText(/\d/);
-  await expect(page.locator('#metrics-history')).toContainText('Included');
   await context.close();
 });

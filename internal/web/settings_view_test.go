@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 func TestLiveUpdatesPageUsesSwitchAndHidableInterval(t *testing.T) {
@@ -34,7 +36,7 @@ func TestLiveUpdatesPageUsesSwitchAndHidableInterval(t *testing.T) {
 
 func TestWebhooksPageLoadsNoSeparateStylesheet(t *testing.T) {
 	router := chi.NewRouter()
-	newHandler(t, Deps{Engine: "podman"}).Mount(router)
+	newHandler(t, Deps{Engine: "podman", Webhooks: &webhooks.Service{}}).Mount(router)
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/settings/webhooks", nil))
 	if response.Code != http.StatusOK {
