@@ -32,12 +32,12 @@ import (
 
 var (
 	// ErrReadOnlyHost is a change asked of a host that only lets Brine read.
-	ErrReadOnlyHost = errors.New("this host's agent is read-only; nothing was sent")
+	ErrReadOnlyHost = NewNotSent("this host's agent is read-only")
 	// ErrImageSelection is a removal that names nothing or too much.
-	ErrImageSelection = errors.New("choose between 1 and 500 images")
+	ErrImageSelection = NewNotSent("choose between 1 and 500 images")
 	// ErrReviewGone is a removal whose review was used, has ended or is of
 	// another host.
-	ErrReviewGone = errors.New("that list is no longer current; look at the disk usage again")
+	ErrReviewGone = NewNotSent("that list is no longer current; look at the disk usage again")
 )
 
 // strayRecords are deploy records of a stack Brine does not have and did not

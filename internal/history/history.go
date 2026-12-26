@@ -13,7 +13,6 @@ package history
 
 import (
 	"archive/tar"
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -89,13 +88,6 @@ type Version struct {
 	// Changed is how many files differ from the version before it, and of the first
 	// one how many it has. Only List sets it.
 	Changed int `json:"-"`
-}
-
-// Change is a file that differs between two versions, in content or in being
-// executable.
-type Change struct {
-	Path string
-	Kind string // added, changed or removed
 }
 
 // History keeps the versions of every stack.
@@ -215,25 +207,6 @@ func (h *History) Read(ctx context.Context, stack *store.Stack, number int) (v V
 		return err
 	})
 	return v, files, err
-}
-
-// Compare lists the files that differ, by name.
-func Compare(before, after map[string]File) []Change {
-	var changes []Change
-	for name, b := range before {
-		if a, ok := after[name]; !ok {
-			changes = append(changes, Change{name, "removed"})
-		} else if a.Executable != b.Executable || !bytes.Equal(a.Content, b.Content) {
-			changes = append(changes, Change{name, "changed"})
-		}
-	}
-	for name := range after {
-		if _, ok := before[name]; !ok {
-			changes = append(changes, Change{name, "added"})
-		}
-	}
-	slices.SortFunc(changes, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
-	return changes
 }
 
 // Clear removes every version but the newest, and their content from the disk.
