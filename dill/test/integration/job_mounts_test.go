@@ -150,12 +150,10 @@ func TestJobOnlyVolumeIsTheStacks(t *testing.T) {
 	volume := s.stack + "_backups"
 	s.write(t, `volumes { ["backups"] = new Volume {} }`, `   ["seed"] {
      image = "docker.io/library/busybox:1.36"
-     restart = "no"
      command { "true" }
    }
    ["backup"] {
      image = "docker.io/library/busybox:1.36"
-     restart = "no"
      trigger = "manual"
      command { "sh"; "-c"; "date > /backups/last" }
      mounts { ["/backups"] { volume = "backups" } }

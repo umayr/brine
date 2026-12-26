@@ -67,7 +67,7 @@ services {
     image = "docker.io/library/busybox:1.36"
     restart = "no"
     command { "sh"; "-c"; "trap 'exit 0' TERM; while true; do sleep 1; done" }
-    networks = new Mapping {
+    networks = new {
       %s
     }
   }

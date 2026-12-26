@@ -59,7 +59,7 @@ func TestHostApplySnapshotImages(t *testing.T) {
 		images = append(images, version(n))
 	}
 	use := func(image string) host.Request {
-		return f.use(image, strings.Replace(restoreData, "save =", "keep { count = 3 }; save =", 1))
+		return f.use(image, strings.Replace(restoreData, "save {", "keep { count = 3 }; save {", 1))
 	}
 	id := func(name string) string {
 		t.Helper()

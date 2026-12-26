@@ -21,7 +21,7 @@ func (f *applyFixture) names() string {
 func TestHostApplyRollback(t *testing.T) {
 	f, proxy := proxied(t)
 	recipe := func(health string) {
-		check := `healthcheck { test { "` + health + `" }; interval = 1.s; timeout = 5.s; retries = 2 }`
+		check := `healthcheck { test { "` + health + `" }; interval = 1.s; timeout = 5.s; startPeriod = null; retries = 2 }`
 		f.recipe(map[string]string{
 			"db":  sleeper(""),
 			"web": sleeper(check + ` dependsOn { ["db"] {} }`),

@@ -817,7 +817,7 @@ func TestHostApplyStartUnhealthy(t *testing.T) {
 	f := newApplyFixture(t)
 	// The first run makes the marker the check looks for, a later one removes it.
 	command := `command { "sh"; "-c"; "if [ -e /seen ]; then rm -f /ok; else touch /seen /ok; fi; trap 'exit 0' TERM; while true; do sleep 1; done" }`
-	f.recipe(map[string]string{"web": `image = "` + applyImage + `"; pullPolicy = "missing"; ` + command + `; environment { ["K"] = read("env:VALUE") }; healthcheck { test { "test"; "-f"; "/ok" }; interval = 1.s; retries = 2 }`})
+	f.recipe(map[string]string{"web": `image = "` + applyImage + `"; pullPolicy = "missing"; ` + command + `; environment { ["K"] = read("env:VALUE") }; healthcheck { test { "test"; "-f"; "/ok" }; interval = 1.s; startPeriod = null; retries = 2 }`})
 	web := serviceResult(f.up(t), "web").ContainerID
 	stop := f.removal(host.Stop, true)
 	if res, err := f.apply(stop, f.plan(stop)); err != nil || res.Outcome != host.OutcomeSucceeded {

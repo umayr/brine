@@ -41,7 +41,7 @@ func TestHostApplySteps(t *testing.T) {
 	}
 	const stays = "echo boot $K; trap 'exit 0' TERM; while true; do sleep 1; done"
 	health := func(argv string) string {
-		return `healthcheck { test { "` + argv + `" }; interval = 1.s; timeout = 5.s; retries = 2 }`
+		return `healthcheck { test { "` + argv + `" }; interval = 1.s; timeout = 5.s; startPeriod = null; retries = 2 }`
 	}
 	up := func(web string) host.Result {
 		t.Helper()

@@ -24,7 +24,7 @@ func TestHostRollbackBoundFile(t *testing.T) {
 	// Each start notes the file it read in the data folder.
 	f.recipe(map[string]string{"web": `image = "` + applyImage + `"; pullPolicy = "missing"
   command { "sh"; "-c"; "cat /etc/app.conf >> /data/log; trap 'exit 0' TERM; while true; do sleep 1; done" }
-  healthcheck { test { "grep"; "-q"; "good"; "/etc/app.conf" }; interval = 1.s; timeout = 5.s; retries = 2 }
+  healthcheck { test { "grep"; "-q"; "good"; "/etc/app.conf" }; interval = 1.s; timeout = 5.s; startPeriod = null; retries = 2 }
   mounts { ["/etc/app.conf"] = new BindMount { source = "./app.conf"; readOnly = true }; ["/data"] = new BindMount { source = "./data" } }`})
 	project := func(body string) {
 		t.Helper()
