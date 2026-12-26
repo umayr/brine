@@ -12,7 +12,7 @@ same disk. To send it to another machine, use the
 ## The recipe
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.42.0#/dill.pkl"
+amends "dill:schema@0.43.0"
 
 config {
   services {
@@ -135,7 +135,6 @@ remove = List("sh", "-c", "cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && rm -f \
 - The service's own volumes are read-only to it, so keep copies elsewhere. On a
   share, add a [storage marker](stack-files.md#storage-markers), or an unmounted
   share looks like "already gone".
-- Needs `dill@0.32.0`+ in `amends`.
 
 **When:** after a successful deploy or update, at most 10 at a time; never after
 a failed or rolled-back one, a restore or Go back. The review lists them: untick

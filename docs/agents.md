@@ -54,7 +54,7 @@ Check it with `curl -fsS http://127.0.0.1:8080/api/health`. Then stop: the
 One folder per stack, holding `compose.pkl`:
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.42.0#/dill.pkl"
+amends "dill:schema@0.43.0"
 
 config {
   name = "notes"          // the stack's name in Brine

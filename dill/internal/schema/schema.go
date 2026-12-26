@@ -1,5 +1,6 @@
 // Package schema is Dill's schema: which versions of it a recipe may be written
-// for, and the package cache that gives Pkl the one inside this program for each.
+// for, and what gives Pkl the one inside this program for each: a package cache,
+// and a reader of the short names.
 package schema
 
 import (
@@ -41,17 +42,26 @@ func Version() string {
 }
 
 // URI is the schema that new recipes amend.
-func URI() string { return address + Version() + "#/dill.pkl" }
+func URI() string { return scheme + ":schema@" + Version() }
 
-// unreadable says why a recipe written for version cannot be read, or nothing.
-func unreadable(version string) string {
+// whyUnreadable says why a recipe written for version cannot be read, or nothing.
+func whyUnreadable(version string) string {
 	switch {
 	case older(version, Oldest):
-		return fmt.Sprintf("Written for Dill %s. This one reads %s and later: change the first line to dill@%s and check the plan.", short(version), short(Oldest), Version())
+		return fmt.Sprintf("Written for Dill %s. This one reads %s and later: change that to %s and check the plan.", short(version), short(Oldest), Version())
 	case release != "" && older(release, version):
 		return fmt.Sprintf("Written for Dill %s. This is %s: upgrade %s.", short(version), short(release), program)
 	}
 	return ""
+}
+
+// bundled is the version of the package that holds the schema itself. Nobody
+// names it: any other could be named in one file and not in the next.
+func bundled() string { return Version() + "-bundled" }
+
+// standIn is the text of a module that is the bundled file with nothing changed.
+func standIn(file string) string {
+	return fmt.Sprintf("amends %q\n", address+bundled()+"#/"+file)
 }
 
 func short(version string) string { return strings.TrimSuffix(version, ".0") }

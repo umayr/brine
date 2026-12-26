@@ -3,7 +3,7 @@
 A recipe is a Pkl file that amends Dill's schema and sets `config`. Dill reads `compose.pkl` unless `-f` names another file.
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.42.0#/dill.pkl"
+amends "dill:schema@0.43.0"
 
 config {
   name = "web"
@@ -17,17 +17,89 @@ config {
 }
 ```
 
-Unknown properties and duplicate keys are errors. Your module may have extra top-level properties (for variables), and Pkl loops and `read("env:NAME")` work. Omitted optional properties leave the engine or image default. Removing a property from a deployed service recreates its container. [`dill.pkl`](../dill.pkl) is the source of this page.
+Unknown properties and duplicate keys are errors. A recipe may have `local` values of its own at the top, and Pkl loops and `read("env:NAME")` work. Omitted optional properties leave the engine or image default. Removing a property from a deployed service recreates its container. [`dill.pkl`](../dill.pkl) is the source of this page.
 
 ## The version in the first line
 
-`dill@0.42.0` says which version of Dill the recipe was **written for**. Dill always reads it with the one schema inside the program; the package is never downloaded or taken from Pkl's cache.
+`dill:schema@0.43.0` is Dill's schema, and the version of Dill the recipe was **written for**. Dill always reads it with the one schema inside the program; nothing is downloaded or taken from Pkl's cache.
 
 - From **0.33.0** up to the program's own version: read, and a deployed stack stays as it is.
 - Newer: refused with "Written for Dill 0.45. This is 0.43: upgrade Dill."
-- Older: refused. Change the first line to the version it names, then check the plan.
+- Older: refused. Change it to the version the message names, then check the plan.
+- No version, or half of one: refused with the line to write.
 
-New settings work with an old first line, but only in a Dill that has them: raise the version when you use one. The package is still published for editors and for `pkl` without Dill.
+New settings work with an old version, but only in a Dill that has them: raise the version when you use one.
+
+`import "dill:restic@0.43.0" as restic` and `dill:rclone` are the ready-made [backup blocks](../../docs/offsite-backups.md). An import of a short name needs its `as`.
+
+The long address `package://pkg.ushd.ca/dill@0.43.0#/dill.pkl` means exactly the same, and changing one into the other changes nothing in a deployed stack. Only Dill (0.43 or later) and Brine know the short names. For other editors and for `pkl` without Dill, write the long address: that package is published.
+
+## Files that recipes share
+
+Files written for different versions, by short name or long address, work together: all get the same schema. Every version that the recipe or a file it imports names must be one this Dill reads, also in an import that nothing uses.
+
+**Pieces to import**: values, functions and types. Such a file belongs to the recipe that imports it, so it may leave the version out.
+
+```pkl
+// shared/web.pkl
+import "dill:schema" as dill
+
+health: dill.HealthCheck = new {
+  test = new dill.ShellTest { script = "wget -q -O /dev/null http://127.0.0.1/ || exit 1" }
+}
+
+function app(image_: String, port: Int): dill.Service = new {
+  image = image_
+  restart = "unless-stopped"
+  healthcheck = health
+  ports { new { target = 80; published = port } }
+}
+```
+
+```pkl
+// blog/compose.pkl
+amends "dill:schema@0.43.0"
+import "../shared/web.pkl"
+
+config {
+  name = "blog"
+  services { ["web"] = web.app("nginx:alpine", 8080) }
+}
+```
+
+**A template to amend**: a recipe with parts left to fill in. It names the version, and what amends it does not.
+
+```pkl
+// shared/site.pkl
+amends "dill:schema@0.43.0"
+
+config {
+  services {
+    ["web"] {
+      image = "nginx:alpine"
+      restart = "unless-stopped"
+      memLimit = 128.mib
+    }
+  }
+}
+```
+
+```pkl
+// shop/compose.pkl
+amends "../shared/site.pkl"
+
+config {
+  name = "shop"
+  services {
+    ["web"] {
+      memLimit = 256.mib
+      ports { new { target = 80; published = 8081 } }
+    }
+  }
+}
+```
+
+In Brine, such files are in the stack's folder or in its [Git repository](../../docs/git.md#files-that-stacks-share).
 
 ## What a recipe may reach
 
